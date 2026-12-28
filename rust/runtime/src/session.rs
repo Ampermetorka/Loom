@@ -1969,10 +1969,30 @@ impl<'a> Session<'a> {
         self.dispatch(events, &[])
     }
 
-    pub fn step_with_positions(&mut self, events: &[Event<'_>]) -> Result<Vec<usize>> {
-        self.frame.edit_positions = Some(Vec::new());
-        let result = self.step(events);
+    pub fn step_at(&mut self, now: f64, mut events: Vec<Event<'_>>, hosted: bool, tracing: bool, track_positions: bool) -> Result<Vec<usize>> {
+        let previous = self.frame.pending.now;
+        if !now.is_finite() || now < previous {
+            return Err(Error::InvalidReference);
+        }
+        let timers = std::mem::replace(&mut self.frame.timers.hosted, hosted);
+        let handlers = std::mem::replace(&mut self.frame.records_handlers, tracing);
+        self.frame.edit_positions = track_positions.then(Vec::new);
+        let result = if events.is_empty() {
+            self.step(&[Event::Clock(now)])
+        } else {
+            if self.next_deadline().is_some_and(|due| due <= now) {
+                events.insert(0, Event::Clock(now));
+            } else {
+                self.frame.pending.now = now;
+            }
+            self.step(&events)
+        };
         let positions = self.frame.edit_positions.take().unwrap_or_default();
+        if result.is_err() {
+            self.frame.pending.now = previous;
+            self.frame.timers.hosted = timers;
+            self.frame.records_handlers = handlers;
+        }
         result.map(|()| positions)
     }
 
@@ -2019,10 +2039,6 @@ impl<'a> Session<'a> {
 
     pub fn awaiting(&self, request: u64, branch: u8) -> bool {
         self.frame.pending.waiting(request, branch)
-    }
-
-    pub fn record_handlers(&mut self, enabled: bool) {
-        self.frame.records_handlers = enabled;
     }
 
     pub fn accepts_callback(&self, event: &Event<'_>) -> bool {

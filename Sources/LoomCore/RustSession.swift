@@ -29,9 +29,7 @@ package struct LoomPageScope {
 }
 
 package extension LoomBridgeObject {
-    func scope(presented: Bool = false) throws -> LoomPageScope {
-        try scoped(presented ? [.bool(true)] : [], element: false)
-    }
+    func scope(presented: Bool = false) throws -> LoomPageScope { try scoped(presented ? [.bool(true)] : [], element: false) }
     func resolve(_ scope: LoomPageScope, name: String? = nil) throws -> LoomPageScope {
         try scoped(scope.version + [scope.identity.map { .int(Int(truncatingIfNeeded: $0)) } ?? .null, name.map(Value.string) ?? .null], element: true)
     }
@@ -72,13 +70,10 @@ public final class LoomRule {
         return LoomStandardLibrary.environmentQueries[name]?(args, environment) ?? body(args)
     }
 
-    public func set(_ name: String, _ value: Value) {
-        if let slot = document.slot(named: name) { _ = session?.send([.int(0), .int(slot), value]) }
-    }
+    public func set(_ name: String, _ value: Value) { if let slot = document.slot(named: name) { session?.send([.int(0), .int(slot), value]) } }
 
     @discardableResult public func handle(_ name: String, _ args: [Value] = []) -> Bool {
-        guard document.handlers.contains(where: { $0.name == name }) else { return false }
-        return session?.deliver([.int(1), .string(name), .list(args)]) != nil
+        document.handlers.contains { $0.name == name } && session?.deliver([.int(1), .string(name), .list(args)]) != nil
     }
 
     public func value(of name: String) -> Value? { document.slot(named: name).flatMap { session?.read($0) } }
@@ -86,9 +81,9 @@ public final class LoomRule {
         if onEmit != nil { return handle(name, args) ? value(of: slot) : nil }
         guard let index = document.slot(named: slot), document.handlers.contains(where: { $0.name == name }) else { return nil }
         guard let session, var answer = session.request([.string("rule"), .double(ProcessInfo.processInfo.systemUptime), .string(name), .list(args), .int(index)]),
-              let deadline = answer.double() else { return nil }
+              let deadline = answer.double(), deadline > -.infinity, let value = answer.value(), answer.isAtEnd else { return nil }
         session.schedule(deadline)
-        return answer.value()
+        return value
     }
     public func cancelScheduledActions() { session?.control("cancel", nil) }
 }
@@ -96,12 +91,9 @@ public final class LoomRule {
 public enum LoomHeadlessPage {
     public static func open(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true,
                             libraries: LoomLibraries? = nil, trust: LoomTrust, defaultAwaitTimeout: Double? = nil) -> LoomRuntime? {
-        guard let session = LoomRustSession(document, trust, libraries, initialState: initialState) else { return nil }
         if let defaultAwaitTimeout, !defaultAwaitTimeout.isFinite || defaultAwaitTimeout <= 0 { return nil }
-        let host = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: lazy, libraries: libraries, trust: trust, openSession: {
-            session.runtime = $0
-            return session.deliver([.int(2), .int(0)]) == nil ? nil : session
-        })
+        let host = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: lazy, libraries: libraries, trust: trust,
+                               openSession: { LoomRustSession(document, trust, libraries, runtime: $0, rawInputs: true) })
         if let defaultAwaitTimeout { host.defaultAwaitTimeout = defaultAwaitTimeout }
         return host.pageSession == nil ? nil : host
     }
@@ -153,7 +145,7 @@ package final class LoomRustSession {
         self.init(runtime.document, runtime.trust, runtime.libraries, runtime: runtime, text: text, settings: settings, drawsPins: drawsPins)
     }
 
-    package init?(_ document: Document, _ trust: LoomTrust, _ libraries: LoomLibraries?, measurementEnvironment: LoomEnvironment? = nil, initialState: [String: Value] = [:], rule: LoomRule? = nil, runtime: LoomRuntime? = nil, text: TextMeasurer? = nil, settings: Value? = nil, drawsPins: Bool = false) {
+    package init?(_ document: Document, _ trust: LoomTrust, _ libraries: LoomLibraries?, measurementEnvironment: LoomEnvironment? = nil, initialState: [String: Value] = [:], rule: LoomRule? = nil, runtime: LoomRuntime? = nil, text: TextMeasurer? = nil, settings: Value? = nil, drawsPins: Bool = false, rawInputs: Bool = false) {
         id = Self.lock.withLock { Self.next += 1; return Self.next }
         self.measurementEnvironment = measurementEnvironment
         self.rule = rule; self.runtime = runtime; self.text = text
@@ -165,7 +157,7 @@ package final class LoomRustSession {
             if case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count)]) }
             return .list([.int(slot), value])
         } ?? initialState.compactMap { name, value in document.slot(named: name).map { .list([.int($0), value]) } }
-        let mode: [Value] = drawsPins ? [.bool(true), .string("drawsPins")] : measurementEnvironment != nil || LoomSwiftTrial.rustOnly || runtime == nil ? [.bool(!displayOnly || measurementEnvironment != nil), .string("rawInputs")] : displayOnly ? [] : [.bool(true)]
+        let mode: [Value] = drawsPins ? [.bool(true), .string("drawsPins")] : rawInputs || measurementEnvironment != nil || LoomSwiftTrial.rustOnly || runtime == nil ? [.bool(!displayOnly || measurementEnvironment != nil), .string("rawInputs")] : displayOnly ? [] : [.bool(true)]
         let config = LoomRustPacket(.list([settings, Self.bindings(document, trust, libraries), .list(initial), .record([:]), .null] + mode), compact: true)
         let opened = loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask)
         chunks = []; chunkShapes = []
@@ -175,7 +167,7 @@ package final class LoomRustSession {
         catch LoomPageFailure.timeLimit { runtime?.exceeded = "evaluation ran longer than \(LoomRuntimeLimits.evaluationSeconds) s"; return nil }
         catch { return nil }
         if let runtime, runtime.defaultAwaitTimeout != LoomRuntimeLimits.defaultAwaitTimeout, !setAwaitTimeout(runtime.defaultAwaitTimeout) { return nil }
-        if !displayOnly, runtime != nil || rule != nil { _ = send([.int(2), .int(0)]) }
+        if !displayOnly, runtime != nil || rule != nil, deliver([.int(2), .int(0)]) == nil { return nil }
     }
     deinit { cancelWake?(); Self.lock.withLock { Self.hosts[id] = nil } }
     package private(set) var measuringMedia: UInt64?
@@ -187,10 +179,10 @@ package final class LoomRustSession {
         var reader = LoomRustReader(bytes), answer: [UInt8]?
         switch kind {
         case 2:
-            guard let name = reader.text(), let args = reader.values() else { return }
+            guard let name = reader.text(), let args = reader.values(), reader.isAtEnd else { return }
             answer = (runtime?.answer(function: name, args) ?? session.rule?.answer(name, args) ?? (name == "time.media" ? .double(LoomTraceClock.uptime()) : nil)).map { LoomRustPacket($0).bytes }
         case 3:
-            guard let runtime, let code = reader.byte(), let args = reader.values() else { return }
+            guard let runtime, let code = reader.byte(), let args = reader.values(), reader.isAtEnd else { return }
             if LoomSwiftTrial.rustOnly, runtime.trust == .app {
                 runtime.document.refused("vm.builtin.\(code)", "answer(builtin:_:)", ""); answer = LoomRustPacket(.null).bytes
             } else { answer = runtime.answer(builtin: code, args).map { LoomRustPacket($0).bytes } }
@@ -199,16 +191,16 @@ package final class LoomRustSession {
             if let owner = session.owner { owner.reason = message } else { NSLog("Loom page session %@", message) }
         case 12: answer = environment.map { Array($0.localized(String(decoding: bytes, as: UTF8.self)).utf8) }
         case 21:
-            guard let key = reader.text(), let args = reader.values() else { return }
+            guard let key = reader.text(), let args = reader.values(), reader.isAtEnd else { return }
             answer = environment?.formatted(key, args).map { Array($0.utf8) }
         case 16:
             guard let fn = reader.byte().flatMap(Builtin.init(rawValue:)), let args = reader.values(),
-                  let fields = LoomLocaleFormatters.nativeFields(fn, arguments: args, environment: environment) else { return }
+                  reader.isAtEnd, let fields = LoomLocaleFormatters.nativeFields(fn, arguments: args, environment: environment) else { return }
             answer = LoomRustPacket(.list(fields)).bytes
         case 15: answer = reader.text().map { [(environment?.drawsSymbol($0) ?? LoomSymbolAvailability.isAvailable($0)) ? 1 : 0] }
         case 13: answer = reader.text().flatMap { runtime?.imageSizes?($0) ?? session.rule?.imageSizes?($0) ?? environment?.imageSize($0) }.map(LoomRustPacket.size)
         case 11:
-            guard let runtime, let node = reader.count().flatMap(Int32.init(exactly:)), let id = reader.integer(8), let key = reader.value(), let item = reader.value() else { return }
+            guard let runtime, let node = reader.count().flatMap(Int32.init(exactly:)), let id = reader.integer(8), let key = reader.value(), let item = reader.value(), reader.isAtEnd else { return }
             answer = [runtime.preparePageRow(id, node: node, key: key, item: item) ? 1 : 0]
         case 7:
             guard let runtime, let slot = reader.count(), let start = reader.count(), let count = reader.count(), reader.isAtEnd,
@@ -228,24 +220,16 @@ package final class LoomRustSession {
     package func request(_ command: [Value]) -> LoomRustReader? {
         guard let handle else { return nil }
         let packet = [UInt8]("LPS1".utf8) + LoomRustPacket(.list(command), compact: true).bytes
-        do {
-            let reader = try LoomRustReader(handle.use { loom_page_advance($0, packet, packet.count) }.bytes())
-            failure = nil
-            return reader
-        } catch { failure = error; return nil }
+        failure = nil
+        do { return try LoomRustReader(handle.use { loom_page_advance($0, packet, packet.count) }.bytes()) }
+        catch { failure = error; return nil }
     }
     package func platformNodes(pins: Bool) -> LoomPlatformNodes? {
-        guard var reader = handle?.observe([.string("platformNodes"), .bool(pins)]), let drops = reader.byte(), let count = reader.count() else { return nil }
-        var nodes: [LoomPlatformNodes.Node] = []
-        for _ in 0..<count {
-            guard let node = reader.count(), let parent = reader.count(), let size = reader.count() else { return nil }
-            var properties: [(PropKey, Value)] = []
-            for _ in 0..<size {
-                guard let key = reader.integer(2), let prop = PropKey(rawValue: UInt16(key)), let value = reader.value() else { return nil }
-                properties.append((prop, value))
-            }
-            nodes.append((Int32(truncatingIfNeeded: node), Int32(truncatingIfNeeded: parent), properties))
-        }
+        guard var reader = handle?.observe([.string("platformNodes"), .bool(pins)]), let drops = reader.byte(), drops <= 1,
+              let nodes: [LoomPlatformNodes.Node] = reader.items(minimum: 12, { input in
+                  guard let node = input.count().flatMap(Int32.init(exactly:)), let parent = input.count(), let props = input.properties() else { return nil }
+                  return (node, Int32(truncatingIfNeeded: parent), props)
+              }), reader.isAtEnd else { return nil }
         return LoomPlatformNodes(nodes: nodes, drops: drops != 0)
     }
     package func snapshot() -> [Value] {
@@ -279,9 +263,7 @@ package final class LoomRustSession {
         let tail = (0 ..< rest).first { old[oldEnd - $0] != new[newEnd - $0] }
         return (head, tail ?? rest)
     }
-    func setAwaitTimeout(_ seconds: Double) -> Bool {
-        request([.string("awaitTimeout"), .double(seconds)]) != nil
-    }
+    func setAwaitTimeout(_ seconds: Double) -> Bool { request([.string("awaitTimeout"), .double(seconds)]) != nil }
     package func control(_ name: String, _ id: UInt64?) {
         if name == "cancel" { _ = request([.string(name)]); timers?.cancelAll() }
         else if name == "bindings", let runtime { _ = request([.string(name), Self.bindings(runtime.document, runtime.trust, runtime.libraries)]) }
@@ -316,7 +298,8 @@ package final class LoomRustSession {
         var command: [Value] = [.string("render"), .list(settings), .list(scrolls)]
         if let theme { command.append(.list([theme.0, theme.1])) }
         if let rowMotion { command.append(.double(rowMotion)); self.rowMotion = nil }
-        return accept(command) != nil
+        guard accept(command) != nil else { dirty = true; return false }
+        return true
     }
     package func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool {
         var taken = false
@@ -354,36 +337,44 @@ package final class LoomRustSession {
         }
     }
 
-    private func deliver(_ reader: inout LoomRustReader, _ previous: [Value]?, _ command: [Value], _ reply: ((inout LoomRustReader) -> Void)?) -> [Int]? {
-        guard let ms = reader.count(), let deadline = reader.double(), let changed = reader.counts() else { return nil }
-        if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
-        schedule(deadline)
-        runtime?.pageChanged(changed, animation: Double(ms) / 1000, previous: previous)
-        guard let effects = reader.count() else { return nil }
+    func deliver(_ reader: inout LoomRustReader, _ previous: [Value]?, _ command: [Value], _ reply: ((inout LoomRustReader) -> Void)?) -> [Int]? {
+        failure = LoomPageFailure.invalid
+        let slots = runtime?.document.state.count ?? rule?.document.state.count ?? 0
+        guard let ms = reader.count(), let deadline = reader.double(), deadline > -.infinity, let changed = reader.counts(),
+              (changed.last ?? -1) < slots, zip(changed, changed.dropFirst()).allSatisfy(<), let effects = reader.count() else { return nil }
+        var actions: [() -> Void] = []
         for _ in 0 ..< effects {
-            guard let kind = reader.byte() else { return nil }
+            guard let kind = reader.byte(), kind <= 7 else { return nil }
             if kind == 5 || kind == 6 {
-                guard let id = reader.integer(8), let timers else { return nil }
-                if kind == 6 { timers.cancel(.string(String(id))); continue }
-                guard let type = reader.byte().flatMap(LoomTimerKind.init(rawValue:)), let seconds = reader.double(), seconds.isFinite, (0...3600).contains(seconds) else { return nil }
-                timers.host(id, type, seconds) { [weak self] in _ = self?.accept([.string("tick"), .int(Int(id))]) }
+                guard let id = reader.integer(8), id <= Int.max, let timers else { return nil }
+                if kind == 6 { actions.append { timers.cancel(.string(String(id))) }; continue }
+                guard let type = reader.byte().flatMap(LoomTimerKind.init(rawValue:)), let seconds = reader.double(), (0...3600).contains(seconds) else { return nil }
+                actions.append { timers.host(id, type, seconds) { [weak self] in _ = self?.accept([.string("tick"), .int(Int(id))]) } }
                 continue
             }
             var request: UInt64 = 0, branch = 0, slot = 0
             if kind <= 1 {
-                guard let token = reader.integer(8), let index = reader.byte() else { return nil }
+                guard let token = reader.integer(8), token <= Int.max, let index = reader.byte() else { return nil }
                 request = token; branch = Int(index)
-                if kind == 1 { runtime?.pageEffect(kind, "", [], request: request, branch: branch); continue }
-                guard reader.double() != nil else { return nil }
+                if kind == 1 { actions.append { self.runtime?.pageEffect(kind, "", [], request: token, branch: Int(index)) }; continue }
+                guard let timeout = reader.double(), timeout > -.infinity else { return nil }
             } else if kind == 4 {
-                guard let index = reader.count(), let generation = reader.integer(8) else { return nil }
+                guard let index = reader.count(), index < slots, let generation = reader.integer(8), generation <= Int.max else { return nil }
                 slot = index; request = generation
             }
             guard let name = reader.text(), let args = reader.values() else { return nil }
-            if kind == 0, self.request([.string("awaiting"), .int(Int(request)), .int(branch)]) == nil { continue }
-            if kind == 3 { rule?.onEmit?(name, args) }
-            runtime?.pageEffect(kind, name, args, slot: slot, request: request, branch: branch)
+            actions.append { [request, branch, slot] in
+                if kind == 0, self.request([.string("awaiting"), .int(Int(request)), .int(branch)]) == nil { return }
+                if kind == 3 { self.rule?.onEmit?(name, args) }
+                self.runtime?.pageEffect(kind, name, args, slot: slot, request: request, branch: branch)
+            }
         }
+        guard reply != nil || reader.isAtEnd else { return nil }
+        failure = nil
+        if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
+        schedule(deadline)
+        runtime?.pageChanged(changed, animation: Double(ms) / 1000, previous: previous)
+        for action in actions { action() }
         if owner == nil, let runtime, let delegate = runtime.delegate {
             let wasWaiting = awaitingReply
             awaitingReply = runtime.pendingAwaitCount > 0

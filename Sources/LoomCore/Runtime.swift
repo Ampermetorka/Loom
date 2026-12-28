@@ -1297,7 +1297,8 @@ public final class LoomRuntime {
             guard document.functions.indices.contains(function), document.state.indices.contains(slot) else { return nil }
             let name = document.state[slot].name
             let entry = subscriptions.indices.contains(index) ? subscriptions[index] : SourceSubscription()
-            return (document.functions[function], name, entry.args.map(redactor.value), redactor.slot(name, slots[slot]), entry.cancel != nil)
+            let args = entry.cancel == nil && subscriptions.indices.contains(index) ? pageSession.map { page in source.args.map { page.evaluate($0, []) } } ?? entry.args : entry.args
+            return (document.functions[function], name, args.map(redactor.value), redactor.slot(name, slotValue(slot)), entry.cancel != nil)
         }
     }
 

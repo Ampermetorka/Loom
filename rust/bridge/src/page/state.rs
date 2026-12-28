@@ -475,10 +475,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let slot = integer::<usize>(slot).filter(|&i| i < session.state().len())?;
                     let now = number(time)?;
                     let event = Event::Handler(text(name)?, list(args)?);
-                    live.page.with_session(|s| {
-                        s.step(&[Event::Clock(now)])?;
-                        s.step(&[event])
-                    }).ok()?;
+                    live.page.with_session(|s| s.step_at(now, vec![event], false, false, false)).ok()?;
                     let session = live.page.snapshot().ok()?.session;
                     let mut writer = frame::Writer(Vec::with_capacity(32));
                     writer.floats(&[session.next_deadline().unwrap_or(f64::INFINITY)])?;
@@ -553,34 +550,23 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     };
                     live.page
                         .with_session(|s| {
-                            s.host_timers(hosted);
-                            s.record_handlers(tracing);
-                            s.step(&[Event::Clock(now)])?;
-                            if matches!(command, Event::Clock(_)) {
-                                return Ok(());
-                            }
                             let was = written.and_then(|(slot, _)| s.slot_revision(slot));
-                            if written.is_some_and(|(_, known)| known.is_some() && known != was) {
-                                revision_result = Some(0);
+                            let current = s.next_deadline().is_none_or(|due| due > now);
+                            let stale = written.is_some_and(|(_, known)| known.is_some() && (known != was || !current));
+                            if stale || matches!(command, Event::Clock(_)) {
+                                s.step_at(now, Vec::new(), hosted, tracing, false)?;
+                                revision_result = stale.then_some(0);
                                 return Ok(());
                             }
-                            let events: Vec<_> = asked.into_iter().chain([command]).collect();
-                            let mut apply = |s: &mut Session<'_>| {
-                                if let Some((_, count, resolved)) = &mut positions {
-                                    let current = s.revision() == before;
-                                    let expected = ops.len() + ops.iter().filter(|op| matches!(op, ListOp::Move { .. })).count();
-                                    *resolved = s.step_with_positions(&events)?;
-                                    if current && resolved.len() == expected {
-                                        *count = ops.len();
-                                    } else {
-                                        resolved.clear();
-                                    }
-                                } else {
-                                    s.step(&events)?;
+                            let events = asked.into_iter().chain([command]).collect();
+                            let edits = s.step_at(now, events, hosted, tracing, positions.is_some() && current)?;
+                            if let Some((_, count, resolved)) = &mut positions {
+                                let expected = ops.len() + ops.iter().filter(|op| matches!(op, ListOp::Move { .. })).count();
+                                if current && edits.len() == expected {
+                                    *resolved = edits;
+                                    *count = ops.len();
                                 }
-                                Ok(())
-                            };
-                            if s.effects().is_empty() { apply(s)?; } else { s.project(apply)?; }
+                            }
                             revision_result = written.map(|(slot, known)| s.slot_revision(slot).filter(|_| known.is_some() || s.slot_revision(slot) != was).unwrap_or(0));
                             Ok(())
                         })

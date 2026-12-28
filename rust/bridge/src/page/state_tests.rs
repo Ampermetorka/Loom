@@ -1811,6 +1811,21 @@ fn exclusive_owners_and_recorded_events_survive_a_resumption() {
 }
 
 #[test]
+fn a_refused_edit_does_not_consume_time_or_a_due_effect() {
+    let page = motion_tests::test_page("state n = 0\non go() { after(1) { n += 1; emit(\"fired\", n) } }\nRect()");
+    let send = |at, event: &[Vec<u8>]| ask(page, &[text("send"), int(at), list(event)]);
+    let tick = [int(2), int(0)];
+    send(1, &[int(1), text("go"), list(&[])]).unwrap();
+    assert!(send(3, &[int(0), int(9), int(7)]).is_none());
+    assert_eq!(ask(page, &[text("read"), int(0)]).unwrap(), int(0));
+    let delivered = send(2, &tick).unwrap();
+    assert_eq!(&delivered[24..], [vec![3], text("fired")[1..].to_vec(), list(&[int(1)])[1..].to_vec()].concat());
+    assert_eq!(send(2, &tick).unwrap().len(), 20);
+    assert_eq!(ask(page, &[text("read"), int(0)]).unwrap(), int(1));
+    assert!(crate::free(page));
+}
+
+#[test]
 fn a_host_clock_fires_only_the_live_timer_and_keeps_the_actions_in_rust() {
     let page = motion_tests::test_page(r#"
         state n = 0

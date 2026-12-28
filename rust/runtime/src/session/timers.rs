@@ -28,14 +28,8 @@ impl Timer {
 #[derive(Clone, Default)]
 pub(super) struct Timers {
     sequence: u64,
-    hosted: bool,
+    pub(super) hosted: bool,
     entries: BTreeMap<u64, Timer>,
-}
-
-impl Session<'_> {
-    pub fn host_timers(&mut self, enabled: bool) {
-        self.frame.timers.hosted = enabled;
-    }
 }
 
 impl Timers {
