@@ -765,6 +765,12 @@ final class RustHostedPage: ElementBodies {
 }
 
 extension Screen {
+    public func revealRow(_ id: String, scale: CGFloat, animated: Bool, flash: Bool) -> Bool {
+        guard let page = hostedPage, page.settle(), var reply = page.observe([.string("revealRow"), .string(id), .double(scale), .bool(animated), .bool(flash)]),
+              reply.byte() == 1, page.tick() else { return false }
+        return runtime.pageSession?.adoptFrames(runtime) == true
+    }
+
     func checkSpelling(_ page: RustHostedPage) {
         guard Self.speller != nil, let handle = page.handle else { return }
         let active = painter.field

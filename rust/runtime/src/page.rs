@@ -1426,6 +1426,17 @@ impl<'doc> Page<'doc> {
         }
     }
 
+    pub fn reveal_row(&mut self, name: &str, scale: f64, animated: bool, flash: bool) -> bool {
+        if !scale.is_finite() || scale <= 0. || !self.reveal_ready(name) { return false; }
+        if let Some(element) = self.named_instance(name).and_then(|i| self.layout.element(i as usize))
+            && self.layout.is_hidden(element)
+        {
+            return false;
+        }
+        self.layout.reveal_row(name, scale, animated, flash);
+        true
+    }
+
     pub fn reveal_ready(&mut self, name: &str) -> bool {
         !self.failed && !name.is_empty() && (self.named_instance(name).is_some()
             || self.layout.matching_row(&mut self.session, name, None).ok().flatten().is_some())

@@ -749,6 +749,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.floats(&[scale.from, scale.to, start, loom_motion::PRESS_DURATION])?;
             w.floats(&loom_motion::PressScale::SPRING)?;
         }
+        [Input::Text("revealRow"), Input::Text(name), scale, Input::Bool(animated), Input::Bool(flash)] => {
+            w.byte(page.reveal_row(name, number(scale)?, animated, flash).into())?;
+        }
         [Input::Text("revealMotions")] => {
             let motions = page.snapshot().ok()?.layout.reveal_flights().collect::<Vec<_>>();
             w.count(motions.len())?;
