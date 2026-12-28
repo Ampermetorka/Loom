@@ -740,9 +740,22 @@ impl Actions {
                 };
                 change
             }
+            Change::Activate { instance, local: Some(local) } => {
+                let kept = targets.get(instance as usize).and_then(|target| controls.kept_side(target.identity));
+                kept.map_or(change, |side| Change::Turn { instance, toggle: instance, side: !side, local })
+            }
             change => change,
         };
-        self.dispatch(session, targets, &[change], |_, _, _| tap)
+        let dispatched = self.dispatch(session, targets, &[change], |_, _, _| tap)?;
+        self.keep_sides(controls);
+        Ok(dispatched)
+    }
+
+    pub(super) fn keep_sides(&mut self, controls: &mut Controls) {
+        for choice in self.chose.drain(..) {
+            controls.switch_choices.retain(|old| old.id != choice.id);
+            controls.switch_choices.push(choice);
+        }
     }
 
     pub fn dispatch(

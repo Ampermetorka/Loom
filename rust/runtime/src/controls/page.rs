@@ -1476,8 +1476,7 @@ impl ControlPage {
         self.row_dirty = false;
         for target in &mut self.targets {
             if target.control.kind == Kind::Toggle {
-                let choice = controls.switch_choices.iter().find(|choice| choice.id == target.identity);
-                target.chosen = choice.map(|choice| choice.side);
+                target.chosen = controls.kept_side(target.identity);
             }
         }
         let mut scene = self.scene().ok_or(Error::InvalidReference)?;
@@ -1630,10 +1629,7 @@ impl ControlPage {
                 tap(id, local, press)
             },
         )?;
-        for choice in actions.chose.drain(..) {
-            controls.switch_choices.retain(|old| old.id != choice.id);
-            controls.switch_choices.push(choice);
-        }
+        actions.keep_sides(controls);
         session.report_tabs(page)?;
         self.row_dirty = dirty;
         if self.revision != session.revision() {

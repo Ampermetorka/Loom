@@ -3514,8 +3514,7 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn switch_side(&self, id: InstanceId) -> Option<bool> {
-        let choices = &self.interaction.as_ref()?.controls.switch_choices;
-        choices.iter().find(|choice| choice.id == id).map(|choice| choice.side)
+        self.interaction.as_ref()?.controls.kept_side(id)
     }
 
     pub fn focused_identity(&mut self) -> Option<crate::identity::InstanceId> {

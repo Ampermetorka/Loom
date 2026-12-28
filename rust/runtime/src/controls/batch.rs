@@ -791,6 +791,10 @@ impl Controls {
         Some((found.instance, found.point))
     }
 
+    pub fn kept_side(&self, id: crate::identity::InstanceId) -> Option<bool> {
+        self.switch_choices.iter().find(|choice| choice.id == id).map(|choice| choice.side)
+    }
+
     pub fn held_switch(&self) -> Option<(u32, Option<(bool, f64)>)> {
         let Tracking::Switch(drag, toggle) = self.press.as_ref()?.tracking else {
             return None;
