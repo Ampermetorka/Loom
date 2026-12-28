@@ -339,6 +339,39 @@ Text(amount)"#,
 }
 
 #[test]
+fn document_calls_match_equivalent_names_and_keep_the_function_kind() {
+    let dir = std::env::temp_dir().join(format!("loom-function-names-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("math.loom"), "func Kilo(n) = n * 1000").unwrap();
+    fs::write(
+        dir.join("main.loom"),
+        "import \"./math.loom\"\nstate n = 1\nfunc café(x) = x + n\nfunc ändern() { n = 2 }\nText(n)",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("main.test.loom"),
+        "test \"local\" { expect(cafe\u{301}(2) == 3) expect(call(\"cafe\u{301}\", [2]) == 3) }
+         test \"imported\" { expect(Kilo(2) == 2000) expect(call(\"Kilo\", [2]) == 2000) }
+         test \"distinct\" { expect(call(\"cafe\", [2]) == 3) }
+         test \"action\" { expect(call(\"a\u{308}ndern\") == nil) }",
+    )
+    .unwrap();
+    let report = runner::run(&dir, &Environment::default(), None, None)
+        .unwrap()
+        .summary();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(report.starts_with("2 passed, 2 failed"), "{report}");
+    assert!(
+        report.contains("unknown function cafe in a test"),
+        "{report}"
+    );
+    assert!(
+        report.contains("a\u{308}ndern is an action function"),
+        "{report}"
+    );
+}
+
+#[test]
 fn built_in_functions_of_an_expression_check_the_number_of_their_arguments() {
     let dir = std::env::temp_dir().join(format!("loom-counts-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
