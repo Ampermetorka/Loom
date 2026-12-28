@@ -1337,7 +1337,7 @@ impl Presenter {
             let mut shape_fill = None;
             let mut end = None;
             match cmd.step {
-                Step::Letters { .. } => continue,
+                Step::Letters { .. } | Step::RowLabel { .. } => continue,
                 Step::Control { kind: Kind::Particles, .. } if s.layout.draws_particles(cmd.element) => continue,
                 Step::Dust { specks, frame, opacity } => {
                     if !particles::dust(&mut node, frame, scale, opacity, specks.slice(&scene.specks)?, &mut dust_budget) {

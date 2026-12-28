@@ -19,6 +19,7 @@ use super::list::{Grid, MAX_DEPTH, MAX_LAYERS, Op, Reach, crossing, empty};
 use super::defaults::Named;
 use super::paint::Paint;
 use super::remembered::{Remembered, View};
+use super::row_flight::RowLabel;
 use super::update::Scrolled;
 use super::theme::{Ink, Rgba};
 use super::shader::{SceneShader, ShaderClock, ShaderFrame};
@@ -146,6 +147,7 @@ pub enum Step {
     Content(Op),
     Letters { text: u32, copy: u8, frame: Frame, color: Rgba, align: Align },
     Dust { specks: TableRange, frame: Frame, opacity: f64 },
+    RowLabel { label: u32, frame: Frame },
     Spark { art: Option<u32>, spot: [f64; 2], scale: f64, side: f64, tint: Option<Rgba>, color: Rgba },
     Control { kind: Kind, frame: Frame },
     Group { effect: Effect, end: u32 },
@@ -201,6 +203,7 @@ pub struct Scene {
     pub pixels: Vec<Arc<Pixels>>,
     pub patterns: Vec<Pattern>,
     pub arts: Vec<Arc<str>>,
+    pub row_labels: Vec<RowLabel>,
     pub letters: Vec<Arc<str>>,
     pub shaders: Vec<SceneShader>,
     pub(super) turns: Map<InstanceId, Turns>,
@@ -551,6 +554,7 @@ impl Scene {
         self.pixels.clear();
         self.patterns.clear();
         self.arts.clear();
+        self.row_labels.clear();
         self.letters.clear();
         self.shaders.clear();
         self.dashes.clear();
@@ -2273,14 +2277,11 @@ impl Traversal<'_> {
         } else {
             None
         };
-        if let Some(row) = row_flight {
-            row.buttons(frame, |clip,shell,color| {
-                let level = pen.into.open.len();
-                pen.open(Effect::Clip(Shell {frame: clip,radii:[0.;4],smooth:false}));
-                pen.put(Step::Fill {shell,color});
-                pen.close(level);
-            });
+        if let Some((shell, mut color)) = row_flight.and_then(|row| row.surface(frame)) {
+            color[3] *= paint.opacity;
+            pen.put(Step::Fill { shell, color });
         }
+        let is_swiped = row_flight.is_some();
         let first = pen.into.commands.len();
         let first_group = pen.into.glass_groups.len();
         let first_glass = pen.into.glass.len();
@@ -2880,6 +2881,24 @@ impl Traversal<'_> {
             && matches!(pen.into.commands.get(group as usize).map(|c| c.step), Some(Step::Group { effect: Effect::Mask { .. }, .. }))
         {
             pen.into.moving_masks.push(group);
+        }
+        if is_swiped && let Some(row) = self.row_flight(e) {
+            row.buttons(frame, |button| {
+                let level = pen.into.open.len();
+                let mut color = button.color;
+                color[3] *= paint.opacity;
+                pen.open(Effect::Clip(Shell { frame: button.clip, radii: [0.; 4], smooth: false }));
+                pen.put(Step::Fill { shell: button.shell, color });
+                pen.open(Effect::Transform(button.turn));
+                for (label, frame, opacity) in button.labels.into_iter().flatten() {
+                    if opacity > 0. {
+                        let label = RowLabel { opacity: opacity * paint.opacity, ..label.clone() };
+                        pen.into.row_labels.push(label);
+                        pen.put(Step::RowLabel { label: pen.into.row_labels.len() as u32 - 1, frame });
+                    }
+                }
+                pen.close(level);
+            });
         }
     }
 

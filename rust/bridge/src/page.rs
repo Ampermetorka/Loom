@@ -559,7 +559,7 @@ impl Hosted {
         }
     }
 
-    fn title(&mut self, title: &str, size: f32, weight: Option<&str>) -> Option<f64> {
+    fn title(&mut self, title: &str, size: f32, weight: Option<&str>) -> Option<Size> {
         self.reset_scratch();
         self.scratch.extend_from_slice(&f64::INFINITY.to_le_bytes());
         self.scratch.extend_from_slice(&1i64.to_le_bytes());
@@ -568,14 +568,15 @@ impl Hosted {
         if let Some(cache) = self.texts.get(body)
             && let Some((known, _)) = cache.find(f64::INFINITY, f64::INFINITY)
         {
-            return Some(known.size.width);
+            return Some(known.size);
         }
         let ([width, height], broke) = self.text_sizes()?;
+        let size = Size { width, height };
         let sample = TextSample {
             raw_width: f64::INFINITY,
             floored_width: f64::INFINITY,
             answer: TextAnswer {
-                size: Size { width, height },
+                size,
                 reusable: true,
             },
             broke,
@@ -587,7 +588,16 @@ impl Hosted {
             self.charge(key.len());
             self.texts.insert(key, TextCache::new(sample));
         }
-        Some(width)
+        Some(size)
+    }
+
+    fn icon(&mut self, name: &str) -> Option<Size> {
+        let mut request = frame::Writer(vec![host::IMAGE_SIZE]);
+        request.count(1)?;
+        request.byte(5)?;
+        request.string(name)?;
+        let [width, height] = self.asker.ask_with(host::BUILTIN, &mut request.0, input::size)?;
+        Some(Size { width, height }).filter(|s| s.width > 0. && s.height > 0.)
     }
 
     fn picture(&mut self, instance: u32, session: &Session<'_>) -> Option<Size> {
@@ -769,15 +779,29 @@ impl TextHost for Measurements {
     }
 
     fn segment_width(&mut self, title: &str, size: f32) -> Option<f64> {
-        self.hosted.as_mut()?.title(title, size, Some("medium"))
+        self.hosted.as_mut()?.title(title, size, Some("medium")).map(|s| s.width)
     }
 
     fn weighted_width(&mut self, title: &str, size: f32, weight: &str) -> Option<f64> {
-        self.hosted.as_mut()?.title(title, size, Some(weight))
+        self.hosted.as_mut()?.title(title, size, Some(weight)).map(|s| s.width)
+    }
+
+    fn line_size(&mut self, text: &str, size: f32, weight: f32, room: Option<f64>) -> Option<Size> {
+        if weight != 500. || room.is_some() {
+            return None;
+        }
+        self.hosted.as_mut()?.title(text, size, Some("medium"))
+    }
+
+    fn icon_size(&mut self, name: &str) -> Option<Size> {
+        match &mut self.hosted {
+            Some(hosted) => hosted.icon(name),
+            None => Some(self.image(name)).filter(|s| s.width > 0. && s.height > 0.),
+        }
     }
 
     fn marker_width(&mut self, size: f32) -> Option<f64> {
-        self.hosted.as_mut()?.title("A", size, None)
+        self.hosted.as_mut()?.title("A", size, None).map(|s| s.width)
     }
 
     fn text(&mut self, item: TextItem<'_>, width: f64) -> TextAnswer {

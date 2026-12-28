@@ -22,6 +22,7 @@ pub(crate) const TEXT: u32 = 0;
 pub(crate) const PICTURE: u32 = 1;
 pub(crate) const FUNCTION: u32 = 2;
 pub(crate) const BUILTIN: u32 = 3;
+pub(crate) const IMAGE_SIZE: u8 = 107;
 pub(crate) const REFUSAL: u32 = 4;
 pub(crate) const MEDIA: u32 = 5;
 pub(crate) const CONTROL: u32 = 6;

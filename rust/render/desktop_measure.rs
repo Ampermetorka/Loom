@@ -259,6 +259,10 @@ impl TextHost for DesktopMeasurer {
         .ok()?
     }
 
+    fn icon_size(&mut self, name: &str) -> Option<Size> {
+        self.pictures.natural(name, None).filter(|s| s.width > 0. && s.height > 0.)
+    }
+
     fn image(&mut self, name: &str) -> Size {
         self.pictures.natural(name, None).unwrap_or(Size {
             width: PLAIN + 4.,

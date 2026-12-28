@@ -80,6 +80,9 @@ impl Bindings for Prepared<'_> {
     fn pattern_image(&self, pattern: u32) -> Option<&crate::page_images::ImageAsset> {
         self.image_rows?.0.patterns.get(pattern as usize)?.as_ref()
     }
+    fn row_icon(&self, label: u32) -> Option<&crate::page_images::ImageAsset> {
+        self.image_rows?.0.row_icons.get(&label)
+    }
     fn mask_image(&self, operand: u32) -> Option<&crate::page_images::ImageAsset> {
         self.image_rows?.0.masks.get(&operand)
     }

@@ -248,6 +248,9 @@ pub trait TextHost {
     }
     fn image(&mut self, name: &str) -> Size;
     fn text_lines(&mut self, _item: TextItem<'_>, _width: f64, _: &Session<'_>) -> Option<(f64, usize)> { None }
+    fn icon_size(&mut self, name: &str) -> Option<Size> {
+        Some(self.image(name)).filter(|s| s.width > 0. && s.height > 0.)
+    }
     fn page_text(&mut self, item: TextItem<'_>, width: f64, session: &Session<'_>, props: &[EvaluatedProperty], _spans: Value) -> TextAnswer {
         self.styled_text(item, width, session.values(), props)
     }

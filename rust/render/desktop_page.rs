@@ -1216,6 +1216,7 @@ mod tests {
         host: DesktopMeasurer,
         native: NativePage,
         presenter: Presenter,
+        now: f64,
     }
 
     struct Frame {
@@ -1234,7 +1235,7 @@ mod tests {
             let mut host = DesktopMeasurer::new(1.);
             let mut page = Page::open_bytes(bytes, Trust::App, &[], &[], window(), &mut host).unwrap();
             page.set_scene_only(true);
-            Self { page, host, native: NativePage::default(), presenter: Presenter::default() }
+            Self { page, host, native: NativePage::default(), presenter: Presenter::default(), now: 0. }
         }
 
         fn scroll(&mut self, distance: f64) -> Frame {
@@ -1243,7 +1244,7 @@ mod tests {
                 let scrolls = |&i: &usize| s.layout.element(i).is_some_and(|e| s.layout.layout.tree.n(e).kind == loom_render::Kind::Scroll);
                 (0..s.session.instances().len()).find(scrolls).unwrap() as u32
             };
-            let snapshot = self.page.step(&[], &[Scroll { instance, distance }], window(), &mut self.host).unwrap();
+            let snapshot = self.page.step(&[], &[Scroll { instance, distance }], PageSurface { now: self.now, ..window() }, &mut self.host).unwrap();
             ASKED.set(0);
             let asks_again = self.native.asks_again();
             let asked = ASKED.get();
@@ -1281,6 +1282,39 @@ mod tests {
         assert_eq!(symbols.each_ref().map(|frame| (frame.asks_again, frame.asked, frame.pictures.len())), [(false, 0, 2), (false, 2, 2), (false, 2, 2), (false, 2, 2)]);
         assert_eq!(pictures.each_ref().map(|frame| (frame.asks_again, frame.pictures.len())), [(true, 1), (false, 1)]);
         assert!(pictures[0].pictures == pictures[1].pictures && pictures[0].pictures.is_disjoint(&symbols[3].pictures));
+    }
+
+    #[test]
+    fn the_icon_of_an_open_row_stays_while_the_list_scrolls() {
+        use loom_render::runtime::{PageInput, Point, TimedInput, WheelPhase as Phase};
+        let _guard = exclusive();
+        crate::desktop::text::tests::install_bundled();
+        let bytes = bytes(include_str!("../runtime/tests/fixtures/open-row.txt"));
+        let decoded = resources::DecodedPicture::rgba(2, 2, &[128; 16]).unwrap();
+        READY.set(HostPicture { id: decoded.handle().unwrap(), width: 16., height: 16., ..Default::default() });
+        loom_host_page_image_source(Some(answer));
+        let mut rows = Rows::open(&bytes);
+        let closed = [0., 2., 2.].map(|distance| rows.scroll(distance));
+        let wheel = |rows: &mut Rows, phase, dx, dy| {
+            rows.now += 0.016;
+            let point = Point { x: 50., y: 100. };
+            let event = PageInput::Wheel { point, dx, dy, phase, momentum: Phase::None, precise: true, modifiers: 0, inverted: true };
+            rows.page.step_inputs(&[], &[TimedInput { time: rows.now, event }], PageSurface { now: rows.now, ..window() }, &mut rows.host, |_, _, _| Default::default()).unwrap();
+        };
+        for dx in [-20.; 3] {
+            wheel(&mut rows, Phase::Changed, dx, 0.);
+        }
+        wheel(&mut rows, Phase::Ended, 0., 0.);
+        rows.now += 1.;
+        let open = [2., 2., 2.].map(|distance| rows.scroll(distance));
+        wheel(&mut rows, Phase::Changed, 0., -20.);
+        rows.now += 1.;
+        let after = rows.scroll(2.);
+        loom_host_page_image_source(None);
+        READY.take();
+        assert!(closed[2].kept > 0 && closed.iter().all(|frame| frame.pictures.is_empty()));
+        assert_eq!(open.each_ref().map(|frame| frame.pictures.len()), [1; 3]);
+        assert!(open.iter().all(|frame| frame.pictures == open[0].pictures) && after.pictures.is_empty());
     }
 
     #[test]

@@ -14,6 +14,8 @@ mod document_fill;
 mod baked_glass;
 #[path = "segment_titles.rs"]
 mod segment_titles;
+#[path = "row_labels.rs"]
+mod row_labels;
 use super::super as host;
 use super::{
     Batch, BoxShape, Command as Draw, DisplayList, Error, Frame, Gradient, GradientPicture, Path,
@@ -1157,7 +1159,7 @@ impl Painter<'_> {
                     | Op::Picture { frame, .. }
                     | Op::Vector { frame, .. },
                 ) => frame,
-                Step::Dust { frame, .. } | Step::Letters { frame, .. } => frame,
+                Step::Dust { frame, .. } | Step::Letters { frame, .. } | Step::RowLabel { frame, .. } => frame,
                 Step::Spark { spot: [x, y], scale, side, .. } => {
                     let size = scale * side;
                     Frame { x: x - size / 2., y: y - size / 2., width: size, height: size }
@@ -2280,6 +2282,7 @@ impl Painter<'_> {
                 }
                 self.letters(batch, command.instance, copy, canvas)
             }
+            Step::RowLabel { label, frame } => self.row_label(batch, canvas, label, frame),
             Step::Dust { specks, opacity, .. } => {
                 let specks = specks.slice(&self.scene.specks).ok_or(Error::Index)?;
                 super::desktop_dust::media(batch, specks, canvas.t, canvas.alpha * opacity)
