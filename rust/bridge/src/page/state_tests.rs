@@ -2021,3 +2021,19 @@ fn ordinary_accessibility_skips_the_protected_group_and_keeps_its_neighbor() {
     }
     assert!(crate::free(id));
 }
+
+#[test]
+fn a_record_write_reports_only_changed_fields_and_falls_back_for_new_keys() {
+    let page = motion_tests::test_page(r#"
+        state data = ["count": 1, "title": "same"]
+        Rect().opacity(data.count)
+    "#);
+    let send = |count, name: &str| {
+        let record = [vec![7, 2, 0, 0, 0], text(name)[1..].to_vec(), text("same"), text("count")[1..].to_vec(), int(count)].concat();
+        ask(page, &[text("send"), int(1), list(&[int(0), int(0), record, vec![2]])]).unwrap()
+    };
+    assert_eq!(&send(2, "title")[24..], [1u32.to_le_bytes().to_vec(), text("count")[1..].to_vec()].concat());
+    assert_eq!(&send(2, "title")[20..], 0u32.to_le_bytes());
+    assert_eq!(&send(3, "label")[24..], 0u32.to_le_bytes());
+    assert!(crate::free(page));
+}

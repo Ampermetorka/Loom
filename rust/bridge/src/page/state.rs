@@ -137,6 +137,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let mut prefix = frame::Writer(Vec::new());
             let mut revision_result = None;
             let mut positions = None;
+            let mut record = None;
             match *request {
                 [Input::Text("present"), generation, revision, Input::Bool(success)] => {
                     let generation = integer::<u64>(generation)?;
@@ -531,6 +532,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => (input, None),
                     };
                     let input = match list(input)? {
+                        [Input::Int(0), slot, Input::Record(_), Input::Bool(true)] => {
+                            record = Some((SlotId(integer(*slot)?), Vec::new()));
+                            Input::List(&list(input)?[..3])
+                        }
                         [Input::Int(7), slot, Input::Null, Input::Null, _, Input::Bool(true)] => {
                             let Value::List(rows) = session.state().get(integer::<usize>(*slot)?)? else { return None };
                             positions = Some((rows.count, 0, Vec::new()));
@@ -585,13 +590,15 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                                 return Ok(());
                             }
                             let events = asked.into_iter().chain([command]).collect();
-                            let edits = s.step_at(now, events, hosted, tracing, positions.is_some() && current)?;
+                            let edits = s.step_at(now, events, hosted, tracing, (positions.is_some() || record.is_some()) && current)?;
                             if let Some((_, count, resolved)) = &mut positions {
                                 let expected = ops.len() + ops.iter().filter(|op| matches!(op, ListOp::Move { .. })).count();
                                 if current && edits.len() == expected {
                                     *resolved = edits;
                                     *count = ops.len();
                                 }
+                            } else if let Some((_, fields)) = &mut record {
+                                *fields = edits;
                             }
                             revision_result = written.map(|(slot, known)| s.slot_revision(slot).filter(|_| known.is_some() || s.slot_revision(slot) != was).unwrap_or(0));
                             Ok(())
@@ -615,7 +622,19 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 }
                 _ => return None,
             }
-            let mut reply = outcome(live.page.snapshot().ok()?.session, before, prefix)?;
+            let session = live.page.snapshot().ok()?.session;
+            let mut reply = outcome(session, before, prefix)?;
+            if let Some((slot, fields)) = record {
+                let mut writer = frame::Writer(reply);
+                writer.count(fields.len())?;
+                if !fields.is_empty() {
+                    let Value::Record(id) = *session.state().get(slot.0 as usize)? else { return None };
+                    let values = session.values();
+                    let keys = values.record(id).ok()?.0;
+                    for index in fields { writer.string(values.string(*keys.get(index)?).ok()?)?; }
+                }
+                return Some(writer.0);
+            }
             if let Some((old, count, resolved)) = positions {
                 let mut writer = frame::Writer(reply);
                 writer.u32(old)?;

@@ -1868,6 +1868,18 @@ impl<'a> Session<'a> {
             .map(|delivery| (delivery.time, delivery.order))
     }
 
+    fn record_positions(values: Values<'_>, old: Value, new: Value) -> Vec<usize> {
+        let (Value::Record(a), Value::Record(b)) = (old, new) else { return Vec::new() };
+        let (Ok((ka, a)), Ok((kb, b))) = (values.record(a), values.record(b)) else { return Vec::new() };
+        if ka.len() != kb.len() || ka.len() > 256 { return Vec::new() }
+        let mut positions = Vec::new();
+        for (i, (&x, &y)) in a.iter().zip(b).enumerate() {
+            if ka[i] != kb[i] && values.string(ka[i]).ok() != values.string(kb[i]).ok() { return Vec::new() }
+            if !matches!(values.equivalent(x, y), Ok(true)) { positions.push(i); }
+        }
+        positions
+    }
+
     fn set_scalar_tree(&mut self, slot: SlotId, input: Write<'_>) -> Result<bool> {
         let index = slot.0 as usize;
         let old = *self.frame.slots.get(index).ok_or(Error::InvalidReference)?;
@@ -1907,6 +1919,9 @@ impl<'a> Session<'a> {
                 {
                     unchanged = !matches!(input, Write::Handler { .. });
                     return Ok(None);
+                }
+                if self.frame.edit_positions.is_some() {
+                    self.frame.edit_positions = Some(Self::record_positions(turn.values(), old, value));
                 }
                 turn.state.list_nodes.remove(&slot);
                 turn.state.slots[index] = value;
@@ -2508,6 +2523,10 @@ impl<'a> Session<'a> {
                 }
                 Event::Set(slot, input) => {
                     let value = input.value(&self.document.constants, &mut turn.state.arena)?;
+                    if turn.state.edit_positions.is_some() {
+                        let old = *turn.state.slots.get(slot.0 as usize).ok_or(Error::InvalidReference)?;
+                        turn.state.edit_positions = Some(Self::record_positions(turn.values(), old, value));
+                    }
                     turn.assign(slot, value)?;
                 }
                 Event::Action(action, arguments) | Event::ActionFor(action, arguments, _) => {

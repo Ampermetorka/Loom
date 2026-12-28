@@ -383,11 +383,17 @@ package final class LoomRustSession {
                 self.runtime?.pageEffect(kind, name, args, slot: slot, request: request, branch: branch)
             }
         }
+        var fields: [String]?
+        if command.count >= 3, command.first == .string("send"), case let .list(event) = command[2],
+           event.count >= 4, event[0] == .int(0), event[3] == .bool(true) {
+            guard let keys = reader.items(minimum: 4, { $0.text() }) else { return nil }
+            if !keys.isEmpty, changed.first == event[1].asInt { fields = keys }
+        }
         guard reply != nil || reader.isAtEnd else { return nil }
         failure = nil
         if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
         schedule(deadline)
-        runtime?.pageChanged(changed, animation: Double(ms) / 1000, previous: previous)
+        runtime?.pageChanged(changed, fields: fields, animation: Double(ms) / 1000, previous: previous)
         for action in actions { action() }
         if owner == nil, let runtime, let delegate = runtime.delegate {
             let wasWaiting = awaitingReply

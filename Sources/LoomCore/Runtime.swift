@@ -1101,11 +1101,7 @@ public final class LoomRuntime {
     private var swiftSlots: [Value]
     package private(set) var pageSession: LoomRustSession?
     package var rustOnly: Bool { LoomSwiftTrial.rustOnly && pageSession != nil }
-    public private(set) var slots: [Value] {
-        get { pageSession?.snapshot() ?? swiftSlots }
-        set { swiftSlots = newValue }
-        _modify { yield &swiftSlots }
-    }
+    public var slots: [Value] { pageSession?.snapshot() ?? swiftSlots }
     package func slotValue(_ slot: Int) -> Value { pageSession?.read(slot) ?? swiftSlots[slot] }
     private struct PageCallKey: Hashable { let request: UInt64, branch: Int }
     private var pageCalls: [PageCallKey: LoomCallToken] = [:]
@@ -1115,7 +1111,7 @@ public final class LoomRuntime {
         #endif
         return nil
     }
-    package func pageChanged(_ changed: [Int], animation: Double, previous: [Value]?) {
+    package func pageChanged(_ changed: [Int], fields: [String]?, animation: Double, previous: [Value]?) {
         animateNextFlush(animation)
         guard !changed.isEmpty else { return }
         let clean = changedSlots.isEmpty
@@ -1123,7 +1119,9 @@ public final class LoomRuntime {
             #if DEBUG || LOOM_DIAGNOSTICS
             if let previous { observeState(slot, slotValue(slot), replacing: previous[slot]) }
             #endif
-            invalidateListState(slot: slot, fields: nil)
+            let keys = changed.count == 1 && !changedSlots.contains(slot) ? fields : nil
+            changedFields[slot] = keys
+            invalidateListState(slot: slot, fields: keys)
             noteChangedSlot(slot)
         }
         if clean { delegate?.loomRuntimeNeedsFlush(self) }
@@ -1218,8 +1216,6 @@ public final class LoomRuntime {
     private var meterExpired: Bool { meter.running && meter.expired(at: LoomTraceClock.uptimeNanoseconds()) }
     private var work = 0, nextCheck = 65_536
     private var frameWorkStart = 0
-    private var slotSizes: [Int] = []
-    private var remainingStateBytes = LoomRuntimeLimits.stateBytes
     public private(set) var lastActionError: String?
     private let spanTextLayout: LoomSpanTextLayout?
     private var hostEnvironment: HostEnvironment? { didSet { hostEnvironment?.imageSizes = imageSizes } }
@@ -1826,7 +1822,7 @@ public final class LoomRuntime {
             return document
         }()
         fileprivate lazy var scan = LoomDocumentScan(document)
-        fileprivate var admitted: (slots: [Value], sizes: [Int], remaining: Int)?
+        fileprivate var admitted: [Value]?
 
         package init(_ source: LoomRuntime) {
             self.source = source
@@ -2507,22 +2503,18 @@ public final class LoomRuntime {
     }
 
     private func resetSlotLimits(reusing batch: TextProjectionBatch? = nil) {
-        if let cached = batch?.admitted, LazyEdit.sameListStorage(cached.slots, swiftSlots) {
-            (slotSizes, remainingStateBytes) = (cached.sizes, cached.remaining)
-            return
-        }
+        if let cached = batch?.admitted, LazyEdit.sameListStorage(cached, swiftSlots) { return }
         batch?.admitted = nil
-        remainingStateBytes = LoomRuntimeLimits.stateBytes
-        slotSizes = swiftSlots.indices.map { i in
-            guard let size = LoomRuntimeLimits.externalSize(swiftSlots[i], byteLimit: remainingStateBytes) else {
+        var remaining = LoomRuntimeLimits.stateBytes
+        for i in swiftSlots.indices {
+            guard let size = LoomRuntimeLimits.externalSize(swiftSlots[i], byteLimit: remaining) else {
                 swiftSlots[i] = .null
                 exceeded = "state memory limit"
-                return 0
+                continue
             }
-            remainingStateBytes -= size
-            return size
+            remaining -= size
         }
-        if exceeded == nil { batch?.admitted = (swiftSlots, slotSizes, remainingStateBytes) }
+        if exceeded == nil { batch?.admitted = swiftSlots }
     }
 
     public func value(of name: String) -> Value? { document.slot(named: name).map(slotValue) }
@@ -2573,56 +2565,14 @@ public final class LoomRuntime {
     @discardableResult
     public func set(slot: Int, _ value: Value) -> Bool {
         guard !pageRefused, !isPreparingLazyRowResource, document.state.indices.contains(slot) else { return false }
-        if let pageSession { return pageSession.send([.int(0), .int(slot), value] + (askedCurve?.event ?? [])).contains(slot) }
-        var size: Int?
-        if trust < .app {
-            let available = remainingStateBytes + slotSizes[slot]
-            guard let measured = LoomRuntimeLimits.externalSize(value, byteLimit: available) else {
-                return false
-            }
-            size = measured
-        }
-        let fields: [String]?
-        if case let .record(old) = slots[slot], case let .record(new) = value {
-            if old.sameStorage(as: new) { return false }
-            let keys = LoomRuntime.changedKeys(old, new)
-            guard !keys.isEmpty else { return false }
-            fields = keys
-        } else if case let .list(old) = slots[slot], case let .list(new) = value {
-            if LazyEdit.sameListStorage(old, new) { return false }
-            guard old != new else { return false }
-            fields = nil
-        } else {
-            guard slots[slot] != value else { return false }
-            fields = nil
-        }
-        if let size {
-            remainingStateBytes += slotSizes[slot] - size
-            slotSizes[slot] = size
-        }
-        let wasClean = changedSlots.isEmpty
-        if changedSlots.contains(slot) {
-            if let fields, var pending = changedFields[slot] {
-                for f in fields where !pending.contains(f) { pending.append(f) }
-                changedFields[slot] = pending
-            } else {
-                changedFields[slot] = nil
-            }
-        } else {
-            changedFields[slot] = fields
-        }
-        invalidateListState(slot: slot, fields: fields)
-        #if DEBUG || LOOM_DIAGNOSTICS
-        if diagnostics != nil { observeState(slot, value, replacing: slots[slot]) }
-        #endif
-        slots[slot] = value
-        noteChangedSlot(slot)
-        if wasClean { delegate?.loomRuntimeNeedsFlush(self) }
-        return true
+        if pageSession == nil { startPageSession { LoomRustSession($0) } }
+        guard let pageSession else { return false }
+        var event: [Value] = [.int(0), .int(slot), value]
+        if case .record = value, !usesPlatformNodes, pageSession.owner == nil { event.append(.bool(true)) }
+        return pageSession.send(event + (askedCurve?.event ?? [])).contains(slot)
     }
 
     private func invalidateListState(slot: Int, fields: [String]?) {
-
         if !pendingListOps.isEmpty {
             let drop = pendingListOps.keys.filter { $0.matches(slot: slot, fields: fields) }
             for t in drop {
