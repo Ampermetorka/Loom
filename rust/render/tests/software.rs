@@ -2145,3 +2145,66 @@ fn scene_drawing_renders_backdrop_blur_darken_progressive_fade_and_fallback() {
     let fallback = render_backdrop(unknown, true);
     assert!(px(&fallback, 20, 16)[1] > 150);
 }
+
+#[test]
+fn a_backdrop_shows_what_lies_below_and_a_plate_where_it_cannot_blur() {
+    use loom_render::bindings::Prepared;
+    let draw = |modifier: &str, effects: bool| {
+        let source = format!(
+            r##"ZStack {{
+    HStack(spacing: 0) {{
+        Rect().fill("#FF0000").frame(width: 40, height: 64)
+        Rect().fill("#0000FF").frame(width: 40, height: 64)
+    }}.frame(width: 80, height: 64)
+    ZStack {{}}.frame(width: 48, height: 32){modifier}
+}}.frame(width: 80, height: 64)"##
+        );
+        let mut layout = page(&source, 80, 64);
+        let mut scene = Scene::default();
+        layout.scene(Size { width: 80., height: 64. }, Grid::default(), &mut scene);
+        let frame = Frame { width: 80., height: 64., ..Default::default() };
+        let resources = Prepared { layout: Some(&layout), ..Default::default() };
+        let drawing = SceneDrawing::new(&scene, frame, &resources, &Display::default()).unwrap();
+        let surface = Surface { width: 80., height: 64., scale: 1., effects };
+        let image = paint(surface, drawing.list(), &drawing.content).unwrap();
+        move |x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 80 + x]
+    };
+    let (red, blue) = ([0, 0, 255, 255], [255, 0, 0, 255]);
+    let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2);
+
+    let plain = draw(".backdrop(blur: 3)", true);
+    assert!(near(plain(39, 32), [111, 0, 144, 255]), "{:?}", plain(39, 32));
+    assert!(near(plain(17, 32), red) && near(plain(62, 32), blue));
+    assert_eq!([plain(39, 10), plain(40, 10)], [red, blue]);
+    let half = draw(".backdrop(blur: 3).opacity(0.5)", true);
+    assert!(near(half(39, 32), [55, 0, 200, 255]), "{:?}", half(39, 32));
+
+    let falls = draw(r#".backdrop(material: "variableBlur", blur: 24, edgeSize: 20)"#, true);
+    assert!(falls(39, 47)[2] > 235 && falls(40, 47)[0] > 235, "{:?} {:?}", falls(39, 47), falls(40, 47));
+    let rises = draw(r#".backdrop(material: "variableBlur", blur: 24, edgeSize: 20, fade: "top")"#, true);
+    assert!((16..48).all(|y| near(rises(39, y), falls(39, 63 - y))));
+    let edge = r#".backdrop(material: "variableBlur", blur: 3, edgeSize: 20, fade: "top")"#;
+    let (whole, cut) = (draw(edge, true), draw(&format!("{edge}.offset(y: -24)"), true));
+    assert!(cut(39, 0)[0] >= whole(39, 24)[0], "{:?} {:?}", cut(39, 0), whole(39, 24));
+    assert!((5..24).all(|y| near(cut(39, y), whole(39, y + 24))));
+
+    let turned = draw(".backdrop(blur: 3).rotation(30)", true);
+    assert_eq!(turned(40, 32), draw(".backdrop(blur: 3)", false)(40, 32));
+    let menu = draw(r#".backdrop(material: "menu", radius: 12)"#, false);
+    assert_eq!([menu(17, 17), menu(40, 32)], [red, [0xf6, 0xf6, 0xf6, 255]]);
+    let tint = draw(r##".backdrop(blur: 3, tint: "#00FF00")"##, false);
+    let glass = draw(r##".glass(forceBlur: true, tint: "#00FF00")"##, false);
+    assert!((0..64).all(|y| (0..80).all(|x| tint(x, y) == glass(x, y))), "{:?} {:?}", tint(40, 32), glass(40, 32));
+}
+
+#[test]
+fn a_backdrop_over_an_empty_place_stays_empty() {
+    let mut layout = page("ZStack { ZStack {}.frame(width: 20, height: 20).backdrop(blur: 6) }.frame(width: 40, height: 40)", 40, 40);
+    let mut scene = Scene::default();
+    layout.scene(Size { width: 40., height: 40. }, Grid::default(), &mut scene);
+    let frame = Frame { width: 40., height: 40., ..Default::default() };
+    let drawing = SceneDrawing::new(&scene, frame, &(), &Display::default()).unwrap();
+    let surface = Surface { width: 40., height: 40., scale: 1., effects: true };
+    let image = paint(surface, drawing.list(), &drawing.content).unwrap();
+    assert!(image.bgra().iter().all(|&channel| channel == 0));
+}

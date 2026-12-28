@@ -96,6 +96,13 @@ pub struct Glass {
     pub panel: Quad,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Backdrop {
+    pub shape: BoxShape,
+    pub frost: crate::glass::Frost,
+    pub plate: Glass,
+}
+
 pub use loom_runtime::model::Trust;
 
 pub fn blur_radius(points: f64, trust: Trust) -> f64 {
@@ -159,6 +166,7 @@ pub enum Command {
     Text(u32),
     Picture(u32),
     Glass(u32),
+    Backdrop(u32),
     GradientPicture(u32),
     Group { layer: u32, children: u32 },
 }
@@ -176,6 +184,7 @@ pub struct DisplayList<'a> {
     pub pictures: &'a [Picture],
     pub sampling: crate::sampling::Sampling,
     pub glass: &'a [Glass],
+    pub backdrops: &'a [Backdrop],
     pub gradients: &'a [GradientPicture],
     pub layers: &'a [Layer],
     pub stops: &'a [ColorStop],
@@ -357,6 +366,12 @@ impl DisplayList<'_> {
                     glass.program.slice(self.programs).ok_or(Error::Index)?;
                     glass.frost.is_none_or(crate::glass::Frost::valid)
                         && self.quad_ok(glass.panel, &mut stop_work)?
+                }
+                Command::Backdrop(i) => {
+                    let backdrop = self.backdrops.get(i as usize).ok_or(Error::Index)?;
+                    shape_ok(backdrop.shape)
+                        && backdrop.frost.valid()
+                        && self.quad_ok(backdrop.plate.panel, &mut stop_work)?
                 }
             };
             if !valid {

@@ -2,7 +2,7 @@ use crate::{
     Frame,
     clip::RoundedRect,
     geometry::{Affine, Edges},
-    list::{BoxShape, Command, DisplayList, Error, Layer, Quad, Surface},
+    list::{Backdrop, BoxShape, Command, DisplayList, Error, Layer, Quad, Surface},
     picture_layer::{CornerClip, PictureLayer},
     runtime::{Display, Op, RuntimeFrame, packed, rectangle},
 };
@@ -251,6 +251,12 @@ impl<'a> Painter<'a> {
                 }
                 Command::Path(i) => self.path(image, i as usize, clip)?,
                 Command::Glass(i) => self.glass(image, self.list.glass[i as usize], clip)?,
+                Command::Backdrop(i) => {
+                    let Backdrop { shape, frost, plate } = self.list.backdrops[i as usize];
+                    if !self.effects || !self.frost(image, shape, frost, clip)? {
+                        self.glass(image, plate, clip)?;
+                    }
+                }
                 Command::Shadow(i) => self.box_shadow(image, self.list.shadows[i as usize], clip)?,
             }
         }

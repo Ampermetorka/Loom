@@ -1,7 +1,9 @@
 use crate::list::*;
-use crate::runtime::{Display, DisplayLayer, Op, RuntimeFrame, packed};
+use crate::runtime::{Display, DisplayLayer, Op, PageLayout, RuntimeFrame, packed};
 use crate::{Frame, TableRange};
-use loom_runtime::display::{Effect, GradientShape, MaskKind, Mixing, Scene, Shell, Step};
+use loom_runtime::display::{
+    BackdropFilter, Cover, Effect, GradientShape, MaskKind, Mixing, Scene, Shell, Step,
+};
 use loom_runtime::layout::tree::Kind;
 
 #[derive(Default)]
@@ -14,6 +16,7 @@ pub struct SceneDrawing {
     pictures: Vec<Picture>,
     shadows: Vec<Shadow>,
     glass: Vec<Glass>,
+    backdrops: Vec<Backdrop>,
     programs: Vec<u8>,
     gradients: Vec<GradientPicture>,
     stops: Vec<ColorStop>,
@@ -84,6 +87,34 @@ fn group(effect: Effect, start: usize, viewport: Frame) -> Result<Layer, Error> 
         Effect::Mask { kind, bounds, .. } => clip(kind.shell(bounds).ok_or(Error::Effect)?),
         _ => return Err(Error::Effect),
     })
+}
+
+fn plate(
+    layout: Option<&PageLayout>,
+    scene: &Scene,
+    element: u32,
+    shell: Shell,
+    filter: &BackdropFilter,
+) -> Glass {
+    let tinted = layout
+        .filter(|_| matches!(filter.cover, Cover::Plain(_)))
+        .and_then(|page| page.tinted_blur_panel(element, shell, scene));
+    let (shadow, panel, border) = match tinted {
+        Some((panel, shadow, color, border)) => (shadow.is_some(), Some((panel, color)), border),
+        None => (false, filter.covered(shell, false), None),
+    };
+    Glass {
+        shadow,
+        frost: None,
+        program: TableRange::default(),
+        panel: panel.map_or_else(Quad::default, |(shell, color)| Quad {
+            shape: shape(shell),
+            color: packed(color, 1.),
+            border: if border.is_some() { 0.5 } else { 0. },
+            border_color: border.map_or(0, |ink| packed(ink, 1.)),
+            ..Default::default()
+        }),
+    }
 }
 
 impl SceneDrawing {
@@ -561,17 +592,7 @@ impl SceneDrawing {
                     drawing.content(item.instance, item.element, frame, viewport, Some(op))
                 }
                 Step::Backdrop { shell, filter } => {
-                    let panel = filter.covered(shell, false).map_or(
-                        Quad {
-                            shape: shape(shell),
-                            ..Default::default()
-                        },
-                        |(cover, color)| Quad {
-                            shape: shape(cover),
-                            color: packed(color, 1.),
-                            ..Default::default()
-                        },
-                    );
+                    let plate = plate(resources.layout(), scene, item.element, shell, &filter);
                     if filter.blurs() {
                         let edge = filter.fade().map_or(0., |fade| {
                             let edge = fade.edge.max(1.).min(shell.frame.height);
@@ -586,18 +607,13 @@ impl SceneDrawing {
                             tint: packed(filter.tint, 1.),
                             edge,
                         };
-                        let index = drawing.glass.len() as u32;
-                        drawing.glass.push(Glass {
-                            shadow: false,
-                            frost: Some(frost),
-                            program: TableRange::default(),
-                            panel,
-                        });
-                        Command::Glass(index)
-                    } else if panel.color & 255 != 0 {
-                        drawing.quad(panel)
+                        let index = drawing.backdrops.len() as u32;
+                        drawing.backdrops.push(Backdrop { shape: shape(shell), frost, plate });
+                        Command::Backdrop(index)
                     } else {
-                        drawing.quad(Quad::default())
+                        let index = drawing.glass.len() as u32;
+                        drawing.glass.push(plate);
+                        Command::Glass(index)
                     }
                 }
                 Step::Dust {
@@ -816,6 +832,7 @@ impl SceneDrawing {
             quads: &self.quads,
             shadows: &self.shadows,
             glass: &self.glass,
+            backdrops: &self.backdrops,
             programs: &self.programs,
             pictures: &self.pictures,
             gradients: &self.gradients,
