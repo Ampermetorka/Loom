@@ -36,13 +36,14 @@ pub(super) struct Pane {
 }
 
 impl Union {
-    fn leaves_with(&self, source: &drawing::ExitSource) -> bool {
+    fn leaves_with(&self, scene: &drawing::Scene, source: &drawing::ExitSource) -> bool {
         let is_whole = |range: &Range<usize>| {
             let is_held = range.contains(&self.start);
             self.panes.iter().all(|pane| (range.start < pane.commands.end && pane.commands.start < range.end) == is_held)
         };
         let mut ranges = source.scales.iter().map(|(range, _)| range)
             .chain(source.fades.iter().map(|(range, _)| range))
+            .chain(scene.exits.fades.iter().map(|(range, _)| range).filter(|range| source.start <= range.start && range.end <= source.end))
             .chain(source.colors.iter().map(|(range, _)| range))
             .chain(source.matched.iter().map(|(range, _)| range));
         source.start <= self.start
@@ -67,7 +68,7 @@ struct Kept {
 }
 
 fn lenses(batch: &Batch<'_>, base: usize, scene: &drawing::Scene, source: &drawing::ExitSource, items: Range<usize>) -> Vec<Kept> {
-    let leaves = |lens: &Lens| lens.union.as_ref().is_none_or(|union| union.leaves_with(source));
+    let leaves = |lens: &Lens| lens.union.as_ref().is_none_or(|union| union.leaves_with(scene, source));
     stage(|s| {
         let shown = s.frame.items.get(items.clone()).unwrap_or_default();
         items.clone().zip(shown).filter_map(|(at, item)| {
@@ -79,9 +80,9 @@ fn lenses(batch: &Batch<'_>, base: usize, scene: &drawing::Scene, source: &drawi
     })
 }
 
-fn joined<'a>(all: impl IntoIterator<Item = &'a Joined>, source: &drawing::ExitSource) -> Vec<Rc<Lens>> {
+fn joined<'a>(all: impl IntoIterator<Item = &'a Joined>, scene: &drawing::Scene, source: &drawing::ExitSource) -> Vec<Rc<Lens>> {
     let leaves_alone = |(at, _, union): &&Joined| {
-        (source.start..source.end).contains(at) && !union.as_ref().is_some_and(|union| union.leaves_with(source))
+        (source.start..source.end).contains(at) && !union.as_ref().is_some_and(|union| union.leaves_with(scene, source))
     };
     all.into_iter().filter(leaves_alone).map(|(_, lens, _)| lens.clone()).collect()
 }
@@ -446,6 +447,7 @@ pub(super) struct Source {
     colors: Vec<(Range<usize>, drawing::ExitColor)>,
     matched: Vec<(Range<usize>, u32)>,
     slides: Vec<(Range<usize>, Slide)>,
+    dims: Vec<Fade>,
     cuts: Vec<(Range<usize>, Cut, Option<Slide>)>,
     sweeps: Vec<(Range<usize>, Rc<Sweep>)>,
     outer: Option<gpui::Bounds<gpui::Pixels>>,
@@ -486,6 +488,9 @@ impl Source {
         for (part, ..) in &mut self.cuts {
             *part = span(part);
         }
+        for fade in &mut self.dims {
+            fade.items = span(&fade.items);
+        }
         for (part, _) in &mut self.sweeps {
             *part = span(part);
         }
@@ -521,6 +526,7 @@ impl Source {
         self.matched.extend(below.matched);
         self.slides.extend(below.slides);
         self.cuts.extend(below.cuts);
+        self.dims.extend(below.dims);
         self.sweeps.extend(below.sweeps);
         self.arrivals.extend(below.arrivals.into_iter().map(|(at, child)| (at + count, child)));
         self.media.extend(below.media.into_iter().map(|(at, hosted)| (at + count, hosted)));
@@ -528,6 +534,23 @@ impl Source {
         for &(alpha, at) in below.alphas.entries() {
             self.alphas.insert(at + count, alpha);
         }
+    }
+
+    fn dimmed(&self, index: usize, time: f64) -> (f64, Option<f64>) {
+        let first = self.dims.partition_point(|fade| fade.items.end <= index);
+        let (mut open, mut closing) = (1., None);
+        for fade in self.dims[first..].iter().filter(|fade| fade.items.contains(&index)) {
+            let factor = || f64::from(fade.track.factor(time));
+            if !fade.is_closed {
+                *closing.as_mut().unwrap_or(&mut open) *= factor();
+            } else if index + 1 == fade.items.end {
+                closing = Some(closing.unwrap_or(open) * factor());
+                open = 1.;
+            } else {
+                break;
+            }
+        }
+        (open, closing)
     }
 
     fn fade(&self, local: usize, mut shape: &mut Shape, stops: &mut [(f32, gpui::Hsla)], factor: f64) {
@@ -671,7 +694,7 @@ pub(super) fn walk(
     for source in sources() {
         let Range { start, end } = items(&(source.start..source.end))?;
         let held = boundary(source.start)?.1.end..boundary(source.end)?.1.start;
-        let joined = joined(&batch.joined, source);
+        let joined = joined(&batch.joined, scene, source);
         let arrivals: Vec<_> = batch.arrivals.iter()
             .filter(|(at, slot, _)| (source.start..source.end).contains(at) && (start..=end).contains(slot))
             .map(|(_, slot, child)| (*slot - start, child.clone()))
@@ -697,9 +720,10 @@ pub(super) fn walk(
         for (range, element) in &source.matched {
             matched.push((items(range)?, *element));
         }
-        let slides = if source.slides.is_empty() { Vec::new() } else { slides(batch, [0; 2], scene, source, start..end) };
-        let cuts = moving_cuts(batch, [0; 2], scene, source, start..end);
-        batch.sources.push(captured(batch, scene, source, start..end, base, held, alpha, Marked { joined, arrivals, scales, fades, colors, matched, slides, cuts, entered: source.entered }));
+        let slides = if source.slides.is_empty() { Vec::new() } else { slides(batch, [0; 3], scene, source, start..end) };
+        let cuts = moving_cuts(batch, [0; 3], scene, source, start..end);
+        let dims = dims(batch, [0; 3], source, &(start..end));
+        batch.sources.push(captured(batch, scene, source, start..end, base, held, alpha, Marked { joined, arrivals, scales, fades, colors, matched, slides, dims, cuts, entered: source.entered }));
     }
     for source in sources().filter(|source| source.is_unseen) {
         hold_unseen(batch, scene, source, alpha, &mut draw)?;
@@ -725,13 +749,14 @@ fn hold_unseen(
     batch.keeps_wholes = keeps_wholes;
     let items = start..marks().0;
     let (slides, cuts) = (slides(batch, marked, scene, source, items.clone()), moving_cuts(batch, marked, scene, source, items.clone()));
+    let dims = dims(batch, marked, source, &items);
     batch.marks.truncate(marked);
     let arrivals: Vec<_> = batch.arrivals.split_off(arrivals).into_iter().map(|(_, at, child)| (at - start, child)).collect();
     let sweeps = sweeps(batch, items.clone(), &arrivals);
     let wholes = wholes(batch, first_whole..batch.wholes.len(), &sweeps, items.clone());
     let exact = exacts(batch, first_whole..batch.wholes.len());
     batch.wholes.truncate(first_whole);
-    let (held_lenses, held_joined) = (self::lenses(batch, lenses, scene, source, items.clone()), self::joined(&batch.joined[joined..], source));
+    let (held_lenses, held_joined) = (self::lenses(batch, lenses, scene, source, items.clone()), self::joined(&batch.joined[joined..], scene, source));
     batch.lenses.truncate(lenses);
     batch.joined.truncate(joined);
     batch.sources.push(Source {
@@ -756,6 +781,7 @@ fn hold_unseen(
         colors: source.colors.iter().filter(|(span, _)| *span == whole).map(|(_, track)| (items.clone(), track.clone())).collect(),
         matched: source.matched.iter().take(1).map(|&(_, element)| (items.clone(), element)).collect(),
         slides,
+        dims,
         cuts,
         sweeps,
         items,
@@ -780,7 +806,7 @@ fn hold_unseen(
 
 fn slides(
     batch: &Batch<'_>,
-    [from, _]: [usize; 2],
+    [from, ..]: [usize; 3],
     scene: &drawing::Scene,
     source: &drawing::ExitSource,
     items: Range<usize>,
@@ -816,9 +842,61 @@ pub(super) fn close(batch: &mut Batch<'_>, cut: Option<usize>) {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct Fade {
+    at: usize,
+    items: Range<usize>,
+    is_closed: bool,
+    track: drawing::ExitOpacity,
+}
+
+impl Fade {
+    pub(super) fn shift(&mut self, by: usize) {
+        self.items = self.items.start + by..self.items.end + by;
+    }
+}
+
+pub(super) fn note_fade(
+    batch: &mut Batch<'_>,
+    scene: &drawing::Scene,
+    (own, body): (u32, Range<usize>),
+    ([.., from], start): ([usize; 3], usize),
+    is_closed: bool,
+) {
+    let before = scene.exits.fades.partition_point(|(range, _)| range.start < body.start);
+    let Some((range, track)) = before.checked_sub(1).and_then(|last| scene.exits.fades.get(last)) else { return };
+    let items = start..stage(|s| s.frame.items.len());
+    if batch.hosted_depth > 0
+        || !batch.marks.follows_layers
+        || items.is_empty()
+        || range.end != body.end
+        || scene.commands[range.start].element != own
+        || batch.marks.fades[from..].iter().any(|fade| fade.at == range.start)
+    {
+        return;
+    }
+    batch.marks.fades.push(Fade { at: range.start, items, is_closed, track: track.clone() });
+}
+
+fn dims(batch: &Batch<'_>, [.., from]: [usize; 3], source: &drawing::ExitSource, items: &Range<usize>) -> Vec<Fade> {
+    let found = batch.marks.fades.get(from..).unwrap_or_default().iter();
+    found.filter(|fade| (source.start..source.end).contains(&fade.at) && items.start <= fade.items.start && fade.items.end <= items.end).cloned().collect()
+}
+
+fn close_faded(shape: &mut Shape, factor: f64) -> bool {
+    use super::super::Fill;
+    use crate::desktop::group::Group;
+    match shape {
+        Shape::Group(Group::Over(opacity) | Group::Mix(_, opacity), _) => *opacity = (f64::from(*opacity) * factor).clamp(0., 1.) as f32,
+        Shape::Quad(_, _, Fill::Solid(color) | Fill::FadeSheet { color, .. }, ..) => color.a = 1. - (f64::from(1. - color.a) * factor).clamp(0., 1.) as f32,
+        _ => return false,
+    }
+    true
+}
+
 fn moving_cuts(
     batch: &Batch<'_>,
-    [_, from]: [usize; 2],
+    [_, from, _]: [usize; 3],
     scene: &drawing::Scene,
     source: &drawing::ExitSource,
     items: Range<usize>,
@@ -864,13 +942,14 @@ struct Marked {
     colors: Vec<(Range<usize>, drawing::ExitColor)>,
     matched: Vec<(Range<usize>, u32)>,
     slides: Vec<(Range<usize>, Slide)>,
+    dims: Vec<Fade>,
     cuts: Vec<(Range<usize>, Cut, Option<Slide>)>,
     entered: Option<Pose>,
 }
 
 fn captured(batch: &Batch<'_>, scene: &drawing::Scene, source: &drawing::ExitSource, items: Range<usize>, base: usize, held: Range<usize>, alpha: f64, marked: Marked) -> Source {
     let Range { start, end } = items;
-    let Marked { joined, arrivals, scales, fades, colors, matched, slides, cuts, entered } = marked;
+    let Marked { joined, arrivals, scales, fades, colors, matched, slides, dims, cuts, entered } = marked;
     let is_drawn = |(at, wave): &&(usize, Wave)| {
         (start..end).contains(at) && stage(|s| s.frame.items.get(*at).and_then(|item| outline_key(&item.shape))) == Some(wave.key)
     };
@@ -898,6 +977,7 @@ fn captured(batch: &Batch<'_>, scene: &drawing::Scene, source: &drawing::ExitSou
         colors,
         matched,
         slides,
+        dims,
         cuts,
         sweeps,
         outer: stage(|s| s.clips.last().copied()),
@@ -931,7 +1011,7 @@ pub(super) fn keep_settled(
         let end = count();
         if start < end {
             let nested: Vec<_> = batch.arrivals[arrivals..].iter().map(|(_, slot, child)| (*slot - start, child.clone())).collect();
-            let marked = |source| Marked { arrivals: nested.clone(), slides: slides(batch, marks, scene, source, start..end), cuts: moving_cuts(batch, marks, scene, source, start..end), ..Marked::default() };
+            let marked = |source| Marked { arrivals: nested.clone(), slides: slides(batch, marks, scene, source, start..end), dims: dims(batch, marks, source, &(start..end)), cuts: moving_cuts(batch, marks, scene, source, start..end), ..Marked::default() };
             let mut kept: Vec<_> = leaving.iter().map(|source| captured(batch, scene, source, start..end, base, wholes..batch.wholes.len(), alpha, marked(source))).collect();
             preserve(&mut kept);
             batch.sources.truncate(before);
@@ -1161,6 +1241,7 @@ impl Groups {
                     && [from, to] == [Affine::IDENTITY; 2]
                     && source.matched.is_empty()
                     && source.fades.is_empty()
+                    && source.dims.is_empty()
                     && source.colors.is_empty()
                     && source.arrivals.is_empty()
                     && source.joined.is_empty()
@@ -1249,7 +1330,8 @@ impl Groups {
                             && source.matched.is_empty() && source.arrivals.is_empty() && source.joined.is_empty()
                             && source.sweeps.is_empty() =>
                     {
-                        (body, opacity * f64::from(1. - color.a))
+                        let closing = source.dimmed(source.items.end - 1, sample.time).1.unwrap_or(1.);
+                        (body, opacity * f64::from(1. - color.a) * closing)
                     }
                     _ => (items, opacity),
                 };
@@ -1317,6 +1399,8 @@ impl Groups {
                                 .peek()
                                 .filter(|(span, _)| span.contains(&index))
                                 .map_or(1., |(_, track)| f64::from(track.factor(sample.time)));
+                            let (open, closing) = if source.dims.is_empty() { (1., None) } else { source.dimmed(index, sample.time) };
+                            let mut fade = fade * open;
                             while slides.peek().is_some_and(|(span, _)| span.end <= index) {
                                 slides.next();
                             }
@@ -1359,6 +1443,9 @@ impl Groups {
                                 return Ok(Some((drop, factor, clip, item.curve)));
                             }
                             let mut shape = copy_shape(&item.shape, record, &mut s.frame, 0, Default::default(), 1.)?;
+                            if let Some(closing) = closing && !close_faded(&mut shape, closing) {
+                                fade *= closing;
+                            }
                             let mut factor = if masks_only { 1. } else { fade * opacity };
                             if let Shape::Image(image) = &mut shape
                                 && let Some(hosted) = picture_at(image, local)
@@ -2468,6 +2555,7 @@ mod tests {
             colors: Vec::new(),
             matched: vec![(1..2, 42)],
             slides: vec![(1..2, Default::default())],
+            dims: Vec::new(),
             cuts: Vec::new(),
             sweeps: Vec::new(),
             outer: None,
@@ -2509,6 +2597,7 @@ mod tests {
             fades: Vec::new(),
             matched: Vec::new(),
             slides: Vec::new(),
+            dims: Vec::new(),
             cuts: Vec::new(),
             sweeps: Vec::new(),
             outer: None,
@@ -2750,6 +2839,7 @@ mod tests {
             colors: Vec::new(),
             matched: Vec::new(),
             slides: Vec::new(),
+            dims: Vec::new(),
             cuts: Vec::new(),
             sweeps: Vec::new(),
             outer: None,
@@ -2972,6 +3062,7 @@ mod tests {
             colors: Vec::new(),
             matched: Vec::new(),
             slides: Vec::new(),
+            dims: Vec::new(),
             cuts: Vec::new(),
             sweeps: Vec::new(),
             outer: None,

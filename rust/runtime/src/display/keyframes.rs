@@ -861,31 +861,47 @@ impl Settling {
 }
 
 #[derive(Clone)]
+enum Fading {
+    Keys(Playing),
+    Eased(super::motion::Track<f64>),
+}
+
+impl Fading {
+    fn value(&self, time: f64) -> Option<f64> {
+        let value = match self {
+            Self::Keys(track) => track.value(Channel::Opacity, track.progress(time)?)?,
+            Self::Eased(track) => track.value(time),
+        };
+        Some(value.clamp(0., 1.))
+    }
+}
+
+#[derive(Clone)]
 pub struct ExitOpacity {
-    track: Playing,
+    track: Fading,
     initial: f64,
 }
 
 impl ExitOpacity {
     pub(super) fn capture(track: Playing, time: f64) -> Option<Self> {
-        let initial = Self::value(&track, time)?;
+        Self::going_on(Fading::Keys(track), time)
+    }
+
+    pub(super) fn eased(track: super::motion::Track<f64>, time: f64) -> Option<Self> {
+        Self::going_on(Fading::Eased(track), time)
+    }
+
+    fn going_on(track: Fading, time: f64) -> Option<Self> {
+        let initial = track.value(time)?;
         (initial > 0.001).then_some(Self { track, initial })
     }
 
     pub(super) fn unseen(track: Playing) -> Self {
-        Self { track, initial: 1. }
-    }
-
-    fn value(track: &Playing, time: f64) -> Option<f64> {
-        Some(
-            track
-                .value(Channel::Opacity, track.progress(time)?)?
-                .clamp(0., 1.),
-        )
+        Self { track: Fading::Keys(track), initial: 1. }
     }
 
     pub fn factor(&self, time: f64) -> f32 {
-        (Self::value(&self.track, time).unwrap_or(self.initial) / self.initial) as f32
+        (self.track.value(time).unwrap_or(self.initial) / self.initial) as f32
     }
 }
 
