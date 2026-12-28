@@ -438,8 +438,11 @@ impl Zone {
                 {
                     return Ok(zone);
                 }
-                if let Some(zone) = Self::named(&name)? {
-                    return Ok(zone);
+                match Self::named(&name) {
+                    Ok(Some(zone)) => return Ok(zone),
+                    Ok(None) => {}
+                    Err(Error::Unsupported(_)) if variable == "TZFILE" => {}
+                    Err(error) => return Err(error),
                 }
             }
         }
