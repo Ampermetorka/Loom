@@ -319,6 +319,15 @@ public final class Painter {
         spoil()
     }
 
+    private func scatter(_ draw: @escaping (Double) -> Void) {
+        play { [weak self, time] elapsed in
+            guard let self else { return nil }
+            dustClock.move(to: time + elapsed, runs: active)
+            draw(dustClock.now)
+            return active ? Dust.frame : nil
+        }
+    }
+
     func expect(_ seconds: Double) {
         watch?.ask(in: seconds)
         if seconds > 0.05 { wake = min(wake ?? seconds, seconds) } else { paced = min(paced ?? seconds, seconds) }
@@ -1521,35 +1530,25 @@ public final class Painter {
     }
 
     private func particleOverlay(_ e: Element, _ c: Canvas, _ bounds: CGRect) {
-        let id = ObjectIdentifier(e)
-        let overlay: ParticleOverlay
-        if let kept = particleOverlays[id], kept.owner === e {
-            overlay = kept
-        } else {
-            overlay = ParticleOverlay(e)
-            particleOverlays[id] = overlay
-        }
-        overlay.turn = turn
+        let id = ObjectIdentifier(e), overlay = particleOverlays[id].flatMap { $0.owner === e ? $0 : nil } ?? ParticleOverlay(e)
+        (particleOverlays[id], overlay.turn) = (overlay, turn)
         guard case let .record(fields) = e.style.particles, fields["style"]?.text == "spoiler" else {
             overlay.dust = nil
             let emitter = overlay.particles ?? Particles()
             overlay.particles = emitter
-            particles(e, c, bounds, emitter)
-            return
+            return particles(e, c, bounds, emitter)
         }
-        overlay.particles = nil
         let dust = overlay.dust ?? MediaDust()
-        overlay.dust = dust
+        (overlay.particles, overlay.dust) = (nil, dust)
         let opacity = dust.update(revealed: fields["revealed"]?.isTruthy == true, at: time)
         if dust.fading { again(1.0 / 60) }
         guard opacity > 0 else { return }
-        let stationary = fields["stationary"]?.isTruthy == true
-        let holes = stationary ? [] : dustHoles(e)
-        let ink = Ink(1, 1, 1).faded(opacity)
-        var specks = Specks(c, ink, within: Area(MediaDustLayout(bounds, moving: !stationary).frame))
-        dust.draw(bounds, stationary: stationary, time: dustClock.now, limit: dustLimit, holes: holes) { specks.add(x: $0, y: $1, side: $2, $3) }
-        specks.paint()
-        if active { again(Dust.frame) }
+        let stationary = fields["stationary"]?.isTruthy == true, holes = stationary ? [] : dustHoles(e)
+        scatter { [dustLimit] now in
+            var specks = Specks(c, Ink(1, 1, 1).faded(opacity), within: Area(MediaDustLayout(bounds, moving: !stationary).frame))
+            dust.draw(bounds, stationary: stationary, time: now, limit: dustLimit, holes: holes) { specks.add(x: $0, y: $1, side: $2, $3) }
+            specks.paint()
+        }
     }
 
     private func dustHoles(_ e: Element) -> [MediaDust.Hole] {
@@ -2251,17 +2250,15 @@ public final class Painter {
     private func dust(_ e: Element, _ c: Canvas, _ placed: Typesetter.Placed) {
         let hidden = placed.content.marks.filter { $0.spoiler && $0.shown < 1 }
         guard let shown = hidden.first?.shown else { return }
-        spoil()
-        let rects = hidden.flatMap { placed.rects($0.start..<$0.end, for: .spoiler) }
-        Dust(rects, on: c, in: window).paint(c, palette.ink(foreground(e), "text").faded(1 - shown), time: dustClock.now)
-        if shown > 0 { again(1.0 / 60) } else if active { again(Dust.frame) }
+        cover(hidden.flatMap { placed.rects($0.start..<$0.end, for: .spoiler) }, c, palette.ink(foreground(e), "text").faded(1 - shown))
+        if shown > 0 { again(1.0 / 60) }
     }
 
     func cover(_ rects: [CGRect], _ c: Canvas, _ ink: Ink) {
         guard !rects.isEmpty else { return }
         spoil()
-        Dust(rects, on: c, in: window).paint(c, ink, time: dustClock.now)
-        if active { again(Dust.frame) }
+        let dust = Dust(rects, on: c, in: window)
+        scatter { dust.paint(c, ink, time: $0) }
     }
 
     private func blur(of e: Element, _ look: Look, _ shown: Moving?) -> Double {
