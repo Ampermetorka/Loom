@@ -174,7 +174,7 @@ struct Node {
 
 impl Node {
     fn is_plain(&self) -> bool {
-        matches!(self.style.kind, 1..=8 | 14..=17 | 19..=28 | 30..=35)
+        matches!(self.style.kind, 1..=8 | 14..=17 | 19..=28 | 30..=35 | FIN_CYCLE)
     }
 
     fn keeps_its_look(&self) -> bool {
@@ -282,7 +282,7 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
         (rgb.as_ptr(), rgb.len())
     } else if let Some(image) = node.pixels.as_ref().filter(|_| event == 2) {
         (image.bgra.as_ptr(), image.bgra.len())
-    } else if event == 2 && !node.operands.is_empty() {
+    } else if (event == 2 || event == 0 && node.style.kind == FIN_CYCLE) && !node.operands.is_empty() {
         (node.operands.as_ptr().cast(), node.operands.len() * size_of::<f64>())
     } else if event == 2 && !node.stops.is_empty() {
         (node.stops.as_ptr().cast(), node.stops.len() * size_of::<[f64; 5]>())
@@ -563,6 +563,7 @@ const MOST_ROUTES: usize = 64;
 const PINNED: u32 = 43;
 const DISPLACEMENT: u32 = 44;
 const GLASS_GROUP: u32 = 46;
+const FIN_CYCLE: u32 = 47;
 const BELOW_NATIVES: u16 = 237;
 const ABOVE_NATIVES: u16 = 201;
 const ROW_PIN: u16 = 292;
@@ -2447,8 +2448,25 @@ impl Presenter {
                     }
                     node.resource = s.resources;
                 }
+                Step::Path { frame, fill: None, stroke: Some(stroke), .. }
+                    if item.kind == Kind::Spinner as u8 =>
+                {
+                    use loom_motion::effects::{FIN_COUNT, STEP_ANGLE, STEP_INTERVAL, STOPPED_ALPHA, fin_alpha, spinner};
+                    if !native_controls.insert(cmd.element) {
+                        continue;
+                    }
+                    let (_, from, to, width) = spinner(loom_motion::Size { width: frame.width, height: frame.height });
+                    style.kind = FIN_CYCLE;
+                    style.flags = FIN_COUNT as u32;
+                    style.rect(frame);
+                    style.args = [from.y, to.y, width, STEP_ANGLE, STEP_INTERVAL, scale];
+                    style.color = stroke.color;
+                    style.color[3] = 1.;
+                    node.operands = tree.take_operands();
+                    node.operands.extend((0..FIN_COUNT).map(|i| fin_alpha(i, 0).max(STOPPED_ALPHA)));
+                }
                 Step::Path { frame, fill: None, stroke: Some(_), .. }
-                    if item.kind == Kind::Spinner as u8 || item.kind == Kind::InfiniteProgress as u8 =>
+                    if item.kind == Kind::InfiniteProgress as u8 =>
                 {
                     if i > 0 && scene.commands.get(i - 1).is_some_and(|prior| {
                         prior.instance == cmd.instance
