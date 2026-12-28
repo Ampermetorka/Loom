@@ -724,6 +724,41 @@ mod tests {
         assert_eq!(replay_wheels(code, cases, WheelTrace::Glides), [(28, 243, 87); 2]);
     }
 
+    #[test]
+    fn hosted_wheel_takes_the_lift_of_an_invisible_pull_only_while_the_host_bounces() {
+        use Input::{Bool, Double, Int, List, Null};
+
+        let document = test_document(r#"ScrollView { Rect().frame(width: 200, height: 1000) }.id("list").frame(width: 200, height: 200)"#);
+        for (flags, rests) in [(0, false), (0, true), (2, false), (2, true)] {
+            let id = crate::page::host::tests::hosted_surface(&document, 0, flags);
+            let send = |now, x, y, events: &[Input<'_>]| {
+                let surface = [Int(200), Int(200), Double(now), Int(1), Int(1), Int(flags), Null, Int(0)];
+                let reply = hosted_input(id, &surface, x, y, events).unwrap();
+                let consumed = reply.strip_prefix(b"LPU1").unwrap()[0];
+                let offset = crate::with_page_snapshot(id, |s| s.layout.layout.offset(s.layout.root()).y).unwrap();
+                (consumed, offset)
+            };
+            let rest_policy = [Int(24), Bool(rests)];
+            let wheel = |now, bounces, dy, phase| {
+                let rules = [Int(9), Bool(false), Bool(false)];
+                let wheel = [Int(3), Double(100.), Double(50.), Double(0.), Double(dy), Int(phase), Int(0), Bool(true), Int(0), Bool(false)];
+                send(now, 100., 50., &[List(&rules), List(&rest_policy), List(&[Int(23), Bool(bounces)]), List(&wheel)])
+            };
+            let frame = |now, bounces| send(now, 0., 0., &[List(&[Int(23), Bool(bounces)]), List(&rest_policy), List(&[Int(10)])]);
+
+            assert_eq!(wheel(0.01, true, 9., 0).1, 0.);
+            assert_eq!(frame(0.02, true), (1, 0.));
+            assert_eq!(wheel(0.02, true, 0., 8), (1, 0.));
+            assert_eq!(wheel(0.03, false, 9., 0), (0, 0.));
+            assert_eq!(frame(0.04, false), (0, 0.));
+            assert_eq!(wheel(0.04, false, 0., 8), (0, 0.));
+            assert_eq!(wheel(0.05, true, 60., 0).1, -4.);
+            assert_eq!(frame(0.06, false), (0, 0.));
+            assert_eq!(wheel(0.06, true, 0., 8), (0, 0.));
+            assert!(crate::free(id));
+        }
+    }
+
     fn wheel_scroll_pulled(id: u64) -> bool {
         let answer = crate::page::motion(id);
         assert_eq!(answer.state, crate::DONE);
@@ -2753,10 +2788,16 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     fn field_list_input(id: u64, x: f64, y: f64, events: &[Input<'_>]) -> Option<std::sync::Arc<Vec<u8>>> {
-        use Input::{Double, Int, List, Null};
+        use Input::{Int, Null};
 
         let surface = [Int(320), Int(240), Int(0), Int(1), Int(1), Int(8), Null, Int(1)];
-        let packet = [List(&surface), List(&[]), List(&[Double(x), Double(y), Int(0)]), List(events)];
+        hosted_input(id, &surface, x, y, events)
+    }
+
+    fn hosted_input(id: u64, surface: &[Input<'_>], x: f64, y: f64, events: &[Input<'_>]) -> Option<std::sync::Arc<Vec<u8>>> {
+        use Input::{Double, Int, List};
+
+        let packet = [List(surface), List(&[]), List(&[Double(x), Double(y), Int(0)]), List(events)];
         let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
         if answer.state == crate::REFUSED {
             return None;
