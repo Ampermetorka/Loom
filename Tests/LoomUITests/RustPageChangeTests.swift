@@ -2,7 +2,7 @@
 import AppKit
 @testable import LoomCompiler
 @testable import LoomCore
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 import XCTest
 import LoomCoreAnimationCA
 
@@ -28,8 +28,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     private func picturesFromSwift(_ key: String) throws -> [NSBitmapImageRep] {
-        let images: [Data] = try swiftDrawing(key)
-        return try images.map { try XCTUnwrap(NSBitmapImageRep(data: $0)) }
+        try (swiftDrawing(key) as [Data]).map { try XCTUnwrap(NSBitmapImageRep(data: $0)) }
     }
     private func makeHostedView(_ source: String, state: [String: Value], size: CGSize, configure: (LoomView) -> Void = { _ in }, native: LoomUIContext? = nil, images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil) throws -> (LoomView, NSWindow) {
         let view = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: state, frame: CGRect(origin: .zero, size: size), native: native, images: images, media: media, layers: layers, trust: .app, rendersInitially: false)
@@ -2603,18 +2602,18 @@ final class RustPageChangeTests: XCTestCase {
 
     private func checkSameAsSwift(_ source: String, state: [String: Value] = [:], size: CGSize = CGSize(width: 240, height: 160), theme: LoomTheme = .light,
                                   _ steps: [(name: String, marks: Bool?, body: (LoomView) throws -> Void)]) throws {
-        var pictures: [[NSBitmapImageRep]] = []
+        let swift = try picturesFromSwift(nextSample())
+        var rust: [NSBitmapImageRep] = []
         try withPageDisplay { isRust in
             let (view, window) = try makeHostedView(source, state: state, size: size)
             view.theme = theme
+            view.setDeveloperRasterScale(1)
             view.updateNow()
             window.backgroundColor = theme.isDark ? .black : .white
-            var taken = [try picture(view)]
-            for step in steps { try step.body(view); taken.append(try picture(view)) }
+            rust.append(try picture(view))
+            for step in steps { try step.body(view); rust.append(try picture(view)) }
             XCTAssertEqual(view.rustPage?.isLive == true, isRust)
-            pictures.append(taken)
         }
-        let rust = try XCTUnwrap(pictures.last), swift = try picturesFromSwift(nextSample())
         XCTAssertEqual(swift.count, rust.count)
         XCTAssertLessThan(try differing(swift[0], rust[0]), 12, "open")
         for (index, step) in steps.enumerated() {
@@ -3711,6 +3710,7 @@ final class RustPageChangeTests: XCTestCase {
             if let key = life.key.asInt, leases[key]?.life === life { leases[key] = nil }
         }))
         let window = makeWindow(view); window.orderFrontRegardless(); defer { window.close() }
+        view.setDeveloperRasterScale(1)
         view.updateNow(); flush(view); XCTAssertEqual(view.rustPage?.isLive, true)
         let scroll = try XCTUnwrap(firstScroll(in: view.runtime.root)), maxY = max(0, scroll.contentSize.height - scroll.frame.height)
         func pixels(_ layer: CALayer) throws -> (red: Int, blue: Int, empty: Int, bytes: Data) {
