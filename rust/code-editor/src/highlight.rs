@@ -213,7 +213,8 @@ pub fn json(units: &[u16]) -> Vec<CodeToken> {
             while j < count && (97..=122).contains(&units[j]) {
                 j += 1;
             }
-            if matches!(String::from_utf16_lossy(&units[i..j]).as_str(), "true" | "false" | "null") {
+            let word = &units[i..j];
+            if ["true", "false", "null"].iter().any(|literal| word.iter().copied().eq(literal.encode_utf16())) {
                 out.push(CodeToken { kind: Kind::Literal, range: NsRange::new(i, j - i) });
             }
             i = j;

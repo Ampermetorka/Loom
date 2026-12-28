@@ -230,3 +230,14 @@ fn a_new_state_colours_its_name_everywhere() {
     tokens.replace(NsRange::new(10, 1), 0, &source);
     assert!(!later(&tokens));
 }
+
+#[test]
+fn only_complete_unquoted_json_words_are_literals() {
+    use loom_code_editor::{TokenKind, json_tokens};
+    let text = units(r#"["😀true",tru,true,falsex,false,null,nullable]"#);
+    let tokens = json_tokens(&text);
+    let words: Vec<_> = tokens.iter().filter(|t| t.kind == TokenKind::Literal).map(|t| {
+        String::from_utf16_lossy(&text[t.range.location..t.range.max()])
+    }).collect();
+    assert_eq!(words, ["true", "false", "null"]);
+}
