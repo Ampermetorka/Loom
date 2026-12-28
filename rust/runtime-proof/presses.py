@@ -98,7 +98,7 @@ def record(program, recorder, page):
     with tempfile.TemporaryDirectory() as temp:
         bundle = Path(temp) / "page"
         subprocess.run([recorder, "prepare", FIXTURES / f"{page}.loom", bundle], check=True)
-        (FIXTURES / f"{page}.txt").write_text((bundle / "page.loomb").read_bytes().hex() + "\n", encoding="utf-8")
+        compiled = (bundle / "page.loomb").read_bytes().hex() + "\n"
     played = list(scripts(path.read_text(encoding="utf-8")))
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         steps = [[sum(map(options, events[:count + 1]), []) for count in range(len(events))] for _, events in played]
@@ -112,6 +112,7 @@ def record(program, recorder, page):
             lines.append(f"{event} |{log[len(known):]} | {pressed} | {pointed}")
             known = log
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (FIXTURES / f"{page}.txt").write_text(compiled, encoding="utf-8")
 
 
 if __name__ == "__main__":
