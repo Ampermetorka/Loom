@@ -2,7 +2,7 @@ import Foundation
 import LoomGeometry
 
 public struct LoomSurfaceMenuSettings: Sendable {
-    public var pressDelay = 0.075
+    public var pressDelay = 0.025
     public var holdDelay = 0.150
     public var triggerDelay = 0.040
     public var reducedTriggerDelay = 0.050
@@ -390,6 +390,8 @@ public struct LoomSurfaceMenu: Sendable {
         captionLimited = !morph.isAtRest
         openedByHold = byHold
         events.append(.opened)
+        deadlines[.press] = nil
+        press.place(at: press.value)
         sourceGive.release(with: settings.sourceStretchReleaseSpring)
         schedule(.start, after: startDelay)
     }
@@ -456,6 +458,7 @@ public struct LoomSurfaceMenu: Sendable {
             guard case .tracking(_, true) = touch else { return }
             setRow(row(at: finger))
         case .lateGlow:
+            guard !isWithinSlop(finger) else { return }
             glowSize.move(to: settings.touchGlowLateSize, with: settings.touchGlowLateSpring)
             glowOpacity.move(to: settings.touchGlowLateOpacity, with: settings.touchGlowLateSpring)
         }
@@ -469,8 +472,6 @@ public struct LoomSurfaceMenu: Sendable {
         }
         let settled = morph.isAtRest
         if presented {
-            deadlines[.press] = nil
-            press.place(at: press.value)
             let target = openedByHold ? settings.pressGrowth / 2 : 0
             if settled { anchor.place(at: target) } else { anchor.move(to: target, with: morph.settings.mainEjectSpring.timeScaled(morph.settings.speed)) }
             endPressGlow()

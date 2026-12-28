@@ -22,6 +22,56 @@ final class SurfaceMenuInteractionTests: XCTestCase {
         XCTAssertEqual(value.frame.morph.shape.rect.minY, 278, accuracy: 0.01)
     }
 
+    func testThePressStarts25MillisecondsAfterTheTouch() {
+        var value = menu()
+        value.pointerDown(at: button)
+        value.advance(by: 0.024)
+        XCTAssertEqual(value.frame.morph.source.scale, 1)
+        value.advance(by: 0.036)
+        XCTAssertGreaterThan(value.frame.morph.source.scale, 1.01)
+    }
+
+    func testThePressStopsGrowingWhenTheMenuIsRequested() {
+        var value = menu()
+        value.pointerDown(at: button)
+        value.advance(by: 0.059)
+        value.pointerUp(at: button)
+        let requested = value.frame.morph.source.scale
+        value.advance(by: 0.039)
+        XCTAssertGreaterThan(requested, 1.01)
+        XCTAssertEqual(value.frame.morph.source.scale, requested, accuracy: 0.001)
+    }
+
+    func testTheTouchGlowWidensOnlyAfterTheFingerLeavesTheSlop() {
+        for (finger, size, opacity) in [(CGPoint(x: 243, y: 393), 160.0, 0.5), (CGPoint(x: 243, y: 404), 320.0, 0.25)] {
+            var value = menu(presented: true)
+            value.pointerDown(at: CGPoint(x: 243, y: 393))
+            value.advance(by: 0.1)
+            value.pointerMoved(to: finger)
+            value.advance(by: 3)
+            XCTAssertEqual(value.frame.touchGlowSize, size, accuracy: 0.5, "\(finger)")
+            XCTAssertEqual(value.frame.touchGlowOpacity, opacity, accuracy: 0.005, "\(finger)")
+        }
+    }
+
+    func testReopeningKeepsTheClosingKickRunning() {
+        var reopened = menu(presented: true)
+        var closed = menu(presented: true)
+        reopened.dismiss()
+        closed.dismiss()
+        reopened.advance(by: 0.12)
+        closed.advance(by: 0.12)
+        reopened.open()
+        for duration in [0.04, 0.1] {
+            reopened.advance(by: duration)
+            closed.advance(by: duration)
+        }
+        let settings = LoomMorphSettings()
+        let opening = settings.kickEjectee.offset(at: 0.1, speed: settings.speed)
+        XCTAssertGreaterThan(abs(opening), 5)
+        XCTAssertEqual(reopened.frame.morph.kick, closed.frame.morph.kick + opening, accuracy: 0.5)
+    }
+
     func testAHoldOpensAt150MillisecondsAtThePressedAnchor() {
         var value = menu()
         value.pointerDown(at: button)

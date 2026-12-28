@@ -304,8 +304,8 @@ public struct LoomMorph: Sendable {
         lens.move(to: 0, with: (presented ? settings.lensOffSpringEject : settings.lensOffSpringAbsorb).timeScaled(speed),
                   after: (presented ? settings.lensOffDelayEject : settings.lensOffDelayAbsorb) * speed)
 
-        impulses = []
-        carried.carry(shapeKick.value, velocity: shapeKick.velocity, with: settings.kickCarrySpring.timeScaled(speed))
+        impulses = presented ? impulses.filter { !$0.onSource } : []
+        if !presented { carried.carry(shapeKick.value, velocity: shapeKick.velocity, with: settings.kickCarrySpring.timeScaled(speed)) }
         sourceCarried.carry(buttonKick.value, velocity: buttonKick.velocity, with: settings.sourceKickCarrySpring.timeScaled(speed))
         let down: Double = destination.midY >= source.midY ? 1 : -1
         let weight = down * settings.kickShare(height: Double(destination.height))
