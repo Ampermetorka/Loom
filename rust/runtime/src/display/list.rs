@@ -535,6 +535,10 @@ impl PageLayout {
         }
     }
 
+    pub fn raised_in_scrolls(&self) -> &[(InstanceId, usize)] {
+        &self.raised_in_scrolls
+    }
+
     pub fn paint(&self, e: u32) -> &Paint {
         &self.paints[e as usize]
     }

@@ -693,8 +693,6 @@ const HELD: u32 = 50;
 const CAPTURE: u32 = 51;
 const PROGRESS_FILL: u32 = 1 << 30;
 const PROTECTED: u32 = 1 << 31;
-const BELOW_NATIVES: u16 = 237;
-const ABOVE_NATIVES: u16 = 201;
 const ROW_PIN: u16 = 292;
 const BORDER_SIDES: u16 = 110;
 
@@ -733,54 +731,11 @@ fn roots(routes: usize) -> impl Iterator<Item = u64> {
 
 #[derive(Default)]
 struct Planes {
-    routes: Vec<u64>,
-    raises_in_scrolls: bool,
-    known: Map<u32, (usize, bool)>,
+    rule: loom_render::planes::Planes,
     copies: Map<(usize, usize), Option<usize>>,
 }
 
 impl Planes {
-    fn of(&mut self, session: &loom_runtime::session::Session<'_>, instance: u32, path: &mut Vec<u32>) -> usize {
-        let mut next = Some(instance);
-        let (mut plane, mut scrolled) = (0, false);
-        while let Some(index) = next.filter(|_| path.len() <= session.instances().len()) {
-            if let Some(&known) = self.known.get(&index) {
-                (plane, scrolled) = known;
-                break;
-            }
-            let Some(item) = session.instances().get(index as usize) else { break };
-            path.push(index);
-            next = item.parent;
-        }
-        while let Some(index) = path.pop() {
-            let item = &session.instances()[index as usize];
-            let route = self.routes.iter().position(|&identity| identity == item.identity.0);
-            if plane < ROOTS.len()
-                && let Some(route) = route
-            {
-                plane = ROOTS.len() + 2 * route;
-            }
-            let hosted = plane >= ROOTS.len() && (plane - ROOTS.len()).is_multiple_of(2);
-            if (plane == 0 || hosted)
-                && let Some(props) = item.properties.slice(session.properties())
-            {
-                let shown = |key| {
-                    let last = props.iter().rev().find(|p| p.action.is_none() && p.key == key);
-                    last.is_some_and(|p| session.values().truth(p.value) == Ok(true))
-                };
-                let raise = (!scrolled || self.raises_in_scrolls) && shown(ABOVE_NATIVES);
-                if hosted {
-                    plane += usize::from(raise);
-                } else {
-                    plane = if raise { 2 } else { usize::from(shown(BELOW_NATIVES)) };
-                }
-            }
-            scrolled |= item.kind == Kind::Scroll as u8 || item.kind == Kind::HScroll as u8;
-            self.known.insert(index, (plane, scrolled));
-        }
-        plane
-    }
-
     fn under(
         &mut self,
         tree: &mut Tree,
@@ -1123,7 +1078,7 @@ impl Presenter {
             self.keys = LayerKeys { session: Some(s.session_id), ..LayerKeys::default() };
             for property in &s.session.document().tree.properties {
                 match property.key {
-                    ABOVE_NATIVES | BELOW_NATIVES => self.keys.planes = true,
+                    key if loom_render::planes::splits(key) => self.keys.planes = true,
                     ROW_PIN => self.keys.pins = true,
                     BORDER_SIDES => self.keys.sides = true,
                     _ => {}
@@ -1136,7 +1091,7 @@ impl Presenter {
         } else {
             Vec::new()
         };
-        let mut planes = Planes { routes: self.routes.clone(), raises_in_scrolls: self.raises_in_scrolls, ..Planes::default() };
+        let mut planes = Planes { rule: loom_render::planes::Planes::new(self.routes.clone(), if self.raises_in_scrolls { loom_render::planes::Raised::InScrolls } else { loom_render::planes::Raised::OutsideScrolls }), ..Planes::default() };
         let mut pins = Pins { held: &self.held, ..Pins::default() };
         let mut groups = std::mem::take(&mut self.groups);
         groups.clear();
@@ -1260,7 +1215,7 @@ impl Presenter {
                 plane = lift?;
                 parent = plane;
             } else if Some(plane) != lift && (!self.routes.is_empty() || (plane == 0 && self.keys.planes)) {
-                let inside = std::mem::replace(&mut plane, planes.of(s.session, cmd.instance, &mut path));
+                let inside = std::mem::replace(&mut plane, planes.rule.of(s.session, cmd.instance, &mut path));
                 if plane >= ROOTS.len() && plane != inside {
                     parent = plane;
                 } else if plane != 0 && inside == 0 {

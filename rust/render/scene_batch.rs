@@ -155,6 +155,9 @@ pub(super) fn page(
     }
     let (mut painter, mut canvas) = Painter::new(frame, scene, t, alpha)?;
     canvas.flat = batch.pose.flat;
+    if !batch.draws_content() {
+        painter.departing.clear();
+    }
     super::exit_groups::walk(batch, scene, 0..scene.body() - scene.airborne, canvas.alpha, |batch, range| painter.walk(batch, range, canvas))?;
     if batch.hosted_depth == 0 {
         for (drawn, &(_, picture)) in painter.departing.iter().zip(frame.resources.departing_before()) {
@@ -874,11 +877,15 @@ impl Painter<'_> {
             if batch.marks.depth > 0 {
                 batch.marks.note(at);
             }
+            let command = scene.commands.get(at).ok_or(Error::Index)?;
+            if batch.hosted_depth == 0 && let Some(next) = batch.part.and_then(|part| part.passes(at, command.step)) {
+                at = next.min(range_end);
+                continue;
+            }
             if at >= batch.next_row && let Some(end) = self.kept_row(batch, canvas, at, range_end)? {
                 at = end;
                 continue;
             }
-            let command = scene.commands.get(at).ok_or(Error::Index)?;
             if batch.hosted_depth == 0 && !self.departing.is_empty() {
                 for (drawn, &(before, picture)) in self
                     .departing

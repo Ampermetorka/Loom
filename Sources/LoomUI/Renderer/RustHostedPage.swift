@@ -39,12 +39,13 @@ final class RustHostedPage: ElementBodies {
         fileprivate init(_ id: Int, _ page: RustHostedPage) { (self.id, self.page) = (id, page) }
         deinit { page?.drop([id]) }
     }
-    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false, hasTurned = false, drafts: [Value] = [], found: [Value] = [], followed: Double??
+    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false, hasTurned = false, drafts: [Value] = [], raised: [Set<Value>] = [], found: [Value] = [], followed: Double??
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private weak var runtime: LoomRuntime?
     private(set) var takesKeys = false, reason: String?, isMoving = false, clearsTokens = false, deadline = Double.infinity
     private(set) var listsMoved = false, scrolls: [LoomRustScroll] = [], surface: Surface?
     private var marked: [Value]?, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
+    private(set) var raisedScrolls: [ObjectIdentifier] = []
     private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
     var holdsLists: Bool { !isAwake && !scrolls.isEmpty }
     var isPulled: Bool { scrolls.contains { $0.isPulled } }
@@ -421,7 +422,7 @@ final class RustHostedPage: ElementBodies {
         session?.stopPageRows()
         (session, reason, self.surface, takesKeys) = (nil, nil, surface, Self.takesKeys(runtime))
         (pins, pinShifts, pinEntriesRead, pinTable) = ([:], [:], nil, nil)
-        (slides, ghosts, fades, recordsRows, hasTurned, drafts, found, uncovered) = ([], [:], [], false, false, [], [], [:])
+        (slides, ghosts, fades, recordsRows, hasTurned, drafts, raised, found, uncovered) = ([], [:], [], false, false, [], [], [], [:])
         (usesSwipes, isSwiping, held, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
         let glass = ["glassBase": nil, "glassBaseLight": "light", "glassBaseDark": "dark"].compactMapValues { palette.baseGlassTint($0) }
         (colors, wallpaper) = (.record(palette.colors.merging(glass) { $1 }.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) }), (nil, 0))
@@ -538,6 +539,24 @@ final class RustHostedPage: ElementBodies {
             if held.byte() == 1 { uncovered[ObjectIdentifier(text.element)] = text.since } else { spoilers.forget(text.element) }
         }
         return tick()
+    }
+
+    func giveRaised(of screen: Screen) -> Bool {
+        var ways: [ObjectIdentifier: [Value]] = [:], scrolls: [ObjectIdentifier: Set<Value>] = [:]
+        let painter = screen.painter
+        func raise(_ e: Element) {
+            guard case let .scroll(scroll)? = painter.plane(of: e), let way = runtime?.pagePath(to: e, &ways) else { return }
+            scrolls[scroll, default: []].insert(.list(way))
+        }
+        if painter.scrollPlanes.contains(where: { $0 != .view }) {
+            painter.overMedia.values.forEach(raise)
+            if screen.document.uses(.aboveNatives) { screen.runtime.root.forEachDescendant { if $0.style.aboveNatives { raise($0) } } }
+        }
+        raisedScrolls = scrolls.keys.sorted { UInt(bitPattern: $0) < UInt(bitPattern: $1) }
+        let new = raisedScrolls.map { scrolls[$0] ?? [] }
+        guard new != raised else { return true }
+        raised = new
+        return observe([.string("raiseInScrolls"), .list(new.map { .list(Array($0)) })]) != nil && tick()
     }
 
     func giveFound(of screen: Screen) -> Bool {
@@ -770,7 +789,6 @@ extension Screen {
         #if !LOOM_NO_SWIFT_ENGINE
         if hostedPage == nil, document.uses(.physics), document.uses(.body, .joint, .game) { return "host physics bodies" }
         if painter.isStage { return "stage" }
-        if painter.holdsContent { return "a view lies under the page" }
         if reorder != nil, hostedPage?.hasRow != true || painter.art != nil && document.nodes.contains(where: { $0.kind == .image }) { return "rows are dragged" }
         if painter.swipes.tracks, hostedPage?.shows(runtime, theme, themeIdentity) != true { return "scrolling" }
         if frameRoot?.flights?.isIdle == false, frameRoot === self || document.hasFlightTargets || document.uses(.flightSource) { return "a view flies" }
@@ -787,7 +805,6 @@ extension Screen {
         if focused != nil, document.uses(.aboveNatives) { return "keyboard focus over raised views" }
         if !painter.lights.isEmpty { return "lit row" }
         if !overlayEffects.isIdle { return "an effect plays" }
-        if painter.holdsRaised, hostRaisesOverViews { return "a view lies under a raised part" }
         #endif
         takeUpdates(in: size)
         if runtime.pageSession != nil, !scrollActions.isIdle {
@@ -832,7 +849,7 @@ extension Screen {
         guard held.followPage(at: paths.map(\.offset)) else { return held.reason ?? "scroll path of another page" }
         painter.rowMoves.removeSettled(at: time)
         guard held.ring(focused) else { return "keyboard focus" }
-        guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self) else { return held.reason ?? "moved rows" }
+        guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self), held.giveRaised(of: self) else { return held.reason ?? "moved rows" }
         guard held.uncover(type.spoilers) else { return held.reason ?? "uncovered text" }
         held.retireRows()
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return held.reason ?? "pinned views" }

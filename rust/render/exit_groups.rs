@@ -1321,7 +1321,7 @@ impl Groups {
         clip: Option<Frame>,
     ) -> Result<(), Error> {
         let Some(scene) = frame.display.drawing() else {
-            return runtime_batch::submit(frame, batch, clip);
+            return if batch.draws_content() { runtime_batch::submit(frame, batch, clip) } else { Ok(()) };
         };
         self.layered(scene, frame, batch, clip)
     }

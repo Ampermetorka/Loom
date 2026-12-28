@@ -48,6 +48,37 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return false
     }
 
+    private func place(_ page: DisplayPage, _ size: CGSize, scale: Double, time: Double, on canvas: Canvas, part: UInt32 = 0) -> Bool {
+        Screen.placingRustPage = self
+        defer { Screen.placingRustPage = nil }
+        loom_host_page_begin_at(time)
+        if hostedPage != nil { loom_host_page_part(part, (painter.holdsContent ? 2 : 0) | (painter.scrollPlanes.contains(.view) ? 4 : 0) | ((1 << UInt32(raisedScrolls.count)) - 1) << 3) }
+        guard page.children.allSatisfy({ loom_host_page_child($0, $1) }) else { return decline("invalid hosted page") }
+        hostingView?.media(on: page.handle) { id, slot in
+            if PictureSlot.generation(slot) != nil { loom_host_page_ready(id) }
+        }
+        guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return decline("too many rounded corners") }
+        guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
+                                    Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground && part == 0 ? background.packed : 0) else {
+            rustDragWindow = nil
+            fallbackReason = "display or native resource unavailable"
+            return false
+        }
+        return true
+    }
+
+    private var raisedScrolls: ArraySlice<ObjectIdentifier> { hostedPage?.raisedScrolls.prefix(28) ?? [] }
+
+    private func drawRustPart(_ plane: RaisedPlane?, scale: Double, on canvas: Canvas) {
+        var part: UInt32 = plane == nil ? 1 : 2
+        if case let .scroll(scroll)? = plane {
+            guard let index = raisedScrolls.firstIndex(of: scroll) else { return }
+            part = UInt32(index + 3)
+        }
+        guard let handle = hostedPage?.handle, let time = rustPageTime?.shown else { return }
+        _ = place((handle, []), size, scale: scale, time: time, on: canvas, part: part)
+    }
+
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
         (drawsRustPage, rustPagePlace, rustPageTime) = (false, nil, nil)
         #if LOOM_NO_SWIFT_ENGINE
@@ -80,21 +111,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if rustWheelMoves { loom_host_redraw() }
         }
         _ = dressByState()
-        Screen.placingRustPage = self
         images.beginFrame()
-        defer { Screen.placingRustPage = nil; images.endFrame() }
-        loom_host_page_begin_at(time)
-        guard page.children.allSatisfy({ loom_host_page_child($0, $1) }) else { return decline("invalid hosted page") }
-        hostingView?.media(on: page.handle) { id, slot in
-            if PictureSlot.generation(slot) != nil { loom_host_page_ready(id) }
-        }
-        guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return decline("too many rounded corners") }
-        guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
-                                    Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground ? background.packed : 0) else {
-            rustDragWindow = nil
-            fallbackReason = "display or native resource unavailable"
-            return false
-        }
+        defer { images.endFrame() }
+        guard place(page, size, scale: scale, time: time, on: canvas) else { return false }
         fallbackReason = nil
         drawsRustPage = true
         if parent == nil { closeStaleMenu() }
@@ -342,6 +361,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func rustSide(of toggle: Element, turnedTo side: Bool? = nil) -> Bool? { nil }
     var rustMovesList: Bool { false }
     var drawsRustPage: Bool { false }
+    private func drawRustPart(_ plane: RaisedPlane?, scale: Double, on canvas: Canvas) {}
     var asksRust: Bool { false }
     func leaveRust() {}
     func wakeHostedPage(byWheel: Bool = false) {}
@@ -835,7 +855,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #if !LOOM_NO_SWIFT_ENGINE
         painter.embed = embedded == nil && inLayers.isEmpty ? nil : { [weak self, weak rootScreen] name, element, canvas, rect, radii, visible in
             guard let self else { return false }
-            if let layer = self.raised[name] {
+            let raise = self.raised[name]
+            if raise?.presented == nil, let child = raise?.screen ?? self.lifted[name], child.drawsRustPage {
+                self.withChildCanvas(in: rect, radii, on: canvas, inLayer: false) { child.drawRustPart(raise?.plane, scale: scale, on: $0) }
+                return true
+            }
+            if let layer = raise {
                 if layer.presented != nil, let rootScreen { layer.screen.beginAhead(of: rootScreen, at: time) }
                 self.paint(layer, in: rect, radii, on: canvas, betweenFrames: false)
                 return true

@@ -1061,6 +1061,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 })?;
             }
         }
+        [Input::Text("raiseInScrolls"), Input::List(scrolls)] => {
+            let mut parts = Vec::new();
+            for (scroll, &ways) in scrolls.iter().enumerate() {
+                let Input::List(ways) = ways else { return None };
+                parts.extend(row_ways::rows(page, ways)?.into_iter().flatten().map(|id| (id, scroll)));
+            }
+            page.raise_in_scrolls(parts);
+            w.byte(1)?;
+        }
         [Input::Text("found"), Input::List(marks)] => {
             let marks = marks.iter().map(|&mark| found_mark(mark)).collect::<Option<Vec<_>>>()?;
             let ways = marks.iter().map(|mark| mark.0).collect::<Vec<_>>();

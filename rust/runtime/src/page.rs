@@ -2965,6 +2965,11 @@ impl<'doc> Page<'doc> {
         access::time_frames(&self.session, &self.layout, node, host)
     }
 
+    pub fn raise_in_scrolls(&mut self, parts: Vec<(InstanceId, usize)>) {
+        self.host_changed |= self.layout.raised_in_scrolls != parts;
+        self.layout.raised_in_scrolls = parts;
+    }
+
     pub fn mark_found(&mut self, marks: &[FoundMark]) {
         self.host_changed |= self.layout.mark_found(marks);
     }

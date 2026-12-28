@@ -7550,6 +7550,97 @@ ZStack(alignment: .topLeading) {
 }
 
 #[test]
+fn the_parts_of_a_page_share_its_steps_out_between_them() {
+    use loom_render::planes::{ABOVE, BELOW, CONTENT, Runs};
+    use loom_runtime::{display::Step, page::{Page, Surface}};
+    let source = r##"
+ZStack(alignment: .topLeading) {
+    ZStack { Rect().fill("#ffff00").frame(width: 80, height: 80) }.belowNatives()
+    ZStack(alignment: .topLeading) {
+        Rect().fill("#ff0000").frame(width: 80, height: 20)
+        Rect().fill("#00ffff").frame(width: 20, height: 20).margin(top: 40).aboveNatives()
+    }.frame(width: 80, height: 80).clip().opacity(0.5)
+}.frame(width: 80, height: 80)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface { viewport: Size { width: 80., height: 80. }, ..Surface::default() };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let snapshot = page.snapshot().unwrap();
+    let scene = snapshot.display.drawing().unwrap();
+    let mut runs = Runs::default();
+    let steps = |runs: &Runs, hides: u32| {
+        let (part, mut at, mut steps) = (runs.part(hides), 0, Vec::new());
+        while let Some(command) = scene.commands.get(at) {
+            if let Some(next) = part.and_then(|part| part.passes(at, command.step)) {
+                at = next;
+                continue;
+            }
+            if !matches!(command.step, Step::Group { .. }) {
+                steps.push(at);
+            }
+            at += 1;
+        }
+        steps
+    };
+    assert!(runs.part(0).is_none());
+    let whole = steps(&runs, 0);
+    runs.read(snapshot.session, Some(scene), &[]);
+    assert!(runs.has(ABOVE) && runs.has(BELOW) && runs.part(0).is_none());
+    let parts = [BELOW, CONTENT, ABOVE].map(|plane| steps(&runs, !(1 << plane)));
+    assert!(parts.iter().all(|part| !part.is_empty()));
+    assert_eq!(parts.concat(), whole);
+}
+
+#[test]
+fn a_part_in_a_scroll_stays_under_the_views_unless_it_leaves_a_row() {
+    use loom_render::planes::{ABOVE, Runs};
+    use loom_runtime::page::{Page, Surface};
+    let part = r##"Rect().fill("#ff0000").frame(width: 20, height: 20)"##;
+    for (source, is_raised) in [
+        (format!("VStack {{ {part}.aboveNatives() }}"), true),
+        (format!("ScrollView {{ {part}.aboveNatives() }}"), false),
+        (format!("ScrollView {{ {part}.aboveNatives(inScroll: true) }}"), false),
+        (format!("List {{ {part}.aboveNatives() }}"), false),
+        (format!("ScrollView(.horizontal) {{ {part}.aboveNatives() }}"), false),
+        (format!("ScrollView(.horizontal) {{ {part}.aboveNatives(inScroll: true) }}"), true),
+        (format!("ScrollView {{ ScrollView(.horizontal) {{ {part}.aboveNatives(inScroll: true) }} }}"), false),
+    ] {
+        let surface = Surface { viewport: Size { width: 80., height: 80. }, ..Surface::default() };
+        let bytes = compiled(&format!("ZStack {{ {source} }}.opacity(0.5)"));
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let (snapshot, mut runs) = (page.snapshot().unwrap(), Runs::default());
+        assert!(snapshot.display.drawing().is_some());
+        runs.read(snapshot.session, snapshot.display.drawing(), &[]);
+        assert_eq!(runs.has(ABOVE), is_raised, "{source}");
+    }
+}
+
+#[test]
+fn parts_raised_in_scrolls_leave_the_content_for_the_part_of_their_scroll() {
+    use loom_render::planes::{ABOVE, BELOW, COUNT, CONTENT, Runs};
+    use loom_runtime::page::{Page, Surface};
+    let scroll = |ink| format!(r##"ScrollView {{ ZStack {{ Rect().fill("{ink}").frame(width: 20, height: 20) }}.id("{ink}") }}.frame(width: 40, height: 40)"##);
+    let bytes = compiled(&format!("HStack {{ {} {} }}.opacity(0.5)", scroll("#ff0000"), scroll("#00ff00")));
+    let surface = Surface { viewport: Size { width: 80., height: 80. }, ..Surface::default() };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let (snapshot, mut runs) = (page.snapshot().unwrap(), Runs::default());
+    let scene = snapshot.display.drawing().unwrap();
+    let fills: Vec<_> = scene.commands.iter().enumerate().filter(|(_, command)| matches!(command.step, loom_runtime::display::Step::Fill { .. })).map(|(at, _)| at).collect();
+    let instances = snapshot.session.instances();
+    let parts: Vec<_> = fills.iter().map(|&at| instances[instances[scene.commands[at].instance as usize].parent.unwrap() as usize].identity).zip(0..).collect();
+    assert_eq!(parts.len(), 2);
+    runs.read(snapshot.session, Some(scene), &parts);
+    assert!([ABOVE, BELOW, CONTENT].iter().all(|&plane| !runs.has(plane)));
+    for (index, &at) in fills.iter().enumerate() {
+        let part = runs.part(!(1 << (COUNT + index))).unwrap();
+        assert_eq!(fills.iter().map(|&at| part.passes(at, scene.commands[at].step).is_none()).collect::<Vec<_>>(), fills.iter().map(|&other| other == at).collect::<Vec<_>>());
+    }
+    let far: Vec<_> = parts.iter().map(|part| (part.0, part.1 + 40)).collect();
+    runs.read(snapshot.session, Some(scene), &far);
+    assert!(runs.part(0).is_none() && runs.has(31));
+}
+
+#[test]
 fn hit_through_dynamic_toggle_updates_click_and_foreground_routing() {
     use loom_runtime::{
         controls::{Point, actions::Tap, batch::{Input, TimedInput}},

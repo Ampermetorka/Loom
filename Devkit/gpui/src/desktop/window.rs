@@ -351,6 +351,12 @@ pub fn loom_host_page_clip(left: f64, top: f64, right: f64, bottom: f64, a: f64,
 }
 
 #[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_page_part(part: u32, holds: u32) {
+    RUST_PAGE.with_borrow_mut(|page| page.split(stage::runtime_render::Split { part: part.min(31) as usize, holds }));
+}
+
+#[cfg(feature = "desktop")]
 fn note_rust_page_shield(guarded: bool) {
     PENDING.with_borrow_mut(|p| {
         if guarded {
@@ -4132,6 +4138,53 @@ mod tests {
         assert_eq!(fits.iter().filter(|fits| **fits).count(), 16);
         assert!(!fits[16]);
         loom_host_page_begin();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn the_parts_of_a_page_lie_under_and_over_the_views_between_them() {
+        const PAGE: &str = "4c4f4f4d040005000723666666663030072366663030303007233030666666660a746f704c656164696e67000000000006110003110005010a0003a0010b0003a00100020001ed00020100110003110005020a0003a0010b00032800110005110005030a0003280b00032867000350c9000200020005020005040a0003a0010b0003a0012a0002160004000000000000e03f020203020003020005040a0003a0010b0003a0010201040500000700";
+        thread_local! { static SHOWN: Cell<(u64, bool)> = const { Cell::new((0, false)) }; }
+        extern "C" fn placed(_: f32, _: f32, scale: f32, _: f64) {
+            let (page, is_split) = SHOWN.get();
+            glass::ask_renderer(now(), || Some(true));
+            let tick = [b"LPI0".as_slice(), &11_f64.to_le_bytes()].concat();
+            assert_eq!(loom_bridge::loom_page_advance(page, tick.as_ptr(), tick.len()).state, 0);
+            for part in 0..if is_split { 3 } else { 1 } {
+                loom_host_page_begin();
+                loom_host_page_part(part, if is_split { 6 } else { 0 });
+                assert!(loom_host_page_place(page, 80., 80., scale, 0., 0., 1., 1., false, 0));
+                if is_split && part < 2 {
+                    stage::loom_quad(20. * part as f32, 0., 20., 80., 0., 0., 0., 0., 0x0000_ffff, 0., 0);
+                }
+            }
+        }
+        extern "C" fn stop(_: u32) -> bool { false }
+        let _guard = media::tests::exclusive();
+        let file = std::env::temp_dir().join(format!("loom-page-parts-{}.png", std::process::id()));
+        let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+        let [whole, split] = [false, true].map(|is_split| {
+            let page = open_page(PAGE, 1., false, false);
+            SHOWN.set((page, is_split));
+            assert!(loom_host_capture(path.as_c_str().into(), 80., 80., 1., placed, mouse, scroll, key, stop));
+            assert!(loom_bridge::loom_bridge_free(page));
+            image::open(&file).unwrap().to_rgba8()
+        });
+        glass::reset();
+        std::fs::remove_file(file).unwrap();
+        let blue = image::Rgba([0, 0, 255, 255]);
+        for (x, y, pixel) in split.enumerate_pixels() {
+            let shown = match (x, y) {
+                (..40, 40..60) if x < 20 => continue,
+                (20..40, _) | (..20, 20..) => blue,
+                (..20, _) => continue,
+                _ => *whole.get_pixel(x, y),
+            };
+            assert_eq!(*pixel, shown, "{x} {y}");
+        }
+        for (x, y) in [(10, 10), (10, 50)] {
+            assert!(![blue, *whole.get_pixel(x, y)].contains(split.get_pixel(x, y)), "{x} {y}");
+        }
     }
 
     #[cfg(feature = "capture")]

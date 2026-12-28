@@ -31,7 +31,7 @@ pub(super) fn submit(
     solid_clip: Option<super::Frame>,
 ) -> Result<(), Error> {
     submit_page(frame, batch, solid_clip)?;
-    for &picture in frame.resources.departing_pictures() {
+    for &picture in frame.resources.departing_pictures().iter().filter(|_| batch.draws_content()) {
         batch.departing(picture)?;
     }
     Ok(())

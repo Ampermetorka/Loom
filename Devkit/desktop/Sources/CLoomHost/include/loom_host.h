@@ -545,6 +545,7 @@ LoomPageImage loom_host_fixture_animation(const char *_Nonnull name, double edge
 void loom_host_stage_frame(float width, float height, float scale, double time, void (*_Nonnull frame)(float width, float height, float scale, double time));
 void loom_host_page_begin(void);
 void loom_host_page_begin_at(double time);
+void loom_host_page_part(uint32_t part, uint32_t holds);
 bool loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background);
 void loom_host_page_ready(uint64_t occurrence);
 bool loom_host_page_child(const char *_Nonnull name, uint64_t handle);
