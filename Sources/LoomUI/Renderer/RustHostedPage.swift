@@ -37,6 +37,7 @@ final class RustHostedPage {
     private var rowsChanged = false
     private var isAwake = true, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
     private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
+    private var marked: [Value]?
     var holdsLists: Bool { !isAwake && !scrolls.isEmpty }
     var scrollOffset: CGPoint? { scrolls.first?.offset }
 
@@ -314,6 +315,7 @@ final class RustHostedPage {
         (slides, ghosts, fades, recordsRows, drafts, uncovered) = ([], [:], [], false, [], [:])
         (usesSwipes, isSwiping, held, swiped) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
         let colors = Value.record(palette.colors.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) })
+        marked = nil
         runtime.setRustSync(true)
         session = LoomRustSession(runtime, text: type, settings: .list(values(surface)), colors: colors, drawsPins: true)
         guard page != nil else { reason = reason ?? "open refused"; return false }
@@ -367,6 +369,18 @@ final class RustHostedPage {
         }
         known[ObjectIdentifier(element)] = way
         return way
+    }
+
+    func mark(_ selection: TextSelection?, _ ink: (Element) -> Ink) -> Bool {
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let next: [Value]? = selection.flatMap { selection in
+            guard !selection.range.isEmpty, let e = selection.element, let way = way(to: e, &known) else { return nil }
+            return [.list(way), .int(selection.range.lowerBound), .int(selection.range.upperBound), .int(Int(ink(e).packed))]
+        }
+        guard next != marked else { return true }
+        guard observe([.string("markText")] + (next ?? [])) != nil else { return false }
+        marked = next
+        return tick()
     }
 
     func slide(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String, at start: Double) {
@@ -514,6 +528,7 @@ extension Screen {
         guard held.startSlides(), held.giveDrafts(of: self) else { return refuse(held.reason ?? "moved rows") }
         guard held.uncover(type.spoilers) else { return refuse(held.reason ?? "uncovered text") }
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }
+        guard held.mark(painter.selection, painter.selectionInk(of:)) else { return refuse(held.reason ?? "marked text") }
         return nil
     }
 

@@ -292,6 +292,16 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             page.position_pins(pins).ok()?;
             w.byte(1)?;
         }
+        [Input::Text("markText"), way, from, to, color] => {
+            let text = loom_runtime::layout::page::MarkedText { from: integer(from)?, to: integer(to)?, color: integer(color)? };
+            let id = row_ways::rows(page, &[way])?.pop()?;
+            page.mark_text(id.map(|id| (id, text)));
+            w.byte(1)?;
+        }
+        [Input::Text("markText")] => {
+            page.mark_text(None);
+            w.byte(1)?;
+        }
         [Input::Text("slideRows"), Input::List(slides)] => {
             let (mut ways, mut moves) = (Vec::with_capacity(slides.len()), Vec::with_capacity(slides.len()));
             for &slide in slides {

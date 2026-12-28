@@ -1225,6 +1225,13 @@ impl<'doc> Page<'doc> {
         self.interaction.as_mut().ok_or(Error::PageFault)?.view.position_pins(&self.session, &self.layout, pins)
     }
 
+    pub fn mark_text(&mut self, marked: Option<(crate::identity::InstanceId, crate::layout::page::MarkedText)>) {
+        if self.layout.mark_text(marked) {
+            self.layout.redraw();
+            self.host_changed = true;
+        }
+    }
+
     pub fn slide_rows(&mut self, slides: impl IntoIterator<Item = (crate::identity::InstanceId, crate::display::RowSlide)>) {
         if self.layout.slide_rows(slides) {
             self.show_rows_again();

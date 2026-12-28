@@ -1159,11 +1159,20 @@ pub(super) fn shape<'a>(
     } else {
         Vec::new()
     };
-    if !marks.is_empty() || !emoji.is_empty() || !highlights.is_empty() || !spoilers.is_empty() {
+    if !marks.is_empty() || !emoji.is_empty() || !highlights.is_empty() || !spoilers.is_empty() || request.marked.is_some() {
         if quotes.is_none() {
             bands = laid.bands(measured.origin(request), request, &measured)?;
         }
         let metrics = laid.line_metrics()?;
+        if let Some(marked) = request.marked
+            && marked.from < marked.to
+            && marked.to as usize <= request.text.len()
+        {
+            let bytes = TableRange { start: marked.from, count: marked.to - marked.from };
+            let mut frames = Vec::new();
+            laid.lines(&metrics, &bands).marked(bytes, fixed.unwrap_or(*height), |frame| frames.push(frame))?;
+            loom_render::selection_shape::corners(&frames, marked.color, |corner| output.background(corner))?;
+        }
         super::desktop_highlights::paint(
             highlights,
             block.handle(),

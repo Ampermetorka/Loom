@@ -7,6 +7,7 @@ use crate::{
         BlockPart, QuoteBox, TextBackground, TextLayer, between_pixels, field_clip, icon_clip,
     },
     quote_bar,
+    selection_shape::{self, Step},
     runtime::{Align, DisplayLayer, Rgba},
 };
 use loom_pixels::{Area, Element, Image, Outline, Place, Run, Runs};
@@ -28,12 +29,6 @@ fn text_box(frame: Frame, radii: [f32; 4], color: u32) -> Quad {
         },
         color,
         ..Default::default()
-    }
-}
-
-fn block_group(part: BlockPart) -> u32 {
-    match part {
-        BlockPart::Rect { group, .. } | BlockPart::Fillet { group, .. } => group,
     }
 }
 
@@ -77,6 +72,23 @@ fn block_contour(path: &mut Vec<Element>, frame: Frame, part: BlockPart) {
                 Element::Close,
             ]);
         }
+        BlockPart::Corner { .. } => {}
+    }
+}
+
+fn corner_contours(path: &mut Vec<Element>, group: &[TextBackground]) {
+    for corners in group.split_inclusive(|part| matches!(part.block, Some(BlockPart::Corner { closes: true, .. }))) {
+        if !matches!(corners[0].block, Some(BlockPart::Corner { .. })) {
+            continue;
+        }
+        selection_shape::contour(corners, |step| {
+            path.push(match step {
+                Step::Move(to) => Element::Move(to),
+                Step::Line(to) => Element::Line(to),
+                Step::Curve(a, b, to) => Element::Curve(a, b, to),
+                Step::Close => Element::Close,
+            });
+        });
     }
 }
 
@@ -318,7 +330,7 @@ impl Painter<'_> {
         let mut path = Vec::new();
         for group in backgrounds.chunk_by(|a, b| {
             a.block.is_some()
-                && a.block.map(block_group) == b.block.map(block_group)
+                && a.block.map(BlockPart::group) == b.block.map(BlockPart::group)
                 && a.color == b.color
                 && a.covers_text == b.covers_text
         }) {
@@ -340,6 +352,7 @@ impl Painter<'_> {
                 for part in group {
                     block_contour(&mut path, part.frame, part.block.unwrap());
                 }
+                corner_contours(&mut path, group);
                 self.fill_text_path(image, clip, &path, color);
             }
         }

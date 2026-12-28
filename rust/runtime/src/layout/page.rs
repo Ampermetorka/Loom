@@ -163,6 +163,13 @@ pub struct TextItem<'a> {
     pub instance: u32,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MarkedText {
+    pub from: u32,
+    pub to: u32,
+    pub color: u32,
+}
+
 pub struct TextSpot {
     pub layout: [u64; 3],
     pub press_index: Option<usize>,
@@ -388,6 +395,7 @@ pub struct PageLayout {
     pub(crate) text_paths: crate::display::TextPaths,
     pub(crate) text_rolls: crate::display::TextRolls,
     pub(crate) uncovered_texts: crate::display::UncoveredTexts,
+    marked: Option<(InstanceId, MarkedText)>,
     pub(crate) found_marks: crate::display::FoundMarks,
     pub(crate) watched: Map<u32, crate::display::Watched>,
     pub(crate) entrances: crate::display::Entrances,
@@ -570,6 +578,7 @@ impl Default for PageLayout {
             text_paths: Default::default(),
             text_rolls: Default::default(),
             uncovered_texts: Default::default(),
+            marked: None,
             found_marks: Default::default(),
             watched: Default::default(),
             entrances: Default::default(),
@@ -1444,6 +1453,20 @@ impl PageLayout {
 
     pub(crate) fn has(&self, view: View) -> bool {
         self.layout.tree.is_live(view.element) && self.identity(view.element) == view.id
+    }
+
+    pub(crate) fn mark_text(&mut self, marked: Option<(InstanceId, MarkedText)>) -> bool {
+        if self.marked == marked {
+            return false;
+        }
+        let texts = [self.marked, marked].map(|marked| marked.and_then(|(id, _)| self.live(id)));
+        self.marked = marked;
+        texts.into_iter().flatten().for_each(|e| self.repaint(e));
+        true
+    }
+
+    pub fn marked_text(&self, e: u32) -> Option<MarkedText> {
+        self.marked.filter(|(id, _)| self.identity(e) == *id).map(|(_, text)| text)
     }
 
     pub(crate) fn live(&self, id: InstanceId) -> Option<u32> {
