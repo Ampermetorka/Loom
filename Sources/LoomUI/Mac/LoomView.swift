@@ -59,7 +59,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private(set) var rustMediaSlots = false
     func readNativeState(_ page: LoomRustHandle?) {
         let state = rustNativeQuery.map { page?.nativeState($0) ?? 1 } ?? 0
-        (rustMediaSlots, rustNativeBlocker) = (state == 3, state == 1 ? "native" : nil)
+        (rustMediaSlots, rustNativeBlocker) = (state == 3 && !hostsPageMedia, state == 1 ? "native" : nil)
     }
     private weak var rustLayoutChecked: LoomRuntime?
     weak var renderLayerHost: CALayer?
@@ -1763,7 +1763,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         rustPage?.sync(reason, swift: swift)
     }
 
-    var hostsPageMedia: Bool { media != nil && childDocuments.isEmpty && pageKinds.contains(.forEach) && (pageKinds.contains(.list) || pageKinds.contains(.hlist)) }
+    var hostsPageMedia: Bool { media != nil && childDocuments.isEmpty && !runtime.lazyForEaches.isEmpty }
 
     private func documentNeedsSwiftLayout() -> String? {
         if runtime.pageSession == nil, runtime.document.hasAppearanceHandlers { return "appearance" }
@@ -2078,7 +2078,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !renderer.scrollRaised.isEmpty || mediaContainers.values.contains(where: { $0.document.raised != nil }) { syncScrollRaised(animation: animation) }
         if !pressedGlass.isEmpty { dropReleasedGlass() }
         for (id, e) in renderer.controls where renderer.nativeKinds.contains(e.kind) {
-            if e.kind == .media, rustDeferredLayout, hostsPageMedia, let page = rustPage, page.isLive, !page.ownsField(id) { continue }
+            if e.kind == .media, rustDeferredLayout, hostsPageMedia || rustPage?.mediaOrder != nil, rustPage?.ownsField(id) != true { continue }
             if renderer.lifted != nil, renderer.isLifted(e) {
                 liveNative.insert(id)
                 continue

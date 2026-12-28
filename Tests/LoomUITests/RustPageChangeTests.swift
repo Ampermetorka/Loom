@@ -946,12 +946,15 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testMediaSizedBeforeJoiningTheWindowKeepsItsBounds() throws {
-        for fixture in ["media-slot-before-window", "media-slot-beside-rows"] {
+        for (fixture, rows) in [("media-slot-before-window", false), ("media-slot-beside-rows", false), ("media-slot-beside-rows", true)] {
+            var mounts = 0
             let (view, _) = try makeHostedView(Self.fixture(fixture), state: [:], size: CGSize(width: 360, height: 480), configure: { view in
-                if fixture == "media-slot-beside-rows" { view.set("ready", .bool(true)) }
+                if rows { view.set("ready", .bool(true)) }
                 view.updateNow()
-            }, media: { _, _ in EmptyControl(layerBacked: true) })
+            }, media: { _, _ in mounts += 1; return EmptyControl(layerBacked: true) })
+            XCTAssertEqual(mounts, 1, fixture)
             XCTAssertTrue(view.rustDeferredLayout, fixture)
+            XCTAssertEqual(view.rustMediaSlots, !rows, fixture)
             XCTAssertEqual(view.natives.count, 1, fixture)
             XCTAssertEqual(view.natives.values.first?.view.frame, view.bounds.insetBy(dx: 24, dy: 24), fixture)
         }
@@ -1093,13 +1096,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testBorrowedRowUsesTheListPublishedToTheLivePage() throws {
-        let source = #"""
-        state rows = []
-        ScrollView { List(spacing: 0) { for i in rows key i {
-            Rect().fillWidth().frame(height: 40).id("m\(i)").onTap {}
-        }.rowHeight(40) } }
-        """#
-        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 180, height: 120))
+        let (view, _) = try makeHostedView(Self.fixture("rust-borrowed-list"), state: [:], size: CGSize(width: 180, height: 120))
         for first in [5, 2] {
             view.publish("rows", .list((first..<50).map(Value.int)))
             view.updateNow(); flush(view)
