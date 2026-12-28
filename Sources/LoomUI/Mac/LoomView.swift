@@ -109,11 +109,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var hitDepthOrder = LoomHitDepthOrder()
     private var textInteractionOccluderID: String?
     public var aboveNativesInScrolls = false {
-        didSet {
-            guard aboveNativesInScrolls != oldValue else { return }
-            renderer.raisedScrollHost = aboveNativesInScrolls ? { [weak self] in self?.raisedScrollLayerHost(for: $0) } : nil
-            if committed { redrawAll() }
-        }
+        didSet { if aboveNativesInScrolls != oldValue, committed { redrawAll() } }
     }
     public var trust: LoomTrust {
         didSet {

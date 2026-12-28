@@ -12,6 +12,7 @@ extern Answer loom_ca_open_direct(void) __attribute__((weak_import));
 extern uint32_t loom_ca_present(uint64_t,uint64_t,double,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_slide(uint64_t,uint64_t,uint32_t,double,double,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_inside(uint64_t,uint64_t,uint32_t,uint32_t,uintptr_t,Sink) __attribute__((weak_import));
+extern bool loom_ca_raise_in_scrolls(uint64_t,bool) __attribute__((weak_import));
 extern bool loom_ca_route(uint64_t,uint64_t,uint32_t,uint32_t,uint32_t) __attribute__((weak_import));
 extern uint64_t loom_ca_last(uint64_t,uint64_t,uint32_t) __attribute__((weak_import));
 extern uint64_t loom_ca_hold(uint64_t,uint64_t,bool) __attribute__((weak_import));
@@ -1525,6 +1526,12 @@ static void finishPooledLayers(LoomMacDisplay *display) {
 - (NSString *)fallbackReason { return _fallbackReason; }
 - (CALayer *)lowerRoot { return _lowerRoot; }
 - (CALayer *)upperRoot { return _upperRoot; }
+- (void)setRaisesInScrolls:(BOOL)enabled {
+    if (_raisesInScrolls == enabled || !loom_ca_open_direct || !loom_ca_raise_in_scrolls) return;
+    if (!_handle) _handle = loom_ca_open_direct().id;
+    if (loom_ca_raise_in_scrolls(_handle,enabled)) _raisesInScrolls = enabled;
+}
+
 - (BOOL)hasUpperContent { return [[[_upperRoot valueForKey:@"loomContent"] sublayers] count] != 0; }
 
 - (CALayer *)rootOfRoute:(NSUInteger)index isForeground:(BOOL)isForeground {

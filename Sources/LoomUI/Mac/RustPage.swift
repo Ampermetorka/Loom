@@ -357,7 +357,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             e.adoptSlot(frame, under: chain.first); next[id] = e; scrolls[ObjectIdentifier(e)] = own[...]; order[ObjectIdentifier(e)] = rank; levels[ObjectIdentifier(e)] = Float(level)
             if let pose { poses[ObjectIdentifier(e)] = pose }
             if moves & 1 != 0 { riders.append(e) }
-            if moves & 2 != 0 { raised.insert(ObjectIdentifier(e)) }
+            if moves & 2 != 0, own.isEmpty || display.raisesInScrolls { raised.insert(ObjectIdentifier(e)) }
             if pin != 0 { pins[ObjectIdentifier(e)] = pin }
         }
         guard reader.isAtEnd else { return false }
@@ -1918,6 +1918,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     #endif
     private func show(_ reason: LoomRustTimes.Reason, swift: Double) {
         guard !isWorking, !view.bounds.isEmpty || reason == .input else { return }
+        let raises = view.aboveNativesInScrolls && (view.mediaFollowsScroll || view.hostedViewsFollowScroll)
+        if display.raisesInScrolls != raises { display.raisesInScrolls = raises; mediaStale = true; mediaBytes = nil; routesChanged = true }
         waiting = nil
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
         isWorking = true

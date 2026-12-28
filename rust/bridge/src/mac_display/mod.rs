@@ -208,6 +208,7 @@ impl Node {
 #[derive(Default)]
 struct Presenter {
     direct_controls: bool,
+    raises_in_scrolls: bool,
     stamp: Option<(u64, u64, u64, u64)>,
     keys: LayerKeys,
     next: u64,
@@ -650,17 +651,18 @@ fn roots(routes: usize) -> impl Iterator<Item = u64> {
 #[derive(Default)]
 struct Planes {
     routes: Vec<u64>,
-    known: Map<u32, usize>,
+    raises_in_scrolls: bool,
+    known: Map<u32, (usize, bool)>,
     copies: Map<(usize, usize), Option<usize>>,
 }
 
 impl Planes {
     fn of(&mut self, session: &loom_runtime::session::Session<'_>, instance: u32, path: &mut Vec<u32>) -> usize {
         let mut next = Some(instance);
-        let mut plane = 0;
+        let (mut plane, mut scrolled) = (0, false);
         while let Some(index) = next.filter(|_| path.len() <= session.instances().len()) {
             if let Some(&known) = self.known.get(&index) {
-                plane = known;
+                (plane, scrolled) = known;
                 break;
             }
             let Some(item) = session.instances().get(index as usize) else { break };
@@ -683,13 +685,15 @@ impl Planes {
                     let last = props.iter().rev().find(|p| p.action.is_none() && p.key == key);
                     last.is_some_and(|p| session.values().truth(p.value) == Ok(true))
                 };
+                let raise = (!scrolled || self.raises_in_scrolls) && shown(ABOVE_NATIVES);
                 if hosted {
-                    plane += usize::from(shown(ABOVE_NATIVES));
+                    plane += usize::from(raise);
                 } else {
-                    plane = if shown(ABOVE_NATIVES) { 2 } else { usize::from(shown(BELOW_NATIVES)) };
+                    plane = if raise { 2 } else { usize::from(shown(BELOW_NATIVES)) };
                 }
             }
-            self.known.insert(index, plane);
+            scrolled |= item.kind == Kind::Scroll as u8 || item.kind == Kind::HScroll as u8;
+            self.known.insert(index, (plane, scrolled));
         }
         plane
     }
@@ -1044,7 +1048,7 @@ impl Presenter {
         } else {
             Vec::new()
         };
-        let mut planes = Planes { routes: self.routes.clone(), ..Planes::default() };
+        let mut planes = Planes { routes: self.routes.clone(), raises_in_scrolls: self.raises_in_scrolls, ..Planes::default() };
         let mut pins = Pins { held: &self.held, ..Pins::default() };
         let mut groups = std::mem::take(&mut self.groups);
         groups.clear();
@@ -3116,6 +3120,16 @@ pub(crate) fn last_layer(handle: u64, page: u64, scroll: u32) -> Option<u64> {
     })?
 }
 
+pub(crate) fn raise_in_scrolls(handle: u64, enabled: bool) -> Option<()> {
+    let state = find::<Mutex<Presenter>>(handle)?;
+    let mut state = state.try_lock().ok()?;
+    if state.raises_in_scrolls != enabled {
+        state.raises_in_scrolls = enabled;
+        state.stamp = None;
+    }
+    Some(())
+}
+
 pub(crate) fn route(handle: u64, page: u64, index: usize, element: Option<(u32, u32)>) -> Option<()> {
     let state = find::<Mutex<Presenter>>(handle)?;
     let mut state = state.try_lock().ok()?;
@@ -3438,6 +3452,26 @@ fn uniform_radius_accepts_masked_corners_and_rejects_mixed_radii() {
     assert_eq!(uniform_radius([0., 4., 4., 0.]), Some(4.));
     assert_eq!(uniform_radius([10., 10., 0., 0.]), Some(10.));
     assert_eq!(uniform_radius([12., 12., 4., 12.]), None);
+}
+
+#[test]
+fn scroll_overlays_follow_the_display_policy_without_moving_outer_overlays() {
+    use crate::page::motion_tests;
+    extern "C" fn accept(_: usize, _: u32, _: u64, _: u64, _: u32, _: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool { true }
+    let page = motion_tests::test_page(r##"VStack {
+        Rect().frame(width: 10, height: 10).fill("#ff0000").aboveNatives()
+        ScrollView { Rect().frame(width: 40, height: 110).fill("#00ff00").aboveNatives() }.frame(width: 100, height: 90)
+    }"##);
+    let handle = open();
+    for (enabled, count) in [(false, 1), (true, 2), (false, 1)] {
+        assert_eq!(raise_in_scrolls(handle.id, enabled), Some(()));
+        assert_eq!(present(handle.id, page, 2., 0, accept), Some(1));
+        let state = find::<Mutex<Presenter>>(handle.id).unwrap();
+        let shown = state.lock().unwrap();
+        let upper = shown.previous.nodes.iter().find(|(id, _)| *id == UPPER_ROOT).unwrap();
+        assert_eq!(upper.1.children.len(), count);
+    }
+    assert!(crate::free(handle.id) && crate::free(page));
 }
 
 #[test]
