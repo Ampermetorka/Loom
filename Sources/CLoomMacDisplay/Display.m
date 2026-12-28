@@ -2505,6 +2505,14 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             id prepared = getObj(display->_prepared, identifier);
             if ([prepared isKindOfClass:LoomMacImagePaint.class]) {
                 LoomMacImagePaint *p = prepared;
+                if (s->kind == LoomMacResourcePicture && s->args[1] > 0 && p->_image && !p->_overlay && layer.contents && layer.contents != (__bridge id)p->_image) {
+                    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"contents"];
+                    fade.duration = s->args[1];
+                    fade.fromValue = layer.contents;
+                    fade.toValue = (__bridge id)p->_image;
+                    [layer addAnimation:fade forKey:@"contents"];
+                    if (dl) dl->_dirty |= LoomDirtyUnpoolable;
+                }
                 CAEdgeAntialiasingMask edges = (p->_antialiased || s->radii[0] > 0) ? kAllEdges : 0;
                 if (dl) {
                     BOOL pair = p->_overlayScale > 0 && (s->flags & 128) && length == 6 * sizeof(double);

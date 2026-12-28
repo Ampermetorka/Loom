@@ -2523,6 +2523,7 @@ impl Presenter {
                                 node.name = slot.source.into_owned();
                             } else {
                                 style.kind = 10;
+                                style.args[1] = s.layout.image_fade_duration(cmd.element);
                                 let values = s.session.values();
                                 if loom_render::page_paint::checkmark_name(values, props).is_some() {
                                     style.flags |= 128;
