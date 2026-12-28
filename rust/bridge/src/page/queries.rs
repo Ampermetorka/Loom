@@ -30,11 +30,7 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             }
         }
         [Input::Text("native"), Input::List(kinds), ..] => {
-            let mut wanted = [false; 256];
-            for &kind in kinds {
-                let Input::Int(k) = kind else { return None };
-                *wanted.get_mut(usize::try_from(k).ok()?)? = true;
-            }
+            let wanted = super::media_slots::requested(kinds)?;
             let snapshot = page.snapshot().ok()?;
             let protected = match &request[2..] {
                 [] => &[][..],
@@ -54,7 +50,8 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             }
             w.byte(if field { 2 } else { state })?;
         }
-        [Input::Text("mediaSlots")] => super::media_slots::write(page, &mut w)?,
+        [Input::Text("mediaSlots")] => super::media_slots::write(page, &[Input::Int(loom_runtime::layout::tree::Kind::Media as i64)], &mut w)?,
+        [Input::Text("mediaSlots"), Input::List(kinds)] => super::media_slots::write(page, kinds, &mut w)?,
         [Input::Text("visiblePlayback"), Input::List(players), x, y, width, height, Input::Int(owner), distance] => {
             let viewport = loom_motion::Rect::new(number(x)?, number(y)?, number(width)?, number(height)?);
             let slide = super::Slide { instance: u32::try_from(owner).ok()?, distance: number(distance)? };

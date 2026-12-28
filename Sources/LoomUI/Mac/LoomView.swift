@@ -50,13 +50,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private(set) var rustPage: LoomRustPage?
     private var wakingSwiftLayout = false, rustSyncsByRow = false, swiftSleeps = false
     private var rustDocumentBlocker: String?, rustLayoutHasFields = false, pageKinds: Set<NodeKind> = []
-    private(set) var rustNativeQuery: [UInt8]?
+    private(set) var rustNativeQuery: [UInt8]?, rustSlotQuery: [UInt8] = []
     var rustNativeBlocker: String?
     var rustDeferredLayout = false { didSet { if rustDeferredLayout, !oldValue, loomRustControls { rustPage?.adoptRustScrolls() } } }
     private(set) var rustMediaSlots = false
     func readNativeState(_ page: LoomRustHandle?) {
         let state = rustNativeQuery.map { page?.nativeState($0) ?? 1 } ?? 0
-        (rustMediaSlots, rustNativeBlocker) = (state == 3 && !hostsPageMedia, state == 1 ? "native" : nil)
+        (rustMediaSlots, rustNativeBlocker) = (state == 3, state == 1 ? "native" : nil)
     }
     private weak var rustLayoutChecked: LoomRuntime?
     weak var renderLayerHost: CALayer?
@@ -618,7 +618,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var overlayEffects: LoomOverlayEffectFactory?
     private var mediaRects: [ObjectIdentifier: CGRect] = [:]
     private(set) var followFast: [ObjectIdentifier: ObjectIdentifier] = [:]
-    private var spareWalkedControls = Set<ObjectIdentifier>(), nativeExits: [ObjectIdentifier: LoomNativeMotion] = [:], hostSlots: [ObjectIdentifier: CGRect] = [:]
+    private var nativeExits: [ObjectIdentifier: LoomNativeMotion] = [:], hostSlots: [ObjectIdentifier: CGRect] = [:]
     let releasedNatives = NSHashTable<Element>.weakObjects()
     var retiredSlots: [Element] = [], controlTimelines: [ObjectIdentifier: LoomControlTimeline] = [:], adoptedNatives: [String: LoomNativeControl] = [:], adoptedNativeIds = Set<ObjectIdentifier>()
     var controlTimelineStop: (() -> Void)?
@@ -1739,6 +1739,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             rustLayoutHasFields = !pageKinds.isDisjoint(with: NodeKind.pageEditors) || (pageKinds.contains(.media) && kinds.contains(.media))
             let native: [Value] = pageKinds.subtracting(NodeKind.pageEditors).filter { $0.isFieldInput || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
             rustNativeQuery = native.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native)])).bytes
+            rustSlotQuery = native.isEmpty ? [] : LoomRustPacket(.list([.string("mediaSlots"), .list(native)])).bytes
             readNativeState((runtime.pageSession as? LoomRustSession)?.handle)
             rustDocumentBlocker = runtime.hasHandler("loadMore") ? "loadMore" : runtime.document.nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil
         }
@@ -2021,13 +2022,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func syncFields(animation: Double = 0, resizeOnly: Bool = false, allowFollowedMediaSkip: Bool = false) {
         defer { (accessibilityGroupContext, retiredSlots) = (nil, []) }
         let holdsStill: Bool = renderer.suppressesLayoutAnimations
-        #if !LOOM_NO_SWIFT_ENGINE
-        let skipFollowedMedia = allowFollowedMediaSkip && !isLiveResizing
-        var walked = Set<ObjectIdentifier>()
-        swap(&walked, &spareWalkedControls)
-        swap(&walked, &renderer.walkedControls)
-        defer { walked.removeAll(keepingCapacity: true); swap(&walked, &spareWalkedControls) }
-        #endif
         syncSprites()
         if !editedKeyFields.isEmpty { resyncEditedKeyFields() }
         guard !controlElements.isEmpty || !natives.isEmpty || !fields.isEmpty || !mediaContainers.isEmpty || !reusableMedia.isEmpty || !lastLiveNatives.isEmpty else {
@@ -2062,15 +2056,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 continue
             }
             let presentationHost = rustPage?.mediaHost(id) ?? renderer.presentationHost(for: e)
-            #if !LOOM_NO_SWIFT_ENGINE
-            if presentationHost == nil, skipFollowedMedia, mediaFollowsScroll, raisedView == nil, scrollRaisedViews.isEmpty, e.kind == .media, let control = natives[id],
-               !walked.contains(id), let scrollId = followFast[id], let container = mediaContainers[scrollId],
-               control.view.superview === container.document, hasStableFollowedMediaGeometry(e, id: id) {
-                liveNative.insert(id)
-                if representatives[scrollId] == nil { representatives[scrollId] = e }
-                continue
-            }
-            #endif
             let raisedParent = (presentationHost as NSView?) ?? (raisedView == nil && scrollRaisedViews.isEmpty ? nil : raisedParent(for: e))
             let container = (mediaFollowsScroll || hostedViewsFollowScroll) && raisedParent == nil ? mediaContainer(for: e, placed: &placedContainers) : nil
             let raisedSpace = presentationHost?.layer ?? (raisedParent as? LoomRaisedView)?.space
@@ -2781,7 +2766,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    public func nativeView(for e: Element) -> NSView? { natives[ObjectIdentifier(e)]?.view }
+    public func nativeView(for e: Element) -> NSView? { nativeControl(for: e)?.view ?? rustPage?.nativeSlot(e).flatMap(nativeControl)?.view }
 
     @discardableResult
     public func releaseNative(for e: Element) -> NSView? {
