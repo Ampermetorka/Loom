@@ -461,7 +461,7 @@ pub enum Change {
         instance: u32,
         toggle: u32,
         side: bool,
-        center: Point,
+        local: Point,
     },
     Focus(Option<u32>),
     DoubleTap {
@@ -1183,11 +1183,23 @@ impl Controls {
                         self.hit(scene, point, |id, _| id == press.instance)
                             .map(|h| h.point)
                     };
-                    if local.is_some() {
-                        self.changes.push(Change::Activate {
-                            instance: press.instance,
-                            local,
-                        });
+                    if let Some(local) = local {
+                        let change = match press.tracking {
+                            Tracking::Switch(_, toggle) if toggle != id => {
+                                let switch = scene.targets[toggle as usize];
+                                Change::Turn {
+                                    instance: id,
+                                    toggle,
+                                    side: !switch.chosen.unwrap_or(switch.toggled),
+                                    local,
+                                }
+                            }
+                            _ => Change::Activate {
+                                instance: id,
+                                local: Some(local),
+                            },
+                        };
+                        self.changes.push(change);
                     }
                 }
                 Input::ReportSteps | Input::Leave => {
@@ -2815,7 +2827,7 @@ impl Controls {
 
 #[derive(Default)]
 pub struct CapturedInstances {
-    ids: [Option<crate::identity::InstanceId>; 17],
+    ids: [Option<crate::identity::InstanceId>; 18],
 }
 
 impl CapturedInstances {
@@ -2877,6 +2889,7 @@ impl Controls {
             self.row_swipe.map(|v| v.instance),
             self.wheel_roll.map(|v| v.0),
             self.edge.as_ref().map(|edge| edge.instance),
+            self.held_switch().map(|(toggle, _)| toggle),
         ];
         CapturedInstances {
             ids: active.map(|id| {
@@ -2891,7 +2904,7 @@ impl Controls {
         captured: CapturedInstances,
         instances: &[crate::session::Instance],
     ) {
-        let mut indices = [None; 17];
+        let mut indices = [None; 18];
         let mut unresolved = captured.ids.iter().filter(|i| i.is_some()).count();
         if unresolved != 0 {
             for (index, instance) in instances.iter().enumerate() {
@@ -2924,6 +2937,7 @@ impl Controls {
             row_swipe,
             wheel_roll,
             edge,
+            toggle,
         ] = indices;
         self.wheel_roll = self.wheel_roll.zip(wheel_roll).map(|((_, r), id)| (id, r));
         self.edge = self.edge.take().zip(edge).map(|(mut held, id)| {
@@ -2952,6 +2966,13 @@ impl Controls {
         self.hover = hover;
         if let Some((p, id)) = self.press.as_mut().zip(press) {
             p.instance = id;
+            if let Tracking::Switch(_, held) = &mut p.tracking {
+                if let Some(toggle) = toggle {
+                    *held = toggle;
+                } else {
+                    p.tracking = Tracking::None;
+                }
+            }
         } else {
             self.press = None;
         }

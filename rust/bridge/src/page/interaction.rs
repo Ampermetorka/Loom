@@ -696,6 +696,60 @@ mod tests {
     }
 
     #[test]
+    fn tapping_a_switch_in_a_tappable_row_keeps_the_chosen_side() {
+        use Input::{Bool, Int, Null};
+        use loom_runtime::display::Step;
+        let id = open(
+            r#"
+            state taps = 0
+            ZStack { Toggle(false).frame(width: 44, height: 24) }.onTap { taps = taps + 1 }
+        "#,
+        );
+        let knob = || {
+            crate::with_page_snapshot(id, |s| {
+                let drawing = s.display.drawing().unwrap();
+                drawing
+                    .commands
+                    .iter()
+                    .find_map(|cmd| match cmd.step {
+                        Step::Shadow { shell, .. } => Some(shell.frame.x),
+                        _ => None,
+                    })
+                    .unwrap()
+            })
+            .unwrap()
+        };
+        let start = knob();
+        for n in 1..=2 {
+            for event in [
+                &[Int(0), Int(100), Int(50), Int(1)][..],
+                &[Int(1), Int(100), Int(50), Null, Bool(false)],
+            ] {
+                let surface = [200, 100, 0, 1, 1, 4, 1, 1].map(Int);
+                let mut packet = b"LPI1".to_vec();
+                packet.extend(written(&[
+                    Input::List(&surface),
+                    Input::List(&[]),
+                    Input::List(&[Int(100), Int(50), Int(0)]),
+                    Input::List(&[Input::List(event)]),
+                ]));
+                let answer = dispatch(id, Some(&packet));
+                assert_eq!(answer.state, crate::DONE);
+                assert!(crate::free(answer.id));
+            }
+            crate::with_page_snapshot(id, |s| {
+                assert_eq!(
+                    s.session.values().text(s.session.state()[0]).unwrap(),
+                    n.to_string()
+                );
+            })
+            .unwrap();
+            assert_eq!(knob() - start, if n == 1 { 14. } else { 0. });
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_press_with_shift_on_the_track_of_a_scroll_bar_jumps() {
         let press = |modifiers: u32| {
             let id = open("ScrollView { Rect().frame(width: 200, height: 1000) }.fillWidth().fillHeight()");
