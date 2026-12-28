@@ -4,6 +4,7 @@ use crate::{
 };
 use std::ops::Range;
 
+mod names;
 mod restore;
 pub use restore::restore;
 
@@ -72,6 +73,7 @@ struct Tree<'a> {
     tokens: Vec<Token>,
     ast: FileAst,
     bytes: Vec<usize>,
+    identifiers: Vec<crate::parser::IdentifierUse>,
 }
 
 struct Node<'a> {
@@ -84,9 +86,10 @@ struct Node<'a> {
 impl<'a> Tree<'a> {
     fn parse(src: &'a str) -> Result<Self> {
         let tokens = Lexer::new(src, 0, 1).tokens().map_err(|e| e.to_string())?;
-        let ast = Parser::new(tokens.clone(), true)
-            .file(false)
-            .map_err(|e| e.to_string())?;
+        let mut parser = Parser::new(tokens.clone(), true);
+        parser.identifiers = Some(vec![crate::parser::IdentifierUse::Other; tokens.len()]);
+        let ast = parser.file(false).map_err(|e| e.to_string())?;
+        let identifiers = parser.identifiers.take().unwrap_or_default();
         let mut bytes = Vec::new();
         if !src.is_ascii() {
             bytes.reserve(src.len() + 1);
@@ -100,6 +103,7 @@ impl<'a> Tree<'a> {
             tokens,
             ast,
             bytes,
+            identifiers,
         })
     }
     fn byte(&self, offset: u64) -> usize {
@@ -200,6 +204,9 @@ impl<'a> Tree<'a> {
     }
     fn edit(&self, op: &Value, action: &str) -> Result<String> {
         let field = |name| required(op, name);
+        if action == "rename" {
+            return self.rename(field("from")?, field("toName")?);
+        }
         let dynamic;
         let id = if action == "replace"
             && let Some(offset) = string_field(op, "offset").and_then(|n| n.parse::<u64>().ok())
@@ -228,6 +235,7 @@ impl<'a> Tree<'a> {
             "\n"
         };
         match action {
+            "extract" => self.extract(&target, field("component")?, nl),
             "set" | "remove" => self.parameter(
                 &target,
                 field("parameter")?,
@@ -395,10 +403,7 @@ impl<'a> Tree<'a> {
         let open = index + 1;
         let positional = label.parse::<i64>().ok();
         let addition = if positional.is_none() {
-            if !matches!(Lexer::new(label,0,1).tokens().as_deref(),Ok([Token{kind:Kind::Ident(name),..},_]) if name==label)
-            {
-                return Err("1:1: Expected an identifier".into());
-            }
+            names::identifier(label)?;
             format!("{label}: {}", value.unwrap_or_default())
         } else {
             value.unwrap_or_default().to_string()

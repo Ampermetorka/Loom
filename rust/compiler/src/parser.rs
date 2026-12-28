@@ -73,10 +73,18 @@ pub fn syntax_errors(source: &str, in_prelude: bool) -> Vec<CompileError> {
     errors
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IdentifierUse {
+    Other,
+    Name,
+    Value,
+}
+
 pub struct Parser {
     tokens: Vec<Token>,
     p: usize,
     records_view_spans: bool,
+    pub(crate) identifiers: Option<Vec<IdentifierUse>>,
     compact_lists: bool,
     spans: BTreeMap<u64, u64>,
     imports: BTreeSet<String>,
@@ -138,6 +146,7 @@ impl Parser {
             tokens,
             p: 0,
             records_view_spans,
+            identifiers: None,
             compact_lists: false,
             spans: BTreeMap::new(),
             imports: BTreeSet::new(),
@@ -292,6 +301,9 @@ impl Parser {
 
     fn ident(&mut self) -> Result<String> {
         let Some(s) = self.take_ident(0) else { return Err(self.error("expected identifier")) };
+        if let Some(uses) = self.identifiers.as_mut() {
+            uses[self.p] = IdentifierUse::Name;
+        }
         self.next();
         Ok(s)
     }
@@ -1733,6 +1745,9 @@ impl Parser {
     #[inline(never)]
     fn ident_expr(&mut self, l: Location) -> Result<Expr> {
         let name = self.ident()?;
+        if let Some(uses) = self.identifiers.as_mut() {
+            uses[self.p - 1] = IdentifierUse::Value;
+        }
         match name.as_str() {
             "true" => return Ok(Expr::Literal(Value::Bool(true))),
             "false" => return Ok(Expr::Literal(Value::Bool(false))),

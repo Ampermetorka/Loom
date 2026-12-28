@@ -185,10 +185,17 @@ impl Output {
             }
             "restore" | "edit" => {
                 let result = if let Some(edit) = request.get("edit") {
-                    if edit.as_record().and_then(|r| r.get("op")).and_then(Value::as_str).is_none() {
-                        return Err(input());
+                    let field = |key| edit.as_record()?.get(key)?.as_str();
+                    if field("op").ok_or_else(input)? == "restore" {
+                        crate::edit::restore(
+                            source,
+                            field("element").ok_or_else(input)?,
+                            field("property"),
+                            field("prior").ok_or_else(input)?,
+                        )
+                    } else {
+                        crate::edit::apply(source, std::slice::from_ref(edit))
                     }
-                    crate::edit::apply(source, std::slice::from_ref(edit))
                 } else {
                     crate::edit::restore(
                         source,
