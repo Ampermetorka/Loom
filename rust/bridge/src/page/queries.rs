@@ -77,16 +77,33 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
         [Input::Text("tabStop"), Input::Bool(forward), from] => {
             let current = match from {
                 Input::Null => None,
+                Input::Int(identity) => instance(page, identity),
                 Input::List([Input::Int(node), Input::Int(name)]) => Some(resolve(page, *node, *name)?),
                 _ => return None,
             };
-            let target = if let Some(next) = page.tab_stop(current, forward).ok()? {
+            if let Some(next) = page.tab_stop(current, forward).ok()? {
                 let items = page.snapshot().ok()?.session.instances();
-                u64::from(items.get(next as usize)?.node.0) << 32 | u64::from(crate::mac_display::name(items, next as usize))
+                let item = items.get(next as usize)?;
+                w.u64(u64::from(item.node.0) << 32 | u64::from(crate::mac_display::name(items, next as usize)))?;
+                w.u32(next)?;
+                w.u64(item.identity.0)?;
+                for (scroll, delta) in page.tab_reveal(next).ok()? {
+                    w.u32(scroll)?;
+                    w.floats(&[delta])?;
+                }
             } else {
-                u64::MAX
-            };
-            w.u64(target)?;
+                w.u64(u64::MAX)?;
+            }
+        }
+        [Input::Text("tabRing"), Input::Int(identity)] => {
+            if let Some(at) = instance(page, identity) {
+                w.u32(at)?;
+                if let Some(ring) = page.tab_ring(at) {
+                    w.floats(&[ring.frame.x, ring.frame.y, ring.frame.width, ring.frame.height, ring.radius])?;
+                }
+            } else {
+                w.u32(u32::MAX)?;
+            }
         }
         [Input::Text("fieldOrder")] => {
             for item in page.snapshot().ok()?.session.instances() {
@@ -631,6 +648,10 @@ fn write_target(session: &loom_runtime::session::Session<'_>, at: u32, w: &mut W
     w.count(locals.len())?;
     for &value in locals { w.value(session.values(), value, 0)?; }
     host::append_element(session, at, &mut w.0)
+}
+
+fn instance(page: &loom_runtime::page::Page<'_>, identity: i64) -> Option<u32> {
+    page.snapshot().ok()?.session.instances().iter().position(|item| item.identity.0 == identity as u64).map(|at| at as u32)
 }
 
 fn resolve(page: &loom_runtime::page::Page<'_>, node: i64, name: i64) -> Option<u32> {

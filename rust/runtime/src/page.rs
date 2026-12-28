@@ -2247,6 +2247,22 @@ impl<'doc> Page<'doc> {
         ))
     }
 
+    pub fn tab_reveal(&mut self, at: u32) -> Result<Vec<(u32, f64)>> {
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let mut scene = state.view.scene().ok_or(Error::PageFault)?;
+        let mut steps = Vec::new();
+        scene.reveal_focus(at, |_, scroll, delta| steps.push((scroll, delta)));
+        Ok(steps)
+    }
+
+    pub fn tab_ring(&mut self, at: u32) -> Option<crate::controls::focus::Ring> {
+        self.sync_controls().ok()?;
+        let scene = self.interaction.as_mut()?.view.scene()?;
+        let corner = scene.targets.get(at as usize)?.corner_radius;
+        scene.ring(at, corner, |index| scene.focus_frame(index))
+    }
+
     pub fn focused_identity(&mut self) -> Option<crate::identity::InstanceId> {
         self.sync_controls().ok()?;
         let focus = self.interaction.as_ref()?.controls.focus?;

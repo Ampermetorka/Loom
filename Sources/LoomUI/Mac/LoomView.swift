@@ -283,8 +283,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private(set) var fields: [ObjectIdentifier: NSTextField] = [:]
     private var multilineFields: Set<ObjectIdentifier> = []
     private var boundFieldTexts: [ObjectIdentifier: String] = [:]
-    private var rustTap: LoomRustPage.Tap?
-    private var inputTap: LoomRustPage.Tap?
     private(set) var pressed: Element?
     public internal(set) var focused: Element?
     var focusAnnouncer: (LoomAccessibilityElement) -> Void = { NSAccessibility.post(element: $0, notification: .focusedUIElementChanged) }
@@ -863,7 +861,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         layoutEngine.fractionalFrames = runtime.document.usesFractionalFrames
         renderer.fractionalFrames = layoutEngine.fractionalFrames
         retired.replacement = runtime
-        rustTap = nil
         rustDeferredLayout = false
         rustLayoutChecked = nil
         forgetWarmRanges()
@@ -1792,7 +1789,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var rustOnly: Bool { runtime.rustOnly && presentsPageScenes }
     func refuseSwift(_ reason: String, _ caller: StaticString = #function, id: String = "") -> Bool {
         guard rustOnly else { return false }
-        runtime.document.refused(reason, caller, id.isEmpty ? inputTap?.element.style.id ?? runtime.root?.style.id ?? "" : id)
+        runtime.document.refused(reason, caller, id.isEmpty ? runtime.root?.style.id ?? "" : id)
         return true
     }
 
@@ -1815,7 +1812,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func prepareInput(_ caller: StaticString = #function, id: String = "") {
-        guard inputTap == nil, rustDeferredLayout || swiftSleeps || runtime.hasDeferredRust else { return }
+        guard rustDeferredLayout || swiftSleeps || runtime.hasDeferredRust else { return }
         if LoomRustPage.isOn, rustPage?.isLive == true, !runtime.hasDeferredRust, keyframeMirrors.isEmpty, runtime.lazyForEaches.isEmpty, !runtime.hasPendingChanges {
             if placedForInput === runtime { return }
             if rustDeferredLayout { rustPage?.flushPendingSync(); if rustPage?.adoptOpeningFrames() == true { invalidateLayout(runtime.root); placedForInput = runtime; return } }
@@ -2952,7 +2949,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     package func hit(_ e: Element, _ p: CGPoint, _ match: (Element) -> Bool) -> (Element, CGPoint)? {
-        if let tap = inputTap, e === runtime.root, tap.point == p, match(tap.element) { return (tap.element, tap.local) }
         guard let found = unfilteredHit(e, p, match) else { return nil }
         if runtime.hasBusy, found.0.isInBusySubtree { return nil }
         return found
@@ -3431,19 +3427,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseDown(with event: NSEvent) {
-        rustTap = nil
         dropLongPress()
         if event.clickCount == 1, let hit = pagePointer(0, event: event, extra: [.int(1)]) {
             rustPress = true; if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true { window?.makeFirstResponder(self) }
             return
-        }
-        if rustDeferredLayout, !runtime.lazyForEaches.isEmpty, event.clickCount == 1, !event.modifierFlags.contains(.control),
-           hitTestDepthContainerID == nil, onHostPrimaryPointer == nil, !usesNativeParagraphTextInteraction {
-            inputTap = rustPage?.tap(at: convert(event.locationInWindow, from: nil))
-        }
-        defer {
-            if let tap = inputTap, pressed === tap.element { rustTap = tap }
-            inputTap = nil
         }
         prepareInput()
         if let r = reorder, r.landing {
@@ -3688,11 +3675,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             rustPress = false
             if pagePointer(1, event: event, extra: [.null, .bool(false)]) != nil { return }
         }
-        if let held = rustTap, pressed === held.element, let hit = rustPage?.tap(at: convert(event.locationInWindow, from: nil)) {
-            let same = held.identity == hit.identity && held.element.node == hit.element.node && held.element.locals.elementsEqual(hit.element.locals)
-            inputTap = same ? LoomRustPage.Tap(identity: hit.identity, element: held.element, point: hit.point, local: hit.local) : hit
-        }
-        defer { rustTap = nil; inputTap = nil }
         prepareInput()
         if keyEntryMouseUp() { return }
         if tokenFieldMouseUp(convert(event.locationInWindow, from: nil)) || searchFieldMouseUp(convert(event.locationInWindow, from: nil)) { return }
@@ -3993,6 +3975,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let name = LoomView.keyName(event)
         if routesKeys, let routed = name ?? (routesShortcutKeys ? LoomView.shortcutKeyName(event) : nil), !focusTakesKey(routed),
            handleTaking("key", [.string(routed), LoomView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)], directInput: routesShortcutKeys && !event.isARepeat) { return }
+        if rustDeferredLayout, focused != nil || event.keyCode == 48 { updateIfPending(); rustPage?.refreshTabTarget() }
         if focused == nil, layerScrollMotion.keyDown(event) { return }
         if event.keyCode == 48 {
             let forward = !event.modifierFlags.contains(.shift)

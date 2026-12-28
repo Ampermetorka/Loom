@@ -828,7 +828,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
     private var fills: [ObjectIdentifier: Fill] = [:], ripples: [Fill] = []
     private var fieldLayers: [ObjectIdentifier: FieldLayer] = [:]
-    private var inputsChanged = false
+    private var inputsChanged = false, simpleText = false
     func firstInput() -> Element? {
         guard !fieldLayers.isEmpty, var fields = answer([.string("fieldOrder")]) else { return nil }
         while let identity = fields.integer(8) {
@@ -1326,7 +1326,6 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if !view.dropRegistered, runtime.pageSession != nil, runtime.document.nodes.contains(where: { $0.props.contains { $0.key == .onDrop || $0.key == .onDropHover } }) {
             view.registerDropTypesIfNeeded()
         }
-        simpleTaps = runtime.document.nodes.allSatisfy(Self.supportsTap)
         defer { simpleText = loomRustControls ? page.map { loom_find_simple($0.id) } == true : runtime.document.nodes.allSatisfy(Self.supportsText) }
         spokenItems.removeAll(); spokenScroll = nil
         scrollBranches = LoomRustPage.scrollBranches(runtime.document.nodes)
@@ -2027,10 +2026,13 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     private var spokenItems: [UInt64: Element] = [:]
     func ownsSpoken(_ item: LoomSpokenItem, target: Element) -> Bool { ownsSpoken(item) && spokenItems[item.identity] === target }
     private func inputTarget(node: Int, index: Int, identity: UInt64, keeping previous: Element?) -> Element? {
+        guard var reply = observe([.string("inputTarget"), .int(index), .int(Int(truncatingIfNeeded: identity))]) else { return nil }
+        return readTarget(&reply, node: node, keeping: previous)
+    }
+    private func readTarget(_ reply: inout LoomRustReader, node: Int, keeping previous: Element? = nil) -> Element? {
         var style = Style()
-        guard view.runtime.document.nodes.indices.contains(node),
-              var reply = observe([.string("inputTarget"), .int(index), .int(Int(truncatingIfNeeded: identity))]),
-              let locals = reply.values(), let leaf = reply.readLeaf(into: &style, keepsRounding: true) else { return nil }
+        guard view.runtime.document.nodes.indices.contains(node), let locals = reply.values(),
+              let leaf = reply.readLeaf(into: &style, keepsRounding: true) else { return nil }
         let old = previous.flatMap { $0.node == node && $0.kind == leaf.kind ? $0 : nil }
         return Element.hostedTarget(old, node: Int32(node), props: view.runtime.document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
     }
@@ -2388,39 +2390,18 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return observe(request)
     }
 
-    struct Tap { let identity: UInt64, element: Element, point: CGPoint, local: CGPoint; var segment = -1 }
-    enum ContextHit { case none, fallback, hit(Tap) }
-
-    private var simpleTaps = false, simpleText = false
-
-    private static func supportsTap(_ node: Node) -> Bool {
-        guard [.scroll, .list, .forEach, .vstack, .hstack, .zstack, .text, .rect, .spacer, .image].contains(node.kind) else { return false }
-        return node.props.allSatisfy { property in
-            if case .action = property.value { return property.key == .onTap }
-            return ![.selectable, .onLink, .spans, .ripple, .pressColor, .hoverColor, .pressOpacity, .pressScale, .backdrop, .tapOnPress, .reveal, .busy].contains(property.key)
-        }
-    }
-
-    private func decodeTap(_ r: inout LoomRustReader, point: CGPoint, menu: Bool) -> Tap? {
-        guard let id = r.integer(8), let i = r.count(), view.runtime.document.nodes.indices.contains(i),
-              let lx = r.double(), let ly = r.double(), let frame = r.rect(),
-              let segment = menu ? r.integer(8).map({ Int(Int64(bitPattern: $0)) }) : -1,
-              let locals = r.values(), let row = r.rows()?.first,
-              case let .action(action) = view.runtime.document.nodes[i].props.last(where: { $0.key == (menu ? .onMenu : .onTap) })?.value else { return nil }
-        return Tap(identity: id, element: .tapTarget(row, node: Int32(i), locals: locals, action: action, frame: frame, menu: menu), point: point, local: CGPoint(x: lx, y: ly), segment: segment)
-    }
-
-    func tap(at point: CGPoint) -> Tap? {
-        let p = view.projectedPoint(fromView: point)
-        guard simpleTaps, var r = answer([.string("tap"), .double(p.x), .double(p.y)], geometry: true) else { return nil }
-        return decodeTap(&r, point: point, menu: false)
-    }
+    struct MenuTarget { let element: Element, local: CGPoint, segment: Int }
+    enum ContextHit { case none, fallback, hit(MenuTarget) }
 
     func contextMenu(at point: CGPoint) -> ContextHit {
         if view.runtime.hasPendingChanges { view.updateNow() }
         let p = view.projectedPoint(fromView: point), text = view.textMenu != nil || view.pointerCensus.contains(.textActions)
         guard var r = answer([.string("contextMenu"), .double(p.x), .double(p.y), .bool(text)], geometry: true), let kind = r.byte() else { return .fallback }
-        return kind == 0 ? .none : kind == 2 ? decodeTap(&r, point: point, menu: true).map(ContextHit.hit) ?? .fallback : .fallback
+        if kind == 0 { return .none }
+        guard kind == 2, r.integer(8) != nil, let node = r.count(), let x = r.double(), let y = r.double(), let frame = r.rect(),
+              let segment = r.integer(8), let target = readTarget(&r, node: node), target.style.onMenu != nil else { return .fallback }
+        target.adoptSlot(frame, under: nil)
+        return .hit(MenuTarget(element: target, local: CGPoint(x: x, y: y), segment: Int(truncatingIfNeeded: segment)))
     }
 
     private func readSegments(_ query: [Value]) -> (frame: CGRect, slots: [CGRect])? {
@@ -2436,13 +2417,38 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         forEachName(where: { $0 === e }) { found = [.int(Int($0.node)), .int(Int($1))] }
         return found
     }
+    weak var tabTarget: Element?
+    private var tabIdentity: Value = .null, tabIndex = 0
+    func refreshTabTarget() {
+        guard let row = tabTarget, row === view.focused, !view.isAttached(row), case let .int(id) = tabIdentity else { return }
+        if inputTarget(node: Int(row.node), index: tabIndex, identity: UInt64(truncatingIfNeeded: id), keeping: row) !== row { view.focus(nil) }
+    }
+    func tabRing() -> (frame: CGRect, radius: CGFloat)? {
+        guard var r = observe([.string("tabRing"), tabIdentity]), let index = r.count() else { return nil }
+        guard index != UInt32.max else { view.focus(nil); return nil }
+        tabIndex = index
+        guard let frame = r.rect(), let radius = r.double() else { return nil }
+        return (frame, radius)
+    }
     func tab(forward: Bool) -> Bool {
-        guard view.rustDeferredLayout, !view.runtime.hasDeferredRust else { return false }
-        let from = view.focused.flatMap(address)
-        guard view.focused == nil || from != nil, var reply = answer([.string("tabStop"), .bool(forward), from.map(Value.list) ?? .null], geometry: true),
+        guard view.rustDeferredLayout else { return false }
+        let from = view.focused.flatMap { $0 === tabTarget ? tabIdentity : address($0).map(Value.list) }
+        guard view.focused == nil || from != nil, var reply = answer([.string("tabStop"), .bool(forward), from ?? .null], geometry: true),
               let next = reply.integer(8) else { return false }
         if next == .max { return true }
-        guard let target = namedElement(next), adoptOpeningFrames() else { return false }
+        guard let index = reply.count(), let identity = reply.integer(8) else { return false }
+        let target: Element
+        if !view.runtime.hasDeferredRust, let current = namedElement(next), adoptOpeningFrames() { target = current }
+        else {
+            guard let row = inputTarget(node: Int(next >> 32), index: index, identity: identity, keeping: nil),
+                  row.kind != .textField, !row.kind.isFieldInput else { return false }
+            target = row
+            while !reply.isAtEnd {
+                guard let id = reply.count(), let delta = reply.double(), let scroll = places.first(where: { $0.instance == id })?.element else { return false }
+                if scroll.kind == .hscroll { view.scroll(scroll, byX: delta) } else { view.scroll(scroll, by: delta) }
+            }
+        }
+        tabTarget = target; tabIdentity = .int(Int(truncatingIfNeeded: identity))
         view.applyFocus(target, placed: true)
         return true
     }

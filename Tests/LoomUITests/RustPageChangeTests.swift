@@ -2138,13 +2138,33 @@ final class RustPageChangeTests: XCTestCase {
         ])
     }
 
+    func testFocusAVisibleRowWithoutRealizingItsList() throws {
+        let trial = LoomSwiftTrial.enabled; LoomSwiftTrial.enabled = true; defer { LoomSwiftTrial.enabled = trial }
+        try comparePages(Self.fixture("rust-page-keyed-buttons"), state: ["rows": Self.rows]) { reference, page in
+            let before = page.layoutMeasures
+            for i in 0...6 {
+                try inTurn(reference, page) { view in
+                    try key(view, 48, "\t"); view.updateNow(); XCTAssertEqual(view.focused?.style.id, "r\(i)")
+                }
+                XCTAssertLessThan(try differing(picture(reference), picture(page)), 12, "row \(i)")
+            }
+            try inTurn(reference, page) { view in
+                try key(view, 36, "\r"); XCTAssertEqual(view.value(of: "picked"), .int(6))
+                try key(view, 53, "\u{1b}"); XCTAssertNil(view.focused)
+                try key(view, 48, "\t"); XCTAssertNotNil(view.focused)
+                view.set("rows", .list([])); view.updateNow(); XCTAssertNil(view.focused)
+            }
+            XCTAssertEqual(page.layoutMeasures, before)
+        }
+    }
+
     func testTheFocusRingIsShownAsInSwift() throws {
         let page = try Self.fixture("rust-page-focus")
         let tab = { (forward: Bool) in { (view: LoomView) in view.moveFocus(forward: forward) } }
         let scroll = { (by: CGFloat) in { (view: LoomView) in view.scroll(try XCTUnwrap(self.firstScroll(in: view.runtime.root)), toOffset: by, animated: false) } }
         func move(_ id: String, _ flags: NSEvent.ModifierFlags = []) -> (LoomView) throws -> Void {
             { view in
-                try self.key(view, 48, "\t", flags: flags)
+                try self.key(view, 48, "\t", flags: flags); view.updateNow()
                 XCTAssertEqual(view.focused?.style.id, id)
                 XCTAssertEqual(view.rustDeferredLayout, view.rustPage?.isLive == true)
             }
