@@ -230,6 +230,12 @@ final class RustHostedPage {
         return data
     }
 
+    func cursor(at p: CGPoint, pointsAtButtons: Bool) -> (kind: UInt32?, asksSwift: Bool)? {
+        guard var shape = observe([.string("pointer"), .double(Double(p.x)), .double(Double(p.y)), .bool(pointsAtButtons)]),
+              let asksSwift = shape.byte(), let kind = shape.integer(4) else { return nil }
+        return (kind == UInt64(UInt32.max) ? nil : UInt32(kind), asksSwift == 1)
+    }
+
     private func places(_ runtime: LoomRuntime) -> [(element: Element, place: LoomRustPlace)] {
         var known: [Int32: [Element]] = [:]
         runtime.root.forEachInSubtree { if $0.kind.isScroll { known[$0.node, default: []].append($0) } }

@@ -1792,6 +1792,14 @@ impl<'doc> Page<'doc> {
         self.transformed_text_hit(point, &[], |_, _, _| true)
     }
 
+    pub fn host_shapes_pointer(&mut self, point: Point) -> Result<bool> {
+        if self.hit_where(None, point, |_, control| control.kind == crate::controls::widgets::Kind::ChartPreview)?.is_some() {
+            return Ok(true);
+        }
+        let Some(hit) = self.text_hit(point)? else { return Ok(false) };
+        Ok(self.selectable_text_at(point)?.is_some() || access::answers_pointer(&self.session, &self.layout, hit.instance)?)
+    }
+
     pub fn transformed_text_hit(
         &mut self,
         point: Point,

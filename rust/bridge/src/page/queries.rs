@@ -709,6 +709,11 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 None => page.cursor_at(point, buttons).ok()??,
             })?;
         }
+        [Input::Text("pointer"), x, y, Input::Bool(buttons)] => {
+            let point = Point { x: number(x)?, y: number(y)? };
+            w.byte(page.host_shapes_pointer(point).ok()?.into())?;
+            w.u32(page.cursor_kind_at(point, buttons).ok()?.unwrap_or(u32::MAX))?;
+        }
         [Input::Text(kind @ ("textTarget" | "selectableTarget" | "markupTarget")), ref args @ ..] => {
             let (at, point) = match args {
                 [x, y, rest @ ..] => {

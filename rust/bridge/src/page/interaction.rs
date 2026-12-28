@@ -470,13 +470,8 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 }
                 return answer;
             }
-            let mut pointed = None;
             let mut events = Vec::with_capacity(rows.len() + 2);
             for &row in rows {
-                if let Some(&[Input::Int(20), x, y, Input::Bool(buttons)]) = list(row) {
-                    pointed = point(x, y).map(|at| (at, buttons));
-                    continue;
-                }
                 if let Some(&[Input::Int(19), way]) = list(row) {
                     if rows.len() != 1 {
                         return None;
@@ -557,9 +552,6 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     break;
                 }
                 can_retry_hover = false;
-            }
-            if let Some((at, buttons)) = pointed {
-                looks.push((4, live.page.cursor_kind_at(at, buttons).ok()?));
             }
             let mut w = frame::Writer(b"LPU1".to_vec());
             w.byte(consumed as u8)?;
@@ -1688,7 +1680,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                     assert!(crate::free(answer.id));
                     !data.is_empty()
                 };
-                let hover = [List(&[Int(2), x, y, Null, Bool(kind == "wheel")]), List(&[Int(20), x, y, Bool(true)])];
+                let hover = [List(&[Int(2), x, y, Null, Bool(kind == "wheel")])];
                 if kind == "down" {
                     send(&hover);
                 }
@@ -2464,7 +2456,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             let mut changes = &reply[5..];
             let looks = count(&mut changes);
             assert!(changes.len() > 5 * looks, "the list did not move by {dy}");
-            field_list_input(id, 100., 100., &[List(&[Int(2), p, p, Null, Bool(true)]), List(&[Int(20), p, p, Bool(false)])]).unwrap();
+            field_list_input(id, 100., 100., &[List(&[Int(2), p, p, Null, Bool(true)])]).unwrap();
             click_row(id, y);
             check_row(id, name, "", 0..0);
             type_in_row(id, word);
