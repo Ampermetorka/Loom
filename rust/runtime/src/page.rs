@@ -2881,7 +2881,7 @@ impl<'doc> Page<'doc> {
         self.sync_controls().ok()?;
         let scene = self.interaction.as_mut()?.view.scene()?;
         let corner = scene.targets.get(at as usize)?.corner_radius;
-        scene.ring(at, corner, |index| scene.focus_frame(index))
+        scene.ring(at, corner, |index| scene.placed_focus_frame(index, true))
     }
 
     pub fn reveal_focus_next(&mut self) {

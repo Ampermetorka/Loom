@@ -3317,10 +3317,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func shownOpacity(of element: Element) -> Double? { (element.renderObject as? CALayer).map { Double($0.presentation()?.opacity ?? $0.opacity) } }
 
-    public func rect(of e: Element) -> CGRect {
+    public func rect(of e: Element) -> CGRect { viewRect(fromProjection: projectedFrame(of: e)) }
+
+    func projectedFrame(of e: Element) -> CGRect {
         let layerFrame = rustPage?.isLive == true ? nil : renderer.layerFrameInRoot(e)
-        let rect = rustPage?.inputFrame(e) ?? rustPage?.displayFrame(e) ?? renderer.contentFrameInRoot(e) ?? layerFrame ?? drawnFrameInRoot(e)
-        return viewRect(fromProjection: rect)
+        return rustPage?.inputFrame(e) ?? rustPage?.displayFrame(e) ?? renderer.contentFrameInRoot(e) ?? layerFrame ?? drawnFrameInRoot(e)
     }
 
     func pickSegment(_ e: Element, _ index: Int, changed: Bool) {

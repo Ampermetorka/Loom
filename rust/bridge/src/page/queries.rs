@@ -2142,6 +2142,23 @@ Pager(selection: $p) {
     }
 
     #[test]
+    fn the_tab_ring_follows_the_drawn_frame_of_a_moved_view() {
+        let id = test_page(r#"Rect().frame(width: 80, height: 40).onTap {}.offset(x: 30, y: 50).id("moved")"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        let (identity, frame) = {
+            let mut guard = handle.lock().unwrap();
+            let page = &mut guard.as_mut().unwrap().page;
+            let at = page.named_instance("moved").unwrap();
+            let frame = page.inspected_frame(at).unwrap();
+            (page.snapshot().unwrap().session.instances()[at as usize].identity.0, frame)
+        };
+        let reply = query(id, &[Input::Text("tabRing"), Input::Int(identity as i64)]).unwrap();
+        let shown: Vec<f64> = reply[4..36].chunks_exact(8).map(|bytes| f64::from_le_bytes(bytes.try_into().unwrap())).collect();
+        assert_eq!(shown, [frame.x - 3., frame.y - 3., frame.width + 6., frame.height + 6.]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn keyboard_scroll_follows_the_selected_page_even_when_the_other_list_is_measured() {
         let id = test_page(r#"state p = 1
 Pager(selection: $p) {
