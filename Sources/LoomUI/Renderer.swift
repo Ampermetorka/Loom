@@ -364,7 +364,9 @@ final class Renderer {
     var textSystem: TextSystem?
     var pointerTransforms: LoomPointerTransforms?
     let nativeHost = LoomRendererHost()
+    #if !LOOM_NO_SWIFT_ENGINE
     lazy var sampled = LoomSampledKeyframes(renderer: self)
+    #endif
     var onMediaPlaybackEvent: ((Element, Value) -> Void)?
     var scrollerInsets = NSEdgeInsets()
     weak var hoverTarget: Element?
@@ -736,9 +738,9 @@ final class Renderer {
         case .chartLegend: (l as? ChartLegendLayer)?.reset()
         default: break
         }
-        #endif
         if l.hasKeyframes, l.mask is LoomRevealMask { l.mask = nil }
         if l.sampledTrack != nil { sampled.cancel(l) }
+        #endif
         if l.hasKeyframes { l.keyframes = nil }
         if l.hasCurve { l.curve = nil }
         if l.isHidden { l.isHidden = false; LoomLayer.geometryGeneration &+= 1 }
@@ -2578,7 +2580,9 @@ final class Renderer {
             if recordsGlassMotion { LoomMotionLayer.glassMotionRecording = previousGlassMotionRecording }
             LoomLayer.actionShift = 0
             l.animatesFromModel = false
+            #if !LOOM_NO_SWIFT_ENGINE
             let revealBox = l.hasKeyframes && l.keyframes?.values["reveal"] != nil ? (l as? TextLayer)?.box : nil
+            #endif
             let hadShader = l.shader != nil
             if created || (releasedAbsorbed && !resizeOnly) || sizeChanged || (forced && !shallow) || !e.dirty.isSubset(of: Dirty.unpainted) {
                 if resizeOnly, settleGeometry, skipResizeOnlyPaint(e, l, box: box, zooming: zooming) {
@@ -2658,9 +2662,11 @@ final class Renderer {
             l.pixelSteps = false
             l.geometryOnly = false
             if l.hasCurve { l.curve = nil }
+            #if !LOOM_NO_SWIFT_ENGINE
             if l.hasKeyframes, let k = l.keyframes, k.values["reveal"] != nil, k == s.keyframes, sizeChanged || (l as? TextLayer)?.box !== revealBox { l.keyframes = nil }
             if l.hasKeyframes, let k = l.keyframes, k.lists["text"] != nil, k == s.keyframes, (l as? TextLayer)?.textTrackStale == true { l.keyframes = nil }
             if l.hasKeyframes || (extended && s.hasKeyframes) { applyKeyframes(e, l) }
+            #endif
             if l.zIndexed || (extended && s.zIndex != 0) { applyZIndex(s, l) }
             if created && !promoted && allowsTransitions && !reattaching && !e.isRealizedRow && !((animation > 0 || s.animation > 0) && moveMatched(e, l, host: host)) { appear(e, l) }
             childHost = l.contentHost
@@ -2815,7 +2821,12 @@ final class Renderer {
 
     private func rests(_ e: Element) -> Bool {
         guard LoomStillViews.mayRest(e) else { return false }
-        if let l = e.renderObject as? LoomLayer, l.surface != nil || l.zIndexed || l.shader != nil || l.sampledTrack != nil { return false }
+        if let l = e.renderObject as? LoomLayer {
+            if l.surface != nil || l.zIndexed || l.shader != nil { return false }
+            #if !LOOM_NO_SWIFT_ENGINE
+            if l.sampledTrack != nil { return false }
+            #endif
+        }
         return LoomStillViews.childrenRest(e)
     }
 
@@ -3532,10 +3543,12 @@ final class Renderer {
         FlatRasterizer.shared.beginSync()
         let result = boundLayers.recolor { layer, element, bits in
             let keepsLines = recolor(element, layer, bits)
+            #if !LOOM_NO_SWIFT_ENGINE
             if let text = layer as? TextLayer, text.textTrackLayer != nil, text.textTrackStale {
                 text.keyframes = nil
                 applyKeyframes(element, text)
             }
+            #endif
             return keepsLines
         }
         FlatRasterizer.shared.endThemeSync()

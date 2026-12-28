@@ -5,25 +5,20 @@ extension CALayer: InspectionOutlineLayer {}
 
 extension LoomView {
     @_spi(LoomTools) public static func withSoftwareSnapshot<T>(_ body: () throws -> T) rethrows -> T {
-        let glassTemplates = LoomGlassTemplates.available
-        let glassCache = LoomGlassTemplates.cache
-        let segmentsLens = LoomSegmentsLens.enabled
-        let pieReduceMotion = PieChartLayer.reduceMotion
+        #if !LOOM_NO_SWIFT_ENGINE
         let samples = LoomSampledKeyframes.enabled
-        let metalStills = LoomMetalGlass.stills
-        LoomMetalGlass.stills = true
         LoomSampledKeyframes.enabled = false
-        LoomGlassTemplates.available = false
-        LoomGlassTemplates.cache = [:]
+        defer { LoomSampledKeyframes.enabled = samples }
+        #endif
+        let glass = (LoomGlassTemplates.available, LoomGlassTemplates.cache, LoomMetalGlass.stills)
+        let segmentsLens = LoomSegmentsLens.enabled, pieReduceMotion = PieChartLayer.reduceMotion
+        (LoomGlassTemplates.available, LoomGlassTemplates.cache, LoomMetalGlass.stills) = (false, [:], true)
         LoomSegmentsLens.enabled = { false }
         PieChartLayer.reduceMotion = { true }
         defer {
-            LoomGlassTemplates.available = glassTemplates
-            LoomGlassTemplates.cache = glassCache
+            (LoomGlassTemplates.available, LoomGlassTemplates.cache, LoomMetalGlass.stills) = glass
             LoomSegmentsLens.enabled = segmentsLens
             PieChartLayer.reduceMotion = pieReduceMotion
-            LoomSampledKeyframes.enabled = samples
-            LoomMetalGlass.stills = metalStills
         }
         return try body()
     }
