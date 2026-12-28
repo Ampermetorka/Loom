@@ -815,7 +815,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if kind == .control, raw.first == NodeKind.glassWave.rawValue, let element = leaf.hostedLeaf(size: frame.size) {
             let wave = old?.layer as? GlassWaveLayer ?? GlassWaveLayer()
             wave.owner = element; element.renderObject = wave; wave.state.frameDriver = view
-            wave.bounds.size = frame.size; wave.contentsScale = view.themeScale; wave.rasterSpace = view.renderer.space
+            wave.bounds.size = frame.size; wave.contentsScale = view.themeScale; wave.rasterSpace = view.renderSpace
             wave.visible = view.renderer.fireTimersVisible; wave.configure(element, theme: view.appliedTheme)
             return keep(wave, [element])
         }
@@ -1451,11 +1451,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         flushPendingSync()
         var wanted = Set<ObjectIdentifier>(), layers: [ObjectIdentifier: [CALayer]] = [:]
         for row in rows {
+            let key = ObjectIdentifier(row)
             if let borrowed = row.renderObject as? BorrowedLayer {
-                layers[ObjectIdentifier(row)] = self.layers(id: borrowed.row, part: borrowed.part)
-            } else {
-                wanted.insert(ObjectIdentifier(row))
-            }
+                layers[key] = self.layers(id: borrowed.row, part: borrowed.part)
+            } else if row.parent == nil, row !== view.runtime.root, !row.style.id.isEmpty {
+                layers[key] = self.layers(id: row.style.id)
+            } else { wanted.insert(key) }
         }
         guard !wanted.isEmpty else { return layers }
         forEachName(where: { wanted.contains(ObjectIdentifier($0)) }) { element, name in
@@ -1493,8 +1494,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         else {
             guard let lent = readTarget(&reply, node: Int(node), keeping: known) else { return nil }
             lent.adoptRustFrame(frame, direction: direction, choice: 0)
-            lent.rendered = true
-            row = lent
+            lent.rendered = true; row = lent
         }
         lentRows[identity] = row
         foundRows = (foundRows.filter { $0 != identity } + [identity]).suffix(3)
