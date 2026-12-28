@@ -85,14 +85,27 @@ fn bytes(n: f64) -> Text {
     }
 }
 
-fn duration(seconds: f64) -> Text {
-    let n = seconds.clamp(0.0, 1e9) as u64;
-    let (h, m, s) = (n / 3600, n / 60 % 60, n % 60);
-    if h > 0 {
-        format!("{h}:{m:02}:{s:02}")
-    } else {
-        format!("{m}:{s:02}")
+fn duration(seconds: f64, arena: &mut Arena) -> Result<Value> {
+    fn pair(n: u32) -> [u8; 2] {
+        [b'0' + (n / 10) as u8, b'0' + (n % 10) as u8]
     }
+
+    let n = seconds.clamp(0.0, 1e9) as u32;
+    let (h, m, s) = (n / 3600, n / 60 % 60, n % 60);
+    let mut clock = *b"000000:00:00";
+    clock[10..].copy_from_slice(&pair(s));
+    clock[7..9].copy_from_slice(&pair(m));
+    let mut start = if m < 10 { 8 } else { 7 };
+    if h > 0 {
+        start = 6;
+        let mut hours = h;
+        while hours != 0 {
+            start -= 1;
+            clock[start] += (hours % 10) as u8;
+            hours /= 10;
+        }
+    }
+    arena.push_text(std::str::from_utf8(&clock[start..]).unwrap())
 }
 
 const DECIMAL_BASES: [u32; 77] = [
@@ -689,7 +702,7 @@ pub(crate) fn resolve(
             };
             match name {
                 "format.bytes" => bytes(n),
-                "format.duration" => duration(n),
+                "format.duration" => return duration(n, a),
                 "format.double" if args.len() == 1 => crate::number::description(n),
                 "format.percent" => {
                     let digits = v.integer(second).unwrap_or(0).clamp(0, 4) as usize;
@@ -732,6 +745,26 @@ mod tests {
         }
         .text(value)
         .unwrap()
+    }
+
+    #[test]
+    fn duration_keeps_unpadded_leading_units_and_clamps_before_formatting() {
+        let c = Constants::default();
+        let mut a = Arena::default();
+        for (seconds, expected) in [
+            (-1.0, "0:00"),
+            (9.9, "0:09"),
+            (60.0, "1:00"),
+            (599.0, "9:59"),
+            (600.0, "10:00"),
+            (3599.99, "59:59"),
+            (3600.0, "1:00:00"),
+            (36061.0, "10:01:01"),
+            (1e12, "277777:46:40"),
+        ] {
+            let value = call(&c, &mut a, "format.duration", &[Double(seconds)]).unwrap();
+            assert_eq!(text_of(&c, &a, value), expected);
+        }
     }
 
     #[test]
