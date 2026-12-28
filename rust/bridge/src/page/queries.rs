@@ -313,6 +313,32 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             page.hold_row(scroll, None, 0., false).ok()?;
             w.byte(1)?;
         }
+        [Input::Text("renderedRows")] => {
+            let snapshot = page.snapshot().ok()?;
+            let session = snapshot.session;
+            let items = session.instances();
+            let tree = &snapshot.layout.layout.tree;
+            let mut rows = Vec::new();
+            for (at, item) in items.iter().enumerate() {
+                let (Some(key), Some(index), Some(parent)) = (item.row_key, item.row_index, item.parent) else { continue };
+                let list = snapshot.layout.element(parent as usize)?;
+                if !tree.is_lazy(list) || !tree.is_live(list) { continue; }
+                let mut content = snapshot.layout.element(at)?;
+                while tree.n(content).kind.transparent() {
+                    let Some(child) = tree.children(content).first() else { break };
+                    content = *child;
+                }
+                if !tree.is_live(content) || tree.n(content).kind.transparent() { continue; }
+                rows.push((snapshot.layout.instance(content)?, items.get(parent as usize)?.node.0, index, key));
+            }
+            for (at, node, index, key) in rows {
+                let Ok(f) = page.inspected_frame(at) else { continue };
+                w.u32(node)?;
+                w.u32(index)?;
+                w.value(page.snapshot().ok()?.session.values(), key, 0)?;
+                w.floats(&[f.x, f.y, f.width, f.height])?;
+            }
+        }
         [Input::Text("pinRows"), Input::Int(instance)] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;

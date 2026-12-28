@@ -334,15 +334,16 @@ public extension LoomListHost {
     var scrollElement: Element? { root.firstScroll() }
     func realizedRowRect(key: Int) -> CGRect? {
         #if os(macOS) && !LOOM_PORTABLE
-        if root.rustPage?.isLive == true { return rowLocation(key: key).flatMap { root.pageRect(id: $0.id) } }
+        if root.showsRustRows { return rowLocation(key: key).flatMap { root.rowRect(id: $0.id) } }
         #endif
         return realizedRowElement(key: key).map(root.rect(of:))
     }
     func realizedRowElement(key: Int) -> Element? {
-        guard let list = root.pageLists.first, let rows = list.lazyRows, let location = rowLocation(key: key) else { return nil }
+        guard let location = rowLocation(key: key) else { return nil }
         #if os(macOS) && !LOOM_PORTABLE
         if root.showsRustRows { return root.rowElement(id: location.id, index: location.index) }
         #endif
+        guard let list = root.pageLists.first, let rows = list.lazyRows else { return nil }
         let row = rows.count == location.count && rows.indices.contains(location.index) ? rows[location.index] : list.children.first { root.rowKey(of: $0) == .int(key) }
         guard let target = row?.leadingChild(id: location.id), root.isRendered(target) else { return nil }
         return target
@@ -358,21 +359,66 @@ public extension Element {
     }
 }
 
+public struct LoomRenderedRow {
+    let node: Int32
+    public let index: Int, key: Value, rect: CGRect
+}
+
 public struct LoomListLayout {
-    fileprivate let view: LoomView, list: Element
-    public var originY: CGFloat { list.layoutParent?.frame.minY ?? 0 }
-    public var rowOffsets: [CGFloat] { list.rowOffsets }
-    public var rowHeightList: [CGFloat] { list.rowHeightList }
-    public var count: Int? { list.lazyRows?.count }
-    public func index(of key: Value, hint: Int? = nil) -> Int? { view.rowIndex(of: key, in: list, hint: hint) }
+    fileprivate let view: LoomView, list: Element?, pins: LoomPinRows?
+    public var originY: CGFloat { pins?.origin ?? list?.layoutParent?.frame.minY ?? 0 }
+    public func verticalOrigin(in scroll: any LoomScrollMetrics) -> CGFloat? {
+        if let pins { return pins.origin }
+        guard let list, list.offsetsLaidOut, let place = list.verticalListPlace, place.scroll === scroll else { return nil }
+        return place.top
+    }
+    public var rowOffsets: [CGFloat] { pins?.offsets ?? list?.rowOffsets ?? [] }
+    public var rowHeightList: [CGFloat] { pins?.heights ?? list?.rowHeightList ?? [] }
+    public var count: Int? { pins?.offsets.count ?? list?.lazyRows?.count }
+    public func index(of key: Value, hint: Int? = nil) -> Int? {
+        if let pins { return pins.index(of: key) }
+        return list.flatMap { view.rowIndex(of: key, in: $0, hint: hint) }
+    }
     public func row(at index: Int) -> LoomPlacement? {
-        list.lazyRows.flatMap { $0.indices.contains(index) ? $0[index] : nil }.map(view.placement(of:))
+        list?.lazyRows.flatMap { $0.indices.contains(index) ? $0[index] : nil }.map(view.placement(of:))
+    }
+    public var displayedKeys: [Int: Value] {
+        guard pins != nil, let list else { return [:] }
+        var keys: [Int: Value] = [:]
+        for row in view.renderedRows() where row.node == list.node { keys[row.index] = row.key }
+        return keys
     }
 }
 
 public extension LoomView {
     func listLayout(in scroll: any LoomScrollMetrics) -> LoomListLayout? {
-        pageLists.first { sequence(first: $0, next: \.layoutParent).dropFirst().contains { $0 === scroll } }
-            .map { LoomListLayout(view: self, list: $0) }
+        let list = pageLists.first { sequence(first: $0, next: \.layoutParent).dropFirst().contains { $0 === scroll } }
+        #if os(macOS) && !LOOM_PORTABLE
+        if rustDeferredLayout, let scroll = scroll as? Element, let pins = rustPage?.pinRows(scroll) {
+            return LoomListLayout(view: self, list: list, pins: pins)
+        }
+        #endif
+        return list.map { LoomListLayout(view: self, list: $0, pins: nil) }
+    }
+    var realizedRowKeys: [Value] {
+        #if os(macOS) && !LOOM_PORTABLE
+        if showsRustRows { return renderedRows().map(\.key) }
+        #endif
+        guard let list = pageLists.first, let rows = list.lazyRows, let span = list.realizedSpan else { return [] }
+        return span.compactMap { rows.indices.contains($0) ? rows[$0]?.key : nil }
+    }
+    func renderedRows(presentation: Bool = false) -> [LoomRenderedRow] {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let page = rustPage, page.isLive { return page.renderedRows() }
+        #endif
+        var result: [LoomRenderedRow] = []
+        for list in pageLists {
+            guard let rows = list.lazyRows else { continue }
+            for index in list.renderedRange where rows.indices.contains(index) {
+                guard let row = rows[index], let item = row.kind.isTransparent ? row.layoutChildren.first : row else { continue }
+                result.append(LoomRenderedRow(node: list.node, index: index, key: row.key, rect: presentation ? renderedFrame(item) : absoluteFrame(item)))
+            }
+        }
+        return result
     }
 }

@@ -1088,6 +1088,26 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testRenderedRowFramesFollowTheRustViewport() throws {
+        let source = #"ScrollView { List(spacing: 0) { for i in range(100) key i { Rect().fillWidth().frame(height: 30).id("r\(i)") }.rowHeight(30) } }"#
+        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 120))
+        let scroll = try XCTUnwrap(view.firstScroll())
+        for (theme, index) in [(LoomTheme.light, 0), (.dark, 12)] {
+            view.theme = theme
+            view.updateNow()
+            scrollAndFlush(view, scroll, to: CGFloat(index * 30))
+            let layout = try XCTUnwrap(view.listLayout(in: scroll))
+            XCTAssertEqual(layout.count, 100)
+            XCTAssertEqual(layout.index(of: .int(index)), index)
+            XCTAssertEqual(layout.rowOffsets[index], CGFloat(index * 30))
+            let row = try XCTUnwrap(view.renderedRows().first { $0.key == .int(index) })
+            XCTAssertEqual(row.rect, view.pageRect(id: "r\(index)"))
+            XCTAssertEqual(row.rect.minY, 0)
+            XCTAssertEqual(layout.displayedKeys[index], .int(index))
+            XCTAssertTrue(view.rustDeferredLayout)
+        }
+    }
+
     func testHitsUseDisplayedNamesAndPressStyles() throws {
         let source = #"VStack { Rect().frame(width: 60, height: 20).fill(.accent).id("child").onTap {} }.id("outer").onDrag {}"#
         let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 80))

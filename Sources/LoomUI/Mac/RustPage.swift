@@ -2693,6 +2693,15 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             sync(.scroll); flushPendingSync()
         }
     }
+    func renderedRows() -> [LoomRenderedRow] {
+        guard var reader = answer([.string("renderedRows")], geometry: true, allowsPending: true, awake: true) else { return [] }
+        var rows: [LoomRenderedRow] = []
+        while let node = reader.count(), let index = reader.count(), let key = reader.value(), let rect = reader.rect() {
+            rows.append(LoomRenderedRow(node: Int32(truncatingIfNeeded: node), index: index, key: key, rect: view.viewRect(fromProjection: rect)))
+        }
+        return rows
+    }
+
     func pinRows(_ scroll: Element) -> LoomPinRows? {
         flushPendingSync()
         guard view.rustDeferredLayout, let place = places.first(where: { $0.element === scroll }) else { return nil }

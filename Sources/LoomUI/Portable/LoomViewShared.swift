@@ -128,9 +128,9 @@ public extension LoomView {
     }
 
     @discardableResult
-    func bindLazyRowResources(to list: Element, prepare: @escaping (LoomLazyRowLifetime, Value) -> Void,
+    func bindLazyRowResources(to target: Element? = nil, prepare: @escaping (LoomLazyRowLifetime, Value) -> Void,
                               retire: @escaping (LoomLazyRowLifetime) -> Void) -> Bool {
-        guard !isRetiringRuntime, trust == .app,
+        guard !isRetiringRuntime, trust == .app, let list = target ?? (pageLists.count == 1 ? pageLists.first : nil),
               runtime.bindLazyRowResources(to: list, prepare: prepare, retire: retire) else { return false }
         didBindLazyRowResources()
         return true
