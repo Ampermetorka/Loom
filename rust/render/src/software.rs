@@ -545,6 +545,7 @@ fn software_background_is_premultiplied_bgra() {
         None,
         None,
         Some([1., 0.5, 0.25, 0.5]),
+        None,
     )
     .unwrap();
     assert_eq!(image.bgra(), &[32, 64, 128, 128]);
