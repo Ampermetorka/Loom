@@ -1165,6 +1165,8 @@ fn flight_catches_new_history_row_and_samples_its_entire_path() {
     draw(1., 0);
     let query = |key| super::queries::query(page, &[Input::Text("namedLayer"), Input::Text(key)]).unwrap();
     let old = query("row6");
+    let known_targets = super::queries::query(page, &[Input::Text("flightKnown"), Input::Text("send")]).unwrap();
+    assert_eq!(known_targets, &old[..8]);
     ask(page, &[text("send"), num(2.), list(&[int(1), text("arrive"), list(&[])])]).unwrap();
     draw(2., 0);
     let rect = |r: [usize; 4]| list(&r.map(int));
@@ -1304,4 +1306,33 @@ fn overlapping_tabs_send_a_pick_after_release_and_wait_for_the_page() {
     query(&[Input::Text("requestSegment"), Input::Int(id), Input::Int(1)]);
     let selection = query(&[Input::Text("segmentSelection"), Input::Text("target")]);
     assert_eq!(&selection[..4], &1u32.to_le_bytes());
+}
+
+#[test]
+fn flight_waits_for_the_new_row_to_clear_the_composer() {
+    let page = motion_tests::test_page(r#"
+        state count = 0
+        ScrollView {
+            VStack(spacing: 0) {
+                Spacer().frame(height: 240)
+                Rect().fill(.accent).frame(width: 300, height: 40)
+                    .flightTarget("send").onFlight { count += 1 }
+            }
+        }.fillWidth().fillHeight()
+    "#);
+    let draw = |bottom| {
+        let surface = list(&[300, 300, 1, 1, 2, 0, 1, 1, 0, bottom].map(int));
+        ask(page, &[text("render"), surface, list(&[])]).unwrap();
+    };
+    let field = list(&[20, 260, 250, 40].map(int));
+    let request = [text("flight"), text("send"), num(1.), field.clone(), field, int(0), text("loom.flight:2"),
+                   list(&[]), list(&[0, 0, 300, 300].map(int)), list(&[])];
+    for bottom in [60, 20] {
+        draw(bottom);
+        ask(page, &request).unwrap();
+        crate::with_page_snapshot(page, |s| {
+            assert_eq!(s.session.state()[0], super::Value::Int(i64::from(bottom == 20)));
+        }).unwrap();
+    }
+    assert!(crate::free(page));
 }
