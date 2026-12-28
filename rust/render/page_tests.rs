@@ -4198,7 +4198,7 @@ fn the_mouse_selects_in_a_field_as_in_swift() {
                 "down" => {
                     let (focused, room) = (page.focused_identity(), laid_room(page.snapshot().unwrap().layout));
                     let place = usize::from(name == "two" && numbers[1] > 60.);
-                    let press = Press { point: point(0), word: false, extends: numbers[3] == 1. };
+                    let press = Press { point: point(0), clicks: 1, extends: numbers[3] == 1. };
                     let focus = Typed::Focus(Some(place), Some(press));
                     page.type_into(focus, &Segmented(clusters), &Rows::default(), System::Linux, surface, &mut measure).unwrap();
                     page.press_field(room, focused, true, surface.now);
