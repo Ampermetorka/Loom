@@ -1642,6 +1642,18 @@ mod tests {
     }
 
     #[test]
+    fn scrolling_moves_hover_but_keeps_the_press_and_hold_on_the_original_row() {
+        let document = include_str!("../../../runtime/tests/fixtures/presses.txt");
+        let recording = include_str!("../../../runtime/tests/fixtures/presses-swift.txt");
+        let wheels: String = recording
+            .split("# ")
+            .filter(|case| case.contains("\nwheel "))
+            .map(|case| format!("# {case}"))
+            .collect();
+        replay_presses(document, &wheels, 13);
+    }
+
+    #[test]
     fn cancelling_or_replacing_a_row_press_ends_its_handler_once() {
         let document = include_str!("../../../runtime/tests/fixtures/press-fields.txt");
         let events = "# cancel and replace
@@ -1657,18 +1669,25 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     fn replay_presses(document: &str, recording: &str, expected_steps: usize) {
         use Input::{Bool, Double, Int, List, Null};
 
-        let surface = [Int(300), Int(300), Int(0), Int(1), Int(1), Int(0), Null, Int(1)];
         let mut steps = 0;
         for case in recording.strip_prefix("# ").unwrap().split("\n# ") {
             let (name, events) = case.split_once('\n').unwrap();
             let id = crate::page::host::tests::hosted(document.trim(), 0);
             let mut logged = 0;
             let mut looks = [None; 2];
+            let mut now = 0.;
+            let mut pointer = None;
             for line in events.lines() {
                 let (event, expected) = line.split_once(" |").unwrap();
                 let (kind, point) = event.split_once(' ').unwrap();
-                let mut numbers = point.split(' ').map(|s| Double(s.parse().unwrap()));
-                let (x, y) = (numbers.next().unwrap(), numbers.next().unwrap());
+                let mut numbers = point.split(' ').map(|s| s.parse::<f64>().unwrap());
+                if kind == "wait" {
+                    now += numbers.next().unwrap();
+                } else {
+                    pointer = Some((Double(numbers.next().unwrap()), Double(numbers.next().unwrap())));
+                }
+                let (x, y) = pointer.unwrap();
+                let surface = [Int(300), Int(300), Double(now), Int(1), Int(1), Int(0), Null, Int(1)];
                 let mut send = |inputs: &[Input<'_>]| {
                     let packet = [List(&surface), List(&[]), List(&[x, y, Int(0)]), List(inputs)];
                     let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
@@ -1695,8 +1714,9 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                     "cancel" => &[List(&[Int(7)])],
                     "drag" => &[List(&[Int(6), x, y, Double(3.)])],
                     "up" => &[List(&[Int(1), x, y, Null, Bool(false)])],
+                    "wait" => &[List(&[Int(12), x, y])],
                     "wheel" => {
-                        let dy = numbers.next().unwrap();
+                        let dy = Double(numbers.next().unwrap());
                         let wheel = [Int(3), x, y, Int(0), dy, Int(0), Int(0), Bool(true), Int(0), Bool(false)];
                         assert!(send(&[List(&[Int(9), Bool(false)]), List(&wheel)]), "{name}: {event}");
                         &hover
