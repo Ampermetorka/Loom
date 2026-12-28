@@ -161,8 +161,8 @@ extension Document {
     package func withoutBehaviour() -> Document {
         var copy = self
         copy.actions = actions.map { _ in Action(ops: []) }
-        copy.handlers = []
-        copy.sources = []
+        (copy.handlers, copy.sources) = ([], [])
+        for name in ["widthState", "heightState"] where meta[name] != nil { copy.meta[name] = nil }
         return copy
     }
 }
