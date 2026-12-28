@@ -967,7 +967,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if child.awaitsPictures { child.finishPictures() }
         }
         forgetDrawnSecrets()
-        if parent == nil { closeStaleMenu() }
         if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
         let hinting = PointerLock.paintHint(on: self, canvas, at: time)
         let places = (runtime.changeCount, session.engine.moveCount, painter.scrollPlaces, painter.moves || scrolling)
@@ -1325,6 +1324,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             child.cancelScroll(); child.releaseKeys()
         }
         nestedBefore = [:]
+        if parent == nil { closeStaleMenu() }
         let rowsChanged = hoveredRows != session.rowGeneration || landed
         (hoveredRows, landed) = (session.rowGeneration, false)
         let gone = screensToExit.filter { !isNested($0) }
