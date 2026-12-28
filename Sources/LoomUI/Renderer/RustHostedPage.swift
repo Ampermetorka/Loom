@@ -29,7 +29,7 @@ final class RustHostedPage: ElementBodies {
     private var ringed: ElementLink?, knowsRing = true
     var isAwake = true, revealsFocus = false
     private var landing: [ElementLink] = [], skipsEntrances = false, pulsed: [(row: ElementLink, start: Double)] = []
-    private var concealed: [ElementLink] = [], concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
+    private var concealed: [ElementLink] = [], airborne: [ElementLink] = [], concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
     private var heldPagers: [ObjectIdentifier: Bool] = [:], pagerStepped = false
     private var pinTable: (scroll: Int, rows: LoomPinRows)?
     private var pins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:], pinEntriesRead: [LoomRowPinEntry]?
@@ -205,6 +205,8 @@ final class RustHostedPage: ElementBodies {
         return (id, runs, sources, cells, sparks)
     }
 
+    var particleLayer: UInt64? { var answer = observe([.string("particleLayer")]); return answer?.integer(8) }
+    var fillDraws: UInt64? { var answer = observe([.string("fillDraws")]); return answer?.integer(8) }
     var hasTransitions: Bool { observe([.string("transitioning")])?.firstFlag == true }
     var hasLeavingViews: Bool { observe([.string("leaving")])?.firstFlag == true }
 
@@ -421,7 +423,7 @@ final class RustHostedPage: ElementBodies {
         (usesSwipes, isSwiping, held, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
         let glass = ["glassBase": nil, "glassBaseLight": "light", "glassBaseDark": "dark"].compactMapValues { palette.baseGlassTint($0) }
         (colors, wallpaper) = (.record(palette.colors.merging(glass) { $1 }.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) }), (nil, 0))
-        (concealed, holds) = ([], [])
+        (concealed, airborne, holds) = ([], [], [])
         (landing, skipsEntrances, pulsed) = ([], false, [])
         (heldPagers, pagerStepped) = ([:], true)
         (marked, ringed, knowsRing) = (nil, nil, true)
@@ -595,12 +597,12 @@ final class RustHostedPage: ElementBodies {
         return tick()
     }
 
-    func conceal(_ elements: [Element]) -> Bool {
-        guard concealsAgain && !elements.isEmpty || !concealed.elementsEqual(elements, by: { $0.element === $1 }) else { return true }
+    func conceal(_ elements: [Element], lifting: [Element]) -> Bool {
+        guard concealsAgain && (!elements.isEmpty || !lifting.isEmpty) || !concealed.elementsEqual(elements, by: { $0.element === $1 }) || !airborne.elementsEqual(lifting, by: { $0.element === $1 }) else { return true }
         var known: [ObjectIdentifier: [Value]] = [:]
-        let ways = elements.compactMap { runtime?.pagePath(to: $0, &known).map(Value.list) }
-        (concealed, concealsAgain) = (elements.map(\.link), false)
-        guard var answer = observe([.string("conceal"), .list(ways)]), let changes = answer.byte() else { return false }
+        func ways(_ items: [Element]) -> Value { .list(items.compactMap { runtime?.pagePath(to: $0, &known).map(Value.list) }) }
+        (concealed, airborne, concealsAgain) = (elements.map(\.link), lifting.map(\.link), false)
+        guard var answer = observe([.string("conceal"), ways(elements), ways(lifting)]), let changes = answer.byte() else { return false }
         return changes == 0 || tick()
     }
 
@@ -838,7 +840,7 @@ extension Screen {
         guard held.uncover(type.spoilers) else { return held.reason ?? "uncovered text" }
         held.retireRows()
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return held.reason ?? "pinned views" }
-        guard held.conceal(painter.concealedElements + (painter.flights?.concealed.filter(isShown) ?? [])), held.giveHolds() else { return held.reason ?? "views that the app hides or holds" }
+        guard held.conceal(painter.concealedElements + (painter.flights?.concealed.filter(isShown) ?? []), lifting: painter.flights?.airborne(in: self) ?? []), held.giveHolds() else { return held.reason ?? "views that the app hides or holds" }
         painter.pulses.removeSettled(at: time)
         guard held.followHost(painter.pulses) else { return held.reason ?? "motion of the app" }
         guard held.giveGlassPresses(of: self) else { return held.reason ?? "glass pressed by the app" }

@@ -155,12 +155,32 @@ pub(super) fn page(
     }
     let (mut painter, mut canvas) = Painter::new(frame, scene, t, alpha)?;
     canvas.flat = batch.pose.flat;
-    super::exit_groups::walk(batch, scene, 0..scene.body(), canvas.alpha, |batch, range| painter.walk(batch, range, canvas))?;
+    super::exit_groups::walk(batch, scene, 0..scene.body() - scene.airborne, canvas.alpha, |batch, range| painter.walk(batch, range, canvas))?;
     if batch.hosted_depth == 0 {
         for (drawn, &(_, picture)) in painter.departing.iter().zip(frame.resources.departing_before()) {
             if !*drawn {
                 batch.departing(picture)?;
             }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn airborne(batch: &mut Batch<'_>, frame: RuntimeFrame<'_>, t: Affine) -> Result<(), Error> {
+    if let Some(scene) = frame.display.drawing().filter(|s| s.airborne > 0) {
+        posed(batch, [0.; 2], t, batch.pose.alpha, |batch, place, alpha| {
+            let (mut painter, mut canvas) = Painter::new(frame, scene, place, alpha)?;
+            canvas.flat = batch.pose.flat;
+            painter.walk(batch, scene.body() - scene.airborne..scene.body(), canvas)
+        })?;
+    }
+    if batch.hosted_depth == 0 && !batch.airborne.is_empty() {
+        for (instance, origin) in std::mem::take(&mut batch.airborne) {
+            let child = frame.hosted(instance).ok_or(Error::Index)?;
+            batch.hosted_depth += 1;
+            let result = airborne(batch, child, origin);
+            batch.hosted_depth -= 1;
+            result?;
         }
     }
     Ok(())
@@ -633,7 +653,11 @@ fn can_wait(step: Step) -> bool {
 fn captured<T>(batch: &mut Batch<'_>, turn: Affine, body: impl FnOnce(&mut Batch<'_>) -> T) -> T {
     let viewport = batch.viewport;
     batch.viewport = viewport.zip(turn.inverse()).map(|(t, back)| t.then(back));
+    let first = batch.airborne.len();
     let result = unclipped(batch, body);
+    for (_, origin) in &mut batch.airborne[first..] {
+        *origin = origin.then(turn);
+    }
     batch.viewport = viewport;
     result
 }

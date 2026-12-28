@@ -213,6 +213,7 @@ pub(super) fn deliver(live: &mut LivePage, args: &[Input<'_>], out: &mut Writer)
         out.u64(spot.identity)?;
         out.floats(&[spot.hold])?;
         let Some(instance) = spot.handler else { continue };
+        live.page.align_media(number(since)?);
         let frame = spot.frame;
         let points: Vec<_> = anchors
             .iter()

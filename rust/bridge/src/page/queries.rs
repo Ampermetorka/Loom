@@ -183,6 +183,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
     }
     let mut w = Writer(Vec::new());
     match *request {
+        [Input::Text("timerWall"), wall] => {
+            page.set_timer_wall(Some(number(wall)?));
+            w.byte(1)?;
+        }
         [Input::Text("revision")] => w.u64(page.snapshot().ok()?.revision)?,
         [Input::Text("captureAllowed"), Input::Text(name), Input::Bool(subtree)] => {
             let s = page.snapshot().ok()?;
@@ -360,6 +364,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     w.floats(&[opacity])?;
                 }
             }
+        }
+        [Input::Text("fillDraws")] => w.u64(page.snapshot().ok()?.display.drawing()?.fill_draws.load(std::sync::atomic::Ordering::Relaxed))?,
+        [Input::Text("particleLayer")] => {
+            let s = page.snapshot().ok()?;
+            let scene = s.display.drawing()?;
+            let item = s.session.instances().iter().enumerate().find(|(at, _)| {
+                s.layout.element(*at).is_some_and(|e| s.layout.draws_particles(e) && scene.has_particles(s.layout, e))
+            })?.1;
+            w.u64(item.identity.0)?;
         }
         [Input::Text("particles"), index] => {
             let snapshot = page.snapshot().ok()?;
@@ -948,6 +961,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let ids = row_ways::rows(page, ways)?;
             page.land_motions(ids.into_iter().flatten());
             w.byte(1)?;
+        }
+        [Input::Text("conceal"), Input::List(hidden), Input::List(lifting)] => {
+            let hidden = row_ways::rows(page, hidden)?;
+            let lifting = row_ways::rows(page, lifting)?;
+            w.byte(page.place_flights(hidden.into_iter().flatten(), lifting.into_iter().flatten()).into())?;
         }
         [Input::Text("conceal"), Input::List(ways)] => {
             let ids = row_ways::rows(page, ways)?;

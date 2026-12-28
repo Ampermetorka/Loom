@@ -315,7 +315,7 @@ func pictureData(_ source: String, _ size: CGSize, _ options: [String] = [], tru
     return try pictureData(Screen(document: document, title: "", size: size, state: [:]), options)
 }
 
-private var capture: (frame: ((Double) -> Void)?, step: (Int) -> Bool)?
+private(set) var capture: (frame: ((Double) -> Void)?, step: (Int) -> Bool)?
 
 func captureData(_ size: CGSize, _ scale: Double = 1, frame: ((Double) -> Void)? = nil, step: @escaping (Int) -> Bool = { _ in false }) throws -> Data {
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")

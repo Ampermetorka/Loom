@@ -90,6 +90,7 @@ public final class Flights {
     }
 
     var concealed: [Element] { registry.pending.compactMap(\.concealedElement) + registry.landings.compactMap(\.record.concealedElement) }
+    func airborne(in screen: Screen) -> [Element] { registry.landings.compactMap { $0.screen === screen ? $0.element : nil } }
     var held: [FlightPicture] { registry.pending.compactMap { $0.picture as? FlightPicture } }
     var crops: [CGRect] { posters.map(\.crop) }
 
@@ -375,7 +376,7 @@ extension Screen {
     @discardableResult
     public func launchFlight(_ id: String, snapshotFrame: CGRect? = nil, anchors: [String: CGPoint] = [:], parks: Bool = false, timeout: Double = 1,
                       drop: LoomFlightDrop = .fade, conceals: Bool = false) -> Bool {
-        wakeHostedPage()
+        if runtime.pageSession == nil { wakeHostedPage() }
         guard isInWindow, let (source, local) = LoomFlightLaunch.prepare(id: id, in: runtime.root, isRendered: isShown) else { return false }
         cancelFlight(id, animated: false)
         guard !reducesMotion else { return false }

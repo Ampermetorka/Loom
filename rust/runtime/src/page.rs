@@ -755,7 +755,15 @@ impl<'doc> Page<'doc> {
         self.layout.set_wallpaper(wallpaper, phase);
     }
 
+    pub fn align_media(&mut self, time: f64) {
+        if let Some(media) = &mut self.media {
+            media.asked = Some(self.surface.now);
+            media.offset = time - self.surface.now;
+        }
+    }
+
     pub fn set_timer_wall(&mut self, wall: Option<f64>) {
+        self.host_changed = true;
         self.display.set_timer_wall(wall);
     }
 
@@ -1497,7 +1505,11 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn conceal(&mut self, ids: impl IntoIterator<Item = crate::identity::InstanceId>) -> bool {
-        let changes = self.layout.conceal(ids);
+        self.place_flights(ids, [])
+    }
+
+    pub fn place_flights(&mut self, hidden: impl IntoIterator<Item = crate::identity::InstanceId>, lifting: impl IntoIterator<Item = crate::identity::InstanceId>) -> bool {
+        let changes = self.layout.conceal(hidden, lifting);
         if changes {
             self.show_rows_again();
         }

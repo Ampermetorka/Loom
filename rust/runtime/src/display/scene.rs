@@ -215,6 +215,8 @@ pub struct Scene {
     pub(super) swaps: super::Swaps,
     pub commands: Vec<Command>,
     pub lifted: Option<usize>,
+    pub airborne: usize,
+    airborne_poses: Vec<(u32, Option<(InstanceId, body::Container)>, Affine)>,
     pub entering_media: Vec<Command>,
     pub front: usize,
     pub masks: Vec<MaskOperand>,
@@ -248,6 +250,7 @@ pub struct Scene {
     pub row_labels: Vec<RowLabel>,
     pub letters: Vec<Arc<str>>,
     pub shaders: Vec<SceneShader>,
+    pub fill_draws: std::sync::atomic::AtomicU64,
     pub(super) turns: Map<InstanceId, Turns>,
     spinners: Remembered<super::spinner::Spinner>,
     shimmers: Remembered<loom_motion::policy::PausedLoop>,
@@ -344,9 +347,14 @@ impl Scene {
         self.meters.begin(lives);
         self.pickers.begin(lives);
         self.bars.begin_with(lives, super::linear_bar::Motion::keep_playback);
-        self.emissions.begin(|view| lives(view) && page.layout.tree.n(view.element).kind == Kind::Particles);
+        self.emissions.begin(|view| lives(view) && page.draws_particles(view.element));
         self.clocks.begin(|view| lives(view) && page.effects.get(&view.element).is_some_and(|fx| fx.shader().is_some()));
         self.named_clocks.retain(|name, _| self.clocks.iter().any(|clock| clock.shared.as_ref() == Some(name)));
+    }
+
+    pub fn has_particles(&self, page: &PageLayout, element: u32) -> bool {
+        let id = page.view(element).id;
+        self.dusts.contains_key(&id) || self.emissions.get(id).is_some()
     }
 
     pub fn particles(&self, page: &PageLayout, element: u32) -> Option<(usize, usize, Vec<[f64; 9]>)> {
@@ -706,6 +714,8 @@ impl Scene {
         self.arcs.clear();
         self.commands.clear();
         self.lifted = None;
+        self.airborne = 0;
+        self.airborne_poses.clear();
         self.pure = 0..0;
         self.entering_media.clear();
         self.exits.unseen.clear();
@@ -1409,6 +1419,26 @@ impl PageLayout {
                 Traversal::Layout(self).show_dragged_row(&scope, into);
                 into.lifted = (first < into.commands.len()).then_some(first);
             }
+            let start = into.commands.len();
+            for at in 0..self.concealed.1.len() {
+                let e = self.concealed.1[at];
+                let (place, local) = (self.frame_after(e, None), self.projected_frame(e));
+                let origin = [place.x - local.x, place.y - local.y];
+                let clip = widened_clip(clip, 32768.);
+                let mut pen = Pen { element: e, instance: self.instance_of(e), unseen: false, into };
+                let level = pen.level();
+                let mut rare = scope.rare_or_empty();
+                let shift;
+                if let Some(&(_, world, t)) = pen.into.airborne_poses.iter().find(|entry| entry.0 == e) {
+                    rare.physics = world;
+                    shift = Shift { t, is_uneven: !is_even_affine(t) };
+                    rare.shift = Some(&shift);
+                    if t != Shift::NONE.t { pen.open(Effect::Transform(t)); }
+                }
+                Traversal::Layout(self).compose_layer(e, &Scope { origin, clip, rare: Some(&rare), ..scope }, false, pen.into);
+                pen.close(level);
+            }
+            into.airborne = into.commands.len() - start;
             self.draw_outline(into);
             if self.native_loops && empty(clip) && into.commands.is_empty() {
                 let mut instance = 0;
@@ -2288,7 +2318,13 @@ impl Traversal<'_> {
         }
         let node = self.layout.tree.n(e);
         let (kind, own, leaf, name, bits) = (node.kind, node.frame, node.kids.count == 0, node.name, node.bits);
-        if self.layout.tree.style(e).has(flag::HIDDEN) || self.concealed.holds(e) {
+        if self.layout.tree.style(e).has(flag::HIDDEN) {
+            return;
+        }
+        if self.concealed.holds(e) {
+            if self.concealed.1.contains(&e) {
+                into.airborne_poses.push((e, scope.physics(), scope.transform()));
+            }
             return;
         }
         if into.commands.len() >= MAX_LAYERS || into.depth >= MAX_DEPTH {

@@ -106,6 +106,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         rustPagePlace = page.children.isEmpty ? (page.handle, size, scale) : nil
         if let hostedPage, hostedPage.sendMediaEvents() { redraw() }
+        for child in nested.values where child.scenes != nil && child.hostedPage?.readMotion() == true && child.hostedPage?.isMoving == true { redraw() }
         if let scenes, let hostedPage {
             _ = hostedPage.readMotion()
             scenes.sync()
@@ -185,6 +186,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard drawsRustPage, !swipePress, let data = hostedPage?.send(events, at: p, modifiers: modifiers), data.count > 9 else { return false }
         let end = 9 + 5 * (0..<4).reduce(0) { $0 | Int(data[5 + $1]) << (8 * $1) }
         guard end < data.count else { return false }
+        if end > 9 { awaitsFrame = true }
         redraw()
         guard data[end] == 3 else { return data[end] == 2 && receiveRust(data, at: end + 1) }
         var offer = LoomRustReader(data, start: end + 1)
@@ -819,6 +821,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if painter.isStage { place(canvas) } else { canvas.clipping(rect, radii, place) }
     }
 
+    private lazy var hasFireTimer = document.nodes.contains { $0.kind == .fireTimer }
     private func beginFrame(_ size: CGSize, scale: Double, time: Double, rootScreen: Screen, number: UInt64) {
         let resumingFrames = frameRoot !== rootScreen || number &- frameNumber > 1
         (frameRoot, frameNumber) = (rootScreen, number)
@@ -830,6 +833,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         drawing = true
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
         if !keepsTimers { advanceTimers(to: time) }
+        if hasFireTimer { _ = runtime.pageSession?.handle?.observe([.string("timerWall"), .double(painter.wall())]) }
         type.spoilers.time = time
         if rootScreen === self { flights?.step(at: time) }
         painter.flights = rootScreen.flights.flatMap { $0.isIdle ? nil : $0 }
@@ -1086,7 +1090,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     var isShielded = false
     var isHeldFromCapture: () -> Bool = { false }
-    var showsGuarded: Bool { isShielded || painter.showsGuarded || nested.values.contains(where: \.showsGuarded) }
+    var showsGuarded: Bool { isShielded || painter.showsGuarded || painter.flights?.airborne(in: self).contains(where: { protects(around: $0, subtree: true) }) == true || nested.values.contains(where: \.showsGuarded) }
 
     func takeUpdates(in size: CGSize? = nil) {
         for (name, value) in updates { runtime.set(name, value) }

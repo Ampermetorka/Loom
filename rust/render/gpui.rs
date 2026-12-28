@@ -304,6 +304,7 @@ impl Presenter {
         };
         let compiled = compiled.and_then(|()| {
             let Input::Runtime(frame) = list else { return Ok(()) };
+            scene_batch::airborne(&mut batch, frame, self.pose.t)?;
             for menu in frame.resources.edit_menus() {
                 batch.list = menu.list();
                 batch.exact(menu.transform.then(self.pose.t), batch.list.commands, menu.opacity * self.pose.alpha)?;
@@ -531,6 +532,7 @@ struct Batch<'a> {
     is_refused: std::cell::Cell<bool>,
     recovery: Option<Recovery>,
     hosted_depth: usize,
+    airborne: Vec<(u32, loom_render::geometry::Affine)>,
     scroll_snap: [f64; 2],
     exit_space: loom_render::geometry::Affine,
     pose: Pose,
@@ -588,6 +590,7 @@ impl<'a> Batch<'a> {
             is_refused: Default::default(),
             recovery: None,
             hosted_depth: 0,
+            airborne: Vec::new(),
             scroll_snap: [0.; 2],
             exit_space: loom_render::geometry::Affine::IDENTITY,
             pose: Pose::default(),
