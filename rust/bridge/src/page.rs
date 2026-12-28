@@ -1292,11 +1292,12 @@ pub(crate) fn open_hosted(
 pub(crate) struct ControlResources<'a> {
     hosted: Option<&'a mut Hosted>,
     entries: &'a mut Vec<Vec<u8>>,
+    next: usize,
 }
 
 impl ControlResources<'_> {
     pub(crate) fn clear(&mut self) {
-        self.entries.clear();
+        self.next = 0;
     }
 
     pub(crate) fn glass_waves(&self) -> bool {
@@ -1339,8 +1340,23 @@ impl ControlResources<'_> {
     }
 
     pub(crate) fn keep(&mut self, bytes: Vec<u8>) -> Option<u32> {
-        let index = u32::try_from(self.entries.len()).ok().filter(|&i| i < host::CONTROL_RESOURCE)?;
-        self.entries.push(bytes);
+        self.write_entry(|entry| *entry = bytes)
+    }
+
+    pub(crate) fn keep_copy(&mut self, bytes: &[u8]) -> Option<u32> {
+        self.write_entry(|entry| {
+            entry.clear();
+            entry.extend_from_slice(bytes);
+        })
+    }
+
+    fn write_entry(&mut self, write: impl FnOnce(&mut Vec<u8>)) -> Option<u32> {
+        let index = u32::try_from(self.next).ok().filter(|&i| i < host::CONTROL_RESOURCE)?;
+        if self.next == self.entries.len() {
+            self.entries.push(Vec::new());
+        }
+        write(&mut self.entries[self.next]);
+        self.next += 1;
         Some(host::CONTROL_RESOURCE | index)
     }
 }
@@ -1352,8 +1368,11 @@ pub(crate) fn with_display<T>(
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
     let live = guard.as_mut()?;
-    let mut labels = ControlResources { hosted: live.metrics.hosted.as_mut(), entries: &mut live.control_resources };
-    Some(work(live.page.snapshot().ok()?, &mut labels))
+    let entries = &mut live.control_resources;
+    let mut labels = ControlResources { hosted: live.metrics.hosted.as_mut(), next: entries.len(), entries };
+    let result = work(live.page.snapshot().ok()?, &mut labels);
+    labels.entries.truncate(labels.next);
+    Some(result)
 }
 
 pub(crate) fn element(id: u64, instance: u32) -> LoomBridgeAnswer {

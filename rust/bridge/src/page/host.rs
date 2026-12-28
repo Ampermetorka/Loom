@@ -763,7 +763,7 @@ fn append_rows(
                     count += 1;
                 }
                 for p in slice {
-                    if counter && (matches!(p.key, 27 | 131..=134 | 145 | 216) || p.key == 28 && moved.is_some() || p.key == 53 && p.value != Value::Bool(true)) { continue; }
+                    if counter && (matches!(p.key, 27 | 131..=134 | 145 | 216 | 271) || p.key == 28 && moved.is_some() || p.key == 53 && p.value != Value::Bool(true)) { continue; }
                     if p.action.is_none() && !replaced(p.key) && !(is_text && p.key == DIRECTION_KEY)
                         && !(is_drawn_still && drawn_on_parent(p.key))
                     {

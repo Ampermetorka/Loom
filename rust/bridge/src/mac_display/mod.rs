@@ -2424,22 +2424,26 @@ impl Presenter {
                                 && !s.layout.indents_from_right(cmd.element) && !node.name.contains(['\n', '\r'])
                                 && let Some(resources) = labels.as_deref_mut()
                             {
-                                let count = match last(132) {
+                                let count = || match last(132) {
                                     Value::Int(n) => n.to_string(),
                                     Value::String(_) => text(132).to_owned(),
                                     _ => node.name.clone(),
                                 };
                                 let look = self.looks.of(&s, cmd.element, cmd.instance);
-                                if let Some(run) = self.counters.get(&s, resources, cmd.instance, &node.name, &count, look, scale)
+                                if let Some(run) = self.counters.get(&s, resources, cmd.instance, &node.name, count, look, scale)
                                     && run.fits(style)
                                 {
                                     node.children = tree.take_children();
-                                    for part in run.parts(style, resources, cmd.instance, node.identity) {
+                                    let mut names = std::mem::take(&mut tree.labels);
+                                    node.name.clear();
+                                    names.push(std::mem::take(&mut node.name));
+                                    for part in run.parts(style, resources, cmd.instance, node.identity, &mut names) {
                                         let part = part?;
                                         let (place, id) = reserve(part.identity, part.style.kind)?;
                                         tree.add(id, part, place);
                                         node.children.push(id);
                                     }
+                                    tree.labels = names;
                                     *style = Style { kind: 5, frame: style.frame, ..Style::default() };
                                     style.args[0] = 1.;
                                     node.resource = 0;
