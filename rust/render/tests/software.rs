@@ -2993,6 +2993,7 @@ fn transformed_hosted_page_paints_once_for_flat_pose_and_scene() {
     }];
     let bindings = Prepared {
         layout: Some(parent_shot.layout),
+        page: Some(loom_render::page_paint::PagePaint::new(parent_shot.session)),
         hosted: &hosts,
         ..Default::default()
     };

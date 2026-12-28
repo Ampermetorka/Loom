@@ -11154,7 +11154,6 @@ Chart(
     };
     let idle_pie = pie_step(&pie_page);
     assert!(idle_pie.overlay.is_none());
-    let idle_first_tip = idle_pie.sectors[0].path.points[0];
 
     let pie_hover = [TimedInput {
         time: 0.1,
@@ -11167,17 +11166,37 @@ Chart(
     pie_page
         .step_inputs(&[], &pie_hover, Surface { now: 0.1, ..base }, &mut Room, tap)
         .unwrap();
-    let popped_pie = pie_step(&pie_page);
-    let pie_overlay = popped_pie.overlay.as_ref().expect("pie hover overlay");
+    let pop = |page: &Page| {
+        let shown = pie_step(page);
+        let ways = shown.sectors.iter().zip(&idle_pie.sectors).map(|(a, b)| {
+            let (a, b) = (a.path.points[0], b.path.points[0]);
+            (a[0] - b[0]).hypot(a[1] - b[1])
+        });
+        ways.fold(0., f64::max)
+    };
+    assert_eq!(pop(&pie_page), 0.);
+    let hovered_pie = pie_step(&pie_page);
+    let pie_overlay = hovered_pie.overlay.as_ref().expect("pie hover overlay");
     assert!(pie_overlay.crosshair.is_none());
     assert!(pie_overlay.bullets.is_empty());
     assert!(pie_overlay.tooltip.is_some());
-    let moved = popped_pie
-        .sectors
-        .iter()
-        .zip(&idle_pie.sectors)
-        .any(|(a, b)| (a.path.points[0][0] - b.path.points[0][0]).hypot(a.path.points[0][1] - b.path.points[0][1]) > 1.);
-    assert!(moved && idle_first_tip[0].is_finite());
+    let mut follow = |from: i32, inputs: &[TimedInput]| {
+        let steps = (from..from + 10).map(|step| {
+            let now = f64::from(step) * 0.05;
+            let inputs = if step == from { inputs } else { &[] };
+            pie_page.step_inputs(&[], inputs, Surface { now, ..base }, &mut Room, tap).unwrap();
+            pop(&pie_page)
+        });
+        steps.collect::<Vec<_>>()
+    };
+    let out = follow(3, &[]);
+    let full = out[9];
+    assert!(full > 1.);
+    assert!(out.windows(2).all(|pair| pair[0] <= pair[1]));
+    assert!((out[0] / full - (1. - (-0.9f64).exp())).abs() < 0.001, "{out:?}");
+    let back = follow(13, &[TimedInput { time: 0.65, event: Input::Leave }]);
+    assert_eq!((back[0], back[9]), (full, 0.), "{back:?}");
+    assert!(back.windows(2).all(|pair| pair[0] >= pair[1]));
 }
 
 #[test]

@@ -4986,12 +4986,11 @@ fn each_field_tells_its_text_and_the_edited_one_its_places() {
     }
     let mut dots = TextEdit::new("••••", 0, false);
     dots.select(0, 4);
-    for name in ["Secure", "Secret"] {
-        for edit in [None, Some(&dots)] {
-            let (told, unseen, _) = told(name, edit);
-            assert!(told.is_none() && unseen.is_none(), "{name}");
-        }
+    for edit in [None, Some(&dots)] {
+        let (told, unseen, _) = told("Secure", edit);
+        assert!(told.is_none() && unseen.is_none());
     }
+    assert!(page.snapshot().unwrap().access.iter().all(|node| node.label != "Secret"));
 }
 
 #[test]
