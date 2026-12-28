@@ -933,17 +933,8 @@ impl Screen<'_> {
         local: Option<loom_runtime::controls::Point>,
         menu: bool,
     ) -> Result<(), String> {
-        use loom_runtime::controls::Point;
-        let (frame, _) = self.viewport.bounds(index);
-        let local = local.unwrap_or(Point {
-            x: frame.width / 2.,
-            y: frame.height / 2.,
-        });
-        let window = Point {
-            x: frame.x + local.x,
-            y: frame.y + local.y,
-        };
-        let change = if menu {
+        use loom_runtime::controls::hit::HitWalk;
+        let menu_action = if menu {
             let owner = self.ancestors(index).find_map(|i| {
                 if self.flag(i, PropKey::Disabled) {
                     return None;
@@ -957,29 +948,37 @@ impl Screen<'_> {
                     "cannot open the menu of #{id}: neither it nor a view around it has .onMenu {{ … }}"
                 ));
             };
-            let (owner_frame, _) = self.viewport.bounds(owner);
-            Change::ContextMenu {
-                instance: owner as u32,
-                action,
-                window,
-                local: Point {
-                    x: window.x - owner_frame.x,
-                    y: window.y - owner_frame.y,
-                },
-                segment: None,
-            }
+            Some((owner as u32, action))
         } else {
-            Change::Activate {
-                instance: index as u32,
-                local: Some(local),
-            }
+            None
         };
         let controls = self.keyboard.get_or_insert_with(Default::default);
         controls
             .page
             .sync(&self.runtime, &mut self.viewport.page)
             .map_err(reason)?;
+        let tap = controls
+            .page
+            .tap_at(index as u32, local)
+            .ok_or("control page unavailable")?;
         let scene = controls.page.scene().ok_or("control page unavailable")?;
+        let change = if let Some((instance, action)) = menu_action {
+            let local = HitWalk::default()
+                .local_point(&scene.tree, scene.root, instance, tap.window)
+                .unwrap_or_default();
+            Change::ContextMenu {
+                instance,
+                action,
+                window: tap.window,
+                local,
+                segment: None,
+            }
+        } else {
+            Change::Activate {
+                instance: index as u32,
+                local: Some(tap.local),
+            }
+        };
         let control = scene.targets[index].control;
         if !menu && !control.interactive() {
             return if control.disabled {
@@ -996,11 +995,7 @@ impl Screen<'_> {
         }
         let changed = controls
             .actions
-            .dispatch(&mut self.runtime, scene.targets, &[change], |_, _, _| Tap {
-                local,
-                window,
-                modifiers: 0,
-            })
+            .dispatch(&mut self.runtime, scene.targets, &[change], |_, _, _| tap)
             .map_err(|e| error(self.doc, e))?;
         if changed {
             self.record()?;
