@@ -43,7 +43,7 @@ final class RustHostedPage: ElementBodies {
         fileprivate init(_ id: Int, _ page: RustHostedPage) { (self.id, self.page) = (id, page) }
         deinit { page?.drop([id]) }
     }
-    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false, hasTurned = false, drafts: [Value] = [], raised: [Set<Value>] = [], found: [Value] = [], followed: Double??
+    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false, hasTurned = false, slotsMoved = false, drafts: [Value] = [], raised: [Set<Value>] = [], found: [Value] = [], followed: Double??
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private weak var runtime: LoomRuntime?
     private(set) var reason: String?, isMoving = false, clearsTokens = false, deadline = Double.infinity
@@ -204,7 +204,8 @@ final class RustHostedPage: ElementBodies {
     var hasLeavingViews: Bool { observe([.string("leaving")])?.firstFlag == true }
 
     func advanceSlots(at time: Double) -> Bool {
-        guard let surface, session?.dirty == true || isMoving, Self.rustOnly else { return false }
+        defer { slotsMoved = false }
+        guard let surface, session?.dirty == true || isMoving, Self.rustOnly else { return slotsMoved }
         now = time
         return step(surface, [], [])
     }
@@ -557,8 +558,7 @@ final class RustHostedPage: ElementBodies {
 
     func giveFound(of screen: Screen) -> Bool {
         let turned = hasTurned
-        hasTurned = false
-        if turned { screen.rowsChanged?() }
+        if turned { hasTurned = false; screen.rowsChanged?() }
         if !screen.painter.found.isEmpty, screen.runtime.hasPendingChanges { _ = screen.runtime.flush() }
         var known: [ObjectIdentifier: [Value]] = [:]
         let new = screen.painter.found.values.joined().compactMap { mark -> Value? in
@@ -749,7 +749,7 @@ final class RustHostedPage: ElementBodies {
             (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)
         }
         clearsTokens = motion.flags & 64 != 0
-        if scrolls.map(\.offset) != motion.scrolls.map(\.offset) { (hasTurned, listsMoved, concealsAgain) = (true, true, true) }
+        if scrolls.map(\.offset) != motion.scrolls.map(\.offset) { (hasTurned, listsMoved, slotsMoved, concealsAgain) = (true, true, true, true) }
         (isMoving, isSwiping, deadline, scrolls) = (motion.flags & 1 != 0, motion.flags & 8 != 0, motion.deadline, motion.scrolls)
         return true
     }

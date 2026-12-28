@@ -218,7 +218,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func followCursor(_ p: CGPoint) {
-        guard drawsRustPage, !swipePress, let shape = hostedPage?.cursor(at: p, pointsAtButtons: LoomView.buttonPointer) else { return }
+        guard drawsRustPage || runtime.rustOnly, !swipePress, let shape = hostedPage?.cursor(at: p, pointsAtButtons: LoomView.buttonPointer) else { return }
         let asksSwift = shape.asksSwift || pointerCursor != nil || heldCursor != nil
         if asksSwift { wakeHostedPage() }
         shownCursor = .some(asksSwift ? cursor(at: p) : shape.kind)
@@ -1390,9 +1390,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let followersMoved = painter.scrollPaths?.moved == true || nested.values.contains { $0.painter.rowPins?.moved == true || $0.painter.scrollPaths?.moved == true }
         if looksAgain || followersMoved, let p = hoveredChild == nil ? pointer : childPointer { hoverAfterScroll(p) }
         if pinches.values.contains(where: { route in route.child.map { child in !nested.values.contains { $0 === child } } == true }) { cancelPinch() }
-        if let p = hoveredChild == nil ? tooltips.pointer ?? pointer : childPointer {
+        if let p = hoveredChild == nil ? pointer ?? tooltips.pointer : childPointer {
             if cursorChecks.isDue(at: p, time: time, drawsAgainSoon: drawsAgainSoon) {
-                if pointer != nil { shownCursor = .some(cursor(at: p)) }
+                if let pointer { if runtime.rustOnly { followCursor(pointer) } else { shownCursor = .some(cursor(at: pointer)) } }
                 if stirred, pressedChild == nil, restsUnderPointer, !top.showsMenu, !isUnderMenu { lookAgain(at: p) }
             }
         }
