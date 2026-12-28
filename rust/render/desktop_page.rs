@@ -1017,6 +1017,7 @@ impl DesktopPage {
                 }
             }
             slots.sort_unstable();
+            let generation = self.root.generation();
             borrow_children(&mut self.children, &self.empty, active, &[], &mut |pages| {
                 let mut hosts = Vec::with_capacity(slots.len());
                 let mut stamps = Vec::with_capacity(slots.len());
@@ -1042,10 +1043,21 @@ impl DesktopPage {
                             ..Default::default()
                         },
                     )
-                    .with_scene_generation(self.root.generation())
+                    .with_scene_generation(generation)
                     .track_children(&mut self.revisions, &stamps)?;
                 self.presenter
                     .update_scene(surface, scene.revision(), scene.frame(), None)?;
+                for item in &self.presenter.recovery.omitted {
+                    let reason = match item.error {
+                        Error::Effect | Error::SegmentsGlass => "unsupported effect",
+                        Error::Geometry => "invalid geometry",
+                        Error::Index => "invalid reference",
+                        _ => "unavailable resource",
+                    };
+                    if snapshot.layout.layout.tree.nodes.get(item.element as usize).is_some() {
+                        NativePage::omit(&mut self.root.reported, &snapshot, item.element, reason);
+                    }
+                }
                 self.active_children = active;
                 self.last = (!self.presenter.awaits && !self.root.scenes.awaits()).then_some(stamp);
                 self.pending = self.presenter.scene.clone();
