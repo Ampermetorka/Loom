@@ -2799,7 +2799,14 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     }
                 }
             }
-            content.frame = bounds;
+            if (s->kind == LoomMacResourceGlass) {
+                content.bounds = bounds;
+                content.opacity = 1 - s->args[3];
+                content.position = CGPointMake(bounds.size.width * content.anchorPoint.x, bounds.size.height * content.anchorPoint.y);
+                if (s->args[0] != 0 && display.glassPress) display.glassPress(content, s->args[0], s->args[1], s->args[2]);
+            } else {
+                content.frame = bounds;
+            }
             if (layer.sublayers.count != 1 || layer.sublayers.firstObject != content) {
                 layer.sublayers = @[content];
             }

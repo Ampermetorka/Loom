@@ -866,16 +866,39 @@ struct OwnBlur {
     shadow: Option<([f64; 2], f64, [f64; 4])>,
 }
 
-fn grouped_panel(tree: &Tree, groups: &[(usize, usize, usize)], parent: usize, owner: usize, first: usize, mut frame: [f64; 4], spacing: f64) -> Option<[f64; 4]> {
+struct GroupedPanel {
+    frame: [f64; 4],
+    press: [f64; 3],
+    opacity: f64,
+}
+
+fn grouped_panel(tree: &Tree, groups: &[(usize, usize, usize)], parent: usize, owner: usize, first: usize,
+                 mut frame: [f64; 4], spacing: f64, pressed: impl Fn(u32) -> Option<f64>) -> Option<GroupedPanel> {
+    let mut press = [0.; 3];
+    let mut opacity = 1.;
     if parent != owner {
         if groups.last()?.1 != parent { return None; }
         let at = groups.iter().rposition(|g| g.1 == owner)?;
-        for &(_, layer, _) in &groups[at + 1..] {
+        for &(_, layer, _) in groups[at + 1..].iter().rev() {
             let node = &tree.nodes[layer].1;
             let t = node.style.args;
-            if node.style.kind != 6 || t[..4] != [1., 0., 0., 1.] || node.looped.is_some() { return None; }
-            frame[0] += t[4];
-            frame[1] += t[5];
+            if node.looped.is_some() { return None; }
+            if node.style.kind == 5 && spacing > 0. {
+                opacity *= t[0];
+                continue;
+            }
+            if node.style.kind != 6 { return None; }
+            if node.style.flags & 4 != 0 && t[0] == t[3] && t[1] == 0. && t[2] == 0. {
+                let scale = pressed(node.instance)?;
+                let [x, y, w, h] = node.style.frame;
+                frame[0] += t[4] + (t[0] - 1.) * w / 2.;
+                frame[1] += t[5] + (t[3] - 1.) * h / 2.;
+                press = [scale, (scale - 1.) * (frame[0] - x + (frame[2] - w) / 2.), (scale - 1.) * (frame[1] - y + (frame[3] - h) / 2.)];
+            } else {
+                if t[..4] != [1., 0., 0., 1.] { return None; }
+                frame[0] += t[4];
+                frame[1] += t[5];
+            }
         }
     }
     if spacing == 0. {
@@ -886,7 +909,7 @@ fn grouped_panel(tree: &Tree, groups: &[(usize, usize, usize)], parent: usize, o
             if x < left + width && y < top + height && x + w > left && y + h > top { return None; }
         }
     }
-    Some(frame)
+    Some(GroupedPanel { frame, press, opacity })
 }
 
 fn local_transform([a, b, c, d, tx, ty]: [f64; 6], x: f64, y: f64) -> [f64; 6] {
@@ -1490,9 +1513,12 @@ impl Presenter {
                     if let Some((_, glass)) = surface
                         && let Some(index) = scene.hosted_glass_group(s.session, i, glass)
                         && let Some((owner, start, first, container)) = containers.get_mut(index)
-                        && let Some(placed) = grouped_panel(&tree, &groups, parent, *owner, *first, style.frame, scene.glass_groups[index].1)
+                        && let Some(placed) = grouped_panel(&tree, &groups, parent, *owner, *first, style.frame, scene.glass_groups[index].1,
+                            |at| Some(s.layout.press_scale(s.layout.element(at as usize)?)?.0.to))
                     {
-                        style.frame = placed;
+                        style.frame = placed.frame;
+                        style.args[..3].copy_from_slice(&placed.press);
+                        style.args[3] = 1. - placed.opacity;
                         parent = *owner;
                         let (instance, frame) = scene.glass_group_hosts[index];
                         let frame = snapped(frame, scale);
