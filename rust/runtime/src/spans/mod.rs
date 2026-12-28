@@ -7,7 +7,7 @@ use crate::binary::Constants;
 use crate::model::{StringId, Value};
 use crate::values::{Arena, COLLECTION_LIMIT, Error, Result, STRING_BYTES, Values};
 use loom_text_tools::{TextEdits, TextMark};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 const MAX_RUNS: usize = 512;
@@ -168,13 +168,17 @@ pub(crate) fn text_runs(
     if units.is_empty() {
         return arena.list(&[]);
     }
-    let mut cuts = BTreeSet::from([0, units.len()]);
+    let mut points = Vec::with_capacity(2 * ranges.len() + 2);
+    points.push(0);
     for range in ranges.iter().flatten() {
-        cuts.insert(range.start);
-        cuts.insert(range.end);
+        points.push(range.start);
+        points.push(range.end);
     }
-    let merged = cuts.len() > MAX_RUNS + 1;
-    let mut points: Vec<_> = cuts.into_iter().take(MAX_RUNS).collect();
+    points.push(units.len());
+    points.sort_unstable();
+    points.dedup();
+    let merged = points.len() > MAX_RUNS + 1;
+    points.truncate(MAX_RUNS);
     if points.last() != Some(&units.len()) {
         points.push(units.len());
     }
