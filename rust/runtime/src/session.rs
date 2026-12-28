@@ -326,6 +326,8 @@ pub struct EvaluatedProperty {
 
 #[derive(Default)]
 struct FrameState {
+    search_row: bool,
+    search_state: Option<u64>,
     hovered: appearance::Hovered,
     views: Vec<appearance::View>,
     local_plan: Option<locals::Plan>,

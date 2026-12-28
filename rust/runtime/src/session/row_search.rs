@@ -286,11 +286,22 @@ impl Session<'_> {
     }
 }
 
-impl Session<'_> {
+impl<'a> Session<'a> {
     pub fn with_search_row<T>(
         &mut self,
         id: InstanceId,
         row: u32,
+        read: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<T> {
+        self.project_search_row(id, row, None, 2048, read)
+    }
+
+    pub fn project_search_row<T>(
+        &mut self,
+        id: InstanceId,
+        row: u32,
+        environment: Option<Environment<'a>>,
+        limit: usize,
         read: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<T> {
         let list = self.frame.lists.get(&id).ok_or(Error::InvalidReference)?;
@@ -306,10 +317,19 @@ impl Session<'_> {
         let items = list.items;
         let mut scope = source.locals.slice(&self.frame.locals).ok_or(Error::InvalidReference)?.to_vec();
         scope.truncate(node.locals as usize);
-        let isolated = Hosts::resolve(&self.document, &[])?;
+        let mut isolated = match environment {
+            Some(env) => self.hosts.for_search(&self.document, env)?,
+            None => Hosts::resolve(&self.document, &[])?,
+        };
+        isolated.element_limit = limit.min(2048);
+        if self.frame.search_state != Some(self.revision) {
+            restricted::StateUsage::admit(self.values(), &self.frame.slots)?;
+            self.frame.search_state = Some(self.revision);
+        }
         let hosts = std::mem::replace(&mut self.hosts, isolated);
         let trust = std::mem::replace(&mut self.trust, Trust::User);
         let mut frame = std::mem::take(&mut self.frame);
+        self.frame.search_row = true;
         std::mem::swap(&mut frame.arena, &mut self.frame.arena);
         std::mem::swap(&mut frame.slots, &mut self.frame.slots);
         let mark = self.frame.arena.mark();
@@ -317,9 +337,6 @@ impl Session<'_> {
             projection.with_turn(|turn| {
                 let root = turn.add(index, 0, None, &scope, None)?;
                 turn.add_rows(root, node, items, &mut scope, 0, std::iter::once(row))?;
-                if turn.state.instances.len() > 2048 {
-                    return Err(Error::Limit("search row"));
-                }
                 Ok(())
             })?;
             read(projection)

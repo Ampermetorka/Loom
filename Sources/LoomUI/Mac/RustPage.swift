@@ -1338,6 +1338,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if let openingAnchor, name == [.string(openingAnchor.style.id)] { return openingAnchor }
         guard var reply = answer([.string("lentRow")] + name, geometry: true, allowsPending: true, awake: true), let identity = reply.integer(8),
               let node = reply.integer(4), let ordinal = reply.integer(4), let direction = reply.byte(), let frame = reply.rect(),
+              let strip = direction & 8 == 0 ? CGRect.zero : reply.rect(),
               let size = direction & 4 == 0 ? 0 : reply.count(), var path = reply.slice(size) else { return nil }
         if let strip = pageStrips[Int32(truncatingIfNeeded: node)], ordinal == 0 { return strip }
         let known = lentRows[identity]?.row, row: Element
@@ -1348,6 +1349,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             lent.adoptRustFrame(frame, direction: direction, choice: 0)
             lent.rendered = true; row = lent
         } else { return nil }
+        if direction & 8 != 0 { _ = row.adoptRustScroll(content: strip.size, size: frame.size, offset: strip.origin) }
         if lentRows.count >= sweepAt { lentRows = lentRows.filter { $0.value.row != nil }; sweepAt = max(32, lentRows.count * 2) }
         lentRows[identity] = LentRow(row: row)
         recentRows = (recentRows.filter { $0 !== row } + [row]).suffix(3)
@@ -2233,17 +2235,24 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
         guard var r = observe([.string("findReveal"), .int(path[0]), .int(path[1]), .double(view.findRevealScale), .list(frames), .bool(local)]) else { return false }
         while !r.isAtEnd {
-            guard let at = r.count(), let across = r.byte(), let target = r.double(), let scroll = places.first(where: { $0.instance == at })?.element else { return false }
-            if across != 0 { view.scroll(scroll, byX: target) } else { view.scroll(scroll, toOffset: target, animated: false) }
+            guard let at = r.count(), let across = r.byte(), let target = r.double() else { return false }
+            if let scroll = places.first(where: { $0.instance == at })?.element {
+                if across != 0 { view.scroll(scroll, byX: target) } else { view.scroll(scroll, toOffset: target, animated: false) }
+            } else {
+                guard across != 0, step([.list([.int(at), .double(target)])]) else { return false }
+                surface = nil; sync(.scroll); flushPendingSync()
+            }
         }
+        settleSlide(); view.updateNow()
         return true
     }
     func showRow(_ list: Element, _ index: Int) -> Bool {
         guard var r = observe([.string("findRowTarget"), .int(Int(list.node)), .int(index)]), let at = r.count(), let offset = r.double(), let scroll = places.first(where: { $0.instance == at })?.element else { return false }
         view.scroll(scroll, toOffset: offset, animated: false); view.updateNow(); return true
     }
-    func searchRow(_ list: Element, _ index: Int, _ limit: Int) -> LoomLazyTextFindRow? {
-        guard !isWorking, var r = observe([.string("findRow"), .int(Int(list.node)), .int(index)]), let key = r.value() else { return nil }
+    func searchRow(_ list: Element, _ index: Int, _ limit: Int, width: CGFloat, environment: LoomFindProjectionEnvironment) -> LoomLazyTextFindRow? {
+        guard !isWorking, var r = view.runtime.pageSession?.searchRow(list, index, width: width, limit: LoomLazyTextFindPlan.maxProjectedElements, environment: environment, text: textSystem, leaves: true),
+              !environment.unsupported, let key = r.value() else { return nil }
         let state = LoomRenderedTextState(); var budget = limit
         let texts = findText(state, &budget, row: r)
         return .init(key: key, texts: texts, paths: state.entries.map(\.searchPath), words: [], glyphs: limit - budget)

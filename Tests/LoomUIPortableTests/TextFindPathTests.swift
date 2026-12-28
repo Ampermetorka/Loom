@@ -73,9 +73,11 @@ final class TextFindPathTests: XCTestCase {
     func testAPathInAProjectedRowLeadsToTheSameElementOnTheScreen() throws {
         let page = try table()
         let list = try page.list(in: .list)
-        let projected = try XCTUnwrap(page.runtime.projectLazyRow(list, index: 2, environment: Words(), maximumElements: 512, batch: .init(page.runtime)))
-        let cell = try XCTUnwrap(find("cell 2 25", in: projected.row))
-        let path = try XCTUnwrap(LoomTextFindPath.path(of: cell, within: projected.row))
+        var reply = try XCTUnwrap(page.runtime.pageSession?.searchRow(list, 2, width: nil, limit: 512, environment: Words(), text: nil))
+        XCTAssertEqual(reply.value(), .int(2))
+        let projected = try XCTUnwrap(reply.readTree(page.runtime.document))
+        let cell = try XCTUnwrap(find("cell 2 25", in: projected))
+        let path = try XCTUnwrap(LoomTextFindPath.path(of: cell, within: projected))
         XCTAssertEqual(path.last, 0)
         XCTAssertTrue(path.contains(25))
 

@@ -89,19 +89,29 @@ extension LoomRuntime: LoomStateSession {
 
 extension LoomView {
     func readTarget(_ reply: inout LoomRustReader, node: Int, keeping previous: Element? = nil, inspecting: Bool = false) -> Element? {
-        var style = Style()
-        guard runtime.document.nodes.indices.contains(node), let locals = reply.values(),
-              let leaf = reply.readLeaf(into: &style, keepsRounding: true, inspecting: inspecting) else { return nil }
-        let old = previous.flatMap { $0.node == node && $0.kind == leaf.kind ? $0 : nil }
-        return Element.hostedTarget(old, node: Int32(node), props: runtime.document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
+        reply.target(runtime.document, node, previous, inspecting)
     }
 
     func readPageTree(_ reply: inout LoomRustReader, pose: ((Element) -> Void)? = nil) -> Element? {
+        reply.readTree(runtime.document, pose: pose)
+    }
+}
+
+extension LoomRustReader {
+    fileprivate mutating func target(_ document: Document, _ node: Int, _ previous: Element?, _ inspecting: Bool) -> Element? {
+        var style = Style()
+        guard document.nodes.indices.contains(node), let locals = values(),
+              let leaf = readLeaf(into: &style, keepsRounding: true, inspecting: inspecting) else { return nil }
+        let old = previous.flatMap { $0.node == node && $0.kind == leaf.kind ? $0 : nil }
+        return Element.hostedTarget(old, node: Int32(node), props: document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
+    }
+
+    mutating func readTree(_ document: Document, pose: ((Element) -> Void)? = nil) -> Element? {
         var elements: [Element] = []
-        while !reply.isAtEnd {
-            guard let parent = reply.count(), elements.isEmpty || elements.indices.contains(parent), let node = reply.count(), let kind = reply.byte(),
-                  let direction = reply.byte(), let choice = reply.count(), let rect = reply.rect(), let size = reply.count(), var target = reply.slice(size),
-                  let item = readTarget(&target, node: node, inspecting: true), item.kind.rawValue == kind else { return nil }
+        while !self.isAtEnd {
+            guard let parent = self.count(), elements.isEmpty || elements.indices.contains(parent), let node = self.count(), let kind = self.byte(),
+                  let direction = self.byte(), let choice = self.count(), let rect = self.rect(), let size = self.count(), var target = self.slice(size),
+                  let item = target.target(document, node, nil, true), item.kind.rawValue == kind else { return nil }
             item.adoptRustFrame(rect, direction: direction, choice: choice, rendered: true)
             if item.hasExtendedStyle { pose?(item) }
             if !elements.isEmpty { item.attach(to: elements[parent]) }

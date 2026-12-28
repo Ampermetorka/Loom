@@ -5,12 +5,16 @@ import LoomCore
 struct LoomTextFindScope: Equatable {
     let width: CGFloat, rowCount: Int
     private let state: [Value], stateNames: [String], displayOrder: [Int]?
-    var revision: UInt64?, identity: UInt64?
+    var revision: UInt64?, identity: UInt64?, environment: UInt64?
     init(_ count: Int, _ width: CGFloat, _ revision: UInt64, _ identity: UInt64) {
         (rowCount, self.width, self.revision, self.identity, state, stateNames, displayOrder) = (count, width, revision, identity, [], [], nil)
     }
     init(of list: Element, in runtime: LoomRuntime) {
-        stateNames = runtime.textProjectionSlots(for: list).map { runtime.document.state[$0].name }
+        var reply = runtime.pageSession?.handle?.observe([.string("findInputs"), .int(Int(list.node))])
+        environment = reply?.integer(8)
+        var names: [String] = []
+        while let slot = reply?.count(), runtime.document.state.indices.contains(slot) { names.append(runtime.document.state[slot].name) }
+        stateNames = names
         state = stateNames.map { runtime.value(of: $0) ?? .null }
         width = list.layoutParent!.frame.width - list.layoutParent!.style.padding.horizontal
         (rowCount, displayOrder) = (list.rowCount, list.displayOrder)

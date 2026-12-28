@@ -344,6 +344,19 @@ impl<'a> Hosts<'a> {
         })
     }
 
+    pub(crate) fn for_search(&self, doc: &Document<'a>, env: crate::environment::Environment<'a>) -> Result<Self> {
+        let mut isolated = Self::resolve(doc, &[])?;
+        for (at, entries) in self.functions.iter().enumerate() {
+            if let Some(entry) = self.overloads[entries.clone()].iter().find(|f| f.kind == Kind::Pure && !f.standard) {
+                let start = isolated.overloads.len();
+                isolated.overloads.push(Resolved { access: Trust::User, replies: &[], ..*entry });
+                isolated.functions[at] = start..start + 1;
+            }
+        }
+        isolated.environment = Some(Box::new(env));
+        Ok(isolated)
+    }
+
     pub(crate) fn replace_bindings(&mut self, other: Self) {
         self.functions = other.functions;
         self.overloads = other.overloads;
