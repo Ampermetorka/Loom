@@ -279,7 +279,7 @@ final class RustHostedPage {
         return (kind == UInt64(UInt32.max) ? nil : UInt32(kind), asksSwift == 1)
     }
 
-    private func places(_ runtime: LoomRuntime) -> [(element: Element, place: LoomRustPlace)] {
+    func places(_ runtime: LoomRuntime) -> [(element: Element, place: LoomRustPlace)] {
         var known: [Int32: [Element]] = [:]
         runtime.root.forEachInSubtree { if $0.kind.isScroll || $0.kind == .tokenField { known[$0.node, default: []].append($0) } }
         return scrolls.compactMap { scroll in
