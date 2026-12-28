@@ -204,6 +204,7 @@ struct Presenter {
     spare: Tree,
     counts: Map<(u64, u32), u32>,
     routes: Vec<u64>,
+    held: Vec<u64>,
     first_child: Map<(usize, u32), (usize, u64)>,
     by_place: Map<tree::Key, usize>,
     by_id: Map<u64, usize>,
@@ -580,6 +581,7 @@ const GLASS_GROUP: u32 = 46;
 const FIN_CYCLE: u32 = 47;
 const ROTATING_ARC: u32 = 48;
 const VECTOR_BITMAP: u32 = 49;
+const HELD: u32 = 50;
 const BELOW_NATIVES: u16 = 237;
 const ABOVE_NATIVES: u16 = 201;
 const ROW_PIN: u16 = 292;
@@ -750,12 +752,13 @@ impl Copies {
 }
 
 #[derive(Default)]
-struct Pins {
+struct Pins<'a> {
+    held: &'a [u64],
     known: Map<u32, Option<u32>>,
     open: Option<(u32, usize)>,
 }
 
-impl Pins {
+impl Pins<'_> {
     fn of(&mut self, session: &loom_runtime::session::Session<'_>, instance: u32, path: &mut Vec<u32>) -> Option<u32> {
         let mut next = Some(instance);
         let mut pin = None;
@@ -768,7 +771,7 @@ impl Pins {
             path.push(index);
             let props = item.properties.slice(session.properties()).unwrap_or_default();
             let last = props.iter().rev().find(|p| p.action.is_none() && p.key == ROW_PIN);
-            if last.is_some_and(|p| p.value != Value::Null) {
+            if last.is_some_and(|p| p.value != Value::Null) || self.held.contains(&item.identity.0) {
                 pin = Some(index);
                 break;
             }
@@ -1011,13 +1014,14 @@ impl Presenter {
                 }
             }
         }
-        let mut path = if self.keys.planes || self.keys.pins || !self.routes.is_empty() {
+        let has_pins = self.keys.pins || !self.held.is_empty();
+        let mut path = if self.keys.planes || has_pins || !self.routes.is_empty() {
             Vec::with_capacity(s.session.instances().len() + 1)
         } else {
             Vec::new()
         };
         let mut planes = Planes { routes: self.routes.clone(), ..Planes::default() };
-        let mut pins = Pins::default();
+        let mut pins = Pins { held: &self.held, ..Pins::default() };
         let mut groups = std::mem::take(&mut self.groups);
         groups.clear();
         groups.push((scene.commands.len(), 0usize, 0usize));
@@ -1138,7 +1142,7 @@ impl Presenter {
                 }
             }
             pins.open = pins.open.filter(|open| i < open.1);
-            if self.keys.pins && pins.open.is_none() && let Some(pin) = pins.of(s.session, cmd.instance, &mut path) {
+            if has_pins && pins.open.is_none() && let Some(pin) = pins.of(s.session, cmd.instance, &mut path) {
                 let mut end = i + 1;
                 while scene.commands.get(end).is_some_and(|next| pins.of(s.session, next.instance, &mut path) == Some(pin)) {
                     end += 1;
@@ -1148,8 +1152,12 @@ impl Presenter {
                 let mut style = Style { kind: PINNED, ..Style::default() };
                 style.rect(canvas);
                 style.args = [f64::from(owner.node.0), f64::from(name(s.session.instances(), pin as usize)), 0., 0., 0., 0.];
+                if self.held.contains(&owner.identity.0) {
+                    style.kind = HELD;
+                    style.rect(snapped(frame_on_page(&s.layout.layout.tree, s.layout.element(pin as usize)?), scale));
+                }
                 let holder = Node { identity: owner.identity.0, instance: pin, style, ..Node::default() };
-                let (found, id) = reserve(holder.identity, PINNED)?;
+                let (found, id) = reserve(holder.identity, holder.style.kind)?;
                 tree.add(id, holder, found);
                 tree.push_child(parent, id)?;
                 parent = tree.nodes.len() - 1;
@@ -2896,6 +2904,18 @@ pub(crate) fn letters(handle: u64, page: u64, node: u32, ordinal: u32) -> Option
     nodes.find(|(_, node)| node.style.kind == 9 && node.identity == identity).map(|(id, _)| *id)
 }
 
+fn frame_on_page(tree: &loom_runtime::layout::tree::Tree, element: u32) -> Frame {
+    let mut frame = tree.n(element).frame;
+    let mut at = tree.n(element).parent;
+    while at != loom_runtime::layout::tree::NIL {
+        let (outer, offset) = (tree.n(at).frame, tree.offset(at));
+        frame.x += outer.x - offset.x;
+        frame.y += outer.y - offset.y;
+        at = tree.n(at).parent;
+    }
+    frame
+}
+
 pub(crate) fn last_layer(handle: u64, page: u64, scroll: u32) -> Option<u64> {
     let state = find::<Mutex<Presenter>>(handle)?;
     let state = state.try_lock().ok()?;
@@ -2941,6 +2961,18 @@ pub(crate) fn route(handle: u64, page: u64, index: usize, element: Option<(u32, 
         state.stamp = None;
     }
     Some(())
+}
+
+pub(crate) fn hold(handle: u64, identity: u64, holds: bool) -> Option<u64> {
+    let state = find::<Mutex<Presenter>>(handle)?;
+    let mut state = state.try_lock().ok()?;
+    if state.held.contains(&identity) != holds {
+        state.held.retain(|&id| id != identity);
+        state.held.extend(holds.then_some(identity));
+        state.stamp = None;
+    }
+    let mut nodes = state.previous.nodes.iter();
+    nodes.find(|(_, node)| node.style.kind == HELD && node.identity == identity).map(|(id, _)| *id)
 }
 
 fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink) -> Option<u32> {
@@ -3516,6 +3548,15 @@ fn a_row_shown_by_another_host_returns_to_its_list() {
         assert_eq!(present(id.id, page, 2., 0, keep_order), Some(1));
         assert_ne!(picture(id.id), first);
         assert_eq!(route(id.id, page, 0, None), Some(()));
+        assert_eq!(present(id.id, page, 2., 0, keep_order), Some(1));
+        assert_eq!(picture(id.id), first);
+        let identity = named(page, row, (index + 1) << 12).unwrap();
+        assert_eq!(hold(id.id, identity, true), None);
+        assert_eq!(present(id.id, page, 2., 0, keep_order), Some(1));
+        let (held, rest): (Vec<_>, Vec<_>) = picture(id.id).into_iter().partition(|(kind, _)| *kind == HELD);
+        assert_eq!((held.len(), &rest), (1, &first));
+        assert!(hold(id.id, identity, true).is_some());
+        hold(id.id, identity, false);
         assert_eq!(present(id.id, page, 2., 0, keep_order), Some(1));
         assert_eq!(picture(id.id), first);
     }

@@ -13,6 +13,7 @@ extern bool loom_ca_slide(uint64_t,uint64_t,uint32_t,double,double,uintptr_t,Sin
 extern bool loom_ca_inside(uint64_t,uint64_t,uint32_t,uint32_t,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_route(uint64_t,uint64_t,uint32_t,uint32_t,uint32_t) __attribute__((weak_import));
 extern uint64_t loom_ca_last(uint64_t,uint64_t,uint32_t) __attribute__((weak_import));
+extern uint64_t loom_ca_hold(uint64_t,uint64_t,bool) __attribute__((weak_import));
 extern uint64_t loom_ca_letters(uint64_t,uint64_t,uint32_t,uint32_t) __attribute__((weak_import));
 extern bool loom_bridge_free(uint64_t) __attribute__((weak_import));
 
@@ -753,7 +754,7 @@ static CGPathRef displayPath(const LayerStyle *s, const uint8_t *bytes, size_t l
     return path;
 }
 
-static const uint32_t vectorBitmap = 49;
+static const uint32_t vectorBitmap = 49, heldRow = 50;
 
 static CGImageRef rasterShape(const LayerStyle *s, const uint8_t *bytes, size_t length) {
     double width = s->frame[2], height = s->frame[3], scale = s->args[5];
@@ -1402,6 +1403,10 @@ static void finishPooledLayers(LoomMacDisplay *display) {
     return [_pinned objectForKey:@((uint64_t)node << 32 | ordinal)];
 }
 
+- (CALayer *)holdRow:(uint64_t)identity isHeld:(BOOL)isHeld {
+    return _handle && loom_ca_hold ? getLayer(_layers, loom_ca_hold(_handle,identity,isHeld)) : nil;
+}
+
 - (CALayer *)lettersOnPage:(uint64_t)page node:(uint32_t)node ordinal:(uint32_t)ordinal {
     if (!_handle || !loom_ca_letters) return nil;
     return getLayer(_layers, loom_ca_letters(_handle,page,node,ordinal));
@@ -1718,7 +1723,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             return true;
     }
     CALayer *layer = getLayer(display->_layers, identifier);
-    BOOL group = (s->kind >= 3 && s->kind <= 8) || s->kind == 14 || s->kind == 18 || s->kind == 19 || s->kind == 21 || s->kind == 23 || s->kind == 33 || s->kind == wallpaperPattern || (s->kind >= 25 && s->kind <= 27);
+    BOOL group = (s->kind >= 3 && s->kind <= 8) || s->kind == 14 || s->kind == 18 || s->kind == 19 || s->kind == 21 || s->kind == 23 || s->kind == 33 || s->kind == wallpaperPattern || s->kind == heldRow || (s->kind >= 25 && s->kind <= 27);
     CGRect bounds = (CGRect){group ? CGPointMake(s->frame[0] + s->inner[0],s->frame[1] + s->inner[1]) : CGPointZero,frame.size};
     if (event == 8) {
         if ([layer isKindOfClass:LoomDisplayLayer.class]) {
@@ -1786,6 +1791,9 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             }
             break;
         }
+        case heldRow:
+            if (dl) dl->_dirty |= LoomDirtyUnpoolable;
+            break;
         case rowPinned:
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
             if (!display->_pinned) display->_pinned = [NSMapTable strongToWeakObjectsMapTable];

@@ -569,7 +569,6 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             }
         }
         [Input::Text("rowFrames"), Input::Text(name)] => {
-            use loom_runtime::layout::tree::bit;
             let at = page.named_instance(name)?;
             let snapshot = page.snapshot().ok()?;
             let tree = &snapshot.layout.layout.tree;
@@ -586,7 +585,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 let node = snapshot.layout.element(index).filter(|element| tree.is_live(*element)).map(|element| tree.n(element));
                 w.u32(item.node.0)?;
                 w.byte(item.kind)?;
-                w.byte(node.map_or(0, |n| u8::from(n.has(bit::RTL)) | u8::from(n.has(bit::MIRRORED)) << 1))?;
+                w.byte(node.map_or(0, direction))?;
                 w.u32(node.map_or(0, |n| u32::from(n.choice)))?;
                 let f = node.map(|n| n.frame).unwrap_or_default();
                 w.floats(&[f.x, f.y, f.width, f.height])?;
@@ -630,6 +629,14 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let frames = props.iter().rev().find(|p| p.key == host::KEYFRAMES_KEY)?;
             w.value(session.values(), frames.value, 0)?;
         }
+        [Input::Text("lentRow"), Input::Int(node), Input::Int(name)] => {
+            let at = resolve(page, node, name)?;
+            write_lent_row(page, at, &mut w)?;
+        }
+        [Input::Text("lentRow"), Input::Int(identity)] => {
+            let at = instance(page, identity)?;
+            write_lent_row(page, at, &mut w)?;
+        }
         [Input::Text("horizontalSwipe"), x, y] => {
             let (kind, local_x, width) = page.horizontal_swipe(loom_runtime::controls::Point { x: number(x)?, y: number(y)? }).ok()?;
             w.byte(kind)?;
@@ -671,6 +678,26 @@ fn write_target(session: &loom_runtime::session::Session<'_>, at: u32, w: &mut W
     w.count(locals.len())?;
     for &value in locals { w.value(session.values(), value, 0)?; }
     host::append_element(session, at, &mut w.0)
+}
+
+fn direction(node: &loom_runtime::layout::tree::Node) -> u8 {
+    use loom_runtime::layout::tree::bit;
+    u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1
+}
+
+fn write_lent_row(page: &mut loom_runtime::page::Page<'_>, at: u32, w: &mut Writer) -> Option<()> {
+    let frame = page.control_frame(at).ok()?;
+    let snapshot = page.snapshot().ok()?;
+    let session = snapshot.session;
+    let items = session.instances();
+    let item = items.get(at as usize)?;
+    let own = snapshot.layout.layout.tree.n(snapshot.layout.element(at as usize)?);
+    w.put(&item.identity.0.to_le_bytes())?;
+    w.u32(item.node.0)?;
+    w.u32(crate::mac_display::name(items, at as usize))?;
+    w.byte(direction(own))?;
+    w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
+    write_target(session, at, w)
 }
 
 fn instance(page: &loom_runtime::page::Page<'_>, identity: i64) -> Option<u32> {
