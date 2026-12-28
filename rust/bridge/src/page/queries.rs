@@ -376,6 +376,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
+        [Input::Text("sceneUsage"), Input::Bool(redraw)] => {
+            let snapshot = page.snapshot().ok()?;
+            let scene = snapshot.display.drawing()?;
+            w.u64(scene.turn())?;
+            w.count(scene.kept_commands())?;
+            if redraw { page.show_rows_again(); }
+        }
         [Input::Text("fillDraws")] => w.u64(page.snapshot().ok()?.display.drawing()?.fill_draws.load(std::sync::atomic::Ordering::Relaxed))?,
         [Input::Text("particleLayer")] => {
             let s = page.snapshot().ok()?;

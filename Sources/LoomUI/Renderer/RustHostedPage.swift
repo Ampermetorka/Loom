@@ -198,6 +198,12 @@ final class RustHostedPage: ElementBodies {
         return (id, runs, sources, cells, sparks, names, sides, additive != 0)
     }
 
+    func sceneUsage(redraw: Bool) -> (UInt64, Int)? {
+        guard var answer = observe([.string("sceneUsage"), .bool(redraw)]), let turn = answer.integer(8), let count = answer.count() else { return nil }
+        if redraw { session?.dirty = true }
+        return (turn, count)
+    }
+
     var particleLayer: UInt64? { var answer = observe([.string("particleLayer")]); return answer?.integer(8) }
     var fillDraws: UInt64? { var answer = observe([.string("fillDraws")]); return answer?.integer(8) }
     var hasTransitions: Bool { observe([.string("transitioning")])?.firstFlag == true }

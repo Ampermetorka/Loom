@@ -1671,7 +1671,7 @@ impl<'doc> Page<'doc> {
         Ok(is_uncovered)
     }
 
-    fn show_rows_again(&mut self) {
+    pub fn show_rows_again(&mut self) {
         self.layout.redraw();
         self.host_changed = true;
     }
