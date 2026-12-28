@@ -616,8 +616,9 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     Change::HoverContent(i) => Some((3, i)),
                     _ => None,
                 }));
-                if retry || !changes.contains(&Change::SearchHoverAgain)
-                    || !matches!(events.as_slice(), [TimedInput { event: Control::Hover { content_changed: true, .. }, .. }])
+                if retry
+                    || !changes.contains(&Change::SearchHoverAgain)
+                    || !matches!(events.as_slice(), [TimedInput { event: Control::Hover { .. }, .. }])
                 {
                     break snap.revision;
                 }
@@ -1897,6 +1898,20 @@ mod tests {
         let document = include_str!("../../../runtime/tests/fixtures/press-held.txt");
         let recording = include_str!("../../../runtime/tests/fixtures/press-held-swift.txt");
         replay_presses(document, recording, 54);
+    }
+
+    #[test]
+    fn hosted_hover_that_hides_a_view_matches_the_swift_recording() {
+        let document = include_str!("../../../runtime/tests/fixtures/press-gone.txt");
+        let recording = include_str!("../../../runtime/tests/fixtures/press-gone-swift.txt");
+        let case = recording
+            .strip_prefix("# ")
+            .unwrap()
+            .split("\n# ")
+            .find(|case| case.starts_with("a view that goes away when the pointer comes"))
+            .unwrap();
+        let recording = format!("# {case}");
+        replay_presses(document, &recording, 3);
     }
 
     #[test]

@@ -1524,7 +1524,7 @@ impl<'doc> Page<'doc> {
         host: &mut (impl TextHost + AccessHost),
         tap: impl FnMut(u32, Option<Point>, bool) -> Tap,
     ) -> Result<(Snapshot<'_, 'doc>, &[Change])> {
-        if !matches!(input.event, crate::controls::batch::Input::Hover { content_changed: true, .. }) {
+        if !matches!(input.event, crate::controls::batch::Input::Hover { .. }) {
             return Err(Error::InvalidReference);
         }
         Session::project_with(self, |page| &mut page.session, |page| {
