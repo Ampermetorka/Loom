@@ -473,6 +473,11 @@ impl Scene {
         style.shown_tint(self.glass_tints)
     }
 
+    pub fn window_active(&self) -> Option<bool> {
+        let [_, _, active] = self.shown?.3?;
+        Some(active)
+    }
+
     pub fn allows_lenses(&self) -> bool {
         !self.reduced_transparency
     }

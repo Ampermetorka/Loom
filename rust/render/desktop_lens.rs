@@ -3,6 +3,10 @@ use super::{Affine, Batch, Canvas, Frame, GlassStyle, Painter, Step, stage};
 use crate::desktop::{glass, window};
 
 impl Painter<'_> {
+    pub(super) fn glass_is_active(&self) -> bool {
+        self.scene.window_active().unwrap_or_else(window::is_key_window)
+    }
+
     pub(super) fn lens_zoom(&self, batch: &Batch<'_>, canvas: Canvas) -> Option<f64> {
         let zoom = if (canvas.t.a - 1.).abs() < 1e-6 {
             1.
@@ -127,7 +131,7 @@ impl Painter<'_> {
             viewport,
             scale,
             zoom,
-            active: window::is_key_window(),
+            active: self.glass_is_active(),
             alpha,
             path: path.cloned(),
             union: None,
@@ -230,6 +234,14 @@ pub(super) mod tests {
         let dense = draw(&mut page, surface, screen, 6.);
         assert_eq!(dense.len(), 2);
         assert_eq!(glass::cached_lens_totals().1, 8);
+        surface.inactive = true;
+        let dimmed = draw(&mut page, surface, screen, 0.);
+        assert_eq!(dimmed.len(), 2);
+        assert!(dense.iter().zip(&dimmed).all(|(a, b)| !Rc::ptr_eq(a, b)));
+        surface.inactive = false;
+        let restored = draw(&mut page, surface, screen, 0.);
+        assert_eq!(restored.len(), 2);
+        assert!(dense.iter().zip(&restored).all(|(a, b)| Rc::ptr_eq(a, b)));
 
         glass::reset();
         assert_eq!(glass::cached_lens_totals(), (0, 0));
