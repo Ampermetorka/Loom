@@ -717,6 +717,9 @@ impl Parser {
             Err(failure) if self.return_chain_too_long => return Err(failure),
             Err(failure) => failure,
         };
+        if let Some(uses) = self.identifiers.as_mut() {
+            uses[saved_p..self.p].fill(IdentifierUse::Other);
+        }
         (self.p, self.depth) = (saved_p, saved_depth);
         self.warnings.truncate(warnings);
         let (action_body, action_failure) = match self.action_block() {
@@ -735,6 +738,9 @@ impl Parser {
                     .insert(name.clone(), ActionFunction { name, params, body: stmts, is_async: false, loc: l });
                 return Ok(());
             }
+        }
+        if let Some(uses) = self.identifiers.as_mut() {
+            uses[saved_p..self.p].fill(IdentifierUse::Other);
         }
         (self.p, self.depth) = (saved_p, saved_depth);
         self.warnings.truncate(warnings);
@@ -1230,11 +1236,7 @@ impl Parser {
             return Err(self.error("expected 'catch' after try block"));
         }
         self.next();
-        let mut error = None;
-        if let Some(n) = self.current_ident().map(str::to_owned) {
-            error = Some(n);
-            self.next();
-        }
+        let error = if self.current_ident().is_some() { Some(self.ident()?) } else { None };
         let catch_body = self.action_block()?;
         Ok(Stmt::TryCatch { body, error, catch_body, loc: l })
     }

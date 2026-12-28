@@ -294,6 +294,16 @@ mod tests {
     }
 
     #[test]
+    fn a_retried_parse_keeps_keywords_and_marks_catch_names() {
+        let src = "state animate = 0\nfunc bump() { let n = 2 animate { animate += n } }";
+        let text = Tree::parse(src).unwrap().rename("animate", "count").unwrap();
+        assert!(text.contains("animate { count += n }"));
+        let src = "state error = 0\non load() { try { await fetch() } catch error { emit(\"fail\",error) } }";
+        let text = Tree::parse(src).unwrap().rename("error", "failure").unwrap();
+        assert!(text.contains("catch failure"));
+    }
+
+    #[test]
     fn extracted_views_capture_only_the_referenced_names() {
         let src = r#"VStack { for item, i in ["💬"] key item { let gap = 2 Text("\(item)").padding(gap).id("t") } }"#;
         let tree = Tree::parse(src).unwrap();

@@ -225,15 +225,7 @@ impl<'a> Tree<'a> {
         let target = self.node(id)?;
         let range = target.range.clone();
         let indent = self.indent(range.start);
-        let nl = if self
-            .src
-            .split_once('\n')
-            .is_some_and(|(l, _)| l.ends_with('\r'))
-        {
-            "\r\n"
-        } else {
-            "\n"
-        };
+        let nl = self.line_ending();
         match action {
             "extract" => self.extract(&target, field("component")?, nl),
             "set" | "remove" => self.parameter(
@@ -247,19 +239,12 @@ impl<'a> Tree<'a> {
                 string_field(op, "modifier"),
             ),
             "addModifier" | "removeModifier" | "reorderModifier" => {
-                let mut bounds = Vec::new();
-                for m in target.modifiers {
-                    let i = self.find(m.loc.offset)?;
-                    if i < 2 || self.tokens[i - 1].kind != Kind::Symbol(".") {
-                        return Err("1:1: Unknown modifier position".into());
-                    }
-                    bounds.push(if action == "addModifier" {
-                        self.at(i - 1)
-                    } else {
-                        self.end(i - 2)
-                    });
-                }
-                bounds.push(range.end);
+                let bounds = if action == "addModifier" {
+                    self.modifier_ranges(&target)?.iter().map(|r| r.start)
+                        .chain(std::iter::once(range.end)).collect()
+                } else {
+                    self.modifier_bounds(&target)?
+                };
                 let mut items: Vec<String> = bounds
                     .windows(2)
                     .map(|pair| self.src[pair[0]..pair[1]].to_owned())
@@ -285,19 +270,7 @@ impl<'a> Tree<'a> {
                     };
                     items.insert(index, item);
                 }
-                let result = self.replace(bounds[0]..range.end, &items.concat());
-                let after = Tree::parse(&result)?;
-                let start = self.src[..range.start].encode_utf16().count() as u64;
-                let expected = range.end + result.len() - self.src.len();
-                if after
-                    .ast
-                    .spans
-                    .get(&start)
-                    .is_none_or(|&end| after.byte(end) != expected)
-                {
-                    return Err("1:1: Expected a modifier".into());
-                }
-                Ok(result)
+                self.joining(&items, &target, &bounds)
             }
             "replace" => {
                 let value = field("value")?;
@@ -331,7 +304,9 @@ impl<'a> Tree<'a> {
                     self.indent(self.at(start)),
                     indent,
                 );
-                Ok(self.replace(range, content.trim()))
+                let next = &self.src[range.end..self.line_range(range.end).end];
+                let inner = restore::separating(content.trim(), next, indent, nl);
+                Ok(self.replace(range, &inner))
             }
             "move" => {
                 let (pos, text) = if let Some(before) = string_field(op, "before") {
