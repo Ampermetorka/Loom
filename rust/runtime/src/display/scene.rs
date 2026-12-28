@@ -2368,8 +2368,10 @@ impl Traversal<'_> {
             None
         };
         if let Some(tilt) = tilt {
+            let mut light_moves = false;
             if let Self::Layout(page) = self && page.tilts.follow(e, &tilt, scope.stage, around(own), scope.transform()) {
                 into.wake = Some(into.wake.map_or(FRAME, |wake| wake.min(FRAME)));
+                light_moves = tilt.argument.is_some();
             }
             let unit = owned_effects.as_deref().or_else(|| self.effects.get(&e).map(Arc::as_ref))
                 .and_then(|fx| fx.anchor).map_or([0.5; 2], |a| a.unit(self.layout.tree.n(e).has(bit::RTL)));
@@ -2382,10 +2384,15 @@ impl Traversal<'_> {
                     .or_else(|| self.effects.get(&e).map(Arc::as_ref))
                     .and_then(|fx| fx.shader())
                     .is_some_and(|shader| shader.needs_argument(slot, value));
-                if needs_update {
+                if needs_update || light_moves {
                     let target = owned_effects.get_or_insert_with(|| Arc::clone(self.effects.get(&e).unwrap()));
                     if let Some(shader) = Arc::make_mut(target).extra.as_deref_mut().and_then(|ex| ex.shader.as_deref_mut()) {
-                        shader.set_argument(slot, value);
+                        if needs_update {
+                            shader.set_argument(slot, value);
+                        }
+                        // A light that is on its way draws a costly shader coarse, as
+                        // a moving one; the frame after it stops draws it sharp.
+                        shader.lit_moves = light_moves;
                     }
                 }
             }
