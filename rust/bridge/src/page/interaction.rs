@@ -172,7 +172,7 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
             modifiers: integer(mods)?,
             inverted,
         },
-        &[Input::Int(4), Input::Text(key)] if key.len() <= 128 => Control::Key(key),
+        &[Input::Int(4), Input::Text(key)] | &[Input::Int(4), Input::Text(key), Input::Bool(_)] if key.len() <= 128 => Control::Key(key),
         &[Input::Int(5), Input::Bool(forward)] => Control::Traverse { forward },
         &[Input::Int(6), x, y, threshold] => Control::MovePress {
             point: point(x, y)?,
@@ -257,15 +257,18 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 return answer;
             }
             let mut pointed = None;
-            let mut events = Vec::with_capacity(rows.len() + 1);
+            let mut events = Vec::with_capacity(rows.len() + 2);
             for &row in rows {
                 if let Some(&[Input::Int(20), x, y, Input::Bool(buttons)]) = list(row) {
                     pointed = point(x, y).map(|at| (at, buttons));
                     continue;
                 }
                 let event = control(row)?;
-                if matches!(event, Control::ClickPress { .. }) && modifiers & SHIFT != 0 {
+                if matches!(event, Control::ClickPress { .. } | Control::Key(_)) && modifiers & SHIFT != 0 {
                     events.push(TimedInput { time: surface.now, event: Control::HoldShift });
+                }
+                if let Some(&[Input::Int(4), _, Input::Bool(true)]) = list(row) {
+                    events.push(TimedInput { time: surface.now, event: Control::RepeatsKey });
                 }
                 events.push(TimedInput { time: surface.now, event });
             }
@@ -542,6 +545,47 @@ mod tests {
         };
         assert_eq!(press(0), 76.);
         assert_eq!(press(SHIFT), 450.);
+    }
+
+    #[test]
+    fn a_key_scrolls_the_page_with_its_shift_and_its_repeats() {
+        let list = |values: &[Input<'_>]| {
+            let mut bytes = vec![6];
+            bytes.extend((values.len() as u32).to_le_bytes());
+            for value in values {
+                match *value {
+                    Input::Int(n) => bytes.extend([&[3][..], &n.to_le_bytes()].concat()),
+                    Input::Bool(yes) => bytes.push(1 + u8::from(yes)),
+                    Input::Text(text) => bytes.extend([&[5][..], &(text.len() as u32).to_le_bytes(), text.as_bytes()].concat()),
+                    _ => unreachable!(),
+                }
+            }
+            bytes
+        };
+        let id = open("ScrollView { Rect().frame(width: 200, height: 1000) }.fillWidth().fillHeight()");
+        let press = |key: &[Input<'_>], modifiers: u32, reduces: i64| {
+            let surface = [200, 100, 0, 1, 1, reduces, 1, 1].map(Input::Int);
+            let mut packet = b"LPI1\x06\x04\0\0\0".to_vec();
+            packet.extend(list(&surface));
+            packet.extend(list(&[]));
+            packet.extend(list(&[Input::Int(0), Input::Int(0), Input::Int(modifiers.into())]));
+            packet.extend(b"\x06\x01\0\0\0");
+            packet.extend(list(&[&[Input::Int(4)], key].concat()));
+            let answer = dispatch(id, Some(&packet));
+            assert_eq!(answer.state, crate::DONE);
+            let is_used = find::<Vec<u8>>(answer.id).unwrap()[4] == 1;
+            assert!(crate::free(answer.id));
+            (is_used, crate::with_page_snapshot(id, |s| s.layout.layout.offset(s.layout.root()).y).unwrap())
+        };
+        let space = Input::Text("space");
+        let (held, reduces) = (Input::Bool(true), 4);
+        assert_eq!(press(&[space, held], 0, 0), (true, 76.));
+        assert_eq!(press(&[space, held], 0, 0), (true, 152.));
+        assert_eq!(press(&[space, held], SHIFT, 0), (true, 76.));
+        assert_eq!(press(&[space], 0, 0), (true, 76.));
+        assert_eq!(press(&[space, Input::Bool(false)], 0, reduces), (true, 228.));
+        assert_eq!(press(&[Input::Text("left")], 0, 0), (false, 228.));
+        assert!(crate::free(id));
     }
 
     #[test]

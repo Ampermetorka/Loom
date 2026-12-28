@@ -2348,6 +2348,13 @@ impl<'doc> Page<'doc> {
                     scene.map_or(0., |s| s.segment_offset(&self.layout, element))
                 });
             }
+            if inputs.iter().any(|input| matches!(input.event, crate::controls::batch::Input::Key(_))) {
+                let Size { width, height } = surface.viewport;
+                interaction.controls.keys_scroll = crate::controls::batch::KeysScroll {
+                    middle: Point { x: width / 2., y: height / 2. },
+                    first: self.layout.first_shown_scroll(),
+                };
+            }
             let before = self.session.revision();
             let bars = interaction.controls.bars;
             let changed = self.session.project(|session| {
@@ -2428,6 +2435,11 @@ impl<'doc> Page<'doc> {
                             self.layout.track_row(gesture, session, host, busy, surface.reduces_motion)?;
                         changed |= moved;
                         chosen.extend(choice.map(Change::RevealOption));
+                    }
+                    if let Change::ScrollByKey { instance, step, glides } = change {
+                        let e = self.layout.element(instance as usize).ok_or(Error::InvalidReference)?;
+                        self.layout.scroll_by_key(session, e, step, glides);
+                        changed = true;
                     }
                     if let Change::Scroll { instance, .. } = change {
                         let e = self

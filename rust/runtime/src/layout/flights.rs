@@ -1,6 +1,6 @@
 use super::box_model::Size;
 use super::page::{PageLayout, TextHost};
-use super::request::{Aim, ScrollRequest};
+use super::request::{Aim, Anchor, ScrollRequest};
 use super::style::flag;
 use super::tree::{EMPTY_REVEAL, Kind, NIL};
 use super::window::{built_row, furthest, position, split};
@@ -130,6 +130,36 @@ impl PageLayout {
         let id = self.identity(scroll);
         self.cancel_scroll(scroll);
         self.flights.pending.push((request, Some(id)));
+    }
+
+    pub(crate) fn first_shown_scroll(&mut self) -> Option<u32> {
+        let found = (0..self.elements.len()).find_map(|at| {
+            let e = self.element(at)?;
+            let tree = &self.layout.tree;
+            let scrolls = tree.n(e).kind == Kind::Scroll && furthest(tree, e) > 0.;
+            (scrolls && !self.is_out_of_sight(e)).then_some(e)
+        })?;
+        self.instance(found)
+    }
+
+    pub(crate) fn scroll_by_key(&mut self, session: &Session<'_>, scroll: u32, step: f64, glides: bool) {
+        let tree = &self.layout.tree;
+        let (from, end) = (position(tree, scroll), furthest(tree, scroll));
+        let to = clamped(self.scroll_goal(scroll).unwrap_or(from) + step, end);
+        if !glides {
+            self.cancel_scroll(scroll);
+            self.scroll_by(scroll, to - from);
+            return;
+        }
+        let aim = if step == -f64::MAX {
+            Aim::Anchor(Anchor::Start, 0.)
+        } else if step == f64::MAX {
+            Aim::Anchor(Anchor::End, 0.)
+        } else {
+            Aim::Offset(to)
+        };
+        let id = self.id(session, scroll);
+        self.glide(scroll, ScrollRequest { id, aim, animated: true });
     }
 
     pub fn cancel_scroll(&mut self, scroll: u32) {
