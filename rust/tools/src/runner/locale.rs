@@ -12,7 +12,7 @@ use loom_runtime::{
     session::Input,
     values::{Error, Result, Values},
 };
-use numbers::{Decimal, NumberSeparators};
+use numbers::{Decimal, FullDuration, NumberSeparators};
 use std::{
     env,
     sync::{Arc, OnceLock},
@@ -38,6 +38,7 @@ const UNITS: u8 = Builtin::FormatUnits as u8;
 const COMPACT: u8 = Builtin::FormatCompactNumber as u8;
 const PATTERN: u8 = Builtin::FormatDatePattern as u8;
 const OKLCH: u8 = Builtin::Oklch as u8;
+const MAX_DURATION_SECONDS: f64 = 253_402_300_799.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum English {
@@ -108,6 +109,7 @@ pub(super) struct Formats {
     document_numbers: Option<NumberSeparators>,
     system_numbers: Option<NumberSeparators>,
     short_time: Option<ShortTime>,
+    full_duration: Option<FullDuration>,
     clock: Option<English>,
     zone: Result<Zone>,
     local: Result<Zone>,
@@ -122,12 +124,13 @@ impl Formats {
     pub(super) fn system() -> &'static Arc<Self> {
         static SYSTEM: OnceLock<Arc<Formats>> = OnceLock::new();
         SYSTEM.get_or_init(|| {
-            let (english, document_numbers, short_time) =
+            let (english, document_numbers, short_time, full_duration) =
                 chosen_locale("LOOM_LOCALE", "LC_TIME", |name| {
                     (
                         English::named(name),
                         NumberSeparators::named(name),
                         ShortTime::named(name),
+                        FullDuration::named(name),
                     )
                 });
             Arc::new(Self {
@@ -135,6 +138,7 @@ impl Formats {
                 document_numbers,
                 system_numbers: chosen_locale("LOOM_LOCALE", "LC_NUMERIC", NumberSeparators::named),
                 short_time,
+                full_duration,
                 clock: chosen_locale("LOOM_CLOCK_LOCALE", "LC_TIME", English::named),
                 zone: Zone::chosen(&["LOOM_TIMEZONE", "TZ"]),
                 local: Zone::chosen(&["TZ"]),
@@ -212,14 +216,18 @@ impl Formats {
                     Input::Text(&numbers::file_size(count, exponent)),
                 ]);
             }
-            DURATION => {
+            DURATION => Some(if text(1)? == Some("full") {
+                let seconds = double(0)?;
+                if !(0.0..=MAX_DURATION_SECONDS).contains(&seconds) {
+                    return batch.push(&[Input::Null]);
+                }
+                self.full_duration
+                    .map_or_else(refused, Ok)?
+                    .write(seconds as i64)
+            } else {
                 english(usize::MAX)?;
-                Some(if text(1)? == Some("full") {
-                    numbers::full_duration(double(0)?)
-                } else {
-                    numbers::short_duration(double(0)?)
-                })
-            }
+                numbers::short_duration(double(0)?)
+            }),
             DATE => {
                 let english = english(2)?;
                 let option = argument(1);
@@ -326,7 +334,7 @@ impl FactHost for Formats {
 
 #[cfg(test)]
 mod tests {
-    use super::{Decimal, NumberSeparators, ShortTime};
+    use super::{Decimal, FullDuration, NumberSeparators, ShortTime};
 
     #[test]
     fn russian_integer_grouping_uses_a_nonbreaking_space() {
@@ -373,5 +381,25 @@ mod tests {
         }
         let english = ShortTime::named("en_US").unwrap();
         assert_eq!(english.write(9, 5).unwrap(), "9:05\u{202f}AM");
+    }
+
+    #[test]
+    fn full_duration_matches_russian_word_forms_and_separators() {
+        let russian = FullDuration::named("ru_RU").unwrap();
+        for (seconds, expected) in [
+            (0, "0 секунд"),
+            (12, "12 секунд"),
+            (21, "21 секунда"),
+            (22, "22 секунды"),
+            (61, "1 минута 1 секунда"),
+            (3_661, "1 час, 1 минута, 1 секунда"),
+            (3_600_001, "1\u{a0}000 часов 1 секунда"),
+        ] {
+            assert_eq!(russian.write(seconds), expected);
+        }
+        assert_eq!(
+            FullDuration::named("en_US").unwrap().write(61),
+            "1 minute, 1 second"
+        );
     }
 }

@@ -48,13 +48,14 @@ impl NumberSeparators {
         decimal: ".",
         grouping: ",",
     };
+    const RUSSIAN: Self = Self {
+        decimal: ",",
+        grouping: "\u{a0}",
+    };
 
     pub(super) fn named(name: &str) -> Option<Self> {
         if russian_locale(name) {
-            Some(Self {
-                decimal: ",",
-                grouping: "\u{a0}",
-            })
+            Some(Self::RUSSIAN)
         } else {
             English::named(name).map(|_| Self::ENGLISH)
         }
@@ -229,14 +230,56 @@ pub(super) fn short_duration(seconds: f64) -> String {
     parts.join(" ")
 }
 
-pub(super) fn full_duration(seconds: f64) -> String {
-    let mut rest = seconds as i64;
-    let mut parts = Vec::new();
-    for (length, unit) in [(3_600, "hour"), (60, "minute"), (1, "second")] {
-        if rest >= length || length == 1 && parts.is_empty() {
-            parts.push(plural(rest / length, unit));
+#[derive(Clone, Copy)]
+pub(super) enum FullDuration {
+    English,
+    Russian,
+}
+
+impl FullDuration {
+    pub(super) fn named(name: &str) -> Option<Self> {
+        if russian_locale(name) {
+            Some(Self::Russian)
+        } else {
+            English::named(name).map(|_| Self::English)
         }
-        rest %= length;
     }
-    parts.join(", ")
+
+    pub(super) fn write(self, seconds: i64) -> String {
+        let mut rest = seconds;
+        let mut parts = Vec::new();
+        for (length, english, russian) in [
+            (3_600, "hour", ["час", "часа", "часов"]),
+            (60, "minute", ["минута", "минуты", "минут"]),
+            (1, "second", ["секунда", "секунды", "секунд"]),
+        ] {
+            if rest >= length || length == 1 && parts.is_empty() {
+                let count = rest / length;
+                parts.push(match self {
+                    Self::English => plural(count, english),
+                    Self::Russian => {
+                        let form = match (count % 100, count % 10) {
+                            (11..=14, _) => 2,
+                            (_, 1) => 0,
+                            (_, 2..=4) => 1,
+                            _ => 2,
+                        };
+                        let number = Decimal::from(count).write_separated(
+                            0,
+                            0,
+                            "",
+                            "",
+                            NumberSeparators::RUSSIAN,
+                        );
+                        format!("{number} {}", russian[form])
+                    }
+                });
+            }
+            rest %= length;
+        }
+        parts.join(match (self, parts.len()) {
+            (Self::Russian, 2) => " ",
+            _ => ", ",
+        })
+    }
 }
