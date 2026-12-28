@@ -2194,13 +2194,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 if view.rustNativeBlocker == nil, !placeMediaSlots() { view.rustNativeBlocker = "native.mediaFrame" }
                 if view.rustNativeBlocker != nil { view.wakeSwiftLayout() }
             }
-            if isLive, view.rustDeferredLayout, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
-            if isLive, view.rustDeferredLayout {
-                if hasUpperPlane { raisePlane() }
-                else if view.raisedView != nil { view.syncRaisedView(animation: 0) }
-                if view.runtime.dropTargets { view.syncDropShield() }
-            }
-            if isLive, view.rustDeferredLayout, needsSwiftPins { view.wakeSwiftLayout() }
+            let deferred = isLive && view.rustDeferredLayout
+            if deferred, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
+            if isLive, hasUpperPlane { raisePlane() }
+            else if deferred, view.raisedView != nil { view.syncRaisedView(animation: 0) }
+            if deferred, view.runtime.dropTargets { view.syncDropShield() }
+            if deferred, needsSwiftPins { view.wakeSwiftLayout() }
             if pinsChanged { pinsChanged = false; view.plugin(LoomRowPins.self)?.place() }
             if isLive, view.rustDeferredLayout, view.hasTooltips, !view.isLiveResizing { view.syncTooltips() }
             if let page, let physics = view.plugins.first(where: { $0 is LoomPage2D }) as? LoomPage2D, physics.usesPageScene,

@@ -21,8 +21,9 @@ final class RustPageChangeTests: XCTestCase {
     override func invokeTest() { withRustUI { super.invokeTest() } }
 
     private var windows: [NSWindow] = []
-    private func makeHostedView(_ source: String, state: [String: Value], size: CGSize, native: LoomUIContext? = nil, images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil) throws -> (LoomView, NSWindow) {
+    private func makeHostedView(_ source: String, state: [String: Value], size: CGSize, configure: (LoomView) -> Void = { _ in }, native: LoomUIContext? = nil, images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil) throws -> (LoomView, NSWindow) {
         let view = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: state, frame: CGRect(origin: .zero, size: size), native: native, images: images, media: media, layers: layers, trust: .app, rendersInitially: false)
+        configure(view)
         let window = makeWindow(view); window.orderFrontRegardless(); windows.append(window)
         view.updateNow(); flush(view)
         return (view, window)
@@ -1774,6 +1775,24 @@ final class RustPageChangeTests: XCTestCase {
         return count
     }
 
+    func testRaisedGridHeaderStaysAboveNativeMediaDuringSwiftLayout() throws {
+        var reference: [Data] = []
+        try inBothDisplays { rust in
+            let scene = EmptyControl(layerBacked: true); scene.view.layer?.backgroundColor = NSColor.white.cgColor
+            let (view, _) = try makeHostedView(Self.fixture("rust-raised-grid"), state: [:], size: CGSize(width: 400, height: 520), configure: {
+                $0.animatesEnteringListMoves = true; $0.aboveNativesInScrolls = true; $0.setScrollInsets(top: 56, bottom: 0)
+            }, media: { _, _ in scene })
+            XCTAssertFalse(view.rustDeferredLayout)
+            let scroll = try XCTUnwrap(view.firstScroll())
+            for (i, offset) in [0, 60, 200, scroll.maxScrollOffset].enumerated() {
+                scrollAndFlush(view, scroll, to: offset)
+                let header = try LoomUITests.picture(of: XCTUnwrap(view.layer), CGRect(x: 0, y: 0, width: 384, height: 200), scale: 1)
+                if rust { XCTAssertEqual(header, reference[i], "offset \(offset)") } else { reference.append(header) }
+            }
+            XCTAssertEqual(view.rustPage?.isLive == true, rust)
+        }
+    }
+
     private func checkSameAsSwift(_ source: String, state: [String: Value] = [:], size: CGSize = CGSize(width: 240, height: 160), theme: LoomTheme = .light,
                                   _ steps: [(name: String, marks: Bool?, body: (LoomView) throws -> Void)]) throws {
         var pictures: [[NSBitmapImageRep]] = []
@@ -2748,14 +2767,7 @@ final class RustPageChangeTests: XCTestCase {
 
     func testHorizontalSwipeAndPagerStayOnTheRustPage() throws {
         let trial = LoomSwiftTrial.enabled; LoomSwiftTrial.enabled = true; defer { LoomSwiftTrial.enabled = trial }
-        let src = """
-        VStack(spacing: 0) {
-            Segments(titles: ["Alpha One", "Beta Two", "Gamma Three", "Delta Four", "Epsilon Five"], selected: 0).frame(width: 140, height: 34)
-            ScrollView(.horizontal) { HStack(spacing: 0) { Rect().frame(width: 400, height: 40) } }.frame(width: 140, height: 40)
-            Rect().frame(width: 140, height: 40).reveal(trailing: [["id": "del", "title": "Del", "color": "#ff0000"]]) { }
-            Rect().frame(width: 140, height: 40)
-        }
-        """
+        let src = try Self.fixture("rust-horizontal-swipe")
         let (view, w1) = try openPage(src, size: CGSize(width: 140, height: 154)); defer { w1.close() }
         let owns = { (x: CGFloat, y: CGFloat) in view.ownsHorizontalSwipe(atWindowPoint: view.convert(CGPoint(x: x, y: y), to: nil), edgeZone: { _ in 20 }) }
         XCTAssertTrue(owns(70, 17))
@@ -2773,21 +2785,7 @@ final class RustPageChangeTests: XCTestCase {
 
     func testAccessibilityHitTestSegmentFramesAndMenusStayOnTheRustPage() throws {
         let trial = LoomSwiftTrial.enabled; LoomSwiftTrial.enabled = true; defer { LoomSwiftTrial.enabled = trial }
-        let src = """
-        state selected = 0
-        state picked = -2
-        state mx = -1.0
-        state hide = false
-        ScrollView {
-            VStack(spacing: 8, alignment: .leading) {
-                Button("Open") {}.frame(width: 120, height: 32).onMenu { picked = -1; mx = x }
-                HStack(spacing: 0) {
-                    Segments(titles: [["id": "a", "title": "One"], ["id": "b", "title": "Two"]], selected: selected, overlapping: true)
-                        .onChange { selected = newValue }.onMenu { picked = segment }.hidden(hide)
-                }.accessibility("Filter", role: "tabGroup")
-            }
-        }
-        """
+        let src = try Self.fixture("rust-segment-menus")
         let view = LoomView(document: try LoomCompiler.compile(src), theme: .light, frame: CGRect(x: 0, y: 0, width: 320, height: 140), trust: .app)
         let window = makeWindow(view); window.orderFrontRegardless(); view.updateNow(); flush(view); defer { window.close() }
         XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertTrue(view.rustDeferredLayout)
