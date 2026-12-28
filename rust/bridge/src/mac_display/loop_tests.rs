@@ -374,6 +374,15 @@ fn direct_vector_pixels_sample_each_stroke_of_a_raster_group() {
     assert!(crate::free(page));
 }
 
+fn native_progress_page(document: &[u8]) -> u64 {
+    if cfg!(target_vendor = "apple") {
+        return crate::page::host::tests::hosted_document(document, 1);
+    }
+    let page = motion_tests::hosted(crate::page::host::tests::deferred_document(document, 1));
+    later(page, 0.);
+    page
+}
+
 #[test]
 fn media_progress_keeps_its_turn_while_the_stroke_retargets() {
     let document = motion_tests::test_document(r##"
@@ -381,7 +390,7 @@ fn media_progress_keeps_its_turn_while_the_stroke_retargets() {
         RadialProgress("fetching", progress: later ? 0.73 : 0.27)
             .background("#00000099").color(.white).frame(width: 40, height: 40)
     "##);
-    let page = motion_tests::hosted(crate::page::host::tests::hosted_document(&document, 1));
+    let page = native_progress_page(&document);
     let display = super::open_with_controls(true).id;
     let layers = || {
         let handle = crate::find::<Mutex<Presenter>>(display).unwrap();
@@ -427,7 +436,7 @@ fn gallery_progress_grows_without_turning_and_reverse_progress_moves_the_start()
             RadialProgress("impossible", progress: 0.6, clockwise: false).frame(width: 20, height: 20)
         }
     "#);
-    let page = motion_tests::hosted(crate::page::host::tests::hosted_document(&document, 1));
+    let page = native_progress_page(&document);
     let display = super::open_with_controls(true).id;
     assert_eq!(present(display, page, 2., 0, accept), Some(1));
     let tracks = playing(display);
