@@ -158,6 +158,16 @@ struct Interaction {
     typing: Option<crate::controls::typing::Typing>,
 }
 
+fn typing_lines(session: &Session<'_>, props: &[crate::session::EvaluatedProperty]) -> Option<i64> {
+    use crate::controls::field_label::{LINE_LIMIT, SECURE};
+    let values = session.values();
+    if props.iter().any(|p| p.key == SECURE && p.action.is_none() && values.truth(p.value).unwrap_or(true)) {
+        return None;
+    }
+    let limit = props.iter().find(|p| p.key == LINE_LIMIT && p.action.is_none());
+    Some(limit.and_then(|p| values.integer(p.value)).unwrap_or(1))
+}
+
 impl Drop for Page<'_> {
     fn drop(&mut self) {
         if self.session.has_lazy_rows() {
@@ -2408,16 +2418,11 @@ impl<'doc> Page<'doc> {
         let node = &self.session.instances()[instance as usize];
         let identity = node.identity;
         let props = node.properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
-        if props.iter().any(|p| p.key == 63 && p.action.is_none() && self.session.values().truth(p.value).unwrap_or(true)) {
+        let Some(lines) = typing_lines(&self.session, props) else {
             return Ok(Default::default());
-        }
+        };
         let binding = props.iter().find(|p| p.key == 37).and_then(|p| p.binding);
         let changes = props.iter().any(|p| p.key == 36 && p.action.is_some());
-        let lines = props
-            .iter()
-            .find(|p| p.key == 27 && p.action.is_none())
-            .and_then(|p| self.session.values().integer(p.value))
-            .unwrap_or(1);
         let text = self.layout.content(&self.session, instance)?.0;
         let typing = match &mut interaction.typing {
             Some(typing) if typing.identity == identity => {
@@ -2490,6 +2495,7 @@ impl<'doc> Page<'doc> {
             }
             let before = self.session.revision();
             let bars = interaction.controls.bars;
+            let previous_focus = interaction.controls.focus;
             let changed = self.session.project(|session| {
                 interaction.view.reduces_motion = surface.reduces_motion;
                 interaction.controls.reduces_motion = surface.reduces_motion;
@@ -2634,12 +2640,29 @@ impl<'doc> Page<'doc> {
                 }
                 Ok(changed || redraws)
             })?;
-            let field = interaction.controls.pending_field.take().and_then(|index| {
-                match inputs[index].event {
-                    crate::controls::batch::Input::Field(update) => Some(update),
-                    _ => None,
-                }
-            });
+            use crate::controls::{batch::Input, field_display::FieldUpdate};
+            let pending = interaction.controls.pending_field.take().map(|index| inputs[index].event);
+            let selected;
+            let field = if let Some(Input::Field(update)) = pending {
+                Some(update)
+            } else if let Some(Input::Traverse { .. }) = pending
+                && let Some(from) = previous_focus
+                && let Some(instance) = interaction.controls.focus
+                && let Some(typing) = &mut interaction.typing
+                && typing.can_select_on_tab(self.layout.active_field(from))
+                && let Some(node) = self.session.instances().get(instance as usize)
+                && node.kind == Kind::TextField as u8
+                && !access::is_secret(&self.session, instance)?
+                && let Some(props) = node.properties.slice(self.session.properties())
+                && let Some(lines) = typing_lines(&self.session, props)
+            {
+                let text = self.layout.content(&self.session, instance)?.0;
+                typing.tab_to(node.identity, &text, lines > 1);
+                selected = typing.editor.edit.for_display();
+                Some(FieldUpdate { identity: node.identity, edit: &selected, key_window: true })
+            } else {
+                None
+            };
             if changed || field.is_some() {
                 let captured = interaction
                     .controls

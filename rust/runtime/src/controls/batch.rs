@@ -1580,12 +1580,15 @@ impl Controls {
                         Request::Ignore => (),
                     }
                 }
-                Input::Traverse { forward } => self.set_focus(FocusOrder::step(
-                    scene.focus_order,
-                    scene.focus_left_out,
-                    self.focus,
-                    forward,
-                )),
+                Input::Traverse { forward } => {
+                    let next = FocusOrder::step(scene.focus_order, scene.focus_left_out, self.focus, forward);
+                    self.set_focus(next);
+                    if let Some(target) = next.and_then(|id| scene.targets.get(id as usize))
+                        && target.control.kind == Kind::Field
+                    {
+                        self.pending_field.get_or_insert(position);
+                    }
+                }
                 Input::Key(key) => {
                     let focused = self.focus.and_then(|at| Some((at, *scene.targets.get(at as usize)?)));
                     match focused {
