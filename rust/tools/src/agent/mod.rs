@@ -1049,8 +1049,24 @@ impl Host {
                 let file = self.file(args)?.to_owned();
                 let id = required(args, "screen")?;
                 let error = self.use_screen_components().err();
-                task::tool_with_components(id, &file, &self.config.env, args, error)
-                    .map(Value::Record)
+                let (mut result, accepted) =
+                    task::tool_with_source(id, &file, &self.config.env, args, error)?;
+                if let Some((original, best)) = accepted
+                    && !matches!(args.field("dry_run"), Value::Bool(true))
+                {
+                    if self.source(id).ok().as_deref() != Some(original.as_str()) {
+                        return Err("Screen changed during task".into());
+                    }
+                    self.install(id, &best, required(args, "goal")?)?;
+                    let diff = result
+                        .get("diff")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    result = result.merging(&self.applied(id, &diff));
+                    result.set("installed", Value::Bool(true));
+                }
+                Ok(Value::Record(result))
             }
             "loom_budget" | "loom_query" | "loom_tree" | "loom_why" => self.inspect(name, args),
             _ => {

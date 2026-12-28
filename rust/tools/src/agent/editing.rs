@@ -107,7 +107,7 @@ impl Host {
     }
 
     /// The report of a change that went in: where the history stands and the diff.
-    fn applied(&self, id: &str, diff: &str) -> Record {
+    pub(super) fn applied(&self, id: &str, diff: &str) -> Record {
         let mut out = self
             .store()
             .history(id)
@@ -158,7 +158,7 @@ impl Host {
     }
 
     /// `writeScreen(id:source:request:)`: the override file, then the next version of the history.
-    fn install(&self, id: &str, source: &str, request: &str) -> Result<()> {
+    pub(super) fn install(&self, id: &str, source: &str, request: &str) -> Result<()> {
         if !is_valid_screen_id(id) {
             return Err("bad screen id".into());
         }

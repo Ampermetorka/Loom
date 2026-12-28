@@ -1544,3 +1544,86 @@ fn goto_restores_an_element_or_a_property_of_a_version() {
         "Missing version"
     );
 }
+
+const TASK_ROWS: &str = "VStack(spacing: 7) {\n    Rect().width(40).height(20).id(\"a\")\n    Rect().width(40).height(20)\n}\n";
+const TASK_LIMITS: &str = r#"{"cpuMs":1e9,"firstFrameMs":1e9,"frameMs":1e9,"hitches":1000,"memoryMB":1e9,"prepareMs":1e9}"#;
+
+#[test]
+fn task_installs_winning_fix_unless_dry_run() {
+    for (suffix, args) in [
+        ("omitted", r#"{"screen":"shop.spacing","goal":"spacing","budget":3}"#),
+        ("false", r#"{"screen":"shop.spacing","goal":"spacing","budget":3,"dry_run":false}"#),
+    ] {
+        let repo = Repo::new(&format!("task-install-{suffix}"));
+        let screens = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+        fs::write(screens.join("shop.spacing.loom"), TASK_ROWS).unwrap();
+        fs::write(screens.join("shop.spacing.budget.json"), TASK_LIMITS).unwrap();
+        let answer = repo.tool("task", args);
+        assert_eq!(answer.string("stop"), Some("success"), "{suffix}: {answer:?}");
+        assert_eq!(answer.field("installed"), &Value::Bool(true), "{suffix}: {answer:?}");
+        assert_eq!(answer.integer("version"), Some(1), "{suffix}: {answer:?}");
+        assert_eq!(answer.integer("versions"), Some(2), "{suffix}: {answer:?}");
+        assert_eq!(answer.field("canUndo"), &Value::Bool(true), "{suffix}: {answer:?}");
+        assert!(
+            answer.string("diff").unwrap().contains("+VStack(spacing: 6) {"),
+            "{suffix}: {answer:?}"
+        );
+        let installed = written(&repo, "shop.spacing").unwrap();
+        assert!(installed.contains("VStack(spacing: 6) {"), "{suffix}: {installed}");
+        let history = repo.tool("history", r#"{"id":"shop.spacing"}"#);
+        assert_eq!(history.integer("current"), Some(1), "{suffix}: {history:?}");
+        let versions = history.field("versions").as_list().unwrap();
+        assert_eq!(versions.len(), 2, "{suffix}: {history:?}");
+        assert_eq!(versions[1].string("request"), Some("spacing"), "{suffix}: {history:?}");
+    }
+}
+
+#[test]
+fn task_dry_run_leaves_screen_untouched() {
+    let repo = Repo::new("task-dry-run");
+    let screens = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+    fs::write(screens.join("shop.spacing.loom"), TASK_ROWS).unwrap();
+    fs::write(screens.join("shop.spacing.budget.json"), TASK_LIMITS).unwrap();
+    let args = r#"{"screen":"shop.spacing","goal":"spacing","budget":3,"dry_run":true}"#;
+    let answer = repo.tool("task", args);
+    assert_eq!(answer.string("stop"), Some("success"), "{answer:?}");
+    assert_eq!(answer.field("installed"), &Value::Bool(false), "{answer:?}");
+    assert!(answer.string("diff").unwrap().contains("+VStack(spacing: 6) {"), "{answer:?}");
+    assert!(!answer.contains("version"), "{answer:?}");
+    assert_eq!(written(&repo, "shop.spacing"), None);
+    assert!(!repo.0.join("overrides/shop.spacing.loom.history").exists());
+}
+
+#[test]
+fn task_satisfied_does_not_install() {
+    let repo = Repo::new("task-satisfied");
+    let screens = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+    let satisfied = TASK_ROWS.replace("spacing: 7", "spacing: 6");
+    fs::write(screens.join("shop.spacing.loom"), &satisfied).unwrap();
+    fs::write(screens.join("shop.spacing.budget.json"), TASK_LIMITS).unwrap();
+    let answer = repo.tool(
+        "task",
+        r#"{"screen":"shop.spacing","goal":"spacing","budget":3}"#,
+    );
+    assert_eq!(answer.string("stop"), Some("satisfied"), "{answer:?}");
+    assert_eq!(answer.field("installed"), &Value::Bool(false), "{answer:?}");
+    assert!(!answer.contains("version"), "{answer:?}");
+    assert_eq!(written(&repo, "shop.spacing"), None);
+}
+
+#[test]
+fn task_installs_winning_fix_on_utf8_bom_screen() {
+    let repo = Repo::new("task-install-utf8-bom");
+    let screens = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+    fs::write(screens.join("shop.spacing.loom"), format!("\u{feff}{TASK_ROWS}")).unwrap();
+    fs::write(screens.join("shop.spacing.budget.json"), TASK_LIMITS).unwrap();
+    let answer = repo.tool(
+        "task",
+        r#"{"screen":"shop.spacing","goal":"spacing","budget":3}"#,
+    );
+    assert_eq!(answer.string("stop"), Some("success"), "{answer:?}");
+    assert_eq!(answer.field("installed"), &Value::Bool(true), "{answer:?}");
+    assert_eq!(answer.integer("version"), Some(1), "{answer:?}");
+    let installed = written(&repo, "shop.spacing").unwrap();
+    assert!(installed.contains("VStack(spacing: 6) {"), "{installed}");
+}
