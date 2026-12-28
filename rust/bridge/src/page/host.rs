@@ -565,7 +565,11 @@ pub(crate) fn answer(request: u64, bytes: Option<&[u8]>) -> bool {
 }
 
 pub(crate) fn append_element(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
-    append_rows(page, instance, None, None, false, false, bytes)
+    append_rows(page, instance, None, None, false, Rows::Element, bytes)
+}
+
+pub(super) fn append_press(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
+    append_rows(page, instance, None, None, false, Rows::Press, bytes)
 }
 
 pub(crate) fn append_text_measure(
@@ -657,7 +661,7 @@ pub(crate) fn shown_element_into(
     let letters = page.layout.letters(page.layout.element(instance as usize)?)?;
     let color = if copy == 0 { None } else { Some(&*letters.color.as_ref()?.0) };
     bytes.clear();
-    append_rows(page.session, instance, Some((&letters.text, color)), None, turned(page, instance), false, bytes)
+    append_rows(page.session, instance, Some((&letters.text, color)), None, turned(page, instance), Rows::Element, bytes)
 }
 
 fn turned(page: &Snapshot<'_, '_>, instance: u32) -> bool {
@@ -689,7 +693,7 @@ fn drawn_on_parent(key: u16) -> bool {
 pub(crate) fn element_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
     let moved = content_override(page, instance);
     bytes.clear();
-    append_rows(page.session, instance, None, moved, turned(page, instance), false, bytes)
+    append_rows(page.session, instance, None, moved, turned(page, instance), Rows::Element, bytes)
 }
 
 pub(crate) fn metal_fill(page: &Session<'_>, spec: Value, arguments: &[[f32; 4]]) -> Option<Vec<u8>> {
@@ -704,9 +708,11 @@ pub(crate) fn metal_fill(page: &Session<'_>, spec: Value, arguments: &[[f32; 4]]
 pub(crate) fn counter_text(page: &Snapshot<'_, '_>, instance: u32, text: &str, phase: Option<f64>) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     let indent = phase.map(|x| (216, Value::Double(x)));
-    append_rows(page.session, instance, Some((text, None)), indent, false, true, &mut bytes)?;
+    append_rows(page.session, instance, Some((text, None)), indent, false, Rows::Counter, &mut bytes)?;
     Some(bytes)
 }
+
+enum Rows { Element, Press, Counter }
 
 fn append_rows(
     page: &Session<'_>,
@@ -714,9 +720,10 @@ fn append_rows(
     letters: Option<(&str, Option<&str>)>,
     moved: Option<(u16, Value)>,
     turned: bool,
-    counter: bool,
+    rows: Rows,
     bytes: &mut Vec<u8>,
 ) -> Option<()> {
+    let counter = matches!(rows, Rows::Counter);
     let replaced = |key: u16| {
         letters.is_some_and(|(_, color)| OWN_TEXT.contains(&key) || key == INK_KEY && color.is_some())
     };
@@ -785,7 +792,7 @@ fn append_rows(
                 w.0[count_pos..count_pos + 4].copy_from_slice(&count.to_le_bytes());
             } else {
                 for p in slice {
-                    if p.action.is_none() && is_inherited(p.key) {
+                    if p.action.is_none() && (is_inherited(p.key) || matches!(rows, Rows::Press) && p.key == 48) {
                         if count == 0 {
                             w.byte(item.kind)?;
                             count_pos = w.0.len();

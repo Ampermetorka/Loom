@@ -299,11 +299,11 @@ final class LoomRustSession: LoomPageSession {
         if let rowMotion { command.append(.double(rowMotion)); self.rowMotion = nil }
         return accept(command) != nil
     }
-    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, pageRipples: Bool = false) -> (changed: Bool, focus: Bool, cursor: String, hold: Double)? {
-        var result: (changed: Bool, focus: Bool, cursor: String, hold: Double)?
-        _ = accept([.string(pageRipples ? "pointerWithRipples" : "pointer"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer), .double(threshold), .double(age)]) {
+    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, pageRipples: Bool = false, external: Bool = false) -> (changed: Bool, focus: Bool, cursor: String, hold: Double, glass: LoomRustReader)? {
+        var result: (changed: Bool, focus: Bool, cursor: String, hold: Double, glass: LoomRustReader)?
+        _ = accept([.string(pageRipples ? "pointerWithRipples" : "pointer"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer), .double(threshold), .double(age), .bool(external)]) {
             if let changed = $0.byte(), let focus = $0.byte(), let cursor = $0.text(), let hold = $0.double() {
-                result = (changed != 0, focus != 0, cursor, hold)
+                result = (changed != 0, focus != 0, cursor, hold, $0)
             }
         }
         if result?.changed == true { dirty = true }
@@ -2354,10 +2354,32 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         guard isLive, view.rustDeferredLayout || view.rustPress, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
         flushPendingSync(); settleSlide()
         let point = view.projectedPoint(fromView: p)
-        guard let result = session.pointer([.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: frameTime, threshold: view.dragThreshold, age: age, pageRipples: kind == 0 && view.rustOnly) else { return nil }
+        guard let result = session.pointer(kind == 7 ? [.int(kind)] : [.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: frameTime, threshold: view.dragThreshold, age: age, pageRipples: kind == 0, external: view.externalGlassPress != nil) else { return nil }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
+        if kind == 0, !view.reducesControlMotion {
+            var answer = result.glass
+            view.glassPull = glassPull(&answer, at: p)
+        }
         if result.hold >= 0 { view.schedulePageHold(result.hold, at: p, window: window, flags: flags) }
         return (result.focus, result.cursor)
+    }
+
+    private func glassPull(_ reply: inout LoomRustReader, at start: CGPoint) -> LoomGlassPull? {
+        guard let kind = reply.byte(), let node = reply.integer(4), let name = reply.integer(4), let rect = reply.rect(), let page else { return nil }
+        let frame = view.viewRect(fromProjection: rect)
+        if kind == 1 {
+            flushPendingSync()
+            let layers = display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(name))
+            return LoomGlassPull(at: start, size: { frame.size }) { [weak view] press, motion in
+                view?.pressRustGlass(layers, frame: frame, press: press.map { CATransform3D($0) }, spring: motion.spring) == true
+            }
+        }
+        guard kind == 2, let external = view.externalGlassPress, let rows = reply.rows(),
+              let target = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: false) else { return nil }
+        target.element.adoptSlot(frame, under: target.ancestors.first)
+        return LoomGlassPull(on: target.element, at: start) { _, press, motion in
+            withExtendedLifetime(target.ancestors) { external(target.element, press.map { CATransform3D($0) }, motion) }
+        }
     }
 
     var hearsHover: Bool { isLive && view.runtime.pageSession is LoomRustSession }
@@ -2464,7 +2486,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
 
     func rowFrame(of id: String) -> CGRect? { readFrame([.string("frame"), .string(id)], awake: true) }
     func frame(of id: String) -> CGRect? { id.isEmpty ? nil : readFrame([.string("frame"), .string(id)], allowsPending: changesFromRender) }
-    func rect(of id: String, skipHidden: Bool) -> CGRect? { id.isEmpty ? nil : readFrame([.string("rect"), .string(id), .bool(skipHidden)]) }
+    func rect(of id: String, skipHidden: Bool, awake: Bool = false) -> CGRect? { id.isEmpty ? nil : readFrame([.string("rect"), .string(id), .bool(skipHidden)], awake: awake) }
 
     static func adoptFrame(_ element: Element, _ reader: inout LoomRustReader) -> Bool {
         guard reader.count() == Int(element.node), reader.byte() == element.kind.rawValue,

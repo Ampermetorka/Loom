@@ -1260,6 +1260,13 @@ impl<'doc> Page<'doc> {
         self.interaction.as_ref()?.controls.hold_deadline()
     }
 
+    pub fn glass_press(&mut self, point: Point) -> Result<crate::controls::page::GlassPress> {
+        self.sync_controls()?;
+        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = interaction.view.scene().ok_or(Error::PageFault)?;
+        scene.glass_press(&self.session, &self.layout, point)
+    }
+
     pub fn needs_platform_pointer(&mut self, point: Point, press: bool) -> Result<bool> {
         Ok(self.pointer_route(point, press)? == crate::controls::page::PointerRoute::Platform)
     }

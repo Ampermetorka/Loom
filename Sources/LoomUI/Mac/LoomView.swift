@@ -3030,14 +3030,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let (t, _) = hit(runtime.root, p, { $0.kind == .toggle && !$0.style.disabled }), let l: ToggleLayer = pressLayer(t) else { return }
         l.setLifted(true)
         (liftedToggle, toggleDrag) = (l, LoomToggleDrag.Session(element: t, at: p, shown: l.isOn, value: t.style.value != 0))
-        installToggleEscape()
+        watchPress()
     }
 
     private func dropToggle() {
         liftedToggle?.setDragOffset(0, animated: true)
         liftedToggle?.setLifted(false)
         (liftedToggle, toggleDrag) = (nil, nil)
-        removeToggleEscape()
+        stopWatchingPress()
     }
 
     private func pressText(at p: CGPoint) -> Bool {
@@ -3065,30 +3065,29 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let e = d.element { l.move(to: e.style.value != 0, animated: false) }
         l.setLifted(false, animated: false)
         (liftedToggle, toggleDrag) = (nil, nil)
-        removeToggleEscape()
+        stopWatchingPress()
         dropLongPress()
         releasePress()
         return true
     }
 
-    private func installToggleEscape() {
-        guard toggleEscape == nil, let window else { return }
-        toggleEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === self.window, event.keyCode == 53, self.cancelToggleDrag() else { return event }
-            return nil
-        }
-        let center = NotificationCenter.default
-        toggleResign = [
-            center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in self?.cancelToggleDrag() },
-            center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.cancelToggleDrag() }
+    private func watchPress() {
+        guard pressMonitors.isEmpty, let window else { return }
+        pressMonitors = [
+            Self.input.monitor([.keyDown]) { [weak self] event in
+                guard let self, event.eventWindow === self.window, event.keyCode == 53 else { return false }
+                if !self.rustPress { return self.cancelToggleDrag() }
+                self.cancelPressForReorder()
+                return true
+            },
+            Self.input.capturePointer(in: window) { [weak self] in
+                guard let self else { return }
+                if self.rustPress { self.cancelPressForReorder() } else { self.cancelToggleDrag() }
+            }
         ]
     }
 
-    private func removeToggleEscape() {
-        if let m = toggleEscape { NSEvent.removeMonitor(m); toggleEscape = nil }
-        for observer in toggleResign { NotificationCenter.default.removeObserver(observer) }
-        toggleResign = []
-    }
+    private func stopWatchingPress() { pressMonitors.forEach { $0.cancel() }; pressMonitors.removeAll() }
 
     private func applyStateBackground(_ e: Element, pressed on: Bool, animated: Bool = true) {
         let color = renderer.stateBackground(e, pressed: on, hovered: hovered === e)
@@ -3215,29 +3214,19 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         endGlassPress(animated: false)
         guard !reducesControlMotion else { return }
         switch LoomGlassTouchPlan.answer(to: e) {
-        case .nobody:
-            return
+        case .nobody: return
         case .outside:
             guard let externalGlassPress else { return }
-            outsideGlassTouch = LoomGlassPull(on: e, at: p) { externalGlassPress($0, $1.map { CATransform3D($0) }, $2) }
-        case let .glass(glass):
-            let touch = LoomGlassTouch(element: glass, start: p)
-            touch.view = self
-            glassPress = touch
-            touch.update(p, tracking: true, animated: true)
+            glassPull = LoomGlassPull(on: e, at: p) { externalGlassPress($0, $1.map { CATransform3D($0) }, $2) }
+        case let .glass(glass): glassPull = LoomGlassTouch.pull(glass, in: self, at: p)
         }
     }
 
     func endGlassPress(animated: Bool) {
-        if let outside = outsideGlassTouch {
-            outsideGlassTouch = nil
-            outside.end(animated: animated)
-            if let e = outside.element { pressedGlass[ObjectIdentifier(e)] = nil }
-        }
-        guard let g = glassPress else { return }
-        glassPress = nil
-        g.update(g.start, tracking: false, animated: animated)
-        if let e = g.element { pressedGlass[ObjectIdentifier(e)] = nil }
+        guard let pull = glassPull else { return }
+        glassPull = nil
+        pull.end(animated: animated)
+        if let e = pull.element { pressedGlass[ObjectIdentifier(e)] = nil }
     }
 
     private func scheduleLongPress(_ e: Element, at p: CGPoint, windowPoint: CGPoint) {
@@ -3272,13 +3261,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func cancelPressForReorder() {
         windowPointerPress = nil
         dropLongPress()
-        guard let e = pressed else { return }
-        pressed = nil
-        setPressed(e, false)
+        if rustPress {
+            stopWatchingPress(); hostedSubviewPress?.end(in: self); endGlassPress(animated: true)
+            _ = rustPage?.pointer(7, at: pointer, window: .zero, flags: 0, extra: [])
+            pagePress = .cancelled
+        }
+        releasePress()
     }
-    private var glassPress: LoomGlassTouch?
     public var externalGlassPress: ((Element, CATransform3D?, LoomGlassPressMotion) -> Bool)?
-    private var outsideGlassTouch: LoomGlassPull?
+    var glassPull: LoomGlassPull?
     private var pressPoint: CGPoint = .zero
     private var pointer: CGPoint = .zero
     var activeRipple: LoomRippleLayer?
@@ -3317,8 +3308,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var preservesTextSelectionOnPress: ((Element, Element) -> Bool)?
     private weak var liftedToggle: ToggleLayer?
     private var toggleDrag: LoomToggleDrag.Session?
-    private var toggleEscape: Any?
-    private var toggleResign: [NSObjectProtocol] = []
+    private var pressMonitors: [LoomEventMonitor] = []
 
     func frameInRoot(_ e: Element) -> CGRect { e.layoutFrameInRoot }
 
@@ -3415,7 +3405,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var usesTableRowPointerActivation: Bool { runtime.document.meta["tableRowPointerActivation"]?.isTruthy == true }
 
     private weak var pluginPress: LoomPagePressPlugin?
-    private(set) var rustPress = false
+    private enum PagePress { case idle, tracking, cancelled }
+    private var pagePress = PagePress.idle
+    var rustPress: Bool { pagePress == .tracking }
     private var rustHover = false, rustHears = false
 
     func schedulePageHold(_ delay: Double, at point: CGPoint, window: CGPoint, flags: UInt) {
@@ -3433,7 +3425,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
               (kind == 2 || hitTestDepthContainerID == nil) && onHostPrimaryPointer == nil && (kind != 0 || onSegmentPick == nil) &&
               textSelection.element == nil && reorder == nil && pressed == nil && !event.modifierFlags.contains(.control) else { return nil }
         let loc = event.locationInWindow, point = convert(loc, from: nil)
-        guard plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || $0 is LoomPagePressPlugin || !$0.wantsPress(self, at: point)) }) else { return nil }
+        guard rustPress || plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || $0 is LoomPagePressPlugin || !$0.wantsPress(self, at: point)) }) else { return nil }
         return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp))
     }
 
@@ -3445,6 +3437,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseDown(with event: NSEvent) {
+        if rustPress { cancelPressForReorder() }
+        pagePress = .idle
         dropLongPress()
         pluginPress = nil
         if rustDeferredLayout, !plugins.isEmpty, event.clickCount == 1 {
@@ -3455,7 +3449,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
         }
         if event.clickCount == 1 || !usesTableRowPointerActivation, let hit = pagePointer(0, event: event, extra: [.int(event.clickCount)]) {
-            rustPress = true; pressHostedSubview(at: convert(event.locationInWindow, from: nil)); if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true { window?.makeFirstResponder(self) }
+            pagePress = .tracking
+            pressHostedSubview(at: convert(event.locationInWindow, from: nil))
+            if glassPull != nil { watchPress() }
+            if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true { window?.makeFirstResponder(self) }
             return
         }
         prepareInput()
@@ -3622,10 +3619,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseDragged(with event: NSEvent) {
         if let pluginPress { _ = pluginPress.mouseDragged(self, at: convert(event.locationInWindow, from: nil)); return }
-        if rustPress {
+        if pagePress != .idle {
+            guard rustPress else { return }
             pointer = convert(event.locationInWindow, from: nil)
             hostedSubviewPress?.move(to: pointer, in: self)
-            if pagePointer(6, event: event, extra: [.double(pressSlop * renderer.interfaceScale)]) != nil { return }
+            glassPull?.drag(to: pointer)
+            _ = pagePointer(6, event: event, extra: [.double(pressSlop * renderer.interfaceScale)])
+            return
         }
         prepareInput()
         if keyEntryMouseDragged(event) { return }
@@ -3689,8 +3689,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return releasePress()
         }
         if reorderMouseDragged(p) { return releasePress() }
-        glassPress?.update(p, tracking: true, animated: false)
-        outsideGlassTouch?.drag(to: p)
+        glassPull?.drag(to: p)
         if let e = pressed {
             pointer = p
             let inside = pressedHit(e, at: p) != nil
@@ -3701,12 +3700,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseUp(with event: NSEvent) {
         if let pluginPress { self.pluginPress = nil; _ = pluginPress.mouseUp(self, at: convert(event.locationInWindow, from: nil)); return }
-        if rustPress {
-            dropLongPress()
-            rustPress = false
-            hostedSubviewPress?.end(in: self)
+        if pagePress != .idle {
+            defer { pagePress = .idle }
+            guard rustPress else { return }
+            dropLongPress(); stopWatchingPress(); hostedSubviewPress?.end(in: self); endGlassPress(animated: true)
             if event.clickCount == 2 { _ = pagePointer(8, event: event, extra: [.int(2)]) }
-            if pagePointer(1, event: event, extra: [.null, .bool(false)]) != nil { return }
+            _ = pagePointer(1, event: event, extra: [.null, .bool(false)])
+            return
         }
         prepareInput()
         if keyEntryMouseUp() { return }
@@ -4001,6 +4001,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func keyUp(with event: NSEvent) { if !plugins.contains(where: { $0.keyUp(self, event: event) }) { super.keyUp(with: event) } }
 
     public override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, rustPress { return cancelPressForReorder() }
         if let documentTextInput {
             if !hasMarkedText(), documentTextInput.handleKey(event) { return }
             if inputContext?.handleEvent(event) != true { super.keyDown(with: event) }
@@ -5443,7 +5444,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             endActionsOutsideAWindow()
             endLiveResizeState(relayout: false)
             cancelReorder(revert: true); endGlassPress(animated: false); pressEnd(at: nil); cancelScrollGestures(); layerScroll?.touchedScroll = nil
-            finishAllReveals(); endPaging(); cancelToggleDrag(); removeToggleEscape()
+            finishAllReveals(); endPaging(); cancelToggleDrag(); stopWatchingPress()
             plugin(LoomTabGroupPlugin.self)?.cancelSelection(animated: false)
             clearTextSelection(); updateLinkCursor(nil); updateTextActionHover(nil)
             anchoredPopover?.close(.noneDelayed(0))

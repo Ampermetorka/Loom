@@ -27,18 +27,28 @@ pub enum PointerRoute {
     Drag,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlassPress {
+    Nobody,
+    Glass(u32),
+    Outside(u32),
+}
+
 impl Scene<'_> {
-    fn touches_glass(&self, session: &Session<'_>, at: u32) -> bool {
-        let values = session.values();
-        let instances = session.instances();
-        let above = |at| std::iter::successors(Some(at), |&at: &u32| instances[at as usize].parent);
-        let glass = |at: u32, field| {
-            instances[at as usize].properties.slice(session.properties()).unwrap_or_default().iter().any(|p| {
-                p.key == 87 && values.lookup(p.value, field).ok().is_some_and(|v| values.truth(v).unwrap_or(true))
-            })
+    pub(crate) fn glass_press(&self, session: &Session<'_>, layout: &PageLayout, point: Point) -> Result<GlassPress> {
+        let Some(hit) = super::batch::pressed(&mut super::hit::HitWalk::default(), self, point) else {
+            return Ok(GlassPress::Nobody);
         };
-        above(at).any(|at| glass(at, "interactive"))
-            || (at + 1..instances.len() as u32).any(|inside| glass(inside, "ancestorPress") && above(inside).any(|outer| outer == at))
+        let target = &self.targets[hit.instance as usize];
+        if !target.takes_press() || target.control.disabled || !matches!(target.control.kind, Kind::Other | Kind::Button | Kind::Toggle) {
+            return Ok(GlassPress::Nobody);
+        }
+        let e = layout.element(hit.instance as usize).ok_or(Error::InvalidReference)?;
+        Ok(match layout.pressed_glass(session, e)? {
+            Some(at) if self.targets[at as usize].control.disabled => GlassPress::Nobody,
+            Some(at) => GlassPress::Glass(at),
+            None => GlassPress::Outside(hit.instance),
+        })
     }
 
     pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool, platform_reorder: bool, platform_ripples: bool, mut platform_text: impl FnMut(super::hit::Hit, bool) -> bool) -> PointerRoute {
@@ -67,9 +77,6 @@ impl Scene<'_> {
                     route = PointerRoute::Drag;
                 }
                 if t.checks_window || t.on_magnify.is_some() || t.on_rotate.is_some() {
-                    return true;
-                }
-                if t.control.interactive() && (instances[hit.instance as usize].kind == Element::Media as u8 || self.touches_glass(session, hit.instance)) {
                     return true;
                 }
                 if platform_reorder && std::iter::successors(Some(hit.instance), |&at| instances[at as usize].parent)

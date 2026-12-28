@@ -54,6 +54,7 @@ fn ancestry(page: &Snapshot<'_, '_>, at: usize) -> Option<Ancestry> {
                 109 => corners = p.value,
                 42 => clips = values.truth(p.value).ok()?,
                 201 => found.raised |= values.truth(p.value).unwrap_or(true),
+                58 if i == at => (),
                 41 | 58 | 97 | 237 | 259 if values.truth(p.value).unwrap_or(true) => return None,
                 79 => {
                     path = values.lookup(p.value, "path").unwrap_or(Value::Null);

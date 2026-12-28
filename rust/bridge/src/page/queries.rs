@@ -816,6 +816,39 @@ mod tests {
     use crate::page::motion_tests::test_page;
 
     #[test]
+    fn glass_press_stops_at_the_nearest_pane_or_the_first_transparent_branch() {
+        use loom_runtime::controls::page::GlassPress;
+        let nested = r#"ZStack {
+            ZStack { Rect().frame(width: 30, height: 30).onTap { } }
+                .frame(width: 60, height: 60).glass(interactive: true)
+        }.frame(width: 90, height: 90).glass(interactive: true)"#;
+        let child = "Rect().frame(width: 30, height: 30).glass(interactive: true, ancestorPress: true)";
+        for (source, width) in [
+            (nested.to_owned(), Some(60.)),
+            (nested.replace("60).glass", "60).disabled(true).glass"), None),
+            (format!("ZStack {{ if true {{ {child} }}
+{child}.disabled(true) }}.onTap {{ }}"), Some(30.)),
+            (format!("ZStack {{ ZStack {{ {child} }} }}.onTap {{ }}"), Some(0.)),
+            (format!("ZStack {{ {child} }}.disabled(true).onTap {{ }}"), None),
+        ] {
+            let id = test_page(&source);
+            let handle = find::<PageHandle>(id).unwrap();
+            {
+                let mut guard = handle.lock().unwrap();
+                let page = &mut guard.as_mut().unwrap().page;
+                let answer = page.glass_press(Point { x: 210., y: 680. }).unwrap();
+                let actual = match answer {
+                    GlassPress::Glass(at) => Some(page.control_frame(at).unwrap().width),
+                    GlassPress::Outside(_) => Some(0.),
+                    GlassPress::Nobody => None,
+                };
+                assert_eq!(actual, width, "{source}");
+            }
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn native_editor_hover_keeps_the_page_cursor_and_platform_press() {
         use loom_runtime::controls::page::PointerRoute;
         let id = test_page(r#"state q = ""
