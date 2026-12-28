@@ -998,6 +998,45 @@ fn contract_test_diff_task_and_ast_tools() {
 }
 
 #[test]
+fn budget_measures_a_screen_using_the_user_component_library() {
+    let repo = Repo::new("budget-components");
+    let overrides = repo.0.join("overrides");
+    let library = "component Offer() { PriceTag(label: \"Tea\") }";
+    fs::write(overrides.join("components.loom"), library).unwrap();
+    fs::write(overrides.join("shop.empty.loom"), "Offer()").unwrap();
+    let result = repo.tool("budget", r#"{"screen":"shop.empty"}"#);
+    assert_eq!(result.string("kind"), Some("screen"));
+    assert!(result.field("measured").contains("frameMs"));
+    assert_eq!(
+        fs::read_to_string(overrides.join("components.loom")).unwrap(),
+        library
+    );
+}
+
+#[test]
+fn diff_resolves_components_before_comparing_both_versions() {
+    let repo = Repo::new("diff-components");
+    let overrides = repo.0.join("overrides");
+    let path = overrides.join("components.loom");
+    fs::write(&path, "component Offer(label) { PriceTag(label: label) }").unwrap();
+    let source = r#"Offer(label: "Tea")"#;
+    fs::write(overrides.join("shop.empty.loom"), source).unwrap();
+    let args = r#"{"id":"shop.empty","version":0}"#;
+    let result = repo.tool("diff", args);
+    let change = &result.field("changes").as_list().unwrap()[0];
+    assert_eq!(
+        change.field("text"),
+        &list(["Nothing here", "Tea"].into_iter())
+    );
+    fs::write(&path, "component Offer(label) { MissingView() }").unwrap();
+    assert_eq!(failure(&repo, "diff", args), "Cannot preview shop.empty");
+    assert_eq!(
+        fs::read_to_string(overrides.join("shop.empty.loom")).unwrap(),
+        source
+    );
+}
+
+#[test]
 fn diff_and_ast_go_through_the_history() {
     let repo = Repo::new("diffs");
     let ast = r#"{"id":"shop.home","edits":[{"op":"addModifier","element":"title","value":"padding(3)"}],"request":"pad"}"#;

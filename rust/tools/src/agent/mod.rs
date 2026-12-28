@@ -489,13 +489,22 @@ impl Host {
             .ok_or_else(|| format!("unknown screen {id}; see loom_list_screens"))
     }
 
+    fn use_screen_components(&mut self) -> std::result::Result<bool, CompileError> {
+        let Some(source) = self.combined_prelude() else {
+            return Ok(false);
+        };
+        self.config.env.prelude = Some(Prelude::parse(&source)?);
+        self.config.env.trust = Trust::User;
+        Ok(true)
+    }
+
     fn inspect(mut self, name: &str, args: &Value) -> Result<Value> {
-        let file = self.file(args)?;
+        let file = self.file(args)?.to_owned();
         if name == "loom_budget" {
-            let measured = budget::measure(file, &self.config.env, "default")?;
+            self.use_screen_components().map_err(|e| e.to_string())?;
+            let measured = budget::measure(&file, &self.config.env, "default")?;
             return Ok(Value::Record(measured.0));
         }
-        let file = file.to_owned();
         let selector = (name == "loom_query")
             .then(|| required(args, "selector"))
             .transpose()?;
@@ -507,19 +516,14 @@ impl Host {
         } else {
             (args.string("element"), None)
         };
-        let components = self.combined_prelude();
         let errors = |error| {
             let errors = Value::list(vec![Value::Record(compiler_issue(&error))]);
             Ok(object([("errors", errors)]))
         };
-        if let Some(source) = &components {
-            let prelude = match Prelude::parse(source) {
-                Ok(prelude) => prelude,
-                Err(error) => return errors(error),
-            };
-            self.config.env.prelude = Some(prelude);
-            self.config.env.trust = Trust::User;
-        }
+        let has_components = match self.use_screen_components() {
+            Ok(present) => present,
+            Err(error) => return errors(error),
+        };
         let env = &self.config.env;
         let width = match args.field("width") {
             Value::Int(n) => Some(*n as f64),
@@ -535,7 +539,7 @@ impl Host {
             drive::inspect_tree(&file, env, query, width).map(|rows| object([("elements", rows)]))
         };
         match result {
-            Err(drive::InspectionError::Compile(error)) if components.is_some() => errors(error),
+            Err(drive::InspectionError::Compile(error)) if has_components => errors(error),
             other => other.map_err(String::from),
         }
     }
@@ -547,13 +551,6 @@ impl Host {
             Value::Double(n) if (0. ..=1_000_000.).contains(n) => Ok(Some(*n)),
             _ => Err(format!("{key} must be a non-negative number")),
         }
-    }
-
-    /// The elements of a screen file, as `loom_tree` lists them for a comparison.
-    fn rows(&self, file: &Path, width: Option<f64>) -> Result<Vec<Value>> {
-        let query = drive::Query::new(None, None, 64000);
-        let rows = drive::tree_tool(file, &self.config.env, query, width)?;
-        Ok(rows.as_list().unwrap_or_default().to_vec())
     }
 
     /// The file that holds a version of a screen: the bundled file for version 0, else a scratch copy of the
@@ -590,7 +587,26 @@ impl Host {
         }
     }
 
-    fn diff(&self, args: &Value) -> Result<Value> {
+    fn diff_rows(
+        &mut self,
+        id: &str,
+        before: &Path,
+        after: &Path,
+    ) -> Result<(Vec<Value>, Vec<Value>)> {
+        let unavailable = || format!("Cannot preview {id}");
+        let has_components = self.use_screen_components().map_err(|_| unavailable())?;
+        let rows = |file: &Path| -> Result<Vec<Value>> {
+            let query = drive::Query::new(None, None, 64000);
+            match drive::inspect_tree(file, &self.config.env, query, Some(400.)) {
+                Ok(value) => Ok(value.as_list().unwrap_or_default().to_vec()),
+                Err(drive::InspectionError::Compile(_)) if has_components => Err(unavailable()),
+                Err(error) => Err(error.into()),
+            }
+        };
+        Ok((rows(before)?, rows(after)?))
+    }
+
+    fn diff(mut self, args: &Value) -> Result<Value> {
         let id = self.id(args)?;
         let before = self.version_file(id, args, "version")?;
         let after = if args.contains("to") {
@@ -605,9 +621,8 @@ impl Host {
         };
         let points = Self::number(args, "points")?.unwrap_or(0.);
         let color = Self::number(args, "color")?.unwrap_or(0.) as i64;
-        let width = Some(400.);
         let rows = after.and_then(|after| {
-            let found = self.rows(&before.0, width).and_then(|a| Ok((a, self.rows(&after.0, width)?)));
+            let found = self.diff_rows(id, &before.0, &after.0);
             Self::done(&after);
             found
         });
