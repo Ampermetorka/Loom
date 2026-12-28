@@ -398,21 +398,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func setTheme(_ requested: LoomTheme, force: Bool = false, rebuilds: Bool = false, defersHidden: Bool = false) {
-        if presentationUpdate != nil {
-            presentationUpdate?.add(requested, rebuilds: rebuilds)
-            return
-        }
+        if presentationUpdate != nil { presentationUpdate?.add(requested, rebuilds: rebuilds); return }
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
+        var next = requested
         #if DEBUG
-        let next: LoomTheme
-        if let liveTheme {
-            baseLiveTheme = requested
-            next = liveTheme(requested)
-        } else {
-            next = requested
-        }
-        #else
-        let next = requested
+        if let liveTheme { baseLiveTheme = requested; next = liveTheme(requested) }
         #endif
         themeStats.switches += 1
         let moment = LoomThemeMoment(force: force, defersHidden: defersHidden, replacingAppearance: Self.isReplacingAppearance,
@@ -480,14 +470,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var renderPasses: Int { contextInk == nil ? renderer.renders : contextInkRenderPasses }
     public var layerDetaches: Int { renderer.detaches }
     public var themeBindingCount: Int {
-        renderer.themeBindings.reduce(0) { count, layer in
-            guard let layer, !layer.themeBits.isEmpty, layer.owner != nil else { return count }
-            return count + 1
+        renderer.themeBindings.reduce(into: 0) { count, layer in
+            if let layer, !layer.themeBits.isEmpty, layer.owner != nil { count += 1 }
         }
     }
-    private var appliedTheme: LoomTheme
+    private(set) var appliedTheme: LoomTheme
     let themeListeners = LoomThemeListeners()
-    var themeScale: CGFloat { renderer.scale }
+    var themeScale: CGFloat { textSystem.scale }
     func willObserveTheme() {}
     private var themeSchedule = LoomThemeSchedule<LoomTheme>()
     private var tokenBase: LoomTheme?
@@ -500,10 +489,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func applyPendingTheme() { if let request = themeSchedule.take() { applyTheme(request) } }
 
     private func refreshAfterReveal(_ refresh: () -> Void) {
-        guard themeSchedule.waiting != nil || waitsForScroll, !isHiddenOrHasHiddenAncestor else {
-            refresh()
-            return
-        }
+        guard themeSchedule.waiting != nil || waitsForScroll, !isHiddenOrHasHiddenAncestor else { return refresh() }
         LoomLayerTransaction.begin(animated: false)
         applyPendingTheme()
         waitsForScroll = false
@@ -548,9 +534,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         switch change.step(sameIdentity: next.identity == old.identity, force: request.force, rebuilds: request.rebuilds) {
         case .recolor:
             themeStats.recolored += 1
-            if recolor() || !resizedImages.isEmpty { update(force: true) } else {
-                syncRustPage(.theme)
-            }
+            if recolor() || !resizedImages.isEmpty { update(force: true) } else { syncRustPage(.theme) }
         case .redraw:
             themeStats.full += 1
             forgetWarmRanges()
@@ -580,12 +564,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         paintBackground(appliedTheme)
         let result = pipeline.recolor(appliedTheme, root: runtime.root)
         let press = renderer.pressTarget
-        if let hovered {
-            applyStateBackground(hovered, pressed: press === hovered, animated: false)
-        }
-        if let press, press !== hovered, press.style.pressColor != nil {
-            applyStateBackground(press, pressed: true, animated: false)
-        }
+        if let hovered { applyStateBackground(hovered, pressed: press === hovered, animated: false) }
+        if let press, press !== hovered, press.style.pressColor != nil { applyStateBackground(press, pressed: true, animated: false) }
         recolorNatives()
         LoomLayerTransaction.commit()
         themeStats.boundLayers += result.layers
@@ -608,10 +588,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             applyCaretColor(e, field)
             themeStats.natives += 1
         }
-        for (id, e) in controlElements where e.kind == .textField && natives[id] == nil && fields[id] == nil {
-            if nativeKinds.contains(e.kind), let l = e.renderObject as? FieldLayer, l.previewKey != nil {
-                l.previewKey = nil
-                _ = showPreview(e)
+        if nativeKinds.contains(.textField) {
+            for (id, e) in controlElements where e.kind == .textField && natives[id] == nil && fields[id] == nil {
+                guard let field = e.renderObject as? FieldLayer, field.previewKey != nil else { continue }
+                field.previewKey = nil; _ = showPreview(e)
             }
         }
         if !spriteViews.isEmpty { syncSprites() }
@@ -5538,7 +5518,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    func refreshFireTimers() { renderer.fireTimersVisible = window != nil && !isHiddenOrHasHiddenAncestor; rustPage?.showPieces() }
+    func refreshFireTimers() {
+        renderer.fireTimersVisible = window != nil && !isHiddenOrHasHiddenAncestor
+        rustPage?.showResources(renderer.fireTimersVisible)
+    }
 
     public override func responds(to aSelector: Selector!) -> Bool {
         if let aSelector, LoomView.documentTextInputActions.contains(aSelector) { return documentTextInput != nil }
