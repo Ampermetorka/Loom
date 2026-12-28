@@ -459,6 +459,13 @@ final class RustPageChangeTests: XCTestCase {
         let last = view.scrollContentLayers(of: scroll).max { $0.frame.maxY < $1.frame.maxY }
         let slide = last?.animation(forKey: LoomRowMotion.positionKey) as? CABasicAnimation
         XCTAssertEqual((slide?.fromValue as? NSValue)?.pointValue.y, 70); XCTAssertEqual(realizedCount(in: view), 0)
+        motion.begin(view: view, removing: [38], rows: { [:] })
+        XCTAssertTrue(view.runtime.applyListOps("rows", [.remove(key: .int(38), at: 38)]))
+        view.updateNow()
+        motion.end(.init(slides: true, fadeOut: [38]), view: view, rows: { [:] })
+        let remaining = try XCTUnwrap(view.attachmentLayers(id: "r39").first)
+        XCTAssertEqual(try XCTUnwrap(LoomLayerPresentation.frame(of: remaining, in: XCTUnwrap(view.layer))).minY, 300, accuracy: 0.25)
+        XCTAssertEqual(realizedCount(in: view), 0)
     }
 
     func testHeldRustRowSurvivesPrependsAndReleaseBeforeCommit() throws {
