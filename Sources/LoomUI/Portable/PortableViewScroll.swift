@@ -213,9 +213,9 @@ public extension LoomView {
         guard element.scrollOffset.y != y else { return }
         if !scrollObservers.entries.isEmpty { watchScrolls() }
         #if LOOM_NO_SWIFT_ENGINE
-        if layoutEngine.presentsPlacement {
+        if let presentedPage {
             var known: [ObjectIdentifier: [Value]] = [:]
-            guard let path = runtime.pagePath(to: element, &known), var hit = presentedPage?.observe([.string("rowHandles"), .list([.list(path)])]),
+            guard let path = runtime.pagePath(to: element, &known), var hit = presentedPage.observe([.string("rowHandles"), .list([.list(path)])]),
                   hit.integer(8) != nil, let index = hit.count(), index != UInt32.max,
                   layoutEngine.placePage(runtime, in: frame.size, scrolls: [.list([.int(index), .double(y - element.scrollOffset.y)])]) else { return }
         } else { element.settleScroll(at: y) }

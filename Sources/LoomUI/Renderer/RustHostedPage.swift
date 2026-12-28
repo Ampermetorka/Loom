@@ -538,6 +538,7 @@ final class RustHostedPage {
         let turned = hasTurned
         hasTurned = false
         if turned { screen.rowsChanged?() }
+        if !screen.painter.found.isEmpty, screen.runtime.hasPendingChanges { _ = screen.runtime.flush() }
         var known: [ObjectIdentifier: [Value]] = [:]
         let new = screen.painter.found.values.joined().compactMap { mark -> Value? in
             guard let e = mark.element, mark.text == e.textRuns, let way = runtime?.pagePath(to: e, &known) else { return nil }

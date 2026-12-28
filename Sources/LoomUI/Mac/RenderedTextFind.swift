@@ -29,7 +29,7 @@ extension LoomView {
         runtime.realize(list, row: index).map { row in updateNow(); return row }
     }
     func revealsText(of element: Element) -> Bool { rustPage?.isLive != true && (element.renderObject as? TextLayer)?.revealed == true }
-    func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?,
+    func readProjectedRow(_ projected: (runtime: LoomRuntime?, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?,
                           budget: inout Int) -> (LoomRenderedTextSnapshot, LoomRenderedTextState)? {
         runtime.document.refused("draw.projectedRow", #function, projected.row.style.id)
         return nil

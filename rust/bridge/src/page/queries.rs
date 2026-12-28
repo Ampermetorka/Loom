@@ -1440,6 +1440,23 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.u64(snapshot.session.row_facts_revision(id).ok()?)?;
             w.u64(id.0)?;
         }
+        [Input::Text("findRowTree"), Input::Int(node), Input::Int(index)] => {
+            let snapshot = page.snapshot().ok()?;
+            let (_, id, width) = search_list(&snapshot, u32::try_from(node).ok()?)?;
+            let index = u32::try_from(index).ok()?;
+            let source = live.metrics.hosted.as_ref()?;
+            let mut isolated = super::Hosted::new(source.asker, source.raw_inputs, source.resources);
+            let mut host = RowMeasure(&mut isolated);
+            page.with_session(|session| session.with_search_row(id, index, |row| {
+                let mut layout = loom_runtime::layout::page::PageLayout::default();
+                layout.layout(row, &mut host, super::Size { width, height: 32768. })?;
+                Ok((|| {
+                    w.value(row.values(), row.instances().get(1)?.row_key?, 0)?;
+                    w.floats(&[width, 32768.])?;
+                    write_row_tree(row, &layout, 1, &mut w)
+                })())
+            })).ok()??;
+        }
         [Input::Text("findRow"), Input::Int(node), Input::Int(index)] => {
             let snapshot = page.snapshot().ok()?;
             let (list, id, width) = search_list(&snapshot, u32::try_from(node).ok()?)?;
@@ -1681,20 +1698,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let frame = page.inspected_frame(at).ok()?;
             let snapshot = page.snapshot().ok()?;
             let session = snapshot.session;
-            let tree = &snapshot.layout.layout.tree;
             w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
-            for (index, item) in session.instances().iter().enumerate().skip(at as usize) {
-                if index as u32 != at && item.parent.is_none_or(|parent| parent < at) {
-                    break;
-                }
-                let node = snapshot.layout.element(index).filter(|element| tree.is_live(*element)).map(|element| tree.n(element));
-                w.u32(item.parent.unwrap_or(at).saturating_sub(at))?;
-                write_page_frame(item, node, false, &mut w)?;
-                let start = w.0.len();
-                w.u32(0)?;
-                write_target(session, index as u32, &mut w)?;
-                close_record(&mut w.0, start)?;
-            }
+            write_row_tree(session, snapshot.layout, at, &mut w)?;
         }
         [Input::Text("motionRow"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
@@ -1812,6 +1817,23 @@ fn write_hit_frame(page: &loom_runtime::page::Page<'_>, hit: loom_runtime::contr
         w.put(&segment.to_le_bytes())?;
     }
     write_target(session, at, w)
+}
+
+fn write_row_tree(session: &super::Session<'_>, layout: &loom_runtime::layout::page::PageLayout, at: u32, w: &mut Writer) -> Option<()> {
+    let tree = &layout.layout.tree;
+    for (index, item) in session.instances().iter().enumerate().skip(at as usize) {
+        if index as u32 != at && item.parent.is_none_or(|parent| parent < at) {
+            break;
+        }
+        let node = layout.element(index).filter(|element| tree.is_live(*element)).map(|element| tree.n(element));
+        w.u32(item.parent.unwrap_or(at).saturating_sub(at))?;
+        write_page_frame(item, node, false, w)?;
+        let start = w.0.len();
+        w.u32(0)?;
+        write_target(session, index as u32, w)?;
+        close_record(&mut w.0, start)?;
+    }
+    Some(())
 }
 
 fn write_target(session: &loom_runtime::session::Session<'_>, at: u32, w: &mut Writer) -> Option<()> {

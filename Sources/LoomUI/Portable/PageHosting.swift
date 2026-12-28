@@ -87,6 +87,30 @@ extension LoomRuntime: LoomStateSession {
     public func detachDelegate() { delegate = nil }
 }
 
+extension LoomView {
+    func readTarget(_ reply: inout LoomRustReader, node: Int, keeping previous: Element? = nil, inspecting: Bool = false) -> Element? {
+        var style = Style()
+        guard runtime.document.nodes.indices.contains(node), let locals = reply.values(),
+              let leaf = reply.readLeaf(into: &style, keepsRounding: true, inspecting: inspecting) else { return nil }
+        let old = previous.flatMap { $0.node == node && $0.kind == leaf.kind ? $0 : nil }
+        return Element.hostedTarget(old, node: Int32(node), props: runtime.document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
+    }
+
+    func readPageTree(_ reply: inout LoomRustReader, pose: ((Element) -> Void)? = nil) -> Element? {
+        var elements: [Element] = []
+        while !reply.isAtEnd {
+            guard let parent = reply.count(), elements.isEmpty || elements.indices.contains(parent), let node = reply.count(), let kind = reply.byte(),
+                  let direction = reply.byte(), let choice = reply.count(), let rect = reply.rect(), let size = reply.count(), var target = reply.slice(size),
+                  let item = readTarget(&target, node: node, inspecting: true), item.kind.rawValue == kind else { return nil }
+            item.adoptRustFrame(rect, direction: direction, choice: choice, rendered: true)
+            if item.hasExtendedStyle { pose?(item) }
+            if !elements.isEmpty { item.attach(to: elements[parent]) }
+            elements.append(item)
+        }
+        return elements.first
+    }
+}
+
 extension LoomRustReader {
     mutating func readLeaf(into style: inout Style, keeping kept: LoomRustSpans? = nil, keepsRounding: Bool = false, inspecting: Bool = false) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
         guard let kind = byte().flatMap(NodeKind.init(rawValue:)), let own = count() else { return nil }

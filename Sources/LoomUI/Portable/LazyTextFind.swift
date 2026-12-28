@@ -52,6 +52,10 @@ public final class LoomLazyTextSearch {
         precondition(Thread.isMainThread)
         guard status == .searching, validate(), let view, let list, let runtime else { return }
         let first = processedRows, deadline = LoomHostClock.now + LoomLazyTextFindPlan.rowBudgetSeconds
+        #if LOOM_PORTABLE
+        runtime.pageSession?.projectionMeasurer = view.surface.textMeasurer(view.projectionTheme(images: projection.image))
+        defer { runtime.pageSession?.projectionMeasurer = nil }
+        #endif
         let batch = LoomRuntime.TextProjectionBatch(runtime)
         let page = view.rowPage, rows = page == nil ? view.findRows(of: list, scope: scope, projection: projection) : nil
         while true {
@@ -80,11 +84,19 @@ public final class LoomLazyTextSearch {
     }
     private func readRow(_ index: Int, of list: Element, in runtime: LoomRuntime, for view: LoomView, batch: LoomRuntime.TextProjectionBatch) -> LoomLazyTextFindRow? {
         let environment = LoomFindProjectionEnvironment(functions: runtime.document.functions, projection: projection, live: runtime.environment)
-        guard let projected = runtime.projectLazyRow(list, index: index, environment: environment, maximumElements: LoomLazyTextFindPlan.maxProjectedElements, batch: batch), !environment.unsupported,
-              LoomLazyTextFindSupport.supports(projected.runtime.root, hasImage: { projection.image?($0) != nil }, isHostText: { LoomHostText.id($0) != nil }) else { return nil }
+        let row: Element, key: Value, source: LoomRuntime?
+        if let page = runtime.pageSession {
+            guard var tree = page.handle?.observe([.string("findRowTree"), .int(Int(list.node)), .int(index)]), let value = tree.value(), let size = tree.size(), let placed = view.readPageTree(&tree) else { return nil }
+            placed.place(size)
+            (row, key, source) = (placed, value, nil)
+        } else {
+            guard let projected = runtime.projectLazyRow(list, index: index, environment: environment, maximumElements: LoomLazyTextFindPlan.maxProjectedElements, batch: batch), !environment.unsupported else { return nil }
+            (row, key, source) = (projected.row, projected.row.key, projected.runtime)
+        }
         var budget = buffer.remainingGlyphs
-        guard let (texts, state) = view.readProjectedRow(projected, like: list.lazyRows?[index], width: scope.width, image: projection.image, budget: &budget) else { return nil }
-        return LoomLazyTextFindRow(key: projected.row.key, texts: texts, paths: state.entries.map { $0.element.flatMap { LoomTextFindPath.path(of: $0, within: projected.row) } },
+        guard LoomLazyTextFindSupport.supports(source?.root ?? row, hasImage: { projection.image?($0) != nil }, isHostText: { LoomHostText.id($0) != nil }),
+              let (texts, state) = view.readProjectedRow((source, row), like: list.lazyRows?[index], width: scope.width, image: projection.image, budget: &budget) else { return nil }
+        return LoomLazyTextFindRow(key: key, texts: texts, paths: state.entries.map { $0.element.flatMap { LoomTextFindPath.path(of: $0, within: row) } },
                                    words: environment.words, glyphs: buffer.remainingGlyphs - budget)
     }
     @discardableResult

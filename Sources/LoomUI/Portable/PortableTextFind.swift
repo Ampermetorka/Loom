@@ -98,6 +98,13 @@ extension LoomView {
     }
     func laidText(of element: Element) -> NSString? { surface.placedText(element, revealed: false, by: layoutEngine.measurer).map { NSString(string: $0.string) } }
     func buildRow(_ index: Int, of list: Element) -> Element? {
+        if let page = runtime.pageSession {
+            guard let owner = sequence(first: list, next: { $0.parent }).first(where: { $0.kind == .scroll }),
+                  var reply = page.handle?.observe([.string("findRowTarget"), .int(Int(list.node)), .int(index)]), reply.count() != nil, let y = reply.double() else { return nil }
+            scroll(owner, toOffset: y, animated: false)
+            updateNow()
+            return list.lazyRows?[index]
+        }
         guard let row = runtime.realize(list, row: index) else { return nil }
         let session = surface.session, kept = session.keptElements
         session.keptElements = kept + [row]
@@ -106,13 +113,13 @@ extension LoomView {
         return row
     }
     func revealsText(of element: Element) -> Bool { element.kind == .text && surface.revealsText(of: element) }
-    func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?,
+    func readProjectedRow(_ projected: (runtime: LoomRuntime?, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?,
                           budget: inout Int) -> (LoomRenderedTextSnapshot, LoomRenderedTextState)? {
-        let root = projected.runtime.root!
-        guard let measurer = surface.textMeasurer(projectionTheme(images: image)) else { return nil }
+        let root = projected.runtime?.root ?? projected.row
+        guard let measurer = runtime.pageSession?.projectionMeasurer ?? surface.textMeasurer(projectionTheme(images: image)) else { return nil }
         let layout = LoomHostLayout(measurer: measurer)
         layout.scale = layoutEngine.scale
-        guard LoomLazyTextFindSupport.place(projected.runtime, width: width, with: layout) != nil else { return nil }
+        if let source = projected.runtime, LoomLazyTextFindSupport.place(source, width: width, with: layout) == nil { return nil }
         var revealed: Set<ObjectIdentifier> = []
         live.map {
             Self.walkMatchingElements(live: $0, projected: projected.row) { live, projected in

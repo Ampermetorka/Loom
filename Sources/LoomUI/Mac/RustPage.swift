@@ -1379,8 +1379,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         let known = lentRows[identity]?.row, row: Element
         if known == nil || known === view.runtime.root || known?.parent != nil, let own = namedElement(node << 32 | ordinal), view.usesAccessibilityRowProxy == nil || !retiredSpoken.contains(own) {
             if !path.isAtEnd { _ = own.adoptPageFrames(&path, ancestors: true) }
-            row = name.first?.asString == nil ? own : readTarget(&reply, node: Int(node), keeping: own, inspecting: true) ?? own
-        } else if let lent = readTarget(&reply, node: Int(node), keeping: known, inspecting: name.first?.asString != nil) {
+            row = name.first?.asString == nil ? own : view.readTarget(&reply, node: Int(node), keeping: own, inspecting: true) ?? own
+        } else if let lent = view.readTarget(&reply, node: Int(node), keeping: known, inspecting: name.first?.asString != nil) {
             lent.adoptRustFrame(frame, direction: direction, choice: 0)
             lent.rendered = true; row = lent
         } else { return nil }
@@ -1661,16 +1661,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func ownsSpoken(_ item: LoomSpokenItem, target: Element) -> Bool { ownsSpoken(item) && spokenItems[item.identity] === target }
     private func inputTarget(node: Int, index: Int, identity: UInt64, keeping previous: Element?) -> Element? {
         guard var reply = observe([.string("inputTarget"), .int(index), .int(Int(truncatingIfNeeded: identity))]) else { return nil }
-        return readTarget(&reply, node: node, keeping: previous)
+        return view.readTarget(&reply, node: node, keeping: previous)
     }
-    private func readTarget(_ reply: inout LoomRustReader, node: Int, keeping previous: Element? = nil, inspecting: Bool = false) -> Element? {
-        var style = Style()
-        guard view.runtime.document.nodes.indices.contains(node), let locals = reply.values(),
-              let leaf = reply.readLeaf(into: &style, keepsRounding: true, inspecting: inspecting) else { return nil }
-        let old = previous.flatMap { $0.node == node && $0.kind == leaf.kind ? $0 : nil }
-        return Element.hostedTarget(old, node: Int32(node), props: view.runtime.document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
-    }
-
     private var inspected: [UInt64: (container: String, target: LentRow)] = [:]
     func inspect(_ details: Bool, in container: String? = nil, _ visit: (Element, Int, String) -> Bool) {
         if view.runtime.hasPendingChanges { view.updateNow() }
@@ -1683,7 +1675,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                       let identity = record.integer(8), let node = record.count(), let direction = record.byte(), let frame = record.rect() else { return }
                 let proposal = direction & 4 == 0 ? nil : record.size()
                 let previous = inspected[identity].flatMap { $0.container == container ? $0.target.row : nil }
-                guard let element = readTarget(&record, node: node, keeping: previous, inspecting: true) else { return }
+                guard let element = view.readTarget(&record, node: node, keeping: previous, inspecting: true) else { return }
                 if let container { inspected[identity] = (container, LentRow(row: element)) }
                 element.adoptRustFrame(frame, direction: direction, rendered: true, proposal: proposal)
                 if let active = view.activeElement, active.node == element.node, !element.style.id.isEmpty, active.style.id == element.style.id {
@@ -2083,7 +2075,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             return pointer(15, at: point, window: event.locationInWindow, flags: event.modifierFlags.rawValue, extra: []) != nil
         }
         guard kind == 2, let identity = r.integer(8), let node = r.count(), let x = r.double(), let y = r.double(), let frame = r.rect(),
-              let segment = r.integer(8), let target = readTarget(&r, node: node), target.style.onMenu != nil else { return nil }
+              let segment = r.integer(8), let target = view.readTarget(&r, node: node), target.style.onMenu != nil else { return nil }
         target.adoptSlot(frame, under: nil)
         let previous = openingTarget
         openingTarget = (target.kind == .text ? self.text(identity: identity) ?? target : target, identity); defer { openingTarget = previous }
@@ -2217,7 +2209,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     fileprivate func readPressHit(_ r: inout LoomRustReader) -> (UInt64, Element)? {
         guard let identity = r.integer(8), let node = r.count(), r.double() != nil, r.double() != nil, let frame = r.rect(),
-              let element = readTarget(&r, node: node) else { return nil }
+              let element = view.readTarget(&r, node: node) else { return nil }
         element.adoptSlot(frame, under: nil)
         return (identity, element)
     }
@@ -2244,7 +2236,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard let id = reader.integer(8), let node = reader.count(), let ordinal = reader.integer(4),
               let direction = reader.byte(), let frame = reader.rect() else { return nil }
         if let own = lentRows[id]?.row, own.parent != nil, own.frame.width > 0 { return own }
-        guard let text = readTarget(&reader, node: node, keeping: textTargets[id]?.element ?? spokenItems[id] ?? lentRows[id]?.row.flatMap { $0.parent == nil ? $0 : nil }) else { return nil }
+        guard let text = view.readTarget(&reader, node: node, keeping: textTargets[id]?.element ?? spokenItems[id] ?? lentRows[id]?.row.flatMap { $0.parent == nil ? $0 : nil }) else { return nil }
         text.adoptRustFrame(frame, direction: direction, choice: 0, rendered: true)
         textTargets = textTargets.filter { $0.value.element === view.textSelection.element || $0.value.element === view.textSelection.anchorElement }
         textTargets[id] = (text, UInt32(ordinal))
@@ -2452,17 +2444,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     func rowTree(_ id: String) -> Element? {
         guard var reply = answer([.string("rowTree"), .string(id)], geometry: true, allowsPending: true, awake: true), let frame = reply.rect() else { return nil }
-        var elements: [Element] = []
-        while !reply.isAtEnd {
-            guard let parent = reply.count(), elements.isEmpty || elements.indices.contains(parent), let node = reply.count(), let kind = reply.byte(),
-                  let direction = reply.byte(), let choice = reply.count(), let rect = reply.rect(), let size = reply.count(), var target = reply.slice(size),
-                  let item = readTarget(&target, node: node, inspecting: true), item.kind.rawValue == kind else { return nil }
-            item.adoptRustFrame(rect, direction: direction, choice: choice, rendered: true)
-            if item.hasExtendedStyle { LoomView.notePose(item, LoomView.localPose(item) != nil) }
-            if !elements.isEmpty { item.attach(to: elements[parent]) }
-            elements.append(item)
-        }
-        guard let row = elements.first else { return nil }
+        guard let row = view.readPageTree(&reply, pose: { LoomView.notePose($0, LoomView.localPose($0) != nil) }) else { return nil }
         row.adoptSlot(frame, under: nil)
         row.renderObject = BorrowedLayer(row)
         return row
@@ -2470,7 +2452,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     func motionRow(_ id: String) -> Element? {
         guard var reply = answer([.string("motionRow"), .string(id)], geometry: true, allowsPending: true, awake: true),
-              let node = reply.integer(4), let frame = reply.rect(), let row = readTarget(&reply, node: Int(node), inspecting: true) else { return nil }
+              let node = reply.integer(4), let frame = reply.rect(), let row = view.readTarget(&reply, node: Int(node), inspecting: true) else { return nil }
         row.adoptSlot(frame, under: nil)
         row.renderObject = BorrowedLayer(row)
         return row

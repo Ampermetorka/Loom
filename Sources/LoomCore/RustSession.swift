@@ -108,6 +108,7 @@ package final class LoomRustSession {
     fileprivate weak var runtime: LoomRuntime?
     private var awaitingReply = false
     private weak var text: TextMeasurer?
+    package var projectionMeasurer: TextMeasurer?
     private let measurementEnvironment: LoomEnvironment?
     private let thread = ObjectIdentifier(Thread.current)
     private weak var rule: LoomRule?
@@ -222,7 +223,8 @@ package final class LoomRustSession {
             return
         default:
             if kind == 5 { var media = reader; session.measuringMedia = media.slice(16).flatMap { _ in media.integer(8) } }
-            answer = session.owner?.answer(kind, reader) ?? session.text?.pageMeasurement(kind, reader)
+            if let measurer = session.projectionMeasurer { answer = measurer.pageMeasurement(kind, reader) }
+            else { answer = session.owner?.answer(kind, reader) ?? session.text?.pageMeasurement(kind, reader) }
             session.measuringMedia = nil
         }
         if let answer { _ = loom_page_answer(request, answer, answer.count) }

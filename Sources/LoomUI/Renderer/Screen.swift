@@ -299,7 +299,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         let answer = wheelRustPage(page.handle, page.size, scale: page.scale, at: p, dx: dx, dy: dy, precise: precise, phase: phase, momentum: momentum, velocity: velocity)
         if let field, var reply = hostedPage?.observe([.string("editorWheel")]), let offset = reply.double() { field.scroll = offset }
-        if answer.moved, document.uses(.steps) { _ = runtime.pageSession?.adoptFrames(runtime) }
+        #if LOOM_NO_SWIFT_ENGINE
+        if answer.moved, document.uses(.steps) || hostingView?.onRenderedTextInvalidated != nil { _ = runtime.pageSession?.adoptFrames(runtime) }
+        #endif
+        if answer.moved { rowsChanged?() }
         if begins { glideOwner = .page }
         (rustWheelMoves, rustWheelPoint, rustRollPoint) = (true, begins && precise ? p : nil, precise ? nil : p)
         if hostedPage?.usesSwipes == true {
