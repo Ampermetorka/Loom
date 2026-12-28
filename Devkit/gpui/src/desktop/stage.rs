@@ -1343,6 +1343,9 @@ impl Stage {
             }
             _ => fill,
         };
+        if matches!(fill, Fill::Solid(color) if color.a <= 0.) && (edges == Edges::default() || border.a <= 0.) {
+            return;
+        }
         let shape = Shape::Quad(bounds, radii, fill, edges, border);
         self.frame.items.push(Item { clip, shape, curve });
     }

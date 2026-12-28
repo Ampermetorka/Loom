@@ -713,6 +713,27 @@ fn a_blinking_block_paints_only_itself() {
 }
 
 #[test]
+fn a_box_without_a_visible_color_paints_nothing() {
+    let _guard = exclusive();
+    let still: Vec<Part> = (0..60).map(|at| Part::Block([(at % 10) as f32 * 11., (at / 10) as f32 * 12., 9., 9.], 2., 0x3390ec80)).collect();
+    let with = |color: u32| [&still[..30], &[Part::Block([20., 20., 60., 30.], 4., color)], &still[30..]].concat();
+    let shots = [0xffffff00, 0xffffff08, 0xffffff80].map(|color| (with(color), whole(&with(color), 1.)));
+    let bare = whole(&still, 1.);
+    PARTS.set(still.clone());
+    let mut stand = Stand::new(Content::Parts, 1.);
+    let frames = stand.painted().1;
+    for _ in 0..3 {
+        assert_eq!((stand.change(&shots[0].0), stand.change(&still)), (0, 0));
+    }
+    assert!(stand.pixels() == bare && shots[0].1 == bare && stand.painted().1 == frames);
+    for (parts, shown) in shots.iter().chain(shots.iter().rev()) {
+        stand.change(parts);
+        assert!(stand.pixels() == *shown);
+    }
+    assert!(shots[1].1 != bare && shots[2].1 != shots[1].1);
+}
+
+#[test]
 fn grown_emoji_turn_exact_a_few_in_a_frame_and_the_window_rests() {
     let _guard = exclusive();
     for (scale, blinks) in [(1., false), (1., true), (2., false), (2., true)] {
