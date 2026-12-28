@@ -538,6 +538,12 @@ pub(super) fn call(
             }
             let needle = v.string(n)?;
             let replacement = v.string(r)?;
+            if let ([from], [to]) = (needle.as_bytes(), replacement.as_bytes()) {
+                if from == to || !source.as_bytes().contains(from) {
+                    return Ok(a);
+                }
+                return arena.string(source.replace(needle, replacement));
+            }
             if needle.len() > STRING_BYTES || replacement.len() > STRING_BYTES {
                 return Ok(Null);
             }
@@ -566,7 +572,6 @@ pub(super) fn call(
                             }
                         }
                     }
-                    [one] => out.extend(source.bytes().map(|b| if b == byte { *one } else { b })),
                     [] => out.extend(source.bytes().filter(|&b| b != byte)),
                     bytes => {
                         for b in source.bytes() {
@@ -904,6 +909,23 @@ mod tests {
         assert_eq!(texts, ["", "👩‍🔬", "", "e\u{301}", ""]);
         assert_eq!(fields[0], fields[2]);
         assert_eq!(fields[0], fields[4]);
+    }
+
+    #[test]
+    fn replacing_single_bytes_keeps_the_limit_and_reuses_an_unchanged_string() {
+        let c = Constants::default();
+        let mut a = Arena::default();
+        let body = "é".repeat((STRING_BYTES - 4) / 2);
+        let source = a.string(format!("\n{body}\r\n\n")).unwrap();
+        let newline = a.push_text("\n").unwrap();
+        let space = a.push_text(" ").unwrap();
+        let result = call(&c, &mut a, 45, &[source, newline, space]).unwrap();
+        let Value::String(id) = result else { panic!() };
+        let v = Values { constants: &c, arena: &a };
+        assert_eq!(v.string(id).unwrap(), format!(" {body}\r  "));
+        let before = a.used_bytes();
+        assert_eq!(call(&c, &mut a, 45, &[result, newline, space]), Ok(result));
+        assert_eq!(a.used_bytes(), before);
     }
 
     #[test]
