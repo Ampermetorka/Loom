@@ -2548,7 +2548,12 @@ impl Presenter {
                             if node.operands.capacity() == 0 {
                                 node.operands = tree.take_operands();
                             }
-                            node.operands.extend(scene.matrices.get(matrix as usize)?.0);
+                            if let Some((track, _)) = scene.loop_at(i) {
+                                node.looped = Some(Box::new((track.clone(), LoopPart::Matrix)));
+                                style.flags |= 512;
+                            } else {
+                                node.operands.extend(scene.matrices.get(matrix as usize)?.0);
+                            }
                         }
                         Effect::Replicate { copies, frame } => {
                             style.kind = 25;
@@ -3075,7 +3080,7 @@ impl Presenter {
             if matches!(style.kind, 6 | 24) && prop_value(182) == Value::Bool(false) {
                 style.flags |= 1 << 8;
             }
-            if matches!(style.kind, 5 | 6) && let Some((track, _)) = node.looped.as_deref()
+            if matches!(style.kind, 5 | 6 | 24) && let Some((track, _)) = node.looped.as_deref()
                 && let Some(start) = track.media_start()
             {
                 style.radii[2..].copy_from_slice(&[1., start]);

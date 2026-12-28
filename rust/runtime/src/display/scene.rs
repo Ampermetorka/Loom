@@ -1515,7 +1515,7 @@ impl PageLayout {
         let fx_ref = effects.as_deref();
         let plays_plainly = fx_ref
             .and_then(|fx| fx.motions.as_ref()?.keyframes.as_ref())
-            .is_some_and(|keys| keys.plays_plainly());
+            .is_some_and(|keys| keys.plays_plainly() && (!keys.turns() || fx_ref.is_none_or(|fx| fx.matrix().is_none())));
         self.movers.hands_loops = self.native_loops
             && plays_plainly
             && !self.movers.shows_exits
@@ -2852,7 +2852,8 @@ impl Traversal<'_> {
             Some(_) => self.movers.matrix(e, effects),
             None => effects.and_then(|fx| fx.matrix().map(Arc::as_ref)),
         };
-        let turned = turned.copied();
+        let projection = looped.as_ref().filter(|track| track.has(LoopPart::Matrix));
+        let turned = turned.copied().or_else(|| projection.map(|_| Matrix::IDENTITY));
         let row_shift = row_flight.map(|r| Affine::moved(r.offset(), 0.));
         let pose = super::scroll_path::joined(row_shift.filter(|_| turned.is_none()), pose);
         let pose = if is_alone || self.tabs.element().is_none() { pose } else { self.tab_press(e, frame, pose) };
@@ -2931,6 +2932,9 @@ impl Traversal<'_> {
             let corners = self.movers.bends(e, effects) || leaning.is_some();
             pen.into.flat_matrices.push(projected_plane(matrix, frame, anchor, corners));
             pen.into.turn_origins.push((pen.into.commands.len(), [frame.x, frame.y]));
+            if let Some(track) = projection {
+                pen.play(track.clone(), anchor);
+            }
             pen.open(Effect::Project { matrix: index, anchor });
             let Shift { t: outer, is_uneven } = own_shift.unwrap_or(*scope.shift.unwrap_or(&Shift::NONE));
             let whole = flat_around(matrix, anchor).then(outer);

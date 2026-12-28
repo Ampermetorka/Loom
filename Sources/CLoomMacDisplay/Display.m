@@ -1326,10 +1326,15 @@ static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, NSString *path, cons
     for (size_t i = 0; i < count; ++i) {
         const double *row = rows[at];
         [times addObject:@(row[1])];
-        size_t extra = shape || clip || look[1] == 9 || look[1] == 10 ? (size_t)row[2] : 0;
+        size_t extra = shape || clip || look[1] == 22 || look[1] == 9 || look[1] == 10 ? (size_t)row[2] : 0;
         if (shape) {
             CGPathRef frame = displayPath(&(LayerStyle){0}, (const uint8_t *)rows[at + 1], extra * sizeof(*rows), NULL);
             [values addObject:CFBridgingRelease(frame)];
+        } else if (look[1] == 22) {
+            const double *a = rows[at + 1] + 1, *b = rows[at + 2] + 1, *c = rows[at + 3] + 1;
+            [values addObject:[NSValue valueWithCATransform3D:(CATransform3D){
+                a[0],a[1],a[2],a[3],a[4],a[5],b[0],b[1],b[2],b[3],b[4],b[5],c[0],c[1],c[2],c[3]
+            }]];
         } else if (clip) {
             const double *v = rows[at + 1];
             [values addObject:look[1] == 20 ? [NSValue valueWithRect:NSMakeRect(v[1], v[2], v[3], v[4])] : [NSValue valueWithPoint:NSMakePoint(v[1], v[2])]];
@@ -1378,10 +1383,10 @@ static void playTimedLoops(LoomMacDisplay *display, CALayer *layer, NSData *__st
     if (total && [*known isEqualToData:[NSData dataWithBytesNoCopy:(void *)rows length:total * sizeof(*rows) freeWhenDone:NO]]) return;
     static NSString *const paths[] = {@"opacity",@"transform.scale",@"transform.scale.x",@"transform.scale.y",@"transform.rotation.z",
                                       @"transform.translation.x",@"transform.translation.y",@"strokeStart",@"strokeEnd",
-                                      @"colors",@"locations",@"endPoint",@"lineWidth",@"lineDashPhase",@"path",@"path",@"shadowOpacity",@"backgroundColor",@"cornerRadius",@"bounds.size",@"bounds",@"position"};
+                                      @"colors",@"locations",@"endPoint",@"lineWidth",@"lineDashPhase",@"path",@"path",@"shadowOpacity",@"backgroundColor",@"cornerRadius",@"bounds.size",@"bounds",@"position",@"transform"};
     static NSString *const tracks[] = {@"loom.kf.gradientColors", @"loom.kf.gradientStops", @"loom.kf.startAngle",
                                        @"loom.kf.lineWidth", @"loom.kf.lineDashPhase", @"loom.kf.path", @"loom.kf.path", @"loom.kf.shadowOpacity",
-                                       @"loom.fill.color", @"loom.fill.radius", @"loom.fill.size", @"loom.clip.bounds", @"loom.clip.position"};
+                                       @"loom.fill.color", @"loom.fill.radius", @"loom.fill.size", @"loom.clip.bounds", @"loom.clip.position", @"loom.kf.matrix"};
     if (*known && display.loopChanged) display.loopChanged(layer, NO);
     if (*known) for (size_t i = 0; i < sizeof(paths) / sizeof(*paths); ++i) [layer removeAnimationForKey:i < 9 ? paths[i] : tracks[i - 9]];
     *known = total ? [NSData dataWithBytes:rows length:total * sizeof(*rows)] : nil;
@@ -1392,13 +1397,14 @@ static void playTimedLoops(LoomMacDisplay *display, CALayer *layer, NSData *__st
         if (head[0] != 7 || path >= sizeof(paths) / sizeof(*paths) || count < 2 || count >= total - at) return;
         size_t used = count;
         BOOL gradient = path == 9 || path == 10;
-        if (gradient || path == 14 || path == 15 || path == 20 || path == 21) {
+        if (gradient || path == 14 || path == 15 || (path >= 20 && path <= 22)) {
             if (gradient && ![layer isKindOfClass:CAGradientLayer.class]) return;
             size_t cursor = at + 1;
             for (size_t i = 0; i < count; ++i) {
                 if (cursor >= total || rows[cursor][0] != 8) return;
                 double width = rows[cursor][2];
                 if (!(width >= 1 && width <= total - cursor - 1)) return;
+                if (path == 22 && width != 3) return;
                 if (gradient && width != ((CAGradientLayer *)layer).colors.count) return;
                 cursor += 1 + (size_t)width;
             }
@@ -2603,11 +2609,17 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         case 24: {
             layer.doubleSided = !(s->flags & (1 << 8));
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
-            if (length != 16 * sizeof(double)) return false;
-            const double *m = (const double *)bytes;
             CGPoint pivot = CGPointMake(s->args[0],s->args[1]);
             layer.bounds = (CGRect){pivot,bounds.size};
             layer.position = CGPointMake(pivot.x + s->shift[0],pivot.y + s->shift[1]);
+            if (dl && (s->flags & 512)) {
+                layer.transform = CATransform3DIdentity;
+                playTimedLoops(display,dl,&dl->_loops,bytes,length,0,s->radii + 2);
+                break;
+            }
+            if (dl && dl->_loops) playLoops(display,dl,&dl->_loops,NULL,0);
+            if (length != 16 * sizeof(double)) return false;
+            const double *m = (const double *)bytes;
             layer.transform = (CATransform3D){
                 m[0],m[1],m[2],m[3], m[4],m[5],m[6],m[7],
                 m[8],m[9],m[10],m[11], m[12],m[13],m[14],m[15]

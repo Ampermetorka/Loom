@@ -998,3 +998,28 @@ fn rounded_clips_and_even_odd_cutouts_keep_their_curve_and_final_shape() {
         assert!(crate::free(id) && crate::free(page));
     }
 }
+
+#[test]
+fn a_projected_card_hands_over_its_plane_clip_and_opacity() {
+    let page = motion_tests::hosted(motion_tests::test_page(r#"
+        Rect().frame(width: 128, height: 80).fill(.white)
+            .keyframes(matrix: [[0.8,0.1,0,0.0004,-0.1,0.7,0,0.0007,0,0,1,0,32,16,0,1],
+                                [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]],
+                       opacity: [0.5,1], maskRect: [[-10000,20,20000,10000],[-10000,-10000,20000,20000]],
+                       duration: 0.67, since: 10)
+    "#));
+    let id = open().id;
+    later(page, 10.15);
+    present(id, page, 2., 0, accept).unwrap();
+    assert!(!moves_on(page));
+    let tracks = playing(id);
+    assert_eq!(tracks.iter().map(|(k, _)| *k).collect::<Vec<_>>(), [4, 5, 24]);
+    assert!(tracks.iter().all(|(_, rows)| rows[0][3..5] == [10., 0.67]));
+    let matrix = &tracks[2].1;
+    assert_eq!(matrix[0][1], 22.);
+    assert_eq!(matrix[4][1..5], [32., 16., 0., 1.]);
+    later(page, 10.68);
+    present(id, page, 2., 0, accept).unwrap();
+    assert!(playing(id).is_empty());
+    assert!(crate::free(id) && crate::free(page));
+}

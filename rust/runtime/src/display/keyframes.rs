@@ -212,6 +212,11 @@ impl Keyframes {
         !self.is_sampled && repeats_forever(self.options.repeat_count, 0.0)
     }
 
+    pub(super) fn matrix_frames(&self) -> Option<(&[Matrix], &Segments)> {
+        let track = self.matrices.as_deref()?;
+        Some((&track.frames, &track.segments))
+    }
+
     pub(super) fn turns(&self) -> bool {
         self.matrices.is_some()
     }
@@ -272,7 +277,7 @@ impl Keyframes {
     }
 
     pub(super) fn is_only_numbers(&self) -> bool {
-        self.simple_tracks && !self.masks() && self.path.is_none() && self.reveal.is_none() && !self.shades() && !self.shades_angle()
+        self.simple_tracks && !self.turns() && !self.masks() && self.path.is_none() && self.reveal.is_none() && !self.shades() && !self.shades_angle()
     }
 
     pub(super) fn is_constant(&self) -> bool {
@@ -555,7 +560,18 @@ impl Keyframes {
         {
             letters.copy(values, copies, fall.as_ref(), y.values.len(), &y.segments, theme);
         }
-        let plain = matrices.is_none() && colors.is_empty() && !is_partial && !drives_control
+        let plain = matrices.as_ref().is_none_or(|track| {
+            track.offsets == [None, None] && track.segments.covers_all()
+                && track.segments.keys().windows(2).enumerate().all(|(i, pair)| {
+                    pair[0] < pair[1] && track.segments.curve(i).is_none_or(|[a,b,c,d]| a == b && c == d)
+                })
+                && numbers.iter().all(|n| n.channel == Channel::Opacity)
+                && track.frames.iter().all(|m| {
+                    let [a, b, c, d, e, f, g, h, i, j, k, l, _, _, z, w] = m.0;
+                    [c, g, i, j, l, z] == [0.; 6] && k == 1. && w == 1.
+                        && a * f - b * e > 0. && d.abs() < 1. && h.abs() < 1.
+                })
+        }) && colors.is_empty() && !is_partial && !drives_control
             && rect_mask.as_ref().is_none_or(|mask| mask.can_play() && reveal.is_none())
             && round_mask.as_ref().is_none_or(|mask| mask.can_play() && reveal.is_none() && rect_mask.is_none());
         Some(Self {
