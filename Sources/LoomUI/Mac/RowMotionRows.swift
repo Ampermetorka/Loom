@@ -2,6 +2,17 @@ import Foundation
 import LoomCore
 import LoomCoreAnimationCA
 
+extension LoomView: LoomRowMotionHost {
+    func captureLayers(of element: Element) -> [CALayer]? {
+        guard let page = rustPage, page.isLive else { return nil }
+        return page.layers(of: [element])[ObjectIdentifier(element)] ?? page.layers(id: element.style.id)
+    }
+
+    public func rowImage(of layers: [CALayer], in frame: CGRect, relativeTo root: CALayer) -> CGImage? {
+        LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: root, scale: root.contentsScale)
+    }
+}
+
 public extension LoomRowMotion {
     func begin(view: LoomView?, removing: Set<AnyHashable> = [], reshaping: Set<AnyHashable> = [], rows: () -> [AnyHashable: Element]) {
         begin(view: view, removing: removing, reshaping: reshaping, targets: { view, root in Self.targets(rows, in: view, root: root, presented: true) })
@@ -12,7 +23,7 @@ public extension LoomRowMotion {
     }
 
     package static func cancelEntrance(of element: Element, in view: LoomView) {
-        cancelEntrance(of: element, in: view, shownBy: view.rustPage?.layers(of: [element])[ObjectIdentifier(element)])
+        cancelEntrance(of: element, in: view, shownBy: view.captureLayers(of: element))
     }
 
     private static func targets(_ rows: () -> [AnyHashable: Element], in view: LoomView, root: CALayer, presented: Bool, slide: Bool = true) -> [AnyHashable: Target] {
