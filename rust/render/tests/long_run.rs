@@ -586,7 +586,7 @@ fn retaining_each_replaced_picture_is_detected() {
             "{sample:?}"
         );
         let old = picture(&live, &resources);
-        resources.departing_pictures.push((false, old));
+        resources.departing_pictures.push(old);
         step(
             &mut page,
             &mut surface,
