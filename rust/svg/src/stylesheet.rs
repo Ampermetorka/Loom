@@ -170,7 +170,9 @@ fn without_comments(css: &str) -> Cow<'_, str> {
                 i += 1;
             }
             i = bytes.len().min(i + 2);
-            out.push(b' ');
+            if !matches!(bytes.get(i), Some(b'.' | b'#' | b'[' | b':')) {
+                out.push(b' ');
+            }
         } else if rest.starts_with(b"<!--") {
             i += 4;
         } else if rest.starts_with(b"-->") {
@@ -1010,5 +1012,13 @@ mod tests {
         let compiled = crate::compile(svg, &crate::Limits::APP).unwrap();
         let node = compiled.vector.nodes.into_iter().find(|n| !n.group).unwrap();
         assert_eq!(node.fill, crate::vector::Paint::Color(0x0000_ffff));
+    }
+
+    #[test]
+    fn comment_does_not_create_descendant_selector() {
+        let svg = "<svg viewBox='0 0 100 100'><style>rect/**/.a{fill:red}</style><rect width='5' height='5' class='a'/></svg>";
+        let compiled = crate::compile(svg, &crate::Limits::APP).unwrap();
+        let node = compiled.vector.nodes.into_iter().find(|n| !n.group).unwrap();
+        assert_eq!(node.fill, crate::vector::Paint::Color(0xff00_00ff));
     }
 }
