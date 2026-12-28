@@ -2074,6 +2074,24 @@ mod tests {
     }
 
     #[test]
+    fn spoken_markdown_uses_the_rendered_text_to_skip_blank_rows() {
+        let id = hosted(
+            r#"VStack {
+                Text("Top **story**").markdown()
+                Text("   ").markdown().accessibilityLabel("Blank")
+                Text("Next **post**").markdown().accessibilityLabel("Preview")
+                Text(" ").markdown().accessibilityRole("staticText").accessibilityLabel("Named")
+            }"#,
+        );
+        let rows = told(id, false).unwrap();
+        assert!(crate::free(id));
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0][12], format!("{:?}", Input::Text("Top story")));
+        assert_eq!(rows[1][12], format!("{:?}", Input::Text("Preview")));
+        assert_eq!(rows[2][12], format!("{:?}", Input::Text("Named")));
+    }
+
+    #[test]
     fn told_rows_keep_the_destination_of_a_single_link() {
         let id = hosted(r#"VStack {
             Text("Plain")

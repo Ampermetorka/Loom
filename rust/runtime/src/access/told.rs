@@ -1,9 +1,9 @@
 use super::actions::{acts, last, offered_actions, properties, waits};
 use super::allowed::{Allowed, allowed};
-use super::links::{styled, text_links};
+use super::links::linked_text;
 use super::segments::segments;
 use super::time_fields::word;
-use super::{AccessNode, Role, items, key, trim_text};
+use super::{AccessNode, Role, items, key, trim};
 use crate::display::Scene;
 use crate::layout::page::{PageLayout, TextHost};
 use crate::layout::tree::Kind;
@@ -195,11 +195,6 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
         Ok(!self.session.values().string(name)?.is_empty())
     }
 
-    fn is_blank(&self, node: &AccessNode) -> Result<bool> {
-        let text = styled(self.session, self.layout, node.instance, |text, _, _| Ok(text))?;
-        Ok(trim_text(text).is_empty())
-    }
-
     fn range(&self, node: &AccessNode, kind: Kind) -> Result<Option<[f64; 3]>> {
         if kind == Kind::StepSlider {
             let last_step = items(self.session.values(), self.value(node.instance, key::STEPS)?)?.len().saturating_sub(1) as f64;
@@ -320,12 +315,21 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
         }
         let Some(role) = self.role(node, kind)? else { return Ok(false) };
         if kind == Kind::Text {
-            let is_plain = Role::named(&self.session.values().text(self.value(instance, key::ROLE)?)?).is_none();
-            if acts(self.session, instance, ON_TEXT_ACTION)? || node.link.is_none() && !text_links(self.session, self.layout, node)?.is_empty() {
+            if acts(self.session, instance, ON_TEXT_ACTION)? {
                 return Ok(false);
             }
-            if is_plain && !matches!(role, ToldRole::Button | ToldRole::Slider) && self.is_blank(node)? {
-                return Ok(true);
+            if node.link.is_none() {
+                let (text, links) = linked_text(self.session, self.layout, node)?;
+                if !links.is_empty() {
+                    return Ok(false);
+                }
+                if !matches!(role, ToldRole::Button | ToldRole::Slider) && trim(&text).is_empty() {
+                    let explicit = self.value(instance, key::ROLE)?;
+                    let name = self.session.values().text(explicit)?;
+                    if Role::named(&name).is_none() {
+                        return Ok(true);
+                    }
+                }
             }
         }
         let mut row = Told {
