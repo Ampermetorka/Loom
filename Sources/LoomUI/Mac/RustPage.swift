@@ -938,16 +938,20 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             }
             if kind == .picture, leaf.kind == .image, style.isPlainLeaf, !view.nativeKinds.contains(.image), !style.image.hasPrefix(LoomFlights.ghostPrefix) {
                 let renderer = view.renderer, source = view.images
-                let held = matches && old?.layer.superlayer != nil ? old?.elements.first?.renderObject as? ImageLayer : nil
+                let held = old?.layer.superlayer != nil ? old?.elements.first?.renderObject as? ImageLayer : nil
                 let kept = held?.source === source && held?.imageRenderer === renderer && held?.superlayer === old?.layer ? held : nil
                 if kept == nil, let old { clear(old) }
-                let e = kept?.owner ?? Element.hostedLeaf(kind: .image, style: style, font: leaf.font, foreground: leaf.foreground, size: frame.size)
+                let e = (matches ? kept?.owner : nil) ?? Element.hostedLeaf(kind: .image, style: style, font: leaf.font, foreground: leaf.foreground, size: frame.size)
                 let image = kept ?? ImageLayer(), layer = kept?.superlayer ?? CALayer()
                 if kept == nil {
-                    image.owner = e; e.renderObject = image; image.source = source; image.imageRenderer = renderer
-                    image.contentsScale = renderer.scale
+                    image.source = source; image.imageRenderer = renderer
                     layer.addSublayer(image)
-                } else { e.place(frame.size) }
+                }
+                if matches, kept != nil { e.place(frame.size) } else {
+                    image.owner = e; e.renderObject = image
+                    image.contentsScale = renderer.scale
+                    if kept != nil, image.masksToBounds { image.masksToBounds = false }
+                }
                 image.frame = CGRect(origin: .zero, size: frame.size)
                 renderer.postponingImages { image.configure(e, theme: renderer.theme) }
                 return keep(layer, [e])
@@ -966,27 +970,32 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         guard let rows = reader.rows() else { return nil }
         if kind == .glass || kind == .glassGroup { return surface(id, rows, frame, group: kind == .glassGroup).map { keep($0, []) } }
         guard let made = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: true) else { return nil }
-        let layer = CALayer()
-        if made.element.kind == .scene3D { fieldPlaces.add(layer); return layer }
-        if view.nativeKinds.contains(made.element.kind), view.hostedLayers?(made.element) == nil {
-            if made.element.kind.isInkedField { fieldPlaces.add(layer) }; return layer
+        let isPlace = made.element.kind == .scene3D
+        if isPlace || view.nativeKinds.contains(made.element.kind) && view.hostedLayers?(made.element) == nil {
+            let layer = CALayer()
+            if isPlace || made.element.kind.isInkedField { fieldPlaces.add(layer) }
+            return layer
         }
         #if LOOM_NO_SWIFT_ENGINE
         view.runtime.document.refused("draw.piece.\(made.element.kind)", #function, made.element.style.id)
         return nil
         #else
-        if let old { releaseGlass(old) }
-        if view.refuseSwift("draw.piece.\(made.element.kind)", id: made.element.style.id) { return CALayer() }
+        if view.refuseSwift("draw.piece.\(made.element.kind)", id: made.element.style.id) { if let old { releaseGlass(old) }; return CALayer() }
         view.traceSwift("draw.piece.\(made.element.kind)")
-        let renderer = Renderer(theme: view.appliedTheme, root: layer)
+        var kept: (piece: Renderer, element: Element, layer: CALayer)?
+        if kind == .control || kind == .picture, let old, let piece = old.piece, let shown = old.elements.first, shown.kind == made.element.kind, shown.renderObject != nil,
+           old.layer.superlayer != nil, old.theme == theme, old.scale == view.themeScale, piece.images === view.images { kept = (piece, shown, old.layer) }
+        if kept == nil, let old { releaseGlass(old) }
+        kept?.element.take(made.element)
+        let element = kept?.element ?? made.element, layer = kept?.layer ?? CALayer(), renderer = kept?.piece ?? Renderer(theme: view.appliedTheme, root: layer)
         renderer.glassPoolBox = view.renderer.glassPoolBox
         renderer.scale = view.themeScale; renderer.textSystem = view.textSystem; renderer.images = view.images; renderer.trust = view.trust
         renderer.isPiece = true; renderer.pieceDriver = view; renderer.fireTimersVisible = view.renderer.fireTimersVisible; renderer.shaderLibrary = view.renderer.shaderLibrary; renderer.portableShaders = view.renderer.portableShaders; renderer.hostedLayers = view.hostedLayers
-        made.element.place(frame.size)
-        if made.element.kind == .text { _ = view.textSystem.measureText(made.element, maxWidth: frame.width) }
-        if made.element.kind == .segments || made.element.kind == .stepSlider { _ = view.textSystem.measureControl(made.element, maxWidth: frame.width) }
-        renderer.render(made.element, removed: [], animation: 0, rootFrame: CGRect(origin: .zero, size: frame.size))
-        drawn[id] = Drawn(request: request(), size: frame.size, theme: theme, scale: renderer.scale, elements: [made.element] + made.ancestors, layer: layer, piece: renderer)
+        element.place(frame.size)
+        if element.kind == .text { _ = view.textSystem.measureText(element, maxWidth: frame.width) }
+        if element.kind == .segments || element.kind == .stepSlider { _ = view.textSystem.measureControl(element, maxWidth: frame.width) }
+        renderer.render(element, removed: [], animation: 0, rootFrame: CGRect(origin: .zero, size: frame.size))
+        drawn[id] = Drawn(request: request(), size: frame.size, theme: theme, scale: renderer.scale, elements: [element] + made.ancestors, layer: layer, piece: renderer)
         return layer
         #endif
     }

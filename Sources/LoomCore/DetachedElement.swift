@@ -97,6 +97,15 @@ extension Element {
         return chain.first.map { ($0, Array(chain.dropFirst())) }
     }
 
+    package func take(_ next: Element) {
+        let holder = next.parent
+        styleStamp &+= 1; textLayout = nil; measuredFor = nil; hitFlags = next.hitFlags
+        updateStyle { $0 = next.storedStyle }
+        holder?.children = [self]
+        parent = holder
+        touched = true; uniformPaint = false; dirty = [.layout, .paint]
+    }
+
     package func place(_ size: CGSize) {
         frame = CGRect(origin: .zero, size: size)
         needsLayout = false
