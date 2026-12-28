@@ -573,7 +573,7 @@ pub(crate) fn shown_element_into(
 }
 
 fn turned(page: &Snapshot<'_, '_>, instance: u32) -> bool {
-    let says = page.session.instances().get(instance as usize).is_some_and(|i| [Kind::Text as u8, Kind::StepSlider as u8].contains(&i.kind));
+    let says = page.session.instances().get(instance as usize).is_some_and(|i| [Kind::Text as u8, Kind::StepSlider as u8, Kind::Segments as u8].contains(&i.kind));
     says && page.layout.element(instance as usize).is_some_and(|e| page.layout.indents_from_right(e))
 }
 
