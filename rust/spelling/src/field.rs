@@ -19,6 +19,7 @@ pub struct FieldSpelling {
     longest_turn: Duration,
     letters: Vec<u16>,
     marks: Vec<Range<usize>>,
+    ends_sorted: bool,
     pending: Pending,
     skipped: Option<Range<usize>>,
     selection: Range<usize>,
@@ -38,6 +39,7 @@ impl FieldSpelling {
             longest_turn,
             letters: Vec::new(),
             marks: Vec::new(),
+            ends_sorted: true,
             pending: Pending::default(),
             skipped: None,
             selection: 0..0,
@@ -55,6 +57,10 @@ impl FieldSpelling {
     }
 
     pub fn mark_at(&self, offset: usize) -> Option<Range<usize>> {
+        if self.ends_sorted {
+            let at = self.marks.partition_point(|mark| mark.end < offset);
+            return self.marks.get(at).filter(|mark| mark.start <= offset).cloned();
+        }
         self.marks.iter().find(|mark| mark.start <= offset && offset <= mark.end).cloned()
     }
 
@@ -126,6 +132,7 @@ impl FieldSpelling {
             }
         };
         self.marks = std::mem::take(&mut self.marks).into_iter().filter_map(untouched).collect();
+        self.ends_sorted = self.marks.is_sorted_by_key(|mark| mark.end);
         self.pending.replace(start..last, next);
         self.add(start..next);
         if let Some(kept) = self.skipped.take().and_then(untouched) {
@@ -160,6 +167,7 @@ impl FieldSpelling {
         self.marks.retain(|mark| mark.end <= range.start || range.end <= mark.start);
         self.marks.append(&mut found);
         self.marks.sort_by_key(|mark| mark.start);
+        self.ends_sorted = self.marks.is_sorted_by_key(|mark| mark.end);
     }
 }
 

@@ -31,3 +31,17 @@ fn the_marks_of_a_field_are_those_of_swift_after_any_edits() {
         assert_eq!([spelling.is_pending(), spelling.waits_in(0..10)], [is_pending, waits], "{line}");
     }
 }
+
+#[test]
+fn the_first_mark_still_wins_on_shared_edges_and_nested_ranges() {
+    let letters: Vec<_> = "example".encode_utf16().collect();
+    for ranges in [[0..2, 2..4, 6..7], [0..7, 1..3, 5..6]] {
+        let mut field = FieldSpelling::default();
+        let edit = Edited { letters: &letters, selection: 0..0, is_typing: false, is_composing: false, is_left: true };
+        field.update(edit, 1, 0..letters.len(), |_, found| found.extend_from_slice(&ranges));
+        assert_eq!(field.marks(), ranges);
+        for at in 0..=8 {
+            assert_eq!(field.mark_at(at), ranges.iter().find(|r| r.start <= at && at <= r.end).cloned());
+        }
+    }
+}
