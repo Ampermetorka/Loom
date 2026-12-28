@@ -1114,6 +1114,38 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testBorrowedControlsWithRepeatedIDsPressOnlyTheirOwnLayers() throws {
+        let source = #"""
+        ScrollView { List(spacing: 0) { for i in range(60) key i {
+            ZStack {
+                Rect().fill("#ff2233").frame(width: 100, height: 30).id("action").pressScale(0.9).onTap {}
+            }.fillWidth().frame(height: 40).id("m\(i)")
+        }.rowHeight(40) } }
+        """#
+        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 180, height: 120))
+        let page = try XCTUnwrap(view.rustPage)
+        final class List: LoomListHost {
+            let root: LoomView
+            init(_ root: LoomView) { self.root = root }
+            func rowLocation(key: Int) -> (index: Int, count: Int, id: String)? { (key, 60, "m\(key)") }
+        }
+        let list = List(view)
+        scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 400)
+        let row = try XCTUnwrap(list.realizedRowElement(key: 11))
+        let parts = try [10, 11].map { i in try XCTUnwrap(list.realizedRowPart(key: i) { $0.style.id == "action" }) }
+        let layers = page.layers(of: parts + [row])
+        func first(_ element: Element) throws -> CALayer { try XCTUnwrap(layers[ObjectIdentifier(element)]?.first) }
+        let other = try first(parts[0]), button = try first(parts[1])
+        XCTAssertTrue(try first(row) === button)
+        XCTAssertFalse(other === button)
+        XCTAssertTrue(view.pressScale(parts[1], on: true))
+        XCTAssertNil(other.animation(forKey: LoomView.pressScaleKey))
+        XCTAssertEqual(button.animation(forKey: LoomView.pressScaleKey)?.isRemovedOnCompletion, false)
+        XCTAssertTrue(view.pressScale(parts[1], on: false))
+        XCTAssertEqual(button.animation(forKey: LoomView.pressScaleKey)?.isRemovedOnCompletion, true)
+        XCTAssertTrue(view.rustDeferredLayout)
+    }
+
     func testAPlacedRowKnowsWhereItsPartsAre() throws {
         let (reference, page) = try makePages(Self.fixture("rust-placed-row"))
         final class List: LoomListHost {

@@ -1737,11 +1737,30 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         hosted = found.map { Hosted(host: $0.host, origin: $0.element.layoutFrameInRoot.origin) }
     }
 
-    func layers(id: String) -> [CALayer] {
+    final class BorrowedLayer {
+        let row: String
+        let part: (node: UInt32, index: UInt32)?
+
+        init(_ source: Element, part element: Element? = nil) {
+            row = source.style.id
+            guard let element else { part = nil; return }
+            var index: UInt32 = 0, found = false
+            source.forEachDescendant { child in
+                if child === element { found = true }
+                else if !found && child.node == element.node { index += 1 }
+            }
+            part = (UInt32(bitPattern: element.node), index)
+        }
+    }
+
+    func layers(id: String) -> [CALayer] { layers(id: id, part: nil) }
+
+    private func layers(id: String, part: (node: UInt32, index: UInt32)?) -> [CALayer] {
         guard !id.isEmpty, let page else { return [] }
         flushPendingSync()
         guard var reply = observe([.string("namedLayer"), .string(id)]), let key = reply.integer(8),
               let node = reply.integer(4), let name = reply.integer(4) else { return [] }
+        if let part { return display.layers(page: page.id, node: part.node, ordinal: UInt32(name) & ~4095 | part.index & 4095) }
         if let pin = pagePins[key], let layer = pinnedLayers[ObjectIdentifier(pin)] { return [layer] }
         return display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(name))
     }
@@ -1758,7 +1777,15 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     func layers(of rows: [Element]) -> [ObjectIdentifier: [CALayer]] {
         guard isLive, let page, !rows.isEmpty else { return [:] }
         flushPendingSync()
-        let wanted = Set(rows.map(ObjectIdentifier.init)); var layers: [ObjectIdentifier: [CALayer]] = [:]
+        var wanted = Set<ObjectIdentifier>(), layers: [ObjectIdentifier: [CALayer]] = [:]
+        for row in rows {
+            if let borrowed = row.renderObject as? BorrowedLayer {
+                layers[ObjectIdentifier(row)] = self.layers(id: borrowed.row, part: borrowed.part)
+            } else {
+                wanted.insert(ObjectIdentifier(row))
+            }
+        }
+        guard !wanted.isEmpty else { return layers }
         forEachName(where: { wanted.contains(ObjectIdentifier($0)) }) { element, name in
             layers[ObjectIdentifier(element)] = display.layers(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
         }

@@ -364,6 +364,7 @@ public extension LoomListHost {
             row.forEachDescendant { if (last || part == nil) && matches($0) { part = $0 } }
             #if os(macOS) && !LOOM_PORTABLE
             if let part, root.showsRustRows {
+                part.renderObject = LoomRustPage.BorrowedLayer(row, part: part)
                 part.adoptSlot(part.frameInRoot(from: part.frame, pose: root.drawnPose), under: nil)
             }
             #endif

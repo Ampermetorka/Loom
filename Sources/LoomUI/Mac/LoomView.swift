@@ -1854,6 +1854,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let page = rustPage, let place = page.rowFrame(of: id), let list = runtime.lazyForEaches.first,
               let row = runtime.borrowRow(list, row: index)?.leadingChild(id: id), page.adoptRowFrames(row) else { return nil }
         row.adoptSlot(place, under: nil)
+        row.renderObject = LoomRustPage.BorrowedLayer(row)
         return row
     }
 
