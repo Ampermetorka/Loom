@@ -298,13 +298,8 @@ final class PagerTests: PagerSwipeTestCase {
         func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
     }
 
-    private func followAnimations(_ layer: CALayer?) -> [String: CABasicAnimation] {
-        guard let layer else { return [:] }
-        var result: [String: CABasicAnimation] = [:]
-        for key in layer.animationKeys() ?? [] where key.hasPrefix(LoomNativeFollow.keyPrefix) {
-            if let animation = layer.animation(forKey: key) as? CABasicAnimation { result[key] = animation }
-        }
-        return result
+    private func followAnimations(_ layer: CALayer) -> [CABasicAnimation] {
+        (layer.animationKeys() ?? []).filter { $0.hasPrefix(LoomNativeFollow.keyPrefix) }.compactMap { layer.animation(forKey: $0) as? CABasicAnimation }
     }
 
     private func values(_ animation: CABasicAnimation) -> [Double] {
@@ -342,7 +337,7 @@ final class PagerTests: PagerSwipeTestCase {
         for id in ["a", "b"] {
             let animations = followAnimations(try nativeLayer(view, id))
             XCTAssertFalse(animations.isEmpty, "the \(id) page slides with the pager")
-            mirrored[id] = animations.values.map(values)
+            mirrored[id] = animations.map(values)
         }
         XCTAssertEqual(mirrored["a"], mirrored["b"])
     }
@@ -353,8 +348,8 @@ final class PagerTests: PagerSwipeTestCase {
             let layer = try nativeLayer(view, id)
             let mask = try XCTUnwrap(layer.mask as? CAShapeLayer, "the \(id) page is clipped to the rounded container")
             XCTAssertEqual(layer.frame.minX + (try XCTUnwrap(mask.path)).boundingBox.minX, 0, accuracy: 0.5, "the clip rect sits on the container at rest")
-            let page = followAnimations(layer).values.map(values)
-            let clip = followAnimations(mask).values.map(values)
+            let page = followAnimations(layer).map(values)
+            let clip = followAnimations(mask).map(values)
             XCTAssertFalse(page.isEmpty)
             XCTAssertEqual(clip, page.map { $0.map { -$0 } }, "the \(id) page's clip is pinned to the container")
         }
@@ -374,12 +369,12 @@ final class PagerTests: PagerSwipeTestCase {
         let view = try slideHostedPages(inner: true, outer: 24)
         for id in ["a", "b"] {
             let layer = try nativeLayer(view, id)
-            let page = followAnimations(layer).values.map(values)
+            let page = followAnimations(layer).map(values)
             XCTAssertFalse(page.isEmpty, id)
             let inner = try XCTUnwrap(layer.mask, id)
             let outer = try XCTUnwrap(inner.mask, id)
             XCTAssertTrue(followAnimations(inner).isEmpty, "the clip inside the page moves with the page")
-            XCTAssertEqual(followAnimations(outer).values.map(values), page.map { $0.map { -$0 } }, "the clip of the container above the pager is pinned")
+            XCTAssertEqual(followAnimations(outer).map(values), page.map { $0.map { -$0 } }, "the clip of the container above the pager is pinned")
         }
     }
 
@@ -395,7 +390,7 @@ final class PagerTests: PagerSwipeTestCase {
         XCTAssertTrue(view.handle("lift"))
         let layer = try nativeLayer(view, "a")
         func shifts(_ layer: CALayer) -> [[Double]] {
-            followAnimations(layer).values.filter { $0.keyPath == "transform" }.map { animation in
+            followAnimations(layer).filter { $0.keyPath == "transform" }.map { animation in
                 [animation.fromValue, animation.toValue].map { ($0 as? NSValue)?.caTransform3DValue.m42 ?? .nan }
             }
         }
@@ -408,7 +403,7 @@ final class PagerTests: PagerSwipeTestCase {
         let space = try XCTUnwrap(layer.superlayer)
         let rest = mask.convert(CGPoint.zero, to: space)
         func start(_ layer: CALayer) throws -> CATransform3D {
-            let animation = try XCTUnwrap(followAnimations(layer).values.first { $0.keyPath == "transform" })
+            let animation = try XCTUnwrap(followAnimations(layer).first { $0.keyPath == "transform" })
             return try XCTUnwrap((animation.fromValue as? NSValue)?.caTransform3DValue)
         }
         let pageStart = try start(layer), clipStart = try start(mask)
@@ -466,9 +461,7 @@ final class PagerTests: PagerSwipeTestCase {
         XCTAssertTrue(hidden.allSatisfy { $0.measuredFor == nil }, "a page is laid out when it shows")
 
         view.viewWillStartLiveResize()
-        for w in stride(from: CGFloat(398), through: 340, by: -2) {
-            view.setFrameSize(NSSize(width: w, height: 330))
-        }
+        for w in stride(from: CGFloat(398), through: 340, by: -2) { view.setFrameSize(NSSize(width: w, height: 330)) }
         view.updateNow()
         XCTAssertEqual(p0.frame, CGRect(x: 0, y: 0, width: 340, height: 330))
         XCTAssertLessThanOrEqual(visible(p0).map(\.maxX).max() ?? .infinity, 340)
@@ -635,11 +628,8 @@ final class PagerTests: PagerSwipeTestCase {
                 for row in 0..<4 { change(view, "second", row: row, grown) }
                 apply(view)
                 change(view, "second", row: 1, "short again")
-                if swipes {
-                    drag(view, [(0, PagerTests.began, 0), (-30, PagerTests.changed, 16)])
-                } else {
-                    set(view, "page", .int(1))
-                }
+                if swipes { drag(view, [(0, PagerTests.began, 0), (-30, PagerTests.changed, 16)]) }
+                else { set(view, "page", .int(1)) }
                 if i == 4 { view.viewDidEndLiveResize() }
                 try assertLaidOut(view, "p1")
             }
@@ -680,17 +670,28 @@ final class PagerTests: PagerSwipeTestCase {
         XCTAssertFalse(view.holdsLayout(in: p1))
     }
 
+    private func selection(_ view: LoomView) throws -> (index: Int?, x: CGFloat, moving: Bool) {
+        if let page = view.rustPage, page.isLive {
+            page.flushPendingSync()
+            var state = try XCTUnwrap(page.observe([.string("segmentSelection"), .string("tabs")]))
+            let index = try XCTUnwrap(state.count()), moving = try XCTUnwrap(state.byte())
+            return (index == 0 ? nil : index - 1, try XCTUnwrap(state.rect()).minX, moving != 0)
+        }
+        let layer = try XCTUnwrap(element(view, "tabs").renderObject as? SegmentsLayer)
+        return (layer.selectedIndex, layer.selectionLayer.frame.minX, layer.selectionLayer.animation(forKey: "position") != nil)
+    }
+
     func testTheSegmentsPillFollowsThePositionAndSpringsOnTheSettle() throws {
-        let view = try make(), tabs = try element(view, "tabs")
-        let layer = try XCTUnwrap(tabs.renderObject as? SegmentsLayer)
+        let view = try make()
         drag(view, [(0, PagerTests.began, 0), (-30, PagerTests.changed, 16), (-100, PagerTests.changed, 32)])
         XCTAssertEqual(double(view, "pos"), 0.325, accuracy: 0.0001)
-        XCTAssertNil(layer.selectionLayer.animation(forKey: "position"), "a drag moves the pill at once")
-        let expected = LoomSegmentsGeometry.selectionFrame(at: 0.325, slots: layer.slotFrames)
-        XCTAssertEqual(layer.selectionLayer.frame.minX, expected.minX, accuracy: 0.5)
+        let pill = try selection(view)
+        XCTAssertFalse(pill.moving, "a drag moves the pill at once")
+        let expected = LoomSegmentsGeometry.selectionFrame(at: 0.325, slots: view.segmentFrames(id: "tabs"))
+        XCTAssertEqual(pill.x, expected.minX, accuracy: 0.5)
         drag(view, [(0, PagerTests.ended, 600)])
         XCTAssertEqual(int(view, "page"), 0)
-        XCTAssertNotNil(layer.selectionLayer.animation(forKey: "position"), "the settle springs it to the selected tab")
+        XCTAssertTrue(try selection(view).moving, "the settle springs it to the selected tab")
     }
 
     func testSegmentsBoundsNumericSelectionFromDecodedDocuments() throws {
@@ -699,14 +700,13 @@ final class PagerTests: PagerSwipeTestCase {
         Segments(titles: ["One", "Two", "Three"], selected: selection).id("tabs")
         """
         let view = try rendered(source, width: 400, height: 330, encoded: true)
-        let layer = try XCTUnwrap(element(view, "tabs").renderObject as? SegmentsLayer)
         let selections: [(Double, Int?)] = [
             (.greatestFiniteMagnitude, 2), (-.greatestFiniteMagnitude, 0),
             (1.75, 1), (.infinity, 2), (0, 0), (.nan, 0), (-.infinity, 0), (2, 2),
         ]
         for (value, expected) in selections {
             set(view, "selection", .double(value))
-            XCTAssertEqual(layer.selectedIndex, expected, "\(value)")
+            XCTAssertEqual(try selection(view).index, expected, "\(value)")
         }
     }
 

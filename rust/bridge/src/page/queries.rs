@@ -372,6 +372,17 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 }
             }
         }
+        [Input::Text("segmentSelection"), Input::Text(id)] => {
+            let at = page.named_instance(id)? as usize;
+            let snapshot = page.snapshot().ok()?;
+            let name = snapshot.session.instances().get(at)?.identity;
+            let (index, pill, moving) = snapshot.display.drawing()?.strip_selection(name)?;
+            w.count(index.map_or(0, |i| i + 1))?;
+            w.byte(moving.into())?;
+            if let Some(frame) = pill {
+                w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
+            }
+        }
         [Input::Text("segmentSlots"), Input::Text(id)] => {
             write_segments(page, page.named_instance(id)?, &mut w)?;
         }
@@ -1708,6 +1719,9 @@ VStack(spacing: 0) {
 }"#);
     let hex: String = document.iter().map(|byte| format!("{byte:02x}")).collect();
     let id = host::tests::hosted(&hex, 1);
+    let choice = query(id, &[Input::Text("segmentSelection"), Input::Text("s")]).unwrap();
+    assert_eq!(&choice[..5], &[1, 0, 0, 0, 0]);
+    assert_eq!(choice.len(), 37);
     let slots = query(id, &[Input::Text("segmentSlots"), Input::Text("s")]).unwrap();
     let f64_at = |b: &[u8], i: usize| f64::from_le_bytes(b[i..i + 8].try_into().unwrap());
     let (fx, fy) = (f64_at(&slots, 0), f64_at(&slots, 8));
