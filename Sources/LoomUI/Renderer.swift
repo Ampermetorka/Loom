@@ -490,6 +490,7 @@ final class Renderer {
     var dustFrozen = false {
         didSet {
             guard dustFrozen != oldValue else { return }
+            (hostView as? LoomView)?.rustPage?.surfaceChanged()
             for t in spoilerLayers.allObjects { t.dustFrozen = dustFrozen }
             for p in pieCharts.allObjects { p.particlesFrozen = dustFrozen }
             for d in mediaDust?.allObjects ?? [] { d.windowFrozen = dustFrozen }

@@ -83,7 +83,7 @@ private final class PaintedText {
 final class LoomRustSession: LoomPageSession {
     private struct Host { weak var session: LoomRustSession? }
     private static var hosts: [UInt64: Host] = [:], next: UInt64 = 0
-    fileprivate static var pages: [LoomRustPage] { hosts.values.compactMap { $0.session?.owner } }
+    static var pages: [LoomRustPage] { hosts.values.compactMap { $0.session?.owner } }
     private let id: UInt64
     private weak var runtime: LoomRuntime?
     weak var owner: LoomRustPage?
@@ -402,6 +402,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     private var drawn: [UInt64: Drawn] = [:], elementBytes = [UInt8](repeating: 0, count: 4096), isWorking = false, waiting: (reason: LoomRustTimes.Reason, swift: Double)?
     private var scrollBranches: [Bool] = [], places: [Place] = [], slid: Int?, shown: CGFloat = 0
     private(set) var isLive = false, hasFailed = false, hasBusy = false
+    var reducesMotion = LoomAccessibilityDisplay.reduceMotion() {
+        didSet { if reducesMotion != oldValue { surfaceChanged() } }
+    }
     var shownContent: CALayer? { isLive ? root : nil }
     private var comparison: DispatchWorkItem?, isTicking = false
     private weak var adopted: CALayer?
@@ -927,7 +930,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     private func currentSurface() -> Surface {
-        Surface(size: view.bounds.size, scale: view.renderer.scale, flags: (view.renderer.theme.isDark ? 1 : 0) | (view.isRightToLeftLayout ? 2 : 0) | 16,
+        Surface(size: view.bounds.size, scale: view.renderer.scale, flags: (view.renderer.theme.isDark ? 1 : 0) | (view.isRightToLeftLayout ? 2 : 0)
+                | (reducesMotion ? 4 : 0) | 16 | (view.renderer.dustFrozen ? 64 : 0),
                 resources: resources, top: view.scrollInsets?.top ?? 0, bottom: (view.scrollInsets?.bottom ?? 0) + view.footerInset, hasInsets: view.scrollInsets != nil || view.footerInset > 0)
     }
 
@@ -1919,7 +1923,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
     }
 
-    func flushPendingSync() { if let waiting { show(waiting.reason, swift: waiting.swift) } }
+    func surfaceChanged() { if isLive && waiting == nil { sync(.surface) } }
+    func flushPendingSync() { if let waiting, waiting.reason != .surface || !view.runtime.hasPendingChanges { show(waiting.reason, swift: waiting.swift) } }
 
     func sync(_ reason: LoomRustTimes.Reason, swift: Double = 0) {
         guard !isWorking, Thread.isMainThread else { return }
@@ -1927,7 +1932,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             if waiting == nil { showAfterCommit() }
             waiting = (reason, swift + (waiting?.swift ?? 0))
             if !loomRustControls { root.setNeedsLayout() }
-        } else if isLive, reason == .update || reason == .motion, view.window == nil {
+        } else if isLive, reason == .update || reason == .motion || reason == .surface, view.window == nil {
             waiting = (reason, swift + (waiting?.swift ?? 0))
         } else {
             show(reason, swift: swift)
@@ -2667,7 +2672,7 @@ extension NodeKind {
 }
 
 enum LoomRustTimes {
-    enum Reason: String { case open, update, theme, scroll, motion }
+    enum Reason: String { case open, update, theme, scroll, motion, surface }
     static var spent = 0.0
     private static let path = ProcessInfo.processInfo.environment["TG_RUST_UI_TIMES"], writer = DispatchQueue(label: "loom.rust.times", qos: .utility)
     private static var lines: [(Document, Reason, Double, Double)] = []

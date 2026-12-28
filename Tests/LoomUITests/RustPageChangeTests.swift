@@ -1101,10 +1101,27 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertEqual(scroll.scrollOffset.y, 300)
     }
 
+    func testPathFollowsReducedMotionWithoutAnEnvironmentSlot() throws {
+        hold(LoomAccessibilityDisplay.reduceMotion, { true }) { LoomAccessibilityDisplay.reduceMotion = $0 }
+        let view = try rendered(#"Text("AB").alongPath(rect: [0, 0, 80, 40], speed: 10)"#, width: 80, height: 40, trust: .app)
+        XCTAssertEqual(view.rustPage?.isLive, true)
+        XCTAssertEqual(view.frameClock?.subscriberCount ?? 0, 0)
+        LoomAccessibilityDisplay.reduceMotion = { false }
+        LoomAccessibilityDisplay.refresh()
+        flush(view)
+        XCTAssertEqual(view.frameClock?.subscriberCount, 1)
+    }
+
+    func testSpoilerDustStopsWhenThePageJoinsAnInactiveWindow() throws {
+        let view = try rendered(#"Rect().frame(width: 80, height: 40).particles(style: "spoiler", stationary: true, revealed: false)"#, width: 80, height: 40, trust: .app)
+        XCTAssertEqual(view.frameClock?.subscriberCount, 1)
+        windows.append(makeWindow(view, style: .titled))
+        flush(view)
+        XCTAssertEqual(view.frameClock?.subscriberCount, 0)
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
-        let before = LoomView.framesIgnoreOcclusion
-        LoomView.framesIgnoreOcclusion = true
-        defer { LoomView.framesIgnoreOcclusion = before }
+        hold(LoomView.framesIgnoreOcclusion, true) { LoomView.framesIgnoreOcclusion = $0 }
         let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))
         XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertTrue(view.rustDeferredLayout)
         let emitters = pieces(try XCTUnwrap(view.rustPage?.shownContent)).compactMap { $0 as? CAEmitterLayer }
@@ -1713,9 +1730,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testAPressMovesTheLayersTheRustPageShows() throws {
-        let reducesMotion = LoomControlTimeline.reducesMotion
-        defer { LoomControlTimeline.reducesMotion = reducesMotion }
-        LoomControlTimeline.reducesMotion = { false }
+        hold(LoomControlTimeline.reducesMotion, { false }) { LoomControlTimeline.reducesMotion = $0 }
         let source = try Self.fixture("rust-page-press")
         let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 60))
         let page = try XCTUnwrap(view.rustPage)
