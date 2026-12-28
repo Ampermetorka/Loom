@@ -77,7 +77,7 @@ extension MetalGlassCaptureLayer where Related == Self {
         var child = faded[faded.count - 1], earlier: Set<ObjectIdentifier> = [ObjectIdentifier(child)], shared: [Self] = []
         while child !== root {
             guard let parent = child.superlayer, parent === root || !parent.changesGlass, let siblings = parent.sublayers,
-                  siblings.allSatisfy({ $0.zPosition == 0 }), let index = siblings.firstIndex(where: { $0 === child }),
+                  zip(siblings, siblings.dropFirst()).allSatisfy({ $0.zPosition <= $1.zPosition }), let index = siblings.firstIndex(where: { $0 === child }),
                   !shared.isEmpty || siblings[(index + 1)...].contains(where: { kept.contains(ObjectIdentifier($0)) }) else { return nil }
             for sibling in siblings[..<index] { earlier.insert(ObjectIdentifier(sibling)) }
             shared.append(parent)

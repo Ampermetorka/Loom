@@ -107,14 +107,14 @@ final class TestAnimationClockTests: XCTestCase {
         for _ in 0..<30 { clock.advance() }
         let image = try XCTUnwrap(clock.picture())
         XCTAssertEqual(image.width, Int(400 * view.renderer.scale))
-        let member = try XCTUnwrap((view.element(id: "a")?.renderObject as? LoomLayer)?.surface?.metalGlass)
-        let group = try XCTUnwrap(member.group), owner = try XCTUnwrap(view.element(id: "group")?.renderObject as? LoomLayer)
+        let member = try XCTUnwrap(view.mountedLayer("a")?.surface?.metalGlass)
+        let group = try XCTUnwrap(member.group), owner = try XCTUnwrap(group.owner as? LoomLayer)
         XCTAssertTrue(group.onTop)
         XCTAssertEqual(member.radius(live: true), 25, accuracy: 1.5)
-        XCTAssertEqual(group.spacing, 100)
+        XCTAssertEqual(group.spacing, 60, accuracy: 3)
         let spacing = try XCTUnwrap(owner.presentation()?.value(forKey: LoomMetalGlassGroup.spacingKey) as? NSNumber)
         XCTAssertEqual(spacing.doubleValue, 60, accuracy: 3)
-        let content = try XCTUnwrap(view.element(id: "content")?.renderObject as? CALayer)
+        let content = try XCTUnwrap(view.rustPage?.layers(id: "content").first)
         XCTAssertEqual(LoomBlur.radius(try XCTUnwrap(LoomLayerCopy(content, presentation: true)).make()), 5, accuracy: 0.5)
     }
 

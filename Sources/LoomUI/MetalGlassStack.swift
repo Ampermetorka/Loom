@@ -38,9 +38,11 @@ struct LoomMetalGlassStack {
 
     private static func lenses(all group: LoomMetalGlassGroup, _ owner: CALayer, plan: LoomMetalGlassGroup.Plan, in root: CALayer) -> Bool {
         guard let lensed = plan.lensed else { return false }
-        if lensed.layer !== owner {
-            let held = owner.sublayers?.filter { $0 !== group.output && !$0.isHidden } ?? []
-            guard held.count == 1, held.first === lensed.layer, !owner.paintsUnderGlass, lensed.layer.opacity == 1 else { return false }
+        var held = lensed.layer
+        while held !== owner {
+            guard held.opacity == 1, let holder = held.superlayer, !holder.paintsUnderGlass,
+                  holder.sublayers?.allSatisfy({ $0 === held || $0 === group.output || $0.isHidden }) == true else { return false }
+            held = holder
         }
         let area = lensed.rect.offsetBy(dx: plan.canvas.minX, dy: plan.canvas.minY).insetBy(dx: -1, dy: -1)
         let frame: (CALayer) -> CGRect = { LoomMetalGlassGroup.rootFrame($0, in: root, live: false) }

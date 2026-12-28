@@ -936,9 +936,11 @@ final class MetalTabInkMasks {
     }
 }
 
+private let pageLayerClass: AnyClass? = NSClassFromString("LoomDisplayLayer")
+
 extension CALayer: MetalGlassCaptureLayer {
     var glassKind: MetalGlassLayerKind {
-        if type(of: self) == LoomLayer.self || type(of: self) == CALayer.self { return .plain }
+        if type(of: self) == LoomLayer.self || type(of: self) == CALayer.self || type(of: self) == pageLayerClass { return .plain }
         return self is TextLayer || self is ImageLayer || self is LiveTextLayer || self is LoomMetalGlassLayer ? .measured : .unknown
     }
 

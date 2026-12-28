@@ -852,7 +852,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     var clock: (() -> TimeInterval)?
-    private var frameTime: TimeInterval { clock?() ?? Date().timeIntervalSince1970 }
+    private var frameTime: TimeInterval { clock?() ?? view.frameClock.flatMap { $0.manual ? $0.frameTarget : nil } ?? Date().timeIntervalSince1970 }
     private func surfaceValues(_ s: Surface) -> [Value] {
         var base: [Value] = [.double(Double(s.size.width)), .double(Double(s.size.height)), .double(frameTime), .double(1), .double(Double(s.scale)), .int(s.flags), .null, .int(s.resources)]
         if s.hasInsets { base += [.double(Double(s.top)), .double(Double(s.bottom))] }
