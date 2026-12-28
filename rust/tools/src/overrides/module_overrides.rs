@@ -10,7 +10,7 @@ use super::{
     signing::Signer,
     storage::Folder,
 };
-use crate::live::paths::resolved_file;
+use crate::live::paths::{path_text, resolved_file};
 use loom_compiler::{ModuleSource, Trust};
 use std::{
     collections::BTreeMap,
@@ -105,7 +105,7 @@ pub fn file_resolver(
     validate: Option<Rc<dyn Fn(&Path, &[u8]) -> Result<(), String>>>,
 ) -> ModuleResolver {
     let root = resolved_file(root);
-    let mut prefix = root.to_string_lossy().into_owned();
+    let mut prefix = path_text(&root);
     if !prefix.ends_with('/') {
         prefix.push('/');
     }
@@ -123,8 +123,7 @@ pub fn file_resolver(
             None => root.clone(),
         };
         let file = resolved_file(&base.join(path));
-        let Some(relative) = file
-            .to_string_lossy()
+        let Some(relative) = path_text(&file)
             .strip_prefix(prefix.as_str())
             .map(String::from)
         else {
@@ -139,7 +138,7 @@ pub fn file_resolver(
                 if error.kind() == std::io::ErrorKind::NotFound {
                     if let (Some(fallback), true) = (&fallback, is_loom) {
                         return Ok(ModuleSource {
-                            id: file.to_string_lossy().into_owned(),
+                            id: path_text(&file),
                             text: fallback(&relative, None)?.text,
                         });
                     }
@@ -173,12 +172,12 @@ pub fn file_resolver(
             };
             let baseline = fallback(&relative, None)?;
             return Ok(ModuleSource {
-                id: file.to_string_lossy().into_owned(),
+                id: path_text(&file),
                 text: baseline.text,
             });
         }
         Ok(ModuleSource {
-            id: file.to_string_lossy().into_owned(),
+            id: path_text(&file),
             text,
         })
     })
@@ -396,9 +395,7 @@ impl<C: Compiler> ScreenResolver<C> {
 
     fn source_id(&self, id: &str) -> Option<String> {
         self.directory().map(|directory| {
-            resolved_file(&directory.join(format!("{id}.loom")))
-                .to_string_lossy()
-                .into_owned()
+            path_text(&resolved_file(&directory.join(format!("{id}.loom"))))
         })
     }
 
@@ -771,7 +768,7 @@ impl<C: Compiler> ScreenResolver<C> {
             .map(Path::to_path_buf)
             .unwrap_or_default();
         let prelude = self.effective_prelude();
-        let source_id = served.path.to_string_lossy().into_owned();
+        let source_id = path_text(&served.path);
         let modules = self.module_resolver(Some(&folder), active, None);
         let modules_ref = modules.as_deref().map(|resolver| resolver as Modules);
         let compile = |modules: Option<Modules>| {
@@ -825,7 +822,7 @@ impl<C: Compiler> ScreenResolver<C> {
                 Some((module.to_owned(), source.to_owned())),
             );
             let source_id = match &own {
-                None => Some(served.path.to_string_lossy().into_owned()),
+                None => Some(path_text(&served.path)),
                 Some(_) => self.source_id(&screen),
             };
             let prelude = self.effective_prelude();
