@@ -1156,14 +1156,19 @@ extension MetalGlassTests {
             defer { window.close() }
             let group = try XCTUnwrap(layer(view, id: "a")?.surface?.metalGlass?.group)
             var data: [Data] = [], copied: [Int] = []
-            for (name, value) in steps {
-                view.runtime.set(name, value)
-                view.updateNow()
+            func converge() {
                 for _ in 0..<200 {
                     let drawn = view.renderer.drawMetalGlass(still: false)
                     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
                     if drawn == 0, group.inFlight == 0 { break }
                 }
+            }
+            for (name, value) in steps {
+                group.dirty = true
+                converge()
+                view.runtime.set(name, value)
+                view.updateNow()
+                converge()
                 data.append(try XCTUnwrap(LoomShaders.readBack(try XCTUnwrap(group.latest?.texture))?.dataProvider?.data) as Data)
                 copied.append(group.lastCopiedLayers)
             }
