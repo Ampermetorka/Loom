@@ -4280,20 +4280,29 @@ impl PageLayout {
             let props = effects.and_then(Effects::code_field);
             let disabled = props.is_some_and(|(_, disabled)| disabled);
             let active = self.active_code(pen.instance);
+            let identity = self.identity(e);
+            let typed = self.codes.iter().find(|code| code.identity == identity);
+            let draft = typed.filter(|code| code.is_draft).map(|code| code.entry.code());
             let text = active
                 .map(|(text, _)| text)
+                .or(draft.as_deref())
                 .or_else(|| props.map(|(text, _)| text))
                 .unwrap_or("");
             let caret = active.map(|(_, caret)| caret);
             let now = self.movers.time.unwrap_or(0.);
             let digits = pen.into.code_digits.of(self.view(e));
-            let moving = digits.update(pen.instance, count, text, caret, active.is_some(), disabled, now);
+            let moving = digits.update(pen.instance, typed, count, text, caret, active.is_some(), disabled, now);
+            digits.sample.shifts.clear();
+            digits.sample.shifts.extend(self.signs.cell_shifts(e));
+            let moving = moving || !digits.sample.shifts.is_empty();
+            let shifts = digits.sample.shifts.clone();
             pen.into.breaks += 1;
             if moving {
                 pen.again(FRAME);
             }
             let color = self.theme.color(Ink::NONE, "surface");
-            for frame in crate::controls::code_entry::CodeCells::new(frame, count).frames() {
+            for (cell, mut frame) in crate::controls::code_entry::CodeCells::new(frame, count).frames().enumerate() {
+                frame.x += shifts.iter().find(|shift| shift.0 == cell).map_or(0., |shift| shift.1);
                 let shell = Shell { frame, radii: [10.; 4], smooth: true };
                 pen.put(Step::Fill { shell, color });
             }

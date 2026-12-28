@@ -3035,8 +3035,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if !e.style.disabled, let index = TimeLayout(e, type).field(at: local) { focus(e, field: index) }
     }
 
+    private func takeKeys() {
+        top.releaseKeys()
+        #if os(Linux) || os(Windows)
+        takeRustKeys()
+        #endif
+    }
+
     private func focus(_ e: Element, field index: Int) {
-        if painter.timeEntry?.element !== e { top.releaseKeys() }
+        if painter.timeEntry?.element !== e { takeKeys() }
         if let entry = painter.timeEntry, entry.element === e { return entry.select(index) }
         focus(nil)
         painter.timeEntry = TimeEntry(e, index: index, session: Self.nextSession())
@@ -3072,7 +3079,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             publish()
             loom_host_redraw()
         }
-        if let e, painter.field?.element !== e { top.releaseKeys() }
+        if let e, painter.field?.element !== e { takeKeys() }
         guard e == nil ? painter.field != nil : painter.field?.element !== e else { return }
         composed = nil
         openMenu = nil
@@ -3283,7 +3290,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         _ = field.sync(text: runtime.slots[Int(slot)].text)
     }
 
-    private func keep(_ e: Element, _ text: String, kind: String) {
+    func keep(_ e: Element, _ text: String, kind: String) {
         if let key = FieldTexts.key(e) { painter.texts[key] = text }
         if let slot = e.style.binding { runtime.set(slot: Int(slot), .string(text)) }
         if let action = e.style.onChange {
@@ -3867,7 +3874,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         focus(nil)
     }
 
-    private var isRustTyping: Bool {
+    var isRustTyping: Bool {
         #if os(Linux) || os(Windows)
         return Self.rustTypist === self
         #else

@@ -213,6 +213,7 @@ pub enum Report<'a> {
     Time(TimeValue),
     Entry(Action<'a>),
     Submit(String),
+    Code(String, &'static str),
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -222,6 +223,7 @@ pub struct Outcome<'a> {
     pub stored: Option<(u32, String)>,
     pub returned: bool,
     pub left: bool,
+    pub refused: bool,
     pub reports: Vec<(usize, Report<'a>)>,
 }
 

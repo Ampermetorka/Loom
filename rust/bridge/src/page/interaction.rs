@@ -102,6 +102,18 @@ fn typed(v: Input<'_>) -> Option<Typed<'_>> {
 fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> {
     let identity = live.page.focused_identity()?;
     let mut w = frame::Writer(b"LPU1".to_vec());
+    let offset = match question {
+        &[start, _] => Some(integer(start)?),
+        _ => None,
+    };
+    if let Some((caret, Frame { x, y, width, height })) = live.page.code_caret(offset) {
+        if question.is_empty() {
+            w.put(&identity.0.to_le_bytes())?;
+        }
+        w.floats(&[x, y, width, height])?;
+        w.count(caret)?;
+        return (question.len() != 3).then_some(w.0);
+    }
     if let Some(Frame { x, y, width, height }) = live.page.entry_frame() {
         if question.is_empty() {
             w.put(&identity.0.to_le_bytes())?;
@@ -161,7 +173,7 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     if live.metrics.missing {
         return None;
     }
-    if let Some(Press { point, clicks, extends }) = press.filter(|_| outcome.handled && live.page.entry_frame().is_none()) {
+    if let Some(Press { point, clicks, extends }) = press.filter(|_| outcome.handled && live.page.entry_frame().is_none() && live.page.code_caret(None).is_none()) {
         let single = clicks <= 1;
         live.page.press_field(room, focused, clicks != 2, surface.now);
         if let Some(offset) = host.and_then(|host| (host.spot)(live.page.snapshot().ok()?.layout, point, !single)) {
@@ -179,6 +191,7 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     flags |= if outcome.left { 8 } else { 0 };
     flags |= if outcome.returned { 16 } else { 0 };
     flags |= if !outcome.reports.is_empty() { 32 } else { 0 };
+    flags |= if outcome.refused { 64 } else { 0 };
     w.byte(flags)?;
     if let Some(copied) = &outcome.copied {
         w.count(copied.len())?;
@@ -196,11 +209,13 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
             w.byte(match &report {
                 Report::Submit(_) => 1,
                 Report::Entry(Action::Focus(_)) => 2,
+                Report::Code(..) => 3,
                 _ => 0,
             })?;
             match report {
                 Report::Time(time) => time.with_record(|value| library::input(&mut w, value))?,
                 Report::Submit(text) => library::input(&mut w, Input::Text(&text))?,
+                Report::Code(code, kind) => library::input(&mut w, Input::Record(&[("code", Input::Text(&code)), ("kind", Input::Text(kind))]))?,
                 Report::Entry(action) => action.with_record(|value| library::input(&mut w, value)).unwrap_or_else(|| w.byte(0))?,
             }
         }
@@ -1021,6 +1036,16 @@ mod tests {
         }
     }
 
+    fn asked(id: u64, event: &[Input<'_>]) -> Vec<u8> {
+        let surface = [200, 100, 0, 1, 1, 0, 1, 1].map(Input::Int);
+        let packet = [Input::List(&surface), Input::List(&[]), Input::List(&[Input::Int(0); 3]), Input::List(&[Input::List(event)])];
+        let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+        assert_eq!(answer.state, crate::DONE, "{event:?}");
+        let data = find::<Vec<u8>>(answer.id).unwrap().to_vec();
+        assert!(crate::free(answer.id));
+        data
+    }
+
     fn told_things(data: &[u8]) -> String {
         let (flags, mut rest) = (data[4], &data[5..]);
         let mut told = Vec::new();
@@ -1100,15 +1125,7 @@ mod tests {
                 KeyEntry(text: \"\", selection: [0, 0]).disabled(on).frame(width: 100, height: 20).onChange { }
             }",
         );
-        let surface = [200, 100, 0, 1, 1, 0, 1, 1].map(Input::Int);
-        let ask = |event: &[Input<'_>]| {
-            let packet = [Input::List(&surface), Input::List(&[]), Input::List(&[Input::Int(0); 3]), Input::List(&[Input::List(event)])];
-            let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
-            assert_eq!(answer.state, crate::DONE, "{event:?}");
-            let data = find::<Vec<u8>>(answer.id).unwrap().to_vec();
-            assert!(crate::free(answer.id));
-            data
-        };
+        let ask = |event: &[Input<'_>]| asked(id, event);
         let send = |event: &[Input<'_>]| told_things(&ask(event));
         let key = |code, letter, flags: u32| send(&[Input::Int(11), Input::Int(code), letter, Input::Int(flags.into())]);
         let press = |y, clicks| send(&[Input::Int(16), Input::Null, Input::Double(30.), Input::Double(y), Input::Int(clicks), Input::Bool(false)]);
@@ -1176,6 +1193,49 @@ mod tests {
         };
         assert_eq!(send(&way), 58.);
         assert_eq!(send(&way), 58.);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_code_field_tells_its_document_every_digit() {
+        let id = open(
+            "state code = \"12\"
+            state locked = false
+            VStack(spacing: 0, alignment: .leading) {
+                CodeField(count: 3, code: $code).disabled(locked).frame(width: 200, height: 40).onChange { if newValue.kind == \"paste\" { locked = true } }.onTap { }
+            }",
+        );
+        let send = |event: &[Input<'_>]| {
+            let data = asked(id, event);
+            format!("{}{}", told_things(&data), if data[4] & 64 != 0 { " refused" } else { "" })
+        };
+        let key = |code, flags: u32| send(&[Input::Int(11), Input::Int(code), Input::Null, Input::Int(flags.into())]);
+        let typed = |text| send(&[Input::Int(12), Input::Text(text)]);
+        let press = |cell: i64| send(&[Input::Int(16), Input::Null, Input::Int(52 + 48 * cell), Input::Int(50), Input::Int(1), Input::Bool(false)]);
+        let is_typing = || find::<PageHandle>(id).unwrap().lock().unwrap().as_mut().unwrap().page.focused_identity().is_some();
+        let caret = || {
+            is_typing().then(|| {
+                let data = asked(id, &[Input::Int(17)]);
+                assert_eq!(data.len(), 48);
+                ((f64::from_le_bytes(*data[12..].first_chunk().unwrap()) - 32.) / 48., data[44])
+            })
+        };
+        let told = |kind, code| format!("0 3 code={code} kind={kind}");
+
+        assert_eq!((typed("1"), press(1), caret()), (String::new(), String::new(), Some((1., 1))));
+        assert_eq!((key(51, 0), caret()), (told("delete", "1"), Some((0., 0))));
+        assert_eq!((key(124, 0), key(124, 0), caret()), (String::new(), String::new(), Some((2., 1))));
+        assert_eq!((typed("9"), caret()), (told("type", "19"), Some((1., 1))));
+        assert_eq!((key(36, 0), typed("x"), caret()), (String::new(), " refused".to_owned(), Some((1., 1))));
+        assert_eq!((typed("5"), caret()), (told("type", "159"), Some((2., 2))));
+        assert_eq!((typed("4"), caret()), ([told("type", "154"), "0 1 154".to_owned()].join(", "), Some((2., 2))));
+        assert_eq!((key(48, SHIFT), key(48, 0), caret()), (String::new(), String::new(), Some((2., 2))));
+        assert_eq!((key(48, 0), caret()), ("0 1 154".to_owned(), Some((0., 0))));
+        assert_eq!((key(0, 1 << 20), key(126, 0)), (String::new(), " refused".to_owned()));
+        assert_eq!(send(&[Input::Int(13), Input::Text("1234")]), "");
+        assert_eq!(send(&[Input::Int(13), Input::Text("code 7 0 8")]), [told("paste", "708"), "0 1 708".to_owned()].join(", "));
+        assert_eq!((typed("1"), key(51, 0), key(126, 0), press(0), caret()), (String::new(), String::new(), String::new(), String::new(), Some((0., 0))));
+        assert_eq!((asked(id, &[Input::Int(11), Input::Int(48), Input::Null, Input::Int(0)])[4], key(53, 0), caret()), (0, String::new(), None));
         assert!(crate::free(id));
     }
 

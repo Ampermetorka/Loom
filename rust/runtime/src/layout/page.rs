@@ -16,7 +16,7 @@ use crate::display::{
     Defaults, EffectTable, Effects, GradientSpace, GradientSpaces, HostWallpaper, Ink,
     MotionLimits, Movers, Paint, Pose, Reach, Rgba, Theme,
 };
-use crate::controls::{Point, field_drag::FieldHold, field_style::FieldHost};
+use crate::controls::{Point, code_entry::TypedCode, field_drag::FieldHold, field_style::FieldHost};
 use crate::identity::InstanceId;
 use crate::access::TextLink;
 use crate::model::{Frame, Value};
@@ -327,6 +327,7 @@ pub struct ImageItem<'a> {
 pub struct PageLayout {
     pub layout: Box<Layout>,
     drafts: Vec<Draft>,
+    pub(crate) codes: Vec<TypedCode>,
     pub row_keep: Option<f64>,
     pub(crate) keeps_rows: bool,
     pub reduces_transparency: bool,
@@ -508,6 +509,7 @@ impl Default for PageLayout {
         Self {
             layout: Box::default(),
             drafts: Vec::new(),
+            codes: Vec::new(),
             row_keep: None,
             keeps_rows: false,
             reduces_transparency: false,
@@ -1075,6 +1077,12 @@ impl PageLayout {
             }
         }
         Ok(spans)
+    }
+
+    pub(crate) fn names_draft(&self, session: &Session<'_>, instance: u32) -> Result<bool> {
+        let instance = session.instances().get(instance as usize).ok_or(Error::InvalidReference)?;
+        let props = instance.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
+        Ok(matches!(DraftField::of(session.values(), instance.identity, props), DraftField::Named(_)))
     }
 
     pub(crate) fn keep_draft(&mut self, session: &Session<'_>, instance: u32, text: &str) -> Result<()> {

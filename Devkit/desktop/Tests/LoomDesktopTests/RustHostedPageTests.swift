@@ -610,6 +610,71 @@ final class RustHostedPageTests: XCTestCase {
         try compareSteps(source, size, acts, until: [2, 17, 18, 25, acts.count])
     }
 
+    func testACodeFieldTakesDigitsKeysAndPastesAsInSwift() throws {
+        hold(Screen.rustKeys, true) { Screen.rustKeys = $0 }
+        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
+        hold(Screen.beep, Screen.beep) { Screen.beep = $0 }
+        let source = """
+        state code = "12"
+        state note = ""
+        state locked = false
+        VStack(spacing: 0, alignment: .leading) {
+            CodeField(count: 4, code: $code).disabled(locked).frame(width: 220, height: 50).id("code")
+                .onChange { emit("edit", newValue); if newValue.code == "9999" { code = "" }; if newValue.code == "7777" { locked = true } }.onTap { emit("submit", code) }
+            TextField("Note", text: $note).frame(width: 120, height: 30).id("note")
+            CodeField(count: 3).frame(width: 220, height: 50).id("own").onTap { emit("own", "") }
+        }
+        """
+        let size = CGSize(width: 240, height: 150)
+        func click(_ id: String, _ cell: Int) -> Act {
+            { screen in
+                screen.wakeHostedPage()
+                guard let e = find(screen, id) else { return XCTFail(id) }
+                let frame = LoomCodeCells(count: id == "code" ? 4 : 3, in: e.frame.size).frame(max(0, cell))
+                screen.click(screen.window(e).apply(CGPoint(x: cell < 0 ? frame.minX - 4 : frame.midX, y: frame.midY)))
+            }
+        }
+        let type: (String) -> Act = { text in { $0.edit(0, session: 0, range: nil, text: text, selected: nil) } }
+        let paste: (String) -> Act = { text in { $0.paste(text) } }
+        let key: (String, UInt32) -> Act = { name, modifiers in { $0.key(name, modifiers: modifiers) } }
+        let acts: [(String, Act)] = [
+            ("beside", click("code", -1)), ("nothing", type("1")), ("second", click("code", 1)), ("back", key("backspace", 0)), ("right", key("right", 0)), ("right again", key("right", 0)),
+            ("7", type("7")), ("letter", type("x")), ("return", key("enter", 0)), ("hole", type("5")), ("last", type("6")), ("right to the start", key("right", 0)), ("left to the end", key("left", 0)),
+            ("tab", key("tab", 0)), ("shift tab", key("tab", 1)), ("up", key("up", 0)), ("all", key("a", 16)), ("delete", key("backspace", 0)), ("note", click("note", 0)), ("text", type("ab")),
+            ("shift tab in", key("tab", 1)), ("short paste", paste("12")), ("paste", paste("code 3 4 5 6")), ("cleared", paste("9999")), ("after", type("8")), ("beside again", click("code", -1)), ("still", type("1")),
+            ("own", click("own", 2)), ("own digit", type("4")), ("own return", key("enter", 0)), ("own rest", type("23")), ("own gone", key("escape", 0)), ("gone", type("5")),
+            ("locks", click("code", 0)), ("locked", paste("7777")), ("locked digit", type("1")), ("locked key", key("backspace", 0)), ("locked cell", click("code", 2)), ("locked tab", key("tab", 0)), ("note again", type("c")),
+        ]
+        func play(rust: Bool, until end: Int) throws -> ([String], Data) {
+            RustHostedPage.isOn = rust
+            let window = TestRenderWindow(), screen = try open(source, size)
+            var log: [String] = [], heard = "", now = 0.0
+            window.screen = screen
+            Screen.beep = { heard += " beep" }
+            screen.emitted = { name, args in
+                let fields = args.first?.fields.map { $0.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.text)" }.joined(separator: " ") }
+                heard += " \(name)[\(fields ?? args.first?.text ?? "")]"
+                return true
+            }
+            let picture = try captureData(size, frame: { scale in window.perform { screen.frame(size, scale: scale, time: now) } }, step: { step in
+                XCTAssertEqual(screen.drawsRustPage, rust, "\(step)")
+                guard step < end else { return false }
+                now += 0.05
+                window.perform { acts[step].1(screen) }
+                let field = window.field
+                log.append("\(acts[step].0): \(screen.runtime.value(of: "note")?.text ?? "") \(screen.editing) \(field?.isSecret == true) \(field?.isSecret == true ? field?.frame ?? .zero : .zero)\(heard)")
+                heard = ""
+                return true
+            })
+            return (log, picture)
+        }
+        for end in [3, 4, 8, 9, 11, 13, 16, 19, 23, 25, 29, 30, 32, 35, 38, acts.count] {
+            let swift = try play(rust: false, until: end), rust = try play(rust: true, until: end)
+            for (swift, rust) in zip(swift.0, rust.0) { XCTAssertEqual(swift, rust) }
+            XCTAssertEqual(swift.1, rust.1, "the picture after \(acts[end - 1].0)")
+        }
+    }
+
     func testATimePickerThatPutsAnotherOneAboveItselfKeepsItsDigits() throws {
         hold(Screen.rustKeys, true) { Screen.rustKeys = $0 }
         hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }

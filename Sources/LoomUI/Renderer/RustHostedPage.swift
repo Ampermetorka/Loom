@@ -54,20 +54,21 @@ final class RustHostedPage {
     }
 
     private static func takesKeys(_ runtime: LoomRuntime) -> Bool {
-        guard runtime.document.nodes.contains(where: { [.textField, .timePicker, .keyEntry].contains($0.kind) }),
+        guard runtime.document.nodes.contains(where: { [.textField, .timePicker, .keyEntry, .codeField].contains($0.kind) }),
               !["key", "fieldKey", "paste"].contains(where: runtime.hasHandler) else { return false }
         return runtime.document.nodes.allSatisfy { node in
             switch node.kind {
             case .textField: return !node.props.contains { [.onChange, .onTap, .onFocus, .secure, .limit, .allow, .secretField].contains($0.key) }
-            case .timePicker, .keyEntry: return runtime.document.slot(named: "$focusedField") == nil && (node.kind == .timePicker || !node.props.contains { $0.key == .onFocus })
-            case .searchField, .tokenField, .codeField: return false
+            case .codeField where node.props.contains { $0.key == .secretField }: return false
+            case .timePicker, .keyEntry, .codeField: return runtime.document.slot(named: "$focusedField") == nil && (node.kind == .timePicker || !node.props.contains { $0.key == .onFocus })
+            case .searchField, .tokenField: return false
             default: return !node.kind.isScroll || !holdsPicker(node, runtime.document.nodes)
             }
         }
     }
 
     private static func holdsPicker(_ node: Node, _ nodes: [Node]) -> Bool {
-        node.children.contains { nodes.indices.contains(Int($0)) && ([.timePicker, .keyEntry].contains(nodes[Int($0)].kind) || holdsPicker(nodes[Int($0)], nodes)) }
+        node.children.contains { nodes.indices.contains(Int($0)) && ([.timePicker, .keyEntry, .codeField].contains(nodes[Int($0)].kind) || holdsPicker(nodes[Int($0)], nodes)) }
     }
 
     private static func opening(_ runtime: LoomRuntime, _ palette: Palette) -> Opening {
