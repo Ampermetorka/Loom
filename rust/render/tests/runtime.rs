@@ -3182,7 +3182,7 @@ fn a_movement_is_given_to_the_display_when_the_rest_of_the_page_stands_still() {
     let source = r##"
 state step = 0
 VStack {
-    if step > 0 { Rect().fill("#ff0000").frame(width: 20, height: 10).keyframes(rotation: [0, 360], duration: 2, repeat: true, curve: "linear") }
+    if step > 0 { Rect().fill("#ff0000").frame(width: 20, height: 10).keyframes(opacity: [0, 1], duration: 2, repeat: true, curve: "linear") }
     Text("\(step)")
 }
 "##;
@@ -3204,6 +3204,28 @@ VStack {
     }
     assert!(handed(&pages[1]));
     assert_same_looks(&mut pages, 100.6, "busy again");
+}
+
+#[test]
+fn a_rotation_is_given_to_the_display_while_the_rest_of_the_page_changes() {
+    use loom_runtime::{model::SlotId, session::{Event, Input}};
+    let source = r##"
+state step = 0
+VStack {
+    if step > 0 { Rect().fill("#ff0000").frame(width: 20, height: 10).keyframes(rotation: [0, 360], duration: 2, repeat: true, curve: "linear") }
+    Text("\(step)")
+}
+"##;
+    let mut pages = looping(source);
+    for step in 1..6 {
+        let now = 100. + f64::from(step) * 0.1;
+        for page in &mut pages {
+            page.step(&[Event::Set(SlotId(0), Input::Int(i64::from(step)))], &[], beat(now), &mut Room).unwrap();
+        }
+        let snapshot = pages[1].snapshot().unwrap();
+        assert!((0..9).any(|at| snapshot.display.drawing().unwrap().loop_at(at).is_some()) && !snapshot.moves_on);
+        assert_same_looks(&mut pages, now, "busy");
+    }
 }
 
 #[test]
