@@ -32,6 +32,7 @@ use std::ops::Range;
 mod packed;
 pub(crate) use packed::{Amounts, Snapshot, same_bytes};
 pub mod packet;
+pub(crate) mod parts;
 mod pending;
 mod restricted;
 mod revise;
@@ -1946,7 +1947,7 @@ impl<'a> Session<'a> {
                 }
                 turn.state.list_nodes.remove(&slot);
                 turn.state.slots[index] = value;
-                let update = turn.update(&self.frame, &[slot])?;
+                let update = turn.update(&self.frame, &[slot], &|_| Some(old))?;
                 turn.budget.check_time()?;
                 Ok(update)
             })();
