@@ -9,7 +9,8 @@ type Rows = HashMap<Key, Place>;
 struct Place {
     instance: u32,
     identity: u64,
-    top: f64,
+    start: f64,
+    across: bool,
     clip: Frame,
 }
 
@@ -24,11 +25,11 @@ fn visible(page: &Page<'_>, slot: u32, field: Option<&str>) -> Option<(Rows, Vec
         let (Some(index), Some(key)) = (row.row_index, row.row_key) else { continue };
         let list = snapshot.layout.element(parent as usize)?;
         let Some(placed) = snapshot.layout.element(at) else { continue };
-        let Some((top, _, clip)) = snapshot.layout.visible_row_place(list, index as usize, placed) else { continue };
+        let Some((start, _, clip, across)) = snapshot.layout.visible_row_motion(list, index as usize, placed) else { continue };
         let id = session.instances().get(parent as usize)?.identity.0;
         let mut encoded = Writer(Vec::new());
         encoded.value(session.values(), key, 0)?;
-        rows.insert((id, encoded.0), Place { instance: at.try_into().ok()?, identity: row.identity.0, top, clip });
+        rows.insert((id, encoded.0), Place { instance: at.try_into().ok()?, identity: row.identity.0, start, across, clip });
     }
     Some((rows, lists))
 }
@@ -92,8 +93,8 @@ impl Moves {
             for key in keys {
                 let before = old.get(key);
                 let after = new.get(key);
-                let origin = before.map(|p| p.top).or_else(|| edges.get(key).copied());
-                let shift = origin.zip(after).map_or(0., |(top, b)| top - b.top);
+                let origin = before.map(|p| p.start).or_else(|| edges.get(key).copied());
+                let shift = origin.zip(after).map_or(0., |(start, b)| start - b.start);
                 let explicit = moved.contains(&key.1);
                 let travels = explicit && (before.is_none() || after.is_none() || shift.abs() > 0.001);
                 let fade = travels && (throughout || offscreen && (before.is_none() || after.is_none()));
@@ -101,7 +102,7 @@ impl Moves {
                 let lift = explicit && after.is_some() && !throughout;
                 if !fade && !slide && !lift { continue; }
                 let flags = u8::from(fade && before.is_some()) | (u8::from(fade && after.is_some()) << 1) | (u8::from(slide) << 2) | (u8::from(lift) << 3);
-                out.byte(flags)?;
+                out.byte(flags | (u8::from(after.is_some_and(|p| p.across)) << 4))?;
                 out.put(&before.map_or(u64::MAX, |p| p.identity).to_le_bytes())?;
                 out.u32(after.map_or(u32::MAX, |p| p.instance))?;
                 let clip = before.or(after)?.clip;

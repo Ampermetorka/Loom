@@ -1603,7 +1603,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                     if flags & 2 != 0 { layer.fadeInListMove(curve: curve) }
                     if flags & 4 != 0 {
                         let position = layer.position
-                        self.view.renderer.addResidual(layer, from: CGPoint(x: position.x, y: position.y + shift), to: position, oldSize: layer.bounds.size, newSize: layer.bounds.size, curve: curve)
+                        self.view.renderer.addResidual(layer, from: flags & 16 != 0 ? CGPoint(x: position.x + shift, y: position.y) : CGPoint(x: position.x, y: position.y + shift), to: position, oldSize: layer.bounds.size, newSize: layer.bounds.size, curve: curve)
                     }
                 }
                 if flags & 8 != 0 { self.view.liftListMoves([], layers: layers) }

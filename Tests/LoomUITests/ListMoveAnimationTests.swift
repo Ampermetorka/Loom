@@ -8,10 +8,8 @@ final class ListMoveAnimationTests: XCTestCase {
     private func view(_ rows: String = "ScrollView { List(spacing: 0) { for row in rows key row { ZStack { Rect().fill(\"#ff0000\").frame(width: 40, height: 20) }.frame(width: 100, height: 20).id(\"row\" + str(row)) } } }.frame(height: 100)",
                       prepare: (LoomView) -> Void) throws -> LoomView {
         let view = LoomView(document: try LoomCompiler.compile("state rows = range(0, 60)\n" + rows), context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 100, height: 100))
-        view.trust = .app
-        view.structuralAnimation = 0.4
-        prepare(view)
-        view.updateNow()
+        view.trust = .app; view.structuralAnimation = 0.4
+        prepare(view); view.updateNow()
         return view
     }
 
@@ -26,9 +24,9 @@ final class ListMoveAnimationTests: XCTestCase {
         try XCTUnwrap(view.attachmentLayers(id: "row\(row)").first, "\(row)")
     }
 
-    private func slide(_ layer: CALayer) -> CGFloat? {
+    private func slide(_ layer: CALayer, axis: KeyPath<CGPoint, CGFloat> = \.y) -> CGFloat? {
         (layer.animationKeys() ?? []).compactMap { layer.animation(forKey: $0) as? CABasicAnimation }.first { $0.keyPath == "position" }
-            .flatMap { a in (a.fromValue as? NSValue).map { a.isAdditive ? $0.pointValue.y : $0.pointValue.y - layer.position.y } }
+            .flatMap { a in (a.fromValue as? NSValue).map { $0.pointValue[keyPath: axis] - (a.isAdditive ? 0 : layer.position[keyPath: axis]) } }
     }
 
     func testARowThatLeavesTheScreenFadesWhereItWas() throws {
@@ -149,7 +147,9 @@ final class ListMoveAnimationTests: XCTestCase {
             $0.listMoveBackdrop = "card"
         }
         move(3, to: 1, in: view)
-        XCTAssertNotNil(try layer(view, 3).animation(forKey: LoomView.listMoveRaiseKey))
+        let moved = try layer(view, 3)
+        XCTAssertEqual(slide(moved, axis: \.x), 40)
+        XCTAssertNotNil(moved.animation(forKey: LoomView.listMoveRaiseKey))
         XCTAssertNil(try layer(view, 1).animation(forKey: LoomView.listMoveRaiseKey))
     }
 }
