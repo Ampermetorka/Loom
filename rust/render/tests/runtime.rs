@@ -7411,6 +7411,47 @@ fn chart_grid_lines_keep_their_place_in_the_chart_when_it_moves() {
 }
 
 #[test]
+fn a_chart_scale_waits_one_frame_before_it_moves() {
+    use loom_runtime::{page::{Page, Surface}, session::Event};
+    let bytes = compiled(r#"
+state high = false
+on flip() { high = !high }
+Chart(type: .step, series: [["id": "visits", "values": high ? [10, 11] : [2, 3]]], x: [1, 2]).fillWidth()
+"#);
+    let mut surface = Surface { viewport: Size { width: 200., height: 260. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let unit = |page: &Page<'_>| {
+        let snap = page.snapshot().unwrap();
+        let drawing = snap.display.drawing().unwrap();
+        let chart = drawing.commands.iter().find_map(|c| c.chart(snap.session, snap.layout).unwrap()).unwrap();
+        let plot = chart.stroke_chart(Frame { x: 0., y: 0., width: 200., height: 250. }, 1., false).unwrap().unwrap();
+        let [first, .., last] = &plot.vertical[..] else { panic!() };
+        ((first.0 - last.0) / (last.1.parse::<f64>().unwrap() - first.1.parse::<f64>().unwrap()) * 1e6).round()
+    };
+    let low = unit(&page);
+    surface.now = 5.;
+    page.step(&[Event::Handler("flip", &[])], &[], surface, &mut Room).unwrap();
+    assert_eq!(unit(&page), low);
+    assert!(page.motion_schedule().0);
+    surface.now = 5.05;
+    page.step(&[], &[], surface, &mut Room).unwrap();
+    let moving = unit(&page);
+    assert_ne!(moving, low);
+    for _ in 0..40 {
+        surface.now += 0.05;
+        page.step(&[], &[], surface, &mut Room).unwrap();
+    }
+    let high = unit(&page);
+    assert_ne!(high, moving);
+    assert!(!page.motion_schedule().0);
+    page.step(&[Event::Handler("flip", &[])], &[], surface, &mut Room).unwrap();
+    assert_eq!(unit(&page), high);
+    page.step(&[Event::Handler("flip", &[])], &[], surface, &mut Room).unwrap();
+    assert_eq!(unit(&page), high);
+    assert!(!page.motion_schedule().0);
+}
+
+#[test]
 fn page_motion_arrivals_go_once_to_the_host_when_the_document_has_no_handler() {
     use loom_runtime::{page::{Page, Surface}, session::Input};
     let bytes = compiled(r#"
