@@ -77,6 +77,10 @@ pub trait Bindings {
         &[]
     }
 
+    fn hosted_sampling(&self, _instance: u32) -> crate::sampling::Sampling {
+        crate::sampling::Sampling::Linear
+    }
+
     fn blurs_itself(&self, _picture: u32) -> bool {
         true
     }

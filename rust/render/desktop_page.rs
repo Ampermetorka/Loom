@@ -70,6 +70,7 @@ pub struct NativePage {
     pictures: resources::NamedPictures,
     players: resources::MediaPlayers,
     slots: Vec<(u32, super::Picture)>,
+    slot_samplings: Vec<(u32, loom_render::sampling::Sampling)>,
     exits: loom_render::hosted_exit::Exits,
     prepared: Option<(u64, u64, desktop_text_cache::Environment)>,
 }
@@ -124,6 +125,7 @@ impl NativePage {
 
     fn prepare_slots(
         slots: &mut Vec<(u32, super::Picture)>,
+        slot_samplings: &mut Vec<(u32, loom_render::sampling::Sampling)>,
         exits: &mut loom_render::hosted_exit::Exits,
         leaving: &mut Vec<super::Picture>,
         leaving_before: &mut Vec<(u32, super::Picture)>,
@@ -135,6 +137,7 @@ impl NativePage {
     ) -> Result<(), String> {
         use loom_render::{geometry::Affine, placement::Placement, runtime::Size};
         slots.clear();
+        slot_samplings.clear();
         leaving.clear();
         leaving_before.clear();
         pictures.begin_slots();
@@ -277,6 +280,12 @@ impl NativePage {
                 }
                 departing.opacity *= media.opacity as f32;
                 remember(Some(departing))?;
+                let sampling = paint
+                    .sampling(&layer)
+                    .map_err(|e| format!("hosted sampling: {e:?}"))?;
+                if sampling != loom_render::sampling::Sampling::Linear {
+                    slot_samplings.push((layer.instance, sampling));
+                }
                 slots.push((layer.instance, picture));
             }
         }
@@ -299,6 +308,7 @@ impl NativePage {
             Ok(())
         })?;
         slots.sort_unstable_by_key(|p| p.0);
+        slot_samplings.sort_unstable_by_key(|s| s.0);
         Ok(())
     }
 
@@ -317,7 +327,7 @@ impl NativePage {
             self.exits = Default::default();
         }
         let visible = protection::snapshot(snapshot, self.public.as_ref());
-        Self::prepare_slots(&mut self.slots, &mut self.exits, &mut self.resources.departing_pictures, &mut self.resources.departing_before, &mut self.pictures, &mut self.players, &visible, |_| Ok(()), bound)
+        Self::prepare_slots(&mut self.slots, &mut self.slot_samplings, &mut self.exits, &mut self.resources.departing_pictures, &mut self.resources.departing_before, &mut self.pictures, &mut self.players, &visible, |_| Ok(()), bound)
             .map_err(|_| Error::Resource)
     }
 
@@ -362,13 +372,14 @@ impl NativePage {
         if self.public.is_some() {
             return Err("protected capture".into());
         }
-        Self::prepare_slots(&mut self.slots, &mut self.exits, &mut self.resources.departing_pictures, &mut self.resources.departing_before, &mut self.pictures, &mut self.players, snapshot, missing, |_| false)?;
+        Self::prepare_slots(&mut self.slots, &mut self.slot_samplings, &mut self.exits, &mut self.resources.departing_pictures, &mut self.resources.departing_before, &mut self.pictures, &mut self.players, snapshot, missing, |_| false)?;
         self.prepare_overlays(snapshot).map_err(|error| format!("menus and tooltip: {error:?}"))?;
         Ok(self.resources.scene(
             snapshot,
             Prepared {
                 grouped_media: self.exits.grouped(),
                 hosted_pictures: &self.slots,
+                hosted_samplings: &self.slot_samplings,
                 ..Default::default()
             },
         ).with_scene_generation(self.generation()))
@@ -935,6 +946,7 @@ impl DesktopPage {
                             hosted: &hosts,
                             grouped_media: self.root.exits.grouped(),
                             hosted_pictures: &self.root.slots,
+                            hosted_samplings: &self.root.slot_samplings,
                             ..Default::default()
                         },
                     )
@@ -1158,6 +1170,7 @@ fn borrow_children(
             Prepared {
                 grouped_media: page.exits.grouped(),
                 hosted_pictures: &page.slots,
+                hosted_samplings: &page.slot_samplings,
                 ..Default::default()
             },
         ).with_scene_generation(page.generation());
