@@ -1477,7 +1477,7 @@ impl<'doc> Page<'doc> {
         while let Some(at) = next {
             let (Some(owner), Some(page)) = (self.layout.element(at as usize), self.layout.element(held as usize)) else { return false };
             let tree = &mut self.layout.layout.tree;
-            if tree.is_pager(owner) && !tree.page_attached(owner, page) {
+            if tree.is_pager(owner) && !tree.page_attached(owner, page) || tree.n(owner).kind == crate::layout::tree::Kind::Fits && tree.chosen(owner) != page {
                 return true;
             }
             if !tree.n(owner).kind.transparent() {

@@ -49,7 +49,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     let pipeline: LoomPipeline, renderer: LoomPipelineHost, content = CALayer()
     private(set) var rustPage: LoomRustPage?
     private var rustLayoutHasFields = false, pageKinds: Set<NodeKind> = []
-    private(set) var rustNativeQuery: [UInt8]?, rustSlotQuery: [UInt8] = []
+    private(set) var rustNativeQuery: [UInt8]?, rustSlotKinds: [Value] = []
     var rustNativeBlocker: String?
     var rustDeferredLayout = false { didSet { if rustDeferredLayout, !oldValue, loomRustControls { rustPage?.adoptRustScrolls() } } }
     private(set) var rustMediaSlots = false
@@ -576,13 +576,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return rustPage?.sprites ?? [:]
     }
     var spriteViews: [ObjectIdentifier: LoomSpriteView] = [:]
-    public var childDocuments: [String: LoomChildDocument] = [:] { didSet { childDocumentsChanged(from: oldValue) } }
+    public var childDocuments: [String: LoomChildDocument] = [:] { didSet { rustLayoutChecked = nil; childDocumentsChanged(from: oldValue) } }
 
-    private var showsMedia: Bool {
-        var found = runtime.root.kind == .media
-        runtime.root.forEachDescendant { found = found || $0.kind == .media }
-        return found && committed
-    }
+    private var showsMedia: Bool { committed && runtime.document.nodes.contains { $0.kind == .media } }
+    var childSlots: [Element] { controlElements.values.filter { $0.kind == .media } }
 
     public var media: LoomNativeControlFactory? {
         didSet {
@@ -1456,7 +1453,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             rustLayoutHasFields = !pageKinds.isDisjoint(with: NodeKind.pageEditors) || (pageKinds.contains(.media) && kinds.contains(.media))
             let native: [Value] = pageKinds.subtracting(NodeKind.pageEditors).filter { $0.isFieldInput || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
             rustNativeQuery = native.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native)])).bytes
-            rustSlotQuery = native.isEmpty ? [] : LoomRustPacket(.list([.string("mediaSlots"), .list(native)])).bytes
+            rustSlotKinds = native
             readNativeState(runtime.pageSession?.handle)
         }
     }
@@ -2020,7 +2017,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func attachNative(_ e: Element, id: ObjectIdentifier, into container: NSView? = nil) -> LoomNativeControl? {
         guard let n = takeAdoptedNative(e) ?? makeControl(e, { [weak self, weak e] value in
-            guard let self, let e else { return }
+            guard let self, let e, self.controlElements[id] === e else { return }
             if rustDeferredLayout, e.kind == .tokenField { nativeStamps[id] = nil; rustPage?.inputsChanged = true }
             nativeChanged(e, value)
         }) else { if rustDeferredLayout, e.kind == .media { rustPage?.inputsChanged = true }; return nil }
@@ -2028,7 +2025,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         accessibilityGroupContext = nil
         if let player = n as? LoomMediaPlaybackControl {
             player.onPlaybackEvent = { [weak self, weak e] event in
-                guard let self, let e else { return }
+                guard let self, let e, self.controlElements[id] === e, self.natives[id] != nil else { return }
                 self.mediaPlaybackEvent(e, event)
             }
         }

@@ -180,6 +180,7 @@ package final class LoomRustSession {
         if !displayOnly, runtime != nil || rule != nil { _ = send([.int(2), .int(0)]) }
     }
     deinit { cancelWake?(); Self.lock.withLock { Self.hosts[id] = nil } }
+    package private(set) var measuringMedia: UInt64?
     private static let ask: LoomPageAsk = { host, kind, request, length in
         guard let session = lock.withLock({ hosts[host]?.session }) else { return }
         let runtime = session.runtime, environment = session.measurementEnvironment ?? runtime?.environment ?? session.rule?.environment
@@ -215,7 +216,10 @@ package final class LoomRustSession {
             let n = LoomRustPacket.encodeChunk(items, range: start ..< start + count, into: &session.chunks, shapes: &session.chunkShapes)
             _ = loom_page_answer(request, session.chunks, n)
             return
-        default: answer = session.owner?.answer(kind, reader) ?? session.text?.pageMeasurement(kind, reader)
+        default:
+            if kind == 5 { var media = reader; session.measuringMedia = media.slice(16).flatMap { _ in media.integer(8) } }
+            answer = session.owner?.answer(kind, reader) ?? session.text?.pageMeasurement(kind, reader)
+            session.measuringMedia = nil
         }
         if let answer { _ = loom_page_answer(request, answer, answer.count) }
     }

@@ -61,6 +61,7 @@ struct LivePage {
     moves: list_moves::Moves,
     swipe_calls: Vec<swipes::Call>,
     key_calls: Vec<swipes::KeyCall>,
+    media: media_slots::Changes,
     element_scratch: Vec<u8>,
     control_resources: Vec<Vec<u8>>,
     metrics: Measurements,
@@ -749,14 +750,11 @@ impl Hosted {
     }
 
     fn media(&self, instance: u32, offered: Size, session: &Session<'_>) -> Option<Size> {
-        let instances = session.instances();
-        let node = instances.get(instance as usize)?.node;
-        let before = instances[..instance as usize].iter().filter(|other| other.node == node).count();
+        let item = session.instances().get(instance as usize)?;
         let mut request = Vec::with_capacity(256);
         request.extend_from_slice(&offered.width.to_le_bytes());
         request.extend_from_slice(&offered.height.to_le_bytes());
-        request.extend_from_slice(&node.0.to_le_bytes());
-        request.extend_from_slice(&u32::try_from(before).ok()?.to_le_bytes());
+        request.extend_from_slice(&item.identity.0.to_le_bytes());
         host::append_element(session, instance, &mut request)?;
         let [width, height] = self.asker.ask_with(host::MEDIA, &mut request, input::size)?;
         Some(Size { width, height })
@@ -1193,6 +1191,7 @@ fn configured(
                         scene_keys: Default::default(),
                         scrolls: ScrollPlaces::default(),
                         moves: Default::default(),
+                        media: Default::default(),
                         element_scratch: Vec::new(),
                         control_resources: Vec::new(),
                         swipe_calls: Vec::new(),
@@ -1397,6 +1396,7 @@ pub(crate) fn open_hosted(
                     moves: Default::default(),
                     swipe_calls: Vec::new(),
                     key_calls: Vec::new(),
+                    media: Default::default(),
                     element_scratch: Vec::new(),
                     control_resources: Vec::new(),
                     page,

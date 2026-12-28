@@ -249,15 +249,23 @@ public extension LoomView {
     typealias DisplayedPart = (identity: UInt64, frame: CGRect, visible: CGRect, movable: Bool)
     #if os(macOS) && !LOOM_PORTABLE
     var showsRustRows: Bool { LoomRustPage.isOn && rustPage?.isLive == true }
-    func displayedPart(id: String) -> DisplayedPart? { rustPage?.displayedPart(id) }
-    func namedParts(in id: String) -> [String] { rustPage?.namedParts(id) ?? [] }
     func attachmentLayers(id: String) -> [LoomPlatformLayer] { rustPage?.layers(id: id) ?? [] }
+    private func part(_ query: String, _ id: String) -> LoomRustReader? { rustPage?.answer([.string(query), .string(id)], geometry: true, allowsPending: true, awake: true) }
     #else
-    var showsRustRows: Bool { false }
-    func displayedPart(id: String) -> DisplayedPart? { nil }
-    func namedParts(in id: String) -> [String] { [] }
-    func attachmentLayers(id: String) -> [LoomPlatformLayer] { [] }
+    var showsRustRows: Bool { presentedPage != nil }
+    func attachmentLayers(id: String) -> [LoomPlatformLayer] { attachmentLayer(id: id).map { [$0] } ?? [] }
+    private func part(_ query: String, _ id: String) -> LoomRustReader? { presentedPage?.observe([.string(query), .string(id)]) }
     #endif
+    func displayedPart(id: String) -> DisplayedPart? {
+        guard var r = part("surface", id), let key = r.integer(8), let frame = r.rect(), let visible = r.rect(), let movable = r.byte() else { return nil }
+        return (key, viewRect(fromProjection: frame), viewRect(fromProjection: visible), movable != 0)
+    }
+    func namedParts(in id: String) -> [String] {
+        guard var r = part("namedParts", id) else { return [] }
+        var ids: [String] = []
+        while !r.isAtEnd, let name = r.text() { ids.append(name) }
+        return ids
+    }
     func pressHit(at point: CGPoint) -> (identity: AnyHashable, target: Element)? {
         #if os(macOS) && !LOOM_PORTABLE
         if let page = rustPage, page.isLive { return page.pressHit(point) }
