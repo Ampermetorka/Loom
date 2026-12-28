@@ -1160,7 +1160,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 inputsChanged = true
             }
         }
-        guard inputsChanged else { return }
+        guard inputsChanged || !view.nativeSnapshots.isEmpty else { return }
         inputsChanged = false
         if hasUpperPlane { raisePlane() }
         view.syncFields(resizeOnly: true)
