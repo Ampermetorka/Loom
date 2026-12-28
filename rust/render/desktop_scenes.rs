@@ -61,6 +61,7 @@ pub(super) struct DesktopScenes {
     frames: ScenePictures,
     textures: Vec<(DecodedPicture, Arc<[u8]>)>,
     uploaded: bool,
+    refined: bool,
     generation: u64,
 }
 
@@ -162,17 +163,24 @@ impl DesktopScenes {
         }
         self.programs.truncate(self.frames.effects().len());
         handles.clear();
+        let refines = self.frames.refining();
+        let in_strips = std::mem::replace(&mut self.refined, refines) || refines;
         let images = self.frames.images();
         for (index, image) in images.iter().enumerate() {
             let [w, h] = [image.width as u32, image.height as u32];
+            let show = |texture: &DecodedPicture| match in_strips {
+                true => texture.replace_in_strips(w, h, &image.pixels),
+                false => texture.replace(w, h, &image.pixels),
+            };
             if let Some((texture, shown)) = self.textures.get_mut(index) {
                 if !Arc::ptr_eq(shown, &image.pixels) {
-                    texture.replace(w, h, &image.pixels)?;
+                    show(texture)?;
                     *shown = image.pixels.clone();
                 }
             } else {
-                self.textures
-                    .push((DecodedPicture::rgba(w, h, &image.pixels)?, image.pixels.clone()));
+                let texture = DecodedPicture::create();
+                show(&texture)?;
+                self.textures.push((texture, image.pixels.clone()));
             }
             handles.push((image.instance, self.textures[index].0.handle()?));
         }

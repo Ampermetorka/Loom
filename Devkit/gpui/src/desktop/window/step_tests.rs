@@ -1,5 +1,5 @@
 use super::*;
-use crate::desktop::{media::tests::exclusive, stage::*, text};
+use crate::desktop::{media::{self, tests::exclusive}, stage::*, text};
 use gpui::{AnyWindowHandle, RequestFrameOptions, TestAppContext, TestBackgroundExecutorExt as _};
 use std::{collections::HashMap, ffi::CStr};
 
@@ -53,6 +53,7 @@ enum Part {
     ClipClose,
     Text(usize, [f32; 3], f32, u32),
     Moving(f32, f32),
+    Picture(u32, [f32; 4]),
 }
 
 const WORDS: [&[(&CStr, f32, u32, u32)]; 9] = [
@@ -193,6 +194,7 @@ fn show(part: &Part, time: f64) {
             loom_text_paint(EMOJI.get(), 0, 4., 40., scale, 1., false, 0);
         }
         Part::ClipOpen([x, y, w, h]) => loom_clip_push(x, y, w, h),
+        Part::Picture(id, [x, y, w, h]) => assert!(media::loom_image_paint(id, 0., x, y, w, h, x, y, w, h, 0., 0., 0., 0., 0, 1., 1.)),
         Part::ClipClose => loom_clip_pop(),
         Part::Text(words, [x, y, scale], opacity, ink) => loom_text_paint(text_of(words), 0, x, y, scale, opacity, ink > 0, ink),
         Part::Moving(x, y) => moving(x, y, time),
@@ -871,6 +873,34 @@ fn a_blinking_block_inside_a_rounded_or_faded_group_paints_only_itself() {
             assert!(stand.pixels() == shots[0], "{name} at {scale}, force_render");
             stand.change(&scene(true));
             assert!(stand.pixels() == shots[1], "{name} at {scale}, after force_render");
+        }
+    }
+}
+
+#[test]
+fn a_picture_in_strips_looks_like_a_whole_one() {
+    let _guard = exclusive();
+    for (scale, at, stretch) in [(1., [4., 2.], 1.), (1.5, [4., 2.], 1.), (2., [3.5, 2.5], 1.), (2., [4., 2.], 0.9)] {
+        PARTS.take();
+        let mut stand = Stand::new(Content::Parts, scale);
+        let id = media::loom_image_create();
+        let [width, height] = [100., 80.].map(|side: f32| (side * scale) as u32);
+        let mut rgba: Vec<u8> = (0..width * height).flat_map(|pixel| [pixel % width, pixel / width, pixel % 7, 255].map(|channel| (channel % 128) as u8)).collect();
+        let parts = [Part::Block([0., 0., 120., 90.], 0., 0x3390ecff), Part::Picture(id, [at[0], at[1], 100. * stretch, 80. * stretch])];
+        assert!(media::strips::push(id, width, height, &rgba));
+        stand.change(&parts);
+        let mut shown = Vec::new();
+        for band in 0..height as usize / 16 {
+            let row = width as usize * 4;
+            rgba[band * 16 * row..(band + 1) * 16 * row].iter_mut().for_each(|channel| *channel ^= 32);
+            assert!(media::strips::push(id, width, height, &rgba));
+            stand.change(&parts);
+            shown.push((rgba.clone(), stand.pixels()));
+        }
+        for (band, (rgba, pixels)) in shown.into_iter().enumerate() {
+            assert!(media::loom_image_push(id, width, height, Some(rgba.as_slice().into())));
+            stand.change(&parts);
+            assert!(stand.pixels() == pixels, "band {band} at {scale}, {at:?}, {stretch}");
         }
     }
 }

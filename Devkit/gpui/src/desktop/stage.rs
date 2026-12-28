@@ -1167,6 +1167,10 @@ pub fn forget_glyphs() {
     stage(|s| s.layers.forget_glyphs());
 }
 
+pub fn pixel_scale() -> Option<f32> {
+    stage(|s| (!s.layers.is_open() && !s.layers.is_in_panel()).then_some(s.scale))
+}
+
 pub fn image(draw: media::Draw) {
     stage(|s| s.push(Some(draw.bounds), Shape::Image(draw)));
 }
