@@ -1751,7 +1751,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             let log = || crate::with_page_snapshot(id, |s| {
                 s.session.values().text(s.session.state()[0]).unwrap().to_owned()
             }).unwrap();
-            send(&[List(&[Int(2),x,y,Null,Bool(false)]),List(&[Int(20),x,y,Bool(true)])]);
+            send(&[List(&[Int(2), x, y, Null, Bool(false)])]);
             send(&[List(&[Int(0),x,y,Int(1)])]);
             send(&[List(&[Int(1),x,y,Null,Bool(false)])]);
             let pre=log();
