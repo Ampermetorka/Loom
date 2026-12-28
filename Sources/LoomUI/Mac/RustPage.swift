@@ -1449,23 +1449,21 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         layer.insertSublayer(display.lowerRoot, at: 0)
     }
 
-    private func sendRoutes(_ page: UInt64) {
+    private func sendRoutes(_ page: UInt64, curve: LoomCurve?) {
         routesChanged = false
         let routes = view.presentationRoutes
         guard !routes.isEmpty || !hosted.isEmpty else { return }
         var found: [Hosted] = []
-        if !routes.isEmpty {
-            forEachName(where: { routes[ObjectIdentifier($0)]?.element === $0 }) { element, name in
-                guard let host = routes[ObjectIdentifier(element)]?.host else { return }
-                let node = UInt32(bitPattern: element.node)
-                display.route(page: page, index: UInt(found.count), node: node, ordinal: name)
-                var frame = element.layoutFrameInRoot
-                if view.rustDeferredLayout, var reply = observe([.string("rect"), .int(Int(node)), .int(Int(name))]), let live = reply.rect() {
-                    frame = live
-                    if host.followsElementFrame, host.superview === view, host.frame != live { host.frame = live }
-                }
-                found.append(Hosted(host: host, origin: frame.origin))
+        forEachName(where: { routes[ObjectIdentifier($0)]?.element === $0 }) { element, name in
+            guard let host = routes[ObjectIdentifier(element)]?.host else { return }
+            let node = UInt32(bitPattern: element.node)
+            display.route(page: page, index: UInt(found.count), node: node, ordinal: name)
+            var reply = view.rustDeferredLayout ? observe([.string("rect"), .int(Int(node)), .int(Int(name))]) : nil
+            let live = reply?.rect()
+            if let live, host.followsElementFrame, host.superview === view, host.frame != live {
+                if let curve { host.follow(to: live, curve) } else { host.frame = live }
             }
+            found.append(Hosted(host: host, origin: live?.origin ?? element.layoutFrameInRoot.origin))
         }
         display.route(page: page, index: UInt(found.count), node: .max, ordinal: 0)
         for index in found.count ..< max(found.count, hosted.count) { detachRoute(index) }
@@ -2742,7 +2740,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     }
 
     private func present() {
-        let runtime = view.runtime, theme = view.appliedTheme, deferred = view.rustDeferredLayout, current = theme.currentWallpaper, events = runtime.takeRustEvents()
+        let runtime = view.runtime, theme = view.appliedTheme, deferred = view.rustDeferredLayout, current = theme.currentWallpaper, curve = runtime.rustCurve, events = runtime.takeRustEvents()
         let next = Opening(document: ObjectIdentifier(runtime), theme: theme.identity, isDark: theme.isDark, locale: runtime.environment?.localized("Language.Name") ?? "", wallpaper: current.mode, wallpaperPhase: current.phase)
         reason = nil; remeasureMedia()
         var elements: [Int32: [Element]]?
@@ -2777,7 +2775,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
         attach()
         root.frame = view.content.frame; display.lowerRoot.frame = view.content.frame; display.upperRoot.frame = view.content.frame
-        sendRoutes(page.id)
+        sendRoutes(page.id, curve: curve)
         let moveRows = prepareMoves()
         switch display.present(page: page.id, scale: view.themeScale) {
         case .fallback: return fail("draw", display.fallbackReason)

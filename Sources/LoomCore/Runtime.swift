@@ -1671,7 +1671,8 @@ public final class LoomRuntime {
     }
 
     private var changedSlots = SlotSet(), deferredRustSlots = SlotSet(), activeSlotChanges = SlotSet(), rustDirtySlots = SlotSet(), rustFullSlots = SlotSet()
-    private var rustSyncing = false, rustRefreshes = false, rustCurve: LoomCurve?, rustListOps: [(slot: Int, field: String?, ops: [Value])] = []
+    private var rustSyncing = false, rustRefreshes = false, rustListOps: [(slot: Int, field: String?, ops: [Value])] = []
+    package private(set) var rustCurve: LoomCurve?
     package var deferLazyForRust = false
     private var deferredLazyLists: [Element] = [], pendingHydrateLazy: [Element] = []
     private var slotNodes: [Int: Int] = [:]
@@ -5109,7 +5110,7 @@ public final class LoomRuntime {
         defer { (pendingAnimation, pendingAnimationCurve) = (0, nil) }
         guard pendingAnimation > 0 else { return (0, nil) }
         pendingAnimationCurve?.duration = pendingAnimation
-        if rustSyncing, pendingAnimation > rustCurve?.duration ?? 0 { rustCurve = LoomUpdateChange.curve(pendingAnimationCurve, duration: pendingAnimation) }
+        if rustSyncing || pageSession != nil, pendingAnimation > rustCurve?.duration ?? 0 { rustCurve = LoomUpdateChange.curve(pendingAnimationCurve, duration: pendingAnimation) }
         return (pendingAnimation, pendingAnimationCurve)
     }
 
