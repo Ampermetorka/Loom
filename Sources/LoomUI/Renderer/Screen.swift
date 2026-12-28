@@ -2522,7 +2522,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func openFocusedMenu() {
         hideTooltips()
-        guard painter.menu == nil else { return }
+        guard painter.menu == nil, !isUnderMenu else { return }
         if let child = keyboardChild { return child.openFocusedMenu() }
         guard let e = painter.field?.element ?? painter.timeEntry?.element ?? focused, !isBusy(e) else { return }
         if let field = painter.field, !KeyEntry.holds(e), !e.style.disabled, !e.opensMenu {
@@ -2532,6 +2532,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let p = layer(e).apply(CGPoint(x: e.layerFrame.width / 2, y: e.layerFrame.height / 2))
         guard let owner = e.menuOwner, let action = owner.style.onMenu, !isBusy(owner), !yields(owner, at: p),
               let local = inside(p, of: owner) else { return }
+        #if LOOM_PORTABLE
+        if let stage = RenderWindows.holding(top).stage {
+            return stage.handling(1, placement.apply(p), button: 1, clicks: 1, modifiers: 0) { showMenu(owner, action, local, p) }
+        }
+        #endif
         showMenu(owner, action, local, p)
     }
 

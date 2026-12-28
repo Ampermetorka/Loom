@@ -1221,7 +1221,7 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     public func openFocusedMenu() -> Bool {
-        guard takesTyping, let (view, input) = editing, let opens = view.onHostSecondaryPointer else { return false }
+        guard takesTyping, !screen.isUnderMenu, let (view, input) = editing, let opens = view.onHostSecondaryPointer else { return false }
         let selection = input.selection, last = selection.length > 0 ? NSRange(location: NSMaxRange(selection) - 1, length: 1) : selection
         guard let rect = input.rect(for: last)?.rect else { return false }
         let ends = [rect.minX, rect.maxX].map { CGPoint(x: $0, y: rect.midY) }, shown = view.visibleRect
