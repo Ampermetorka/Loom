@@ -600,6 +600,11 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let f = page.control_frame(at).ok()?;
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
+        [Input::Text("rect"), Input::Int(node), Input::Int(ordinal)] => {
+            let at = resolve(page, node, ordinal)?;
+            let f = page.inspected_frame(at).ok()?;
+            w.floats(&[f.x, f.y, f.width, f.height])?;
+        }
         [Input::Text("rect"), Input::Text(name), Input::Bool(skip_hidden)] => {
             let at = page.named_instance(name)?;
             if skip_hidden {
@@ -766,6 +771,10 @@ ScrollView {
             for key in ["row-1", "row-2"] {
                 let frame = query(id, &[Input::Text("rect"), Input::Text(key), Input::Bool(true)]).unwrap();
                 assert!(rows.windows(frame.len()).any(|part| part == frame));
+                let layer = query(id, &[Input::Text("namedLayer"), Input::Text(key)]).unwrap();
+                let node = u32::from_le_bytes(layer[8..12].try_into().unwrap());
+                let ordinal = u32::from_le_bytes(layer[12..16].try_into().unwrap());
+                assert_eq!(query(id, &[Input::Text("rect"), Input::Int(node.into()), Input::Int(ordinal.into())]).unwrap(), frame);
             }
         }
         assert!(crate::free(id));

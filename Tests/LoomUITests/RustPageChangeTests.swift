@@ -1133,6 +1133,8 @@ final class RustPageChangeTests: XCTestCase {
         scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 400)
         let row = try XCTUnwrap(list.realizedRowElement(key: 11))
         let parts = try [10, 11].map { i in try XCTUnwrap(list.realizedRowPart(key: i) { $0.style.id == "action" }) }
+        XCTAssertNotEqual(view.rect(of: parts[0]), view.rect(of: parts[1]))
+        XCTAssertEqual(view.rect(of: parts[1]), parts[1].frame)
         let layers = page.layers(of: parts + [row])
         func first(_ element: Element) throws -> CALayer { try XCTUnwrap(layers[ObjectIdentifier(element)]?.first) }
         let other = try first(parts[0]), button = try first(parts[1])
@@ -1663,14 +1665,35 @@ final class RustPageChangeTests: XCTestCase {
         LoomControlTimeline.reducesMotion = { false }
         let source = try Self.fixture("rust-page-press")
         let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 60))
+        let page = try XCTUnwrap(view.rustPage)
+        var now = Date().timeIntervalSince1970
+        page.clock = { now }
         for (id, key) in [("glass", LoomGlassTouch.key), ("scale", LoomView.pressScaleKey), ("dim", "loom.pressDim")] {
             let element = try XCTUnwrap(view.element(id: id)), frame = view.rect(of: element); XCTAssertEqual(view.rustPage?.isLive, true)
-            func shown() -> [CALayer] { view.rustPage?.layers(of: [element])[ObjectIdentifier(element)] ?? [] }
+            func shown() -> [CALayer] { page.layers(of: [element])[ObjectIdentifier(element)] ?? [] }
+            func check(_ down: Bool) {
+                if id == "glass" || !view.rustDeferredLayout {
+                    XCTAssertTrue(shown().allSatisfy { ($0.animation(forKey: key)?.isRemovedOnCompletion == false) == down }, id)
+                    return
+                }
+                flush(view)
+                now += 0.4
+                page.sync(.motion)
+                flush(view)
+                let layers = shown()
+                XCTAssertFalse(layers.isEmpty, id)
+                for layer in layers {
+                    XCTAssertEqual(layer.transform.m11, down && id == "scale" ? 0.9 : 1, accuracy: 0.0001, id)
+                    XCTAssertEqual(layer.transform.m22, layer.transform.m11, id)
+                    XCTAssertEqual(layer.opacity, down && id == "dim" ? 0.5 : 1, accuracy: 0.0001, id)
+                }
+            }
+            XCTAssertEqual(frame, view.pageRect(id: id))
             XCTAssertFalse(shown().isEmpty, id)
             try mouse(view, .leftMouseDown, frame.midX + 4, frame.midY)
-            XCTAssertTrue(shown().allSatisfy { $0.animation(forKey: key)?.isRemovedOnCompletion == false }, id)
+            check(true)
             try mouse(view, .leftMouseUp, frame.midX + 4, frame.midY)
-            XCTAssertTrue(shown().allSatisfy { $0.animation(forKey: key)?.isRemovedOnCompletion != false }, id)
+            check(false)
             guard id == "glass" else { continue }
             XCTAssertTrue(view.pressGlass(id: id, transform: LoomView.glassPressTransform(size: frame.size, stretch: .zero), motion: .liftOn))
             XCTAssertTrue(shown().allSatisfy { $0.animation(forKey: key)?.isRemovedOnCompletion == false }, id)

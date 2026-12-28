@@ -3889,7 +3889,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func rect(of e: Element) -> CGRect {
         let layerFrame = rustPage?.isLive == true ? nil : renderer.layerFrameInRoot(e)
-        let rect = rustPage?.inputFrame(e) ?? rustPage?.scrollFrame(e) ?? renderer.contentFrameInRoot(e) ?? layerFrame ?? drawnFrameInRoot(e)
+        let rect = rustPage?.inputFrame(e) ?? rustPage?.displayFrame(e) ?? renderer.contentFrameInRoot(e) ?? layerFrame ?? drawnFrameInRoot(e)
         return viewRect(fromProjection: rect)
     }
 

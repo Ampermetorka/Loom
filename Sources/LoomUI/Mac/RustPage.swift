@@ -1395,10 +1395,15 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return places.first { $0.instance == hit }?.element
     }
     var hasScrolls: Bool { !places.isEmpty }
-    func scrollFrame(_ e: Element) -> CGRect? {
-        guard e.kind.isScroll, isLive, !isWorking, view.rustDeferredLayout else { return nil }
-        flushPendingSync()
-        return isLive ? shownFrame(of: e) : nil
+    func displayFrame(_ e: Element) -> CGRect? {
+        guard isLive, !isWorking, view.rustDeferredLayout else { return nil }
+        if e.kind.isScroll {
+            flushPendingSync()
+            return isLive ? shownFrame(of: e) : nil
+        }
+        if e.renderObject is BorrowedLayer { return e.frame }
+        guard !e.style.id.isEmpty, let at = address(e) else { return nil }
+        return readFrame([.string("rect")] + at)
     }
     func shownFrame(of e: Element) -> CGRect? {
         guard let page, let place = places.first(where: { $0.element === e }) else { return nil }
@@ -2302,15 +2307,14 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return true
     }
 
-    func rowFrame(of id: String) -> CGRect? {
-        guard var reader = answer([.string("frame"), .string(id)], geometry: true, allowsPending: true, awake: true) else { return nil }
-        return reader.rect()
+    private func readFrame(_ request: [Value], allowsPending: Bool = true, awake: Bool = false) -> CGRect? {
+        var reader = answer(request, geometry: true, allowsPending: allowsPending, awake: awake)
+        return reader?.rect()
     }
 
-    func rect(of id: String, skipHidden: Bool) -> CGRect? {
-        guard !id.isEmpty, var reader = answer([.string("rect"), .string(id), .bool(skipHidden)], geometry: true, allowsPending: true) else { return nil }
-        return reader.rect()
-    }
+    func rowFrame(of id: String) -> CGRect? { readFrame([.string("frame"), .string(id)], awake: true) }
+    func frame(of id: String) -> CGRect? { id.isEmpty ? nil : readFrame([.string("frame"), .string(id)], allowsPending: changesFromRender) }
+    func rect(of id: String, skipHidden: Bool) -> CGRect? { id.isEmpty ? nil : readFrame([.string("rect"), .string(id), .bool(skipHidden)]) }
 
     static func adoptFrame(_ element: Element, _ reader: inout LoomRustReader) -> Bool {
         guard reader.count() == Int(element.node), reader.byte() == element.kind.rawValue,
@@ -2318,11 +2322,6 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         element.adoptRustFrame(frame, direction: direction, choice: choice)
         if element.hasExtendedStyle { LoomView.notePose(element, LoomView.localPose(element) != nil) }
         return element.children.allSatisfy { adoptFrame($0, &reader) }
-    }
-
-    func frame(of id: String) -> CGRect? {
-        guard !id.isEmpty, var reader = answer([.string("frame"), .string(id)], geometry: true, allowsPending: changesFromRender) else { return nil }
-        return reader.rect()
     }
 
     func style(of id: String) -> ElementStyle? {
