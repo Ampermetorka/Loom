@@ -537,6 +537,28 @@ impl Drop for PointerPage {
 }
 
 #[test]
+fn a_hosted_list_requests_more_when_loading_ends_without_a_scroll() {
+    let page = PointerPage::open(r#"
+        state loading = true
+        state calls = 0
+        on loadMore(id) { calls = calls + 1 }
+        ScrollView { Rect().frame(height: 20).loadMore(id: "items", hasMore: true, loading: loading, token: 0) }
+    "#);
+    let render = || ask(page.0, &[text("render"), list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int)), list(&[])]).unwrap();
+    let calls = || ask(page.0, &[text("read"), int(1)]).unwrap();
+    assert_eq!(calls(), int(0));
+    for expected in [1, 2] {
+        for loading in [true, false] {
+            ask(page.0, &[text("send"), int(1), list(&[int(0), int(0), vec![1 + u8::from(loading)]])]).unwrap();
+            render();
+            assert_eq!(calls(), int(if loading { expected - 1 } else { expected }));
+        }
+        render();
+        assert_eq!(calls(), int(expected));
+    }
+}
+
+#[test]
 fn slider_input_delivers_every_vertical_wheel_step() {
     let page = PointerPage::open(r#"
         state got = []

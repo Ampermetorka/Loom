@@ -335,7 +335,12 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.set_looks_ahead(looks_ahead(settings));
                     live.page.set_host_rows(host_rows(settings)?);
                     let events = events.as_ref().map_or(&[][..], |events| &events[..]);
-                    perform(live, surface(settings)?, events, &scrolls, Output::Advance)?;
+                    let surface = surface(settings)?;
+                    perform(live, surface, events, &scrolls, Output::Advance)?;
+                    let shown = live.page.snapshot().ok()?;
+                    if shown.layout.asks_for_more() && shown.session.effects().is_empty() {
+                        perform(live, surface, &[], &[], Output::Advance)?;
+                    }
                 }
                 [Input::Text("theme"), Input::Record(colors), backdrop] => {
                     let (backdrop, phase) = wallpaper(backdrop)?;
