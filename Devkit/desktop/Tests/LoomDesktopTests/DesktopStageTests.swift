@@ -798,16 +798,8 @@ final class DesktopStageTests: LayerWindowTestCase {
         func modalChrome(bounds: CGSize) -> LoomDocumentModal.Chrome {
             .init(document: chrome, state: ["requested": LoomDocumentModal.requested(modalSize), "bw": .double(bounds.width), "bh": .double(bounds.height)], context: document.context)
         }
-        func modalAttach(_ modal: LoomDocumentModal?, window: LoomHostWindow) {}
-        func modalLoad() {}
-        func modalWhenReady(_ ready: @escaping () -> Void) -> () -> Void { ready(); return {} }
-        func modalWillAppear() {}
-        func modalDidAppear(_ animated: Bool) {}
-        func modalWillDisappear() {}
-        func modalDidDisappear() {}
         func modalMeasure(_ size: CGSize) { filling?.resize(to: size, animated: false) }
         func modalLayout(_ frame: CGRect, duration: Double?, curve: String) { document.frame = frame }
-        func modalDidResize(_ size: CGSize, animated: Bool) {}
         func modalPerform(_ action: String, _ arguments: [Value], in modal: LoomDocumentModal) -> LoomDocumentModal.KeyResult? {
             guard action == "askEscape" else { return nil }
             modal.dismiss()
