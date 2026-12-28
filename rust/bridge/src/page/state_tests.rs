@@ -997,6 +997,22 @@ fn hosted_scroll_bar_inputs_match_swift() {
 }
 
 #[test]
+fn pending_reorder_is_visible_to_other_gestures_until_release() {
+    let page = PointerPage::open(r#"ScrollView {
+        List(spacing: 0) { for row in ["a", "b", "c"] key row {
+            Rect().frame(height: 50).fillWidth().background(.accent).id(row).onTap {}
+        }.onMove {} }
+    }"#);
+    let status = || super::queries::query(page.0, &[loom_runtime::session::Input::Text("reordering")]);
+    assert_eq!(status(), Some(vec![0]));
+    let point = [20., 20.];
+    page.send(0, point, &[int(1)]);
+    assert_eq!(status(), Some(vec![1]));
+    page.send(1, point, &[vec![0], vec![1]]);
+    assert_eq!(status(), Some(vec![0]));
+}
+
+#[test]
 fn page_pointer_ripple_and_reorder() {
     anchored(r##"Rect().ripple("#2481cc")"##).exercise();
     PointerPage::open(r#"VStack { for n in [1, 2] key n { Rect().frame(width: 80, height: 30) }.onMove {} }"#).exercise_at([50., 25.]);
