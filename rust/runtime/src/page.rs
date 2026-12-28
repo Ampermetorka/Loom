@@ -1231,6 +1231,18 @@ impl<'doc> Page<'doc> {
         {
             return Err(Error::InvalidReference);
         }
+        if self.layout.has_keyed_flight() {
+            for input in inputs {
+                use crate::controls::batch::Input;
+                if let Input::Press { point } | Input::ClickPress { point, .. } = input.event {
+                    for hit in self.hits_at(point)? {
+                        if let Some(e) = self.layout.element(hit.instance as usize) {
+                            self.layout.catch_keyed(e);
+                        }
+                    }
+                }
+            }
+        }
         self.layout.answers.is_paused = true;
         let stepped = self
             .step_events(events, &[], surface, host)

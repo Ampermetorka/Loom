@@ -954,14 +954,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         let id = Array((name ?? "").utf8), i = loom_scroll_instance(page.id, id, id.count, name != nil)
         return places.first { $0.instance == i }?.element
     }
-    func enqueue(_ request: LoomScrollRequest) -> Bool {
-        switch request.target {
-        case let .anchor(name, offset): jump(request.id, 0, name, offset, request.animated)
-        case let .reveal(gap): jump(request.id, 1, "", gap, request.animated)
-        case let .offset(y): jump(request.id, 2, "", y, request.animated)
-        case let .by(dy): jump(request.id, 3, "", dy, request.animated)
-        }
-    }
+    func enqueue(_ request: LoomScrollRequest) -> Bool { request.enqueue(jump) }
     private func jump(_ id: String, _ kind: UInt8, _ anchor: String, _ value: CGFloat, _ animated: Bool) -> Bool {
         let id = Array(id.utf8), anchor = Array(anchor.utf8), moving = isLive ? view.layerScroll?.moving : nil
         if moving != nil { flushPendingSync() }

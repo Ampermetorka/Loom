@@ -1160,7 +1160,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u32(item.node.0)?;
                 w.byte(item.kind)?;
                 w.byte(u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1
-                    | u8::from(scroll.is_some()) << 2 | u8::from(host && list) << 3)?;
+                    | u8::from(scroll.is_some()) << 2 | u8::from(host && list) << 3
+                    | u8::from(scroll.is_some_and(|s| s.sticks_to_bottom)) << 4)?;
                 w.u32(u32::from(node.choice))?;
                 let f = node.frame;
                 w.floats(&[f.x, f.y, f.width, f.height])?;

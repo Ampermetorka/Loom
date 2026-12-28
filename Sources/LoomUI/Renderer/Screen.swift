@@ -2929,6 +2929,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             scrollActions.cancel(e)
             #if LOOM_PORTABLE
             hostingView?.preservePendingScroll(e)
+            #if LOOM_NO_SWIFT_ENGINE
+            hostedPage?.isAwake = true
+            #endif
             #endif
         }
         slides[ObjectIdentifier(e)] = nil
@@ -4132,7 +4135,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func key(_ name: String, modifiers: UInt32, window: (() -> Bool)? = nil) {
-        wakeHostedPage()
+        if runtime.pageSession == nil { wakeHostedPage() }
         hideTooltips()
         let fieldBefore = painter.field?.element, selectedBefore = painter.field?.edit.selected
         defer { if painter.field?.element === fieldBefore { offerKeySelection(unless: selectedBefore) } }
@@ -4475,12 +4478,19 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func page(_ name: String, back: Bool, repeats: Bool) {
         guard let e = scrollForKeys(), let step = LoomFocusedControlKey.scrollStep(for: name, back: back, page: e.pageDistance, includesArrows: true) else { return }
+        let glides = !repeats && name != "up" && name != "down"
+        #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
+        guard let hostedPage else { return }
+        let move = { [weak hostedPage] in _ = hostedPage?.send([[.int(4), .string(name), .bool(repeats)]], at: .zero, modifiers: back ? 1 : 0) }
+        if glides { clock.schedule(0, move) } else { move(); _ = runtime.pageSession?.adoptFrames(runtime) }
+        #else
         let end = min(max(0, (scrollActions.destination(of: e) ?? e.scrollOffset.y) + step), e.maxScrollOffset)
-        if !repeats, name != "up", name != "down" {
+        if glides {
             painter.scrolled = (e, clock.now)
             return scrollActions.glide(e, to: name == "home" ? .anchor("top", offset: 0) : name == "end" ? .anchor("bottom", offset: 0) : .offset(end))
         }
         apply(ScrollStep(to: end, of: e), to: e)
+        #endif
     }
 }
 

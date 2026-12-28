@@ -48,7 +48,8 @@ final class RustHostedPage {
     private(set) var takesKeys = false, reason: String?, isMoving = false, clearsTokens = false, deadline = Double.infinity
     private(set) var scrolls: [LoomRustScroll] = [], surface: Surface?
     private var rowsChanged = false
-    private var isAwake = true, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
+    var isAwake = true
+    private var rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
     private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
     private var marked: [Value]?
     private(set) var listsMoved = false
@@ -385,7 +386,7 @@ final class RustHostedPage {
     }
 
     func settle(_ next: Surface? = nil, restoring: Bool = false) -> Bool {
-        if next == nil { now = clock.now }
+        if next == nil { now = (runtime?.delegate as? Screen)?.drawing == true ? clock.advanced : clock.now }
         var gave = giveSwipes()
         guard isAwake || gave else { return true }
         defer { (isAwake, rowCounts, revealsFocus) = (false, [:], false) }
@@ -705,6 +706,11 @@ extension Screen {
         if painter.holdsRaised, hostRaisesOverViews { return "a view lies under a raised part" }
         #endif
         takeUpdates(in: size)
+        if runtime.pageSession != nil, !scrollActions.isIdle {
+            hostedPage?.isAwake = true
+            guard hostedPage?.settle() != false else { return refuse("pending scroll") }
+            _ = scrollActions.update(self, session: session, time: time)
+        }
         session.engine.scale = CGFloat(scale)
         painter.scale = CGFloat(scale)
         let held = hostedPage ?? RustHostedPage(clock, painter.swipes)

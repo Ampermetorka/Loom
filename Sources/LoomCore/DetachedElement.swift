@@ -122,6 +122,7 @@ extension Element {
         if flags & 4 != 0 {
             guard let content = reader.size(), let x = reader.double(), let y = reader.double(), let lead = reader.double() else { return false }
             _ = adoptRustScroll(content: content, size: frame.size, offset: CGPoint(x: x, y: y))
+            if kind == .scroll { sticksToBottom = flags & 16 != 0 }
             contentLead = lead
         }
         if flags & 8 != 0 {

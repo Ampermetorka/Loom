@@ -211,6 +211,10 @@ impl PageLayout {
         self.flights.pending.retain(|pending| pending.keyed != Some(id));
     }
 
+    pub(crate) fn has_keyed_flight(&self) -> bool {
+        self.flights.moving.iter().any(|motion| motion.keyed)
+    }
+
     pub fn catch_keyed(&mut self, scroll: u32) {
         let id = self.identity(scroll);
         if self.flights.moving.iter().any(|m| m.scroll == id && m.keyed) {
@@ -550,6 +554,8 @@ impl<H: TextHost> Mover<'_, '_, H> {
     fn put(&mut self, page: &mut PageLayout, scroll: u32, offset: f64) {
         let tree = &mut page.layout.tree;
         if tree.is_pager(scroll) {
+            let distance = offset - tree.offset(scroll).x;
+            page.follow_scroll(scroll, distance);
             self.turns.push(Turn { pager: scroll, offset });
         } else if tree.n(scroll).kind == Kind::HScroll {
             let state = tree.own_scroll(scroll);
