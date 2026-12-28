@@ -5120,15 +5120,19 @@ impl PageLayout {
                 return toggle.draw(bounds, shown, paint, &self.theme, pen);
             }
             if let Some(slider) = effects.slider().as_ref() {
+                if !slider.is_linear() {
+                    pen.into.bars.take(self.view(e));
+                }
                 let is_placed = self.native_loops
                     && slider.is_linear()
                     && !self.moves(e)
                     && !self.layout.tree.style(e).has(flag::FRACTIONAL);
                 let frame = if is_placed { grid.snapped(frame) } else { frame };
                 let motion = self.movers.time.filter(|_| slider.is_linear()).map(|time| {
-                    let curve = self.movers.loops().and_then(|_| {
-                        effects.motions.as_ref().and_then(|m| m.moves())
-                    });
+                    let curve = self.movers.loops()
+                        .filter(|_| !self.movers.is_still && !scope.stage().is_some_and(|s| s.rests))
+                        .and_then(|_| effects.motions.as_ref().and_then(|m| m.moves())
+                            .or_else(|| self.movers.updates.now.map(|update| self.limits.curve(update.curve))));
                     super::linear_bar::Animation {
                         view: self.view(e),
                         time,
@@ -5137,7 +5141,11 @@ impl PageLayout {
                         target: if is_placed { frame } else { self.layout.tree.n(e).frame },
                     }
                 });
-                return slider.draw(frame, self.insets(e), grid, paint, &self.theme, motion, pen);
+                let unseen = pen.unseen;
+                pen.unseen |= empty(crossing(scope.transform().bounds(frame), clip));
+                slider.draw(frame, self.insets(e), grid, paint, &self.theme, motion, pen);
+                pen.unseen = unseen;
+                return;
             }
         }
         if kind == Kind::Spinner {

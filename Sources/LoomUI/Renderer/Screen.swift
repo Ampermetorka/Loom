@@ -765,7 +765,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         made.engine.holdsHiddenPages = made.runtime.hasPagers && !made.runtime.hasGeometryBindings
         made.runtime.profiler = probe?.profiler
         made.runtime.actionTimerClock = { [weak self] in self?.timer($0, $1, $2) }
-        made.runtime.pageSession?.windowClock = { clock.now }
+        made.runtime.pageSession?.windowClock = ({ clock.now }, { clock.media })
         probe?.prepare(made.runtime)
         made.runtime.delegate = self
         made.flushed = { [weak self, weak made, transitions = painter.transitions] in
@@ -2158,6 +2158,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         startPress(onText: selectingText)
         if e.kind == .slider || e.kind == .stepSlider {
+            if drawsRustPage, e.kind == .slider { return }
             if e.kind == .stepSlider, !painter.track(e).pressArea.contains(local) { return }
             if LoomSliderStep.isResetClick(clicks: clicks, style: e.style) {
                 change(e, .double(LoomSliderStep.resetValue(for: e.style)))
@@ -4513,9 +4514,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func step(_ e: Element, to value: Double) {
         if e.kind == .stepSlider {
             chooseStep(value, in: e)
-        } else if e.kind == .slider, let next = LoomSliderStep.value(to: value, from: currentValue(e.style), style: e.style) {
-            change(e, .double(next))
-        }
+        } else if e.kind == .slider, let next = LoomSliderStep.value(to: value, from: currentValue(e.style), style: e.style) { change(e, .double(next)) }
     }
 
     func reveal(_ e: Element, _ part: CGRect? = nil, pages: Bool = true, margin: CGFloat = 0) {

@@ -124,7 +124,7 @@ package final class LoomRustSession {
     package weak var owner: LoomRustSessionHost?
     package private(set) var handle: LoomBridgeObject?
     private var cancelWake: (() -> Void)?, due = Double.infinity, clock = 0.0
-    package var windowClock: (() -> Double)?
+    package var windowClock: (now: () -> Double, media: () -> Double)?
     private var timers: LoomActionTimers?
     var actionError: String? {
         switch failure as? LoomPageFailure {
@@ -205,7 +205,7 @@ package final class LoomRustSession {
             if let projection = session.projection {
                 guard let fn = runtime?.document.functions.firstIndex(of: name) else { return }
                 answer = LoomRustPacket(projection.environment.host(Int32(fn), args)).bytes
-            } else { answer = (runtime?.answer(function: name, args) ?? session.rule?.answer(name, args) ?? LoomStandardLibrary.environmentQueries[name]?(args, environment) ?? (name == "time.media" ? .double(LoomTraceClock.uptime()) : nil)).map { LoomRustPacket($0).bytes } }
+            } else { answer = (runtime?.answer(function: name, args) ?? session.rule?.answer(name, args) ?? LoomStandardLibrary.environmentQueries[name]?(args, environment) ?? (name == "time.media" ? .double(session.windowClock?.media() ?? LoomTraceClock.uptime()) : nil)).map { LoomRustPacket($0).bytes } }
         case 3:
             guard let runtime, let code = reader.byte(), let args = reader.values(), reader.isAtEnd else { return }
             if LoomSwiftTrial.rustOnly, runtime.trust == .app {
@@ -314,7 +314,7 @@ package final class LoomRustSession {
     }
     package func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
         if event.first == .int(7) { owner?.captureMoves(event) }
-        clock = max(clock, runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?() ?? ProcessInfo.processInfo.systemUptime)
+        clock = max(clock, runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?.now() ?? ProcessInfo.processInfo.systemUptime)
         if timers == nil, windowClock == nil, owner == nil, let runtime, runtime.actionTimerClock != nil || LoomActionTimers.scheduleFactory != nil {
             timers = LoomActionTimers(clock: runtime.actionTimerClock)
         }

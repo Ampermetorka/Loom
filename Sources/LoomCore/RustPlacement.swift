@@ -64,7 +64,7 @@ extension LoomHostLayout {
     public func placePage(_ runtime: LoomRuntime, in size: CGSize, realizedRowsOnly: Bool = false, keeping: [Element] = [], later: Bool = false, step: Int = 0, margin: CGFloat? = nil, rowKeep: CGFloat? = nil) -> Bool {
         guard let page = page(runtime) else { return false }
         defer { page.measuring = nil }
-        var surface: [Value] = [.double(size.width), .double(size.height), .double(page.windowClock?() ?? LoomHostClock.now), .double(interfaceScale), .double(scale), .int(rightToLeft ? 2 : 0), rowKeep.map { .double(Double($0)) } ?? .null, .int(mediaGeneration)]
+        var surface: [Value] = [.double(size.width), .double(size.height), .double(page.windowClock?.now() ?? LoomHostClock.now), .double(interfaceScale), .double(scale), .int(rightToLeft ? 2 : 0), rowKeep.map { .double(Double($0)) } ?? .null, .int(mediaGeneration)]
         var rows: [Value] = []
         var deferRetirement = false
         defer { if deferRetirement { page.retirePageRows() } }
