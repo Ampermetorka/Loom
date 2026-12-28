@@ -3376,8 +3376,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func nativeParagraphLink(at point: CGPoint) -> (target: String, frame: CGRect)? {
-        guard usesNativeParagraphTextInteraction, let hit = textLink(at: point) else { return nil }
-        return (hit.target, hit.frame)
+        usesNativeParagraphTextInteraction ? textLink(at: point).map { ($0.target, $0.frame) } : nil
     }
 
     func openLink(_ e: Element, _ target: String) { _ = runtime.openLink(target, from: e) }
@@ -3456,6 +3455,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         pluginPress = nil
         let pageInput = rustDeferredLayout || rustPress
         if pageInput, hostTakesPagePointer(event) { return }
+        if rustOnly, pageInput, usesNativeParagraphTextInteraction, event.modifierFlags.contains(.control) {
+            pagePress = .cancelled
+            if event.clickCount == 1 { rightMouseDown(with: event) }
+            return
+        }
         if rustOnly, rustDeferredLayout, textSelection.hasSelection, event.modifierFlags.isDisjoint(with: [.control, .shift]) {
             let p = convert(event.locationInWindow, from: nil)
             if preservesTextSelectionOnPress == nil || rustPage?.pressHit(p).map({ preservesSelection(on: $0.1) }) != true { clearTextSelection() }

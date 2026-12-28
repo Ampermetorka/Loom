@@ -2411,6 +2411,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         textTargets[id] = (text, UInt32(ordinal))
         return text
     }
+    func selectionTarget(_ e: Element) -> Element { lentRows.first(where: { $0.value === e }).flatMap { text(identity: $0.key) } ?? e }
     func ownsText(_ element: Element) -> Bool { textTargets.values.contains { $0.element === element } }
     func text(identity: UInt64) -> Element? {
         guard var reader = observe([.string("textTarget"), .int(Int(truncatingIfNeeded: identity))]) else { return nil }
