@@ -257,6 +257,16 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 }
             }
         }
+        [Input::Text(kind @ ("audioEmitter" | "bodyDisplacement")), Input::Text(id)] => {
+            let at = page.named_instance(id)?;
+            let snapshot = page.snapshot().ok()?;
+            let item = snapshot.session.instances().get(at as usize)?;
+            if kind == "audioEmitter" {
+                w.string(live.audio.emitter_key(item.identity.0)?)?;
+            } else {
+                w.floats(&snapshot.display.drawing()?.body_displacement(item.identity)?)?;
+            }
+        }
         [Input::Text("pressScale"), Input::Int(node), Input::Int(name)] => {
             let at = resolve(page, node, name)?;
             let layout = page.snapshot().ok()?.layout;
