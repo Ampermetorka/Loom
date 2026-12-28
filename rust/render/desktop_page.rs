@@ -1120,7 +1120,10 @@ fn borrow_children(
         return borrow_children(rest, empty, active >> 1, previous, draw);
     }
     loom_bridge::with_painted_page(*handle, |snapshot| {
-        page.prepare(&snapshot, |name| empty.iter().any(|s| s == name))?;
+        {
+            let _child = crate::desktop::media::named_pictures::ChildImages::enter(*handle);
+            page.prepare(&snapshot, |name| empty.iter().any(|s| s == name))?;
+        }
         let snapshot = protection::snapshot(&snapshot, page.public.as_ref());
         let paint = PagePaint::new(snapshot.session);
         for entry in paint.presented_media(snapshot.layout, snapshot.display) {
