@@ -1985,7 +1985,7 @@ public final class Painter {
         case .infiniteProgress: infinite(e, c, bounds, visible)
         case .radialProgress: radial(e, c, bounds)
         case .pieChart: pieChart(e, c, bounds)
-        case .fireTimer: fireTimer(e, c, bounds, sendsEvents: !drawsGone && !isBetweenFrames)
+        case .fireTimer: fireTimer(e, c, bounds, visible, sendsEvents: !drawsGone && !isBetweenFrames)
         case .textField, .searchField: input(e, c, bounds)
         case .tokenField:
             tokens(e, look, c, bounds) { input(e, $0, bounds) }
