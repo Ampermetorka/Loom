@@ -1720,6 +1720,26 @@ fn joining_numbers_keeps_their_text_and_the_byte_limit() {
 }
 
 #[test]
+fn hex_uses_lowercase_signed_magnitude_without_padding() {
+    let c = Constants::default();
+    let mut a = Arena::default();
+    for i in [i64::MIN, -256, -15, -1, 0, 1, 15, 16, 0x409af7, i64::MAX] {
+        let String(id) = call(&c, &mut a, 26, &[Int(i)]).unwrap() else {
+            panic!()
+        };
+        let v = Values {
+            constants: &c,
+            arena: &a,
+        };
+        let sign = if i < 0 { "-" } else { "" };
+        assert_eq!(
+            v.string(id).unwrap(),
+            format!("{sign}{:x}", i.unsigned_abs())
+        );
+    }
+}
+
+#[test]
 fn percent_encode_answers_every_part_without_the_host() {
     let c = Constants::default();
     let mut a = Arena::default();

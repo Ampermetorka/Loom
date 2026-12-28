@@ -374,12 +374,22 @@ pub(crate) fn call(
         25 => Bool(!v.truth(a)?),
         26 => {
             let i = v.integer(a).unwrap_or(0);
-            let text = if i < 0 {
-                format!("-{:x}", i.unsigned_abs())
-            } else {
-                format!("{i:x}")
-            };
-            arena.string(text)?
+            let mut digits = [0; 17];
+            let mut start = digits.len();
+            let mut n = i.unsigned_abs();
+            loop {
+                start -= 1;
+                digits[start] = b"0123456789abcdef"[(n & 15) as usize];
+                n >>= 4;
+                if n == 0 {
+                    break;
+                }
+            }
+            if i < 0 {
+                start -= 1;
+                digits[start] = b'-';
+            }
+            arena.push_text(std::str::from_utf8(&digits[start..]).unwrap())?
         }
         28 => {
             let source = text::text(v, a)?;
