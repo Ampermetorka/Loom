@@ -43,18 +43,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var rustPageTime: (shown: Double, at: Double)?
     var rustPageNow: Double { rustPageTime.map { $0.shown + clock.uptime() - $0.at } ?? clock.now }
 
-    private func fallback(_ reason: String) -> Bool {
+    private func decline(_ reason: String) -> Bool {
         rustDragWindow = nil
-        #if !LOOM_NO_SWIFT_ENGINE
-        if let hostedPage {
-            if hostedPage.scrolls.isEmpty, !hostedPage.isSwiping { runtime.restoreDeferredFlush() } else { hostedPage.wake { relayout() } }
-            hostedPage.endSwipes()
-            for e in hostedPage.pulled { takeEdge(e, at: rustWheelPoint) }
-            if let list = hostedPage.turnedList { painter.scrolled = list }
-            self.hostedPage = nil
-        }
-        #endif
-        if fallbackReason != reason { loom_host_page_fallback(document.title, reason); fallbackReason = reason }
+        if fallbackReason != reason { loom_host_page_fallback(String(hostedPage?.handle ?? 0), reason); fallbackReason = reason }
         return false
     }
 
@@ -62,11 +53,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
         (drawsRustPage, rustPagePlace, rustPageTime) = (false, nil, nil)
-        #if !LOOM_NO_SWIFT_ENGINE
-        guard RustHostedPage.isOn else { return false }
-        #endif
-        guard permitsRustDisplay else { return fallback("protected surface") }
-        guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return fallback("canvas transform or blend") }
+        guard permitsRustDisplay else { return decline("protected surface") }
+        guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return decline("canvas transform or blend") }
         #if LOOM_NO_SWIFT_ENGINE
         painter.resetWake()
         guard let page = prepareRustPage(size, scale, time) else { return false }
@@ -74,10 +62,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let page: DisplayPage
         if let prepare = Self.rustPage {
             do { page = try prepare(self, size, scale, time) }
-            catch { return fallback("host could not prepare page") }
+            catch { return decline("host could not prepare page") }
         } else {
-            if let reason = updateHostedPage(size, scale: scale, time: time) { return fallback(reason) }
-            guard let handle = hostedPage?.handle else { return fallback("hosted page lost") }
+            if let reason = updateHostedPage(size, scale: scale, time: time) { return decline(reason) }
+            guard let handle = hostedPage?.handle else { return decline("hosted page lost") }
             page = (handle, [])
         }
         #endif
@@ -88,7 +76,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 drawsRustPage = true
                 lookAfterRustScroll(rustRollPoint)
                 drawsRustPage = false
-                if hostedPage != nil, runtime.hasPendingChanges, let reason = updateHostedPage(size, scale: scale, time: time) { return fallback(reason) }
+                if hostedPage != nil, runtime.hasPendingChanges, let reason = updateHostedPage(size, scale: scale, time: time) { return decline(reason) }
             }
             if rustWheelMoves { loom_host_redraw() }
         }
@@ -97,18 +85,19 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         images.beginFrame()
         defer { Screen.placingRustPage = nil; images.endFrame() }
         loom_host_page_begin()
-        guard page.children.allSatisfy({ loom_host_page_child($0, $1) }) else { return fallback("invalid hosted page") }
+        guard page.children.allSatisfy({ loom_host_page_child($0, $1) }) else { return decline("invalid hosted page") }
         if Self.rustPage == nil, !painter.drawnMedia.isEmpty, let view = hostingView {
             for child in view.subviews {
                 guard let slot = view.element(mounting: child), painter.drawnMedia.contains(ObjectIdentifier(slot)) else { continue }
                 _ = loom_host_page_child(Painter.source(slot), 0)
             }
         }
-        guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return fallback("too many rounded corners") }
+        guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return decline("too many rounded corners") }
         guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
                                     Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground ? background.packed : 0) else {
-            if hostedPage != nil { hostedRefusal = (ObjectIdentifier(runtime), "display or native resource unavailable") }
-            return fallback("display or native resource unavailable")
+            rustDragWindow = nil
+            fallbackReason = "display or native resource unavailable"
+            return false
         }
         fallbackReason = nil
         drawsRustPage = true
@@ -134,7 +123,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     #if LOOM_NO_SWIFT_ENGINE
     private func prepareRustPage(_ size: CGSize, _ scale: Double, _ time: Double) -> DisplayPage? {
-        if let reason = updateHostedPage(size, scale: scale, time: time) { _ = fallback(reason); return nil }
+        if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }
         guard let handle = hostedPage?.handle else { return nil }
         rustPageTime = (time, clock.uptime())
         if let next = takeFocusReveal() { hostedPage?.revealFocus(next) }
@@ -810,7 +799,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         canvas.scale = scale
         #if LOOM_PORTABLE && !os(Android)
         if drawsRustPage { checkReorder() }
-        if drawRustPage(size, scale: scale, time: time, canvas: canvas) {
+        if RustHostedPage.rustOnly || RustHostedPage.isOn && hostedRefusal?.runtime != ObjectIdentifier(runtime) {
+            guard drawRustPage(size, scale: scale, time: time, canvas: canvas) else { return }
             adjusted = nil
             hoverAfterRustChange()
             return finishRustPage(at: time)

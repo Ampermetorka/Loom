@@ -152,13 +152,13 @@ final class RustHostedPage {
     func update(_ runtime: LoomRuntime, palette: Palette, type: Typesetter, names: (version: UInt64, list: Value)?, size: CGSize, scale: Double, time: Double, flags: Int, insets: (top: CGFloat, bottom: CGFloat)?, pause: Value = .null, layout: () -> Void) -> Bool {
         now = time
         let next = Self.opening(runtime, palette)
-        let namesToSend = next != opening || names?.version != sentTextVersion ? names?.list : nil
+        let namesToSend = page == nil || next != opening || names?.version != sentTextVersion ? names?.list : nil
         sentTextVersion = names?.version
         let fields = Value.list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection), .bool(type.secrets.isEmpty)])
         let nextSurface = Surface(size: size, scale: scale, flags: flags, resources: runtime.layoutRevision, fields: [
             insets.map { .double(Double($0.top)) } ?? .null, insets.map { .double(Double($0.bottom)) } ?? .null, .list([]), fields, pause
         ])
-        if next != opening {
+        if next != opening || page == nil {
             if page != nil {
                 wake(layout)
                 swipes.forgetRust()
@@ -702,11 +702,9 @@ extension Screen {
     }
 
     func updateHostedPage(_ size: CGSize, scale: Double, time: Double) -> String? {
-        let runtime = self.runtime, identity = ObjectIdentifier(runtime)
-        func refuse(_ reason: String) -> String { hostedRefusal = (identity, reason); return reason }
+        let runtime = self.runtime
         #if !LOOM_NO_SWIFT_ENGINE
-        if let refused = hostedRefusal, refused.runtime == identity { return refused.reason }
-        if hostedPage == nil, document.uses(.physics), document.uses(.body, .joint, .game) { return refuse("host physics bodies") }
+        if hostedPage == nil, document.uses(.physics), document.uses(.body, .joint, .game) { return "host physics bodies" }
         if painter.isStage { return "stage" }
         if painter.holdsContent { return "a view lies under the page" }
         if reorder != nil, hostedPage?.hasRow != true || painter.art != nil && document.nodes.contains(where: { $0.kind == .image }) { return "rows are dragged" }
@@ -730,7 +728,7 @@ extension Screen {
         takeUpdates(in: size)
         if runtime.pageSession != nil, !scrollActions.isIdle {
             hostedPage?.isAwake = true
-            guard hostedPage?.settle() != false else { return refuse("pending scroll") }
+            guard hostedPage?.settle() != false else { return "pending scroll" }
             _ = scrollActions.update(self, session: session, time: time)
         }
         session.engine.scale = CGFloat(scale)
@@ -752,12 +750,12 @@ extension Screen {
         let insets = hostingView?.hostScrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
         let step = { held.update(runtime, palette: self.theme, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }
         let places = held.scrolls.map(\.offset)
-        guard step() else { return refuse(held.reason ?? "page refused") }
+        guard step() else { return held.reason ?? "page refused" }
         session.engine.hostedSession = held.session
         held.retireArtworkSlots()
         if needsSwiftLayout, !places.isEmpty, places != held.scrolls.map(\.offset) {
             hear()
-            guard step() else { return refuse(held.reason ?? "page refused") }
+            guard step() else { return held.reason ?? "page refused" }
         }
         if held.clearsTokens {
             held.wake { relayout() }
@@ -778,17 +776,17 @@ extension Screen {
         }
         let paths = scrollPathPage() === self ? nil : painter.scrollPaths
         paths?.follow(self)
-        guard held.followPage(at: paths.map(\.offset)) else { return refuse(held.reason ?? "scroll path of another page") }
+        guard held.followPage(at: paths.map(\.offset)) else { return held.reason ?? "scroll path of another page" }
         painter.rowMoves.removeSettled(at: time)
         guard held.ring(focused) else { return "keyboard focus" }
-        guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self) else { return refuse(held.reason ?? "moved rows") }
-        guard held.uncover(type.spoilers) else { return refuse(held.reason ?? "uncovered text") }
+        guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self) else { return held.reason ?? "moved rows" }
+        guard held.uncover(type.spoilers) else { return held.reason ?? "uncovered text" }
         held.retireRows()
-        if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }
-        guard held.conceal(painter.concealedElements + (painter.flights?.concealed.filter(isShown) ?? [])), held.giveHolds() else { return refuse(held.reason ?? "views that the app hides or holds") }
+        if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return held.reason ?? "pinned views" }
+        guard held.conceal(painter.concealedElements + (painter.flights?.concealed.filter(isShown) ?? [])), held.giveHolds() else { return held.reason ?? "views that the app hides or holds" }
         painter.pulses.removeSettled(at: time)
-        guard held.followHost(painter.pulses) else { return refuse(held.reason ?? "motion of the app") }
-        guard held.mark(painter.selection, painter.selectionInk(of:)) else { return refuse(held.reason ?? "marked text") }
+        guard held.followHost(painter.pulses) else { return held.reason ?? "motion of the app" }
+        guard held.mark(painter.selection, painter.selectionInk(of:)) else { return held.reason ?? "marked text" }
         if wantedFocus != nil, hasKeyboard(), !(Self.rustKeys && held.takesKeys) { return "keyboard focus" }
         return nil
     }
