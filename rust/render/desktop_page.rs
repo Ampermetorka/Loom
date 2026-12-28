@@ -50,6 +50,7 @@ mod desktop_steps;
 
 #[derive(Default)]
 pub struct NativePage {
+    revisions: HostedRevisions,
     scenes: desktop_scenes::DesktopScenes,
     reported: std::collections::HashSet<(u64, &'static str)>,
     report_revision: Option<(u64, u64, u64)>,
@@ -1069,10 +1070,11 @@ impl DesktopPage {
             }
             self.last = None;
             let hides = self.presenter.hides;
+            let keys: Vec<_> = self.children.iter().map(|(name, _, _)| child_key(name, handle)).collect();
             if hides >> planes::BELOW & 1 == 0 || self.ready != Some(stamp.1) {
                 self.root.prepare(&snapshot, |name| {
                     self.empty.iter().any(|s| s == name)
-                        || self.children.iter().any(|(slot, _, _)| slot == name)
+                        || keys.contains(&(handle, name))
                 })?;
                 self.root.prepare_overlays(&snapshot)?;
                 self.ready = Some(stamp.1);
@@ -1089,7 +1091,7 @@ impl DesktopPage {
             for entry in paint.presented_media(snapshot.layout, snapshot.display) {
                 let (layer, slot) = entry?;
                 if self.root.attached.contains(&snapshot.layout.identity(layer.element).0) { continue; }
-                if let Some(index) = self.children.iter().position(|c| c.0 == slot.source) {
+                if let Some(index) = keys.iter().position(|key| *key == (handle, slot.source.as_ref())) {
                     slots.push((layer.instance, index));
                     active |= 1 << index;
                 } else if layer.opacity > 0.
@@ -1106,12 +1108,22 @@ impl DesktopPage {
             }
             slots.sort_unstable();
             let generation = self.root.generation();
-            borrow_children(&mut self.children, &self.empty, active, &[], &mut |pages| {
+            let mut needed = active;
+            for (index, &(parent, _)) in keys.iter().enumerate().rev() {
+                if parent != handle && self.children.iter().enumerate().skip(index + 1)
+                    .any(|(i, child)| child.1 == parent && needed & (1 << i) != 0) {
+                    needed |= 1 << index;
+                }
+            }
+            drop(keys);
+            let mut shown = active;
+            borrow_children(&mut self.children, &self.empty, needed, 0, &[], &mut |pages| {
                 let mut hosts = Vec::with_capacity(slots.len());
                 let mut stamps = Vec::with_capacity(slots.len());
                 for &(instance, index) in &slots {
-                    let ordinal = (active & ((1_u64 << index) - 1)).count_ones() as usize;
-                    let (frame, stamp) = pages[ordinal];
+                    let ordinal = (needed & ((1_u64 << index) - 1)).count_ones() as usize;
+                    let ChildFrame { frame, stamp, mask, .. } = pages[ordinal];
+                    shown |= mask;
                     hosts.push(HostedPage {
                         instance,
                         page: frame,
@@ -1146,7 +1158,7 @@ impl DesktopPage {
                         NativePage::omit(&mut self.root.reported, &snapshot, item.element, reason);
                     }
                 }
-                self.active_children = active;
+                self.active_children = shown;
                 self.last = (!self.presenter.awaits && !self.root.scenes.awaits()).then_some(stamp);
                 self.pending = self.presenter.scene.clone();
                 Ok(())
@@ -1359,31 +1371,49 @@ impl DesktopPage {
     }
 }
 
-type ChildFrame<'a> = (loom_render::runtime::RuntimeFrame<'a>, Revision);
+fn child_key(key: &str, root: u64) -> (u64, &str) {
+    key.strip_prefix('\u{1f}').and_then(|s| s.split_once(':'))
+        .and_then(|(parent, name)| Some((parent.parse().ok()?, name))).unwrap_or((root, key))
+}
+
+#[derive(Clone, Copy)]
+struct ChildFrame<'a> {
+    key: (u64, &'a str),
+    frame: loom_render::runtime::RuntimeFrame<'a>,
+    stamp: Revision,
+    mask: u64,
+}
 
 fn borrow_children(
     children: &mut [(String, u64, NativePage)],
     empty: &[String],
     active: u64,
+    index: usize,
     previous: &[ChildFrame<'_>],
     draw: &mut dyn FnMut(&[ChildFrame<'_>]) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let Some(((_, handle, page), rest)) = children.split_first_mut() else {
+    let Some(((name, handle, page), rest)) = children.split_first_mut() else {
         return draw(previous);
     };
     if active & 1 == 0 {
-        return borrow_children(rest, empty, active >> 1, previous, draw);
+        return borrow_children(rest, empty, active >> 1, index + 1, previous, draw);
     }
+    let find = |source: &str| previous.iter().find(|c| c.key == (*handle, source));
     loom_bridge::with_painted_page(*handle, |snapshot| {
         {
             let _child = crate::desktop::media::named_pictures::ChildImages::enter(*handle);
-            page.prepare(&snapshot, |name| empty.iter().any(|s| s == name))?;
+            page.prepare(&snapshot, |source| find(source).is_some() || empty.iter().any(|s| s == source))?;
         }
         let snapshot = protection::snapshot(&snapshot, page.public.as_ref());
         let paint = PagePaint::new(snapshot.session);
+        let mut slots = Vec::new();
+        let mut mask = 1_u64 << index;
         for entry in paint.presented_media(snapshot.layout, snapshot.display) {
             let (layer, slot) = entry?;
-            if !slot.source.is_empty()
+            if let Some(child) = find(&slot.source) {
+                mask |= child.mask;
+                slots.push((layer.instance, child));
+            } else if !slot.source.is_empty()
                 && page
                     .slots
                     .binary_search_by_key(&layer.instance, |p| p.0)
@@ -1393,19 +1423,23 @@ fn borrow_children(
                 NativePage::omit(&mut page.reported, &snapshot, layer.element, "pending hosted slot");
             }
         }
+        slots.sort_unstable_by_key(|(instance, _)| *instance);
+        let hosts: Vec<_> = slots.iter().map(|&(instance, child)| HostedPage { instance, page: child.frame }).collect();
+        let stamps: Vec<_> = slots.iter().map(|&(instance, child)| (instance, child.stamp)).collect();
         let scene: PageScene<'_> = page.resources.scene(
             &snapshot,
             Prepared {
+                hosted: &hosts,
                 grouped_media: page.exits.grouped(),
                 hosted_pictures: &page.slots,
                 hosted_samplings: &page.slot_samplings,
                 ..Default::default()
             },
-        ).with_scene_generation(page.generation());
+        ).with_scene_generation(page.generation()).track_children(&mut page.revisions, &stamps)?;
         let mut frames = Vec::with_capacity(previous.len() + 1);
         frames.extend_from_slice(previous);
-        frames.push((scene.frame(), scene.revision()));
-        borrow_children(rest, empty, active >> 1, &frames, draw)
+        frames.push(ChildFrame { key: child_key(name, 0), frame: scene.frame(), stamp: scene.revision(), mask });
+        borrow_children(rest, empty, active >> 1, index + 1, &frames, draw)
     })
     .ok_or(Error::Resource)?
 }

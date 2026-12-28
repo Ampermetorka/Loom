@@ -697,8 +697,9 @@ pub(super) fn draw(
             ..Affine::IDENTITY
         }
         .then(t);
+        batch.host_path.push(layer.instance);
         if page.display.drawing().is_some_and(|scene| scene.airborne > 0) {
-            batch.airborne.push((layer.instance, origin));
+            batch.airborne.push((batch.host_path.clone(), origin));
         }
         let [x, y, w, h] = placement(t.bounds(layer.frame));
         host::loom_clip_push(x, y, w, h);
@@ -723,6 +724,7 @@ pub(super) fn draw(
         batch.bending = bending;
         batch.viewport = viewport;
         batch.hosted_depth -= 1;
+        batch.host_path.pop();
         host::loom_clip_pop();
         answer?;
     }

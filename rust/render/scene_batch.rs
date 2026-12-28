@@ -178,8 +178,8 @@ pub(super) fn airborne(batch: &mut Batch<'_>, frame: RuntimeFrame<'_>, t: Affine
         })?;
     }
     if batch.hosted_depth == 0 && !batch.airborne.is_empty() {
-        for (instance, origin) in std::mem::take(&mut batch.airborne) {
-            let child = frame.hosted(instance).ok_or(Error::Index)?;
+        for (path, origin) in std::mem::take(&mut batch.airborne) {
+            let child = path.into_iter().try_fold(frame, |page, instance| page.hosted(instance).ok_or(Error::Index))?;
             batch.hosted_depth += 1;
             let result = airborne(batch, child, origin);
             batch.hosted_depth -= 1;

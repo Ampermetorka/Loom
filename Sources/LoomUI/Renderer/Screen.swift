@@ -118,7 +118,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         fallbackReason = nil
         drawsRustPage = true
         if parent == nil { closeStaleMenu() }
-        if frameRoot === self, let flights = painter.flights {
+        if frameRoot === self, let flights {
             painter.time = time
             flights.paint(on: canvas, in: self)
             if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
@@ -177,10 +177,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 (child.drawsRustPage, child.rustPagePlace, child.rustPageTime) = (false, nil, nil)
                 if child.needsInputLayout { child.takeUpdates(in: child.size); child.relayout() }
                 guard child.permitsRustDisplay, let result = child.prepareRustPage(child.size, scale, time) else { return }
-                nested[name] = child
-                child.drawsRustPage = true
+                (nested[name], child.drawsRustPage) = (child, true)
                 child.rustPagePlace = result.children.isEmpty ? (result.handle, child.size, scale) : nil
-                children.append((name, result.handle))
+                children.append(contentsOf: result.children)
+                children.append(("\u{1f}\(handle):\(name)", result.handle))
             }
         }
         if parent == nil && pinsLag { painter.again(0) }
