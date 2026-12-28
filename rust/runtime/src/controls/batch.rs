@@ -279,6 +279,7 @@ pub enum Input<'a> {
     ReportSteps,
     Leave,
     HoldShift,
+    KeepPage,
     RepeatsKey,
     DragBegin {
         point: Point,
@@ -636,6 +637,7 @@ pub struct Controls {
     bar_time: f64,
     bars_are_frozen: bool,
     holds_shift: bool,
+    keeps_page: bool,
     repeats_key: bool,
     pointer: Option<Point>,
     pub(crate) keys_scroll: KeysScroll,
@@ -849,6 +851,7 @@ impl Controls {
     ) -> &[Change] {
         self.changes.clear();
         self.holds_shift = false;
+        self.keeps_page = false;
         self.repeats_key = false;
         self.links.begin_batch();
         self.pending_field = None;
@@ -1727,7 +1730,7 @@ impl Controls {
                         }
                     }
                 }
-                Input::HoldShift | Input::RepeatsKey => {}
+                Input::HoldShift | Input::KeepPage | Input::RepeatsKey => {}
                 Input::DropSwipe => {
                     let router = std::mem::take(&mut self.wheel_router);
                     self.drops_swipe = self.row_swipe.is_some() || self.view_swipe.is_some();
@@ -2146,6 +2149,9 @@ impl Controls {
             Input::Release { .. } | Input::CancelPress => self.bars_are_frozen = false,
             Input::Hover { point, content_changed, .. } => {
                 self.bars_are_frozen &= content_changed || is_held;
+                if !content_changed && !is_held && self.holds_bar() {
+                    self.press = None;
+                }
                 self.pointer = Some(point);
                 self.show_bar(scene, Some(point));
             }
@@ -2154,6 +2160,7 @@ impl Controls {
                 self.show_bar(scene, None);
             }
             Input::HoldShift => self.holds_shift = true,
+            Input::KeepPage => self.keeps_page = true,
             Input::RepeatsKey => self.repeats_key = true,
             _ => {}
         }
@@ -2204,7 +2211,9 @@ impl Controls {
                 Some(grab)
             }
             ScrollerPress::Pages(distance) => {
-                s.move_by(distance);
+                if !std::mem::take(&mut self.keeps_page) {
+                    s.move_by(distance);
+                }
                 None
             }
         };
