@@ -647,6 +647,33 @@ impl<'a> Batch<'a> {
                 Command::Picture(i) => {
                     self.picture(self.sampled(i, 1.), opacity)?;
                 }
+                Command::ShaderFill(i) => {
+                    let fill = self.list.shader_fills[i as usize];
+                    let [x, y, w, h] = placement(fill.shape.frame);
+                    if w > 0. && h > 0. {
+                        let [a, b, c, d] = fill.shape.radii;
+                        for [u, v, z, t] in fill.arguments {
+                            crate::desktop::shader::loom_shader_argument(u, v, z, t);
+                        }
+                        crate::desktop::shader::loom_shader_paint(
+                            fill.kind as u32,
+                            fill.time,
+                            x,
+                            y,
+                            w,
+                            h,
+                            x,
+                            y,
+                            w,
+                            h,
+                            a,
+                            b,
+                            c,
+                            d,
+                            opacity as f32,
+                        );
+                    }
+                }
                 Command::GradientPicture(i) => {
                     self.gradient_picture(i, loom_render::geometry::Affine::IDENTITY, opacity)?;
                 }
@@ -1227,6 +1254,28 @@ impl<'a> Batch<'a> {
                     starts.into(),
                     effect.columns,
                 );
+                result
+            }
+            Layer::FillBlur { shape, passes } => {
+                let values = passes.slice(self.list.shader_floats).ok_or(Error::Index)?;
+                let [x, y, w, h] = placement(shape.frame);
+                let [a, b, c, d] = shape.radii;
+                soft::loom_fill_begin(x, y, w, h);
+                let result = draw(self, children, 1.);
+                for chunk in values.chunks_exact(loom_render::passes::VALUES + 2) {
+                    soft::loom_fill_pass(
+                        chunk[0],
+                        chunk[1],
+                        chunk[2] as u32,
+                        chunk[3],
+                        chunk[4],
+                        chunk[5],
+                        chunk[6],
+                        chunk[7],
+                        chunk[8],
+                    );
+                }
+                let _ = soft::loom_fill_end(x, y, w, h, a, b, c, d, opacity as f32, w, h);
                 result
             }
         }

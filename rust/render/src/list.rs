@@ -164,6 +164,10 @@ pub enum Layer {
         bounds: Frame,
         shader: u32,
     },
+    FillBlur {
+        shape: BoxShape,
+        passes: TableRange,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -178,6 +182,14 @@ pub struct ShaderEffect {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub struct ShaderFill {
+    pub kind: crate::shader_fills::BuiltinFill,
+    pub shape: BoxShape,
+    pub time: f32,
+    pub arguments: crate::shader_fills::Arguments,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub enum Command {
     Layers(TableRange),
     Quad(u32),
@@ -185,6 +197,7 @@ pub enum Command {
     Shadow(u32),
     Text(u32),
     Picture(u32),
+    ShaderFill(u32),
     Glass(u32),
     Backdrop(u32),
     GradientPicture(u32),
@@ -202,6 +215,7 @@ pub struct DisplayList<'a> {
     pub shadows: &'a [Shadow],
     pub text: &'a [TextLine],
     pub pictures: &'a [Picture],
+    pub shader_fills: &'a [ShaderFill],
     pub sampling: crate::sampling::Sampling,
     pub attached: &'a [(usize, Frame)],
     pub glass: &'a [Glass],
@@ -367,6 +381,10 @@ impl DisplayList<'_> {
                             effect.passes.slice(self.shader_floats).ok_or(Error::Index)?;
                             frame_ok(bounds) && effect.reach.is_finite() && effect.reach >= 0.0
                         }
+                        Layer::FillBlur { shape, passes } => {
+                            passes.slice(self.shader_floats).ok_or(Error::Index)?;
+                            shape_ok(shape)
+                        }
                     }
                 }
                 Command::Path(i) => {
@@ -393,6 +411,10 @@ impl DisplayList<'_> {
                 Command::Picture(i) => {
                     let p = self.pictures.get(i as usize).ok_or(Error::Index)?;
                     p.valid()
+                }
+                Command::ShaderFill(i) => {
+                    let fill = self.shader_fills.get(i as usize).ok_or(Error::Index)?;
+                    shape_ok(fill.shape)
                 }
                 Command::GradientPicture(i) => {
                     let p = self.gradients.get(i as usize).ok_or(Error::Index)?;

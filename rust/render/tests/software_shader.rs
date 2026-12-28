@@ -93,23 +93,43 @@ fn a_view_filled_by_a_shader_shows_the_picture_of_the_shader() {
 }
 
 #[test]
-fn a_shader_that_cannot_be_drawn_is_refused_and_an_unknown_one_is_empty() {
-    for (view, expected) in [
-        (r##"MetalView("waves", 0.5, passes: [["blur": 4]])"##, Some(Error::Effect)),
-        (r##"MetalView("aurora", "#ff0000", "#00ff00", "#0000ff", 0.5)"##, Some(Error::Effect)),
-        (r##"MetalView("nobody")"##, None),
-    ] {
-        let bytes = compiled(&format!("{view}.frame(width: 60, height: 30)"));
-        let surface = PageSurface { viewport: SIZE, ..PageSurface::default() };
-        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
-        let shot = page.snapshot().unwrap();
-        assert!(shot.display.drawing().unwrap().commands.iter().any(|command| matches!(command.step, Step::Shader { .. })), "{view}");
-        let mut scenes = ScenePictures::default();
-        scenes.prepare_frame(&shot, 1., true).unwrap();
-        let picture = painted(&shot, &scenes, 1.);
-        assert_eq!(picture.as_ref().err(), expected.as_ref(), "{view}");
-        if let Ok(picture) = picture {
-            assert_eq!(picture.bgra().iter().any(|&byte| byte != 0), !scenes.images().is_empty(), "{view}");
+fn builtin_shader_fills_and_blur_passes_render_at_both_scales() {
+    for scale in [1f32, 2.] {
+        let waves_plain = compiled(r##"MetalView("waves", 0.5).frame(width: 60, height: 30)"##);
+        let waves_blur = compiled(r##"MetalView("waves", 0.5, passes: [["blur": 4]]).frame(width: 60, height: 30)"##);
+        let surface = PageSurface {
+            viewport: SIZE,
+            grid: Grid { backing: scale.into(), ..Grid::default() },
+            ..PageSurface::default()
+        };
+        let render_bytes = |label: &str, bytes: &[u8]| {
+            let page = Page::open_bytes(bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+            let shot = page.snapshot().unwrap();
+            assert!(shot.display.drawing().unwrap().commands.iter().any(|c| matches!(c.step, Step::Shader { .. })), "{label}");
+            let mut scenes = ScenePictures::default();
+            scenes.prepare_frame(&shot, scale.into(), true).unwrap();
+            painted(&shot, &scenes, scale).unwrap_or_else(|e| panic!("{label} at {scale}x: {e:?}"))
+        };
+        let plain = render_bytes("waves_plain", &waves_plain);
+        let blurred = render_bytes("waves_blur", &waves_blur);
+        assert!(blurred.bgra().iter().any(|&b| b != 0), "blurred waves non-empty at {scale}x");
+        assert_ne!(plain.bgra(), blurred.bgra(), "blur pass changes waves output at {scale}x");
+
+        for view in [
+            r##"MetalView("gradient", "#ff0000", "#0000ff", 45).frame(width: 60, height: 30).cornerRadius(8)"##,
+            r##"MetalView("aurora", "#ff0000", "#00ff00", "#0000ff", 0.5).frame(width: 60, height: 30)"##,
+            r##"MetalView("meshGradient", "#ff0000", "#00ff00", "#0000ff", "#ffff00").frame(width: 60, height: 30)"##,
+            r##"MetalView("blob", "#ff0000").frame(width: 60, height: 30).cornerRadius(8)"##,
+            r##"MetalView("gradient", "#ff0000", "#0000ff", passes: [["blur": 4]]).frame(width: 60, height: 30).cornerRadius(8)"##,
+        ] {
+            let bytes = compiled(view);
+            let drawn = render_bytes(view, &bytes);
+            assert!(drawn.bgra().iter().any(|&b| b != 0), "{view} at {scale}x");
+            let px = |x: usize, y: usize| drawn.bgra().as_chunks::<4>().0[y * (SIZE.width as usize * scale as usize) + x];
+            assert_eq!(px(0, 0), [0; 4], "outside frame clear for {view} at {scale}x");
         }
+
+        let unknown = render_bytes("nobody", &compiled(r##"MetalView("nobody").frame(width: 60, height: 30)"##));
+        assert!(unknown.bgra().iter().all(|&b| b == 0), "unknown shader empty at {scale}x");
     }
 }

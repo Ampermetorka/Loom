@@ -246,6 +246,9 @@ impl<'a> Painter<'a> {
                 }
                 Command::Text(i) => self.line(image, self.list.text[i as usize], clip)?,
                 Command::Picture(i) => self.picture(image, self.list.pictures[i as usize], clip)?,
+                Command::ShaderFill(i) => {
+                    self.shader_fill(image, self.list.shader_fills[i as usize], clip)?
+                }
                 Command::GradientPicture(i) => {
                     self.gradient_picture(image, self.list.gradients[i as usize], clip)?
                 }
@@ -329,6 +332,9 @@ impl<'a> Painter<'a> {
             }
             Layer::Shader { bounds, shader } => {
                 return self.shader_effect(image, bounds, shader, children, clip);
+            }
+            Layer::FillBlur { shape, passes } => {
+                return self.fill_blur(image, shape, passes, children, clip);
             }
         };
         if children.is_empty() || !bounds.positive() || opacity == 0. {

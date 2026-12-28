@@ -49,6 +49,8 @@ pub mod scene_strokes;
 pub mod passes;
 pub mod scroll_bend;
 pub mod shade;
+pub mod shader_blob;
+pub mod shader_fills;
 pub mod silhouette;
 pub mod text_pairs;
 pub mod text_path;
