@@ -1056,6 +1056,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return (session.engine.size(root, CGSize(width: width, height: .infinity)).height, list)
     }
 
+    private(set) weak var fittedList: Element?
+
     public func fitList(in room: CGSize, inset: CGFloat, scale: Double, time: Double) -> (root: Element, list: Element?) {
         if !shown {
             clock.join(at: time)
@@ -1069,6 +1071,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let viewport = CGSize(width: room.width, height: shown ? size.height : room.height)
         let root = layout(in: viewport)
         let (list, changed) = session.insetTopLists(by: inset) { window($0).apply(.zero).y < 1 }
+        fittedList = list
         return (changed && list != nil ? layout(in: viewport) : root, list)
     }
 

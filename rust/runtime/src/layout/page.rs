@@ -356,7 +356,7 @@ pub struct PageLayout {
     pub(crate) native_loops: bool,
     pub(super) host_insets: Option<[f64; 2]>,
     host_rows: Vec<HostRows>,
-    pub(super) inset_scroll: u32,
+    pub(super) inset_scrolls: Vec<u32>,
     pub(crate) spaces: GradientSpaces,
     pub(crate) outline: Option<super::focus_outline::FocusOutline>,
     pub(crate) field_hold: Option<(InstanceId, FieldHold)>,
@@ -545,7 +545,7 @@ impl Default for PageLayout {
             native_loops: false,
             host_insets: None,
             host_rows: Vec::new(),
-            inset_scroll: NIL,
+            inset_scrolls: Vec::new(),
             spaces: Default::default(),
             outline: None,
             field_hold: None,
@@ -1315,32 +1315,56 @@ impl PageLayout {
     }
 
     pub(crate) fn first_scroll(&self, e: u32) -> Option<u32> {
+        self.find_scroll(e, false)
+    }
+
+    fn find_scroll(&self, e: u32, fitting: bool) -> Option<u32> {
         let tree = &self.layout.tree;
+        if fitting && tree.style(e).has(flag::HIDDEN) {
+            return None;
+        }
         match tree.n(e).kind {
             Kind::Scroll => Some(e),
-            Kind::Fits => Some(tree.chosen(e)).filter(|&c| c != NIL).and_then(|c| self.first_scroll(c)),
-            _ => tree.children(e).iter().find_map(|&c| self.first_scroll(c)),
+            Kind::HScroll if fitting && tree.is_pager(e) => Some(e),
+            Kind::Fits => Some(tree.chosen(e)).filter(|&c| c != NIL).and_then(|c| self.find_scroll(c, fitting)),
+            _ => tree.children(e).iter().find_map(|&c| self.find_scroll(c, fitting)),
+        }
+    }
+
+    fn collect_inset_scrolls(&self, root: u32, lists: &mut Vec<u32>) {
+        let Some(e) = self.find_scroll(root, true) else { return };
+        let tree = &self.layout.tree;
+        if tree.is_pager(e) {
+            for &page in tree.children(e) {
+                self.collect_inset_scrolls(page, lists);
+            }
+        } else {
+            lists.push(e);
         }
     }
 
     fn apply_host_insets(&mut self, session: &Session<'_>) {
-        if self.root == NIL || self.host_insets.is_none() && self.inset_scroll == NIL {
+        if self.root == NIL || self.host_insets.is_none() && self.inset_scrolls.is_empty() {
             return;
         }
-        let first = self.first_scroll(self.root).filter(|&e| {
+        let mut lists = std::mem::take(&mut self.inset_scrolls);
+        lists.clear();
+        self.collect_inset_scrolls(self.root, &mut lists);
+        lists.retain(|&e| {
             let index = self.bound[e as usize].instance as usize;
             let props = session.instances().get(index).and_then(|i| i.properties.slice(session.properties()));
             !props.unwrap_or_default().iter().any(|p| p.key == CONTENT_INSETS)
         });
-        self.inset_scroll = first.unwrap_or(NIL);
-        let Some(e) = first else { return };
         let [top, bottom] = self.host_insets.unwrap_or_default();
         let tree = &mut self.layout.tree;
-        let scroll = tree.own_scroll(e);
-        if [scroll.inset_top, scroll.inset_bottom] != [top, bottom] {
-            [scroll.inset_top, scroll.inset_bottom] = [top, bottom];
-            tree.invalidate(e);
+        for &e in &lists {
+            let scroll = tree.own_scroll(e);
+            if [scroll.inset_top, scroll.inset_bottom] != [top, bottom] {
+                [scroll.inset_top, scroll.inset_bottom] = [top, bottom];
+                tree.invalidate(e);
+            }
         }
+        self.inset_scrolls = lists;
     }
 
     pub fn set_wallpaper(&mut self, wallpaper: HostWallpaper, phase: i64) {
@@ -2407,7 +2431,7 @@ impl PageLayout {
             layout |= pager && scroll.value != next.value;
             scroll.value = next.value;
             scroll.target = next.target;
-            let insets = self.host_insets.filter(|_| e == self.inset_scroll && next.insets == [0.; 2]).unwrap_or(next.insets);
+            let insets = self.host_insets.filter(|_| next.insets == [0.; 2] && self.inset_scrolls.contains(&e)).unwrap_or(next.insets);
             layout |= [scroll.inset_top, scroll.inset_bottom] != insets;
             [scroll.inset_top, scroll.inset_bottom] = insets;
         }

@@ -146,12 +146,15 @@ final class RustHostedPage {
 
     func shows(_ runtime: LoomRuntime, _ palette: Palette) -> Bool { opening == Self.opening(runtime, palette) }
 
-    func update(_ runtime: LoomRuntime, palette: Palette, type: Typesetter, names: (version: UInt64, list: Value)?, size: CGSize, scale: Double, time: Double, flags: Int, pause: Value = .null, layout: () -> Void) -> Bool {
+    func update(_ runtime: LoomRuntime, palette: Palette, type: Typesetter, names: (version: UInt64, list: Value)?, size: CGSize, scale: Double, time: Double, flags: Int, insets: (top: CGFloat, bottom: CGFloat)?, pause: Value = .null, layout: () -> Void) -> Bool {
         now = time
         let next = Self.opening(runtime, palette)
         let namesToSend = next != opening || names?.version != sentTextVersion ? names?.list : nil
         sentTextVersion = names?.version
-        let nextSurface = Surface(size: size, scale: scale, flags: flags, fields: [.null, .null, .list([]), .list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection), .bool(type.secrets.isEmpty)]), pause])
+        let fields = Value.list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection), .bool(type.secrets.isEmpty)])
+        let nextSurface = Surface(size: size, scale: scale, flags: flags, fields: [
+            insets.map { .double(Double($0.top)) } ?? .null, insets.map { .double(Double($0.bottom)) } ?? .null, .list([]), fields, pause
+        ])
         if next != opening {
             if page != nil {
                 wake(layout)
@@ -160,7 +163,7 @@ final class RustHostedPage {
             }
             opening = next
             self.runtime = runtime
-            return open(runtime, palette, type, nextSurface, namesToSend) && settle() && hang(palette)
+            return open(runtime, palette, type, nextSurface, namesToSend) && settle(restoring: true) && hang(palette)
         }
         guard page != nil, leaseRows(runtime), settle(nextSurface), hang(palette) else { return false }
         runtime.deferFlushForRust()
@@ -377,7 +380,7 @@ final class RustHostedPage {
         rowCounts = Dictionary(uniqueKeysWithValues: positions.map { (ObjectIdentifier($0.element), $0.place.count) })
     }
 
-    func settle(_ next: Surface? = nil) -> Bool {
+    func settle(_ next: Surface? = nil, restoring: Bool = false) -> Bool {
         if next == nil { now = clock.now }
         var gave = giveSwipes()
         guard isAwake || gave else { return true }
@@ -387,7 +390,7 @@ final class RustHostedPage {
             let requests = !isAwake ? [] : places(runtime).compactMap { element, place in rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil }
             if requests.isEmpty, !gave { return true }
             gave = false
-            if revealsFocus { _ = observe([.string("revealFocus")]) }
+            if revealsFocus || restoring { _ = observe([.string("revealFocus")]) }
             let edits = hasRow && !requests.isEmpty ? runtime.takeRustEvents() : []
             guard step(surface, edits, edits.isEmpty ? requests : []) else { return false }
         }
@@ -682,7 +685,8 @@ extension Screen {
         if painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
         let flags = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | 16 | (GlassSetting.reducesTransparency ? 32 : 0) | (!painter.glass.keyWindow() ? 64 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0) | (painter.isFixture ? 256 : 0)
-        let step = { held.update(runtime, palette: self.theme, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, pause: self.hostLoopPause, layout: { self.relayout() }) }
+        let insets = hostingView?.hostScrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
+        let step = { held.update(runtime, palette: self.theme, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }
         let places = held.scrolls.map(\.offset)
         guard step() else { return refuse(held.reason ?? "page refused") }
         held.retireArtworkSlots()
