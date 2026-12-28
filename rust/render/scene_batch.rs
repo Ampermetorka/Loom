@@ -1094,7 +1094,7 @@ impl Painter<'_> {
             card.frame = place.bounds(card.frame);
             let scale = place.magnitude();
             card.radii = card.radii.map(|r| r * scale as f32);
-            super::swap_groups::Card { shape: card, scale, alpha }
+            super::swap_groups::Card { shape: card, scale, alpha, time: self.scene.frame_time() }
         };
         let card = swap
             .motion

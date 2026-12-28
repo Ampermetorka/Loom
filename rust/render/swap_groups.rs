@@ -34,6 +34,7 @@ struct Part {
     guarded: bool,
     place: [f64; 2],
     shown: [f64; 2],
+    fade: Option<loom_render::motion::element_transition::EnteringOpacity>,
 }
 
 #[derive(Default)]
@@ -156,6 +157,7 @@ impl Marks {
                 guarded: part.guarded,
                 place: part.place,
                 shown: part.shown,
+                fade: part.fade,
             })
         }).collect()
     }
@@ -176,6 +178,7 @@ pub(super) struct Groups {
 
 pub(super) struct Card {
     pub shape: super::BoxShape,
+    pub time: Option<f64>,
     pub scale: f64,
     pub alpha: f64,
 }
@@ -358,7 +361,7 @@ fn card_frames(batch: &Batch<'_>, from: usize, start: usize, card: &Card) -> Has
 }
 
 impl Picture {
-    fn redrawn(&self, now: &Rc<Recorded>, frames: &HashMap<usize, Bounds<Pixels>>, parts: &[Part], origin: [f64; 2], alpha: f64, turn: impl Fn([f64; 2]) -> [f64; 2]) -> Result<Self, Error> {
+    fn redrawn(&self, now: &Rc<Recorded>, frames: &HashMap<usize, Bounds<Pixels>>, parts: &[Part], time: Option<f64>, origin: [f64; 2], alpha: f64, turn: impl Fn([f64; 2]) -> [f64; 2]) -> Result<Self, Error> {
         let old = self.parts.as_deref().ok_or(Error::Effect)?;
         let scale = stage(|s| s.scale);
         let strength = alpha.max(self.alpha);
@@ -399,7 +402,8 @@ impl Picture {
             let mut live = parts.iter().filter(|next| next.id == part.id && !next.guarded).peekable();
             if live.peek().is_none() {
                 let by = shift(part.shown);
-                add(&self.record, part.items.clone(), self.items.start, old, [moved[0] + by[0], moved[1] + by[1]], strength / self.alpha)?;
+                let fade = part.fade.zip(time).map_or(1., |(fade, time)| fade.factor(time));
+                add(&self.record, part.items.clone(), self.items.start, old, [moved[0] + by[0], moved[1] + by[1]], strength / self.alpha * fade)?;
             } else if !drawn.contains(&part.id) {
                 drawn.push(part.id);
                 for next in live {
@@ -855,7 +859,9 @@ pub(super) fn draw<'a>(
     let progress = motion.progress;
     let result = (|| {
         rewind(start);
-        if is_new && old.live && let Some(parts) = &parts && let Ok(live) = old.redrawn(&now, &frames, parts, origin, alpha, &turn) {
+        let time = card.as_ref().and_then(|card| card.time);
+        let fading = time.is_some() && old.parts.as_ref().is_some_and(|parts| parts.iter().any(|p| p.fade.is_some()));
+        if is_new && (old.live || fading) && let Some(parts) = &parts && let Ok(live) = old.redrawn(&now, &frames, parts, time, origin, alpha, &turn) {
             old = live;
         }
         if (card.is_none() || progress <= 0.) && swap.snapshot.is_some() {
@@ -949,7 +955,7 @@ fn has_glass(shape: &Shape) -> bool {
 
 fn flip(
     batch: &mut Batch<'_>,
-    Card { shape, scale: zoom, alpha }: Card,
+    Card { shape, scale: zoom, alpha, .. }: Card,
     progress: f64,
     face: impl FnOnce(&mut Batch<'_>, f64) -> Result<(), Error>,
 ) -> Result<(), Error> {
@@ -1041,7 +1047,7 @@ mod tests {
             }));
             Rc::new(frame)
         };
-        let part = |id, items, guarded, place: f64, shown: f64| Part { id, items, guarded, place: [place, 0.], shown: [shown, 0.] };
+        let part = |id, items, guarded, place: f64, shown: f64| Part { id, items, guarded, place: [place, 0.], shown: [shown, 0.], fade: None };
         let old = Picture {
             record: record(&[900., 10., 20., 30.]),
             items: 1..4,
@@ -1057,7 +1063,7 @@ mod tests {
         };
         let now = record(&[50., 60.]);
         let parts = [part(1, 0..1, false, 11., 9.), part(3, 1..2, false, 60., 60.)];
-        let live = old.redrawn(&now, &HashMap::new(), &parts, [105., 0.], 1., |by| by).unwrap();
+        let live = old.redrawn(&now, &HashMap::new(), &parts, None, [105., 0.], 1., |by| by).unwrap();
         let shown: Vec<f32> = live.record.items.iter().map(|item| {
             let Shape::Quad(bounds, ..) = item.shape else { panic!() };
             assert_eq!(bounds, item.clip);
@@ -1065,7 +1071,7 @@ mod tests {
         }).collect();
         assert_eq!(shown, [51., 117.]);
         assert_eq!((live.items, live.origin, live.live), (0..2, [105., 0.], false));
-        assert!(Picture { parts: None, ..old }.redrawn(&now, &HashMap::new(), &parts, [105., 0.], 1., |by| by).is_err());
+        assert!(Picture { parts: None, ..old }.redrawn(&now, &HashMap::new(), &parts, None, [105., 0.], 1., |by| by).is_err());
     }
 
     #[test]

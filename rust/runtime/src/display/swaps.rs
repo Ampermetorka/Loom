@@ -184,6 +184,7 @@ pub struct SwapPart {
     pub guarded: bool,
     pub place: [f64; 2],
     pub shown: [f64; 2],
+    pub fade: Option<loom_motion::element_transition::EnteringOpacity>,
 }
 
 pub(crate) struct Track {
@@ -415,6 +416,7 @@ impl PageLayout {
                     guarded: hidden,
                     place: [x + layer.x, y + layer.y],
                     shown: [x + shown.x, y + shown.y],
+                    fade: self.entrances.fade_in(child),
                 });
             }
         }

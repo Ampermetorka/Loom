@@ -207,6 +207,10 @@ impl Entrances {
         }
     }
 
+    pub(super) fn fade_in(&self, e: u32) -> Option<loom_motion::element_transition::EnteringOpacity> {
+        self.active.get(&e)?.fade_in(self.time)
+    }
+
     pub(super) fn interval(&self, e: u32) -> Option<[f64; 2]> {
         if !self.hosted { return None; }
         let slide = self.slides.get(&e);
