@@ -141,6 +141,10 @@ final class LoomRustSession: LoomPageSession {
             let message = String(decoding: bytes, as: UTF8.self)
             if let owner = session.owner { owner.reason = message } else { NSLog("Loom page session %@", message) }
         case 12: answer = runtime.environment.map { Array($0.localized(String(decoding: bytes, as: UTF8.self)).utf8) }
+        case 16:
+            guard let fn = reader.byte().flatMap(Builtin.init(rawValue:)), let args = reader.values(),
+                  let fields = LoomLocaleFormatters.nativeFields(fn, arguments: args, environment: runtime.environment) else { return }
+            answer = LoomRustPacket(.list(fields)).bytes
         case 15: answer = reader.text().map { [(runtime.environment?.drawsSymbol($0) ?? LoomSymbolAvailability.isAvailable($0)) ? 1 : 0] }
         case 13: answer = reader.text().flatMap { runtime.imageSizes?($0) ?? runtime.environment?.imageSize($0) }.map(LoomRustPacket.size)
         case 11:
@@ -148,16 +152,12 @@ final class LoomRustSession: LoomPageSession {
             answer = [runtime.preparePageRow(id, node: node, key: key, item: item) ? 1 : 0]
         case 7, 9:
             guard let slot = reader.count(), let start = reader.count(), let count = reader.count(), reader.isAtEnd, runtime.document.state.indices.contains(slot) else { return }
-            if kind == 9, count == 0 {
-                if start == 0 {
-                    guard case let .list(items) = runtime.slotValue(slot), let data = LoomRustPacket.snapshot(items) else { return }
-                    session.snapshots[slot] = items
-                    answer = data
-                } else {
-                    guard let items = session.snapshots[slot], LoomRustPacket.column(items, start - 1, into: &session.chunks) else { return }
-                    _ = LoomRustReply(request, session.chunks, session.chunks.count)
-                    return
-                }
+            if kind == 9, count == 0, start == 0 {
+                guard case let .list(items) = runtime.slotValue(slot), let data = LoomRustPacket.snapshot(items) else { return }
+                session.snapshots[slot] = items; answer = data
+            } else if kind == 9, count == 0 {
+                guard let items = session.snapshots[slot], LoomRustPacket.column(items, start - 1, into: &session.chunks) else { return }
+                _ = LoomRustReply(request, session.chunks, session.chunks.count)
             } else {
                 if kind == 7 { session.snapshots[slot] = nil }
                 let source = kind == 7 ? runtime.slotValue(slot) : session.snapshots[slot].map(Value.list)
