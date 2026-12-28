@@ -69,7 +69,7 @@ fn is_paint(value: &str) -> bool {
     let lower = text::lowercased(value);
     matches!(
         lower.as_str(),
-        "none" | "inherit" | "context-fill" | "context-stroke"
+        "none" | "inherit" | "initial" | "context-fill" | "context-stroke"
     ) || ["url(", "var("].iter().any(|p| text::starts_with(&lower, p))
         || color(value, Some(0)).is_some()
 }
@@ -434,10 +434,19 @@ impl Sheet {
             .into_iter()
             .map(text::trimmed_lines)
             .collect();
-        if queries.is_empty() || queries.iter().any(|q| matches!(*q, "" | "all" | "screen")) {
+        fn simple(q: &str) -> &str {
+            q.strip_prefix("only")
+                .filter(|rest| rest.starts_with(char::is_whitespace))
+                .map_or(q, str::trim_start)
+        }
+        if queries.is_empty()
+            || queries
+                .iter()
+                .any(|q| matches!(simple(q), "" | "all" | "screen"))
+        {
             return true;
         }
-        if queries.iter().any(|q| *q != "print") {
+        if queries.iter().any(|q| simple(q) != "print") {
             self.note("media conditions in style sheets are ignored with their rules".into());
         }
         false
@@ -558,7 +567,9 @@ impl Sheet {
             if text::contains_char(&declaration, '{') || text::contains_char(&declaration, ';') {
                 continue;
             }
-            let name = text::lowercased(text::trimmed_lines(&declaration[..colon]));
+            let name = declaration[..colon]
+                .trim_matches([' ', '\t', '\n', '\r', '\u{c}'])
+                .to_ascii_lowercase();
             let (value, important) =
                 strip_important(text::trimmed_lines(&declaration[colon + 1..]));
             if name == "transform" {
@@ -797,7 +808,9 @@ fn write(winners: &[(Rc<[Declaration]>, usize)], element: &mut Element) {
             if !is_important {
                 return None;
             }
-            let name = text::lowercased(text::trimmed_lines(&declaration[..colon]));
+            let name = declaration[..colon]
+                .trim_matches([' ', '\t', '\n', '\r', '\u{c}'])
+                .to_ascii_lowercase();
             if is_paint_property(&name) && !is_paint(value) {
                 return None;
             }
@@ -827,7 +840,8 @@ fn is_name_byte(byte: u8) -> bool {
 }
 
 fn is_name(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|b| is_name_byte(b) || b == b':')
+    let mut at = 0;
+    identifier(text.as_bytes(), &mut at).is_some() && at == text.len()
 }
 
 fn identifier(source: &[u8], i: &mut usize) -> Option<String> {

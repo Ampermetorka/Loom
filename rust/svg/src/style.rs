@@ -181,12 +181,14 @@ impl<'a> Builder<'a> {
         {
             s.color = Some(color);
         }
-        if let Some(fill) = p
-            .get(Name::Fill)
-            .filter(|v| !is_inherit(v))
-            .and_then(|v| self.paint(v, s.color))
-        {
-            s.fill = fill;
+        if let Some(raw) = p.get(Name::Fill) {
+            if keyword(raw) == "initial" {
+                s.fill = Style::default().fill;
+            } else if !is_inherit(raw)
+                && let Some(fill) = self.paint(raw, s.color)
+            {
+                s.fill = fill;
+            }
         }
         if let Some(f) = p.get(Name::FillOpacity).and_then(fraction) {
             s.fill_opacity = f;
