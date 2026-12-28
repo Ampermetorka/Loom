@@ -1220,6 +1220,20 @@ final class RustPageChangeTests: XCTestCase {
         })
     }
 
+    func testTheHeightBesideAScrollIsCurrentInTheUpdateOfAnAttachedPage() throws {
+        let (view, _) = try makeHostedView(Self.fixture("scroll-beside-growing-field"), state: [:], size: CGSize(width: 320, height: 300))
+        view.updateNow()
+        var heights: [CGFloat] = []
+        view.onUpdate = { [unowned view] _ in heights.append(view.firstScroll().map(view.heightOutside) ?? 0) }
+        view.set("field", .int(55))
+        view.updateNow()
+        XCTAssertEqual(Set(heights), [115])
+        view.setFrameSize(CGSize(width: 320, height: 315))
+        XCTAssertEqual(view.firstScroll().map(view.heightOutside), 115)
+        view.updateNow()
+        XCTAssertEqual(Set(heights), [115])
+    }
+
     func testMediaSizedBeforeJoiningTheWindowKeepsItsBounds() throws {
         for (fixture, rows) in [("media-slot-before-window", false), ("media-slot-beside-rows", false), ("media-slot-beside-rows", true)] {
             var mounts = 0
