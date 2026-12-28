@@ -1168,9 +1168,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
         if let cached { return cached }
         if kind == .media {
-            let native = view.rustDeferredLayout && view.hostsPageMedia
-            guard native || view.renderer.hostedLayers != nil else { return CALayer() }
             guard let element = reader.hostedLeaf(size: frame.size), element.kind == .media else { return nil }
+            let native = view.rustDeferredLayout && view.hostsPageMedia && !element.style.image.hasPrefix("layer:")
+            guard native || view.renderer.hostedLayers != nil else { return CALayer() }
             if let old, let field = old.layer as? FieldLayer, field.hosted == nil { clear(old) }
             let layer = old?.layer as? LoomLayer ?? (native ? FieldLayer() : LoomLayer()), renderer = view.renderer
             layer.owner = element; layer.bounds.size = frame.size
@@ -1638,7 +1638,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return nil
     }
 
-    private func isShown(_ layer: CALayer) -> Bool {
+    func isShown(_ layer: CALayer) -> Bool {
         var top = layer, own: CALayer = root
         while let next = top.superlayer { top = next }
         while let next = own.superlayer { own = next }
@@ -1882,6 +1882,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             pinnedLayers[ObjectIdentifier(element)]?.transform = CATransform3DMakeTranslation(0, shifts[id] ?? 0, 0)
         }
         guard shifts != pinShifts else { return }
+        if !view.renderer.playingHosts.isEmpty { view.scheduleInlinePlayback() }
         let values = shifts.map { Value.list([.int(Int(bitPattern: UInt($0.key))), .double($0.value)]) }
         let moved = mediaPins.values.contains { shifts[$0] != pinShifts[$0] }; if moved { mediaStale = true }
         if observe([.string("positionPins"), .list(values)]) != nil, !moved || placeMediaSlots() { pinShifts = shifts }

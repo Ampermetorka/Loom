@@ -469,6 +469,76 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertTrue(list.rustDeferredLayout); XCTAssertEqual(realizedCount(in: list), 0)
     }
 
+    func testPinnedMediaLayerFling() throws {
+        let size = CGSize(width: 200, height: 300)
+        let (list, _) = try makeHostedView(##"ScrollView { List(spacing: 0) { for i in range(30) key i { Rect().fill("#202020").frame(height: 50).fillWidth().id("r\(i)") }.rowHeight(50) } }.fillWidth().fillHeight()"##, state: [:], size: size)
+        let movies = (0..<6).map { _ in LoomHostedArtwork(SimpleLayer()) }
+        let editor = EmptyControl()
+        let pins = LoomView(document: try LoomCompiler.compile(Self.fixture("media-layer-pinned")), frame: CGRect(origin: .zero, size: size), media: { e, _ in
+            e.style.image == "composer:field" ? editor : nil
+        }, layers: { e in
+            e.style.image.hasPrefix("layer:movie:") ? Int(e.style.image.suffix(1)).map { movies[$0] } : nil
+        }, trust: .app, rendersInitially: false)
+        pins.backgroundToken = "clear"
+        list.addSubview(pins); pins.updateNow(); flush(pins); pins.pinRows(to: list)
+        let scroll = try XCTUnwrap(list.firstScroll()), motion = list.layerScrollMotion
+        let root = try XCTUnwrap(list.layer)
+        func fills(_ layer: CALayer) -> [CALayer] {
+            (layer.backgroundColor == nil ? [] : [layer]) + (layer.sublayers ?? []).flatMap(fills)
+        }
+        func y(_ layer: CALayer) -> CGFloat { layer.convert(CGPoint.zero, to: root).y }
+        var time = CACurrentMediaTime()
+        motion.glide.now = { time }
+        XCTAssertTrue(motion.startPhysicsGlide(scroll, velocity: 2600))
+        defer { motion.stopGlide(touching: true) }
+        for frame in 1...60 {
+            time += 1.0 / 120
+            XCTAssertTrue(motion.tickGlide())
+            if frame == 10 || frame == 30 { for movie in movies { movie.layer.backgroundColor = frame == 10 ? NSColor.red.cgColor : nil } }
+            if frame == 40 { pins.publish("video", .bool(false)); pins.updateNow(); flush(pins) }
+            let pixels = try picture(list)
+            XCTAssertTrue(pins.rustDeferredLayout && list.rustDeferredLayout)
+            guard pins.renderer.controls.values.map(\.style.image) == ["composer:field"] else { return XCTFail("Layer-backed movies were placed as native controls") }
+            pins.renderer.updateInlinePlayback(visible: pins.bounds)
+            let index = Int(scroll.scrollPosition / 50) + 1
+            let bubbles = fills(try XCTUnwrap(list.rustPage?.shownContent)).filter { $0.bounds.height == 50 }
+            let bubble = try XCTUnwrap(bubbles.first { abs(y($0) - CGFloat(index * 50) + scroll.scrollPosition) < 1 }, "rows \(bubbles.map(y))")
+            let pictures = fills(try XCTUnwrap(pins.rustPage?.shownContent)).filter { $0.backgroundColor?.components == [0, 1, 0, 1] }.sorted { y($0) < y($1) }
+            guard pictures.count == movies.count else { return XCTFail("Expected six still pictures, got \(pictures.count)") }
+            for (i, picture) in pictures.enumerated() {
+                let video = movies[i].layer
+                XCTAssertEqual(video.isDescendant(of: root), frame < 40)
+                if frame >= 40 { XCTAssertFalse(movies[i].isPlayable) }
+                let clip = try XCTUnwrap(sequence(first: picture, next: \.superlayer).first { $0.masksToBounds && $0.cornerRadius == 18 })
+                for presented in list.layer?.presentation() == nil ? [false] : [false, true] {
+                    func origin(_ layer: CALayer) throws -> CGPoint {
+                        let shown = try XCTUnwrap(presented ? layer.presentation() : layer, "frame \(frame), run \(i), \(layer)")
+                        return shown.convert(.zero as CGPoint, to: presented ? list.layer?.presentation() : list.layer)
+                    }
+                    let mask = try XCTUnwrap(presented ? clip.presentation() : clip)
+                    let image = try XCTUnwrap(presented ? picture.presentation() : picture)
+                    XCTAssertTrue(mask.masksToBounds && mask.cornerRadius == 18 && mask.bounds.size == CGSize(width: 36, height: 36))
+                    XCTAssertTrue(!image.isHidden && image.opacity > 0 && (image.backgroundColor?.alpha ?? 0) > 0)
+                    let offset = CGFloat(index * 50) - (try origin(bubble)).y
+                    let top = max(CGFloat(i * 250) - offset, min(CGFloat(i * 250 + 210) - offset, size.height - 8 - 36))
+                    XCTAssertEqual(try origin(picture).y, top, "frame \(frame), run \(i)")
+                    if !presented && top >= 0 && top + 36 <= size.height {
+                        let center = try XCTUnwrap(pixels.colorAt(x: 18, y: Int(top + 18))?.usingColorSpace(.sRGB))
+                        let corner = try XCTUnwrap(pixels.colorAt(x: 2, y: Int(top + 2))?.usingColorSpace(.sRGB))
+                        let red = center.redComponent - center.greenComponent
+                        XCTAssertGreaterThan((10..<30).contains(frame) ? red : -red, 0.8, "frame \(frame), center \(center)")
+                        XCTAssertLessThan(abs(corner.redComponent - corner.greenComponent), 0.1, "frame \(frame), corner \(corner)")
+                    }
+                    if frame < 40 {
+                        if !presented { XCTAssertEqual(movies[i].isPlayable, top < size.height && top > -36) }
+                        XCTAssertTrue(video.isDescendant(of: clip))
+                        XCTAssertEqual(try origin(video), try origin(picture))
+                    }
+                }
+            }
+        }
+    }
+
     func testPinnedLivePhotosAndTheEditorKeepTheirPageInRust() throws {
         let size = CGSize(width: 200, height: 160)
         let make = { [self] (rust: Bool) throws -> (LoomView, LoomView, [String: LoomViewSlot]) in
