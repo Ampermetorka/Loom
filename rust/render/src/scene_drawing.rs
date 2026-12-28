@@ -102,6 +102,7 @@ impl SceneDrawing {
         let fields = super::scene_content::FieldLabels::read(scene, display)?;
         let mut drawing = Self::default();
         let mut following = Vec::new();
+        let mut extra_stencils: Vec<(usize, Vec<Command>)> = Vec::new();
         let mut anchors = super::scene_strokes::PathAnchors::default();
         let mut glass_index = 0usize;
         let mut skip_glass_until = 0usize;
@@ -213,6 +214,71 @@ impl SceneDrawing {
                 }
             }
             let cmd = match step {
+                Step::Group {
+                    effect: Effect::TextReveal { frame, .. },
+                    end,
+                } => {
+                    let layer = match resources.reveal_bands(item.instance)? {
+                        None => Layer::Opacity(1.),
+                        Some(bands) => {
+                            let regions: Vec<Frame> = bands
+                                .iter()
+                                .filter(|b| b.width > 0. && b.height > 0.)
+                                .map(|b| Frame {
+                                    x: frame.x + b.x,
+                                    y: frame.y + b.y,
+                                    ..*b
+                                })
+                                .collect();
+                            match regions.as_slice() {
+                                [] => Layer::Clip(Frame::default()),
+                                &[region] => Layer::Clip(region),
+                                many => {
+                                    let mut left = many[0].x;
+                                    let mut top = many[0].y;
+                                    let mut right = many[0].x + many[0].width;
+                                    let mut bottom = many[0].y + many[0].height;
+                                    for region in &many[1..] {
+                                        left = left.min(region.x);
+                                        top = top.min(region.y);
+                                        right = right.max(region.x + region.width);
+                                        bottom = bottom.max(region.y + region.height);
+                                    }
+                                    let bounds = Frame {
+                                        x: left,
+                                        y: top,
+                                        width: right - left,
+                                        height: bottom - top,
+                                    };
+                                    let stencil = many
+                                        .iter()
+                                        .map(|&region| {
+                                            drawing.quad(Quad {
+                                                shape: BoxShape {
+                                                    frame: region,
+                                                    ..Default::default()
+                                                },
+                                                color: u32::MAX,
+                                                ..Default::default()
+                                            })
+                                        })
+                                        .collect();
+                                    extra_stencils.push((at, stencil));
+                                    Layer::Mask {
+                                        bounds,
+                                        content: 0,
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    let index = drawing.layers.len() as u32;
+                    drawing.layers.push(layer);
+                    Command::Group {
+                        layer: index,
+                        children: end.checked_sub(at as u32 + 1).ok_or(Error::Group)?,
+                    }
+                }
                 Step::Group { effect, end } => {
                     let layer = group(effect, at, viewport)?;
                     let index = drawing.layers.len() as u32;
@@ -407,8 +473,20 @@ impl SceneDrawing {
             };
             drawing.commands.push(cmd);
         }
-        if !following.is_empty() || scene.masks.iter().any(|mask| matches!(mask, loom_runtime::display::MaskOperand::Path { .. })) {
-            drawing.paths.apply(scene, &mut drawing.commands, &mut drawing.layers, &following)?;
+        if !following.is_empty()
+            || !extra_stencils.is_empty()
+            || scene
+                .masks
+                .iter()
+                .any(|mask| matches!(mask, loom_runtime::display::MaskOperand::Path { .. }))
+        {
+            drawing.paths.apply(
+                scene,
+                &mut drawing.commands,
+                &mut drawing.layers,
+                &following,
+                &extra_stencils,
+            )?;
         }
         drawing
             .list()
