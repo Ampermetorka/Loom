@@ -497,44 +497,45 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     moved = Some(edit);
                 }
             }
-            let result =
-                live.page
-                    .step_inputs(&[], &events, surface, &mut live.metrics, |_, local, _| {
-                        Tap {
-                            local: local.unwrap_or_default(),
-                            window,
-                            modifiers,
-                        }
-                    });
-            let Ok((snap, changes)) = result else {
-                *guard = None;
-                return None;
-            };
-            if live.metrics.missing {
-                *guard = None;
-                return None;
-            }
-            live.surface = surface;
-            let consumed = changes.contains(&Change::Consumed);
-            let changed = prior != snap.revision || !snap.session.effects().is_empty();
-            if changed {
-                super::selection::check(&mut live.selection, &snap, &live.metrics);
-            }
-            if live.metrics.hosted.is_some() {
-                let by_key = events.iter().any(|input| matches!(input.event, Control::Key(_)));
-                live.key_calls = changes.iter().filter(|_| by_key).filter_map(|change| super::swipes::key_call(snap.session, change)).collect();
-                live.swipe_calls.extend(changes.iter().filter_map(|change| super::swipes::call(snap.session, change)));
-            }
-            let mut looks = changes
-                .iter()
-                .filter_map(|change| match *change {
+            let mut looks = Vec::new();
+            let mut consumed = false;
+            let mut changed = false;
+            let mut can_retry_hover = matches!(events.as_slice(), [TimedInput { event: Control::Hover { content_changed: true, .. }, .. }]);
+            loop {
+                let result = live.page.step_inputs(&[], &events, surface, &mut live.metrics, |_, local, _| {
+                    Tap { local: local.unwrap_or_default(), window, modifiers }
+                });
+                let Ok((snap, changes)) = result else {
+                    *guard = None;
+                    return None;
+                };
+                if live.metrics.missing {
+                    *guard = None;
+                    return None;
+                }
+                live.surface = surface;
+                consumed |= changes.contains(&Change::Consumed);
+                changed |= prior != snap.revision || !snap.session.effects().is_empty();
+                if changed {
+                    super::selection::check(&mut live.selection, &snap, &live.metrics);
+                }
+                if live.metrics.hosted.is_some() {
+                    let by_key = events.iter().any(|input| matches!(input.event, Control::Key(_)));
+                    live.key_calls = changes.iter().filter(|_| by_key).filter_map(|change| super::swipes::key_call(snap.session, change)).collect();
+                    live.swipe_calls.extend(changes.iter().filter_map(|change| super::swipes::call(snap.session, change)));
+                }
+                looks.extend(changes.iter().filter_map(|change| match *change {
                     Change::Focus(i) => Some((0, i)),
                     Change::PressLook(i) => Some((1, i)),
                     Change::HoverColor(i) => Some((2, i)),
                     Change::HoverContent(i) => Some((3, i)),
                     _ => None,
-                })
-                .collect::<Vec<_>>();
+                }));
+                if !can_retry_hover || !changes.contains(&Change::SearchHoverAgain) {
+                    break;
+                }
+                can_retry_hover = false;
+            }
             if let Some((at, buttons)) = pointed {
                 looks.push((4, live.page.cursor_kind_at(at, buttons).ok()?));
             }
@@ -1276,14 +1277,21 @@ mod tests {
     }
 
     #[test]
+    fn hosted_presses_across_the_scroll_bar_match_the_swift_recordings() {
+        let document = include_str!("../../../runtime/tests/fixtures/press-bars.txt");
+        let recording = include_str!("../../../runtime/tests/fixtures/press-bars-swift.txt");
+        replay_presses(document, recording, 32);
+    }
+
+    #[test]
     fn cancelling_or_replacing_a_row_press_ends_its_handler_once() {
         let document = include_str!("../../../runtime/tests/fixtures/press-fields.txt");
         let events = "# cancel and replace
-down 200 10 | press(true,200,10) | text | -
+press 200 10 | press(true,200,10) | text | -
 cancel 0 0 | press(false,200,10) | - | -
 cancel 0 0 | | - | -
-down 200 10 | press(true,200,10) | text | -
-down 210 10 | press(false,200,10) press(true,210,10) | text | -
+press 200 10 | press(true,200,10) | text | -
+press 210 10 | press(false,200,10) press(true,210,10) | text | -
 up 210 10 | press(false,210,10) tap(210,10) | - | -";
         replay_presses(document, events, 6);
     }
@@ -1301,29 +1309,44 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             for line in events.lines() {
                 let (event, expected) = line.split_once(" |").unwrap();
                 let (kind, point) = event.split_once(' ').unwrap();
-                let (x, y) = point.split_once(' ').unwrap();
-                let (x, y) = (Double(x.parse().unwrap()), Double(y.parse().unwrap()));
+                let mut numbers = point.split(' ').map(|s| Double(s.parse().unwrap()));
+                let (x, y) = (numbers.next().unwrap(), numbers.next().unwrap());
+                let mut send = |inputs: &[Input<'_>]| {
+                    let packet = [List(&surface), List(&[]), List(&[x, y, Int(0)]), List(inputs)];
+                    let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+                    assert_eq!(answer.state, crate::DONE, "{name}: {event}");
+                    let bytes = find::<Vec<u8>>(answer.id).unwrap();
+                    let mut data = &bytes.strip_prefix(b"LPU1").unwrap()[1..];
+                    for _ in 0..count(&mut data) {
+                        let tag = *data.split_off_first().unwrap();
+                        let at = count(&mut data);
+                        if matches!(tag, 1 | 2) {
+                            looks[tag as usize - 1] = (at != u32::MAX as usize).then_some(at);
+                        }
+                    }
+                    assert!(crate::free(answer.id));
+                    !data.is_empty()
+                };
+                let hover = [List(&[Int(2), x, y, Null, Bool(kind == "wheel")]), List(&[Int(20), x, y, Bool(true)])];
+                if kind == "down" {
+                    send(&hover);
+                }
                 let inputs: &[Input<'_>] = match kind {
-                    "move" => &[List(&[Int(2), x, y, Null, Bool(false)]), List(&[Int(20), x, y, Bool(true)])],
-                    "down" => &[List(&[Int(0), x, y, Int(1)])],
+                    "move" => &hover,
+                    "down" | "press" => &[List(&[Int(0), x, y, Int(1)])],
                     "cancel" => &[List(&[Int(7)])],
                     "drag" => &[List(&[Int(6), x, y, Double(3.)])],
                     "up" => &[List(&[Int(1), x, y, Null, Bool(false)])],
+                    "wheel" => {
+                        let dy = numbers.next().unwrap();
+                        let wheel = [Int(3), x, y, Int(0), dy, Int(0), Int(0), Bool(true), Int(0), Bool(false)];
+                        assert!(send(&[List(&[Int(9), Bool(false)]), List(&wheel)]), "{name}: {event}");
+                        &hover
+                    }
                     _ => panic!("{line}"),
                 };
-                let packet = [List(&surface), List(&[]), List(&[x, y, Int(0)]), List(inputs)];
-                let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
-                assert_eq!(answer.state, crate::DONE, "{name}: {event}");
-                let bytes = find::<Vec<u8>>(answer.id).unwrap();
-                let mut data = &bytes.strip_prefix(b"LPU1").unwrap()[1..];
-                for _ in 0..count(&mut data) {
-                    let tag = *data.split_off_first().unwrap();
-                    let at = count(&mut data);
-                    if matches!(tag, 1 | 2) {
-                        looks[tag as usize - 1] = (at != u32::MAX as usize).then_some(at);
-                    }
-                }
-                assert!(crate::free(answer.id));
+                assert!(numbers.next().is_none());
+                send(inputs);
 
                 let actual = crate::with_page_snapshot(id, |s| {
                     let [pressed, hovered] = looks.map(|at| {
