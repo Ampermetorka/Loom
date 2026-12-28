@@ -1541,7 +1541,7 @@ public final class LoomRuntime {
     private let nodeReads: LoomNodeReadTable
     private var refinedDeps: [ExprFieldDeps?] = [], hasFlushListOps = false
     private var boundLists: [ListTarget: [ObjectIdentifier: Element]] = [:], forEachBindings: [Int32: (target: ListTarget, itemsValueIndex: Int)?] = [:]
-    private var pendingListOps: [ListTarget: PendingListOpBatch] = [:], flushListOps: [ListTarget: PendingListOpBatch] = [:], listProjections: [ObjectIdentifier: ListProjection] = [:]
+    private var pendingListOps: [ListTarget: PendingListOpBatch] = [:], flushListOps: [ListTarget: PendingListOpBatch] = [:]
     public weak var replacement: LoomRuntime? {
         didSet {
             if replacement != nil {
@@ -2696,7 +2696,7 @@ public final class LoomRuntime {
                 default: return
                 }
             }
-            if reader.isAtEnd { self.pendingListOps[target] = PendingListOpBatch(oldCount: old, ops: edits, structural: true, rekeyedLists: []) }
+            if reader.isAtEnd { self.pendingListOps[target] = PendingListOpBatch(oldCount: old, ops: edits) }
         }?.contains(slot) == true
     }
 
@@ -3845,8 +3845,6 @@ public final class LoomRuntime {
                     if i > from { i -= 1 }
                     if i >= to { i += 1 }
                 }
-            case .update:
-                break
             }
         }
         return i
@@ -4517,7 +4515,6 @@ public final class LoomRuntime {
         }
         if e.kind == .forEach {
             if let binding = forEachBinding(e.node) { boundLists[binding.target]?[ObjectIdentifier(e)] = nil }
-            if !listProjections.isEmpty { _ = takeProjection(ObjectIdentifier(e)) }
             if e.isLazy {
                 retireLazyList(e)
                 if let i = lazyLists.firstIndex(where: { $0 === e }) { editLazyLists { _ = $0.remove(at: i) } }
@@ -4753,7 +4750,7 @@ public final class LoomRuntime {
         let applied = reconciliation?.applied ?? 0
         var reflectedItems: [Value]?
         if let batch, applied < batch.ops.count {
-            updateProps(e, changed: changed, localsChanged: localsChanged, forEachExtra: pageSession == nil)
+            updateProps(e, changed: changed, localsChanged: localsChanged)
             let node = nodes[Int(e.node)]
             if e.isLazyGrid { e.captureGridAnchor(editing: true) }
             let handled = e.isLazy
@@ -4781,13 +4778,7 @@ public final class LoomRuntime {
         } else if own && e.kind == .forEach && reflectedItems == nil {
             let node = nodes[Int(e.node)]
             let before = structuralValue(e, node, .items)
-            if (hasFlushListOps || !listProjections.isEmpty),
-               let projected = projectedList(e, before: before, changed: changed, localsChanged: localsChanged) {
-                updateProps(e, changed: changed, localsChanged: localsChanged, forEachExtra: true)
-                e.setValue(projected.index, projected.value)
-            } else {
-                evaluateProps(e, node: node, changed: changed, localsChanged: localsChanged)
-            }
+            evaluateProps(e, node: node, changed: changed, localsChanged: localsChanged)
             do {
                 let after = structuralValue(e, node, .items)
                 if LazyEdit.identical(before, after) {
@@ -4890,69 +4881,6 @@ public final class LoomRuntime {
             update(c, changed: changed, localsChanged: localsChanged)
             if rows && stats.evaluations != before { stats.rowUpdates += 1 }
         }
-    }
-
-    private func takeProjection(_ id: ObjectIdentifier) -> ListProjection? {
-        var all: [ObjectIdentifier: ListProjection] = [:]
-        swap(&all, &listProjections)
-        let taken = all.removeValue(forKey: id)
-        swap(&all, &listProjections)
-        return taken
-    }
-
-    private func projectedList(_ element: Element, before: Value, changed: SlotSet, localsChanged: Bool) -> (index: Int, value: Value)? {
-        let id = ObjectIdentifier(element)
-        var projection = takeProjection(id)
-        guard trust == .app, hasFlushListOps, !rustOnly, !refreshing, !localsChanged,
-              let prop = propPlan(Int(element.node)).dynamic.enumerated().first(where: { $0.element.key == .items && !$0.element.binding }) else { return nil }
-        let expression = exprs[Int(prop.element.source)]
-        let code = expression.code
-        guard (code.count == 2 || code.count == 3), case let .slot(slot) = code[0],
-              case let .each(operation, bodyIndex, base)? = code.last, operation == .filter || operation == .sortBy else { return nil }
-
-        var source = slots[Int(slot)]
-        var field: String?
-        if code.count == 3 {
-            guard case let .field(site) = code[1], case let .record(record) = source else { return nil }
-            source = site.read(record)
-            field = site.name
-        }
-        let target = ListTarget(slot: Int(slot), field: field)
-        guard let batch = flushListOps[target], case let .list(items) = source else { return nil }
-
-        let body = exprs[Int(bodyIndex)]
-        guard body.code.allSatisfy({ instruction in
-            switch instruction {
-            case let .local(local): return local == Int32(base)
-            case .slot, .push, .field, .unary, .binary, .jump, .jumpIfFalse, .shortCircuit: return true
-            default: return false
-            }
-        }) else { return nil }
-        var locals = [Value](repeating: .null, count: Int(base) + 2)
-        func evaluate(_ item: Value) -> (Value, Int)? {
-            locals[Int(base)] = item
-            var steps = 0
-            let value = VM.eval(body, slots: slots, locals: locals, env: nil, work: &steps)
-            work += steps
-            stats.evaluations += 1
-            guard steps <= VM.stepLimit else { return nil }
-            return (value, steps + 1 + VM.cost(value))
-        }
-
-        let result: [Value]
-        if projection != nil, !affected(bodyIndex, changed), case let .list(previous) = before,
-           let applied = projection?.apply(batch, to: previous, source: items, evaluate: evaluate), projection?.sourceCount == items.count {
-            result = applied
-        } else {
-            projection = ListProjection(operation: operation, source: items, overhead: code.count, evaluate: evaluate)
-            guard let projection else { return nil }
-            result = projection.items(in: items)
-        }
-        var all: [ObjectIdentifier: ListProjection] = [:]
-        swap(&all, &listProjections)
-        all[id] = projection
-        swap(&all, &listProjections)
-        return (prop.offset, .list(result))
     }
 
     private func updateRowWithPatch(_ row: Element, itemSlot: Int, fields: [String]?, changed: SlotSet, whole: SlotSet = .empty) {
@@ -5171,30 +5099,18 @@ public final class LoomRuntime {
 
     private struct RowUpdates {
         private(set) var rows: [Element] = []
-        private var fields: [ObjectIdentifier: [String]?] = [:]
+        private var seen = Set<ObjectIdentifier>()
 
-        func contains(_ row: Element) -> Bool { fields[ObjectIdentifier(row)] != nil }
-        func changedFields(_ row: Element) -> [String]? { fields[ObjectIdentifier(row)] ?? nil }
+        func contains(_ row: Element) -> Bool { seen.contains(ObjectIdentifier(row)) }
 
-        mutating func record(_ row: Element, fields changed: [String]?) {
-            let id = ObjectIdentifier(row)
-            guard let existing = fields[id] else {
-                fields[id] = .some(changed)
-                rows.append(row)
-                return
-            }
-            guard var merged = existing, let changed else {
-                fields[id] = .some(nil)
-                return
-            }
-            for field in changed where !merged.contains(field) { merged.append(field) }
-            fields[id] = .some(merged)
+        mutating func record(_ row: Element) {
+            if seen.insert(ObjectIdentifier(row)).inserted { rows.append(row) }
         }
     }
 
     private func patchRows(of e: Element, _ updates: RowUpdates, itemSlot: Int, changed: SlotSet, others: Bool) {
         for row in updates.rows where row.parent === e {
-            updateRowWithPatch(row, itemSlot: itemSlot, fields: updates.changedFields(row), changed: changed)
+            updateRowWithPatch(row, itemSlot: itemSlot, fields: nil, changed: changed)
         }
         guard others else { return }
         Element.withEach(e.children) { row in
@@ -5207,78 +5123,17 @@ public final class LoomRuntime {
     }
 
     private func applyLazyOps(_ e: Element, node: Node, batch: PendingListOpBatch, changed: SlotSet, localsChanged: Bool) -> Bool {
-        guard e.isLazy, e.offsetsValid, e.displayOrder == nil, !localsChanged, !refreshing, !rowKeyNeedsEval(node),
-              !batch.rekeyedLists.contains(ObjectIdentifier(e)) else { return false }
+        guard e.isLazy, e.offsetsValid, e.displayOrder == nil, !localsChanged, !refreshing, !rowKeyNeedsEval(node) else { return false }
         let oldCount = batch.oldCount
         guard oldCount > 0, case let .list(items) = structuralValue(e, node, .items), !items.isEmpty else { return false }
         let st = e.lazyState
         guard st.lazyRows?.count == oldCount, st.rowHeights.count == oldCount, st.rowOffsets.count == oldCount else { return false }
-        if batch.structural && batch.ops.count * 2 > oldCount && batch.ops.count > 64 { return false }
+        if batch.ops.count * 2 > oldCount && batch.ops.count > 64 { return false }
 
         let base = Int(node.locals)
         let itemSlot = base
         let indexSlot = base + 1
         let otherChanged = !changed.isEmpty
-
-        func updatedHint(for item: Value, replacing old: CGFloat, estimate: CGFloat) -> (height: CGFloat, reflow: Bool)? {
-            let height = hintedHeight(e, item)
-            guard old.bitPattern != height.bitPattern else { return nil }
-            let before = LoomRowGeometry.measured(old) ? old : estimate
-            let after = LoomRowGeometry.measured(height) ? height : estimate
-            return (height, before != after)
-        }
-
-        if !batch.structural {
-            applyStickyOps(e, node: node, items: items, batch: batch, changed: changed)
-            let estimate = e.rowHeightEstimate
-            func updateUnrealizedRow(_ idx: Int, _ item: Value) {
-                guard let hint = updatedHint(for: item, replacing: st.rowHeights[idx], estimate: estimate) else { return }
-                st.setRowHeight(idx, hint.height)
-                if hint.reflow {
-                    e.requestReflow(from: idx, through: idx, countChanged: false)
-                    mark(e, .layout)
-                }
-            }
-            if batch.ops.count == 1, case let .update(idx, item, fields) = batch.ops[0], idx >= 0, idx < oldCount {
-                var touchedId: ObjectIdentifier? = nil
-                if let row = st.lazyRows?[idx] {
-                    row.scope.set(itemSlot, item)
-                    row.key = rowKey(node, scope: row.scope, item: item)
-                    updateRowWithPatch(row, itemSlot: itemSlot, fields: fields, changed: changed)
-                    if otherChanged { touchedId = ObjectIdentifier(row) }
-                } else {
-                    updateUnrealizedRow(idx, item)
-                }
-                if otherChanged {
-                    Element.withEach(e.children) { row in
-                        if ObjectIdentifier(row) != touchedId && row.subtreeDeps.intersects(changed) {
-                            let before = stats.evaluations
-                            updateElement(row, changed: changed, localsChanged: false, force: false)
-                            if stats.evaluations != before { stats.rowUpdates += 1 }
-                        }
-                    }
-                }
-                refreshRowHeights(e, node: node, changed: changed, localsChanged: localsChanged, items: items)
-                recomputeUp(e)
-                return true
-            }
-
-            var updates = RowUpdates()
-            for op in batch.ops {
-                guard case let .update(idx, item, fields) = op, idx >= 0, idx < oldCount else { continue }
-                if let row = st.lazyRows?[idx] {
-                    row.scope.set(itemSlot, item)
-                    row.key = rowKey(node, scope: row.scope, item: item)
-                    updates.record(row, fields: fields)
-                } else {
-                    updateUnrealizedRow(idx, item)
-                }
-            }
-            patchRows(of: e, updates, itemSlot: itemSlot, changed: changed, others: otherChanged)
-            refreshRowHeights(e, node: node, changed: changed, localsChanged: localsChanged, items: items)
-            recomputeUp(e)
-            return true
-        }
 
         let oldSpan = e.realizedSpan
         let oldFirst = oldSpan?.lowerBound ?? Int.max
@@ -5334,7 +5189,7 @@ public final class LoomRuntime {
                     match.row.scope.set(itemSlot, item)
                     shiftLo = Swift.min(shiftLo, idx)
                     shiftHi = Int.max
-                    updates.record(match.row, fields: nil)
+                    updates.record(match.row)
                     if insertedLo <= insertedHi {
                         if idx <= insertedLo { insertedLo += 1 }
                         if idx <= insertedHi { insertedHi += 1 }
@@ -5419,18 +5274,6 @@ public final class LoomRuntime {
                         if to <= insertedHi { insertedHi += 1 }
                     }
                 }
-            case let .update(idx, item, fields):
-                if let row = rows[idx] {
-                    row.scope.set(itemSlot, item)
-                    row.key = rowKey(node, scope: row.scope, item: item)
-                    updates.record(row, fields: fields)
-                } else if let hint = updatedHint(for: item, replacing: heights[idx], estimate: estimate) {
-                    heights[idx] = hint.height
-                    if hint.reflow {
-                        dirtyLo = Swift.min(dirtyLo, idx)
-                        dirtyHi = Swift.max(dirtyHi, idx)
-                    }
-                }
             }
         }
 
@@ -5476,7 +5319,7 @@ public final class LoomRuntime {
                 guard row.scope[indexSlot] != .int(idx) else { return }
                 row.scope.set(indexSlot, .int(idx))
                 if readsIndex {
-                    updates.record(row, fields: nil)
+                    updates.record(row)
                 } else if actionsReadIndex, !updates.contains(row) {
                     relocal(row, row.scope)
                 }
@@ -5529,7 +5372,7 @@ public final class LoomRuntime {
 
     private func applyEagerOps(_ e: Element, node: Node, batch: PendingListOpBatch, changed: SlotSet, localsChanged: Bool) -> Bool {
         guard !e.isLazy, e.displayOrder == nil, !localsChanged, !refreshing, !rowKeyNeedsEval(node) else { return false }
-        guard e.children.count == batch.oldCount, maximumElements == LoomRuntimeLimits.elements || !batch.structural else { return false }
+        guard e.children.count == batch.oldCount, maximumElements == LoomRuntimeLimits.elements else { return false }
         guard case let .list(items) = structuralValue(e, node, .items) else { return false }
         if trust < .app && items.count > eager(items, node, holding: e.children.count).count { return false }
 
@@ -5537,39 +5380,6 @@ public final class LoomRuntime {
         let itemSlot = base
         let indexSlot = base + 1
         let otherChanged = !changed.isEmpty
-
-        if !batch.structural {
-            if batch.ops.count == 1, case let .update(idx, item, fields) = batch.ops[0], idx >= 0, idx < e.children.count {
-                let row = e.children[idx]
-                row.scope.set(itemSlot, item)
-                row.key = rowKey(node, scope: row.scope, item: item)
-                updateRowWithPatch(row, itemSlot: itemSlot, fields: fields, changed: changed)
-                if otherChanged {
-                    let touchedId = ObjectIdentifier(row)
-                    Element.withEach(e.children) { c in
-                        if ObjectIdentifier(c) != touchedId && c.subtreeDeps.intersects(changed) {
-                            let before = stats.evaluations
-                            updateElement(c, changed: changed, localsChanged: false, force: false)
-                            if stats.evaluations != before { stats.rowUpdates += 1 }
-                        }
-                    }
-                }
-                recomputeUp(e)
-                return true
-            }
-
-            var updates = RowUpdates()
-            for op in batch.ops {
-                guard case let .update(idx, item, fields) = op, idx >= 0, idx < e.children.count else { continue }
-                let row = e.children[idx]
-                row.scope.set(itemSlot, item)
-                row.key = rowKey(node, scope: row.scope, item: item)
-                updates.record(row, fields: fields)
-            }
-            patchRows(of: e, updates, itemSlot: itemSlot, changed: changed, others: otherChanged)
-            recomputeUp(e)
-            return true
-        }
 
         var children = e.children
         var removedStash: [Value: [Element]] = [:]
@@ -5605,7 +5415,7 @@ public final class LoomRuntime {
                     children.insert(row, at: idx)
                     shiftLo = Swift.min(shiftLo, idx)
                     shiftHi = Int.max
-                    updates.record(row, fields: nil)
+                    updates.record(row)
                 } else {
                     let savedLocal = localPatchLocal
                     localPatchLocal = -1
@@ -5618,11 +5428,6 @@ public final class LoomRuntime {
                 children.insert(children.remove(at: from), at: to)
                 shiftLo = Swift.min(shiftLo, Swift.min(from, to))
                 shiftHi = Swift.max(shiftHi, Swift.max(from, to))
-            case let .update(idx, item, fields):
-                let row = children[idx]
-                row.scope.set(itemSlot, item)
-                row.key = rowKey(node, scope: row.scope, item: item)
-                updates.record(row, fields: fields)
             }
         }
 
@@ -5641,7 +5446,7 @@ public final class LoomRuntime {
                     guard row.scope[indexSlot] != .int(idx) else { continue }
                     row.scope.set(indexSlot, .int(idx))
                     if readsIndex {
-                        updates.record(row, fields: nil)
+                        updates.record(row)
                     } else if actionsReadIndex, !updates.contains(row) {
                         relocal(row, row.scope)
                     }
@@ -5654,7 +5459,7 @@ public final class LoomRuntime {
             guard row.parent === e else { continue }
             let id = ObjectIdentifier(row)
             let earlierValueChanges = valueChanges.count
-            updateRowWithPatch(row, itemSlot: itemSlot, fields: updates.changedFields(row), changed: changed)
+            updateRowWithPatch(row, itemSlot: itemSlot, fields: nil, changed: changed)
             if insertedRows.contains(id) { valueChanges.removeSubrange(earlierValueChanges...) }
         }
         if otherChanged {
@@ -6354,7 +6159,7 @@ public final class LoomRuntime {
         guard let sections = e.sectionRows else { return }
         let template = stickyTemplate(e.node, node)
         var edited: EditedRows?
-        if stickyInputsChanged(e, node: node, changed: changed) || (batch.structural && template.readsIndex) {
+        if stickyInputsChanged(e, node: node, changed: changed) || template.readsIndex {
             if let neighbours = template.neighbours, !neighbours.otherDeps.intersects(changed) {
                 edited = EditedRows(reach: neighbours.reach)
             }
@@ -6362,7 +6167,7 @@ public final class LoomRuntime {
             edited = EditedRows(reach: 0)
         }
         guard var edited else {
-            updateSticky(e, from: 0, structural: batch.structural) { refreshSticky(e, node: node, items: items) }
+            updateSticky(e, from: 0, structural: true) { refreshSticky(e, node: node, items: items) }
             return
         }
 
@@ -6412,19 +6217,13 @@ public final class LoomRuntime {
                 edited.replace(from..<(from + 1), newEnd: from)
                 edited.replace(to..<to, newEnd: to + 1)
                 first = min(first, from, to)
-            case let .update(index, item, _):
-                var updated = StickyRows()
-                appendHeader(at: index, item: item, to: &updated, position: index)
-                rows.replace(index..<(index + 1), with: updated, newEnd: index + 1)
-                edited.replace(index..<(index + 1), newEnd: index + 1)
-                first = min(first, index)
             }
         }
         for range in edited.neighbourhoods(count: items.count) {
             rows.replace(range, with: stickyRows(e, node: node, items: items, range: range), newEnd: range.upperBound)
             first = min(first, range.lowerBound)
         }
-        updateSticky(e, from: first, structural: batch.structural) { setStickyRows(rows, on: e) }
+        updateSticky(e, from: first, structural: true) { setStickyRows(rows, on: e) }
     }
 
     private static func patched(_ s: [Int], start p: Int, oldEnd: Int, newEnd: Int, _ middle: [Int]) -> [Int] {

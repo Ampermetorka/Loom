@@ -61,7 +61,6 @@ enum ResolvedListOp {
     case insert(at: Int, item: Value)
     case remove(at: Int)
     case move(from: Int, to: Int, key: Value)
-    case update(at: Int, item: Value, changedFields: [String]?)
 }
 
 struct PendingListOpBatch {
@@ -72,9 +71,7 @@ struct PendingListOpBatch {
     }
 
     let oldCount: Int
-    var ops: [ResolvedListOp]
-    var structural: Bool
-    var rekeyedLists: Set<ObjectIdentifier>
+    let ops: [ResolvedListOp]
     var reconciledLists: [ObjectIdentifier: ListReconciliation] = [:]
     var activeItems: [Value]?
 
