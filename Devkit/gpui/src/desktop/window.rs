@@ -497,7 +497,7 @@ fn restage(window: &mut Window, cx: &mut App) {
         settle(window, cx);
     } else {
         let is_plain = !window.is_a11y_active();
-        let is_kept = is_plain && !shown.waits && !shown.scene.has_parts() && !scene.has_parts();
+        let is_kept = is_plain && !shown.waits;
         let steps = is_kept.then(|| stage::Steps::between(&shown.scene, &scene, shown.steps.as_deref(), cx)).flatten();
         if steps.is_some() {
             cx.notify(shown.view);
