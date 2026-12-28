@@ -841,13 +841,13 @@ pub(crate) mod tests {
             let r = s.layout.layout.tree.n(s.layout.element(index).unwrap()).frame;
             (r.x + r.width / 2., r.y + r.height / 2.)
         }).unwrap();
-        let target = || segment_target(id, center.0, center.1).unwrap();
+        let target = || segment_target(id, center.0, center.1, Default::default()).unwrap();
         let offset = || crate::with_page_snapshot(id, |s| {
             let index = s.session.instances().iter().position(|n| n.kind == 0x1a).unwrap();
             s.display.drawing().unwrap().segment_offset(s.layout, s.layout.element(index).unwrap())
         }).unwrap();
         assert!(target().limit > 0.);
-        assert!(segment_target(id, -100., -100.).is_none());
+        assert!(segment_target(id, -100., -100., Default::default()).is_none());
         assert_eq!(turn_segments(target(), 0., -15., false), None);
         assert_eq!(turn_segments(target(), -15., 0., false), Some(2));
         assert_eq!(offset(), 15.);

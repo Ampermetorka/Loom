@@ -1165,11 +1165,11 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn control_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
-        self.hit_where(point, |_, control| control.interactive() && !control.busy)
+        self.hit_where(None, point, |_, control| control.interactive() && !control.busy)
     }
 
     pub fn search_field_at(&mut self, point: Point) -> Result<Option<u64>> {
-        let hit = self.hit_where(point, |kind, control| kind == crate::layout::tree::Kind::SearchField as u8 && !control.busy)?;
+        let hit = self.hit_where(None, point, |kind, control| kind == crate::layout::tree::Kind::SearchField as u8 && !control.busy)?;
         Ok(hit.map(|h| self.session.instances()[h.instance as usize].identity.0))
     }
 
@@ -1201,12 +1201,12 @@ impl<'doc> Page<'doc> {
         Ok(Some(hit))
     }
 
-    pub fn segment_wheel_at(&mut self, point: Point) -> Result<Option<(u64, f64)>> {
+    pub fn segment_wheel_at(&mut self, point: Point, slide: Option<Scroll>) -> Result<Option<(u64, f64)>> {
         use crate::layout::tree::Kind;
         if !self.session.document().facts().has_segments {
             return Ok(None);
         }
-        let Some(hit) = self.hit_where(point, |kind, _| kind == Kind::Segments as u8)? else { return Ok(None) };
+        let Some(hit) = self.hit_where(slide, point, |kind, _| kind == Kind::Segments as u8)? else { return Ok(None) };
         let id = self.session.instances()[hit.instance as usize].identity;
         Ok(self.display.drawing().and_then(|scene| scene.strip_limit(id)).map(|limit| (id.0, limit)))
     }
@@ -1227,7 +1227,7 @@ impl<'doc> Page<'doc> {
         }).is_some() {
             return Ok((1, 0., 0.));
         }
-        if self.segment_wheel_at(point)?.is_some_and(|(_, limit)| limit > 0.) {
+        if self.segment_wheel_at(point, None)?.is_some_and(|(_, limit)| limit > 0.) {
             return Ok((1, 0., 0.));
         }
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
@@ -1262,39 +1262,31 @@ impl<'doc> Page<'doc> {
         Ok(false)
     }
 
-    pub fn swipe_target(&mut self, point: Point, row: bool) -> Result<Option<u32>> {
+    pub fn swipe_target(&mut self, point: Point, row: bool, slide: Option<Scroll>) -> Result<Option<u32>> {
         let facts = self.session.document().facts();
         if row && !facts.has_reveal || !row && !facts.has_swipe {
             return Ok(None);
         }
-        self.sync_controls()?;
-        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
-        let scene = state.view.scene().ok_or(Error::PageFault)?;
-        Ok(state.controls.swipe_hit(&scene, point, row, false).map(|hit| hit.instance))
+        self.after_slide(slide, |controls, scene, _| controls.swipe_hit(scene, point, row, false).map(|hit| hit.instance))
     }
 
-    pub fn wheel_handler(&mut self, point: Point) -> Result<Option<u32>> {
+    pub fn wheel_handler(&mut self, point: Point, slide: Option<Scroll>) -> Result<Option<u32>> {
         if !self.session.document().facts().has_wheel_handler {
             return Ok(None);
         }
-        self.sync_controls()?;
-        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
-        let scene = state.view.scene().ok_or(Error::PageFault)?;
-        Ok(state.controls.wheel_handler(&scene, point))
+        self.after_slide(slide, |controls, scene, _| controls.wheel_handler(scene, point))
     }
 
-    pub fn wheel_blocked(&mut self, point: Point, paging: bool) -> Result<bool> {
+    pub fn wheel_blocked(&mut self, point: Point, paging: bool, slide: Option<Scroll>) -> Result<bool> {
         if paging || !self.session.document().facts().has_swallows_scroll {
             return Ok(false);
         }
-        self.sync_controls()?;
-        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
-        let scene = state.view.scene().ok_or(Error::PageFault)?;
-        Ok(scene.targets.get(scene.root as usize).is_some_and(|t| t.swallows_in_tree)
-            && state.controls.wheel_blocked(&scene, point))
+        self.after_slide(slide, |controls, scene, _| {
+            scene.targets.get(scene.root as usize).is_some_and(|t| t.swallows_in_tree) && controls.wheel_blocked(scene, point)
+        })
     }
 
-    pub fn wheel_hit(&mut self, point: Option<Point>, horizontal: bool, bounce: bool) -> Result<Option<u32>> {
+    pub fn wheel_hit(&mut self, point: Option<Point>, horizontal: bool, bounce: bool, slide: Option<Scroll>) -> Result<Option<u32>> {
         let can_bypass = self
             .interaction
             .as_ref()
@@ -1306,50 +1298,69 @@ impl<'doc> Page<'doc> {
                 point,
                 horizontal,
                 bounce,
+                slide,
             )?
         {
             return Ok(found);
         }
-        self.sync_controls()?;
-        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
-        let scene = state.view.scene().ok_or(Error::PageFault)?;
-        let matches = |index: usize, elastic: bool| {
-            let target = &scene.targets[index];
-            let policy = &target.scroll_policy;
-            target.scroll.is_some_and(|s| s.horizontal == horizontal && !(horizontal && policy.pager)
-                && if elastic { policy.elastic_start || policy.elastic_end } else { s.furthest > 0. })
-        };
-        let Some(point) = point else {
-            return Ok(scene.tree.nodes.iter().enumerate().position(|(i,n)| !n.hidden && matches(i,false)).map(|i| i as u32));
-        };
-        let mut walk = crate::controls::hit::HitWalk::default();
-        for elastic in [false, true] {
-            if elastic && !bounce { break; }
-            if let Some(hit) = walk.first(&scene.tree, scene.root, point, |hit| matches(hit.instance as usize, elastic)) {
-                return Ok(Some(hit.instance));
+        self.after_slide(slide, |_, scene, _| {
+            let matches = |index: usize, elastic: bool| {
+                let target = &scene.targets[index];
+                let policy = &target.scroll_policy;
+                target.scroll.is_some_and(|s| s.horizontal == horizontal && !(horizontal && policy.pager)
+                    && if elastic { policy.elastic_start || policy.elastic_end } else { s.furthest > 0. })
+            };
+            let Some(point) = point else {
+                return scene.tree.nodes.iter().enumerate().position(|(i,n)| !n.hidden && matches(i,false)).map(|i| i as u32);
+            };
+            let mut walk = crate::controls::hit::HitWalk::default();
+            for elastic in [false, true] {
+                if elastic && !bounce { break; }
+                if let Some(hit) = walk.first(&scene.tree, scene.root, point, |hit| matches(hit.instance as usize, elastic)) {
+                    return Some(hit.instance);
+                }
             }
-        }
-        Ok(None)
+            None
+        })
     }
 
     pub fn text_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
         use crate::layout::tree::Kind;
-        self.hit_where(point, |kind, _| matches!(Kind::from_code(kind), Some(Kind::Text)))
+        self.hit_where(None, point, |kind, _| matches!(Kind::from_code(kind), Some(Kind::Text)))
+    }
+
+    fn after_slide<T>(
+        &mut self,
+        slide: Option<Scroll>,
+        ask: impl FnOnce(&mut Controls, &crate::controls::batch::Scene<'_>, &Session<'_>) -> T,
+    ) -> Result<T> {
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        let at = slide.map_or(usize::MAX, |slide| slide.instance as usize);
+        let still = scene.tree.nodes.get(at).and_then(|node| node.scroll_offset);
+        if let (Some(slide), Some(offset)) = (slide, still) {
+            scene.tree.nodes[at].scroll_offset = Some(Point { x: offset.x, y: offset.y + slide.distance });
+        }
+        let answer = ask(&mut state.controls, &scene, &self.session);
+        if still.is_some() {
+            scene.tree.nodes[at].scroll_offset = still;
+        }
+        Ok(answer)
     }
 
     fn hit_where(
         &mut self,
+        slide: Option<Scroll>,
         point: Point,
         accepts: impl Fn(u8, crate::controls::widgets::Control) -> bool,
     ) -> Result<Option<crate::controls::hit::Hit>> {
-        self.sync_controls()?;
-        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
-        let scene = state.view.scene().ok_or(Error::PageFault)?;
-        let mut walk = crate::controls::hit::HitWalk::default();
-        Ok(walk.first(&scene.tree, scene.root, point, |hit| {
-            let at = hit.instance as usize;
-            accepts(self.session.instances()[at].kind, scene.targets[at].control)
-        }))
+        self.after_slide(slide, |_, scene, session| {
+            crate::controls::hit::HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
+                let at = hit.instance as usize;
+                accepts(session.instances()[at].kind, scene.targets[at].control)
+            })
+        })
     }
 
     pub fn shows_busy(&mut self) -> Result<bool> {

@@ -1726,11 +1726,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     private var jumps: [ObjectIdentifier: (animation: CABasicAnimation, layers: [CALayer])] = [:]
-    func blocksWheel(_ p: CGPoint, paging: Bool) -> Bool { page.map { loom_wheel_blocked($0.id, p.x, p.y, paging) } ?? false }
+    private var slide: LoomPageSlide { slid.map { .init(distance: shown, instance: UInt32($0)) } ?? .init() }
+    func blocksWheel(_ p: CGPoint, paging: Bool) -> Bool { page.map { loom_wheel_blocked($0.id, p.x, p.y, paging, slide) } ?? false }
     private var segmentTarget = LoomSegmentTarget()
     var maximumScrollOffset: CGFloat { CGFloat(segmentTarget.limit) }
     func segments(at p: CGPoint) -> LoomSegmentsWheelTarget? {
-        guard let page else { return nil }; segmentTarget = loom_segment_target(page.id, p.x, p.y)
+        guard let page else { return nil }; segmentTarget = loom_segment_target(page.id, p.x, p.y, slide)
         return segmentTarget.page == 0 ? nil : self
     }
     func scrollWheel(deltaX: CGFloat, deltaY: CGFloat, shift: Bool) -> Bool {
@@ -1742,7 +1743,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     func wheelTarget(at p: CGPoint, swipeRow: Bool? = nil) -> Element? {
         guard let page else { return nil }
         let point = view.projectedPoint(fromView: p)
-        let target = swipeRow.map { loom_swipe_target(page.id, point.x, point.y, $0) } ?? loom_wheel_handler(page.id, point.x, point.y)
+        let target = swipeRow.map { loom_swipe_target(page.id, point.x, point.y, $0, slide) } ?? loom_wheel_handler(page.id, point.x, point.y, slide)
         guard target != .max else { return nil }
         var found: Element?
         forEachName(where: { UInt32(bitPattern: $0.node) == UInt32(target >> 32) }) { e, name in
@@ -1752,7 +1753,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
     func wheelHit(_ p: CGPoint?, horizontal: Bool, bouncing: Bool) -> Element? {
         guard let page, !places.isEmpty else { return nil }
-        let hit = loom_wheel_hit(page.id, Double(p?.x ?? .nan), Double(p?.y ?? .nan), horizontal, bouncing)
+        let hit = loom_wheel_hit(page.id, Double(p?.x ?? .nan), Double(p?.y ?? .nan), horizontal, bouncing, slide)
         return places.first { $0.instance == hit }?.element
     }
     func rowContent(_ e: Element) -> CGPoint? {
