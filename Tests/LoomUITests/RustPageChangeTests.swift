@@ -386,6 +386,39 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testSlotsInScrollsAndClipsStayWithRust() throws {
+        var shown: [([CGRect], [String?], NSBitmapImageRep)] = []
+        let trial = LoomSwiftTrial.enabled; defer { LoomSwiftTrial.enabled = trial }
+        try inBothDisplays { rust in
+            LoomSwiftTrial.enabled = rust
+            let slots = try ["card", "plain", "fixed"].map { ($0, LoomViewSlot(LoomView(document: try LoomCompiler.compile("Rect().fill(\"#ff0000\").fillWidth().fillHeight()"), frame: .zero, trust: .app, rendersInitially: false))) }
+            let (view, window) = try makeHostedView(Self.fixture("media-slot-clipped"), state: [:], size: CGSize(width: 200, height: 160), media: { e, _ in slots.first { $0.0 == e.style.image }?.1 })
+            for (step, offset) in [0, 15, 60, 118, 7].enumerated() {
+                view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: CGFloat(offset), animated: false); flush(view)
+                let hits = [CGPoint(x: 23, y: 62), CGPoint(x: 60, y: 90), CGPoint(x: 60, y: 10), CGPoint(x: 130, y: 90), CGPoint(x: 12, y: 153), CGPoint(x: 188, y: 8)].map { point in
+                    let hit = window.contentView?.superview?.hitTest(view.convert(point, to: nil)); return slots.first { $0.1.view === hit }?.0
+                }
+                let now = (slots.map { view.convert($0.1.view.bounds, from: $0.1.view) }, hits, try picture(view))
+                if rust {
+                    XCTAssertEqual(now.0, shown[step].0, "\(offset)"); XCTAssertEqual(now.1, shown[step].1, "\(offset)")
+                    XCTAssertLessThan(try differing(now.2, shown[step].2), 12, "\(offset)")
+                    XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(view.layoutMeasures, 0)
+                } else { shown.append(now) }
+            }
+        }
+    }
+
+    func testAStripScrolledSidewaysTakesTheClick() throws {
+        try inBothDisplays { rust in
+            let (view, _) = try makeHostedView(Self.fixture("click-in-scrolled-strip"), state: [:], size: CGSize(width: 200, height: 160)), at = CGPoint(x: 100, y: 50)
+            for (dx, tile) in [(Int32(0), 2), (-40, 2), (-60, 4), (-400, 12)] {
+                view.scrollWheel(with: wheel(dx: dx), at: at); flush(view)
+                view.mouseDown(with: try pointer(.leftMouseDown, on: view, at: at)); view.mouseUp(with: try pointer(.leftMouseUp, on: view, at: at)); view.updateNow()
+                XCTAssertEqual(view.value(of: "picked"), .int(tile), "rust \(rust) \(dx)")
+            }
+        }
+    }
+
     func testAPluginThatOnlyListensLeavesTheListWithRustUntilItTakesAPress() throws {
         final class Listener: LoomViewPlugin {
             var renders = 0, scrolls = 0, holds = false

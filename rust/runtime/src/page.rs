@@ -1076,6 +1076,11 @@ impl<'doc> Page<'doc> {
         state.view.translated_frame(instance).ok_or(Error::PageFault)
     }
 
+    pub fn inspected_frame(&mut self, instance: u32) -> Result<Frame> {
+        self.sync_controls()?;
+        self.interaction.as_ref().and_then(|state| state.view.inspected_frame(instance)).ok_or(Error::PageFault)
+    }
+
     pub fn context_hit(&mut self, point: Point, text_menu: bool) -> Result<Option<crate::controls::hit::Hit>> {
         Ok(match self.context_menu(point, text_menu)? {
             ContextMenu::Hit(hit) => Some(hit),
