@@ -228,6 +228,42 @@ fn raw_inputs_use_locale_fields_for_numbers_dates_and_amounts() {
 }
 
 #[test]
+fn raw_durations_and_local_times_survive_a_theme_change_without_host_builtins() {
+    extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
+        if kind != host::LOCALE_FIELDS { return }
+        let fields = host::with_fast_request(request, |bytes| match bytes {
+            [60, 1, 0, 0, 0, ..] => vec![int(75), text("1 min, 15 sec")],
+            [66, 2, 0, 0, 0, ..] => vec![text("1970-01-01T04:01:15+04:00")],
+            [81, 2, 0, 0, 0, ..] => [14400, 1970, 1, 1, 1, 5, 4, 1, 15].map(int).to_vec(),
+            [82, 3, 0, 0, 0, ..] => vec![text("4:01 AM")],
+            _ => vec![],
+        });
+        if let Some(fields) = fields {
+            host::answer(request, Some(&[b"LPI1".to_vec(), list(&fields)].concat()));
+        }
+    }
+    let document = motion_tests::test_document(r#"
+        state seconds = 75
+        state lang = "en_US"
+        VStack {
+            Rect().height(formatDuration(seconds) == "1 min, 15 sec" ? 10 : 0)
+            Rect().height(dateParts(seconds, "Asia/Dubai").hour == 4 ? 20 : 0)
+            Rect().height(dateFormat(["seconds": seconds], "Asia/Dubai") == "1970-01-01T04:01:15+04:00" ? 50 : 0)
+            Rect().height(shortTime(4, 1, lang) == "4:01 AM" ? 60 : 0)
+        }
+    "#);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, locale));
+    assert_eq!(page.state, crate::DONE);
+    assert_eq!(heights(page.id), [10., 20., 50., 60.]);
+    let mut night = motion_tests::packet(None, None);
+    night[60] = 1;
+    assert_ne!(step(page.id, Some(&night), Output::Host).state, crate::FAILED);
+    assert_eq!(heights(page.id), [10., 20., 50., 60.]);
+    assert!(crate::free(page.id));
+}
+
+#[test]
 fn a_page_keeps_the_answers_of_the_app_until_the_app_refreshes_it() {
     static HEIGHT: AtomicUsize = AtomicUsize::new(15);
     extern "C" fn call(_: u64, kind: u32, request: u64, _: usize) {
