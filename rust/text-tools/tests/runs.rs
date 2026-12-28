@@ -1,6 +1,19 @@
 use loom_text_tools::{FieldTextRuns, Position, TextEdits, TextMark};
 
 #[test]
+fn ascii_replacements_count_new_bytes_and_remap_in_utf16() {
+    let marks = [
+        TextMark { offset: 1, length: 3, replacement: Some("😀") },
+        TextMark { offset: 4, length: 1, replacement: None },
+    ];
+    let edited = TextEdits::new("abcde", &marks).unwrap();
+    assert_eq!(edited.text(), "a😀e");
+    assert_eq!(edited.ranges, [Some(1..3), Some(3..4)]);
+    assert!(TextEdits::new(&"a".repeat(TextEdits::MAX_BYTES), &marks).is_none());
+    assert!(TextEdits::new(&"a".repeat(TextEdits::MAX_BYTES - 1), &marks).is_some());
+}
+
+#[test]
 fn a_keycap_starts_a_word_of_its_own() -> Result<(), &'static str> {
     for (text, words) in [
         ("Shore1️⃣", &[0, 5][..]),

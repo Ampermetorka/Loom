@@ -49,7 +49,12 @@ impl TextEdits {
         if text.len() > Self::MAX_BYTES || marks.len() > Self::MAX_MARKS {
             return None;
         }
-        let source: Vec<_> = text.encode_utf16().collect();
+        let ascii = text.is_ascii();
+        let source: Vec<_> = if ascii {
+            text.bytes().map(u16::from).collect()
+        } else {
+            text.encode_utf16().collect()
+        };
         let mut ranges = Vec::with_capacity(marks.len());
         let mut edits = Vec::new();
         for (index, mark) in marks.iter().enumerate() {
@@ -76,8 +81,12 @@ impl TextEdits {
             if replacement.len() > Self::MAX_BYTES.checked_sub(units.len())? {
                 return None;
             }
-            for scalar in char::decode_utf16(source[from.clone()].iter().copied()) {
-                bytes -= scalar.ok()?.len_utf8();
+            if ascii {
+                bytes -= from.len();
+            } else {
+                for scalar in char::decode_utf16(source[from.clone()].iter().copied()) {
+                    bytes -= scalar.ok()?.len_utf8();
+                }
             }
             bytes += replacement.len();
             let start = units.len();
