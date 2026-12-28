@@ -815,6 +815,23 @@ struct OwnBlur {
     shadow: Option<([f64; 2], f64, [f64; 4])>,
 }
 
+fn artwork_frame(commands: &[loom_runtime::display::Command], instance: u32) -> Option<Frame> {
+    let mut frame = None;
+    for cmd in commands {
+        let next = match cmd.step {
+            Step::Group { effect: Effect::Opacity(_) | Effect::Blur(_), .. } if cmd.instance == instance => continue,
+            Step::Fill { shell, .. } | Step::Shade { shell, .. } | Step::Border { shell, .. } => shell.frame,
+            Step::Path { frame, .. } => frame,
+            Step::Content(op) => op.frame(),
+            _ => return None,
+        };
+        if frame.replace(next).is_some_and(|previous| previous != next) {
+            return None;
+        }
+    }
+    frame
+}
+
 fn plain_blur(cmd: &loom_runtime::display::Command) -> Option<Shell> {
     match cmd.step {
         Step::Backdrop { shell, filter } if filter.plate().is_none() && filter.fade().is_none() => Some(shell),
@@ -1949,6 +1966,11 @@ impl Presenter {
                 }
                 Step::Group { effect, end: stop } => {
                     end = Some(stop as usize);
+                    if matches!(effect, Effect::Transform(_) | Effect::Opacity(_) | Effect::Blur(_))
+                        && let Some(frame) = artwork_frame(scene.commands.get(i + 1..stop as usize)?, cmd.instance)
+                    {
+                        style.rect(snap_frame(frame));
+                    }
                     match effect {
                         Effect::Clip(shell) => {
                             let mut placed = snap_shell(shell);
@@ -2140,10 +2162,11 @@ impl Presenter {
                             if let Some((turns, [x, y])) = scene.loop_at(i) {
                                 let (x, y) = (x + dx, y + dy);
                                 (style.frame[0], style.frame[1]) = (x, y);
-                                style.args[4] += x * t.a + y * t.c - x;
-                                style.args[5] += x * t.b + y * t.d - y;
                                 node.looped = Some(Box::new((turns.clone(), LoopPart::Turn)));
                             }
+                            let [x, y, ..] = style.frame;
+                            style.args[4] += x * t.a + y * t.c - x;
+                            style.args[5] += x * t.b + y * t.d - y;
                         }
                         Effect::Shadow {
                             offset,
