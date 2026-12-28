@@ -343,7 +343,23 @@ impl Host {
             lints,
             pixels: false,
         };
-        if lints {
+        if let Some(asset_file) = file {
+            let resource = |name: &str| {
+                if local.is_some() {
+                    files::text_resource(
+                        &self.overrides.join(asset_file.file_name().unwrap_or_default()),
+                        name,
+                    )
+                    .or_else(|| files::text_resource(asset_file, name))
+                } else {
+                    files::text_resource(asset_file, name)
+                }
+            };
+            let binary = |name: &str, importer: Option<&str>| {
+                files::module_file(root, name, importer).map(|(_, bytes)| bytes)
+            };
+            loom_compiler::compile_with_assets(source, &options, &resource, &binary, None, lints)
+        } else if lints {
             loom_compiler::compile_with_performance_checks(source, &options)
         } else {
             loom_compiler::compile(source, &options)

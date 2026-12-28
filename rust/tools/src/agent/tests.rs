@@ -1627,3 +1627,96 @@ fn task_installs_winning_fix_on_utf8_bom_screen() {
     let installed = written(&repo, "shop.spacing").unwrap();
     assert!(installed.contains("VStack(spacing: 6) {"), "{installed}");
 }
+
+#[test]
+fn screen_with_local_svg_asset_reads_checks_and_edits() {
+    let repo = Repo::new("svg-asset");
+    let screens = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+    let source = "state count = 1\nVStack {\n    Svg(\"icon.svg\").id(\"icon\")\n}\n";
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>"#;
+    let inline = format!("state count = 1\nVStack {{\n    Svg({svg:?}).id(\"icon\")\n}}\n");
+    fs::write(screens.join("shop.svg.loom"), source).unwrap();
+    fs::write(screens.join("icon.svg"), svg).unwrap();
+
+    let read = repo.tool("read_screen", r#"{"id":"shop.svg"}"#);
+    assert_eq!(read.string("source"), Some(source), "{read:?}");
+    assert_eq!(
+        read.field("contract"),
+        &json::parse(r#"[{"name":"count","initial":1}]"#).unwrap(),
+        "{read:?}"
+    );
+
+    let file_check = repo.tool("check", r#"{"id":"shop.svg"}"#);
+    let file_err = &file_check.field("errors").as_list().unwrap()[0];
+    assert_eq!(
+        file_err.string("message"),
+        Some("Svg requires inline data at user trust"),
+        "{file_check:?}"
+    );
+
+    let inline_check = repo.tool(
+        "check",
+        &format!(r#"{{"id":"shop.svg","source":{}}}"#, docs::quote(&inline)),
+    );
+    assert!(!inline_check.contains("errors"), "{inline_check:?}");
+    assert!(!inline_check.contains("error"), "{inline_check:?}");
+    assert!(inline_check.integer("nodes").unwrap() > 0, "{inline_check:?}");
+    assert_eq!(inline_check.field("state"), &list(["count"].into_iter()));
+
+    let edit_args = crate::protocol::encode(&object([
+        ("id", Value::string("shop.svg")),
+        (
+            "edits",
+            Value::list(vec![object([
+                ("old", Value::string("\"icon.svg\"")),
+                ("new", Value::string(&docs::quote(svg))),
+            ])]),
+        ),
+    ]));
+    let edited = repo.tool("edit_screen", &edit_args);
+    assert_eq!(edited.integer("version"), Some(1), "{edited:?}");
+    assert!(!edited.contains("errors"), "{edited:?}");
+    assert!(written(&repo, "shop.svg").unwrap().contains("<svg "));
+
+    fs::remove_file(screens.join("icon.svg")).unwrap();
+    let missing_read = repo.tool("read_screen", r#"{"id":"shop.svg"}"#);
+    assert_eq!(missing_read.field("contract"), &Value::list(vec![]));
+    let missing_check = repo.tool(
+        "check",
+        &format!(r#"{{"id":"shop.svg","source":{}}}"#, docs::quote(&inline)),
+    );
+    assert_eq!(missing_check.string("error"), Some("no screen shop.svg"));
+}
+
+#[test]
+fn screen_with_binary_aseprite_asset_checks_via_binary_resolver() {
+    let repo = Repo::new("aseprite-asset");
+    let screens = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+    let source = "spritesheet hero(aseprite: \"hero.ase\")\nSprite(\"hero\")\n";
+    let mut ase = vec![0u8; 144];
+    for (offset, n) in [
+        (0, 144u16),
+        (4, 0xa5e0),
+        (6, 1),
+        (8, 2),
+        (10, 2),
+        (12, 32),
+        (14, 3),
+        (128, 16),
+        (132, 0xf1fa),
+        (136, 100),
+    ] {
+        ase[offset..offset + 2].copy_from_slice(&n.to_le_bytes());
+    }
+    fs::write(screens.join("shop.sprite.loom"), source).unwrap();
+    fs::write(screens.join("hero.ase"), &ase).unwrap();
+
+    let checked = repo.tool("check", r#"{"id":"shop.sprite"}"#);
+    assert!(!checked.contains("errors"), "{checked:?}");
+    assert!(!checked.contains("error"), "{checked:?}");
+    assert_eq!(checked.integer("nodes"), Some(1), "{checked:?}");
+
+    fs::remove_file(screens.join("hero.ase")).unwrap();
+    let missing = repo.tool("check", r#"{"id":"shop.sprite"}"#);
+    assert!(missing.contains("errors"), "{missing:?}");
+}
