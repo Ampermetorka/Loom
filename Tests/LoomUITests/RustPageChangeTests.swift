@@ -1091,6 +1091,27 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testHitsUseDisplayedNamesAndPressStyles() throws {
+        let source = #"VStack { Rect().frame(width: 60, height: 20).fill(.accent).id("child").onTap {} }.id("outer").onDrag {}"#
+        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 80))
+        let point = CGPoint(x: 100, y: 40)
+        for theme in [LoomTheme.light, .dark] {
+            view.theme = theme
+            view.updateNow()
+            flush(view)
+            XCTAssertEqual(view.hitID(at: point) { _ in true }, "child")
+            XCTAssertEqual(view.hitID(at: point) { $0 == "outer" }, "outer")
+            XCTAssertNil(view.hitID(at: .zero) { $0 == "child" })
+            XCTAssertNil(view.pressTarget(at: point))
+            let hit = try XCTUnwrap(view.pressTarget(at: point, includingTaps: true))
+            XCTAssertEqual(hit.style.id, "child")
+            XCTAssertNotNil(hit.layer)
+            XCTAssertTrue(view.hitsDrag(at: point))
+            XCTAssertFalse(view.hitsHorizontalScroll(at: point))
+            XCTAssertTrue(view.rustDeferredLayout)
+        }
+    }
+
     func testNamedLookupsStayOnTheDisplayedPage() throws {
         let source = #"VStack { Rect().frame(width: 60, height: 20).fill(.accent).id("child") }.scale(0.5)"#
         let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 80))

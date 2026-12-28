@@ -165,6 +165,33 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let point = Point { x: number(x)?, y: number(y)? };
             w.put(&page.search_field_at(point).ok()??.to_le_bytes())?;
         }
+        [Input::Text("hitIDs"), x, y] => {
+            let mut hits = Vec::new();
+            page.hit_target(Point { x: number(x)?, y: number(y)? }, |at, _| {
+                hits.push(at as usize);
+                false
+            }).ok()?;
+            let snapshot = page.snapshot().ok()?;
+            for at in hits {
+                let name = snapshot.layout.id(snapshot.session, snapshot.layout.element(at)?);
+                if !name.is_empty() { w.string(&name)?; }
+            }
+        }
+        [Input::Text(kind @ ("hitDrag" | "hitStrip" | "hitPress" | "hitPressOrTap")), x, y] => {
+            let hit = page.hit_target(Point { x: number(x)?, y: number(y)? }, |_, target| match kind {
+                "hitDrag" => target.on_drag.is_some(),
+                "hitStrip" => !target.scroll_policy.pager && target.scroll.is_some_and(|s| s.horizontal && s.furthest > 1.),
+                _ => !target.control.disabled && (target.on_press.is_some() || kind == "hitPressOrTap" && target.control.tap),
+            }).ok()?;
+            if matches!(kind, "hitDrag" | "hitStrip") {
+                w.byte(hit.is_some().into())?;
+            } else {
+                let at = hit?.instance;
+                let session = page.snapshot().ok()?.session;
+                w.u32(crate::mac_display::name(session.instances(), at as usize))?;
+                host::append_element(session, at, &mut w.0)?;
+            }
+        }
         [Input::Text("control"), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
             w.byte(page.control_hit(point).ok()?.is_some().into())?;

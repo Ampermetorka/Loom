@@ -356,7 +356,7 @@ public extension LoomView {
     }
 
     var actionsLeadingEdge: CGFloat? {
-        NavigationBarPlan.actionsLeadingEdge(runtime.value(of: "bar")) { frame(ofElement: $0) }
+        NavigationBarPlan.actionsLeadingEdge(runtime.value(of: "bar")) { pageRect(id: $0) }
     }
 }
 

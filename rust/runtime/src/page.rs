@@ -1323,6 +1323,18 @@ impl<'doc> Page<'doc> {
         Ok(answer)
     }
 
+    pub fn hit_target(
+        &mut self,
+        point: Point,
+        mut accepts: impl FnMut(u32, &crate::controls::batch::Target) -> bool,
+    ) -> Result<Option<crate::controls::hit::Hit>> {
+        self.after_slide(None, |_, scene, _| {
+            crate::controls::hit::HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
+                accepts(hit.instance, &scene.targets[hit.instance as usize])
+            })
+        })
+    }
+
     fn hit_where(
         &mut self,
         slide: Option<Scroll>,

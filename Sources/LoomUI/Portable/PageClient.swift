@@ -158,7 +158,7 @@ public struct LoomPlacement {
     public var tapAction: Int32? { item.style.onTap }
     public var longPressAction: Int32? { item.style.disabled ? nil : item.style.onLongPress }
     public var holdDelay: Double? { LoomPointerPress.holdDelay(of: item) }
-    public func tap(directInput: Bool) { view.dispatchTap(on: item, directInput: directInput) }
+    @discardableResult public func tap(arguments: [Value] = [], directInput: Bool) -> Bool { view.dispatchTap(on: item, arguments: arguments, directInput: directInput) }
     public func longPress(directInput: Bool) { view.dispatchLongPress(on: item, directInput: directInput) }
     public func scrollWheel(_ event: LoomInputEvent) {
         #if os(macOS) && !LOOM_PORTABLE
@@ -246,6 +246,38 @@ public struct LoomPlacement {
 
 public extension LoomView {
     func rect(of place: LoomPlacement) -> CGRect { rect(of: place.item) }
+    func hitID(at point: CGPoint, where matches: (String) -> Bool) -> String? {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let page = rustPage, page.isLive {
+            guard var reply = page.hits("hitIDs", at: point) else { return nil }
+            while let id = reply.text() { if matches(id) { return id } }
+            return nil
+        }
+        #endif
+        return deepestElement(at: point) { !$0.style.id.isEmpty && matches($0.style.id) }?.style.id
+    }
+    func hitsDrag(at point: CGPoint) -> Bool {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let page = rustPage, page.isLive { return page.hits("hitDrag", at: point)?.firstFlag == true }
+        #endif
+        return deepestElement(at: point) { $0.style.onDrag != nil } != nil
+    }
+    func hitsHorizontalScroll(at point: CGPoint) -> Bool {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let page = rustPage, page.isLive { return page.hits("hitStrip", at: point)?.firstFlag == true }
+        #endif
+        return deepestElement(at: point) { $0.kind == .hscroll && !$0.style.pager && $0.contentSize.width > $0.frame.width + 1 } != nil
+    }
+    func pressTarget(at point: CGPoint, includingTaps: Bool = false) -> (style: ElementStyle, layer: LoomPlatformLayer?)? {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let page = rustPage, page.isLive { return page.pressTarget(at: point, includingTaps: includingTaps) }
+        #endif
+        let target = deepestElement(at: point) { !$0.style.disabled && ($0.style.onPress != nil || includingTaps && $0.style.onTap != nil) }
+        return target.map { ($0.style, attachmentLayer(for: $0)) }
+    }
+    @_spi(LoomTools) func automationMenuTarget(at point: CGPoint) -> Element? {
+        deepestElement(at: point) { $0.style.onMenu != nil }
+    }
     func pointerHit(at point: CGPoint, limit: Int) -> (frame: CGRect, coverage: CGFloat, layer: LoomPlatformLayer?)? {
         func accepts(_ item: Element) -> Bool {
             let style = item.style

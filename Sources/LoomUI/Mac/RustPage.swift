@@ -343,6 +343,7 @@ package struct LoomRustReader {
     private var at: Int
 
     init(_ bytes: [UInt8], start: Int = 0, count: Int? = nil) { self.bytes = bytes; at = start; end = min(count ?? bytes.count, bytes.count) }
+    var firstFlag: Bool { at < end && bytes[at] != 0 }
     package var isAtEnd: Bool { at >= end }
     mutating func slice(_ n: Int) -> LoomRustReader? { guard at + n <= end else { return nil }; defer { at += n }; return LoomRustReader(bytes, start: at, count: at + n) }
 
@@ -2426,6 +2427,19 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let p = view.projectedPoint(fromView: point)
         guard var reader = answer([.string("searchField"), .double(p.x), .double(p.y)], geometry: true), let identity = reader.integer(8) else { return nil }
         return (drawn[identity << 8 | UInt64(LoomMacResource.control.rawValue)]?.layer as? FieldLayer)?.owner
+    }
+
+    func hits(_ kind: String, at point: CGPoint) -> LoomRustReader? {
+        let p = view.projectedPoint(fromView: point)
+        return answer([.string(kind), .double(p.x), .double(p.y)], geometry: true, allowsPending: true, awake: true)
+    }
+
+    func pressTarget(at point: CGPoint, includingTaps: Bool) -> (style: ElementStyle, layer: CALayer?)? {
+        guard let page, var reply = hits(includingTaps ? "hitPressOrTap" : "hitPress", at: point),
+              let name = reply.integer(4), let rows = reply.rows(),
+              let item = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: false)?.element else { return nil }
+        let layers = display.layers(page: page.id, node: UInt32(bitPattern: item.node), ordinal: UInt32(name))
+        return (item.style, layers.count == 1 ? layers.first : nil)
     }
 
     func hasControl(at point: CGPoint) -> Bool? {
