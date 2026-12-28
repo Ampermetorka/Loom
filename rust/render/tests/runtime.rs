@@ -6572,6 +6572,7 @@ fn page_pointer_owns_value_controls() {
     use loom_runtime::{controls::Point, page::{Page, Surface}};
     let surface = Surface { viewport: Size { width: 200., height: 40. }, ..Surface::default() };
     for control in [
+        "Rect().onDrag { n += 1 }.onTap { n += 1 }",
         "Toggle(isOn: $on)",
         "Slider(value: $n)",
         r#"StepSlider(value: n, steps: ["a", "b"]).onChange { n = newValue }"#,

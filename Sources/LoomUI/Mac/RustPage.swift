@@ -681,9 +681,9 @@ final class LoomRustSession: LoomPageSession {
         dirty = false
         return accept([.string("render"), .list(settings), .list(scrolls)]) != nil
     }
-    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double) -> (changed: Bool, focus: Bool, cursor: String, hold: Double)? {
+    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0) -> (changed: Bool, focus: Bool, cursor: String, hold: Double)? {
         var result: (changed: Bool, focus: Bool, cursor: String, hold: Double)?
-        _ = accept([.string("pointer"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer)]) {
+        _ = accept([.string("pointer"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer), .double(threshold), .double(age)]) {
             if let changed = $0.byte(), let focus = $0.byte(), let cursor = $0.text(), let hold = $0.double() {
                 result = (changed != 0, focus != 0, cursor, hold)
             }
@@ -2603,12 +2603,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return taken
     }
 
-    func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value]) -> (focus: Bool, cursor: String)? {
+    func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0) -> (focus: Bool, cursor: String)? {
         guard isLive, view.rustDeferredLayout, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
         flushPendingSync()
         if shown != 0 { surface = nil; sync(.scroll); flushPendingSync() }
         let point = view.projectedPoint(fromView: p)
-        guard let result = session.pointer([.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: frameTime) else { return nil }
+        guard let result = session.pointer([.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: frameTime, threshold: view.dragThreshold, age: age) else { return nil }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
         if result.hold >= 0 { view.schedulePageHold(result.hold, at: p, window: window, flags: flags) }
         return (result.focus, result.cursor)

@@ -19,6 +19,13 @@ use crate::{
     values::{Error, Result, Values},
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PointerRoute {
+    Platform,
+    Page,
+    Drag,
+}
+
 impl Scene<'_> {
     fn touches_glass(&self, session: &Session<'_>, at: u32) -> bool {
         let values = session.values();
@@ -33,15 +40,16 @@ impl Scene<'_> {
             || (at + 1..instances.len() as u32).any(|inside| glass(inside, "ancestorPress") && above(inside).any(|outer| outer == at))
     }
 
-    pub(crate) fn needs_platform_pointer(&self, session: &Session<'_>, point: Point, press: bool) -> bool {
+    pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool) -> PointerRoute {
         let mut walk = super::hit::HitWalk::default();
         if press && self.bar_at(&mut walk, point).is_some() {
-            return true;
+            return PointerRoute::Platform;
         }
+        let mut route = PointerRoute::Page;
         let values = session.values();
         let instances = session.instances();
         let props = |id: u32| instances[id as usize].properties.slice(session.properties()).unwrap_or_default();
-        walk.first(&self.tree, self.root, point, |hit| {
+        let platform = walk.first(&self.tree, self.root, point, |hit| {
             let t = &self.targets[hit.instance as usize];
             if t.is_picker || t.on_text_action.is_some() || t.is_cursor_field || t.scrub_hover
                 || !matches!(t.control.kind, Kind::Other | Kind::Button | Kind::Toggle | Kind::Slider | Kind::StepSlider | Kind::Segments)
@@ -49,9 +57,10 @@ impl Scene<'_> {
                 return true;
             }
             if press {
-                if t.on_drag.is_some() || t.checks_window
-                    || t.on_magnify.is_some() || t.on_rotate.is_some()
-                {
+                if t.on_drag.is_some() && !t.control.disabled {
+                    route = PointerRoute::Drag;
+                }
+                if t.checks_window || t.on_magnify.is_some() || t.on_rotate.is_some() {
                     return true;
                 }
                 if t.control.interactive() && (instances[hit.instance as usize].kind == Element::Media as u8 || self.touches_glass(session, hit.instance)) {
@@ -80,7 +89,8 @@ impl Scene<'_> {
                 Value::List(id) if matches!(p.key, 125 | 1) => values.list(id).map_or(true, |s| s.iter().any(|&run| rich(run))),
                 _ => false,
             })
-        }).is_some()
+        });
+        if platform.is_some() { PointerRoute::Platform } else { route }
     }
 }
 

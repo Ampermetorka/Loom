@@ -1145,10 +1145,14 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn needs_platform_pointer(&mut self, point: Point, press: bool) -> Result<bool> {
+        Ok(self.pointer_route(point, press)? == crate::controls::page::PointerRoute::Platform)
+    }
+
+    pub fn pointer_route(&mut self, point: Point, press: bool) -> Result<crate::controls::page::PointerRoute> {
         self.sync_controls()?;
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = interaction.view.scene().ok_or(Error::PageFault)?;
-        Ok(scene.needs_platform_pointer(&self.session, point, press))
+        Ok(scene.pointer_route(&self.session, point, press))
     }
 
     pub fn control_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
