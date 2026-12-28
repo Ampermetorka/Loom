@@ -119,10 +119,10 @@ fn a_limits_file_names_each_limit_once() {
 }
 
 #[test]
-fn budget_loads_sidecar_libraries_json() {
+fn sidecar_libraries_beside_budget_screen_are_not_read() {
     let root = std::env::temp_dir().join(format!("loom-budget-sidecar-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
-    let page = root.join("page.loom");
+    let page = root.join("sidecar.loom");
     let libraries = page.with_extension("libraries.json");
     let mock = page.with_extension("mock.json");
     let limits = page.with_extension("budget.json");
@@ -139,8 +139,19 @@ fn budget_loads_sidecar_libraries_json() {
         .join(",");
     fs::write(&limits, format!("{{{kept}}}")).unwrap();
 
-    let args = vec![page.to_str().unwrap().to_owned(), "--json".to_owned()];
-    let (text, passed) = command(&args, Fonts::Fixed).unwrap();
+    let without = vec![page.to_str().unwrap().to_owned(), "--json".to_owned()];
+    assert_eq!(
+        command(&without, Fonts::Fixed),
+        Err("2:15: unknown library shop".into())
+    );
+
+    let with = vec![
+        page.to_str().unwrap().to_owned(),
+        "--library".to_owned(),
+        libraries.to_str().unwrap().to_owned(),
+        "--json".to_owned(),
+    ];
+    let (text, passed) = command(&with, Fonts::Fixed).unwrap();
     let report = json::parse(&text).unwrap();
     assert!(passed, "{text}");
     assert_eq!(report.field("ok"), &Value::Bool(true));
