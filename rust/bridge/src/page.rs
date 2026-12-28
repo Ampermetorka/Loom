@@ -128,10 +128,15 @@ fn fields(value: Input<'_>, hosts_text_fields: bool) -> Option<FieldHost> {
     let Some(&own) = list(value)?.get(11) else {
         return Some(host);
     };
-    let &[inset, Input::Bool(aligns_by_writing_direction)] = list(own)? else {
+    let &[inset, Input::Bool(aligns_by_writing_direction), ref rest @ ..] = list(own)? else {
         return None;
     };
-    Some(FieldHost { text_field_inset: number(inset)?, aligns_by_writing_direction, ..host })
+    let empty_secret_host = match rest {
+        [] => false,
+        [Input::Bool(empty)] => *empty,
+        _ => return None,
+    };
+    Some(FieldHost { text_field_inset: number(inset)?, aligns_by_writing_direction, empty_secret_host, ..host })
 }
 
 fn insets(value: Input<'_>) -> Option<Option<[f64; 2]>> {
@@ -3156,9 +3161,15 @@ mod measurement_tests {
         let mut settings = [&settings[..], &[List(&own)]].concat();
         assert_eq!(insets(List(&settings)), Some(Some([40., 20.])));
         assert_eq!(host_rows(List(&settings)).unwrap().len(), 2);
-        let host = FieldHost { text_field_inset: 3., hosts_text_fields: false, aligns_by_writing_direction: true };
+        let host = FieldHost { text_field_inset: 3., aligns_by_writing_direction: true, ..FieldHost::PLAIN };
         assert_eq!(fields(List(&settings), false), Some(host));
         assert_eq!(fields(List(&settings[..11]), true), Some(FieldHost { hosts_text_fields: true, ..FieldHost::PLAIN }));
+        let empty = [own[0], own[1], Input::Bool(true)];
+        settings[11] = List(&empty);
+        assert_eq!(fields(List(&settings), false), Some(FieldHost { empty_secret_host: true, ..host }));
+        let invalid = [own[0], own[1], Int(1)];
+        settings[11] = List(&invalid);
+        assert_eq!(fields(List(&settings), false), None);
         settings[11] = List(&own[..1]);
         assert_eq!(fields(List(&settings), false), None);
         let invalid = [Int(1), Int(20), Int(10)];

@@ -54,14 +54,19 @@ final class RustHostedPageTests: XCTestCase {
         }
     }
 
-    func testAPageWithAProtectedFieldIsDrawnBySwiftWhereverTheFieldStands() throws {
+    func testOnlyAnEmptySecretHostDrawsThePublicPlaceholderInRust() throws {
         let field = "TextField(\"Password\").secretField(\"word\").frame(width: 200, height: 30)"
         let later = "state on = false\nVStack { Button(\"On\").frame(width: 400, height: 100).onTap { on = true }; if on { \(field) } }"
         for source in [field, later, "component Door() { \(field) }\nVStack { Door() }", "ScrollView { VStack { for i in range(9) key i { \(field) } } }", "Text(\"\").secretText(\"word\")"] {
-            try compare(source) { _ in
-                let screen = try open(source, size), picture = try pictureData(screen, steps: [.click(200, 50), .wait(1)])
+            try compare(source) { rust in
+                let screen = try open(source, size), empty = try pictureData(screen)
+                XCTAssertEqual(screen.drawsRustPage, rust, source)
+                let pressed = try pictureData(screen, steps: [.click(200, 50), .wait(1)])
+                XCTAssertEqual([screen.editing, screen.drawsRustPage], [source == field, rust && source != field], source)
+                screen.setSecretText("held", for: "word")
+                let protected = try pictureData(screen, steps: [.wait(1)])
                 XCTAssertFalse(screen.drawsRustPage, source)
-                return (picture, [], 0)
+                return (empty + pressed + protected, [], 0)
             }
         }
     }

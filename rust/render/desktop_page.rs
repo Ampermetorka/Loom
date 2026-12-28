@@ -402,9 +402,10 @@ impl NativePage {
         snapshot: &Snapshot<'_, '_>,
         strict: bool,
     ) -> Result<(), (String, Error)> {
-        if self.empty_secret_host != strict {
+        let empty_secret_host = strict || snapshot.layout.fields.empty_secret_host;
+        if self.empty_secret_host != empty_secret_host || self.pictures.proof_appearance.is_some() != strict {
             *self = Self {
-                empty_secret_host: strict,
+                empty_secret_host,
                 ..Self::default()
             };
         }
