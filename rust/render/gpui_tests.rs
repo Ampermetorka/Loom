@@ -1233,6 +1233,9 @@ mod placement_tests;
 #[path = "cutout_tests.rs"]
 mod cutout_tests;
 
+#[path = "blur_tests.rs"]
+mod blur_tests;
+
 #[path = "hosted_tests.rs"]
 mod hosted_tests;
 
