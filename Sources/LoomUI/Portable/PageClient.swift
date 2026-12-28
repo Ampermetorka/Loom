@@ -209,7 +209,7 @@ public struct LoomPlacement {
     }
     #if os(macOS) && !LOOM_PORTABLE
     public var motionLayers: [(LoomPlatformLayer, CGFloat)] {
-        let drawn = view.rustPage?.isLive == true ? view.rustPage?.layers(of: [item])[identity] ?? [] : Renderer.topLayers(item)
+        let drawn = view.rustPage?.isLive == true ? view.rustPage?.layers(of: [item])[identity] ?? [] : LoomLayerOrder.topLayers(item)
         var layers: [(LoomPlatformLayer, CGFloat)] = drawn.compactMap { $0.superlayer == nil ? nil : ($0, 1) }
         for (id, control) in view.natives {
             guard let node = view.renderer.controls[id], node === item || node.isDescendant(of: item), let layer = control.view.layer else { continue }

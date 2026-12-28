@@ -37,6 +37,16 @@ extension LoomContentsGravity {
 }
 
 extension CALayer {
+    func retireFromSuperlayer() {
+        LoomFrameCommit.retire(self)
+        removeFromSuperlayer()
+    }
+
+    func retireMask() {
+        if let mask { LoomFrameCommit.retire(mask) }
+        mask = nil
+    }
+
     func shake(_ offsets: [Double], duration: CFTimeInterval, key: String) {
         let motion = CAKeyframeAnimation("transform.translation.x", values: offsets, seconds: duration)
         add(motion, forKey: key)
@@ -51,6 +61,8 @@ extension CALayer {
 }
 
 class LoomMotionLayer: CALayer {
+    static let residualFoldLimit = 2
+    static var glassMotionRecording: (layer: ObjectIdentifier, clock: () -> CFTimeInterval)?
     final private(set) var appliedGravity: CALayerContentsGravity?
     private var knownGravity: LoomGravity?
     final private(set) var modelHasBackgroundFilters = false
@@ -3909,7 +3921,7 @@ final class ScrollLayer: LoomLayer {
     func foldResiduals(committed: CGFloat) -> CGFloat {
         pruneRecords()
         let own = records.filter { $0.key.hasPrefix(ScrollLayer.residualPrefix) && !counterKeys.contains($0.key) }
-        guard own.count >= Renderer.residualFoldLimit, own.count == records.count else { return 0 }
+        guard own.count >= LoomMotionLayer.residualFoldLimit, own.count == records.count else { return 0 }
         let now = localTime
         let remaining = own.reduce(CGFloat(0)) { $0 + residual($1, at: now) }
         for r in own {

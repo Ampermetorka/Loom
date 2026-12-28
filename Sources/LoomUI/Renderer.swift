@@ -1476,7 +1476,6 @@ final class Renderer {
     private var entrances = LoomSharedEntrances(make: Renderer.entrance) { fade in
         LoomCellAnimations.opacity(fade.values, seconds: fade.seconds)
     }
-    private(set) static var glassMotionRecording: (layer: ObjectIdentifier, clock: () -> CFTimeInterval)?
     var glassMotionPassStart: CFTimeInterval?
     var pendingBlendingGlass: [(layer: LoomLayer, slot: LoomHostedGlassSlot, spec: LoomGlassSpec)] = []
     var glassPlacementClock: () -> CFTimeInterval = CACurrentMediaTime
@@ -1933,7 +1932,7 @@ final class Renderer {
         }
         e.pinnedRow = pin
         let scrollLayer = ScrollLayer.holding(host)
-        if let o = old?.row, o !== pin?.row, let sl = scrollLayer, !sl.counterKeys.isEmpty { sl.syncPinned([], unpinned: Renderer.topLayers(o)) }
+        if let o = old?.row, o !== pin?.row, let sl = scrollLayer, !sl.counterKeys.isEmpty { sl.syncPinned([], unpinned: LoomLayerOrder.topLayers(o)) }
         guard let p = pin else { return }
         if !forced && old?.row === p.row && old?.dy == p.dy && p.row.children.allSatisfy({ $0.rendered && !$0.touched }) { return }
         for c in p.row.children { Renderer.touchTops(c) }
@@ -1951,7 +1950,7 @@ final class Renderer {
         for view in views { setPinnedZ(view, 1) }
         pinning = false
         walkingPin = false
-        if let sl = scrollLayer, sl.content === host, !sl.counterKeys.isEmpty { sl.syncPinned(views.flatMap(Renderer.topLayers), unpinned: []) }
+        if let sl = scrollLayer, sl.content === host, !sl.counterKeys.isEmpty { sl.syncPinned(views.flatMap(LoomLayerOrder.topLayers), unpinned: []) }
     }
 
     private func updateStickyPins(in list: Element, scroll: ScrollLayer, visible: CGRect) {
@@ -1987,19 +1986,6 @@ final class Renderer {
         return true
     }
 
-    static func topLayers(_ e: Element) -> [CALayer] {
-        var out: [CALayer] = []
-        func visit(_ x: Element) {
-            if let l = x.renderObject as? CALayer {
-                out.append(l)
-                return
-            }
-            for c in x.children { visit(c) }
-        }
-        visit(e)
-        return out
-    }
-
     static func touchTops(_ e: Element) {
         e.touched = true
         guard e.renderObject == nil else { return }
@@ -2032,20 +2018,19 @@ final class Renderer {
 
     static let compensationCurve = LoomCurve(kind: .timing("easeOut"), duration: 0.2, delay: 0)
 
-    static let residualFoldLimit = 2
 
     func addResidual(_ l: CALayer, from: CGPoint, to: CGPoint, oldSize: CGSize, newSize: CGSize, curve: LoomCurve) {
         guard var motion = LoomResidualMotion(from: from, to: to, oldSize: oldSize, newSize: newSize) else { return }
         let flagged = (l as? LoomLayer)?.mayMove ?? true
         (l as? LoomLayer)?.mayMove = true
-        if flagged, let keys = l.animationKeys(), keys.count >= Renderer.residualFoldLimit {
+        if flagged, let keys = l.animationKeys(), keys.count >= LoomMotionLayer.residualFoldLimit {
             var residuals: [(String, CABasicAnimation)] = []
             var foreign = false
             for k in keys {
                 guard let a = l.animation(forKey: k) as? CABasicAnimation else { continue }
                 if k.hasPrefix(Renderer.residualPrefix) { residuals.append((k, a)) } else if LoomResidualMotion.disturbs(a.keyPath) { foreign = true }
             }
-            if !foreign && residuals.count >= Renderer.residualFoldLimit {
+            if !foreign && residuals.count >= LoomMotionLayer.residualFoldLimit {
                 let now = l.convertTime(CACurrentMediaTime(), from: nil)
                 for (k, a) in residuals {
                     let left = CGFloat(1 - LoomResidualCurve.progress(a, elapsed: LoomResidualMotion.elapsed(since: a.beginTime, now: now)))
@@ -2182,7 +2167,7 @@ final class Renderer {
         if !e.dirty.isSubset(of: .moved) { observeBlendingGlassChange(e) }
         if let activePresentation {
             if e.style.aboveNatives || (overMedia[ObjectIdentifier(e)]?.element === e && LoomOverMediaMarks.staysOverMedia(e)),
-               !(activePresentation.loadedForeground.map { Renderer.reaches(host, $0) } ?? false) {
+               !(activePresentation.loadedForeground.map { LoomLayerOrder.reaches(host, $0) } ?? false) {
                 let foreground = activePresentation.foreground
                 let local = foreground.convert(offset, from: host)
                 walk(e, host: foreground, offset: local, forced: forced, visible: nil, revisit: revisit)
@@ -2592,8 +2577,8 @@ final class Renderer {
                 CATransaction.setAnimationDuration(animate ? s.animation : recolor?.duration ?? 0)
             }
             let recordsGlassMotion = l.hasCurve && !move.movesRow && blendingGlassGroupCount > 0
-            let previousGlassMotionRecording = recordsGlassMotion ? Renderer.glassMotionRecording : nil
-            if recordsGlassMotion { Renderer.glassMotionRecording = (ObjectIdentifier(l), glassPlacementClock) }
+            let previousGlassMotionRecording = recordsGlassMotion ? LoomMotionLayer.glassMotionRecording : nil
+            if recordsGlassMotion { LoomMotionLayer.glassMotionRecording = (ObjectIdentifier(l), glassPlacementClock) }
             if sizeChanged {
                 if cachedHostInRoot?.host === l { cachedHostInRoot = nil }
                 if settleGeometry {
@@ -2622,7 +2607,7 @@ final class Renderer {
                 }
                 if e.hitFlags & LoomView.hitPosed != 0 { LoomView.noteEscape(e) }
             }
-            if recordsGlassMotion { Renderer.glassMotionRecording = previousGlassMotionRecording }
+            if recordsGlassMotion { LoomMotionLayer.glassMotionRecording = previousGlassMotionRecording }
             LoomLayer.actionShift = 0
             l.animatesFromModel = false
             let revealBox = l.hasKeyframes && l.keyframes?.values["reveal"] != nil ? (l as? TextLayer)?.box : nil
@@ -2927,7 +2912,7 @@ final class Renderer {
                 return
             }
             let layers = host.sublayers ?? []
-            let i = layers.firstIndex { !Renderer.isUnderlay($0) } ?? layers.count
+            let i = layers.firstIndex { !LoomLayerOrder.isUnderlay($0) } ?? layers.count
             host.insertSublayer(l, at: UInt32(i))
         }
     }
@@ -2938,10 +2923,6 @@ final class Renderer {
         LoomLayerTransaction.begin(animated: false)
         for k in 1..<layers.count { host.insertSublayer(layers[k], above: layers[k - 1]) }
         LoomLayerTransaction.commit()
-    }
-
-    static func isUnderlay(_ l: CALayer) -> Bool {
-        l is LoomGradientLayer || l is LoomWallpaperLayer || l is LoomPathLayer || l is LoomBoxFillLayer || l is LoomGlassLayer || l is LoomGlassHostLayer || l is LoomBakedGlassLayer || l is LoomMaterialLayer || l is LoomGroupBand || l is LoomRippleLayer || (l.superlayer as? LoomLayer)?.surface?.hostedGlass?.layer === l
     }
 
     private func slot(for e: Element, in host: CALayer) -> LoomLayerOrder.Slot<CALayer> {
@@ -3870,7 +3851,7 @@ extension Renderer {
         }
         guard !presentations.isEmpty else { return nil }
         for hosted in presentations.values {
-            guard let hostLayer = hosted.host?.layer, Renderer.reaches(l, hostLayer),
+            guard let hostLayer = hosted.host?.layer, LoomLayerOrder.reaches(l, hostLayer),
                   let rowElement = hosted.element, let rowLayer = rowElement.renderObject as? LoomLayer,
                   let original = hosted.originalLayer,
                   let scroll = (original as? ScrollLayer) ?? Renderer.viewport(of: original) else { continue }
