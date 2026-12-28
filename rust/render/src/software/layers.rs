@@ -27,22 +27,47 @@ impl<'a> Painter<'a> {
         if self.depth >= MAX_GROUP_DEPTH {
             return Err(Error::Limit.into());
         }
-        if self.runtime.resources.layout().is_some_and(|layout| layer_pose(layout, host) != Pose::default()) {
-            return Err(Unsupported("transformed hosted content"));
-        }
+        let pose = if self.transformed {
+            Pose::default()
+        } else {
+            self.runtime
+                .resources
+                .layout()
+                .map_or(Pose::default(), |layout| layer_pose(layout, host))
+        };
+        let transformed = pose != Pose::default();
         crate::runtime::Input::Runtime(page).validate()?;
         let place = Edges::frame(host.frame).device(self.scale, true);
         if !crate::list::frame_ok(place.points(1.)) {
             return Err(Error::Geometry.into());
         }
-        let visible = clip.intersect(place);
+        let device = if transformed {
+            let t = crate::runtime::transform(host.frame, pose)?;
+            let device = Affine {
+                tx: t.tx * self.scale,
+                ty: t.ty * self.scale,
+                ..t
+            };
+            if !device.is_finite() {
+                return Err(Error::Geometry.into());
+            }
+            device
+        } else {
+            Affine::IDENTITY
+        };
+        let bounds = if transformed {
+            Edges::frame(device.bounds(place.points(1.)))
+        } else {
+            place
+        };
+        let visible = clip.intersect(bounds);
         if !visible.positive()
             || host.opacity <= 0.
             || (page.display.drawing().is_none() && page.display.layers.is_empty())
         {
             return Ok(());
         }
-        if !integral(place) {
+        if !transformed && !self.transformed && !integral(place) {
             return Err(Unsupported("hosted content between pixels"));
         }
         let size = Frame {
@@ -51,6 +76,9 @@ impl<'a> Painter<'a> {
             width: place.right - place.left,
             height: place.bottom - place.top,
         };
+        if size.width <= 0. || size.height <= 0. {
+            return Ok(());
+        }
         let mut content = PictureLayer::covering(size)?;
         let whole = Edges {
             left: 0.,
@@ -110,10 +138,24 @@ impl<'a> Painter<'a> {
             tx: place.left,
             ty: place.top,
             ..Affine::IDENTITY
+        }
+        .then(device);
+        let source_frame = Frame {
+            x: 0.,
+            y: 0.,
+            width: width as f64,
+            height: height as f64,
         };
-        shown.draw_pixels(pixels, size, at, true, None, None)?;
-        if visible != place {
-            let coverage = polygon_coverage(&[corners(visible)], false, shown.area());
+        shown.draw_pixels(pixels, source_frame, at, !transformed, None, None)?;
+        let shown_area = shown.area();
+        let shown_edges = Edges {
+            left: shown_area.columns.start as f64,
+            top: shown_area.rows.start as f64,
+            right: shown_area.columns.end as f64,
+            bottom: shown_area.rows.end as f64,
+        };
+        if clip.intersect(shown_edges) != shown_edges {
+            let coverage = polygon_coverage(&[corners(clip.intersect(shown_edges))], false, shown.area());
             shown.ink().canvas_mut().keep(&coverage);
         }
         image.composite(&shown, host.opacity as f32)?;

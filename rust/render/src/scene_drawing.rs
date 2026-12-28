@@ -600,6 +600,19 @@ impl SceneDrawing {
                         }
                     }
                 }
+                Step::Control { kind, frame }
+                    if kind != Kind::GlassWave
+                        && (resources
+                            .hosted_pages()
+                            .binary_search_by_key(&item.instance, |h| h.instance)
+                            .is_ok()
+                            || resources
+                                .hosted_pictures()
+                                .binary_search_by_key(&item.instance, |p| p.0)
+                                .is_ok()) =>
+                {
+                    drawing.content(item.instance, item.element, frame, viewport, None)
+                }
                 Step::Control {
                     kind: Kind::Scene3D,
                     frame,
@@ -1157,6 +1170,46 @@ impl SceneDrawing {
                     kind: Kind::Media,
                     frame,
                 } => drawing.content(item.instance, item.element, frame, viewport, None),
+                Step::Letters { copy, .. } => {
+                    let shown = resources.letters(item.instance, copy)?;
+                    if shown.lines.is_empty() {
+                        drawing.quad(Quad::default())
+                    } else {
+                        let mut commands = Vec::with_capacity(
+                            shown.lines.len() + usize::from(shown.offset != 0.),
+                        );
+                        if shown.offset != 0. {
+                            let layer = drawing.layers.len() as u32;
+                            drawing.layers.push(Layer::Transform(crate::geometry::Affine {
+                                ty: shown.offset,
+                                ..crate::geometry::Affine::IDENTITY
+                            }));
+                            commands.push(Command::Group {
+                                layer,
+                                children: shown.lines.len() as u32,
+                            });
+                        }
+                        for &line in shown.lines {
+                            let index = drawing.text.len() as u32;
+                            drawing.text.push(if let Some(tint) = shown.tint {
+                                TextLine {
+                                    tint: Some(tint),
+                                    ..line
+                                }
+                            } else {
+                                line
+                            });
+                            commands.push(Command::Text(index));
+                        }
+                        if drawing.commands.len() + following.len() + commands.len() > MAX_COMMANDS {
+                            return Err(Error::Limit);
+                        }
+                        let mut commands = commands.into_iter();
+                        let first = commands.next();
+                        following.extend(commands.map(|command| (at, command)));
+                        first.unwrap_or_else(|| drawing.quad(Quad::default()))
+                    }
+                }
                 _ => return Err(Error::Effect),
             };
             drawing.commands.push(cmd);
