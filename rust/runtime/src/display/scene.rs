@@ -507,6 +507,10 @@ impl Scene {
         Some(active)
     }
 
+    pub fn backing(&self) -> Option<f64> {
+        Some(self.shown?.2.backing)
+    }
+
     pub fn allows_lenses(&self) -> bool {
         !self.reduced_transparency
     }

@@ -12,6 +12,7 @@ mod blend;
 mod glass;
 mod gradients;
 mod layers;
+mod lens;
 mod path;
 mod pictures;
 mod pixels;
