@@ -5040,6 +5040,7 @@ fn the_old_side_of_a_card_stands_between_pixels_in_the_first_frame_of_its_flip()
 
 #[test]
 fn the_total_of_a_pie_rolls_to_its_new_text() {
+    use loom_render::motion::{CounterLine, CounterRoll, CounterSegment};
     use loom_render::runtime::{Grid, PageEvent, SlotId, StateInput};
 
     let hex = concat!(
@@ -5050,21 +5051,80 @@ fn the_total_of_a_pie_rolls_to_its_new_text() {
     );
     let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
     let _guard = media::tests::exclusive();
-    let inks = |scale: f64| {
+    let first_opacity = |scale: f64| {
         let mut capture = Capture::open(200., 200., scale as f32).unwrap();
         let grid = Grid { factor: 1., backing: scale };
         let mut surface = PageSurface { viewport: Size { width: 200., height: 200. }, grid, ..Default::default() };
         let mut host = NativeHost::default();
         let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
         let mut native = NativePage::default();
-        let mut shown = |label: Option<&str>, now| {
+        let mut reference = Capture::open(200., 200., scale as f32).unwrap();
+        let family = if cfg!(target_os = "macos") { ".AppleSystemUIFontRounded" } else { ".SystemUIFont" };
+        let face = resources::Face { family, size: 15., weight: 700., flags: 0, color: 255 };
+        let glyphs: HashMap<_, _> = "0123456789. GBEmpty".chars().map(|c| {
+            let bytes = TableRange { start: 0, count: 1 };
+            let span = resources::Span { bytes, face, gap: 0., kern: 0., attachment: None };
+            let row = resources::Row { bytes, cut: None };
+            let shape = resources::ShapedText::prepare(&c.to_string(), face, &[span], &[row]).unwrap();
+            let width = if c == ' ' { 4. } else { shape.measured_line(0, false).unwrap().width.ceil() };
+            (c, (shape, width))
+        }).collect();
+        let digit = ('0'..='9').map(|c| glyphs[&c].1).fold(0., f64::max);
+        let label = |text: &str| {
+            let mut edges = vec![0.];
+            let mut width = 0.;
+            let parts = text.chars().map(|c| {
+                let advance = glyphs[&c].1;
+                edges.push(edges.last().unwrap() + advance);
+                width += if c.is_ascii_digit() { digit } else { advance };
+                CounterSegment::new(&c.to_string(), c.is_ascii_digit())
+            }).collect();
+            let x = (100. - width / 2.).round();
+            (CounterLine::new(parts, edges, x).unwrap(), x)
+        };
+        let metrics = face.metrics().unwrap();
+        let height = f64::from(metrics.ascent) + f64::from(metrics.descent);
+        let line = LineGrid::new(height.floor(), (height.floor() * 0.12).floor(), 0.);
+        let baseline = (100. - line.advance() / 2.).round() + line.baseline(0);
+        let (first, mut left) = label("5.3 GB");
+        let mut counter = CounterRoll::new(first);
+        let mut display = 0;
+        let mut shown = |value: Option<&str>, now| {
+            if let Some(value) = value {
+                let (next, x) = label(value);
+                counter.change(next, false, now);
+                left = x;
+            }
+            let text: Vec<_> = counter.glyphs(now).filter(|g| g.pose.opacity > 0.).map(|g| {
+                let pose = g.pose;
+                TextLine {
+                    block: glyphs[&g.text.chars().next().unwrap()].0.handle(),
+                    line: 0,
+                    x: (left + g.x + g.advance * (1. - pose.scale) / 2.) as f32,
+                    baseline: (baseline + height * pose.offset - 15. * 0.35 * (1. - pose.scale)) as f32,
+                    scale: pose.scale as f32,
+                    opacity: pose.opacity as f32,
+                    tint: Some(0x0000ffff),
+                }
+            }).collect();
+            let commands: Vec<_> = (0..text.len() as u32).map(Command::Text).collect();
+            let list = DisplayList { text: &text, commands: &commands, ..Default::default() };
+            display += 1;
+            reference.render(Revision { session: 1, display, resources: 1 }, Input::Commands(list)).unwrap();
+            let expected = reference.expose().unwrap();
+            let label = value;
             surface.now = now;
             let events: Vec<_> = label.map(|label| PageEvent::Set(SlotId(0), StateInput::Text(label))).into_iter().collect();
             let snapshot = page.step(&events, &[], surface, &mut host).unwrap();
             let scene = native.proof_scene(&snapshot).unwrap();
             capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
             let picture = capture.expose().unwrap();
-            picture.pixels().filter(|p| p.0[2] > 128 && p.0[0] < 64 && p.0[1] < 64).count()
+            let blue = |p: &image::Rgba<u8>| p.0[2] > 128 && p.0[0] < 64 && p.0[1] < 64;
+            assert_eq!(expected.dimensions(), picture.dimensions());
+            assert!(expected.pixels().any(blue));
+            let changes = expected.pixels().zip(picture.pixels()).filter(|(a, b)| blue(a) != blue(b)).count();
+            assert_eq!(changes, 0, "{scale}x at {now}, {label:?}");
+            text[0].opacity
         };
         [
             shown(None, 1.),
@@ -5076,8 +5136,9 @@ fn the_total_of_a_pie_rolls_to_its_new_text() {
             shown(None, 2.7),
         ]
     };
-    assert_eq!(inks(1.), [157, 157, 125, 131, 137, 91, 176]);
-    assert_eq!(inks(1.25), [296, 296, 218, 229, 245, 167, 322]);
+    for scale in [1., 1.25] {
+        assert_eq!(first_opacity(scale), [1., 1., 0.68156654, 0.22936139, 0.22936139, 0.052921176, 1.]);
+    }
 }
 
 #[test]
