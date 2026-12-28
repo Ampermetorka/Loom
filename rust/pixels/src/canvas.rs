@@ -188,6 +188,9 @@ impl Canvas {
     pub fn cross(&mut self, old: &Self, part: f32) {
         self.change(&self.used.joined(&old.used), |row, first, line| {
             let old = old.line(row, &(first..first + line.len() as i64));
+            if (0.0..=1.0).contains(&part) && line == old {
+                return;
+            }
             for (level, &old) in line.iter_mut().zip(old) {
                 *level = levels(times(mix(color(old), color(*level), part), 255.0));
             }
@@ -284,5 +287,28 @@ fn faded(level: Level, part: f32) -> Level {
         if part > 0.0 { levels(color(level).map(|value| value * part * 255.0)) } else { [0; 4] }
     } else {
         level
+    }
+}
+
+#[cfg(test)]
+mod cross_tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_rows_keep_all_levels_and_changed_rows_still_mix() {
+        let mut old = Canvas::new(-8, 3, 256, 2).unwrap();
+        old.used = old.whole.clone();
+        for (i, pixel) in old.pixels.iter_mut().enumerate() {
+            *pixel = [i as u8, 99, 120, 255];
+        }
+        let mut next = old.clone();
+        next.pixels[310] = [70, 30, 2, 100];
+        for part in [0.0, 0.1, 0.5, 0.999, 1.0, 1.2] {
+            let mut actual = next.clone();
+            actual.cross(&old, part);
+            for ((&before, &after), &got) in old.pixels.iter().zip(&next.pixels).zip(&actual.pixels) {
+                assert_eq!(got, levels(times(mix(color(before), color(after), part), 255.0)));
+            }
+        }
     }
 }
