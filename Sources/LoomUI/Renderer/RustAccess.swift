@@ -5,10 +5,12 @@ import CLoomBridge
 #endif
 
 extension Screen {
+    private func isReadable(_ sensitive: Bool) -> Bool { !(isOutsideAccess && !hidesHostedViews || isWithheld(sensitive)) }
+
     func access(_ focus: Element?, readsSensitive: Bool) -> Access {
         Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, focus: focus, texts: painter.texts, readsSensitive: readsSensitive,
                hidesText: sequence(first: self, next: \.parent).contains(where: \.isSecret), leavesOut: { [painter, hostLeavesOut] in painter.isHosted($0) || hostLeavesOut($0) }, place: { self.stableLayer($0).then(self.placement) },
-               embedded: { self.documents(in: $0).filter { !($0.isOutsideAccess && !$0.hidesHostedViews || $0.isWithheld(readsSensitive)) } })
+               embedded: { self.documents(in: $0).filter { $0.isReadable(readsSensitive) } })
     }
 
     #if os(Linux) || os(Windows)
@@ -22,7 +24,20 @@ extension Screen {
         if focus == nil, reorder == nil, let inside = placement.inverse?.bounds(area),
            let bytes = try? loom_page_told(page, readsSensitive, Double(inside.minX), Double(inside.minY), Double(inside.width), Double(inside.height)).bytes() {
             var reader = LoomRustReader(bytes, start: 5)
-            if let rows = reader.values() { return rows.compactMap { $0.asList.flatMap { rustNode($0, owner, page) } } }
+            if let rows = reader.values() {
+                var nodes: [Access.Node] = []
+                for case let .list(row) in rows {
+                    if row.count == 6 {
+                        guard let name = row[0].asString, let child = nested[name], child.parent === self, child.isReadable(readsSensitive),
+                              let element = child.hostElement, !hostLeavesOut(element) else { continue }
+                        let frame = CGRect(x: row[2].asDouble ?? 0, y: row[3].asDouble ?? 0, width: row[4].asDouble ?? 0, height: row[5].asDouble ?? 0)
+                        var inner = child.accessNodes(readsSensitive: readsSensitive, in: placement.bounds(frame), isEmbedded: true)
+                        if row[1].isTruthy { for i in inner.indices where !inner[i].busy { inner[i].markBusy(spokenWord("Loading")) } }
+                        nodes += inner
+                    } else if let node = rustNode(row, owner, page) { nodes.append(node) }
+                }
+                return nodes
+            }
         }
         wakeHostedPage()
         return nil

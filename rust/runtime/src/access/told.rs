@@ -52,6 +52,7 @@ pub struct Told {
     pub value: String,
     pub help: String,
     pub link: Option<String>,
+    pub media: Option<String>,
     pub is_enabled: bool,
     pub on: Option<bool>,
     pub is_selected: Option<bool>,
@@ -193,6 +194,24 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
         let Some(kind) = Kind::from_code(self.session.instances()[instance as usize].kind) else { return Ok(false) };
         if kind == Kind::Segments {
             self.tell_segments(node, rows)?;
+            return Ok(true);
+        }
+        if kind == Kind::Media && node.role == Role::Group
+            && self.value(instance, key::LABEL)? == Value::Null && self.value(instance, key::ROLE)? == Value::Null
+        {
+            let mut name = self.session.values().text(self.value(instance, key::IMAGE)?)?;
+            if name.is_empty() {
+                name = self.session.values().text(self.value(instance, key::TEXT)?)?;
+            }
+            if !name.is_empty() {
+                rows.push(Told {
+                    instance,
+                    media: Some(name),
+                    frame: self.frame(node, kind)?,
+                    is_enabled: !waits(self.session, instance)?,
+                    ..Told::default()
+                });
+            }
             return Ok(true);
         }
         let Some(role) = self.role(node, kind)? else { return Ok(false) };

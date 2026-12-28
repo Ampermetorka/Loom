@@ -757,6 +757,26 @@ mod tests {
     }
 
     #[test]
+    fn hosted_access_preserves_media_order_clipping_and_busy_ancestors() {
+        let id = hosted(r#"ZStack(alignment: .topLeading) {
+            Text("Start").frame(height: 20)
+            VStack { Media("screen:child").frame(width: 120, height: 40) }.frame(width: 120, height: 40).offset(y: 80).busy(true)
+            Media("screen:hidden").accessibility(role: "none")
+            Media("screen:secret").accessibility(role: "sensitive")
+            Media("picture").accessibility("Caption")
+        }"#);
+        let rows = told(id, false).unwrap();
+        assert!(crate::free(id));
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0][12], format!("{:?}", Input::Text("Start")));
+        assert_eq!(rows[1].len(), 6);
+        assert_eq!(rows[1][0], format!("{:?}", Input::Text("screen:child")));
+        assert_eq!(rows[1][1], format!("{:?}", Input::Bool(true)));
+        assert_eq!(rows[1][2..], ["0", "80", "120", "20"]);
+        assert_eq!(rows[2][12], format!("{:?}", Input::Text("Caption")));
+    }
+
+    #[test]
     fn a_reader_press_of_a_page_without_trust_does_not_join_its_views() {
         let document = test_document("VStack { VStack { Rect().accessibility(\"Night\") Toggle(true) }.onAccessibilityPress { } }");
         let rows = [0, 2].map(|trust| {
