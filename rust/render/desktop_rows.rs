@@ -1131,8 +1131,8 @@ pub(super) fn shape<'a>(
             }
         }
     }
-    if quotes.is_none() && super::desktop_morph::Labels::tracked(request) {
-        let origin = measured.origin(request);
+    if super::desktop_morph::Labels::tracked(request) {
+        let origin = if quotes.is_some() { request.block_origin(measured.size) } else { measured.origin(request) };
         let mut rows = laid.bands(origin, request, &measured)?;
         for (row, (ascent, descent)) in rows.iter_mut().zip(laid.line_metrics()?) {
             (row.ascent, row.descent) = (ascent, descent);

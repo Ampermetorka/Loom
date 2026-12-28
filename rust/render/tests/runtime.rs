@@ -877,7 +877,7 @@ fn quotes_do_not_pile_up_while_a_text_is_prepared_again_and_again() {
     for resources in 1..4 {
         let snapshot = page.step(&[], &[], Surface { resources, ..surface }, &mut Lines).unwrap();
         assert!(rows.prepare(&snapshot, |request, output| {
-            let quote = QuoteBox { frame: request.inner, fill: 0, bar: QuoteBar::new([0.; 4], None, None), header: None };
+            let quote = QuoteBox { frame: request.inner, fill: [0.; 4], bar: QuoteBar::new([0.; 4], None, None), header: None };
             (0..MAX_COMMANDS / 2).try_for_each(|_| output.quote(quote))
         }).unwrap());
     }

@@ -436,7 +436,7 @@ fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
     }];
     let quotes = &[QuoteBox {
         frame: frame(),
-        fill: 0,
+        fill: [0.; 4],
         bar: QuoteBar::new([0.; 4], None, None),
         header: None,
     }];

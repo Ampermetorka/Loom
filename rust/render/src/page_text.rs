@@ -230,9 +230,9 @@ impl TextBackground {
 #[derive(Clone, Copy, Debug)]
 pub struct QuoteBox {
     pub frame: Frame,
-    pub fill: u32,
+    pub fill: crate::runtime::Rgba,
     pub bar: crate::quote_bar::QuoteBar,
-    pub header: Option<u32>,
+    pub header: Option<crate::runtime::Rgba>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -270,10 +270,6 @@ impl TextBands {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.cuts.is_empty()
-    }
-
     pub fn frame(&self, lines: &std::ops::Range<usize>) -> Option<Frame> {
         let [left, right] = self.sides;
         let (top, bottom) = self.cuts.get(lines.start).zip(self.cuts.get(lines.end))?;
@@ -283,6 +279,7 @@ impl TextBands {
 
 #[derive(Clone, Debug, Default)]
 pub struct Decorations {
+    quotes: Vec<QuoteBox>,
     backgrounds: Vec<TextBackground>,
     spoilers: Vec<Frame>,
 }
@@ -290,6 +287,7 @@ pub struct Decorations {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextPart {
     pub lines: TableRange,
+    pub quotes: TableRange,
     pub backgrounds: TableRange,
     pub spoilers: TableRange,
     pub band: Option<Frame>,
@@ -365,6 +363,7 @@ impl<'a> TextOutput<'a> {
 
     pub fn take_decorations(&mut self) -> Decorations {
         Decorations {
+            quotes: self.quotes.split_off(self.first_quote),
             backgrounds: self.backgrounds.split_off(self.first_background),
             spoilers: self.spoilers.split_off(self.first_spoiler),
         }
@@ -372,14 +371,22 @@ impl<'a> TextOutput<'a> {
 
     pub fn decorate(&mut self, decorations: &Decorations, [x, y]: [f64; 2]) -> Result<(), Error> {
         let moved = |frame: Frame| Frame { x: frame.x + x, y: frame.y + y, ..frame };
+        for &quote in &decorations.quotes {
+            self.quote(QuoteBox { frame: moved(quote.frame), ..quote })?;
+        }
         for &background in &decorations.backgrounds {
             self.background(TextBackground { frame: moved(background.frame), ..background })?;
         }
         decorations.spoilers.iter().try_for_each(|&spoiler| self.spoiler(moved(spoiler)))
     }
 
-    fn written(&self) -> [usize; 3] {
-        [self.written_lines().len(), self.written_backgrounds().len(), self.written_spoilers().len()]
+    fn written(&self) -> [usize; 4] {
+        [
+            self.written_lines().len(),
+            self.written_quotes().len(),
+            self.written_backgrounds().len(),
+            self.written_spoilers().len(),
+        ]
     }
 
     pub fn part(&mut self, look: TextPart, write: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<(), Error> {
@@ -389,11 +396,11 @@ impl<'a> TextOutput<'a> {
         let before = self.written();
         write(self)?;
         let after = self.written();
-        let [lines, backgrounds, spoilers] = std::array::from_fn(|table| TableRange {
+        let [lines, quotes, backgrounds, spoilers] = std::array::from_fn(|table| TableRange {
             start: before[table] as u32,
             count: (after[table] - before[table]) as u32,
         });
-        self.parts.push(TextPart { lines, backgrounds, spoilers, ..look });
+        self.parts.push(TextPart { lines, quotes, backgrounds, spoilers, ..look });
         Ok(())
     }
 

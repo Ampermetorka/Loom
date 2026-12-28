@@ -5,7 +5,7 @@ use super::{
 use loom_render::clip::RoundedRect;
 use loom_render::drawing::SwapPose;
 use loom_render::geometry::Affine;
-use loom_render::page_text::{TextBackground, TextPart};
+use loom_render::page_text::{QuoteBox, TextBackground, TextPart};
 use loom_render::runtime::{DisplayLayer, Op, Pose, RuntimeFrame, packed, rectangle, transform};
 use std::ops::Range;
 
@@ -329,13 +329,13 @@ pub(super) fn draw(
                 } else {
                     resources.text_quotes(layer)?
                 };
-                for quote in quotes {
+                let boxed = |batch: &mut Batch<'_>, quotes: &[QuoteBox], opacity| quotes.iter().try_for_each(|quote| {
                     batch.spend(3)?;
                     let whole = quote.bar.color;
                     let backdrop = |batch: &mut Batch<'_>, frame, radii, ink| {
                         quad(batch, Quad {
                             shape: BoxShape { frame, radii, smooth: false },
-                            color: super::faded(ink, opacity),
+                            color: packed(ink, opacity),
                             ..Default::default()
                         })
                     };
@@ -367,9 +367,13 @@ pub(super) fn draw(
                             }
                         }
                         host::loom_path_close();
-                        host::loom_path_fill(super::faded(ink, opacity), false);
+                        host::loom_path_fill(packed(ink, opacity), false);
                         Ok(())
-                    })?;
+                    })
+                });
+                let change = resources.text_parts(layer)?;
+                if change.parts.is_empty() {
+                    boxed(batch, quotes, opacity)?;
                 }
                 let (backgrounds, lines, images, emoji, icons, spoilers) = if let Some(entry) = cached {
                     (entry.backgrounds, entry.lines, entry.attachments, entry.emoji, entry.icons, entry.spoilers)
@@ -406,7 +410,6 @@ pub(super) fn draw(
                         quad(batch, rectangle(op, opacity).ok_or(Error::Geometry)?)
                     })
                 };
-                let change = resources.text_parts(layer)?;
                 if let Some(clip) = clip {
                     let [x, y, width, height] = placement(exact.map_or(clip, |t| t.bounds(clip)));
                     host::loom_clip_push(x, y, width, height);
@@ -425,6 +428,7 @@ pub(super) fn draw(
                 };
                 let part = |batch: &mut Batch<'_>, part: &TextPart, opacity: f64| {
                     let backgrounds = part.backgrounds.slice(backgrounds).ok_or(Error::Index)?;
+                    boxed(batch, part.quotes.slice(quotes).ok_or(Error::Index)?, opacity)?;
                     marks(batch, backgrounds, false, opacity)?;
                     batch.text_lines(part.lines.slice(lines).ok_or(Error::Index)?, exact, opacity)?;
                     marks(batch, backgrounds, true, opacity)?;

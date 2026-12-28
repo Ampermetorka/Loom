@@ -92,6 +92,8 @@ struct Look {
 struct Run {
     value: String,
     block: ShapedText,
+    _titles: Vec<ShapedText>,
+    headers: Vec<TextLine>,
     lines: Vec<TextLine>,
     bands: TextBands,
     decorations: Decorations,
@@ -140,6 +142,8 @@ impl Run {
         Ok(Self {
             value: String::new(),
             block: ShapedText::prepare("", face, &[], &[])?,
+            _titles: Vec::new(),
+            headers: Vec::new(),
             lines: Vec::new(),
             bands: TextBands::default(),
             decorations: Decorations::default(),
@@ -160,7 +164,7 @@ impl Run {
 
     fn write(&self, lines: Range<usize>, by @ [x, y]: [f64; 2], output: &mut TextOutput<'_>) -> Result<(), Error> {
         output.decorate(&self.decorations, by)?;
-        self.lines.get(lines).ok_or(Error::Index)?.iter().try_for_each(|&line| {
+        self.headers.iter().chain(self.lines.get(lines).ok_or(Error::Index)?).try_for_each(|&line| {
             output.line(TextLine {
                 x: (f64::from(line.x) + x) as f32,
                 baseline: (f64::from(line.baseline) + y) as f32,
@@ -413,11 +417,10 @@ impl Moving {
     }
 
     fn has_parts(&self, target: &Run) -> bool {
-        let sides = [&self.source, target];
         match self.drawn {
             Drawn::Whole => true,
             Drawn::Letters { .. } => false,
-            Drawn::Lines { .. } => sides.iter().all(|run| !run.bands.is_empty()) && sides.iter().any(|run| !run.draws_letters()),
+            Drawn::Lines { .. } => !self.source.draws_letters() || !target.draws_letters(),
         }
     }
 
@@ -462,9 +465,6 @@ impl Moving {
             return target.write_all([0.; 2], output);
         }
         let has_parts = self.has_parts(target);
-        if !has_parts {
-            output.decorate(&target.decorations, [0.; 2])?;
-        }
         for step in self.morph.steps(elapsed) {
             let pose = step.pose;
             let mut lines = |run: &Run, [x, y]: [f64; 2], lines: &Range<usize>| {
@@ -561,7 +561,7 @@ impl Labels {
         local: Frame,
         sample: Option<TextMorph>,
         moves: bool,
-        block: ShapedText,
+        (block, titles): (ShapedText, Vec<ShapedText>),
         spans: &[Span<'_>],
         fast_key: Option<&TextFastKey>,
         output: &mut TextOutput<'_>,
@@ -578,9 +578,12 @@ impl Labels {
             color: span.face.color,
         };
         let face = super::face(request)?;
+        let (lines, headers) = output.take_lines().into_iter().partition(|line| line.block == block.handle());
         let target = Run {
             value: request.text.clone(),
-            lines: output.take_lines(),
+            _titles: titles,
+            headers,
+            lines,
             bands: output.take_bands(),
             decorations: output.take_decorations(),
             uncovered: request.uncovered,
@@ -679,6 +682,7 @@ mod tests {
 
     struct Shown {
         lines: Vec<TextLine>,
+        quotes: Vec<Frame>,
         backgrounds: Vec<Frame>,
         spoilers: Vec<Frame>,
         clip: Option<Frame>,
@@ -754,13 +758,14 @@ mod tests {
                         place(x - 34.),
                         sample,
                         false,
-                        block,
+                        (block, Vec::new()),
                         &[],
                         None,
                         output,
                     )?;
                     let (parts, dissolved) = output.take_parts();
                     drawn.push(Shown {
+                        quotes: output.written_quotes().iter().map(|quote| quote.frame).collect(),
                         backgrounds: output.written_backgrounds().iter().map(|background| background.frame).collect(),
                         spoilers: output.written_spoilers().to_vec(),
                         lines: output.take_lines(),
@@ -909,14 +914,22 @@ mod tests {
     }
 
     #[test]
-    fn a_tinted_word_in_a_quote_is_drawn_once_while_its_text_changes() {
+    fn a_quote_leaves_and_enters_with_its_box_and_its_tinted_word() {
         let at = |elapsed| Some(TextMorph { elapsed, ..Default::default() });
-        let drawn = draws_decorated(&[("5.3 GB", 255., None), ("1.1 GB", 255., at(0.12))], |request, output| {
-            output.take_bands();
-            output.quote(QuoteBox { frame: request.inner, fill: 0, bar: QuoteBar::new([0.; 4], None, None), header: None })?;
+        let drawn = draws_decorated(&[("5.3 GB", 255., None), ("1.1 GB", 255., at(0.12)), ("1.1 GB", 255., None)], |request, output| {
+            output.quote(QuoteBox { frame: request.inner, fill: [0.; 4], bar: QuoteBar::new([0.; 4], None, None), header: None })?;
             output.background(tint(request.inner))
         });
-        let [_, both] = &drawn[..] else { panic!("two draws") };
-        assert_eq!((both.parts.len(), both.lines.len(), both.backgrounds.len()), (0, 2, 1));
+        let [rest, both, last] = &drawn[..] else { panic!("three draws") };
+        for shown in [rest, last] {
+            assert_eq!((shown.parts.len(), shown.quotes.len(), shown.quotes[0].y), (0, 1, 10.));
+        }
+        let [old, new] = both.parts[..] else { panic!("two sides") };
+        for (index, part) in [old, new].into_iter().enumerate() {
+            let counts = [part.lines, part.quotes, part.backgrounds].map(|range| (range.start as usize, range.count));
+            assert_eq!(counts, [(index, 1); 3]);
+            assert_eq!(both.quotes[index], both.backgrounds[index]);
+        }
+        assert!(both.quotes[0].y < 10. && both.quotes[1].y > 10.);
     }
 }

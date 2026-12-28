@@ -542,7 +542,7 @@ impl NativePage {
                                 snapshot.layout.layout.tree.nodes.get(layer.element as usize).ok_or(Error::Index)?.frame,
                                 snapshot.layout.text_morph(layer.element),
                                 snapshot.layout.is_view_moving(layer.element),
-                                block,
+                                (block, self.blocks.split_off(blocks_before)),
                                 &spans,
                                 fast_key,
                                 output,
