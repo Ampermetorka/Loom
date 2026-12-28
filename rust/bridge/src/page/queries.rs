@@ -1109,8 +1109,12 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let f = page.control_frame(at).ok()?;
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
-        [Input::Text("rect"), Input::Int(node), Input::Int(ordinal)] => {
-            let at = resolve(page, node, ordinal)?;
+        [Input::Text("rect"), Input::Int(key), ref tail @ ..] => {
+            let at = match tail {
+                [] => instance(page, key)?,
+                [Input::Int(ordinal)] => resolve(page, key, *ordinal)?,
+                _ => return None,
+            };
             let f = page.inspected_frame(at).ok()?;
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
@@ -1613,6 +1617,8 @@ ScrollView {
                 let frame = query(id, &[Input::Text("rect"), Input::Text(key), Input::Bool(true)]).unwrap();
                 assert!(rows.windows(frame.len()).any(|part| part == frame));
                 let layer = query(id, &[Input::Text("namedLayer"), Input::Text(key)]).unwrap();
+                let identity = i64::from_le_bytes(layer[..8].try_into().unwrap());
+                assert_eq!(query(id, &[Input::Text("rect"), Input::Int(identity)]).unwrap(), frame);
                 let node = u32::from_le_bytes(layer[8..12].try_into().unwrap());
                 let ordinal = u32::from_le_bytes(layer[12..16].try_into().unwrap());
                 assert_eq!(query(id, &[Input::Text("rect"), Input::Int(node.into()), Input::Int(ordinal.into())]).unwrap(), frame);

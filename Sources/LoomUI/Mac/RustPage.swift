@@ -1442,9 +1442,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func displayFrame(_ e: Element) -> CGRect? {
         if e === openingAnchor || e.renderObject is BorrowedLayer { return e.frame }
         guard isLive, !isWorking, view.rustDeferredLayout else { return nil }
-        if e.kind.isScroll {
-            flushPendingSync()
-            return isLive ? shownFrame(of: e) : nil
+        if e.kind.isScroll { flushPendingSync(); return isLive ? shownFrame(of: e) : nil }
+        if e.parent == nil, let id = lentIdentity(e) {
+            return readFrame([.string("rect"), .int(Int(truncatingIfNeeded: id))])
         }
         return address(e).flatMap { readFrame([.string("rect")] + $0) }
     }
