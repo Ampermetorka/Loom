@@ -585,7 +585,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             let mark = ImageLayer.checkboxImage(img.checkmark, s, font, foreground, size: size, theme: theme, scale: base.1)
             return LoomMacPaintPair(base.0, base.1, mark.0, mark.1)
         }
-        guard !s.image.hasPrefix(LoomFlights.ghostPrefix) else { return nil }
+        if s.image.hasPrefix(LoomFlights.ghostPrefix) { return LoomMacPaintImage(LoomFlights.ghost(named: s.image), scale, .resize, false, ImageLayer.fullCenter, false) }
         let mode = img.mode, clips = ImageLayer.clips(mode) || s.clip
         if let source = text.images, source.handles(s.image) {
             guard size.width > 0, size.height > 0, !source.appliesTransforms(s.image) else { return nil }
@@ -1233,10 +1233,44 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         layer.insertSublayer(display.lowerRoot, at: 0)
     }
 
+    func rememberTargets(_ record: LoomFlightRecord, in window: LoomHostWindow) {
+        guard isLive, view.window === window, view.runtime.document.hasFlightTargets,
+              var reply = observe([.string("flightKnown"), .string(record.launch.id)]) else { return }
+        while let id = reply.integer(8) { record.pageTargets[ObjectIdentifier(view), default: []].append(.int(Int(truncatingIfNeeded: id))) }
+    }
+
+    private func catchFlights() -> Bool {
+        guard let window = view.window, view.runtime.document.hasFlightTargets, let session = view.runtime.pageSession as? LoomRustSession else { return false }
+        func box(_ r: CGRect) -> Value { .list([.double(r.minX), .double(r.minY), .double(r.width), .double(r.height)]) }
+        func local(_ r: CGRect) -> Value { box(view.projectedRect(fromView: view.convert(r, from: nil))) }
+        var caught = false
+        for record in LoomFlights.pending where record.window === window {
+            let launch = record.launch, points: [Value] = launch.anchors.map { key, point in
+                let local = view.projectedPoint(fromView: view.convert(point, from: nil))
+                return .list([.string(key), .double(local.x), .double(local.y)])
+            }
+            _ = session.accept([.string("flight"), .string(launch.id), .double(LoomTraceClock.uptime()), local(launch.frame),
+                local(launch.snapshotFrame ?? launch.frame), .double(launch.cornerRadius), record.hasSnapshot ? .string(record.ghost) : .null,
+                .list(points), box(view.projectedRect(fromView: view.visibleRect)), .list(record.pageTargets[ObjectIdentifier(view)] ?? [])], reply: { reply in
+                guard let count = reply.count(), count > 0, let overlay = LoomFlights.overlay(in: window) else { return }
+                LoomFlights.registry.take(record)
+                record.parked?.removeFromSuperlayer()
+                record.parked = nil
+                for _ in 0 ..< count {
+                    guard let id = reply.integer(8), let hold = reply.double() else { return }
+                    LoomFlightLanding(record, in: self.view, overlay: overlay, identity: id, hold: hold)
+                }
+                caught = true
+                LoomFlights.notifyChanged()
+            })
+        }
+        return caught
+    }
+
     private func sendRoutes(_ page: UInt64, curve: LoomCurve?) {
         routesChanged = false
         let routes = view.presentationRoutes
-        guard !routes.isEmpty || !hosted.isEmpty else { return }
+        guard !routes.isEmpty || !hosted.isEmpty || !LoomFlights.landings.isEmpty else { return }
         var found: [Hosted] = []
         forEachName(where: { routes[ObjectIdentifier($0)]?.element === $0 }) { element, name in
             guard let host = routes[ObjectIdentifier(element)]?.host else { return }
@@ -1248,6 +1282,16 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 if let curve { host.follow(to: live, curve) } else { host.frame = live }
             }
             found.append(Hosted(host: host, origin: live?.origin ?? element.layoutFrameInRoot.origin))
+        }
+        for landing in LoomFlights.landings where landing.view === view {
+            guard let id = landing.identity else { continue }
+            guard let overlay = landing.host.superview, view.window === landing.record.window,
+                  var reply = observe([.string("flightRoute"), .int(Int(truncatingIfNeeded: id))]),
+                  let node = reply.count(), let ordinal = reply.count(), let frame = reply.rect() else { LoomFlights.land(landing); continue }
+            let target = overlay.convert(view.convert(view.viewRect(fromProjection: frame), to: nil), from: nil)
+            if landing.host.frame != target { landing.host.frame = target }
+            display.route(page: page, index: UInt(found.count), node: UInt32(node), ordinal: UInt32(ordinal))
+            found.append(Hosted(host: landing.host, origin: frame.origin))
         }
         display.route(page: page, index: UInt(found.count), node: .max, ordinal: 0)
         for index in found.count ..< max(found.count, hosted.count) { detachRoute(index) }
@@ -1278,6 +1322,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard var reply = observe([.string("namedLayer"), .string(id)]), let key = reply.integer(8),
               let node = reply.integer(4), let name = reply.integer(4) else { return [] }
         if let part { return display.layers(page: page.id, node: part.node, ordinal: UInt32(name) & ~4095 | part.index & 4095) }
+        if LoomFlights.landings.contains(where: { $0.view === view && $0.identity == key }) { return [] }
         if let pin = pagePins[key], let layer = pinnedLayers[ObjectIdentifier(pin)] { return [layer] }
         return display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(name))
     }
@@ -2576,6 +2621,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             guard session?.theme(LoomRustSession.colors(theme), wallpaper()) == true, step([], []) else { return fail("wallpaper", reason) }
         }
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+        if !LoomFlights.pending.isEmpty, catchFlights() {
+            guard step([], []), distances(&elements, adoptOffset: true) != nil else { return fail("flight", reason) }
+        }
         attach()
         root.frame = view.content.frame; display.lowerRoot.frame = view.content.frame; display.upperRoot.frame = view.content.frame
         sendRoutes(page.id, curve: curve)
