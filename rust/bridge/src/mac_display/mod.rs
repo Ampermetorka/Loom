@@ -2310,6 +2310,9 @@ impl Presenter {
                                 let (x, y) = (x + dx, y + dy);
                                 (style.frame[0], style.frame[1]) = (x, y);
                                 node.looped = Some(Box::new((turns.clone(), LoopPart::Turn)));
+                            } else if prop_value(85) != Value::Null {
+                                let unit = Frame { x: 0., y: 0., width: 1., height: 1. };
+                                style.color[..2].copy_from_slice(&s.layout.pivot(cmd.element, unit));
                             }
                             let [x, y, ..] = style.frame;
                             style.args = local_transform(style.args, x, y);
@@ -2950,6 +2953,9 @@ impl Presenter {
                     style.args = local_transform(style.args, x - style.frame[0], y - style.frame[1]);
                 }
                 (style.frame[0], style.frame[1]) = (x, y);
+            }
+            if matches!(style.kind, 6 | 24) && prop_value(182) == Value::Bool(false) {
+                style.flags |= 1 << 8;
             }
             if matches!(style.kind, 5 | 6) && let Some((track, _)) = node.looped.as_deref()
                 && let Some(start) = track.media_start()

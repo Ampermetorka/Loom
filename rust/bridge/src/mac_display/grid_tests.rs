@@ -577,3 +577,23 @@ fn a_stack_keeps_one_transform_for_both_children_while_raised_and_lowered() {
     drop(state);
     assert!(crate::free(id.id) && crate::free(page));
 }
+
+#[test]
+fn one_sided_stacks_expose_the_anchor_without_shifting_their_fill() {
+    let source = r##"state shown = false
+        ZStack {
+            Rect().frame(width: 100, height: 4).fill("#ff0000").anchor(.leading)
+                .scale(x: 0.5).backface(false)
+        }"##;
+    shown(source, |nodes| {
+        let (id, fill) = nodes.iter().find(|(_, n)| n.style.kind == 28).unwrap();
+        let (_, stack) = nodes.iter().find(|(_, n)| n.style.kind == 6 && n.children.contains(id)).unwrap();
+        assert_ne!(stack.style.flags & 256, 0);
+        assert_eq!(stack.style.color[..2], [0., 0.5]);
+        let turn = super::leaving::turn_of(&stack.style);
+        assert_eq!(turn.a, 0.5);
+        assert_eq!(turn.d, 1.);
+        let [x, y, ..] = fill.style.frame;
+        near([turn.a * x + turn.tx, turn.d * y + turn.ty], [x, y]);
+    });
+}

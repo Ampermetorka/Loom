@@ -42,7 +42,7 @@ pub struct Paint {
     pub insets: bool,
     pub masks: bool,
     pub has_state: bool,
-    pub has_depth: bool,
+    pub groups_transform: bool,
 }
 
 impl Default for Paint {
@@ -64,7 +64,7 @@ impl Default for Paint {
             insets: false,
             masks: false,
             has_state: false,
-            has_depth: false,
+            groups_transform: false,
         }
     }
 }
@@ -141,6 +141,7 @@ impl Paint {
                 | key::BORDER_WIDTH
                 | key::OPACITY
                 | key::Z_INDEX
+                | super::effects::key::BACKFACE
                 | key::TEXT_ALIGN
                 | key::CLIP
                 | key::CORNERS
@@ -172,8 +173,9 @@ impl Paint {
             key::CORNER_RADIUS => self.radius = or(value.finite(), 0.0),
             key::BORDER_WIDTH => self.border = or(value.finite(), 0.0),
             key::OPACITY => self.opacity = or(value.finite(), 1.0),
+            super::effects::key::BACKFACE => self.groups_transform = true,
             key::Z_INDEX => {
-                self.has_depth = true;
+                self.groups_transform = true;
                 self.depth = or(value.double().unwrap_or(0.0), -1000.0).clamp(-1000.0, 1000.0);
             }
             key::TEXT_ALIGN => {

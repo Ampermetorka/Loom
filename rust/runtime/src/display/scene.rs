@@ -954,7 +954,7 @@ impl Pen<'_> {
             if now == at as usize + 1 {
                 if !self.unseen && let Step::Group { effect, .. } = self.into.commands[at as usize].step
                     && (matches!(effect, Effect::Capture(_)) || self.native_cycle()
-                        && (matches!(effect, Effect::Shadow { .. }) || self.into.loop_at(at as usize).is_some()))
+                        && (matches!(effect, Effect::Shadow { .. } | Effect::Transform(_)) || self.into.loop_at(at as usize).is_some()))
                 {
                     continue;
                 }
@@ -2122,7 +2122,7 @@ impl Traversal<'_> {
         let paint = &self.paints[e as usize];
         let has_effects = !self.effects.is_empty() && self.effects.get(&e).is_some();
         if matches!(self, Self::Layout(_))
-            && !(into.native_loops && paint.has_depth)
+            && !(into.native_loops && paint.groups_transform)
             && !scope.is_shifted()
             && (scope.cube.is_none() || kind.transparent())
             && !self.is_fractional(e)
@@ -2728,7 +2728,7 @@ impl Traversal<'_> {
         } else {
             pose
         };
-        if let Some(pose) = pose.or_else(|| (pen.native_cycle() && paint.has_depth).then_some(Shift::NONE.t)) {
+        if let Some(pose) = pose.or_else(|| (pen.native_cycle() && paint.groups_transform).then_some(Shift::NONE.t)) {
             match pose.inverse() {
                 Some(back) => {
                     clip = back.bounds(clip);
