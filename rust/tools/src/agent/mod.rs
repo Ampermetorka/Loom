@@ -201,6 +201,14 @@ impl Findings for Checked {
     }
 }
 
+fn compiler_issue(e: &CompileError) -> Record {
+    let mut issue = Record::empty();
+    issue.set("message", Value::string(&e.message));
+    issue.set("line", Value::Int(e.line as i64));
+    issue.set("column", Value::Int(e.column as i64));
+    issue
+}
+
 fn warning(w: &CompileError, file: &str) -> Value {
     let mut issue = Record::empty();
     issue.set("file", Value::string(w.file.as_deref().unwrap_or(file)));
@@ -381,10 +389,7 @@ impl Host {
                 }
             }
             Err(e) => {
-                let mut issue = Record::empty();
-                issue.set("message", Value::string(&e.message));
-                issue.set("line", Value::Int(e.line as i64));
-                issue.set("column", Value::Int(e.column as i64));
+                let mut issue = compiler_issue(&e);
                 if e.line > 0
                     && let Some(line) = source.split('\n').nth(e.line as usize - 1)
                 {
@@ -484,8 +489,37 @@ impl Host {
             .ok_or_else(|| format!("unknown screen {id}; see loom_list_screens"))
     }
 
-    fn inspect(&self, name: &str, args: &Value) -> Result<Value> {
+    fn inspect(mut self, name: &str, args: &Value) -> Result<Value> {
         let file = self.file(args)?;
+        if name == "loom_budget" {
+            let measured = budget::measure(file, &self.config.env, "default")?;
+            return Ok(Value::Record(measured.0));
+        }
+        let file = file.to_owned();
+        let selector = (name == "loom_query")
+            .then(|| required(args, "selector"))
+            .transpose()?;
+        let (element, question) = if name == "loom_why" {
+            (
+                Some(required(args, "element")?),
+                Some(required(args, "question")?),
+            )
+        } else {
+            (args.string("element"), None)
+        };
+        let components = self.combined_prelude();
+        let errors = |error| {
+            let errors = Value::list(vec![Value::Record(compiler_issue(&error))]);
+            Ok(object([("errors", errors)]))
+        };
+        if let Some(source) = &components {
+            let prelude = match Prelude::parse(source) {
+                Ok(prelude) => prelude,
+                Err(error) => return errors(error),
+            };
+            self.config.env.prelude = Some(prelude);
+            self.config.env.trust = Trust::User;
+        }
         let env = &self.config.env;
         let width = match args.field("width") {
             Value::Int(n) => Some(*n as f64),
@@ -494,20 +528,16 @@ impl Host {
         }
         .map(|n| n.round().clamp(1., 4096.));
         let tokens = args.integer("tokens");
-        if name == "loom_budget" {
-            return Ok(Value::Record(budget::measure(file, env, "default")?.0));
-        }
-        if name == "loom_query" {
-            let selector = required(args, "selector")?;
-            return drive::query_tool(file, env, selector, tokens, width).map(Value::Record);
-        }
-        let (element, question) = if name == "loom_why" {
-            (Some(required(args, "element")?), Some(required(args, "question")?))
+        let result = if let Some(selector) = selector {
+            drive::inspect_query(&file, env, selector, tokens, width).map(Value::Record)
         } else {
-            (args.string("element"), None)
+            let query = drive::Query::new(element, question, tokens.unwrap_or(drive::TOKENS));
+            drive::inspect_tree(&file, env, query, width).map(|rows| object([("elements", rows)]))
         };
-        let query = drive::Query::new(element, question, tokens.unwrap_or(drive::TOKENS));
-        Ok(object([("elements", drive::tree_tool(file, env, query, width)?)]))
+        match result {
+            Err(drive::InspectionError::Compile(error)) if components.is_some() => errors(error),
+            other => other.map_err(String::from),
+        }
     }
 
     fn number(args: &Value, key: &str) -> Result<Option<f64>> {

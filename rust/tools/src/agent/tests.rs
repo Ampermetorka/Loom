@@ -890,6 +890,56 @@ fn inspection_tools_answer_like_the_commands() {
 }
 
 #[test]
+fn inspection_tools_follow_the_user_component_into_the_host_prelude() {
+    let repo = Repo::new("inspect-components");
+    let path = repo.0.join("overrides/components.loom");
+    let library = "component Offer(label) { PriceTag(label: label) }";
+    fs::write(&path, library).unwrap();
+    fs::write(
+        repo.0.join("overrides/shop.empty.loom"),
+        r#"Offer(label: "Tea")"#,
+    )
+    .unwrap();
+    let tree = repo.tool("tree", r#"{"screen":"shop.empty"}"#);
+    let row = &tree.field("elements").as_list().unwrap()[0];
+    assert_eq!(row.string("text"), Some("Tea"));
+    let query = repo.tool("query", r#"{"screen":"shop.empty","selector":"kind=text"}"#);
+    assert_eq!(query.integer("count"), Some(1));
+    let why = repo.tool(
+        "why",
+        r#"{"screen":"shop.empty","element":"@0","question":"position"}"#,
+    );
+    assert!(why.field("elements").as_list().unwrap()[0].contains("why"));
+    assert_eq!(fs::read_to_string(path).unwrap(), library);
+}
+
+#[test]
+fn inspection_reports_invalid_components_after_checking_arguments() {
+    let repo = Repo::new("inspect-broken");
+    fs::write(
+        repo.0.join("overrides/components.loom"),
+        "component Broken() {",
+    )
+    .unwrap();
+    let missing = repo.tool("query", r#"{"screen":"shop.empty"}"#);
+    assert_eq!(missing.string("error"), Some("missing selector"));
+    let tree = repo.tool("tree", r#"{"screen":"shop.empty"}"#);
+    let issue = &tree.field("errors").as_list().unwrap()[0];
+    assert!(issue.string("message").unwrap().contains("never closed"));
+    assert!(!issue.contains("text"));
+
+    fs::write(
+        repo.0.join("overrides/components.loom"),
+        "component Broken() { MissingView() }",
+    )
+    .unwrap();
+    fs::write(repo.0.join("overrides/shop.empty.loom"), "Broken()").unwrap();
+    let query = repo.tool("query", r#"{"screen":"shop.empty","selector":"kind=text"}"#);
+    let issue = &query.field("errors").as_list().unwrap()[0];
+    assert_eq!(issue.string("message"), Some("unknown view MissingView"));
+}
+
+#[test]
 fn inspection_tools_check_their_arguments() {
     let repo = Repo::new("inspect-args");
     for (name, args, error) in [
