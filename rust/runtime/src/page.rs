@@ -768,7 +768,9 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn spoken_nodes(&mut self, host: &impl AccessHost) -> Result<Vec<AccessNode>> {
-        self.access_rows(host, false)
+        let mut rows = self.access_rows(host, false)?;
+        access::label_controls(&mut rows);
+        Ok(rows)
     }
 
     pub fn told(&mut self, host: &impl AccessHost, area: crate::model::Frame) -> Result<Option<Vec<access::Told>>> {
