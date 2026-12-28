@@ -2425,7 +2425,8 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             )
         };
         let surface = [200, 100, 0, 1, 1, 0, 1, 1].map(Input::Int);
-        for id in [open(&source(".onChange { time = newValue }")), hosted(&source(".onChange { }"))] {
+        let through_session = hosted(&source(".onChange { }"));
+        for id in [open(&source(".onChange { time = newValue }")), hosted(&source(".onChange { }")), through_session] {
             let send = |event: &[Input<'_>]| {
                 let packet = [Input::List(&surface), Input::List(&[]), Input::List(&[Input::Int(0); 3]), Input::List(&[Input::List(event)])];
                 let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
@@ -2440,7 +2441,17 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             let mut packet = frame::Writer(b"LPI1\x06\x04\0\0\0".to_vec());
             let time = Input::Record(&[("hours", Input::Int(2)), ("minutes", Input::Int(5))]);
             let set = [Input::List(&[Input::Int(0), Input::Int(0), time])];
-            for part in [Input::List(&surface), Input::List(&[]), Input::List(&set), Input::List(&[])] {
+            let edits = if id == through_session {
+                let handle = find::<PageHandle>(id).unwrap();
+                let mut guard = handle.lock().unwrap();
+                let page = &mut guard.as_mut().unwrap().page;
+                let event = loom_runtime::session::Event::Set(loom_runtime::model::SlotId(0), time);
+                page.with_session(|s| s.step(&[event])).unwrap();
+                &[][..]
+            } else {
+                &set[..]
+            };
+            for part in [Input::List(&surface), Input::List(&[]), Input::List(edits), Input::List(&[])] {
                 library::input(&mut packet, part).unwrap();
             }
             assert_eq!(crate::page::step(id, Some(&packet.0), Output::Advance).state, crate::DONE);

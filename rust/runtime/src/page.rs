@@ -589,8 +589,8 @@ impl<'doc> Page<'doc> {
             return Err(Error::PageFault);
         }
         let before = self.session.revision();
-        let hovers = self.interaction.as_mut().filter(|state| state.controls.keeps_hover());
-        let held = hovers.map(|state| (state.controls.capture(&mut self.session), state));
+        let active = self.interaction.as_mut().filter(|state| state.controls.keeps_hover() || state.controls.focus.is_some());
+        let held = active.map(|state| (state.controls.capture(&mut self.session), state));
         let answer = catch_unwind(AssertUnwindSafe(|| run(&mut self.session)));
         if self.session.revision() != before {
             self.host_changed = true;
