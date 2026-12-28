@@ -98,6 +98,7 @@ extension Screen {
             endScrollRoute(.cancelled)
             scrollRouter.reset()
             titleWheel = TitleWheel()
+            endRustWheel(16)
             painter.swipes.lift(cancelled: true)
         }
         painter.presses.track(inside: false, at: clock.now)

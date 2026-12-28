@@ -67,6 +67,8 @@ loom_page_input takes one LPI1 packet per native input event. Its fields are [su
 | Double tap | 8, x, y, clickCount |
 | The page closes: a step picked last is reported at once | 11 |
 
+A host whose wheel events have no phases sends one precise wheel event with phase ended and no distance when the fingers lift. The next event can then take another direction at once.
+
 A focused token field answers left, right, backspace and return itself while its caret stands before the text: it chooses and removes tokens and marks the key as consumed. Send these keys without modifiers only. Presses on its tokens need the width of their titles, which hosts of this packet do not give yet.
 
 Optional points are [x, y] or null. LPU1 is followed by a byte indicating an explicit Consumed change, then a counted list of (u8 kind, u32 instance) changes for focus, pressed appearance, hover color and hover content (0 through 3). The absent instance is u32::MAX. Pressed appearance names the view that is held. The page shrinks and dims it by itself, so a host draws nothing for it. The comparison host can receive one LPT1 selection record here. Any remaining bytes after the changes and optional selection are the LPF1 for this event, with its effects. Read each effect once. A purely visual control change can occur without a new LPF1.

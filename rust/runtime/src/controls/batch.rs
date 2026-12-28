@@ -556,6 +556,7 @@ pub struct Controls {
     title_wheel: super::segments_wheel::TitleWheel,
     wheel_lifted: bool,
     pub(super) wheel_pulled: bool,
+    wheel_phased: bool,
     view_swipe: Option<(u32, f64)>,
     row_swipe: Option<super::reveal::Gesture>,
     pub(super) open_rows: Vec<(crate::identity::InstanceId, [super::swipe::Resume; 2])>,
@@ -1338,6 +1339,11 @@ impl Controls {
                     inverted,
                 } => {
                     self.scroll_point = point;
+                    let phased = phase != Phase::None || momentum != Phase::None;
+                    let lifts = !std::mem::replace(&mut self.wheel_phased, phased)
+                        && precise
+                        && phase == Phase::Ended
+                        && (dx, dy) == (0., 0.);
                     if precise {
                         self.wheel_roll = None;
                     }
@@ -1373,6 +1379,9 @@ impl Controls {
                                 self.wheel_router.reset();
                                 self.wheel_owner = None;
                                 self.wheel_field = None;
+                            } else if lifts {
+                                self.lift_wheel(scene, point, input.time);
+                                self.release_edge(scene, input.time);
                             } else {
                                 if let Some(field) = field {
                                     let lines = if precise { 1. } else { WHEEL_LINE };
@@ -1732,16 +1741,30 @@ impl Controls {
             wheel.route(event, find, scroll)
         };
         self.title_wheel = wheel;
-        if let Some((id, distance)) = scrolled
-            && let Some(at) = scene.targets.iter().position(|t| t.identity == id)
-        {
-            let unit = if precise { 1. } else { WHEEL_LINE };
-            self.changes.push(Change::TouchTitles {
-                instance: at as u32,
-                touch: Touch::Scroll(distance * unit),
-            });
+        if let Some((id, distance)) = scrolled {
+            self.scroll_titles(scene, id, distance * if precise { 1. } else { WHEEL_LINE });
         }
         left
+    }
+
+    fn scroll_titles(&mut self, scene: &Scene<'_>, id: crate::identity::InstanceId, distance: f64) {
+        if let Some(at) = scene.targets.iter().position(|t| t.identity == id) {
+            self.changes.push(Change::TouchTitles {
+                instance: at as u32,
+                touch: Touch::Scroll(distance),
+            });
+        }
+    }
+
+    fn lift_wheel(&mut self, scene: &mut Scene<'_>, point: Point, time: f64) {
+        let mut scrolled = None;
+        let left = self.title_wheel.finish(|id, distance| scrolled = Some((id, distance)));
+        if let Some((id, distance)) = scrolled {
+            self.scroll_titles(scene, id, distance);
+        }
+        if let Some(delta) = left {
+            self.wheel_containers(scene, point, delta, true, true, time);
+        }
     }
 
     fn cancel_tracking(&mut self, scene: &mut Scene<'_>) {
@@ -2027,14 +2050,17 @@ impl Controls {
         }
     }
 
-    pub(crate) fn swipe_hit(&mut self, scene: &Scene<'_>, point: Point, row: bool) -> Option<Hit> {
+    pub(crate) fn swipe_hit(&mut self, scene: &Scene<'_>, point: Point, row: bool, titles: bool) -> Option<Hit> {
         if !row {
             return self.hit(scene, point, |_, t| t.on_swipe.is_some() && !t.control.disabled);
         }
         let root = scene.targets.get(scene.root as usize)?;
         if !root.has_reveal_rows { return None; }
-        let accepts_drag = root.has_reveal_drags && self.hit(scene, point, |_, t| {
+        let accepts_drag = root.has_reveal_drags && self.hit(scene, point, |id, t| {
             t.scroll.is_some_and(|s| s.horizontal && s.furthest > 1.) && !t.scroll_policy.pager
+                || titles
+                    && t.control.kind == Kind::Segments
+                    && ChoiceInput::find(scene.choices, id).is_some_and(|c| c.overflow() > 0.)
         }).is_none();
         scene.reveal_hit(&mut self.walk, point, accepts_drag)
     }
@@ -2055,7 +2081,7 @@ impl Controls {
         {
             return false;
         }
-        if let Some(hit) = self.swipe_hit(scene, point, true) {
+        if let Some(hit) = self.swipe_hit(scene, point, true, true) {
             let t = &scene.targets[hit.instance as usize];
             let turned = if inverted { dx } else { -dx };
             let leading = (turned > 0.) != t.rtl;
@@ -2097,7 +2123,7 @@ impl Controls {
                 self.passed_row = Some(start);
             }
         }
-        let Some(hit) = self.swipe_hit(scene, point, false) else {
+        let Some(hit) = self.swipe_hit(scene, point, false, true) else {
             return false;
         };
         self.view_swipe = Some((hit.instance, dx));

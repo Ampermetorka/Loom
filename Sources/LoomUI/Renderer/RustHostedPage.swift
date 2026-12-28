@@ -332,7 +332,7 @@ extension Screen {
         stride(from: 0, to: 64, by: 8).map { UInt8(truncatingIfNeeded: bits >> $0) }
     }
 
-    func wheelRustPage(_ handle: UInt64, _ size: CGSize, scale: Double, at p: CGPoint, dx: Double, dy: Double, precise: Bool) -> (consumed: Bool, moved: Bool) {
+    func wheelRustPage(_ handle: UInt64, _ size: CGSize, scale: Double, at p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: Int) -> (consumed: Bool, moved: Bool) {
         var rolls: [UInt8] = [6, 2, 0, 0, 0]
         rolls += Self.rustNumber(9)
         rolls.append(Self.rustWheelRolls ? 2 : 1)
@@ -340,10 +340,10 @@ extension Screen {
         wheel += Self.rustNumber(3)
         let line = precise ? 1 : Self.wheelLineHeight
         for n in [Double(p.x), Double(p.y), dx / line, dy / line] { wheel += Self.rustNumber(n) }
-        wheel += Self.rustNumber(0) + Self.rustNumber(0)
+        wheel += Self.rustNumber(phase) + Self.rustNumber(0)
         wheel.append(precise ? 2 : 1)
         wheel += Self.rustNumber(Int(scrollModifiers))
-        wheel.append(1)
+        wheel.append(painter.swipes.isInverted() ? 2 : 1)
         return inputRustPage(handle, size, scale: scale, at: p, events: [rolls, wheel])
     }
 

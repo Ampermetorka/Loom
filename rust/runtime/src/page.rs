@@ -1208,7 +1208,7 @@ impl<'doc> Page<'doc> {
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = state.view.scene().ok_or(Error::PageFault)?;
-        Ok(state.controls.swipe_hit(&scene, point, row).map(|hit| hit.instance))
+        Ok(state.controls.swipe_hit(&scene, point, row, false).map(|hit| hit.instance))
     }
 
     pub fn wheel_handler(&mut self, point: Point) -> Result<Option<u32>> {
