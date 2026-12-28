@@ -99,6 +99,16 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testHostedKeyFieldsKeepTheirResponderAndInkWhenThePageResizes() throws {
+        try withTrialLog { _ in
+            let (view, window) = try makeHostedView(Self.fixture("rust-hosted-key-fields"), state: [:], size: CGSize(width: 300, height: 100))
+            let code = try XCTUnwrap(view.rustPage?.inputField(id: "code")?.renderObject as? CodeFieldLayer)
+            code.focus(2); view.theme = .dark; window.setContentSize(CGSize(width: 380, height: 100)); view.updateNow(); flush(view)
+            XCTAssertTrue(code.isFocused); XCTAssertEqual(code.focusedCell, 2); XCTAssertNotNil(code.inkPlace)
+            XCTAssertNotNil((view.rustPage?.inputField(id: "time")?.renderObject as? TimePickerLayer)?.inkPlace)
+            XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(view.renderPasses, 0)
+        }
+    }
     func testGlassDoesNotRequestSwiftDrawing() throws {
         try withTrialLog { url in
             let (view, _) = try makeHostedView(Self.fixture("rust-page-glass"), state: [:], size: CGSize(width: 240, height: 64))

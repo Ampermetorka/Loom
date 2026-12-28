@@ -753,9 +753,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let old = drawn[id], matches = old.map { $0.theme == theme && $0.scale == view.renderer.scale && $0.request.elementsEqual(raw[..<count]) } ?? false
         let cached = matches && old?.size == frame.size ? old?.layer : nil
         func host(_ e: Element, _ layer: FieldLayer) -> FieldLayer {
-            if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = layer }
-            else if e.renderObject == nil, !view.isAttached(e) { e.renderObject = layer }
-            if e.kind == .searchField || e.kind == .tokenField { placedFields.setObject(layer, forKey: e) }
+            if (e.kind == .codeField || e.kind == .timePicker) && e.renderObject == nil { layer.addSublayer(view.renderer.attachLayer(e)) }
+            if let ink = e.renderObject as? LoomInkedField, ink !== layer {
+                if ink.inkPlace !== layer { ink.inkPlace = layer }
+                if ink.superlayer === layer { ink.frame = layer.bounds; ink.contentsScale = view.renderer.scale; ink.configure(e, theme: view.renderer.theme) }
+            } else if e.renderObject == nil, !view.isAttached(e) { e.renderObject = layer }
+            if e.kind.isInkedField && e.kind != .textField { placedFields.setObject(layer, forKey: e) }
             layer.owner = e; fieldLayers[ObjectIdentifier(e)] = layer; inputsChanged = true
             drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: view.renderer.scale, elements: [e], renderer: view.renderer, layer: layer)
             return layer
@@ -863,7 +866,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             drawn[id] = Drawn(request: bytes, size: frame.size, theme: theme, scale: old.scale, elements: [made.element] + made.ancestors, renderer: old.renderer, layer: old.layer); return old.layer
         }
         let layer = CALayer()
-        if [.codeField, .timePicker, .scene3D].contains(made.element.kind) { fieldPlaces.add(layer); return layer }
+        if made.element.kind == .scene3D { fieldPlaces.add(layer); return layer }
         if view.nativeKinds.contains(made.element.kind), view.renderer.hostedLayers?(made.element) == nil {
             if made.element.kind.isInkedField { fieldPlaces.add(layer) }; return layer
         }
@@ -1898,7 +1901,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if let image = old.elements.first?.renderObject as? ImageLayer, !old.renderer.isPiece { image.endRequest(); image.postponed = nil; return }
         if let layer = old.layer as? FieldLayer, let e = layer.owner, layer.hosted == nil {
             let key = ObjectIdentifier(e)
-            if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = nil }
+            if let ink = e.renderObject as? LoomInkedField, ink !== layer {
+                ink.inkPlace = nil
+                if ink.superlayer === layer { view.renderer.detachNode(e) }
+            }
             else if e.renderObject === layer { e.renderObject = nil }
             fieldLayers[key] = nil; view.renderer.controls[key] = nil; layer.owner = nil; inputsChanged = true
             return
@@ -2666,8 +2672,8 @@ private struct Hosted { weak var host: LoomPresentationHost?; let origin: CGPoin
 extension LoomPresentationHost { fileprivate var shownBySwift: [CALayer] { (layer?.sublayers ?? []).filter { $0 === loadedForeground || ($0 as? LoomLayer)?.owner != nil } } }
 extension CALayer { fileprivate var opacityInSwift: Float { Float((self as? LoomLayer)?.owner?.style.opacity ?? 1) } }
 extension NodeKind {
-    static let pageEditors: Set<NodeKind> = [.textField, .searchField, .tokenField]
-    var isInkedField: Bool { Self.pageEditors.contains(self) || self == .codeField || self == .timePicker }
+    static let pageEditors: Set<NodeKind> = [.textField, .searchField, .tokenField, .codeField, .timePicker]
+    var isInkedField: Bool { Self.pageEditors.contains(self) }
     var hasPressLayer: Bool { [.toggle, .slider, .stepSlider, .segments, .chart, .chartPreview, .chartLegend, .pieChart, .colorPicker].contains(self) }
 }
 

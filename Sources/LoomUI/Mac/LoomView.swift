@@ -5366,7 +5366,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func uncoveredControl(_ kind: NodeKind, at p: CGPoint) -> Element? {
         var cover = LoomNativeCover(in: runtime.document) { [renderer] in renderer.raised[ObjectIdentifier($0)] != nil }
-        return hit(runtime.root, p) { !cover.hides($0) && $0.kind == kind }?.0
+        return hit(runtime.root, p) { !cover.hides($0) && $0.kind == kind }.map { rustPage?.hostedInput(for: $0.0) ?? $0.0 }
     }
 
     private func colorPicker(at p: CGPoint) -> ColorPickerLayer? {

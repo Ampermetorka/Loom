@@ -638,35 +638,46 @@ final class Renderer {
         return all[id]?.count ?? 0
     }
 
+    func attachLayer(_ e: Element) -> LoomLayer {
+        let l = dequeue(layerClass(e))
+        if l is SegmentsLayer { segmentsCount += 1 } else if l is ColorPickerLayer { colorPickersCount += 1 } else if l is TimePickerLayer { timePickersCount += 1 } else if l is CodeFieldLayer { codeFieldsCount += 1 } else if l is KeyEntryLayer { keyEntriesCount += 1 }
+        l.owner = e; e.renderObject = l
+        liveLayers += 1
+        return l
+    }
+
     private func dequeue(_ type: LoomLayer.Type) -> LoomLayer {
         let id = ObjectIdentifier(type)
-        if !pool.isEmpty, let l = takePooled(id) {
+        let l: LoomLayer
+        if !pool.isEmpty, let pooled = takePooled(id) {
+            l = pooled
             reuseStamp = reuseStamp < 1_000_000 ? reuseStamp + 1 : 1
             l.minificationFilterBias = reuseStamp
             if l.contentsScale != scale { l.contentsScale = scale }
             if l.rasterSpace !== space { l.rasterSpace = space }
-            switch id {
-            case ObjectIdentifier(PieChartLayer.self):
-                let pie = l as! PieChartLayer
-                pieCharts.add(pie)
-                pie.particlesFrozen = dustFrozen
-            case ObjectIdentifier(ChartLayer.self):
-                let chart = l as! ChartLayer
-                chart.frameDriver = frameDriver
-                charts.add(chart)
-            case ObjectIdentifier(ChartPreviewLayer.self):
-                let preview = l as! ChartPreviewLayer
-                chartPreviews.add(preview)
-            case ObjectIdentifier(FireTimerLayer.self):
-                adopt(l as! FireTimerLayer)
-            case ObjectIdentifier(GlassWaveLayer.self):
-                (l as? GlassWaveLayer).map(adopt)
-            default:
-                break
-            }
-            if collectsCreated { createdSincePause.append(l) }
-            return l
+        } else {
+            l = newLayer(id)
         }
+        switch id {
+        case ObjectIdentifier(PieChartLayer.self):
+            let pie = l as! PieChartLayer
+            pieCharts.add(pie)
+            pie.particlesFrozen = dustFrozen
+        case ObjectIdentifier(ChartLayer.self):
+            let chart = l as! ChartLayer
+            chart.frameDriver = frameDriver
+            charts.add(chart)
+        case ObjectIdentifier(ChartPreviewLayer.self): chartPreviews.add(l as! ChartPreviewLayer)
+        case ObjectIdentifier(FireTimerLayer.self): adopt(l as! FireTimerLayer)
+        case ObjectIdentifier(GlassWaveLayer.self): (l as? GlassWaveLayer).map(adopt)
+        default: break
+        }
+        if collectsCreated { createdSincePause.append(l) }
+        return l
+    }
+
+    private func newLayer(_ id: ObjectIdentifier) -> LoomLayer {
+        func input(_ field: LoomKeyFieldLayer) -> LoomLayer { field.view = hostView as? LoomView; return field }
         createdLayers += 1
         let l: LoomLayer
         switch id {
@@ -686,29 +697,16 @@ final class Renderer {
         case ObjectIdentifier(RadialProgressLayer.self): l = RadialProgressLayer(); revivableLayers.add(l)
         case ObjectIdentifier(InfiniteProgressLayer.self): l = InfiniteProgressLayer(); revivableLayers.add(l)
         case ObjectIdentifier(VoiceBlobLayer.self): l = VoiceBlobLayer()
-        case ObjectIdentifier(GlassWaveLayer.self):
-            let wave = GlassWaveLayer()
-            adopt(wave)
-            l = wave
-        case ObjectIdentifier(FireTimerLayer.self):
-            let timer = FireTimerLayer()
-            adopt(timer)
-            l = timer
-        case ObjectIdentifier(PieChartLayer.self):
-            let pie = PieChartLayer()
-            pieCharts.add(pie)
-            pie.particlesFrozen = dustFrozen
-            l = pie
+        case ObjectIdentifier(GlassWaveLayer.self): l = GlassWaveLayer()
+        case ObjectIdentifier(FireTimerLayer.self): l = FireTimerLayer()
+        case ObjectIdentifier(PieChartLayer.self): l = PieChartLayer()
         case ObjectIdentifier(ChartLayer.self):
             let chart = ChartLayer()
             chart.chartRenderer = self
-            chart.frameDriver = frameDriver
-            charts.add(chart)
             l = chart
         case ObjectIdentifier(ChartPreviewLayer.self):
             let preview = ChartPreviewLayer()
             preview.chartRenderer = self
-            chartPreviews.add(preview)
             l = preview
         case ObjectIdentifier(ChartLegendLayer.self): l = ChartLegendLayer()
         case ObjectIdentifier(ScrollLayer.self):
@@ -717,25 +715,15 @@ final class Renderer {
             l = scroll
         case ObjectIdentifier(SegmentsLayer.self): l = SegmentsLayer()
         case ObjectIdentifier(ColorPickerLayer.self): l = ColorPickerLayer()
-        case ObjectIdentifier(TimePickerLayer.self):
-            let picker = TimePickerLayer()
-            picker.view = hostView as? LoomView
-            l = picker
-        case ObjectIdentifier(CodeFieldLayer.self):
-            let field = CodeFieldLayer()
-            field.view = hostView as? LoomView
-            l = field
-        case ObjectIdentifier(KeyEntryLayer.self):
-            let entry = KeyEntryLayer()
-            entry.view = hostView as? LoomView
-            l = entry
+        case ObjectIdentifier(TimePickerLayer.self): l = input(TimePickerLayer())
+        case ObjectIdentifier(CodeFieldLayer.self): l = input(CodeFieldLayer())
+        case ObjectIdentifier(KeyEntryLayer.self): l = input(KeyEntryLayer())
         case ObjectIdentifier(FieldLayer.self): l = FieldLayer()
         default: l = LoomLayer()
         }
         l.contentsScale = scale
         l.rasterSpace = space
         l.followHub = followHub
-        if collectsCreated { createdSincePause.append(l) }
         return l
     }
 
@@ -1006,7 +994,7 @@ final class Renderer {
         for child in e.children { rescale(child) }
     }
 
-    private func detachNode(_ e: Element) {
+    func detachNode(_ e: Element) {
         detaches &+= 1
         restingRows.forget(e)
         if e.kind == .scroll { setScroll(ObjectIdentifier(e), nil) }
@@ -2487,11 +2475,7 @@ final class Renderer {
                         promotedFrom = CGPoint(x: cl.frame.minX - c.frame.minX, y: cl.frame.minY - c.frame.minY)
                     }
                 }
-                let l = dequeue(layerClass(e))
-                if l is SegmentsLayer { segmentsCount += 1 } else if l is ColorPickerLayer { colorPickersCount += 1 } else if l is TimePickerLayer { timePickersCount += 1 } else if l is CodeFieldLayer { codeFieldsCount += 1 } else if l is KeyEntryLayer { keyEntriesCount += 1 }
-                l.owner = e
-                e.renderObject = l
-                liveLayers += 1
+                let l = attachLayer(e)
                 layer = l
                 if let painted {
                     attach(l, e, to: host)

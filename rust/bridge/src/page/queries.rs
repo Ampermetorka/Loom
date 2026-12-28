@@ -2,7 +2,7 @@ use super::{PageHandle, find, frame::Writer, host, number};
 use loom_runtime::{controls::Point, layout::tree::Kind, session::Input};
 
 fn hosted_editor(kind: u8) -> bool {
-    matches!(Kind::from_code(kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField))
+    matches!(Kind::from_code(kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField | Kind::TimePicker | Kind::CodeField))
 }
 
 pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
@@ -751,12 +751,14 @@ mod tests {
     use crate::page::motion_tests::test_page;
 
     #[test]
-    fn token_fields_share_the_hosted_editor_order_and_locals() {
+    fn token_time_and_code_fields_share_the_hosted_editor_order_and_locals() {
         let id = test_page(r#"state q = ""
 VStack {
     SearchField("Search", text: $q)
     for label in ["A", "B"] key label { TokenField(label, text: $q, tokens: []).frame(width: 180) }
     TextField("Plain", text: $q)
+    TimePicker(time: ["hours": 12, "minutes": 5, "seconds": nil])
+    CodeField(count: 5).secretField("auth")
 }"#);
         let handle = find::<PageHandle>(id).unwrap();
         let mut order = Vec::new();
@@ -765,7 +767,7 @@ VStack {
             let guard = handle.lock().unwrap();
             let session = guard.as_ref().unwrap().page.snapshot().unwrap().session;
             for (index, item) in session.instances().iter().enumerate() {
-                if matches!(Kind::from_code(item.kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField)) {
+                if matches!(Kind::from_code(item.kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField | Kind::TimePicker | Kind::CodeField)) {
                     order.extend_from_slice(&item.identity.0.to_le_bytes());
                 }
                 if item.kind == Kind::TokenField as u8 {
