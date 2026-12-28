@@ -1921,6 +1921,19 @@ impl Drop for Capturing {
     }
 }
 
+#[cfg(all(feature = "capture", feature = "desktop"))]
+#[ffi_export]
+pub fn loom_host_stage_frame(width: f32, height: f32, scale: f32, time: f64, frame: extern "C" fn(f32, f32, f32, f64)) {
+    if CAPTURING.get() {
+        return frame(width, height, scale, time);
+    }
+    stage::begin(stage::rect(0., 0., width, height), scale);
+    RUST_PAGE.with_borrow_mut(|pages| pages.frame());
+    frame(width, height, scale, time);
+    let scene = stage::end();
+    let _ = RUST_PAGE.with_borrow_mut(|pages| pages.take()).unwrap_or(scene);
+}
+
 #[cfg(feature = "capture")]
 #[ffi_export]
 pub fn loom_host_capture(

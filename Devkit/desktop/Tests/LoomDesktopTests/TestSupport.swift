@@ -42,7 +42,7 @@ func stageFrames(_ size: CGSize, _ count: Int = 1, step: Double) {
     for _ in 0..<count {
         _ = RunLoop.main.run(mode: .default, before: .distantPast)
         Desktop.ahead += step
-        frame(Float(size.width), Float(size.height), 1, LoomHostClock.now)
+        loom_host_stage_frame(Float(size.width), Float(size.height), 1, LoomHostClock.now, frame)
     }
 }
 

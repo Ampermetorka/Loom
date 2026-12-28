@@ -542,6 +542,7 @@ uint64_t loom_host_page_image_child(void);
 void loom_host_page_image_source(LoomPageImageSource _Nullable source);
 void loom_host_page_media_source(LoomPageImageSource _Nullable source);
 LoomPageImage loom_host_fixture_animation(const char *_Nonnull name, double edge, double seconds);
+void loom_host_stage_frame(float width, float height, float scale, double time, void (*_Nonnull frame)(float width, float height, float scale, double time));
 void loom_host_page_begin(void);
 void loom_host_page_begin_at(double time);
 bool loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background);
