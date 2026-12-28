@@ -813,6 +813,16 @@ pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
     Some(w.0)
 }
 
+pub(crate) fn segment_picture(name: &str) -> Option<Vec<u8>> {
+    let mut w = Writer(Vec::new());
+    w.byte(Kind::Image as u8)?;
+    w.count(1)?;
+    w.put(&29u16.to_le_bytes())?;
+    w.byte(5)?;
+    w.string(name)?;
+    Some(w.0)
+}
+
 pub(super) fn segment_panel(session: &Session<'_>, instance: u32) -> Option<Vec<u8>> {
     let item = session.instances().get(instance as usize)?;
     let props = item.properties.slice(session.properties())?;
