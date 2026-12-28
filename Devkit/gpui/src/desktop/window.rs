@@ -3810,6 +3810,23 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_page_cannot_replace_the_host_frame() {
+        let _guard = media::tests::exclusive();
+        let page = open_page("4c4f4f4d0600020004626c75720101010000000000011100030a0003500b00033c57000800030800000000070000", 1., false);
+        let effects = glass::loom_glass_supported();
+        glass::set_window_effects(false);
+        stage::begin(stage::rect(0., 0., 200., 100.), 1.);
+        loom_host_page_begin();
+        let placed = loom_host_page_place(page, 200., 100., 1., 0., 0., 1., 1., false, 0);
+        stage::end();
+        let pending = RUST_PAGE.with_borrow_mut(|pages| pages.take());
+        glass::set_window_effects(effects);
+        assert!(loom_bridge::loom_bridge_free(page));
+        assert!(!placed);
+        assert!(pending.is_none());
+    }
+
+    #[test]
     fn a_rust_page_is_the_same_picture_wherever_it_is_placed() {
         const CHECK: &str = "4c4f4f4d04000500134d38203230204c3136203238204c3332203132086f726967696e616c072366666666666605726f756e64000000000001110007500005017e00050214000503150003065a0005040a0003500b000350000000000700";
         const CHECK_RING_SPINNER_PLAY: &str = "4c4f4f4d04000700134d38203230204c3136203238204c3332203132086f726967696e616c072366666666666605726f756e64086665746368696e6704706c6179000000000005110007500005017e00050214000503150003065a0005040a0003500b000350001f000500000505760004333333333333d33f120005030a0003500b000350001500020a0003280b000328001f00050000050676000300120005030a0003500b000350000100010100031004000102030400000700";

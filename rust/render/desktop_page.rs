@@ -970,10 +970,10 @@ impl DesktopPage {
             self.last = None;
         }
         self.draw(handle, shown)?;
+        let scene = self.take().ok_or(Error::Resource)?;
         if self.presenter.reads_below {
             return Err(Error::Effect);
         }
-        let scene = self.take().ok_or(Error::Resource)?;
         if self.root.tokens.moving
             || self.children.iter().enumerate().any(|(i, (_, _, page))| {
                 self.active_children & (1 << i) != 0 && page.tokens.moving
