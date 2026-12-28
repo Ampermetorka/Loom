@@ -29,7 +29,7 @@ final class RustHostedPage {
         fileprivate init(_ id: Int, _ page: RustHostedPage) { (self.id, self.page) = (id, page) }
         deinit { page?.drop([id]) }
     }
-    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false, drafts: [Value] = []
+    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false, hasTurned = false, drafts: [Value] = [], found: [Value] = []
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private weak var runtime: LoomRuntime?
     private(set) var takesKeys = false, reason: String?, isMoving = false, deadline = Double.infinity
@@ -300,7 +300,7 @@ final class RustHostedPage {
     private func open(_ runtime: LoomRuntime, _ palette: Palette, _ type: Typesetter, _ surface: Surface) -> Bool {
         (session, reason, self.surface, takesKeys) = (nil, nil, surface, Self.takesKeys(runtime))
         (pins, pinShifts, pinEntriesRead) = ([:], [:], nil)
-        (slides, ghosts, fades, recordsRows, drafts, uncovered) = ([], [:], [], false, [], [:])
+        (slides, ghosts, fades, recordsRows, hasTurned, drafts, found, uncovered) = ([], [:], [], false, false, [], [], [:])
         (usesSwipes, isSwiping, held, swiped) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
         let colors = Value.record(palette.colors.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) })
         marked = nil
@@ -407,6 +407,21 @@ final class RustHostedPage {
         return tick()
     }
 
+    func giveFound(of screen: Screen) -> Bool {
+        let turned = hasTurned
+        hasTurned = false
+        if turned { screen.rowsChanged?() }
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let new = screen.painter.found.values.joined().compactMap { mark -> Value? in
+            guard let e = mark.element, mark.text == e.textRuns, let way = way(to: e, &known) else { return nil }
+            let sides = mark.rects.flatMap { [$0.minX, $0.minY, $0.width, $0.height] }, ink = [mark.ink.r, mark.ink.g, mark.ink.b, mark.ink.a]
+            return .list([.list(way), .list(ink.map { .double($0) }), .list(sides.map { .double($0) })])
+        }
+        guard new != found || turned && !new.isEmpty else { return true }
+        found = new
+        return observe([.string("found"), .list(new)]) != nil && tick()
+    }
+
     func ghost(of row: Element) -> RowGhost? {
         var known: [ObjectIdentifier: [Value]] = [:]
         guard let way = way(to: row, &known), var reader = observe([.string("watchRow"), .list(way)]), let id = reader.integer(8) else { return nil }
@@ -456,6 +471,7 @@ final class RustHostedPage {
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.read(motion: bytes) else { return false }
         if let time, let list = zip(scrolls, motion.scrolls).first(where: { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }) { turned = (list.0.instance, time) }
         rowsChanged = rowsChanged || motion.flags & 16 != 0
+        hasTurned = hasTurned || scrolls.map(\.offset) != motion.scrolls.map(\.offset)
         (isMoving, isSwiping, deadline, scrolls) = (motion.flags & 1 != 0, motion.flags & 8 != 0, motion.deadline, motion.scrolls)
         return true
     }
@@ -515,7 +531,7 @@ extension Screen {
             painter.swipes.playIcons()
         }
         painter.rowMoves.removeSettled(at: time)
-        guard held.startSlides(), held.giveDrafts(of: self) else { return refuse(held.reason ?? "moved rows") }
+        guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self) else { return refuse(held.reason ?? "moved rows") }
         guard held.uncover(type.spoilers) else { return refuse(held.reason ?? "uncovered text") }
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }
         guard held.mark(painter.selection, painter.selectionInk(of:)) else { return refuse(held.reason ?? "marked text") }

@@ -1,5 +1,5 @@
 use super::{PageHandle, find, frame::Writer, host, input::integer, number, row_ways};
-use loom_runtime::{controls::Point, layout::{drafts::{Draft, DraftField}, tree::Kind}, session::Input};
+use loom_runtime::{controls::Point, display::FoundMark, layout::{drafts::{Draft, DraftField}, tree::Kind}, model::Frame, session::Input};
 
 fn hosted_editor(kind: u8) -> bool {
     Kind::from_code(kind).is_some_and(Kind::is_input)
@@ -431,6 +431,16 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                     None => 0,
                 })?;
             }
+        }
+        [Input::Text("found"), Input::List(marks)] => {
+            let marks = marks.iter().map(|&mark| found_mark(mark)).collect::<Option<Vec<_>>>()?;
+            let ways = marks.iter().map(|mark| mark.0).collect::<Vec<_>>();
+            let rows = row_ways::rows(page, &ways)?;
+            let marks = rows.into_iter().zip(marks).filter_map(|(row, (_, color, frames))| {
+                Some(FoundMark { instance: instance(page, row?.0 as i64)?, frames, color })
+            }).collect::<Vec<_>>();
+            page.mark_found(&marks);
+            w.byte(1)?;
         }
         [Input::Text("captureMoves"), slot, field, Input::List(keys)] => {
             live.moves.capture(page, slot, field, keys, &mut w)?;
@@ -1222,6 +1232,13 @@ fn write_lent_target(page: &loom_runtime::page::Page<'_>, at: u32, frame: loom_r
 
 pub(super) fn instance(page: &loom_runtime::page::Page<'_>, identity: i64) -> Option<u32> {
     page.snapshot().ok()?.session.instances().iter().position(|item| item.identity.0 == identity as u64).map(|at| at as u32)
+}
+
+fn found_mark(mark: Input<'_>) -> Option<(Input<'_>, [f64; 4], Vec<Frame>)> {
+    let Input::List(&[way, Input::List(color), Input::List(sides)]) = mark else { return None };
+    let numbers = |list: &[Input<'_>]| list.iter().map(|&side| number(side).filter(|side| side.is_finite())).collect::<Option<Vec<_>>>();
+    let frames = numbers(sides)?.as_chunks().0.iter().map(|&[x, y, width, height]| Frame { x, y, width, height }).collect();
+    Some((way, numbers(color)?.try_into().ok()?, frames))
 }
 
 fn hit_poses(page: &loom_runtime::page::Page<'_>, rest: &[Input<'_>]) -> Option<Vec<(u32, [f64; 9])>> {
