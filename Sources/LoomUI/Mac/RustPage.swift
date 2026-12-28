@@ -2503,6 +2503,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return true
     }
 
+    func motionRow(_ id: String) -> Element? {
+        guard var reply = answer([.string("motionRow"), .string(id)], geometry: true, allowsPending: true, awake: true),
+              let node = reply.integer(4), let frame = reply.rect(), let row = readTarget(&reply, node: Int(node), inspecting: true) else { return nil }
+        row.adoptSlot(frame, under: nil)
+        row.renderObject = BorrowedLayer(row)
+        return row
+    }
     private func readFrame(_ request: [Value], allowsPending: Bool = true, awake: Bool = false) -> CGRect? {
         var reader = answer(request, geometry: true, allowsPending: allowsPending, awake: awake)
         return reader?.rect()

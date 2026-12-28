@@ -1089,6 +1089,15 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let frames = props.iter().rev().find(|p| p.key == host::KEYFRAMES_KEY)?;
             w.value(session.values(), frames.value, 0)?;
         }
+        [Input::Text("motionRow"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let frame = page.inspected_frame(at).ok()?;
+            let session = page.snapshot().ok()?.session;
+            w.u32(session.instances().get(at as usize)?.node.0)?;
+            w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
+            w.count(0)?;
+            host::append_element(session, at, &mut w.0)?;
+        }
         [Input::Text("lentRow"), Input::Text(name), ref scope @ ..] => {
             let at = match scope {
                 [] => page.named_instance(name)?,

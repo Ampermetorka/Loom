@@ -1323,6 +1323,10 @@ final class RustPageChangeTests: XCTestCase {
         func first(_ element: Element) throws -> CALayer { try XCTUnwrap(layers[ObjectIdentifier(element)]?.first) }
         let other = try first(parts[0]), button = try first(parts[1])
         XCTAssertTrue(try first(row) === button)
+        let motion = try XCTUnwrap(list.realizedRows([AnyHashable(11)], id: \.self, key: { $0.base as? Int })[11])
+        XCTAssertTrue(motion.children.isEmpty && motion.locals.isEmpty)
+        XCTAssertEqual(view.rect(of: motion), view.rect(of: row))
+        XCTAssertTrue(view.captureLayers(of: motion)?.first === button)
         XCTAssertFalse(other === button)
         XCTAssertTrue(view.pressScale(parts[1], on: true))
         XCTAssertNil(other.animation(forKey: LoomView.pressScaleKey))

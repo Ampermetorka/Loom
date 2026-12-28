@@ -336,10 +336,10 @@ public extension LoomListHost {
         #endif
         return realizedRowElement(key: key).map(root.rect(of:))
     }
-    func realizedRowElement(key: Int) -> Element? {
+    func realizedRowElement(key: Int, forMotion: Bool = false) -> Element? {
         guard let location = rowLocation(key: key) else { return nil }
         #if os(macOS) && !LOOM_PORTABLE
-        if root.showsRustRows { return root.rowElement(id: location.id, index: location.index) }
+        if root.showsRustRows { return forMotion ? root.rustPage?.motionRow(location.id) : root.rowElement(id: location.id, index: location.index) }
         #endif
         guard let list = root.pageLists.first, let rows = list.lazyRows else { return nil }
         let row = rows.count == location.count && rows.indices.contains(location.index) ? rows[location.index] : list.children.first { root.rowKey(of: $0) == .int(key) }
@@ -361,10 +361,7 @@ public extension LoomListHost {
         }
     }
     func realizedRows<T>(_ items: ArraySlice<T>, id: KeyPath<T, AnyHashable>, key: (T) -> Int?) -> [AnyHashable: Element] {
-        items.reduce(into: [:]) { rows, item in
-            guard let key = key(item) else { return }
-            rows[item[keyPath: id]] = root.showsRustRows ? rowLocation(key: key).flatMap { root.element(id: $0.id) } : realizedRowElement(key: key)
-        }
+        items.reduce(into: [:]) { rows, item in rows[item[keyPath: id]] = key(item).flatMap { realizedRowElement(key: $0, forMotion: true) } }
     }
 }
 
