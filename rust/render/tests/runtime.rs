@@ -4093,10 +4093,54 @@ ScrollView { List(spacing: 0) {
     }
 }
 
-#[test]
-fn a_view_that_leaves_a_header_whose_row_is_scrolled_away_is_gone_at_once() {
+fn check_leaving_from_a_scrolled_list(bytes: &[u8], [before, meanwhile]: [f64; 2], leaving: usize) {
     use loom_render::hosted_exit::{Exits, MediaFrame};
     use loom_runtime::{page::{Page, Scroll, Surface}, session::{Event, Input}};
+    let mut surface = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
+    let mut page = Page::open_bytes(bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    surface.now = 0.5;
+    page.step(&[], &[], surface, &mut Room).unwrap();
+    let instance = page.scroll_instance(None).unwrap();
+    surface.now = 1.;
+    page.step(&[], &[Scroll { instance, distance: before }], surface, &mut Room).unwrap();
+    surface.now = 2.;
+    let shown = page.step(&[], &[], surface, &mut Room).unwrap();
+    let picture = (0..shown.session.instances().len())
+        .find(|&at| shown.layout.element(at).is_some_and(|e| shown.layout.layout.tree.n(e).kind == loom_render::Kind::Media))
+        .unwrap();
+    let (departure, owner_parent) = shown.layout.media_departure(picture).unwrap();
+    assert!(owner_parent.is_some());
+    let mut exits = Exits::default();
+    exits.begin(&shown).unwrap();
+    exits.remember(departure, MediaFrame {
+        element: shown.session.instances()[picture].identity.0,
+        source: "cat".into(),
+        mode: "fill".into(),
+        current: 0xffffffff,
+        width: 20.,
+        height: 10.,
+        picture: None,
+        sinks: false,
+        followers: Vec::new(),
+        owner_parent,
+    }).unwrap();
+    for (now, distance) in [(3., meanwhile), (3.1, 0.)] {
+        surface.now = now;
+        let next = page.step(&[Event::Set(SlotId(0), Input::Bool(false))], &[Scroll { instance, distance }], surface, &mut Room).unwrap();
+        let views = next.display.drawing().map_or(0, |scene| scene.exits.samples.len());
+        assert_eq!(views, leaving, "views, {before} and {meanwhile} at {now}");
+        exits.begin(&next).unwrap();
+        let mut pictures = 0;
+        exits.sample(|_, _| {
+            pictures += 1;
+            Ok::<_, ()>(())
+        }).unwrap();
+        assert_eq!(pictures, leaving, "pictures, {before} and {meanwhile} at {now}");
+    }
+}
+
+#[test]
+fn a_view_that_leaves_a_header_whose_row_is_scrolled_away_is_gone_at_once() {
     let bytes = compiled(r##"
 state shown = true
 ScrollView { List(spacing: 0) {
@@ -4115,46 +4159,28 @@ ScrollView { List(spacing: 0) {
 } }.frame(width: 100, height: 100)
 "##);
     for (before, meanwhile, leaving) in [(0., 0., 1), (19., 0., 1), (20., 0., 0), (50., 0., 0), (0., 20., 0), (50., -50., 1)] {
-        let mut surface = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
-        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
-        surface.now = 0.5;
-        page.step(&[], &[], surface, &mut Room).unwrap();
-        let instance = page.scroll_instance(None).unwrap();
-        surface.now = 1.;
-        page.step(&[], &[Scroll { instance, distance: before }], surface, &mut Room).unwrap();
-        surface.now = 2.;
-        let shown = page.step(&[], &[], surface, &mut Room).unwrap();
-        let picture = (0..shown.session.instances().len())
-            .find(|&at| shown.layout.element(at).is_some_and(|e| shown.layout.layout.tree.n(e).kind == loom_render::Kind::Media))
-            .unwrap();
-        let (departure, owner_parent) = shown.layout.media_departure(picture).unwrap();
-        assert!(owner_parent.is_some());
-        let mut exits = Exits::default();
-        exits.begin(&shown).unwrap();
-        exits.remember(departure, MediaFrame {
-            element: shown.session.instances()[picture].identity.0,
-            source: "cat".into(),
-            mode: "fill".into(),
-            current: 0xffffffff,
-            width: 20.,
-            height: 10.,
-            picture: None,
-            sinks: false,
-            followers: Vec::new(),
-            owner_parent,
-        }).unwrap();
-        for (now, distance) in [(3., meanwhile), (3.1, 0.)] {
-            surface.now = now;
-            let next = page.step(&[Event::Set(SlotId(0), Input::Bool(false))], &[Scroll { instance, distance }], surface, &mut Room).unwrap();
-            assert_eq!(next.display.drawing().unwrap().exits.samples.len(), leaving, "views, {before} and {meanwhile} at {now}");
-            exits.begin(&next).unwrap();
-            let mut pictures = 0;
-            exits.sample(|_, _| {
-                pictures += 1;
-                Ok::<_, ()>(())
-            }).unwrap();
-            assert_eq!(pictures, leaving, "pictures, {before} and {meanwhile} at {now}");
+        check_leaving_from_a_scrolled_list(&bytes, [before, meanwhile], leaving);
+    }
+}
+
+#[test]
+fn a_header_that_is_removed_while_its_row_is_scrolled_away_is_gone_at_once() {
+    let bytes = compiled(r##"
+state shown = true
+ScrollView { List(spacing: 0) {
+    for i in range(shown ? 50 : 49) key (shown ? i : i + 1) {
+        if shown && i == 0 {
+            HStack(spacing: 0) {
+                Media("cat").frame(width: 20, height: 10)
+            }.frame(width: 100, height: 20).background("#003399").sticky().transition("|fade/0.4")
+        } else {
+            Rect().fill("#33cc66").frame(width: 100, height: 20)
         }
+    }
+} }.frame(width: 100, height: 100)
+"##);
+    for (before, meanwhile, leaving) in [(10., 0., 1), (19., 0., 1), (20., 0., 0), (50., 0., 0), (10., 15., 1), (50., -50., 0)] {
+        check_leaving_from_a_scrolled_list(&bytes, [before, meanwhile], leaving);
     }
 }
 

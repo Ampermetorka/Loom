@@ -1065,7 +1065,7 @@ impl PageLayout {
         } else if into.exits.holds_items() {
             into.exits.clear();
         }
-        self.partings.drawn(track_exits, into.exits.is_leaving());
+        self.finish_partings(track_exits, into.exits.is_leaving(), viewport);
         self.movers.updates.end();
         self.movers.naps.close();
         if into.last.commands.capacity() / 4 > into.commands.len().max(256) {
