@@ -84,7 +84,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         Screen.placingRustPage = self
         images.beginFrame()
         defer { Screen.placingRustPage = nil; images.endFrame() }
-        loom_host_page_begin()
+        loom_host_page_begin_at(time)
         guard page.children.allSatisfy({ loom_host_page_child($0, $1) }) else { return decline("invalid hosted page") }
         hostingView?.media(on: page.handle) { id, slot in
             if PictureSlot.generation(slot) != nil { loom_host_page_ready(id) }

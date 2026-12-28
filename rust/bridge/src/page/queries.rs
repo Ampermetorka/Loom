@@ -792,6 +792,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(1)?;
         }
         [Input::Text("editorWheel")] => w.floats(&[page.take_editor_wheel()?])?,
+        [Input::Text("tokenAt"), Input::Text(name), x, y] => {
+            let s = page.snapshot().ok()?;
+            let instance = unique(&s, name, None, reason)?;
+            if loom_runtime::controls::field_capture::protected_ancestor(s.session, instance as usize) { return None; }
+            let point = Point { x: number(x)?, y: number(y)? };
+            let hit = s.layout.token_at(s.session, instance, point).ok()?;
+            w.byte(hit.is_some().into())?;
+            if let Some((token, _)) = hit { w.u64(token.id as u64)?; }
+        }
         [Input::Text("tokenEdit"), way, Input::Text(text)] => {
             let field = row_ways::rows(page, &[way])?.pop()??;
             page.host_token_edit(field, text)?;

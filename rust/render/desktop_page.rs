@@ -459,7 +459,7 @@ impl NativePage {
         } else {
             crate::desktop::window::staged_at()
         };
-        self.tokens.time = time;
+        if strict { self.tokens.time = time; }
         let changed = self.resources.text.revision() != Some(snapshot.into());
         if changed {
             let prepared_before = self.prepared.take();
@@ -563,7 +563,6 @@ impl NativePage {
                             snapshot,
                             layer,
                             &mut request,
-                            output,
                             &mut self.blocks,
                             &mut self.paragraphs,
                             |batch| self.pictures.prepare(batch, snapshot),
@@ -753,6 +752,7 @@ pub(crate) struct DesktopPage {
 pub(crate) struct DesktopPages {
     failure: Option<(u64, u64, Error)>,
     asked: DesktopPage,
+    time: f64,
     attached: std::collections::HashSet<u64>,
     clips: Vec<RoundedRect>,
     pages: Vec<(u64, bool, DesktopPage)>,
@@ -783,6 +783,11 @@ impl DesktopPages {
     }
 
     pub(crate) fn begin(&mut self) {
+        self.begin_at(crate::desktop::window::staged_at());
+    }
+
+    pub(crate) fn begin_at(&mut self, time: f64) {
+        self.time = time;
         self.asked.begin();
         self.attached.clear();
         self.clips.clear();
@@ -834,6 +839,10 @@ impl DesktopPages {
                 return Err(Error::Resource);
             }
         }
+        page.root.tokens.time = self.time;
+        for (_, _, child) in &mut page.children {
+            child.tokens.time = self.time;
+        }
         Ok(page)
     }
 
@@ -867,6 +876,14 @@ impl DesktopPages {
 
     pub(crate) fn plays(&self) -> bool {
         self.last().is_some_and(DesktopPage::plays)
+    }
+
+    pub(crate) fn token(&self, handle: u64, index: usize) -> Option<(u32, loom_render::token_field::PresentedChip, f64)> {
+        let page = &self.pages.iter().find(|p| p.0 == handle)?.2;
+        let (instance, chip) = page.root.resources.token_fields.iter()
+            .flat_map(|(instance, layer)| layer.presented().map(|chip| (*instance, chip)))
+            .nth(index)?;
+        Some((instance, chip, page.token_wake().unwrap_or(f64::INFINITY)))
     }
 
     pub(crate) fn take_media_event(&mut self, handle: u64) -> Option<(u32, loom_render::motion::MediaEvent)> {
@@ -1083,6 +1100,12 @@ impl DesktopPage {
         .ok_or(Error::Resource)?
     }
 
+    fn token_wake(&self) -> Option<f64> {
+        (self.root.tokens.moving || self.children.iter().enumerate().any(|(i, (_, _, page))| {
+            self.active_children & (1 << i) != 0 && page.tokens.moving
+        })).then_some(1. / 60.)
+    }
+
     pub(crate) fn place(
         &mut self,
         handle: u64,
@@ -1116,12 +1139,8 @@ impl DesktopPage {
         if self.presenter.reads_below {
             return Err(Error::Effect);
         }
-        if self.root.tokens.moving
-            || self.children.iter().enumerate().any(|(i, (_, _, page))| {
-                self.active_children & (1 << i) != 0 && page.tokens.moving
-            })
-        {
-            crate::desktop::window::loom_host_wake(1. / 60.);
+        if let Some(delay) = self.token_wake() {
+            crate::desktop::window::loom_host_wake(delay);
         }
         let bounds = super::rect(placing.x, placing.y, surface.width * placing.zoom, surface.height * placing.zoom);
         if self.presenter.clips.is_empty() || by.background & 255 == 0 {

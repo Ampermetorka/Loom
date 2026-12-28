@@ -329,6 +329,10 @@ pub fn loom_host_page_begin() { RUST_PAGE.with_borrow_mut(|page| page.begin()); 
 
 #[cfg(feature = "desktop")]
 #[ffi_export]
+pub fn loom_host_page_begin_at(time: f64) { RUST_PAGE.with_borrow_mut(|page| page.begin_at(time)); }
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
 pub fn loom_host_page_ready(occurrence: u64) {
     RUST_PAGE.with_borrow_mut(|page| page.ready(occurrence))
 }
@@ -381,6 +385,45 @@ fn show_rust_page(
 pub fn loom_host_page_draw(handle:u64, width:f32, height:f32, scale:f32) -> bool {
     let surface = stage::runtime_render::Surface { width, height, scale, effects:glass::loom_glass_supported() };
     show_rust_page(handle, |page| page.draw(handle, surface).map(|()| true))
+}
+
+#[cfg(feature = "desktop")]
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LoomPresentedChip {
+    pub id: i64,
+    pub instance: u32,
+    pub part: u32,
+    pub leaving: bool,
+    pub moving: bool,
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
+    pub opacity: f64,
+    pub shake: f64,
+    pub wake: f64,
+}
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_page_chip(handle: u64, index: u32) -> LoomPresentedChip {
+    let Some((instance, chip, wake)) = RUST_PAGE.with_borrow(|pages| pages.token(handle, index as usize)) else {
+        return LoomPresentedChip::default();
+    };
+    LoomPresentedChip {
+        id: chip.id,
+        instance,
+        part: chip.part,
+        leaving: chip.leaving,
+        moving: chip.moving,
+        x: chip.position[0],
+        y: chip.position[1],
+        scale: chip.scale,
+        opacity: chip.opacity,
+        shake: chip.shake.unwrap_or(f64::NAN),
+        wake,
+    }
 }
 
 #[cfg(feature = "desktop")]

@@ -10,6 +10,38 @@ pub struct Layer {
     pub icon: Option<crate::page_images::ImageAsset>,
 }
 
+pub struct PresentedChip {
+    pub id: i64,
+    pub part: u32,
+    pub leaving: bool,
+    pub moving: bool,
+    pub position: [f64; 2],
+    pub scale: f64,
+    pub opacity: f64,
+    pub shake: Option<f64>,
+}
+
+impl Layer {
+    pub fn presented(&self) -> impl Iterator<Item = PresentedChip> + '_ {
+        let time = self.view.time;
+        let chip = move |item: &Item, leaving| {
+            let (scale, opacity) = item.appearance(time, leaving);
+            PresentedChip {
+                id: item.chip.id,
+                part: item.chip.part,
+                leaving,
+                moving: item.travel.is_some() || item.fade.is_some(),
+                position: item.position(time),
+                scale,
+                opacity,
+                shake: item.shake(time, self.view.reduced),
+            }
+        };
+        self.field.items.iter().map(move |i| chip(i, false))
+            .chain(self.field.leaving.iter().map(move |i| chip(i, true)))
+    }
+}
+
 const SMALL: f64 = 0.6;
 const FADE: f64 = 0.2;
 const SHAKE: f64 = 0.32;
@@ -127,18 +159,20 @@ impl Item {
         (scale, opacity)
     }
 
+    fn shake(self, now: f64, reduced: bool) -> Option<f64> {
+        let elapsed = now - self.shake.filter(|_| self.chip.failed && !reduced)?;
+        (0.0..SHAKE).contains(&elapsed).then(|| {
+            let phase = (elapsed / 0.04) % 2.;
+            3. * (1. - 2. * (phase - 1.).abs())
+        })
+    }
+
     fn draw(self, view: View, leaving: bool) -> Option<Drawing> {
         let chip = self.chip;
         let [mut x, mut y] = self.position(view.time);
         x += view.origin[0];
         y += view.origin[1];
-        if let Some(start) = self.shake.filter(|_| chip.failed && !view.reduced) {
-            let elapsed = view.time - start;
-            if (0.0..SHAKE).contains(&elapsed) {
-                let phase = (elapsed / 0.04) % 2.;
-                x += 3. * (1. - 2. * (phase - 1.).abs());
-            }
-        }
+        x += self.shake(view.time, view.reduced).unwrap_or_default();
         let (scale, opacity) = self.appearance(view.time, leaving);
         let w = chip.frame.width;
         let frame = Frame {
