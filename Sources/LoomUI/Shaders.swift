@@ -1003,10 +1003,7 @@ final class LoomShaderState {
         mirror(owner)
         if fill {
             if owner.bounds.size != drawnSize || owner.contentsScale != drawnScale { needsDraw = true }
-            if needsDraw { draw() }
-            return
-        }
-        if currentSignature() != signature || (needsDraw && texture == nil) {
+        } else if currentSignature() != signature || (needsDraw && texture == nil) {
             needsCapture = true
             LoomShaders.scheduleCaptures()
             return
@@ -1030,7 +1027,15 @@ final class LoomShaderState {
 
     private func currentSignature() -> Int {
         var h = Hasher()
-        hashOwn(into: &h)
+        h.combine(contents.map { ObjectIdentifier($0 as AnyObject) })
+        h.combine(background.map { $0.components ?? [] } ?? [])
+        h.combine(borderWidth)
+        if let owner = owner {
+            h.combine(owner.bounds.width); h.combine(owner.bounds.height)
+            h.combine(owner.cornerRadius)
+            h.combine(owner.masksToBounds)
+            h.combine(owner.contentsScale)
+        }
         LoomShaderState.hash(source, into: &h)
         return h.finalize()
     }
@@ -1059,25 +1064,14 @@ final class LoomShaderState {
         if let metalLayer { LoomShaderState.shape(metalLayer, like: frameLayer) }
     }
 
-    private func hashOwn(into h: inout Hasher) {
-        h.combine(contents.map { ObjectIdentifier($0 as AnyObject) })
-        h.combine(background.map { $0.components ?? [] } ?? [])
-        h.combine(borderWidth)
-        if let owner = owner {
-            h.combine(owner.bounds.width)
-            h.combine(owner.bounds.height)
-            h.combine(owner.cornerRadius)
-            h.combine(owner.masksToBounds)
-            h.combine(owner.contentsScale)
-        }
-    }
-
     private static func hash(_ l: CALayer, into h: inout Hasher) {
         guard let subs = l.sublayers else { h.combine(0); return }
         h.combine(subs.count)
         for s in subs {
             h.combine(ObjectIdentifier(s))
-            h.combine(s.frame.origin.x); h.combine(s.frame.origin.y); h.combine(s.frame.width); h.combine(s.frame.height)
+            let frame = s.frame, origin = s.bounds.origin
+            h.combine(frame.origin.x); h.combine(frame.origin.y); h.combine(frame.width); h.combine(frame.height)
+            h.combine(origin.x); h.combine(origin.y)
             h.combine(s.isHidden)
             h.combine(s.opacity)
             h.combine(s.cornerRadius)
@@ -1102,9 +1096,7 @@ final class LoomShaderState {
 
     static var keepsCaptures = false
     private(set) var lastCapture: CGImage?
-    private(set) var captures = 0
-    private(set) var draws = 0
-    private(set) var refreshes = 0
+    private(set) var captures = 0, draws = 0, refreshes = 0
     private var framesInFlight = 0
 
     private static func pixelSize(_ owner: LoomLayer) -> SIMD2<Int> {
@@ -1116,21 +1108,15 @@ final class LoomShaderState {
         guard needsCapture, let owner = owner else { return }
         let size = LoomShaderState.pixelSize(owner)
         preparedSize = size
-        if software {
-            texture = nil
-            renderer = nil
-            return
-        }
         let scale = owner.contentsScale
         let pw = size.x, ph = size.y
-        let shaders = LoomShaders.shared
-        guard pw > 0, ph > 0, pw <= 8192, ph <= 8192, let queue = shaders.queue else {
+        guard !software, pw > 0, ph > 0, pw <= 8192, ph <= 8192, let queue = LoomShaders.shared.queue else {
             texture = nil
             renderer = nil
             return
         }
         if texture == nil || texture!.width != pw || texture!.height != ph {
-            texture = shaders.makeTexture(width: pw, height: ph, renderTarget: true)
+            texture = LoomShaders.shared.makeTexture(width: pw, height: ph, renderTarget: true)
         }
         let space = displaySpace
         if drawSpace !== space {

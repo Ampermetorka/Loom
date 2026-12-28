@@ -2488,7 +2488,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 if (!display->_inputs) display->_inputs = CFDictionaryCreateMutable(NULL, 8, NULL, &kCFTypeDictionaryValueCallBacks);
                 CALayer *input = getLayer(display->_inputs, identifier) ?: CALayer.layer;
                 input.anchorPoint = CGPointZero;
-                input.bounds = CGRectMake(s->frame[0],s->frame[1],s->frame[2],s->frame[3]);
+                input.bounds = CGRectMake(s->frame[0] + s->inner[0],s->frame[1] + s->inner[1],s->frame[2],s->frame[3]);
                 input.position = CGPointZero;
                 CALayer *source = getLayer(display->_preparedSources, identifier);
                 if (s->kind == LoomMacResourceGlassGroup) {

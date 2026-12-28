@@ -197,6 +197,29 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testScrollingKeepsTheContentsOfBlurredBadges() throws {
+        let (view, _) = try makeHostedView(Self.fixture("rust-redraw"), state: [:], size: CGSize(width: 120, height: 180), images: FakeImageSource())
+        let root = try XCTUnwrap(view.rustPage?.shownContent), scroll = try XCTUnwrap(view.firstScroll())
+        func step(_ y: CGFloat, wait: TimeInterval = 0.016) {
+            scrollAndFlush(view, scroll, to: y)
+            XCTAssertEqual(view.rustPage?.frame(of: "badge1")?.minY, 60 - y)
+            LoomShaders.refresh()
+            RunLoop.main.run(until: Date().addingTimeInterval(wait))
+        }
+        step(12, wait: 0.2)
+        let redraws = RedrawCounter(root), draws = LoomShaders.drawCount
+        for i in 1...60 { step(12 + CGFloat(i % 8) / 2); redraws.sample(root) }
+        XCTAssertEqual(redraws.count, 0)
+        XCTAssertEqual(LoomShaders.drawCount, draws)
+        set("tint", .string("#d08020"), in: view)
+        step(12, wait: 0.2)
+        let recolored = LoomShaders.drawCount
+        XCTAssertGreaterThan(recolored, draws)
+        set("shift", .int(6), in: view)
+        step(12, wait: 0.2)
+        XCTAssertGreaterThan(LoomShaders.drawCount, recolored)
+    }
+
     func testRustScrollDeliversCallbacks() throws {
         let (view, _) = try makeHostedView("state y = 0\non liveScroll(phase, offset, id, time) { y = offset }\nScrollView { List { for i in range(200) key i { Text(\"item\").frame(height: 44) } } }", state: [:], size: CGSize(width: 200, height: 120))
         let scroll = try XCTUnwrap(view.firstScroll())
@@ -1009,10 +1032,12 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     private func inTurn(_ reference: LoomView, _ page: LoomView, _ body: (LoomView) throws -> Void) rethrows { for view in [reference, page] { LoomRustPage.isOn = view === page; try body(view) } }
+    private func makePages(_ source: String, state: [String: Value] = [:], size: CGSize = CGSize(width: 300, height: 240)) throws -> (LoomView, LoomView) {
+        func open(_ rust: Bool) throws -> LoomView { LoomRustPage.isOn = rust; return try makeHostedView(source, state: state, size: size).0 }
+        return try (open(false), open(true))
+    }
     private func comparePages(_ source: String, state: [String: Value] = [:], _ body: (LoomView, LoomView) throws -> Void) throws {
-        let size = CGSize(width: 300, height: 240); LoomRustPage.isOn = false
-        let (reference, _) = try makeHostedView(source, state: state, size: size); LoomRustPage.isOn = true
-        let (page, _) = try makeHostedView(source, state: state, size: size)
+        let (reference, page) = try makePages(source, state: state)
         func stays() { XCTAssertEqual(page.rustPage?.isLive, true); XCTAssertTrue(page.rustDeferredLayout) }
         stays(); try body(reference, page); stays()
         XCTAssertNil(reference.rustPage); XCTAssertEqual(realizedCount(in: page), 0)
@@ -1024,12 +1049,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testAPlacedRowKnowsWhereItsPartsAre() throws {
-        let source = try Self.fixture("rust-placed-row")
-        let size = CGSize(width: 300, height: 240)
-        LoomRustPage.isOn = false
-        let (reference, _) = try makeHostedView(source, state: [:], size: size)
-        LoomRustPage.isOn = true
-        let (page, _) = try makeHostedView(source, state: [:], size: size)
+        let (reference, page) = try makePages(Self.fixture("rust-placed-row"))
         final class List: LoomListHost {
             let root: LoomView
             init(_ root: LoomView) { self.root = root }
@@ -1037,11 +1057,7 @@ final class RustPageChangeTests: XCTestCase {
         }
         let list = List(page)
         for offset in [0, 35, 700] as [CGFloat] {
-            for view in [reference, page] {
-                LoomRustPage.isOn = view === page
-                scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: offset)
-            }
-            LoomRustPage.isOn = true
+            try inTurn(reference, page) { try scrollAndFlush($0, XCTUnwrap($0.firstScroll()), to: offset) }
             for (index, wakes) in (Int(offset / 70) ... Int(offset / 70) + 2).flatMap({ [($0, false), ($0, true)] }) {
                 if wakes { page.wakeSwiftLayout() }
                 let rows = try [reference, page].map { try XCTUnwrap($0 === page ? $0.rowElement(id: "m\(index)", index: index) : $0.element(id: "m\(index)")) }
@@ -2474,9 +2490,7 @@ final class RustPageChangeTests: XCTestCase {
     func testRevealByIdLandsRustOnSameRowAsSwift() throws {
         let source = "state messages = []\nScrollView(anchor: .bottom) { List(spacing: 4) { for m in messages key m.id { VStack { Text(m.body) }.padding(8).fillWidth().id(\"m\\(m.id)\") } } }"
         let messages = Value.list((1 ... 300).map { .record(["id": .int($0), "body": .string("msg \($0) " + String(repeating: "lorem ipsum ", count: 1 + ($0 * 7 % 11)))]) })
-        let size = CGSize(width: 340, height: 360), state = ["messages": messages]
-        LoomRustPage.isOn = false; let (swiftView, _) = try makeHostedView(source, state: state, size: size)
-        LoomRustPage.isOn = true; let (rustView, _) = try makeHostedView(source, state: state, size: size)
+        let (swiftView, rustView) = try makePages(source, state: ["messages": messages], size: CGSize(width: 340, height: 360))
         XCTAssertEqual(rustView.rustPage?.isLive, true)
         for target in [15, 150, 260, 42] {
             let id = "m\(target)"

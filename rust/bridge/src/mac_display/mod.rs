@@ -311,7 +311,16 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
 }
 
 fn snapped(frame: Frame, scale: f64) -> Frame {
-    Grid { backing: scale, factor: 1. }.snapped(frame)
+    let mut placed = Grid { backing: scale, factor: 1. }.snapped(frame);
+    if frame.x < 0. && frame.width > 0. && placed.width != frame.width && (frame.width * scale).fract() == 0. {
+        placed.x += placed.width - frame.width;
+        placed.width = frame.width;
+    }
+    if frame.y < 0. && frame.height > 0. && placed.height != frame.height && (frame.height * scale).fract() == 0. {
+        placed.y += placed.height - frame.height;
+        placed.height = frame.height;
+    }
+    placed
 }
 
 fn wallpaper_axis(
@@ -2613,6 +2622,21 @@ impl Presenter {
                 }
             }
             let style = &mut node.style;
+            if !scene.shaders.is_empty() && matches!(style.kind, 5..=8 | 26 | 27) && node.looped.is_none()
+                && let Some([x, y]) = groups.iter().rev().find_map(|&(_, at, _)| {
+                    let parent = &tree.nodes.get(at)?.1.style;
+                    (parent.kind == 41).then_some([parent.frame[0], parent.frame[1]])
+                })
+            {
+                if style.kind == 6 {
+                    let [a, b, c, d, tx, ty] = style.args;
+                    let (dx, dy) = (x - style.frame[0], y - style.frame[1]);
+                    let local = |v: f64| (v * 1e6).round() / 1e6;
+                    style.args[4] = local(tx + dx * a + dy * c - dx);
+                    style.args[5] = local(ty + dx * b + dy * d - dy);
+                }
+                (style.frame[0], style.frame[1]) = (x, y);
+            }
             if !style
                 .frame
                 .iter()
@@ -3053,6 +3077,22 @@ fn wallpaper_axis_preserves_the_ramp_beyond_the_clip() {
     );
     assert_eq!(wallpaper_axis([0.; 2], [1., 0.], &mut stops), None);
     assert_eq!(wallpaper_axis([10.; 2], [1., 0.], &mut []), None);
+}
+
+#[test]
+fn scrolling_a_whole_pixel_picture_across_zero_keeps_its_size() {
+    for scale in [1., 2.] {
+        for step in 1..=60 {
+            let offset = f64::from(step) / (scale * 2.);
+            let frame = Frame { x: -offset, y: -offset, width: 60., height: 21. };
+            let placed = snapped(frame, scale);
+            assert_eq!([placed.width, placed.height], [60., 21.]);
+            assert_eq!(placed.x + placed.width, ((60. - offset) * scale).round() / scale);
+            if offset < 21. {
+                assert_eq!(placed.y + placed.height, ((21. - offset) * scale).round() / scale);
+            }
+        }
+    }
 }
 
 #[test]
