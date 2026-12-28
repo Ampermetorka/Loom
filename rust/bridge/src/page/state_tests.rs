@@ -471,7 +471,7 @@ impl PointerPage {
     fn with_text(source: &str, hit: u64) -> Self {
         extern "C" fn measure(hit: u64, kind: u32, request: u64, _: usize) {
             let result = match kind {
-                host::TEXT => list(&[int(80), int(24)]),
+                host::TEXT | host::PICTURE => list(&[int(80), int(24)]),
                 host::TEXT_HIT => {
                     let link = if hit == 1 || hit == 2 { text("local") } else { vec![0] };
                     let action = if hit == 3 {
@@ -644,4 +644,60 @@ fn page_pointer_checks_the_window_before_releasing() {
         assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), int(taps));
     }
     page.exercise();
+}
+
+const ANCHOR_ELEMENTS: &[&str] = &[
+    "Rect()", "Circle()", "Divider()", "Spacer()", "Text(\"open\")", "Image(\"sun\")",
+    "VStack { Rect() }", "HStack { Rect() }", "ZStack { Rect() }", "Wrap { Text(\"a\") }",
+    "ScrollView { Rect() }", "ScrollView(.horizontal) { Rect() }", "List { Text(\"cell\") }",
+    "Button(\"Open\") {}", "Toggle(isOn: $enabled)", "Slider(value: $level)",
+    "StepSlider(value: $step, steps: [\"a\",\"b\"]).onChange {}", "Segments(titles: [\"One\", \"Two\"], selected: 0)",
+    "Grid(columns: 1) { Rect() }", "ViewThatFits { Rect() }", "HList { Rect() }",
+    "Progress(level)", "RadialProgress(\"remote\", progress: 0)", "InfiniteProgress()", "VoiceBlob(0.4)",
+    "SVG(\"<svg width='4' height='4'><rect width='4' height='4'/></svg>\")", "Scene3D { Mesh(.box) }", "Particles(image: \"star\", birthRate: 2, lifetime: 1)",
+    "Spinner()", "Media(\"picture\")", "FireTimer(deadline: 1, timeout: 1)",
+    "GlassWave(level: 1, max: 2, animated: false)", "Chart(type: .line, series: [], x: [])",
+    "PieChart([], text: \"0\")", "ChartLegend([])", "ChartPreview(type: .line, series: [], range: $span)",
+    "TextField(\"Name\", text: $query)", "SearchField(\"Find\", text: $query)",
+    "TokenField(\"To\", text: $query, tokens: [])", "CodeField(count: 5)",
+    "TimePicker(time: 1234)", "ColorPicker(color: \"#2481cc\")", "KeyEntry(text: \"x\", selection: 1)",
+];
+
+fn anchored(target: &str) -> PointerPage {
+    PointerPage::open(&format!(r#"
+        state enabled = true
+        state level = 0.4
+        state span = [0,1]
+        state query = ""
+        state opened = 0
+        state step = 0
+        ZStack {{
+            {target}.frame(width: 80, height: 30).offset(x: -32).id("target")
+                .onMenu {{ opened = 1 }}.tapOnPress().onTap {{ opened = 2 }}
+        }}.fillWidth().fillHeight().clip()
+    "#))
+}
+
+#[test]
+fn page_pointer_opens_menus_and_popovers_on_the_visible_part() {
+    use loom_runtime::session::Input;
+    for &target in ANCHOR_ELEMENTS {
+        let page = anchored(target);
+        let query = |request: &[Input<'_>]| super::queries::query(page.0, request).expect(target);
+        let popover = query(&[Input::Text("popoverAnchor"), Input::Text("target"), Input::Null, Input::Int(0)]);
+        let [x, y, w, h] = [0, 8, 16, 24].map(|i| f64::from_le_bytes(popover[i..i + 8].try_into().unwrap()));
+        assert!(w > 0. && w < 80. && h > 0., "{target} {x} {y} {w} {h}");
+        let at = [x + w / 2., y + h / 2.];
+        let [px, py] = at.map(Input::Double);
+        let menu = query(&[Input::Text("pageMenu"), px, py, Input::Bool(false)]);
+        assert_eq!(menu[0], 2, "{target}");
+        assert_eq!(&menu[29..61], &popover, "menu {target}");
+        page.send(15, at, &[]);
+        assert_eq!(ask(page.0, &[text("read"), int(4)]).unwrap(), int(1), "{target}");
+        if target.starts_with("Rect") || target.starts_with("Text(") || target.starts_with("Button") {
+            let down = page.send(0, at, &[int(1)]);
+            assert_eq!(&down[32..64], &popover, "opening {target}");
+            assert_eq!(ask(page.0, &[text("read"), int(4)]).unwrap(), int(2), "{target}");
+        }
+    }
 }

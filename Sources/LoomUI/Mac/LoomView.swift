@@ -3330,16 +3330,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         releasePointerLock()
         let point = convert(event.locationInWindow, from: nil)
         if onHostSecondaryPointer?(event, point) == true { return }
-        if rustDeferredLayout, rustOnly || !usesNativeParagraphTextInteraction, let page = rustPage {
-            switch page.contextMenu(at: point) {
-            case .action:
-                menuEvent = event; defer { menuEvent = nil }
-                _ = page.pointer(15, at: point, window: event.locationInWindow, flags: event.modifierFlags.rawValue, extra: [])
-                return
-            case let .hit(hit): if openMenu(hit.element, event: event, local: hit.local, segment: hit.segment) { return }
-            case .none: super.rightMouseDown(with: event); return
-            case .fallback: break
-            }
+        if rustDeferredLayout, rustOnly || !usesNativeParagraphTextInteraction, let handled = rustPage?.contextMenu(at: point, event: event) {
+            if !handled { super.rightMouseDown(with: event) }
+            return
         }
         prepareInput()
         if !openContextMenu(event, at: point) { super.rightMouseDown(with: event) }

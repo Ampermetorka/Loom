@@ -475,7 +475,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     }
     func raisesInput(_ e: Element) -> Bool { mediaRaised.contains(ObjectIdentifier(e)) || inputLayer(e)?.isDescendant(of: display.upperRoot) == true }
     func ownsField(_ key: ObjectIdentifier) -> Bool { fieldLayers[key] != nil || mediaScrolls[key] != nil }
-    func inputField(id: String) -> Element? { fieldLayers.values.lazy.compactMap(\.owner).first { $0.style.id == id && NodeKind.pageEditors.contains($0.kind) } }
+    func inputField(id: String) -> Element? { openingFrame(id) != nil ? openingAnchor : fieldLayers.values.lazy.compactMap(\.owner).first { $0.style.id == id && NodeKind.pageEditors.contains($0.kind) } }
     func isPinned(_ key: ObjectIdentifier, by pin: Element) -> Bool { mediaPins[key].map { pagePins[$0] === pin } == true }
     func inputFrame(_ e: Element) -> CGRect? {
         guard let scrolls = mediaScrolls[ObjectIdentifier(e)] else { return inputLayer(e).map { $0.convert($0.bounds, to: view.content) } }
@@ -861,10 +861,11 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             return layer
         }
         func host(_ e: Element, _ layer: FieldLayer) -> CALayer {
-            if (e.kind == .codeField || e.kind == .timePicker) && e.renderObject == nil {
+            if (e.kind == .codeField || e.kind == .timePicker || e.kind == .keyEntry) && e.renderObject == nil {
                 #if LOOM_NO_SWIFT_ENGINE
                 let ink: LoomKeyFieldLayer
                 if e.kind == .codeField { ink = CodeFieldLayer(); view.renderer.codeFieldsCount += 1 }
+                else if e.kind == .keyEntry { ink = KeyEntryLayer(); view.renderer.keyEntriesCount += 1 }
                 else { ink = TimePickerLayer(); view.renderer.timePickersCount += 1 }
                 ink.view = view; ink.owner = e; ink.rasterSpace = view.renderSpace; ink.followHub = view.renderer.followHub
                 e.renderObject = ink
@@ -873,8 +874,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
                 layer.addSublayer(view.renderer.attachLayer(e))
                 #endif
             }
-            if let ink = e.renderObject as? LoomInkedField, ink !== layer {
-                if ink.inkPlace !== layer { ink.inkPlace = layer }
+            if let ink = e.renderObject as? LoomKeyFieldLayer {
+                if let field = ink as? LoomInkedField, field.inkPlace !== layer { field.inkPlace = layer }
                 if ink.superlayer === layer { ink.frame = layer.bounds; ink.contentsScale = view.themeScale; ink.configure(e, theme: view.appliedTheme) }
             } else if e.renderObject == nil, !view.isAttached(e) { e.renderObject = layer }
             if e.kind.isInkedField && e.kind != .textField { placedFields.setObject(layer, forKey: e) }
@@ -2037,11 +2038,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         if let image = old.elements.first?.renderObject as? ImageLayer { image.endRequest(); image.postponed = nil; return }
         if let layer = old.layer as? FieldLayer, let e = layer.owner, layer.hosted == nil {
             let key = ObjectIdentifier(e)
-            if let ink = e.renderObject as? LoomInkedField, ink !== layer {
-                ink.inkPlace = nil
+            if let ink = e.renderObject as? LoomKeyFieldLayer {
+                (ink as? LoomInkedField)?.inkPlace = nil
                 if ink.superlayer === layer {
                     #if LOOM_NO_SWIFT_ENGINE
                     if let field = ink as? CodeFieldLayer { field.reset(); view.renderer.codeFieldsCount -= 1 }
+                    if let field = ink as? KeyEntryLayer { field.reset(); view.renderer.keyEntriesCount -= 1 }
                     if let field = ink as? TimePickerLayer { field.reset(); view.renderer.timePickersCount -= 1 }
                     ink.removeFromSuperlayer(); ink.owner = nil; e.renderObject = nil
                     #else
@@ -2245,18 +2247,22 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return isLive && (!geometry || shown == 0) ? observe(request) : nil
     }
 
-    struct MenuTarget { let element: Element, local: CGPoint, segment: Int }
-    enum ContextHit { case none, fallback, action, hit(MenuTarget) }
-
-    func contextMenu(at point: CGPoint) -> ContextHit {
+    func contextMenu(at point: CGPoint, event: NSEvent) -> Bool? {
         if view.runtime.hasPendingChanges { view.updateNow() }
         let p = view.projectedPoint(fromView: point), text = view.textMenu != nil || !view.rustOnly && view.pointerCensus.contains(.textActions)
-        guard var r = answer([.string(view.rustOnly ? "pageMenu" : "contextMenu"), .double(p.x), .double(p.y), .bool(text)], geometry: true), let kind = r.byte() else { return .fallback }
-        if kind == 0 || kind == 3 { return kind == 0 ? .none : .action }
+        guard var r = answer([.string(view.rustOnly ? "pageMenu" : "contextMenu"), .double(p.x), .double(p.y), .bool(text)], geometry: true), let kind = r.byte() else { return nil }
+        if kind == 0 { return false }
+        if kind == 3 {
+            view.menuEvent = event; defer { view.menuEvent = nil }
+            return pointer(15, at: point, window: event.locationInWindow, flags: event.modifierFlags.rawValue, extra: []) != nil
+        }
         guard kind == 2, r.integer(8) != nil, let node = r.count(), let x = r.double(), let y = r.double(), let frame = r.rect(),
-              let segment = r.integer(8), let target = readTarget(&r, node: node), target.style.onMenu != nil else { return .fallback }
+              let segment = r.integer(8), let target = readTarget(&r, node: node), target.style.onMenu != nil else { return nil }
         target.adoptSlot(frame, under: nil)
-        return .hit(MenuTarget(element: target, local: CGPoint(x: x, y: y), segment: Int(truncatingIfNeeded: segment)))
+        let previous = openingAnchor
+        openingAnchor = target
+        defer { openingAnchor = previous }
+        return view.openMenu(target, event: event, local: CGPoint(x: x, y: y), segment: Int(truncatingIfNeeded: segment))
     }
 
     private func readSegments(_ query: [Value]) -> (frame: CGRect, slots: [CGRect])? {
@@ -2611,6 +2617,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return (hit.hovered < 0 ? nil : hit.hovered, hit.highlighted < 0 ? nil : hit.highlighted)
     }
     func popoverAnchor(_ id: String) -> CGRect? {
+        if let frame = openingFrame(id) { return view.viewRect(fromProjection: frame).intersection(view.visibleRect) }
         if surface?.size != view.bounds.size { flushPendingSync() }
         guard let page else { return nil }
         let slide = liveSlide()
@@ -2892,7 +2899,7 @@ private struct Hosted { weak var host: LoomPresentationHost?; let origin: CGPoin
 extension LoomPresentationHost { fileprivate var shownBySwift: [CALayer] { (layer?.sublayers ?? []).filter { $0 === loadedForeground || ($0 as? LoomLayer)?.owner != nil } } }
 extension CALayer { fileprivate var opacityInSwift: Float { Float((self as? LoomLayer)?.owner?.style.opacity ?? 1) } }
 extension NodeKind {
-    static let pageEditors: Set<NodeKind> = [.textField, .searchField, .tokenField, .codeField, .timePicker]
+    static let pageEditors: Set<NodeKind> = [.textField, .searchField, .tokenField, .codeField, .timePicker, .keyEntry]
     var isInkedField: Bool { Self.pageEditors.contains(self) }
     var hasPressLayer: Bool { [.toggle, .slider, .stepSlider, .segments, .chart, .chartPreview, .chartLegend, .pieChart, .colorPicker].contains(self) }
 }
