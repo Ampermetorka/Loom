@@ -98,6 +98,29 @@ test "old calendar" {{
 }
 
 #[test]
+fn languages_countries_scripts_and_currencies_have_their_english_names() {
+    let folder = folder("names");
+    let page = r#"import format
+VStack {
+    Text(format.languageName("de") + ", " + format.regionName("lc")).id("system")
+    Text(format.regionName("LC", "en_GB") + ", " + format.scriptName("Cyrl", "en")).id("named")
+    Text(str(format.regionName("XX1") == nil)).id("unknown")
+}
+"#;
+    let test = r#"test "names" {
+    expect(element("system").text == "German, St. Lucia")
+    expect(element("named").text == "St Lucia, Cyrillic")
+    expect(element("unknown").text == "true")
+    expect(currencyName("rub") == "Russian Ruble" && currencyName("RUB", "en_GB") == "Russian Rouble")
+    expect(currencyName("ton") == "TON" && currencyName("US") == nil)
+}
+"#;
+    let output = shown(&folder, page, test, &[("LOOM_LOCALE", "en_US")]);
+    assert_eq!(output.trim(), "1 passed, 0 failed");
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn a_language_without_rules_is_refused_and_a_script_still_answers() {
     let folder = folder("refused-formats");
     let settings = [("LOOM_LOCALE", "de_CH"), ("LOOM_TIMEZONE", "UTC")];

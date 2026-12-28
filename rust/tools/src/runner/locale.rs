@@ -2,6 +2,7 @@ mod bundle;
 mod dates;
 mod languages;
 mod library;
+mod names;
 mod numbers;
 mod zones;
 
@@ -39,6 +40,7 @@ const UNITS: u8 = Builtin::FormatUnits as u8;
 const COMPACT: u8 = Builtin::FormatCompactNumber as u8;
 const PATTERN: u8 = Builtin::FormatDatePattern as u8;
 const OKLCH: u8 = Builtin::Oklch as u8;
+const CURRENCY_NAME: u8 = Builtin::CurrencyName as u8;
 const MAX_DURATION_SECONDS: f64 = 253_402_300_799.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -117,9 +119,9 @@ pub(super) struct Formats {
 }
 
 impl Formats {
-    pub(super) const OPCODES: [u8; 19] = [
+    pub(super) const OPCODES: [u8; 20] = [
         SYMBOL, SIZE, NUMBER, CURRENCY, DATE, RELATIVE, FILE_SIZE, DURATION, ISO, DAY, PARTS,
-        SHORT_TIME, CLOCK, TEMPLATE, PERCENT, UNITS, COMPACT, PATTERN, OKLCH,
+        SHORT_TIME, CLOCK, TEMPLATE, PERCENT, UNITS, COMPACT, PATTERN, OKLCH, CURRENCY_NAME,
     ];
 
     pub(super) fn system() -> &'static Arc<Self> {
@@ -214,6 +216,11 @@ impl Formats {
             COMPACT => {
                 english(1)?;
                 Some(".".to_owned())
+            }
+            CURRENCY_NAME => {
+                let code = text(0)?.ok_or(Error::InvalidReference)?;
+                let name = names::named("currency", code, english(1)?)?;
+                return batch.push(&[name.map_or(Input::Null, Input::Text), Input::Null]);
             }
             FILE_SIZE => {
                 english(usize::MAX)?;

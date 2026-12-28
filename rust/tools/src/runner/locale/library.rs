@@ -1,6 +1,7 @@
 use super::{
     English, Formats,
     dates::{self, Moment},
+    names,
     numbers::Decimal,
     zones::Zone,
 };
@@ -62,6 +63,19 @@ impl LibraryHost for Formats {
                 &self.local.clone()?,
                 known(self.clock)?,
             )?,
+            "format.languageName" | "format.regionName" | "format.scriptName" => {
+                let text = |at: usize| match args.get(at) {
+                    Some(&Value::String(id)) => values.string(id).map(Some),
+                    _ => Ok(None),
+                };
+                let kind = name.trim_start_matches("format.").trim_end_matches("Name");
+                let code = text(0)?.ok_or(Error::InvalidReference)?;
+                let Some(english) = text(1)?.map_or(self.english, English::named) else {
+                    return Ok(());
+                };
+                let name = names::named(kind, code, english)?;
+                return call.answer(name.map_or(Input::Null, Input::Text));
+            }
             "time.tzOffset" => {
                 let offset = self.local.clone()?.offset(dates::whole(seconds()?));
                 return call.answer(Input::Int(offset));

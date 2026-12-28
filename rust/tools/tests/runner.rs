@@ -1660,7 +1660,7 @@ test "script" { scenario("wide") expect(shown("a", nil, nil) == "[90, 20, 1]") }
         r#"import format
 import text
 Text(str(text.measure("a")[0]))
-Text(format.languageName("de") ?? "")
+Text(format.languageName("de", "fr") ?? "")
 "#,
     )
     .unwrap();
