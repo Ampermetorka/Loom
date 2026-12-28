@@ -737,7 +737,7 @@ impl Planes {
                 style.args[0] = 1.;
             }
             4 => {
-                style.flags &= !2;
+                style.flags &= !(2 | 64);
                 style.color = [0.; 4];
                 style.args = [0.; 6];
             }
