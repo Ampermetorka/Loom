@@ -1452,10 +1452,10 @@ impl Data<'_> {
             entry.clone()
         } else if let Some((owner, member)) = name.split_once('.') {
             let mut members = self.module_members(owner)?.into_iter();
-            members.find(|i| i.label == member)?.doc
+            members.find(|i| equal(&i.label, member))?.doc
         } else {
             let mut items = self.module_items().into_iter();
-            items.find(|i| i.label == name)?.doc
+            items.find(|i| equal(&i.label, name))?.doc
         };
         let count = entry.parameters.len();
         let labelled = call
@@ -1571,7 +1571,7 @@ impl Data<'_> {
             return Some((range, library.entry.clone()));
         }
         let mut modules = self.module_items().into_iter();
-        if let Some(item) = modules.find(|i| i.label == word) {
+        if let Some(item) = modules.find(|i| equal(&i.label, &word)) {
             return Some((range, item.doc));
         }
         let entry = index.doc(&word)?;
@@ -1651,7 +1651,7 @@ impl Data<'_> {
             }
             if chain.len() == 1 {
                 if let Some(items) = self.module_members(root)
-                    && let Some(item) = items.into_iter().find(|i| i.label == word)
+                    && let Some(item) = items.into_iter().find(|i| equal(&i.label, word))
                 {
                     return Some((range, item.doc));
                 }

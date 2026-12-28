@@ -301,14 +301,16 @@ fn canonical_names_cross_open_and_unopened_imports() {
         ("모자", "모자", 12, 4),
     ] {
         let parts = format!("component {name}() {{ Text(\"Hi\") }}");
+        let source = format!("import \"./parts.loom\"\n{usage}()");
         let root = Folder::new(&[
             ("parts.loom", &parts),
-            ("use.loom", &format!("import \"./parts.loom\"\n{usage}()")),
+            ("use.loom", &source),
             ("other.loom", &format!("{parts}\n{name}()")),
         ]);
         let mut c = Client::new();
         let module = root.uri("parts.loom");
         let open = root.uri("open.loom");
+        let direct = root.uri("use.loom");
         c.open(&module, &parts);
         c.open(
             &open,
@@ -332,9 +334,22 @@ fn canonical_names_cross_open_and_unopened_imports() {
             [
                 (module.as_str(), [0, 10, 0, end]),
                 (open.as_str(), [1, 5, 1, 5 + len]),
-                (root.uri("use.loom").as_str(), [1, 0, 1, len]),
+                (direct.as_str(), [1, 0, 1, len]),
             ]
         );
+        c.open(&direct, &source);
+        for (uri, prefix, start) in [(&direct, "", 0), (&open, "the\u{301}.", 5)] {
+            let signature = format!("{prefix}{name}()");
+            let hover = c.ask("textDocument/hover", &at(uri, 1, start + 1));
+            assert_eq!(hover_signature(&hover), signature);
+            assert_eq!(
+                span(hover.field("result").field("range")),
+                [1, start, 1, start + len]
+            );
+            let help = c.ask("textDocument/signatureHelp", &at(uri, 1, start + len + 1));
+            let signatures = help.field("result").field("signatures").as_list().unwrap();
+            assert_eq!(signatures[0].string("label"), Some(signature.as_str()));
+        }
     }
 }
 
