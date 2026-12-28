@@ -51,6 +51,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
         (drawsRustPage, rustPagePlace, rustPageTime) = (false, nil, nil)
+        #if LOOM_NO_SWIFT_ENGINE
+        if needsInputLayout { relayout() }
+        #endif
         guard permitsRustDisplay else { return decline("protected surface") }
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return decline("canvas transform or blend") }
         #if LOOM_NO_SWIFT_ENGINE
@@ -141,8 +144,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 guard item.kind == .media else { return }
                 let name = Painter.source(item)
                 guard let child = inLayers[name] ?? embedded?(name), nested[name] == nil,
-                      child.frameRoot !== frameRoot || child.frameNumber != frameNumber,
-                      child.permitsRustDisplay else { return }
+                      child.frameRoot !== frameRoot || child.frameNumber != frameNumber else { return }
                 prepare(child, for: item)
                 (child.parent, child.hostElement) = (self, item)
                 let place = window(item), inner = Painter.inner(CGRect(origin: .zero, size: item.frame.size), item.style.padding)
@@ -150,7 +152,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 child.placement = Affine.translation(inner.minX, inner.minY).then(place).then(placement)
                 child.beginFrame(inner.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
                 defer { child.drawing = false }
-                guard let result = child.prepareRustPage(child.size, scale, time) else { return }
+                (child.drawsRustPage, child.rustPagePlace, child.rustPageTime) = (false, nil, nil)
+                if child.needsInputLayout { child.relayout() }
+                guard child.permitsRustDisplay, let result = child.prepareRustPage(child.size, scale, time) else { return }
                 nested[name] = child
                 child.drawsRustPage = true
                 child.rustPagePlace = result.children.isEmpty ? (result.handle, child.size, scale) : nil
@@ -585,10 +589,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private(set) lazy var scenes = SceneDriver3D.applies(to: document) ? Scenes(self) : nil
     #endif
     #if LOOM_PORTABLE
+    private var holdsSecretInput: Bool { !secretInputs.isEmpty || painter.texts.holdsSecret || painter.field?.element?.style.secretField.isEmpty == false }
+    private var needsInputLayout: Bool { holdsSecretInput || !pendingFieldText.isEmpty }
     var permitsRustDisplay: Bool { permitsCapture && !painter.leavesOutProtected }
-    var permitsCapture: Bool { !isSecret && !isShielded && !isHeldFromCapture() && secretInputs.isEmpty && type.secrets.isEmpty && !holdsOldSecrets }
-    private var secretInputs: [String: DesktopSecretInput] = [:]
-    private var refreshingInputs = false
+    var permitsCapture: Bool { !isSecret && !isShielded && !isHeldFromCapture() && !holdsSecretInput && type.secrets.isEmpty && !holdsOldSecrets }
+    private var secretInputs: [String: DesktopSecretInput] = [:], refreshingInputs = false
     private(set) lazy var sound = LoomAudioPlugin.applies(to: document) ? LoomAudioPlugin(view: self) : nil
     #endif
     var resized: ((CGSize) -> Void)?
@@ -3113,11 +3118,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func syncInputs() {
         if let field = painter.field, !field.ownsInput || !fieldIsVisible(field.element) { focus(nil) }
         guard shown else { return }
-        for (name, text) in pendingFieldText {
-            guard let key = textKey(name) else { continue }
-            pendingFieldText[name] = nil
-            setText(key, text)
-        }
+        for (name, text) in pendingFieldText { setText(name, text) }
         #if LOOM_PORTABLE
         guard !secretInputs.isEmpty else { return }
         let nested = refreshingInputs
