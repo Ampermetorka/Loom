@@ -3947,6 +3947,9 @@ impl PageLayout {
         if kind == MaskKind::Shimmer && self.layout.tree.n(e).kind == Kind::Text {
             bounds = Frame {x: bounds.x - 2., y: bounds.y - 3., width: bounds.width + 4., height: bounds.height + 6.};
         }
+        if matches!(mask_operand, MaskOperand::Path { .. }) && let Some(line) = self.movers.line_loop(e) {
+            pen.play(line.clone(), [0.; 2]);
+        }
         pen.open(Effect::Mask { kind, bounds, stencil: u32::MAX, operand });
         Some((group, kind))
     }
@@ -4063,7 +4066,7 @@ impl PageLayout {
                 even_odd: effects.even_odd,
                 stroke,
             };
-            let looped = self.movers.line_loop(pen.element).filter(|_| effects.glass().is_none());
+            let looped = self.movers.line_loop(pen.element).filter(|_| effects.glass().is_none() && !matches!(effects.mask(), Some(MaskOperand::Path { .. })));
             if let Some(looped) = looped {
                 pen.play(looped.clone(), [0.; 2]);
             }

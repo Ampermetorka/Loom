@@ -214,6 +214,7 @@ impl Keyframes {
 
     pub(super) fn plays_plainly(&self) -> bool {
         self.simple_tracks && !self.keeps_awake
+            && self.path.as_ref().is_none_or(|path| path.segments.covers_all())
             && self.gradients.as_ref().is_none_or(|tracks| {
                 tracks.colors.as_ref().is_none_or(|row| row.segments.covers_all())
                     && tracks.places.as_ref().is_none_or(|row| row.segments.covers_all())
@@ -259,7 +260,7 @@ impl Keyframes {
     }
 
     pub(super) fn is_only_numbers(&self) -> bool {
-        self.simple_tracks && !self.shades() && !self.shades_angle()
+        self.simple_tracks && self.path.is_none() && !self.shades() && !self.shades_angle()
     }
 
     pub(super) fn is_constant(&self) -> bool {
@@ -546,7 +547,7 @@ impl Keyframes {
         {
             letters.copy(values, copies, fall.as_ref(), y.values.len(), &y.segments, theme);
         }
-        let plain = matrices.is_none() && path.is_none() && rect_mask.is_none() && round_mask.is_none() && reveal.is_none() && colors.is_empty() && !is_partial && !drives_control;
+        let plain = matrices.is_none() && rect_mask.is_none() && round_mask.is_none() && reveal.is_none() && colors.is_empty() && !is_partial && !drives_control;
         Some(Self {
             simple_tracks: plain && letters.is_none() && timeline.is_none() && !is_sampled,
             follows: is_sampled && options.repeat_count == 0.0 && !options.autoreverse,

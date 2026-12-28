@@ -1929,11 +1929,12 @@ impl PageLayout {
         let mut keeps_shown = false;
         if let Some(playing) = &mut motion.playing {
             if movers.hands_loops && motions.scrub.is_none() && motion.settling.is_none() {
-                let has_line = traits.is_path && is_plain(kind) && !matches!(effects.mask(), Some(super::MaskOperand::Path { .. }));
-                let begins = movers.begins_loops || movers.updates.scrolled.inside || playing.source.shades() || playing.source.shades_angle();
+                let has_line = (traits.is_path && is_plain(kind) || motion.moves_mask) && effects.glass().is_none();
+                let begins = movers.begins_loops || movers.updates.scrolled.inside
+                    || playing.source.shades() || playing.source.shades_angle() || playing.source.moves_shape();
                 motion.looped = super::Loop::of(playing, shown.turn, has_line, traits.is_mirrored, lag, looped, played, begins).filter(|_| !traits.flips);
                 keeps_shown = motion.looped.is_some();
-                if motion.trim.runs() && has_line && lag == 0. && tail == 0. && effects.glass().is_none()
+                if motion.trim.runs() && has_line && !motion.moves_mask && lag == 0. && tail == 0.
                     && motion.looped.as_ref().is_some_and(|track| !track.has(super::LoopPart::Line))
                     && let Some(stroke) = motion.trim.stroke_loop()
                 {

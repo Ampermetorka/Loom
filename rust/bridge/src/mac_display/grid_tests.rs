@@ -307,3 +307,22 @@ fn conic_keyframes_keep_the_gradient_and_send_the_full_turn_to_the_host() {
         assert_eq!(rows[39][1], 1.);
     });
 }
+
+#[test]
+fn a_path_mask_keeps_its_geometry_and_animates_with_a_conic_gradient() {
+    shown(r##"
+        state shown = false
+        ZStack {
+            Rect().frame(width: 100, height: 40).gradient(type: "conic", colors: ["#111111", "#222222"])
+                .mask(path: "M10 10 L90 10", stroke: 2)
+                .keyframes(path: ["M10 10 L90 10", "M10 14 L90 6"], lineWidth: [2, 3], gradientColors: [["#111111", "#222222"], ["#222222", "#111111"]], startAngle: [0, 1], duration: 1, repeat: true)
+        }
+    "##, |nodes| {
+        let get = |kind| &nodes.iter().find(|(_, node)| node.style.kind == kind).unwrap().1;
+        let mask = get(21);
+        assert_eq!(mask.path.len(), 2);
+        assert_eq!(mask.style.args[0], 2.);
+        assert!(mask.looped.is_some());
+        assert_eq!(get(17).path.as_slice()[0][1..3], [9., 2.]);
+    });
+}

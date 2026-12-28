@@ -307,6 +307,27 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
     let looped = node.looped.as_ref().filter(|_| event == 2).map(|looped| {
         let mut rows = node.path.as_slice().to_vec();
         rows.extend(looped.0.rows(looped.1));
+        if looped.1 == LoopPart::Line && let Some((head, frames, segments)) = looped.0.path_frames() {
+            rows.push(head);
+            for (i, frame) in frames.iter().enumerate() {
+                let [a, b, c, d] = segments.curve(i).unwrap_or([0., 0., 1., 1.]);
+                rows.push([8., segments.keys()[i], frame.verbs.len() as f64, a, b, c, d]);
+                let mut points = frame.points.clone();
+                if node.style.flags & 1 != 0
+                    && let Ok(Some(bounds)) = loom_vectors::extent::path_bounds(&frame.verbs, points.iter().copied(), true)
+                {
+                    let [_, _, width, height] = node.style.frame;
+                    let fit = loom_vectors::geometry::Transform::fit(bounds, width, height);
+                    for [x, y] in &mut points {
+                        *x = *x * fit.a + fit.tx;
+                        *y = *y * fit.d + fit.ty;
+                    }
+                }
+                if let Some(path) = build_mac_rows(&frame.verbs, &points, true) {
+                    rows.extend(path);
+                }
+            }
+        }
         rows
     });
     let gradient;
@@ -2324,6 +2345,9 @@ impl Presenter {
                                     style.color = [1.; 4];
                                 }
                                 node.path = mac_path_rows(Outline::Text(data))?;
+                                if let Some((line, _)) = scene.loop_at(i) {
+                                    node.looped = Some(Box::new((line.clone(), LoopPart::Line)));
+                                }
                                 if !outline.is_empty() {
                                     style.flags |= (*cap as u32) << 4 | (*join as u32) << 6;
                                     node.path.extend(outline.iter().map(|&width| [6., width, 0., 0., 0., 0., 0.]));
@@ -2807,9 +2831,9 @@ impl Presenter {
                         for &dash in line.dash.slice(&scene.dashes)? {
                             node.path.push([5., dash, 0., 0., 0., 0., 0.]);
                         }
-                        if let Some((line, _)) = scene.loop_at(i) {
-                            node.looped = Some(Box::new((line.clone(), LoopPart::Line)));
-                        }
+                    }
+                    if let Some((line, _)) = scene.loop_at(i) {
+                        node.looped = Some(Box::new((line.clone(), LoopPart::Line)));
                     }
                     if style.kind == VECTOR_BITMAP {
                         style.args[4] = 10.;
