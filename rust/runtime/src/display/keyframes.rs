@@ -178,14 +178,14 @@ impl TextReveal {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Keyframes {
     options: KeyframeOptions,
-    numbers: Vec<Numbers>,
+    numbers: Box<[Numbers]>,
     colors: Box<[Colors]>,
     gradients: Option<Box<Gradients>>,
     matrices: Option<Box<Matrices>>,
     pub(super) path: Option<Box<super::motion::path_motion::PathTrack>>,
     rect_mask: Option<Box<super::rect_mask::RectMask>>,
     round_mask: Option<Box<super::rect_mask::RoundMask>>,
-    reveal: Option<[f64; 2]>,
+    reveal: Option<Box<[f64; 2]>>,
     restart: u64,
     settle: f64,
     letters: Option<Box<Letters>>,
@@ -344,7 +344,7 @@ impl Keyframes {
                 Some(channel) => numbers.push((name, channel, played)),
                 None if name == "reveal" => {
                     if let (Some(&first), Some(&last)) = (played.first(), played.last()) {
-                        reveal = Some([first, last]);
+                        reveal = Some(Box::new([first, last]));
                     }
                 }
                 None if name.starts_with("mask") => masks.push((name, played)),
@@ -545,7 +545,7 @@ impl Keyframes {
             drives_control,
             settle,
             options,
-            numbers,
+            numbers: numbers.into(),
             colors,
             gradients,
             matrices: matrices.map(Box::new),
@@ -677,7 +677,7 @@ impl Playing {
     }
 
     pub fn reveal(&self, progress: Option<f64>) -> Option<TextReveal> {
-        let [from, to] = self.source.reveal?;
+        let &[from, to] = self.source.reveal.as_deref()?;
         Some(TextReveal { from, to, progress: progress.unwrap_or(1.0) })
     }
 
@@ -888,12 +888,12 @@ fn departing_opacity_continues_from_the_captured_phase() {
 fn departure_track(channel: Channel) -> Playing {
     let options = KeyframeOptions { duration: 2., repeat_count: 3., ..Default::default() };
     let track = Arc::new(Keyframes {
-        numbers: vec![Numbers {
+        numbers: Box::new([Numbers {
             channel,
             values: vec![1., 0.],
             peak: 1.,
             segments: Segments::new(2, &options, None),
-        }],
+        }]),
         options,
         colors: Box::default(),
         gradients: None,
