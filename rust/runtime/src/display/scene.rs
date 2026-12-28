@@ -3914,7 +3914,7 @@ impl PageLayout {
                 even_odd: effects.even_odd,
                 stroke,
             };
-            let looped = self.movers.looped(pen.element).filter(|known| effects.glass().is_none() && known.has(LoopPart::Line));
+            let looped = self.movers.line_loop(pen.element).filter(|_| effects.glass().is_none());
             if let Some(looped) = looped {
                 pen.play(looped.clone(), [0.; 2]);
             }

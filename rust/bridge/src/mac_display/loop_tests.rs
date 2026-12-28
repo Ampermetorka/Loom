@@ -383,6 +383,13 @@ fn native_progress_page(document: &[u8]) -> u64 {
     page
 }
 
+fn change_progress(page: u64, value: bool, seconds: f64) {
+    let mut next = motion_tests::packet(Some(value), None);
+    next[32] = 4;
+    next[33..41].copy_from_slice(&seconds.to_le_bytes());
+    assert_eq!(step(page, Some(&next), Output::Advance).state, crate::DONE);
+}
+
 #[test]
 fn media_progress_keeps_its_turn_while_the_stroke_retargets() {
     let document = motion_tests::test_document(r##"
@@ -411,10 +418,7 @@ fn media_progress_keeps_its_turn_while_the_stroke_retargets() {
     assert_eq!(grow[0], [7., 8., 2., 0., 0.2, 0., 1.]);
     assert_eq!([grow[1][2], grow[2][2]], [0., 0.27]);
     assert!(!moves_on(page));
-    let mut next = motion_tests::packet(Some(true), None);
-    next[32] = 4;
-    next[33..41].copy_from_slice(&0.1_f64.to_le_bytes());
-    assert_eq!(step(page, Some(&next), Output::Advance).state, crate::DONE);
+    change_progress(page, true, 0.1);
     assert_eq!(present(display, page, 2., 0, accept), Some(1));
     let (kept, (stroke, retarget)) = layers();
     assert_eq!(kept, turn);
@@ -446,5 +450,41 @@ fn gallery_progress_grows_without_turning_and_reverse_progress_moves_the_start()
     assert!(tracks.iter().any(|(_, rows)| rows[0][1] == 8. && rows[2][2] == 0.27));
     assert!(tracks.iter().any(|(_, rows)| rows[0][1] == 7. && rows[2][2] == 0.6));
     assert!(!moves_on(page));
+    assert!(crate::free(display) && crate::free(page));
+}
+
+#[test]
+fn a_turning_mask_can_grow_its_stroke_without_advancing_the_page() {
+    let page = motion_tests::hosted(motion_tests::test_page(r#"
+        state later = false
+        Rect().background(.white).frame(width: 52, height: 52).mask {
+            Path("M1 1 L51 1 L51 51").contentMode("original").border(.white, 2).lineCap("round")
+                .stroke(start: 0, end: later ? 0.73 : 0.27).frame(width: 52, height: 52)
+                .animation(duration: 0.3, curve: "easeInOut")
+                .keyframes(rotation: [0, 360], duration: 2, repeat: true, curve: "linear")
+        }
+    "#));
+    later(page, 0.5);
+    let display = open().id;
+    assert_eq!(present(display, page, 2., 0, accept), Some(1));
+    let turn = playing(display);
+    assert_eq!(turn.len(), 1);
+    assert_eq!(turn[0].0, 6);
+    let change = |value, seconds: f64| {
+        change_progress(page, value, seconds);
+        assert_eq!(present(display, page, 2., 0, accept), Some(1));
+        let tracks = playing(display);
+        assert!(!moves_on(page));
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0], turn[0]);
+        assert_eq!(tracks[1].0, 20);
+        let stroke = &tracks[1].1;
+        assert_eq!(stroke[0], [7., 8., 2., seconds, 0.3, 0., 1.]);
+        assert_eq!(stroke[1][3..], [0.42_f32, 0., 0.58, 1.].map(f64::from));
+        [stroke[1][2], stroke[2][2]]
+    };
+    assert_eq!(change(true, 0.6), [0.27, 0.73]);
+    let [from, to] = change(false, 0.75);
+    assert!((from - 0.5).abs() < 0.001 && to == 0.27);
     assert!(crate::free(display) && crate::free(page));
 }

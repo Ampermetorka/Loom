@@ -12,7 +12,7 @@ use crate::layout::page::PageLayout;
 use crate::layout::style::flag;
 use crate::layout::tree::{Kind, NIL, Tree, bit};
 use crate::model::Frame;
-use loom_motion::Curve;
+use loom_motion::{Curve, CurveKind, KeyframeOptions, Timing};
 use loom_motion::transforms::Matrix;
 use std::ops::Range;
 use std::sync::Arc;
@@ -398,6 +398,7 @@ pub(crate) struct Motion {
     shadow: MovingShadow,
     playing: Option<Playing>,
     looped: Option<super::Loop>,
+    trim_loop: Option<super::Loop>,
     settling: Option<Settling>,
     settled: bool,
     pub(super) followed: Option<(Arc<super::Effects>, Arc<super::Effects>)>,
@@ -406,6 +407,23 @@ pub(crate) struct Motion {
 const WHOLE: [f64; 2] = [0.0, 1.0];
 
 impl Track<[f64; 2]> {
+    fn stroke_loop(&self) -> Option<super::Loop> {
+        let (from, pace) = self.start?;
+        let (index, channel) = match (from[0] != self.target[0], from[1] != self.target[1]) {
+            (true, false) => (0, Channel::StrokeStart),
+            (false, true) => (1, Channel::StrokeEnd),
+            _ => return None,
+        };
+        let Curve { duration, delay, kind } = pace.curve;
+        let timing = match kind {
+            CurveKind::Preset(name) => Timing::Preset(name),
+            CurveKind::Bezier(points) => Timing::Bezier(points),
+            CurveKind::Spring { .. } => return None,
+        };
+        let options = KeyframeOptions { duration, timing, ..Default::default() };
+        Some(super::Loop::tween(channel, [from[index], self.target[index]], pace.start + delay, options))
+    }
+
     fn carry(&mut self, to: [f64; 2]) {
         if let Some((from, _)) = &mut self.start {
             for axis in 0..2 {
@@ -614,6 +632,7 @@ impl Motion {
             shadow: MovingShadow::new(shown.shadow),
             playing: None,
             looped: None,
+            trim_loop: None,
             settling: None,
             settled: false,
         }
@@ -664,6 +683,10 @@ impl Motion {
     }
 
     fn runs(&self) -> bool {
+        self.trim.runs() || self.runs_besides_trim()
+    }
+
+    fn runs_besides_trim(&self) -> bool {
         self.center.runs()
             || self.size.runs()
             || self.opacity.runs()
@@ -677,7 +700,6 @@ impl Motion {
             || self.path.as_ref().is_some_and(|path| path.running())
             || self.sides.as_ref().is_some_and(|sides| sides.runs())
             || self.shader.as_ref().is_some_and(|shader| shader.runs())
-            || self.trim.runs()
             || self.shadow.runs()
     }
 
@@ -1109,6 +1131,11 @@ impl Movers {
         self.motions.get(&e).filter(|motion| motion.paint == self.paint)?.looped.as_ref()
     }
 
+    pub(super) fn line_loop(&self, e: u32) -> Option<&super::Loop> {
+        let motion = self.motions.get(&e).filter(|motion| motion.paint == self.paint)?;
+        motion.trim_loop.as_ref().or_else(|| motion.looped.as_ref().filter(|known| known.has(super::LoopPart::Line)))
+    }
+
     fn recycle(spare: &mut Vec<Box<Motion>>, mut motion: Box<Motion>) {
         if spare.len() < 32 {
             motion.keyed_path = None;
@@ -1120,6 +1147,7 @@ impl Movers {
             motion.depth = None;
             motion.playing = None;
             motion.looped = None;
+            motion.trim_loop = None;
             motion.followed = None;
             spare.push(motion);
         }
@@ -1630,7 +1658,9 @@ impl PageLayout {
         if let Some(shader) = motion.shader.as_mut() {
             shader.is_stopped = movers.clocks.stands(&self.layout.tree, e);
         }
-        let mut wake = motion.runs().then_some(FRAME);
+        motion.trim_loop = None;
+        let moving = motion.runs_besides_trim();
+        let mut wake = (moving || motion.trim.runs()).then_some(FRAME);
         movers.runs += usize::from(wake.is_some() || motion.playing.is_some());
         if motion.glides() {
             movers.glides = true;
@@ -1696,6 +1726,14 @@ impl PageLayout {
                 let has_line = traits.is_path && is_plain(kind) && !matches!(effects.mask(), Some(super::MaskOperand::Path { .. }));
                 motion.looped = super::Loop::of(playing, shown.turn, has_line, traits.is_mirrored, lag, looped, played, movers.begins_loops).filter(|_| !traits.flips);
                 keeps_shown = motion.looped.is_some();
+                if motion.trim.runs() && has_line && lag == 0. && tail == 0. && effects.glass().is_none()
+                    && motion.looped.as_ref().is_some_and(|track| !track.has(super::LoopPart::Line))
+                    && let Some(stroke) = motion.trim.stroke_loop()
+                {
+                    motion.trim_loop = Some(stroke);
+                    shown.trim = None;
+                    wake = moving.then_some(FRAME);
+                }
             }
             let progress = motions.scrub.or_else(|| playing.progress(played)).filter(|_| motion.looped.is_none());
             if playing.source.is_timed() {
