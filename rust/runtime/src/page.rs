@@ -186,7 +186,7 @@ pub struct Page<'doc> {
     follows_pointer: bool,
     slides: crate::layout::slides::Slides,
     session: Session<'doc>,
-    layout: PageLayout,
+    layout: Box<PageLayout>,
     display: Display,
     access: Vec<AccessNode>,
     speech: access::PageSpeech,
@@ -506,7 +506,7 @@ impl<'doc> Page<'doc> {
         display.exits = config.exits;
         display.skip_field_labels = facts.skip_field_labels;
         let reads_media = facts.reads_media;
-        let mut layout = PageLayout::default();
+        let mut layout = Box::<PageLayout>::default();
         if session.has_lazy_rows() {
             layout.reuse_row_buffers();
         }
@@ -3096,3 +3096,9 @@ pub(crate) mod row_drag;
 
 #[cfg(test)]
 mod control_table;
+
+#[cfg(test)]
+#[test]
+fn a_page_moves_through_a_small_stack() {
+    assert!(size_of::<Page<'_>>() <= 5 << 10);
+}
