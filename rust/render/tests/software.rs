@@ -1186,7 +1186,7 @@ fn transformed_groups_against_the_mac_snapshots_at_2x() {
             "scale-one-and-a-half 0/0",
             "turn-quarter 0/0",
             "turn-thirty 295/46",
-            "turn-and-scale 268/55",
+            "turn-and-scale 405/44",
             "rounded-scaled 228/61",
             "two-boxes-turned 720/76",
             "mask-box 92/23",
@@ -1195,6 +1195,18 @@ fn transformed_groups_against_the_mac_snapshots_at_2x() {
             "path-curve-stroke 248/22",
         ]
     );
+}
+
+#[test]
+fn a_turned_group_that_grows_is_as_sharp_as_one_of_that_size() {
+    for scale in [1, 2] {
+        let draw = |side: u32, zoom: u32| {
+            let source = format!("ZStack {{ Rect().frame(width: {side}, height: {side}).background(\"#FF0000\") }}.frame(width: 120, height: 120).rotation(30).scale({zoom})");
+            snapshot(&mut page(&source, 120, 120), 120, 120, scale)
+        };
+        let (grown, whole) = (draw(20, 4), draw(80, 1));
+        assert!(grown.bgra() == whole.bgra(), "at {scale}x");
+    }
 }
 
 /// The alpha along the middle row of a picture at 2x, from the left edge.

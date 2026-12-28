@@ -351,15 +351,13 @@ impl Painter<'_> {
         }
         let mut transform = self.moved;
         if self.transformed {
-            transform.tx *= self.scale;
-            transform.ty *= self.scale;
+            transform = transform.then(Affine { a: self.scale, d: self.scale, ..Affine::IDENTITY });
             let mut parent = self.behind;
             while let Some(group) = parent {
                 transform = transform.then(group.place);
                 parent = group.parent;
             }
-            transform.tx /= self.scale;
-            transform.ty /= self.scale;
+            transform = transform.then(Affine { a: 1. / self.page_scale, d: 1. / self.page_scale, ..Affine::IDENTITY });
         }
         let (visible, _, rate) = visible_words(words, transform, size);
         let rgb = packed(color, 1.) & !255;
