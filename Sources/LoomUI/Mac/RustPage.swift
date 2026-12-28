@@ -310,6 +310,20 @@ final class LoomRustSession: LoomPageSession {
     }
 }
 
+private final class ArrivingPicture {
+    let name: String, size: CGSize; private var request: LoomImageRequest?, isWanted = true
+    init(_ name: String, _ size: CGSize, _ scale: CGFloat, from source: LoomImageSource, on layer: CALayer, shade: @escaping (CGImage) -> CGImage?) {
+        (self.name, self.size) = (name, size)
+        request = source.loadImage(name, size: size, scale: scale) { [weak self, weak layer] image, animated in
+            guard self?.isWanted == true, let layer else { return }
+            LoomLayerTransaction.still { layer.contents = image.flatMap(shade) }
+            if animated { let fade = CABasicAnimation(keyPath: "contents"); fade.duration = LoomSourceImageState<CGImage>.arrivalFade; layer.add(fade, forKey: "contents") }
+        }
+    }
+    func cancel() { if isWanted { isWanted = false; request?.cancel() } }
+    deinit { cancel() }
+}
+
 final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI"] == "1" || LoomSwiftTrial.enabled
     private final class OpeningText {
@@ -638,7 +652,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             }
             let host = box.key.host != nil, small = entry != nil || plan.size.width * plan.size.height <= 2048
             if host || box.emojis.isEmpty && StreamedText.fillsBands(box, plan) {
-                return attached(LoomMacPaintGrown(scale, gravity) { layer, kept in
+                return attached(LoomMacPaintGrown(scale, gravity, false) { layer, kept in
                     let old = kept as? PaintedText
                     let grown = PaintedText(box, plan.key, after: host ? nil : old)
                     if host, old?.matches(box, plan) == true, layer.contents != nil { return grown }
@@ -676,16 +690,23 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         guard !s.image.hasPrefix(LoomFlights.ghostPrefix) else { return nil }
         let mode = img.mode, clips = ImageLayer.clips(mode) || s.clip
         if let source = view.renderer.images, source.handles(s.image) {
-            guard size.width > 0, size.height > 0, !source.appliesTransforms(s.image), source.hasReadyImage(s.image, size: size, scale: scale, options: LoomImageOptions()) else { return nil }
-            var image: CGImage?
-            if let req = source.loadImage(s.image, size: size, scale: scale, update: { img, _ in image = img }) { req.cancel(); return nil }
-            if let original = image, let tint = ImageLayer.ownTint(s, theme: theme) {
-                if !img.greyTint, let hit = tints.get(tint, owner: original) { image = hit }
-                else {
-                    image = ImageLayer.tinted(original, tint, grey: img.greyTint)
-                    if !img.greyTint, let image { tints.set(tint, image, owner: original) }
+            guard size.width > 0, size.height > 0, !source.appliesTransforms(s.image) else { return nil }
+            let tint = ImageLayer.ownTint(s, theme: theme), grey = img.greyTint, linear = img.linearGray, name = s.image
+            let shade = { [weak self] (original: CGImage) -> CGImage? in
+                guard let tint else { return linear ? LoomLinearGray.image(original) : original }
+                if !grey, let hit = self?.tints.get(tint, owner: original) { return hit }
+                let image = ImageLayer.tinted(original, tint, grey: grey); if !grey, let image { self?.tints.set(tint, image, owner: original) }; return image
+            }
+            guard source.hasReadyImage(name, size: size, scale: scale, options: LoomImageOptions()) else {
+                guard LoomSwiftTrial.enabled else { return nil }
+                return LoomMacPaintGrown(scale, ImageLayer.ordinaryGravity(mode), clips) { layer, kept in
+                    if let old = kept as? ArrivingPicture { if old.name == name, old.size == size { return old }; old.cancel() }
+                    return ArrivingPicture(name, size, scale, from: source, on: layer, shade: shade)
                 }
-            } else if img.linearGray { image = image.map(LoomLinearGray.image) }
+            }
+            var image: CGImage?
+            if let req = source.loadImage(name, size: size, scale: scale, update: { img, _ in image = img }) { req.cancel(); return nil }
+            image = image.flatMap(shade)
             return LoomMacPaintImage(image, scale, ImageLayer.ordinaryGravity(mode), clips, ImageLayer.fullCenter, false)
         }
         let symbolFallback = LoomSymbolStyle.fallback(img.symbol, name: s.image), name = symbolFallback ?? s.image

@@ -18,7 +18,7 @@ id LoomMacPaintDeferred(NSInteger job, CGFloat scale, CALayerContentsGravity gra
 typedef id _Nullable (^LoomMacLayerPaint)(CALayer *layer, id _Nullable kept);
 typedef id _Nonnull (^LoomMacInlineBinding)(CALayer *layer, id _Nullable kept, CGPoint origin);
 id LoomMacTextMedia(id ink, CGSize measured, BOOL smooth, LoomMacInlineBinding mount);
-id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, LoomMacLayerPaint paint);
+id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, LoomMacLayerPaint paint);
 
 @interface LoomMacDisplay : NSObject
 + (void)performFrame:(void (NS_NOESCAPE ^)(void))updates;
