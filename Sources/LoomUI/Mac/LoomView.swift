@@ -366,11 +366,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func finishPresentationUpdate(_ pending: LoomPresentationUpdate<LoomTheme>) {
         let fullRenders = themeStats.full
-        if let request = pending.request {
-            setTheme(request.theme, force: request.force, rebuilds: request.rebuilds, defersHidden: true)
-        }
+        if let request = pending.request { setTheme(request.theme, force: request.force, rebuilds: request.rebuilds, defersHidden: true) }
         if pending.needsRender(waiting: themeSchedule.waiting, themeRendered: themeStats.full != fullRenders) {
-            update(force: pending.force)
+            updateNow(force: pending.force)
         }
     }
 
@@ -1388,9 +1386,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     #endif
-    public func updateNow() {
-        update(force: !committed || heldRows.needsPlacement)
-        if loomRustControls || rustDeferredLayout && rustLayoutHasFields { rustPage?.flushPendingSync() }
+    public func updateNow() { updateNow(force: !committed || heldRows.needsPlacement) }
+
+    private func updateNow(force: Bool) {
+        update(force: force)
+        if presentationUpdate == nil, loomRustControls || rustDeferredLayout && rustLayoutHasFields { rustPage?.flushPendingSync() }
     }
     func forceUpdate() { update(force: true) }
     package func updateIfPending() { if runtime.hasPendingChanges || heldUpdate != nil || !committed { updateNow() } }
