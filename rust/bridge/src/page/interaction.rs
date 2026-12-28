@@ -866,6 +866,128 @@ mod tests {
     }
 
     #[test]
+    fn hosted_row_swipes_match_the_swift_recording() {
+        use crate::page::{host, open_hosted, queries::query, step};
+        use Input::{Bool, Double, Int, List, Null, Record, Text};
+
+        const RECORDING: &str = include_str!("../../../runtime/tests/fixtures/row-swipes.txt");
+
+        fn encoded(fields: &[Input<'_>]) -> Vec<u8> {
+            let mut w = frame::Writer(b"LPI1".to_vec());
+            library::input(&mut w, List(fields)).unwrap();
+            w.0
+        }
+
+        extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
+            if kind != host::TEXT { return; }
+            let question = find::<Vec<u8>>(request).unwrap();
+            for title in RECORDING.lines().nth(1).unwrap().split(';') {
+                let mut fields = title.rsplitn(3, ' ');
+                let height = fields.next().unwrap();
+                let width = fields.next().unwrap();
+                let text = match fields.next().unwrap() { "" => " ", text => text };
+                let mut key = frame::Writer(Vec::new());
+                library::input(&mut key, Text(text)).unwrap();
+                if question.windows(key.0.len()).any(|part| part == key.0) {
+                    let size = encoded(&[Double(width.parse().unwrap()), Double(height.parse().unwrap())]);
+                    host::answer(request, Some(&size));
+                    return;
+                }
+            }
+        }
+
+        fn swipes(id: u64, calls: &mut String) -> Option<Vec<(u64, u32, f64)>> {
+            let answer = query(id, &[Text("swipes")])?;
+            let data = [b"LPI1\x06", &answer[..]].concat();
+            packet(&data, |value| {
+                let List([List(rows), List(_), List(sent)]) = value else { return None };
+                for call in *sent {
+                    calls.push(match call {
+                        List([Int(_), Int(_), List([Text("began" | "changed" | "ended"), Double(_), Double(_), Double(_)])]) => 'm',
+                        List([Int(_), Int(_), Int(-1 | 1)]) => 's',
+                        _ => return None,
+                    });
+                }
+                rows.iter().map(|row| {
+                    let List([Int(identity), Int(node), Bool(_), Bool(_), Double(direction), Double(_), Int(handle), ..]) = row else {
+                        return None;
+                    };
+                    let motion = find::<std::sync::Mutex<loom_motion::SwipeMotion>>(*handle as u64)?;
+                    assert!(crate::free(*handle as u64));
+                    let motion = motion.lock().unwrap();
+                    let scale = motion.parameters().display_scale;
+                    let offset = direction * (motion.body().value * scale).round() / scale;
+                    Some((*identity as u64, (*node).try_into().ok()?, offset))
+                }).collect()
+            })
+        }
+
+        let hex = RECORDING.lines().next().unwrap();
+        let document: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let mut counts = [(0, 0); 3];
+        for case in RECORDING.split("\ncase ").skip(1) {
+            let (name, steps) = case.split_once('\n').unwrap();
+            let [_, rtl, calm] = name.split_whitespace().collect::<Vec<_>>()[..] else { panic!("{name}") };
+            let flags = 2 * i64::from(rtl.parse::<bool>().unwrap()) + 4 * i64::from(calm.parse::<bool>().unwrap());
+            let count = &mut counts[flags as usize / 2];
+            count.0 += 1;
+            let surface = |now| [Int(400), Int(420), Double(now), Int(1), Int(1), Int(flags), Null, Int(0)];
+            let mut now = 1.;
+            let opening = encoded(&[List(&surface(now)), List(&[]), List(&[]), Record(&[]), Null, Bool(false), Text("rawInputs")]);
+            let opened = open_hosted(Some(&document), 2, Some(&opening), host::Asker::new(0, measure));
+            assert_eq!(opened.state, crate::DONE, "{name}");
+            let id = opened.id;
+            let mut calls = String::new();
+            for line in steps.lines() {
+                let [action, log, places] = line.split(" | ").collect::<Vec<_>>()[..] else { panic!("{line}") };
+                let words: Vec<_> = action.split_whitespace().collect();
+                let number = |i: usize| words[i].parse::<f64>().unwrap();
+                now += if words[0] == "wait" { number(1) } else { 0.016 };
+                let events: &[Input<'_>] = match words[0] {
+                    "work" => &[List(&[Int(1), Text("work"), List(&[Bool(words[1].parse().unwrap())])])],
+                    "wheel" | "wait" => &[],
+                    _ => panic!("{line}"),
+                };
+                let data = encoded(&[List(&surface(now)), List(&[]), List(events), List(&[])]);
+                assert_eq!(step(id, Some(&data), Output::Advance).state, crate::DONE, "{name}: {line}");
+                if words[0] == "wheel" {
+                    let phase = match words[4] { "began" => 1, "changed" => 4, "ended" => 8, _ => panic!("{line}") };
+                    let (x, y) = (Int(200), Double(number(1) * 70. + 35.));
+                    let wheel = [Int(3), x, y, Double(number(2)), Double(number(3)), Int(phase), Int(0), Bool(true), Int(0), Bool(true)];
+                    let data = encoded(&[List(&surface(now)), List(&[]), List(&[x, y, Int(0)]), List(&[List(&wheel)])]);
+                    let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+                    let answer = dispatch(id, Some(&data));
+                    assert_eq!(answer.state, crate::DONE, "{name}: {line}");
+                    let bytes = find::<Vec<u8>>(answer.id).unwrap();
+                    let reply = bytes.strip_prefix(b"LPU1").unwrap();
+                    assert!(matches!(reply, [0 | 1, 0, 0, 0, 0] | [0 | 1, 0, 0, 0, 0, 1]), "{name}: {line}: {reply:?}");
+                    let changed = crate::with_page_snapshot(id, |s| s.revision != revision).unwrap();
+                    assert_eq!(reply.len() == 6, changed, "{name}: {line}");
+                    assert!(crate::free(answer.id));
+                }
+                let mut rows = swipes(id, &mut calls).unwrap_or_else(|| panic!("{name}: {line}: invalid swipe reply"));
+                assert_eq!(calls, log.chars().filter(|c| matches!(c, 'm' | 's')).collect::<String>(), "{name}: {line}");
+                let offsets: Vec<_> = crate::with_page_snapshot(id, |s| {
+                    let actual = s.session.values().text(s.session.state()[0]).unwrap().replace(' ', ",");
+                    assert_eq!(actual, log, "{name}: {line}");
+                    s.session.instances().iter().filter_map(|row| {
+                        let properties = row.properties.slice(s.session.properties()).unwrap();
+                        if !properties.iter().any(|p| p.key == 137) { return None; }
+                        let swipe = rows.iter().position(|&(identity, node, _)| identity == row.identity.0 && node == row.node.0);
+                        Some(swipe.map_or(0., |i| rows.swap_remove(i).2))
+                    }).collect()
+                }).unwrap();
+                assert!(rows.is_empty(), "{name}: {line}: unmatched rows {rows:?}");
+                let expected: Vec<_> = places.split_whitespace().map(|n| n.parse::<f64>().unwrap()).collect();
+                assert_eq!(offsets, expected, "{name}: {line}");
+                count.1 += 1;
+            }
+            assert!(crate::free(id));
+        }
+        assert_eq!(counts, [(16, 231); 3]);
+    }
+
+    #[test]
     fn wheel_packets_move_and_close_a_revealed_row_as_recorded_in_swift() {
         use Input::{Bool, Double, Int, List, Null, Text};
         let recording = include_str!("../../../runtime/tests/fixtures/row-wheels.txt").replace("\r\n", "\n");
