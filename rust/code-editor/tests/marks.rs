@@ -25,6 +25,19 @@ fn marks_skip_unlocated_diagnostics_and_keep_the_worst_severity_per_line() {
 }
 
 #[test]
+fn missing_lines_share_the_utf16_end_without_hiding_earlier_lines() {
+    let diagnostics = [7, 2, 8, 1].map(|line| diagnostic(line, 1, "warning", false));
+    for text in ["😀\r\nitem", "😀\r\nitem\n"] {
+        let marks = CodeDiagnosticMarks::new(&diagnostics, text);
+        let end = NsRange::new(length(text), 1);
+        assert_eq!(marks.marks()[0].range, end);
+        assert_eq!(marks.marks()[1].range, NsRange::new(4, 4));
+        assert_eq!(marks.marks()[2].range, end);
+        assert_eq!(marks.marks()[3].range, NsRange::new(0, 2));
+    }
+}
+
+#[test]
 fn changed_lines_cover_only_the_differing_middle() {
     assert_eq!(CodeLineChanges::lines("a\nb\nc", "a\nc"), BTreeSet::from([2]));
     assert_eq!(CodeLineChanges::lines("a\nb", "a\nb\nc"), BTreeSet::from([3]));
