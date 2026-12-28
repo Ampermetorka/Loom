@@ -1506,11 +1506,13 @@ mod tests {
         };
         let instances = [
             ShaderInstance {
+                key: None,
                 values: [10.0, 12.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 2.0, 3.0, 4.0],
                 cell: 0,
                 glyph: Some(Arc::from("S")),
             },
             ShaderInstance {
+                key: None,
                 values: [10.0, 12.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
                 cell: 0,
                 glyph: Some(Arc::from("Z")),

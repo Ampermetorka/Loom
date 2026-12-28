@@ -186,7 +186,8 @@ impl PageLayout {
     pub fn asked_size(&self, e: u32) -> Option<[f64; 2]> {
         let shown = self.movers.shown(e)?.frame;
         let rest = self.layer(e, self.layout.tree.n(e).frame);
-        (shown.width != rest.width || shown.height != rest.height).then_some([rest.width, rest.height])
+        if shown.width == rest.width && shown.height == rest.height { return None; }
+        self.movers.motions.get(&e).map(|motion| motion.picture_size)
     }
 
     fn was_hidden(&self, e: u32) -> bool {

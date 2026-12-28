@@ -956,9 +956,6 @@ impl DesktopPage {
             self.last = None;
             self.children.truncate(self.used);
         }
-        if self.root.asks_again() {
-            self.last = None;
-        }
         for (_, child, page) in &mut self.children {
             let _child = crate::desktop::media::named_pictures::ChildImages::enter(*child);
             if page.asks_again() {
@@ -971,6 +968,9 @@ impl DesktopPage {
         }
         loom_bridge::with_painted_page(handle, |snapshot| {
             let stamp = (surface, Revision::from(&snapshot));
+            if self.root.resources.text.revision() == Some(stamp.1) && self.root.asks_again() {
+                self.last = None;
+            }
             let active = snapshot
                 .display
                 .drawing()

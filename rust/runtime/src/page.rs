@@ -822,7 +822,7 @@ impl<'doc> Page<'doc> {
                 .is_some_and(|i| i.controls.steps_move(self.surface.now) || i.edit_menus.moves())
             || self.session.scene_moving()
             || self.display.drawing().is_some_and(|s| s.host_physics_moving())
-            || wake.is_some_and(|delay| delay <= 0.0);
+            || wake.is_some_and(|delay| delay <= 0.0 || self.surface.renders_frames && delay <= crate::display::FRAME);
         let due = [
             if self.host_timers { None } else { self.session.next_deadline() },
             self.display.drawing().and_then(|s| s.next(self.surface.now, turns)),
@@ -3573,7 +3573,10 @@ impl<'doc> Page<'doc> {
         let mut changed = std::mem::take(&mut self.host_changed)
             || scene_frame
             || prior != self.session.revision()
-            || self.display.drawing().and_then(|s| s.next(self.surface.now, false)).is_some_and(|due| surface.now >= due)
+            || self.display.drawing().is_some_and(|scene| {
+                scene.next(self.surface.now, false).is_some_and(|due| surface.now >= due)
+                    || surface.renders_frames && surface.now > self.surface.now && scene.next_wake().is_some_and(|wake| wake <= crate::display::FRAME)
+            })
             || self.slides.moving() && self.surface.now != surface.now
             || self.layout.is_moving()
             || self.layout.awaits_rows()

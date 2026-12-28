@@ -1465,13 +1465,20 @@ impl PageLayout {
         }
     }
 
-    pub fn presentation(&self, e: u32) -> (Shown, [bool; 4]) {
+    pub fn presentation(&self, e: u32) -> (Shown, bool, bool, Option<f64>, Option<&str>, Option<(&str, f64)>) {
         let node = self.layout.tree.n(e);
         let shown = self.movers.shown(e).unwrap_or_else(|| {
             let effects = self.effects.get(&e).map(Arc::as_ref).unwrap_or(Effects::empty());
             self.model(e, node.kind, &self.paints[e as usize], effects, self.layer(e, node.frame))
         });
-        (shown, [self.movers.covers(e), self.movers.moves(e), self.movers.moving_sides(e).is_some(), self.movers.shown_path(e).is_some()])
+        let side = self.movers.moving_sides(e).and_then(|sides| sides.inside(shown.frame).next().map(|f| f.height));
+        let mask = self.movers.keyed_path(e).and_then(|data| {
+            let mut mask = self.mask_operand(e)?.clone();
+            self.movers.apply_mask(e, &mut mask);
+            let MaskOperand::Path { trim: Some([_, end]), .. } = mask else { return None };
+            Some((data.as_ref(), end))
+        });
+        (shown, self.movers.covers(e), self.movers.moves(e), side, self.movers.shown_path(e).map(AsRef::as_ref), mask)
     }
 
     pub fn shown(&mut self, e: u32, stage: &Stage) -> (Shown, bool) {
@@ -1515,7 +1522,14 @@ impl PageLayout {
             && !self.movers.clocks.above(&self.layout.tree, e)
             && self.stands_free(e, fx_ref, own, scope);
         let mut shown = self.model(e, kind, &self.paints[e as usize], fx_ref.unwrap_or(Effects::empty()), own);
+        let offset = shown.turn.offset;
         let moved = self.moving_with(e, kind, fx_ref, &mut shown, &stage);
+        if matches!(kind, Kind::Image | Kind::Media) && let Some(motion) = self.movers.motions.get_mut(&e) {
+            let target = Frame { x: own.x + scope.origin[0] + offset[0], y: own.y + scope.origin[1] + offset[1], ..own };
+            if !moved.active || (own.width, own.height) == (shown.frame.width, shown.frame.height) || touches_margin(target, scope.clip, CULL_MARGIN) {
+                motion.picture_size = [own.width, own.height];
+            }
+        }
         let free_window = is_free && (!moved.active || shown.window.is_none());
         self.movers.restless += usize::from(!free_window || !moved.rests);
         if !moved.active {

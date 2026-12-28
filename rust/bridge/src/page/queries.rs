@@ -164,22 +164,35 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 if let Some(marker) = layout.tab_marker() { w.floats(&marker)?; }
             }
         }
-        [Input::Text("presentation"), Input::Text(name)] => {
+        [Input::Text("presentation"), Input::Text(name), Input::Int(total)] => {
             let at = page.named_instance(name)?;
             let snapshot = page.snapshot().ok()?;
             if loom_runtime::controls::field_capture::protected_ancestor(snapshot.session, at as usize) { return None; }
             let layout = snapshot.layout;
-            let (shown, flags) = layout.presentation(layout.element(at as usize)?);
+            let (shown, covers, moves, side, path, mask) = layout.presentation(layout.element(at as usize)?);
             let f = shown.frame;
             w.floats(&[f.x, f.y, f.width, f.height, shown.opacity])?;
             w.floats(&shown.turn.offset)?;
             w.floats(&shown.fill.color.unwrap_or([0.; 4]))?;
-            for flag in flags { w.byte(flag.into())?; }
-            w.byte(shown.trim.is_some().into())?;
-            w.byte(shown.window.is_some().into())?;
-            if let Some(window) = shown.window { w.floats(&[window.frame.width])?; }
-            if let Some(shadow) = shown.shadow {
-                w.floats(&[shadow.radius, shadow.opacity])?;
+            w.byte(covers.into())?;
+            w.byte(moves.into())?;
+            w.floats(&[shown.turn.scale[0], shown.border])?;
+            w.floats(&shown.radii)?;
+            w.byte(shown.smooth_corners.into())?;
+            for field in [side, shown.trim.map(|t| t[1]), shown.window.map(|r| r.frame.width), shown.blur,
+                          shown.shadow.map(|s| s.radius), shown.shadow.map(|s| s.opacity), shown.shadow.map(|s| s.offset[0]),
+                          shown.reveal.map(|r| r.progress), shown.reveal.map(|r| r.count(usize::try_from(total).unwrap_or(0)) as f64), mask.map(|(_, end)| end)] {
+                w.byte(field.is_some().into())?;
+                if let Some(value) = field { w.floats(&[value])?; }
+            }
+            for data in [path, mask.map(|(path, _)| path)] {
+                if let Some(data) = data {
+                    let path = loom_vectors::path::Path::parse(data.as_bytes())?;
+                    w.count(path.points.len() * 2)?;
+                    for point in path.points { w.floats(&point)?; }
+                } else {
+                    w.count(0)?;
+                }
             }
         }
         [Input::Text("nextWake")] => {

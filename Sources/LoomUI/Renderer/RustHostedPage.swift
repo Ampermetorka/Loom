@@ -161,12 +161,27 @@ final class RustHostedPage {
         return result
     }
 
-    typealias Presentation = (frame: CGRect, opacity: Double, x: Double, y: Double, fill: Ink, covers: Bool, moves: Bool, sides: Bool, path: Bool, trim: Bool, maskWidth: Double?, radius: Double?, shadow: Float?)
-    func presentation(_ id: String) -> Presentation? {
-        guard var data = observe([.string("presentation"), .string(id)]), let frame = data.rect(), let opacity = data.double(),
+    struct Presentation {
+        let frame: CGRect, opacity: Double, x: Double, y: Double, fill: Ink, covers: Bool, moves: Bool, sx: Double, border: Double, radii: Radii
+        let side: Double?, trim: Double?, maskWidth: Double?, blur: Double?, radius: Double?, shadow: Float?, shadowX: Double?
+        let reveal: Double?, letters: Double?, maskEnd: Double?, path: [Double]?, mask: [Double]?
+    }
+
+    func presentation(_ id: String, letters: Int = 0) -> Presentation? {
+        guard var data = observe([.string("presentation"), .string(id), .int(letters)]), let frame = data.rect(), let opacity = data.double(),
               let x = data.double(), let y = data.double(), let r = data.double(), let g = data.double(), let b = data.double(), let a = data.double(),
-              let covers = data.byte(), let moves = data.byte(), let sides = data.byte(), let path = data.byte(), let trim = data.byte(), let mask = data.byte() else { return nil }
-        return (frame, opacity, x, y, Ink(r, g, b, a), covers != 0, moves != 0, sides != 0, path != 0, trim != 0, mask == 0 ? nil : data.double(), data.double(), data.double().map(Float.init))
+              let covers = data.byte(), let moves = data.byte(), let sx = data.double(), let border = data.double(),
+              let tl = data.double(), let tr = data.double(), let br = data.double(), let bl = data.double(), let smooth = data.byte() else { return nil }
+        var radii = Radii(tl, isSmooth: smooth != 0)
+        (radii.tr, radii.br, radii.bl) = (tr, br, bl)
+        func field() -> Double? { data.byte() == 1 ? data.double() : nil }
+        func path() -> [Double]? {
+            guard let count = data.count(), count > 0 else { return nil }
+            return (0..<count).compactMap { _ in data.double() }
+        }
+        return Presentation(frame: frame, opacity: opacity, x: x, y: y, fill: Ink(r, g, b, a), covers: covers != 0, moves: moves != 0, sx: sx, border: border, radii: radii,
+                            side: field(), trim: field(), maskWidth: field(), blur: field(), radius: field(), shadow: field().map(Float.init), shadowX: field(),
+                            reveal: field(), letters: field(), maskEnd: field(), path: path(), mask: path())
     }
 
     var nextWake: Double? {

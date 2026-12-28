@@ -389,6 +389,7 @@ pub(super) use moving_sides::Sides;
 mod implicit;
 
 pub(crate) struct Motion {
+    pub(super) picture_size: [f64; 2],
     playback: Option<Box<implicit::Playback>>,
     keyed_path: Option<Arc<str>>,
     mask_progress: Option<f64>,
@@ -695,6 +696,7 @@ impl Motion {
     pub fn new(shown: &Shown, traits: &Traits<'_>) -> Self {
         let Frame { x, y, width, height } = shown.frame;
         Self {
+            picture_size: [width, height],
             playback: None,
             keyed_path: None,
             mask_progress: None,

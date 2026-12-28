@@ -219,7 +219,8 @@ impl<'a> PagePaint<'a> {
             height: (frame.height - padding.vertical()).max(0.),
         };
         let target = inset(node.frame);
-        let request = crate::runtime::Size { width: target.width, height: target.height };
+        let [width, height] = layout.asked_size(layer.element).unwrap_or([target.width, target.height]);
+        let request = crate::runtime::Size { width, height };
         Ok((inset(layer.frame), request))
     }
 
