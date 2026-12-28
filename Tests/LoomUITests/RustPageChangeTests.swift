@@ -1399,6 +1399,7 @@ final class RustPageChangeTests: XCTestCase {
                 inTurn(reference, page) { set("wide", .bool(wide), in: $0) }
                 let frame = try XCTUnwrap(page.frame(ofElement: "target"))
                 XCTAssertEqual(frame.size, CGSize(width: wide ? 120 : 40, height: 30))
+                if page.rustOnly { XCTAssertEqual(page.element(id: "target")?.frame.size, frame.size) }
                 if let reference { XCTAssertEqual(frame, try XCTUnwrap(reference.frame(ofElement: "target"))) }
                 XCTAssertEqual(page.renderedImage(ofElement: "target", scale: 2)?.frame, frame)
                 XCTAssertEqual(page.visualStyle(ofElement: "target")?.opacity, reference.map { $0.visualStyle(ofElement: "target")?.opacity } ?? (wide ? 0.75 : 0.25))
