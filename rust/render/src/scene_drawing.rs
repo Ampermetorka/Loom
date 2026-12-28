@@ -445,6 +445,37 @@ impl SceneDrawing {
                         children: end.checked_sub(at as u32 + 1).ok_or(Error::Group)?,
                     }
                 }
+                Step::Group {
+                    effect: Effect::AlphaFilter(filter_index),
+                    end,
+                } => {
+                    let &filter = scene
+                        .filters
+                        .get(filter_index as usize)
+                        .ok_or(Error::Index)?;
+                    let layer = if filter.frame.width <= 0. || filter.frame.height <= 0. {
+                        Layer::Opacity(1.)
+                    } else {
+                        let [gain, bias] = filter.threshold.unwrap_or([1., 0.]);
+                        Layer::AlphaFilter {
+                            bounds: filter.frame,
+                            filter: crate::silhouette::Silhouette {
+                                radius: filter.radius as f32,
+                                blur: filter.blur as f32,
+                                gain: gain as f32,
+                                bias: bias as f32,
+                                tint: filter.tint.map(|v| v as f32),
+                                invert: filter.invert,
+                            },
+                        }
+                    };
+                    let index = drawing.layers.len() as u32;
+                    drawing.layers.push(layer);
+                    Command::Group {
+                        layer: index,
+                        children: end.checked_sub(at as u32 + 1).ok_or(Error::Group)?,
+                    }
+                }
                 Step::Group { effect, end } => {
                     let layer = group(effect, at, viewport)?;
                     let index = drawing.layers.len() as u32;

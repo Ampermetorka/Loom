@@ -2223,3 +2223,72 @@ fn glass_wave_renders_crests_and_shadow_in_scene_drawing() {
     assert!(top_left[2] > top_left[0], "left is redder: {top_left:?}");
     assert!(top_right[0] > top_left[0] + 60 && top_left[2] > top_right[2] + 60, "gradient shifts toward blue: {top_left:?} -> {top_right:?}");
 }
+
+#[test]
+fn alpha_filter_dilates_erodes_blurs_thresholds_tints_and_inverts() {
+    use loom_runtime::display::{Command as Item, Effect, Morphology, Shell, Step};
+    let viewport = Frame { x: 0., y: 0., width: 32., height: 32. };
+    let bounds = Frame { x: 4., y: 4., width: 24., height: 24. };
+    let inner = Frame { x: 12., y: 12., width: 8., height: 8. };
+    let surface = Surface { width: 32., height: 32., scale: 1., effects: true };
+    let render = |filter: Morphology| {
+        let mut scene = Scene::default();
+        scene.filters.push(filter);
+        scene.commands = [
+            Step::Group { effect: Effect::AlphaFilter(0), end: 2 },
+            Step::Fill { shell: Shell { frame: inner, radii: [0.; 4], smooth: false }, color: [1., 1., 1., 1.] },
+        ]
+        .map(|step| Item { element: 0, instance: 0, step })
+        .into();
+        let drawing = SceneDrawing::new(&scene, viewport, &(), &Display::default()).unwrap();
+        let img = paint(surface, drawing.list(), &drawing.content).unwrap();
+        move |x: usize, y: usize| img.bgra().as_chunks::<4>().0[y * 32 + x]
+    };
+
+    let dilated = render(Morphology {
+        radius: 3.,
+        blur: 0.,
+        threshold: None,
+        invert: false,
+        tint: [1., 0., 0., 1.],
+        frame: bounds,
+    });
+    assert_eq!(dilated(16, 16), [0, 0, 255, 255]);
+    assert_eq!(dilated(10, 16), [0, 0, 255, 255]);
+    assert_eq!(dilated(6, 16)[3], 0);
+
+    let eroded = render(Morphology {
+        radius: -2.,
+        blur: 0.,
+        threshold: None,
+        invert: false,
+        tint: [0., 1., 0., 1.],
+        frame: bounds,
+    });
+    assert_eq!(eroded(16, 16), [0, 255, 0, 255]);
+    assert_eq!(eroded(12, 16)[3], 0);
+
+    let blurred_threshold = render(Morphology {
+        radius: 0.,
+        blur: 2.,
+        threshold: Some([20., -10.]),
+        invert: false,
+        tint: [0., 0., 1., 1.],
+        frame: bounds,
+    });
+    assert_eq!(blurred_threshold(16, 16), [255, 0, 0, 255]);
+    assert_eq!(blurred_threshold(6, 16)[3], 0);
+
+    let inverted = render(Morphology {
+        radius: 0.,
+        blur: 0.,
+        threshold: None,
+        invert: true,
+        tint: [1., 1., 1., 1.],
+        frame: bounds,
+    });
+    assert_eq!(inverted(16, 16)[3], 0);
+    assert_eq!(inverted(6, 6), [255, 255, 255, 255]);
+    assert_eq!(inverted(1, 1)[3], 0);
+}
+

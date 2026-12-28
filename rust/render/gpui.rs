@@ -1151,6 +1151,44 @@ impl<'a> Batch<'a> {
                 soft::loom_blur_end(sigma);
                 Ok(())
             }
+            Layer::AlphaFilter { bounds, filter } => {
+                let reach = filter.radius.abs() + 3. * filter.blur;
+                soft::loom_effect_begin(
+                    bounds.x as f32,
+                    bounds.y as f32,
+                    bounds.width as f32,
+                    bounds.height as f32,
+                    reach,
+                );
+                let result = draw(self, children, opacity);
+                let [r, g, b, a] = filter.tint;
+                let arguments = [
+                    [filter.radius, filter.blur, filter.gain, filter.bias],
+                    [r, g, b, a],
+                    [if filter.invert { 1. } else { 0. }, 0., 0., 0.],
+                    [0.; 4],
+                    [0.; 4],
+                    [0.; 4],
+                    [0.; 4],
+                    [0.; 4],
+                ];
+                for v in arguments {
+                    crate::desktop::shader::loom_shader_argument(v[0], v[1], v[2], v[3]);
+                }
+                let _ = soft::loom_effect_end(
+                    9,
+                    0.,
+                    bounds.x as f32,
+                    bounds.y as f32,
+                    bounds.width as f32,
+                    bounds.height as f32,
+                    bounds.width as f32,
+                    bounds.height as f32,
+                    [].as_slice().into(),
+                    0,
+                );
+                result
+            }
         }
     }
 }

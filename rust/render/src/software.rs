@@ -309,6 +309,9 @@ impl<'a> Painter<'a> {
                 return self.shaded(image, offset, sigma, color, children, clip);
             }
             Layer::Blend { mode, linear } => return self.blended(image, mode, linear, children, clip),
+            Layer::AlphaFilter { bounds, filter } => {
+                return self.alpha_filter(image, bounds, filter, children, clip);
+            }
         };
         if children.is_empty() || !bounds.positive() || opacity == 0. {
             return self.draw(image, children, Edges::default());

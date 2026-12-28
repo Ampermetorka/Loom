@@ -155,6 +155,10 @@ pub enum Layer {
         mode: u32,
         linear: bool,
     },
+    AlphaFilter {
+        bounds: Frame,
+        filter: crate::silhouette::Silhouette,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -318,6 +322,15 @@ impl DisplayList<'_> {
                             offset.iter().all(|v| v.is_finite()) && sigma.is_finite() && sigma >= 0.
                         }
                         Layer::Blur(sigma) => sigma.is_finite() && sigma >= 0.0,
+                        Layer::AlphaFilter { bounds, filter } => {
+                            frame_ok(bounds)
+                                && filter.radius.is_finite()
+                                && filter.blur.is_finite()
+                                && filter.blur >= 0.0
+                                && filter.gain.is_finite()
+                                && filter.bias.is_finite()
+                                && filter.tint.iter().all(|v| v.is_finite())
+                        }
                     }
                 }
                 Command::Path(i) => {
