@@ -1420,8 +1420,9 @@ static void playTimedLoops(LoomMacDisplay *display, CALayer *layer, NSData *__st
             group.duration = delay + play.duration * play.repeatCount * (play.autoreverses ? 2 : 1);
             [layer addAnimation:group forKey:key];
         } else {
-            if (clock && clock[0] != 0) play.beginTime = clock[1] == 0 ? 0 : [layer convertTime:clock[1] fromLayer:nil];
-            else play.beginTime = [layer convertTime:CACurrentMediaTime() + (head[3] - NSDate.date.timeIntervalSince1970) fromLayer:nil];
+            CALayer *timeline = layer.superlayer ? layer : display->_root;
+            if (clock && clock[0] != 0) play.beginTime = clock[1] == 0 ? 0 : [timeline convertTime:clock[1] fromLayer:nil];
+            else play.beginTime = [timeline convertTime:CACurrentMediaTime() + (head[3] - NSDate.date.timeIntervalSince1970) fromLayer:nil];
             [layer addAnimation:play forKey:key];
         }
         at += used;
