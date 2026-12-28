@@ -494,10 +494,10 @@ public final class LoomRowMotion {
             let previous = captured[id]
             let destination = LoomRowMotionRuntimePlan.shiftedFrame(target.frame, held: held)
             let step = policy.step(of: id, in: motion, captured: previous, target: destination, hosted: target.hostedView != nil, down: down)
-            let entering = step.entry.contains(.enters)
-            let fades = step.entry.contains(.fades)
+            let entering = step.entry.contains(.enters), fades = step.entry.contains(.fades)
             let movesParts = step.start != destination || destination.intersection(root.bounds).height > 0
             for layer in target.layers {
+                if motion.resizes, previous?.wasClipping == true, step.clipsFrom == nil, layer.mask?.name == Self.clipKey { layer.mask = nil }
                 if let old = step.start {
                     if movesParts, let from = previous?.drawnFrames[ObjectIdentifier(layer)],
                        let to = settled(layer) {
@@ -742,7 +742,7 @@ public final class LoomRowMotion {
             }
         }
         guard !layers.isEmpty || !natives.isEmpty else { return nil }
-        return Target(layers: layers, frame: frame, isLayerless: rowLayer == nil, natives: natives, isClipping: isClipping)
+        return Target(layers: layers, frame: frame, isLayerless: shown == nil ? rowLayer == nil : element.kind == .scroll || !element.needsLayer, natives: natives, isClipping: isClipping)
     }
 
     public static func renderLayers(in element: Element) -> [CALayer] {
