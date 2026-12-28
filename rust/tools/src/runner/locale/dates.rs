@@ -1,7 +1,8 @@
 use super::{
     English,
+    languages::{LANGUAGES, Names},
     numbers::plural,
-    refused, russian_locale,
+    refused,
     zones::{self, Zone},
 };
 use loom_runtime::{
@@ -38,29 +39,161 @@ const OLDEST: i64 = -62_135_769_600;
 const GREGORIAN: i64 = -141_427;
 
 #[derive(Clone, Copy)]
-pub(super) enum ShortTime {
+pub(super) enum Language {
     English(English),
-    TwentyFourHours,
+    Other(&'static Names),
 }
 
-impl ShortTime {
+impl From<English> for Language {
+    fn from(english: English) -> Self {
+        Self::English(english)
+    }
+}
+
+impl Language {
     pub(super) fn named(name: &str) -> Option<Self> {
-        if russian_locale(name) {
-            Some(Self::TwentyFourHours)
-        } else {
-            English::named(name).map(Self::English)
+        English::named(name)
+            .map(Self::English)
+            .or_else(|| Names::named(name).map(Self::Other))
+    }
+
+    pub(super) fn style(self, name: &str) -> Option<String> {
+        match self {
+            Self::English(english) => style(name, english),
+            Self::Other(names) => names.style(name),
         }
     }
 
-    pub(super) fn write(self, hour: i64, minute: i64) -> Result<String> {
+    pub(super) fn template(self, text: &str) -> Result<String> {
         match self {
-            Self::TwentyFourHours => Ok(format!("{hour:02}:{minute:02}")),
-            Self::English(english) => {
-                let seconds = hour * 3_600 + minute * 60;
-                let pattern = style("time", english).unwrap_or_default();
-                Moment::new(seconds as f64, &Zone::Fixed(0))?.pattern(&pattern, english)
+            Self::English(english) => template(text, english),
+            Self::Other(names) => names.template(&Fields::read(text, false)?, text.contains('L')),
+        }
+    }
+
+    pub(super) fn short_time(self, hour: i64, minute: i64) -> Result<String> {
+        let seconds = hour * 3_600 + minute * 60;
+        let pattern = self.style("time").unwrap_or_default();
+        Moment::new(seconds as f64, &Zone::Fixed(0))?.pattern(&pattern, self)
+    }
+}
+
+impl Names {
+    fn named(name: &str) -> Option<&'static Self> {
+        let name = name
+            .strip_suffix(".UTF-8")
+            .or_else(|| name.strip_suffix(".utf8"))
+            .unwrap_or(name);
+        let (code, region) = name.split_once(['_', '-']).unwrap_or((name, ""));
+        LANGUAGES
+            .iter()
+            .find(|names| names.code == code && (region == names.region || name == code))
+    }
+
+    fn style(&self, name: &str) -> Option<String> {
+        let (date, time) = parts(name)?;
+        let day = match date {
+            "short" => self.short,
+            "medium" => self.medium,
+            "long" => self.dates[2],
+            "full" => self.weekday_dates[2][1],
+            _ => "",
+        };
+        let clock = match time {
+            "m" => self.clock.to_owned(),
+            "s" => format!("{}:ss", self.clock),
+            _ => String::new(),
+        };
+        let between = match (date, time) {
+            ("", _) | (_, "") => "",
+            ("long" | "full", _) => self.between[1],
+            _ => self.between[0],
+        };
+        Some(format!("{day}{between}{clock}"))
+    }
+
+    fn date(&self, fields: &Fields, alone: bool) -> Result<String> {
+        let month = match fields.month {
+            0 => None,
+            1 => Some(0),
+            3 | 4 => Some(fields.month - 2),
+            _ => return refused(),
+        };
+        let weekday = match fields.weekday {
+            0 => None,
+            3 | 4 => Some(fields.weekday - 3),
+            _ => return refused(),
+        };
+        let base = match (weekday, fields.year > 0, month, fields.day > 0) {
+            (None, false, None, false) => return Ok(String::new()),
+            (None, false, Some(month), false) => self.months[month],
+            _ if alone || fields.month == 1 && fields.day == 2 => return refused(),
+            (Some(weekday), false, None, false) => ["ccc", "cccc"][weekday],
+            (None, true, None, false) => self.year,
+            (None, false, None, true) => self.day,
+            (None, true, Some(month), false) => self.year_months[month],
+            (None, false, Some(month), true) => self.month_days[month],
+            (None, true, Some(month), true) => self.dates[month],
+            (Some(weekday), false, None, true) => self.weekday_day[weekday],
+            (Some(weekday), false, Some(month), true) => self.weekday_month_days[month][weekday],
+            (Some(weekday), true, Some(month), true) => self.weekday_dates[month][weekday],
+            _ => return refused(),
+        };
+        let mut made = base.to_owned();
+        for (letter, width) in [('y', fields.year), ('d', fields.day)] {
+            if width > 1 {
+                made = made.replacen(letter, &letter.to_string().repeat(width), 1);
             }
         }
+        Ok(made)
+    }
+
+    fn template(&self, fields: &Fields, alone: bool) -> Result<String> {
+        let date = self.date(fields, alone)?;
+        let time = match (fields.hour > 0, fields.minute > 0, fields.second > 0) {
+            _ if fields.marker > 0 => return refused(),
+            (true, false, true) => return refused(),
+            (true, false, false) if fields.half => self.half[0].to_owned(),
+            (true, false, false) => self.hour.to_owned(),
+            (true, true, second) => {
+                let clock = if fields.half {
+                    self.half[1]
+                } else {
+                    self.clock
+                };
+                clock.replace("mm", if second { "mm:ss" } else { "mm" })
+            }
+            _ => fields.minutes().to_owned(),
+        };
+        let between = match (date.is_empty() || time.is_empty(), fields.month) {
+            (true, _) => "",
+            _ if fields.weekday > 0 && (fields.year, fields.month, fields.day) == (0, 0, 0) => {
+                return refused();
+            }
+            (_, 4) => self.between[1],
+            _ => self.between[0],
+        };
+        Ok(format!("{date}{between}{time}"))
+    }
+
+    fn word(&self, letter: char, width: usize, moment: &Moment) -> Result<Option<&'static str>> {
+        let words = if matches!(letter, 'L' | 'c') {
+            &self.alone
+        } else {
+            &self.words
+        };
+        let month = |names: &'static str| names.split(' ').nth(moment.month as usize - 1);
+        let weekday = |names: &'static str| names.split(' ').nth(moment.weekday as usize);
+        Ok(match (letter, width) {
+            ('G', 1..=3) => Some(self.era),
+            ('M' | 'L', 3) => month(words.short_months),
+            ('M' | 'L', 4) => month(words.months),
+            ('E', 1..=3) | ('e' | 'c', 3) => weekday(words.short_days),
+            ('E' | 'e' | 'c', 4) => weekday(words.days),
+            ('a', 1..=3) => Some(self.markers[usize::from(moment.second >= 43_200)]),
+            ('G' | 'a' | 'E', _) | ('M' | 'L' | 'e' | 'c' | 'Q' | 'q', 3..) => return refused(),
+            _ => None,
+        })
     }
 }
 
@@ -169,7 +302,16 @@ impl Moment {
         text
     }
 
-    fn field(&self, letter: char, width: usize, english: English) -> Result<String> {
+    fn field(&self, letter: char, width: usize, language: Language) -> Result<String> {
+        let (english, first) = match language {
+            Language::English(english) => (english, i64::from(english.day_first())),
+            Language::Other(names) => {
+                if let Some(word) = names.word(letter, width, self)? {
+                    return Ok(word.to_owned());
+                }
+                (English::World, names.first_day)
+            }
+        };
         let hour = self.second / 3_600;
         let month = MONTHS[self.month as usize - 1];
         let weekday = DAYS[self.weekday as usize];
@@ -188,10 +330,7 @@ impl Moment {
             ('M' | 'L', 5) => &month[..1],
             ('d', _) => return number(self.day),
             ('D', _) => return number(self.ordinal),
-            ('e' | 'c', 1 | 2) => {
-                let first = i64::from(english.day_first());
-                return number((self.weekday + 7 - first) % 7 + 1);
-            }
+            ('e' | 'c', 1 | 2) => return number((self.weekday + 7 - first) % 7 + 1),
             ('E', 1..=3) | ('e' | 'c', 3) => &weekday[..3],
             ('E' | 'e' | 'c', 4) => weekday,
             ('E' | 'e' | 'c', 5) => &weekday[..1],
@@ -220,7 +359,8 @@ impl Moment {
         Ok(text.to_owned())
     }
 
-    pub(super) fn pattern(&self, pattern: &str, english: English) -> Result<String> {
+    pub(super) fn pattern(&self, pattern: &str, language: impl Into<Language>) -> Result<String> {
+        let language = language.into();
         let mut made = String::new();
         let mut quoted = false;
         let mut rest = pattern.chars().peekable();
@@ -238,7 +378,7 @@ impl Moment {
                 while rest.next_if_eq(&c).is_some() {
                     width += 1;
                 }
-                made.push_str(&self.field(c, width, english)?);
+                made.push_str(&self.field(c, width, language)?);
             }
         }
         Ok(made)
@@ -262,8 +402,8 @@ impl Moment {
     }
 }
 
-pub(super) fn style(name: &str, english: English) -> Option<String> {
-    let (date, time) = match name {
+fn parts(name: &str) -> Option<(&'static str, &'static str)> {
+    Some(match name {
         "short" => ("short", ""),
         "medium" => ("medium", ""),
         "long" => ("long", ""),
@@ -274,7 +414,11 @@ pub(super) fn style(name: &str, english: English) -> Option<String> {
         "longDateTime" => ("long", "m"),
         "mediumDateTime" | "dateTimeSeconds" => ("medium", "s"),
         _ => return None,
-    };
+    })
+}
+
+pub(super) fn style(name: &str, english: English) -> Option<String> {
+    let (date, time) = parts(name)?;
     let day = match (date, english.day_first()) {
         ("short", false) => "M/d/yy",
         ("medium", false) => "MMM d, y",
@@ -315,7 +459,7 @@ struct Fields {
 }
 
 impl Fields {
-    fn read(template: &str, english: English) -> Result<Self> {
+    fn read(template: &str, half_day: bool) -> Result<Self> {
         let mut fields = Self::default();
         let mut rest = template.chars().peekable();
         while let Some(c) = rest.next() {
@@ -333,7 +477,7 @@ impl Fields {
                 ('E', 1..=3) => (&mut fields.weekday, 3),
                 ('E', 4..=6) => (&mut fields.weekday, width),
                 ('h' | 'H' | 'j', 1 | 2) => {
-                    fields.half = c == 'h' || c == 'j' && english.half_day();
+                    fields.half = c == 'h' || c == 'j' && half_day;
                     (
                         &mut fields.hour,
                         if c == 'j' && width == 2 { 3 } else { width },
@@ -391,15 +535,22 @@ impl Fields {
         })
     }
 
+    fn minutes(&self) -> &'static str {
+        match (self.minute, self.second) {
+            (0, 0) => "",
+            (_, 0) => "m",
+            (0, _) => "s",
+            _ => "mm:ss",
+        }
+    }
+
     fn time(&self) -> Result<String> {
         let hour = if self.half { "h" } else { "HH" };
         let marker = if self.half { "\u{202f}a" } else { "" };
         Ok(match (self.hour, self.minute, self.second) {
             (0, 0, 0) => "a".repeat(self.marker),
             (0, ..) if self.marker > 0 => return refused(),
-            (0, _, 0) => "m".to_owned(),
-            (0, 0, _) => "s".to_owned(),
-            (0, ..) => "mm:ss".to_owned(),
+            (0, ..) => self.minutes().to_owned(),
             (3, 0, 0) if self.half => format!("{hour}\u{202f}aaaa"),
             (_, 0, 0) => format!("{hour}{marker}"),
             (_, 0, _) => return refused(),
@@ -409,8 +560,8 @@ impl Fields {
     }
 }
 
-pub(super) fn template(template: &str, english: English) -> Result<String> {
-    let fields = Fields::read(template, english)?;
+fn template(template: &str, english: English) -> Result<String> {
+    let fields = Fields::read(template, english.half_day())?;
     let mut date = fields.date(english)?;
     let time = fields.time()?;
     let between = if date.is_empty() || time.is_empty() {
@@ -483,4 +634,31 @@ pub(super) fn relative(seconds: f64, reference: f64, zone: &Zone) -> Result<Stri
     } else {
         format!("{text} ago")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Language, Moment, Zone};
+
+    #[test]
+    fn dates_in_the_languages_of_telegram_are_those_of_foundation() {
+        for line in include_str!("../../../proof/dates.txt").lines() {
+            let mut parts = line.split('\t');
+            let mut next = || parts.next().unwrap();
+            let language = Language::named(next()).unwrap();
+            let (seconds, asked, expected) = (next(), next(), next());
+            let pattern = language
+                .style(asked)
+                .map_or_else(|| language.template(asked), Ok)
+                .unwrap_or_else(|_| panic!("{line}"));
+            let made = match seconds.parse() {
+                Ok(seconds) => Moment::new(seconds, &Zone::Fixed(0))
+                    .unwrap()
+                    .pattern(&pattern, language)
+                    .unwrap(),
+                Err(_) => pattern,
+            };
+            assert_eq!(made, expected, "{line}");
+        }
+    }
 }

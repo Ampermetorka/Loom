@@ -1,10 +1,11 @@
 mod bundle;
 mod dates;
+mod languages;
 mod library;
 mod numbers;
 mod zones;
 
-use dates::{Moment, ShortTime};
+use dates::{Language, Moment};
 use loom_compiler::Builtin;
 use loom_runtime::{
     environment::{Answer, FactHost, FormatBatch, Query, cube_root_inputs},
@@ -108,7 +109,7 @@ pub(super) struct Formats {
     english: Option<English>,
     document_numbers: Option<NumberSeparators>,
     system_numbers: Option<NumberSeparators>,
-    short_time: Option<ShortTime>,
+    language: Option<Language>,
     full_duration: Option<FullDuration>,
     clock: Option<English>,
     zone: Result<Zone>,
@@ -124,12 +125,12 @@ impl Formats {
     pub(super) fn system() -> &'static Arc<Self> {
         static SYSTEM: OnceLock<Arc<Formats>> = OnceLock::new();
         SYSTEM.get_or_init(|| {
-            let (english, document_numbers, short_time, full_duration) =
+            let (english, document_numbers, language, full_duration) =
                 chosen_locale("LOOM_LOCALE", "LC_TIME", |name| {
                     (
                         English::named(name),
                         NumberSeparators::named(name),
-                        ShortTime::named(name),
+                        Language::named(name),
                         FullDuration::named(name),
                     )
                 });
@@ -137,7 +138,7 @@ impl Formats {
                 english,
                 document_numbers,
                 system_numbers: chosen_locale("LOOM_LOCALE", "LC_NUMERIC", NumberSeparators::named),
-                short_time,
+                language,
                 full_duration,
                 clock: chosen_locale("LOOM_CLOCK_LOCALE", "LC_TIME", English::named),
                 zone: Zone::chosen(&["LOOM_TIMEZONE", "TZFILE", "TZ"]),
@@ -156,6 +157,13 @@ impl Formats {
             match text(at)? {
                 Some(name) => English::named(name),
                 None => self.english,
+            }
+            .map_or_else(refused, Ok)
+        };
+        let language = |at: usize| {
+            match text(at)? {
+                Some(name) => Language::named(name),
+                None => self.language,
             }
             .map_or_else(refused, Ok)
         };
@@ -229,7 +237,7 @@ impl Formats {
                 numbers::short_duration(double(0)?)
             }),
             DATE => {
-                let english = english(2)?;
+                let language = language(2)?;
                 let option = argument(1);
                 let named = |value| match value {
                     Value::String(id) => values.string(id).map(Some),
@@ -244,15 +252,16 @@ impl Formats {
                 let style = style.unwrap_or("medium");
                 let pattern = match pattern {
                     Some(pattern) => pattern.to_owned(),
-                    None => dates::style(style, english)
-                        .map_or_else(|| dates::template(style, english), Ok)?,
+                    None => language
+                        .style(style)
+                        .map_or_else(|| language.template(style), Ok)?,
                 };
-                dated(zone(3)?, &|moment| moment.pattern(&pattern, english))?
+                dated(zone(3)?, &|moment| moment.pattern(&pattern, language))?
             }
             PATTERN => {
-                let english = english(2)?;
+                let language = language(2)?;
                 let pattern = text(1)?.ok_or(Error::InvalidReference)?;
-                dated(zone(3)?, &|moment| moment.pattern(pattern, english))?
+                dated(zone(3)?, &|moment| moment.pattern(pattern, language))?
             }
             SHORT_TIME => {
                 let field = |at, limit| {
@@ -263,17 +272,12 @@ impl Formats {
                 let (Some(hour), Some(minute)) = (field(0, 24), field(1, 60)) else {
                     return batch.push(&[Input::Null]);
                 };
-                let clock = match text(2)? {
-                    Some(name) => ShortTime::named(name),
-                    None => self.short_time,
-                }
-                .map_or_else(refused, Ok)?;
-                Some(clock.write(hour, minute)?)
+                Some(language(2)?.short_time(hour, minute)?)
             }
-            CLOCK => Some(dates::template("j", english(0)?)?),
+            CLOCK => Some(language(0)?.template("j")?),
             TEMPLATE => {
                 let template = text(0)?.ok_or(Error::InvalidReference)?;
-                Some(dates::template(template, english(1)?)?)
+                Some(language(1)?.template(template)?)
             }
             RELATIVE => {
                 english(usize::MAX)?;
@@ -334,7 +338,7 @@ impl FactHost for Formats {
 
 #[cfg(test)]
 mod tests {
-    use super::{Decimal, FullDuration, NumberSeparators, ShortTime};
+    use super::{Decimal, FullDuration, Language, NumberSeparators};
 
     #[test]
     fn russian_integer_grouping_uses_a_nonbreaking_space() {
@@ -427,17 +431,17 @@ mod tests {
 
     #[test]
     fn short_time_uses_padded_twenty_four_hour_labels_in_russian() {
-        let russian = ShortTime::named("ru_RU").unwrap();
+        let russian = Language::named("ru_RU").unwrap();
         for (hour, minute, expected) in [
             (0, 0, "00:00"),
             (9, 5, "09:05"),
             (12, 0, "12:00"),
             (23, 59, "23:59"),
         ] {
-            assert_eq!(russian.write(hour, minute).unwrap(), expected);
+            assert_eq!(russian.short_time(hour, minute).unwrap(), expected);
         }
-        let english = ShortTime::named("en_US").unwrap();
-        assert_eq!(english.write(9, 5).unwrap(), "9:05\u{202f}AM");
+        let english = Language::named("en_US").unwrap();
+        assert_eq!(english.short_time(9, 5).unwrap(), "9:05\u{202f}AM");
     }
 
     #[test]
