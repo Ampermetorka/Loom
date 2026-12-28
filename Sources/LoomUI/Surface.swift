@@ -3,7 +3,8 @@ import LoomCore
 import LoomCoreAnimationCA
 import LoomGeometry
 
-extension Renderer {
+extension Renderer: LoomTextLayerHost, LoomImageLayerHost {
+    func didDrawLiveText() { counters.liveTextDrawn &+= 1 }
     var limits: LoomLimits { LoomLimits.of(trust) }
 
     func applySurface(_ l: LoomLayer, _ e: Element) {
