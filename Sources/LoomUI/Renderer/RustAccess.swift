@@ -16,6 +16,8 @@ extension Screen {
     #if os(Linux) || os(Windows)
     func finishRustPage(at time: Double) {
         publishRustField()
+        if parent == nil { (GlassHost.size, GlassHost.scale) = (size, scale) }
+        sound?.didRender()
         if hostedPage != nil, parent == nil, let next = describe(at: time) { RenderWindows.current.wake(after: next) }
     }
 

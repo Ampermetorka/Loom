@@ -78,6 +78,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
             if rustWheelMoves { loom_host_redraw() }
         }
+        _ = dressByState()
         Screen.placingRustPage = self
         images.beginFrame()
         defer { images.endFrame() }
@@ -157,7 +158,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return needs
     }
 
-    var needsSwiftLayout: Bool { scenes != nil || runtime.hasBusy || runtime.hasGeometryBindings || document.uses(.onChangeOf, .onAppear, .onDisappear) }
+    var needsSwiftLayout: Bool { scenes != nil || runtime.hasBusy || runtime.hasGeometryBindings || document.uses(.onChangeOf, .onAppear, .onDisappear, .sound, .audio) }
 
     func runHandlers(in size: CGSize, at time: Double) {
         runtime.restoreDeferredFlush()
@@ -183,7 +184,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func glidesInRust(_ element: Element) -> Bool { glideOwner?.kind == .page && hostedPage?.turnedList?.element === element }
 
-    public func wakeForReading() { if hostedPage?.holdsLists == true { wakeHostedPage() } }
+    public func wakeForReading() { wakeHostedPage() }
 
     private var holdsRustSwipe: Bool { drawsRustPage && hostedPage?.holdsSwipes == false && (!painter.swipes.isEmpty || painter.swipes.tracks) }
 
@@ -593,6 +594,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return result
     }
 
+    private func dressByState() -> Bool {
+        let tokens = document.meta["tokensState"]?.asString.flatMap { runtime.value(of: $0) }
+        guard tokens != tokenState else { return false }
+        dress(tokens)
+        return true
+    }
+
     private func dress(_ state: Value?) {
         tokenState = state
         var palette = theme
@@ -816,11 +824,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let entry = painter.timeEntry {
             if let e = entry.element, fieldIsVisible(e), !e.style.disabled { entry.sync(e) } else { focus(nil) }
         }
-        let tokens = document.meta["tokensState"]?.asString.flatMap { runtime.value(of: $0) }
-        if tokens != tokenState {
-            dress(tokens)
-            if !themeListeners.isEmpty { root = layout(in: size) }
-        }
+        if dressByState(), !themeListeners.isEmpty { root = layout(in: size) }
         if rootScreen === self { flights?.step(at: time) }
         painter.flights = rootScreen.flights.flatMap { $0.isIdle ? nil : $0 }
         if painter.flights?.update(self) == true {

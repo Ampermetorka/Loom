@@ -235,7 +235,7 @@ final class RustHostedPage {
 
     fileprivate func followRows(_ session: LoomLayoutSession, in size: CGSize) -> Bool {
         guard holdsLists, surface?.size == size, let runtime, !runtime.awaitsFlush,
-              !runtime.hasBusy, !runtime.hasGeometryBindings, !runtime.document.uses(.onChangeOf),
+              !runtime.hasBusy, !runtime.hasGeometryBindings, !runtime.document.uses(.onChangeOf, .sound, .audio),
               runtime.lazyForEaches.count == 1, let list = runtime.lazyForEaches.first else { return false }
         guard rowsChanged else { return true }
         let previous = list.children.compactMap { $0.locals.last }
