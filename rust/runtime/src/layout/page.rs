@@ -2497,6 +2497,12 @@ impl PageLayout {
             let edit = learned.and_then(|learned| learned.edit);
             let in_place = learned.is_some_and(|learned| learned.in_place);
             tree.rows_mut(e).follow(known, keys, count, edit, in_place, hint);
+            if self.layout.holds_hidden_pages && tree.rows(e).offsets_placed && tree.rows(e).offsets.is_empty()
+                && tree.is_off_slide(e) && let Some(list) = tree.host(e) && !tree.style(list).has(flag::GRID)
+            {
+                let spacing = super::style::or(tree.style(list).spacing, 0.);
+                tree.rows_mut(e).refill(spacing);
+            }
         } else {
             tree.rows_mut(e).elements.fill(NIL);
         }
