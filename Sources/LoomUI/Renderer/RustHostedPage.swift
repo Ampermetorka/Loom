@@ -1,5 +1,6 @@
 #if os(Linux) || os(Windows)
 import CLoomBridge
+import CLoomHost
 import Foundation
 import LoomBridge
 import LoomCore
@@ -22,6 +23,13 @@ final class RustHostedPage {
     private let host: UInt64, clock: Clock
     private var page: LoomBridgeObject?, opening: Opening?, surface: Surface?
     private var pins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:], pinEntriesRead: [LoomRowPinEntry]?
+    final class RowGhost {
+        fileprivate let id: Int
+        fileprivate weak var page: RustHostedPage?
+        fileprivate init(_ id: Int, _ page: RustHostedPage) { (self.id, self.page) = (id, page) }
+        deinit { page?.drop([id]) }
+    }
+    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false
     private weak var runtime: LoomRuntime?
     private var type: Typesetter?
     private(set) var reason: String?, isMoving = false, deadline = Double.infinity
@@ -109,7 +117,9 @@ final class RustHostedPage {
         guard settle(nextSurface) else { return false }
         runtime.deferFlushForRust()
         let events = runtime.takeRustEvents()
-        if events.isEmpty, nextSurface == surface, !isMoving, deadline > time { return true }
+        if events.isEmpty, fades.isEmpty, nextSurface == surface, !isMoving, deadline > time { return true }
+        for fade in fades { _ = observe(fade.command) }
+        fades = []
         return step(nextSurface, events, [])
     }
 
@@ -304,6 +314,7 @@ final class RustHostedPage {
     private func open(_ runtime: LoomRuntime, _ palette: Palette, _ trust: LoomTrust, _ surface: Surface) -> Bool {
         page = nil
         (pins, pinShifts, pinEntriesRead) = ([:], [:], nil)
+        (slides, ghosts, fades, recordsRows) = ([], [:], [], false)
         reason = nil
         self.surface = surface
         (usesSwipes, isSwiping, held, swiped) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
@@ -349,6 +360,70 @@ final class RustHostedPage {
         guard observe([.string("positionPins"), .list(values)]) != nil else { return false }
         pinShifts = shifts
         return tick()
+    }
+
+    private func way(to element: Element, _ known: inout [ObjectIdentifier: [Value]]) -> [Value]? {
+        if let way = known[ObjectIdentifier(element)] { return way }
+        guard let runtime else { return nil }
+        let node = Value.int(Int(element.node)), way: [Value]
+        if let parent = element.parent {
+            guard let before = self.way(to: parent, &known) else { return nil }
+            if let key = runtime.loopKey(of: element) {
+                way = before + [node, .int(-1), key]
+            } else {
+                way = before + [node, .int(parent.children.prefix { $0 !== element }.filter { $0.node == element.node }.count), .null]
+            }
+        } else {
+            guard element === runtime.root else { return nil }
+            way = [node, .int(0), .null]
+        }
+        known[ObjectIdentifier(element)] = way
+        return way
+    }
+
+    func slide(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String, at start: Double) {
+        let offset = offset.map { Value.list([.double(Double($0.x)), .double(Double($0.y))]) } ?? .null
+        slides.append((row.link, [offset, .int(fades ? 1 : 0), height.map { .double(Double($0)) } ?? .null, .double(start), .double(duration), .string(curve)]))
+    }
+
+    func startSlides() -> Bool {
+        guard !slides.isEmpty else { return true }
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let new = slides.compactMap { slide in slide.row.element.flatMap { way(to: $0, &known) }.map { Value.list([.list($0)] + slide.move) } }
+        slides = []
+        return new.isEmpty || observe([.string("slideRows"), .list(new)]) != nil && tick()
+    }
+
+    func ghost(of row: Element) -> RowGhost? {
+        var known: [ObjectIdentifier: [Value]] = [:]
+        guard let way = way(to: row, &known), var reader = observe([.string("watchRow"), .list(way)]), let id = reader.integer(8) else { return nil }
+        recordsRows = true
+        return RowGhost(Int(bitPattern: UInt(id)), self)
+    }
+
+    private func recordRows() {
+        guard recordsRows, let page, let surface else { return }
+        recordsRows = false
+        guard tick() else { return }
+        loom_host_page_begin()
+        _ = loom_host_page_draw(page.id, Float(surface.size.width), Float(surface.size.height), Float(surface.scale))
+    }
+
+    func fade(_ ghost: RowGhost, as id: AnyHashable, at place: CGPoint, duration: Double, start: Double) {
+        recordRows()
+        ghost.page = nil
+        ghosts = ghosts.filter { $0.value.until > start }
+        ghosts[id] = (ghost.id, start + duration)
+        fades.append((ghost.id, [.string("fadeRow"), .int(ghost.id), .double(Double(place.x)), .double(Double(place.y)), .double(start), .double(duration)]))
+    }
+
+    func removeGhosts(_ ids: Set<AnyHashable>) {
+        drop(ids.compactMap { ghosts.removeValue(forKey: $0)?.row })
+    }
+
+    private func drop(_ rows: [Int]) {
+        fades.removeAll { rows.contains($0.row) }
+        if !rows.isEmpty { _ = observe([.string("dropRows"), .list(rows.map { .int($0) })]) }
     }
 
     private func tick() -> Bool {
@@ -466,6 +541,8 @@ extension Screen {
             if held.holdsSwipes { _ = held.settle() }
             painter.swipes.playIcons()
         }
+        painter.rowMoves.removeSettled(at: time)
+        guard held.startSlides() else { return refuse(held.reason ?? "moved rows") }
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }
         return nil
     }

@@ -15,6 +15,7 @@ mod list_moves;
 mod measurements;
 mod media_slots;
 mod queries;
+mod row_ways;
 mod offscreen;
 mod scene_keys;
 mod swipes;

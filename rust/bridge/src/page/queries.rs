@@ -1,4 +1,4 @@
-use super::{PageHandle, find, frame::Writer, host, number};
+use super::{PageHandle, find, frame::Writer, host, input::integer, number, row_ways};
 use loom_runtime::{controls::Point, layout::tree::Kind, session::Input};
 
 fn hosted_editor(kind: u8) -> bool {
@@ -241,6 +241,48 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 Some((loom_runtime::identity::InstanceId(id as u64), number(shift)?))
             }).collect::<Option<std::collections::HashMap<_,_>>>()?;
             page.position_pins(pins).ok()?;
+            w.byte(1)?;
+        }
+        [Input::Text("slideRows"), Input::List(slides)] => {
+            let (mut ways, mut moves) = (Vec::with_capacity(slides.len()), Vec::with_capacity(slides.len()));
+            for &slide in slides {
+                let Input::List(&[way, offset, fades, height, start, seconds, Input::Text(curve)]) = slide else { return None };
+                ways.push(way);
+                moves.push(loom_runtime::display::RowSlide {
+                    offset: match offset {
+                        Input::Null => None,
+                        Input::List(&[x, y]) => Some([number(x)?, number(y)?]),
+                        _ => return None,
+                    },
+                    fades: integer::<u8>(fades)? != 0,
+                    height: match height {
+                        Input::Null => None,
+                        height => Some(number(height)?),
+                    },
+                    start: number(start)?,
+                    curve: loom_motion::Curve::named(curve, number(seconds)?, 0.),
+                });
+            }
+            let rows = row_ways::rows(page, &ways)?;
+            page.slide_rows(rows.into_iter().zip(moves).filter_map(|(row, slide)| Some((row?, slide))));
+            w.byte(1)?;
+        }
+        [Input::Text("watchRow"), way] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            page.watch_leaving_row(id);
+            w.put(&id.0.to_le_bytes())?;
+        }
+        [Input::Text("fadeRow"), Input::Int(id), x, y, start, seconds] => {
+            let id = loom_runtime::identity::InstanceId(id as u64);
+            page.fade_leaving_row(id, [number(x)?, number(y)?], number(start)?, number(seconds)?);
+            w.byte(1)?;
+        }
+        [Input::Text("dropRows"), Input::List(ids)] => {
+            let ids = ids.iter().map(|&id| match id {
+                Input::Int(id) => Some(loom_runtime::identity::InstanceId(id as u64)),
+                _ => None,
+            }).collect::<Option<Vec<_>>>()?;
+            page.drop_leaving_rows(ids);
             w.byte(1)?;
         }
         [Input::Text("captureMoves"), slot, field, Input::List(keys)] => {

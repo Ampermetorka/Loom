@@ -1399,7 +1399,7 @@ impl PageLayout {
             .find(|&e| self.bound[e as usize].identity == id)
     }
 
-    pub(super) fn ensure_by_identity(&mut self) {
+    pub(crate) fn ensure_by_identity(&mut self) {
         if self.by_identity_synced {
             return;
         }

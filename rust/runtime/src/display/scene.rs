@@ -1827,7 +1827,24 @@ impl Traversal<'_> {
         }
     }
 
+    #[cold]
+    fn compose_cut(&mut self, e: u32, cut: Frame, scope: &Scope<'_>, grid: Grid, into: &mut Scene) {
+        let Self::Layout(page) = self else { return };
+        let outer = page.row_moves.cut.replace(e);
+        let frame = Frame { x: cut.x + scope.origin[0], y: cut.y + scope.origin[1], ..cut };
+        let (above, instance) = (into.open.len(), page.instance_of(e));
+        Pen { element: e, instance, unseen: false, into }.open(Effect::Clip(Shell { frame, radii: [0.; 4], smooth: false }));
+        self.compose(e, &Scope { clip: crossing(frame, scope.clip), ..*scope }, grid, into);
+        Pen { element: e, instance, unseen: false, into }.close(above);
+        if let Self::Layout(page) = self {
+            page.row_moves.cut = outer;
+        }
+    }
+
     fn compose(&mut self, e: u32, scope: &Scope<'_>, grid: Grid, into: &mut Scene) {
+        if scope.transforms && let Some(cut) = self.slid_cut(e) {
+            return self.compose_cut(e, cut, scope, grid, into);
+        }
         let node = self.layout.tree.n(e);
         let (kind, own, leaf, name) = (node.kind, node.frame, node.kids.count == 0, node.name);
         if self.layout.tree.style(e).has(flag::HIDDEN) {

@@ -1191,6 +1191,33 @@ impl<'doc> Page<'doc> {
         self.interaction.as_mut().ok_or(Error::PageFault)?.view.position_pins(&self.session, &self.layout, pins)
     }
 
+    pub fn slide_rows(&mut self, slides: impl IntoIterator<Item = (crate::identity::InstanceId, crate::display::RowSlide)>) {
+        if self.layout.slide_rows(slides) {
+            self.show_rows_again();
+        }
+    }
+
+    pub fn watch_leaving_row(&mut self, id: crate::identity::InstanceId) {
+        if self.layout.watch_leaving_row(id) {
+            self.show_rows_again();
+        }
+    }
+
+    pub fn fade_leaving_row(&mut self, id: crate::identity::InstanceId, place: [f64; 2], start: f64, seconds: f64) {
+        self.layout.fade_leaving_row(id, place, start, seconds);
+        self.show_rows_again();
+    }
+
+    pub fn drop_leaving_rows(&mut self, ids: Vec<crate::identity::InstanceId>) {
+        self.layout.drop_leaving_rows(ids);
+        self.show_rows_again();
+    }
+
+    fn show_rows_again(&mut self) {
+        self.layout.redraw();
+        self.host_changed = true;
+    }
+
     pub fn original_pin_frame(&mut self, at: u32) -> Result<Frame> {
         self.sync_controls()?;
         self.interaction.as_ref().and_then(|state| state.view.original_pin_frame(&self.session, at)).ok_or(Error::InvalidReference)
