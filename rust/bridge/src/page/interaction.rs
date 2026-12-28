@@ -704,6 +704,90 @@ mod tests {
     }
 
     #[test]
+    fn hosted_scroll_offsets_after_a_lift_match_swift() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+
+        let mut lines = include_str!("../../../runtime/tests/fixtures/scroll-edge.txt").lines();
+        let code = lines.next().unwrap();
+        let document: Vec<_> = (0..code.len()).step_by(2).map(|i| u8::from_str_radix(&code[i..i + 2], 16).unwrap()).collect();
+        let mut counts = [(0, 0); 2];
+        for line in lines {
+            let [rtl, steps, expected] = line.split('|').collect::<Vec<_>>()[..] else { panic!("{line}") };
+            // These Swift scripts end the pull explicitly. A held edge without a lift
+            // times out after 2 seconds on Linux, but after 250 ms on the Mac.
+            let last = steps.rsplit(';').map(|s| s.split_whitespace().next().unwrap())
+                .find(|kind| matches!(*kind, "lift" | "end" | "pull" | "turn" | "cancel"));
+            if !matches!(last, Some("lift" | "end")) {
+                continue;
+            }
+            let rtl: bool = rtl.parse().unwrap();
+            let expected = match expected.split_once(" or on Linux and Windows ") {
+                Some((_, desktop)) if cfg!(any(target_os = "linux", target_os = "windows")) => desktop,
+                Some((mac, _)) => mac,
+                None => expected,
+            };
+            let count = &mut counts[usize::from(rtl)];
+            count.0 += 1;
+            let flags = if rtl { 2 } else { 0 };
+            let id = crate::page::host::tests::hosted_surface(&document, 0, flags);
+            let surface = |now| [Int(400), Int(300), Double(now), Int(1), Int(1), Int(flags), Null, Int(0)];
+            let advance = |now, events: &[Input<'_>]| {
+                let packet = [List(&surface(now)), List(&[]), List(events), List(&[])];
+                let data = [b"LPI1", &written(&packet)[..]].concat();
+                assert_eq!(crate::page::step(id, Some(&data), Output::Advance).state, crate::DONE);
+            };
+            let mut now = 1.;
+            assert_eq!(steps.split(';').count(), expected.split(';').count(), "{line}");
+            for (i, (action, offsets)) in steps.split(';').zip(expected.split(';')).enumerate() {
+                count.1 += 1;
+                now += 0.016;
+                advance(now, &[]);
+                let words: Vec<_> = action.split_whitespace().collect();
+                let n = |j: usize| words[j].parse::<f64>().unwrap();
+                match words[0] {
+                    "wait" => {
+                        now += n(1);
+                        advance(now, &[]);
+                    }
+                    "grow" => advance(now, &[List(&[Int(1), Text("grow"), List(&[Int(words[1].parse().unwrap())])])]),
+                    kind => {
+                        let (x, y) = if kind == "lift" { (0., 0.) } else {
+                            let col = n(1) % 4.;
+                            let x = if rtl { 3. - col } else { col };
+                            (x * 100. + n(2), (n(1) / 4.).floor() * 150. + n(3))
+                        };
+                        let (dx, dy, phase, momentum) = match kind {
+                            "pull" => (n(4), n(5), 4, 0),
+                            "end" => (n(4), n(5), 8, 0),
+                            "lift" => (0., 0., 8, 0),
+                            "glide" => (n(4), n(5), 0, 4),
+                            "notch" => (0., n(4), 0, 0),
+                            _ => panic!("{action}"),
+                        };
+                        let wheel = [
+                            Int(3), Double(x), Double(y), Double(dx), Double(dy), Int(phase),
+                            Int(momentum), Bool(kind != "notch"), Int(0), Bool(true),
+                        ];
+                        hosted_input(id, &surface(now), x, y, &[List(&wheel)]).unwrap();
+                    }
+                }
+                // scroll-edge.loom has two horizontal strips after the first three vertical lists.
+                let scrolls = wheel_scrolls(id);
+                assert_eq!(scrolls.len(), 9);
+                let mut expected = offsets.split_whitespace();
+                for (j, [x, y, ..]) in scrolls.into_iter().enumerate() {
+                    let actual = if matches!(j, 3 | 4) { x } else { y };
+                    let value: f64 = expected.next().unwrap().parse().unwrap();
+                    assert!((actual - value).abs() < 1e-6, "rtl {rtl}, {steps}, step {i}, scroll {j}: {actual} vs {value}");
+                }
+                assert!(expected.next().is_none());
+            }
+            assert!(crate::free(id));
+        }
+        assert_eq!(counts, [(47, 523); 2]);
+    }
+
+    #[test]
     fn hosted_wheel_lifts_over_titles_match_swift() {
         let code = include_str!("../../../runtime/tests/fixtures/title-wheel.txt").trim();
         let cases = include_str!("../../../runtime/tests/fixtures/title-lift.txt").lines();
@@ -759,30 +843,33 @@ mod tests {
         }
     }
 
-    fn wheel_scroll_pulled(id: u64) -> bool {
+    fn wheel_scrolls(id: u64) -> Vec<[f64; 6]> {
         let answer = crate::page::motion(id);
         assert_eq!(answer.state, crate::DONE);
         let bytes = find::<Vec<u8>>(answer.id).unwrap();
         assert!(crate::free(answer.id));
         let mut data = &bytes[9..];
-        let mut pulled = false;
-        let mut scrolls = 0;
+        let mut scrolls = Vec::new();
         while !data.is_empty() {
             let instance = count(&mut data);
             let _node = count(&mut data);
             if instance == u32::MAX as usize {
-                assert!(scrolls > 0);
+                assert!(!scrolls.is_empty());
                 data = &data[12..];
                 continue;
             }
-            let [x, y, width, height, frame_width, frame_height] =
-                std::array::from_fn(|_| f64::from_le_bytes(data.split_off(..8).unwrap().try_into().unwrap()));
-            let beyond = |offset: f64, content: f64, size: f64| offset < 0. || offset > (content - size).max(0.);
-            pulled |= beyond(x, width, frame_width) || beyond(y, height, frame_height);
-            scrolls += 1;
+            scrolls.push(std::array::from_fn(|_| f64::from_le_bytes(data.split_off(..8).unwrap().try_into().unwrap())));
         }
-        assert_eq!(scrolls, 4);
-        pulled
+        scrolls
+    }
+
+    fn wheel_scroll_pulled(id: u64) -> bool {
+        let scrolls = wheel_scrolls(id);
+        assert_eq!(scrolls.len(), 4);
+        let beyond = |offset: f64, content: f64, size: f64| offset < 0. || offset > (content - size).max(0.);
+        scrolls.into_iter().any(|[x, y, width, height, frame_width, frame_height]| {
+            beyond(x, width, frame_width) || beyond(y, height, frame_height)
+        })
     }
 
     enum WheelTrace { Titles, Swipes, Glides }
