@@ -1479,20 +1479,79 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertNil(layer.animation(forKey: LoomRowMotion.fadeKey))
     }
 
+    @available(macOS 26, *)
+    private func glassContext(_ theme: LoomTheme, created: @escaping (NSGlassEffectContainerView) -> Void = { _ in }) -> LoomUIContext {
+        var context = LoomUIContext(theme: theme, localize: { $0 })
+        context.makeGlass = { spec in
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = spec.radius
+            glass.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+            return LoomDocumentModalView.HostedControl(view: glass)
+        }
+        context.makeGlassGroup = { spacing in
+            let group = NSGlassEffectContainerView()
+            group.wantsLayer = true; group.spacing = spacing
+            group.contentView = LoomGlassHostView(frame: .zero)
+            created(group)
+            return LoomDocumentModalView.HostedControl(view: group)
+        }
+        return context
+    }
+
+    func testMaskedGlassDuringPanelOpeningAndCollapse() throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("needs Liquid Glass") }
+        let source = try Self.fixture("rust-masked-glass")
+        for theme in [LoomTheme.light, .dark] {
+            for behind in [false, true] {
+                let state: [String: Value] = ["dark": .bool(theme.isDark), "behindWindow": .bool(behind)]
+                var reference: [String: NSBitmapImageRep] = [:]
+                try inBothDisplays { rust in
+                    let (view, window) = try makeHostedView(source, state: state, size: CGSize(width: 340, height: 60), native: glassContext(theme))
+                    view.theme = theme
+                    window.isOpaque = !behind
+                    window.backgroundColor = behind ? .clear : theme.isDark ? .black : .white
+                    func compare(_ step: String, after delay: Double = 0.05) throws {
+                        view.updateNow()
+                        RunLoop.main.run(until: Date(timeIntervalSinceNow: delay))
+                        let image = try picture(view)
+                        XCTAssertEqual(view.rustPage?.isLive == true, rust)
+                        if rust {
+                            let swift = try XCTUnwrap(reference[step])
+                            XCTAssertLessThan(try differing(swift, image), 12, "\(step), dark \(theme.isDark), behindWindow \(behind)")
+                        } else { reference[step] = image }
+                    }
+                    try compare("open")
+                    view.setFrameSize(CGSize(width: 340, height: 60 + LoomMenuPresenter.topPanelOverlap))
+                    XCTAssertTrue(view.handle("appearFrom", [.int(86), .int(60)]))
+                    view.set("size", .list([.int(300), .int(60)]))
+                    try compare("opening", after: 0.75)
+                    XCTAssertTrue(view.handle("finishOpening"))
+                    view.setFrameSize(CGSize(width: 300, height: 60))
+                    view.set("size", .list([.int(300), .int(60)]))
+                    try compare("appeared")
+                    XCTAssertTrue(view.handle("expand"))
+                    view.set("collapseMs", .int(20))
+                    try compare("collapsing")
+                    view.set("collapseMs", .int(40))
+                    XCTAssertTrue(view.handle("change", [.string("collapseMs")]))
+                    try compare("collapsed")
+                    XCTAssertEqual(view.value(of: "bubble"), .bool(false))
+                    if !rust {
+                        let appeared = try XCTUnwrap(reference["appeared"]), collapsed = try XCTUnwrap(reference["collapsed"])
+                        XCTAssertGreaterThan(try differing(appeared, collapsed), 80)
+                    }
+                }
+            }
+        }
+    }
+
     func testLiveGlassGroupMatchesSwiftDuringStretchAndMembershipChanges() throws {
         guard #available(macOS 26, *) else { throw XCTSkip("needs Liquid Glass") }
         func frames(_ rust: Bool) throws -> [[CGRect]] {
             try withRustUI(rust) {
                 var snapshots: [[CGRect]] = []
-                var context = LoomUIContext(theme: .light, localize: { $0 }), groups: [NSGlassEffectContainerView] = []
-                context.makeGlass = { _ in LoomDocumentModalView.HostedControl(view: NSGlassEffectView()) }
-                context.makeGlassGroup = { spacing in
-                    let group = NSGlassEffectContainerView()
-                    group.wantsLayer = true; group.spacing = spacing
-                    group.contentView = LoomGlassHostView(frame: .zero)
-                    groups.append(group)
-                    return LoomDocumentModalView.HostedControl(view: group)
-                }
+                var groups: [NSGlassEffectContainerView] = []
+                let context = glassContext(.light) { groups.append($0) }
                 let (view, _) = try makeHostedView(Self.fixture("rust-page-glass"), state: [:], size: CGSize(width: 240, height: 64), native: context)
                 let group = try XCTUnwrap(groups.first { $0.layer?.isDescendant(of: view.rustPage?.shownContent ?? view.content) == true }), parent = try XCTUnwrap(group.contentView)
                 let first = try XCTUnwrap(parent.subviews.first)

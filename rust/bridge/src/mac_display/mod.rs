@@ -1407,7 +1407,11 @@ impl Presenter {
                             host.style.args[0] = scene.glass_groups[index].1;
                             let at = tree.nodes.len();
                             tree.add(id, host, place);
-                            tree.nodes[parent].1.children.insert(*start, id);
+                            let owner = &mut tree.nodes[parent].1;
+                            owner.children.insert(*start, id);
+                            if stencil_starts.get(&parent).is_some_and(|&start| i < start) {
+                                owner.style.args[0] += 1.;
+                            }
                             *container = Some(at);
                             at
                         };
