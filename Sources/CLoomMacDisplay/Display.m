@@ -242,6 +242,23 @@ enum {
 - (id<CAAction>)actionForKey:(NSString *)event { return (id)NSNull.null; }
 @end
 
+@interface LoomProtectedLayer : LoomDisplayLayer
+@property (nonatomic, weak) LoomMacDisplay *owner;
+- (void)verifyMask;
+@end
+
+@implementation LoomProtectedLayer
+- (void)verifyMask {
+    LoomMacDisplay *display = self.owner;
+    self.hidden = !display.protectLayer || !display.protectLayer(self, YES);
+}
+- (void)setMask:(CALayer *)mask {
+    self.hidden = YES;
+    [super setMask:mask];
+    if (mask) [self verifyMask];
+}
+@end
+
 @interface LoomDisplayShapeLayer : CAShapeLayer {
 @public
     BOOL _usedPath;
@@ -1539,6 +1556,7 @@ static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
         if ((dl->_dirty & LoomDirtyCapture) && display.protectLayer) {
             dl.hidden = YES;
             [dl removeFromSuperlayer];
+            ((LoomProtectedLayer *)dl).owner = nil;
             display.protectLayer(dl, NO);
         }
         if (dl->_dirty & LoomDirtySpinner) {
@@ -2152,7 +2170,10 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             layer.position = frame.origin;
             if (group) layer.bounds = bounds;
         }
-        if (s->kind == captureGroup) layer.mask.frame = bounds;
+        if (s->kind == captureGroup) {
+            [(LoomProtectedLayer *)layer verifyMask];
+            layer.mask.frame = bounds;
+        }
         if (holdsGlassContent(s)) getLayer(display->_inputs, identifier).bounds = inputBounds(s);
         return true;
     }
@@ -2176,6 +2197,12 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         } else if (s->kind == 25) {
             layer = CAReplicatorLayer.layer;
             layer.anchorPoint = CGPointZero;
+        } else if (s->kind == captureGroup) {
+            LoomProtectedLayer *protected = LoomProtectedLayer.layer;
+            protected.hidden = YES;
+            protected.owner = display;
+            dl = protected;
+            layer = dl;
         } else {
             dl = dequeuePlain(display, s->kind);
             layer = dl;
@@ -2222,8 +2249,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         }
         case captureGroup:
             dl->_dirty |= LoomDirtyUnpoolable | LoomDirtyCapture;
-            if (!layer.mask && display.protectLayer) display.protectLayer(layer, YES);
-            layer.hidden = !layer.mask;
+            [(LoomProtectedLayer *)layer verifyMask];
+            if (!layer.mask) break;
             layer.mask.frame = bounds;
             if (s->flags & 1) {
                 roundedMask(display,layer.mask,layer.mask.bounds,s->radii[0]);

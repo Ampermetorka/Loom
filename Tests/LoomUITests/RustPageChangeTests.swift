@@ -104,6 +104,17 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertFalse(log.contains("\tdraw.piece.textField")); XCTAssertFalse(log.contains("\tguard.native.textField"))
         }
     }
+    func testMovingAProtectedGroupRechecksItsMask() throws {
+        let source = "state x = 0\nHStack { Rect().frame(width: 20, height: 20).fill(.red).preventsCapture().offset(x: x); Text(\"Visible\").id(\"open\") }"
+        let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 220, height: 80))
+        let group = try XCTUnwrap(pieces(try XCTUnwrap(view.rustPage?.shownContent)).first(where: LoomCaptureMask.blocks))
+        group.mask = CALayer()
+        view.runtime.set("x", .int(12)); view.updateNow(); flush(view)
+        XCTAssertTrue(group.isHidden || group.superlayer == nil || LoomCaptureMask.blocks(group))
+        XCTAssertNotNil(view.pageRect(id: "open")); XCTAssertTrue(view.rustDeferredLayout)
+        withExtendedLifetime(window) {}
+    }
+
     func testProtectedEditorStaysOnTheRustPageAcrossEditsThemeAndResize() throws {
         try withTrialLog { url in
             let (view, window) = try makeHostedView(Self.fixture("rust-protected-search"), state: [:], size: CGSize(width: 280, height: 80))

@@ -379,7 +379,7 @@ impl NativePage {
     ) -> Result<PageScene<'a>, String> {
         self.prepare_resources(snapshot, true)
             .map_err(|(kind, error)| format!("{kind}: {error:?}"))?;
-        if self.public.is_some() {
+        if self.public.is_some() || self.guarded {
             return Err("protected capture".into());
         }
         Self::prepare_slots(&mut self.slots, &mut self.slot_samplings, &mut self.exits, &mut self.resources.departing_pictures, &mut self.resources.departing_before, &mut self.pictures, &mut self.players, snapshot, missing, |_| false)?;
@@ -475,13 +475,11 @@ impl NativePage {
                 self.public = protection.public;
                 self.guarded = protection.guarded;
             }
-            if self.public.is_some() {
-                if strict {
-                    return Err(("protected capture".into(), Error::Resource));
-                }
-                if self.reported.insert((0, "protected content")) {
-                    eprintln!("omitted protected desktop content");
-                }
+            if strict && (self.guarded || self.public.is_some()) {
+                return Err(("protected capture".into(), Error::Resource));
+            }
+            if self.public.is_some() && self.reported.insert((0, "protected content")) {
+                eprintln!("omitted protected desktop content");
             }
             let visible = protection::snapshot(snapshot, self.public.as_ref());
             let snapshot = &visible;

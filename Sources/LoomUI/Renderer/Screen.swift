@@ -49,8 +49,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return false
     }
 
-    private var permitsRustDisplay: Bool { !isSecret && !isShielded && !isHeldFromCapture() && !painter.leavesOutProtected && secretInputs.isEmpty && type.secrets.isEmpty && !holdsOldSecrets }
-
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
         (drawsRustPage, rustPagePlace, rustPageTime) = (false, nil, nil)
         guard permitsRustDisplay else { return decline("protected surface") }
@@ -564,6 +562,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private(set) lazy var scenes = SceneDriver3D.applies(to: document) ? Scenes(self) : nil
     #endif
     #if LOOM_PORTABLE
+    var permitsRustDisplay: Bool { permitsCapture && !painter.leavesOutProtected }
+    var permitsCapture: Bool { !isSecret && !isShielded && !isHeldFromCapture() && secretInputs.isEmpty && type.secrets.isEmpty && !holdsOldSecrets }
     private var secretInputs: [String: DesktopSecretInput] = [:]
     private var refreshingInputs = false
     private(set) lazy var sound = LoomAudioPlugin.applies(to: document) ? LoomAudioPlugin(view: self) : nil

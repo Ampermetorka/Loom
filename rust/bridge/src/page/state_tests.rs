@@ -1660,3 +1660,43 @@ fn a_host_clock_fires_only_the_live_timer_and_keeps_the_actions_in_rust() {
     assert_eq!(value(), int(4));
     assert!(crate::free(page));
 }
+
+#[test]
+fn only_presented_public_subtrees_allow_capture() {
+    use loom_runtime::session::Input;
+    let id = motion_tests::test_page(r#"state closed = false
+        VStack {
+            ZStack { Rect().frame(width: 12, height: 12).id("child") }.preventsCapture(closed).id("box")
+            Rect().frame(width: 24, height: 12).id("public")
+        }.id("all")"#);
+    let can = |name| super::queries::query(id, &[Input::Text("captureAllowed"), Input::Text(name), Input::Bool(true)]);
+    for closed in [false, true, false, true] {
+        assert_eq!(step(id, Some(&motion_tests::packet(Some(closed), None)), Output::Advance).state, crate::DONE);
+        let bytes = super::queries::query(id, &[Input::Text("revision")]).unwrap();
+        let revision = u64::from_le_bytes(bytes.try_into().unwrap()) as usize;
+        assert_ne!(can("child"), Some(vec![1]));
+        let present = |ok| ask(id, &[text("present"), int(id as usize), int(revision), vec![if ok { 2 } else { 1 }]]);
+        present(false).unwrap();
+        assert_ne!(can("child"), Some(vec![1]));
+        present(true).unwrap();
+        for name in ["child", "box", "all", ""] { assert_eq!(can(name), Some(vec![(!closed) as u8])); }
+        assert_eq!(can("public"), Some(vec![1]));
+        assert_ne!(can("missing"), Some(vec![1]));
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn ordinary_accessibility_skips_the_protected_group_and_keeps_its_neighbor() {
+    let id = motion_tests::test_page(r#"VStack {
+        VStack { Rect().frame(width: 12, height: 12).accessibility("Private", role: "button") }.preventsCapture()
+        Rect().frame(width: 12, height: 12).accessibility("Visible", role: "button")
+    }"#);
+    let area = loom_runtime::model::Frame { x: 0., y: 0., width: 800., height: 800. };
+    for allowed in [false, true, false] {
+        let rows = read(super::told(id, allowed, area)).unwrap();
+        assert!(rows.windows(7).any(|s| s == b"Visible"));
+        assert_eq!(rows.windows(7).any(|s| s == b"Private"), allowed);
+    }
+    assert!(crate::free(id));
+}

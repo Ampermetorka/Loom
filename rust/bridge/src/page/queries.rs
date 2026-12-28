@@ -99,11 +99,24 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
     let mut w = Writer(Vec::new());
     match *request {
         [Input::Text("revision")] => w.u64(page.snapshot().ok()?.revision)?,
+        [Input::Text("captureAllowed"), Input::Text(name), Input::Bool(subtree)] => {
+            let s = page.snapshot().ok()?;
+            if s.revision != live.presented || live.presented == 0 { *reason = Reason::Pending; return None }
+            let root = if name.is_empty() { None } else {
+                Some(s.layout.element(unique(&s, name, None, reason)? as usize)?)
+            };
+            let protected = s.session.instances().iter().enumerate().any(|(i, _)| {
+                let selected = root.is_none_or(|root| s.layout.element(i).is_some_and(|e| e == root || subtree && s.layout.is_inside(e, root)));
+                selected && loom_runtime::controls::field_capture::protected_ancestor(s.session, i)
+            });
+            w.byte(u8::from(!protected))?;
+        }
         [Input::Text("presentedArt")] => {
             let s = page.snapshot().ok()?;
             let paint = loom_render::page_paint::PagePaint::new(s.session);
             let wanted = |kind| matches!(kind, Kind::Media | Kind::Image);
             paint.visit_controls(s.layout, s.display.drawing()?, false, wanted, |kind, layer, t, opacity, _, projected| {
+                if loom_runtime::controls::field_capture::protected_ancestor(s.session, layer.instance as usize) { return Ok(()) }
                 let name = match kind {
                     Kind::Image => paint.image_name(&layer)?.map(std::borrow::Cow::Borrowed),
                     _ => paint.media_slot(&layer)?.map(|slot| slot.source),
