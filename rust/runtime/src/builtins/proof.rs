@@ -1176,6 +1176,35 @@ fn expression_benchmark() {
 }
 
 #[test]
+fn range_charges_only_the_clamped_items() {
+    let c = Constants::default();
+    let mut a = Arena::default();
+    let args = [Int(i64::MIN), Int(i64::MAX)];
+    let bytes = COLLECTION_LIMIT * size_of::<Value>();
+    a.charge(a.limit() - bytes).unwrap();
+    let List(range) = call(&c, &mut a, 15, &args).unwrap() else {
+        panic!()
+    };
+    let v = Values {
+        constants: &c,
+        arena: &a,
+    };
+    let items = v.list(range).unwrap();
+    assert_eq!(items.len(), COLLECTION_LIMIT);
+    assert_eq!(items[0], Int(i64::MIN));
+    assert_eq!(
+        items[COLLECTION_LIMIT - 1],
+        Int(i64::MIN + COLLECTION_LIMIT as i64 - 1)
+    );
+    assert_eq!(a.used_bytes(), a.limit());
+    assert_eq!(
+        call(&c, &mut a, 15, &[Int(1)]),
+        Err(Error::Limit("value arena"))
+    );
+    assert_eq!(call(&c, &mut a, 15, &[Int(3), Int(2)]), Ok(a.empty_list()));
+}
+
+#[test]
 fn value_and_work_limits() {
     let c = Constants::default();
     let mut a = Arena::default();

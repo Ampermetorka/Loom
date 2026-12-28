@@ -294,8 +294,7 @@ pub(crate) fn call(
                 (0, first)
             };
             let count = hi.saturating_sub(lo).clamp(0, COLLECTION_LIMIT as i64);
-            let items: Vec<_> = (0..count).map(|i| Int(lo + i)).collect();
-            arena.list(&items)?
+            arena.import_items(None, count as usize, |_, i| Ok(Int(lo + i as i64)))?
         }
         16 => list.first().copied().unwrap_or(Null),
         17 => list.last().copied().unwrap_or(Null),
