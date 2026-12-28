@@ -9,21 +9,6 @@ use std::{
 pub(crate) mod localization;
 use crate::repair::{Change, Findings, Fix, repair};
 
-pub(crate) fn report_path(path: PathBuf) -> PathBuf {
-    if cfg!(target_os = "macos")
-        && let Some(text) = path.to_str()
-    {
-        let short = crate::files::shown_path(text);
-        if !short.is_ascii() {
-            return loom_strings::macos_file_name(short).into();
-        }
-        if short != text {
-            return short.into();
-        }
-    }
-    path
-}
-
 #[derive(Clone, Debug)]
 struct Issue {
     file: PathBuf,
@@ -52,7 +37,7 @@ impl Issue {
             file: error
                 .file
                 .map(PathBuf::from)
-                .map(report_path)
+                .map(crate::files::report_path)
                 .unwrap_or_else(|| file.into()),
             severity,
             message: error.message,

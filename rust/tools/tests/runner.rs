@@ -3,6 +3,112 @@
 use loom_tools::{check::Environment, json, protocol::Fields, runner};
 use std::{fs, process::Command};
 
+mod support;
+
+fn cli_tests(folder: &std::path::Path, args: &[&str]) -> loom_tools::Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+        .current_dir(folder)
+        .args(["test", "--json"])
+        .args(args)
+        .output()
+        .unwrap();
+    json::read(&output.stdout, 8192, 24, true).unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_tests_keep_the_screen_and_fixture_beside_the_supplied_name() {
+    use std::os::unix::fs::symlink;
+
+    let dir = support::Folder::new();
+    let pages = dir.join("packages/App/Sources/App/Loom");
+    fs::create_dir_all(&pages).unwrap();
+    symlink(&pages, dir.join("link")).unwrap();
+    let empty = cli_tests(&dir, &["link"]);
+    let error = empty.string("error").unwrap();
+    assert!(error.ends_with("/link"), "{error}");
+    fs::write(pages.join("page.loom"), r#"Text("Page").id("title")"#).unwrap();
+    fs::write(
+        pages.join("page.test.loom"),
+        r#"test "page" { expect(element("title").text == "Page") }"#,
+    )
+    .unwrap();
+    symlink("page.loom", pages.join("preview.loom")).unwrap();
+    let missing = cli_tests(&dir, &["link/preview.loom"]);
+    let error = missing.string("error").unwrap();
+    assert!(error.ends_with("/link/preview.test.loom"), "{error}");
+    fs::write(
+        pages.join("preview.test.loom"),
+        r#"test "preview" { expect(true) }"#,
+    )
+    .unwrap();
+    for args in [
+        &["link/preview.loom"][..],
+        &["link/missing/../preview.loom"],
+        &["preview", "--repo", "."],
+    ] {
+        let report = cli_tests(&dir, args);
+        let tests = report.field("tests").as_list().unwrap();
+        assert_eq!(tests[0].string("name"), Some("preview"), "{args:?}");
+        let file = std::path::Path::new(tests[0].string("file").unwrap());
+        assert!(file.is_absolute(), "{args:?}: {file:?}");
+        assert_eq!(
+            file.canonicalize().unwrap(),
+            pages.join("preview.test.loom").canonicalize().unwrap()
+        );
+    }
+    fs::write(pages.join("other.loom"), r#"Text("Other").id("title")"#).unwrap();
+    symlink("page.test.loom", pages.join("other.test.loom")).unwrap();
+    let report = cli_tests(&dir, &["link/other.test.loom"]);
+    let tests = report.field("tests").as_list().unwrap();
+    let file = tests[0].string("file").unwrap();
+    assert!(file.ends_with("/link/other.test.loom"), "{file}");
+    assert!(tests[0].string("error").unwrap().contains("Other"));
+}
+
+#[test]
+fn cli_tests_report_named_files_and_directory_entries_separately() {
+    let dir = support::Folder::new();
+    let pages = dir.join("Café");
+    fs::create_dir(&pages).unwrap();
+    fs::write(pages.join("page.loom"), r#"Text("Page")"#).unwrap();
+    let test = pages.join("page.test.loom");
+    fs::write(&test, r#"test "page" { expect(true) }"#).unwrap();
+    let physical = test.canonicalize().unwrap();
+    let named = if cfg!(target_os = "macos") {
+        let path = dir
+            .canonicalize()
+            .unwrap()
+            .join("Cafe\u{301}/page.test.loom");
+        let text = path.to_str().unwrap();
+        std::path::PathBuf::from(text.strip_prefix("/private").unwrap_or(text))
+    } else {
+        test.clone()
+    };
+    for (input, expected) in [
+        ("Café/page.loom", &named),
+        ("Café/page.test.loom", &named),
+        ("Café", &physical),
+    ] {
+        let report = cli_tests(&dir, &[input]);
+        let tests = report.field("tests").as_list().unwrap();
+        assert_eq!(tests[0].string("file"), expected.to_str(), "{input}");
+    }
+    fs::write(pages.join("page.loom"), "import \"./badge.loom\"\nBadge()").unwrap();
+    fs::write(pages.join("badge.loom"), "component Badge() { Text(+) }").unwrap();
+    let report = cli_tests(&dir, &["Café"]);
+    let tests = report.field("tests").as_list().unwrap();
+    let module = if cfg!(target_os = "macos") {
+        named
+    } else {
+        physical
+    };
+    assert_eq!(
+        tests[0].string("file"),
+        module.with_file_name("badge.loom").to_str()
+    );
+}
+
 #[test]
 fn runner_isolates_cases_and_preserves_failed_command_locations() {
     let dir = std::env::temp_dir().join(format!("loom-run-tests-{}", std::process::id()));

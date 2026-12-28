@@ -262,10 +262,16 @@ pub fn run_with_captures(
                 let parsed = Arguments::parse("test", args, &options, &[])?;
                 parsed.require("test", 1..=1)?;
                 let configured = parsed.runtime_environment()?.measured_with(fonts);
-                let path = crate::files::screen(configured.root.as_deref(), parsed.words[0])
+                let name = crate::files::named_screen(configured.root.as_deref(), parsed.words[0])
                     .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
-                runner::run(
-                    &path,
+                let folder = name
+                    .is_dir()
+                    .then(|| name.canonicalize())
+                    .transpose()
+                    .map_err(|e| e.to_string())?;
+                runner::run_as(
+                    folder.as_deref().unwrap_or(&name),
+                    &name,
                     &configured.env,
                     parsed.values.get("--filter").copied(),
                     parsed.values.get("--scenario").copied(),
