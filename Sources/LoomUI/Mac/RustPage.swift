@@ -1117,11 +1117,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return LoomMacPaintImage(r?.image, scale, ImageLayer.gravity(mode), clips, r?.center ?? ImageLayer.fullCenter, false)
     }
 
+    func showPieces() { for piece in drawn.values where piece.renderer.isPiece { piece.renderer.fireTimersVisible = view.renderer.fireTimersVisible } }
     private func pieceRenderer(_ root: CALayer) -> Renderer {
         let renderer = Renderer(theme: view.renderer.theme, root: root)
         renderer.glassPoolBox = view.renderer.glassPoolBox
         renderer.scale = view.renderer.scale; renderer.textSystem = view.textSystem; renderer.images = view.renderer.images; renderer.trust = view.trust
-        renderer.isPiece = true; renderer.shaderLibrary = view.renderer.shaderLibrary; renderer.portableShaders = view.renderer.portableShaders; renderer.hostedLayers = view.renderer.hostedLayers
+        renderer.isPiece = true; renderer.pieceDriver = view; renderer.fireTimersVisible = view.renderer.fireTimersVisible; renderer.shaderLibrary = view.renderer.shaderLibrary; renderer.portableShaders = view.renderer.portableShaders; renderer.hostedLayers = view.renderer.hostedLayers
         return renderer
     }
 
@@ -1205,6 +1206,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if kind == .glass || kind == .glassGroup { return surface(id, rows, bytes, frame, theme, group: kind == .glassGroup) }
         if !drawn.isEmpty, let old = drawn[id] { releaseGlass(old) }
         guard let made = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: true) else { return nil }
+        if let old, let wave = old.elements.first?.renderObject as? GlassWaveLayer, made.element.kind == .glassWave, old.size == frame.size, old.theme == theme, old.scale == view.renderer.scale {
+            made.element.place(frame.size); made.element.renderObject = wave; wave.configure(made.element, theme: old.renderer.theme)
+            drawn[id] = Drawn(request: bytes, size: frame.size, theme: theme, scale: old.scale, elements: [made.element] + made.ancestors, renderer: old.renderer, layer: old.layer); return old.layer
+        }
         let layer = CALayer()
         if [.codeField, .timePicker, .scene3D].contains(made.element.kind) { fieldPlaces.add(layer); return layer }
         if view.nativeKinds.contains(made.element.kind), view.renderer.hostedLayers?(made.element) == nil {

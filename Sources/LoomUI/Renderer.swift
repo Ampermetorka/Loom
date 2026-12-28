@@ -11,7 +11,7 @@ extension ImageLayer: LoomPostponableImage {
 extension LoomLayer: LoomThemeBoundLayer {}
 
 final class Renderer {
-    var isPiece = false
+    var isPiece = false; weak var pieceDriver: LoomFrameDriver?; var frameDriver: LoomFrameDriver? { pieceDriver ?? hostView as? LoomFrameDriver }
     var theme: LoomTheme {
         didSet {
             wallpaperColors = nil
@@ -482,7 +482,7 @@ final class Renderer {
 
     func adopt(_ w: GlassWaveLayer) {
         glassWaves.add(w)
-        w.state.frameDriver = hostView as? LoomFrameDriver
+        w.state.frameDriver = frameDriver
         w.visible = fireTimersVisible
     }
 
@@ -663,7 +663,7 @@ final class Renderer {
                 pie.particlesFrozen = dustFrozen
             case ObjectIdentifier(ChartLayer.self):
                 let chart = l as! ChartLayer
-                chart.frameDriver = hostView as? LoomFrameDriver
+                chart.frameDriver = frameDriver
                 charts.add(chart)
             case ObjectIdentifier(ChartPreviewLayer.self):
                 let preview = l as! ChartPreviewLayer
@@ -713,7 +713,7 @@ final class Renderer {
         case ObjectIdentifier(ChartLayer.self):
             let chart = ChartLayer()
             chart.chartRenderer = self
-            chart.frameDriver = hostView as? LoomFrameDriver
+            chart.frameDriver = frameDriver
             charts.add(chart)
             l = chart
         case ObjectIdentifier(ChartPreviewLayer.self):

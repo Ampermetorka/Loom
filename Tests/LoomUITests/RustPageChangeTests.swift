@@ -129,41 +129,35 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertEqual([grown.renderPasses, Int(grown.frame(ofElement: "late")?.width ?? 0)], [0, 30])
             XCTAssertEqual(try open("ZStack { Rect().frame(width: 40, height: 20).scrollPath(offset: 0, at: [0, 200], y: [100, 0]) }", CGSize(width: 100, height: 160)).renderPasses, 0)
             let secure = try open(Self.fixture("rust-page-secure-time"), CGSize(width: 220, height: 100))
-            XCTAssertEqual(secure.fields.values.first?.frame.width, 170 - 2 * secure.textFieldInset)
-            XCTAssertEqual(secure.renderPasses, 0)
+            XCTAssertEqual(secure.fields.values.first?.frame.width, 170 - 2 * secure.textFieldInset); XCTAssertEqual(secure.renderPasses, 0)
             XCTAssertNotNil((secure.element(id: "time")?.renderObject as? TimePickerLayer)?.inkPlace)
             XCTAssertEqual(try open(Self.fixture("rust-page-list-geometry"), CGSize(width: 200, height: 120)).value(of: "height"), .int(120))
             let feed = try open(Self.fixture("rust-page-observers"), CGSize(width: 200, height: 120))
             XCTAssertEqual(feed.renderPasses, 0)
             for revision in 0...1 {
                 if revision == 1 { feed.publish("revision", .int(2)); feed.updateNow(); flush(feed) }
-                XCTAssertEqual(feed.value(of: "loads"), .int(1))
-                XCTAssertEqual(feed.value(of: "changes"), .int(revision))
+                XCTAssertEqual(feed.value(of: "loads"), .int(1)); XCTAssertEqual(feed.value(of: "changes"), .int(revision))
                 XCTAssertEqual(realizedCount(in: feed), 0)
             }
             let moved = try open(Self.fixture("rust-page-search-list"), CGSize(width: 240, height: 200)), list = try XCTUnwrap(firstScroll(in: moved.runtime.root))
             moved.scroll(list, by: 90)
             XCTAssertEqual(list.scrollOffset.y, 90)
             let search = try open(Self.fixture("rust-page-search-list"), CGSize(width: 240, height: 200))
-            XCTAssertEqual(search.renderPasses, 0)
-            XCTAssertNotNil(search.searchField(for: try XCTUnwrap(search.element(id: "query"))))
+            XCTAssertEqual(search.renderPasses, 0); XCTAssertNotNil(search.searchField(for: try XCTUnwrap(search.element(id: "query"))))
             XCTAssertEqual(search.element(id: "row3").map { search.rect(of: $0) }, CGRect(x: 0, y: 160, width: 240, height: 40))
             let (bound, _) = try makeHostedView(Self.fixture("rust-page-bound-size"), state: [:], size: view.bounds.size)
             bound.publish("revision", .int(1)); bound.updateNow(); flush(bound)
-            XCTAssertEqual(bound.value(of: "seen"), .int(1))
-            XCTAssertEqual(bound.frame(ofElement: "action")?.width, 76)
+            XCTAssertEqual(bound.value(of: "seen"), .int(1)); XCTAssertEqual(bound.frame(ofElement: "action")?.width, 76)
             XCTAssertEqual(bound.renderPasses, 0)
             let label = try open("Text(\"hello\")", view.bounds.size)
-            XCTAssertEqual(label.rustPage?.isLive, true)
-            XCTAssertNil(label.element(id: "absent"))
+            XCTAssertEqual(label.rustPage?.isLive, true); XCTAssertNil(label.element(id: "absent"))
             let (rows, _) = try makeHostedView(Self.fixture("rust-page-keyed-buttons"), state: ["rows": .list([])], size: view.bounds.size)
             rows.publish("rows", .list([.record(["id": .int(7), "body": .string("seven")])]))
             rows.updateNow(); XCTAssertNil(rows.element(id: "r0")); XCTAssertTrue(rows.rustDeferredLayout)
             XCTAssertEqual((rows.accessibilityChildren()?.first as? NSAccessibilityElement)?.accessibilityRole(), .button)
             XCTAssertNotNil(rows.element(id: "r7"))
             label.wakeSwiftLayout()
-            XCTAssertGreaterThan(label.layoutMeasures, 0)
-            XCTAssertNotNil(view.element(id: "trial")); XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertGreaterThan(label.layoutMeasures, 0); XCTAssertNotNil(view.element(id: "trial")); XCTAssertTrue(view.rustDeferredLayout)
             view.wakeSwiftLayout()
             XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("\t\(#function)\tlayout."))
         }
@@ -178,8 +172,7 @@ final class RustPageChangeTests: XCTestCase {
             view.addScrollObserver { seen.append($0.scrollPosition) }
             view.notifyLiveScroll(scroll, started: true)
             view.scroll(scroll, toOffset: 200, animated: false); flush(view)
-            XCTAssertEqual(seen, [200, 200]); XCTAssertEqual(view.runtime.value(of: "y")?.asInt, 200)
-            XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
+            XCTAssertEqual(seen, [200, 200]); XCTAssertEqual(view.runtime.value(of: "y")?.asInt, 200); XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
         }
     }
 
@@ -199,8 +192,7 @@ final class RustPageChangeTests: XCTestCase {
             let scroll = try XCTUnwrap(view.firstScroll())
             for first in [0, 1, 50] {
                 scrollAndFlush(view, scroll, to: CGFloat(first * 40))
-                XCTAssertEqual(view.tooltipRegions.map(\.text), (first..<first + 3).map { "row \($0)" })
-                XCTAssertEqual(view.tooltipRegions.map(\.rect.minY), [0, 40, 80])
+                XCTAssertEqual(view.tooltipRegions.map(\.text), (first..<first + 3).map { "row \($0)" }); XCTAssertEqual(view.tooltipRegions.map(\.rect.minY), [0, 40, 80])
                 XCTAssertTrue(view.rustDeferredLayout)
             }
         }
@@ -244,12 +236,9 @@ final class RustPageChangeTests: XCTestCase {
             scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 200)
             XCTAssertTrue(view.registeredDraggedTypes.contains(.fileURL))
             let drag = ShieldDraggingInfo(files: ["/tmp/row.txt"], location: view.convert(CGPoint(x: 45, y: 20), to: nil), window: window)
-            XCTAssertEqual(view.draggingEntered(drag), .copy)
-            XCTAssertEqual(view.runtime.value(of: "over"), .int(5))
-            XCTAssertTrue(view.performDragOperation(drag))
-            XCTAssertEqual(view.runtime.value(of: "dropped"), .list([.int(5), .string("/tmp/row.txt")]))
-            XCTAssertEqual(view.runtime.value(of: "over"), .int(-1))
-            XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
+            XCTAssertEqual(view.draggingEntered(drag), .copy); XCTAssertEqual(view.runtime.value(of: "over"), .int(5))
+            XCTAssertTrue(view.performDragOperation(drag)); XCTAssertEqual(view.runtime.value(of: "dropped"), .list([.int(5), .string("/tmp/row.txt")]))
+            XCTAssertEqual(view.runtime.value(of: "over"), .int(-1)); XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
         }
     }
 
@@ -272,10 +261,8 @@ final class RustPageChangeTests: XCTestCase {
                 if count == 2 { view.set("token", .int(2)) }
                 view.updateNow(); flush(view)
                 for _ in 0..<2 { view.rustPage?.sync(.motion); view.rustPage?.flushPendingSync() }
-                XCTAssertEqual(view.value(of: "loads"), .int(count))
-                XCTAssertEqual(view.value(of: "offset")?.asDouble, 3940)
-                XCTAssertEqual(view.value(of: "reported")?.asDouble, 3940)
-                XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
+                XCTAssertEqual(view.value(of: "loads"), .int(count)); XCTAssertEqual(view.value(of: "offset")?.asDouble, 3940)
+                XCTAssertEqual(view.value(of: "reported")?.asDouble, 3940); XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
             }
         }
     }
@@ -295,8 +282,7 @@ final class RustPageChangeTests: XCTestCase {
             turn(0.02)
             XCTAssertFalse(waiting(chat)); XCTAssertTrue(waiting(hidden)); XCTAssertTrue(waiting(detached))
             hidden.isHidden = false
-            XCTAssertFalse(waiting(hidden)); XCTAssertTrue(waiting(detached))
-            XCTAssertEqual(hidden.value(of: "rows"), .int(200))
+            XCTAssertFalse(waiting(hidden)); XCTAssertTrue(waiting(detached)); XCTAssertEqual(hidden.value(of: "rows"), .int(200))
             turn(0.4)
             XCTAssertFalse(waiting(detached))
             hidden.isHidden = true; hidden.set("rows", .int(300)); turn(0.02)
@@ -314,8 +300,7 @@ final class RustPageChangeTests: XCTestCase {
             view.updateNow()
             view.setScrollPosition(nil)
             flush(view)
-            XCTAssertEqual(scroll.scrollOffset.y, 490)
-            XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertEqual(scroll.scrollOffset.y, 490); XCTAssertTrue(view.rustDeferredLayout)
             XCTAssertEqual(realizedCount(in: view), 0)
             scrollAndFlush(view, scroll, to: 100)
             XCTAssertEqual(scroll.scrollOffset.y, 100)
@@ -1161,6 +1146,16 @@ final class RustPageChangeTests: XCTestCase {
             view.revealWhenReady(id: "r30", flash: false); view.publish("rows", .list((0 ..< 60).map(Value.int))); view.updateNow()
             let end = Date(timeIntervalSinceNow: 2); while view.firstScroll()?.scrollOffset.y == 0, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
             XCTAssertGreaterThan(try XCTUnwrap(view.firstScroll()).scrollOffset.y, 0)
+        }
+    }
+
+    func testACallBarWaveIsDrawnOnTheRustPageAndKeepsItsMotion() throws {
+        func waves(_ layer: CALayer) -> [GlassWaveLayer] { (layer as? GlassWaveLayer).map { [$0] } ?? (layer.sublayers ?? []).flatMap(waves) }
+        try withRustUI {
+            let (view, _) = try makeHostedView("state level = 0\nZStack { GlassWave(level: level, max: 1.5, rest: 32, colors: [\"#33c659\", \"#0078ff\"], flat: false).frame(width: 200, height: 80); Text(\"02:14\") }", state: [:], size: CGSize(width: 200, height: 80))
+            let root = try XCTUnwrap(view.rustPage?.shownContent), wave = try XCTUnwrap(waves(root).first { $0.visible }); XCTAssertNotNil(wave.content.contents); XCTAssertNotNil(wave.state.frameDriver)
+            view.publish("level", .double(1)); view.updateNow(); flush(view); view.rustPage?.flushPendingSync()
+            XCTAssertTrue(waves(root).first { $0.visible } === wave)
         }
     }
 

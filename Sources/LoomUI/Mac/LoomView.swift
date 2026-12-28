@@ -5462,7 +5462,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    func refreshFireTimers() { renderer.fireTimersVisible = window != nil && !isHiddenOrHasHiddenAncestor }
+    func refreshFireTimers() { renderer.fireTimersVisible = window != nil && !isHiddenOrHasHiddenAncestor; rustPage?.showPieces() }
 
     public override func responds(to aSelector: Selector!) -> Bool {
         if let aSelector, LoomView.documentTextInputActions.contains(aSelector) { return documentTextInput != nil }
