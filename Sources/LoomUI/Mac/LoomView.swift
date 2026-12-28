@@ -2495,7 +2495,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return hits
     }
 
-    private var usesPageHits: Bool { trust == .app && (rustDeferredLayout || hitTestDepthContainerID != nil) && rustPage?.isLive == true }
+    private var usesPageHits: Bool { (rustDeferredLayout || hitTestDepthContainerID != nil) && rustPage?.isLive == true }
 
     private func collectPointerHits(at point: CGPoint) -> [(Element, CGPoint)] {
         var hits: [(Element, CGPoint)] = []

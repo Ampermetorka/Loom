@@ -391,6 +391,7 @@ package final class LoomRustSession {
         }
         guard reply != nil || reader.isAtEnd else { return nil }
         failure = nil
+        if command.first?.asString?.hasPrefix("pointer") == true, let runtime, runtime.isHandlingDirectInput, !changed.isEmpty || !actions.isEmpty { runtime.countUserAction() }
         if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
         schedule(deadline)
         runtime?.pageChanged(changed, fields: fields, animation: Double(ms) / 1000, previous: previous)

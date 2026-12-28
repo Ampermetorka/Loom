@@ -2902,6 +2902,18 @@ public final class LoomRuntime {
     public private(set) var userActions: UInt64 = 0
     public private(set) var userActionUptime: Double = 0
 
+    package func handlingInput<T>(_ direct: Bool, _ body: () -> T) -> T {
+        let previous = isHandlingDirectInput
+        isHandlingDirectInput = direct
+        defer { isHandlingDirectInput = previous }
+        return body()
+    }
+
+    func countUserAction() {
+        userActions &+= 1
+        userActionUptime = ProcessInfo.processInfo.systemUptime
+    }
+
     public func perform(action: Int32, on element: Element?, arguments: [Value] = [], directInput: Bool = false) {
         guard !pageRefused, !isPreparingLazyRowResource, document.actions.indices.contains(Int(action)) else { return }
         #if DEBUG || LOOM_DIAGNOSTICS
@@ -2915,14 +2927,8 @@ public final class LoomRuntime {
         }
         #endif
         traceInput?("input", String(action), [.string(element?.style.id ?? "")] + arguments)
-        let previous = isHandlingDirectInput
-        isHandlingDirectInput = directInput
-        if directInput {
-            userActions &+= 1
-            userActionUptime = ProcessInfo.processInfo.systemUptime
-        }
-        defer { isHandlingDirectInput = previous }
-        performNow(action: action, on: element, arguments: arguments)
+        if directInput { countUserAction() }
+        handlingInput(directInput) { performNow(action: action, on: element, arguments: arguments) }
     }
 
     private func performNow(action: Int32, on element: Element?, arguments: [Value]) {

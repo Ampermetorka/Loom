@@ -2309,7 +2309,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             let target = (id.base as? UInt64).flatMap { lentRows[$0]?.row } ?? hit
             input += [.bool(view.usesWindowPointerForPressTarget?(target) == true), .bool(view.requiresTopmostPressTarget?(target) == true)]
         }
-        guard let result = session.pointer(input, window: window, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
+        guard let result = view.runtime.handlingInput(kind == 0 || kind == 1, { session.pointer(input, window: window, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) }) else { return nil }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
         if result.flags & 64 != 0, let pick = view.onSegmentPick {
             var reply = result.glass
