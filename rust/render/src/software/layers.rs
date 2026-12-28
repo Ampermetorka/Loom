@@ -702,7 +702,7 @@ impl<'a> Painter<'a> {
             .collect();
         let mut current_size = target;
         let size = [shape.frame.width as f32, shape.frame.height as f32];
-        let resize = |bytes: &[u8], from: [u32; 2], to: [u32; 2]| -> Result<Vec<u8>, PaintError> {
+        let resize_into = |bytes: &[u8], from: [u32; 2], to: [u32; 2], out: &mut Vec<u8>| -> Result<(), PaintError> {
             let [sw, sh] = from.map(|v| v as usize);
             let [dw, dh] = to.map(|v| v as usize);
             let src = Image::new(bytes, sw, sh, sw * 4).ok_or(Error::Geometry)?;
@@ -720,34 +720,40 @@ impl<'a> Painter<'a> {
                 .ink()
                 .canvas_mut()
                 .draw_bilinear(src, &area, [0., 0., dw as f32, dh as f32], 1.);
-            Ok(layer.bgra().to_vec())
+            out.clear();
+            out.extend_from_slice(layer.bgra());
+            Ok(())
         };
+        let mut scratch = Vec::new();
+        let mut blurred = Vec::new();
+        let mut cells = Vec::new();
         let stride = crate::passes::VALUES + 2;
         for chunk in values.chunks_exact(stride) {
             let mut pass = crate::passes::read(&chunk[..crate::passes::VALUES]);
             let [w, h] = pass[0].fill_size(size, current_size);
-            let input = if current_size == [w, h] {
-                current
-            } else {
-                resize(&current, current_size, [w, h])?
-            };
+            if current_size != [w, h] {
+                resize_into(&current, current_size, [w, h], &mut scratch)?;
+                std::mem::swap(&mut current, &mut scratch);
+            }
             let density = [w as f32 / size[0], h as f32 / size[1]];
-            let blurred = crate::passes::draw(
-                input.as_chunks::<4>().0,
+            crate::passes::draw_into(
+                current.as_chunks::<4>().0,
                 w as usize,
                 [0.; 2],
                 density,
                 size,
                 &pass,
+                &mut cells,
+                &mut blurred,
             );
             let axis =
                 |i: usize| (target[i] as f32 * chunk[crate::passes::VALUES + i]).round().max(1.) as u32;
             let output = [w.min(axis(0)), h.min(axis(1))];
-            current = if output == [w, h] {
-                blurred
+            if output == [w, h] {
+                std::mem::swap(&mut current, &mut blurred);
             } else {
-                resize(&blurred, [w, h], output)?
-            };
+                resize_into(&blurred, [w, h], output, &mut current)?;
+            }
             current_size = output;
         }
         for pixel in current.as_chunks_mut::<4>().0 {
