@@ -6816,6 +6816,7 @@ fn a_press_on_a_movable_row_belongs_to_the_row_drag() {
             let _ = page.snapshot().unwrap();
             for point in [Point { x: 10., y: 20. }, Point { x: 100., y: 60. }] {
                 assert_eq!(page.needs_platform_pointer(point, true).unwrap(), belongs, "{stack} {moved}");
+                assert!(matches!(page.pointer_route_with_reorder(point, true, false).unwrap(), loom_runtime::controls::page::PointerRoute::Page));
                 assert!(!page.needs_platform_pointer(point, false).unwrap(), "{stack} {moved}");
             }
         }

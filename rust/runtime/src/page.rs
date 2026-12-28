@@ -1149,10 +1149,14 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn pointer_route(&mut self, point: Point, press: bool) -> Result<crate::controls::page::PointerRoute> {
+        self.pointer_route_with_reorder(point, press, true)
+    }
+
+    pub fn pointer_route_with_reorder(&mut self, point: Point, press: bool, platform_reorder: bool) -> Result<crate::controls::page::PointerRoute> {
         self.sync_controls()?;
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = interaction.view.scene().ok_or(Error::PageFault)?;
-        Ok(scene.pointer_route(&self.session, point, press))
+        Ok(scene.pointer_route(&self.session, point, press, platform_reorder))
     }
 
     pub fn control_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
