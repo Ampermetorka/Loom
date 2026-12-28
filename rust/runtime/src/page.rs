@@ -1017,12 +1017,13 @@ impl<'doc> Page<'doc> {
         {
             return Err(Error::InvalidReference);
         }
-        self.step_events(events, &[], surface, host)?;
         self.layout.answers.is_paused = true;
-        let controlled = self.control(inputs, surface, host, tap);
+        let stepped = self
+            .step_events(events, &[], surface, host)
+            .and_then(|()| self.control(inputs, surface, host, tap))
+            .and_then(|()| self.look_again(surface, host));
         self.layout.answers.is_paused = false;
-        controlled?;
-        self.look_again(surface, host)?;
+        stepped?;
         self.interaction.as_mut().ok_or(Error::PageFault)?.controls.ask_for_hover();
         let changes = self
             .interaction
