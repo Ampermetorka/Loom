@@ -121,7 +121,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             scenes.finish(moving: hostedPage.isMoving)
         }
         if let hostedPage, hostedPage.isMoving { redraw() }
-        if let pointer, cursorChecks.isDue(at: pointer, time: time, drawsAgainSoon: hostedPage?.isMoving == true) { followCursor(pointer) }
+        if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
+        if nested.isEmpty, let pointer, cursorChecks.isDue(at: pointer, time: time, drawsAgainSoon: hostedPage?.isMoving == true) { followCursor(pointer) }
         drawnDue = clock.next
         if let due = [drawnDue, flights?.next].compactMap({ $0 }).min() { RenderWindows.current.wake(after: max(0, due - time)) }
         return true
@@ -142,7 +143,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var children: [(String, UInt64)] = []
         if embedded != nil || !inLayers.isEmpty || !nested.isEmpty {
             (nestedBefore, nested) = (nested, [:])
-            defer { releaseRemovedChildren() }
             runtime.root.forEachInSubtree { item in
                 guard item.kind == .media else { return }
                 let name = Painter.source(item)
@@ -151,9 +151,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                       child.permitsRustDisplay else { return }
                 prepare(child, for: item)
                 (child.parent, child.hostElement) = (self, item)
-                let place = window(item)
-                (child.layoutOriginAtPaint, child.placement) = (place.apply(.zero), place.then(placement))
-                child.beginFrame(item.frame.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
+                let place = window(item), inner = Painter.inner(CGRect(origin: .zero, size: item.frame.size), item.style.padding)
+                child.layoutOriginAtPaint = place.apply(.zero)
+                child.placement = Affine.translation(inner.minX, inner.minY).then(place).then(placement)
+                child.beginFrame(inner.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
                 guard let result = child.prepareRustPage(child.size, scale, time) else { return }
                 nested[name] = child
                 child.drawsRustPage = true
@@ -161,6 +162,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 children.append((name, result.handle))
             }
         }
+        let moving = hostedPage?.isMoving == true
+        finishPointer(at: time, places: (runtime.changeCount, 0, nil, moving), drawsAgainSoon: moving)
         return (handle, children)
     }
     #endif
@@ -216,6 +219,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private var hearsSwiftPointer: Bool {
+        if !nested.isEmpty || hoveredChild != nil { return true }
         if let cached = swiftPointerNeed, cached.runtime == ObjectIdentifier(runtime) { return cached.needs }
         let needs = document.uses(.scene3d) && runtime.hasHandler("hover3d") || document.nodes.contains { node in
             [.chartPreview, .chartLegend, .slider, .segments].contains(node.kind) ||
@@ -279,7 +283,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if painter.swipes.tracksReveal { claimedWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) }
         }
         if begins, precise, answer.consumed || answer.moved { wheelPath.holdsRust = true }
-        if answer.moved { lookAfterRustScroll(p) }
+        if answer.moved || begins && pointer != p { lookAfterRustScroll(p) }
         if precise, answer.consumed || answer.moved { rustTurnedAt = clock.now }
         if answer.consumed || answer.moved { loom_host_redraw() }
         guard !answer.consumed, momentum == 0, answer.moved, let before, let hostedPage else { return answer.consumed }
@@ -774,17 +778,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if painter.isStage { place(canvas) } else { canvas.clipping(rect, radii, place) }
     }
 
-    private func releaseRemovedChildren() {
-        if let child = pressedChild, !nested.values.contains(where: { $0 === child }) {
-            if hosts(child) { child.cancelReorder(); child.releaseBar() }
-            else { settlePress(endsScrub: false) }
-        }
-        for child in nestedBefore.values where !nested.values.contains(where: { $0 === child }) {
-            child.cancelScroll(); child.releaseKeys()
-        }
-        nestedBefore = [:]
-    }
-
     private func beginFrame(_ size: CGSize, scale: Double, time: Double, rootScreen: Screen, number: UInt64) {
         let resumingFrames = frameRoot !== rootScreen || number &- frameNumber > 1
         (frameRoot, frameNumber) = (rootScreen, number)
@@ -966,7 +959,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             painter.scene = { [unowned self] in scenes.paint($0, $1, $2, $3, turn: painter.turn, visible: $4) }
         }
         #endif
-        awaitsFrame = false
         let wake = timed(.painter) { painter.paint(root, size: size, background: paintsBackground ? background : .clear, on: canvas, visible: visible) }
         lifted.values.forEach { $0.painter.finishLifted() }
         raised.values.forEach { $0.screen.painter.finishRaised() }
@@ -975,41 +967,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if child.awaitsPictures { child.finishPictures() }
         }
         forgetDrawnSecrets()
-        let places: (Int, Int, Int?, Bool) = (runtime.changeCount, session.engine.moveCount, painter.scrollPlaces, painter.moves || scrolling)
-        if places != drawnPlaces || places.3 {
-            if places.3 || drawnPlaces.2 != nil || (places.0, places.1) != (drawnPlaces.0, drawnPlaces.1) { rootScreen.stirred = true }
-            tooltips.follow(inside)
-        }
-        drawnPlaces = places
-        drawnPointer = pointerLook
         if parent == nil { closeStaleMenu() }
         if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
         let hinting = PointerLock.paintHint(on: self, canvas, at: time)
-        releaseRemovedChildren()
-        let rowsChanged = hoveredRows != session.rowGeneration || landed
-        hoveredRows = session.rowGeneration
-        landed = false
-        let gone = screensToExit.filter { !isNested($0) }
-        if !gone.isEmpty {
-            forget(gone)
-            gone.forEach { $0.exit() }
-            hoverAfterScroll(childPointer)
-        } else if let pointer {
-            if rowsChanged || hoverHandler.element.map({ $0.style.disabled || !fieldIsVisible($0) }) == true { hoverAfterScroll(pointer) }
-        }
-        let looksAgain = movesUnderPointer && pressedChild == nil
-        if looksAgain { movesUnderPointer = false }
-        let followersMoved = painter.scrollPaths?.moved == true || nested.values.contains { $0.painter.rowPins?.moved == true || $0.painter.scrollPaths?.moved == true }
-        if looksAgain || followersMoved, let p = hoveredChild == nil ? pointer : childPointer { hoverAfterScroll(p) }
-        if pinches.values.contains(where: { route in route.child.map { child in !nested.values.contains { $0 === child } } == true }) { cancelPinch() }
-        if let p = hoveredChild == nil ? tooltips.pointer ?? pointer : childPointer {
-            let drawsAgainSoon = swiping || scrolling || !slides.isEmpty || [wake, painter.paced].contains { $0.map { $0 <= 1.0 / 30 } == true }
-            if cursorChecks.isDue(at: p, time: time, drawsAgainSoon: drawsAgainSoon) {
-                if pointer != nil { shownCursor = .some(cursor(at: p)) }
-                if stirred, pressedChild == nil, restsUnderPointer, !top.showsMenu, !isUnderMenu { lookAgain(at: p) }
-            }
-        }
-        if parent == nil, pointer != nil || hoveredChild != nil { RenderWindows.current.show(cursor: pointerCursorKind) }
+        let places = (runtime.changeCount, session.engine.moveCount, painter.scrollPlaces, painter.moves || scrolling)
+        finishPointer(at: time, places: places, drawsAgainSoon: swiping || scrolling || !slides.isEmpty || [wake, painter.paced].contains { $0.map { $0 <= 1.0 / 30 } == true })
         publish()
         var speaking: Double?
         if parent == nil {
@@ -1346,6 +1308,43 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             name = LoomPointerShape.name(of: e, isOverStep: painter.track(e).stepRects.contains { $0.contains(local) }) ?? ""
         }
         return name.isEmpty ? nil : CursorName.kind(name)
+    }
+
+    private func finishPointer(at time: Double, places: (Int, Int, Int?, Bool), drawsAgainSoon: Bool) {
+        if places != drawnPlaces || places.3 {
+            if places.3 || drawnPlaces.2 != nil || (places.0, places.1) != (drawnPlaces.0, drawnPlaces.1) { frameRoot?.stirred = true }
+            tooltips.follow(inside)
+        }
+        drawnPlaces = places
+        (drawnPointer, drawnDue, awaitsFrame) = (pointerLook, clock.next, false)
+        if let child = pressedChild, !nested.values.contains(where: { $0 === child }) {
+            if hosts(child) { child.cancelReorder(); child.releaseBar() }
+            else { settlePress(endsScrub: false) }
+        }
+        for child in nestedBefore.values where !nested.values.contains(where: { $0 === child }) {
+            child.cancelScroll(); child.releaseKeys()
+        }
+        nestedBefore = [:]
+        let rowsChanged = hoveredRows != session.rowGeneration || landed
+        (hoveredRows, landed) = (session.rowGeneration, false)
+        let gone = screensToExit.filter { !isNested($0) }
+        if !gone.isEmpty {
+            forget(gone)
+            gone.forEach { $0.exit() }
+            hoverAfterScroll(childPointer)
+        } else if let pointer, rowsChanged || hoverHandler.element.map({ $0.style.disabled || !fieldIsVisible($0) }) == true { hoverAfterScroll(pointer) }
+        let looksAgain = movesUnderPointer && pressedChild == nil
+        if looksAgain { movesUnderPointer = false }
+        let followersMoved = painter.scrollPaths?.moved == true || nested.values.contains { $0.painter.rowPins?.moved == true || $0.painter.scrollPaths?.moved == true }
+        if looksAgain || followersMoved, let p = hoveredChild == nil ? pointer : childPointer { hoverAfterScroll(p) }
+        if pinches.values.contains(where: { route in route.child.map { child in !nested.values.contains { $0 === child } } == true }) { cancelPinch() }
+        if let p = hoveredChild == nil ? tooltips.pointer ?? pointer : childPointer {
+            if cursorChecks.isDue(at: p, time: time, drawsAgainSoon: drawsAgainSoon) {
+                if pointer != nil { shownCursor = .some(cursor(at: p)) }
+                if stirred, pressedChild == nil, restsUnderPointer, !top.showsMenu, !isUnderMenu { lookAgain(at: p) }
+            }
+        }
+        if parent == nil, pointer != nil || hoveredChild != nil { RenderWindows.current.show(cursor: pointerCursorKind) }
     }
 
     private var pointerLook: PointerLook { PointerLook(painter, at: pointer, tooltip: tooltips.current(in: runtime.root)) }
