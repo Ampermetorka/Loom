@@ -4683,7 +4683,7 @@ impl PageLayout {
                     .into
                     .pies
                     .of(view)
-                    .sample(pie, inks, frame, pointer, self.movers.loops(), active);
+                    .sample(pie, inks, frame, pointer, self.movers.loops().filter(|_| !scope.stage.is_some_and(|stage| stage.rests)), active);
                 if running { pen.again(FRAME); }
                 let arts = pie.draw(sectors, frame, paint, &self.theme, pen);
                 pen.into.pies.of(view).set_arts(arts);

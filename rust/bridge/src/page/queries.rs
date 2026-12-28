@@ -269,6 +269,40 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&[wake])?;
             }
         }
+        [Input::Text(kind @ ("pie" | "pieTotal")), index] => {
+            let snapshot = page.snapshot().ok()?;
+            let scene = snapshot.display.drawing()?;
+            let command = scene.commands.iter().filter(|c| matches!(c.step, loom_runtime::display::Step::Control { kind: Kind::PieChart, .. })).nth(integer(index)?)?;
+            let mut sectors = Vec::new();
+            let pie = command.pie_layers(snapshot.layout, scene, |ring| sectors.push(ring.sector))?;
+            if kind == "pieTotal" {
+                let line = pie.fitted.get()?;
+                w.floats(&[pie.layout.total_limit(), line.width, f64::from(line.size)])?;
+                w.count(line.cells.len())?;
+                for (c, cell) in pie.text.chars().zip(&line.cells) {
+                    w.string(c.encode_utf8(&mut [0; 4]))?;
+                    w.floats(cell)?;
+                }
+                if let Some(glyphs) = &line.rolling {
+                    w.count(glyphs.len())?;
+                    for (text, x) in glyphs {
+                        w.string(text)?;
+                        w.floats(&[*x])?;
+                    }
+                }
+            } else {
+                w.count(sectors.len())?;
+                for s in sectors { w.floats(&[s.count as f64, s.radius, s.middle()])?; }
+                w.floats(&[pie.total, pie.drifted])?;
+                w.byte(pie.rolls.into())?;
+                w.byte(pie.leaving.into())?;
+                w.string(pie.hovered.unwrap_or_default())?;
+                if let Some((text, opacity)) = pie.badge {
+                    w.string(text)?;
+                    w.floats(&[opacity])?;
+                }
+            }
+        }
         [Input::Text("particles"), index] => {
             let snapshot = page.snapshot().ok()?;
             let (at, item) = snapshot.session.instances().iter().enumerate()
