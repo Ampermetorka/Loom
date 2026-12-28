@@ -556,7 +556,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             let host = box.key.host != nil, small = entry != nil || plan.size.width * plan.size.height <= 2048
             let grows = box.emojis.isEmpty && StreamedText.fillsBands(box, plan), keeps = host || !grows && !small && plan.mode != 0
             let nativeInk = TextLayer.drawsLive(box, color: color, space: space)
-            if textFlags & 2 == 0, nativeInk || (!host && !grows && textFlags & 8 == 0 && !pipeline.renderer.prefersSharedTextRasters && TextLayer.storable(box)) {
+            if textFlags & 2 == 0, page?.view.suppressesRowMotion != true, nativeInk || (!host && !grows && textFlags & 8 == 0 && !pipeline.renderer.prefersSharedTextRasters && TextLayer.storable(box)) {
                 let align = s.textAlign
                 return attached(LoomMacPaintGrown(scale, gravity, false) { [weak renderer = pipeline.renderer] layer, kept in
                     let old = (kept as? (LiveTextLayer, TextBox))?.0
