@@ -192,7 +192,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #endif
 
     @discardableResult
-    func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> Bool {
+    func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, keepsFocus: Bool = false) -> Bool {
         if rustHoldsRow || rustDragWindow != nil || events.first?.first == .int(6) && Self.rustTypist === self, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
         let tab = rustHoldsTab
         if tab || rustHoldsRow && reorder?.drag.isActive == true || picksChart && (events.first?.first == .int(1) || events.first?.first == .int(6)), let session = runtime.pageSession, let event = events.first, events.count == 1 {
@@ -203,7 +203,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         guard drawsRustPage, !swipePress else { return false }
         var routed = events
-        if events.first?.first == .int(0), let missed = hostingView?.missedLayers(at: p), !missed.isEmpty { routed[0].append(.list(missed)) }
+        if events.first?.first == .int(0) {
+            let missed = hostingView?.missedLayers(at: p) ?? []
+            if keepsFocus || !missed.isEmpty { routed[0].append(.list([.bool(keepsFocus), .list(missed)])) }
+        }
         guard let data = hostedPage?.send(routed, at: p, modifiers: modifiers), data.count > 9 else { return false }
         let end = 9 + 5 * (0..<4).reduce(0) { $0 | Int(data[5 + $1]) << (8 * $1) }
         guard end < data.count else { return false }
@@ -373,7 +376,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func wakeForReading() {}
     private var holdsRustSwipe: Bool { false }
     private func dropRustSwipe() {}
-    @discardableResult func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> Bool { false }
+    @discardableResult func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, keepsFocus: Bool = false) -> Bool { false }
     private func hostedMove(_ p: CGPoint, held: Bool, modifiers: UInt32) -> Bool { false }
     private func followCursor(_ p: CGPoint) {}
     func lookAfterRustScroll(_ p: CGPoint) {}
@@ -1964,7 +1967,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let swiped = button == 0 && holdsRustSwipe
         func pressHostedPage() {
             guard !showsMenu, child(p) == nil else { return }
-            tapOnPress { hostedPointer([[.int(0), .double(p.x), .double(p.y), .int(clicks)] + (swiped ? [] : [.bool(modifiers & 4 != 0)])], at: p, modifiers: modifiers) }
+            tapOnPress { hostedPointer([[.int(0), .double(p.x), .double(p.y), .int(clicks)] + (swiped ? [] : [.bool(modifiers & 4 != 0)])], at: p, modifiers: modifiers, keepsFocus: keepingFocus == true) }
         }
         if button == 0, rustHoldsRow, reorder?.drag.isLanding == false { cancelReorder() }
         if button == 0, !swiped { pressHostedPage() }

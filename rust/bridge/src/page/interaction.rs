@@ -576,14 +576,14 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let mut events = Vec::with_capacity(rows.len() + 2);
             let mut missed = Vec::new();
             let mut press = None;
-            if let [Input::List(row @ [Input::Int(0), .., Input::List(ids)])] = rows {
+            if let [Input::List(row @ [Input::Int(0), .., Input::List([Input::Bool(keep), Input::List(ids)])])] = rows {
                 press = Some(Input::List(row.split_last()?.1));
                 for &id in *ids {
                     let Input::Int(id) = id else { return None };
                     missed.push(id as u64);
                 }
                 missed.sort_unstable();
-                events.push(TimedInput { time: surface.now, event: Control::MissedLayers(&missed) });
+                events.push(TimedInput { time: surface.now, event: Control::HostPress { missed: &missed, keeps_focus: *keep } });
             }
             for &row in rows {
                 let row = press.unwrap_or(row);

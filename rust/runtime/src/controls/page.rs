@@ -1482,7 +1482,7 @@ impl ControlPage {
         let has_overlays = !page.row_flights.is_empty() || page.tabs.element().is_some();
         let mut failure = None;
         let mut presses = 0..;
-        controls.batch_with(&mut scene, inputs, |walk, scene, input, links, changes| {
+        controls.batch_with(&mut scene, inputs, |walk, scene, input, links, changes, keeps_focus| {
             let press_index = match input.event {
                 super::batch::Input::ClickPress { .. } => presses.next(),
                 _ => None,
@@ -1516,7 +1516,7 @@ impl ControlPage {
                     }
                 }
             }
-            match super::token_input::route(page, session, scene, walk, input, changes) {
+            match super::token_input::route(page, session, scene, walk, input, changes, keeps_focus) {
                 Ok(true) => return true,
                 Ok(false) => {}
                 Err(error) => {
