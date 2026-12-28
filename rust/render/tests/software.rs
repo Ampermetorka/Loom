@@ -1708,9 +1708,11 @@ fn continuous_corners_follow_the_curve_of_the_window_shader_at_both_scales() {
 #[test]
 fn a_continuous_border_is_the_ring_between_the_outer_and_the_inner_curve() {
     let shape = BoxShape { frame: frame(), radii: [3.; 4], smooth: true };
-    for scale in [1usize, 2] {
+    let colors = [255., 128., 51.].map(|alpha| alpha / 255.);
+    for (scale, fill, line) in [1usize, 2].into_iter().flat_map(|scale| colors.into_iter().flat_map(move |fill| colors.map(|line| (scale, fill, line)))) {
         let s = scale as f64;
-        let image = boxed(shape, 0x00ff00ff, 1., 0xff0000ff, scale as f32).unwrap();
+        let ink = |color: u32, alpha: f64| color | (alpha * 255.).round() as u32;
+        let image = boxed(shape, ink(0x00ff0000, fill), 1., ink(0xff000000, line), scale as f32).unwrap();
         let px = |x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 8 * scale + x];
         let width = (1. * s - 0.5).ceil().max(1.);
         let half = [4. * s, 3. * s];
@@ -1719,19 +1721,13 @@ fn a_continuous_border_is_the_ring_between_the_outer_and_the_inner_curve() {
             for x in 0..8 * scale {
                 let whole = continuous_alpha(x, y, half, half, 3. * s);
                 let hole = continuous_alpha(x, y, half, inside, 3. * s - width);
-                let got = px(x, y);
-                // the fill and then the ring are laid one after the other
-                let seen = whole + whole * (1. - hole) * (1. - whole);
-                assert!((f64::from(got[3]) / 255. - seen).abs() <= 2. / 255., "{x},{y}: {got:?} against {seen}");
-                if whole == 1. {
-                    // the border is red where the inner curve does not cover
-                    let red = 255. * (1. - hole);
-                    assert!((f64::from(got[2]) - red).abs() <= 2., "{x},{y}: {got:?} against {red}");
+                let ring = line * (1. - hole);
+                let expected = [0., fill * (1. - ring), ring, fill + ring * (1. - fill)].map(|v| v * whole * 255.);
+                for (got, expected) in px(x, y).into_iter().zip(expected) {
+                    assert!((f64::from(got) - expected).abs() <= 2., "{x},{y} at {scale}x, {fill} under {line}: {got} against {expected}");
                 }
             }
         }
-        // green inside
-        assert_eq!(px(4 * scale, 3 * scale), [0, 255, 0, 255]);
     }
 }
 

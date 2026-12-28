@@ -6,7 +6,7 @@ use crate::{
     picture_layer::{CornerClip, PictureLayer},
     runtime::{Display, Op, RuntimeFrame, packed, rectangle},
 };
-use loom_pixels::{Area, Outline, Place, Round, polygon_coverage, round_coverage};
+use loom_pixels::{Area, Outline, Place, Round, polygon_coverage, round_coverage, round_coverage_below};
 
 mod blend;
 mod glass;
@@ -437,23 +437,24 @@ impl<'a> Painter<'a> {
                 tx: 0.,
                 ty: 0.,
             };
+            let inner = Round {
+                size: outer.size.map(|v| (v - 2. * width).max(0.)),
+                radius: (radius - width).max(0.),
+                ..outer
+            };
+            let line = bgra(quad.border_color);
+            let is_bordered = quad.border > 0. && line[3] > 0.;
             let canvas = image.ink().canvas_mut();
             if quad.color & 255 != 0 {
-                canvas.fill(
-                    bgra(quad.color),
-                    &round_coverage(&area, &inverse, &outer, None),
-                );
-            }
-            if quad.border > 0. && quad.border_color & 255 != 0 {
-                let inner = Round {
-                    size: outer.size.map(|v| (v - 2. * width).max(0.)),
-                    radius: (radius - width).max(0.),
-                    ..outer
+                let coverage = if is_bordered {
+                    round_coverage_below(&area, &inverse, &outer, &inner, line[3])
+                } else {
+                    round_coverage(&area, &inverse, &outer, None)
                 };
-                canvas.fill(
-                    bgra(quad.border_color),
-                    &round_coverage(&area, &inverse, &outer, Some(&inner)),
-                );
+                canvas.fill(bgra(quad.color), &coverage);
+            }
+            if is_bordered {
+                canvas.fill(line, &round_coverage(&area, &inverse, &outer, Some(&inner)));
             }
         };
         let [tl, tr, br, bl] = shape.radii;
