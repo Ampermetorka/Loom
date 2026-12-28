@@ -269,7 +269,7 @@ impl super::Scene {
 impl Swaps {
     pub(super) fn cleanup(&self, id: InstanceId) -> Option<f64> {
         let (transition, start) = self.tracks.get(&id)?.active?;
-        (transition.movement != SwapMove::Flip).then_some(start + transition.duration)
+        Some(start + transition.duration)
     }
 
     pub(super) fn clear(&mut self) {

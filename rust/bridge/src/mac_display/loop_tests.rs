@@ -879,6 +879,7 @@ fn changing_prepared_content_waits_only_for_the_deadline() {
         (r#"Text(on ? "1120" : "1119").counter()"#, loom_motion::COUNTER_ROLL.duration),
         (r#"Text(on ? "new" : "old").contentTransition("push")"#, 0.22),
         (r#"ZStack { if on { Text("new") } else { Text("old") } }.contentTransition("fade")"#, 0.18),
+        (r#"ZStack { if on { Text("new") } else { Text("old") } }.contentTransition("flip")"#, 0.4),
     ] {
         let page = hosted_page(&format!("state on = false\n{body}"));
         let display = open().id;
