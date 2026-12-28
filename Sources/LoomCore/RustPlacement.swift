@@ -52,7 +52,7 @@ extension LoomHostLayout {
     public func measurePage(_ runtime: LoomRuntime, _ limit: CGSize) -> CGSize {
         guard let page = page(runtime) else { return .zero }
         defer { page.measuring = nil }
-        var reader = page.handle?.observe([.string("measureHost"), .double(limit.width.isFinite ? Double(limit.width) : -1), .double(limit.height.isFinite ? Double(limit.height) : -1)])
+        var reader = page.handle?.observe([.string("measureHost"), .double(limit.width.isFinite ? Double(limit.width) : -1), .double(limit.height.isFinite ? Double(limit.height) : -1), .int(runtime.layoutRevision), .double(Double(scale))])
         guard let size = reader?.size(), let n = reader?.count(), let range = reader?.byte().flatMap(MeasureWidthRange.init(rawValue:)) else { return .zero }
         if !runtime.root.frame.isEmpty { _ = page.adoptFrames(runtime, placed: true) }
         if runtime.root.measuredFor == nil { runtime.root.setMeasurement(limit, size, range) }

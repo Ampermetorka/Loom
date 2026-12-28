@@ -1315,7 +1315,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.count(layout.layout.measure_count.checked_sub(before)?)?;
             w.byte(range)?;
         }
-        [Input::Text(mode @ ("measure" | "measureHost")), width, ref rest @ ..] if matches!(rest.len(), 0 | 1) || mode == "measure" && rest.len() == 3 => {
+        [Input::Text(mode @ ("measure" | "measureHost")), width, ref rest @ ..] if matches!(rest.len(), 0 | 1 | 3) => {
             let limit = |n: f64| if n < 0. || !n.is_finite() { f64::INFINITY } else { n };
             let proposal = super::Size {
                 width: limit(number(width)?),
@@ -1324,16 +1324,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     None => f64::INFINITY,
                 },
             };
-            let host = match rest {
-                [_, resources, scale] => Some((integer(*resources)?, number(*scale)?)),
-                _ => None,
-            };
+            if let [_, resources, scale] = rest {
+                page.prepare_hosted_measure(integer(*resources)?, number(*scale)?);
+            }
             let was = std::mem::take(&mut live.metrics.missing);
             let before = page.snapshot().ok()?.layout.layout.measure_count;
-            let result = match host {
-                Some((resources, scale)) => page.measure_hosted(&mut live.metrics, proposal, resources, scale),
-                None if mode == "measureHost" => page.measure_host(&mut live.metrics, proposal),
-                None => page.measure_root(&mut live.metrics, proposal),
+            let result = if mode == "measureHost" {
+                page.measure_host(&mut live.metrics, proposal)
+            } else {
+                page.measure_root(&mut live.metrics, proposal)
             };
             let missing = std::mem::replace(&mut live.metrics.missing, was);
             let size = result.ok()?;

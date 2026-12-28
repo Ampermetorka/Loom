@@ -1789,7 +1789,7 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
-    pub fn measure_hosted<H: TextHost>(&mut self, host: &mut H, proposal: Size, resources: u64, scale: f64) -> Result<Size> {
+    pub fn prepare_hosted_measure(&mut self, resources: u64, scale: f64) {
         let stamp = (resources, scale.to_bits());
         if self.layout.root() != crate::layout::tree::NIL
             && (resources != self.surface.resources || scale != self.surface.grid.backing)
@@ -1798,7 +1798,6 @@ impl<'doc> Page<'doc> {
             self.layout.layout.tree.invalidate_subtree(self.layout.root());
         }
         self.last_hosted_measure = Some(stamp);
-        self.measure_root(host, proposal)
     }
 
     pub fn finish_host_resize(&mut self) -> bool {
