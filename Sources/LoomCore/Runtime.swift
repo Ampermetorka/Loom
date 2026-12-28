@@ -1508,11 +1508,10 @@ public final class LoomRuntime {
     private var changedFields: [Int: [String]] = [:], flushFields: [[String]?] = [], fieldsKnown = false
     private var localPatchLocal = -1, localPatchFields: [String] = [], localPatchWhole = SlotSet(), localPatchRecords: [LocalRecordChange] = [], localPatchReads = LoomPatchedReads()
     private var localPatchMemoLocal = -1, localPatchMemoFields: [String] = [], localPatchMemoGeneration: UInt32 = 0, localPatchMemoActive: UInt32 = 0, localPatchMemoDisabled = false, localPatchMemoResults: [UInt16] = []
-    private var localReadSummaries: [LocalReadSummary?] = []
     private lazy var argumentReads = LoomArgumentReads(exprs)
     private lazy var expressionReads = LocalReadSummaries(exprs)
     private let nodeReads: LoomNodeReadTable
-    private var refinedDeps: [ExprFieldDeps?] = [], hasFlushListOps = false
+    private var hasFlushListOps = false
     private var boundLists: [ListTarget: [ObjectIdentifier: Element]] = [:], forEachBindings: [Int32: (target: ListTarget, itemsValueIndex: Int)?] = [:]
     private var pendingListOps: [ListTarget: PendingListOpBatch] = [:], flushListOps: [ListTarget: PendingListOpBatch] = [:]
     public weak var replacement: LoomRuntime? {
@@ -2572,15 +2571,7 @@ public final class LoomRuntime {
     }
 
     private func refinedAffected(_ x: Int32, _ changed: SlotSet) -> Bool {
-        if refinedDeps.count != exprs.count { refinedDeps = [ExprFieldDeps?](repeating: nil, count: exprs.count) }
-        guard x >= 0, Int(x) < refinedDeps.count else { return true }
-        let deps: ExprFieldDeps
-        if let known = refinedDeps[Int(x)] {
-            deps = known
-        } else {
-            deps = argumentReads.slotDeps(x)
-            refinedDeps[Int(x)] = deps
-        }
+        let deps = argumentReads.slotDeps(x)
         if deps.whole.intersects(changed) { return true }
         for f in deps.fields where changed.contains(f.slot) {
             guard f.slot < flushFields.count, let keys = flushFields[f.slot] else { return true }
@@ -2613,54 +2604,30 @@ public final class LoomRuntime {
         localPatchMemoActive = localPatchMemoGeneration
     }
 
-    private func keepLocalPatchAnswer(_ answer: UInt16, at i: Int) {
-        var results: [UInt16] = []
-        swap(&results, &localPatchMemoResults)
-        results[i] = answer
-        swap(&results, &localPatchMemoResults)
-    }
-
     @inline(__always)
     private func localAffected(_ x: Int32) -> Bool {
         guard exprs[Int(x)].usesLocals else { return false }
         if localPatchLocal < 0 { return true }
-        if localPatchRecords.isEmpty {
-            let generation = localPatchMemoActive
-            let i = Int(x)
-            if trust == .app, generation != 0, generation == localPatchMemoGeneration,
-               localPatchLocal == localPatchMemoLocal, localPatchWhole.isEmpty {
-                let stamp = UInt16(truncatingIfNeeded: generation)
-                let cached = localPatchMemoResults[i]
-                if cached & ~UInt16(1) == stamp { return cached & 1 != 0 }
-                let matches = localPatchMatches(exprs[i])
-                keepLocalPatchAnswer(stamp | (matches ? 1 : 0), at: i)
-                return matches
-            }
-            return localPatchMatches(exprs[i])
+        let generation = localPatchMemoActive
+        let i = Int(x)
+        if trust == .app, generation != 0, generation == localPatchMemoGeneration,
+           localPatchLocal == localPatchMemoLocal, localPatchWhole.isEmpty, localPatchRecords.isEmpty {
+            let stamp = UInt16(truncatingIfNeeded: generation)
+            let cached = localPatchMemoResults[i]
+            if cached & ~UInt16(1) == stamp { return cached & 1 != 0 }
+            let matches = recordPatchMatches(x)
+            localPatchMemoResults[i] = stamp | (matches ? 1 : 0)
+            return matches
         }
         return recordPatchMatches(x)
     }
 
-    private func localReads(_ x: Int32) -> LocalReadSummary {
-        if localReadSummaries.count != exprs.count { localReadSummaries = [LocalReadSummary?](repeating: nil, count: exprs.count) }
-        guard x >= 0, Int(x) < localReadSummaries.count else { return LocalReadSummary(reads: nil) }
-        if let known = localReadSummaries[Int(x)] { return known }
-        let summary = LocalReadSummary(reads: argumentReads.localReads(x))
-        localReadSummaries[Int(x)] = summary
-        return summary
-    }
-
     private func recordPatchMatches(_ x: Int32) -> Bool {
-        guard let reads = localReads(x).reads else { return true }
+        guard let reads = expressionReads.reads(Int(x)) else { return true }
         for (local, read) in reads {
             if localPatchWhole.contains(local) { return true }
-            if local == localPatchLocal {
-                if read.touches(localPatchFields) { return true }
-                continue
-            }
-            for change in localPatchRecords where change.local == local {
-                if read.touches(change.keys) { return true }
-            }
+            let fields = local == localPatchLocal ? localPatchFields : localPatchRecords.first { $0.local == local }?.keys
+            if let fields, read.whole || fields.contains(where: { read.fields[$0] != nil }) { return true }
         }
         return false
     }
@@ -2724,56 +2691,6 @@ public final class LoomRuntime {
     }
 
     @inline(__always)
-    private func operandMatchesLocalPatch(_ op: Operand) -> Bool {
-        switch op {
-        case let .local(l):
-            return l == localPatchLocal || localPatchWhole.contains(l)
-        case let .localField(l, site):
-            if localPatchWhole.contains(l) { return true }
-            return l == localPatchLocal && localPatchFields.contains(site.name)
-        default:
-            return false
-        }
-    }
-
-    private func localPatchMatches(_ ex: Expr) -> Bool {
-        switch ex.fast {
-        case let .operand(o):
-            return operandMatchesLocalPatch(o)
-        case let .binary(a, b, _):
-            return operandMatchesLocalPatch(a) || operandMatchesLocalPatch(b)
-        case .none:
-            return codeMatchesLocalPatch(ex.code, depth: 0)
-        }
-    }
-
-    private func codeMatchesLocalPatch(_ code: [Instr], depth: Int) -> Bool {
-        let count = code.count
-        var n = 0
-        while n < count {
-            switch code[n] {
-            case let .local(l):
-                let idx = Int(l)
-                if localPatchWhole.contains(idx) { return true }
-                if idx == localPatchLocal {
-                    if n + 1 < count, case let .field(f) = code[n + 1] {
-                        if localPatchFields.contains(f.name) { return true }
-                    } else {
-                        return true
-                    }
-                }
-            case let .each(_, f, base):
-                if depth < 8 && Int(f) < exprs.count && (localPatchLocal < Int(base) || !localPatchWhole.isEmpty) {
-                    if codeMatchesLocalPatch(exprs[Int(f)].code, depth: depth + 1) { return true }
-                }
-            default:
-                break
-            }
-            n += 1
-        }
-        return false
-    }
-
     private func fieldsAffected(_ ex: Expr, _ changed: SlotSet) -> Bool {
         for f in ex.fieldDeps where changed.contains(f.slot) {
             guard f.slot < flushFields.count, let keys = flushFields[f.slot] else { return true }
@@ -3687,7 +3604,7 @@ public final class LoomRuntime {
         e.displayOrder = order.elementsEqual(0..<count) ? nil : order
         guard !e.isLazy, e.children.count == count else {
             let items = rawItems(e, node: node)
-            if e.displayOrder != nil, e.displayOrderKeys == nil, rowKeyReadsOuterValues(e.node, node) {
+            if e.displayOrder != nil, e.displayOrderKeys == nil, rowKeyReadsOuterValues(node) {
                 e.displayOrderKeys = rowKeyAwaitsUpdate(node) ? [] : rowKeys(e, node: node, items: items)
             }
             recordListReconciliation(e, items: items)
@@ -6076,7 +5993,6 @@ public final class LoomRuntime {
     }
 
     private var indexReaders: [Int32: Bool] = [:]
-    private var outerKeyReaders: [Int32: Bool] = [:]
     private var indexActionReaders: [Int32: Bool] = [:]
 
     private func rowsReadIndex(_ id: Int32, actions: Bool = false) -> Bool {
@@ -6087,25 +6003,15 @@ public final class LoomRuntime {
         return flag != 0
     }
 
-    private func expressionReadsLocal(_ x: Int32, index: Int32, depth: Int = 0) -> Bool {
-        let ex = exprs[Int(x)]
-        guard ex.usesLocals else { return false }
-        guard depth < 16 else { return true }
-        for instruction in ex.code {
-            switch instruction {
-            case let .local(local) where local == index: return true
-            case let .each(_, body, base) where body >= 0 && Int(body) < exprs.count && index < Int32(base):
-                if expressionReadsLocal(body, index: index, depth: depth + 1) { return true }
-            default: break
-            }
-        }
-        return false
+    private func expressionReadsLocal(_ x: Int32, index: Int32) -> Bool {
+        guard exprs[Int(x)].usesLocals else { return false }
+        return expressionReads.reads(Int(x)).map { $0[Int(index)] != nil } ?? true
     }
 
     private func rowKeysChanged(_ e: Element, changed: SlotSet, localsChanged: Bool) -> Bool {
         let node = nodes[Int(e.node)]
         guard case let .expr(key)? = node.prop(.key), !e.children.isEmpty || e.displayOrderKeys != nil else { return false }
-        guard (refreshing && rowKeyCanChange(e.node, node, key)) || affected(key, changed) || (localsChanged && rowKeyReadsOuterLocal(e.node, node, key) && localAffected(key)) else { return false }
+        guard (refreshing && rowKeyCanChange(node, key)) || affected(key, changed) || (localsChanged && rowKeyReadsOuterLocal(node, key) && localAffected(key)) else { return false }
         if let keys = e.displayOrderKeys { return rowKeys(e, node: node, items: rawItems(e, node: node)) != keys }
         var locals = rowLocals(e, node: node, item: .null, index: 0)
         let itemSlot = locals.count - 2
@@ -6117,8 +6023,8 @@ public final class LoomRuntime {
         }
     }
 
-    private func rowKeyCanChange(_ id: Int32, _ node: Node, _ key: Int32) -> Bool {
-        rowKeyReadsOuterValues(id, node) || exprs[Int(key)].code.contains {
+    private func rowKeyCanChange(_ node: Node, _ key: Int32) -> Bool {
+        rowKeyReadsOuterValues(node) || exprs[Int(key)].code.contains {
             switch $0 {
             case .call, .host, .apply, .each: return true
             default: return false
@@ -6126,9 +6032,9 @@ public final class LoomRuntime {
         }
     }
 
-    private func rowKeyReadsOuterValues(_ id: Int32, _ node: Node) -> Bool {
+    private func rowKeyReadsOuterValues(_ node: Node) -> Bool {
         guard case let .expr(key)? = node.prop(.key) else { return false }
-        return !exprs[Int(key)].deps.isEmpty || rowKeyReadsOuterLocal(id, node, key)
+        return !exprs[Int(key)].deps.isEmpty || rowKeyReadsOuterLocal(node, key)
     }
 
     private func rowKeyAwaitsUpdate(_ node: Node) -> Bool {
@@ -6136,12 +6042,9 @@ public final class LoomRuntime {
         return exprs[Int(key)].deps.intersects(changedSlots)
     }
 
-    private func rowKeyReadsOuterLocal(_ id: Int32, _ node: Node, _ key: Int32) -> Bool {
+    private func rowKeyReadsOuterLocal(_ node: Node, _ key: Int32) -> Bool {
         guard node.locals > 0 else { return false }
-        if let known = outerKeyReaders[id] { return known }
-        let reads = (0..<Int32(node.locals)).contains { expressionReadsLocal(key, index: $0) }
-        outerKeyReaders[id] = reads
-        return reads
+        return expressionReads.reads(Int(key))?.keys.contains { $0 < Int(node.locals) } ?? true
     }
 
     private func rowKeyNeedsEval(_ node: Node) -> Bool {
@@ -6240,10 +6143,6 @@ public final class LoomRuntime {
         }
         if structural { mark(e, .children) }
     }
-}
-
-struct LocalReadSummary {
-    let reads: [(local: Int, reads: LoomReads)]?
 }
 
 struct LocalRecordChange {
