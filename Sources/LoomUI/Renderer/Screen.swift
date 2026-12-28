@@ -174,7 +174,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> Bool {
         if rustHoldsRow || rustDragWindow != nil || events.first?.first == .int(6) && Self.rustTypist === self, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
         let tab = rustHoldsTab
-        if tab || rustHoldsRow && reorder?.drag.isActive == true || picksPie && events.first?.first == .int(1), let session = runtime.pageSession, let event = events.first, events.count == 1 {
+        if tab || rustHoldsRow && reorder?.drag.isActive == true || picksChart && (events.first?.first == .int(1) || events.first?.first == .int(6)), let session = runtime.pageSession, let event = events.first, events.count == 1 {
             let command: [Value] = [.string("pointer"), .list(event), .double(p.x), .double(p.y), .int(Int(modifiers)), .double(tabEventTime), .bool(LoomView.buttonPointer), .double(dragThreshold), .double(0)]
             guard session.accept(command, reply: { _ in }) != nil else { return false }
             redraw()
@@ -2147,13 +2147,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return
         }
         if e.kind == .chartPreview {
+            if drawsRustPage { return }
             drag = e
             if let range = ChartPreview.of(e).state.beginDrag(at: local.x, in: ChartPreview.area(e.frame.size), clicks: clicks) { choose(range, in: e) }
             return
         }
         pointerPress = LoomPointerPress(on: e, from: p, checksWindowHit: checksWindowPointer(e))
         if e.kind == .chartLegend {
-            if let press = pressLegend(e, local, at: p) {
+            if !drawsRustPage, let press = pressLegend(e, local, at: p) {
                 legendPress = press
                 press.waitForSolo { clock.schedule($0, $1) }
             }
@@ -2181,13 +2182,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public var reducesMotion: Bool { probe.map { !$0.moves } ?? (runtime.value(of: "env.reduceMotion")?.isTruthy == true || LoomStandardLibrary.reduceMotion) }
 
-    private var picksPie: Bool {
-        drawsRustPage && painter.pressed?.kind == .pieChart && painter.pressed?.style.disabled == false && !buttonPressCancelled && pointerPress?.isDrag != true && pointerPress?.isHeld != true
+    private var picksChart: Bool {
+        guard drawsRustPage, let e = painter.pressed, !e.style.disabled, !buttonPressCancelled else { return false }
+        return e.kind == .chartPreview || e.kind == .chartLegend || (e.kind == .pieChart || e.kind == .chart) && pointerPress?.isDrag != true && pointerPress?.isHeld != true
     }
     public func up(_ p: CGPoint, button: UInt32, clicks: Int, modifiers: UInt32) {
         if drawsRustPage { painter.scrollPaths?.follow(self) }
         if button == 0 {
-            let tab = rustHoldsTab, picks = tab || (rustHoldsRow && reorder?.drag.isActive == true) || painter.tabs?.isHeld == true || drag?.kind == .stepSlider || painter.pressed?.kind == .segments || picksPie
+            let tab = rustHoldsTab, picks = tab || (rustHoldsRow && reorder?.drag.isActive == true) || painter.tabs?.isHeld == true || drag?.kind == .stepSlider || painter.pressed?.kind == .segments || picksChart
             if hostedPointer(!rustHoldsRow && reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(1), .double(Double(p.x)), .double(Double(p.y)), .null, .bool(!picks)]], at: p, modifiers: modifiers) || tab { return }
         }
         wakeHostedPage()
@@ -2460,10 +2462,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return
         }
         if e.kind == .chartLegend, !s.disabled {
-            if let ids = legendTarget(e).hitChip(at: local).flatMap(legendTarget(e).toggle) { showSeries(ids, in: e) }
+            if !drawsRustPage, let ids = legendTarget(e).hitChip(at: local).flatMap(legendTarget(e).toggle) { showSeries(ids, in: e) }
             return
         }
-        if e.kind == .chart, !s.disabled, zoomChart(e, local) { return }
+        if e.kind == .chart, !s.disabled, drawsRustPage || zoomChart(e, local) { return }
         if e.kind == .pieChart, !s.disabled {
             if !drawsRustPage, let id = PieChart.of(e).click(at: local), let action = s.onChange { runtime.perform(action: action, on: e, arguments: [.string(id)], directInput: true) }
             return loom_host_redraw()

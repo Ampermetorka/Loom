@@ -558,7 +558,7 @@ impl PageLayout {
             | self.text_paths.tick(stage, &self.movers.clocks, &self.layout.tree)
             | self.text_rolls.tick(stage, &self.movers.clocks, &self.layout.tree)
             | self.image_fades.tick(stage)
-            | self.step_scales.tick(&self.layout.tree, stage)
+            | self.step_scales.tick(&self.layout.tree, stage, &self.charts)
             | self.tick_charts(&stage)
             | self.tick_answers(&stage)
             | self.tick_signs(&stage, viewport.width);

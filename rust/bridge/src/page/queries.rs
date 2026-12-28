@@ -269,6 +269,59 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&[wake])?;
             }
         }
+        [Input::Text("chartLegend"), index, time] => {
+            let s = page.snapshot().ok()?;
+            let (i, _) = s.session.instances().iter().enumerate().filter(|(_, item)| item.kind == Kind::ChartLegend as u8).nth(integer(index)?)?;
+            let e = s.layout.element(i)?;
+            let frames = s.layout.chart_chips(e);
+            let shift = s.layout.chart_shake(e, number(time)?);
+            w.byte(shift.is_some().into())?;
+            w.count(frames.len())?;
+            if !frames.is_empty() {
+                let command = s.display.drawing()?.commands.iter().find(|c| c.element == e && matches!(c.step, loom_runtime::display::Step::Control { .. }))?;
+                let chart = command.chart(s.session, s.layout).ok()??;
+                let legend = chart.chart_legend(live.surface.dark).ok()??;
+                for (index, f) in frames.iter().enumerate() {
+                    let offset = shift.filter(|&(n, _)| n == index).map_or(0., |(_, by)| by);
+                    w.floats(&[f.x, f.y, f.width, f.height, offset])?;
+                    w.byte(legend.chips.get(index)?.active.into())?;
+                }
+            }
+        }
+        [Input::Text("chart"), index] => {
+            let s = page.snapshot().ok()?;
+            let c = s.display.drawing()?.commands.iter().filter(|c| matches!(c.step, loom_runtime::display::Step::Control { kind: Kind::Chart, .. })).nth(integer(index)?)?;
+            let loom_runtime::display::Step::Control { frame, .. } = c.step else { return None };
+            let source = c.chart(s.session, s.layout).ok()??;
+            let motion = source.motion?;
+            let chart = source.stroke_chart(frame, live.surface.grid.backing, live.surface.dark).ok()??;
+            let target = source.target_range().ok()?;
+            let (left, right) = source.axes()?;
+            let area = chart.local_plot;
+            w.byte(s.layout.chart_moves(c.element).into())?;
+            w.byte(source.shows_pie().into())?;
+            w.floats(&[area.x, area.y, area.width, area.height, target.lower, target.upper,
+                motion.range.lower, motion.range.upper, left.lower, left.upper])?;
+            w.byte(right.is_some().into())?;
+            if let Some(right) = right { w.floats(&[right.lower, right.upper])?; }
+            for items in [&motion.weights, &motion.pops] {
+                w.count(items.len())?;
+                w.floats(items)?;
+            }
+            for right in [false, true] {
+                let ticks = chart.vertical.iter().filter(|tick| tick.2 == right);
+                w.count(ticks.clone().count())?;
+                for tick in ticks { w.string(&tick.1)?; }
+            }
+            w.count(chart.strokes.len())?;
+            for (_, points) in chart.strokes {
+                w.count(points.len() * 2)?;
+                for p in points { w.floats(&[p.x, p.y])?; }
+            }
+            w.count(chart.sectors.len())?;
+            for sector in chart.sectors { w.floats(&[sector.angle])?; }
+            if let Some(f) = motion.tooltip.get() { w.floats(&[f.x, f.y, f.width, f.height])?; }
+        }
         [Input::Text(kind @ ("pie" | "pieTotal")), index] => {
             let snapshot = page.snapshot().ok()?;
             let scene = snapshot.display.drawing()?;
