@@ -1482,6 +1482,7 @@ impl ControlPage {
         }
         let mut scene = self.scene().ok_or(Error::InvalidReference)?;
         let mut dirty = false;
+        controls.bar_scale = page.scroller_scale();
         controls.open_rows.clear();
         controls.open_rows.extend(page.swiped_rows());
         let charts = !page.charts.is_empty();

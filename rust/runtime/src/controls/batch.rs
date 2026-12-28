@@ -638,6 +638,7 @@ pub struct Controls {
     pub(crate) pending_field: Option<usize>,
     pub(crate) tips: Option<TooltipState>,
     pub(crate) bars: super::scroll_bar::Bars,
+    pub(super) bar_scale: f64,
     bar_time: f64,
     bars_are_frozen: bool,
     holds_shift: bool,
@@ -2271,7 +2272,7 @@ impl Controls {
         let Some((instance, y, mut s, bar)) = scene.bar_at(&mut self.walk, point) else {
             return false;
         };
-        let (knob, length) = bar.knob(s.value, scene.scale);
+        let (knob, length) = bar.knob(s.value, self.bar_scale);
         let grab = match Scroller::press(y, knob, length, std::mem::take(&mut self.holds_shift), s.page_length) {
             ScrollerPress::Holds { grab, moves } => {
                 if moves {
@@ -2333,9 +2334,10 @@ impl Controls {
             let (id, point) = (*instance, *pointer);
             let local = self.walk.local_point(&scene.tree, scene.root, id, point);
             if let Some(((mut s, bar), p)) = scene.scroller(id).zip(local) {
-                let (knob, length) = bar.knob(s.value, scene.scale);
+                let (knob, length) = bar.knob(s.value, self.bar_scale);
                 let offset = bar.offset(p.y, grab, length);
-                if (knob + grab * length - p.y).abs() > 1e-6 && (offset - s.value).abs() > 0.01 {
+                let aligned = s.value == s.clamp(s.value) && (knob + grab * length - p.y).abs() <= 1e-6;
+                if !aligned && (offset - s.value).abs() > 0.01 {
                     s.settle(offset);
                     self.move_scroll(scene, id, s);
                 }
