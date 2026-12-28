@@ -539,6 +539,15 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 }
             }
         }
+        [Input::Text("segmentInteraction"), Input::Text(id)] => {
+            let at = page.named_instance(id)? as usize;
+            let snapshot = page.snapshot().ok()?;
+            let name = snapshot.session.instances().get(at)?.identity;
+            let strip = snapshot.display.drawing()?.strip_state(name)?;
+            w.byte(strip.tracking().into())?;
+            w.byte(strip.lifted.into())?;
+            w.floats(&[strip.scroll_offset, strip.layout.maximum])?;
+        }
         [Input::Text("segmentSelection"), Input::Text(id)] => {
             let at = page.named_instance(id)? as usize;
             let snapshot = page.snapshot().ok()?;
@@ -2210,6 +2219,8 @@ VStack(spacing: 0) {
     let choice = query(id, &[Input::Text("segmentSelection"), Input::Text("s")]).unwrap();
     assert_eq!(&choice[..5], &[1, 0, 0, 0, 0]);
     assert_eq!(choice.len(), 37);
+    let interaction = query(id, &[Input::Text("segmentInteraction"), Input::Text("s")]).unwrap();
+    assert_eq!(interaction, [0; 18]);
     let slots = query(id, &[Input::Text("segmentSlots"), Input::Text("s")]).unwrap();
     let f64_at = |b: &[u8], i: usize| f64::from_le_bytes(b[i..i + 8].try_into().unwrap());
     let (fx, fy) = (f64_at(&slots, 0), f64_at(&slots, 8));

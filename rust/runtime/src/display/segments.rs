@@ -444,8 +444,7 @@ impl super::Scene {
     }
 
     pub(crate) fn strip_limit(&self, id: InstanceId) -> Option<f64> {
-        let strip = self.strips.get(id)?;
-        self.strips.is_drawn(id).then_some(strip.state.layout.maximum)
+        Some(self.strip_state(id)?.layout.maximum)
     }
 
     pub(crate) fn turn_strip(&mut self, id: InstanceId, x: f64, y: f64, shift: bool) -> Option<bool> {
@@ -459,6 +458,10 @@ impl super::Scene {
     pub(crate) fn strip_slot(&self, id: InstanceId, x: f64) -> Option<usize> {
         let strip = self.strips.get(id).filter(|_| self.strips.is_drawn(id))?;
         strip.state.layout.slots(strip.state.scroll_offset).position(|s| x >= s.x && x < s.x + s.width)
+    }
+
+    pub fn strip_state(&self, id: InstanceId) -> Option<&Segments> {
+        self.strips.get(id).filter(|_| self.strips.is_drawn(id)).map(|strip| &strip.state)
     }
 
     pub fn strip_selection(&self, id: InstanceId) -> Option<(Option<usize>, Option<Frame>, bool)> {
