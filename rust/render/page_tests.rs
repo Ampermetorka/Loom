@@ -1893,6 +1893,51 @@ fn a_change_in_a_see_through_group_is_as_strong_as_the_group() {
 }
 
 #[test]
+fn letters_that_stay_fade_only_between_spans_and_a_plain_text() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d06000f00016905776f7264730474657874044275792006776569676874046d696c6b04626f6c64036a616d046d6f6e6f",
+        "0742757920746561084275792073616c74072366666666666609746578744d6f7270680a746f704c656164696e67030103020305",
+        "02090300020103000206050602080005040801050605070602080005040801050805070601080201050a06010800050b06000001",
+        "03010101000400010300077d0100190003281200050c9500050d0a0003f0010b00033c0200050e00000000070000",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let change = |from: i64, to: i64| {
+        let mut capture = Capture::open(120., 30., 1.).unwrap();
+        let mut surface = PageSurface { viewport: Size { width: 120., height: 30. }, ..Default::default() };
+        let mut measure = DesktopMeasurer::new(1.);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let mut native = NativePage::default();
+        let mut show = |words, now| {
+            surface.now = now;
+            let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Int(words))], &[], surface, &mut measure).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+            capture.expose().unwrap()
+        };
+        show(from, 1.);
+        let before = show(from, 2.);
+        show(to, 3.);
+        [before, show(to, 3.1)]
+    };
+    let light = |image: &image::RgbaImage| image.enumerate_pixels().filter(|(x, ..)| *x < 20).map(|(.., pixel)| u32::from(pixel[0])).sum::<u32>();
+    let [milk, jam, tea, salt, nothing] = [0, 1, 2, 3, 4];
+    for (from, to, stays) in [(milk, jam, true), (tea, salt, true), (milk, tea, false), (tea, milk, false)] {
+        let [before, during] = change(from, to).map(|image| light(&image));
+        assert!(before > 1000);
+        assert_eq!(during == before, stays, "{from} to {to}: {before} {during}");
+    }
+    for (from, stands) in [(milk, true), (tea, false)] {
+        let [before, during] = change(from, nothing);
+        assert!(light(&during) > 0 && light(&during) < light(&before));
+        let is_inside = during.enumerate_pixels().all(|(x, y, pixel)| pixel[0] <= before.get_pixel(x, y)[0]);
+        assert_eq!(is_inside, stands, "{from}");
+    }
+}
+
+#[test]
 fn a_view_leaves_inside_a_see_through_or_blurred_container() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
