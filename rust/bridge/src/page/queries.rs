@@ -629,6 +629,11 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let frames = props.iter().rev().find(|p| p.key == host::KEYFRAMES_KEY)?;
             w.value(session.values(), frames.value, 0)?;
         }
+        [Input::Text("lentRow"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let frame = page.inspected_frame(at).ok()?;
+            write_lent_target(page, at, frame, &mut w)?;
+        }
         [Input::Text("lentRow"), Input::Int(node), Input::Int(name)] => {
             let at = resolve(page, node, name)?;
             write_lent_row(page, at, &mut w)?;
@@ -687,6 +692,10 @@ fn direction(node: &loom_runtime::layout::tree::Node) -> u8 {
 
 fn write_lent_row(page: &mut loom_runtime::page::Page<'_>, at: u32, w: &mut Writer) -> Option<()> {
     let frame = page.control_frame(at).ok()?;
+    write_lent_target(page, at, frame, w)
+}
+
+fn write_lent_target(page: &loom_runtime::page::Page<'_>, at: u32, frame: loom_runtime::model::Frame, w: &mut Writer) -> Option<()> {
     let snapshot = page.snapshot().ok()?;
     let session = snapshot.session;
     let items = session.instances();
@@ -823,6 +832,10 @@ ScrollView {
             }
             let rect = |name| query(id, &[Input::Text("rect"), Input::Text(name), Input::Bool(true)]);
             let frame = rect("child").unwrap();
+            let lend = |name| query(id, &[Input::Text("lentRow"), Input::Text(name)]);
+            let target = lend("child").unwrap();
+            assert_eq!(&target[17..49], frame.as_slice());
+            assert!(lend("unknown").is_none());
             assert_eq!(f64::from_le_bytes(frame[16..24].try_into().unwrap()), 30.);
             assert_eq!(f64::from_le_bytes(frame[24..32].try_into().unwrap()), 10.);
             assert!(rect("hidden").is_none());

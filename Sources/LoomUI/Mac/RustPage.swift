@@ -1453,11 +1453,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let point = view.projectedPoint(fromView: p), target = loom_swipe_target(page.id, point.x, point.y, true, slide)
         return target == .max ? nil : lendRow([.int(Int(target >> 32)), .int(Int(UInt32(truncatingIfNeeded: target)))])
     }
-    private func lendRow(_ name: [Value]) -> Element? {
+    func lendRow(_ name: [Value]) -> Element? {
         guard var reply = answer([.string("lentRow")] + name, geometry: true, allowsPending: true, awake: true), let identity = reply.integer(8),
               let node = reply.integer(4), let ordinal = reply.integer(4), let direction = reply.byte(), let frame = reply.rect() else { return nil }
-        let known = lentRows[identity]
-        let row: Element
+        let known = lentRows[identity], row: Element
         if known == nil || known?.parent != nil, let own = namedElement(node << 32 | ordinal) { row = own }
         else {
             guard let lent = readTarget(&reply, node: Int(node), keeping: known) else { return nil }
