@@ -74,6 +74,6 @@ extension VM {
 
     static func call(_ fn: Builtin, _ args: [Value], _ env: LoomEnvironment?) -> Value {
         guard let count = UInt8(exactly: args.count) else { return .null }
-        return eval(Expr(code: args.map(Instr.push) + [.call(fn, count)]), slots: [], locals: [], env: env)
+        return eval(Expr(code: args.indices.map { .local(Int32($0)) } + [.call(fn, count)]), slots: [], locals: args, env: env)
     }
 }
