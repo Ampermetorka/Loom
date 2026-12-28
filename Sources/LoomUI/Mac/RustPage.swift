@@ -44,19 +44,30 @@ extension LoomRustReader {
 
 private final class PaintedText {
     private let box: TextBox, key: TextRasterizer.Key
+    private let palette: Int
     let streamed: StreamedText?
     var bands: [CALayer]
 
-    func matches(_ next: TextBox, _ plan: TextRasterizer.Plan) -> Bool {
-        guard next.key.host != nil else { return key == plan.key }
-        var previous = key
-        previous.box = next.serial
-        return previous == plan.key && next.hasSameHostInk(as: box)
+    static func canFit(_ box: TextBox) -> Bool {
+        box.wrapped && box.lines.count > 1 && !box.truncated && box.key.align == .start &&
+            box.key.spans.isNull && box.key.markdown.isEmpty && !box.themed && box.emojis.isEmpty
     }
 
-    init(_ box: TextBox, _ key: TextRasterizer.Key, after old: PaintedText?) {
+    func matches(_ next: PaintedText) -> Bool {
+        if next.box.key.host == nil && next.box === box { return key == next.key && palette == next.palette }
+        var previous = key
+        previous.box = next.key.box
+        guard previous == next.key else { return false }
+        let text = next.box
+        if text.key.host != nil { return text.hasSameHostInk(as: box) }
+        return text.width != box.width && palette == next.palette && Self.canFit(text) &&
+            text.key == box.key && text.key.hasSameUnits(as: box.key) &&
+            box.shows(text.lines, at: text.origins, size: text.size, truncated: text.truncated)
+    }
+
+    init(_ box: TextBox, _ key: TextRasterizer.Key, palette: Int, after old: PaintedText?) {
         let old = old.flatMap { box.continues($0.box) ? $0 : nil }
-        (self.box, self.key) = (box, key)
+        (self.box, self.key, self.palette) = (box, key, palette)
         streamed = old.map { $0.streamed ?? StreamedText() }
         bands = old?.bands ?? []
         if let old { TextRasterizer.shared.discard(old.key) }
@@ -487,15 +498,15 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 let concealed = !revealed && box.spoilers.contains(NSRange(location: 0, length: box.string.length))
                 return attached(paint(concealed ? nil : TextRasterizer.draw(box, color: color, size: size, scale: scale, inset: Insets(), align: s.textAlign, space: LoomRasterSpace.sRGB, spoiler: revealed ? .shown : .hidden), .center))
             }
-            let plan = TextRasterizer.plan(box, color: color, size: size, scale: scale, inset: Insets(), align: s.textAlign, space: LoomRasterSpace.sRGB)
+            let plan = TextRasterizer.plan(box, color: color, size: size, scale: scale, inset: Insets(), align: s.textAlign, space: LoomRasterSpace.sRGB, fitWrapped: PaintedText.canFit(box))
             let gravity = TextRasterizer.Plan.gravity(plan.mode), cached = TextRasterizer.shared.hit(plan.key, box: box)
             let host = box.key.host != nil, small = entry != nil || plan.size.width * plan.size.height <= 2048
             let grows = box.emojis.isEmpty && StreamedText.fillsBands(box, plan), keeps = host || !grows && !small && plan.mode != 0
             if keeps || grows {
-                return attached(LoomMacPaintGrown(scale, gravity, false) { layer, kept in
+                return attached(LoomMacPaintGrown(scale, gravity, false) { [palette = theme.identity] layer, kept in
                     let old = kept as? PaintedText
-                    let grown = PaintedText(box, plan.key, after: keeps ? nil : old)
-                    if keeps, old?.matches(box, plan) == true, layer.contents != nil { return grown }
+                    let grown = PaintedText(box, plan.key, palette: palette, after: keeps ? nil : old)
+                    if keeps, old?.matches(grown) == true, layer.contents != nil { return grown }
                     if let cached { grown.bands = []; layer.contents = cached; return grown }
                     let origin = grown.streamed == nil ? nil : StreamedText.origin(box, plan, in: size)
                     TextRasterizer.shared.draw(plan, box: box, color: color, scale: scale, async: false, streamed: origin == nil ? nil : grown.streamed, banded: origin != nil, store: host && small || !TextLayer.storable(box), direct: keeps) { drawing in
