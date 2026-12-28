@@ -31,7 +31,7 @@ pub(crate) use found::FoundMarks;
 mod uncover;
 pub(crate) use uncover::{Hidden, UncoveredTexts};
 mod text_roll;
-pub use text_roll::TextRoll;
+pub use text_roll::{RollTiming, TextRoll};
 pub(crate) use text_roll::TextRolls;
 mod fill_blur;
 pub use fill_blur::FillBlur;

@@ -1052,3 +1052,36 @@ fn border_and_shadow_retarget_from_the_live_value() {
         assert!(crate::free(id) && crate::free(page));
     }
 }
+
+#[test]
+fn native_roll_keeps_the_media_start_and_retires_the_digits_together() {
+    let doc = motion_tests::test_document(r#"
+        state on = false
+        Text("€123").roll(at: on ? 10 : 0, delay: 0.1, duration: 0.6, turns: 2)
+    "#);
+    let page = motion_tests::hosted(crate::page::host::tests::hosted_document(&doc, 14));
+    let display = super::open_with_controls(true).id;
+    motion_tests::change(page, 10.2, true);
+    assert!(moves_on(page));
+    assert_eq!(present(display, page, 2., 0, accept), Some(1));
+    resting(page, 10.7);
+    let labels = || {
+        let state = crate::find::<Mutex<Presenter>>(display).unwrap();
+        let state = state.lock().unwrap();
+        let nodes = &state.previous.nodes;
+        for (_, n) in nodes.iter().filter(|(_, n)| n.style.kind == 6) {
+            assert_eq!(&n.style.radii[2..], &[1., 10.1]);
+            let (track, part) = n.looped.as_deref().unwrap();
+            assert_eq!(n.loop_rows(track, *part).iter().filter(|row| row[0] == 7.).count(), 4);
+        }
+        nodes.iter().filter(|(_, n)| n.style.kind == 9).map(|(_, n)| n.name.as_str()).collect::<String>()
+    };
+    assert_eq!(labels(), "€010123456789012012345678901234567890123");
+    later(page, 10.4);
+    assert_eq!(present(display, page, 2., 0, accept), Some(0));
+    later(page, 10.71);
+    resting(page, f64::INFINITY);
+    assert_eq!(present(display, page, 2., 0, accept), Some(1));
+    assert_eq!(labels(), "€123");
+    assert!(crate::free(display) && crate::free(page));
+}

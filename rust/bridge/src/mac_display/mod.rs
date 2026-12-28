@@ -2751,7 +2751,7 @@ impl Presenter {
                                     tree.labels.push(std::mem::take(&mut node.name));
                                     node.children = run.parts(
                                         style, resources, cmd.instance, node.identity, &mut tree, &mut reserve,
-                                        &s, roll.map_or(0., |r| r.progress),
+                                        &s, cmd.element, roll.map_or(0., |r| r.progress),
                                     )?;
                                     *style = Style { kind: 5, frame: style.frame, ..Style::default() };
                                     style.args[0] = 1.;
@@ -3455,7 +3455,11 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
         state.files.prepare(&s, &mut state.pictures, ctx, sink);
         state.panels.begin();
         labels.clear();
-        Some((stamp, Some(state.collect_frame(s, scale, &mut command, Some(labels))?)))
+        labels.native_rolls = Some(Vec::new());
+        let frame = state.collect_frame(s, scale, &mut command, Some(labels));
+        if frame.is_none() { labels.native_rolls = None; }
+        if labels.native_rolls.as_ref().is_some_and(Vec::is_empty) { state.counters.retire_rolls(); }
+        Some((stamp, Some(frame?)))
     });
     let Some(Some((stamp, next))) = snapshot else {
         let name = if !state.reason.is_empty() {

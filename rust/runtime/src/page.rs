@@ -617,6 +617,10 @@ impl<'doc> Page<'doc> {
         self.layout.structural_animation = duration;
     }
 
+    pub fn presented_rolls(&mut self, elements: &[u32]) {
+        self.layout.presented_rolls(elements);
+    }
+
     pub fn set_native_loops(&mut self) {
         self.layout.set_native_loops(true);
     }
@@ -3692,6 +3696,7 @@ impl<'doc> Page<'doc> {
         self.layout.nests_glass = surface.nests_glass;
         if surface.renders_frames && self.layout.native_loops {
             self.layout.set_native_loops(false);
+            self.layout.presented_rolls(&[]);
         }
         self.layout.fields = surface.fields;
         self.layout.builds_rows_later = true;

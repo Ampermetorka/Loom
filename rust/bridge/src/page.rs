@@ -1454,6 +1454,7 @@ pub(crate) fn open_hosted(
 pub(crate) struct ControlResources<'a> {
     hosted: Option<&'a mut Hosted>,
     entries: &'a mut Vec<Vec<u8>>,
+    pub(crate) native_rolls: Option<Vec<u32>>,
     next: usize,
 }
 
@@ -1531,9 +1532,12 @@ pub(crate) fn with_display<T>(
     let mut guard = handle.try_lock().ok()?;
     let live = guard.as_mut()?;
     let entries = &mut live.control_resources;
-    let mut labels = ControlResources { hosted: live.metrics.hosted.as_mut(), next: entries.len(), entries };
+    let mut labels = ControlResources { hosted: live.metrics.hosted.as_mut(), next: entries.len(), entries, native_rolls: None };
     let result = work(live.page.snapshot().ok()?, &mut labels);
     labels.entries.truncate(labels.next);
+    if let Some(rolls) = labels.native_rolls {
+        live.page.presented_rolls(&rolls);
+    }
     Some(result)
 }
 
