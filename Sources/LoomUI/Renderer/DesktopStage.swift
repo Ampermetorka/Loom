@@ -330,7 +330,7 @@ extension Screen: LoomViewSurface {
     }
 
     public func closeSwipedRow() {
-        painter.swipes.close()
+        closeSwipe()
         loom_host_redraw()
     }
 

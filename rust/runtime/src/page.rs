@@ -626,6 +626,19 @@ impl<'doc> Page<'doc> {
         self.host_changed |= self.layout.set_host_rows(rows);
     }
 
+    pub fn swiped_rows(&self) -> Vec<crate::controls::reveal::RowState> {
+        self.layout.row_states()
+    }
+
+    pub fn restore_swiped_rows(&mut self, rows: Vec<crate::controls::reveal::RowState>) {
+        self.layout.restore_rows(rows);
+        self.host_changed = true;
+    }
+
+    pub fn held_swipe(&self) -> Option<crate::controls::swipe::Held> {
+        self.interaction.as_ref()?.controls.held_swipe()
+    }
+
     pub fn follow_row_moves(&mut self, fades: bool, backdrop: Option<&str>) {
         if self.layout.follow_row_moves(fades, backdrop) && self.display.drawing().is_some() {
             self.layout.redraw();

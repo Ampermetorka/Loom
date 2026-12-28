@@ -289,6 +289,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.follow_row_moves(integer::<u8>(fades)? != 0, backdrop);
                     return Some(vec![1]);
                 }
+                [Input::Text("swipes"), Input::List(rows)] => {
+                    let rows = rows.iter().map(|&row| super::swipes::read(row)).collect::<Option<Vec<_>>>()?;
+                    live.page.restore_swiped_rows(rows);
+                    return Some(vec![1]);
+                }
                 [Input::Text("suspend")] => {
                     live.page.suspend_sources();
                     return Some(vec![1]);

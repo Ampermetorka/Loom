@@ -1,4 +1,5 @@
 use super::defaults::Named;
+use super::motion::FRAME;
 use super::paint::Paint;
 use super::theme::{Ink, Rgba};
 use crate::identity::InstanceId;
@@ -581,6 +582,9 @@ impl PageLayout {
                 self.movers.time = Some(stage.time);
                 return flat || drawing.is_some();
             }
+        }
+        if self.row_flights.iter().any(|row| row.moving()) {
+            entrance_wake = Some(entrance_wake.map_or(FRAME, |wake: f64| wake.min(FRAME)));
         }
         let scene = drawing.get_or_insert_with(Default::default);
         scene.set_reduced_transparency(self.reduces_transparency);

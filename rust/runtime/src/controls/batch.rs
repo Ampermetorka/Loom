@@ -326,6 +326,11 @@ pub enum Input<'a> {
         inverted: bool,
     },
     RollsWheel(bool),
+    DropSwipe,
+    SwipeRules {
+        late: bool,
+        refused: [bool; 2],
+    },
     WheelFrame,
     ScrollMotion {
         instance: u32,
@@ -566,6 +571,9 @@ pub struct Controls {
     wheel_owner: Option<u32>,
     wheel_field: Option<crate::identity::InstanceId>,
     rolls_wheel: bool,
+    late_swipe: bool,
+    refused_swipes: [bool; 2],
+    drops_swipe: bool,
     wheel_roll: Option<(u32, super::scroll::WheelRoll)>,
     title_wheel: super::segments_wheel::TitleWheel,
     wheel_lifted: bool,
@@ -574,7 +582,7 @@ pub struct Controls {
     pub(super) glide: Option<super::edge::Glide>,
     view_swipe: Option<(u32, f64)>,
     row_swipe: Option<super::reveal::Gesture>,
-    pub(super) open_rows: Vec<(crate::identity::InstanceId, [super::swipe::Resume; 2])>,
+    pub(super) open_rows: Vec<(crate::identity::InstanceId, bool, [super::swipe::Resume; 2])>,
     pub(super) passed_row: Option<super::reveal::Gesture>,
     streaming_row: bool,
     row_stream: super::swipe::Stream,
@@ -1457,6 +1465,14 @@ impl Controls {
                     {
                         continue;
                     }
+                    if self.drops_swipe && precise && momentum == Phase::None {
+                        if phase == Phase::None && self.wheel_router.locked(input.time) {
+                            self.wheel_router.claim(input.time);
+                            self.changes.push(Change::Consumed);
+                            continue;
+                        }
+                        self.drops_swipe = false;
+                    }
                     let field = if momentum == Phase::None {
                         self.tokens_under(scene, point, dx, dy)
                     } else {
@@ -1575,6 +1591,16 @@ impl Controls {
                     }
                 }
                 Input::HoldShift | Input::RepeatsKey => {}
+                Input::DropSwipe => {
+                    let router = std::mem::take(&mut self.wheel_router);
+                    self.drops_swipe = self.row_swipe.is_some() || self.view_swipe.is_some();
+                    self.continue_row_swipe(0., true, Phase::Cancelled, input.time);
+                    self.view_swipe = None;
+                    self.wheel_router = router;
+                }
+                Input::SwipeRules { late, refused } => {
+                    (self.late_swipe, self.refused_swipes) = (late, refused);
+                }
                 Input::RollsWheel(rolls) => {
                     self.rolls_wheel = rolls;
                     if !rolls {
@@ -2224,7 +2250,9 @@ impl Controls {
         {
             return false;
         }
-        if let Some(hit) = self.swipe_hit(scene, point, true, true) {
+        if !self.late_swipe
+            && let Some(hit) = self.swipe_hit(scene, point, true, true)
+        {
             let t = &scene.targets[hit.instance as usize];
             let turned = if inverted { dx } else { -dx };
             let leading = (turned > 0.) != t.rtl;
@@ -2237,10 +2265,11 @@ impl Controls {
                 direction: if turned > 0. { 1. } else { -1. },
                 translation: 0.,
             };
-            let open = self.open_rows.iter().find(|(id, _)| *id == t.identity);
+            let open = self.open_rows.iter().find(|(id, ..)| *id == t.identity);
+            let refused = self.refused_swipes[usize::from(leading)] && !open.is_some_and(|(_, active, _)| *active);
             let offers = t.reveal_sides & (if leading { 1 } else { 2 }) != 0;
             use super::swipe::Resume;
-            if match open.map_or(Resume::Ended, |(_, resumes)| resumes[usize::from(turned > 0.)]) {
+            if !refused && match open.map_or(Resume::Ended, |(.., resumes)| resumes[usize::from(turned > 0.)]) {
                 Resume::Refused => false,
                 Resume::Continues => true,
                 Resume::Ended => offers,
@@ -2262,7 +2291,7 @@ impl Controls {
                 self.wheel_owner = None;
                 return self.continue_row_swipe(dx, inverted, Phase::Changed, time);
             }
-            if !t.reveal_drag {
+            if !refused && !t.reveal_drag {
                 self.passed_row = Some(start);
             }
         }
@@ -2309,6 +2338,19 @@ impl Controls {
             self.changes.push(Change::RowSwipe(g));
         }
         true
+    }
+
+    pub(crate) fn held_swipe(&self) -> Option<super::swipe::Held> {
+        use super::swipe::{Held, HeldKind};
+        let samples = self.row_stream.samples.all();
+        Some(match (self.row_swipe, self.view_swipe) {
+            (Some(g), _) if self.streaming_row => {
+                Held { kind: HeldKind::Drag, instance: g.instance, moved: g.translation, samples: samples.to_vec() }
+            }
+            (Some(g), _) => Held { kind: HeldKind::Row, instance: g.instance, moved: g.translation, samples: Vec::new() },
+            (None, Some((instance, moved))) => Held { kind: HeldKind::View, instance, moved, samples: Vec::new() },
+            (None, None) => return None,
+        })
     }
 
     fn continue_view_swipe(&mut self, scene: &Scene<'_>, dx: f64, phase: Phase, time: f64) -> bool {

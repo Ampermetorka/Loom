@@ -130,6 +130,15 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.value(session.values(), value, 0)?;
             }
         }
+        [Input::Text("swipes")] => {
+            let rows = page.swiped_rows();
+            let held = page.held_swipe();
+            let calls = std::mem::take(&mut live.swipe_calls);
+            super::swipes::write(&mut w, page.snapshot().ok()?.session, rows, held, calls)?;
+        }
+        [Input::Text("rows"), Input::Int(node)] => {
+            super::swipes::rows(&mut w, page.snapshot().ok()?.session, node)?;
+        }
         [Input::Text("foreground"), x, y] => {
             w.byte(page.foreground_hit(Point { x: number(x)?, y: number(y)? }).ok()?.into())?;
         }

@@ -191,6 +191,8 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
         &[Input::Int(7)] => Control::CancelPress,
         &[Input::Int(9), Input::Bool(rolls)] => Control::RollsWheel(rolls),
         &[Input::Int(10)] => Control::WheelFrame,
+        &[Input::Int(14)] => Control::DropSwipe,
+        &[Input::Int(13), Input::Bool(late), Input::Bool(trailing), Input::Bool(leading)] => Control::SwipeRules { late, refused: [trailing, leading] },
         &[Input::Int(11)] => Control::Leave,
         &[Input::Int(12), x, y] => Control::CheckHold {
             point: point(x, y)?,
@@ -311,6 +313,9 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let changed = prior != snap.revision || !snap.session.effects().is_empty();
             if changed {
                 super::selection::check(&mut live.selection, &snap, &live.metrics);
+            }
+            if live.metrics.hosted.is_some() {
+                live.swipe_calls.extend(changes.iter().filter_map(|change| super::swipes::call(snap.session, change)));
             }
             let mut looks = changes
                 .iter()

@@ -2948,8 +2948,14 @@ impl Traversal<'_> {
                 for (label, frame, opacity) in button.labels.into_iter().flatten() {
                     if opacity > 0. {
                         let label = RowLabel { opacity: opacity * paint.opacity, ..label.clone() };
+                        let turned = pen.into.open.len();
+                        if label.flipped {
+                            let middle = frame.y + frame.height / 2.;
+                            pen.open(Effect::Transform(Affine::moved(0., -middle).then(Affine::scaled(1., -1.)).then(Affine::moved(0., middle))));
+                        }
                         pen.into.row_labels.push(label);
                         pen.put(Step::RowLabel { label: pen.into.row_labels.len() as u32 - 1, frame });
+                        pen.close(turned);
                     }
                 }
                 pen.close(level);

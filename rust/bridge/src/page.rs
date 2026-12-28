@@ -17,6 +17,7 @@ mod media_slots;
 mod queries;
 mod offscreen;
 mod scene_keys;
+mod swipes;
 pub(crate) mod selection;
 use super::{LoomBridgeAnswer, bytes, find, keep};
 use input::{integer, list, number, packet, text};
@@ -52,6 +53,7 @@ struct LivePage {
     scene_keys: [scene_keys::Keys; 2],
     scrolls: ScrollPlaces,
     moves: list_moves::Moves,
+    swipe_calls: Vec<swipes::Call>,
     element_scratch: Vec<u8>,
     control_resources: Vec<Vec<u8>>,
     metrics: Measurements,
@@ -1073,6 +1075,7 @@ fn configured(
                         moves: Default::default(),
                         element_scratch: Vec::new(),
                         control_resources: Vec::new(),
+                        swipe_calls: Vec::new(),
                         page,
                         surface,
                         shown: (f64::NAN, 0.),
@@ -1264,6 +1267,7 @@ pub(crate) fn open_hosted(
                     scene_keys: Default::default(),
                     scrolls: ScrollPlaces::default(),
                     moves: Default::default(),
+                    swipe_calls: Vec::new(),
                     element_scratch: Vec::new(),
                     control_resources: Vec::new(),
                     page,
@@ -1674,7 +1678,7 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
                 w.floats(&[place])?;
             }
         }
-        w.0[0] |= u8::from(is_busy) << 1 | u8::from(snapshot.layout.is_moving()) << 2;
+        w.0[0] |= u8::from(is_busy) << 1 | u8::from(snapshot.layout.is_moving()) << 2 | u8::from(snapshot.layout.has_swiped_rows()) << 3;
         live.scrolls.revision = revision;
         live.scrolls.range = range;
         Some(w.0)
