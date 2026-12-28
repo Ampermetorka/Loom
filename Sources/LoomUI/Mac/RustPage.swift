@@ -299,9 +299,9 @@ final class LoomRustSession: LoomPageSession {
         if let rowMotion { command.append(.double(rowMotion)); self.rowMotion = nil }
         return accept(command) != nil
     }
-    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, pageRipples: Bool = false, external: Bool = false) -> (changed: Bool, focus: Bool, cursor: String, hold: Double, glass: LoomRustReader)? {
+    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, down: NSEvent? = nil, external: Bool = false) -> (changed: Bool, focus: Bool, cursor: String, hold: Double, glass: LoomRustReader)? {
         var result: (changed: Bool, focus: Bool, cursor: String, hold: Double, glass: LoomRustReader)?
-        _ = accept([.string(pageRipples ? "pointerWithRipples" : "pointer"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer), .double(threshold), .double(age), .bool(external)]) {
+        _ = accept([.string(down == nil ? "pointer" : "pointerDown"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer), .double(threshold), .double(age), .bool(external)], down: down) {
             if let changed = $0.byte(), let focus = $0.byte(), let cursor = $0.text(), let hold = $0.double() {
                 result = (changed != 0, focus != 0, cursor, hold, $0)
             }
@@ -317,9 +317,18 @@ final class LoomRustSession: LoomPageSession {
         return taken
     }
 
-    private func accept(_ command: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
+    private func accept(_ command: [Value], down: NSEvent? = nil, reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
         let previous = runtime?.observedPageState
-        guard let runtime, var reader = request(command), let ms = reader.count(), let deadline = reader.double(), let count = reader.count() else { return nil }
+        guard let runtime, var reader = request(command) else { return nil }
+        if let down, let size = reader.count(), size > 0 {
+            guard let owner, var anchor = reader.slice(size), let (_, target) = owner.readPressHit(&anchor) else { return nil }
+            return owner.dispatchOpening(down, target) { deliver(&reader, runtime, previous, command, reply) }
+        }
+        return deliver(&reader, runtime, previous, command, reply)
+    }
+
+    private func deliver(_ reader: inout LoomRustReader, _ runtime: LoomRuntime, _ previous: [Value]?, _ command: [Value], _ reply: ((inout LoomRustReader) -> Void)?) -> [Int]? {
+        guard let ms = reader.count(), let deadline = reader.double(), let count = reader.count() else { return nil }
         var changed: [Int] = []
         for _ in 0 ..< count { guard let slot = reader.count() else { return nil }; changed.append(slot) }
         if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
@@ -1523,6 +1532,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return namedElement(node << 32 | ordinal)
     }
     func lendRow(_ name: [Value]) -> Element? {
+        if let openingAnchor, name == [.string(openingAnchor.style.id)] { return openingAnchor }
         guard var reply = answer([.string("lentRow")] + name, geometry: true, allowsPending: true, awake: true), let identity = reply.integer(8),
               let node = reply.integer(4), let ordinal = reply.integer(4), let direction = reply.byte(), let frame = reply.rect() else { return nil }
         if let strip = pageStrips[Int32(truncatingIfNeeded: node)], ordinal == 0 { return strip }
@@ -1573,6 +1583,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     var hasScrolls: Bool { !places.isEmpty }
     var liveScrolls: [Element] { places.compactMap(\.element) }
     func displayFrame(_ e: Element) -> CGRect? {
+        if e === openingAnchor { return e.frame }
         if e.renderObject is BorrowedLayer { return e.frame }
         guard isLive, !isWorking, view.rustDeferredLayout else { return nil }
         if e.kind.isScroll {
@@ -2291,9 +2302,23 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return answer([.string(kind), .double(p.x), .double(p.y)], geometry: true, allowsPending: true, awake: true)
     }
 
+    private var openingAnchor: Element?
+    private func openingFrame(_ id: String) -> CGRect? { openingAnchor?.style.id == id && !id.isEmpty ? openingAnchor?.frame : nil }
+    fileprivate func dispatchOpening(_ event: NSEvent, _ target: Element, _ perform: () -> [Int]?) -> [Int]? {
+        let previous = openingAnchor
+        var result: [Int]?
+        LoomOpeningPress.dispatch(event, from: view) { openingAnchor = target; result = perform(); openingAnchor = previous }
+        return result
+    }
+
     func pressHit(_ point: CGPoint) -> (AnyHashable, Element)? {
-        guard var r = hits("tap", at: point), let identity = r.integer(8), let node = r.count(), r.double() != nil, r.double() != nil, let frame = r.rect(),
-              let element = readTarget(&r, node: node), !element.style.disabled else { return nil }
+        guard var r = hits("tap", at: point), let hit = readPressHit(&r), !hit.1.style.disabled else { return nil }
+        return hit
+    }
+
+    fileprivate func readPressHit(_ r: inout LoomRustReader) -> (AnyHashable, Element)? {
+        guard let identity = r.integer(8), let node = r.count(), r.double() != nil, r.double() != nil, let frame = r.rect(),
+              let element = readTarget(&r, node: node) else { return nil }
         element.adoptSlot(frame, under: nil)
         return (identity, element)
     }
@@ -2432,11 +2457,11 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return taken
     }
 
-    func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0) -> (focus: Bool, cursor: String)? {
+    func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0, down: NSEvent? = nil) -> (focus: Bool, cursor: String)? {
         guard isLive, view.rustDeferredLayout || view.rustPress, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
         flushPendingSync(); settleSlide()
         let point = view.projectedPoint(fromView: p)
-        guard let result = session.pointer(kind == 7 ? [.int(kind)] : [.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: frameTime, threshold: view.dragThreshold, age: age, pageRipples: kind == 0, external: view.externalGlassPress != nil) else { return nil }
+        guard let result = session.pointer(kind == 7 ? [.int(kind)] : [.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
         if kind == 0, !view.reducesControlMotion {
             var answer = result.glass
@@ -2575,8 +2600,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     }
 
     func rowFrame(of id: String) -> CGRect? { readFrame([.string("frame"), .string(id)], awake: true) }
-    func frame(of id: String) -> CGRect? { id.isEmpty ? nil : readFrame([.string("frame"), .string(id)], allowsPending: changesFromRender) }
-    func rect(of id: String, skipHidden: Bool, awake: Bool = false) -> CGRect? { id.isEmpty ? nil : readFrame([.string("rect"), .string(id), .bool(skipHidden)], awake: awake) }
+    func frame(of id: String) -> CGRect? { id.isEmpty ? nil : openingFrame(id) ?? readFrame([.string("frame"), .string(id)], allowsPending: changesFromRender) }
+    func rect(of id: String, skipHidden: Bool, awake: Bool = false) -> CGRect? { id.isEmpty ? nil : openingFrame(id) ?? readFrame([.string("rect"), .string(id), .bool(skipHidden)], awake: awake) }
 
     static func adoptFrame(_ element: Element, _ reader: inout LoomRustReader) -> Bool {
         guard reader.count() == Int(element.node), reader.byte() == element.kind.rawValue,

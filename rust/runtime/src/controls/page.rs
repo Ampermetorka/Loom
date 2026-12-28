@@ -47,20 +47,22 @@ impl Scene<'_> {
             .is_some_and(|t| t.declines_focus)
     }
 
-    pub(crate) fn glass_press(&self, session: &Session<'_>, layout: &PageLayout, point: Point) -> Result<GlassPress> {
+    pub(crate) fn press_targets(&self, session: &Session<'_>, layout: &PageLayout, point: Point) -> Result<(GlassPress, Option<super::hit::Hit>)> {
         let Some(hit) = super::batch::pressed(&mut super::hit::HitWalk::default(), self, point) else {
-            return Ok(GlassPress::Nobody);
+            return Ok((GlassPress::Nobody, None));
         };
         let target = &self.targets[hit.instance as usize];
+        let opening = (target.takes_press() && target.control.tap_on_press && target.control.can_activate()).then_some(hit);
         if !target.takes_press() || target.control.disabled || !matches!(target.control.kind, Kind::Other | Kind::Button | Kind::Toggle) {
-            return Ok(GlassPress::Nobody);
+            return Ok((GlassPress::Nobody, opening));
         }
         let e = layout.element(hit.instance as usize).ok_or(Error::InvalidReference)?;
-        Ok(match layout.pressed_glass(session, e)? {
+        let glass = match layout.pressed_glass(session, e)? {
             Some(at) if self.targets[at as usize].control.disabled => GlassPress::Nobody,
             Some(at) => GlassPress::Glass(at),
             None => GlassPress::Outside(hit.instance),
-        })
+        };
+        Ok((glass, opening))
     }
 
     pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool, platform_reorder: bool, platform_ripples: bool, mut platform_text: impl FnMut(super::hit::Hit, bool) -> bool) -> PointerRoute {

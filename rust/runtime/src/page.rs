@@ -1261,10 +1261,14 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn glass_press(&mut self, point: Point) -> Result<crate::controls::page::GlassPress> {
+        self.press_targets(point).map(|(glass, _)| glass)
+    }
+
+    pub fn press_targets(&mut self, point: Point) -> Result<(crate::controls::page::GlassPress, Option<crate::controls::hit::Hit>)> {
         self.sync_controls()?;
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = interaction.view.scene().ok_or(Error::PageFault)?;
-        scene.glass_press(&self.session, &self.layout, point)
+        scene.press_targets(&self.session, &self.layout, point)
     }
 
     pub fn needs_platform_pointer(&mut self, point: Point, press: bool) -> Result<bool> {

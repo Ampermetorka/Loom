@@ -3441,7 +3441,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
               textSelection.element == nil && reorder == nil && pressed == nil && (kind == 2 || !event.modifierFlags.contains(.control)) else { return nil }
         let loc = event.locationInWindow, point = convert(loc, from: nil)
         guard rustPress || plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || $0 is LoomPagePressPlugin || !$0.wantsPress(self, at: point)) }) else { return nil }
-        return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp))
+        return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp), down: kind == 0 ? event : nil)
     }
 
     private func pressHostedSubview(at point: CGPoint) {
@@ -3660,7 +3660,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let pageInput = rustDeferredLayout || rustPress
         if pageInput, hostTakesPagePointer(event) { return }
         if pagePress != .idle {
-            guard rustPress else { return }
+            guard rustPress, !LoomOpeningPress.consume(event, from: self) else { return }
             pointer = convert(event.locationInWindow, from: nil)
             hostedSubviewPress?.move(to: pointer, in: self)
             glassPull?.drag(to: pointer)
@@ -3749,7 +3749,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if pageInput, hostTakesPagePointer(event) { return }
         if pagePress != .idle {
             defer { pagePress = .idle }
-            guard rustPress else { return }
+            guard rustPress, !LoomOpeningPress.consume(event, from: self) else { return }
             dropLongPress(); stopWatchingPress(); hostedSubviewPress?.end(in: self); endGlassPress(animated: true)
             if event.clickCount == 2 { _ = pagePointer(8, event: event, extra: [.int(2)]) }
             _ = pagePointer(1, event: event, extra: [.null, .bool(false)])

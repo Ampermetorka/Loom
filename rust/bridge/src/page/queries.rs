@@ -819,7 +819,7 @@ fn close_record(out: &mut [u8], start: usize) -> Option<()> {
     Some(())
 }
 
-fn write_hit(page: &mut loom_runtime::page::Page<'_>, hit: loom_runtime::controls::hit::Hit, w: &mut Writer, with_segment: bool) -> Option<()> {
+pub(super) fn write_hit(page: &mut loom_runtime::page::Page<'_>, hit: loom_runtime::controls::hit::Hit, w: &mut Writer, with_segment: bool) -> Option<()> {
     let at = hit.instance;
     let frame = page.control_frame(at).ok()?;
     let session = page.snapshot().ok()?.session;
