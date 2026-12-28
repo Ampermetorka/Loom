@@ -27,9 +27,10 @@ fn text<'a>(session: &'a Session<'_>, at: usize, key: u16) -> Option<&'a str> {
         .find(|p| p.key == key).and_then(|p| match p.value { Value::String(id) => session.values().string(id).ok(), _ => None })
 }
 
-pub(super) fn is_layer(session: &Session<'_>, at: usize) -> bool {
-    session.instances().get(at).is_some_and(|item| item.kind == Kind::Media as u8)
-        && text(session, at, 29).is_some_and(|source| source.starts_with("layer:"))
+pub(super) fn skip(page: &Snapshot<'_, '_>, at: usize) -> bool {
+    page.session.instances().get(at).is_some_and(|item| item.kind == Kind::Media as u8)
+        && (text(page.session, at, 29).is_some_and(|source| source.starts_with("layer:"))
+            || page.layout.element(at).is_some_and(|e| page.layout.is_hidden(e)))
 }
 
 pub(super) fn is_slot(page: &Snapshot<'_, '_>, at: usize) -> bool { ancestry(page, at).is_some() }
@@ -93,7 +94,7 @@ fn ancestry(page: &Snapshot<'_, '_>, at: usize) -> Option<Ancestry> {
                 42 => clips = values.truth(p.value).ok()?,
                 201 => found.raised |= values.truth(p.value).unwrap_or(true),
                 58 if i == at => (),
-                41 | 58 | 97 | 237 | 259 if values.truth(p.value).unwrap_or(true) => return None,
+                58 | 97 | 237 | 259 if values.truth(p.value).unwrap_or(true) => return None,
                 79 => {
                     path = values.lookup(p.value, "path").unwrap_or(Value::Null);
                     let is_drawn = |field| values.lookup(p.value, field).is_ok_and(|v| v != Value::Null);
@@ -165,14 +166,14 @@ fn pin(session: &Session<'_>, at: usize) -> u64 {
 }
 
 pub(super) fn write(page: &mut Page<'_>, w: &mut Writer) -> Option<()> {
-    let session = page.snapshot().ok()?.session;
-    let instances = session.instances();
+    let snapshot = page.snapshot().ok()?;
+    let instances = snapshot.session.instances();
     let mut order = if instances.iter().filter(|i| matches!(Kind::from_code(i.kind), Some(Kind::Media | Kind::TextField))).take(2).count() > 1 {
-        page.snapshot().ok()?.layout.platform_paint_order()
+        snapshot.layout.platform_paint_order()
     } else {
         instances.iter().enumerate().filter(|(_, i)| matches!(Kind::from_code(i.kind), Some(Kind::Media | Kind::TextField))).map(|(i, _)| i as u32).collect()
     };
-    order.retain(|&at| !is_layer(session, at as usize));
+    order.retain(|&at| !skip(&snapshot, at as usize));
     let order: Vec<_> = order.into_iter().filter(|&at| !page.is_on_hidden_page(at)).collect();
     w.count(order.len())?;
     for at in order {
@@ -209,6 +210,27 @@ pub(super) fn write(page: &mut Page<'_>, w: &mut Writer) -> Option<()> {
         w.put(&style)?;
     }
     Some(())
+}
+
+#[test]
+fn hidden_controls_leave_the_other_platform_slots_live() {
+    use super::{Output, motion_tests::{packet, test_page}, queries, step};
+    for sibling in ["", r#"Media("history").id("history")"#] {
+        let id = test_page(&format!(r#"state active = false
+            ZStack {{
+                {sibling}
+                ZStack {{ Media("editor").id("field") }}.hidden(active)
+            }}"#));
+        for hidden in [true, false, true] {
+            assert_eq!(step(id, Some(&packet(Some(hidden), None)), Output::Advance).state, crate::DONE);
+            let count = u32::from(!sibling.is_empty()) + u32::from(!hidden);
+            let native = queries::query(id, &[Input::Text("native"), Input::List(&[Input::Int(Kind::Media as i64)])]);
+            assert_eq!(native, Some(vec![if count == 0 { 0 } else { 3 }]));
+            let slots = queries::query(id, &[Input::Text("mediaSlots")]).unwrap();
+            assert_eq!(u32::from_le_bytes(slots[..4].try_into().unwrap()), count);
+        }
+        assert!(crate::free(id));
+    }
 }
 
 #[test]
