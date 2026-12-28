@@ -5963,6 +5963,27 @@ extern "C" fn loom_picture_quote(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_picture_quote_slice(
+    width: usize,
+    height: usize,
+    w: f64,
+    h: f64,
+    radius: f64,
+    line: f64,
+    title: f64,
+    fill: u32,
+    header: u32,
+    tint: u32,
+    secondary: u64,
+    tertiary: u64,
+    x: f64, y: f64, wide: f64, tall: f64,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::bytes(|| {
+        crate::picture::quote_slice(width, height, [w, h], radius, line, title, fill, header, tint, secondary, tertiary, [x, y, wide, tall])
+    }))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_picture_vector(
     width: usize,
     height: usize,

@@ -16,12 +16,34 @@ pub(crate) fn quote(
     secondary: u64,
     tertiary: u64,
 ) -> Option<Vec<u8>> {
+    quote_slice(width, height, points, radius, bar_width, header_height, fill, header, tint, secondary, tertiary,
+                [0., 0., points[0], points[1]])
+}
+
+pub(crate) fn quote_slice(
+    width: usize,
+    height: usize,
+    points: [f64; 2],
+    radius: f64,
+    bar_width: f64,
+    header_height: f64,
+    fill: u32,
+    header: u32,
+    tint: u32,
+    secondary: u64,
+    tertiary: u64,
+    clip: [f64; 4],
+) -> Option<Vec<u8>> {
     use loom_render::{
         Frame, geometry::Affine, list::Error,
         picture_layer::{Cap, CornerClip, Element, Join, Pen, PictureLayer},
         quote_bar::QuoteBar,
     };
-    if !points.into_iter().all(|v| v.is_finite() && v > 0. && v <= 8192.)
+    let [x, y, wide, tall] = clip;
+    if !points.into_iter().all(|v| v.is_finite() && v > 0. && v < 1_000_000.)
+        || ![x, y].into_iter().all(|v| v.is_finite() && v >= 0.)
+        || ![wide, tall].into_iter().all(|v| v.is_finite() && v > 0. && v <= 8192.)
+        || x + wide > points[0] + 1e-6 || y + tall > points[1] + 1e-6
         || ![radius, bar_width, header_height].into_iter().all(|v| v.is_finite() && (0. ..=8192.).contains(&v))
         || bar_width == 0.
     {
@@ -31,8 +53,10 @@ pub(crate) fn quote(
         width: width as f64, height: height as f64, ..Default::default()
     }).ok()?;
     let transform = Affine {
-        a: width as f64 / points[0],
-        d: height as f64 / points[1],
+        a: width as f64 / wide,
+        d: height as f64 / tall,
+        tx: -x * width as f64 / wide,
+        ty: -y * height as f64 / tall,
         ..Affine::IDENTITY
     };
     let color = |rgba: u32| rgba.to_be_bytes().map(|v| f64::from(v) / 255.);
@@ -71,7 +95,7 @@ pub(crate) fn quote(
     ];
     let mut draw = |path: &[Element], tint| image.draw_path(path, transform, ink(tint), false, [0.; 4], &pen, 0. ..1., &[]);
     draw(&path, mark.color).ok()?;
-    mark.stripes_with_radius(bar, r, |tint, points| {
+    mark.stripes_in(bar, r, y..y + tall, |tint, points| {
         if let Some((&start, rest)) = points.split_first() {
             path.clear();
             path.push(Element::Move(start));
@@ -267,6 +291,20 @@ mod tests {
             assert_eq!(at(30, 43), [0, 64, 0, 64]);
             assert!(at(30, 8)[2] >= 127 && at(30, 8)[3] > at(30, 43)[3]);
             assert!(at(0, 0)[3] < at(0, 20)[3]);
+        }
+    }
+
+    #[test]
+    fn a_scrolled_quote_keeps_the_stripe_phase_without_a_full_height_surface() {
+        for scale in [1, 2] {
+            let row = 8 * scale;
+            let render = |height: f64, y: f64, rows: usize| super::quote_slice(
+                row, rows * scale, [8., height], 3., 3., 10., 0x00ff0040, 0xff000080,
+                0x0000ffff, 0xff0000ff, 0x00ff00ff, [0., y, 8., rows as f64],
+            ).unwrap();
+            let full = render(100., 0., 100);
+            let strip = render(25000., 18. * 600. + 20., 32);
+            assert_eq!(&full[20 * scale * row * 4..52 * scale * row * 4], strip);
         }
     }
 
