@@ -24,6 +24,8 @@ pub struct SceneDrawing {
     programs: Vec<u8>,
     gradients: Vec<GradientPicture>,
     stops: Vec<ColorStop>,
+    shaders: Vec<ShaderEffect>,
+    shader_floats: Vec<f32>,
 }
 
 fn shape(shell: Shell) -> BoxShape {
@@ -471,6 +473,75 @@ impl SceneDrawing {
                                 tint: filter.tint.map(|v| v as f32),
                                 invert: filter.invert,
                             },
+                        }
+                    };
+                    let index = drawing.layers.len() as u32;
+                    drawing.layers.push(layer);
+                    Command::Group {
+                        layer: index,
+                        children: end.checked_sub(at as u32 + 1).ok_or(Error::Group)?,
+                    }
+                }
+                Step::Group {
+                    effect: Effect::Shader { shell, shader },
+                    end,
+                } => {
+                    let program = scene.shaders.get(shader as usize).ok_or(Error::Index)?;
+                    let Some(kind) = crate::shade::Builtin::from_name(&program.name) else {
+                        return Err(Error::Effect);
+                    };
+                    let bounds = shell.frame;
+                    let layer = if bounds.width <= 0.
+                        || bounds.height <= 0.
+                        || (kind == crate::shade::Builtin::Grayscale
+                            && program.blurs.is_empty()
+                            && program.arguments[0][0] <= 0.)
+                        || (kind == crate::shade::Builtin::Identity && program.blurs.is_empty())
+                    {
+                        Layer::Opacity(1.)
+                    } else {
+                        let reach = loom_runtime::display::effect_reach(
+                            kind.name(),
+                            &program.arguments,
+                            &program.blurs,
+                            [bounds.width, bounds.height],
+                        ) as f32;
+                        let starts_start = drawing.shader_floats.len() as u32;
+                        drawing.shader_floats.extend_from_slice(&program.starts);
+                        let starts = TableRange {
+                            start: starts_start,
+                            count: program.starts.len() as u32,
+                        };
+                        let passes_start = drawing.shader_floats.len() as u32;
+                        for pass in &program.blurs {
+                            let [x, y, w, h] = pass.within;
+                            drawing.shader_floats.extend_from_slice(&[
+                                pass.radius[0],
+                                pass.radius[1],
+                                pass.flags as f32,
+                                x,
+                                y,
+                                w,
+                                h,
+                            ]);
+                        }
+                        let passes = TableRange {
+                            start: passes_start,
+                            count: (program.blurs.len() * crate::passes::VALUES) as u32,
+                        };
+                        let shader_index = drawing.shaders.len() as u32;
+                        drawing.shaders.push(ShaderEffect {
+                            kind,
+                            time: program.seconds,
+                            reach,
+                            arguments: program.arguments,
+                            starts,
+                            columns: program.columns,
+                            passes,
+                        });
+                        Layer::Shader {
+                            bounds,
+                            shader: shader_index,
                         }
                     };
                     let index = drawing.layers.len() as u32;
@@ -1281,6 +1352,8 @@ impl SceneDrawing {
             text: &self.text,
             gradients: &self.gradients,
             stops: &self.stops,
+            shaders: &self.shaders,
+            shader_floats: &self.shader_floats,
             ..Default::default()
         }
     }

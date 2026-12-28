@@ -2731,6 +2731,93 @@ fn transformed_hosted_page_paints_once_for_flat_pose_and_scene() {
     }
 }
 
+#[test]
+fn effect_shader_renders_builtin_group_filters_and_refuses_unknown_at_both_scales() {
+    use loom_render::scene_drawing::SceneDrawing;
+    use loom_runtime::display::{Command as SceneCommand, Effect, FillBlur, Scene, SceneShader, Shell, Step};
 
+    let render = |name: &str, arguments: [[f32; 4]; 8], blurs: Vec<FillBlur>, scale: usize| {
+        let mut scene = Scene::default();
+        scene.shaders.push(SceneShader {
+            name: name.into(),
+            arguments,
+            seconds: 0.,
+            moving: false,
+            passes: Vec::new(),
+            blurs,
+            starts: Vec::new(),
+            columns: 0,
+            textures: [None, None],
+            instances: None,
+            glyph_atlas: None,
+        });
+        let box_shell = Shell {
+            frame: Frame { x: 4., y: 4., width: 8., height: 8. },
+            radii: [0.; 4],
+            smooth: false,
+        };
+        scene.commands = vec![
+            SceneCommand {
+                element: 1,
+                instance: 1,
+                step: Step::Group {
+                    effect: Effect::Shader { shell: box_shell, shader: 0 },
+                    end: 2,
+                },
+            },
+            SceneCommand {
+                element: 2,
+                instance: 2,
+                step: Step::Fill {
+                    shell: box_shell,
+                    color: [1., 0., 0., 1.],
+                },
+            },
+        ];
+        let display = Display::default();
+        let viewport = Frame { x: 0., y: 0., width: 16., height: 16. };
+        let drawing = SceneDrawing::new(&scene, viewport, &(), &display)?;
+        let rendered = paint_with_text(
+            Surface { width: 16., height: 16., scale: scale as f32, effects: true },
+            drawing.list(),
+            drawing.frame(RuntimeFrame { display: &display, resources: &() }),
+            &Letters,
+        )
+        .unwrap();
+        Ok::<_, Error>(rendered)
+    };
 
+    assert_eq!(render("custom_unknown", [[0.; 4]; 8], Vec::new(), 1).err(), Some(Error::Effect));
 
+    for scale in [1usize, 2] {
+        let px = |img: &loom_render::picture_layer::PictureLayer, x: usize, y: usize| {
+            img.bgra().as_chunks::<4>().0[y * 16 * scale + x]
+        };
+
+        let mut gray_args = [[0.; 4]; 8];
+        gray_args[0][0] = 1.;
+        let gray = render("grayscale", gray_args, Vec::new(), scale).unwrap();
+        assert_eq!(px(&gray, 8 * scale, 8 * scale), [54, 54, 54, 255]);
+        assert_eq!(px(&gray, 0, 0), [0; 4]);
+
+        let mut tint_args = [[0.; 4]; 8];
+        tint_args[0] = [0., 0., 1., 1.];
+        tint_args[1][0] = 1.;
+        let tinted = render("tint", tint_args, Vec::new(), scale).unwrap();
+        assert_eq!(px(&tinted, 8 * scale, 8 * scale), [255, 0, 0, 255]);
+
+        let mut glow_args = [[0.; 4]; 8];
+        glow_args[0] = [0., 1., 0., 1.];
+        glow_args[1][0] = 4.;
+        glow_args[2][0] = 1.;
+        let glowing = render("glow", glow_args, Vec::new(), scale).unwrap();
+        assert_eq!(px(&glowing, 8 * scale, 8 * scale), [0, 0, 255, 255]);
+        let halo = px(&glowing, 3 * scale, 8 * scale);
+        assert!(halo[1] > 0 && halo[3] > 0 && halo[2] == 0, "halo at {scale}x: {halo:?}");
+
+        let blur = vec![FillBlur { radius: [2., 2.], flags: 0, within: [0.; 4], scale: [1., 1.] }];
+        let blurred = render("identity", [[0.; 4]; 8], blur, scale).unwrap();
+        let edge = px(&blurred, 3 * scale, 8 * scale);
+        assert!(edge[2] > 0 && edge[3] > 0 && edge[3] < 255, "blur spread at {scale}x: {edge:?}");
+    }
+}

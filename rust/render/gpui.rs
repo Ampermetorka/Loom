@@ -1195,6 +1195,38 @@ impl<'a> Batch<'a> {
                 );
                 result
             }
+            Layer::Shader { bounds, shader } => {
+                let effect = self.list.shaders[shader as usize];
+                let starts = effect.starts.slice(self.list.shader_floats).ok_or(Error::Index)?;
+                let passes = effect.passes.slice(self.list.shader_floats).ok_or(Error::Index)?;
+                soft::loom_effect_begin(
+                    bounds.x as f32,
+                    bounds.y as f32,
+                    bounds.width as f32,
+                    bounds.height as f32,
+                    effect.reach,
+                );
+                let result = draw(self, children, opacity);
+                for v in effect.arguments {
+                    crate::desktop::shader::loom_shader_argument(v[0], v[1], v[2], v[3]);
+                }
+                for pass in passes.chunks_exact(loom_render::passes::VALUES) {
+                    soft::loom_effect_pass(pass[0], pass[1], pass[2] as u32, pass[3], pass[4], pass[5], pass[6]);
+                }
+                let _ = soft::loom_effect_end(
+                    effect.kind.code(),
+                    effect.time,
+                    bounds.x as f32,
+                    bounds.y as f32,
+                    bounds.width as f32,
+                    bounds.height as f32,
+                    bounds.width as f32,
+                    bounds.height as f32,
+                    starts.into(),
+                    effect.columns,
+                );
+                result
+            }
         }
     }
 }

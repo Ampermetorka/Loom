@@ -539,6 +539,87 @@ impl<'a> Painter<'a> {
         self.lay(image, shown, whole, clip.intersect(region))
     }
 
+    pub(super) fn shader_effect(
+        &self,
+        image: &mut PictureLayer,
+        bounds: Frame,
+        shader: u32,
+        children: &[Command],
+        clip: Edges,
+    ) -> Result<(), PaintError> {
+        if children.is_empty() || !clip.positive() {
+            return self.draw(image, children, Edges::default());
+        }
+        if self.transformed || bounds.width <= 0. || bounds.height <= 0. {
+            return self.draw(image, children, clip);
+        }
+        let effect = self.list.shaders[shader as usize];
+        let starts = effect
+            .starts
+            .slice(self.list.shader_floats)
+            .ok_or(Error::Index)?;
+        let passes = effect
+            .passes
+            .slice(self.list.shader_floats)
+            .ok_or(Error::Index)?;
+        let reach = f64::from(effect.reach) * self.scale;
+        let region = Edges::frame(bounds).device(self.scale, false);
+        let region = Edges {
+            left: (region.left - reach).floor(),
+            top: (region.top - reach).floor(),
+            right: (region.right + reach).ceil(),
+            bottom: (region.bottom + reach).ceil(),
+        };
+        let (content, whole) = self.isolated(image, children)?;
+        let area = content.area().clone();
+        let (width, height) = (
+            (area.columns.end - area.columns.start) as usize,
+            (area.rows.end - area.rows.start) as usize,
+        );
+        let rgba: Vec<[u8; 4]> = content
+            .bgra()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&[b, g, r, a]| [r, g, b, a])
+            .collect();
+        let origin = [
+            (bounds.x * self.scale - whole.left) as f32,
+            (bounds.y * self.scale - whole.top) as f32,
+        ];
+        let shade = crate::shade::BuiltinShade {
+            kind: effect.kind,
+            time: effect.time,
+            size: [bounds.width as f32, bounds.height as f32],
+            arguments: effect.arguments,
+            starts,
+            columns: effect.columns as usize,
+            passes,
+        };
+        let Some(mut shaded) = shade.draw(&crate::shade::Content {
+            pixels: &rgba,
+            columns: width,
+            rows: height,
+            origin,
+            density: [self.scale as f32; 2],
+        }) else {
+            return Err(Error::Geometry.into());
+        };
+        for pixel in shaded.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
+        let source = Image::new(&shaded, width, height, width * 4).ok_or(Error::Geometry)?;
+        let mut shown = image.empty();
+        let frame = Frame {
+            x: whole.left,
+            y: whole.top,
+            width: whole.right - whole.left,
+            height: whole.bottom - whole.top,
+        };
+        shown.draw_pixels(source, frame, Affine::IDENTITY, true, None, None)?;
+        self.lay(image, shown, whole, clip.intersect(region))
+    }
+
     pub(super) fn projected(
         &self,
         image: &mut PictureLayer,
