@@ -3653,11 +3653,11 @@ impl Traversal<'_> {
         };
         let sticks = rows && self.has_headers(e);
         let pin = if sticks {
-            self.pinned_views(e)
+            self.pinned_views_inline(e)
         } else {
             None
         };
-        let below = pin.as_ref().map(|(views, _)| Scope { pinned: views, ..*scope });
+        let below = pin.as_ref().map(|(views, _)| Scope { pinned: views.as_slice(), ..*scope });
         let inner = below.as_ref().unwrap_or(scope);
         let pages = if scope.presenting { self.layout.tree.attached_slides(e) } else { None };
         into.breaks += usize::from(sticks || pages.is_some());
@@ -3721,7 +3721,7 @@ impl Traversal<'_> {
         }
         if let Some((views, dy)) = pin {
             let origin = [scope.origin[0], scope.origin[1] + dy];
-            for child in views {
+            for &child in views.as_slice() {
                 self.compose(child, &Scope { origin, ..*scope }, grid, into);
             }
         }
