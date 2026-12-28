@@ -2458,6 +2458,50 @@ fn a_change_in_a_see_through_group_is_as_strong_as_the_group() {
 }
 
 #[test]
+fn an_old_swap_side_does_not_show_new_content_when_its_group_becomes_opaque() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d06000b000573686f776e08737472656e6774680723303030306666072366663030303007233030666630300a746f704c65",
+        "6164696e670466616465056375727665086475726174696f6e066c696e65617201020809000201010204000000000000f03f000201",
+        "01000101010009110003110005030a0003280b00032800110003110005040a0003280b000328001300000101110003110005050a00",
+        "03140b0003280013000001030f0001260100020204020005020005060a0003280b000328950005072b000800050a03020105010001",
+        "01000300020006020004020005060a0003500b0003281601010107080000070000",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let swap = |before: f64, after: f64| {
+        let mut capture = Capture::open(40., 20., 1.).unwrap();
+        let mut surface = PageSurface { viewport: Size { width: 40., height: 20. }, ..Default::default() };
+        let mut measure = DesktopMeasurer::new(1.);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let mut native = NativePage::default();
+        let mut show = |is_changed, strength, now| {
+            surface.now = now;
+            let events = [PageEvent::Set(SlotId(0), StateInput::Bool(is_changed)), PageEvent::Set(SlotId(1), StateInput::Double(strength))];
+            let snapshot = page.step(&events, &[], surface, &mut measure).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+            capture.expose().unwrap()
+        };
+        show(false, before, 1.);
+        [show(true, after, 2.), show(true, after, 2.5)]
+    };
+    let [whole_start, whole_half] = swap(1., 1.);
+    let [opaque_start, opaque_half] = swap(0.5, 1.);
+    assert_eq!(whole_start.get_pixel(10, 10).0, [0, 0, 255, 255]);
+    assert_eq!(whole_start.get_pixel(25, 10).0, [0, 255, 0, 255]);
+    assert_eq!(whole_start.get_pixel(35, 10).0, [0, 0, 0, 255]);
+    assert_eq!(whole_half.get_pixel(25, 10).0, [175, 80, 0, 255]);
+    assert_eq!(whole_half.get_pixel(35, 10).0, [175, 0, 0, 255]);
+    for (moment, expected, shown) in [("start", &whole_start, &opaque_start), ("half", &whole_half, &opaque_half)] {
+        for (x, y, pixel) in expected.enumerate_pixels() {
+            assert_eq!(pixel, shown.get_pixel(x, y), "{moment} at {x} {y}");
+        }
+    }
+}
+
+#[test]
 fn letters_that_stay_fade_only_between_spans_and_a_plain_text() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 

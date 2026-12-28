@@ -3008,7 +3008,7 @@ impl Traversal<'_> {
             pen.into.swaps.close(swap, pen.into.commands.len(), shell, snapshot);
             let is_live = self.swaps_children(e) && (pen.into.guarded || pen.into.is_layered(e, first));
             pen.into.swaps.table[swap].live = is_live;
-            if is_live || pen.into.guarded_before {
+            if is_live || pen.into.guarded_before || pen.into.swaps.table[swap].motion.is_some() {
                 let Scene { swaps, commands, .. } = &mut *pen.into;
                 self.part_swap(e, swap, first, commands, swaps);
             }
