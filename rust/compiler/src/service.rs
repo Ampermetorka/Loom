@@ -10,6 +10,7 @@ use crate::{
 use std::{cell::RefCell, rc::Rc};
 
 type Ask<'a> = &'a dyn Fn(u32, Vec<u8>) -> Option<Vec<u8>>;
+type FixtureReply = fn(&[u8]) -> Option<Value>;
 
 fn record(fields: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
     Value::Record(Record::from_pairs(fields.into_iter().map(|(k, v)| (k.into(), v))))
@@ -160,7 +161,7 @@ struct Output {
 }
 
 impl Output {
-    fn run(&mut self, request: &Record, ask: Ask) -> Result<(), CompileError> {
+    fn run(&mut self, request: &Record, ask: Ask, fixture_reply: FixtureReply) -> Result<(), CompileError> {
         let text = |name| request.get(name).and_then(Value::as_str);
         let flag = |name| matches!(request.get(name), Some(Value::Bool(true)));
         let input = || CompileError::new("invalid compiler request", 1, 1);
@@ -175,7 +176,7 @@ impl Output {
         match text("operation").ok_or_else(input)? {
             op @ ("exports" | "endpoint" | "syntax" | "lex") => return self.editor(source, request, op),
             op @ ("fixtures" | "expression" | "failure" | "evaluate" | "constant") => {
-                return self.fixture(source, request, op, ask);
+                return self.fixture(source, request, op, ask, fixture_reply);
             }
             "shader" => {
                 let name = text("name").ok_or_else(input)?;
@@ -347,8 +348,12 @@ impl Output {
 }
 
 pub fn request(input: &[u8], ask: Ask) -> Option<Vec<u8>> {
+    request_with_fixture_reply(input, ask, |_| None)
+}
+
+pub fn request_with_fixture_reply(input: &[u8], ask: Ask, fixture_reply: FixtureReply) -> Option<Vec<u8>> {
     if !cfg!(debug_assertions) {
-        return respond(input, ask);
+        return respond(input, ask, fixture_reply);
     }
     std::thread::scope(|scope| {
         let (questions, queue) = std::sync::mpsc::sync_channel(0);
@@ -356,10 +361,14 @@ pub fn request(input: &[u8], ask: Ask) -> Option<Vec<u8>> {
         let worker = std::thread::Builder::new()
             .stack_size(16 << 20)
             .spawn_scoped(scope, move || {
-                respond(input, &|kind, data| {
-                    questions.send((kind, data)).ok()?;
-                    replies.recv().ok()?
-                })
+                respond(
+                    input,
+                    &|kind, data| {
+                        questions.send((kind, data)).ok()?;
+                        replies.recv().ok()?
+                    },
+                    fixture_reply,
+                )
             })
             .ok()?;
         for (kind, data) in queue {
@@ -369,10 +378,10 @@ pub fn request(input: &[u8], ask: Ask) -> Option<Vec<u8>> {
     })
 }
 
-fn respond(input: &[u8], ask: Ask) -> Option<Vec<u8>> {
+fn respond(input: &[u8], ask: Ask, fixture_reply: FixtureReply) -> Option<Vec<u8>> {
     let data = json::read(input, 1 << 20, 16, true)?;
     let mut out = Output::default();
-    if let Err(e) = out.run(data.as_record()?, ask) {
+    if let Err(e) = out.run(data.as_record()?, ask, fixture_reply) {
         if let Some(warnings) = &e.module_warnings {
             out.fields.push(("warnings", list(warnings.iter(), diagnostic)));
         }

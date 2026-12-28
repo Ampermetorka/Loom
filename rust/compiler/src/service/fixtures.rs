@@ -1,4 +1,4 @@
-use super::{Ask, Output, encode, list, optional, record};
+use super::{Ask, FixtureReply, Output, list, optional, record};
 use crate::{
     CompileError, Expr, Instr, Lexer, Parser, Record, TokenKind, Value,
     fixture::{
@@ -47,8 +47,15 @@ fn block(b: &Block) -> Value {
 
 struct Host<'a> {
     ask: Ask<'a>,
+    reply: FixtureReply,
     functions: &'a [Value],
     constant: bool,
+}
+
+fn fixture_json(value: &Value) -> String {
+    let mut text = String::new();
+    json::write_with(value, &mut text, |number, out| out.push_str(&crate::number::description(number)));
+    text
 }
 
 impl Resolver for Host<'_> {
@@ -58,8 +65,10 @@ impl Resolver for Host<'_> {
         }
         let mut request = vec![Value::string(name)];
         request.extend_from_slice(args);
-        let response = (self.ask)(3, encode(&Value::list(request)));
-        response.and_then(|bytes| json::read(&bytes, 1 << 20, 48, true)).ok_or_else(|| format!("cannot resolve {name}"))
+        let response = (self.ask)(3, fixture_json(&Value::list(request)).into_bytes());
+        response
+            .and_then(|bytes| (self.reply)(&bytes).or_else(|| json::read(&bytes, 1 << 20, 48, true)))
+            .ok_or_else(|| format!("cannot resolve {name}"))
     }
 
     fn document_function(&self, name: &str) -> bool {
@@ -77,7 +86,14 @@ fn compute(code: Vec<Instr>) -> Result<Value, String> {
 }
 
 impl Output {
-    pub(super) fn fixture(&mut self, source: &str, request: &Record, op: &str, ask: Ask) -> Result<(), CompileError> {
+    pub(super) fn fixture(
+        &mut self,
+        source: &str,
+        request: &Record,
+        op: &str,
+        ask: Ask,
+        reply: FixtureReply,
+    ) -> Result<(), CompileError> {
         let bad = || CompileError::new("invalid fixture expression", 1, 1);
         let parsed;
         let group;
@@ -115,14 +131,14 @@ impl Output {
         };
         let host = Host {
             ask,
+            reply,
             functions: request.get("functions").and_then(Value::as_list).unwrap_or_default(),
             constant: op == "constant",
         };
         let result = match op {
             "expression" => Ok(expression::source(expression)),
             "failure" => expression::failure(expression, &host, compute),
-            _ => expression::evaluate(expression, &host, compute)
-                .and_then(|v| String::from_utf8(encode(&v)).map_err(|e| e.to_string())),
+            _ => expression::evaluate(expression, &host, compute).map(|value| fixture_json(&value)),
         };
         match result {
             Ok(text) => self.fields.push(("text", Value::string(&text))),
@@ -136,6 +152,19 @@ impl Output {
 mod tests {
     use super::super::tests::run;
     use crate::Value;
+
+    #[test]
+    fn fixture_values_distinguish_integers_from_whole_doubles() {
+        let input = r#"{"operation":"evaluate","source":"measure([4, 4.0, -0.0])","functions":["measure"]}"#;
+        let (reply, _) = run(input, &|kind, data| {
+            assert_eq!(kind, 3);
+            assert_eq!(data, br#"["measure",[4,4.0,-0.0]]"#);
+            Some(b"true".to_vec())
+        });
+        assert_eq!(reply.get("text").and_then(Value::as_str), Some("true"));
+        let (reply, _) = run(r#"{"operation":"constant","source":"[4,4.0,-0.0]"}"#, &|_, _| None);
+        assert_eq!(reply.get("text").and_then(Value::as_str), Some("[4,4.0,-0.0]"));
+    }
 
     #[test]
     fn field_arguments_require_lambdas_for_both_spellings() {

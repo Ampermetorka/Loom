@@ -1,6 +1,55 @@
 #![forbid(unsafe_code)]
 
 use crate::{LoomBridgeAnswer, bytes};
+use loom_compiler::{Record, Value, json};
+use loom_runtime::session::{Input, packet};
+
+fn fixture_value(input: Input<'_>, depth: usize, remaining: &mut usize) -> Option<Value> {
+    *remaining = remaining.checked_sub(1)?;
+    Some(match input {
+        Input::Null => Value::Null,
+        Input::Bool(b) => Value::Bool(b),
+        Input::Int(i) => Value::Int(i),
+        Input::Double(d) if d.is_finite() => Value::Double(d),
+        Input::Text(s) => {
+            *remaining = remaining.checked_sub(s.len())?;
+            Value::string(s)
+        }
+        Input::List(items) => {
+            let depth = depth.checked_sub(1)?;
+            Value::list(
+                items
+                    .iter()
+                    .map(|&item| fixture_value(item, depth, remaining))
+                    .collect::<Option<_>>()?,
+            )
+        }
+        Input::Record(fields) => {
+            let depth = depth.checked_sub(1)?;
+            let pairs = fields.iter().map(|&(key, item)| {
+                *remaining = remaining.checked_sub(key.len())?;
+                Some((key.into(), fixture_value(item, depth, remaining)?))
+            });
+            let record = Record::from_pairs(pairs.collect::<Option<Vec<_>>>()?);
+            if record.len() != fields.len() {
+                return None;
+            }
+            Value::Record(record)
+        }
+        Input::Rows(_) | Input::Double(_) => return None,
+    })
+}
+
+pub(crate) fn fixture_reply(data: &[u8]) -> Option<Value> {
+    const MAX_OVERHEAD: usize = size_of::<u32>() + size_of::<u64>();
+    if data.len() > 4 + json::BYTE_LIMIT + MAX_OVERHEAD * json::NODE_LIMIT {
+        return None;
+    }
+    let mut remaining = json::BYTE_LIMIT;
+    packet::unpacked(data, json::NODE_LIMIT, |input| {
+        fixture_value(input, json::DEPTH_LIMIT, &mut remaining)
+    })?
+}
 
 pub(crate) fn highlight(paged: u64, input: &[u8]) -> LoomBridgeAnswer {
     bytes(|| {
@@ -37,6 +86,83 @@ pub(crate) fn format(line: u64, input: &[u8]) -> LoomBridgeAnswer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixture_round_trip_preserves_the_host_number_kinds() {
+        let input = br#"{"operation":"evaluate","source":"measure([4, 4.0, -0.0])","functions":["measure"]}"#;
+        let bytes = loom_compiler::service::request_with_fixture_reply(
+            input,
+            &|kind, data| {
+                assert_eq!(kind, 3);
+                assert_eq!(data, br#"["measure",[4,4.0,-0.0]]"#);
+                let mut answer = b"LPI1\x07\x01\0\0\0\x01\0\0\0x\x06\x03\0\0\0\x03".to_vec();
+                answer.extend(i64::MAX.to_le_bytes());
+                answer.push(4);
+                answer.extend(4.0_f64.to_le_bytes());
+                answer.push(4);
+                answer.extend((-0.0_f64).to_le_bytes());
+                Some(answer)
+            },
+            fixture_reply,
+        )
+        .unwrap();
+        let reply = json::read(&bytes, 16, 8, true).unwrap();
+        let text = reply
+            .as_record()
+            .unwrap()
+            .get("text")
+            .and_then(Value::as_str);
+        assert_eq!(text, Some(r#"{"x":[9223372036854775807,4.0,-0.0]}"#));
+        let legacy = loom_compiler::service::request_with_fixture_reply(
+            input,
+            &|_, _| Some(b"[4]".to_vec()),
+            fixture_reply,
+        )
+        .unwrap();
+        let reply = json::read(&legacy, 16, 8, true).unwrap();
+        assert_eq!(
+            reply
+                .as_record()
+                .unwrap()
+                .get("text")
+                .and_then(Value::as_str),
+            Some("[4]")
+        );
+    }
+
+    #[test]
+    fn fixture_packets_require_one_complete_bounded_value() {
+        let mut number = b"LPI1\x04".to_vec();
+        number.extend(f64::INFINITY.to_le_bytes());
+        assert!(fixture_reply(&number).is_none());
+        assert!(fixture_reply(b"LPI1\x03\x01").is_none());
+        assert!(fixture_reply(b"LPI1\0\0").is_none());
+        assert!(fixture_reply(b"LPI1\x05\x01\0\0\0\xff").is_none());
+        assert!(fixture_reply(b"LPI1\x07\x02\0\0\0\x01\0\0\0x\0\x01\0\0\0x\0").is_none());
+        let nested = |n| [b"LPI1".to_vec(), b"\x06\x01\0\0\0".repeat(n), vec![0]].concat();
+        assert!(fixture_reply(&nested(json::DEPTH_LIMIT)).is_some());
+        assert!(fixture_reply(&nested(json::DEPTH_LIMIT + 1)).is_none());
+        let list = |n: usize| {
+            [
+                b"LPI1\x06".to_vec(),
+                (n as u32).to_le_bytes().to_vec(),
+                vec![0; n],
+            ]
+            .concat()
+        };
+        assert!(fixture_reply(&list(json::NODE_LIMIT - 1)).is_some());
+        assert!(fixture_reply(&list(json::NODE_LIMIT)).is_none());
+        let text = |n: usize| {
+            [
+                b"LPI1\x05".to_vec(),
+                (n as u32).to_le_bytes().to_vec(),
+                vec![b'a'; n],
+            ]
+            .concat()
+        };
+        assert!(fixture_reply(&text(json::BYTE_LIMIT - 1)).is_some());
+        assert!(fixture_reply(&text(json::BYTE_LIMIT)).is_none());
+    }
 
     fn result(answer: LoomBridgeAnswer) -> Vec<u8> {
         let data = crate::find::<Vec<u8>>(answer.id).unwrap();
