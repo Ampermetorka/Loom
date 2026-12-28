@@ -3349,7 +3349,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public func textLink(at point: CGPoint) -> (element: Element, target: String, frame: CGRect)? {
         if !rustOnly || !rustDeferredLayout { prepareInput() }
         guard rustDeferredLayout || usesNativeParagraphTextInteraction || pointerCensus.contains(.markupText),
-              let (element, box, local) = hitTextBox(at: point, matching: { !$0.style.disabled && TextSystem.hasMarkup($0) }),
+              let (element, box, local) = hitTextBox(at: point, query: "markupTarget", matching: { !$0.style.disabled && TextSystem.hasMarkup($0) }),
               let link = box.linkHit(at: local) else { return nil }
         return (element, link.target, link.frame.offsetBy(dx: point.x - local.x, dy: point.y - local.y))
     }
@@ -3450,10 +3450,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if event.clickCount == 1 || !usesTableRowPointerActivation, let hit = pagePointer(0, event: event, extra: [.int(event.clickCount)]) {
             pagePress = .tracking
             if hit.editor, editorMouseDown(event, point) { return }
-            if hit.selectable { _ = selectionMouseDown(event, point) }
+            let onText = hit.selectable && selectionMouseDown(event, point)
             pressHostedSubview(at: point)
             if glassPull != nil { watchPress() }
-            if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(point) != true && !preservesResponderForSelectionOnlyMenu(at: point, passiveOnly: true) { window?.makeFirstResponder(self) }
+            if usesNativeParagraphTextInteraction, !onText, !event.modifierFlags.contains(.shift) { window?.makeFirstResponder(nil) }
+            else if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(point) != true && !preservesResponderForSelectionOnlyMenu(at: point, passiveOnly: true) { window?.makeFirstResponder(self) }
             return
         }
         if rustDeferredLayout, reorder == nil, tokenFieldMouseDown(point) || searchFieldMouseDown(point) { return }

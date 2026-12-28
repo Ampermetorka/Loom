@@ -1627,8 +1627,26 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn text_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
-        use crate::layout::tree::Kind;
-        self.hit_where(None, point, |kind, _| matches!(Kind::from_code(kind), Some(Kind::Text)))
+        self.transformed_text_hit(point, &[], |_, _, _| true)
+    }
+
+    pub fn transformed_text_hit(
+        &mut self,
+        point: Point,
+        transforms: &[(u32, [f64; 9])],
+        accepts: impl Fn(&Session<'_>, u32, &crate::controls::batch::Target) -> bool,
+    ) -> Result<Option<crate::controls::hit::Hit>> {
+        self.sync_controls()?;
+        let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
+        view.with_hit_poses(transforms, |scene| {
+            crate::controls::hit::HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
+                let target = &scene.targets[hit.instance as usize];
+                target.takes_text && (!target.is_text || accepts(&self.session, hit.instance, target))
+            }).filter(|hit| {
+                let target = &scene.targets[hit.instance as usize];
+                target.is_text && !target.control.busy
+            })
+        }).ok_or(Error::PageFault)
     }
 
     fn after_slide<T>(
@@ -1652,14 +1670,20 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn hits_at(&mut self, point: Point) -> Result<Vec<crate::controls::hit::Hit>> {
-        self.after_slide(None, |_, scene, _| {
+        self.transformed_hits_at(point, &[])
+    }
+
+    pub fn transformed_hits_at(&mut self, point: Point, transforms: &[(u32, [f64; 9])]) -> Result<Vec<crate::controls::hit::Hit>> {
+        self.sync_controls()?;
+        let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
+        view.with_hit_poses(transforms, |scene| {
             let mut hits = Vec::new();
             crate::controls::hit::HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
                 hits.push(hit);
                 false
             });
             hits
-        })
+        }).ok_or(Error::PageFault)
     }
 
     pub fn hit_target(

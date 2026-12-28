@@ -197,7 +197,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private var fills: [ObjectIdentifier: Fill] = [:], ripples: [Fill] = []
     private(set) var sprites: [ObjectIdentifier: Element] = [:]
     private var fieldLayers: [ObjectIdentifier: FieldLayer] = [:]
-    var inputsChanged = false, simpleText = false
+    var inputsChanged = false
     func firstInput() -> Element? {
         guard !fieldLayers.isEmpty, var fields = answer([.string("fieldOrder")]) else { return nil }
         while let identity = fields.integer(8) {
@@ -834,7 +834,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if !view.dropRegistered, runtime.pageSession != nil, runtime.document.nodes.contains(where: { $0.props.contains { $0.key == .onDrop || $0.key == .onDropHover } }) {
             view.registerDropTypesIfNeeded()
         }
-        defer { simpleText = loomRustControls ? page.map { loom_find_simple($0.id) } == true : runtime.document.nodes.allSatisfy(Self.supportsText) }
         spokenItems.removeAll(); spokenScroll = nil
         scrollBranches = LoomRustPage.scrollBranches(runtime.document.nodes)
         let colors = LoomRustSession.colors(theme)
@@ -1322,7 +1321,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         let known = lentRows[identity], row: Element
         if known == nil || known === view.runtime.root || known?.parent != nil, let own = namedElement(node << 32 | ordinal) {
             if !path.isAtEnd { _ = own.adoptPageFrames(&path, ancestors: true) }
-            row = own
+            row = name.first?.asString == nil ? own : readTarget(&reply, node: Int(node), keeping: own, inspecting: true) ?? own
         } else if let lent = readTarget(&reply, node: Int(node), keeping: known, inspecting: name.first?.asString != nil) {
             lent.adoptRustFrame(frame, direction: direction, choice: 0)
             lent.rendered = true; row = lent
@@ -1988,11 +1987,15 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return isLive && (!geometry || shown == 0) ? observe(request) : nil
     }
 
-    func contextMenu(at point: CGPoint, event: NSEvent) -> Bool? {
+    func contextMenu(at point: CGPoint, event: NSEvent, tryText: Bool = true) -> Bool? {
         if view.runtime.hasPendingChanges { view.updateNow() }
-        let p = view.projectedPoint(fromView: point), text = view.textMenu != nil || !view.rustOnly && view.pointerCensus.contains(.textActions)
+        let p = view.projectedPoint(fromView: point), text = tryText && view.textMenu != nil || !view.rustOnly && view.pointerCensus.contains(.textActions)
         guard var r = answer([.string(view.rustOnly ? "pageMenu" : "contextMenu"), .double(p.x), .double(p.y), .bool(text)], geometry: true), let kind = r.byte() else { return nil }
         if kind == 0 { return false }
+        if kind == 1, view.rustOnly, text {
+            if let hit = self.text(at: p), !hit.element.opensMenu, view.openTextMenu(hit.element, event: event, at: point) { return true }
+            return contextMenu(at: point, event: event, tryText: false)
+        }
         if kind == 3 {
             view.menuEvent = event; defer { view.menuEvent = nil }
             return pointer(15, at: point, window: event.locationInWindow, flags: event.modifierFlags.rawValue, extra: []) != nil
@@ -2001,8 +2004,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
               let segment = r.integer(8), let target = readTarget(&r, node: node), target.style.onMenu != nil else { return nil }
         target.adoptSlot(frame, under: nil)
         let previous = openingAnchor
-        openingAnchor = target
-        defer { openingAnchor = previous }
+        openingAnchor = target; defer { openingAnchor = previous }
         return view.openMenu(target, event: event, local: CGPoint(x: x, y: y), segment: Int(truncatingIfNeeded: segment))
     }
 
@@ -2094,9 +2096,18 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return (drawn[identity << 8 | UInt64(LoomMacResource.control.rawValue)]?.layer as? FieldLayer)?.owner
     }
 
-    func hits(_ kind: String, at point: CGPoint) -> LoomRustReader? {
-        let p = view.projectedPoint(fromView: point)
-        return answer([.string(kind), .double(p.x), .double(p.y)], geometry: true, allowsPending: true, awake: true)
+    func hits(_ kind: String, at point: CGPoint) -> LoomRustReader? { hitQuery(kind, view.projectedPoint(fromView: point), awake: true) }
+    private func hitQuery(_ kind: String, _ point: CGPoint, awake: Bool = false) -> LoomRustReader? {
+        var query: [Value] = [.string(kind), .double(point.x), .double(point.y)]
+        if view.hitTransforms, !awake || kind == "hitRows" {
+            _ = view.placesFromPage()
+            Self.forEachName(view.runtime.root, where: { _ in true }) { e, ordinal in
+                guard let t = view.pluginPose(e) else { return }
+                let pose = [t.m11, t.m12, t.m14, t.m21, t.m22, t.m24, t.m41, t.m42, t.m44]
+                query.append(.list([.int(Int(e.node)), .int(Int(ordinal))] + pose.map { .double($0) }))
+            }
+        }
+        return answer(query, geometry: true, allowsPending: true, awake: awake)
     }
 
     private var openingAnchor: Element?
@@ -2110,10 +2121,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     func pressHit(_ point: CGPoint) -> (AnyHashable, Element)? {
         guard var r = hits("tap", at: point), let hit = readPressHit(&r), !hit.1.style.disabled else { return nil }
-        return hit
+        return (hit.0, lentRows[hit.0] ?? hit.1)
     }
 
-    fileprivate func readPressHit(_ r: inout LoomRustReader) -> (AnyHashable, Element)? {
+    fileprivate func readPressHit(_ r: inout LoomRustReader) -> (UInt64, Element)? {
         guard let identity = r.integer(8), let node = r.count(), r.double() != nil, r.double() != nil, let frame = r.rect(),
               let element = readTarget(&r, node: node) else { return nil }
         element.adoptSlot(frame, under: nil)
@@ -2146,11 +2157,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return reader.byte().map { $0 != 0 }
     }
 
-    private static func supportsText(_ node: Node) -> Bool {
-        guard [.text, .vstack, .hstack, .zstack, .spacer, .rect].contains(node.kind) else { return false }
-        return !node.props.contains { [.secretField, .spans, .mask, .clip, .rotation, .scale, .scaleX, .scaleY, .shader, .transform, .keyframes, .roll, .contentTransition].contains($0.key) }
-    }
-
     func cursor(at p: CGPoint, buttons: Bool, hidden: Bool, action: String?, link: Bool, field: Bool, selectable: Bool) -> String? {
         var reader = answer([.string("cursor"), .double(p.x), .double(p.y), .bool(buttons), .bool(hidden), action.map(Value.string) ?? .null, .bool(link), .bool(field), .bool(selectable)], geometry: true, awake: true)
         return reader?.text()
@@ -2158,10 +2164,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private var textTargets: [UInt64: (element: Element, ordinal: UInt32)] = [:]
     func textTarget(_ reader: inout LoomRustReader) -> Element? {
         guard let id = reader.integer(8), let node = reader.count(), let ordinal = reader.integer(4),
-              let direction = reader.byte(), let frame = reader.rect(),
-              let text = readTarget(&reader, node: node, keeping: textTargets[id]?.element ?? lentRows[id].flatMap { $0.parent == nil ? $0 : nil }) else { return nil }
-        text.adoptRustFrame(frame, direction: direction, choice: 0)
-        text.rendered = true
+              let direction = reader.byte(), let frame = reader.rect() else { return nil }
+        if let own = lentRows[id], own.parent != nil, own.frame.width > 0 { return own }
+        guard let text = readTarget(&reader, node: node, keeping: textTargets[id]?.element ?? lentRows[id].flatMap { $0.parent == nil ? $0 : nil }) else { return nil }
+        text.adoptRustFrame(frame, direction: direction, choice: 0, rendered: true)
         textTargets = textTargets.filter { $0.value.element === view.textSelection.element || $0.value.element === view.textSelection.anchorElement }
         textTargets[id] = (text, UInt32(ordinal))
         return text
@@ -2172,17 +2178,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard var reader = observe([.string("textTarget"), .int(Int(truncatingIfNeeded: identity))]) else { return nil }
         return textTarget(&reader)
     }
-    func text(at point: CGPoint) -> (element: Element, local: CGPoint)? {
-        if view.rustOnly {
-            guard var reader = answer([.string("textTarget"), .double(point.x), .double(point.y)], geometry: true, allowsPending: true),
-                  let x = reader.double(), let y = reader.double(), let text = textTarget(&reader) else { return nil }
-            return (text, CGPoint(x: x, y: y))
-        }
-        guard simpleText, !view.runtime.hasDeferredRust, !view.runtime.hasPendingChanges,
-              var reader = answer([.string("text"), .double(point.x), .double(point.y)], geometry: true),
-              let node = reader.count(), let x = reader.double(), let y = reader.double() else { return nil }
-        func find(_ e: Element) -> Element? { e.node == node && e.kind == .text ? e : e.children.lazy.compactMap(find).first }
-        return find(view.runtime.root).map { ($0, CGPoint(x: x, y: y)) }
+    func text(at point: CGPoint, query kind: String = "textTarget") -> (element: Element, local: CGPoint)? {
+        guard var reader = hitQuery(kind, point),
+              let x = reader.double(), let y = reader.double(), let text = textTarget(&reader) else { return nil }
+        return (text, CGPoint(x: x + text.style.padding.leading, y: y + text.style.padding.top))
     }
     func searchScope(_ list: Element) -> LoomTextFindScope? {
         guard !isWorking, var r = observe([.string("findScope"), .int(Int(list.node))]), let count = r.count(), let width = r.double(), let version = r.integer(8), let id = r.integer(8) else { return nil }

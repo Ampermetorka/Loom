@@ -307,8 +307,9 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let point = Point { x: number(x)?, y: number(y)? };
             w.put(&page.field_at(u8::try_from(kind).ok()?, point).ok()??.to_le_bytes())?;
         }
-        [Input::Text(kind @ ("hitIDs" | "hitRows")), x, y] => {
-            let hits = page.hits_at(Point { x: number(x)?, y: number(y)? }).ok()?;
+        [Input::Text(kind @ ("hitIDs" | "hitRows")), x, y, ref rest @ ..] => {
+            let transforms = hit_poses(page, rest)?;
+            let hits = page.transformed_hits_at(Point { x: number(x)?, y: number(y)? }, &transforms).ok()?;
             let snapshot = page.snapshot().ok()?;
             for hit in hits {
                 let at = hit.instance as usize;
@@ -443,10 +444,26 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 None => page.cursor_at(point, buttons).ok()??,
             })?;
         }
-        [Input::Text("textTarget"), ref args @ ..] => {
+        [Input::Text(kind @ ("textTarget" | "selectableTarget" | "markupTarget")), ref args @ ..] => {
             let (at, point) = match args {
-                [x, y] => {
-                    let hit = page.text_hit(Point { x: number(*x)?, y: number(*y)? }).ok()??;
+                [x, y, rest @ ..] => {
+                    let poses = hit_poses(page, rest)?;
+                    let point = Point { x: number(*x)?, y: number(*y)? };
+                    let hit = page.transformed_text_hit(point, &poses, |session, at, target| match kind {
+                        "selectableTarget" => target.selectable,
+                        "markupTarget" => session.instances()[at as usize].properties.slice(session.properties()).is_some_and(|props| {
+                            use loom_runtime::model::Value;
+                            const MARKDOWN: u16 = 67;
+                            const SPANS: u16 = 125;
+                            let last = |key| props.iter().rev().find(|p| p.key == key && p.action.is_none()).map_or(Value::Null, |p| p.value);
+                            !matches!(last(SPANS), Value::Null) || match last(MARKDOWN) {
+                                Value::Null | Value::Bool(false) => false,
+                                Value::String(id) => session.values().string(id).is_ok_and(|mode| !mode.is_empty()),
+                                _ => true,
+                            }
+                        }),
+                        _ => true,
+                    }).ok()??;
                     (hit.instance, Some(hit.point))
                 }
                 [Input::Int(identity)] => (instance(page, *identity)?, None),
@@ -1055,6 +1072,21 @@ fn write_lent_target(page: &loom_runtime::page::Page<'_>, at: u32, frame: loom_r
 
 pub(super) fn instance(page: &loom_runtime::page::Page<'_>, identity: i64) -> Option<u32> {
     page.snapshot().ok()?.session.instances().iter().position(|item| item.identity.0 == identity as u64).map(|at| at as u32)
+}
+
+fn hit_poses(page: &loom_runtime::page::Page<'_>, rest: &[Input<'_>]) -> Option<Vec<(u32, [f64; 9])>> {
+    let mut poses = Vec::new();
+    for pose in rest {
+        let Input::List([Input::Int(node), Input::Int(name), matrix @ ..]) = pose else { return None };
+        let mut values = [0.; 9];
+        if matrix.len() != values.len() { return None; }
+        for (dst, &src) in values.iter_mut().zip(matrix) {
+            *dst = number(src)?;
+            if !dst.is_finite() { return None; }
+        }
+        if let Some(instance) = resolve(page, *node, *name) { poses.push((instance, values)); }
+    }
+    Some(poses)
 }
 
 fn resolve(page: &loom_runtime::page::Page<'_>, node: i64, name: i64) -> Option<u32> {
@@ -2054,4 +2086,35 @@ fn horizontal_swipe_and_pager_swipe_back_answer_from_rust() {
         assert!(hit(-1.).is_none());
         assert!(crate::free(id));
     }
+}
+
+#[test]
+fn text_target_stops_at_the_named_control_in_front_of_the_label() {
+    let document = super::motion_tests::test_document(r#"
+        meta textInteractionOccluder = "cover"
+        ZStack(alignment: .topLeading) {
+            Text("[Select outside](route)").markdown().selectable().frame(width: 120, height: 32).id("label")
+            Rect().frame(width: 40, height: 32).id("cover")
+        }
+    "#);
+    let id = host::tests::hosted_document(&document, 1);
+    let frame = query(id, &[Input::Text("rect"), Input::Text("label"), Input::Bool(true)]).unwrap();
+    let origin = |at| f64::from_le_bytes(frame[at..at + 8].try_into().unwrap()) as i64;
+    let hit = |x| query(id, &[Input::Text("textTarget"), Input::Int(origin(0) + x), Input::Int(origin(8) + 10)]);
+    assert!(hit(20).is_none());
+    assert!(hit(60).is_some());
+    for kind in ["selectableTarget", "markupTarget"] {
+        let target = |x| query(id, &[Input::Text(kind), Input::Int(origin(0) + x), Input::Int(origin(8) + 10)]);
+        assert!(target(20).is_none());
+        assert_eq!(target(60), hit(60));
+    }
+    let cover = query(id, &[Input::Text("lentRow"), Input::Text("cover")]).unwrap();
+    let node = u32::from_le_bytes(cover[8..12].try_into().unwrap());
+    let pose = [i64::from(node), 0, 1, 0, 0, 0, 1, 0, 40, 0, 1].map(Input::Int);
+    let moved = |x| query(id, &[Input::Text("textTarget"), Input::Int(origin(0) + x), Input::Int(origin(8) + 10), Input::List(&pose)]);
+    assert!(moved(20).is_some());
+    assert!(moved(60).is_none());
+    assert!(hit(20).is_none());
+    assert!(hit(60).is_some());
+    assert!(crate::free(id));
 }
