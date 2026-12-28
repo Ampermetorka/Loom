@@ -16,7 +16,7 @@ extension Screen {
         if Self.rustTypist === self { RenderWindows.current.publish(RenderedField(session: .max - 1)) }
     }
 
-    func pressRustField(_ p: CGPoint, clicks: Int) -> Bool {
+    func pressRustField(_ p: CGPoint, clicks: Int, modifiers: UInt32) -> Bool {
         guard Self.rustKeys else { return false }
         let field = drawsRustPage && hostedPage != nil ? hit(p) { $0.kind == .textField && !$0.style.disabled }?.element : nil
         if let typist = Self.rustTypist, typist !== self || field == nil {
@@ -33,7 +33,7 @@ extension Screen {
         }
         guard find(runtime.root) else { return false }
         Self.rustTypingScreen = self
-        sendRust([[.int(16), .int(index), .double(Double(p.x)), .double(Double(p.y)), .int(clicks)]])
+        sendRust([[.int(16), .int(index), .double(Double(p.x)), .double(Double(p.y)), .int(clicks), .bool(modifiers & 1 != 0)]])
         return true
     }
 

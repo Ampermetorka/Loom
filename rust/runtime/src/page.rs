@@ -3,6 +3,7 @@ use crate::{
     binary::DecodeProfile,
     controls::{
         Point,
+        field_drag::FieldRoom,
         actions::{Actions, Tap},
         batch::{CapturedInstances, Change, Controls, TimedInput},
         drops::{DropContents, DropShield, DropTargets, accepts, lands},
@@ -13,6 +14,7 @@ use crate::{
     },
     display::{Display, Exits, FoundMark, Grid, Sign},
     document::decode,
+    identity::InstanceId,
     layout::{
         box_model::Size,
         flights::{Moment, Turn},
@@ -715,6 +717,7 @@ impl<'doc> Page<'doc> {
             self.display.drawing().and_then(|s| s.next(self.surface.now)),
             self.tips().and_then(|tips| tips.next_due()),
             self.layout.row_drag.as_ref().and_then(|drag| drag.due()),
+            self.interaction.as_ref().and_then(|i| i.typing.as_ref()?.drag.scrolls_at()),
         ]
         .into_iter()
         .flatten()
@@ -2429,6 +2432,30 @@ impl<'doc> Page<'doc> {
         self.session.instances().get(focus as usize).map(|node| node.identity)
     }
 
+    pub fn typing(&mut self) -> Option<&mut crate::controls::typing::Typing> {
+        self.interaction.as_mut()?.typing.as_mut()
+    }
+
+    pub fn press_field(&mut self, room: Option<FieldRoom>, before: Option<InstanceId>, is_held: bool, now: f64) {
+        let focused = self.focused_identity();
+        if let Some(typing) = self.typing().filter(|typing| Some(typing.identity) == focused) {
+            typing.drag.press(room.filter(|_| before == focused).map(|room| room.view), is_held, now);
+        }
+    }
+
+    pub fn drag_field(
+        &mut self,
+        point: Point,
+        now: f64,
+        room: fn(&PageLayout) -> Option<FieldRoom>,
+        spot: fn(&PageLayout, Point, bool) -> Option<usize>,
+    ) -> Option<usize> {
+        let identity = self.layout.focused_field()?.1.identity;
+        let typing = self.interaction.as_mut()?.typing.as_mut().filter(|typing| typing.identity == identity && typing.drag.is_held())?;
+        let point = typing.drag.pull(room(&self.layout), typing.editor.edit.multiline, point, now);
+        spot(&self.layout, point, false)
+    }
+
     pub fn type_into(
         &mut self,
         input: crate::controls::typing::Typed<'_>,
@@ -2482,6 +2509,7 @@ impl<'doc> Page<'doc> {
         if !outcome.handled {
             return Ok(outcome);
         }
+        self.layout.field_hold = Some((identity, typing.drag.hold()));
         let edit = typing.editor.edit.clone();
         let typed = edit.committed_text();
         if typed != text {
@@ -2508,7 +2536,7 @@ impl<'doc> Page<'doc> {
             .interaction
             .as_ref()
             .map(|state| state.controls.capture_instances(self.session.instances()));
-        let update = FieldUpdate { identity, edit: &edit, key_window: true };
+        let update = FieldUpdate { identity, edit: &edit, key_window: !surface.inactive };
         self.present_with_field(surface, host, false, Some(update), captured)?;
         Ok(outcome)
     }
@@ -2936,7 +2964,8 @@ impl<'doc> Page<'doc> {
                 None => state.controls.pointed(self.session.instances()),
             };
             self.layout.point(&self.session, pointed)?;
-            self.layout.focus_outline_at(&self.session, state.controls.focus, &mut state.view, surface.now, field, None)?;
+            let in_front = state.typing.as_ref().map(|_| !surface.inactive);
+            self.layout.focus_outline_at(&self.session, state.controls.focus, &mut state.view, surface.now, field, in_front)?;
             self.layout.follow_held_token(&self.session)?;
         }
         self.layout.follow_misspelled(&self.session)?;

@@ -1793,7 +1793,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if button == 0, !swiped { pressHostedPage() }
         wakeHostedPage()
         #if os(Linux) || os(Windows)
-        if button == 0, pressRustField(p, clicks: clicks) { return }
+        if button == 0, pressRustField(p, clicks: clicks, modifiers: modifiers) { return }
         #endif
         cancelTextDrag()
         if button == 0 { pressedLink = nil }

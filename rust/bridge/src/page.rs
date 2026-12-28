@@ -2515,6 +2515,9 @@ fn perform(
         Output::Advance => Exits::Hosted,
         Output::Host => Exits::Skipped,
     });
+    if let Some(point) = live.page.typing().and_then(|typing| typing.drag.take_scroll(surface.now)) {
+        interaction::select_to(live, point, surface);
+    }
     let snap = live
         .page
         .step(events, scrolls, surface, &mut live.metrics)
