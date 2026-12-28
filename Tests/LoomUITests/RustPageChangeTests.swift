@@ -227,18 +227,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testWheelFindsWhatThePageShowsUnderThePointerAfterAScroll() throws {
-        let (view, _) = try makeHostedView("""
-        state n = 0
-        ScrollView { VStack(spacing: 0) {
-            Rect().frame(height: 190)
-            ScrollView { VStack(spacing: 0) { for i in range(20) key i { Text("Inner \\(i)").frame(height: 30) } } }.frame(height: 120).fillWidth()
-            Rect().fillWidth().frame(height: 40).onSwipe { n += direction }
-            Segments(titles: ["One", "Two"], selected: 0).onChange { n += 1 }.fillWidth().frame(height: 40)
-            Rect().fillWidth().frame(height: 40).onScroll { n += 1 }
-            ZStack { Rect().fillWidth().fillHeight() }.fillWidth().frame(height: 40).swallowsScroll()
-            for i in range(40) key i { Text("Row \\(i)").frame(height: 40) }
-        } }.fillWidth().fillHeight()
-        """, state: [:], size: CGSize(width: 420, height: 500))
+        let (view, _) = try makeHostedView(Self.fixture("rust-wheel-targets"), state: [:], size: CGSize(width: 420, height: 500))
         let page = try XCTUnwrap(view.rustPage), outer = try XCTUnwrap(view.firstScroll())
         func shown(_ offset: CGFloat, _ found: (CGPoint) -> Bool) -> [CGFloat] {
             stride(from: 210, through: 490, by: 40).filter { found(CGPoint(x: 80, y: $0 - offset)) }
@@ -1001,8 +990,19 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
+        let before = LoomView.framesIgnoreOcclusion
+        LoomView.framesIgnoreOcclusion = true
+        defer { LoomView.framesIgnoreOcclusion = before }
         let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))
         XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertTrue(view.rustDeferredLayout)
+        let emitters = pieces(try XCTUnwrap(view.rustPage?.shownContent)).compactMap { $0 as? CAEmitterLayer }
+        XCTAssertEqual(emitters.count, 1)
+        let emitter = try XCTUnwrap(emitters.first), scroll = try XCTUnwrap(view.firstScroll())
+        XCTAssertEqual(emitter.speed, 1); XCTAssertEqual(emitter.emitterCells?.count, 1)
+        scrollAndFlush(view, scroll, to: 10); XCTAssertEqual(emitter.speed, 1)
+        scrollAndFlush(view, scroll, to: 50); XCTAssertEqual(emitter.speed, 0)
+        scrollAndFlush(view, scroll, to: 0); XCTAssertEqual(emitter.speed, 1)
+        view.isHidden = true; XCTAssertEqual(emitter.speed, 0); view.isHidden = false
         view.effectBudget = .plugin
         view.updateNow(); flush(view)
         XCTAssertFalse(view.rustDeferredLayout)

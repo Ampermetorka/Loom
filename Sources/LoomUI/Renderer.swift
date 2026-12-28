@@ -489,14 +489,14 @@ final class Renderer {
     }
     var mediaDust: NSHashTable<LoomMediaDustLayer>?
     private var hasMediaDust: Bool { (mediaDust?.count ?? 0) > 0 }
-    private(set) lazy var particleEmitters = NSHashTable<LoomEmitterLayer>.weakObjects()
+    var particleEmitters: NSHashTable<LoomEmitterLayer>?
     var dustFrozen = false {
         didSet {
             guard dustFrozen != oldValue else { return }
             for t in spoilerLayers.allObjects { t.dustFrozen = dustFrozen }
             for p in pieCharts.allObjects { p.particlesFrozen = dustFrozen }
             for d in mediaDust?.allObjects ?? [] { d.windowFrozen = dustFrozen }
-            for emitter in particleEmitters.allObjects { SpoilerDust.freeze(emitter, dustFrozen) }
+            for emitter in particleEmitters?.allObjects ?? [] { SpoilerDust.freeze(emitter, dustFrozen) }
         }
     }
 

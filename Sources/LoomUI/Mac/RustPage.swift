@@ -1180,6 +1180,16 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             return host(Element.hostedTarget(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind), layer)
         }
         if let cached { return cached }
+        if kind == .control, raw.first == NodeKind.particles.rawValue {
+            var leaf = reader
+            if let element = leaf.hostedLeaf(size: frame.size), !LoomParticles.usesSpriteKit(element) {
+                let layer = old?.layer as? LoomLayer ?? LoomLayer()
+                layer.bounds.size = frame.size
+                view.renderer.applyEmitter(layer, element, hosted: true)
+                drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: view.renderer.scale, elements: [element], renderer: view.renderer, layer: layer)
+                return layer
+            }
+        }
         if kind == .media {
             guard let element = reader.hostedLeaf(size: frame.size), element.kind == .media else { return nil }
             let native = view.rustDeferredLayout && view.hostsPageMedia && !element.style.image.hasPrefix("layer:")
@@ -2254,6 +2264,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             if deferred, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
             if isLive, hasUpperPlane { raisePlane() }
             else if deferred, view.raisedView != nil { view.syncRaisedView(animation: 0) }
+            if isLive { view.refreshParticlePlayback() }
             if deferred, view.runtime.dropTargets { view.syncDropShield() }
             if deferred, needsSwiftPins { view.wakeSwiftLayout() }
             if pinsChanged { pinsChanged = false; view.plugin(LoomRowPins.self)?.place() }

@@ -1334,8 +1334,14 @@ impl PageLayout {
         self.effects.get(&element)?.mask()
     }
 
+    fn hosts_emitter(&self, kind: Kind, emitter: &super::sparks::Emitter) -> bool {
+        self.native_loops && kind == Kind::Particles && self.limits == super::MotionLimits::TRUSTED && emitter.loops_image()
+    }
+
     pub fn draws_particles(&self, element: u32) -> bool {
-        self.effects.get(&element).is_some_and(|fx| fx.emitter().is_some() || fx.dust().is_some())
+        self.effects.get(&element).is_some_and(|fx| {
+            fx.dust().is_some() || fx.emitter().is_some_and(|emitter| !self.hosts_emitter(self.layout.tree.n(element).kind, emitter))
+        })
     }
 
     pub fn tinted_blur_panel(&self, element: u32, shell: Shell, scene: &Scene) -> Option<(Shell, Option<Step>, Rgba, Option<Rgba>)> {
@@ -2529,7 +2535,7 @@ impl Traversal<'_> {
             }
             if let Some(effects) = effects {
                 pen.into.guarded |= effects.guarded;
-                if let Some(emitter) = &effects.emitter() {
+                if let Some(emitter) = effects.emitter().filter(|emitter| !self.hosts_emitter(kind, emitter)) {
                     let now = scope.stage.map_or(0., |stage| stage.time);
                     let runs = scope.stage.is_some_and(|stage| stage.active);
                     let view = self.view(e);

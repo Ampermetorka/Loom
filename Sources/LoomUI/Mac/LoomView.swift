@@ -5311,6 +5311,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func applyPlaybackActive(_ active: Bool) {
         if active { content.resumeAnimations() } else { content.pauseAnimations() }
+        refreshParticlePlayback()
         frameClock?.refresh()
     }
 
