@@ -173,14 +173,10 @@ public extension LoomView {
     }
 
     @discardableResult
-    func releaseNative(id: String) -> LoomPlatformView? {
-        pageElement(id: id).flatMap { releaseNative(for: $0) }
-    }
+    func releaseNative(id: String) -> LoomPlatformView? { pageElement(id: id).flatMap(releaseNative(for:)) }
 
     @discardableResult
-    func releaseNativeControl(id: String) -> LoomNativeControl? {
-        pageElement(id: id).flatMap { releaseNativeControl(for: $0) }
-    }
+    func releaseNativeControl(id: String) -> LoomNativeControl? { pageElement(id: id).flatMap(releaseNativeControl(for:)) }
 
     func renderedImage(ofElement id: String, scale: CGFloat) -> (image: LoomPixelImage, frame: CGRect)? {
         prepareRenderedImage()

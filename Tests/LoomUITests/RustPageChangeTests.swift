@@ -1070,6 +1070,9 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testLivePageAnswersHitFrameAndStyleAfterADeferredChange() throws {
+        try comparePages(#"VStack { Rect().frame(width: 20, height: 10).hidden(true).id("hidden") }"#) { _, page in
+            XCTAssertNil(page.pageRect(id: "hidden", skipHidden: true))
+        }
         try comparePages(Self.fixture("rust-page-changing-width")) { reference, page in
             for wide in [false, true] {
                 try inTurn(reference, page) { view in
@@ -1079,6 +1082,7 @@ final class RustPageChangeTests: XCTestCase {
                 }
                 let frame = try XCTUnwrap(reference.frame(ofElement: "target"))
                 XCTAssertEqual(page.frame(ofElement: "target"), frame)
+                XCTAssertEqual(page.renderedImage(ofElement: "target", scale: 2)?.frame, frame)
                 XCTAssertEqual(page.visualStyle(ofElement: "target")?.opacity, reference.visualStyle(ofElement: "target")?.opacity)
                 for x in [frame.minX - 2, frame.midX, frame.maxX + 2] {
                     let point = CGPoint(x: x, y: frame.midY)
