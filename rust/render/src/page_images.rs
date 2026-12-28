@@ -1,7 +1,7 @@
 #[path = "scrubber.rs"]
 mod scrubber;
 use crate::{
-    geometry::Affine,
+    geometry::{Affine, Edges},
     list::{DisplayList, Error, MAX_COMMANDS, Picture, Revision},
     page_paint::{First, ImageRequest, PagePaint, visible_ops},
     placement::ImageDrawing,
@@ -403,6 +403,14 @@ impl PageImages {
                 return Ok(());
             }
             let before = kept.before(command);
+            if command != u32::MAX && layer.clip != layer.frame
+                && !Edges::frame(layer.clip).intersect(Edges::frame(layer.frame)).positive()
+                && layer_pose(snapshot.layout, layer) == Default::default()
+            {
+                if before.is_some() { self.fresh.push(command); }
+                self.instances.push((layer.instance, None));
+                return Ok(());
+            }
             if let Some(before) = before
                 && let Ok(at) = self.last_plain.binary_search_by_key(&before, |plain| plain.command)
                 && snapshot.layout.image_fade(layer.element).is_none()
