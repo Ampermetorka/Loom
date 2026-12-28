@@ -1464,7 +1464,8 @@ impl Painter<'_> {
         let result = self.posed(batch, range, canvas, look);
         if look.blur > 0. {
             super::exit_groups::preserve(&mut batch.sources[before..]);
-            super::exit_groups::end_blur(batch, (look.blur * canvas.t.magnitude()) as f32);
+            let transform = look.deep.map_or(canvas.t, |tilt| tilt.flat);
+            super::exit_groups::end_blur(batch, (look.blur * transform.magnitude()) as f32);
             self.blurs -= 1;
         }
         result

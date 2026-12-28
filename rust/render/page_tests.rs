@@ -2897,6 +2897,28 @@ fn a_view_leaves_inside_a_small_or_turned_container() {
 }
 
 #[test]
+fn a_tilted_group_blurs_at_its_projected_scale() {
+    let bytes = kept_page(concat!(
+        "4c4f4f4d060008000723333339396666072366663838303004617869730b70657273706563746976650576616c756501790a6261",
+        "636b67726f756e640103030405000000000004110003110005010a0003780b00035000110003110005020a00033c0b0003280002",
+        "00024d0003044e000800050603e80703500200010200030a0003f0010b0003b401110005070102030000070000",
+    ));
+    let _guard = media::tests::exclusive();
+    for (scale, expected) in [(1u32, [81, 229]), (2, [64, 206])] {
+        let mut capture = Capture::open(120., 90., scale as f32).unwrap();
+        let mut surface = PageSurface { viewport: Size { width: 120., height: 90. }, now: 1., ..Default::default() };
+        surface.grid.backing = scale as f64;
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut NativeHost::default()).unwrap();
+        let mut native = NativePage::default();
+        let snapshot = page.snapshot().unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        let picture = capture.render_checkpoint(&mut CaptureHistory::default(), scene.revision(), scene.frame()).unwrap().unwrap();
+        let red = |y: u32| picture.get_pixel(60 * scale, y * scale).0[0];
+        assert_eq!([red(32), red(36)], expected, "{scale}x");
+    }
+}
+
+#[test]
 fn the_layer_of_a_tilted_card_is_as_large_as_in_swift() {
     let hex = concat!(
         "4c4f4f4d06000800072330303030666607236666303030300a746f704c656164696e6704617869730b7065727370656374697665",
