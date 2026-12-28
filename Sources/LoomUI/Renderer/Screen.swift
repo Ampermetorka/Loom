@@ -235,6 +235,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
     #else
     var drawsRustPage: Bool { false }
+    var asksRust: Bool { false }
+    func leaveRust() {}
     func wakeHostedPage(byWheel: Bool = false) {}
     func glidesInRust(_ element: Element) -> Bool { false }
     public func wakeForReading() {}
@@ -424,6 +426,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var wantedFocus: (id: String?, selectAll: Bool)?
     var wantedShakes: [(id: String, whole: Bool, silent: Bool)] = []
     private weak var leaving: Field?
+    var leavesRust = false
     public var nested: [String: Screen] = [:]
     private var nestedBefore: [String: Screen] = [:]
     public private(set) var flights: Flights?
@@ -3408,6 +3411,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func blurAll() {
         var top = self
         while let next = top.parent { top = next }
+        top.leaveRust()
         top.blur()
     }
 
@@ -3886,10 +3890,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public var enclosing: Screen? { parent }
     public var viewport: CGSize { size }
     public var nestedScreens: [Screen] { Array(nested.values) }
-    public var holdsKeyboard: Bool { painter.field?.element != nil || painter.timeEntry?.element != nil || focused != nil || nested.values.contains(where: \.holdsKeyboard) }
+    public var holdsKeyboard: Bool { isRustTyping || painter.field?.element != nil || painter.timeEntry?.element != nil || focused != nil || nested.values.contains(where: \.holdsKeyboard) }
 
     public func unfocus() {
         wantedFocus = nil
+        leaveRust()
         focus(nil)
     }
 
@@ -3996,14 +4001,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func wantFocus(_ id: String, selectAll: Bool) {
-        leaving = nil
-        if runtime.hasPendingChanges || !focusField(id, selectAll: selectAll) { wantedFocus = (id, selectAll) }
+        (leaving, leavesRust) = (nil, false)
+        if !asksRust { wakeHostedPage() }
+        if runtime.hasPendingChanges || asksRust || !focusField(id, selectAll: selectAll) { wantedFocus = (id, selectAll) }
         loom_host_redraw()
     }
 
     public func endEditing() {
         wantedFocus = nil
-        leaving = painter.field
+        (leaving, leavesRust) = (painter.field, isRustTyping)
         loom_host_redraw()
     }
 

@@ -6,7 +6,7 @@ use loom_runtime::{
         input_keys::{System, code},
         field_drag::FieldRoom,
         key_entry::Action,
-        typing::{Keeper, Press, Report, Rows, Segmented, Typed},
+        typing::{Found, Keeper, Press, Report, Rows, Segmented, Typed},
         Point,
         actions::Tap,
         batch::{Change, Input as Control, Pinch, TimedInput},
@@ -98,6 +98,12 @@ fn typed(v: Input<'_>) -> Option<Typed<'_>> {
         }
         &[Input::Int(18), start, end] => Typed::Select([integer(start)?, integer(end)?]),
         &[Input::Int(15)] => Typed::Unmark,
+        &[Input::Int(16), Input::Text(name), Input::Int(found)] => Typed::Find(name, match found {
+            0 => Found::Caret,
+            1 => Found::All,
+            2 => Found::EmptyCell,
+            _ => return None,
+        }),
         &[Input::Int(16), place] => Typed::Focus(integer(place), None),
         &[Input::Int(16), place, x, y, Input::Int(clicks), Input::Bool(extends)] => {
             Typed::Focus(integer(place), Some(Press { point: point(x, y)?, clicks, extends }))
@@ -398,7 +404,8 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
 fn sign(v: Input<'_>) -> Option<(&str, Sign)> {
     Some(match list(v)? {
         &[Input::Int(0), Input::Text(name), start] => (name, Sign::Pulse { start: scalar(start)? }),
-        &[Input::Int(1), Input::Text(name), Input::Bool(whole)] => (name, Sign::Shake { whole }),
+        &[Input::Int(1), Input::Text(name), Input::Bool(whole)] => (name, Sign::Shake { whole, start: None }),
+        &[Input::Int(1), Input::Text(name), Input::Bool(whole), start] => (name, Sign::Shake { whole, start: Some(scalar(start)?) }),
         &[Input::Int(2), Input::Text(name), start] => (name, Sign::Light { start: scalar(start)? }),
         &[Input::Int(3), Input::Text(name)] => (name, Sign::Dark),
         _ => return None,
@@ -1899,6 +1906,52 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         };
         assert_eq!(send(&way), 58.);
         assert_eq!(send(&way), 58.);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn the_app_finds_an_input_by_the_name_of_a_view_around_it() {
+        let id = open(
+            "state last = \"abc\"
+            state one = \"1\"
+            state two = \"12\"
+            VStack(spacing: 0) {
+                TextField(\"Off\").id(\"off\").disabled(true).frame(width: 200, height: 30)
+                HStack { TextField(\"First\").frame(width: 200, height: 30) }.id(\"row\")
+                TextField(\"Last\", text: $last).id(\"last\").frame(width: 200, height: 30)
+                TimePicker(time: [\"hours\": 9, \"minutes\": 5]).id(\"time\").frame(width: 200, height: 30)
+                CodeField(count: 3, code: $one).id(\"code\").frame(width: 200, height: 40)
+                CodeField(count: 2, code: $two).id(\"full\").frame(width: 200, height: 40)
+            }",
+        );
+        let focused = || find::<PageHandle>(id).unwrap().lock().unwrap().as_mut().unwrap().page.focused_identity();
+        let find_input = |name, found| {
+            let handled = asked(id, &[Input::Int(16), Input::Text(name), Input::Int(found)])[4] & 1 != 0;
+            (handled, focused())
+        };
+        let selected = || {
+            let live = find::<PageHandle>(id).unwrap();
+            let mut live = live.lock().unwrap();
+            live.as_mut().unwrap().page.field_edit().map(|edit| (edit.text().to_owned(), edit.selected().to_owned()))
+        };
+        assert_eq!(find_input("off", 0), (false, None));
+        assert_eq!(find_input("gone", 1), (false, None));
+        let (is_found, first) = find_input("", 0);
+        assert!(is_found && first.is_some());
+        assert_eq!(find_input("row", 0), (true, first));
+        assert_eq!(find_input("gone", 0), (false, first));
+        let last = find_input("last", 0).1;
+        assert!(last != first && last.is_some());
+        assert_eq!(selected(), Some(("abc".to_owned(), String::new())));
+        assert_eq!(find_input("last", 1), (true, last));
+        assert_eq!(selected(), Some(("abc".to_owned(), "abc".to_owned())));
+        let time = find_input("time", 1).1;
+        assert!(time != last && time.is_some());
+        assert_eq!(find_input("full", 2), (false, time));
+        assert_eq!(find_input("last", 2), (false, time));
+        assert!(find_input("code", 2).0);
+        let data = asked(id, &[Input::Int(17)]);
+        assert_eq!((data.len(), data[44]), (48, 1));
         assert!(crate::free(id));
     }
 

@@ -579,6 +579,7 @@ extension Screen {
         guard held.uncover(type.spoilers) else { return refuse(held.reason ?? "uncovered text") }
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }
         guard held.mark(painter.selection, painter.selectionInk(of:)) else { return refuse(held.reason ?? "marked text") }
+        if wantedFocus != nil, hasKeyboard(), !(Self.rustKeys && held.takesKeys) { return "keyboard focus" }
         return nil
     }
 

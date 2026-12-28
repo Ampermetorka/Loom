@@ -684,6 +684,61 @@ final class RustHostedPageTests: XCTestCase {
         try compareSteps(source, size, acts, until: [2, 17, 18, 25, acts.count])
     }
 
+    func testTheAppMovesTheCursorAndShakesAsInSwift() throws {
+        hold(Screen.rustKeys, true) { Screen.rustKeys = $0 }
+        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
+        hold(Screen.beep, Screen.beep) { Screen.beep = $0 }
+        let source = """
+        state name = "abc"
+        state note = ""
+        state code = "1"
+        state open = false
+        VStack(spacing: 0, alignment: .leading) {
+            TextField("Off").disabled(true).frame(width: 120, height: 30).id("off")
+            HStack { TextField("Name", text: $name).frame(width: 120, height: 30) }.id("row")
+            if open { TextField("Note", text: $note).frame(width: 120, height: 30).id("note") }
+            CodeField(count: 3, code: $code).frame(width: 220, height: 50).id("code")
+            Text("Title").id("title")
+        }
+        """
+        let size = CGSize(width: 240, height: 180)
+        let type: (String) -> Act = { text in { $0.edit(0, session: 0, range: nil, text: text, selected: nil) } }
+        let want: (String, Bool) -> Act = { id, all in { $0.wantFocus(id, selectAll: all) } }
+        let shake: (String, Bool, Bool) -> Act = { id, whole, silent in { $0.wantShake(id, whole: whole, silent: silent) } }
+        let open: Act = { screen in screen.change(0) { $0.set("open", .bool(true)) }; screen.wantFocus("note", selectAll: false) }
+        let acts: [(String, Act)] = [
+            ("first field", { $0.wantFirstField() }), ("typed", type("d")), ("missing", want("gone", false)), ("still typed", type("e")), ("all", want("row", true)), ("over all", type("f")),
+            ("shaken field", shake("row", false, false)), ("over the shaken", type("g")), ("quiet shake", shake("row", false, true)), ("after it", type("h")), ("end", { $0.endEditing() }), ("nowhere", type("i")),
+            ("opens", open), ("into the new", type("j")), ("whole", shake("title", true, false)), ("off", want("off", false)), ("the new still", type("k")), ("empty cell", shake("code", false, true)), ("digit", type("5")),
+            ("shaken code", shake("code", false, false)), ("last digit", type("6")), ("full code", shake("code", false, true)), ("unfocus", { $0.unfocus() }), ("nothing", type("7")), ("unknown", shake("gone", false, false)), ("again", want("note", false)), ("the end", type("l")),
+        ]
+        func play(rust: Bool, until end: Int) throws -> ([String], Data) {
+            RustHostedPage.isOn = rust
+            let window = TestRenderWindow(), screen = try self.open(source, size)
+            var log: [String] = [], beeps = 0, now = 0.0
+            window.screen = screen
+            screen.clock.uptime = { 0 }
+            Screen.beep = { beeps += 1 }
+            let picture = try captureData(size, frame: { scale in window.perform { screen.frame(size, scale: scale, time: now) } }, step: { step in
+                XCTAssertEqual(screen.drawsRustPage, rust, "\(step)")
+                guard step < end * 2 else { return false }
+                now += 0.05
+                if step % 2 == 0 {
+                    window.perform { acts[step / 2].1(screen) }
+                } else {
+                    log.append("\(acts[step / 2].0): \(["name", "note", "code"].map { screen.runtime.value(of: $0)?.text ?? "" }) \(screen.editing) \(beeps)")
+                }
+                return true
+            })
+            return (log, picture)
+        }
+        for end in [1, 5, 7, 9, 11, 13, 15, 18, 20, 23, acts.count] {
+            let swift = try play(rust: false, until: end), rust = try play(rust: true, until: end)
+            for (swift, rust) in zip(swift.0, rust.0) { XCTAssertEqual(swift, rust) }
+            XCTAssertEqual(swift.1, rust.1, "the picture after \(acts[end - 1].0)")
+        }
+    }
+
     func testACodeFieldTakesDigitsKeysAndPastesAsInSwift() throws {
         hold(Screen.beep, Screen.beep) { Screen.beep = $0 }
         let source = """

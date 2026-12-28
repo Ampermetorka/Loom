@@ -2894,6 +2894,9 @@ impl<'doc> Page<'doc> {
             .as_mut()
             .ok_or(Error::PageFault)?
             .typing_system = Some(system);
+        if let Typed::Find(name, found) = input {
+            return self.find_input(name, found, rules, rows, system, surface, host);
+        }
         let (mut committed, mut takes_press, mut part, mut cell) = (None, None, None, None);
         let was = self.focus();
         if let Typed::Focus(place, press) = input {
@@ -3581,6 +3584,7 @@ pub(crate) mod row_drag;
 
 mod code_input;
 mod entry_input;
+mod find_input;
 mod time_input;
 
 #[cfg(test)]

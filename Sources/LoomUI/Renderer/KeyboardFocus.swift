@@ -20,7 +20,8 @@ extension Screen {
 
     public func wantFirstField() {
         guard wantedFocus == nil, !holdsKeyboard else { return }
-        if runtime.hasPendingChanges || !focusFirstField() { wantedFocus = (nil, false) }
+        if !asksRust { wakeHostedPage() }
+        if runtime.hasPendingChanges || asksRust || !focusFirstField() { wantedFocus = (nil, false) }
         loom_host_redraw()
     }
 

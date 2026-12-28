@@ -15,6 +15,7 @@ extension Screen {
 
     #if os(Linux) || os(Windows)
     func finishRustPage(at time: Double) {
+        answerRustWishes()
         publishRustField()
         if parent == nil { (GlassHost.size, GlassHost.scale) = (size, scale) }
         sound?.didRender()
@@ -66,7 +67,7 @@ extension Screen {
         return node
     }
 
-    private func element(_ node: Int32, _ name: UInt32) -> Element? {
+    func element(_ node: Int32, _ name: UInt32) -> Element? {
         var left = name & 4095
         func find(_ e: Element, _ outer: UInt32) -> Element? {
             let row = outer != 0 ? outer : e.parent?.kind == .forEach ? UInt32(truncatingIfNeeded: (e.locals.last?.asInt ?? -1) + 1) : 0

@@ -237,6 +237,13 @@ pub struct Press {
     pub extends: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Found {
+    Caret,
+    All,
+    EmptyCell,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Typed<'a> {
     Key {
@@ -259,6 +266,7 @@ pub enum Typed<'a> {
     Select([usize; 2]),
     Unmark,
     Focus(Option<usize>, Option<Press>),
+    Find(&'a str, Found),
     Drag(Press),
     Caret { offset: usize, clicks: i64 },
     Reach(usize),
@@ -448,7 +456,7 @@ impl Typing {
             }
         }
         let keeps_view = match input {
-            Typed::Focus(..) | Typed::Drag(_) | Typed::Caret { .. } | Typed::Reach(_) => true,
+            Typed::Focus(..) | Typed::Find(..) | Typed::Drag(_) | Typed::Caret { .. } | Typed::Reach(_) => true,
             Typed::Key { code, letter, flags } => matches!(editor_command(system, code, letter, flags), None | Some("copy:")),
             Typed::Text(_) | Typed::Paste(_) | Typed::Marked { .. } | Typed::Replace { .. } | Typed::Select(_) | Typed::Unmark | Typed::Drop { .. } => false,
         };
@@ -492,7 +500,7 @@ impl Typing {
                 self.editing.reset_selection();
             }
             Typed::Unmark => self.editor.edit.unmark(rules)?,
-            Typed::Focus(..) => {
+            Typed::Focus(..) | Typed::Find(..) => {
                 self.drag.release();
                 self.editor.edit.unmark(rules)?;
             }
