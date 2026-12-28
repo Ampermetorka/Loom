@@ -1457,7 +1457,21 @@ pub(crate) fn wheel_target(id: u64, x: f64, y: f64, swipe: Option<bool>, slide: 
     let index = match swipe {
         Some(row) => page.swipe_target(point, row, slide.scroll()),
         None => page.wheel_handler(point, slide.scroll()),
-    }.ok()?? as usize;
+    }.ok()??;
+    element_name(page, index)
+}
+
+pub(crate) fn pinch_handler(id: u64, x: f64, y: f64, rotate: bool, slide: Slide) -> Option<u64> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let page = &mut guard.as_mut()?.page;
+    let kind = if rotate { loom_runtime::controls::batch::Pinch::Rotate } else { loom_runtime::controls::batch::Pinch::Magnify };
+    let index = page.pinch_handler(kind, loom_runtime::controls::Point { x, y }, slide.scroll()).ok()??;
+    element_name(page, index)
+}
+
+fn element_name(page: &loom_runtime::page::Page<'_>, index: u32) -> Option<u64> {
+    let index = index as usize;
     let instances = page.snapshot().ok()?.session.instances();
     let node = instances.get(index)?.node.0;
     Some((u64::from(node) << 32) | u64::from(crate::mac_display::name(instances, index)))
@@ -3012,6 +3026,39 @@ mod measurement_tests {
 
 #[cfg(test)]
 mod history_tests;
+
+#[test]
+fn a_pinch_and_a_turn_find_the_row_of_a_long_list() {
+    let id = motion_tests::test_page(r##"state n = 0
+ScrollView { List(spacing: 0) {
+    for i in range(400) key i { HStack(spacing: 0) {
+        Rect().frame(width: 60, height: 40).onMagnify { n += 1 }
+        Rect().frame(width: 60, height: 40).onRotate { n += 1 }
+        Rect().frame(width: 60, height: 40).onMagnify { n += 1 }.disabled(true)
+        ZStack {
+            Rect().frame(width: 60, height: 40).onMagnify { n += 1 }.yieldsToControls(true)
+            Rect().frame(width: 20, height: 20).onTap { n += 1 }
+        }
+    } }.rowHeight(40)
+} }.fillWidth().fillHeight()"##);
+    let found = |x, y, rotate| pinch_handler(id, 90. + x, y, rotate, Slide::default());
+    let first = found(30., 20., false).unwrap();
+    assert_eq!(found(30., 20., true), None);
+    assert_ne!(found(90., 20., true), Some(first));
+    assert!(found(90., 20., true).is_some());
+    assert_eq!(found(90., 20., false), None);
+    assert_eq!(found(150., 20., false), None);
+    assert!(found(185., 5., false).is_some());
+    assert_eq!(found(210., 20., false), None);
+    let next = found(30., 60., false).unwrap();
+    assert_eq!(next >> 32, first >> 32);
+    assert_ne!(next, first);
+    assert_eq!(swipe_target(id, 120., 20., false, Slide::default()), None);
+    assert!(crate::free(id));
+    let plain = motion_tests::test_page("Rect().frame(width: 60, height: 40)");
+    assert_eq!(pinch_handler(plain, 30., 20., false, Slide::default()), None);
+    assert!(crate::free(plain));
+}
 
 #[test]
 fn disabled_scroll_handlers_do_not_claim_the_gesture() {

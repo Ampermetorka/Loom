@@ -108,6 +108,7 @@ pub(crate) struct DocumentFacts {
     pub(crate) has_reveal: bool,
     pub(crate) has_swipe: bool,
     pub(crate) has_wheel_handler: bool,
+    pub(crate) has_pinch: bool,
     pub(crate) has_swallows_scroll: bool,
     pub(crate) has_segments: bool,
     pub(crate) has_sinking_exits: bool,
@@ -176,6 +177,7 @@ impl Document<'_> {
             let mut has_reveal = false;
             let mut has_swipe = false;
             let mut has_wheel_handler = false;
+            let mut has_pinch = false;
             let mut has_swallows_scroll = false;
             for p in &self.tree.properties {
                 match p.key {
@@ -185,6 +187,7 @@ impl Document<'_> {
                     138 => has_reveal = true,
                     157 => has_swipe = true,
                     228 | 229 => doc_has_targets = true,
+                    232 | 233 => has_pinch = true,
                     235 => has_wheel_handler = true,
                     243 => has_swallows_scroll = true,
                     _ => {}
@@ -228,6 +231,7 @@ impl Document<'_> {
                 has_reveal,
                 has_swipe,
                 has_wheel_handler,
+                has_pinch,
                 has_swallows_scroll,
                 has_segments,
                 has_sinking_exits: self.constants.any_string(|string| string.contains("+below")),

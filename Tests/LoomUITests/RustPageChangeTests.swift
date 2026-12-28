@@ -266,8 +266,8 @@ final class RustPageChangeTests: XCTestCase {
         for offset in [CGFloat(0), 80, 120, 0] {
             scrollAndFlush(view, outer, to: offset)
             XCTAssertEqual(shown(offset) { page.wheelHit($0, horizontal: false, bouncing: false) === inner }, [210, 250, 290], "scroll view, \(offset)")
-            XCTAssertEqual(shown(offset) { page.wheelTarget(at: $0, swipeRow: false) != nil }, [330], "swipe, \(offset)")
-            XCTAssertEqual(shown(offset) { page.segments(at: $0) != nil }, [370], "segments, \(offset)"); XCTAssertEqual(shown(offset) { page.wheelTarget(at: $0) != nil }, [410], "handler, \(offset)")
+            XCTAssertEqual(shown(offset) { page.target(of: .swipe, at: $0) != nil }, [330], "swipe, \(offset)")
+            XCTAssertEqual(shown(offset) { page.segments(at: $0) != nil }, [370], "segments, \(offset)"); XCTAssertEqual(shown(offset) { page.target(of: .scroll, at: $0) != nil }, [410], "handler, \(offset)")
             XCTAssertEqual(shown(offset) { page.blocksWheel($0, paging: false) }, [450], "swallowed, \(offset)")
         }
         XCTAssertTrue(view.rustDeferredLayout)

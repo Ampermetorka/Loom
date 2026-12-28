@@ -1739,6 +1739,14 @@ impl Controls {
                     .is_some())
     }
 
+    pub(crate) fn pinch_handler(&mut self, scene: &Scene<'_>, kind: Pinch, point: Point) -> Option<u32> {
+        self.hit(scene, point, |_, t| {
+            kind.action(t).is_some() && !t.control.disabled
+        })
+        .filter(|h| !self.yields(scene, h.instance, point, false))
+        .map(|h| h.instance)
+    }
+
     fn pinch(&mut self, scene: &Scene<'_>, kind: Pinch, point: Point, phase: Phase, amount: f64) {
         if !self.pinches.iter().any(|p| p.resolved)
             && !scene
@@ -1754,13 +1762,7 @@ impl Controls {
         if phase == Phase::Began || phase == Phase::None && !self.pinches[index].resolved {
             let instance = self
                 .active_pointer(scene, |t| kind.action(t).is_some())
-                .or_else(|| {
-                    self.hit(scene, point, |_, t| {
-                        kind.action(t).is_some() && !t.control.disabled
-                    })
-                    .filter(|h| !self.yields(scene, h.instance, point, false))
-                    .map(|h| h.instance)
-                });
+                .or_else(|| self.pinch_handler(scene, kind, point));
             self.pinches[index] = PinchTarget {
                 resolved: true,
                 instance,

@@ -4049,7 +4049,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 if !paging.gesture.isPaging, topmostHit(at: p, hasGuard: { $0.style.swallowsScroll }) { return }
             }
         }
-        if runtime.scrollHandlers, gestureScroll(event, at: p) { return }
+        if gestureScroll(event, at: p) { return }
         if handleRevealScrollWheel(event, at: p) {
             if event.phase == .mayBegin, shouldScroll?(event) ?? true { _ = layerScrollMotion.wheel(event, at: p, scrolling: nil) }
             return
@@ -4092,11 +4092,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         super.scrollWheel(with: event)
     }
 
+    func swipeTarget(at p: CGPoint) -> Element? {
+        if let inputPage { return inputPage.target(of: .swipe, at: p) }
+        return hit(runtime.root, p, LoomViewSwipe.takes)?.0
+    }
+
     func swipeScrollWheel(_ event: LoomInputEvent, at p: CGPoint) -> Bool {
-        let result = viewSwipe.wheel(phase: event.eventPhase, dx: event.scrollingDeltaX, dy: event.scrollingDeltaY) {
-            if loomRustControls, let page = rustPage, page.isLive { return page.wheelTarget(at: p, swipeRow: false) }
-            return hit(runtime.root, p, LoomViewSwipe.takes)?.0
-        }
+        let result = viewSwipe.wheel(phase: event.eventPhase, dx: event.scrollingDeltaX, dy: event.scrollingDeltaY) { swipeTarget(at: p) }
         if let (e, action, direction) = result.fired { runtime.perform(action: action, on: e, arguments: [.int(direction)]) }
         return result.consumed
     }

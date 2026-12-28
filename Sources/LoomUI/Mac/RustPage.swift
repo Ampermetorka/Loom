@@ -249,7 +249,9 @@ final class LoomRustSession: LoomPageSession {
     }
     static func common(_ old: [Value], _ new: [Value]) -> (head: Int, tail: Int) {
         let most = min(old.count, new.count), head = (0 ..< most).first { old[$0] != new[$0] } ?? most
-        return (head, (0 ..< most - head).first { old[old.count - 1 - $0] != new[new.count - 1 - $0] } ?? most - head)
+        let rest = most - head, oldEnd = old.count - 1, newEnd = new.count - 1
+        let tail = (0 ..< rest).first { old[oldEnd - $0] != new[newEnd - $0] }
+        return (head, tail ?? rest)
     }
     private func set(_ slot: Int, _ rows: [Value]) -> [Int] {
         var changed: [Int] = []
@@ -366,7 +368,7 @@ private final class ArrivingPicture {
     deinit { cancel() }
 }
 
-final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
+final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     #if LOOM_NO_SWIFT_ENGINE
     static var isOn = true
     #else
@@ -1466,10 +1468,27 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return step != 0
     }
     private var lentRows: [UInt64: Element] = [:], heldRows = Set<UInt64>(), foundRows: [UInt64] = []
-    func swipeRow(at p: CGPoint) -> Element? {
+    func target(of input: LoomPageInput, at p: CGPoint) -> Element? {
         guard let page else { return nil }
-        let point = view.projectedPoint(fromView: p), target = loom_swipe_target(page.id, point.x, point.y, true, slide)
-        return target == .max ? nil : lendRow([.int(Int(target >> 32)), .int(Int(UInt32(truncatingIfNeeded: target)))])
+        let point = view.projectedPoint(fromView: p)
+        let target = switch input {
+        case .scroll: loom_wheel_handler(page.id, point.x, point.y, slide)
+        case .swipe, .reveal: loom_swipe_target(page.id, point.x, point.y, input == .reveal, slide)
+        case .magnify, .rotate: loom_pinch_handler(page.id, point.x, point.y, input == .rotate, slide)
+        }
+        guard target != .max else { return nil }
+        if input != .reveal, let own = namedElement(target) { return own }
+        return lendRow([.int(Int(target >> 32)), .int(Int(UInt32(truncatingIfNeeded: target)))])
+    }
+    func lends(_ e: Element) -> Bool {
+        guard isLive, let identity = lentRows.first(where: { $0.value === e })?.key else { return false }
+        return lendRow([.int(Int(truncatingIfNeeded: identity))]) === e
+    }
+    func builtElement(_ identity: UInt64) -> Element? {
+        view.prepareInput()
+        guard var reply = answer([.string("lentRow"), .int(Int(truncatingIfNeeded: identity))], geometry: true, allowsPending: true, awake: true),
+              reply.integer(8) == identity, let node = reply.integer(4), let ordinal = reply.integer(4) else { return nil }
+        return namedElement(node << 32 | ordinal)
     }
     func lendRow(_ name: [Value]) -> Element? {
         guard var reply = answer([.string("lentRow")] + name, geometry: true, allowsPending: true, awake: true), let identity = reply.integer(8),
@@ -1500,13 +1519,6 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         for (identity, element) in lentRows where element === row && heldRows.remove(identity) != nil {
             display.hold(row: identity, isHeld: false)
         }
-    }
-    func wheelTarget(at p: CGPoint, swipeRow: Bool? = nil) -> Element? {
-        guard let page else { return nil }
-        let point = view.projectedPoint(fromView: p)
-        let target = swipeRow.map { loom_swipe_target(page.id, point.x, point.y, $0, slide) } ?? loom_wheel_handler(page.id, point.x, point.y, slide)
-        guard target != .max else { return nil }
-        return namedElement(target) ?? (swipeRow == nil ? nil : lendRow([.int(Int(target >> 32)), .int(Int(UInt32(truncatingIfNeeded: target)))]))
     }
     private func namedElement(_ target: UInt64) -> Element? {
         guard target != .max else { return nil }

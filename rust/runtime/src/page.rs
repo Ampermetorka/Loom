@@ -5,7 +5,7 @@ use crate::{
         Point,
         field_drag::FieldRoom,
         actions::{Actions, Tap},
-        batch::{CapturedInstances, Change, Controls, TimedInput},
+        batch::{CapturedInstances, Change, Controls, Pinch, TimedInput},
         drops::{DropContents, DropShield, DropTargets, accepts, lands},
         edit_menu::{Correction, EditMenu, EditMenus, EditOffer, ShownEditMenu},
         hover::{CursorName, cursor_kind},
@@ -1413,6 +1413,13 @@ impl<'doc> Page<'doc> {
             return Ok(None);
         }
         self.after_slide(slide, |controls, scene, _| controls.wheel_handler(scene, point))
+    }
+
+    pub fn pinch_handler(&mut self, kind: Pinch, point: Point, slide: Option<Scroll>) -> Result<Option<u32>> {
+        if !self.session.document().facts().has_pinch {
+            return Ok(None);
+        }
+        self.after_slide(slide, |controls, scene, _| controls.pinch_handler(scene, kind, point))
     }
 
     pub fn wheel_blocked(&mut self, point: Point, paging: bool, slide: Option<Scroll>) -> Result<bool> {

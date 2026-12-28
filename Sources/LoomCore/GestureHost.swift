@@ -48,7 +48,15 @@ package struct LoomGestureState {
     }
 }
 
+package enum LoomPageInput { case scroll, swipe, reveal, magnify, rotate }
+
+package protocol LoomInputPage: AnyObject {
+    func target(of input: LoomPageInput, at p: CGPoint) -> Element?
+    func lends(_ e: Element) -> Bool
+}
+
 package protocol LoomGestureHost: AnyObject {
+    var inputPage: LoomInputPage? { get }
     var runtime: LoomRuntime { get }
     var gestures: LoomGestureState { get set }
     var dragThreshold: CGFloat { get }
@@ -72,6 +80,9 @@ package protocol LoomGestureHost: AnyObject {
 }
 
 package extension LoomGestureHost {
+    var inputPage: LoomInputPage? { nil }
+    var hearsScrolls: Bool { runtime.scrollHandlers || inputPage != nil }
+    var hearsPinches: Bool { runtime.pinchHandlers || inputPage != nil }
     var heldModifiers: LoomModifierFlags { [] }
     var isInWindow: Bool { false }
     var usesDirectInput: Bool { false }
