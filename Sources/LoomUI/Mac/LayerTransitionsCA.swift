@@ -295,10 +295,7 @@ final class LoomRippleLayer: CALayer {
     override func action(forKey event: String) -> CAAction? { nil }
 
     static func radius(from point: CGPoint, in bounds: CGRect) -> CGFloat {
-        LoomRippleGeometry.radius(
-            from: LoomPoint(point),
-            in: LoomRect(bounds)
-        )
+        LoomRippleGeometry.radius(from: LoomPoint(point), in: LoomRect(bounds))
     }
 
     static func grow(in host: CALayer, at point: CGPoint, color: CGColor) -> LoomRippleLayer? {
@@ -339,7 +336,8 @@ extension LoomView {
     func beginRipple(_ e: Element, at p: CGPoint) {
         endRipple()
         guard let ref = LoomPressFeedback.rippleColor(of: e, defaultFeedback: e.defaultFeedback),
-              let color = renderer.theme.colorOrNil(ref), let host = rustPage?.rippleHost(of: e) ?? e.renderObject as? CALayer else { return }
+              let color = appliedTheme.colorOrNil(ref),
+              let host = rustPage?.isLive == true ? rustPage?.rippleHost(of: e) : layer(of: e) else { return }
         activeRipple = LoomRippleLayer.grow(in: host, at: host.convert(p, from: content), color: color)
         if let ripple = activeRipple, ripple.cornerRadius == 0, e.style.pathData.isEmpty, let radii = LoomCornerRadii(e.style.corners, fallback: e.style.cornerRadius) {
             let mask = CAShapeLayer()
