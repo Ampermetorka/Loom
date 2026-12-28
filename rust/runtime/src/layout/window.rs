@@ -967,6 +967,7 @@ impl PageLayout {
                         .map(|asked| Event::RowsWith(asked.id, asked.range.clone(), &asked.retained))
                         .collect();
                     session.step(&windows)?;
+                    self.row_generation = self.row_generation.wrapping_add(1);
                     self.note(session);
                     Ok(())
                 })();

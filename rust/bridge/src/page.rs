@@ -46,6 +46,7 @@ use std::{collections::HashMap, sync::Mutex};
 
 #[derive(Default)]
 struct ScrollPlaces {
+    row_generation: u64,
     revision: u64,
     range: std::ops::Range<u32>,
 }
@@ -1840,6 +1841,8 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
             }
         }
         w.0[0] |= u8::from(is_busy) << 1 | u8::from(snapshot.layout.is_moving()) << 2 | u8::from(snapshot.layout.has_swiped_rows()) << 3;
+        w.0[0] |= u8::from(live.scrolls.row_generation != snapshot.layout.row_generation) << 4;
+        live.scrolls.row_generation = snapshot.layout.row_generation;
         live.scrolls.revision = revision;
         live.scrolls.range = range;
         Some(w.0)

@@ -34,6 +34,7 @@ final class RustHostedPage {
     private weak var runtime: LoomRuntime?
     private(set) var takesKeys = false, reason: String?, isMoving = false, deadline = Double.infinity
     private(set) var scrolls: [LoomRustScroll] = [], surface: Surface?
+    private var rowsChanged = false
     private var isAwake = true, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
     private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
     var holdsLists: Bool { !isAwake && !scrolls.isEmpty }
@@ -224,6 +225,21 @@ final class RustHostedPage {
     func wake(_ layout: () -> Void) {
         wakeLists(layout)
         takeSwipes()
+    }
+
+    fileprivate func followRows(_ session: LoomLayoutSession, in size: CGSize) -> Bool {
+        guard holdsLists, surface?.size == size, let runtime, !runtime.awaitsFlush,
+              !runtime.hasBusy, !runtime.hasGeometryBindings, !runtime.document.uses(.onChangeOf),
+              runtime.lazyForEaches.count == 1, let list = runtime.lazyForEaches.first else { return false }
+        guard rowsChanged else { return true }
+        let previous = list.children.compactMap { $0.locals.last }
+        guard var changes = observe([.string("rowChanges"), .int(Int(list.node)), .int(list.rowCount), .list(previous)]),
+              let leaving = changes.counts(), let arriving = changes.counts() else { return false }
+        for index in leaving { runtime.unrealize(list, row: index) }
+        for index in arriving where runtime.realize(list, row: index) == nil { return false }
+        rowsChanged = false
+        _ = session.runAppearanceHandlers()
+        return true
     }
 
     func wakeLists(_ layout: () -> Void) {
@@ -432,6 +448,7 @@ final class RustHostedPage {
     func readMotion(turnedAt time: Double? = nil) -> Bool {
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.read(motion: bytes) else { return false }
         if let time, let list = zip(scrolls, motion.scrolls).first(where: { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }) { turned = (list.0.instance, time) }
+        rowsChanged = rowsChanged || motion.flags & 16 != 0
         (isMoving, isSwiping, deadline, scrolls) = (motion.flags & 1 != 0, motion.flags & 8 != 0, motion.deadline, motion.scrolls)
         return true
     }
@@ -462,6 +479,7 @@ extension Screen {
         let held = hostedPage ?? RustHostedPage(clock, painter.swipes)
         if runtime.hasGeometryBindings, session.awaitsRows { session.buildMoreRows() }
         let hear = {
+            if held.followRows(self.session, in: size) { return }
             if held.holdsLists { held.wakeLists { self.relayout() } }
             self.runHandlers(in: size, at: time)
         }

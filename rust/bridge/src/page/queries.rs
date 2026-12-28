@@ -167,6 +167,31 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             super::swipes::write(&mut w, page.snapshot().ok()?.session, rows, held, calls)?;
         }
         [Input::Text("keys")] => super::swipes::write_keys(&mut w, std::mem::take(&mut live.key_calls))?,
+        [Input::Text("rowChanges"), Input::Int(node), Input::Int(count), previous] => {
+            let session = page.snapshot().ok()?.session;
+            let node = u32::try_from(node).ok()?;
+            let mut lists = session.instances().iter().filter(|item| item.node.0 == node && session.lazy_rows(item.identity).is_some());
+            let id = lists.next()?.identity;
+            let (total, next) = session.lazy_rows(id)?;
+            if lists.next().is_some() || u32::try_from(count).ok()? != total {
+                return None;
+            }
+            let retained = session.retained_rows(id)?;
+            let previous = super::list(previous)?;
+            let mut old = previous.iter().copied().map(integer::<u32>).collect::<Option<Vec<_>>>()?;
+            old.sort_unstable();
+            let leaving: Vec<_> = old.iter().copied().filter(|i| !next.contains(i) && retained.binary_search(i).is_err()).collect();
+            let mut arriving: Vec<_> = next.chain(retained.iter().copied()).filter(|i| old.binary_search(i).is_err()).collect();
+            if !retained.is_empty() {
+                arriving.sort_unstable();
+            }
+            for rows in [leaving, arriving] {
+                w.count(rows.len())?;
+                for index in rows {
+                    w.u32(index)?;
+                }
+            }
+        }
         [Input::Text("rows"), Input::Int(node)] => {
             super::swipes::rows(&mut w, page.snapshot().ok()?.session, node)?;
         }

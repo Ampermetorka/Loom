@@ -414,6 +414,21 @@ final class RustHostedPageTests: XCTestCase {
         }
     }
 
+    func testRustReportsRowsThatComeAndGoWithoutScrollingTheSwiftList() throws {
+        let check: Act = { screen in
+            if screen.drawsRustPage { XCTAssertEqual(screen.runtime.root.firstScrollDescendant?.scrollOffset.y, 0) }
+        }
+        let look = ##".onAppear { log = log + "a\(i)," }.onDisappear { log = log + "d\(i)," }"##
+        try compareScrolling([wheel(-6), check, wheel(-40), check, wheel(-900), check, wheel(600), check, press(240), release(240)], stacks: ["List(spacing: 0)"], pictures: Array(1...9), held: 8, height: "44", look: look)
+    }
+
+    func testAppearanceChangesBesideAndInsideStationaryRows() throws {
+        let show: Act = { $0.runtime.set("wide", .bool(true)) }, hide: Act = { $0.runtime.set("wide", .bool(false)) }
+        let row = ##"if wide { Text("Item").frame(height: 44).onAppear { log = log + "a\(i)," }.onDisappear { log = log + "d\(i)," } } else {"##
+        let foot = ##"if wide { Text("Footer").frame(height: 24).onAppear { log = log + "in," }.onDisappear { log = log + "out," } }"##
+        try compareScrolling([rest, rest, show, rest, hide, rest], stacks: ["List(spacing: 0)"], pictures: Array(2...5), held: 5, special: row, foot: foot, height: "44")
+    }
+
     func testRowsThatComeAndGoAreHeardWhileAListScrollsInRustAsInSwift() throws {
         let timed: Act = { _ = $0.runtime.handle("timed") }
         let runs: [[Act]] = [
