@@ -23,10 +23,8 @@ final class RustPageChangeTests: XCTestCase {
     private var windows: [NSWindow] = []
     private func makeHostedView(_ source: String, state: [String: Value], size: CGSize, configure: (LoomView) -> Void = { _ in }, native: LoomUIContext? = nil, images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil) throws -> (LoomView, NSWindow) {
         let view = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: state, frame: CGRect(origin: .zero, size: size), native: native, images: images, media: media, layers: layers, trust: .app, rendersInitially: false)
-        configure(view)
-        let window = makeWindow(view); window.orderFrontRegardless(); windows.append(window)
-        view.updateNow(); flush(view)
-        return (view, window)
+        configure(view); let window = makeWindow(view); window.orderFrontRegardless(); windows.append(window)
+        view.updateNow(); flush(view); return (view, window)
     }
 
     private func pieces(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(pieces) }
@@ -36,19 +34,16 @@ final class RustPageChangeTests: XCTestCase {
     private func realizedCount(in view: LoomView) -> Int { view.runtime.lazyForEaches.reduce(0) { $0 + ($1.lazyRows?.compactMap { $0 }.count ?? 0) } }
 
     private func withRustUI<T>(_ isOn: Bool = true, _ body: () throws -> T) rethrows -> T {
-        _ = loomRustControls
-        let wasOn = LoomRustPage.isOn, oldUI = getenv("TG_RUST_UI").map { String(cString: $0) }
+        let _ = loomRustControls, wasOn = LoomRustPage.isOn, oldUI = getenv("TG_RUST_UI").map { String(cString: $0) }
         setenv("TG_RUST_UI", isOn ? "1" : "0", 1); LoomRustPage.isOn = isOn
         defer { LoomRustPage.isOn = wasOn; if let oldUI { setenv("TG_RUST_UI", oldUI, 1) } else { unsetenv("TG_RUST_UI") } }
         defer { windows.reversed().forEach { $0.close() }; windows.removeAll() }
         return try body()
     }
-
     private func withTrialLog(_ body: (URL) throws -> Void) throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let old = ProcessInfo.processInfo.environment["TG_RUST_UI_LOG"], trial = LoomSwiftTrial.enabled
-        setenv("TG_RUST_UI_LOG", url.path, 1)
-        LoomSwiftTrial.enabled = true
+        setenv("TG_RUST_UI_LOG", url.path, 1); LoomSwiftTrial.enabled = true
         defer {
             LoomSwiftTrial.enabled = trial
             if let old { setenv("TG_RUST_UI_LOG", old, 1) } else { unsetenv("TG_RUST_UI_LOG") }
@@ -85,17 +80,22 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertFalse(log.contains("\tdraw.piece.textField")); XCTAssertFalse(log.contains("\tguard.native.textField"))
         }
     }
-
     func testProtectedEditorStaysOnTheRustPageAcrossEditsThemeAndResize() throws {
         try withTrialLog { url in
             let (view, window) = try makeHostedView(Self.fixture("rust-protected-search"), state: [:], size: CGSize(width: 280, height: 80))
             let field = try XCTUnwrap(view.fields.values.first as? NSSecureTextField), left = field.frame.minX
-            field.stringValue = "typed"
-            view.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+            field.stringValue = "typed"; view.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
             view.theme = .dark; window.setContentSize(CGSize(width: 360, height: 80)); view.updateNow(); flush(view)
             XCTAssertTrue(view.fields.values.first === field); XCTAssertEqual(field.frame.minX, left + 40)
             XCTAssertEqual(view.secretField("password").text, "typed"); XCTAssertTrue(view.rustDeferredLayout)
-            XCTAssertEqual(view.rustPage?.inputField(id: "search")?.style.borderWidth, 1); XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("guard.native"))
+            let dust = try XCTUnwrap(pieces(try XCTUnwrap(view.rustPage?.shownContent)).compactMap { $0 as? CAEmitterLayer }.first)
+            let frame = try XCTUnwrap(view.pageRect(id: "phrase")), text = try XCTUnwrap(dust.superlayer)
+            XCTAssertGreaterThan(dust.bounds.width, 0); XCTAssertNil(text.contents)
+            view.renderer.dustFrozen = true; XCTAssertEqual(dust.speed, 0)
+            try click(view, CGPoint(x: frame.midX, y: frame.midY)); view.updateNow(); flush(view)
+            XCTAssertNil(dust.superlayer); XCTAssertNotNil(text.contents); XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertEqual(view.rustPage?.inputField(id: "search")?.style.borderWidth, 1)
+            let log = try String(contentsOf: url, encoding: .utf8); XCTAssertFalse(log.contains("guard.native")); XCTAssertFalse(log.contains("draw.piece.text"))
         }
     }
 

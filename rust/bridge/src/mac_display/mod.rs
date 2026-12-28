@@ -2362,6 +2362,9 @@ impl Presenter {
                             style.kind = 9;
                             style.color = color;
                             style.flags = align as u32;
+                            if s.layout.is_uncovered(cmd.element) {
+                                style.flags |= 1 << 8;
+                            }
                             let pad = s.layout.insets(cmd.element);
                             let frame = content_frame(frame);
                             style.rect(content_frame(Frame {

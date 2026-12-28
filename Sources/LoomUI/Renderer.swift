@@ -476,6 +476,7 @@ final class Renderer {
             guard dustFrozen != oldValue else { return }
             (hostView as? LoomView)?.rustPage?.surfaceChanged()
             for t in spoilerLayers.allObjects { t.dustFrozen = dustFrozen }
+            for media in emojiLayers.allObjects { for cover in media.covers { SpoilerDust.freeze(cover, dustFrozen) } }
             #if !LOOM_NO_SWIFT_ENGINE
             for p in pieCharts.allObjects { p.particlesFrozen = dustFrozen }
             #endif

@@ -168,7 +168,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let route = match point {
                         Some(p) => {
                             let platform_reorder = !live.metrics.hosted.as_ref().is_some_and(|host| host.raw_inputs);
-                            live.page.pointer_route_with_reorder(p, matches!(event, Control::ClickPress { .. }), platform_reorder).ok()?
+                            live.page.pointer_route_with_covers(p, matches!(event, Control::ClickPress { .. }), platform_reorder,
+                                |spot, session| live.metrics.covered(spot, session)).ok()?
                         }
                         None => PointerRoute::Page,
                     };

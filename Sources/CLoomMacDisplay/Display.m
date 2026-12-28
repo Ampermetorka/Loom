@@ -1640,7 +1640,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 prepared = display.blurLayer(CGSizeMake(s->args[0], s->args[1]), CGSizeMake(s->args[2], s->args[3]),
                     CGRectMake(s->color[0], s->color[1], s->color[2], s->color[3]), (uint32_t)s->args[4], s->args[5]);
             } else {
-                prepared = !mask && display.resourceContent ? display.resourceContent(resource,identity,instance,frame) : nil;
+                prepared = !mask && display.resourceContent ? display.resourceContent(resource,identity,instance,frame,resource == LoomMacResourceText && (s->flags & 256)) : nil;
             }
             CALayer *content = [prepared isKindOfClass:CALayer.class] ? prepared : nil;
             NSString *name = nil;
@@ -2516,7 +2516,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                         dl->_kept = dl.sublayers.firstObject;
                     } else {
                         dl->_kept = p->_paint ? p->_paint(dl, dl->_kept) : nil;
-                        if (p->_mount) dl->_inlineMedia = p->_mount(dl, dl->_inlineMedia, s->flags);
+                        if (p->_mount) dl->_inlineMedia = p->_mount(dl, dl->_inlineMedia, s->flags & 3);
                     }
                     if (dl->_kept || dl->_inlineMedia) dl->_dirty |= LoomDirtySublayers;
                     if (!dl->_kept) {
