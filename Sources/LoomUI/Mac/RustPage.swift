@@ -146,7 +146,8 @@ private final class ArrivingPicture {
     let key: LoomSourceImageKey, request = LoomImageRequestSlot<CGImage?>()
     private(set) weak var source: LoomImageSource?, shown: CGImage?
     init(_ key: LoomSourceImageKey, from source: LoomImageSource, on layer: CALayer, showing previous: CGImage?, shade: @escaping (CGImage) -> CGImage?) {
-        (self.key, self.source) = (key, source)
+        (self.key, self.source, shown) = (key, source, previous)
+        layer.contents = previous
         request.load({ update in
             LoomImageLoad.withLoading(nil, showing: previous) { source.loadImage(key.name, size: CGSize(width: key.width, height: key.height), scale: key.scale, update: update) }
         }) { [weak self, weak layer, weak previous] image, animated in
@@ -157,7 +158,6 @@ private final class ArrivingPicture {
             if layer.superlayer != nil { LoomFrameCommit.shaderContentsChanged?() }
             if animated { let fade = CABasicAnimation(keyPath: "contents"); fade.duration = LoomSourceImageState<CGImage>.arrivalFade; layer.add(fade, forKey: "contents") }
         }
-        if shown == nil { layer.contents = nil }
     }
     deinit { request.cancel() }
 }

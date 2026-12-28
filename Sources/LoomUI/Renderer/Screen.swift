@@ -84,11 +84,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         defer { Screen.placingRustPage = nil; images.endFrame() }
         loom_host_page_begin()
         guard page.children.allSatisfy({ loom_host_page_child($0, $1) }) else { return decline("invalid hosted page") }
-        if Self.rustPage == nil, !painter.drawnMedia.isEmpty, let view = hostingView {
-            for child in view.subviews {
-                guard let slot = view.element(mounting: child), painter.drawnMedia.contains(ObjectIdentifier(slot)) else { continue }
-                _ = loom_host_page_child(Painter.source(slot), 0)
-            }
+        hostingView?.media(on: page.handle) { id, slot in
+            if PictureSlot.generation(slot) != nil { loom_host_page_ready(id) }
         }
         guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return decline("too many rounded corners") }
         guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),

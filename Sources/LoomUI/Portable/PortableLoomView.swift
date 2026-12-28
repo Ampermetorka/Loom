@@ -377,6 +377,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     var mountedLayers: [LoomMountedLayer] = [] { didSet { hostedLayerLookup = nil } }
     private var hostedLayerLookup: [ObjectIdentifier: LoomMountedLayer]?
     private(set) var pageSlots = LoomPageSlots()
+    package func media(on page: UInt64, _ visit: (UInt64, Element) -> Void) { pageSlots.media(on: page, visit) }
     var mountedEmoji: [ObjectIdentifier: LoomMountedEmoji] = [:]
     var emojiTurn = 0
     weak var documentLayer: SimpleLayer?
