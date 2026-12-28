@@ -302,16 +302,19 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let point = Point { x: number(x)?, y: number(y)? };
             w.put(&page.field_at(u8::try_from(kind).ok()?, point).ok()??.to_le_bytes())?;
         }
-        [Input::Text("hitIDs"), x, y] => {
-            let mut hits = Vec::new();
-            page.hit_target(Point { x: number(x)?, y: number(y)? }, |at, _| {
-                hits.push(at as usize);
-                false
-            }).ok()?;
+        [Input::Text(kind @ ("hitIDs" | "hitRows")), x, y] => {
+            let hits = page.hits_at(Point { x: number(x)?, y: number(y)? }).ok()?;
             let snapshot = page.snapshot().ok()?;
-            for at in hits {
-                let name = snapshot.layout.id(snapshot.session, snapshot.layout.element(at)?);
-                if !name.is_empty() { w.string(&name)?; }
+            for hit in hits {
+                let at = hit.instance as usize;
+                if kind == "hitRows" {
+                    let item = snapshot.session.instances().get(at)?;
+                    w.put(&item.identity.0.to_le_bytes())?;
+                    w.floats(&[hit.point.x, hit.point.y])?;
+                } else {
+                    let name = snapshot.layout.id(snapshot.session, snapshot.layout.element(at)?);
+                    if !name.is_empty() { w.string(&name)?; }
+                }
             }
         }
         [Input::Text(kind @ ("hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap")), x, y] => {

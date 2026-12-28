@@ -1654,6 +1654,17 @@ impl<'doc> Page<'doc> {
         Ok(answer)
     }
 
+    pub fn hits_at(&mut self, point: Point) -> Result<Vec<crate::controls::hit::Hit>> {
+        self.after_slide(None, |_, scene, _| {
+            let mut hits = Vec::new();
+            crate::controls::hit::HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
+                hits.push(hit);
+                false
+            });
+            hits
+        })
+    }
+
     pub fn hit_target(
         &mut self,
         point: Point,

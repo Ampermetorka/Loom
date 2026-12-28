@@ -934,22 +934,25 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testLazyPointerRoutesHoverAndPressToTheVisibleRustRow() throws {
-        var hover: NSBitmapImageRep?
-        try exercisePages(Self.fixture("rust-page-pointer-rows")) { reference, page in
-            try inTurn(reference, page) { view in
-                scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 200)
-                let frame = try XCTUnwrap(view.frame(ofElement: "row5"))
-                view.renderer.nativeKinds.insert(.toggle)
-                XCTAssertTrue(view.hitsControl(at: CGPoint(x: frame.midX, y: frame.midY)))
-                try mouse(view, .mouseMoved, frame.midX, frame.midY)
-                XCTAssertEqual(view.runtime.value(of: "over"), .int(5))
-                if let hover { XCTAssertEqual(try differing(hover, picture(view)), 0) } else { hover = try picture(view) }
-                try mouse(view, .leftMouseDown, frame.midX, frame.midY)
-                XCTAssertEqual(view.runtime.value(of: "picked"), .int(5))
-                try mouse(view, .leftMouseUp, frame.midX, frame.midY)
-                flush(view)
-                XCTAssertEqual(view.runtime.value(of: "activations"), .int(1)); XCTAssertEqual(view.runtime.value(of: "phases"), .string("downup"))
-                if view === page { XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0) }
+        let source = try Self.fixture("rust-page-pointer-rows")
+        for document in [source, "meta hitTestDepthContainer = \"rowStack\"\n\(source).id(\"rowStack\")"] {
+            var hover: NSBitmapImageRep?
+            try exercisePages(document) { reference, page in
+                try inTurn(reference, page) { view in
+                    scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 200)
+                    let frame = try XCTUnwrap(view.frame(ofElement: "row5"))
+                    view.renderer.nativeKinds.insert(.toggle)
+                    XCTAssertTrue(view.hitsControl(at: CGPoint(x: frame.midX, y: frame.midY)))
+                    try mouse(view, .mouseMoved, frame.midX, frame.midY)
+                    XCTAssertEqual(view.runtime.value(of: "over"), .int(5))
+                    if let hover { XCTAssertEqual(try differing(hover, picture(view)), 0) } else { hover = try picture(view) }
+                    try mouse(view, .leftMouseDown, frame.midX, frame.midY)
+                    XCTAssertEqual(view.runtime.value(of: "picked"), .int(5))
+                    try mouse(view, .leftMouseUp, frame.midX, frame.midY)
+                    flush(view)
+                    XCTAssertEqual(view.runtime.value(of: "activations"), .int(1)); XCTAssertEqual(view.runtime.value(of: "phases"), .string("downup"))
+                    if view === page { XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0) }
+                }
             }
         }
     }
