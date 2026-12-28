@@ -651,10 +651,11 @@ fn changes_inside_a_clipped_container_invalidate_kept_display_layers() {
     }
 }
 
-#[test]
-fn a_small_scroll_reversal_keeps_the_pictures_outside_the_viewport() {
+fn check_prefetched_pictures(viewport: Size, start: f64, distance: impl Fn(usize) -> f64) {
     let bytes = page(PINS);
     let mut shown = Shown::open(&bytes);
+    shown.act(Act::Fit(viewport));
+    shown.show();
     let scroll = (0..shown.session.instances().len())
         .filter_map(|i| shown.page.element(i))
         .find(|&e| shown.page.layout.n(e).kind == Kind::Scroll)
@@ -667,14 +668,14 @@ fn a_small_scroll_reversal_keeps_the_pictures_outside_the_viewport() {
     let pictures = |shown: &Shown<'_>| {
         shown.display.layers.iter().map(|layer| layer.instance).collect::<Vec<_>>()
     };
-    move_by(&mut shown, 420.);
+    move_by(&mut shown, start);
     let initial = pictures(&shown);
     assert!(!initial.is_empty());
     let mut previous = initial.clone();
     let mut added = 0;
     for step in 0..60 {
         let before = shown.offset();
-        move_by(&mut shown, if step % 6 < 3 { 0.5 } else { -0.5 });
+        move_by(&mut shown, distance(step));
         assert_ne!(shown.offset(), before);
         let next = pictures(&shown);
         added += next.iter().filter(|id| !previous.contains(id)).count();
@@ -684,6 +685,20 @@ fn a_small_scroll_reversal_keeps_the_pictures_outside_the_viewport() {
     assert_eq!(previous, initial);
     move_by(&mut shown, 700.);
     assert_ne!(pictures(&shown), initial);
+}
+
+#[test]
+fn a_small_scroll_reversal_keeps_the_pictures_outside_the_viewport() {
+    check_prefetched_pictures(TALL, 420., |step| if step % 6 < 3 { 0.5 } else { -0.5 });
+}
+
+#[test]
+fn fractional_scrolling_keeps_the_same_prefetched_pictures() {
+    let start = 100.;
+    check_prefetched_pictures(Size { width: 380., height: 320. }, start, |step| {
+        let at = |i: usize| start + i as f64 * 0.4;
+        at(step + 1) - at(step)
+    });
 }
 
 #[test]
