@@ -99,6 +99,8 @@ fn spellings(uri: &str) -> Vec<String> {
     let tail = uri.strip_prefix("file://").expect("a file:// URI");
     vec![
         uri.into(),
+        format!("file:{tail}"),
+        format!("FILE:{tail}"),
         format!("file://{}", tail.replacen(':', "%3A", 1)),
         format!("file://localhost{tail}"),
         format!("FILE://{tail}"),
@@ -225,6 +227,8 @@ fn every_accepted_local_uri_spelling_decodes_to_the_same_path() {
 #[test]
 fn remote_malformed_and_nonlocal_uris_stay_refused() {
     for uri in [
+        "file:one.loom",
+        "file:localhost/one.loom",
         "file://example.com/one.loom",
         "FILE://EXAMPLE.COM/C:/one.loom",
         "file://LocalHost.evil.com/C:/one.loom",
