@@ -458,7 +458,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     #endif
     private let contextInk: LoomContextInk.DisplayList?
-    private var contextualPaint: LoomContextPaint?
+    private(set) var contextPaintCount = 0
+    private var contextualPaint: LoomContextPaint? { didSet { contextPaintCount += 1 } }
 
     public func setContextualPaint(_ paint: LoomContextPaint?) {
         guard contextInk != nil else { return }
