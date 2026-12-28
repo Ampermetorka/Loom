@@ -159,14 +159,15 @@ struct Interaction {
     entry_clicks: i64,
 }
 
-fn typing_lines(session: &Session<'_>, props: &[crate::session::EvaluatedProperty]) -> Option<i64> {
-    use crate::controls::field_label::{LINE_LIMIT, SECURE};
+fn typing_lines(session: &Session<'_>, props: &[crate::session::EvaluatedProperty]) -> (bool, bool, usize) {
+    use crate::controls::{editing::FieldActions, field_label::{LINE_LIMIT, SECURE}};
     let values = session.values();
-    if props.iter().any(|p| p.key == SECURE && p.action.is_none() && values.truth(p.value).unwrap_or(true)) {
-        return None;
-    }
-    let limit = props.iter().find(|p| p.key == LINE_LIMIT && p.action.is_none());
-    Some(limit.and_then(|p| values.integer(p.value)).unwrap_or(1))
+    let value = |key| props.iter().rev().find(|p| p.key == key && p.action.is_none()).map(|p| p.value);
+    let secure = value(SECURE).is_some_and(|v| values.truth(v).unwrap_or(true));
+    let line_limit = value(LINE_LIMIT).and_then(|v| values.integer(v)).unwrap_or(1);
+    let limit = value(64).and_then(|v| values.integer(v)).unwrap_or(0).max(0) as usize;
+    let field = FieldActions { plain: true, line_limit, secure, ..Default::default() };
+    (field.takes_lines(), secure, limit)
 }
 
 impl Drop for Page<'_> {
@@ -2680,7 +2681,11 @@ impl<'doc> Page<'doc> {
     pub fn field_edit(&self) -> Option<&crate::controls::field::TextEdit> {
         let state = self.interaction.as_ref()?;
         let focused = state.controls.focused(self.session.instances())?;
-        state.typing.as_ref().filter(|typing| typing.identity == focused).map(|typing| &typing.editor.edit)
+        let typing = state.typing.as_ref().filter(|typing| typing.identity == focused)?;
+        if typing.secure() {
+            return Some(&self.layout.active_field(state.controls.focus?)?.edit);
+        }
+        Some(&typing.editor.edit)
     }
 
     fn field_to_focus(&mut self, place: Option<usize>, press: Option<crate::controls::typing::Press>) -> Result<(Option<u32>, bool)> {
@@ -2800,19 +2805,20 @@ impl<'doc> Page<'doc> {
         let node = &self.session.instances()[instance as usize];
         let identity = node.identity;
         let props = node.properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
-        let Some(lines) = typing_lines(&self.session, props) else {
-            return Ok(Default::default());
-        };
+        let (multiline, secure, limit) = typing_lines(&self.session, props);
         let binding = props.iter().find(|p| p.key == 37).and_then(|p| p.binding);
         let changes = props.iter().any(|p| p.key == 36 && p.action.is_some());
         let text = self.layout.content(&self.session, instance)?.0;
         let typing = match &mut interaction.typing {
-            Some(typing) if typing.identity == identity => {
+            Some(typing) if typing.identity == identity && typing.secure() == secure => {
                 typing.follow(rules, &text).map_err(|_| Error::InvalidReference)?;
                 typing
             }
-            slot => slot.insert(Typing::new(identity, &text, lines > 1, 0, system)),
+            slot => slot.insert(Typing::field(identity, &text, multiline, limit, system, secure)),
         };
+        typing.editor.edit.multiline = multiline;
+        typing.editor.edit.limit = limit;
+        interaction.view.sync_field_allow(identity, &mut typing.editor.edit);
         let mut outcome = typing
             .apply(rules, rows, system, input)
             .map_err(|_| Error::InvalidReference)?;
@@ -2829,7 +2835,12 @@ impl<'doc> Page<'doc> {
             return Ok(outcome);
         }
         self.layout.field_hold = Some((identity, typing.drag.hold()));
-        let saved = typing.synced.unsaved(rules, &typing.editor, false).map_err(|_| Error::InvalidReference)?;
+        let saved = if secure {
+            let current = typing.editor.edit.text();
+            (current != text).then_some(current)
+        } else {
+            typing.synced.unsaved(rules, &typing.editor, false).map_err(|_| Error::InvalidReference)?
+        };
         let saved = saved.map(str::to_owned);
         let edit = typing.editor.edit.clone();
         let captured = interaction.controls.capture(&mut self.session);
@@ -3079,12 +3090,12 @@ impl<'doc> Page<'doc> {
                 && typing.can_select_on_tab(previous_focus.and_then(|from| self.layout.active_field(from)))
                 && let Some(node) = self.session.instances().get(instance as usize)
                 && node.kind == Kind::TextField as u8
-                && !access::is_secret(&self.session, instance)?
                 && let Some(props) = node.properties.slice(self.session.properties())
-                && let Some(lines) = typing_lines(&self.session, props)
+                && !props.iter().any(|p| p.key == crate::controls::field_label::SECRET_FIELD)
             {
                 let text = self.layout.content(&self.session, instance)?.0;
-                typing.tab_to(node.identity, &text, lines > 1);
+                let (multiline, secure, _) = typing_lines(&self.session, props);
+                typing.tab_to(node.identity, &text, multiline, secure);
                 selected = typing.editor.edit.for_display();
                 Some(FieldUpdate { identity: node.identity, edit: &selected, key_window: true })
             } else {
