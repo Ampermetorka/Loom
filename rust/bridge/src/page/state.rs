@@ -264,6 +264,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let changed = revision != snapshot.revision || !changes.is_empty() || live.metrics.missing
                         || snapshot.moves_on && !matches!(event, Control::Hover { .. });
                     let handled = match event {
+                        Control::Wheel { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
                         Control::Pinch { .. } => changes.iter().any(|change| matches!(change, Change::Pinch { .. })),
                         Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. })),
                         _ => false,

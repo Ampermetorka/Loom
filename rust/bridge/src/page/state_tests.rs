@@ -537,6 +537,21 @@ impl Drop for PointerPage {
 }
 
 #[test]
+fn slider_input_delivers_every_vertical_wheel_step() {
+    let page = PointerPage::open(r#"
+        state got = []
+        ZStack(alignment: .topLeading) { Slider(0.5, vertical: true).padding(h: 6, v: 11).frame(width: 30, height: 100).id("target").onChange { got.append(newValue) } }
+    "#);
+    let at = page.center();
+    for dy in [6, 200] {
+        let result = page.send(3, at, &[int(0), int(dy), int(0), int(0), vec![2], int(0), vec![1]]);
+        let [.., flags, 0, 0, 0, 0, _, _, _, _, _, _, _, _] = result.as_slice() else { panic!("invalid wheel reply") };
+        assert_ne!(flags & 4, 0);
+    }
+    assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), list(&[num(0.6), num(1.)]));
+}
+
+#[test]
 fn page_pointer_owns_magnify_and_rotate_while_dragging() {
     for event in ["onMagnify", "onRotate"] {
         let page = PointerPage::open(&format!(r#"

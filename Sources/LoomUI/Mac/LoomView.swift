@@ -3981,9 +3981,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func nudgeVertical(_ e: Element, by points: CGFloat) {
         guard !e.style.disabled, !isBusy(e), let l: BarLayer = pressLayer(e), let g = LoomVerticalSlider(e, size: l.bounds.size) else { return }
-        let span = e.style.maxValue - e.style.minValue
+        let span = e.style.maxValue - e.style.minValue, id = ObjectIdentifier(e)
         guard span > 0 else { return }
-        let id = ObjectIdentifier(e)
         let current = sliderPending.flatMap { $0.id == id && runtime.hasPendingChanges ? $0.fraction : nil } ?? (e.style.value - e.style.minValue) / span
         guard let f = g.nudged(current, by: points) else { return }
         sliderPending = (id, f)
@@ -3997,15 +3996,16 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func verticalSliderWheel(_ event: NSEvent, at p: CGPoint) -> Bool {
+        if rustDeferredLayout, rests(.slider), let page = rustPage, let (_, target) = page.pressHit(p), target.kind == .slider, target.style.vertical {
+            let wheel: [Value] = [.double(event.scrollingDeltaX), .double(event.scrollingDeltaY), .int(Int(event.eventPhase.rawValue)), .int(Int(event.eventMomentum.rawValue)), .bool(event.hasPreciseScrollingDeltas), .int(Int(event.eventModifiers.rawValue)), .bool(event.isDirectionInvertedFromDevice)]
+            return page.pointer(3, at: p, window: convert(p, to: nil), flags: event.modifierFlags.rawValue, extra: wheel)?.handled == true
+        }
         guard renderer.hasVerticalSlider || rests(.slider), let (e, _) = hit(runtime.root, p, { $0.kind == .slider && $0.style.vertical && self.isInteractive($0) }) else { return false }
         nudgeVertical(e, by: event.scrollingDeltaY)
         return true
     }
 
-    func setSlider(_ e: Element, _ value: Double) {
-        guard !e.style.disabled else { return }
-        runtime.write(.double(value), to: e)
-    }
+    func setSlider(_ e: Element, _ value: Double) { if !e.style.disabled { runtime.write(.double(value), to: e) } }
 
     public override func scrollWheel(with event: NSEvent) {
         if tokenFieldScrollWheel(event) || onHostScrollWheel?(event) == true { return }
