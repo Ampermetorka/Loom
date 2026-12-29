@@ -124,6 +124,29 @@ final class RowLocalsTests: XCTestCase {
         }
     }
 
+    func testRowTextSourcesUseDisplayPositionsAndSkipRealizedRows() throws {
+        let doc = try LoomCompiler.compile("""
+        state items = []
+        ScrollView { List { for item, i in items key item { Text(str(item)) } } }
+        """)
+        for items in [Value.int(5), .list((0..<5).map(Value.int))] {
+            let rt = LoomRustSession(document: doc, initialState: ["items": items])
+            let list = try XCTUnwrap(rt.lazyForEaches.first)
+            XCTAssertTrue(rt.moveRow(list, from: 1, to: 3))
+            _ = try XCTUnwrap(rt.realize(list, row: 2))
+            let slots = rt.slots
+            let source = try unmountedLocals(rt, list, 1..<4)
+            XCTAssertEqual(source, [[.int(2), .int(1)], [.int(1), .int(3)]])
+            XCTAssertEqual(slots, rt.slots)
+            XCTAssertEqual(try unmountedLocals(rt, list, 4..<9), [[.int(4), .int(4)]])
+            list.displayOrder = [1, 0]
+            XCTAssertEqual(try unmountedLocals(rt, list, 1..<4), source)
+            XCTAssertTrue(rt.moveRow(list, from: 3, to: 1))
+            XCTAssertEqual(try unmountedLocals(rt, list, -2..<2), [[.int(0), .int(0)], [.int(1), .int(1)]])
+            XCTAssertNil(list.displayOrder)
+        }
+    }
+
     func testRowTextSourcesStayWithinBothListSizesDuringAnInsert() throws {
         let rt = try loomRuntime("""
         state items = [10, 20, 30]
