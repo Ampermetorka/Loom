@@ -21,7 +21,10 @@ pub(crate) fn run(_: u64, launch: &[u8], output: &mut [u8]) -> bool {
 mod scenario;
 
 #[cfg(feature = "language-server")]
-use loom_tools::scenario;
+use loom_tools::{demo, scenario};
+#[cfg(not(feature = "language-server"))]
+#[path = "../../tools/src/demo.rs"]
+mod demo;
 
 #[cfg(not(feature = "language-server"))]
 #[path = "../../tools/src/budget/limits.rs"]
@@ -196,6 +199,13 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                     .spawn_scoped(scope, move || {
                         use loom_compiler::language::Fields;
                         let request = loom_compiler::json::read(input, 2_000_032, 52, true)?;
+                        if request.string("operation") == Some("demo") {
+                            return Some(demo::request(&request).map(|value| {
+                                let mut result = String::new();
+                                loom_compiler::json::write_value(&value, &mut result);
+                                result
+                            }));
+                        }
                         if request.string("operation") == Some("edits") {
                             return Some(edits::call(&request));
                         }

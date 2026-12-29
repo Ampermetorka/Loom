@@ -3,8 +3,8 @@ import Foundation
 import LoomBridge
 import LoomCore
 
-enum LoomToolRequest {
-    static func run(_ operation: String, _ fields: [String: Any]) throws -> Data {
+package enum LoomToolRequest {
+    package static func run(_ operation: String, _ fields: [String: Any]) throws -> Data {
         var request = fields
         request["operation"] = operation
         let input = try [UInt8](JSONSerialization.data(withJSONObject: request))
