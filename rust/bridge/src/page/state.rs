@@ -404,8 +404,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     });
                 }
                 [Input::Text("projectChanges"), rows] => {
-                    let rows = projected_rows(rows)?;
-                    live.page.with_session(|s| s.project_changes(&rows)).ok()?;
+                    live.page.project_changes(projected_rows(rows)?).ok()?;
                 }
                 [Input::Text("leaseLists"), Input::List(nodes)] => {
                     let nodes = nodes.iter().copied().map(integer).collect::<Option<Vec<u32>>>()?;

@@ -18,6 +18,12 @@ impl HostRows {
         let Window { range, retained, .. } = Window::of(indices);
         Some(Self { node, range, retained })
     }
+
+    pub(crate) fn keep(&mut self, row: u32) {
+        if !self.range.contains(&row) && let Err(at) = self.retained.binary_search(&row) {
+            self.retained.insert(at, row);
+        }
+    }
 }
 
 #[derive(Clone, Default)]

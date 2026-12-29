@@ -239,6 +239,7 @@ pub struct Page<'doc> {
     retries: bool,
     reports_edits: bool,
     host_changed: bool,
+    told_offsets: Vec<(InstanceId, [f64; 2])>,
     pending_environment: bool,
     host_animation: Option<PendingAnimation>,
     host_timers: bool,
@@ -600,6 +601,7 @@ impl<'doc> Page<'doc> {
             retries: false,
             reports_edits: config.exits == Exits::Hosted,
             host_changed: config.deferred,
+            told_offsets: Vec::new(),
             pending_environment: false,
             host_animation: None,
             host_timers: config.deferred,
@@ -641,6 +643,24 @@ impl<'doc> Page<'doc> {
             self.failed = true;
             Err(Error::PageFault)
         })
+    }
+
+    pub fn keep_measured_changes(&mut self, keeps: bool) {
+        self.session.keeps_measured = keeps;
+    }
+
+    pub fn project_changes(&mut self, mut rows: Vec<HostRows>) -> Result<()> {
+        let instances = self.session.instances();
+        for held in self.interaction.iter().flat_map(|state| state.controls.held_instances()).flatten() {
+            let mut at = instances.get(held as usize);
+            while let Some(item) = at {
+                at = item.parent.and_then(|list| instances.get(list as usize));
+                if let (Some(row), Some(list)) = (item.row_index, at) {
+                    rows.iter_mut().filter(|host| host.node == list.node.0).for_each(|host| host.keep(row));
+                }
+            }
+        }
+        self.with_session(|session| session.project_changes(&rows))
     }
 
     pub fn set_structural_animation(&mut self, duration: f64) {
@@ -734,8 +754,13 @@ impl<'doc> Page<'doc> {
         })
     }
 
+    pub fn tell_offsets(&mut self, offsets: Vec<(InstanceId, [f64; 2])>) {
+        self.told_offsets = offsets;
+    }
+
     pub fn place_host_frames<H: TextHost>(&mut self, host: &mut H, surface: Surface, options: HostPlacement, previous: &[(u32, Option<u64>, [f64; 6], bool, bool)], kept: Vec<(u64, u32)>, opening: (bool, u8, Option<f64>)) -> Result<()> {
         self.validate_render(surface, &[], None)?;
+        let held = self.interaction.as_ref().map(|state| state.controls.capture(&mut self.session));
         self.layout.host_heights = options.heights;
         let mut windows = self.session.instances().iter().filter_map(|item| {
             let (count, range) = self.session.lazy_rows(item.identity)?;
@@ -785,6 +810,8 @@ impl<'doc> Page<'doc> {
             }
             let tree = &mut self.layout.layout.tree;
             let pager = tree.is_pager(e);
+            let own = tree.own_scroll(e).offset;
+            if !pager && [own.x, own.y] != [x, y] && self.told_offsets.iter().any(|told| Some(told.0.0) == id && told.1 == [x, y]) { continue; }
             let approaching_bottom = stuck && tree.anchors_bottom(e) && y >= 0. && y < tree.max_offset(e);
             let state = tree.own_scroll(e);
             if pager && unbounded { state.measures_pages = true; }
@@ -826,7 +853,10 @@ impl<'doc> Page<'doc> {
         let result = self.session.show(&mut self.layout, host, size).and_then(|_| self.follow_added_tokens(host, size));
         self.layout.host_kept.clear();
         self.layout.frames_only = false;
-        if let Some(state) = &mut self.interaction { state.revision = None; }
+        if let Some((state, held)) = self.interaction.as_mut().zip(held) {
+            state.controls.rebind(held, &mut self.session);
+            state.revision = None;
+        }
         result
     }
 
