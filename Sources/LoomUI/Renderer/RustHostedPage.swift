@@ -287,6 +287,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             case 2: record = LoomMediaPlaybackEvent.reached(frame: Int(next.value))
             case 3: record = LoomMediaPlaybackEvent.looped(frame: Int(next.value))
             case 4: record = LoomMediaPlaybackEvent.ended(frame: Int(next.value))
+            case 5: record = LoomMediaPlaybackEvent.failed()
             default:
                 guard !events.isEmpty else { return false }
                 return step(surface, events, [])

@@ -468,6 +468,7 @@ pub fn loom_host_page_take_media_event(handle: u64) -> LoomMediaEvent {
         MediaEvent::Reached { frame } => (2, frame as i64),
         MediaEvent::Looped { frame } => (3, frame as i64),
         MediaEvent::Ended { frame } => (4, frame as i64),
+        MediaEvent::Failed => (5, 0),
     };
     LoomMediaEvent { instance, kind, value }
 }
