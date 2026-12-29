@@ -3498,7 +3498,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func escape(_ field: Field) {
         if field.element?.kind == .searchField { clear(field) }
-        focus(nil)
+        if field.element?.kind == .tokenField { unfocus() } else { focus(nil) }
     }
 
     private func refuses(_ text: String, in field: Field) -> Bool {
@@ -4119,7 +4119,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func unfocus() {
         #if LOOM_PORTABLE && !os(Android)
-        if hostedPage?.keyTarget != nil { hostedPage?.focus(nil) }
+        if hostedPage?.keyTarget != nil || painter.field?.element?.kind == .tokenField { hostedPage?.focus(nil) }
         #endif
         wantedFocus = nil
         leaveRust()
