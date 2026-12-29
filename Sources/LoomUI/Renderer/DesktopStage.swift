@@ -675,6 +675,7 @@ extension Screen: LoomViewSurface {
         }
         scrollPathPage = { [weak self] in self?.hostingView?.scrollPathPage?.surface as? Screen }
         images.host = { [weak self] name, size in self.flatMap { screen in !screen.images.hostHandles(name) ? nil : screen.hostingView.flatMap { DesktopStage.holding($0)?.picture(name, size, mode: screen.images.hostMode, of: $0) } } }
+        images.hostUsesDeclaredNames = true
         images.hostLoads = { [weak self] name, size, mode in self?.images.hostHandles(name) != true ? false : self?.hostingView.flatMap { DesktopStage.holding($0)?.loads(name, size, mode: mode, of: $0) } ?? false }
         painter.mountEmoji = { [weak self] items, element, origin, ink in
             guard let view = self?.hostingView else { return nil }

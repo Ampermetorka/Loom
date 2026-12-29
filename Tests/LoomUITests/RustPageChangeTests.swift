@@ -2013,6 +2013,8 @@ final class RustPageChangeTests: XCTestCase {
             view.publish("n", .int(2)); view.updateNow(); flush(view); view.rustPage?.flushPendingSync(); XCTAssertEqual(images.cancelled, ["peer:1"])
             let second = FakeImageSource.image("bb"); old.update(second, false); XCTAssertTrue(shown(root).last === first)
             XCTAssertEqual(images.loads.last?.name, "peer:2"); images.loads.last?.update(second, false); XCTAssertTrue(shown(root).last === second)
+            images.ready = true; images.synchronous = true; view.publish("n", .int(3)); view.updateNow(); flush(view); view.rustPage?.flushPendingSync()
+            XCTAssertEqual(images.loads.filter { $0.name == "peer:3" }.count, 1)
             XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("draw.piece.image"))
         }
     }

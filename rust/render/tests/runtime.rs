@@ -2923,6 +2923,32 @@ fn compiled(source: &str) -> Vec<u8> {
 }
 
 #[test]
+fn a_scrolling_picture_is_requested_as_soon_as_its_edge_enters_the_clip() {
+    use loom_runtime::page::{Page, Scroll, Surface};
+    use loom_render::{geometry::Affine, page_images::PageImages};
+    let bytes = compiled(r#"
+ScrollView {
+    VStack(spacing: 0) {
+        for i in range(100) key i { Image("photo \(i)").frame(width: 16, height: 16).frame(height: 40) }
+    }
+}.frame(width: 100, height: 200)
+"#);
+    let surface = Surface { viewport: Size { width: 100., height: 200. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    page.set_scene_only(true);
+    let mut images = PageImages::default();
+    for (distance, visible) in [(0., 0..5), (100., 2..8), (20., 3..8), (-20., 2..8)] {
+        let shown = page.step(&[], &[Scroll { instance: 0, distance }], surface, &mut Room).unwrap();
+        let mut requests = Vec::new();
+        images.prepare(&shown, Affine::IDENTITY, |request| {
+            requests.push(request.name.to_string());
+            Ok(None)
+        }).unwrap();
+        assert_eq!(requests, visible.map(|i| format!("photo {i}")).collect::<Vec<_>>());
+    }
+}
+
+#[test]
 fn moving_rows_can_reuse_ordinary_pictures_but_not_viewport_pictures() {
     use loom_runtime::display::{Grid, Op, Scene, Stage, Step};
     for mode in ["fill", "viewport 0 0 180 420"] {

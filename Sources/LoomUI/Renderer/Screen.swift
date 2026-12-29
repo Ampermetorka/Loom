@@ -35,10 +35,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
     var rustDropPage: RustHostedPage?
     var rustDropContents: LoomDropContents?
-    static var rustResourceOwner: Screen? {
-        guard let root = placingRustPage ?? RenderWindows.current.screen else { return nil }
-        let child = loom_host_page_image_child()
-        return child == 0 ? root : root.nested.values.first { $0.hostedPage?.handle == child } ?? root
+    static var rustResourceOwner: Screen? { (placingRustPage ?? RenderWindows.current.screen)?.resourceOwner(loom_host_page_image_child()) }
+    private func resourceOwner(_ handle: UInt64) -> Screen? {
+        if handle == 0 || hostedPage?.handle == handle { return self }
+        return nested.values.lazy.compactMap { $0.resourceOwner(handle) }.first
     }
     private(set) var fallbackReason: String?
     static var rustWheel = LoomSwiftTrial.rustOnly || ProcessInfo.processInfo.environment["TG_RUST_WHEEL"] != "0"
@@ -48,10 +48,18 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var rustPageNow: Double { rustPageTime.map { $0.shown + clock.uptime() - $0.at } ?? clock.now }
 
     private var declined = false
-    private func decline(_ reason: String) -> Bool {
+    private func decline(_ reason: String, reported: Bool = false) -> Bool {
         (rustDragWindow, declined) = (nil, true)
-        if fallbackReason != reason { loom_host_page_fallback(String(hostedPage?.handle ?? 0), reason); fallbackReason = reason }
+        if !reported && fallbackReason != reason { loom_host_page_fallback(String(hostedPage?.handle ?? 0), reason) }
+        fallbackReason = reason
         return false
+    }
+
+    private func reportReadyPictures(on handle: UInt64, owner: UInt64) {
+        hostingView?.media(on: handle) { id, slot in
+            if PictureSlot.generation(slot) != nil { loom_host_page_child_ready(owner, id) }
+        }
+        for child in nested.values { if let handle = child.hostedPage?.handle { child.reportReadyPictures(on: handle, owner: handle) } }
     }
 
     private func place(_ page: DisplayPage, _ size: CGSize, scale: Double, time: Double, on canvas: Canvas, part: UInt32 = 0) -> Bool {
@@ -61,16 +69,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if scenes != nil { loom_host_scene_parts(!GlassHost.capturing && !clock.usesRecordedTime) }
         if hostedPage != nil { loom_host_page_part(part, (painter.holdsContent ? 2 : 0) | (painter.scrollPlanes.contains(.view) ? 4 : 0) | ((1 << UInt32(raisedScrolls.count)) - 1) << 3) }
         guard page.children.allSatisfy({ loom_host_page_child($0, $1, $2) }) else { return decline("invalid hosted page") }
-        hostingView?.media(on: page.handle) { id, slot in
-            if PictureSlot.generation(slot) != nil { loom_host_page_ready(id) }
-        }
+        if part == 0 { reportReadyPictures(on: page.handle, owner: 0) }
         guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return decline("too many rounded corners") }
         guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
-                                    Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground && part == 0 ? background.packed : 0) else {
-            rustDragWindow = nil
-            fallbackReason = "display or native resource unavailable"
-            return false
-        }
+                                    Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground && part == 0 ? background.packed : 0) else { return decline("display or native resource unavailable", reported: true) }
         return true
     }
 

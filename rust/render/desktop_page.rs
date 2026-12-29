@@ -116,6 +116,13 @@ pub(super) fn family(weight: f32) -> &'static str {
 }
 
 impl NativePage {
+    fn set_attached(&mut self, ready: &std::collections::HashSet<u64>) -> bool {
+        if self.attached == *ready { return false; }
+        self.attached.clone_from(ready);
+        self.pictures.attachments_changed();
+        true
+    }
+
     fn omit(reported: &mut std::collections::HashSet<(u64, &'static str)>, snapshot: &Snapshot<'_, '_>, element: u32, reason: &'static str) {
         let id = snapshot.layout.identity(element).0;
         if reported.len() < 4096 && reported.insert((id, reason)) {
@@ -847,9 +854,16 @@ impl DesktopPages {
         }
     }
 
-    pub(crate) fn frame(&mut self) {
+    fn begin_requests(&mut self) {
+        for (_, _, child) in &mut self.asked.children[..self.asked.used] {
+            child.attached.clear();
+        }
         self.asked.begin();
         self.attached.clear();
+    }
+
+    pub(crate) fn frame(&mut self) {
+        self.begin_requests();
         self.pages.retain_mut(|page| {
             page.2.pending = None;
             std::mem::take(&mut page.1)
@@ -863,8 +877,7 @@ impl DesktopPages {
 
     pub(crate) fn begin_at(&mut self, time: f64) {
         self.time = time;
-        self.asked.begin();
-        self.attached.clear();
+        self.begin_requests();
         self.clips.clear();
         self.split = Split::default();
     }
@@ -889,6 +902,13 @@ impl DesktopPages {
         self.attached.insert(occurrence);
     }
 
+    pub(crate) fn child_ready(&mut self, owner: u64, occurrence: u64) {
+        if owner == 0 { return self.ready(occurrence); }
+        if let Some((_, _, page)) = self.asked.children[..self.asked.used].iter_mut().find(|child| child.1 == owner) {
+            page.attached.insert(occurrence);
+        }
+    }
+
     fn page(&mut self, handle: u64) -> Result<&mut DesktopPage, Error> {
         self.last = None;
         let index = match self.pages.iter().position(|p| p.0 == handle) {
@@ -909,18 +929,18 @@ impl DesktopPages {
             return Ok(page);
         }
         page.begin();
-        if page.root.attached != self.attached {
-            page.root.attached.clone_from(&self.attached);
-            page.root.pictures.attachments_changed();
-            page.last = None;
-        }
         let asked = &self.asked;
-        let named = asked.children[..asked.used].iter().map(|c| (c.0.as_str(), c.1, c.2.background));
-        let empty = asked.empty[..asked.empty_used].iter().map(|slot| (slot.as_str(), 0, 0));
-        for (name, child, background) in named.chain(empty) {
-            if !page.child(name, child, background) {
-                return Err(Error::Resource);
-            }
+        let mut changed = page.root.set_attached(&self.attached);
+        for (name, handle, offered) in &asked.children[..asked.used] {
+            if !page.child(name, *handle, offered.background) { return Err(Error::Resource); }
+            changed |= page.children[page.used - 1].2.set_attached(&offered.attached);
+        }
+        for name in &asked.empty[..asked.empty_used] {
+            if !page.child(name, 0, 0) { return Err(Error::Resource); }
+        }
+        if changed {
+            page.last = None;
+            page.ready = None;
         }
         page.root.tokens.time = self.time;
         for (_, _, child) in &mut page.children {
@@ -1518,6 +1538,7 @@ fn borrow_children(
         let mut mask = 1_u64 << index;
         for entry in paint.presented_media(snapshot.layout, snapshot.display) {
             let (layer, slot) = entry?;
+            if page.attached.contains(&snapshot.layout.identity(layer.element).0) { continue; }
             if let Some(child) = find(&slot.source) {
                 mask |= child.mask;
                 slots.push((layer.instance, child));
@@ -1875,6 +1896,34 @@ mod tests {
         let [first, last] = [&frames[..20], &frames[770..790]].map(asked);
         assert_eq!(first, last);
         assert!((1..=16).contains(&last.unwrap()), "{last:?} questions for a frame");
+    }
+
+    #[test]
+    fn a_ready_child_slot_only_suppresses_the_picture_on_its_own_page() {
+        let _guard = exclusive();
+        let mut bytes = b"LOOM\x04\0\x02\0\x16lottie:data:mock:still\0\0\0\0\0\x01".to_vec();
+        bytes.extend([loom_render::Kind::Media as u8, 0, 1, 29, 0, 5, 1, 0, 0, 0, 0, 7, 0]);
+        let surface = PageSurface { viewport: Size { width: 64., height: 48. }, ..Default::default() };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut DesktopMeasurer::new(1.)).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let (layer, _) = PagePaint::new(snapshot.session).presented_media(snapshot.layout, snapshot.display).next().unwrap().unwrap();
+        let occurrence = snapshot.layout.identity(layer.element).0;
+        let mut pages = DesktopPages::default();
+        loom_host_page_image_source(Some(answer));
+        let mut counts = Vec::new();
+        for (child, mount) in [(12, Some(12)), (12, None), (13, Some(12)), (13, Some(13))] {
+            pages.begin_at(0.);
+            assert!(pages.child(if child == 12 { "first" } else { "second" }, child, 0));
+            if let Some(owner) = mount { pages.child_ready(owner, occurrence); }
+            let frame = pages.page(11).unwrap();
+            ASKED.set(0);
+            frame.root.prepare(&snapshot, |_| false).unwrap();
+            let root_asks = ASKED.take();
+            frame.children[0].2.prepare(&snapshot, |_| false).unwrap();
+            counts.push((root_asks, ASKED.take()));
+        }
+        loom_host_page_image_source(None);
+        assert_eq!(counts, [(1, 0), (1, 1), (1, 1), (1, 0)]);
     }
 
     #[test]
