@@ -9090,7 +9090,7 @@ control_calls! {
     fn loom_time_key_name(name:*const u8,count:usize,shift:bool,busy:bool,enabled:bool) -> i8 = -4,
         shown_string(name,count,|s| Some(time_picker::key(pickers::time_key_name(s,shift,busy,enabled)))).unwrap_or(-4);
     fn loom_time_begin(state:PickerEdit,field:isize,enabled:bool) -> PickerEdit = state.rejected(),
-        state.update(|p| if let Ok(i) = field.try_into() { p.begin(Some(i)); true } else { p.begin_focus(enabled) });
+        state.begin(field, enabled);
     fn loom_time_end(state:PickerEdit) -> PickerEdit = state.rejected(), state.update(|p| { p.end(); true });
     fn loom_time_select(state:PickerEdit,field:isize) -> PickerEdit = state.rejected(), state.update(|p| p.select(field as usize));
     fn loom_time_show(state:PickerEdit,time:ClockFields) -> PickerEdit = state.rejected(), state.update(|p| p.show(time.into()));

@@ -30,6 +30,16 @@ pub struct PickerEdit {
 }
 
 impl PickerEdit {
+    pub fn begin(self, field: isize, enabled: bool) -> Self {
+        if !enabled {
+            return self.rejected();
+        }
+        self.update(|p| {
+            p.begin(field.try_into().ok());
+            true
+        })
+    }
+
     pub fn picker(self) -> TimePicker {
         TimePicker {
             time: self.time.into(),
@@ -80,6 +90,25 @@ impl PickerEdit {
             advances,
         }
     }
+}
+
+#[test]
+fn disabled_time_picker_does_not_focus_an_explicit_field() {
+    let state = PickerEdit {
+        time: ClockFields::default(),
+        focused: -1,
+        replaces: false,
+        accepted: false,
+        advances: false,
+    };
+    let result = state.begin(1, false);
+    assert!(!result.accepted);
+    assert_eq!(result.focused, -1);
+    assert!(!result.replaces);
+    let enabled = state.begin(1, true);
+    assert!(enabled.accepted);
+    assert_eq!(enabled.focused, 1);
+    assert!(enabled.replaces);
 }
 
 pub fn key(key: TimeKey) -> i8 {
