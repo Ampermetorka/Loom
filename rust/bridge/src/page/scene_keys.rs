@@ -78,7 +78,8 @@ pub(super) fn named(page: Snapshot<'_, '_>, args: &[Input<'_>]) -> Option<Vec<u8
             if !two && !page.session.has_scene() {
                 return Some(writer.0);
             }
-            let keys = &mut held[usize::from(!two)];
+            let [flat, deep] = &mut *held;
+            let (keys, next) = if two { (flat, page.session.has_scene().then_some(deep)) } else { (deep, None) };
             let mut taken = false;
             let mut offer = false;
             if plays(modifiers) {
@@ -90,6 +91,8 @@ pub(super) fn named(page: Snapshot<'_, '_>, args: &[Input<'_>]) -> Option<Vec<u8
                     taken = two && scene.physics_keys(&keys.names()) && *name != "escape";
                     if taken {
                         keys.set_taken(code, true);
+                    } else if !offer && let Some(next) = next {
+                        next.press_named(name, false)?;
                     }
                 }
             }
@@ -99,6 +102,9 @@ pub(super) fn named(page: Snapshot<'_, '_>, args: &[Input<'_>]) -> Option<Vec<u8
             }
         }
         [Input::Text(name), Input::Bool(false)] => {
+            if held[0].code(name).is_some() && page.session.has_scene() {
+                held[1].press_named(name, false)?;
+            }
             for keys in held.iter_mut() {
                 if let Some(code) = keys.code(name) {
                     keys.set_taken(code, false);
