@@ -624,7 +624,6 @@ impl Server {
             has_modules,
             source_id: file.as_deref().and_then(std::path::Path::to_str),
             cursor: offset,
-            byte: doc.text.byte_at(offset),
         })
     }
 
