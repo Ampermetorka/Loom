@@ -1381,10 +1381,12 @@ static LoomDisplayLayer *dequeuePlain(LoomMacDisplay *display, uint32_t kind) {
     return dl;
 }
 
-static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, NSString *path, const double (*rows)[7], size_t count, size_t length) {
+static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, CALayer *layer, NSString *path, const double (*rows)[7], size_t count, size_t length) {
     double look[7];
     memcpy(look, rows[0], sizeof(look));
-    look[3] = 0;
+    BOOL scaleX = look[1] == 2, scaleY = look[1] == 3;
+    double baseScale = scaleX ? layer.transform.m11 : scaleY ? layer.transform.m22 : 0;
+    look[3] = baseScale;
     NSMutableData *key = [NSMutableData dataWithBytes:look length:sizeof(look)];
     [key appendBytes:rows[1] length:length * sizeof(look)];
     CAKeyframeAnimation *play = display->_loops[key];
@@ -1427,7 +1429,7 @@ static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, NSString *path, cons
         } else if (point) {
             [values addObject:[NSValue valueWithPoint:NSMakePoint(row[2], row[3])]];
         } else {
-            [values addObject:@(row[2])];
+            [values addObject:@(baseScale > 0 ? row[2] / baseScale : row[2])];
         }
         at += 1 + extra;
         if (!point && !color && !size && i + 1 < count) {
@@ -1435,7 +1437,11 @@ static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, NSString *path, cons
             [curves addObject:[CAMediaTimingFunction functionWithControlPoints:row[3] :row[4] :row[5] :row[6]]];
         }
     }
-    play = [CAKeyframeAnimation animationWithKeyPath:path];
+    play = [CAKeyframeAnimation animationWithKeyPath:baseScale > 0 ? @"transform" : path];
+    if (baseScale > 0) {
+        play.valueFunction = [CAValueFunction functionWithName:scaleX ? kCAValueFunctionScaleX : kCAValueFunctionScaleY];
+        play.additive = YES;
+    }
     play.values = values;
     play.keyTimes = times;
     if (look[1] == 15) play.calculationMode = kCAAnimationDiscrete;
@@ -1485,7 +1491,7 @@ static void playTimedLoops(LoomMacDisplay *display, CALayer *layer, NSData *__st
             }
             used = cursor - at - 1;
         }
-        CAKeyframeAnimation *play = loopOf(display, paths[path], rows + at, count, used);
+        CAKeyframeAnimation *play = loopOf(display, layer, paths[path], rows + at, count, used);
         NSString *key = path < 9 ? paths[path] : tracks[path - 9];
         if (delay > 0) {
             play = [play copy];
