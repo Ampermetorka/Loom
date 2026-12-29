@@ -3766,6 +3766,70 @@ HStack {
 }
 
 #[test]
+fn removing_a_shown_fire_timer_cancels_its_wake_and_its_events() {
+    use super::Input;
+    let page = PointerPage::open(r#"
+state deadline = 9999999999.0
+state shown = true
+state heard = ""
+on hide() { shown = false }
+VStack { if shown { FireTimer(deadline: deadline, timeout: 20).frame(width: 16, height: 16).onChange { heard += newValue } } }
+"#);
+    let draw = |now: usize, wall: f64| {
+        super::queries::query(page.0, &[Input::Text("timerWall"), Input::Double(wall)]).unwrap();
+        ask(page.0, &[text("render"), list(&[100, 80, now, 1, 1, 0, 0, 0].map(int)), list(&[])]).unwrap();
+    };
+    let heard = || ask(page.0, &[text("read"), int(2)]).unwrap();
+    let scheduled = || crate::with_page_snapshot(page.0, |s| {
+        let timers = s.session.instances().iter().filter(|i| i.kind == loom_runtime::layout::tree::Kind::FireTimer as u8).count();
+        (timers, s.display.drawing().unwrap().next_wake(), s.session.next_deadline(), s.session.timers().len(), s.moves_on)
+    }).unwrap();
+    ask(page.0, &[text("send"), int(1), list(&[int(0), int(0), int(115)])]).unwrap();
+    draw(2, 100.);
+    let (timers, wake, ..) = scheduled();
+    assert_eq!((timers, heard()), (1, text("")));
+    assert!(wake.is_some());
+    ask(page.0, &[text("send"), int(3), list(&[int(1), text("hide"), list(&[])])]).unwrap();
+    draw(4, 101.);
+    assert_eq!(scheduled(), (0, None, None, 0, false));
+    draw(5, 105.5);
+    draw(6, 115.5);
+    draw(7, 130.);
+    assert_eq!(scheduled(), (0, None, None, 0, false));
+    assert_eq!(heard(), text(""));
+}
+
+#[test]
+fn a_fire_timer_counting_down_normally_wakes_only_at_its_scheduled_steps() {
+    use super::Input;
+    let page = PointerPage::open(r#"
+state deadline = 9999999999.0
+state heard = ""
+FireTimer(deadline: deadline, timeout: 20).frame(width: 16, height: 16).onChange { heard += newValue }
+"#);
+    let draw = |now: usize, wall: f64| {
+        super::queries::query(page.0, &[Input::Text("timerWall"), Input::Double(wall)]).unwrap();
+        ask(page.0, &[text("render"), list(&[100, 80, now, 1, 1, 0, 0, 0].map(int)), list(&[])]).unwrap();
+        crate::with_page_snapshot(page.0, |s| {
+            let scene = s.display.drawing().unwrap();
+            (scene.next_wake(), scene.frame_wake(), s.session.next_deadline())
+        }).unwrap()
+    };
+    ask(page.0, &[text("send"), int(1), list(&[int(0), int(0), int(115)])]).unwrap();
+    // Before the last 99% of the countdown there are no sparks, so the page sleeps until the ring's next step.
+    let frame = 1. / 60.;
+    for (now, wall, step) in [(2, 95., 0.2), (3, 95.05, 0.15), (4, 95.1, 0.1)] {
+        let (wake, frame_wake, deadline) = draw(now, wall);
+        assert!((wake.unwrap() - step).abs() < 1e-9, "{wake:?}");
+        assert!(wake.unwrap() > frame);
+        assert_eq!((frame_wake, deadline), (wake, None));
+    }
+    assert_eq!(ask(page.0, &[text("read"), int(1)]).unwrap(), text(""));
+    // Once the sparks start, every frame is requested.
+    assert_eq!(draw(5, 95.25).0, Some(frame));
+}
+
+#[test]
 fn pausing_a_frame_source_from_input_finishes_the_current_frame_without_delaying_a_restart() {
     extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
     let document = motion_tests::test_document(r#"
