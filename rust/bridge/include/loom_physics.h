@@ -69,11 +69,30 @@ typedef struct {
     size_t start, count, stride;
 } LoomPhysicsTable;
 
+typedef struct { uint32_t start, count; } LoomPhysics3DEvents;
+typedef struct { size_t start, end, bytes; } LoomPhysics3DReportField;
+typedef struct { int32_t body, data; bool sensor; } LoomPhysics3DShapeInfo;
+typedef struct { float impulse, value; bool fallback; } LoomPhysics3DJointInfo;
+typedef struct { float x, y, z, i, j, k, w; } LoomPhysics3DPose;
+LoomPhysics3DReportField loom_physics_report_field(const uint8_t *bytes, size_t count, size_t cursor);
+LoomPhysics3DShapeInfo loom_physics_shape_info(const uint8_t *bytes, size_t count, LoomPhysics3DEvents table, int32_t id);
+LoomPhysics3DJointInfo loom_physics_joint_info(const uint8_t *bytes, size_t count, LoomPhysics3DEvents table, int32_t id, uint8_t kind);
+LoomPhysics3DPose loom_physics_interpolate(const uint8_t *bytes, size_t count, LoomPhysicsTable table, int32_t id, float alpha);
+float loom_physics_angular_mass(const uint8_t *bytes, size_t count, LoomPhysicsTable table, int32_t id, float x, float y, float z);
+typedef struct {
+    int32_t shapeA, shapeB, bodyA, bodyB;
+    float location[3], direction[3], speed, impulse;
+    uint32_t awake;
+} LoomPhysics3DContact;
+bool loom_physics_contacts(const uint8_t *bytes, size_t count, LoomPhysics3DEvents range, uint8_t kind,
+                           LoomPhysics3DContact *output, size_t length);
+
 typedef struct {
     LoomPhysicsCounts counts;
-    size_t message;
-    LoomPhysicsTable bodies, shapes, joints;
-    size_t events, touching;
+    LoomPhysics3DEvents message;
+    LoomPhysicsTable bodies;
+    LoomPhysics3DEvents shapes, joints;
+    LoomPhysics3DEvents begin, end, sensorBegin, sensorEnd, touching;
 } LoomPhysicsSnapshot;
 
 typedef struct {

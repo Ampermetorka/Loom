@@ -16,7 +16,6 @@ struct P3Vehicle {
 }
 
 extension ScenePhysics {
-    static let vehicleBit: UInt32 = 0x0800_0000
     static let maxVehicles = 8
     static let maxWheels = 8
 

@@ -2996,14 +2996,200 @@ pub struct SnapshotTable {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+pub struct ReportField {
+    start: usize,
+    end: usize,
+    bytes: usize,
+}
+
+pub fn report_field(bytes: &[u8], cursor: usize) -> Result<ReportField, i32> {
+    let mut r = Reader::new(bytes.get(cursor..).ok_or(LOOM_PHYSICS_ERR_PROTOCOL)?);
+    let size = r.u32()? as usize;
+    let start = cursor + r.pos;
+    r.take(size)?;
+    Ok(ReportField { start, end: cursor + r.pos, bytes: r.u64()?.try_into().map_err(|_| LOOM_PHYSICS_ERR_PROTOCOL)? })
+}
+
+impl EventRange {
+    #[inline]
+    fn active(self, bytes: &[u8], id: i32) -> Option<(u8, [u8; 4], [u8; 4])> {
+        let index = id as u32;
+        if index >= self.count { return None }
+        let at = self.start as usize + index as usize * 9;
+        let row = bytes.get(at..at + 9)?;
+        let flags = row[0];
+        if flags & 1 == 0 { return None }
+        Some((flags, row[1..5].try_into().ok()?, row[5..].try_into().ok()?))
+    }
+}
+
+impl SnapshotTable {
+    fn row(self, bytes: &[u8], id: i32, stride: usize) -> Option<&[u8]> {
+        let index = usize::try_from(id).ok()?;
+        if self.stride != stride || index >= self.count { return None }
+        bytes.get(self.start..)?.get(index.checked_mul(stride)?..)?.get(..stride)
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ShapeInfo {
+    body: i32,
+    data: i32,
+    sensor: bool,
+}
+
+impl Default for ShapeInfo {
+    fn default() -> Self { Self { body: -1, data: 0, sensor: false } }
+}
+
+#[inline]
+pub fn shape_info(bytes: &[u8], table: EventRange, id: i32) -> Option<ShapeInfo> {
+    let (flags, body, data) = table.active(bytes, id)?;
+    Some(ShapeInfo { body: i32::from_le_bytes(body), data: i32::from_le_bytes(data), sensor: flags & 2 != 0 })
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct JointInfo {
+    impulse: f32,
+    value: f32,
+    fallback: bool,
+}
+
+#[inline]
+pub fn joint_info(bytes: &[u8], table: EventRange, id: i32, kind: u8) -> Option<JointInfo> {
+    let (flags, impulse, value) = table.active(bytes, id)?;
+    Some(JointInfo {
+        impulse: f32::from_le_bytes(impulse),
+        value: f32::from_le_bytes(value),
+        fallback: (flags >> 1) & 7 != kind,
+    })
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FramePose {
+    pub x: f32, pub y: f32, pub z: f32,
+    pub i: f32, pub j: f32, pub k: f32, pub w: f32,
+}
+
+impl Default for FramePose {
+    fn default() -> Self { Self { x: 0., y: 0., z: 0., i: 0., j: 0., k: 0., w: 1. } }
+}
+
+pub fn interpolate(bytes: &[u8], table: SnapshotTable, body: i32, alpha: f32, blend: fn(Quat, Quat, f32) -> Quat) -> Option<FramePose> {
+    let mut r = Reader::new(table.row(bytes, body, BODY_BYTES)?);
+    r.take(25).ok()?;
+    let q = r.quat().ok()?;
+    let q0 = r.quat().ok()?;
+    r.take(24).ok()?;
+    let c = r.v3().ok()?;
+    let c0 = r.v3().ok()?;
+    let local = r.v3().ok()?;
+    let a = alpha.min(1.).max(0.);
+    let q = blend(q0, q, a);
+    let p = c0 + (c - c0) * a - rotate(q, local);
+    Some(FramePose { x: p.x, y: p.y, z: p.z, i: q.x, j: q.y, k: q.z, w: q.w })
+}
+
+pub fn angular_mass(bytes: &[u8], table: SnapshotTable, body: i32, axis: [f32; 3]) -> Option<f32> {
+    let axis = V3::from_array(axis);
+    let mut r = Reader::new(table.row(bytes, body, BODY_BYTES)?);
+    let flags = r.u8().ok()?;
+    if !loom_physics::admission::valid_v3(axis) || flags & 1 == 0 || (flags >> 2) & 3 != BodyType::Dynamic as u8 {
+        return None;
+    }
+    r.take(124).ok()?;
+    let x = r.v3().ok()?;
+    let rest = r.v3().ok()?;
+    let y = V3::new(x.y, rest.x, rest.y);
+    let z = V3::new(x.z, rest.y, rest.z);
+    Some(axis.dot(x * axis.x + y * axis.y + z * axis.z))
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct EventRange {
+    start: u32,
+    count: u32,
+}
+
+impl TryFrom<SnapshotTable> for EventRange {
+    type Error = i32;
+    fn try_from(table: SnapshotTable) -> Result<Self, i32> {
+        Ok(Self {
+            start: table.start.try_into().map_err(|_| LOOM_PHYSICS_ERR_PROTOCOL)?,
+            count: table.count.try_into().map_err(|_| LOOM_PHYSICS_ERR_PROTOCOL)?,
+        })
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FrameContact {
+    pub shape_a: i32,
+    pub shape_b: i32,
+    pub body_a: i32,
+    pub body_b: i32,
+    point: [f32; 3],
+    normal: [f32; 3],
+    speed: f32,
+    impulse: f32,
+    awake: u32,
+}
+
+pub fn read_contacts(bytes: &[u8], range: EventRange, kind: u8, output: &mut [FrameContact]) -> Result<(), i32> {
+    let size = match kind {
+        0 => 48,
+        1 => 44,
+        2 => 45,
+        3 => 37,
+        _ => return Err(LOOM_PHYSICS_ERR_PROTOCOL),
+    };
+    let start = range.start as usize;
+    let length = (range.count as usize).checked_mul(size).ok_or(LOOM_PHYSICS_ERR_PROTOCOL)?;
+    if range.count as usize != output.len() {
+        return Err(LOOM_PHYSICS_ERR_PROTOCOL);
+    }
+    let records = bytes.get(start..).and_then(|b| b.get(..length)).ok_or(LOOM_PHYSICS_ERR_PROTOCOL)?;
+    let mut reader = Reader::new(records);
+    for item in output {
+        let (shape_a, shape_b) = if kind == 3 { (-1, -1) } else { (reader.i32()?, reader.i32()?) };
+        *item = FrameContact {
+            shape_a, shape_b,
+            body_a: reader.i32()?,
+            body_b: reader.i32()?,
+            point: reader.v3()?.to_array(),
+            normal: reader.v3()?.to_array(),
+            ..Default::default()
+        };
+        if kind == 3 {
+            std::mem::swap(&mut item.point, &mut item.normal);
+            item.impulse = reader.f32()?;
+            item.awake = u32::from(reader.bool()?);
+        } else {
+            item.speed = reader.f32()?;
+            if kind == 0 { item.impulse = reader.f32()? }
+            if kind == 2 { reader.bool()?; }
+        }
+    }
+    reader.finish()
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 pub struct Snapshot {
     counts: SnapshotCounts,
-    message: usize,
+    message: EventRange,
     bodies: SnapshotTable,
-    shapes: SnapshotTable,
-    joints: SnapshotTable,
-    events: usize,
-    touching: usize,
+    shapes: EventRange,
+    joints: EventRange,
+    begin: EventRange,
+    end: EventRange,
+    sensor_begin: EventRange,
+    sensor_end: EventRange,
+    touching: EventRange,
 }
 
 pub fn describe_snapshot(bytes: &[u8]) -> Result<Snapshot, i32> {
@@ -3033,10 +3219,9 @@ pub fn describe_snapshot(bytes: &[u8]) -> Result<Snapshot, i32> {
         },
     };
     let mut snapshot = Snapshot { counts, ..Default::default() };
-    let message = r.pos;
     let length = r.u32()? as usize;
     if length != 0 {
-        snapshot.message = message;
+        snapshot.message = SnapshotTable { start: r.pos, count: length, stride: 1 }.try_into()?;
         r.take(length)?;
     }
     let mut table = |count: Option<usize>, stride: usize| -> Result<SnapshotTable, i32> {
@@ -3052,19 +3237,19 @@ pub fn describe_snapshot(bytes: &[u8]) -> Result<Snapshot, i32> {
         snapshot.bodies = table(Some(slots), BODY_BYTES)?;
     }
     if flags & SNAP_SHAPES != 0 {
-        snapshot.shapes = table(None, 9)?;
+        snapshot.shapes = table(None, 9)?.try_into()?;
     }
     if flags & SNAP_JOINTS != 0 {
-        snapshot.joints = table(None, 9)?;
+        snapshot.joints = table(None, 9)?.try_into()?;
     }
     if flags & SNAP_EVENTS != 0 {
-        snapshot.events = table(None, 48)?.start - 4;
-        table(None, 44)?;
-        table(None, 45)?;
-        table(None, 45)?;
+        snapshot.begin = table(None, 48)?.try_into()?;
+        snapshot.end = table(None, 44)?.try_into()?;
+        snapshot.sensor_begin = table(None, 45)?.try_into()?;
+        snapshot.sensor_end = table(None, 45)?.try_into()?;
     }
     if flags & SNAP_TOUCHING != 0 {
-        snapshot.touching = table(None, 37)?.start - 4;
+        snapshot.touching = table(None, 37)?.try_into()?;
     }
     r.finish()?;
     Ok(snapshot)
@@ -4752,8 +4937,10 @@ mod snapshot_tests {
             write_world_snapshot(&world, flags, &mut w);
             let view = describe_snapshot(&bytes).unwrap();
             assert_eq!(view.counts.bodies, 1);
-            assert_eq!(view.events != 0, flags & SNAP_EVENTS != 0);
-            assert_eq!(view.touching != 0, flags & SNAP_TOUCHING != 0);
+            for range in [view.begin, view.end, view.sensor_begin, view.sensor_end] {
+                assert_eq!(range.start != 0, flags & SNAP_EVENTS != 0);
+            }
+            assert_eq!(view.touching.start != 0, flags & SNAP_TOUCHING != 0);
             if flags & SNAP_BODIES == 0 {
                 assert_eq!(view.bodies.count, 0);
             } else {
@@ -5057,5 +5244,84 @@ mod frame_tests {
         assert_eq!(execute_edits(handle, &commands, &mut buffer), 0);
         assert_eq!(with_world(handle, |world| world.is_valid(body)), Some(true));
         assert_eq!(world_destroy(handle), LOOM_PHYSICS_OK);
+    }
+}
+
+#[cfg(test)]
+mod frame_fields {
+    use super::*;
+
+    #[test]
+    fn contact_tables_keep_directions_speeds_and_impulses() {
+        let event = ContactEvent {
+            body_a: 1, body_b: 2, shape_a: 3, shape_b: 4,
+            point: V3::new(5., 6., 7.), normal: V3::new(0., 1., 0.), speed: 8.,
+        };
+        for kind in 0..4 {
+            let mut bytes = vec![0; 3];
+            let mut w = Writer { buf: &mut bytes };
+            if kind == 3 {
+                w.i32(event.body_a);
+                w.i32(event.body_b);
+                w.v3(event.normal);
+                w.v3(event.point);
+                w.f32(9.);
+                w.bool(true);
+            } else {
+                write_contact_event(event, &mut w);
+                if kind == 0 { w.f32(9.) }
+                if kind == 2 { w.bool(true) }
+            }
+            let table = EventRange { start: 3, count: 1 };
+            let mut out = [FrameContact::default()];
+            for end in 0..bytes.len() {
+                assert!(read_contacts(&bytes[..end], table, kind, &mut out).is_err());
+            }
+            assert!(read_contacts(&bytes, table, kind, &mut []).is_err());
+            read_contacts(&bytes, table, kind, &mut out).unwrap();
+            let c = out[0];
+            assert_eq!([c.body_a, c.body_b], [1, 2]);
+            assert_eq!([c.shape_a, c.shape_b], if kind == 3 { [-1; 2] } else { [3, 4] });
+            assert_eq!(c.point, event.point.to_array());
+            assert_eq!(c.normal, event.normal.to_array());
+            assert_eq!(c.impulse, if matches!(kind, 0 | 3) { 9. } else { 0. });
+            assert_eq!(c.speed, if kind == 3 { 0. } else { event.speed });
+            assert_eq!(c.awake, u32::from(kind == 3));
+        }
+    }
+
+    #[test]
+    fn frame_queries_match_the_solver_and_reject_missing_rows() {
+        let mut world = World::new(WorldDef::default());
+        let body = world.create_body(BodyDef {
+            body_type: BodyType::Dynamic,
+            position: V3::new(0., 5., 0.),
+            linear_velocity: V3::new(1., 0., 0.),
+            angular_velocity: V3::new(1., 2., 0.),
+            ..BodyDef::default()
+        });
+        let shape = world.add_shape(body, &Geometry::Sphere { radius: 0.5 }, ShapeDef { user_data: 72, ..ShapeDef::default() });
+        world.step(1. / 60., 4);
+        let mut bytes = Vec::new();
+        let mut w = Writer::new(&mut bytes);
+        w.u32(1);
+        write_world_snapshot(&world, SNAP_ALL, &mut w);
+        let view = describe_snapshot(&bytes).unwrap();
+        let hit = shape_info(&bytes, view.shapes, shape).unwrap();
+        assert_eq!((hit.body, hit.data, hit.sensor), (body, 72, false));
+        assert!(shape_info(&bytes, view.shapes, -1).is_none());
+        assert!(joint_info(&bytes, view.joints, 0, 0).is_none());
+        let axis = V3::new(2., 4., -5.);
+        assert_eq!(angular_mass(&bytes, view.bodies, body, axis.to_array()), Some(world.inverse_angular_mass(body, axis)));
+        for alpha in [-0.1, 0., 0.25, 0.9, 1., 1.1] {
+            let answer = interpolate(&bytes, view.bodies, body, alpha, Quat::slerp).unwrap();
+            let pose = world.interpolated_transform(body, alpha);
+            assert_eq!([answer.x, answer.y, answer.z], pose.p.to_array());
+            assert_eq!([answer.i, answer.j, answer.k, answer.w], [pose.q.x, pose.q.y, pose.q.z, pose.q.w]);
+        }
+        let mut invalid = view.bodies;
+        invalid.start = usize::MAX;
+        assert!(interpolate(&bytes, invalid, body, 0., Quat::slerp).is_none());
+        assert!(angular_mass(&bytes, invalid, body, axis.to_array()).is_none());
     }
 }

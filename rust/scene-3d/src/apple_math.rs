@@ -244,6 +244,40 @@ pub(super) fn action(q: V4, v: [f32; 3]) -> [f32; 3] {
     [a, b, c]
 }
 
+pub(super) fn local_rotation(matrix: Matrix, lengths: [f32; 3]) -> V4 {
+    let m = [0, 1, 2].map(|i| matrix[i].map(|x| x / lengths[i]));
+    let [a, b, c] = [0, 1, 2].map(|i| m[i][i]);
+    let trace = a + b + c;
+    let q = if trace >= 0. {
+        let r = 2. * (1. + trace).sqrt();
+        let scale = reciprocal(r);
+        [
+            (m[1][2] - m[2][1]) * scale,
+            (m[2][0] - m[0][2]) * scale,
+            (m[0][1] - m[1][0]) * scale,
+            r * 0.25,
+        ]
+    } else {
+        let (i, d) = if a >= b && a >= c {
+            (0, 1. - b - c + a)
+        } else if b >= c {
+            (1, 1. - a - c + b)
+        } else {
+            (2, 1. - a - b + c)
+        };
+        let r = 2. * d.sqrt();
+        let scale = reciprocal(r);
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        let mut q = [0.; 4];
+        q[i] = r * 0.25;
+        q[j] = (m[i][j] + m[j][i]) * scale;
+        q[k] = (m[i][k] + m[k][i]) * scale;
+        q[3] = (m[j][k] - m[k][j]) * scale;
+        q
+    };
+    unit_rotation(q)
+}
+
 #[inline]
 pub(super) fn unit_rotation(q: V4) -> V4 {
     let length = dot4(q, q);

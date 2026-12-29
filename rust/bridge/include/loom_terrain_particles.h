@@ -157,6 +157,30 @@ LoomBridgeAnswer loom_particle_flight(LoomParticleView view, const void *_Nonnul
                                       size_t stride, const float *_Nonnull heights, size_t samples);
 uint32_t loom_particle_read(uint64_t id, LoomParticleCard *_Nonnull output, size_t count);
 
+typedef struct {
+    LoomRigMatrix world;
+    LoomRigVector size, lo, hi;
+    uint8_t kind;
+} LoomBodyPiece3D;
+typedef struct {
+    LoomRigMatrix inverse;
+    LoomRigVector position;
+    LoomRigQuaternion rotation;
+    uint32_t category, mask;
+    bool character, vehicle, terrain, contacts, layered;
+} LoomBodySetup3D;
+intptr_t loom_scene_hull_piece(LoomBodySetup3D setup, const LoomBodyPiece3D *pieces, size_t count);
+typedef struct {
+    int32_t id;
+    uint32_t category, mask;
+    LoomRigVector center, half;
+    float gravityScale, breakImpulse, density, friction, restitution;
+    uint8_t kind;
+    bool sensor, events, constant, extended;
+} LoomInstalledBody3D;
+LoomInstalledBody3D loom_scene_body(uint64_t id, LoomBodySetup3D setup, const uint8_t *spec, size_t length,
+                                   const LoomBodyPiece3D *pieces, size_t count, const LoomMeshVertex *vertices, size_t vertex_count);
+
 typedef struct { float x, z, cell; } LoomParticleSquare;
 
 LoomParticleSquare loom_particle_square(float x, float z, float cell);

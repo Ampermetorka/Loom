@@ -7,23 +7,9 @@ public typealias Quat = simd_quatf
 
 let p3Identity = Quat(ix: 0, iy: 0, iz: 0, r: 1)
 let p3MaxMagnitude: Float = 1e12
-let p3MaxWorkers = 64
 
 @inline(__always) func p3Valid(_ x: Float) -> Bool { abs(x) <= p3MaxMagnitude }
-@inline(__always) func p3Valid(_ v: V3) -> Bool { all(simd_abs(v) .<= V3(repeating: p3MaxMagnitude)) }
 
-@inline(__always) func dot3(_ a: V3, _ b: V3) -> Float { a.x * b.x + a.y * b.y + a.z * b.z }
-
-@inline(__always) func norm3(_ v: V3) -> V3 {
-    let l = dot3(v, v).squareRoot()
-    return l < 1e-12 ? V3(0, 0, 0) : V3(v.x / l, v.y / l, v.z / l)
-}
-
-@inline(__always) func rotate(_ q: Quat, _ v: V3) -> V3 {
-    let u = q.imag
-    let t = 2 * simd_cross(u, v)
-    return v + q.real * t + simd_cross(u, t)
-}
 
 public struct P3Transform: Equatable {
     public var p: V3
@@ -196,23 +182,27 @@ public struct P3Watchdog {
     }
 }
 
-public struct P3ContactEvent: Equatable {
-    public var shapeA: Int32
-    public var shapeB: Int32
-    public var bodyA: Int32
-    public var bodyB: Int32
-    public var point: V3
-    public var normal: V3
-    public var speed: Float
+public typealias P3ContactEvent = LoomPhysics3DContact
 
+extension LoomPhysics3DContact: @retroactive Equatable {
     public init(shapeA: Int32, shapeB: Int32, bodyA: Int32, bodyB: Int32, point: V3, normal: V3, speed: Float) {
-        self.shapeA = shapeA
-        self.shapeB = shapeB
-        self.bodyA = bodyA
-        self.bodyB = bodyB
-        self.point = point
-        self.normal = normal
-        self.speed = speed
+        self.init(shapeA: shapeA, shapeB: shapeB, bodyA: bodyA, bodyB: bodyB, location: point.coordinates,
+                  direction: normal.coordinates, speed: speed, impulse: 0, awake: 0)
+    }
+
+    public var point: V3 {
+        get { V3(location.0, location.1, location.2) }
+        set { location = newValue.coordinates }
+    }
+
+    public var normal: V3 {
+        get { V3(direction.0, direction.1, direction.2) }
+        set { direction = newValue.coordinates }
+    }
+
+    public static func == (a: Self, b: Self) -> Bool {
+        a.shapeA == b.shapeA && a.shapeB == b.shapeB && a.bodyA == b.bodyA && a.bodyB == b.bodyB
+            && a.point == b.point && a.normal == b.normal && a.speed == b.speed
     }
 }
 
@@ -318,16 +308,6 @@ public enum P3Scenes {
 
     public static func walls(_ w: P3World, half: Float, height: Float) {
         _ = w.fixture(P3WireOp.sceneWalls, size: half, extra: height)
-    }
-
-    public static func hullPoints(_ rng: inout Random, radius: Float) -> [V3] {
-        var pts: [V3] = []
-        pts.reserveCapacity(12)
-        for _ in 0..<12 {
-            let d = norm3(V3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)))
-            pts.append(d * radius * rng.range(0.7, 1))
-        }
-        return pts
     }
 
     public static func mixed(_ w: P3World, count: Int, seed: UInt64 = 7, area: Float = 12) -> [Int32] {

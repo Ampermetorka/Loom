@@ -3609,6 +3609,53 @@ pub extern "C" fn loom_physics_validated(settings: protocol::Settings) -> protoc
     guard(protocol::Settings::FALLBACK, || settings.validated())
 }
 
+fn physics_field<R: Default>(bytes: *const u8, count: usize, work: impl FnOnce(&[u8]) -> Option<R>) -> R {
+    guard(R::default(), || lend(bytes, count, |data| data.and_then(work).unwrap_or_default()))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_report_field(bytes: *const u8, count: usize, cursor: usize) -> protocol::ReportField {
+    physics_field(bytes, count, |b| protocol::report_field(b, cursor).ok())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_shape_info(bytes: *const u8, count: usize, table: protocol::EventRange, id: i32) -> protocol::ShapeInfo {
+    physics_field(bytes, count, |b| protocol::shape_info(b, table, id))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_joint_info(bytes: *const u8, count: usize, table: protocol::EventRange, id: i32, kind: u8) -> protocol::JointInfo {
+    physics_field(bytes, count, |b| protocol::joint_info(b, table, id, kind))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_interpolate(bytes: *const u8, count: usize, table: protocol::SnapshotTable, id: i32, alpha: f32) -> protocol::FramePose {
+    physics_field(bytes, count, |b| protocol::interpolate(b, table, id, alpha, camera::frame_rotation))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_angular_mass(bytes: *const u8, count: usize, table: protocol::SnapshotTable, id: i32, x: f32, y: f32, z: f32) -> f32 {
+    physics_field(bytes, count, |b| protocol::angular_mass(b, table, id, [x, y, z]))
+}
+
+impl Number for protocol::FrameContact {}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_contacts(
+    bytes: *const u8, count: usize, range: protocol::EventRange, kind: u8,
+    output: *mut protocol::FrameContact, length: usize,
+) -> bool {
+    guard(false, || {
+        if overlaps(bytes, count, output, length) { return false }
+        lend(bytes, count, |bytes| {
+            let Some(bytes) = bytes else { return false };
+            lend_written(output, length, |out| {
+                out.is_some_and(|out| protocol::read_contacts(bytes, range, kind, out).is_ok())
+            })
+        })
+    })
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_physics_obstacles(
     id: u64, limit: usize, sensors: bool, output: *mut protocol::Obstacle, capacity: usize,
@@ -3623,6 +3670,35 @@ numbers!(protocol::Obstacle protocol::Edit protocol::Collider protocol::HeightEd
 #[unsafe(no_mangle)]
 extern "C" fn loom_physics_body(id: u64, body: protocol::Body) -> i32 {
     guard(-1, || body.create(id).unwrap_or(-1))
+}
+
+impl Number for camera::BodyPiece {}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_hull_piece(setup: camera::BodySetup, pieces: *const camera::BodyPiece, count: usize) -> isize {
+    guard(-1, || lend(pieces, count, |p| p.and_then(|parts| setup.hull_source(parts)).map_or(-1, |i| i as isize)))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_body(
+    id: u64, setup: camera::BodySetup, spec: *const u8, length: usize,
+    pieces: *const camera::BodyPiece, count: usize, vertices: *const loom_terrain_particles::Vertex, vertex_count: usize,
+) -> camera::InstalledBody {
+    let failed = camera::InstalledBody { id: -1, ..Default::default() };
+    guard(failed, || {
+        lend_short(spec, length, |bytes| {
+            let bytes = bytes?;
+            lend_optional(pieces, count, |parts| {
+                let parts = parts?;
+                lend_optional(vertices, vertex_count, |mesh| {
+                    let mesh = mesh?;
+                    loom_runtime::session::packet::value(bytes, |values, value| {
+                        protocol::with_world(id, |world| setup.install(world, values, value, parts, mesh))?
+                    })?
+                })
+            })
+        }).unwrap_or(failed)
+    })
 }
 
 #[unsafe(no_mangle)]
