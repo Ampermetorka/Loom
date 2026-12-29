@@ -20,13 +20,6 @@ pub struct LoomJointTrack {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct LoomJointKey {
-    time: f32,
-    pose: LoomRigPose,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
 pub struct LoomPoseJoint {
     pose: LoomRigPose,
     inverse_bind: LoomRigMatrix,
@@ -103,22 +96,6 @@ pub fn clip(tracks: &[LoomJointTrack], values: &[[u8; 4]]) -> LoomBridgeAnswer {
             )
         },
     )
-}
-
-pub fn keys(id: u64, joint: u32, out: &mut [LoomJointKey]) -> bool {
-    let (Some(clip), Ok(joint)) = (find::<Clip>(id), u16::try_from(joint)) else {
-        return false;
-    };
-    let mut i = 0;
-    clip.track(joint, |time, pose| {
-        if let Some(key) = out.get_mut(i) {
-            *key = LoomJointKey {
-                time,
-                pose: pose.into(),
-            };
-        }
-        i += 1;
-    }) && i == out.len()
 }
 
 fn joint(index: i32) -> Option<Option<usize>> {

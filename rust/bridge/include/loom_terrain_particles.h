@@ -80,14 +80,6 @@ LoomVoxelModelAnswer loom_3d_voxels(uint32_t sx, uint32_t sy, uint32_t sz, float
                                    const uint32_t *_Nonnull palette, size_t palette_count,
                                    const uint8_t *_Nonnull grid, size_t grid_count);
 
-LoomBridgeAnswer loom_particle_cards(double time, const float *_Nonnull view, size_t view_count,
-                                    const float *_Nonnull systems, size_t system_values,
-                                    const uint32_t *_Nonnull codes, size_t code_values,
-                                    const float *_Nonnull samples, size_t sample_count);
-uint32_t loom_particle_rebuild_grid(float x, float z, float cell, const float *_Nonnull obstacles,
-                                   size_t obstacle_count, const float *_Nonnull samples,
-                                   size_t sample_count, float *_Nonnull output, size_t length);
-
 typedef struct { double x, y, width, height; } LoomParticleArea;
 typedef struct { double x, y; } LoomParticlePoint;
 typedef struct { double birth_rate, lifetime, lifetime_range; } LoomParticleCellRates;
@@ -355,15 +347,6 @@ typedef struct {
 LoomRigControls loom_rig_settings(const uint8_t *_Nonnull packet, size_t length);
 
 typedef struct {
-    int32_t pelvis;
-    int32_t root;
-    int32_t lean_joint;
-    uint32_t foot_count;
-    uint32_t look_count;
-    uint32_t eye_count;
-} LoomRigBinding;
-
-typedef struct {
     uint32_t joint;
     LoomRigVector axis;
     float length;
@@ -516,12 +499,6 @@ typedef struct {
 LoomRigAttachment loom_rig_attach(uint64_t id, uint64_t poses, LoomRigTargets targets,
                                   const uint32_t *_Nonnull indices, size_t index_count,
                                   const LoomRigSpringInput *_Nonnull springs, size_t spring_count);
-LoomBridgeAnswer loom_rig_make(LoomRigBinding binding, const LoomRigJoint *_Nonnull joints, size_t joint_count,
-                              const uint32_t *_Nonnull indices, size_t index_count,
-                              const LoomRigSpringInput *_Nonnull springs, size_t spring_count);
-uint32_t loom_rig_rebind(uint64_t id, LoomRigBinding binding, const LoomRigJoint *_Nonnull joints, size_t joint_count,
-                         const uint32_t *_Nonnull indices, size_t index_count,
-                         const LoomRigSpringInput *_Nonnull springs, size_t spring_count);
 uint32_t loom_rig_update_springs(uint64_t id, const LoomRigSpring *_Nonnull springs, size_t count);
 uint32_t loom_rig_spring_bindings(uint64_t id, LoomRigSpringBinding *_Nonnull output, size_t count);
 LoomRigMotion loom_rig_step_locomotion(uint64_t id, LoomRigLocomotion frame);

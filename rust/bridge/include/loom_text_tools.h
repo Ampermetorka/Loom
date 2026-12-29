@@ -13,7 +13,6 @@ size_t loom_span_plan(intptr_t length, const LoomSpanFields *_Nonnull marks, siz
 
 size_t loom_text_without_emoji(uint8_t *_Nonnull text, size_t length);
 intptr_t loom_text_glyph_count(const uint8_t *_Nonnull text, size_t length);
-uint32_t loom_text_links(const uint16_t *_Nonnull text, size_t length, uint32_t *_Nonnull answer, size_t count);
 size_t loom_text_link_batch(const uint16_t *_Nonnull text, size_t length, size_t start, void *_Nonnull answer, size_t count);
 bool loom_text_has_complete_link_tail(const uint16_t *_Nonnull text, size_t length, size_t start, size_t end);
 

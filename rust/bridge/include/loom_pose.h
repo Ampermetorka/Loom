@@ -102,11 +102,6 @@ typedef struct {
 } LoomJointTrack;
 
 typedef struct {
-    float time;
-    LoomRigPose pose;
-} LoomJointKey;
-
-typedef struct {
     LoomRigPose pose;
     LoomRigMatrix inverse_bind;
     int32_t parent;
@@ -190,7 +185,6 @@ uint32_t loom_playback_markers(uint64_t id, uint32_t *_Nonnull indices, size_t c
 LoomPlaybackStatus loom_playback_advance(uint64_t id, float dt, size_t pending, LoomPoseSample *_Nonnull samples, size_t count);
 
 LoomBridgeAnswer loom_pose_clip(const LoomJointTrack *_Nonnull tracks, size_t count, const float *_Nonnull values, size_t length);
-uint32_t loom_pose_keys(uint64_t clip, uint32_t joint, LoomJointKey *_Nonnull output, size_t count);
 uint32_t loom_mesh_weights(uint64_t id, const LoomPoseSample *_Nonnull samples, size_t count,
                            const float *_Nonnull snapshot, size_t saved, float *_Nonnull weights, size_t length,
                            uint8_t *_Nonnull activity, size_t activity_count);

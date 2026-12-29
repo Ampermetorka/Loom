@@ -1,11 +1,10 @@
 use loom_terrain_particles::Error;
 use loom_terrain_particles::particles::{
-    Batch, Bounds, Card, Frame, Grid, HEIGHT_COUNT, MAX_PARTICLES, MAX_SYSTEMS, System,
+    Batch, Card, Frame, Grid, MAX_PARTICLES, MAX_SYSTEMS, System,
 };
 
 const SYSTEM_VALUES: usize = 48;
 const SYSTEM_CODES: usize = 12;
-const CARD_BYTES: usize = 12 * size_of::<f32>() + 2;
 const PARALLEL_PARTICLES: usize = 8192;
 
 #[repr(C)]
@@ -133,43 +132,6 @@ pub(crate) fn read(id: u64, out: &mut [Output]) -> bool {
     .unwrap_or(false)
 }
 
-pub(crate) fn card_bytes(
-    time: f64,
-    view: &[f32],
-    input: &[f32],
-    codes: &[u32],
-    samples: &[f32],
-) -> Option<Vec<u8>> {
-    let &[ex, ey, ez, rx, ry, rz, ux, uy, uz] = view else {
-        return None;
-    };
-    let frame = Frame {
-        time,
-        eye: [ex, ey, ez],
-        right: [rx, ry, rz],
-        up: [ux, uy, uz],
-        budget: MAX_PARTICLES,
-    };
-    let (rows, rem) = input.as_chunks::<SYSTEM_VALUES>();
-    let (codes, rem_codes) = codes.as_chunks::<SYSTEM_CODES>();
-    if !rem.is_empty()
-        || !rem_codes.is_empty()
-        || rows.len() != codes.len()
-        || rows.len() > MAX_SYSTEMS
-    {
-        return None;
-    }
-    let cards = compute(&frame, rows.iter().zip(codes.iter().copied()), samples)?;
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(cards.len().checked_mul(CARD_BYTES)?)
-        .ok()?;
-    for card in cards {
-        write_card(card, &mut bytes);
-    }
-    Some(bytes)
-}
-
 fn compute<'a>(
     frame: &Frame,
     rows: impl ExactSizeIterator<Item = (&'a [f32; SYSTEM_VALUES], [u32; SYSTEM_CODES])>,
@@ -242,53 +204,14 @@ fn system(
     System::from_gpu(values, glyphs, splash_glyphs, counts)
 }
 
-fn write_card(card: Card, output: &mut Vec<u8>) {
-    let mut bytes = [0; CARD_BYTES];
-    let (values, flags) = bytes.split_at_mut(48);
-    let coordinates = [card.centre, card.across, card.along, card.color];
-    for (field, value) in values
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(coordinates.into_iter().flatten())
-    {
-        field.copy_from_slice(&value.to_le_bytes());
-    }
-    flags[0] = card.code;
-    flags[1] = u8::from(card.is_narrow) | (u8::from(card.is_lit) << 1);
-    output.extend_from_slice(&bytes);
-}
-
-pub(crate) fn rebuild_grid(
-    grid: Grid,
-    obstacles: &[f32],
-    samples: &[f32],
-    output: &mut [f32],
-) -> bool {
-    let (items, rem) = obstacles.as_chunks::<6>();
-    let Ok(output) = <&mut [f32; HEIGHT_COUNT]>::try_from(output) else {
-        return false;
-    };
-    if !rem.is_empty() {
-        return false;
-    }
-    let bounds = items.iter().map(|&[lx, ly, lz, hx, hy, hz]| Bounds {
-        lo: [lx, ly, lz],
-        hi: [hx, hy, hz],
-    });
-    grid.rebuild_samples_into(samples, bounds, output).is_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_terrain_particles::particles::{self, Spec};
+    use loom_terrain_particles::particles::{self, Bounds, HEIGHT_COUNT, Spec};
 
-    fn view(frame: Frame) -> [f32; 9] {
-        let [ex, ey, ez] = frame.eye;
-        let [rx, ry, rz] = frame.right;
-        let [ux, uy, uz] = frame.up;
-        [ex, ey, ez, rx, ry, rz, ux, uy, uz]
+    fn cards(frame: &Frame, input: &[f32], codes: &[u32], samples: &[f32]) -> Option<Vec<Card>> {
+        let rows = input.as_chunks::<SYSTEM_VALUES>().0.iter();
+        compute(frame, rows.zip(codes.as_chunks::<SYSTEM_CODES>().0.iter().copied()), samples)
     }
 
     fn gpu(spec: &Spec<'_>, grid: Option<Grid>) -> ([f32; SYSTEM_VALUES], [u32; SYSTEM_CODES]) {
@@ -447,8 +370,8 @@ mod tests {
             input.extend(row);
             codes.extend(row_codes);
         }
-        let output = card_bytes(frame.time, &view(frame), &input, &codes, &heights).unwrap();
-        assert_eq!(output.len(), expected.len() * CARD_BYTES);
+        let output = cards(&frame, &input, &codes, &heights).unwrap();
+        assert_eq!(output, expected);
         assert!(
             expected
                 .iter()
@@ -456,18 +379,6 @@ mod tests {
         );
         assert!(expected.iter().any(|card| !card.is_lit && card.is_narrow));
         assert!(expected.iter().any(|card| card.is_lit && card.code == b'+'));
-        for (card, bytes) in expected.iter().zip(output.as_chunks::<CARD_BYTES>().0) {
-            for (offset, value) in [card.centre, card.across, card.along, card.color]
-                .into_iter()
-                .flatten()
-                .enumerate()
-            {
-                assert_eq!(bytes[offset * 4..offset * 4 + 4], value.to_le_bytes());
-            }
-            assert_eq!(bytes[48], card.code);
-            assert_eq!(bytes[49] & 1 != 0, card.is_narrow);
-            assert_eq!(bytes[49] & 2 != 0, card.is_lit);
-        }
     }
 
     #[test]
@@ -501,13 +412,8 @@ mod tests {
         let range = 0..batch.len();
         let mut expected = Vec::new();
         batch.step_range(range.clone(), &mut expected).unwrap();
-        let output = card_bytes(frame.time, &view(frame), &input, &codes, &heights).unwrap();
-        assert_eq!(output.len(), expected.len() * CARD_BYTES);
-        let mut reference = Vec::new();
-        for card in expected {
-            write_card(card, &mut reference);
-        }
-        assert_eq!(output, reference);
+        let output = cards(&frame, &input, &codes, &heights).unwrap();
+        assert_eq!(output, expected);
     }
 
     #[test]
@@ -529,52 +435,16 @@ mod tests {
         input[1] = -1.;
         let heights = [0.; HEIGHT_COUNT];
         let frame = Frame::default();
-        let output = card_bytes(0., &view(frame), &input, &codes, &heights).unwrap();
+        let output = cards(&frame, &input, &codes, &heights).unwrap();
         let systems = [system(&input, &codes, MAX_PARTICLES).unwrap()];
         let batch = Batch::new(&systems, &frame, Some(&heights)).unwrap();
         let mut expected = Vec::new();
         batch
-            .for_each_card(0..batch.len(), |card| write_card(card, &mut expected))
+            .for_each_card(0..batch.len(), |card| expected.push(card))
             .unwrap();
-        assert!(expected.len() > MAX_PARTICLES * 3 * CARD_BYTES);
+        assert!(expected.len() > MAX_PARTICLES * 3);
         assert_eq!(output.len(), expected.len());
         assert!(output == expected);
-    }
-
-    #[test]
-    fn particles_frame_rejects_bad_buffer_lengths_and_bad_count() {
-        let frame = Frame::default();
-        let spec = Spec {
-            count: 2,
-            ..Spec::default()
-        };
-        let (input, mut codes) = gpu(&spec, None);
-        assert!(card_bytes(frame.time, &view(frame)[..8], &input, &codes, &[]).is_none());
-        assert!(
-            card_bytes(
-                frame.time,
-                &view(frame),
-                &input[..input.len() - 1],
-                &codes,
-                &[]
-            )
-            .is_none()
-        );
-        assert!(
-            card_bytes(
-                frame.time,
-                &view(frame),
-                &input,
-                &codes[..codes.len() - 1],
-                &[]
-            )
-            .is_none()
-        );
-        assert!(card_bytes(frame.time, &view(frame), &input, &codes, &[0.0]).is_none());
-        codes[9] = MAX_PARTICLES as u32 + 1;
-        assert!(card_bytes(frame.time, &view(frame), &input, &codes, &[]).is_none());
-        codes[9] = 2;
-        assert!(card_bytes(f64::NAN, &view(frame), &input, &codes, &[]).is_none());
     }
 
     #[test]
@@ -589,10 +459,10 @@ mod tests {
         invalid[0] = f32::INFINITY;
         let input = [invalid, valid].concat();
         let codes = [codes, codes].concat();
-        let output = card_bytes(frame.time, &view(frame), &input, &codes, &[]).unwrap();
-        assert_eq!(output.len(), 2 * CARD_BYTES);
+        let output = cards(&frame, &input, &codes, &[]).unwrap();
+        assert_eq!(output.len(), 2);
         assert!(
-            card_bytes(frame.time, &view(frame), &[], &[], &[])
+            cards(&frame, &[], &[], &[])
                 .unwrap()
                 .is_empty()
         );
@@ -630,34 +500,12 @@ mod tests {
             let mut single = codes;
             single[9] = 1;
             single[11] = seed;
-            let actual = card_bytes(frame.time, &view(frame), &values, &single, &samples).unwrap();
+            let actual = cards(&frame, &values, &single, &samples).unwrap();
             let mut expected = Vec::new();
             batch
-                .for_each_card(index..index + 1, |card| write_card(card, &mut expected))
+                .for_each_card(index..index + 1, |card| expected.push(card))
                 .unwrap();
             assert_eq!(actual, expected);
         }
-    }
-
-    #[test]
-    fn rebuilding_a_grid_accepts_float_obstacles_and_keeps_valid_heights() {
-        let grid = Grid::centered([0.0; 2], 1.0).unwrap();
-        let mut samples = [1.5; HEIGHT_COUNT];
-        samples[0] = 1e16;
-        let obstacle = [0.0, 0.0, 0.0, 0.5, 2.5, 0.5];
-        let mut heights = [0.0; HEIGHT_COUNT];
-        assert!(rebuild_grid(grid, &obstacle, &samples, &mut heights));
-        assert_eq!(grid.height_at(&heights, -23.5, -23.5), Ok(0.0));
-        assert_eq!(grid.height_at(&heights, 0.0, 0.0), Ok(2.5));
-        assert_eq!(grid.height_at(&heights, 2.0, 2.0), Ok(1.5));
-        assert!(!rebuild_grid(grid, &[], &samples[1..], &mut heights));
-        assert_eq!(grid.height_at(&heights, 0.0, 0.0), Ok(2.5));
-        assert!(!rebuild_grid(grid, &obstacle[..5], &samples, &mut heights));
-        assert!(!rebuild_grid(
-            grid,
-            &obstacle,
-            &samples,
-            &mut heights[..HEIGHT_COUNT - 1]
-        ));
     }
 }

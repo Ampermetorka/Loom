@@ -8,7 +8,6 @@ use crate::{LoomBridgeAnswer, find, keep};
 use loom_render::{
     Frame,
     geometry::Affine,
-    picture::PictureBitmap,
     picture_layer::{Cap, CornerClip, Element, Gradient, Join, Pen, PictureLayer, Spread},
 };
 use std::sync::Mutex;
@@ -248,48 +247,6 @@ pub(crate) fn border(
     })
 }
 
-pub(crate) fn image(
-    id: u64,
-    bitmap: u64,
-    frame: Rect,
-    transform: Transform,
-    flags: u32,
-    tint: u32,
-    clip: Corners,
-) -> bool {
-    let [r, g, b, a] = tint.to_be_bytes().map(|v| f32::from(v) / 255.);
-    image_color(
-        id,
-        bitmap,
-        frame,
-        transform,
-        flags,
-        Pixel {
-            blue: b * a,
-            green: g * a,
-            red: r * a,
-            alpha: a,
-        },
-        clip,
-    )
-}
-
-pub(crate) fn image_color(
-    id: u64,
-    bitmap: u64,
-    frame: Rect,
-    transform: Transform,
-    flags: u32,
-    tint: Pixel,
-    clip: Corners,
-) -> bool {
-    if flags & 4 != 0 && !clip.clip().is_some_and(CornerClip::is_valid) {
-        return false;
-    }
-    find::<PictureBitmap>(bitmap)
-        .is_some_and(|bitmap| image_pixels(id, bitmap.image(), frame, transform, flags, tint, clip))
-}
-
 pub(crate) fn image_pixels(
     id: u64,
     image: loom_pixels::Image<'_>,
@@ -321,15 +278,6 @@ pub(crate) fn image_pixels(
     })
 }
 
-pub(crate) fn corners(id: u64, transform: Transform, clip: Corners) -> bool {
-    change(id, |stack| {
-        stack
-            .last_mut()?
-            .keep_corners(clip.clip()?, transform.into())
-            .ok()
-    })
-}
-
 pub(crate) fn group(id: u64, operation: u32, opacity: f32) -> bool {
     change(id, |stack| {
         if operation == 0 {
@@ -351,23 +299,6 @@ pub(crate) fn group(id: u64, operation: u32, opacity: f32) -> bool {
         }
         Some(())
     })
-}
-
-pub(crate) fn bitmap(id: u64) -> LoomBridgeAnswer {
-    keep(
-        |image: &PictureBitmap| image.bgra().len(),
-        || {
-            let handle = find::<Layers>(id)?;
-            let stack = handle.0.lock().ok()?;
-            let [layer] = stack.as_slice() else {
-                return None;
-            };
-            let area = layer.area();
-            let width = usize::try_from(area.columns.end - area.columns.start).ok()?;
-            let height = usize::try_from(area.rows.end - area.rows.start).ok()?;
-            PictureBitmap::from_bgra(width, height, width * 4, layer.bgra().to_vec()).ok()
-        },
-    )
 }
 
 pub(crate) fn copy(id: u64) -> LoomBridgeAnswer {
@@ -530,10 +461,9 @@ pub(crate) fn coverage(rect: Rect, even_odd: bool, mut points: &[f64], out: &mut
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DONE, REFUSED, free, picture};
-
+    use crate::{DONE, free};
     #[test]
-    fn groups_publish_a_bitmap_only_after_the_stencil_closes() {
+    fn a_closed_group_keeps_the_layer_under_its_stencil() {
         let r = Rect {
             x: -4.,
             y: 3.,
@@ -553,25 +483,24 @@ mod tests {
             radius: 0.5,
             bits: 15,
         };
-        let color = picture::upload(1, 1, 4, Some(&[40, 80, 120, 200]));
-        let stencil = picture::upload(1, 1, 4, Some(&[0, 0, 0, 128]));
+        let tint = Pixel {
+            blue: 1.,
+            green: 1.,
+            red: 1.,
+            alpha: 1.,
+        };
         let layer = open(r);
         assert_eq!(layer.state, DONE);
-        assert!(image(layer.id, color.id, r, t, 0, 0, clip));
+        let draw = |bytes: &[u8]| image_pixels(layer.id, loom_pixels::Image::new(bytes, 1, 1, 4).unwrap(), r, t, 0, tint, clip);
+        assert!(draw(&[40, 80, 120, 200]));
         assert!(group(layer.id, 0, 1.));
-        assert!(image(layer.id, stencil.id, r, t, 0, 0, clip));
-        assert_eq!(bitmap(layer.id).state, REFUSED);
+        assert!(draw(&[0, 0, 0, 128]));
         assert!(!group(layer.id, 99, 1.));
         assert!(group(layer.id, 2, 1.));
         assert!(!group(layer.id, 2, 1.));
-        let result = bitmap(layer.id);
-        for handle in [color, stencil, layer] {
-            assert!(free(handle.id));
-        }
-        assert_eq!(
-            find::<PictureBitmap>(result.id).unwrap().bgra(),
-            [20, 40, 60, 100]
-        );
-        assert!(free(result.id));
+        let mut result = [0; 4];
+        assert!(read(layer.id, &mut result));
+        assert_eq!(result, [20, 40, 60, 100]);
+        assert!(free(layer.id));
     }
 }

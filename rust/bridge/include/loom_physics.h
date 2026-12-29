@@ -168,23 +168,7 @@ LoomBridgeAnswer loom_physics_scene(uint64_t id, uint8_t kind, uint32_t count, f
 bool loom_physics_scene_ids(uint64_t id, int32_t *out, size_t count);
 bool loom_physics_height_ranges(size_t columns, size_t rows, float step, const float *input, size_t count, float *pairs, size_t length);
 
-uint64_t loom_physics_world_create(const uint8_t *def_ptr, size_t def_len);
 int32_t loom_physics_world_destroy(uint64_t handle);
-int32_t loom_physics_world_exec(
-    uint64_t handle,
-    const uint8_t *in_ptr,
-    size_t in_len,
-    uint8_t *out_ptr,
-    size_t out_cap,
-    size_t *out_len
-);
-size_t loom_physics_world_update(
-    uint64_t handle,
-    const uint8_t *in_ptr,
-    size_t in_len,
-    uint8_t *previous_snapshot,
-    size_t capacity
-);
 int32_t loom_physics_world_read_out(
     uint64_t handle,
     uint8_t *out_ptr,
