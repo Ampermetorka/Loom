@@ -54,7 +54,7 @@ fn open(steps: &str) -> Screen {
 }
 
 impl Screen {
-    fn picked(&mut self) -> Vec<String> {
+    pub fn picked(&mut self) -> Vec<String> {
         self.take().iter().map(|event| event.strip_prefix("pick ").unwrap().to_owned()).collect()
     }
 

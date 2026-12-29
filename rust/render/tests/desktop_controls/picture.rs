@@ -36,7 +36,7 @@ impl GlyphSource for Ink {
     ) -> Result<(), PaintError> {
         let [r, g, b, a] = line.tint.unwrap().to_be_bytes().map(|n| f32::from(n) / 255.);
         let text = &self.texts[line.block as usize];
-        if text.is_empty() {
+        if text.trim().is_empty() {
             return Ok(());
         }
         let width = text.len() * LETTER as usize;
@@ -78,36 +78,53 @@ impl Screen {
     }
 
     pub fn picture(&mut self) -> Picture {
+        let size = self.surface.viewport;
+        self.drawn(|scene, page, _, ink| {
+            let runtime = page.frame();
+            let surface = Surface { width: size.width as f32, height: size.height as f32, scale: 1., effects: true };
+            let layer = paint_with_pictures(surface, scene.list(), scene.frame(runtime), Some(ink), ink).unwrap();
+            Picture { width: size.width as usize, pixels: layer.bgra().as_chunks::<4>().0.to_vec() }
+        })
+    }
+
+    pub fn icons(&mut self) -> Vec<(String, Frame, f32)> {
+        self.drawn(|scene, _, names, _| {
+            let pictures = scene.list().pictures.iter();
+            pictures.map(|drawn| (names[drawn.handle as usize].clone(), drawn.shape.frame, drawn.opacity)).collect()
+        })
+    }
+
+    fn drawn<T>(&mut self, read: impl FnOnce(&SceneDrawing, &PageScene<'_>, &[String], &Ink) -> T) -> T {
         self.page.set_scene_only(true);
         self.surface.resources += 1;
         self.settle();
         let page = self.page.snapshot().unwrap();
         let size = self.surface.viewport;
-        let mut images = PageImages::default();
+        let (mut images, mut names) = (PageImages::default(), Vec::new());
         images
             .prepare(&page, Affine::IDENTITY, |request| {
+                names.push(request.name.to_string());
                 let size = Size { width: 16., height: 16. };
-                Ok(Some(ImageAsset { handle: 7, size, tint: request.tint_rgba, time: 0., grows: 1., viewport: None }))
+                let handle = names.len() as u32 - 1;
+                Ok(Some(ImageAsset { handle, size, tint: request.tint_rgba, time: 0., grows: 1., viewport: None }))
             })
             .unwrap();
-        let (mut steps, mut texts) = (Vec::new(), Vec::new());
-        StepFills::prepare_pictured(&mut steps, &page, &images, |_, text, _, _| {
+        let (mut steps, mut segments, mut texts) = (Vec::new(), Vec::new(), Vec::new());
+        let mut label = |text: &str, letter: f64| {
             let shown = text.trim_matches('\u{200b}').to_owned();
-            let width = shown.len() as f64 * LETTER;
+            let width = shown.len() as f64 * letter;
             texts.push(shown);
             Ok(Label { block: texts.len() as u32 - 1, width, height: 14., ascent: 11. })
-        })
-        .unwrap();
+        };
+        StepFills::prepare_pictured(&mut steps, &page, &images, |_, text, _, _| label(text, LETTER)).unwrap();
+        StepFills::prepare_segments(&mut segments, &page, &images, |text, size, _, _| label(text, f64::from(size) / 2.)).unwrap();
+        steps.append(&mut segments);
         let revision = Some((&images, Revision::from(&page)));
-        let bindings = Prepared { steps: &steps, image_rows: revision, ..Prepared::default() };
+        let bindings = Prepared { layout: Some(page.layout), steps: &steps, image_rows: revision, ..Prepared::default() };
         let scene = PageScene::new(&page, bindings);
-        let runtime = scene.frame();
+        let resources = scene.frame().resources;
         let bounds = Frame { width: size.width, height: size.height, ..Frame::default() };
-        let commands = page.display.drawing().unwrap();
-        let drawing = SceneDrawing::new(commands, bounds, runtime.resources, page.display).unwrap();
-        let surface = Surface { width: size.width as f32, height: size.height as f32, scale: 1., effects: true };
-        let ink = Ink { texts };
-        let layer = paint_with_pictures(surface, drawing.list(), drawing.frame(runtime), Some(&ink), &ink).unwrap();
-        Picture { width: size.width as usize, pixels: layer.bgra().as_chunks::<4>().0.to_vec() }
+        let drawing = SceneDrawing::new(page.display.drawing().unwrap(), bounds, resources, page.display).unwrap();
+        read(&drawing, &scene, &names, &Ink { texts })
     }
 }

@@ -36,6 +36,10 @@ impl TextHost for Host {
         Some(text.chars().count() as f64 * f64::from(size) / 2.)
     }
 
+    fn line_size(&mut self, text: &str, _: f32, _: f32, _: Option<f64>) -> Option<Size> {
+        Some(Size { width: text.chars().count() as f64 * 8., height: 16. })
+    }
+
     fn image(&mut self, _: &str) -> Size {
         Size::default()
     }
@@ -254,8 +258,12 @@ impl Screen {
     }
 
     pub fn scroll(&mut self, point: Point, dx: f64, dy: f64, precise: bool) {
+        self.scrolls(point, dx, dy, precise);
+    }
+
+    pub fn scrolls(&mut self, point: Point, dx: f64, dy: f64, precise: bool) -> bool {
         self.end_glide();
-        self.turn(Wheel {
+        let taken = self.turn(Wheel {
             point,
             delta: at(dx, dy),
             precise,
@@ -264,6 +272,7 @@ impl Screen {
         });
         self.glide_from = Some(None);
         self.touched = precise.then_some(point);
+        taken
     }
 
     pub fn lift(&mut self) -> bool {
