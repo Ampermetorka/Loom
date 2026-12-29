@@ -935,6 +935,43 @@ Physics(bounds: false) {
 }
 
 #[test]
+fn sprites_follow_the_clock_of_their_own_container() {
+    let bytes = compile(
+        r##"
+pixels art(palette: ["r": "#ff0000", "b": "#0000ff"], size: [2,1], data: "rb")
+spritesheet hero(image: "art", frame: 1, clips: ["run": ["frames": [0, 1], "fps": 10]])
+state still = true
+on resume() { still = false }
+VStack {
+    Physics(bounds: false) { Sprite("hero", clip: "run") }.frame(width: 20, height: 20)
+    Physics(bounds: false, timeScale: 0.5) { Sprite("hero", clip: "run") }.frame(width: 20, height: 20)
+    Physics(bounds: false, paused: still) { Sprite("hero", clip: "run") }.frame(width: 20, height: 20)
+    Physics(bounds: false, paused: still) { Sprite("hero", clip: "run").body(.static) }.frame(width: 20, height: 20)
+}
+"##,
+    );
+    let mut s = surface(100., 100.);
+    s.app_active = true;
+    s.renders_frames = true;
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let mut frame = 0;
+    let mut shown = |events: &[Event<'_>], until: i32| {
+        page.step(events, &[], s, &mut Host).unwrap();
+        while frame < until {
+            frame += 1;
+            s.now = f64::from(frame) / 60.;
+            page.step(&[], &[], s, &mut Host).unwrap();
+        }
+        let reply = page.snapshot().unwrap();
+        let scene = reply.display.drawing().unwrap();
+        scene.pixels.iter().map(|p| if p.bgra[2] == 255 { 'r' } else { 'b' }).collect::<String>()
+    };
+    assert_eq!(shown(&[], 9), "brrr");
+    assert_eq!(shown(&[], 15), "rbrr");
+    assert_eq!(shown(&[Event::Handler("resume", &[])], 24), "rrbb");
+}
+
+#[test]
 fn soft_bodies_tell_the_page_when_they_fall_asleep_and_wake() {
     let source = r#"
 on physicsSleep(id) { told = told + ["\(id) sleeps"] }

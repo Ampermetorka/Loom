@@ -381,6 +381,14 @@ impl Simulations {
         ))
     }
 
+    pub(in crate::display::scene) fn sprite_speed(&self, container: Option<InstanceId>, timed: bool) -> f32 {
+        match container.and_then(|id| self.worlds.get(&id)) {
+            Some(sim) if sim.blocked || sim.config.paused => 0.,
+            Some(sim) if !timed => sim.clock.time_scale() as f32,
+            _ => 1.,
+        }
+    }
+
     pub(in crate::display::scene) fn animate_sprite(&mut self, id: InstanceId) {
         let world = self
             .worlds

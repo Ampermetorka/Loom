@@ -5746,7 +5746,7 @@ impl PageLayout {
                 return super::chart_loading::draw(frame, legend, &self.chart_widths, self.theme.dark, time, pen);
             }
             if let Some(sprite) = effects.sprite().as_deref() {
-                return sprite.draw(frame, grid, self.identity(e), self.movers.loops(), pen);
+                return sprite.draw(frame, grid, self.identity(e), scope.physics().map(|(id, _)| id), self.movers.loops(), pen);
             }
             if let Some(art) = effects.game_art() {
                 return art.draw(frame, clip, grid, pen, self.identity(e), scope.stage().is_none());

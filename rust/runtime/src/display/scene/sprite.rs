@@ -205,6 +205,7 @@ impl Sprite {
         frame: Frame,
         grid: Grid,
         id: super::InstanceId,
+        container: Option<super::InstanceId>,
         now: Option<f64>,
         pen: &mut Pen<'_>,
     ) {
@@ -212,8 +213,10 @@ impl Sprite {
             let Atlas::Embedded(image) = &self.atlas else { return };
             if !caps.admit(&self.sheet, image) { return; }
         }
-        let (motion, clock) = pen.into.simulations.lock().ok().map_or((None, None), |s| {
-            (s.sprite_motion(id), s.sprite_clock(id))
+        let (motion, clock, speed) = pen.into.simulations.lock().ok().map_or((None, None, self.speed), |s| {
+            let (motion, clock) = (s.sprite_motion(id), s.sprite_clock(id));
+            let speed = if clock.is_some() { 1. } else { s.sprite_speed(container, motion.is_some()) };
+            (motion, clock, self.speed * speed)
         });
         let now = clock.map(|(time, _)| time).or_else(|| motion.map(|(time, _, _)| time)).or(now);
         let flip = self
@@ -245,10 +248,10 @@ impl Sprite {
                 }
             }
         }
-        if track.time.is_some() && track.animator.speed == 0. && self.speed > 0. {
+        if track.time.is_some() && track.animator.speed == 0. && speed > 0. {
             track.time = now;
         }
-        track.animator.speed = self.speed;
+        track.animator.speed = speed;
         let prior_notes = pen.into.sprite_notes.len();
         let notes = std::cell::RefCell::new(&mut pen.into.sprite_notes);
         let notify = |index: i64, event: Option<&str>| {
@@ -297,7 +300,7 @@ impl Sprite {
         track.time = now;
         let playing = !track.animator.finished()
             && self.sheet.clips.get(track.animator.clip() as usize).is_some_and(SpriteClip::is_animated);
-        if clock.is_none_or(|(_, moving)| moving) && now.is_some() && self.speed > 0. && (playing || pen.into.sprite_notes.len() > prior_notes) {
+        if clock.is_none_or(|(_, moving)| moving) && now.is_some() && speed > 0. && (playing || pen.into.sprite_notes.len() > prior_notes) {
             if clock.is_some() && let Ok(mut sims) = pen.into.simulations.lock() {
                 sims.animate_sprite(id);
             }
@@ -427,7 +430,7 @@ mod tests {
             instance: 1,
             into: scene,
         };
-        sprite.draw(frame, Grid::default(), InstanceId(id), Some(time), &mut pen);
+        sprite.draw(frame, Grid::default(), InstanceId(id), None, Some(time), &mut pen);
     }
 
     #[test]
