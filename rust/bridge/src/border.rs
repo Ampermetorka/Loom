@@ -1499,22 +1499,6 @@ fn chart_window(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_charts_window(
-    x: *const f64,
-    length: usize,
-    lower: f64,
-    upper: f64,
-    leading: f64,
-    bleed: usize,
-) -> LoomChartRun {
-    guard((0..0).into(), || {
-        chart_window(x, length, |x| {
-            loom_charts::visible_window(x, Span::new(lower, upper), bleed, leading)
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_charts_scale_window(
     x: *const f64,
     length: usize,
@@ -2880,20 +2864,6 @@ extern "C" fn loom_raster_resolve(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_schema(document: *const u8, length: usize, trust: u32) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(document, length, |bytes| crate::page::schema(bytes, trust))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_translations(data: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(data, length, crate::page::translations)
-    })
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn loom_page_open(
     document: *const u8,
     length: usize,
@@ -3035,42 +3005,6 @@ extern "C" fn loom_ca_letters(handle: u64, page: u64, node: u32, ordinal: u32) -
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_scene_native(id: u64, enabled: bool) -> bool {
-    guard(false, || {
-        loom_page_scene_passes(id, enabled, false)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_scene_passes(id: u64, enabled: bool, ascii: bool) -> bool {
-    guard(false, || {
-        crate::page::with_page_snapshot(id, |s| {
-            loom_render::scene_pictures::metal::select_passes(s.session, enabled, ascii)
-        }).unwrap_or(false)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_scene_frame(id: u64, identity: u64, previous: u64) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::bytes(|| {
-        crate::page::with_page_snapshot(id, |s| {
-            loom_render::scene_pictures::metal::read(s.session, identity, |draw| {
-                Some(if draw.generation() == previous { Vec::new() } else { draw.bytes().to_vec() })
-            })
-        })?
-    }))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_scene_resource(id: u64, identity: u64, generation: u64, index: usize, slot: u32) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::bytes(|| {
-        crate::page::with_page_snapshot(id, |s| {
-            loom_render::scene_pictures::metal::read(s.session, identity, |draw| draw.resource(generation, index, slot))
-        })?
-    }))
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_page_model_pixels(id: u64, w: f32, h: f32, width: usize, height: usize, data: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || lend(data, length, |payload| crate::bytes(|| {
         crate::page::with_page_snapshot(id, |s| {
@@ -3141,28 +3075,6 @@ extern "C" fn loom_ca_inside(handle: u64, page: u64, node: u32, ordinal: u32, co
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_requirements(
-    document: *const u8,
-    length: usize,
-    trust: u32,
-    config: *const u8,
-    config_length: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(document, length, |doc| {
-            lend(config, config_length, |settings| {
-                crate::page::requirements(doc, trust, settings)
-            })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_vectors(id: u64) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::page::vectors(id))
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_page_accessibility_action(
     id: u64,
     revision: u64,
@@ -3196,39 +3108,6 @@ extern "C" fn loom_page_told(id: u64, sensitive: bool, x: f64, y: f64, width: f6
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_speech(id: u64, frame: u32, time: f64, covered: bool) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::page::speech(id, frame, time, covered))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_announce(id: u64, text: *const u8, length: usize) -> bool {
-    guard(false, || {
-        lend(text, length, |data| {
-            let text = data.and_then(|data| std::str::from_utf8(data).ok());
-            text.and_then(|text| crate::page::announce(id, text)).is_some()
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_frame(id: u64) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::page::frame(id))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_refresh_environment(
-    id: u64,
-    config: *const u8,
-    length: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(config, length, |data| {
-            crate::page::refresh_environment(id, data)
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn loom_page_input(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(commands, length, |data| {
@@ -3242,27 +3121,6 @@ extern "C" fn loom_page_point_out(id: u64, commands: *const u8, length: usize) -
     guard(FAILED_ANSWER, || {
         lend(commands, length, |data| {
             crate::page::interaction::point_out(id, data)
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_turn(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        if length == 0 {
-            return crate::page::step(id, Some(&[]), crate::page::Output::Host);
-        }
-        lend(commands, length, |data| {
-            crate::page::step(id, data, crate::page::Output::Host)
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_step(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(commands, length, |data| {
-            crate::page::step(id, data, crate::page::Output::Display)
         })
     })
 }
@@ -7280,16 +7138,14 @@ mod page_tests {
         let page = loom_page_open(doc.as_ptr(), doc.len(), 2, config.as_ptr(), config.len());
         assert_eq!(page.state, DONE);
         let silent = b"LPA1\0\0\0\0\0".to_vec();
-        assert_eq!(read(loom_page_speech(page.id, 1, 1., false)), silent);
-        assert!(loom_page_announce(page.id, b"Sent".as_ptr(), 4));
-        assert!(!loom_page_announce(page.id, [0xff].as_ptr(), 1));
-        assert!(!loom_page_announce(page.id, std::ptr::null(), 1));
+        assert_eq!(read(crate::page::speech(page.id, 1, 1., false)), silent);
+        assert!(crate::page::announce(page.id, "Sent").is_some());
         let told = [b"LPA1\x01\0\0\0\xfe\xff\xff\xff\x04\0\0\0Sent\x01".as_slice(), &4f64.to_le_bytes()].concat();
-        assert_eq!(read(loom_page_speech(page.id, 2, 2., false)), told);
-        assert_eq!(read(loom_page_speech(page.id, 3, 4., false)), silent);
+        assert_eq!(read(crate::page::speech(page.id, 2, 2., false)), told);
+        assert_eq!(read(crate::page::speech(page.id, 3, 4., false)), silent);
         assert!(loom_bridge_free(page.id));
-        assert_ne!(loom_page_speech(page.id, 4, 5., false).state, DONE);
-        assert!(!loom_page_announce(page.id, b"Late".as_ptr(), 4));
+        assert_ne!(crate::page::speech(page.id, 4, 5., false).state, DONE);
+        assert!(!crate::page::announce(page.id, "Late").is_some());
     }
 
     #[test]
@@ -7720,16 +7576,12 @@ mod page_tests {
         assert_eq!(background, [1.; 4]);
         let invalid = palette(2);
         assert_eq!(
-            loom_page_refresh_environment(page.id, invalid.as_ptr(), invalid.len()).state,
+            crate::page::refresh_environment(page.id, Some(&invalid)).state,
             REFUSED
         );
         assert_eq!(colors().0, revision);
         let refresh = palette(1);
-        frame(loom_page_refresh_environment(
-            page.id,
-            refresh.as_ptr(),
-            refresh.len(),
-        ));
+        frame(crate::page::refresh_environment(page.id, Some(&refresh)));
         assert_eq!(colors(), (revision + 1, [1., 0., 1., 1.], background));
         assert!(loom_bridge_free(page.id));
     }
@@ -7764,7 +7616,7 @@ mod page_tests {
         let state = || crate::with_page_snapshot(page.id, |s| s.session.state().to_vec()).unwrap();
         let turn = |event| {
             let batch = packet(list(&[event]), list(&[]));
-            frame(loom_page_step(page.id, batch.as_ptr(), batch.len()));
+            frame(crate::page::step(page.id, Some(&batch), crate::page::Output::Display));
         };
         use loom_runtime::model::Value::Int;
         assert_eq!(state(), [Int(1), Int(19), Int(19)]);
@@ -7801,7 +7653,7 @@ mod page_tests {
         let handler = |n| list(&[int(8), int(1), int(n), string("received"), list(&[int(42)])]);
         let send = |events: &[Vec<u8>]| {
             let commands = packet(list(events), list(&[]));
-            loom_page_step(page.id, commands.as_ptr(), commands.len())
+            crate::page::step(page.id, Some(&commands), crate::page::Output::Display)
         };
         let insert = list(&[int(0), int(0), string("row")]);
         let invalid = list(&[int(2), string("row"), int(0), vec![0]]);
@@ -7851,7 +7703,7 @@ mod page_tests {
             assert!(loom_bridge_free(answer.id));
             bytes
         };
-        let initial = read(loom_page_turn(page.id, std::ptr::null(), 0));
+        let initial = read(crate::page::step(page.id, Some(&[]), crate::page::Output::Host));
         assert!(initial.starts_with(b"LPH1"));
         assert_eq!(&initial[28..], &[0; 6]);
         let mut handler = vec![5, 4, 0, 0, 0];
@@ -7860,17 +7712,17 @@ mod page_tests {
             list(&[list(&[int(1), handler, list(&[int(52)])])]),
             list(&[]),
         );
-        let next = read(loom_page_turn(page.id, turn.as_ptr(), turn.len()));
+        let next = read(crate::page::step(page.id, Some(&turn), crate::page::Output::Host));
         let mut effects = vec![1, 0, 0, 0, 3, 12, 0, 0, 0];
         effects.extend(b"screenResult");
         effects.extend(1u32.to_le_bytes());
         effects.extend(int(52));
         assert_eq!(&next[30..], effects);
-        let display = frame(loom_page_frame(page.id));
+        let display = frame(crate::page::frame(page.id));
         assert_eq!(&display[4..30], &next[4..30]);
         let mut idle = b"LPI0".to_vec();
         idle.extend(0f64.to_le_bytes());
-        let idle = loom_page_turn(page.id, idle.as_ptr(), idle.len());
+        let idle = crate::page::step(page.id, Some(&idle), crate::page::Output::Host);
         assert_eq!((idle.id, idle.length, idle.state), (0, 0, DONE));
         assert!(loom_bridge_free(page.id));
     }
@@ -7904,7 +7756,7 @@ mod page_tests {
         let unchanged = send(list(&[int(0), int(0), next.clone()]));
         assert_eq!(&unchanged[12..], &[0; 8]);
         let empty = packet(list(&[]), list(&[]));
-        frame(loom_page_step(page.id, empty.as_ptr(), empty.len()));
+        frame(crate::page::step(page.id, Some(&empty), crate::page::Output::Display));
         assert_ne!(revision(), first);
         assert_eq!(next, read());
         assert!(loom_bridge_free(page.id));
@@ -7922,7 +7774,7 @@ mod page_tests {
         let empty = packed(&[b"\x05\x0a\0\0\0glideOwner".to_vec()]);
         let scope = packed(&[b"\x05\x05\0\0\0scope".to_vec()]);
         let original = read(ask(&scope));
-        let step = |data: &[u8]| loom_page_step(page.id, data.as_ptr(), data.len());
+        let step = |data: &[u8]| crate::page::step(page.id, Some(&data), crate::page::Output::Display);
         crate::with_page_snapshot(page.id, |_| {
             refused(ask(&empty), 2);
             refused(step(&cfg), 2);
@@ -7963,7 +7815,7 @@ mod page_tests {
         assert_eq!(observe(&[int(-1)]).state, REFUSED);
         assert_eq!(read(), first);
         let update = packet(list(&[list(&[int(0), int(0), int(51)])]), list(&[]));
-        frame(loom_page_step(page.id, update.as_ptr(), update.len()));
+        frame(crate::page::step(page.id, Some(&update), crate::page::Output::Display));
         let next = read();
         assert!(next.ends_with(&int(51)));
         assert_ne!(first[4..12], next[4..12]);
@@ -7984,7 +7836,7 @@ mod page_tests {
             bytes.push(5);
             bytes.extend_from_slice(&(translation.len() as u32).to_le_bytes());
             bytes.extend_from_slice(translation.as_bytes());
-            let answer = loom_page_translations(bytes.as_ptr(), bytes.len());
+            let answer = crate::page::translations(Some(&bytes));
             assert_eq!(answer.state, DONE);
             answer.id
         };
@@ -8001,7 +7853,7 @@ mod page_tests {
         assert!(loom_bridge_free(table_id));
         assert_eq!(open().state, REFUSED);
         let in_language = |id, expected: &[u8]| {
-            frame(loom_page_frame(id))
+            frame(crate::page::frame(id))
                 .windows(expected.len())
                 .any(|w| w == expected)
         };
@@ -8010,11 +7862,7 @@ mod page_tests {
         let mut refresh = packet(list(&[]), list(&[]));
         refresh[5..9].copy_from_slice(&5u32.to_le_bytes());
         refresh.extend(int(other as i64));
-        let updated = frame(loom_page_refresh_environment(
-            first.id,
-            refresh.as_ptr(),
-            refresh.len(),
-        ));
+        let updated = frame(crate::page::refresh_environment(first.id, Some(&refresh)));
         assert!(updated.windows(11).any(|w| w == b"Discussions"));
         assert!(loom_bridge_free(other));
         assert!(in_language(second.id, b"Chats"));
@@ -8041,7 +7889,7 @@ mod page_tests {
             bytes
         };
         let cfg = extended(list(&[]), list(&[]));
-        let req = loom_page_requirements(doc.as_ptr(), doc.len(), 2, cfg.as_ptr(), cfg.len());
+        let req = crate::page::requirements(Some(&doc), 2, Some(&cfg));
         assert_eq!(req.state, DONE);
         let mut query = vec![0; req.length];
         assert!(loom_bridge_read(req.id, query.as_mut_ptr(), query.len()));
@@ -8053,23 +7901,19 @@ mod page_tests {
         let page = loom_page_open(doc.as_ptr(), doc.len(), 2, cfg.as_ptr(), cfg.len());
         assert_eq!(page.state, DONE);
         drop(cfg);
-        let initial = frame(loom_page_frame(page.id));
+        let initial = frame(crate::page::frame(page.id));
         assert!(initial.windows(9).any(|v| v == b"1,234,567"));
         let set = list(&[list(&[int(0), int(0), int(7654321)])]);
         let row = format_row(7654321, "7,654,321");
         let invalid = extended(set.clone(), list(&[row.clone(), row.clone()]));
-        let rejected = loom_page_step(page.id, invalid.as_ptr(), invalid.len());
+        let rejected = crate::page::step(page.id, Some(&invalid), crate::page::Output::Display);
         assert_eq!(rejected.state, REFUSED);
-        assert_eq!(initial, frame(loom_page_frame(page.id)));
+        assert_eq!(initial, frame(crate::page::frame(page.id)));
         let update = extended(set, list(&[row]));
-        let changed = frame(loom_page_step(page.id, update.as_ptr(), update.len()));
+        let changed = frame(crate::page::step(page.id, Some(&update), crate::page::Output::Display));
         assert!(changed.windows(9).any(|v| v == b"7,654,321"));
         let refreshed = packet(list(&[]), list(&[format_row(7654321, "7.654.321")]));
-        let refreshed = frame(loom_page_refresh_environment(
-            page.id,
-            refreshed.as_ptr(),
-            refreshed.len(),
-        ));
+        let refreshed = frame(crate::page::refresh_environment(page.id, Some(&refreshed)));
         assert!(refreshed.windows(9).any(|v| v == b"7.654.321"));
         assert!(!refreshed.windows(9).any(|v| v == b"7,654,321"));
         assert!(loom_bridge_free(page.id));
@@ -8100,7 +7944,7 @@ mod page_tests {
         };
         let answer = |cfg: &[u8]| {
             let answer =
-                loom_page_requirements(doc.as_ptr(), doc.len(), 2, cfg.as_ptr(), cfg.len());
+                crate::page::requirements(Some(&doc), 2, Some(&cfg));
             assert_eq!(answer.state, DONE);
             let mut bytes = vec![0; answer.length];
             assert!(loom_bridge_read(answer.id, bytes.as_mut_ptr(), bytes.len()));
@@ -8130,7 +7974,7 @@ mod page_tests {
                     s.session.state()[0],
                     loom_runtime::model::Value::List(_)
                 ));
-                assert_eq!(loom_page_frame(page.id).state, REFUSED);
+                assert_eq!(crate::page::frame(page.id).state, REFUSED);
                 assert!(crate::with_page_snapshot(page.id, |_| ()).is_none());
             })
             .is_some()
@@ -8152,7 +7996,7 @@ mod page_tests {
                 config.len(),
             );
             assert_eq!(page.state, DONE);
-            let vectors = loom_page_vectors(page.id);
+            let vectors = crate::page::vectors(page.id);
             assert_eq!(vectors.state, DONE);
             let mut table = vec![0; vectors.length];
             assert!(loom_bridge_read(
@@ -8163,21 +8007,21 @@ mod page_tests {
             assert_eq!(table, b"LPV1\0\0\0\0");
             assert!(loom_bridge_free(vectors.id));
             drop(doc);
-            let first = frame(loom_page_frame(page.id));
+            let first = frame(crate::page::frame(page.id));
             let mut idle = b"LPI0".to_vec();
             idle.extend_from_slice(&0f64.to_le_bytes());
-            let same = loom_page_step(page.id, idle.as_ptr(), idle.len());
+            let same = crate::page::step(page.id, Some(&idle), crate::page::Output::Display);
             assert_eq!((same.id, same.length, same.state), (0, 0, DONE));
             let change = packet(list(&[list(&[int(0), int(0), int(36)])]), list(&[]));
             assert_eq!(
-                loom_page_step(page.id, change.as_ptr(), change.len() - 1).state,
+                crate::page::step(page.id, Some(&change[..change.len() - 1]), crate::page::Output::Display).state,
                 REFUSED
             );
-            let next = frame(loom_page_step(page.id, change.as_ptr(), change.len()));
+            let next = frame(crate::page::step(page.id, Some(&change), crate::page::Output::Display));
             assert_eq!(first[4..12], next[4..12]);
             assert_ne!(first[12..20], next[12..20]);
             assert_ne!(first[30..], next[30..]);
-            assert_eq!(next, frame(loom_page_frame(page.id)));
+            assert_eq!(next, frame(crate::page::frame(page.id)));
             let change = packet(list(&[list(&[int(0), int(0), int(47)])]), list(&[]));
             let advanced = loom_page_advance(page.id, change.as_ptr(), change.len());
             assert_eq!((advanced.id, advanced.length, advanced.state), (0, 0, DONE));
@@ -8186,7 +8030,7 @@ mod page_tests {
                 Some(loom_runtime::model::Value::Int(47))
             );
             assert!(loom_bridge_free(page.id));
-            assert_eq!(loom_page_frame(page.id).state, REFUSED);
+            assert_eq!(crate::page::frame(page.id).state, REFUSED);
         }
     }
 }

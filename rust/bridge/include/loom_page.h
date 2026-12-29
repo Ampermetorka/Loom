@@ -3,15 +3,9 @@
 
 #include "loom_bridge.h"
 
-bool loom_page_scene_native(uint64_t page, bool enabled);
-bool loom_page_scene_passes(uint64_t page, bool enabled, bool ascii);
-LoomBridgeAnswer loom_page_scene_frame(uint64_t page, uint64_t identity, uint64_t previous);
-LoomBridgeAnswer loom_page_scene_resource(uint64_t page, uint64_t identity, uint64_t generation, size_t index, uint32_t slot);
 LoomBridgeAnswer loom_page_model_pixels(uint64_t page, float w, float h, size_t width, size_t height, const uint8_t *_Nonnull data, size_t length);
 LoomBridgeAnswer loom_page_fill(uint64_t arguments, const uint8_t *_Nonnull strings, size_t length);
 LoomBridgeAnswer loom_page_compile_plan(uint64_t name_length, const uint8_t *_Nonnull plan, size_t length);
-LoomBridgeAnswer loom_page_schema(const uint8_t *_Nonnull document, size_t length, uint32_t trust);
-LoomBridgeAnswer loom_page_translations(const uint8_t *_Nonnull data, size_t length);
 LoomBridgeAnswer loom_page_open(const uint8_t *_Nonnull document, size_t length, uint32_t trust, const uint8_t *_Nonnull config, size_t config_length);
 typedef void (*LoomPageAsk)(uint64_t host, uint32_t kind, uint64_t request, size_t length);
 typedef struct { uint8_t digits[9]; } LoomColorHex;
@@ -139,20 +133,12 @@ LoomBridgeAnswer loom_page_open_hosted(const uint8_t *_Nonnull document, size_t 
 bool loom_page_answer(uint64_t request, const uint8_t *_Nonnull answer, size_t length);
 LoomBridgeAnswer loom_page_element(uint64_t id, uint32_t instance);
 LoomBridgeAnswer loom_page_motion(uint64_t id);
-LoomBridgeAnswer loom_page_requirements(const uint8_t *_Nonnull document, size_t length, uint32_t trust, const uint8_t *_Nonnull config, size_t config_length);
-LoomBridgeAnswer loom_page_vectors(uint64_t id);
 LoomBridgeAnswer loom_page_accessibility_action(uint64_t id, uint64_t revision, uint32_t row, uint32_t action, const uint8_t *_Nonnull input, size_t length);
 LoomBridgeAnswer loom_page_accessibility(uint64_t id);
 LoomBridgeAnswer loom_page_told(uint64_t id, bool sensitive, double x, double y, double width, double height);
-LoomBridgeAnswer loom_page_speech(uint64_t id, uint32_t frame, double time, bool covered);
-bool loom_page_announce(uint64_t id, const uint8_t *_Nonnull text, size_t length);
 LoomBridgeAnswer loom_page_observe(uint64_t id, const uint8_t *_Nonnull request, size_t length);
-LoomBridgeAnswer loom_page_frame(uint64_t id);
-LoomBridgeAnswer loom_page_refresh_environment(uint64_t id, const uint8_t *_Nonnull config, size_t length);
 LoomBridgeAnswer loom_page_input(uint64_t id, const uint8_t *_Nonnull commands, size_t length);
 LoomBridgeAnswer loom_page_point_out(uint64_t id, const uint8_t *_Nonnull commands, size_t length);
-LoomBridgeAnswer loom_page_turn(uint64_t id, const uint8_t *_Nullable commands, size_t length);
-LoomBridgeAnswer loom_page_step(uint64_t id, const uint8_t *_Nonnull commands, size_t length);
 LoomBridgeAnswer loom_page_advance(uint64_t id, const uint8_t *_Nonnull commands, size_t length);
 
 #endif

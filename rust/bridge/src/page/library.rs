@@ -271,6 +271,7 @@ impl Library {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn requests(&self) -> Option<Option<Vec<u8>>> {
         let Some(pending) = &self.pending else {
             return Some(None);

@@ -1347,6 +1347,7 @@ fn binding(value: Input<'_>) -> Option<NamedBinding<'_, 'static>> {
     })
 }
 
+#[cfg(test)]
 pub(crate) fn translations(data: Option<&[u8]>) -> LoomBridgeAnswer {
     keep(
         |_| 0,
@@ -2212,36 +2213,6 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
     })
 }
 
-pub(crate) fn schema(document: Option<&[u8]>, access: u32) -> LoomBridgeAnswer {
-    use loom_runtime::{
-        binary::DecodeProfile,
-        document::{VectorLimits, decode, decode_with_vector_limits},
-    };
-    bytes(|| {
-        let document = document?;
-        let doc = match trust(access)? {
-            Trust::App => decode(document, DecodeProfile::Bundled),
-            _ => decode_with_vector_limits(
-                document,
-                DecodeProfile::Standard,
-                VectorLimits::UNTRUSTED,
-            ),
-        }
-        .ok()?;
-        let mut w = frame::Writer(Vec::new());
-        w.put(b"LPS1")?;
-        w.count(doc.slots.len())?;
-        for slot in &doc.slots {
-            w.string(doc.constants.string(slot.name)?)?;
-        }
-        w.count(doc.functions.len())?;
-        for &id in &doc.functions {
-            w.string(doc.constants.string(id)?)?;
-        }
-        Some(w.0)
-    })
-}
-
 pub(crate) fn open(
     document: Option<&[u8]>,
     access: u32,
@@ -2256,6 +2227,7 @@ pub(crate) fn open(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn requirements(
     document: Option<&[u8]>,
     access: u32,
@@ -2530,6 +2502,7 @@ pub fn page_wait(id: u64, host_time: f64, turns: bool) -> Option<f64> {
     Some(if moving { 0. } else { (due + clock - host_time).max(0.) })
 }
 
+#[cfg(test)]
 pub(crate) fn vectors(id: u64) -> LoomBridgeAnswer {
     bytes(|| {
         with_page_snapshot(id, |snapshot| {
@@ -2935,6 +2908,7 @@ pub(crate) fn follow_told(id: u64, identity: u64, part: Option<u32>, name: Optio
     live.page.follow_told(identity, part, name, &mut live.metrics).ok()
 }
 
+#[cfg(test)]
 pub(crate) fn speech(id: u64, frame: u32, time: f64, is_covered: bool) -> LoomBridgeAnswer {
     bytes(|| {
         let handle = find::<PageHandle>(id)?;
@@ -2943,6 +2917,7 @@ pub(crate) fn speech(id: u64, frame: u32, time: f64, is_covered: bool) -> LoomBr
     })
 }
 
+#[cfg(test)]
 pub(crate) fn announce(id: u64, text: &str) -> Option<()> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
@@ -2950,6 +2925,7 @@ pub(crate) fn announce(id: u64, text: &str) -> Option<()> {
     Some(())
 }
 
+#[cfg(test)]
 pub(crate) fn frame(id: u64) -> LoomBridgeAnswer {
     reply(id, |guard, reason| {
         *reason = Reason::Unavailable;
@@ -2959,6 +2935,7 @@ pub(crate) fn frame(id: u64) -> LoomBridgeAnswer {
     })
 }
 
+#[cfg(test)]
 pub(crate) fn refresh_environment(id: u64, config: Option<&[u8]>) -> LoomBridgeAnswer {
     reply(id, |guard, reason| {
         let (surface, pause, mut metrics, library, env) = packet(config?, |root| {
@@ -2994,7 +2971,9 @@ pub(crate) fn refresh_environment(id: u64, config: Option<&[u8]>) -> LoomBridgeA
 
 #[derive(Clone, Copy)]
 pub(crate) enum Output {
+    #[cfg_attr(not(test), allow(dead_code))]
     Display,
+    #[cfg_attr(not(test), allow(dead_code))]
     Host,
     Advance,
 }

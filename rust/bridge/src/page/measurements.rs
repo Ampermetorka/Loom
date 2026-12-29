@@ -1,6 +1,8 @@
 use super::frame::Writer;
+#[cfg(test)]
+use loom_runtime::page::Snapshot;
 use loom_runtime::{
-    layout::page::TextItem, page::Snapshot, session::EvaluatedProperty, values::Values,
+    layout::page::TextItem, session::EvaluatedProperty, values::Values,
 };
 use std::collections::BTreeSet;
 
@@ -80,6 +82,7 @@ impl Requests {
         self.add(name.len(), || Request::Image(name.to_owned()));
     }
 
+    #[cfg(test)]
     pub(super) fn encode(&self, snapshot: Snapshot<'_, '_>) -> Option<Vec<u8>> {
         if self.full {
             return None;

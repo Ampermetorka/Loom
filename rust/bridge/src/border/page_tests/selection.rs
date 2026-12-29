@@ -75,7 +75,7 @@ fn input(page: u64, surface: &[u8], flags: u32, event: &[Value]) -> Vec<u8> {
         [Value::String("set"), slot, text] => {
             let change = list(&[int(0), wire(slot), wire(text)]);
             let step = packed(&[surface.to_vec(), list(&[]), list(&[change]), list(&[])]);
-            return frame(loom_page_step(page, step.as_ptr(), step.len()));
+            return frame(crate::page::step(page, Some(&step), crate::page::Output::Display));
         }
         [_, x, y, ..] => (wire(x), wire(y)),
         _ => (int(0), int(0)),
@@ -273,11 +273,11 @@ fn a_new_translation_clears_copy() {
     let page = double_click(r#"Text(tr("Title")).selectable().frame(width: 240, height: 80)"#, "Title");
     let mut table = b"LPI1\x07\x01\0\0\0\x05\0\0\0Title".to_vec();
     table.extend(wire(&Value::String("New")));
-    let translation = loom_page_translations(table.as_ptr(), table.len());
+    let translation = crate::page::translations(Some(&table));
     assert_eq!(translation.state, DONE);
     let size = list(&[int(0), int(0), wire(&Value::String("New")), int(0), int(240), int(24), int(16), vec![2]]);
     let refresh = packed(&[surface(240), list(&[size]), list(&[]), list(&[]), int(translation.id as i64)]);
-    frame(loom_page_refresh_environment(page, refresh.as_ptr(), refresh.len()));
+    frame(crate::page::refresh_environment(page, Some(&refresh)));
     assert!(loom_bridge_free(translation.id));
     assert_eq!(copied(page, 240, CONTROL), None);
     assert!(loom_bridge_free(page));
