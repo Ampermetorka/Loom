@@ -36,6 +36,11 @@ mod budgets;
 mod tool_catalog;
 #[cfg(feature = "language-server")]
 use loom_tools::agent::catalog as tool_catalog;
+#[cfg(not(feature = "language-server"))]
+#[path = "../../tools/src/agent/task/goal.rs"]
+mod goal;
+#[cfg(feature = "language-server")]
+use loom_tools::agent::task::goal;
 pub(crate) mod clock;
 #[cfg(not(feature = "language-server"))]
 #[path = "../../tools/src/runner/deliveries.rs"]
@@ -203,6 +208,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
             let request = loom_compiler::json::read(input, 2_000_032, 12, true)?;
             match request.string("operation")? {
                 "toolSpecs" => tool_catalog::bind(&request),
+                "layoutTask" => goal::hosted(&request),
                 "profile" => scenarios::profile(&request),
                 "live" => live::call(&request),
                 "mockup" => mockups::call(&request),
