@@ -523,7 +523,11 @@ fn the_wheel_scrolls_unless_the_view_under_it_swallows_it() {
     ] {
         let mut view = covered(overlay);
         view.roll(at(200., 50.));
-        assert_eq!(view.offset("list").y > 0., moves, "{overlay}");
+        if moves {
+            assert!(view.offset("list").y > 0., "{overlay}");
+        } else {
+            assert_eq!(view.offset("list").y, 0., "{overlay}");
+        }
         let before = view.offset("list").y;
         view.roll(at(200., 250.));
         assert!(view.offset("list").y > before, "{overlay}");
@@ -533,7 +537,11 @@ fn the_wheel_scrolls_unless_the_view_under_it_swallows_it() {
     for (shown, moves) in [(true, false), (false, true)] {
         view.write(&[("shown", Input::Bool(shown))]);
         view.roll(at(200., 50.));
-        assert_eq!(view.offset("list").y > 0., moves);
+        if moves {
+            assert!(view.offset("list").y > 0.);
+        } else {
+            assert_eq!(view.offset("list").y, 0.);
+        }
     }
 }
 
@@ -593,6 +601,7 @@ fn a_lazy_row_appears_once_while_it_is_built() {
     let first = view.numbers("appeared");
     assert!(!first.is_empty() && !first.contains(&299));
     assert_eq!(first, built(&view));
+    assert_eq!(view.read("disappeared"), "[]");
     for tick in [1, 2] {
         view.write(&[("tick", Input::Int(tick))]);
         assert_eq!((view.numbers("appeared"), view.read("disappeared").as_str()), (first.clone(), "[]"));
@@ -633,4 +642,3 @@ fn only_the_alternative_that_fits_appears() {
     view.write(&[("skip", Input::Bool(true))]);
     assert_eq!(view.read("log"), "[first in, first out, second in]");
 }
-

@@ -60,4 +60,32 @@ final class LazyHitTests: LoomUITestCase {
             compare(view, width: 400, height: 300)
         }
     }
+
+    func testHorizontalLazyListHitMatchesALinearScan() throws {
+        let view = try makeView(Self.fixture("lazy-horizontal-hit-window"))
+        compare(view, width: 400, height: 300)
+        if let strip = view.horizontalScroll(at: CGPoint(x: 100, y: 15)) {
+            view.scroll(strip, byX: 900)
+            view.updateNow()
+            compare(view, width: 400, height: 300)
+        }
+    }
+
+    func testRightToLeftHorizontalListDrawsAndHitsTheColumnsInView() throws {
+        let view = try makeView(Self.fixture("lazy-rtl-hit-window"))
+        view.userInterfaceLayoutDirection = .rightToLeft
+        view.updateNow()
+        let strip = try XCTUnwrap(view.horizontalScroll(at: CGPoint(x: 100, y: 15)))
+        let rows = try XCTUnwrap(view.runtime.lazyForEaches.first)
+        for _ in 0..<40 {
+            view.scroll(strip, byX: -100)
+            for row in rows.children {
+                guard let column = row.layoutChildren.first else { continue }
+                if column.frame.maxX > strip.scrollOffset.x, column.frame.minX < strip.scrollOffset.x + 400 {
+                    XCTAssertTrue(column.rendered)
+                }
+            }
+        }
+        compare(view, width: 400, height: 300)
+    }
 }

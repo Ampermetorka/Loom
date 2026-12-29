@@ -34,6 +34,38 @@ final class WheelGuardTests: PagerSwipeTestCase {
         XCTAssertEqual(view.runtime.value(of: "page")?.asInt, 1)
     }
 
+    func testABlockingContainerBlocksPagingOverItsChildren() throws {
+        let view = try make(pagerSource("ZStack { Rect().frame(height: 40).fillWidth().id(\"inner\") }.frame(height: 40).fillWidth().blocksPaging().id(\"strip\")"))
+        swipe(view, at: overStrip)
+        XCTAssertEqual(view.runtime.value(of: "page")?.asInt, 0)
+        swipe(view, at: overPages)
+        XCTAssertEqual(view.runtime.value(of: "page")?.asInt, 1)
+    }
+
+    func testWithoutTheModifierOrWithItOffTheStripPages() throws {
+        for overlay in ["Rect().frame(height: 40).fillWidth().id(\"strip\")", "Rect().frame(height: 40).fillWidth().blocksPaging(false).id(\"strip\")"] {
+            let view = try make(pagerSource(overlay))
+            swipe(view, at: overStrip)
+            XCTAssertEqual(view.runtime.value(of: "page")?.asInt, 1, overlay)
+        }
+    }
+
+    func testABlockingViewBelowThePagerDoesNotBlockIt() throws {
+        let source = """
+        state page = 0
+        ZStack(alignment: .top) {
+            Rect().frame(height: 40).fillWidth().blocksPaging().id("under")
+            Pager(selection: $page) {
+                Rect().id("p0")
+                Rect().id("p1")
+            }.fillWidth().fillHeight().id("pager")
+        }.fillWidth().fillHeight()
+        """
+        let view = try make(source)
+        swipe(view, at: overStrip)
+        XCTAssertEqual(view.runtime.value(of: "page")?.asInt, 1)
+    }
+
     func testOnlyADocumentThatUsesTheModifiersTurnsTheGuardsOn() throws {
         let plain = LoomDocumentScan(try LoomCompiler.compile(pagerSource("Rect().frame(height: 40).fillWidth()")))
         XCTAssertFalse(plain.hasBlocksPaging)
@@ -44,6 +76,15 @@ final class WheelGuardTests: PagerSwipeTestCase {
         let swallowing = LoomDocumentScan(try LoomCompiler.compile(pagerSource("Rect().frame(height: 40).fillWidth().swallowsScroll()")))
         XCTAssertFalse(swallowing.hasBlocksPaging)
         XCTAssertTrue(swallowing.hasSwallowsScroll)
+    }
+
+    func testOnlyTheFlaggedViewBlocksSoTheMarginsAroundItStillPage() throws {
+        let overlay = "ZStack { Rect().frame(width: 100, height: 40).blocksPaging().id(\"pill\") }.fillWidth().frame(height: 40).id(\"strip\")"
+        let view = try make(pagerSource(overlay))
+        swipe(view, at: CGPoint(x: 200, y: 20))
+        XCTAssertEqual(view.runtime.value(of: "page")?.asInt, 0)
+        swipe(view, at: CGPoint(x: 20, y: 20))
+        XCTAssertEqual(view.runtime.value(of: "page")?.asInt, 1)
     }
 
     func testTheModifiersSurviveTheBinaryFormat() throws {
