@@ -10508,59 +10508,6 @@ mod field_edit {
     }
 }
 
-mod caret_line {
-    use super::{FAILED_ANSWER, LoomBridgeAnswer, Number, find, guard, lend, lend_written};
-    use loom_runtime::controls::caret_places::{CaretPlaces, Letter, Place};
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Input {
-        start: usize,
-        end: usize,
-        leading: f64,
-        trailing: f64,
-        rtl: u8,
-    }
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Location {
-        index: usize,
-        x: f64,
-    }
-
-    impl Number for Input {}
-    impl Number for Location {}
-
-    const NONE: Location = Location { index: usize::MAX, x: 0. };
-
-    fn location(place: Place) -> Location {
-        Location { index: place.unit, x: place.x }
-    }
-
-    fn line(input: &[Input], rtl: bool, continued: bool, output: &mut [Location]) -> Option<CaretPlaces> {
-        let letters: Vec<_> = input.iter().map(|i| Letter {
-            start: i.start, end: i.end, leading: i.leading, trailing: i.trailing, rtl: i.rtl != 0,
-        }).collect();
-        let row = CaretPlaces::new(&letters, rtl, continued);
-        let slots = output.get_mut(..row.places().len())?;
-        for (to, place) in slots.iter_mut().zip(row.places()) {
-            *to = location(*place);
-        }
-        Some(row)
-    }
-
-    control_calls! {
-        fn loom_caret_line(input: *const Input, count: usize, rtl: bool, continued: bool, output: *mut Location, capacity: usize) -> LoomBridgeAnswer = FAILED_ANSWER,
-            lend(input, count, |letters| lend_written(output, capacity, |result|
-                crate::keep(|row: &CaretPlaces| row.places().len(), || line(letters?, rtl, continued, result?))));
-        fn loom_caret_place(id: u64, unit: usize) -> Location = NONE,
-            find::<CaretPlaces>(id).and_then(|row| row.place(unit)).map_or(NONE, location);
-        fn loom_caret_stop(id: u64, unit: usize, x: f64, right: bool) -> Location = NONE,
-            find::<CaretPlaces>(id).and_then(|row| row.stop((unit != usize::MAX).then_some(unit), x, right)).map_or(NONE, location);
-    }
-}
-
 mod editor_selection {
     use super::{c_char, editing, guard, shown_string};
     use loom_runtime::{controls::Point, model::Frame};
