@@ -33,7 +33,7 @@ typedef struct {
     int64_t hz, maxSteps;
     int32_t substeps;
     double fps;
-    size_t worlds, awake, steps, sprites, steering, gliding, left, games, refused;
+    size_t worlds, awake, steps, sprites, steering, gliding, left, games, reads, refused;
     bool running, paused, continuous;
 } LoomPhysicsUsage;
 

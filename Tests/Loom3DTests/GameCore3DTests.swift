@@ -352,7 +352,9 @@ final class GameCoreGalleryTests: XCTestCase {
         }
         XCTAssertEqual(v.runtime.value(of: "coins"), .int(1))
         XCTAssertEqual(p.query("p2d.tile", [.double(200), .double(104)]), .int(0))
-        XCTAssertNotEqual(p.game.cameraShown.x, 360 / 1.25)
+        let camera = try XCTUnwrap(p.query("p2d.camera", []).recordValue)
+        let center = try XCTUnwrap(camera["x"]?.asDouble) + XCTUnwrap(camera["w"]?.asDouble) / 2
+        XCTAssertNotEqual(center, 360 / 1.25)
     }
 
     func testPathfindingPageFindsARoute() throws {

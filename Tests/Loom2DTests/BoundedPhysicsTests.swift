@@ -44,41 +44,41 @@ final class BoundedPhysicsTests: Loom2DTestCase {
 
     func testARunFreezesByItselfAtTheDurationCap() throws {
         let (_, p) = try bounded(falling)
-        XCTAssertTrue(p.stats.running, "the first run of a surface is free")
-        XCTAssertEqual(p.stats.runs, 1)
+        XCTAssertTrue(p.usage.running, "the first run of a surface is free")
+        XCTAssertEqual(p.runStats.runs, 1)
         run(p, seconds: 1)
-        XCTAssertTrue(p.stats.running)
-        XCTAssertFalse(p.stats.frozen)
+        XCTAssertTrue(p.usage.running)
+        XCTAssertFalse(p.frozen)
         run(p, seconds: 1.2)
-        XCTAssertTrue(p.stats.frozen, "the world stops stepping after two seconds")
-        XCTAssertFalse(p.stats.running)
-        XCTAssertLessThanOrEqual(p.stats.runSeconds, LoomEffectBudget.plugin.runSeconds + 0.04)
-        XCTAssertLessThanOrEqual(p.stats.steps, LoomEffectBudget.plugin.runSteps)
+        XCTAssertTrue(p.frozen, "the world stops stepping after two seconds")
+        XCTAssertFalse(p.usage.running)
+        XCTAssertLessThanOrEqual(p.runStats.seconds, LoomEffectBudget.plugin.runSeconds + 0.04)
+        XCTAssertLessThanOrEqual(p.usage.steps, LoomEffectBudget.plugin.runSteps)
         let ball = try XCTUnwrap(p.query("p2d.body", [.string("a")]).asRecord)
         p.perform("p2d.push", [.string("a"), .int(0), .int(-900)])
-        XCTAssertFalse(p.stats.running, "a document can't restart the clock on its own")
+        XCTAssertFalse(p.usage.running, "a document can't restart the clock on its own")
         run(p, seconds: 0.5)
         XCTAssertEqual(p.query("p2d.body", [.string("a")]).asRecord, ball, "a frozen world doesn't step")
-        XCTAssertGreaterThan(p.stats.refusedRuns, 0)
+        XCTAssertGreaterThan(p.runStats.refused, 0)
     }
 
     func testEveryNewRunNeedsAUserAction() throws {
         let (v, p) = try bounded(falling)
         run(p, seconds: 2.2)
-        XCTAssertTrue(p.stats.frozen)
+        XCTAssertTrue(p.frozen)
         v.runtime.set("shown", .bool(false))
         v.updateNow()
         v.runtime.set("shown", .bool(true))
         v.updateNow()
-        XCTAssertFalse(p.stats.running, "showing the container again from a timer or source doesn't start a run")
+        XCTAssertFalse(p.usage.running, "showing the container again from a timer or source doesn't start a run")
         XCTAssertTrue(v.handle("go", directInput: true))
         p.perform("p2d.push", [.string("a"), .int(0), .int(-900)])
-        XCTAssertTrue(p.stats.running, "a click or key starts the next run")
-        XCTAssertEqual(p.stats.runs, 2)
+        XCTAssertTrue(p.usage.running, "a click or key starts the next run")
+        XCTAssertEqual(p.runStats.runs, 2)
         XCTAssertTrue(v.handle("go"))
         run(p, seconds: 2.2)
-        XCTAssertTrue(p.stats.frozen, "a handler run without user input doesn't extend the run")
-        XCTAssertEqual(p.stats.runs, 2)
+        XCTAssertTrue(p.frozen, "a handler run without user input doesn't extend the run")
+        XCTAssertEqual(p.runStats.runs, 2)
     }
 
     func testAUserActionDuringARunReplacesIt() throws {
@@ -86,17 +86,17 @@ final class BoundedPhysicsTests: Loom2DTestCase {
         run(p, seconds: 1.5)
         XCTAssertTrue(v.handle("go", directInput: true))
         run(p, seconds: 1.5)
-        XCTAssertTrue(p.stats.running, "the new run starts its own two seconds")
-        XCTAssertFalse(p.stats.frozen)
-        XCTAssertEqual(p.stats.runs, 2)
+        XCTAssertTrue(p.usage.running, "the new run starts its own two seconds")
+        XCTAssertFalse(p.frozen)
+        XCTAssertEqual(p.runStats.runs, 2)
         run(p, seconds: 0.7)
-        XCTAssertTrue(p.stats.frozen)
+        XCTAssertTrue(p.frozen)
     }
 
     func testConfettiIsCappedAndNeedsARun() throws {
         let (v, p) = try bounded(falling)
         p.perform("p2d.burst", [.double(200), .double(300), .double(5000), .double(900), .list([.string("#ff0000"), .string("accent")])])
-        XCTAssertEqual(p.stats.particles, LoomEffectBudget.plugin.particles)
+        XCTAssertEqual(p.usage.particles, LoomEffectBudget.plugin.particles)
         var answer = try XCTUnwrap(v.runtime.handle?.observe([.string("confetti"), .string("rain")]))
         XCTAssertEqual(answer.count(), LoomEffectBudget.plugin.particles)
         let count = try XCTUnwrap(answer.count())
@@ -104,12 +104,12 @@ final class BoundedPhysicsTests: Loom2DTestCase {
         XCTAssertEqual(colors.count, 2, "pieces take only the colours the document names")
         XCTAssertTrue(colors.contains(0xFF0000))
         run(p, seconds: 2.2)
-        XCTAssertEqual(p.stats.particles, 0, "a frozen run releases its pieces")
+        XCTAssertEqual(p.usage.particles, 0, "a frozen run releases its pieces")
         p.perform("p2d.burst", [.double(200), .double(300), .double(50)])
-        XCTAssertEqual(p.stats.particles, 0, "no new pieces without a user action")
+        XCTAssertEqual(p.usage.particles, 0, "no new pieces without a user action")
         XCTAssertTrue(v.handle("go", directInput: true))
         p.perform("p2d.burst", [.double(200), .double(300), .double(50)])
-        XCTAssertEqual(p.stats.particles, 50)
+        XCTAssertEqual(p.usage.particles, 50)
     }
 
     func testHidingTheSurfaceStopsTheClock() throws {
@@ -121,13 +121,13 @@ final class BoundedPhysicsTests: Loom2DTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = v
         defer { window.close() }
-        XCTAssertTrue(p.stats.running)
+        XCTAssertTrue(p.usage.running)
         XCTAssertTrue(v.frameClockRunning)
         v.isHidden = true
         XCTAssertFalse(v.frameClockRunning)
-        let steps = p.stats.steps
+        let steps = p.usage.steps
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
-        XCTAssertEqual(p.stats.steps, steps, "a hidden surface doesn't step")
+        XCTAssertEqual(p.usage.steps, steps, "a hidden surface doesn't step")
         v.isHidden = false
         XCTAssertTrue(v.frameClockRunning)
     }
@@ -170,7 +170,7 @@ final class BoundedPhysicsTests: Loom2DTestCase {
         v.updateNow()
         let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
         run(p, seconds: 3)
-        XCTAssertTrue(p.stats.running)
-        XCTAssertFalse(p.stats.frozen)
+        XCTAssertTrue(p.usage.running)
+        XCTAssertFalse(p.frozen)
     }
 }

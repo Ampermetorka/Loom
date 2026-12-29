@@ -309,10 +309,6 @@ impl Simulation {
                 let (owner, slot) = (tie.owner, tie.slot);
                 if let Some(member) = self.members.values_mut().find(|m| m.id == owner) {
                     member.broken |= 1 << slot;
-                    if self.heard.has("physicsBreak") && self.pending.len() < 16 {
-                        let id = member.label.clone().unwrap_or_else(|| "".into());
-                        self.pending.push(super::events::Note::joint(id, impulse));
-                    }
                 }
                 self.report("physicsBreak", |sim| vec![sim.event_id(owner), "joint".into()], Some(impulse.into()));
                 self.cut(at);
@@ -347,8 +343,10 @@ impl Simulation {
         target: Option<(i32, bool)>,
         anchor: Option<(u32, V2)>,
     ) {
-        let ground = self.world.ground_body();
-        self.ground = Some(ground);
+        let ground = match target {
+            Some((id, _)) => id,
+            None => *self.ground.get_or_insert_with(|| self.world.ground_body()),
+        };
         let occupied = if link.is_chain() {
             self.members.len() + self.ties.iter().map(|t| t.links.len()).sum::<usize>()
         } else {

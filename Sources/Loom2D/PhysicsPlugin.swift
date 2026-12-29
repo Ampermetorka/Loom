@@ -1,44 +1,21 @@
-import CLoomBridge
 import LoomBridge
 import Foundation
 import LoomCore
-import LoomSIMD
 import LoomUI
 
-extension Loom2D {
+public enum Loom2D {
     private static var installed = false
 
     public static func install() {
         guard !installed else { return }
         installed = true
         LoomPlugins.register { view, document in
-            LoomPhysicsPlugin.applies(to: document) ? LoomPhysicsPlugin(view: view) : nil
+            document.uses(.physics, .game) ? LoomPhysicsPlugin(view: view) : nil
         }
-        registerFunctions()
     }
 }
 
-extension LoomView: LoomPhysicsHost {
-    public var physicsSimulation: LoomPhysicsSimulation? { nil }
-
-    public func physicsPoint(_ point: CGPoint, in container: Element) -> CGPoint? {
-        (container.renderObject as? LoomPluginLayer)?.convert(point, from: contentLayer)
-    }
-
-    public var pixelsPerPoint: CGFloat { window?.backingScaleFactor ?? 2 }
-    public var isPhysicsFocused: Bool { LoomPhysicsPlugin.focused(self) }
-    public var hasPhysicsWindow: Bool { window != nil }
-
-
-    public func handlePhysics(_ name: String, _ arguments: [Value]) { _ = handle(name, arguments) }
-}
-
-extension LoomRopeShape: P2RopeDrawing {}
-extension LoomPhysicsSimulation.JointRecord {
-    var rope: LoomRopeShape? { drawing as? LoomRopeShape }
-}
-
-public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
+public final class LoomPhysicsPlugin: LoomPage2D {
     package var usesPageScene: Bool { view?.presentsPageScenes == true }
     package let pagePhysicsEvents: [Value]
     weak var view: LoomView?
@@ -50,12 +27,6 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
         self.view = view
         let doc = view.runtime.document
         pagePhysicsEvents = doc.handlers.map(\.name).filter { $0.hasPrefix("physics") || ["collide", "sensor", "arrive", "settle", "land", "jump"].contains($0) }.map(Value.string)
-        super.init(host: view, document: doc, pointerTime: LoomTraceClock.uptime)
-        pageCall = { [weak view] name, args, action in
-            guard let view else { return .null }
-            if action, view.effectBudget != nil, !view.updatePhysicsBudget() { return .null }
-            return view.sceneCall(name, args, action) ?? .null
-        }
         for name in LoomApplicationFocus.gained + LoomApplicationFocus.lost {
             focusObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak view] _ in
                 guard let view, view.effectBudget?.continuous != nil else { return }
@@ -80,47 +51,19 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
         focusObservers.removeAll()
     }
 
-    public override func tick(_ dt: Double) {
+    public func tick(_ dt: Double) {
         guard let view, view.presentsPageScenes else { return }
         if view.effectBudget != nil, !view.updatePhysicsBudget(frame: true) { return }
         view.advancePageScene(by: dt)
     }
 
-    var usage: LoomPhysicsUsage {
-        view?.runtime.handle?.use(loom_page_physics_usage) ?? .init()
+    public func perform(_ name: String, _ args: [Value]) {
+        guard let view, view.effectBudget == nil || view.updatePhysicsBudget() else { return }
+        _ = view.sceneCall(name, args, true)
     }
 
-    public internal(set) override var stats: LoomPhysicsStats {
-        get {
-            let used = usage
-            let run = view?.runtime.handle?.use { loom_page_physics_run($0, used.continuous) } ?? .init()
-            var value = LoomPhysicsStats()
-            value.bodies = used.bodies
-            value.movingBodies = used.moving
-            value.refusedBodies = used.refused
-            value.awake = used.awake
-            value.worlds = used.worlds
-            value.joints = used.joints
-            value.frames = run.frames
-            value.steps = used.steps
-            value.particles = used.particles
-            value.continuous = used.continuous
-            value.paused = used.paused
-            value.running = used.running
-            value.runs = run.runs
-            value.refusedRuns = run.refused
-            value.runSeconds = run.seconds
-            value.frozen = Int(run.pause) >= LoomPhysicsIdle
-            value.cpuMillisecondsLastSecond = run.cpu
-            switch Int(run.pause) {
-            case LoomPhysicsFocus: value.pause = "focus"
-            case LoomPhysicsIdle: value.pause = "idle"
-            case LoomPhysicsCPU: value.pause = "cpu"
-            default: break
-            }
-            return value
-        }
-        set { super.stats = newValue }
+    public func query(_ name: String, _ args: [Value]) -> Value {
+        view?.sceneCall(name, args, false) ?? .null
     }
 
     private func pagePose(_ element: Element, in view: LoomView) -> LoomPluginTransform? {

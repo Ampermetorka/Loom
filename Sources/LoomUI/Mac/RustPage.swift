@@ -449,7 +449,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func answer(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]? {
         var request = request
         switch kind {
-        case 0, 1, 10: return textSystem.measurement(kind, request, keeping: keptSpans)
+        case 0, 1, 10, 25: return textSystem.measurement(kind, request, keeping: keptSpans)
         case 18: return [GlassWaveLayer.hasGlassSupport && GlassWaveLayer.allowsGlass ? 1 : 0]
         case 14, 17, 19:
             var style = Style()

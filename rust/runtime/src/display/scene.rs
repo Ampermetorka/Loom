@@ -3497,7 +3497,7 @@ impl Traversal<'_> {
             || effects.is_some_and(|fx| fx.is_impure() || self.shows_back(e, fx));
         into.breaks += usize::from(impure);
         let displacement = effects.is_some_and(|fx| fx.bends_below);
-        let leaf = leaf || displacement && !into.native_loops;
+        let leaf = leaf && effects.is_none_or(|fx| fx.physics().is_none()) || displacement && !into.native_loops;
         let is_matchable = entrance.is_some() && self.matching.matches_views;
         let returns = unseen && !is_matchable && scope.stage().is_some() && self.returns_while_leaving(e);
         if returns {

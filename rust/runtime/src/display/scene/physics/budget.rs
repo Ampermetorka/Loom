@@ -586,6 +586,7 @@ pub struct Usage {
     pub gliding: usize,
     pub left: usize,
     pub games: usize,
+    pub reads: usize,
     pub refused: usize,
     pub running: bool,
     pub paused: bool,
@@ -597,6 +598,7 @@ impl crate::display::Scene {
         let sims = self.simulations.lock().ok()?;
         let mut used = Usage {
             worlds: sims.worlds.len(),
+            reads: sims.reads,
             sprites: self.sprites.len(),
             ..Usage::default()
         };

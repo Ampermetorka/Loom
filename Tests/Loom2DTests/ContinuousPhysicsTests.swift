@@ -1,3 +1,4 @@
+import CLoomBridge
 import XCTest
 import AppKit
 @_spi(Benchmark) @testable import Loom2D
@@ -35,13 +36,13 @@ final class ContinuousPhysicsTests: Loom2DTestCase {
     func testAContinuousWorldKeepsRunningPastTheOneShotCap() throws {
         let (_, p) = try game(walker)
         XCTAssertTrue(p.usage.continuous)
-        XCTAssertTrue(p.stats.continuous)
+        XCTAssertTrue(p.usage.continuous)
         p.perform("p2d.velocity", [.string("cow"), .int(20), .int(0)])
-        XCTAssertTrue(p.stats.running)
+        XCTAssertTrue(p.usage.running)
         run(p, seconds: 5)
-        XCTAssertTrue(p.stats.running, "a focused game page runs past the 2 s one-shot cap")
-        XCTAssertFalse(p.stats.frozen)
-        XCTAssertGreaterThan(p.stats.steps, Int(LoomEffectBudget.plugin.runSteps))
+        XCTAssertTrue(p.usage.running, "a focused game page runs past the 2 s one-shot cap")
+        XCTAssertFalse(p.frozen)
+        XCTAssertGreaterThan(p.usage.steps, Int(LoomEffectBudget.plugin.runSteps))
     }
 
     func testContinuousFallsBackToOneShotRunsWithoutTheGameBudget() throws {
@@ -49,7 +50,7 @@ final class ContinuousPhysicsTests: Loom2DTestCase {
         XCTAssertFalse(p.usage.continuous, "only page, tab and emptyChat views grant continuous physics")
         p.perform("p2d.velocity", [.string("cow"), .int(20), .int(0)])
         run(p, seconds: 2.5)
-        XCTAssertTrue(p.stats.frozen, "elsewhere the same document runs one-shot effects")
+        XCTAssertTrue(p.frozen, "elsewhere the same document runs one-shot effects")
     }
 
     func testContinuousWorldsCapMovingAndStaticBodiesFramesAndSteps() throws {
@@ -64,7 +65,7 @@ final class ContinuousPhysicsTests: Loom2DTestCase {
         let game = try XCTUnwrap(LoomEffectBudget.pluginGame.continuous)
         XCTAssertEqual(p.usage.moving, game.movingBodies)
         XCTAssertEqual(p.usage.bodies - p.usage.moving, game.staticBodies)
-        XCTAssertGreaterThan(p.stats.refusedBodies, 0)
+        XCTAssertGreaterThan(p.usage.refused, 0)
         XCTAssertEqual(p.usage.fps, game.framesPerSecond)
         XCTAssertLessThanOrEqual(Double(p.usage.hz), game.stepHz)
         XCTAssertLessThanOrEqual(p.usage.substeps, 4)
@@ -79,25 +80,25 @@ final class ContinuousPhysicsTests: Loom2DTestCase {
         p.isFocused = { _ in focused }
         let x = try XCTUnwrap(p.query("p2d.body", [.string("cow")]).asRecord?["x"]?.asDouble)
         p.tick(1 / 30)
-        XCTAssertFalse(p.stats.running, "another app or window in front stops the clock")
-        XCTAssertEqual(p.stats.pause, "focus")
+        XCTAssertFalse(p.usage.running, "another app or window in front stops the clock")
+        XCTAssertEqual(Int(p.runStats.pause), LoomPhysicsFocus)
         XCTAssertEqual(try XCTUnwrap(p.query("p2d.body", [.string("cow")]).asRecord?["x"]?.asDouble), x, "nothing steps while the page isn't focused")
         p.tick(1 / 30)
         XCTAssertEqual(try XCTUnwrap(p.query("p2d.body", [.string("cow")]).asRecord?["x"]?.asDouble), x)
         focused = true
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-        XCTAssertTrue(p.stats.running, "focus coming back resumes the game without a click")
-        XCTAssertEqual(p.stats.pause, "")
+        XCTAssertTrue(p.usage.running, "focus coming back resumes the game without a click")
+        XCTAssertEqual(Int(p.runStats.pause), LoomPhysicsLive)
     }
 
     func testAPageWithoutAWindowYetSubscribesButNeverStepsUnfocused() throws {
         let (_, p) = try game(walker, focused: false)
         p.perform("p2d.velocity", [.string("cow"), .int(20), .int(0)])
-        XCTAssertTrue(p.stats.running, "a page that isn't in a window yet waits for the frame clock, which runs only on screen")
+        XCTAssertTrue(p.usage.running, "a page that isn't in a window yet waits for the frame clock, which runs only on screen")
         let x = try XCTUnwrap(p.query("p2d.body", [.string("cow")]).asRecord?["x"]?.asDouble)
         p.tick(1 / 30)
         XCTAssertEqual(try XCTUnwrap(p.query("p2d.body", [.string("cow")]).asRecord?["x"]?.asDouble), x, "a frame without focus doesn't step")
-        XCTAssertEqual(p.stats.pause, "focus")
+        XCTAssertEqual(Int(p.runStats.pause), LoomPhysicsFocus)
     }
 
     func testContinuousPausesAfterIdleTimeAndResumesOnUserInput() throws {
@@ -105,15 +106,15 @@ final class ContinuousPhysicsTests: Loom2DTestCase {
         let game = try XCTUnwrap(LoomEffectBudget.pluginGame.continuous)
         p.perform("p2d.velocity", [.string("cow"), .int(5), .int(0)])
         run(p, seconds: game.idleSeconds + 1)
-        XCTAssertEqual(p.stats.pause, "idle")
-        XCTAssertFalse(p.stats.running)
-        XCTAssertTrue(p.stats.frozen)
+        XCTAssertEqual(Int(p.runStats.pause), LoomPhysicsIdle)
+        XCTAssertFalse(p.usage.running)
+        XCTAssertTrue(p.frozen)
         p.perform("p2d.velocity", [.string("cow"), .int(50), .int(0)])
-        XCTAssertFalse(p.stats.running, "the document can't wake an idle game by itself")
+        XCTAssertFalse(p.usage.running, "the document can't wake an idle game by itself")
         XCTAssertTrue(v.handle("go", directInput: true))
         v.updateNow()
-        XCTAssertTrue(p.stats.running, "a click, key or command resumes it")
-        XCTAssertEqual(p.stats.pause, "")
+        XCTAssertTrue(p.usage.running, "a click, key or command resumes it")
+        XCTAssertEqual(Int(p.runStats.pause), LoomPhysicsLive)
     }
 
     func testContinuousPausesWhenItSpendsTooMuchTimePerSecond() throws {
@@ -123,28 +124,28 @@ final class ContinuousPhysicsTests: Loom2DTestCase {
         p.perform("p2d.velocity", [.string("cow"), .int(5), .int(0)])
         let game = try XCTUnwrap(LoomEffectBudget.pluginGame.continuous)
         run(p, seconds: Double(game.overBudgetSecondsToPause) + 0.5)
-        XCTAssertEqual(p.stats.pause, "cpu")
-        XCTAssertFalse(p.stats.running)
-        XCTAssertGreaterThan(p.stats.cpuMillisecondsLastSecond, try XCTUnwrap(v.effectBudget?.continuous?.cpuMillisecondsPerSecond) * LoomPhysicsPlugin.unoptimizedSlowdown)
+        XCTAssertEqual(Int(p.runStats.pause), LoomPhysicsCPU)
+        XCTAssertFalse(p.usage.running)
+        XCTAssertGreaterThan(p.runStats.cpu, try XCTUnwrap(v.effectBudget?.continuous?.cpuMillisecondsPerSecond) * LoomEffectBudget.unoptimizedSlowdown)
         XCTAssertTrue(v.handle("go", directInput: true))
         v.updateNow()
-        XCTAssertTrue(p.stats.running)
+        XCTAssertTrue(p.usage.running)
     }
 
     func testAHiddenContinuousViewRunsNoFrames() throws {
         let (v, p) = try game(walker)
         p.perform("p2d.velocity", [.string("cow"), .int(20), .int(0)])
-        XCTAssertTrue(p.stats.running)
+        XCTAssertTrue(p.usage.running)
         XCTAssertFalse(v.frameClockRunning, "a view in no window, or a hidden or occluded one, gets no frames")
     }
 
-    private func sample(_ p: LoomPhysicsPlugin, _ id: String, velocity: Bool = false) -> V2 {
+    private func sample(_ p: LoomPhysicsPlugin, _ id: String, velocity: Bool = false) -> SIMD2<Float> {
         let body = p.query("p2d.body", [.string(id)]).asRecord
         let x = body?[velocity ? "vx" : "x"]?.asDouble
         let y = body?[velocity ? "vy" : "y"]?.asDouble
         XCTAssertNotNil(x)
         XCTAssertNotNil(y)
-        return V2(Float(x ?? .nan), Float(y ?? .nan))
+        return SIMD2<Float>(Float(x ?? .nan), Float(y ?? .nan))
     }
 
     func testSteeringWalksABodyToThePointAndSendsArrive() throws {
@@ -155,7 +156,7 @@ final class ContinuousPhysicsTests: Loom2DTestCase {
         let mid = sample(p, "cow")
         XCTAssertGreaterThan(mid.x, 60)
         let v1 = sample(p, "cow", velocity: true)
-        XCTAssertLessThanOrEqual(Double(length(v1)), 121, "speed stays under the cap")
+        XCTAssertLessThanOrEqual(Double(hypot(v1.x, v1.y)), 121, "speed stays under the cap")
         run(p, seconds: 4)
         let end = sample(p, "cow")
         XCTAssertEqual(Double(end.x), 300, accuracy: 2)
@@ -203,7 +204,7 @@ final class ContinuousPhysicsTests: Loom2DTestCase {
             Rect().frame(width: 20, height: 20).offset(x: 40, y: 190).body(.kinematic).id("lift")
         }.frame(width: 400, height: 400)
         """)
-        func position() -> V2 { sample(p, "lift") }
+        func position() -> SIMD2<Float> { sample(p, "lift") }
         p.perform("p2d.glide", [.string("lift"), .int(300), .int(100), .int(2)])
         run(p, seconds: 0.5)
         p.perform("p2d.velocity", [.string("lift"), .int(0), .int(0)])
@@ -239,7 +240,7 @@ final class ContinuousPhysicsTests: Loom2DTestCase {
         }
         """, budget: .plugin)
         XCTAssertEqual(p.usage.worlds - 1, 1)
-        XCTAssertEqual(p.stats.worlds, 2)
+        XCTAssertEqual(p.usage.worlds, 2)
         let total = p.usage.bodies
         XCTAssertEqual(total, LoomEffectBudget.plugin.bodies, "every container shares the document's body cap")
         XCTAssertNotNil(v.element(withId: "farm"))

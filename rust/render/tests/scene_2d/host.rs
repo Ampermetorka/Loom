@@ -1451,3 +1451,230 @@ Physics {
     }
     assert!(!page.snapshot().unwrap().moves_on);
 }
+
+#[test]
+fn unchanged_bodies_still_follow_offsets_and_joint_edits() {
+    let bytes = compile(
+        r#"
+state x = 20
+state speed = 0
+Physics(gravity: [0, 0]) {
+    Rect().frame(width: 20, height: 20).offset(x: x, y: 120).body(.static).id("pad")
+    Rect().frame(width: 20, height: 20).offset(x: x, y: 220).body(.kinematic).id("lift")
+    Circle().frame(width: 30, height: 30).offset(x: 180, y: 50).body(.dynamic).joint(kind: .revolute, motor: speed).id("wheel")
+}.frame(width: 400, height: 300)
+"#,
+    );
+    let mut lab = Lab::new(&bytes);
+
+    let pad = lab.rigid("pad");
+    let lift = lab.rigid("lift");
+    let wheel = lab.rigid("wheel");
+    let speed = i64::from(wheel.scale as i32);
+    lab.act(
+        "p2d.velocity",
+        &[
+            Input::Text("wheel"),
+            Input::Int(speed),
+            Input::Int(2 * speed),
+        ],
+    );
+    lab.update(&[
+        Event::Set(SlotId(0), Input::Int(100)),
+        Event::Set(SlotId(1), Input::Int(90)),
+    ]);
+    lab.update(&[]);
+    assert_eq!(lab.rigid("pad").id, pad.id);
+    assert_eq!(lab.rigid("wheel").id, wheel.id);
+    for (name, old) in [("lift", lift), ("pad", pad)] {
+        assert!((lab.rigid(name).position[0] - old.position[0] - 80. / old.scale).abs() <= 0.0001);
+    }
+    assert_eq!(lab.rigid("wheel").velocity, [1., 2.]);
+    assert_eq!(lab.usage().joints, 1);
+    lab.run(15);
+    assert!(lab.rigid("wheel").spin.abs() > 0.5);
+}
+
+#[test]
+fn a_missing_or_removed_joint_target_keeps_the_bodys_other_joints() {
+    let bytes = compile(
+        r#"
+state hasHook = true
+Physics(gravity: [0, 0]) {
+    if hasHook { Rect().frame(width: 20, height: 20).offset(x: 40, y: 40).body(.static).id("hook") }
+    Rect().frame(width: 20, height: 20).offset(x: 200, y: 40).body(.static).id("post")
+    Rect().frame(width: 20, height: 20).offset(x: 120, y: 200).body(.dynamic)
+        .joint(to: "nobody", kind: .distance)
+        .joint(to: "hook", kind: .distance)
+        .joint(to: "post", kind: .distance)
+        .id("bob")
+}.frame(width: 400, height: 600)
+"#,
+    );
+    let mut lab = Lab::new(&bytes);
+
+    let post = lab.rigid("post").id;
+    assert_eq!(lab.usage().joints, 2);
+    assert_eq!(lab.rigid("bob").links, 3);
+    lab.set(0, Input::Bool(false));
+    assert_eq!(lab.usage().joints, 1);
+    assert_eq!(lab.rigid("bob").target, Some(post));
+    lab.set(0, Input::Bool(true));
+    assert_eq!(lab.usage().joints, 2);
+}
+
+#[test]
+fn rope_with_links_is_a_chain_drawn_by_one_layer() {
+    let bytes = compile(
+        r#"
+Physics(gravity: [0, 1000], bounds: false) {
+    Rect().frame(width: 10, height: 10).offset(x: 100, y: 20).body(.static).id("hook")
+    Circle().frame(width: 30, height: 30).offset(x: 300, y: 20).body(.dynamic).joint(to: "hook", kind: .rope, links: 12, width: 3).id("ball")
+}.frame(width: 400, height: 600)
+"#,
+    );
+    let mut lab = Lab::new(&bytes);
+
+    let bodies = lab.scene().physics_stats().unwrap().1;
+    assert_eq!(bodies, 14);
+    assert_eq!(lab.usage().joints, 14);
+    let chain = |lab: &Lab| {
+        paths(lab)
+            .into_iter()
+            .filter(|(_, stroke)| *stroke == Some(3.))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(chain(&lab).len(), 1);
+    let swing = |lab: &Lab| {
+        let hook = lab.rigid("hook");
+        let ball = lab.rigid("ball");
+        let [x, y] = std::array::from_fn(|i| (ball.position[i] - hook.position[i]) * ball.scale);
+        (x.hypot(y), y)
+    };
+    let start = swing(&lab).0;
+    let mut lowest = 0_f32;
+    for _ in 0..120 {
+        lab.run(1);
+        let (length, dy) = swing(&lab);
+        lowest = lowest.max(dy);
+        assert!(length < start * 1.03);
+        assert_eq!(chain(&lab).len(), 1);
+    }
+    assert!(lowest > 150.);
+    lab.act("p2d.reset", &[]);
+    lab.update(&[]);
+    assert_eq!(lab.scene().physics_stats().unwrap().1, bodies);
+    assert_eq!(chain(&lab).len(), 1);
+}
+
+#[test]
+fn gear_and_pulley_ratios_are_constrained() {
+    let bytes = compile(
+        r#"
+Physics(gravity: [0, 0], bounds: false) {
+    Circle().frame(width: 30, height: 30).offset(x: 30, y: 90).body(.dynamic).joint(kind: .revolute, motor: 90).id("a")
+    Circle().frame(width: 30, height: 30).offset(x: 90, y: 90).body(.dynamic).joint(kind: .revolute).joint(to: "a", kind: .gear, ratio: 2).id("b")
+    Circle().frame(width: 24, height: 24).offset(x: 172, y: 170).body(.dynamic, velocity: [0, 35]).id("c")
+    Circle().frame(width: 24, height: 24).offset(x: 228, y: 190).body(.dynamic)
+        .joint(to: "c", kind: .pulley, anchor: [184, 30], pulleyAnchor: [240, 30], ratio: 2).id("d")
+}.frame(width: 330, height: 350)
+"#,
+    );
+    let mut lab = Lab::new(&bytes);
+
+    lab.run(120);
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|name| lab.rigid(name));
+    assert!(a.spin.abs() > 0.5);
+    assert!((a.spin + 2. * b.spin).abs() <= 0.1);
+    let y = (c.position[1] + 2. * d.position[1]) * c.scale;
+    assert!((y - (182. + 2. * 202.)).abs() <= 1.);
+}
+
+#[test]
+fn sensors_track_only_the_soft_bodies_allowed_by_their_masks() {
+    let bytes = compile(
+        r#"
+import p2d
+state crossings = []
+on physicsSensorEnter(sensor, id) { crossings = crossings + [sensor + ":" + id] }
+on physicsSensorExit(sensor, id) { crossings = crossings + ["left:" + id] }
+Physics(gravity: [0, 0], bounds: false) {
+    Rect().frame(width: 56, height: 56).offset(x: 95, y: 74).body(.sensor, mask: 2).id("gate")
+    Circle().frame(width: 30, height: 30).offset(x: 28, y: 86).body(.soft, category: 2, particles: 14).id("visitor")
+    Circle().frame(width: 20, height: 20).offset(x: 110, y: 81).body(.soft, category: 4, particles: 12).id("ignored")
+}.frame(width: 330, height: 240)
+"#,
+    );
+    let mut lab = Lab::new(&bytes);
+    for x in [124, 240] {
+        lab.act("p2d.place", &[Input::Text("visitor"), Input::Int(x), Input::Int(101)]);
+        lab.run(4);
+    }
+    let s = lab.session();
+    let v = s.values();
+    let crossings: Vec<_> = list(v, s.state()[0]).iter().map(|&n| text(v, n)).collect();
+    assert_eq!(crossings, ["gate:visitor", "left:visitor"]);
+}
+
+#[test]
+fn an_empty_world_runs_ticks_at_the_rate_for_its_trust() {
+    let bytes = compile(
+        r#"
+state n = 0
+state total = 0
+on tick(dt) { n += 1; total += dt }
+Physics { }.frame(width: 100, height: 100)
+"#,
+    );
+    for (trust, rate) in [(Trust::Untrusted, 15.), (Trust::User, 30.), (Trust::App, 60.)] {
+        let mut lab = Lab::open(&bytes, trust);
+        for _ in 0..240 {
+            lab.surface.now += 1. / 120.;
+            lab.update(&[]);
+        }
+        let s = lab.session();
+        let n = s.values().double(s.state()[0]).unwrap();
+        assert!((n - 2. * rate).abs() <= 2., "{trust:?} {n}");
+        assert!((s.values().double(s.state()[1]).unwrap() - 2.).abs() <= 0.1);
+        assert!(lab.usage().running);
+    }
+}
+
+#[test]
+fn a_changed_subscription_takes_the_place_of_a_removed_one_during_delivery() {
+    let bytes = compile(
+        r#"
+import p2d
+state observing = true
+state switched = false
+state delivered = []
+state first = [] from p2d.position(observing ? "ball" : "", 0)
+state second = [] from p2d.position(observing && !switched ? "ball" : "", 0)
+state third = [] from p2d.position(observing ? "ball" : "", 0)
+state fourth = [] from p2d.position(observing && switched ? "ball" : "", 0)
+Physics(gravity: [0, 0], bounds: false) {
+    Circle().frame(width: 20, height: 20).body(.dynamic).id("ball")
+}.frame(width: 80, height: 80)
+.onChange(of: first) {
+    delivered = delivered + [1]
+    switched = true
+}
+.onChange(of: second) { delivered = delivered + [2] }
+.onChange(of: third) { delivered = delivered + [3] }
+.onChange(of: fourth) { delivered = delivered + [4] }
+"#,
+    );
+    let mut lab = Lab::new(&bytes);
+    let delivered = |lab: &Lab| {
+        let s = lab.session();
+        list(s.values(), s.state()[2]).to_vec()
+    };
+    lab.run(1);
+    assert_eq!(delivered(&lab), [Value::Int(1), Value::Int(4), Value::Int(3)]);
+    lab.act("p2d.velocity", &[Input::Text("ball"), Input::Int(60), Input::Int(0)]);
+    lab.run(1);
+    assert_eq!(&delivered(&lab)[3..], &[Value::Int(1), Value::Int(3), Value::Int(4)]);
+    lab.set(0, Input::Bool(false));
+    lab.run(1);
+    assert_eq!(delivered(&lab).len(), 6);
+}

@@ -119,7 +119,7 @@ final class DeformablePhysicsTests: XCTestCase {
         """)
         let plugin = try XCTUnwrap(view.plugin(LoomPhysicsPlugin.self))
         plugin.tick(1 / 60)
-        let frame = try XCTUnwrap((plugin.deformables.first?.drawing as? LoomDeformableShape)?.drawing.path).boundingBox
+        let frame = try XCTUnwrap(view.shapes().first?.path).boundingBox
         let x = Double(frame.midX), y = Double(frame.midY)
         XCTAssertEqual(plugin.query("p2d.regionQuery", [.double(x - 1), .double(y - 1), .double(x + 1), .double(y + 1)]), .list([.string("soft")]))
         XCTAssertEqual(plugin.query("p2d.regionQuery", [.double(x + 1), .double(y + 1), .double(x - 1), .double(y - 1)]), .list([.string("soft")]))
@@ -139,11 +139,11 @@ final class DeformablePhysicsTests: XCTestCase {
         """)
         let p = try XCTUnwrap(view.plugin(LoomPhysicsPlugin.self))
         for _ in 0..<120 { p.tick(1 / 60) }
-        func id(_ name: String) throws -> Int32 { p.bodies[try XCTUnwrap(p.body(named: name))].id }
-        let a = try id("a"), b = try id("b"), c = try id("c"), d = try id("d")
-        XCTAssertGreaterThan(abs(p.world.angularVelocity(a)), 0.5)
-        XCTAssertEqual(p.world.angularVelocity(a) + 2 * p.world.angularVelocity(b), 0, accuracy: 0.1)
-        let y = (p.world.position(c).y + 2 * p.world.position(d).y) * p.config.scale
+        let a = p.sample("a", "spin") * .pi / 180
+        let b = p.sample("b", "spin") * .pi / 180
+        XCTAssertGreaterThan(abs(a), 0.5)
+        XCTAssertEqual(a + 2 * b, 0, accuracy: 0.1)
+        let y = p.sample("c", "y") + 2 * p.sample("d", "y")
         XCTAssertEqual(y, 182 + 2 * 202, accuracy: 1)
     }
 
@@ -154,12 +154,13 @@ final class DeformablePhysicsTests: XCTestCase {
         for page in pages {
             let view = try makeView(page.source)
             let plugin = try XCTUnwrap(view.plugin(LoomPhysicsPlugin.self))
-            XCTAssertTrue(plugin.deformables.count + plugin.bodies.count > 0, page.id)
+            XCTAssertTrue(plugin.usage.bodies > 0, page.id)
             var times: [Double] = []
             for i in 0..<240 {
                 if i % 45 == 0 { plugin.perform("p2d.wake", []) }
+                let start = ProcessInfo.processInfo.systemUptime
                 plugin.tick(1 / 60)
-                if i >= 20 { times.append(plugin.stats.lastFrameMs) }
+                if i >= 20 { times.append((ProcessInfo.processInfo.systemUptime - start) * 1000) }
             }
             times.sort()
             print("physics2-bench \(page.id) median=\(times[times.count / 2]) ms p95=\(times[209]) ms")
@@ -168,7 +169,7 @@ final class DeformablePhysicsTests: XCTestCase {
 
     func testDeformableLayerAndModelAreFreed() throws {
         Loom2D.install()
-        weak var released: P2Deformable?
+        weak var released: LoomPhysicsPlugin?
         weak var drawing: CALayer?
         try autoreleasepool {
             let view = try makeView("""
@@ -176,11 +177,11 @@ final class DeformablePhysicsTests: XCTestCase {
             """)
             let plugin = try XCTUnwrap(view.plugin(LoomPhysicsPlugin.self))
             plugin.tick(1 / 60)
-            let model = try XCTUnwrap(plugin.deformables.first)
-            released = model
-            let shape = try XCTUnwrap(model.drawing as? LoomDeformableShape)
-            drawing = shape.drawing
-            XCTAssertNotNil(shape.clipping.path)
+            released = plugin
+            XCTAssertNotNil(plugin.query("p2d.body", [.string("soft")]).asRecord)
+            let shape = try XCTUnwrap(view.shapes().first)
+            drawing = shape
+            XCTAssertNotNil(shape.path)
         }
         XCTAssertNil(released)
         CATransaction.flush()
@@ -232,11 +233,10 @@ extension DeformablePhysicsTests {
         """)
         let p = try XCTUnwrap(view.plugin(LoomPhysicsPlugin.self))
         for _ in 0..<120 { p.tick(1 / 60) }
-        func position(_ name: String) throws -> V2 { p.world.position(p.bodies[try XCTUnwrap(p.body(named: name))].id) * p.config.scale }
-        XCTAssertEqual(try position("servo").x, 47, accuracy: 1)
-        XCTAssertEqual(try position("mouse").y, 75, accuracy: 1)
+        XCTAssertEqual(p.sample("servo", "x"), 47, accuracy: 1)
+        XCTAssertEqual(p.sample("mouse", "y"), 75, accuracy: 1)
         XCTAssertEqual(view.runtime.value(of: "broken"), .string("break"))
-        XCTAssertEqual(p.stats.joints, 2)
+        XCTAssertEqual(p.usage.joints, 2)
     }
 
     func testDeformableSensorsEnterAndExitOnceAndRespectMasks() throws {
@@ -278,9 +278,9 @@ extension DeformablePhysicsTests {
         XCTAssertEqual(hit("jelly"), .string("blob"))
         XCTAssertEqual(hit("floor"), .string("floor"))
         for _ in 0..<120 { p.tick(1 / 60) }
-        let blob = try XCTUnwrap(p.deformables.first)
-        XCTAssertGreaterThan(blob.body.center.y, 140)
-        XCTAssertLessThan(blob.body.center.y, 221)
+        let y = p.sample("blob", "y")
+        XCTAssertGreaterThan(y, 140)
+        XCTAssertLessThan(y, 221)
     }
 
     func testFieldsRespectRegionsAndCategories() {

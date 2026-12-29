@@ -1711,6 +1711,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("physicsPaused")] => {
             w.byte(super::audio::physics_paused(&page.snapshot().ok()?).into())?;
         }
+        [Input::Text("bodyLayout"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let f = page.unposed_frame(at).ok()?;
+            w.floats(&[f.x, f.y, f.width, f.height])?;
+        }
         [Input::Text("bodyHidden"), way] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.byte(page.snapshot().ok()?.display.drawing()?.broken_body(id).into())?;

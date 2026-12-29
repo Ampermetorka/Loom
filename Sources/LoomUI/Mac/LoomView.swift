@@ -3721,6 +3721,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             endLiveResizeState(relayout: true)
         }
         for plugin in plugins { plugin.windowChanged(self) }
+        if runtime.document.uses(.physics, .game) { loomPauseAnimationsWhenHidden(in: rustPage?.shownContent) }
         if window != nil { renderer.reviveAnimations() }
         observeKeyWindow(window)
         observeFocusedField(window)

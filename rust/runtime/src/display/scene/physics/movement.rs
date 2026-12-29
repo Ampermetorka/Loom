@@ -113,14 +113,14 @@ impl Simulation {
                 }
                 return true;
             }
-            if self.heard.has("arrive") && self.pending.len() < 16 {
+            if self.heard.has("arrive") && self.notes.len() < super::events::PER_FRAME {
                 let name = self
                     .members
                     .values()
                     .find(|m| m.id == body)
                     .and_then(|m| m.label.clone())
                     .unwrap_or_else(|| Arc::from(""));
-                self.pending.push(super::events::Note::arrival(name));
+                self.notes.push(super::events::Note::arrival(name));
             }
             false
         });

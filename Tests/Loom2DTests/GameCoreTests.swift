@@ -69,13 +69,13 @@ final class GameCoreTests: Loom2DTestCase {
         for _ in 0..<frames { p.tick(1 / hz) }
     }
 
-    func position(_ p: LoomPhysicsPlugin, _ id: String) -> V2 {
+    func position(_ p: LoomPhysicsPlugin, _ id: String) -> SIMD2<Float> {
         let body = p.query("p2d.body", [.string(id)]).asRecord
         guard let x = body?["x"]?.asDouble, let y = body?["y"]?.asDouble else {
             XCTFail("Missing body \(id)")
-            return V2(.nan, .nan)
+            return SIMD2<Float>(.nan, .nan)
         }
-        return V2(Float(x), Float(y))
+        return SIMD2<Float>(Float(x), Float(y))
     }
 
     func bodies(_ v: LoomView) throws -> Int {
@@ -136,8 +136,8 @@ final class GameCoreTests: Loom2DTestCase {
         """
     }
 
-    func drive(_ p: LoomPhysicsPlugin, seconds: Double, hz: Double) -> [V2] {
-        var trace: [V2] = []
+    func drive(_ p: LoomPhysicsPlugin, seconds: Double, hz: Double) -> [SIMD2<Float>] {
+        var trace: [SIMD2<Float>] = []
         let frames = Int((seconds * hz).rounded())
         for f in 0..<frames {
             let ms = Int((Double(f) / hz * 1000).rounded())
@@ -533,14 +533,14 @@ final class GameCoreTests: Loom2DTestCase {
         Physics(bounds: false, camera: .fixed(at: [600, 50])) {
             Rectangle().frame(width: 10, height: 10).offset(x: 595, y: 45).body(.static).id("bell")
             Rectangle().frame(width: 10, height: 10).offset(x: 615, y: 65).id("lamp")
-        }.frame(width: 200, height: 100)
+        }.frame(width: 200, height: 100).id("world")
         """, size: CGSize(width: 200, height: 100))
         run(p, frames: 2, hz: 60)
-        let origin = try view.absoluteFrame(XCTUnwrap(p.container)).origin
+        let world = try XCTUnwrap(view.element(withId: "world"))
+        let origin = view.absoluteFrame(world).origin
         for (id, x, y) in [("bell", 100.0, 50.0), ("lamp", 120.0, 70.0)] {
-            let element = try XCTUnwrap(view.element(withId: id))
-            XCTAssertTrue(p.spatialContains(element), id)
-            guard let position = p.spatialPosition(of: element) else { continue }
+            let frame = try view.drawn(id)
+            let position = CGPoint(x: frame.midX, y: frame.midY)
             XCTAssertEqual(Double(position.x), Double(origin.x) + x, accuracy: 0.6, id)
             XCTAssertEqual(Double(position.y), Double(origin.y) + y, accuracy: 0.6, id)
         }
@@ -606,21 +606,19 @@ final class GameCoreTests: Loom2DTestCase {
         state cameraOn = true
         Physics(bounds: false, camera: cameraOn ? .fixed(at: [140, 50], zoom: 2) : nil) {
             Rectangle().frame(width: 10, height: 10).offset(x: 135, y: 45).id("target").onTap { }
-        }.frame(width: 200, height: 100)
+        }.frame(width: 200, height: 100).id("world")
         """, size: CGSize(width: 200, height: 100))
         run(physics, frames: 2, hz: 60)
-        let container = try XCTUnwrap(physics.container)
-        let layer = try XCTUnwrap(container.renderObject as? CALayer)
+        let container = try XCTUnwrap(view.element(withId: "world"))
         func target(at x: CGFloat) -> String? {
             view.hit(view.runtime.root, CGPoint(x: x, y: 50)) { $0.style.onTap != nil }?.0.style.id
         }
 
-        XCTAssertEqual(layer.sublayerTransform.m11, 2)
+        XCTAssertEqual(try XCTUnwrap(physics.contentTransform(for: container)).inverted().a, 2)
         XCTAssertEqual(target(at: 100), "target")
         view.runtime.set("cameraOn", .bool(false))
         view.updateNow()
-        let transform = layer.sublayerTransform
-        XCTAssertTrue(CATransform3DIsIdentity(transform), "scale = \(transform.m11), x translation = \(transform.m41)")
+        XCTAssertEqual(try view.drawn("target").midX, 140)
         XCTAssertNil(physics.contentTransform(for: container))
         XCTAssertEqual(target(at: 140), "target")
         XCTAssertNil(target(at: 100))
@@ -628,7 +626,7 @@ final class GameCoreTests: Loom2DTestCase {
         view.runtime.set("cameraOn", .bool(true))
         view.updateNow()
         run(physics, frames: 2, hz: 60)
-        XCTAssertEqual(layer.sublayerTransform.m11, 2)
+        XCTAssertEqual(try XCTUnwrap(physics.contentTransform(for: container)).inverted().a, 2)
         XCTAssertEqual(target(at: 100), "target")
     }
 

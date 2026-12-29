@@ -6,7 +6,7 @@ use crate::values::Result;
 use loom_physics_2d::types::ContactEvent;
 use std::sync::{Arc, Mutex};
 
-const PER_FRAME: usize = 16;
+pub(super) const PER_FRAME: usize = 16;
 const NAMES: [&str; 16] = [
     "fixedTick",
     "tick",
@@ -100,8 +100,8 @@ impl Note {
         Self { name: "arrive", ids: vec![id], number: None }
     }
 
-    pub(super) fn joint(id: Arc<str>, impulse: f32) -> Self {
-        Self { name: "physicsBreak", ids: vec![id, "joint".into()], number: Some(impulse.into()) }
+    pub(super) fn sensor(name: &'static str, sensor: &str, body: Arc<str>) -> Self {
+        Self { name, ids: vec![sensor.into(), body], number: None }
     }
 }
 
@@ -302,7 +302,6 @@ impl Simulation {
     }
 
     fn close(&mut self, time: f64, trust: Trust, frame: &mut Frame, host_tick: bool) -> Option<f64> {
-        frame.notes.append(&mut self.pending);
         let mut own = |name, number| frame.notes.push(Note { name, ids: Vec::new(), number });
         let interval = match trust {
             Trust::App => 1. / 60.,
@@ -394,6 +393,7 @@ impl Simulations {
                 let Some([x, y, angle]) = found.next() else { continue };
                 if kind == "p2d.angle" { ReadingValue::Angle(angle) } else { ReadingValue::Position([x, y]) }
             };
+            self.reads = self.reads.saturating_add(1);
             self.last_read.insert(slot.0, (generation, now));
             readings.push(Reading { slot, generation, value });
         }
@@ -462,9 +462,11 @@ pub(crate) fn advance(worlds: &Mutex<Simulations>, session: &mut Session<'_>, ti
         }
     }
     if let Some(charges) = charges { sims.account(charges); }
-    let readings = sims.readings(session);
+    let mut readings = sims.readings(session);
     drop(sims);
-    for Reading { slot, generation, value } in readings {
+    readings.reverse();
+    let mut edits = 0;
+    while let Some(Reading { slot, generation, value }) = readings.pop() {
         let record;
         let value = match &value {
             ReadingValue::Angle(angle) => *angle,
@@ -475,6 +477,10 @@ pub(crate) fn advance(worlds: &Mutex<Simulations>, session: &mut Session<'_>, ti
             }
         };
         session.step(&[Event::Source { slot, generation, value }])?;
+        if edits < 8 && session.effects().iter().any(|e| matches!(e, crate::host::Effect::Subscribe { .. })) {
+            edits += 1;
+            readings.extend(lock()?.readings(session).into_iter().rev());
+        }
     }
     Ok(())
 }
