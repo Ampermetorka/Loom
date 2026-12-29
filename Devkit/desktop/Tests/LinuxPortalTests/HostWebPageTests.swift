@@ -107,6 +107,23 @@ final class HostWebPageTests: XCTestCase {
         XCTAssertEqual(client.crashCount, 1)
     }
 
+    func testInputAfterEndIsIgnoredUntilAStartedEvent() throws {
+        try startCommandLogger()
+        let page = HostWebPage([:], pane: nil, client: Client())
+        let id = page.id
+        defer { page.close() }
+
+        page.end()
+        page.key("a", text: "a", flags: 16)
+        page.receive("started", [:])
+        page.key("b", text: "b", flags: 16)
+        page.close()
+
+        let received = try waitForCommands(pageID: id, count: 3)
+        let keys = received.filter { $0["do"] as? String == "key" }
+        XCTAssertEqual(keys.compactMap { $0["key"] as? String }, ["b"])
+    }
+
     func testEndAfterCloseDoesNotReleaseZeroID() {
         let pane = Pane()
         let client = Client()

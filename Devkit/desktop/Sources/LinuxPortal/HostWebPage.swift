@@ -251,6 +251,7 @@ public final class HostWebPage: LinuxWebPage {
     }
 
     func key(_ name: String, text: String, flags: UInt32) {
+        guard !ending, !ended else { return }
         let isDown = flags & 16 != 0, command: UInt32 = flags & 2 != 0 ? 16 : 0
         if isDown, !fillsScreen, composed.isEmpty, keys.takes(name, modifiers: flags & ~16 | command) { return }
         if isDown, text.isEmpty, name.count == 1, flags & 14 == 0 { return }
