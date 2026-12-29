@@ -652,7 +652,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #endif
     #if LOOM_PORTABLE
     var wordLayers: [String: LoomDustLayer] = [:]
-    private var holdsSecretInput: Bool { !secretInputs.isEmpty || painter.texts.holdsSecret || painter.field?.element?.style.secretField.isEmpty == false }
+    private var holdsSecretInput: Bool { !secretInputs.isEmpty || painter.texts.holdsSecret || painter.field?.element?.style.secretField.isEmpty == false || rustFieldElement?.style.secretField.isEmpty == false }
     var permitsRustDisplay: Bool { permitsCapture && !painter.leavesOutProtected }
     var permitsCapture: Bool { !isSecret && !isShielded && !isHeldFromCapture() && !holdsSecretInput && type.secrets.isEmpty && !holdsOldSecrets }
     private var secretInputs: [String: DesktopSecretInput] = [:], refreshingInputs = false

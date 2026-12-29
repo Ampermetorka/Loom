@@ -9,7 +9,7 @@ extension Screen {
     private(set) static var pressesRustField = false
     static var composesInRust: Bool { rustTypist != nil && rustField.shown.marked != nil }
 
-    static var rustTypist: Screen? { rustTypingScreen.flatMap { $0.drawsRustPage && $0.hostedPage != nil ? $0 : nil } }
+    static var rustTypist: Screen? { rustTypingScreen.flatMap { ($0.drawsRustPage || $0.rustFieldElement?.style.secretField.isEmpty == false) && $0.hostedPage != nil ? $0 : nil } }
 
     func publishRustField() {
         guard Self.rustTypist === self else { rustDragWindow = nil; return }
@@ -105,7 +105,7 @@ extension Screen {
 
     var editorSession: UInt32? { Self.rustTypist === self && Self.rustField.identity != nil ? Self.rustField.shown.session : painter.field?.session }
     var rustFieldElement: Element? {
-        guard Self.rustTypist === self, let identity = Self.rustField.identity?.asList?[1].asInt,
+        guard Self.rustTypingScreen === self, let identity = Self.rustField.identity?.asList?[1].asInt,
               var answer = askRustField([.string("node")]), let node = answer.count() else { return nil }
         return hostedPage?.element(identity, Int32(truncatingIfNeeded: node))
     }
