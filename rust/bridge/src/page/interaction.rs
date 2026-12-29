@@ -2632,6 +2632,32 @@ mod tests {
     }
 
     #[test]
+    fn escape_restores_the_text_and_selection_replaced_by_preedit() {
+        use Input::{Int, Null, Text};
+        install_field_host();
+        let id = open(
+            r#"state draft = "a😀b"
+            TextField(text: $draft).frame(width: 120, height: 28)"#,
+        );
+        let read = || super::super::queries::query(id, &[Text("editing")]).unwrap();
+        asked(id, &[Int(16), Int(0)]);
+        asked(id, &[Int(18), Int(3), Int(1)]);
+        let selected = read();
+        asked(id, &[Int(14), Text("한"), Int(1), Int(1)]);
+        assert_ne!(read(), selected);
+        asked(id, &[Int(11), Text("escape"), Null, Int(0)]);
+        crate::with_page_snapshot(id, |s| {
+            assert_eq!(
+                s.session.values().text(s.session.state()[0]).unwrap(),
+                "a😀b"
+            );
+        })
+        .unwrap();
+        assert_eq!(read(), selected);
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn edits_belong_to_the_field_and_composition_that_requested_them() {
         use Input::{Bool, Int, List, Text};
         install_field_host();
