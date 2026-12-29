@@ -39,7 +39,7 @@ For a preloaded stack, use `navigation.push(contentsOf: [parent, detail]) { top 
 Skip explicit transitions. An empty batch does nothing. Omit the closure to prepare the stack before mounting the host.
 
 Route a horizontal gesture through `LoomSwipeTracker.fingerDelta` with the device and interface directions. For back, begin a `LoomSwipeBack` with the active and previous pages. Feed the tracker's distance to `update` and the returned displacement to `settle(at:)`.
-On release use `shouldCommit` with a positive stage width. Fling projection follows the chosen direction. On cancellation call `cancel` and keep the stack. On commit pop once, pass the previous page's current logical x as `interactiveX`, and remove the underlays when handing off to the transition.
+On release call `ending(width:at:cancelled:flings:)` with a positive stage width and read its `phase`. Fling projection follows the chosen direction. On cancellation call `cancel` and keep the stack. On commit pop once, pass the previous page's current logical x as `interactiveX`, and remove the underlays when handing off to the transition.
 
 ### Sheets
 

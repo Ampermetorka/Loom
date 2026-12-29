@@ -8,8 +8,6 @@ public struct LoomSwipeTracker: Equatable {
 
     struct Scroll { let phase: LoomEventPhase, deltaX: CGFloat, deltaY: CGFloat, time: TimeInterval }
 
-    public static let flingMinimumVelocity: CGFloat = 600
-
     public let direction: Direction
     public private(set) var distance: CGFloat = 0, phase = Phase.began, velocity: CGFloat = 0
     public var moved: Bool { loom_nav_moved(phase.rawValue) }
@@ -69,8 +67,4 @@ public struct LoomSwipeTracker: Equatable {
     }
 
     public var aborted: Self { var result = self; result.phase = .cancelled; return result }
-
-    public func shouldCommit(width: CGFloat, at time: TimeInterval, cancelled: Bool, flings: Bool) -> Bool {
-        loom_swipe_commit(sample, width, time, cancelled, flings)
-    }
 }
