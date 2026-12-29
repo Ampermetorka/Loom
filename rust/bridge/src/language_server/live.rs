@@ -1,6 +1,6 @@
 use loom_compiler::{Record, Value, json, language::Fields};
 #[cfg(feature = "language-server")]
-use loom_tools::live::{Appearance, LiveChange, LiveRules, Watch, inputs};
+use loom_tools::live::{Appearance, LiveChange, LiveRules, Watch, baseline, inputs};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 #[cfg(not(feature = "language-server"))]
@@ -22,6 +22,9 @@ use poll::Watch;
 #[path = "../../../tools/src/live/appearance.rs"]
 mod appearance;
 #[cfg(not(feature = "language-server"))]
+#[path = "../../../tools/src/live/baseline.rs"]
+mod baseline;
+#[cfg(not(feature = "language-server"))]
 #[path = "../../../tools/src/live/inputs.rs"]
 mod inputs;
 #[cfg(not(feature = "language-server"))]
@@ -35,6 +38,7 @@ struct Checkout {
     watch: Watch,
     appearance: Appearance,
     inputs: Inputs,
+    baselines: baseline::Baselines,
     compiler: CompilerRequest,
     pending: Option<Pending>,
     paths: BTreeMap<String, String>,
@@ -230,7 +234,7 @@ pub(super) fn call(request: &Value) -> Result<String, String> {
 
 pub(super) fn input(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut parts = bytes.splitn(2, |&b| b == 0);
-    let request = json::read(parts.next()?, 32, 2, true)?;
+    let request = json::read(parts.next()?, 4096 + 32, 2, true)?;
     let payload = parts.next().unwrap_or_default();
     let action = request.string("action")?;
     let path = |key| request.string(key).map(Path::new);
@@ -312,6 +316,12 @@ pub(super) fn input(bytes: &[u8]) -> Option<Vec<u8>> {
             return Some(vec![0]);
         }
         "finish" => {
+            if let Some(bundled) = path("bundled") {
+                let names = request.field("state").as_list()?.iter().filter_map(Value::as_str);
+                if let Some(message) = checkout.baselines.problem(request.string("id")?, bundled, names, flag("sensitive")) {
+                    return Some(message.into_bytes());
+                }
+            }
             checkout
                 .inputs
                 .finish(checkout.pending.take()?, flag("failed"), flag("transient"));

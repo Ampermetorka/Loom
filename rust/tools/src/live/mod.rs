@@ -4,6 +4,7 @@
 //! with the host; the core here is synchronous and takes the clock as an argument.
 
 mod appearance;
+pub mod baseline;
 mod events;
 pub mod inputs;
 pub(crate) mod paths;

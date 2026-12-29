@@ -90,22 +90,6 @@ pub(super) struct Baseline {
     pub(super) sensitive: bool,
 }
 
-fn runtime_truthy(
-    constants: &loom_runtime::binary::Constants<'_>,
-    value: loom_runtime::model::Value,
-) -> bool {
-    use loom_runtime::model::Value as Runtime;
-    match value {
-        Runtime::Null | Runtime::Spans(_) => false,
-        Runtime::Bool(b) => b,
-        Runtime::Int(i) => i != 0,
-        Runtime::Double(d) => d != 0.0,
-        Runtime::String(id) => constants.string(id).is_some_and(|s| !s.is_empty()),
-        Runtime::List(range) => range.count > 0,
-        Runtime::Record(id) => constants.record(id).is_some_and(|(keys, _)| !keys.is_empty()),
-    }
-}
-
 fn runtime_value(
     constants: &loom_runtime::binary::Constants<'_>,
     value: loom_runtime::model::Value,
@@ -166,19 +150,7 @@ impl Baseline {
             let initial = runtime_value(&doc.constants, slot.initial, 0, &mut remaining)?;
             state.push((name, initial));
         }
-        let sensitive = match doc.meta {
-            Some(loom_runtime::model::Value::Record(id)) => doc
-                .constants
-                .record(id)
-                .and_then(|(keys, values)| {
-                    keys.iter()
-                        .zip(values)
-                        .find(|(key, _)| doc.constants.string(**key) == Some("sensitive"))
-                        .map(|(_, value)| runtime_truthy(&doc.constants, *value))
-                })
-                .unwrap_or(false),
-            _ => false,
-        };
+        let sensitive = crate::live::baseline::sensitive(doc);
         Some(Self { state, sensitive })
     }
 }
@@ -546,17 +518,11 @@ impl Host {
                 out.set("state", list(doc.state.iter().map(|s| &*s.name)));
                 if let Some(id) = id {
                     let base = self.baseline(id).ok_or_else(|| format!("no screen {id}"))?;
-                    let missing = base
-                        .state
-                        .iter()
-                        .filter(|(name, _)| !doc.state.iter().any(|s| &*s.name == name))
-                        .map(|(name, _)| name.as_str())
-                        .collect::<Vec<_>>();
-                    if !missing.is_empty() {
-                        out.set(
-                            "contract",
-                            Value::string(&format!("missing state: {}", missing.join(", "))),
-                        )
+                    if let Some(message) = crate::live::baseline::missing(
+                        base.state.iter().map(|(name, _)| name.as_str()),
+                        doc.state.iter().map(|slot| &*slot.name),
+                    ) {
+                        out.set("contract", Value::string(&message));
                     }
                 }
             }

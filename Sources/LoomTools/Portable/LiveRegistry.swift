@@ -87,14 +87,8 @@ public final class LoomLiveRegistry {
     }
     private var registered: [String: URL] = [:]
     private var paths: [String: URL] = [:]
-    private var baselines: [String: Baseline] = [:]
     private var events: LoomSourceEvents?
     private var pendingFlush: DispatchWorkItem?
-
-    private struct Baseline {
-        let data: Data
-        let document: Document
-    }
 
     private static let compileStackSize = 16 << 20
 
@@ -351,13 +345,12 @@ public final class LoomLiveRegistry {
                         document = try inProcess()
                     }
                 }
-                if let bundled, let baseline = baseline(id: id, bundledSource: bundled) {
-                    if let problem = LoomScreenResolver.contractViolation(document, against: baseline) { throw LoomOverrideError(problem) }
-                    if baseline.meta["sensitive"]?.isTruthy == true, document.meta["sensitive"]?.isTruthy != true {
-                        throw LoomOverrideError("the bundled document requires sensitive metadata")
-                    }
+                var result: [String: Any] = ["failed": false]
+                if let bundled {
+                    result = ["id": id, "bundled": bundled.path, "state": document.state.map(\.name), "sensitive": document.meta["sensitive"]?.isTruthy == true]
                 }
-                _ = try rules.input("finish", ["failed": false])
+                let issue = try rules.input("finish", result)
+                if !issue.isEmpty { throw LoomOverrideError(String(decoding: issue, as: UTF8.self)) }
                 revisions.publish(id: id, compiled: document.encoded())
             } catch {
                 NSLog("Loom checkout %@: %@", id, String(describing: error))
@@ -365,20 +358,5 @@ public final class LoomLiveRegistry {
             }
         }
     }
-
-    private func baseline(id: String, bundledSource: URL) -> Document? {
-        guard let data = try? Data(contentsOf: bundledSource.deletingPathExtension().appendingPathExtension("loomb")) else {
-            baselines[id] = nil
-            return nil
-        }
-        if let cached = baselines[id], cached.data == data { return cached.document }
-        guard let document = try? Document(data: data, limits: .bundled) else {
-            baselines[id] = nil
-            return nil
-        }
-        baselines[id] = Baseline(data: data, document: document)
-        return document
-    }
 }
 #endif
-
