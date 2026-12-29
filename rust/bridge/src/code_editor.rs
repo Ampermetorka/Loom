@@ -636,3 +636,20 @@ pub fn format_hex(r: f64, g: f64, b: f64, alpha: f64) -> LoomBridgeAnswer {
 }
 
 pub const INVALID_COLOR: palette::ColorValue = palette::ColorValue::with_alpha(0, -1.);
+
+#[cfg(not(feature = "language-server"))]
+#[allow(dead_code, unused_imports)]
+#[path = "../../tools/src/preview/swift.rs"]
+mod swift;
+#[cfg(not(feature = "language-server"))]
+use swift::double_description;
+#[cfg(not(feature = "language-server"))]
+#[allow(dead_code)]
+#[path = "../../tools/src/editor_window/literal_prefix.rs"]
+mod literals;
+#[cfg(feature = "language-server")]
+use loom_tools::editor_window as literals;
+
+pub fn literal(limit: u64, input: &[u8]) -> LoomBridgeAnswer {
+    bytes(|| literals::packet_literal(input, limit.try_into().ok()?))
+}

@@ -47,6 +47,7 @@ typedef struct {
     LoomCodeColor secondary, muted, current_line, bracket_fill, bracket_border, error, warning, success;
 } LoomCodePalette;
 
+LoomBridgeAnswer loom_code_literal(uint64_t limit, const uint8_t *_Nonnull input, size_t length);
 LoomCodePalette loom_code_palette(bool dark);
 LoomBridgeAnswer loom_code_chrome(bool dark);
 LoomCodeColor loom_code_hex(const char *_Nonnull text, size_t length);

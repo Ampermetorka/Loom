@@ -4,52 +4,39 @@ import Foundation
 import LoomCore
 
 extension Value {
+    var literal: String { renderLiteral(.max) }
+
     func literalPrefix(_ limit: Int) -> String {
         guard limit > 0 else { return "" }
+        var nodes = limit
+        return packetPrefix(&nodes).renderLiteral(limit)
+    }
+
+    private func packetPrefix(_ nodes: inout Int) -> Value {
+        nodes -= 1
         switch self {
-        case .list, .record: break
-        default: return String(literal.prefix(limit))
-        }
-        var text = ""
-        var remaining = limit
-
-        func append(_ fragment: String) {
-            var end = fragment.startIndex
-            while remaining > 0, end != fragment.endIndex {
-                fragment.formIndex(after: &end)
-                remaining -= 1
+        case let .list(items):
+            var values: [Value] = []
+            for item in items {
+                if nodes == 0 { break }
+                values.append(item.packetPrefix(&nodes))
             }
-            text.append(contentsOf: fragment[..<end])
-        }
-
-        func visit(_ value: Value) {
-            switch value {
-            case let .list(items):
-                append("[")
-                for (index, item) in items.enumerated() {
-                    if index != 0 { append(", ") }
-                    guard remaining > 0 else { return }
-                    visit(item)
-                }
-                append("]")
-            case let .record(record) where !record.isEmpty:
-                append("[")
-                guard remaining > 0 else { return }
-                for (index, field) in record.sorted(by: { $0.key < $1.key }).enumerated() {
-                    if index != 0 { append(", ") }
-                    guard remaining > 0 else { return }
-                    append("\(Value.string(field.key).literal): ")
-                    guard remaining > 0 else { return }
-                    visit(field.value)
-                }
-                append("]")
-            default:
-                append(value.literal)
+            return .list(values)
+        case let .record(record):
+            var fields: [(String, Value)] = []
+            for (key, value) in record.sorted(by: { $0.key < $1.key }) {
+                if nodes == 0 { break }
+                fields.append((key, value.packetPrefix(&nodes)))
             }
+            return .record(LoomRecord(pairs: fields))
+        default: return self
         }
+    }
 
-        visit(self)
-        return text
+    private func renderLiteral(_ limit: Int) -> String {
+        let input = LoomRustPacket(self).bytes
+        let bytes = try? loom_code_literal(UInt64(limit), input, input.count).bytes()
+        return String(decoding: bytes ?? [], as: UTF8.self)
     }
 }
 
