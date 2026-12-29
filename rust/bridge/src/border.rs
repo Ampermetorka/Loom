@@ -12589,11 +12589,6 @@ extern "C" fn loom_menu_typed(text:*const u8,count:usize)->menu::Span {
 numbers!(split::LoomSplitInsets);
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_split_token(id: u64, name: *const u8, length: usize, value: f64) {
-    guard((), || lend(name, length, |name| split::set_token(id, name, value)))
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_split_arrange(id: u64, insets: *const split::LoomSplitInsets, count: usize) {
     guard((), || lend(insets, count, |insets| split::arrange(id, insets)))
 }
@@ -12604,7 +12599,8 @@ control_calls! {
     fn loom_split_plan(id:u64) -> split::LoomSplitPlan = Default::default(), split::plan(id);
     fn loom_split_name(id:u64) -> u64 = 0, split::with(id, |split| split.name());
     fn loom_split_host(id:u64,host:split::LoomSplitHost) -> () = (), split::with(id, |split| split.set_host(host.into()));
-    fn loom_split_tokens(id:u64) -> () = (), split::reset_tokens(id);
+    fn loom_split_tokens(id:u64,names:*const u8,length:usize,sizes:*const usize,values:*const f64,count:usize) -> () = (),
+        lend(names, length, |names| lend(sizes, count, |sizes| lend(values, count, |values| split::set_tokens(id, names, sizes, values))));
     fn loom_split_mode(id:u64,mode:i64) -> () = (), split::set_mode(id,mode);
     fn loom_split_range(id:u64,mode:i64,min:f64,max:f64) -> () = (), split::set_range(id,mode,min,max);
     fn loom_split_insert(id:u64,index:isize,min:f64,max:f64,frame:ControlRect) -> u64 = 0, split::insert(id,index,min,max,frame);
@@ -12624,7 +12620,6 @@ control_calls! {
     fn loom_split_drag(id:u64,begins:bool,x:f64,y:f64,dx:f64,dy:f64,allowed:bool) -> split::LoomSplitDragged = Default::default(), split::drag(id,begins,[x,y],[dx,dy],allowed);
     fn loom_split_folds_at(id:u64,x:f64) -> i8 = 0, split::folds_at(id,x);
     fn loom_split_release(id:u64) -> bool = false, split::with(id, |split| split.release());
-    fn loom_split_resize_point(id:u64,x:f64,y:f64) -> split::LoomSplitDragged = Default::default(), split::resize_point(id,x,y);
     fn loom_split_can_show(id:u64,width:f64,minimum:f64) -> bool = false, split::with(id, |split| split.can_show_trailing(width,minimum));
     fn loom_split_request(id:u64,request:split::LoomSplitRequest,docked:split::LoomSplitDocked) -> () = (), split::request(id,request,docked);
     fn loom_split_queued(id:u64) -> split::LoomSplitRequest = Default::default(), split::queued(id);

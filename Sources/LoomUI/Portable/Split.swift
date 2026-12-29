@@ -63,10 +63,8 @@ public final class LoomSplit {
     public var layoutTokens: [String: Int] = [:] {
         didSet {
             guard layoutTokens != oldValue else { return }
-            split.use { id in
-                loom_split_tokens(id)
-                for (name, value) in layoutTokens { loom_split_token(id, Array(name.utf8), name.utf8.count, Double(value)) }
-            }
+            let tokens = Array(layoutTokens), names = tokens.map { Array($0.key.utf8) }
+            split.use { loom_split_tokens($0, Array(names.joined()), names.reduce(0) { $0 + $1.count }, names.map(\.count), tokens.map { Double($0.value) }, tokens.count) }
             host.roundTrailing(plan.corner)
             needsLayout = true
         }
@@ -464,8 +462,8 @@ extension LoomSplit {
     }
 
     var resizeCursor: LoomSplitCursor {
-        let plan = ask(loom_split_plan), handle = handleFrame, point = split.use { loom_split_resize_point($0, handle.midX, handle.midY) }
-        return delegate?.splitResizeCursor(at: CGPoint(x: point.x, y: point.y)) ?? ((state == .minimisize) == plan.list_on_right ? Host.leftCursor : Host.rightCursor)
+        let plan = ask(loom_split_plan)
+        return delegate?.splitResizeCursor(at: CGPoint(x: plan.resize_x, y: plan.resize_y)) ?? ((state == .minimisize) == plan.list_on_right ? Host.leftCursor : Host.rightCursor)
     }
 
     final class Host {

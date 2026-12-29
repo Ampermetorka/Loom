@@ -151,6 +151,8 @@ pub struct LoomSplitPlan {
     fixed_width: f64,
     reserved: f64,
     corner: f64,
+    resize_x: f64,
+    resize_y: f64,
     fixed_count: usize,
     pane: u64,
     current: u64,
@@ -196,14 +198,21 @@ pub fn set_range(id: u64, number: i64, min: f64, max: f64) {
     with(id, |split| split.set_range(mode(number), Proportion { min, max }));
 }
 
-pub fn set_token(id: u64, name: Option<&[u8]>, value: f64) {
-    if let Some(Ok(name)) = name.map(str::from_utf8) {
-        with(id, |split| split.tokens_mut().set(name, value));
-    }
-}
-
-pub fn reset_tokens(id: u64) {
-    with(id, |split| *split.tokens_mut() = Tokens::default());
+pub fn set_tokens(id: u64, names: Option<&[u8]>, sizes: Option<&[usize]>, values: Option<&[f64]>) {
+    with(id, |split| {
+        let tokens = split.tokens_mut();
+        *tokens = Tokens::default();
+        let mut rest = names.unwrap_or_default();
+        for (&size, &value) in sizes.unwrap_or_default().iter().zip(values.unwrap_or_default()) {
+            let Some((name, after)) = rest.split_at_checked(size) else {
+                return;
+            };
+            rest = after;
+            if let Ok(name) = str::from_utf8(name) {
+                tokens.set(name, value);
+            }
+        }
+    });
 }
 
 pub fn insert(id: u64, index: isize, min: f64, max: f64, frame: ControlRect) -> u64 {
@@ -258,11 +267,6 @@ pub fn drag(id: u64, begins: bool, grab: [f64; 2], moved: [f64; 2], allowed: boo
     })
 }
 
-pub fn resize_point(id: u64, x: f64, y: f64) -> LoomSplitDragged {
-    let point = with(id, |split| split.resize_point(Point { x, y }));
-    LoomSplitDragged { x: point.x, y: point.y, ..Default::default() }
-}
-
 pub fn folds_at(id: u64, x: f64) -> i8 {
     with(id, |split| split.folds_at(x).map_or(0, |folds| if folds { 1 } else { -1 }))
 }
@@ -304,13 +308,17 @@ pub fn dock(id: u64, width: f64, height: f64, top: f64, insets: LoomSplitInsets,
 pub fn plan(id: u64) -> LoomSplitPlan {
     with(id, |split| {
         let (trailing, slot, backdrop) = (split.trailing(), split.slot(), split.backdrop());
+        let handle = rect(split.handle());
+        let resize = split.resize_point(Point { x: handle.x + handle.width / 2., y: handle.y + handle.height / 2. });
         LoomSplitPlan {
-            handle: rect(split.handle()),
+            handle,
             slot: slot.map(rect).unwrap_or_default(),
             backdrop: backdrop.map(rect).unwrap_or_default(),
             fixed_width: split.fixed_leading_width(),
             reserved: trailing.reserved.unwrap_or(0.),
             corner: split.tokens().corner,
+            resize_x: resize.x,
+            resize_y: resize.y,
             fixed_count: split.fixed_count(),
             pane: trailing.pane.unwrap_or(0),
             current: split.current().unwrap_or(0),
@@ -329,4 +337,69 @@ pub fn plan(id: u64) -> LoomSplitPlan {
             list_on_right: split.list_on_right(),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tokens(id: u64) -> Tokens {
+        with(id, |split| *split.tokens())
+    }
+
+    #[test]
+    fn the_tokens_of_a_theme_arrive_in_one_call() {
+        let id = new().id;
+        let names = b"navigationCornerRadiussplitHandleWidth";
+        set_tokens(id, Some(names), Some(&[22, 16]), Some(&[16., 12.]));
+        assert_eq!(tokens(id), Tokens { corner: 16., handle_width: 12., ..Tokens::default() });
+        set_tokens(id, Some(b"splitDim"), Some(&[8]), Some(&[50.]));
+        assert_eq!(tokens(id), Tokens { dim: 0.5, ..Tokens::default() }, "a new list replaces the old one");
+        set_tokens(id, Some(b"\xffsplitDim"), Some(&[1, 8]), Some(&[1., 40.]));
+        assert_eq!(tokens(id), Tokens { dim: 0.4, ..Tokens::default() }, "a broken name is passed over");
+        set_tokens(id, Some(b"splitDimsplitSlide"), Some(&[8, 99]), Some(&[30., 7.]));
+        assert_eq!(tokens(id), Tokens { dim: 0.3, ..Tokens::default() }, "a size past the end stops the list");
+        set_tokens(id, Some(b"splitDim"), Some(&[8]), None);
+        assert_eq!(tokens(id), Tokens::default());
+        set_tokens(id, None, None, None);
+        assert_eq!(tokens(id), Tokens::default());
+    }
+
+    fn host(list_trails: bool) -> Host {
+        LoomSplitHost {
+            width: 1000.,
+            height: 300.,
+            now: 0.,
+            folds: false,
+            changes: true,
+            hides_list: false,
+            list_trails,
+            right_to_left: false,
+            resizes: false,
+            reduces_motion: false,
+            has_window: true,
+            is_shown: true,
+            awaits_layout: false,
+        }
+        .into()
+    }
+
+    #[test]
+    fn the_plan_tells_the_resize_point_of_its_handle() {
+        let id = new().id;
+        with(id, |split| split.set_host(host(false)));
+        insert(id, 0, 300., 300., ControlRect { x: 0., y: 0., width: 300., height: 300. });
+        insert(id, 1, 0., 0., ControlRect { x: 300., y: 0., width: 700., height: 300. });
+        let insets = LoomSplitInsets { top: 0., leading: 0., bottom: 0., trailing: 0., is_live: true };
+        arrange(id, Some(&[insets, insets]));
+        let left = plan(id);
+        let middle = Point { x: left.handle.x + left.handle.width / 2., y: left.handle.y + left.handle.height / 2. };
+        assert_eq!([left.resize_x, left.resize_y], [middle.x, middle.y]);
+        with(id, |split| split.set_host(host(true)));
+        let right = plan(id);
+        let middle = Point { x: right.handle.x + right.handle.width / 2., y: right.handle.y + right.handle.height / 2. };
+        let told = with(id, |split| split.resize_point(middle));
+        assert_eq!([right.resize_x, right.resize_y], [told.x, told.y]);
+        assert_eq!(right.resize_x, 1000. - middle.x);
+    }
 }
