@@ -76,7 +76,7 @@ public enum GLTFImporter {
     public static func payload(from data: Data, options: GLTFImportOptions = .standard) throws -> ModelPreviewPayload {
         var buffer = GLTFReadBuffer.shared.take()
         defer { GLTFReadBuffer.shared.give(buffer) }
-        let length = try read(data, options: options, apart: true, into: &buffer)
+        let length = try read(data, options: options, into: &buffer)
         let kept = try LoomBridgeObject(LoomBridgeAnswer(id: number(buffer[(length - 8)..<length]), length: 0, state: LOOM_BRIDGE_DONE))
         let count = Int(number(buffer[(length - 16)..<(length - 8)]))
         if buffer.count > GLTFReadBuffer.largestKept { buffer = [] }
@@ -93,29 +93,12 @@ public enum GLTFImporter {
         }
     }
 
-    public static func encodedPayload(from data: Data, options: GLTFImportOptions = .standard) throws -> Data {
-        var buffer = GLTFReadBuffer.shared.take()
-        defer { GLTFReadBuffer.shared.give(buffer) }
-        let length = try read(data, options: options, apart: false, into: &buffer)
-        let count = Int(number(buffer[(length - 16)..<(length - 8)]))
-        let kept = try LoomBridgeObject(LoomBridgeAnswer(id: number(buffer[(length - 8)..<length]), length: 0, state: LOOM_BRIDGE_DONE))
-        var packed = Data(capacity: count)
-        var part = [UInt8](repeating: 0, count: min(count, 1 << 20))
-        while packed.count < count {
-            if count - packed.count < part.count { part.removeLast(part.count - (count - packed.count)) }
-            guard kept.use({ loom_gltf_range($0, packed.count, &part, part.count) }) else { throw GLTFError.malformed("model cannot be read") }
-            packed.append(contentsOf: part)
-        }
-        return packed
-    }
-
-    private static func read(_ data: Data, options: GLTFImportOptions, apart: Bool, into buffer: inout [UInt8]) throws -> Int {
+    private static func read(_ data: Data, options: GLTFImportOptions, into buffer: inout [UInt8]) throws -> Int {
         guard Int64(data.count) <= options.limits.maxFileSize else {
             throw GLTFError.limitExceeded("file is larger than \(options.limits.maxFileSize) bytes")
         }
         var model = [UInt8](data)
-        var words = options.words
-        words[words.count - 1] |= apart ? 2 : 4
+        let words = options.words
         var files: [UInt8] = []
         var given: Set<[UInt8]> = []
         while true {

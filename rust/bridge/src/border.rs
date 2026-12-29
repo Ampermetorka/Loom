@@ -8699,13 +8699,6 @@ extern "C" fn loom_gltf_colors(id: u64, index: usize, output: *mut u8, length: u
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_gltf_range(id: u64, offset: usize, output: *mut u8, length: usize) -> bool {
-    guard(false, || {
-        lend_mut(output, length, |output| gltf::range(id, offset, output))
-    })
-}
-
 use crate::scroll::{
     self, GlideResult, ScrollBar, ScrollEdges, ScrollPress, WheelSample, WheelStep,
 };

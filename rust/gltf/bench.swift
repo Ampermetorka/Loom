@@ -1,4 +1,5 @@
 import Foundation
+import LoomModelPayload
 
 func fnv(_ data: Data) -> UInt64 {
     var hash: UInt64 = 0xcbf2_9ce4_8422_2325
@@ -17,7 +18,7 @@ var last: Data?
 for _ in 0..<runs {
     var encoded: Data?
     let elapsed = clock.measure {
-        do { encoded = try GLTFImporter.encodedPayload(from: file, options: .standard) } catch { note = "\(error)" }
+        do { encoded = try GLTFImporter.payload(from: file, options: .standard).encoded() } catch { note = "\(error)" }
     }
     times.append(Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18)
     last = encoded

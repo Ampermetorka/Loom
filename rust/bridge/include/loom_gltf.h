@@ -19,4 +19,3 @@ bool loom_gltf_floats(uint64_t id, size_t index, float *_Nonnull output, size_t 
 bool loom_gltf_indices(uint64_t id, size_t index, uint32_t *_Nonnull output, size_t length);
 bool loom_gltf_joints(uint64_t id, size_t index, uint16_t *_Nonnull output, size_t length);
 bool loom_gltf_colors(uint64_t id, size_t index, uint8_t *_Nonnull output, size_t length);
-bool loom_gltf_range(uint64_t id, size_t offset, uint8_t *_Nonnull output, size_t length);

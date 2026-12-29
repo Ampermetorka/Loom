@@ -1,9 +1,7 @@
 #![forbid(unsafe_code)]
 
 use crate::{DONE, LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, free, keep};
-use loom_gltf::{
-    Block, Error, Options, Picture, ask_for_buffers, encoded_payload, payload_with_pictures_apart,
-};
+use loom_gltf::{Block, Error, Options, Picture, ask_for_buffers, payload_with_pictures_apart};
 use loom_model_payload::{Limits, Rule, Step, Walk};
 use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError};
@@ -70,7 +68,7 @@ fn options(numbers: &[u64]) -> Option<(Options, bool)> {
         source_pixels: size(30),
         components: size(31),
     };
-    Some((options, numbers[32] & 1 != 0))
+    Some((options, numbers[32] != 0))
 }
 
 fn take<'a>(input: &mut &'a [u8], length: usize) -> Option<&'a [u8]> {
@@ -136,25 +134,14 @@ fn answer(model: &[u8], numbers: &[u64], files: &[u8]) -> Option<Vec<u8>> {
             return Some(needs(wanted.into_inner()));
         }
     }
-    let is_apart = numbers[32] & 2 != 0;
-    let result = if is_apart {
-        payload_with_pictures_apart(model, options, resolver)
-    } else {
-        encoded_payload(model, options, resolver).map(|payload| (payload, Vec::new(), Vec::new()))
-    };
+    let result = payload_with_pictures_apart(model, options, resolver);
     let names = wanted.into_inner();
     if !names.is_empty() {
         return Some(needs(names));
     }
     Some(match result {
         Ok((payload, pictures, blocks)) => {
-            let payload = if is_apart {
-                handed_over(payload, pictures, blocks)
-            } else if numbers[32] & 4 != 0 {
-                kept_whole(payload)
-            } else {
-                payload
-            };
+            let payload = handed_over(payload, pictures, blocks);
             tagged(with_repeats(payload, &files, &uses.into_inner()), PAYLOAD)
         }
         Err(Error::NotGltf) => vec![NOT_GLTF],
@@ -362,31 +349,6 @@ pub(crate) fn colors(id: u64, index: usize, output: Option<&mut [u8]>) -> bool {
         Block::U8(values) => Some(values),
         _ => None,
     })
-}
-
-fn kept_whole(payload: Vec<u8>) -> Vec<u8> {
-    let length = payload.len() as u64;
-    let blocks = vec![Some(Block::U8(payload))];
-    let id = keep(|_| 0, || Some(Blocks::new(blocks))).id;
-    [length.to_le_bytes(), id.to_le_bytes()].concat()
-}
-
-pub(crate) fn range(id: u64, offset: usize, output: Option<&mut [u8]>) -> bool {
-    let (Some(output), Some(blocks)) = (output, find::<Blocks>(id)) else {
-        return false;
-    };
-    let blocks = blocks.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(Some(Block::U8(bytes))) = blocks.first() else {
-        return false;
-    };
-    let Some(found) = offset
-        .checked_add(output.len())
-        .and_then(|end| bytes.get(offset..end))
-    else {
-        return false;
-    };
-    output.copy_from_slice(found);
-    true
 }
 
 pub(crate) fn read(
@@ -767,18 +729,5 @@ mod tests {
         assert!(floats(id, 0, Some(&mut values)));
         assert_eq!(values, [1.0, 2.0]);
         assert!(!floats(id, 0, Some(&mut values)));
-    }
-
-    #[test]
-    fn a_packed_answer_is_read_in_ranges_and_never_past_its_end() {
-        let mut head = kept_whole(vec![1, 2, 3, 4, 5]);
-        let mut rest = &head.split_off(0)[..];
-        assert_eq!(number(&mut rest), Some(5));
-        let id = u64::from_le_bytes(take(&mut rest, 8).unwrap().try_into().unwrap());
-        let mut part = [0; 2];
-        assert!(range(id, 3, Some(&mut part)));
-        assert_eq!(part, [4, 5]);
-        assert!(!range(id, 4, Some(&mut part)));
-        assert!(!range(id, usize::MAX, Some(&mut part)));
     }
 }
