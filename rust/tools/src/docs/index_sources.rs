@@ -247,6 +247,32 @@ pub fn language_page(topic: &str, text: &str, covered: impl Fn(&str) -> bool) ->
         })
         .collect()
 }
+fn function_kind(f: &Value) -> &str {
+    match get(f, "kind") {
+        "pure" => "value",
+        kind => kind,
+    }
+}
+
+pub fn libraries_reference(libraries: &[Value]) -> String {
+    let mut out = String::from(include_str!("../../resources/library-intro.md"));
+    for lib in libraries {
+        out.push_str(&format!(
+            "## {}\n\n{}\n\n| Function | Kind | Access | What it does |\n|---|---|---|---|\n",
+            get(lib, "name"), get(lib, "summary"),
+        ));
+        for f in functions(lib) {
+            let sensitive = if *f.field("sensitive") == Value::Bool(true) { ", sensitive" } else { "" };
+            out.push_str(&format!(
+                "| `{}` | {} | {}{} | {} |\n",
+                get(f, "signature"), function_kind(f), get(f, "access"), sensitive, get(f, "summary"),
+            ));
+        }
+        out.push('\n');
+    }
+    out
+}
+
 pub fn library(lib: &Value, kind: &str) -> Vec<Section> {
     let mut out = Vec::with_capacity(1 + functions(lib).len());
     let name = get(lib, "name");
@@ -282,10 +308,7 @@ pub fn library(lib: &Value, kind: &str) -> Vec<Section> {
         let mut text = format!(
             "`{}`\n\n{summary}\n\nKind: {}. Access: {}. Library: {name} (`import {name}`).",
             qualify(get(f, "signature")),
-            match get(f, "kind") {
-                "pure" => "value",
-                k => k,
-            },
+            function_kind(f),
             get(f, "access")
         );
         if let Some(v) = crate::language::entries::permission(f.string("permission"), summary) {

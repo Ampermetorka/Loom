@@ -62,7 +62,7 @@ fn items(source: &str) -> Vec<Value> {
         })
         .collect()
 }
-use index_sources::{functions,get};
+use index_sources::get;
 pub fn with<T>(f: impl FnOnce(&Catalog) -> T) -> T {
     SHARED.with(f)
 }
@@ -119,17 +119,7 @@ impl Catalog {
         }
     }
     pub fn reference(&self) -> &str {
-        self.reference.get_or_init(||{
-        let mut out=String::from(include_str!("../../resources/library-intro.md"));
-        for lib in &self.libraries{
-            out.push_str(&format!("## {}\n\n{}\n\n| Function | Kind | Access | What it does |\n|---|---|---|---|\n",get(lib,"name"),get(lib,"summary")));
-            for f in functions(lib){
-                out.push_str(&format!("| `{}` | {} | {}{} | {} |\n",get(f,"signature"),get(f,"kind"),get(f,"access"),if *f.field("sensitive")==Value::Bool(true){", sensitive"}else{""},get(f,"summary")));
-            }
-            out.push('\n');
-        }
-        out
-    })
+        self.reference.get_or_init(|| index_sources::libraries_reference(&self.libraries))
     }
     pub fn index(&self) -> &Index {
         self.index.get_or_init(|| Index::new(self.sections()))

@@ -65,6 +65,40 @@ impl Output {
     fn run(&mut self, id: u64, input: Input<'_>) -> Option<()> {
         use Input::{Int, List, Text};
         match input {
+            List([Text("librariesReference"), List(items)]) => {
+                let mut libraries = items.iter().copied().map(Self::value).collect::<Option<Vec<_>>>()?;
+                libraries.sort_by(|a, b| {
+                    let name = |v| loom_strings::canonical(index_sources::get(v, "name"));
+                    name(a).cmp(&name(b))
+                });
+                self.text(&index_sources::libraries_reference(&libraries));
+            }
+            List([Text("reference"), Text(prelude), Text(components), List(fields)]) => {
+                use docs::reference::{Vocabulary, render};
+                let mut groups = fields.iter().map(|field| {
+                    let List(values) = *field else { return None };
+                    values.iter().map(|v| match *v {
+                        Text(s) => Some(s),
+                        _ => None,
+                    }).collect::<Option<Vec<_>>>()
+                });
+                let views = groups.next()??;
+                let properties = groups.next()??;
+                let aliases = groups.next()??.chunks_exact(2).map(|pair| format!("{} → {}", pair[0], pair[1])).collect();
+                let vocabulary = Vocabulary {
+                    views,
+                    properties,
+                    aliases,
+                    functions: groups.next()??,
+                    lambdas: groups.next()??,
+                    keywords: groups.next()??,
+                    colors: groups.next()??,
+                    fonts: groups.next()??,
+                    images: groups.next()??,
+                    capabilities: groups.next()??,
+                };
+                self.text(&render(vocabulary, prelude, components, loom_text_tools::is_word_scalar));
+            }
             List([Text("tokens"), Text(text)]) => {
                 search::scan(text, |word| {
                     self.text(word);
