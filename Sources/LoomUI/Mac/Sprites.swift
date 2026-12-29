@@ -109,8 +109,7 @@ extension LoomView {
             return element.appKitLayer?.superlayer == nil ? nil : rect(of: element)
         }
         LoomSpriteView.sync(sprites, in: &views, frame: frame, attach: addSubview) { view, e in
-            let particles = SpriteParticles(e.style.particles, image: e.style.image, foreground: e.style.foreground)
-            view.configure(particles, limit: SpriteLimit(particles: LoomLimits.of(trust).particles)) { SKEmitterNode(fileNamed: $0) }
+            view.configure(e.style.particles, image: e.style.image, limit: LoomLimits.of(trust).particles) { SKEmitterNode(fileNamed: $0) }
         }
     }
 }

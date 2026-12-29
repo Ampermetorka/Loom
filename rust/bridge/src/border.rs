@@ -4904,6 +4904,16 @@ extern "C" fn loom_particle_radians(degrees: f64) -> f64 {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_sprite_emitter(rate: f64, life: f64, count: usize, limit: usize, strength: f64) -> rules::LoomSpriteEmitter {
+    guard(Default::default(), || rules::sprite_emitter(rate, life, count, limit, strength))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_sprite_change(playing: bool, next: bool, count: usize, requested: f64, archive: bool, rate: f64) -> rules::LoomSpriteChange {
+    guard(Default::default(), || rules::sprite_change(playing, next, count, requested, archive, rate))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_particle_duration(value: f64) -> f64 {
     guard(0.0, || rules::duration(value))
 }

@@ -92,6 +92,11 @@ uint64_t loom_particle_seed(const uint8_t *_Nonnull bytes, size_t count);
 LoomParticleArea loom_particle_area(double width, double height, double x, double y, double w, double h);
 LoomParticlePoint loom_particle_circle(double x, double y, double width, double angle, double fraction);
 double loom_particle_radians(double degrees);
+typedef struct { double rate; size_t count; float strength; } LoomSpriteEmitter;
+typedef struct { double rate; bool changed, reset; } LoomSpriteChange;
+LoomSpriteEmitter loom_sprite_emitter(double rate, double life, size_t count, size_t limit, double strength);
+LoomSpriteChange loom_sprite_change(bool playing, bool next, size_t count, double requested, bool archive, double rate);
+
 double loom_particle_duration(double value);
 double loom_particle_burst_duration(double value, double maximum);
 uint32_t loom_particle_clamp_cells(const LoomParticleCellRates *_Nonnull input, size_t count, double max_duration,

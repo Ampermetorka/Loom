@@ -3,40 +3,6 @@ import Foundation
 @testable import LoomUI
 import XCTest
 
-final class SpritePlaybackTests: XCTestCase {
-    func testFieldsRecognizeKindsAndClampStrength() {
-        let kinds: [LoomSpriteFieldPlan.Kind] = [.vortex, .noise, .turbulence, .radialGravity, .drag, .gravity]
-        for kind in kinds {
-            let plan = LoomSpriteFieldPlan(.record(["field": .string(kind.rawValue)]))
-            XCTAssertEqual(plan?.kind, kind)
-            XCTAssertEqual(plan?.strength, 1)
-        }
-        XCTAssertNil(LoomSpriteFieldPlan(.record(["field": .string("unknown")])))
-        XCTAssertNil(LoomSpriteFieldPlan(.null))
-        XCTAssertEqual(LoomSpriteFieldPlan(.record(["field": .string("drag"), "strength": .int(-101)]))?.strength, -100)
-        XCTAssertEqual(LoomSpriteFieldPlan(.record(["field": .string("noise"), "strength": .int(101)]))?.strength, 100)
-    }
-
-    func testPlaybackResetsOnlyFiniteBurstsOnResume() {
-        let paused: Value = .record(["playing": .bool(false)])
-        let burst: Value = .record(["count": .double(0.5)])
-        var playback = LoomSpritePlayback()
-        playback.birthRate = 150
-
-        XCTAssertNil(playback.update(burst, particleCount: 30_000, archived: false))
-        XCTAssertEqual(playback.update(paused, particleCount: 30_000, archived: false), .init(reset: false, birthRate: 0))
-        XCTAssertNil(playback.update(paused, particleCount: 30_000, archived: false))
-        XCTAssertEqual(playback.update(burst, particleCount: 30_000, archived: false), .init(reset: true, birthRate: 150))
-
-        XCTAssertNotNil(playback.update(paused, particleCount: 30_000, archived: false))
-        XCTAssertEqual(playback.update(.null, particleCount: 30_000, archived: false), .init(reset: false, birthRate: 150))
-        XCTAssertNotNil(playback.update(paused, particleCount: 30_000, archived: true))
-        XCTAssertEqual(playback.update(.null, particleCount: 30_000, archived: true), .init(reset: true, birthRate: 150))
-        XCTAssertNotNil(playback.update(paused, particleCount: 0, archived: true))
-        XCTAssertEqual(playback.update(.null, particleCount: 0, archived: true), .init(reset: false, birthRate: 150))
-    }
-}
-
 final class SpriteHostTests: XCTestCase {
     private final class Emitter: SpriteEmitter {
         var particleBirthRate: CGFloat = 500
@@ -75,11 +41,37 @@ final class SpriteHostTests: XCTestCase {
         }
 
         func update(_ options: LoomRecord = [:], image: String = "Fire.sks") {
-            configure(SpriteParticles(.record(options), image: image, foreground: nil), limit: SpriteLimit(particles: 300)) { name in
+            configure(.record(options), image: image, limit: 300) { name in
                 loads.append(name)
                 return name == "Fire.sks" ? Emitter() : nil
             }
         }
+    }
+
+    func testAnEmitterStandsUpsideDown() {
+        let host = Host(frame: CGRect(x: 0, y: 0, width: 200, height: 80))
+        host.update(["x": .double(0.25)])
+        XCTAssertEqual(host.position, CGPoint(x: 50, y: 40))
+        host.update(["y": .double(0.25)])
+        XCTAssertEqual(host.position, CGPoint(x: 100, y: 60))
+    }
+
+    func testFieldsRecognizeKindsAndClampStrength() {
+        let host = Host(frame: .zero)
+        let kinds: [LoomSpriteFieldPlan.Kind] = [.vortex, .noise, .turbulence, .radialGravity, .drag, .gravity]
+        for kind in kinds {
+            host.update(["field": .string(kind.rawValue)])
+            XCTAssertEqual(host.field?.kind, kind)
+            XCTAssertEqual(host.field?.strength, 1)
+        }
+        host.update(["field": .string("unknown")])
+        XCTAssertNil(host.field)
+        host.configure(.null, image: "Fire.sks", limit: 300) { _ in Emitter() }
+        XCTAssertNil(host.field)
+        host.update(["field": .string("drag"), "strength": .int(-101)])
+        XCTAssertEqual(host.field?.strength, -100)
+        host.update(["field": .string("noise"), "strength": .int(101)])
+        XCTAssertEqual(host.field?.strength, 100)
     }
 
     func testMoveResizeAndPlaybackPreserveTheSceneUntilAnOptionChanges() throws {

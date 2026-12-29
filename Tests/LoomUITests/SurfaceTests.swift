@@ -121,7 +121,7 @@ final class SurfaceTests: XCTestCase {
         var loads = 0
         func update(_ x: Double, playing: Bool = true) {
             let options: Value = .record(["field": .string("vortex"), "x": .double(x), "y": .double(0.25), "playing": .bool(playing)])
-            sprite.configure(SpriteParticles(options, image: "fire.sks", foreground: nil), limit: SpriteLimit(particles: 5000)) { _ in
+            sprite.configure(options, image: "fire.sks", limit: 5000) { _ in
                 loads += 1
                 return emitter
             }
