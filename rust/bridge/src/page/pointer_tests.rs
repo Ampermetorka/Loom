@@ -86,7 +86,7 @@ impl Pointer {
         self.page.step(&[Event::Set(SlotId(slot), value)], &[], self.surface, &mut Host).unwrap();
     }
 
-    fn hover(&mut self, point: Point) {
+    pub(super) fn hover(&mut self, point: Point) {
         self.send(&[Touch::Hover { point, leave_local: None, content_changed: false }]);
     }
 

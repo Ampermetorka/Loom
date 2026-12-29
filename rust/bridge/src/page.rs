@@ -4115,3 +4115,5 @@ mod first_list_change;
 mod pointer_tests;
 #[cfg(test)]
 mod press_tests;
+#[cfg(test)]
+mod focus_tests;
