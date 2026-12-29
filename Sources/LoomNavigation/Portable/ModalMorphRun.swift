@@ -3,19 +3,14 @@ import LoomCore
 import Foundation
 import LoomCoreAnimation
 
-struct ModalMorphRun {
+typealias ModalMorphRun = LoomModalRun
+
+extension LoomModalRun {
     struct Finish: Equatable {
         let showsModal: Bool, removesBubble: Bool
     }
 
-    let opening: Bool, landsLive: Bool
-    private(set) var isFinished = false
-    private var motion: ModalMotion?
-    private var generation = 0
-
-    init(opening: Bool, landsLive: Bool) {
-        (self.opening, self.landsLive) = (opening, landsLive)
-    }
+    init(opening: Bool, landsLive: Bool) { self = loom_modal_run(opening, landsLive) }
 
     static func movesContent(of size: CGSize) -> Bool {
         loom_nav_moves(size.width, size.height)
@@ -25,34 +20,26 @@ struct ModalMorphRun {
         loom_nav_morph(reducesMotion, hasContent, .init(control), .init(modal))
     }
 
-    var isOpening: Bool { opening && !isFinished }
-    private var finishesByItself: Bool { opening || landsLive }
+    var isOpening: Bool { loom_modal_run_opening(self) }
 
-    mutating func play(_ motion: ModalMotion) -> Int {
-        self.motion = motion
-        generation += 1
-        return generation
-    }
+    mutating func play(_ motion: ModalMotion) -> UInt64 { loom_modal_run_play(&self, motion) }
 
     func retargeted(to modal: CGRect, springs: ModalMotion.Springs, elapsed: () -> Double) -> ModalMotion? {
-        guard isOpening, let motion, motion.canRetarget(to: modal) else { return nil }
+        guard loom_modal_run_target(self, .init(modal)) else { return nil }
         return motion.retargeted(to: modal, at: elapsed(), springs: springs)
     }
 
     enum Stop: UInt8 { case outdated, waits, finishes }
 
-    func stopped(_ generation: Int) -> Stop {
-        Stop(rawValue: loom_nav_stop(generation, self.generation, opening, landsLive)) ?? .outdated
+    func stopped(_ generation: UInt64) -> Stop {
+        Stop(rawValue: loom_modal_run_stopped(self, generation)) ?? .outdated
     }
 
-    mutating func finish() -> Finish? {
-        guard !isFinished else { return nil }
-        isFinished = true
-        return Finish(showsModal: opening, removesBubble: finishesByItself)
-    }
+    mutating func finish() -> Finish? { complete(false) }
+    mutating func cancel() -> Finish? { complete(true) }
 
-    mutating func cancel() -> Finish? {
-        generation += 1
-        return finish()
+    private mutating func complete(_ cancel: Bool) -> Finish? {
+        let result = loom_modal_run_finish(&self, cancel)
+        return result.restore ? Finish(showsModal: result.show, removesBubble: result.remove) : nil
     }
 }
