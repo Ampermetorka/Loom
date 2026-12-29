@@ -907,4 +907,3 @@ fn the_deepest_branch_chain_runs_in_the_stack_of_a_worker() {
     let job = std::thread::Builder::new().stack_size(size).spawn(move || m.run(1)).unwrap();
     assert_eq!(job.join().unwrap().map(|v| v[0]), [1.; 4]);
 }
-

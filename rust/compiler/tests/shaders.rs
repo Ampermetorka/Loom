@@ -368,4 +368,3 @@ fn shader_metadata_ignores_numbers_outside_the_integer_range() {
     assert_eq!(glow.get("colors").and_then(Value::as_list), None);
     assert_eq!(glow.get("line").and_then(Value::as_int).unwrap_or(1), 1);
 }
-

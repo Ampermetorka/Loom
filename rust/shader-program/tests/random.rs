@@ -215,8 +215,9 @@ impl Maker {
             .filter_map(|(i, &ty)| (ty.is_array() && ty.element() == t).then_some(i))
             .collect();
         if !arrays.is_empty() && self.dice.below(3) == 0 {
+            let slot = self.dice.pick(&arrays);
             let idx = if self.dice.below(2) == 0 { Type::INT } else { Type::UINT };
-            return Expr::Index(Box::new(Expr::Local(self.dice.pick(&arrays))), Box::new(self.expr(idx, d)));
+            return Expr::Index(Box::new(Expr::Local(slot)), Box::new(self.expr(idx, d)));
         }
         if t.is_matrix() {
             return match self.dice.below(6) {
@@ -286,7 +287,7 @@ impl Maker {
                     Box::new(self.expr(t, d)),
                     Box::new(self.expr(t, d)),
                 ),
-                2 => Expr::Intrinsic(Intrinsic::Abs, vec![self.expr(t, d)]),
+                2 => Expr::Intrinsic(self.dice.pick(&[Intrinsic::Abs]), vec![self.expr(t, d)]),
                 3 => {
                     if self.dice.below(2) == 0 {
                         Expr::Intrinsic(
@@ -396,8 +397,9 @@ impl Maker {
                         _ => Expr::Swizzle(Box::new(self.expr(v, d)), vec![self.dice.below(v.size as usize) as u8]),
                     }
                 } else {
+                    let value = self.expr(v, d);
                     let lanes = (0..t.size).map(|_| self.dice.below(v.size as usize) as u8).collect();
-                    Expr::Swizzle(Box::new(self.expr(v, d)), lanes)
+                    Expr::Swizzle(Box::new(value), lanes)
                 }
             }
             8 if t == Type::FLOAT4 => {
@@ -424,8 +426,9 @@ impl Maker {
                 Expr::Binary(Binary::Multiply, Box::new(lhs), Box::new(self.expr(t, d)))
             }
             11 if t.is_vector() => {
+                let matrix = self.expr(Type::matrix(t.size), d);
                 let idx = self.dice.pick(&[Type::INT, Type::UINT]);
-                Expr::Index(Box::new(self.expr(Type::matrix(t.size), d)), Box::new(self.expr(idx, d)))
+                Expr::Index(Box::new(matrix), Box::new(self.expr(idx, d)))
             }
             13 => match self.dice.below(5) {
                 0 => Expr::Intrinsic(Intrinsic::Normalize, vec![self.expr(t, d)]),

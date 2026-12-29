@@ -234,4 +234,3 @@ fn spring_handles_invalid_and_extreme_frame_times() {
     assert_eq!(track.aim(end.clone(), None, false, f64::from(f32::MAX)), end);
     assert!(!track.runs());
 }
-
