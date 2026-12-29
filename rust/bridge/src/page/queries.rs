@@ -887,7 +887,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("moveDisplayRow"), Input::Int(id), from, to] => {
             let at = instance(page, id)?;
             let (from, to) = (integer(from)?, integer(to)?);
-            if !page.drags_rows_of(loom_runtime::identity::InstanceId(id as u64)) {
+            let list = loom_runtime::identity::InstanceId(id as u64);
+            if !page.drags_rows_of(list) && !page.take_cancelled_row_move(list, from, to) {
                 page.with_session(|session| session.move_display_row(at, from, to)).ok()?;
             }
             w.byte(1)?;
@@ -2434,6 +2435,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
                 let node = tree.n(element);
                 let list = tree.is_lazy(element);
+                let movable = !list
+                    && item.kind == Kind::ForEach as u8
+                    && item
+                        .properties
+                        .slice(snapshot.session.properties())
+                        .is_some_and(|properties| properties.iter().any(|property| property.key == 114));
+                let host_list = host && (list || movable);
                 if list && !host { lazy = Some(at as u32); }
                 let scroll = tree.scroll(element).filter(|_| host && matches!(node.kind, Kind::Scroll | Kind::HScroll | Kind::TokenField));
                 w.u32(item.node.0)?;
@@ -2444,7 +2452,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     r.offsets.len() == r.elements.len() && r.heights.len() == r.elements.len()
                 });
                 w.byte(u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1
-                    | u8::from(scroll.is_some()) << 2 | u8::from(host && list) << 3
+                    | u8::from(scroll.is_some()) << 2 | u8::from(host_list) << 3
                     | u8::from(measured) << 4 | u8::from(pager) << 5 | u8::from(table.is_some()) << 6
                     | u8::from(placement && tree.sticks_to_bottom(element)) << 7)?;
                 w.u32(u32::from(node.choice))?;
@@ -2480,8 +2488,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     w.floats(&r.offsets)?;
                     w.floats(&r.heights)?;
                 }
-                if host && list {
-                    let (visible, pin) = snapshot.layout.row_window(element, snapshot.viewport);
+                if host_list {
+                    let (visible, pin) = if list {
+                        snapshot.layout.row_window(element, snapshot.viewport)
+                    } else {
+                        let count = rows.get(&(at as u32)).map_or(0, Vec::len).try_into().ok()?;
+                        (0..count, None)
+                    };
                     let (index, dy) = pin.unwrap_or((u32::MAX, 0.));
                     if placement {
                         w.u64(item.identity.0)?;
@@ -3053,6 +3066,29 @@ VStack(spacing: 0) {
                 assert_eq!((top, offset, clip.height), (f64::from(index) * 20., 0., 1360.));
             }
         }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn placed_frames_publish_a_short_on_move_list_for_external_moves() {
+        let id = test_page(r#"VStack(spacing: 0) {
+            for row in ["a", "b", "c"] key row {
+                Rect().frame(width: 40, height: 20).id(row)
+            }.onMove { }
+        }"#);
+        let (node, list) = crate::with_page_snapshot(id, |snapshot| {
+            let item = snapshot.session.instances().iter().find(|item| item.kind == Kind::ForEach as u8).unwrap();
+            (item.node.0, item.identity)
+        }).unwrap();
+        let frames = query(id, &[Input::Text("placedFrames")]).unwrap();
+        let node = node.to_le_bytes();
+        let start = frames.windows(6).position(|bytes| {
+            bytes[..4] == node && bytes[4] == Kind::ForEach as u8 && bytes[5] & 8 != 0
+        }).expect("short onMove list has a page instance");
+        assert!(frames[start + 6..].windows(8).any(|bytes| bytes == list.0.to_le_bytes()));
+        assert_eq!(query(id, &[Input::Text("moveDisplayRow"), Input::Int(list.0 as i64), Input::Int(0), Input::Int(2)]), Some(vec![1]));
+        let order = crate::with_page_snapshot(id, |snapshot| snapshot.session.display_order(list).map(<[u32]>::to_vec)).unwrap();
+        assert_eq!(order, Some(vec![1, 2, 0]));
         assert!(crate::free(id));
     }
 

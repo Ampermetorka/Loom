@@ -258,6 +258,7 @@ pub struct Page<'doc> {
     loop_pause: LoopPause,
     media: Option<MediaTime>,
     last_hosted_measure: Option<(u64, u64)>,
+    cancelled_row_move: Option<(InstanceId, u32, u32)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -618,6 +619,7 @@ impl<'doc> Page<'doc> {
             host_timers: config.deferred,
             looks_ahead: false,
             loop_pause: config.loop_pause,
+            cancelled_row_move: None,
         };
         if config.deferred {
             if page.session.trust() != Trust::App { page.session.suspend_sources(); }
@@ -654,6 +656,10 @@ impl<'doc> Page<'doc> {
             self.failed = true;
             Err(Error::PageFault)
         })
+    }
+
+    pub fn take_cancelled_row_move(&mut self, list: InstanceId, from: u32, to: u32) -> bool {
+        self.cancelled_row_move.take() == Some((list, from, to))
     }
 
     pub fn keep_measured_changes(&mut self, keeps: bool) {
@@ -1792,6 +1798,7 @@ impl<'doc> Page<'doc> {
         host: &mut (impl TextHost + AccessHost),
         tap: impl FnMut(u32, Option<Point>, bool) -> Tap,
     ) -> Result<(Snapshot<'_, 'doc>, &[Change])> {
+        self.cancelled_row_move = None;
         if inputs.is_empty() {
             return self
                 .step(events, &[], surface, host)
