@@ -1840,7 +1840,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard let lens = thumbLenses[key]?.lens ?? LoomLensLayers.make(in: host) else { return }
         thumbLenses[key] = (host, lens)
         lens.layoutHost(host.bounds)
-        lens.update(lensFrame: frame, progress: progress, backingScale: scale, animation: .immediate, restingBlurRadius: 0, restingTint: nil, sources: [])
+        lens.update(lensFrame: frame, progress: progress, backingScale: scale, animation: .immediate, restingBlurRadius: 0, restingTint: nil)
     }
 
     private func dropThumbs(all: Bool) {
