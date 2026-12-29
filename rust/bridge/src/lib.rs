@@ -37,6 +37,7 @@ mod raster;
 mod regex;
 mod signatures;
 mod split;
+mod step_slider;
 mod shader;
 mod spelling;
 mod text_morph;
