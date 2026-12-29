@@ -219,13 +219,8 @@ public final class LoomLiveStubs {
         let found = lookup(function.name, screen: screen)
         emitReport(Event(function: function.name, kind: .action, arguments: arguments, screen: found.screen, mock: found.mock, warning: nil), call: call, once: false)
         guard let script = found.script, let response = response(function.name, screen: found.screen, script: script, advance: true) else { return }
-        for reply in response.replies {
-            guard let handler = reply["handler"]?.asString, !handler.isEmpty else { continue }
-            let delay = reply["delayMs"]?.asDouble ?? 0
-            guard loom_mock_end(0, delay).isFinite else { continue }
-            let replyArguments = reply["args"]?.asList ?? []
-            let event = handler == "$event" ? arguments.first?.text ?? "" : handler
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay / 1000) { call.send(event, replyArguments) }
+        response.messages(arguments) { delay, event, payload in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay / 1000) { call.send(event, payload.asList ?? []) }
         }
     }
 
@@ -247,10 +242,7 @@ public final class LoomLiveStubs {
         emitReport(Event(function: name, kind: .source, arguments: subscription.arguments, screen: found.screen, mock: found.mock, warning: found.warning), call: call, once: true)
         guard let script = found.script, let response = response(name, screen: found.screen, script: script, advance: true) else { return }
         if let value = response.value { subscription.emit(value) }
-        for publication in response.publications {
-            guard let value = publication["value"] else { continue }
-            let delay = publication["delayMs"]?.asDouble ?? 0
-            guard loom_mock_end(0, delay).isFinite else { continue }
+        response.messages(nil) { delay, _, value in
             DispatchQueue.main.asyncAfter(deadline: .now() + delay / 1000) {
                 if !subscription.cancelled, subscription.delivery == delivery { subscription.emit(value) }
             }

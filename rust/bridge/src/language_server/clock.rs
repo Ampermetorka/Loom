@@ -1,5 +1,5 @@
 use super::deliveries::{self, Queue};
-pub(crate) use super::deliveries::{Envelope, envelope, sleep};
+pub(crate) use super::deliveries::{Envelope, Message, envelope, message, sleep};
 use std::sync::{Mutex, PoisonError};
 
 #[derive(Default)]

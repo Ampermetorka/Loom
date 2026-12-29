@@ -62,14 +62,8 @@ public final class LoomMockSession {
                 case .action where scripted != nil || missing:
                     libraries.implementAction(name) { [weak self] arguments, call in
                         guard let self, let response = self.response(name, kind, arguments, scripted) else { return }
-                        for reply in response.replies {
-                            guard let handler = reply["handler"]?.asString, !handler.isEmpty,
-                                  let delay = self.delay(reply["delayMs"], name) else {
-                                self.errors.append("\(name): reply requires a handler and a valid delay")
-                                continue
-                            }
-                            let args = reply["args"]?.asList ?? []
-                            self.schedule(delay) { call.send(handler == "$event" ? arguments.first?.text ?? "" : handler, args) }
+                        response.messages(arguments, issue: { self.errors.append("\(name): \($0)") }) { delay, event, payload in
+                            self.schedule(delay) { call.send(event, payload.asList ?? []) }
                         }
                     }
                 case .action where recordCalls:
@@ -82,11 +76,7 @@ public final class LoomMockSession {
                         let subscription = Subscription()
                         guard let self, let response = self.response(name, kind, arguments, scripted) else { return {} }
                         if let value = response.value { emit(value) }
-                        for publication in response.publications {
-                            guard let value = publication["value"], let delay = self.delay(publication["delayMs"], name) else {
-                                self.errors.append("\(name): publication requires a value and a valid delay")
-                                continue
-                            }
+                        response.messages(nil, issue: { self.errors.append("\(name): \($0)") }) { delay, _, value in
                             subscription.cancel.append(self.schedule(delay) { [weak subscription] in if subscription?.cancelled == false { emit(value) } })
                         }
                         return { subscription.cancelled = true; subscription.cancel.forEach { $0() } }
@@ -123,6 +113,21 @@ public final class LoomMockSession {
         var delay: Value?
         var replies: [[String: Value]] = []
         var publications: [[String: Value]] = []
+
+        func messages(_ arguments: [Value]?, issue: ((String) -> Void)? = nil, send: (Double, String, Value) -> Void) {
+            let source = arguments == nil
+            for item in source ? publications : replies {
+                let handler = item["handler"]?.asString ?? ""
+                let delay = item["delayMs"].map { $0.asDouble ?? (issue == nil ? 0 : .nan) } ?? 0
+                let plan = loom_mock_message(handler, handler.utf8.count, source, item["value"] != nil, delay)
+                guard plan.valid else {
+                    if plan.bad_delay, !source || item["value"] != nil { issue?("delayMs is out of range") }
+                    issue?(source ? "publication requires a value and a valid delay" : "reply requires a handler and a valid delay")
+                    continue
+                }
+                send(plan.millis, plan.event ? arguments?.first?.text ?? "" : handler, item[source ? "value" : "args"] ?? .null)
+            }
+        }
     }
 
     private func record(_ name: String, _ kind: LoomFunction.Kind, _ arguments: [Value], answer: Value? = nil) {

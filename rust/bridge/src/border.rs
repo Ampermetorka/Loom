@@ -9930,6 +9930,8 @@ control_calls! {
         code_text(key, length, 0, |key| u8::from(mock_clock::report(id, key)));
     fn loom_mock_envelope(value:bool,reply:bool,replies:bool,publish:bool,error:bool) -> mock_clock::Envelope = Default::default(),
         mock_clock::envelope(value, reply, replies, publish, error);
+    fn loom_mock_message(key:*const u8,length:usize,publication:bool,value:bool,millis:f64) -> mock_clock::Message = Default::default(),
+        code_text(key, length, Default::default(), |key| mock_clock::message(key, publication, value, millis));
     fn loom_mock_sleep(millis:f64) -> f64 = 0., mock_clock::sleep(millis);
     fn loom_mock_end(time:f64,millis:f64) -> f64 = f64::NAN, mock_clock::end(time, millis);
     fn loom_mock_live(id:u64) -> mock_clock::Due = Default::default(), mock_clock::live(id);

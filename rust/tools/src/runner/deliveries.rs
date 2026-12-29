@@ -29,6 +29,30 @@ pub fn envelope(value: bool, reply: bool, replies: bool, publish: bool, error: b
     }
 }
 
+#[derive(Default, Debug, Clone, Copy)]
+#[repr(C)]
+pub struct Message {
+    pub millis: f64,
+    pub valid: bool,
+    pub event: bool,
+    pub bad_delay: bool,
+}
+
+pub fn message(handler: &str, publication: bool, value: bool, millis: f64) -> Message {
+    let complete = if publication {
+        value
+    } else {
+        !handler.is_empty()
+    };
+    let bad_delay = (publication || complete) && delay(millis).is_none();
+    Message {
+        millis,
+        valid: complete && !bad_delay,
+        event: !publication && handler == "$event",
+        bad_delay,
+    }
+}
+
 pub fn sleep(millis: f64) -> f64 {
     if millis.is_finite() && millis > 0. {
         millis.min(3_600_000.)
@@ -156,5 +180,24 @@ mod tests {
         assert_eq!(queue.count(), 0);
         assert!(end(1., f64::NAN).is_err());
         assert!(end(1., 3_600_001.).is_err());
+    }
+}
+
+#[cfg(test)]
+mod message_tests {
+    use super::*;
+
+    #[test]
+    fn invalid_payload_precedes_delay_and_only_replies_expand_events() {
+        let absent = message("", false, false, f64::NAN);
+        assert!(!absent.valid && !absent.bad_delay);
+        assert!(message("reply", false, false, -1.).bad_delay);
+        assert!(!message("unused", true, false, 0.).valid);
+        assert!(message("", true, false, -1.).bad_delay);
+        let source = message("$event", true, true, 3_600_000.);
+        assert!(source.valid && !source.event);
+        let reply = message("$event", false, false, 50.);
+        assert!(reply.valid && reply.event);
+        assert_eq!(reply.millis, 50.);
     }
 }
