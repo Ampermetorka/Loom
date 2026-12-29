@@ -1,7 +1,6 @@
 use super::{Fill, Frame, Group, Item, KeyHasher, Pattern, Shape, Stage, stage};
 use crate::desktop::{media::Draw, window::loom_host_redraw};
 use gpui::{Bounds, ImageId, Pixels, Point, RenderImage, point, px};
-use safer_ffi::prelude::*;
 use std::{collections::HashSet, hash::BuildHasherDefault, rc::Rc, sync::Arc};
 
 pub(super) type Pictures = HashSet<ImageId, BuildHasherDefault<KeyHasher>>;
@@ -23,10 +22,8 @@ struct Open {
     keeps_row: bool,
 }
 
-#[derive_ReprC]
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LoomStretch {
+pub(super) struct LoomStretch {
     pub start: u32,
     pub end: u32,
     pub whole: bool,
@@ -355,13 +352,12 @@ impl Stage {
     }
 }
 
-#[ffi_export]
-pub fn loom_replay_number() -> u32 {
+pub(super) fn loom_replay_number() -> u32 {
     stage(|s| s.replay.number)
 }
 
-#[ffi_export]
-pub fn loom_record_begin() {
+#[cfg(test)]
+pub(super) fn loom_record_begin() {
     record(false);
 }
 
@@ -373,8 +369,7 @@ pub(super) fn record(keeps_row: bool) {
     });
 }
 
-#[ffi_export]
-pub fn loom_record_end() -> LoomStretch {
+pub(super) fn loom_record_end() -> LoomStretch {
     stage(|s| {
         let Some(open) = s.replay.open.take() else { return LoomStretch::default() };
         let items = s.frame.items.get(open.start..).unwrap_or_default();
@@ -383,8 +378,7 @@ pub fn loom_record_end() -> LoomStretch {
     })
 }
 
-#[ffi_export]
-pub fn loom_replay(number: u32, start: u32, end: u32, dx: f32, dy: f32) -> LoomStretch {
+pub(super) fn loom_replay(number: u32, start: u32, end: u32, dx: f32, dy: f32) -> LoomStretch {
     let (shown, zooms) = stage(|s| {
         if s.replay.number != number.wrapping_add(1) {
             return (LoomStretch::default(), false);

@@ -123,8 +123,7 @@ fn change(f: impl FnOnce(&mut Pointer)) {
     }
 }
 
-#[ffi_export]
-pub fn loom_cursor_ask(kind: u32) {
+pub(super) fn loom_cursor_ask(kind: u32) {
     change(|p| p.asked = Some(kind));
 }
 
