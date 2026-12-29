@@ -54,6 +54,24 @@ fn rotation(values: Values<'_>, value: Value) -> Option<[f32; 4]> {
     (length > 1e-6 && length.is_finite()).then(|| turn.map(|n| n / length))
 }
 
+fn model_command<'a>(values: Values<'a>, name: &str, args: &[Value]) -> Option<ModelCommand<'a>> {
+    let float = |i: usize| args.get(i).and_then(|&v| number(values, v));
+    Some(match name {
+        "g3d.play" => {
+            let Some(&Value::String(clip)) = args.get(1) else { return None };
+            ModelCommand::Play {
+                clip: values.string(clip).ok()?,
+                looped: args.get(2).is_none_or(|&v| values.truth(v) == Ok(true)),
+                blend: float(3).unwrap_or(0.),
+                speed: float(4),
+            }
+        }
+        "g3d.setSpeed" => ModelCommand::Speed(float(1)?),
+        "g3d.setTime" => ModelCommand::Time(float(1)?),
+        _ => ModelCommand::Stop,
+    })
+}
+
 fn point(values: Values<'_>, value: Value) -> Option<Point> {
     let Value::List(r) = value else { return None };
     let l = values.list(r).ok()?;
@@ -389,6 +407,10 @@ impl DocumentScene {
                 let Some((_, key)) = self.grid_sources.names.first(id) else {
                     return false;
                 };
+                if matches!(name, "g3d.play" | "g3d.stop" | "g3d.setSpeed" | "g3d.setTime") {
+                    let command = model_command(values, name, args);
+                    return command.is_some_and(|command| self.driver.command_model(key, command));
+                }
                 if name == "g3d.orient" {
                     let Some(turn) = args.get(1).and_then(|&v| rotation(values, v)) else { return false };
                     return self.driver.scene.bodies().orient(key, turn);

@@ -1,5 +1,5 @@
 use crate::{Player, Scratch};
-use loom_scene_3d::{AnimationSource, AssetError, ModelBuilder, ModelPlayer, ModelResource, Play, Rest};
+use loom_scene_3d::{AnimationSource, AssetError, ModelBuilder, ModelCommand, ModelPlayer, ModelResource, Play, Rest};
 use std::sync::Arc;
 use crate::bones::{Bones, BoundPart, Reaches};
 use crate::bounds::{Bounds, Ext, high, magnitude};
@@ -334,6 +334,20 @@ impl ModelPlayer for Playback {
         if spec.time != last.and_then(|last| last.time) && let Some(time) = spec.time {
             player.set_time(model, time);
         }
+    }
+
+    fn command(&mut self, command: ModelCommand<'_>) -> bool {
+        let model = &*self.model;
+        match command {
+            ModelCommand::Play { clip, looped, blend, speed } => {
+                let Some(clip) = model.clip(clip) else { return false };
+                self.player.play(model, clip, looped, blend, speed, None);
+            }
+            ModelCommand::Stop => self.player.stop(),
+            ModelCommand::Speed(speed) => self.player.set_speed(speed),
+            ModelCommand::Time(time) => self.player.set_time(model, time),
+        }
+        true
     }
 
     fn advance(&mut self, dt: f32) -> Option<Bounds> {

@@ -735,10 +735,10 @@ impl DocumentScene {
                     self.driver.picture.filters.insert(element.key, filter);
                 }
                 self.driver.picture.changed_material.push(element.key);
-                let requested = item.model.and_then(|asset| {
-                    let spec = Record::new(r.values, r.get("play")?);
-                    let clip = spec.text("clip").or_else(|| r.text("play"))?;
-                    Some((asset, Play {
+                let requested = item.model.map(|asset| {
+                    let spec = Record::new(r.values, r.get("play").unwrap_or(Value::Null));
+                    let clip = spec.text("clip").or_else(|| r.text("play")).unwrap_or_default();
+                    (asset, Play {
                         clip: clip.to_owned(),
                         looped: spec.boolean("loop", true),
                         blend: spec.float("blend", 0.),
@@ -747,7 +747,7 @@ impl DocumentScene {
                         rate: r.get("speed").map(|v| r.number(Some(v), 1.)),
                         time: r.get("time").map(|v| r.number(Some(v), 0.)),
                         stopped: r.boolean("stop", false),
-                    }))
+                    })
                 });
                 self.driver.play(element.key, requested);
             }

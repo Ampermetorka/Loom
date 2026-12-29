@@ -33,12 +33,20 @@ pub struct Play {
     pub stopped: bool,
 }
 
+pub enum ModelCommand<'a> {
+    Play { clip: &'a str, looped: bool, blend: f32, speed: Option<f32> },
+    Stop,
+    Speed(f32),
+    Time(f32),
+}
+
 pub trait AnimationSource: Send + Sync {
     fn player(self: Arc<Self>) -> Box<dyn ModelPlayer>;
 }
 
 pub trait ModelPlayer: Send + Sync {
     fn configure(&mut self, spec: &Play);
+    fn command(&mut self, command: ModelCommand<'_>) -> bool;
     fn advance(&mut self, dt: f32) -> Option<Bounds>;
     fn moving(&self) -> bool;
     fn skin(&self) -> Option<&Arc<[Matrix]>>;

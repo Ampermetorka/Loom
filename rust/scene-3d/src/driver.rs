@@ -8,6 +8,17 @@ struct Playback {
     player: Option<Box<dyn ModelPlayer>>,
 }
 
+impl Playback {
+    fn start(&mut self, resources: &std::collections::HashMap<u32, std::sync::Arc<ModelResource>>) -> Option<&mut Box<dyn ModelPlayer>> {
+        if self.player.is_none() {
+            let mut player = resources.get(&self.asset)?.animation.clone()?.player();
+            player.configure(&self.spec);
+            self.player = Some(player);
+        }
+        self.player.as_mut()
+    }
+}
+
 struct Posing<'a, P> {
     external: &'a mut P,
     changes: &'a [(Id, Bounds)],
@@ -95,6 +106,11 @@ impl Driver {
         } else {
             self.playing.insert(key, Playback { asset, spec, player: None });
         }
+    }
+
+    pub(crate) fn command_model(&mut self, key: u64, command: ModelCommand<'_>) -> bool {
+        let player = self.playing.get_mut(&key).and_then(|track| track.start(&self.resources));
+        player.is_some_and(|player| player.command(command))
     }
 
     pub(crate) fn retain_players(&mut self, keep: impl Fn(&u64) -> bool) {
@@ -271,12 +287,7 @@ impl Driver {
         let mut animating = false;
         for (&key, track) in &mut self.playing {
             let Some(id) = self.scene.authored(key) else { continue };
-            if track.player.is_none() {
-                let Some(rig) = self.resources.get(&track.asset).and_then(|r| r.animation.clone()) else { continue };
-                let mut player = rig.player();
-                player.configure(&track.spec);
-                track.player = Some(player);
-            }
+            if !track.spec.clip.is_empty() { track.start(&self.resources); }
             if let Some(player) = &mut track.player {
                 if let Some(bounds) = player.advance(step as f32) {
                     self.pose_changes.push((id, bounds));
