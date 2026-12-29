@@ -1344,6 +1344,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
             return Some(reply);
         }
+        [Input::Text("confetti"), Input::Text(name)] => {
+            let at = page.named_instance(name)? as usize;
+            let s = page.snapshot().ok()?;
+            if loom_runtime::controls::field_capture::protected_ancestor(s.session, at) { return None; }
+            let (total, colors) = s.display.drawing()?.confetti(s.session.instances().get(at)?.identity)?;
+            w.count(total)?;
+            w.count(colors.len())?;
+            for rgb in colors { w.count(rgb as usize)?; }
+        }
         [Input::Text("physicsStats")] => {
             let (worlds, bodies, steps, updates, held, active) = page.snapshot().ok()?.display.drawing()?.physics_stats()?;
             w.count(worlds)?;

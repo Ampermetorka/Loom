@@ -2,7 +2,7 @@
 @testable import LoomRenderer
 @testable import Loom2D
 import LoomCompiler
-import LoomCore
+@testable import LoomCore
 import XCTest
 
 final class ConfettiAndLettersTests: DesktopTextTestCase {
@@ -11,26 +11,21 @@ final class ConfettiAndLettersTests: DesktopTextTestCase {
     override var holdsClock: Bool { true }
 
     private func run(_ screen: Screen, _ seconds: Double) {
-        let steps = Int((seconds * 60).rounded())
-        for _ in 0..<steps {
+        for _ in 0..<Int((seconds * 60).rounded()) {
             time += 1.0 / 60
             screen.frame(size, scale: 1, time: time)
         }
     }
 
-    private func picture(_ source: String, _ act: @escaping (Screen) throws -> Void = { _ in }) throws -> Data {
-        var opened: Result<Screen, Error>?
-        let picture = try paintedData(size) { _ in
-            let screen = opened ?? Result {
-                let screen = try self.open(source)
-                try act(screen)
-                return screen
-            }
-            opened = screen
-            (try? screen.get())?.frame(self.size, scale: 1, time: self.time)
-        }
-        _ = try XCTUnwrap(opened).get()
-        return picture
+    private func picture(_ source: String, _ act: (Screen) throws -> Void = { _ in }) throws -> Data {
+        let screen = try open(source)
+        try act(screen)
+        return try paintedData(size) { _ in screen.frame(self.size, scale: 1, time: self.time) }
+    }
+
+    private func act(_ screen: Screen, _ name: String, _ args: [Value] = []) {
+        _ = screen.runtime.handle(name, args)
+        screen.frame(size, scale: 1, time: time)
     }
 
     func testBurstAndConfettiRenderFadeStopFramesAndSettleOnce() throws {
@@ -38,39 +33,49 @@ final class ConfettiAndLettersTests: DesktopTextTestCase {
         import p2d
         state rests = 0
         on settle() { rests += 1 }
+        on colors() { p2d.burst(160, 120, 40, 700, ["#ff0000", "#00ff00"]) }
+        on shower() { p2d.confetti(20) }
+        on bad(x) { p2d.burst(x, 100, 10) }
+        on fire() { p2d.burst(160, 120, 40, 700) }
         Physics(gravity: [0, 1200]) {
             Rect().frame(width: 40, height: 40).offset(x: 10, y: 10).opacity(0)
         }.frame(width: 320, height: 240).id("world")
         """
         let screen = try open(source)
-        let physics = try XCTUnwrap(screen.physicsSimulation)
-        let container = try XCTUnwrap(screen.element(withId: "world"))
-
-        physics.perform("p2d.burst", [.double(160), .double(120), .double(40), .double(700), .list([.string("#ff0000"), .string("#00ff00")])])
-        XCTAssertEqual(physics.portableParticleCount, 40)
-        let samples = physics.particleSamples(in: container)
-        XCTAssertEqual(samples.count, 40)
-        XCTAssertTrue(samples.allSatisfy { $0.rgb == 0xFF0000 || $0.rgb == 0x00FF00 })
-
-        physics.perform("p2d.confetti", [.double(20)])
-        XCTAssertEqual(physics.portableParticleCount, 60)
-
-        physics.perform("p2d.burst", [.double(.nan), .double(100), .double(10)])
-        XCTAssertEqual(physics.portableParticleCount, 60)
+        func particles() throws -> (total: Int, colors: [Int]) {
+            var r = try XCTUnwrap(screen.hostedPage?.observe([.string("confetti"), .string("world")]))
+            return try (XCTUnwrap(r.count()), XCTUnwrap(r.counts()))
+        }
+        func steps() throws -> UInt64 {
+            var r = try XCTUnwrap(screen.hostedPage?.observe([.string("physicsStats")]))
+            _ = r.slice(8)
+            return try XCTUnwrap(r.integer(8))
+        }
+        act(screen, "colors")
+        let first = try particles()
+        XCTAssertEqual(first.total, 40)
+        XCTAssertEqual(first.colors.count, 40)
+        XCTAssertTrue(first.colors.allSatisfy { $0 == 0xFF0000 || $0 == 0x00FF00 })
+        act(screen, "shower")
+        XCTAssertEqual(try particles().total, 60)
+        act(screen, "bad", [.double(.nan)])
+        XCTAssertEqual(try particles().total, 60)
 
         run(screen, 5.0)
-        XCTAssertEqual(physics.portableParticleCount, 0)
-        XCTAssertTrue(physics.particleSamples(in: container).isEmpty)
+        XCTAssertEqual(try particles().total, 0)
+        XCTAssertTrue(try particles().colors.isEmpty)
         XCTAssertEqual(screen.runtime.value(of: "rests"), .int(1))
         XCTAssertTrue(screen.clock.frames.isEmpty)
+        XCTAssertEqual(screen.hostedPage?.isMoving, false)
+        XCTAssertNil(screen.hostedPage?.nextWake)
         XCTAssertNil(screen.clock.next)
 
-        let steps = physics.stats.steps
+        let before = try steps()
         run(screen, 0.5)
-        XCTAssertEqual(physics.stats.steps, steps)
+        XCTAssertEqual(try steps(), before)
         XCTAssertEqual(screen.runtime.value(of: "rests"), .int(1))
 
-        func burst(_ screen: Screen) { screen.physicsSimulation?.perform("p2d.burst", [.double(160), .double(120), .double(40), .double(700)]) }
+        func burst(_ screen: Screen) { act(screen, "fire") }
         let empty = try picture(source)
         XCTAssertNotEqual(try picture(source, burst), empty)
         XCTAssertEqual(try picture(source) { burst($0); self.run($0, 5) }, empty)
@@ -80,6 +85,7 @@ final class ConfettiAndLettersTests: DesktopTextTestCase {
         func source(cover: Bool) -> String {
             """
             import p2d
+            on fire() { p2d.burst(50, 30, 200, 500) }
             ZStack {
                 Rect().fill("#ffffff").frame(width: 320, height: 240)
                 Physics(gravity: [0, 1200], bounds: false) {
@@ -90,7 +96,7 @@ final class ConfettiAndLettersTests: DesktopTextTestCase {
             """
         }
         func burst(_ screen: Screen) {
-            screen.physicsSimulation?.perform("p2d.burst", [.double(50), .double(30), .double(200), .double(500)])
+            act(screen, "fire")
             run(screen, 0.4)
         }
         XCTAssertNotEqual(try picture(source(cover: false), burst), try picture(source(cover: false)))
@@ -98,25 +104,19 @@ final class ConfettiAndLettersTests: DesktopTextTestCase {
     }
 
     func testParticleLimitFollowsTrustLevel() throws {
-        let untrusted = try open("""
+        let source = """
         import p2d
+        on fire() { p2d.burst(100, 100, 1000, 500) }
         Physics(gravity: [0, 1200]) {
             Rect().frame(width: 20, height: 20).opacity(0)
         }.frame(width: 320, height: 240).id("world")
-        """, trust: .untrusted)
-        let untrustedPhysics = try XCTUnwrap(untrusted.physicsSimulation)
-        untrustedPhysics.perform("p2d.burst", [.double(100), .double(100), .double(1000), .double(500)])
-        XCTAssertEqual(untrustedPhysics.portableParticleCount, 300)
-
-        let app = try open("""
-        import p2d
-        Physics(gravity: [0, 1200]) {
-            Rect().frame(width: 20, height: 20).opacity(0)
-        }.frame(width: 320, height: 240).id("world")
-        """, trust: .app)
-        let appPhysics = try XCTUnwrap(app.physicsSimulation)
-        appPhysics.perform("p2d.burst", [.double(100), .double(100), .double(1000), .double(500)])
-        XCTAssertEqual(appPhysics.portableParticleCount, 1000)
+        """
+        for (trust, count) in [(LoomTrust.untrusted, 300), (.app, 1000)] {
+            let screen = try open(source, trust: trust)
+            act(screen, "fire")
+            var reply = try XCTUnwrap(screen.hostedPage?.observe([.string("confetti"), .string("world")]))
+            XCTAssertEqual(reply.count(), count)
+        }
     }
 
     func testLettersActionsRenderReturnAndSettleOnce() throws {
