@@ -361,6 +361,8 @@ crate::border! {
     answer loom_expression_prepare = crate::page::expression::prepare;
     answer loom_markdown_rich = crate::markdown::rich;
     answer loom_spans_parse = crate::page::spans::parse;
+    answer loom_text_features = crate::page::fonts::features;
+    answer loom_text_weights = crate::page::fonts::weights;
     answer loom_spans_highlight = crate::markdown::highlight;
     answer loom_markdown_template = crate::markdown::template;
     answer loom_markdown_insert = crate::markdown::insert;
@@ -9741,6 +9743,14 @@ control_calls! {
         lend(clusters, count, |cs| lend(parts, total, |ps| {
             cs.zip(ps).map(|(cs,ps)| line_fit::line_range(cs, ps, length, start, width, wrap)).unwrap_or_default()
         }));
+    fn loom_text_span_font(data:*const u8,count:usize,scalar:bool,out:*mut u32,length:usize) -> usize = 0,
+        if overlaps(data,count,out,length) { 0 } else {
+            lend(data,count,|data|lend_mut(out,length,|out|data.zip(out).and_then(|(data,out)|crate::page::fonts::merge(data,scalar,out)).unwrap_or(0)))
+        };
+    fn loom_text_font_size(n:f64) -> f64 = 13., crate::page::fonts::size(n);
+    fn loom_text_font(n:f64,kern:f64,name:usize,style:usize,markdown:usize,design:*const u8,d:usize,truncation:*const u8,t:usize)
+        -> crate::page::fonts::Font = Default::default(),
+        lend(design,d,|a|lend(truncation,t,|b|crate::page::fonts::font(n,kern,name,style,markdown,a.unwrap_or_default(),b.unwrap_or_default())));
     fn loom_cluster_fit(clusters:*const line_fit::Shaped, count:usize, start:usize, width:f64,
                         rtl:bool, wrap:bool) -> line_fit::Fit = Default::default(),
         lend(clusters, count, |cs| cs.map(|cs| line_fit::fit(cs, start, width, rtl, wrap)).unwrap_or_default());
