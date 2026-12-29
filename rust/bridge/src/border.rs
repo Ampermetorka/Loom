@@ -10351,6 +10351,7 @@ control_calls! {
         }));
 }
 
+use loom_render::text::glyph_reuse;
 use loom_render::text::line_geometry::{self, Caret, Extent, Hit, Placed, Row, Run};
 numbers!(Placed Run Row);
 
@@ -10364,6 +10365,11 @@ control_calls! {
         });
         kept.map_or(-1, |kept| kept as isize)
     };
+    fn loom_glyph_plain(unit:u16) -> bool = false, glyph_reuse::plain(unit);
+    fn loom_glyph_reuse(text:*const u8, length:usize, borders:*const isize, count:usize) -> bool = false,
+        lend(text, length, |bytes| lend(borders, count, |edges| {
+            bytes.zip(edges).is_some_and(|(bytes, edges)| glyph_reuse::keeps_glyphs(bytes, edges))
+        }));
     fn loom_label_caret(placed:*const Placed, count:usize, logical:usize, location:isize, length:isize, index:isize) -> Caret = Caret::default(),
         lend(placed, count, |gs| gs.map(|gs| line_geometry::caret(gs, logical, location, length, index)).unwrap_or_default());
     fn loom_label_character(placed:*const Placed, count:usize, x:f64, fallback:isize) -> isize = fallback,
