@@ -1066,6 +1066,33 @@ Physics(gravity: [0, 0], bounds: false) {
 }
 
 #[test]
+fn the_platformer_of_every_container_answers_by_its_name() {
+    let bytes = compile(
+        r#"
+import p2d
+state heights = []
+on read() { heights = map(["one", "two", "three", "nobody"], id => p2d.controller(id)?.y ?? -1) }
+VStack {
+    Physics { Rect().frame(width: 20, height: 20).offset(y: 20).body(.platformer).id("one") }.frame(width: 80, height: 80)
+    Physics { Rect().frame(width: 20, height: 20).body(.static) }.frame(width: 80, height: 40)
+    Physics {
+        Rect().frame(width: 20, height: 20).offset(y: 30).body(.platformer).id("two")
+        Rect().frame(width: 20, height: 20).offset(x: 40, y: 40).body(.platformer).id("three")
+    }.frame(width: 80, height: 80)
+}
+"#,
+    );
+    let s = surface(200., 200.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    page.step(&[], &[], s, &mut Host).unwrap();
+    let reply = page.step(&[Event::Handler("read", &[])], &[], s, &mut Host).unwrap();
+    let values = reply.session.values();
+    let loom_runtime::model::Value::List(list) = reply.session.state()[0] else { panic!() };
+    let heights: Vec<_> = values.list(list).unwrap().iter().map(|&y| values.double(y).unwrap()).collect();
+    assert_eq!(heights, [30., 40., 50., -1.]);
+}
+
+#[test]
 fn an_explicit_clip_draws_exactly_the_second_half_of_the_sprite_sheet() {
     let bytes = compile(
         r##"

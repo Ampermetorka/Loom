@@ -105,7 +105,7 @@ pub(crate) struct GameQueries {
     colliders: Vec<MapSource>,
     paths: Option<Arc<Mutex<loom_scene_2d::Paths>>>,
     pub(super) clips: super::sprite::Plays,
-    heroes: Vec<(u32, i32)>,
+    heroes: Vec<(super::InstanceId, u32, i32)>,
     pub(super) simulations: std::sync::Weak<std::sync::Mutex<super::physics::Simulations>>,
 }
 
@@ -180,9 +180,7 @@ impl GameQueries {
     }
 
     pub(super) fn controller(&mut self, world: super::InstanceId, name: u32, body: i32) {
-        if self.world.is_some_and(|(id, _)| id == world) {
-            self.heroes.push((name, body));
-        }
+        self.heroes.push((world, name, body));
     }
 
     pub(crate) fn query(&self, name: &str, args: &[Value], trust: crate::model::Trust, call: &mut crate::host::LibraryCall<'_, '_>) -> crate::values::Result<()> {
@@ -212,8 +210,7 @@ impl GameQueries {
         if name == "p2d.controller" {
             let Some(Value::String(id)) = args.first() else { return call.answer(Input::Null) };
             let label = crate::layout::page::label(values.string(*id)?);
-            let Some((world, _)) = self.world else { return call.answer(Input::Null) };
-            let Some(&(_, body)) = self.heroes.iter().find(|(n, _)| Some(*n) == label) else {
+            let Some(&(world, _, body)) = self.heroes.iter().find(|(_, n, _)| Some(*n) == label) else {
                 return call.answer(Input::Null);
             };
             let Some(h) = self.simulations.upgrade().and_then(|s| s.lock().ok()?.controller_record(world, body)) else {
