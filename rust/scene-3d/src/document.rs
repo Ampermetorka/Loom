@@ -677,14 +677,14 @@ impl DocumentScene {
             self.driver.picture.changed_material.push(element.key);
         }
         self.driver.picture.terrain.remove(&element.key);
-        self.driver.sprites.remove(&element.key);
+        let sprites = self.driver.sprites.remove(&element.key);
         let kind = r.text("kind").unwrap_or("group");
         if kind != "model" { self.driver.play(element.key, None); }
         match kind {
             "sprites" => {
                 let r = Record::new(r.values, r.get("sprites").unwrap_or(Value::Null));
                 if let Some(spec) =
-                    shaders::Sprites::read(element.index, r, &mut self.programs, self.trust)
+                    shaders::Sprites::read(element.index, r, &mut self.programs, self.trust, sprites, item.animation)
                 {
                     self.driver.sprites.insert(element.key, spec);
                 }

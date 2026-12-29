@@ -111,6 +111,32 @@ pub struct AuthoredNode {
     pub light: Option<Lamp>,
 }
 
+pub(crate) fn pace(duration: f64, curve: Option<Curve>) -> (f64, Option<Curve>) {
+    let curve = curve
+        .filter(|c| c.duration > 0. && c.kind != CurveKind::Preset(Preset::Default))
+        .map(|mut c| {
+            c.delay = c.delay.min(10.).max(0.);
+            c.duration = c.duration.min(10.);
+            c
+        });
+    (curve.map_or(duration.min(10.), |c| c.delay + c.duration), curve)
+}
+
+pub(crate) fn eased(elapsed: f64, duration: f64, curve: Option<Curve>) -> Option<f32> {
+    let p = if duration > 0. { elapsed / duration } else { 1. };
+    if p >= 1. {
+        return None;
+    }
+    let x = p.clamp(0., 1.) as f32;
+    Some(if let Some(c) = curve {
+        c.progress(elapsed) as f32
+    } else if x < 0.5 {
+        4. * x * x * x
+    } else {
+        1. - (-2. * x + 2.).powf(3.) / 2.
+    })
+}
+
 #[derive(Clone, Copy)]
 pub enum Command<'a> {
     Game(GameCommand),
@@ -844,14 +870,7 @@ impl Tables {
                 self.queue(i);
             }
             Command::Tween(id, to, duration, curve) => {
-                let curve = curve
-                    .filter(|c| c.duration > 0. && c.kind != CurveKind::Preset(Preset::Default))
-                    .map(|mut c| {
-                        c.delay = c.delay.min(10.).max(0.);
-                        c.duration = c.duration.min(10.);
-                        c
-                    });
-                let duration = curve.map_or(duration.min(10.), |c| c.delay + c.duration);
+                let (duration, curve) = pace(duration, curve);
                 let i = self.resolve(id)?;
                 let end = self.links[i].tween_end;
                 let start = if self.links[i].tween == NONE && end >= 0. && time >= end
@@ -885,25 +904,12 @@ impl Tables {
         for j in (0..self.tweens.len()).rev() {
             let (i, t) = &self.tweens[j];
             let i = *i;
-            let p = if t.duration > 0. {
-                (time - t.start) / t.duration
+            if let Some(k) = eased(time - t.start, t.duration, t.curve) {
+                self.nodes[i].pose = t.from.interpolate(t.to, k);
             } else {
-                1.
-            };
-            if p >= 1. {
                 self.nodes[i].pose = t.to;
                 self.links[i].tween_end = t.start + t.duration;
                 self.stop_tween(i);
-            } else {
-                let x = p.clamp(0., 1.) as f32;
-                let k = if let Some(c) = t.curve {
-                    c.progress(time - t.start) as f32
-                } else if x < 0.5 {
-                    4. * x * x * x
-                } else {
-                    1. - (-2. * x + 2.).powf(3.) / 2.
-                };
-                self.nodes[i].pose = t.from.interpolate(t.to, k);
             }
             self.queue(i);
         }

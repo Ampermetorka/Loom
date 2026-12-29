@@ -1,6 +1,7 @@
 pub(crate) mod fills;
 pub(crate) mod pictures;
 use super::*;
+use loom_motion::Curve;
 use loom_raster_3d::SpriteLayer;
 use loom_shader_program::{Kind, Machine, PlacedLayer, Placement, Program, Target, Value as Input};
 use std::sync::Arc;
@@ -108,11 +109,21 @@ pub(super) fn arguments(r: Record<'_>) -> [V4; 8] {
     out
 }
 
+struct Slide {
+    from: [V4; 8],
+    start: Option<f64>,
+    duration: f64,
+    curve: Option<Curve>,
+}
+
 pub(crate) struct Sprites {
     order: usize,
     count: usize,
     front: bool,
+    names: [String; 2],
     args: [V4; 8],
+    shown: [V4; 8],
+    slide: Option<Slide>,
     fragment: Option<Arc<Machine<8>>>,
     placer: Option<Arc<Machine<8>>>,
 }
@@ -122,20 +133,54 @@ impl Sprites {
         r: Record<'_>,
         programs: &mut Programs,
         trust: Trust,
+        previous: Option<Self>,
+        animation: (f64, Option<Curve>),
     ) -> Option<Self> {
         let count =
             r.float("instances", 0.)
                 .clamp(0., if trust == Trust::App { 16384. } else { 512. }) as usize;
-        let fragment = programs.sprite(r.values, r.text("name")?, Kind::Instance)?;
-        let placer = programs.sprite(r.values, r.text("place")?, Kind::Place)?;
+        let names = [r.text("name")?, r.text("place")?];
+        let fragment = programs.sprite(r.values, names[0], Kind::Instance)?;
+        let placer = programs.sprite(r.values, names[1], Kind::Place)?;
+        let front = r.text("depth") != Some("back");
+        let args = arguments(r);
+        let (shown, slide) = previous
+            .filter(|old| old.names == names && old.count == count && old.front == front)
+            .map_or((args, None), |old| {
+                if old.args == args {
+                    (old.shown, old.slide)
+                } else if animation.0 > 0. {
+                    let (duration, curve) = crate::tree::pace(animation.0, animation.1);
+                    (old.shown, Some(Slide { from: old.shown, start: None, duration, curve }))
+                } else {
+                    (args, None)
+                }
+            });
         Some(Self {
             order,
             count,
-            front: r.text("depth") != Some("back"),
-            args: arguments(r),
+            front,
+            names: names.map(str::to_owned),
+            args,
+            shown,
+            slide,
             fragment,
             placer,
         })
+    }
+
+    pub(crate) fn step(&mut self, time: f64) -> bool {
+        let Some(slide) = &mut self.slide else { return false };
+        let elapsed = time - *slide.start.get_or_insert(time);
+        let Some(k) = crate::tree::eased(elapsed, slide.duration, slide.curve) else {
+            self.shown = self.args;
+            self.slide = None;
+            return false;
+        };
+        for ((shown, from), to) in self.shown.iter_mut().zip(slide.from).zip(self.args) {
+            *shown = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * k);
+        }
+        true
     }
 }
 
@@ -184,7 +229,7 @@ pub(crate) fn draw(
                 height,
                 size,
                 time: (detail.time % 3600.) as f32,
-                arguments: &s.args,
+                arguments: &s.shown,
                 count: s.count,
             }
             .draw(

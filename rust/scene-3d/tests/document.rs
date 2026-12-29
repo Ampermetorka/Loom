@@ -944,6 +944,57 @@ fn placed_sprite_shader_nodes_composite_in_order_in_each_depth_layer() {
 }
 
 #[test]
+fn the_arguments_of_a_sprite_layer_move_with_its_animation() {
+    let document = compile(
+        r##"
+        state shade = 0
+        state count = 1
+        shader paint """
+        LOOM_INSTANCE(paint) { return half4(half3(instance.args.rgb), 1.0h); }
+        """
+        shader paintPlace """
+        LOOM_PLACE(paintPlace) {
+            float4 at = u.args[0];
+            return float4x4(float4(u.size.x * at.x, u.size.y * at.y, u.size.y * at.z, 0.0), u.args[1], float4(0.0), float4(1.0, 0.0, 0.0, 0.0));
+        }
+        """
+        Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), background: "#000000", shadows: false) {
+            Sprites3D("paint", [0.5, 0.5, 0.2, 0], [0, 0, shade, 1], instances: count, place: "paintPlace").animation(duration: 1, curve: "linear")
+        }.frame(width: 40, height: 40)
+        "##,
+    );
+    let mut session = Session::open(
+        decode(&document, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut scene = DocumentScene::new(Trust::App);
+    let mut renderer = loom_raster_3d::Renderer::default();
+    let mut blue = |session: &Session<'_>, frames: usize| {
+        let mut shown = (0, false);
+        for dt in std::iter::once(0.).chain(std::iter::repeat_n(0.1, frames)) {
+            let frame = scene
+                .frame_session(session, 1, root, dt, [40.; 2], &mut NoPhysics, &mut Rest)
+                .unwrap();
+            let lively = frame.lively;
+            let pixels = renderer.draw(frame.picture, 40, 40).unwrap().pixels;
+            shown = (pixels[(20 * 40 + 20) * 4].max(pixels[(20 * 40 + 20) * 4 + 2]), lively);
+        }
+        shown
+    };
+    let near = |(blue, lively): (u8, bool), expected: u8| lively && blue.abs_diff(expected) <= 3;
+    assert_eq!(blue(&session, 1).0, 0);
+    session.step(&[Event::Set(SlotId(0), Input::Double(1.))]).unwrap();
+    assert!(near(blue(&session, 5), 127));
+    session.step(&[Event::Set(SlotId(0), Input::Double(0.))]).unwrap();
+    assert!(near(blue(&session, 5), 64));
+    assert_eq!(blue(&session, 6), (0, false));
+    session.step(&[Event::Set(SlotId(0), Input::Double(1.)), Event::Set(SlotId(1), Input::Int(2))]).unwrap();
+    assert_eq!(blue(&session, 0).0, 255);
+}
+
+#[test]
 fn a_mesh_switches_between_a_shader_and_the_default_for_unknown_materials() {
     let document = compile(
         r#"state mode = 0

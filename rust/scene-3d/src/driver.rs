@@ -404,6 +404,10 @@ impl Driver {
                 }
             }
         }
+        let mut sprites_slide = false;
+        for layer in self.sprites.values_mut() {
+            sprites_slide |= layer.step(self.time);
+        }
         document::shaders::draw(&self.sprites, &snapshot, picture, size, self.raster_size);
         let particles_active = document::particles::draw(
             &self.clouds,
@@ -429,7 +433,8 @@ impl Driver {
             || snapshot.tweening
             || !self.camera.settled
             || sprites_active
-            || pictures_slide;
+            || pictures_slide
+            || sprites_slide;
         let detail = &picture.detail;
         let reads_time = picture.view.light.clouds.is_some()
             || !detail.grass.is_empty()
