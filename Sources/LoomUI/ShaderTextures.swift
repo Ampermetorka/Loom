@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 import LoomCoreAnimationCA
@@ -616,20 +617,20 @@ enum LoomShaderChain {
             if inputs.contains(where: { $0 != nil }) { buffer.addCompletedHandler { _ in withExtendedLifetime(inputs) {} } }
             return buffer
         }
-        let plan = LoomShaderChainPlan(steps.map(\.pass), target: .init(width: pw, height: ph), size: size, scale: scale)
-        for step in plan.draws {
-            guard let output = step.intoTarget ? target : frame.take(step.size.width, step.size.height) else { return fail() }
+        for step in LoomShaderChainPlan.draws(steps.map(\.pass), width: pw, height: ph, size: size, scale: scale) {
+            guard let output = step.flags & LOOM_SHADER_CHAIN_INTO_TARGET != 0 ? target : frame.take(step.width, step.height) else { return fail() }
             let pipeline: MTLRenderPipelineState?
             var args = noArgs, blur: [Float]?, sampled: MTLTexture?, bound: [LoomShaderTexture?] = []
             switch step.kind {
-            case .shader(let index):
-                (pipeline, args, sampled, bound) = (steps[index].pipeline, steps[index].pass.args, source, inputs)
-            case .copy:
+            case Int(LOOM_SHADER_CHAIN_BLUR):
+                blur = LoomShaderChainPlan.uniform(step)
+                pipeline = blur == nil ? nil : builtins.blur
+            case Int(LOOM_SHADER_CHAIN_COPY):
                 pipeline = builtins.copy
-            case .blur(let pass):
-                (pipeline, blur) = (builtins.blur, pass.uniform)
+            default:
+                (pipeline, args, sampled, bound) = (steps[step.index].pipeline, steps[step.index].pass.args, source, inputs)
             }
-            guard let pipeline, draw(buffer, pipeline, into: output, uniforms: uniforms(size: size, scale: step.scale, time: time, args: args, contentScale: step.contentScale, sourceScale: scale, target: output), content: current, source: sampled, inputs: bound, blur: blur) else { return fail() }
+            guard let pipeline, draw(buffer, pipeline, into: output, uniforms: uniforms(size: size, scale: CGFloat(step.scale), time: time, args: args, contentScale: CGFloat(step.content_scale), sourceScale: scale, target: output), content: current, source: sampled, inputs: bound, blur: blur) else { return fail() }
             frame.give(current)
             current = output
         }

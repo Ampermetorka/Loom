@@ -54,6 +54,7 @@ mod scene_masks;
 pub mod scene_content;
 pub mod scene_strokes;
 pub mod passes;
+pub mod shader_chain;
 pub mod scroll_bend;
 pub mod shade;
 pub mod shader_blob;

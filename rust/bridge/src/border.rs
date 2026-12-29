@@ -5973,6 +5973,62 @@ pub(super) extern "C" fn loom_shader_glyph_plan(
     })
 }
 
+use crate::shader_chain::{LoomShaderChainDraw, LoomShaderChainPass};
+
+numbers!(LoomShaderChainPass LoomShaderChainDraw);
+
+#[unsafe(no_mangle)]
+pub(super) extern "C" fn loom_shader_chain_plan(
+    input: *const LoomShaderChainPass,
+    count: usize,
+    width: usize,
+    height: usize,
+    size_width: f64,
+    size_height: f64,
+    scale: f64,
+    output: *mut LoomShaderChainDraw,
+    capacity: usize,
+) -> usize {
+    guard(0, || {
+        let mut needed = 0;
+        fill(input, count, output, capacity, |input, output| {
+            let size = [size_width, size_height];
+            needed = crate::shader_chain::chain_plan(input, [width, height], size, scale, output);
+            needed <= output.len()
+        });
+        needed
+    })
+}
+
+#[unsafe(no_mangle)]
+pub(super) extern "C" fn loom_shader_chain_uniform(
+    draw: *const LoomShaderChainDraw,
+    output: *mut f32,
+    length: usize,
+) -> u32 {
+    guard(FAILED, || {
+        fill(draw, 1, output, length, |draw, output| {
+            crate::shader_chain::chain_uniform(&draw[0], output)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub(super) extern "C" fn loom_shader_chain_within(
+    rect: *const f32,
+    count: usize,
+    width: f64,
+    height: f64,
+    output: *mut f32,
+    length: usize,
+) -> u32 {
+    guard(FAILED, || {
+        fill(rect, count, output, length, |rect, output| {
+            crate::shader_chain::chain_within(rect, [width, height], output)
+        })
+    })
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_shader_program(words: *const u64, count: usize, mode: u8) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {

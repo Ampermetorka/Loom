@@ -40,6 +40,7 @@ mod split;
 mod segments;
 mod step_slider;
 mod shader;
+mod shader_chain;
 mod shapes;
 mod spelling;
 mod text_morph;
