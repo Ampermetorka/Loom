@@ -4664,6 +4664,24 @@ mod tests {
     };
 
     #[test]
+    fn span_plan_rejects_aliasing_short_buffers_and_invalid_lengths() {
+        let mark = SpanFields { start: 1, length: 1, slots: [1, 2, 3, 4, 5, 6] };
+        let mut output = [mark; 4];
+        let ptr = output.as_mut_ptr();
+        assert_eq!(loom_span_plan(3, ptr, 1, ptr, 3), 0);
+        assert_eq!(loom_span_plan(3, &mark, 1, ptr, 2), 0);
+        assert_eq!(loom_span_plan(3, &mark, usize::MAX, ptr, 3), 0);
+        assert_eq!(loom_span_plan(3, &mark, 1, ptr, usize::MAX), 0);
+        assert_eq!(loom_span_plan(3, &mark, 1, null_mut(), 3), 0);
+        assert_eq!(loom_span_plan(3, null(), 1, ptr, 3), 0);
+        assert_eq!(loom_span_plan(3, &mark, 0, ptr, 1), 1);
+        assert_eq!(output[0], SpanFields { length: 3, ..Default::default() });
+        assert_eq!(loom_span_plan(3, &mark, 1, ptr, 3), 3);
+        assert_eq!(output[1], mark);
+        assert_eq!(output[3], mark);
+    }
+
+    #[test]
     fn page_navigation_matches_the_swift_recording() {
         nav::replay::compare(loom_nav_back, loom_nav_swipe);
     }
@@ -7693,6 +7711,21 @@ control_calls! {
             plan.is_some()
         });
         plan.unwrap_or_default()
+    };
+}
+
+use loom_runtime::span_storage::{SpanFields, span_plan};
+
+numbers!(SpanFields);
+
+control_calls! {
+    fn loom_span_plan(length:isize, marks:*const SpanFields, count:usize, output:*mut SpanFields, capacity:usize) -> usize = 0, {
+        let mut written = None;
+        let status = fill(marks, count, output, capacity, |marks, output| {
+            written = span_plan(length, marks, output);
+            written.is_some()
+        });
+        if status == DONE { written.unwrap_or(0) } else { 0 }
     };
 }
 
