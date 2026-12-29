@@ -214,9 +214,6 @@ struct RigNode3D {
 
 final class CharacterRig3D {
     struct Leg {
-        var foot: Int
-        var knee: Int
-        var hip: Int
         var name: String
         var offset: Float = 0
         var normal = F3(0, 1, 0)
@@ -320,68 +317,38 @@ final class CharacterRig3D {
         let skeleton = asset.skeleton
         let joints = skeleton?.joints ?? []
         func named(_ name: String) -> Int? { skeleton?.jointIndex(named: name) }
-        func parent(_ j: Int) -> Int { joints.indices.contains(j) ? joints[j].parentIndex : -1 }
-        if let ik = spec.footIK {
-            for name in ik.feet.prefix(RigSpec.maxFeet) {
-                guard let foot = named(name) else { continue }
-                let knee = parent(foot), hip = parent(knee)
-                guard knee >= 0, hip >= 0 else { continue }
-                legs.append(Leg(foot: foot, knee: knee, hip: hip, name: joints[foot].name))
-            }
+        let pelvis = ["hips", "pelvis", "Hips", "Pelvis", "mixamorig:Hips"].lazy.compactMap(named).first
+        let loco = spec.locomotion
+        let spine = ["spine_1", "spine", "spine1", "Spine", "chest", "torso", "mixamorig:Spine"]
+        let lean = loco.map { $0.leanJoint.flatMap(named) ?? spine.lazy.compactMap(named).first ?? -1 }
+        let feet = (spec.footIK?.feet ?? []).prefix(RigSpec.maxFeet)
+        let look = (spec.lookAt?.joints ?? []).prefix(RigSpec.maxLookJoints)
+        let eyes = (spec.lookAt?.eyes ?? []).prefix(2)
+        let targets = LoomRigTargets(pelvis: Int32(pelvis ?? -1), lean_joint: Int32(lean ?? -1), locomotion: loco == nil ? 0 : 1,
+                                     foot_count: UInt32(feet.count), look_count: UInt32(look.count), eye_count: UInt32(eyes.count))
+        func index(_ name: String) -> UInt32 { named(name).map(UInt32.init) ?? .max }
+        var indices = feet.map(index) + look.map(index) + eyes.map(index)
+        let springs = spec.springs.prefix(RigSpec.maxChains).map { spring in
+            let path = spring.joints.prefix(RigSpec.maxChainJoints)
+            indices.append(contentsOf: path.map(index))
+            return LoomRigSpringInput(joint_count: UInt32(path.count), spring: .init(spring))
         }
-        let pelvisFromLeg = legs.first.map { parent($0.hip) } ?? -1
-        let pelvis = pelvisFromLeg >= 0 ? pelvisFromLeg :
-            (["hips", "pelvis", "Hips", "Pelvis", "mixamorig:Hips"].lazy.compactMap(named).first ?? skeleton?.order.first ?? -1)
-        var root = pelvis
-        while parent(root) >= 0 { root = parent(root) }
-        var lean = -1
-        if let loco = spec.locomotion, skeleton != nil {
-            walkClip = asset.clipIndexByName[loco.walk] ?? -1
-            runClip = loco.run.flatMap { asset.clipIndexByName[$0] } ?? -1
-            idleClip = loco.idle.flatMap { asset.clipIndexByName[$0] } ?? -1
-            let spine = ["spine_1", "spine", "spine1", "Spine", "chest", "torso", "mixamorig:Spine"]
-            lean = loco.leanJoint.flatMap(named) ?? spine.lazy.compactMap(named).first ?? pelvis
+        let result = withExtendedLifetime((object, asset)) {
+            loom_rig_attach(object?.id ?? 0, asset.poses?.id ?? 0, targets, indices, indices.count, springs, springs.count)
         }
-        let look = spec.lookAt?.joints.prefix(RigSpec.maxLookJoints).reversed().compactMap(named) ?? []
-        let eyes = spec.lookAt?.eyes.prefix(2).compactMap(named) ?? []
-        var paths: [[Int]] = []
-        for (source, spring) in spec.springs.prefix(RigSpec.maxChains).enumerated() {
-            var path: [Int] = []
-            for name in spring.joints.prefix(RigSpec.maxChainJoints) {
-                guard let j = named(name) else { break }
-                if let last = path.last, parent(j) != last { break }
-                path.append(j)
-            }
-            if path.count >= 2 {
-                paths.append(path)
-                springSources.append(source)
-            }
-        }
-        let binding = LoomRigBinding(pelvis: Int32(pelvis), root: Int32(root), lean_joint: Int32(lean),
-                                     foot_count: UInt32(legs.count), look_count: UInt32(look.count), eye_count: UInt32(eyes.count))
-        let encodedJoints = joints.map { joint in
-            LoomRigJoint(parent: Int32(joint.parentIndex),
-                         pose: .init(translation: .init(joint.bindTranslation), rotation: .init(joint.bindRotation), scale: .init(joint.bindScale)))
-        }
-        let indices = legs.map { UInt32($0.foot) } + look.map(UInt32.init) + eyes.map(UInt32.init) + paths.flatMap { $0.map(UInt32.init) }
-        let springs = zip(paths, springSources).map { path, source in
-            LoomRigSpringInput(joint_count: UInt32(path.count), spring: .init(spec.springs[source]))
-        }
-        let didBind: Bool
-        if let object {
-            didBind = withExtendedLifetime(object) {
-                loom_rig_rebind(object.id, binding, encodedJoints, encodedJoints.count, indices, indices.count, springs, springs.count)
-            } == LOOM_BRIDGE_DONE
-        } else {
-            let answer = loom_rig_make(binding, encodedJoints, encodedJoints.count, indices, indices.count, springs, springs.count)
-            object = try? LoomBridgeObject(answer)
-            didBind = object != nil
-        }
-        guard didBind else {
-            legs = []
+        guard result.object.state == LOOM_BRIDGE_DONE else {
             pendingDt = 0
             active = false
             return
+        }
+        if object == nil { object = try? LoomBridgeObject(result.object) }
+        let f = result.feet
+        legs = [f.0, f.1, f.2, f.3].prefix(Int(result.foot_count)).map { Leg(name: joints[Int($0)].name) }
+        springSources = springs.indices.filter { result.sources & (1 << $0) != 0 }
+        if let loco, skeleton != nil {
+            walkClip = asset.clipIndexByName[loco.walk] ?? -1
+            runClip = loco.run.flatMap { asset.clipIndexByName[$0] } ?? -1
+            idleClip = loco.idle.flatMap { asset.clipIndexByName[$0] } ?? -1
         }
         pelvisOffset = 0
         springClock = 0

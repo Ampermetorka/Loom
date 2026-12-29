@@ -413,6 +413,25 @@ typedef struct {
     LoomRigLeg legs[4];
 } LoomRigResult;
 
+typedef struct {
+    int32_t pelvis;
+    int32_t lean_joint;
+    uint32_t locomotion;
+    uint32_t foot_count;
+    uint32_t look_count;
+    uint32_t eye_count;
+} LoomRigTargets;
+
+typedef struct {
+    LoomBridgeAnswer object;
+    uint32_t foot_count;
+    uint32_t feet[4];
+    uint32_t sources;
+} LoomRigAttachment;
+
+LoomRigAttachment loom_rig_attach(uint64_t id, uint64_t poses, LoomRigTargets targets,
+                                  const uint32_t *_Nonnull indices, size_t index_count,
+                                  const LoomRigSpringInput *_Nonnull springs, size_t spring_count);
 LoomBridgeAnswer loom_rig_make(LoomRigBinding binding, const LoomRigJoint *_Nonnull joints, size_t joint_count,
                               const uint32_t *_Nonnull indices, size_t index_count,
                               const LoomRigSpringInput *_Nonnull springs, size_t spring_count);

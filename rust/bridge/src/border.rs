@@ -5643,7 +5643,7 @@ extern "C" fn loom_pose_bounds(
 }
 
 use scene::rig::{
-    self as rig_3d, LoomRigBinding, LoomRigChain, LoomRigFrame, LoomRigHit, LoomRigJoint,
+    self as rig_3d, LoomRigAttachment, LoomRigBinding, LoomRigTargets, LoomRigChain, LoomRigFrame, LoomRigHit, LoomRigJoint,
     LoomRigLocomotion, LoomRigMatrix, LoomRigMotion, LoomRigOptionalFloat, LoomRigPlayback,
     LoomRigPose, LoomRigQuaternion, LoomRigQueries, LoomRigResult, LoomRigSpring,
     LoomRigSpringBinding, LoomRigSpringInput, LoomRigVector,
@@ -5662,6 +5662,26 @@ const _: () = {
     assert!(size_of::<LoomRigSpringBinding>() == (3 + 11 * 5) * size_of::<u32>());
     assert!(size_of::<LoomRigSpringInput>() == 10 * size_of::<u32>());
 };
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_rig_attach(
+    id: u64,
+    poses: u64,
+    targets: LoomRigTargets,
+    indices: *const u32,
+    index_count: usize,
+    springs: *const LoomRigSpringInput,
+    spring_count: usize,
+) -> LoomRigAttachment {
+    guard(LoomRigAttachment::empty(FAILED_ANSWER), || {
+        lend(indices, index_count, |indices| {
+            lend(springs, spring_count, |springs| {
+                rig_3d::attach(id, poses, targets, indices?, springs?)
+            })
+        })
+        .unwrap_or_else(|| LoomRigAttachment::empty(REFUSED_ANSWER))
+    })
+}
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_rig_make(

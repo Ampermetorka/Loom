@@ -276,7 +276,7 @@ public final class Model3DAsset {
     public let id: String
     public let submeshes: [ModelSubmesh3D], materials: [ModelMaterial3D], textures: [ModelTexture3D]
     public let skeleton: Skeleton3D?, clips: [AnimationClip3D], clipIndexByName: [String: Int]
-    fileprivate let poses: LoomBridgeObject?
+    let poses: LoomBridgeObject?
     let morphLayout: LoomBridgeObject?
     fileprivate let morphOffsets: [Int]
     public let bindLo: F3, bindHi: F3

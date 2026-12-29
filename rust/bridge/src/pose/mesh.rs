@@ -33,6 +33,17 @@ pub struct Order {
     parent_first: i32,
 }
 
+pub(crate) fn with_skeleton<T>(
+    id: u64,
+    work: impl FnOnce(&Skeleton, &[loom_terrain_particles::rig::LocalPose]) -> Option<T>,
+) -> Option<T> {
+    if id == 0 {
+        return work(&Skeleton::new(&[]).ok()?, &[]);
+    }
+    let set = find::<super::Set>(id)?;
+    work(&set.skeleton, set.bones.bind())
+}
+
 pub fn begin(joints: &[LoomPoseJoint]) -> LoomBridgeAnswer {
     keep(
         |_: &Builder| joints.len(),
