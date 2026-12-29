@@ -26,56 +26,6 @@ final class BoxModelTests: XCTestCase {
 
     private func find(_ root: Element, _ id: String) -> Element { (root.style.id == id ? root : root.descendant(id: id))! }
 
-    func testLeadingChildTracksMirroredParentResize() throws {
-        let rt = try XCTUnwrap(LoomHeadlessPage.open(document: LoomCompiler.compile("""
-        VStack(alignment: .leading) {
-            Rect().frame(width: 100, height: 20).id("tile")
-        }
-        """), trust: .untrusted))
-        _ = rt.flush()
-        let engine = LoomHostLayout(measurer: FixedMeasurer())
-        engine.rightToLeft = true
-        for width: CGFloat in [100, 240, 100] {
-            engine.placePage(rt, in: CGSize(width: width, height: 20))
-            XCTAssertEqual(find(rt.root, "tile").frame.maxX, width)
-        }
-    }
-
-    func testMarginIsOutsideTheFrame() throws {
-        let root = try layout("""
-        VStack(spacing: 0, alignment: .leading) {
-            Rect().frame(width: 50, height: 20).margin(top: 6, leading: 10, bottom: 4).id("a")
-            Rect().frame(width: 50, height: 20).id("b")
-        }
-        """, CGSize(width: 200, height: CGFloat.infinity))
-        XCTAssertEqual(find(root, "a").frame, CGRect(x: 10, y: 6, width: 50, height: 20))
-        XCTAssertEqual(find(root, "b").frame.minY, 30)
-        XCTAssertEqual(root.frame.height, 50)
-    }
-
-    func testMarginFormsAndFillWidth() throws {
-        let root = try layout("""
-        VStack(spacing: 0) {
-            Rect().frame(height: 10).fillWidth().margin(h: 12, v: 3).id("a")
-            Rect().frame(height: 10).fillWidth().margin(5).id("b")
-        }
-        """, CGSize(width: 200, height: CGFloat.infinity))
-        XCTAssertEqual(find(root, "a").frame, CGRect(x: 12, y: 3, width: 176, height: 10))
-        XCTAssertEqual(find(root, "b").frame, CGRect(x: 5, y: 21, width: 190, height: 10))
-    }
-
-    func testMarginInHStackAndZStack() throws {
-        let root = try layout("""
-        VStack(spacing: 0) {
-            HStack(spacing: 0) { Rect().frame(width: 20, height: 20).margin(trailing: 8).id("a"); Rect().frame(width: 20, height: 20).id("b") }
-            ZStack(alignment: .topLeading) { Rect().frame(width: 100, height: 40); Rect().frame(width: 10, height: 10).margin(top: 5, leading: 7).id("z") }
-        }
-        """, CGSize(width: 200, height: CGFloat.infinity))
-        XCTAssertEqual(find(root, "b").frame.minX - find(root, "a").frame.maxX, 8)
-        let z = find(root, "z")
-        XCTAssertEqual(z.frame.origin, CGPoint(x: 7, y: 5))
-    }
-
     func testLaterPaddingAndMarginSidesSurviveAChangeOfTheEarlierValue() throws {
         let chains = [
             ".padding(compact ? 6 : 12).padding(top: 0)",
@@ -123,69 +73,6 @@ final class BoxModelTests: XCTestCase {
         XCTAssertEqual(rt.value(of: "log"), .list([.bool(true), .bool(false)]))
     }
 
-    func testHiddenGroupsAndConditionsLeaveNoGap() throws {
-        let rt = try XCTUnwrap(LoomHeadlessPage.open(document: LoomCompiler.compile("""
-        state open = false
-        component Label(open) { if open { Text("Open") } else { Text("Closed") } }
-        component Rows() { for row in [1, 2] key row { Text("Row") } }
-        VStack(spacing: 4) {
-            Group { Text("One"); Text("Two") }.hidden(!open)
-            Label(open: open).hidden(!open)
-            Rows().hidden(!open)
-            Text("Last").id("last")
-        }
-        """), trust: .untrusted))
-        let engine = LoomHostLayout(measurer: FixedMeasurer())
-        for open in [false, true, false] {
-            rt.set("open", .bool(open))
-            _ = rt.flush()
-            engine.placePage(rt, in: CGSize(width: 200, height: CGFloat.infinity))
-            XCTAssertEqual(find(rt.root, "last").frame.minY, open ? 100 : 0)
-        }
-    }
-
-    func testPercentSizes() throws {
-        let root = try layout("""
-        VStack(spacing: 0, alignment: .leading) {
-            Rect().frame(width: 50%, height: 10).id("a")
-            HStack(spacing: 0) { Rect().frame(width: 25%, height: 10).id("b"); Text("abc").id("t") }.fillWidth()
-        }
-        """, CGSize(width: 300, height: CGFloat.infinity))
-        XCTAssertEqual(find(root, "a").frame.width, 150)
-        XCTAssertEqual(find(root, "b").frame.width, 75)
-    }
-
-    func testPercentInNestedContainersIsTakenOnce() throws {
-        let root = try layout("""
-        VStack(spacing: 0, alignment: .leading) {
-            VStack(spacing: 0, alignment: .leading) {
-                VStack(spacing: 0, alignment: .leading) { Rect().frame(width: "50%", height: 10).id("column") }
-            }
-            ZStack(alignment: .topLeading) { Rect().frame(width: "25%", height: 10).id("layer") }
-            Wrap(spacing: 10) {
-                Rect().frame(width: "40%", height: 10).id("first")
-                Rect().frame(width: "40%", height: 10).id("second")
-            }
-            ZStack(alignment: .topLeading) {
-                HStack(spacing: 0, alignment: .top) { Rect().frame(width: 10, height: "50%").id("row") }
-            }.frame(height: 80)
-        }
-        """, CGSize(width: 400, height: CGFloat.infinity))
-        XCTAssertEqual(find(root, "column").frame.width, 200)
-        XCTAssertEqual(find(root, "layer").frame.width, 100)
-        XCTAssertEqual(find(root, "first").frame.width, 160)
-        XCTAssertEqual(find(root, "second").frame.origin, CGPoint(x: 170, y: 0))
-        XCTAssertEqual(find(root, "row").frame.height, 40)
-    }
-
-    func testPercentFromAnExpression() throws {
-        let root = try layout("""
-        state p = 40
-        VStack(alignment: .leading) { Rect().frame(width: "\\(p)%", height: 10).id("a") }
-        """, CGSize(width: 200, height: CGFloat.infinity))
-        XCTAssertEqual(find(root, "a").frame.width, 80)
-    }
-
     func testPercentBeforeNonBreakingSpace() throws {
         let doc = try LoomCompiler.compile("state width = 50%\u{a0}\nText(str(17%\u{a0}5))")
         XCTAssertEqual(doc.state[0].initial, .string("50%"))
@@ -214,21 +101,6 @@ final class BoxModelTests: XCTestCase {
         XCTAssertEqual(find(root, "half").frame.width, 100)
         XCTAssertEqual(find(root, "quarter").frame.width, 50)
         XCTAssertEqual(find(root, "remainder").style.text, "2")
-    }
-
-    func testAlignSelfOverridesTheStack() throws {
-        let root = try layout("""
-        VStack(alignment: .leading) {
-            VStack(spacing: 0, alignment: .leading) {
-                Text("hello world").id("msg")
-                Text("12:00").alignSelf(.trailing).id("time")
-            }.id("bubble")
-        }
-        """, CGSize(width: 300, height: CGFloat.infinity))
-        let bubble = find(root, "bubble")
-        XCTAssertEqual(bubble.frame.width, 77)
-        XCTAssertEqual(find(root, "time").frame.maxX, 77)
-        XCTAssertEqual(find(root, "msg").frame.minX, 0)
     }
 
     func testFirstBaselineAlignment() throws {

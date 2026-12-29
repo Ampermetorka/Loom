@@ -316,3 +316,206 @@ Grid(minCellWidth: 80, spacing: 10) {
     assert_eq!(adaptive.frame("third").y, 0.);
     assert!((adaptive.frame("third").width - 80.).abs() <= 0.01);
 }
+
+fn unplaced(source: &str) -> Layout {
+    let options = Options {
+        trust: loom_compiler::Trust::App,
+        prelude: None,
+        libraries: &Libraries::standard(),
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+    let page = Page::prepare_hosted(
+        &bytes,
+        Trust::Untrusted,
+        &[],
+        None,
+        &[],
+        Default::default(),
+        Surface::default(),
+        None,
+        vec![],
+        (HostWallpaper::Plain, 0),
+        true,
+        false,
+        false,
+        Default::default(),
+        &mut Fixed,
+    )
+    .unwrap();
+    Layout(page)
+}
+
+#[test]
+fn leading_child_tracks_mirrored_parent_resize() {
+    let mut root = unplaced(
+        r#"VStack(alignment: .leading) {
+    Rect().frame(width: 100, height: 20).id("tile")
+}"#,
+    );
+    for width in [100., 240., 100.] {
+        let surface = Surface {
+            viewport: Size { width, height: 20. },
+            grid: Grid { factor: 1., backing: 2. },
+            right_to_left: true,
+            ..Default::default()
+        };
+        let options = HostPlacement {
+            heights: vec![],
+            curve: None,
+            holds_hidden_pages: false,
+            resize: false,
+            reflow: false,
+            fractional: false,
+            margin: 250.,
+            least_pass_limit: 16_384,
+            measures_per_view: 64,
+        };
+        root.0.place_host_frames(&mut Fixed, surface, options, &[], vec![], (false, 0, None)).unwrap();
+        let tile = root.frame("tile");
+        assert_eq!(tile.x + tile.width, width);
+    }
+}
+
+#[test]
+fn margin_is_outside_the_frame() {
+    let root = Layout::new(
+        r#"VStack(spacing: 0, alignment: .leading) {
+    Rect().frame(width: 50, height: 20).margin(top: 6, leading: 10, bottom: 4).id("a")
+    Rect().frame(width: 50, height: 20).id("b")
+}"#,
+        200.,
+        f64::INFINITY,
+    );
+    assert_eq!(root.frame("a"), rect(10., 6., 50., 20.));
+    assert_eq!(root.frame("b").y, 30.);
+    assert_eq!(root.tree().n(root.root()).frame.height, 50.);
+}
+
+#[test]
+fn margin_forms_and_fill_width() {
+    let root = Layout::new(
+        r#"VStack(spacing: 0) {
+    Rect().frame(height: 10).fillWidth().margin(h: 12, v: 3).id("a")
+    Rect().frame(height: 10).fillWidth().margin(5).id("b")
+}"#,
+        200.,
+        f64::INFINITY,
+    );
+    assert_eq!(root.frame("a"), rect(12., 3., 176., 10.));
+    assert_eq!(root.frame("b"), rect(5., 21., 190., 10.));
+}
+
+#[test]
+fn margin_in_horizontal_and_layered_stacks() {
+    let root = Layout::new(
+        r#"VStack(spacing: 0) {
+    HStack(spacing: 0) { Rect().frame(width: 20, height: 20).margin(trailing: 8).id("a"); Rect().frame(width: 20, height: 20).id("b") }
+    ZStack(alignment: .topLeading) { Rect().frame(width: 100, height: 40); Rect().frame(width: 10, height: 10).margin(top: 5, leading: 7).id("z") }
+}"#,
+        200.,
+        f64::INFINITY,
+    );
+    let a = root.frame("a");
+    assert_eq!(root.frame("b").x - (a.x + a.width), 8.);
+    let z = root.frame("z");
+    assert_eq!((z.x, z.y), (7., 5.));
+}
+
+#[test]
+fn hidden_groups_and_conditions_leave_no_gap() {
+    use loom_runtime::{
+        model::SlotId,
+        session::{Event, Input},
+    };
+
+    let mut root = unplaced(
+        r#"state open = false
+component Label(open) { if open { Text("Open") } else { Text("Closed") } }
+component Rows() { for row in [1, 2] key row { Text("Row") } }
+VStack(spacing: 4) {
+    Group { Text("One"); Text("Two") }.hidden(!open)
+    Label(open: open).hidden(!open)
+    Rows().hidden(!open)
+    Text("Last").id("last")
+}"#,
+    );
+    for open in [false, true, false] {
+        root.0.with_session(|s| s.step(&[Event::Set(SlotId(0), Input::Bool(open))])).unwrap();
+        root.place(200., f64::INFINITY, None);
+        assert_eq!(root.frame("last").y, if open { 100. } else { 0. });
+    }
+}
+
+#[test]
+fn percent_sizes() {
+    let root = Layout::new(
+        r#"VStack(spacing: 0, alignment: .leading) {
+    Rect().frame(width: 50%, height: 10).id("a")
+    HStack(spacing: 0) { Rect().frame(width: 25%, height: 10).id("b"); Text("abc").id("t") }.fillWidth()
+}"#,
+        300.,
+        f64::INFINITY,
+    );
+    assert_eq!(root.frame("a").width, 150.);
+    assert_eq!(root.frame("b").width, 75.);
+}
+
+#[test]
+fn nested_containers_apply_percentages_once() {
+    let root = Layout::new(
+        r#"VStack(spacing: 0, alignment: .leading) {
+    VStack(spacing: 0, alignment: .leading) {
+        VStack(spacing: 0, alignment: .leading) { Rect().frame(width: "50%", height: 10).id("column") }
+    }
+    ZStack(alignment: .topLeading) { Rect().frame(width: "25%", height: 10).id("layer") }
+    Wrap(spacing: 10) {
+        Rect().frame(width: "40%", height: 10).id("first")
+        Rect().frame(width: "40%", height: 10).id("second")
+    }
+    ZStack(alignment: .topLeading) {
+        HStack(spacing: 0, alignment: .top) { Rect().frame(width: 10, height: "50%").id("row") }
+    }.frame(height: 80)
+}"#,
+        400.,
+        f64::INFINITY,
+    );
+    assert_eq!(root.frame("column").width, 200.);
+    assert_eq!(root.frame("layer").width, 100.);
+    assert_eq!(root.frame("first").width, 160.);
+    let second = root.frame("second");
+    assert_eq!((second.x, second.y), (170., 0.));
+    assert_eq!(root.frame("row").height, 40.);
+}
+
+#[test]
+fn percent_from_an_expression() {
+    let root = Layout::new(
+        r#"state p = 40
+VStack(alignment: .leading) { Rect().frame(width: "\(p)%", height: 10).id("a") }"#,
+        200.,
+        f64::INFINITY,
+    );
+    assert_eq!(root.frame("a").width, 80.);
+}
+
+#[test]
+fn align_self_overrides_the_stack() {
+    let root = Layout::new(
+        r#"VStack(alignment: .leading) {
+    VStack(spacing: 0, alignment: .leading) {
+        Text("hello world").id("msg")
+        Text("12:00").alignSelf(.trailing).id("time")
+    }.id("bubble")
+}"#,
+        300.,
+        f64::INFINITY,
+    );
+    assert_eq!(root.frame("bubble").width, 77.);
+    let time = root.frame("time");
+    assert_eq!(time.x + time.width, 77.);
+    assert_eq!(root.frame("msg").x, 0.);
+}
