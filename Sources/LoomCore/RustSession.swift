@@ -1294,6 +1294,18 @@ public final class LoomRustSession {
         openHost()
     }
 
+    private static func streamedRows(_ value: Value) -> Int? {
+        guard case let .list(items) = value, items.count >= 256 else { return nil }
+        return items.count
+    }
+
+    private func releaseOpeningSlots() {
+        let slots = openingSlots
+        openingSlots = []
+        guard slots.contains(where: { Self.streamedRows($0) != nil }) else { return }
+        DispatchQueue.global(qos: .utility).async { withExtendedLifetime(slots) {} }
+    }
+
     private func openHost() {
         let platform = opening == .platform
         pageRefused = false
@@ -1304,7 +1316,7 @@ public final class LoomRustSession {
             return
         }
         projectsChanges = !platform && hasWatches && request([.string("projectChanges"), .list([])]) != nil
-        openingSlots = []
+        releaseOpeningSlots()
         treeRevision = nil
         if platform, lazyAllowed, !hasGeometryBindings, readPlatformNodes() {
             usesPlatformNodes = true
@@ -1320,7 +1332,7 @@ public final class LoomRustSession {
         let bytes = settings != nil ? document.memoized("offscreenBytes") { [UInt8](document.withoutBehaviour().encoded()) } : [UInt8](document.encoded())
         let settings = settings ?? Self.initialSurface
         let initial = runtime?.openingSlots.enumerated().map { slot, value -> Value in
-            if case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count)]) }
+            if let count = Self.streamedRows(value) { return .list([.int(slot), .null, .int(count)]) }
             return .list([.int(slot), value])
         } ?? initialState.compactMap { name, value in document.slot(named: name).map { .list([.int($0), value]) } }
         var mode: [Value] = [.bool(true), .string(drawsPins ? "drawsPins" : "rawInputs")]
