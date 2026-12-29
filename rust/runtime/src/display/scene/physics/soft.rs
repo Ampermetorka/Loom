@@ -312,6 +312,10 @@ impl Simulation {
                 let id = self.softs[at].spec.name.clone();
                 self.report("physicsBreak", |_| vec![id, "edge".into()], Some(torn as f64));
             }
+            if self.softs[at].body.sleeping {
+                let id = self.softs[at].spec.name.clone();
+                self.report("physicsSleep", |_| vec![id], None);
+            }
         }
         surfaces.clear();
     }
@@ -358,11 +362,16 @@ impl Simulation {
     }
 
     pub(super) fn wake_softs(&mut self) {
-        for soft in &mut self.softs {
-            if soft.body.sleeping {
-                soft.body.wake();
+        for at in 0..self.softs.len() {
+            if self.softs[at].body.sleeping {
+                self.report_wake(at);
+                self.softs[at].body.wake();
             }
         }
+    }
+
+    fn report_wake(&mut self, at: usize) {
+        self.report("physicsWake", |sim| vec![sim.softs[at].spec.name.clone()], None);
     }
 
     pub(super) fn soft_named(&self, name: &str) -> Option<usize> {
@@ -401,8 +410,10 @@ impl Simulation {
         let at = self.soft_at(p.x, p.y)?;
         let soft = &mut self.softs[at];
         if !soft.spec.drag { return None; }
+        let (id, slept) = (soft.id, soft.body.sleeping);
         let offset = soft.body.begin_grab(V3::new(p.x, p.y, 0.), f32::MAX)?;
-        Some((soft.id, offset))
+        if slept { self.report_wake(at); }
+        Some((id, offset))
     }
 
 
@@ -453,6 +464,7 @@ impl Simulation {
 
     pub(super) fn perform_soft(&mut self, name: &str, action: &str, value: V3) {
         let Some(index) = self.soft_named(name) else { return };
+        if self.softs[index].body.sleeping { self.report_wake(index); }
         let soft = &mut self.softs[index];
         if action == "p2d.place" {
             let delta = value - soft.body.center();

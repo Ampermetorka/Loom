@@ -935,6 +935,38 @@ Physics(bounds: false) {
 }
 
 #[test]
+fn soft_bodies_tell_the_page_when_they_fall_asleep_and_wake() {
+    let source = r#"
+on physicsSleep(id) { told = told + ["\(id) sleeps"] }
+on physicsWake(id) { told = told + ["\(id) wakes"] }
+on lift() { p2d.place("soft", 200, 100) }
+on stir() { p2d.wake() }
+Physics(gravity: [0, 900]) {
+    Circle().frame(width: 60, height: 60).offset(x: 20, y: 20).body(.soft).id("soft")
+}.frame(width: 400, height: 300)
+"#;
+    let whole = ["soft sleeps", "soft wakes", "soft sleeps", "soft wakes", "soft sleeps"];
+    assert_eq!(told(source, &[(12., "")]), whole[..1]);
+    assert_eq!(told(source, &[(12., "lift"), (0.1, "lift"), (0.1, "")]), whole[..2]);
+    assert_eq!(told(source, &[(12., "lift"), (12., "stir"), (12., "")]), whole);
+}
+
+#[test]
+fn a_kinematic_body_tells_the_page_when_a_glide_wakes_it() {
+    let source = r#"
+on physicsSleep(id) { told = told + ["\(id) sleeps"] }
+on physicsWake(id) { told = told + ["\(id) wakes"] }
+on arrive(id) { told = told + ["\(id) arrives"] }
+on lift() { p2d.glide("lift", 300, 200, 0.5) }
+Physics(gravity: [0, 0]) {
+    Rect().frame(width: 40, height: 40).offset(x: 80, y: 80).body(.kinematic).id("lift")
+    Rect().frame(width: 40, height: 40).offset(x: 180, y: 80).body(.static).id("wall")
+}.frame(width: 400, height: 300)
+"#;
+    assert_eq!(told(source, &[(1., "lift"), (2., "")]), ["lift sleeps", "lift wakes", "lift arrives", "lift sleeps"]);
+}
+
+#[test]
 fn controller_queries_see_velocity_changes_without_waiting_for_another_draw() {
     let bytes = compile(
         r#"

@@ -258,7 +258,7 @@ impl Simulation {
             let mut turned: Vec<_> = self
                 .members
                 .values_mut()
-                .filter(|m| m.body.kind == BodyType::Dynamic)
+                .filter(|m| m.body.kind != BodyType::Static)
                 .filter(|m| self.world.is_awake(m.id) != m.awake)
                 .collect();
             turned.sort_unstable_by_key(|m| m.order);
