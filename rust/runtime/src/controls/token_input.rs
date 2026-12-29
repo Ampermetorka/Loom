@@ -100,6 +100,25 @@ pub(crate) fn follows(input: Input<'_>) -> bool {
 }
 
 impl PageLayout {
+    pub fn follow_tokens(
+        &mut self,
+        session: &mut Session<'_>,
+        host: &mut impl TextHost,
+        viewport: Size,
+        resources: u64,
+    ) -> Result<()> {
+        session.project(|session| {
+            for _ in 0..4 {
+                if !self.follow_added_tokens(session, host)? {
+                    break;
+                }
+                session.arrange(self, host, viewport)?;
+            }
+            Ok(())
+        })?;
+        self.follow_token_rooms(session, resources, host)
+    }
+
     pub(crate) fn measure_tokens(&mut self, session: &Session<'_>, host: &mut impl TextHost) -> Result<()> {
         self.tokens.removed.clear();
         self.tokens.waiting = None;
