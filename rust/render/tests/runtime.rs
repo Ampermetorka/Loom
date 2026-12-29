@@ -8914,6 +8914,87 @@ fn area_chart_fades_to_the_plot_floor_before_stroking_the_series() {
 }
 
 #[test]
+fn a_chart_of_one_day_keeps_its_title_and_axes() {
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::page::{Page, Surface};
+    let surface = Surface {
+        viewport: Size {
+            width: 400.,
+            height: 250.,
+        },
+        ..Surface::default()
+    };
+    let bounds = Frame {
+        x: 0.,
+        y: 0.,
+        width: 400.,
+        height: 250.,
+    };
+    for (kind, dates) in [
+        ("line", &[][..]),
+        ("area", &[]),
+        ("stacked_area", &[]),
+        ("percent", &[]),
+        ("step", &["23:25"]),
+        ("bars", &["23:25"]),
+        ("stacked_bars", &["23:25"]),
+    ] {
+        let bytes = compiled(&format!(
+            r#"Chart(type: "{kind}", x: [1704151500], series: [["values": [5]], ["values": [7]]], dualAxis: true)"#
+        ));
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let snap = page.snapshot().unwrap();
+        let scene = snap.display.drawing().unwrap();
+        let source = scene
+            .commands
+            .iter()
+            .find_map(|c| c.chart(snap.session, snap.layout).unwrap())
+            .unwrap();
+        let chart = source.stroke_chart(bounds, 1., false).unwrap().expect(kind);
+        assert_eq!(chart.title, "Monday, 1 January 2024", "{kind}");
+        assert_eq!(
+            chart
+                .horizontal
+                .iter()
+                .map(|(_, date)| date.as_str())
+                .collect::<Vec<_>>(),
+            dates,
+            "{kind}"
+        );
+        let mut texts = Vec::new();
+        let drawing = StepFills::step_chart(&source, &snap, bounds, |text, _, _| {
+            texts.push(text.to_owned());
+            Ok(Label {
+                block: 1,
+                width: 10.,
+                height: 12.,
+                ascent: 9.,
+            })
+        });
+        let drawing = drawing.unwrap().unwrap();
+        assert!(
+            chart.vertical.len() > 2
+                && chart
+                    .vertical
+                    .iter()
+                    .all(|(_, label, _, _)| texts.contains(label)),
+            "{kind}"
+        );
+        assert!(texts.contains(&chart.title), "{kind}");
+        let lines = drawing
+            .list()
+            .quads
+            .iter()
+            .filter(|quad| quad.shape.frame.width == 368.);
+        assert_eq!(
+            lines.map(|quad| quad.shape.frame.y).fold(0., f64::max),
+            214.5,
+            "{kind}"
+        );
+    }
+}
+
+#[test]
 fn chart_grid_lines_keep_their_place_in_the_chart_when_it_moves() {
     use loom_render::step_fills::{Label, StepFills};
     use loom_runtime::page::{Page, Surface};

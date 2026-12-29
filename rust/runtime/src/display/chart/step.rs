@@ -454,7 +454,7 @@ impl ChartSource<'_> {
             .map_err(|_| Error::InvalidReference)?;
         }
         if plot.width <= 0. {
-            return Ok(None);
+            plot = self.plot_frame(bounds, selection.header);
         }
         let currency = self.option("currency")?.unwrap_or("");
         let rate = self
