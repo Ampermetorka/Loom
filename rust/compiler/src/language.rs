@@ -1,5 +1,7 @@
 use crate::Value;
 
+pub mod cursor;
+
 #[path = "../../tools/src/lsp/entries.rs"]
 pub mod entries;
 #[path = "../../tools/src/lsp/physics.rs"]

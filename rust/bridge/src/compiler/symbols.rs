@@ -1,5 +1,6 @@
 use super::documentation::Output;
 use crate::{LoomBridgeAnswer, bytes, find, keep};
+use loom_compiler::language::{cursor, entries};
 use loom_compiler::language::{
     entries::Parameter,
     physics,
@@ -111,6 +112,66 @@ pub(crate) fn query(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             let mut out = Output::default();
             if id == 0 {
                 match input {
+                    List([Text("prelude"), Text(source), Text(host), Text(docs)]) => {
+                        let units = Units::new(source);
+                        out.list(
+                            entries::prelude_locations(source, host, docs),
+                            |out, (entry, range)| {
+                                out.text(&entry.name);
+                                out.text(&entry.signature);
+                                out.list(&entry.parameters, Output::parameter);
+                                out.text(&entry.summary);
+                                out.text(&entry.detail);
+                                out.optional(entry.example.as_deref());
+                                out.optional(entry.insert.as_deref());
+                                out.range(&range);
+                                let snippet = units.text(range);
+                                let lines = loom_compiler::documentation::lines(&snippet)
+                                    .take(13)
+                                    .collect::<Vec<_>>();
+                                if lines.len() > 12 {
+                                    out.text(&format!("{}\n    …", lines[..12].join("\n")));
+                                } else {
+                                    out.text(&snippet);
+                                }
+                            },
+                        );
+                    }
+                    List([Text("cells"), Text(line)]) => {
+                        out.list(entries::cells(line), |out, s| out.text(&s))
+                    }
+                    List([Text("table"), Text(source)]) => {
+                        out.list(entries::table(source), |out, (name, body)| {
+                            out.text(&name);
+                            out.text(&body);
+                        })
+                    }
+                    List([Text(command), Text(source), Int(offset)]) => {
+                        let units = Units::new(source);
+                        let at = usize::try_from(*offset).ok()?.min(units.len());
+                        match *command {
+                            "context" => out.0.push(match cursor::context(&units, at) {
+                                cursor::Context::Code => 0,
+                                cursor::Context::Text(_) => 1,
+                                cursor::Context::Comment => 2,
+                            }),
+                            "string" => out.count(cursor::string_start(&units, at)),
+                            "receiver" => out.text(&cursor::receiver_call(&units, at)?),
+                            "call" | "outer" | "signature" => {
+                                let call = if *command == "signature" {
+                                    cursor::signature_call(&units, at)
+                                } else {
+                                    cursor::enclosing_call(&units, at, *command == "outer")
+                                }?;
+                                out.text(&call.callee);
+                                out.count(call.start);
+                                out.0.push(call.is_modifier.into());
+                                out.count(call.argument);
+                                out.optional(call.label.as_deref());
+                            }
+                            _ => return None,
+                        }
+                    }
                     List([Text("labels"), Text(call)]) => {
                         out.list(physics::labels(call).iter().copied(), Output::text)
                     }
