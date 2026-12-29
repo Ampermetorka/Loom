@@ -319,6 +319,7 @@ pub trait TextHost {
     fn symbols(&self) -> Option<crate::host::DrawsSymbol> {
         None
     }
+    fn set_text_styles(&mut self, _: Option<&crate::host::TextStyles>) {}
     fn field_prompt(&mut self, _item: TextItem<'_>, _width: f64, _: &Session<'_>, _: &[EvaluatedProperty]) -> Option<TextAnswer> {
         None
     }
