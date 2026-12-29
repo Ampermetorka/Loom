@@ -8,6 +8,8 @@ pub(crate) mod document;
 pub(crate) mod style;
 pub(crate) mod expression;
 pub(crate) mod spans;
+mod effects;
+pub use effects::effect_seen;
 mod frame;
 pub(crate) mod fonts;
 pub(crate) mod keyframes;
@@ -91,6 +93,12 @@ struct LivePage {
     page: Page<'static>,
     surface: Surface,
     shown: (f64, f64),
+}
+
+impl Drop for LivePage {
+    fn drop(&mut self) {
+        effects::close(&mut self.page);
+    }
 }
 
 #[repr(u32)]
@@ -3023,6 +3031,7 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
                 let mut events = inputs
                     .iter()
                     .copied()
+                    .filter(|&value| !effects::hears(&live.page, value))
                     .map(|value| event(value, &mut batches))
                     .collect::<Option<Vec<_>>>()?;
                 let scrolls = list(*scrolls)?
@@ -3090,8 +3099,7 @@ fn perform(
     if let Some(point) = live.page.typing().and_then(|typing| typing.drag.take_scroll(surface.now)) {
         interaction::select_to(live, point, surface);
     }
-    let snap = live
-        .page
+    live.page
         .step(events, scrolls, surface, &mut live.metrics)
         .map_err(|error| {
             if let Some(asker) = asker {
@@ -3099,6 +3107,8 @@ fn perform(
             }
         })
         .ok()?;
+    effects::sync(&mut live.page);
+    let snap = live.page.snapshot().ok()?;
     if live.metrics.missing {
         if let Some(asker) = asker {
             asker.refuse("a text or a picture was not measured".into());
