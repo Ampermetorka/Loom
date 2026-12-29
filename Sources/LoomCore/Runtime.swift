@@ -3249,42 +3249,6 @@ public final class LoomRuntime {
         return items.indices.first { i in i < rows.count && rows[i] == nil && rowKey(node, locals: rowLocals(fe, node: node, item: items[i], index: i), item: items[i]) == key }
     }
 
-    public func textExpr(of e: Element) -> Expr? { contentExpr(.text, of: e) }
-
-    public func spansExpr(of e: Element) -> Expr? { contentExpr(.spans, of: e) }
-
-    public func warmTextColors(of e: Element, in row: Element) -> [PropValue]? {
-        var current = e
-        var colors: [PropValue] = []
-        while current.locals.count == row.locals.count {
-            if let color = nodes[Int(current.node)].prop(.foreground) { colors.append(color) }
-            guard current !== row else { return colors }
-            guard let parent = current.parent else { return nil }
-            current = parent
-        }
-        return nil
-    }
-
-    public func warmTextConditions(of e: Element, in row: Element) -> [(condition: PropValue, expected: Bool)]? {
-        var current = e.parent
-        var conditions: [(condition: PropValue, expected: Bool)] = []
-        while let ancestor = current, ancestor !== row {
-            if ancestor.kind == .conditional {
-                guard ancestor.locals.count == row.locals.count,
-                      let condition = nodes[Int(ancestor.node)].prop(.condition) else { return nil }
-                conditions.append((condition, ancestor.key == .bool(true)))
-            }
-            current = ancestor.parent
-        }
-        guard current === row else { return nil }
-        return conditions
-    }
-
-    private func contentExpr(_ key: PropKey, of e: Element) -> Expr? {
-        guard e.kind == .text, let p = nodes[Int(e.node)].prop(key), case let .expr(x) = p else { return nil }
-        return exprs[Int(x)]
-    }
-
     private func eager(_ items: [Value], _ node: Node, holding rows: Int = 0) -> [Value] {
         guard trust < .app else { return items }
         let room = rows + max(0, maximumElements - liveElements) / (1 + node.children.count)
