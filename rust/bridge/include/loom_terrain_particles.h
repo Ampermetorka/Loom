@@ -449,6 +449,11 @@ LoomRigResult loom_rig_apply(uint64_t id, LoomRigFrame frame, const LoomRigPose 
                              LoomRigPose *_Nonnull output, size_t count);
 uint32_t loom_rig_globals(uint64_t id, void *_Nonnull output, size_t count);
 uint32_t loom_rig_chains(uint64_t id, LoomRigChain *_Nonnull output, size_t count);
+typedef struct {
+    float x, z, vx, vz;
+} LoomSwayState;
+LoomSwayState loom_sway_step(LoomSwayState state, float x, float z, float stiffness, float damping, float dt);
+LoomRigMatrix loom_sway_matrix(float x, float z);
 LoomRigQuaternion loom_rig_from_to(LoomRigVector from, LoomRigVector to);
 
 #endif

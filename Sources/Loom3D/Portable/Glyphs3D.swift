@@ -282,31 +282,16 @@ struct SwayState3D {
     var kicks: UInt32 = 0
     var active = false
 
-    static let maxTilt: Float = 1.2
-
     var matrix: M4 {
-        let angle = simd_length(tilt)
-        guard angle > 1e-5 else { return M3D.identity }
-        let axis = simd_normalize(F3(tilt.y, 0, -tilt.x))
-        var m = M4(simd_quatf(angle: angle, axis: axis))
-        let squash = min(0.2, angle * 0.15)
-        m.columns.0 *= 1 + squash * 0.5
-        m.columns.1 *= 1 - squash
-        m.columns.2 *= 1 + squash * 0.5
-        return m
+        let c = loom_sway_matrix(tilt.x, tilt.y).columns
+        return M4(columns: (c.0.vector, c.1.vector, c.2.vector, c.3.vector))
     }
 
     mutating func step(target: SIMD2<Float>, spec: SwaySpec3D, dt: Float) {
-        let steps = min(8, max(1, Int((dt * 120).rounded(.up))))
-        let h = dt / Float(steps)
-        let w = spec.stiffness
-        for _ in 0..<steps {
-            let a = (target - tilt) * (w * w) - velocity * (2 * spec.damping * w)
-            velocity += a * h
-            tilt += velocity * h
-        }
-        let angle = simd_length(tilt)
-        if angle > Self.maxTilt { tilt *= Self.maxTilt / angle }
+        let state = LoomSwayState(x: tilt.x, z: tilt.y, vx: velocity.x, vz: velocity.y)
+        let next = loom_sway_step(state, target.x, target.y, spec.stiffness, spec.damping, dt)
+        tilt = SIMD2(next.x, next.z)
+        velocity = SIMD2(next.vx, next.vz)
     }
 }
 

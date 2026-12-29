@@ -6284,6 +6284,25 @@ extern "C" fn loom_rig_chains(id: u64, output: *mut LoomRigChain, count: usize) 
     })
 }
 
+use loom_terrain_particles::rig_math::SwayState;
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_sway_step(
+    state: SwayState,
+    x: f32,
+    z: f32,
+    stiffness: f32,
+    damping: f32,
+    dt: f32,
+) -> SwayState {
+    guard(state, || state.step([x, z], stiffness, damping, dt))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_sway_matrix(x: f32, z: f32) -> LoomRigMatrix {
+    guard(LoomRigMatrix::default(), || SwayState::matrix(x, z).into())
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_rig_from_to(from: LoomRigVector, to: LoomRigVector) -> LoomRigQuaternion {
     guard(

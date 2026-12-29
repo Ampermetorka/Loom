@@ -52,8 +52,8 @@ typedef struct {
     bool glyphs;
     bool vignette;
     bool valid;
-} LoomSceneFrame;
-LoomSceneFrame loom_scene_frame(const uint32_t *_Nonnull words, size_t length,
+} LoomSceneFramePlan;
+LoomSceneFramePlan loom_scene_frame(const uint32_t *_Nonnull words, size_t length,
                                 LoomSceneDraw *_Nonnull draws, size_t count);
 
 typedef struct { float shift_x, shift_y, fov, ortho; } LoomSceneLens;
