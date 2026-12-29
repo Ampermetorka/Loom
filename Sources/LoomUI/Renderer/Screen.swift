@@ -86,13 +86,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private var raisedScrolls: ArraySlice<ObjectIdentifier> { hostedPage?.raisedScrolls.prefix(28) ?? [] }
 
+    private func pagePart(_ plane: RaisedPlane?) -> UInt32? {
+        if case let .scroll(scroll)? = plane { return raisedScrolls.firstIndex(of: scroll).map { UInt32($0 + 3) } }
+        return plane == nil ? 1 : 2
+    }
+
     private func drawRustPart(_ plane: RaisedPlane?, scale: Double, on canvas: Canvas) {
-        var part: UInt32 = plane == nil ? 1 : 2
-        if case let .scroll(scroll)? = plane {
-            guard let index = raisedScrolls.firstIndex(of: scroll) else { return }
-            part = UInt32(index + 3)
-        }
-        guard let handle = hostedPage?.handle, let time = rustPageTime?.shown else { return }
+        guard let part = pagePart(plane), let handle = hostedPage?.handle, let time = rustPageTime?.shown else { return }
         _ = place((handle, []), size, scale: scale, time: time, on: canvas, part: part)
     }
 
@@ -198,6 +198,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 child.rustPagePlace = result.children.isEmpty ? (result.handle, child.size, scale) : nil
                 children.append(contentsOf: result.children)
                 children.append(("\u{1f}\(handle):\(name)", result.handle, child.paintsBackground ? child.background.packed : 0))
+                for (slot, layer) in raised where layer.screen === child && layer.presented == nil && parent == nil {
+                    guard let part = child.pagePart(layer.plane), part != 2 || child.document.uses(.aboveNatives) else { continue }
+                    children.append(("\u{1e}\(result.handle):\(part):\(slot)", 0, 0))
+                }
             }
         }
         for layer in raised.values where layer.presented != nil {

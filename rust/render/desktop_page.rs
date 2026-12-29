@@ -1245,10 +1245,25 @@ impl DesktopPage {
             self.last = None;
             let hides = self.presenter.hides;
             let keys: Vec<_> = self.children.iter().map(|(name, _, _)| child_key(name, handle)).collect();
+            let mut split = [0_u32; 64];
+            let mut raised = Vec::new();
+            for name in self.empty.iter().filter_map(|key| key.strip_prefix('\u{1e}')) {
+                let (id, rest) = name.split_once(':').ok_or(Error::Index)?;
+                let (part, source) = rest.split_once(':').ok_or(Error::Index)?;
+                let id: u64 = id.parse().map_err(|_| Error::Index)?;
+                let part: usize = part.parse().map_err(|_| Error::Index)?;
+                let index = self.children.iter().position(|c| c.1 == id).ok_or(Error::Index)?;
+                if keys[index].0 != handle || !(2..32).contains(&part) || source.is_empty() {
+                    return Err(Error::Index);
+                }
+                split[index] |= 1 << part;
+                raised.push((source, index, part));
+            }
             if hides >> planes::BELOW & 1 == 0 || self.ready != Some(stamp.1) {
                 self.root.prepare(&snapshot, |name| {
                     self.empty.iter().any(|s| s == name)
                         || self.dust.contains_key(name) || keys.contains(&(handle, name))
+                        || raised.iter().any(|slot| slot.0 == name)
                 })?;
                 self.root.prepare_overlays(&snapshot)?;
                 self.ready = Some(stamp.1);
@@ -1267,7 +1282,10 @@ impl DesktopPage {
                 let (layer, slot) = entry?;
                 if self.root.attached.contains(&snapshot.layout.identity(layer.element).0) { continue; }
                 if let Some(index) = keys.iter().position(|key| *key == (handle, slot.source.as_ref())) {
-                    slots.push((layer.instance, index));
+                    slots.push((layer.instance, index, 0));
+                    active |= 1 << index;
+                } else if let Some(&(_, index, part)) = raised.iter().find(|s| s.0 == slot.source.as_ref()) {
+                    slots.push((layer.instance, index, part));
                     active |= 1 << index;
                 } else if let Some(layer_dust) = self.dust.get(slot.source.as_ref()) {
                     dust.push((layer.instance, layer_dust));
@@ -1295,12 +1313,16 @@ impl DesktopPage {
             }
             drop(keys);
             let mut shown = active;
-            borrow_children(&mut self.children, &self.empty, needed, 0, &[], &mut |pages| {
+            borrow_children(&mut self.children, &self.empty, &split, needed, 0, &[], &mut |pages| {
                 let mut hosts = Vec::with_capacity(slots.len());
+                let mut parts = Vec::new();
                 let mut stamps = Vec::with_capacity(slots.len());
-                for &(instance, index) in &slots {
+                for &(instance, index, part) in &slots {
                     let ordinal = (needed & ((1_u64 << index) - 1)).count_ones() as usize;
-                    let ChildFrame { frame, stamp, mask, .. } = pages[ordinal];
+                    let ChildFrame { frame, stamp, mask, runs, .. } = pages[ordinal];
+                    if split[index] != 0 && let Some(visible) = runs.part(Split { part, holds: split[index] }.hides()) {
+                        parts.push((instance, visible));
+                    }
                     shown |= mask;
                     hosts.push(HostedPage {
                         instance,
@@ -1316,6 +1338,7 @@ impl DesktopPage {
                         Prepared {
                             hosted: &hosts,
                             dust: &dust,
+                            hosted_parts: &parts,
                             grouped_media: self.root.exits.grouped(),
                             hosted_pictures: &self.root.slots,
                             hosted_samplings: &self.root.slot_samplings,
@@ -1551,6 +1574,7 @@ fn child_key(key: &str, root: u64) -> (u64, &str) {
 
 #[derive(Clone, Copy)]
 struct ChildFrame<'a> {
+    runs: &'a Runs,
     key: (u64, &'a str),
     frame: loom_render::runtime::RuntimeFrame<'a>,
     stamp: Revision,
@@ -1560,6 +1584,7 @@ struct ChildFrame<'a> {
 fn borrow_children(
     children: &mut [(String, u64, NativePage)],
     empty: &[String],
+    split: &[u32; 64],
     active: u64,
     index: usize,
     previous: &[ChildFrame<'_>],
@@ -1569,7 +1594,7 @@ fn borrow_children(
         return draw(previous);
     };
     if active & 1 == 0 {
-        return borrow_children(rest, empty, active >> 1, index + 1, previous, draw);
+        return borrow_children(rest, empty, split, active >> 1, index + 1, previous, draw);
     }
     let find = |source: &str| previous.iter().find(|c| c.key == (*handle, source));
     loom_bridge::with_painted_page(*handle, |snapshot| {
@@ -1613,8 +1638,12 @@ fn borrow_children(
         ).with_scene_generation(page.generation()).track_children(&mut page.revisions, &stamps)?;
         let mut frames = Vec::with_capacity(previous.len() + 1);
         frames.extend_from_slice(previous);
-        frames.push(ChildFrame { key: child_key(name, 0), frame: scene.frame(), stamp: scene.revision(), mask });
-        borrow_children(rest, empty, active >> 1, index + 1, &frames, draw)
+        let mut runs = Runs::default();
+        if split[index] != 0 {
+            runs.read(snapshot.session, snapshot.display.drawing(), snapshot.layout.raised_in_scrolls());
+        }
+        frames.push(ChildFrame { runs: &runs, key: child_key(name, 0), frame: scene.frame(), stamp: scene.revision(), mask });
+        borrow_children(rest, empty, split, active >> 1, index + 1, &frames, draw)
     })
     .ok_or(Error::Resource)?
 }

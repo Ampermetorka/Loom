@@ -1154,7 +1154,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         slots?.element(of: view) ?? (view as? LoomLayerView)?.hosted.hostedMount?.element ?? released.values.first { $0.view === view }?.element
     }
 
-    private func pageSlot(_ element: Element) -> Element? {
+    func pageSlot(_ element: Element) -> Element? {
         var path: [ObjectIdentifier: [Value]] = [:]
         guard !pageSlots.mounts.isEmpty, let way = runtime.pagePath(to: element, &path), var reply = presentedPage?.observe([.string("rowHandles"), .list([.list(way)])]), let id = reply.integer(8) else { return nil }
         return pageSlots.mounts[id]?.element
