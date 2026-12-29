@@ -6470,6 +6470,15 @@ final class DesktopStageTests: LayerWindowTestCase {
         return (field, presentation)
     }
 
+    func testLettersTypedInTheWindowAreTheQueryOfTheFocusedSearchField() throws {
+        let (field, _) = try shownSearchField()
+        field.focus()
+        settle()
+        for letter in ["l", "a", "b"] { typeText(0, session: 0, text: letter) }
+        settle()
+        XCTAssertEqual(field.query, "lab")
+    }
+
     func testTheCommandKeysOfASearchFieldReachItsApp() throws {
         let (field, _) = try shownSearchField()
         func press(_ name: String, _ modifiers: UInt32 = 0) throws {
