@@ -1723,7 +1723,10 @@ fn listen(window: &mut Window) {
             wheel_press::released(e.button);
         }
         if phase.bubble() && (!cx.has_active_drag() || carries_text) {
-            if frame::release(e.position, window, cx) || e.button == MouseButton::Left && carry::released(e.position, window, cx) {
+            if e.button == MouseButton::Left
+                && (frame::release(e.position, window, cx)
+                    || carry::released(e.position, window, cx))
+            {
                 return;
             }
             let clicks = e.click_count as u32;
