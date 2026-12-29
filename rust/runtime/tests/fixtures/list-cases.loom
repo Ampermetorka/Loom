@@ -1,10 +1,38 @@
-state names = ["Ada", "ADA", "Élan"]
+state names = ["Ada", "ADA", "élan"]
+state capitals = ["É"]
 state rows = [["lower": "ada"], ["lower": "Ada"]]
+state none = []
+state found = 0
 
 VStack {
     Text(str(count(filterEq(names, "lower", "ada"))))
     Text(join(filterEq(names, "upper", "ÉLAN"), " "))
+    Text(str(count(filterEq(names, "upper", "élan"))))
+    Text(str(count(filterEq(names, "upper", 0))))
     Text(str(count(filterEq(rows, "lower", "ada"))))
     Text(str(sum(names, "upper")))
+    Text(str(sum(capitals, "lower")))
+    Text(str(sum(none, "lower")))
     Text(str(sum(names, "count")))
+}
+
+on find(size) {
+    let name = padStart("", size, "a")
+    let some = [name, name, name, name]
+    let many = some + some + some + some
+    found = count(filterEq(many + many + many + many, "upper", upper(name)))
+}
+
+on add(size) {
+    let name = padStart("", size, "a")
+    let some = [name, name, name, name]
+    let many = some + some + some + some
+    found = count(sum(many + many + many + many, "upper"))
+}
+
+on order(size) {
+    let name = padStart("", size, "a")
+    let some = [name, name, name, name]
+    let many = some + some + some + some
+    found = count(sort(many + many + many + many, "upper"))
 }

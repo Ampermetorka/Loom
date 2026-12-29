@@ -46,7 +46,7 @@ fn weigh(v: Values<'_>, op: u8, args: &[Value]) -> Result<usize> {
             _ => 0,
         })
     };
-    Ok(match op {
+    let work = match op {
         65..=67 => 256,
         6..=10 | 16 | 17 | 25..=27 => 0,
         0 => {
@@ -94,7 +94,20 @@ fn weigh(v: Values<'_>, op: u8, args: &[Value]) -> Result<usize> {
             }
             sum
         }
-    })
+    };
+    let (18 | 19 | 22, [List(range), String(field), ..]) = (op, args) else {
+        return Ok(work);
+    };
+    if collection::case(v.string(*field)?).is_none() {
+        return Ok(work);
+    }
+    let mut texts = 0;
+    for &item in v.list(*range)? {
+        if matches!(item, String(_)) {
+            texts += size(item)?;
+        }
+    }
+    Ok(work + texts)
 }
 
 #[inline]
@@ -333,6 +346,7 @@ pub(crate) fn call(
             } else {
                 None
             };
+            let case = field.as_deref().and_then(collection::case);
             let count = match a {
                 List(range) => range.count as usize,
                 Record(id) if field.is_some() => v.record(id)?.0.len(),
@@ -355,15 +369,12 @@ pub(crate) fn call(
                 let term = match a {
                     List(range) => {
                         let item = v.list(range)?[i];
-                        match &field {
-                            Some(key) => match collection::cased(v, item, key)? {
-                                Some(text) => {
-                                    let text = text.into_owned();
-                                    arena.string(text)?
-                                }
-                                None => v.lookup(item, key)?,
-                            },
-                            None => item,
+                        match (&field, case, item) {
+                            (_, Some(op), String(_)) => {
+                                text::call(constants, arena, op, &[item])?
+                            }
+                            (Some(key), ..) => v.lookup(item, key)?,
+                            _ => item,
                         }
                     }
                     Record(id) => {
