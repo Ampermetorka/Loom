@@ -80,10 +80,10 @@ impl TextHost for Fixed {
 }
 
 #[derive(Debug, PartialEq)]
-struct Headers {
-    sections: Vec<usize>,
-    sticky: Vec<usize>,
-    fixed: bool,
+pub(super) struct Headers {
+    pub(super) sections: Vec<usize>,
+    pub(super) sticky: Vec<usize>,
+    pub(super) fixed: bool,
 }
 
 fn counts(bytes: &[u8]) -> Vec<usize> {
@@ -92,7 +92,7 @@ fn counts(bytes: &[u8]) -> Vec<usize> {
     bytes[4..].chunks_exact(4).map(|v| u32::from_le_bytes(v.try_into().unwrap()) as usize).collect()
 }
 
-struct Screen(Box<LivePage>);
+pub(super) struct Screen(pub(super) Box<LivePage>);
 
 impl Screen {
     fn open(document: &[u8], items: &[Cell], extra: &[(SlotId, Input<'_>)]) -> Self {
@@ -100,6 +100,12 @@ impl Screen {
         let values: Vec<_> = fields.iter().map(|v| Input::Record(v)).collect();
         let mut slots = vec![(ITEMS, Input::List(&values))];
         slots.extend_from_slice(extra);
+        let mut screen = Self::host(document, Trust::App, &slots);
+        screen.layout();
+        screen
+    }
+
+    pub(super) fn host(document: &[u8], trust: Trust, slots: &[(SlotId, Input<'_>)]) -> Self {
         let surface = Surface {
             viewport: Size { width: 320., height: 480. },
             grid: Grid { factor: 1., backing: 2. },
@@ -107,8 +113,8 @@ impl Screen {
         };
         let page = Page::prepare_hosted(
             document,
-            Trust::App,
-            &slots,
+            trust,
+            slots,
             None,
             &[],
             Default::default(),
@@ -124,12 +130,10 @@ impl Screen {
         )
         .unwrap();
         let library = Library::new(Replies::read(&[]).unwrap(), false).unwrap();
-        let mut screen = Self(LivePage::boxed(page, surface, Measurements::default(), library.into()));
-        screen.layout();
-        screen
+        Self(LivePage::boxed(page, surface, Measurements::default(), library.into()))
     }
 
-    fn layout(&mut self) {
+    pub(super) fn layout(&mut self) {
         let options = HostPlacement {
             heights: vec![],
             curve: None,
@@ -150,16 +154,17 @@ impl Screen {
         assert_eq!(view.layout.layout.tree.rows(rows).headers, facts.sections);
     }
 
-    fn list(&self) -> InstanceId {
+    pub(super) fn list(&self) -> InstanceId {
         let session = self.0.page.session();
         session.instances().iter().find(|i| session.lazy_rows(i.identity).is_some()).unwrap().identity
     }
 
+    pub(super) fn ask(&mut self, query: &[Input<'_>]) -> Vec<u8> {
+        queries::answer(0, &mut self.0, query, &mut Reason::Invalid).unwrap()
+    }
+
     fn headers(&mut self, list: InstanceId) -> Headers {
-        let mut read = |key| {
-            queries::answer(0, &mut self.0, &[Input::Text(key), Input::Int(list.0 as i64)], &mut Reason::Invalid)
-                .unwrap()
-        };
+        let mut read = |key| self.ask(&[Input::Text(key), Input::Int(list.0 as i64)]);
         let rows = read("stickyRows");
         let fixed = rows[0] != 0;
         let sticky = counts(&rows[1..]);
@@ -169,11 +174,11 @@ impl Screen {
         Headers { sections, sticky, fixed }
     }
 
-    fn current(&mut self) -> Headers {
+    pub(super) fn current(&mut self) -> Headers {
         self.headers(self.list())
     }
 
-    fn work(&self) -> u64 {
+    pub(super) fn work(&self) -> u64 {
         self.0.page.session().evaluations()
     }
 
@@ -182,7 +187,7 @@ impl Screen {
         self.layout();
     }
 
-    fn set(&mut self, slot: SlotId, value: Input<'_>) {
+    pub(super) fn set(&mut self, slot: SlotId, value: Input<'_>) {
         self.0.page.with_session(|s| s.step(&[Event::Set(slot, value)])).unwrap();
     }
 

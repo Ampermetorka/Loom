@@ -24,6 +24,8 @@ mod state_tests;
 mod document_tests;
 #[cfg(test)]
 mod sticky_neighbour;
+#[cfg(test)]
+mod list_change_tests;
 pub(crate) mod host;
 mod input;
 pub(crate) mod interaction;
@@ -4136,3 +4138,5 @@ mod press_tests;
 mod focus_tests;
 #[cfg(test)]
 mod form_tests;
+#[cfg(test)]
+mod scroll_tests;
