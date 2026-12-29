@@ -2358,6 +2358,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             let target = lentRows[id]?.row ?? hit
             input += [.bool(view.usesWindowPointerForPressTarget?(target) == true), .bool(view.requiresTopmostPressTarget?(target) == true)]
         }
+        if kind == 0 {
+            input.append(.list(drawn.compactMap { key, item in
+                guard let layer = item.layer as? LoomLayer, let shape = layer.hosted as? LoomHostedHitShape, isShown(layer),
+                      !shape.takesPointer(at: layer.convert(p, from: view.layer)) else { return nil }
+                return .int(Int(truncatingIfNeeded: key >> 8))
+            }))
+        }
         guard let result = session.pointer(input, window: point, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
         if result.flags & 128 != 0 { view.layerScrollMotion.trackPageThumb(at: p, phase: kind) }

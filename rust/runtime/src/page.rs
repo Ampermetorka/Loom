@@ -214,6 +214,7 @@ struct Interaction {
     edit_menus: EditMenus,
     text_action_hover: crate::controls::text_actions::TextActionHover,
     revision: Option<u64>,
+    missed: Vec<InstanceId>,
     rich_text: Option<(u64, u32, bool)>,
     resting: crate::controls::tooltip::RestingPointer,
     typing: Option<crate::controls::typing::Typing>,
@@ -2475,6 +2476,12 @@ impl<'doc> Page<'doc> {
         self.layout.measure_root(&self.session, host, proposal)
     }
 
+    pub fn miss_layers(&mut self, layers: Vec<InstanceId>) {
+        let state = self.interaction.get_or_insert_with(Box::default);
+        state.view.restore_missed();
+        state.missed = layers;
+    }
+
     pub fn check_press_target(&mut self, window: bool, topmost: bool) {
         if let Some(state) = &mut self.interaction {
             state.controls.check_press_target(window, topmost);
@@ -3958,6 +3965,7 @@ impl<'doc> Page<'doc> {
             interaction.revision = Some(self.revision);
         }
         interaction.view.project_motion(&self.layout);
+        interaction.view.miss(&interaction.missed, &self.layout);
         Ok(())
     }
 

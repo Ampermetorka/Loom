@@ -4855,3 +4855,78 @@ fn host_capture_protection_persists_until_released_or_removed() {
 
 mod recycle;
 mod local_reads;
+
+#[test]
+fn a_press_that_a_hosted_layer_misses_goes_to_the_view_below() {
+    for (rows, modifiers) in [
+        ("", ""), ("", r#".id("card").pointerTransform(reference: "card", parallaxX: 4, parallaxY: 4, returnSpring: 0.2)"#),
+        ("VStack {\nfor n in [0, 1] key n { Rect().frame(width: 10, height: 10) }.onMove {}\n}", ""),
+    ] {
+        let source = format!(r#"
+            state below = ""
+            state above = ""
+            ZStack(alignment: .topLeading) {{
+                {rows}
+                Rect().frame(width: 100, height: 80).tapOnPress().onTap {{ below = below + "t" }}.id("target")
+                Rect().frame(width: 100, height: 80).takesFocus(false)
+                    .onPress {{ above = above + "p" }}.onDrag {{ if !ended {{ above = above + "d" }} }}.dragThreshold(0)
+                    .onTap {{ above = above + "t" }}.id("plane")
+            }}{modifiers}
+        "#);
+        let page = PointerPage::open(&source);
+        let handle = crate::find::<super::PageHandle>(page.0).unwrap();
+        let named = |name| {
+            let mut guard = handle.lock().unwrap();
+            let page = &mut guard.as_mut().unwrap().page;
+            let at = page.named_instance(name).unwrap();
+            page.snapshot().unwrap().session.instances()[at as usize].identity.0
+        };
+        let state = || {
+            let guard = handle.lock().unwrap();
+            let session = guard.as_ref().unwrap().page.snapshot().unwrap().session;
+            [0, 1].map(|slot| session.values().text(session.state()[slot]).unwrap())
+        };
+        let (target, plane) = (named("target"), named("plane"));
+        let [x, y] = page.center();
+        let click = |missed: &[Vec<u8>]| {
+            let down = page.send(0, [x, y], &[int(1), list(missed)]);
+            page.send(6, [x + 1., y], &[int(3)]);
+            page.send(1, [x + 1., y], &[vec![0], vec![1]]);
+            down
+        };
+        let down = click(&[int(plane as usize)]);
+        assert_eq!(state(), ["t", ""], "{source}");
+        assert_eq!(down[4..12], target.to_le_bytes(), "{source}");
+        let routes = |layers| {
+            let mut guard = handle.lock().unwrap();
+            let page = &mut guard.as_mut().unwrap().page;
+            page.miss_layers(layers);
+            let at = loom_runtime::controls::Point { x, y };
+            let route = page.pointer_route_with_platform(at, true, false, false, |_, _| false).unwrap();
+            let declines = page.declines_focus_at(at).unwrap();
+            page.miss_layers(Vec::new());
+            (route == loom_runtime::controls::page::PointerRoute::Drag, declines)
+        };
+        use loom_runtime::identity::InstanceId;
+        assert_eq!(routes(vec![InstanceId(plane)]), (false, false), "{source}");
+        assert_eq!(routes(Vec::new()), (true, true), "{source}");
+
+        click(&[]);
+        assert_eq!(state(), ["t", "pdp"], "{source}");
+
+        for ids in [&[int(plane as usize)][..], &[]] {
+            let (x, y) = (num(x), num(y));
+            let surface = list(&[100, 80, 4, 1, 1, 0, 0, 0].map(int));
+            for row in [
+                &[int(0), x.clone(), y.clone(), int(1), list(&[vec![1], list(ids)])][..],
+                &[int(1), x.clone(), y.clone(), vec![0], vec![1]],
+            ] {
+                let packet = list(&[surface.clone(), list(&[]), list(&[x.clone(), y.clone(), int(0)]), list(&[list(row)])]);
+                let answer = super::interaction::dispatch(page.0, Some(&[b"LPI1".to_vec(), packet].concat()));
+                assert_eq!(answer.state, crate::DONE, "{source}");
+                assert!(crate::free(answer.id));
+            }
+        }
+        assert_eq!(state(), ["tt", "pdpppt"], "{source}");
+    }
+}

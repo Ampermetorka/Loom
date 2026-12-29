@@ -468,6 +468,13 @@ pub(super) fn second_click(page: &loom_runtime::page::Page<'_>, row: &[Input<'_>
     }
 }
 
+pub(super) fn missed_layers(ids: &[Input<'_>]) -> Option<Vec<loom_runtime::identity::InstanceId>> {
+    ids.iter().map(|&id| match id {
+        Input::Int(id) => Some(loom_runtime::identity::InstanceId(id as u64)),
+        _ => None,
+    }).collect()
+}
+
 pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
     Some(match list(v)? {
         &[Input::Int(0), x, y, clicks] | &[Input::Int(0), x, y, clicks, Input::Bool(_)] => Control::ClickPress {
@@ -658,12 +665,8 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             if let [Input::List(row @ [Input::Int(0), .., Input::List([Input::Bool(keep), Input::List(ids), policy @ ..])])] = rows {
                 topmost = match policy { [] => false, [Input::Bool(enabled)] => *enabled, _ => return None };
                 press = Some(Input::List(row.split_last()?.1));
-                for &id in *ids {
-                    let Input::Int(id) = id else { return None };
-                    missed.push(id as u64);
-                }
-                missed.sort_unstable();
-                events.push(TimedInput { time: surface.now, event: Control::HostPress { missed: &missed, keeps_focus: *keep } });
+                missed = missed_layers(ids)?;
+                events.push(TimedInput { time: surface.now, event: Control::HostPress { keeps_focus: *keep } });
             }
             for &row in rows {
                 let row = press.unwrap_or(row);
@@ -730,6 +733,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             if events.iter().any(|input| matches!(input.event, Control::Traverse { .. })) {
                 live.page.set_typing_system(SYSTEM);
             }
+            live.page.miss_layers(missed);
             let mut moved = None;
             for input in &events {
                 if let Some(edit) = follow_press(live, &input.event, surface, modifiers) {
@@ -789,6 +793,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 retry = true;
             };
             live.page.keep_measured_changes(false);
+            live.page.miss_layers(Vec::new());
             if topmost {
                 live.page.check_press_target(false, true);
             }

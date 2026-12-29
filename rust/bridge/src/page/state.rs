@@ -301,7 +301,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 }
                 [Input::Text(command @ ("pointer" | "pointerWithRipples" | "pointerDown")), event, wx, wy, mods, now, Input::Bool(buttons), threshold, age, ref external @ ..] if matches!(external, [] | [Input::Bool(_)]) => {
                     use loom_runtime::controls::{Point, actions::Tap, batch::{Change, Input as Control, TimedInput}, page::PointerRoute};
-                    let parts = list(event)?;
+                    let (parts, missed) = match list(event)? {
+                        [parts @ .., Input::List(ids)] if matches!(parts, [Input::Int(0), ..]) => (parts, super::interaction::missed_layers(ids)?),
+                        parts => (parts, Vec::new()),
+                    };
                     let mut policy = None;
                     let mut fired = false;
                     let mut event = match *parts {
@@ -313,8 +316,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             fired = true;
                             Control::CheckHold { point: Point { x: number(x)?, y: number(y)? }, window_hit: shown, shown }
                         }
-                        _ => super::interaction::control(event)?,
+                        _ => super::interaction::control(Input::List(parts))?,
                     };
+                    live.page.miss_layers(missed);
                     if live.page.checks_window() {
                         match &mut event {
                             Control::Release { point, window_local, cancelled: false } => *window_local = live.page.window_press_local(*point).ok()?,
@@ -338,7 +342,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         Some(p) => live.pointer_target(p, matches!(event, Control::ClickPress { .. }), command == "pointer")?,
                         None => (PointerRoute::Page, None),
                     };
-                    if route == PointerRoute::Platform && point.is_some() { return None; }
+                    if route == PointerRoute::Platform && point.is_some() {
+                        live.page.miss_layers(Vec::new());
+                        return None;
+                    }
                     let glass = if let Control::ClickPress { point, .. } = event {
                         let (glass, opening) = live.page.press_targets(point).ok()?;
                         if command == "pointerDown" {
@@ -411,6 +418,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. } | Change::LeaveDragged(_))),
                         _ => false,
                     };
+                    live.page.miss_layers(Vec::new());
                     if let Some((window, topmost)) = policy {
                         live.page.check_press_target(window, topmost);
                     }

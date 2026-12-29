@@ -155,6 +155,7 @@ pub struct ControlPage {
     host_pins: std::collections::HashMap<crate::identity::InstanceId, PinPosition>,
     host_pin_edges: Vec<(crate::identity::InstanceId, u32, u32)>,
     projected: Vec<(usize, Frame, Option<u32>)>,
+    missed: Vec<usize>,
     nodes: Vec<HitNode>,
     poses: Vec<ProjectivePose>,
     content_poses: Vec<super::hit::Affine>,
@@ -1248,6 +1249,25 @@ impl ControlPage {
         }
     }
 
+    pub(crate) fn miss(&mut self, layers: &[crate::identity::InstanceId], page: &PageLayout) {
+        self.restore_missed();
+        for &id in layers {
+            if let Some(index) = page.live(id).map(|e| page.instance_of(e) as usize)
+                && let Some(node) = self.nodes.get_mut(index)
+                && !node.hidden
+            {
+                node.hidden = true;
+                self.missed.push(index);
+            }
+        }
+    }
+
+    pub(crate) fn restore_missed(&mut self) {
+        for index in self.missed.drain(..) {
+            self.nodes[index].hidden = false;
+        }
+    }
+
     pub(crate) fn project_motion(&mut self, page: &PageLayout) {
         self.restore_projected();
         for &e in &page.movers.projected_elements {
@@ -1292,6 +1312,7 @@ impl ControlPage {
         self.scale = page.layout.scale;
         let physics = scene.filter(|s| s.physics_worlds().is_some());
         self.restore_projected();
+        self.restore_missed();
         page.follow_page();
         self.unpin();
         if physics.is_none() && (self.keeps(session, page) || self.is_untouched(session, page))
