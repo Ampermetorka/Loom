@@ -742,3 +742,25 @@ VStack {
     assert!(probe().is_empty());
     assert!(crate::free(page));
 }
+
+#[test]
+fn a_sound_is_heard_where_the_camera_shows_its_body() {
+    for zoom in [1., 2.] {
+        let id = super::motion_tests::test_page(&format!(r#"
+VStack {{ Physics(bounds: false, camera: .fixed(at: [600, 50], zoom: {zoom})) {{
+    Rectangle().frame(width: 10, height: 10).offset(x: 595, y: 45).body(.static).id("bell")
+    Rectangle().frame(width: 10, height: 10).offset(x: 615, y: 65).id("lamp")
+}}.frame(width: 200, height: 100).id("room") }}
+"#));
+        crate::with_page_snapshot(id, |s| {
+            let (_, Position::Flat(origin)) = target(&s, "room").unwrap() else { panic!() };
+            for (source, offset) in [("bell", 0.), ("lamp", 20. * zoom)] {
+                let (_, Position::Flat(point)) = target(&s, source).unwrap() else { panic!() };
+                for i in 0..2 {
+                    assert!((point[i] - origin[i] - offset).abs() <= 0.6, "{source} {zoom} {point:?} {origin:?}");
+                }
+            }
+        }).unwrap();
+        assert!(crate::free(id));
+    }
+}

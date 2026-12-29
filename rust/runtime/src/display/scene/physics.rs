@@ -304,36 +304,12 @@ impl super::Scene {
     pub fn body_displacement(&self, id: InstanceId) -> Option<[f64; 2]> {
         let sims = self.simulations.lock().ok()?;
         sims.worlds.values().find_map(|sim| {
-            let member = sim.members.get(&id)?;
+            let Some(member) = sim.members.get(&id) else {
+                return sim.softs.iter().find(|body| body.id == id).map(|body| body.shift);
+            };
             let delta = sim.world.position(member.id) * sim.config.scale - member.start;
             (delta.x.is_finite() && delta.y.is_finite()).then_some([delta.x.into(), delta.y.into()])
         })
-    }
-
-    pub fn sound_point(&self, snapshot: &crate::page::Snapshot<'_, '_>, index: usize, center: [f64; 2]) -> Option<[f64; 2]> {
-        let sims = self.simulations.lock().ok()?;
-        if sims.worlds.is_empty() { return None; }
-        let instances = snapshot.session.instances();
-        let item = instances.get(index)?;
-        let mut parent = item.parent;
-        while let Some(at) = parent {
-            let ancestor = instances.get(at as usize)?;
-            if let Some(sim) = sims.worlds.get(&ancestor.identity) {
-                let [x, y] = snapshot.layout.element_origin(snapshot.layout.element(at as usize)?);
-                let [px, py] = if let Some(member) = sim.members.get(&item.identity) {
-                    let p = sim.world.position(member.id) * sim.config.scale;
-                    [f64::from(p.x), f64::from(p.y)]
-                } else if let Some(soft) = sim.softs.iter().find(|body| body.id == item.identity) {
-                    [center[0] - x + soft.shift[0], center[1] - y + soft.shift[1]]
-                } else {
-                    [center[0] - x, center[1] - y]
-                };
-                let [dx, dy, zoom] = sim.camera.unwrap_or([0., 0., 1.]);
-                return Some([x + dx + zoom * px, y + dy + zoom * py]);
-            }
-            parent = ancestor.parent;
-        }
-        None
     }
 
     pub fn take_physics_tick(&self) -> Option<f64> {
