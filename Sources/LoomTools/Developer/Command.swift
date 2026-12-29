@@ -151,14 +151,14 @@ public struct LoomDeveloperCommand {
             let report = try tools.budget(screen(positionals[0]), scenario: scenario)
             return result(LoomPortableCommandLine.jsonString(report), report, ok: report["passed"] as? Bool == true)
         case "bench":
-            guard !positionals.isEmpty, let runs = Int(values["--runs"] ?? "5"), runs > 0 else { throw LoomToolError("bench takes screens or folders and a positive --runs") }
-            let screens = try positionals.flatMap { name -> [(file: URL, scenario: String?)] in
-                let parts = name.split(separator: "@", maxSplits: 1).map(String.init)
-                let file = try screen(parts[0])
-                let folder = try file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
-                return folder ? LoomDeveloperTools.benchScreens(in: file).map { ($0, nil) } : [(file, parts.count > 1 ? parts[1] : nil)]
-            }
-            let report = try tools.bench(screens, fixture: values["--fixture"].map(local), runs: runs, snapshots: values["--snapshots"].map(local))
+            struct Screen: Decodable { let file: String, scenario: String? }
+            struct Plan: Decodable { let runs: Int, screens: [Screen] }
+            var request: [String: Any] = ["targets": positionals, "directory": currentDirectory.path]
+            request["root"] = env.root?.path
+            request["runs"] = values["--runs"]
+            let plan = try JSONDecoder().decode(Plan.self, from: LoomToolRequest.run("benchTargets", request))
+            let screens = plan.screens.map { (file: URL(fileURLWithPath: $0.file), scenario: $0.scenario) }
+            let report = try tools.bench(screens, fixture: values["--fixture"].map(local), runs: plan.runs, snapshots: values["--snapshots"].map(local))
             if let output = values["--output"] {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

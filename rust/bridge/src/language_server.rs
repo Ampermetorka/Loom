@@ -89,6 +89,24 @@ mod contract_rules;
 use loom_tools::runner::contract_rules;
 mod contracts;
 
+#[cfg(not(feature = "language-server"))]
+#[allow(dead_code)]
+#[path = "../../tools/src/check/discovery.rs"]
+mod discovery;
+#[cfg(feature = "language-server")]
+use loom_tools::check::discovery;
+
+fn paths(files: Vec<std::path::PathBuf>) -> String {
+    use loom_compiler::Value;
+    let values = files
+        .into_iter()
+        .map(|p| Value::string(&p.to_string_lossy()))
+        .collect();
+    let mut text = String::new();
+    loom_compiler::json::write_value(&Value::list(values), &mut text);
+    text
+}
+
 pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
     crate::bytes(|| {
         let result = if kind == 2 {
@@ -104,6 +122,10 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                     .spawn_scoped(scope, move || {
                         use loom_compiler::language::Fields;
                         let request = loom_compiler::json::read(input, 2_000_032, 52, true)?;
+                        if request.string("operation") == Some("testFiles") {
+                            let path = std::path::Path::new(request.string("path")?);
+                            return Some(discovery::test_files(path, path).map(paths));
+                        }
                         if request.string("operation") == Some("budget") {
                             return Some(budgets::call(&request));
                         }
@@ -202,6 +224,62 @@ mod hosted {
     pub(super) fn call(request: &Value) -> Result<String, String> {
         let directory = || field(request, "directory").map(Path::new);
         match field(request, "operation")? {
+            "checkFiles" => {
+                let folder = directory()?;
+                if let Some(root) = request.string("repository") {
+                    let mut files = Vec::new();
+                    for screen in loom_tools::files::screens(Path::new(root), true).into_values() {
+                        files.extend(super::discovery::input_files(&screen)?);
+                    }
+                    if files.is_empty() {
+                        return Err(format!("no Loom screens in {root}"));
+                    }
+                    files.sort_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
+                    return Ok(super::paths(files));
+                }
+                if !folder.exists() {
+                    return Err(format!("no Loom sources in {}", folder.display()));
+                }
+                super::discovery::input_files(folder).map(super::paths)
+            }
+            "benchTargets" => {
+                let folder = directory()?;
+                let root = request.string("root").map(Path::new);
+                let words = words(request, "targets")?;
+                let arguments = words.iter().map(String::as_str).collect::<Vec<_>>();
+                let mut screens = None;
+                let (runs, targets) = loom_tools::runner::bench::targets(
+                    &arguments,
+                    request.string("runs"),
+                    |name| {
+                        let path = folder.join(name);
+                        if path.exists() {
+                            return Some(path);
+                        }
+                        let root = root?;
+                        screens
+                            .get_or_insert_with(|| loom_tools::files::screens(root, true))
+                            .get(name)
+                            .cloned()
+                    },
+                )?;
+                let targets = targets
+                    .into_iter()
+                    .map(|(path, scenario)| {
+                        object([
+                            ("file", Value::string(&path.to_string_lossy())),
+                            (
+                                "scenario",
+                                scenario.map(Value::string).unwrap_or(Value::Null),
+                            ),
+                        ])
+                    })
+                    .collect();
+                Ok(encode(&object([
+                    ("runs", Value::Int(runs)),
+                    ("screens", Value::list(targets)),
+                ])))
+            }
             "arguments" => {
                 use loom_tools::arguments::Arguments;
                 let args = words(request, "arguments")?;
