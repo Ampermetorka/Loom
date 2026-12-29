@@ -4148,6 +4148,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func scrollByUser(_ e: Element, by dy: CGFloat) {
+        if layerScroll?.glide.element === e { layerScroll?.stopGlide(touching: true, reason: "user") }
         rustPage?.cancelRevealFlash()
         cancelPendingMinimalReveal()
         releaseHeldPositionForNavigation(e)
