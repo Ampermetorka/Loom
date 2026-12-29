@@ -4,6 +4,7 @@ use std::{
     env, fs,
     path::PathBuf,
     process::{self, Command},
+    sync::atomic::{AtomicUsize, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -11,8 +12,10 @@ struct Fixture(PathBuf);
 
 impl Fixture {
     fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
         let path = env::temp_dir().join(format!(
-            "loom-cli-measured-{}-{}",
+            "loom-cli-measured-{}-{}-{}",
+            NEXT.fetch_add(1, Ordering::Relaxed),
             process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
