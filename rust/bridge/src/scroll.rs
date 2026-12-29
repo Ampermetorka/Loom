@@ -241,6 +241,9 @@ pub fn samples(id: u64, start: f64, limit: f64) -> LoomBridgeAnswer {
     )
 }
 
+#[cfg(test)]
+mod glide_tests;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ScrollBar {
