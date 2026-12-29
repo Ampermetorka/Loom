@@ -610,12 +610,12 @@ enum LoomParticleColors {
     }
 
     static func start(_ frames: [LoomParticleColorKeyframe], on cells: [CAEmitterCell]) {
-        guard let first = frames.first else { return }
-        for c in cells { reset(c, to: first) }
+        guard !frames.isEmpty else { return }
+        for c in cells { reset(c, to: [1, 1, 1, 1]) }
     }
 
-    private static func reset(_ c: CAEmitterCell, to frame: LoomParticleColorKeyframe) {
-        c.color = CGColor(colorSpace: LoomRasterSpace.sRGB, components: [frame.red, frame.green, frame.blue, frame.alpha].map { CGFloat($0) })
+    private static func reset(_ c: CAEmitterCell, to color: [Double]) {
+        c.color = CGColor(colorSpace: LoomRasterSpace.sRGB, components: color.map { CGFloat($0) })
         (c.redRange, c.greenRange, c.blueRange, c.alphaRange) = (0, 0, 0, 0)
         (c.redSpeed, c.greenSpeed, c.blueSpeed, c.alphaSpeed) = (0, 0, 0, 0)
     }
@@ -623,7 +623,7 @@ enum LoomParticleColors {
     static func approximate(_ frames: [LoomParticleColorKeyframe], on cells: [CAEmitterCell]) {
         for c in cells {
             guard let fade = LoomParticles.fade(frames, lifetime: Double(c.lifetime)) else { return }
-            reset(c, to: fade.start)
+            reset(c, to: [fade.start.red, fade.start.green, fade.start.blue, fade.start.alpha])
             guard let speed = fade.speed else { continue }
             (c.redSpeed, c.greenSpeed, c.blueSpeed, c.alphaSpeed) = (Float(speed.red), Float(speed.green), Float(speed.blue), Float(speed.alpha))
         }

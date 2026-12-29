@@ -32,7 +32,7 @@ final class ParticleColorOverLifeTests: XCTestCase {
             XCTAssertEqual(rgb.locations, [0, 0.3, 1])
         }
         for cell in fx.emitterCells ?? [] {
-            XCTAssertEqual(cell.color?.alpha, 0)
+            XCTAssertEqual(cell.color?.alpha, 1, "the keyframes multiply the cell's colour")
             XCTAssertEqual(cell.alphaSpeed, 0)
             XCTAssertEqual(cell.alphaRange, 0)
             XCTAssertEqual(cell.redRange, 0)
@@ -131,6 +131,27 @@ final class ParticleColorOverLifeTests: XCTestCase {
         host.updateNow()
         XCTAssertNil(fx.animation(forKey: LoomPipelineHost.burstKey))
         XCTAssertEqual(fx.birthRate, 0)
+    }
+
+    func testParticlesThatStartClearShowTheirColour() throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0, space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(.white)
+        context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        let cell = CAEmitterCell(), emitter = CAEmitterLayer(), root = CALayer()
+        (cell.contents, cell.birthRate, cell.lifetime) = (context.makeImage(), 20, 1.5)
+        root.frame = CGRect(x: 0, y: 0, width: 32, height: 32)
+        emitter.frame = root.bounds
+        emitter.emitterPosition = CGPoint(x: 16, y: 16)
+        emitter.beginTime = CACurrentMediaTime() - 5
+        root.addSublayer(emitter)
+        let frames = [0.0, 1, 1, 0].enumerated().map { LoomParticleColorKeyframe(time: Double($0.offset) / 3, red: 1, green: 0.5, blue: 0, alpha: $0.element) }
+        LoomParticleColors.start(frames, on: [cell])
+        XCTAssertTrue(LoomParticleColors.apply(frames, to: emitter))
+        emitter.emitterCells = [cell]
+        let shown = try XCTUnwrap(coreAnimationImage(of: root).colorAt(x: 16, y: 16))
+        XCTAssertGreaterThan(shown.redComponent, 0.9)
+        XCTAssertEqual(shown.greenComponent, 0.5, accuracy: 0.1)
+        XCTAssertLessThan(shown.blueComponent, 0.1)
     }
 
     func testTheFallbackFadesFromTheMostOpaqueKeyframe() {
