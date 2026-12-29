@@ -512,9 +512,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         (landing, skipsEntrances, pulsed) = ([], false, [])
         (heldPagers, pagerStepped) = ([:], true)
         (marked, keyTarget) = (nil, nil)
-        guard let active = runtime.pageSession, active.render(values(surface, names), [], theme: (colors, .null)) else { return false }
+        guard let active = runtime.pageSession, active.leasePageRows(runtime.pageResourceLists ?? []), active.render(values(surface, names), [], theme: (colors, .null)) else { return false }
         session = active
-        guard page != nil, leaseRows(runtime), !runtime.hasLazyRowResources || step(surface, [], []) else { reason = reason ?? "open refused"; return false }
+        guard page != nil else { reason = reason ?? "open refused"; return false }
         if rowRules != RowRules() { sendRowRules() }
         return readMotion()
     }
