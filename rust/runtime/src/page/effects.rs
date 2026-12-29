@@ -342,6 +342,63 @@ mod tests {
     }
 
     #[test]
+    fn an_effect_is_centred_on_its_anchor_and_stays_for_its_duration() {
+        let plain = Plan::play(ROW, &host(&[]), false).unwrap();
+        assert_eq!((plain.frame, plain.duration, plain.flight), (ROW, 3., None));
+
+        let anchored = host(&[
+            ("size", Int(80)),
+            ("anchor", Text("trailing")),
+            ("inset", Int(14)),
+            ("duration", Double(1.5)),
+        ]);
+        let trailing = Plan::play(ROW, &anchored, false).unwrap();
+        let expected = Frame {
+            x: 156.,
+            y: 75.,
+            width: 80.,
+            height: 80.,
+        };
+        assert_eq!(trailing.frame, expected);
+        assert_eq!(trailing.duration, 1.5);
+        assert_eq!(
+            Plan::play(ROW, &anchored, true).unwrap().frame,
+            Frame {
+                x: -16.,
+                ..expected
+            }
+        );
+    }
+
+    #[test]
+    fn a_flight_bends_away_from_the_target_and_a_short_one_is_straight() {
+        let points = |from, to, count: usize| {
+            let flight = Flight {
+                from,
+                to,
+                elevation: 50.,
+                scale: 1.,
+            };
+            (0..count)
+                .map(|i| flight.point_at(i as f64 / (count - 1) as f64))
+                .collect::<Vec<_>>()
+        };
+        let up = points([30., 270.], [220., 60.], Flight::POINTS);
+        assert_eq!(up.len(), 10);
+        assert_eq!(up[0], [30., 270.]);
+        assert!((up[9][0] - 220.).abs() <= 1e-9);
+        assert!((up[9][1] - 60.).abs() <= 1e-9);
+        assert!(up[4][1] > 270.);
+        let down = points([30., 60.], [220., 270.], Flight::POINTS);
+        assert!(down[3][1] < 60.);
+
+        let short = points([10., 10.], [14., 12.], 3);
+        assert_eq!(short, [[10., 10.], [12., 11.], [14., 12.]]);
+        assert_ne!(points([0., 0.], [5., 0.], 3)[1][1], 0.);
+        assert_ne!(points([0., 0.], [0., 5.], 3)[1][1], 2.5);
+    }
+
+    #[test]
     fn a_flight_ends_centred_on_its_target() {
         let start = Frame { x: 20., y: 260., width: 20., height: 20. };
         let options = host(&[("size", Int(26)), ("elevation", Int(30)), ("scale", Double(1.5))]);
