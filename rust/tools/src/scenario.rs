@@ -1,6 +1,7 @@
 use loom_compiler::{Document, Lexer, Parser, TokenKind, libraries::Libraries, syntax::Expr};
 use loom_compiler::{Record, Value, fixture, json, language::Fields};
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default)]
 pub struct Scenario {
@@ -339,6 +340,35 @@ impl Scenarios {
         out.insert("default".into(), base);
         Ok(Self(out))
     }
+    pub fn sidecars(screen: &Path) -> impl Iterator<Item = PathBuf> {
+        ["mock.json", "mock.loom"].into_iter()
+            .map(|extension| screen.with_extension(extension))
+            .filter(|file| file.exists())
+    }
+
+    pub fn load_if_present(
+        screen: &Path,
+        read: impl FnOnce(&Path) -> Result<Vec<u8>, String>,
+        parse: impl FnOnce(&str) -> Result<Self, String>,
+    ) -> Result<Option<Self>, String> {
+        let mut files = Self::sidecars(screen);
+        let Some(file) = files.next() else { return Ok(None) };
+        if files.next().is_some() {
+            return Err(format!(
+                "use one mock file for {}",
+                screen.file_name().unwrap_or_default().to_string_lossy()
+            ));
+        }
+        let loaded = if file.extension().is_some_and(|ext| ext == "json") {
+            read(&file).and_then(|bytes| Self::json(&bytes))
+        } else {
+            std::fs::read_to_string(&file)
+                .map_err(|error| error.to_string())
+                .and_then(|source| parse(source.trim_start_matches('\u{feff}')))
+        };
+        loaded.map(Some).map_err(|message| format!("{}: {message}", file.display()))
+    }
+
     pub fn json(bytes: &[u8]) -> Result<Self, String> {
         Self::from_value(json::read(bytes, 65536, 24, false).ok_or("Invalid JSON")?)
     }

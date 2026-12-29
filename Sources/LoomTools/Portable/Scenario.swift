@@ -63,17 +63,7 @@ public struct LoomScenarioFile {
     }
 
     @_spi(LoomDesktop) public init(desktopFile file: URL) throws {
-        if file.pathExtension == "loom" {
-            try self.init(loom: String(contentsOf: file, encoding: .utf8))
-        } else {
-            guard let value = LoomJSON.decodeUTF8(try Data(contentsOf: file), maxBytes: 64 << 20, maxNodes: 2_000_000, maxDepth: 48) else {
-                throw LoomToolError("\(file.path): expected a JSON object")
-            }
-            if let base = value.fixtureFields?["scenarios"]?.fixtureFields?["default"], base.fixtureFields == nil {
-                throw LoomToolError("default scenario in \(file.lastPathComponent) must be an object")
-            }
-            try self.init(json: value)
-        }
+        try self.init(request: ["desktopFile": file.path])
     }
 
     fileprivate static func request(_ fields: [String: Any]) throws -> Value {
@@ -93,7 +83,11 @@ public struct LoomScenarioFile {
     }
 
     private init(request: [String: Any]) throws {
-        guard let items = try Self.request(request).asList else { throw LoomToolError("expected a scenario object") }
+        try self.init(loaded: Self.request(request))
+    }
+
+    private init(loaded: Value) throws {
+        guard let items = loaded.asList else { throw LoomToolError("expected a scenario object") }
         let rows = try items.map { try LoomRecordFields($0) }
         names = try rows.map { try $0.text("name") }
         let values = try rows.map { try LoomScenario($0.value("scenario")) }
@@ -119,17 +113,13 @@ public struct LoomScenarioFile {
     }
 
     public static func loadIfPresent(beside screen: URL) throws -> Self? {
-        let stem = screen.deletingPathExtension()
-        let json = stem.appendingPathExtension("mock.json")
-        let loom = stem.appendingPathExtension("mock.loom")
-        let files = [json, loom].filter { FileManager.default.fileExists(atPath: $0.path) }
-        guard let file = files.first else { return nil }
-        guard files.count == 1 else { throw LoomToolError("use one mock file for \(screen.lastPathComponent)") }
-        do {
-            return try file == json ? Self(json: LoomPortableJSON.read(json)) : Self(loom: String(contentsOf: loom, encoding: .utf8))
-        } catch {
-            throw LoomToolError("\(file.path): \(error)")
-        }
+        let loaded = try request(["screen": screen.path])
+        if case .null = loaded { return nil }
+        return try Self(loaded: loaded)
+    }
+
+    static func defaultLibraries(beside screen: URL) throws -> [String: Value] {
+        try request(["screen": screen.path, "librariesOnly": true]).fixtureFields ?? [:]
     }
 
     public static func load(beside screen: URL) throws -> Self {

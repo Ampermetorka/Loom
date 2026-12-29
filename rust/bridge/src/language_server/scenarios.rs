@@ -1,6 +1,7 @@
 use super::scenario::{Scenario, Scenarios};
 use loom_compiler::{Record, Value, json, language::Fields};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 fn record(fields: &BTreeMap<String, Value>) -> Value {
     Value::Record(Record::from_pairs(
@@ -89,7 +90,33 @@ pub(super) fn call(request: &Value) -> Result<String, String> {
         }
         return Ok(text);
     }
-    let all = if let Some(source) = request.string("source") {
+    let all = if let Some(screen) = request.string("screen") {
+        let read = |file: &Path| super::files::bytes(file, 2 << 20, false);
+        let Some(all) = Scenarios::load_if_present(Path::new(screen), read, parse)? else {
+            return Ok("null".into());
+        };
+        if request.field("librariesOnly").is_truthy() {
+            json::write_value(&record(&all.resolve("default")?.libraries), &mut text);
+            return Ok(text);
+        }
+        all
+    } else if let Some(path) = request.string("desktopFile") {
+        let file = Path::new(path);
+        if file.extension().is_some_and(|ext| ext == "loom") {
+            let source = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
+            parse(source.trim_start_matches('\u{feff}'))?
+        } else {
+            let bytes = super::files::bytes(file, 64 << 20, true)?;
+            let input = json::read(&bytes, 2_000_000, 48, false)
+                .ok_or_else(|| format!("{path}: expected a JSON object"))?;
+            if let Some(base) = input.field("scenarios").as_record().and_then(|scenarios| scenarios.get("default"))
+                && base.as_record().is_none()
+            {
+                return Err(format!("default scenario in {} must be an object", file.file_name().unwrap_or_default().to_string_lossy()));
+            }
+            Scenarios::from_value(input)?
+        }
+    } else if let Some(source) = request.string("source") {
         parse(source)?
     } else {
         Scenarios::from_value(request.field("input").clone())?

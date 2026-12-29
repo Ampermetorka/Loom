@@ -6,7 +6,7 @@ use super::poll::Watch;
 use super::inputs::{Inputs, Reload, canonical, read_source, MEBIBYTE};
 
 use super::paths::{
-    delete_extension, directory_of, path_text, resolved_file,
+    directory_of, path_text, resolved_file,
 };
 use super::revisions::{LiveRevisions, Subscription};
 use super::rules::{LiveChange, LiveRules};
@@ -313,12 +313,7 @@ impl<C: Compiler> LiveRegistry<C> {
     }
 
     pub fn mock_url(&self, id: &str) -> Option<PathBuf> {
-        let source = self.source_url(id)?;
-        let stem = delete_extension(source);
-        ["mock.json", "mock.loom"]
-            .iter()
-            .map(|extension| PathBuf::from(format!("{stem}.{extension}")))
-            .find(|path| path.exists())
+        crate::scenario::Scenarios::sidecars(Path::new(self.source_url(id)?)).next()
     }
 
     pub fn localization_keys(&self, language: &str) -> Vec<String> {

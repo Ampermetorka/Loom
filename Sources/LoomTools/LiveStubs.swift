@@ -155,8 +155,7 @@ public final class LoomLiveStubs {
         if let url = mockURL(id) {
             do {
                 let screen = url.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom")
-                let scenario = try LoomScenarioFile.load(beside: screen).resolve(nil)
-                loaded = Mocks(file: url.lastPathComponent, libraries: scenario.libraries, problem: nil)
+                loaded = try Mocks(file: url.lastPathComponent, libraries: LoomScenarioFile.defaultLibraries(beside: screen), problem: nil)
             } catch {
                 loaded = Mocks(file: url.lastPathComponent, libraries: [:], problem: "\(url.lastPathComponent) is invalid: \(error)")
             }
