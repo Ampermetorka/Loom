@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
 
 use loom_glass::{
-    Point,
+    Point, Rect,
     sdf::{self, Step},
+    segments::{SegmentSize, SegmentedLayout},
 };
 
 #[test]
@@ -114,4 +115,15 @@ fn intersections_match_a_comparison_of_every_pair() {
         }
         assert_eq!(sdf::intersections(&s, isize::MAX as usize), Some(expected), "{seed}");
     }
+}
+
+#[test]
+fn segment_queries_respect_edited_frames_and_label_count() {
+    let mut layout = SegmentedLayout::new(&[12., 14., 16.], SegmentSize::ExtraLarge);
+    layout.pill_frames[1] = Rect::new(55., 6., 39., 22.);
+    layout.control_size.width = 120.;
+    layout.text_widths[1] = 15.;
+    let labels = ["a", "b"];
+    assert_eq!(layout.size.pressed_frame(layout.pill_frames[1], 1, 0, labels.len()), Rect::new(56., 6., 40., 22.));
+    assert_eq!(layout.segment_at(56.), 1);
 }

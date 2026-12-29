@@ -68,17 +68,12 @@ public struct MetalGlassSpringValue: Hashable, Sendable {
     }
 
     public func value(at t: Double) -> Double { loom_glass_spring_value(input, t, false, 0) }
-    public func velocity(at t: Double) -> Double { loom_glass_spring_velocity(input, t) }
 
     public mutating func retarget(_ newTarget: Double, spring s: MetalGlassSpring, at t: Double, quantum q: Double = 0) {
         self = Self(loom_glass_spring_retarget(input, newTarget, s.input, t, q))
     }
 
     public func displacement(tau: Double) -> Double { loom_glass_spring_displacement(input, tau) }
-
-    public mutating func set(_ x: Double, velocity v: Double = 0, at t: Double) {
-        self = Self(loom_glass_spring_set(input, x, v, t))
-    }
 
     public func isSettled(at t: Double, eps: Double = 1e-3) -> Bool { loom_glass_spring_settled(input, t, eps) }
 }
@@ -311,24 +306,6 @@ public struct MetalGlassSegmentedLayout: Equatable, Sendable {
     }
 
     public var count: Int { labels.count }
-
-    public func pressedFrame(_ i: Int, selected: Int) -> CGRect {
-        loom_glass_segment_pressed(size.kind, LoomPressRect(pillFrames[i]), i, selected, count).rect
-    }
-
-    public func lifted(_ r: CGRect) -> CGRect { loom_glass_segment_lifted(size.kind, LoomPressRect(r)).rect }
-
-    public func segment(atX x: Double) -> Int {
-        var best = 0, bd = Double.infinity
-        for (i, f) in pillFrames.enumerated() {
-            let d = loom_glass_segment_distance(LoomPressRect(f), x)
-            if d < bd {
-                bd = d
-                best = i
-            }
-        }
-        return best
-    }
 
     public func cloneAnchor(_ i: Int) -> CGPoint {
         loom_glass_segment_anchor(size.kind, LoomPressRect(slotFrame(i))).point
