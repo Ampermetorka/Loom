@@ -842,6 +842,8 @@ pub(crate) struct DesktopPages {
     attached: std::collections::HashSet<u64>,
     clips: Vec<RoundedRect>,
     split: Split,
+    #[cfg(feature = "capture")]
+    watched: (u64, std::rc::Weak<super::super::Frame>),
     pages: Vec<(u64, bool, DesktopPage)>,
     last: Option<usize>,
 }
@@ -991,7 +993,19 @@ impl DesktopPages {
 
     pub(crate) fn draw(&mut self, handle: u64, surface: Surface) -> Result<(), Error> {
         surface.validate()?;
-        self.page(handle)?.draw(handle, surface)?;
+        let page = self.page(handle)?;
+        page.draw(handle, surface)?;
+        if !page.is_guarded() && page.root.public.is_none()
+            && let Some(host) = self.pages.iter().position(|(_, _, page)| {
+                !page.is_guarded() && page.root.public.is_none() && page.children.iter().enumerate().any(|(i, child)| {
+                    child.1 == handle && page.active_children & (1 << i) != 0 && child.2.public.is_none()
+                })
+            })
+        {
+            let source = self.last.ok_or(Error::Index)?;
+            let exits = std::mem::take(&mut self.pages[source].2.presenter.exits);
+            self.pages[host].2.presenter.exits.include(exits);
+        }
         self.failure = None;
         Ok(())
     }
@@ -1088,6 +1102,18 @@ impl DesktopPages {
 
     pub(crate) fn plays(&self) -> bool {
         self.last().is_some_and(DesktopPage::plays)
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn watch_swap(&mut self, handle: u64, remember: bool) -> Option<[bool; 4]> {
+        let (_, _, page) = self.pages.iter().find(|(id, _, page)| *id == handle && !page.is_guarded())?;
+        let shown = page.presenter.swaps.departing();
+        if remember {
+            self.watched = (handle, std::rc::Rc::downgrade(shown?.0));
+        }
+        let held = (self.watched.0 == handle).then(|| self.watched.1.upgrade()).flatten();
+        let same = shown.zip(held.as_ref()).is_some_and(|((now, _), old)| std::rc::Rc::ptr_eq(now, old));
+        Some([shown.is_some(), shown.is_some_and(|(_, drawn)| drawn), held.is_some(), same])
     }
 
     #[cfg(feature = "capture")]

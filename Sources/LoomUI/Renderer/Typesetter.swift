@@ -568,7 +568,7 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
     }
 
     public var palette: Palette { didSet { generation += 1 } }
-    private(set) var generation = 0, surface = 0
+    private(set) var generation = 0, surface = 0, imageRevision = 0
     var looks: Int { generation - surface }
     let images: Images
     private(set) var shaper = HostTextShaper()
@@ -611,6 +611,7 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
     private(set) var secretTexts: [ObjectIdentifier: SecretText] = [:]
     private var frame = 0
     private var surfaceSession = loom_image_session()
+    var needsSweep: Bool { !waiting.isEmpty || !secrets.isEmpty }
     private var waiting: [ObjectIdentifier: (element: Element, images: Set<String>)] = [:]
 
     public init(palette: Palette, images: Images) {
@@ -638,6 +639,7 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
         for (key, (element, names)) in waiting where !names.allSatisfy(images.loading) {
             element.invalidateLayout()
             waiting[key] = nil
+            imageRevision &+= 1
         }
         frame += 1
         guard frame % 8 == 0 else { return }

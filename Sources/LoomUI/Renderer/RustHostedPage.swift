@@ -53,7 +53,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         fileprivate init(_ id: Int, _ page: RustHostedPage) { (self.id, self.page) = (id, page) }
         deinit { page?.drop([id]) }
     }
-    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], hasTurned = false, slotsMoved = false, drafts: [Value] = [], raised: [Set<Value>] = [], found: [Value] = [], followed: Double??
+    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], hasTurned = false, slotsMoved = false, drafts: [Value] = [], raised: [Set<Value>] = [], found: [Value] = [], followed: Double??
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private weak var runtime: LoomRuntime?
     private(set) var isMoving = false, clearsTokens = false, deadline = Double.infinity
@@ -127,7 +127,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         let namesToSend = page == nil || next != opening || names?.version != sentTextVersion ? names?.list : nil
         sentTextVersion = names?.version
         let fields = Value.list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection), .bool(type.secrets.isEmpty)])
-        let nextSurface = Surface(size: size, scale: scale, flags: flags, resources: runtime.layoutRevision, fields: [
+        let nextSurface = Surface(size: size, scale: scale, flags: flags, resources: runtime.layoutRevision &+ type.imageRevision, fields: [
             insets.map { .double(Double($0.top)) } ?? .null, insets.map { .double(Double($0.bottom)) } ?? .null, .list([]), fields, pause
         ], indicator: LoomScrollIndicator.style.map { style in
             let tint = LoomScrollIndicator.color(dark: palette.isDark, style: style).flatMap(Ink.init)
@@ -147,9 +147,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             needsHostTexts = true
         }
         guard page != nil, leaseRows(runtime), settle(nextSurface), namesToSend != nil || giveHostTexts(hostText), hang(palette) else { return false }
-        if forward, namesToSend == nil, fades.isEmpty, session?.dirty == false, nextSurface == surface, !isMoving, !needsHostTexts, deadline > time { return true }
-        for fade in fades { _ = observe(fade.command) }
-        fades = []
+        if forward, namesToSend == nil, session?.dirty == false, nextSurface == surface, !isMoving, !needsHostTexts, deadline > time { return true }
         return step(nextSurface, [], [], namesToSend) && giveHostTexts(hostText) && hang(palette)
     }
 
@@ -207,7 +205,8 @@ final class RustHostedPage: ElementBodies, HostTextCache {
                             reveal: field(), letters: field(), maskEnd: field(), path: path(), mask: path())
     }
 
-    var nextWake: Double? { var reply = observe([.string("nextWake")]); return reply?.double() }
+    func ringFraction(_ id: String) -> Double? { var reply = observe([.string("ringFraction"), .string(id)]); return reply?.double() }
+    var nextWake: Double? { var reply = observe([.string("nextWake"), .double(now)]); return reply?.double() }
 
     func pictureClip(_ name: String) -> CGRect? { var reply = observe([.string("pictureClip"), .string(name)]); return reply?.rect() }
 
@@ -489,7 +488,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         session?.stopPageRows()
         (session, self.surface) = (nil, surface)
         (pins, pinEntriesRead, pinTable) = ([:], nil, nil)
-        (slides, ghosts, fades, hasTurned, drafts, raised, found, uncovered) = ([], [:], [], false, [], [], [], [:])
+        (slides, ghosts, hasTurned, drafts, raised, found, uncovered) = ([], [:], false, [], [], [], [:])
         (usesSwipes, isSwiping, held, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
         let glass = ["glassBase": nil, "glassBaseLight": "light", "glassBaseDark": "dark"].compactMapValues { palette.baseGlassTint($0) }
         (colors, wallpaper) = (.record(palette.colors.merging(glass) { $1 }.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) }), (nil, 0))
@@ -776,13 +775,13 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         ghost.page = nil
         ghosts = ghosts.filter { $0.value.until > start }
         ghosts[id] = (ghost.id, start + duration)
-        fades.append((ghost.id, [.string("fadeRow"), .int(ghost.id), .double(Double(place.x)), .double(Double(place.y)), .double(start), .double(duration)]))
+        deadline = -.infinity
+        _ = observe([.string("fadeRow"), .int(ghost.id), .double(Double(place.x)), .double(Double(place.y)), .double(start), .double(duration)])
     }
 
     func removeGhosts(_ ids: Set<AnyHashable>) { drop(ids.compactMap { ghosts.removeValue(forKey: $0)?.row }) }
 
     private func drop(_ rows: [Int]) {
-        fades.removeAll { rows.contains($0.row) }
         if !rows.isEmpty { _ = observe([.string("dropRows"), .list(rows.map { .int($0) })]) }
     }
 

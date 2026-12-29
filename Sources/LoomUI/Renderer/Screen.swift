@@ -229,7 +229,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if let wake = child.hostedPage?.nextWake { child.painter.asksFrame(wake) }
         }
         if parent == nil && pinsLag { painter.again(0) }
-        if Self.rustTypingScreen === self, let wake = hostedPage?.nextWake { RenderWindows.current.wake(after: wake) }
+        if let wake = hostedPage?.nextWake { RenderWindows.current.wake(after: wake) }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         return (handle, children)
     }
@@ -913,7 +913,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if rootScreen === self { flights?.step(at: time) }
         painter.flights = rootScreen.flights.flatMap { $0.isIdle ? nil : $0 }
         #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
-        if holdsOldSecrets || !type.secrets.isEmpty { type.sweep() }
+        if holdsOldSecrets || type.needsSweep { type.sweep() }
         if holdsSecretInput || !pendingFieldText.isEmpty || holdsOldSecrets {
             takeUpdates(in: size)
             relayout()

@@ -358,9 +358,21 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
-        [Input::Text("nextWake")] => {
-            if let Some(wake) = page.snapshot().ok()?.display.drawing()?.next_wake() {
-                w.floats(&[wake])?;
+        [Input::Text("ringFraction"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let snapshot = page.snapshot().ok()?;
+            if loom_runtime::controls::field_capture::protected_ancestor(snapshot.session, at as usize) { return None; }
+            let layout = snapshot.layout;
+            w.floats(&[layout.ring_fraction(snapshot.display.drawing()?, layout.element(at as usize)?)?])?;
+        }
+        [Input::Text("nextWake")] | [Input::Text("nextWake"), Input::Double(_)] => {
+            let scene = page.snapshot().ok()?.display.drawing()?;
+            if let Some(wake) = scene.next_wake() {
+                let elapsed = match (request.get(1), scene.frame_time()) {
+                    (Some(Input::Double(now)), Some(at)) => (now - at).max(0.),
+                    _ => 0.,
+                };
+                w.floats(&[(wake - elapsed).max(0.)])?;
             }
         }
         [Input::Text("chartLegend"), index, time] => {

@@ -1150,6 +1150,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard let slots, element.kind == .media || nativeKinds.contains(element.kind) else { return nil }
         return (slots.host(of: element) ?? pageSlot(element).flatMap(slots.host(of:)))?.hostView
     }
+    func rowHost(_ item: Element) -> LoomHostView? {
+        if !mountedLayers.isEmpty, let layer = mountedLayer(item) ?? pageSlot(item).flatMap(mountedLayer), layer.isCurrent, !surface.drawsLayer(of: layer.element) { return layer.view }
+        return nativeView(for: item)
+    }
     package func element(mounting view: LoomHostView) -> Element? {
         slots?.element(of: view) ?? (view as? LoomLayerView)?.hosted.hostedMount?.element ?? released.values.first { $0.view === view }?.element
     }

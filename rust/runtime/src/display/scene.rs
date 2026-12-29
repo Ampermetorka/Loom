@@ -1933,6 +1933,10 @@ impl PageLayout {
         (shadow, fill)
     }
 
+    pub fn ring_fraction(&self, scene: &Scene, element: u32) -> Option<f64> {
+        Some(scene.rings.get(self.identity(element))?.fraction())
+    }
+
     pub fn progress_ring(&self, scene: &Scene, element: u32, bounds: Frame) -> Option<([f64; 5], Rgba, [f64; 4])> {
         let ring = self.effects.get(&element)?.ring()?;
         let paint = self.paints.get(element as usize)?;
