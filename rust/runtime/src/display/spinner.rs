@@ -112,4 +112,44 @@ mod tests {
         assert_eq!(spinner.sample(1.25, false), 0.25);
         assert_eq!(spinner.sample(1.5, false), 0.5);
     }
+
+    #[test]
+    fn the_twelve_fins_share_one_geometry() {
+        let mut segments = Vec::new();
+        Fin::segments(Frame { x: 10., y: 20., width: 32., height: 20. }, |i, from, to, width| {
+            segments.push((from, to, width, ink([1.; 4], i as i64, 0)[3]));
+        });
+        assert_eq!(segments.len(), 12);
+        let ([x, y], [u, v], width, alpha) = segments[0];
+        for (actual, expected) in [(x, 26.), (y, 34.6875), (u, 26.), (v, 38.4375), (width, 1.71875)] {
+            assert!((actual - expected).abs() <= 0.0001);
+        }
+        assert_eq!(alpha, 1.);
+        assert!(segments[1].0[0] < x);
+        assert!((segments[1].3 - 0.85f64.powf(11.)).abs() <= 0.0001);
+    }
+
+    #[test]
+    fn the_spinner_advances_one_fin_every_forty_milliseconds() {
+        for (time, expected) in [(0., 0), (0.0399, 0), (0.04, 1), (0.47, 11), (0.48, 0)] {
+            assert_eq!(Fin::phase(time), expected);
+        }
+        for (time, expected) in [(0., 0.04), (0.025, 0.015), (0.04, 0.04)] {
+            assert!((Fin::wake(time) - expected).abs() <= 0.0001);
+        }
+    }
+
+    #[test]
+    fn every_fin_takes_the_colors_in_turn() {
+        for step in 0..12 {
+            let phase = Fin::phase((step as f64 + 0.5) * 0.04);
+            let mut count = 0;
+            Fin::segments(Frame { x: 0., y: 0., width: 20., height: 20. }, |fin, _, _, _| {
+                let expected = 0.85f64.powf(((12 - fin + step) % 12) as f64).max(0.15);
+                assert_eq!(ink([1.; 4], fin as i64, phase as i64)[3], expected);
+                count += 1;
+            });
+            assert_eq!(count, 12);
+        }
+    }
 }

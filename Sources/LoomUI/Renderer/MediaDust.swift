@@ -5,8 +5,6 @@ extension LoomDustHole {
     init(rect: CGRect, radii: Radii) {
         self.init(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height, tl: radii.tl, tr: radii.tr, br: radii.br, bl: radii.bl)
     }
-
-    func contains(_ point: CGPoint) -> Bool { loom_panel_masked(self, point.x, point.y) }
 }
 
 final class MediaDust {

@@ -497,42 +497,6 @@ use loom_render::{
     Frame, drawing::Fin, geometry::Affine, motion::effects::{FIN_COUNT, STEP_INTERVAL, STOPPED_ALPHA, fin_alpha},
 };
 
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct LoomPanelFin {
-    x: f64,
-    y: f64,
-    u: f64,
-    v: f64,
-    width: f64,
-    alpha: f64,
-}
-
-#[ffi_export]
-pub fn loom_panel_phase(time: f64) -> usize {
-    Fin::phase(time)
-}
-
-#[ffi_export]
-pub fn loom_panel_wake(time: f64) -> f64 {
-    Fin::wake(time)
-}
-
-#[ffi_export]
-pub fn loom_panel_segments(x: f64, y: f64, width: f64, height: f64, time: f64, mut output: c_slice::Mut<'_, LoomPanelFin>) -> usize {
-    let mut count = 0;
-    let phase = Fin::phase(time) as i64;
-    Fin::segments(Frame { x, y, width, height }, |index, [x, y], [u, v], width| {
-        if let Some(fin) = output.get_mut(index) {
-            let alpha = fin_alpha(FIN_COUNT - index as i64, phase).max(STOPPED_ALPHA);
-            *fin = LoomPanelFin { x, y, u, v, width, alpha };
-            count += 1;
-        }
-    });
-    count
-}
-
 #[ffi_export]
 pub fn loom_panel_spin(
     x: f64, y: f64, width: f64, height: f64, time: f64, paused: bool,
@@ -609,11 +573,6 @@ impl LoomDustHole {
             smooth: false,
         }
     }
-}
-
-#[ffi_export]
-pub fn loom_panel_masked(hole: LoomDustHole, x: f64, y: f64) -> bool {
-    Speck::masked(&hole.shell(0., 0.), [x, y])
 }
 
 #[derive_ReprC]

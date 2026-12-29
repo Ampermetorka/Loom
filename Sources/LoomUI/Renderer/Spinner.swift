@@ -2,18 +2,9 @@ import CLoomHost
 import Foundation
 import LoomCore
 import LoomCoreAnimation
-import LoomGeometry
 
 enum DesktopSpinner {
-    static func phase(at time: Double) -> Int { loom_panel_phase(time) }
-    static func wake(at time: Double) -> Double { loom_panel_wake(time) }
     static func colorRef(_ e: Element) -> ColorRef? { e.style.foreground ?? e.style.tint }
-
-    static func segments(in rect: CGRect, at time: Double) -> [(start: CGPoint, end: CGPoint, width: Double, alpha: Double)] {
-        var fins = [LoomPanelFin](repeating: .init(), count: SpinnerDrawing.finCount)
-        let count = loom_panel_fins(rect.minX, rect.minY, rect.width, rect.height, time, &fins, fins.count)
-        return fins.prefix(count).map { (CGPoint(x: $0.x, y: $0.y), CGPoint(x: $0.u, y: $0.v), $0.width, $0.alpha) }
-    }
 }
 
 extension Painter {

@@ -90,8 +90,6 @@ final class MediaDustTests: ScreenTestCase {
     func testMovingDustUsesTheMarginAndSkipsRoundedHoles() {
         let bounds = CGRect(x: 0, y: 0, width: 120, height: 80)
         let hole = MediaDust.Hole(rect: bounds, radii: Radii(20))
-        XCTAssertFalse(hole.contains(CGPoint(x: 1, y: 1)))
-        XCTAssertTrue(hole.contains(CGPoint(x: 60, y: 40)))
         func sample(_ time: Double, _ stationary: Bool, _ limit: Int?, _ holes: [MediaDust.Hole]) -> [CGRect] {
             var result: [CGRect] = []
             MediaDust().draw(bounds, stationary: stationary, time: time, limit: limit, holes: holes) { x, y, side, _ in
@@ -106,7 +104,11 @@ final class MediaDustTests: ScreenTestCase {
         XCTAssertNotEqual(all, sample(1.1, false, nil, []))
         XCTAssertTrue(all.contains { !bounds.contains($0) })
         XCTAssertTrue(all.allSatisfy { bounds.insetBy(dx: -20, dy: -20).contains($0) })
-        XCTAssertEqual(sample(1, false, nil, [hole]), all.filter { !hole.contains(CGPoint(x: $0.midX, y: $0.midY)) })
+        XCTAssertEqual(sample(1, false, nil, [hole]), all.filter {
+            let dx = max(0, abs($0.midX - 60) - 40)
+            let dy = max(0, abs($0.midY - 40) - 20)
+            return dx * dx + dy * dy > 400
+        })
         XCTAssertLessThanOrEqual(sample(1, false, 300, []).count, 300)
         XCTAssertTrue(sample(1, true, nil, []).allSatisfy { bounds.contains($0) })
     }

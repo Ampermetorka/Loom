@@ -111,10 +111,6 @@ impl Speck {
     pub fn media(revealed: bool, stationary: bool, limit: Option<f64>) -> MediaDust {
         MediaDust { revealed, stationary, limit }
     }
-
-    pub fn masked(hole: &Shell, point: [f64; 2]) -> bool {
-        covers(hole, point)
-    }
 }
 
 impl MediaDust {
@@ -210,6 +206,13 @@ mod tests {
         let moving = specks(MediaDust { stationary: false, ..DUST }, &[]);
         assert!(moving.len() > still.len() && !moving.iter().all(is_inside));
         assert!(specks(MediaDust { limit: Some(300.), ..DUST }, &[]).len() < 300);
+    }
+
+    #[test]
+    fn a_rounded_hole_covers_its_center_and_leaves_the_corner_free() {
+        let hole = Shell { frame: Frame { x: 0., y: 0., width: 120., height: 80. }, radii: [20.; 4], smooth: false };
+        assert!(!covers(&hole, [1., 1.]));
+        assert!(covers(&hole, [60., 40.]));
     }
 
     #[test]
