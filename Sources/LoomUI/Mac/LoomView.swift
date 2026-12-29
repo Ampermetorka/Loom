@@ -48,10 +48,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public let layoutEngine: LoomHostLayout
     let pipeline: LoomPipeline, renderer: LoomPipelineHost, content = CALayer()
     private(set) var rustPage: LoomRustPage?
-    private var rustLayoutHasFields = false, mediaInDisplay = false, pageKinds: Set<NodeKind> = []
+    private var mediaInDisplay = false, pageKinds: Set<NodeKind> = []
     private(set) var rustNativeQuery: [UInt8]?, rustSlotKinds: [Value] = []
     var rustNativeBlocker: String?
-    var rustDeferredLayout = false { didSet { if rustDeferredLayout, !oldValue, loomRustControls { rustPage?.adoptRustScrolls() } } }
+    var rustDeferredLayout = false { didSet { if rustDeferredLayout, !oldValue { rustPage?.adoptRustScrolls() } } }
     private(set) var rustMediaSlots = false
     private weak var rustLayoutChecked: LoomRustSession?
     weak var renderLayerHost: CALayer?
@@ -185,8 +185,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var bufferedStripEvents: [NSEvent] { stripWheel.buffered }
     var releasedStripEvents: [NSEvent] = []
     private var segmentsWheel = LoomSegmentsWheel<NSEvent>()
-    private weak var stripsChecked: LoomRustSession?
-    private var hasStrips = false
     var tooltipNodes: Set<Int32>?
     var hasTooltips: Bool { tooltipNodes != nil }
     var tooltipRects: [CGRect] = [], tooltipOwners: [NSView.ToolTipTag: NSMutableString] = [:], tooltipTags: [NSView.ToolTipTag] = []
@@ -1225,7 +1223,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func updateNow(force: Bool) {
         update(force: force)
-        if presentationUpdate == nil, loomRustControls || rustDeferredLayout && rustLayoutHasFields { rustPage?.flushPendingSync() }
+        if presentationUpdate == nil { rustPage?.flushPendingSync() }
     }
     func forceUpdate() { update(force: true) }
     package func updateIfPending() { if runtime.hasPendingChanges || heldUpdate != nil || !committed { updateNow() } }
@@ -1415,7 +1413,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             rustLayoutChecked = runtime; mediaInDisplay = hostsPageMedia
             pageKinds = Set(runtime.document.nodes.map(\.kind))
             let kinds = mediaInDisplay ? nativeKinds.subtracting([.media]) : nativeKinds
-            rustLayoutHasFields = !pageKinds.isDisjoint(with: NodeKind.pageEditors) || (pageKinds.contains(.media) && kinds.contains(.media))
             let native: [Value] = pageKinds.subtracting(NodeKind.pageEditors).filter { $0.isFieldInput || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
             rustNativeQuery = native.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native)])).bytes
             rustSlotKinds = native
@@ -2742,7 +2739,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func resolvedCursor(at p: CGPoint) -> NSCursor? {
         if let cursor = keyEntryCursorName(at: p).flatMap(LoomHostCursor.named) { return cursor }
         if let pointerCursor { return textActionCursor(at: p) ?? pointerCursor(p) }
-        if loomRustControls, let page = rustPage, page.isLive {
+        if let page = rustPage, page.isLive {
             return page.cursor(at: projectedPoint(fromView: p), buttons: Self.buttonPointer, hidden: spoiler(at: p) != nil, action: textActionHit(at: p)?.cursor,
                                link: link(at: p) != nil, field: lazyField(at: p) != nil, selectable: pointerCensus.contains(.selectableText) && selectableText(at: p) != nil).flatMap(LoomHostCursor.named)
         }
@@ -3281,7 +3278,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public func scrollWheel(with event: NSEvent, at p: CGPoint) {
         pendingReveal = nil
         if runtime.hasSwallowsScroll {
-            if loomRustControls, let page = rustPage, page.isLive {
+            if let page = rustPage, page.isLive {
                 if page.blocksWheel(p, paging: paging.gesture.isPaging) { return }
             } else {
                 if runtime.hasDeferredRust, event.momentumPhase.isEmpty, event.phase.isEmpty || !event.phase.isDisjoint(with: [.mayBegin, .began]) { wakeSwiftLayout() }
@@ -3304,7 +3301,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func segmentsLayer(at p: CGPoint) -> LoomSegmentsWheelTarget? {
-        if loomRustControls, let page = rustPage, page.isLive { return page.segments(at: projectedPoint(fromView: p)) }
+        if let page = rustPage, page.isLive { return page.segments(at: projectedPoint(fromView: p)) }
         guard renderer.segmentsCount > 0, let (e, _) = hit(runtime.root, p, { $0.kind == .segments }) else { return nil }
         return e.renderObject as? SegmentsLayer
     }
@@ -3318,9 +3315,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func scrollWheelPastSegments(_ event: NSEvent, at p: CGPoint) {
         if let strip = stripWheel.target(of: event, releasing: &releasedStripEvents, strip: { horizontalScroll(at: p) }) {
             guard shouldScroll?(event) ?? true, !stretchStrip(strip, with: event) else { return }
-            let previous = loomRustControls ? strip.scrollPosition : strip.scrollOffset.x
+            let previous = strip.scrollPosition
             scroll(strip, byX: LoomLayerScrolling.wheelDistance(event, strip: strip))
-            if (loomRustControls ? strip.scrollPosition : strip.scrollOffset.x) != previous { refreshHover(scrolled: strip) }
+            if strip.scrollPosition != previous { refreshHover(scrolled: strip) }
             return
         }
         releaseStretchedStrip()
@@ -3619,11 +3616,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func horizontalScroll(at p: CGPoint) -> Element? {
-        if stripsChecked !== runtime {
-            stripsChecked = runtime; hasStrips = runtime.document.nodes.contains { $0.kind == .hscroll && $0.prop(.pager) == nil }
+        if let page = rustPage, page.isLive {
+            return pageKinds.contains(.hscroll) ? page.wheelHit(p, horizontal: true, bouncing: false) : nil
         }
-        guard hasStrips else { return nil }
-        if loomRustControls, let page = rustPage, page.isLive { return page.wheelHit(p, horizontal: true, bouncing: false) }
         return hit(runtime.root, p, { $0.kind == .hscroll && !$0.style.pager && $0.contentSize.width > $0.frame.width })?.0
     }
 
@@ -3660,7 +3655,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         rustPage?.isLive == true && rustOwnsLayout && !runtime.isPreparingLazyRowResource && !retiringLazyRuntime
     }
 
-    func restSwiftScrolls() { if loomRustControls, !rustDeferredLayout, scrollsRestSwiftLayout { rustDeferredLayout = true } }
+    func restSwiftScrolls() { if !rustDeferredLayout, scrollsRestSwiftLayout { rustDeferredLayout = true } }
 
     func applyScroll(_ e: Element) {
         applyingScrollDepth += 1; scrollAppliedWithinListWindow = false
