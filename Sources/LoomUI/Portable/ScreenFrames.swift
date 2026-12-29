@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomCore
 import LoomCoreAnimation
@@ -20,7 +19,7 @@ public final class LoomFrameLink {
 
     fileprivate init(frames: LoomScreenFrames, maxFps: Double, paused: Bool, tick: @escaping (Double) -> Void) {
         self.frames = frames
-        self.interval = loom_frames_interval(maxFps)
+        self.interval = maxFps.isFinite && maxFps > 0 ? 1 / maxFps : 0
         self.isPaused = paused
         self.tick = tick
     }
@@ -58,7 +57,8 @@ public final class LoomScreenFrames {
     var hostTime: () -> Double = { LoomHostClock.now }
 
     var modelTime: Double {
-        loom_frames_model_time(hostTime(), frameTime)
+        let host = hostTime()
+        return frameTime > 0 && abs(host - frameTime) < 0.25 ? frameTime : host
     }
 
     public var isForeground = true {
@@ -74,39 +74,33 @@ public final class LoomScreenFrames {
         return link
     }
 
-    private var active: [LoomFrameLink] {
-        entries.compactMap { entry in entry.link.flatMap { $0.isActive ? $0 : nil } }
-    }
-
-    private var screenRate: Double {
-        Double(LoomPlatformScreens.current.map { LoomFrameClock.benchRate ?? $0.frameRate } ?? 60)
-    }
-
     static func ticks(every interval: Double, at rate: Double) -> Double {
-        loom_frames_ticks(interval, rate)
+        rate / max(1, (rate * interval * 0.9 - 1e-9).rounded(.up))
     }
 
     static func rate(for intervals: [Double], screenRate top: Double) -> Double {
-        loom_frames_rate(intervals, intervals.count, top)
+        guard top.isFinite, top > 0 else { return 60 }
+        guard intervals.allSatisfy({ $0.isFinite && $0 > 0 }) else { return top }
+        let wanted = intervals.map { ticks(every: $0, at: top) }
+        guard let fastest = wanted.max(), fastest > 0 else { return top }
+        let limit = Int(min(4096, (top / fastest).rounded(.up)))
+        for divisor in stride(from: limit, to: 1, by: -1) {
+            let rate = top / Double(divisor)
+            if zip(intervals, wanted).allSatisfy({ ticks(every: $0, at: rate) >= $1 - 1e-9 }) { return rate }
+        }
+        return top
     }
 
     func refresh() {
-        if delivering {
-            needsRefresh = true
-            return
-        }
+        needsRefresh = delivering
+        guard !delivering else { return }
         entries.removeAll { $0.link?.isValid != true }
-        let active = self.active
-        guard isForeground, !active.isEmpty else {
-            stop()
-            return
-        }
-        start(rate: LoomScreenFrames.rate(for: active.map { $0.interval }, screenRate: screenRate))
-    }
-
-    private func start(rate: Double) {
-        observe()
+        let intervals = entries.compactMap { $0.link.flatMap { $0.isActive ? $0.interval : nil } }
+        guard isForeground, !intervals.isEmpty else { return stop() }
+        if stopObserving == nil { stopObserving = LoomPlatformScreens.observe { [weak self] in self?.refresh() } }
         let screen = LoomPlatformScreens.current
+        let screenRate = Double(screen.map { LoomFrameClock.benchRate ?? $0.frameRate } ?? 60)
+        let rate = Self.rate(for: intervals, screenRate: screenRate)
         if link == nil || linkScreen !== screen {
             link?.invalidate()
             link = screen?.makeDisplayLink { [weak self] in self?.deliver(timestamp: $0.timestamp, target: $0.target, refresh: $0.duration) }
@@ -119,10 +113,9 @@ public final class LoomScreenFrames {
             return
         }
         if timer == nil {
-            let created = DispatchSource.makeTimerSource(queue: .main)
-            created.setEventHandler { [weak self] in self?.timerStep() }
-            created.resume()
-            timer = created
+            timer = DispatchSource.makeTimerSource(queue: .main)
+            timer?.setEventHandler { [weak self] in self?.timerStep() }
+            timer?.resume()
             timerRate = 0
         }
         if rate != timerRate, let timer {
@@ -142,21 +135,14 @@ public final class LoomScreenFrames {
         stopObserving = nil
     }
 
-    private func observe() {
-        guard stopObserving == nil else { return }
-        stopObserving = LoomPlatformScreens.observe { [weak self] in self?.refresh() }
-    }
-
     func deliver(timestamp: Double, target: Double, refresh: Double) {
         let interval = target - timestamp
         let period = refresh > 0 ? refresh : interval
         if period > 0 {
-            var grid = frameGrid ?? MetalGlassSegmentedLens.FrameGrid(origin: target, period: period)
-            frameGrid = nil
-            grid.noteFrame(target: target, timestamp: timestamp, period: period)
-            frameGrid = grid
+            if frameGrid == nil { frameGrid = MetalGlassSegmentedLens.FrameGrid(origin: target, period: period) }
+            frameGrid?.noteFrame(target: target, timestamp: timestamp, period: period)
         }
-        deliver(now: target, period: LoomFrameClockPolicy.clampedFramePeriod(interval))
+        deliver(now: target, period: min(max(interval, 1.0 / 480), 0.1))
     }
 
     func timerStep() {
@@ -169,21 +155,23 @@ public final class LoomScreenFrames {
         deliveredFrames += 1
         frameTime = now
         delivering = true
-        let due = active.filter { loom_frames_due($0.last, $0.interval, now, givesPassedTime) }
+        let due = entries.compactMap { entry -> LoomFrameLink? in
+            guard let link = entry.link, link.isActive else { return nil }
+            guard link.last > 0 else { return link }
+            guard !givesPassedTime || now > link.last, link.interval <= 0 || now - link.last >= link.interval * 0.9 else { return nil }
+            return link
+        }
         let batched = due.count > 1
         if batched { LoomLayerTransaction.begin() }
         for link in due where link.isActive {
-            let duration = loom_frames_duration(link.last, link.interval, now, vsyncPeriod, period, givesPassedTime)
+            let first = link.interval > 0 ? link.interval : givesPassedTime && vsyncPeriod > 0 ? vsyncPeriod : period
+            let duration = givesPassedTime && link.last > 0 ? min(now - link.last, link.interval + 0.1) : first
             link.last = now
             link.tick(duration)
         }
         if batched { LoomLayerTransaction.commit() }
         delivering = false
-        let lost = entries.contains { $0.link?.isValid != true }
-        if needsRefresh || lost {
-            needsRefresh = false
-            refresh()
-        }
+        if needsRefresh || entries.contains(where: { $0.link?.isValid != true }) { refresh() }
     }
 }
 
@@ -216,9 +204,7 @@ public final class LoomTween {
         self.link = frames.link(maxFps: 0) { [weak self] _ in self?.step() }
     }
 
-    deinit {
-        link?.invalidate()
-    }
+    deinit { link?.invalidate() }
 
     public var isRunning: Bool { link != nil }
 

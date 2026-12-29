@@ -190,6 +190,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_empty_list_uses_the_screen_and_an_unlimited_link_keeps_it() {
+        assert_eq!(rate(&[], 75.), 75.);
+        let intervals = [interval(30.), interval(0.)];
+        assert_eq!(rate(&intervals[..1], 120.), 30.);
+        assert_eq!(rate(&intervals, 120.), 120.);
+    }
+
+    #[test]
     fn only_use_a_slower_rate_if_all_links_keep_their_ticks() {
         assert_eq!(rate(&[1. / 25.], 120.), 24.);
         assert_eq!(rate(&[1. / 25.], 60.), 20.);
