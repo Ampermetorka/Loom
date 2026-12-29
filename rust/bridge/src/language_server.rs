@@ -353,16 +353,24 @@ mod hosted {
                     ("usage", Value::Bool(usage)),
                 ])))
             }
+            "diff" => {
+                let paths = words(request, "paths")?;
+                let [before, after] = paths.as_slice() else { return Err("expected two trees".into()) };
+                let changes = loom_tools::elements::diff_files(
+                    Path::new(before), Path::new(after), field(request, "points")?, field(request, "color")?,
+                )?;
+                let mut text = String::new();
+                loom_compiler::json::write_value(&changes, &mut text);
+                Ok(text)
+            }
             "find" => {
                 let paths = words(request, "sources")?;
-                let (text, _) = loom_tools::find::find(
+                loom_tools::find::hosted(
                     directory()?,
                     field(request, "query")?,
                     &super::table(request)?,
                     &paths.iter().map(String::as_str).collect::<Vec<_>>(),
-                    true,
-                )?;
-                Ok(text)
+                )
             }
             "check" => {
                 let env = environment(request)?;
