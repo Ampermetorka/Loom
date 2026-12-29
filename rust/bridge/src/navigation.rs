@@ -982,6 +982,39 @@ pub fn end(sample: Sample, phase: u8, width: f64, time: f64, cancelled: bool, fl
     write_phase(tracker.ending(width, time, cancelled, flings).phase)
 }
 
+#[cfg(test)]
+mod swipe_sample_tests {
+    use super::*;
+
+    fn start(delta: f64, time: f64) -> Sample {
+        Sample {
+            distance: 0.,
+            velocity: 0.,
+            time,
+            back: backward(delta, time),
+            moved: moved(1),
+        }
+    }
+
+    #[test]
+    fn the_first_move_starts_at_zero_and_later_moves_accumulate_toward_the_direction() {
+        let back = start(4., 0.);
+        assert!(back.back);
+        assert!(!back.moved);
+        let back = back.track(4., 0.01);
+        assert!(back.moved);
+        assert!(moved(2));
+        assert_eq!(back.distance, 0.);
+        let back = back.track(30., 0.02).track(-10., 0.03);
+        assert_eq!(back.distance, 20.);
+        let forward = start(-4., 0.);
+        assert!(!forward.back);
+        let forward = forward.track(-4., 0.01).track(-30., 0.02);
+        assert_eq!(forward.distance, 30.);
+        assert_eq!(settle(forward, 2, 12.), 12.);
+    }
+}
+
 pub fn navigate(back: bool, phase: u8, previous: u8, answer: bool) -> u8 {
     const MOVING: u8 = 1;
     const COVERED: u8 = 2;

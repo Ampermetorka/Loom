@@ -139,6 +139,18 @@ pub fn triangles(frame: ControlRect) -> Triangles {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use loom_runtime::controls::pickers::hex;
+
+    #[test]
+    fn color_picker_hex_formatting() {
+        let text = |hue: f64, saturation: f64, brightness: f64| hex(Color { hue, saturation, brightness }.pack());
+        assert_eq!(&text(0., 0., 0.), b"#000000");
+        assert_eq!(&text(0., 0., 1.), b"#ffffff");
+        assert_eq!(&text(0., 1., 1.), b"#ff0000");
+        assert_eq!(&text(1. / 3., 1., 1.), b"#00ff00");
+        assert_eq!(&text(2. / 3., 1., 1.), b"#0000ff");
+        assert_eq!(&text(0.5, 0.5, 0.8), b"#66cccc");
+    }
 
     #[test]
     fn copying_a_selection_preserves_the_part_and_shown_color_independently() {

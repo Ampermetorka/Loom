@@ -38,13 +38,4 @@ final class ColorHexTests: XCTestCase {
         XCTAssertEqual(device.loomDeviceRGBHex(uppercase: false), "#33669980")
         XCTAssertEqual(pattern.loomDeviceRGBHex(uppercase: false, fallback: "text"), "text")
     }
-
-    func testColorPickerHexFormatting() {
-        XCTAssertEqual(LoomHSV(hue: 0, saturation: 0, brightness: 0).hex, "#000000")
-        XCTAssertEqual(LoomHSV(hue: 0, saturation: 0, brightness: 1).hex, "#ffffff")
-        XCTAssertEqual(LoomHSV(hue: 0, saturation: 1, brightness: 1).hex, "#ff0000")
-        XCTAssertEqual(LoomHSV(hue: 1.0 / 3.0, saturation: 1, brightness: 1).hex, "#00ff00")
-        XCTAssertEqual(LoomHSV(hue: 2.0 / 3.0, saturation: 1, brightness: 1).hex, "#0000ff")
-        XCTAssertEqual(LoomHSV(hue: 0.5, saturation: 0.5, brightness: 0.8).hex, "#66cccc")
-    }
 }
