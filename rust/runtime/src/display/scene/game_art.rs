@@ -548,3 +548,6 @@ mod tests {
         assert!(matches!(scene.commands[0].step,Step::Pixels{frame,..} if frame.x==1.5));
     }
 }
+
+#[cfg(test)]
+mod payload;

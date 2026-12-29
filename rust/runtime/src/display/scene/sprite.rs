@@ -352,6 +352,47 @@ mod tests {
     use super::*;
     use crate::{display::Scene, identity::InstanceId};
 
+    #[test]
+    fn clips_read_both_legacy_frames_and_explicit_holds() {
+        use crate::binary::Constants;
+        use crate::session::Input::{Bool, Double, Int, List, Text};
+        use crate::values::{Arena, Values};
+        let frames = [Int(0), Int(1)];
+        let holds = [Double(0.5), Double(0.125)];
+        for explicit in [false, true] {
+            let mut values = vec![
+                Text("run"),
+                List(&frames),
+                Double(10.),
+                Bool(true),
+                Text(""),
+                List(&[]),
+            ];
+            if explicit {
+                values.push(List(&holds));
+            }
+            let constants = Constants::default();
+            let mut arena = Arena::default();
+            let item = List(&values).value(&constants, &mut arena).unwrap();
+            let fields = Fields {
+                record: Value::Null,
+                values: Values {
+                    constants: &constants,
+                    arena: &arena,
+                },
+            };
+            let c = clip(&fields, item).unwrap();
+            let expected = if explicit { &[0.5, 0.125][..] } else { &[] };
+            assert_eq!(&*c.holds, expected);
+            assert_eq!(c.name, "run");
+            assert_eq!(c.fps, 10.);
+            assert_eq!(c.frames, [0, 1]);
+            assert!(c.repeats);
+            assert!(c.next.is_none());
+            assert!(c.events.is_empty());
+        }
+    }
+
     fn sprite() -> Sprite {
         let mut clip = SpriteClip::new("slide", &[0, 1], 10.);
         clip.repeats = false;
