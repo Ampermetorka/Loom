@@ -70,11 +70,6 @@ void loom_paragraphs_project(const char *_Nonnull source, LoomParagraphLines lin
 static inline void loom_paragraphs_project_lines(const char *_Nonnull source, LoomParagraphLine *_Nonnull data, size_t length) {
     loom_paragraphs_project(source, (LoomParagraphLines){data, length});
 }
-#ifndef __ANDROID__
-bool loom_paragraphs_contains(const LoomParagraphs *_Nonnull cache, const char *_Nonnull text, bool previous);
-size_t loom_paragraphs_capacity(void);
-size_t loom_paragraphs_count(const LoomParagraphs *_Nonnull cache);
-#endif
 uint32_t loom_text_shape(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float kern);
 uint32_t loom_text_private_shape(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float kern);
 LoomTextCluster loom_text_cluster(uint32_t index);
