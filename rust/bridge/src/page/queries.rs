@@ -1190,7 +1190,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if let Some((id, cells)) = code { page.take_code_cells(id, &cells).ok()?; }
             w.byte(1)?;
         }
-        [Input::Text("revealFocus")] => {
+        [Input::Text("revealFocus" | "restoreScroll")] => {
             page.reveal_focus_next();
             w.byte(1)?;
         }
@@ -1862,10 +1862,23 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&[from, to, curve.duration, mass, stiffness, damping])?;
             }
         }
-        [Input::Text("pinRows"), Input::Int(instance)] => {
+        [Input::Text("pinRows"), Input::Int(instance), ref from @ ..] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
             let (list, origin, rows) = snapshot.layout.pin_rows(scroll)?;
+            match *from {
+                [] => {}
+                [at] => {
+                    let now = number(at)?;
+                    if let Some(flight) = snapshot.layout.scroll_flight(scroll) {
+                        let steps = ((flight.end() - now) * 60.).ceil().clamp(0., 4096.) as usize;
+                        w.count(steps + 1)?;
+                        for n in 0..steps { w.floats(&[flight.place(now + n as f64 / 60.)])?; }
+                        w.floats(&[flight.to])?;
+                    } else { w.count(0)?; }
+                }
+                _ => return None,
+            }
             w.floats(&[origin])?;
             w.count(rows.offsets.len())?;
             let end = rows.offsets.len().try_into().ok()?;
