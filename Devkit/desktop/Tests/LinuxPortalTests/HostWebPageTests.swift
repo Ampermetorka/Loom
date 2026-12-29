@@ -8,14 +8,24 @@ final class HostWebPageTests: XCTestCase {
     private final class Pane: HostWebPane {
         weak var page: HostWebPage?
         var onWithdraw: () -> Void = {}
+        var offeredCallbacks: [(Int?) -> Void] = []
+        var activeCallback: ((Int?) -> Void)?
         var frame = CGRect.zero, isHidden = false, alphaValue: CGFloat = 1
         var bounds: CGRect { frame }
         var exposedBounds: CGRect { frame }
         let isConcealed = false, isFlipped = true, hostWindow: PlatformWindow? = nil, parentHost: PlatformHost? = nil, subhosts: [PlatformHost] = []
         let pasteTitle = "Insert"
         var isDark = false
-        func offer(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void) {}
-        func withdrawOptions() { onWithdraw() }
+        func offer(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void) {
+            offeredCallbacks.append(chosen)
+            activeCallback = chosen
+        }
+        func withdrawOptions() {
+            onWithdraw()
+            let closing = activeCallback
+            activeCallback = nil
+            closing?(nil)
+        }
         func pageOffersKey(_ name: String, modifiers: UInt32) -> Bool { false }
         func isWithin(_ ancestor: PlatformHost) -> Bool { false }
         func point(_ point: CGPoint, toHost target: PlatformHost?) -> CGPoint { point }
@@ -276,5 +286,110 @@ final class HostWebPageTests: XCTestCase {
         XCTAssertEqual(received[3]["held"] as? Bool, true)
         XCTAssertEqual(received[4]["kind"] as? Int, 0)
         XCTAssertEqual(received[4]["held"] as? Bool, false)
+    }
+
+    func testReplacingOpenOptionsIgnoresSynchronousAndDelayedStaleCallbacks() throws {
+        try startCommandLogger()
+        let pane = Pane()
+        var releasedHold: [UInt32] = []
+        let page = HostWebPage([:], pane: pane, client: Client(), releaseHold: { releasedHold.append($0) })
+        defer { page.close() }
+
+        page.receive("options", ["entries": [["title": "First"], ["title": "Second"]]])
+        page.receive("options", ["entries": [["title": "Third"]]])
+        XCTAssertEqual(pane.offeredCallbacks.count, 2)
+        XCTAssertEqual(releasedHold, [])
+
+        pane.offeredCallbacks[0](0)
+        pane.offeredCallbacks[0](nil)
+        XCTAssertEqual(releasedHold, [])
+
+        pane.offeredCallbacks[1](0)
+        pane.offeredCallbacks[1](nil)
+        XCTAssertEqual(releasedHold, [page.id])
+
+        let received = try waitForCommands(pageID: page.id, count: 2)
+        let choices = received.filter { $0["do"] as? String == "choose" }
+        XCTAssertEqual(choices.count, 1)
+        XCTAssertEqual(choices.first?["index"] as? Int, 0)
+    }
+
+    func testReplacingPastePromptSuppressesStaleAnswerAndHoldRelease() throws {
+        try startCommandLogger()
+        let pane = Pane()
+        var releasedHold: [UInt32] = []
+        let page = HostWebPage([:], pane: pane, client: Client(), releaseHold: { releasedHold.append($0) })
+        defer { page.close() }
+
+        page.receive("paste", ["question": 7])
+        page.receive("options", ["entries": [["title": "Copy"]]])
+        XCTAssertEqual(pane.offeredCallbacks.count, 2)
+        XCTAssertEqual(releasedHold, [])
+
+        pane.offeredCallbacks[0](0)
+        XCTAssertEqual(releasedHold, [])
+
+        pane.offeredCallbacks[1](nil)
+        XCTAssertEqual(releasedHold, [page.id])
+
+        let received = try waitForCommands(pageID: page.id, count: 2)
+        XCTAssertTrue(received.allSatisfy { $0["do"] as? String != "answer" })
+        let choices = received.filter { $0["do"] as? String == "choose" }
+        XCTAssertEqual(choices.count, 1)
+        XCTAssertNil(choices.first?["index"])
+    }
+
+    func testOutOfRangeOptionIndexCancelsWithoutCrashing() throws {
+        try startCommandLogger()
+        let pane = Pane()
+        var releasedHold: [UInt32] = []
+        let page = HostWebPage([:], pane: pane, client: Client(), releaseHold: { releasedHold.append($0) })
+        defer { page.close() }
+
+        page.receive("options", ["entries": [["title": "One"], ["title": "Two"]]])
+        XCTAssertEqual(pane.offeredCallbacks.count, 1)
+
+        pane.offeredCallbacks[0](5)
+        XCTAssertEqual(releasedHold, [page.id])
+
+        let received = try waitForCommands(pageID: page.id, count: 2)
+        let choices = received.filter { $0["do"] as? String == "choose" }
+        XCTAssertEqual(choices.count, 1)
+        XCTAssertNil(choices.first?["index"])
+    }
+
+    func testEndAndCloseSuppressOpenOptionCallback() {
+        let endPane = Pane()
+        var endReleasedHold: [UInt32] = []
+        let endPage = HostWebPage([:], pane: endPane, client: Client(), releaseHold: { endReleasedHold.append($0) })
+        endPage.receive("options", ["entries": [["title": "One"]]])
+        XCTAssertEqual(endPane.offeredCallbacks.count, 1)
+        endPage.end()
+        endPane.offeredCallbacks[0](0)
+        XCTAssertEqual(endReleasedHold, [endPage.id])
+        endPage.close()
+
+        let closePane = Pane()
+        var closeReleasedHold: [UInt32] = []
+        let closePage = HostWebPage([:], pane: closePane, client: Client(), releaseHold: { closeReleasedHold.append($0) })
+        closePage.receive("options", ["entries": [["title": "One"]]])
+        XCTAssertEqual(closePane.offeredCallbacks.count, 1)
+        closePage.close()
+        closePane.offeredCallbacks[0](0)
+        XCTAssertEqual(closeReleasedHold, [])
+    }
+
+    func testReentrantCloseDuringWithdrawDoesNotOfferNewMenu() {
+        let pane = Pane()
+        var releasedHold: [UInt32] = []
+        let page = HostWebPage([:], pane: pane, client: Client(), releaseHold: { releasedHold.append($0) })
+        page.receive("options", ["entries": [["title": "Old"]]])
+        pane.onWithdraw = { [weak pane] in
+            pane?.onWithdraw = {}
+            page.close()
+        }
+        page.receive("options", ["entries": [["title": "New"]]])
+        XCTAssertEqual(pane.offeredCallbacks.count, 1)
+        XCTAssertEqual(releasedHold, [])
     }
 }

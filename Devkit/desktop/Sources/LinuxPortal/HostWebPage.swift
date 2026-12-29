@@ -72,6 +72,7 @@ public final class HostWebPage: LinuxWebPage {
     private var scale = 1.0
     private var heldButton: UInt32?
     private var fillsScreen = false
+    private var optionToken: UInt64 = 0
     private let releaseFocus: (UInt32) -> Void
     private let releaseHold: (UInt32) -> Void
     private lazy var keys = HostPageKeys { [weak self] in self?.pane?.pageOffersKey($0, modifiers: $1) ?? false }
@@ -145,16 +146,22 @@ public final class HostWebPage: LinuxWebPage {
         guard !options.isEmpty else { pane?.withdrawOptions(); return }
         func side(_ name: String) -> Double { ((values[name] as? NSNumber)?.doubleValue ?? 0) / scale }
         show(options, over: values["width"].map { _ in CGRect(x: side("x"), y: side("y"), width: side("width"), height: side("height")) }) { [weak self] index in
-            self?.send("choose", index.map { ["index": $0, "text": options[$0].command == "paste" ? Platform.current.pasteboard.string(forType: .string) ?? "" : ""] } ?? [:])
+            let valid = index.flatMap { options.indices.contains($0) ? $0 : nil }
+            self?.send("choose", valid.map { ["index": $0, "text": options[$0].command == "paste" ? Platform.current.pasteboard.string(forType: .string) ?? "" : ""] } ?? [:])
         }
     }
 
     private func show(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void) {
+        optionToken &+= 1
+        let token = optionToken
         guard let pane else { return chosen(nil) }
         pane.withdrawOptions()
+        guard optionToken == token else { return }
         loom_webkit_hold(id, true)
-        pane.offer(options, over: area) { [id] index in
-            loom_webkit_hold(id, false)
+        pane.offer(options, over: area) { [weak self, id, releaseHold] index in
+            guard let self, self.optionToken == token else { return }
+            self.optionToken &+= 1
+            releaseHold(id)
             chosen(index)
         }
     }
@@ -214,6 +221,7 @@ public final class HostWebPage: LinuxWebPage {
     }
 
     func end() {
+        optionToken &+= 1
         if id != 0 {
             releaseFocus(id)
             releaseHold(id)
@@ -226,6 +234,7 @@ public final class HostWebPage: LinuxWebPage {
 
     public func close() {
         guard id != 0 else { return }
+        optionToken &+= 1
         client = nil
         pane?.withdrawOptions()
         HostWebEngine.shared.close(id)
