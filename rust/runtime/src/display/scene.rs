@@ -1846,7 +1846,12 @@ impl PageLayout {
             let alpha = model.shadow.map_or(1., |shadow| self.color(shadow.ink, Named::Black)[3]);
             let plain_border = is_plain(kind) && !self.paints[e as usize].clips
                 && fx_ref.is_none_or(|fx| fx.sides().is_none() && fx.path().is_none() && !fx.strokes_border(kind) && fx.glass().is_none());
-            if self.movers.motions.get_mut(&e).is_some_and(|motion| motion.hand_over(kind, bare, stroked, &model, alpha, plain_border)) {
+            let glass = fx_ref.is_some_and(|fx| fx.glass().is_some());
+            let container = matches!(kind, Kind::ZStack | Kind::VStack | Kind::HStack)
+                && model.border <= 0. && model.fill.color.is_none() && model.shadow.is_none()
+                && (fx_ref.is_none_or(Effects::only_motions) || glass && self.layout.tree.n(e).kids.count == 0);
+            let framed = glass || self.paints[e as usize].clips;
+            if self.movers.motions.get_mut(&e).is_some_and(|motion| motion.hand_over(kind, bare, container, framed, stroked, &model, alpha, plain_border)) {
                 self.movers.projected_elements.push(e);
                 self.movers.read_time = stage.time;
                 return Some(model);
@@ -3137,6 +3142,7 @@ impl Traversal<'_> {
         let looped = if shown.is_some() && !is_alone { self.movers.looped(e).cloned() } else { None };
         let loops = |part| looped.as_ref().is_some_and(|known| known.has(part));
         let native = shown.as_ref().filter(|_| !is_alone).and_then(|_| self.movers.playback(e));
+        let resize = native.and_then(|p| p.resize);
         let slide = native.and_then(|p| p.slide.clone());
         let native_turn = native.and_then(|p| p.turn.clone());
         let native_fade = native.and_then(|p| p.fade.clone());
@@ -3335,6 +3341,7 @@ impl Traversal<'_> {
             pen.into.exits.unseen.push(pen.into.commands.len());
             pen.open(Effect::Opacity(0.));
         }
+        if let Some((start, duration, _)) = resize { pen.finish_at(start + duration); }
         if let Some(slide) = slide {
             clip = all_source();
             pen.play(slide, [0.; 2]);
