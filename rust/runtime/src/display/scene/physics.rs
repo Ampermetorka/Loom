@@ -400,6 +400,7 @@ struct Simulation {
     ties: Vec<links::Tie>,
     untied: bool,
     ground: Option<i32>,
+    walls: Option<i32>,
     softs: Vec<soft::Soft>,
     soft_limit: usize,
     soft_time: f64,
@@ -475,10 +476,12 @@ impl Simulations {
             sim.config.tick_hz = config.tick_hz;
             sim.config.time_scale = config.time_scale;
         }
-        if sim.reset_pending || sim.config != config || sim.size != size || time < sim.time {
+        if sim.reset_pending || sim.config.scale != config.scale || time < sim.time {
             sim.release_maps();
             **sim = Simulation::new(config, size, trust, time);
             if let Some(room) = &mut room { room.statics = 0; }
+        } else if sim.config != config || sim.size != size {
+            sim.change(config, size);
         }
         if let Some(surface) = &self.surface {
             let b = &surface.limits;
@@ -720,19 +723,7 @@ impl Simulation {
         }
     }
 
-    fn new(config: Config, size: [f64; 2], trust: Trust, time: f64) -> Self {
-        let (limit, joint_limit) = match trust {
-            Trust::Untrusted => (200, 100),
-            Trust::User => (1000, 1000),
-            Trust::App => (4000, 4000),
-        };
-        let mut clock = FixedClock::new(config.hz, 4);
-        let tick_every = config.timing(&mut clock, trust);
-        let mut world = World::new(WorldDef {
-            gravity: config.gravity / config.scale,
-            max_bodies: limit + 2,
-            ..WorldDef::default()
-        });
+    fn raise_walls(world: &mut World, config: &Config, size: [f64; 2]) -> Option<i32> {
         if config.bounds && size[0] > 0. && size[1] > 0. {
             let [width, height] = config.world.unwrap_or(size);
             let w = width as f32 / config.scale;
@@ -757,8 +748,26 @@ impl Simulation {
                         &ShapeDef::default(),
                     );
                 }
+                return Some(id);
             }
         }
+        None
+    }
+
+    fn new(config: Config, size: [f64; 2], trust: Trust, time: f64) -> Self {
+        let (limit, joint_limit) = match trust {
+            Trust::Untrusted => (200, 100),
+            Trust::User => (1000, 1000),
+            Trust::App => (4000, 4000),
+        };
+        let mut clock = FixedClock::new(config.hz, 4);
+        let tick_every = config.timing(&mut clock, trust);
+        let mut world = World::new(WorldDef {
+            gravity: config.gravity / config.scale,
+            max_bodies: limit + 2,
+            ..WorldDef::default()
+        });
+        let walls = Self::raise_walls(&mut world, &config, size);
         Self {
             blocked: false,
             slow_frames: 0,
@@ -787,6 +796,7 @@ impl Simulation {
             ties: Vec::new(),
             untied: false,
             ground: None,
+            walls,
             softs: Vec::new(),
             soft_limit: if trust == Trust::Untrusted { 96 } else { 384 },
             soft_time: 0.,
@@ -806,6 +816,25 @@ impl Simulation {
             last_tick: time,
             config,
         }
+    }
+
+    fn change(&mut self, config: Config, size: [f64; 2]) {
+        let old = std::mem::replace(&mut self.config, config);
+        let resized = std::mem::replace(&mut self.size, size) != size;
+        if resized || old.bounds != self.config.bounds {
+            if let Some(walls) = self.walls.take() {
+                self.world.destroy_body(walls);
+            }
+            self.walls = Self::raise_walls(&mut self.world, &self.config, size);
+        }
+        if old.layers != self.config.layers {
+            self.names = LayerNames::declared(&self.config.layers);
+        }
+        if old != self.config {
+            self.world.set_gravity(self.config.gravity / self.config.scale);
+            self.confetti.seed = self.config.seed.max(1);
+        }
+        self.wake_all();
     }
 
     fn release(&mut self, finished: bool) {

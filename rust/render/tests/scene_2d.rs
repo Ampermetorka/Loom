@@ -1212,6 +1212,46 @@ VStack {
 }
 
 #[test]
+fn settings_and_the_size_change_while_the_bodies_go_on() {
+    let bytes = compile(
+        r#"
+import p2d
+state at = []
+state down = 900
+state wide = 200
+state walls = true
+state fine = 4
+on read() { let runner = p2d.body("runner"); let box = p2d.body("box"); at = [runner.x, runner.y, box.x, box.y] }
+VStack(alignment: .leading) {
+    Physics(gravity: [0, down], bounds: walls, substeps: fine) {
+        Rectangle().frame(width: 20, height: 20).offset(x: 180, y: 40).body(.dynamic, velocity: [1500, 0], friction: 0).id("runner")
+        Rectangle().frame(width: 20, height: 20).offset(x: 80, y: 40).body(.dynamic).id("box")
+    }.frame(width: wide, height: 200)
+}.frame(width: 400, height: 300, alignment: .topLeading)
+"#,
+    );
+    let mut s = surface(400., 300.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let mut run = |change: &[Event<'_>], frames: usize| {
+        page.step(change, &[], s, &mut Host).unwrap();
+        for _ in 0..frames {
+            s.now += 1. / 60.;
+            page.step(&[], &[], s, &mut Host).unwrap();
+        }
+        let reply = page.step(&[Event::Handler("read", &[])], &[], s, &mut Host).unwrap();
+        let loom_runtime::model::Value::List(list) = reply.session.state()[0] else { panic!() };
+        let v = reply.session.values();
+        v.list(list).unwrap().iter().map(|&x| v.double(x).unwrap()).collect::<Vec<_>>()
+    };
+    let set = |slot, value| [Event::Set(loom_runtime::model::SlotId(slot), value)];
+    assert_eq!(run(&[], 120), [176.4, 190., 90., 190.]);
+    assert_eq!(run(&set(2, Input::Int(300)), 30), [172.9, 190., 90., 190.]);
+    assert_eq!(run(&set(4, Input::Int(8)), 30), [169.5, 190., 90., 190.]);
+    assert_eq!(run(&set(1, Input::Int(-300)), 30), [166.1, 152.4, 90., 152.4]);
+    assert_eq!(run(&set(3, Input::Bool(false)), 60), [159.2, -147.7, 90., -147.7]);
+}
+
+#[test]
 fn focused_game_caps_moving_and_static_bodies_and_refuses_background_steps() {
     let bytes = compile(r#"
 state n = range(5)
