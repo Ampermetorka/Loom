@@ -1273,7 +1273,23 @@ impl Shader {
         if is_builtin_instanced && !has_instances {
             return Ok(None);
         }
-        let (passes, blurs, partial_passes) = if fills {
+        let max_items = if trusted { MAX_APP_INSTANCES } else { MAX_INSTANCES };
+        let placed = if has_instances
+            && let Some(Value::String(id)) = fields.find("place")?
+            && let name = fields.values.string(id)?
+            && !name.is_empty()
+        {
+            let count = fields.input("instances")?.double().filter(|count| count.is_finite()).unwrap_or(0.);
+            Some(ShaderPlacement {
+                name: name.into(),
+                count: count.clamp(0., max_items as f64) as usize,
+            })
+        } else {
+            None
+        };
+        let (passes, blurs, partial_passes) = if placed.is_some() {
+            (Vec::new(), Vec::new(), false)
+        } else if fills {
             read_fill_passes(fields, theme, limit, trusted)?
         } else {
             let Some(passes) = super::fill_blur::effect_passes(fields)? else {
@@ -1299,7 +1315,7 @@ impl Shader {
         } else {
             None
         };
-        let raw_textures = if fills {
+        let raw_textures = if fills && placed.is_none() {
             fields.find("textures")?.filter(|&v| v != Value::Null)
         } else {
             None
@@ -1336,13 +1352,6 @@ impl Shader {
                 }
             }
         }
-        let place = match fields.find("place")? {
-            Some(Value::String(id)) if has_instances => Some(fields.values.string(id)?).filter(|name| !name.is_empty()),
-            _ => None,
-        };
-        let max_items = if trusted { MAX_APP_INSTANCES } else { MAX_INSTANCES };
-        let count = fields.input("instances")?.double().filter(|count| count.is_finite()).unwrap_or(0.);
-        let placed = place.map(|name| ShaderPlacement { name: name.into(), count: count.clamp(0., max_items as f64) as usize });
         let instances = if fills && has_instances && placed.is_none() {
             let raw = fields.find("instances")?.unwrap_or(Value::Null);
             read_instances(fields.values, raw, max_items)?
@@ -1378,8 +1387,8 @@ impl Shader {
             fills,
             still: truthy("still")?,
             trusted,
-            passes: if placed.is_some() { Vec::new() } else { passes },
-            blurs: if placed.is_some() { Vec::new() } else { blurs },
+            passes,
+            blurs,
             clock,
             mosaic,
             textures,
@@ -1866,6 +1875,7 @@ mod tests {
                     ("fill", Input::Bool(true)),
                     ("instances", Input::Double(count)),
                     ("place", Input::Text(place)),
+                    ("textures", Input::List(&[Input::Record(&[("element", Input::Text("base"))])])),
                     ("passes", Input::List(&[Input::Record(&[("blur", Input::Double(2.0))])])),
                 ],
                 limits,
@@ -1880,9 +1890,12 @@ mod tests {
         ] {
             let shader = many(count, "spot", limits);
             assert_eq!(shader.placed.unwrap().count, most);
+            assert_eq!(shader.textures, [None, None]);
             assert!(!shader.is_partial && shader.passes.is_empty() && shader.blurs.is_empty());
         }
-        assert!(many(2.0, "", &timing::MotionLimits::TRUSTED).placed.is_none());
+        let plain = many(2.0, "", &timing::MotionLimits::TRUSTED);
+        assert!(plain.placed.is_none());
+        assert!(plain.textures[0].is_some());
 
         let blurred_quad = read(
             &[

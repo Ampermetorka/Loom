@@ -635,7 +635,7 @@ impl DocumentFills {
         pictures: &FillPictures,
     ) -> Option<FillImage> {
         if let Some(placed) = &shader.placed {
-            return self.render_placed(session, element, shader, placed, size, scale, pictures);
+            return self.render_placed(session, element, shader, placed, size, scale);
         }
         if let Some(instances) = shader.instances.as_deref() {
             return self.render_instances(session, element, shader, instances, size, scale, atlas, pictures);
@@ -773,7 +773,6 @@ impl DocumentFills {
         Some(image)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_placed(
         &mut self,
         session: &Session<'_>,
@@ -782,7 +781,6 @@ impl DocumentFills {
         placed: &ShaderPlacement,
         size: [f64; 2],
         scale: f64,
-        pictures: &FillPictures,
     ) -> Option<FillImage> {
         const MOVING_SIDE: f64 = 128.;
         const STILL_SIDE: f64 = 384.;
@@ -820,7 +818,7 @@ impl DocumentFills {
         let image = FillImage { width, height, pixels: rgba(&color, true).into() };
         self.draws = self.draws.wrapping_add(1);
         if let Some(element) = element {
-            let kept = Kept { shader: shader.clone(), pictures: pictures.clone(), size, image: image.clone(), scale, work: None, shown: true };
+            let kept = Kept { shader: shader.clone(), pictures: FillPictures::default(), size, image: image.clone(), scale, work: None, shown: true };
             self.kept.insert(element, kept);
         }
         Some(image)
