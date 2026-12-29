@@ -286,7 +286,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return returned
     }
     func mediaTarget(_ element: Element) -> Value? {
-        element.style.id.isEmpty ? address(element).map(Value.list) : .string(element.style.id)
+        if let ordinal = lentRows.values.first(where: { $0.row === element })?.ordinal { return .list([.int(Int(element.node)), .int(ordinal)]) }
+        return element.style.id.isEmpty ? address(element).map(Value.list) : .string(element.style.id)
     }
     func visitMedia(in target: Value?, _ visit: (Element) -> Void) {
         guard !media.mounts.isEmpty || !fieldLayers.isEmpty, let target, var reply = observe([.string("mediaInside"), target]) else { return }
@@ -1362,7 +1363,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if step == 2 { surface = nil; sync(.scroll); flushPendingSync() }
         return step != 0
     }
-    private struct LentRow { weak var row: Element? }
+    private struct LentRow { weak var row: Element?; var ordinal: Int? }
     private lazy var retiredSpoken = NSHashTable<Element>(options: [.weakMemory, .objectPointerPersonality])
     private var lentRows: [UInt64: LentRow] = [:], heldRows: [UInt64: Element] = [:], recentRows: [Element] = [], sweepAt = 32
     func target(of input: LoomPageInput, at p: CGPoint) -> Element? {
@@ -1395,7 +1396,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         } else { return nil }
         if direction & 8 != 0 { _ = row.adoptRustScroll(content: strip.size, size: frame.size, offset: strip.origin) }
         if lentRows.count >= sweepAt { lentRows = lentRows.filter { $0.value.row != nil }; sweepAt = max(32, lentRows.count * 2) }
-        lentRows[identity] = LentRow(row: row)
+        lentRows[identity] = LentRow(row: row, ordinal: Int(ordinal))
         recentRows = (recentRows.filter { $0 !== row } + [row]).suffix(3)
         return row
     }
