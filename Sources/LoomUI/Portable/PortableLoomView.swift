@@ -1669,7 +1669,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 extension LoomHostView {
     @_spi(LoomDesktop) public func reachedHit(at point: CGPoint) -> LoomHostView? {
         guard let hit = hitTest(superview?.convert(point, from: nil) ?? point) else { return nil }
-        let isOwner = (self as? LoomPresentationHost)?.presented?.view === hit
+        let isOwner = (self as? LoomPresentationHost)?.owner === hit
         var child = self
         while let holder = child.superview {
             guard holder.userInteractionEnabled, (holder as? LoomDocumentModalView)?.takes(hit) != false else { return nil }
