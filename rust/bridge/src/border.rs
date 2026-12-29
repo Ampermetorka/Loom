@@ -2,7 +2,7 @@
 
 use crate::audio::{self, LoomAudioBounds, LoomAudioResult};
 use crate::mac_display::fits::{self, BitmapInfo, Placement};
-use crate::mixer::{self, LoomMixerPlacement, LoomMixerPoint};
+use crate::mixer::{self, LoomMixerPlacement, LoomMixerPoint, LoomMusicDecks};
 use crate::terrain_particles as scene;
 use crate::vectors::LoomVectorPoint;
 use loom_vectors::{geometry::Rect as LoomVectorRect, keyframe_mask::Planar as LoomVectorPlanar};
@@ -747,6 +747,21 @@ extern "C" fn loom_mixer_clip_read(
 #[unsafe(no_mangle)]
 extern "C" fn loom_mixer_synth(name: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || lend(name, length, mixer::synth))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mixer_music(
+    music: LoomMusicDecks,
+    order: u32,
+    flag: u32,
+    now: f64,
+    time: f64,
+    duration: f64,
+    volume: f32,
+) -> LoomMusicDecks {
+    guard(music, || {
+        mixer::music(music, order, flag, now, time, duration, volume)
+    })
 }
 
 #[unsafe(no_mangle)]
