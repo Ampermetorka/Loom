@@ -821,7 +821,7 @@ impl Simulation {
     fn change(&mut self, config: Config, size: [f64; 2]) {
         let old = std::mem::replace(&mut self.config, config);
         let resized = std::mem::replace(&mut self.size, size) != size;
-        if resized || old.bounds != self.config.bounds {
+        if resized || old.bounds != self.config.bounds || old.world != self.config.world {
             if let Some(walls) = self.walls.take() {
                 self.world.destroy_body(walls);
             }

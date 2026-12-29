@@ -1212,6 +1212,35 @@ VStack {
 }
 
 #[test]
+fn changing_the_world_height_moves_the_floor_under_a_resting_body() {
+    let bytes = compile(
+        r#"
+import p2d
+state height = 200
+state y = 0
+on read() { y = p2d.body("box").y }
+Physics(gravity: [0, 900], world: [400, height]) {
+    Rectangle().frame(width: 20, height: 20).offset(x: 80, y: 40).body(.dynamic).id("box")
+}.frame(width: 400, height: 600)
+"#,
+    );
+    let mut s = surface(400., 600.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let mut read = |change: &[Event<'_>], frames: usize| {
+        page.step(change, &[], s, &mut Host).unwrap();
+        for _ in 0..frames {
+            s.now += 1. / 60.;
+            page.step(&[], &[], s, &mut Host).unwrap();
+        }
+        let reply = page.step(&[Event::Handler("read", &[])], &[], s, &mut Host).unwrap();
+        reply.session.values().double(reply.session.state()[1]).unwrap()
+    };
+    assert_eq!(read(&[], 120), 190.);
+    assert_eq!(read(&[Event::Set(loom_runtime::model::SlotId(0), Input::Int(300))], 0), 190.);
+    assert_eq!(read(&[], 120), 290.);
+}
+
+#[test]
 fn settings_and_the_size_change_while_the_bodies_go_on() {
     let bytes = compile(
         r#"
