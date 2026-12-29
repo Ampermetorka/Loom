@@ -1046,7 +1046,7 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
         return made.size
     }
 
-    public func textBrokeLines(_ element: Element) -> Bool? { hosted(element).map { $0.lines > 1 } ?? ElementText.measured(element).flatMap { $0.lines > 0 ? $0.truncated || $0.lines > 1 : nil } }
+    public func textBrokeLines(_ element: Element) -> Bool? { hosted(element).map { $0.lines > 1 } ?? ElementText.measured(element).flatMap { $0.lines > 0 && element.style.firstLineIndent == 0 ? $0.truncated || $0.lines > 1 : nil } }
 
     public func firstBaseline(_ element: Element) -> CGFloat? { hosted(element)?.baseline ?? ElementText.measured(element)?.baselines.first.map { CGFloat($0) } }
 
