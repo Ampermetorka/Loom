@@ -52,6 +52,41 @@ impl StepFills {
         Ok(())
     }
 
+    fn chart_bar_shape(
+        &mut self,
+        area: Frame,
+        color: u32,
+        bars: &[loom_runtime::display::ChartRect],
+    ) -> Result<(), Error> {
+        if bars.len() * 5 > MAX_COMMANDS.saturating_sub(self.verbs.len()) {
+            return Err(Error::Limit);
+        }
+        let count = bars.len() as u32;
+        self.commands.push(Command::Path(self.paths.len() as u32));
+        self.paths.push(Path {
+            verbs: TableRange {
+                start: self.verbs.len() as u32,
+                count: count * 5,
+            },
+            coordinates: TableRange {
+                start: self.coordinates.len() as u32,
+                count: count * 8,
+            },
+            transform: Affine::IDENTITY,
+            color,
+            gradient: None,
+            style: PathStyle::Fill { even_odd: false },
+        });
+        for bar in bars {
+            let (left, top) = (area.x + bar.x, area.y + bar.y);
+            let (right, bottom) = (left + bar.width, top + bar.height);
+            self.verbs.extend([0, 1, 1, 1, 4]);
+            let corners = [left, top, right, top, right, bottom, left, bottom];
+            self.coordinates.extend(corners.map(|v| v as f32));
+        }
+        Ok(())
+    }
+
     pub fn chart_planes(&self) -> [&[Command]; 2] {
         let (plot, overlay) = self.commands.split_at(if self.chart_overlay == 0 {
             self.commands.len()
@@ -479,7 +514,21 @@ impl StepFills {
                 )?;
             }
         }
-        drawing.chart_bars(area, &colors, chart.bars)?;
+        if chart
+            .overlay
+            .as_ref()
+            .is_some_and(|overlay| overlay.tooltip.is_some())
+        {
+            for (index, rects) in &chart.bars {
+                if let Some(&color) = colors.get(*index) {
+                    let half = color & !255 | (f64::from(color & 255) * 0.5).round() as u32;
+                    drawing.chart_bar_shape(area, half, rects)?;
+                }
+            }
+            drawing.chart_bars(area, &colors, chart.highlights)?;
+        } else {
+            drawing.chart_bars(area, &colors, chart.bars)?;
+        }
         for (index, points) in chart.strokes {
             if let Some(&color) = colors.get(index) {
                 drawing.chart_line(

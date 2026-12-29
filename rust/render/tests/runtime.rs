@@ -11889,6 +11889,69 @@ Chart(
 }
 
 #[test]
+fn a_bar_under_the_pointer_keeps_its_colour_and_the_others_have_half_of_it() {
+    use loom_render::{TableRange, step_fills::{Label, StepFills}};
+    use loom_runtime::{
+        controls::{Point, actions::Tap, batch::{Input, TimedInput}},
+        page::{Page, Surface},
+    };
+    let bounds = Frame { x: 0., y: 0., width: 240., height: 260. };
+    let label = |text: &str, _, _| Ok(Label { block: 1, width: text.len() as f64 * 6., height: 12., ascent: 9. });
+    let surface = Surface { viewport: Size { width: 240., height: 260. }, ..Surface::default() };
+    for kind in ["bars", "stackedBars", "line", "area", "step", "stackedArea", "percent"] {
+        let bytes = compiled(&format!(r##"
+Chart(type: .{kind}, series: [
+    ["id": "a", "color": "#ff0000", "values": [10, 40, 20]],
+    ["id": "b", "color": "#0000ff", "values": [5, 15, 30]]
+], x: [1704067200, 1704153600, 1704240000]).frame(width: 240, height: 260)
+"##));
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let mut now = 0.;
+        let mut hover = |page: &mut Page<'_>, x, y| {
+            now += 0.1;
+            let point = Point { x, y };
+            let event = TimedInput { time: now, event: Input::Hover { point, leave_local: None, content_changed: false } };
+            let tap = |_, _, _| Tap { local: point, window: point, modifiers: 0 };
+            page.step_inputs(&[], &[event], Surface { now, ..surface }, &mut Room, tap).unwrap();
+        };
+        let shown = |page: &Page<'_>| {
+            let snap = page.snapshot().unwrap();
+            let commands = &snap.display.drawing().unwrap().commands;
+            let chart = commands.iter().find_map(|c| c.chart(snap.session, snap.layout).unwrap()).unwrap();
+            let drawing = StepFills::step_chart(&chart, &snap, bounds, label).unwrap().unwrap();
+            let list = drawing.list();
+            [0xff0000, 0x0000ff].map(|rgb| {
+                let bars = list.quads.iter().filter(|quad| quad.color >> 8 == rgb);
+                let corners = |f: Frame| [f.x, f.y, f.x + f.width, f.y, f.x + f.width, f.y + f.height, f.x, f.y + f.height];
+                let bars = bars.map(|quad| (corners(quad.shape.frame).map(|v| v as f32).to_vec(), quad.color & 255));
+                let paths = list.paths.iter().filter(|path| path.color >> 8 == rgb);
+                let points = |range: TableRange| list.coordinates[range.start as usize..][..range.count as usize].to_vec();
+                let paths = paths.map(|path| (points(path.coordinates), path.color & 255));
+                (bars.collect::<Vec<_>>(), paths.collect::<Vec<_>>())
+            })
+        };
+        let still = shown(&page);
+        if !kind.to_lowercase().ends_with("bars") {
+            assert!(still.iter().all(|(bars, paths)| bars.is_empty() && paths.iter().any(|path| path.1 == 255)), "{kind}");
+            hover(&mut page, 120., 200.);
+            assert_eq!(shown(&page), still, "{kind}");
+            continue;
+        }
+        assert!(still.iter().all(|(bars, paths)| bars.len() == 3 && bars.iter().all(|bar| bar.1 == 255) && paths.is_empty()), "{kind}");
+        for (place, x) in [40., 120., 200.].into_iter().enumerate() {
+            hover(&mut page, x, 200.);
+            for ((marked, others), (still, _)) in shown(&page).iter().zip(&still) {
+                assert_eq!(*marked, still[place..=place], "{kind} at {place}");
+                let all = still.iter().flat_map(|bar| bar.0.iter().copied()).collect();
+                assert_eq!(*others, [(all, 128)], "{kind} at {place}");
+            }
+        }
+        hover(&mut page, 120., 250.);
+        assert_eq!(shown(&page), still, "{kind}");
+    }
+}
+
+#[test]
 fn chart_legend_shortens_a_title_only_between_whole_characters() {
     use loom_render::step_fills::{Label, StepFills};
     use loom_runtime::page::{Page, Surface};
