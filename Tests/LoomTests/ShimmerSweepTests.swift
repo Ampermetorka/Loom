@@ -49,9 +49,9 @@ final class ShimmerSweepTests: XCTestCase {
         state stripe = 40
         Rect().gradient(type: "shimmer", colors: ["black", "white"], band: stripe, vertical: true)
         """)
-        let runtime = LoomRuntime(document: document, initialState: ["stripe": .double(1e20)])
-        _ = runtime.flush()
-        guard case let .record(fields) = runtime.root.style.gradient else { return XCTFail("Missing gradient") }
+        let runtime = LoomTestPage(document: document, initialState: ["stripe": .double(1e20)])
+        runtime.flush()
+        guard case let .record(fields) = try XCTUnwrap(runtime.root).style.gradient else { return XCTFail("Missing gradient") }
         let sweep = LoomShimmerSweep(fields, size: CGSize(width: 80, height: 12))
         XCTAssertEqual(sweep.band, 1e20)
         XCTAssertTrue(sweep.vertical)
