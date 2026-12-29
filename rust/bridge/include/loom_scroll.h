@@ -179,12 +179,6 @@ bool loom_span_keeps(double origin, double at, double old, double previous, doub
 LoomPinRange loom_span_range(const void *_Nullable offsets, const void *_Nullable heights, size_t count, double origin, double top, double bottom, bool window, size_t previous, LoomPinRange old);
 size_t loom_span_turns(LoomPinBounds bounds, const LoomPinBounds *_Nonnull leaders, size_t count, void *_Nonnull out, size_t length);
 size_t loom_span_motion(LoomPinBounds bounds, LoomPinBounds old, double from, bool known, double end, bool release, void *_Nonnull out, size_t length);
-typedef struct { bool edge, populated; } LoomPinState;
-LoomPinState loom_pin_state(bool held, bool bottom, bool sticky, bool rtl, double value, double limit, double height, double lead, double top, double end, double padding);
-double loom_pin_target(double value, double before, double after, bool elastic, bool rtl, double oldY, double newY);
-bool loom_pin_rows(bool edge, bool held);
-bool loom_pin_bottom(bool edge, bool bottom, bool populated);
-bool loom_pin_placed(intptr_t count, bool laid, intptr_t offsets, intptr_t heights);
 double loom_glide_project(double *_Nonnull times, size_t count, double *_Nonnull offsets, size_t length, double position, double hold);
 size_t loom_pin_steps(double span);
 double loom_pin_time(double begin, double span, size_t index, size_t count);
@@ -219,11 +213,6 @@ bool loom_scroll_stretches(LoomScrollEdges edges, bool scroll, double offset, do
 bool loom_scroll_placed(double over, double old, double offset, double placed);
 double loom_scroll_bounce_speed(double delta, double now, double last);
 double loom_scroll_shown(double value, double delta, double limit);
-intptr_t loom_pin_survivor(const double *_Nonnull positions, size_t count, bool grid);
-LoomControlRect loom_pin_window(double offset, double top, bool rtl, double width, double height, bool across);
-bool loom_pin_visible(double offset, double height, double first, bool sticky, bool header);
-uint8_t loom_pin_unmeasured(bool enabled, bool empty, double first, double total);
-double loom_pin_shift(double current, double offset);
 double loom_course_time(uint64_t id, double from, double v, double top, double bottom, double height, double now);
 double loom_course_interval(double value);
 typedef struct { double time, x, y, scale, opacity; } LoomPathFrame;

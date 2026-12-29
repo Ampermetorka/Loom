@@ -1129,6 +1129,7 @@ pub struct PinRange {
     pub end: usize,
 }
 
+#[cfg(test)]
 #[repr(C)]
 #[derive(Default)]
 pub struct Pin {
@@ -1136,6 +1137,7 @@ pub struct Pin {
     populated: bool,
 }
 
+#[cfg(test)]
 pub fn pin(
     held: bool,
     bottom: bool,
@@ -1163,6 +1165,7 @@ pub fn pin(
     }
 }
 
+#[cfg(test)]
 pub fn pin_target(
     value: f64,
     before: f64,
@@ -1314,8 +1317,10 @@ pub fn stretches(edges: ScrollEdges, scroll: bool, offset: f64, delta: f64) -> b
         && stretch::reaches(edges.into(), offset - delta)
 }
 
+#[cfg(test)]
 use loom_runtime::layout::page::PageLayout;
 
+#[cfg(test)]
 pub fn pin_survivor(positions: &[f64], grid: bool) -> isize {
     let mut valid = positions
         .iter()
@@ -1328,22 +1333,6 @@ pub fn pin_survivor(positions: &[f64], grid: bool) -> isize {
         PageLayout::stable_row(&valid.collect::<Vec<_>>(), &mut Vec::new())
     };
     choice.map_or(-1, |(index, _)| index as isize)
-}
-pub fn pin_window(
-    offset: f64,
-    top: f64,
-    rtl: bool,
-    width: f64,
-    height: f64,
-    across: bool,
-) -> ControlRect {
-    let first = (if rtl { -offset } else { offset }) - top;
-    let last = first + if across { width } else { height };
-    ControlRect {
-        x: first,
-        y: last,
-        ..Default::default()
-    }
 }
 
 pub fn stay(
@@ -3091,4 +3080,59 @@ fn view_swipe_waits_for_changes_and_rechecks_the_target_on_lift() {
     assert_eq!(view_swipe(8, 0., 0., 51., true, true, true).direction, 1);
     assert_eq!(view_swipe(8, 0., 0., 51., true, false, true).direction, 0);
     assert!(!step(16, 0., 0., 51.).consumed);
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+
+    #[test]
+    fn a_scroll_at_its_edge_keeps_the_edge() {
+        for (offset, edge) in [(0., true), (0.5, true), (0.6, false), (-3., true), (40., false)] {
+            assert_eq!(pin(false, false, false, false, offset, 211., 311., 0., 0., 0., 0.).edge, edge, "{offset}");
+            assert!(!pin(true, false, false, false, offset, 211., 311., 0., 0., 0., 0.).edge);
+        }
+    }
+
+    #[test]
+    fn a_chat_stays_at_the_bottom_only_with_content() {
+        let chat = pin(false, true, true, false, 60., 211., 311., 0., 0., 0., 0.);
+        assert!(chat.edge);
+        assert!(chat.populated);
+        assert!(!pin(true, true, true, false, 85., 211., 311., 0., 0., 0., 0.).edge);
+        assert!(!pin(false, true, false, false, 85., 211., 311., 0., 0., 0., 0.).edge);
+        let end = 311. - 100. - 0. - 0.5;
+        let empty = pin(false, true, true, false, 85., 211., 311., 0., 100., end, 0.);
+        assert!(!empty.populated);
+        assert!(empty.edge);
+        assert!(pin(false, true, true, false, 85., 211., 311., 0., 100., end - 0.1, 0.).populated);
+        assert!(!pin(false, true, true, false, 85., 211., 311., 0.2, 100., end - 0.1, 0.).populated);
+    }
+
+    #[test]
+    fn the_earliest_longest_run_survives_missing_rows_and_tied_positions() {
+        let choices = [None, Some(0), Some(1), Some(2)];
+        for length in 0..=7usize {
+            for pattern in 0..1usize << (length * 2) {
+                let values: Vec<Option<i32>> = (0..length).map(|at| choices[(pattern >> (at * 2)) & 3]).collect();
+                let positions: Vec<f64> = values
+                    .iter()
+                    .map(|value| value.map_or(f64::NAN, |value| value as f64 * 0.5 - 1.))
+                    .collect();
+                let mut lengths = vec![0; length];
+                for i in (0..length).rev() {
+                    let Some(start) = values[i] else { continue };
+                    lengths[i] = 1;
+                    for j in i + 1..length {
+                        if values[j].is_some_and(|next| start <= next) {
+                            lengths[i] = lengths[i].max(lengths[j] + 1);
+                        }
+                    }
+                }
+                let best = lengths.iter().copied().max().filter(|&best| best > 0);
+                let expected = best.map_or(-1, |best| lengths.iter().position(|&other| other == best).unwrap() as isize);
+                assert_eq!(pin_survivor(&positions, false), expected, "{values:?}");
+            }
+        }
+    }
 }
