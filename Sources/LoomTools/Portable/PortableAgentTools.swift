@@ -35,45 +35,49 @@ extension LoomReadingHost {
 
 public struct LoomToolSpec {
     public let name: String
-    public private(set) var description: String
-    public private(set) var parameters: [(name: String, type: String, description: String)]
+    public let description: String
+    public let parameters: [(name: String, type: String, description: String)]
     public let required: [String]
 
-    struct Catalog {
+    final class Catalog {
         private struct Entry: Decodable {
             let name, description: String
             let parameters: [[String]]
             let required: [String]
         }
 
-        private let tools: [LoomToolSpec]
-        private let docs, screen: Int
+        private let scope: String
+        private let lock = NSLock()
+        private var cached: (String, [[String]], [LoomToolSpec])?
 
-        init(_ scope: String) {
-            do {
-                let data = try LoomToolRequest.run("toolSpecs", ["scope": scope])
-                let entries = try JSONDecoder().decode([Entry].self, from: data)
-                guard let topics = entries.firstIndex(where: { $0.name == "loom_docs" }),
-                      let example = entries.firstIndex(where: { $0.name == "loom_read_screen" }),
-                      entries[example].parameters.first?.first == "id",
-                      entries.allSatisfy({ $0.parameters.allSatisfy { $0.count == 3 } }) else {
-                    throw LoomToolError("Malformed tool catalog")
-                }
-                docs = topics
-                screen = example
-                tools = entries.map { entry in
-                    LoomToolSpec(name: entry.name, description: entry.description, parameters: entry.parameters.map { ($0[0], $0[1], $0[2]) }, required: entry.required)
-                }
-            } catch {
-                preconditionFailure("Invalid embedded tool catalog: \(error)")
-            }
+        init(_ scope: String) { self.scope = scope }
+
+        private var topics: [[String]] {
+            LoomDocs.hostTopics.map { [$0, LoomHostProfile.current.doc($0) ?? ""] }
+        }
+
+        func data(schemas: Bool, topics: [[String]]? = nil) throws -> Data {
+            try LoomToolRequest.run("toolSpecs", ["scope": scope, "example": LoomHostProfile.current.tooling.exampleScreenID,
+                                                  "topics": topics ?? self.topics, "schemas": schemas])
         }
 
         var bound: [LoomToolSpec] {
-            var result = tools
-            result[docs].description += LoomReadingTools.hostTopicsDescription
-            result[screen].parameters[0].description += LoomHostProfile.current.tooling.exampleScreenID
-            return result
+            let example = LoomHostProfile.current.tooling.exampleScreenID
+            let topics = self.topics
+            lock.lock()
+            defer { lock.unlock() }
+            if let cached, cached.0 == example, cached.1 == topics { return cached.2 }
+            do {
+                let entries = try JSONDecoder().decode([Entry].self, from: data(schemas: false, topics: topics))
+                guard entries.allSatisfy({ $0.parameters.allSatisfy { $0.count == 3 } }) else { throw LoomToolError("Malformed tool catalog") }
+                let tools = entries.map { entry in
+                    LoomToolSpec(name: entry.name, description: entry.description, parameters: entry.parameters.map { ($0[0], $0[1], $0[2]) }, required: entry.required)
+                }
+                cached = (example, topics, tools)
+                return tools
+            } catch {
+                preconditionFailure("Invalid embedded tool catalog: \(error)")
+            }
         }
     }
 }
@@ -88,15 +92,17 @@ public class LoomReadingTools {
     }
 
     private static let reading = LoomToolSpec.Catalog("reading")
-    public class var specs: [LoomToolSpec] { reading.bound }
+    class var catalog: LoomToolSpec.Catalog { reading }
+    public class var specs: [LoomToolSpec] { catalog.bound }
+
+    static var hostTopicsDescription: String {
+        let data = try? LoomToolSpec.Catalog("topics").data(schemas: false)
+        return String(decoding: data ?? Data(), as: UTF8.self)
+    }
 
     public class var schemas: String {
-        let schemas: [[String: Any]] = specs.map { spec in
-            var properties: [String: Any] = [:]
-            for p in spec.parameters { properties[p.name] = ["type": p.type, "description": p.description] }
-            return ["name": spec.name, "description": spec.description, "input_schema": ["type": "object", "properties": properties, "required": spec.required]]
-        }
-        let data = (try? JSONSerialization.data(withJSONObject: schemas, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+        guard let raw = try? catalog.data(schemas: true), let values = try? JSONSerialization.jsonObject(with: raw),
+              let data = try? JSONSerialization.data(withJSONObject: values, options: [.prettyPrinted, .sortedKeys]) else { return "" }
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -188,20 +194,6 @@ public class LoomReadingTools {
         let id = try string(args, "id")
         guard LoomScreenResolver.isValidScreenId(id), host.screens().contains(where: { $0.id == id }) else { throw LoomToolError("unknown screen \(id); see loom_list_screens") }
         return id
-    }
-
-    static var hostTopicsDescription: String {
-        var topics: [String] = []
-        for topic in LoomDocs.hostTopics {
-            let lines = (LoomDocs.hostPage(topic) ?? "").split(whereSeparator: \.isNewline)
-            if let title = lines.first(where: { $0.hasPrefix("# ") }) {
-                topics.append("\(topic) (\(title.dropFirst(2)))")
-            } else {
-                topics.append(topic)
-            }
-        }
-        guard !topics.isEmpty else { return "" }
-        return " Host topics: " + topics.joined(separator: ", ") + "."
     }
 
     public static let noPreludeText = LoomPortableCommandLine.noPreludeText

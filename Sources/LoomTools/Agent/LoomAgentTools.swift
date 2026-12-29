@@ -34,7 +34,7 @@ public final class LoomAgentTools: LoomEditingTools {
     }
 
     private static let agentCatalog = LoomToolSpec.Catalog("agent")
-    public override class var specs: [LoomToolSpec] { agentCatalog.bound }
+    override class var catalog: LoomToolSpec.Catalog { agentCatalog }
 
     override func reviewChange(id: String, original: String, source: String, into report: inout [String: Any]) -> Bool {
         do {

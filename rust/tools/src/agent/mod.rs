@@ -37,44 +37,7 @@ fn specs() -> Vec<Value> {
 }
 
 fn schemas(extra: &str) -> Value {
-    Value::list(
-        specs()
-            .into_iter()
-            .map(|spec| {
-                let mut properties = spec
-                    .field("parameters")
-                    .as_list()
-                    .unwrap()
-                    .iter()
-                    .map(|entry| {
-                        let values = entry.as_list().unwrap();
-                        (
-                            values[0].as_str().unwrap().into(),
-                            object([
-                                ("type", values[1].clone()),
-                                ("description", values[2].clone()),
-                            ]),
-                        )
-                    })
-                    .collect::<Vec<(Rc<str>, Value)>>();
-                properties.sort_by(|a, b| a.0.cmp(&b.0));
-                let schema = object([
-                    ("type", Value::string("object")),
-                    ("properties", Value::Record(Record::from_pairs(properties))),
-                    ("required", spec.field("required").clone()),
-                ]);
-                let mut description = spec.string("description").unwrap().to_string();
-                if spec.string("name") == Some("loom_docs") {
-                    description.push_str(extra)
-                }
-                object([
-                    ("name", spec.field("name").clone()),
-                    ("description", Value::string(&description)),
-                    ("input_schema", schema),
-                ])
-            })
-            .collect(),
-    )
+    catalog::schemas(specs(), extra)
 }
 
 fn required<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
@@ -1291,23 +1254,9 @@ pub(crate) fn command_with_captures(
     parsed.require(cmd, if cmd == "tools" { 0..=0 } else { 1..=2 })?;
     let config = parsed.runtime_environment()?;
     if cmd == "tools" {
-        let mut extra = String::new();
-        if let Some(p) = &config.profile
-            && !p.docs.is_empty()
-        {
-            let topics = p
-                .docs
-                .iter()
-                .map(|(topic, page)| {
-                    if let Some(title) = page.lines().find_map(|s| s.strip_prefix("# ")) {
-                        format!("{topic} ({title})")
-                    } else {
-                        topic.to_string()
-                    }
-                })
-                .collect::<Vec<_>>();
-            extra = format!(" Host topics: {}.", topics.join(", "));
-        }
+        let extra = catalog::topics(config.profile.iter().flat_map(|profile| {
+            profile.docs.iter().map(|(topic, page)| (topic.as_str(), page.as_str()))
+        }));
         return Ok((pretty(&schemas(&extra)), true));
     }
     let name = parsed.words[0];

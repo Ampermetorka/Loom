@@ -35,7 +35,7 @@ public class LoomEditingTools: LoomReadingTools {
     }
 
     private static let editingCatalog = LoomToolSpec.Catalog("editing")
-    public override class var specs: [LoomToolSpec] { editingCatalog.bound }
+    override class var catalog: LoomToolSpec.Catalog { editingCatalog }
 
     func reviewChange(id: String, original: String, source: String, into report: inout [String: Any]) -> Bool {
         report["renderCheck"] = "skipped"
