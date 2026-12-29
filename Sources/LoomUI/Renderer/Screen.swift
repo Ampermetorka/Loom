@@ -95,7 +95,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if scenes != nil { loom_host_scene_parts(!GlassHost.capturing && !clock.usesRecordedTime) }
         if hostedPage != nil { loom_host_page_part(part, (painter.holdsContent ? 2 : 0) | (painter.scrollPlanes.contains(.view) ? 4 : 0) | ((1 << UInt32(raisedScrolls.count)) - 1) << 3) }
         guard page.children.allSatisfy({ loom_host_page_child($0, $1, $2, $3) }) else { return decline("invalid hosted page") }
-        for (name, layer) in raised where layer.presented != nil && layer.screen.permitsRustDisplay {
+        for (name, layer) in raised where layer.presented != nil && layer.screen.permitsPresentation {
             guard let part = layer.presented, let source = layer.screen.hostedPage, let handle = source.handle, let root = source.handles([part.element]).first else { continue }
             let frame = part.element.layoutFrameInRoot
             loom_host_page_presented_scene(name, handle, UInt64(truncatingIfNeeded: root.id), part.origin.x, part.origin.y, frame.minX, frame.minY, part.isForeground)
@@ -204,6 +204,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.resetWake()
         if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }
         guard let handle = hostedPage?.handle else { _ = decline("hosted page lost"); return nil }
+        if !type.secrets.isEmpty, document.uses(.transition) {
+            if hostedPage?.hasLeavingViews != true { type.departingSecrets.removeAll() }
+            else if type.departingSecrets.isEmpty { type.departingSecrets = type.secretTexts.values.compactMap { $0.element?.textLayout as? TextBlock } }
+        }
         rustPageTime = (time, clock.uptime())
         if let next = takeFocusReveal() { hostedPage?.revealFocus(next) }
         guard hostedPage?.framesCurrent == true || hostedPage?.wheelFrames == true || runtime.adoptFrames(runtime) else { _ = decline("host frames unavailable"); return nil }
@@ -237,10 +241,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 child.beginFrame(inner.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
                 defer { child.drawing = false }
                 (child.drawsRustPage, child.rustPagePlace, child.rustPageTime) = (false, nil, nil)
-                if child.isSecret {
-                    if child.updateHostedPage(child.size, scale: scale, time: time) == nil { nested[name] = child }
-                    return
-                }
                 guard child.permitsRustDisplay, let result = child.prepareRustPage(child.size, scale, time) else { return }
                 (nested[name], child.drawsRustPage) = (child, true)
                 child.answerRustWishes()
@@ -258,9 +258,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             let child = layer.screen
             child.beganNumber = frameNumber
             if !child.isDrawn(with: frameRoot ?? self) {
-                if !child.permitsRustDisplay { child.bindPrivateText(time); continue }
+                if !child.permitsPresentation { child.bindPrivateText(time); continue }
                 let roots = raised.values.compactMap { $0.screen === child ? $0.presented?.element : nil }
-                child.presentsMedia = !child.isSecret && child.document.nodes.contains { $0.kind == .media }
+                child.presentsMedia = child.document.nodes.contains { $0.kind == .media }
                 if child.hasFireTimer || child.presentsMedia { child.supplyTimerWall([.list(child.hostedPage?.handles(roots).map { .int($0.id) } ?? [])]) }
                 guard child.updateHostedPage(child.size, scale: scale, time: time) == nil else { continue }
                 if child.presentsMedia, let id = child.hostedPage?.handle { children.append(("\u{1f}\(handle):\(name)", id, 0, true)) }
@@ -723,7 +723,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #if LOOM_PORTABLE
     var wordLayers: [String: LoomDustLayer] = [:]
     private var holdsSecretInput: Bool { !secretInputs.isEmpty || painter.texts.holdsSecret || painter.field?.element?.style.secretField.isEmpty == false || rustFieldElement?.style.secretField.isEmpty == false }
-    var permitsRustDisplay: Bool { permitsCapture && !painter.leavesOutProtected }
+    private var permitsRustDisplay: Bool { !painter.leavesOutProtected && (!GlassHost.capturing || permitsCapture) }
+    private var permitsPresentation: Bool { !painter.leavesOutProtected && permitsCapture }
     var permitsCapture: Bool { !isSecret && !isShielded && !isHeldFromCapture() && !holdsSecretInput && type.secrets.isEmpty && !holdsOldSecrets }
     private var secretInputs: [String: DesktopSecretInput] = [:], refreshingInputs = false
     private(set) lazy var sound = LoomAudioPlugin.applies(to: document) ? LoomAudioPlugin(view: self) : nil
@@ -1211,7 +1212,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     var isHeldFromCapture: () -> Bool = { false }
     var showsGuarded: Bool {
-        isShielded || pageGuarded || painter.showsGuarded || nested.values.contains(where: \.showsGuarded) || painter.flights?.airborne(in: self).contains(where: { protects(around: $0, subtree: true) }) == true
+        !permitsCapture || pageGuarded || painter.showsGuarded || nested.values.contains(where: \.showsGuarded) || painter.flights?.airborne(in: self).contains(where: { protects(around: $0, subtree: true) }) == true
             || raised.values.contains { layer in layer.presented.map { !$0.isForeground && layer.screen.protects(around: $0.element, subtree: true, upTo: self) } == true }
     }
 
