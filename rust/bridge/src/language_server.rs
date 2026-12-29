@@ -109,12 +109,15 @@ fn paths(files: Vec<std::path::PathBuf>) -> String {
 
 pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
     crate::bytes(|| {
-        let result = if kind == 2 {
+        let result = if kind == 1 {
+            use loom_compiler::language::Fields;
             let request = loom_compiler::json::read(input, 2_000_032, 12, true)?;
-            contracts::call(&request)
-        } else if kind == 1 {
-            let request = loom_compiler::json::read(input, 2_000_032, 4, true)?;
-            fixtures::call(&request)
+            match request.string("operation")? {
+                "profile" => scenarios::profile(&request),
+                "step" => fixtures::call(&request),
+                "contracts" => contracts::call(&request),
+                _ => return None,
+            }
         } else {
             std::thread::scope(|scope| {
                 std::thread::Builder::new()

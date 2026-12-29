@@ -8155,6 +8155,12 @@ control_calls! {
     fn loom_mock_open() -> LoomBridgeAnswer = FAILED_ANSWER, mock_clock::open();
     fn loom_mock_schedule(id:u64,time:f64) -> u64 = 0, mock_clock::schedule(id, time);
     fn loom_mock_cancel(id:u64,token:u64) -> () = (), mock_clock::cancel(id, token);
+    fn loom_mock_pick(id:u64,key:*const u8,length:usize,count:usize,repeat:u8) -> usize = 0,
+        code_text(key, length, 0, |key| mock_clock::pick(id, key, count, repeat != 0));
+    fn loom_mock_empty(key:*const u8,length:usize) -> u8 = 0, code_text(key, length, 0, mock_clock::empty);
+    fn loom_mock_reset(id:u64,scripts:u8) -> () = (), mock_clock::reset(id, scripts != 0);
+    fn loom_mock_report(id:u64,key:*const u8,length:usize) -> u8 = 0,
+        code_text(key, length, 0, |key| u8::from(mock_clock::report(id, key)));
     fn loom_mock_end(time:f64,millis:f64) -> f64 = f64::NAN, mock_clock::end(time, millis);
     fn loom_mock_live(id:u64) -> mock_clock::Due = Default::default(), mock_clock::live(id);
     fn loom_mock_next(id:u64,end:f64,delivered:usize) -> mock_clock::Due = Default::default(), mock_clock::next(id, end, delivered);
