@@ -45,8 +45,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var rustPageTime: (shown: Double, at: Double)?
     var rustPageNow: Double { rustPageTime.map { $0.shown + clock.uptime() - $0.at } ?? clock.now }
 
+    private var declined = false
     private func decline(_ reason: String) -> Bool {
-        rustDragWindow = nil
+        (rustDragWindow, declined) = (nil, true)
         if fallbackReason != reason { loom_host_page_fallback(String(hostedPage?.handle ?? 0), reason); fallbackReason = reason }
         return false
     }
@@ -83,7 +84,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
-        (drawsRustPage, rustPagePlace, rustPageTime) = (false, nil, nil)
+        (drawsRustPage, rustPagePlace, rustPageTime, declined) = (false, nil, nil, false)
         #if LOOM_NO_SWIFT_ENGINE
         if needsInputLayout { takeUpdates(in: size); relayout() }
         #endif
@@ -853,10 +854,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.reducesMotion = reducesMotion
         #if LOOM_PORTABLE && !os(Android)
         if drawsRustPage { checkReorder() }
-        if RustHostedPage.rustOnly || RustHostedPage.isOn && hostedRefusal?.runtime != ObjectIdentifier(runtime) {
-            let previous = drawnPlaces.0
-            guard drawRustPage(size, scale: scale, time: time, canvas: canvas) else { return }
-            if runtime.hoverHandlers, hoveredChild == nil, let pointer, previous != runtime.changeCount { lookAfterRustScroll(pointer) }
+        if RustHostedPage.rustOnly || RustHostedPage.isOn && hostedRefusal?.runtime != ObjectIdentifier(runtime), drawRustPage(size, scale: scale, time: time, canvas: canvas) || !declined || RustHostedPage.rustOnly && !painter.isStage {
+            guard drawsRustPage else { return }
+            if runtime.hoverHandlers, hoveredChild == nil, let pointer, drawnPlaces.0 != runtime.changeCount { lookAfterRustScroll(pointer) }
             adjusted = nil
             return finishRustPage(at: time)
         }
