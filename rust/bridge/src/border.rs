@@ -12470,42 +12470,12 @@ control_calls! {
     };
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 #[test]
-fn warmed_2d_steps_do_not_grow_the_process_heap() {
+fn warmed_2d_steps_do_not_grow_world_storage() {
     use loom_physics_2d::{
         admission::WorldDef, geometry::Geometry, math::V2, types::{BodyDef, BodyType, ShapeDef}, world::World,
     };
-    const CHILD: &str = "LOOM_MEASURE_2D_HEAP";
-    if std::env::var_os(CHILD).is_none() {
-        let result = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "border::warmed_2d_steps_do_not_grow_the_process_heap"])
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stdout));
-        assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
-        return;
-    }
-
-    #[derive(Default)]
-    #[repr(C)]
-    struct Statistics {
-        blocks_in_use: u32,
-        size_in_use: usize,
-        max_size_in_use: usize,
-        size_allocated: usize,
-    }
-
-    fn blocks() -> u32 {
-        unsafe extern "C" {
-            fn malloc_zone_statistics(zone: *mut std::ffi::c_void, result: &mut Statistics);
-        }
-        let mut result = Statistics::default();
-        unsafe { malloc_zone_statistics(std::ptr::null_mut(), &mut result) }
-        result.blocks_in_use
-    }
-
     let mut world = World::new(WorldDef::default());
     let ground = world.create_body(&BodyDef::new(BodyType::Static, V2::ZERO));
     let floor = Geometry::Box {
@@ -12521,7 +12491,9 @@ fn warmed_2d_steps_do_not_grow_the_process_heap() {
         }
     }
     for _ in 0..5 { world.step(1. / 60., 4); }
-    let before = blocks();
-    for _ in 0..60 { world.step(1. / 60., 4); }
-    assert!(blocks() <= before);
+    let before = world.memory_report();
+    for step in 0..60 {
+        world.step(1. / 60., 4);
+        assert_eq!(world.memory_report(), before, "step {step}");
+    }
 }
