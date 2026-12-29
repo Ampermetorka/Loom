@@ -30,6 +30,7 @@ module CLoomBridge {
     header "loom_vectors.h"
     header "loom_text_tools.h"
     header "loom_editor_selection.h"
+    header "loom_text_checking.h"
     header "loom_shader.h"
     header "loom_glass_uniforms.h"
     header "loom_wire_bytes.h"

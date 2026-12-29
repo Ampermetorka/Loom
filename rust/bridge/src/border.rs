@@ -8391,6 +8391,78 @@ mod selection_geometry {
 
 }
 
+mod text_checking {
+    use super::{FAILED_ANSWER, LoomBridgeAnswer, guard, lend, lend_optional, lend_written, spelling};
+    use loom_runtime::controls::text_checking::{self as checking, CORRECTION, DASH, DOT, QUOTE, REPLACEMENT, Span};
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct Flags { count: usize, skips: bool, skipped: Span }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct Dots { y: f64, size: f64, count: usize }
+
+    control_calls! {
+        fn loom_checking_clamp(range:Span,length:isize) -> Span = Span::default(), range.clamp(length);
+        fn loom_checking_record(waits:bool,pending:Span,edited:Span,delta:isize,length:isize) -> Span = Span::default(),
+            checking::record_edit(waits.then_some(pending), edited, delta, length);
+        fn loom_checking_rechecks(skipped:Span,selection:Span) -> bool = false, checking::rechecks(skipped, selection);
+        fn loom_checking_classify(rows:*mut isize,count:usize,typing:bool,caret:isize,length:isize) -> Flags = Flags::default(),
+            lend_written(rows, count.saturating_mul(4), |rows| {
+                let (count, skipped) = checking::classify(rows.unwrap_or_default(), typing.then_some(caret), length);
+                Flags { count, skips: skipped.is_some(), skipped: skipped.unwrap_or_default() }
+            });
+        fn loom_checking_mark(state:isize) -> isize = 0, checking::mark(state);
+        fn loom_checking_next(locations:*const isize,count:usize,selection:Span) -> isize = -1,
+            lend_optional(locations, count, |locations| checking::next(locations?, selection))
+                .and_then(|found| isize::try_from(found).ok()).unwrap_or(-1);
+        fn loom_checking_dots(line_min_y:f64,line_max_y:f64,baseline:f64,min_x:f64,max_x:f64,inset:f64,origin_y:f64,places:*mut f64,count:usize)
+            -> Dots = Dots::default(), lend_written(places, count, |places| {
+                let (y, count) = checking::dots([line_min_y, line_max_y], baseline, [min_x, max_x], inset, origin_y, places.unwrap_or_default());
+                Dots { y, size: DOT, count }
+            });
+        fn loom_typing_kinds(quote:bool,separator:bool,quotes:bool,dashes:bool,corrections:bool,replacements:bool) -> u32 = 0, {
+            let settings = [(quotes, QUOTE), (dashes, DASH), (corrections, CORRECTION), (replacements, REPLACEMENT)];
+            checking::typing_kinds(quote, separator, settings.iter().filter(|kind| kind.0).fold(0, |all, kind| all | kind.1))
+        };
+        fn loom_typing_plan(rows:*const isize,count:usize,caret:isize,typed:isize,order:*mut usize) -> usize = 0,
+            lend_optional(rows, count.saturating_mul(3), |rows| lend_written(order, count, |order| {
+                Some(checking::plan(rows?, caret, typed, order?))
+            })).unwrap_or(0);
+        fn loom_typing_caret(caret:isize,rows:*const isize,count:usize,length:isize) -> isize = caret,
+            lend_optional(rows, count.saturating_mul(3), |rows| rows.map(|rows| checking::adjusted_caret(caret, rows, length))).unwrap_or(caret);
+        fn loom_typing_substitutions(letters:*const u16,count:usize,shift:usize,quotes:bool,dashes:bool,marks:*const u16,marks_count:usize)
+            -> LoomBridgeAnswer = FAILED_ANSWER, lend(letters, count, |letters| lend_optional(marks, marks_count, |marks| {
+                spelling::substitutions(letters, shift, quotes, dashes, marks)
+            }));
+    }
+
+    #[test]
+    fn rows_are_read_in_place_and_null_buffers_only_count() {
+        let mut rows = [1, 0, 2, 3, 2, 10, 1, 2, 1, 0, 30, 4, 7, 7, 7, 7];
+        let found = loom_checking_classify(rows.as_mut_ptr(), 3, true, 31, 20);
+        assert_eq!((found.count, found.skips, found.skipped), (2, true, Span::new(30, 4)));
+        assert_eq!(rows[..8], [1, 2, 3, 0, 2, 11, 2, 0]);
+        assert_eq!(rows[12..], [7, 7, 7, 7]);
+        assert_eq!(loom_checking_classify(std::ptr::null_mut(), 2, false, 0, 20).count, 0);
+        let counted = loom_checking_dots(10., 30., 14., 0., 20., 0., 0., std::ptr::null_mut(), 0);
+        let mut places = [0.; 6];
+        let filled = loom_checking_dots(10., 30., 14., 0., 20., 0., 0., places.as_mut_ptr(), 6);
+        assert_eq!((counted.count, counted.y, counted.size), (5, 26., 2.5));
+        assert_eq!((filled.count, places), (5, [0., 4., 8., 12., 16., 0.]));
+        assert_eq!(loom_checking_next(std::ptr::null(), 0, Span::default()), -1);
+        assert_eq!(loom_checking_next([5, 15].as_ptr(), 2, Span::new(18, 2)), 0);
+        let mut order = [9; 3];
+        let plan = [2, 0, 4, 0, 4, 1, 1, 2, 2];
+        assert_eq!(loom_typing_plan(plan.as_ptr(), 3, 5, 1, order.as_mut_ptr()), 2);
+        assert_eq!(order, [1, 0, 9]);
+        assert_eq!(loom_typing_plan(std::ptr::null(), 3, 5, 1, order.as_mut_ptr()), 0);
+        assert_eq!(loom_typing_caret(10, [0, 3, 5, 10, 2, 9].as_ptr(), 2, 99), 19);
+        assert_eq!(loom_typing_kinds(false, true, true, true, true, false), 6);
+    }
+}
+
 mod search_field {
     use super::{ControlRect, guard, lend_optional};
     use loom_runtime::controls::{
