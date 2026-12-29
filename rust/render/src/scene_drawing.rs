@@ -286,8 +286,7 @@ impl SceneDrawing {
                         titles,
                         frame,
                         viewport,
-                        scale,
-                        1.,
+                        (scale, 1.),
                         style.dark,
                         active,
                         |text, font, point, light, read| {

@@ -32,15 +32,14 @@ pub fn segment_program(
     active: bool,
     label: impl FnMut(&str, f32, [f32; 2], bool, bool) -> Option<(f32, Option<Coverage>)>,
 ) -> Option<Vec<u8>> {
-    segment_program_with_slots(titles, frame, viewport, scale, zoom, dark, active, label).map(|(bytes, _)| bytes)
+    segment_program_with_slots(titles, frame, viewport, (scale, zoom), dark, active, label).map(|(bytes, _)| bytes)
 }
 
 pub fn segment_program_with_slots(
     titles: &SegmentTitles,
     frame: Frame,
     viewport: Frame,
-    scale: f64,
-    zoom: f64,
+    (scale, zoom): (f64, f64),
     dark: bool,
     active: bool,
     mut label: impl FnMut(&str, f32, [f32; 2], bool, bool) -> Option<(f32, Option<Coverage>)>,
