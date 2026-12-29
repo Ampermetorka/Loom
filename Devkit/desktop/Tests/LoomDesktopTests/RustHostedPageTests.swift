@@ -294,7 +294,7 @@ final class RustHostedPageTests: XCTestCase {
     }
 
     func testSpokenRowsRejectEarlierRevisions() throws {
-        let screen = try open("state rows = [1,2]\nstate count = 0\nVStack(spacing: 0) { for row in rows key row { Text(\"Same\").frame(width: 100, height: 40).accessibilityAction(\"Choose\") { count += row } }; Text(\"hidden value\").accessibility(role: \"sensitive\"); Spacer() }", CGSize(width: 100, height: 120))
+        let screen = try open("state rows = [1,2]\nstate count = 0\nVStack(spacing: 0) { for row in rows key row { Text(\"Same\").frame(width: 100, height: 40).accessibilityAction([\"Choose\", \"Flip\"]) { if action == 1 { rows = [2,1] } else { count += row } } }; Text(\"hidden value\").accessibility(role: \"sensitive\"); Spacer() }", CGSize(width: 100, height: 120))
         func read() throws -> [Access.Node] {
             _ = try pictureData(screen, steps: [.wait(1)]); XCTAssertTrue(screen.drawsRustPage)
             let nodes = screen.accessNodes(readsSensitive: false, in: CGRect(x: 0, y: 0, width: 100, height: 54))
@@ -303,6 +303,9 @@ final class RustHostedPageTests: XCTestCase {
         }
         let old = try read(), held = try XCTUnwrap(old.last)
         XCTAssertEqual(old.map(\.frame.height), [40, 14])
+        screen.perform(try XCTUnwrap(old.first), .named, value: 1, text: "")
+        screen.perform(held, .named, value: 0, text: "")
+        XCTAssertEqual(screen.runtime.value(of: "count"), .int(0))
         screen.runtime.set("rows", .list([.int(2), .int(1)]))
         let moved = try XCTUnwrap(read().first); XCTAssertEqual(moved.id, held.id)
         screen.perform(held, .named, value: 0, text: "")

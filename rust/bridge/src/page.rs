@@ -69,6 +69,7 @@ struct LivePage {
     swipe_calls: Vec<swipes::Call>,
     key_calls: Vec<swipes::KeyCall>,
     activation: Option<(u64, u32)>,
+    spoken_step: Option<interaction::SpokenStep>,
     media: media_slots::Changes,
     element_scratch: Vec<u8>,
     control_resources: Vec<Vec<u8>>,
@@ -141,6 +142,7 @@ impl LivePage {
             swipe_calls: Vec::new(),
             key_calls: Vec::new(),
             activation: None,
+            spoken_step: None,
             media: Default::default(),
             element_scratch: Vec::new(),
             control_resources: Vec::new(),
@@ -2612,27 +2614,29 @@ pub(crate) fn spoken_rights(item: SpokenItem, direction: i32) -> Option<SpokenRi
     })?
 }
 
-fn command_list(snapshot: &loom_runtime::page::Snapshot<'_, '_>, instance: u32) -> Option<Vec<(u8, String, loom_runtime::page::AccessAction)>> {
+type SpokenCommand = (u8, String, loom_runtime::page::AccessAction, Option<String>);
+
+fn command_list(snapshot: &loom_runtime::page::Snapshot<'_, '_>, instance: u32, controls: bool) -> Option<Vec<SpokenCommand>> {
     use loom_runtime::{access::{self, ControlAction}, page::AccessAction};
     let mut commands = Vec::new();
-    let mut controls = Some(access::control_actions(snapshot.session, snapshot.layout, instance).ok()?);
+    let mut controls = controls.then(|| access::control_actions(snapshot.session, snapshot.layout, instance)).transpose().ok()?;
     let mut insert_controls = |commands: &mut Vec<_>| {
         for control in controls.take().unwrap_or_default() {
             commands.push(match control {
-                ControlAction::Slider(true) => (5, String::from("Up"), AccessAction::Increment),
-                ControlAction::Slider(false) => (6, String::from("Down"), AccessAction::Decrement),
-                ControlAction::Segment { index, title, .. } => (7, title, AccessAction::Segment(index)),
+                ControlAction::Slider(true) => (5, String::from("Up"), AccessAction::Increment, None),
+                ControlAction::Slider(false) => (6, String::from("Down"), AccessAction::Decrement, None),
+                ControlAction::Segment { index, title, .. } => (7, title, AccessAction::Segment(index), None),
             });
         }
     };
-    for offered in access::offered_actions(snapshot.session, snapshot.layout, instance).ok()? {
+    for (offered, swipe) in access::identified_actions(snapshot.session, snapshot.layout, instance).ok()? {
         let code = match offered.action {
             AccessAction::MoveBack => 1,
             AccessAction::MoveForward => 2,
             AccessAction::Swipe(_) => 3,
             _ => { insert_controls(&mut commands); 4 }
         };
-        commands.push((code, offered.name, offered.action));
+        commands.push((code, offered.name, offered.action, swipe));
     }
     insert_controls(&mut commands);
     Some(commands)
@@ -2641,37 +2645,15 @@ fn command_list(snapshot: &loom_runtime::page::Snapshot<'_, '_>, instance: u32) 
 pub(crate) fn spoken_commands(item: SpokenItem) -> Option<Vec<u8>> {
     with_page_snapshot(item.page, |snapshot| {
         if snapshot.revision != item.revision || snapshot.session.instances().get(item.instance as usize)?.identity.0 != item.identity { return None; }
-        let commands = command_list(&snapshot, item.instance)?;
+        let commands = command_list(&snapshot, item.instance, true)?;
         let mut out = frame::Writer(Vec::new());
         out.count(commands.len())?;
-        for (code, name, _) in commands {
+        for (code, name, ..) in commands {
             out.byte(code)?;
             out.string(&name)?;
         }
         Some(out.0)
     })?
-}
-
-pub(crate) fn spoken_chart(item: SpokenItem, index: u32) -> Option<Vec<u8>> {
-    use loom_runtime::access::SpokenChartChange;
-    let handle = find::<PageHandle>(item.page)?;
-    let mut guard = handle.try_lock().ok()?;
-    let page = &mut guard.as_mut()?.page;
-    let current = page.snapshot().ok()?.session.instances().get(item.instance as usize)?;
-    if page.revision().ok()? != item.revision || current.identity.0 != item.identity { return None; }
-    let mut out = frame::Writer(Vec::new());
-    match page.spoken_chart_step(item.instance, index as usize).ok()?? {
-        SpokenChartChange::Range([lower, upper]) => {
-            out.byte(0)?;
-            out.put(&lower.to_le_bytes())?;
-            out.put(&upper.to_le_bytes())?;
-        }
-        SpokenChartChange::Series(ids) => {
-            out.byte(1)?;
-            for id in ids { out.string(&id)?; }
-        }
-    }
-    Some(out.0)
 }
 
 pub(crate) fn spoken_bounds(item: SpokenItem, surface: SpokenSurface, clipped: bool) -> Option<crate::scroll::ControlRect> {

@@ -5,7 +5,7 @@ import LoomCore
 
 private extension LoomSpokenItem {
     func perform(in view: LoomView, _ index: Int, named: Bool = false, part: UInt32 = 0) -> Bool {
-        guard view.rustPage?.ownsSpoken(self) == true, !sensitive || view.readsSensitive,
+        guard view.rustPage?.ownsSpoken(self) == true,
               view.runtime.pageSession?.access(page, revision: revision, part: part, command: named ? 15 : 16,
                   arguments: [.int(Int(truncatingIfNeeded: identity)), .bool(sensitive), .int(index)]) == true else { return false }
         view.updateNow(); view.refreshAccessibilityGroupsIfNeeded()
@@ -289,29 +289,27 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         }
     }
 
-    private func spokenActions(_ item: LoomSpokenItem, _ view: LoomView, _ e: Element) -> [LoomAccessibilityAction] {
-        guard let data = try? loom_access_commands(item).bytes() else { return [] }
-        var reader = LoomRustReader(data), result: [LoomAccessibilityAction] = [], current = item
-        guard let count = reader.count() else { return [] }
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        guard mountedRowProxy != false, link == nil, let view, let element else { return nil }
+        if rustItem != nil { view.refreshAccessibilityGroupsIfNeeded() }
+        guard let item = rustItem else {
+            let actions = view.customActions(for: element)
+            return actions.isEmpty ? nil : actions.map(\.appKitAction)
+        }
+        guard view.rustPage?.ownsSpoken(item) == true, let data = try? loom_access_commands(item).bytes() else { return nil }
+        var reader = LoomRustReader(data), actions: [NSAccessibilityCustomAction] = []
+        guard let count = reader.count(), count > 0 else { return nil }
         for index in 0..<count {
-            guard let kind = reader.byte(), let name = reader.text() else { return [] }
+            guard let kind = reader.byte(), let name = reader.text() else { return nil }
             let title = kind == 5 || kind == 6 ? view.localizedAction("VoiceOver.Common." + name, name) : name
-            result.append(LoomAccessibilityAction(name: title) { [weak self, weak view, weak e] in
-                guard let view, let e, self?.element === e, self?.mountedRowProxy != false, !view.isBusy(e),
-                      self?.rustItem?.identity == item.identity, current.perform(in: view, index, named: true) else { return false }
-                if let next = self?.rustItem, next.identity == item.identity, next.instance == item.instance { current = next }
+            actions.append(LoomAccessibilityAction(name: title) { [weak self, weak view, weak element] in
+                guard let view, let element, self?.element === element, self?.mountedRowProxy != false, !view.isBusy(element),
+                      self?.rustItem?.identity == item.identity, item.perform(in: view, index, named: true) else { return false }
                 if kind == 1 || kind == 2 { view.postLayoutChange() }
                 return true
-            })
+            }.appKitAction)
         }
-        return reader.isAtEnd ? result : []
-    }
-
-    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
-        guard mountedRowProxy != false, link == nil, let view = view, let element = element else { return nil }
-        if rustItem != nil { view.refreshAccessibilityGroupsIfNeeded() }
-        let actions = rustItem.map { spokenActions($0, view, element) } ?? view.customActions(for: element)
-        return actions.isEmpty ? nil : actions.map(\.appKitAction)
+        return reader.isAtEnd ? actions : nil
     }
 
     override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {

@@ -839,18 +839,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         settle() && observe([.string("turnScrollBar"), .int(Int(truncatingIfNeeded: id)), target, .double(now)]) != nil && readMotion(turnedAt: now)
     }
 
-    private var spokenStep: (read: UInt64, reached: UInt64) = (0, 0)
-
-    func performAccess(_ page: UInt64, _ revision: UInt64, _ part: UInt32, _ args: [Value], open: (String) -> Void) -> Bool {
-        let current = spokenStep.read == revision ? spokenStep.reached : revision
-        var link: String?
-        guard session?.access(page, revision: current, part: part, command: 14, arguments: args + [.double(now)], reply: { link = $0.text() }) == true else { return false }
-        _ = readMotion(turnedAt: now)
-        if var answer = observe([.string("revision")]), let reached = answer.integer(8) { spokenStep = (revision, reached) }
-        if let link, !link.isEmpty { open(link) }
-        return true
-    }
-
     func observe(_ command: [Value]) -> LoomRustReader? { session?.request(command, observing: true) }
 
     private func turnsItself(_ pager: Element) -> Bool { pager.isPager && (heldPagers[ObjectIdentifier(pager)] == true || pager.pagerOffset == 0 && pager.revealAnimationFrom.isNaN) }

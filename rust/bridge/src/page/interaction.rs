@@ -900,20 +900,24 @@ fn edit_spoken(live: &mut super::LivePage, identity: loom_runtime::identity::Ins
     Some(())
 }
 
-fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_>]) -> Option<()> {
+fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_>], series: &mut Option<SpokenSeries>) -> Option<()> {
     use loom_runtime::{access::{Allowed, Role, ToldRole}, identity::InstanceId, layout::tree::Kind, page::AccessAction as Act};
     let &[Input::Int(id), Input::Bool(sensitive), request, ref rest @ ..] = args else { return None };
     let identity = InstanceId(id as u64);
     let at = live.page.snapshot().ok()?.layout.mounted_instance(identity)?;
     let asker = live.metrics.hosted.as_ref().map(|host| host.asker);
     let host = super::Spoken(sensitive, asker.as_ref());
+    let mut offered = None;
     let (nodes, row, action, now) = if mode == 15 || mode == 16 {
         if !rest.is_empty() || mode == 15 && part != 0 { return None; }
         let nodes = live.page.spoken_nodes(&host).ok()?;
         let row = nodes.iter().position(|node| node.instance == at && node.role != Role::ScrollBar)?;
         let snapshot = live.page.snapshot().ok()?;
         let action = if mode == 15 {
-            super::command_list(&snapshot, at)?.into_iter().nth(integer(request)?)?.2
+            let commands = super::command_list(&snapshot, at, true)?;
+            let action = commands.get(integer::<usize>(request)?)?.2;
+            offered = Some(commands);
+            action
         } else {
             let allowed = loom_runtime::access::Allowed::for_item(snapshot.session, at, nodes[row].focused, nodes[row].link.is_some()).ok()?;
             let segments = snapshot.session.instances()[at as usize].kind == Kind::Segments as u8;
@@ -983,7 +987,10 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
             7 => {
                 let n = scalar(value)?;
                 if n < 0. || n.fract() != 0. || item.actions.get(n as usize).is_none_or(|(name, id)| name != text || id.as_deref() != swipe) { return None }
-                loom_runtime::access::offered_actions(snapshot.session, snapshot.layout, at).ok()?.get(n as usize)?.action
+                let commands = super::command_list(&snapshot, at, false)?;
+                let action = commands.get(n as usize)?.2;
+                offered = Some(commands);
+                action
             }
             8 if allowed(Allowed::FOCUS) && !item.secret => {
                 let speech = field_speech(&snapshot, &nodes[row])?;
@@ -1001,7 +1008,42 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
         if item.link.is_some() { nodes[row].link.clone_from(&item.link); }
         (nodes, row, action, scalar(now)?)
     };
-    live.page.act_on_told(nodes, row, action, now, &mut live.metrics).ok()?.then_some(())
+    live.page.act_on_told(nodes, row, action, now, &mut live.metrics).ok()?.then_some(())?;
+    let after = live.page.snapshot().ok()?;
+    if matches!(action, Act::MoveBack | Act::MoveForward)
+        || after.layout.mounted_instance(identity) != Some(at)
+        || offered.is_some_and(|commands| super::command_list(&after, at, mode == 15).as_ref() != Some(&commands))
+    {
+        *series = None;
+    }
+    Some(())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum SpokenSeries {
+    Adjust(i64, u32),
+    Menu,
+    Named(i64, u32),
+    Commands(i64),
+}
+
+impl SpokenSeries {
+    fn requested(mode: u32, part: u32, args: &[Input<'_>]) -> Option<Self> {
+        match (mode, args) {
+            (14, [Input::Int(id), _, Input::Int(2 | 3), ..]) => Some(Self::Adjust(*id, part)),
+            (14, [_, _, Input::Int(1), ..]) => Some(Self::Menu),
+            (14, [Input::Int(id), _, Input::Int(7), ..]) => Some(Self::Named(*id, part)),
+            (15, [Input::Int(id), ..]) => Some(Self::Commands(*id)),
+            _ => None,
+        }
+    }
+}
+
+pub(super) struct SpokenStep {
+    read: u64,
+    reached: u64,
+    series: SpokenSeries,
+    sensitive: bool,
 }
 
 pub(crate) fn accessibility_action(
@@ -1014,13 +1056,26 @@ pub(crate) fn accessibility_action(
     use loom_runtime::page::AccessAction;
     super::reply(id, |guard, reason| {
         let live = guard.as_mut()?;
-        if live.page.revision().ok()? != revision {
+        let current = live.page.revision().ok()?;
+        if current != revision && !matches!(action, 14 | 15) {
             *reason = super::Reason::Stale;
             return None;
         }
         if matches!(action, 14..=16) {
             let before = live.page.snapshot().ok()?.session.revision();
-            packet(data?, |root| act_spoken(live, row, action, list(root)?))?;
+            let (series, sensitive) = packet(data?, |root| {
+                let args = list(root)?;
+                let [_, Input::Bool(sensitive), ..] = args else { return None };
+                let mut series = SpokenSeries::requested(action, row, args);
+                if revision != current && !live.spoken_step.as_ref().is_some_and(|step| {
+                    step.read == revision && step.reached == current && Some(step.series) == series && step.sensitive == *sensitive
+                }) {
+                    *reason = super::Reason::Stale;
+                    return None;
+                }
+                act_spoken(live, row, action, args, &mut series)?;
+                Some((series, *sensitive))
+            })?;
             if live.metrics.missing { return None; }
             track_editor(live);
             let unanswered = live.page.take_unhandled_link();
@@ -1028,6 +1083,12 @@ pub(crate) fn accessibility_action(
             super::selection::check(&mut live.selection, &snap, &live.metrics);
             let mut out = frame::Writer(super::state::outcome(snap.session, before, frame::Writer(Vec::new()))?);
             if action == 14 { out.string(unanswered.as_deref().unwrap_or_default())?; }
+            live.spoken_step = series.filter(|s| match s {
+                SpokenSeries::Menu => (0..snap.session.state().len()).all(|i| {
+                    snap.session.slot_revision(loom_runtime::model::SlotId(i as u32)).is_some_and(|rev| rev <= before)
+                }),
+                _ => true,
+            }).map(|series| SpokenStep { read: revision, reached: snap.revision, series, sensitive });
             return Some(out.0);
         }
         let (action, tap) = packet(data?, |root| match (action, list(root)?) {
@@ -2378,6 +2439,78 @@ mod tests {
             assert!(edit.text() == "••" && edit.selection() == (0..2));
             assert!(s.access.iter().any(|node| node.label == "Password" && node.value.is_none()));
         }).unwrap();
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn spoken_swipes_keep_their_ids_until_the_offer_changes() {
+        use Input::{Bool, Int, List, Text};
+        for mode in [14, 15] {
+            let id = hosted(r#"state read = "one"
+                Rect().frame(width: 100, height: 50).onTap { }.accessibility("Chat")
+                    .reveal(leading: [["id": read, "title": "Read"]]) { emit("swipe", action); read = "all" }"#);
+            let (revision, identity) = crate::with_page_snapshot(id, |s| (s.revision, s.session.instances()[0].identity.0 as i64)).unwrap();
+            let press = |revision, key| {
+                let offer = [Text(key), Text("Read")];
+                let data = if mode == 14 {
+                    written(&[Int(identity), Bool(false), Int(7), Int(0), List(&offer), Int(0), Int(0), Int(200), Int(100), Int(0)])
+                } else {
+                    written(&[Int(identity), Bool(false), Int(0)])
+                };
+                accessibility_action(id, revision, 0, mode, Some(&[b"LPI1", data.as_slice()].concat()))
+            };
+            let delivered = |answer: super::super::LoomBridgeAnswer, key: &[u8]| {
+                assert_eq!(answer.state, crate::DONE);
+                let bytes = find::<Vec<u8>>(answer.id).unwrap();
+                assert_eq!(bytes.windows(5).filter(|v| *v == b"swipe").count(), 1);
+                assert!(bytes.windows(key.len()).any(|v| v == key));
+                assert!(crate::free(answer.id));
+            };
+            delivered(press(revision, "one"), b"one");
+            assert_eq!(press(revision, "one").reason, super::super::Reason::Stale as u32);
+            let fresh = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+            delivered(press(fresh, "all"), b"all");
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn spoken_steps_continue_only_on_the_original_control() {
+        use Input::{Bool, Int, Null, Text};
+        let id = hosted(r#"state one = 0
+            state two = 0
+            VStack(spacing: 0) {
+                Slider(value: $one, min: 0, max: 5, step: 1).accessibilityLabel("Level")
+                Slider(value: $two, min: 0, max: 5, step: 1).accessibilityLabel("Level")
+            }"#);
+        let rows = told(id, false).unwrap();
+        assert_eq!(rows.len(), 2);
+        let read = || crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let first = read();
+        let adjust = |revision, index: usize, part, sensitive, direction| {
+            let identity = rows[index][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+            let data = written(&[Int(identity), Bool(sensitive), Int(direction), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+            let answer = accessibility_action(id, revision, part, 14, Some(&[b"LPI1", data.as_slice()].concat()));
+            if answer.state == crate::DONE {
+                assert!(crate::free(answer.id));
+                true
+            } else {
+                assert_eq!(answer.reason, super::super::Reason::Stale as u32);
+                false
+            }
+        };
+        assert!(adjust(first, 0, 0, false, 2));
+        assert_ne!(first, read());
+        assert!(!adjust(first, 1, 0, false, 2));
+        assert!(!adjust(first, 0, 1, false, 2));
+        assert!(!adjust(first, 0, 0, true, 2));
+        assert!(!adjust(first, 0, 0, false, 0));
+        assert!(adjust(first, 0, 0, false, 2));
+        assert!(adjust(first, 0, 0, false, 3));
+        assert!(adjust(read(), 1, 0, false, 2));
+        assert!(!adjust(first, 0, 0, false, 2));
+        let rows = told(id, false).unwrap();
+        assert_eq!(rows[0][11], rows[1][11]);
         assert!(crate::free(id));
     }
 

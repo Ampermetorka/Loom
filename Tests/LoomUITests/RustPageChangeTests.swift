@@ -2495,7 +2495,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testSpokenCommandsExpireAcrossAReorderAndRemoval() throws {
-        let (view, _) = try makeHostedView("state rows = [1,2]\nstate count = 0\nVStack(spacing: 0) { for row in rows key row { Text(\"Same\").frame(width: 100, height: 40).accessibilityAction(\"Choose\") { count += row } }; Text(\"hidden value\").accessibility(role: \"sensitive\"); Spacer() }", state: [:], size: CGSize(width: 100, height: 120))
+        let (view, _) = try makeHostedView("state rows = [1,2]\nstate count = 0\nVStack(spacing: 0) { for row in rows key row { Text(\"Same\").frame(width: 100, height: 40).accessibilityAction(count == 0 ? [\"Choose\"] : [\"Delete\"]) { count += row } }; Text(\"hidden value\").accessibility(role: \"sensitive\"); Spacer() }", state: [:], size: CGSize(width: 100, height: 120))
         func rows() throws -> [LoomAccessibilityElement] {
             view.updateNow(); flush(view); XCTAssertEqual(view.rustPage?.isLive, true)
             return try XCTUnwrap(view.accessibilityChildren() as? [LoomAccessibilityElement]).filter { $0.accessibilityLabel() == "Same" }
@@ -2511,7 +2511,9 @@ final class RustPageChangeTests: XCTestCase {
         view.runtime.set("rows", .list([.int(1)]))
         let fresh = try XCTUnwrap(rows().first)
         XCTAssertEqual(removed.handler?(), false); XCTAssertEqual(view.runtime.value(of: "count"), .int(0))
-        XCTAssertEqual(fresh.accessibilityCustomActions()?.first?.handler?(), true); XCTAssertEqual(view.runtime.value(of: "count"), .int(1))
+        let choose = try XCTUnwrap(fresh.accessibilityCustomActions()?.first)
+        XCTAssertEqual(choose.handler?(), true); XCTAssertEqual(view.runtime.value(of: "count"), .int(1))
+        XCTAssertEqual(choose.handler?(), false); XCTAssertEqual(view.runtime.value(of: "count"), .int(1))
     }
 
     func testDeferredSwiftLayoutSupportsClickAccessibilityAndText() throws {

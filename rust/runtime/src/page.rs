@@ -1385,13 +1385,6 @@ impl<'doc> Page<'doc> {
         }))
     }
 
-    pub fn spoken_chart_step(&mut self, instance: u32, index: usize) -> Result<Option<access::SpokenChartChange>> {
-        if !access::can_adjust(&self.session, instance)? {
-            return Ok(None);
-        }
-        self.layout.spoken_chart_step(&self.session, instance, index)
-    }
-
     pub fn spoken_nodes(&mut self, host: &impl AccessHost) -> Result<Vec<AccessNode>> {
         let mut rows = self.access_rows(host, false)?;
         access::label_controls(&mut rows);
@@ -1699,7 +1692,7 @@ impl<'doc> Page<'doc> {
                 }
                 change = match self.layout.chart_step(&self.session, instance, index as usize)? {
                     Some(crate::controls::charts::ChartStep::Change(change)) => Some(change),
-                    Some(crate::controls::charts::ChartStep::Page(_)) => None,
+                    Some(crate::controls::charts::ChartStep::Page) => None,
                     None => return Ok(false),
                 };
             }
