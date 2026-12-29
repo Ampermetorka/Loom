@@ -21,19 +21,54 @@ final class HostWebEngineTests: XCTestCase {
         }
     }
 
+    private final class Pane: HostWebPane {
+        weak var page: HostWebPage?
+        var removed = false
+        var frame = CGRect.zero, isHidden = false, alphaValue: CGFloat = 1
+        var bounds: CGRect { frame }
+        var exposedBounds: CGRect { frame }
+        let isConcealed = false, isFlipped = true, hostWindow: PlatformWindow? = nil, parentHost: PlatformHost? = nil, subhosts: [PlatformHost] = []
+        let pasteTitle = "Insert"
+        var isDark = false
+        func offer(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void) { chosen(nil) }
+        func withdrawOptions() {}
+        func pageOffersKey(_ name: String, modifiers: UInt32) -> Bool { false }
+        func isWithin(_ ancestor: PlatformHost) -> Bool { false }
+        func point(_ point: CGPoint, toHost target: PlatformHost?) -> CGPoint { point }
+        func point(_ point: CGPoint, fromHost source: PlatformHost?) -> CGPoint { point }
+        func rect(_ rect: CGRect, toHost target: PlatformHost?) -> CGRect { rect }
+        func rect(_ rect: CGRect, fromHost source: PlatformHost?) -> CGRect { rect }
+        func attachSlot(_ slot: PlatformHost, below sibling: PlatformHost?) {}
+        func removeFromSuperview() { removed = true }
+        func deliver(_ event: PlatformInputEvent) {}
+        func observeLayout(_ changed: @escaping () -> Void) -> PlatformObservation { PlatformBlockObservation {} }
+    }
+
     private var savedWake: (() -> Void)?
     private var savedStart: ((String) -> Bool)?
+    private var savedSend: ((String) -> Bool)?
+    private var savedCloseSheet: ((UInt32) -> Void)?
 
     override func setUp() {
         super.setUp()
         savedWake = HostMainQueue.wake
         savedStart = HostWebEngine.shared.startHelper
+        savedSend = HostWebEngine.shared.sendCommand
+        savedCloseSheet = HostWebEngine.shared.closeSheet
         HostMainQueue.wake = {}
+        HostWebEngine.shared.sendCommand = { _ in true }
+        HostWebEngine.shared.closeSheet = { _ in }
     }
 
     override func tearDown() {
         HostWebEngine.shared.handleEvent(2, 0, "")
         drainMainQueue()
+        if let savedCloseSheet {
+            HostWebEngine.shared.closeSheet = savedCloseSheet
+        }
+        if let savedSend {
+            HostWebEngine.shared.sendCommand = savedSend
+        }
         if let savedStart {
             HostWebEngine.shared.startHelper = savedStart
         }
@@ -480,6 +515,82 @@ final class HostWebEngineTests: XCTestCase {
         XCTAssertTrue(client.stages.isEmpty)
         XCTAssertNil(page.picture)
         _ = page
+    }
+
+    func testOpenRemovesPageAndClosesSheetWhenSendFails() {
+        let engine = HostWebEngine.shared
+        engine.startHelper = { _ in true }
+        var sent: [String] = []
+        var closed: [UInt32] = []
+        engine.sendCommand = {
+            sent.append($0)
+            return false
+        }
+        engine.closeSheet = { closed.append($0) }
+
+        XCTAssertTrue(engine.start("helper"))
+        let page = makePage(client: Client())
+        let pageID = page.id
+
+        XCTAssertFalse(engine.owns(page))
+        XCTAssertNil(engine.latest)
+        XCTAssertEqual(closed, [pageID])
+        XCTAssertEqual(sent.count, 1)
+
+        page.close()
+
+        XCTAssertEqual(closed, [pageID])
+        XCTAssertEqual(sent.count, 1)
+    }
+
+    func testOpenWithInvalidJSONRemovesPageAndClosesSheetWithoutSending() {
+        let engine = HostWebEngine.shared
+        engine.startHelper = { _ in true }
+        var sent: [String] = []
+        var closed: [UInt32] = []
+        engine.sendCommand = {
+            sent.append($0)
+            return true
+        }
+        engine.closeSheet = { closed.append($0) }
+
+        XCTAssertTrue(engine.start("helper"))
+        let page = HostWebPage(["invalid": Date()], pane: nil, client: Client(), releaseFocus: { _ in }, releaseHold: { _ in })
+
+        XCTAssertTrue(engine.isRunning)
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertFalse(engine.owns(page))
+        XCTAssertNil(engine.latest)
+        XCTAssertEqual(closed, [page.id])
+    }
+
+    func testHostWebViewsOpenReturnsNilAndCleansPaneWhenOpenSendFails() {
+        let engine = HostWebEngine.shared
+        engine.startHelper = { _ in true }
+        var sent: [String] = []
+        var closed: [UInt32] = []
+        engine.sendCommand = {
+            sent.append($0)
+            return false
+        }
+        engine.closeSheet = { closed.append($0) }
+
+        let savedPane = HostWebViews.makePane
+        let pane = Pane()
+        defer { HostWebViews.makePane = savedPane }
+        HostWebViews.makePane = { pane }
+
+        let views = HostWebViews(helper: "helper", folder: "")
+        let setup = PlatformWebViewSetup(messageName: "app", store: .ephemeral)
+        let client = Client()
+
+        XCTAssertNil(views.open(setup, client: client))
+        XCTAssertNil(engine.latest)
+        XCTAssertNil(pane.page)
+        XCTAssertTrue(pane.removed)
+        XCTAssertEqual(closed.count, 1)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(client.crashCount, 0)
     }
 
 }
