@@ -15,12 +15,6 @@ package enum TextMorphDiff {
     package struct Window {
         package let a: NSRange
         package let b: NSRange
-        package var delta: Int { b.length - a.length }
-
-        package init(a: NSRange, b: NSRange) {
-            self.a = a
-            self.b = b
-        }
     }
 
     static func graphemes(_ s: NSString) -> [Grapheme] {
@@ -113,15 +107,6 @@ package enum TextMorphDiff {
         if CharacterSet.whitespacesAndNewlines.contains(u) { return .space }
         if CharacterSet.alphanumerics.contains(u) { return .word }
         return .mark
-    }
-
-    package static func isSpaceUnit(_ s: NSString, at index: Int) -> Bool {
-        let c = s.character(at: index)
-        if c < 0x80 {
-            return c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x0B || c == 0x0C
-        }
-        let r = s.rangeOfComposedCharacterSequence(at: index)
-        return kind(s.substring(with: r)) == .space
     }
 
     private static func units(_ text: NSString, in range: NSRange) -> [UInt16] {
