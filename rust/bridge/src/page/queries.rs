@@ -1348,6 +1348,27 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.floats(&[page.indicator_strength(id)?])?;
         }
+        [Input::Text("pointerPose"), way] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            w.floats(&page.pointer_pose(id)?)?;
+        }
+        [Input::Text("pointerFlags")] => {
+            let (frozen, suspended) = page.pointer_flags();
+            w.byte(u8::from(frozen) | (u8::from(suspended) << 1))?;
+        }
+        [Input::Text("pointerTransform"), ref args @ ..] => {
+            use loom_runtime::page::PointerTransform;
+            let action = match args {
+                [] => PointerTransform::Frame,
+                [Input::Text("roll"), Input::Text(name), roll] => PointerTransform::Roll(name, number(*roll)?),
+                [Input::Text("freeze"), Input::Bool(value)] => PointerTransform::Freeze(*value),
+                [Input::Text("suspend"), Input::Bool(value)] => PointerTransform::Suspend(*value),
+                [Input::Text("reset")] => PointerTransform::Reset,
+                _ => return None,
+            };
+            let (changed, moving) = page.pointer_transform(action);
+            w.byte(u8::from(changed) | (u8::from(moving) << 1))?;
+        }
         [Input::Text("shownOpacity"), way, time] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.put(&page.shown_opacity(id, number(time)?)?.to_le_bytes())?;

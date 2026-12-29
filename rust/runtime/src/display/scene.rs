@@ -3003,7 +3003,8 @@ impl Traversal<'_> {
         } else {
             None
         };
-        if let Some(tilt) = tilt {
+        if let Some(mut tilt) = tilt {
+            self.tilts.apply_roll(&mut tilt);
             let mut light_moves = false;
             if let Self::Layout(page) = self && page.tilts.follow(e, &tilt, scope.stage(), around(own), scope.transform()) {
                 into.wake = Some(into.wake.map_or(FRAME, |wake| wake.min(FRAME)));

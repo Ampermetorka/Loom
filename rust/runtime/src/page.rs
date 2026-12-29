@@ -103,6 +103,14 @@ impl Surface {
     }
 }
 
+pub enum PointerTransform<'a> {
+    Frame,
+    Roll(&'a str, f64),
+    Freeze(bool),
+    Suspend(bool),
+    Reset,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum LoopPause {
     #[default]
@@ -2078,6 +2086,22 @@ impl<'doc> Page<'doc> {
 
     pub fn hold_for_host(&mut self, id: Option<crate::identity::InstanceId>, time: f64) -> Result<()> {
         self.layout.hold_for_host(&self.session, id, time, self.surface.reduces_motion)
+    }
+
+    pub fn pointer_pose(&self, id: InstanceId) -> Option<[f64; 6]> {
+        let e = self.layout.live(id)?;
+        let instance = self.layout.instance(e)?;
+        if crate::controls::field_capture::protected_ancestor(&self.session, instance as usize) { return None; }
+        self.layout.tilts.pose(e, self.layout.effects.get(&e)?.tilt()?)
+    }
+
+    pub fn pointer_flags(&self) -> (bool, bool) { self.layout.tilts.flags() }
+
+    pub fn pointer_transform(&mut self, action: PointerTransform<'_>) -> (bool, bool) {
+        let frame = matches!(action, PointerTransform::Frame);
+        let flags = self.layout.tilts.control(action);
+        if !frame { self.show_rows_again(); }
+        flags
     }
 
     pub fn shown_opacity(&self, id: crate::identity::InstanceId, time: f64) -> Option<f64> {
@@ -4187,8 +4211,11 @@ impl<'doc> Page<'doc> {
                 self.follows_pointer = changes.iter().any(|change| matches!(change, Change::Drag { report, .. } if !report.ended));
                 let mut changed = interaction.view.row_dirty || before != session.revision();
                 for input in inputs {
-                    if let crate::controls::batch::Input::Hover { point, .. } = input.event {
-                        changed |= self.layout.point_at(Some([point.x, point.y]));
+                    use crate::controls::batch::Input;
+                    match input.event {
+                        Input::Hover { point, .. } => changed |= self.layout.point_at(Some([point.x, point.y])),
+                        Input::LeaveLook => changed |= self.layout.point_at(None),
+                        _ => {}
                     }
                 }
                 let mut redraws = stays;
