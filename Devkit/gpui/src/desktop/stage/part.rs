@@ -84,7 +84,7 @@ impl Stage {
     }
 
     pub(super) fn put_spin(&mut self, at: usize, spin: super::soft::Spin) {
-        if let Some([item]) = self.frame.items.get(at..) && self.can_play() && self.groups.is_empty() {
+        if let Some([item]) = self.frame.items.get(at..) && self.can_play() && self.groups.is_empty() && let Some(spin) = spin.over(item, self.scale) {
             self.add_part(Draw::Spin(spin), item.clip, at..at + 1, loom_render::drawing::Endless::EVERY);
         }
     }
@@ -258,12 +258,12 @@ impl Stage {
 
     pub(super) fn holds(&self, part: &Part, items: &[Item]) -> bool {
         #[cfg(feature = "desktop")]
-        if let Draw::Spin(_) = part.draw {
-            let area = layer::whole_pixels(part.clip, self.scale);
-            return matches!(items, [Item { shape: Shape::Image(_) | Shape::Turned(_), .. }])
+        if let Draw::Spin(spin) = &part.draw {
+            let area = layer::whole_pixels(spin.reach(self.scale).intersect(&part.clip), self.scale);
+            return matches!(items, [Item { shape: Shape::Image(_) | Shape::Turned(_) | Shape::Quad(..), .. }])
                 && (part.items.start == 0 || !items[0].covers_viewport(self.frame.viewport, self.scale))
                 && !self.layers.reads_item(part.items.start, &area) && part.has_room(area)
-                && !part.rounds.iter().any(|round| round.reaches(&area));
+                && !part.rounds.iter().any(|round| round.trims(&area, self.scale));
         }
         items.iter().all(|item| {
             matches!(item.shape, Shape::Quad(..) | Shape::Path(..) | Shape::Image(_) | Shape::Specks(_))
@@ -291,7 +291,7 @@ impl Part {
             #[cfg(feature = "desktop")]
             Draw::Blink(step) => step.bounds,
             #[cfg(feature = "desktop")]
-            Draw::Spin(_) => self.clip,
+            Draw::Spin(spin) => spin.reach(stage.scale),
         };
         Some(area.intersect(&self.clip))
     }

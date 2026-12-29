@@ -5,6 +5,7 @@ use super::letters::{self, Fall, Letters, Moment, ShownLetters, Timeline};
 use super::theme::{Ink, Rgba, Theme};
 use super::timing::{MOST_FRAMES, MotionLimits, field, fields, text, timing, truthy};
 use crate::layout::page::fingerprint;
+use crate::layout::tree::Kind;
 use crate::model::Value;
 use crate::values::Values;
 use loom_motion::policy::{PausedLoop, repeats_forever};
@@ -38,6 +39,8 @@ const NAMES: [&str; 23] = [
     "maskY",
 ];
 const LISTS: [&str; 5] = ["path", "gradientColors", "gradientStops", "matrix", "maskRect"];
+
+const MOST_STRETCH: f64 = 16.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -277,8 +280,14 @@ impl Keyframes {
         self.options.repeat_count > 1.0 && !self.turns() && !self.is_partial && !self.has_flag(KF_KEEPS_AWAKE)
     }
 
-    pub(super) fn turns_picture(&self) -> bool {
-        matches!(&*self.numbers, [Numbers { channel: Channel::Rotation, values, .. }] if values.len() == 2 && values[0] != values[1])
+    pub(super) fn plays_in_window(&self, kind: Kind) -> bool {
+        let [Numbers { channel, values, peak, .. }] = &*self.numbers else { return false };
+        let plays = match (kind, channel) {
+            (Kind::Image, Channel::Rotation) => true,
+            (Kind::Rect, Channel::ScaleX | Channel::ScaleY) => values.iter().all(|v| (f64::EPSILON..=MOST_STRETCH).contains(v)) && values.contains(peak),
+            _ => false,
+        };
+        plays && values.len() == 2 && values[0] != values[1]
             && self.colors.is_empty() && self.gradients.is_none() && self.letters.is_none()
             && self.options.repeat_count == f32::INFINITY && self.is_only_numbers() && self.plays_plainly()
     }

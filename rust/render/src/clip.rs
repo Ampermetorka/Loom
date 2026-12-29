@@ -147,6 +147,17 @@ impl RoundedRect {
             && (v.top < b.top + r || v.bottom > b.bottom - r)
     }
 
+    pub fn holds(self, v: Edges) -> bool {
+        let b = self.rect;
+        let is_in = |r: f64, x: f64, y: f64| x <= 0. || y <= 0. || x.hypot(y) <= r - 1.;
+        let [tl, tr, br, bl] = self.radii;
+        !self.smooth
+            && is_in(tl, b.left + tl - v.left, b.top + tl - v.top)
+            && is_in(tr, v.right - b.right + tr, b.top + tr - v.top)
+            && is_in(br, v.right - b.right + br, v.bottom - b.bottom + br)
+            && is_in(bl, b.left + bl - v.left, v.bottom - b.bottom + bl)
+    }
+
     pub fn quad(self, view: Self) -> (Self, bool) {
         let shared = view.rect.intersect(self.rect);
         if !shared.positive() {

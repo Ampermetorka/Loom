@@ -3025,3 +3025,114 @@ fn a_user_picture_still_obeys_the_limit_on_repeats() {
     }
     assert!(ADVANCED.get() > before);
 }
+
+const BARS: &str = "4c4f4f4d06000d000665617365496e067363616c65590574696d6573086475726174696f6e067265706561740b6175746f726576657273650563757276650573696e63650723666666666666017801790a746f704c656164696e6701020a0b0000000301020105000316020100030a060206000c0003020003080b020003000003020b020200000200020005010004000000000000e03f0c07020304050607080003110007110005090a0003060b0003065500080004000000000000e03f03022c01012d000326480102001000022700060404ae47e17a14aed73f048fc2f5285c8fd23f04713d0ad7a370dd3f041f85eb51b81ed53f28010001000200030200050c0a0003500b0003500101020000070000";
+const DISC_BARS: &str = "4c4f4f4d06000e000665617365496e067363616c65590574696d6573086475726174696f6e067265706561740b6175746f726576657273650563757276650573696e63650723666666666666017801790a746f704c656164696e67072331653462366501020a0b0000000301020105000316020100030a060206000c0003020003080b020003000003020b020200000200020005010004000000000000e03f0c07020304050607080003110007110005090a0003060b0003065500080004000000000000e03f03022c01012d000326480102001000022700060404ae47e17a14aed73f048fc2f5285c8fd23f04713d0ad7a370dd3f041f85eb51b81ed53f28010001000200060200050c0a0003500b0003501100050d130003282a00020101020000070000";
+const ROUND_BARS: &str = "4c4f4f4d06000d000665617365496e067363616c65590574696d6573086475726174696f6e067265706561740b6175746f726576657273650563757276650573696e63650723666666666666017801790a746f704c656164696e6701020a0b0000000301020105000316020100030a060206000c0003020003080b020003000003020b020200000200020005010004000000000000e03f0c0702030405060708000311000811000509130004000000000000f83f0a0003060b0003065500080004000000000000e03f03022c01012d000326480102001000022700060404ae47e17a14aed73f048fc2f5285c8fd23f04713d0ad7a370dd3f041f85eb51b81ed53f28010001000200030200050c0a0003500b0003500101020000070000";
+const THROWN_BARS: &str = "4c4f4f4d06000c00067363616c65590574696d6573086475726174696f6e067265706561740b6175746f726576657273650563757276650573696e63650723666666666666017801790a746f704c656164696e670102090a0000000301020105000316020100030a06020600100003020003080b020003000003020b020200000200020004333333333333d33f000400000000000004400004333333333333e33f000400000000000004400b040004000000000000e03f0c07010203040506070003110007110005080a0003060b0003065500080004000000000000e03f03022c01012d000326480102001000022700060404ae47e17a14aed73f048fc2f5285c8fd23f04713d0ad7a370dd3f041f85eb51b81ed53f28010001000200030200050b0a0003500b0003500101020000070000";
+const SONG: Page = Page { document: BARS, open: open_clock::<2>, back: 0x203040ff, ..PAGE };
+
+#[test]
+fn the_bars_of_a_playing_song_move_without_advancing_the_page() {
+    let _guard = exclusive();
+    let times = [10.125, 10.25, 10.37, 10.501, 10.74, 11., 11.0401, 12.3, 17.125];
+    let plain = [(1., 0.), (1.25, 0.), (1.5, 0.), (2., 0.), (1., 2.), (1.25, 2.), (2., 2.)].map(|(scale, radius)| (BARS, scale, radius));
+    let disc = [1., 1.25, 1.5, 2.].map(|scale| (DISC_BARS, scale, 0.));
+    for (document, scale, radius) in plain.into_iter().chain(disc) {
+        let page = Page { document, at: [3.25, 1.5, 1., 1.], radius, ..SONG };
+        let mut stand = PageStand::new(page, scale);
+        stand.0.pass(10.05);
+        let before = (STAGED.get(), ADVANCED.get());
+        let frames = times.map(|t| {
+            stand.0.pass(t);
+            stand.0.pixels()
+        });
+        let calls = (STAGED.get() - before.0, ADVANCED.get() - before.1);
+        drop(stand);
+        assert!(frames.windows(2).all(|pair| pair[0] != pair[1]), "the bars move at {scale}");
+        for (time, shown) in times.into_iter().zip(frames) {
+            assert!(page_without_turns(page, scale, time) == shown, "{scale} {radius} at {time}");
+        }
+        assert_eq!(calls, (0, 0), "page frames and advances at {scale} {radius}");
+    }
+}
+
+#[test]
+fn the_bars_of_a_playing_song_keep_time_when_a_repaint_moves_the_page() {
+    let _guard = exclusive();
+    let mut stand = PageStand::new(SONG, 2.);
+    stand.0.pass(10.125);
+    let moments = [(10.25, 1.25), (10.501, 1.5), (11., 1.), (11.125, 1.3), (12.125, 0.7)];
+    let frames = moments.map(|(time, zoom)| {
+        let page = Page { at: [3.25, 1., zoom, 1.], ..SONG };
+        stand.change(|p| { p.is_late = true; p.at = page.at; });
+        TEST_TIME.set(Some(time));
+        stand.0.repaint();
+        (page, stand.0.pixels())
+    });
+    drop(stand);
+    for ((time, zoom), (page, shown)) in moments.into_iter().zip(frames) {
+        assert!(page_without_turns(page, 2., time) == shown, "zoom {zoom} at {time}");
+    }
+}
+
+#[test]
+fn the_bars_of_a_playing_song_rest_behind_a_card() {
+    let _guard = exclusive();
+    extern "C" fn covered(w: f32, h: f32, scale: f32, time: f64) {
+        draw_page(w, h, scale, time);
+        block(4., 0., 32., 34., 0x808080ff);
+    }
+    SPINS.set(Some(((SONG.open)(BARS, 1., 0), SONG)));
+    let mut stand = PageStand(Stand::of(covered, 1.));
+    stand.0.pass(moment(0));
+    let shown = stand.0.pixels();
+    let before = stand.0.painted();
+    for step in 1..=30 {
+        stand.0.pass(moment(step));
+    }
+    assert!(stand.0.pixels() == shown);
+    assert_eq!(stand.0.painted(), before);
+}
+
+#[test]
+fn the_bars_of_a_playing_song_keep_their_corners_and_are_cut_by_the_page() {
+    let _guard = exclusive();
+    for (document, radius) in [(ROUND_BARS, 0.), (BARS, 40.)] {
+        for scale in [1., 1.5, 2.] {
+            let page = Page { document, radius, ..SONG };
+            let mut stand = PageStand::new(page, scale);
+            stand.0.pass(10.05);
+            let times = [10.125, 10.48, 11.2];
+            let frames = times.map(|t| {
+                stand.0.pass(t);
+                stand.0.pixels()
+            });
+            drop(stand);
+            assert!(frames.windows(2).all(|pair| pair[0] != pair[1]));
+            for (time, shown) in times.into_iter().zip(frames) {
+                assert!(page_without_turns(page, scale, time) == shown, "{scale} {radius} at {time}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_bars_of_a_playing_song_move_when_they_come_out_from_behind_a_card() {
+    let _guard = exclusive();
+    extern "C" fn covered<const TOP: u32>(w: f32, h: f32, scale: f32, time: f64) {
+        draw_page(w, h, scale, time);
+        block(-8., TOP as f32, 80., 60., 0x808080ff);
+    }
+    for (document, covered) in [(BARS, covered::<15> as extern "C" fn(f32, f32, f32, f64)), (THROWN_BARS, covered::<9>)] {
+        let page = Page { document, ..SONG };
+        SPINS.set(Some(((page.open)(document, 1., 0), page)));
+        let mut stand = PageStand(Stand::of(covered, 1.));
+        stand.0.pass(moment(0));
+        let shown = stand.0.pixels();
+        assert!((1..=60).any(|step| {
+            stand.0.pass(moment(step));
+            stand.0.pixels() != shown
+        }));
+    }
+}

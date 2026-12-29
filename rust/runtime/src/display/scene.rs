@@ -284,8 +284,24 @@ pub struct PictureTurn {
 impl PictureTurn {
     pub fn sample(&self, time: f64) -> Option<Affine> {
         let progress = self.track.progress(time - self.clock)?;
-        let angle = self.track.value(super::keyframes::Channel::Rotation, progress)?;
-        Some(Turn { angle, ..self.turn }.around(self.pivot))
+        self.placed(|channel, _| self.track.value(channel, progress))
+    }
+
+    pub fn ends(&self) -> Option<[Affine; 2]> {
+        Some([self.placed(|_, values| values.first().copied())?, self.placed(|_, values| values.last().copied())?])
+    }
+
+    fn placed(&self, value: impl Fn(super::keyframes::Channel, &[f64]) -> Option<f64>) -> Option<Affine> {
+        use super::keyframes::Channel;
+        let (channel, values, _) = self.track.source.tracks().next()?;
+        let (value, mut turn) = (value(channel, values)?, self.turn);
+        match channel {
+            Channel::Rotation => turn.angle = value,
+            Channel::ScaleX => turn.scale[0] = value,
+            Channel::ScaleY => turn.scale[1] = value,
+            _ => return None,
+        }
+        Some(turn.around(self.pivot))
     }
 }
 
@@ -3068,9 +3084,9 @@ impl Traversal<'_> {
         let node = self.layout.tree.n(e);
         let (kind, own, leaf) = (node.kind, node.frame, node.kids.count == 0);
         let transparent = kind.transparent();
-        if leaf && kind == Kind::Image && has_effects && !is_alone && !self.native_loops && !self.paints[e as usize].insets
+        if leaf && matches!(kind, Kind::Image | Kind::Rect) && has_effects && !is_alone && !self.native_loops && !self.paints[e as usize].insets
             && self.effects.get(&e).and_then(|fx| fx.motions.as_ref()).is_some_and(|motion| {
-                motion.scrub.is_none() && motion.keyframes.as_ref().is_some_and(|keys| keys.turns_picture())
+                motion.scrub.is_none() && motion.keyframes.as_ref().is_some_and(|keys| keys.plays_in_window(kind))
             })
         {
             let mut wake = None;
@@ -3078,13 +3094,13 @@ impl Traversal<'_> {
             let start = into.commands.len();
             self.compose_layer_slow(e, scope, false, true, PreMoved::Known(shown), into);
             if let Some(wait) = wake {
-                if wait == FRAME && let Some(shown) = shown && shown.turn.scale == [1.; 2]
+                if wait == FRAME && let Some(shown) = shown && (kind == Kind::Rect || shown.turn.scale == [1.; 2])
                     && let Some(stage) = scope.stage()
                     && let [Command { step: Step::Group { effect: Effect::Transform(pose), .. }, .. },
-                        Command { step: Step::Content(Op::Picture { .. }), .. }] = &into.commands[start..]
+                        Command { step: Step::Content(Op::Picture { .. }) | Step::Fill { .. }, .. }] = &into.commands[start..]
                     && self.movers.lag == 0. && self.movers.tail == 0. && !self.movers.clocks.above(&self.layout.tree, e)
                     && let Some(motion) = self.movers.motions.get(&e).filter(|m| !m.has_running_tracks())
-                    && let Some(track) = motion.playing().filter(|t| !t.is_paused() && t.source.turns_picture())
+                    && let Some(track) = motion.playing().filter(|t| !t.is_paused() && t.source.plays_in_window(kind))
                 {
                     let [x, y] = into.turn_origin(start);
                     let pivot = self.pivot(e, Frame { x, y, ..shown.frame });

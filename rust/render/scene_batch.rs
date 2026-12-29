@@ -1297,7 +1297,7 @@ impl Painter<'_> {
                     has_turn = true;
                     look.origin = scene.turn_origin(at);
                     let under = self.under(own, look.origin, outer);
-                    if scene.picture_turn_commands().len() != 0 && at + 2 == end && matches!(scene.commands[at + 1].step, Step::Content(Op::Picture { .. })) {
+                    if scene.picture_turn_commands().len() != 0 && at + 2 == end && matches!(scene.commands[at + 1].step, Step::Content(Op::Picture { .. }) | Step::Fill { .. }) {
                         if self.last_picture.replace(at).is_some_and(|last| last >= at) {
                             batch.spins = None;
                         }
@@ -1760,7 +1760,23 @@ impl Painter<'_> {
                 return result;
             }
         }
-        self.dressed(batch, look.own, range, canvas)
+        let stretch = look.picture.and_then(|(at, under)| self.stretch(batch, at, under));
+        let start = stage(|s| s.frame.items.len());
+        self.dressed(batch, look.own, range, canvas)?;
+        if let Some(stretch) = stretch {
+            stage(|s| s.put_spin(start, stretch));
+        }
+        Ok(())
+    }
+
+    fn stretch(&self, batch: &Batch<'_>, at: usize, under: Affine) -> Option<host::soft::Spin> {
+        let Step::Fill { shell, .. } = self.scene.commands[at + 1].step else { return None };
+        let clips = &batch.clips[..batch.depth];
+        if shell.radii != [0.; 4] || !under.straight() {
+            return None;
+        }
+        host::soft::Spin::stretched(self.scene.picture_turn(at)?, under, shell.frame, !clips.is_empty())
+            .filter(|spin| spin.ends(stage(|s| s.scale)).is_some_and(|area| clips.iter().all(|clip| area.intersect(clip.rect) == area && clip.holds(area))))
     }
 
     fn dressed(&mut self, batch: &mut Batch<'_>, own: u32, range: std::ops::Range<usize>, canvas: Canvas) -> Result<(), Error> {
