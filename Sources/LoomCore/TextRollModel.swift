@@ -86,32 +86,16 @@ public enum TextRollModel {
         public let opacity: Float
     }
 
-    public static let maxDigits = loom_roll_limit()
-
     public static func morph(_ distance: Double, height: Double) -> MorphSample {
         let pose = loom_roll_pose(distance, height)
         return MorphSample(offsetY: pose.offset, scale: pose.scale, opacity: pose.opacity)
     }
 
-    private static func scan(_ text: String, _ pictures: [Range<Int>], _ units: [Range<Int>], _ turns: Int, _ limit: Int) -> ArraySlice<LoomRollDigit> {
-        let ranges = (pictures + units).map { LoomRollRange(start: $0.lowerBound, end: $0.upperBound) }
-        var output = Array(repeating: LoomRollDigit(), count: min(text.utf8.count, limit) + 1)
-        let count = loom_roll_digits(text, text.utf8.count, ranges, pictures.count, units.count, turns, &output, output.count)
-        return output[...count]
-    }
-
-    public static func digits(in text: String, outside pictures: [Range<Int>] = [], outsideUnits: [Range<Int>] = []) -> [Digit] {
-        scan(text, pictures, outsideUnits, 0, .max).dropLast().map { Digit(value: $0.value, byte: $0.byte, unit: $0.unit) }
-    }
-
-    public static func digitSteps(digits: [Int], turns: Int) -> [Int] {
-        var output = digits
-        loom_roll_steps(&output, output.count, turns)
-        return output
-    }
-
     public static func plan(in text: String, outside pictures: [Range<Int>] = [], outsideUnits: [Range<Int>] = [], turns: Int) -> Plan? {
-        let rows = scan(text, pictures, outsideUnits, turns, maxDigits)
+        let ranges = (pictures + outsideUnits).map { LoomRollRange(start: $0.lowerBound, end: $0.upperBound) }
+        var output = Array(repeating: LoomRollDigit(), count: text.utf8.count + 1)
+        let count = loom_roll_digits(text, text.utf8.count, ranges, pictures.count, outsideUnits.count, turns, &output, output.count)
+        let rows = output[...count]
         guard rows.count > 1 else { return nil }
         var still: [(bytes: Range<Int>, units: Range<Int>)] = [], byte = 0, unit = 0
         for row in rows {

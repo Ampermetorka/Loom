@@ -165,8 +165,6 @@ typedef struct { double y, height, baseline; } LoomRollWindow;
 typedef struct { double x, width, anchor_x, anchor_y; } LoomRollColumn;
 LoomRollWindow loom_roll_window(double height, double origin);
 LoomRollColumn loom_roll_column(LoomRollWindow window, double pen, double start, double end, double cap, double *_Nonnull advances, size_t count);
-size_t loom_roll_limit(void);
-void loom_roll_steps(size_t *_Nullable values, size_t count, intptr_t turns);
 size_t loom_roll_digits(const char *_Nonnull text, size_t length, const LoomRollRange *_Nullable ranges, size_t byte_count, size_t unit_count, intptr_t turns, LoomRollDigit *_Nonnull result, size_t capacity);
 LoomRollSpan loom_roll_visible(size_t steps, double progress);
 size_t loom_roll_samples(double duration);

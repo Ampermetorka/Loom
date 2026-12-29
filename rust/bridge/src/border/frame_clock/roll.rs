@@ -168,22 +168,15 @@ control_calls! {
             })
         }).unwrap_or_default()
     };
-    fn loom_roll_limit() -> usize = 0, RollingDigit::LIMIT;
-    fn loom_roll_steps(values:*mut usize,count:usize,turns:isize) -> () = (), {
-        lend_written(values, count, |values| {
-            let mut prefix = 0;
-            for value in values.unwrap_or_default() {
-                *value = RollingDigit::advance(&mut prefix, *value as i64, turns as i64) as usize;
-            }
-        })
-    };
     fn loom_roll_digits(text:*const u8,length:usize,ranges:*const Range,bytes:usize,units:usize,turns:isize,output:*mut Digit,capacity:usize) -> usize = 0, {
         let Some(n) = bytes.checked_add(units) else { return 0 };
         if overlaps(text, length, output, capacity) || overlaps(ranges, n, output, capacity) { return 0 }
         lend(text, length, |text| lend(ranges, n, |ranges| lend_written(output, capacity, |out| {
             let ranges = if n == 0 { &[] } else { ranges? };
             let (bytes, units) = ranges.split_at(bytes);
-            plan(std::str::from_utf8(text?).ok()?, bytes, units, turns, out?)
+            let text = std::str::from_utf8(text?).ok()?;
+            let room = text.len().min(RollingDigit::LIMIT) + 1;
+            plan(text, bytes, units, turns, out?.get_mut(..room)?)
         }))).unwrap_or_default()
     };
     fn loom_roll_visible(steps:usize,progress:f64) -> Visible = Visible::default(), {
@@ -288,4 +281,39 @@ fn roll_progress_matches_the_curve_across_reuse_size_changes_and_eviction() {
         assert_eq!(recent.len(), 4);
         assert!(recent.iter().all(|entry| entry.values.len() <= 121));
     });
+}
+
+#[test]
+fn roll_plan_finds_only_separate_digits_with_their_bytes_and_units() {
+    fn found(text: &str, bytes: &[Range]) -> Vec<[isize; 3]> {
+        let mut output = vec![Digit::default(); text.len() + 1];
+        let count = plan(text, bytes, &[], 0, &mut output).unwrap();
+        output[..count]
+            .iter()
+            .map(|d| [d.value, d.byte as isize, d.unit as isize])
+            .collect()
+    }
+    assert_eq!(found("$1,2", &[]), [[1, 1, 1], [2, 3, 3]]);
+    assert_eq!(found("👋 7", &[]), [[7, 5, 3]]);
+    assert_eq!(found("1\u{fe0f}\u{20e3}3", &[]), [[3, 7, 3]]);
+    assert_eq!(found("45", &[Range { start: 0, end: 1 }]), [[5, 1, 1]]);
+    assert!(found("٣ x", &[]).is_empty());
+}
+
+#[test]
+fn roll_steps_of_later_digits_add_whole_turns() {
+    let mut prefix = 0;
+    let steps = [1, 2, 3].map(|value| RollingDigit::advance(&mut prefix, value, 2));
+    assert_eq!(steps, [1, 12, 23]);
+}
+
+#[test]
+fn roll_digits_stop_at_the_limit_inside_the_call() {
+    let digits = |count: usize| {
+        let text = "7".repeat(count);
+        let mut output = vec![Digit::default(); count + 1];
+        loom_roll_digits(text.as_ptr(), count, std::ptr::null(), 0, 0, 5, output.as_mut_ptr(), output.len())
+    };
+    assert_eq!(digits(RollingDigit::LIMIT), RollingDigit::LIMIT);
+    assert_eq!(digits(RollingDigit::LIMIT + 1), 0);
 }
