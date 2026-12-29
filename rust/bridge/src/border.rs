@@ -7969,7 +7969,15 @@ fn code_text<R>(text: *const u8, length: usize, failed: R, work: impl FnOnce(&st
     })
 }
 
+use crate::language_server::clock as mock_clock;
+
 control_calls! {
+    fn loom_mock_open() -> LoomBridgeAnswer = FAILED_ANSWER, mock_clock::open();
+    fn loom_mock_schedule(id:u64,time:f64) -> u64 = 0, mock_clock::schedule(id, time);
+    fn loom_mock_cancel(id:u64,token:u64) -> () = (), mock_clock::cancel(id, token);
+    fn loom_mock_end(time:f64,millis:f64) -> f64 = f64::NAN, mock_clock::end(time, millis);
+    fn loom_mock_live(id:u64) -> mock_clock::Due = Default::default(), mock_clock::live(id);
+    fn loom_mock_next(id:u64,end:f64,delivered:usize) -> mock_clock::Due = Default::default(), mock_clock::next(id, end, delivered);
     fn loom_code_copy(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, code::copy(id);
     fn loom_code_buffer_new(syntax:u8,text:*const u8,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
         code_text(text, length, REFUSED_ANSWER, |text| code::buffer(syntax, text));

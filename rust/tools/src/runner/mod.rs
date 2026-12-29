@@ -3,6 +3,7 @@ pub mod bench;
 pub mod budget;
 mod commands;
 pub mod contracts;
+pub mod deliveries;
 pub mod drive;
 pub mod profile;
 pub mod run;

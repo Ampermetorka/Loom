@@ -27,9 +27,15 @@ use loom_tools::scenario;
 #[path = "../../tools/src/budget/limits.rs"]
 mod budget;
 mod budgets;
+pub(crate) mod clock;
+#[cfg(not(feature = "language-server"))]
+#[path = "../../tools/src/runner/deliveries.rs"]
+mod deliveries;
 mod scenarios;
 #[cfg(feature = "language-server")]
 use loom_tools::budget;
+#[cfg(feature = "language-server")]
+use loom_tools::runner::deliveries;
 
 #[cfg(not(feature = "language-server"))]
 #[path = "../../tools/src/find/matching.rs"]
