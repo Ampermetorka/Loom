@@ -799,6 +799,11 @@ fn await_turn(window: &mut Window, cx: &mut App) {
     })));
 }
 
+#[cfg(feature = "desktop")]
+pub(super) fn retire_pages() {
+    RUST_PAGE.take();
+}
+
 pub fn forget() {
     wheel_press::stop();
     PENDING.take();

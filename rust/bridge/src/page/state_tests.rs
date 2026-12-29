@@ -1645,6 +1645,29 @@ fn installed_action_bindings_apply_to_an_open_page() {
 }
 
 #[test]
+fn render_keeps_registered_texts_until_the_host_replaces_them() {
+    let page = motion_tests::test_page("Rect().height(20)");
+    let render = |names| {
+        let mut values = [120, 80, 1, 1, 2, 0, 0, 1, 0, 0].map(int).to_vec();
+        values.extend([list(&[]), list(&[int(0), vec![1]]), vec![0]]);
+        if let Some(names) = names { values.push(names); }
+        ask(page, &[text("render"), list(&values), list(&[])])
+    };
+    let known = || crate::with_page_snapshot(page, |s| s.layout.host_texts.contains("hint")).unwrap();
+    render(None).unwrap();
+    assert!(!known());
+    render(Some(list(&[text("hint")]))).unwrap();
+    assert!(known());
+    render(None).unwrap();
+    assert!(known());
+    assert!(render(Some(list(&[int(42)]))).is_none());
+    assert!(known());
+    render(Some(list(&[]))).unwrap();
+    assert!(!known());
+    assert!(crate::free(page));
+}
+
+#[test]
 fn surface_and_ink_change_together_or_are_refused_together() {
     let page = motion_tests::test_page(r#"Rect().fill(.accent).fillWidth().fillHeight()"#);
     let settings = |width, flags| list(&[width, 80, 1, 1, 2, flags, 0, 1, 9, 11].map(int));
