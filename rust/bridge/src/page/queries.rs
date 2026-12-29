@@ -1912,7 +1912,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("heldRow"), Input::Int(instance), slide] => {
             let snapshot = page.snapshot().ok()?;
-            let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
+            let at = if instance == -1 { page.scroll_instance(None)? as usize } else { usize::try_from(instance).ok()? };
+            if loom_runtime::controls::field_capture::protected_ancestor(snapshot.session, at) { return None; }
+            let scroll = snapshot.layout.element(at)?;
             let (id, index, y) = snapshot.layout.held_row_in_view(scroll, number(slide)?)?;
             let index = u32::try_from(index).ok()?;
             w.floats(&[y])?;
@@ -1922,7 +1924,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             })).ok()??;
         }
         [Input::Text("holdRow"), Input::Int(instance), key, offset, Input::Bool(once)] => {
-            page.hold_row(Some(u32::try_from(instance).ok()?), Some(key), number(offset)?, once).ok()?;
+            let at = if instance == -1 { page.scroll_instance(None)? } else { u32::try_from(instance).ok()? };
+            page.hold_row(Some(at), Some(key), number(offset)?, once).ok()?;
             w.byte(1)?;
         }
         [Input::Text("releaseRow"), Input::Int(instance)] => {

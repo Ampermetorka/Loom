@@ -272,15 +272,13 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     private func step(_ next: Surface, _ events: [Value], _ scrolls: [Value], _ names: Value? = nil, theme: (Value, Value)? = nil) -> Bool {
-        guard let session, session === runtime?.pageSession else { return false }
-        guard giveGradientSpaces(stepping: true) else { return false }
+        guard let session, session === runtime?.pageSession, giveGradientSpaces(stepping: true) else { return false }
         if skipsEntrances, !events.isEmpty || session.dirty { skipsEntrances = false; _ = observe([.string("skipEntrances")]) }
         if let painter = (runtime?.delegate as? Screen)?.painter, painter.followsPointer {
             painter.followsPointer = false
             _ = observe([.string("followPointer")])
         }
-        (surface, hasStepped, concealsAgain) = (next, true, true)
-        (pinTable, pinEntriesRead) = (nil, nil)
+        (surface, hasStepped, concealsAgain, pinTable, pinEntriesRead) = (next, true, true, nil, nil)
         guard events.allSatisfy({ $0.asList.flatMap { session.deliver($0) } != nil }) else { return false }
         guard session.render(next.values(now, names), scrolls, theme: theme) else { return false }
         if keyTarget != nil { followKeys() }
@@ -474,14 +472,20 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     func settle(_ next: Surface? = nil, restoring: Bool = false) -> Bool {
         if next == nil { now = (runtime?.delegate as? Screen)?.drawing == true ? clock.advanced : clock.now }
         let gave = giveSwipes()
-        guard isAwake || gave else { return true }
+        let saved = restoring ? (runtime?.delegate as? Screen)?.carried?.view : nil
+        guard isAwake || gave || saved != nil else { return true }
         defer { (isAwake, rowCounts) = (false, [:]) }
         guard let surface = next ?? surface, let runtime, gave || !scrolls.isEmpty else { return true }
+        if let saved {
+            isAwake = true
+            saved.restoreScrolls(in: runtime) { $0.scrollPosition = $1 }
+            if let row = saved.row { _ = observe([.string("holdRow"), .int(-1), row.key, .double(row.offset), .bool(true)]) }
+        }
         let requests = holdsLists ? [] : places(runtime).compactMap { element, place -> Value? in
             guard !turnsItself(element), rowCounts[ObjectIdentifier(element)] ?? place.count == place.count, let request = place.request(deferred: false, holdsPull: true) else { return nil }
             return place.offset != element.scrollOffset && scrollOffsets(of: element)?.shown == element.scrollOffset ? nil : request
         }
-        if requests.isEmpty, !gave { return true }
+        if requests.isEmpty, !gave, saved?.row == nil { return true }
         if !requests.isEmpty, restoring || (runtime.delegate as? Screen)?.painter.scrolled == nil { _ = observe([.string("restoreScroll")]) }
         return step(surface, [], requests)
     }
@@ -490,16 +494,13 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     private func open(_ runtime: LoomRuntime, _ palette: Palette, _ surface: Surface, _ names: Value?) -> Bool {
         session?.stopPageRows()
-        (session, self.surface) = (nil, surface)
-        (pins, pinEntriesRead, pinTable) = ([:], nil, nil)
+        (session, self.surface, pins, pinEntriesRead, pinTable) = (nil, surface, [:], nil, nil)
         (slides, ghosts, hasTurned, drafts, raised, found, uncovered) = ([], [:], false, [], [], [], [:])
         (usesSwipes, isSwiping, held, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
         let glass = ["glassBase": nil, "glassBaseLight": "light", "glassBaseDark": "dark"].compactMapValues { palette.baseGlassTint($0) }
         (colors, wallpaper) = (.record(palette.colors.merging(glass) { $1 }.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) }), (nil, 0))
-        (concealed, hasAirborne, holds) = ([], false, [])
-        (landing, skipsEntrances, pulsed) = ([], false, [])
-        (heldPagers, pagerStepped) = ([:], true)
-        (marked, keyTarget) = (nil, nil)
+        (concealed, hasAirborne, holds, landing, skipsEntrances, pulsed) = ([], false, [], [], false, [])
+        (heldPagers, pagerStepped, marked, keyTarget) = ([:], true, nil, nil)
         if (runtime.delegate as? Screen)?.painter.reusesChildren == false { _ = runtime.pageSession?.handle?.observe([.string("listChildren"), .bool(false)]) }
         guard let active = runtime.pageSession, active.leasePageRows(runtime.pageResourceLists ?? []), active.render(surface.values(now, names), [], theme: (colors, .null)) else { return false }
         session = active
