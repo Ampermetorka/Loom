@@ -65,14 +65,26 @@ const RINGS = array<vec2i, 12>(
     vec2i(-2, 0), vec2i(0, -2), vec2i(2, 0), vec2i(0, 2),
 );
 
-@compute @workgroup_size(8, 8) fn lg_copy_blur(@builtin(global_invocation_id) gid: vec3u) {
+var<workgroup> boxes: array<H4, 144>;
+
+@compute @workgroup_size(8, 8) fn lg_copy_blur(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_id) lid: vec3u) {
+    var origin = vec2i(gid.xy - lid.xy);
+    var local = vec2i(lid.xy);
+    if (pi(7) != 0) {
+        origin.y = pi(5) - 8 - origin.y;
+        local.y = 7 - local.y;
+    }
+    for (var i = local.y * 8 + local.x; i < 144; i += 64) {
+        boxes[i] = box(origin + vec2i(i % 12, i / 12) - 2);
+    }
+    workgroupBarrier();
     if (any(vec2i(gid.xy) >= vec2i(pi(4), pi(5)))) { return; }
-    var s = vec2i(gid.xy);
-    if (pi(7) != 0) { s.y = pi(5) - 1 - s.y; }
+    let center = (local.y + 2) * 12 + local.x + 2;
     var rings: array<H4, 3>;
-    let taps = min(12, 12 * pi(4));
-    for (var i = 0; i < taps; i++) { rings[i >> 2] += box(s + RINGS[i]); }
-    put(gid, diamond(box(s), rings[0], rings[1], rings[2]));
+    for (var i = 0; i < 12; i++) {
+        rings[i >> 2] += boxes[center + RINGS[i].y * 12 + RINGS[i].x];
+    }
+    put(gid, diamond(boxes[center], rings[0], rings[1], rings[2]));
 }
 
 fn tap(b: vec2f, o: vec2f) -> H4 {

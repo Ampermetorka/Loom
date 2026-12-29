@@ -586,6 +586,26 @@ fn slots_cover_what_each_entry_uses() {
 }
 
 #[cfg(feature = "capture")]
+pub(crate) fn blur_program(flipped: bool) -> Vec<u8> {
+    let params = bind(&[5, 16])
+        .scalars(&[0., 0., 29., 29., 15., 15., 2., u8::from(flipped) as f32, 30.])
+        .scalars(&[0.; 7]);
+    let blur = compute(
+        [4, 12],
+        [1, 0, 0],
+        [2, 2],
+        &[bind(&[0]), bind(&[7]), params, bind(&[4])],
+    );
+    let show = draw(
+        [7, 22],
+        [0, 0, 0],
+        Some([0., 0., 15., 15.]),
+        &[bind(&[0]), bind(&[1, 0]), uniform(4)],
+    );
+    header(1, 0, 2).words(&[15, 15, 0, 1]).add(&blur).add(&show).0
+}
+
+#[cfg(feature = "capture")]
 pub(crate) fn shift_program(side: u32, shift: f32) -> Vec<u8> {
     let area = [0., 0., side as f32, side as f32];
     let params = |x: f32| Words::default().words(&[5, 4]).scalars(&[x, 0., 0., 0.]);

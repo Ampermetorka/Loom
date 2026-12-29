@@ -1539,6 +1539,31 @@ mod capture_tests {
     }
 
     #[test]
+    fn a_blurred_point_crosses_partial_workgroups_in_both_directions() {
+        use crate::desktop::blend::capture::{quad, shot_at};
+        fn paint(flipped: bool) {
+            quad(0., 0., 30., 0x000000ff);
+            quad(14., 12., 2., 0xffffffff);
+            assert!(loom_glass(crate::glass::tests::blur_program(flipped).as_slice().into()));
+        }
+        let normal = shot_at("diamond", 30., 1., || paint(false));
+        let flipped = shot_at("flipped", 30., 1., || paint(true));
+        assert!(normal == flipped);
+        for y in 0..15u32 {
+            for x in 0..15u32 {
+                let level = match (x.abs_diff(7), y.abs_diff(6)) {
+                    (0, 0) => 27,
+                    (1, 0) | (0, 1) => 23,
+                    (1, 1) => 20,
+                    (2, 0) | (0, 2) => 14,
+                    _ => 0,
+                };
+                assert_eq!(normal.get_pixel(x, y).0, [level, level, level, 255], "{x}, {y}");
+            }
+        }
+    }
+
+    #[test]
     fn a_light_pill_is_calculated_in_linear_light() {
         near(pills(fixtures!("day")), [[248; 3], [206; 3], [192, 223, 202], [191; 3]]);
     }
