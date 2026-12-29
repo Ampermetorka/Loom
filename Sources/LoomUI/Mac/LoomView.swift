@@ -48,15 +48,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public let layoutEngine: LoomHostLayout
     let pipeline: LoomPipeline, renderer: LoomPipelineHost, content = CALayer()
     private(set) var rustPage: LoomRustPage?
-    private var rustLayoutHasFields = false, pageKinds: Set<NodeKind> = []
+    private var rustLayoutHasFields = false, mediaInDisplay = false, pageKinds: Set<NodeKind> = []
     private(set) var rustNativeQuery: [UInt8]?, rustSlotKinds: [Value] = []
     var rustNativeBlocker: String?
     var rustDeferredLayout = false { didSet { if rustDeferredLayout, !oldValue, loomRustControls { rustPage?.adoptRustScrolls() } } }
     private(set) var rustMediaSlots = false
-    func readNativeState(_ page: LoomRustHandle?) {
-        let state = rustNativeQuery.map { page?.nativeState($0) ?? 1 } ?? 0
-        (rustMediaSlots, rustNativeBlocker) = (state == 3, state == 1 ? "native" : nil)
-    }
     private weak var rustLayoutChecked: LoomRuntime?
     weak var renderLayerHost: CALayer?
     var interactionProxies: [String: LoomInteractionView] = [:], interactionHidden: Set<String> = []
@@ -1072,7 +1068,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let space = LoomRasterSpace.of(window), respaces = space !== renderSpace
         renderSpace = space
         let rescales = window.map { prepareScale((scaleController ?? .shared).metrics(for: $0)) } ?? false
-        if respaces { discardDrawing(runtime.root) }
+        if respaces { rustPage?.backingChanged() }
         if committed && (rescales || respaces) { update(force: true) }
         if rescales { notifyThemeListeners() }
         notifyWindowBackingChange()
@@ -1424,25 +1420,26 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     var hostsPageMedia: Bool { media != nil && childDocuments.isEmpty && !runtime.lazyForEaches.isEmpty }
 
-    private func readPageKinds() {
+    func readNativeState(_ page: LoomRustHandle?) {
         if runtime.pageSession == nil, runtime.document.hasAppearanceHandlers { return }
-        if rustLayoutChecked !== runtime {
-            rustLayoutChecked = runtime
+        if rustLayoutChecked !== runtime || mediaInDisplay != hostsPageMedia {
+            rustLayoutChecked = runtime; mediaInDisplay = hostsPageMedia
             pageKinds = Set(runtime.document.nodes.map(\.kind))
-            let kinds = hostsPageMedia ? nativeKinds.subtracting([.media]) : nativeKinds
+            let kinds = mediaInDisplay ? nativeKinds.subtracting([.media]) : nativeKinds
             rustLayoutHasFields = !pageKinds.isDisjoint(with: NodeKind.pageEditors) || (pageKinds.contains(.media) && kinds.contains(.media))
             let native: [Value] = pageKinds.subtracting(NodeKind.pageEditors).filter { $0.isFieldInput || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
             rustNativeQuery = native.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native)])).bytes
             rustSlotKinds = native
-            readNativeState(runtime.pageSession?.handle)
         }
+        let state = rustNativeQuery.map { page?.nativeState($0) ?? 1 } ?? 0
+        (rustMediaSlots, rustNativeBlocker) = (state == 3, state == 1 ? "native" : nil)
     }
 
     private func listens(_ plugin: LoomViewPlugin) -> Bool { plugin.needs.isEmpty && (!plugin.blocksScrollFastPath || plugin is LoomPagePressPlugin) && !(plugin is LoomPageScene) }
 
     var rustOwnsLayout: Bool {
         guard presentsPageScenes else { return false }
-        readPageKinds()
+        if rustLayoutChecked !== runtime { readNativeState(runtime.pageSession?.handle) }
         return true
     }
 

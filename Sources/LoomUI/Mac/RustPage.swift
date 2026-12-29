@@ -1850,6 +1850,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     var awaitingResize: Bool { isLive && surface?.size != view.bounds.size && !view.bounds.isEmpty }
     var laidOutSize: CGSize? { isLive ? surface?.size : nil }
+    func backingChanged() { resources &+= 1 }
     func surfaceChanged() { if isLive && waiting == nil { sync(.surface) } }
     func flushPendingSync(retiring duration: Double = 0) {
         guard let waiting, waiting.reason != .surface || !view.runtime.hasPendingChanges else { return }
