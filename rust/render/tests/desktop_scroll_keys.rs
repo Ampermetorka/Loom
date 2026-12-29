@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-mod desktop_input;
+pub mod desktop_input;
 
 use desktop_input::{Screen, at, near};
 use loom_runtime::{controls::batch::Input as Touch, layout::box_model::Size, page::Surface};

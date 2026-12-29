@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-mod desktop_input;
+pub mod desktop_input;
 
 use desktop_input::{Screen, at, near, square};
 use loom_runtime::{
