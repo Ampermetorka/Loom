@@ -7,7 +7,7 @@ use crate::terrain_particles as scene;
 use crate::vectors::LoomVectorPoint;
 use loom_vectors::{geometry::Rect as LoomVectorRect, keyframe_mask::Planar as LoomVectorPlanar};
 use crate::{
-    DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, REFUSED_ANSWER, ascii_3d, aseprite,
+    DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, REFUSED_ANSWER, ascii_3d,
     asset_values::{self, LoomAssetLimits},
     charts, clock, find, free, glass, gltf,
     grid_path::{self, LoomGridPath, LoomGridQuestion},
@@ -8501,44 +8501,6 @@ extern "C" fn loom_reel_failed(request: u64) {
 #[unsafe(no_mangle)]
 extern "C" fn loom_reel_released(numbers: *mut u64, count: usize) -> usize {
     guard(0, || lend_mut(numbers, count, |numbers| numbers.map(reels::released).unwrap_or_default()))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_aseprite_read(source: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || lend(source, length, aseprite::read))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_aseprite_frames(
-    source: *const u8,
-    length: usize,
-    held: u64,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(source, length, |source| aseprite::compose(source, held))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_aseprite_frame(id: u64, index: usize, pixels: *mut u8, length: usize) -> bool {
-    guard(false, || {
-        lend_written(pixels, length, |pixels| aseprite::frame(id, index, pixels))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_aseprite_sheet(
-    source: *const u8,
-    length: usize,
-    held: u64,
-    numbers: *const u64,
-    count: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(source, length, |source| {
-            lend(numbers, count, |numbers| aseprite::pack(source, held, numbers))
-        })
-    })
 }
 
 #[cfg(test)]
