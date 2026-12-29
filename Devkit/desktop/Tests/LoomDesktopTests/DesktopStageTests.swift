@@ -3822,6 +3822,19 @@ final class DesktopStageTests: LayerWindowTestCase {
         monitor.cancel()
     }
 
+    func testAnActionKnowsTheElementThatWasActivatedByKey() throws {
+        let view = try shownView("""
+        VStack(spacing: 0) {
+            Rect().frame(width: 200, height: 40).onTap { emit("open") }.id("row")
+            Button("Photo") { emit("photo") }.id("photo")
+        }
+        """, CGRect(x: 0, y: 0, width: 200, height: 120), context: LoomUIContext(theme: .light, localize: { $0 }))
+        var activated: [String] = []
+        view.onEmit = { [weak view] name, _ in activated.append(name + ":" + (view?.activeElement?.style.id ?? "")) }
+        for key in ["tab", "enter", "tab", "space", "tab", "enter"] { try press(key) }
+        XCTAssertEqual(activated, ["open:row", "photo:photo", "open:row"])
+    }
+
     func testALetterTypedAtAControlGoesToTheNextFieldThatTakesText() throws {
         let view = try fieldView("""
         VStack(spacing: 0) {
