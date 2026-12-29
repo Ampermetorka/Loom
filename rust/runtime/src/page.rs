@@ -4055,7 +4055,7 @@ impl<'doc> Page<'doc> {
             return Ok(None);
         }
         let Some(id) = crate::controls::focus::field_id(&self.session, at)? else { return Ok(None) };
-        Ok(Some((id, access::has_secret_name(&self.session, at)?)))
+        Ok(Some((id, access::is_secret(&self.session, at)?)))
     }
 
     pub fn types_secret(&self) -> bool {

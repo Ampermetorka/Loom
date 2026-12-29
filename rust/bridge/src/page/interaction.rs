@@ -2575,6 +2575,7 @@ mod tests {
             (r#"VStack { TextField("Task") }.id("task.1")"#, Some(("task.1", false))),
             (r#"SearchField("Find").id("search")"#, Some(("search", false))),
             (r#"TextField("Name").secretField("name").id("secret")"#, Some(("secret", true))),
+            (r#"TextField("Word").secure().id("word")"#, Some(("word", true))),
             (r#"TextField("No name")"#, None),
             (r#"state pin = ""
                 CodeField(count: 4, code: $pin).id("pin")"#, None),
