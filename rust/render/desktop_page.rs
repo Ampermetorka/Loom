@@ -185,7 +185,9 @@ impl NativePage {
             let element = snapshot.session.instances().get(index).map_or(0, |i| i.identity.0);
             let mut hidden = false;
             let mut remember = |picture| {
-                if let Some((departure, owner_parent)) = snapshot.layout.media_departure(index) {
+                if !slot.source.starts_with("frames:")
+                    && let Some((departure, owner_parent)) = snapshot.layout.media_departure(index)
+                {
                     let saved = loom_render::hosted_exit::MediaFrame {
                         element,
                         source: slot.source.to_string(),
@@ -216,30 +218,28 @@ impl NativePage {
                 }
                 Ok::<_, String>(())
             };
-            let image = pictures.slot(
-                &slot.source,
-                mode,
-                requested.width,
-                requested.height,
-                scale,
-                snapshot.seconds,
-                current,
-            );
-            use crate::desktop::media::named_pictures::PictureState;
-            if image.state() != PictureState::Ready && image.placeholder().is_none() {
-                remember(None)?;
-                if !hidden && !media.held {
-                    missing(&slot.source)?;
-                }
-                continue;
-            }
             let emits = snapshot
                 .session
                 .instances()
                 .get(index)
                 .and_then(|item| item.properties.slice(snapshot.session.properties()))
                 .is_some_and(|props| props.iter().any(|p| p.key == 36 && p.action.is_some()));
-            let time = if media.held || image.id == 0 {
+            let keyed = slot.source.starts_with("frames:");
+            let image = if keyed {
+                let pixels = |side: f64| (side * f64::from(scale)).round().max(1.) as u32;
+                players.frame_picture(element, layer.instance, &slot.source, [pixels(requested.width), pixels(requested.height)], emits)
+            } else {
+                pictures.slot(&slot.source, mode, requested.width, requested.height, scale, snapshot.seconds, current)
+            };
+            use crate::desktop::media::named_pictures::PictureState;
+            if image.state() != PictureState::Ready && image.placeholder().is_none() {
+                remember(None)?;
+                if !hidden && !media.held && !keyed {
+                    missing(&slot.source)?;
+                }
+                continue;
+            }
+            let time = if keyed || media.held || image.id == 0 {
                 0.
             } else {
                 players.time(element, layer.instance, &slot.source, image.id, emits)
@@ -320,6 +320,7 @@ impl NativePage {
             }
             Ok(())
         })?;
+        players.finish_frames();
         slots.sort_unstable_by_key(|p| p.0);
         slot_samplings.sort_unstable_by_key(|s| s.0);
         Ok(())
@@ -1071,6 +1072,11 @@ impl DesktopPage {
             }
         }
         self.pending = None;
+        let never_key = crate::desktop::media::frame_pictures::is_never_key(handle);
+        self.root.players.never_key = never_key;
+        for (_, _, page) in &mut self.children {
+            page.players.never_key = never_key;
+        }
         for page in std::iter::once(handle).chain(self.children.iter().map(|child| child.1)) {
             loom_bridge::page_shown(page, crate::desktop::window::staged_at());
         }

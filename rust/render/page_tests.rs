@@ -6264,3 +6264,102 @@ fn a_leaving_rows_opacity_covers_the_part_scrolled_into_view() {
         }
     }
 }
+
+fn taken_ask() -> (u32, u64, Vec<u8>) {
+    let mut key = [0u8; 16];
+    let ask = media::frame_pictures::loom_frames_take_ask(key.as_mut_slice().into());
+    (ask.kind, ask.request, key[..ask.key_length as usize].to_vec())
+}
+
+fn shown_frames(players: &mut resources::MediaPlayers, is_shown: bool) -> u32 {
+    players.begin(0., true, [7].into_iter());
+    let image = is_shown.then(|| players.frame_picture(7, 0, "frames:k:loop", [2, 2], false));
+    players.finish_frames();
+    image.map_or(0, |image| image.id)
+}
+
+#[test]
+fn a_frames_picture_asks_to_be_drawn_again_only_when_an_answer_arrives() {
+    use media::frame_pictures::{loom_frames_deliver, loom_frames_opened};
+    let _guard = media::tests::exclusive();
+    let mut players = resources::MediaPlayers::default();
+    assert_eq!(shown_frames(&mut players, true), 0);
+    assert!(!players.moves() && players.waits(true));
+    assert_eq!(taken_ask(), (1, 0, b"k".to_vec()));
+    loom_frames_opened(b"k".as_slice().into(), 2, 2, 1, 30, false);
+    assert!(!players.waits(true));
+    assert_eq!(shown_frames(&mut players, true), 0);
+    let (kind, request, _) = taken_ask();
+    assert_eq!(kind, 2);
+    assert!(players.waits(true));
+    assert!(!loom_frames_deliver(request, 8, [255u8; 15].as_slice().into()));
+    assert!(!players.waits(true));
+    assert_eq!(shown_frames(&mut players, true), 0);
+    assert_eq!(taken_ask().0, 0);
+    assert!(!players.moves() && players.waits(true));
+}
+
+#[test]
+fn a_frames_picture_is_released_after_its_element() {
+    use media::frame_pictures::{loom_frames_deliver, loom_frames_opened};
+    let _guard = media::tests::exclusive();
+    let mut players = resources::MediaPlayers::default();
+    shown_frames(&mut players, true);
+    assert_eq!(taken_ask().0, 1);
+    loom_frames_opened(b"k".as_slice().into(), 2, 2, 1, 30, false);
+    shown_frames(&mut players, true);
+    let (kind, request, _) = taken_ask();
+    assert_eq!(kind, 2);
+    assert!(loom_frames_deliver(request, 8, [255u8; 16].as_slice().into()));
+    assert!(shown_frames(&mut players, true) != 0);
+    assert!(!players.moves() && players.waits(true));
+    assert_eq!(taken_ask().0, 0);
+    shown_frames(&mut players, false);
+    assert!(players.waits(true));
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    shown_frames(&mut players, false);
+    assert_eq!(taken_ask().0, 3);
+}
+
+#[test]
+fn a_frames_source_is_closed_after_the_page_that_showed_it_is_gone() {
+    use media::frame_pictures::loom_frames_opened;
+    let _guard = media::tests::exclusive();
+    let mut players = resources::MediaPlayers::default();
+    shown_frames(&mut players, true);
+    assert_eq!(taken_ask().0, 1);
+    loom_frames_opened(b"k".as_slice().into(), 2, 2, 1, 30, false);
+    shown_frames(&mut players, true);
+    assert!(media::frame_pictures::loom_frames_deliver(taken_ask().1, 8, [255u8; 16].as_slice().into()));
+    drop(players);
+    let mut other = resources::MediaPlayers::default();
+    other.finish_frames();
+    assert_eq!(taken_ask().0, 0);
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    other.finish_frames();
+    assert_eq!(taken_ask().0, 3);
+}
+
+#[test]
+fn a_frames_picture_takes_a_tint_only_when_its_source_says_so() {
+    use media::frame_pictures::{loom_frames_deliver, loom_frames_opened};
+    let _guard = media::tests::exclusive();
+    for (key, tintable) in [("own", false), ("ink", true)] {
+        let name = format!("frames:{key}:still:tint");
+        let mut players = resources::MediaPlayers::default();
+        let mut show = |players: &mut resources::MediaPlayers| {
+            players.begin(0., true, [7].into_iter());
+            let image = players.frame_picture(7, 0, &name, [2, 2], false);
+            players.finish_frames();
+            image
+        };
+        show(&mut players);
+        taken_ask();
+        loom_frames_opened(key.as_bytes().into(), 2, 2, 1, 30, tintable);
+        show(&mut players);
+        assert!(loom_frames_deliver(taken_ask().1, 8, [255u8; 16].as_slice().into()));
+        let image = show(&mut players);
+        assert!(image.id != 0);
+        assert_eq!(image.is_inked(), !tintable, "{key}");
+    }
+}
