@@ -179,6 +179,7 @@ Scene3D(camera: .perspective(fov: 45, position: [0, 0, 6], target: [0, 0, 0]), s
     };
     let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
     let mut pictures = ScenePictures::default();
+    pictures.draw_seconds = Some(0.);
     let snap = page.snapshot().unwrap();
     let id = snap.session.instances()[0].identity.0;
     pictures.prepare(&snap, 1.).unwrap();
