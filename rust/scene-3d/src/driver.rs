@@ -46,6 +46,7 @@ pub struct Driver {
     pub(crate) glyphs: Vec<char>,
     pub(crate) grass: document::glyphs::Grass,
     pub(crate) lettering: std::collections::HashMap<u64, loom_raster_3d::GlyphMaterial>,
+    pub(crate) waters: document::glyphs::Waters,
     pub(crate) masked: Vec<char>,
     pub raster_size: Option<[usize; 2]>,
     pub(crate) sprites: std::collections::HashMap<u64, document::shaders::Sprites>,
@@ -155,6 +156,7 @@ impl Driver {
             glyphs: Vec::new(),
             grass: Default::default(),
             lettering: Default::default(),
+            waters: Default::default(),
             masked: Vec::new(),
             raster_size: None,
             clouds: Default::default(),
@@ -428,6 +430,8 @@ impl Driver {
             self.trust,
             self.wind.map(|v| v * self.phases.gust as f32),
         );
+        let rain = document::particles::rain(&self.clouds, &snapshot);
+        self.waters.draw(&snapshot, rain, &mut picture.detail.water);
         if let Some(mask) = self.glyph_mask {
             document::particles::masks(&mut picture.detail, &self.glyphs, &mut self.masked, mask);
         }
@@ -435,7 +439,7 @@ impl Driver {
             style.config.animates_without_nodes()
                 || (style.config.animate && self.ascii_nodes.values().any(|n| matches!(n.style, 1 | 2)))
         });
-        let animated_letters = !picture.view.linear && !picture.view.ascii && picture.detail.glyphs.iter().any(|g| g.live.rate > 0.);
+        let animated_letters = !picture.view.linear && !picture.view.ascii && picture.detail.glyphs.iter().any(|g| g.water || g.live.rate > 0.);
         let lively = animating
             || animated_letters
             || ascii_moves

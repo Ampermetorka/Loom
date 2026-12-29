@@ -671,6 +671,7 @@ impl DocumentScene {
         self.driver.scene.lands().remove(&element.key);
         self.driver.grass.remove(element.key);
         self.driver.lettering.remove(&element.key);
+        self.driver.waters.remove(element.key);
         self.driver.clouds.remove(&element.key);
         self.driver.materials.remove(&element.key);
         self.driver.picture.filters.remove(&element.key);
@@ -792,13 +793,15 @@ impl DocumentScene {
                     {
                         self.driver.materials.insert(element.key, program);
                     }
-                } else if kind == "glyphs" {
-                    self.driver.lettering.insert(element.key, glyphs::material(mat, &mut self.driver.glyphs));
+                } else if matches!(kind, "glyphs" | "water") {
+                    let water = kind == "water";
+                    self.driver.lettering.insert(element.key, glyphs::material(mat, water, &mut self.driver.glyphs));
+                    if water {
+                        self.driver.waters.read(element, mat);
+                    }
                 } else if kind == "gloss" {
                     self.driver.picture.gloss.insert(element.key, gloss::Material::read(mat));
                     self.driver.picture.changed_material.push(element.key);
-                } else if kind == "water" {
-                    return Err(DocumentError::Unsupported(kind.to_owned()));
                 }
                 let [roughness, metalness] = r.finish(mat);
                 item.surface = Some(Surface {
@@ -1192,6 +1195,7 @@ impl DocumentScene {
             self.driver.scene.lands().retain(|k, _| next.contains_key(k));
             self.driver.grass.retain(|k| next.contains_key(&k));
             self.driver.lettering.retain(|k, _| next.contains_key(k));
+            self.driver.waters.retain(|k| next.contains_key(&k));
             self.driver.clouds.retain(|k, _| next.contains_key(k));
             let expired: Vec<u64> = self
                 .mesh_slots
@@ -1206,6 +1210,7 @@ impl DocumentScene {
             self.driver.picture.order.extend(self.scope.iter().filter(|e| e.node).map(|e| e.key));
         }
         self.resolve_body_targets();
+        self.driver.waters.resolve(|name| self.grid_sources.key(name));
         if full || config_changed {
             let key = if follow {
                 self.scope

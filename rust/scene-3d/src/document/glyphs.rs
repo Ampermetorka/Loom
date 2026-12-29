@@ -25,22 +25,76 @@ fn live(r: Record<'_>) -> LiveGlyphs {
     }
 }
 
-pub(super) fn material(r: Record<'_>, table: &mut Vec<char>) -> GlyphMaterial {
-    let (alphabet, scale, fill, sparse) = preset(r.text("alphabet").unwrap_or("stone"));
-    let mut codes = particles::codes(alphabet, table);
-    if codes.is_empty() {
-        codes = b"##ooo+++::".to_vec();
+pub(super) fn material(r: Record<'_>, water: bool, table: &mut Vec<char>) -> GlyphMaterial {
+    let mut alphabet = particles::Alphabet {
+        table: std::mem::take(table),
+        dropped: 0,
+        extended: true,
+    };
+    let style = alphabet.style(r, None, water, water);
+    *table = alphabet.table;
+    style
+}
+
+const MAX_RIPPLES: usize = 4;
+
+#[derive(Default)]
+pub(crate) struct Waters {
+    sources: HashMap<u64, (usize, Vec<String>)>,
+    ripples: Vec<u64>,
+}
+impl Waters {
+    pub(super) fn retain(&mut self, mut keep: impl FnMut(u64) -> bool) {
+        self.sources.retain(|&key, _| keep(key));
     }
-    let scale = scale * r.float("scale", 1.).clamp(0.05, 20.);
-    appearance(
-        r,
-        codes,
-        [0.105 * scale, 0.15 * scale],
-        fill,
-        sparse,
-        1.35,
-        false,
-    )
+
+    pub(super) fn remove(&mut self, key: u64) {
+        self.sources.remove(&key);
+    }
+
+    pub(super) fn read(&mut self, element: Element, r: Record<'_>) {
+        let names = r
+            .list("ripples")
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|&v| match v {
+                Value::String(id) => r.values.string(id).ok(),
+                _ => None,
+            })
+            .filter(|name| !name.is_empty())
+            .take(MAX_RIPPLES)
+            .map(|name| name.chars().take(200).collect())
+            .collect();
+        self.sources.insert(element.key, (element.index, names));
+    }
+
+    pub(super) fn resolve(&mut self, find: impl Fn(&str) -> Option<u64>) {
+        let mut sources: Vec<_> = self.sources.values().collect();
+        sources.sort_unstable_by_key(|(order, _)| *order);
+        let mut names: Vec<&str> = Vec::new();
+        for name in sources.iter().flat_map(|(_, names)| names) {
+            if names.len() < MAX_RIPPLES && !names.contains(&name.as_str()) {
+                names.push(name);
+            }
+        }
+        self.ripples = names.into_iter().filter_map(find).collect();
+    }
+
+    pub(crate) fn draw(&self, snapshot: &Snapshot<'_>, rain: f32, water: &mut loom_raster_3d::Water) {
+        water.ripples.clear();
+        water.rain = 0.;
+        if self.sources.is_empty() {
+            return;
+        }
+        water.rain = rain;
+        water.ripples.extend(
+            self.ripples
+                .iter()
+                .filter_map(|&key| snapshot.get(snapshot.authored(key)?))
+                .filter(|node| node.shown)
+                .map(|node| [node.world[3][0], node.world[3][2]]),
+        );
+    }
 }
 
 fn preset(name: &str) -> (&str, f32, f32, f32) {

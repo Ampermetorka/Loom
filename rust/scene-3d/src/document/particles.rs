@@ -7,6 +7,7 @@ pub(crate) struct Cloud {
     spec: Spec<'static>,
     glyphs: Vec<u8>,
     splashes: Vec<u8>,
+    rings: f32,
 }
 
 #[derive(Default)]
@@ -108,7 +109,7 @@ impl ParticleSettings {
             spec: c.spec,
             glyphs: c.glyphs,
             splashes: c.splashes,
-            rings: r.float("rings", 0.).clamp(0., 1.),
+            rings: c.rings,
         }
     }
 }
@@ -217,8 +218,22 @@ impl Cloud {
             spec,
             glyphs,
             splashes,
+            rings: r.float("rings", 0.).clamp(0., 1.),
         }
     }
+}
+
+pub(crate) fn rain(clouds: &HashMap<u64, Cloud>, snapshot: &Snapshot<'_>) -> f32 {
+    clouds
+        .iter()
+        .filter(|(key, cloud)| {
+            cloud.rings > 0.
+                && snapshot
+                    .authored(**key)
+                    .and_then(|id| snapshot.get(id))
+                    .is_some_and(|node| node.shown)
+        })
+        .fold(0., |rain, (_, cloud)| rain.max(cloud.rings))
 }
 
 pub(crate) fn masks(
@@ -266,6 +281,10 @@ pub(crate) fn masks(
     for material in &detail.glyphs {
         for &code in &material.codes {
             prepare(code, material.weight);
+        }
+        if material.water {
+            prepare(b'-', material.weight);
+            prepare(b'=', material.weight);
         }
     }
 }

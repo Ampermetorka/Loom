@@ -157,6 +157,9 @@ pub(super) struct GridSources {
     authored: HashMap<u64, Grid>,
 }
 impl GridSources {
+    pub fn key(&self, name: &str) -> Option<u64> {
+        self.names.first(name).map(|(_, key)| key)
+    }
     pub fn reset(&mut self) {
         self.names.clear();
         self.tags.clear();
