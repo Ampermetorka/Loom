@@ -346,62 +346,43 @@ fn send_style(sink: Sink, context: usize, event: u32, id: u64, style: &Style) ->
 }
 
 thread_local! {
-    static SEND_LOOP_ROWS: std::cell::RefCell<Vec<[f64; 7]>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SEND_LOOP_ROWS: std::cell::Cell<Vec<[f64; 7]>> = const { std::cell::Cell::new(Vec::new()) };
 }
 
 fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
-    let has_looped = event == 2 && node.looped.is_some();
-    if has_looped {
-        return SEND_LOOP_ROWS.with(|cell| {
-            let mut rows = cell.borrow_mut();
-            rows.clear();
-            let looped = node.looped.as_ref().unwrap();
-            rows.extend_from_slice(node.path.as_slice());
-            node.append_loop_rows(&looped.0, looped.1, &mut rows);
-            if looped.1 == LoopPart::Line && let Some((head, frames, segments)) = looped.0.path_frames() {
-                rows.push(head);
-                for (i, frame) in frames.iter().enumerate() {
-                    let [a, b, c, d] = segments.curve(i).unwrap_or([0., 0., 1., 1.]);
-                    rows.push([8., segments.keys()[i], frame.verbs.len() as f64, a, b, c, d]);
-                    let mut points = frame.points.clone();
-                    if node.style.flags & 1 != 0
-                        && let Ok(Some(bounds)) = loom_vectors::extent::path_bounds(&frame.verbs, points.iter().copied(), true)
-                    {
-                        let [_, _, width, height] = node.style.frame;
-                        let fit = loom_vectors::geometry::Transform::fit(bounds, width, height);
-                        for [x, y] in &mut points {
-                            *x = *x * fit.a + fit.tx;
-                            *y = *y * fit.d + fit.ty;
-                        }
-                    }
-                    if let Some(path) = build_mac_rows(&frame.verbs, &points, true) {
-                        rows.extend(path);
+    let looped = node.looped.as_ref().filter(|_| event == 2).map(|looped| {
+        let mut rows = SEND_LOOP_ROWS.take();
+        rows.extend_from_slice(node.path.as_slice());
+        node.append_loop_rows(&looped.0, looped.1, &mut rows);
+        if looped.1 == LoopPart::Line && let Some((head, frames, segments)) = looped.0.path_frames() {
+            rows.push(head);
+            for (i, frame) in frames.iter().enumerate() {
+                let [a, b, c, d] = segments.curve(i).unwrap_or([0., 0., 1., 1.]);
+                rows.push([8., segments.keys()[i], frame.verbs.len() as f64, a, b, c, d]);
+                let mut points = frame.points.clone();
+                if node.style.flags & 1 != 0
+                    && let Ok(Some(bounds)) = loom_vectors::extent::path_bounds(&frame.verbs, points.iter().copied(), true)
+                {
+                    let [_, _, width, height] = node.style.frame;
+                    let fit = loom_vectors::geometry::Transform::fit(bounds, width, height);
+                    for [x, y] in &mut points {
+                        *x = *x * fit.a + fit.tx;
+                        *y = *y * fit.d + fit.ty;
                     }
                 }
+                if let Some(path) = build_mac_rows(&frame.verbs, &points, true) {
+                    rows.extend(path);
+                }
             }
-            let ok = sink(
-                context,
-                event,
-                id,
-                node.identity,
-                if event == 0 && node.resource_instance != 0 { node.resource_instance } else { node.instance },
-                &node.style,
-                rows.as_ptr().cast(),
-                rows.len() * size_of::<[f64; 7]>(),
-                node.children.as_ptr(),
-                node.children.len(),
-            );
-            rows.clear();
-            if rows.capacity() > 4096 {
-                rows.shrink_to(4096);
-            }
-            ok
-        });
-    }
+        }
+        rows
+    });
     let gradient;
     let (bytes, length) = if event == 2 && !node.stops.is_empty() && node.path.len() > 0 {
         gradient = [node.stops.as_flattened(), node.path.as_slice().as_flattened()].concat();
         (gradient.as_ptr().cast(), gradient.len() * size_of::<f64>())
+    } else if let Some(rows) = &looped {
+        (rows.as_ptr().cast(), rows.len() * size_of::<[f64; 7]>())
     } else if let Some(rgb) = node.rgba.as_deref().filter(|_| event == 2) {
         (rgb.as_ptr(), rgb.len())
     } else if let Some(image) = node.pixels.as_ref().filter(|_| event == 2) {
@@ -418,7 +399,7 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
     } else {
         (node.name.as_ptr(), node.name.len())
     };
-    sink(
+    let ok = sink(
         context,
         event,
         id,
@@ -429,7 +410,15 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
         length,
         node.children.as_ptr(),
         node.children.len(),
-    )
+    );
+    if let Some(mut rows) = looped {
+        rows.clear();
+        if rows.capacity() > 4096 {
+            rows.shrink_to(4096);
+        }
+        SEND_LOOP_ROWS.set(rows);
+    }
+    ok
 }
 
 fn snapped(frame: Frame, scale: f64) -> Frame {
