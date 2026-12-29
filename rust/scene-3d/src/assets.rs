@@ -25,6 +25,7 @@ impl ModelBuilder for Rest {
 pub struct Play {
     pub clip: String,
     pub looped: bool,
+    pub layers: Vec<ClipLayer>,
     pub blend: f32,
     pub speed: Option<f32>,
     pub start: Option<f32>,
@@ -42,6 +43,16 @@ pub enum ModelCommand<'a> {
 
 pub trait AnimationSource: Send + Sync {
     fn player(self: Arc<Self>) -> Box<dyn ModelPlayer>;
+}
+
+#[derive(Clone, PartialEq)]
+pub struct ClipLayer {
+    pub clip: String,
+    pub weight: f32,
+    pub joint: Option<String>,
+    pub sync: bool,
+    pub looped: bool,
+    pub additive: bool,
 }
 
 pub trait ModelPlayer: Send + Sync {

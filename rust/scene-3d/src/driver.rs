@@ -106,7 +106,7 @@ impl Driver {
                 if let Some(player) = &mut current.player { player.configure(&current.spec); }
             }
         } else {
-            let (from, into) = if spec.clip.is_empty() { (&mut self.playing, &mut self.resting) } else { (&mut self.resting, &mut self.playing) };
+            let (from, into) = if spec.clip.is_empty() && spec.layers.is_empty() { (&mut self.playing, &mut self.resting) } else { (&mut self.resting, &mut self.playing) };
             from.remove(&key);
             into.insert(key, Playback { asset, spec, player: None });
         }

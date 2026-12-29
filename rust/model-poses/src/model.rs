@@ -1,5 +1,5 @@
-use crate::{Player, Scratch};
-use loom_scene_3d::{AnimationSource, AssetError, ModelBuilder, ModelCommand, ModelPlayer, ModelResource, Play, Rest};
+use crate::{Layer, Player, Scratch};
+use loom_scene_3d::{AnimationSource, AssetError, ClipLayer, ModelBuilder, ModelCommand, ModelPlayer, ModelResource, Play, Rest};
 use std::sync::Arc;
 use crate::bones::{Bones, BoundPart, Reaches};
 use crate::bounds::{Bounds, Ext, high, magnitude};
@@ -139,6 +139,17 @@ impl<'a> Model<'a> {
 
     pub fn joint(&self, name: &str) -> Option<usize> {
         self.asset.joint(name)
+    }
+
+    fn layer(&self, layer: &ClipLayer) -> Option<Layer> {
+        Some(Layer {
+            clip: self.clip(&layer.clip)?,
+            weight: layer.weight,
+            joint: layer.joint.as_ref().map(|name| self.joint(name).unwrap_or(usize::MAX)),
+            sync: layer.sync,
+            looped: layer.looped,
+            additive: layer.additive,
+        })
     }
 
     pub fn bind(&self) -> &[LocalPose] {
@@ -334,6 +345,8 @@ impl ModelPlayer for Playback {
         if spec.time != last.and_then(|last| last.time) && let Some(time) = spec.time {
             player.set_time(model, time);
         }
+        let layers: Vec<_> = spec.layers.iter().filter_map(|layer| model.layer(layer)).collect();
+        player.set_layers(model, &layers);
     }
 
     fn command(&mut self, command: ModelCommand<'_>) -> bool {

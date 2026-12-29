@@ -2,6 +2,7 @@ mod ascii;
 pub use ascii::AsciiStyle;
 pub(super) use ascii::AsciiNode;
 mod deformed_mesh;
+mod clip_layers;
 mod geometry;
 pub(crate) mod gloss;
 pub(crate) mod mesh_filter;
@@ -742,6 +743,7 @@ impl DocumentScene {
                     (asset, Play {
                         clip: clip.to_owned(),
                         looped: spec.boolean("loop", true),
+                        layers: r.clip_layers(),
                         blend: spec.float("blend", 0.),
                         speed: spec.get("speed").map(|v| r.number(Some(v), 1.)),
                         start: spec.get("time").map(|v| r.number(Some(v), 0.)),
