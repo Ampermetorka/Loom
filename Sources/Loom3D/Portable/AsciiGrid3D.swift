@@ -33,9 +33,9 @@ extension AsciiGrid3D {
     }
 
     static func projection(gridPixels: SIMD2<Int>, view: SIMD2<Int>) -> M4 {
-        let sx = Float(view.x) / Float(max(1, gridPixels.x)), sy = Float(view.y) / Float(max(1, gridPixels.y))
-        var m = M4(diagonal: F4(sx, sy, 1, 1))
-        m.columns.3 = F4(sx - 1, 1 - sy, 0, 1)
+        let p = loom_ascii_3d_projection(gridPixels.x, gridPixels.y, view.x, view.y)
+        var m = M4(diagonal: F4(p.x, p.y, 1, 1))
+        m.columns.3 = F4(p.left, p.top, 0, 1)
         return m
     }
 

@@ -133,14 +133,9 @@ impl Pass {
         };
         self.cells
             .resize(cols.checked_mul(rows).ok_or(Error::Limit)?, Cell::default());
-        self.analyzer
-            .analyze_cells(&frame, atlas.glyphs, &mut self.cells)
+        let detail = self.analyzer
+            .analyze_detail(&frame, atlas.glyphs, self.fine.as_ref().map(|a| a.glyphs), &mut self.cells)
             .map_err(|_| Error::Resource)?;
-        let detail = if let Some(atlas) = &self.fine {
-            self.analyzer.refine(&frame, atlas.glyphs, &self.cells).map_err(|_| Error::Resource)?
-        } else {
-            &[]
-        };
         let image = Image {
             frame: &frame,
             atlas: Masks {

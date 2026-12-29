@@ -2550,6 +2550,16 @@ extern "C" fn loom_ascii_3d_grid(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_ascii_3d_projection(width: usize, height: usize, w: usize, h: usize) -> ascii_3d::Projection {
+    guard(ascii_3d::Projection::default(), || ascii_3d::projection(width, height, w, h))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_ascii_3d_detail_count(level: usize, parents: *const u8, bytes: usize) -> usize {
+    guard(0, || lend(parents, bytes, |data| data.map_or(0, |v| ascii_3d::detail_count(level, v))))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_ascii_3d_bounds(input: *const f32, count: usize, output: *mut f32, length: usize) -> u32 {
     guard(FAILED, || fill(input, count, output, length, ascii_3d::bounds))
 }

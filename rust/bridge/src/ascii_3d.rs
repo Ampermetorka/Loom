@@ -66,6 +66,25 @@ pub(crate) fn bytes(id: u64) -> Option<usize> {
     Some(pass.analyzer.bytes() + pass.composer.bytes() + pass.coarse.capacity() * size_of::<Cell>())
 }
 
+#[derive(Default)]
+#[repr(C)]
+pub(crate) struct Projection {
+    x: f32,
+    y: f32,
+    left: f32,
+    top: f32,
+}
+
+pub(crate) fn projection(width: usize, height: usize, w: usize, h: usize) -> Projection {
+    let [x, y, _, origin] = Grid::project([width, height], [w, h]);
+    Projection { x: x[0], y: y[1], left: origin[0], top: origin[1] }
+}
+
+pub(crate) fn detail_count(level: usize, bytes: &[u8]) -> usize {
+    let (cells, []) = bytes.as_chunks::<8>() else { return 0 };
+    Analyzer::detail_count(level, cells.iter().map(|cell| cell[7]))
+}
+
 pub(crate) fn grid(settings: &[u32], budget: usize, output: &mut [u32]) -> bool {
     let &[width, height, scale, x, y, ref extra @ ..] = settings else {
         return false;

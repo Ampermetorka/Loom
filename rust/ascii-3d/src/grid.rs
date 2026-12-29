@@ -68,7 +68,11 @@ impl Grid {
     }
 
     pub fn projection(&self, view: [usize; 2]) -> [[f32; 4]; 4] {
-        let ratio = |i: usize| view[i] as f32 / self.size[i].saturating_mul(self.cell[i]).max(1) as f32;
+        Self::project([0, 1].map(|i| self.size[i].saturating_mul(self.cell[i])), view)
+    }
+
+    pub fn project(pixels: [usize; 2], view: [usize; 2]) -> [[f32; 4]; 4] {
+        let ratio = |i: usize| view[i] as f32 / pixels[i].max(1) as f32;
         let (x, y) = (ratio(0), ratio(1));
         [[x, 0., 0., 0.], [0., y, 0., 0.], [0., 0., 1., 0.], [x - 1., 1. - y, 0., 1.]]
     }
