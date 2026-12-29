@@ -173,9 +173,13 @@ final class GlyphCodes3D {
         return accept(loom_glyph_codes(text, text.count, scalars, scalars.count, extended, limit))
     }
 
-    func accept(_ result: LoomGlyphList) -> [UInt8] {
+    func extend(_ result: LoomGlyphList) {
         if result.additions.id != 0, let extra = try? result.additions.numbers() { scalars += extra }
         if result.dropped != 0 { dropped += result.dropped }
+    }
+
+    func accept(_ result: LoomGlyphList) -> [UInt8] {
+        extend(result)
         return (try? result.codes.bytes()) ?? []
     }
 }

@@ -1,6 +1,6 @@
-use super::rig::LoomRigVector;
 use crate::{LoomBridgeAnswer, bytes};
 use loom_render::scene_pictures::{Alphabet, ParticleSettings, particle_budget};
+use loom_terrain_particles::particles::{Spec, pack_glyphs};
 
 #[repr(C)]
 pub struct GlyphList {
@@ -21,6 +21,13 @@ impl Default for GlyphList {
 
 impl GlyphList {
     fn new(codes: Vec<u8>, alphabet: Alphabet, start: usize) -> Self {
+        Self {
+            codes: bytes(|| Some(codes)),
+            ..Self::changes(alphabet, start)
+        }
+    }
+
+    fn changes(alphabet: Alphabet, start: usize) -> Self {
         let additions = if alphabet.table.len() > start {
             bytes(|| {
                 Some(
@@ -34,7 +41,7 @@ impl GlyphList {
             crate::FAILED_ANSWER
         };
         Self {
-            codes: bytes(|| Some(codes)),
+            codes: crate::FAILED_ANSWER,
             additions,
             dropped: alphabet.dropped,
         }
@@ -50,64 +57,86 @@ pub fn codes(text: &[u8], assigned: &[u32], extended: bool, limit: usize) -> Opt
 #[repr(C)]
 pub struct Cloud {
     glyphs: GlyphList,
-    splashes: LoomBridgeAnswer,
-    count: usize,
-    splash_count: usize,
-    at: LoomRigVector,
-    area: LoomRigVector,
-    velocity_low: LoomRigVector,
-    velocity_high: LoomRigVector,
-    gravity: LoomRigVector,
-    wind: f32,
-    drag: f32,
-    wander: f32,
-    life: [f32; 2],
-    cycle: [f32; 2],
-    size: [f32; 2],
-    stretch: f32,
-    spin: [f32; 2],
-    bounce: f32,
-    splash_size: f32,
-    splash_life: f32,
-    rings: f32,
-    far_fade: f32,
-    color_start: LoomRigVector,
-    color_end: LoomRigVector,
-    seed: u32,
-    follow_camera: bool,
-    collide: bool,
-    lit: bool,
+    config: Config,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct Letters {
+    pub packed: Packed,
+    pub count: usize,
+}
+
+impl From<&[u8]> for Letters {
+    fn from(bytes: &[u8]) -> Self {
+        Self {
+            packed: Packed(pack_glyphs(bytes)),
+            count: bytes.len(),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct Config {
+    pub glyphs: Letters,
+    pub splashes: Letters,
+    pub count: usize,
+    pub splash_count: usize,
+    pub at: [f32; 3],
+    pub area: [f32; 3],
+    pub velocity_low: [f32; 3],
+    pub velocity_high: [f32; 3],
+    pub gravity: [f32; 3],
+    pub wind: f32,
+    pub drag: f32,
+    pub wander: f32,
+    pub life: [f32; 2],
+    pub cycle: [f32; 2],
+    pub size: [f32; 2],
+    pub stretch: f32,
+    pub spin: [f32; 2],
+    pub bounce: f32,
+    pub splash_size: f32,
+    pub splash_life: f32,
+    pub rings: f32,
+    pub far_fade: f32,
+    pub color_start: [f32; 3],
+    pub color_end: [f32; 3],
+    pub seed: u32,
+    pub follow_camera: bool,
+    pub collide: bool,
+    pub lit: bool,
 }
 
 impl Cloud {
     pub fn failed() -> Self {
-        Self::new(
-            Default::default(),
-            crate::FAILED_ANSWER,
-            [0.; 3],
-            Default::default(),
-            0.,
-        )
-    }
-
-    fn new(
-        glyphs: GlyphList,
-        splashes: LoomBridgeAnswer,
-        at: [f32; 3],
-        s: loom_terrain_particles::particles::Spec<'_>,
-        rings: f32,
-    ) -> Self {
         Self {
-            glyphs,
-            splashes,
-            at: at.into(),
+            glyphs: GlyphList::default(),
+            config: Config::default(),
+        }
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self::new([0.; 3], Spec::default(), 0.)
+    }
+}
+
+impl Config {
+    pub(super) fn new(at: [f32; 3], s: Spec<'_>, rings: f32) -> Self {
+        Self {
+            glyphs: s.glyphs.into(),
+            splashes: s.splash_glyphs.into(),
+            at,
             rings,
             count: s.count,
             splash_count: s.splash_count,
-            area: s.area.into(),
-            velocity_low: s.velocity_low.into(),
-            velocity_high: s.velocity_high.into(),
-            gravity: s.gravity.into(),
+            area: s.area,
+            velocity_low: s.velocity_low,
+            velocity_high: s.velocity_high,
+            gravity: s.gravity,
             wind: s.wind,
             drag: s.drag,
             wander: s.wander,
@@ -120,8 +149,8 @@ impl Cloud {
             splash_size: s.splash_size,
             splash_life: s.splash_life,
             far_fade: s.far_fade,
-            color_start: loom_terrain_particles::particles::rgb(s.color_start).into(),
-            color_end: loom_terrain_particles::particles::rgb(s.color_end).into(),
+            color_start: loom_terrain_particles::particles::rgb(s.color_start),
+            color_end: loom_terrain_particles::particles::rgb(s.color_end),
             seed: s.seed,
             follow_camera: s.follow_camera,
             collide: s.collide,
@@ -135,14 +164,18 @@ pub fn settings(input: &[u8], assigned: &[u32], extended: bool) -> Option<Cloud>
     let c = loom_runtime::session::packet::value(input, |v, r| {
         ParticleSettings::read(v, r, &mut alphabet)
     })?;
-    let glyphs = GlyphList::new(c.glyphs, alphabet, assigned.len());
-    Some(Cloud::new(
-        glyphs,
-        bytes(|| Some(c.splashes)),
-        c.at,
-        c.spec,
-        c.rings,
-    ))
+    Some(Cloud {
+        glyphs: GlyphList::changes(alphabet, assigned.len()),
+        config: Config::new(
+            c.at,
+            Spec {
+                glyphs: &c.glyphs,
+                splash_glyphs: &c.splashes,
+                ..c.spec
+            },
+            c.rings,
+        ),
+    })
 }
 
 pub fn budget(trust: u8) -> usize {
@@ -150,5 +183,5 @@ pub fn budget(trust: u8) -> usize {
 }
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Default, Clone, Copy, PartialEq)]
 pub struct Packed(pub [u32; 4]);

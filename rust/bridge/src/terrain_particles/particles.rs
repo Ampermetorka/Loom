@@ -24,6 +24,59 @@ pub(crate) struct Input {
     codes: [u32; SYSTEM_CODES],
 }
 
+impl Input {
+    pub(crate) fn prepare(
+        p: super::cloud::Config,
+        count: usize,
+        centre: [f32; 3],
+        wind: [f32; 3],
+        grid: Grid,
+        heights: bool,
+    ) -> Self {
+        fn vector([x, y, z]: [f32; 3], w: f32) -> [f32; 4] {
+            [x, y, z, w]
+        }
+        let span = if p.follow_camera {
+            p.area[0].max(p.area[2])
+        } else {
+            0.
+        };
+        let values = [
+            vector(centre, u8::from(p.follow_camera) as f32),
+            vector(p.area, span),
+            vector(p.velocity_low, p.drag),
+            vector(p.velocity_high, 0.),
+            vector(p.gravity, p.wander),
+            [p.life[0], p.life[1], p.cycle[0], p.cycle[1]],
+            [p.size[0], p.size[1], p.stretch, p.far_fade],
+            vector(p.color_start, u8::from(p.lit) as f32),
+            vector(p.color_end, p.bounce),
+            [p.spin[0], p.spin[1], p.splash_size, p.splash_life],
+            [
+                grid.origin[0],
+                grid.origin[1],
+                grid.cell,
+                u8::from(p.collide && heights) as f32,
+            ],
+            vector(wind.map(|v| v * p.wind), 0.),
+        ];
+        let mut codes = [0; SYSTEM_CODES];
+        codes[..4].copy_from_slice(&p.glyphs.packed.0);
+        codes[4..8].copy_from_slice(&p.splashes.packed.0);
+        let splashes = if p.collide { p.splash_count as u32 } else { 0 };
+        codes[8..].copy_from_slice(&[
+            p.glyphs.count.min(16) as u32,
+            count as u32,
+            splashes | ((p.splashes.count.min(16) as u32) << 8),
+            p.seed,
+        ]);
+        Self {
+            values: std::array::from_fn(|i| values[i / 4][i % 4]),
+            codes,
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct Output {
@@ -286,6 +339,51 @@ mod tests {
             spec.seed,
         ]);
         (values, codes)
+    }
+
+    #[test]
+    fn metal_and_card_systems_agree_on_every_word() {
+        for follow_camera in [false, true] {
+            for collide in [false, true] {
+                let spec = Spec {
+                    count: 380,
+                    velocity_low: [-2., -6., 0.5],
+                    velocity_high: [0., -3., 0.25],
+                    life: [1., 3.5],
+                    glyphs: b"abcdefghijklmnopqr",
+                    splash_glyphs: b"q!",
+                    color_start: 0xff00_66ff,
+                    color_end: 0xffff_7700,
+                    follow_camera,
+                    collide,
+                    splash_count: if collide { 3 } else { 0 },
+                    ..Default::default()
+                };
+                let grid = Grid {
+                    origin: [-4., 1.],
+                    cell: 0.5,
+                };
+                let (values, codes) = gpu(&spec, collide.then_some(grid));
+                let config = crate::terrain_particles::cloud::Config::new([0.; 3], spec, 0.);
+                let packet = Input::prepare(
+                    config,
+                    spec.count,
+                    [0., 7., 0.],
+                    [0.; 3],
+                    if collide {
+                        grid
+                    } else {
+                        Grid {
+                            origin: [0.; 2],
+                            cell: 1.,
+                        }
+                    },
+                    collide,
+                );
+                assert_eq!(packet.values, values);
+                assert_eq!(packet.codes, codes);
+            }
+        }
     }
 
     #[test]

@@ -4732,6 +4732,40 @@ extern "C" fn loom_particle_settings(
     })
 }
 
+use particle_cloud::Config as ParticleConfig;
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_default() -> ParticleConfig {
+    guard(ParticleConfig::default(), ParticleConfig::default)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_equal(a: ParticleConfig, b: ParticleConfig) -> bool {
+    guard(false, || a == b)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_prepare(
+    config: ParticleConfig,
+    count: usize,
+    centre: LoomRigVector,
+    wind: LoomRigVector,
+    grid: ParticleSquare,
+    heights: bool,
+    output: *mut FlightInput,
+    stride: usize,
+) {
+    guard((), || {
+        if stride == size_of::<FlightInput>() {
+            lend_written(output, 1, |out| {
+                if let Some([slot]) = out {
+                    *slot = FlightInput::prepare(config, count, centre.into(), wind.into(), grid.grid(), heights);
+                }
+            });
+        }
+    })
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_particle_codes(input: *const u8, length: usize) -> particle_cloud::Packed {
     guard(particle_cloud::Packed::default(), || {

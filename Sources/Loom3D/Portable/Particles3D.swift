@@ -3,42 +3,37 @@ import CLoomBridge
 import LoomCore
 import LoomSIMD
 
+@dynamicMemberLookup
 struct ParticlesSpec3D: Equatable {
-    var at = F3.zero
-    var area = F3(10, 4, 10)
-    var velocityLow = F3.zero
-    var velocityHigh = F3.zero
-    var gravity = F3.zero
-    var colorStart = F3(repeating: 1)
-    var colorEnd = F3(repeating: 1)
-    private(set) var letters = ParticleLetters.star
-    private(set) var splashes = ParticleLetters.empty
-    var life = SIMD2<Float>(2, 2)
-    var cycle = SIMD2<Float>(0, 0)
-    var size = SIMD2<Float>(0.12, 0.12)
-    var spin = SIMD2<Float>(0, 0)
-    var count = 0
-    var splashCount = 0
-    var wind: Float = 0
-    var drag: Float = 0
-    var wander: Float = 0
-    var stretch: Float = 0
-    var bounce: Float = 0
-    var splashSize: Float = 0.12
-    var splashLife: Float = 0.16
-    var rings: Float = 0
-    var farFade: Float = 0
-    var seed: UInt32 = 1
-    var lit = true
-    var collide = false
-    var followCamera = false
-    var glyphs: [UInt8] {
-        get { letters.bytes }
-        set { letters = ParticleLetters(newValue) }
+    var config: LoomParticleConfig
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        loom_particle_equal(lhs.config, rhs.config)
     }
-    var splashGlyphs: [UInt8] {
-        get { splashes.bytes }
-        set { splashes = ParticleLetters(newValue) }
+
+    subscript<T: Numeric>(dynamicMember key: WritableKeyPath<LoomParticleConfig, T>) -> T {
+        get { config[keyPath: key] }
+        set { config[keyPath: key] = newValue }
+    }
+
+    subscript(dynamicMember key: WritableKeyPath<LoomParticleConfig, Bool>) -> Bool {
+        get { config[keyPath: key] }
+        set { config[keyPath: key] = newValue }
+    }
+
+    subscript(dynamicMember key: WritableKeyPath<LoomParticleConfig, LoomRigVector>) -> F3 {
+        get { config[keyPath: key].vector }
+        set { config[keyPath: key] = .init(newValue) }
+    }
+
+    subscript(dynamicMember key: WritableKeyPath<LoomParticleConfig, (Float, Float)>) -> SIMD2<Float> {
+        get { SIMD2(config[keyPath: key].0, config[keyPath: key].1) }
+        set { config[keyPath: key] = (newValue.x, newValue.y) }
+    }
+
+    subscript(dynamicMember key: WritableKeyPath<LoomParticleConfig, LoomParticleLetters>) -> [UInt8] {
+        get { config[keyPath: key].bytes }
+        set { config[keyPath: key] = LoomParticleLetters(packed: loom_particle_codes(newValue, newValue.count), count: newValue.count) }
     }
 
     static let maxCount = 20000
@@ -50,51 +45,29 @@ struct ParticlesSpec3D: Equatable {
     }
 
     init(_ value: Value?, codes: GlyphCodes3D = .ascii) {
-        guard let value, case .record = value else { return }
+        guard let value, case .record = value else {
+            config = loom_particle_default()
+            return
+        }
         let bytes = LoomRustPacket(value).bytes
         let p = loom_particle_settings(bytes, bytes.count, codes.scalars, codes.scalars.count, codes.extended)
-        (count, followCamera, at, area) = (p.count, p.followCamera, p.at.vector, p.area.vector)
-        (velocityLow, velocityHigh, gravity) = (p.velocityLow.vector, p.velocityHigh.vector, p.gravity.vector)
-        (wind, drag, wander) = (p.wind, p.drag, p.wander)
-        life = SIMD2(p.life.0, p.life.1)
-        cycle = SIMD2(p.cycle.0, p.cycle.1)
-        size = SIMD2(p.size.0, p.size.1)
-        (stretch, colorStart, colorEnd) = (p.stretch, p.colorStart.vector, p.colorEnd.vector)
-        letters = ParticleLetters(codes.accept(p.glyphs))
-        spin = SIMD2(p.spin.0, p.spin.1)
-        (collide, bounce) = (p.collide, p.bounce)
-        splashes = ParticleLetters((try? p.splashes.bytes()) ?? [])
-        (splashCount, splashSize, splashLife) = (p.splashCount, p.splashSize, p.splashLife)
-        (rings, farFade, lit, seed) = (p.rings, p.farFade, p.lit, p.seed)
+        config = p.config
+        codes.extend(p.glyphs)
     }
 
-    var hasSplashes: Bool { collide && splashCount > 0 }
+    var hasSplashes: Bool { config.collide && config.splashCount > 0 }
 
     func bounds(centre: F3, windSpeed: Float) -> (lo: F3, hi: F3) {
-        if followCamera { return (centre - F3(repeating: 1000), centre + F3(repeating: 1000)) }
-        let speed = max(simd_length(velocityLow), simd_length(velocityHigh)) + windSpeed * wind
-        let reach = min(1000, speed * life.y + 0.5 * simd_length(gravity) * life.y * life.y + wander * life.y + max(size.x, size.y))
-        let half = area * 0.5 + F3(repeating: reach)
+        if config.followCamera { return (centre - F3(repeating: 1000), centre + F3(repeating: 1000)) }
+        let speed = max(simd_length(config.velocityLow.vector), simd_length(config.velocityHigh.vector)) + windSpeed * config.wind
+        let reach = min(1000, speed * config.life.1 + 0.5 * simd_length(config.gravity.vector) * config.life.1 * config.life.1 + config.wander * config.life.1 + max(config.size.0, config.size.1))
+        let half = config.area.vector * 0.5 + F3(repeating: reach)
         return (centre - half, centre + half)
     }
 }
 
-struct ParticleLetters: Equatable {
-    static let star = ParticleLetters(Array("*".utf8))
-    static let empty = ParticleLetters([])
-
-    let count: Int
-    let packed: SIMD4<UInt32>
-
-    var bytes: [UInt8] {
-        let glyphs = LoomPackedGlyphs(words: (packed.x, packed.y, packed.z, packed.w))
-        return (try? loom_particle_letters(glyphs, count).bytes()) ?? []
-    }
-
-    init(_ bytes: [UInt8]) {
-        count = bytes.count
-        packed = ParticlesGPU.pack(bytes)
-    }
+private extension LoomParticleLetters {
+    var bytes: [UInt8] { (try? loom_particle_letters(packed, count).bytes()) ?? [] }
 }
 
 struct ParticlesGPU {
@@ -122,28 +95,14 @@ struct ParticlesGPU {
     init() {}
 
     init(_ p: ParticlesSpec3D, count: Int, centre: F3, windVelocity: F3, heights: ParticleHeights3D?) {
-        let span = p.followCamera ? max(p.area.x, p.area.z) : 0
-        box = F4(centre, p.followCamera ? 1 : 0)
-        boxSize = F4(p.area, span)
-        velocityLow = F4(p.velocityLow, p.drag)
-        velocityHigh = F4(p.velocityHigh, 0)
-        accel = F4(p.gravity, p.wander)
-        life = F4(p.life.x, p.life.y, p.cycle.x, p.cycle.y)
-        size = F4(p.size.x, p.size.y, p.stretch, p.farFade)
-        colorStart = F4(p.colorStart, p.lit ? 1 : 0)
-        colorEnd = F4(p.colorEnd, p.bounce)
-        spin = F4(p.spin.x, p.spin.y, p.splashSize, p.splashLife)
-        grid = F4(heights?.origin.x ?? 0, heights?.origin.y ?? 0, heights?.cell ?? 1, p.collide && heights != nil ? 1 : 0)
-        wind = F4(windVelocity * p.wind, 0)
-        codes = p.letters.packed
-        splashCodes = p.splashes.packed
-        counts = SIMD4(UInt32(min(16, p.letters.count)), UInt32(count), UInt32(p.hasSplashes ? p.splashCount : 0) | UInt32(min(16, p.splashes.count)) << 8, p.seed)
+        let square = heights?.square ?? LoomParticleSquare(x: 0, z: 0, cell: 1)
+        loom_particle_prepare(p.config, count, .init(centre), .init(windVelocity), square, heights != nil, &self, MemoryLayout<Self>.stride)
     }
 }
 
 final class ParticleHeights3D {
     static let side = 48
-    private var square = LoomParticleSquare(x: 0, z: 0, cell: 1)
+    fileprivate var square = LoomParticleSquare(x: 0, z: 0, cell: 1)
     var origin: SIMD2<Float> { SIMD2(square.x, square.z) }
     var cell: Float { square.cell }
     private var last = LoomRigVector()
