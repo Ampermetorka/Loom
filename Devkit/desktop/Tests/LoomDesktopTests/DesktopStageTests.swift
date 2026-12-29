@@ -526,7 +526,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         stage.screen.frame(window.root.frame.size, scale: 1, time: 0)
         let part = try XCTUnwrap(view.element(id: "part")), picture = try XCTUnwrap(LoomElementBacking(part, in: view).picture(scale: 2))
         XCTAssertEqual([picture.width, picture.height], [20, 20])
-        func pixel(_ image: LoomPixelImage, _ x: Int, _ y: Int) -> [UInt8] { Array(image.pixels[y * image.bytesPerRow + x * 4 ..< y * image.bytesPerRow + x * 4 + 4]) }
         XCTAssertEqual([pixel(picture, 10, 4), pixel(picture, 10, 15)], [[0, 0, 255, 255], [0, 255, 0, 255]])
         let backing = LoomElementBacking(part, in: view, withHosted: true), displayed = try XCTUnwrap(backing.displayed(in: view.rect(of: part)))
         XCTAssertEqual(displayed.frame, view.rect(of: part))
@@ -830,8 +829,7 @@ final class DesktopStageTests: LayerWindowTestCase {
     private func click(_ id: String, in view: LoomView) throws {
         let rect = view.rect(of: try XCTUnwrap(view.element(id: id), id))
         let p = view.convert(CGPoint(x: rect.midX, y: rect.midY), to: nil)
-        for kind: UInt32 in 0...2 { mouse(kind, Float(p.x), Float(p.y), 0, 1, 0) }
-        draw()
+        press(p, moveFirst: true)
     }
 
     func testAPageAboveTakesAPressOnlyWhereItsOwnHitRuleSaysSo() throws {
@@ -3001,8 +2999,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         }
     }
 
-    private func windowColors(at points: [(Int, Int)]) throws -> [[UInt8]] { try sampledColors(at: points, settled: true) }
-
     func testRaisedPartsAreDrawnOverAHostedViewThatHasTheCornersOfItsPlace() throws {
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
         let source = """
@@ -3023,14 +3019,14 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual([content.cornerRadius, content.masksToBounds ? 1 : 0], [20, 1])
         let points = [(1, 1), (40, 10), (40, 40), (40, 75), (1, 78)]
         let paper: [UInt8] = [255, 255, 255, 255], red: [UInt8] = [0, 0, 255, 255], blue: [UInt8] = [255, 0, 0, 255]
-        for _ in 0 ..< 2 { XCTAssertEqual(try windowColors(at: points), [paper, red, blue, blue, paper]) }
+        for _ in 0 ..< 2 { XCTAssertEqual(try sampledColors(at: points, settled: true), [paper, red, blue, blue, paper]) }
         view.runtime.set("title", .bool(false))
         settle()
-        XCTAssertEqual(try windowColors(at: points), [paper, blue, blue, blue, paper])
+        XCTAssertEqual(try sampledColors(at: points, settled: true), [paper, blue, blue, blue, paper])
         view.runtime.set("corner", .double(0))
         settle()
         XCTAssertEqual(content.cornerRadius, 0)
-        XCTAssertEqual(try windowColors(at: points), [blue, blue, blue, blue, blue])
+        XCTAssertEqual(try sampledColors(at: points, settled: true), [blue, blue, blue, blue, blue])
     }
 
     func testADocumentIsDrawnOverAViewSunkUnderItAndItsLoweredPartsStayBelow() throws {
@@ -3057,9 +3053,9 @@ final class DesktopStageTests: LayerWindowTestCase {
         try show(view)
         let points = [(10, 10), (10, 40), (70, 40), (70, 65), (10, 75)]
         let red: [UInt8] = [0, 0, 255, 255], blue: [UInt8] = [255, 0, 0, 255], yellow: [UInt8] = [0, 255, 255, 255], green: [UInt8] = [0, 255, 0, 255], cyan: [UInt8] = [255, 255, 0, 255]
-        XCTAssertEqual(try windowColors(at: points), [blue, blue, yellow, green, cyan])
+        XCTAssertEqual(try sampledColors(at: points, settled: true), [blue, blue, yellow, green, cyan])
         sunk.layer?.zPosition = -1
-        for _ in 0 ..< 2 { XCTAssertEqual(try windowColors(at: points), [red, blue, yellow, green, cyan]) }
+        for _ in 0 ..< 2 { XCTAssertEqual(try sampledColors(at: points, settled: true), [red, blue, yellow, green, cyan]) }
         for y in [Float(10), 40, 65] { press(40, y) }
         XCTAssertEqual(heard, ["header", "history", "field"])
     }
@@ -3372,7 +3368,7 @@ final class DesktopStageTests: LayerWindowTestCase {
 
     private func colors(_ points: [(x: Int, y: Int)], settled: Bool = false) throws -> [String] {
         let names: [[UInt8]: String] = [[0, 0, 255, 255]: "red", [255, 0, 0, 255]: "blue", [0, 255, 0, 255]: "green", [0, 255, 255, 255]: "yellow", [255, 0, 255, 255]: "pink", [255, 255, 255, 255]: "paper"]
-        return try (settled ? windowColors(at: points) : sampledColors(at: points)).map { names[$0] ?? "\($0)" }
+        return try sampledColors(at: points, settled: settled).map { names[$0] ?? "\($0)" }
     }
 
     @discardableResult
@@ -3831,7 +3827,9 @@ final class DesktopStageTests: LayerWindowTestCase {
         """, CGRect(x: 0, y: 0, width: 200, height: 120), context: LoomUIContext(theme: .light, localize: { $0 }))
         var activated: [String] = []
         view.onEmit = { [weak view] name, _ in activated.append(name + ":" + (view?.activeElement?.style.id ?? "")) }
-        for key in ["tab", "enter", "tab", "space", "tab", "enter"] { try press(key) }
+        for key in ["tab", "enter", "tab", "space", "tab", "enter"] {
+            try press(key)
+        }
         XCTAssertEqual(activated, ["open:row", "photo:photo", "open:row"])
     }
 
@@ -5922,12 +5920,10 @@ final class DesktopStageTests: LayerWindowTestCase {
         return view.convert(CGPoint(x: origin.x + rect.midX, y: origin.y + rect.midY), to: nil)
     }
 
-    private func press(_ p: CGPoint, clicks: UInt32 = 1, button: UInt32 = 0) {
-        for kind: UInt32 in 1...2 { mouse(kind, Float(p.x), Float(p.y), button, clicks, 0) }
+    private func press(_ p: CGPoint, clicks: UInt32 = 1, button: UInt32 = 0, moveFirst: Bool = false) {
+        for kind in UInt32(moveFirst ? 0 : 1)...2 { mouse(kind, Float(p.x), Float(p.y), button, clicks, 0) }
         draw()
     }
-
-    private func pressCopyKeys() throws { key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: "c"))), 18) }
 
     private func viewOfSelectableText(_ context: LoomUIContext) throws -> (view: LoomView, body: Element) {
         prepareDesktopText()
@@ -5947,13 +5943,13 @@ final class DesktopStageTests: LayerWindowTestCase {
         let today = try word("today", of: body, in: view)
         press(today, clicks: 2)
         XCTAssertEqual(view.selectedText, "today")
-        try pressCopyKeys()
+        try press("c", 18)
         XCTAssertEqual(visible, ["today"])
         view.copyText = { plain.append($0); return true }
-        try pressCopyKeys()
+        try press("c", 18)
         XCTAssertEqual(plain, ["today"])
         view.copyAttributedText = { rich.append($0); return true }
-        try pressCopyKeys()
+        try press("c", 18)
         XCTAssertEqual(rich.map(\.string), ["today"])
         XCTAssertEqual(LoomFont.attribute(rich.first?.attribute(.font, at: 0, effectiveRange: nil))?.pointSize, 14)
         press(today, button: 1)
@@ -6101,21 +6097,21 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertTrue(window.focusTarget === plain)
         press(today, clicks: 2)
         XCTAssertTrue(window.focusTarget === view)
-        try pressCopyKeys()
+        try press("c", 18)
         press(CGPoint(x: 60, y: 320))
         XCTAssertTrue(window.focusTarget === plain)
         XCTAssertNil(view.selectedText)
         editor.select(NSRange(location: 0, length: 3))
-        try pressCopyKeys()
+        try press("c", 18)
         XCTAssertEqual(copied, ["today", "one"])
 
         editor.detach()
         editor.attach(to: view)
         window.makeFirstResponder(view)
         view.setTextSelection(body, NSRange(location: 0, length: 4))
-        try pressCopyKeys()
+        try press("c", 18)
         editor.select(NSRange(location: 0, length: 0))
-        try pressCopyKeys()
+        try press("c", 18)
         XCTAssertEqual(copied, ["today", "one", "one", "Read"])
     }
 
@@ -6123,10 +6119,10 @@ final class DesktopStageTests: LayerWindowTestCase {
         let (view, _) = try viewOfSelectableText(LoomUIContext(theme: .light, localize: { $0 }))
         var held = true, copies = 0
         view.hostedTextSelection = LoomHostedTextSelection(hasSelection: { held }, copy: { copies += 1 }, clear: { held = false })
-        try pressCopyKeys()
+        try press("c", 18)
         XCTAssertEqual(copies, 0)
         view.window?.makeFirstResponder(view)
-        try pressCopyKeys()
+        try press("c", 18)
         XCTAssertEqual(copies, 1)
         view.window?.makeFirstResponder(nil)
         XCTAssertFalse(held)
@@ -6445,20 +6441,19 @@ final class DesktopStageTests: LayerWindowTestCase {
         }
         """
         let view = try shownView(source, CGRect(x: 10, y: 10, width: 30, height: 28))
-        func pixel(_ image: LoomPixelImage, _ y: Int) -> [UInt8] { Array(image.pixels[y * image.bytesPerRow + 12 ..< y * image.bytesPerRow + 16]) }
         view.backgroundToken = "accent"
         let ground = view.shownColor, part = try XCTUnwrap(view.renderedImage(ofElement: "part", scale: 2))
         XCTAssertEqual(part.frame, view.rect(of: try XCTUnwrap(view.element(id: "part"))))
         XCTAssertEqual([part.image.width, part.image.height], [20, 40])
-        XCTAssertEqual(pixel(part.image, 4), [0, 0, 255, 255])
-        for row in [20, 36] { XCTAssertEqual(pixel(part.image, row), bytes(of: ground)) }
+        XCTAssertEqual(pixel(part.image, 3, 4), [0, 0, 255, 255])
+        for row in [20, 36] { XCTAssertEqual(pixel(part.image, 3, row), bytes(of: ground)) }
         let preview = LoomView(document: view.runtime.document, theme: view.theme, environment: view.runtime.environment, initialState: ["low": .int(15)], frame: view.bounds, trust: .app, startsSources: false, rendersInitially: false)
         preview.backgroundToken = "clear"
         let other = try XCTUnwrap(preview.renderedImage(ofElement: "part", scale: 2)?.image)
-        XCTAssertEqual([4, 20, 34].map { pixel(other, $0) }, [[0, 0, 255, 255], [0, 0, 255, 255], [0, 0, 0, 0]])
+        XCTAssertEqual([4, 20, 34].map { pixel(other, 3, $0) }, [[0, 0, 255, 255], [0, 0, 255, 255], [0, 0, 0, 0]])
         view.runtime.set("low", .int(15))
         let whole = try XCTUnwrap(view.renderedImage(of: view.bounds, scale: 1))
-        XCTAssertEqual([4, 20].map { pixel(whole, $0) }, [[255, 0, 0, 255], [0, 0, 255, 255]])
+        XCTAssertEqual([4, 20].map { pixel(whole, 3, $0) }, [[255, 0, 0, 255], [0, 0, 255, 255]])
     }
 
     func testAPictureForTheHostLeavesOutWhatIsHiddenAndKeepsProtectedContentIn() throws {
@@ -6909,14 +6904,10 @@ final class DesktopStageTests: LayerWindowTestCase {
         let turn = screen.painter.turn
         let image = try XCTUnwrap(view.snapshotImage(scale: 1.5))
         XCTAssertEqual([image.width, image.height, image.bytesPerRow, image.pixels.count], [62, 32, 248, 7936])
-        func pixel(_ x: Int, _ y: Int) -> [UInt8] {
-            let start = y * image.bytesPerRow + x * 4
-            return Array(image.pixels[start..<(start + 4)])
-        }
-        XCTAssertEqual(pixel(10, 6), [0, 0, 128, 128])
-        XCTAssertEqual(pixel(3, 6), [0, 0, 0, 0])
-        XCTAssertEqual(pixel(20, 6), [0, 0, 0, 0])
-        XCTAssertEqual(pixel(10, 14), [0, 0, 0, 0])
+        XCTAssertEqual(pixel(image, 10, 6), [0, 0, 128, 128])
+        XCTAssertEqual(pixel(image, 3, 6), [0, 0, 0, 0])
+        XCTAssertEqual(pixel(image, 20, 6), [0, 0, 0, 0])
+        XCTAssertEqual(pixel(image, 10, 14), [0, 0, 0, 0])
         XCTAssertEqual(view.snapshotImage(scale: 1.5)?.pixels, image.pixels)
         XCTAssertEqual(screen.painter.turn, turn)
     }
@@ -7372,14 +7363,10 @@ final class DesktopStageTests: LayerWindowTestCase {
         let plainWidth = try XCTUnwrap(Label.markdown("Plain words then ", font: font, boldFont: font, color: black, linkColor: black).layout(width: 280, lineLimit: 1, alignment: .natural)).size.width
         let linkPoint = CGPoint(x: text.frame.minX + plainWidth + 10, y: text.frame.midY)
         let plainPoint = CGPoint(x: text.frame.minX + 8, y: text.frame.midY)
-        func press(_ point: CGPoint) {
-            for kind: UInt32 in 0 ... 2 { mouse(kind, Float(point.x), Float(point.y), 0, 1, 0) }
-            draw()
-        }
 
         XCTAssertTrue(host.hitTest(linkPoint) === below)
         XCTAssertNil(text.hitTest(linkPoint))
-        press(linkPoint)
+        press(linkPoint, moveFirst: true)
         XCTAssertEqual(underClicks, 1)
 
         var opened: [String] = []
@@ -7387,11 +7374,11 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertTrue(host.hitTest(linkPoint) === loom)
         XCTAssertTrue(host.hitTest(plainPoint) === below)
 
-        press(linkPoint)
+        press(linkPoint, moveFirst: true)
         XCTAssertEqual(opened, ["payload"])
         XCTAssertEqual(underClicks, 1)
 
-        press(plainPoint)
+        press(plainPoint, moveFirst: true)
         XCTAssertEqual(opened, ["payload"])
         XCTAssertEqual(underClicks, 2)
 
