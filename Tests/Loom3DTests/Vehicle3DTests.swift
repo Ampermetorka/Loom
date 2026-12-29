@@ -6,7 +6,6 @@ import simd
 import LoomCompiler
 import LoomCore
 import LoomTools
-import LoomGalleryDemos
 
 final class Vehicle3DTests: Headless3DTestCase {
     static let car = """
@@ -80,8 +79,7 @@ final class Vehicle3DTests: Headless3DTestCase {
     }
 
     func testGalleryVehicleAndRagdollsStayTogether() throws {
-        let page = try XCTUnwrap(LoomGallery.page("physics-vehicle-ragdoll-3d"))
-        let v = try loomView(page.source, width: 600, height: 600, trust: .user)
+        let v = try loomView(galleryPage("physics-vehicle-ragdoll-3d"), width: 600, height: 600, trust: .user)
         v.startSources()
         v.updateNow()
         let p = try XCTUnwrap(v.plugin(LoomScenePlugin.self))

@@ -1,7 +1,3 @@
-import LoomTools
-
-extension LoomGallery {
-    static let asciiFarm = LoomGalleryPage(id: "ascii-farm", title: "ASCII farm", summary: "A Japanese farm diorama rendered live as SF Mono glyphs: Scene3D .ascii with edges, wind, water shimmer, lantern glow and a day-to-night cycle", source: #"""
 title "ASCII farm"
 // A Japanese farm diorama drawn by Metal, then turned into SF Mono glyphs every frame by Scene3D's .ascii mode
 import g3d
@@ -171,5 +167,3 @@ VStack(spacing: 10, alignment: .leading) {
     .onDrag { if ended { dragYaw = yaw; dragPitch = pitch } else { yaw = dragYaw - dx * 0.35; pitch = clamp(dragPitch + dy * 0.25, 8, 80) } }
     .onScroll { dist = clamp(dist + dy * 0.05, 9, 44) }
 }.padding(16)
-"""#)
-}

@@ -8,7 +8,6 @@ import LoomCore
 import LoomGame
 import LoomTools
 @testable import Loom2D
-import LoomGalleryDemos
 
 final class GameCore3DTests: Headless3DTestCase {
     func make(_ source: String, trust: LoomTrust = .user) throws -> (LoomView, LoomScenePlugin) { try loadScene(source, trust: trust) }
@@ -278,17 +277,16 @@ final class GameCoreGalleryTests: XCTestCase {
     }
 
     func testEveryGameCorePageCompilesAndRuns() throws {
-        let pages = LoomGallery.pages.filter { $0.section == "Game core" }
-        XCTAssertEqual(pages.count, 8)
-        for page in pages {
+        for id in ["loop", "layers", "camera", "tilemap", "sprites", "platformer", "pathfinding", "navmesh"].map({ "gamecore-" + $0 }) {
+            let source = try galleryPage(id)
             let doc: Document
-            do { doc = try LoomCompiler.compile(page.source) } catch { XCTFail("\(page.id): \(error)"); continue }
+            do { doc = try LoomCompiler.compile(source) } catch { XCTFail("\(id): \(error)"); continue }
             let v = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 720, height: 900), trust: .user)
             v.startSources()
             v.updateNow()
             let p2 = v.plugin(LoomPhysicsPlugin.self)
             let p3 = v.plugin(LoomScenePlugin.self)
-            XCTAssertTrue(p2 != nil || p3 != nil, page.id)
+            XCTAssertTrue(p2 != nil || p3 != nil, id)
             var worst: Double = 0
             for _ in 0..<180 {
                 let t0 = DispatchTime.now().uptimeNanoseconds
@@ -296,7 +294,7 @@ final class GameCoreGalleryTests: XCTestCase {
                 p3?.tick(1 / 60)
                 worst = max(worst, Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
             }
-            print("gamecore-gallery \(page.id) worst=\(worst) ms")
+            print("gamecore-gallery \(id) worst=\(worst) ms")
         }
     }
 
@@ -304,8 +302,7 @@ final class GameCoreGalleryTests: XCTestCase {
         Loom3D.install()
         Loom3D.headless = true
         defer { Loom3D.headless = false }
-        let page = try XCTUnwrap(LoomGallery.page("game-glide"))
-        let v = LoomView(document: try LoomCompiler.compile(page.source), frame: NSRect(x: 0, y: 0, width: 640, height: 500), trust: .app)
+        let v = LoomView(document: try LoomCompiler.compile(galleryPage("game-glide")), frame: NSRect(x: 0, y: 0, width: 640, height: 500), trust: .app)
         v.updateNow()
         v.handle("tap3d", [.string("glider"), .double(3), .double(2), .double(0)])
         v.handle("key", [.string("up"), .bool(true)])
@@ -320,8 +317,7 @@ final class GameCoreGalleryTests: XCTestCase {
         Loom3D.install()
         Loom3D.headless = true
         defer { Loom3D.headless = false }
-        let page = try XCTUnwrap(LoomGallery.page("g3d-joints"))
-        let v = LoomView(document: try LoomCompiler.compile(page.source), frame: NSRect(x: 0, y: 0, width: 640, height: 600), trust: .app)
+        let v = LoomView(document: try LoomCompiler.compile(galleryPage("g3d-joints")), frame: NSRect(x: 0, y: 0, width: 640, height: 600), trust: .app)
         v.updateNow()
         v.handle("key", [.string("right"), .bool(true)])
         v.handle("key", [.string("down"), .bool(true)])
@@ -332,8 +328,7 @@ final class GameCoreGalleryTests: XCTestCase {
     }
 
     func testPlatformerPageHeroRunsAndCollectsCoins() throws {
-        let page = try XCTUnwrap(LoomGallery.page("gamecore-platformer"))
-        let v = LoomView(document: try LoomCompiler.compile(page.source), frame: NSRect(x: 0, y: 0, width: 720, height: 600), trust: .user)
+        let v = LoomView(document: try LoomCompiler.compile(galleryPage("gamecore-platformer")), frame: NSRect(x: 0, y: 0, width: 720, height: 600), trust: .user)
         v.startSources()
         v.updateNow()
         let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
@@ -357,8 +352,7 @@ final class GameCoreGalleryTests: XCTestCase {
     }
 
     func testPathfindingPageFindsARoute() throws {
-        let page = try XCTUnwrap(LoomGallery.page("gamecore-pathfinding"))
-        let v = LoomView(document: try LoomCompiler.compile(page.source), frame: NSRect(x: 0, y: 0, width: 720, height: 600), trust: .user)
+        let v = LoomView(document: try LoomCompiler.compile(galleryPage("gamecore-pathfinding")), frame: NSRect(x: 0, y: 0, width: 720, height: 600), trust: .user)
         v.startSources()
         v.updateNow()
         let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))

@@ -7,7 +7,6 @@ import LoomUI
 import simd
 import XCTest
 @testable import Loom2D
-import LoomGalleryDemos
 
 final class DeformablePhysicsTests: XCTestCase {
     private func makeView(_ source: String) throws -> LoomView {
@@ -150,10 +149,10 @@ final class DeformablePhysicsTests: XCTestCase {
 
     func testGalleryPhysicsCompilesAndRecordsFrameCost() throws {
         Loom2D.install()
-        for page in LoomGallery.pages where page.section == "Loom2D" && page.id.hasPrefix("physics-") {
-            let view = try makeView(page.source)
+        for id in ["physics-soft-bodies", "physics-ropes-cloth", "physics-fluids-particles", "physics-joint-playground", "physics-fields-buoyancy"] {
+            let view = try makeView(galleryPage(id))
             let plugin = try XCTUnwrap(view.plugin(LoomPhysicsPlugin.self))
-            XCTAssertTrue(plugin.deformables.count + plugin.bodies.count > 0, page.id)
+            XCTAssertTrue(plugin.deformables.count + plugin.bodies.count > 0, id)
             var times: [Double] = []
             for i in 0..<240 {
                 if i % 45 == 0 { plugin.perform("p2d.wake", []) }
@@ -161,7 +160,7 @@ final class DeformablePhysicsTests: XCTestCase {
                 if i >= 20 { times.append(plugin.stats.lastFrameMs) }
             }
             times.sort()
-            print("physics2-bench \(page.id) median=\(times[times.count / 2]) ms p95=\(times[209]) ms")
+            print("physics2-bench \(id) median=\(times[times.count / 2]) ms p95=\(times[209]) ms")
         }
     }
 

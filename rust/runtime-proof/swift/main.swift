@@ -1,7 +1,6 @@
 import Foundation
 import Loom3D
 import LoomBenchScenes
-import LoomGalleryDemos
 import LoomCompiler
 @_spi(LoomTools) @_spi(PixelProof) import LoomCore
 import LoomNavigation
@@ -423,11 +422,17 @@ do {
     case ("generate",2):
         let folder = URL(fileURLWithPath: args[1])
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for page in LoomGallery.pages {
-            let dir = folder.appendingPathComponent("gallery").appendingPathComponent(page.id)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try Data(page.source.utf8).write(to: dir.appendingPathComponent("page.loom"))
-            for (key, text) in page.modules { try Data(text.utf8).write(to: dir.appendingPathComponent(key)) }
+        let gallery = folder.appendingPathComponent("gallery")
+        guard let demos = ProcessInfo.processInfo.environment["LOOM_DEMOS_DIR"] else {
+            throw LoomToolError("generate needs the gallery pages: set LOOM_DEMOS_DIR to a checkout of TelegramMessenger/Loom-demo")
+        }
+        let engine = URL(fileURLWithPath: demos).appendingPathComponent("engine")
+        for id in try FileManager.default.contentsOfDirectory(atPath: engine.path) where id != "resources" {
+            let from = engine.appendingPathComponent(id), to = gallery.appendingPathComponent(id)
+            try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+            for file in try FileManager.default.contentsOfDirectory(atPath: from.path) where file.hasSuffix(".loom") && !file.hasSuffix(".test.loom") && !file.hasSuffix(".mock.loom") {
+                try Data(contentsOf: from.appendingPathComponent(file)).write(to: to.appendingPathComponent(file == id + ".loom" ? "page.loom" : file))
+            }
         }
         for scene in Scenario.all {
             var seed = SeededData(seed: scene.seed)

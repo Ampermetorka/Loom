@@ -4,7 +4,6 @@ import AppKit
 @testable import LoomUI
 import LoomCompiler
 import LoomCore
-import LoomGalleryDemos
 import LoomTools
 
 final class GameTests: Loom2DTestCase {
@@ -17,8 +16,7 @@ final class GameTests: Loom2DTestCase {
     }
 
     func testShardBreakerKeepsLivesAfterTheWallIsCleared() throws {
-        let page = try XCTUnwrap(LoomGallery.page("game-breaker"))
-        let v = try view(page.source)
+        let v = try view(galleryPage("game-breaker"))
         v.runtime.set("shards", .list([["id": "s0", "x": 16, "y": 56, "hue": 190]]))
         v.runtime.set("ready", .bool(false))
         v.handle("collide", [.string("ball"), .string("s0"), .double(100)])
@@ -29,7 +27,7 @@ final class GameTests: Loom2DTestCase {
 
     func testDemoResetReturnsTheMotorSlidersToTheMotors() throws {
         for (id, button, state, start) in [("native2d-controls", "n2d.reset", "motor", 90.0), ("p2d-joints", "joints.reset", "lift", 60.0)] {
-            let v = try view(try XCTUnwrap(LoomGallery.page(id)).source, size: CGSize(width: 700, height: 700))
+            let v = try view(galleryPage(id), size: CGSize(width: 700, height: 700))
             v.runtime.set(state, .double(-100))
             v.updateNow()
             let reset = try XCTUnwrap(v.elements(where: { $0.style.id == button }, limit: 1).first)

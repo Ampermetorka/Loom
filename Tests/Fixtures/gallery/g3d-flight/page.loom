@@ -1,9 +1,3 @@
-import Foundation
-import LoomCore
-import LoomTools
-
-extension LoomGallery {
-    static let flight3D = LoomGalleryPage(id: "g3d-flight", title: "Flight", summary: "A pigeon flies the post over a low-poly village: flapping, gliding, banking, stalls, gusts, an updraft, a chase camera and a perch on the roof, all written in Loom on the physics primitives.", source: #"""
 import g3d
 import flight from "loom:flight"
 import wind from "loom:wind"
@@ -100,5 +94,3 @@ VStack(spacing: 10, alignment: .leading) {
         Mesh(.box).size([0.3, 0.03, 0.3]).position([0, 0.04, 0.45]).color("#6b7079").attach(to: "bird")
     }.frame(height: 460)
 }.padding(16)
-"""#)
-}

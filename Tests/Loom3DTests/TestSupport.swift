@@ -113,3 +113,7 @@ extension LoomScenePlugin {
         return pixels
     }
 }
+
+func galleryPage(_ id: String) throws -> String {
+    try String(contentsOfFile: #filePath.replacingOccurrences(of: "Loom3DTests/TestSupport.swift", with: "Fixtures/gallery/\(id)/page.loom"), encoding: .utf8)
+}

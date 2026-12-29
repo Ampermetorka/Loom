@@ -7,7 +7,6 @@ import LoomUI
 import simd
 import XCTest
 @testable import Loom3D
-import LoomGalleryDemos
 
 final class DeformablePhysics3DTests: Headless3DTestCase {
     private func makeView(_ source: String) throws -> LoomView {
@@ -17,8 +16,7 @@ final class DeformablePhysics3DTests: Headless3DTestCase {
     }
 
     func testGalleryMeshDeformsAndRaycastSupportsDragging() throws {
-        let page = try XCTUnwrap(LoomGallery.page("physics-soft-cloth-3d"))
-        let view = try makeView(page.source)
+        let view = try makeView(galleryPage("physics-soft-cloth-3d"))
         let plugin = try XCTUnwrap(view.plugin(LoomScenePlugin.self))
         let physics = try XCTUnwrap(plugin.physics)
         XCTAssertEqual(physics.deformables.count, 3)
@@ -40,7 +38,7 @@ final class DeformablePhysics3DTests: Headless3DTestCase {
             if i >= 20 { times.append(plugin.stats.lastFrameMs) }
         }
         times.sort()
-        print("physics2-bench \(page.id) median=\(times[times.count / 2]) ms p95=\(times[209]) ms")
+        print("physics2-bench physics-soft-cloth-3d median=\(times[times.count / 2]) ms p95=\(times[209]) ms")
         XCTAssertFalse(plugin.stats.paused)
     }
 
