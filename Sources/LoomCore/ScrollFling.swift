@@ -8,8 +8,8 @@ public struct LoomScrollFling {
 
     public var isMoving: Bool { object?.use(loom_fling_moving) == true }
 
-    public mutating func track(dx: Double, dy: Double, at now: Double) {
-        object.motion(loom_fling_open)?.use { loom_fling_track($0, dx, dy, now) }
+    public mutating func track(dx: Double, dy: Double, at now: Double, handled: Bool = true) {
+        object.motion(loom_fling_open)?.use { loom_fling_track($0, dx, dy, now, handled) }
     }
 
     public func velocity(at now: Double) -> (x: Double, y: Double) {

@@ -217,6 +217,52 @@ fn the_next_touch_and_a_stop_end_the_fling() {
 }
 
 #[test]
+fn fallback_requires_a_handled_sample_in_the_release_window() {
+    let mut fling = Fling::default();
+    let delta = Point { x: 16., y: -32. };
+    let cases = [(0.01, false, false), (0., true, false), (0.01, true, true)];
+    for (first, handled, expected) in cases {
+        fling.track_sample(delta, first, handled);
+        fling.track_sample(delta, 0.09, false);
+        let velocity = fling.velocity(0.105);
+        assert!(velocity.x > 0. && velocity.y < 0.);
+        fling.start(0.105, 1.);
+        assert_eq!(fling.moving(), expected, "first={first}, handled={handled}");
+    }
+}
+
+#[test]
+fn rejected_samples_still_contribute_to_mixed_release_velocity() {
+    let mut mixed = Fling::default();
+    let mut handled = Fling::default();
+    for (index, time) in [0.01, 0.04, 0.07].into_iter().enumerate() {
+        let delta = Point { x: 16., y: -32. };
+        mixed.track_sample(delta, time, index == 0);
+        handled.track(delta, time);
+    }
+    assert_eq!(mixed.velocity(0.08), handled.velocity(0.08));
+    mixed.start(0.08, 1.);
+    handled.start(0.08, 1.);
+    let step = mixed.step(0.10);
+    assert!(step.is_some());
+    assert_eq!(step, handled.step(0.10));
+}
+
+#[test]
+fn stopping_before_release_discards_the_pending_gesture() {
+    let mut fling = Fling::default();
+    let delta = Point { x: 16., y: -32. };
+    fling.track(delta, 0.01);
+    fling.track(delta, 0.04);
+    assert!(!fling.moving());
+    fling.stop();
+    fling.track_sample(delta, 0.07, false);
+    fling.track_sample(delta, 0.08, false);
+    fling.start(0.09, 1.);
+    assert!(!fling.moving());
+}
+
+#[test]
 fn a_frame_that_comes_late_lands_at_the_end() {
     let (mut f, t) = flick(0., 4000., 125., 12, None);
     assert_eq!(f.step(t + 5.).unwrap().y, 1000.);

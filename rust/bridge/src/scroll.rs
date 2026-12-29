@@ -2761,8 +2761,8 @@ pub struct FlingStep {
     valid: bool,
 }
 
-pub fn fling_track(id: u64, x: f64, y: f64, time: f64) {
-    motion_apply(id, |f: &mut Fling| f.track(Point { x, y }, time));
+pub fn fling_track(id: u64, x: f64, y: f64, time: f64, handled: bool) {
+    motion_apply(id, |f: &mut Fling| f.track_sample(Point { x, y }, time, handled));
 }
 
 pub fn fling_lift(id: u64, time: f64, scale: f64) -> bool {

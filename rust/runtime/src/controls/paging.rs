@@ -240,7 +240,7 @@ struct Course<G> {
 
 #[derive(Clone)]
 pub struct Fling<G = loom_motion::GlidePlan> {
-    moves: Vec<(f64, Point)>,
+    moves: Vec<(f64, Point, bool)>,
     course: Option<Course<G>>,
 }
 
@@ -259,24 +259,36 @@ impl<G: Glide> Fling<G> {
     }
 
     pub fn track(&mut self, delta: Point, now: f64) {
+        self.track_sample(delta, now, true);
+    }
+
+    pub fn track_sample(&mut self, delta: Point, now: f64, handled: bool) {
         self.course = None;
         self.moves
-            .retain(|(time, _)| (0.0..=VELOCITY_WINDOW).contains(&(now - time)));
-        self.moves.push((now, delta));
+            .retain(|(time, _, _)| (0.0..=VELOCITY_WINDOW).contains(&(now - time)));
+        self.moves.push((now, delta, handled));
     }
 
     pub fn velocity(&self, now: f64) -> Point {
-        if self.moves.len() < 2 || !self.moves.last().is_some_and(|(t, _)| now - t <= 0.05) {
+        if self.moves.len() < 2 || !self.moves.last().is_some_and(|(t, _, _)| now - t <= 0.05) {
             return Point::default();
         }
         Point {
-            x: velocity(now, self.moves.iter().map(|&(t, d)| (t, d.x))),
-            y: velocity(now, self.moves.iter().map(|&(t, d)| (t, d.y))),
+            x: velocity(now, self.moves.iter().map(|&(t, d, _)| (t, d.x))),
+            y: velocity(now, self.moves.iter().map(|&(t, d, _)| (t, d.y))),
         }
     }
 
     pub fn lift(&mut self, now: f64, scale: f64, plan: impl FnOnce(f64, f64, f64) -> G) {
-        let v = self.velocity(now);
+        let handled = self
+            .moves
+            .iter()
+            .any(|&(at, _, handled)| handled && now - at <= VELOCITY_WINDOW);
+        let v = if handled {
+            self.velocity(now)
+        } else {
+            Point::default()
+        };
         let speed = v.x.hypot(v.y);
         self.stop();
         if speed > 0. {

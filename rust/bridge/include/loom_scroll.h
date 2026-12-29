@@ -39,7 +39,7 @@ double loom_paging_offset(double current, double delta, int64_t selected, int64_
 int64_t loom_paging_neighbor(int64_t selected, double offset);
 int64_t loom_paging_target(int64_t selected, double offset, double width, double speed);
 LoomBridgeAnswer loom_fling_open(uint64_t id);
-void loom_fling_track(uint64_t id, double x, double y, double time);
+void loom_fling_track(uint64_t id, double x, double y, double time, bool handled);
 bool loom_fling_lift(uint64_t id, double time, double scale);
 LoomFlingStep loom_fling_step(uint64_t id, double time, bool advance);
 bool loom_fling_moving(uint64_t id);
