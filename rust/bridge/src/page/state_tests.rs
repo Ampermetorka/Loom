@@ -104,6 +104,31 @@ fn placed_tree_applies_state_before_measuring_children() {
 }
 
 #[test]
+fn a_static_blur_clamps_its_radius_and_drops_the_group_at_zero() {
+    use loom_runtime::display::{Effect, Step};
+    let page = motion_tests::test_page(r##"state radius = 0.0
+        Rect().fill("#ff0000").frame(width: 40, height: 40).blur(radius)"##);
+    let surface = list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int));
+    for (radius, expected) in [(-3., None), (8., Some(8.)), (250., Some(200.)), (0., None)] {
+        ask(page, &[text("send"), int(1), list(&[int(0), int(0), num(radius)])]).unwrap();
+        for _ in 0..2 {
+            ask(page, &[text("render"), surface.clone(), list(&[])]).unwrap();
+            super::with_page_snapshot(page, |s| {
+                let commands = &s.display.drawing().unwrap().commands;
+                assert!(!commands.is_empty());
+                let mut blurs = commands.iter().filter_map(|c| match c.step {
+                    Step::Group { effect: Effect::Blur(value), .. } => Some(value),
+                    _ => None,
+                });
+                assert_eq!(blurs.next(), expected);
+                assert_eq!(blurs.next(), None);
+            }).unwrap();
+        }
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
 fn render_measures_only_unbounded_proposal_axes() {
     let page = motion_tests::test_page("Rect().frame(width: 30, height: 20)");
     let handle = crate::find::<super::PageHandle>(page).unwrap();
