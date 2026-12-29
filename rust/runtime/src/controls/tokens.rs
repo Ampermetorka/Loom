@@ -742,6 +742,15 @@ fn tokens_wrap_when_the_next_token_or_the_editor_does_not_fit() {
 }
 
 #[test]
+fn the_public_layout_includes_space_for_the_editor() {
+    let (origins, end, height) = laid(&[100.], 179.);
+    assert_eq!(origins, [Point { x: 5., y: 4. }]);
+    assert_eq!(end, Point { x: 5., y: 30. });
+    assert_eq!(height, 56.);
+    assert_eq!(laid(&[100.], 180.).2, 30.);
+}
+
+#[test]
 fn the_editor_needs_a_third_of_a_narrow_field_and_eighty_points_of_a_wide_one() {
     for (token, width) in [(100., 180.), (300., 400.)] {
         assert_eq!(laid(&[token], width).2, 30.);

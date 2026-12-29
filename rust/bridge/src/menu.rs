@@ -646,6 +646,137 @@ mod keyboard_tests {
 
 use loom_motion::{Point as MenuPoint, Rect as MenuRect, Size as MenuSize};
 
+#[cfg(test)]
+mod return_key_tests {
+    use super::*;
+
+    type Row<'a> = (u8, &'a str, &'a str);
+
+    fn pressed(
+        characters: &str,
+        prefix: &str,
+        repeated: bool,
+        rows: &[Row<'_>],
+        selected: isize,
+    ) -> Option<isize> {
+        let mut text = String::from("return");
+        let mut lengths = vec![6, characters.len() as u32, prefix.len() as u32];
+        text.push_str(characters);
+        text.push_str(prefix);
+        for (bits, title, equivalent) in rows {
+            lengths.push(u32::from(*bits));
+            lengths.push(title.len() as u32);
+            lengths.push(equivalent.len() as u32);
+            text.push_str(title);
+            text.push_str(equivalent);
+        }
+        let key = Key {
+            state: 0,
+            time: f64::NAN,
+            selected,
+            hovered: -1,
+            parent: -1,
+            submenus: false,
+            rtl: false,
+            command: prefix.contains('⌘'),
+            repeated,
+            shortcut: false,
+            enter: true,
+        };
+        let action = press(key, &text, &lengths).unwrap();
+        assert!(crate::free(action.state.id));
+        (action.code == 4).then_some(action.row)
+    }
+
+    #[test]
+    fn return_and_keypad_enter_find_the_same_explicit_target() {
+        for characters in ["\r", "\u{3}"] {
+            for label in ["⇧⌘↩", "⇧⌘⌤"] {
+                let rows = [(4, "Ordinary", ""), (4, "Silent", label)];
+                assert_eq!(match_index(&[4, 68], 3, -1, false, true), 1);
+                assert_eq!(pressed(characters, "⇧⌘", false, &rows, 0), Some(1));
+            }
+        }
+    }
+
+    #[test]
+    fn additional_modifiers_do_not_match_or_activate_the_selected_row() {
+        let rows = [(4, "Ordinary", ""), (4, "Silent", "⇧⌘↩")];
+        for prefix in ["", "⌘", "⇧", "⌥⌘", "⌥⇧⌘", "⌃⇧⌘"] {
+            assert_eq!(match_index(&[4, 4], 3, -1, false, true), -1);
+            let expected = prefix.is_empty().then_some(0);
+            assert_eq!(pressed("\r", prefix, false, &rows, 0), expected, "{prefix}");
+        }
+    }
+
+    #[test]
+    fn disabled_separator_inert_and_submenu_entries_cannot_be_shortcut_targets() {
+        let rows = [
+            (0, "Disabled", "⇧⌘↩"),
+            (5, "Separator", "⇧⌘↩"),
+            (6, "Inert", "⇧⌘↩"),
+            (12, "Submenu", "⇧⌘↩"),
+            (12, "Lazy", "⇧⌘↩"),
+            (4, "Silent", "⇧⌘↩"),
+        ];
+        assert_eq!(pressed("\r", "⇧⌘", false, &rows, 0), Some(5));
+        assert_eq!(pressed("\r", "⇧⌘", false, &rows[..5], 3), None);
+    }
+
+    #[test]
+    fn first_eligible_duplicate_wins() {
+        let rows = [(4, "First", "⇧⌘↩"), (4, "Second", "⇧⌘↩")];
+        assert_eq!(pressed("\r", "⇧⌘", false, &rows, 1), Some(0));
+    }
+
+    #[test]
+    fn repeated_shortcut_cannot_fall_through_to_selection() {
+        let rows = [(4, "Ordinary", ""), (4, "Silent", "⇧⌘↩")];
+        assert_eq!(pressed("\r", "⇧⌘", true, &rows, 0), None);
+        assert_eq!(pressed("\u{3}", "⌥⌘", true, &rows, 0), None);
+    }
+
+    #[test]
+    fn plain_return_retains_selection_and_submenu_navigation() {
+        let rows = [(4, "Ordinary", ""), (12, "Submenu", "")];
+        for characters in ["\r", "\u{3}"] {
+            assert_eq!(pressed(characters, "", false, &rows, 0), Some(0));
+            assert_eq!(pressed(characters, "", false, &rows, 1), Some(1));
+            assert_eq!(pressed(characters, "", false, &rows, -1), None);
+            assert_eq!(pressed(characters, "", false, &rows, 8), None);
+        }
+    }
+
+    #[test]
+    fn unmodified_explicit_return_still_overrides_selection() {
+        let rows = [(4, "Ordinary", ""), (4, "Default", "↩")];
+        assert_eq!(pressed("\r", "", false, &rows, 0), Some(1));
+        assert_eq!(pressed("\r", "", true, &rows, 0), None);
+    }
+
+    #[test]
+    fn existing_letter_equivalents_and_search_remain_available() {
+        assert_eq!(match_index(&[4, 68], 2, -1, false, true), 1);
+        assert_eq!(command(u32::from('\r'), 1, 8, true), 2);
+        assert_eq!(match_index(&[4, 68], 0, -1, false, true), 1);
+    }
+
+    #[test]
+    fn letter_equivalents_follow_the_keyboard_layout() {
+        for (code, character, shortcut) in [
+            (1, "r", 4),
+            (2, "s", 1),
+            (34, "c", 2),
+            (8, "j", 0),
+            (14, ".", 0),
+            (8, "с", 2),
+        ] {
+            let first = character.chars().next().map_or(0, u32::from);
+            assert_eq!(command(first, character.len(), code, true), shortcut, "{character}");
+        }
+    }
+}
+
 impl ControlRect {
     pub fn menu_rect(self) -> MenuRect {
         MenuRect::new(self.x, self.y, self.width, self.height)
