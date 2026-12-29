@@ -21,7 +21,7 @@ extension TextBox {
                                  drifts: Self.drifts(line), truncated: truncated && i == lines.count - 1, recolor: inkColors != nil, native_inks: usesNativeFont && !inks.isEmpty)
         }
         var steps = Array(repeating: UInt32(0), count: Int(LOOM_TEXT_STEP_LIMIT)), ops = Array(repeating: LoomLinePaint(), count: inputs.count)
-        let count = loom_text_paint(plan, &steps, steps.count, inputs, inputs.count, ranges, ranges.count, &ops)
+        let count = loom_text_steps(plan, &steps, steps.count, inputs, inputs.count, ranges, ranges.count, &ops)
         for step in steps.prefix(count) {
             switch step {
             case LOOM_TEXT_SAVE: ctx.saveGState()

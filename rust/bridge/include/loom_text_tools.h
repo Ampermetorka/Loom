@@ -200,7 +200,7 @@ typedef struct {
     bool drifts, truncated, recolor, native_inks;
 } LoomPaintLine;
 typedef struct { uint32_t mode; intptr_t index; bool save; } LoomLinePaint;
-size_t loom_text_paint(LoomTextPaint paint, uint32_t *_Nonnull steps, size_t capacity, const LoomPaintLine *_Nonnull lines, size_t count, const LoomPaintRange *_Nonnull colors, size_t inks, LoomLinePaint *_Nonnull ops);
+size_t loom_text_steps(LoomTextPaint paint, uint32_t *_Nonnull steps, size_t capacity, const LoomPaintLine *_Nonnull lines, size_t count, const LoomPaintRange *_Nonnull colors, size_t inks, LoomLinePaint *_Nonnull ops);
 typedef struct { double x, y, width, height; } LoomPaintBounds;
 LoomPaintBounds loom_letter_frame(double x, double y, double lead, double baseline, double left, double right, double ascent, double descent);
 typedef struct { double x, y, a, b, c, d, tx, ty; } LoomLetterTurn;
