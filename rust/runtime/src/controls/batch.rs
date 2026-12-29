@@ -810,7 +810,7 @@ impl Controls {
     }
 
     pub(crate) fn drags(&self) -> bool {
-        self.drag.as_ref().is_some_and(|drag| drag.active)
+        self.drag.as_ref().or(self.removed_drag.as_ref()).is_some_and(|drag| drag.active)
     }
 
     pub(crate) fn forget_drag(&mut self) {
@@ -1485,7 +1485,7 @@ impl Controls {
                 Input::DoubleTap { point, clicks } => {
                     let pressed = self.press.as_ref().and_then(|press| scene.targets.get(press.instance as usize));
                     if clicks == 2
-                        && !self.drag.as_ref().is_some_and(|drag| drag.active)
+                        && !self.drags()
                         && !self.press.as_ref().is_some_and(|press| press.state.travel.is_drag)
                         && !pressed.is_some_and(|t| t.control.keeps_double_click())
                         && scene.bar_at(&mut self.walk, point).is_none()
@@ -3050,7 +3050,7 @@ impl Controls {
     }
 
     fn is_free(&self) -> bool {
-        self.press.is_none() && self.drag.as_ref().is_none_or(|drag| !drag.active)
+        self.press.is_none() && !self.drags()
     }
 
     pub(crate) fn look_again(&mut self, scene: &Scene<'_>, p: Point, time: f64) -> bool {

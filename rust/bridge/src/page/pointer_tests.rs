@@ -517,9 +517,11 @@ fn a_row_that_leaves_its_list_hears_the_rest_of_its_drag_and_one_end() {
         view.down(at(20., 60.));
         view.drag(at(40., 60.));
         rows(&mut view, &[0, 2]);
+        assert!(view.page.pointer_look(at(40., 60.)).unwrap().0.held);
         view.drag(at(60., 65.));
         rows(&mut view, &[2]);
         view.up(at(70., 65.));
+        assert!(!view.page.pointer_look(at(70., 65.)).unwrap().0.held);
         view.up(at(70., 65.));
         view.drag(at(80., 65.));
         assert_eq!(view.state()[1], "1|20|0|true|false 1|40|5|false|false 1|50|5|false|true ", "{list}");
