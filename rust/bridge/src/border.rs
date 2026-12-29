@@ -9167,6 +9167,8 @@ use loom_glass::sdf as glass_sdf;
 numbers!(fields::Stage fields::Member fields::Part fields::Bounds);
 
 control_calls! {
+    fn loom_glass_group_update(existing:f64,present:bool,spacing:f64,factory:bool,host:bool) -> loom_glass::group::Update = Default::default(),
+        loom_glass::group::update(present.then_some(existing), spacing, factory, host);
     fn loom_glass_margin_entry(dark:bool,index:usize) -> fields::Margin = Default::default(), fields::margin(dark, index);
     fn loom_glass_margin(side:f64,dark:bool) -> f64 = 0., glass_sdf::margin(side, dark);
     fn loom_glass_group_clamp(side:f64,spacing:f64,dark:bool) -> f64 = 0., glass_sdf::group_clamp(side, spacing, dark);

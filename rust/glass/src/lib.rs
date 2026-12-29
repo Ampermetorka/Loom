@@ -9,6 +9,7 @@ pub mod drawing;
 pub mod field_passes;
 pub mod frame_grid;
 pub mod glow;
+pub mod group;
 pub mod layout;
 pub mod lens;
 pub mod lens_motion;
