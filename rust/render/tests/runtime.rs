@@ -2760,6 +2760,44 @@ Scene3D(gravity: [0, 0, 0], tickHz: 60) {
 }
 
 #[test]
+fn slow_fixed_ticks_stop_the_game_and_its_physics_goes_on() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::page::{Page, Surface};
+
+    let bytes = drawing_document(r#"
+import g3d
+state ticks = 0
+state height = 2.0
+on fixedTick(dt) { ticks += 1 }
+on tick(dt) { height = g3d.position("box")[1] }
+Scene3D(tickHz: 60) {
+    Mesh(.plane).size([10, 1, 10]).body3d(.static)
+    Mesh(.box).position([0, 2, 0]).body3d(.custom).id("box")
+}.frame(width: 64, height: 64)
+"#);
+    let surface = Surface {
+        viewport: Size { width: 64., height: 64. },
+        ..Surface::default()
+    };
+    for (seconds, ticks) in [(0.005, 38), (0.003, 120)] {
+        let mut page = Page::open_bytes(&bytes, Trust::User, &[], &[], surface, &mut Lines).unwrap();
+        let mut scenes = ScenePictures::default();
+        scenes.draw_seconds = Some(seconds);
+        scenes.prepare(&page.snapshot().unwrap(), 1.).unwrap();
+        for frame in 1..=120 {
+            let now = f64::from(frame) / 60.;
+            let frame = page.step(&[], &[], Surface { now, ..surface }, &mut Lines).unwrap();
+            scenes.prepare(&frame, 1.).unwrap();
+        }
+        let frame = page.snapshot().unwrap();
+        let state = frame.session.state();
+        let values = frame.session.values();
+        assert_eq!(values.double(state[0]), Some(f64::from(ticks)));
+        assert!(values.double(state[1]).unwrap() < 1.);
+    }
+}
+
+#[test]
 fn outgoing_children_use_the_containers_local_bounds_and_separate_background() {
     use loom_runtime::page::{Page, Surface};
     let surface = Surface {

@@ -205,6 +205,7 @@ fn new_scene(session: &Session<'_>) -> Live {
         raster_motion: false,
         more: false,
         host_ticks: false,
+        draw_seconds: None,
         pending: None,
         fixed: None,
         origin: [0.; 2],
@@ -598,6 +599,7 @@ impl ScenePictures {
                 if !native {
                     world.draw = None;
                 }
+                world.draw_seconds = self.draw_seconds;
                 let size = [frame.width as f32, frame.height as f32];
                 for (name, model) in self.models.iter().skip(state.models) {
                     world.document.model_resource(name, Some(model.clone())).map_err(|_| Error::Resource)?;

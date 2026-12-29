@@ -20,6 +20,7 @@ pub(super) struct Live {
     pub raster_motion: bool,
     pub more: bool,
     pub host_ticks: bool,
+    pub draw_seconds: Option<f64>,
     pub pending: Option<f64>,
     pub fixed: Option<Fixed>,
     pub origin: [f64; 2],
@@ -98,13 +99,13 @@ impl SceneHost for World {
 
     fn host_fixed(&self, now: f64) -> Option<f64> {
         let mut world = self.0.lock().ok()?;
-        let Live { fixed, document, clock, moved, .. } = &mut *world;
+        let Live { fixed, document, clock, moved, draw_seconds, .. } = &mut *world;
         let state = fixed.get_or_insert_with(Fixed::default);
         if now == 0. || document.driver.paused { return None; }
         let driver = &mut document.driver;
         if let Some(began) = state.began.take() {
             driver.scene.set_tick_time(None);
-            driver.budget.record(began.elapsed().as_secs_f64() * 1000.);
+            driver.budget.record(draw_seconds.unwrap_or_else(|| began.elapsed().as_secs_f64()) * 1000.);
             driver.scene.step_physics();
         } else if state.elapsed.is_none() {
             let dt = clock.tick(now);
@@ -165,11 +166,12 @@ impl SceneHost for World {
                     world = self.0.lock().map_err(|_| Error::PageFault)?;
                     world.document.driver.scene.set_tick_time(None);
                     result?;
+                    let seconds = world.draw_seconds.unwrap_or_else(|| elapsed.as_secs_f64());
                     world
                         .document
                         .driver
                         .budget
-                        .record(elapsed.as_secs_f64() * 1000.);
+                        .record(seconds * 1000.);
                 }
                 world.document.driver.scene.step_physics();
             }
