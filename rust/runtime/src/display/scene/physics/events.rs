@@ -379,13 +379,10 @@ impl Simulations {
 pub(crate) fn advance(worlds: &Mutex<Simulations>, session: &mut Session<'_>, time: f64) -> Result<()> {
     let lock = || worlds.lock().map_err(|_| crate::values::Error::PageFault);
     let (heard, trust) = (session.heard(), session.trust());
-    let order = {
-        let mut sims = lock()?;
-        sims.heard = heard;
-        sims.order.clone()
-    };
-    for id in order {
-        let mut sims = lock()?;
+    let mut sims = lock()?;
+    sims.heard = heard;
+    for i in 0..sims.order.len() {
+        let Some(&id) = sims.order.get(i) else { break };
         let combined = sims.host.hearing(heard);
         let host_tick = sims.host_tick && sims.primary == Some(id);
         let Some(sim) = sims.worlds.get_mut(&id) else { continue };
@@ -420,12 +417,16 @@ pub(crate) fn advance(worlds: &Mutex<Simulations>, session: &mut Session<'_>, ti
         for notes in [&mut frame.collisions, &mut frame.sensors, &mut frame.notes] {
             sims.host.collect(heard, notes);
         }
-        drop(sims);
-        for notes in [&frame.collisions, &frame.sensors, &frame.notes] {
-            tell(session, notes)?;
+        if !frame.collisions.is_empty() || !frame.sensors.is_empty() || !frame.notes.is_empty() {
+            drop(sims);
+            for notes in [&frame.collisions, &frame.sensors, &frame.notes] {
+                tell(session, notes)?;
+            }
+            sims = lock()?;
         }
     }
-    let readings = lock()?.readings(session);
+    let readings = sims.readings(session);
+    drop(sims);
     for Reading { slot, generation, value } in readings {
         let record;
         let value = match &value {
