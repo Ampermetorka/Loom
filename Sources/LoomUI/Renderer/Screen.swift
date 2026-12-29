@@ -340,6 +340,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     var rustHoldsTab: Bool { runtime.pageSession != nil && hostedPage?.hasTab == true }
     var rustHoldsRow: Bool { drawsRustPage && hostedPage?.hasRow == true }
+    func pathOpacity(_ e: Element) -> Double? { drawsRustPage ? hostedPage?.shownOpacity(of: e) ?? 0 : nil }
     func indicator(_ e: Element) -> Double { drawsRustPage ? hostedPage?.shownOpacity(of: e, indicator: true) ?? 0 : painter.indicator(e) }
     func rustSide(of toggle: Element, turnedTo side: Bool? = nil) -> Bool? { hostedPage?.side(of: toggle, turnedTo: side) }
     var rustMovesList: Bool { rustHoldsRow && hostedPage?.holdsLists == true && !needsSwiftLayout && reorder?.drag.phase == .dragging }
@@ -423,6 +424,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         loom_host_redraw()
     }
     #else
+    func pathOpacity(_ e: Element) -> Double? { nil }
     func indicator(_ e: Element) -> Double { painter.indicator(e) }
     var rustRowHole: Int? { nil }
     var rustHoldsTab: Bool { false }
@@ -1457,6 +1459,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if places.3 || drawnPlaces.2 != nil || (places.0, places.1) != (drawnPlaces.0, drawnPlaces.1) { frameRoot?.stirred = true }
             tooltips.follow(inside)
         }
+        if places.1 != drawnPlaces.1 && document.hasScrollPaths { movesUnderPointer = true }
         drawnPlaces = places
         (drawnPointer, drawnDue, awaitsFrame) = (pointerLook, clock.next, false)
         if let slot = pressedChild?.hostElement, isBusy(slot) { settlePress(endsScrub: false) }
@@ -1464,13 +1467,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if hosts(child) { child.cancelReorder(); child.releaseBar() }
             else { settlePress(endsScrub: false) }
         }
-        for child in nestedBefore.values where !nested.values.contains(where: { $0 === child }) {
-            child.cancelScroll(); child.releaseKeys()
-        }
+        for child in nestedBefore.values where !nested.values.contains(where: { $0 === child }) { child.cancelScroll(); child.releaseKeys() }
         nestedBefore = [:]
-        let rowsChanged = hoveredRows != session.rowGeneration || landed
+        let rowsChanged = hoveredRows != session.rowGeneration || landed, gone = screensToExit.filter { !isNested($0) }
         (hoveredRows, landed) = (session.rowGeneration, false)
-        let gone = screensToExit.filter { !isNested($0) }
         if !gone.isEmpty {
             forget(gone)
             gone.forEach { $0.exit() }

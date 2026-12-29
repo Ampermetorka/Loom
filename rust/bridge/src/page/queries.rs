@@ -344,6 +344,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 if let Some(marker) = layout.tab_marker() { w.floats(&marker)?; }
             }
         }
+        [Input::Text("pointerTarget"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let snapshot = page.snapshot().ok()?;
+            if loom_runtime::controls::field_capture::protected_ancestor(snapshot.session, at as usize) { return None; }
+            w.floats(&snapshot.layout.pointer_target(snapshot.layout.element(at as usize)?)?)?;
+        }
         [Input::Text("presentation"), Input::Text(name), Input::Int(total)] => {
             let at = page.named_instance(name)?;
             let snapshot = page.snapshot().ok()?;
