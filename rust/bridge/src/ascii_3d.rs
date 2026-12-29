@@ -68,48 +68,55 @@ pub(crate) fn bytes(id: u64) -> Option<usize> {
 
 #[derive(Default)]
 #[repr(C)]
-pub(crate) struct Projection {
-    x: f32,
-    y: f32,
+struct Viewport {
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+    scale_x: f32,
+    scale_y: f32,
     left: f32,
     top: f32,
 }
 
-pub(crate) fn projection(width: usize, height: usize, w: usize, h: usize) -> Projection {
-    let [x, y, _, origin] = Grid::project([width, height], [w, h]);
-    Projection { x: x[0], y: y[1], left: origin[0], top: origin[1] }
+#[derive(Default)]
+#[repr(C)]
+pub(crate) struct Layout {
+    cell: [usize; 2],
+    size: [usize; 2],
+    scene: [usize; 2],
+    cell_bytes: usize,
+    scene_bytes: usize,
+    viewport: Viewport,
+}
+
+impl Layout {
+    pub(crate) fn new(grid: Grid, view: [usize; 2], pixel: usize) -> Self {
+        let [x, y, _, origin] = grid.projection(view);
+        let [width, height] = view;
+        Self {
+            cell: grid.cell,
+            size: grid.size,
+            scene: grid.scene,
+            cell_bytes: grid.size[0] * grid.size[1] * 8,
+            scene_bytes: grid.scene[0] * grid.scene[1] * pixel,
+            viewport: Viewport {
+                x: grid.size[0] * grid.cell[0],
+                y: grid.size[1] * grid.cell[1],
+                width,
+                height,
+                scale_x: x[0],
+                scale_y: y[1],
+                left: origin[0],
+                top: origin[1],
+            },
+        }
+    }
 }
 
 pub(crate) fn detail_count(level: usize, bytes: &[u8]) -> usize {
     let (cells, []) = bytes.as_chunks::<8>() else { return 0 };
     Analyzer::detail_count(level, cells.iter().map(|cell| cell[7]))
-}
-
-pub(crate) fn grid(settings: &[u32], budget: usize, output: &mut [u32]) -> bool {
-    let &[width, height, scale, x, y, ref extra @ ..] = settings else {
-        return false;
-    };
-    let config = Config {
-        cell: [x, y].map(f32::from_bits),
-        ..Config::default()
-    };
-    let drawable = [width as usize, height as usize];
-    let scale = f32::from_bits(scale);
-    let grid = match extra {
-        [] => Grid::desktop(drawable, scale, &config, budget),
-        &[pixel] => Grid::surface(drawable, scale, &config, budget, pixel),
-        _ => None,
-    };
-    let Some(grid) = grid.filter(|_| output.len() == 6) else {
-        return false;
-    };
-    for (dst, src) in output
-        .iter_mut()
-        .zip([grid.cell, grid.size, grid.scene].into_iter().flatten())
-    {
-        *dst = src as u32;
-    }
-    true
 }
 
 pub(crate) fn bounds(input: &[f32], output: &mut [f32]) -> bool {

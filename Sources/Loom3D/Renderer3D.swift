@@ -2167,9 +2167,15 @@ final class SceneRenderer {
         shadowPass.depthAttachment.clearDepth = 1
     }
 
+    private var sizing: ((CGSize, CGFloat, Int, Int, Bool, Bool), LoomSceneTarget)?
+
     func resize(_ size: CGSize, scale: CGFloat, textureCap: Int, ascii: Bool = false, tiltShift: Bool = false) -> CGSize {
-        let plan = loom_scene_target(size.width, size.height, scale, textureCap, shadowSize, Self.framesInFlight,
-                                     Metal3D.sampleCount, ascii, metal.memoryless, tiltShift)
+        let key = (size, scale, textureCap, shadowSize, ascii, tiltShift)
+        if sizing.map({ $0.0 == key }) != true {
+            sizing = (key, loom_scene_target(size.width, size.height, scale, textureCap, shadowSize, Self.framesInFlight,
+                                             Metal3D.sampleCount, ascii, metal.memoryless, tiltShift))
+        }
+        guard let plan = sizing?.1 else { return .zero }
         guard plan.width > 0 else { return .zero }
         releasedOffscreen = false
         if layer.framebufferOnly == tiltShift { layer.framebufferOnly = !tiltShift }
@@ -2246,8 +2252,8 @@ final class SceneRenderer {
             if ascii == nil { asciiFailed = true }
         }
         guard let a = ascii else { return nil }
-        let budget = loom_scene_grid_budget(target.x, target.y, textureCap, shadowSize, Self.framesInFlight)
-        return a.prepare(drawable: target, scale: frame.scale, config: frame.config, budget: budget) ? a : nil
+        let layout = AsciiGrid3D.layout(target, frame.scale, frame.config.cell, textureCap, shadow: shadowSize, frames: Self.framesInFlight)
+        return a.prepare(layout, target: target, config: frame.config) ? a : nil
     }
 
     func drawSprites(_ enc: MTLRenderCommandEncoder, _ scene: Scene3DModel, front: Bool, target: MTLTexture) -> Int {
@@ -2495,7 +2501,7 @@ final class SceneRenderer {
             return false
         }
         let cameraViewProj = uniforms.viewProj
-        if let asciiRenderer { uniforms.viewProj = asciiRenderer.projection(view: targetSize) * cameraViewProj }
+        if let asciiRenderer { uniforms.viewProj = asciiRenderer.projection * cameraViewProj }
         defer { uniforms.viewProj = cameraViewProj }
         let base = buffer.contents()
         base.storeBytes(of: uniforms, as: Uniforms3D.self)
@@ -3016,15 +3022,14 @@ final class AsciiRenderer {
         }
     }
 
-    static let sceneBytesPerPixel = 14
+    private(set) var projection = M3D.identity
 
-    func prepare(drawable: SIMD2<Int>, scale: Float, config: Ascii3DConfig, budget: Int) -> Bool {
-        guard drawable.x > 0, drawable.y > 0 else { return false }
-        let layout = AsciiGrid3D(drawable: drawable, scale: scale, config: config, budget: budget, bytesPerPixel: Self.sceneBytesPerPixel)
+    func prepare(_ layout: AsciiGrid3D, target: SIMD2<Int>, config: Ascii3DConfig) -> Bool {
         guard layout.grid.x > 0 else { return false }
+        projection = AsciiGrid3D.projection(gridPixels: layout.gridPixels, view: target)
         let cellPx = layout.cellPixels, cellBytes = layout.cellBytes
         let cols = layout.grid.x, rows = layout.grid.y
-        let sw = layout.sceneSize.x, sh = layout.sceneSize.y, perPixel = Self.sceneBytesPerPixel
+        let sw = layout.sceneSize.x, sh = layout.sceneSize.y
         if grid != SIMD2(cols, rows) {
             grid = SIMD2(cols, rows)
             cellA = device.sceneTexture(.rgba8Unorm, cols, rows)
@@ -3045,14 +3050,8 @@ final class AsciiRenderer {
             atlas = AsciiGlyphAtlas(device: device, slot: cellPx, config: config)
             atlasKey = (cellPx, config)
         }
-        textureBytes = sw * sh * perPixel + cellBytes + (atlas?.bytes ?? 0) + (fineA != nil ? cellBytes * 4 + (fineAtlas?.bytes ?? 0) : 0)
+        textureBytes = layout.sceneBytes + cellBytes + (atlas?.bytes ?? 0) + (fineA != nil ? cellBytes * 4 + (fineAtlas?.bytes ?? 0) : 0)
         return sceneColor != nil && sceneG != nil && sceneDepth != nil && dogTexture != nil && edgeTexture != nil && cellA != nil && cellB != nil && atlas != nil
-    }
-
-    var gridPixels: SIMD2<Int> { grid &* cellPixels }
-
-    func projection(view: SIMD2<Int>) -> M4 {
-        AsciiGrid3D.projection(gridPixels: gridPixels, view: view)
     }
 
     func configureScenePass(clear: MTLClearColor) -> MTLRenderPassDescriptor {

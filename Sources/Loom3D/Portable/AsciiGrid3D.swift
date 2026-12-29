@@ -2,39 +2,37 @@ import Foundation
 import CLoomBridge
 import LoomSIMD
 
-struct AsciiGrid3D {
+typealias AsciiGrid3D = LoomAsciiGrid
+
+extension LoomAsciiGrid {
     static let maxFineCells = 4096
     static let maxFineRects = 8
+    var cellPixels: SIMD2<Int> { SIMD2(cell_width, cell_height) }
+    var grid: SIMD2<Int> { SIMD2(cols, rows) }
+    var sceneSize: SIMD2<Int> { SIMD2(width, height) }
 
-    let cellPixels: SIMD2<Int>
-    let grid: SIMD2<Int>
-    let sceneSize: SIMD2<Int>
-    var gridPixels: SIMD2<Int> { grid &* cellPixels }
-    var cellBytes: Int { grid.x * grid.y * 8 }
-}
+    private static let lock = NSLock()
+    private static var layouts: [SIMD8<Int>: Self] = [:]
 
-extension AsciiGrid3D {
-    init(drawable: SIMD2<Int>, scale: Float, config: Ascii3DConfig, budget: Int, bytesPerPixel: Int) {
-        self = Self.layout(drawable, scale, config, budget, bytesPerPixel) ?? Self(cellPixels: .zero, grid: .zero, sceneSize: .zero)
+    static func layout(_ drawable: SIMD2<Int>, _ scale: Float, _ cell: SIMD2<Float>, _ budget: Int, shadow: Int, frames: Int) -> Self {
+        let key = SIMD8(drawable.x, drawable.y, Int(scale.bitPattern), Int(cell.x.bitPattern), Int(cell.y.bitPattern), budget, shadow, frames)
+        return lock.withLock {
+            if let stored = layouts[key] { return stored }
+            let result = loom_ascii_3d_grid(drawable.x, drawable.y, scale, cell.x, cell.y, max(0, budget), shadow, frames)
+            if layouts.count == 32 { layouts.removeAll(keepingCapacity: true) }
+            layouts[key] = result
+            return result
+        }
     }
 
-    static func desktop(drawable: SIMD2<Int>, scale: Float, config: Ascii3DConfig, budget: Int) -> AsciiGrid3D? {
-        layout(drawable, scale, config, budget, nil)
+    static func desktop(drawable: SIMD2<Int>, scale: Float, config: Ascii3DConfig, budget: Int) -> Self? {
+        let result = layout(drawable, scale, config.cell, budget, shadow: 0, frames: 0)
+        return result.cols == 0 ? nil : result
     }
 
-    private static func layout(_ drawable: SIMD2<Int>, _ scale: Float, _ config: Ascii3DConfig, _ budget: Int, _ pixel: Int?) -> AsciiGrid3D? {
-        guard let w = UInt32(exactly: drawable.x), let h = UInt32(exactly: drawable.y) else { return nil }
-        var settings = [w, h, scale.bitPattern, config.cell.x.bitPattern, config.cell.y.bitPattern]
-        if let pixel { settings.append(UInt32(clamping: pixel)) }
-        var result = [UInt32](repeating: 0, count: 6)
-        guard loom_ascii_3d_grid(settings, settings.count, max(0, budget), &result, 6) == LOOM_BRIDGE_DONE else { return nil }
-        func pair(_ i: Int) -> SIMD2<Int> { SIMD2(Int(result[i]), Int(result[i + 1])) }
-        return AsciiGrid3D(cellPixels: pair(0), grid: pair(2), sceneSize: pair(4))
-    }
-
-    static func projection(gridPixels: SIMD2<Int>, view: SIMD2<Int>) -> M4 {
-        let p = loom_ascii_3d_projection(gridPixels.x, gridPixels.y, view.x, view.y)
-        var m = M4(diagonal: F4(p.x, p.y, 1, 1))
+    static func projection(gridPixels p: LoomAsciiViewport, view: SIMD2<Int>) -> M4 {
+        assert(view == SIMD2(p.width, p.height))
+        var m = M4(diagonal: F4(p.scale_x, p.scale_y, 1, 1))
         m.columns.3 = F4(p.left, p.top, 0, 1)
         return m
     }

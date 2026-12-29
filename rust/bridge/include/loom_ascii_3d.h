@@ -30,10 +30,16 @@ uint8_t loom_ascii_3d_display(float linear);
 size_t loom_glyph_level_bytes(void);
 uint32_t loom_glyph_levels(const uint8_t *_Nonnull alpha, size_t count,
                            uint8_t *_Nonnull output, size_t length);
-uint32_t loom_ascii_3d_grid(const uint32_t *_Nonnull settings, size_t count, size_t budget,
-                            uint32_t *_Nonnull output, size_t length);
-typedef struct { float x, y, left, top; } LoomAsciiProjection;
-LoomAsciiProjection loom_ascii_3d_projection(size_t width, size_t height, size_t w, size_t h);
+typedef struct {
+    size_t x, y, width, height;
+    float scale_x, scale_y, left, top;
+} LoomAsciiViewport;
+typedef struct {
+    size_t cell_width, cell_height, cols, rows, width, height, cellBytes, sceneBytes;
+    LoomAsciiViewport gridPixels;
+} LoomAsciiGrid;
+LoomAsciiGrid loom_ascii_3d_grid(size_t width, size_t height, float scale, float cell_x, float cell_y,
+                                 size_t budget, size_t shadow, size_t frames);
 size_t loom_ascii_3d_detail_count(size_t level, const void *_Nonnull parents, size_t bytes);
 uint32_t loom_ascii_3d_bounds(const void *_Nonnull input, size_t count, void *_Nonnull output, size_t length);
 typedef struct { size_t count, cells, level, slot_x, slot_y, cols, rows, x, y, width, height; } LoomAsciiRegion;

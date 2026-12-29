@@ -2459,20 +2459,23 @@ extern "C" fn loom_glyph_levels(alpha: *const u8, count: usize, output: *mut u8,
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_ascii_3d_grid(
-    settings: *const u32,
-    count: usize,
-    budget: usize,
-    output: *mut u32,
-    length: usize,
-) -> u32 {
-    fill(settings, count, output, length, |settings, output| {
-        ascii_3d::grid(settings, budget, output)
+    width: usize, height: usize, scale: f32, cell_x: f32, cell_y: f32,
+    budget: usize, shadow: usize, frames: usize,
+) -> ascii_3d::Layout {
+    guard(ascii_3d::Layout::default(), || {
+        let drawable = [width, height];
+        let config = loom_ascii_3d::Config { cell: [cell_x, cell_y], ..Default::default() };
+        const SURFACE_BYTES: u32 = 14;
+        let grid = if frames == 0 {
+            loom_ascii_3d::Grid::desktop(drawable, scale, &config, budget)
+        } else {
+            let available = scene_frame::grid_budget(drawable, budget as isize, shadow, frames);
+            loom_ascii_3d::Grid::surface(drawable, scale, &config, available, SURFACE_BYTES)
+        };
+        grid.map(|layout| {
+            ascii_3d::Layout::new(layout, drawable, if frames == 0 { 26 } else { SURFACE_BYTES as usize })
+        }).unwrap_or_default()
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_ascii_3d_projection(width: usize, height: usize, w: usize, h: usize) -> ascii_3d::Projection {
-    guard(ascii_3d::Projection::default(), || ascii_3d::projection(width, height, w, h))
 }
 
 #[unsafe(no_mangle)]
@@ -4958,17 +4961,6 @@ extern "C" fn loom_scene_target(
     guard(scene_frame::Target::default(), || {
         scene_frame::target([width, height], scale, cap, shadow, frames, samples, ascii, memoryless, tilt)
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_scene_grid_budget(
-    width: usize,
-    height: usize,
-    cap: isize,
-    shadow: usize,
-    frames: usize,
-) -> usize {
-    guard(0, || scene_frame::grid_budget([width, height], cap, shadow, frames))
 }
 
 use crate::pose::{
