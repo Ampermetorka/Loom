@@ -399,16 +399,24 @@ pub enum Delivery {
 }
 
 impl Delivery {
+    pub fn stop_tracking(self) -> bool {
+        self == Self::Fill
+    }
+
+    pub fn wait_for_update(self) -> bool {
+        self == Self::Update
+    }
+
     pub fn choose(
         delivered: bool,
         waiting: bool,
-        filling: bool,
+        filling: impl FnOnce() -> bool,
         busy: bool,
         enabled: bool,
         fill: bool,
         close_on_update: bool,
     ) -> Option<Self> {
-        if delivered || waiting || filling || busy || !enabled {
+        if delivered || waiting || busy || !enabled || filling() {
             None
         } else if fill {
             Some(Self::Fill)
@@ -426,6 +434,25 @@ pub enum Update {
     Ended,
     Close,
     Replace { close: bool },
+}
+
+impl Update {
+    pub fn should_close(active: bool, waiting: bool) -> bool {
+        active && waiting
+    }
+
+    pub fn decide(compatible: bool, equal: bool, active: bool, waiting: bool) -> Self {
+        let close = Self::should_close(active, waiting);
+        if !compatible {
+            Self::Ended
+        } else if !equal {
+            Self::Replace { close }
+        } else if close {
+            Self::Close
+        } else {
+            Self::Keep
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -653,7 +680,7 @@ impl<M: Motion> Row<M> {
         let choice = Delivery::choose(
             self.delivered,
             self.run.awaits_update,
-            self.run.motion.filling(),
+            || self.run.motion.filling(),
             busy,
             self.instance.is_some() && has_action,
             option.fill,
@@ -661,14 +688,11 @@ impl<M: Motion> Row<M> {
         )?;
         self.delivered = true;
         self.delivering = true;
-        match choice {
-            Delivery::Fill => {
-                self.refills = false;
-                self.buttons.tracking = false;
-            }
-            Delivery::Update => self.run.awaits_update = true,
-            Delivery::Close => (),
+        if choice.stop_tracking() {
+            self.refills = false;
+            self.buttons.tracking = false;
         }
+        self.run.awaits_update = choice.wait_for_update();
         Some(choice)
     }
 
@@ -704,7 +728,7 @@ impl<M: Motion> Row<M> {
     }
 
     pub fn close_after_update(&self, active: bool) -> bool {
-        active && self.run.awaits_update
+        Update::should_close(active, self.run.awaits_update)
     }
 
     pub fn update(
@@ -717,23 +741,22 @@ impl<M: Motion> Row<M> {
         if !lists_changed {
             return Update::Keep;
         }
-        if self.options.len() != items.len()
-            || self
-                .options
-                .iter()
-                .zip(items.iter())
-                .any(|(a, b)| a.group() != b.group() || a.destructive != b.destructive)
-        {
-            return Update::Ended;
+        let compatible = self.options.len() == items.len()
+            && self.options.iter().zip(items.iter()).all(|(a, b)| {
+                a.group() == b.group() && a.destructive == b.destructive
+            });
+        let update = Update::decide(
+            compatible,
+            compatible && self.options == *items,
+            active,
+            self.run.awaits_update,
+        );
+        if matches!(update, Update::Replace { .. }) {
+            self.run.catch_up(now());
+            std::mem::swap(&mut self.options, items);
+            self.buttons.pressed = None;
+            self.highlighted = None;
         }
-        let close = self.close_after_update(active);
-        if self.options == *items {
-            return if close { Update::Close } else { Update::Keep };
-        }
-        self.run.catch_up(now());
-        std::mem::swap(&mut self.options, items);
-        self.buttons.pressed = None;
-        self.highlighted = None;
-        Update::Replace { close }
+        update
     }
 }

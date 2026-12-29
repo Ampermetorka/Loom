@@ -68,6 +68,10 @@ fn step(s: &Step, parameters: SwipeParameters) -> Option<Outcome> {
     let history = find::<Mutex<SwipeSamples>>(s.samples)?;
     let mut motion = driver.lock().ok()?;
     let mut samples = history.lock().ok()?;
+    if s.action == 3 {
+        Run::<SwipeMotion>::begin_gesture(&mut motion, &mut samples);
+        return Some(Outcome { time: s.time, waiting: s.waiting, ..Outcome::default() });
+    }
     let mut run = Run::new(s.direction, s.time, std::mem::take(&mut *motion));
     run.samples = std::mem::take(&mut *samples);
     run.rest = rest;
@@ -86,10 +90,6 @@ fn step(s: &Step, parameters: SwipeParameters) -> Option<Outcome> {
             Resume::Ended => result = 1,
             Resume::Continues => result = 2,
         },
-        3 => {
-            run.begin();
-            clear_rest = false;
-        }
         4 => result = run.drag(s.value, speed, s.sampled, s.now, s.flag) as u8,
         5 => result = run.lift(s.value, speed, s.sampled, s.now, s.flag, s.animated) as u8,
         6 => run.close(s.now, s.animated),

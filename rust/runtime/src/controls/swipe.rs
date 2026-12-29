@@ -159,8 +159,12 @@ impl<M: Motion> Run<M> {
     }
 
     pub fn begin(&mut self) {
-        self.motion.begin();
-        self.samples.clear();
+        Self::begin_gesture(&mut self.motion, &mut self.samples);
+    }
+
+    pub fn begin_gesture(motion: &mut M, samples: &mut SwipeSamples) {
+        motion.begin();
+        samples.clear();
     }
 
     pub fn drag(

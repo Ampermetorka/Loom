@@ -80,6 +80,9 @@ public struct LoomSwipeRun {
 
     public mutating func fill(_ width: CGFloat, at now: Double, animated: Bool) { step(.fill, at: now, value: width, animated: animated) }
 
+    fileprivate func deliver(_ delivered: Bool, _ busy: Bool, _ enabled: Bool, _ fill: Bool, _ close: Bool) -> LoomSwipeDelivered {
+        loom_swipe_deliver(motion.object?.id ?? 0, delivered, awaitsUpdate, busy, enabled, fill, close)
+    }
     public mutating func awaitUpdate() { awaitsUpdate = true }
 }
 
@@ -152,16 +155,12 @@ open class LoomRowSwipe<Option: LoomSwipeOptionItem & Equatable> {
         run.close(at: now, animated: animated)
     }
     public func deliver(_ option: Option, busy: Bool = false) -> Delivery? {
-        let choice = loom_swipe_delivery(delivered, run.awaitsUpdate, run.isFilling, busy, element?.style.onReveal != nil, option.fill, option.closeOnUpdate)
-        guard let delivery = Delivery(rawValue: choice) else { return nil }
+        let result = run.deliver(delivered, busy, element?.style.onReveal != nil, option.fill, option.closeOnUpdate)
+        guard let delivery = Delivery(rawValue: result.action) else { return nil }
         delivered = true
         delivering = true
-        if delivery == .fill {
-            refills = false
-            tracking = false
-        } else if delivery == .update {
-            run.awaitUpdate()
-        }
+        if result.stop_tracking { (tracking, refills) = (false, false) }
+        if result.waiting { run.awaitUpdate() }
         return delivery
     }
     package func take(_ swipe: LoomRustSwipe) {
@@ -173,13 +172,15 @@ open class LoomRowSwipe<Option: LoomSwipeOptionItem & Equatable> {
     public func update(lists: LoomSwipeOptionLists, at now: @autoclosure () -> Double, rightToLeft: Bool, active: Bool, convert: (LoomSwipeOptionFields) -> Option) -> Update {
         guard self.lists != lists else { return .keep }
         let updated = lists.options(direction: direction, rightToLeft: rightToLeft).map(convert)
-        guard options.map({ $0.group }) == updated.map({ $0.group }), options.map({ $0.destructive }) == updated.map({ $0.destructive }) else { return .ended }
+        let compatible = options.elementsEqual(updated) { $0.group == $1.group && $0.destructive == $1.destructive }
+        let update = loom_swipe_refresh(compatible, compatible && options == updated, active, run.awaitsUpdate)
+        guard !update.ended else { return .ended }
         self.lists = lists
-        guard updated != options else { return active && run.awaitsUpdate ? .close : .keep }
+        guard update.replace else { return update.close ? .close : .keep }
         run.catchUp(to: now())
         options = updated
         pressed = nil
-        return .replace(close: active && run.awaitsUpdate)
+        return .replace(close: update.close)
     }
 }
 

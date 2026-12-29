@@ -731,17 +731,14 @@ extension LoomView {
         let nativesChanged = s.syncNativeViews(revealNativeViews(in: e))
         guard row.bounds.size == s.rowSize else { finishReveal(s); return }
         guard let record = e.swipeFields else { finishReveal(s); return }
-        let lists = LoomSwipeOptionLists(record)
-        if s.lists != lists {
-            switch s.update(lists: lists, at: CACurrentMediaTime(), rightToLeft: e.rightToLeft, active: revealSession === s, convert: { LoomSwipeOption($0, theme: theme) }) {
-            case .ended: finishReveal(s); return
-            case .close: closeReveal(); return
-            case let .replace(close):
-                s.replaceOptions(images: { theme.images?($0) }, animatedIcon: makeRevealIcon, animated: !LoomMotionPreferences.reduceMotion)
-                if close { closeReveal() } else { settleReveal(s, s.time) }
-                return
-            case .keep: break
-            }
+        switch s.update(lists: LoomSwipeOptionLists(record), at: CACurrentMediaTime(), rightToLeft: e.rightToLeft, active: revealSession === s, convert: { LoomSwipeOption($0, theme: theme) }) {
+        case .ended: return finishReveal(s)
+        case .close: return closeReveal()
+        case let .replace(close):
+            s.replaceOptions(images: { theme.images?($0) }, animatedIcon: makeRevealIcon, animated: !LoomMotionPreferences.reduceMotion)
+            if close { closeReveal() } else { settleReveal(s, s.time) }
+            return
+        case .keep: break
         }
         let offsetChanged = s.appliedOffset.map { $0 != row.transform.m41 } ?? false
         let expectedParent = s.containerFollowsRow ? row : row.superlayer

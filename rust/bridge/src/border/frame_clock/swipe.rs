@@ -8,11 +8,27 @@ use loom_motion::{
 };
 use loom_runtime::controls::{
     Point as HitPoint,
-    reveal::Delivery,
+    reveal::{Delivery, Update as OptionUpdate},
     swipe,
     swipe_drawing::{Frame, Render, SwipeDrawing, Wake},
 };
 use std::sync::{Arc, Mutex};
+
+#[repr(C)]
+#[derive(Default)]
+struct Delivered {
+    action: u8,
+    stop_tracking: bool,
+    waiting: bool,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Refresh {
+    ended: bool,
+    replace: bool,
+    close: bool,
+}
 
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
@@ -331,13 +347,27 @@ control_calls! {
             swipe::hit_button(&layout, &active, HitPoint { x, y })
         }).map_or(-1, |index| index as isize)
     };
-    fn loom_swipe_delivery(delivered:bool,waiting:bool,filling:bool,busy:bool,enabled:bool,fill:bool,close_on_update:bool) -> u8 = 0,
-        match Delivery::choose(delivered, waiting, filling, busy, enabled, fill, close_on_update) {
-            None => 0,
-            Some(Delivery::Fill) => 1,
-            Some(Delivery::Update) => 2,
-            Some(Delivery::Close) => 3,
+    fn loom_swipe_deliver(motion:u64,delivered:bool,waiting:bool,busy:bool,enabled:bool,fill:bool,close_on_update:bool) -> Delivered = Delivered::default(), {
+        let filling = || find::<Mutex<SwipeMotion>>(motion)
+            .is_some_and(|m| m.lock().is_ok_and(|m| swipe::Motion::filling(&*m)));
+        let Some(choice) = Delivery::choose(delivered, waiting, filling, busy, enabled, fill, close_on_update) else {
+            return Delivered::default();
         };
+        let action = match choice {
+            Delivery::Fill => 1,
+            Delivery::Update => 2,
+            Delivery::Close => 3,
+        };
+        Delivered { action, stop_tracking: choice.stop_tracking(), waiting: choice.wait_for_update() }
+    };
+    fn loom_swipe_refresh(compatible:bool,equal:bool,active:bool,waiting:bool) -> Refresh = Refresh::default(), {
+        let update = OptionUpdate::decide(compatible, equal, active, waiting);
+        Refresh {
+            ended: update == OptionUpdate::Ended,
+            replace: matches!(update, OptionUpdate::Replace { .. }),
+            close: matches!(update, OptionUpdate::Close | OptionUpdate::Replace { close: true }),
+        }
+    };
     fn loom_swipe_clock() -> Clock = Clock::default(), Clock {
         frame_rate: swipe::FRAME_RATE,
         fill_hold: swipe::FILL_HOLD,
@@ -606,5 +636,42 @@ fn swipe_batch_keeps_the_drag_and_transfers_the_compressed_animation() {
     assert!(!loom_swipe_waiting(stage.id));
     for id in [motion, stage.id, batch.rest.id] {
         assert!(crate::free(id));
+    }
+}
+
+#[test]
+fn swipe_delivery_and_updates_share_the_row_transition() {
+    let motion = keep(|_| 0, || Some(Mutex::new(SwipeMotion::default()))).id;
+    let deliver = |busy, fill, close| {
+        loom_swipe_deliver(motion, false, false, busy, true, fill, close)
+    };
+    assert_eq!(deliver(true, true, true).action, 0);
+    let fill = deliver(false, true, true);
+    assert_eq!(fill.action, 1);
+    assert!(fill.stop_tracking && !fill.waiting);
+    let update = deliver(false, false, true);
+    assert_eq!(update.action, 2);
+    assert!(!update.stop_tracking && update.waiting);
+    let close = deliver(false, false, false);
+    assert_eq!(close.action, 3);
+    assert!(!close.stop_tracking && !close.waiting);
+    find::<Mutex<SwipeMotion>>(motion)
+        .unwrap()
+        .lock()
+        .unwrap()
+        .settle(300., 0., true, true);
+    assert_eq!(deliver(false, true, false).action, 0);
+    assert!(crate::free(motion));
+    for active in [false, true] {
+        for waiting in [false, true] {
+            let changed = loom_swipe_refresh(true, false, active, waiting);
+            assert!(changed.replace && !changed.ended);
+            let same = loom_swipe_refresh(true, true, active, waiting);
+            assert!(!same.replace && !same.ended);
+            assert_eq!(changed.close, active && waiting);
+            assert_eq!(same.close, active && waiting);
+            let ended = loom_swipe_refresh(false, false, active, waiting);
+            assert!(ended.ended && !ended.replace && !ended.close);
+        }
     }
 }
