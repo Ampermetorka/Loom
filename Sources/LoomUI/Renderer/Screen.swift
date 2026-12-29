@@ -20,7 +20,7 @@ import LoomSpelling
 
 public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #if LOOM_PORTABLE && !os(Android)
-    public typealias DisplayPage = (handle: UInt64, children: [(String, UInt64)])
+    public typealias DisplayPage = (handle: UInt64, children: [(String, UInt64, UInt32)])
     public static var rustPage: ((Screen, CGSize, Double, Double) throws -> DisplayPage)?
     var hostedPage: RustHostedPage?
     var hostedRefusal: (runtime: ObjectIdentifier, reason: String)?
@@ -60,7 +60,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         loom_host_page_begin_at(time)
         if scenes != nil { loom_host_scene_parts(!GlassHost.capturing && !clock.usesRecordedTime) }
         if hostedPage != nil { loom_host_page_part(part, (painter.holdsContent ? 2 : 0) | (painter.scrollPlanes.contains(.view) ? 4 : 0) | ((1 << UInt32(raisedScrolls.count)) - 1) << 3) }
-        guard page.children.allSatisfy({ loom_host_page_child($0, $1) }) else { return decline("invalid hosted page") }
+        guard page.children.allSatisfy({ loom_host_page_child($0, $1, $2) }) else { return decline("invalid hosted page") }
         hostingView?.media(on: page.handle) { id, slot in
             if PictureSlot.generation(slot) != nil { loom_host_page_ready(id) }
         }
@@ -163,7 +163,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         syncInputState(at: time)
         if let page = hostedPage { checkSpelling(page) }
         if document.uses(.physics) { painter.bodies = hostedPage }
-        var children: [(String, UInt64)] = []
+        var children: [(String, UInt64, UInt32)] = []
         if embedded != nil || !inLayers.isEmpty || !nested.isEmpty {
             (nestedBefore, nested) = (nested, [:])
             runtime.root.forEachInSubtree { item in
@@ -186,7 +186,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 (nested[name], child.drawsRustPage) = (child, true)
                 child.rustPagePlace = result.children.isEmpty ? (result.handle, child.size, scale) : nil
                 children.append(contentsOf: result.children)
-                children.append(("\u{1f}\(handle):\(name)", result.handle))
+                children.append(("\u{1f}\(handle):\(name)", result.handle, child.paintsBackground ? child.background.packed : 0))
             }
         }
         for layer in raised.values where layer.presented != nil {

@@ -1277,7 +1277,7 @@ public final class LoomRuntime {
     }
 
     public func refreshEnvironment() {
-        pageSession?.send([.int(10)])
+        pageSession?.send([.int(10)] + (askedCurve?.event ?? []))
         guard !isPreparingLazyRowResource, !usesPlatformNodes else { return }
         refreshing = true
         let saved = beginMarks()

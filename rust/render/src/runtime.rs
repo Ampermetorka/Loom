@@ -27,6 +27,7 @@ pub struct HostedPage<'a> {
 }
 
 pub trait Bindings {
+    fn background(&self) -> u32 { 0 }
     fn token_field(&self, _instance: u32) -> Option<&crate::token_field::Layer> {
         None
     }

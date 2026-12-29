@@ -548,7 +548,7 @@ void loom_host_page_begin_at(double time);
 void loom_host_page_part(uint32_t part, uint32_t holds);
 bool loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background);
 void loom_host_page_ready(uint64_t occurrence);
-bool loom_host_page_child(const char *_Nonnull name, uint64_t handle);
+bool loom_host_page_child(const char *_Nonnull name, uint64_t handle, uint32_t background);
 bool loom_host_page_clip(double left, double top, double right, double bottom, double a, double b, double c, double d, bool smooth);
 typedef struct { uint32_t instance; uint32_t kind; int64_t value; } LoomMediaEvent;
 LoomMediaEvent loom_host_page_take_media_event(uint64_t handle);

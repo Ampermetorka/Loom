@@ -713,6 +713,16 @@ pub(super) fn draw(
         if page.display.drawing().is_some_and(|scene| scene.airborne > 0) {
             batch.airborne.push((batch.host_path.clone(), origin));
         }
+        let color = page.resources.background();
+        if color & 255 != 0 {
+            batch.spend(1)?;
+            let quad = Quad { shape: BoxShape { frame: layer.frame, ..Default::default() }, color, ..Default::default() };
+            if let Some(t) = exact {
+                batch.exact_quad(quad, t, opacity)?;
+            } else {
+                stage(|s| batch.quad(s, quad, opacity))?;
+            }
+        }
         let clips = !page.resources.layout().is_some_and(|layout| layout.overflows_viewport);
         if clips {
             let [x, y, w, h] = placement(t.bounds(layer.frame));

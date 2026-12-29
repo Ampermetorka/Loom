@@ -50,6 +50,8 @@ mod desktop_steps;
 
 #[derive(Default)]
 pub struct NativePage {
+    background: u32,
+    background_changes: u64,
     revisions: HostedRevisions,
     scenes: desktop_scenes::DesktopScenes,
     reported: std::collections::HashSet<(u64, &'static str)>,
@@ -417,6 +419,7 @@ impl NativePage {
 
     fn generation(&self) -> u64 {
         self.scenes.generation()
+            .wrapping_add(self.background_changes)
             .wrapping_add(self.tokens.generation)
             .wrapping_add(self.pictures.arrivals())
             .wrapping_add(self.tooltip.generation())
@@ -448,6 +451,8 @@ impl NativePage {
             let stands_in = self.pictures.stands_in.take();
             *self = Self {
                 empty_secret_host,
+                background: self.background,
+                background_changes: self.background_changes,
                 scenes: self.scenes.restarted(),
                 ..Self::default()
             };
@@ -876,8 +881,8 @@ impl DesktopPages {
         fits
     }
 
-    pub(crate) fn child(&mut self, name: &str, handle: u64) -> bool {
-        self.asked.child(name, handle)
+    pub(crate) fn child(&mut self, name: &str, handle: u64, background: u32) -> bool {
+        self.asked.child(name, handle, background)
     }
 
     pub(crate) fn ready(&mut self, occurrence: u64) {
@@ -910,10 +915,10 @@ impl DesktopPages {
             page.last = None;
         }
         let asked = &self.asked;
-        let named = asked.children[..asked.used].iter().map(|c| (c.0.as_str(), c.1));
-        let empty = asked.empty[..asked.empty_used].iter().map(|slot| (slot.as_str(), 0));
-        for (name, child) in named.chain(empty) {
-            if !page.child(name, child) {
+        let named = asked.children[..asked.used].iter().map(|c| (c.0.as_str(), c.1, c.2.background));
+        let empty = asked.empty[..asked.empty_used].iter().map(|slot| (slot.as_str(), 0, 0));
+        for (name, child, background) in named.chain(empty) {
+            if !page.child(name, child, background) {
                 return Err(Error::Resource);
             }
         }
@@ -1077,7 +1082,7 @@ impl DesktopPage {
         self.used = 0;
         self.empty_used = 0;
     }
-    pub(crate) fn child(&mut self, name: &str, handle: u64) -> bool {
+    pub(crate) fn child(&mut self, name: &str, handle: u64, background: u32) -> bool {
         if name.is_empty()
             || name.len() > 4096
             || self.used + self.empty_used >= 64
@@ -1108,6 +1113,12 @@ impl DesktopPage {
         } else if self.children[self.used].0 != name || self.children[self.used].1 != handle {
             self.last = None;
             self.children[self.used] = (name.to_owned(), handle, NativePage::default());
+        }
+        let child = &mut self.children[self.used].2;
+        if child.background != background {
+            child.background = background;
+            child.background_changes = child.background_changes.wrapping_add(1);
+            self.last = None;
         }
         self.used += 1;
         true
@@ -1526,6 +1537,7 @@ fn borrow_children(
         let scene: PageScene<'_> = page.resources.scene(
             &snapshot,
             Prepared {
+                background: page.background,
                 hosted: &hosts,
                 grouped_media: page.exits.grouped(),
                 hosted_pictures: &page.slots,
