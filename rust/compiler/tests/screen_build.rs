@@ -199,6 +199,12 @@ fn folders_build_pages_with_aseprite_sheets_and_follow_their_changes() {
     let compiled = profile.compile_screen(&page, |_| Ok(())).unwrap();
     assert_eq!(compiled.inputs.len(), 2);
     assert_eq!(compiled.inputs[1].size, fs::metadata(&sheet).unwrap().len() as i64);
+    let bytes = fs::read(&sheet).unwrap();
+    fs::write(&sheet, [b"\xef\xbb\xbf".as_slice(), &bytes].concat()).unwrap();
+    let invalid = profile.build_folder(&source, &dir.join("out"), &dir.join("cache"), "test", |_| Ok(()));
+    assert_eq!(invalid.errors.len(), 1);
+    assert!(invalid.errors[0].contains("spritesheet aseprite"));
+    assert!(!dir.join("out/page.loomb").exists());
     fs::remove_dir_all(dir).unwrap();
 }
 

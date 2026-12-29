@@ -59,7 +59,7 @@ impl Profile {
         };
         let assets = |name: &str, importer: Option<&str>| {
             let (id, bytes) = resolve_file(root, name, importer, false)?;
-            inputs.borrow_mut().push(Input::from_bytes(id, Some(&bytes)));
+            inputs.borrow_mut().push(Input::binary(id, &bytes));
             Ok(bytes)
         };
         let options = Options {

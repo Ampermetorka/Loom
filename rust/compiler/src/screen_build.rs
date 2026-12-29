@@ -13,14 +13,20 @@ pub struct Input {
 
 impl Input {
     pub fn new(path: impl Into<String>, text: Option<&str>) -> Self {
-        Self::from_bytes(path, text.map(str::as_bytes))
-    }
-
-    pub(crate) fn from_bytes(path: impl Into<String>, bytes: Option<&[u8]>) -> Self {
         Self {
             path: path.into(),
-            size: bytes.map_or(-1, |bytes| bytes.len() as i64),
-            hash: bytes.map(digest).unwrap_or_default(),
+            size: text.map_or(-1, |text| text.len() as i64),
+            hash: text.map(digest).unwrap_or_default(),
+        }
+    }
+
+    const BINARY_PREFIX: &'static str = "binary:";
+
+    pub(crate) fn binary(path: String, bytes: &[u8]) -> Self {
+        Self {
+            path,
+            size: bytes.len() as i64,
+            hash: format!("{}{}", Self::BINARY_PREFIX, digest(bytes)),
         }
     }
 }

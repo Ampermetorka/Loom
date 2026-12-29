@@ -39,7 +39,9 @@ impl Input {
                 return None;
             }
             let mut file = BufReader::new(file);
-            let bom = file.fill_buf().ok()?.starts_with(&[0xef, 0xbb, 0xbf]);
+            let binary = self.hash.strip_prefix(Self::BINARY_PREFIX);
+            let expected = binary.unwrap_or(&self.hash);
+            let bom = binary.is_none() && file.fill_buf().ok()?.starts_with(&[0xef, 0xbb, 0xbf]);
             if bom {
                 file.consume(3);
             }
@@ -57,16 +59,18 @@ impl Input {
                     if tail != 0 {
                         return None;
                     }
-                    return Some(self.size >= 0 && count == self.size as u64 && format!("{hash:x}") == self.hash);
+                    return Some(self.size >= 0 && count == self.size as u64 && format!("{hash:x}") == expected);
                 }
                 count += n as u64;
                 if count > size {
                     return Some(false);
                 }
                 hash = digest_bytes(hash, &buffer[tail..tail + n]);
+                if binary.is_some() {
+                    continue;
+                }
                 let end = tail + n;
                 tail = match std::str::from_utf8(&buffer[..end]) {
-                    _ if self.size >= 0 => 0,
                     Ok(_) => 0,
                     Err(error) if error.error_len().is_none() => {
                         buffer.copy_within(error.valid_up_to()..end, 0);
