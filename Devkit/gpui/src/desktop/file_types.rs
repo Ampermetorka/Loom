@@ -93,6 +93,18 @@ fn set(pattern: &[char], mut at: usize, letter: char) -> Option<(bool, usize)> {
         if low == ']' && at > start {
             return Some((found != negated, at + 1));
         }
+        if low == '['
+            && pattern.get(at + 1) == Some(&':')
+            && let Some((name, end)) = class(pattern, at + 2)
+        {
+            match in_class(&name, letter) {
+                Some(has) => found |= has,
+                None if !found => return Some((false, at)),
+                None => {}
+            }
+            at = end;
+            continue;
+        }
         if low == '\\' {
             at += 1;
             low = *pattern.get(at)?;
@@ -108,6 +120,29 @@ fn set(pattern: &[char], mut at: usize, letter: char) -> Option<(bool, usize)> {
             }
         }
     }
+}
+
+fn class(pattern: &[char], at: usize) -> Option<(String, usize)> {
+    let end = at + pattern[at..].iter().take_while(|letter| matches!(letter, 'a'..='y')).count();
+    pattern[end..].starts_with(&[':', ']']).then(|| (pattern[at..end].iter().collect(), end + 2))
+}
+
+fn in_class(class: &str, letter: char) -> Option<bool> {
+    Some(match class {
+        "alnum" => letter.is_ascii_alphanumeric(),
+        "alpha" => letter.is_ascii_alphabetic(),
+        "blank" => matches!(letter, ' ' | '\t'),
+        "cntrl" => letter.is_ascii_control(),
+        "digit" => letter.is_ascii_digit(),
+        "graph" => letter.is_ascii_graphic(),
+        "lower" => letter.is_ascii_lowercase(),
+        "print" => matches!(letter, ' '..='~'),
+        "punct" => letter.is_ascii_punctuation(),
+        "space" => matches!(letter, ' ' | '\t'..='\r'),
+        "upper" => letter.is_ascii_uppercase(),
+        "xdigit" => letter.is_ascii_hexdigit(),
+        _ => return None,
+    })
 }
 
 #[derive(Default)]
@@ -254,6 +289,58 @@ mod tests {
             assert!(found(pattern, name), "{pattern} {name}");
         }
         for (pattern, name) in [("*.anim[1-9j]", "a.anim0"), ("?", ""), ("[^a]b", "ab"), ("a*b", "acbc"), ("\\*a", "xa")] {
+            assert!(!found(pattern, name), "{pattern} {name}");
+        }
+    }
+
+    #[test]
+    fn a_set_reads_named_classes_as_fnmatch_does() {
+        let found = |pattern: &str, name: &str| {
+            matches(&pattern.chars().collect::<Vec<_>>(), &name.chars().collect::<Vec<_>>())
+        };
+        for (class, inside, outside) in [
+            ("alnum", "a7", "_"),
+            ("alpha", "aZ", "7"),
+            ("blank", " \t", "\n"),
+            ("cntrl", "\u{1}\u{7f}", "a"),
+            ("digit", "09", "a"),
+            ("graph", "a~", " "),
+            ("lower", "az", "A"),
+            ("print", " ~", "\t"),
+            ("punct", "._", "a"),
+            ("space", " \t\n\u{b}\r", "a"),
+            ("upper", "AZ", "a"),
+            ("xdigit", "9fF", "g"),
+        ] {
+            let (one, not_one) = (format!("[[:{class}:]]"), format!("[![:{class}:]]"));
+            for letter in inside.chars().map(String::from) {
+                assert!(found(&one, &letter) && !found(&not_one, &letter), "{class} {letter:?}");
+            }
+            for letter in outside.chars().map(String::from) {
+                assert!(!found(&one, &letter) && found(&not_one, &letter), "{class} {letter:?}");
+            }
+        }
+        for (pattern, name) in [
+            ("*.[[:digit:][:upper:]_]", "a.7"),
+            ("*.[[:digit:][:upper:]_]", "a.Q"),
+            ("*.[[:digit:][:upper:]_]", "a._"),
+            ("[^[:space:]-]x", "ax"),
+            ("[a[:foo:]]", "a"),
+            ("[[:zeta:]]", "z]"),
+            ("[:alpha:]", "h"),
+            ("[[:alpha]", "a"),
+        ] {
+            assert!(found(pattern, name), "{pattern} {name}");
+        }
+        for (pattern, name) in [
+            ("*.[[:digit:][:upper:]_]", "a.q"),
+            ("[^[:space:]-]x", "-x"),
+            ("[[:foo:]]", "f"),
+            ("[![:foo:]]", "f"),
+            ("[[:foo:]a]", "a"),
+            ("[[:Alpha:]]", "a"),
+            ("[:alpha:]", "b"),
+        ] {
             assert!(!found(pattern, name), "{pattern} {name}");
         }
     }

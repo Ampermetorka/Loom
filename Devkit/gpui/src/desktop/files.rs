@@ -1,6 +1,6 @@
 use super::{
     file_types::FileTypes,
-    icon_theme::{IconTheme, icon_folders},
+    icon_theme::{Icon, IconTheme, icon_folders},
 };
 use png::{BitDepth, ColorType, Decoder, Limits, Transformations};
 use resvg::{
@@ -125,9 +125,17 @@ fn name(value: &Value) -> Option<String> {
     }
 }
 
-#[ffi_export]
-pub fn loom_file_picture(path: char_p::Ref<'_>, pixels: u32) -> LoomFilePicture {
-    let picture = picture(Path::new(path.to_str()), pixels);
+fn first_picture(icons: &[Icon], pixels: u32) -> Option<Picture> {
+    let size = i64::from(pixels);
+    let mut icons: Vec<&Icon> = icons.iter().collect();
+    icons.sort_by_key(|icon| (icon.low - size).max(size - icon.high).max(0));
+    icons.into_iter().find_map(|icon| {
+        let side = if icon.path.ends_with(".svg") { pixels } else { SIDE_LIMIT };
+        picture(Path::new(&icon.path), side)
+    })
+}
+
+fn kept(picture: Option<Picture>) -> LoomFilePicture {
     OPENED.with_borrow_mut(|opened| {
         opened.clear();
         picture.map_or_else(LoomFilePicture::default, |picture| {
@@ -137,6 +145,11 @@ pub fn loom_file_picture(path: char_p::Ref<'_>, pixels: u32) -> LoomFilePicture 
             LoomFilePicture { width: picture.width, height: picture.height, uri: picture.uri.len() as u32, modified: picture.modified.len() as u32 }
         })
     })
+}
+
+#[ffi_export]
+pub fn loom_file_picture(path: char_p::Ref<'_>, pixels: u32) -> LoomFilePicture {
+    kept(picture(Path::new(path.to_str()), pixels))
 }
 
 #[ffi_export]
@@ -171,21 +184,21 @@ pub fn loom_file_type(file_name: char_p::Ref<'_>, data_folders: char_p::Ref<'_>)
 }
 
 #[ffi_export]
-pub fn loom_file_icons(icon_name: char_p::Ref<'_>, data_folders: char_p::Ref<'_>, home: char_p::Ref<'_>) -> usize {
+pub fn loom_file_icon(icon_name: char_p::Ref<'_>, pixels: u32, data_folders: char_p::Ref<'_>, home: char_p::Ref<'_>) -> LoomFilePicture {
     static THEME: OnceLock<IconTheme> = OnceLock::new();
     let theme = THEME.get_or_init(|| {
         let folders = icon_folders(data_folders.to_str().split('\n'), home.to_str());
         IconTheme::new(icon_theme().as_deref(), &folders)
     });
-    let icons = theme.icons(icon_name.to_str());
-    opened(icons.iter().flat_map(|icon| format!("{}\0{}\0{}\0", icon.path, icon.low, icon.high).into_bytes()).collect())
+    kept(first_picture(&theme.icons(icon_name.to_str()), pixels))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::desktop::test_folder::TestFolder;
     use png::Encoder;
-    use std::io::Cursor;
+    use std::{fs, io::Cursor};
 
     fn encoded(color: ColorType, width: u32, data: &[u8]) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -223,6 +236,23 @@ mod tests {
     fn opaque_and_gray_pictures_become_rgba() {
         assert_eq!(png(Cursor::new(encoded(ColorType::Rgb, 1, &[1, 2, 3])), 8).unwrap().pixels, [1, 2, 3, 255]);
         assert_eq!(png(Cursor::new(encoded(ColorType::Grayscale, 1, &[7])), 8).unwrap().pixels, [7, 7, 7, 255]);
+    }
+
+    #[test]
+    fn a_themed_icon_is_the_nearest_size_that_loads() {
+        let root = TestFolder::new();
+        root.write("broken.png", "not a picture");
+        root.write("drawn.svg", r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#);
+        fs::write(root.path("dot.png"), encoded(ColorType::Rgb, 1, &[1, 2, 3])).unwrap();
+        let icon = |name: &str, low, high| Icon { path: root.path(name), low, high };
+        let width = |icons: &[Icon], pixels| first_picture(icons, pixels).map(|picture| picture.width);
+        let icons = [icon("dot.png", 64, 64), icon("broken.png", 32, 32), icon("missing.png", 32, 32), icon("drawn.svg", 16, 24)];
+        assert_eq!(width(&icons, 32), Some(32));
+        assert_eq!(width(&icons, 48), Some(1));
+        assert_eq!(width(&icons[..3], 16), Some(1));
+        assert_eq!(width(&icons[1..3], 32), None);
+        assert_eq!(width(&[icon("drawn.svg", 1, 512), icon("dot.png", 1, 512)], 48), Some(48));
+        assert_eq!(width(&[icon("dot.png", 1, 512), icon("drawn.svg", 1, 512)], 48), Some(1));
     }
 
     #[test]

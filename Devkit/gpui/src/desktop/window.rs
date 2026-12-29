@@ -395,12 +395,6 @@ pub fn loom_host_page_begin_at(time: f64) { RUST_PAGE.with_borrow_mut(|page| pag
 
 #[cfg(feature = "desktop")]
 #[ffi_export]
-pub fn loom_host_page_ready(occurrence: u64) {
-    RUST_PAGE.with_borrow_mut(|page| page.ready(occurrence))
-}
-
-#[cfg(feature = "desktop")]
-#[ffi_export]
 pub fn loom_host_page_child_ready(owner: u64, occurrence: u64) {
     RUST_PAGE.with_borrow_mut(|page| page.child_ready(owner, occurrence))
 }

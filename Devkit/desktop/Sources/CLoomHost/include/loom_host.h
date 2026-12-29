@@ -626,7 +626,6 @@ void loom_host_page_begin_at(double time);
 void loom_host_page_part(uint32_t part, uint32_t holds);
 bool loom_host_page_public_picture(uint64_t handle, float width, float height, float scale, float x, float y);
 bool loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background);
-void loom_host_page_ready(uint64_t occurrence);
 void loom_host_page_child_ready(uint64_t owner, uint64_t occurrence);
 size_t loom_host_word_specks(double time, double x, double y, double w, double h, double births, uint64_t stream, double from, double until, LoomSeconds output);
 static inline size_t loom_word_specks(double time, double x, double y, double w, double h, double births, uint64_t stream, double from, double until, double *_Nonnull output, size_t length) {
@@ -1156,7 +1155,7 @@ static inline bool loom_file_picture_copy(uint8_t *_Nonnull data, size_t length)
     return length > 0 && loom_file_picture_read((LoomFileBuffer){data, length});
 }
 size_t loom_file_type(const char *_Nonnull file_name, const char *_Nonnull data_folders);
-size_t loom_file_icons(const char *_Nonnull icon_name, const char *_Nonnull data_folders, const char *_Nonnull home);
+LoomFilePicture loom_file_icon(const char *_Nonnull icon_name, uint32_t pixels, const char *_Nonnull data_folders, const char *_Nonnull home);
 size_t loom_device_model(void);
 bool loom_thumbnails_connect(void (*_Nonnull finished)(uint32_t id));
 bool loom_thumbnails_queue(uint32_t id, const char *_Nonnull uri, const char *_Nonnull type, const char *_Nonnull flavor);
