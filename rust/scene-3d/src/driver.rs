@@ -318,6 +318,12 @@ impl Driver {
         }
         let deforming = self.deformables.paint(&snapshot, &mut self.picture, self.trust, step);
         let sprites_active = self.picture.animating_sprites(&snapshot);
+        self.picture.scene.view.light.contacts.clear();
+        if c.contacts {
+            let rigs = self.resources.iter().filter(|(_, r)| !r.joints.is_empty());
+            let rigs = rigs.filter_map(|(&id, r)| Some((id, r.clip_bounds?)));
+            self.picture.touch_ground(&snapshot, rigs, camera.target);
+        }
         let picture = &mut self.picture.scene;
         let view = &mut picture.view;
         view.eye = camera.position;

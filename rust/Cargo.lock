@@ -149,7 +149,10 @@ dependencies = [
 name = "loom-model-poses"
 version = "0.1.0"
 dependencies = [
+ "loom-compiler",
  "loom-model-payload",
+ "loom-raster-3d",
+ "loom-runtime",
  "loom-scene-3d",
  "loom-terrain-particles",
 ]

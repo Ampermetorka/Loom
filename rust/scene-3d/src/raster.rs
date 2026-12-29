@@ -137,6 +137,25 @@ impl Picture {
             }
         }
     }
+    pub(crate) fn touch_ground(
+        &mut self,
+        snapshot: &Snapshot<'_>,
+        rigs: impl Iterator<Item = (u32, super::Bounds)>,
+        target: super::V,
+    ) {
+        let users = rigs.filter_map(|(id, bounds)| Some((self.users.get(&Resource::Model(id))?, bounds)));
+        let mut standing: Vec<_> =
+            users.flat_map(|(slots, bounds)| slots.iter().map(move |&slot| (slot, bounds))).collect();
+        standing.sort_unstable_by_key(|&(slot, _)| self.rank(slot));
+        for (slot, bounds) in standing {
+            let Some((id, placed)) = snapshot.at(slot).filter(|(_, p)| p.shown) else { continue };
+            let look = snapshot.key(id).and_then(|key| self.looks.get(&key));
+            if look.is_none_or(|look| look.casts) {
+                let bounds = bounds.placed(placed.instance);
+                self.scene.view.light.consider_contact(bounds.lo, bounds.hi, target);
+            }
+        }
+    }
     pub fn animating_sprites(&self, snapshot: &Snapshot<'_>) -> bool {
         snapshot
             .emitters()

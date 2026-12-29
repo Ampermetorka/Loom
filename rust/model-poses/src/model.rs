@@ -281,6 +281,7 @@ impl ModelBuilder for Model<'static> {
         };
         let mut resource = ModelResource::prepare(asset, trust).map_err(AssetError::Raster)?;
         let unique = Arc::get_mut(&mut resource).ok_or(AssetError::Missing)?;
+        unique.clip_bounds = Some(bounds);
         unique.animation = Some(Arc::new(rig));
         Ok(resource)
     }
