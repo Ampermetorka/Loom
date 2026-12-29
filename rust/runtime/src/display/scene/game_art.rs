@@ -99,13 +99,15 @@ fn layer(f: &Fields<'_>) -> Option<TileLayer> {
 pub(crate) struct GameQueries {
     world: Option<(super::InstanceId, [f64; 2])>,
     maps: Vec<Arc<Mutex<Tiles>>>,
-    paths: Arc<Mutex<loom_scene_2d::Paths>>,
+    paths: Option<Arc<Mutex<loom_scene_2d::Paths>>>,
+    pub(super) clips: super::sprite::Plays,
     heroes: Vec<(u32, loom_scene_2d::ControllerRecord)>,
     simulations: std::sync::Weak<std::sync::Mutex<super::physics::Simulations>>,
 }
 
 impl GameQueries {
     pub(super) fn clear(&mut self) {
+        self.clips.begin();
         self.world = None;
         self.heroes.clear();
         self.maps.clear();
@@ -136,6 +138,7 @@ impl GameQueries {
         let origin = [frame.x - x + offset[0], frame.y - y + offset[1]];
         let options = Options { origin, scale: art.scale, ..Default::default() };
         if world == id && let Some(tiles) = pictures.tiles(map, art, options, turn) {
+            self.paths.get_or_insert_with(Default::default);
             self.maps.push(tiles);
         }
     }
@@ -200,7 +203,9 @@ impl GameQueries {
         if let Some(sims) = self.simulations.upgrade()
             && let Ok(mut sims) = sims.lock()
         {
-            if name == "p2d.setTile" {
+            if name == "p2d.play" {
+                sims.changed |= self.clips.play(args, values);
+            } else if name == "p2d.setTile" {
                 let [x, y, gid, extra @ ..] = args else { return };
                 let (Some(x), Some(y), Some(gid)) = (values.double(*x), values.double(*y), values.integer(*gid).and_then(|n| u32::try_from(n).ok())) else { return };
                 let layer = match extra {

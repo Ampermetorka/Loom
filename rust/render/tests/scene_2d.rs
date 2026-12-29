@@ -338,3 +338,145 @@ Physics(bounds: false, camera: .follow("hero", smoothing: 0)) {{
         assert!((1..=48).contains(&count), "frame {k} kept {count} pictures");
     }
 }
+
+#[test]
+fn playing_and_restarting_a_clip_drives_the_page_sprite() {
+    let bytes = compile(
+        r##"
+import p2d
+pixels art(palette: ["r": "#ff0000","b": "#0000ff"], size: [2,1], data: "rb")
+spritesheet hero(image: "art", frame: 1, clips: [
+    "idle": ["frames": [0], "fps": 0],
+    "run": ["frames": [1, 0], "fps": 10, "events": ["0": "start"]]
+])
+state starts = 0
+on spriteEvent(name, id, clip) { if name == "start" && id == "hero" && clip == "run" { starts += 1 } }
+on play(restart) { p2d.play("hero", "run", restart) }
+Physics(bounds: false) {
+    Sprite("hero", clip: "idle").id("hero")
+}.frame(width: 12, height: 12)
+"##,
+    );
+    let mut s = surface(12., 12.);
+    s.app_active = true;
+    s.renders_frames = true;
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let red = [0, 0, 255, 255];
+    let blue = [255, 0, 0, 255];
+    for (now, play, color, starts) in [
+        (0., None, red, 0),
+        (0.02, Some(false), blue, 1),
+        (0.14, None, red, 1),
+        (0.15, Some(false), red, 1),
+        (0.16, Some(true), blue, 2),
+    ] {
+        s.now = now;
+        if let Some(restart) = play {
+            page.step(
+                &[Event::Handler("play", &[Input::Bool(restart)])],
+                &[],
+                s,
+                &mut Host,
+            )
+            .unwrap();
+        }
+        s.now += 1. / 240.;
+        let reply = page.step(&[], &[], s, &mut Host).unwrap();
+        let scene = reply.display.drawing().unwrap();
+        assert_eq!(&scene.pixels[0].bgra[..4], color, "at {now}");
+        assert_eq!(
+            reply.session.values().integer(reply.session.state()[0]),
+            Some(starts),
+            "at {now}"
+        );
+    }
+}
+
+#[test]
+fn enlarged_chunks_keep_pixel_boundaries_and_do_not_animate() {
+    let bytes = compile(
+        r##"
+import p2d
+pixels tiles(palette: ["r": "#ff0000", "b": "#0000ff"], size: [2, 2], data: "rb br")
+tilemap board(tileset: "tiles", tile: 2, legend: ["#": 0], data: "#")
+Physics(paused: true, bounds: false) {
+    Tilemap("board", scale: 4)
+}.frame(width: 100, height: 100)
+"##,
+    );
+    let mut s = surface(100., 100.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    for t in [0., 0.5, 1.] {
+        s.now = t;
+        let reply = page.step(&[], &[], s, &mut Host).unwrap();
+        assert!(!reply.moves_on);
+        let scene = reply.display.drawing().unwrap();
+        assert!(scene.next_wake().is_none());
+        assert_eq!(scene.game_picture_stats(), (1, 1, false));
+        let p = &scene.pixels[0];
+        assert!(p.width >= 8 && p.height >= 8);
+        for y in 0..8 {
+            for x in 0..8 {
+                let start = 4 * (y * p.width as usize + x);
+                let expected = if (x < 4) == (y < 4) {
+                    [0, 0, 255, 255]
+                } else {
+                    [255, 0, 0, 255]
+                };
+                assert_eq!(&p.bgra[start..start + 4], expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn tile_turns_and_layer_opacity_reach_the_page_in_order() {
+    let gids: Vec<_> = (0..8u32)
+        .map(|i| 1 | i.reverse_bits() & 0xe0000000)
+        .collect();
+    let bytes = compile(&format!(
+        r##"
+import p2d
+pixels four(palette: ["r": "#ff0000", "g": "#00ff00", "b": "#0000ff", "w": "#ffffff"], size: [4, 2], data: "rgw. bw..")
+tilemap board(tiled: """
+{{"width":8,"height":1,"tilewidth":2,"tileheight":2,"orientation":"orthogonal",
+"tilesets":[{{"firstgid":1,"image":"four","imagewidth":4,"imageheight":2,"tilewidth":2,"tileheight":2,"columns":2,"tilecount":2}}],
+"layers":[{{"type":"tilelayer","name":"ground","width":8,"height":1,"data":{gids:?}}},{{"type":"tilelayer","name":"over","opacity":0.5,"width":8,"height":1,"data":[2,2,2,2,2,2,2,2]}}]}}
+""")
+Physics(bounds: false) {{ Tilemap("board").id("map") }}.frame(width: 100, height: 100)
+"##
+    ));
+    let s = surface(100., 100.);
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let reply = page.snapshot().unwrap();
+    let picture = &reply.display.drawing().unwrap().pixels[0];
+    assert_eq!([picture.width, picture.height], [32, 32]);
+    let texel = |x: usize, y: usize| {
+        let i = (y * 32 + x) * 4;
+        &picture.bgra[i..i + 4]
+    };
+    let r = [0, 0, 255, 255];
+    let g = [0, 255, 0, 255];
+    let b = [255, 0, 0, 255];
+    let w = [255; 4];
+    for (i, [tl, tr, bl, br]) in [
+        [r, g, b, w],
+        [g, r, w, b],
+        [b, w, r, g],
+        [w, b, g, r],
+        [r, b, g, w],
+        [b, r, w, g],
+        [g, w, r, b],
+        [w, g, b, r],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(texel(i * 2, 0), tl.map(|v| v.max(128)));
+        assert_eq!(texel(i * 2 + 1, 0), tr);
+        assert_eq!(texel(i * 2, 1), bl);
+        assert_eq!(texel(i * 2 + 1, 1), br);
+    }
+    assert_eq!(texel(16, 0), [0; 4]);
+    assert_eq!(texel(0, 2), [0; 4]);
+}

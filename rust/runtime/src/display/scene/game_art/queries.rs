@@ -34,7 +34,7 @@ pub(super) fn tiles(f: &Fields<'_>) -> Option<BTreeMap<u32, TileInfo>> {
     let values = f.values;
     let rows = f.list("tiles").ok()?.unwrap_or_default();
     let mut result = BTreeMap::new();
-    for &row in rows.iter().take(65536) {
+    for &row in rows.iter().take(65_536) {
         let Some(&[id, kind, Value::String(trigger), raw]) = list(values, row) else {
             continue;
         };
@@ -54,7 +54,7 @@ pub(super) fn tiles(f: &Fields<'_>) -> Option<BTreeMap<u32, TileInfo>> {
             _ => Collision::None,
         };
         let trigger = values.string(trigger).ok()?;
-        let trigger = (!trigger.is_empty()).then(|| trigger.to_owned());
+        let trigger = (!trigger.is_empty()).then(|| trigger.chars().take(256).collect());
         let shapes = list(values, raw)?
             .iter()
             .take(8)
@@ -81,6 +81,9 @@ pub(super) fn objects(f: &Fields<'_>) -> Option<Vec<MapObject>> {
         .iter()
         .take(loom_game::MAX_OBJECTS)
     {
+        if !matches!(item, Value::Record(_)) {
+            continue;
+        }
         let object = record(f, item);
         let mut properties = BTreeMap::new();
         if let Some(Value::Record(id)) = object.find("props").ok()? {
@@ -89,7 +92,7 @@ pub(super) fn objects(f: &Fields<'_>) -> Option<Vec<MapObject>> {
                 if let Value::String(text) = value {
                     properties.insert(
                         f.values.string(key).ok()?.chars().take(256).collect(),
-                        f.values.string(text).ok()?.to_owned(),
+                        f.values.string(text).ok()?.chars().take(256).collect(),
                     );
                 }
             }
@@ -99,17 +102,24 @@ pub(super) fn objects(f: &Fields<'_>) -> Option<Vec<MapObject>> {
                 .input(name)
                 .ok()?
                 .double()
-                .map(|n| n as f32)
                 .filter(|n| n.is_finite())
+                .map(|n| n.clamp(-1e7, 1e7) as f32)
+        };
+        let text = |name| {
+            object
+                .input(name)
+                .ok()?
+                .text()
+                .map(|v| v.chars().take(256).collect())
         };
         objects.push(MapObject {
-            id: integer(&object, "id")?,
-            name: object.input("name").ok()?.text()?.to_owned(),
-            kind: object.input("type").ok()?.text()?.to_owned(),
-            x: number("x")?,
-            y: number("y")?,
-            width: number("w")?,
-            height: number("h")?,
+            id: integer(&object, "id").unwrap_or_default(),
+            name: text("name").unwrap_or_default(),
+            kind: text("type").unwrap_or_default(),
+            x: number("x").unwrap_or_default(),
+            y: number("y").unwrap_or_default(),
+            width: number("w").unwrap_or_default(),
+            height: number("h").unwrap_or_default(),
             properties,
         });
     }
@@ -202,6 +212,8 @@ impl GameQueries {
         };
         let mut paths = self
             .paths
+            .as_ref()
+            .ok_or(crate::values::Error::PageFault)?
             .lock()
             .map_err(|_| crate::values::Error::PageFault)?;
         let Some(path) = paths.in_map(&mut tiles, [x, y], [u, v], diagonal, budget) else {
