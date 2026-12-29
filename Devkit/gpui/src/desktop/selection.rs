@@ -61,7 +61,7 @@ fn request_property(target: Atom, property: Atom, multiple: Atom) -> Option<Atom
 }
 
 fn atom_pairs(list: &GetPropertyReply, pair: Atom) -> Option<Vec<u32>> {
-    if list.type_ != pair || list.format != 32 || !list.value_len.is_multiple_of(2) || !list.value.len().is_multiple_of(8) {
+    if list.bytes_after != 0 || list.type_ != pair || list.format != 32 || !list.value_len.is_multiple_of(2) || !list.value.len().is_multiple_of(8) {
         return None;
     }
     let pairs: Vec<u32> = list.value32()?.collect();
@@ -200,6 +200,13 @@ mod tests {
             value: vec![0; 6],
         };
         assert_eq!(atom_pairs(&partial, PAIR), None);
+    }
+
+    #[test]
+    fn atom_pairs_rejects_a_truncated_property_even_at_a_pair_boundary() {
+        let mut list = reply(PAIR, 32, 2, &[TARGET, PROPERTY]);
+        list.bytes_after = 8;
+        assert_eq!(atom_pairs(&list, PAIR), None);
     }
 
     #[test]
