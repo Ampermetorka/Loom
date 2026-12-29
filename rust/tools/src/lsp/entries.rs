@@ -1,6 +1,6 @@
 use super::units::{Tokens, Units, is_blank, produced, trim};
-use crate::{Value, protocol::Fields};
-use loom_compiler::Trust;
+use crate::{Value, language::Fields};
+use crate::Trust;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -475,7 +475,7 @@ pub fn prelude(source: &str, host: &str, docs: &str) -> Vec<Entry> {
 
 fn table(markdown: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();
-    for line in crate::docs::lines(markdown).filter(|l| l.starts_with("| `")) {
+    for line in crate::documentation::lines(markdown).filter(|l| l.starts_with("| `")) {
         let cells = cells(line);
         if cells.len() < 3 {
             continue;

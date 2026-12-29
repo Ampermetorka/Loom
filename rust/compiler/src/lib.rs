@@ -10,6 +10,7 @@ pub mod documentation;
 mod expr;
 pub mod host;
 pub mod json;
+pub mod language;
 mod limits;
 mod number;
 mod ops;

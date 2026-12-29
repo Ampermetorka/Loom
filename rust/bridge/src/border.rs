@@ -343,6 +343,8 @@ crate::border! {
     answer loom_page_fill = crate::page::fill;
     answer loom_compiler_highlight = crate::compiler::highlight;
     answer loom_compiler_format = crate::compiler::format;
+    answer loom_compiler_symbols = crate::compiler::symbols::scan;
+    answer loom_symbol_query = crate::compiler::symbols::query;
     answer loom_doc_index = crate::compiler::documentation::index;
     answer loom_doc_query = crate::compiler::documentation::query;
     answer loom_shader_source = crate::shader::metal_source;

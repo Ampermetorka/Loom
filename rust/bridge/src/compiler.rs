@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub(crate) mod documentation;
+pub(crate) mod symbols;
 
 use crate::{LoomBridgeAnswer, bytes};
 use loom_compiler::{Record, Value, json, service};
