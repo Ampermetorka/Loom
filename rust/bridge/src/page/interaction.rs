@@ -378,12 +378,9 @@ pub(super) fn select_to(live: &mut super::LivePage, point: Point, surface: Surfa
 fn follow_press(live: &mut super::LivePage, event: &Control<'_>, surface: Surface, modifiers: u32) -> Option<Vec<u8>> {
     match *event {
         Control::ClickPress { point, .. } => {
-            if let Some(identity) = live.page.search_clear_press(point, surface.grid.factor).ok()? {
-                live.pressed_search = Some(identity);
-                return None;
-            }
+            live.pressed_search = live.page.search_clear_press(point, surface.grid.factor).ok().flatten();
         }
-        Control::MovePress { point, .. } => {
+        Control::MovePress { point, .. } if live.pressed_search.is_none() => {
             if !live.page.typing().is_some_and(|field| field.lift_text(point)) {
                 select_to(live, point, surface);
             }
@@ -396,6 +393,7 @@ fn follow_press(live: &mut super::LivePage, event: &Control<'_>, surface: Surfac
                 if live.page.focused_identity() != Some(identity) {
                     let place = live.page.search_field_place(identity).ok()??;
                     type_into(live, Typed::Focus(Some(place), None), surface)?;
+                    if live.page.focused_identity() != Some(identity) { return None; }
                 }
                 let end = live.page.field_edit()?.length();
                 return type_into(live, Typed::Replace { range: [0, end], text: "", marked: None }, surface);
@@ -1618,6 +1616,33 @@ mod tests {
                 let press = Press { point: Point { x: 12., y: 8. }, clicks, extends };
                 assert!(matches!(typed(Input::List(&input)), Some(Typed::Focus(Some(2), Some(found))) if found == press));
             }
+        }
+    }
+
+    #[test]
+    fn search_clear_respects_the_control_under_the_pointer() {
+        use Input::{Bool, Int, List, Null};
+        for (cover, expected) in [
+            ("", ""),
+            (r##"Rect().fill("#808080").frame(width: 200, height: 30).onTap { emit("tap") }.aboveNatives()"##, "cat"),
+            (r##"Rect().fill("#808080").frame(width: 200, height: 30).onTap { emit("tap") }.aboveNatives().hitThrough(true)"##, ""),
+            (r##"Rect().fill("#808080").frame(width: 200, height: 30).onTap { emit("tap") }"##, ""),
+        ] {
+            let id = open(&format!(r#"
+                state query = "cat"
+                ZStack {{
+                    SearchField("Search", text: $query).frame(width: 200, height: 30)
+                    {cover}
+                }}"#));
+            let surface = [Int(200), Int(100), Int(0), Int(1), Int(1), Int(8), Null, Int(1)];
+            let (x, y) = (Int(183), Int(50));
+            for event in [&[Int(0), x, y, Int(1)][..], &[Int(1), x, y, Null, Bool(false)]] {
+                hosted_input(id, &surface, 183., 50., &[List(event)]).unwrap();
+            }
+            crate::with_page_snapshot(id, |s| {
+                assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), expected, "{cover}");
+            }).unwrap();
+            assert!(crate::free(id));
         }
     }
 

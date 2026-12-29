@@ -2452,13 +2452,22 @@ impl<'doc> Page<'doc> {
         Ok(Some((instance, search, layout, local)))
     }
 
+    fn search_control_at(&mut self, point: Point) -> Result<Option<InstanceId>> {
+        self.after_slide(None, |_, scene, session| {
+            let at = scene.control_under(point)? as usize;
+            let node = session.instances().get(at)?;
+            (node.kind == Kind::SearchField as u8 && !scene.targets[at].control.disabled).then_some(node.identity)
+        })
+    }
+
     pub fn search_clear_press(&mut self, point: Point, scale: f64) -> Result<Option<InstanceId>> {
-        let Some(identity) = self.field_at(Kind::SearchField as u8, point)?.map(InstanceId) else { return Ok(None) };
+        let Some(identity) = self.search_control_at(point)? else { return Ok(None) };
         let Some((_, search, layout, local)) = self.search_at(identity, point)? else { return Ok(None) };
         Ok(search.presses_clear(local, layout, scale).then_some(identity))
     }
 
     pub fn search_clear_release(&mut self, identity: InstanceId, point: Point, scale: f64) -> Result<Option<(u32, bool)>> {
+        if self.search_control_at(point)? != Some(identity) { return Ok(None); }
         let Some((instance, search, layout, local)) = self.search_at(identity, point)? else { return Ok(None) };
         let release = search.release(local, true, true, layout, scale);
         Ok(matches!(release, crate::controls::search::Release::Cancel).then_some((instance, search.cancellation() == crate::controls::search::Cancellation::Clear)))
