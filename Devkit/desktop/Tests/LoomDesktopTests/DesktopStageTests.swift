@@ -91,13 +91,29 @@ final class DesktopStageTests: LayerWindowTestCase {
         return (window, view, try DesktopStage(window, title: title))
     }
 
-    private func slotted(_ source: String) throws -> (stage: DesktopStage, view: LoomView, slot: LoomViewSlot) {
+    private func slotted(_ source: String, layers: LoomHostedLayerFactory? = nil) throws -> (stage: DesktopStage, view: LoomView, slot: LoomViewSlot) {
         let window = LoomViewWindow(size: CGSize(width: 100, height: 100)), slot = LoomViewSlot(LoomHostView(frame: .zero))
         prepareDesktopText()
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
-        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: window.root.bounds, media: { _, _ in slot }, trust: .app)
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: window.root.bounds, media: { _, _ in layers == nil ? slot : nil }, layers: layers, trust: .app)
         window.root.addSubview(view)
         return (try DesktopStage(window, title: "Slot"), view, slot)
+    }
+
+    func testSettledMediaLayerInARustPageRequestsNoFurtherFrame() throws {
+        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
+        let host = TestRenderWindow(), layer = SimpleLayer()
+        layer.backgroundColor = .white
+        try host.perform {
+            let (stage, view, _) = try slotted("Media(\"film\").frame(width: 40, height: 40)") { _ in LoomHostedArtwork(layer) }
+            drawFrames(of: stage)
+            let page = try XCTUnwrap(view.surface as? Screen), slot = try XCTUnwrap(page.inLayers.values.first)
+            XCTAssertTrue(page.drawsRustPage)
+            host.redraws = 0
+            stage.draw(in: view.bounds.size, at: 1)
+            XCTAssertTrue(page.inLayers.values.first === slot)
+            XCTAssertEqual(host.redraws, 0)
+        }
     }
 
     func testADelayedActionOfAPageThatLeftDoesNotRunWhenThePageIsBack() throws {
