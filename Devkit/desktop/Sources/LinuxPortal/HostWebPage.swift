@@ -77,6 +77,7 @@ public final class HostWebPage: LinuxWebPage {
     private var offering = false
     private var ending = false
     private var ended = false
+    private var awaitingNavigationStart = false
     private var loadAttempt: UInt64 = 0
     private let pasteText: () -> String
     private let releaseFocus: (UInt32) -> Void
@@ -148,7 +149,11 @@ public final class HostWebPage: LinuxWebPage {
         case "message" where keys.hears(values["body"] as? String ?? ""): break
         case "crashed": end()
         default:
-            if event == "started" { ended = false }
+            if event == "started" {
+                ended = false
+                awaitingNavigationStart = false
+            }
+            if awaitingNavigationStart, event == "progress" { return }
             if event == "history" { change(history: values) }
             if pane == nil || pane?.page === self {
                 self.event(event, values).map { client?.receive($0) }
@@ -309,6 +314,7 @@ public final class HostWebPage: LinuxWebPage {
     public func load(_ url: URL, prefersCache: Bool) { load(PlatformWebRequest(url, prefersCache: prefersCache)) }
 
     private func prepareNavigation() {
+        awaitingNavigationStart = true
         if field != nil || !composed.isEmpty {
             field = nil
             compose("")

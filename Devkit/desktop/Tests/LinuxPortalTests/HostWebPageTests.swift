@@ -43,6 +43,7 @@ final class HostWebPageTests: XCTestCase {
         var onCrashed: () -> Void = {}
         var crashCount = 0
         var stages: [LinuxWebStage] = []
+        var progress: [Double] = []
 
         func receive(_ event: LinuxWebEvent) {
             switch event {
@@ -51,6 +52,8 @@ final class HostWebPageTests: XCTestCase {
                 onCrashed()
             case let .load(stage):
                 stages.append(stage)
+            case let .progress(value):
+                progress.append(value)
             default:
                 break
             }
@@ -589,5 +592,22 @@ final class HostWebPageTests: XCTestCase {
         XCTAssertEqual(answers.compactMap { $0["value"] as? Bool }, [false])
         XCTAssertTrue(client.stages.isEmpty)
         XCTAssertEqual(newClient.stages, [.finished])
+    }
+
+    func testProgressFromPreviousDocumentIsIgnoredUntilNavigationStarts() throws {
+        try startCommandLogger()
+        let client = Client()
+        let page = HostWebPage([:], pane: nil, client: client)
+        defer { page.close() }
+
+        page.receive("started", [:])
+        page.receive("progress", ["value": 0.4])
+        page.reload()
+        page.receive("progress", ["value": 0.9])
+        XCTAssertEqual(client.progress, [0.4])
+
+        page.receive("started", [:])
+        page.receive("progress", ["value": 0.2])
+        XCTAssertEqual(client.progress, [0.4, 0.2])
     }
 }
