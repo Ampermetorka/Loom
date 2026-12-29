@@ -3269,6 +3269,21 @@ extern "C" fn loom_pixels_finish(id: u64) -> TileImage {
     guard(TileImage::failed(), || tile_pixels::finish(id).unwrap_or_else(TileImage::failed))
 }
 
+use crate::physics_2d::movement::{self as motion_2d, Motion as Motion2D, Plan as MotionPlan};
+numbers!(Motion2D);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_drive_plan(world: u64, old: Motion2D, request: MotionPlan) -> Motion2D {
+    guard(old, || motion_2d::plan(world, old, request).unwrap_or(old))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_drive_step(world: u64, entries: *mut Motion2D, count: usize, scale: f32, step: f32, gliding: bool) -> bool {
+    guard(false, || {
+        lend_written(entries, count, |v| motion_2d::advance(world, v?, scale, step, gliding)).unwrap_or_default()
+    })
+}
+
 use crate::physics_2d::links::{self as links_2d, Attachment as LinkAttachment, Installed as LinkInstalled};
 
 #[unsafe(no_mangle)]

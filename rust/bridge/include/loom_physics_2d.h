@@ -105,6 +105,22 @@ typedef struct {
     bool follows, coupled;
 } LoomLinkInstalled;
 
+typedef struct {
+    int32_t body;
+    uint32_t steps;
+    float x, y, speed, acceleration, facing;
+    uint8_t horizontal, active, gliding, arrived;
+} LoomDrive;
+
+typedef struct {
+    int32_t body;
+    float scale, hz, x, y, speed, acceleration;
+    bool horizontal, glide, automatic;
+} LoomDrivePlan;
+
+LoomDrive loom_drive_plan(uint64_t world, LoomDrive old, LoomDrivePlan request);
+bool loom_drive_step(uint64_t world, LoomDrive *_Nonnull entries, size_t count, float scale, float step, bool gliding);
+
 LoomLinkInstalled loom_link_install(uint64_t world, LoomLinkAttachment attachment, const uint8_t *_Nonnull spec, size_t count);
 uint32_t loom_link_ids(uint64_t id, int32_t *_Nonnull output, size_t count);
 float loom_link_solve(uint64_t world, uint64_t id, float step);

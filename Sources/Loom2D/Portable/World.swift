@@ -178,6 +178,18 @@ public final class P2World {
         return state
     }
 
+    func plan(_ request: LoomDrivePlan, _ old: LoomDrive) -> LoomDrive {
+        let result = useWorld { loom_drive_plan($0, old, request) }
+        changed(request.body)
+        return result ?? old
+    }
+
+    func advance(_ entries: inout [LoomDrive], scale: Float, step: Float, gliding: Bool) -> Bool {
+        let changed = useWorld { loom_drive_step($0, &entries, entries.count, scale, step, gliding) } ?? false
+        if changed { changedAll() }
+        return changed
+    }
+
     func connect(_ attachment: LoomLinkAttachment, _ bytes: [UInt8]) -> (LoomLinkInstalled, LoomBridgeObject, [Int32], [Int32])? {
         if attachment.target < 0 { _ = groundBody }
         guard let link = useWorld({ loom_link_install($0, attachment, bytes, bytes.count) }),
