@@ -21,9 +21,13 @@ public struct LoomFrameRatePreference: Equatable, Sendable {
     }
 
     public static func resolve(wantsFast: Bool, pacedRate: Float?, maxRate: Float, screenRate: Float, lowPower: Bool) -> LoomFrameRatePreference? {
-        let choice = loom_clock_rate(wantsFast, pacedRate != nil, pacedRate ?? 0, maxRate, screenRate, lowPower)
-        guard choice.valid else { return nil }
-        return LoomFrameRatePreference(minimum: choice.minimum, maximum: choice.maximum, preferred: choice.preferred)
+        loom_clock_rate(wantsFast, pacedRate != nil, pacedRate ?? 0, maxRate, screenRate, lowPower).preference
+    }
+}
+
+extension LoomRateChoice {
+    package var preference: LoomFrameRatePreference? {
+        valid ? LoomFrameRatePreference(minimum: minimum, maximum: maximum, preferred: preferred) : nil
     }
 }
 
@@ -66,26 +70,17 @@ public enum LoomFrameClockPolicy {
 }
 
 public final class LoomFrameClockRegistry {
-    final class Subscriber {
-        let interval: Double
-        let fast: Bool
+    private final class Subscriber {
+        var state: LoomClockSubscriber
         let tick: (Double) -> Void
-        var last: Double? { didSet { paused = 0 } }
-        var paused: Double = 0
 
-        init(maxFps: Double, fast: Bool, tick: @escaping (Double) -> Void) {
-            self.interval = maxFps > 0 ? 1 / maxFps : 0
-            self.fast = fast
+        init(_ state: LoomClockSubscriber, _ tick: @escaping (Double) -> Void) {
+            self.state = state
             self.tick = tick
-        }
-
-        func wait(at now: Double) -> Double {
-            guard let last, interval > 0 else { return 0 }
-            return interval * 0.9 - (now - last)
         }
     }
 
-    private var subscribers: [Int: Subscriber] = [:]
+    private var subscribers: [Subscriber] = []
     private var nextId = 0
 
     public init() {}
@@ -93,73 +88,55 @@ public final class LoomFrameClockRegistry {
     public var count: Int { subscribers.count }
     public var isEmpty: Bool { subscribers.isEmpty }
 
-    public var maxRate: Float {
-        let intervals = subscribers.values.map { $0.interval }
-        guard !intervals.contains(0) else { return 0 }
-        return Float(1 / (intervals.min() ?? 1 / 60))
-    }
-
-    public var wantsFast: Bool {
-        subscribers.values.contains { $0.fast }
-    }
+    public var maxRate: Float { loom_clock_limit(subscribers.map { $0.state.interval }, count) }
+    public var wantsFast: Bool { subscribers.contains { $0.state.fast } }
 
     public func requestedRate(screenRate: Float) -> Float {
-        if wantsFast { return screenRate }
-        let rate = maxRate
-        return rate > 0 ? rate : screenRate
+        loom_clock_request(wantsFast, maxRate, screenRate)
     }
 
     public func nextTick(after now: Double) -> Double? {
-        subscribers.values.map { now + $0.wait(at: now) }.min()
+        subscribers.lazy.map { loom_clock_next($0.state, now) }.min()
     }
 
     public func add(maxFps: Double, fast: Bool = false, initialTimestamp: Double? = nil, tick: @escaping (Double) -> Void) -> Int {
         let id = nextId
         nextId += 1
-        let subscriber = Subscriber(maxFps: maxFps, fast: fast, tick: tick)
-        subscriber.last = initialTimestamp
-        subscribers[id] = subscriber
+        let state = loom_clock_subscriber(id, maxFps, fast, initialTimestamp != nil, initialTimestamp ?? 0)
+        subscribers.append(Subscriber(state, tick))
         return id
     }
 
     public func remove(_ id: Int) {
-        subscribers[id] = nil
+        if let index = subscribers.firstIndex(where: { $0.state.id == id }) { subscribers.remove(at: index) }
     }
 
     public func resetLastTimestamps(to timestamp: Double?) {
-        for subscriber in subscribers.values { subscriber.last = timestamp }
+        for subscriber in subscribers {
+            subscriber.state = loom_clock_reset(subscriber.state, timestamp != nil, timestamp ?? 0)
+        }
     }
 
     public func pause(for seconds: Double) {
-        for subscriber in subscribers.values { subscriber.paused += seconds }
+        for subscriber in subscribers { subscriber.state = loom_clock_pause(subscriber.state, seconds) }
     }
 
     public func deliver(at now: Double, ordered: Bool, bracket: ((Bool, () -> Void) -> Void)? = nil, onSubscriberTick: ((Int, Bool, () -> Void) -> Void)? = nil, afterTicks: (() -> Void)? = nil) {
         let snapshot = subscribers
-        let shared = snapshot.count > 1
-        func notify(_ id: Int, _ subscriber: Subscriber) {
-            guard subscriber.wait(at: now) <= 0 else { return }
-            let dt = subscriber.last.map { now - $0 - subscriber.paused } ?? 0
-            subscriber.last = now
-            let invoke = { subscriber.tick(dt) }
-            if let onSubscriberTick {
-                onSubscriberTick(id, subscriber.fast, invoke)
-            } else {
-                invoke()
-            }
-        }
         let body = {
-            if ordered {
-                for id in snapshot.keys.sorted() {
-                    if let subscriber = snapshot[id] { notify(id, subscriber) }
+            for subscriber in snapshot {
+                let step = loom_clock_notify(&subscriber.state, now)
+                guard step.due else { continue }
+                if let onSubscriberTick {
+                    onSubscriberTick(subscriber.state.id, subscriber.state.fast) { subscriber.tick(step.dt) }
+                } else {
+                    subscriber.tick(step.dt)
                 }
-            } else {
-                for (id, subscriber) in snapshot { notify(id, subscriber) }
             }
             afterTicks?()
         }
         if let bracket {
-            bracket(shared, body)
+            bracket(snapshot.count > 1, body)
         } else {
             body()
         }

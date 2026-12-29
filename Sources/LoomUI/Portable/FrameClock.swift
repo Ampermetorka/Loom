@@ -3,12 +3,6 @@ import Foundation
 import LoomCore
 import LoomCoreAnimation
 
-private extension LoomRateChoice {
-    var preference: LoomFrameRatePreference? {
-        valid ? LoomFrameRatePreference(minimum: minimum, maximum: maximum, preferred: preferred) : nil
-    }
-}
-
 protocol LoomManualTicks: AnyObject {
     func tick()
 }
