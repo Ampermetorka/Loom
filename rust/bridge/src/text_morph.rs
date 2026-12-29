@@ -146,6 +146,16 @@ pub(crate) fn slices(
     bands: bool,
     output: &mut [LoomTextMorphSlice],
 ) -> Option<usize> {
+    if !lines.is_empty()
+        && rasters.iter().any(|raster| {
+            raster.width == 0
+                || raster.height == 0
+                || !raster.scale.is_finite()
+                || raster.scale <= 0.
+        })
+    {
+        return None;
+    }
     let [old, new] = sides(units, lines, Some(carets), size, rasters)?;
     let edit = Edit::new(&old, &new, size.keeps_lines);
     let found = if bands { edit.bands(&old, &new, shift) } else { edit.slices(&old, &new, shift)? };
@@ -328,5 +338,9 @@ mod tests {
         assert!(edit(&units, &[line(3), line(3)], size).is_some());
         assert!(edit(&units, &[line(3), line(4)], size).is_none());
         assert!(slices(&units, &[line(3), line(3)], &[0.; 7], size, [Raster::default(); 2], [0.; 2], false, &mut []).is_none());
+        let line = Line { end: 1, ..Line::default() };
+        let size = LoomTextMorphSize { old_units: 1, new_units: 1, old_lines: 1, new_lines: 1, keeps_lines: true };
+        let mut output = [LoomTextMorphSlice { place: 0, frame: [0.; 4], contents: [0.; 4], from: [0.; 2] }; 2];
+        assert!(slices(&[b'a' as u16, b'b' as u16], &[line, line], &[0., 1., 0., 1.], size, [Raster::default(); 2], [0.; 2], true, &mut output).is_none());
     }
 }
