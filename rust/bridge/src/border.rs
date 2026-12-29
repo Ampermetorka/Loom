@@ -13,7 +13,7 @@ use crate::{
     grid_path::{self, LoomGridPath, LoomGridQuestion},
     nav_grid::{self, LoomNavAnswer, LoomNavFrame, LoomNavSegment},
     physics_2d::{self, LoomPhysicsBody},
-    pixels, radial, raster, read, regex, shader, signatures, spelling, svg, text_tools, tile_gids,
+    pixels, radial, raster, read, regex, shader, signatures, spelling, split, svg, text_tools, tile_gids,
     tiled, wire_bytes,
 };
 use loom_physics_2d::Kernels;
@@ -10910,6 +10910,55 @@ extern "C" fn loom_menu_reveal_valid(values:*const f64,count:usize,band:f64)->bo
 #[unsafe(no_mangle)]
 extern "C" fn loom_menu_typed(text:*const u8,count:usize)->menu::Span {
     guard(menu::Span::default(), || if count > 1_048_576 { menu::Span::default() } else { shown_string(text, count, |s| Some(menu::typed_span(s))).unwrap_or_default() })
+}
+
+numbers!(split::LoomSplitInsets);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_split_token(id: u64, name: *const u8, length: usize, value: f64) {
+    guard((), || lend(name, length, |name| split::set_token(id, name, value)))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_split_arrange(id: u64, insets: *const split::LoomSplitInsets, count: usize) {
+    guard((), || lend(insets, count, |insets| split::arrange(id, insets)))
+}
+
+control_calls! {
+    fn loom_split_new() -> LoomBridgeAnswer = FAILED_ANSWER, split::new();
+    fn loom_split_next(id:u64) -> split::LoomSplitStep = Default::default(), split::with(id, |split| split.next_step().map(Into::into).unwrap_or_default());
+    fn loom_split_plan(id:u64) -> split::LoomSplitPlan = Default::default(), split::plan(id);
+    fn loom_split_name(id:u64) -> u64 = 0, split::with(id, |split| split.name());
+    fn loom_split_host(id:u64,host:split::LoomSplitHost) -> () = (), split::with(id, |split| split.set_host(host.into()));
+    fn loom_split_tokens(id:u64) -> () = (), split::reset_tokens(id);
+    fn loom_split_mode(id:u64,mode:i64) -> () = (), split::set_mode(id,mode);
+    fn loom_split_range(id:u64,mode:i64,min:f64,max:f64) -> () = (), split::set_range(id,mode,min,max);
+    fn loom_split_insert(id:u64,index:isize,min:f64,max:f64,frame:ControlRect) -> u64 = 0, split::insert(id,index,min,max,frame);
+    fn loom_split_remove(id:u64,pane:u64) -> () = (), split::with(id, |split| split.remove(pane));
+    fn loom_split_lose(id:u64,pane:u64) -> () = (), split::with(id, |split| split.lose(pane));
+    fn loom_split_proportion(id:u64,pane:u64,min:f64,max:f64) -> () = (), split::set_proportion(id,pane,min,max);
+    fn loom_split_fixed(id:u64,pane:u64,fixed:bool) -> () = (), split::with(id, |split| split.set_fixed(pane,fixed));
+    fn loom_split_accessory(id:u64,pane:u64,trails:bool,width:f64,collapsed:f64) -> () = (), split::set_accessory(id,pane,trails,width,collapsed);
+    fn loom_split_fold(id:u64) -> () = (), split::with(id, |split| split.fold());
+    fn loom_split_follow_width(id:u64) -> () = (), split::with(id, |split| split.follow_width());
+    fn loom_split_follow_panes(id:u64) -> () = (), split::with(id, |split| split.follow_panes());
+    fn loom_split_place(id:u64,index:usize) -> split::LoomSplitPlace = Default::default(), split::place(id,index);
+    fn loom_split_draw(id:u64) -> split::LoomSplitDrawing = Default::default(), split::draw(id);
+    fn loom_split_slide(id:u64,animated:bool,folds:bool) -> () = (), split::with(id, |split| split.slide(animated,folds));
+    fn loom_split_begin_slide(id:u64) -> () = (), split::with(id, |split| split.begin_slide());
+    fn loom_split_step(id:u64) -> () = (), split::with(id, |split| split.step());
+    fn loom_split_drag(id:u64,begins:bool,x:f64,y:f64,dx:f64,dy:f64,allowed:bool) -> split::LoomSplitDragged = Default::default(), split::drag(id,begins,[x,y],[dx,dy],allowed);
+    fn loom_split_folds_at(id:u64,x:f64) -> i8 = 0, split::folds_at(id,x);
+    fn loom_split_release(id:u64) -> bool = false, split::with(id, |split| split.release());
+    fn loom_split_resize_point(id:u64,x:f64,y:f64) -> split::LoomSplitDragged = Default::default(), split::resize_point(id,x,y);
+    fn loom_split_can_show(id:u64,width:f64,minimum:f64) -> bool = false, split::with(id, |split| split.can_show_trailing(width,minimum));
+    fn loom_split_request(id:u64,request:split::LoomSplitRequest,docked:split::LoomSplitDocked) -> () = (), split::request(id,request,docked);
+    fn loom_split_queued(id:u64) -> split::LoomSplitRequest = Default::default(), split::queued(id);
+    fn loom_split_holds(id:u64,pane:u64) -> bool = false, split::with(id, |split| split.holds(pane));
+    fn loom_split_dock(id:u64,width:f64,height:f64,top:f64,insets:split::LoomSplitInsets,is_split:bool) -> ControlRect = ControlRect::default(), split::dock(id,width,height,top,insets,is_split);
+    fn loom_split_undock(id:u64) -> bool = false, split::with(id, |split| split.undock());
+    fn loom_split_replace(id:u64) -> () = (), split::with(id, |split| split.replace());
+    fn loom_split_shift(id:u64,pane:u64,width:f64) -> f64 = 0., split::with(id, |split| split.shift(pane,width));
 }
 
 use crate::time_picker::{self, ClockFields, PickerEdit};
