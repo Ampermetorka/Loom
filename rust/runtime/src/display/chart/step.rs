@@ -2,7 +2,7 @@ use super::{ChartKind, ChartMark, ChartPlot, ChartSource, ChartStage, Value, Val
 use crate::model::Frame;
 use crate::values::{Arena, Error, Result};
 use loom_charts::{
-    ChartOptions, ChartStrings, DateStyle, HitTest, Point, Shape, TickLabel, Tooltip, VisualStyle,
+    ChartOptions, ChartStrings, DateStyle, HitTest, PieCircle, Point, Shape, TickLabel, Tooltip, VisualStyle,
     XFormat, XTicks, hit_pie, hit_test, range_title, resolved_x_format, vertical_ticks, x_label,
     x_tick_indices,
 };
@@ -20,26 +20,37 @@ impl Sector {
         let radius = area.width.min(area.height) / 2.;
         let reach = radius - radius / 15.;
         let (start, end) = (slice.start_angle, slice.end_angle);
-        let angle = (start + end) / 2.;
-        let shift = if count > 1 { pop * (radius - reach) } else { 0. };
-        let [x, y] = [
-            area.x + area.width / 2. + angle.cos() * shift,
-            area.y + area.height / 2. + angle.sin() * shift,
-        ];
+        let center = Point {
+            x: area.x + area.width / 2.,
+            y: area.y + area.height / 2.,
+        };
+        let place = PieCircle {
+            center,
+            radius,
+            reach,
+        }
+        .place([start, end], slice.fraction, count, pop);
+        let Point { x, y } = place.center;
         let path = super::super::outline::Traces::path(|pen| {
             pen.start([x, y]);
             pen.line([x + reach * start.cos(), y + reach * start.sin()]);
             super::super::infinite::sweep([x, y], reach, start, end, pen);
             pen.close();
         })?;
-        let label = (slice.fraction >= 0.015).then(|| {
-            let share = (slice.fraction * 8.).min(1.);
-            let distance = reach * (1. - share / 2.);
-            let size = (4. + (radius / 7. - 4.) * share).ceil().max(1.);
-            let center = [x + distance * angle.cos(), y + distance * angle.sin()];
-            (format!("{}%", slice.percent), size, center)
+        let label = (place.font_size > 0.).then(|| {
+            (
+                format!("{}%", slice.percent),
+                place.font_size,
+                [place.label.x, place.label.y],
+            )
         });
-        Some(Self { slice, series: slice.series, angle, path, label })
+        Some(Self {
+            slice,
+            series: slice.series,
+            angle: (start + end) / 2.,
+            path,
+            label,
+        })
     }
 }
 
@@ -867,6 +878,40 @@ impl ChartSource<'_> {
 #[cfg(test)]
 mod tests {
     use super::number;
+
+    #[test]
+    fn a_slice_and_its_label_have_their_places() {
+        let area = super::Frame {
+            x: 16.,
+            y: 40.,
+            width: 300.,
+            height: 150.,
+        };
+        let near = |[x, y]: [f64; 2], distance: f64| {
+            let side = distance * std::f64::consts::FRAC_1_SQRT_2;
+            (x - 166. - side).abs() < 1e-9 && (y - 115. - side).abs() < 1e-9
+        };
+        let sector = |fraction, count, pop| {
+            let slice = loom_charts::PieSlice {
+                fraction,
+                end_angle: std::f64::consts::FRAC_PI_2,
+                percent: 25,
+                ..Default::default()
+            };
+            super::Sector::new(area, slice, count, pop).unwrap()
+        };
+        for (fraction, size, distance) in [(0.25, 11., 35.), (0.02, 6., 64.4)] {
+            for (count, pop, shift) in [(2, 0., 0.), (2, 1., 5.), (1, 1., 0.)] {
+                let shown = sector(fraction, count, pop);
+                let (text, font, place) = shown.label.unwrap();
+                assert_eq!((text.as_str(), font), ("25%", size));
+                assert_eq!(shown.angle, std::f64::consts::FRAC_PI_4);
+                assert!(near(shown.path.points[0], shift), "{count} {pop}");
+                assert!(near(place, shift + distance), "{count} {pop} {place:?}");
+            }
+        }
+        assert!(sector(0.014, 2, 1.).label.is_none());
+    }
 
     #[test]
     fn grouped_axis_numbers_use_space_separators() {
