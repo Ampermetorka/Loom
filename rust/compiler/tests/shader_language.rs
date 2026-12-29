@@ -303,7 +303,9 @@ fn rejects_everything_outside_the_subset() {
         ("LOOM_FILL(s) { return half4(1); } @", "unexpected character @"),
     ];
     for (source, expected) in cases {
+        let started = std::time::Instant::now();
         let err = compile_shader(source, "s").expect_err(source);
+        assert!(started.elapsed() < std::time::Duration::from_millis(200), "{source}");
         assert!(err.message.contains(expected), "{source}: {}", err.message);
     }
 }
@@ -520,8 +522,8 @@ fn generated_metal_compiles() {
     }
     let text = shader::metal_source("screen.loom", sources.iter().map(|s| (1, s.as_str()))).unwrap();
     let dir = std::env::temp_dir().join(format!("loom-shader-metal-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let file = dir.join("all.metal");
     let air = dir.join("all.air");
     fs::write(&file, &text).unwrap();
