@@ -1796,11 +1796,12 @@ impl<'a> Session<'a> {
     }
 
     pub fn theme(&self, dark: bool) -> crate::display::Theme {
-        let theme = crate::display::Theme::standard(dark);
-        match &self.hosts.environment {
-            Some(env) => theme.with_palette(&env.palette),
-            None => theme,
-        }.with_desktop_defaults()
+        let mut theme = crate::display::Theme::standard(dark);
+        if let Some(env) = &self.hosts.environment {
+            theme = theme.with_palette(&env.palette);
+            theme.compact = env.compact;
+        }
+        theme.with_desktop_defaults()
     }
 
     pub(crate) fn game_queries(&self) -> Option<crate::host::GameLink> {

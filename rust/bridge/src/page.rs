@@ -1323,16 +1323,7 @@ fn environment(
     )?);
     let mut env = library.environment();
     if let Some(palette) = palette {
-        let colors = palette
-            .iter()
-            .map(|&(name, value)| {
-                let &[r, g, b, a] = list(value)? else {
-                    return None;
-                };
-                Some((name, [number(r)?, number(g)?, number(b)?, number(a)?]))
-            })
-            .collect::<Option<Vec<_>>>()?;
-        env = env.with_palette(colors).ok()?;
+        env = input::appearance(env, palette)?;
     }
     if let Some(translations) = translations {
         env = env.with_translations(translations);
@@ -1531,15 +1522,6 @@ pub(crate) fn open_hosted(
                 let Input::Record(colors) = colors else {
                     return None;
                 };
-                let colors = colors
-                    .iter()
-                    .map(|&(name, color)| {
-                        let &[r, g, b, a] = list(color)? else {
-                            return None;
-                        };
-                        Some((name, [number(r)?, number(g)?, number(b)?, number(a)?]))
-                    })
-                    .collect::<Option<Vec<(&str, [f64; 4])>>>()?;
                 let (backdrop, phase) = wallpaper(backdrop)?;
                 let library = std::sync::Arc::new(library::Library::hosted(asker, lookup));
                 let mut metrics = Measurements {
@@ -1556,7 +1538,7 @@ pub(crate) fn open_hosted(
                     req.extend_from_slice(&count.to_le_bytes());
                     asker.ask_into(kind, req, buf)
                 };
-                let mut env = library.environment().with_palette(colors).ok()?;
+                let mut env = input::appearance(library.environment(), colors)?;
                 env.eager_rows = eager;
                 if let Some(limit) = limit { env = env.with_element_limit(limit)?; }
                 if !snapshots.is_empty() {

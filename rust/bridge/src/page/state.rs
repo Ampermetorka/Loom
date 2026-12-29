@@ -121,11 +121,7 @@ fn glass_press(page: &mut Page<'_>, glass: loom_runtime::controls::page::GlassPr
 fn theme(live: &mut LivePage, colors: Input<'_>, backdrop: Input<'_>) -> Option<()> {
     let Input::Record(entries) = colors else { return None };
     let (backdrop, phase) = wallpaper(backdrop)?;
-    let colors = entries.iter().map(|&(name, color)| {
-        let &[r, g, b, a] = list(color)? else { return None };
-        Some((name, [number(r)?, number(g)?, number(b)?, number(a)?]))
-    }).collect::<Option<Vec<_>>>()?;
-    let env = live.library.environment().with_palette(colors).ok()?;
+    let env = input::appearance(live.library.environment(), entries)?;
     live.page.defer_environment(env).ok()?;
     live.page.set_wallpaper(backdrop, phase);
     if let Some(hosted) = &mut live.metrics.hosted { hosted.context = None; }

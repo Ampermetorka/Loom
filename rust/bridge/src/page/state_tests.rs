@@ -2284,6 +2284,45 @@ fn a_hosted_theme_replaces_the_palette_without_resizing_or_changing_dark_mode() 
 }
 
 #[test]
+fn a_hosted_compact_segment_style_reaches_only_plain_compact_segments() {
+    let page = motion_tests::test_page(r#"VStack(alignment: .leading) {
+        Segments(titles: ["Auto", "Chat Completions"], selected: 0, compact: true)
+        Segments(titles: ["A", "B"], selected: 0, compact: true, overlapping: true)
+        Segments(titles: ["A", "B"], selected: 0)
+    }"#);
+    let surface = list(&[400, 200, 1, 1, 1, 0, 0, 0].map(int));
+    let key = |s: &str| text(s)[1..].to_vec();
+    let entry = |name: &str, numbers: &[f64]| [key(name), list(&numbers.iter().copied().map(num).collect::<Vec<_>>())].concat();
+    let record = |metrics: &[f64]| [
+        vec![7, 3, 0, 0, 0],
+        entry("segments.compact", metrics),
+        entry("segments.track", &[0.25, 0.5, 0.75, 1.]),
+        entry("segments.inactiveText", &[0.5, 0.5, 0.5, 1.]),
+    ].concat();
+    ask(page, &[text("theme"), record(&[26., 12., 62., 11., 13., 0.35, 0.]), vec![0]]).unwrap();
+    ask(page, &[text("render"), surface.clone(), list(&[])]).unwrap();
+    assert!(crate::with_page_snapshot(page, |s| s.layout.theme.compact.is_none()).unwrap());
+    ask(page, &[text("theme"), record(&[26., 12., 62., 11., 2., 0.35, 0.]), vec![0]]).unwrap();
+    ask(page, &[text("render"), surface, list(&[])]).unwrap();
+    let seen = crate::with_page_snapshot(page, |s| {
+        let theme = &s.layout.theme;
+        let nodes = 0..s.layout.layout.tree.nodes.len() as u32;
+        nodes.filter_map(|e| {
+            let (titles, _) = s.layout.segment_titles(e)?;
+            let themed = titles.custom.map(|c| (c.height, c.minimum, c.inset, c.selection, c.spring, titles.font_size()));
+            Some((themed, titles.track(theme), titles.ink(theme, false, [1.; 4])))
+        }).collect::<Vec<_>>()
+    }).unwrap();
+    let text_ink = crate::with_page_snapshot(page, |s| s.layout.theme.token("text")).unwrap();
+    assert_eq!(seen, [
+        (Some((26., 62., 11., 2., 0.35, 12.)), Some([0.25, 0.5, 0.75, 1.]), [0.5, 0.5, 0.5, 1.]),
+        (None, None, text_ink),
+        (None, None, text_ink),
+    ]);
+    assert!(crate::free(page));
+}
+
+#[test]
 fn flight_knows_only_targets_present_when_the_event_was_emitted() {
     use loom_runtime::session::Input;
     let page = motion_tests::test_page(r#"

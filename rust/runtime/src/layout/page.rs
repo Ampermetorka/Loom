@@ -1318,6 +1318,7 @@ impl PageLayout {
     ) -> Result<Size> {
         let mut measurer = PageMeasurer {
             frames_only: self.frames_only,
+            compact: self.theme.compact,
             segment_widths: None,
             session,
             bound: &self.bound,
@@ -2922,6 +2923,7 @@ impl PageLayout {
                 {
                     let mut probe = PageMeasurer {
                         frames_only: self.frames_only,
+                        compact: self.theme.compact,
                         segment_widths: Some(&mut self.segment_widths),
                         session,
                         bound: &self.bound,
@@ -2970,6 +2972,7 @@ impl PageLayout {
         let mut place = |page: &mut Self| {
             let mut measure = PageMeasurer {
                 frames_only: page.frames_only,
+                compact: page.theme.compact,
                 segment_widths: Some(&mut page.segment_widths),
                 session,
                 bound: &page.bound,
@@ -3042,6 +3045,7 @@ impl PageLayout {
         };
         let mut measure = PageMeasurer {
             frames_only: self.frames_only,
+            compact: self.theme.compact,
             segment_widths: Some(&mut self.segment_widths),
             session,
             bound: &self.bound,
@@ -3070,6 +3074,7 @@ impl PageLayout {
 }
 
 struct PageMeasurer<'a, 'd, H> {
+    compact: Option<crate::controls::segments::Compact>,
     segment_widths: Option<&'a mut Map<u32, Vec<f64>>>,
     frames_only: bool,
     session: &'a Session<'d>,
@@ -3184,7 +3189,7 @@ impl<H: TextHost> Measurer for PageMeasurer<'_, '_, H> {
             return None;
         }
         if tree.n(e).kind != Kind::Segments { return None; }
-        let titles = crate::display::SegmentTitles::read(self.session.values(), props).ok()?;
+        let titles = crate::display::SegmentTitles::read(self.session.values(), props, self.compact).ok()?;
         if self.segment_widths.is_none() {
             let mut index = 0;
             return titles.measure(tree.style(e), max_width, |label, size| {
