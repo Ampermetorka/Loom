@@ -1,4 +1,6 @@
 mod follow;
+mod menu_panel;
+mod navigation;
 mod roll;
 mod swipe;
 
@@ -80,7 +82,7 @@ control_calls! {
     };
     fn loom_clock_schedule(screen:f32, top:f32, threshold:f32, fixed:i64, capped:bool, divisor:i64, fast:bool, limit:f32, low_power:bool, scroll:bool) -> Schedule = Schedule::default(), {
         let native = scroll && fast && !low_power;
-        let requested = if fast || limit <= 0. { screen } else { limit };
+        let requested = clock::FrameClockRegistry::request(fast, limit, screen);
         let divisor = clock::divisor(screen, threshold, (fixed != 0).then_some(fixed), capped, if native { 1 } else { divisor });
         let rate = clock::paced_rate(divisor, top, requested);
         Schedule {
@@ -254,6 +256,46 @@ impl From<Option<modal::Finish>> for Ending {
     }
 }
 
+use modal::presentation;
+
+control_calls! {
+    fn loom_modal_presentation(effect:bool,below:bool,redirects:bool,passive:bool,full:bool) -> presentation::Presentation = Default::default(),
+        presentation::presentation(effect, below, redirects, passive, full);
+    fn loom_modal_placement(full:bool,below:bool,sheet:bool,anchored:bool) -> presentation::Placement = Default::default(),
+        presentation::placement(full, below, sheet, anchored);
+    fn loom_modal_events(bound:bool,overlay:bool,window:bool,passive:bool,redirects:bool,anchored:bool) -> presentation::Events = Default::default(),
+        presentation::events(bound, overlay, window, passive, redirects, anchored);
+    fn loom_modal_visibility(attached:bool,closing:bool,passive:bool,common:bool) -> presentation::Visibility = Default::default(),
+        presentation::visibility(attached, closing, passive, common);
+    fn loom_modal_source(started:bool,view:bool,region:bool) -> presentation::Source = Default::default(),
+        presentation::source(started, view, region);
+    fn loom_modal_blocks_scroll(redirects:bool) -> bool = false, !redirects;
+    fn loom_modal_accepts(blocks:bool,chrome:bool) -> bool = false, blocks || !chrome;
+    fn loom_modal_delays_close(duration:f64) -> bool = false, duration > 0.;
+}
+
+use modal::ModalMorphRun;
+
+impl Number for ModalMorphRun {}
+
+control_calls! {
+    fn loom_modal_run(opening:bool,lands:bool) -> ModalMorphRun = ModalMorphRun::default(), ModalMorphRun::new(opening, lands);
+    fn loom_modal_run_opening(run:ModalMorphRun) -> bool = false, run.is_opening();
+    fn loom_modal_run_target(run:ModalMorphRun,rect:Rect) -> bool = false, run.can_retarget(rect);
+    fn loom_modal_run_play(run:*mut ModalMorphRun,motion:ModalMotion) -> u64 = 0,
+        lend_written(run, 1, |runs| runs.and_then(|r| r.first_mut()).map_or(0, |r| r.play(motion)));
+    fn loom_modal_run_stopped(run:ModalMorphRun,generation:u64) -> u8 = 0, match run.stopped(generation) {
+        modal::Stop::Outdated => 0,
+        modal::Stop::Waits => 1,
+        modal::Stop::Finishes => 2,
+    };
+    fn loom_modal_run_finish(run:*mut ModalMorphRun,cancel:bool) -> Ending = Ending::default(), {
+        lend_written(run, 1, |runs| {
+            runs.and_then(|r| r.first_mut()).and_then(|r| if cancel { r.cancel() } else { r.finish() }).into()
+        })
+    };
+}
+
 #[repr(C)]
 #[derive(Default)]
 struct Tick {
@@ -303,6 +345,64 @@ struct Springs {
 
 control_calls! {
     fn loom_modal_springs(opening:bool) -> Springs = Springs::default(), Springs { values: modal::springs(opening) };
+}
+
+#[derive(Default)]
+#[repr(C)]
+struct Pixels {
+    width: isize,
+    height: isize,
+}
+
+control_calls! {
+    fn loom_modal_screen_rect(rect:Rect,known:bool,height:f64) -> Rect = Rect::ZERO,
+        modal::cg_screen_rect(rect, known.then_some(height));
+    fn loom_modal_pixels(width:f64,height:f64,scale:f64) -> Pixels = Pixels::default(),
+        modal::snapshot_pixel_size(loom_motion::Size { width, height }, scale)
+            .map(|(width, height)| Pixels { width: width as isize, height: height as isize }).unwrap_or_default();
+    fn loom_modal_blank(pixels:*const u8,count:usize,width:isize,height:isize,stride:isize,threshold:u8) -> bool = false,
+        width > 0 && height > 0 && stride > 0 && super::lend(pixels, count, |input| input.is_some_and(|data|
+            modal::is_mostly_blank(data, width as usize, height as usize, stride as usize, threshold)));
+}
+
+impl Number for clock::Subscriber {}
+
+#[repr(C)]
+#[derive(Default)]
+struct ClockStep {
+    dt: f64,
+    due: bool,
+}
+
+control_calls! {
+    fn loom_clock_subscriber(id:usize, fps:f64, fast:bool, started:bool, time:f64) -> clock::Subscriber = clock::Subscriber::default(),
+        clock::Subscriber::new(id, fps, fast, started.then_some(time));
+    fn loom_clock_limit(intervals:*const f64,count:usize) -> f32 = 0.,
+        super::lend(intervals, count, |values| clock::FrameClockRegistry::rate_limit(values.unwrap_or_default().iter().copied()));
+    fn loom_clock_request(fast:bool,limit:f32,screen:f32) -> f32 = screen,
+        clock::FrameClockRegistry::request(fast, limit, screen);
+    fn loom_clock_reset(mut_state:clock::Subscriber,started:bool,time:f64) -> clock::Subscriber = mut_state, {
+        let mut state = mut_state;
+        state.set_last(started.then_some(time));
+        state
+    };
+    fn loom_clock_pause(mut_state:clock::Subscriber,seconds:f64) -> clock::Subscriber = mut_state, {
+        let mut state = mut_state;
+        state.pause(seconds);
+        state
+    };
+    fn loom_clock_next(state:clock::Subscriber, now:f64) -> f64 = now, state.next_tick(now);
+    fn loom_clock_notify(state:*mut clock::Subscriber, now:f64) -> ClockStep = ClockStep::default(), {
+        let mut result = ClockStep::default();
+        lend_written(state, 1, |states| {
+            if let Some([subscriber]) = states
+                && let Some(due) = subscriber.notify(now)
+            {
+                result = ClockStep { dt: due.dt, due: true };
+            }
+        });
+        result
+    };
 }
 
 mod painting;

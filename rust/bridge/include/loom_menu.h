@@ -21,6 +21,16 @@ intptr_t loom_menu_step(const uint8_t *_Nonnull rows, size_t count, intptr_t sel
 LoomMenuDimensions loom_menu_size(double width, double height, double minWidth, double maxHeight, double screenWidth, double screenHeight, const double *_Nonnull limits, size_t count);
 bool loom_popover_present(bool parent, bool descendant, bool superview, bool anchor, double width, double height);
 LoomControlRect loom_popover_clip(LoomControlRect rect, LoomControlRect bounds);
+typedef struct { LoomControlRect shapeRect, backdropRect, effectRect, hostRect, contentRect; } LoomMenuPanelLayout;
+typedef struct { bool testContent, siblings; } LoomMenuPanelHit;
+LoomMenuPanelLayout loom_menu_layout(LoomControlRect bounds, LoomControlRect body, LoomControlRect collapsed, bool clip, bool host);
+LoomControlRect loom_menu_hairline(LoomMenuPanelLayout layout);
+double loom_menu_corner(double radius, LoomControlRect rect);
+LoomMenuPanelHit loom_menu_hit(LoomControlRect point, LoomControlRect body, LoomControlRect backdrop, bool glass);
+LoomControlRect loom_menu_surface_size(LoomControlRect size);
+LoomControlRect loom_menu_panel_frame(LoomControlRect size);
+LoomControlRect loom_menu_panel_content(LoomControlRect frame, LoomControlRect size, double extra, bool flipped);
+LoomControlRect loom_menu_host_frame(const LoomControlRect *_Nonnull frames, size_t count);
 double loom_menu_fit(double at, double length, double limit, double margin);
 LoomControlRect loom_menu_root(LoomControlRect trigger, LoomControlRect button, LoomControlRect size, bool bottom, bool rtl);
 LoomControlRect loom_menu_submenu(LoomControlRect item, LoomControlRect item_size, LoomControlRect size, bool rtl);
