@@ -2033,7 +2033,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         case .changed:
             hasStepped = true
             if let slid, distance != 0, !slide(slid, by: distance) { return false }
-            forgetRemoved(); placeHostedLayers(); view.invalidateRenderedText(); LoomShaders.refreshElementInputs(after: view.renderer)
+            forgetRemoved(); placeHostedLayers(); view.invalidateRenderedText()
+            LoomShaders.refreshElementInputs(after: view.renderer)
         default: break
         }
         if !view.renderer.createdSincePause.isEmpty { view.syncInactivePause() }

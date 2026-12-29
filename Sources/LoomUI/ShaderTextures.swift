@@ -42,7 +42,10 @@ final class LoomShaderTextures {
     private var scheduled = false
     private var cancelFrames: (() -> Void)?
 
-    private(set) lazy var capturesElements = specs.contains { if case .element = $0.source { return true } else { return false } }
+    private(set) lazy var capturesElements = specs.contains { spec in
+        if case .element = spec.source { return true }
+        return false
+    }
     private(set) static var composedCaptures = 0
 
     init(_ specs: [LoomShaderTextureSpec], state: LoomShaderTextureConsumer, replacing previous: LoomShaderTextures? = nil) {
@@ -315,23 +318,16 @@ final class LoomShaderTextures {
 
     private static func make(_ spec: LoomShaderTextureSpec, image rawImage: CGImage?, layout: LoomGlyphAtlasLayout?, width: Int, height: Int, device: MTLDevice, reservation: LoomTextureReservation) -> LoomShaderTexture? {
         guard let sampler = sampler(spec, device: device) else { return nil }
-        func makeTexture(_ format: MTLPixelFormat) -> MTLTexture? {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: spec.mipmapped)
-            d.usage = .shaderRead
-            d.storageMode = device.loomUnifiedMemory ? .shared : .managed
-            return device.makeTexture(descriptor: d)
-        }
-
         let region = MTLRegionMake2D(0, 0, width, height)
         let texture: MTLTexture
         switch spec.source {
         case let .noise(seed, _, _):
-            guard let made = makeTexture(.r8Unorm) else { return nil }
+            guard let made = LoomShaders.shared.makeTexture(width: width, height: height, format: .r8Unorm, mipmapped: spec.mipmapped) else { return nil }
             texture = made
             let bytes = LoomShaderTextureSpec.noise(seed: seed, count: width * height)
             texture.replace(region: region, mipmapLevel: 0, withBytes: bytes, bytesPerRow: width)
         case let .values(numbers, _, _):
-            guard let made = makeTexture(.r32Float) else { return nil }
+            guard let made = LoomShaders.shared.makeTexture(width: width, height: height, format: .r32Float, mipmapped: spec.mipmapped) else { return nil }
             texture = made
             texture.replace(region: region, mipmapLevel: 0, withBytes: numbers, bytesPerRow: width * MemoryLayout<Float>.stride)
         case .asset, .element, .glyphs:
@@ -339,7 +335,7 @@ final class LoomShaderTextures {
             ctx.setBlendMode(.copy)
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             guard let raster = ctx.makeImage(), let data = raster.dataProvider?.data, CFDataGetLength(data) == raster.bytesPerRow * height,
-                  let made = makeTexture(.bgra8Unorm) else { return nil }
+                  let made = LoomShaders.shared.makeTexture(width: width, height: height, format: .bgra8Unorm, mipmapped: spec.mipmapped) else { return nil }
             texture = made
             let bytes = Array(data as Data)
             texture.replace(region: region, mipmapLevel: 0, withBytes: bytes, bytesPerRow: raster.bytesPerRow)

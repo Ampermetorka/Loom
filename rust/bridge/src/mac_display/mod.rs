@@ -897,14 +897,11 @@ impl Pins<'_> {
     }
 }
 
-/// Core Image mixes in linear light, so a colour of a page has to be told in it.
 fn linear(value: f64) -> f64 {
     let size = value.abs();
     (if size <= 0.04045 { size / 12.92 } else { ((size + 0.055) / 1.055).powf(2.4) }).copysign(value)
 }
 
-/// The views that a shader of the page shows. Each gets one layer of its own, so that the host can copy all of it.
-/// A view in a pinned row keeps the layers that its pin gives it.
 fn shader_sources<'a>(s: &'a Snapshot<'_, '_>, scene: &'a loom_runtime::display::Scene) -> impl Iterator<Item = u64> + 'a {
     scene.shaders.iter().flat_map(|shader| shader.textures.iter().flatten()).filter_map(|texture| {
         let loom_runtime::display::TextureSource::Element(name) = &texture.source else { return None };
