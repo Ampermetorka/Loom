@@ -477,6 +477,75 @@ mod tests {
         assert!(!destroy(handle));
     }
 
+    fn card_fade(handle: u64, layer: u64, time: f64, from: f64, to: f64) -> Vec<u64> {
+        let start = [COMMIT, time.to_bits(), 1, layer, 2, from.to_bits(), 0, 0];
+        let reply = step_of(handle, &start, 1, 1).unwrap();
+        assert_eq!(card_opacity(&reply).unwrap_or(from), from);
+        let mut run = vec![COMMIT, time.to_bits(), 1, layer, 2, to.to_bits(), 1, HAS_TIMING];
+        run.push((2 << 16) | (1 << 8));
+        run.extend(bits(&[0.0, 0.0, 0.0, 0.0, 0.2, 0.0]));
+        step_of(handle, &run, 1, 1).unwrap()
+    }
+
+    fn card_opacity(reply: &[u64]) -> Option<f64> {
+        if reply[0] == 0 {
+            return None;
+        }
+        assert_eq!(reply[0], 1);
+        assert_eq!(reply[5] & 0xff, 2);
+        Some(f64::from_bits(reply[6]))
+    }
+
+    fn card_frame(handle: u64, time: f64) -> Vec<u64> {
+        step_of(handle, &[COMMIT, time.to_bits(), 0], 1, 0).unwrap()
+    }
+
+    #[test]
+    fn opening_popover_only_animates_opacity() {
+        let handle = create();
+        let reply = card_fade(handle, layer_of(handle), 0.0, 0.0, 1.0);
+        assert_eq!(card_opacity(&reply).unwrap_or(0.0), 0.0);
+        for (time, range, running) in [
+            (0.05, 0.01..0.99, 1),
+            (0.10, 0.5..0.999, 1),
+            (0.25, 1.0..1.01, 0),
+        ] {
+            let frame = card_frame(handle, time);
+            assert!(range.contains(&card_opacity(&frame).unwrap()), "at {time}: {frame:?}");
+            assert_eq!(frame[3], running);
+        }
+        assert!(destroy(handle));
+    }
+
+    #[test]
+    fn closing_popover_fades_in_place_until_the_completion() {
+        let handle = create();
+        let reply = card_fade(handle, layer_of(handle), 1.0, 1.0, 0.0);
+        assert_eq!(reply[3], 1);
+        for time in [1.0, 1.05, 1.10, 1.15] {
+            let frame = card_frame(handle, time);
+            assert_eq!(&frame[2..4], &[0, 1]);
+            assert!(card_opacity(&frame).unwrap_or(1.0) > 0.0);
+        }
+        let end = card_frame(handle, 1.26);
+        assert_eq!(card_opacity(&end), Some(0.0));
+        assert_eq!(&end[2..4], &[1, 0]);
+        assert_eq!(&end[7..9], &[1, 1]);
+        assert!(destroy(handle));
+    }
+
+    #[test]
+    fn reversing_a_popover_fade_starts_from_the_shown_opacity() {
+        let handle = create();
+        let layer = layer_of(handle);
+        card_fade(handle, layer, 0.0, 0.0, 1.0);
+        let shown = card_opacity(&card_frame(handle, 0.05)).unwrap();
+        let reverse = card_fade(handle, layer, 0.05, shown, 0.0);
+        assert!((card_opacity(&reverse).unwrap_or(shown) - shown).abs() <= 0.004);
+        assert!(card_opacity(&card_frame(handle, 0.10)).unwrap() < shown);
+        assert!(destroy(handle));
+    }
+
     #[test]
     fn a_short_buffer_a_broken_call_and_an_unknown_timeline_change_nothing() {
         let handle = create();

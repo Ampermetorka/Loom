@@ -1342,6 +1342,10 @@ impl PointerPage {
     fn open(source: &str) -> Self { Self::with_text(source, 0) }
 
     fn with_text(source: &str, hit: u64) -> Self {
+        Self::at_size(source, hit, [100, 80], 1.)
+    }
+
+    fn at_size(source: &str, hit: u64, size: [usize; 2], time: f64) -> Self {
         extern "C" fn measure(hit: u64, kind: u32, request: u64, _: usize) {
             let result = match kind {
                 host::TEXT | host::PICTURE => list(&[int(80), int(24)]),
@@ -1363,7 +1367,8 @@ impl PointerPage {
         let document = motion_tests::test_document(source);
         let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(hit, measure));
         assert_eq!(page.state, crate::DONE, "{source}");
-        let surface = list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int));
+        let [width, height] = size;
+        let surface = list(&[int(width), int(height), num(time), int(1), int(1), int(0), int(0), int(0)]);
         ask(page.id, &[text("render"), surface, list(&[])]).unwrap();
         let revision = crate::with_page_snapshot(page.id, |snapshot| snapshot.revision).unwrap();
         assert!(super::page_presented(page.id, revision));
@@ -1511,6 +1516,48 @@ fn page_pointer_owns_magnify_and_rotate_while_dragging() {
             assert_eq!(ask(page.0, &[text("read"), int(slot)]).unwrap(), int(1), "{event} slot {slot}");
         }
     }
+}
+
+#[test]
+fn modal_content_hits_its_transformed_frame() {
+    let page = PointerPage::at_size(r##"
+        meta presentation = "modal"
+        state taps = 0
+        ZStack { Rect().frame(width: 40, height: 20).transform(matrix: [0, 1, -1, 0, 100, 0]).onTap { taps = taps + 1 }.id("moved") }.fillWidth().frame(height: 80)
+    "##, 0, [340, 80], 0.0);
+    let place = motion_tests::rect(page.0, "moved");
+    assert_eq!([place.width, place.height], [20.0, 40.0]);
+    let center = [place.x + place.width / 2.0, place.y + place.height / 2.0];
+    for at in [[center[0], place.y + 2.0], [center[0] - 100.0, center[1]]] {
+        page.send(0, at, &[int(1)]);
+        page.send(1, at, &[vec![0], vec![1]]);
+        assert_eq!(ask(page.0, &[text("read"), int(0)]), Some(int(1)));
+    }
+}
+
+#[test]
+fn modal_content_moves_after_tap() {
+    use super::{Input, queries::query};
+
+    let page = PointerPage::at_size(r##"
+        meta presentation = "modal"
+        meta width = 300
+        state on = false
+        ZStack(alignment: .topLeading) { Rect().fill("#ff0000").frame(width: 40, height: 40).offset(x: on ? 100 : 0).id("box") }.fillWidth().frame(height: 100).onTap { withAnimation(1) { on = !on } }.id("area")
+    "##, 0, [300, 100], 0.0);
+    page.send_at(0, [150.0, 50.0], &[int(1)], 0.0);
+    page.send_at(1, [150.0, 50.0], &[vec![0], vec![1]], 0.0);
+    let wake = |time| query(page.0, &[Input::Text("frameWake"), Input::Double(time)]).unwrap();
+    assert_eq!(wake(0.0).len(), 8);
+    let midpoint = 100.0 * loom_motion::Curve::named("easeOut", 1.0, 0.0).progress(0.5);
+    for (time, expected) in [(0.0, 0.0), (0.5, midpoint), (1.0, 100.0), (1.0, 100.0)] {
+        let surface = list(&[int(300), int(100), num(time), int(1), int(1), int(0), int(0), int(0)]);
+        ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
+        let reply = query(page.0, &[Input::Text("presentation"), Input::Text("box"), Input::Int(0)]).unwrap();
+        let offset = f64::from_le_bytes(reply[40..48].try_into().unwrap());
+        assert!((offset - expected).abs() <= 1e-6, "at {time}: {offset} != {expected}");
+    }
+    assert!(wake(1.0).is_empty());
 }
 
 #[test]

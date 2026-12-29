@@ -101,24 +101,6 @@ final class CardTests: DocumentsCase {
         XCTAssertEqual(Desktop.card?.box.height, 196)
     }
 
-    func testAnAnimatedUpdateMovesInsideAModal() throws {
-        _ = try openModal("""
-        meta width = 300
-        state on = false
-        ZStack(alignment: .topLeading) { Rect().fill("#ff0000").frame(width: 40, height: 40).offset(x: on ? 100 : 0).id("box") }.fillWidth().frame(height: 100).onTap { withAnimation(1) { on = !on } }.id("area")
-        """)
-        top?.clock.uptime = { 0 }
-        draw()
-        try tap("area")
-        let page = try XCTUnwrap(top?.hostedPage)
-        XCTAssertNotNil(page.nextWake)
-        for (seconds, x) in [(0.0, 0.0), (0.5, 100 * LoomCurve(kind: .timing("easeOut"), duration: 1, delay: 0).progress(at: 0.5)), (0.5, 100), (0, 100)] {
-            draw(after: seconds)
-            XCTAssertEqual(try XCTUnwrap(page.presentation("box")).x, x, accuracy: 1e-6)
-        }
-        XCTAssertNil(page.nextWake)
-    }
-
     func testTheListScrollsUnderTheHeaderAndShowsItsEdge() throws {
         for (meta, edges) in [("", [0, 1]), ("meta headerActive = true\n", [1, 1]), ("meta headerEdge = false\n", [0, 0])] {
             let frame = try openModal("title \"Rows\"\n" + meta + """

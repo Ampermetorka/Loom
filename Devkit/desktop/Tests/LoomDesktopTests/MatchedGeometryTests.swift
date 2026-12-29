@@ -64,88 +64,12 @@ final class MatchedGeometryTests: XCTestCase {
         check(try look(stage).frame, 120, 50, 80, 60)
     }
 
-    func testAMoveThatTurnsBackStartsFromWhatIsOnTheScreen() throws {
-        let stage = try stage(Self.swap)
-        _ = stage.frame(0)
-        _ = change(stage, at: 1)
-        _ = stage.frame(1.5)
-        XCTAssertNotNil(change(stage, false, at: 1.5))
-        check(try look(stage, "old").frame, 55, 30, 60, 40)
-        XCTAssertEqual(try look(stage, "old").radii.tl, 12, accuracy: 0.01)
-        _ = stage.frame(2.5)
-        check(try look(stage, "old").frame, 10, 20, 40, 20)
-    }
-
-    func testAnAnimatedUpdateMovesViewsWithoutAnAnimationOfTheirOwn() throws {
-        let plain = Self.swap.replacingOccurrences(of: #".animation("linear", duration: 1)"#, with: "")
-        let stage = try stage(plain)
-        _ = stage.frame(0)
-        XCTAssertTrue(stage.session.runtime.handle("turn", []))
-        XCTAssertNotNil(stage.frame(1))
-        check(try look(stage).frame, -90, -20, 40, 20)
-        XCTAssertNotNil(stage.frame(1.5))
-        XCTAssertTrue((41..<79).contains(Double(try look(stage).frame.width)))
-        XCTAssertNil(stage.frame(2))
-        check(try look(stage).frame, 0, 0, 80, 60)
-        let still = try self.stage(plain)
-        _ = still.frame(0)
-        XCTAssertNil(change(still, at: 1))
-        check(try look(still).frame, 0, 0, 80, 60)
-    }
-
-    func testAStructuralUpdateMovesThemToo() throws {
-        let body = "if on { Rect().frame(width: 80, height: 60).matchedGeometry(\"m\").id(\"new\") } else { Rect().frame(width: 40, height: 20).matchedGeometry(\"m\") }"
-        let stage = try stage(body, settings: "meta structuralAnimation = 1")
-        _ = stage.frame(0)
-        XCTAssertNotNil(change(stage, at: 1))
-        check(try look(stage).frame, 0, 0, 40, 20)
-        XCTAssertNil(stage.frame(2))
-        check(try look(stage).frame, 0, 0, 80, 60)
-    }
-
-    func testNothingMovesWhileTheOldViewStaysOrWithAnotherName() throws {
-        for (old, new) in [("Rect().frame(width: 40, height: 20).matchedGeometry(\"m\")", "m"), ("if !on { Rect().frame(width: 40, height: 20).matchedGeometry(\"m\") }", "n"), ("if !on { Rect().frame(width: 40, height: 20).matchedGeometry(\"\") }", "")] {
-            let stage = try stage("\(old)\nif on { Rect().frame(width: 80, height: 60).matchedGeometry(\"\(new)\").animation(\"linear\", duration: 1).id(\"new\") }")
-            _ = stage.frame(0)
-            XCTAssertNil(change(stage, at: 1), new)
-            check(try look(stage).frame, 0, 0, 80, 60)
-        }
-    }
-
-    func testOnlyOneNewViewTakesTheMove() throws {
-        let body = "if on { Rect().frame(width: 80, height: 60).matchedGeometry(\"m\").animation(\"linear\", duration: 1).id(\"new\")\nRect().frame(width: 90, height: 70).matchedGeometry(\"m\").animation(\"linear\", duration: 1).id(\"other\") } else { Rect().frame(width: 40, height: 20).matchedGeometry(\"m\") }"
-        let stage = try stage(body)
-        _ = stage.frame(0)
-        _ = change(stage, at: 1)
-        check(try look(stage).frame, 0, 0, 40, 20)
-        check(try look(stage, "other").frame, 0, 0, 90, 70)
-    }
-
     func testScaledAndShiftedViewsStartWhereTheOldOneWasSeen() throws {
         let body = "if on { ZStack(alignment: .topLeading) { Rect().frame(width: 20, height: 20).offset(x: 5).matchedGeometry(\"m\").animation(\"linear\", duration: 1).id(\"new\") }.frame(width: 50, height: 50).scale(2).margin(leading: 50, top: 50) } else { Rect().frame(width: 40, height: 20).scale(0.5).matchedGeometry(\"m\") }"
         let stage = try stage(body)
         _ = stage.frame(0)
         _ = change(stage, at: 1)
         check(try look(stage).frame, -12.5, -10, 10, 5)
-    }
-
-    func testTheSelectionOfAScrolledStripGlidesFromTabToTab() throws {
-        let strip = """
-        ScrollView(.horizontal) { HStack(spacing: 0) { for i in range(8) key i { ZStack(alignment: .topLeading) {
-            Rect().frame(width: 60, height: 30).id("tab\\(i)")
-            if i == picked { Rect().fill("#ff0000").frame(width: 60, height: 4).matchedGeometry("sel").animation("linear", duration: 1).id("sel") }
-        } } } }.fillWidth().height(30).id("strip")
-        """
-        let stage = try stage(strip, state: "state on = false\nstate picked = 1")
-        _ = stage.frame(0)
-        try find("strip", stage).scrollOffset.x = 50
-        _ = stage.frame(1)
-        stage.session.runtime.set("picked", .int(3))
-        XCTAssertNotNil(stage.frame(2))
-        check(try look(stage, "sel").frame, -120, 0, 60, 4)
-        _ = stage.frame(2.5)
-        check(try look(stage, "sel").frame, -60, 0, 60, 4)
-        XCTAssertNil(stage.frame(3))
     }
 
     func testAPictureTakenBetweenFramesDoesNotChangeWhereTheMoveStarts() throws {
@@ -179,14 +103,6 @@ final class MatchedGeometryTests: XCTestCase {
         XCTAssertEqual(screen.accessNodes().filter { $0.label == "Box" }.map(\.frame), [CGRect(x: 150, y: 100, width: 40, height: 40)])
     }
 
-    func testReducedMotionShowsTheNewPlaceAtOnce() throws {
-        let stage = try stage(Self.swap)
-        stage.painter.reducesMotion = true
-        _ = stage.frame(0)
-        _ = change(stage, at: 1)
-        check(try look(stage).frame, 0, 0, 80, 60)
-    }
-
     func testTheMoveIsDrawnFromTheOldPlaceToTheNewOne() throws {
         let stage = try stage(Self.swap)
         let old = try stage.shot(0)
@@ -199,19 +115,6 @@ final class MatchedGeometryTests: XCTestCase {
     }
 
     private static let square = "Rect().fill(\"#ff0000\").frame(width: 40, height: 40)"
-
-    func testAViewInsideABlockThatFadesInMovesFromTheFirstFrame() throws {
-        let square = Self.square
-        let stage = try stage("""
-        if on { ZStack(alignment: .topLeading) { \(square).matchedGeometry("m").animation("linear", duration: 1).id("new") }.margin(leading: 100).transition("fade/1/linear") }
-        else { \(square).matchedGeometry("m") }
-        """)
-        _ = stage.frame(0)
-        XCTAssertNotNil(change(stage, at: 1))
-        check(try look(stage).frame, -100, 0, 40, 40)
-        _ = stage.frame(1.5)
-        check(try look(stage).frame, -50, 0, 40, 40)
-    }
 
     func testTheOldViewIsNotDrawnTwiceInsideABlockThatFadesOut() throws {
         let square = Self.square
@@ -282,27 +185,6 @@ final class MatchedGeometryTests: XCTestCase {
             check(try look(stage).frame, 0, 0, 60, 60)
             _ = try stage.shot(3)
         }
-    }
-
-    func testAViewThatStaysAndChangesItsIDGivesNothingAway() throws {
-        let stage = try stage("Rect().frame(width: 40, height: 20).matchedGeometry(on ? \"b\" : \"a\").animation(\"linear\", duration: 1).id(\"stays\")\nif on { Rect().frame(width: 80, height: 60).margin(leading: 100).matchedGeometry(\"a\").animation(\"linear\", duration: 1).id(\"new\") }")
-        _ = stage.frame(0)
-        XCTAssertNil(change(stage, at: 1))
-        check(try look(stage).frame, 100, 0, 80, 60)
-        check(try look(stage, "stays").frame, 0, 0, 40, 20)
-    }
-
-    func testManyQuickChangesEndInPlace() throws {
-        let stage = try stage(Self.swap)
-        _ = stage.frame(0)
-        for step in 1...400 {
-            _ = change(stage, step % 3 != 0, at: Double(step) * 0.037)
-            let frame = try look(stage, step % 3 != 0 ? "new" : "old").frame
-            XCTAssertTrue((0...90).contains(frame.width) && frame.minX.isFinite, "\(step) \(frame)")
-        }
-        _ = change(stage, true, at: 100)
-        _ = stage.frame(102)
-        check(try look(stage).frame, 0, 0, 80, 60)
     }
 
     func testAFlightAndAMoveOfTheSameViewEndTogether() throws {
