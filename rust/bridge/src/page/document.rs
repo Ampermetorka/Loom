@@ -15,6 +15,22 @@ fn take<'a>(input: &mut &'a [i32]) -> Option<&'a [i32]> {
     Some(values)
 }
 
+pub(crate) fn validate(mut input: &[i32], root: i32, limit: usize) -> i64 {
+    use loom_runtime::document::{TreeError, validate_links};
+    let mut edges = Vec::with_capacity(input.len() / 2);
+    while !input.is_empty() {
+        let Some(children) = take(&mut input) else { return 1 };
+        edges.push(children);
+    }
+    match validate_links(edges.len(), root as u32 as usize, limit, |i| {
+        edges[i].iter().map(|&id| id as u32 as usize)
+    }) {
+        Ok(()) => 0,
+        Err(TreeError::Repeated(i)) => i as i64 + 1,
+        Err(TreeError::Depth(i)) => -(i as i64 + 1),
+    }
+}
+
 pub(crate) fn branches(input: &[i32], result: &mut [u8]) -> bool {
     let Some((&root, mut input)) = input.split_first() else { return false };
     let mut children = Vec::with_capacity(result.len());

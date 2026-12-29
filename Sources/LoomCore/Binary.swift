@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomWireBytes
 
@@ -843,32 +844,24 @@ extension Document {
     }
 
     static func validName(_ name: String, limit: Int, dot: Bool) -> Bool {
-        var ascii = true, dotted = false, n = 0
-        for b in name.utf8 {
-            n += 1
-            if b >= 0x80 { ascii = false; break }
-            switch b {
-            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "_"): continue
-            case UInt8(ascii: ".") where dot: dotted = true
-            default: return false
-            }
+        if name.utf8.allSatisfy({ $0 < 128 }) {
+            return loom_document_valid_name(name, name.utf8.count, max(0, limit), dot)
         }
-        if ascii { return n > 0 && n <= limit && (!dot || dotted) }
-        guard !name.isEmpty, name.count <= limit, !dot || name.contains(".") else { return false }
-        return name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || (dot && $0 == ".") }
+        guard name.count <= limit else { return false }
+        let letters = String(name.map { $0.isLetter || $0.isNumber ? "a" : $0 })
+        return loom_document_valid_name(letters, letters.utf8.count, max(0, limit), dot)
     }
 
     static func validateTree(_ nodes: [Node], root: Int32, maxDepth: Int) throws {
-        var seen = [Bool](repeating: false, count: nodes.count)
-        var stack: [(node: Int32, depth: Int)] = [(root, 0)]
-        seen[Int(root)] = true
-        while let (n, depth) = stack.popLast() {
-            for c in nodes[Int(n)].children {
-                guard !seen[Int(c)] else { throw DecodeError(message: "node graph is not a tree", offset: Int(c)) }
-                guard depth + 1 <= maxDepth else { throw DecodeError(message: "tree too deep", offset: Int(c)) }
-                seen[Int(c)] = true
-                if !nodes[Int(c)].children.isEmpty { stack.append((c, depth + 1)) }
-            }
+        var links: [Int32] = []
+        links.reserveCapacity(nodes.count * 2)
+        for n in nodes {
+            links.append(Int32(n.children.count))
+            links.append(contentsOf: n.children)
+        }
+        let result = loom_document_validate(links, links.count, root, max(0, maxDepth))
+        if result != 0 {
+            throw DecodeError(message: result < 0 ? "tree too deep" : "node graph is not a tree", offset: Int(abs(result) - 1))
         }
     }
 
