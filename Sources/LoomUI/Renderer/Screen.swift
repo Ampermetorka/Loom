@@ -76,6 +76,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if scenes != nil { loom_host_scene_parts(!GlassHost.capturing && !clock.usesRecordedTime) }
         if hostedPage != nil { loom_host_page_part(part, (painter.holdsContent ? 2 : 0) | (painter.scrollPlanes.contains(.view) ? 4 : 0) | ((1 << UInt32(raisedScrolls.count)) - 1) << 3) }
         guard page.children.allSatisfy({ loom_host_page_child($0, $1, $2, $3) }) else { return decline("invalid hosted page") }
+        for (name, layer) in raised where layer.presented?.isForeground == false && layer.screen.scenes != nil && layer.screen.permitsRustDisplay {
+            guard let part = layer.presented, let source = layer.screen.hostedPage, let handle = source.handle, let root = source.handles([part.element]).first else { continue }
+            loom_host_page_presented_scene(name, handle, UInt64(truncatingIfNeeded: root.id), part.origin.x, part.origin.y)
+        }
         if part == 0 { reportReadyPictures(on: page.handle, owner: 0) }
         guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return decline("too many rounded corners") }
         guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
@@ -215,9 +219,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 }
             }
         }
-        for (name, layer) in raised where layer.presented?.isForeground == false {
+        for (name, layer) in raised where layer.presented?.isForeground == false && layer.screen.beganNumber != frameNumber {
             let child = layer.screen
-            guard child.beganNumber != frameNumber else { continue }
             child.beganNumber = frameNumber
             if !child.isDrawn(with: frameRoot ?? self) {
                 if !child.permitsRustDisplay { child.bindPrivateText(time); continue }

@@ -710,9 +710,10 @@ pub(super) fn draw(
         batch.spend(page.display.ops.len())?;
         loom_render::runtime::Input::Runtime(page).validate()?;
         let t = exact.unwrap_or(Affine::IDENTITY);
+        let [x, y] = page.resources.presented_origin();
         let origin = Affine {
-            tx: layer.frame.x,
-            ty: layer.frame.y,
+            tx: layer.frame.x + x,
+            ty: layer.frame.y + y,
             ..Affine::IDENTITY
         }
         .then(t);
