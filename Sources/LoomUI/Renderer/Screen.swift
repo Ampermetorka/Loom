@@ -350,7 +350,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         hostedPage.wake { _ = layout(in: size) }
         endStoppedInput(at: clock.now)
         if syncSearches() { _ = layout(in: size) }
-        painter.tabs?.sync(self)
     }
 
     public func wakeForReading() { wakeHostedPage() }
@@ -1048,7 +1047,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             root = layout(in: size)
             root = settle() ?? root
         }
-        painter.tabs?.sync(self)
         if let pins = painter.rowPins {
             pins.update(self)
             root = runtime.root
@@ -1644,7 +1642,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             hover(p, cause: .move, relights: false)
             return loom_host_redraw()
         }
-        if held, painter.tabs?.drag(to: p, timestamp: tabEventTime) == true { return loom_host_redraw() }
         if bodyPointer(held ? .drag : .up, p) { return loom_host_redraw() }
         if held { legendPress?.move(to: p) }
         if !held { cancelGlass() }
@@ -1849,7 +1846,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func cancelTabSelection() -> Bool {
-        guard rustHoldsTab || painter.tabs?.cancelSelection() == true else { return false }
+        guard rustHoldsTab else { return false }
         hostedPointer([[.int(7)]], at: .zero, modifiers: 0)
         loom_host_redraw()
         return true
@@ -1971,7 +1968,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return loom_host_redraw()
         }
         guard parent != nil || CGRect(origin: .zero, size: size).contains(p) else { return }
-        if button != 0, painter.reorder?.drag.phase == .dragging || painter.bar.isPressed || painter.tabs?.isHeld == true { return }
+        if button != 0, painter.reorder?.drag.phase == .dragging || painter.bar.isPressed || rustHoldsTab { return }
         if reorder != nil { finishReorder() }
         cancelGlass()
         if button == 0 {
@@ -2051,10 +2048,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if bodyPointer(.down, p) { return loom_host_redraw() }
         }
         let control = pressTarget(p, Self.takesPressFirst)
-        if !runtime.rustOnly, !drawsRustPage, control == nil, painter.tabs?.press(at: p, timestamp: tabEventTime) == true {
-            pressBegin(at: p, replacing: false)
-            return loom_host_redraw()
-        }
         if clicks > 1, document.meta["tableRowPointerActivation"]?.isTruthy == true, pressTarget(p, Self.outranksText) == nil { if !drawsRustPage { pressBegin(at: p, replacing: false) }; return }
         pressedSpoiler = control == nil ? spoiler(at: p) : nil
         if pressedSpoiler != nil {
@@ -2216,7 +2209,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if drawsRustPage { painter.scrollPaths?.follow(self) }
         if button == 0 {
             let tap = pressedChild == nil && gestures.drag?.finishes(at: p, threshold: pressSlop) != true && painter.menu == nil && !buttonPressCancelled && !clearing && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
-            let tab = rustHoldsTab, picks = tap || tab || (rustHoldsRow && reorder?.drag.isActive == true) || painter.tabs?.isHeld == true || drag?.kind == .stepSlider || painter.pressed?.kind == .segments || picksChart
+            let tab = rustHoldsTab, picks = tap || tab || (rustHoldsRow && reorder?.drag.isActive == true) || drag?.kind == .stepSlider || painter.pressed?.kind == .segments || picksChart
             let local = pointerPress?.checksWindowHit == true ? painter.pressed.flatMap { windowPointerHit($0, at: p) } : nil
             if hostedPointer(!rustHoldsRow && reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(1), .double(p.x), .double(p.y), local.map { .list([.double($0.x), .double($0.y)]) } ?? .null, .bool(!picks), .int(selectingText ? 1 : clicks)]], at: p, modifiers: modifiers) || tab { return }
         }
@@ -2274,7 +2267,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 finishFieldPress(field)
             }
         }
-        if button == 0, painter.tabs?.release(at: p) == true { return loom_host_redraw() }
         if button == 0, bodyPointer(.up, p) {
             hover(p)
             return loom_host_redraw()

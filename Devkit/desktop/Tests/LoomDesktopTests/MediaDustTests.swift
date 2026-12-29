@@ -33,21 +33,22 @@ final class MediaDustTests: ScreenTestCase {
             """, size: size)
             screen.painter.isActive = { true }
             screen.frame(size, scale: 1, time: 0)
-            let particles = try XCTUnwrap(screen.painter.particleOverlays.values.first?.particles)
+            let page = try XCTUnwrap(screen.hostedPage)
+            let particles = try XCTUnwrap(page.particles())
             XCTAssertEqual(particles.names, [""])
             XCTAssertEqual(particles.sides, [6])
             XCTAssertEqual(particles.sparks.first?.x, 60)
             XCTAssertEqual(particles.sparks.first?.y, 40)
             screen.frame(size, scale: 1, time: 0.5)
-            XCTAssertEqual(particles.sparks.count, 31)
-            let before = particles.sparks
+            let before = try XCTUnwrap(page.particles()).sparks
+            XCTAssertEqual(before.count, 31)
             screen.painter.glass.keyWindow = { false }
             screen.painter.isActive = { false }
             screen.frame(size, scale: 1, time: 1)
-            XCTAssertEqual(particles.sparks, before)
+            XCTAssertEqual(try XCTUnwrap(page.particles()).sparks, before)
             screen.painter.isActive = { true }
             screen.frame(size, scale: 1, time: 5)
-            XCTAssertEqual(particles.sparks, before)
+            XCTAssertEqual(try XCTUnwrap(page.particles()).sparks, before)
         }
     }
 

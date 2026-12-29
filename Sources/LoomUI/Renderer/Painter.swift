@@ -227,8 +227,6 @@ public final class Painter {
     private(set) var strips: [ElementLink] = []
     let swipes: RowSwipes
     var spaceInks: ((Element, Value, CGFloat, CGFloat) -> [Ink])?
-    let tabs: TabGroup?
-    private var raisedTabs: TabGroup?
     let rowPins: RowPins?
     let scrollPaths: ScrollPaths?
     var embed: ((String, Element, Canvas, CGRect, Radii, Area) -> Bool)?
@@ -291,7 +289,6 @@ public final class Painter {
         self.images = images
         animations = Animations(document)
         cubes = Cubes(document)
-        tabs = TabGroup(document)
         rowPins = document.uses(.rowPin) ? RowPins() : nil
         scrollPaths = document.uses(.scrollPath) ? ScrollPaths() : nil
         tilts = PointerTilts(document, scrollPaths)
@@ -382,8 +379,7 @@ public final class Painter {
         exactFrames = exact
         watch?.begin(at: time)
         defer { watch?.end() }
-        raisedTabs = tabs?.hasLens == true ? tabs : nil
-        isCalm = tilts.isEmpty && cubes.isEmpty && swipes.isEmpty && presses.isEmpty && pressed == nil && fades.isEmpty && reorder == nil && textDrag?.isActive != true && fieldDrop == nil && tabs?.isEmpty != false && rowPins?.isFollowing != true && rowMoves.isEmpty && pulses.isEmpty
+        isCalm = tilts.isEmpty && cubes.isEmpty && swipes.isEmpty && presses.isEmpty && pressed == nil && fades.isEmpty && reorder == nil && textDrag?.isActive != true && fieldDrop == nil && rowPins?.isFollowing != true && rowMoves.isEmpty && pulses.isEmpty
         if let trust = followed?.runtime.trust { limits = LoomLimits.of(trust) }
         transitions.begin(root, size: size, scale: scale, at: time, rests: isFixture, blurLimit: limits.blur, order: { self.ordered($0) })
         if prepareExternalGlassPresses(in: root) { again(Self.glassFrame) }
@@ -392,7 +388,7 @@ public final class Painter {
             isCalm = false
             again(1.0 / 60)
         }
-        skipsContainers = reusesChildren && !holdsContent && transitions.isEmpty && rowMoves.isEmpty && reorder == nil && tabs?.isEmpty != false && bodies == nil && confetti == nil && externalGlassPresses.isEmpty
+        skipsContainers = reusesChildren && !holdsContent && transitions.isEmpty && rowMoves.isEmpty && reorder == nil && bodies == nil && confetti == nil && externalGlassPresses.isEmpty
         startRows()
         turnedSparks = TurnedSparks()
         mediaPlayers.begin(at: time, inActiveWindow: glass.keyWindow())
@@ -874,12 +870,6 @@ public final class Painter {
     }
 
     private func drawChildren(_ e: Element, _ canvas: Canvas, _ visible: Area) {
-        if let raisedTabs, e === raisedTabs.container { return drawTabs(raisedTabs, e, canvas, visible) }
-        if let tabs, e === tabs.group, e === tabs.container { drawMarker(tabs, canvas) }
-        drawCopies(e, canvas, visible)
-    }
-
-    func drawCopies(_ e: Element, _ canvas: Canvas, _ visible: Area) {
         guard repeats, !e.kind.isTransparent, let copies = LoomReplicas(e.style.replicate, limit: replicaLimit) else {
             return drawOnce(e, canvas, visible)
         }
@@ -958,7 +948,6 @@ public final class Painter {
         }
         defer {
             drawPinned(pins(in: e), canvas, visible)
-            if raisedTabs == nil, let tab = tabs?.pickup, tab.layoutParent === e { draw(tab, look(tab), canvas, visible, raised: true) }
         }
         defer { drawLeaving(transitions.leaving(lastIn: e), of: e, canvas, visible) }
         guard mayHoldCut(e), holdsCut(e) else {
@@ -1047,7 +1036,6 @@ public final class Painter {
     public func draw(_ e: Element, _ look: Look, _ canvas: Canvas, _ visible: Area, raised: Bool = false, isLeaving: Bool = false) {
         if hidesDividers, e.kind == .divider { return }
         if drawsGone, !isBetweenFrames && animations.isTaken(e) || !isLeaving && transitions.lifts(e) { return }
-        if let raisedTabs, raisedTabs.holdsBack(e) { return }
         var canvas = canvas
         if canvas.isExact || !exactFrames.isEmpty { canvas.isExact = exactFrames.contains(e.style.id) }
         let (isListed, isReplaying) = (isListing, replays)
@@ -1141,17 +1129,15 @@ public final class Painter {
         if swapSide?.element !== e, let swap = swap(e, look) { return drawSides(e, look, swap, canvas, visible, raised: raised) }
         var canvas = look.isFractional && !canvas.isShifted ? shaken(e, canvas).anchored(above: e) : shaken(e, canvas), c = canvas
         if mayRest, swells.isEmpty, externalGlassPresses.isEmpty, isAtRest(e, look, canvas) { return drawAtRest(e, look, canvas, visible) }
-        if !raised, let tabs, tabs.pickup === e { return }
         arrive(e, in: canvas.place)
         let moving = transitions.pose(e)
         if let offset = moving?.offset { canvas.t = canvas.t.moved(Double(offset.x), Double(offset.y)) }
-        if raisedTabs == nil, let tabs, e === tabs.container, e !== tabs.group { drawMarker(tabs, canvas.moved(Double(e.frame.minX), Double(e.frame.minY), opacity: 1)) }
         let leaf = !e.hasChildren
         let (shown, wakeUnlessCulled) = oldSide(e).map { ($0, nil) } ?? animated(e, deferringWake: leaf)
         var culled = false
         defer { if let wakeUnlessCulled, !culled { again(wakeUnlessCulled) } }
-        let swipe = swipes.swipe(e), tab = tabs?.pose(of: e, at: time), pin = rowPins?.pose(of: e, at: time)
-        if tab?.moves == true || pin?.moves == true { again(1.0 / 60) }
+        let swipe = swipes.swipe(e), pin = rowPins?.pose(of: e, at: time)
+        if pin?.moves == true { again(1.0 / 60) }
         if look.oneSided, (shown?.turn ?? Turn(e)).facesAway { return }
         let frame = shown?.frame ?? (canvas.isShifted && !look.isFractional ? canvas.snapped(e) : e.layerFrame), side = cubes.face(e), turned = side?.face.pose(frame)
         if let side, let turned {
@@ -1171,12 +1157,11 @@ public final class Painter {
         dim(e, &c)
         guard c.alpha > 0.001 || moving != nil && !drawsGone && animations.matchesViews else { return }
         var bend: Homography?
-        if turned != nil || shown != nil || swipe != nil || tab != nil || pin != nil || look.moves(e) {
+        if turned != nil || shown != nil || swipe != nil || pin != nil || look.moves(e) {
             let posture = shown?.turn, own = turned ?? pose(e, posture, frame), under = Affine.translation(0, Double(pin?.shift ?? 0)).then(path?.move ?? Affine()).then(canvas.t)
-            c.t = (tab.map { own.then($0.pose.affine(e, frame)) } ?? own).then(under)
+            c.t = own.then(under)
             if side != nil || posture?.isDeep ?? (look.hasMatrix || !e.style.rotation3D.isNull), bodies?.placement(of: e) == nil {
-                let rest = (tab?.pose.affine(e, frame) ?? .scale(1, 1)).then(under)
-                bend = .bend(own, side.map { $0.face.whole(frame) } ?? (posture ?? Turn(e)).whole(frame), before: rest)
+                bend = .bend(own, side.map { $0.face.whole(frame) } ?? (posture ?? Turn(e)).whole(frame), before: under)
             }
             if posture?.matrix != nil || look.hasMatrix, own.inverse == nil { return }
             if let path { c.t = path.scaled.then(c.t) }
@@ -1547,16 +1532,14 @@ public final class Painter {
     }
 
     private func particleOverlay(_ e: Element, _ c: Canvas, _ bounds: CGRect) {
+        guard case let .record(fields) = e.style.particles, fields["style"]?.text == "spoiler" else {
+            particleOverlays.removeValue(forKey: ObjectIdentifier(e))
+            return particles(e, c, bounds)
+        }
         let id = ObjectIdentifier(e), overlay = particleOverlays[id].flatMap { $0.owner === e ? $0 : nil } ?? ParticleOverlay(e)
         (particleOverlays[id], overlay.turn) = (overlay, turn)
-        guard case let .record(fields) = e.style.particles, fields["style"]?.text == "spoiler" else {
-            overlay.dust = nil
-            let emitter = overlay.particles ?? Particles()
-            overlay.particles = emitter
-            return particles(e, c, bounds, emitter)
-        }
         let dust = overlay.dust ?? MediaDust()
-        (overlay.particles, overlay.dust) = (nil, dust)
+        overlay.dust = dust
         let opacity = dust.update(revealed: fields["revealed"]?.isTruthy == true, at: time)
         if dust.fading { again(1.0 / 60) }
         guard opacity > 0 else { return }
@@ -2013,7 +1996,7 @@ public final class Painter {
         case .chart: chart(e, c, bounds)
         case .chartPreview: chartPreview(e, c, bounds)
         case .chartLegend: chartLegend(e, c, bounds)
-        case .particles: particles(e, c, bounds, Particles.of(e), visible)
+        case .particles: particles(e, c, bounds, visible)
         case .voiceBlob: voiceBlob(e, c, bounds, visible)
         case .timePicker: timePicker(e, c)
         case .glassWave: if glassWave(e, c, bounds) { again(1.0 / 60) }
@@ -2021,18 +2004,25 @@ public final class Painter {
         }
     }
 
-    private func particles(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ particles: Particles, _ visible: Area = .everywhere) {
-        let seen = !reducesMotion && !c.t.area(bounds).shared(visible).isEmpty
-        if particles.update(e, palette, time, in: bounds.size, limit: dustLimit, limits: limits, active: active || glass.keyWindow(), seen: seen, turn: turn) {
-            let next = particles.next { $0.isEmpty ? nil : images.size($0) }
-            if next.extent.map({ c.t.area($0).shared(visible).isEmpty }) != true { pace(next.frame) }
+    private func particles(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ visible: Area = .everywhere) {
+        #if LOOM_PORTABLE && !os(Android)
+        let source: (handle: UInt64, instance: Int)
+        if let inkScene {
+            guard let pair = inkScene.emission(e) else { return }
+            source = pair
+        } else {
+            guard let page = (followed?.runtime.delegate as? Screen)?.hostedPage, let handle = page.handle,
+                  let index = page.handles([e]).first?.index else { return }
+            source = (handle, index)
         }
+        guard let particles = ParticlePicture(source.handle, source.instance) else { return }
         if particles.isSprite {
-            guard seen else { return }
+            guard !reducesMotion, !c.t.area(bounds).shared(visible).isEmpty else { return }
             c.clipping(bounds, Radii()) { drawParticles(e, $0, particles) }
         } else {
             drawParticles(e, c, particles)
         }
+        #endif
     }
 
     private func draw(_ parts: [LayerPart], of e: Element, _ c: Canvas, at origin: CGPoint, _ visible: Area) {
@@ -2051,13 +2041,16 @@ public final class Painter {
         }
     }
 
-    private func drawParticles(_ e: Element, _ c: Canvas, _ particles: Particles) {
+    private func drawParticles(_ e: Element, _ c: Canvas, _ particles: ParticlePicture) {
         let blend = particles.additive ? Blend("plusL") : nil
         var remainingPixels = dustLimit == nil ? 8_388_608.0 : 1_048_576.0
-        for (cell, range) in particles.ranges.enumerated() where !range.isEmpty {
-            let name = particles.names[cell], side = CGSize(width: particles.sides[cell], height: particles.sides[cell])
+        var sparks = particles.sparks
+        for (index, cell) in particles.cells.enumerated() where sparks.first?.cell == index {
+            let name = cell.name, side = CGSize(width: cell.side, height: cell.side)
             let art = name.isEmpty ? nil : images.art(name), base = name.isEmpty || particles.isSprite ? side : images.size(name) ?? side
-            for spark in particles.sparks[range] {
+            while let point = sparks.first, point.cell == index {
+                sparks = sparks.dropFirst()
+                let spark = Spark(x: point.x, y: point.y, scale: point.scale, turn: point.turn, ink: Ink(point.red, point.green, point.blue, point.alpha))
                 let size = CGSize(width: base.width * spark.scale, height: base.height * spark.scale)
                 let rect = CGRect(x: spark.x - size.width / 2, y: spark.y - size.height / 2, width: size.width, height: size.height)
                 if particles.isSprite {
@@ -2071,7 +2064,7 @@ public final class Painter {
                     dot.fill(rect, Radii(Double(min(size.width, size.height)) / 2), spark.ink)
                     continue
                 }
-                let ink = spark.ink.opaque(1), tint = particles.tinted[cell] ? ink : nil
+                let ink = spark.ink.opaque(1), tint = cell.tinted ? ink : nil
                 func paint(_ canvas: Canvas) {
                     var rotated = canvas
                     rotated.alpha *= spark.ink.a

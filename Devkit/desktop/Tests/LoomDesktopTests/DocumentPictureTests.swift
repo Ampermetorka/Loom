@@ -131,6 +131,20 @@ final class DocumentPictureTests: DesktopStageTestCase {
         XCTAssertTrue(try XCTUnwrap(empty.cgImage).pixels.allSatisfy { $0 == 0 })
     }
 
+    func testADocumentPictureReadsBothParticleSources() throws {
+        let page = try ink("""
+        HStack(spacing: 0) {
+            Particles(birthRate: 1, lifetime: 2, size: 8, color: "#ff0000").frame(width: 20, height: 20)
+            Rect().fill("#0000ff").frame(width: 20, height: 20).particles(birthRate: 1, lifetime: 2, size: 8, color: "#00ff00")
+        }
+        """)
+        let image = try XCTUnwrap(page.renderedImage(scale: 2))
+        XCTAssertEqual(pixel(image, 20, 20), [0, 0, 255, 255])
+        XCTAssertEqual(pixel(image, 60, 20), [0, 255, 0, 255])
+        XCTAssertEqual(pixel(image, 42, 2), [255, 0, 0, 255])
+        XCTAssertEqual(pixel(image, 2, 2), [0, 0, 0, 0])
+    }
+
     func testADocumentBecomesAPicture() throws {
         let stamp = try XCTUnwrap(LoomPixelImage.made(width: 2, height: 2, bytesPerRow: 8, pixels: (0 ..< 4).flatMap { _ in [255, 0, 0, 255] as [UInt8] }))
         let source = "ZStack(alignment: .topLeading) { Rect().fill(\"#ff0000\").frame(width: 20, height: 20); Path(\"M0 0h1v1h-1zM20 0h20v10h-20zM39 19h1v1h-1z\").fill(\"#00ff00\").frame(width: 40, height: 20); Image(\"stamp\").frame(width: 10, height: 10).offset(x: 30, y: 10) }.frame(width: 40, height: 20)"
