@@ -1,5 +1,8 @@
 import CLoomBridge
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 struct CodeLayout {
     struct Row: Equatable {

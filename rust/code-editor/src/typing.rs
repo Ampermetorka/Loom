@@ -313,6 +313,12 @@ impl<'a> CodeTyping<'a> {
         let Some((unit, partner, forward)) = self.units.get(index).and_then(|&unit| bracket(unit)) else {
             return BracketSearch::Missing;
         };
+        if at >= self.units.len() || index.abs_diff(at) > Self::BRACKET_SCAN_LIMIT
+            || depth > index.abs_diff(at) || (forward && at < index) || (!forward && at > index)
+            || (self.units[at] != unit && self.units[at] != partner)
+        {
+            return BracketSearch::Missing;
+        }
         let depth = match (is_ignored, self.units.get(at)) {
             (true, _) if depth == 0 => return self.anchor(index + 1, caret),
             (true, _) => depth,

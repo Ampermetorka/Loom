@@ -191,7 +191,10 @@ pub fn act(id: u64, action: u8, first: isize, second: isize, extending: bool, te
         let buffer = &mut document.buffer;
         let range = clamped(first, second, buffer.length());
         match action {
-            1 => buffer.reset(text),
+            1 => {
+                document.change = None;
+                buffer.reset(text);
+            }
             2 => buffer.select(range),
             3 => buffer.move_head(range.location, extending),
             4 => buffer.move_caret(movement(first), extending),
@@ -429,12 +432,26 @@ mod tests {
     }
 
     #[test]
+    fn resetting_a_document_discards_unread_edits() {
+        let id = buffer(0, "before").id;
+        act(id, 7, 6, 0, false, "!");
+        act(id, 1, 0, 0, false, "x");
+        assert!(!change(id).present);
+        act(id, 7, 1, 0, false, "y");
+        let next = change(id);
+        assert_eq!((next.location, next.removed, next.inserted), (1, 0, 1));
+        assert!(free(id));
+    }
+
+    #[test]
     fn a_freed_object_answers_with_nothing() {
         let id = buffer(0, "()").id;
         let asked = brackets(id, Brackets::default(), false);
         assert_eq!((asked.step, brackets(id, brackets(id, asked, false), false)), (1, Brackets { index: 0, at: 1, depth: 0, step: 2 }));
         assert_eq!(brackets(id, asked, true).step, 3);
         assert_eq!(brackets(id, Brackets { index: 9, at: usize::MAX, depth: 1, step: 1 }, false).step, 3);
+        assert_eq!(brackets(id, Brackets { at: usize::MAX, ..asked }, false), NO_BRACKETS);
+        assert_eq!(brackets(id, Brackets { depth: usize::MAX, ..asked }, false), NO_BRACKETS);
         assert!(free(id));
         assert_eq!((act(id, 5, 0, 0, false, "x").length, brackets(id, Brackets::default(), false).step), (0, 3));
         assert!([layout(id, 9.0, 1.0), matches(id, "x"), text(id, 0, 0)].iter().all(|answer| answer.state != DONE));
