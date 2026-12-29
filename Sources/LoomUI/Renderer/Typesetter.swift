@@ -711,12 +711,12 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
     fileprivate func keepStreamLayout(_ layout: StreamLayout, for key: StreamLayoutKey) { streamLayouts[key] = layout }
 
     fileprivate func split(_ spans: [Span], keeps: Bool = true) -> Split {
-        let mark = spans.hashValue
-        if let made = splits[mark]?.first(where: { $0.spans == spans }) { return made }
-        let start = spans.count > 1 ? spans[0].hashValue : nil
+        let mark = keeps ? spans.hashValue : 0
+        if keeps, let made = splits[mark]?.first(where: { $0.spans == spans }) { return made }
+        let start = keeps && spans.count > 1 ? spans[0].hashValue : nil
         let earlier = start.flatMap { starts[$0] ?? olderStarts[$0] }
         let made: Split
-        if let known = olderSplits[mark]?.first(where: { $0.spans == spans }) {
+        if keeps, let known = olderSplits[mark]?.first(where: { $0.spans == spans }) {
             made = known
         } else {
             nextSplitId &+= 1
