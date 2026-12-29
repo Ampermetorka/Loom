@@ -232,8 +232,8 @@ struct Snapshot {
             var parent = parent
             if let role = reader.role(of: e) {
                 let path = paths[ObjectIdentifier(e)]!, spoken = reader.spoken(e, role: role)
-                let waits = sequence(first: e, next: \.parent).contains { $0.style.busy }
-                let actions = waits ? [] : LoomNamedAction.offered(by: e).map { list(["i\($0.index)", string($0.name)]) }
+                let entry = e.kind == .keyEntry && !e.style.secure && e.style.secretField.isEmpty
+                let actions = e.isInBusySubtree ? nil : LoomNamedAction.offered(by: e).map { list(["i\($0.index)", string($0.name)]) }
                 let moves = e.reorderableRow.flatMap { loop, moved -> [ReorderMove.Action]? in
                     guard let index = loop.reorderIndex(of: moved), let range = loop.movableRange(around: index, reach: 1) else { return nil }
                     return ReorderMove.actions(from: index, in: range, horizontal: moved.layoutChildren.first?.layoutParent?.rowLineIsHorizontal == true) { runtime.environment?.localized($0) }
@@ -243,11 +243,11 @@ struct Snapshot {
                 case .chartLegend where !e.style.disabled: ChartAccessibility.seriesSteps(ChartData.parse(x: .null, series: e.style.series, includeValues: false).series)
                 default: []
                 }
-                let offered = waits ? [] : LoomAccessibilityActions(for: e, moves: moves ?? [], charts: charts).names.map(string)
+                let offered = actions == nil ? [] : LoomAccessibilityActions(for: e, moves: moves ?? [], charts: charts).names.map(string)
                 for (name, data) in [
                     ("parent", parent), ("role", string(String(describing: spoken.state ?? role))), ("label", string(spoken.label)),
-                    ("value", spoken.value.map(string) ?? "n"), ("number", spoken.number.map(bits) ?? "n"), ("on", spoken.isOn.map { value(.bool($0)) } ?? "n"),
-                    ("help", string(spoken.help)), ("enabled", value(.bool(!e.style.disabled))), ("actions", list(actions)), ("offered", list(offered)),
+                    ("value", entry ? string(e.style.text) : spoken.value.map(string) ?? "n"), ("number", spoken.number.map(bits) ?? "n"), ("on", spoken.isOn.map { value(.bool($0)) } ?? "n"),
+                    ("help", string(entry && !e.style.accessibilityValue.text.isEmpty ? e.style.accessibilityValue.text : spoken.help)), ("enabled", value(.bool(!e.style.disabled))), ("actions", list(actions ?? [])), ("offered", list(offered)),
                 ] { row(path, "access." + name, data) }
                 if !LoomAccessibilityRole.exposesNestedChildren(named: e.style.accessibilityRole) { return }
                 parent = path
