@@ -305,16 +305,29 @@ mod hosted {
             "arguments" => {
                 use loom_tools::arguments::Arguments;
                 let args = words(request, "arguments")?;
-                let allowed = words(request, "allowed")?;
-                let flags = words(request, "flags")?;
+                let command = field(request, "command")?;
                 let program = field(request, "program")?;
-                let parsed = Arguments::parse(
-                    field(request, "command")?,
-                    &args,
-                    &allowed.iter().map(String::as_str).collect::<Vec<_>>(),
-                    &flags.iter().map(String::as_str).collect::<Vec<_>>(),
-                )
-                .map_err(|e| e.replacen(" for loomc ", &format!(" for {program} "), 1))?;
+                let flags = words(request, "flags")?;
+                let switches: Vec<_> = flags.iter().map(String::as_str).collect();
+                let (parsed, usage) = if request.contains("allowed") {
+                    let allowed = words(request, "allowed")?;
+                    let parsed = Arguments::parse(
+                        command,
+                        &args,
+                        &allowed.iter().map(String::as_str).collect::<Vec<_>>(),
+                        &switches,
+                    )
+                    .map_err(|e| e.replacen(" for loomc ", &format!(" for {program} "), 1))?;
+                    (parsed, false)
+                } else {
+                    Arguments::for_host(
+                        command,
+                        &args,
+                        program,
+                        &switches,
+                        request.field("usage").is_truthy(),
+                    )?
+                };
                 let list =
                     |items: Vec<&str>| Value::list(items.into_iter().map(Value::string).collect());
                 let values = loom_compiler::Record::from_pairs(
@@ -329,6 +342,7 @@ mod hosted {
                     ("libraries", list(parsed.libraries)),
                     ("flags", list(parsed.flags.into_iter().collect())),
                     ("wantsJSON", Value::Bool(parsed.json)),
+                    ("usage", Value::Bool(usage)),
                 ])))
             }
             "find" => {
