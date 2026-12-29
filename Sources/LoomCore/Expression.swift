@@ -67,7 +67,7 @@ public struct Expr: Hashable {
         private static func input(_ op: Instr) -> Value {
             switch op {
             case let .slot(s): return .int(Int(s))
-            case let .field(site): return .string(site.name)
+            case let .field(name): return .string(name)
             case let .local(l): return .list([.int(Int(l))])
             case let .apply(f, _): return .list([.int(Int(f)), .null])
             case let .each(_, f, base): return .list([.int(Int(f)), .int(Int(base))])

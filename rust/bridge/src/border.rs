@@ -7854,6 +7854,8 @@ fn style_name<T: Copy>(name: *const u8, len: usize, fallback: T, lookup: impl Fn
 }
 
 control_calls! {
+    fn loom_list_subsequence(input:*const isize,count:usize,output:*mut isize,capacity:usize) -> u32 = FAILED, fill(input,count,output,capacity,crate::page::merge::subsequence);
+    fn loom_list_placements(removed:*const isize,count:usize,pairs:*const isize,length:usize,output:*mut isize,capacity:usize) -> u32 = FAILED, fill_from_two((removed,count),(pairs,length),(output,capacity),crate::page::merge::placements);
     fn loom_style_node(name:*const u8,len:usize) -> u8 = u8::MAX, style_name(name,len,u8::MAX,crate::page::style::node);
     fn loom_style_property(name:*const u8,len:usize) -> u16 = u16::MAX, style_name(name,len,u16::MAX,crate::page::style::property);
     fn loom_style_kind_flags(id:u8) -> u16 = 0, crate::page::style::kind_flags(id);

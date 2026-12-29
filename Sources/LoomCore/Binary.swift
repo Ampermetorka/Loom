@@ -546,7 +546,7 @@ extension Document {
         case let .push(v): w.u8(0); w.value(v)
         case let .slot(s): w.u8(1); w.uint(Int(s))
         case let .local(l): w.u8(2); w.uint(Int(l))
-        case let .field(f): w.u8(3); w.string(f.name)
+        case let .field(name): w.u8(3); w.string(name)
         case .index: w.u8(4)
         case let .unary(op): w.u8(5); w.u8(op.rawValue)
         case let .binary(op): w.u8(6); w.u8(op.rawValue)
