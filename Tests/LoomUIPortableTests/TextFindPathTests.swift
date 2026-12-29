@@ -110,44 +110,4 @@ final class TextFindPathTests: XCTestCase {
         let path = try XCTUnwrap(LoomTextFindPath.path(of: second, within: root))
         XCTAssertTrue(LoomTextFindPath.element(at: path, within: root) === second)
     }
-
-    func testTheRowMovesToTheMiddleOfTheListItIsIn() throws {
-        let page = try table()
-        let list = try page.list(in: .list)
-        let row = try page.row(30, of: list)
-        let top = try XCTUnwrap(row.layoutChildren.first), scroll = try XCTUnwrap(list.layoutParent?.layoutParent)
-        XCTAssertEqual(page.frame(of: scroll), CGRect(x: 0, y: 40, width: 200, height: 160))
-        for offset in [0, 120] as [CGFloat] {
-            scroll.scrollOffset.y = offset
-            page.layout()
-            let target = try XCTUnwrap(LoomTextFindPath.scroll(to: top, of: list, frame: page.frame))
-            XCTAssertTrue(target.scroll === scroll)
-            scroll.scrollOffset.y = target.offset
-            XCTAssertEqual(page.frame(of: top).minY, 120, accuracy: 1e-9)
-        }
-        let strip = try page.strip(in: row)
-        XCTAssertTrue(try XCTUnwrap(LoomTextFindPath.scroll(to: top, of: strip, frame: page.frame)).scroll === scroll)
-    }
-
-    func testAListWithoutAVerticalScrollCannotMove() throws {
-        let page = try Page("ScrollView(.horizontal) { HList { for i in range(0, 3) key i { Text(\"\\(i)\") } } }.frame(width: 200, height: 40)")
-        let list = try page.list(in: .hlist)
-        let row = try page.row(0, of: list)
-        XCTAssertNil(LoomTextFindPath.scroll(to: row, of: list, frame: page.frame))
-    }
-
-    func testEveryStripAroundAResultMovesItToTheMiddle() throws {
-        let page = try table()
-        let list = try page.list(in: .list)
-        let row = try page.row(0, of: list)
-        let strip = try page.strip(in: row)
-        for index in 0..<4 { _ = try page.row(index, of: strip) }
-        let title = try XCTUnwrap(find("title 0", in: row)), cell = try XCTUnwrap(find("cell 0 3", in: row))
-        LoomTextFindPath.center(title, frame: page.frame) { _, _ in XCTFail("no strip around a title") }
-        var moves: [(Element, CGFloat)] = []
-        LoomTextFindPath.center(cell, frame: page.frame) { moves.append(($0, $1)) }
-        XCTAssertEqual(moves.count, 1)
-        XCTAssertEqual(moves.first?.0.kind, .hscroll)
-        XCTAssertEqual(moves.first?.1 ?? .nan, 75, accuracy: 1e-9)
-    }
 }

@@ -11209,7 +11209,6 @@ control_calls! {
 
 control_calls! {
     fn loom_find_scan(total:isize,processed:isize,rows:isize,glyphs:isize,results:isize,omitted:bool) -> find_text::Scan = find_text::Scan::default(), find_text::scan(total,processed,rows,glyphs,results,omitted);
-    fn loom_find_supports(code:u8,pager:bool,width:f64,height:f64) -> bool = false, find_text::supports(code,pager,width,height);
     fn loom_find_style(plain:bool,counter_empty:bool,roll_null:bool,effects:bool,frames:bool,above:bool,below:bool) -> bool = false, plain && counter_empty && roll_null && !effects && !frames && !above && !below;
     fn loom_find_keep(complete:bool,size:isize,room:isize) -> bool = false, complete && size<=room;
     fn loom_find_notify(observed:bool,notifying:bool) -> bool = false, observed && !notifying;
@@ -11471,7 +11470,6 @@ control_calls! {
     fn loom_find_visible(hidden:bool,opacity:f64,pager:bool) -> bool = false, !hidden && opacity>0. && !pager;
     fn loom_find_moving(effects:bool,scale:f64,x:f64,y:f64,angle:f64) -> bool = true, effects || scale!=1. || x!=1. || y!=1. || angle!=0.;
     fn loom_find_static(moves:bool,clip:bool,scroll:bool) -> bool = false, !moves && (!clip || scroll);
-    fn loom_find_row_target(row:f64,top:f64,position:f64,height:f64) -> f64 = position, row-top+position-height/2.;
     fn loom_find_cache(observed:bool,evaluate:bool,image:bool) -> bool = false, observed && !evaluate && !image;
 }
 
@@ -11689,7 +11687,6 @@ control_calls! {
     fn loom_find_balance(glyphs:isize,spent:isize) -> isize = 0, glyphs.saturating_sub(spent);
     fn loom_find_reuse(cost:isize,glyphs:isize) -> bool = false, cost<=glyphs;
     fn loom_find_retain(cached:bool,spoiler:bool) -> bool = false, !cached && !spoiler;
-    fn loom_find_strip_delta(mid:f64,parent:f64) -> f64 = 0., mid-parent;
 }
 
 control_calls! {
@@ -11757,8 +11754,6 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_find_simple(page:u64) -> bool = false, find_text::simple_text(page);
-    fn loom_find_ready(live:bool,deferred:bool,simple:bool,rows:bool,pending:bool,working:bool) -> bool = false, find_text::ready(live,deferred,simple,rows,pending,working);
     fn loom_find_plane(hidden:bool,opacity:f64,mask:bool,shader:bool,filters:bool,affine:bool,identity:bool) -> bool = false, find_text::plane(hidden,opacity,mask,shader,filters,affine,identity);
     fn loom_find_node(count:usize,kind:u8,pager:bool,width:f64,height:f64,plain:bool,runs:bool) -> u8 = 0, find_text::supported_node(count,kind,pager,width,height,plain,runs);
     fn loom_find_runs(images:bool,host:bool) -> bool = false, images && !host;

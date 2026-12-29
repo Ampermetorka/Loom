@@ -5,10 +5,6 @@ import LoomCore
 enum LoomLazyTextFindSupport {
     static let maxSupportedNodes = 2048
 
-    static func supportsKind(_ kind: NodeKind, isPager: Bool, width: Double?, height: Double?) -> Bool {
-        loom_find_supports(kind.rawValue, isPager, width ?? .nan, height ?? .nan)
-    }
-
     static func supportsStyle(
         secretTextEmpty: Bool, counterEmpty: Bool, rollIsNull: Bool, hasNonShapeEffects: Bool,
         hasKeyframes: Bool, aboveNatives: Bool, belowNatives: Bool

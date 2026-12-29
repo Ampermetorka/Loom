@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -22,22 +21,5 @@ enum LoomTextFindPath {
             }
         }
         return current
-    }
-
-    static func scroll(to row: Element, of list: Element, frame: (Element) -> CGRect) -> (scroll: Element, offset: CGFloat)? {
-        var scroll = list.layoutParent
-        while let ancestor = scroll, ancestor.kind != .scroll { scroll = ancestor.layoutParent }
-        guard let scroll else { return nil }
-        return (scroll, CGFloat(loom_find_row_target(frame(row).minY, frame(scroll).minY, scroll.scrollPosition, scroll.frame.height)))
-    }
-
-    static func center(_ element: Element, frame: (Element) -> CGRect, move: (Element, CGFloat) -> Void) {
-        var ancestor = element.parent
-        while let parent = ancestor {
-            if parent.kind == .hscroll {
-                move(parent, loom_find_strip_delta(frame(element).midX, frame(parent).midX))
-            }
-            ancestor = parent.parent
-        }
     }
 }
