@@ -136,21 +136,23 @@ final class HostWebPageTests: XCTestCase {
     }
 
     override class func tearDown() {
-        if helperStarted {
-            HostWebEngine.shared.send("quit")
-            let deadline = Date(timeIntervalSinceNow: 2)
-            while HostWebEngine.shared.isRunning, Date() < deadline {
-                drainMainQueue()
-                Thread.sleep(forTimeInterval: 0.01)
-            }
-            helperStarted = false
-        }
+        stopCommandLogger()
+        drainMainQueue()
         if let wake = savedWake {
             HostMainQueue.wake = wake
             savedWake = nil
         }
         try? FileManager.default.removeItem(at: folder)
         super.tearDown()
+    }
+
+    private static func stopCommandLogger() {
+        guard helperStarted else { return }
+        helperStarted = false
+        HostWebEngine.shared.send("quit")
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while HostWebEngine.shared.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+        XCTAssertFalse(HostWebEngine.shared.isRunning)
     }
 
     private func startCommandLogger() throws {
@@ -426,6 +428,68 @@ final class HostWebPageTests: XCTestCase {
         XCTAssertEqual(closeReleasedHold, [])
     }
 
+    func testEndDoesNotReenterWhileFailingAPendingAnswer() throws {
+        try startCommandLogger()
+        let client = Client()
+        var releasedFocus: [UInt32] = []
+        var releasedHold: [UInt32] = []
+        let page = HostWebPage(
+            [:],
+            pane: nil,
+            client: client,
+            releaseFocus: { releasedFocus.append($0) },
+            releaseHold: { releasedHold.append($0) }
+        )
+        defer { page.close() }
+
+        page.call("pending", arguments: [:], isolated: false) { _ in page.end() }
+        page.end()
+
+        XCTAssertEqual(client.crashCount, 1)
+        XCTAssertEqual(releasedFocus, [page.id])
+        XCTAssertEqual(releasedHold, [page.id])
+    }
+
+    func testCloseDoesNotRetainAReentrantPendingAnswer() throws {
+        try startCommandLogger()
+        var page: HostWebPage? = HostWebPage([:], pane: nil, client: Client())
+        weak var weakPage = page
+
+        page?.call("pending", arguments: [:], isolated: false) { _ in
+            guard let current = page else { return }
+            current.call("nested", arguments: [:], isolated: false) { _ in current.close() }
+        }
+        page?.close()
+        page = nil
+
+        XCTAssertNil(weakPage)
+    }
+
+    func testEndReleasesPendingAnswersOnlyOnce() throws {
+        try startCommandLogger()
+        let client = Client()
+        var releasedFocus: [UInt32] = []
+        var releasedHold: [UInt32] = []
+        var failures = 0
+        let page = HostWebPage(
+            [:],
+            pane: nil,
+            client: client,
+            releaseFocus: { releasedFocus.append($0) },
+            releaseHold: { releasedHold.append($0) }
+        )
+        defer { page.close() }
+
+        page.call("pending", arguments: [:], isolated: false) { _ in failures += 1 }
+        page.end()
+        page.end()
+
+        XCTAssertEqual(failures, 1)
+        XCTAssertEqual(client.crashCount, 1)
+        XCTAssertEqual(releasedFocus, [page.id])
+        XCTAssertEqual(releasedHold, [page.id])
+    }
+
     func testReentrantCloseDuringWithdrawDoesNotOfferNewMenu() {
         let pane = Pane()
         var releasedHold: [UInt32] = []
@@ -481,5 +545,50 @@ final class HostWebPageTests: XCTestCase {
             XCTAssertEqual(answers.compactMap { $0["question"] as? Int }, [11, 12], action)
             XCTAssertEqual(answers.compactMap { $0["value"] as? Bool }, [false, false], action)
         }
+    }
+
+    func testAnOldPageEndDoesNotWithdrawAReopenedPagePastePrompt() throws {
+        try startCommandLogger()
+        let engine = HostWebEngine.shared
+        let pane = Pane()
+        let oldClient = Client()
+        let oldPage = HostWebPage([:], pane: pane, client: oldClient, pasteText: { "old" })
+        defer { oldPage.close() }
+        oldPage.receive("paste", ["question": 11])
+        let oldGeneration = engine.currentGeneration
+        Self.stopCommandLogger()
+        XCTAssertEqual(oldClient.crashCount, 0)
+
+        try startCommandLogger()
+        XCTAssertNotEqual(engine.currentGeneration, oldGeneration)
+        let newClient = Client()
+        let newPage = HostWebPage([:], pane: pane, client: newClient, pasteText: { "new" })
+        defer { newPage.close() }
+        newPage.receive("paste", ["question": 12])
+        engine.handleEvent(2, 0, "", generation: oldGeneration)
+        Self.drainMainQueue()
+        XCTAssertEqual(oldClient.crashCount, 1)
+        XCTAssertEqual(newClient.crashCount, 0)
+        XCTAssertTrue(engine.owns(newPage))
+
+        let choose = try XCTUnwrap(pane.activeCallback)
+        choose(0)
+        let received = try waitForCommands(pageID: newPage.id, count: 2)
+        let answers = received.filter { $0["do"] as? String == "answer" }
+        XCTAssertEqual(answers.compactMap { $0["question"] as? Int }, [12])
+        XCTAssertEqual(answers.first?["value"] as? String, "new")
+    }
+
+    func testAnOldPageCloseDoesNotClearAReopenedPageOwner() throws {
+        let pane = Pane()
+        let oldPage = HostWebPage([:], pane: pane, client: Client())
+        let newPage = HostWebPage([:], pane: pane, client: Client())
+
+        oldPage.close()
+
+        XCTAssertTrue(pane.page === newPage)
+        newPage.receive("paste", ["question": 12])
+        XCTAssertNotNil(pane.activeCallback)
+        newPage.close()
     }
 }

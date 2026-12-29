@@ -76,6 +76,7 @@ public final class HostWebPage: LinuxWebPage {
     private var denyPaste: (() -> Void)?
     private var offering = false
     private var ending = false
+    private var ended = false
     private let pasteText: () -> String
     private let releaseFocus: (UInt32) -> Void
     private let releaseHold: (UInt32) -> Void
@@ -168,17 +169,22 @@ public final class HostWebPage: LinuxWebPage {
         deny?()
     }
 
+    private func withdrawOptions() {
+        guard pane?.page === self else { return }
+        pane?.withdrawOptions()
+    }
+
     private func dismissOptions() {
         invalidateOptions()
         if offering {
             offering = false
             releaseHold(id)
         }
-        pane?.withdrawOptions()
+        withdrawOptions()
     }
 
     private func show(_ options: [HostWebOption], over area: CGRect?, deny: (() -> Void)? = nil, chosen: @escaping (Int?) -> Void) {
-        guard id != 0, !ending, let pane else { return chosen(nil) }
+        guard id != 0, !ending, let pane, pane.page === self else { return chosen(nil) }
         invalidateOptions()
         let token = optionToken
         denyPaste = deny
@@ -251,8 +257,9 @@ public final class HostWebPage: LinuxWebPage {
     }
 
     func end() {
-        guard !ending else { return }
+        guard !ending, !ended else { return }
         ending = true
+        ended = true
         invalidateOptions()
         offering = false
         if id != 0 {
@@ -260,10 +267,10 @@ public final class HostWebPage: LinuxWebPage {
             releaseHold(id)
         }
         (field, composed, fillsScreen, heldButton) = (nil, "", false, nil)
-        pane?.withdrawOptions()
-        ending = false
+        withdrawOptions()
         failAnswers()
         client?.receive(.crashed)
+        ending = false
     }
 
     public func close() {
@@ -272,11 +279,13 @@ public final class HostWebPage: LinuxWebPage {
         invalidateOptions()
         offering = false
         client = nil
-        pane?.withdrawOptions()
+        withdrawOptions()
         HostWebEngine.shared.close(id)
         id = 0
-        pane?.page = nil
-        pane?.removeFromSuperview()
+        if pane?.page === self {
+            pane?.page = nil
+            pane?.removeFromSuperview()
+        }
         if let picture { loom_image_close(picture) }
         picture = nil
         failAnswers()
@@ -311,6 +320,10 @@ public final class HostWebPage: LinuxWebPage {
     }
 
     private func ask(_ action: String, _ values: [String: Any], _ answer: @escaping (Result<Any?, PlatformWebScriptError>) -> Void) {
+        guard !ending else {
+            answer(.failure(PlatformWebScriptError("The page didn't answer.")))
+            return
+        }
         lastCall += 1
         answers[lastCall] = answer
         if !send(action, values.merging(["call": lastCall]) { $1 }) { answers.removeValue(forKey: lastCall)?(.failure(PlatformWebScriptError("The page didn't answer."))) }
