@@ -800,6 +800,10 @@ static inline size_t loom_text_size(const uint8_t *_Nonnull text, size_t length)
 static inline bool loom_text_wire(const uint8_t *_Nonnull text, size_t length, uint8_t *_Nonnull bytes, size_t count) {
     return count > 0 && loom_clipboard_text((LoomClipboardBytes){text, length}, (LoomClipboardBuffer){bytes, count});
 }
+size_t loom_clipboard_file_path(LoomClipboardBytes address, LoomClipboardBuffer path);
+static inline size_t loom_file_path(const uint8_t *_Nonnull address, size_t length, uint8_t *_Nonnull path, size_t count) {
+    return count > 0 ? loom_clipboard_file_path((LoomClipboardBytes){address, length}, (LoomClipboardBuffer){path, count}) : 0;
+}
 #endif
 #ifdef _WIN32
 #include <stddef.h>
