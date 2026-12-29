@@ -1259,6 +1259,7 @@ impl ControlPage {
             self.targets.push(target);
             self.rows.push(item.row_index.unwrap_or(n.row));
         }
+        let mut painted = Vec::new();
         for index in 0..instances.len() {
             let e = page.element(index).ok_or(Error::InvalidReference)?;
             let tree = &mut page.layout.tree;
@@ -1300,7 +1301,15 @@ impl ControlPage {
                     sorted &= last <= z;
                     last = z;
                 }
-                if !sorted {
+                if !element.transparent() && page.is_layered(e)
+                    && self.logical[start..].iter().any(|&id| self.nodes[id as usize].transparent)
+                {
+                    page.stack_children(e, None, &mut painted);
+                    self.edges.truncate(first);
+                    for child in painted.drain(..) {
+                        self.edges.push(HitEdge { child: self.instance(child, index)?, pinned_shift: None });
+                    }
+                } else if !sorted {
                     let z = &self.z;
                     self.edges[first..].sort_unstable_by(|a, b| {
                         z[a.child as usize]
