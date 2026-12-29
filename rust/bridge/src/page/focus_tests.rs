@@ -19,7 +19,10 @@ impl Pointer {
     fn stops(&mut self) -> Vec<u32> {
         let mut stops: Vec<u32> = vec![];
         while let Some(next) = self.page.tab_stop(stops.last().copied(), true).unwrap() {
-            if stops.first() == Some(&next) { break; }
+            if stops.first() == Some(&next) {
+                break;
+            }
+            assert!(!stops.contains(&next), "Tab cycled without returning to the first control");
             stops.push(next);
         }
         stops
@@ -83,17 +86,21 @@ fn keys_run_a_row_and_each_control_inside_it_separately() {
             VStack {
                 for i in range(2) key i {
                     HStack {
-                        Button("Accept") { log = log + "accept \(i) " }
-                        Text("Decline").onTap { log = log + "decline \(i) " }
-                    }.onTap { log = log + "row \(i) " }
+                        Button("Accept") { log = log + "accept \(i) " }.id("accept\(i)")
+                        Text("Decline").onTap { log = log + "decline \(i) " }.id("decline\(i)")
+                    }.onTap { log = log + "row \(i) " }.id("row\(i)")
                 }
             }
         "#);
-        for _ in 0..6 {
-            view.tab();
+        let first = view.named("row0");
+        let count = view.page.snapshot().unwrap().access.len();
+        for name in ["row0", "accept0", "decline0", "row1", "accept1", "decline1"] {
+            assert_eq!(view.tab(), Some(view.named(name)), "{key} {name}");
             view.send(&[Touch::Key(key)]);
         }
         assert_eq!(view.state()[0], "row 0 accept 0 decline 0 row 1 accept 1 decline 1 ", "{key}");
+        assert_eq!(view.tab(), Some(first));
+        assert_eq!(view.page.snapshot().unwrap().access.len(), count);
     }
 }
 
