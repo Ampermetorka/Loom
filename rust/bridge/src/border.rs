@@ -9020,7 +9020,6 @@ mod search_field {
             clears: flags.cancellation() == search::Cancellation::Clear,
         };
         fn loom_search_action(flags:Search,event:*const u8,count:usize,responder:bool) -> u8 = 0, string(event, count, |s| flags.editor_action(s, responder) as u8);
-        fn loom_search_press(flags:Search,x:f64,y:f64,metrics:Metrics,scale:f64) -> bool = false, flags.presses_clear(Point { x, y }, metrics.layout(), scale);
         fn loom_search_release(flags:Search,x:f64,y:f64,pressed:bool,responder:bool,metrics:Metrics,scale:f64) -> u8 = 0, flags.release(Point { x, y }, pressed, responder, metrics.layout(), scale) as u8;
         fn loom_search_frames(metrics:Metrics) -> Frames = Frames::default(), {
             let layout = metrics.layout();

@@ -44,7 +44,7 @@ public struct SearchLayout {
 
     func cancels(at point: CGPoint, scale: CGFloat) -> Bool {
         let p = mirrored ? CGPoint(x: frames.size.width - point.x, y: point.y) : point
-        return model.release(at: p, pressedClear: model.pressesClear(at: p, in: frames, scale: scale), isResponder: true, in: frames, scale: scale) == .cancel
+        return model.release(at: p, pressedClear: model.showsClear, isResponder: true, in: frames, scale: scale) == .cancel
     }
 
     private func placed(_ rect: CGRect) -> CGRect {

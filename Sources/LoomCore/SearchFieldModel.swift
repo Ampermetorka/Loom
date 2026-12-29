@@ -129,7 +129,7 @@ public struct LoomSearchFieldModel: Equatable, Sendable {
     public var cancellation: Cancellation { loom_search_visibility(flags).clears ? .clear : .close }
 
     public func pressesClear(at point: CGPoint, in layout: LoomSearchFieldLayout, scale: CGFloat) -> Bool {
-        loom_search_press(flags, point.x, point.y, layout.metrics, scale)
+        showsClear && release(at: point, pressedClear: true, isResponder: true, in: layout, scale: scale) == .cancel
     }
 
     public func release(at point: CGPoint, pressedClear: Bool, isResponder: Bool, in layout: LoomSearchFieldLayout, scale: CGFloat) -> Release {
