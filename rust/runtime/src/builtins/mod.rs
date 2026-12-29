@@ -355,10 +355,15 @@ pub(crate) fn call(
                 let term = match a {
                     List(range) => {
                         let item = v.list(range)?[i];
-                        if let Some(key) = &field {
-                            v.lookup(item, key)?
-                        } else {
-                            item
+                        match &field {
+                            Some(key) => match collection::cased(v, item, key)? {
+                                Some(text) => {
+                                    let text = text.into_owned();
+                                    arena.string(text)?
+                                }
+                                None => v.lookup(item, key)?,
+                            },
+                            None => item,
                         }
                     }
                     Record(id) => {

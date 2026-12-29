@@ -177,6 +177,16 @@ fn sort(
         .collect::<Result<Vec<_>>>()?;
     ordered(forms, v, items, &keys, None)
 }
+pub(super) fn cased<'a>(v: Values<'a>, item: Value, field: &str) -> Result<Option<Cow<'a, str>>> {
+    let op = match field {
+        "upper" => 2,
+        "lower" => 3,
+        _ => return Ok(None),
+    };
+    let String(id) = item else { return Ok(None) };
+    super::text::transform(op, v.string(id)?).map(Some)
+}
+
 fn compare_spellings(a: &str, alen: usize, b: &str, blen: usize) -> Ordering {
     if a.len() != b.len()
         && (a.len() != alen || b.len() != blen)
@@ -542,7 +552,13 @@ pub(crate) fn with_forms(
             let mut filtered = Vec::new();
             let mut kept = 0;
             for &item in items {
-                if forms.equal(v, v.lookup(item, &field)?, target)? {
+                let is_match = match cased(v, item, &field)? {
+                    Some(text) => {
+                        matches!(target, String(target) if forms.same(&text, v.string(target)?))
+                    }
+                    None => forms.equal(v, v.lookup(item, &field)?, target)?,
+                };
+                if is_match {
                     if filtered.capacity() != 0 {
                         filtered.push(item);
                     }

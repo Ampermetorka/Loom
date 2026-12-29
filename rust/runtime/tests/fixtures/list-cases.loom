@@ -1,0 +1,10 @@
+state names = ["Ada", "ADA", "Élan"]
+state rows = [["lower": "ada"], ["lower": "Ada"]]
+
+VStack {
+    Text(str(count(filterEq(names, "lower", "ada"))))
+    Text(join(filterEq(names, "upper", "ÉLAN"), " "))
+    Text(str(count(filterEq(rows, "lower", "ada"))))
+    Text(str(sum(names, "upper")))
+    Text(str(sum(names, "count")))
+}
