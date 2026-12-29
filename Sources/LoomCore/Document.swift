@@ -731,6 +731,9 @@ public struct Handler: Hashable {
     public var name: String
     public var parameters: Int
     public var action: Int32
+    func arguments(_ values: [Value]) -> [Value] {
+        Array(values.prefix(parameters)) + Array(repeating: Value.null, count: max(0, parameters - values.count))
+    }
     public init(name: String, parameters: Int, action: Int32) {
         self.name = name
         self.parameters = parameters
