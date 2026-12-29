@@ -185,7 +185,6 @@ impl Scan {
                 Some("}") => Some("{"),
                 _ => None,
             };
-            // A bracket left open ends with the one around it. Only `}` ends a block.
             while opener.is_some()
                 && let Some(&j) = stack.last()
             {
@@ -264,7 +263,6 @@ impl Scan {
             is_closure,
         });
     }
-    /// `x => …`, `(x, i) => …` or a parameter with the type `fn`: only these names are called.
     fn is_closure(&self, i: usize) -> bool {
         match self.symbol(i + 1) {
             Some(":") => self.word(i + 2) == Some("fn"),
@@ -278,7 +276,6 @@ impl Scan {
             _ => false,
         }
     }
-    /// The token after the expression at `first`: a block, or the first word behind an operand.
     fn after(&self, first: usize, limit: usize) -> usize {
         (first..limit)
             .find(|&i| {
@@ -295,7 +292,6 @@ impl Scan {
             })
             .unwrap_or(limit)
     }
-    /// The arguments of a call, or a further value inside the same string.
     fn goes_on(&self, open: usize) -> bool {
         let (last, open) = (&self.pieces[open - 1], &self.pieces[open]);
         if open.range.is_empty() {
@@ -304,11 +300,9 @@ impl Scan {
             matches!(last.kind, TokenKind::Ident(_))
         }
     }
-    /// The call in `await f()` and in `await(timeout: 2) f()`.
     fn is_awaited(&self, i: usize) -> bool {
         self.word(self.partners[i - 1].unwrap_or(i).wrapping_sub(1)) == Some("await")
     }
-    /// Where a loop's item ends: at its block or at `.rowHeight(…)`, the one modifier that reads it.
     fn loop_end(&self, close: usize) -> usize {
         let mut last = close;
         let mut at = close + 1;
@@ -327,7 +321,6 @@ impl Scan {
         }
         last
     }
-    /// A slot names parameters only directly inside a component call. Elsewhere it passes values.
     fn fills_slot(&self) -> bool {
         let head = self.blocks.last().and_then(|&(open, _)| {
             let head = open.checked_sub(1)?;
@@ -414,14 +407,12 @@ impl Scan {
                 );
                 continue;
             }
-            // A word after an operator on its line is an operand, not a keyword.
             if let Some(s) = self.symbol(i.wrapping_sub(1))
                 && !matches!(s, "{" | "}" | ")" | "]")
                 && (matches!(s, "." | "?.") || self.pieces[i - 1].line == self.pieces[i].line)
             {
                 continue;
             }
-            // So is the first word of a loop's list.
             if self.word(i.wrapping_sub(1)) == Some("in") && self.grammar.contains(&(i - 1)) {
                 continue;
             }
@@ -467,7 +458,6 @@ impl Scan {
                         && let [item, index @ ..] = found.as_slice()
                     {
                         self.grammar.extend([i, at]);
-                        // The names are bound after the list: in the key and in the block.
                         let last = self.pieces.len() - 1;
                         let start = self.after(at + 1, last);
                         let mut open = start;
@@ -550,11 +540,9 @@ impl Scan {
                     let start = self.pieces[i].range.start;
                     let nested =
                         self.depth[i] > 0 && !matches!(kind, Kind::Component | Kind::Function);
-                    // A local is bound after its value, a parameter after its default.
                     let scope = nested.then(|| {
                         let end = self.blocks.last().map_or(self.pieces.len() - 1, |b| b.1);
                         let next = self.after(i + 3, last + 1);
-                        // Where an unfinished value ends is unknown.
                         let is_unfinished = (i + 3..next).any(|j| {
                             self.partners[j].is_none()
                                 && matches!(self.symbol(j), Some("(" | "[" | "{"))

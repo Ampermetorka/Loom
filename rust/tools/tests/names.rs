@@ -84,6 +84,11 @@ fn names_lead_to_visible_declarations() {
     check("Text(\"a\").pad‸ding(8)", None, &[]);
     check("Text(unknown‸)", None, &[]);
     check(
+        "VStack { let a = 1; let b = a; Text(b‸) }",
+        Some("0:24 b"),
+        &["0:24 b", "0:36 b"],
+    );
+    check(
         "on open(url) { emit(url‸) }",
         Some("0:8 url"),
         &["0:8 url", "0:20 url"],
