@@ -3857,6 +3857,126 @@ extern "C" fn loom_3d_voxels(
     })
 }
 
+use loom_runtime::display::confetti::{
+    self as paper, Particle as PaperParticle, Sample as PaperSample,
+};
+use scene::confetti::{
+    self, Batch as ConfettiBatch, Emission, Instance as ConfettiInstance, Seed as ConfettiSeed,
+};
+
+numbers!(ConfettiInstance ConfettiSeed PaperSample);
+const _: () = assert!(size_of::<PaperParticle>() == 56 && size_of::<PaperSample>() == 36);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_open() -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || confetti::open())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_limit(trust: u8) -> usize {
+    guard(0, || confetti::limit(trust))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_count(value: f64, burst: bool) -> usize {
+    guard(0, || paper::emission_count(Some(value), burst))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_power(value: f64) -> f32 {
+    guard(0., || paper::burst_power(Some(value)))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_point(value: f64) -> f32 {
+    guard(f32::NAN, || {
+        paper::particle_point(Some(value)).unwrap_or(f32::NAN)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_start(
+    emission: Emission,
+    draws: LoomRigQuaternion,
+) -> LoomRigQuaternion {
+    guard(LoomRigQuaternion::default(), || emission.point(draws))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_step(id: u64, dt: f32, x: f32, y: f32, floor: f32) -> ConfettiBatch {
+    guard(ConfettiBatch::default(), || {
+        confetti::step(id, dt, x, y, floor).unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_clear(id: u64) -> ConfettiBatch {
+    guard(ConfettiBatch::default(), || {
+        confetti::clear(id).unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_particle(id: u64, index: usize) -> PaperParticle {
+    guard(PaperParticle::default(), || {
+        confetti::particle(id, index).unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_emit(
+    id: u64,
+    count: usize,
+    limit: usize,
+    colors: *const u32,
+    color_count: usize,
+    emission: Emission,
+    seed: u64,
+) -> ConfettiBatch {
+    guard(ConfettiBatch::default(), || {
+        lend(colors, color_count, |palette| {
+            palette
+                .and_then(|items| confetti::emit(id, count, limit, items, emission, seed))
+                .unwrap_or_default()
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_spawn(
+    id: u64,
+    limit: usize,
+    colors: *const u32,
+    color_count: usize,
+    seeds: *const ConfettiSeed,
+    count: usize,
+) -> ConfettiBatch {
+    guard(ConfettiBatch::default(), || {
+        lend(colors, color_count, |palette| {
+            lend(seeds, count, |points| {
+                palette
+                    .zip(points)
+                    .and_then(|(items, starts)| confetti::spawn(id, limit, items, starts))
+                    .unwrap_or_default()
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_instances(id: u64, output: *mut ConfettiInstance, count: usize) -> u32 {
+    fill(no_input(), 0, output, count, |_, out| {
+        confetti::instances(id, out).is_some()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_confetti_samples(id: u64, output: *mut PaperSample, count: usize) -> u32 {
+    fill(no_input(), 0, output, count, |_, out| {
+        confetti::samples(id, out).is_some()
+    })
+}
+
 use scene::emitter::{self, LoomEmitterInfo, LoomEmitterState};
 use loom_render::scene_pictures::EmitterInstance;
 
