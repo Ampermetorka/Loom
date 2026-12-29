@@ -893,13 +893,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let state = rightToLeft ? state.merging(["env.rtl": .bool(true)]) { $1 } : state
         func makeSession() -> LoomLayoutSession {
             LoomLayoutSession(document: document, state: SystemDisplay.settings.seeded(state, for: document), measurer: type, environment: environment, libraries: probe?.libraries(installed) ?? installed, trust: trust, maximumElements: maximumElements, visibleRowsOnly: true,
-                              imageSizes: { images.size($0) })
+                              profiler: probe?.profiler, imageSizes: { images.size($0) })
         }
         let made = probe?.diagnostics.map { $0.withRecording(makeSession) } ?? makeSession()
         (made.engine.rightToLeft, made.hostRules.buildsRowsAheadLater) = (rightToLeft, probe == nil)
         made.engine.holdsHiddenPages = made.runtime.hasPagers && !made.runtime.hasGeometryBindings
         if let publishedSize { _ = made.runtime.handle?.observe([.string("keepViewSize"), .double(publishedSize.width), .double(publishedSize.height)]) }
-        made.runtime.profiler = probe?.profiler
         made.runtime.actionTimerClock = { [weak self] in self?.timer($0, $1, $2) }
         made.runtime.windowClock = ({ clock.now }, { clock.media })
         probe?.prepare(made.runtime)
