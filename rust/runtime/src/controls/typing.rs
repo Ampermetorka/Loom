@@ -626,6 +626,7 @@ impl Typing {
                         edit.length()
                     };
                     edit.select(to, to);
+                    self.editing.reset_selection();
                     return Ok(out);
                 }
                 if matches!(command, "copy:" | "cut:") {
@@ -634,6 +635,7 @@ impl Typing {
                         out.copied = Some(edit.selected().to_owned());
                         if command == "cut:" {
                             edit.replace(rules, "", EditKind::Other)?;
+                            self.editing.reset_selection();
                         }
                     }
                     return Ok(out);
@@ -1149,4 +1151,30 @@ mod tests {
             assert_eq!(field.apply(&AsciiCharacters, &rows, system, command(8, "c")).unwrap().copied.as_deref(), Some("alpha"));
         }
     }
+
+    #[test]
+    fn cut_resets_saved_vertical_goal_column() {
+        let mut field = Typing::new(InstanceId(1), "ab\nabcdef\nmnopqr", true, 0, System::Linux);
+        field.editor.edit.select(8, 8);
+        let before = Rows {
+            rows: vec![row(0..2, 0.), row(3..9, 16.), row(10..16, 32.)],
+            area: Frame { x: 0., y: 0., width: 100., height: 48. },
+        };
+        let up = Typed::Key { code: 126, letter: None, flags: crate::controls::keyboard::SHIFT };
+        let cut = Typed::Key { code: 7, letter: Some("x"), flags: COMMAND };
+        let down = Typed::Key { code: 125, letter: None, flags: 0 };
+        field.apply(&AsciiCharacters, &before, System::Linux, up).unwrap();
+        assert_eq!(field.editor.edit.selection(), 2..8);
+        let out = field.apply(&AsciiCharacters, &before, System::Linux, cut).unwrap();
+        assert_eq!(out.copied.as_deref(), Some("\nabcde"));
+        assert_eq!(field.editor.edit.text(), "abf\nmnopqr");
+        assert_eq!(field.editor.edit.selection(), 2..2);
+        let after = Rows {
+            rows: vec![row(0..3, 0.), row(4..10, 16.)],
+            area: Frame { x: 0., y: 0., width: 100., height: 32. },
+        };
+        field.apply(&AsciiCharacters, &after, System::Linux, down).unwrap();
+        assert_eq!(field.editor.edit.selection(), 6..6);
+    }
+
 }
