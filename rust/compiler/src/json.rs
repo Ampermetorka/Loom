@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::{Record, Value};
@@ -104,12 +105,21 @@ impl<'a> Reader<'a> {
         self.cursor += 1;
         self.skip_whitespace();
         let mut fields: Vec<(Rc<str>, Value)> = Vec::new();
+        let mut canonical_keys = None;
         while !self.take(b'}') {
             let key = self.string()?;
             self.skip_whitespace();
             self.expect(b':')?;
             let value = self.value(depth - 1)?;
-            if fields.iter().any(|(k, _)| **k == *key) {
+            let repeated = if key.is_ascii() && canonical_keys.is_none() {
+                fields.iter().any(|(k, _)| **k == *key)
+            } else {
+                let keys = canonical_keys.get_or_insert_with(|| {
+                    fields.iter().map(|(key, _)| key.to_string()).collect::<HashSet<_>>()
+                });
+                !keys.insert(loom_strings::canonical(&key).into_owned())
+            };
+            if repeated {
                 if self.unique_keys {
                     return None;
                 }
