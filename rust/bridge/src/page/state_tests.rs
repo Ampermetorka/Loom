@@ -3816,7 +3816,6 @@ FireTimer(deadline: deadline, timeout: 20).frame(width: 16, height: 16).onChange
         }).unwrap()
     };
     ask(page.0, &[text("send"), int(1), list(&[int(0), int(0), int(115)])]).unwrap();
-    // Before the last 99% of the countdown there are no sparks, so the page sleeps until the ring's next step.
     let frame = 1. / 60.;
     for (now, wall, step) in [(2, 95., 0.2), (3, 95.05, 0.15), (4, 95.1, 0.1)] {
         let (wake, frame_wake, deadline) = draw(now, wall);
@@ -3825,7 +3824,6 @@ FireTimer(deadline: deadline, timeout: 20).frame(width: 16, height: 16).onChange
         assert_eq!((frame_wake, deadline), (wake, None));
     }
     assert_eq!(ask(page.0, &[text("read"), int(1)]).unwrap(), text(""));
-    // Once the sparks start, every frame is requested.
     assert_eq!(draw(5, 95.25).0, Some(frame));
 }
 
