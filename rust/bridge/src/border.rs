@@ -3610,14 +3610,121 @@ pub extern "C" fn loom_physics_validated(settings: protocol::Settings) -> protoc
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_physics_obstacles(
+    id: u64, limit: usize, sensors: bool, output: *mut protocol::Obstacle, capacity: usize,
+) -> usize {
+    guard(0, || lend_written(output, capacity, |out| {
+        out.and_then(|out| protocol::obstacles(id, limit, sensors, out)).unwrap_or(0)
+    }))
+}
+
+numbers!(protocol::Obstacle protocol::Edit protocol::Collider protocol::HeightEdit [f32; 2]);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_body(id: u64, body: protocol::Body) -> i32 {
+    guard(-1, || body.create(id).unwrap_or(-1))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_joint(
+    id: u64, spec: *const u8, count: usize, a: i32, b: i32,
+) -> camera::InstalledJoint {
+    use camera::InstalledJoint;
+    guard(InstalledJoint::NONE, || {
+        lend_short(spec, count, |input| {
+            loom_runtime::session::packet::value(input?, |values, value| {
+                protocol::with_world(id, |world| InstalledJoint::install(world, values, value, a, b))?
+            })?
+        }).unwrap_or(InstalledJoint::NONE)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_joint(id: u64, joint: protocol::Joint) -> i32 {
+    guard(-1, || joint.create(id).unwrap_or(-1))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_shape(
+    id: u64, body: i32, collider: protocol::Collider, values: *const f32, indices: *const i32,
+) -> i32 {
+    guard(-1, || {
+        lend_optional(values, collider.values as usize, |values| {
+            lend_optional(indices, collider.indices as usize, |indices| {
+                collider.add(id, body, values?, indices?)
+            })
+        }).unwrap_or(-1)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_shapes(
+    id: u64, body: i32, colliders: *const protocol::Collider, count: usize,
+    values: *const f32, length: usize, indices: *const i32, faces: usize,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::keep(Vec::len, || {
+        lend_optional(colliders, count, |inputs| {
+            lend_optional(values, length, |values| {
+                lend_optional(indices, faces, |indices| {
+                    protocol::Collider::add_all(id, body, inputs?, values?, indices?)
+                })
+            })
+        })
+    }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_terrain(
+    id: u64, body: i32, collider: protocol::Collider, step: f32,
+    heights: *const f32, length: usize, ranges: *const [f32; 2], count: usize,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::keep(Vec::len, || {
+        lend_optional(heights, length, |samples| {
+            lend_optional(ranges, count, |initial| collider.terrain(id, body, step, samples?, initial?))
+        })
+    }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_refit(
+    id: u64, shape: i32, heights: *const f32, length: usize,
+    changes: *const protocol::HeightEdit, count: usize, first: usize,
+) {
+    guard((), || {
+        lend_optional(heights, length, |heights| {
+            lend_optional(changes, count, |changes| {
+                if let (Some(h), Some(c)) = (heights, changes) {
+                    protocol::refit(id, shape, h, c, first);
+                }
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_edits(
+    id: u64, input: *const protocol::Edit, count: usize, output: *mut u8, capacity: usize,
+) -> usize {
+    guard(0, || {
+        if overlaps(input, count, output, capacity) { return 0 }
+        lend_optional(input, count, |b| {
+            let Some(b) = b else { return 0 };
+            lend_written(output, capacity, |out| {
+                out.map_or(0, |out| protocol::execute_edits(id, b, out))
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn loom_physics_refresh(
-    id: u64, input: *const u8, count: usize, request: protocol::FrameRequest, output: *mut u8, capacity: usize,
+    id: u64, input: *const protocol::Edit, count: usize, request: protocol::FrameRequest, output: *mut u8, capacity: usize,
 ) -> protocol::FrameResult {
     guard(protocol::FrameResult::default(), || {
         if overlaps(input, count, output, capacity) {
             return protocol::FrameResult::default();
         }
-        lend_short(input, count, |b| {
+        lend_optional(input, count, |b| {
             let Some(b) = b else { return protocol::FrameResult::default() };
             lend_written(output, capacity, |out| {
                 out.map_or_else(protocol::FrameResult::default, |out| protocol::refresh(id, b, request, out))

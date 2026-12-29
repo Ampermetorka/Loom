@@ -6,6 +6,7 @@ mod geometry;
 pub(crate) mod gloss;
 pub(crate) mod glyphs;
 mod rigid;
+pub use rigid::InstalledJoint;
 pub(crate) mod soft_scene;
 pub(crate) mod material;
 mod navigation;

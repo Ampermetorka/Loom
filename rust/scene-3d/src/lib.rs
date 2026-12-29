@@ -215,4 +215,4 @@ pub use raster::generated_mesh;
 mod document;
 pub use document::shaders::fills::{AtlasCell, DocumentFills, FillImage, GlyphAtlas};
 pub use document::shaders::pictures::{FillPicture, FillPictures};
-pub use document::{AsciiStyle, DocumentError, DocumentScene, GameAnswer};
+pub use document::{AsciiStyle, DocumentError, DocumentScene, GameAnswer, InstalledJoint};

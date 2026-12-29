@@ -520,10 +520,6 @@ final class ScenePhysics {
         var slot: Int = 0
     }
 
-    static func ownerSign(_ kind: String?) -> Float {
-        ["hinge", "slider", "prismatic", "revolute", "motor", "wheel"].contains(kind ?? "") ? -1 : 1
-    }
-
     var jointBodies: [Int32: JointInfo] = [:]
 
     func setMotor(_ n: Node3D, _ speed: Float) {
@@ -596,83 +592,21 @@ final class ScenePhysics {
                     continue
                 }
                 guard world.jointCount + couplings.count < limits.maxJoints else { break }
-                let j = makeJoint(n, target, r)
-                if j >= 0 {
-                    n.joints.append(j)
-                    jointBodies[j] = JointInfo(owner: n, a: n.body, b: target?.body ?? ground, angular: ["hinge", "revolute", "wheel", "motor"].contains(r["kind"]?.asString ?? ""),
-                                               sign: ScenePhysics.ownerSign(r["kind"]?.asString),
-                                               breakImpulse: ScenePhysics.float(r, "breakImpulse", 0, 0...1e6), slot: slot)
+                let b = target?.body ?? groundBody()
+                guard b >= 0 else { continue }
+                let bytes = LoomRustPacket(spec).bytes
+                let joint = world.installJoint { handle in
+                    let info = loom_scene_joint(handle, bytes, bytes.count, n.body, b)
+                    if info.id >= 0 {
+                        jointBodies[info.id] = JointInfo(owner: n, a: n.body, b: b, angular: info.angular,
+                                                        sign: info.sign, breakImpulse: info.breakImpulse, slot: slot)
+                    }
+                    return info.id
                 }
+                if joint >= 0 { n.joints.append(joint) }
             }
         }
         stats.joints = world.jointCount + couplings.count
-    }
-
-    func makeJoint(_ n: Node3D, _ target: Node3D?, _ r: LoomRecord) -> Int32 {
-        let a = n.body
-        let b = target?.body ?? groundBody()
-        guard b >= 0 else { return -1 }
-        let xfA = world.transform(a)
-        let ext = limits.maxExtent
-        let at = ScenePhysics.vec(r, "at", limit: ext) ?? .zero
-        let worldA = xfA.p + simd_act(xfA.q, at)
-        let worldB: F3
-        if let anchor = ScenePhysics.vec(r, "anchor", limit: ext) {
-            if target != nil {
-                let xfB = world.transform(b)
-                worldB = xfB.p + simd_act(xfB.q, anchor)
-            } else {
-                worldB = anchor
-            }
-        } else {
-            worldB = worldA
-        }
-        let kind = r["kind"]?.asString ?? "ball"
-        let type: P3JointType
-        switch kind {
-        case "hinge", "revolute", "motor": type = .hinge
-        case "wheel": type = .wheel
-        case "fixed", "weld": type = .fixed
-        case "slider", "prismatic": type = .slider
-        case "distance", "spring", "rope", "mouse": type = .distance
-        default: type = .ball
-        }
-        var d = P3JointDef(type: type, bodyA: a, bodyB: b)
-        d.worldAnchor = worldA
-        d.worldAnchorB = worldB
-        let axis = ScenePhysics.vec(r, "axis", limit: 1e6) ?? (type == .slider ? F3(1, 0, 0) : F3(0, 1, 0))
-        if simd_length_squared(axis) > 1e-12 { d.worldAxis = simd_act(xfA.q, simd_normalize(axis)) }
-        d.collideConnected = r["collide"]?.isTruthy ?? false
-        let angular = type == .hinge
-        let unit: Float = angular ? .pi / 180 : 1
-        let sign = ScenePhysics.ownerSign(kind)
-        if r["lower"] != nil || r["upper"] != nil {
-            d.enableLimit = true
-            let lower = ScenePhysics.float(r, "lower", angular ? -180 : -ext, -ext...ext) * unit
-            let upper = ScenePhysics.float(r, "upper", angular ? 180 : ext, -ext...ext) * unit
-            d.lower = sign < 0 ? -upper : lower
-            d.upper = sign < 0 ? -lower : upper
-        }
-        if let motor = r["motor"]?.asDouble, motor.isFinite {
-            d.enableMotor = true
-            d.motorSpeed = sign * max(-1000, min(1000, Float(motor) * (type == .wheel ? .pi / 180 : unit)))
-            d.maxMotorForce = ScenePhysics.float(r, "force", 1000, 0...1e7)
-        }
-        if type == .distance {
-            if kind == "mouse" { d.length = 0 }
-            if let l = r["length"]?.asDouble, l.isFinite { d.length = max(0, min(ext, Float(l))) }
-            if r["min"] != nil || r["max"] != nil || kind == "rope" {
-                d.enableLimit = true
-                d.lower = ScenePhysics.float(r, "min", 0, 0...ext)
-                d.upper = ScenePhysics.float(r, "max", kind == "rope" ? simd_distance(worldA, worldB) : ext, 0...ext)
-            }
-        }
-        if kind == "spring" || kind == "mouse" || kind == "wheel" || r["hertz"] != nil {
-            d.enableSpring = true
-            d.hertz = ScenePhysics.float(r, "hertz", 4, 0...240)
-            d.dampingRatio = ScenePhysics.float(r, "damping", 0.5, 0...100)
-        }
-        return world.createJoint(d)
     }
 
     // MARK: step

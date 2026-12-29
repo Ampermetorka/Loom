@@ -125,6 +125,17 @@ typedef struct {
     float w;
 } LoomRigQuaternion;
 
+typedef struct {
+    LoomRigVector position;
+    LoomRigQuaternion rotation;
+    LoomRigVector half;
+    float radius;
+    uint32_t category, mask;
+    int32_t body;
+    uint32_t sensor;
+} LoomPhysics3DObstacle;
+size_t loom_physics_obstacles(uint64_t id, size_t limit, bool sensors, LoomPhysics3DObstacle *output, size_t capacity);
+
 LoomRigQuaternion loom_terrain_contact(LoomTerrainGrid grid, const float *_Nonnull heights, size_t count,
                                        LoomRigVector origin, LoomRigVector direction, bool ray);
 

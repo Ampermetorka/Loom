@@ -243,7 +243,7 @@ package final class P3HeightSamples {
     package let rows: Int
     let step: Float
     var generation: UInt64 = 0
-    var edits: [(index: Int, height: Float)] = []
+    var edits: [LoomPhysics3DHeightEdit] = []
 
     package init(_ heights: [Float], columns: Int, rows: Int, step: Float = 0) {
         guard columns >= 2, rows >= 2,
@@ -267,7 +267,7 @@ package final class P3HeightSamples {
             edits.removeAll(keepingCapacity: true)
             generation &+= 1
         } else {
-            edits.append((index, height))
+            edits.append(.init(index: index, height: height))
         }
     }
 

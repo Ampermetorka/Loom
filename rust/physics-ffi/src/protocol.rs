@@ -1357,13 +1357,9 @@ pub fn world_destroy(handle: u64) -> i32 {
 }
 
 pub fn decode_world_batch(input: &[u8]) -> Result<Vec<WorldCommand>, i32> {
-    world_commands(input, 0)
-}
-
-fn world_commands(input: &[u8], spare: usize) -> Result<Vec<WorldCommand>, i32> {
     let mut r = Reader::new(input);
     let count = r.count(1)?;
-    let mut cmds = Vec::with_capacity(count.min(4096) + spare);
+    let mut cmds = Vec::with_capacity(count.min(4096));
     for _ in 0..count {
         let op = r.u8()?;
         let cmd = match op {
@@ -1719,7 +1715,322 @@ pub struct FrameResult {
     pub paused: bool,
 }
 
-pub fn refresh(handle: u64, input: &[u8], request: FrameRequest, output: &mut [u8]) -> FrameResult {
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Obstacle {
+    position: [f32; 3],
+    rotation: [f32; 4],
+    half: [f32; 3],
+    radius: f32,
+    category: u32,
+    mask: u32,
+    body: i32,
+    sensor: u32,
+}
+
+pub fn obstacles(id: u64, limit: usize, sensors: bool, output: &mut [Obstacle]) -> Option<usize> {
+    let session = worlds().lock().ok()?.get(id)?;
+    let session = session.lock().ok()?;
+    let items = session.world.particle_colliders(limit, sensors);
+    let length = items.len();
+    if length <= output.len() {
+        for (out, item) in output.iter_mut().zip(items) {
+            let q = item.pose.q;
+            *out = Obstacle {
+                position: item.pose.p.to_array(),
+                rotation: [q.x, q.y, q.z, q.w],
+                half: item.half.to_array(),
+                radius: item.radius,
+                category: item.category,
+                mask: item.mask,
+                body: item.body,
+                sensor: u32::from(item.sensor),
+            };
+        }
+    }
+    Some(length)
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Edit {
+    pub target: i32,
+    pub other: i32,
+    pub value: [f32; 3],
+    pub extra: [f32; 4],
+    pub kind: u8,
+    pub has_point: u8,
+    pub has_mass: u8,
+    pub has_inertia: u8,
+}
+
+fn rotation([x, y, z, w]: [f32; 4]) -> Quat {
+    Quat::new(x, y, z, w)
+}
+
+impl Edit {
+    fn command(&self) -> Result<WorldCommand, i32> {
+        let body = self.target;
+        let value = V3::from_array(self.value);
+        let [x, y, z, _] = self.extra;
+        let point = (self.has_point != 0).then_some(V3::new(x, y, z));
+        Ok(match self.kind {
+            WORLD_OP_SET_PROFILING => WorldCommand::SetProfiling(body != 0),
+            WORLD_OP_DESTROY_BODY => WorldCommand::DestroyBody(body),
+            WORLD_OP_SET_MASS => WorldCommand::SetMass {
+                body,
+                mass: (self.has_mass != 0).then_some(x),
+                inertia: (self.has_inertia != 0).then_some(value),
+            },
+            WORLD_OP_SET_TRANSFORM => WorldCommand::SetTransform { body, position: value, rotation: rotation(self.extra) },
+            WORLD_OP_SET_LINEAR_VELOCITY => WorldCommand::SetLinearVelocity { body, velocity: value },
+            WORLD_OP_SET_ANGULAR_VELOCITY => WorldCommand::SetAngularVelocity { body, velocity: value },
+            WORLD_OP_APPLY_LINEAR_IMPULSE => WorldCommand::ApplyLinearImpulse { body, impulse: value, point },
+            WORLD_OP_APPLY_ANGULAR_IMPULSE => WorldCommand::ApplyAngularImpulse { body, impulse: value },
+            WORLD_OP_APPLY_FORCE => WorldCommand::ApplyForce { body, force: value, point },
+            WORLD_OP_APPLY_TORQUE => WorldCommand::ApplyTorque { body, torque: value },
+            WORLD_OP_WAKE => WorldCommand::Wake(body),
+            WORLD_OP_SLEEP => WorldCommand::Sleep(body),
+            WORLD_OP_DESTROY_JOINT => WorldCommand::DestroyJoint(body),
+            WORLD_OP_SET_MOTOR_SPEED => WorldCommand::SetMotorSpeed { joint: body, speed: self.value[0] },
+            WORLD_OP_HINGE_ANGLE => WorldCommand::HingeAngle(body),
+            WORLD_OP_SLIDER_TRANSLATION => WorldCommand::SliderTranslation(body),
+            WORLD_OP_MEMORY_REPORT => WorldCommand::MemoryReport,
+            WORLD_OP_CONTACT_IMPULSE => WorldCommand::ContactImpulse { shape_a: body, shape_b: self.other },
+            _ => return Err(LOOM_PHYSICS_ERR_PROTOCOL),
+        })
+    }
+}
+
+fn edits(input: &[Edit], spare: usize) -> Result<Vec<WorldCommand>, i32> {
+    let mut commands = Vec::with_capacity(input.len() + spare);
+    for edit in input {
+        commands.push(edit.command()?);
+    }
+    Ok(commands)
+}
+
+pub fn execute_edits(handle: u64, input: &[Edit], output: &mut [u8]) -> usize {
+    let mut length = 0;
+    run_world(handle, edits(input, 0), |bytes, records, dirty| {
+        length = bytes.len();
+        copy_snapshot(output, bytes, records, dirty);
+        LOOM_PHYSICS_OK
+    });
+    length
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Body {
+    pub position: [f32; 3],
+    pub rotation: [f32; 4],
+    pub velocity: [f32; 3],
+    pub spin: [f32; 3],
+    pub linear_damping: f32,
+    pub angular_damping: f32,
+    pub gravity_scale: f32,
+    pub user_data: i32,
+    pub kind: u8,
+    pub bullet: bool,
+    pub fixed: bool,
+    pub awake: bool,
+    pub sleep: bool,
+}
+
+impl Body {
+    pub fn create(self, id: u64) -> Option<i32> {
+        let body_type = match self.kind {
+            0 => BodyType::Static,
+            1 => BodyType::Kinematic,
+            2 => BodyType::Dynamic,
+            _ => return None,
+        };
+        with_world(id, |world| world.create_body(BodyDef {
+            body_type,
+            position: V3::from_array(self.position),
+            rotation: rotation(self.rotation),
+            linear_velocity: V3::from_array(self.velocity),
+            angular_velocity: V3::from_array(self.spin),
+            linear_damping: self.linear_damping,
+            angular_damping: self.angular_damping,
+            gravity_scale: self.gravity_scale,
+            user_data: self.user_data,
+            bullet: self.bullet,
+            fixed_rotation: self.fixed,
+            awake: self.awake,
+            sleep_enabled: self.sleep,
+        }))
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Joint {
+    pub a: i32,
+    pub b: i32,
+    pub anchor: [f32; 3],
+    pub anchor_b: [f32; 3],
+    pub axis: [f32; 3],
+    pub local_a: [f32; 3],
+    pub local_b: [f32; 3],
+    pub local_axis: [f32; 3],
+    pub lower: f32,
+    pub upper: f32,
+    pub speed: f32,
+    pub force: f32,
+    pub hertz: f32,
+    pub damping: f32,
+    pub length: f32,
+    pub kind: u8,
+    pub has_anchor: bool,
+    pub has_anchor_b: bool,
+    pub has_axis: bool,
+    pub collide: bool,
+    pub limit: bool,
+    pub motor: bool,
+    pub spring: bool,
+}
+
+impl Joint {
+    pub fn create(self, id: u64) -> Option<i32> {
+        let joint_type = match self.kind {
+            0 => JointType::Ball,
+            1 => JointType::Hinge,
+            2 => JointType::Fixed,
+            3 => JointType::Slider,
+            4 => JointType::Distance,
+            5 => JointType::Wheel,
+            _ => return None,
+        };
+        with_world(id, |world| world.create_joint(JointDef {
+            joint_type,
+            body_a: self.a,
+            body_b: self.b,
+            world_anchor: self.has_anchor.then(|| V3::from_array(self.anchor)),
+            world_anchor_b: self.has_anchor_b.then(|| V3::from_array(self.anchor_b)),
+            world_axis: self.has_axis.then(|| V3::from_array(self.axis)),
+            local_anchor_a: V3::from_array(self.local_a),
+            local_anchor_b: V3::from_array(self.local_b),
+            local_axis_a: V3::from_array(self.local_axis),
+            collide_connected: self.collide,
+            enable_limit: self.limit,
+            lower: self.lower,
+            upper: self.upper,
+            enable_motor: self.motor,
+            motor_speed: self.speed,
+            max_motor_force: self.force,
+            enable_spring: self.spring,
+            hertz: self.hertz,
+            damping_ratio: self.damping,
+            length: self.length,
+        }))
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Collider {
+    pub position: [f32; 3],
+    pub rotation: [f32; 4],
+    pub size: [f32; 3],
+    pub density: f32,
+    pub friction: f32,
+    pub restitution: f32,
+    pub category: u32,
+    pub mask: u32,
+    pub user_data: i32,
+    pub rows: u32,
+    pub columns: u32,
+    pub values: u32,
+    pub indices: u32,
+    pub kind: u8,
+    pub sensor: u8,
+    pub events: u8,
+}
+
+impl Collider {
+    fn definition(self) -> ShapeDef {
+        ShapeDef {
+            density: self.density,
+            friction: self.friction,
+            restitution: self.restitution,
+            is_sensor: self.sensor != 0,
+            enable_events: self.events != 0,
+            category: self.category,
+            mask: self.mask,
+            position: V3::from_array(self.position),
+            rotation: rotation(self.rotation),
+            user_data: self.user_data,
+        }
+    }
+
+    fn geometry(self, values: &mut &[f32], indices: &mut &[i32]) -> Option<Geometry> {
+        let data = values.split_off(..self.values as usize)?;
+        let faces = indices.split_off(..self.indices as usize)?;
+        let points = || {
+            let (positions, rest) = data.as_chunks::<3>();
+            rest.is_empty().then(|| positions.iter().copied().map(V3::from_array).collect())
+        };
+        Some(match self.kind {
+            0 => Geometry::Sphere { radius: self.size[0] },
+            1 => Geometry::Box { half_extents: V3::from_array(self.size) },
+            2 => Geometry::Capsule { half_height: self.size[0], radius: self.size[1] },
+            3 => Geometry::Hull { points: points()? },
+            4 => Geometry::Mesh { vertices: points()?, indices: faces.to_vec() },
+            5 => Geometry::Heightfield {
+                rows: self.rows as usize,
+                columns: self.columns as usize,
+                heights: data.to_vec(),
+                cell_size: V3::from_array(self.size),
+            },
+            _ => return None,
+        })
+    }
+
+    pub fn add(self, handle: u64, body: i32, mut values: &[f32], mut indices: &[i32]) -> Option<i32> {
+        let geometry = self.geometry(&mut values, &mut indices)?;
+        with_world(handle, |world| world.add_shape(body, &geometry, self.definition()))
+    }
+
+    pub fn add_all(handle: u64, body: i32, inputs: &[Self], mut values: &[f32], mut indices: &[i32]) -> Option<Vec<i32>> {
+        let shapes = inputs.iter().map(|d| {
+            Some((d.geometry(&mut values, &mut indices)?, d.definition()))
+        }).collect::<Option<Vec<_>>>()?;
+        with_world(handle, |world| world.add_shapes(body, &shapes))
+    }
+
+    pub fn terrain(self, handle: u64, body: i32, step: f32, heights: &[f32], initial: &[[f32; 2]]) -> Option<Vec<i32>> {
+        let samples = HeightSamples::new(heights.to_vec(), self.columns as usize, self.rows as usize, step);
+        with_world(handle, |world| world.add_heightfield(
+            body, Arc::new(RwLock::new(samples)), V3::from_array(self.size), self.definition(),
+            (!initial.is_empty()).then_some(initial),
+        ))
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HeightEdit {
+    pub index: usize,
+    pub height: f32,
+}
+
+pub fn refit(handle: u64, shape: i32, heights: &[f32], changes: &[HeightEdit], first: usize) {
+    let update = if !heights.is_empty() {
+        HeightfieldUpdate::Full(heights.to_vec())
+    } else if let Some(new) = changes.get(first..).filter(|new| !new.is_empty()) {
+        HeightfieldUpdate::Sparse(new.iter().map(|e| (e.index, e.height)).collect())
+    } else {
+        HeightfieldUpdate::None
+    };
+    with_world(handle, |world| {
+        apply_heightfield_update(world, &[shape], update);
+        world.refit_heightfield(shape);
+    });
+}
+
+pub fn refresh(handle: u64, input: &[Edit], request: FrameRequest, output: &mut [u8]) -> FrameResult {
     use loom_physics::limits::Watchdog;
     let mut reply = FrameResult { over: request.over, ..FrameResult::default() };
     let start = (request.tick && request.enabled && request.measurement.is_nan()).then(std::time::Instant::now);
@@ -1739,10 +2050,10 @@ pub fn refresh(handle: u64, input: &[u8], request: FrameRequest, output: &mut [u
         reply.snapshot = snapshot;
         LOOM_PHYSICS_OK
     };
-    if input == [0; 4] {
+    if input.is_empty() {
         run_world(handle, Ok([command]), emit);
     } else {
-        let Ok(mut commands) = world_commands(input, 1) else { return reply };
+        let Ok(mut commands) = edits(input, 1) else { return reply };
         commands.push(command);
         run_world(handle, Ok(commands), emit);
     }
@@ -4579,7 +4890,7 @@ mod frame_tests {
         let ids = scene_bodies(handle, WORLD_OP_SCENE_TOWER, 8, 0.5, 0., 0).unwrap();
         assert_eq!(ids.len(), 8);
         let mut small = [85; 4];
-        let first = refresh(handle, &[0; 4], frame(), &mut small);
+        let first = refresh(handle, &[], frame(), &mut small);
         assert!(first.length > small.len());
         assert_eq!(small, [85; 4]);
         assert_eq!(first.snapshot.counts.bodies, 8);
@@ -4593,11 +4904,7 @@ mod frame_tests {
         assert_eq!(view.counts.steps, 1);
         assert_eq!(view.bodies.count, 8);
         assert_eq!(view.bodies.start, first.snapshot.bodies.start);
-        let mut pending = vec![1, 0, 0, 0, WORLD_OP_SET_LINEAR_VELOCITY];
-        pending.extend(ids[0].to_le_bytes());
-        for f in [1.5_f32, 2., 3.] {
-            pending.extend(f.to_le_bytes());
-        }
+        let pending = [Edit { target: ids[0], kind: WORLD_OP_SET_LINEAR_VELOCITY, value: [1.5, 2., 3.], ..Default::default() }];
         let now = refresh(handle, &pending, FrameRequest::default(), &mut full);
         assert_eq!(now.snapshot.counts.steps, 1);
         assert_eq!(with_world(handle, |w| w.linear_velocity(ids[0]).to_array()), Some([1.5, 2., 3.]));
@@ -4609,20 +4916,20 @@ mod frame_tests {
         let handle = Settings::default().create(Kernels::default()).unwrap();
         scene_bodies(handle, WORLD_OP_SCENE_GROUND, 0, 10., 0., 0).unwrap();
         let mut out = [0; 2048];
-        let full = refresh(handle, &[0; 4], FrameRequest { enabled: false, ..frame() }, &mut out);
+        let full = refresh(handle, &[], FrameRequest { enabled: false, ..frame() }, &mut out);
         assert_eq!(full.snapshot.counts.sleeping, 1);
         assert_eq!(full.snapshot.bodies.count, 1);
         let mut request = FrameRequest { sleeping: true, ..frame() };
-        let tick = refresh(handle, &[0; 4], request, &mut out);
+        let tick = refresh(handle, &[], request, &mut out);
         assert!(tick.length < full.length);
         assert_eq!(tick.snapshot.counts.bodies, 1);
         assert_eq!(tick.snapshot.bodies.count, 0);
         assert_eq!(tick.over, 1);
         assert!(!tick.paused);
         request.over = tick.over;
-        assert!(refresh(handle, &[0; 4], request, &mut out).paused);
+        assert!(refresh(handle, &[], request, &mut out).paused);
         request.measurement = request.budget;
-        let on_time = refresh(handle, &[0; 4], request, &mut out);
+        let on_time = refresh(handle, &[], request, &mut out);
         assert_eq!(on_time.over, 0);
         assert!(!on_time.paused);
         assert_eq!(world_destroy(handle), LOOM_PHYSICS_OK);
@@ -4671,5 +4978,58 @@ mod frame_tests {
         }
         assert_eq!(world_destroy(handle), LOOM_PHYSICS_OK);
         assert!(ray.hit(handle).is_none());
+    }
+
+    #[test]
+    fn colliders_and_sensors_retain_pose_filters_and_owners_across_short_reads() {
+        let handle = Settings::default().create(Kernels::default()).unwrap();
+        let bodies = scene_bodies(handle, WORLD_OP_SCENE_TOWER, 2, 0.5, 0., 0).unwrap();
+        let sensor = Collider {
+            kind: 1,
+            position: [1., 0., 0.],
+            rotation: [0., 0., 0., 1.],
+            size: [0.25, 0.5, 0.75],
+            sensor: 1,
+            category: 8,
+            mask: 3,
+            user_data: 42,
+            ..Collider::default()
+        };
+        let sensor_id = sensor.add(handle, bodies[0], &[], &[]).unwrap();
+        assert!(sensor_id >= 0);
+        let mut short = [Obstacle { body: -1, ..Obstacle::default() }];
+        assert_eq!(obstacles(handle, 64, true, &mut short), Some(3));
+        assert_eq!(short[0].body, -1);
+        let mut output = [Obstacle::default(); 3];
+        assert_eq!(obstacles(handle, 64, false, &mut output), Some(2));
+        assert_eq!(obstacles(handle, 1, true, &mut output), Some(1));
+        assert_eq!(obstacles(handle, 64, true, &mut output), Some(3));
+        let found = output.iter().find(|o| o.sensor == 1).unwrap();
+        assert_eq!(found.body, bodies[0]);
+        assert_eq!(found.position[0], 1.);
+        assert_eq!(found.half, sensor.size);
+        assert_eq!(found.rotation, sensor.rotation);
+        assert_eq!((found.category, found.mask), (8, 3));
+        assert_eq!(with_world(handle, |world| world.shape_user_data(sensor_id)), Some(42));
+        assert_eq!(world_destroy(handle), LOOM_PHYSICS_OK);
+    }
+
+    #[test]
+    fn invalid_bulk_geometry_and_unknown_edits_leave_the_world_unchanged() {
+        let handle = Settings::default().create(Kernels::default()).unwrap();
+        let body = scene_bodies(handle, WORLD_OP_SCENE_GROUND, 0, 4., 0., 0).unwrap()[0];
+        let mesh = Collider { kind: 4, values: 9, indices: 3, ..Collider::default() };
+        assert!(Collider::add_all(handle, body, &[mesh], &[0.; 8], &[0, 1, 2]).is_none());
+        assert!(Collider::add_all(handle, body, &[mesh], &[0.; 9], &[0, 1]).is_none());
+        let invalid = Collider { values: 8, ..mesh };
+        assert!(invalid.add(handle, body, &[0.; 8], &[0, 1, 2]).is_none());
+        let mut buffer = [0; 1024];
+        let commands = [
+            Edit { kind: WORLD_OP_DESTROY_BODY, target: body, ..Edit::default() },
+            Edit { kind: 255, ..Edit::default() },
+        ];
+        assert_eq!(execute_edits(handle, &commands, &mut buffer), 0);
+        assert_eq!(with_world(handle, |world| world.is_valid(body)), Some(true));
+        assert_eq!(world_destroy(handle), LOOM_PHYSICS_OK);
     }
 }

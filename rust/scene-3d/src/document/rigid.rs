@@ -215,91 +215,123 @@ impl Record<'_> {
                 if !matches!(v, Value::Record(_)) {
                     return None;
                 }
-                let r = Record::new(self.values, v);
-                let kind = r.text("kind").unwrap_or("ball");
-                let ty = match kind {
-                    "gear" | "pulley" => return None,
-                    "hinge" | "revolute" | "motor" => JointType::Hinge,
-                    "wheel" => JointType::Wheel,
-                    "fixed" | "weld" => JointType::Fixed,
-                    "slider" | "prismatic" => JointType::Slider,
-                    "distance" | "spring" | "rope" | "mouse" => JointType::Distance,
-                    _ => JointType::Ball,
-                };
-                let ext = trust.body_limits().max_extent;
-                let mut d = JointDef::new(ty, -1, -1);
-                d.local_anchor_a = r.capped_vector("at", ext).unwrap_or_default();
-                d.world_anchor_b = r.capped_vector("anchor", ext);
-                let axis = r
-                    .capped_vector("axis", 1e6)
-                    .unwrap_or(if ty == JointType::Slider {
-                        V3::new(1., 0., 0.)
-                    } else {
-                        V3::new(0., 1., 0.)
-                    });
-                if axis.len_sq() > 1e-12 {
-                    d.world_axis = Some(axis.normalize())
-                }
-                d.collide_connected = r.boolean("collide", false);
-                let angular = ty == JointType::Hinge;
-                let radians = loom_physics::math::SWIFT_FLOAT_PI / 180.;
-                let unit = if angular { radians } else { 1. };
-                let reversed =
-                    matches!(ty, JointType::Hinge | JointType::Slider | JointType::Wheel);
-                if r.get("lower").is_some() || r.get("upper").is_some() {
-                    d.enable_limit = true;
-                    let limit = if angular { 180. } else { ext };
-                    let lower = r.float("lower", -limit).clamp(-ext, ext) * unit;
-                    let upper = r.float("upper", limit).clamp(-ext, ext) * unit;
-                    (d.lower, d.upper) = if reversed {
-                        (-upper, -lower)
-                    } else {
-                        (lower, upper)
-                    };
-                }
-                let number = |name| {
-                    r.get(name)
-                        .and_then(|v| self.values.double(v))
-                        .filter(|v| v.is_finite())
-                        .map(|v| v as f32)
-                };
-                if let Some(motor) = number("motor") {
-                    d.enable_motor = true;
-                    let speed = motor
-                        * if ty == JointType::Wheel {
-                            radians
-                        } else {
-                            unit
-                        };
-                    d.motor_speed = speed.clamp(-1000., 1000.) * if reversed { -1. } else { 1. };
-                    d.max_motor_force = r.float("force", 1000.).clamp(0., 1e7);
-                }
-                if ty == JointType::Distance {
-                    if kind == "mouse" {
-                        d.length = 0.
-                    }
-                    if let Some(l) = number("length") {
-                        d.length = l.clamp(0., ext)
-                    }
-                    if r.get("min").is_some() || r.get("max").is_some() || kind == "rope" {
-                        d.enable_limit = true;
-                        d.lower = r.float("min", 0.).clamp(0., ext);
-                        d.upper = r.float("max", ext).clamp(0., ext);
-                    }
-                }
-                if matches!(kind, "spring" | "mouse" | "wheel") || r.get("hertz").is_some() {
-                    d.enable_spring = true;
-                    d.hertz = r.float("hertz", 4.).clamp(0., 240.);
-                    d.damping_ratio = r.float("damping", 0.5).clamp(0., 100.);
-                }
-                Some(Constraint {
-                    target: r.text("to").unwrap_or_default().to_owned(),
-                    key: None,
-                    def: d,
-                    measure_rope: kind == "rope" && number("max").is_none(),
-                })
+                Record::new(self.values, v).constraint(trust.body_limits().max_extent)
             })
             .collect()
+    }
+
+    fn constraint(self, ext: f32) -> Option<Constraint> {
+        let r = self;
+        let kind = r.text("kind").unwrap_or("ball");
+        let ty = match kind {
+            "gear" | "pulley" => return None,
+            "hinge" | "revolute" | "motor" => JointType::Hinge,
+            "wheel" => JointType::Wheel,
+            "fixed" | "weld" => JointType::Fixed,
+            "slider" | "prismatic" => JointType::Slider,
+            "distance" | "spring" | "rope" | "mouse" => JointType::Distance,
+            _ => JointType::Ball,
+        };
+        let mut d = JointDef::new(ty, -1, -1);
+        d.local_anchor_a = r.capped_vector("at", ext).unwrap_or_default();
+        d.world_anchor_b = r.capped_vector("anchor", ext);
+        let axis = r
+            .capped_vector("axis", 1e6)
+            .unwrap_or(if ty == JointType::Slider {
+                V3::new(1., 0., 0.)
+            } else {
+                V3::new(0., 1., 0.)
+            });
+        if axis.len_sq() > 1e-12 {
+            d.world_axis = Some(axis.normalize())
+        }
+        d.collide_connected = r.boolean("collide", false);
+        let angular = ty == JointType::Hinge;
+        let radians = loom_physics::math::SWIFT_FLOAT_PI / 180.;
+        let unit = if angular { radians } else { 1. };
+        let reversed =
+            matches!(ty, JointType::Hinge | JointType::Slider | JointType::Wheel);
+        if r.get("lower").is_some() || r.get("upper").is_some() {
+            d.enable_limit = true;
+            let limit = if angular { 180. } else { ext };
+            let lower = r.float("lower", -limit).clamp(-ext, ext) * unit;
+            let upper = r.float("upper", limit).clamp(-ext, ext) * unit;
+            (d.lower, d.upper) = if reversed {
+                (-upper, -lower)
+            } else {
+                (lower, upper)
+            };
+        }
+        let number = |name| {
+            r.get(name)
+                .and_then(|v| self.values.double(v))
+                .filter(|v| v.is_finite())
+                .map(|v| v as f32)
+        };
+        if let Some(motor) = number("motor") {
+            d.enable_motor = true;
+            let speed = motor
+                * if ty == JointType::Wheel {
+                    radians
+                } else {
+                    unit
+                };
+            d.motor_speed = speed.clamp(-1000., 1000.) * if reversed { -1. } else { 1. };
+            d.max_motor_force = r.float("force", 1000.).clamp(0., 1e7);
+        }
+        if ty == JointType::Distance {
+            if kind == "mouse" {
+                d.length = 0.
+            }
+            if let Some(l) = number("length") {
+                d.length = l.clamp(0., ext)
+            }
+            if r.get("min").is_some() || r.get("max").is_some() || kind == "rope" {
+                d.enable_limit = true;
+                d.lower = r.float("min", 0.).clamp(0., ext);
+                d.upper = r.float("max", ext).clamp(0., ext);
+            }
+        }
+        if matches!(kind, "spring" | "mouse" | "wheel") || r.get("hertz").is_some() {
+            d.enable_spring = true;
+            d.hertz = r.float("hertz", 4.).clamp(0., 240.);
+            d.damping_ratio = r.float("damping", 0.5).clamp(0., 100.);
+        }
+        Some(Constraint {
+            target: r.text("to").unwrap_or_default().to_owned(),
+            key: None,
+            def: d,
+            measure_rope: kind == "rope" && number("max").is_none(),
+        })
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct InstalledJoint {
+    pub id: i32,
+    pub sign: f32,
+    pub break_impulse: f32,
+    pub angular: bool,
+}
+
+impl InstalledJoint {
+    pub const NONE: Self = Self { id: -1, sign: 1., break_impulse: 0., angular: false };
+
+    pub fn install(world: &mut loom_physics::world::World, values: Values<'_>, value: Value, a: i32, b: i32) -> Option<Self> {
+        if !world.is_valid(a) || !world.is_valid(b) || a == b || !matches!(value, Value::Record(_)) {
+            return None;
+        }
+        let record = Record::new(values, value);
+        let joint = record.constraint(world.def.limits.max_extent)?;
+        let kind = joint.def.joint_type;
+        let angular = matches!(kind, JointType::Hinge | JointType::Wheel);
+        Some(Self {
+            id: joint.install(world, a, b),
+            sign: if angular || kind == JointType::Slider { -1. } else { 1. },
+            break_impulse: record.float("breakImpulse", 0.).clamp(0., 1e6),
+            angular,
+        })
     }
 }
 
