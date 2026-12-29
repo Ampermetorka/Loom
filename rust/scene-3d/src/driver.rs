@@ -304,7 +304,7 @@ impl Driver {
         self.phases
             .advance(self.time, self.wind, c.gust, c.atmosphere.velocity);
         if self.picture.scene.view.linear != c.linear {
-            self.picture.changed_material.extend(self.picture.gloss.keys().copied());
+            self.picture.changed_material.extend(self.picture.gloss.keys().chain(&self.picture.terrain).copied());
             self.picture.scene.view.linear = c.linear;
         }
         let pictures_slide = self.picture.slide(&snapshot, self.time) && !self.paused;

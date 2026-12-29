@@ -16,6 +16,7 @@ pub(crate) struct Picture {
     ranks: Vec<usize>,
     textures: HashMap<String, raster::Texture>,
     pub(crate) gloss: std::collections::BTreeMap<u64, super::document::gloss::Material>,
+    pub(crate) terrain: std::collections::BTreeSet<u64>,
     pub(crate) filters: std::collections::BTreeMap<u64, super::document::mesh_filter::MeshFilter>,
     names: HashMap<Resource, Vec<String>>,
     pub(crate) changed_material: Vec<u64>,
@@ -53,6 +54,7 @@ impl Picture {
             ranks: Vec::new(),
             textures: HashMap::new(),
             gloss: Default::default(),
+            terrain: Default::default(),
             filters: Default::default(),
             names: HashMap::new(),
             changed_material: Vec::new(),
@@ -193,7 +195,10 @@ impl Picture {
         let rank = self.rank(slot);
         let start = self.slots.partition_point(|&i| self.rank(i) < rank);
         let end = start + self.slots[start..].partition_point(|i| *i == slot);
-        let placed = node.filter(|(_, p)| p.shown && p.bounds.is_some());
+        let is_left_out = |id| {
+            self.scene.view.linear && snapshot.key(id).is_some_and(|key| self.terrain.contains(&key))
+        };
+        let placed = node.filter(|&(id, p)| p.shown && p.bounds.is_some() && !is_left_out(id));
         let surface = placed.and_then(|(id, _)| snapshot.surface(id));
         let binding = self.bindings.get(slot).copied().flatten();
         let key = placed.and_then(|(id, _)| snapshot.key(id));
