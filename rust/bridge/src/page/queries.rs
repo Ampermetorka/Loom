@@ -177,6 +177,10 @@ fn unique_match(matches: [Option<u32>; 2], reason: &mut Reason) -> Option<u32> {
     }
 }
 
+fn awaits_frame(presented: Option<u64>, revision: u64, scroll: Input<'_>) -> bool {
+    presented.is_none() || presented != Some(revision) && !matches!(scroll, Input::Null)
+}
+
 pub(super) fn row_scope(snapshot: &loom_runtime::page::Snapshot<'_, '_>, id: u64, scope: Input<'_>, reason: &mut Reason) -> Option<Option<u32>> {
     match scope {
         Input::Null => Some(None),
@@ -2404,7 +2408,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 [scope, scroll, distance, rest @ ..] => {
                     let snapshot = page.snapshot().ok()?;
                     let root = row_scope(&snapshot, id, *scope, reason)?;
-                    if Some(snapshot.revision) != live.presented { *reason = Reason::Pending; return None }
+                    if awaits_frame(live.presented, snapshot.revision, *scroll) { *reason = Reason::Pending; return None }
                     (root, slide(*scroll, *distance)?, rest)
                 }
                 _ => return None,
@@ -2640,7 +2644,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("motionRow"), scope, key, Input::Text(name), scroll, distance, ref detail @ ..] => {
             let snapshot = page.snapshot().ok()?;
             let root = row_scope(&snapshot, id, scope, reason)?;
-            if Some(snapshot.revision) != live.presented { *reason = Reason::Pending; return None }
+            if awaits_frame(live.presented, snapshot.revision, scroll) { *reason = Reason::Pending; return None }
             let at = row_part(&snapshot, root, key, name, reason)?;
             let slide = slide(scroll, distance)?;
             if let [request] = detail {
@@ -3178,7 +3182,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("motionRow"), Input::Text(name), selector] => {
             let snapshot = page.snapshot().ok()?;
-            if Some(snapshot.revision) != live.presented { *reason = Reason::Pending; return None }
+            if awaits_frame(live.presented, snapshot.revision, Input::Null) { *reason = Reason::Pending; return None }
             let at = unique(&snapshot, name, None, reason)?;
             let detail = match selector {
                 Input::Int(index) => {

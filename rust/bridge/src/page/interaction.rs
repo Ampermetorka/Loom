@@ -5982,6 +5982,40 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_click_finds_its_row_before_the_hover_is_drawn() {
+        use Input::{Bool, Int, List, Null, Text};
+        let id = hosted(r#"ScrollView { List(spacing: 0) {
+            for i in range(9) key i { Rect().frame(height: 40).fillWidth().onHover { emit("hover", hovering) }.id("m" + str(i)) }
+        } }.fillWidth().fillHeight().id("rows")"#);
+        let ask = |name, args: &[Input<'_>]| crate::page::queries::query(id, &[&[Text(name), Text("rows")], args].concat());
+        let click = |scroll| {
+            let row = ask("renderedRows", &[scroll, Int(0), Int(20), Int(60)])?;
+            let place = ask("motionRow", &[Int(1), Text("m1"), scroll, Int(0)])?;
+            let parts = ask("motionRow", &[Int(1), Text("m1"), scroll, Int(0), Text("frames")])?;
+            let target = ask("motionRow", &[Int(1), Text("m1"), scroll, Int(0), Text("target")])?;
+            Some((row, place, parts, target[8..].to_vec()))
+        };
+        let (scroll, named) = crate::with_page_snapshot(id, |s| s.layout.unique_instance(s.session, "rows", None).unwrap()).map(|at| (Int(at[0].unwrap().into()), [Text("motionRow"), Text("m1"), Null])).unwrap();
+        let revision = || crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let hover = |now, y| { reported(id, now, &[List(&[Int(2), Int(20), Int(y), Null, Bool(false)])]); };
+        hover(1., 20);
+        assert_eq!(click(Null), None);
+        let shown = revision();
+        assert!(crate::page_presented(id, shown));
+        let found = click(Null).unwrap();
+        assert_eq!(found.0[4..8], 1_u32.to_le_bytes());
+        assert_eq!(click(scroll), Some(found.clone()));
+        hover(2., 60);
+        assert_ne!(revision(), shown);
+        assert_eq!(click(Null), Some(found.clone()));
+        assert!(crate::page::queries::query(id, &named).is_some());
+        assert_eq!(click(scroll), None);
+        assert!(crate::page_presented(id, revision()));
+        assert_eq!(click(scroll), Some(found));
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_rect_stays_the_shown_one_until_the_next_frame_and_no_longer() {
         use Input::{Bool, Double, Int, List, Null, Text};
         let id = hosted(r#"state step = 0
