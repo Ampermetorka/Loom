@@ -155,7 +155,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             needsHostTexts = true
         }
         guard page != nil, settle(nextSurface), namesToSend != nil || giveHostTexts(hostText), hang(palette) else { return false }
-        if forward, namesToSend == nil, session?.dirty == false, nextSurface == surface, !isMoving, !needsHostTexts, deadline > time { return true }
+        if forward, namesToSend == nil, session?.dirty == false, nextSurface == surface, !isMoving, !needsHostTexts, deadline > time, (runtime.delegate as? Screen)?.bar.held == nil { return true }
         return step(nextSurface, [], [], namesToSend) && giveHostTexts(hostText) && hang(palette)
     }
 

@@ -2418,6 +2418,10 @@ impl<'doc> Page<'doc> {
         Some(self.layout.indicator_strength(self.layout.live(id)?))
     }
 
+    pub fn pressed_scroll_bar(&self) -> Option<u32> {
+        self.interaction.as_ref()?.controls.pressed_bar()
+    }
+
     pub fn holds_scroll_thumb(&self) -> bool {
         self.interaction.as_ref().is_some_and(|i| i.controls.holds_thumb())
     }

@@ -1023,7 +1023,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         #endif
         let scrolling = scrollActions.update(self, time: time)
-        if followBar() { root = layout(in: size) }
         if revealFocus() { root = layout(in: size) }
         if documentLiveScroll != nil {
             if liveScrollRests { endLiveScroll() } else { followLiveScroll() }
@@ -1625,11 +1624,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             cancelTextDrag()
         }
         painter.bar.isFrozen = held
-        if painter.bar.isPressed {
-            painter.bar.pointer = p
-            _ = followBar()
-            return
-        }
+        if painter.bar.isPressed { return }
         if let menu = painter.menu {
             pointer = p
             painter.menu?.selected = menu.command(at: p)
@@ -1958,7 +1953,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let swiped = button == 0 && holdsRustSwipe
         func pressHostedPage() {
             guard !showsMenu, child(p) == nil else { return }
-            tapOnPress { hostedPointer([[.int(0), .double(p.x), .double(p.y), .int(clicks)] + (swiped ? [] : [.bool(modifiers & 4 != 0)])], at: p, modifiers: modifiers, keepsFocus: keepingFocus == true) }
+            tapOnPress { hostedPointer([[.int(0), .double(p.x), .double(p.y), .int(clicks)] + (!swiped && modifiers & 4 != 0 ? [.bool(true)] : [])], at: p, modifiers: modifiers, keepsFocus: keepingFocus == true) }
         }
         if button == 0, rustHoldsRow, reorder?.drag.isLanding == false { cancelReorder() }
         if button == 0, !swiped { pressHostedPage() }
@@ -1994,7 +1989,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if e.kind == .scroll { scrollActions.cancel(e, keyedOnly: true) }
             return false
         }
-        if button == 0, pressBar(at: p, jumps: modifiers & 4 != 0) { return swiped ? pressHostedPage() : () }
+        if swiped, painter.bar.target(at: p, in: self) != nil { pressHostedPage() }
+        if button == 0, pressBar(at: p) { return }
         swipePress = button == 0 && pressSwipe(p)
         if swiped { dropRustSwipe() }
         if swipePress { return }
@@ -3018,8 +3014,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return found != nil
     }
 
-    private func pressBar(at p: CGPoint, jumps: Bool) -> Bool {
-        guard let (e, offset) = painter.bar.press(at: p, jumps: jumps, in: self) else { return false }
+    private func pressBar(at p: CGPoint) -> Bool {
+        guard let e = painter.bar.press(in: self) else { return false }
         scrollActions.cancel(e)
         _ = closeSwipes()
         cancelLongPress()
@@ -3027,23 +3023,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         exitChildren(at: p)
         _ = painter.bar.show(e)
         hover(p)
-        if offset != e.scrollOffset.y { moveBar(e, to: offset) }
-        return true
-    }
-
-    private func moveBar(_ e: Element, to offset: CGFloat) {
-        apply(offset, to: e)
-        loom_host_redraw()
-    }
-
-    private func followBar() -> Bool {
-        guard let e = painter.bar.held else { return false }
-        guard fieldIsVisible(e), !isBusy(e), ScrollBar.Track(e) != nil, let at = inside(painter.bar.pointer, of: e) else {
-            painter.bar.letGo()
-            return false
-        }
-        guard let offset = painter.bar.offset(at: at.y, scale: painter.scale) else { return false }
-        moveBar(e, to: offset)
         return true
     }
 
