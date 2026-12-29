@@ -297,71 +297,6 @@ final class PanelRaster3DTests: XCTestCase {
         XCTAssertLessThan(pixel(50, 27)[0], pixel(50, 50)[0])
     }
 
-    private func texel(_ picture: PanelPicture3D, _ uv: SIMD2<Float>) -> F4 {
-        guard uv.x.isFinite, uv.y.isFinite else { return .zero }
-        func color(_ x: Int, _ y: Int) -> F4 { F4(picture.texels[y * picture.width + x]) }
-        let x = min(max(uv.x * Float(picture.width) - 0.5, 0), Float(picture.width - 1)), y = min(max(uv.y * Float(picture.height) - 0.5, 0), Float(picture.height - 1))
-        let x0 = Int(x), y0 = Int(y), x1 = min(x0 + 1, picture.width - 1), y1 = min(y0 + 1, picture.height - 1), across = x - Float(x0), down = y - Float(y0)
-        let upper = color(x0, y0) * (1 - across) + color(x1, y0) * across, lower = color(x0, y1) * (1 - across) + color(x1, y1) * across
-        return (upper * (1 - down) + lower * down) / 255
-    }
-
-    func testFourPixelsReadAPictureLikeOne() throws {
-        var random = SeededRandom(seed: 41)
-        for _ in 0..<200 {
-            let width = Int.random(in: 1...9, using: &random), height = Int.random(in: 1...9, using: &random)
-            let texels = (0..<width * height).map { _ in SIMD4<UInt8>.random(in: 0...255, using: &random) }
-            let picture = try XCTUnwrap(PanelPicture3D(width: width, height: height, extent: CGSize(width: width, height: height), texels: texels))
-            for _ in 0..<100 {
-                var u = F4.random(in: -0.3...1.3, using: &random), v = F4.random(in: -0.3...1.3, using: &random)
-                let odd = Int.random(in: 0..<16, using: &random)
-                if odd < 4 { u[odd] = [.nan, .infinity, -.infinity, 1e30][Int.random(in: 0..<4, using: &random)] }
-                if odd > 11 { v[odd - 12] = [.nan, .infinity, -.infinity, -1e30][Int.random(in: 0..<4, using: &random)] }
-                let seen = SIMD4<Int32>.random(in: 0...3, using: &random) .> 0, made = picture.sample(RasterPoint3D(u, v), seen: seen)
-                for i in 0..<4 {
-                    XCTAssertEqual(F4(made.color[i], made.alpha[i]), seen[i] ? texel(picture, SIMD2(u[i], v[i])) : .zero, "\(u) \(v) \(i)")
-                }
-            }
-        }
-    }
-
-    func testFourPixelsOfABevelBendLikeOne() {
-        var random = SeededRandom(seed: 43), kept = 0, dropped = 0
-        for _ in 0..<200 {
-            let turn = F3.random(in: -180...180, using: &random), size = F3.random(in: 0.2...2, using: &random)
-            let bend = PanelBend3D(M3D.trs(.random(in: -1...1, using: &random), turn, size), bevel: .random(in: 0.01...0.6, using: &random))
-            let eye = F3.random(in: -4...4, using: &random)
-            for _ in 0..<50 {
-                let points = (0..<4).map { _ -> F3 in
-                    let at = F3.random(in: -1...1, using: &random)
-                    let across: F3 = bend.sides.0 * (at.x * size.x * 0.5), down: F3 = bend.sides.1 * (at.y * size.y * 0.5)
-                    let out: F3 = bend.sides.2 * (size.x * 0.5 * abs(at.z))
-                    return bend.centre + across + down + out
-                }
-                let world = RasterQuad3D(F4(points[0].x, points[1].x, points[2].x, points[3].x), F4(points[0].y, points[1].y, points[2].y, points[3].y),
-                                         F4(points[0].z, points[1].z, points[2].z, points[3].z))
-                let made = bend.normal(at: world, eye: F4(eye, 0))
-                for i in 0..<4 {
-                    let offset: F3 = points[i] - bend.centre, sides: [F3] = [bend.sides.0, bend.sides.1, bend.sides.2]
-                    let local = F3(simd_dot(offset, sides[0]), simd_dot(offset, sides[1]), simd_dot(offset, sides[2]))
-                    let out: F3 = local - simd_max(-bend.core, simd_min(bend.core, local)), length: Float = simd_length(out)
-                    let n: F3 = length > 1e-6 ? F3(out.x / length, out.y / length, out.z / length) : F3(0, 0, 1)
-                    let view: F3 = simd_normalize(eye - points[i]), own: Float = n.z + simd_dot(sides[2], view) + PanelBend3D.sharedEdge
-                    let others: [(Float, F3)] = [(n.x, sides[0]), (-n.x, -sides[0]), (n.y, sides[1]), (-n.y, -sides[1])]
-                    let toOthers: [Float] = others.compactMap { other in other.0 > PanelBend3D.facing ? other.0 + simd_dot(other.1, view) - own : nil }
-                    if toOthers.contains(where: { abs($0) < 1e-4 }) { continue }
-                    let isOwn = !toOthers.contains { $0 > 0 }
-                    XCTAssertEqual(made.own[i], isOwn)
-                    if isOwn { kept += 1 } else { dropped += 1 }
-                    let bent: F3 = sides[0] * n.x + sides[1] * n.y + sides[2] * n.z
-                    XCTAssertLessThan(simd_length(made.normal[i] - bent), 1e-5)
-                }
-            }
-        }
-        XCTAssertGreaterThan(kept, 1000)
-        XCTAssertGreaterThan(dropped, 1000)
-    }
-
     func testPixelsBetweenBarsAreThoseOfTheWholePanel() throws {
         let texels = (UInt8(0)..<49).map { i -> SIMD4<UInt8> in SIMD4<UInt8>(i * 5, 120 - i * 2, i * 3, i % 5 == 0 ? 0 : 255) }
         for look in ["", ".rotation([20, 35, 10])"] {
@@ -384,54 +319,6 @@ final class PanelRaster3DTests: XCTestCase {
             }
             driver = SceneDriver3D(trust: .app)
         }
-    }
-
-    func testARunOfPixelsIsLaidLikeOnePixelOfOneTriangleAtATime() throws {
-        _ = try draw(try stage("Light(.directional, intensity: 0.6, direction: [0.3, -0.2, -1]); " + panel()))
-        let node = try XCTUnwrap(driver.scene.panelNodes.values.first { $0.panelMode == 1 })
-        let side = 24
-        var random = SeededRandom(seed: 47), changed = 0
-        for round in 0..<64 {
-            let texels = (0..<64).map { _ -> SIMD4<UInt8> in
-                let alpha = UInt8([0, 90, 255, 255][Int.random(in: 0..<4, using: &random)])
-                return SIMD4(.random(in: 0...alpha, using: &random), .random(in: 0...alpha, using: &random), .random(in: 0...alpha, using: &random), alpha)
-            }
-            let picture = try XCTUnwrap(PanelPicture3D(width: 8, height: 8, extent: CGSize(width: 8, height: 8), texels: texels))
-            let turn = F3(.random(in: -80...80, using: &random), .random(in: -80...80, using: &random), .random(in: -180...180, using: &random))
-            let world = M3D.trs(.zero, turn, F3(.random(in: 1...3, using: &random), .random(in: 1...3, using: &random), 1))
-            var view = SceneView3D()
-            view.eye = F3(0, 0, 3)
-            view.lighting = SceneLighting3D(driver.scene.nodes)
-            view.viewProj = M3D.perspective(fovY: 1, aspect: 1, near: 0.05, far: 100) * M3D.lookAt(eye: view.eye, target: .zero)
-            var frame = RasterFrame3D()
-            frame.begin(view, width: side, height: side)
-            let nearer = round % 4 == 1 ? M3D.trs(F3(12, 0, 1), .zero, F3(40, 40, 1)) : M3D.trs(F3(0.1, 0.05, 0.4), turn, F3(1, 1.3, 1))
-            frame.addPanels([world, nearer].map { PanelQuad3D(node: node, world: $0, bevel: round % 8 == 7 ? 0.3 : 0, picture: picture) }, view)
-            var samples = (0..<side * side).map { _ -> SIMD4<UInt32> in
-                let one = UInt32.random(in: 0...UInt32.max, using: &random)
-                return Bool.random(using: &random) && round % 2 == 0 ? SIMD4(one, ~one, one &* 3, one &* 5) : SIMD4(repeating: one)
-            }
-            var depth = (0..<side * side).map { _ in round % 4 != 1 && Int.random(in: 0..<40, using: &random) == 0 ? F4(0, .infinity, .infinity, 0) : F4(repeating: .infinity) }
-            let before = samples
-            var single = (depth: depth, samples: samples), brush = frame.panelBrush(try XCTUnwrap(frame.triangles.first).surface)
-            let fresh = brush
-            for t in frame.triangles {
-                brush.lay(frame, t, top: 0, bottom: side, &depth, &samples)
-                for part in 0..<4 {
-                    var kept = single.depth
-                    for i in kept.indices where i % 4 != part { kept[i] = F4(repeating: -.infinity) }
-                    var alone = fresh
-                    alone.lay(frame, t, top: 0, bottom: side, &kept, &single.samples)
-                    alone.flush(frame, &kept, &single.samples)
-                    for i in stride(from: part, to: kept.count, by: 4) { single.depth[i] = kept[i] }
-                }
-            }
-            brush.flush(frame, &depth, &samples)
-            XCTAssertTrue(samples == single.samples, "\(round)")
-            XCTAssertTrue(depth == single.depth, "\(round)")
-            if samples != before { changed += 1 }
-        }
-        XCTAssertGreaterThan(changed, 50)
     }
 
     func testAPanelAtRestIsNotDrawnAgainAndLeavesWithItsPicture() throws {
@@ -500,14 +387,5 @@ final class PanelRaster3DTests: XCTestCase {
         XCTAssertEqual(budget.scale, 0.25)
         XCTAssertEqual(sizes.map { budget.take($0) != nil }, Array(repeating: true, count: 4) + Array(repeating: false, count: 6))
         XCTAssertNotNil(budget.take(CGSize(width: 100, height: 100)))
-    }
-}
-
-private struct SeededRandom: RandomNumberGenerator {
-    var seed: UInt64
-
-    mutating func next() -> UInt64 {
-        seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-        return seed ^ seed >> 31
     }
 }

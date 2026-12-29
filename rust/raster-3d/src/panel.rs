@@ -273,3 +273,6 @@ impl Frame {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

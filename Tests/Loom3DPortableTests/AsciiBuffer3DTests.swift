@@ -72,7 +72,7 @@ final class AsciiBuffer3DTests: XCTestCase {
     func testEveryPixelOfARowKeepsItsOwnInfo() {
         let view = view(width: 32, height: 1), raster = SceneRaster3D()
         XCTAssertTrue(raster.begin(view, width: 32, height: 1))
-        var colors = [UInt32](repeating: 0xFF00_0000, count: 32), info = [SIMD4<UInt8>](repeating: AsciiBuffer3D.clear, count: 32), start = 1
+        var colors = [UInt32](repeating: 0xFF00_0000, count: 32), info = [SIMD4<UInt8>](repeating: SIMD4(255, 0, 0, 128), count: 32), start = 1
         for (i, width) in [1, 2, 3, 4, 5, 6].enumerated() {
             let left = Float(start) - 16, right = left + Float(width), z = Float(i), color = 0xFF00_0000 | UInt32(i + 1) * 0x0011_2233
             var panel = MeshData(), surface = RasterSurface3D(material: 0, roughness: 0, metalness: 0)

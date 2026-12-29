@@ -74,15 +74,19 @@ fn cube(position: V, scale: V, color: u32) -> Instance {
     solid(shape(Primitive::Box), at(position, scale, [0.; 3]), color, 0)
 }
 
-fn triangle(corners: [V; 3], colors: [u32; 3], kind: u8) -> Instance {
+fn triangle(corners: [V; 3], color: u32, kind: u8) -> Instance {
+    Instance { color, ..painted(corners, [WHITE; 3], kind) }
+}
+
+fn painted(corners: [V; 3], colors: [u32; 3], kind: u8) -> Instance {
     let vertex = |i: usize| Vertex { position: corners[i], normal: [0., 0., 1.], color: colors[i], uv: [0.; 2] };
     solid(Mesh::new((0..3).map(vertex).collect(), vec![0, 1, 2]).unwrap(), IDENTITY, WHITE, kind)
 }
 
 fn render(renderer: &mut Renderer, scene: &Scene, width: usize, height: usize) -> Picture {
-    let pixels = renderer.draw(scene, width, height).unwrap().pixels.as_chunks().0.to_vec();
-    assert_eq!(pixels.len(), width * height);
-    Picture { width, pixels }
+    let pixels = renderer.draw(scene, width, height).unwrap().pixels;
+    assert_eq!(pixels.len(), width * height * 4);
+    Picture { width, pixels: pixels.as_chunks().0.to_vec() }
 }
 
 fn draw(scene: &Scene, instances: Vec<Instance>) -> Picture {
@@ -140,7 +144,7 @@ fn the_nearer_of_two_boxes_wins_in_either_order() {
 
 #[test]
 fn crossing_triangles_are_sorted_per_sample() {
-    let sloped = |z: f32, color| triangle([[-2., -2., -z], [2., -2., z], [0., 2., 0.]], [color; 3], 0);
+    let sloped = |z: f32, color| triangle([[-2., -2., -z], [2., -2., z], [0., 2., 0.]], color, 0);
     let picture = draw(&flat(4., 1.), vec![sloped(1., RED), sloped(-1., GREEN)]);
     assert_eq!(picture.at(20, 50), [0, 255, 0, 255]);
     assert_eq!(picture.at(44, 50), [255, 0, 0, 255]);
@@ -165,7 +169,7 @@ fn nothing_is_drawn_before_the_near_plane() {
     let share = |a: f32, b: f32| {
         let (first, last) = ([-0.3, -0.3, -a], [0.3, 0.3, -b]);
         let halves = [[first, [0.3, -0.3, -a], last], [first, last, [-0.3, 0.3, -b]]];
-        draw(&scene, halves.map(|half| triangle(half, [RED; 3], 0)).into()).covered() / 4096.
+        draw(&scene, halves.map(|half| triangle(half, RED, 0)).into()).covered() / 4096.
     };
     assert_eq!(share(0.09, 0.09), 0.);
     assert_eq!(share(0.11, 0.11), 1.);
@@ -202,7 +206,7 @@ fn lit(mut scene: Scene, lamps: &[(Lamp, V)]) -> Scene {
 
 #[test]
 fn back_faces_are_culled_unless_the_material_is_double_sided() {
-    let back = triangle([[-1., -1., 0.], [0., 1., 0.], [1., -1., 0.]], [RED; 3], 1);
+    let back = triangle([[-1., -1., 0.], [0., 1., 0.], [1., -1., 0.]], RED, 0);
     assert_eq!(draw(&flat(4., 1.), vec![back.clone()]).covered(), 0.);
     let open = Instance { surface: Surface { culls: false, flips_back: true, ..Surface::new(1, 128, 0) }, ..back };
     let picture = draw(&lit(flat(4., 1.), &[sun([0., 0., -1.])]), vec![open]);
@@ -228,6 +232,10 @@ fn the_sun_lights_the_side_it_shines_on() {
     assert_eq!(color([0.6, 0., -0.8])[0], 204);
     let orange = (Lamp { color: 0xff00_80ff, ..sun([0., 0., -1.]).0 }, [0.; 3]);
     assert_eq!(brightness(&[orange], 1, None, FRONT), [255, 128, 0, 255]);
+    let mut scene = lit(flat(4., 1.), &[sun([0., 0., -1.])]);
+    scene.view.light.sun = [1., 0.5, 0.];
+    let side = solid(shape(Primitive::Box), at([0.; 3], [2.; 3], [0.; 3]), WHITE, 1);
+    assert_eq!(draw(&scene, vec![side]).at(32, 32), [255, 128, 0, 255]);
 }
 
 #[test]
@@ -266,9 +274,10 @@ fn a_picture_drawn_again_with_the_same_buffers_is_the_same() {
         let fresh = draw(&scene, instances.clone());
         let mut used = Renderer::default();
         let other = Scene { instances: vec![cube([0.; 3], [3.; 3], WHITE)], ..flat(4., 1.) };
-        render(&mut used, &other, 64, 64);
+        assert!(render(&mut used, &other, 64, 64).covered() > 0.);
         let again = render(&mut used, &Scene { instances: instances.clone(), ..scene.clone() }, 64, 64);
         assert!(again.pixels == fresh.pixels);
+        assert!(fresh.pixels.iter().filter(|&pixel| *pixel != scene.view.background.to_le_bytes()).count() > 1000);
     }
 }
 
@@ -309,20 +318,20 @@ fn degenerate_huge_and_invalid_triangles_are_safe() {
         [[f32::NAN, 0., 0.], [1., 0., 0.], [0., 1., 0.]],
         [[0., f32::INFINITY, 0.], [-1., 0., 0.], [1., 0., 0.]],
     ];
-    let mut instances: Vec<_> = broken.map(|corners| triangle(corners, [RED; 3], 0)).into();
+    let mut instances: Vec<_> = broken.map(|corners| triangle(corners, RED, 0)).into();
     instances.push(cube([f32::NAN, 0., 0.], [1.; 3], RED));
     assert_eq!(draw(&scene, instances).covered(), 0.);
-    let vertices = triangle([[-1., -1., 0.], [1., -1., 0.], [0., 1., 0.]], [RED; 3], 0).mesh.vertices().to_vec();
+    let vertices = triangle([[-1., -1., 0.], [1., -1., 0.], [0., 1., 0.]], RED, 0).mesh.vertices().to_vec();
     assert!(Mesh::new(vertices, vec![0, 1, 9, 0, 1]).is_err());
     let wide = |reach: f32, back: f32| [[-reach, -reach, 0.], [reach, -reach, 0.], [0., reach, back]];
     for reach in [1e2, 1e5, 1e8] {
-        assert_eq!(draw(&scene, vec![triangle(wide(reach, 0.), [RED; 3], 0)]).covered(), 4096., "{reach}");
+        assert_eq!(draw(&scene, vec![triangle(wide(reach, 0.), RED, 0)]).covered(), 4096., "{reach}");
     }
     let mut foggy = lit(scene, &[sun([0., 0., -1.]), bulb([0., 0., 1.], 8.)]);
     foggy.view.light.fog = Some([1., 1.]);
     for kind in 0..3 {
         for reach in [1e18, 1e30, 1e37] {
-            draw(&foggy, vec![triangle(wide(reach, -reach), [RED; 3], kind)]);
+            draw(&foggy, vec![triangle(wide(reach, -reach), RED, kind)]);
         }
     }
 }
@@ -350,7 +359,9 @@ fn small_and_large_pictures_agree_on_every_lane() {
     let picture = |side| sized(&scene, vec![solid(ball(), at([0.; 3], [3.; 3], [0.; 3]), RED, 1)], side, side);
     let first = picture(400);
     assert!(first.pixels == picture(400).pixels);
-    near(first.covered() / 160_000., picture(100).covered() / 10_000., 0.001);
+    let share = first.covered() / 160_000.;
+    assert!((0.1..0.9).contains(&share), "{share}");
+    near(share, picture(100).covered() / 10_000., 0.001);
 }
 
 #[test]
@@ -428,6 +439,7 @@ fn bars_in_front_change_no_color_between_them() {
                 let alone = sized(&scene, bars.clone(), width, height);
                 let fenced = sized(&scene, [shown.clone(), bars].concat(), width, height);
                 let open = || (0..width * height).filter(|&i| alone.pixels[i] == clear);
+                assert!(open().count() < width * height);
                 assert!(open().filter(|&i| whole.pixels[i] != clear).count() > 500);
                 let changed = open().filter(|&i| fenced.pixels[i] != whole.pixels[i]).count();
                 assert_eq!(changed, 0, "{kind} {fog} {shadows} {ascii} {cloudy}");
@@ -442,6 +454,7 @@ fn sun_and_fog_stop_at_their_limits() {
     for kind in [1, 2] {
         let behind = brightness(&[ambient(0.5), sun([0., 0., 1.])], kind, None, FRONT);
         assert_eq!(behind, brightness(&dim, kind, None, FRONT));
+        assert!(behind[0] > 50 && behind[3] == 255, "{behind:?}");
     }
     assert_eq!(brightness(&dim, 1, Some([20., 30.]), FRONT), brightness(&dim, 1, None, FRONT));
 }
@@ -464,7 +477,7 @@ fn a_metal_in_the_shadow_reflects_no_sun() {
 #[test]
 fn colors_are_read_at_the_pixel_centers() {
     let corners = [[-2., -2., 0.], [6., -2., 0.], [-2., 6., 0.]];
-    let picture = draw(&flat(4., 1.), vec![triangle(corners, [0xff00_0000, RED, GREEN], 0)]);
+    let picture = draw(&flat(4., 1.), vec![painted(corners, [0xff00_0000, RED, GREEN], 0)]);
     for y in 0..64 {
         for x in 0..64 {
             let [red, green, ..] = picture.at(x, y);
@@ -490,17 +503,40 @@ fn one_renderer_follows_every_new_size_and_background() {
         scene.instances = vec![solid(shape(Primitive::Box), at([0.; 3], [1.; 3], [20., 30., 0.]), RED, 0)];
         let picture = render(&mut renderer, &scene, width, height);
         assert!(picture.pixels == render(&mut Renderer::default(), &scene, width, height).pixels);
+        assert_eq!(picture.at(width / 2, height / 2), [255, 0, 0, 255]);
         for (x, y) in [(0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1), (0, height / 2)] {
             assert_eq!(picture.at(x, y), clear);
         }
     }
 }
 
-fn cast(origin: [f64; 3], direction: [f64; 3], corners: [V; 3]) -> Option<f64> {
-    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let cross =
-        |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+type Point = [f64; 3];
+
+fn sub(a: Point, b: Point) -> Point {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot(a: Point, b: Point) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: Point, b: Point) -> Point {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn unproject(view_proj: Matrix, at: Point) -> Point {
+    let row = |i: usize| view_proj.map(|column| f64::from(column[i]));
+    let plane = |i: usize| {
+        let (row, last) = (row(i), row(3));
+        let side: [f64; 4] = std::array::from_fn(|k| row[k] - at[i] * last[k]);
+        ([side[0], side[1], side[2]], side[3])
+    };
+    let [(a, p), (b, q), (c, r)] = [plane(0), plane(1), plane(2)];
+    let sides = [(p, cross(b, c)), (q, cross(c, a)), (r, cross(a, b))];
+    std::array::from_fn(|k| -sides.iter().map(|(gap, side)| gap * side[k]).sum::<f64>() / dot(a, cross(b, c)))
+}
+
+fn cast(origin: Point, direction: Point, corners: [V; 3]) -> Option<f64> {
     let [p, q, r] = corners.map(|corner| corner.map(f64::from));
     let (e, f) = (sub(q, p), sub(r, p));
     let side = cross(direction, f);
@@ -516,9 +552,8 @@ fn cast(origin: [f64; 3], direction: [f64; 3], corners: [V; 3]) -> Option<f64> {
 
 #[test]
 fn random_triangles_match_a_ray_caster() {
-    let (side, eye) = (48, [0., 0., 4.]);
-    let camera = Camera { fov: 60., position: eye, ..Camera::default() };
-    let (scene, projection) = (deep(60., eye, [0.; 3]), camera.project([1.; 2]));
+    let side = 48;
+    let scene = deep(60., [0., 0., 4.], [0.; 3]);
     let mut random = Random(7);
     let (mut differing, mut solid) = (0, 0);
     for _ in 0..12 {
@@ -529,18 +564,17 @@ fn random_triangles_match_a_ray_caster() {
                 (corners, 0xff00_0000 | (random.next() * 16_777_215.) as u32)
             })
             .collect();
-        let shapes = triangles.iter().map(|&(corners, color)| triangle(corners, [color; 3], 0)).collect();
+        let shapes = triangles.iter().map(|&(corners, color)| triangle(corners, color, 0)).collect();
         let picture = sized(&scene, shapes, side, side);
         for y in 0..side {
             for x in 0..side {
                 let mut sum = [0i32; 4];
                 for (dx, dy) in [(0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875)] {
-                    let point = [x as f64 + dx, y as f64 + dy];
-                    let (start, ahead) = projection.ray(point, [side as f64; 2]).unwrap();
-                    let ray = ahead.map(|v| f64::from(v) * 144.);
+                    let [across, down] = [(x as f64 + dx) / 24. - 1., 1. - (y as f64 + dy) / 24.];
+                    let [start, end] = [0., 1.].map(|depth| unproject(scene.view.view_proj, [across, down, depth]));
                     let hits = triangles
                         .iter()
-                        .filter_map(|&(corners, color)| Some((cast(start.map(f64::from), ray, corners)?, color)));
+                        .filter_map(|&(corners, color)| Some((cast(start, sub(end, start), corners)?, color)));
                     if let Some((_, color)) = hits.min_by(|a, b| a.0.total_cmp(&b.0)) {
                         for (sum, channel) in sum.iter_mut().zip(color.to_le_bytes()) {
                             *sum += i32::from(channel);

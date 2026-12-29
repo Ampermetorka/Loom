@@ -83,7 +83,7 @@ final class AsciiBridge3DTests: XCTestCase {
     }
 
     func testAsciiRasterStagesOnlyOneBandPerLaneAndKeepsTheLastPartialBand() {
-        let width = 512, height = 16 * RasterLane3D.bandHeight + 7
+        let width = 512, height = 16 * RasterShaderBand3D.bandHeight + 7
         let raster = SceneRaster3D()
         var view = SceneView3D()
         view.ascii = true
@@ -96,9 +96,9 @@ final class AsciiBridge3DTests: XCTestCase {
         raster.finish(3..<17)
         for row in 0..<height {
             let i = (row + 1) * width - 1
-            let color: [UInt8] = row < 3 * RasterLane3D.bandHeight ? [255, 0, 0, 255] : [0, 255, 0, 255]
+            let color: [UInt8] = row < 3 * RasterShaderBand3D.bandHeight ? [255, 0, 0, 255] : [0, 255, 0, 255]
             XCTAssertEqual(Array(raster.pixels[i * 4..<(i + 1) * 4]), color)
-            XCTAssertEqual(raster.asciiInfo[i], AsciiBuffer3D.clear)
+            XCTAssertEqual(raster.asciiInfo[i], SIMD4(255, 0, 0, 128))
             XCTAssertEqual(raster.asciiDepth[i], 1)
         }
     }
