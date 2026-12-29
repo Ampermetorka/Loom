@@ -246,7 +246,7 @@ impl<'a> Builder<'a> {
         }
         if let Some(v) = p.get(Name::StrokeLinejoin) {
             match keyword(v).as_str() {
-                "miter" | "miter-clip" | "arcs" => s.join = 0,
+                "miter" | "miter-clip" | "arcs" | "initial" => s.join = 0,
                 "round" => s.join = 1,
                 "bevel" => s.join = 2,
                 _ => {}
