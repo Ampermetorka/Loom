@@ -1,4 +1,3 @@
-import CLoomBridge
 import LoomCore
 import LoomGeometry
 
@@ -33,8 +32,7 @@ indirect enum LoomInkPlan<Canvas: LoomInkCanvas> {
 
     static func turning(_ content: [LoomInkPlan], by turn: LoomInkTurn) -> [LoomInkPlan] {
         guard case let .turned(transform) = turn else { return turn == .none ? content : [] }
-        guard let first = content.first else { return [] }
-        return [.transformed(transform, content.dropFirst().reduce(first.bounds) { $0.union($1.bounds) }.applying(transform), content)]
+        return content.isEmpty ? [] : [.transformed(transform, box(of: content).applying(transform), content)]
     }
 
     static func shadowing(_ content: [LoomInkPlan], with shadow: Canvas.Shadow, reaching extent: CGRect) -> [LoomInkPlan] {
@@ -95,46 +93,64 @@ enum LoomInkTurn: Equatable {
     case turned(CGAffineTransform)
 
     init?(_ style: ElementStyle, frame: CGRect) {
-        let unit = style.transformAnchor
-        let t = loom_ink_turn(.init(frame), unit.x, unit.y, style.rotation, style.scale, style.scaleX, style.scaleY, style.flipsForRightToLeft)
-        switch t.kind {
-        case 0: self = .none
-        case 1: self = .vanished
-        case 3: self = .turned(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx, ty: t.ty))
-        default: return nil
+        let x = style.scale * style.scaleX, y = style.scale * style.scaleY
+        if style.rotation == 0 && x == 1 && y == 1 { self = .none }
+        else if !x.isFinite || !y.isFinite || x == 0 || y == 0 { self = .vanished }
+        else {
+            guard !style.flipsForRightToLeft else { return nil }
+            let unit = style.transformAnchor
+            let ax = frame.minX + frame.width * unit.x, ay = frame.minY + frame.height * unit.y
+            self = .turned(CGAffineTransform(translationX: ax, y: ay).rotated(by: style.rotation * .pi / 180).scaledBy(x: x, y: y).translatedBy(x: -ax, y: -ay))
         }
     }
 }
 
 struct LoomInkShadow {
-    private let info: LoomInkShadowInfo
     let color: ColorRef?
-    var usesTheme: Bool { info.theme }
-    var followsContent: Bool { info.follows }
-    var opacity: CGFloat { info.opacity }
-    var radius: CGFloat { info.radius }
-    var offset: CGSize { CGSize(width: info.x, height: info.y) }
+    let usesTheme: Bool
+    let followsContent: Bool
+    let opacity: CGFloat
+    let radius: CGFloat
+    let offset: CGSize
 
     static func isNeeded(by style: ElementStyle) -> Bool { style.shadow > 0 || style.shadowStyle != .null }
 
     init?(_ style: ElementStyle) {
-        let fields: LoomRecord?
-        if case let .record(record) = style.shadowStyle { fields = record } else { fields = nil }
-        func number(_ name: String) -> LoomInkNumber {
-            let value = fields?[name]?.asDouble
-            return LoomInkNumber(value: value ?? 0, present: value != nil)
-        }
-        info = loom_ink_shadow(style.shadow, style.clip, fields != nil, !style.pathData.isEmpty, fields?["path"] == .bool(false),
-                               number("radius"), number("opacity"), number("x"), number("y"))
-        guard info.valid else { return nil }
+        guard !style.clip else { return nil }
+        let fields: LoomRecord? = if case let .record(record) = style.shadowStyle { record } else { nil }
+        usesTheme = fields != nil
+        radius = fields?["radius"]?.asDouble ?? (usesTheme ? 6 : style.shadow)
+        opacity = min(max(fields?["opacity"]?.asDouble ?? 0.18, 0), 1)
+        offset = CGSize(width: fields?["x"]?.asDouble ?? 0, height: fields?["y"]?.asDouble ?? radius / 3)
+        guard radius.isFinite, radius >= 0, offset.width.isFinite, offset.height.isFinite else { return nil }
+        followsContent = usesTheme && (!style.pathData.isEmpty || fields?["path"] == .bool(false))
         color = fields.flatMap { ColorRef($0["color"] ?? .null) }
     }
 
-    func extent(of box: CGRect) -> CGRect { loom_ink_extent(info, .init(box)).tokenRect }
+    func extent(of box: CGRect) -> CGRect {
+        box.offsetBy(dx: offset.width, dy: offset.height).insetBy(dx: -3 * radius, dy: -3 * radius)
+    }
 
     func raster(of box: CGRect, scale: CGFloat) -> (pixels: CGRect, area: CGRect, away: CGFloat, offset: CGSize, blur: CGFloat)? {
-        let r = loom_ink_raster(info, .init(box), scale, LoomRuntimeLimits.bitmapSide, LoomRuntimeLimits.bitmapPixels)
-        guard r.valid else { return nil }
-        return (r.pixels.tokenRect, r.area.tokenRect, CGFloat(r.away), CGSize(width: r.x, height: r.y), CGFloat(r.blur))
+        guard scale.isFinite, scale > 0 else { return nil }
+        let pixels = extent(of: box).applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+        let area = pixels.applying(CGAffineTransform(scaleX: 1 / scale, y: 1 / scale))
+        guard LoomRuntimeLimits.isSane(area), LoomRuntimeLimits.bitmap(width: area.width, height: area.height, scale: scale) != nil else { return nil }
+        let away = 2 * (area.width + abs(offset.width))
+        return (pixels, area, away, CGSize(width: (away + offset.width) * scale, height: -offset.height * scale), 2 * radius * scale)
+    }
+}
+
+enum LoomInkPicture {
+    static func deviceScale(_ t: CGAffineTransform) -> CGFloat { max(hypot(t.a, t.b), hypot(t.c, t.d)) }
+    static func rasterScale(_ t: CGAffineTransform) -> CGFloat { max(1, ceil(deviceScale(t) * 4) / 4) }
+
+    static func rect(pixels: CGSize, in bounds: CGRect, mode: String, imageScale: CGFloat) -> CGRect {
+        switch mode {
+        case "stretch", "resize": return bounds
+        case "center": return LoomImagePlacement.center.rect(of: CGSize(width: pixels.width / imageScale, height: pixels.height / imageScale), in: bounds)
+        case "fill", "aspectFill": return LoomImagePlacement.fill.rect(of: pixels, in: bounds)
+        default: return LoomImagePlacement.fit.rect(of: pixels, in: bounds)
+        }
     }
 }

@@ -1,162 +1,4 @@
 use crate::scroll::ControlRect;
-use loom_motion::{
-    Size,
-    placement::{Gravity, placed},
-    transforms::Affine,
-};
-
-#[derive(Default)]
-#[repr(C)]
-pub struct Turn {
-    matrix: [f64; 6],
-    kind: u8,
-}
-
-pub fn turn(frame: ControlRect, anchor_x: f64, anchor_y: f64, degrees: f64, scale: f64, sx: f64, sy: f64, mirrored: bool) -> Turn {
-    let (x, y) = (scale * sx, scale * sy);
-    if degrees == 0. && x == 1. && y == 1. {
-        return Turn::default();
-    }
-    if !x.is_finite() || !y.is_finite() || x == 0. || y == 0. {
-        return Turn { kind: 1, ..Turn::default() };
-    }
-    if mirrored {
-        return Turn { kind: 2, ..Turn::default() };
-    }
-    let ax = frame.x + frame.width * anchor_x;
-    let ay = frame.y + frame.height * anchor_y;
-    let transform = Affine::IDENTITY
-        .translated(ax, ay)
-        .rotated(degrees * std::f64::consts::PI / 180.)
-        .scaled(x, y)
-        .translated(-ax, -ay);
-    Turn { matrix: transform.0, kind: 3 }
-}
-
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub struct Number {
-    value: f64,
-    present: bool,
-}
-
-impl Number {
-    fn or(self, default: f64) -> f64 {
-        if self.present { self.value } else { default }
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub struct Shadow {
-    radius: f64,
-    opacity: f64,
-    x: f64,
-    y: f64,
-    theme: bool,
-    follows: bool,
-    valid: bool,
-}
-
-pub fn shadow(plain: f64, clipped: bool, themed: bool, path: bool, content: bool, radius: Number, opacity: Number, x: Number, y: Number) -> Shadow {
-    let radius = if themed { radius.or(6.) } else { plain };
-    let x = x.or(0.);
-    let y = y.or(radius / 3.);
-    Shadow {
-        radius,
-        opacity: opacity.or(0.18).clamp(0., 1.),
-        x,
-        y,
-        theme: themed,
-        follows: themed && (path || content),
-        valid: !clipped && radius.is_finite() && radius >= 0. && x.is_finite() && y.is_finite(),
-    }
-}
-
-#[derive(Default)]
-#[repr(C)]
-pub struct Raster {
-    pixels: ControlRect,
-    area: ControlRect,
-    away: f64,
-    x: f64,
-    y: f64,
-    blur: f64,
-    valid: bool,
-}
-
-impl Shadow {
-    pub fn extent(self, frame: ControlRect) -> ControlRect {
-        let reach = 3. * self.radius;
-        ControlRect {
-            x: frame.x + self.x - reach,
-            y: frame.y + self.y - reach,
-            width: frame.width + 2. * reach,
-            height: frame.height + 2. * reach,
-        }
-    }
-
-    pub fn raster(self, frame: ControlRect, scale: f64, side: usize, limit: usize) -> Option<Raster> {
-        if !self.valid || !scale.is_finite() || scale <= 0. {
-            return None;
-        }
-        let scaled = Affine::IDENTITY.scaled(scale, scale).rect(self.extent(frame).menu_rect());
-        let x = scaled.min_x().floor();
-        let y = scaled.min_y().floor();
-        let pixels = ControlRect {
-            x,
-            y,
-            width: scaled.max_x().ceil() - x,
-            height: scaled.max_y().ceil() - y,
-        };
-        let inverse = scale.recip();
-        let area: ControlRect = Affine::IDENTITY.scaled(inverse, inverse).rect(pixels.menu_rect()).into();
-        if ![area.x, area.y, area.width, area.height].iter().all(|v| v.abs() <= 1e9) {
-            return None;
-        }
-        let w = (area.width * scale).ceil();
-        let h = (area.height * scale).ceil();
-        if !(1. ..=side as f64).contains(&w) || !(1. ..=side as f64).contains(&h) || w * h > limit as f64 {
-            return None;
-        }
-        let away = 2. * (area.width + self.x.abs());
-        Some(Raster {
-            pixels,
-            area,
-            away,
-            x: (away + self.x) * scale,
-            y: -self.y * scale,
-            blur: 2. * self.radius * scale,
-            valid: true,
-        })
-    }
-}
-
-pub fn device_scale(a: f64, b: f64, c: f64, d: f64, raster: bool) -> f64 {
-    let x = a.hypot(b);
-    let y = c.hypot(d);
-    let scale = if x < y { y } else { x };
-    if raster { ((scale * 4.).ceil() / 4.).max(1.) } else { scale }
-}
-
-pub fn picture(bounds: ControlRect, mut size: Size, mode: &[u8], scale: f64) -> ControlRect {
-    let gravity = match mode {
-        b"center" => {
-            size.width /= scale;
-            size.height /= scale;
-            Gravity::Center
-        }
-        b"stretch" | b"resize" => return bounds,
-        b"fill" | b"aspectFill" => Gravity::Fill,
-        _ => Gravity::Aspect,
-    };
-    if size.width > 0. && size.height > 0. {
-        placed(size, gravity, bounds.menu_rect()).into()
-    } else {
-        bounds
-    }
-}
-
 
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -189,6 +31,160 @@ pub fn selection(rects: &[ControlRect], radius: f64, output: &mut [PathStep]) ->
 mod tests {
     use super::*;
     use loom_motion::Point;
+
+    use loom_motion::{
+        Size,
+        placement::{Gravity, placed},
+        transforms::Affine,
+    };
+
+    #[derive(Default)]
+    struct Turn {
+        matrix: [f64; 6],
+        kind: u8,
+    }
+
+    fn turn(frame: ControlRect, anchor_x: f64, anchor_y: f64, degrees: f64, scale: f64, sx: f64, sy: f64, mirrored: bool) -> Turn {
+        let (x, y) = (scale * sx, scale * sy);
+        if degrees == 0. && x == 1. && y == 1. {
+            return Turn::default();
+        }
+        if !x.is_finite() || !y.is_finite() || x == 0. || y == 0. {
+            return Turn { kind: 1, ..Turn::default() };
+        }
+        if mirrored {
+            return Turn { kind: 2, ..Turn::default() };
+        }
+        let ax = frame.x + frame.width * anchor_x;
+        let ay = frame.y + frame.height * anchor_y;
+        let transform = Affine::IDENTITY
+            .translated(ax, ay)
+            .rotated(degrees * std::f64::consts::PI / 180.)
+            .scaled(x, y)
+            .translated(-ax, -ay);
+        Turn { matrix: transform.0, kind: 3 }
+    }
+
+    #[derive(Clone, Copy, Default)]
+    struct Number {
+        value: f64,
+        present: bool,
+    }
+
+    impl Number {
+        fn or(self, default: f64) -> f64 {
+            if self.present { self.value } else { default }
+        }
+    }
+
+    #[derive(Clone, Copy, Default)]
+    struct Shadow {
+        radius: f64,
+        opacity: f64,
+        x: f64,
+        y: f64,
+        theme: bool,
+        follows: bool,
+        valid: bool,
+    }
+
+    fn shadow(plain: f64, clipped: bool, themed: bool, path: bool, content: bool, radius: Number, opacity: Number, x: Number, y: Number) -> Shadow {
+        let radius = if themed { radius.or(6.) } else { plain };
+        let x = x.or(0.);
+        let y = y.or(radius / 3.);
+        Shadow {
+            radius,
+            opacity: opacity.or(0.18).clamp(0., 1.),
+            x,
+            y,
+            theme: themed,
+            follows: themed && (path || content),
+            valid: !clipped && radius.is_finite() && radius >= 0. && x.is_finite() && y.is_finite(),
+        }
+    }
+
+    #[derive(Default)]
+    struct Raster {
+        pixels: ControlRect,
+        area: ControlRect,
+        away: f64,
+        x: f64,
+        y: f64,
+        blur: f64,
+        valid: bool,
+    }
+
+    impl Shadow {
+        fn extent(self, frame: ControlRect) -> ControlRect {
+            let reach = 3. * self.radius;
+            ControlRect {
+                x: frame.x + self.x - reach,
+                y: frame.y + self.y - reach,
+                width: frame.width + 2. * reach,
+                height: frame.height + 2. * reach,
+            }
+        }
+
+        fn raster(self, frame: ControlRect, scale: f64, side: usize, limit: usize) -> Option<Raster> {
+            if !self.valid || !scale.is_finite() || scale <= 0. {
+                return None;
+            }
+            let scaled = Affine::IDENTITY.scaled(scale, scale).rect(self.extent(frame).menu_rect());
+            let x = scaled.min_x().floor();
+            let y = scaled.min_y().floor();
+            let pixels = ControlRect {
+                x,
+                y,
+                width: scaled.max_x().ceil() - x,
+                height: scaled.max_y().ceil() - y,
+            };
+            let inverse = scale.recip();
+            let area: ControlRect = Affine::IDENTITY.scaled(inverse, inverse).rect(pixels.menu_rect()).into();
+            if ![area.x, area.y, area.width, area.height].iter().all(|v| v.abs() <= 1e9) {
+                return None;
+            }
+            let w = (area.width * scale).ceil();
+            let h = (area.height * scale).ceil();
+            if !(1. ..=side as f64).contains(&w) || !(1. ..=side as f64).contains(&h) || w * h > limit as f64 {
+                return None;
+            }
+            let away = 2. * (area.width + self.x.abs());
+            Some(Raster {
+                pixels,
+                area,
+                away,
+                x: (away + self.x) * scale,
+                y: -self.y * scale,
+                blur: 2. * self.radius * scale,
+                valid: true,
+            })
+        }
+    }
+
+    fn device_scale(a: f64, b: f64, c: f64, d: f64, raster: bool) -> f64 {
+        let x = a.hypot(b);
+        let y = c.hypot(d);
+        let scale = if x < y { y } else { x };
+        if raster { ((scale * 4.).ceil() / 4.).max(1.) } else { scale }
+    }
+
+    fn picture(bounds: ControlRect, mut size: Size, mode: &[u8], scale: f64) -> ControlRect {
+        let gravity = match mode {
+            b"center" => {
+                size.width /= scale;
+                size.height /= scale;
+                Gravity::Center
+            }
+            b"stretch" | b"resize" => return bounds,
+            b"fill" | b"aspectFill" => Gravity::Fill,
+            _ => Gravity::Aspect,
+        };
+        if size.width > 0. && size.height > 0. {
+            placed(size, gravity, bounds.menu_rect()).into()
+        } else {
+            bounds
+        }
+    }
 
     fn frame(x: f64, y: f64, width: f64, height: f64) -> ControlRect {
         ControlRect { x, y, width, height }
