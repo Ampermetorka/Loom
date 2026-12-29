@@ -608,3 +608,31 @@ impl MapLayout {
         self.layout().scroll_offset(y, height, visible)
     }
 }
+
+#[cfg(not(feature = "language-server"))]
+#[path = "../../tools/src/editor_window/palette.rs"]
+pub mod palette;
+#[cfg(feature = "language-server")]
+pub use loom_tools::editor_window as palette;
+
+pub fn chrome(dark: bool) -> LoomBridgeAnswer {
+    use loom_compiler::{Record, Value, json};
+    bytes(|| {
+        let mut colors = Record::empty();
+        for (name, color) in palette::chrome_colors(dark) {
+            let mut value = Record::empty();
+            value.set("hex", Value::Int(color.hex as i64));
+            value.set("alpha", Value::Double(color.alpha));
+            colors.set(name, Value::Record(value));
+        }
+        let mut text = String::new();
+        json::write_value(&Value::Record(colors), &mut text);
+        Some(text.into_bytes())
+    })
+}
+
+pub fn format_hex(r: f64, g: f64, b: f64, alpha: f64) -> LoomBridgeAnswer {
+    bytes(|| Some(palette::format_hex(r, g, b, alpha).into_bytes()))
+}
+
+pub const INVALID_COLOR: palette::ColorValue = palette::ColorValue::with_alpha(0, -1.);

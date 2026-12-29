@@ -40,6 +40,18 @@ typedef struct { size_t lines, height, pixel_width, pixel_height; double scale_x
 typedef struct { LoomCodeFrame frame; uint8_t role; } LoomCodeMapBar;
 typedef struct { size_t lines; double width, height, scale, content; } LoomCodeMapLayout;
 
+typedef struct { uint32_t hex; double alpha; } LoomCodeColor;
+typedef struct {
+    LoomCodeColor chrome_background, sidebar_background, editor_background, gutter_background, canvas_background, surface, surface_strong;
+    LoomCodeColor card, separator, accent, list_selection, list_selection_text, section_header, text;
+    LoomCodeColor secondary, muted, current_line, bracket_fill, bracket_border, error, warning, success;
+} LoomCodePalette;
+
+LoomCodePalette loom_code_palette(bool dark);
+LoomBridgeAnswer loom_code_chrome(bool dark);
+LoomCodeColor loom_code_hex(const char *_Nonnull text, size_t length);
+LoomBridgeAnswer loom_code_format_hex(double red, double green, double blue, double alpha);
+
 double loom_code_map_width(void);
 LoomCodeMapInfo loom_code_map_info(const char *_Nonnull text, size_t length, double width);
 size_t loom_code_map_rows(const char *_Nonnull text, size_t length, double width, LoomCodeMapBar *_Nonnull bars, size_t count);
