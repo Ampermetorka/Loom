@@ -163,6 +163,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         rustPageTime = (time, clock.uptime())
         if let next = takeFocusReveal() { hostedPage?.revealFocus(next) }
         guard runtime.pageSession?.adoptFrames(runtime) == true else { return nil }
+        if let held = bar.held, !fieldIsVisible(held) { bar.letGo() }
         let closedSearch = syncSearches()
         if painter.flights?.update(self) == true || closedSearch {
             guard updateHostedPage(size, scale: scale, time: time) == nil, runtime.pageSession?.adoptFrames(runtime) == true else { return nil }
@@ -264,7 +265,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return rustHoldsTab
         }
         guard drawsRustPage, hostedPage != nil, reorder == nil, !hearsSwiftPointer else { return false }
-        heldCursor = nil
+        if bar.shown != nil { _ = showBar(barHits(at: p)) }
         hostedHover(p, content: false, modifiers: modifiers)
         releaseOutsideGlass()
         pointer = p
@@ -312,6 +313,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     var rustHoldsTab: Bool { runtime.pageSession != nil && hostedPage?.hasTab == true }
     var rustHoldsRow: Bool { drawsRustPage && hostedPage?.hasRow == true }
+    func indicator(_ e: Element) -> Double { drawsRustPage ? hostedPage?.shownOpacity(of: e, indicator: true) ?? 0 : painter.indicator(e) }
     func rustSide(of toggle: Element, turnedTo side: Bool? = nil) -> Bool? { hostedPage?.side(of: toggle, turnedTo: side) }
     var rustMovesList: Bool { rustHoldsRow && hostedPage?.holdsLists == true && !needsSwiftLayout && reorder?.drag.phase == .dragging }
     private var holdsRustSwipe: Bool { drawsRustPage && hostedPage?.holdsSwipes == false && (!painter.swipes.isEmpty || painter.swipes.tracks) }
@@ -333,7 +335,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let answer = wheelRustPage(page.handle, page.size, scale: page.scale, at: p, dx: dx, dy: dy, precise: precise, phase: phase, momentum: momentum, velocity: velocity)
         if let field, var reply = hostedPage?.observe([.string("editorWheel")]), let offset = reply.double() { field.scroll = offset }
         #if LOOM_NO_SWIFT_ENGINE
-        if answer.moved, document.uses(.steps) || hostingView?.onRenderedTextInvalidated != nil { _ = runtime.pageSession?.adoptFrames(runtime) }
+        if answer.moved, hostedPage?.isPulled == true || document.uses(.steps) || hostingView?.onRenderedTextInvalidated != nil { _ = runtime.pageSession?.adoptFrames(runtime) }
         #endif
         if answer.moved { rowsChanged?() }
         if begins { glideOwner = .page }
@@ -395,6 +397,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         loom_host_redraw()
     }
     #else
+    func indicator(_ e: Element) -> Double { painter.indicator(e) }
     var rustRowHole: Int? { nil }
     var rustHoldsTab: Bool { false }
     var rustHoldsRow: Bool { false }
@@ -1659,6 +1662,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func move(_ p: CGPoint, held: Bool, modifiers: UInt32 = 0) {
+        if !held { heldCursor = nil; releaseBar() }
         if hostedMove(p, held: held, modifiers: modifiers) { return }
         let hole = held ? rustRowHole : nil
         if !rustMovesList || hole == nil || hole == reorder?.drag.hole { wakeHostedPage() }
@@ -1673,10 +1677,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         releaseEdge(movedTo: p)
         if !held {
-            heldCursor = nil
             cancelReorder()
             cancelTextDrag()
-            releaseBar()
         }
         painter.bar.isFrozen = held
         if painter.bar.isPressed {
@@ -2294,7 +2296,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if painter.bar.isPressed {
             guard button == 0 else { return }
             releaseBar()
-            return hover(p)
+            return hover(p, cause: drawsRustPage ? nil : .content)
         }
         painter.bar.isFrozen = false
         let releasesAfterActivation = button == 0 && painter.presses.target.map { LoomPressFeedback.releasesAfterActivation($0, allowed: allowsPressScaling, scalesHost: pressedHost != nil) } == true
@@ -3065,8 +3067,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     var bar: ScrollBar { painter.bar }
-
-    func indicator(_ e: Element) -> Double { painter.indicator(e) }
 
     private func showBar(_ hits: ScrollBar.Hits) -> Bool {
         if painter.bar.isPressed { return true }

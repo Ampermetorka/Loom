@@ -142,6 +142,7 @@ pub struct Target {
     pub tokens: Option<ScrollPosition>,
     pub insets: [f64; 2],
     pub scroller_insets: [f64; 2],
+    pub scroller_reach: f64,
     pub hides_indicators: bool,
     pub covers: bool,
 }

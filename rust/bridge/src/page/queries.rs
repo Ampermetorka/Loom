@@ -1335,6 +1335,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let layout = snapshot.layout;
             w.floats(&layout.moving_offset_delta(layout.element(at as usize)?))?;
         }
+        [Input::Text("shownIndicator"), way] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            w.floats(&[page.indicator_strength(id)?])?;
+        }
         [Input::Text("shownOpacity"), way, time] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.put(&page.shown_opacity(id, number(time)?)?.to_le_bytes())?;

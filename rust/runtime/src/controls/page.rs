@@ -182,6 +182,7 @@ pub struct ControlPage {
     has_embed_state: bool,
     read: Option<(u64, [u64; 3])>,
     button_feedback: crate::page::ButtonFeedback,
+    indicator: Option<super::scroll::Indicator>,
     scrolls: Vec<Scrolled>,
     lists: Vec<u32>,
     pins: Vec<(u32, u32)>,
@@ -984,6 +985,7 @@ impl ControlPage {
         }
         self.ready = false;
         self.button_feedback = page.button_feedback;
+        self.indicator = page.scrollers.style;
         self.has_text_actions = false;
         self.has_selectable_text = false;
         self.has_declines_focus = false;
@@ -1125,6 +1127,10 @@ impl ControlPage {
                 &mut self.allows,
                 &mut self.embed_states,
             )?);
+            if n.kind == Element::Scroll && let Some(style) = self.indicator {
+                target.scroller_insets = style.insets(target.scroller_insets, target.insets);
+                target.scroller_reach = style.reach();
+            }
             if !target.control.disabled && self.button_feedback.applies(session, n.kind, props)? {
                 target.press_feedback = true;
                 target.hover_color |= self.button_feedback.hover && !props.iter().any(|p| p.key == 59 && p.value != Value::Null);
@@ -1423,11 +1429,11 @@ impl ControlPage {
     }
 
     pub(crate) fn keeps(&self, session: &Session<'_>, page: &PageLayout) -> bool {
-        self.ready && self.button_feedback == page.button_feedback && self.read == Some((session.revision(), page.shape())) && page.tilts.is_empty()
+        self.ready && self.button_feedback == page.button_feedback && self.indicator == page.scrollers.style && self.read == Some((session.revision(), page.shape())) && page.tilts.is_empty()
     }
 
     pub(crate) fn is_untouched(&self, session: &Session<'_>, page: &PageLayout) -> bool {
-        page.tilts.is_empty() && self.button_feedback == page.button_feedback
+        page.tilts.is_empty() && self.button_feedback == page.button_feedback && self.indicator == page.scrollers.style
             && self.read.is_some_and(|(read, [serial, laid, shape])| {
             let now = session.revision();
             laid == read
@@ -1469,8 +1475,9 @@ impl ControlPage {
         self.scrolls.iter().all(|scroll| {
             let at = scroll.instance as usize;
             let (node, target) = (&mut self.nodes[at], &mut self.targets[at]);
+            let insets = target.insets;
             read_scroll(tree, scroll.element, node, target);
-            scroll.page == attached(tree, scroll.element)
+            (self.indicator.is_none() || insets == target.insets) && scroll.page == attached(tree, scroll.element)
         })
     }
 

@@ -48,6 +48,7 @@ pub struct ButtonFeedback {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Surface {
     pub button_feedback: ButtonFeedback,
+    pub indicator: Option<crate::controls::scroll::Indicator>,
     pub viewport: Size,
     pub now: f64,
     pub reduces_motion: bool,
@@ -87,6 +88,7 @@ impl Surface {
         let density = self.grid.factor * self.grid.backing;
         if !self.now.is_finite()
             || self.row_keep.is_some_and(|n| !n.is_finite() || n < 0.)
+            || self.indicator.is_some_and(|style| !style.valid())
             || !self.fields.text_field_inset.is_finite()
             || ![self.viewport.width, self.viewport.height]
                 .into_iter()
@@ -2229,6 +2231,10 @@ impl<'doc> Page<'doc> {
         if let Some(state) = &mut self.interaction {
             state.controls.check_press_target(window, topmost);
         }
+    }
+
+    pub fn indicator_strength(&self, id: InstanceId) -> Option<f64> {
+        Some(self.layout.indicator_strength(self.layout.live(id)?))
     }
 
     pub fn holds_scroll_thumb(&self) -> bool {
@@ -4511,6 +4517,7 @@ impl<'doc> Page<'doc> {
         self.layout.nests_glass = surface.nests_glass;
         self.layout.overflows_viewport = surface.overflows_viewport;
         self.layout.button_feedback = surface.button_feedback;
+        self.layout.scrollers.style = surface.indicator;
         if surface.renders_frames && self.layout.native_loops {
             self.layout.set_native_loops(false);
             self.layout.presented_rolls(&[]);
@@ -4534,6 +4541,7 @@ impl<'doc> Page<'doc> {
             || theme_changed
             || surface.right_to_left != self.surface.right_to_left
             || surface.fields != self.surface.fields
+            || surface.indicator != self.surface.indicator
             || surface.resources != self.surface.resources
             || surface.grid != self.surface.grid
         {
@@ -4617,8 +4625,8 @@ impl<'doc> Page<'doc> {
         self.layout.outlined_at(surface.now, self.session.revision());
         self.layout.follow_press(&self.session, surface.now)?;
         self.layout.follow_signs(&self.session, surface.now)?;
-        let bars = self.interaction.as_ref().map(|state| state.controls.bars).unwrap_or_default();
-        self.layout.follow_scrollers(&self.session, bars, surface.now)?;
+        let bars = self.interaction.as_mut().map(|state| &mut state.controls.bars);
+        self.layout.follow_scrollers(&self.session, bars.unwrap_or(&mut Default::default()), surface.now)?;
         if let Some(state) = &mut self.interaction
             && let Some(scene) = self.display.drawing_mut()
         {
