@@ -327,6 +327,12 @@ pub struct EvaluatedProperty {
     pub binding: Option<SlotId>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct PendingAnimation {
+    ms: u32,
+    pub(crate) curve: Curve,
+}
+
 #[derive(Default)]
 struct FrameState {
     search_row: bool,
@@ -2066,9 +2072,16 @@ impl<'a> Session<'a> {
     pub fn effects(&self) -> &[Effect] {
         &self.frame.effects
     }
-    pub(crate) fn keep_animation(&mut self, curve: Curve) {
-        let ms = (curve.duration * 1000.0).ceil() as u32;
-        if ms > self.frame.animation_ms {
+    pub(crate) fn pending_animation(&self) -> Option<PendingAnimation> {
+        self.animation().map(|curve| PendingAnimation {
+            ms: self.frame.animation_ms,
+            curve,
+        })
+    }
+    pub(crate) fn keep_animation(&mut self, pending: Option<PendingAnimation>) {
+        if let Some(PendingAnimation { ms, curve }) = pending
+            && ms > self.frame.animation_ms
+        {
             (self.frame.animation_ms, self.frame.asked_curve) = (ms, Some(curve));
         }
     }

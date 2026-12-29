@@ -23,7 +23,7 @@ use crate::{
         tree::Kind,
     },
     model::{Frame, SlotId, Trust},
-    session::{Event, HostRows, Input, OpenError, Session},
+    session::{Event, HostRows, Input, OpenError, PendingAnimation, Session},
     values::{Error, Result},
 };
 use std::hash::{Hash, Hasher};
@@ -236,7 +236,7 @@ pub struct Page<'doc> {
     reports_edits: bool,
     host_changed: bool,
     pending_environment: bool,
-    host_animation: Option<loom_motion::Curve>,
+    host_animation: Option<PendingAnimation>,
     host_timers: bool,
     looks_ahead: bool,
     loop_pause: LoopPause,
@@ -624,9 +624,10 @@ impl<'doc> Page<'doc> {
         let answer = catch_unwind(AssertUnwindSafe(|| run(&mut self.session)));
         if self.session.revision() != before {
             self.host_changed = true;
-            let asked = self.session.animation();
-            if asked.is_some_and(|asked| self.host_animation.is_none_or(|kept| asked.duration > kept.duration)) {
-                self.host_animation = asked;
+            if let Some(asked) = self.session.pending_animation()
+                && self.host_animation.is_none_or(|kept| asked.curve.duration > kept.curve.duration)
+            {
+                self.host_animation = Some(asked);
             }
             if let Some((captured, state)) = held {
                 state.controls.rebind(captured, &mut self.session);
@@ -721,11 +722,9 @@ impl<'doc> Page<'doc> {
             (host.range.end <= count && (range != host.range || retained != host.retained))
                 .then(|| Event::RowsWith(item.identity, host.range.clone(), &host.retained))
         }).collect::<Vec<_>>();
-        let animation = self.session.animation();
+        let animation = self.session.pending_animation();
         self.session.step(&windows)?;
-        if let Some(curve) = animation {
-            self.session.keep_animation(curve);
-        }
+        self.session.keep_animation(animation);
         if self.layout.element(0).is_none() {
             self.layout.learn(&mut self.session)?;
             self.layout.sync(&self.session)?;
@@ -4200,9 +4199,7 @@ impl<'doc> Page<'doc> {
         let prior = self.session.revision();
         self.layout.hear_typing(&self.session, events);
         self.session.step_with_more(&mut self.layout, events)?;
-        if let Some(curve) = self.host_animation.take() {
-            self.session.keep_animation(curve);
-        }
+        self.session.keep_animation(self.host_animation.take());
         let scene_frame = surface.now > self.surface.now && self.session.scene_moving();
         if surface.now > self.surface.now {
             self.session.advance_scene(surface.now)?;
