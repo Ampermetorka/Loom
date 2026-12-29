@@ -5,7 +5,8 @@ import XCTest
 @testable import LinuxPortal
 
 final class HostWebPageTests: XCTestCase {
-    private final class Pane: HostWebPane {
+    final class Pane: HostWebPane {
+        var removed = false
         weak var page: HostWebPage?
         var onWithdraw: () -> Void = {}
         var offeredCallbacks: [(Int?) -> Void] = []
@@ -33,19 +34,25 @@ final class HostWebPageTests: XCTestCase {
         func rect(_ rect: CGRect, toHost target: PlatformHost?) -> CGRect { rect }
         func rect(_ rect: CGRect, fromHost source: PlatformHost?) -> CGRect { rect }
         func attachSlot(_ slot: PlatformHost, below sibling: PlatformHost?) {}
-        func removeFromSuperview() {}
+        func removeFromSuperview() { removed = true }
         func deliver(_ event: PlatformInputEvent) {}
         func observeLayout(_ changed: @escaping () -> Void) -> PlatformObservation { PlatformBlockObservation {} }
     }
 
-    private final class Client: LinuxWebPageClient {
+    final class Client: LinuxWebPageClient {
         var onCrashed: () -> Void = {}
         var crashCount = 0
+        var stages: [LinuxWebStage] = []
 
         func receive(_ event: LinuxWebEvent) {
-            if case .crashed = event {
+            switch event {
+            case .crashed:
                 crashCount += 1
                 onCrashed()
+            case let .load(stage):
+                stages.append(stage)
+            default:
+                break
             }
         }
     }

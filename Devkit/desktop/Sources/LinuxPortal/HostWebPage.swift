@@ -77,6 +77,7 @@ public final class HostWebPage: LinuxWebPage {
     private var offering = false
     private var ending = false
     private var ended = false
+    private var loadAttempt: UInt64 = 0
     private let pasteText: () -> String
     private let releaseFocus: (UInt32) -> Void
     private let releaseHold: (UInt32) -> Void
@@ -302,14 +303,16 @@ public final class HostWebPage: LinuxWebPage {
 
     public func load(_ url: URL, prefersCache: Bool) { load(PlatformWebRequest(url, prefersCache: prefersCache)) }
 
-    private func failLoad() {
-        end()
-        close()
-    }
-
     public func load(_ request: PlatformWebRequest) {
         dismissOptions()
-        if !send("load", ["url": request.url.absoluteString, "cached": request.prefersCache, "referrer": request.referrer ?? ""]) { HostMainQueue.async { [weak self] in self?.failLoad() } }
+        loadAttempt &+= 1
+        if !send("load", ["url": request.url.absoluteString, "cached": request.prefersCache, "referrer": request.referrer ?? ""]) {
+            HostMainQueue.async { [weak self, loadAttempt] in
+                guard let self, self.loadAttempt == loadAttempt else { return }
+                self.end()
+                if self.loadAttempt == loadAttempt { self.close() }
+            }
+        }
     }
 
     public func reload() { dismissOptions(); send("reload") }
