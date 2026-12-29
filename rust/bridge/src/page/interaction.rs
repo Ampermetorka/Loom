@@ -1337,6 +1337,37 @@ mod tests {
     }
 
     #[test]
+    fn a_cancelled_scroll_has_no_glide_owner() {
+        use Input::{Bool, Double, Int, List, Null};
+
+        let document = test_document(r#"
+            state gone = false
+            on remove() { gone = true }
+            ScrollView { List(spacing: 0) { for row in range(gone ? 0 : 20) key row {
+                Rect().frame(height: 50).fillWidth().id("row" + str(row)).onTap { emit("tap", row) }
+                    .reveal(leading: [["id": "read", "title": "Read"]],
+                            trailing: [["id": "pin", "title": "Pin"], ["id": "archive", "title": "Archive", "color": .red]]) { emit("swipe", row, action) }
+            } } }
+        "#);
+        let id = crate::page::host::tests::hosted_surface(&document, 0, 0);
+        let surface = [Int(300), Int(200), Double(0.), Int(1), Int(1), Int(0), Null, Int(0)];
+        let turn = |dy, phase, momentum| {
+            let input = [
+                Int(3), Int(150), Int(25), Int(0), Double(dy), Int(phase), Int(momentum),
+                Bool(true), Int(0), Bool(true),
+            ];
+            hosted_input(id, &surface, 150., 25., &[List(&input)]).unwrap()
+        };
+        turn(-30., 0, 0);
+        assert_eq!(wheel_scrolls(id)[0][1], 30.);
+        turn(0., 16, 0);
+        let glide = turn(-10., 0, 4);
+        assert_eq!(glide.strip_prefix(b"LPU1").unwrap()[0], 0);
+        assert_eq!(wheel_scrolls(id)[0][1], 30.);
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn hosted_wheel_glides_match_swift() {
         let mut cases = include_str!("../../../runtime/tests/fixtures/wheel-glide.txt").lines();
         let code = cases.next().unwrap();

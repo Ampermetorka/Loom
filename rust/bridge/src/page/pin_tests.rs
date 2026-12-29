@@ -1,7 +1,7 @@
 use loom_runtime::{
     access::AccessHost,
     controls::{Point, batch::{Change, Input, TimedInput}},
-    display::{Effect, HostWallpaper, PinBounds, PinScroll, Step},
+    display::{Effect, HostWallpaper, PinBounds, PinLayer, PinScroll, Step},
     identity::InstanceId,
     layout::{box_model::Size, engine::TextAnswer, page::{TextHost, TextItem}},
     model::Trust,
@@ -58,6 +58,170 @@ fn clicked(page: &mut Page<'_>, y: f64) -> Option<InstanceId> {
         Change::Activate { instance, .. } => Some(snapshot.session.instances()[instance as usize].identity),
         _ => None,
     })
+}
+
+#[test]
+fn pin_placement_snaps_resting_rows_before_the_scroll() {
+    let bounds = PinBounds { start: 20.3, end: 140.3, height: 10., line: 0.3 };
+    for (offset, path, shift, held) in [
+        (0.1, &[][..], 20.5, None),
+        (0.1, &[0., 30.][..], 20.5, Some(false)),
+        (30.3, &[][..], 0.5, Some(true)),
+    ] {
+        let placed = bounds.along(offset, 2., 80., std::iter::empty(), path, true, offset);
+        assert_eq!(placed.shift, shift);
+        assert_eq!(placed.held.then_some(placed.away), held);
+    }
+    assert!(!bounds.along(150., 2., 80., std::iter::empty(), &[], true, 150.).held);
+}
+
+fn release(end: PinBounds, start: PinBounds, previous: Option<f64>, target: f64) -> Vec<(f64, f64)> {
+    let mut keys = Vec::new();
+    end.motion(start, previous, Some(target), |time, value| keys.push((time, value)));
+    keys
+}
+
+fn stacked_layers() -> [PinLayer; 3] {
+    let heights = [30., 24., 500.];
+    let layer = |first: usize, last: usize, height, line, lower, level| {
+        PinLayer::resolve(
+            heights[..first].iter().sum(), heights[..last].iter().sum(), heights[last], 0., 400.,
+            first as isize, last as isize, false, lower, level, PinBounds { height, line, ..Default::default() },
+        ).unwrap()
+    };
+    [layer(0, 2, 30., 0., false, 0), layer(1, 2, 24., 0., false, 1), layer(0, 1, 36., 12., true, 0)]
+}
+
+#[test]
+fn stacked_pin_releases_from_the_actual_leader() {
+    let [date, topic, _] = stacked_layers();
+    let follower = topic.bounds;
+    let placed = follower.placement(100., 1., 400., [date.bounds].into_iter());
+    assert_eq!((placed.leader, placed.top, placed.shift), (0, 130., 30.));
+    let rest = PinBounds { start: follower.start - 100., end: follower.end - 100., ..follower };
+    assert_eq!(release(rest, rest, Some(placed.shift), 0.), [(0., 30.), (1., 0.)]);
+    assert_eq!(release(rest, rest, None, 30.), [(0., -30.), (1., 0.)]);
+    assert!(release(rest, rest, Some(0.25), 0.).is_empty());
+}
+
+#[test]
+fn unstacked_pin_release_keeps_its_crossing() {
+    let start = PinBounds { start: 20., end: 100., height: 10., line: 0. };
+    let end = PinBounds { start: -20., end: 60., ..start };
+    assert_eq!(release(end, start, None, 0.), [(0., 20.), (0.5, 0.), (1., 0.)]);
+}
+
+#[test]
+fn bottom_pin_respects_viewport_insets() {
+    let bounds = PinLayer::resolve(
+        100., 200., 50., 0., 200., 1, 3, false, true, 0,
+        PinBounds { start: 3., end: 7., height: 36., line: 12. },
+    ).unwrap().bounds;
+    assert_eq!([bounds.start, bounds.end, bounds.height, bounds.line], [103., 243., 36., 152.]);
+    assert_eq!([0., 100., -100.].map(|offset| {
+        bounds.placement(offset, 1., 0., std::iter::empty()).top
+    }), [152., 207., 103.]);
+}
+
+#[test]
+fn low_level_pins_lead_and_hold_away_from_their_rows() {
+    let layers = stacked_layers();
+    let [date, topic, _] = layers.map(|layer| layer.bounds);
+    let mut leaders = [usize::MAX; 3];
+    let count = layers[1].leaders(&layers, &mut leaders);
+    assert_eq!(leaders[..count], [0]);
+    for (offset, held, top) in [(0., false, 30.), (100., true, 130.)] {
+        let date = date.placement(offset, 1., 400., std::iter::empty());
+        let topic = topic.placement(offset, 1., 400., leaders[..count].iter().map(|&i| layers[i].bounds));
+        assert_eq!([date.held, topic.held], [held, held]);
+        assert_eq!([date.top - offset, topic.top - offset], [0., top - offset]);
+    }
+}
+
+#[test]
+fn gliding_pins_sample_each_crossing() {
+    use loom_motion::GlideSamples;
+
+    let times: Vec<_> = (0..=20).map(|step| f64::from(step) / 20.).collect();
+    let offsets: Vec<_> = (0..=20).map(|step| f64::from(step) * 40.).collect();
+    for (start, added) in [(0., 1), (430., 1), (860., 0)] {
+        let bounds = PinBounds { start, end: start + 430., height: 30., line: 10. };
+        let top = |offset| bounds.placement(offset, 1., 300., std::iter::empty()).top;
+        let mut turns = Vec::new();
+        bounds.turns(std::iter::empty(), |offset| turns.push(offset));
+        let samples = crate::scroll::follow(&times, &offsets, 0., &turns);
+        let path = crate::find::<GlideSamples>(samples.id).unwrap();
+        assert_eq!(path.times.len(), times.len() + added);
+        assert_eq!(path.offsets.len(), path.times.len());
+        for (&time, &offset) in path.times.iter().zip(&path.offsets) {
+            let shift = top(offset) - offset - top(0.);
+            assert!((top(0.) + shift - (top(time * 800.) - time * 800.)).abs() <= 0.001);
+        }
+        assert!(crate::free(samples.id));
+    }
+}
+
+#[test]
+fn pin_window_covers_the_viewport_and_moves_once_per_screenful() {
+    let offsets: Vec<_> = (0..200).map(|row| f64::from(row) * 50.).collect();
+    let heights = vec![50.; 200];
+    let rows = |top, bottom, window| PinBounds::rows(&offsets, &heights, 0., top, bottom, window);
+    for (top, bottom, expected) in [
+        (100., 200., 2..4), (90., 201., 1..5), (-500., -100., 0..1), (99000., 99300., 199..200),
+    ] {
+        assert_eq!(rows(top, bottom, None), expected);
+    }
+    assert!(PinBounds::rows(&[], &[], 0., 0., 100., None).is_empty());
+    let mut window = 0..0;
+    let mut count = 0;
+    let mut moves = 0;
+    for offset in (0..=6000).step_by(10).map(f64::from) {
+        let wide = rows(offset, 300., Some((count, window.clone())));
+        if !wide.is_empty() {
+            count = offsets.len();
+            window = wide;
+            moves += 1;
+        }
+        let shown = rows(offset, offset + 300., None);
+        assert!(window.start <= shown.start && window.end >= shown.end);
+    }
+    assert!(moves <= 28);
+    let mut grown = offsets.clone();
+    grown.push(10000.);
+    assert!(!PinBounds::rows(&grown, &[50.; 201], 0., 6000., 300., Some((count, window))).is_empty());
+}
+
+#[test]
+fn a_moving_pin_turns_at_the_crossings_and_ends_at_rest() {
+    let mut seed = 12_345_u32;
+    let mut next = |low: f64, high: f64| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        low + (high - low) * (f64::from(seed) / f64::from(u32::MAX))
+    };
+    let mut span = || {
+        let start = next(-200., 400.);
+        [start, start + next(36., 500.), next(200., 400.)]
+    };
+    let bounds = |[start, end, bottom]: [f64; 3]| PinBounds { start, end, height: 36., line: bottom - 36. };
+    let pin_bottom = |[start, end, bottom]: [f64; 3]| end.min((start + 36.).max(bottom));
+    for _ in 0..200 {
+        let from = span();
+        let to = span();
+        let today = |progress| {
+            pin_bottom(std::array::from_fn(|i| to[i] + (from[i] - to[i]) * (1. - progress))) - pin_bottom(to)
+        };
+        let mut keys = Vec::new();
+        bounds(to).motion(bounds(from), None, None, |progress, value| keys.push((progress, value)));
+        assert!(keys.last().unwrap().1.abs() <= 0.001);
+        for &(progress, value) in &keys {
+            assert!((value - today(progress)).abs() <= 0.001);
+        }
+        for pair in keys.windows(2) {
+            let [(left, start), (right, end)] = [pair[0], pair[1]];
+            assert!(left <= right);
+            assert!(((start + end) / 2. - today((left + right) / 2.)).abs() <= 0.01);
+        }
+    }
 }
 
 #[test]

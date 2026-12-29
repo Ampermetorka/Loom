@@ -155,7 +155,7 @@ fn testReducedTracksStayWithinTheToleranceOfEveryFrame() {
         for (i, v) in src[a..=b].iter().enumerate() {
             assert!(
                 (x.components[0] + (y.components[0] - x.components[0]) * (i as f64 / (b - a) as f64) - v).abs()
-                    < 0.0011
+                    <= 0.0011
             );
         }
     }
@@ -167,12 +167,14 @@ fn testATrackThatMovesOnOneAxisUsesTheScalarKeyPath() {
     assert_eq!(t.key_path(), "position.x");
     t.feed(Value::new(Kind::Point, 3., 9.));
     assert_eq!(t.key_path(), "position");
-    for (kind, key, path) in [
-        (Kind::Size, Property::Bounds, "bounds.size.width"),
-        (Kind::Translation, Property::Transform, "transform.translation.x"),
-        (Kind::Scale, Property::ContentScale, "sublayerTransform.scale"),
+    for (kind, key, path, seconds) in [
+        (Kind::Size, Property::Bounds, "bounds.size.width", &[1.][..]),
+        (Kind::Translation, Property::Transform, "transform.translation.x", &[1., 0.][..]),
+        (Kind::Scale, Property::ContentScale, "sublayerTransform.scale", &[1., 0.][..]),
     ] {
-        assert_eq!(Track::new(Part::Strip, key, Value::new(kind, 1., 1.)).key_path(), path);
+        for &second in seconds {
+            assert_eq!(Track::new(Part::Strip, key, Value::new(kind, 1., second)).key_path(), path);
+        }
     }
 }
 
@@ -312,9 +314,20 @@ fn testIconsStartWhenShownAndStopWhenHidden() {
         assert_eq!(ids, [0, 1]);
         let mut motion = shown.motion;
         motion.settle(0., 0., true, false);
-        let hidden = scene.simulate(motion, 600, &[0], &[true; 2]);
+        let hidden = scene.simulate(motion.clone(), 600, &[0], &[true; 2]);
         assert_eq!(hidden.changes.last().map(|v| v.2), Some(false));
         assert!(hidden.changes.iter().all(|v| v.1 == 0));
+        for _ in 0..600 {
+            if motion.buttons()[0].scale.value <= 0.05 {
+                break;
+            }
+            motion.advance(1. / 120.);
+        }
+        let scale = motion.buttons()[0].scale.value;
+        let primary = usize::from(direction < 0.);
+        assert!(scale > 0.01 && scale <= 0.05);
+        assert!(loom_motion::icon_plays_in(&motion, primary, &layout, true));
+        assert!(!loom_motion::icon_plays_in(&motion, primary, &layout, false));
     }
     assert!(loom_motion::icon_plays(0.05, 1., true));
     assert!(!loom_motion::icon_plays(0.05, 1., false));

@@ -112,16 +112,6 @@ final class SwipeWheelTests: XCTestCase {
         return row
     }
 
-    func testMomentumIsLeftToTheWheelState() {
-        let host = Host()
-        host.under = row()
-        XCTAssertFalse(host.send(.began, 5, 0, momentum: .changed))
-        XCTAssertEqual(host.log, [])
-        XCTAssertTrue(host.send(.began, 5))
-        XCTAssertTrue(host.send(.changed, 5, momentum: .changed))
-        XCTAssertEqual(host.log, [])
-    }
-
     func testMayBeginIsTakenOverARowUnlessTheStartMustBeHorizontal() {
         let host = Host()
         XCTAssertFalse(host.send(.mayBegin))
@@ -133,24 +123,6 @@ final class SwipeWheelTests: XCTestCase {
         host.requiresHorizontalRevealStart = true
         XCTAssertFalse(host.send(.mayBegin))
         XCTAssertEqual(host.log, [])
-    }
-
-    func testAStrokeStartsTheRowUnderThePointerAndFollowsIt() {
-        let host = Host()
-        host.under = row()
-        XCTAssertTrue(host.send(.began, 5, 1))
-        XCTAssertEqual(host.log, ["find", "begin 1", "started", "update 5", "claim"])
-        XCTAssertNil(host.revealWheelCandidate)
-        XCTAssertTrue(host.send(.changed, 4))
-        XCTAssertEqual(host.log, ["update 9", "claim"])
-        XCTAssertTrue(host.send(.stationary))
-        XCTAssertEqual(host.log, ["claim"])
-        XCTAssertTrue(host.send(.mayBegin))
-        XCTAssertEqual(host.log, ["find"])
-        XCTAssertTrue(host.send(.ended, 2))
-        XCTAssertEqual(host.log, ["update 11", "end 11 false"])
-        XCTAssertTrue(host.send(.changed, 3, momentum: .ended))
-        XCTAssertFalse(host.send(.changed, 3, momentum: .changed))
     }
 
     func testTheWheelDirectionFollowsTheScrollSetting() {
@@ -180,31 +152,6 @@ final class SwipeWheelTests: XCTestCase {
         XCTAssertEqual(host.log, ["end 0 false"])
     }
 
-    func testAnEndPassesOnWhenTheStartMustBeHorizontal() {
-        let host = Host()
-        host.requiresHorizontalRevealStart = true
-        host.revealedElement = row()
-        host.revealWheelCandidate = row()
-        XCTAssertFalse(host.send(.ended, 5))
-        XCTAssertFalse(host.send(.cancelled, 5))
-        XCTAssertEqual(host.log, [])
-        XCTAssertNotNil(host.revealWheelCandidate)
-    }
-
-    func testAVerticalStrokeWithoutACandidateClosesAnOpenRow() {
-        let host = Host()
-        XCTAssertFalse(host.send(.changed, 0, 5))
-        XCTAssertEqual(host.log, [])
-        host.revealedElement = row()
-        XCTAssertFalse(host.send(.changed, 0, 5))
-        XCTAssertEqual(host.log, [])
-        host.isRevealOpen = true
-        XCTAssertFalse(host.send(.changed, 5, 1))
-        XCTAssertEqual(host.log, [])
-        XCTAssertFalse(host.send(.changed, 0, 5))
-        XCTAssertEqual(host.log, ["close true"])
-    }
-
     func testAStrokeWithoutMotionIsHeldUntilItMoves() {
         let host = Host()
         host.under = row()
@@ -221,16 +168,6 @@ final class SwipeWheelTests: XCTestCase {
         XCTAssertTrue(host.send(.began))
         XCTAssertFalse(host.send(.ended, 5))
         XCTAssertEqual(host.log, [])
-        XCTAssertNil(host.revealWheel.release())
-    }
-
-    func testOnlyTheStartOfAStrokeIsHeld() {
-        let host = Host()
-        host.revealWheelCandidate = row()
-        XCTAssertFalse(host.send(.began, at: nil))
-        XCTAssertNil(host.revealWheel.release())
-        host.revealWheelCandidate = row()
-        XCTAssertTrue(host.send(.changed))
         XCTAssertNil(host.revealWheel.release())
     }
 

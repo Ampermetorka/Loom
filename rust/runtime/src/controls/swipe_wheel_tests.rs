@@ -88,6 +88,11 @@ struct Fixture {
     wheel: SwipeWheel<i32>,
 }
 impl Fixture {
+    fn check(&mut self, phase: EventPhase, dx: i32, dy: i32, used: bool, log: &[&str]) {
+        assert_eq!(self.send(phase, dx, dy, NONE, true), used, "{phase:?}");
+        assert_eq!(self.host.log, log, "{phase:?}");
+    }
+
     fn send(
         &mut self,
         phase: EventPhase,
@@ -131,6 +136,39 @@ fn atracked_swipe_adds_up_and_swallows_its_momentum() {
     assert!(w.consumes_momentum(CHANGED));
     assert!(w.consumes_momentum(ENDED));
     assert!(!w.consumes_momentum(CHANGED));
+}
+
+#[test]
+fn host_hears_the_first_delta_and_lift_after_stationary_events() {
+    let mut f = Fixture::default();
+    f.host.under = Some(row(2, false));
+    f.check(CHANGED, 5, 0, false, &[]);
+    f.check(BEGAN, 4, 0, true, &["find", "begin 1", "started", "update 4", "claim"]);
+    f.check(CHANGED, 5, 0, true, &["update 9", "claim"]);
+    f.check(STATIONARY, 0, 0, true, &["claim"]);
+    f.check(MAY_BEGIN, 0, 0, true, &["find"]);
+    f.check(ENDED, 2, 0, true, &["update 11", "end 11 false"]);
+    assert!(!f.wheel.state.tracking());
+    for (phase, used) in [(CHANGED, true), (ENDED, true), (CHANGED, false)] {
+        assert_eq!(f.send(CHANGED, 0, 0, phase, true), used);
+    }
+}
+
+#[test]
+fn host_hears_cancellation_with_and_without_a_strict_start() {
+    let mut f = Fixture::default();
+    f.host.under = Some(row(2, false));
+    assert!(f.send(BEGAN, 4, 0, NONE, true));
+    f.check(CANCELLED, 9, 0, true, &["end 4 true"]);
+
+    let mut f = Fixture::default();
+    f.host.under = Some(row(2, false));
+    f.host.horizontal = true;
+    f.check(BEGAN, 6, 0, true, &["find", "begin 1", "started", "claim"]);
+    f.check(CHANGED, 5, 0, true, &["update 0", "claim"]);
+    f.check(CHANGED, 5, 0, true, &["update 5", "claim"]);
+    f.check(CANCELLED, 5, 0, false, &["end 5 false"]);
+    assert!(!f.send(CHANGED, 0, 0, CHANGED, true));
 }
 
 #[test]
@@ -184,9 +222,22 @@ fn direction_needs_amostly_horizontal_move() {
     assert!(direction(3., 0., ENDED).is_none());
     assert!(vertical(3., -3.));
     assert!(!vertical(0., 0.));
-    assert!((!false || Host::default().sideways(Point { x: 0., y: 5. })));
-    assert!(!(!true || Host::default().sideways(Point { x: 2., y: 1. })));
-    assert!((!true || Host::default().sideways(Point { x: 2., y: 0. })));
+    let mut f = Fixture::default();
+    f.host.under = Some(row(2, false));
+    f.check(BEGAN, 3, 1, true, &["find", "begin 1", "started", "update 3", "claim"]);
+    f.check(BEGAN, 0, 0, true, &["close true", "find"]);
+    f.check(CHANGED, -3, 1, true, &["begin -1", "started", "update -3", "claim"]);
+    f.check(BEGAN, 0, 0, true, &["close true", "find"]);
+    f.check(CHANGED, 3, 3, false, &["replay held 3"]);
+    f.wheel.candidate = Some(row(2, false));
+    f.check(ENDED, 3, 0, false, &[]);
+    f.host.open = true;
+    f.check(CHANGED, 3, -3, false, &["close true"]);
+    f.check(CHANGED, 0, 0, false, &[]);
+    f.check(BEGAN, 0, 5, false, &["find", "close true"]);
+    f.host.horizontal = true;
+    f.check(BEGAN, 2, 1, false, &[]);
+    f.check(BEGAN, 2, 0, true, &["find", "begin 1", "started", "claim"]);
 }
 
 #[test]
