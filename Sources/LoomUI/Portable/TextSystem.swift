@@ -1812,7 +1812,7 @@ public final class TextSystem: TextMeasurer {
     }
 
     static func key(spans: Value, style s: Style, lineLimit: Int?) -> TextKey {
-        var k = TextKey(text: "", font: s.font, lineLimit: lineLimit ?? 0, align: .start, strike: false, underline: false, markdown: s.markdown, spans: spans, truncation: s.truncation)
+        var k = TextKey(text: "", font: s.font, lineLimit: lineLimit ?? 0, align: .start, strike: false, underline: false, markdown: s.markdown, ink: ink("", spans: spans, markdown: s.markdown, markdownInk: s.markdownInk, foreground: s.foreground), spans: spans, truncation: s.truncation)
         k.kern = s.kerning
         return k
     }
