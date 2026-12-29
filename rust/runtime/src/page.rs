@@ -4443,7 +4443,7 @@ impl<'doc> Page<'doc> {
         const HOST_BUSY: u32 = 1 << 31;
         let submits = outcome.returned && (search || node.kind == Kind::TextField as u8)
             && props.iter().any(|p| p.key == 35 && p.action.is_some())
-            && !access::is_secret(&self.session, instance)?;
+            && !has_secret_name;
         outcome.returned &= !multiline && !submits;
         let submit = submits && !interaction.view.targets()[instance as usize].control.busy
             && !matches!(input, Typed::Key { flags, .. } if flags & HOST_BUSY != 0);

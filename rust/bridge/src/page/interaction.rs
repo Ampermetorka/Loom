@@ -3459,7 +3459,7 @@ mod tests {
     }
 
     #[test]
-    fn a_newline_and_a_busy_or_masked_field_do_not_report_a_submit() {
+    fn a_newline_and_a_busy_field_do_not_report_a_submit() {
         use Input::{Int, Null};
         install_field_host();
         for (options, flags, expected) in [
@@ -3468,7 +3468,8 @@ mod tests {
             (".lineLimit(4)", 0, "note"),
             (".lineLimit(4)", (1 << 20) | (1 << 17), "note"),
             (".busy(true)", 0, ""),
-            (".secure(true)", 0, ""),
+            (".secure(true)", 0, "note"),
+            (".secure(true).busy(true)", 0, ""),
         ] {
             let source = format!(r#"
                 state note = "note"
@@ -3479,11 +3480,10 @@ mod tests {
             type_field(id, Typed::Focus(Some(0), None));
             type_field(id, Typed::Select([4, 4]));
             let press = asked(id, &[Int(11), Int(36), Null, Int(flags)]);
-            let returned = if options == ".secure(true)" { 16 } else { 0 };
-            assert_eq!(press[4] & (16 | 32), returned, "{options}");
+            assert_eq!(press[4] & (16 | 32), 0, "{options}");
             if options == ".secure(true)" {
                 let reply = return_in_field(id);
-                assert_eq!(reply[4] & (4 | 16 | 32 | 128), 16);
+                assert_eq!(reply[4] & (4 | 16 | 32 | 128), 0);
                 assert!(!reply.windows(4).any(|s| s == b"note"));
             }
             crate::with_page_snapshot(id, |s| {
@@ -3497,6 +3497,30 @@ mod tests {
             let id = hosted(&format!(r#"TextField("Plain").frame(height: 80){options}"#));
             type_field(id, Typed::Focus(Some(0), None));
             assert_eq!(return_in_field(id)[4], 1 | returned, "{options}");
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn return_in_a_password_field_runs_its_action_with_the_text_as_in_swift() {
+        use Input::{Int, Null, Text};
+        install_field_host();
+        for (field, told, answer) in [
+            (r#"TextField("Password", text: $word).secure()"#, "[hunter]", 1),
+            (r#"TextField("Password").secure().secretField("word")"#, "", 1 | 16),
+        ] {
+            let id = hosted(&format!(r#"
+                state word = "hunte"
+                state told = ""
+                {field}.frame(height: 40).onTap {{ told = told + "[" + word + "]" }}
+            "#));
+            type_field(id, Typed::Focus(Some(0), None));
+            type_field(id, Typed::Select([5, 5]));
+            type_field(id, Typed::Text("r"));
+            assert_eq!(asked(id, &[Int(11), Text("enter"), Null, Int(0)])[4] & (1 | 16 | 32), answer, "{field}");
+            crate::with_page_snapshot(id, |s| {
+                assert_eq!(s.session.values().text(s.session.state()[1]).unwrap(), told, "{field}");
+            }).unwrap();
             assert!(crate::free(id));
         }
     }
