@@ -83,7 +83,7 @@ fn encoded_sounds_match_the_reference_decoder() {
 #[test]
 fn an_encoded_tone_starts_on_the_same_sample() {
     let samples = decode(LOW_LAYER3).samples;
-    for (index, sample) in samples.iter().enumerate().take(860).skip(40) {
+    for (index, sample) in samples[..860].iter().enumerate().skip(40) {
         assert_near(*sample, 0.4 * (index as f32 * 0.3).sin(), 0.05);
     }
 }

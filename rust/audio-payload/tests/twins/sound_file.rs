@@ -1,7 +1,6 @@
 use crate::samples::{
-    CLICKS, CLICKS_VALUES, DEEP_LOSSLESS, INTENSITY_LAYER3, JOINT_LAYER3, JOINT_LOSSLESS,
-    LONG_LOSSLESS, LOW_LAYER3, NOISE, NOISE_VALUES, RAW_LOSSLESS, STEREO_LOSSLESS, SWEEP,
-    SWEEP_VALUES,
+    CLICKS, CLICKS_VALUES, DEEP_LOSSLESS, INTENSITY_LAYER3, JOINT_LOSSLESS, LONG_LOSSLESS,
+    LOW_LAYER3, NOISE, NOISE_VALUES, RAW_LOSSLESS, STEREO_LOSSLESS, SWEEP, SWEEP_VALUES,
 };
 use crate::sound_builder::{
     Bits, Channel, Core, Lossless, Movie, aac, core_audio, lossless, lossless_packet, packet,
@@ -271,7 +270,11 @@ fn encoded_sounds_match_the_reference_decoder() {
 #[test]
 fn every_bit_of_layer3_sounds_stays_the_same_on_linux() {
     for (name, data, expected) in [
-        ("joint", JOINT_LAYER3, 0x744e_5003_0520_0e26u64),
+        (
+            "joint",
+            crate::samples::JOINT_LAYER3,
+            0x744e_5003_0520_0e26u64,
+        ),
         ("low", LOW_LAYER3, 0xe127_2018_1499_8a18),
         ("intensity", INTENSITY_LAYER3, 0xf5c1_bba5_0730_ef5e),
         ("mixed", crate::samples::MIXED_LAYER3, 0xe541_edd6_a90a_8858),
@@ -849,7 +852,7 @@ fn other_kinds_of_sound_are_refused() {
         .build()
     };
     let file = |tables: &[u8]| file_at(tables, 1, 44100.0, &one);
-    assert!(decode_file(&file(&setup(1)), Limits::PLUGIN).is_ok());
+    decode(&file(&setup(1)));
     let refuse = |file: Vec<u8>| reject(&file, Error::BadFormat);
     for kind in [1, 4, 5, 29] {
         refuse(file(&setup_with(kind, 4, 1, |bits| bits.write(0, 3))));
