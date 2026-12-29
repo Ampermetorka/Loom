@@ -4236,7 +4236,7 @@ fn keyboard_row_after_escape_keeps_the_clipped_chat_in_view_when_paging_holds_a_
     anchor_render(page, 3, &[]);
     event(4, "escape");
     anchor_render(page, 4, &[]);
-    assert_eq!((y("chat163"), y("chat164")), (79., 149.)); // Top 11 points hidden behind the header.
+    assert_eq!((y("chat163"), y("chat164")), (79., 149.));
     event(5, "up");
     let answer = query(page, &[Text("keyboardRow"), Text("chatlist.rows"), Text("chat163"), Int(90), Int(-1), Text("chat164")]).unwrap();
     let target = f64::from_le_bytes(answer.try_into().unwrap());
@@ -4244,7 +4244,6 @@ fn keyboard_row_after_escape_keeps_the_clipped_chat_in_view_when_paging_holds_a_
     anchor_render(page, 5, &[(scroll, target - offset(), offset())]);
     assert_eq!(y("chat163"), 508.);
 
-    // Below 1200 the host pages toward the top, holding the first chat intersecting y=90.
     let held = y("chat157");
     assert_eq!(held, 88.);
     let list_id = super::with_page_snapshot(page, |s| s.session.instances().iter()
@@ -4258,7 +4257,6 @@ fn keyboard_row_after_escape_keeps_the_clipped_chat_in_view_when_paging_holds_a_
     assert_eq!(offset(), 8122.);
     assert_eq!((y("chat157"), y("chat163")), (88., 508.));
 
-    // Reverse by 98 rows, with a genuine 40-point scroll after the placement.
     replace(7, 139);
     anchor_place(page, 7, Some("placedFrames"));
     assert_eq!(offset(), 1262.);
@@ -4270,11 +4268,11 @@ fn keyboard_row_after_escape_keeps_the_clipped_chat_in_view_when_paging_holds_a_
 #[test]
 fn a_placed_anchor_accounts_only_for_changes_the_host_has_seen() {
     for (frames, origin, by, expected) in [
-        (None, 400., 40., 480.), // Same distance as the insertion, but not an echo.
+        (None, 400., 40., 480.),
         (Some("hostFrames"), 400., 40., 480.),
         (Some("placedFrames"), 400., 40., 440.),
         (Some("placedFrames"), 400., 80., 480.),
-        (Some("placedFrames"), 300., 40., 380.), // Stale origin, not this placement.
+        (Some("placedFrames"), 300., 40., 380.),
     ] {
         let page = motion_tests::hosted(motion_tests::test_page(r#"
             state rows = range(100)
@@ -4312,7 +4310,6 @@ fn a_placed_anchor_with_two_lists_from_one_node_uses_the_raw_offset() {
     let offset = || super::with_page_snapshot(page, |s| s.layout.layout.offset(s.layout.element(at).unwrap()).y).unwrap();
     anchor_render(page, 1, &[]);
     anchor_render(page, 2, &[(at, 400., 0.)]);
-    // Index 8 exists only in the second list. The host still sees two matching lists.
     let index = super::with_page_snapshot(page, |s| s.layout.row_in_view(s.layout.element(at).unwrap()).unwrap().1).unwrap();
     assert_eq!(index, 8);
     ask(page, &[text("send"), int(3), list(&[int(0), int(0), int(3)])]).unwrap();
@@ -4348,8 +4345,6 @@ fn a_placed_anchor_uses_each_lists_old_index_in_its_new_geometry() {
     ask(page, &[text("send"), int(3), list(&[int(1), text("grow"), list(&[])])]).unwrap();
     anchor_place(page, 3, Some("placedFrames"));
     assert_eq!(offsets(), [480., 640.]);
-    // Both old indices moved down 40 with the prefix. Only the left changed keys.
-    // A later insertion hasn't been published to the host's row tables yet.
     ask(page, &[text("send"), int(4), list(&[int(1), text("more"), list(&[])])]).unwrap();
     anchor_place(page, 4, None);
     assert_eq!(offsets(), [520., 640.]);

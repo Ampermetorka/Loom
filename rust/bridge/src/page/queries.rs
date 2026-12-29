@@ -7,9 +7,6 @@ use loom_motion::element_transition::Pose;
 use loom_runtime::display::Affine;
 use loom_runtime::hashing::Map;
 
-// A placed frame gives the host the new scroll offset *and* the new row table.
-// LoomRustPlace.distance measures from the old motion index in that new table,
-// not from the key that the automatic anchor followed across a page replacement.
 struct PlacedAnchor {
     scroll: u32,
     shift: f64,
@@ -31,7 +28,6 @@ impl PlacedAnchor {
             let Some(parent) = tree.host(at) else { return };
             at = parent;
         }
-        // Uniqueness is by owner and node, even when the first list lacks the old index.
         if self.matched {
             self.row = None;
             self.basis = None;
@@ -2904,7 +2900,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     for index in realized { w.u32(*index)?; }
                 }
             }
-            // Publish only after the whole frame succeeds. Keep later, unreported shifts relative.
             for report in placed {
                 if let Some(anchor) = live.scrolls.anchors.get_mut(&snapshot.layout.identity(report.scroll)) {
                     let moved_index = report.basis.map_or(0., |basis| basis - anchor.origin);
