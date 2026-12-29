@@ -205,10 +205,16 @@ final class LoomFrameClock {
 
     private var schedule: LoomClockSchedule {
         let screen = Float(view?.frameScreenRate.map { LoomFrameClock.benchRate ?? $0 } ?? 60)
-        let top = LoomFrameClockPolicy.topRate(cap: LoomFramePacing.topRate, screenRate: screen)
-        let fixed = LoomFramePacing.mode.divisor(top: Double(top)) ?? 0
-        return loom_clock_schedule(screen, top, LoomFramePacing.pacedScreenRate, Int64(fixed), LoomFramePacing.systemCapped,
-                                   Int64(pacer.divisor), registry.wantsFast, registry.maxRate, LoomFramePacing.lowPower, prioritizesScrollFrames)
+        let rate: Double?
+        switch LoomFramePacing.mode {
+        case .auto: rate = nil
+        case .native: rate = Double(LoomFramePacing.topRate)
+        case let .fixed(value): rate = value
+        }
+        let intervals = registry.intervals
+        return loom_clock_schedule(screen, LoomFramePacing.topRate, LoomFramePacing.pacedScreenRate, rate == nil, rate ?? 0,
+                                   LoomFramePacing.systemCapped, Int64(pacer.divisor), registry.wantsFast, intervals, intervals.count,
+                                   LoomFramePacing.lowPower, prioritizesScrollFrames)
     }
 
     private func updateRate() {

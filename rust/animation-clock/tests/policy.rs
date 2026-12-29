@@ -65,10 +65,26 @@ fn the_requested_rate_follows_removal_during_delivery() {
     let mut registry = loom_animation_clock::FrameClockRegistry::new();
     let slow = registry.add(10., false, None);
     let fast = registry.add(0., true, None);
+    assert_eq!(registry.max_rate(), 0.);
     assert_eq!(registry.requested_rate(120.), 120.);
     assert_eq!(registry.begin_delivery(), [slow, fast]);
     assert!(registry.notify(slow, 10.).is_some());
     registry.remove(fast);
     registry.end_delivery();
+    assert_eq!(registry.max_rate(), 10.);
     assert_eq!(registry.requested_rate(120.), 10.);
+}
+
+#[test]
+fn a_fixed_rate_divides_the_display_without_exceeding_the_pacer_limit() {
+    use loom_animation_clock::RateMode;
+    assert_eq!(RateMode::Auto.divisor(120.), None);
+    assert_eq!(RateMode::Native.divisor(120.), Some(1));
+    for (rate, expected) in [(60., 2), (40., 3), (24., 5), (10., 5), (200., 1), (0., 1), (f64::NAN, 1)] {
+        assert_eq!(RateMode::Fixed(rate).divisor(120.), Some(expected));
+    }
+    for (setting, expected) in [("40", 3), ("24", 5), ("10", 5), ("1e-20", FramePacer::LOWEST), ("1e-320", FramePacer::LOWEST)] {
+        assert_eq!(RateMode::parse(setting).unwrap().divisor(120.), Some(expected));
+    }
+    assert_eq!(RateMode::Fixed(60.).divisor(f64::INFINITY), Some(1));
 }

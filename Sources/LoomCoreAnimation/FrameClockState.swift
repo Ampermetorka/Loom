@@ -46,10 +46,6 @@ public enum LoomFrameClockPolicy {
     public static func clampedBenchRate(_ rate: Int) -> Int {
         Int(loom_clock_bench_rate(Int64(rate)))
     }
-
-    public static func topRate(cap: Float, screenRate: Float) -> Float {
-        loom_clock_top_rate(cap, screenRate)
-    }
 }
 
 public final class LoomFrameClockRegistry {
@@ -71,7 +67,7 @@ public final class LoomFrameClockRegistry {
     public var count: Int { subscribers.count }
     public var isEmpty: Bool { subscribers.isEmpty }
 
-    public var maxRate: Float { loom_clock_limit(subscribers.map { $0.state.interval }, count) }
+    package var intervals: [Double] { subscribers.map { $0.state.interval } }
     public var wantsFast: Bool { subscribers.contains { $0.state.fast } }
 
     public func nextTick(after now: Double) -> Double? {

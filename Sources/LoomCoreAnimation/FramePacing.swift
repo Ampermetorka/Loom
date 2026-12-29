@@ -63,14 +63,6 @@ public enum LoomFrameRateMode: Equatable {
             self = rate >= 120 ? .native : .fixed(rate)
         }
     }
-
-    public func divisor(top: Double) -> Int? {
-        switch self {
-        case .auto: return nil
-        case .native: return 1
-        case .fixed(let rate): return Int(loom_clock_fixed_divisor(top, rate))
-        }
-    }
 }
 
 public struct LoomFrameSample {

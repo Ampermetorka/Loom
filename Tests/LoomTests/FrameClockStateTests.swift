@@ -44,9 +44,6 @@ final class FrameClockStateTests: XCTestCase {
         XCTAssertEqual(LoomFrameClockPolicy.clampedBenchRate(-10), 1)
         XCTAssertEqual(LoomFrameClockPolicy.clampedBenchRate(999), 240)
         XCTAssertEqual(LoomFrameClockPolicy.clampedBenchRate(90), 90)
-
-        XCTAssertEqual(LoomFrameClockPolicy.topRate(cap: 120, screenRate: 144), 120)
-        XCTAssertEqual(LoomFrameClockPolicy.topRate(cap: 120, screenRate: 60), 60)
     }
 
     func testRegistryThrottlesOrdersBracketsAndSnapshotsReentrantly() {
@@ -65,7 +62,6 @@ final class FrameClockStateTests: XCTestCase {
 
         XCTAssertEqual(registry.count, 2)
         XCTAssertTrue(registry.wantsFast)
-        XCTAssertEqual(registry.maxRate, 0)
 
         var traceTags: [String] = []
         registry.deliver(
@@ -89,7 +85,6 @@ final class FrameClockStateTests: XCTestCase {
         XCTAssertEqual(events, ["1:0.00", "2:0.00", "after"])
         XCTAssertEqual(registry.count, 1)
         XCTAssertFalse(registry.wantsFast)
-        XCTAssertEqual(registry.maxRate, 10)
 
         events.removeAll()
         registry.deliver(at: 10.089, ordered: true, bracket: { shared, body in

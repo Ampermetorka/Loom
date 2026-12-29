@@ -81,24 +81,26 @@ control_calls! {
     fn loom_clock_rate(fast:bool, paced:bool, rate:f32, limit:f32, screen:f32, low_power:bool) -> RateChoice = RateChoice::default(), {
         RatePreference::resolve(fast, paced.then_some(rate), limit, screen, low_power).into()
     };
-    fn loom_clock_schedule(screen:f32, top:f32, threshold:f32, fixed:i64, capped:bool, divisor:i64, fast:bool, limit:f32, low_power:bool, scroll:bool) -> Schedule = Schedule::default(), {
+    fn loom_clock_schedule(screen:f32, cap:f32, threshold:f32, automatic:bool, rate:f64, capped:bool, divisor:i64, fast:bool,
+                           intervals:*const f64, count:usize, low_power:bool, scroll:bool) -> Schedule = Schedule::default(), {
+        let top = clock::top_rate(cap, screen);
+        let fixed = if automatic { None } else { clock::RateMode::Fixed(rate).divisor(f64::from(top)) };
+        let limit = lend(intervals, count, |values| clock::FrameClockRegistry::rate_limit(values.unwrap_or_default().iter().copied()));
         let native = scroll && fast && !low_power;
         let requested = clock::FrameClockRegistry::request(fast, limit, screen);
-        let divisor = clock::divisor(screen, threshold, (fixed != 0).then_some(fixed), capped, if native { 1 } else { divisor });
+        let divisor = clock::divisor(screen, threshold, fixed, capped, if native { 1 } else { divisor });
         let rate = clock::paced_rate(divisor, top, requested);
         Schedule {
             choice: RatePreference::resolve(fast, rate, limit, screen, low_power).into(),
             timer: clock::desired_timer_rate(fast, screen, limit, rate),
             divisor: if rate.is_some() { divisor } else { 1 },
             native_rate: top,
-            pace: clock::should_pace(fixed == 0 && !native, screen, threshold, requested, top),
+            pace: clock::should_pace(automatic && !native, screen, threshold, requested, top),
         }
     };
     fn loom_clock_clamp_period(delta:f64) -> f64 = 0., clock::clamped_frame_period(delta);
     fn loom_clock_requested_fps(rate:f64, untrusted:bool) -> f64 = 0., clock::clamped_requested_fps(rate, untrusted);
     fn loom_clock_bench_rate(requested:i64) -> i64 = 1, clock::clamped_bench_rate(requested);
-    fn loom_clock_top_rate(cap:f32, screen:f32) -> f32 = 0., clock::top_rate(cap, screen);
-    fn loom_clock_fixed_divisor(top:f64, rate:f64) -> i64 = 1, clock::RateMode::Fixed(rate).divisor(top).unwrap_or(1);
 }
 
 #[repr(C)]
@@ -400,8 +402,6 @@ struct ClockStep {
 control_calls! {
     fn loom_clock_subscriber(id:usize, fps:f64, fast:bool, started:bool, time:f64) -> clock::Subscriber = clock::Subscriber::default(),
         clock::Subscriber::new(id, fps, fast, started.then_some(time));
-    fn loom_clock_limit(intervals:*const f64,count:usize) -> f32 = 0.,
-        super::lend(intervals, count, |values| clock::FrameClockRegistry::rate_limit(values.unwrap_or_default().iter().copied()));
     fn loom_clock_reset(mut_state:clock::Subscriber,started:bool,time:f64) -> clock::Subscriber = mut_state, {
         let mut state = mut_state;
         state.set_last(started.then_some(time));
@@ -427,3 +427,41 @@ control_calls! {
 }
 
 mod painting;
+
+#[cfg(test)]
+#[test]
+fn display_schedule_agrees_with_the_rate_policy() {
+    use clock::{FrameClockRegistry, RateMode};
+    for screen in [48., 60., 80., 90., 120., 144.] {
+        for mode in [RateMode::Auto, RateMode::Native, RateMode::Fixed(40.), RateMode::Fixed(1e-320)] {
+            let rate = match mode {
+                RateMode::Auto => 0.,
+                RateMode::Native => 120.,
+                RateMode::Fixed(hz) => hz,
+            };
+            for flags in 0..16 {
+                let (fast, low, scroll, capped) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0, flags & 8 != 0);
+                for intervals in [&[][..], &[0.], &[1. / 30., 1. / 90.]] {
+                    let plan = loom_clock_schedule(screen, 120., 80., mode == RateMode::Auto, rate, capped, 3, fast,
+                                                   intervals.as_ptr(), intervals.len(), low, scroll);
+                    let top = clock::top_rate(120., screen);
+                    let fixed = mode.divisor(f64::from(top));
+                    let limit = FrameClockRegistry::rate_limit(intervals.iter().copied());
+                    let requested = FrameClockRegistry::request(fast, limit, screen);
+                    let native = scroll && fast && !low;
+                    let divisor = clock::divisor(screen, 80., fixed, capped, if native { 1 } else { 3 });
+                    let pace = clock::paced_rate(divisor, top, requested);
+                    let choice = RatePreference::resolve(fast, pace, limit, screen, low);
+                    assert_eq!(plan.native_rate, top);
+                    assert_eq!(plan.divisor, if pace.is_some() { divisor } else { 1 });
+                    assert_eq!(plan.pace, clock::should_pace(fixed.is_none() && !native, screen, 80., requested, top));
+                    assert_eq!(plan.timer, clock::desired_timer_rate(fast, screen, limit, pace));
+                    assert_eq!(plan.choice.valid, choice.is_some());
+                    if let Some(r) = choice {
+                        assert_eq!((plan.choice.minimum, plan.choice.maximum, plan.choice.preferred), (r.minimum, r.maximum, r.preferred));
+                    }
+                }
+            }
+        }
+    }
+}
