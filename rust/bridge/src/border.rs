@@ -4625,12 +4625,12 @@ extern "C" fn loom_particle_fade(
 }
 
 use crate::pose::{
-    self, LoomJointKey, LoomJointTrack, LoomPoseBounds, LoomPoseBox, LoomPoseJoint, LoomPoseReach,
+    self, LoomJointKey, LoomJointTrack, LoomPoseBounds, LoomPoseJoint,
     LoomPoseSample,
 };
 use loom_terrain_particles::rig_math::Mat4;
 
-numbers!(LoomJointTrack LoomJointKey LoomPoseBounds LoomPoseBox LoomPoseJoint LoomPoseSample Mat4 [u8; 4]);
+numbers!(LoomJointTrack LoomJointKey LoomPoseBounds LoomPoseJoint LoomPoseSample Mat4 [u8; 4]);
 
 use crate::pose::playback::{self, Status as PlaybackStatus, Track as AnimationTrack};
 numbers!(AnimationTrack);
@@ -4746,33 +4746,114 @@ extern "C" fn loom_playback_advance(
 
 numbers!(LoomRigVector);
 
+use pose::mesh::{self, Info as MeshInfo, Order as MeshOrder, Summary as MeshSummary};
+
+numbers!(MeshOrder);
+
 #[unsafe(no_mangle)]
-extern "C" fn loom_pose_normals(
+extern "C" fn loom_mesh_begin(joints: *const LoomPoseJoint, count: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(joints, count, |joints| joints.map_or(REFUSED_ANSWER, mesh::begin))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mesh_finish(id: u64, clips: *const u64, durations: *const f32, count: usize) -> MeshSummary {
+    guard(MeshSummary::failed(), || {
+        lend(clips, count, |clips| {
+            lend(durations, count, |durations| mesh::finish(id, clips?, durations?))
+        }).unwrap_or_else(MeshSummary::failed)
+    })
+}
+
+macro_rules! mesh_attributes {
+    ([$($names:ident),*], $next:ident, $count:ident, $($other:tt)*) => {
+        lend($next, $count, |$next| mesh_attributes!([$($names,)* $next], $($other)*))
+    };
+    ([$($names:ident),*], $id:ident, $morph:ident) => {
+        mesh::prepare($id, $morph, mesh::Attributes { $($names: $names?),* })
+    };
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mesh_prepare(
+    id: u64,
+    morph: u64,
     positions: *const f32,
-    floats: usize,
+    positions_count: usize,
+    normals: *const f32,
+    normals_count: usize,
     indices: *const u32,
-    count: usize,
-    normals: *mut LoomRigVector,
-    vertices: usize,
-) -> u32 {
-    fill_from_two(
-        (positions, floats),
-        (indices, count),
-        (normals, vertices),
-        |p, i, out| {
-            let (points, rest) = p.as_chunks::<3>();
-            if !rest.is_empty() || points.len() != out.len() {
-                return false;
-            }
-            let Ok(values) = loom_render::scene_pictures::mesh_normals(points, i) else {
-                return false;
-            };
-            for (out, value) in out.iter_mut().zip(values) {
-                *out = value.into();
-            }
-            true
-        },
-    )
+    indices_count: usize,
+    uv: *const f32,
+    uv_count: usize,
+    colors: *const u8,
+    colors_count: usize,
+    cards: *const f32,
+    cards_count: usize,
+    weights: *const f32,
+    weights_count: usize,
+    joints: *const u16,
+    joints_count: usize,
+    tracks: *const f32,
+    tracks_count: usize,
+) -> MeshInfo {
+    guard(MeshInfo::failed(), || {
+        mesh_attributes!([],
+            positions, positions_count,
+            normals, normals_count,
+            indices, indices_count,
+            uv, uv_count,
+            colors, colors_count,
+            cards, cards_count,
+            weights, weights_count,
+            joints, joints_count,
+            tracks, tracks_count,
+            id, morph
+        ).unwrap_or_else(MeshInfo::failed)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mesh_order(id: u64, output: *mut MeshOrder, count: usize) -> u32 {
+    guard(FAILED, || {
+        lend_written(output, count, |out| state(out.and_then(|v| mesh::order(id, v))))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mesh_global(id: u64, output: *mut Mat4, count: usize) -> u32 {
+    guard(FAILED, || {
+        lend_written(output, count, |out| state(out.and_then(|v| mesh::global(id, v))))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mesh_vertices(id: u64, output: *mut LoomModelVertex3D, count: usize) -> u32 {
+    guard(FAILED, || {
+        lend_written(output, count, |out| state(out.and_then(|v| mesh::vertices(id, v))))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mesh_indices(id: u64, output: *mut u32, count: usize) -> u32 {
+    guard(FAILED, || {
+        lend_written(output, count, |out| state(out.and_then(|v| mesh::indices(id, v))))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mesh_offsets(id: u64, output: *mut u32, count: usize) -> u32 {
+    guard(FAILED, || {
+        lend_written(output, count, |out| state(out.and_then(|v| mesh::offsets(id, v))))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mesh_bounds(id: u64, output: *mut LoomRigVector, count: usize) -> u32 {
+    guard(FAILED, || {
+        lend_written(output, count, |out| state(out.and_then(|v| mesh::bounds(id, v))))
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -4813,27 +4894,6 @@ extern "C" fn loom_pose_keys(
 ) -> u32 {
     fill(no_input(), 0, output, count, |_, out| {
         pose::keys(clip, joint, out)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_set(
-    joints: *const LoomPoseJoint,
-    count: usize,
-    clips: *const u64,
-    length: usize,
-    boxes: *const LoomPoseBox,
-    box_count: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(joints, count, |joints| {
-            lend(clips, length, |clips| {
-                lend(boxes, box_count, |boxes| match (joints, clips, boxes) {
-                    (Some(joints), Some(clips), Some(boxes)) => pose::set(joints, clips, boxes),
-                    _ => REFUSED_ANSWER,
-                })
-            })
-        })
     })
 }
 
@@ -4941,28 +5001,6 @@ extern "C" fn loom_pose_bounds(
         (output, 1),
         |skins, hidden, out| {
             pose::bounds(id, skins, hidden)
-                .map(|bounds| out[0] = bounds)
-                .is_some()
-        },
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_animated_bounds(
-    id: u64,
-    durations: *const f32,
-    clips: usize,
-    radii: *const f32,
-    joints: usize,
-    reach: LoomPoseReach,
-    output: *mut LoomPoseBounds,
-) -> u32 {
-    fill_from_two(
-        (durations, clips),
-        (radii, joints),
-        (output, 1),
-        |durations, radii, out| {
-            pose::animated_bounds(id, durations, radii, reach)
                 .map(|bounds| out[0] = bounds)
                 .is_some()
         },

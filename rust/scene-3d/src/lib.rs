@@ -102,6 +102,7 @@ impl Bounds {
             hi: add(c, d),
         }
     }
+    #[inline]
     pub fn union(self, b: Self) -> Self {
         let minimum = |a: f32, b: f32| {
             if cfg!(target_vendor = "apple") {
