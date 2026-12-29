@@ -469,10 +469,31 @@ on back() {{ content = "{first}" }}
         }
     };
     let mut shown = Vec::new();
+    let mut identity = None;
     click(&mut page, 0.);
     for (time, handler) in [(1., None), (2., Some("other")), (3., Some("back"))] {
         let events: Vec<_> = handler.map(|name| Event::Handler(name, &[])).into_iter().collect();
         page.step(&events, &[], surface(time), &mut Hides).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let session = snapshot.session;
+        let spot = (0..session.instances().len())
+            .find_map(|at| snapshot.layout.text_spot(session, at as u32, PLAIN).unwrap())
+            .unwrap();
+        let id = session.instances()[spot.instance as usize].identity;
+        assert_eq!(*identity.get_or_insert(id), id);
+        let expected = if handler == Some("other") { other } else { first };
+        if view.contains(".image(") {
+            let values = session.values();
+            let part = match spot.spans {
+                Value::List(range) => values.list(range).unwrap()[0],
+                Value::Spans(index) => values.spans(index).unwrap().runs[0].attributes,
+                _ => panic!("missing picture span"),
+            };
+            assert_eq!(values.text(values.lookup(part, "image").unwrap()).unwrap(), expected);
+            assert!(values.truth(values.lookup(part, "spoiler").unwrap()).unwrap());
+        } else {
+            assert_eq!(spot.text, expected);
+        }
         shown.push(uncovered(&page));
     }
     click(&mut page, 3.);

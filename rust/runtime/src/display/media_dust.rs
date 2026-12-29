@@ -278,7 +278,11 @@ mod tests {
         assert!(all.iter().any(|speck| !inside(bounds, speck)));
         assert!(all.iter().all(|speck| inside(around, speck)));
         let uncovered: Vec<_> = all.iter().copied()
-            .filter(|speck| !covers(&hole, [speck.x + speck.side / 2., speck.y + speck.side / 2.]))
+            .filter(|speck| {
+                let dx = ((speck.x + speck.side / 2. - 60.).abs() - 40.).max(0.);
+                let dy = ((speck.y + speck.side / 2. - 40.).abs() - 20.).max(0.);
+                dx * dx + dy * dy > 400.
+            })
             .collect();
         assert!(!uncovered.is_empty() && uncovered.len() < all.len());
         assert_eq!(sample(1., false, None, &[hole]), uncovered);
