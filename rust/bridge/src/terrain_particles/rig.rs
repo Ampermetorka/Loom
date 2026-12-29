@@ -1,3 +1,5 @@
+pub(crate) mod settings;
+
 use std::sync::Mutex;
 
 use loom_terrain_particles::{

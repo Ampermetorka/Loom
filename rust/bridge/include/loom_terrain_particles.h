@@ -314,6 +314,23 @@ typedef struct {
 } LoomRigSpringInput;
 
 typedef struct {
+    LoomRigVector point;
+    float footWeight, step, tilt;
+    uint32_t dust;
+    float lookWeight, limits[2], smoothing, speeds[2], lean, turn, blend;
+    bool foot, align, events, hasDust, look, hasPoint, locomotion, face;
+    size_t chains;
+    LoomRigSpring springs[8];
+} LoomRigOptions;
+
+typedef struct {
+    LoomBridgeAnswer names;
+    LoomRigOptions options;
+} LoomRigControls;
+
+LoomRigControls loom_rig_settings(const uint8_t *_Nonnull packet, size_t length);
+
+typedef struct {
     int32_t pelvis;
     int32_t root;
     int32_t lean_joint;

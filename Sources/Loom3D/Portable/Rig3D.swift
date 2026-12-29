@@ -56,106 +56,54 @@ struct RigSpec: Equatable {
     static let maxChainJoints = 12
     static let maxLookJoints = 4
 
-    static func float(_ v: Value?, _ fallback: Float, _ range: ClosedRange<Float>) -> Float {
-        guard let d = v?.asDouble, d.isFinite else { return fallback }
-        return Float(d).clamped(range)
-    }
+    private static let lock = NSLock()
+    private static var recent: [(bytes: [UInt8], spec: RigSpec)] = []
 
-    static func names(_ v: Value?, limit: Int) -> [String] {
-        if let s = v?.asString, !s.isEmpty { return [String(s.prefix(64))] }
-        return (v?.asList ?? []).prefix(limit).compactMap { $0.asString.map { String($0.prefix(64)) } }.filter { !$0.isEmpty }
-    }
-
-    static func vector(_ v: Value?) -> F3? {
-        guard let l = v?.asList, l.count == 3, let x = l[0].asDouble, let y = l[1].asDouble, let z = l[2].asDouble,
-              x.isFinite, y.isFinite, z.isFinite else { return nil }
-        return F3(Float(x), Float(y), Float(z)).clamped(lowerBound: F3(repeating: -1e5), upperBound: F3(repeating: 1e5))
-    }
-
-    static func record(_ v: Value?, positional: String) -> LoomRecord? {
-        guard let v, v != .null else { return nil }
-        if case let .record(r) = v { return r }
-        return LoomRecord([positional: v])
-    }
-
-    static func parse(_ r: LoomRecord) -> RigSpec? {
+    static func parse(_ record: LoomRecord) -> RigSpec? {
+        let fields = ["footIK", "lookAt", "springs", "locomotion"].map { record[$0] ?? .null }
+        guard fields.contains(where: { $0 != .null }) else { return nil }
+        let packet = LoomRustPacket(.list(fields), compact: true).bytes
+        if let hit = lock.withLock({ recent.first { $0.bytes == packet }?.spec }) { return hit }
+        let result = loom_rig_settings(packet, packet.count)
+        guard let data = try? result.names.bytes() else { return nil }
+        var reader = LoomRustReader(data)
+        func names() -> [String] {
+            reader.items { $0.text().map { String($0.prefix(64)) } } ?? []
+        }
+        func optional(_ limit: Int) -> String? {
+            reader.value()?.asString.map { String($0.prefix(limit)) }
+        }
         var spec = RigSpec()
-        if let f = record(r["footIK"], positional: "feet") {
-            var ik = RigFootIK()
-            ik.feet = names(f["feet"] ?? f["_0"], limit: maxFeet)
-            ik.weight = float(f["weight"], 1, 0...1)
-            ik.maxStep = float(f["maxStep"], 0.45, 0...5)
-            if let a = f["align"] { ik.align = a.isTruthy }
-            if let e = f["events"] { ik.events = e.isTruthy }
-            if let d = f["dust"], d != .null, d != .bool(false) { ik.dust = SceneColor3D.packed(d, 0xFF8A_B4C9) }
-            ik.tilt = float(f["tilt"], 35, 0...80)
-            if !ik.feet.isEmpty { spec.footIK = ik }
+        let p = result.options
+        if p.foot {
+            spec.footIK = RigFootIK(feet: names(), weight: p.footWeight, maxStep: p.step, align: p.align,
+                                    events: p.events, tilt: p.tilt, dust: p.hasDust ? p.dust : nil)
         }
-        if let l = record(r["lookAt"], positional: "target") {
-            var look = RigLookAt()
-            let target = l["target"] ?? l["_0"]
-            look.point = vector(target)
-            look.node = target?.asString.map { String($0.prefix(200)) }
-            let joints = names(l["joints"], limit: maxLookJoints)
-            if !joints.isEmpty { look.joints = joints }
-            look.eyes = names(l["eyes"], limit: 2)
-            look.weight = float(l["weight"], 1, 0...1)
-            if let lim = l["limits"]?.asList, lim.count == 2 {
-                look.limits = SIMD2(float(lim[0], 70, 0...179), float(lim[1], 40, 0...89))
-            } else if l["limits"]?.asDouble != nil {
-                let a = float(l["limits"], 70, 0...179)
-                look.limits = SIMD2(a, min(a, 89))
-            }
-            look.smoothing = float(l["smoothing"], 0.15, 0...5)
-            if look.point != nil || look.node != nil { spec.lookAt = look }
+        if p.look {
+            spec.lookAt = RigLookAt(point: p.hasPoint ? p.point.vector : nil, node: optional(200), joints: names(), eyes: names(),
+                                    weight: p.lookWeight, limits: SIMD2(p.limits.0, p.limits.1), smoothing: p.smoothing)
         }
-        if let list = r["springs"]?.asList {
-            #if DEBUG
-            if list.count > maxChains { print("Loom3D: .springBones keeps \(maxChains) chains per model, got \(list.count); the rest are ignored") }
-            #endif
-            for item in list.prefix(maxChains) {
-                guard let s = record(item, positional: "joints") else { continue }
-                var chain = RigSpring()
-                chain.joints = names(s["joints"] ?? s["_0"], limit: maxChainJoints)
-                chain.stiffness = float(s["stiffness"], 0.6, 0...20)
-                chain.damping = float(s["damping"], 0.2, 0...1)
-                if let g = vector(s["gravity"]) {
-                    chain.gravity = g.clamped(lowerBound: F3(repeating: -50), upperBound: F3(repeating: 50))
-                } else if s["gravity"]?.asDouble != nil {
-                    chain.gravity = F3(0, -float(s["gravity"], 0.6, -50...50), 0)
-                }
-                if let w = vector(s["wind"]) {
-                    chain.wind = w.clamped(lowerBound: F3(repeating: -50), upperBound: F3(repeating: 50))
-                } else if let w = s["wind"] {
-                    chain.sceneWind = w.isTruthy
-                }
-                if chain.joints.count >= 2 { spec.springs.append(chain) }
+        if p.chains > 0 {
+            let c = p.springs
+            spec.springs = [c.0, c.1, c.2, c.3, c.4, c.5, c.6, c.7].prefix(p.chains).map {
+                RigSpring(joints: names(), stiffness: $0.stiffness, damping: $0.damping, gravity: $0.gravity.vector,
+                          sceneWind: $0.scene_wind != 0, wind: $0.wind.vector)
             }
         }
-        if let m = record(r["locomotion"], positional: "walk") {
-            var loco = RigLocomotion()
-            loco.walk = String((m["walk"] ?? m["_0"])?.asString?.prefix(64) ?? "")
-            loco.run = m["run"]?.asString.map { String($0.prefix(64)) }
-            loco.idle = m["idle"]?.asString.map { String($0.prefix(64)) }
-            if let sp = m["speeds"]?.asList, sp.count == 2 {
-                let walk = float(sp[0], 1.2, 0.05...100)
-                loco.speeds = SIMD2(walk, max(walk + 0.05, float(sp[1], 2.8, 0.05...100)))
-            } else if m["speeds"]?.asDouble != nil {
-                let walk = float(m["speeds"], 1.2, 0.05...100)
-                loco.speeds = SIMD2(walk, walk * 2.3)
-            }
-            if let lean = m["lean"], case let .record(lr) = lean {
-                loco.lean = float(lr["amount"] ?? lr["_0"], 1, 0...3)
-                loco.leanJoint = lr["joint"]?.asString
-            } else {
-                loco.lean = float(m["lean"], 1, 0...3)
-            }
-            if let f = m["face"] { loco.face = f.isTruthy }
-            loco.turn = float(m["turn"], 10, 0.5...60)
-            loco.blend = float(m["blend"], 0.25, 0...2)
-            if !loco.walk.isEmpty { spec.locomotion = loco }
+        if p.locomotion {
+            guard let walk = reader.text() else { return nil }
+            spec.locomotion = RigLocomotion(walk: String(walk.prefix(64)), run: optional(64), idle: optional(64),
+                                            speeds: SIMD2(p.speeds.0, p.speeds.1), lean: p.lean, leanJoint: reader.value()?.asString,
+                                            face: p.face, turn: p.turn, blend: p.blend)
         }
-        return spec.footIK == nil && spec.lookAt == nil && spec.springs.isEmpty && spec.locomotion == nil ? nil : spec
+        guard reader.isAtEnd else { return nil }
+        if packet.count <= 4096 {
+            lock.withLock {
+                if recent.count == 4 { recent.removeFirst() }
+                recent.append((packet, spec))
+            }
+        }
+        return spec
     }
 }
 

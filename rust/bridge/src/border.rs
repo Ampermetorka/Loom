@@ -5821,6 +5821,15 @@ const _: () = {
     assert!(size_of::<LoomRigSpringInput>() == 10 * size_of::<u32>());
 };
 
+use rig_3d::settings::{self as rig_settings, Controls as RigControls};
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_rig_settings(input: *const u8, length: usize) -> RigControls {
+    guard(RigControls::default(), || {
+        lend(input, length, |bytes| bytes.and_then(rig_settings::read).unwrap_or_default())
+    })
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_rig_attach(
     id: u64,
