@@ -498,6 +498,7 @@ impl<'a> Diff<'a> {
             Vec::new()
         };
 
+        let mut overflow_budget = n.saturating_mul(MAX_BUCKET as usize);
         let mut prev_h = 0u64;
         for sn in new_start..new_end {
             let h = hash_item(&self.new[sn], self.new_stops);
@@ -556,11 +557,15 @@ impl<'a> Diff<'a> {
                             }
                         }
                     }
-                } else if sn == new_start || h != prev_h {
+                } else if overflow_budget > 0 && (sn == new_start || h != prev_h) {
                     let first_so = old_start + slot.head as usize * STRIDE;
                     let candidates = std::iter::once(first_so)
                         .chain(overflow_pieces.iter().filter_map(|&(ph, pso)| (ph == h).then_some(pso)));
                     for so in candidates {
+                        if overflow_budget == 0 {
+                            break;
+                        }
+                        overflow_budget -= 1;
                         if let Some(last) = found.last()
                             && sn < last.shown().end
                             && so >= last.old.start
@@ -581,6 +586,7 @@ impl<'a> Diff<'a> {
                         }
                         let fwd = self.alike(so + 1..old_end, sn + 1..new_end);
                         let len = back + 1 + fwd;
+                        overflow_budget = overflow_budget.saturating_sub(back + fwd);
                         if len >= MIN_STILL {
                             found.push(Run { old: so - back..so + 1 + fwd, new: sn - back });
                         }
@@ -1742,7 +1748,6 @@ mod diff_tests {
             let new_len = 20 + next(80);
             let shown_pairs = make_pairs(old_len, &mut next);
             let pairs = make_pairs(new_len, &mut next);
-            // Verify shown_pairs is sorted by (close, open)
             assert!(shown_pairs.windows(2).all(|w| (w[0].1, w[0].0) < (w[1].1, w[1].0)));
             let mut kept_starts = Vec::new();
             let mut places = Vec::new();
@@ -1857,7 +1862,6 @@ mod diff_tests {
             elems.extend_from_slice(&suffix);
             elems
         };
-        // Exact equal-length frames (old_len == new_len) where middle shifts by -20 or +20!
         let specs = [(20, 0, 1), (0, 20, 2), (20, 0, 3), (4, 16, 4), (16, 4, 5), (0, 20, 6)];
         for scale in [1., 2.] {
             let scenes: Vec<Scene> = specs.iter().map(|&(l, r, s)| record_scene(&build(l, r, s), scale)).collect();
@@ -1897,7 +1901,6 @@ mod diff_tests {
             }
             elems
         };
-        // Scroll block > NEAR (36..44 items), changing length while caret blinks at end
         let specs = [(36, 0., false), (39, 1.5, true), (42, 3., false), (34, 4.5, true), (48, 6., false)];
         let scenes: Vec<Scene> = specs.iter().map(|&(n, o, c)| record_scene(&build(n, o, c), 1.5)).collect();
         let mut harness = Harness::new(scenes[0].clone(), 1.5);
@@ -1953,6 +1956,28 @@ mod diff_tests {
             counts[1..].iter().all(|&c| c <= 30),
             "duplicate widget should not skip 180-item middle: {counts:?}"
         );
+        reset();
+    }
+
+    #[test]
+    fn alternating_repeated_items_bound_the_total_length_of_overflow_matches() {
+        let _guard = exclusive();
+        reset();
+        let pair = [
+            Elem::Quad([10., 20., 40., 4.], 1., 0x3390ec80),
+            Elem::Quad([20., 30., 40., 4.], 1., 0x1133aa80),
+        ];
+        let middle = pair.repeat(512);
+        let mut shifted = panel_grid(24, 2., 22);
+        shifted.extend_from_slice(&middle);
+        shifted.push(Elem::Quad([100., 70., 3., 4.], 0., 0xff0000ff));
+        let old = record_scene(&middle, 1.);
+        let new = record_scene(&shifted, 1.);
+        let runs = Diff::new(&old, &new).runs(&[]);
+        assert_runs_valid(&old, &new, &runs);
+        assert!(runs.iter().any(|run| run.old.len() == middle.len()));
+        let scanned = super::ANCHOR_SCRATCH.with_borrow(|scratch| scratch.found.iter().map(|run| run.old.len()).sum::<usize>());
+        assert!(scanned >= middle.len() && scanned <= new.items().len() * (super::MAX_BUCKET as usize + 1));
         reset();
     }
 
@@ -2125,13 +2150,11 @@ mod diff_tests {
             for step in 0..300 {
                 match next(10) {
                     0 | 1 => {
-                        // Large banner insertion/resize (> MAX_SHIFT) + simultaneous caret toggle
                         let n = if banner.is_empty() { 14 + next(24) as usize } else { 0 };
                         banner = (0..n).map(|_| make_block(&mut next)).collect();
                         caret = !caret;
                     }
                     2 | 3 => {
-                        // Compensating dual edits (+K early, -K late or vice versa)
                         let k = 12 + next(16) as usize;
                         if step % 2 == 0 {
                             banner = (0..k).map(|_| make_block(&mut next)).collect();
@@ -2142,30 +2165,25 @@ mod diff_tests {
                         }
                     }
                     4 => {
-                        // Long changing prefix (> NEAR) + caret toggle
                         let len = 20 + next(24) as usize;
                         left_panel = (0..len).map(|_| make_block(&mut next)).collect();
                         caret = !caret;
                     }
                     5 => {
-                        // Duplicate widget copied from end to banner + caret
                         let dup = right_panel[..6.min(right_panel.len())].to_vec();
                         banner = dup;
                         caret = !caret;
                     }
                     6 => {
-                        // Repetitive burst inside banner (> MAX_BUCKET)
                         let item = make_block(&mut next);
                         banner = vec![item; 16 + next(16) as usize];
                         popup = (0..next(8) as usize).map(|_| make_block(&mut next)).collect();
                     }
                     7 => {
-                        // Switch mid group wrapper (tests group tearing / re-pairing)
                         mid_group = next(4);
                         caret = !caret;
                     }
                     8 => {
-                        // Small in-place mutations in left & right panels
                         if !left_panel.is_empty() {
                             let idx = next(left_panel.len() as u32) as usize;
                             left_panel[idx] = make_block(&mut next);
@@ -2176,7 +2194,6 @@ mod diff_tests {
                         }
                     }
                     _ => {
-                        // Mutate a few items inside mid_panel + toggle caret
                         if !mid_panel.is_empty() {
                             let idx = next(mid_panel.len() as u32) as usize;
                             mid_panel[idx] = make_block(&mut next);
