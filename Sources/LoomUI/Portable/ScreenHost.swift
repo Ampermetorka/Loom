@@ -224,18 +224,8 @@ public extension ContainerLayout {
         LoomDocumentModal.installLayoutTokens(tokens)
     }
 
-    static func curve(_ field: String) -> LoomStageCurve {
-        switch motionCurve(field) {
-        case .easeOut: return .easeOut
-        case .easeInOut: return .easeInEaseOut
-        case .linear: return .linear
-        case .spring: return .spring
-        }
-    }
-
     internal static func motion(_ field: String, duration: Double) -> LoomCurve {
-        let curve = motionCurve(field)
-        return LoomCurve(kind: curve == .spring ? .spring(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5) : .timing(curve.rawValue), duration: duration, delay: 0)
+        LoomCurve(kind: curve(field).kind, duration: duration, delay: 0)
     }
 }
 

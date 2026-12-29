@@ -162,8 +162,8 @@ final class NavigationPagesTests: XCTestCase {
         XCTAssertEqual(ContainerLayout.metric("bar"), 70)
         XCTAssertEqual(ContainerLayout.metric("motion"), 0.25)
         XCTAssertEqual(installed, ["navigationBarHeight": 70, "navigationDuration": 250])
-        XCTAssertEqual(ContainerLayout.motionCurve("navigationCurve"), .spring)
-        XCTAssertEqual(ContainerLayout.motionCurve("headerCurve"), .easeOut)
+        XCTAssertEqual(ContainerLayout.curve("navigationCurve"), .spring)
+        XCTAssertEqual(ContainerLayout.curve("headerCurve"), .easeOut)
         XCTAssertEqual(ContainerLayout.controller(CGRect(x: 4, y: 8, width: 620, height: 440), bar: 64, leading: 200), CGRect(x: 4, y: 8, width: 420, height: 376))
     }
 }
