@@ -588,4 +588,23 @@ mod tests {
         dust.words.insert(0, HostedWord { stream: 2, rect: [100., 10., 40., 20.], ..word() });
         assert_eq!(first, presented(&dust));
     }
+
+    #[test]
+    fn dust_covers_only_the_words_that_the_window_shows() {
+        let line = Frame { x: 10., y: 10., width: 80., height: 16. };
+        let below = Frame { y: 300., ..line };
+        let (words, window) = ([line, below], Size { width: 100., height: 100. });
+        let (shown, total, rate) = visible_words(&words, Affine::IDENTITY, window);
+        assert_eq!(shown.collect::<Vec<_>>(), [line]);
+        assert_eq!((total, rate), (76. * 12., 0.35));
+        let scrolled = Affine { ty: -290., ..Affine::IDENTITY };
+        assert_eq!(visible_words(&words, scrolled, window).0.collect::<Vec<_>>(), [below]);
+        let mut count = 0;
+        specks(line, 1, rate, 5., |x, y, _| {
+            count += 1;
+            assert!(x >= line.x && y >= line.y && x + SIDE <= line.x + line.width && y + SIDE <= line.y + line.height);
+            Ok(())
+        }).unwrap();
+        assert!(count > 100, "{count}");
+    }
 }

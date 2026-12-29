@@ -14,7 +14,6 @@ public enum SpoilerDustPlan {
     public static let wordInset: CGFloat = 2
     public static let fadeDuration = 0.2
 
-    public static let shimmerInitialLocations: [Double] = [0.0, 0.15, 0.3]
     public static let shimmerFromLocations: [Double] = [-0.6, -0.3, 0.0]
     public static let shimmerToLocations: [Double] = [1.0, 1.3, 1.6]
 

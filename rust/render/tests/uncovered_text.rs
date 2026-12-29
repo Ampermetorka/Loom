@@ -14,7 +14,7 @@ use loom_runtime::{
     },
     model::{Trust, Value},
     page::{Page, Surface},
-    session::Session,
+    session::{Event, Session},
 };
 
 const LETTER: f64 = 10.;
@@ -359,4 +359,140 @@ fn an_uncovered_text_asks_for_no_more_frames_of_its_dust() {
     assert_eq!(open, (false, f64::INFINITY));
     let (covered, _, open, _) = schedule(&format!("{} {}", text(""), text("")));
     assert!(dust(covered) && dust(open), "{covered:?} {open:?}");
+}
+
+fn told(spans: &str) -> String {
+    stack(&format!(
+        r#"VStack {{ Text(spans: [{spans}]).frame(width: 200, height: 20, alignment: .leading) }}.onTextAction {{ log = log + phase + " " + id + ";" }}.onLink {{ log = log + "link " + url + ";" }}"#
+    ))
+}
+
+#[test]
+fn a_click_uncovers_a_text_once() {
+    let page = told(r#"["text": "see "], ["text": "MMMM", "spoiler": true]"#);
+    let beside = [&click(0., PLAIN)[..], &[(0., press(HIDDEN)), (0., release(PLAIN))]].concat();
+    assert_eq!(play(&page, &beside).log, "");
+    let first = [&beside[..], &click(0., HIDDEN)].concat();
+    assert_eq!(play(&page, &first).log, "reveal spoiler;");
+    assert_eq!(play(&page, &[&first[..], &click(1., HIDDEN)].concat()).log, "reveal spoiler;");
+    let linked = told(r#"["text": "see "], ["text": "MMMM", "spoiler": true, "link": "https://example.com"]"#);
+    assert_eq!(play(&linked, &click(0., HIDDEN)).log, "reveal spoiler;");
+    assert_eq!(play(&linked, &[click(0., HIDDEN), click(1., HIDDEN)].concat()).log, "reveal spoiler;link https://example.com;");
+}
+
+#[test]
+fn hidden_text_under_a_tap_area_is_uncovered_before_the_area_is_tapped() {
+    let page = stack(&format!(
+        r#"{} Rect().background("clear").frame(width: 120, height: 20).onTap {{ log = log + "card;" }}"#,
+        told(r#"["text": "see "], ["text": "MMMM", "spoiler": true]"#)
+    ));
+    assert_eq!(play(&page, &click(0., HIDDEN)).log, "reveal spoiler;");
+    let events = [click(0., HIDDEN), click(1., HIDDEN), click(1., PLAIN)].concat();
+    assert_eq!(play(&page, &events).log, "reveal spoiler;card;card;");
+}
+
+#[test]
+fn releasing_over_hidden_text_does_not_open_the_link_beside_it() {
+    let page = told(r#"["text": "Terms", "link": "terms"], ["text": "Hidden", "spoiler": true]"#);
+    let (link, hidden) = (at(49.5, 10.), at(50.5, 10.));
+    let across = [(0., press(link)), (0., release(hidden))];
+    assert_eq!(play(&page, &across).log, "");
+    assert_eq!(play(&page, &[&across[..], &click(0., link), &click(0., hidden)].concat()).log, "link terms;reveal spoiler;");
+}
+
+#[test]
+fn a_link_hidden_during_a_press_needs_a_new_click_to_uncover() {
+    let page = told(r#"["text": "see "], hides ? ["text": "MMMM", "link": "a", "spoiler": true] : ["text": "MMMM", "link": "a"]"#);
+    let bytes = compiled(&format!("state log = \"\"\nstate hides = false\non hide() {{ hides = true }}\n{page}"));
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0.), &mut Letters).unwrap();
+    let tap = |_, _: Option<Point>, _| Tap { local: HIDDEN, window: HIDDEN, modifiers: 0 };
+    let mut played = |events: &[(f64, Input<'static>)], hides: bool| {
+        if hides {
+            page.step(&[Event::Handler("hide", &[])], &[], surface(1.), &mut Letters).unwrap();
+        }
+        for &(time, event) in events {
+            page.step_inputs(&[], &[TimedInput { time, event }], surface(time), &mut Letters, tap).unwrap();
+        }
+        let session = page.snapshot().unwrap().session;
+        session.values().text(session.state()[0]).unwrap()
+    };
+    assert_eq!(played(&click(0., HIDDEN), false), "link a;");
+    assert_eq!(played(&[(0.5, press(HIDDEN))], false), "link a;");
+    assert_eq!(played(&[(1., release(HIDDEN))], true), "link a;");
+    assert_eq!(played(&click(1.5, HIDDEN), false), "link a;reveal spoiler;");
+    assert_eq!(played(&click(2., HIDDEN), false), "link a;reveal spoiler;link a;");
+}
+
+#[test]
+fn a_hold_on_a_hidden_link_does_not_reach_the_view_around_it() {
+    let page = told(r#"["text": "see "], ["text": "MMMM", "spoiler": true, "link": "terms"]"#);
+    let page = stack(&format!(r#"VStack {{ {page} }}.onLongPress {{ log = log + "hold;" }}"#));
+    let held = |point, time| (time, Input::CheckHold { point, window_hit: true, shown: true });
+    let log = |point, time| play(&page, &[(0., press(point)), held(point, time), (1., release(point))]).log;
+    assert_eq!([log(PLAIN, 0.34), log(PLAIN, 0.36)], ["", "hold;"]);
+    let hidden = [(0., press(HIDDEN)), held(HIDDEN, 0.36), held(HIDDEN, 1.)];
+    assert_eq!(play(&page, &hidden).log, "");
+    assert_eq!(play(&page, &[&hidden[..], &[(1., Input::Release { point: HIDDEN, window_local: None, cancelled: true })], &click(2., HIDDEN)].concat()).log, "reveal spoiler;");
+}
+
+struct Hides;
+
+impl AccessHost for Hides {}
+impl TextHost for Hides {
+    fn text(&mut self, item: TextItem<'_>, room: f64) -> TextAnswer {
+        Letters.text(item, room)
+    }
+    fn image(&mut self, _: &str) -> Size {
+        Size::default()
+    }
+    fn text_press(&mut self, spot: TextSpot, _: &Session<'_>) -> Option<TextPress> {
+        (spot.uncovered == 0.).then_some(TextPress::Hidden)
+    }
+}
+
+fn replaced(first: &str, other: &str, view: &str) -> (Vec<f64>, String) {
+    let bytes = compiled(&format!(
+        r#"
+state log = ""
+state content = "{first}"
+on other() {{ content = "{other}" }}
+on back() {{ content = "{first}" }}
+{}
+"#,
+        stack(&format!(r#"{view}.frame(width: 40, height: 20).onTextAction {{ log = log + phase + " " + id + ";" }}"#))
+    ));
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0.), &mut Hides).unwrap();
+    let tap = |_, _: Option<Point>, _| Tap { local: PLAIN, window: PLAIN, modifiers: 0 };
+    let click = |page: &mut Page<'_>, time| {
+        for (time, event) in click(time, PLAIN) {
+            page.step_inputs(&[], &[TimedInput { time, event }], surface(time), &mut Hides, tap).unwrap();
+        }
+    };
+    let mut shown = Vec::new();
+    click(&mut page, 0.);
+    for (time, handler) in [(1., None), (2., Some("other")), (3., Some("back"))] {
+        let events: Vec<_> = handler.map(|name| Event::Handler(name, &[])).into_iter().collect();
+        page.step(&events, &[], surface(time), &mut Hides).unwrap();
+        shown.push(uncovered(&page));
+    }
+    click(&mut page, 3.);
+    let session = page.snapshot().unwrap().session;
+    (shown, session.values().text(session.state()[0]).unwrap())
+}
+
+#[test]
+fn replaced_hidden_words_are_covered_again_when_they_return() {
+    let view = "Text(content).markdown(.rich)";
+    let twice = || "reveal spoiler;reveal spoiler;".to_owned();
+    for other in ["||NNNN||", "NNNN", "MMMM", "M||MM||M"] {
+        assert_eq!(replaced("||MMMM||", other, view), (vec![1., 0., 0.], twice()), "{other}");
+    }
+    assert_eq!(replaced("||MMMM||", "||MMMM||", view), (vec![1.; 3], "reveal spoiler;".to_owned()));
+}
+
+#[test]
+fn another_picture_in_hidden_text_is_covered() {
+    let view = r#"Text { Span("MMMM").image(content).spoiler() }"#;
+    let (shown, log) = replaced("icon.one", "icon.two", view);
+    assert_eq!((shown, log.as_str()), (vec![1., 0., 0.], "reveal spoiler;reveal spoiler;"));
 }

@@ -86,7 +86,6 @@ final class SpoilerDustPlanTests: XCTestCase {
     }
 
     func testShimmerKeyframeStopsMatchExpectedAnimation() {
-        XCTAssertEqual(SpoilerDustPlan.shimmerInitialLocations, [0.0, 0.15, 0.3])
         XCTAssertEqual(SpoilerDustPlan.shimmerFromLocations, [-0.6, -0.3, 0.0])
         XCTAssertEqual(SpoilerDustPlan.shimmerToLocations, [1.0, 1.3, 1.6])
     }

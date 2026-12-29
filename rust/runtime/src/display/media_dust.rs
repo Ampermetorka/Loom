@@ -237,4 +237,53 @@ mod tests {
             assert_eq!(clock.now, now);
         }
     }
+
+    #[test]
+    fn dust_starts_as_it_is_and_turns_back_from_where_it_was() {
+        let (mut state, mut fading) = (None, false);
+        let mut at = |revealed, time| {
+            let (opacity, next, moves) = MediaDust { revealed, ..DUST }.opacity(state.map(|state| (state, fading)), time);
+            (state, fading) = (Some(next), moves);
+            (opacity, moves)
+        };
+        assert_eq!(at(true, 0.), (0., false));
+        assert_eq!(at(false, 1.), (0., true));
+        for (time, opacity) in [(1.2, 0.5), (1.35, 0.25)] {
+            let (shown, moves) = at(true, time);
+            assert!((shown - opacity).abs() < 1e-6 && moves, "{time}: {shown}");
+        }
+        assert_eq!(at(true, 1.51), (0., false));
+        assert_eq!(at(false, 2.).0, 0.);
+        assert_eq!(at(false, 2.41), (1., false));
+    }
+
+    #[test]
+    fn moving_dust_uses_the_margin_and_skips_round_holes() {
+        let bounds = Frame { x: 0., y: 0., width: 120., height: 80. };
+        let around = Frame { x: -20., y: -20., width: 160., height: 120. };
+        let hole = Shell { frame: bounds, radii: [20.; 4], smooth: false };
+        assert!(!covers(&hole, [1., 1.]) && covers(&hole, [60., 40.]));
+        let inside = |frame: Frame, speck: &Speck| {
+            speck.x >= frame.x && speck.y >= frame.y && speck.x + speck.side <= frame.x + frame.width && speck.y + speck.side <= frame.y + frame.height
+        };
+        let sample = |time, stationary, limit, holes: &[Shell]| {
+            let mut found = Vec::new();
+            MediaDust { stationary, limit, ..DUST }.specks(bounds, time, holes, around, |speck| found.push(speck));
+            found
+        };
+        let all = sample(1., false, None, &[]);
+        assert!(!all.is_empty());
+        assert_eq!(all, sample(1., false, None, &[]));
+        assert_ne!(all, sample(1.1, false, None, &[]));
+        assert!(all.iter().any(|speck| !inside(bounds, speck)));
+        assert!(all.iter().all(|speck| inside(around, speck)));
+        let uncovered: Vec<_> = all.iter().copied()
+            .filter(|speck| !covers(&hole, [speck.x + speck.side / 2., speck.y + speck.side / 2.]))
+            .collect();
+        assert!(!uncovered.is_empty() && uncovered.len() < all.len());
+        assert_eq!(sample(1., false, None, &[hole]), uncovered);
+        assert!(sample(1., false, Some(300.), &[]).len() <= 300);
+        let still = sample(1., true, None, &[]);
+        assert!(!still.is_empty() && still.iter().all(|speck| inside(bounds, speck)));
+    }
 }

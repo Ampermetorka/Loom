@@ -1,6 +1,11 @@
 use loom_compiler::{Options, libraries::Libraries};
 use loom_runtime::{
     access::AccessHost,
+    controls::{
+        Point,
+        actions::Tap,
+        batch::{Input, TimedInput},
+    },
     display::{Effect, Scene, Step},
     layout::{
         box_model::Size,
@@ -83,4 +88,71 @@ fn dust_lies_over_the_picture_and_under_the_children() {
         let child = scene.commands.iter().rposition(|command| matches!(command.step, Step::Fill { .. })).unwrap();
         assert!(dust(scene).0 < child);
     });
+}
+
+const LEAF: Size = Size { width: 120., height: 80. };
+
+fn leaf(now: f64, inactive: bool) -> Surface {
+    Surface { viewport: LEAF, now, inactive, renders_frames: true, ..Surface::default() }
+}
+
+fn emitting(page: &Page<'_>) -> Option<(u64, u32)> {
+    let snapshot = page.snapshot().unwrap();
+    let scene = snapshot.display.drawing()?;
+    snapshot.session.instances().iter().enumerate().find_map(|(at, item)| {
+        let element = snapshot.layout.element(at)?;
+        (snapshot.layout.draws_particles(element) && scene.has_particles(snapshot.layout, element)).then_some((item.identity.0, element))
+    })
+}
+
+#[test]
+fn media_dust_survives_a_style_update_and_leaves_in_a_third_of_a_second() {
+    let bytes = compiled(r##"
+state shown = false
+Rect().fill("#446688").frame(width: 120, height: 80).cornerRadius(12).clip()
+    .particles(style: "spoiler", revealed: shown)
+    .onTap { shown = true }
+"##);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], leaf(0., false), &mut Blank).unwrap();
+    let wake = |page: &Page<'_>| page.snapshot().unwrap().display.drawing().unwrap().wake;
+    let dust = emitting(&page).unwrap();
+    assert_eq!(wake(&page), Some(1. / 30.));
+    let point = Point { x: 60., y: 40. };
+    for event in [Input::ClickPress { point, clicks: 1 }, Input::Release { point, window_local: None, cancelled: false }] {
+        let tap = |_, _: Option<Point>, _| Tap { local: point, window: point, modifiers: 0 };
+        page.step_inputs(&[], &[TimedInput { time: 0., event }], leaf(0., false), &mut Blank, tap).unwrap();
+    }
+    page.step(&[], &[], leaf(0., false), &mut Blank).unwrap();
+    assert_eq!((emitting(&page), wake(&page)), (Some(dust), Some(1. / 60.)));
+    page.step(&[], &[], leaf(0.15, false), &mut Blank).unwrap();
+    assert_eq!(wake(&page), Some(1. / 60.));
+    page.step(&[], &[], leaf(0.31, false), &mut Blank).unwrap();
+    assert_eq!(wake(&page), None);
+}
+
+#[test]
+fn the_modifier_emits_over_the_view_and_keeps_its_picture() {
+    for view in [r##"Rect().fill("#222222")"##, r#"Image("photo")"#] {
+        let bytes = compiled(&format!(
+            r##"{view}.frame(width: 120, height: 80).particles(birthRate: 60, lifetime: 1, velocity: 40, emissionRange: 180, color: "#ffcc00", size: 6)"##
+        ));
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], leaf(0., false), &mut Blank).unwrap();
+        let mut at = |now, inactive| {
+            page.step(&[], &[], leaf(now, inactive), &mut Blank).unwrap();
+            let (_, element) = emitting(&page).unwrap();
+            let snapshot = page.snapshot().unwrap();
+            let scene = snapshot.display.drawing().unwrap();
+            let (additive, textures) = scene.particle_textures(snapshot.layout, element).unwrap();
+            assert_eq!((additive, textures), (false, vec![("", 6.)]), "{view}");
+            let pictures = scene.commands.iter().filter(|command| matches!(command.step, Step::Content(_))).count();
+            assert_eq!(pictures, usize::from(view.starts_with("Image")), "{view}");
+            scene.particles(snapshot.layout, element).unwrap().2
+        };
+        assert_eq!(at(0., false)[0][1..3], [60., 40.]);
+        let before = at(0.5, false);
+        assert_eq!(before.len(), 31);
+        assert_eq!(at(1., true), before);
+        assert_eq!(at(5., false), before);
+        assert_ne!(at(5.25, false), before);
+    }
 }
