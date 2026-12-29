@@ -190,6 +190,11 @@ impl access::ToldPlaces for ToldView<'_> {
     fn is_interactive(&self, instance: u32) -> bool {
         self.view.answers(instance)
     }
+
+    fn text_action_owner(&self, instance: u32) -> Option<u32> {
+        if !self.view.has_text_actions() { return None }
+        self.view.text_action_handler_for_instance(instance).map(|handler| handler.owner_instance)
+    }
 }
 
 #[derive(Default)]

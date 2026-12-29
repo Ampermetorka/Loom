@@ -2388,7 +2388,7 @@ impl ControlPage {
         self.ready && self.has_text_actions
     }
 
-    fn text_action_handler_for_instance(
+    pub(crate) fn text_action_handler_for_instance(
         &self,
         instance: u32,
     ) -> Option<super::text_actions::TextActionHandler> {
