@@ -3807,6 +3807,62 @@ extern "C" fn loom_3d_voxels(
     })
 }
 
+use scene::emitter::{self, LoomEmitterInfo, LoomEmitterState};
+use loom_render::scene_pictures::EmitterInstance;
+
+numbers!(EmitterInstance);
+const _: () = assert!(size_of::<EmitterInstance>() == 16 * size_of::<f32>());
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_emitter_open() -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, emitter::open)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_emitter_update(id: u64, input: *const u8, length: usize) -> LoomEmitterInfo {
+    guard(LoomEmitterInfo::failed(), || {
+        lend(input, length, |bytes| {
+            bytes.and_then(|b| emitter::update(id, b)).unwrap_or_else(LoomEmitterInfo::failed)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_emitter_budget(trust: u8) -> usize {
+    guard(0, || emitter::budget(trust))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_emitter_advance(
+    id: u64,
+    seconds: f32,
+    world: LoomRigMatrix,
+    budget: usize,
+) -> LoomEmitterState {
+    guard(LoomEmitterState::default(), || {
+        emitter::advance(id, seconds, world, budget).unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_emitter_instances(id: u64, output: *mut EmitterInstance, count: usize) -> u32 {
+    guard(FAILED, || {
+        if count > emitter::budget(2) {
+            return REFUSED;
+        }
+        lend_written(output, count, |out| {
+            if out.is_some_and(|items| emitter::instances(id, items)) { DONE } else { REFUSED }
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_emitter_sample(id: u64, index: usize, velocity: u32) -> LoomRigQuaternion {
+    guard(LoomRigQuaternion::default(), || {
+        emitter::sample(id, index, velocity != 0).unwrap_or_default()
+    })
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_particle_cards(
     time: f64,
