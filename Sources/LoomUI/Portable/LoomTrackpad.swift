@@ -14,8 +14,6 @@ extension LoomInputEvent {
 final class LoomTrackpad {
     typealias Sample = LoomWheelSample
     private let gesture: LoomBridgeObject
-    var canonicalOrigin: Double { gesture.use { loom_trackpad_origin($0) } }
-    var isStretched: Bool { gesture.use { loom_trackpad_stretched($0) } }
     var releaseVelocity: Double { gesture.use { loom_trackpad_velocity($0) } }
 
     init?(_ sample: Sample, _ track: LoomScrollStretch.Track, _ origin: CGFloat, _ scale: CGFloat) {

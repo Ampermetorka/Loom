@@ -9740,8 +9740,6 @@ control_calls! {
 
 control_calls! {
     fn loom_trackpad_new(edges:ScrollEdges, origin:f64, scale:f64, event:WheelSample) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::trackpad(edges,origin,scale,event);
-    fn loom_trackpad_origin(id:u64) -> f64 = 0., scroll::observe(id, |g| g.origin());
-    fn loom_trackpad_stretched(id:u64) -> bool = false, scroll::observe(id, |g| g.is_stretched());
     fn loom_trackpad_velocity(id:u64) -> f64 = 0., scroll::observe(id, |g| g.release_velocity());
     fn loom_trackpad_receive(id:u64, event:WheelSample, momentum:bool) -> () = (), scroll::receive(id,event,momentum);
     fn loom_trackpad_step(id:u64, edges:ScrollEdges, origin:f64, lift:bool) -> WheelStep = WheelStep::stationary(origin), scroll::step(id,edges,origin,lift).unwrap_or(WheelStep::stationary(origin));

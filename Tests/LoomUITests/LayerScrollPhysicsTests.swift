@@ -397,27 +397,27 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         try send(view, 10, phase: 1, scrollCount: 50)
         view.layerScrollMotion.tick(frame)
         let reference = try XCTUnwrap(LoomTrackpad(sample(clock), track, 0, 2))
-        _ = reference.step(track, 0)
-        XCTAssertEqual(Double(scroll.scrollOffset.y), reference.canonicalOrigin)
+        var shown = reference.step(track, 0).origin
+        XCTAssertEqual(Double(scroll.scrollOffset.y), shown)
         var sawStretch = false
         for i in 0..<30 {
             clock += frame
             try send(view, 10, phase: 2, scrollCount: 50)
             view.layerScrollMotion.tick(frame)
             reference.receive(sample(clock))
-            _ = reference.step(track, reference.canonicalOrigin)
-            sawStretch = sawStretch || reference.isStretched
-            XCTAssertEqual(Double(scroll.scrollOffset.y), reference.canonicalOrigin, "event \(i)")
+            shown = reference.step(track, shown).origin
+            sawStretch = sawStretch || shown < 0
+            XCTAssertEqual(Double(scroll.scrollOffset.y), shown, "event \(i)")
         }
         XCTAssertTrue(sawStretch)
         XCTAssertLessThan(scroll.scrollOffset.y, -10)
         let accelerated = try XCTUnwrap(LoomTrackpad(sample(0), track, 0, 2))
-        _ = accelerated.step(track, 0)
+        var faster = accelerated.step(track, 0).origin
         for i in 0..<30 {
             accelerated.receive(sample(Double(i + 1) * frame, raw: 15))
-            _ = accelerated.step(track, accelerated.canonicalOrigin)
+            faster = accelerated.step(track, faster).origin
         }
-        XCTAssertNotEqual(accelerated.canonicalOrigin, reference.canonicalOrigin, "the accelerated delta would stretch further")
+        XCTAssertNotEqual(faster, shown, "the accelerated delta would stretch further")
     }
 
     func testTheSystemMomentumEndLeavesAStretchedGlideAlone() throws {

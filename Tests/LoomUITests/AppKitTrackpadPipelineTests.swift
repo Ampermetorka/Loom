@@ -8,7 +8,6 @@ private struct PipelineTick {
     let event: (delta: Double, timestamp: Double, phase: Int)?
     let origin: Double
     let releaseVelocity: Double
-    let isStretched: Bool
 }
 
 private struct PipelineCase {
@@ -51,7 +50,7 @@ private func pipelineCases() throws -> [PipelineCase] {
             if let phase = tick["eventPhase"] as? Int {
                 event = (pair(tick["eventScrollingDelta"])[1], (tick["eventTimestamp"] as? NSNumber)?.doubleValue ?? 0, phase)
             }
-            return PipelineTick(event: event, origin: pair(tick["canonicalOrigin"])[1], releaseVelocity: pair(tick["sharedVelocity"])[1], isStretched: tick["isStretched"] as? Bool ?? false)
+            return PipelineTick(event: event, origin: pair(tick["canonicalOrigin"])[1], releaseVelocity: pair(tick["sharedVelocity"])[1])
         }
         return PipelineCase(
             id: try XCTUnwrap(raw["id"] as? String),
@@ -136,8 +135,6 @@ final class AppKitTrackpadPipelineTests: VisibleWindowTestCase {
                 dragError = max(dragError, abs(Double(scroll.scrollOffset.y) - tick.origin))
                 XCTAssertEqual(Double(scroll.scrollOffset.y), tick.origin, label)
                 guard let model = motion.trackpad else { return XCTFail(label) }
-                XCTAssertEqual(model.canonicalOrigin, tick.origin, label)
-                XCTAssertEqual(model.isStretched, tick.isStretched, label)
                 velocityError = max(velocityError, abs(model.releaseVelocity - tick.releaseVelocity))
                 XCTAssertEqual(model.releaseVelocity, tick.releaseVelocity, accuracy: 0.01 + abs(tick.releaseVelocity) * 1e-5, label)
             }

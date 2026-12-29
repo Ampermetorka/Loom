@@ -47,8 +47,6 @@ LoomBridgeAnswer loom_horizontal_open(bool segments);
 bool loom_horizontal_lookup(uint64_t id, uint64_t phase, uint64_t momentum, bool present);
 LoomTurnStep loom_horizontal_turn(uint64_t id, LoomTurnInput event);
 LoomBridgeAnswer loom_trackpad_new(LoomScrollEdges edges, double origin, double scale, LoomWheelSample event);
-double loom_trackpad_origin(uint64_t id);
-bool loom_trackpad_stretched(uint64_t id);
 double loom_trackpad_velocity(uint64_t id);
 void loom_trackpad_receive(uint64_t id, LoomWheelSample event, bool momentum);
 LoomWheelStep loom_trackpad_step(uint64_t id, LoomScrollEdges edges, double origin, bool lift);

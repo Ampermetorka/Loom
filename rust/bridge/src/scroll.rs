@@ -681,6 +681,105 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+#[path = "../../motion/tests/common/mod.rs"]
+mod recordings;
+
+#[cfg(test)]
+mod trackpad_tests {
+    use super::recordings::{Json, assert_bits};
+    use super::*;
+    use crate::free;
+
+    fn sample(delta: [f64; 2], time: f64, phase: u64) -> WheelSample {
+        WheelSample {
+            x: delta[0],
+            y: delta[1],
+            raw_x: delta[0] + 0.,
+            raw_y: delta[1] + 0.,
+            time,
+            phase,
+            momentum: 0,
+            count: 0,
+        }
+    }
+
+    fn origin(pad: u64) -> f64 {
+        observe(pad, |gesture| gesture.origin())
+    }
+
+    fn stretched(pad: u64) -> bool {
+        observe(pad, |gesture| gesture.is_stretched())
+    }
+
+    #[test]
+    fn live_trackpad_matches_appkit_through_lift() {
+        let fixture = Json::fixture("appkit-gesture.json");
+        let cases = fixture.get("trackpadPipeline").get("cases").list();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let (id, setup) = (case.get("id").text(), case.get("setup"));
+            let frame = setup.get("documentFrame").numbers();
+            let height = setup.get("clippingSize").pair()[1];
+            assert_eq!(frame[1], 0.);
+            let track = ScrollEdges {
+                limit: frame[3] - height,
+                length: height,
+                top: true,
+                bottom: true,
+            };
+            let mut shown = setup.get("startOrigin").pair()[1];
+            let first = sample(setup.get("initDelta").pair(), setup.get("initTimestamp").number(), 0);
+            let pad = trackpad(track, shown, 2., first).id;
+            let ticks = case.get("ticks").list();
+            for (index, expected) in ticks.iter().enumerate() {
+                let event = (
+                    expected.find("eventScrollingDelta"),
+                    expected.find("eventTimestamp"),
+                    expected.find("eventPhase"),
+                );
+                if let (Some(delta), Some(time), Some(phase)) = event {
+                    receive(pad, sample(delta.pair(), time.number(), phase.number() as u64), false);
+                }
+                let tick = step(pad, track, shown, index == ticks.len() - 1).unwrap();
+                let place = format!("{id} tick {index}");
+                let recorded = expected.get("canonicalOrigin").pair()[1];
+                assert_bits(tick.origin, recorded, &place);
+                assert_bits(tick.by, recorded - shown, &place);
+                assert_bits(tick.velocity, expected.get("sharedVelocity").pair()[1], &place);
+                assert_eq!(stretched(pad), expected.get("isStretched").flag(), "{place}");
+                shown = tick.origin;
+            }
+            let momentum = case.get("momentum");
+            assert_bits(origin(pad), momentum.get("initialOrigin").pair()[1], id);
+            let release = observe(pad, |gesture| gesture.release_velocity());
+            assert_bits(release, momentum.get("initialVelocity").pair()[1], id);
+            assert!(free(pad));
+        }
+    }
+
+    #[test]
+    fn momentum_end_judges_stretch_at_the_shown_origin() {
+        let track = ScrollEdges {
+            limit: 1600.,
+            length: 400.,
+            top: true,
+            bottom: true,
+        };
+        let pad = trackpad(track, 1590., 2., sample([0., 0.], 100., 0)).id;
+        step(pad, track, 1590., false).unwrap();
+        for (delta, time) in [(-30., 100.01), (-4., 100.02)] {
+            receive(pad, sample([0., delta], time, Phase::CHANGED.0), false);
+            step(pad, track, origin(pad), false).unwrap();
+        }
+        assert_eq!(origin(pad), 1624.);
+        assert!(!stretched(pad));
+        let origins = [origin(pad), 1600.5, 1600.25, 1500., -3.];
+        assert_eq!(origins.map(|shown| freezes(pad, shown)), [false, false, true, true, false]);
+        assert!(free(pad));
+    }
+}
+
 use loom_runtime::controls::scroll::{PageDirection, ScrollPosition};
 
 #[repr(C)]
