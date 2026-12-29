@@ -239,6 +239,7 @@ pub struct Scene {
     sprites: Map<InstanceId,sprite::Track>,
     simulations: Arc<std::sync::Mutex<physics::Simulations>>,
     game: game_art::GameQueries,
+    game_pictures: game_art::pictures::Pictures,
     turn_origins: Vec<(usize, [f64; 2])>,
     bends: bool,
     loops: Vec<(usize, super::Loop, [f64; 2])>,
@@ -739,6 +740,7 @@ impl Scene {
         self.swaps.clear();
         self.sprite_notes.clear();
         self.game.clear();
+        self.game_pictures.pending = false;
         self.turn_origins.clear();
         self.bends = false;
         self.loops.clear();
@@ -961,6 +963,11 @@ pub(super) struct Pen<'a> {
 }
 
 impl Scene {
+    pub fn game_picture_stats(&self) -> (usize, u64, bool) {
+        let p = &self.game_pictures;
+        (p.count(), p.drawn, p.pending)
+    }
+
     pub(crate) fn scroll_pins(&mut self, offset: f64) -> bool {
         if self.pin_groups.is_empty() { return false; }
         for &(index, _) in &self.pin_groups {
@@ -1523,6 +1530,7 @@ impl PageLayout {
         if into.simulations.lock().is_ok_and(|mut s| s.finish()) {
             into.wake = Some(into.wake.map_or(FRAME, |wake| wake.min(FRAME)));
         }
+        into.game_pictures.finish(into.turn);
         if let Some(queries) = &self.game_queries && let Ok(mut target) = queries.lock() {
             target.clone_from(&into.game);
             target.attach_physics(&into.simulations);
@@ -3135,7 +3143,7 @@ impl Traversal<'_> {
         if let Some((world, _)) = scope.physics()
             && let Some(art) = effects.and_then(|fx| fx.game_art())
         {
-            pen.into.game.add(world, frame, self.turn(e).offset, art);
+            pen.into.game.add(world, frame, self.turn(e).offset, art, self.identity(e), &mut pen.into.game_pictures, pen.into.turn);
         }
         let pose = if let Some((world, container)) = scope.physics()
             && let Some(body) = effects.and_then(|fx| fx.body()) {
@@ -5128,8 +5136,8 @@ impl PageLayout {
             if let Some(sprite) = effects.sprite().as_deref() {
                 return sprite.draw(frame, grid, self.identity(e), self.movers.loops(), pen);
             }
-            if let Some(art) = effects.game_art().as_deref() {
-                return art.draw(frame,clip,grid,pen);
+            if let Some(art) = effects.game_art() {
+                return art.draw(frame, clip, grid, pen, self.identity(e), scope.stage().is_none());
             }
             if kind == Kind::GlassWave && let Some(wave) = effects.wave().as_deref() {
                 let ends = wave.colors.map(|ink| self.theme.color(ink.or(paint.foreground), "accent"));

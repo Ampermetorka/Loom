@@ -1248,6 +1248,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.floats(&page.snapshot().ok()?.display.drawing()?.body_pose(id)?)?;
         }
+        [Input::Text("gamePictures")] => {
+            let s = page.snapshot().ok()?;
+            let scene = s.display.drawing()?;
+            let (count, drawn, pending) = scene.game_picture_stats();
+            if scene.physics_stats()?.0 == 0 && count == 0 && drawn == 0 { return None; }
+            w.count(count)?;
+            w.u64(drawn)?;
+            w.byte(pending.into())?;
+            w.count(scene.next_wake().is_some() as usize)?;
+        }
         [Input::Text("gameRunning")] => {
             let snapshot = page.snapshot().ok()?;
             w.byte((snapshot.session.scene_moving() || snapshot.display.drawing()?.physics_stats()?.5).into())?;

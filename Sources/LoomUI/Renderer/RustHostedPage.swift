@@ -239,6 +239,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return (id, runs, sources, cells, sparks, names, sides, additive != 0)
     }
 
+    var gameStats: (count: Int, drawn: Int, pending: Bool, requests: Int)? {
+        guard var r = observe([.string("gamePictures")]), let n = r.count(), let draws = r.integer(8), let pending = r.byte(), let requests = r.count() else { return nil }
+        return (n, Int(draws), pending != 0, requests)
+    }
+
     func sceneUsage(redraw: Bool) -> (UInt64, Int)? {
         guard var answer = observe([.string("sceneUsage"), .bool(redraw)]), let turn = answer.integer(8), let count = answer.count() else { return nil }
         if redraw { session?.dirty = true }
