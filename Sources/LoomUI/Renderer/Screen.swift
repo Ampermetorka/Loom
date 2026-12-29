@@ -1446,9 +1446,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func open(_ e: Element, _ link: String) {
-        if runtime.openLink(link, from: e, directInput: true) { return }
-        if let opened { opened(link) } else { RenderWindows.current.open(link: link) }
+        if !runtime.openLink(link, from: e, directInput: true) { open(link: link) }
     }
+
+    func open(link: String) { if let opened { opened(link) } else { RenderWindows.current.open(link: link) } }
 
     private func cursor(at p: CGPoint) -> UInt32? {
         if painter.menu != nil { return 0 }

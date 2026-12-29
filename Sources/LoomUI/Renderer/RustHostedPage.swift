@@ -825,9 +825,12 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         settle() && observe([.string("turnScrollBar"), .int(Int(truncatingIfNeeded: id)), target, .double(now)]) != nil && readMotion(turnedAt: now)
     }
 
-    func performAccess(_ page: UInt64, _ revision: UInt64, _ part: UInt32, _ args: [Value]) -> Bool {
-        guard session?.access(page, revision: revision, part: part, command: 14, arguments: args + [.double(now)]) == true else { return false }
-        _ = readMotion(turnedAt: now); return true
+    func performAccess(_ page: UInt64, _ revision: UInt64, _ part: UInt32, _ args: [Value], open: (String) -> Void) -> Bool {
+        var link: String?
+        guard session?.access(page, revision: revision, part: part, command: 14, arguments: args + [.double(now)], reply: { link = $0.text() }) == true else { return false }
+        _ = readMotion(turnedAt: now)
+        if let link, !link.isEmpty { open(link) }
+        return true
     }
 
     func observe(_ command: [Value]) -> LoomRustReader? { session?.request(command, observing: true) }

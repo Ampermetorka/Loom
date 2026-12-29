@@ -915,7 +915,7 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
     } else {
         let &[value, Input::Text(text), x, y, width, height, now] = rest else { return None };
         let area = Frame { x: scalar(x)?, y: scalar(y)?, width: scalar(width)?, height: scalar(height)? };
-        let (nodes, rows) = live.page.told_nodes(&host, area, &mut live.metrics, Some(at)).ok()??;
+        let (mut nodes, rows) = live.page.told_nodes(&host, area, &mut live.metrics, Some(at)).ok()??;
         let mut candidates = rows.iter().filter(|item| item.part == part && item.media.is_none());
         let item = candidates.next()?;
         if candidates.next().is_some() { return None; }
@@ -957,7 +957,10 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
                 _ if !item.secret => return edit_spoken(live, identity, part, Some(text), None),
                 _ => return None,
             },
-            6 if item.allowed.has(Allowed::REVEAL) => Act::Reveal(segment.then_some(part)),
+            6 if item.allowed.has(Allowed::REVEAL) => {
+                let linked = part > 0 && !loom_runtime::access::text_links(snapshot.session, snapshot.layout, &nodes[row]).ok()?.is_empty();
+                Act::Reveal(if linked { Some(part - 1) } else { segment.then_some(part) })
+            }
             7 => {
                 let n = scalar(value)?;
                 if n < 0. || n.fract() != 0. || n >= item.actions.len() as f64 { return None }
@@ -976,6 +979,7 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
             }
             _ => return None,
         };
+        if item.link.is_some() { nodes[row].link.clone_from(&item.link); }
         (nodes, row, action, scalar(now)?)
     };
     live.page.act_on_told(nodes, row, action, now, &mut live.metrics).ok()?.then_some(())
@@ -1000,9 +1004,12 @@ pub(crate) fn accessibility_action(
             packet(data?, |root| act_spoken(live, row, action, list(root)?))?;
             if live.metrics.missing { return None; }
             track_editor(live);
+            let unanswered = live.page.take_unhandled_link();
             let snap = live.page.snapshot().ok()?;
             super::selection::check(&mut live.selection, &snap, &live.metrics);
-            return super::state::outcome(snap.session, before, frame::Writer(Vec::new()));
+            let mut out = frame::Writer(super::state::outcome(snap.session, before, frame::Writer(Vec::new()))?);
+            if action == 14 { out.string(unanswered.as_deref().unwrap_or_default())?; }
+            return Some(out.0);
         }
         let (action, tap) = packet(data?, |root| match (action, list(root)?) {
             (0..=2, &[x, y, wx, wy]) => {
@@ -3086,6 +3093,47 @@ mod tests {
         assert_eq!(rows[0][12], format!("{:?}", Input::Text("Top story")));
         assert_eq!(rows[1][12], format!("{:?}", Input::Text("Preview")));
         assert_eq!(rows[2][12], format!("{:?}", Input::Text("Named")));
+    }
+
+    #[test]
+    fn links_inside_texts_are_told_with_the_page_and_the_pressed_one_is_followed() {
+        use Input::{Bool, Double, Int, Null, Text};
+
+        let id = crate::page::host::tests::hosted_document(&test_document(r#"
+            state opened = ""
+            ZStack(alignment: .topLeading) {
+                VStack(spacing: 0) {
+                    Text("Before")
+                    Text("[One](first) or [two](second)").markdown().onLink { opened = "text \(url)" }
+                    Text(spans: [["text": "One or two", "host": "message", "gen": 1]]).onLink { opened = "message \(url)" }
+                    Text("[One](closed) or [two](locked)").markdown()
+                    Text("After")
+                }
+            }.fillWidth().fillHeight()"#), 16);
+        let rows = told(id, false).unwrap();
+        let spoken: Vec<_> = rows.iter().map(|row| [1, 2, 7, 8, 12].map(|at| row[at].as_str())).collect();
+        let text = |y, label| ["Int(0)", "Int(4)", "0", y, label];
+        let link = |part, x, y, label| [part, "Int(5)", x, y, label];
+        let [one, two] = [r#"Text("One")"#, r#"Text("two")"#];
+        let both = |y| vec![text(y, r#"Text("One or two")"#), link("Int(1)", "0", y, one), link("Int(2)", "24", y, two)];
+        assert_eq!(spoken, [vec![text("0", r#"Text("Before")"#)], both("16"), both("32"), both("48"), vec![text("64", r#"Text("After")"#)]].concat());
+
+        let press = |row: &[String]| {
+            let number = |at: usize| row[at].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse::<i64>().unwrap();
+            let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+            let data = written(&[Int(number(0)), Bool(false), Int(0), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Double(1.)]);
+            let answer = accessibility_action(id, revision, number(1) as u32, 14, Some(&[b"LPI1", data.as_slice()].concat()));
+            assert_eq!(answer.state, crate::DONE);
+            let bytes = find::<Vec<u8>>(answer.id).unwrap();
+            assert!(crate::free(answer.id));
+            let opened = crate::with_page_snapshot(id, |s| s.session.values().text(s.session.state()[0]).unwrap().to_owned()).unwrap();
+            (opened, [&b"closed"[..], b"locked"].into_iter().find(|target| bytes.ends_with(target)))
+        };
+        let pressed: Vec<_> = rows.iter().filter(|row| row[2] == "Int(5)").map(|row| press(row)).collect();
+        let answered = |target: &str| (target.to_owned(), None);
+        assert_eq!(pressed[..4], ["text first", "text second", "message first", "message second"].map(answered));
+        assert_eq!(pressed[4..], [&b"closed"[..], b"locked"].map(|target| ("message second".to_owned(), Some(target))));
+        assert!(crate::free(id));
     }
 
     #[test]

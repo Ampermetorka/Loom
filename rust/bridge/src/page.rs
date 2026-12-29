@@ -25,7 +25,7 @@ pub(crate) mod selection;
 use super::{LoomBridgeAnswer, bytes, find, keep};
 use input::{integer, list, number, packet, text};
 use loom_runtime::{
-    access::AccessHost,
+    access::{AccessHost, TextLink},
     controls::field_style::FieldHost,
     display::{Exits, Grid},
     hashing::Map,
@@ -1091,6 +1091,14 @@ impl TextHost for Measurements {
             self.presses[index] = Some(spot);
         }
         None
+    }
+
+    fn link_frames(&mut self, spot: TextSpot, links: &[TextLink], session: &Session<'_>) -> Vec<Option<loom_runtime::model::Frame>> {
+        let asker = self.hosted.as_ref().map(|host| &host.asker);
+        let mut shown = Spoken(false, asker).hosted_links(session, spot.instance, spot.inner).into_iter().peekable();
+        links.iter().map(|link| {
+            shown.next_if(|(label, target, _)| *label == link.text && *target == link.target).map(|(_, _, frame)| frame)
+        }).collect()
     }
 
     fn media_time(&mut self) -> Option<f64> {
