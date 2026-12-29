@@ -18,6 +18,10 @@ typedef struct {
     bool strip_follows, surface_follows;
 } LoomSwipeMount;
 
+size_t loom_swipe_order(double direction, size_t count, size_t index);
+bool loom_swipe_accepts(double x, double y, double left, double top, double width, double height, double opacity, double scale);
+intptr_t loom_swipe_hit_button(uint64_t layout, uint64_t motion, double x, double y);
+uint8_t loom_swipe_delivery(bool delivered, bool waiting, bool filling, bool busy, bool enabled, bool fill, bool close_on_update);
 LoomSwipeClock loom_swipe_clock(void);
 bool loom_swipe_sideways(double dx, double dy);
 LoomSwipeDistances loom_swipe_distances(LoomSwipeConfig config);

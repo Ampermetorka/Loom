@@ -98,8 +98,8 @@ public extension Element {
 }
 
 open class LoomRowSwipe<Option: LoomSwipeOptionItem & Equatable> {
-    public enum Delivery: Equatable {
-        case fill, update, close
+    public enum Delivery: UInt8 {
+        case fill = 1, update, close
     }
     public enum Update: Equatable {
         case keep, ended, close
@@ -152,19 +152,17 @@ open class LoomRowSwipe<Option: LoomSwipeOptionItem & Equatable> {
         run.close(at: now, animated: animated)
     }
     public func deliver(_ option: Option, busy: Bool = false) -> Delivery? {
-        guard !delivered, !run.awaitsUpdate, !run.isFilling, !busy, let e = element, e.style.onReveal != nil else { return nil }
+        let choice = loom_swipe_delivery(delivered, run.awaitsUpdate, run.isFilling, busy, element?.style.onReveal != nil, option.fill, option.closeOnUpdate)
+        guard let delivery = Delivery(rawValue: choice) else { return nil }
         delivered = true
         delivering = true
-        if option.fill {
+        if delivery == .fill {
             refills = false
             tracking = false
-            return .fill
-        }
-        if option.closeOnUpdate {
+        } else if delivery == .update {
             run.awaitUpdate()
-            return .update
         }
-        return .close
+        return delivery
     }
     package func take(_ swipe: LoomRustSwipe) {
         (run, pressed, delivered, tracking) = (swipe.run, swipe.pressed, swipe.delivered, swipe.tracking)
@@ -186,21 +184,15 @@ open class LoomRowSwipe<Option: LoomSwipeOptionItem & Equatable> {
 }
 
 public extension LoomSwipeLayout {
-    var drawingOrder: [Int] { direction > 0 ? buttons.indices.reversed() : Array(buttons.indices) }
-
     func button(at point: CGPoint, shown: (Int) -> (frame: CGRect, opacity: CGFloat, scale: CGFloat)) -> Int? {
         drawingOrder.last {
             let button = shown($0)
-            return button.opacity > 0.1 && button.scale > 0.3 && button.frame.contains(point)
+            return loom_swipe_accepts(point.x, point.y, button.frame.minX, button.frame.minY, button.frame.width, button.frame.height, button.opacity, button.scale)
         }
     }
 
     func button(at point: CGPoint, in motion: LoomSwipeMotion) -> Int? {
-        let header = header(motion)
-        guard header.strip.contains(point) else { return nil }
-        return button(at: CGPoint(x: point.x - header.strip.minX, y: point.y)) {
-            let frame = buttonFrame(motion, $0, distance: header.distance)
-            return (frame.slot, frame.opacity, frame.scale)
-        }
+        let index = loom_swipe_hit_button(placed?.id ?? 0, motion.object?.id ?? 0, point.x, point.y)
+        return index >= 0 ? index : nil
     }
 }

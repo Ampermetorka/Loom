@@ -7,6 +7,8 @@ use loom_motion::{
     swipe_scene::{Attachment, Attachments, Change, Part, Property, Scene},
 };
 use loom_runtime::controls::{
+    Point as HitPoint,
+    reveal::Delivery,
     swipe::{self, Run},
     swipe_drawing::{Frame, Render, SwipeDrawing, Wake},
 };
@@ -319,6 +321,26 @@ struct Mount {
 }
 
 control_calls! {
+    fn loom_swipe_order(direction:f64,count:usize,index:usize) -> usize = 0,
+        swipe::drawing_order(direction, count).nth(index).unwrap_or_default();
+    fn loom_swipe_accepts(x:f64,y:f64,left:f64,top:f64,width:f64,height:f64,opacity:f64,scale:f64) -> bool = false, {
+        let frame = loom_runtime::model::Frame { x: left, y: top, width, height };
+        swipe::accepts_button(HitPoint { x, y }, (frame, opacity, scale))
+    };
+    fn loom_swipe_hit_button(layout:u64,motion:u64,x:f64,y:f64) -> isize = -1, {
+        find::<SwipeLayout>(layout).and_then(|layout| {
+            let motion = find::<Mutex<SwipeMotion>>(motion)?;
+            let active = motion.lock().ok()?;
+            swipe::hit_button(&layout, &active, HitPoint { x, y })
+        }).map_or(-1, |index| index as isize)
+    };
+    fn loom_swipe_delivery(delivered:bool,waiting:bool,filling:bool,busy:bool,enabled:bool,fill:bool,close_on_update:bool) -> u8 = 0,
+        match Delivery::choose(delivered, waiting, filling, busy, enabled, fill, close_on_update) {
+            None => 0,
+            Some(Delivery::Fill) => 1,
+            Some(Delivery::Update) => 2,
+            Some(Delivery::Close) => 3,
+        };
     fn loom_swipe_clock() -> Clock = Clock::default(), Clock {
         frame_rate: swipe::FRAME_RATE,
         fill_hold: swipe::FILL_HOLD,
