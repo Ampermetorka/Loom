@@ -73,6 +73,7 @@ pub(crate) fn kind_flags(id: u8) -> u16 {
         | u16::from(insets) << 5
         | u16::from(rounds) << 6
         | u16::from(matches!(kind, Toggle | StepSlider)) << 7
+        | u16::from(matches!(kind, TimePicker | CodeField | KeyEntry)) << 8
 }
 
 pub(crate) fn text_alignment(text: &str) -> u8 {

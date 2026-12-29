@@ -58,6 +58,7 @@ public enum NodeKind: UInt8, CaseIterable {
 
     private static let kinds = (UInt8.min...UInt8.max).map(loom_style_kind_flags)
     private var traits: UInt16 { Self.kinds[Int(rawValue)] }
+    var isKeyField: Bool { traits & 256 != 0 }
     var alwaysLayers: Bool { traits & 8 != 0 }
     var canLayer: Bool { traits & 16 != 0 }
     var insetsLayer: Bool { traits & 32 != 0 }
@@ -704,44 +705,28 @@ struct LoomSlotIndex: Hashable {
 
 final class LoomDocumentFacts {
     private let lock = NSLock()
-    private var tooltips: Set<Int32>?
-    private var tooltipsKnown = false
-    private var scans = 0
+    private struct Cached<T> {
+        private var value: T?
+        private(set) var scans = 0
 
-    func tooltipNodes(_ find: () -> Set<Int32>?) -> Set<Int32>? {
-        lock.lock()
-        defer { lock.unlock() }
-        if tooltipsKnown { return tooltips }
-        scans += 1
-        tooltips = find()
-        tooltipsKnown = true
-        return tooltips
+        mutating func get(_ find: () -> T) -> T {
+            if let value { return value }
+            scans += 1
+            let found = find()
+            value = .some(found)
+            return found
+        }
     }
 
-    var tooltipScans: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return scans
-    }
+    private var tooltips = Cached<Set<Int32>?>()
+    private var used = Cached<[Bool]>()
+    private var flags = Cached<[UInt8]>()
 
-    private var used: [Bool]?
-    private var usedPropScanCount = 0
-
-    func usedProps(_ find: () -> [Bool]) -> [Bool] {
-        lock.lock()
-        defer { lock.unlock() }
-        if let used { return used }
-        usedPropScanCount += 1
-        let found = find()
-        used = found
-        return found
-    }
-
-    var usedPropScans: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return usedPropScanCount
-    }
+    func tooltipNodes(_ find: () -> Set<Int32>?) -> Set<Int32>? { lock.withLock { tooltips.get(find) } }
+    func usedProps(_ find: () -> [Bool]) -> [Bool] { lock.withLock { used.get(find) } }
+    func branches(_ find: () -> [UInt8]) -> [UInt8] { lock.withLock { flags.get(find) } }
+    var tooltipScans: Int { lock.withLock { tooltips.scans } }
+    var usedPropScans: Int { lock.withLock { used.scans } }
 
     private var memos: [String: Any] = [:]
 
@@ -869,8 +854,11 @@ public struct Document: Hashable {
     }
 
     package var tooltipNodes: Set<Int32>? {
-        let used = uses(.tooltip)
-        return facts.facts.tooltipNodes { used ? findTooltipNodes() : nil }
+        let flags = uses(.tooltip) ? branchFlags : []
+        return facts.facts.tooltipNodes {
+            let found = Set(flags.indices.lazy.filter { flags[$0] & 1 != 0 }.map(Int32.init))
+            return found.isEmpty ? nil : found
+        }
     }
 
     package var tooltipNodeScans: Int { facts.facts.tooltipScans }
@@ -885,34 +873,26 @@ public struct Document: Hashable {
 
     public var usesFractionalFrames: Bool { meta["pixelSnap"] != nil }
 
-    private func findTooltipNodes() -> Set<Int32>? {
-        var visited = [Bool](repeating: false, count: nodes.count)
-        var found = Set<Int32>()
-        func visit(_ index: Int32) {
-            guard nodes.indices.contains(Int(index)), !visited[Int(index)] else { return }
-            visited[Int(index)] = true
-            var holds = nodes[Int(index)].props.contains { $0.key == .tooltip }
-            for child in nodes[Int(index)].children {
-                visit(child)
-                holds = holds || found.contains(child)
+    var branchFlags: [UInt8] {
+        facts.facts.branches {
+            var input = [root]
+            input.reserveCapacity(1 + nodes.count * 6)
+            for node in nodes {
+                input.append(Int32(node.kind.rawValue))
+                input.append(Int32(node.props.count))
+                for p in node.props { input.append(Int32(p.key.rawValue)) }
+                input.append(Int32(node.children.count))
+                input.append(contentsOf: node.children)
             }
-            if holds { found.insert(index) }
+            var output = [UInt8](repeating: 0, count: nodes.count)
+            guard !output.isEmpty, loom_document_branches(input, input.count, &output, output.count) == LOOM_BRIDGE_DONE else { return [] }
+            return output
         }
-        visit(root)
-        return found.isEmpty ? nil : found
     }
 
     package func handlesAppearance(under list: Int32) -> Bool {
-        memoized("onAppear.\(list)") {
-            var visited = [Bool](repeating: false, count: nodes.count)
-            func visit(_ index: Int32) -> Bool {
-                guard nodes.indices.contains(Int(index)), !visited[Int(index)] else { return false }
-                visited[Int(index)] = true
-                return nodes[Int(index)].props.contains { $0.key == .onAppear || $0.key == .onDisappear }
-                    || nodes[Int(index)].children.contains(where: visit)
-            }
-            return nodes[Int(list)].children.contains(where: visit)
-        }
+        let flags = branchFlags
+        return flags.indices.contains(Int(list)) && flags[Int(list)] & 2 != 0
     }
 
     public func slot(named name: String) -> Int? {
@@ -940,7 +920,7 @@ public struct Document: Hashable {
 }
 
 extension Document {
-    public var hasKeyFields: Bool { nodes.contains { $0.kind == .timePicker || $0.kind == .codeField || $0.kind == .keyEntry } }
+    public var hasKeyFields: Bool { nodes.contains { $0.kind.isKeyField } }
 
     var functionUses: [(String, LoomFunction.Kind?)]? {
         memoized("functionUses") {
