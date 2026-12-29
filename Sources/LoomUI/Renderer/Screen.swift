@@ -297,9 +297,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func followCursor(_ p: CGPoint, scrolling: Bool = false) {
         guard !swipePress, !isUnderMenu, hearsPointer, let page = hostedPage, let id = page.handle else { return }
         if scrolling { pointer = p }
-        let key = (id, p, runtime.changeCount, page.scrollGeneration, heldCursor)
         if !page.wheelFrames, heldCursor != nil, runtime.hasPendingChanges { wakeHostedPage() }
-        if let rustLook, rustLook == key, shownCursor != nil, !page.isMoving || page.scrolling || page.wheelFrames { return }
+        if let rustLook, rustLook == (id, p, runtime.changeCount, page.scrollGeneration, heldCursor), shownCursor != nil, !page.isMoving || page.scrolling || page.wheelFrames { return }
         guard var look = page.observe([.string("pointer"), .double(p.x), .double(p.y), .bool(LoomView.buttonPointer)]),
               let flags = look.byte(), let kind = look.integer(4), let color = look.integer(8), let content = look.integer(8),
               let tip = look.integer(8), let text = look.text(), look.isAtEnd else { return }
@@ -352,7 +351,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if syncSearches() { _ = layout(in: size) }
     }
 
-    public func wakeForReading() { wakeHostedPage() }
+    public func wakeForReading() { if frameRoot?.drawing != true || !usesWheelFrames || runtime.hasPendingChanges { wakeHostedPage() } }
 
     var rustHoldsTab: Bool { hostedPage?.hasTab == true }
     var rustHoldsRow: Bool { drawsRustPage && hostedPage?.hasRow == true }
