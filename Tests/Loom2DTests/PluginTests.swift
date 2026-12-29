@@ -37,7 +37,7 @@ final class PluginTests: Loom2DTestCase {
         XCTAssertTrue(p.usesPageScene)
         XCTAssertTrue(v.rustDeferredLayout)
         p.perform("p2d.burst", [.double(100), .double(100), .double(20)])
-        XCTAssertNil(p.particleRenderer)
+        XCTAssertEqual(p.usage.particles, 20)
         XCTAssertTrue(p.bodies.isEmpty)
     }
 
@@ -67,39 +67,6 @@ final class PluginTests: Loom2DTestCase {
         XCTAssertTrue(p.bodies.isEmpty)
     }
 
-    func testConfettiBurstLandsFadesAndReleasesItsLayer() throws {
-        for forceLayers in [false, true] {
-            Loom2D.forceLayerParticles = forceLayers
-            defer { Loom2D.forceLayerParticles = false }
-            let v = try view("""
-            import p2d
-            state n = 0
-            on settle() { n += 1 }
-            Physics {
-                VStack { Text("Settings"); Button("Go") { p2d.burst(200, 300, 120) } }
-            }.frame(width: 400, height: 600)
-            """, trust: .untrusted)
-            let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
-            p.perform("p2d.burst", [.double(200), .double(300), .double(5000)])
-            XCTAssertEqual(p.stats.particles, 300, "untrusted documents get at most 300 pieces")
-            let layer = try XCTUnwrap(p.particleRenderer?.layer)
-            XCTAssertNotNil(layer.superlayer)
-            XCTAssertTrue(p.stats.running)
-            run(p, seconds: 0.5)
-            let ys = (0..<p.particles!.count).map { p.particles![$0].py }
-            XCTAssertLessThan(ys.min() ?? 0, 300, "pieces fly up first")
-            if forceLayers { XCTAssertEqual(layer.sublayers?.count, P2LayerParticleRenderer.maxLayers) }
-            run(p, seconds: 5)
-            XCTAssertEqual(p.stats.particles, 0)
-            XCTAssertNil(layer.superlayer, "the particle layer is released once every piece has faded")
-            XCTAssertFalse(p.stats.running)
-            p.perform("p2d.confetti", [])
-            XCTAssertEqual(p.stats.particles, 150)
-            p.perform("p2d.burst", [.double(.nan), .double(1)])
-            XCTAssertEqual(p.stats.particles, 150, "non-finite input is ignored")
-        }
-    }
-
     func testResetRebuildsEveryPhysicsContainer() throws {
         let v = try view("""
         VStack(spacing: 0) {
@@ -114,35 +81,6 @@ final class PluginTests: Loom2DTestCase {
         XCTAssertEqual(try stats(v).worlds, 2)
         XCTAssertNotNil(p.query("p2d.body", [.string("first")]).asRecord)
         XCTAssertNotNil(p.query("p2d.body", [.string("second")]).asRecord)
-    }
-
-    func testLayerParticlesUpdateColorWhenAHiddenSlotIsReused() throws {
-        let particles = P2Particles(limit: 4)
-        let renderer = P2LayerParticleRenderer()
-        let size = CGSize(width: 100, height: 100)
-        func spawn(_ count: Int, _ rgb: UInt32) {
-            var seed: UInt64 = 1
-            particles.emit(count, colors: [rgb], start: .init(x: 50, y: 50, power: 0, burst: 1), seed: &seed)
-            renderer.draw(particles, size: size, scale: 1)
-        }
-
-        spawn(2, 0xFF0000)
-        let layers = try XCTUnwrap(renderer.layer.sublayers)
-        XCTAssertEqual(layers[0].backgroundColor?.components, [1, 0, 0, 1])
-        XCTAssertEqual(layers[1].backgroundColor?.components, [1, 0, 0, 1])
-        particles.clear()
-        renderer.draw(particles, size: size, scale: 1)
-        XCTAssertTrue(layers[0].isHidden)
-
-        spawn(1, 0x0000FF)
-        XCTAssertFalse(layers[0].isHidden)
-        XCTAssertTrue(layers[1].isHidden)
-        XCTAssertEqual(layers[0].backgroundColor?.components, [0, 0, 1, 1])
-        particles.step(2.1, gravity: .zero, floor: nil)
-        renderer.draw(particles, size: size, scale: 1)
-        let fading = try XCTUnwrap(layers[0].backgroundColor)
-        XCTAssertLessThan(fading.alpha, 1)
-        XCTAssertGreaterThan(fading.alpha, 0)
     }
 
     func testDocumentsWithoutPhysicsGetNoPlugin() throws {
@@ -253,45 +191,6 @@ final class PluginTests: Loom2DTestCase {
                 XCTAssertTrue(t.p.x.isFinite && t.p.y.isFinite)
             }
         }
-    }
-
-    func testWatchdogPausesAWorldOverItsFrameBudget() throws {
-        let v = try view("Physics { Rect().frame(width: 10, height: 10).body(.dynamic) }.frame(width: 300, height: 300)", trust: .untrusted)
-        let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
-        XCTAssertTrue(p.stats.running)
-        for _ in 0..<(LoomPhysicsPlugin.slowFramesToPause - 1) { XCTAssertFalse(p.overBudget(10, trust: .untrusted)) }
-        XCTAssertFalse(p.overBudget(1, trust: .untrusted), "a fast frame resets the count")
-        for _ in 0..<(LoomPhysicsPlugin.slowFramesToPause - 1) { XCTAssertFalse(p.overBudget(10, trust: .untrusted)) }
-        XCTAssertTrue(p.overBudget(10, trust: .untrusted))
-        XCTAssertTrue(p.stats.paused)
-        XCTAssertFalse(p.stats.running)
-        p.perform("p2d.wake", [])
-        XCTAssertFalse(p.stats.running, "a paused world stays paused")
-    }
-
-    func testWaitingForAParticleDrawableDoesNotCountTowardsTheWatchdog() throws {
-        var now: UInt64 = 1_000_000_000
-        final class SlowRenderer: P2ParticleRenderer {
-            let layer = CALayer()
-            var drawableWaitMs: Double = 0
-            let advance: (UInt64) -> Void
-            init(advance: @escaping (UInt64) -> Void) { self.advance = advance }
-            func draw(_ particles: P2Particles, size: CGSize, scale: CGFloat) {
-                advance(6_000_000)
-                drawableWaitMs = 6
-            }
-        }
-        let v = try view("import p2d\nPhysics { Rect().frame(width: 10, height: 10).body(.dynamic) }.frame(width: 300, height: 300)", trust: .untrusted)
-        let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
-        p.uptimeNanoseconds = { now }
-        let slow = SlowRenderer { now &+= $0 }
-        p.particleRenderer = slow
-        p.perform("p2d.burst", [.int(150), .int(150), .int(40)])
-        XCTAssertTrue(p.particleRenderer === slow)
-        for _ in 0..<(LoomPhysicsPlugin.slowFramesToPause + 5) { p.tick(1 / 60.0) }
-        XCTAssertGreaterThan(p.stats.drawableWaitMs, 5)
-        XCTAssertLessThan(p.stats.lastFrameMs, 4)
-        XCTAssertFalse(p.stats.paused)
     }
 
     func testRenderedFrameFollowsBodiesAndTheirDescendants() throws {

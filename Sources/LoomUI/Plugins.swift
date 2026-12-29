@@ -5,14 +5,20 @@ package protocol LoomPageScene: LoomViewPlugin {
     var usesPageScene: Bool { get }
 }
 
-package protocol LoomPage2D: LoomPageScene { var pagePhysicsEvents: [Value] { get } }
+package protocol LoomPage2D: LoomPageScene {
+    var pagePhysicsEvents: [Value] { get }
+    var gameFocused: Bool { get }
+}
 package protocol LoomPage3D: LoomPageScene {
     func sceneModel(_ name: String, _ complete: @escaping (Data?) -> Void)
 }
 
 extension LoomView {
     package func sceneCall(_ name: String, _ args: [Value], _ action: Bool) -> Value? {
-        presentsPageScenes ? (rustPage?.sceneCall(name, args, action) ?? .null) : nil
+        guard presentsPageScenes else { return nil }
+        let result = rustPage?.sceneCall(name, args, action)
+        if action, window == nil, name.hasPrefix("p2d.") { rustPage?.flushPendingSync() }
+        return result ?? .null
     }
     package func sceneKey(_ method: String, _ event: LoomInputEvent, down: Bool) -> Bool {
         let code = Value.int(Int(event.keyCode)), up = method == "p2d.keys" && runtime.hasHandler("keyUp")
@@ -32,7 +38,11 @@ extension LoomView {
     }
     package func scenePointer(_ phase: UInt32, _ point: CGPoint) -> [Value]? { rustPage?.scenePointer(phase, point) }
     package var pageSceneTime: Double { rustPage?.sceneTime ?? 0 }
-    var canPresentSceneEffects: Bool { effectBudget == nil || !runtime.document.uses(.particles, .physics, .game, .scene3d) && !runtime.document.nodes.contains { $0.kind == .particles } }
+    @discardableResult package func updatePhysicsBudget(frame: Bool = false) -> Bool {
+        let focused = (!frame && window == nil) || (plugins.first { $0 is LoomPage2D } as? LoomPage2D)?.gameFocused == true
+        return runtime.setPhysicsBudget(effectBudget, focused: focused, visible: !isHiddenOrHasHiddenAncestor && (window == nil || loomIsVisible))
+    }
+    var canPresentSceneEffects: Bool { effectBudget == nil || !runtime.document.uses(.particles, .scene3d) && !runtime.document.nodes.contains { $0.kind == .particles } }
     package var presentsPageScenes: Bool { LoomRustPage.isOn && rustPage?.hasFailed != true && canPresentSceneEffects }
     public var contentLayer: LoomPluginLayer { content }
 
