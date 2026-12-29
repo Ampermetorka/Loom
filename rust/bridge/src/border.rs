@@ -9451,6 +9451,11 @@ control_calls! {
             fill(words, count, values, length, |input, out| glass::uniforms::pack(kind, input, out))
         }
     };
+    fn loom_glass_recipe(input:*const f64,count:usize,values:*mut f64,length:usize) -> u32 = FAILED, {
+        if length > glass::recipe::SCENE { REFUSED }
+        else { fill(input, count, values, length, glass::recipe::write) }
+    };
+    fn loom_glass_edge_highlight(scale:f64) -> f64 = 0., loom_glass::Recipe::edge_highlight(scale);
     fn loom_glass_composite(input:*const f64,count:usize,rows:*mut f64,length:usize) -> u32 = FAILED, {
         if !matches!(count, 3 | 7) || length != 24 {
             REFUSED

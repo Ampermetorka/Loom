@@ -15,6 +15,8 @@ typedef struct { double lighten, darken, normal; } LoomGlassFill;
 
 uint32_t loom_glass_uniforms(uint32_t kind, const uint64_t *_Nonnull words, size_t count,
                              float *_Nonnull values, size_t length);
+uint32_t loom_glass_recipe(const double *_Nonnull input, size_t count, double *_Nonnull values, size_t length);
+double loom_glass_edge_highlight(double scale);
 uint32_t loom_glass_composite(const double *_Nonnull input, size_t count, double *_Nonnull rows, size_t length);
 LoomGlassFill loom_glass_blur_fill(double lighten, double darken, double normal);
 double loom_glass_shadow_vibrancy(double opacity, double contribution);
