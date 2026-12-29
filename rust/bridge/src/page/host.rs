@@ -1186,6 +1186,76 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn scrolling_a_hosted_page_and_checking_its_pointer_makes_no_host_calls() {
+        use crate::page::{PageHandle, motion_tests, open_hosted, pointer::takes_pointer, with_painted_page};
+        use loom_runtime::controls::{Point, actions::Tap, batch::{Input, TimedInput}, wheel::Phase};
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        extern "C" fn count(host: u64, kind: u32, request: u64, length: usize) {
+            CALLS.fetch_add(1, Ordering::Relaxed);
+            native(host, kind, request, length);
+        }
+        let source = r#"ScrollView {
+            List(spacing: 0) { for i in range(10000) key i {
+                Rect().fillWidth().frame(height: 50).fill(.blue).cursor("pointer").tooltip(str(i)).onTap { emit("row", i) }
+            } }
+        }.fillWidth().fillHeight().id("feed")"#;
+        let doc = motion_tests::test_document(source);
+        let opened = open_hosted(Some(&doc), 2, Some(&opening()), Asker::new(1, count));
+        assert_eq!(opened.state, crate::DONE);
+        let id = opened.id;
+        let handle = crate::find::<PageHandle>(id).unwrap();
+        let stage = motion_tests::test_document(r#"
+            ZStack(alignment: .topLeading) {
+                Media("chat").frame(width: 320, height: 480).id("slot")
+                Rect().frame(width: 320, height: 20).onTap { emit("header") }
+            }.fillWidth().fillHeight()
+        "#);
+        let parent = open_hosted(Some(&stage), 2, Some(&opening()), Asker::new(1, count));
+        assert_eq!(parent.state, crate::DONE);
+        let root = crate::find::<PageHandle>(parent.id).unwrap();
+        let point = Point { x: 40., y: 25. };
+        let slot = {
+            let mut guard = root.lock().unwrap();
+            let page = &mut guard.as_mut().unwrap().page;
+            let index = page.named_instance("slot").unwrap();
+            page.session().instances()[index as usize].identity
+        };
+        assert!(with_painted_page(parent.id, |s| s.display.drawing().is_some()).unwrap());
+        for i in 1..=24 {
+            CALLS.store(0, Ordering::Relaxed);
+            {
+                let mut guard = root.lock().unwrap();
+                let page = &mut guard.as_mut().unwrap().page;
+                let hover = crate::page::pointer::targets(page, point, None, &[]).unwrap();
+                let [child] = hover.children.as_slice() else { panic!() };
+                assert_eq!(child.id, slot);
+                assert!(child.wheel && !child.busy);
+                let header = crate::page::pointer::targets(page, Point { y: 10., ..point }, None, &[]).unwrap();
+                assert!(header.children.is_empty());
+            }
+            {
+                let mut guard = handle.lock().unwrap();
+                let live = guard.as_mut().unwrap();
+                let time = f64::from(i) / 60.;
+                live.surface.now = time;
+                let event = Input::Wheel {
+                    point, dx: 0., dy: -50., phase: Phase::None, momentum: Phase::None, precise: true, modifiers: 0, inverted: false,
+                };
+                live.page.step_inputs(&[], &[TimedInput { time, event }], live.surface, &mut live.metrics, |_, _, _| Tap::default()).unwrap();
+                assert_eq!(live.page.pointer_look(point).unwrap().1, i.to_string());
+                assert!(live.page.cursor_kind_at(point, true).unwrap().is_some());
+            }
+            assert_eq!(takes_pointer(id, point.x, point.y, 0), Some(true));
+            assert_eq!(takes_pointer(id, point.x, point.y, 2), Some(false));
+            assert!(with_painted_page(id, |s| s.display.drawing().is_some()).unwrap());
+            assert!(with_painted_page(parent.id, |s| s.display.drawing().is_some()).unwrap());
+            assert_eq!(CALLS.load(Ordering::Relaxed), 0, "frame {i}");
+        }
+        assert!(crate::free(parent.id));
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn segment_wheel_keeps_the_hit_identity_and_moves_accessibility_slots() {
         use super::super::{motion_tests, segment_target, turn_segments};
         let doc = motion_tests::test_document(r#"Segments(titles: ["A", "B", "C", "D", "E", "F", "G"], selected: 0, fit: true).frame(width: 112, height: 40)"#);

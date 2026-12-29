@@ -35,6 +35,7 @@ mod list_moves;
 mod measurements;
 mod media_slots;
 mod queries;
+mod pointer;
 mod row_ways;
 mod offscreen;
 mod scene_keys;
@@ -2032,12 +2033,6 @@ pub(crate) fn multiple_fields(id: u64) -> Option<bool> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
     Some(guard.as_mut()?.page.editor_stop(None, true).ok()?.1)
-}
-
-pub(crate) fn bar_at(id: u64, x: f64, y: f64) -> Option<u64> {
-    let handle = find::<PageHandle>(id)?;
-    let mut guard = handle.try_lock().ok()?;
-    guard.as_mut()?.page.bar_at(loom_runtime::controls::Point { x, y }).ok().flatten().map(|id| id.0)
 }
 
 pub(crate) fn paging_blocked(id: u64, x: f64, y: f64, slide: Slide) -> Option<bool> {

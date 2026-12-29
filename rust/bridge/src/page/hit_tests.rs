@@ -455,3 +455,110 @@ fn a_round_element_is_as_wide_as_its_shorter_side() {
     assert_eq!(page.hit(20., 0.), "round 20,0");
     assert_eq!(page.hit(5., 10.), "");
 }
+
+#[test]
+fn hosted_pointer_uses_the_drawn_plane_and_skips_disabled_drags() {
+    use super::{motion_tests::test_page, pointer::takes_pointer};
+    let page = test_page(r#"
+        VStack(spacing: 0) {
+            Rect().fillWidth().frame(height: 50).onTap { emit("under") }.belowNatives()
+            ZStack { Rect().fillWidth().frame(height: 50).onDrag { emit("drag") } }.aboveNatives()
+            Rect().fillWidth().frame(height: 50).onDrag { emit("disabled") }.disabled(true).aboveNatives()
+            Rect().fillWidth().frame(height: 50).onTap { emit("tap") }.aboveNatives()
+            Spacer()
+        }.fillWidth().fillHeight()
+    "#);
+    let hits = |y| [0, 1, 2, 3].map(|part| takes_pointer(page, 25., y, part).unwrap());
+    assert_eq!(hits(25.), [true, false, false, false]);
+    assert_eq!(hits(75.), [false, true, true, false]);
+    assert_eq!(hits(125.), [false; 4]);
+    assert_eq!(hits(175.), [true, true, true, false]);
+    assert_eq!(hits(225.), [false; 4]);
+    assert!(crate::free(page));
+    assert_eq!(takes_pointer(page, 25., 25., 0), None);
+}
+
+#[test]
+fn hosted_pointer_follows_scroll_without_materializing_more_rows() {
+    use super::{Output, motion_tests, request_scroll, step, pointer::takes_pointer, with_page_snapshot};
+    use loom_runtime::layout::request::{Aim, ScrollRequest};
+    let page = motion_tests::test_page(r#"ScrollView {
+        List(spacing: 0) { for i in range(10000) key i {
+            Rect().fillWidth().frame(height: 50).onDrag { emit("drag", i) }.disabled(i % 2 == 0)
+        } }
+    }.fillWidth().fillHeight().id("feed")"#);
+    let read = || with_page_snapshot(page, |snapshot| {
+        let session = snapshot.session;
+        (snapshot.revision, session.instances().len(), session.evaluations(), session.row_updates())
+    }).unwrap();
+    for row in [0, 1, 400, 8001] {
+        request_scroll(page, ScrollRequest { id: "feed".into(), aim: Aim::Offset(50. * row as f64), animated: false }, None, true).unwrap();
+        assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
+        let before = read();
+        assert!(before.1 < 500);
+        assert_eq!(takes_pointer(page, 40., 10., 1), Some(row % 2 != 0));
+        assert_eq!(takes_pointer(page, 40., 60., 1), Some(row % 2 == 0));
+        assert_eq!(read(), before);
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
+fn child_targets_stop_under_controls_and_carry_the_wheel_owner() {
+    let mut shown = Shown::open(r#"
+        ZStack(alignment: .topLeading) {
+            Media("back").fillWidth().fillHeight().id("back")
+            ScrollView { VStack(spacing: 0) {
+                Media("front").fillWidth().frame(height: 100).id("front")
+                Rect().fillWidth().frame(height: 600)
+            } }.fillWidth().fillHeight()
+            Rect().frame(width: 30, height: 30).onTap { emit("tap") }
+        }.fillWidth().fillHeight()
+    "#, 200., 200.);
+    let id = |name| shown.page.session().instances()[shown.named(name) as usize].identity;
+    let front = id("front");
+    let back = id("back");
+    assert!(super::pointer::targets(&mut shown.page, at(10., 10.), None, &[]).unwrap().children.is_empty());
+    let hits = super::pointer::targets(&mut shown.page, at(80., 75.), None, &[]).unwrap().children;
+    assert_eq!(hits.len(), 2);
+    assert_eq!((hits[0].id, hits[0].wheel), (front, true));
+    assert_eq!((hits[1].id, hits[1].wheel), (back, false));
+    assert_eq!(super::pointer::targets(&mut shown.page, at(80., 175.), None, &[]).unwrap().children[0].id, back);
+}
+
+#[test]
+fn child_targets_recheck_a_blocking_scroll_handler_and_busy_ancestors() {
+    let mut shown = Shown::open(r#"
+        ZStack(alignment: .topLeading) {
+            ZStack { Media("back").fillWidth().fillHeight() }.busy(true)
+            Rect().fillWidth().fillHeight().onScroll { emit("wheel") }.id("handler")
+        }.fillWidth().fillHeight()
+    "#, 200., 200.);
+    let handler = shown.page.session().instances()[shown.named("handler") as usize].identity;
+    for owner in [None, Some(handler)] {
+        let hits = super::pointer::targets(&mut shown.page, at(10., 10.), owner, &[]).unwrap().children;
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].busy);
+        assert_eq!(hits[0].wheel, owner.is_none());
+    }
+}
+
+#[test]
+fn an_opening_in_a_hosted_drag_layer_passes_the_press_to_the_child() {
+    let mut shown = Shown::open(r#"
+        ZStack {
+            Media("kid").fillWidth().fillHeight().id("kid")
+            ZStack {
+                Media("gifts").fillWidth().fillHeight().id("gifts").onPress { emit("press") }.onDrag { emit("drag") }
+            }.fillWidth().fillHeight().aboveNatives().hitThrough()
+        }.fillWidth().fillHeight()
+    "#, 200., 200.);
+    let id = |name| shown.page.session().instances()[shown.named(name) as usize].identity;
+    let gifts = id("gifts");
+    let kid = id("kid");
+    let front = super::pointer::targets(&mut shown.page, at(20., 50.), None, &[]).unwrap();
+    assert_ne!(front.planes & 4, 0);
+    let through = super::pointer::targets(&mut shown.page, at(80., 50.), None, &[gifts]).unwrap();
+    assert_eq!(through.planes & 4, 0);
+    assert_eq!(through.children[0].id, kid);
+}

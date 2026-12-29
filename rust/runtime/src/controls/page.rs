@@ -38,6 +38,25 @@ pub enum GlassPress {
 }
 
 impl Scene<'_> {
+    pub(crate) fn visit_host_targets(
+        &self,
+        point: Point,
+        missed: &[crate::identity::InstanceId],
+        mut visit: impl FnMut(super::hit::Hit, &Target),
+    ) -> Option<crate::identity::InstanceId> {
+        let mut bar = super::scroll_bar::BarHits::default();
+        let mut cover = super::hit::NativeCover::new(true);
+        super::hit::HitWalk::default().first(&self.tree, self.root, point, |hit| {
+            if missed.contains(&self.targets[hit.instance as usize].identity) { return false }
+            bar.take(self.targets, hit);
+            if !cover.hides(self.tree.nodes, self.targets, hit.instance, |_| true) {
+                visit(hit, &self.targets[hit.instance as usize]);
+            }
+            false
+        });
+        self.bar(&bar).map(|(instance, ..)| self.targets[instance as usize].identity)
+    }
+
     pub(super) fn declines_focus_at(&self, walk: &mut super::hit::HitWalk, point: Point) -> bool {
         let hit = walk.first(&self.tree, self.root, point, |hit| {
             !skips_hit(self.tree.nodes, hit.instance)

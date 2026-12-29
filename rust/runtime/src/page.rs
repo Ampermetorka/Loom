@@ -2866,12 +2866,21 @@ impl<'doc> Page<'doc> {
         })
     }
 
-    /// True when a swipe or wheel that starts at `point` must not page a `Pager`:
-    /// the topmost drawn view there is flagged `blocksPaging`, or is inside one.
-    pub fn bar_at(&mut self, point: Point) -> Result<Option<crate::identity::InstanceId>> {
-        self.after_slide(None, |controls, scene, _| controls.bar_at(scene, point))
+    pub fn visit_host_targets(
+        &mut self,
+        point: Point,
+        missed: &[InstanceId],
+        mut visit: impl FnMut(&Session<'_>, &PageLayout, crate::controls::hit::Hit, &crate::controls::batch::Target, bool),
+    ) -> Result<Option<InstanceId>> {
+        self.sync_controls()?;
+        let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
+        view.with_hit_poses(&self.layout, &[], |scene| {
+            scene.visit_host_targets(point, missed, |hit, target| visit(&self.session, &self.layout, hit, target, target.takes_press()))
+        }).ok_or(Error::PageFault)
     }
 
+    /// True when a swipe or wheel that starts at `point` must not page a `Pager`:
+    /// the topmost drawn view there is flagged `blocksPaging`, or is inside one.
     pub fn paging_blocked(&mut self, point: Point, slide: Option<Scroll>) -> Result<bool> {
         if !self.session.document().facts().has_blocks_paging {
             return Ok(false);

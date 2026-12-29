@@ -86,7 +86,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         for owner in page.handles(texts.values.flatMap { $0 }) { emojiOwners[owner.id] = owner.element }
     }
 
-    private func place(_ page: DisplayPage, _ size: CGSize, scale: Double, time: Double, on canvas: Canvas, part: UInt32 = 0) -> Bool {
+    private func place(_ page: DisplayPage, _ size: CGSize, scale: Double, time: Double, on canvas: Canvas) -> Bool {
         let previous = Screen.placingRustPage
         Screen.placingRustPage = self
         defer { Screen.placingRustPage = previous }
@@ -103,40 +103,28 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
         }
         if scenes != nil { loom_host_scene_parts(!GlassHost.capturing && !clock.usesRecordedTime) }
-        if hostedPage != nil { loom_host_page_part(part, (painter.holdsContent ? 2 : 0) | (painter.scrollPlanes.contains(.view) ? 4 : 0) | ((1 << UInt32(raisedScrolls.count)) - 1) << 3) }
+        if hostedPage != nil { loom_host_page_part(0, (painter.holdsContent ? 2 : 0) | (painter.scrollPlanes.contains(.view) ? 4 : 0) | ((1 << UInt32(raisedScrolls.count)) - 1) << 3) }
         guard page.children.allSatisfy({ loom_host_page_child($0, $1, $2, $3) }) else { return decline("invalid hosted page") }
         for (name, layer) in raised where layer.presented != nil && layer.screen.permitsPresentation {
             guard let part = layer.presented, let source = layer.screen.hostedPage, let handle = source.handle, let root = source.handles([part.element]).first else { continue }
             let frame = part.element.layoutFrameInRoot
             loom_host_page_presented_scene(name, handle, UInt64(truncatingIfNeeded: root.id), part.origin.x, part.origin.y, frame.minX, frame.minY, part.isForeground)
         }
-        if part == 0 {
-            visitPages { child in
-                guard let handle = child === self ? page.handle : child.hostedPage?.handle else { return }
-                child.hostingView?.media(on: handle) { id, slot in
-                    if PictureSlot.generation(slot) != nil { loom_host_page_child_ready(child === self ? 0 : handle, id) }
-                }
+        visitPages { child in
+            guard let handle = child === self ? page.handle : child.hostedPage?.handle else { return }
+            child.hostingView?.media(on: handle) { id, slot in
+                if PictureSlot.generation(slot) != nil { loom_host_page_child_ready(child === self ? 0 : handle, id) }
             }
         }
         guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return decline("too many rounded corners") }
         guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
-                                    Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground && part == 0 ? background.packed : 0) else { return decline("display or native resource unavailable", reported: true) }
-        pageGuarded = loom_host_page_guarded() || (part != 0 && pageGuarded)
-        for (id, step) in painter.movingPictures where part == 0 && painter.refused(step, picture: id) != nil { _ = step(-1) }
+                                    Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground ? background.packed : 0) else { return decline("display or native resource unavailable", reported: true) }
+        pageGuarded = loom_host_page_guarded()
+        for (id, step) in painter.movingPictures where painter.refused(step, picture: id) != nil { _ = step(-1) }
         return true
     }
 
     private var raisedScrolls: ArraySlice<ObjectIdentifier> { hostedPage?.raisedScrolls.prefix(28) ?? [] }
-
-    private func pagePart(_ plane: RaisedPlane?) -> UInt32? {
-        guard let plane, plane != .view else { return plane == nil ? 1 : 2 }
-        return raisedScrolls.firstIndex { $0 == plane.host }.map { UInt32($0 + 3) }
-    }
-
-    private func drawRustPart(_ plane: RaisedPlane?, scale: Double, on canvas: Canvas) {
-        guard let part = pagePart(plane), let handle = hostedPage?.handle, let time = rustPageTime?.shown else { return }
-        _ = place((handle, []), size, scale: scale, time: time, on: canvas, part: part)
-    }
 
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
         defer { if parent == nil { RenderWindows.current.shield(!drawsRustPage || showsGuarded) } }
@@ -246,7 +234,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 children.append(("\u{1f}\(handle):\(name)", result.handle, child.paintsBackground ? child.background.packed : 0, false))
                 for (slot, owner) in lifted where parent == nil && owner === child { children.append(("\u{1e}\(result.handle):1:\(slot)", 0, 0, false)) }
                 for (slot, layer) in raised where layer.screen === child && layer.presented == nil && parent == nil {
-                    guard let part = child.pagePart(layer.plane), part != 2 || child.document.uses(.aboveNatives) else { continue }
+                    guard let part = child.pagePart(layer.plane) else { continue }
                     children.append(("\u{1e}\(result.handle):\(part):\(slot)", 0, 0, false))
                 }
             }
@@ -288,7 +276,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard drawsRustPage, !swipePress else { return false }
         var routed = events
         if events.first?.first == .int(0) {
-            let missed = hostingView?.missedLayers(at: p) ?? []
+            let missed = missedLayers(p)
             let top = hostingView?.requiresTopmostPressTarget.flatMap { check in hostedPage?.target([.string("tap"), .double(p.x), .double(p.y)]).map(check) } == true
             if keepsFocus || !missed.isEmpty || top { routed[0].append(.list([.bool(keepsFocus), .list(missed), .bool(top)])) }
         }
@@ -490,11 +478,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func rustSide(of toggle: Element, turnedTo side: Bool? = nil) -> Bool? { nil }
     var rustMovesList: Bool { false }
     var drawsRustPage: Bool { false }
+    private var raisedScrolls: ArraySlice<ObjectIdentifier> { [] }
     var isRustTyping: Bool { false }
     var rustFieldElement: Element? { nil }
     var activeEditor: RenderedField? { nil }
     var hasMarkedInput: Bool { painter.field?.edit.marked != nil }
-    private func drawRustPart(_ plane: RaisedPlane?, scale: Double, on canvas: Canvas) {}
     public var focused: Element? { hostFocusTarget }
     var asksRust: Bool { false }
     func leaveRust() {}
@@ -1017,12 +1005,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #if !LOOM_NO_SWIFT_ENGINE
         painter.embed = embedded == nil && inLayers.isEmpty ? nil : { [weak self, weak rootScreen] name, element, canvas, rect, radii, visible in
             guard let self else { return false }
-            let raise = self.raised[name]
-            if raise?.presented == nil, let child = raise?.screen ?? self.lifted[name], child.drawsRustPage {
-                self.withChildCanvas(in: rect, radii, on: canvas, inLayer: false) { child.drawRustPart(raise?.plane, scale: scale, on: $0) }
-                return true
-            }
-            if let layer = raise {
+            if let layer = self.raised[name] {
                 if layer.presented != nil, let rootScreen { layer.screen.beginAhead(of: rootScreen, at: time) }
                 self.paint(layer, in: rect, radii, on: canvas, betweenFrames: false)
                 return true
@@ -1270,12 +1253,16 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return found
     }
 
+    private func hostTargets(_ p: CGPoint, handler: UInt64? = nil) -> (bar: UInt64, planes: UInt64, children: LoomRustReader)? {
+        if !drawing && !drawsRustPage { finishOpening() }
+        guard var hits = runtime.request([.string("hostTargets"), .double(p.x), .double(p.y), handler.map { .int(Int(truncatingIfNeeded: $0)) } ?? .null, .list(missedLayers(p))], observing: true),
+              let bar = hits.integer(8), let planes = hits.integer(4) else { return nil }
+        return (bar, planes, hits)
+    }
+
     func barHits(at p: CGPoint) -> Element? {
-        guard painter.bar.canShow, let page = runtime.handle?.id else { return nil }
-        if !drawing { finishOpening() }
-        let id = loom_bar_at(page, p.x, p.y)
-        guard id != .max, let element = runtime.projectedElement(instance: id), !isBusy(element) else { return nil }
-        return element
+        guard painter.bar.canShow, let id = hostTargets(p)?.bar, id != .max, hosting.map({ $0.parent.isBusy($0.element) }) != true else { return nil }
+        return runtime.projectedElement(instance: id)
     }
 
     private func hitTargets(_ p: CGPoint, _ match: (Element, CGPoint) -> Bool) -> (element: Element, local: CGPoint)? {
@@ -1510,13 +1497,23 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if awaitsFrame { loom_host_redraw() }
     }
 
-    public func child(_ p: CGPoint, stoppingAt blocks: (Element) -> Bool = { Screen.interactive($0) || Screen.draggable($0) }, under passed: [Screen] = []) -> Screen? {
-        guard !nested.isEmpty, barHits(at: p) == nil, let found = hit(p, { blocks($0) || self.screen(in: $0, takes: p, under: passed) }), let inside = screen(of: found.element) else { return nil }
-        let letsThrough = nested[Painter.source(found.element)] === inside && inside.passesThroughNonInteractive && !screen(in: found.element, takes: p, under: passed)
-        return letsThrough ? nil : inside
-    }
+    public func child(_ p: CGPoint) -> Screen? { childTarget(p)?.screen }
 
-    private func screen(of e: Element) -> Screen? { nested[Painter.source(e)] ?? raised[Painter.source(e)]?.screen ?? lifted[Painter.source(e)] }
+    private func childTarget(_ p: CGPoint, handler: UInt64? = nil, under passed: [Screen] = []) -> (screen: Screen, wheel: Bool)? {
+        guard !nested.isEmpty, hosting.map({ $0.parent.isBusy($0.element) }) != true,
+              let targets = hostTargets(p, handler: handler), !painter.bar.canShow || targets.bar == .max else { return nil }
+        var hits = targets.children
+        while let id = hits.integer(8), let flags = hits.byte() {
+            guard let e = runtime.projectedElement(instance: id) else { continue }
+            let takes = screen(in: e, takes: p, under: passed)
+            if !takes, flags & 2 == 0 { continue }
+            let source = Painter.source(e)
+            guard flags & 4 == 0, let child = nested[source] ?? raised[source]?.screen ?? lifted[source],
+                  takes || !child.passesThroughNonInteractive || nested[source] !== child else { return nil }
+            return (child, flags & 1 != 0)
+        }
+        return nil
+    }
 
     public func isBackground(at p: CGPoint) -> Bool {
         if let child = child(p) { return child.isBackground(at: child.local(p)) }
@@ -1524,13 +1521,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             && hit(p) { Self.interactive($0) || Self.draggable($0) || $0.scrollsContent || Field.takes($0) } == nil
     }
 
-    private func takesRaised(_ p: CGPoint, in plane: RaisedPlane) -> Bool {
-        if case let .scroll(scroll) = plane { return hostTakesRaised(p, over: scroll) }
-        return hit(p) { e in (Self.interactive(e) || Self.draggable(e)) && sequence(first: e, next: \.parent).contains { painter.plane(of: $0) == plane } } != nil
+    private func pagePart(_ plane: RaisedPlane?) -> UInt32? {
+        guard let plane else { return 1 }
+        if plane == .view { return document.uses(.aboveNatives) ? 2 : nil }
+        return raisedScrolls.firstIndex { $0 == plane.host }.map { UInt32($0 + 3) }
     }
 
-    private func takesOverSunk(_ p: CGPoint) -> Bool {
-        hit(p) { e in (Self.interactive(e) || Self.draggable(e)) && !sequence(first: e, next: \.parent).contains { $0.style.belowNatives } } != nil
+    private func takesPointer(_ p: CGPoint, part: UInt32) -> Bool {
+        hosting.map { $0.parent.isBusy($0.element) } != true && (hostTargets(p)?.planes ?? 0) & (1 << part) != 0
     }
 
     private func screen(in e: Element, takes p: CGPoint, under passed: [Screen] = []) -> Bool {
@@ -1539,9 +1537,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard let child = layer?.screen ?? lifted[source] ?? nested[source], !passed.contains(where: { $0 === child }) else { return false }
         if let presented = layer?.presented { return presented.isForeground && presented.takes(p) }
         let local = child.local(p), takes: Bool
-        if let layer { takes = child.takesRaised(local, in: layer.plane) }
-        else if lifted[source] != nil { takes = child.takesOverSunk(local) }
-        else { takes = !child.ignoresPointer && (!child.passesThroughNonInteractive || child.hit(local, Self.interactive) != nil || child.child(local) != nil) }
+        if case let .scroll(scroll)? = layer?.plane { takes = child.hostTakesRaised(local, over: scroll) }
+        else if layer != nil || lifted[source] != nil { takes = child.pagePart(layer?.plane).map { child.takesPointer(local, part: $0) } == true }
+        else { takes = !child.ignoresPointer && (!child.passesThroughNonInteractive || child.takesPointer(local, part: 0) || child.child(local) != nil) }
         return takes && (child.isReached?(local) != false || passed.last.map(holders)?.contains { $0 === child } == true)
     }
 
@@ -2671,24 +2669,21 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             guard let id = route?.integer(8), id != .max else { return nil }
             return runtime.projectedElement(instance: id)
         }
-        let container = target(), handler = target(), swallower = target()
+        let container = target(), handlerID = route?.integer(8), handler = handlerID.flatMap { $0 == .max ? nil : runtime.projectedElement(instance: $0) }, swallower = target()
         let tokens = route?.byte() == 1
-        var above: Element?
-        let under = child(p) { e in
-            if above == nil, e.scrollsContent || e === handler { above = e }
-            return Self.interactive(e) || Self.draggable(e)
-        }
-        let taker = above.map { screen(of: $0) } ?? under, changes = [runtime.changeCount, under?.runtime.changeCount]
+        let first = childTarget(p, handler: handlerID), under = first?.screen
+        let changes = (runtime.changeCount, under?.runtime.changeCount)
         let pointerChanged = hoveredChild !== under || (under == nil ? pointer != p : childPointer != p)
         latchWheel(over: under, at: p)
         if let child = under {
             enterChild(child, at: p)
             if pressedChild == nil { hoverAround(p) }
         }
-        let isSettled = !pointerChanged && changes == [runtime.changeCount, under?.runtime.changeCount]
+        let isSettled = !pointerChanged && changes == (runtime.changeCount, under?.runtime.changeCount)
         let isPassed = wheelPath.owner == nil && passWheel(HostWheel(dx: dx, dy: dy, precise: precise), at: p) { passed in
-            (passed.isEmpty && isSettled ? taker : child(p, stoppingAt: { Self.interactive($0) || Self.draggable($0) || $0.scrollsContent || $0 === handler }, under: passed))
-                .flatMap { child in swallower == nil || child.hostElement.map { painter.below(swallower, $0) } == true ? child : nil }
+            let next = passed.isEmpty && isSettled ? first : childTarget(p, handler: handlerID, under: passed)
+            guard let next, next.wheel else { return nil }
+            return swallower == nil || next.screen.hostElement.map { painter.below(swallower, $0) } == true ? next.screen : nil
         }
         if isPassed { return true }
         if !tokens, swallower != nil {

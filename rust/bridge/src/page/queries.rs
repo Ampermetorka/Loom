@@ -1931,6 +1931,20 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
+        [Input::Text("hostTargets"), x, y, handler, Input::List(missed)] => {
+            let handler = match handler {
+                Input::Null => None,
+                Input::Int(id) => Some(loom_runtime::identity::InstanceId(id as u64)),
+                _ => return None,
+            };
+            let targets = super::pointer::targets(page, Point { x: number(x)?, y: number(y)? }, handler, &super::interaction::missed_layers(missed)?)?;
+            w.u64(targets.bar.map_or(u64::MAX, |id| id.0))?;
+            w.u32(targets.planes)?;
+            for child in targets.children {
+                w.u64(child.id.0)?;
+                w.byte(u8::from(child.wheel) | u8::from(child.blocks) << 1 | u8::from(child.busy) << 2)?;
+            }
+        }
         [Input::Text(kind @ ("hitIDs" | "hitRows" | "hitTargets")), x, y, ref rest @ ..] => {
             let transforms = hit_poses(page, rest)?;
             let hits = page.transformed_hits_at(Point { x: number(x)?, y: number(y)? }, &transforms).ok()?;

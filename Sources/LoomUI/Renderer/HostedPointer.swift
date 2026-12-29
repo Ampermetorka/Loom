@@ -6,9 +6,9 @@ import LoomUI
 #endif
 
 extension Screen {
-    var pointerCursorKind: UInt32 { shownCursors.first ?? 0 }
+    var pointerCursorKind: UInt32 { frontCursor ?? 0 }
 
-    private var shownCursors: [UInt32] { underPointer.flatMap(\.shownCursors) + [shownCursor ?? nil].compactMap { $0 } }
+    private var frontCursor: UInt32? { hoveredChild?.frontCursor ?? hoveredHolders.lazy.compactMap(\.frontCursor).first ?? shownCursor ?? nil }
 
     var tooltip: (text: String, at: CGPoint, palette: Palette)? {
         if let drag = painter.textDrag, drag.isActive { return (drag.label, placement.apply(drag.pointer), painter.palette) }
@@ -59,6 +59,7 @@ extension Screen {
 
     func lookAgain(at p: CGPoint?) {
         stirred = false
+        if let p, usesWheelFrames, nested.isEmpty, hoveredChild == nil { return followCursor(p, scrolling: true) }
         let child = p.flatMap { self.child($0) }, holders = child.map(self.holders) ?? []
         if child !== hoveredChild || !holders.elementsEqual(hoveredHolders, by: ===) {
             let previous = underPointer
