@@ -2571,6 +2571,43 @@ fn flight_waits_for_the_new_row_to_clear_the_composer() {
 }
 
 #[test]
+fn protected_flights_never_export_a_group_or_receive_a_ghost() {
+    use loom_runtime::session::Input;
+    let fixture = PointerPage::open(r#"
+        state closed = false
+        state deliveries = 0
+        VStack {
+            ZStack {
+                Image("late").frame(width: 40, height: 30).flightSource("picture")
+            }.preventsCapture(closed).flightTarget("send", standIn: true).onFlight { deliveries += 1 }
+            Rect().frame(width: 40, height: 30).flightSource("public")
+        }.flightSource("group")
+    "#);
+    let page = fixture.0;
+    let field = list(&[0, 40, 100, 30].map(int));
+    let visible = list(&[0, 0, 200, 200].map(int));
+    let request = [text("flight"), text("send"), num(1.), field.clone(), field, int(0), text("ghost"),
+                   list(&[]), visible, list(&[]), num(2.)];
+    for (closed, deliveries) in [(false, 1), (true, 1), (false, 2), (true, 2)] {
+        motion_tests::change(page, deliveries as f64, closed);
+        for name in ["picture", "group", "public"] {
+            let mut query = vec![Input::Text("flightSource"), Input::Text(name)];
+            for _ in 0..2 {
+                assert_eq!(super::queries::query(page, &query).is_some(), !closed || name == "public", "{name} closed={closed}");
+                query.push(Input::Text("mount"));
+            }
+        }
+        let id = crate::with_page_snapshot(page, |s| {
+            s.session.instances().iter().find(|item| item.kind == loom_runtime::layout::tree::Kind::Image as u8).unwrap().identity.0
+        }).unwrap();
+        assert_eq!(super::queries::query(page, &[Input::Text("flightRoute"), Input::Int(id as i64)]).is_some(), !closed);
+        let answer = ask(page, &request).unwrap();
+        if closed { assert_eq!(answer.last(), Some(&1)); }
+        assert_eq!(ask(page, &[text("read"), int(1)]).unwrap(), int(deliveries));
+    }
+}
+
+#[test]
 fn flight_reports_pending_excluded_and_expired_without_delivering() {
     let page = motion_tests::test_page(r#"
         state deliveries = 0
@@ -3127,6 +3164,20 @@ fn only_presented_public_subtrees_allow_capture() {
         assert_ne!(can("missing"), Some(vec![1]));
     }
     assert!(crate::free(id));
+}
+
+#[test]
+fn protected_text_cannot_become_a_public_controls_label() {
+    let page = PointerPage::open(r#"VStack {
+        Toggle(true) { Text("Private").preventsCapture() }
+        HStack { Text("Visible"); Text("Private").preventsCapture() }.onTap {}
+    }"#);
+    let area = loom_runtime::model::Frame { x: 0., y: 0., width: 800., height: 800. };
+    for allowed in [false, true, false] {
+        let rows = read(super::told(page.0, allowed, area)).unwrap();
+        assert!(rows.windows(7).any(|s| s == b"Visible"));
+        assert_eq!(rows.windows(7).any(|s| s == b"Private"), allowed);
+    }
 }
 
 #[test]

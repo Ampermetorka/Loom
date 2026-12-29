@@ -1247,10 +1247,10 @@ impl Presenter {
                 });
             }
             let &(_, mut parent, mut plane) = groups.last()?;
-            if scene.lifted == Some(i) {
+            if !protected.get() && scene.lifted == Some(i) {
                 plane = lift?;
                 parent = plane;
-            } else if Some(plane) != lift && (!self.routes.is_empty() || (plane == 0 && self.keys.planes)) {
+            } else if !protected.get() && Some(plane) != lift && (!self.routes.is_empty() || (plane == 0 && self.keys.planes)) {
                 let inside = std::mem::replace(&mut plane, planes.rule.of(s.session, cmd.instance, &mut path));
                 if plane >= ROOTS.len() && plane != inside {
                     parent = plane;
