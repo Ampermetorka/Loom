@@ -1,5 +1,5 @@
 #[cfg(test)]
-use super::{Options, Result, encoded_payload};
+use super::{Options, Result};
 #[cfg(test)]
 use loom_model_payload::Limits;
 
@@ -272,6 +272,7 @@ pub fn standard() -> Options {
 }
 
 #[cfg(test)]
+#[track_caller]
 pub fn payload(data: &[u8]) -> Result<Vec<u8>> {
-    encoded_payload(data, standard(), None)
+    super::checks::read(data, standard())
 }

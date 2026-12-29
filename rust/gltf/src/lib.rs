@@ -225,15 +225,25 @@ pub use model::{
 mod animation;
 #[cfg(test)]
 mod checks;
+#[cfg(test)]
+mod clip_tests;
+#[cfg(test)]
+mod geometry_tests;
 mod image;
 #[cfg(test)]
 mod import_tests;
 #[cfg(test)]
 mod instancing_tests;
 #[cfg(test)]
+mod material_tests;
+#[cfg(test)]
 mod meshopt_tests;
 #[cfg(test)]
 mod morph_tests;
+#[cfg(test)]
+mod picture_tests;
+#[cfg(test)]
+mod refusal_tests;
 mod skin;
 mod slerp;
 mod testing;

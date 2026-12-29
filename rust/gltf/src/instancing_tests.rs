@@ -1,9 +1,9 @@
 use super::checks::{
-    NORMALIZED, assert_limited, assert_malformed, floats, instanced, refusal, words,
+    NORMALIZED, assert_limited, assert_malformed, floats, indices, instanced, refusal, words,
 };
 use super::testing::{Accessor, Writer, payload, standard};
 use super::{Error, Options, encoded_payload};
-use loom_model_payload::{Limits, Mesh, Model, decode};
+use loom_model_payload::{Limits, Model, decode};
 
 const EXTENSION: &str = "EXT_mesh_gpu_instancing";
 const NOTHING_TO_COPY: &str = "requires a mesh and instance attributes";
@@ -31,10 +31,6 @@ fn set_instances(w: &mut Writer, attributes: &str) {
 
 fn positions(model: &Model<'_>) -> Vec<Vec<f32>> {
     model.meshes().iter().map(|m| floats(m.positions)).collect()
-}
-
-fn indices(mesh: &Mesh<'_>) -> Vec<u32> {
-    mesh.indices.integers().collect()
 }
 
 #[test]

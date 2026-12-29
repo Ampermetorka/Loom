@@ -1,7 +1,7 @@
-use super::checks::{NORMALIZED, assert_limited, assert_malformed, floats, instanced};
+use super::checks::{NORMALIZED, assert_limited, assert_malformed, floats, instanced, model};
 use super::encoded_payload;
 use super::testing::{Writer, payload, standard};
-use loom_model_payload::{Limits, Mesh, Model, decode};
+use loom_model_payload::{Mesh, Model};
 
 const RAISED: [f32; 9] = [0., 0., 2., 0., 0., 0., 0., 0., 0.];
 const SHIFTED: [f32; 9] = [0., 0., 0., 3., 0., 0., 0., 0., 0.];
@@ -60,10 +60,6 @@ fn animate(w: &mut Writer, times: &[f32], weights: &[f32], interpolation: &str, 
 fn blinking(mut w: Writer) -> Writer {
     animate(&mut w, &[0., 1.], &[0., 1.], "LINEAR", 0);
     w
-}
-
-fn model(bytes: &[u8]) -> Model<'_> {
-    decode(bytes, Limits::STANDARD).unwrap()
 }
 
 fn track(w: &Writer) -> (Vec<f32>, Vec<f32>) {

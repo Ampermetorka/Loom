@@ -15,6 +15,76 @@ fn cancellation_and_underflow() {
         assert_eq!(m.normals, [[0., 1., 0.]; 3])
     }
 }
+
+fn normals(positions: &[[f32; 3]], supplied: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
+    let (positions, supplied) = (positions.to_vec(), supplied.to_vec());
+    let mesh = Submesh::new(positions, supplied, indices.to_vec(), Trust::App);
+    mesh.unwrap().normals
+}
+
+#[test]
+fn winding_and_orientation_do_not_change_with_the_size_of_a_triangle() {
+    for edge in [1e-12, 1e-30, 1e8] {
+        let positions = [[0.; 3], [0., edge, 0.], [0., 0., edge]];
+        for (indices, x) in [([0, 1, 2], 1.), ([0, 2, 1], -1.)] {
+            assert_eq!(
+                normals(&positions, &[], &indices),
+                [[x, 0., 0.]; 3],
+                "{edge}"
+            );
+        }
+    }
+}
+
+#[test]
+fn tiny_faces_do_not_change_ordinary_faces_of_the_same_mesh() {
+    let e = 1e-30;
+    let ordinary = [[0.; 3], [1., 0., 0.], [0., 1., 0.]];
+    let tiny = [[0.; 3], [0., e, 0.], [0., 0., e]];
+    let found = normals(&[ordinary, tiny].concat(), &[], &[0, 1, 2, 3, 4, 5]);
+    assert_eq!(found, [[[0., 0., 1.]; 3], [[1., 0., 0.]; 3]].concat());
+}
+
+#[test]
+fn tiny_faces_that_nearly_cancel_keep_the_fallback() {
+    let e = 1e-12f32;
+    let positions = [[0.; 3], [0., e, 0.], [0., 0., e], [0., 0., e.next_up()]];
+    let found = normals(&positions, &[], &[0, 1, 2, 0, 3, 1]);
+    assert_eq!(
+        found,
+        [[0., 1., 0.], [0., 1., 0.], [1., 0., 0.], [-1., 0., 0.]]
+    );
+}
+
+#[test]
+fn shared_normals_are_weighted_by_area_and_unused_vertices_keep_the_fallback() {
+    let e = 0.0005;
+    let positions = [
+        [0.; 3],
+        [0., e, 0.],
+        [0., 0., e],
+        [2. * e, 0., 0.],
+        [3. * e, 0., 0.],
+    ];
+    let found = normals(&positions, &[], &[0, 1, 2, 0, 2, 3, 0, 0, 0]);
+    for [x, y, z] in [found[0], found[2]] {
+        assert!((x - 1. / 5f32.sqrt()).abs() <= 1e-6, "{found:?}");
+        assert!((y - 2. / 5f32.sqrt()).abs() <= 1e-6, "{found:?}");
+        assert_eq!(z, 0.);
+    }
+    assert_eq!((found[1], found[4]), ([1., 0., 0.], [0., 1., 0.]));
+    let flat = [[0.; 3], [e, 0., 0.], [2. * e, 0., 0.]];
+    assert_eq!(normals(&flat, &[], &[0, 1, 2]), [[0., 1., 0.]; 3]);
+}
+
+#[test]
+fn supplied_normals_are_kept() {
+    let e = 0.0005;
+    let positions = [[0.; 3], [0., e, 0.], [0., 0., e]];
+    let supplied = [[0., 0., -1.]; 3];
+    assert_eq!(normals(&positions, &supplied, &[0, 1, 2]), supplied);
+}
+
 #[test]
 fn damaged_and_over_budget() {
     assert!(Submesh::new(vec![[0.; 3]; 25001], vec![], vec![], Trust::Untrusted).is_err());

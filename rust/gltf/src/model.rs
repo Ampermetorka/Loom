@@ -911,7 +911,7 @@ fn encode(
                 return Err(size_error());
             }
             apart += image.pixels.len();
-            for n in [1, 1, 0] {
+            for n in [1, 1] {
                 word(&mut out, n)
             }
         } else {

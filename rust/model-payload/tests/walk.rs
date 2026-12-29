@@ -158,6 +158,21 @@ fn posed(skinned: bool, clip: bool, morphs: bool) -> Vec<u8> {
     bytes
 }
 
+fn lit() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    words(&mut bytes, &[0x334d4754, 3, 1, 1, 1, 0, 0, 0]);
+    floats(&mut bytes, &[1., 1., 1., 1., 0., 1.]);
+    words(&mut bytes, &[0, 0, 4 | 1 << 8 | 1 << 9]);
+    words(&mut bytes, &[1, 0.5f32.to_bits(), 0]);
+    floats(&mut bytes, &[1., 0.5, 0.]);
+    words(&mut bytes, &[0, 0, 0, 1f32.to_bits(), 0]);
+    words(&mut bytes, &[1, 1, u32::MAX]);
+    words(&mut bytes, &[3, 1, 0, 0]);
+    floats(&mut bytes, &[0., 0., 0., 1., 0., 0., 0., 1., 0.]);
+    words(&mut bytes, &[0, 1, 2]);
+    bytes
+}
+
 fn agrees_for_every_length_and_byte_change(payload: &[u8]) {
     for length in 0..=payload.len() {
         agrees(&payload[..length], Limits::UNTRUSTED);
@@ -196,6 +211,21 @@ fn a_walk_answers_as_the_whole_reader_on_skinned_animated_and_morph_payloads() {
         assert_eq!(model.morph_clips().len(), usize::from(morphs));
         agrees_for_every_length_and_byte_change(&payload);
     }
+}
+
+#[test]
+fn a_walk_answers_as_the_whole_reader_on_a_material_with_maps_and_glow() {
+    let payload = lit();
+    let model = decode(&payload, Limits::UNTRUSTED).unwrap();
+    let material = &model.materials()[0];
+    assert_eq!((material.normal, material.finish), (Some((0, 1.)), Some(0)));
+    let surface = material.surface;
+    assert_eq!((surface.coverage, surface.cutoff), (1, 0.5));
+    assert_eq!(
+        (surface.emission, surface.emission_texture),
+        ([1., 0.5, 0.], 0)
+    );
+    agrees_for_every_length_and_byte_change(&payload);
 }
 
 #[test]
