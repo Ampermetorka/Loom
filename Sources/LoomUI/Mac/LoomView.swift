@@ -2464,18 +2464,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func setHovered(_ e: Element?) {
         guard hovered !== e else { return }
         let old = hovered
-        hovered = e; renderer.hoverBackground = e
+        hovered = e
         if let old { applyStateBackground(old, pressed: pressed === old) }
         if let e { applyStateBackground(e, pressed: pressed === e) }
     }
 
     private func hoverTargets(at p: CGPoint?) -> LoomHoverTargets {
-        let stateful = renderer.statefulTargets
         var found = LoomHoverTargets(.init(in: runtime, color: Self.buttonFeedback && Self.buttonHoverFallback || pointerCensus.contains(.hoverColor),
-                                           content: stateful.count > 0, segments: !renderer.metalGlass.controls.isEmpty))
+                                           content: false, segments: !renderer.metalGlass.controls.isEmpty))
         guard let p, !found.isComplete else { return found }
         for (e, local) in hits(at: p) {
-            found.take(e, at: local, hasFeedback: { $0.defaultHoverFeedback }, changesContent: { stateful.contains($0) },
+            found.take(e, at: local, hasFeedback: { $0.defaultHoverFeedback }, changesContent: { _ in false },
                        hasGlass: { ($0.renderObject as? SegmentsLayer)?.native != nil })
             if found.isComplete { break }
         }
@@ -2625,9 +2624,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var selectionOnlyTextMenu: ((Element) -> Bool)?
     public var textSelectionColor: ((Element) -> CGColor?)?
     public var permitsTextSelection: (() -> Bool)? {
-        didSet { if loomRustControls ? selectionContext.reset : !textSelectionPermitted { clearTextSelection() } }
+        didSet { if selectionContext.reset { clearTextSelection() } }
     }
-    var textSelectionPermitted: Bool { loomRustControls ? selectionContext.enabled : permitsTextSelection?() != false }
+    var textSelectionPermitted: Bool { selectionContext.enabled }
     public var copyText: LoomTextCopier?
     public var copyAttributedText: LoomAttributedTextCopier?
     public var originalTextForCopy: ((Element) -> NSAttributedString?)?
@@ -3254,14 +3253,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func scrollWheel(with event: NSEvent, at p: CGPoint) {
         pendingReveal = nil
-        if runtime.hasSwallowsScroll {
-            if let page = rustPage, page.isLive {
-                if page.blocksWheel(p, paging: paging.gesture.isPaging) { return }
-            } else {
-                if runtime.hasDeferredRust, event.momentumPhase.isEmpty, event.phase.isEmpty || !event.phase.isDisjoint(with: [.mayBegin, .began]) { wakeSwiftLayout() }
-                if !paging.gesture.isPaging, topmostHit(at: p, hasGuard: { $0.style.swallowsScroll }) { return }
-            }
-        }
+        if runtime.hasSwallowsScroll, let page = rustPage, page.isLive, page.blocksWheel(p, paging: paging.gesture.isPaging) { return }
         if gestureScroll(event, at: p) { return }
         if handleRevealScrollWheel(event, at: p) {
             if event.phase == .mayBegin, shouldScroll?(event) ?? true { _ = layerScrollMotion.wheel(event, at: p, scrolling: nil) }
@@ -3278,9 +3270,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func segmentsLayer(at p: CGPoint) -> LoomSegmentsWheelTarget? {
-        if let page = rustPage, page.isLive { return page.segments(at: projectedPoint(fromView: p)) }
-        guard renderer.segmentsCount > 0, let (e, _) = hit(runtime.root, p, { $0.kind == .segments }) else { return nil }
-        return e.renderObject as? SegmentsLayer
+        guard let page = rustPage, page.isLive else { return nil }
+        return page.segments(at: projectedPoint(fromView: p))
     }
 
     private func segmentsScrollWheel(_ event: NSEvent, at p: CGPoint) -> Bool {
@@ -3306,8 +3297,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func swipeTarget(at p: CGPoint) -> Element? {
-        if let inputPage { return inputPage.target(of: .swipe, at: p) }
-        return hit(runtime.root, p, LoomViewSwipe.takes)?.0
+        inputPage?.target(of: .swipe, at: p)
     }
 
     func swipeScrollWheel(_ event: LoomInputEvent, at p: CGPoint) -> Bool {
@@ -3561,10 +3551,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func horizontalScroll(at p: CGPoint) -> Element? {
-        if let page = rustPage, page.isLive {
-            return pageKinds.contains(.hscroll) ? page.wheelHit(p, horizontal: true, bouncing: false) : nil
-        }
-        return hit(runtime.root, p, { $0.kind == .hscroll && !$0.style.pager && $0.contentSize.width > $0.frame.width })?.0
+        guard pageKinds.contains(.hscroll), let page = rustPage, page.isLive else { return nil }
+        return page.wheelHit(p, horizontal: true, bouncing: false)
     }
 
     public func scroll(_ e: Element, byX dx: CGFloat) {
