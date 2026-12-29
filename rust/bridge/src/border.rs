@@ -4249,6 +4249,37 @@ use loom_terrain_particles::rig_math::Mat4;
 
 numbers!(LoomJointTrack LoomJointKey LoomPoseBounds LoomPoseBox LoomPoseJoint LoomPoseSample Mat4 [u8; 4]);
 
+numbers!(LoomRigVector);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pose_normals(
+    positions: *const f32,
+    floats: usize,
+    indices: *const u32,
+    count: usize,
+    normals: *mut LoomRigVector,
+    vertices: usize,
+) -> u32 {
+    fill_from_two(
+        (positions, floats),
+        (indices, count),
+        (normals, vertices),
+        |p, i, out| {
+            let (points, rest) = p.as_chunks::<3>();
+            if !rest.is_empty() || points.len() != out.len() {
+                return false;
+            }
+            let Ok(values) = loom_render::scene_pictures::mesh_normals(points, i) else {
+                return false;
+            };
+            for (out, value) in out.iter_mut().zip(values) {
+                *out = value.into();
+            }
+            true
+        },
+    )
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_pose_demo(rig: bool) -> LoomBridgeAnswer {
     crate::bytes(|| Some(loom_render::scene_pictures::demo_model(rig)))

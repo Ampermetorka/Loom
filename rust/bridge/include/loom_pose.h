@@ -4,6 +4,8 @@
 #include "loom_terrain_particles.h"
 
 LoomBridgeAnswer loom_pose_demo(bool rig);
+uint32_t loom_pose_normals(const float *_Nonnull positions, size_t floats, const uint32_t *_Nonnull indices,
+                           size_t count, LoomRigVector *_Nonnull normals, size_t vertices);
 
 typedef struct {
     uint32_t joint, keys, channels;
