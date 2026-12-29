@@ -7,9 +7,11 @@ final class PageScopeTests: XCTestCase {
     func testHeadlessPageReadsTheUpdatedTreeAndCallsItsLibrary() throws {
         let libs = LoomLibraries([LoomLibrary(name: "api", summary: "", functions: [LoomFunction("save", ["value"], kind: .action, summary: "")])])
         var saved: [Value] = []
-        libs.implementAction("api.save") { args, _ in saved += args }
+        libs.implementAction("api.save") { args, call in XCTAssertTrue(call.origin === self); saved += args }
         let doc = try LoomCompiler.compile("import api\nstate n = 1\nText(str(n)).id(\"label\")\non add() { n += 1; api.save(n) }", libraries: libs, trust: .app)
-        let page = LoomTestPage(document: doc, initialState: ["n": 5], libraries: libs, trust: .app)
+        XCTAssertNil(LoomHeadlessPage.start(document: doc, libraries: libs, trust: .app, defaultAwaitTimeout: 0))
+        let page = try XCTUnwrap(LoomHeadlessPage.start(document: doc, initialState: ["n": 5], libraries: libs, trust: .app, defaultAwaitTimeout: 2))
+        page.origin = self
         XCTAssertEqual(page.element("label")?.style.text, "5")
         XCTAssertTrue(page.handle("add"))
         XCTAssertEqual(page.element("label")?.style.text, "6")

@@ -1061,10 +1061,7 @@ public final class LoomRuntime {
     public let hasAdjustables: Bool
     private var scrollTargetBranches = Set<Int32>()
     package private(set) var hierarchyGeneration = 0
-    var storedScrollTargetGeneration = 0
-    var storedRealizedTooltipCount = 0
-    package private(set) var scrollTargetGeneration: Int { get { storedScrollTargetGeneration } set { storedScrollTargetGeneration = newValue } }
-    package private(set) var realizedTooltipCount: Int { get { storedRealizedTooltipCount } set { storedRealizedTooltipCount = newValue } }
+    package private(set) var scrollTargetGeneration = 0, realizedTooltipCount = 0
     private var pointerCensusCounts = [Int](repeating: 0, count: 5)
     private var totalPointerCensus = 0
     package var pointerCensus: PointerCensus {
@@ -1110,9 +1107,8 @@ public final class LoomRuntime {
     }
     private var platformNodes: [Int32: Element]?
     package var usesPlatformNodes: Bool { platformNodes != nil }
-    private var storedRoot: Element?
     private var pageRefused = false
-    public private(set) var root: Element! { get { storedRoot } set { storedRoot = newValue } }
+    public private(set) var root: Element!
     public weak var delegate: LoomRuntimeDelegate?
     weak var documentScope: LoomDocumentScope?
     public var environment: LoomEnvironment? { didSet { hostEnvironment?.inner = environment } }
@@ -1169,10 +1165,7 @@ public final class LoomRuntime {
     var bindings: LoomLibraries.Bindings?
     private var sourcesStarted = false
 
-    deinit {
-        stopSources()
-        pageSession?.cancelPageCalls()
-    }
+    deinit { stopSources(); pageSession?.cancelPageCalls() }
 
     public var defaultAwaitTimeout = LoomRuntimeLimits.defaultAwaitTimeout {
         didSet { if pageSession?.setAwaitTimeout(defaultAwaitTimeout) == false { defaultAwaitTimeout = oldValue } }
@@ -1222,9 +1215,7 @@ public final class LoomRuntime {
 
     @_spi(LoomTools) public var developerAwaitClock: ((Double, @escaping () -> Void) -> (() -> Void)?)?
 
-    @_spi(LoomTools) public var developerAwaits: [(id: UInt64, exclusive: Bool, timed: Bool)] {
-        suspendedActions.map { ($0.id, $0.exclusive, $0.timed) }
-    }
+    @_spi(LoomTools) public var developerAwaits: [(id: UInt64, exclusive: Bool, timed: Bool)] { suspendedActions.map { ($0.id, $0.exclusive, $0.timed) } }
 
     private var suspendedActions: [(id: UInt64, exclusive: Bool, timed: Bool, target: String)] {
         guard pendingAwaitCount != 0, var reader = pageSession?.request([.string("awaits")]), let count = reader.count() else { return [] }
@@ -1251,10 +1242,7 @@ public final class LoomRuntime {
 
     public func adopt(libraries new: LoomLibraries?) {
         guard new !== libraries else { return }
-        guard let new = new, let current = libraries, !document.functions.isEmpty else {
-            libraries = new
-            return
-        }
+        guard let new, let current = libraries, !document.functions.isEmpty else { libraries = new; return }
         let hasAsync = document.hasAsyncActions
         let a = current.resolve(document, trust: trust), b = new.resolve(document, trust: trust)
         let same = a.pure.map { $0 != nil } == b.pure.map { $0 != nil } && a.actions.map { $0 != nil } == b.actions.map { $0 != nil } && a.sources.map { $0 != nil } == b.sources.map { $0 != nil } && (!hasAsync || (a.asyncActions.map { $0 != nil } == b.asyncActions.map { $0 != nil } && a.asyncAllowed == b.asyncAllowed))
@@ -1350,18 +1338,10 @@ public final class LoomRuntime {
         pageSession?.control("bindings", nil)
         if sourcesStarted { activateSources() }
     }
-    private var storedProfiler: LoomProfiler?, storedStats = Stats(), storedLiveElements = 0
-    public var profiler: LoomProfiler? { get { storedProfiler } set { storedProfiler = newValue } }
-    public private(set) var stats: Stats { get { storedStats } set { storedStats = newValue } }
-    public private(set) var liveElements: Int { get { storedLiveElements } set { storedLiveElements = newValue } }
-    var storedHoverHandlers = false, storedScrubHandlers = false, storedDropTargets = false, storedPressHandlers = false, storedPinchHandlers = false, storedScrollHandlers = false, storedLookHandlers = false
-    public private(set) var hoverHandlers: Bool { get { storedHoverHandlers } set { storedHoverHandlers = newValue } }
-    public private(set) var scrubHandlers: Bool { get { storedScrubHandlers } set { storedScrubHandlers = newValue } }
-    public package(set) var dropTargets: Bool { get { storedDropTargets } set { storedDropTargets = newValue } }
-    public private(set) var pressHandlers: Bool { get { storedPressHandlers } set { storedPressHandlers = newValue } }
-    public private(set) var pinchHandlers: Bool { get { storedPinchHandlers } set { storedPinchHandlers = newValue } }
-    public private(set) var scrollHandlers: Bool { get { storedScrollHandlers } set { storedScrollHandlers = newValue } }
-    public private(set) var lookHandlers: Bool { get { storedLookHandlers } set { storedLookHandlers = newValue } }
+    public var profiler: LoomProfiler?
+    public private(set) var stats = Stats(), liveElements = 0
+    public private(set) var hoverHandlers = false, scrubHandlers = false, pressHandlers = false, pinchHandlers = false, scrollHandlers = false, lookHandlers = false
+    public package(set) var dropTargets = false
 
     public struct Stats {
         public var elements = 0, evaluations = 0, flushes = 0, rowUpdates = 0
@@ -1391,16 +1371,13 @@ public final class LoomRuntime {
     private var pendingListOps: [ListTarget: PendingListOpBatch] = [:], flushListOps: [ListTarget: PendingListOpBatch] = [:]
     public weak var replacement: LoomRuntime? {
         didSet {
-            if replacement != nil {
-                pageSession?.cancelPageCalls()
-                cancelScheduledActions()
-            }
+            guard replacement != nil else { return }
+            pageSession?.cancelPageCalls()
+            cancelScheduledActions()
         }
     }
 
-    public func cancelScheduledActions() {
-        pageSession?.control("cancel", nil)
-    }
+    public func cancelScheduledActions() { pageSession?.control("cancel", nil) }
 
     private var successor: LoomRuntime? {
         var next = replacement
@@ -2217,7 +2194,7 @@ public final class LoomRuntime {
     package init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, sharesStaticStyles: Bool = true, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil, deferLazy: Bool = false, projectsElements: Bool = false, openSession: (LoomRuntime) -> LoomRustSession?) {
         let prepared = LoomDocumentCache.prepared(document)
         self.maximumElements = min(max(1, maximumElements), LoomRuntimeLimits.elements)
-        storedProfiler = profiler
+        self.profiler = profiler
         self.sharesStaticStyles = sharesStaticStyles
         shaderTextureLayers = trust == .app ? document.meta["shaderTextureLayers"]?.asList.map { list in
             Set(list.prefix(document.nodes.count).compactMap { value in
@@ -2304,11 +2281,8 @@ public final class LoomRuntime {
     public func publish(slot: Int, _ value: Value) {
         guard document.state.indices.contains(slot) else { return }
         let send: () -> Void = { [self] in
-            if let successor {
-                successor.set(document.state[slot].name, value)
-            } else {
-                set(slot: slot, value)
-            }
+            if let successor { successor.set(document.state[slot].name, value) }
+            else { set(slot: slot, value) }
         }
         if Thread.isMainThread { send() } else { DispatchQueue.main.async(execute: send) }
     }
@@ -2353,14 +2327,12 @@ public final class LoomRuntime {
 
     @discardableResult
     public func applyListOps(_ slotName: String, _ ops: [LoomListOp]) -> Bool {
-        guard let s = document.slot(named: slotName) else { return false }
-        return applyListOps(slot: s, field: nil, ops)
+        document.slot(named: slotName).map { applyListOps(slot: $0, ops) } ?? false
     }
 
     @discardableResult
     public func applyListOps(_ slotName: String, field: String, _ ops: [LoomListOp]) -> Bool {
-        guard let s = document.slot(named: slotName) else { return false }
-        return applyListOps(slot: s, field: field, ops)
+        document.slot(named: slotName).map { applyListOps(slot: $0, field: field, ops) } ?? false
     }
 
     @discardableResult
