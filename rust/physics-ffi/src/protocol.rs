@@ -2818,6 +2818,14 @@ pub struct SettingsLimits {
 
 impl From<Limits> for SettingsLimits {
     fn from(v: Limits) -> Self {
+        Self::from_limits(v)
+    }
+}
+
+impl SettingsLimits {
+    pub const FALLBACK: Self = Self::from_limits(Limits::UNTRUSTED);
+
+    const fn from_limits(v: Limits) -> Self {
         Self {
             max_bodies: v.max_bodies as isize,
             max_joints: v.max_joints as isize,
@@ -2870,6 +2878,17 @@ pub struct Settings {
 
 impl From<WorldDef> for Settings {
     fn from(v: WorldDef) -> Self {
+        Self::from_world(v)
+    }
+}
+
+impl Settings {
+    pub const FALLBACK: Self = Self::from_world(WorldDef {
+        limits: Limits::UNTRUSTED,
+        ..WorldDef::new(V3::ZERO)
+    });
+
+    const fn from_world(v: WorldDef) -> Self {
         Self {
             acceleration: v.gravity.to_array(),
             contact_hertz: v.contact_hertz,
@@ -2885,7 +2904,7 @@ impl From<WorldDef> for Settings {
             enable_continuous: v.enable_continuous,
             workers: v.workers as isize,
             parallel_solve_bundles: v.parallel_solve_bundles as isize,
-            limits: v.limits.into(),
+            limits: SettingsLimits::from_limits(v.limits),
         }
     }
 }
@@ -4755,6 +4774,13 @@ mod snapshot_tests {
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn panic_fallbacks_are_valid_with_untrusted_limits() {
+        assert!(SettingsLimits::FALLBACK == SettingsLimits::preset(0));
+        assert!(Settings::FALLBACK.limits == SettingsLimits::FALLBACK);
+        assert!(Settings::FALLBACK.validated() == Settings::FALLBACK);
+    }
 
     #[test]
     fn signed_limits_and_nonfinite_settings_follow_world_validation() {
