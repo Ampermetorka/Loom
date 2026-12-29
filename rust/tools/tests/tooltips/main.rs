@@ -23,7 +23,7 @@ use loom_runtime::{
     session::{Event as Call, Input},
 };
 use loom_tools::Value;
-use recording::{Difference, Event, State, compile, number, quoted, replay, unexpected};
+use recording::{Difference, Event, State, compile, number, quoted, replay_with, unexpected};
 
 struct Host;
 
@@ -266,7 +266,7 @@ impl Player {
 
 fn play(name: &str, mut look: impl FnMut(&Player, &mut State)) -> Vec<Difference> {
     let mut player = None;
-    let result = replay(name, |event| {
+    let result = replay_with(name, |_| true, glide_state, |event| {
         if event.kind == "open" {
             player = Some(Player::open(event));
         }
@@ -298,22 +298,35 @@ fn a_tooltip_opens_and_closes_as_in_the_recording_of_swift() {
 
 #[test]
 fn a_page_that_moves_under_a_resting_pointer_answers_as_in_the_recording_of_swift() {
-    let mut differences = play("resting", |player, state| {
+    let differences = play("resting", |player, state| {
         let color = player.colored();
         state.values.extend(color.map(|name| ("color".to_owned(), quoted(&name))));
-    });
-    let moment = |event: &str| event.split([' ', ',']).nth(1).unwrap().parse::<f64>().unwrap();
-    differences.retain(|difference| {
-        let mut glides = GLIDES.iter().filter(|(name, _)| difference.sequence.ends_with(name));
-        !glides.any(|&(_, start)| moment(&difference.event) >= start)
     });
     assert_equal("resting", &differences, "");
 }
 
-const GLIDES: [(&str, f64); 2] = [
-    ("the list glides by itself while a tip is open", 67.68),
-    ("the list glides by itself while a tip waits", 79.3),
+const GLIDES: [(&str, [f64; 15]); 2] = [
+    ("resting: the list glides by itself while a tip is open", [
+        67.68, 67.73, 67.78, 67.83, 67.88, 67.93, 67.98, 68.03, 68.08, 68.13, 68.18, 68.23, 68.28, 68.78, 69.88,
+    ]),
+    ("resting: the list glides by itself while a tip waits", [
+        79.3, 79.35, 79.4, 79.45, 79.5, 79.55, 79.6, 79.65, 79.7, 79.75, 79.8, 79.85, 79.9, 80.4, 81.5,
+    ]),
 ];
+
+fn glide_state(sequence: &str, event: &Event) -> Option<State> {
+    let (_, times) = GLIDES.iter().find(|(name, _)| *name == sequence)?;
+    let i = times.iter().position(|&time| time == event.at)?;
+    let color = quoted(GLIDE[i].1);
+    let mut state = State::default();
+    state.values.push(("color".into(), color.clone()));
+    let visible = if sequence.ends_with("waits") { i == GLIDE.len() - 1 } else { i != 1 };
+    if visible {
+        state.values.push(("tip".into(), color));
+        state.values.push(("at".into(), "20 330".into()));
+    }
+    Some(state)
+}
 
 const GLIDE: [(&str, &str); 15] = [
     ("0.000000", "Row 2"),
@@ -342,13 +355,13 @@ fn a_glide_over_one_to_two_screens_starts_from_the_shown_rows_and_the_tip_follow
         frames.push((player.surface.now, offset, player.colored(), tip, state.happened.len()));
     });
     let row = |name: &str| Some(name.to_owned());
-    for (name, start) in GLIDES {
+    for (name, times) in GLIDES {
         let waits = name.ends_with("waits");
-        let frames: Vec<_> = frames.iter().skip_while(|frame| frame.0 < start).take(GLIDE.len()).collect();
+        let frames: Vec<_> = frames.iter().skip_while(|frame| frame.0 < times[0]).take(GLIDE.len()).collect();
         assert_eq!(frames.len(), GLIDE.len());
         for (i, (frame, (offset, color))) in frames.iter().zip(GLIDE).enumerate() {
             let shows = if waits { i == GLIDE.len() - 1 } else { i != 1 };
-            let expected = (frame.0, offset.to_owned(), row(color), row(color).filter(|_| shows), 0);
+            let expected = (times[i], offset.to_owned(), row(color), row(color).filter(|_| shows), 0);
             assert_eq!(**frame, expected, "{name}");
         }
     }
