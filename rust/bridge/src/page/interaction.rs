@@ -5014,6 +5014,29 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_busy_code_field_moves_on_tab_and_does_not_send_its_code_again() {
+        for [field, around] in [[".busy(busy)", ""], ["", ".busy(busy)"]] {
+            let id = open(&format!(
+                "state sent = \"\"
+                state code = \"\"
+                state busy = false
+                VStack {{ CodeField(count: 3, code: $code).frame(width: 200, height: 40).onTap {{ sent += \"[\" + code + \"]\"; busy = true }}{field} }}{around}",
+            ));
+            let after = |input| {
+                type_field(id, input);
+                let cell = find::<PageHandle>(id).unwrap().lock().unwrap().as_mut().unwrap().page.code_caret(None).unwrap().0;
+                (crate::with_page_snapshot(id, |s| s.session.values().text(s.session.state()[0]).unwrap().to_string()).unwrap(), cell)
+            };
+            let tab = |flags| Typed::Key { code: 48, letter: None, flags };
+            type_field(id, Typed::Focus(Some(0), None));
+            let steps = [Typed::Text("123"), tab(0), tab(SHIFT), tab(0)].map(after);
+            assert_eq!(steps.each_ref().map(|(sent, _)| sent.as_str()), ["[123]"; 4], "{field}{around}");
+            assert_eq!(steps.map(|(_, cell)| cell), [2, 0, 2, 0]);
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn a_private_code_field_tells_its_document_the_length_and_sends_no_code() {
         let id = open(
             "state told = \"\"
