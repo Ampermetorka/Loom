@@ -196,13 +196,12 @@ where
 
 fn start(path: &str, event: Tell) -> io::Result<()> {
     let (mut stream, other) = UnixStream::pair()?;
-    let mut child = Command::new(path).stdin(Stdio::from(OwnedFd::from(other))).stdout(Stdio::null()).spawn()?;
     stream.set_read_timeout(Some(PATIENCE))?;
-    if let Err(error) = read(&mut stream) {
+    let mut child = Command::new(path).stdin(Stdio::from(OwnedFd::from(other))).stdout(Stdio::null()).spawn()?;
+    if let Err(error) = read(&mut stream).and_then(|_| stream.set_read_timeout(None)) {
         stop(&mut child);
         return Err(error);
     }
-    stream.set_read_timeout(None)?;
     start_with(
         (&SHEETS, &ENGINE),
         stream,
