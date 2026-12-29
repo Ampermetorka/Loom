@@ -325,6 +325,7 @@ fn testAnOpeningMorphFinishesOnceAndShowsTheModal() {
     assert_eq!(r.stopped(g), Stop::Finishes);
     assert_eq!(r.finish(), finish(true, true));
     assert!(!r.is_opening());
+    assert_eq!(r.stopped(g), Stop::Finishes);
     assert_eq!(r.finish(), None);
     assert_eq!(r.cancel(), None)
 }

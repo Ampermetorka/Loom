@@ -81,7 +81,7 @@ public final class LoomModalTransition {
         let contentSize = ModalMotion.contentSize(views.contentSize ?? modal.size)
         let reveal = views.attach(controlLayer, prepare: landingLayer == nil ? settings.prepareViews : nil)
         views.holdContent(contentSize)
-        animate(ModalMotion(control: control, modal: modal, opening: state.opening, startingFrame: startingFrame), contentSize: contentSize)
+        animate(ModalMotion(control: control, modal: modal, opening: state.isOpening, startingFrame: startingFrame), contentSize: contentSize)
         reveal()
         views.hideModal()
     }

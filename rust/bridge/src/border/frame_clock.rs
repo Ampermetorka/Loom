@@ -297,7 +297,6 @@ impl Number for ModalMorphRun {}
 
 control_calls! {
     fn loom_modal_run(opening:bool,lands:bool) -> ModalMorphRun = ModalMorphRun::default(), ModalMorphRun::new(opening, lands);
-    fn loom_modal_run_opening(run:ModalMorphRun) -> bool = false, run.is_opening();
     fn loom_modal_run_target(run:ModalMorphRun,rect:Rect) -> bool = false, run.can_retarget(rect);
     fn loom_modal_run_play(run:*mut ModalMorphRun,motion:ModalMotion,scale:f64) -> Playback = Playback::default(),
         lend_written(run, 1, |runs| runs.and_then(|r| r.first_mut()).map_or_else(Playback::default, |r| {

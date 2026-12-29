@@ -20,8 +20,6 @@ extension LoomModalRun {
         loom_nav_morph(reducesMotion, hasContent, .init(control), .init(modal))
     }
 
-    var isOpening: Bool { loom_modal_run_opening(self) }
-
     mutating func play(_ motion: ModalMotion, scale: Double) -> LoomModalPlayback {
         loom_modal_run_play(&self, motion, scale)
     }

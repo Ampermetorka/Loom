@@ -404,7 +404,7 @@ pub enum Stop {
 #[derive(Clone, Copy, Default)]
 pub struct ModalMorphRun {
     opening: bool,
-    lands_live: bool,
+    removes_bubble: bool,
     finished: bool,
     started: bool,
     motion: ModalMotion,
@@ -412,7 +412,7 @@ pub struct ModalMorphRun {
 }
 impl ModalMorphRun {
     pub fn new(opening: bool, lands_live: bool) -> Self {
-        Self { opening, lands_live, ..Self::default() }
+        Self { opening, removes_bubble: opening || lands_live, ..Self::default() }
     }
     pub fn moves_content(s: Size) -> bool {
         s.width >= 1. && s.height >= 1.
@@ -421,7 +421,7 @@ impl ModalMorphRun {
         !reduced && content && [control, modal].iter().all(|r| r.width() >= 1. && r.height() >= 1.)
     }
     pub fn is_opening(&self) -> bool {
-        self.opening && !self.finished
+        self.opening
     }
     pub fn play_segment(&mut self, motion: ModalMotion, scale: f64) -> (f64, usize) {
         self.play(motion);
@@ -445,7 +445,7 @@ impl ModalMorphRun {
     pub fn stopped(&self, generation: u64) -> Stop {
         if generation != self.generation {
             Stop::Outdated
-        } else if self.opening || self.lands_live {
+        } else if self.removes_bubble {
             Stop::Finishes
         } else {
             Stop::Waits
@@ -456,7 +456,7 @@ impl ModalMorphRun {
             return None;
         }
         self.finished = true;
-        Some(Finish { shows_modal: self.opening, removes_bubble: self.opening || self.lands_live })
+        Some(Finish { shows_modal: std::mem::take(&mut self.opening), removes_bubble: self.removes_bubble })
     }
     pub fn cancel(&mut self) -> Option<Finish> {
         self.generation = self.generation.wrapping_add(1);

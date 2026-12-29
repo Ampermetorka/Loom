@@ -112,12 +112,11 @@ typedef struct {
 } LoomModalFrame;
 typedef struct { bool restore, show, remove; } LoomModalEnding;
 typedef struct {
-    bool opening, landsLive, finished, started;
+    bool isOpening, removesBubble, finished, started;
     LoomModalMotion motion;
     uint64_t generation;
 } LoomModalRun;
 LoomModalRun loom_modal_run(bool opening, bool lands);
-bool loom_modal_run_opening(LoomModalRun run);
 bool loom_modal_run_target(LoomModalRun run, LoomControlRect rect);
 LoomModalPlayback loom_modal_run_play(LoomModalRun *_Nonnull run, LoomModalMotion motion, double scale);
 uint8_t loom_modal_run_stopped(LoomModalRun run, uint64_t generation);
