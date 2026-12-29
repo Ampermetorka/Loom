@@ -135,6 +135,43 @@ class ReplayProjectionTests(unittest.TestCase):
         row = json.loads((self.directory.parent / "results.jsonl").read_text(encoding="utf-8"))
         self.assertTrue(row["same"])
 
+    def test_linux_recording_requests_text_measure_fallback(self):
+        self.project.write_text(
+            "import os, sys\nfrom pathlib import Path\n"
+            "assert os.environ['LOOM_PROOF_TEXT_MEASURE_FALLBACK'] == '1'\n"
+            "Path(sys.argv[2]).write_bytes(b'new hosts')\n"
+            "sys.stdout.buffer.write(b'new steps')\n",
+            encoding="utf-8",
+        )
+        row = json.loads(self.manifest.read_text(encoding="utf-8"))
+        run = subprocess.run
+
+        def record(command, **kwargs):
+            return run([command[0], self.project, *command[2:]], **kwargs)
+
+        with patch("replay.sys.platform", "linux"), patch("replay.subprocess.run", side_effect=record):
+            replay.prepare(sys.executable, row, self.directory, self.root / "telegram/profile")
+        self.assertEqual(self.hosts.read_bytes(), b"new hosts")
+
+    def test_non_linux_recording_keeps_text_measure_fallback_disabled(self):
+        self.project.write_text(
+            "import sys\nfrom pathlib import Path\n"
+            "Path(sys.argv[2]).write_bytes(b'new hosts')\n"
+            "sys.stdout.buffer.write(b'new steps')\n",
+            encoding="utf-8",
+        )
+        row = json.loads(self.manifest.read_text(encoding="utf-8"))
+        run = subprocess.run
+        marker = []
+
+        def record(command, **kwargs):
+            marker.append(kwargs["env"].get("LOOM_PROOF_TEXT_MEASURE_FALLBACK"))
+            return run([command[0], self.project, *command[2:]], **kwargs)
+
+        with patch("replay.sys.platform", "darwin"), patch("replay.subprocess.run", side_effect=record):
+            replay.prepare(sys.executable, row, self.directory, self.root / "telegram/profile")
+        self.assertEqual(marker, [None])
+
 
 if __name__ == "__main__":
     unittest.main()

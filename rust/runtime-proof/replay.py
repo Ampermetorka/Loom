@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from corpus import OUT, uses_telegram
@@ -13,6 +14,8 @@ from corpus import OUT, uses_telegram
 
 def prepare(swift, row, directory, profile):
     env = dict(os.environ, TZ="UTC", LC_ALL="C")
+    if sys.platform.startswith("linux"):
+        env["LOOM_PROOF_TEXT_MEASURE_FALLBACK"] = "1"
     source = Path(row["page"])
     if uses_telegram(source, Path(row["bundle"]), profile):
         env["LOOM_PROOF_PROFILE"] = str(profile)
