@@ -2643,6 +2643,42 @@ fn a_media_slot_checks_parsed_tint_flags_on_data_sources() {
 }
 
 #[test]
+fn a_media_slot_fills_its_frame_in_a_mode_of_an_image() {
+    let _guard = media::tests::exclusive();
+    media::reset();
+    let path = safer_ffi::char_p::new(media::tests::fixture("sample.gif"));
+    let id = media::loom_image_open(path.as_ref());
+    media::tests::wait_until(|| media::loom_image_state(id) == 1);
+    let placed = |mode: &str| {
+        let mut bytes = b"LOOM\x04\0\x03\0\x08gif:wave".to_vec();
+        bytes.push(mode.len() as u8);
+        bytes.extend_from_slice(mode.as_bytes());
+        bytes.extend([0, 0, 0, 0, 0, 1, loom_render::Kind::Media as u8, 0, 2, 29, 0, 5, 1, 126, 0, 5, 2, 0, 0, 0, 0, 7, 0]);
+        let surface = PageSurface { viewport: Size { width: 40., height: 60. }, ..Default::default() };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut NativeHost::default()).unwrap();
+        let mut native = NativePage::default();
+        with_host_picture(id, [20., 10.], || {
+            let scene = native.proof_scene(&page.snapshot().unwrap()).map_err(|error| format!("{mode}: {error:?}")).unwrap();
+            let pictures: Vec<_> = scene.frame().resources.hosted_pictures().iter().map(|(_, picture)| (picture.shape.frame, picture.image)).collect();
+            pictures
+        })
+    };
+    let frame = |x: f64, y: f64, width: f64, height: f64| loom_render::Frame { x, y, width, height };
+    let slot = frame(0., 0., 40., 60.);
+    for (mode, picture) in [
+        ("fill", frame(-40., 0., 120., 60.)),
+        ("fit", frame(0., 20., 40., 20.)),
+        ("slice 4", frame(-40., 0., 120., 60.)),
+        ("nine 1 2 3 4", frame(-40., 0., 120., 60.)),
+        ("slice", frame(-40., 0., 120., 60.)),
+        ("viewport 0 0 200 200", frame(-40., 0., 120., 60.)),
+    ] {
+        assert_eq!(placed(mode), [(slot, picture)], "{mode}");
+    }
+    media::loom_image_close(id);
+}
+
+#[test]
 fn a_media_player_reports_load_frame_and_end_events_only_when_listening() {
     use loom_render::motion::MediaEvent;
 

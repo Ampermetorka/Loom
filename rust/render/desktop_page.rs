@@ -264,7 +264,7 @@ impl NativePage {
             } else {
                 players.time(element, layer.instance, &slot.source, image.id, emits)
             };
-            let placement = Placement::parse(mode).unwrap_or(Placement::Fit);
+            let placement = Placement::parse(mode).unwrap_or(Placement::Fit).undivided();
             let mut picture = None;
             let mut count = 0;
             let mut shape = paint

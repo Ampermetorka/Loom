@@ -71,6 +71,13 @@ impl Placement {
         }
     }
 
+    pub fn undivided(self) -> Self {
+        match self {
+            Self::Slice(_) | Self::Viewport(_) => Self::Fill,
+            other => other,
+        }
+    }
+
     pub fn clips(self) -> bool {
         matches!(self, Self::Fill | Self::Center)
     }
