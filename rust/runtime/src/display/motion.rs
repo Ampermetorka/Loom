@@ -1608,6 +1608,8 @@ pub(crate) struct Movers {
     pub(crate) projected_elements: Vec<u32>,
     pub(crate) read_time: f64,
     pub motions: Map<u32, Motion>,
+    motion_bits: Vec<u64>,
+    left_bits: Vec<u64>,
     pub paint: u32,
     pub(super) painted: usize,
     pub(super) runs: usize,
@@ -1640,6 +1642,52 @@ pub(crate) struct Movers {
 }
 
 impl Movers {
+    #[inline]
+    fn set_bit(bits: &mut Vec<u64>, e: u32) {
+        let word = (e as usize) >> 6;
+        if word >= bits.len() {
+            bits.resize(word + 1, 0);
+        }
+        bits[word] |= 1u64 << (e & 63);
+    }
+
+    #[inline]
+    fn clear_bit(bits: &mut [u64], e: u32) {
+        if let Some(word) = bits.get_mut((e as usize) >> 6) {
+            *word &= !(1u64 << (e & 63));
+        }
+    }
+
+    #[inline(always)]
+    fn has_bit(bits: &[u64], e: u32) -> bool {
+        bits.get((e as usize) >> 6).is_some_and(|&word| (word & (1u64 << (e & 63))) != 0)
+    }
+
+    #[inline]
+    fn trim_bits(bits: &mut Vec<u64>, empty: bool) {
+        if empty {
+            bits.clear();
+            if bits.capacity() > 512 {
+                bits.shrink_to_fit();
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn has_left(&self, e: u32) -> bool {
+        Self::has_bit(&self.left_bits, e)
+    }
+
+    pub(crate) fn note_left(&mut self, e: u32, frame: Frame) {
+        self.updates.note_left(e, frame);
+        Self::set_bit(&mut self.left_bits, e);
+    }
+
+    pub(crate) fn end_updates(&mut self) {
+        Self::trim_bits(&mut self.left_bits, true);
+        self.updates.end();
+    }
+
     pub fn loops(&self) -> Option<f64> {
         self.time.filter(|_| !self.is_calm)
     }
@@ -1656,15 +1704,20 @@ impl Movers {
     pub fn begin(&mut self, size: [f64; 2], grid: Grid, effects: &super::EffectTable, tree: &mut Tree) {
         if self.painted < self.motions.len() {
             let paint = self.paint;
+            let motion_bits = &mut self.motion_bits;
             self.motions.retain(|&e, motion| {
                 let stays = !motion.unseen && (motion.paint == paint || motion.repeating().is_some_and(|keys| {
                     effects.get(&e).and_then(|fx| fx.motions.as_ref()?.keyframes.as_ref()) == Some(keys)
                 }));
-                if !stays && (motion.lent || motion.unseen) {
-                    tree.forget_reach(e);
+                if !stays {
+                    Self::clear_bit(motion_bits, e);
+                    if motion.lent || motion.unseen {
+                        tree.forget_reach(e);
+                    }
                 }
                 stays
             });
+            Self::trim_bits(&mut self.motion_bits, self.motions.is_empty());
         }
         if !self.clocks.is_empty() {
             let unseen = self.motions.iter().filter(|(_, motion)| motion.paint != self.paint).map(|(&e, _)| e);
@@ -1672,7 +1725,7 @@ impl Movers {
         }
         self.updates.begin();
         if self.lending {
-            self.lending = !self.updates.left.is_empty() || self.motions.values().any(|motion| motion.lent);
+            self.lending = !self.updates.is_left_empty() || self.motions.values().any(|motion| motion.lent);
         }
         self.is_followed = self.lending || self.is_timed;
         self.painted = 0;
@@ -1748,6 +1801,9 @@ impl Movers {
     }
 
     pub(super) fn leave_shader(&mut self, e: u32) {
+        if !self.has_motion(e) {
+            return;
+        }
         if let Some(shader) = self.motions.get_mut(&e).and_then(|motion| motion.shader.as_mut()) {
             shader.is_unseen = true;
         }
@@ -1856,7 +1912,7 @@ impl Movers {
 
     pub fn displaces(&self, e: u32) -> bool {
         // The host can finish its row change after layout, before the first frame starts the tracks.
-        self.lending && (self.updates.left.contains_key(&e) || self.moves(e))
+        self.lending && (self.has_left(e) || self.moves(e))
     }
 
     pub fn moves(&self, e: u32) -> bool {
@@ -1932,6 +1988,7 @@ impl Movers {
         let mut motion = Motion::new(model, traits);
         motion.lent = lent;
         motion.paint = self.paint;
+        Self::set_bit(&mut self.motion_bits, e);
         if self.motions.insert(e, motion).is_none_or(|old| old.paint != self.paint || old.unseen) {
             self.painted += 1;
         }
@@ -1946,11 +2003,14 @@ impl Movers {
         self.restless += usize::from(!is_free || self.motions.get(&e).is_none_or(|motion| !motion.rests(now)));
     }
 
-    #[inline]
-    pub fn covers(&self, e: u32) -> bool {
-        self.lending
-            && ((!self.motions.is_empty() && self.motions.contains_key(&e))
-                || (!self.updates.left.is_empty() && self.updates.left.contains_key(&e)))
+    #[inline(always)]
+    pub(crate) fn covers(&self, element: u32) -> bool {
+        self.lending && (Self::has_bit(&self.motion_bits, element) || Self::has_bit(&self.left_bits, element))
+    }
+
+    #[inline(always)]
+    pub(crate) fn has_motion(&self, element: u32) -> bool {
+        Self::has_bit(&self.motion_bits, element)
     }
 
     pub(super) fn moves_now(&self, e: u32) -> bool {
@@ -1970,23 +2030,29 @@ impl Movers {
     }
 
     fn land(&mut self, e: u32) {
-        self.updates.left.remove(&e);
+        self.updates.remove_left(e);
+        Self::clear_bit(&mut self.left_bits, e);
         if let Some(motion) = self.motions.get_mut(&e) {
             motion.lands = true;
         }
+        Self::trim_bits(&mut self.left_bits, self.updates.is_left_empty());
     }
 
     pub fn forget(&mut self, e: u32) {
         self.updates.forget(e);
+        Self::clear_bit(&mut self.left_bits, e);
+        Self::trim_bits(&mut self.left_bits, self.updates.is_left_empty());
         self.clocks.forget(e);
         self.drop(e);
     }
 
     fn drop(&mut self, e: u32) {
         if !self.motions.is_empty() && let Some(motion) = self.motions.remove(&e) {
+            Self::clear_bit(&mut self.motion_bits, e);
             if motion.paint == self.paint && !motion.unseen {
                 self.painted -= 1;
             }
+            Self::trim_bits(&mut self.motion_bits, self.motions.is_empty());
         }
     }
 }
@@ -2492,10 +2558,10 @@ impl PageLayout {
             Entry::Occupied(entry) => (false, entry),
             Entry::Vacant(vacant) => {
                 drop(vacant);
-                let left = if self.movers.updates.left.is_empty() {
-                    None
+                let left = if self.movers.has_left(e) {
+                    self.movers.updates.left_frame(e)
                 } else {
-                    self.movers.updates.left.get(&e).copied()
+                    None
                 };
                 let is_new = left.is_none();
                 let previous = left.map(|old| self.model(e, kind, &self.paints[e as usize], effects, old));
@@ -2956,6 +3022,8 @@ impl PageLayout {
             if removed.paint == self.movers.paint && !removed.unseen {
                 self.movers.painted -= 1;
             }
+            Movers::clear_bit(&mut self.movers.motion_bits, e);
+            Movers::trim_bits(&mut self.movers.motion_bits, self.movers.motions.is_empty());
             self.layout.tree.forget_reach(e);
             return Moved { active: false, wake: None, rests: false, only_repeats: false };
         }
@@ -3150,3 +3218,103 @@ fn motion_stays_compact_and_frees_optional_state_at_rest() {
     assert!(motion.dress.is_none());
 }
 
+#[test]
+fn movers_flags_match_motions_and_left_across_lifecycle() {
+    let mut page = PageLayout::default();
+    let frame = Frame { x: 1.0, y: 2.0, width: 30.0, height: 20.0 };
+    let shown = Shown {
+        frame,
+        opacity: 1.0,
+        turn: Turn::STILL,
+        radii: [0.0; 4],
+        smooth_corners: false,
+        fill: Tone::NONE,
+        border: 0.0,
+        edge: Tone::NONE,
+        shadow: None,
+        blur: None,
+        spacing: None,
+        trim: None,
+        line_width: None,
+        phase: None,
+        shadow_opacity: None,
+        window: None,
+        reveal: None,
+    };
+    let mut elements = Vec::new();
+    for _ in 0..70 {
+        elements.push(page.layout.tree.create_default(Kind::Rect));
+    }
+    let tested = [elements[0], elements[1], elements[2], elements[64], elements[69]];
+    let traits = Traits {
+        path: None,
+        sides: None,
+        shader: None,
+        is_shape: false,
+        is_path: false,
+        is_svg: false,
+        is_line: false,
+        has_dash: false,
+        has_conic: false,
+        is_text_revealable: false,
+        is_mirrored: false,
+        flips: false,
+        anchor: [0.5; 2],
+        moves_anchor: false,
+        blur: 0.0,
+        spacing: 0.0,
+        trim: WHOLE,
+        depth: None,
+    };
+    let check = |movers: &Movers, ids: &[u32]| {
+        for &e in ids {
+            let in_motions = movers.motions.contains_key(&e);
+            let in_left = movers.updates.left_frame(e).is_some();
+            assert_eq!(movers.has_motion(e), in_motions, "has_motion mismatch for {e}");
+            assert_eq!(movers.has_left(e), in_left, "has_left mismatch for {e}");
+            assert_eq!(movers.covers(e), movers.lending && (in_motions || in_left), "covers mismatch for {e}");
+        }
+        assert!(!movers.has_motion(9999));
+        assert!(!movers.covers(9999));
+    };
+
+    page.movers.lending = false;
+    check(&page.movers, &tested);
+
+    page.movers.add(tested[0], &shown, &traits, true);
+    page.movers.add(tested[1], &shown, &traits, false);
+    page.movers.add(tested[3], &shown, &traits, false);
+    page.movers.note_left(tested[1], frame);
+    page.movers.note_left(tested[2], frame);
+    page.movers.note_left(tested[4], frame);
+    check(&page.movers, &tested);
+
+    page.movers.lending = true;
+    check(&page.movers, &tested);
+
+    page.movers.land(tested[1]);
+    check(&page.movers, &tested);
+
+    page.movers.forget(tested[0]);
+    check(&page.movers, &tested);
+
+    page.movers.end_updates();
+    check(&page.movers, &tested);
+    assert!(page.movers.left_bits.is_empty());
+
+    page.movers.note_left(tested[4], frame);
+    check(&page.movers, &tested);
+
+    page.movers.painted = 0;
+    page.movers.begin([100.0, 100.0], Grid::default(), &page.effects, &mut page.layout.tree);
+    check(&page.movers, &tested);
+
+    page.movers.begin([100.0, 100.0], Grid::default(), &page.effects, &mut page.layout.tree);
+    check(&page.movers, &tested);
+
+    page.movers.end_updates();
+    check(&page.movers, &tested);
+    assert!(page.movers.motions.is_empty());
+    assert!(page.movers.motion_bits.is_empty());
+    assert!(page.movers.left_bits.is_empty());
+}

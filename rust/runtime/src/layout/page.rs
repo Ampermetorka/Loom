@@ -1,4 +1,4 @@
-use super::box_model::Size;
+use super::box_model::{Insets, Size};
 use super::drafts::{Draft, DraftField};
 use super::engine::{Layout, Measurer, TextAnswer};
 use super::flights::Flights;
@@ -840,8 +840,8 @@ pub(super) fn describe(
     }
     pose.flips |= matches!(kind, Kind::Toggle | Kind::StepSlider) || kind == Kind::Slider && !is_vertical;
     paint.insets = match kind {
+        Kind::Image => style.padding != Insets::default(),
         Kind::Divider
-        | Kind::Image
         | Kind::Spinner
         | Kind::Svg
         | Kind::Media
