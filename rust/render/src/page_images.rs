@@ -468,6 +468,27 @@ impl PageImages {
                 used += 1;
                 return Ok(());
             }
+            if let Some(map) = snapshot.display.drawing().and_then(|scene| scene.map_images.get(&layer.element)) {
+                let mut images = Vec::with_capacity(map.names.len());
+                for name in &map.names {
+                    if name.is_empty() {
+                        images.push(None);
+                        continue;
+                    }
+                    let mut request = named(snapshot, name);
+                    request.shape.frame = layer.frame;
+                    request.original_colors = true;
+                    images.push(resolve(source, &mut request, Some(layer.instance))?.map(|(asset, _)| (asset.handle, asset.size)));
+                }
+                if used == self.drawings.len() { self.drawings.push(ImageDrawing::default()); }
+                let drawing = &mut self.drawings[used];
+                drawing.prepare_tiles(&map.tiles, &images)?;
+                total += drawing.list().commands.len();
+                if total > MAX_COMMANDS { return Err(Error::Limit); }
+                self.instances.push((layer.instance, Some(used)));
+                used += 1;
+                return Ok(());
+            }
             let icons = snapshot.display.drawing().map_or(&[][..], |scene| scene.control_icons(layer.element));
             if !icons.is_empty() {
                 let place = transform(layer.frame, layer_pose(snapshot.layout, layer))?.then(parent);

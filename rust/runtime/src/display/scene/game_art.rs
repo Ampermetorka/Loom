@@ -1,5 +1,5 @@
 use super::physics::{MapSource, Material};
-use super::{Affine, Effect, Frame, Grid, Pen, Pixels, Shell, Step};
+use super::{Affine, Effect, Frame, Grid, Op, Pen, Pixels, Shell, Step};
 use crate::display::effects::Fields;
 use crate::model::Value;
 use loom_game::{self as game, PixelArt, TileLayer, Tilemap, Tileset};
@@ -7,6 +7,7 @@ use loom_scene_2d::{Layout, Picture, Pixels as Atlas};
 use std::sync::{Arc, Mutex};
 use loom_scene_2d::{Options, Tiles};
 
+pub(in crate::display) mod images;
 pub(super) mod pictures;
 mod queries;
 
@@ -67,6 +68,10 @@ fn tileset(f: &Fields<'_>) -> Option<Tileset> {
         tile_count: integer(f, "count")?,
         margin: integer(f, "margin")?,
         spacing: integer(f, "spacing")?,
+        image: match f.find("pixels").ok()? {
+            Some(Value::Null) | None => f.input("image").ok()?.text().unwrap_or_default().to_owned(),
+            _ => String::new(),
+        },
         tiles: queries::tiles(f)?,
         ..Tileset::default()
     })
@@ -364,6 +369,7 @@ impl GameArt {
         let transform = picture_transform(pen);
         let cols = cuts(cw * scale * transform.map_or(1., |t| t.a), w);
         let rows = cuts(ch * scale * transform.map_or(1., |t| t.d), h);
+        let images = images::visible(&picture, layout, clip, scale, transform);
         let mut batch = pictures::Batch {
             source: picture, map: id, tiles: &tiles, scale, transform, turn, capture,
             pictures: &mut pen.into.game_pictures, shown: Vec::new(), pending: Vec::new(),
@@ -395,6 +401,11 @@ impl GameArt {
         }
         let shown = batch.finish();
         pictures::submit(shown, pen);
+        if !images.tiles.is_empty() {
+            pen.into.breaks += 1;
+            pen.into.map_images.insert(pen.element, images);
+            pen.put(Step::Content(Op::Picture { frame, radius: 0. }));
+        }
     }
 }
 

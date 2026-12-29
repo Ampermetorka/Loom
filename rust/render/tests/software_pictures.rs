@@ -717,3 +717,33 @@ fn picture_supports_uneven_and_continuous_corners() {
     }
 }
 
+#[test]
+fn a_map_draws_the_tiles_of_a_picture_like_those_of_pixel_art() {
+    let art = r##"pixels probe(palette: ["r": "#ff0000", "g": "#00ff00", "b": "#0000ff", "o": "#ffff0080", "t": "#00ffff80", "p": "#ff00ff80", "w": "#ffffff"], size: [4, 2], data: "rgb.\notpw")"##;
+    let grid = r#"tilemap level(tileset: "probe", tile: 1, columns: 4, legend: ["r": 0, "g": 1, "o": 4, "t": 5], data: """
+rg.
+.to
+""")"#;
+    let turns = [0_u32, 1, 2, 3, 4, 5, 6, 7].map(|flags| (flags << 29 | (1 + flags % 2)).to_string()).join(",");
+    let tiled = format!(r#"tilemap level(tiled: """
+{{"orientation": "orthogonal", "width": 4, "height": 2, "tilewidth": 2, "tileheight": 2,
+ "layers": [
+  {{"type": "tilelayer", "name": "back", "width": 4, "height": 2, "data": [2,2,2,2,1,1,1,1]}},
+  {{"type": "tilelayer", "name": "front", "width": 4, "height": 2, "opacity": 0.4, "data": [{turns}]}}],
+ "tilesets": [{{"firstgid": 1, "image": "probe.png", "imagewidth": 4, "imageheight": 2, "tilewidth": 2, "tileheight": 2, "tilecount": 2, "columns": 2}}]}}
+""")"#);
+    let zoomed = "camera: .follow(\"hero\", zoom: 1.25), ";
+    let front = r#"1, draw: ["front"]"#;
+    for (map, size, scale, camera) in
+        [(grid, "2", 1., ""), (grid, "2", 2., ""), (grid, "2", 1., zoomed), (&tiled, "1", 1., ""), (&tiled, front, 1., "")]
+    {
+        let page = format!(
+            "{map}\nPhysics({camera}bounds: false) {{ Tilemap(\"level\", scale: {size})\nRect().frame(width: 2, height: 2).offset(x: 7, y: 4).body(.static).id(\"hero\") }}.frame(width: 18, height: 12)"
+        );
+        let drawn = sample(&page, scale, 18., 12.).unwrap();
+        let same = sample(&format!("{art}\n{page}"), scale, 18., 12.).unwrap();
+        assert!(same.bgra().iter().any(|&v| v != 0));
+        let far = drawn.bgra().iter().zip(same.bgra()).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(far <= Some(1), "{map} {size} {camera}at {scale}x differs by {far:?}");
+    }
+}

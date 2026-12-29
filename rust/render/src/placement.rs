@@ -2,6 +2,7 @@
 mod checkmark;
 use crate::{
     Frame,
+    drawing::TileImage,
     geometry::Affine,
     list::{BoxShape, ColorStop, Command, DisplayList, Error, Gradient, Layer, Picture, Quad, frame_ok},
     runtime::Size,
@@ -235,18 +236,30 @@ impl ImageDrawing {
     }
 
     pub(crate) fn prepare_region(&mut self, handle: u32, size: Size, part: Frame, frame: Frame) -> Result<(), Error> {
+        let tile = TileImage { image: 0, part, frame, turn: None, opacity: 1. };
+        self.prepare_tiles(&[tile], &[Some((handle, size))])
+    }
+
+    pub(crate) fn prepare_tiles(&mut self, tiles: &[TileImage], images: &[Option<(u32, Size)>]) -> Result<(), Error> {
         self.clear();
-        if !frame_ok(part) || part.width <= 0. || part.height <= 0. || part.x < 0. || part.y < 0.
-            || part.x + part.width > size.width || part.y + part.height > size.height
-        {
-            return Ok(());
-        }
-        let (x, y) = (frame.width / part.width, frame.height / part.height);
-        let image = Frame { x: frame.x - part.x * x, y: frame.y - part.y * y, width: size.width * x, height: size.height * y };
-        if !frame_ok(image) { return Ok(()); }
         self.sampling = crate::sampling::Sampling::Nearest;
-        self.pictures.push(Picture { handle, time: 0., shape: BoxShape { frame, ..Default::default() }, image, tint: None, opacity: 1., grows: 0. });
-        self.commands.push(Command::Picture(0));
+        for &TileImage { image, part, frame, turn, opacity } in tiles {
+            let Some(&Some((handle, size))) = images.get(image as usize) else { continue };
+            if !frame_ok(part) || part.width <= 0. || part.height <= 0. || part.x < 0. || part.y < 0.
+                || part.x + part.width > size.width || part.y + part.height > size.height
+            {
+                continue;
+            }
+            let (x, y) = (frame.width / part.width, frame.height / part.height);
+            let image = Frame { x: frame.x - part.x * x, y: frame.y - part.y * y, width: size.width * x, height: size.height * y };
+            if !frame_ok(image) { continue; }
+            if let Some(t) = turn {
+                self.commands.push(Command::Group { layer: self.layers.len() as u32, children: 1 });
+                self.layers.push(Layer::Transform(Affine { a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx, ty: t.ty }));
+            }
+            self.commands.push(Command::Picture(self.pictures.len() as u32));
+            self.pictures.push(Picture { handle, time: 0., shape: BoxShape { frame, ..Default::default() }, image, tint: None, opacity, grows: 0. });
+        }
         self.list().validate()
     }
 

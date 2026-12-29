@@ -1,5 +1,5 @@
 use crate::{CHUNK, Layout, contains};
-use loom_game::{FLIP_DIAGONAL, FLIP_HORIZONTAL, FLIP_VERTICAL, Frame, Tilemap};
+use loom_game::{FLIP_DIAGONAL, FLIP_HORIZONTAL, FLIP_VERTICAL, Frame, TileLayer, Tilemap};
 use std::collections::BTreeSet;
 
 pub const MAX_IMAGE_SIDE: i64 = 16_384;
@@ -289,17 +289,16 @@ impl Picture<'_> {
     pub fn chunk_size(&self) -> Option<[i64; 2]> {
         chunk_size(self.map)
     }
+    pub fn shows(&self, layer: &TileLayer) -> bool {
+        layer.visible
+            && layer.has_valid_extent()
+            && self.draw.is_none_or(|d| d.contains(&layer.name) || d.iter().any(|n| loom_strings::equal(n, &layer.name)))
+    }
     pub fn drawn(&self, index: usize, part: Frame, size: [i64; 2]) -> Option<Pixels> {
         let m = self.map;
         let mut sheet = ChunkImage::new(m, index, part, size)?;
         for layer in &m.layers {
-            if !layer.visible
-                || !layer.has_valid_extent()
-                || self.draw.is_some_and(|d| {
-                    !d.contains(&layer.name)
-                        && !d.iter().any(|n| loom_strings::equal(n, &layer.name))
-                })
-            {
+            if !self.shows(layer) {
                 continue;
             }
             sheet.layer(
