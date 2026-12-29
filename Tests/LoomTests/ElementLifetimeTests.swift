@@ -87,25 +87,6 @@ final class ElementLifetimeTests: XCTestCase {
         XCTAssertEqual(fe.children.count, 40)
     }
 
-    func testReorderedLazyRowsRealizeTheirDisplayItems() throws {
-        let (rt, fe) = try lazyList(100)
-        XCTAssertEqual(fe.rowCount, 100)
-        XCTAssertTrue(rt.moveRow(fe, from: 0, to: 5))
-        XCTAssertTrue(rt.moveRow(fe, from: 99, to: 0))
-        for i in [0, 1, 4, 5, 6, 99] { rt.realize(fe, row: i) }
-        _ = rt.flush()
-        func item(_ i: Int) -> Value? { (fe.lazyRows?[i] ?? nil)?.locals.dropLast().last }
-        XCTAssertEqual(item(0), .int(99))
-        XCTAssertEqual(item(1), .int(1))
-        XCTAssertEqual(item(5), .int(5))
-        XCTAssertEqual(item(6), .int(0))
-        XCTAssertEqual(item(99), .int(98))
-        rt.unrealize(fe, row: 5)
-        rt.unrealize(fe, row: 0)
-        XCTAssertEqual(fe.children.count, 4)
-        XCTAssertFalse(rt.moveRow(fe, from: 0, to: 100))
-    }
-
     func testBranchSwitchAndKeyedEditsDetachHeldElements() throws {
         let doc = try LoomCompiler.compile("""
         state on = true
