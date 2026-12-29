@@ -1378,3 +1378,6 @@ Physics { Rect().frame(width: 1, height: 1) }.frame(width: 300, height: 300)
         std::thread::sleep(std::time::Duration::from_millis(6));
     }
 }
+
+#[path = "scene_2d/effects.rs"]
+mod effects;

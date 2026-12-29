@@ -1,14 +1,8 @@
-pub use loom_scene_2d::Letters;
 pub use super::budget::{Budget, Input as BudgetInput, Run, Pause as RunPause, Stats as RunStats, Usage};
-pub use super::letters::Bodies as LetterBodies;
 pub use super::movement::Drive;
 pub use super::links::{Attachment, Tie, connect};
 use super::{Body, BodyDef, Config, Fields, Geometry, PI, Result, Shape, ShapeDef, V2, flag};
 use crate::{model::Value, values::Values};
-
-pub fn letter_settings(values: Values<'_>, record: Value) -> Result<loom_scene_2d::LetterSettings> {
-    Ok(super::letters::Spec::read(&Fields { values, record }, "")?.settings)
-}
 
 impl Body {
     pub(super) fn definition(&self, position: V2, angle: f32, scale: f32) -> BodyDef {

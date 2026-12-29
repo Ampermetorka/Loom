@@ -112,12 +112,6 @@ pub mod camera_2d {
 pub mod platformer {
     pub use loom_scene_2d::{BodyFilter, Controller, ControllerPhysics, held_input};
 }
-pub mod confetti {
-    pub use loom_scene_2d::{
-        Particle, Particles, Sample, Trust, burst, burst_power, confetti, emission_count,
-        particle_limit, particle_point, particle_random,
-    };
-}
 mod scene;
 pub use scene::physics::plans as physics_plans;
 mod scroll_path;

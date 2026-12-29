@@ -35,7 +35,7 @@ impl Spec {
     }
 }
 
-pub struct Bodies<'a>(pub &'a mut World, pub bool);
+pub(super) struct Bodies<'a>(pub(super) &'a mut World, pub(super) bool);
 
 fn definitions(p: [f32; 2], half: [f32; 2], settings: &LetterSettings, events: bool) -> (BodyDef, Geometry, ShapeDef) {
     let body = BodyDef {
@@ -267,4 +267,33 @@ fn letter_collision_and_catch_definitions() {
     assert_eq!(joint.local_anchor_a, V2::new(anchor[0], anchor[1]));
     assert_eq!((joint.local_anchor_b, joint.reference_angle), (V2::ZERO, 0.));
     assert_eq!((joint.linear_hertz, joint.angular_hertz, joint.damping_ratio), (5., 5., 0.55));
+}
+
+#[test]
+fn letter_group_keeps_positions_until_snap_and_releases_bodies() {
+    let mut world = World::new(Default::default());
+    let frames = [[10., 20., 40., 100.], [60., 20., 40., 100.]];
+    let mut start = |used| Letters::begin(
+        &mut Bodies(&mut world, false), &frames, [5., 7.], 50., used, 2, LetterSettings::default(), 0.,
+    );
+    assert!(start(1).is_none());
+    let mut set = start(0).unwrap();
+    let ids: Vec<_> = set.bodies().collect();
+    assert_eq!(ids, [0, 1]);
+    let g = world.def().gravity;
+    let gravity = [g.x, g.y];
+    let out = set.step(&mut Bodies(&mut world, false), gravity, 50., 1., 0.);
+    assert_eq!(world.body_count(), 3);
+    assert!(world.joint_count() > 0);
+    for (i, x) in [35., 85.].into_iter().enumerate() {
+        let position = world.position(ids[i]);
+        assert_eq!(out[i].offset, [position.x as f64 * 50. - x, position.y as f64 * 50. - 77.]);
+        assert_eq!(out[i].rotation, [1., 0.]);
+        assert!(out[i].offset.iter().all(|n| n.abs() < 1e-5));
+    }
+    assert_eq!(set.bodies().len(), 2);
+    assert!(!set.step(&mut Bodies(&mut world, false), gravity, 50., 1., 0.26).is_empty());
+    assert_eq!(set.bodies().len(), 0);
+    assert!(set.step(&mut Bodies(&mut world, false), gravity, 50., 1., 0.39).is_empty());
+    assert_eq!(world.body_count(), 1);
 }

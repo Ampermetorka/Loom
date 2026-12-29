@@ -12,7 +12,6 @@ extension LoomPhysicsSimulation {
     }
 
     static let everyWorld: Set<String> = ["p2d.gravity", "p2d.shake", "p2d.wake", "p2d.reset"]
-    static let containerArgument: [String: Int] = ["p2d.burst": 5, "p2d.confetti": 1]
 
     func knows(_ id: String) -> Bool { body(named: id) != nil || knowsExtra(id) }
 
@@ -21,12 +20,8 @@ extension LoomPhysicsSimulation {
         return LoomLazyAnchor.isAttached(c, in: host.runtime)
     }
 
-    func world(for name: String, _ args: [Value]) -> LoomPhysicsSimulation {
+    func world(for args: [Value]) -> LoomPhysicsSimulation {
         let ordered = orderedWorlds
-        if let k = Self.containerArgument[name], k < args.count, let id = args[k].asString,
-           let named = ordered.first(where: { $0.container?.style.id == id }) {
-            return named
-        }
         if let id = args.first?.asString, let holder = ordered.first(where: { $0.knows(id) }) { return holder }
         return ordered.first(where: { $0.containerOnScreen }) ?? ordered.first ?? self
     }
@@ -38,7 +33,7 @@ extension LoomPhysicsSimulation {
             for w in worlds.reversed() { w.performHere(name, args) }
             return
         }
-        world(for: name, args).performHere(name, args)
+        world(for: args).performHere(name, args)
     }
 
     func performHere(_ name: String, _ args: [Value]) {
@@ -47,8 +42,7 @@ extension LoomPhysicsSimulation {
         func num(_ i: Int) -> Float? { args.clampedFloat(at: i, limit: 1e9) }
         func target() -> Int32? { args.first?.asString.flatMap { body(named: $0) }.map { bodies[$0].id } }
         func targets() -> [Int32] {
-            guard let id = args.first?.asString else { return [] }
-            return extraTargets(id) ?? target().map { [$0] } ?? []
+            target().map { [$0] } ?? []
         }
         func takenOver() -> [Int32] {
             if let i = args.first?.asString.flatMap({ body(named: $0) }), i < motions.count, motions[i].gliding != 0 { setMotion(i, .init()) }

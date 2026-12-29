@@ -26,11 +26,9 @@ extension LoomView: LoomPhysicsHost {
     }
 
     public var pixelsPerPoint: CGFloat { window?.backingScaleFactor ?? 2 }
-    public var physicsTheme: LoomTheme { theme }
     public var isPhysicsFocused: Bool { LoomPhysicsPlugin.focused(self) }
     public var hasPhysicsWindow: Bool { window != nil }
 
-    public func beginPhysicsLetters(_ element: Element) -> LoomPhysicsLetters? { beginLetters(element) }
 
     public func handlePhysics(_ name: String, _ arguments: [Value]) { _ = handle(name, arguments) }
 }

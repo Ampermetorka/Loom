@@ -181,40 +181,6 @@ typedef struct {
     LoomRigQuaternion place, motion, color, extra;
 } LoomEmitterInstance;
 
-typedef struct { size_t count, capacity; uint64_t seed; } LoomConfettiBatch;
-typedef struct { float x, y, power; uint32_t burst; } LoomConfettiEmission;
-typedef struct { float px, py, vx, vy, draws[8]; } LoomConfettiSeed;
-typedef struct {
-    float px, py, vx, vy, angle, spin, phase, flipSpeed, life, maxLife, halfW, halfH;
-    uint32_t rgb, shape;
-} LoomConfettiParticle;
-typedef struct {
-    float px, py, axx, axy, ayx, ayy;
-    uint32_t color, shape;
-} LoomConfettiInstance;
-typedef struct {
-    float px, py, axx, axy, ayx, ayy;
-    uint32_t rgb;
-    float alpha;
-    uint32_t shape;
-} LoomConfettiSample;
-
-LoomBridgeAnswer loom_confetti_open(void);
-size_t loom_confetti_limit(uint8_t trust);
-size_t loom_confetti_count(double value, bool burst);
-float loom_confetti_power(double value);
-float loom_confetti_point(double value);
-LoomRigQuaternion loom_confetti_start(LoomConfettiEmission emission, LoomRigQuaternion draws);
-LoomConfettiBatch loom_confetti_emit(uint64_t id, size_t count, size_t limit, const uint32_t *_Nonnull colors,
-                                    size_t color_count, LoomConfettiEmission emission, uint64_t seed);
-LoomConfettiBatch loom_confetti_spawn(uint64_t id, size_t limit, const uint32_t *_Nonnull colors, size_t color_count,
-                                     const LoomConfettiSeed *_Nonnull seeds, size_t count);
-LoomConfettiBatch loom_confetti_step(uint64_t id, float dt, float x, float y, float floor);
-LoomConfettiBatch loom_confetti_clear(uint64_t id);
-LoomConfettiParticle loom_confetti_particle(uint64_t id, size_t index);
-uint32_t loom_confetti_instances(uint64_t id, LoomConfettiInstance *_Nonnull output, size_t count);
-uint32_t loom_confetti_samples(uint64_t id, LoomConfettiSample *_Nonnull output, size_t count);
-
 typedef struct {
     float x, y, z, height;
     uint32_t color, glyph;

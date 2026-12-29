@@ -172,28 +172,6 @@ public final class P2World {
         return changed
     }
 
-    func beginLetters(_ placement: LoomLetterPlacement, _ frames: [CGRect], _ spec: [UInt8]) -> (LoomBridgeObject, [Int32])? {
-        let bounds = frames.map { LoomLetterBounds(x: $0.origin.x, y: $0.origin.y, width: $0.width, height: $0.height) }
-        var ids = Array(repeating: Int32(-1), count: frames.count)
-        let answer = useWorld { loom_physics_2d_letters($0, placement, spec, spec.count, bounds, &ids, frames.count) }
-        changedAll()
-        ask()
-        guard let answer, let handle = try? LoomBridgeObject(answer) else { return nil }
-        for id in ids { added(id, .dynamic) }
-        return (handle, ids)
-    }
-
-    func stepLetters(_ set: inout PortableLetterSet, _ alpha: Float, _ clock: Double) -> Bool {
-        let count = set.poses.count
-        guard let state = useWorld({ world in
-            set.group.use { loom_physics_2d_letter_poses(world, $0, alpha, clock, &set.poses, count) }
-        }) else { return false }
-        if state.changed { changedAll() }
-        if state.ground { _ = groundBody }
-        if state.snapping { set.ids.removeAll() }
-        return state.active
-    }
-
     func connect(_ attachment: LoomLinkAttachment, _ bytes: [UInt8]) -> (LoomLinkInstalled, LoomBridgeObject, [Int32], [Int32])? {
         if attachment.target < 0 { _ = groundBody }
         guard let link = useWorld({ loom_link_install($0, attachment, bytes, bytes.count) }),
@@ -306,14 +284,6 @@ public final class P2World {
 
     public func bodyType(_ body: Int32) -> P2BodyType { isKnown(body) ? types[Int(body)] : .static }
 
-    public func userData(_ body: Int32) -> Int32 {
-        ask(.body, 2) { $0.add(body) }.id(Self.start)
-    }
-
-    public func shapeCount(_ body: Int32) -> Int {
-        Int(ask(.body, 2) { $0.add(body) }[Self.start + 1])
-    }
-
     @inline(__always) private static func pose(_ body: LoomPhysicsBody) -> P2Transform {
         P2Transform(p: V2(body.origin), q: V2(body.turn))
     }
@@ -392,15 +362,8 @@ public final class P2World {
         return created(.addShape) { $0.add(body); d.write(to: &$0); geometry.write(to: &$0) }
     }
 
-    private func shape(_ shape: Int32, _ at: Int) -> Int32 {
-        ask(.shape, 3) { $0.add(shape) }.id(Self.start + at)
-    }
+    public func isSensor(_ shape: Int32) -> Bool { ask(.shape, 3) { $0.add(shape) }.id(Self.start + 2) != 0 }
 
-    public func shapeBody(_ shape: Int32) -> Int32 { self.shape(shape, 0) }
-    public func shapeUserData(_ shape: Int32) -> Int32 { self.shape(shape, 1) }
-    public func isSensor(_ shape: Int32) -> Bool { self.shape(shape, 2) != 0 }
-
-    // MARK: joints
 
     public var groundBody: Int32 {
         if let ground { return ground }
@@ -454,10 +417,6 @@ public final class P2World {
     func jointImpulses(_ joints: [Int32]) -> [Float] {
         let answer = ask(joints.count) { for joint in joints { $0.add(.jointImpulse); $0.add(joint) } }
         return joints.indices.map { answer.number(Self.start + $0) }
-    }
-
-    public func jointReactionForce(_ joint: Int32) -> V2 {
-        ask(.jointForce, 2) { $0.add(joint) }.vector(Self.start)
     }
 
     // MARK: step
