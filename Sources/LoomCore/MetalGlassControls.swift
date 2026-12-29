@@ -67,29 +67,12 @@ public struct MetalGlassSpringValue: Hashable, Sendable {
         startVelocity = 0
     }
 
-    public func value(at t: Double) -> Double { value(at: t, steps: nil) }
-
-    public func value(at t: Double, steps n: Int?) -> Double {
-        loom_glass_spring_value(input, t, n != nil, Int64(n ?? 0))
-    }
-
-    public func rawValue(at t: Double, steps n: Int?) -> Double {
-        loom_glass_spring_raw(input, t, n != nil, Int64(n ?? 0))
-    }
-
-    public func ended(at t: Double, steps n: Int?) -> Bool {
-        loom_glass_spring_ended(input, t, n != nil, Int64(n ?? 0))
-    }
-
-    public func rawValue(at t: Double) -> Double { rawValue(at: t, steps: nil) }
-    public func ended(at t: Double) -> Bool { ended(at: t, steps: nil) }
+    public func value(at t: Double) -> Double { loom_glass_spring_value(input, t, false, 0) }
     public func velocity(at t: Double) -> Double { loom_glass_spring_velocity(input, t) }
 
     public mutating func retarget(_ newTarget: Double, spring s: MetalGlassSpring, at t: Double, quantum q: Double = 0) {
         self = Self(loom_glass_spring_retarget(input, newTarget, s.input, t, q))
     }
-
-    public mutating func end(after age: Double) { endAge = age }
 
     public func displacement(tau: Double) -> Double { loom_glass_spring_displacement(input, tau) }
 
