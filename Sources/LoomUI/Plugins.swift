@@ -97,15 +97,6 @@ extension LoomView {
         return renderer.touchedPanels
     }
 
-    public var composesExtras: Bool {
-        guard let c = composer else { return false }
-        return c.tweenCount > 0 || c.transformers.count > 1
-    }
-
-    public func hasLocalTransform(_ e: Element) -> Bool {
-        LoomPluginLayerPose.local(e, e.style, pose: false) != nil
-    }
-
     public func localTransform(_ e: Element) -> LoomPluginTransform {
         LoomPluginLayerPose.local(e, e.style, pose: true) ?? LoomPluginLayerPose.identity
     }

@@ -4,10 +4,6 @@ import LoomGeometry
 import LoomCoreAnimation
 import QuartzCore
 
-public enum LoomPlainLayer {
-    public static func make() -> CALayer { CALayer() }
-}
-
 public final class LoomLinearLayer: CALayer {
     private var layoutState = LoomLinearLayerState()
 
