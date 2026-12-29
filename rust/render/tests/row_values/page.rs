@@ -112,14 +112,14 @@ pub enum Edit {
 }
 
 impl Edit {
-    fn op(&self) -> ListOp<'static> {
+    fn op(&self, at: Option<usize>) -> ListOp<'static> {
         match self {
-            Self::Insert(at, record) => ListOp::Insert { at: *at, record: record.input() },
-            Self::Update(key, record) => ListOp::Update { key: key.input(), record: record.input(), at: None },
-            Self::Patch(key, Data::Record(fields)) => ListOp::Patch { key: key.input(), fields: inputs(fields), at: None },
+            Self::Insert(to, record) => ListOp::Insert { at: *to, record: record.input() },
+            Self::Update(key, record) => ListOp::Update { key: key.input(), record: record.input(), at },
+            Self::Patch(key, Data::Record(fields)) => ListOp::Patch { key: key.input(), fields: inputs(fields), at },
             Self::Patch(_, other) => panic!("{other:?}"),
-            Self::Remove(key) => ListOp::Remove { key: key.input(), at: None },
-            Self::Move(key, to) => ListOp::Move { key: key.input(), to: *to, from: None },
+            Self::Remove(key) => ListOp::Remove { key: key.input(), at },
+            Self::Move(key, to) => ListOp::Move { key: key.input(), to: *to, from: at },
         }
     }
 }
@@ -137,6 +137,12 @@ pub fn compiled(source: &str) -> &'static [u8] {
     loom_compiler::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document.encoded().unwrap().leak()
 }
 
+fn slots(document: &[u8], state: &[(&str, Data)]) -> Vec<(SlotId, Input<'static>)> {
+    let document = decode(document, DecodeProfile::Bundled).unwrap();
+    let slot = |name| document.slots.iter().position(|slot| document.constants.string(slot.name) == Some(name)).unwrap();
+    state.iter().map(|(name, value)| (SlotId(slot(name) as u32), value.input())).collect()
+}
+
 pub struct Rows {
     pub session: Session<'static>,
     pub layout: PageLayout,
@@ -151,20 +157,21 @@ impl Rows {
     }
 
     pub fn open(document: &'static [u8], state: &[(&str, Data)]) -> Self {
-        let document = decode(document, DecodeProfile::Bundled).unwrap();
-        let state: Vec<_> = state
-            .iter()
-            .map(|(name, value)| {
-                let slot = document.slots.iter().position(|slot| document.constants.string(slot.name) == Some(name)).unwrap();
-                (SlotId(slot as u32), value.input())
-            })
-            .collect();
-        Self::with(Session::open_with_state(document, Trust::App, &state).unwrap())
+        let state = slots(document, state);
+        Self::with(Session::open_with_state(decode(document, DecodeProfile::Bundled).unwrap(), Trust::App, &state).unwrap())
+    }
+
+    pub fn untrusted(document: &'static [u8], state: &[(&str, Data)]) -> Self {
+        Self::restricted(document, state, Environment::default()).unwrap()
     }
 
     pub fn limited(source: &str, limit: usize) -> Option<Self> {
-        let environment = Environment::default().with_element_limit(limit).unwrap();
-        Session::open_restricted_with_environment(compiled(source), Trust::Untrusted, &[], &[], environment).ok().map(Self::with)
+        Self::restricted(compiled(source), &[], Environment::default().with_element_limit(limit).unwrap())
+    }
+
+    pub fn restricted(document: &'static [u8], state: &[(&str, Data)], environment: Environment<'static>) -> Option<Self> {
+        let state = slots(document, state);
+        Session::open_restricted_with_environment(document, Trust::Untrusted, &state, &[], environment).ok().map(Self::with)
     }
 
     fn with(session: Session<'static>) -> Self {
@@ -194,7 +201,12 @@ impl Rows {
     }
 
     pub fn edit(&mut self, name: &str, edits: &[Edit]) -> bool {
-        let ops: Vec<_> = edits.iter().map(Edit::op).collect();
+        let edits: Vec<_> = edits.iter().map(|edit| (edit.clone(), None)).collect();
+        self.edit_at(name, &edits)
+    }
+
+    pub fn edit_at(&mut self, name: &str, edits: &[(Edit, Option<usize>)]) -> bool {
+        let ops: Vec<_> = edits.iter().map(|(edit, at)| edit.op(*at)).collect();
         self.session.apply_list_ops(self.slot(name), None, &ops).unwrap()
     }
 
@@ -321,6 +333,10 @@ impl Rows {
             Some(other) => panic!("{other:?}"),
             None => String::new(),
         }
+    }
+
+    pub fn is_hidden(&self, at: usize) -> bool {
+        self.property(at, PropKey::Hidden).is_some_and(|property| self.data(property.value) == Data::Bool(true))
     }
 
     pub fn has_tap(&self, at: usize) -> bool {

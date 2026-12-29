@@ -561,8 +561,11 @@ fn a_refresh_during_a_drag_keeps_the_order_of_rows_keyed_by_their_number() {
         );
         rows.move_row(rows.list(), 0, 2, held);
         let before = rows.names(rows.list());
+        let places = [0, 1, 2].map(Data::Int);
+        assert_eq!(rows.keys(rows.list()), places, "held {held}");
         assert_eq!(rows.texts(rows.list()), ["b0", "c1", "a2"], "held {held}");
         rows.refresh();
+        assert_eq!(rows.keys(rows.list()), places, "held {held}");
         assert_eq!(rows.texts(rows.list()), ["b0", "c1", "a2"], "held {held}");
         assert_eq!(rows.names(rows.list()), before, "held {held}");
         let list = rows.id(rows.list());
