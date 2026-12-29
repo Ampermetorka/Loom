@@ -3114,10 +3114,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     static let tabKinds = Field.kinds.union([.timePicker])
 
+    func tabFields(keeping current: Element?) -> [Element] {
+        LoomFocusTraversal.order(in: runtime, keeping: current) { _ in false }
+    }
+
     var hasMultipleFields: Bool {
-        if tabStops(keeping: nil, fieldsOnly: true).count > 1 { return true }
+        if tabFields(keeping: nil).count > 1 { return true }
         session.realizeAllRows(containing: Self.tabKinds)
-        return tabStops(keeping: nil, fieldsOnly: true).count > 1
+        return tabFields(keeping: nil).count > 1
     }
 
     private func spot(_ e: Element, _ field: Field, _ p: CGPoint) -> FieldSpot {
@@ -4032,9 +4036,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func tab(back: Bool, fieldsOnly: Bool = false) {
         session.realizeAllRows(containing: Self.tabKinds)
         let current = painter.field?.element ?? painter.timeEntry?.element ?? focused
-        let stops = tabStops(keeping: current, fieldsOnly: fieldsOnly)
-        if !fieldsOnly, let current, current === (back ? stops.first : stops.last), handOverTab(back: back) { return }
-        guard let next = LoomFocusTraversal.next(in: stops, after: current, forward: !back) else { return }
+        let target: Element?
+        if fieldsOnly {
+            target = LoomFocusTraversal.next(in: tabFields(keeping: current), after: current, forward: !back)
+        } else {
+            if let current, current === tabStop(back: !back), handOverTab(back: back) { return }
+            target = tabStop(after: current, back: back)
+        }
+        guard let next = target else { return }
         focusControl(next)
         if !fieldsOnly, let field = painter.field, let e = field.element, !Field.takesKeys(e) { selectAllText(in: field) }
     }
