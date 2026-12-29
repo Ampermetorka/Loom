@@ -3111,6 +3111,53 @@ pub fn physics_2d_kernels() -> Kernels {
     Kernels::default()
 }
 
+use crate::physics_2d::controller::{
+    self, Opened as ControllerOpened, Input as ControllerInput, Record as ControllerRecord, Setup as ControllerSetup,
+    State as ControllerState,
+};
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_controller_open(setup: ControllerSetup, spec: *const u8, count: usize) -> ControllerOpened {
+    guard(ControllerOpened::failed(), || {
+        lend(spec, count, |args| args.and_then(|b| controller::open(setup, b)).unwrap_or_else(ControllerOpened::failed))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_controller_keys(keys: *const u8, count: usize) -> ControllerInput {
+    guard(ControllerInput::default(), || {
+        lend(keys, count, |data| data.and_then(controller::keys).unwrap_or_default())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_controller_step(
+    id: u64,
+    world: u64,
+    dt: f32,
+    keys: bool,
+    input: ControllerInput,
+    held: ControllerInput,
+) -> ControllerState {
+    guard(ControllerState::default(), || {
+        controller::step(id, world, dt, keys, input, held).unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_controller_velocity(id: u64, x: f32, y: f32, scale: f32, add: bool) -> ControllerState {
+    guard(ControllerState::default(), || {
+        controller::velocity(id, x, y, scale, add).unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_controller_record(id: u64, x: f32, y: f32, scale: f32) -> ControllerRecord {
+    guard(ControllerRecord::default(), || {
+        controller::record(id, x, y, scale).unwrap_or_default()
+    })
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_physics_2d_open() -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || physics_2d::open(physics_2d_kernels()))

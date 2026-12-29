@@ -155,6 +155,13 @@ pub(crate) fn with<T: Any, R>(id: u64, work: impl FnOnce(&T) -> R) -> Option<R> 
     kept.get(&id)?.downcast_ref().map(work)
 }
 
+pub(crate) fn with_pair<A: Any, B: Any, R>(a: u64, b: u64, work: impl FnOnce(&A, &B) -> R) -> Option<R> {
+    let kept = KEPT.read().unwrap_or_else(PoisonError::into_inner);
+    let first = kept.get(&a)?.downcast_ref()?;
+    let second = kept.get(&b)?.downcast_ref()?;
+    Some(work(first, second))
+}
+
 fn read(bytes: &[u8], buffer: &mut [u8]) -> bool {
     let is_whole = buffer.len() == bytes.len();
     if is_whole {
