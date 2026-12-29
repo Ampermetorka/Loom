@@ -352,6 +352,15 @@ impl Keyframes {
         self.reveal.is_some()
     }
 
+    pub(super) fn reveal_at(&self, progress: f64) -> Option<TextReveal> {
+        let &[from, to] = self.reveal.as_deref()?;
+        Some(TextReveal { from, to, progress })
+    }
+
+    pub(super) fn last_window(&self, size: [f64; 2]) -> Option<super::rect_mask::Window> {
+        self.round_mask.as_ref().map(|mask| mask.sample(None, size))
+    }
+
     pub(super) fn drop_letters(&mut self) {
         self.letters = None;
         let is_constant = self.compute_is_constant();
@@ -825,8 +834,7 @@ impl Playing {
 
     #[inline]
     pub fn reveal(&self, progress: Option<f64>) -> Option<TextReveal> {
-        let &[from, to] = self.source.reveal.as_deref()?;
-        Some(TextReveal { from, to, progress: progress.unwrap_or(1.0) })
+        self.source.reveal_at(progress.unwrap_or(1.0))
     }
 
     #[inline(always)]

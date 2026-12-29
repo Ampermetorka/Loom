@@ -3113,7 +3113,20 @@ impl PageLayout {
             if lag == 0.0 && tail == 0.0 {
                 self.movers.naps.visit(e);
             }
-            wake.is_some()
+            if motions.scrub.is_none()
+                && let Some(keys) = motions.keyframes.as_deref()
+            {
+                if effects.mask().is_none() {
+                    shown.window = keys.last_window([shown.frame.width, shown.frame.height]);
+                }
+                if keys.reveals() && shown.window.is_none() {
+                    let traits = full_traits.get_or_insert_with(|| {
+                        traits_of(&self.layout.tree, &self.paints, &self.poses, self.pictures, e, kind, fx_opt)
+                    });
+                    shown.reveal = keys.reveal_at(1.0).filter(|_| traits.is_text_revealable);
+                }
+            }
+            wake.is_some() || shown.window.is_some() || shown.reveal.is_some()
         } else {
             let aimed = motion.settling().map(|settling| {
                 let saved = *shown;

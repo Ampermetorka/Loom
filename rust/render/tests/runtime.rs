@@ -12813,6 +12813,46 @@ Text("Hello world")
 }
 
 #[test]
+fn reduced_motion_shows_the_end_of_a_keyframe_mask_and_of_a_text_reveal() {
+    use loom_runtime::{
+        display::{Effect, Step},
+        page::{Page, Surface},
+    };
+    let viewport = Size { width: 120., height: 80. };
+    let masks = "maskWidth: [20, 60], maskHeight: [10, 40], maskRadius: [5, 20], maskX: [0, 8]";
+    let text = "Text(\"Hello world\").frame(width: 120, height: 30)";
+    let rect = "Rect().fill(\"#ff0000\").frame(width: 80, height: 60)";
+    let draw = |view: &str, keys: &str, now: f64, reduces_motion: bool| {
+        let bytes = compiled(&format!("{view}.keyframes({keys}, duration: 1)"));
+        let surface = Surface { viewport, reduces_motion, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let shot = page.step(&[], &[], Surface { now, ..surface }, &mut Room).unwrap();
+        let scene = shot.display.drawing().unwrap();
+        let effects: Vec<_> = scene.commands.iter().filter_map(|command| match &command.step {
+            Step::Group { effect: effect @ (Effect::Clip(_) | Effect::TextReveal { .. } | Effect::Mask { .. }), .. } => Some(format!("{effect:?}")),
+            _ => None,
+        }).collect();
+        (effects, scene.masks.len(), shot.moves_on)
+    };
+    for (view, keys) in [
+        (rect, masks.to_string()),
+        (rect, format!("{masks}, maskCurve: \"circular\", maskInvert: true")),
+        (rect, format!("{masks}, repeat: 0")),
+        (text, "reveal: [0, 5]".to_string()),
+        (text, format!("{masks}, reveal: [0, 5]")),
+    ] {
+        let calm = draw(view, &keys, 0.25, true);
+        assert_eq!(calm.0.len(), 1, "{keys}: {calm:?}");
+        assert!(!calm.2);
+        assert_eq!(calm, draw(view, &keys.replace(", repeat: 0", ""), 2., false), "{keys}");
+    }
+    let still = |view: &str, keys: &str| draw(view, keys, 0.25, true).0.len();
+    assert_eq!(still(rect, "maskRect: [[0, 0, 10, 10], [0, 0, 20, 20]]"), 0);
+    assert_eq!(still(rect, "reveal: [0, 5]"), 0);
+    assert_eq!(still(&format!("{rect}.scrub(by: 0.5)"), masks), 0);
+}
+
+#[test]
 fn optical_glass_radius_uses_scalar_corner_radius_while_fallback_keeps_corners() {
     use loom_runtime::display::{Scene, Step};
     let bytes = drawing_document(r#"
