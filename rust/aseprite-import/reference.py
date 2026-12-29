@@ -2,10 +2,6 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
-import sys
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
-import swift_bridge
 
 parser = argparse.ArgumentParser()
 parser.add_argument("out", type=Path)
@@ -14,14 +10,21 @@ parser.add_argument("--target")
 args = parser.parse_args()
 out = args.out.resolve()
 out.mkdir(exist_ok=True, parents=True)
-src = args.swift_tree.resolve() / "Sources"
-OLD = "5b47eb369"
-old = out / "old"
-reader = old / "Sources/LoomAsepriteImport"
-if not reader.exists():
-    old.mkdir(exist_ok=True)
-    archive = subprocess.run(["git", "-C", args.swift_tree.resolve(), "archive", OLD, "Sources/LoomAsepriteImport"], check=True, capture_output=True).stdout
-    subprocess.run(["tar", "-x", "-C", old], input=archive, check=True)
+revision = "d190a4e6e413d63fc66375c9331dc7fefa5fc6b2"
+modules = [
+    ("LoomWireBytes", ["ByteWords.swift", "LoomInflater.swift", "WireBytes.swift"]),
+    ("LoomGame", ["Sprites.swift", "PixelArt.swift"]),
+]
+old = out / revision
+old.mkdir(exist_ok=True)
+src = old / "Sources"
+reader = src / "LoomAsepriteImport"
+archive = subprocess.run([
+    "git", "-C", args.swift_tree.resolve(), "archive", revision,
+    "Sources/LoomAsepriteImport", "Sources/LoomFuzz/Fuzz.swift", "Sources/LoomFuzz/FuzzAseprite.swift",
+    *(f"Sources/{module}/{name}" for module, names in modules for name in names),
+], check=True, capture_output=True).stdout
+subprocess.run(["tar", "-x", "-C", old], input=archive, check=True)
 fuzz = (src / "LoomFuzz/Fuzz.swift").read_text()
 ase = (src / "LoomFuzz/FuzzAseprite.swift").read_text()
 rng = fuzz[fuzz.index("public struct LoomFuzzRng"):fuzz.index("public enum LoomFuzz")]
@@ -107,11 +110,11 @@ if args.count == 4 {
 }
 """
 (out / "main.swift").write_text(driver)
-swift = [os.environ.get("SWIFTC","swiftc"),"-O","-j","6","-package-name","Loom","-I",out,*swift_bridge.include(out/"target"),"-module-cache-path",out/"modules"]
+swift = [os.environ.get("SWIFTC","swiftc"),"-O","-j","6","-package-name","Loom","-I",out,"-module-cache-path",out/"modules"]
 if args.target:
     swift.extend(["-target",args.target])
-objects = swift_bridge.build(out/"target",swift)
-for module, files in [("LoomWireBytes",["LoomInflater.swift","WireBytes.swift"]),("LoomGame",["Sprites.swift","PixelArt.swift"])]:
+objects = []
+for module, files in modules:
     obj = out / (module + (".obj" if os.name == "nt" else ".o"))
     subprocess.run([*swift,"-parse-as-library","-whole-module-optimization","-emit-object","-emit-module","-module-name",module,
                     "-emit-module-path",out/(module+".swiftmodule"),*[src/module/f for f in files],"-o",obj],check=True,cwd=out)

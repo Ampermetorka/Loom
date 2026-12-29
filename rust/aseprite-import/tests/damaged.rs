@@ -462,7 +462,7 @@ fn clips_keep_the_duration_of_every_frame() {
         ("t", &[0, 1][..], true)
     );
     assert_eq!(run.holds, [0.1, 0.25]);
-    assert!((run.fps - 1000.0 / 175.0).abs() < 0.01);
+    assert!((run.fps - 1000.0 / 175.0).abs() < 0.001);
     let twice = two(250, &[(0, 1, 2)]);
     assert_eq!(twice.frames, [0, 1, 0, 1]);
     assert_eq!(twice.holds, [0.1, 0.25, 0.1, 0.25]);
@@ -475,4 +475,50 @@ fn clips_keep_the_duration_of_every_frame() {
     assert_eq!(even.fps, 10.0);
     let single = sheet(&file(2, 32, &[layer(0, false, 255), solid(0, 2, RED)]));
     assert_eq!((single.clips[0].fps, &single.clips[0].frames[..]), (0.0, &[0][..]));
+}
+
+#[test]
+fn raw_compressed_and_linked_cels_keep_their_pixels_and_offsets() {
+    let pixels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 255];
+    let mut compressed = cel(0, 2, true, &[120, 156, 99, 96, 64, 5, 0, 0, 16, 0, 1]);
+    compressed[8..13].copy_from_slice(&[1, 0, 1, 0, 128]);
+    let data = frames(
+        8,
+        32,
+        &[
+            (100, vec![layer(0, false, 255), cel(0, 2, false, &pixels)]),
+            (150, vec![compressed]),
+            (100, vec![link(0, 0)]),
+        ],
+    );
+    let document = parse(&data).unwrap();
+    assert!(document.layers()[0].visible);
+    let frames = document.frames();
+    assert_eq!(frames.len(), 3);
+    let raw = &frames[0].cels[0];
+    assert_eq!((raw.width, raw.height), (2, 2));
+    assert_eq!(raw.pixels.as_ref(), pixels);
+    let unpacked = &frames[1].cels[0];
+    assert_eq!((unpacked.x, unpacked.y, unpacked.opacity), (1, 1, 128));
+    assert_eq!(unpacked.pixels.as_ref(), [0; 16]);
+    let linked = &frames[2].cels[0];
+    assert_eq!((linked.layer, linked.linked), (0, Some(0)));
+    let drawn = canvases(&data);
+    assert_eq!(drawn[0], drawn[2]);
+    assert_eq!(drawn[1], [[0; 4]; 64]);
+}
+
+#[test]
+fn slices_in_one_chunk_share_a_long_name() {
+    let mut body = 4096_u32.to_le_bytes().to_vec();
+    body.extend([0; 8]);
+    body.extend(u16::MAX.to_le_bytes());
+    body.extend(vec![b'n'; usize::from(u16::MAX)]);
+    body.extend(vec![0; 20 * 4096]);
+    let data = file(2, 32, &[chunk(0x2022, &body)]);
+    let document = parse(&data).unwrap();
+    let slices = document.slices();
+    assert_eq!(slices.len(), 4096);
+    assert_eq!(slices[0].name.len(), usize::from(u16::MAX));
+    assert!(slices.iter().all(|s| std::ptr::eq(s.name, slices[0].name)));
 }
