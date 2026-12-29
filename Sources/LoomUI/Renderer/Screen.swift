@@ -84,6 +84,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
+        defer { if parent == nil { RenderWindows.current.shield(!drawsRustPage || showsGuarded) } }
         (drawsRustPage, rustPagePlace, rustPageTime, declined) = (false, nil, nil, false)
         #if LOOM_NO_SWIFT_ENGINE
         if needsInputLayout { takeUpdates(in: size); relayout() }
@@ -1015,11 +1016,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let places = (runtime.changeCount, session.engine.moveCount, painter.scrollPlaces, painter.moves || scrolling)
         finishPointer(at: time, places: places, drawsAgainSoon: swiping || scrolling || !slides.isEmpty || [wake, painter.paced].contains { $0.map { $0 <= 1.0 / 30 } == true })
         publish()
-        var speaking: Double?
-        if parent == nil {
-            RenderWindows.current.shield(showsGuarded)
-            speaking = describe(at: time)
-        }
+        if parent == nil { RenderWindows.current.shield(showsGuarded) }
+        let speaking = parent == nil ? describe(at: time) : nil
         #if LOOM_PORTABLE
         sound?.didRender()
         tiltsMoved()
