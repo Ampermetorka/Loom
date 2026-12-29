@@ -12,6 +12,7 @@ enum Step {
     Open,
     Dismiss,
     Toggle,
+    Select(isize),
 }
 
 const SOURCE: Rect = Rect::new(314., 278., 54., 54.);
@@ -26,6 +27,7 @@ const fn selected(row: isize) -> Event {
     (false, row, true)
 }
 
+#[derive(Clone)]
 struct Live {
     menu: Menu,
     events: Vec<Event>,
@@ -42,16 +44,19 @@ impl Live {
     }
     fn run(&mut self, steps: &[Step]) {
         for step in steps {
-            let (action, x, y, delta) = match *step {
-                Open => (0, 0., 0., 0.),
-                Dismiss => (1, 0., 0., 0.),
-                Toggle => (2, 0., 0., 0.),
-                Down(x, y) => (4, x, y, 0.),
-                Move(x, y) => (5, x, y, 0.),
-                Up(x, y) => (6, x, y, 0.),
-                Wait(delta) => (8, 0., 0., delta),
-            };
-            self.menu.act(action, Point { x, y }, -1, delta);
+            self.menu.opened = false;
+            self.menu.dismissed = false;
+            self.menu.selection = -1;
+            match *step {
+                Open => self.menu.update(true, 0.),
+                Dismiss => self.menu.update(false, 0.),
+                Toggle => self.menu.update(!self.menu.presented, 0.),
+                Select(row) => self.menu.select(row),
+                Down(x, y) => self.menu.down(Point { x, y }),
+                Move(x, y) => self.menu.moved(Point { x, y }),
+                Up(x, y) => self.menu.up(Point { x, y }),
+                Wait(delta) => self.menu.advance(delta),
+            }
             let event = (self.menu.opened, self.menu.selection, self.menu.dismissed);
             if event != (false, -1, false) {
                 self.events.push(event);
@@ -452,4 +457,46 @@ fn reopening_mid_close_goes_back_to_a_circle_without_a_jump() {
         let Shape { size: Size { width, height }, radius, .. } = shown(&value).shape;
         near([radius], [width.min(height) / 2.], 0.5);
     }
+}
+
+#[test]
+fn a_drag_from_the_button_reaches_the_row_and_its_frame() {
+    let mut live = Live::after(false, &[PRESS, Wait(0.5)]);
+    assert_eq!(live.menu.highlighted_row, -1);
+    live.run(&[Move(240., 370.), Wait(3.)]);
+    assert_eq!(live.menu.highlighted_row, 2);
+    let frame = live.frame();
+    near([frame.highlight.min_y(), frame.highlight_opacity], [94., 1.], 0.01);
+    assert_eq!([frame.menu_opacity, frame.source_opacity, frame.caption_opacity], [1., 1., 0.]);
+    assert!(frame.shows_menu && !frame.shows_source);
+    live.run(&[Up(240., 370.)]);
+    assert_eq!(std::mem::take(&mut live.events), [OPENED, selected(2)]);
+    live.run(&[Toggle, Dismiss]);
+    assert_eq!(live.events, [OPENED, DISMISSED]);
+    live.run(&[Wait(3.)]);
+    assert!(live.menu.at_rest());
+    near([live.source().size.width], [54.], 0.01);
+}
+
+#[test]
+fn the_touch_glow_reaches_the_frame() {
+    let live = Live::after(true, &[Down(243., 393.), Wait(0.1), Move(243., 404.), Wait(3.)]);
+    near([live.frame().touch_glow_size], [320.], 0.5);
+    near([live.frame().touch_glow_opacity], [0.25], 0.005);
+}
+
+#[test]
+fn sampling_a_copy_does_not_advance_or_reconfigure_the_live_menu() {
+    let live = Live::after(false, &[Open]);
+    let mut sample = live.clone();
+    sample.run(&[Wait(0.4), Select(2)]);
+    assert!(live.menu.presented);
+    assert_eq!(live.menu.time, 0.);
+    assert_eq!(live.events, [OPENED]);
+    assert_eq!(sample.events, [OPENED, selected(2)]);
+    let mut other = live.menu;
+    other.settings.row_height = 20.;
+    let point = Point { x: 150., y: 340. };
+    assert_eq!(other.row(point), 2);
+    assert_eq!(live.menu.row(point), 1);
 }
