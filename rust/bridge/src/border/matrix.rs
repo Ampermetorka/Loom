@@ -1,5 +1,6 @@
 use super::guard;
 use loom_motion::transforms::Matrix;
+use loom_runtime::controls::{Point, hit::ProjectivePose};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -13,7 +14,49 @@ impl From<Matrix> for Transform {
     }
 }
 
+#[derive(Default)]
+#[repr(C)]
+struct Hit {
+    x: f64,
+    y: f64,
+    found: bool,
+}
+
+impl Transform {
+    fn pose(&self, x: f64, y: f64) -> ProjectivePose {
+        let [xx, xy, _, xw, yx, yy, _, yw, _, _, _, _, tx, ty, _, tw] = self.elements;
+        ProjectivePose {
+            center: Point { x, y },
+            xx,
+            xy,
+            xw,
+            yx,
+            yy,
+            yw,
+            tx,
+            ty,
+            tw,
+        }
+    }
+}
+
+fn unpose(t: Transform, x: f64, y: f64, cx: f64, cy: f64, plugin: bool) -> Hit {
+    let pose = t.pose(cx, cy);
+    let Some(p) = pose.unpose(Point { x, y }, plugin) else {
+        return Hit::default();
+    };
+    let projective = pose.xw != 0. || pose.yw != 0. || pose.tw != 1.;
+    Hit {
+        x: p.x,
+        y: p.y,
+        found: plugin || !projective || p.x != -f64::MAX,
+    }
+}
+
 control_calls! {
+    fn loom_matrix_unpose(t:Transform, x:f64, y:f64, cx:f64, cy:f64, plugin:bool) -> Hit = Hit::default(),
+        unpose(t, x, y, cx, cy, plugin);
+    fn loom_matrix_translation(t:Transform) -> bool = false, t.pose(0., 0.).is_translation();
     fn loom_matrix_rotation(angle:f64, x:f64, y:f64, z:f64) -> Transform = Matrix::IDENTITY.into(),
         Matrix::rotation(angle, [x, y, z]).into();
     fn loom_matrix_mix(a:Transform, b:Transform, k:f64) -> Transform = a,
@@ -73,6 +116,39 @@ mod tests {
                 loom_matrix_rotation(1., x, 0., 0.).elements,
                 Matrix::IDENTITY.0
             );
+        }
+    }
+
+    #[test]
+    fn singular_local_poses_are_misses_but_plugins_preserve_the_point() {
+        let singular: Transform = Matrix::IDENTITY.scaled(0., 1., 1.).into();
+        assert!(!loom_matrix_unpose(singular, 5., 7., 10., 20., false).found);
+        let p = loom_matrix_unpose(singular, 5., 7., 10., 20., true);
+        assert_eq!((p.x, p.y, p.found), (5., 7., true));
+    }
+
+    #[test]
+    fn points_behind_the_projection_remain_outside_for_plugins() {
+        let mut t: Transform = Matrix::IDENTITY.into();
+        assert!(loom_matrix_translation(t));
+        t.elements[3] = -1.;
+        assert!(!loom_matrix_translation(t));
+        assert!(!loom_matrix_unpose(t, -2., 0., 0., 0., false).found);
+        let p = loom_matrix_unpose(t, -2., 0., 0., 0., true);
+        assert_eq!((p.x, p.y), (-f64::MAX, -f64::MAX));
+    }
+
+    #[test]
+    fn a_centered_pose_inverts_translation_scale_and_axis_skew() {
+        let mut t: Transform = Matrix::IDENTITY.into();
+        t.elements[0] = 2.;
+        t.elements[1] = 1.;
+        t.elements[5] = 3.;
+        t.elements[12] = 5.;
+        t.elements[13] = -3.;
+        for plugin in [true, false] {
+            let p = loom_matrix_unpose(t, 23., 27., 10., 20., plugin);
+            assert_eq!((p.x, p.y, p.found), (14., 22., true));
         }
     }
 }

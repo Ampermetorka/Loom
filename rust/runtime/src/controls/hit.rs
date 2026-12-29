@@ -41,7 +41,7 @@ impl ProjectivePose {
         crate::display::Affine { a, b, c, d, tx, ty }
     }
 
-    fn unpose(self, p: Point, plugin: bool) -> Option<Point> {
+    pub fn unpose(self, p: Point, plugin: bool) -> Option<Point> {
         let center = self.center;
         if self.xw == 0. && self.yw == 0. && self.tw == 1. {
             if !plugin && self.xx == 1. && self.yy == 1. && self.xy == 0. && self.yx == 0. {

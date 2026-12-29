@@ -31,7 +31,7 @@ public struct LoomTransform3D: Equatable, Sendable {
         self.init(m11: m.a, m12: m.b, m13: 0, m14: 0, m21: m.c, m22: m.d, m23: 0, m24: 0, m31: 0, m32: 0, m33: 1, m34: 0, m41: m.tx, m42: m.ty, m43: 0, m44: 1)
     }
 
-    private var matrix: LoomTransformMatrix {
+    package var matrix: LoomTransformMatrix {
         LoomTransformMatrix(elements: (m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44))
     }
 
