@@ -12275,9 +12275,7 @@ control_calls! {
 control_calls! {
     fn loom_scroll_fraction(view:scroll::Viewport) -> f64 = 0., view.position().scrolled_percent();
     fn loom_scroll_page_percent(view:scroll::Viewport) -> f64 = 100., view.position().page_percent();
-    fn loom_scroll_page_length(view:scroll::Viewport) -> f64 = 1., view.position().page_length;
     fn loom_scroll_turn(view:scroll::Viewport,direction:u8) -> f64 = f64::NAN, view.turn(direction);
-    fn loom_scroll_at_percent(view:scroll::Viewport,percent:f64) -> f64 = f64::NAN, view.position().at_percent(percent);
     fn loom_scroll_move(view:scroll::Viewport,delta:f64) -> f64 = f64::NAN, view.motion(delta);
     fn loom_scroll_bottom(value:f64,limit:f64) -> bool = false, value>=limit-0.5;
     fn loom_glide_tick(id:u64,time:f64,current:f64,limit:f64,prepare:bool) -> scroll::GlideTick = scroll::GlideTick::new(current,true,current,limit,false), crate::with::<GlidePlan,_>(id,|p|scroll::GlideTick::at(p,time,current,limit,prepare)).unwrap_or_else(||scroll::GlideTick::new(current,true,current,limit,false));

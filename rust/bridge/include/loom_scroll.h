@@ -121,9 +121,7 @@ LoomWheelRollStep loom_wheel_add(LoomWheelRoll roll, double distance, double now
 LoomWheelRollStep loom_wheel_advance(LoomWheelRoll roll, LoomScrollViewport view, double now, double scale);
 double loom_scroll_fraction(LoomScrollViewport view);
 double loom_scroll_page_percent(LoomScrollViewport view);
-double loom_scroll_page_length(LoomScrollViewport view);
 double loom_scroll_turn(LoomScrollViewport view, uint8_t direction);
-double loom_scroll_at_percent(LoomScrollViewport view, double percent);
 double loom_scroll_move(LoomScrollViewport view, double delta);
 bool loom_scroll_bottom(double value, double limit);
 LoomGlideTick loom_glide_tick(uint64_t id, double time, double current, double limit, bool prepare);

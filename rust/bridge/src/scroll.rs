@@ -717,6 +717,18 @@ impl RollStep {
     }
 }
 
+#[test]
+fn page_lengths_and_percentage_destinations_use_the_viewport() {
+    let list = Viewport { value: 0., limit: 1000., length: 200., leading: 10., trailing: 0., horizontal: false };
+    let strip = Viewport { length: 300., leading: 0., horizontal: true, ..list };
+    assert_eq!(list.position().page_length, 166.);
+    assert_eq!(strip.position().page_length, 276.);
+    let current = Viewport { value: 100., leading: 0., ..list }.position();
+    for (percent, offset) in [(0., 0.), (25., 250.), (100., 1000.), (400., 1000.), (-4., 0.), (f64::NAN, 100.)] {
+        assert_eq!(current.at_percent(percent), offset);
+    }
+}
+
 impl Viewport {
     pub fn position(self) -> ScrollPosition {
         ScrollPosition {
