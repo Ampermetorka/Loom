@@ -108,11 +108,9 @@ impl<'doc> Screen<'doc> {
             if tree.n(view).kind != Kind::Media {
                 continue;
             }
-            let order = names.len() as i64;
-            let name = match shown.session.instance_locals(at as u32).and_then(|locals| locals.first()) {
-                Some(&Value::Int(name)) => name,
-                _ => order,
-            };
+            let properties = shown.session.instances()[at].properties.slice(shown.session.properties()).unwrap();
+            let image = properties.iter().find(|p| p.key == loom_compiler::PropKey::Image as u16).unwrap();
+            let name = shown.session.values().text(image.value).unwrap().parse::<i64>().unwrap();
             names.insert(at as u32, name);
         }
         let mut places = BTreeMap::new();
