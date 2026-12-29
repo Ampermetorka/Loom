@@ -1,12 +1,12 @@
 use super::{Kind, Machine, Programs, pictures::{FillPicture, FillPictures, sample, sample_layer, sample_rgba}};
 use loom_pixels::{share, workers};
 use loom_runtime::{
-    display::{SceneShader, ShaderInstance},
+    display::{SceneShader, ShaderInstance, ShaderPlacement},
     identity::InstanceId,
     session::Session,
 };
 use loom_shader_program::{
-    Binary, Detail, Expr, Image, Input, Intrinsic, PathStep, Placement, Program, Quad, Scalar, Stmt, Type,
+    Binary, Detail, Expr, Image, Input, Intrinsic, PathStep, Placement, Program, Quad, Scalar, Stmt, Target, Type,
 };
 use std::{collections::HashMap, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant}};
 
@@ -557,6 +557,21 @@ fn sampled(
     }
 }
 
+fn rgba(color: &[[f32; 4]], covers: bool) -> Vec<u8> {
+    let byte = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u8;
+    let mut pixels = Vec::with_capacity(color.len() * 4);
+    for &[r, g, b, a] in color {
+        if r == 0. && g == 0. && b == 0. && a == 0. {
+            pixels.extend([0, 0, 0, 0]);
+        } else {
+            let a = a.min(1.);
+            let most = if covers { a } else { 1. };
+            pixels.extend([byte(r.min(most)), byte(g.min(most)), byte(b.min(most)), byte(a)]);
+        }
+    }
+    pixels
+}
+
 impl DocumentFills {
     pub fn begin(&mut self, session: &Session<'_>) {
         let key = SourceKey::of(session);
@@ -619,6 +634,9 @@ impl DocumentFills {
         atlas: Option<&GlyphAtlas>,
         pictures: &FillPictures,
     ) -> Option<FillImage> {
+        if let Some(placed) = &shader.placed {
+            return self.render_placed(session, element, shader, placed, size, scale, pictures);
+        }
         if let Some(instances) = shader.instances.as_deref() {
             return self.render_instances(session, element, shader, instances, size, scale, atlas, pictures);
         }
@@ -750,6 +768,59 @@ impl DocumentFills {
                 work: None,
                 shown: true,
             };
+            self.kept.insert(element, kept);
+        }
+        Some(image)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_placed(
+        &mut self,
+        session: &Session<'_>,
+        element: Option<InstanceId>,
+        shader: &SceneShader,
+        placed: &ShaderPlacement,
+        size: [f64; 2],
+        scale: f64,
+        pictures: &FillPictures,
+    ) -> Option<FillImage> {
+        const MOVING_SIDE: f64 = 128.;
+        const STILL_SIDE: f64 = 384.;
+        const MOST_WORK: f64 = 2e7;
+        if !size.iter().chain([&scale]).all(|side| side.is_finite() && *side > 0.) {
+            return None;
+        }
+        let (cost, fragment) = self.compiled_fill(session, &shader.name, &[Kind::Instance])?;
+        let (extra, placer) = self.compiled_fill(session, &placed.name, &[Kind::Place])?;
+        if [cost, extra].map(|cost| f64::from(cost as f32 / 16.)).iter().sum::<f64>() > MOST_WORK {
+            return None;
+        }
+        let most = if shader.moving { MOVING_SIDE } else { STILL_SIDE };
+        let fit = scale.min(most / size[0].max(size[1]));
+        let [width, height] = size.map(|side| (side * fit).round().max(1.) as usize);
+        if let Some(kept) = element.and_then(|element| self.kept.get_mut(&element))
+            && kept.size == size
+            && [kept.image.width, kept.image.height] == [width, height]
+            && kept.shader == *shader
+        {
+            kept.shown = true;
+            return Some(kept.image.clone());
+        }
+        self.remaining = self.remaining.checked_sub(width * height)?;
+        let mut color = vec![[0.; 4]; width * height];
+        let placement = Placement {
+            width,
+            height,
+            size: size.map(|side| side as f32),
+            time: shader.seconds,
+            arguments: &shader.arguments,
+            count: placed.count,
+        };
+        placement.draw(&mut (*fragment).clone(), &mut (*placer).clone(), Target::Dense(&mut color), &mut |_, _, _| [0.; 4]);
+        let image = FillImage { width, height, pixels: rgba(&color, true).into() };
+        self.draws = self.draws.wrapping_add(1);
+        if let Some(element) = element {
+            let kept = Kept { shader: shader.clone(), pictures: pictures.clone(), size, image: image.clone(), scale, work: None, shown: true };
             self.kept.insert(element, kept);
         }
         Some(image)
@@ -950,21 +1021,10 @@ impl DocumentFills {
                 return None;
             }
         }
-        let byte = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u8;
-        let mut pixels = Vec::with_capacity(width * height * 4);
-        for &[r, g, b, a] in &color {
-            if r == 0. && g == 0. && b == 0. && a == 0. {
-                pixels.extend([0, 0, 0, 0]);
-            } else {
-                let a = a.min(1.);
-                let most = if covers { a } else { 1. };
-                pixels.extend([byte(r.min(most)), byte(g.min(most)), byte(b.min(most)), byte(a)]);
-            }
-        }
         Some(FillImage {
             width,
             height,
-            pixels: pixels.into(),
+            pixels: rgba(&color, covers).into(),
         })
     }
 
@@ -1158,6 +1218,7 @@ mod tests {
             columns: 0,
             textures: [None, None],
             instances: None,
+            placed: None,
             glyph_atlas: None,
         };
         let image = fills
@@ -1192,6 +1253,7 @@ mod tests {
             columns: 0,
             textures: [None, None],
             instances: None,
+            placed: None,
             glyph_atlas: None,
         };
         let mut fills = DocumentFills::default();
@@ -1239,6 +1301,7 @@ mod tests {
             columns: 0,
             textures: [None, None],
             instances: None,
+            placed: None,
             glyph_atlas: None,
         };
         for [width, height] in [[19, 25], [512, 1025]] {
@@ -1300,6 +1363,7 @@ mod tests {
             columns: 0,
             textures: [None, None],
             instances: None,
+            placed: None,
             glyph_atlas: None,
         };
         let machine = Machine::with_slopes(&program).unwrap();
@@ -1371,6 +1435,7 @@ mod tests {
                 None,
             ],
             instances: None,
+            placed: None,
             glyph_atlas: None,
         };
         let image = fills
@@ -1406,6 +1471,7 @@ mod tests {
             columns: 0,
             textures: [None, Some(element(filter))],
             instances: None,
+            placed: None,
             glyph_atlas: None,
         };
         let stripes: Vec<u8> = (0..64).flat_map(|at| if at % 2 == 0 { [255; 4] } else { [0; 4] }).collect();
@@ -1482,7 +1548,7 @@ mod tests {
         let input = ShaderTexture { source: TextureSource::Asset("icon".into()), wrap: TextureWrap::Clamp, filter: TextureFilter::Nearest };
         let shader = SceneShader {
             name: "atlas".into(), arguments: Default::default(), seconds: 0., moving: false, passes: Vec::new(),
-            blurs: Vec::new(), starts: Vec::new(), columns: 0, textures: [Some(input), None], instances: None, glyph_atlas: None,
+            blurs: Vec::new(), starts: Vec::new(), columns: 0, textures: [Some(input), None], instances: None, placed: None, glyph_atlas: None,
         };
         let (packed, quads) = pack_instances(&[instance], None);
         let pixels = [255, 0, 0, 255, 0, 0, 255, 255];
@@ -1547,6 +1613,7 @@ mod tests {
             columns: 0,
             textures: [None, None],
             instances: None,
+            placed: None,
             glyph_atlas: None,
         };
         let pictures = FillPictures::default();

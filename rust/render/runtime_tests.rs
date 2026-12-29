@@ -1907,6 +1907,7 @@ fn built_in_shader_fills_draw_without_a_document_picture() {
         columns: 0,
         textures: [None, None],
         instances: None,
+        placed: None,
         glyph_atlas: None,
     };
     shader.arguments[0] = [1., 0., 0., 1.];

@@ -5845,6 +5845,49 @@ MetalView("waves", shade, animated: true, clock: ["speed": 0.5, "boost": 1, "boo
 }
 
 #[test]
+fn a_place_shader_puts_the_instances_of_a_fill_where_it_says() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::page::{Page, Surface};
+    let source = r##"
+MetalView("spark", [0.5, 0.25, 0, 1], instances: 3, place: "sparkPlace").frame(width: 24, height: 8)
+
+shader spark """
+LOOM_INSTANCE(spark) {
+    return half4(half3(u.args[0].rgb), 1) * half(instance.opacity * instance.args.x);
+}
+"""
+shader sparkPlace """
+LOOM_PLACE(sparkPlace) {
+    return float4x4(float4(4 + instance.index * 8, 4, 4, 0), float4(1), float4(0), float4(1 - instance.index, 0, 0, 0) + float4(instance.index * 0.5, 0, 0, 0));
+}
+"""
+"##;
+    let bytes = compiled(source);
+    let surface = Surface { viewport: Size { width: 24., height: 8. }, ..Surface::default() };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let shot = page.snapshot().unwrap();
+    assert!(shot.display.drawing().unwrap().missing.is_empty());
+    for scale in [1., 2.] {
+        let mut pictures = ScenePictures::default();
+        pictures.prepare_frame(&shot, scale, true).unwrap();
+        let image = pictures.images().first().expect("a picture of the placed instances");
+        let (width, height) = (24 * scale as usize, 8 * scale as usize);
+        assert_eq!((image.width, image.height), (width, height));
+        let whole = [128, 64, 0, 255];
+        let half = [64, 32, 0, 128];
+        for (at, pixel) in image.pixels.as_chunks::<4>().0.iter().enumerate() {
+            let [x, y] = [at % width, at / width].map(|side| side / scale as usize);
+            let expected = match x {
+                2..6 if (2..6).contains(&y) => whole,
+                10..14 if (2..6).contains(&y) => half,
+                _ => [0; 4],
+            };
+            assert_eq!(*pixel, expected, "({x}, {y}) at {scale}x");
+        }
+    }
+}
+
+#[test]
 fn the_passes_after_instances_read_what_they_left_even_without_an_alpha() {
     use loom_render::scene_pictures::ScenePictures;
     use loom_runtime::page::{Page, Surface};

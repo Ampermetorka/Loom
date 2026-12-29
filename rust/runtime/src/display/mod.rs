@@ -170,7 +170,7 @@ pub use scene::{
 pub(crate) use scene::EffectTable;
 pub use shader::{
     EffectFrames,
-    SceneShader, ShaderArguments, ShaderGlyphAtlas, ShaderInstance, ShaderPass, ShaderTexture, TextureFilter, TextureSource, TextureWrap,
+    SceneShader, ShaderArguments, ShaderGlyphAtlas, ShaderInstance, ShaderPass, ShaderPlacement, ShaderTexture, TextureFilter, TextureSource, TextureWrap,
     effect_reach, scatter_dimensions, scatter_limit,
 };
 pub use space::GradientSpace;

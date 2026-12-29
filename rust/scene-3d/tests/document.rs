@@ -1869,6 +1869,7 @@ fn document_fills_reuses_compiled_programs_and_invalidates_across_documents() {
         columns: 0,
         textures: [None, None],
         instances: None,
+        placed: None,
         glyph_atlas: None,
     };
 

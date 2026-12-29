@@ -291,7 +291,14 @@ pub struct Shader {
     mosaic: Option<(Arc<[f32]>, u32)>,
     textures: [Option<ShaderTexture>; 2],
     pub(super) instances: Option<Arc<[ShaderInstance]>>,
+    placed: Option<ShaderPlacement>,
     glyph_atlas: Option<ShaderGlyphAtlas>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShaderPlacement {
+    pub name: Arc<str>,
+    pub count: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -306,6 +313,7 @@ pub struct SceneShader {
     pub columns: u32,
     pub textures: [Option<ShaderTexture>; 2],
     pub instances: Option<Arc<[ShaderInstance]>>,
+    pub placed: Option<ShaderPlacement>,
     pub glyph_atlas: Option<ShaderGlyphAtlas>,
 }
 
@@ -1328,10 +1336,15 @@ impl Shader {
                 }
             }
         }
-        let placed = given("place")?;
-        let instances = if fills && has_instances && !placed {
+        let place = match fields.find("place")? {
+            Some(Value::String(id)) if has_instances => Some(fields.values.string(id)?).filter(|name| !name.is_empty()),
+            _ => None,
+        };
+        let max_items = if trusted { MAX_APP_INSTANCES } else { MAX_INSTANCES };
+        let count = fields.input("instances")?.double().filter(|count| count.is_finite()).unwrap_or(0.);
+        let placed = place.map(|name| ShaderPlacement { name: name.into(), count: count.clamp(0., max_items as f64) as usize });
+        let instances = if fills && has_instances && placed.is_none() {
             let raw = fields.find("instances")?.unwrap_or(Value::Null);
-            let max_items = if trusted { MAX_APP_INSTANCES } else { MAX_INSTANCES };
             read_instances(fields.values, raw, max_items)?
         } else {
             None
@@ -1339,13 +1352,13 @@ impl Shader {
         if is_builtin_instanced && instances.is_none() {
             return Ok(None);
         }
-        let mut is_partial = placed;
-        if fills {
+        let mut is_partial = false;
+        if fills && placed.is_none() {
             is_partial |= (has_instances && instances.is_none())
                 || partial_passes
                 || (!passes.is_empty() && BUILTIN_FILLS.contains(&name))
                 || partial_textures;
-        } else if name != "mosaic" {
+        } else if !fills && name != "mosaic" {
             is_partial |= given("textures")?;
         }
         let clamped_limit = if (fills && (BUILTIN_FILLS.contains(&name) || is_builtin_instanced))
@@ -1365,12 +1378,13 @@ impl Shader {
             fills,
             still: truthy("still")?,
             trusted,
-            passes,
-            blurs,
+            passes: if placed.is_some() { Vec::new() } else { passes },
+            blurs: if placed.is_some() { Vec::new() } else { blurs },
             clock,
             mosaic,
             textures,
             instances,
+            placed,
             glyph_atlas,
             is_partial,
         }))
@@ -1441,6 +1455,7 @@ impl Shader {
             columns: 0,
             textures: self.textures.clone(),
             instances: self.instances.clone(),
+            placed: self.placed.clone(),
             glyph_atlas: self.glyph_atlas.clone(),
         });
         pen.put(Step::Shader { shell, shader });
@@ -1517,6 +1532,7 @@ impl Shader {
             columns,
             textures: [None, None],
             instances: None,
+            placed: None,
             glyph_atlas: None,
         });
         pen.open(Effect::Shader { shell, shader });
@@ -1839,8 +1855,34 @@ mod tests {
             ],
             &timing::MotionLimits::TRUSTED,
         ).unwrap();
-        assert!(placed.is_partial);
+        assert!(!placed.is_partial);
         assert!(placed.instances.is_none());
+        assert_eq!(placed.placed, Some(ShaderPlacement { name: "spot".into(), count: 0 }));
+
+        let many = |count: f64, place: &str, limits: &timing::MotionLimits| {
+            read(
+                &[
+                    ("value", Input::Text("halves")),
+                    ("fill", Input::Bool(true)),
+                    ("instances", Input::Double(count)),
+                    ("place", Input::Text(place)),
+                    ("passes", Input::List(&[Input::Record(&[("blur", Input::Double(2.0))])])),
+                ],
+                limits,
+            ).unwrap()
+        };
+        for (count, limits, most) in [
+            (2.9, &timing::MotionLimits::TRUSTED, 2),
+            (-1.0, &timing::MotionLimits::TRUSTED, 0),
+            (f64::NAN, &timing::MotionLimits::TRUSTED, 0),
+            (1e9, &timing::MotionLimits::TRUSTED, MAX_APP_INSTANCES),
+            (1e9, &timing::MotionLimits::UNTRUSTED, MAX_INSTANCES),
+        ] {
+            let shader = many(count, "spot", limits);
+            assert_eq!(shader.placed.unwrap().count, most);
+            assert!(!shader.is_partial && shader.passes.is_empty() && shader.blurs.is_empty());
+        }
+        assert!(many(2.0, "", &timing::MotionLimits::TRUSTED).placed.is_none());
 
         let blurred_quad = read(
             &[

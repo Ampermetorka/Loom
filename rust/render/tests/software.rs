@@ -3176,6 +3176,7 @@ fn effect_shader_renders_builtin_group_filters_and_refuses_unknown_at_both_scale
             columns: 0,
             textures: [None, None],
             instances: None,
+            placed: None,
             glyph_atlas: None,
         });
         let box_shell = Shell {
