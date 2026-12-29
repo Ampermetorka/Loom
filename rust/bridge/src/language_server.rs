@@ -80,6 +80,7 @@ fn matches(request: &loom_compiler::Value) -> Result<String, String> {
 mod steps;
 #[cfg(feature = "language-server")]
 use loom_tools::runner::steps;
+mod edits;
 mod fixtures;
 
 #[cfg(not(feature = "language-server"))]
@@ -125,6 +126,9 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                     .spawn_scoped(scope, move || {
                         use loom_compiler::language::Fields;
                         let request = loom_compiler::json::read(input, 2_000_032, 52, true)?;
+                        if request.string("operation") == Some("edits") {
+                            return Some(edits::call(&request));
+                        }
                         if request.string("operation") == Some("testFiles") {
                             let path = std::path::Path::new(request.string("path")?);
                             return Some(discovery::test_files(path, path).map(paths));
