@@ -949,6 +949,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             surface.setSecretText(text, for: name)
         }
         for (name, field) in secretFields { surface.bindSecretField(name, field) }
+        retireRows(of: retired)
         retired.replacement = runtime
         dropRenderedText()
         if surface.session.lazyMargin == nil { surface.session.lazyMargin = margin }
@@ -969,7 +970,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         rebuildSlots()
         unmountHostedLayers()
         mountedEmoji = [:]
-        retireRows(of: retired)
         if trust == .app { bindLazyRowResources?(self) }
         if playbackActive { runtime.activateSources() }
         if committed { updateNow() }
