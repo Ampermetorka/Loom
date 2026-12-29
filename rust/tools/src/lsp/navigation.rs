@@ -156,8 +156,6 @@ pub(super) fn outline(doc: &Open) -> Value {
     )
 }
 
-/// The open documents by their path on disk. One answer resolves each path at most once.
-/// Nothing is kept for the next answer, because links and files change without a message.
 pub(super) struct ByPath<'a> {
     rest: RefCell<btree_map::Iter<'a, String, Rc<Open>>>,
     known: RefCell<HashMap<PathBuf, (&'a String, &'a Rc<Open>)>>,
@@ -170,7 +168,6 @@ impl<'a> ByPath<'a> {
             known: RefCell::default(),
         }
     }
-    /// The first open document at `path`, in the order of the URIs.
     pub fn find(&self, path: &Path) -> Option<(&'a String, &'a Rc<Open>)> {
         let mut known = self.known.borrow_mut();
         if let Some(doc) = known.get(path) {
@@ -248,7 +245,11 @@ impl<'a> Navigation<'a> {
         let doc = self
             .by_path
             .find(&target)
-            .and_then(|(u, _)| self.opened(u))
+            .map(|(uri, open)| Document {
+                uri: uri.clone(),
+                path: Some(target.clone()),
+                open: open.clone(),
+            })
             .unwrap_or_else(|| Document {
                 uri: uri(&target),
                 path: Some(target.clone()),
@@ -408,7 +409,8 @@ impl<'a> Navigation<'a> {
 #[test]
 fn one_answer_resolves_each_path_once() {
     let folder = std::env::temp_dir().join(format!("loom-tools-by-path-{}", std::process::id()));
-    fs::create_dir_all(&folder).unwrap();
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new().mode(0o700).create(&folder).unwrap();
     let folder = folder.canonicalize().unwrap();
     let link = folder.join("page.loom");
     let turn = |target| {

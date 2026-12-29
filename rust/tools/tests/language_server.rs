@@ -995,7 +995,6 @@ fn a_new_file_in_a_linked_folder_finds_its_modules() {
     assert_eq!(place.string("uri"), Some(root.uri("parts.loom").as_str()));
     assert_eq!(span(place.field("range")), [0, 10, 0, 14]);
 }
-/// What the page answers about `Row()` in its second line, and whether typing leaves it without errors.
 fn answers_about_row(c: &mut Client, page: &str) -> (bool, Option<String>, usize, bool) {
     let list = c.ask("textDocument/completion", &at(page, 1, 1));
     let items = list.field("result").field("items").as_list().unwrap();
