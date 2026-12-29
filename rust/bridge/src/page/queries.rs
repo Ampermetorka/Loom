@@ -1519,8 +1519,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 [Input::Bool(true)] => {
                     *reason = Reason::Stale;
                     let target = snapshot.layout.mounted_instance(page.activated()?)?;
-                    if unique(&snapshot, name, Some(target), reason)? != target { return None }
-                    target
+                    let items = snapshot.session.instances();
+                    std::iter::successors(Some(target), |&at| items.get(at as usize)?.parent)
+                        .find(|&at| snapshot.layout.unique_instance(snapshot.session, name, Some(at)).is_ok_and(|found| found[0] == Some(at)))?
                 }
                 [Input::List([generation, Input::Int(identity)])] => {
                     *reason = Reason::Stale;

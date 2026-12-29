@@ -2883,6 +2883,27 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_menu_pick_anchors_the_named_row_around_the_pressed_button() {
+        use Input::{Bool, Int, Null, Text};
+        let id = open(r#"VStack(spacing: 0) {
+            for i in range(0, 2) key i {
+                if i >= 0 {
+                    VStack(spacing: 0) { Rect().frame(width: 190, height: 40).onTap { emit("pick", i) } }.padding(5).id("menu." + str(i))
+                }
+            }
+        }"#);
+        let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        assert!(super::super::page_presented(id, revision));
+        let anchor = |name, action| super::super::queries::query(id, &[Text("popoverAnchor"), Text(name), Null, Int(0), action]);
+        let row = anchor("menu.1", Null).unwrap();
+        asked(id, &[Int(0), Int(100), Int(75), Int(1)]);
+        asked(id, &[Int(1), Int(100), Int(75), Null, Bool(false)]);
+        assert!(anchor("menu.1", Bool(true)).unwrap().ends_with(&row[row.len() - 32..]));
+        assert!(anchor("menu.0", Bool(true)).is_none());
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn busy_release_does_not_replay_the_press() {
         use Input::{Bool, Int, List, Null};
         let id = open(r#"Rect().frame(width: 200, height: 100).onTap { emit("tap") }"#);
