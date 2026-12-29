@@ -15,15 +15,7 @@ final class RustHostedRowPartsTests: DesktopStageTestCase {
         hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
     }
 
-    private struct Answers: Equatable {
-        let pending: [Bool]
-        let shifts: [CGFloat]
-        let moving: [Bool]
-        let settled: [Bool]
-    }
-
-    private func resize(duration: Double, endDuringMotion: Bool, rust: Bool) throws -> Answers {
-        RustHostedPage.isOn = rust
+    private func resize(duration: Double, endDuringMotion: Bool = false, pending: [Bool], shifts: [CGFloat], moving: [Bool]) throws {
         let size = CGSize(width: 120, height: 100), window = LoomViewWindow(size: size)
         defer { withExtendedLifetime(window) {} }
         let view = LoomView(document: try LoomCompiler.compile("""
@@ -49,7 +41,7 @@ final class RustHostedRowPartsTests: DesktopStageTestCase {
         screen.clock.uptime = { 0 }
         func draw(_ time: Double) {
             screen.frame(size, scale: 1, time: time)
-            XCTAssertEqual(screen.drawsRustPage, rust, screen.fallbackReason ?? "")
+            XCTAssertTrue(screen.drawsRustPage, screen.fallbackReason ?? "")
         }
         view.updateNow()
         draw(1)
@@ -73,38 +65,27 @@ final class RustHostedRowPartsTests: DesktopStageTestCase {
         view.runtime.set("expanded", .bool(true))
         view.updateNow()
         XCTAssertEqual(tops(), [old[0] + 20, old[1] + 20, old[2], old[3]])
-        let pending = parts.prefix(2).map(view.surface.movesItself)
+        XCTAssertEqual(parts.prefix(2).map(view.surface.movesItself), pending)
         func end() -> [CGFloat] {
             motion.end(LoomRowMotionPlan(slides: true, resizes: true), view: view, rows: rows)
             return parts.map { view.surface.rowShift(of: $0).y }
         }
-        let early: [CGFloat]? = endDuringMotion ? nil : end()
+        if !endDuringMotion { XCTAssertEqual(end(), shifts) }
         draw(1.01)
         draw(1.2)
-        let moving = answers()
-        let shifts = early ?? end()
+        XCTAssertEqual(answers(), moving)
+        if endDuringMotion { XCTAssertEqual(end(), shifts) }
         draw(1.6)
-        return Answers(pending: pending, shifts: shifts, moving: moving, settled: answers())
+        XCTAssertEqual(answers(), [false, false, false, false])
     }
-
-    private func compare(duration: Double, endDuringMotion: Bool = false) throws -> Answers {
-        let rust = try resize(duration: duration, endDuringMotion: endDuringMotion, rust: true)
-        if !RustHostedPage.rustOnly { XCTAssertEqual(try resize(duration: duration, endDuringMotion: endDuringMotion, rust: false), rust) }
-        return rust
-    }
-
-    private let still = [false, false, false, false]
 
     func testTheRowSlidesItsPartsOnlyWhenThePageHasNoMovePending() throws {
-        XCTAssertEqual(try compare(duration: 0.4), Answers(pending: [true, true], shifts: [0, 0, 0, 0], moving: [true, true, false, false], settled: still))
-        XCTAssertEqual(try compare(duration: 0), Answers(pending: [false, false], shifts: [-20, -20, 0, 0], moving: still, settled: still))
+        try resize(duration: 0.4, pending: [true, true], shifts: [0, 0, 0, 0], moving: [true, true, false, false])
+        try resize(duration: 0, pending: [false, false], shifts: [-20, -20, 0, 0], moving: [false, false, false, false])
     }
 
     func testAResizingRowSkipsRunningMovesButAFadeDoesNotCountAsMovement() throws {
-        let result = try compare(duration: 0.4, endDuringMotion: true)
-        XCTAssertEqual(result.moving, [true, true, false, false])
-        XCTAssertEqual(result.shifts, [0, 0, 0, 0])
-        XCTAssertEqual(result.settled, still)
+        try resize(duration: 0.4, endDuringMotion: true, pending: [true, true], shifts: [0, 0, 0, 0], moving: [true, true, false, false])
     }
 }
 #endif

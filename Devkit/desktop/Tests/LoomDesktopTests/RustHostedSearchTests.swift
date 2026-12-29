@@ -16,27 +16,20 @@ final class RustHostedSearchTests: DesktopStageTextTestCase {
         hold(Screen.rustKeys, true) { Screen.rustKeys = $0 }
     }
 
-    private func compare(_ source: String, _ read: (LoomView, Screen) throws -> [LoomSearchFieldSnapshot]) throws {
-        let document = try LoomCompiler.compile(source)
-        func answers(_ rust: Bool) throws -> [LoomSearchFieldSnapshot] {
-            RustHostedPage.isOn = rust
-            let view = LoomView(document: document, frame: CGRect(origin: .zero, size: size), trust: .app)
-            let screen = try XCTUnwrap(view.surface as? Screen)
-            screen.clock.uptime = { 0 }
-            defer { screen.unfocus() }
-            screen.frame(size, scale: 1, time: 1)
-            XCTAssertEqual(screen.drawsRustPage, rust, screen.fallbackReason ?? "")
-            screen.wakeForReading()
-            let result = try read(view, screen)
-            XCTAssertEqual(screen.drawsRustPage, rust, screen.fallbackReason ?? "")
-            return result
-        }
-        let rust = try answers(true)
-        if !RustHostedPage.rustOnly { XCTAssertEqual(try answers(false), rust) }
+    private func open(_ source: String, _ read: (LoomView, Screen) throws -> Void) throws {
+        let view = LoomView(document: try LoomCompiler.compile(source), frame: CGRect(origin: .zero, size: size), trust: .app)
+        let screen = try XCTUnwrap(view.surface as? Screen)
+        screen.clock.uptime = { 0 }
+        defer { screen.unfocus() }
+        screen.frame(size, scale: 1, time: 1)
+        XCTAssertTrue(screen.drawsRustPage, screen.fallbackReason ?? "")
+        screen.wakeForReading()
+        try read(view, screen)
+        XCTAssertTrue(screen.drawsRustPage, screen.fallbackReason ?? "")
     }
 
     func testTheAppDistinguishesAnOpenSearchFromTheOneWithTheKeyboard() throws {
-        try compare("""
+        try open("""
         state query = ""
         state other = "old"
         VStack {
@@ -55,33 +48,28 @@ final class RustHostedSearchTests: DesktopStageTextTestCase {
             view.onEmit = { name, _ in
                 if name == "search" { duringFocus.append(find.snapshot) }
             }
-            var answers = [find.snapshot, other.snapshot]
             find.change(state: .focus, animated: false)
             XCTAssertTrue(find.isResponder)
             XCTAssertEqual(find.state, .focus)
             XCTAssertEqual(duringFocus, [find.snapshot])
-            answers.append(find.snapshot)
             screen.type("new ")
             XCTAssertEqual(find.query, "new")
             XCTAssertEqual(screen.search(in: element)?.text, "new ")
-            answers.append(find.snapshot)
             screen.key("tab", modifiers: 0)
             XCTAssertFalse(find.isResponder)
             XCTAssertEqual(find.state, .focus)
             XCTAssertEqual(screen.search(in: element)?.text, "new ")
             XCTAssertTrue(other.isResponder)
             XCTAssertEqual(duringFocus.last, find.snapshot)
-            answers += [find.snapshot, other.snapshot]
             screen.runtime.set("query", .string(""))
             screen.frame(self.size, scale: 1, time: 2)
             XCTAssertEqual(find.state, .none)
             XCTAssertTrue(other.isResponder)
-            return answers + [find.snapshot, other.snapshot]
         }
     }
 
     func testTheAppReadsAndCancelsTheDraftEvenWithoutABinding() throws {
-        try compare("""
+        try open("""
         state changes = []
         VStack { SearchField("Find").id("search").onChange { changes = changes + [newValue] } }
         """) { view, screen in
@@ -90,32 +78,27 @@ final class RustHostedSearchTests: DesktopStageTextTestCase {
             field.change(state: .focus, animated: false)
             screen.type("one ")
             XCTAssertEqual(field.query, "one")
-            var answers = [field.snapshot]
             screen.unfocus()
             XCTAssertEqual(field.state, .focus)
             XCTAssertFalse(field.isResponder)
             XCTAssertEqual(screen.search(in: element)?.text, "one ")
             field.setString("one  ")
             XCTAssertEqual(screen.search(in: element)?.text, "one  ")
-            answers.append(field.snapshot)
             XCTAssertTrue(screen.focusInput(element, selectAll: false))
             screen.type("two")
             XCTAssertEqual(field.query, "one  two")
-            answers.append(field.snapshot)
             field.cancelSearch()
             XCTAssertEqual(field.query, "")
             XCTAssertTrue(field.isResponder)
-            answers.append(field.snapshot)
             field.cancelSearch()
             XCTAssertEqual(field.state, .none)
             XCTAssertFalse(field.isResponder)
             XCTAssertEqual(view.runtime.value(of: "changes"), .list([.string("one"), .string("one  two"), .string("")]))
-            return answers + [field.snapshot]
         }
     }
 
     func testChangingAndDismissingASearchLeavesTheKeyboardInTheOtherField() throws {
-        try compare("""
+        try open("""
         state query = ""
         state changes = []
         VStack {
@@ -129,19 +112,16 @@ final class RustHostedSearchTests: DesktopStageTextTestCase {
             field.setString("new \nyork ")
             XCTAssertEqual(field.query, "new york")
             XCTAssertEqual(view.runtime.value(of: "query"), .string("new york"))
-            var answers = [field.snapshot]
             XCTAssertTrue(screen.focusInput(try XCTUnwrap(view.element(id: "name")), selectAll: false))
             field.setString("york ")
             XCTAssertEqual(screen.search(in: element)?.text, "york ")
             XCTAssertEqual(field.state, .focus)
             XCTAssertFalse(field.isResponder)
-            answers.append(field.snapshot)
             field.cancel(true)
             XCTAssertEqual(field.state, .none)
             XCTAssertEqual(field.query, "")
             XCTAssertTrue(screen.editing)
             XCTAssertEqual(view.runtime.value(of: "changes"), .list([.string("new york"), .string("york"), .string("")]))
-            return answers + [field.snapshot]
         }
     }
 }

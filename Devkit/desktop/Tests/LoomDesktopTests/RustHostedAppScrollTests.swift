@@ -22,13 +22,13 @@ final class RustHostedAppScrollTests: HostedScrollTestCase {
         return touched ? .touched : .still
     }
 
-    private func compare(_ source: String, starts: [String: CGFloat], _ run: (LoomView, Screen) throws -> [Answer]) throws -> [Answer] {
-        try compareScroll(source, update: false) { view, screen, rust in
+    private func answers(_ source: String, starts: [String: CGFloat], _ run: (LoomView, Screen) throws -> [Answer]) throws -> [Answer] {
+        try readScroll(source, update: false) { view, screen in
             var expected = starts
             view.onGlidePath = { [weak view] element in
                 guard let view else { return XCTFail("lost the view") }
                 guard let offset = expected.removeValue(forKey: element.style.id) else { return XCTFail("unexpected glide of \(element.style.id)") }
-                XCTAssertEqual((view.surface as? Screen)?.glideOwner?.kind == .page, rust)
+                XCTAssertEqual((view.surface as? Screen)?.glideOwner?.kind, .page)
                 XCTAssertTrue(view.isGliding(element))
                 XCTAssertFalse(view.isScrollTouched(element))
                 XCTAssertEqual(view.animatedScrollOffset(of: element), offset)
@@ -41,7 +41,7 @@ final class RustHostedAppScrollTests: HostedScrollTestCase {
     }
 
     func testTheAppFollowsTheShownOffsetAsRowsArriveDuringAGlide() throws {
-        let heard = try compare("""
+        let heard = try answers("""
         state rows = 5
         on more() { rows = 20 }
         ZStack(alignment: .topLeading) {
@@ -83,7 +83,7 @@ final class RustHostedAppScrollTests: HostedScrollTestCase {
     }
 
     func testTheAppCanStopOneOfTwoKeyedLists() throws {
-        let heard = try compare("""
+        let heard = try answers("""
         HStack(spacing: 0) {
             for i in [7, 42] key i {
                 ScrollView { Rect().frame(width: 120, height: 600) }.frame(width: 120, height: 120).id("feed" + str(i))
@@ -108,7 +108,7 @@ final class RustHostedAppScrollTests: HostedScrollTestCase {
     }
 
     func testTheAppFollowsTheListThatTookTheRestOfTheGesture() throws {
-        let heard = try compare("""
+        let heard = try answers("""
         ScrollView { VStack(spacing: 0) {
             ScrollView { Rect().frame(width: 240, height: 160) }.id("inner").frame(width: 240, height: 100)
             Rect().frame(width: 240, height: 600)
@@ -131,7 +131,7 @@ final class RustHostedAppScrollTests: HostedScrollTestCase {
     }
 
     func testCancelledTouchesAndAFlickThatEndsAtTheEdgeStartNoGlide() throws {
-        let heard = try compare(#"ScrollView { Rect().frame(width: 240, height: 200) }.id("feed").fillWidth().fillHeight()"#, starts: [:]) { view, screen in
+        let heard = try answers(#"ScrollView { Rect().frame(width: 240, height: 200) }.id("feed").fillWidth().fillHeight()"#, starts: [:]) { view, screen in
             let feed = try XCTUnwrap(view.scrollElement(id: "feed"))
             screen.scroll(point, dx: 0, dy: -20, precise: true)
             var result = [read(view, feed)]
