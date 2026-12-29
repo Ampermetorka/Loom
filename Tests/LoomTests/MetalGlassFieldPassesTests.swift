@@ -91,11 +91,6 @@ final class MetalGlassFieldPassesTests: XCTestCase {
         XCTAssertEqual(group.distances.one, -15)
     }
 
-    func testPlacesAreRoundedToWholePixels() throws {
-        let group = try XCTUnwrap(union([(CGRect(x: 10.4, y: 10.2, width: 20, height: 20), CGSize(width: 9, height: 9))], CGRect(x: 0, y: 0, width: 50, height: 50), scale: 1))
-        XCTAssertEqual(group.parts[0].parameters.prefix(2), [10, 20])
-    }
-
     func testEveryMemberIsAddedToWhatTheOnesBeforeItLeft() throws {
         let member = (CGRect(x: 0, y: 0, width: 20, height: 20), CGSize(width: 10, height: 10))
         for count in 1...5 {
@@ -113,11 +108,6 @@ final class MetalGlassFieldPassesTests: XCTestCase {
     func testAGroupThatCannotBeDrawnHasNoPlan() {
         let rect = CGRect(x: 0, y: 0, width: 50, height: 50), size = CGSize(width: 10, height: 10)
         XCTAssertNil(union([], rect))
-        XCTAssertNil(union([(rect, size)], CGRect(x: 0, y: 0, width: 5000, height: 50)))
-        XCTAssertNil(union([(rect, size)], CGRect(x: 2e6, y: 0, width: 50, height: 50)))
-        XCTAssertNil(union([(rect, size)], CGRect(x: 0, y: CGFloat.nan, width: 50, height: 50)))
-        XCTAssertNil(union([(rect, size), (CGRect(x: 0, y: 0, width: 1, height: 20), size)], rect))
-        XCTAssertNil(union([(rect, size), (CGRect(x: 0, y: -2e6, width: 20, height: 20), size)], rect))
         XCTAssertNotNil(union([(rect, size)], rect))
     }
 

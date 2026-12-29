@@ -96,6 +96,17 @@ fn a_segmented_layout_follows_the_native_rules() {
 }
 
 #[test]
+fn a_selected_segment_stops_on_its_frame() {
+    let layout = SegmentedLayout::new(&[40.0, 90.0, 55.0], SegmentSize::Large);
+    let target = layout.pill_frames[1];
+    let mut lens = SegmentedLens::new(layout, 0);
+    lens.set_selected(1, true, 1.0, None);
+    assert_ne!(lens.state(1.1).rect, target);
+    assert_eq!(lens.state(3.0).rect, target);
+    assert!(!lens.state(3.0).animating);
+}
+
+#[test]
 fn a_click_lifts_moves_and_selects_on_release() {
     let l = SegmentedLayout::new(&[24.0, 25.0, 36.0], SegmentSize::ExtraLarge);
     let third = l.pill_frames[2];
