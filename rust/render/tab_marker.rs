@@ -1,4 +1,4 @@
-use super::{Affine, BLACK, Batch, BoxShape, Canvas, Edges, Error, Painter, clipped, fill, grouped, host, list, moved, packed, scaled, shape, stage, unclipped};
+use super::{Affine, BLACK, Batch, BoxShape, Canvas, Edges, Error, Painter, clipped, fill, grouped, host, list, moved, packed, scaled, shape, unclipped};
 use crate::desktop::glass;
 use loom_render::{
     Frame, Kind,
