@@ -1620,6 +1620,20 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("requestSegment"), Input::Int(id), index] => {
             page.request_segment(instance(page, id)?, integer(index)?)?;
         }
+        [Input::Text("glassSegments"), Input::Text(id)] => {
+            let at = page.named_instance(id)?;
+            let snapshot = page.snapshot().ok()?;
+            let scene = snapshot.display.drawing()?;
+            let element = snapshot.layout.element(at as usize)?;
+            let (titles, _) = snapshot.layout.segment_titles(element)?;
+            let glass = scene.glass.iter().filter(|(_, style)| style.lens && scene.allows_lenses());
+            w.u32(glass.clone().count().try_into().ok()?)?;
+            w.byte(u8::from(loom_render::scene_lens::has_segment_size(titles) && glass.into_iter().any(|(range, _)| {
+                scene.commands.get((range.start + range.count) as usize).is_some_and(|command| {
+                    command.element == element && matches!(command.step, loom_runtime::display::Step::Control { kind: Kind::Segments, .. })
+                })
+            })))?;
+        }
         [Input::Text("segmentInteraction"), Input::Text(id)] => {
             let at = page.named_instance(id)? as usize;
             let snapshot = page.snapshot().ok()?;
@@ -1790,8 +1804,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let at = snapshot.layout.mounted_instance(id)?;
                 let item = snapshot.session.instances().get(at as usize)?;
                 if !hosted_editor(item.kind) {
+                    w.u64(id.0)?;
                     w.u32(item.node.0)?;
-                    write_target(snapshot.session, at, &mut w)?;
                 }
             }
         }

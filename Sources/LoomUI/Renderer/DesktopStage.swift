@@ -429,9 +429,11 @@ extension Screen: LoomViewSurface {
     }
 
     public var fieldSelection: Range<Int>? {
-        get { painter.field?.edit.selection }
+        get { activeEditor.map { Int(min($0.anchor, $0.caret))..<Int(max($0.anchor, $0.caret)) } ?? painter.field?.edit.selection }
         set {
-            guard let newValue, let field = painter.field, newValue.upperBound <= field.edit.length else { return }
+            guard let newValue, newValue.lowerBound >= 0 else { return }
+            if let field = activeEditor, newValue.upperBound <= field.text.utf16.count { return edit(3, session: field.session, range: newValue, text: "", selected: nil) }
+            guard let field = painter.field, newValue.upperBound <= field.edit.length else { return }
             field.edit.select(newValue)
             loom_host_redraw()
         }
@@ -2509,8 +2511,6 @@ extension Screen {
         sessions = sessions == .max ? 1 : sessions + 1
         return sessions
     }
-
-    var fieldWithKeyboard: Field? { painter.field ?? keyboardChild?.fieldWithKeyboard }
 
     public func releaseFieldKey(_ name: String) { top.markedKeys[name] = nil }
 

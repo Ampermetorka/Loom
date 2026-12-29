@@ -103,6 +103,7 @@ extension Screen {
 
     var rustCodeInput: (element: Element, field: RenderedField)? { Self.typesCode ? rustFieldElement.map { ($0, Self.rustField.shown) } : nil }
 
+    var activeEditor: RenderedField? { isRustTyping && Self.rustField.identity != nil && !Self.rustField.shown.isSecret ? Self.rustField.shown : nil }
     var editorSession: UInt32? { Self.rustTypist === self && Self.rustField.identity != nil ? Self.rustField.shown.session : painter.field?.session }
     var rustFieldElement: Element? {
         guard Self.rustTypingScreen === self, let identity = Self.rustField.identity?.asList?[1].asInt,
@@ -172,7 +173,9 @@ extension Screen {
             takeRustKeys(except: self)
             Self.rustTypingScreen = self
             sendRust([[.int(5), .bool(!back)], [.int(19)]])
-            return _ = sendRust([[.int(15)]], followsTab: true)
+            sendRust([[.int(15)]], followsTab: true)
+            if let focused { hostFocus?(focused) }
+            return
         }
         if Self.rustTypist === self, Self.rustField.identity != nil {
             let before = rustSelection, hostBusy = name == "enter" && hosting.map { $0.parent.isBusy($0.element) } == true
@@ -180,6 +183,7 @@ extension Screen {
             return offerRustSelection(unless: before)
         }
         if !takesFocusedKey(name) { return page(name, back: modifiers & 1 != 0, repeats: modifiers & 32 != 0) }
+        if let frame = focusRing?.frame { menuPoint = CGPoint(x: frame.midX, y: frame.midY) }
         sendRust([[.int(4), .string(name), .bool(modifiers & 32 != 0)]], modifiers: flags)
     }
 

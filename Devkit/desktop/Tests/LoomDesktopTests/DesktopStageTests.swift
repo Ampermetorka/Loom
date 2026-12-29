@@ -3753,7 +3753,7 @@ final class DesktopStageTests: LayerWindowTestCase {
             try press("tab")
             XCTAssertEqual(view.focused?.style.id, control)
             typeText(0, session: 0, text: "n")
-            XCTAssertEqual([view.focusedFieldId, stage.screen.fieldWithKeyboard?.edit.text], [field, "n"])
+            XCTAssertEqual([view.focusedFieldId, (view.surface as? Screen).flatMap { $0.drawsRustPage ? $0.activeEditor?.text : $0.painter.field?.edit.text }], [field, "n"])
         }
     }
 
@@ -7142,11 +7142,13 @@ final class DesktopStageTests: LayerWindowTestCase {
         for (passed, share) in [(-1, 0), (0, 0), (0.05, 0.23223), (0.1, 0.54478), (0.25, 0.94203), (0.5, 1), (0.75, 0.94203), (0.9, 0.54478), (0.95, 0.23223), (1, 0)] {
             XCTAssertEqual(try alpha(at: passed), 0.5 * share, accuracy: 0.005, "\(passed)")
         }
+        let screen = try XCTUnwrap(view.surface as? Screen)
+        var wake: Double? { screen.drawsRustPage ? screen.hostedPage?.nextWake : painter.wake }
         draw()
-        XCTAssertEqual(try XCTUnwrap(painter.wake), 1.0 / 60, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(wake), 1.0 / 60, accuracy: 0.0001)
         draw(after: 1)
         XCTAssertTrue(painter.pulses.isEmpty)
-        XCTAssertNil(painter.wake)
+        XCTAssertNil(wake)
         XCTAssertEqual(try alpha(at: 5), 0)
     }
 

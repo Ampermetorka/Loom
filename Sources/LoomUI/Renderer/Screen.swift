@@ -25,7 +25,16 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var hostedPage: RustHostedPage?
     var hostedRefusal: (runtime: ObjectIdentifier, reason: String)?
     private var swiftPointerNeed: (runtime: ObjectIdentifier, needs: Bool)?
-    public private(set) var drawsRustPage = false
+    public private(set) var drawsRustPage = false {
+        didSet {
+            guard drawsRustPage, let held = carried else { return }
+            carried = nil
+            if let field = held.field, hasKeyboard(), findRustField(.string(field.id), 0) {
+                fieldSelection = field.selection
+                _ = runtime.pageSession?.adoptFrames(runtime)
+            }
+        }
+    }
     public var focused: Element? { drawsRustPage ? hostedPage?.keyTarget ?? hostFocusTarget : hostFocusTarget }
     var isRustTyping: Bool { Self.rustTypist === self }
     var hasMarkedInput: Bool { Self.composesInRust || painter.field?.edit.marked != nil }
@@ -431,6 +440,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var drawsRustPage: Bool { false }
     var isRustTyping: Bool { false }
     var rustFieldElement: Element? { nil }
+    var activeEditor: RenderedField? { nil }
     var hasMarkedInput: Bool { painter.field?.edit.marked != nil }
     private func drawRustPart(_ plane: RaisedPlane?, scale: Double, on canvas: Canvas) {}
     public var focused: Element? { hostFocusTarget }
@@ -4299,7 +4309,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if let child = keyboardChild { return child.key(name, modifiers: modifiers, window: window) }
         #if LOOM_PORTABLE && !os(Android)
-        if asksRust, hostHasFocus || Self.rustTypist === self { return rustKey(name, modifiers: modifiers, window: window) }
+        if asksRust, hostHasFocus || Self.rustTypist === self || name == "tab" && hostingView?.isReachable == true { return rustKey(name, modifiers: modifiers, window: window) }
         #endif
         func addsLine(_ e: Element?) -> Bool { name == "enter" && modifiers & 5 != 0 && !command && e.map(LoomFieldStep.takesLines) == true }
         if let field = painter.field, let e = field.element, !top.keepsKey(name, modifiers: modifiers, session: field.session, marked: field.edit.marked != nil) {
