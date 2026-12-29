@@ -9806,6 +9806,9 @@ extern "C" fn loom_glide_read(id: u64, times: *mut f64, offsets: *mut f64, count
     })
 }
 
+#[cfg(test)]
+mod scroller;
+
 mod glass_touch {
     use super::guard;
     use loom_runtime::controls::{Point, tab_feedback::Stretch};
