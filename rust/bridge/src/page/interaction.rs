@@ -377,16 +377,42 @@ pub(super) fn select_to(live: &mut super::LivePage, point: Point, surface: Surfa
 
 fn follow_press(live: &mut super::LivePage, event: &Control<'_>, surface: Surface, modifiers: u32) -> Option<Vec<u8>> {
     match *event {
+        Control::ClickPress { point, .. } => {
+            if let Some(identity) = live.page.search_clear_press(point, surface.grid.factor).ok()? {
+                live.pressed_search = Some(identity);
+                return None;
+            }
+        }
         Control::MovePress { point, .. } => {
             if !live.page.typing().is_some_and(|field| field.lift_text(point)) {
                 select_to(live, point, surface);
             }
         }
+        Control::Release { point, cancelled, .. } if live.pressed_search.is_some() => {
+            let identity = live.pressed_search.take()?;
+            if cancelled { return None; }
+            let (_instance, clear) = live.page.search_clear_release(identity, point, surface.grid.factor).ok()??;
+            if clear {
+                if live.page.focused_identity() != Some(identity) {
+                    let place = live.page.search_field_place(identity).ok()??;
+                    type_into(live, Typed::Focus(Some(place), None), surface)?;
+                }
+                let end = live.page.field_edit()?.length();
+                return type_into(live, Typed::Replace { range: [0, end], text: "", marked: None }, surface);
+            }
+            return type_into(live, Typed::Focus(None, None), surface);
+        }
         Control::Release { point, .. } if live.page.typing().is_some_and(|field| field.holds_text()) => {
             let flags = ((modifiers & 4) << 17) | ((modifiers & 16) << 16);
             return type_into(live, Typed::Drop { point, offset: None, flags }, surface);
         }
-        Control::Release { .. } | Control::CancelPress => {
+        Control::CancelPress => {
+            live.pressed_search = None;
+            if let Some(typing) = live.page.typing() {
+                typing.release_press();
+            }
+        }
+        Control::Release { .. } => {
             if let Some(typing) = live.page.typing() {
                 typing.release_press();
             }
@@ -1593,6 +1619,65 @@ mod tests {
                 assert!(matches!(typed(Input::List(&input)), Some(Typed::Focus(Some(2), Some(found))) if found == press));
             }
         }
+    }
+
+    #[test]
+    fn search_clear_click_empties_focused_query_then_ends_search() {
+        let id = open(r#"state query = "cat" SearchField("Search", text: $query).frame(width: 300, height: 30)"#);
+        type_field(id, Typed::Focus(Some(0), None));
+        let point = Point { x: 183., y: 50. };
+        for click in 0..2 {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let surface = live.surface;
+            follow_press(live, &Control::ClickPress { point, clicks: 1 }, surface, 0);
+            follow_press(live, &Control::Release { point, window_local: None, cancelled: false }, surface, 0);
+            drop(guard);
+            crate::with_page_snapshot(id, |s| {
+                assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "");
+                assert_eq!(s.layout.focused_field().is_some(), click == 0, "click {click}");
+            }).unwrap();
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn search_clear_click_empties_unfocused_query_then_ends_search() {
+        let id = open(r#"state query = "cat" SearchField("Search", text: $query).frame(width: 300, height: 30)"#);
+        let point = Point { x: 183., y: 50. };
+        for click in 0..2 {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let surface = live.surface;
+            follow_press(live, &Control::ClickPress { point, clicks: 1 }, surface, 0);
+            follow_press(live, &Control::Release { point, window_local: None, cancelled: false }, surface, 0);
+            drop(guard);
+            crate::with_page_snapshot(id, |s| {
+                assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "");
+                assert_eq!(s.layout.focused_field().is_some(), click == 0, "click {click}");
+            }).unwrap();
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn cancelled_search_clear_press_does_not_consume_next_release() {
+        let id = open(r#"state query = "cat" SearchField("Search", text: $query).frame(width: 300, height: 30)"#);
+        let point = Point { x: 183., y: 50. };
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let surface = live.surface;
+        follow_press(live, &Control::ClickPress { point, clicks: 1 }, surface, 0);
+        follow_press(live, &Control::CancelPress, surface, 0);
+        follow_press(live, &Control::Release { point, window_local: None, cancelled: false }, surface, 0);
+        drop(guard);
+        crate::with_page_snapshot(id, |s| {
+            assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "cat");
+        }).unwrap();
+        assert!(crate::free(id));
     }
 
     fn open(source: &str) -> u64 {
