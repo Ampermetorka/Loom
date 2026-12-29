@@ -81,6 +81,10 @@ final class HostFprintBus: FprintBus {
         case 3:
             statuses.notify((lock.withLock { Set(lastSteps.filter { $0.value == id }.keys) }, text, code == 1))
         default:
+            lock.withLock {
+                texts.removeAll()
+                lastSteps.removeAll()
+            }
             losses.notify()
         }
     }

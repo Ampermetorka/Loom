@@ -112,4 +112,78 @@ final class HostFprintBusTests: XCTestCase {
         bus.receive(3, id: newestID, code: 1, text: "verify-match")
         XCTAssertEqual(statuses, ["verify-match:true"])
     }
+
+    func testServiceLossClearsLastStep() {
+        var sent: [(id: UInt32, member: String)] = []
+        let bus = HostFprintBus { id, member, _ in
+            sent.append((id, member))
+            return true
+        }
+        var statuses: [String] = []
+        var losses = 0
+        let statusObservation = bus.onStatus(device: reader) { result, done in
+            statuses.append("\(result):\(done)")
+        }
+        let lossObservation = bus.onServiceLoss {
+            losses += 1
+        }
+        defer {
+            statusObservation.cancel()
+            lossObservation.cancel()
+        }
+
+        bus.startVerification(device: reader) { _ in }
+        let startID = sent[0].id
+        bus.receive(2, id: startID, code: 1, text: "")
+        bus.receive(3, id: startID, code: 0, text: "verify-retry-scan")
+
+        bus.receive(4, id: 0, code: 0, text: "")
+        XCTAssertEqual(losses, 1)
+
+        bus.receive(3, id: startID, code: 1, text: "verify-match")
+        XCTAssertEqual(statuses, ["verify-retry-scan:false"])
+
+        bus.startVerification(device: reader) { _ in }
+        let newStartID = sent[1].id
+        bus.receive(2, id: newStartID, code: 1, text: "")
+        bus.receive(3, id: newStartID, code: 1, text: "verify-match")
+        XCTAssertEqual(statuses, ["verify-retry-scan:false", "verify-match:true"])
+    }
+
+    func testServiceLossClearsBufferedTextsBeforeNotifying() {
+        var sent: [(id: UInt32, member: String)] = []
+        var bus: HostFprintBus!
+        var reconnectStarted: Bool?
+        bus = HostFprintBus { id, member, _ in
+            sent.append((id, member))
+            return true
+        }
+        var statuses: [String] = []
+        let statusObservation = bus.onStatus(device: reader) { result, done in
+            statuses.append("\(result):\(done)")
+        }
+        let lossObservation = bus.onServiceLoss {
+            bus.startVerification(device: self.reader) { reconnectStarted = $0 }
+        }
+        defer {
+            statusObservation.cancel()
+            lossObservation.cancel()
+        }
+
+        var found: String? = "initial"
+        bus.defaultDevice { found = $0 }
+        let findID = sent[0].id
+        bus.receive(1, id: findID, code: 0, text: reader)
+
+        bus.receive(4, id: 0, code: 0, text: "")
+        let reconnectID = sent[1].id
+
+        bus.receive(2, id: findID, code: 1, text: "")
+        XCTAssertNil(found)
+
+        bus.receive(2, id: reconnectID, code: 1, text: "")
+        XCTAssertEqual(reconnectStarted, true)
+        bus.receive(3, id: reconnectID, code: 1, text: "verify-match")
+        XCTAssertEqual(statuses, ["verify-match:true"])
+    }
 }
