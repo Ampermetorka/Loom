@@ -99,79 +99,10 @@ public struct LoomFieldEditor: Equatable, Sendable {
 
     public mutating func beginSession(_ id: UInt64) { edit.send(.beginSession, session: id) }
 
-    package mutating func event(_ action: LoomTextEdit.Action, _ text: String = "", _ start: Int = 0, _ end: Int = 0, cursor: Int = 0, session: UInt64? = nil) -> LoomFieldEditResult {
+    @discardableResult
+    public mutating func event(_ action: LoomTextEdit.Action, _ text: String = "", start: Int = 0, end: Int = 0, cursor: Int = 0, session: UInt64? = nil) -> LoomFieldEditResult {
         let result = edit.send(action, text, start: start, end: end, position: cursor, session: session)
         return LoomFieldEditResult(textChanged: result.changed, selectionChanged: result.selected, markedChanged: result.marked, committed: result.committed, rejected: result.rejected)
-    }
-
-    @discardableResult
-    public mutating func endSession() -> LoomFieldEditResult {
-        event(.endSession)
-    }
-
-    @discardableResult
-    public mutating func reset(text: String) -> LoomFieldEditResult {
-        event(.resetText, text)
-    }
-
-    @discardableResult
-    public mutating func beginBatchEdit(session: UInt64? = nil) -> Bool {
-        !event(.beginBatch, session: session).rejected
-    }
-
-    @discardableResult
-    public mutating func endBatchEdit(session: UInt64? = nil) -> LoomFieldEditResult {
-        event(.endBatch, session: session)
-    }
-
-    @discardableResult
-    public mutating func setSelection(utf16Start: Int, utf16End: Int, session: UInt64? = nil) -> LoomFieldEditResult {
-        event(.setSelection, "", utf16Start, utf16End, session: session)
-    }
-
-    @discardableResult
-    public mutating func setComposingRegion(utf16Start: Int, utf16End: Int, session: UInt64? = nil) -> LoomFieldEditResult {
-        event(.setRegion, "", utf16Start, utf16End, session: session)
-    }
-
-    @discardableResult
-    public mutating func setComposingText(_ raw: String, newCursorPosition: Int, session: UInt64? = nil) -> LoomFieldEditResult {
-        event(.setComposingText, raw, cursor: newCursorPosition, session: session)
-    }
-
-    @discardableResult
-    public mutating func commitText(_ raw: String, newCursorPosition: Int, session: UInt64? = nil) -> LoomFieldEditResult {
-        event(.commitText, raw, cursor: newCursorPosition, session: session)
-    }
-
-    @discardableResult
-    public mutating func finishComposingText(session: UInt64? = nil) -> LoomFieldEditResult {
-        event(.finishComposition, session: session)
-    }
-
-    @discardableResult
-    public mutating func replaceText(utf16Start: Int, utf16End: Int, text raw: String, newCursorPosition: Int, session: UInt64? = nil) -> LoomFieldEditResult {
-        event(.replaceText, raw, utf16Start, utf16End, cursor: newCursorPosition, session: session)
-    }
-
-    @discardableResult
-    public mutating func deleteSurroundingText(beforeUTF16: Int, afterUTF16: Int, keepingComposition: Bool = true, session: UInt64? = nil) -> LoomFieldEditResult {
-        event(keepingComposition ? .deleteAroundComposition : .deleteAroundSelection, "", beforeUTF16, afterUTF16, session: session)
-    }
-
-    @discardableResult
-    public mutating func deleteSurroundingTextInCodePoints(beforeCodePoints: Int, afterCodePoints: Int, session: UInt64? = nil) -> LoomFieldEditResult {
-        event(.deleteCodePoints, "", beforeCodePoints, afterCodePoints, session: session)
-    }
-
-    @discardableResult
-    public mutating func revert() -> LoomFieldEditResult {
-        event(.revertEdit)
-    }
-
-    @discardableResult
-    public mutating func redo() -> LoomFieldEditResult {
-        event(.redoEdit)
     }
 
     public func textBeforeCursor(maxUTF16: Int) -> String {

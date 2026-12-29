@@ -231,7 +231,7 @@ public final class Field {
         guard !matchesSyncedText(text) else { return false }
         synced = text
         let caret = LoomFieldCaret.location(after: text, replacing: edit.text, caret: edit.selection)
-        let changed = editor.reset(text: synced).anyChange
+        let changed = editor.event(.resetText, synced).anyChange
         if changed { edit.place(caret) }
         return changed
     }

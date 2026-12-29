@@ -4,13 +4,13 @@ import LoomCore
 final class FieldEditModelTests: XCTestCase {
     func testReplacingTheContentsKeepsTheSessionAndACopyKeepsItsOwnUndo() {
         var field = LoomFieldEditor(text: "A", sessionID: 41)
-        XCTAssertTrue(field.commitText("B", newCursorPosition: 1, session: 41).committed)
+        XCTAssertTrue(field.event(.commitText, "B", cursor: 1, session: 41).committed)
         var copy = field
         field.edit = LoomTextEdit("C")
-        XCTAssertTrue(copy.revert().committed)
+        XCTAssertTrue(copy.event(.revertEdit).committed)
         XCTAssertEqual(copy.text, "A")
-        XCTAssertTrue(field.commitText("D", newCursorPosition: 1, session: 99).rejected)
-        XCTAssertTrue(field.commitText("D", newCursorPosition: 1, session: 41).committed)
+        XCTAssertTrue(field.event(.commitText, "D", cursor: 1, session: 99).rejected)
+        XCTAssertTrue(field.event(.commitText, "D", cursor: 1, session: 41).committed)
         XCTAssertEqual(field.text, "CD")
         XCTAssertEqual(field.commitCount, 2)
     }
@@ -42,26 +42,26 @@ final class FieldEditModelTests: XCTestCase {
 
     func testBoundsClampingOnRangesAndQueries() {
         var editor = LoomFieldEditor(text: "hi😀", sessionID: 1)
-        _ = editor.setSelection(utf16Start: -50, utf16End: 500, session: 1)
+        _ = editor.event(.setSelection, start: -50, end: 500, session: 1)
         XCTAssertEqual(editor.selection, 0..<3)
         XCTAssertEqual(editor.utf16Selection, LoomUTF16Range(start: 0, end: 4))
 
-        _ = editor.setSelection(utf16Start: 3, utf16End: 3, session: 1)
+        _ = editor.event(.setSelection, start: 3, end: 3, session: 1)
         XCTAssertEqual(editor.selection, 2..<2)
         XCTAssertEqual(editor.utf16Selection, LoomUTF16Range(start: 2, end: 2))
 
-        _ = editor.setSelection(utf16Start: 4, utf16End: 1, session: 1)
+        _ = editor.event(.setSelection, start: 4, end: 1, session: 1)
         XCTAssertEqual(editor.selection, 1..<3)
         XCTAssertEqual(editor.selectedText, "i😀")
 
-        _ = editor.setComposingRegion(utf16Start: 3, utf16End: -4, session: 1)
+        _ = editor.event(.setRegion, start: 3, end: -4, session: 1)
         XCTAssertEqual(editor.marked, 0..<3)
 
-        let negativeDelete = editor.deleteSurroundingText(beforeUTF16: -1, afterUTF16: 0, session: 1)
+        let negativeDelete = editor.event(.deleteAroundComposition, start: -1, end: 0, session: 1)
         XCTAssertTrue(negativeDelete.rejected)
         XCTAssertEqual(editor.text, "hi😀")
 
-        let negativeCodePointDelete = editor.deleteSurroundingTextInCodePoints(beforeCodePoints: 0, afterCodePoints: -2, session: 1)
+        let negativeCodePointDelete = editor.event(.deleteCodePoints, start: 0, end: -2, session: 1)
         XCTAssertTrue(negativeCodePointDelete.rejected)
         XCTAssertEqual(editor.text, "hi😀")
 

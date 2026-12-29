@@ -2979,7 +2979,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         openMenu = nil
         if let old = painter.field {
             painter.field = nil
-            if old.editor.endSession().committed { save(old) }
+            if old.editor.event(.endSession).committed { save(old) }
             takeBoundText(old)
             painter.texts.keepSearch(old, in: runtime)
             #if LOOM_PORTABLE
@@ -3316,7 +3316,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             _ = active?.sync()
             let newer = e.style.binding.map { runtime.slotValue(Int($0)).text != e.style.text } ?? false
             if untouched, !newer, !field.edit.text.isEmpty {
-                _ = field.editor.reset(text: "")
+                _ = field.editor.event(.resetText, "")
                 save(field)
                 changed = true
             }
@@ -3330,7 +3330,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func finishImeEdit(_ field: Field, _ result: LoomFieldEditResult) -> Bool {
         guard !result.rejected else { return false }
         if let e = field.element, e.kind == .codeField, e.style.disabled || isBusy(e), let entry = painter.look(e).digits?.entry {
-            _ = field.editor.reset(text: entry.code)
+            _ = field.editor.event(.resetText, entry.code)
             field.edit.place(entry.caret)
         } else if result.committed {
             save(field)
@@ -3356,14 +3356,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             default: break
             }
         }
-        if command == .beginBatch { return field.editor.beginBatchEdit(session: session) }
+        if command == .beginBatch { return !field.editor.event(.beginBatch, session: session).rejected }
         if command == .commitText, takesCodeKeys(e, field), !text.isEmpty { typeCode(text, into: field, element: e); return true }
         if command == .deleteAroundComposition || command == .deleteCodePoints, start == 1, end == 0 {
             if takesCodeKeys(e, field) { codeKey("backspace", e, field); return true }
             if stepTokens(field, e, "backspace") { return true }
         }
         let input = text.isEmpty ? text : Self.accepted(text, to: field)
-        return finishImeEdit(field, field.editor.event(command, input, start, end, cursor: cursor, session: session))
+        return finishImeEdit(field, field.editor.event(command, input, start: start, end: end, cursor: cursor, session: session))
     }
 
     func imePerformAction(_ action: UInt32, session: UInt64) -> Bool {
@@ -3400,17 +3400,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return finishImeEdit(field, LoomFieldEditResult(selectionChanged: true))
         }
         func erase(_ before: Int, _ after: Int) -> Bool {
-            finishImeEdit(field, selection.isEmpty ? field.editor.deleteSurroundingText(beforeUTF16: before, afterUTF16: after, keepingComposition: false, session: session)
-                : field.editor.commitText("", newCursorPosition: 1, session: session))
+            finishImeEdit(field, selection.isEmpty ? field.editor.event(.deleteAroundSelection, start: before, end: after, session: session)
+                : field.editor.event(.commitText, "", cursor: 1, session: session))
         }
         switch action {
         case 2, 3, 4, 6, 100:
-            let committed = field.editor.finishComposingText(session: session).committed
+            let committed = field.editor.event(.finishComposition, session: session).committed
             let entered = committed && e.kind == .codeField && field.edit.text != field.synced && painter.digits(e).entry.isComplete
             if committed { save(field) }
             let breaksLine = action == 100 && e.style.onTap == nil && e.style.secretField.isEmpty
             switch e.kind == .codeField ? .submitSecret : LoomFieldStep(.submit, in: e, breaksLine: breaksLine, empty: false) {
-            case .newline: return finishImeEdit(field, field.editor.commitText("\n", newCursorPosition: 1, session: session))
+            case .newline: return finishImeEdit(field, field.editor.event(.commitText, "\n", cursor: 1, session: session))
             case .submitSecret: if !entered { submit(e, field.edit.text) }
             case let .submit(tap):
                 if !isBusy(e) { runtime.perform(action: tap, on: e, arguments: [.string(field.edit.text)], directInput: true) }
@@ -3581,7 +3581,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func placeCode(_ e: Element, _ field: Field, at cell: Int? = nil, using edited: CodeDigits? = nil, kind: String? = nil) {
         let digits = edited ?? painter.digits(e)
         digits.entry.focused = cell ?? digits.entry.restingFocus
-        _ = field.editor.reset(text: digits.entry.code)
+        _ = field.editor.event(.resetText, digits.entry.code)
         field.edit.place(digits.entry.caret)
         if let kind {
             _ = field.unsaved()

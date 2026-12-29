@@ -18,7 +18,7 @@ final class FieldTests: DesktopTextTestCase {
     }
 
     private func type(_ text: String, into field: Field, _ session: LoomLayoutSession) {
-        _ = field.editor.commitText(text, newCursorPosition: 1, session: 1)
+        _ = field.editor.event(.commitText, text, cursor: 1, session: 1)
         if let saved = field.unsaved(), let element = field.element { session.runtime.writeBinding(element, .string(saved)) }
         _ = session.layout(in: CGSize(width: 300, height: 100))
         _ = field.sync()
