@@ -595,7 +595,6 @@ pub fn checkmark_name<'a>(values: Values<'a>, props: &[EvaluatedProperty]) -> Op
     values.string(id).ok().filter(|name| !name.is_empty())
 }
 
-/// Resolve the last non-action declaration of each image presentation property in one pass.
 fn image_properties(props: &[EvaluatedProperty], name_key: u16) -> [Value; 9] {
     let mut values = [Value::Null; 9];
     for property in props.iter().filter(|p| p.action.is_none()) {
