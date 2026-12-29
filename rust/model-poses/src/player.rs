@@ -567,9 +567,7 @@ impl Player {
                 }
                 Origin::Snapshot(_, weights) => weights,
             };
-            for (weight, from) in weights.iter_mut().zip(from) {
-                *weight = from + (*weight - from) * share;
-            }
+            crate::morph::Layout::fade(&mut weights, from, share);
         }
         self.weights = weights;
     }
@@ -620,26 +618,7 @@ impl Blend<'_> {
                 joint.is_some_and(|joint| model.subtree(root).contains(&model.rank(joint)))
             }
         };
-        let layout = &model.layout;
-        for track in self
-            .clip
-            .morphs
-            .iter()
-            .filter(|track| within(layout.joint(track)))
-        {
-            let weights = &mut weights[layout.starts[track.submesh]..];
-            for ((weight, value), first) in weights
-                .iter_mut()
-                .zip(track.at(self.time))
-                .zip(track.key(0))
-            {
-                *weight = match self.mode {
-                    Mode::Add => *weight + (value - first) * w,
-                    _ if w >= 1.0 => value,
-                    _ => *weight + (value - *weight) * w,
-                };
-            }
-        }
+        model.layout.mix(&self.clip.morphs, self.time, w, self.mode, within, weights);
     }
 }
 

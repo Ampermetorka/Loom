@@ -15,6 +15,6 @@ pub use bounds::Bounds;
 pub use clip::{Clip, interval};
 pub use loom_model_payload::Error;
 pub use model::{Model, SkinBounds, FARTHEST_POSITION};
-pub use morph::{Morph, MorphVertex, Reach, Target, Vertex};
+pub use morph::{Morph, MorphAnimation, MorphVertex, Reach, Target, Vertex};
 pub use player::{ClipTimes, Durations, Layer, Mode, Player, Sample, Scratch, Span};
 pub use scene::Poses;

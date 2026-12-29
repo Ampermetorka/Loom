@@ -5255,6 +5255,37 @@ extern "C" fn loom_mesh_begin(joints: *const LoomPoseJoint, count: usize) -> Loo
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_mesh_morph_track(
+    id: u64, clip: usize, index: usize, times: *const f32, keys: usize, weights: *const f32, count: usize,
+) -> u32 {
+    guard(FAILED, || {
+        let result = lend(times, keys, |times| {
+            lend(weights, count, |weights| mesh::track(id, clip, index, times?, weights?))
+        });
+        if result.is_some() { DONE } else { REFUSED }
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mesh_animation(id: u64, offsets: *mut usize, count: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend_written(offsets, count, |out| {
+            out.map_or(REFUSED_ANSWER, |out| mesh::animation(id, out))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mesh_weights(
+    id: u64, samples: *const LoomPoseSample, count: usize, snapshot: *const f32, saved: usize,
+    output: *mut f32, length: usize,
+) -> u32 {
+    fill_from_two((samples, count), (snapshot, saved), (output, length), |samples, snapshot, output| {
+        mesh::weights(id, samples, snapshot, output)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_mesh_finish(id: u64, clips: *const u64, durations: *const f32, count: usize) -> MeshSummary {
     guard(MeshSummary::failed(), || {
         lend(clips, count, |clips| {

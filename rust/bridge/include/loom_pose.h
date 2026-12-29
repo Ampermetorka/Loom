@@ -71,6 +71,9 @@ typedef struct {
 } LoomMeshSummary;
 
 LoomBridgeAnswer loom_mesh_begin(const LoomPoseJoint *_Nonnull joints, size_t count);
+uint32_t loom_mesh_morph_track(uint64_t id, size_t clip, size_t mesh, const float *_Nonnull times, size_t keys,
+                                const float *_Nonnull weights, size_t count);
+LoomBridgeAnswer loom_mesh_animation(uint64_t id, size_t *_Nonnull offsets, size_t count);
 LoomMeshSummary loom_mesh_finish(uint64_t id, const uint64_t *_Nonnull clips, const float *_Nonnull durations, size_t count);
 LoomMeshInfo loom_mesh_prepare(uint64_t id, uint64_t morph,
                                const float *_Nonnull positions, size_t positions_count,
@@ -126,6 +129,8 @@ LoomPlaybackStatus loom_playback_advance(uint64_t id, float dt, size_t pending, 
 
 LoomBridgeAnswer loom_pose_clip(const LoomJointTrack *_Nonnull tracks, size_t count, const float *_Nonnull values, size_t length);
 uint32_t loom_pose_keys(uint64_t clip, uint32_t joint, LoomJointKey *_Nonnull output, size_t count);
+uint32_t loom_mesh_weights(uint64_t id, const LoomPoseSample *_Nonnull samples, size_t count,
+                           const float *_Nonnull snapshot, size_t saved, float *_Nonnull weights, size_t length);
 uint32_t loom_pose_evaluate(uint64_t set, const LoomPoseSample *_Nonnull samples, size_t count,
                             const LoomRigPose *_Nonnull snapshot, size_t saved, LoomRigPose *_Nonnull output, size_t length);
 uint32_t loom_pose_frame(uint64_t set, const LoomPoseSample *_Nonnull samples, size_t count,
