@@ -42,11 +42,11 @@ fn visibility(message: &Message, owner: &mut String) -> Option<bool> {
             changed.get("Visible").filter(|_| interface == INTERFACE).and_then(|visible| visible.downcast_ref().ok())
         }
         (BUS, "NameOwnerChanged") if sender == BUS => {
-            let (name, _, new): (String, String, String) = message.body().deserialize().ok()?;
-            if name != SERVICE {
+            let (name, old, new): (String, String, String) = message.body().deserialize().ok()?;
+            if name != SERVICE || old != *owner || old == new {
                 return None;
             }
-            let lost = !owner.is_empty() && *owner != new;
+            let lost = !old.is_empty();
             *owner = new;
             lost.then_some(false)
         }
@@ -190,6 +190,10 @@ mod tests {
         assert_eq!(visibility(&changed(Some(":1.6"), PATH, PROPERTIES, INTERFACE, &[("Visible", true.into())]), &mut current), Some(true));
 
         assert_eq!(visibility(&owner(Some(BUS), BUS, SERVICE, ":1.4", ":1.6"), &mut current), None);
+        assert_eq!(visibility(&owner(Some(BUS), BUS, SERVICE, ":1.4", ""), &mut current), None);
+        assert_eq!(visibility(&owner(Some(BUS), BUS, SERVICE, "", ":1.5"), &mut current), None);
+        assert_eq!(visibility(&owner(Some(BUS), BUS, SERVICE, ":1.4", ":1.5"), &mut current), None);
+        assert_eq!(visibility(&changed(Some(":1.6"), PATH, PROPERTIES, INTERFACE, &[("Visible", true.into())]), &mut current), Some(true));
         assert_eq!(current, ":1.6");
     }
 
