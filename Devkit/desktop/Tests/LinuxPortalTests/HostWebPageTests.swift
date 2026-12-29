@@ -314,7 +314,7 @@ final class HostWebPageTests: XCTestCase {
         XCTAssertEqual(choices.first?["index"] as? Int, 0)
     }
 
-    func testReplacingPastePromptSuppressesStaleAnswerAndHoldRelease() throws {
+    func testReplacingPastePromptDeniesOnceAndKeepsTheNewHold() throws {
         try startCommandLogger()
         let pane = Pane()
         var releasedHold: [UInt32] = []
@@ -332,8 +332,11 @@ final class HostWebPageTests: XCTestCase {
         pane.offeredCallbacks[1](nil)
         XCTAssertEqual(releasedHold, [page.id])
 
-        let received = try waitForCommands(pageID: page.id, count: 2)
-        XCTAssertTrue(received.allSatisfy { $0["do"] as? String != "answer" })
+        let received = try waitForCommands(pageID: page.id, count: 3)
+        let answers = received.filter { $0["do"] as? String == "answer" }
+        XCTAssertEqual(answers.count, 1)
+        XCTAssertEqual(answers.first?["question"] as? Int, 7)
+        XCTAssertEqual(answers.first?["value"] as? Bool, false)
         let choices = received.filter { $0["do"] as? String == "choose" }
         XCTAssertEqual(choices.count, 1)
         XCTAssertNil(choices.first?["index"])
@@ -391,5 +394,48 @@ final class HostWebPageTests: XCTestCase {
         page.receive("options", ["entries": [["title": "New"]]])
         XCTAssertEqual(pane.offeredCallbacks.count, 1)
         XCTAssertEqual(releasedHold, [])
+    }
+
+    func testPasteOnlyAcceptsTheFirstOptionOnce() throws {
+        try startCommandLogger()
+        let pane = Pane()
+        var reads = 0
+        let page = HostWebPage([:], pane: pane, client: Client(), pasteText: { reads += 1; return "example" })
+        let id = page.id
+        for (question, index) in [Int?(1), -1, nil, 0].enumerated() {
+            page.receive("paste", ["question": question])
+            let choose = try XCTUnwrap(pane.activeCallback)
+            choose(index)
+            choose(0)
+        }
+        page.close()
+        let answers = try waitForCommands(pageID: id, count: 6).filter { $0["do"] as? String == "answer" }
+        XCTAssertEqual(answers.compactMap { $0["question"] as? Int }, [0, 1, 2, 3])
+        XCTAssertEqual(answers.prefix(3).compactMap { $0["value"] as? Bool }, [false, false, false])
+        XCTAssertEqual(answers.last?["value"] as? String, "example")
+        XCTAssertEqual(reads, 1)
+    }
+
+    func testPasteDeniedOnceOnReplacementEndCloseAndWithdrawal() throws {
+        try startCommandLogger()
+        for action in ["end", "close", "withdraw", "reload"] {
+            let pane = Pane()
+            let page = HostWebPage([:], pane: pane, client: Client())
+            let id = page.id
+            page.receive("paste", ["question": 11])
+            page.receive("paste", ["question": 12])
+            switch action {
+            case "end": page.end()
+            case "close": page.close()
+            case "withdraw": page.receive("options", ["entries": []])
+            default: page.reload()
+            }
+            for choose in pane.offeredCallbacks { choose(0); choose(nil) }
+            page.close()
+            let received = try waitForCommands(pageID: id, count: action == "reload" ? 5 : 4)
+            let answers = received.filter { $0["do"] as? String == "answer" }
+            XCTAssertEqual(answers.compactMap { $0["question"] as? Int }, [11, 12], action)
+            XCTAssertEqual(answers.compactMap { $0["value"] as? Bool }, [false, false], action)
+        }
     }
 }
