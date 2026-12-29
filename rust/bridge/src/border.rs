@@ -10066,6 +10066,7 @@ mod portable_png;
 mod frame_clock;
 mod inline_media;
 mod ink;
+mod inspection;
 mod matrix;
 mod prelude;
 mod sections;
