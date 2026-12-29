@@ -7,6 +7,8 @@ use crate::values::{Arena, Error, Result, Values};
 const MOST_SPANS: usize = 512;
 const MOST_UNITS: usize = 16_384;
 const MOST_CLUSTERS: usize = 4096;
+const MOST_INK_UNITS: usize = 1024;
+const MOST_INK_SCALE: f64 = 16.;
 const CONTAINER_PADDING: f64 = 5.;
 
 pub(crate) fn source(v: Values<'_>, args: &[Value]) -> Result<String> {
@@ -72,7 +74,7 @@ fn sizes(v: Values<'_>, args: &[Value]) -> Result<(f64, Vec<(usize, f64)>)> {
 }
 
 pub(crate) fn answers(name: &str) -> bool {
-    matches!(name, "text.lines" | "text.clusters") || needs_font(name)
+    matches!(name, "text.lines" | "text.clusters" | "text.ink") || needs_font(name)
 }
 
 fn needs_font(name: &str) -> bool {
@@ -118,6 +120,67 @@ fn answer_of_font(
     }
 }
 
+fn answer_of_ink(
+    c: &Constants<'_>,
+    a: &mut Arena,
+    host: &dyn PureHost,
+    args: &[Value],
+) -> Result<Option<Value>> {
+    let at = |index: usize| args.get(index).copied().unwrap_or(Value::Null);
+    let (text, mut font, scale) = (at(0), at(1), at(2));
+    let v = Values {
+        constants: c,
+        arena: a,
+    };
+    let Value::String(id) = text else {
+        return Ok(Some(Value::Null));
+    };
+    let units = super::text::utf16_count(v.string(id)?);
+    if units == 0 || units > MOST_INK_UNITS {
+        return Ok(Some(Value::Null));
+    }
+    let is_mask = scale != Value::Null;
+    let scale = v
+        .double(scale)
+        .filter(|&scale| scale > 0. && scale <= MOST_INK_SCALE);
+    if is_mask && let Value::Record(id) = font {
+        let (keys, fields) = v.record(id)?;
+        if let Some(place) = keys.iter().position(|&key| v.string(key) == Ok("kern")) {
+            let (keys, mut fields) = (keys.to_vec(), fields.to_vec());
+            fields[place] = Value::Null;
+            font = a.record(c, &keys, &fields)?;
+        }
+    }
+    let v = Values {
+        constants: c,
+        arena: a,
+    };
+    let Some(TextFacts::Rows(rows)) = host.text_facts(&query(v, "text.lines", &[text, font]))
+    else {
+        return Ok(None);
+    };
+    let Some((mut ink, width)) = rows.first().and_then(|row| Some((row.ink?, row.width))) else {
+        return Ok(Some(Value::Null));
+    };
+    if is_mask {
+        let Some(scale) = scale else {
+            return Ok(Some(Value::Null));
+        };
+        let [x, y, ink_width, ink_height] = ink;
+        let margin = 2. / scale;
+        ink = [
+            ((x - width / 2. - margin) * scale).floor() / scale,
+            ((y - margin) * scale).floor() / scale,
+            ((ink_width + margin * 2.) * scale + 1.).ceil() / scale,
+            ((ink_height + margin * 2.) * scale + 1.).ceil() / scale,
+        ];
+    }
+    if !ink.iter().all(|side| side.is_finite()) || ink[2] <= 0. || ink[3] <= 0. {
+        return Ok(Some(Value::Null));
+    }
+    a.list(&ink.map(Value::Double)).map(Some)
+}
+
 fn has_too_many_spans(v: Values<'_>, args: &[Value]) -> Result<bool> {
     Ok(matches!(args.first(), Some(&Value::List(items)) if v.list(items)?.len() > MOST_SPANS))
 }
@@ -131,6 +194,9 @@ pub(crate) fn answer(
 ) -> Result<Option<Value>> {
     if !answers(name) {
         return Ok(None);
+    }
+    if name == "text.ink" {
+        return answer_of_ink(c, a, host, args);
     }
     if needs_font(name) {
         return answer_of_font(c, a, host, name, args);

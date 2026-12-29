@@ -6,6 +6,7 @@ use loom_runtime::{
         engine::TextAnswer,
         page::{TextHost, TextItem},
     },
+    model::Value,
     session::Session,
 };
 use loom_tools::{
@@ -85,7 +86,16 @@ fn facts(query: &TextQuery<'_>) -> Option<TextFacts> {
         }));
     }
     let text = query.values.text(query.text).ok()?;
-    let size = query.values.double(query.font)?;
+    let size = match query.font {
+        Value::Record(id) => {
+            let fields = query.values.record(id).ok()?.1;
+            fields
+                .iter()
+                .filter_map(|&value| query.values.double(value))
+                .sum()
+        }
+        font => query.values.double(font)?,
+    };
     let width = text.len() as f64 * size + 0.5;
     Some(match query.name {
         "text.lines" => TextFacts::Rows(vec![TextRow {
@@ -230,6 +240,7 @@ fn a_page_that_measures_text_itself_keeps_the_fixed_letters() {
         ("font(20) == nil", "true"),
         ("containerSize(\"Hello\") == nil", "true"),
         ("frames(\"Hello\") == nil", "true"),
+        ("ink(\"Hello\") == nil", "true"),
     ] {
         let source = format!("import text\nVStack {{ Text(str(text.{call})) }}");
         fs::write(page.0.join("page.loom"), source).unwrap();
@@ -266,6 +277,25 @@ fn a_page_measures_text_itself_with_the_fonts_of_the_host() {
         ("frames(\"Hello\", 20)[0].rtl", "false"),
         ("frames(\"Hello\", 20, 90, 1)[0].rtl", "true"),
         ("frames(\"\", 20)", "[]"),
+        ("ink(\"Hello\", 20)", "[1, -20, 100.5, 20]"),
+        ("ink(\"Hello\", 20, 2)", "[-50.5, -21, 103, 22.5]"),
+        (
+            "ink(\"Hello\", [\"size\": 20, \"kern\": 1])",
+            "[1, -21, 105.5, 21]",
+        ),
+        (
+            "ink(\"Hello\", [\"size\": 20, \"kern\": 1], 2)",
+            "[-50.5, -21, 103, 22.5]",
+        ),
+        ("ink(\"\", 20) == nil", "true"),
+        ("ink(5, 20) == nil", "true"),
+        ("ink(\"Hello\", 20, 0) == nil", "true"),
+        ("ink(\"Hello\", 20, 17) == nil", "true"),
+        ("ink(\"Hello\", 20, 1 / pow(10, 308)) == nil", "true"),
+        (
+            "ink(join(map(range(0, 1025), i => \"a\"), \"\"), 20) == nil",
+            "true",
+        ),
         (
             "frames(join(map(range(0, 16385), i => \"a\"), \"\"), 20) == nil",
             "true",
