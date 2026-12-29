@@ -453,14 +453,14 @@ mod tests {
         assert_eq!(start.len(), 6);
         assert!(start.iter().enumerate().all(|(i, step)| step.shown == Shown::New(i) && step.pose == moved(12., 0.)));
         let middle = at(&plan, 0.15);
-        assert_eq!(middle.len(), 9);
+        assert!(middle.iter().map(|step| step.shown).eq((0..9).map(Shown::New)));
         assert!(middle[..6].iter().all(|step| step.pose.opacity == 1. && step.pose.x > 0. && step.pose.x < 12.));
         assert!(middle[6..].iter().all(|step| {
             let Pose { y, scale, opacity, .. } = step.pose;
             opacity > 0. && opacity < 1. && y > 0. && scale < 1.
         }));
-        assert!((0.31..0.33).contains(&plan.duration()));
-        assert!(at(&plan, 0.33).iter().all(|step| step.pose == Pose::REST));
+        assert!(0.31 < plan.duration() && plan.duration() < 0.33);
+        assert!(plan.steps(0.33).all(|step| matches!(step.shown, Shown::New(_)) && step.pose == Pose::REST));
     }
 
     #[test]
@@ -492,29 +492,26 @@ mod tests {
     #[test]
     fn a_letter_of_another_style_crossfades_on_its_way() {
         let steps = at(&morph(&text("a", 0., 0), &text("a", 20., 1), &[Some(0)], Change::default()), 0.05);
-        assert_eq!([steps[0].shown, steps[1].shown], [Shown::Old(0), Shown::New(0)]);
+        assert!(steps.iter().map(|step| step.shown).eq([Shown::Old(0), Shown::New(0)]));
         assert!(close(steps[0].pose.opacity + steps[1].pose.opacity, 1.));
         assert!(close(steps[0].pose.x - 20., steps[1].pose.x));
     }
 
     #[test]
     fn delayed_lines_and_restyled_letters_keep_their_own_timing_and_order() {
-        let lines = |style| -> Vec<_> {
-            (0..6)
-                .map(|index| Letter {
-                    line: index / 2,
-                    left: (index % 2 * 10) as f64,
-                    width: 10.,
-                    height: 20.,
-                    baseline: (index / 2 * 20 + 15) as f64,
-                    style,
-                    ..Letter::default()
-                })
-                .collect()
+        let lines = |shown, style| {
+            let mut letters = text(shown, 0., style);
+            for (index, letter) in letters.iter_mut().enumerate() {
+                letter.line = index / 2;
+                letter.left = (index % 2 * 10) as f64;
+                letter.center += (letter.line * 20) as f64;
+                letter.baseline += (letter.line * 20) as f64;
+            }
+            letters
         };
         let change = Change { curve: Some(ease(0.32 * 0.35, 0.05)), ..Change::default() };
         let hits = [None, None, Some(2), Some(3), None, None];
-        let plan = morph(&lines(0), &lines(1), &hits, change);
+        let plan = morph(&lines("ab cd ef", 0), &lines("xy cd uv", 1), &hits, change);
         let restyled = morph(&text("cd", 0., 0), &text("cd", 0., 1), &first(2, 2), change);
         let steps = at(&plan, 0.125);
         let shown: Vec<_> = steps.iter().map(|step| step.shown).collect();
@@ -565,7 +562,7 @@ mod tests {
         let plan = morph(&text("ab", 0., 0), &text("ab c", 0., 0), &first(2, 2), change);
         assert_eq!(at(&plan, 0.1)[0].pose.x, 10.);
         assert!(close(at(&plan, 0.3)[0].pose.x, 5.));
-        assert!((0.49..0.51).contains(&plan.duration()));
+        assert!(0.49 < plan.duration() && plan.duration() < 0.51);
     }
 
     #[test]
@@ -576,6 +573,8 @@ mod tests {
         };
         assert!(!starts(0, 1) && !starts(1, 0) && !starts(300, 301));
         assert!(starts(300, 300));
+        let same = text(&"a".repeat(300), 0., 0);
+        assert_eq!(morph(&same, &same, &first(300, 300), Change::default()).tracks().len(), 300);
     }
 
     #[test]
@@ -593,9 +592,11 @@ mod tests {
             Step { shown: Shown::Kept(1), pose: moved(-20., 4.) },
         ]);
         for elapsed in [0., 0.1, 1.] {
-            let steps = at(&plan, elapsed);
-            let kept = steps.iter().filter(|step| matches!(step.shown, Shown::Kept(_)));
-            assert_eq!(kept.filter(|step| step.pose.opacity == 1.).count(), 2);
+            let parts = plan.steps(elapsed).filter_map(|step| match step.shown {
+                Shown::Kept(index) => Some((kept[index].bytes.clone(), step.pose.opacity)),
+                _ => None,
+            });
+            assert_eq!(parts.collect::<Vec<_>>(), [(0..700, 1.), (707..1407, 1.)]);
         }
         assert_eq!(at(&plan, 1.).len(), 7);
         assert!(at(&plan, 1.).iter().all(|step| step.pose == Pose::REST) && plan.duration() < 1.);

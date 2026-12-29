@@ -248,6 +248,14 @@ mod tests {
     }
 
     #[test]
+    fn the_start_is_read_on_the_clock_of_the_view() {
+        let mut track = Track { spec: Some(spec(100., 0., false)), ..Track::default() };
+        assert_eq!(track.at(100.5, 0., |time| time - 99.).unwrap().progress, 0.25);
+        track.spec = Some(spec(50., 0., false));
+        assert!(track.at(100.5, 0., |_| 1.5).is_none());
+    }
+
+    #[test]
     fn a_roll_goes_on_from_where_its_clock_is_moved_to() {
         let mut rolls = TextRolls::default();
         for element in [3, 4] {
