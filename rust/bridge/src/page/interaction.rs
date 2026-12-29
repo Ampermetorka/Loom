@@ -913,7 +913,12 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
         };
         (nodes, row, action, live.surface.now)
     } else {
-        let &[value, Input::Text(text), x, y, width, height, now] = rest else { return None };
+        let &[value, given, x, y, width, height, now] = rest else { return None };
+        let (swipe, text) = match given {
+            Input::Text(text) => (None, text),
+            Input::List(&[Input::Text(id), Input::Text(text)]) => (Some(id), text),
+            _ => return None,
+        };
         let area = Frame { x: scalar(x)?, y: scalar(y)?, width: scalar(width)?, height: scalar(height)? };
         let (mut nodes, rows) = live.page.told_nodes(&host, area, &mut live.metrics, Some(at)).ok()??;
         let mut candidates = rows.iter().filter(|item| item.part == part && item.media.is_none());
@@ -963,7 +968,7 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
             }
             7 => {
                 let n = scalar(value)?;
-                if n < 0. || n.fract() != 0. || n >= item.actions.len() as f64 { return None }
+                if n < 0. || n.fract() != 0. || item.actions.get(n as usize).is_none_or(|(name, id)| name != text || id.as_deref() != swipe) { return None }
                 loom_runtime::access::offered_actions(snapshot.session, snapshot.layout, at).ok()?.get(n as usize)?.action
             }
             8 if allowed(Allowed::FOCUS) && !item.secret => {
