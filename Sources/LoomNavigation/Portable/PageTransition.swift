@@ -44,27 +44,6 @@ public struct LoomStageGeometry: Equatable {
     }
 }
 
-struct LoomTransitionStaging: Equatable {
-    enum Page { case incoming, outgoing }
-
-    struct Fade: Equatable {
-        let page: Page, opacity: Float, duration: TimeInterval
-    }
-
-    let incomingBackdrop: Float?, outgoingBackdrop: Float?, fade: Fade
-    private let isPush: Bool
-
-    init(isPush: Bool, interactive: Bool, duration: TimeInterval) {
-        self.isPush = isPush
-        let plan = loom_nav_stage(isPush, interactive, duration)
-        incomingBackdrop = plan.incoming < 0 ? nil : plan.incoming
-        outgoingBackdrop = plan.outgoing < 0 ? nil : plan.outgoing
-        fade = Fade(page: plan.enter ? .incoming : .outgoing, opacity: plan.alpha, duration: plan.duration)
-    }
-
-    func parksBeforeAttach(isAttached: Bool) -> Bool { loom_nav_park(isPush, isAttached) }
-}
-
 struct LoomPageFrameChange: Equatable {
     enum Step: UInt8, Equatable { case keep, place, animate }
 
