@@ -4,6 +4,36 @@ import LoomModelPayload
 import LoomUI
 import LoomSIMD
 
+extension MTLDevice {
+    func sceneTexture(_ format: MTLPixelFormat, _ width: Int, _ height: Int, usage: MTLTextureUsage = [.renderTarget, .shaderRead], storage: MTLStorageMode = .private, samples: Int = 1) -> MTLTexture? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: max(1, width), height: max(1, height), mipmapped: false)
+        if samples > 1 { d.textureType = .type2DMultisample }
+        d.sampleCount = samples
+        d.usage = usage
+        d.storageMode = storage
+        return makeTexture(descriptor: d)
+    }
+
+    func sceneDepth(_ compare: MTLCompareFunction, write: Bool) -> MTLDepthStencilState? {
+        let d = MTLDepthStencilDescriptor()
+        d.depthCompareFunction = compare
+        d.isDepthWriteEnabled = write
+        return makeDepthStencilState(descriptor: d)
+    }
+
+    func sceneSampler(_ u: MTLSamplerAddressMode = .clampToEdge, _ v: MTLSamplerAddressMode = .clampToEdge, compare: MTLCompareFunction = .never, mip: MTLSamplerMipFilter = .notMipmapped, anisotropy: Int = 1) -> MTLSamplerState? {
+        let d = MTLSamplerDescriptor()
+        d.minFilter = .linear
+        d.magFilter = .linear
+        d.sAddressMode = u
+        d.tAddressMode = v
+        d.compareFunction = compare
+        d.mipFilter = mip
+        d.maxAnisotropy = anisotropy
+        return makeSamplerState(descriptor: d)
+    }
+}
+
 extension MeshEntry {
     var gpu: GPUMesh? { upload as? GPUMesh }
 }
@@ -86,10 +116,7 @@ final class ParticleHeightTexture3D {
         let side = ParticleHeights3D.side
         if field.update(scene: scene, center: center, extent: extent) { uploaded = false }
         if texture == nil {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: side, height: side, mipmapped: false)
-            d.usage = .shaderRead
-            d.storageMode = .managed
-            texture = device.makeTexture(descriptor: d)
+            texture = device.sceneTexture(.r32Float, side, side, usage: .shaderRead, storage: .managed)
             uploaded = false
         }
         if !uploaded, let texture {
@@ -218,25 +245,12 @@ final class Metal3D {
     private var clearShadowPipeline: MTLRenderPipelineState?
     var shadowClear: MTLRenderPipelineState? { terrainPipelineLock.withLock { clearShadowPipeline } }
     lazy var blankHeights: MTLTexture? = {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: 1, height: 1, mipmapped: false)
-        d.usage = .shaderRead
-        d.storageMode = .managed
-        guard let t = device.makeTexture(descriptor: d) else { return nil }
+        guard let t = device.sceneTexture(.r32Float, 1, 1, usage: .shaderRead, storage: .managed) else { return nil }
         t.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [Float(0)], bytesPerRow: 4)
         return t
     }()
-    lazy var ignoreDepth: MTLDepthStencilState? = {
-        let descriptor = MTLDepthStencilDescriptor()
-        descriptor.depthCompareFunction = .always
-        descriptor.isDepthWriteEnabled = false
-        return device.makeDepthStencilState(descriptor: descriptor)
-    }()
-    lazy var overwriteDepth: MTLDepthStencilState? = {
-        let descriptor = MTLDepthStencilDescriptor()
-        descriptor.depthCompareFunction = .always
-        descriptor.isDepthWriteEnabled = true
-        return device.makeDepthStencilState(descriptor: descriptor)
-    }()
+    lazy var ignoreDepth = device.sceneDepth(.always, write: false)
+    lazy var overwriteDepth = device.sceneDepth(.always, write: true)
 
     func prepareTerrainPipeline() {
         guard !preparingTerrain else { return }
@@ -266,12 +280,7 @@ final class Metal3D {
     lazy var modelMain = library.pipeline("loom3dModelVertex", "loom3dModelFragment", samples: Metal3D.sampleCount)
     lazy var modelCut = library.pipeline("loom3dModelVertex", "loom3dModelFragmentCut", samples: Metal3D.sampleCount)
     lazy var modelBlend = library.pipeline("loom3dModelVertex", "loom3dModelFragmentCut", blends: true, samples: Metal3D.sampleCount)
-    lazy var depthRead: MTLDepthStencilState? = {
-        let d = MTLDepthStencilDescriptor()
-        d.depthCompareFunction = .lessEqual
-        d.isDepthWriteEnabled = false
-        return device.makeDepthStencilState(descriptor: d)
-    }()
+    lazy var depthRead = device.sceneDepth(.lessEqual, write: false)
     lazy var modelShadowCutout = library.pipeline("loom3dModelShadowVertexCutout", "loom3dModelShadowFragmentCutout", [])
     lazy var modelShadow = library.shadowPipeline("loom3dModelShadowVertex")
     lazy var gbufferPipelines: ScenePipelineSet? = {
@@ -411,48 +420,25 @@ final class Metal3D {
                               particles: make("loom3dParticlesVertex", "loom3dGrassFragment"), particlesGBuffer: make("loom3dParticlesVertex", "loom3dGrassFragmentG", gbuffer: true),
                               shadowCutout: makeShadow("loom3dShadowVertexGlyph"), shadowCutoutModel: makeShadow("loom3dModelShadowVertexGlyph"))
     }
-    lazy var linearSampler: MTLSamplerState? = {
-        let d = MTLSamplerDescriptor()
-        d.minFilter = .linear
-        d.magFilter = .linear
-        d.sAddressMode = .clampToEdge
-        d.tAddressMode = .clampToEdge
-        return device.makeSamplerState(descriptor: d)
-    }()
-    lazy var repeatSampler: MTLSamplerState? = {
-        let d = MTLSamplerDescriptor()
-        d.minFilter = .linear
-        d.magFilter = .linear
-        d.sAddressMode = .repeat
-        d.tAddressMode = .repeat
-        return device.makeSamplerState(descriptor: d)
-    }()
+    lazy var linearSampler = device.sceneSampler()
+    lazy var repeatSampler = device.sceneSampler(.repeat, .repeat)
     private var modelSamplers: [UInt32: MTLSamplerState] = [:]
+
     func modelSampler(_ wrap: ModelPreviewPayload.Wrap) -> MTLSamplerState? {
-        guard wrap != .init() else { return repeatSampler }
-        let key = wrap.u.rawValue | wrap.v.rawValue << 2
+        modelSampler(wrap.u.rawValue | wrap.v.rawValue << 2)
+    }
+
+    func modelSampler(_ key: UInt32) -> MTLSamplerState? {
+        if key == 0 { return repeatSampler }
         if let known = modelSamplers[key] { return known }
-        func mode(_ mode: ModelPreviewPayload.Wrap.Mode) -> MTLSamplerAddressMode {
-            switch mode {
-            case .repeat: return .repeat
-            case .clamp: return .clampToEdge
-            case .mirror: return .mirrorRepeat
-            }
-        }
-        let d = MTLSamplerDescriptor()
-        d.minFilter = .linear
-        d.magFilter = .linear
-        d.sAddressMode = mode(wrap.u)
-        d.tAddressMode = mode(wrap.v)
-        let made = device.makeSamplerState(descriptor: d)
+        let modes: [MTLSamplerAddressMode] = [.repeat, .clampToEdge, .mirrorRepeat, .clampToZero]
+        let made = device.sceneSampler(modes[Int(key & 3)], modes[Int(key >> 2 & 3)])
         modelSamplers[key] = made
         return made
     }
+
     lazy var whiteTexture: MTLTexture? = {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false)
-        d.usage = .shaderRead
-        d.storageMode = .shared
-        guard let t = device.makeTexture(descriptor: d) else { return nil }
+        guard let t = device.sceneTexture(.rgba8Unorm, 1, 1, usage: .shaderRead, storage: .shared) else { return nil }
         var px: UInt32 = 0xFFFF_FFFF
         t.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &px, bytesPerRow: 4)
         return t
@@ -461,56 +447,39 @@ final class Metal3D {
     lazy var bevelCard: MeshEntry = MeshEntry(Primitives.cardGrid(40))
     static let sampleCount = 4
 
-    static var sharedState: Metal3D?
-    static var failed = false
+    private static var sharedState: Metal3D?
+    private static var failed = false
     public static var disabled = false
 
     static func shared() -> Metal3D? {
-        if let s = sharedState { return s }
+        if let sharedState { return sharedState }
         if failed || disabled { return nil }
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { failed = true; return nil }
-        do {
-            var interpolation: String?
-            if #available(macOS 11.0, *), device.supportsFamily(.apple7), device.supportsShaderBarycentricCoordinates {
-                interpolation = "#define TERRAIN_BARYCENTRICS 1\n"
-            }
-            let library: MTLLibrary
-            if let interpolation, let specialized = try? device.makeLibrary(source: interpolation + Metal3D.source, options: nil) {
-                library = specialized
-            } else {
-                library = try device.makeLibrary(source: Metal3D.source, options: nil)
-            }
-            guard let main = library.pipeline("loom3dVertex", "loom3dFragment", samples: sampleCount),
-                  let shadow = library.shadowPipeline("loom3dShadowVertex") else { failed = true; return nil }
-            let ds = MTLDepthStencilDescriptor()
-            ds.depthCompareFunction = .less
-            ds.isDepthWriteEnabled = true
-            guard let depthLess = device.makeDepthStencilState(descriptor: ds) else { failed = true; return nil }
-            let sd = MTLSamplerDescriptor()
-            sd.minFilter = .linear
-            sd.magFilter = .linear
-            sd.compareFunction = .less
-            sd.sAddressMode = .clampToEdge
-            sd.tAddressMode = .clampToEdge
-            guard let sampler = device.makeSamplerState(descriptor: sd) else { failed = true; return nil }
-            let r = Metal3D(device: device, queue: queue, main: main, shadow: shadow, depthLess: depthLess, compareSampler: sampler, memoryless: Metal3D.supportsMemoryless(device), library: library)
-            sharedState = r
-            return r
-        } catch {
-            failed = true
-            return nil
-        }
+        sharedState = Metal3D()
+        failed = sharedState == nil
+        return sharedState
     }
 
-    init(device: MTLDevice, queue: MTLCommandQueue, main: MTLRenderPipelineState, shadow: MTLRenderPipelineState, depthLess: MTLDepthStencilState, compareSampler: MTLSamplerState, memoryless: Bool, library: MTLLibrary) {
+    private init?() {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
+        let library: MTLLibrary
+        if #available(macOS 11.0, *), device.supportsFamily(.apple7), device.supportsShaderBarycentricCoordinates,
+           let specialized = try? device.makeLibrary(source: "#define TERRAIN_BARYCENTRICS 1\n" + Self.source, options: nil) {
+            library = specialized
+        } else if let standard = try? device.makeLibrary(source: Self.source, options: nil) {
+            library = standard
+        } else { return nil }
+        guard let main = library.pipeline("loom3dVertex", "loom3dFragment", samples: Self.sampleCount),
+              let shadow = library.shadowPipeline("loom3dShadowVertex"),
+              let depthLess = device.sceneDepth(.less, write: true),
+              let sampler = device.sceneSampler(compare: .less) else { return nil }
         self.library = library
         self.device = device
         self.queue = queue
         self.main = main
         self.shadow = shadow
         self.depthLess = depthLess
-        self.compareSampler = compareSampler
-        self.memoryless = memoryless
+        compareSampler = sampler
+        memoryless = Self.supportsMemoryless(device)
     }
 
     private var terrainIndices: MTLBuffer?
@@ -571,10 +540,7 @@ final class Metal3D {
         if let g = t.gpu { return g }
         guard t.width > 0, t.height > 0, t.width <= Int.max / 4 / t.height,
               t.pixels.count == t.width * t.height * 4 else { return nil }
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: t.width, height: t.height, mipmapped: false)
-        d.usage = .shaderRead
-        d.storageMode = .shared
-        guard let tex = device.makeTexture(descriptor: d) else { return nil }
+        guard let tex = device.sceneTexture(.rgba8Unorm, t.width, t.height, usage: .shaderRead, storage: .shared) else { return nil }
         t.pixels.withUnsafeBytes { raw in
             guard let ptr = raw.baseAddress else { return }
             tex.replace(region: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0, withBytes: ptr, bytesPerRow: t.width * 4)
@@ -2024,10 +1990,7 @@ final class TiltShiftPass {
             w = (w + 1) / 2
             h = (h + 1) / 2
             guard k >= levels.count else { continue }
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
-            d.usage = [.renderTarget, .shaderRead]
-            d.storageMode = .private
-            guard let texture = device.makeTexture(descriptor: d) else {
+            guard let texture = device.sceneTexture(.bgra8Unorm, w, h) else {
                 release()
                 return false
             }
@@ -2151,6 +2114,7 @@ final class SceneRenderer {
     var shadowSize = 0
     let pass = MTLRenderPassDescriptor()
     let shadowPass = MTLRenderPassDescriptor()
+    private var nativeMeshes: [UInt64: (vertices: MTLBuffer, indices: MTLBuffer)] = [:]
     private let terrainShadows = TerrainShadows()
     private var cullCamera: M4?
     private var cullMargin: Float = 0
@@ -2272,18 +2236,9 @@ final class SceneRenderer {
             msaaDepth = nil
         } else if msaaColor == nil {
             let w = Int(drawable.width), h = Int(drawable.height)
-            let c = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: layer.pixelFormat, width: w, height: h, mipmapped: false)
-            c.textureType = .type2DMultisample
-            c.sampleCount = Metal3D.sampleCount
-            c.usage = .renderTarget
-            c.storageMode = Metal3D.attachmentStorage(memoryless: metal.memoryless)
-            msaaColor = metal.device.makeTexture(descriptor: c)
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: w, height: h, mipmapped: false)
-            d.textureType = .type2DMultisample
-            d.sampleCount = Metal3D.sampleCount
-            d.usage = .renderTarget
-            d.storageMode = Metal3D.attachmentStorage(memoryless: metal.memoryless)
-            msaaDepth = metal.device.makeTexture(descriptor: d)
+            let storage = Metal3D.attachmentStorage(memoryless: metal.memoryless)
+            msaaColor = metal.device.sceneTexture(pixelFormat, w, h, usage: .renderTarget, storage: storage, samples: Metal3D.sampleCount)
+            msaaDepth = metal.device.sceneTexture(.depth32Float, w, h, usage: .renderTarget, storage: storage, samples: Metal3D.sampleCount)
         }
         stats.drawableBytes = Int(Double(drawable.width * drawable.height) * perPixel) + shadowSize * shadowSize * 4
         return drawable
@@ -2300,6 +2255,7 @@ final class SceneRenderer {
         shadowSize = 0
         tiltShiftPass.release()
         terrainShadows.invalidate()
+        nativeMeshes.removeAll()
         releasedOffscreen = true
     }
 
@@ -2307,10 +2263,7 @@ final class SceneRenderer {
         guard shadowSize != size || shadowMap == nil else { return }
         terrainShadows.invalidate()
         if size == 0 { shadowMap = nil; shadowSize = 0; return }
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: size, height: size, mipmapped: false)
-        d.usage = [.renderTarget, .shaderRead]
-        d.storageMode = .private
-        shadowMap = metal.device.makeTexture(descriptor: d)
+        shadowMap = metal.device.sceneTexture(.depth32Float, size, size)
         shadowSize = size
     }
 
@@ -2416,15 +2369,124 @@ final class SceneRenderer {
         return (drawable.texture, drawable)
     }
 
-    func finish(_ commands: MTLCommandBuffer, drawable: CAMetalDrawable?, wait: Bool) {
+    func colorPass(_ target: MTLTexture, _ clear: MTLClearColor) -> MTLRenderPassDescriptor {
+        pass.colorAttachments[0].texture = msaaColor
+        pass.colorAttachments[0].resolveTexture = target
+        pass.colorAttachments[0].clearColor = clear
+        pass.depthAttachment.texture = msaaDepth
+        return pass
+    }
+
+    func finish(_ commands: MTLCommandBuffer, target: CAMetalDrawable?, calls: Int, instances: Int, triangles: Int, culled: Int = 0) -> Bool {
         let s = inFlight
         commands.addCompletedHandler { [weak self] cb in
             if #available(macOS 10.15, *), cb.gpuEndTime > cb.gpuStartTime { self?.lastGPUMs = (cb.gpuEndTime - cb.gpuStartTime) * 1000 }
             s.signal()
         }
-        if let drawable { commands.present(drawable) }
+        if let target { commands.present(target) }
         commands.commit()
-        if wait { commands.waitUntilCompleted() }
+        if target == nil {
+            commands.waitUntilCompleted()
+            guard commands.status == .completed else { return false }
+        }
+        stats.drawCalls = calls
+        stats.instances = instances
+        stats.culled = culled
+        stats.triangles = triangles
+        stats.gpuMs = lastGPUMs
+        return true
+    }
+
+    private func bindFrame(_ enc: MTLRenderCommandEncoder, buffer: MTLBuffer? = nil, bones: MTLBuffer? = nil, uniforms: [UInt32] = [], shadow: Bool = false) {
+        enc.setDepthStencilState(metal.depthLess)
+        enc.setFrontFacing(.counterClockwise)
+        if let buffer {
+            enc.setVertexBuffer(buffer, offset: 0, index: 2)
+            enc.setVertexBuffer(bones ?? buffer, offset: 0, index: 3)
+            if !shadow { enc.setFragmentBuffer(buffer, offset: 0, index: 0) }
+        } else {
+            enc.setVertexBytes(uniforms, length: Self.uniformBytes, index: 2)
+            if !shadow { enc.setFragmentBytes(uniforms, length: Self.uniformBytes, index: 0) }
+        }
+        if shadow {
+            enc.setDepthBias(2, slopeScale: 2.5, clamp: 0.02)
+        } else {
+            enc.setFragmentTexture(shadowMap, index: 0)
+            enc.setFragmentSamplerState(metal.compareSampler, index: 0)
+        }
+    }
+
+    func drawNative(_ frame: [UInt32], resource: (UInt64, Int, UInt32) -> [UInt32]?, snapshot: MTLTexture? = nil) -> Bool {
+        let first = 8 + Self.uniformBytes / 4
+        guard frame.count >= first, frame[5] == 0, frame[7] == 0,
+              let msaaColor, msaaDepth != nil, msaaColor.pixelFormat == .bgra8Unorm,
+              frame[2] == msaaColor.width, frame[3] == msaaColor.height else { return false }
+        let count = Int(frame[6]), descriptors = first + count * 20
+        guard frame.count == descriptors + count * 8 else { return false }
+        func id(_ offset: Int) -> UInt64 { UInt64(frame[offset]) | UInt64(frame[offset + 1]) << 32 }
+        let generation = id(0)
+        var visible: [UInt64: (vertices: MTLBuffer, indices: MTLBuffer)] = [:]
+        var triangles = 0
+        for i in 0..<count {
+            let d = descriptors + i * 8, mesh = id(d)
+            let vertices = Int(frame[d + 3]), indices = Int(frame[d + 4])
+            guard frame[d + 2] == 20, frame[d + 5] & ~4 == 0, frame[first + i * 20 + 17] & 3 != 3,
+                  vertices > 0, indices > 0, indices % 3 == 0 else { return false }
+            if let cached = visible[mesh] ?? nativeMeshes[mesh] {
+                guard cached.vertices.length == vertices * 20, cached.indices.length == indices * 4 else { return false }
+                visible[mesh] = cached
+            } else {
+                guard let v = resource(generation, i, 0), v.count == vertices * 5,
+                      let j = resource(generation, i, 1), j.count == indices, j.allSatisfy({ $0 < vertices }),
+                      let vb = metal.device.makeBuffer(bytes: v, length: v.count * 4, options: .storageModeShared),
+                      let ib = metal.device.makeBuffer(bytes: j, length: j.count * 4, options: .storageModeShared) else { return false }
+                visible[mesh] = (vb, ib)
+            }
+            triangles += indices / 3
+        }
+        nativeMeshes = visible
+        let shadows = Float(bitPattern: frame[8 + 9 * 4 + 3]) > 0.5
+        if shadows {
+            let size = Float(bitPattern: frame[8 + 13 * 4 + 3])
+            guard size > 0, size <= 4096 else { return false }
+            ensureShadowMap(Int(size))
+            guard shadowMap != nil else { return false }
+        }
+        guard let target = nextTarget(snapshot), target.texture.width == msaaColor.width, target.texture.height == msaaColor.height,
+              target.texture.pixelFormat == pixelFormat, target.texture.sampleCount == 1,
+              let commands = metal.queue.makeCommandBuffer(), inFlight.wait(timeout: .now()) == .success else { return false }
+        let uniforms = Array(frame[8..<first])
+        var calls = 0
+        func encode(_ pass: MTLRenderPassDescriptor, shadow: Bool) -> Bool {
+            guard let enc = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
+            bindFrame(enc, uniforms: uniforms, shadow: shadow)
+            enc.setRenderPipelineState(shadow ? metal.shadow : metal.main)
+            var i = 0
+            while i < count {
+                let d = descriptors + i * 8, mesh = id(d)
+                let g = visible[mesh]!
+                var end = i + 1
+                while end < count && (end - i + 1) * Self.instanceStride <= 4096 && id(descriptors + end * 8) == mesh && frame[descriptors + end * 8 + 5] == frame[d + 5] { end += 1 }
+                enc.setCullMode(frame[d + 5] & 4 == 0 ? .none : .back)
+                enc.setVertexBuffer(g.vertices, offset: 0, index: 0)
+                enc.setVertexBuffer(g.vertices, offset: 0, index: 3)
+                enc.setVertexBytes(Array(frame[(first + 20 * i)..<(first + 20 * end)]), length: Self.instanceStride * (end - i), index: 1)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: g.indices.length / 4, indexType: .uint32, indexBuffer: g.indices, indexBufferOffset: 0, instanceCount: end - i)
+                calls += 1
+                i = end
+            }
+            enc.endEncoding()
+            return true
+        }
+        shadowPass.depthAttachment.texture = shadowMap
+        shadowPass.depthAttachment.loadAction = .clear
+        let c = ScenePluginPolicy.premultipliedClearRGBA(packedBGRA: frame[4])
+        let color = colorPass(target.texture, MTLClearColorMake(c.r, c.g, c.b, c.a))
+        guard !shadows || encode(shadowPass, shadow: true), encode(color, shadow: false) else {
+            inFlight.signal()
+            return false
+        }
+        return finish(commands, target: target.drawable, calls: calls, instances: count, triangles: triangles)
     }
 
     func draw(_ scene: Scene3DModel, uniforms: inout Uniforms3D, planes: [F4], clear: MTLClearColor, shadows: Bool, triangleCap: Int, panels: [PanelDraw] = [], snapshot: MTLTexture? = nil, ascii asciiFrame: AsciiFrame? = nil, textureCap: Int = 0, tiltShift: TiltShiftFrame? = nil) -> Bool {
@@ -2651,11 +2713,7 @@ final class SceneRenderer {
                     enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                     calls += 1
                 }
-                enc.setDepthStencilState(metal.depthLess)
-                enc.setFrontFacing(.counterClockwise)
-                enc.setDepthBias(2, slopeScale: 2.5, clamp: 0.02)
-                enc.setVertexBuffer(buffer, offset: 0, index: 2)
-                enc.setVertexBuffer(buffer, offset: 0, index: 3)
+                bindFrame(enc, buffer: buffer, shadow: true)
                 let cutout = scene.hasCutout ? metal.glyphResources(wait: false) : nil
                 if let cutout, let table = glyphTableBuffer(scene) {
                     enc.setFragmentBuffer(table, offset: 0, index: 3)
@@ -2730,16 +2788,7 @@ final class SceneRenderer {
             stats.skipped += 1
             return false
         }
-        let scenePass: MTLRenderPassDescriptor
-        if let asciiRenderer {
-            scenePass = asciiRenderer.configureScenePass(clear: clear)
-        } else {
-            pass.colorAttachments[0].texture = msaaColor
-            pass.colorAttachments[0].resolveTexture = target
-            pass.colorAttachments[0].clearColor = clear
-            pass.depthAttachment.texture = msaaDepth
-            scenePass = pass
-        }
+        let scenePass = asciiRenderer?.configureScenePass(clear: clear) ?? colorPass(target, clear)
         let mainPipeline = pipes?.main ?? metal.main
         let vignette = asciiRenderer == nil && uniforms.clock.y > 0
         scene.dust.cards(at: scene.time, into: &dustCards)
@@ -2760,14 +2809,8 @@ final class SceneRenderer {
             }
             if placed > 0 {
                 enc.setRenderPipelineState(mainPipeline)
-                enc.setDepthStencilState(metal.depthLess)
+                bindFrame(enc, buffer: buffer)
                 enc.setCullMode(.back)
-                enc.setFrontFacing(.counterClockwise)
-                enc.setVertexBuffer(buffer, offset: 0, index: 2)
-                enc.setVertexBuffer(buffer, offset: 0, index: 3)
-                enc.setFragmentBuffer(buffer, offset: 0, index: 0)
-                enc.setFragmentTexture(shadowMap, index: 0)
-                enc.setFragmentSamplerState(metal.compareSampler, index: 0)
                 let terrainPipeline = scene.terrains.isEmpty ? nil : pipes.map { $0.terrain } ?? metal.terrainMain
                 var current: MTLRenderPipelineState = mainPipeline
                 for b in scene.batches where b.mainCount > 0 {
@@ -2797,13 +2840,7 @@ final class SceneRenderer {
             }
             if placedModels > 0, let mMain = (modelGlyphs && atlas != nil ? glyphSet?.model : nil) ?? pipes.map({ $0.model }) ?? metal.modelMain, metal.repeatSampler != nil {
                 enc.setRenderPipelineState(mMain)
-                enc.setDepthStencilState(metal.depthLess)
-                enc.setFrontFacing(.counterClockwise)
-                enc.setVertexBuffer(buffer, offset: 0, index: 2)
-                enc.setVertexBuffer(boneBuffer ?? buffer, offset: 0, index: 3)
-                enc.setFragmentBuffer(buffer, offset: 0, index: 0)
-                enc.setFragmentTexture(shadowMap, index: 0)
-                enc.setFragmentSamplerState(metal.compareSampler, index: 0)
+                bindFrame(enc, buffer: buffer, bones: boneBuffer)
                 let fallbackTex = metal.whiteTexture, cut = mMain === metal.modelMain ? metal.modelCut : nil
                 var cuts = false
                 func draw(_ b: ModelBatch, _ part: ModelSurface3D.Part, _ culls: [MTLCullMode], from start: Int, count: Int) {
@@ -2851,12 +2888,8 @@ final class SceneRenderer {
             }
             func startCards(_ pipeline: MTLRenderPipelineState) {
                 enc.setRenderPipelineState(pipeline)
-                enc.setDepthStencilState(metal.depthLess)
+                bindFrame(enc, buffer: buffer)
                 enc.setCullMode(.none)
-                enc.setVertexBuffer(buffer, offset: 0, index: 2)
-                enc.setFragmentBuffer(buffer, offset: 0, index: 0)
-                enc.setFragmentTexture(shadowMap, index: 0)
-                enc.setFragmentSamplerState(metal.compareSampler, index: 0)
             }
             if !dustCards.isEmpty, atlas != nil, let dustPipeline = pipes != nil ? glyphResources?.grassGBuffer : glyphSet?.grass {
                 startCards(dustPipeline)
@@ -2937,18 +2970,12 @@ final class SceneRenderer {
         if let tiltShift, let sampler = metal.linearSampler {
             calls += tiltShiftPass.encode(commands, target: target, frame: tiltShift, device: metal.device, sampler: sampler, wait: snapshot != nil)
         }
-        finish(commands, drawable: drawable, wait: snapshot != nil)
-        if snapshot != nil, commands.status != .completed { return false }
-        stats.drawCalls = calls
-        stats.instances = placed + placedModels
-        stats.culled = culled
-        stats.triangles = triangles - fringeTriangles + grassCards * 2
-        stats.gpuMs = lastGPUMs
-        return true
+        return finish(commands, target: drawable, calls: calls, instances: placed + placedModels, triangles: triangles - fringeTriangles + grassCards * 2, culled: culled)
     }
 
     func gpuBytes() -> [(String, Int)] {
         [("instances", buffers.reduce(0) { $0 + $1.allocatedSize }),
+         ("pageMeshes", nativeMeshes.values.reduce(0) { $0 + $1.vertices.allocatedSize + $1.indices.allocatedSize }),
          ("bones", boneBuffers.reduce(0) { $0 + $1.allocatedSize }),
          ("shadowMap", shadowMap?.allocatedSize ?? 0),
          ("msaa", (msaaColor?.allocatedSize ?? 0) + (msaaDepth?.allocatedSize ?? 0)),
@@ -2974,10 +3001,7 @@ final class AsciiGlyphAtlas {
     init?(device: MTLDevice, slot: SIMD2<Int>, config: Ascii3DConfig) {
         guard let (set, pixels) = Self.draw(slot: slot, config: config) else { return nil }
         let width = pixels.count / slot.y, height = slot.y
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
-        descriptor.usage = .shaderRead
-        descriptor.storageMode = .managed
-        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+        guard let texture = device.sceneTexture(.r8Unorm, width, height, usage: .shaderRead, storage: .managed) else { return nil }
         texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: pixels, bytesPerRow: width)
         self.texture = texture
         self.glyphs = set
@@ -3011,14 +3035,7 @@ final class GlyphAtlas3D {
         d.usage = .shaderRead
         d.storageMode = .managed
         guard let texture = device.makeTexture(descriptor: d) else { return nil }
-        let s = MTLSamplerDescriptor()
-        s.minFilter = .linear
-        s.magFilter = .linear
-        s.mipFilter = .linear
-        s.maxAnisotropy = 4
-        s.sAddressMode = .clampToEdge
-        s.tAddressMode = .clampToEdge
-        guard let sampler = device.makeSamplerState(descriptor: s) else { return nil }
+        guard let sampler = device.sceneSampler(mip: .linear, anisotropy: 4) else { return nil }
         guard let slices = Self.draw(scalars) else { return nil }
         for (slice, drawn) in slices.enumerated() {
             var pixels = drawn
@@ -3072,14 +3089,9 @@ final class AsciiPipelines {
         if case let .failure(error) = compiled { NSLog("Loom3D: the ASCII shaders don't compile, so ASCII scenes draw normally: %@", "\(error)") }
         guard case let .success(library) = compiled else { return nil }
         func make(_ fragment: String, _ colors: MTLPixelFormat...) -> MTLRenderPipelineState? { library.pipeline("loomAsciiVertex", fragment, colors, depth: false) }
-        let s = MTLSamplerDescriptor()
-        s.minFilter = .linear
-        s.magFilter = .linear
-        s.sAddressMode = .clampToEdge
-        s.tAddressMode = .clampToEdge
         guard let dog = make("loomAsciiDog", .r8Unorm), let edge = make("loomAsciiEdge", .r8Unorm),
               let cell = make("loomAsciiCell", .rgba8Unorm, .rgba8Unorm), let fine = make("loomAsciiFine", .rgba8Unorm, .rgba8Unorm),
-              let compose = make("loomAsciiCompose", .bgra8Unorm), let sampler = device.makeSamplerState(descriptor: s) else { return nil }
+              let compose = make("loomAsciiCompose", .bgra8Unorm), let sampler = device.sceneSampler() else { return nil }
         self.dog = dog
         self.edge = edge
         self.cell = cell
@@ -3167,18 +3179,18 @@ final class AsciiRenderer {
         let sw = layout.sceneSize.x, sh = layout.sceneSize.y, perPixel = Self.sceneBytesPerPixel
         if grid != SIMD2(cols, rows) {
             grid = SIMD2(cols, rows)
-            cellA = makeTexture(.rgba8Unorm, cols, rows, usage: [.renderTarget, .shaderRead])
-            cellB = makeTexture(.rgba8Unorm, cols, rows, usage: [.renderTarget, .shaderRead])
+            cellA = device.sceneTexture(.rgba8Unorm, cols, rows)
+            cellB = device.sceneTexture(.rgba8Unorm, cols, rows)
             fineA = nil
             fineB = nil
         }
         if sceneSize != SIMD2(sw, sh) || sceneColor == nil {
             sceneSize = SIMD2(sw, sh)
-            sceneColor = makeTexture(.bgra8Unorm, sw, sh, usage: [.renderTarget, .shaderRead])
-            sceneG = makeTexture(.rgba8Unorm, sw, sh, usage: [.renderTarget, .shaderRead])
-            sceneDepth = makeTexture(.depth32Float, sw, sh, usage: [.renderTarget, .shaderRead])
-            dogTexture = makeTexture(.r8Unorm, sw, sh, usage: [.renderTarget, .shaderRead])
-            edgeTexture = makeTexture(.r8Unorm, sw, sh, usage: [.renderTarget, .shaderRead])
+            sceneColor = device.sceneTexture(.bgra8Unorm, sw, sh)
+            sceneG = device.sceneTexture(.rgba8Unorm, sw, sh)
+            sceneDepth = device.sceneTexture(.depth32Float, sw, sh)
+            dogTexture = device.sceneTexture(.r8Unorm, sw, sh)
+            edgeTexture = device.sceneTexture(.r8Unorm, sw, sh)
         }
         cellPixels = cellPx
         if atlas == nil || atlasKey?.slot != cellPx || atlasKey?.config.glyphKey != config.glyphKey {
@@ -3187,13 +3199,6 @@ final class AsciiRenderer {
         }
         textureBytes = sw * sh * perPixel + cellBytes + (atlas?.bytes ?? 0) + (fineA != nil ? cellBytes * 4 + (fineAtlas?.bytes ?? 0) : 0)
         return sceneColor != nil && sceneG != nil && sceneDepth != nil && dogTexture != nil && edgeTexture != nil && cellA != nil && cellB != nil && atlas != nil
-    }
-
-    private func makeTexture(_ format: MTLPixelFormat, _ w: Int, _ h: Int, usage: MTLTextureUsage, storage: MTLStorageMode = .private) -> MTLTexture? {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: max(1, w), height: max(1, h), mipmapped: false)
-        d.usage = usage
-        d.storageMode = storage
-        return device.makeTexture(descriptor: d)
     }
 
     var gridPixels: SIMD2<Int> { grid &* cellPixels }
@@ -3260,8 +3265,8 @@ final class AsciiRenderer {
         var fine = fineCellRects(fineRects, target: SIMD2(target.width, target.height))
         if !fine.isEmpty {
             if fineA == nil || fineB == nil || fineA?.width != grid.x * level || fineA?.height != grid.y * level {
-                fineA = makeTexture(.rgba8Unorm, grid.x * level, grid.y * level, usage: [.renderTarget, .shaderRead])
-                fineB = makeTexture(.rgba8Unorm, grid.x * level, grid.y * level, usage: [.renderTarget, .shaderRead])
+                fineA = device.sceneTexture(.rgba8Unorm, grid.x * level, grid.y * level)
+                fineB = device.sceneTexture(.rgba8Unorm, grid.x * level, grid.y * level)
             }
             let slot = SIMD2(max(2, cellPixels.x / level), max(2, cellPixels.y / level))
             if fineAtlas == nil || fineAtlasKey?.slot != slot || fineAtlasKey?.config.glyphKey != config.glyphKey {
