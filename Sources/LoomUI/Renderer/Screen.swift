@@ -1814,7 +1814,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let field = focused ?? kept ?? Field(e, texts: painter.texts, session: 0, since: clock.now)
         let shown = focused == nil && e.kind == .searchField ? nil : field
         let layout = FieldLayout(e, type, field: shown, texts: painter.texts)
-        let cancel = scrolls && shown != nil && scroll(field, e, layout, by: TextDrag.pull(local, in: layout.area)) ? clock.schedule(0.05, rescan) : {}
+        let cancel = scrolls && shown != nil && layout.scroll(field, by: TextDrag.pull(local, in: layout.area)) ? clock.schedule(0.05, rescan) : {}
         return ((field, FieldLayout(e, type, field: shown, texts: painter.texts).spot(local)), cancel)
     }
 
@@ -1855,7 +1855,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func holdsSelection(_ field: Field, _ e: Element, at local: CGPoint) -> Bool {
         guard e.kind != .codeField, !Field.secret(e), !field.edit.selection.isEmpty else { return false }
         let layout = FieldLayout(e, type, field: field, texts: painter.texts)
-        return layout.area.contains(local) && layout.rects(field.edit.selection).contains { $0.contains(local) }
+        return layout.holdsSelection(at: local)
     }
 
     func cancelTabSelection() -> Bool {
@@ -2323,23 +2323,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         paste()
     }
 
-    private func scroll(_ field: Field, _ e: Element, _ layout: FieldLayout, by distance: CGPoint) -> Bool {
-        let (scroll, shift) = (field.scroll, field.shift)
-        func moved(_ offset: Double, by distance: CGFloat, limit: Double) -> Double { max(0, min(limit, offset + Double(min(max(distance, -24), 24)))) }
-        if Field.multiline(e) {
-            field.scroll = moved(scroll, by: distance.y, limit: layout.overflow)
-        } else {
-            field.shift = moved(shift, by: distance.x, limit: max(0, layout.textWidth + 2 - Double(layout.area.width)))
-        }
-        return (field.scroll, field.shift) != (scroll, shift)
-    }
-
     private func select(in field: Field, _ e: Element, to p: CGPoint) {
         cancelDragScroll()
         guard let local = inside(p, of: e) else { return }
         let layout = FieldLayout(e, type, field: field, texts: painter.texts), area = layout.area, shift = field.shift
         let shown = CGPoint(x: min(max(local.x, area.minX), area.maxX), y: min(max(local.y, area.minY), area.maxY))
-        let scrolls = scroll(field, e, layout, by: CGPoint(x: local.x - shown.x, y: local.y - shown.y))
+        let scrolls = layout.scroll(field, by: CGPoint(x: local.x - shown.x, y: local.y - shown.y))
         let reached = window(e).apply(CGPoint(x: field.shift == shift ? local.x : shown.x, y: shown.y))
         if let word = pressedWord {
             let unit = field.unit(pressClicks, at: character(e, field, under: reached))
@@ -3472,14 +3461,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let layout = FieldLayout(e, type, field: field, texts: painter.texts)
         guard always || layout.sizes != field.revealed else { return }
         field.revealed = layout.sizes
-        if Field.multiline(e) {
-            let caret = layout.caret(field.edit.caret), kept = min(field.scroll, layout.overflow)
-            let above = Double(caret.minY) - Field.margin, below = Double(caret.maxY - layout.area.height) + Field.margin
-            field.scroll = max(0, min(layout.overflow, kept + (above < 0 ? above : max(0, below))))
-            return
-        }
-        let width = Double(layout.area.width), reach = layout.reach(field.edit.caret)
-        field.shift = max(0, min(max(0, layout.textWidth + 2 - width), reach.lowerBound < field.shift ? reach.lowerBound : max(field.shift, reach.upperBound + 2 - width)))
+        layout.scroll(field)
     }
 
     func publish() {

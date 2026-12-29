@@ -39,6 +39,11 @@ public struct LoomTextEdit: Equatable, Sendable {
         return a === b || a.use { first in b.use { loom_field_edit_equal(first, $0, full) } }
     }
 
+    package func withEditor<T>(_ run: (UInt64, [UInt8]) -> T) -> T {
+        guard let editor else { return run(0, Array(text.utf8)) }
+        return editor.use { run($0, []) }
+    }
+
     mutating func attach(_ session: UInt64) { state.session = session }
 
     mutating func assign(_ value: Self) {

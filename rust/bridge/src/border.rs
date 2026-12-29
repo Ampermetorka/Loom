@@ -10008,6 +10008,7 @@ control_calls! {
 }
 
 mod field_edit {
+    mod geometry { include!("field_probe.rs"); }
     use super::{code_text, find, guard, lend, LoomBridgeAnswer, FAILED_ANSWER};
     use crate::page::interaction::field_rules;
     use loom_runtime::controls::field::{EditKind, EditResult, FieldEditor, FieldInput};

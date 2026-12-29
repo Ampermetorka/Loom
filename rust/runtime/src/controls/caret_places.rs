@@ -5,7 +5,7 @@ use super::{
 };
 use std::ops::Range;
 
-const LONGEST_LINE: usize = 4096;
+pub(super) const LONGEST_LINE: usize = 4096;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Letter {

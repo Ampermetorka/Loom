@@ -123,3 +123,18 @@ fn the_selection_is_held_only_over_its_letters() {
     edit.select(12, 13);
     check(&edit, &[line(0, 13, 0)], Vec::new(), |layout| assert!(!layout.holds_selection(Point { x: 130.0, y: 10.0 })));
 }
+
+#[test]
+fn the_vertical_goal_survives_a_short_intermediate_line() {
+    let edit = TextEdit::new("abcd\nf\nwxyz", 0, true);
+    check(&edit, &[line(0, 5, 0), line(5, 7, 1), line(7, 11, 2)], vec![], |layout| {
+        let (middle, goal) = layout.vertical(&Rules, 3, 1, None).unwrap();
+        assert_eq!((middle.line, middle.offset), (1, 6));
+        let (bottom, next) = layout.vertical(&Rules, middle.offset, 1, goal).unwrap();
+        assert_eq!((bottom.line, bottom.offset), (2, 10));
+        assert_eq!(next, goal);
+        let (end, reset) = layout.vertical(&Rules, bottom.offset, 1, next).unwrap();
+        assert_eq!(end.offset, 11);
+        assert!(reset.is_none());
+    });
+}
