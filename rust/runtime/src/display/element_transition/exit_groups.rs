@@ -1533,11 +1533,9 @@ impl ExitGroups {
                 source.slides = if memory.is_stirred(source.element) {
                     slides.capture(
                         page,
-                        commands,
-                        origins,
+                        (commands, origins),
                         source.start..source.end,
-                        source.element,
-                        source.is_carried(),
+                        (source.element, source.is_carried()),
                         |e| memory.is_gliding(e),
                         scratch,
                     )

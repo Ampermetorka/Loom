@@ -686,7 +686,7 @@ impl Glide {
             match scale {
                 Some((keys, _)) if !keys.is_empty() => {
                     let x0 = keys[0];
-                    if turn_target.angle == turn_target.angle
+                    if !turn_target.angle.is_nan()
                         && keys.iter().all(|&v| v * x0 >= 0.)
                         && (!playing.ends() || (sx * x0 == sy * x0 && sx * x0 >= 0. && sy * x0 >= 0.))
                     {
@@ -694,7 +694,7 @@ impl Glide {
                     }
                 }
                 _ => {
-                    if sx == sx && sy == sy && turn_target.angle == turn_target.angle {
+                    if !sx.is_nan() && !sy.is_nan() && !turn_target.angle.is_nan() {
                         return None;
                     }
                 }
@@ -1032,11 +1032,9 @@ impl ExitSlides {
     pub(super) fn capture(
         &mut self,
         page: &PageLayout,
-        commands: &[super::Command],
-        origins: &[(usize, [f64; 2])],
+        (commands, origins): (&[super::Command], &[(usize, [f64; 2])]),
         steps: Range<usize>,
-        owner: u32,
-        is_carried: bool,
+        (owner, is_carried): (u32, bool),
         is_gliding: impl Fn(u32) -> bool,
         scratch: &mut SlideScratch,
     ) -> Range<usize> {
