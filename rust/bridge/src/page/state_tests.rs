@@ -1,3 +1,4 @@
+mod chat_selection_layout;
 mod keyed_rows;
 
 use super::{Output, host, motion_tests, open, open_hosted, requirements, step};
