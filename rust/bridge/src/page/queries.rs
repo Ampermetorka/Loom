@@ -1330,6 +1330,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.u64(page.shown_shader_frames(id))?;
         }
+        [Input::Text("gradientSpaces"), Input::Int(version), Input::List(spaces)] => {
+            let asker = live.metrics.hosted.as_ref()?.asker;
+            let spaces = spaces.iter().map(|&space| {
+                let Input::List(&[Input::Text(name), offset, Input::Int(generation)]) = space else { return None };
+                Some((name, number(offset).filter(|y| y.is_finite())?, generation))
+            }).collect::<Option<Vec<_>>>()?;
+            page.set_gradient_spaces(version, spaces, move |name, points| asker.gradient_colors(name, points));
+            w.byte(1)?;
+        }
         [Input::Text("fadeRow"), Input::Int(id), x, y, start, seconds] => {
             let id = loom_runtime::identity::InstanceId(id as u64);
             page.fade_leaving_row(id, [number(x)?, number(y)?], number(start)?, number(seconds)?);

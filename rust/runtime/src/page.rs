@@ -1124,6 +1124,16 @@ impl<'doc> Page<'doc> {
         }
     }
 
+    pub fn set_gradient_spaces(
+        &mut self,
+        version: i64,
+        spaces: Vec<(&str, f64, i64)>,
+        sample: impl Fn(&str, &[f64]) -> Option<Vec<crate::display::Rgba>> + Send + Sync + 'static,
+    ) {
+        self.layout.host_gradient_spaces(version, spaces, std::sync::Arc::new(sample));
+        self.show_rows_again();
+    }
+
     pub fn set_timer_wall(&mut self, wall: Option<f64>) {
         self.host_changed = true;
         self.display.set_timer_wall(wall);

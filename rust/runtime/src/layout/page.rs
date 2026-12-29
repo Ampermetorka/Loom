@@ -1465,18 +1465,20 @@ impl PageLayout {
     }
 
     pub fn set_gradient_space(&mut self, name: &str, space: Option<GradientSpace>) {
-        let known = self.spaces.get(name);
-        if known != space.as_ref() {
-            match space {
-                Some(space) => self.spaces.insert(name.into(), space),
-                None => self.spaces.remove(name),
-            };
-            self.worn += 1;
+        use crate::display::GradientSource::Ramp;
+        match space {
+            Some(space) => {
+                if matches!(self.spaces.get(name), Some(Ramp(old)) if old == &space) { return }
+                self.spaces.insert(name.into(), Ramp(space));
+            }
+            None if self.spaces.remove(name).is_none() => return,
+            None => {}
         }
+        self.worn += 1;
     }
 
     pub fn move_gradient_space(&mut self, name: &str, offset: f64) {
-        if let Some(space) = self.spaces.get_mut(name)
+        if let Some(crate::display::GradientSource::Ramp(space)) = self.spaces.get_mut(name)
             && space.offset != offset
         {
             space.offset = offset;

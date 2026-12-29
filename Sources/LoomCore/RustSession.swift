@@ -262,6 +262,7 @@ package final class LoomRustSession {
     private let thread = ObjectIdentifier(Thread.current)
     private weak var rule: LoomRule?
     package weak var owner: LoomRustSessionHost?
+    package var gradientSpaces: (revision: (Int, Int), color: (String) -> ((CGFloat) -> LoomColor)?)?
     package private(set) var handle: LoomBridgeObject?
     package func setStructuralAnimation(_ seconds: Double) { _ = handle?.observe([.string("structuralAnimation"), .double(seconds)]) }
     private var cancelWake: (() -> Void)?, due = Double.infinity
@@ -401,6 +402,14 @@ package final class LoomRustSession {
         case 21:
             guard let key = reader.text(), let args = reader.values(), reader.isAtEnd else { return }
             answer = environment?.formatted(key, args).map { Array($0.utf8) }
+        case 24:
+            guard let name = reader.text(), let color = session.gradientSpaces?.color(name) else { return }
+            var colors: [Value] = []
+            while let y = reader.double() {
+                guard let c = color(CGFloat(y)).srgbComponents else { return }
+                colors.append(.list([c.x, c.y, c.z, c.w].map(Value.double)))
+            }
+            answer = LoomRustPacket(.list(colors)).bytes
         case 16:
             guard let fn = reader.byte().flatMap(Builtin.init(rawValue:)), let args = reader.values(),
                   reader.isAtEnd, let fields = LoomLocaleFormatters.nativeFields(fn, arguments: args, environment: environment) else { return }

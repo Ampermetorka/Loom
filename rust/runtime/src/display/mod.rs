@@ -166,7 +166,7 @@ pub use shader::{
     effect_reach,
 };
 pub use space::GradientSpace;
-pub(crate) use space::GradientSpaces;
+pub(crate) use space::{GradientSpaces, Source as GradientSource};
 pub use theme::{Ink, Rgba, Theme};
 pub use timing::MotionLimits;
 pub use wallpaper::{HostWallpaper, Pattern, Pixels};
