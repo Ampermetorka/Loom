@@ -72,6 +72,13 @@ final class RustHostedPageTests: XCTestCase {
         XCTAssertEqual(shown[0], shown[1], message)
     }
 
+    func testUnconfirmedGroupKeepsThePublicSibling() throws {
+        let row = #"HStack { ZStack { Rect().fill(.red).frame(width: 40, height: 20) }PLACE; Rect().fill(.green).frame(width: 30, height: 20) }"#
+        func shot(_ modifier: String) throws -> Data { try pictureData(open(row.replacingOccurrences(of: "PLACE", with: modifier), size)) }
+        XCTAssertEqual(try shot(".preventsCapture()"), try shot(".opacity(0)"))
+        XCTAssertNotEqual(try shot(".preventsCapture()"), try shot(""))
+    }
+
     private func counter(_ width: Int) -> String {
         """
         state count = 0

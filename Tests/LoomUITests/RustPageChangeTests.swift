@@ -128,12 +128,16 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
     func testMovingAProtectedGroupRechecksItsMask() throws {
-        let source = "state x = 0\nHStack { Rect().frame(width: 20, height: 20).fill(.red).preventsCapture().offset(x: x); Text(\"Visible\").id(\"open\") }"
+        let source = "state x = 0\nHStack { Rect().frame(width: 20, height: 20).fill(.red).flightSource(\"private\").preventsCapture().offset(x: x); Text(\"Visible\").id(\"open\").flightSource(\"public\") }"
         let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 220, height: 80))
         let group = try XCTUnwrap(pieces(try XCTUnwrap(view.rustPage?.shownContent)).first(where: LoomCaptureMask.blocks))
+        group.mask = nil
+        XCTAssertTrue(group.isHidden)
         group.mask = CALayer()
         view.runtime.set("x", .int(12)); view.updateNow(); flush(view)
         XCTAssertTrue(group.isHidden || group.superlayer == nil || LoomCaptureMask.blocks(group))
+        XCTAssertNil(view.flightSource("private", capture: true))
+        XCTAssertNotNil(view.flightSource("public", capture: true))
         XCTAssertNotNil(view.pageRect(id: "open")); XCTAssertTrue(view.rustDeferredLayout)
         withExtendedLifetime(window) {}
     }
