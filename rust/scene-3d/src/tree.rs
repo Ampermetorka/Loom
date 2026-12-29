@@ -189,6 +189,7 @@ struct Tables {
     authored: std::collections::HashMap<u64, Id>,
     keys: Vec<Option<u64>>,
     tags: Vec<Option<u32>>,
+    lands: std::collections::HashMap<u64, crate::terrain::Land>,
     models: Vec<(Id, u32)>,
     model_slots: Vec<Option<u32>>,
     model_bounds: std::collections::HashMap<u32, Bounds>,
@@ -305,22 +306,33 @@ impl Snapshot<'_> {
         for (i, n) in self.data.nodes.iter().enumerate() {
             let Some(local) = n.shape else { continue };
             let Some((id, p)) = self.at(i) else { continue };
-            if !p.shown || !accepts(id) || p.bounds.and_then(|b| b.ray(o, d)).is_none() {
+            let land = self.data.keys.get(i).copied().flatten().and_then(|key| self.data.lands.get(&key));
+            if !p.shown || !accepts(id) || land.is_none() && p.bounds.and_then(|b| b.ray(o, d)).is_none() {
                 continue;
             }
             let Some(inv) = inverse(p.instance) else {
                 continue;
             };
-            if let Some(t) = local.ray(
-                xyz(transform(inv, point(o))),
-                xyz(transform(inv, [d[0], d[1], d[2], 0.])),
-            ) {
+            let o = xyz(transform(inv, point(o)));
+            let d = xyz(transform(inv, [d[0], d[1], d[2], 0.]));
+            let hit = match land {
+                Some(land) => land.read(|ground| ground.ray(o, d)).map(|(t, _)| t),
+                None => local.ray(o, d),
+            };
+            if let Some(t) = hit {
                 if best.is_none_or(|b| t < b.0) {
                     best = Some((t, id))
                 }
             }
         }
         best.map(|(t, id)| (id, add(o, scale(d, t))))
+    }
+    pub(crate) fn ground(&self, key: u64, x: f32, z: f32) -> Option<(f32, V)> {
+        let matrix = self.get(self.authored(key)?)?.instance;
+        self.data.lands.get(&key)?.read(|ground| ground.placed(matrix)?.surface(x, z))
+    }
+    pub(crate) fn has_ground(&self, key: u64) -> bool {
+        self.data.lands.contains_key(&key)
     }
     pub fn panels(&self) -> &[(Id, PanelStyle)] {
         &self.data.panels
@@ -354,6 +366,9 @@ impl Snapshot<'_> {
 impl Scene {
     pub(crate) fn bodies(&mut self) -> &mut rigid::Bodies {
         &mut self.data.bodies
+    }
+    pub(crate) fn lands(&mut self) -> &mut std::collections::HashMap<u64, crate::terrain::Land> {
+        &mut self.data.lands
     }
     pub(crate) fn emitters(&self) -> impl Iterator<Item = &Emitter> {
         self.data.emitters.iter().map(|(_, emitter)| emitter)

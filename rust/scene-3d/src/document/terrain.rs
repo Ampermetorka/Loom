@@ -1,10 +1,11 @@
 use super::*;
+use crate::terrain::Land;
 use loom_terrain_particles::{
     terrain::{ColorStop, Grid, GridParams, Noise},
     tiles::{Tile, TileScratch},
 };
 
-pub(super) fn terrain(r: Record<'_>, trust: Trust) -> Option<Mesh> {
+pub(super) fn terrain(r: Record<'_>, trust: Trust) -> Option<(Mesh, Land)> {
     let height = Record::new(r.values, r.get("height").unwrap_or(Value::Null));
     let list = |v: Value| {
         if let Value::List(id) = v {
@@ -73,19 +74,16 @@ pub(super) fn terrain(r: Record<'_>, trust: Trust) -> Option<Mesh> {
         }
     }
     stops.sort_by(|a, b| a.height.total_cmp(&b.height));
-    let grid = Grid::new(
-        GridParams {
-            width,
-            depth,
-            cell,
-            step: r.float("step", 0.5).clamp(0.01, 100.),
-            blocks: r.text("style") == Some("blocks"),
-            stops: &stops,
-            steep: r.get("steep").map(|v| r.color(Some(v), u32::MAX)),
-        },
-        &heights,
-    )
-    .ok()?;
+    let params = GridParams {
+        width,
+        depth,
+        cell,
+        step: r.float("step", 0.5).clamp(0.01, 100.),
+        blocks: r.text("style") == Some("blocks"),
+        stops: &stops,
+        steep: r.get("steep").map(|v| r.color(Some(v), u32::MAX)),
+    };
+    let grid = Grid::new(params, &heights).ok()?;
     let mut scratch = TileScratch::default();
     let mut tile = Mesh::default();
     let mut mesh = Mesh::default();
@@ -105,5 +103,5 @@ pub(super) fn terrain(r: Record<'_>, trust: Trust) -> Option<Mesh> {
         mesh.indices.extend(tile.indices.iter().map(|i| base + i));
     }
     mesh.compute_bounds();
-    mesh.is_valid_for_upload().then_some(mesh)
+    mesh.is_valid_for_upload().then(|| (mesh, Land::new(heights, params)))
 }

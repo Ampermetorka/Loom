@@ -2906,6 +2906,44 @@ impl TextHost for Room {
     }
 }
 
+#[test]
+fn a_page_reads_the_height_and_the_slope_of_its_ground() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::page::{Page, Surface};
+    let document = drawing_document(
+        r#"
+import g3d
+state height = 0
+state up = 0
+state away = false
+on tick(dt) {
+    height = g3d.height(2, -2) ?? -1
+    up = (g3d.normal(2, -2, "bank") ?? [0, 0, 0])[1]
+    away = g3d.height(20, -2) == nil
+}
+Scene3D(shadows: false) {
+    Terrain(height: .grid([[0, 1], [0, 1]])).position([2, 3, -2]).scale([2, 3, 2]).id("bank")
+}.frame(width: 64, height: 64)
+"#,
+    );
+    let surface = Surface {
+        viewport: Size { width: 64., height: 64. },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    let mut scenes = ScenePictures::default();
+    scenes.prepare_frame(&page.snapshot().unwrap(), 1., true).unwrap();
+    for now in [0., 1. / 30.] {
+        let frame = page.step(&[], &[], Surface { now, ..surface }, &mut Lines).unwrap();
+        scenes.prepare_frame(&frame, 1., true).unwrap();
+    }
+    let frame = page.snapshot().unwrap();
+    let (state, values) = (frame.session.state(), frame.session.values());
+    assert!((values.double(state[0]).unwrap() - 4.5).abs() < 1e-4);
+    assert!((values.double(state[1]).unwrap() - 2. / 13f64.sqrt()).abs() < 1e-5);
+    assert_eq!(values.truth(state[2]), Ok(true));
+}
+
 fn compiled(source: &str) -> Vec<u8> {
     use loom_compiler::{Options, libraries::Libraries};
     loom_compiler::compile(

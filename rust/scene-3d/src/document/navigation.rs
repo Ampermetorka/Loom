@@ -21,6 +21,7 @@ pub enum GameAnswer {
     Point([f64; 3]),
     Grid(GridAnswer),
     Time(f64),
+    Height(f64),
     Names(Vec<String>),
     TickBudget {
         budget_ms: f64,
@@ -602,6 +603,18 @@ impl DocumentScene {
             "g3d.position" => Some(GameAnswer::Point(rounded(xyz(snapshot
                 .get(named(0)?)?
                 .world[3])))),
+            "g3d.height" | "g3d.normal" => {
+                let key = match args.get(2) {
+                    Some(Value::String(_)) => self.grid_sources.names.first(text(2)?)?.1,
+                    _ => self.scope.iter().map(|e| e.key).find(|&key| snapshot.has_ground(key))?,
+                };
+                let (height, normal) = snapshot.ground(key, n(0)?, n(1)?)?;
+                Some(if name == "g3d.height" {
+                    GameAnswer::Height(height.into())
+                } else {
+                    GameAnswer::Point(normal.map(f64::from))
+                })
+            }
             "g3d.hit" => {
                 let src = named(0)?;
                 let group = self.grid_sources.tags.entries.get(text(1)?)?;

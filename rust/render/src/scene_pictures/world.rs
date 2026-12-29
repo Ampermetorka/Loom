@@ -198,6 +198,8 @@ impl LibraryHost for World {
                 | "g3d.fixedTime"
                 | "g3d.contacts"
                 | "g3d.velocity"
+                | "g3d.height"
+                | "g3d.normal"
                 | "g3d.hit"
                 | "g3d.pick"
                 | "g3d.joints"
@@ -242,6 +244,7 @@ impl LibraryHost for World {
             }
             Some(GameAnswer::Point(point)) => call.answer(Input::List(&point.map(Input::Double))),
             Some(GameAnswer::Time(time)) => call.answer(Input::Double(time)),
+            Some(GameAnswer::Height(height)) => call.answer(Input::Double(height)),
             Some(GameAnswer::Node(node)) => call.answer(Input::Text(&node)),
             Some(GameAnswer::Names(names)) => call.answer(Input::List(
                 &names.iter().map(|v| Input::Text(v)).collect::<Vec<_>>(),

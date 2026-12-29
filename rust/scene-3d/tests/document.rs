@@ -695,6 +695,51 @@ fn testTapsNameTheNodeOrTheGround() {
 }
 
 #[test]
+fn a_tap_and_a_query_find_the_slope_of_a_terrain() {
+    use loom_scene_3d::GameAnswer;
+    let bytes = compile(
+        r#"state x = 2
+        state z = -2
+        state away = 20
+        state bank = "bank"
+        state flat = "flat"
+        state box = "box"
+        Scene3D(camera: .perspective(position: [2, 10, 4], target: [2, 4.5, -2])) {
+            Mesh(.box).position([-9, 0, 0]).id("box")
+            Terrain(height: .grid([[0, 1], [0, 1]])).position([2, 3, -2]).scale([2, 3, 2]).id("bank")
+            Terrain(size: [40, 40], height: .flat(1)).rotation([0, 0, 180]).id("flat")
+        }"#,
+    );
+    let session = Session::open(
+        decode(&bytes, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = DocumentScene::containers(&session, 0, None, 4)[0];
+    let mut scene = DocumentScene::new(Trust::App);
+    scene.frame_session(&session, 1, root, 0., [100.; 2], &mut NoPhysics, &mut Rest).unwrap();
+    let near = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.002);
+    let (id, point) = scene.pointer_hit([50., 50.], false).unwrap();
+    assert_eq!(id, "bank");
+    assert!(near(point, [2., 4.5, -2.]), "{point:?}");
+    let args = session.state();
+    let mut ask = |name: &str, x: usize, id: Option<usize>| {
+        let args: Vec<_> = [Some(x), Some(1), id].into_iter().flatten().map(|i| args[i]).collect();
+        match scene.world_query(session.values(), name, &args)? {
+            GameAnswer::Height(height) => Some([0., height, 0.]),
+            GameAnswer::Point(normal) => Some(normal),
+            answer => panic!("{answer:?}"),
+        }
+    };
+    let side = 13f64.sqrt();
+    assert!(near(ask("g3d.height", 0, None).unwrap(), [0., 4.5, 0.]));
+    assert!(near(ask("g3d.normal", 0, Some(3)).unwrap(), [-3. / side, 2. / side, 0.]));
+    assert!(near(ask("g3d.height", 2, Some(4)).unwrap(), [0., -1., 0.]));
+    assert_eq!(ask("g3d.normal", 2, None), None);
+    assert_eq!(ask("g3d.height", 0, Some(5)), None);
+}
+
+#[test]
 fn scene_uploads_packed_and_dynamic_meshes_and_rejects_invalid_indices() {
     let document = compile(
         r#"
@@ -1649,6 +1694,60 @@ Scene3D(background: "black") {
         let order: Vec<_> = frame.picture.instances.iter().map(|i| i.transform[3][0]).collect();
         assert_eq!(order, if shown { vec![1., 2.] } else { vec![2.] });
     }
+}
+
+#[test]
+fn bodies_stand_on_the_ground_of_a_terrain() {
+    use loom_scene_3d::GameAnswer;
+    let document = compile(
+        r#"state level = 1
+        state ball = "ball"
+        state x = 2
+        state top = 10
+        state z = -2
+        state x2 = 2
+        state low = -10
+        state z2 = -2
+        Scene3D(shadows: false) {
+            Terrain(size: [8, 8], height: .flat(level), style: .blocks).position([20, 0, 0]).body3d().id("floor")
+            Mesh(.sphere).size(1).position([20, 4, 0]).body3d(.dynamic).id("ball")
+            Terrain(height: .grid([[0, 1], [0, 1]])).position([2, 3, -2]).scale([2, 3, 2]).body3d().id("bank")
+        }.frame(width: 96, height: 96)"#,
+    );
+    let mut session = Session::open(
+        decode(&document, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut scene = DocumentScene::new(Trust::App);
+    let mut rest = |session: &Session<'_>| {
+        let mut lively = true;
+        for _ in 0..210 {
+            let frame = scene
+                .frame_session(session, 1, root, 1. / 60., [96.; 2], &mut NoPhysics, &mut Rest)
+                .unwrap();
+            lively = frame.lively;
+        }
+        let Some(GameAnswer::Body(ball)) = scene.world_query(session.values(), "g3d.body", &session.state()[1..2]) else {
+            panic!();
+        };
+        (ball.position[1], lively, scene.world_query(session.values(), "g3d.raycast", &session.state()[2..]))
+    };
+    let (height, lively, hit) = rest(&session);
+    assert!((height - 1.5).abs() < 0.03 && !lively, "{height}");
+    assert_eq!(
+        hit,
+        Some(GameAnswer::Ray {
+            id: "bank".to_owned(),
+            fraction: None,
+            point: [2., 4.5, -2.],
+            normal: [-0.832, 0.555, 0.],
+        })
+    );
+    session.step(&[Event::Set(SlotId(0), Input::Double(0.))]).unwrap();
+    let (height, lively, _) = rest(&session);
+    assert!((height - 0.5).abs() < 0.03 && !lively, "{height}");
 }
 
 #[test]

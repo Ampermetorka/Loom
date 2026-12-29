@@ -1,6 +1,7 @@
 #[cfg(all(target_vendor = "apple", target_arch = "aarch64"))]
 use super::apple_math::inverse;
 use super::*;
+use loom_physics::heightfield::HeightSamples;
 use loom_terrain_particles::{
     Error,
     terrain::{Grid, GridParams, HeightField},
@@ -168,6 +169,26 @@ impl<'a> Terrain<'a> {
     }
 }
 
+pub(crate) struct Land {
+    pub samples: std::sync::Arc<std::sync::RwLock<HeightSamples>>,
+    pub params: GridParams<'static>,
+}
+impl Land {
+    pub(crate) fn new(heights: Vec<f32>, params: GridParams<'_>) -> Self {
+        let step = if params.blocks { params.step } else { 0. };
+        let samples = HeightSamples::new(heights, params.width + 1, params.depth + 1, step);
+        Self {
+            samples: std::sync::Arc::new(samples.into()),
+            params: GridParams { stops: &[], steep: None, ..params },
+        }
+    }
+
+    pub(crate) fn read<T>(&self, ask: impl FnOnce(Terrain<'_>) -> Option<T>) -> Option<T> {
+        let samples = self.samples.read().ok()?;
+        ask(Terrain::borrow_samples(self.params, &samples.heights).ok()?)
+    }
+}
+
 pub struct Ground<'g, 'a> {
     terrain: &'g Terrain<'a>,
     matrix: Matrix,
@@ -180,18 +201,29 @@ pub struct Ground<'g, 'a> {
 impl Ground<'_, '_> {
     #[inline]
     pub fn height(&self, x: f32, z: f32) -> Option<f32> {
+        self.hit(x, z).map(|(height, _)| height)
+    }
+
+    pub fn surface(&self, x: f32, z: f32) -> Option<(f32, V)> {
+        let (height, normal) = self.hit(x, z)?;
+        let axes = [0, 1, 2].map(|i| dot(xyz(self.inverse[i]), normal));
+        Some((height, normalized(axes)))
+    }
+
+    #[inline(always)]
+    fn hit(&self, x: f32, z: f32) -> Option<(f32, V)> {
         let origin = xyz(transform(self.inverse, [x, self.start, z, 1.]));
-        let [x, y, z] = if self.vertical {
+        let ([x, y, z], normal) = if self.vertical {
             let hit = self
                 .terrain
                 .grid
                 .surface_with_normal(origin[0], origin[2], |n| n)?;
-            [origin[0], hit.height, origin[2]]
+            ([origin[0], hit.height, origin[2]], hit.normal)
         } else {
-            let (distance, _) = self.terrain.ray(origin, self.direction)?;
-            add(origin, scale(self.direction, distance))
+            let (distance, normal) = self.terrain.ray(origin, self.direction)?;
+            (add(origin, scale(self.direction, distance)), normal)
         };
-        Some(transform(self.matrix, [x, y, z, 1.])[1])
+        Some((transform(self.matrix, [x, y, z, 1.])[1], normal))
     }
 }
 

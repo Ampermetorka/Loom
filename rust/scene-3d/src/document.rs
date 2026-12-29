@@ -666,6 +666,7 @@ impl DocumentScene {
         } else {
             self.driver.ascii_nodes.remove(&element.key);
         }
+        self.driver.scene.lands().remove(&element.key);
         self.driver.grass.remove(element.key);
         self.driver.lettering.remove(&element.key);
         self.driver.clouds.remove(&element.key);
@@ -760,8 +761,9 @@ impl DocumentScene {
                 } else if kind == "terrain" {
                     self.driver.picture.terrain.insert(element.key);
                     let terrain = Record::new(r.values, r.get("terrain").unwrap_or(Value::Null));
-                    let mesh = terrain::terrain(terrain, self.trust)
+                    let (mesh, land) = terrain::terrain(terrain, self.trust)
                         .ok_or(DocumentError::InvalidGeometry)?;
+                    self.driver.scene.lands().insert(element.key, land);
                     Some(
                         self.upload(element.key, mesh)
                             .ok_or(DocumentError::InvalidGeometry)?,
@@ -1179,6 +1181,7 @@ impl DocumentScene {
             self.driver.picture.filters.retain(|k, _| next.contains_key(k));
             self.driver.picture.looks.retain(|k, _| next.contains_key(k));
             self.driver.sprites.retain(|k, _| next.contains_key(k));
+            self.driver.scene.lands().retain(|k, _| next.contains_key(k));
             self.driver.grass.retain(|k| next.contains_key(&k));
             self.driver.lettering.retain(|k, _| next.contains_key(k));
             self.driver.clouds.retain(|k, _| next.contains_key(k));

@@ -5,13 +5,17 @@ use super::*;
 use loom_game::FixedClock;
 use loom_physics::{
     deformables::ParticleCollider,
+    heightfield::HeightSamples,
     limits::Limits as BodyLimits,
     math::{M3, Quat, Transform, V3, inv_rotate, rotate},
     shapes::Geometry,
     world::World,
     world_types::{BodyDef, BodyType, ShapeDef, WorldDef},
 };
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{Arc, RwLock},
+};
 use vehicle::{Suspension, Vehicle, WheelSpec};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -45,6 +49,7 @@ struct Live {
     character: Option<character::Character>,
     driven: bool,
     base: Transform,
+    ground: Option<Arc<RwLock<HeightSamples>>>,
 }
 
 #[derive(Default)]
@@ -670,6 +675,23 @@ impl Bodies {
         let mut def = spec.body;
         def.position = V3::from_array(xyz(placed.world[3]));
         def.rotation = rotation(placed.world);
+        if let Some(land) = t.keys[index].and_then(|key| t.lands.get(&key)) {
+            let size: V = std::array::from_fn(|i| length(xyz(placed.world[i])) * node.size[i]);
+            let size = V3::from_array(size);
+            let [x, z] = land.params.origin();
+            let cell = land.params.cell;
+            let mut shape = spec.shape;
+            shape.position = V3::new(x, 0., z) * size;
+            let handle = world.create_body(def);
+            if handle < 0 {
+                return None;
+            }
+            if world.add_heightfield(handle, land.samples.clone(), V3::new(cell, 1., cell) * size, shape, None).is_empty() {
+                world.destroy_body(handle);
+                return None;
+            }
+            return Some((handle, None));
+        }
         if let Some(bounds) = node.shape {
             let axes: [f32; 3] =
                 std::array::from_fn(|i| length(xyz(placed.world[i])) * node.size[i].abs());
@@ -723,7 +745,7 @@ impl Bodies {
                 stack.push((next, d_world));
                 next = t.links[next].next;
             }
-            if t.keys[d].is_some_and(|k| specs.contains_key(&k)) {
+            if t.keys[d].is_some_and(|k| specs.contains_key(&k) || t.lands.contains_key(&k)) {
                 continue;
             }
             let Some(bounds) = d_node.shape else {
@@ -806,7 +828,9 @@ impl Bodies {
         self.old_wheels
             .extend(self.vehicles.values().flat_map(Vehicle::ids));
         self.live.retain(|item| {
+            let ground = t.lands.get(&item.key).map(|land| Arc::as_ptr(&land.samples));
             if self.specs.get(&item.key) == Some(&item.spec)
+                && item.ground.as_ref().map(Arc::as_ptr) == ground
                 && t.resolve(item.id).is_some_and(|i| t.placed[i].shown || item.spec.shape.is_sensor)
             {
                 return true;
@@ -864,6 +888,7 @@ impl Bodies {
                         .insert(handle, Vehicle::new(key, handle, spec));
                 }
                 self.live.push(Live {
+                    ground: t.lands.get(&key).map(|land| land.samples.clone()),
                     base: world.transform(handle),
                     id: t.id(i),
                     key,

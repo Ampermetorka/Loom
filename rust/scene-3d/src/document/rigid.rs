@@ -167,7 +167,7 @@ impl Record<'_> {
     }
 
     pub(super) fn rigid(self, node: Node, trust: Trust, filters: (u32, u32), contacts: bool) -> Option<Spec> {
-        if !matches!(self.text("kind"), None | Some("group" | "mesh" | "voxels" | "model")) {
+        if !matches!(self.text("kind"), None | Some("group" | "mesh" | "voxels" | "model" | "terrain")) {
             return None;
         }
         let r = Record::new(self.values, self.get("body")?);
