@@ -2,6 +2,19 @@ import XCTest
 import LoomCore
 
 final class FieldEditModelTests: XCTestCase {
+    func testReplacingTheContentsKeepsTheSessionAndACopyKeepsItsOwnUndo() {
+        var field = LoomFieldEditor(text: "A", sessionID: 41)
+        XCTAssertTrue(field.commitText("B", newCursorPosition: 1, session: 41).committed)
+        var copy = field
+        field.edit = LoomTextEdit("C")
+        XCTAssertTrue(copy.revert().committed)
+        XCTAssertEqual(copy.text, "A")
+        XCTAssertTrue(field.commitText("D", newCursorPosition: 1, session: 99).rejected)
+        XCTAssertTrue(field.commitText("D", newCursorPosition: 1, session: 41).committed)
+        XCTAssertEqual(field.text, "CD")
+        XCTAssertEqual(field.commitCount, 2)
+    }
+
     func testUTF16RoundTripAndBoundaries() {
         let editor = LoomFieldEditor(text: "a😀b👨‍👩‍👧‍👦e\u{0301}你")
         XCTAssertEqual(editor.text.count, 6)

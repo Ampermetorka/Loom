@@ -131,6 +131,14 @@ impl TextEdit {
         }
     }
 
+    pub fn shared_text(&self) -> Arc<str> {
+        self.state.text.clone()
+    }
+
+    pub fn is_typing(&self) -> bool {
+        self.run.is_some_and(|(kind, _)| kind == EditKind::Typing)
+    }
+
     pub fn is_deleting(&self) -> bool {
         self.run.is_some_and(|(kind, _)| kind == EditKind::Deleting)
     }
@@ -1020,8 +1028,8 @@ fn reach_points(
     })
 }
 
-#[derive(Clone)]
-#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+#[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct FieldEditor {
     pub edit: TextEdit,
     pub session: u64,
@@ -1064,6 +1072,10 @@ impl FieldEditor {
         let start = position(&snapshot.text, range.start).0;
         let end = position(&snapshot.text, range.end).0;
         Some(snapshot.text[start..end].to_owned())
+    }
+
+    pub fn batch_depth(&self) -> usize {
+        self.batch_depth
     }
 
     pub fn begin_session(&mut self, rules: &impl Characters, id: u64) -> Result<(), FieldError> {

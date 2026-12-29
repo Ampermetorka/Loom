@@ -73,7 +73,7 @@ fn character_ends(text: &str) -> Vec<usize> {
     }).collect()
 }
 
-fn field_rules(host: Option<&TypingHost>) -> Segmented {
+pub(crate) fn field_rules(host: Option<&TypingHost>) -> Segmented {
     Segmented { clusters: host.map_or(character_ends, |host| host.clusters), words: host.map_or(|_| vec![], |host| host.words) }
 }
 
