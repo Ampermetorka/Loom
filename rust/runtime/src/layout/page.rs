@@ -1271,7 +1271,7 @@ impl PageLayout {
             align: self.text_align(e),
             natural: self.paint(e).natural,
             indents_from_right: self.indents_from_right(e),
-            uncovered: self.uncovered(e),
+            uncovered: if self.is_uncovered(e) { 1. } else { 0. },
             point,
         }))
     }

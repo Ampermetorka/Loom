@@ -356,6 +356,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         let item = snapshot.session.instances().get(instance as usize)?;
                         (item.kind == loom_runtime::layout::tree::Kind::Segments as u8).then_some((item.identity.0, index))
                     });
+                    let uncovered = changes.iter().find_map(|change| {
+                        let Change::Uncover { instance, .. } = *change else { return None };
+                        Some(snapshot.session.instances().get(instance as usize)?.identity.0)
+                    });
                     let changed = revision != snapshot.revision || !changes.is_empty() || live.metrics.missing
                         || snapshot.moves_on && !matches!(event, Control::Hover { .. });
                     let handled = match event {
@@ -384,7 +388,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         (_, Some(at)) => live.page.cursor_at(at, buttons).ok()?.unwrap_or("").to_owned(),
                         _ => String::new(),
                     };
-                    pointer_result = Some((changed, flags, cursor, hold, glass, picked));
+                    pointer_result = Some((changed, flags, cursor, hold, glass, picked, uncovered));
                 }
                 [Input::Text("drop"), Input::Text(phase), x, y, kinds, Input::List(paths), Input::Text(content), Input::Text(board)] => {
                     use loom_runtime::controls::{Point, drops::{DropContents, DropKinds}};
@@ -760,7 +764,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 }
                 reply.push(flags);
             }
-            if let Some((changed, flags, cursor, hold, glass, picked)) = pointer_result {
+            if let Some((changed, flags, cursor, hold, glass, picked, uncovered)) = pointer_result {
                 let mut writer = frame::Writer(reply);
                 writer.byte(changed.into())?;
                 writer.byte(flags | u8::from(picked.is_some()) << 6)?;
@@ -768,6 +772,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 writer.floats(&[hold.unwrap_or(-1.)])?;
                 if let Some((id, index)) = picked { writer.u64(id)?; writer.count(index)?; }
                 if let Some(glass) = glass { writer.put(&glass)?; }
+                if let Some(id) = uncovered { writer.u64(id)?; }
                 return Some(writer.0)
             }
 
