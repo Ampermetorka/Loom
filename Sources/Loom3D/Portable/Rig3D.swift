@@ -220,20 +220,15 @@ final class CharacterRig3D {
         var name: String
         var offset: Float = 0
         var normal = F3(0, 1, 0)
-        var ankle: Float = 0
         var contact = true
-        var settled = false
     }
 
     struct Chain {
         var joints: [Int]
-        var axes: [F3]
-        var lengths: [Float]
         var tails: [F3] = []
         var previous: [F3] = []
         var rootWorld = F3.zero
         var spec: RigSpring
-        var source: Int
     }
 
     struct GroundHit {
@@ -247,7 +242,7 @@ final class CharacterRig3D {
     private var object: LoomBridgeObject?
     private var springSources: [Int] = []
     private(set) var legs: [Leg] = []
-    private var boundChains: [Chain] = []
+    private var boundSprings: [RigSpring] = []
     private var pelvisOffset: Float = 0
     private var lookYaw: Float = 0
     private var lookPitch: Float = 0
@@ -264,11 +259,9 @@ final class CharacterRig3D {
     private var idleClip = -1
 
     private var poseOutput: [LoomRigPose] = []
-    private var globalOutput: [LoomRigMatrix] = []
     private var hitInput: [LoomRigHit] = []
 
     var instance = M4(diagonal: F4(1, 1, 1, 1))
-    var inverse: M4 { instance.inverse }
     var pendingDt: Float = 0
     var time: Float = 0
     var sceneWind = F3.zero
@@ -280,16 +273,19 @@ final class CharacterRig3D {
     init(spec: RigSpec) { self.spec = spec }
 
     var chains: [Chain] {
+        guard let object, !boundSprings.isEmpty else { return [] }
+        var bindings = [LoomRigSpringBinding](repeating: .init(), count: RigSpec.maxChains)
         var states = [LoomRigChain](repeating: .init(), count: RigSpec.maxChains)
-        guard let object, object.use({ loom_rig_chains($0, &states, states.count) }) == LOOM_BRIDGE_DONE else { return boundChains }
-        return zip(boundChains, states).map { bound, state in
-            var chain = bound
+        guard object.use({ loom_rig_spring_bindings($0, &bindings, bindings.count) == LOOM_BRIDGE_DONE &&
+                           loom_rig_chains($0, &states, states.count) == LOOM_BRIDGE_DONE }) else { return [] }
+        return zip(bindings, states).compactMap { binding, state in
+            guard binding.link_count > 0 else { return nil }
+            let b = binding.links
+            let joints = [b.0, b.1, b.2, b.3, b.4, b.5, b.6, b.7, b.8, b.9, b.10].prefix(Int(binding.link_count)).map { Int($0.joint) }
             let l = state.links
             let links = [l.0, l.1, l.2, l.3, l.4, l.5, l.6, l.7, l.8, l.9, l.10].prefix(Int(state.link_count))
-            chain.rootWorld = state.root.vector
-            chain.tails = links.map(\.tail.vector)
-            chain.previous = links.map(\.previous.vector)
-            return chain
+            return Chain(joints: joints + [Int(binding.end)], tails: links.map(\.tail.vector), previous: links.map(\.previous.vector),
+                         rootWorld: state.root.vector, spec: boundSprings[Int(binding.source)])
         }
     }
 
@@ -305,7 +301,7 @@ final class CharacterRig3D {
         } else if springsChanged, boundAsset != nil, let object {
             let springs = springSources.map { LoomRigSpring(next.springs[$0]) }
             if withExtendedLifetime(object, { loom_rig_update_springs(object.id, springs, springs.count) == LOOM_BRIDGE_DONE }) {
-                for i in boundChains.indices { boundChains[i].spec = next.springs[boundChains[i].source] }
+                boundSprings = springSources.map { next.springs[$0] }
             }
         }
     }
@@ -315,7 +311,7 @@ final class CharacterRig3D {
         guard boundAsset != id else { return }
         boundAsset = nil
         legs = []
-        boundChains = []
+        boundSprings = []
         springSources = []
         walkClip = -1
         runClip = -1
@@ -381,7 +377,7 @@ final class CharacterRig3D {
             object = try? LoomBridgeObject(answer)
             didBind = object != nil
         }
-        guard didBind, let object, readBindings(object) else {
+        guard didBind else {
             legs = []
             pendingDt = 0
             active = false
@@ -390,22 +386,8 @@ final class CharacterRig3D {
         pelvisOffset = 0
         springClock = 0
         poseOutput = [LoomRigPose](repeating: .init(), count: joints.count)
-        globalOutput = [LoomRigMatrix](repeating: .init(), count: joints.count)
+        boundSprings = springSources.map { spec.springs[$0] }
         boundAsset = id
-    }
-
-    private func readBindings(_ object: LoomBridgeObject) -> Bool {
-        var bindings = [LoomRigSpringBinding](repeating: .init(), count: RigSpec.maxChains)
-        let state = withExtendedLifetime(object) { loom_rig_spring_bindings(object.id, &bindings, bindings.count) }
-        guard state == LOOM_BRIDGE_DONE else { return false }
-        for binding in bindings where binding.link_count > 0 {
-            let source = springSources[Int(binding.source)]
-            let l = binding.links
-            let links = Array([l.0, l.1, l.2, l.3, l.4, l.5, l.6, l.7, l.8, l.9, l.10].prefix(Int(binding.link_count)))
-            boundChains.append(Chain(joints: links.map { Int($0.joint) } + [Int(binding.end)], axes: links.map { $0.axis.vector },
-                                     lengths: links.map(\.length), spec: spec.springs[source], source: source))
-        }
-        return true
     }
 
     func step(node: RigNode3D, player: AnimationPlayer3D, dt: Float, docClip: String?) {
@@ -485,7 +467,8 @@ final class CharacterRig3D {
         }
         guard result.state == LOOM_BRIDGE_DONE else { return false }
         readPose(result, player, dt: dt)
-        return object.use { loom_rig_globals($0, &globalOutput, globalOutput.count) == LOOM_BRIDGE_DONE && player.readGlobals(globalOutput) }
+        let count = player.globalPose.count
+        return object.use { loom_rig_globals($0, &player.globalPose, count) == LOOM_BRIDGE_DONE }
     }
 
     private func preparePose(dt: Float) -> LoomRigFrame {
@@ -512,9 +495,7 @@ final class CharacterRig3D {
         for (i, leg) in zip(legs.indices, [l.0, l.1, l.2, l.3]) {
             legs[i].offset = leg.offset
             legs[i].normal = leg.normal.vector
-            legs[i].ankle = leg.ankle
             legs[i].contact = leg.contact != 0
-            legs[i].settled = leg.settled != 0
             if moving, dt > 0, leg.has_landed != 0, let ik = spec.footIK {
                 if ik.events, player.pendingEvents.count < 16 { player.pendingEvents.append(("footstep", legs[i].name)) }
                 if ik.dust != nil, footsteps.count < 8 { footsteps.append(leg.landed.vector) }

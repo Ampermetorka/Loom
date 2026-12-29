@@ -648,14 +648,6 @@ public final class AnimationPlayer3D {
         precondition(state == LOOM_BRIDGE_DONE)
     }
 
-    func readGlobals(_ matrices: [LoomRigMatrix]) -> Bool {
-        guard matrices.count == globalPose.count else { return false }
-        for (j, m) in matrices.enumerated() {
-            globalPose[j] = M4(columns: (m.columns.0.vector, m.columns.1.vector, m.columns.2.vector, m.columns.3.vector))
-        }
-        return true
-    }
-
     func composeGlobals() {
         guard let poses = asset.poses else { return }
         let count = globalPose.count
