@@ -11937,6 +11937,36 @@ control_calls! {
     fn loom_step_nudge(state:State,delta:isize) -> Change = state.rejected(), state.nudge(delta);
 }
 
+use crate::segments::{self, Look};
+
+control_calls! {
+    fn loom_segments_height(look:Look) -> f64 = 0., look.height();
+    fn loom_segments_widths(look:Look,widths:*mut f64,count:usize) -> () = (),
+        lend_written(widths, count, |widths| look.widths(widths.unwrap_or_default()));
+    fn loom_segments_maximum(look:Look,labels:*const f64,count:usize) -> f64 = 0.,
+        lend(labels, count, |labels| look.maximum(labels.unwrap_or_default()));
+    fn loom_segments_slots(look:Look,labels:*const f64,count:usize,offset:f64,slots:*mut ControlRect,length:usize) -> usize = 0, {
+        if overlaps(labels, count, slots, length) { return 0; }
+        lend(labels, count, |labels| lend_written(slots, length, |slots| {
+            look.slots(labels.unwrap_or_default(), offset, slots.unwrap_or_default())
+        }))
+    };
+    fn loom_segments_hit(look:Look,x:f64,slots:*const ControlRect,count:usize) -> isize = -1,
+        lend(slots, count, |slots| look.hit(x, slots.unwrap_or_default()));
+    fn loom_segments_label(look:Look,size:LoomVectorPoint,slot:ControlRect,scale:f64) -> ControlRect = Default::default(),
+        look.label(size, slot, scale);
+    fn loom_segments_text(look:Look,size:LoomVectorPoint,label:LoomVectorPoint,scale:f64) -> ControlRect = Default::default(),
+        look.text(size, label, scale);
+    fn loom_segments_icon(look:Look,index:isize,text_width:f64,label:LoomVectorPoint,scale:f64) -> ControlRect = Default::default(),
+        look.icon(index, text_width, label, scale);
+    fn loom_segments_fit(widths:*mut f64,count:usize,space:f64,allowance:f64) -> bool = false,
+        lend_written(widths, count, |widths| segments::fit(widths.unwrap_or_default(), space, allowance));
+    fn loom_segments_selection(position:f64,slots:*const ControlRect,count:usize) -> ControlRect = Default::default(),
+        lend(slots, count, |slots| segments::selection(position, slots.unwrap_or_default()));
+    fn loom_segments_position(x:f64,slots:*const ControlRect,count:usize) -> f64 = 0.,
+        lend(slots, count, |slots| segments::position(x, slots.unwrap_or_default()));
+}
+
 use crate::time_picker::{self, ClockFields, PickerEdit};
 use loom_runtime::controls::pickers;
 
