@@ -1304,11 +1304,12 @@ final class RustPageChangeTests: XCTestCase {
         let aux = LoomView(document: child.runtime.document, frame: .zero, trust: .app, rendersInitially: false)
         let control = LoomViewSlot(child), extra = LoomViewSlot(aux)
         let (view, _) = try makeHostedView(Self.fixture("media-slot-placement"), state: [:], size: CGSize(width: 200, height: 100), media: { e, _ in e.style.image == "history" ? control : e.style.image == "aux" ? extra : nil })
-        view.nativesFollowPaintOrder = true
-        for width in [120, 130, 140, 150] {
+        for width in [110, 120, 130, 140, 150] {
             view.publish("width", .int(width)); view.updateNow(); flush(view)
             XCTAssertTrue(view.rustDeferredLayout)
             XCTAssertEqual(child.frame, CGRect(x: 13, y: 11, width: CGFloat(width), height: 32))
+            XCTAssertGreaterThan(try XCTUnwrap(view.subviews.firstIndex(of: child)), try XCTUnwrap(view.subviews.firstIndex(of: aux)))
+            view.nativesFollowPaintOrder = true
             XCTAssertTrue(try XCTUnwrap(view.runtime.pageSession).adoptFrames(view.runtime, placed: true)); flush(view)
             XCTAssertEqual(view.runtime.root.descendant(id: "history")?.frame, child.frame)
             XCTAssertTrue(child.superview === view && aux.superview === view)

@@ -341,13 +341,14 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             if slot.flags & 2 != 0, mediaScrolls[id]?.isEmpty == true || display.raisesInScrolls { mediaRaised.insert(id) }
             if slot.pin != 0 { mediaPins[id] = slot.pin }
         }
+        let previousOrder = mediaOrder
         mediaOrder = media.order { (drawn[$0 << 8 | UInt64(LoomMacResource.control.rawValue)]?.layer as? FieldLayer)?.owner }
         mediaHosts.removeAll(keepingCapacity: true)
         for route in hosted.reversed() {
             if let element = route.host?.element { visitMedia(in: mediaTarget(element)) { mediaHosts[ObjectIdentifier($0)] = route } }
         }
         if !mediaRaised.isEmpty, view.raisedView == nil { raisePlane() }
-        view.syncFields()
+        view.syncFields(reordered: previousOrder != mediaOrder)
         var moving: [ObjectIdentifier: LoomNativeControl] = [:]
         for slot in media.mounts.values {
             guard let control = view.nativeControl(for: slot.element) else { continue }
