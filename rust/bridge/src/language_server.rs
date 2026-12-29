@@ -139,7 +139,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                             return Some(matches(&request));
                         }
                         #[cfg(feature = "language-server")]
-                        return Some(hosted::call(&request));
+                        return Some(hosted::call(&request, input));
                         #[cfg(not(feature = "language-server"))]
                         None
                     })
@@ -224,9 +224,24 @@ mod hosted {
         Ok(env)
     }
 
-    pub(super) fn call(request: &Value) -> Result<String, String> {
+    pub(super) fn call(request: &Value, input: &[u8]) -> Result<String, String> {
         let directory = || field(request, "directory").map(Path::new);
         match field(request, "operation")? {
+            "graph" => {
+                let report = loom_tools::runner::graph::hosted(
+                    field(request, "query")?,
+                    directory()?,
+                    &words(request, "contracts")?,
+                    request.integer("limit").unwrap_or(80),
+                    request.integer("offset").unwrap_or(0),
+                    || {
+                        let request = loom_compiler::json::read(input, 2_000_032, 52, true)
+                            .ok_or("invalid graph environment")?;
+                        environment(&request)
+                    },
+                )?;
+                Ok(encode(&report))
+            }
             "checkFiles" => {
                 let folder = directory()?;
                 if let Some(root) = request.string("repository") {
