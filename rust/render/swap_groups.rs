@@ -41,9 +41,9 @@ struct Part {
 pub(super) struct Marks {
     pub depth: usize,
     pub follows_layers: bool,
-    pub found: Vec<(usize, usize, usize)>,
+    pub found: Vec<(usize, usize, bool, usize)>,
     pub cuts: Vec<super::exit_groups::Cut>,
-    pub round: Option<(super::BoxShape, bool)>,
+    pub round: Option<(super::BoxShape, super::exit_groups::Closing)>,
     pub fades: Vec<super::exit_groups::Fade>,
     /// What the exits hosted by a view drew into it, with the ids of those exits.
     pub ghosts: Vec<(Range<usize>, Vec<u64>)>,
@@ -138,20 +138,25 @@ impl Marks {
     }
 
     pub(super) fn note(&mut self, at: usize) {
-        self.found.push((at, self.depth, count()));
+        self.found.push((at, self.depth, false, count()));
     }
 
-    pub(super) fn spans(&self, from: usize, range: &Range<usize>) -> Vec<(usize, Range<usize>)> {
+    pub(super) fn note_end(&mut self, at: usize) {
+        self.found.push((at, self.depth, true, count()));
+    }
+
+    pub(super) fn spans(&self, from: usize, range: &Range<usize>) -> Vec<(usize, Range<usize>, bool)> {
         let mut spans = Vec::new();
         let found = self.found.get(from..).unwrap_or_default();
         let first = found.partition_point(|mark| mark.0 < range.start);
         let last = found.partition_point(|mark| mark.0 <= range.end);
         for (index, pair) in found[..(last + 1).min(found.len())].windows(2).enumerate().skip(first) {
-            let (&(at, depth, first), &(_, next, last)) = (&pair[0], &pair[1]);
-            let opened = || self.found[..from + index].iter().rfind(|mark| mark.1 <= next).map(|mark| mark.0);
-            let owner = if next < depth { opened() } else { Some(at) };
+            let (&(at, depth, is_end, first), &(_, next, _, last)) = (&pair[0], &pair[1]);
+            let around = if is_end { next.min(depth - 1) } else { next };
+            let opened = || self.found[..from + index].iter().rfind(|mark| mark.1 <= around).map(|mark| mark.0);
+            let owner = if around < depth { opened() } else { Some(at) };
             if let Some(owner) = owner.filter(|owner| first < last && range.contains(owner)) {
-                spans.push((owner, first..last));
+                spans.push((owner, first..last, is_end && next >= depth));
             }
         }
         spans
@@ -162,7 +167,7 @@ impl Marks {
         parts.map(|part| {
             let first = part.range.start as usize;
             let end = first + part.range.count as usize;
-            let &(_, depth, items) = found.iter().find(|mark| mark.0 == first)?;
+            let &(_, depth, _, items) = found.iter().find(|mark| mark.0 == first)?;
             let &(.., last) = found.iter().rev().find(|mark| mark.0 == end && mark.1 == depth)?;
             Some(Part {
                 id: part.id,
