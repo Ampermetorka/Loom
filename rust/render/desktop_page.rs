@@ -1268,13 +1268,6 @@ impl DesktopPage {
         if !super::stage(|stage| stage.is_painting) {
             return self.draw(handle, surface).map(|()| true);
         }
-        static TABS: std::sync::LazyLock<bool> =
-            std::sync::LazyLock::new(|| std::env::var_os("TG_RUST_UI_TABS").is_none_or(|v| v != "0"));
-        let mut handles = std::iter::once(handle).chain(self.children[..self.used].iter().map(|c| c.1));
-        if !*TABS && handles.any(|id| loom_bridge::with_page_snapshot(id, |s| s.has_tab_bar()) == Some(true))
-        {
-            return Err(Error::Effect);
-        }
         let (pose, shown, by) = placing.split(surface, placing.zoom == 1. && clips.is_empty());
         let scale = f64::from(surface.scale);
         let shift = [by.x, by.y].map(|v| (v * surface.scale).round().into());

@@ -52,6 +52,7 @@ pub struct Surface {
     pub now: f64,
     pub reduces_motion: bool,
     pub reduces_transparency: bool,
+    pub flat_glass: bool,
     pub nests_glass: bool,
     pub inactive: bool,
     pub app_active: bool,
@@ -1047,7 +1048,11 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn set_flat_tabs(&mut self, flat: bool) {
-        self.layout.tabs.flat = flat;
+        self.host_changed |= std::mem::replace(&mut self.layout.tabs.flat, flat) != flat;
+    }
+
+    pub fn set_tab_motion(&mut self, differs: bool) {
+        self.host_changed |= std::mem::replace(&mut self.layout.tabs.turns_motion, differs) != differs;
     }
 
     pub fn set_loop_pause(&mut self, pause: LoopPause) {
@@ -4015,7 +4020,7 @@ impl<'doc> Page<'doc> {
             let changed = self.session.project(|session| {
                 interaction.view.reduces_motion = surface.reduces_motion;
                 interaction.controls.reduces_motion = surface.reduces_motion;
-                interaction.controls.reduces_transparency = surface.reduces_transparency;
+                interaction.controls.reduces_transparency = surface.reduces_transparency || surface.flat_glass;
                 let time = (!surface.reduces_motion).then_some(surface.now);
                 if inputs.iter().any(|input| crate::controls::token_input::follows(input.event)) {
                     self.layout.measure_tokens(session, host)?;

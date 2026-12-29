@@ -251,6 +251,7 @@ pub struct Scene {
     pub glass:Vec<(TableRange,super::GlassStyle)>,
     pub tabs: Vec<super::TabLook>,
     pub raised_switches: Vec<super::SwitchLook>,
+    pub tab_parts: super::TabParts,
     pub gradients: Vec<SceneGradient>,
     pub stops: Vec<(f64, Rgba)>,
     pub pixels: Vec<Arc<Pixels>>,
@@ -313,7 +314,7 @@ pub struct Scene {
     open: Vec<u32>,
     depth: usize,
     overflow: bool,
-    shown: Option<([u64; 5], Size, Grid, Option<([bool; 4], super::PauseLoops)>)>,
+    shown: Option<([u64; 5], Size, Grid, Option<([bool; 6], super::PauseLoops)>)>,
     seen: Vec<keep::SceneSeen>,
     last: keep::WrittenScene,
     breaks: usize,
@@ -631,7 +632,7 @@ impl Scene {
     }
 
     pub fn window_active(&self) -> Option<bool> {
-        let ([_, _, active, _], _) = self.shown?.3?;
+        let ([_, _, active, ..], _) = self.shown?.3?;
         Some(active)
     }
 
@@ -765,6 +766,7 @@ impl Scene {
         self.glass.clear();
         self.tabs.clear();
         self.raised_switches.clear();
+        self.tab_parts.clear();
         self.masks.clear();
         self.mask_bands.clear();
         self.reveals.clear();
@@ -1380,7 +1382,7 @@ impl PageLayout {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn stage_scene(&mut self, stage: Option<Stage>, viewport: Size, grid: Grid, into: &mut Scene, entrance_wake: Option<Option<f64>>, flights: bool, exits: super::Exits) -> bool {
         let stamp = self.stamp();
-        let rules = stage.map(|stage| ([stage.reduces_motion, stage.is_tracking, stage.active, stage.rests], stage.pause_loops));
+        let rules = stage.map(|stage| ([stage.reduces_motion, stage.is_tracking, stage.active, stage.rests, self.tabs.flat, self.tabs.turns_motion], stage.pause_loops));
         let shown = Some((stamp, viewport, grid, rules));
         let now = stage.map_or(f64::NEG_INFINITY, |stage| stage.time);
         if self.game_queries.is_some() && into.simulations.lock().is_ok_and(|mut s| std::mem::take(&mut s.changed)) {
@@ -1529,6 +1531,8 @@ impl PageLayout {
         if track_exits {
             let body = into.body();
             into.exits.is_hosted = exits == super::Exits::Hosted;
+            into.exits.marker = into.tab_parts.marker.clone();
+            into.exits.picked = into.tabs.iter().find(|look| look.picked).map(|look| look.command as usize);
             into.exits.update(self, stage, viewport, grid, &into.commands[..body], &into.waves_shown, &into.turn_origins, &mut into.wake);
             into.cleanup = into.cleanup.into_iter().chain(into.exits.cleanup).reduce(f64::min);
             into.follow_leaving_waves(now);

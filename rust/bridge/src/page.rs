@@ -158,7 +158,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
     else {
         return None;
     };
-    let flags: u16 = integer(flags)?;
+    let flags: u32 = integer(flags)?;
     Some(Surface {
         viewport: Size {
             width: number(width)?,
@@ -174,6 +174,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         reduces_motion: flags & 4 != 0,
         accessibility: flags & 8 != 0,
         reduces_transparency: flags & 32 != 0,
+        flat_glass: flags & 65536 != 0,
         nests_glass: flags & 1024 != 0,
         button_feedback: loom_runtime::page::ButtonFeedback { enabled: flags & 16384 != 0, hover: flags & 32768 != 0 },
         inactive: flags & 64 != 0,
@@ -191,7 +192,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
 }
 
 fn looks_ahead(value: Input<'_>) -> bool {
-    list(value).and_then(|all| integer::<u16>(*all.get(5)?)).is_some_and(|flags| flags & 16 != 0)
+    list(value).and_then(|all| integer::<u32>(*all.get(5)?)).is_some_and(|flags| flags & 16 != 0)
 }
 
 fn fields(value: Input<'_>, hosts_text_fields: bool) -> Option<FieldHost> {
@@ -3420,13 +3421,13 @@ mod measurement_tests {
             let [one, zero] = [Input::Double(1.), Input::Double(0.)];
             let fields = [one, one, zero, one, one, Input::Int(flags), Input::Null, Input::Int(0)];
             surface(Input::List(&fields))
-                .map(|s| [s.dark, s.right_to_left, s.reduces_motion, s.accessibility, s.reduces_transparency, s.inactive, s.fields.hosts_text_fields, s.rests, s.app_active, s.nests_glass, s.renders_frames, s.layout_only])
+                .map(|s| [s.dark, s.right_to_left, s.reduces_motion, s.accessibility, s.reduces_transparency, s.inactive, s.fields.hosts_text_fields, s.rests, s.app_active, s.nests_glass, s.renders_frames, s.layout_only, s.flat_glass])
         };
-        for (at, flag) in [1, 2, 4, 8, 32, 64, 128, 256, 512, 1024, 4096, 8192].into_iter().enumerate() {
+        for (at, flag) in [1, 2, 4, 8, 32, 64, 128, 256, 512, 1024, 4096, 8192, 65536].into_iter().enumerate() {
             assert_eq!(read(flag), Some(std::array::from_fn(|i| i == at)));
         }
-        assert_eq!((read(0), read(16)), (Some([false; 12]), Some([false; 12])));
-        assert_eq!(read(16383), Some([true; 12]));
+        assert_eq!((read(0), read(16)), (Some([false; 13]), Some([false; 13])));
+        assert_eq!(read(16383 | 65536), Some([true; 13]));
     }
 
     fn ask(metrics: &mut Measurements) -> TextAnswer {

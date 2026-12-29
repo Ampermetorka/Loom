@@ -42,6 +42,7 @@ const SURFACE: Surface = Surface {
     reduces_motion: false,
     rests: false,
     reduces_transparency: false,
+    flat_glass: false,
     nests_glass: false,
     button_feedback: loom_runtime::page::ButtonFeedback { enabled: false, hover: false },
     inactive: false,

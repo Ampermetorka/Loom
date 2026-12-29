@@ -399,6 +399,11 @@ extension XCTestCase {
         addTeardownBlock { write(old) }
     }
 
+    func keepGlass() {
+        let glass = (GlassSetting.requested, GlassSetting.supported, GlassSetting.systemReducesTransparency, GlassClock.override)
+        addTeardownBlock { (GlassSetting.requested, GlassSetting.supported, GlassSetting.systemReducesTransparency, GlassClock.override) = glass }
+    }
+
     func temporaryFile(_ name: String) -> URL {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + name)
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }

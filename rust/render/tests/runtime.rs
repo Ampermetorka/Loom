@@ -3806,7 +3806,7 @@ VStack {
 
 #[test]
 fn the_marker_of_a_glass_tab_bar_becomes_a_highlight_and_a_lens_while_it_is_raised() {
-    use loom_render::{geometry::Affine, scene_lens::tab_programs};
+    use loom_render::{geometry::Affine, scene_lens::{TabLayer, TabPrograms}};
     use loom_runtime::display::{Scene, Step, TabLook};
     let page_of = |items: &str| drawing_document(&format!(r#"
 meta tabGroup = "tabs"
@@ -3834,26 +3834,30 @@ ZStack(alignment: .topLeading) {{
         look
     };
     let viewport = Frame { x: 0., y: 0., width: size.width, height: size.height };
-    let draw = |look: &TabLook, scale| tab_programs(look, Affine::IDENTITY, viewport, scale, 1.);
+    let programs = |look: &TabLook, scale| TabPrograms::new(look, Affine::IDENTITY, viewport, scale, 1.);
+    let draw = |look: &TabLook, layer| programs(look, 2.).unwrap().layer(layer).unwrap();
     let inside = look("tabs.items");
     assert!(!inside.whole);
-    let rest = draw(&inside, 2.).unwrap();
-    assert_eq!(rest.len(), 1);
-    let raised = draw(&TabLook { optics: 1., lift: 1., ..inside }, 2.).unwrap();
-    assert_eq!(raised.len(), 2);
-    assert!(raised.iter().all(|program| *program != rest[0]));
-    let faded = draw(&TabLook { opacity: 0.5, ..inside }, 2.).unwrap();
+    let rest = draw(&inside, TabLayer::Highlight);
+    let up = TabLook { optics: 1., lift: 1., ..inside };
+    let layers = [TabLayer::Backdrop, TabLayer::Glass, TabLayer::Bend(0), TabLayer::Bend(1), TabLayer::Edge, TabLayer::Picked];
+    let raised = layers.map(|layer| draw(&up, layer));
+    for (index, program) in raised.iter().enumerate() {
+        assert_ne!(*program, rest);
+        assert!(!raised[..index].contains(program));
+    }
+    let faded = draw(&TabLook { opacity: 0.5, ..inside }, TabLayer::Highlight);
     assert_ne!(faded, rest);
-    assert_ne!(draw(&TabLook { dark: false, ..inside }, 2.).unwrap(), rest);
+    assert_ne!(draw(&TabLook { dark: false, ..inside }, TabLayer::Highlight), rest);
+    assert!(programs(&inside, 2.).unwrap().whole().is_none());
     let whole = look("row");
     assert!(whole.whole);
-    let lens = draw(&whole, 2.).unwrap();
-    assert_eq!(lens.len(), 1);
+    let lens = programs(&whole, 2.).unwrap().whole().unwrap();
     assert_ne!(lens, rest);
     for scale in [0., f64::INFINITY] {
-        assert!(draw(&inside, scale).is_none());
+        assert!(programs(&inside, scale).is_none());
     }
-    assert!(draw(&TabLook { frame: Frame { width: 0.5, ..inside.frame }, ..inside }, 2.).is_none());
+    assert!(programs(&TabLook { frame: Frame { width: 0.5, ..inside.frame }, ..inside }, 2.).is_none());
 }
 
 #[test]

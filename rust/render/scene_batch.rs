@@ -129,6 +129,7 @@ struct Painter<'a> {
     is_settling: bool,
     text: Option<u32>,
     masked_by_keyframes: Option<u32>,
+    tab_pass: Option<tab_marker::Pass>,
 }
 
 struct MovingMask {
@@ -788,6 +789,7 @@ impl<'a> Painter<'a> {
             is_settling: false,
             text: None,
             masked_by_keyframes: None,
+            tab_pass: None,
             departing: vec![false; frame.resources.departing_before().len()],
             blurs: 0,
             slides: !scene.exits.slides.is_empty() || !scene.exits.fades.is_empty(),
@@ -902,6 +904,12 @@ impl Painter<'_> {
                 }
             }
             let step = command.step;
+            if (self.tab_pass.is_some() || scene.tab_parts.whole)
+                && let Some(end) = self.tab_part(batch, at..range_end, canvas)?
+            {
+                at = end;
+                continue;
+            }
             if canvas.refused.is_some()
                 && let Some(end) = self.child_apart(batch, at..range_end, canvas)?
             {
@@ -951,8 +959,13 @@ impl Painter<'_> {
                 at += 2;
                 continue;
             }
-            if matches!(step, Step::Fill { .. }) && self.tab_marker(batch, canvas, at) {
-                at += 1;
+            if matches!(step, Step::Fill { .. })
+                && let Some(end) = self.tab_scene(batch, canvas, at..range_end)?
+            {
+                if end > range_end {
+                    batch.row = at + 1..end;
+                }
+                at = end;
                 continue;
             }
             if matches!(step, Step::Shadow { .. }) && at + 1 < range_end
@@ -1628,7 +1641,7 @@ impl Painter<'_> {
         }
         canvas.refused = None;
         let t = canvas.t;
-        if !even(t) && !(uniform(t) && self.turns_exactly(range.clone())) && !self.raises_thumb(range.clone()) {
+        if !even(t) && !(uniform(t) && self.turns_exactly(range.clone())) && !self.raises_thumb(range.clone()) && !self.holds_bar(batch, look.own, &range, t) {
             let before = batch.sources.len();
             let mut body = |batch: &mut Batch<'_>, inner: Canvas| {
                 self.dressed(batch, look.own, range.clone(), inner)?;
