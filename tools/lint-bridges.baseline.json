@@ -1354,7 +1354,6 @@
     "loom_samples_close",
     "loom_samples_discard",
     "loom_samples_get",
-    "loom_samples_nearest_count",
     "loom_samples_open",
     "loom_sampling_clock",
     "loom_sampling_conjugate",

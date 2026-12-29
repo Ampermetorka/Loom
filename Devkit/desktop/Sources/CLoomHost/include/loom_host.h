@@ -584,7 +584,6 @@ LoomImageSamples *_Nullable loom_samples_open(void);
 void loom_samples_close(LoomImageSamples *_Nonnull cache);
 void loom_samples_begin(LoomImageSamples *_Nonnull cache);
 void loom_samples_discard(LoomImageSamples *_Nonnull cache, uint32_t id);
-size_t loom_samples_nearest_count(const LoomImageSamples *_Nonnull cache, uint32_t id);
 uint32_t loom_samples_get(LoomImageSamples *_Nonnull cache, uint32_t id, bool nearest, double width, double height, uint64_t ticket);
 typedef enum { LoomPicturePending = 0, LoomPictureAbsent = 1, LoomPictureFailed = 2 } LoomPictureMiss;
 typedef struct { uint32_t id; uint8_t miss; bool registered; double width, height; uint64_t ticket; bool is_template; bool has_tint; bool is_hosted; bool is_lent; uint32_t fallback_tint, fallback_end, leaving; double leaving_width, leaving_height, arrival; } LoomPageImage;
