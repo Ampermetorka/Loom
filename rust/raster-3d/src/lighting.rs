@@ -592,3 +592,6 @@ fn noise(x: f32, y: f32) -> f32 {
     let lower = c + (d - c) * i;
     upper + (lower - upper) * j
 }
+
+#[cfg(test)]
+mod tests;

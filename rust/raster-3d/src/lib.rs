@@ -26,6 +26,8 @@ mod shadow;
 pub use shader::{MaterialPoint, MaterialShader};
 mod terrain;
 mod texture;
+#[cfg(test)]
+mod views;
 mod vignette;
 pub use vignette::Vignette;
 mod water;
