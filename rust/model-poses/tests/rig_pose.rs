@@ -606,8 +606,9 @@ fn every_modifier_leaves_the_world_pose_of_every_joint() {
                     let (local, global, skin) = random.step(&model, &mut player, &mut rig, &mut scratch, dt);
                     let expected = composed(&model, &local);
                     assert_eq!(bits(&global), bits(&expected), "seed={seed} frame={frame}");
-                    let mut expected_skin = vec![IDENTITY_MATRIX; expected.len()];
-                    model.skin(&expected, &mut expected_skin);
+                    let expected_skin: Vec<_> = expected.iter()
+                        .map(|&pose| multiply(pose, IDENTITY_MATRIX))
+                        .collect();
                     assert_eq!(bits(&skin), bits(&expected_skin), "seed={seed} frame={frame}");
                 }
             }
@@ -643,8 +644,9 @@ fn a_rig_that_refuses_leaves_the_animated_pose() {
                 last = pose.clone();
                 let expected = composed(&model, &local);
                 assert_eq!(pose, bits(&expected), "time={time}");
-                let mut expected_skin = vec![IDENTITY_MATRIX; global.len()];
-                model.skin(&global, &mut expected_skin);
+                let expected_skin: Vec<_> = expected.iter()
+                    .map(|&pose| multiply(pose, IDENTITY_MATRIX))
+                    .collect();
                 assert_eq!(bits(&skin), bits(&expected_skin), "time={time}");
             }
         }
