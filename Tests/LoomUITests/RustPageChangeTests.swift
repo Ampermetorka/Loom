@@ -1234,6 +1234,44 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertEqual(Set(heights), [115])
     }
 
+    func testAPageThatResizesItsHostWhileItUpdatesIsLaidOutAtTheNewSize() throws {
+        let (view, _) = try makeHostedView(Self.fixture("scroll-beside-growing-field"), state: [:], size: CGSize(width: 320, height: 300))
+        view.updateNow()
+        view.onUpdate = { [unowned view] _ in
+            guard let scroll = view.firstScroll() else { return }
+            let height = view.heightOutside(scroll) + scroll.contentSize.height
+            if view.frame.height != height { view.setFrameSize(CGSize(width: 320, height: height)) }
+        }
+        for field in [55, 72, 89, 40] {
+            view.set("field", .int(field))
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            XCTAssertEqual(view.frame.height, CGFloat(field) + 260)
+            XCTAssertEqual(view.rustPage?.laidOutSize, view.bounds.size)
+        }
+    }
+
+    func testAnAnimatedBoxKeepsItsNewSizeWhenThePageGrowsDuringTheAnimation() throws {
+        let assumed = LoomFrameClock.assumeVisible
+        defer { LoomFrameClock.assumeVisible = assumed }
+        LoomFrameClock.assumeVisible = true
+        let (view, _) = try makeHostedView(Self.fixture("animated-box-in-growing-page"), state: [:], size: CGSize(width: 320, height: 300))
+        view.updateNow()
+        view.onUpdate = { [unowned view] _ in
+            guard let scroll = view.firstScroll() else { return }
+            let height = view.heightOutside(scroll) + scroll.contentSize.height
+            if view.frame.height != height { view.setFrameSize(CGSize(width: 320, height: height)) }
+        }
+        for field in [57, 74, 91, 40] {
+            view.set("field", .int(field))
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+            for id in ["box", "inner"] {
+                let layer = try XCTUnwrap(view.rustPage?.layers(id: id).first), frame = layer.convert(layer.bounds, to: view.layer)
+                XCTAssertEqual(layer.bounds.height, CGFloat(field), "\(id) \(field)")
+                XCTAssertEqual(frame.maxY, view.bounds.height - 8, "\(id) \(field)")
+            }
+        }
+    }
+
     func testMediaSizedBeforeJoiningTheWindowKeepsItsBounds() throws {
         for (fixture, rows) in [("media-slot-before-window", false), ("media-slot-beside-rows", false), ("media-slot-beside-rows", true)] {
             var mounts = 0
