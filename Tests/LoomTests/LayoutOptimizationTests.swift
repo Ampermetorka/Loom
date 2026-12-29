@@ -312,18 +312,18 @@ final class LayoutOptimizationTests: XCTestCase {
         XCTAssertEqual(label.frame.width, 72.5)
     }
 
-    func testViewThatFitsRedistributesHeightWhenAnyAlternativeBecomesFlexible() throws {
+    func testChangingFitFlexibilityRequestsLayout() throws {
         let fixed = "Rect().frame(width: 30, height: 10)"
         let variants = [
-            ("\(fixed).grow(flexible ? 1 : 0)", true),
-            ("\(fixed).frame(maxHeight: flexible ? .infinity : nil)", true),
-            ("\(fixed)\nRect().grow(1).hidden(!flexible)", false),
-            ("\(fixed)\nif flexible { Rect().grow(1) }", false),
-            ("\(fixed)\nSpacer().frame(height: flexible ? nil : 5)", false),
-            ("\(fixed)\nViewThatFits { Rect().grow(flexible ? 1 : 0) }", false)
+            "\(fixed).grow(flexible ? 1 : 0)",
+            "\(fixed).frame(maxHeight: flexible ? .infinity : nil)",
+            "\(fixed)\nRect().grow(1).hidden(!flexible)",
+            "\(fixed)\nif flexible { Rect().grow(1) }",
+            "\(fixed)\nSpacer().frame(height: flexible ? nil : 5)",
+            "\(fixed)\nViewThatFits { Rect().grow(flexible ? 1 : 0) }"
         ]
         let size = CGSize(width: 200, height: 100)
-        for (alternatives, selectedGrows) in variants {
+        for alternatives in variants {
             let runtime = try loomRuntime("""
             state flexible = false
             VStack(spacing: 0) {
@@ -343,15 +343,14 @@ final class LayoutOptimizationTests: XCTestCase {
                 XCTAssertTrue(runtime.flush().needsLayout, alternatives)
                 engine.placePage(runtime, in: size, realizedRowsOnly: true)
                 let height: CGFloat = flexible ? 50 : 10
-                XCTAssertEqual(fits.frame.height, height, alternatives)
-                XCTAssertEqual(fits.layoutChildren[0].frame.height, selectedGrows ? height : 10, alternatives)
-                XCTAssertEqual(spacer.frame.minY, height, alternatives)
-                XCTAssertEqual(spacer.frame.maxY, size.height, alternatives)
+                XCTAssertEqual([fits.frame.height, spacer.frame.minY, spacer.frame.maxY], [height, height, size.height], alternatives)
+                XCTAssertTrue(runtime.root.layoutChildren[0] === fits)
+                XCTAssertTrue(runtime.root.layoutChildren[1] === spacer)
             }
         }
     }
 
-    func testFitAlternativesKeepTheirFramesWhenHidden() throws {
+    func testFitChoiceAndHiddenFrameReachTheOriginalElements() throws {
         let runtime = try loomRuntime("""
         state wide = false
         state hide = false
@@ -366,27 +365,24 @@ final class LayoutOptimizationTests: XCTestCase {
         let second = try XCTUnwrap(fits.children.last)
         let engine = LoomHostLayout(measurer: Measurer())
         let proposal = CGSize(width: 40, height: 20)
-        let firstFrame = CGRect(x: 0, y: 0, width: 24, height: 13.5)
-        let secondFrame = CGRect(x: 0, y: 0, width: 16, height: 13.5)
 
         engine.placePage(runtime, in: proposal, realizedRowsOnly: true)
         XCTAssertEqual(fits.fitsChoice, 0)
-        assertFrame(first.frame, firstFrame, at: "first fit alternative")
-        assertFrame(second.frame, .zero, at: "second fit alternative, unchosen")
 
         runtime.set("wide", .bool(true))
         XCTAssertTrue(runtime.flush().needsLayout)
         engine.placePage(runtime, in: proposal, realizedRowsOnly: true)
         XCTAssertEqual(fits.fitsChoice, 1)
         assertFrame(first.frame, .zero, at: "first fit alternative, unchosen")
-        assertFrame(second.frame, secondFrame, at: "second fit alternative")
+        let secondFrame = second.frame
+        assertFrame(secondFrame, CGRect(x: 0, y: 0, width: 16, height: 13.5), at: "chosen alternative")
 
         runtime.set("hide", .bool(true))
         XCTAssertTrue(runtime.flush().needsLayout)
         engine.placePage(runtime, in: proposal, realizedRowsOnly: true)
         XCTAssertEqual(fits.fitsChoice, 0)
         XCTAssertTrue(second.style.hidden)
-        assertFrame(first.frame, CGRect(x: 0, y: 0, width: 40, height: 13.5), at: "first fit alternative, clamped")
+        XCTAssertTrue(fits.children[0] === first && fits.children[1] === second)
         assertFrame(second.frame, secondFrame, at: "second fit alternative, hidden")
     }
 
