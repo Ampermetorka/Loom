@@ -1208,7 +1208,11 @@ impl Controls {
                     let c = t.control;
                     let id = press.instance;
                     if let Tracking::Color = press.tracking {
-                        let touch = if cancelled || !t.picks_color() { ColorTouch::Cancel } else { ColorTouch::Release };
+                        let touch = if cancelled || !t.picks_color() || self.walk.local_point(&scene.tree, scene.root, id, point).is_none() {
+                            ColorTouch::Cancel
+                        } else {
+                            ColorTouch::Release
+                        };
                         self.changes.push(Change::TouchColor { instance: id, touch });
                         continue;
                     }

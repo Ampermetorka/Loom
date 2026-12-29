@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     display::{ChartSource, ChartStage},
-    hashing::Map,
+    hashing::{Map, Set},
     identity::InstanceId,
     layout::{
         box_model::Size,
@@ -190,6 +190,7 @@ struct Shake {
 pub(crate) struct Charts {
     chosen: Map<u32, Chosen>,
     chips: Map<u32, Vec<Frame>>,
+    previews: Set<u32>,
     buttons: Map<u32, Option<f64>>,
     held: Option<Held>,
     hovered: Option<(u32, Point)>,
@@ -201,6 +202,8 @@ impl Charts {
     pub(crate) fn update(&mut self, element: u32, kind: Element, values: Values<'_>, props: &[EvaluatedProperty]) {
         if kind == Element::ChartLegend {
             self.chips.entry(element).or_default();
+        } else if kind == Element::ChartPreview {
+            self.previews.insert(element);
         } else if kind == Element::Chart {
             self.buttons.entry(element).or_default();
         }
@@ -215,6 +218,7 @@ impl Charts {
     pub(crate) fn forget(&mut self, element: u32) {
         self.chosen.remove(&element);
         self.chips.remove(&element);
+        self.previews.remove(&element);
         self.buttons.remove(&element);
         self.shakes.remove(&element);
         if self.hovered.is_some_and(|(e, _)| e == element) {
@@ -256,7 +260,7 @@ impl Charts {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.chips.is_empty() && self.buttons.is_empty() && self.held.is_none() && self.hovered.is_none()
+        self.chips.is_empty() && self.previews.is_empty() && self.buttons.is_empty() && self.held.is_none() && self.hovered.is_none()
     }
 
     pub(crate) fn waits(&self) -> bool {
