@@ -3111,6 +3111,51 @@ pub fn physics_2d_kernels() -> Kernels {
     Kernels::default()
 }
 
+use crate::physics_2d::pixels::{
+    self as tile_pixels, Atlas as TileAtlas, Image as TileImage, Map as TileChunk, Region as PixelRegion,
+};
+
+numbers!(TileAtlas);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pixels_atlas(width: i64, height: i64, rgba: *const u8, length: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(rgba, length, |p| p.map_or(REFUSED_ANSWER, |v| tile_pixels::atlas(width, height, v)))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pixels_sprite(id: u64, region: PixelRegion, flip: bool, output: *mut u8, length: usize) -> bool {
+    guard(false, || {
+        lend_written(output, length, |buffer| {
+            buffer.and_then(|b| tile_pixels::sprite(id, region, flip, b)).is_some()
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pixels_chunk(request: TileChunk, sets: *const TileAtlas, count: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(sets, count, |p| p.map_or(REFUSED_ANSWER, |v| tile_pixels::chunk(request, v)))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pixels_layer(
+    id: u64, width: i64, height: i64, opacity: f32, gids: *const u32, count: usize,
+) -> u32 {
+    guard(FAILED, || {
+        lend(gids, count, |p| {
+            if p.and_then(|v| tile_pixels::layer(id, width, height, opacity, v)).is_some() { DONE } else { REFUSED }
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pixels_finish(id: u64) -> TileImage {
+    guard(TileImage::failed(), || tile_pixels::finish(id).unwrap_or_else(TileImage::failed))
+}
+
 use crate::physics_2d::controller::{
     self, Opened as ControllerOpened, Input as ControllerInput, Record as ControllerRecord, Setup as ControllerSetup,
     State as ControllerState,

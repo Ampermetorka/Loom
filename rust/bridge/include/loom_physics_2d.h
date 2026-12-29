@@ -48,6 +48,33 @@ LoomControllerState loom_controller_step(uint64_t id, uint64_t world, float dt, 
 LoomControllerState loom_controller_velocity(uint64_t id, float x, float y, float scale, bool add);
 LoomControllerRecord loom_controller_record(uint64_t id, float x, float y, float scale);
 
+typedef struct {
+    int64_t x, y, width, height, outWidth, outHeight;
+} LoomPixelRegion;
+
+typedef struct {
+    uint64_t id;
+    uint32_t first;
+    int64_t width, height, columns, count, margin, spacing;
+} LoomTileAtlas;
+
+typedef struct {
+    int64_t width, height, tileWidth, tileHeight;
+    size_t index;
+    LoomPixelRegion region;
+} LoomTileChunk;
+
+typedef struct {
+    int64_t width, height;
+    LoomBridgeAnswer rgba;
+} LoomTileImage;
+
+LoomBridgeAnswer loom_pixels_atlas(int64_t width, int64_t height, const uint8_t *_Nonnull rgba, size_t length);
+bool loom_pixels_sprite(uint64_t atlas, LoomPixelRegion region, bool flip, uint8_t *pixels, size_t length);
+LoomBridgeAnswer loom_pixels_chunk(LoomTileChunk request, const LoomTileAtlas *_Nonnull sets, size_t count);
+uint32_t loom_pixels_layer(uint64_t id, int64_t width, int64_t height, float opacity, const uint32_t *_Nonnull gids, size_t count);
+LoomTileImage loom_pixels_finish(uint64_t id);
+
 LoomBridgeAnswer loom_physics_2d_open(void);
 uint32_t loom_physics_2d_run(uint64_t id, const uint32_t *_Nonnull commands, size_t count, uint32_t *_Nonnull answer, size_t length);
 uint32_t loom_physics_2d_bodies(uint64_t id, const uint32_t *_Nonnull commands, size_t count, LoomPhysicsBody *_Nonnull bodies, size_t slots);
