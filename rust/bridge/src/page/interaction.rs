@@ -147,6 +147,14 @@ pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], r
             *reason = super::Reason::Stale;
             None
         }
+        [Input::List(_), Input::Text("paste")] => {
+            let mut w = frame::Writer(Vec::new());
+            if let Some((id, secret)) = live.page.paste_target().ok()? {
+                w.string(id)?;
+                w.byte(u8::from(secret))?;
+            }
+            Some(w.0)
+        }
         [Input::List(_), Input::Text("owner")] => Some(live.editing.0?.0.to_le_bytes().to_vec()),
         [Input::List(_), Input::Text("bounds")] => {
             let at = live.page.snapshot().ok()?.layout.mounted_instance(live.editing.0?)?;
@@ -2556,6 +2564,37 @@ mod tests {
         });
         assert_eq!(focused, Some(true));
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn paste_target_follows_the_live_text_or_search_field() {
+        use Input::{Int, List, Text};
+        use super::super::queries::query;
+        install_field_host();
+        for (source, expected) in [
+            (r#"VStack { TextField("Task") }.id("task.1")"#, Some(("task.1", false))),
+            (r#"SearchField("Find").id("search")"#, Some(("search", false))),
+            (r#"TextField("Name").secretField("name").id("secret")"#, Some(("secret", true))),
+            (r#"TextField("No name")"#, None),
+            (r#"state pin = ""
+                CodeField(count: 4, code: $pin).id("pin")"#, None),
+        ] {
+            let id = open(source);
+            asked(id, &[Int(16), Int(0)]);
+            let data = query(id, &[Text("editing")]).unwrap();
+            let [lease, field] = [0, 12].map(|start| i64::from_le_bytes(data[start..start + 8].try_into().unwrap()));
+            let target = |lease| query(id, &[Text("editing"), List(&[Int(id as i64), Int(field), Int(lease)]), Text("paste")]);
+            assert_eq!(target(lease - 1), None);
+            let bytes = target(lease).unwrap();
+            if let Some((name, secret)) = expected {
+                let mut rest = bytes.as_slice();
+                assert_eq!(text(&mut rest), name, "{source}");
+                assert_eq!(rest, [u8::from(secret)], "{source}");
+            } else {
+                assert!(bytes.is_empty(), "{source}");
+            }
+            assert!(crate::free(id));
+        }
     }
 
     #[test]

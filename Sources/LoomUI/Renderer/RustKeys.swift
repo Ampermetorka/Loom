@@ -1,7 +1,6 @@
 #if LOOM_PORTABLE && !os(Android)
 import Foundation
 import LoomCore
-import CLoomBridge
 
 extension Screen {
     static var rustKeys = LoomSwiftTrial.rustOnly || ProcessInfo.processInfo.environment["TG_RUST_KEYS"] != "0"
@@ -190,14 +189,20 @@ extension Screen {
     }
 
     func rustEdit(_ kind: UInt32, session: UInt32, range: Range<Int>?, text: String, selected: Range<Int>?) {
-        guard Self.rustTypist === self, Self.rustField.identity != nil, session == 0 || session == Self.rustField.shown.session else { return }
+        guard Self.rustTypist === self, let editor = Self.rustField.identity, session == 0 || session == Self.rustField.shown.session else { return }
         let place = range.map { [Value.int($0.lowerBound), .int($0.upperBound)] } ?? [], end = selected?.upperBound ?? text.utf16.count
         switch kind {
         case 0: sendRust([[.int(12), .string(text)] + place])
         case 1: sendRust([[.int(14), .string(text)] + place + [.int(selected?.lowerBound ?? end), .int(end)]])
         case 2: sendRust([[.int(15)]])
         case 3: sendRust([[.int(18)] + place])
-        case 4: sendRust([[.int(13), .string(text)]])
+        case 4:
+            if runtime.hasHandler("paste"), var target = askRustField([.string("paste")]), let id = target.text(), let secret = target.byte() {
+                if offers("paste", [.string(id), .string(secret == 0 ? text : "")]) { return }
+                if wantedFocus != nil { answerRustWishes() }
+                guard Self.rustTypist === self, Self.rustField.identity == editor else { return }
+            }
+            sendRust([[.int(13), .string(text)]])
         default: break
         }
     }

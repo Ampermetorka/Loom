@@ -4048,6 +4048,16 @@ impl<'doc> Page<'doc> {
         Some(&typing.editor.edit)
     }
 
+    pub fn paste_target(&self) -> Result<Option<(&str, bool)>> {
+        let Some(at) = self.focus() else { return Ok(None) };
+        let node = self.session.instances().get(at as usize).ok_or(Error::InvalidReference)?;
+        if !matches!(Kind::from_code(node.kind), Some(Kind::TextField | Kind::SearchField)) {
+            return Ok(None);
+        }
+        let Some(id) = crate::controls::focus::field_id(&self.session, at)? else { return Ok(None) };
+        Ok(Some((id, access::has_secret_name(&self.session, at)?)))
+    }
+
     pub fn types_secret(&self) -> bool {
         self.focus().is_none_or(|field| access::is_secret(&self.session, field).unwrap_or(true))
     }
