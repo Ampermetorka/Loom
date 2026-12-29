@@ -143,6 +143,18 @@ pub(crate) fn query(id: u64, input: &[u8]) -> LoomBridgeAnswer {
                             out.list(parameters, Output::text);
                         });
                     }
+                    List([Text("excerpt"), Text(source), Int(line), Int(column), Int(width)]) => {
+                        out.text(&loom_compiler::excerpt(source, (*line).try_into().ok()?,
+                            (*column).clamp(0, u32::MAX as i64) as u32, (*width).try_into().ok()?)?);
+                    }
+                    List([Text("ranges"), Text(source), List(locations)]) => {
+                        let number = |n: i64| n.clamp(0, u32::MAX as i64) as u32;
+                        let positions = locations.iter().map(|pair| match pair {
+                            List([Int(line), Int(column)]) => (number(*line), number(*column)),
+                            _ => (0, 0),
+                        });
+                        out.list(loom_compiler::diagnostic_ranges(source, positions), |out, range| out.range(&range));
+                    }
                     List([Text("summary"), Text(text), Int(limit)]) => {
                         out.text(&entries::summary(text, (*limit).max(1) as usize));
                     }
