@@ -2243,6 +2243,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let index = integer::<u32>(index)?;
             let limit = integer::<usize>(limit)?;
             let width = match width {
+                Input::Null if mode == "findRow" => return None,
                 Input::Null => None,
                 raw => Some(number(raw).filter(|w| w.is_finite() && *w > 0.)?),
             };
@@ -2322,9 +2323,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let chosen = tree.n(element).kind.transparent()
                     || tree.host(element).is_none_or(|pe| tree.n(pe).kind != Kind::Fits || tree.chosen(pe) == element);
                 let visible = parent && chosen && tree.is_live(element) && !tree.style(element).has(flag::HIDDEN)
-                    && !item.properties.slice(session.properties())?.iter().any(|p| {
-                        p.key == 22 && session.values().double(p.value).is_some_and(|opacity| opacity <= 0.)
-                    });
+                    && !is_transparent(session, item.properties.slice(session.properties())?);
                 let kind = Kind::from_code(item.kind);
                 ancestors.push((visible, if matches!(kind, Some(Kind::Scroll | Kind::HScroll)) { at as u32 } else { scroll }));
                 if !visible {
@@ -4001,6 +4000,14 @@ fn search_identity(session: &super::Session<'_>, node: u32) -> Option<super::Ins
     Some(session.instances()[list_at(session, node)?].identity)
 }
 
+fn is_transparent(session: &super::Session<'_>, props: &[loom_runtime::session::EvaluatedProperty]) -> bool {
+    props
+        .iter()
+        .rev()
+        .find(|p| p.key == 22 && p.action.is_none())
+        .is_some_and(|p| session.values().double(p.value).is_some_and(|v| v <= 0.))
+}
+
 fn search_list(snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: u32) -> Option<(u32, super::InstanceId, f64)> {
     let session = snapshot.session;
     let at = list_at(session, node)?;
@@ -4017,7 +4024,7 @@ fn search_list(snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: u32) -> Op
         let inactive = !tree.n(element).kind.transparent()
             && tree.host(element).is_some_and(|pe| tree.n(pe).kind == Kind::Fits && tree.chosen(pe) != element);
         if inactive || tree.is_pager(element) || !tree.is_live(element) || tree.style(element).has(flag::HIDDEN)
-            || source.properties.slice(session.properties())?.iter().any(|p| p.key == 22 && session.values().double(p.value).is_some_and(|v| v <= 0.)) {
+            || is_transparent(session, source.properties.slice(session.properties())?) {
             return None;
         }
         ancestor = source.parent;
@@ -4043,8 +4050,10 @@ fn search_row(w: &mut Writer, session: &super::Session<'_>, layout: &loom_runtim
         let Some(parent) = item.parent.and_then(|p| (p as usize).checked_sub(at)) else { break };
         let element = layout.element(i)?;
         let props = item.properties.slice(session.properties())?;
-        let shown = *visible.get(parent)? && tree.is_live(element) && !tree.style(element).has(flag::HIDDEN)
-            && !props.iter().any(|p| p.key == 22 && session.values().double(p.value).is_some_and(|v| v <= 0.));
+        let chosen = tree.n(element).kind.transparent()
+            || tree.host(element).is_none_or(|pe| tree.n(pe).kind != Kind::Fits || tree.chosen(pe) == element);
+        let shown = *visible.get(parent)? && chosen && tree.is_live(element) && !tree.style(element).has(flag::HIDDEN)
+            && !is_transparent(session, props);
         visible.push(shown);
         if !shown || item.kind != Kind::Text as u8 || props.iter().any(|p| p.key == 244 && !matches!(p.value, loom_runtime::model::Value::Null)) {
             continue;
