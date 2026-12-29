@@ -149,6 +149,10 @@ impl DesktopScenes {
                         }
                     },
                 )?;
+        if self.textures.first().is_some_and(|(texture, _)| texture.handle().is_err()) {
+            self.textures.clear();
+            self.uploaded = false;
+        }
         if !updated {
             elements.turn -= 1;
             if self.uploaded {
