@@ -10,8 +10,7 @@ fn uses_runtime(args: &[String]) -> bool {
         || matches!(
             args.first().map(String::as_str),
             Some(
-                "test"
-                    | "drive"
+                "drive"
                     | "shot"
                     | "previews"
                     | "run"
@@ -74,9 +73,7 @@ mod tests {
 
     #[test]
     fn source_and_runtime_commands() {
-        for command in [
-            "test", "drive", "bench", "shot", "previews", "run",
-        ] {
+        for command in ["drive", "bench", "shot", "previews", "run"] {
             assert!(uses_runtime(&[command.into()]));
         }
         assert!(!uses_runtime(&["survey".into()]));
@@ -110,6 +107,7 @@ mod tests {
             "export-profile",
             "survey",
             "record",
+            "test",
             "validate",
         ] {
             let args = [command.into()];
