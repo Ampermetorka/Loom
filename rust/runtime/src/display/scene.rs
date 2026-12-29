@@ -237,6 +237,7 @@ pub struct Scene {
     flat_matrices: Vec<Affine>,
     sprite_notes: Vec<sprite::Note>,
     sprites: Map<InstanceId,sprite::Track>,
+    pub sprite_images: Map<u32, (Arc<str>, Frame)>,
     simulations: Arc<std::sync::Mutex<physics::Simulations>>,
     game: game_art::GameQueries,
     game_pictures: game_art::pictures::Pictures,
@@ -760,6 +761,7 @@ impl Scene {
         self.timer_events.clear();
         self.swaps.clear();
         self.sprite_notes.clear();
+        self.sprite_images.clear();
         self.game.clear();
         self.game_pictures.pending = false;
         self.turn_origins.clear();

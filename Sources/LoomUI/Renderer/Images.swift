@@ -473,7 +473,7 @@ public final class Images {
         }
         if media { return picture(name).map { borrowed(HostPicture(id: $0)) } ?? loom_page_image_miss(LoomPictureAbsent) }
         switch mask ? maskArt(name) : art(name) {
-        case let .bitmap(id, scale)?: return borrowed(HostPicture(id: id, scale: scale), template: takesInk(name))
+        case let .bitmap(id, scale)?: return probe(id).state == 0 ? loom_page_image_miss(LoomPicturePending) : borrowed(HostPicture(id: id, scale: scale), template: takesInk(name))
         case let .vector(vector, icon)?:
             guard let natural = self.size(name, mask: mask), natural.width > 0, natural.height > 0 else { return loom_page_image_miss(LoomPictureFailed) }
             let factor = min((size == .zero ? 1 : max(size.width / natural.width, size.height / natural.height)) * scale,

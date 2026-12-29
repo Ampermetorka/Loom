@@ -450,6 +450,23 @@ impl PageImages {
             if before.is_some() {
                 self.fresh.push(command);
             }
+            if let Some((name, part)) = snapshot.display.drawing().and_then(|scene| scene.sprite_images.get(&layer.element)) {
+                let mut request = named(snapshot, name);
+                request.shape.frame = layer.frame;
+                request.original_colors = true;
+                let Some((asset, _)) = resolve(source, &mut request, Some(layer.instance))? else {
+                    self.instances.push((layer.instance, None));
+                    return Ok(());
+                };
+                if used == self.drawings.len() { self.drawings.push(ImageDrawing::default()); }
+                let drawing = &mut self.drawings[used];
+                drawing.prepare_region(asset.handle, asset.size, *part, layer.frame)?;
+                total += drawing.list().commands.len();
+                if total > MAX_COMMANDS { return Err(Error::Limit); }
+                self.instances.push((layer.instance, Some(used)));
+                used += 1;
+                return Ok(());
+            }
             let icons = snapshot.display.drawing().map_or(&[][..], |scene| scene.control_icons(layer.element));
             if !icons.is_empty() {
                 let place = transform(layer.frame, layer_pose(snapshot.layout, layer))?.then(parent);
