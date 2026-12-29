@@ -250,15 +250,18 @@ final class MessageFinderTests: XCTestCase {
         }
         let offset = try relative()
         let start = placard.convert(CGPoint.zero, to: character)
+        let began = try XCTUnwrap(view.rustPage?.clock?())
         let before = character.transform.m41
         let flushes = view.runtime.stats.flushes
         for _ in 0..<8 { physics.tick(1.0 / 120) }
         XCTAssertNotEqual(character.transform.m41, before)
         XCTAssertEqual(try relative(), offset)
         let moved = placard.convert(CGPoint.zero, to: character)
-        let walk = LoomTimingCurve(.named("easeInOut")).value(at: 8 / 120.0 / 0.16)
+        let elapsed = try XCTUnwrap(view.rustPage?.clock?()) - began
+        XCTAssertEqual(elapsed, 8 / 120.0, accuracy: 0.000001)
+        let walk = LoomTimingCurve(.named("easeInOut")).value(at: elapsed / 0.16)
         XCTAssertEqual(moved.x, start.x)
-        XCTAssertEqual(moved.y, start.y - 4 * walk, accuracy: 0.00001)
+        XCTAssertEqual(moved.y, start.y - 4 * walk, accuracy: 0.000001)
         XCTAssertEqual(view.runtime.stats.flushes, flushes)
 
         advance(physics, until: { self.phase(view) == "show" })
