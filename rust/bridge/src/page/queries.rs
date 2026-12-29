@@ -1601,6 +1601,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if let Some((id, cells)) = code { page.take_code_cells(id, &cells).ok()?; }
             w.byte(1)?;
         }
+        [Input::Text("secretField"), Input::Text(name)] => {
+            let text = page.secret_text(name)?;
+            w.count(text.len())?;
+            w.put(text.as_bytes())?;
+        }
+        [Input::Text("secretField"), Input::Text(name), Input::Text(text)] => {
+            w.byte(page.write_secret_text(name, text).ok()?.into())?;
+        }
         [Input::Text("revealFocus" | "restoreScroll")] => {
             page.reveal_focus_next();
             w.byte(1)?;
