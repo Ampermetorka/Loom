@@ -215,6 +215,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }
             guard runtime.pageSession?.adoptFrames(runtime) == true else { _ = decline("host frames unavailable"); return nil }
         }
+        hostedPage?.framesCurrent = true
         if document.uses(.steps) {
             runtime.root.forEachInSubtree { e in if e.kind == .tokenField, e.textLayout is TokenList { type.tokens(e).presented() } }
         }
