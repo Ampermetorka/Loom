@@ -1709,6 +1709,17 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return (rows, hit)
     }
 
+    func textMorph(of element: Element) -> TextMorph? {
+        guard isLive, let page else { return nil }
+        var ordinal = lentRows.values.first(where: { $0.row === element })?.ordinal
+        if ordinal == nil {
+            forEachName(where: { $0 === element }) { _, name in ordinal = Int(name) }
+        }
+        guard let ordinal, let layer = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: UInt32(ordinal)),
+              let media = LoomMacKeptMedia(layer) as? LoomMorphingText else { return nil }
+        return media.morph
+    }
+
     func showSelection() {
         var found: CALayer?
         if isLive, let page, let element = view.activeTextSelection?.element {

@@ -126,7 +126,9 @@ final class TextMorphTests: XCTestCase {
         let morph = try XCTUnwrap(l.morph)
         XCTAssertTrue(morph.container.superlayer === l.layer)
         XCTAssertTrue(l.rests)
-        let counts = try XCTUnwrap(l.morph).counts
+        let counts = try XCTUnwrap(v.textMorph(try XCTUnwrap(v.element(id: "t"))))
+        XCTAssertEqual(counts.moved, morph.counts.moved)
+        XCTAssertEqual(counts.duration, morph.total)
         XCTAssertGreaterThan(counts.moved, 15)
         XCTAssertGreaterThan(counts.inserted, 10)
         XCTAssertGreaterThan(counts.removed, 0)
@@ -242,8 +244,10 @@ final class TextMorphTests: XCTestCase {
         func glyph(_ line: Int, x: CGFloat, y: CGFloat) -> TextMorphGlyph {
             TextMorphGlyph(location: 0, line: line, ink: .zero, frame: CGRect(x: x, y: y, width: 8, height: 10), cell: .zero, style: 0)
         }
-        XCTAssertEqual(TextMorph.clips(of: [glyph(1, x: 0, y: 20), glyph(0, x: 10, y: 0), glyph(0, x: 30, y: 0)], shift: CGPoint(x: 1, y: 0)),
-                       [CGRect(x: 9, y: -4, width: 32, height: 18), CGRect(x: -1, y: 16, width: 12, height: 18)])
+        let clips = TextMorph.clips(of: [glyph(1, x: 0, y: 20), glyph(0, x: 10, y: 0), glyph(0, x: 30, y: 0)], shift: CGPoint(x: 1, y: 0))
+        XCTAssertEqual(clips, [CGRect(x: 9, y: -4, width: 32, height: 18), CGRect(x: -1, y: 16, width: 12, height: 18)])
+        XCTAssertEqual(TextMorph.clipped(CGRect(x: 0, y: 0, width: 20, height: 10), to: clips), [CGRect(x: 9, y: 0, width: 11, height: 10)])
+        XCTAssertTrue(TextMorph.clipped(CGRect(x: 100, y: 0, width: 20, height: 10), to: clips).isEmpty)
     }
 
     func testColoursWithTheSameHashStillDiffer() throws {

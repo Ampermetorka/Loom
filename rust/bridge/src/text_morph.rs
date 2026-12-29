@@ -184,6 +184,15 @@ pub(crate) fn tracks(
     output: &mut [LoomTextMorphTrack],
 ) -> Option<LoomTextMorphTiming> {
     let [old, new] = split(units, change.old_units, change.new_units)?;
+    if change.mode > 2 || kept.len() % 2 != 0 {
+        return None;
+    }
+    if change.mode == 2 {
+        let bands = change.old_letters.checked_add(change.new_letters)?;
+        if !letters.is_empty() || bands.checked_add(kept.len() / 2)? > output.len() {
+            return None;
+        }
+    }
     let kind = if change.springs {
         CurveKind::Spring { mass: 1., stiffness: 1., damping: 1., spring_duration: change.duration }
     } else {
@@ -308,6 +317,10 @@ mod tests {
         assert!(tracks(&units, &all, &[], change(0, [7, 0, 3, 3]), &mut output).is_none());
         assert!(tracks(&units, &all, &[], change(0, [3, 3, 3, 4]), &mut output).is_none());
         assert!(tracks(&units, &all, &[], change(0, [3, 3, 3, 3]), &mut output[..3]).is_none());
+        assert!(tracks(&[], &[], &[], change(2, [0, 0, usize::MAX, 1]), &mut output).is_none());
+        assert!(tracks(&[], &[], &[0.], change(2, [0, 0, 0, 0]), &mut output).is_none());
+        assert!(tracks(&[], &[], &[], change(2, [0, 0, 4, 6]), &mut output).is_none());
+        assert!(tracks(&[], &[], &[], change(3, [0; 4]), &mut output).is_none());
         let window = LoomTextWindow::from(Window { old: 2..5, new: 0..1 });
         assert!(tracks(&units, &all, &[], LoomTextMorphChange { window, ..change(1, [3, 3, 3, 3]) }, &mut output).is_none());
         let size = LoomTextMorphSize { old_units: 3, new_units: 3, old_lines: 1, new_lines: 1, keeps_lines: true };

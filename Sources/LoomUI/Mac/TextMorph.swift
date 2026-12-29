@@ -100,6 +100,13 @@ final class TextMorph {
         }
     }
 
+    static func clipped(_ rect: CGRect, to clips: [CGRect]) -> [CGRect] {
+        clips.compactMap { clip in
+            let hit = rect.intersection(clip)
+            return !hit.isNull && hit.width > 0.1 && hit.height > 0.1 ? hit : nil
+        }
+    }
+
     private final class Build {
         let old: Side
         let new: Side
@@ -284,7 +291,7 @@ final class TextMorph {
                 var place: UInt32 = 0
                 for fill in fills {
                     let rect = fill.rect.offsetBy(dx: at.x + (leaving ? build.shift.x : 0), dy: at.y + (leaving ? build.shift.y : 0))
-                    for piece in clips.map({ $0.map(rect.intersection).filter { $0.width > 0.1 && $0.height > 0.1 } }) ?? [rect] {
+                    for piece in clips.map({ TextMorph.clipped(rect, to: $0) }) ?? [rect] {
                         let l = LetterLayer()
                         l.frame = piece
                         l.backgroundColor = fill.color
@@ -357,7 +364,11 @@ final class LoomMorphingText: LoomInlineEmoji {
         self.layer = layer
         shown = (side, layer.position)
         guard let old, old.side.box.string != side.box.string else {
-            if let morph, morph.size == side.bounds.size { rest(layer, morph) } else { end() }
+            if let morph, morphs, plain, isEmpty, covers.isEmpty, morph.target == side.box.serial, morph.size == side.bounds.size {
+                rest(layer, morph)
+            } else {
+                end()
+            }
             return
         }
         let drawn = morph?.drawn
@@ -404,6 +415,13 @@ final class LoomMorphingText: LoomInlineEmoji {
         end()
         shown = nil
         super.removeAll()
+    }
+}
+
+extension LoomView {
+    public func textMorph(_ element: Element) -> (moved: Int, removed: Int, inserted: Int, lines: Int, duration: Double)? {
+        guard let morph = rustPage?.textMorph(of: element), !morph.ended else { return nil }
+        return (morph.counts.moved, morph.counts.removed, morph.counts.inserted, morph.counts.lines, morph.total)
     }
 }
 
