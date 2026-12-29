@@ -606,8 +606,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         autoresizesSubviews = true
         adoptContextTextActions()
         _ = Self.installEffectsLibrary
-        if let layoutDirection { userInterfaceLayoutDirection = layoutDirection }
-        registerLayoutDirection()
+        if let layoutDirection { userInterfaceLayoutDirection = layoutDirection } else { registerLiveView() }
         attachPlugins(for: document)
         rebuildSlots()
         surface.report(to: self)
@@ -1558,6 +1557,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         super.viewDidMoveToWindow()
         syncThemeSources()
         if window != nil {
+            if explicitLayoutDirection != nil { registerLiveView() }
             updateIfPending()
         } else {
             anchoredPopover?.close(.noneDelayed(0))
