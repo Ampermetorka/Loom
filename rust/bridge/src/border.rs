@@ -9804,6 +9804,17 @@ control_calls! {
     fn loom_scroll_area(scroll:bool,pager:bool,limit:f64) -> bool = false, scroll && !pager && limit>0.;
     fn loom_scroll_elastic(value:f64,limit:f64) -> f64 = 0., value-loom_motion::clamped(value,limit);
     fn loom_scroll_settle(view:scroll::Viewport) -> i8 = -1, { let mut p=view.position(); if p.horizontal {-1} else { p.settle(p.value); i8::from(p.sticks_to_bottom) } };
+    fn loom_charts_align(left:usize,right:usize,show_left:bool,show_right:bool)
+        -> charts::AxisCounts = charts::AxisCounts::default(), charts::aligned(left, right, show_left, show_right);
+    fn loom_charts_number(kind:u8,value:f64,rate:f64,out:*mut u8,length:usize) -> usize = 0, {
+        let text = charts::number(kind, value, rate);
+        lend_mut(out, length, |dest| {
+            if let Some(bytes) = dest.and_then(|v| v.get_mut(..text.len())) {
+                bytes.copy_from_slice(text.as_bytes());
+            }
+        });
+        text.len()
+    };
     fn loom_span_place(bounds:scroll::PinBounds,offset:f64,scale:f64,viewport:f64,leaders:*const scroll::PinBounds,count:usize,path:*const f64,length:usize,relative:bool,spot:f64)
         -> scroll::PinPlacement = scroll::PinPlacement { leader: -1, ..Default::default() },
         lend(leaders, count, |values| lend(path, length, |steps| bounds.along(offset, scale, viewport, values.unwrap_or_default().iter().copied(), steps.unwrap_or_default(), relative, spot)));
