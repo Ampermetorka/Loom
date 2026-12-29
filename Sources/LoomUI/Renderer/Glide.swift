@@ -80,7 +80,6 @@ extension Screen {
     public func cancelScroll() {
         Self.touchedScroll = nil
         endScrollGesture(.cancelled)
-        releaseEdge()
         scrollRouter.reset()
         titleWheel = TitleWheel()
         endRustWheel(16)
@@ -89,6 +88,13 @@ extension Screen {
         painter.swipes.lift(cancelled: true)
         for id in Array(pageSwipes.keys) { settlePage(id, cancelled: true) }
         for child in nested.values { child.cancelScroll() }
+    }
+
+    func stretchEdge(_ p: CGPoint, by delta: Double, vertical: Bool) {
+        if glideOwner == nil, let target = wheelPath.screens.last ?? child(p) {
+            return target.stretchEdge(target.local(p), by: delta, vertical: vertical)
+        }
+        _ = stretchRustPage(p, by: delta, vertical: vertical)
     }
 
     func liftScroll(velocity: CGPoint = .zero) -> Bool {
@@ -269,7 +275,8 @@ extension Screen {
         scrollLive(CGFloat(step.offset), on: e, precise: true)
         if !wheel, !step.moves {
             endLiveScroll()
-            bounceEdge(e, at: p, by: delta, since: owner.time)
+            stretchEdge(p, by: delta, vertical: vertical)
+            endRustWheel(8)
         }
         hoverAfterScroll(p)
         return step.moves

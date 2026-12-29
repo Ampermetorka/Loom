@@ -981,23 +981,23 @@ extension Screen {
         return type.hostedText?(LoomHostText.spans(id: name, generation: 0, text: ""))
     }
 
-    func inputRustPage(_ handle: UInt64, _ size: CGSize, scale: Double, at p: CGPoint, events: [[Value]]) -> (consumed: Bool, moved: Bool) {
-        let known = hostedPage?.surface
-        let surface = RustHostedPage.Surface(size: size, scale: scale, flags: known?.flags ?? rustFlags, resources: known?.resources ?? 0, below: known?.below ?? 0, fields: known?.fields ?? [], indicator: known?.indicator, spoken: known?.spoken).values(rustPageNow)
-        let report = hostedPage?.session != nil && (document.uses(.vertical) || runtime.hasGeometryBindings || hostedPage?.usesSwipes == true)
+    func inputRustPage(at p: CGPoint, events: [[Value]]) -> (consumed: Bool, moved: Bool) {
+        guard let hostedPage, let handle = hostedPage.handle, let known = hostedPage.surface else { return (false, false) }
+        let surface = known.values(rustPageNow)
+        let report = document.uses(.vertical) || runtime.hasGeometryBindings || hostedPage.usesSwipes
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(scrollModifiers))] + (report ? [.bool(true)] : [])
         let packet = LoomRustPacket(.list([.list(surface), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
-        guard var data = try? loom_page_input(handle, packet, packet.count).bytes(), !report || hostedPage?.session?.acceptInput(&data, events: events) == true, data.count >= 9 else { return (false, false) }
-        if events.last?.first == .int(3) || events.last?.first == .int(25) { hostedPage?.wheelFrames = true }
-        hostedPage?.readMotion(turnedAt: clock.now)
-        if hostedPage?.needsHostTexts == true { _ = hostedPage?.giveHostTexts(rustHostText) }
+        guard var data = try? loom_page_input(handle, packet, packet.count).bytes(), !report || hostedPage.session?.acceptInput(&data, events: events) == true, data.count >= 9 else { return (false, false) }
+        if events.last?.first == .int(3) || events.last?.first == .int(25) { hostedPage.wheelFrames = true }
+        hostedPage.readMotion(turnedAt: clock.now)
+        if hostedPage.needsHostTexts { _ = hostedPage.giveHostTexts(rustHostText) }
         let looks = (0..<4).reduce(0) { $0 | Int(data[5 + $1]) << (8 * $1) }
         return (data[4] != 0, data.count > 9 + 5 * looks)
     }
 
     var rustFlags: Int { (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (reducesMotion ? 4 : 0) | (GlassSetting.reducesTransparency ? 32 : 0) | (GlassSetting.blurs ? 0 : 65536) | (painter.isFixture ? 256 : 0) | (GlassHost.capturing ? 262144 : 0) }
 
-    func wheelRustPage(_ handle: UInt64, _ size: CGSize, scale: Double, at p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: Int, momentum: Int, velocity: CGPoint = .zero) -> (consumed: Bool, moved: Bool) {
+    func wheelRustPage(at p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: Int, momentum: Int, velocity: CGPoint = .zero) -> (consumed: Bool, moved: Bool) {
         let line = precise ? 1 : Self.wheelLineHeight
         let wheel: [Value] = [.int(3), .double(Double(p.x)), .double(Double(p.y)), .double(dx / line), .double(dy / line), .int(phase), .int(momentum), .bool(precise), .int(Int(scrollModifiers)), .bool(painter.swipes.isInverted())]
         var events: [[Value]] = [[.int(9), .bool(Self.rollsWheel), .bool(parent != nil && hostingView == nil)]]
@@ -1008,7 +1008,7 @@ extension Screen {
         events += [[.int(24), .bool(Self.endsScrollAtRest)], [.int(23), .bool(hostBounces)]]
         if velocity != .zero { events.append([.int(22), .double(Double(velocity.x)), .double(Double(velocity.y))]) }
         events.append(wheel)
-        return inputRustPage(handle, size, scale: scale, at: p, events: events)
+        return inputRustPage(at: p, events: events)
     }
 }
 #endif
