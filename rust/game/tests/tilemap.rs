@@ -97,7 +97,7 @@ fn the_legend_wins_over_blank_cells_and_takes_whole_characters() {
         let mut start = 0;
         ends.chain([row.len()]).map(|end| &row[std::mem::replace(&mut start, end)..end]).collect()
     }
-    let legend = [("K", u32::MAX), (" ", 17), (".", 9), ("\r\n", 3), ("é", 5)];
+    let legend = [("K", u32::MAX), (" ", 17), (".", 9), ("\r\n", 3), ("é", 5)];
     assert_eq!(ascii(&["K.", " "], &legend, whole).unwrap().gids, [u32::MAX, 9, 17, 0]);
     assert_eq!(ascii(&["K\r\n", "e\u{301}."], &legend, characters).unwrap().gids, [u32::MAX, 3, 5, 9]);
     for rows in [["K.", " ?"], ["é.", " ?"]] {
@@ -649,4 +649,39 @@ fn random_maps_give_colliders_and_grids_in_bounds() {
         }
     }
     assert!(filled > 2_000, "{filled}");
+}
+
+#[test]
+fn random_512_map_merges_solid_tiles_and_builds_blocked_grid() {
+    let side = 512usize;
+    let mut state = 42u64;
+    let mut next = || {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    let gids: Vec<u32> = (0..side * side)
+        .map(|_| match next() % 100 {
+            0..45 => 1,
+            45..50 => 2,
+            50..52 => 3,
+            52..53 => 4,
+            _ => 0,
+        })
+        .collect();
+    let tiles = [
+        (0, tile(Collision::Solid)),
+        (1, tile(Collision::OneWay)),
+        (2, tile(Collision::SlopeRight)),
+        (3, named(Collision::None, "zone")),
+    ];
+    let map = tilemap(side as i64, side as i64, vec![tileset(1, 4, &tiles)], vec![layer(side as i64, side as i64, &gids)]);
+    let colliders = map.colliders();
+    let chunk = map.colliders_in(rect(256, 256, 16, 16), None);
+    let grid = map.blocked_grid();
+    assert_eq!(grid.len(), side * side);
+    assert!(colliders.solids.len() < colliders.tile_count);
+    assert!(chunk.solids.iter().all(|r| r.x >= 256 && r.y >= 256 && r.x + r.width <= 272 && r.y + r.height <= 272));
 }

@@ -191,3 +191,25 @@ fn legacy_property_types_convert_colour_channel_order() {
         ])
     );
 }
+
+#[test]
+fn rotated_rectangle_and_polygon_use_pixel_coordinates() {
+    let map = parse(
+        br#"{"width":1,"height":1,"tilewidth":32,"tileheight":16,
+         "tilesets":[{"firstgid":1,"tilecount":1,"tiles":[{"id":0,"objectgroup":{"objects":[
+           {"x":16,"y":4,"width":8,"height":4,"rotation":90},
+           {"x":8,"y":12,"rotation":-90,"polygon":[{"x":0,"y":0},{"x":8,"y":0},{"x":0,"y":4}]}
+         ]}}]}]}"#,
+    )
+    .unwrap();
+    let shapes = &map.tilesets[0].tiles[&0].shapes;
+    assert_eq!(shapes.len(), 2);
+    let rect = &shapes[0];
+    assert_eq!(rect.len(), 4);
+    assert_eq!(rect.iter().map(|p| p[0]).reduce(f32::min), Some(0.375));
+    assert_eq!(rect.iter().map(|p| p[1]).reduce(f32::max), Some(0.75));
+    let triangle = &shapes[1];
+    assert_eq!(triangle.len(), 3);
+    assert!(triangle.contains(&[0.25, 0.25]));
+    assert!(triangle.contains(&[0.375, 0.75]));
+}
