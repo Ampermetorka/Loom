@@ -58,9 +58,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private weak var runtime: LoomRuntime?
     private(set) var isMoving = false, clearsTokens = false, deadline = Double.infinity
     private(set) var listsMoved = false, scrollGeneration = 0, scrolls: [LoomRustScroll] = [], surface: Surface?
-    private var marked: [Value]?, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
+    private var marked: [Value]?, rowCounts: [ObjectIdentifier: Int] = [:]
     private(set) var raisedScrolls: [ObjectIdentifier] = []
-    private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
+    private(set) var pulled: [Element] = [], turnedList: LoomRustPlace?
     var holdsLists: Bool { (hasRow || !isAwake) && !scrolls.isEmpty }
     var isPulled: Bool { scrolls.contains { $0.isPulled } }
     var scrollOffset: CGPoint? { scrolls.first?.offset }
@@ -435,7 +435,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         var positions = places(runtime)
         defer { rowCounts = Dictionary(uniqueKeysWithValues: positions.map { (ObjectIdentifier($0.element), $0.place.count) }) }
         guard needsPlaces else { return }
-        (pulled, turnedList) = ([], nil)
+        pulled = []
         var adopted: Set<Int> = []
         for pass in 0 ..< 5 {
             var moved = false
@@ -451,7 +451,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
                     }
                     element.elasticOffsets = element.kind == .scroll ? place.pull != 0 : element.overscroll != 0
                     if element.elasticOffsets { pulled.append(element) }
-                    if let turned, turned.instance == place.instance { turnedList = (element, turned.at) }
                 }
                 guard pass > 0, element.kind == .scroll else { continue }
                 if place.pull != 0 {
@@ -841,15 +840,18 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         glideOwner = nil
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.readHostMotion(bytes) else { return false }
         pagerStepped = true
-        if let time, let list = zip(scrolls, motion.scrolls).first(where: { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }) { turned = (list.0.instance, time) }
+        let moved = time == nil ? nil : zip(scrolls, motion.scrolls).first { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }
         if hasRow, motion.flags & 32 == 0, let runtime { _ = session?.adoptFrames(runtime) }
-        hasRow = motion.flags & 32 != 0
+        (hasRow, clearsTokens) = (motion.flags & 32 != 0, motion.flags & 64 != 0)
         if runtime?.pageSession != nil, runtime?.document.meta["tabGroup"] != nil, var reply = observe([.string("tabState")]), let tab = reply.byte() {
             (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)
         }
-        clearsTokens = motion.flags & 64 != 0
         if scrolls.map(\.offset) != motion.scrolls.map(\.offset) { (scrollGeneration, hasTurned, listsMoved, slotsMoved, concealsAgain) = (scrollGeneration &+ 1, true, true, true, true) }
         (isMoving, isSwiping, needsHostTexts, deadline, scrolls) = (motion.flags & 1 != 0, motion.flags & 8 != 0, motion.needsHostTexts, motion.deadline, motion.scrolls)
+        if let time, let runtime {
+            turnedList = moved.flatMap { pair in places(runtime).first { $0.place.instance == pair.1.instance }?.place }
+            if let e = turnedList?.element { (runtime.delegate as? Screen)?.painter.scrolled = (e, time) }
+        }
         return true
     }
 }

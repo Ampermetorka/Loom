@@ -172,8 +172,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let next = takeFocusReveal() { hostedPage?.revealFocus(next) }
         guard runtime.pageSession?.adoptFrames(runtime) == true else { return nil }
         if let held = bar.held, !fieldIsVisible(held) { bar.letGo() }
+        if documentLiveScroll != nil { if liveScrollRests { endLiveScroll() } else { followLiveScroll() } }
         let closedSearch = syncSearches()
-        if painter.flights?.update(self) == true || closedSearch {
+        if painter.flights?.update(self) == true || closedSearch || runtime.hasPendingChanges {
             guard updateHostedPage(size, scale: scale, time: time) == nil, runtime.pageSession?.adoptFrames(runtime) == true else { return nil }
         }
         if document.uses(.steps) {
@@ -340,12 +341,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func turnRustPage(_ p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: Int = 0, momentum: Int = 0, velocity: CGPoint = .zero) -> Bool? {
         guard drawsRustPage, usesRustWheel, let page = rustPagePlace, hostedPage?.settle() != false else { return nil }
-        if momentum == 0, turnsSwiftPage(dx: dx, dy: dy) {
-            wakeHostedPage()
-            return nil
-        }
+        if momentum == 0, turnsSwiftPage(dx: dx, dy: dy) { wakeHostedPage(); return nil }
         let begins = phase == 0 && momentum == 0
         if begins, refusesWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) == true { return true }
+        if begins, documentLiveScroll != nil, liveScrollIsGesture != precise { endLiveScroll() }
         if momentum != 0, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
         let before = hostedPage?.scrolls, field = painter.field
         var paths: [ObjectIdentifier: [Value]] = [:]
@@ -357,7 +356,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #if LOOM_NO_SWIFT_ENGINE
         if answer.moved, hostedPage?.isPulled == true || document.uses(.steps) || hostingView?.onRenderedTextInvalidated != nil { _ = runtime.pageSession?.adoptFrames(runtime) }
         #endif
-        if answer.moved { rowsChanged?() }
+        if answer.moved {
+            rowsChanged?()
+            if let place = hostedPage?.turnedList, let list = place.element, list.kind == .scroll {
+                if followsLiveScroll { scrollLive(ScrollStep(to: place.offset.y, of: list), on: list, precise: precise, fromPage: true) }
+                else { userScrolled(); _ = list.adoptRustScroll(content: place.content, size: place.size, offset: place.offset) }
+            }
+        }
         if begins { glideOwner = .page }
         (rustWheelMoves, rustWheelPoint, rustRollPoint) = (true, begins && precise ? p : nil, precise ? nil : p)
         if hostedPage?.usesSwipes == true {
@@ -400,14 +405,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     @discardableResult
     func endRustWheel(_ phase: Int, velocity: CGPoint = .zero) -> Bool {
-        var springs = false
-        if let p = rustWheelPoint {
-            let lets = turnRustPage(p, dx: 0, dy: 0, precise: true, phase: phase, velocity: velocity) == true
-            springs = lets || hostedPage?.isPulled == true
-        }
-        (rustWheelPoint, rustTurnedAt) = (nil, -.infinity)
-        wheelPath.holdsRust = false
-        return springs
+        defer { (rustWheelPoint, rustTurnedAt, wheelPath.holdsRust) = (nil, -.infinity, false) }
+        guard let p = rustWheelPoint else { return false }
+        return turnRustPage(p, dx: 0, dy: 0, precise: true, phase: phase, velocity: velocity) == true || hostedPage?.isPulled == true
     }
 
     private func dropRustSwipe() {
@@ -2039,7 +2039,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if button == 0, rustHoldsRow, reorder?.drag.isLanding == false { cancelReorder() }
         if button == 0, !swiped { pressHostedPage() }
         #if LOOM_PORTABLE && !os(Android)
-        if runtime.hasGeometryBindings, rustWheelPoint != nil, glideOwner?.kind == .page, let list = hostedPage?.turnedList { glideOwner = GlideOwner(list.element, .scroll) }
+        if runtime.hasGeometryBindings, rustWheelPoint != nil, glideOwner?.kind == .page, let list = hostedPage?.turnedList?.element { glideOwner = GlideOwner(list, .scroll) }
         if button == 0, rustHoldsTab { return dismissTooltips() }
         if button == 0, keepingFocus != true, pressRustField(p, clicks: clicks, modifiers: modifiers) { return focus(nil) }
         #endif
