@@ -23,11 +23,7 @@ public final class LoomUserPrelude {
         var result: Table { lock.withLock { table } }
 
         func finish() {
-            let call: (() -> Void)? = lock.withLock {
-                defer { completion = nil }
-                return completion
-            }
-            if let call { DispatchQueue.main.async(execute: call) }
+            if let call = lock.withLock({ completion.take() }) { DispatchQueue.main.async(execute: call) }
         }
     }
 
@@ -294,18 +290,17 @@ public final class LoomUserPrelude {
             if entry != nil { refuse(id) }
             return nil
         }
-        guard let entry = entry ?? compileOpening(id, opening: opening) else {
-            return (bundled, .userPreludeFallback(url, unavailable ? Self.sourcesUnavailableReason : Self.waitingReason))
-        }
-        guard entry.servedKey == host.servedKey(id) else {
-            rewarm(id)
-            return (bundled, .userPreludeFallback(url, Self.changedReason))
-        }
-        if case let .failure(reason) = entry.compiled {
+        let selected = entry ?? compileOpening(id, opening: opening)
+        switch Self.status(selected, unavailable: unavailable, servedKey: host.servedKey(id)) {
+        case let .waiting(reason):
+            if selected != nil { rewarm(id) }
             return (bundled, .userPreludeFallback(url, reason))
+        case let .fallback(reason): return (bundled, .userPreludeFallback(url, reason))
+        case .inactive: return nil
+        case .applied: break
         }
-        if case .served = entry.compiled { return nil }
-        guard let memo = retained(id: id, entry: entry, host: host) else {
+        guard let selected, selected.compiled.hasDocument else { return nil }
+        guard let memo = retained(id: id, entry: selected, host: host) else {
             locked { _ = unreadable.insert(id) }
             rewarm(id)
             return (bundled, .userPreludeFallback(url, Self.missingReason))
@@ -334,9 +329,9 @@ public final class LoomUserPrelude {
 
     private func takeQueued(_ id: String, entering group: DispatchGroup? = nil) -> (() -> Void)? {
         locked {
-            guard let work = queued, work.generation == generation, let screen = queued?.screens.removeValue(forKey: id) else { return nil }
+            guard queued?.generation == generation, let compile = queued?.compile, let screen = queued?.screens.removeValue(forKey: id) else { return nil }
             group?.enter()
-            return { autoreleasepool { work.compile(screen) } }
+            return { autoreleasepool { compile(screen) } }
         }
     }
 
@@ -694,18 +689,22 @@ public final class LoomUserPrelude {
     private func process(_ screen: Screen, skin: LoomScreenResolver.Skin?, prelude: LoomPreludeText, preludeKey: String, generation: Int, host: Host, pass: WarmPass, into preparation: Preparation? = nil) -> Outcome {
         guard preparation != nil || isCurrent(generation) else { return .stale }
         let resolver = host.resolver
-        guard LoomScreenResolver.isValidScreenId(screen.id) else { return skip(screen.id, generation: generation, into: preparation) }
+        func skip() -> Outcome {
+            record(screen, key: "", nil, generation: generation, into: preparation)
+            return .skipped
+        }
+        guard LoomScreenResolver.isValidScreenId(screen.id) else { return skip() }
         var prelude = prelude
         var preludeKey = preludeKey
         if let skin {
             guard resolver.skinRefusal(id: screen.id, bundled: nil, skin: skin) == nil,
-                  let chosen = skin.preludeText(for: screen.id) else { return skip(screen.id, generation: generation, into: preparation) }
+                  let chosen = skin.preludeText(for: screen.id) else { return skip() }
             if chosen.protected, chosen.text !== prelude {
                 preludeKey = chosen.text.digest(after: "skin-protected\n" + preludeKey + "\n")
                 prelude = chosen.text
             }
         } else if resolver.isLocked(screen.id) {
-            return skip(screen.id, generation: generation, into: preparation)
+            return skip()
         }
         guard let data = screen.source() else {
             record(screen, key: "", .failure(Self.noSourceReason), generation: generation, into: preparation)
@@ -714,7 +713,7 @@ public final class LoomUserPrelude {
         let source = Result { try LoomFile.source(data, fileName: screen.id + ".loom") }
         if case let .success(text) = source {
             if skin != nil, text.contains("sensitive"), LoomSourceCatalog.isSensitive(text) {
-                return skip(screen.id, generation: generation, into: preparation)
+                return skip()
             }
             if let base = resolver.prelude, Self.unaffected(text, changes: changes(base: base, key: preludeKey, prelude: { pass.text(prelude) })) {
                 record(screen, key: "", .served, generation: generation, into: preparation)
@@ -756,8 +755,9 @@ public final class LoomUserPrelude {
             compiled = .failure("\(error)")
         }
         locked { compileCount += 1 }
-        let stored = store(compiled, key: key, id: screen.id, modules: recorder.recorded, host: host)
-        record(screen, key: key, stored, rebuilt: !recorder.recorded.isEmpty, generation: generation, prewarm: pass.open.contains(screen.id) ? host : nil, into: preparation)
+        let modules = recorder.recorded
+        let stored = store(compiled, key: key, id: screen.id, modules: modules, host: host)
+        record(screen, key: key, stored, rebuilt: !modules.isEmpty, generation: generation, prewarm: pass.open.contains(screen.id) ? host : nil, into: preparation)
         if case .failure = stored { return .failed }
         return .compiled
     }
@@ -769,29 +769,17 @@ public final class LoomUserPrelude {
         return made
     }
 
-    private func skip(_ id: String, generation: Int, into preparation: Preparation?) -> Outcome {
-        if let preparation {
-            preparation.record(id, nil)
-            return .skipped
-        }
-        let removed: Bool = locked {
-            guard self.generation == generation else { return false }
-            let hadEntry = entries[id] != nil
-            forget(id)
-            return hadEntry
-        }
-        if removed { deliver?([id]) }
-        return .skipped
-    }
-
-    private func record(_ screen: Screen, key: String, _ compiled: Compiled, rebuilt: Bool = false, generation: Int, prewarm host: Host? = nil, into preparation: Preparation? = nil) {
-        let entry = Entry(servedKey: screen.servedKey, key: key, compiled: compiled)
-        if let preparation {
-            preparation.record(screen.id, entry)
-            return
-        }
+    private func record(_ screen: Screen, key: String, _ compiled: Compiled?, rebuilt: Bool = false, generation: Int, prewarm host: Host? = nil, into preparation: Preparation? = nil) {
+        let entry = compiled.map { Entry(servedKey: screen.servedKey, key: key, compiled: $0) }
+        if let preparation { return preparation.record(screen.id, entry) }
         let (changed, repaired): (Bool, Bool) = locked {
-            guard self.generation == generation, components != nil else { return (false, false) }
+            guard self.generation == generation else { return (false, false) }
+            guard let entry else {
+                let removed = entries[screen.id] != nil
+                forget(screen.id)
+                return (removed, false)
+            }
+            guard components != nil else { return (false, false) }
             rewarming.remove(screen.id)
             let repaired = unreadable.remove(screen.id) != nil
             guard rebuilt || entries[screen.id] != entry else { return (false, repaired) }
@@ -801,7 +789,7 @@ public final class LoomUserPrelude {
             return (true, repaired)
         }
         guard changed || repaired else { return }
-        if let host, compiled.hasDocument {
+        if let host, let entry, entry.compiled.hasDocument {
             let readable = retained(id: screen.id, entry: entry, host: host, use: .prewarm(evicting: true)) != nil
             guard changed || readable else { return }
         }
@@ -922,7 +910,7 @@ public final class LoomUserPrelude {
     }
 
     private func restoreLaunchIndex() {
-        guard let host = locked({ self.host }), locked({ components == nil }), let user = activeComponents(host) else { return }
+        guard let host = locked({ components == nil ? self.host : nil }), let user = activeComponents(host) else { return }
         let own = resolved(host)
         for (folder, abi, stale) in [(own.cacheDirectory, own.abi, false), (host.bundled?.folder, host.bundled?.abi, false), (restoresStaleLaunchIndex ? own.cacheDirectory : nil, own.abi, true)] {
             let build = build(host, abi: abi)
