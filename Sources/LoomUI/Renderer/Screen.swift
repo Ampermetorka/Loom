@@ -173,8 +173,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard runtime.pageSession?.adoptFrames(runtime) == true else { return nil }
         if let held = bar.held, !fieldIsVisible(held) { bar.letGo() }
         if documentLiveScroll != nil { if liveScrollRests { endLiveScroll() } else { followLiveScroll() } }
+        let left = leaving != nil && takeWantedFocus()
         let closedSearch = syncSearches()
-        if painter.flights?.update(self) == true || closedSearch || runtime.hasPendingChanges {
+        if painter.flights?.update(self) == true || closedSearch || left || runtime.hasPendingChanges {
             guard updateHostedPage(size, scale: scale, time: time) == nil, runtime.pageSession?.adoptFrames(runtime) == true else { return nil }
         }
         if document.uses(.steps) {

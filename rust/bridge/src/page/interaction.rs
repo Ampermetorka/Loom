@@ -835,6 +835,13 @@ fn edit_spoken(live: &mut super::LivePage, identity: loom_runtime::identity::Ins
     if live.page.field_edit().is_none() { typed_reply(live, Typed::Unmark, surface, true)?; }
     if live.page.focused_identity() != Some(identity) { return None; }
     if let Some(text) = change {
+        let snapshot = live.page.snapshot().ok()?;
+        let at = snapshot.layout.mounted_instance(identity)?;
+        let line;
+        let text = if snapshot.session.instances().get(at as usize)?.kind == loom_runtime::layout::tree::Kind::SearchField as u8 {
+            line = loom_runtime::controls::text_drag::flattened(text);
+            line.as_ref()
+        } else { text };
         let end = live.page.field_edit()?.length();
         typed_reply(live, Typed::Replace { range: [0, end], text, marked: None }, surface, true)?;
     } else if let Some(range) = selection {

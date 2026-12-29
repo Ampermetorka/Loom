@@ -1203,7 +1203,10 @@ impl PageLayout {
         let spans = content_into(session.values(), kind, props, text)?;
         if (is_field(kind) || kind == Kind::TextField) && !self.drafts.is_empty() {
             let field = DraftField::of(session.values(), instance.identity, props);
-            if let Some(draft) = self.drafts.iter().find(|draft| draft.field == field) {
+            if let Some(draft) = self.drafts.iter().find(|draft| draft.field == field)
+                && (kind != Kind::SearchField || !props.iter().any(|p| p.key == BINDING && p.binding.is_some())
+                    || crate::controls::search::query(&draft.text) == text)
+            {
                 text.clone_from(&draft.text);
             }
         }

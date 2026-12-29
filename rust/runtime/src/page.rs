@@ -4061,6 +4061,7 @@ impl<'doc> Page<'doc> {
         let node = &self.session.instances()[instance as usize];
         let identity = node.identity;
         let props = node.properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
+        let search = node.kind == crate::layout::tree::Kind::SearchField as u8;
         let (multiline, secure, limit) = typing_lines(&self.session, props);
         let has_secret_name = access::has_secret_name(&self.session, instance)?;
         let binding = props.iter().find(|p| p.key == 37).and_then(|p| p.binding);
@@ -4118,7 +4119,7 @@ impl<'doc> Page<'doc> {
             let current = typing.editor.edit.text();
             (current != text).then_some(current)
         } else {
-            typing.synced.unsaved(rules, &typing.editor, false).map_err(|_| Error::InvalidReference)?
+            typing.synced.unsaved(rules, &typing.editor, search).map_err(|_| Error::InvalidReference)?
         };
         let saved = saved.map(str::to_owned);
         let edit = typing.editor.edit.clone();

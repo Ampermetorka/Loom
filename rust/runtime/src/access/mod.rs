@@ -539,7 +539,13 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                 }
                 if !self.truth(e, key::SECURE)? {
                     let instance = self.page.instance_of(e);
-                    view.value = Some(self.page.content(self.session, instance)?.0);
+                    view.value = Some(if self.kind(e) == Kind::SearchField && !is_secret(self.session, instance)?
+                        && let Some(active) = self.page.active_field(instance)
+                    {
+                        active.edit.text().to_owned()
+                    } else {
+                        self.page.content(self.session, instance)?.0
+                    });
                 }
             }
             Kind::Segments => {
