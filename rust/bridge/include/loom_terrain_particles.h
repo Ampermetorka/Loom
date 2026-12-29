@@ -34,6 +34,9 @@ typedef struct { uint32_t status; size_t edits, dirty; } LoomTerrainSculptResult
 
 typedef struct { LoomBridgeAnswer data; bool edited; } LoomTerrainEditedPage;
 
+float loom_terrain_height(LoomTerrainNoise noise, float x, float z);
+uint32_t loom_terrain_color(LoomTerrainGrid grid, const LoomTerrainStop *_Nonnull stops, size_t stop_count,
+                            const float *_Nonnull heights, size_t count, float height, float up);
 uint32_t loom_terrain_make_heights(LoomTerrainNoise noise, uint32_t width, uint32_t depth, float cell,
                                    float *_Nonnull output, size_t length);
 LoomTerrainSculptResult loom_terrain_sculpt(LoomTerrainGrid grid, LoomTerrainBrush brush,
@@ -114,6 +117,9 @@ typedef struct {
     float z;
     float w;
 } LoomRigQuaternion;
+
+LoomRigQuaternion loom_terrain_contact(LoomTerrainGrid grid, const float *_Nonnull heights, size_t count,
+                                       LoomRigVector origin, LoomRigVector direction, bool ray);
 
 typedef struct {
     LoomRigQuaternion columns[4];

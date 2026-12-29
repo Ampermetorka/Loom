@@ -3515,6 +3515,51 @@ struct LoomTerrainEditedPage {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_terrain_height(noise: LoomTerrainNoise, x: f32, z: f32) -> f32 {
+    guard(0., || scene::terrain::height(noise, x, z))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_terrain_contact(
+    grid: LoomTerrainGrid,
+    heights: *const f32,
+    count: usize,
+    origin: LoomRigVector,
+    direction: LoomRigVector,
+    ray: bool,
+) -> LoomRigQuaternion {
+    let miss = LoomRigQuaternion::from([0., 0., 0., f32::NAN]);
+    guard(miss, || {
+        lend(heights, count, |samples| {
+            samples
+                .and_then(|h| scene::terrain::contact(grid, h, origin, ray.then_some(direction)))
+                .unwrap_or(miss)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_terrain_color(
+    grid: LoomTerrainGrid,
+    stops: *const LoomTerrainStop,
+    stop_count: usize,
+    heights: *const f32,
+    count: usize,
+    height: f32,
+    up: f32,
+) -> u32 {
+    guard(0, || {
+        lend(stops, stop_count, |colors| {
+            lend(heights, count, |samples| {
+                colors.zip(samples)
+                    .and_then(|(s, h)| scene::terrain::color(grid, s, h, height, up))
+                    .unwrap_or_default()
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_terrain_make_heights(
     noise: LoomTerrainNoise,
     width: u32,
