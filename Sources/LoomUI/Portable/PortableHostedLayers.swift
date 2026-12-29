@@ -322,6 +322,7 @@ extension LoomView {
 }
 
 public extension LoomView {
+    var prioritizesScrollFrames: Bool { get { false } set {} }
     var pacesHostedStartsWhileScrolling: Bool {
         get { hostedPace.isOn }
         set {
