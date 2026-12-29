@@ -1325,6 +1325,43 @@ Physics(gravity: [0, 10], hz: 240, bounds: false, continuous: true) {
 }
 
 #[test]
+fn a_scene_that_waits_for_a_place_starts_when_another_one_goes_away() {
+    let bytes = compile(
+        r#"
+state first = true
+VStack {
+    if first { Physics { Rect().frame(width: 20, height: 20).body(.dynamic).id("old") }.frame(width: 90, height: 90) }
+    else { Physics { Rect().frame(width: 20, height: 20).body(.dynamic).id("next") }.frame(width: 90, height: 90) }
+    Physics { Rect().frame(width: 20, height: 20).body(.static).id("floor") }.frame(width: 90, height: 90)
+}
+"#,
+    );
+    let mut s = surface(400., 600.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let limits = loom_runtime::display::physics_plans::Budget { containers: 2, ..budget() };
+    page.set_physics_budget(Some(limits), input(1));
+    page.step(&[], &[], s, &mut Host).unwrap();
+    let worlds = |page: &mut Page<'_>| page.snapshot().unwrap().display.drawing().unwrap().physics_stats().unwrap().0;
+    assert_eq!(worlds(&mut page), 2);
+    let swap = [Event::Set(loom_runtime::model::SlotId(0), Input::Bool(false))];
+    let moves = page.step(&swap, &[], s, &mut Host).unwrap().moves_on;
+    for _ in 0..30 {
+        s.now += 1. / 60.;
+        page.step(&[], &[], s, &mut Host).unwrap();
+    }
+    assert_eq!(worlds(&mut page), 2);
+    let found = page
+        .snapshot()
+        .unwrap()
+        .session
+        .scene_call("p2d.body", &[Input::Text("next")], false, |_, body| {
+            matches!(body, loom_runtime::model::Value::Record(_))
+        })
+        .unwrap();
+    assert!(found && moves);
+}
+
+#[test]
 fn plugin_sprites_are_limited_to_embedded_art_and_maps_are_disabled() {
     let bytes = compile(r##"
 import p2d

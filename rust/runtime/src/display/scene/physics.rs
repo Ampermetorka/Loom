@@ -259,6 +259,7 @@ pub(crate) struct Simulations {
     worlds: Map<InstanceId, Box<Simulation>>,
     order: Vec<InstanceId>,
     pub(super) changed: bool,
+    waiting: bool,
     updates: u64,
     last_read: Map<u32, (u64, f64)>,
     first: Option<InstanceId>,
@@ -448,13 +449,12 @@ impl Simulations {
         trust: Trust,
         time: f64,
     ) {
-        if !time.is_finite() || self.worlds.len() >= 16 && !self.worlds.contains_key(&id) {
+        if !time.is_finite() { return; }
+        if !self.has_place() && !self.worlds.contains_key(&id) {
+            self.waiting = true;
             return;
         }
-        if let Some(surface) = &self.surface {
-            if self.worlds.len() >= surface.limits.containers && !self.worlds.contains_key(&id) { return; }
-            surface.limits.apply(&mut config);
-        }
+        if let Some(surface) = &self.surface { surface.limits.apply(&mut config); }
         let size = [frame.width, frame.height];
         self.updates = self.updates.wrapping_add(1);
         self.first.get_or_insert(id);
@@ -642,7 +642,15 @@ impl Simulations {
             true
         });
         self.order.retain(|id| self.worlds.contains_key(id));
+        if std::mem::take(&mut self.waiting) && self.has_place() {
+            self.changed = true;
+            moving = true;
+        }
         moving
+    }
+
+    fn has_place(&self) -> bool {
+        self.worlds.len() < self.surface.as_ref().map_or(16, |surface| surface.limits.containers.min(16))
     }
 }
 
