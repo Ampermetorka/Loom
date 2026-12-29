@@ -399,6 +399,7 @@ impl<'doc> Page<'doc> {
             OpenConfig::default(),
             host,
         )
+        .map(|page| *page)
     }
 
     pub fn open_scene_only_with_environment(
@@ -424,6 +425,7 @@ impl<'doc> Page<'doc> {
             },
             host,
         )
+        .map(|page| *page)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -471,6 +473,7 @@ impl<'doc> Page<'doc> {
             bytes, trust, initial, streamed, bindings, environment, surface, host_insets, host_rows, wallpaper,
             false, false, false, LoopPause::FollowWindow, host,
         )
+        .map(|page| *page)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -490,7 +493,7 @@ impl<'doc> Page<'doc> {
         host_animates: bool,
         loop_pause: LoopPause,
         host: &mut (impl TextHost + AccessHost),
-    ) -> std::result::Result<Self, OpenError> {
+    ) -> std::result::Result<Box<Self>, OpenError> {
         Self::open_owned_configured(
             bytes,
             trust,
@@ -526,7 +529,7 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         config: OpenConfig,
         host: &mut (impl TextHost + AccessHost),
-    ) -> std::result::Result<Self, OpenError> {
+    ) -> std::result::Result<Box<Self>, OpenError> {
         use crate::document::{cached, shared};
         catch_unwind(AssertUnwindSafe(|| {
             let session = if trust == Trust::App {
@@ -552,7 +555,7 @@ impl<'doc> Page<'doc> {
                     environment,
                 )?
             };
-            Self::open_configured(Box::new(session), surface, config, host).map_err(OpenError::Runtime)
+            Self::open_configured(session, surface, config, host).map_err(OpenError::Runtime)
         }))
         .unwrap_or(Err(OpenError::Runtime(Error::PageFault)))
     }
@@ -562,16 +565,28 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<Self> {
-        Self::open_configured(Box::new(session), surface, OpenConfig::default(), host)
+        Self::open_configured(Box::new(session), surface, OpenConfig::default(), host).map(|page| *page)
     }
 
-    #[inline(never)]
     fn open_configured(
         session: Box<Session<'doc>>,
         surface: Surface,
         config: OpenConfig,
         host: &mut (impl TextHost + AccessHost),
-    ) -> Result<Self> {
+    ) -> Result<Box<Self>> {
+        let deferred = config.deferred;
+        let mut page = Self::unpresented(session, surface, config)?;
+        if deferred {
+            if page.session.trust() != Trust::App { page.session.suspend_sources(); }
+            return Ok(page);
+        }
+        catch_unwind(AssertUnwindSafe(|| page.present(surface, host, false)))
+            .unwrap_or(Err(Error::PageFault))?;
+        Ok(page)
+    }
+
+    #[inline(never)]
+    fn unpresented(session: Box<Session<'doc>>, surface: Surface, config: OpenConfig) -> Result<Box<Self>> {
         surface.validate()?;
         if config.host_insets.is_some_and(|all| all.iter().any(|n| !(0.0..=1e7).contains(n))) {
             return Err(Error::InvalidReference);
@@ -600,7 +615,7 @@ impl<'doc> Page<'doc> {
         if let Some((backdrop, phase)) = config.wallpaper {
             layout.set_wallpaper(backdrop, phase);
         }
-        let mut page = Self {
+        Ok(Box::new(Self {
             media: reads_media.then(MediaTime::default),
             interaction: None,
             pager_turns: Vec::new(),
@@ -630,14 +645,7 @@ impl<'doc> Page<'doc> {
             looks_ahead: false,
             loop_pause: config.loop_pause,
             cancelled_row_move: None,
-        };
-        if config.deferred {
-            if page.session.trust() != Trust::App { page.session.suspend_sources(); }
-            return Ok(page);
-        }
-        catch_unwind(AssertUnwindSafe(|| page.present(surface, host, false)))
-            .unwrap_or(Err(Error::PageFault))?;
-        Ok(page)
+        }))
     }
 
     pub fn with_session<T>(

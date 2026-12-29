@@ -7364,7 +7364,7 @@ fn a_search_field_slides_its_icon_and_prompt_when_the_focus_comes_or_goes() {
         })
         .unwrap();
         let icon = text.icons(&view.display.layers[0]).unwrap().last().unwrap().frame.x;
-        ([icon, prompt], view.display.drawing().and_then(|scene| scene.wake))
+        ([icon, prompt], view.display.drawing().and_then(|scene| scene.next_wake()))
     }
     let source = r##"
 state query = ""

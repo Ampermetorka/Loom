@@ -124,6 +124,33 @@ fn answer(id: u64, work: impl FnOnce(&mut Option<Box<LivePage>>, &mut Reason) ->
 }
 
 impl LivePage {
+    #[inline(never)]
+    fn boxed(page: Box<Page<'static>>, surface: Surface, metrics: Measurements, library: std::sync::Arc<library::Library>) -> Box<Self> {
+        Box::new(Self {
+            art: queries::Art::default(),
+            presented: None,
+            shown_rects: Vec::new(),
+            audio: audio::Audio::default(),
+            selection: None,
+            drag_revision: None,
+            editing: (None, 0),
+            pressed_search: None,
+            scrolls: ScrollPlaces::default(),
+            moves: Default::default(),
+            swipe_calls: Vec::new(),
+            key_calls: Vec::new(),
+            activation: None,
+            media: Default::default(),
+            element_scratch: Vec::new(),
+            control_resources: Vec::new(),
+            metrics,
+            library,
+            page: *page,
+            surface,
+            shown: (f64::NAN, 0.),
+        })
+    }
+
     fn stamp(&self, id: u64, revision: u64) -> frame::Writer {
         let mut out = Vec::with_capacity(36);
         for field in [id, revision, self.presented.unwrap_or_default()] { out.extend(field.to_le_bytes()); }
@@ -1385,27 +1412,7 @@ fn configured(
                 let requests = host.requests.take();
                 let missing = host.missing;
                 (
-                    Box::new(LivePage {
-                        art: queries::Art::default(),
-                        presented: None,
-                        shown_rects: Vec::new(),
-                        audio: audio::Audio::default(),
-                        selection: None,
-                        drag_revision: None, editing: (None, 0), pressed_search: None,
-                        scrolls: ScrollPlaces::default(),
-                        moves: Default::default(),
-                        media: Default::default(),
-                        element_scratch: Vec::new(),
-                        control_resources: Vec::new(),
-                        swipe_calls: Vec::new(),
-                        key_calls: Vec::new(),
-                        activation: None,
-                        page,
-                        surface,
-                        shown: (f64::NAN, 0.),
-                        metrics: host,
-                        library: library.clone(),
-                    }),
+                    LivePage::boxed(Box::new(page), surface, host, library.clone()),
                     missing,
                     requests,
                 )
@@ -1587,27 +1594,7 @@ pub(crate) fn open_hosted(
                     out.profile(probe)?;
                     metrics.hosted.as_mut()?.opening_profile = out.0;
                 }
-                Some(page.map(|page| Box::new(LivePage {
-                    art: queries::Art::default(),
-                    presented: None,
-                    shown_rects: Vec::new(),
-                    audio: audio::Audio::default(),
-                    selection: None,
-                    drag_revision: None, editing: (None, 0), pressed_search: None,
-                    scrolls: ScrollPlaces::default(),
-                    moves: Default::default(),
-                    swipe_calls: Vec::new(),
-                    key_calls: Vec::new(),
-                    activation: None,
-                    media: Default::default(),
-                    element_scratch: Vec::new(),
-                    control_resources: Vec::new(),
-                    page,
-                    surface,
-                    shown: (f64::NAN, 0.),
-                    metrics,
-                    library,
-                })))
+                Some(page.map(|page| LivePage::boxed(page, surface, metrics, library)))
             });
             match opened {
                 None => {
