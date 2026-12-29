@@ -67,8 +67,9 @@ if __name__ == "__main__":
             for flags in [[], ["--json"]]:
                 a, b = [run(binary, args + flags) for binary in (opts.swift, opts.rust)]
                 total += 1
-                equal += a == b
-                if a != b or a[0]:
+                matched = a[0] == b[0] == 0 and a == b
+                equal += matched
+                if not matched:
                     print(args[0], str(a)[:500], str(b)[:500])
     print(f"{equal}/{total} equal mock transcripts")
     raise SystemExit(equal != total)
