@@ -94,16 +94,8 @@ impl Painter<'_> {
         else {
             return false;
         };
-        let Some((size, _)) = self.frame.display.surface() else {
-            return false;
-        };
-        let viewport = Frame {
-            width: size.width,
-            height: size.height,
-            ..Default::default()
-        };
+        let Some((viewport, scale)) = self.lens_target() else { return false };
         let place = if zoom == 1. { canvas.t } else { canvas.t.then(scaled(1. / zoom)) };
-        let scale = stage(|s| f64::from(s.scale));
         thumb_program(place.bounds(frame), lift, viewport, scale, zoom)
             .is_some_and(|bytes| glass::loom_glass(bytes.as_slice().into()))
     }
@@ -114,15 +106,11 @@ impl Painter<'_> {
             (is_open && self.has_glass(batch)).then(|| canvas.t.magnitude())
         };
         let zoom = self.lens_zoom(batch, canvas).or_else(stretched)?;
-        let (size, _) = self.frame.display.surface()?;
+        let (viewport, scale) = self.lens_target()?;
         Some(Surface {
-            viewport: Frame {
-                width: size.width,
-                height: size.height,
-                ..Default::default()
-            },
+            viewport,
             place: if zoom == 1. { canvas.t } else { canvas.t.then(scaled(1. / zoom)) },
-            scale: stage(|s| f64::from(s.scale)),
+            scale,
             zoom,
         })
     }
