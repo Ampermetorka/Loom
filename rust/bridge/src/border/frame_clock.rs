@@ -5,9 +5,9 @@ mod roll;
 mod swipe;
 mod text_path;
 
-use super::{Number, guard, lend_written};
+use super::{Number, guard, lend, lend_written};
 use loom_animation_clock::{
-    self as clock, Curve, FramePacer, Kind, Preset, RatePreference, Timing,
+    self as clock, Curve, FramePacer, Kind, Preset, RatePreference, ResidualMotion, Timing,
 };
 use loom_motion::{
     Rect,
@@ -109,7 +109,52 @@ control_calls! {
         clock::desired_timer_rate(fast, screen, limit, paced.then_some(rate));
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct ResidualShift {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    starts: bool,
+    moves: bool,
+    changes_height: bool,
+    changes_width: bool,
+}
+
+impl ResidualShift {
+    fn of(motion: ResidualMotion, starts: bool) -> Self {
+        Self {
+            x: motion.x,
+            y: motion.y,
+            width: motion.width,
+            height: motion.height,
+            starts,
+            moves: motion.moves(),
+            changes_height: motion.changes_height(),
+            changes_width: motion.changes_width(),
+        }
+    }
+
+    fn folded(self, side: u8, first: f64, second: f64, left: f64) -> Self {
+        let mut motion = ResidualMotion { x: self.x, y: self.y, width: self.width, height: self.height };
+        match side {
+            0 => motion.fold_offset((first, second), left),
+            1 => motion.fold_height(first, left),
+            2 => motion.fold_width(first, left),
+            _ => {}
+        }
+        Self::of(motion, self.starts)
+    }
+}
+
 control_calls! {
+    fn loom_residual_motion(fx:f64, fy:f64, tx:f64, ty:f64, ow:f64, oh:f64, nw:f64, nh:f64) -> ResidualShift = ResidualShift::default(),
+        ResidualMotion::new((fx, fy), (tx, ty), (ow, oh), (nw, nh)).map(|motion| ResidualShift::of(motion, true)).unwrap_or_default();
+    fn loom_residual_fold(motion:ResidualShift, side:u8, first:f64, second:f64, left:f64) -> ResidualShift = motion,
+        motion.folded(side, first, second, left);
+    fn loom_residual_elapsed(begin:f64, now:f64) -> f64 = 0., ResidualMotion::elapsed(begin, now);
+    fn loom_residual_disturbs(path:*const u8, length:usize) -> bool = false, lend(path, length, ResidualMotion::disturbs);
     fn loom_clock_spring(response:f64, bounce:f64, delay:f64) -> SpringResponse = SpringResponse::default(), {
         let timing = Timing::spring(response, bounce, delay);
         let Kind::Spring { stiffness, damping, .. } = timing.kind else { return SpringResponse::default() };

@@ -63,6 +63,11 @@ double loom_clock_snap(double a, double b, double c, double d, double progress);
 double loom_clock_remaining(double omega, double damping, double velocity, double time);
 double loom_clock_residual(double mass, double stiffness, double damping, double velocity, double time);
 double loom_clock_spring_progress(double mass, double stiffness, double damping, double span, double duration, double time);
+typedef struct { double x, y, width, height; bool starts, moves, changesHeight, changesWidth; } LoomResidualShift;
+LoomResidualShift loom_residual_motion(double fx, double fy, double tx, double ty, double ow, double oh, double nw, double nh);
+LoomResidualShift loom_residual_fold(LoomResidualShift motion, uint8_t side, double first, double second, double left);
+double loom_residual_elapsed(double begin, double now);
+bool loom_residual_disturbs(const uint8_t *path, size_t length);
 double loom_clock_phase(uint8_t curve, double elapsed, double duration, bool repeats);
 double loom_clock_preset(uint8_t preset, double duration, double time);
 

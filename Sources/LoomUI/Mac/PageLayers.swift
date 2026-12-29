@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 import LoomCoreAnimation
@@ -284,7 +285,7 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
 
     static let residualPrefix = "loom.residual."
     func addResidual(_ l: CALayer, from: CGPoint, to: CGPoint, oldSize: CGSize, newSize: CGSize, curve: LoomCurve) {
-        guard var motion = LoomResidualMotion(from: from, to: to, oldSize: oldSize, newSize: newSize) else { return }
+        guard case var motion = loom_residual_motion(Double(from.x), Double(from.y), Double(to.x), Double(to.y), Double(oldSize.width), Double(oldSize.height), Double(newSize.width), Double(newSize.height)), motion.starts else { return }
         let flagged = (l as? LoomLayer)?.mayMove ?? true
         (l as? LoomLayer)?.mayMove = true
         if flagged, let keys = l.animationKeys(), keys.count >= LoomMotionLayer.residualFoldLimit {
@@ -292,19 +293,19 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
             var foreign = false
             for k in keys {
                 guard let a = l.animation(forKey: k) as? CABasicAnimation else { continue }
-                if k.hasPrefix(LoomPageLayers.residualPrefix) { residuals.append((k, a)) } else if LoomResidualMotion.disturbs(a.keyPath) { foreign = true }
+                if k.hasPrefix(LoomPageLayers.residualPrefix) { residuals.append((k, a)) } else if loom_residual_disturbs(a.keyPath, a.keyPath?.utf8.count ?? 0) { foreign = true }
             }
             if !foreign && residuals.count >= LoomMotionLayer.residualFoldLimit {
                 let now = l.convertTime(CACurrentMediaTime(), from: nil)
                 for (k, a) in residuals {
-                    let left = CGFloat(1 - LoomResidualCurve.progress(a, elapsed: LoomResidualMotion.elapsed(since: a.beginTime, now: now)))
+                    let left = Double(1 - LoomResidualCurve.progress(a, elapsed: loom_residual_elapsed(a.beginTime, now)))
                     switch a.keyPath {
                     case "position":
-                        if let p = (a.fromValue as? NSValue)?.pointValue { motion.fold(offset: p, left: left) }
+                        if let p = (a.fromValue as? NSValue)?.pointValue { motion = loom_residual_fold(motion, 0, Double(p.x), Double(p.y), left) }
                     case "bounds.size.height":
-                        motion.fold(height: CGFloat((a.fromValue as? NSNumber)?.doubleValue ?? 0), left: left)
+                        motion = loom_residual_fold(motion, 1, (a.fromValue as? NSNumber)?.doubleValue ?? 0, 0, left)
                     case "bounds.size.width":
-                        motion.fold(width: CGFloat((a.fromValue as? NSNumber)?.doubleValue ?? 0), left: left)
+                        motion = loom_residual_fold(motion, 2, (a.fromValue as? NSNumber)?.doubleValue ?? 0, 0, left)
                     default:
                         break
                     }
@@ -315,17 +316,17 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
         if motion.moves {
             slideSerial &+= 1
             let anim = curve.delay == 0
-                ? LoomSharedMove.additivePosition.animation(from: NSValue(point: motion.offset), curve: curve)
-                : curve.animation(keyPath: "position", from: NSValue(point: motion.offset), to: NSValue(point: .zero), additive: true)
+                ? LoomSharedMove.additivePosition.animation(from: NSValue(point: CGPoint(x: motion.x, y: motion.y)), curve: curve)
+                : curve.animation(keyPath: "position", from: NSValue(point: CGPoint(x: motion.x, y: motion.y)), to: NSValue(point: .zero), additive: true)
             l.add(anim, forKey: LoomPageLayers.residualPrefix + String(slideSerial))
         }
         if motion.changesHeight {
             slideSerial &+= 1
-            l.add(curve.animation(keyPath: "bounds.size.height", from: NSNumber(value: Double(motion.growth.height)), to: NSNumber(value: 0), additive: true), forKey: LoomPageLayers.residualPrefix + String(slideSerial))
+            l.add(curve.animation(keyPath: "bounds.size.height", from: NSNumber(value: motion.height), to: NSNumber(value: 0), additive: true), forKey: LoomPageLayers.residualPrefix + String(slideSerial))
         }
         if motion.changesWidth {
             slideSerial &+= 1
-            l.add(curve.animation(keyPath: "bounds.size.width", from: NSNumber(value: Double(motion.growth.width)), to: NSNumber(value: 0), additive: true), forKey: LoomPageLayers.residualPrefix + String(slideSerial))
+            l.add(curve.animation(keyPath: "bounds.size.width", from: NSNumber(value: motion.width), to: NSNumber(value: 0), additive: true), forKey: LoomPageLayers.residualPrefix + String(slideSerial))
         }
     }
 

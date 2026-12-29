@@ -1,6 +1,6 @@
 use loom_animation_clock::{
     Change, Completion, Easing, FrameClockRegistry, FramePacer, Frames, Keyframe, Kind, LayerId, LayerState, Output, Preset, Property, Reason,
-    Segment, StrokeKeyframes, Timeline, Timing, bezier, residual_spring,
+    ResidualMotion, Segment, StrokeKeyframes, Timeline, Timing, bezier, residual_spring,
 };
 use std::sync::Arc;
 
@@ -734,4 +734,60 @@ fn local_overshoot_is_constrained_only_for_opacity() {
     timeline.advance(0.5, &mut out);
     assert_eq!(x(&timeline, layer), Some(1.625));
     assert_eq!(timeline.presentation(layer, Property::Opacity), Some(1.0));
+}
+
+const RESIDUAL_SIZE: (f64, f64) = (100.0, 40.0);
+
+fn residual(from: (f64, f64), to: (f64, f64), old: Option<(f64, f64)>) -> Option<ResidualMotion> {
+    ResidualMotion::new(from, to, old.unwrap_or(RESIDUAL_SIZE), RESIDUAL_SIZE)
+}
+
+#[test]
+fn only_a_change_starts_a_move() {
+    assert_eq!(residual((0.0, 0.0), (0.0, 0.0), None), None);
+    assert_eq!(residual((0.001, -0.001), (0.0, 0.0), None), None);
+    let slide = residual((3.0, 10.0), (3.0, 30.0), None).unwrap();
+    assert_eq!((slide.x, slide.y), (0.0, -20.0));
+    assert_eq!([slide.moves(), slide.changes_height(), slide.changes_width()], [true, false, false]);
+    let grown = residual((0.0, 0.0), (0.0, 0.0), Some((90.0, 40.0005))).unwrap();
+    assert_eq!([grown.moves(), grown.changes_height(), grown.changes_width()], [false, false, true]);
+    assert_eq!(grown.width, -10.0);
+}
+
+#[test]
+fn a_new_move_takes_over_the_rest_of_the_earlier_ones_without_a_jump() {
+    let first = (0.0, 100.0);
+    let second = (8.0, 160.0);
+    let third = (8.0, 90.0);
+    let running = [((-4.0, 60.0), 0.25), ((first.0 - second.0, first.1 - second.1), 0.75)];
+    let shown = running.iter().fold(second, |at: (f64, f64), (offset, left)| (at.0 + offset.0 * left, at.1 + offset.1 * left));
+    let mut motion = residual(second, third, None).unwrap();
+    for (offset, left) in running {
+        motion.fold_offset(offset, left);
+    }
+    assert!((third.0 + motion.x - shown.0).abs() <= 1e-12);
+    assert!((third.1 + motion.y - shown.1).abs() <= 1e-12);
+}
+
+#[test]
+fn a_running_resize_adds_to_its_own_side() {
+    let mut motion = residual((0.0, 0.0), (0.0, 0.0), Some((100.0, 60.0))).unwrap();
+    motion.fold_height(-30.0, 0.5);
+    motion.fold_width(8.0, 0.25);
+    assert_eq!((motion.width, motion.height), (2.0, 5.0));
+    motion.fold_height(-5.0, 1.0);
+    assert_eq!([motion.moves(), motion.changes_height(), motion.changes_width()], [false, false, true]);
+}
+
+#[test]
+fn a_move_that_has_not_started_has_no_elapsed_time() {
+    assert_eq!(ResidualMotion::elapsed(0.0, 12.0), 0.0);
+    assert_eq!(ResidualMotion::elapsed(10.0, 12.0), 2.0);
+}
+
+#[test]
+fn only_moves_of_place_or_size_disturb_the_fold() {
+    let paths: [Option<&[u8]>; 6] =
+        [Some(b"position"), Some(b"position.y"), Some(b"bounds.size.height"), Some(b"opacity"), Some(b"transform"), None];
+    assert_eq!(paths.map(ResidualMotion::disturbs), [true, true, true, false, false, false]);
 }
