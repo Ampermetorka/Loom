@@ -4751,7 +4751,6 @@ impl<'doc> Page<'doc> {
         self.layout.builds_rows_later = true;
         let environment_changed = std::mem::take(&mut self.pending_environment) || environment_changed;
         let theme_changed = surface.dark != self.surface.dark;
-        let grid_changed = self.revision != 0 && surface.grid != self.surface.grid;
         if self.revision == 0 {
             self.layout.theme = self.session.theme(surface.dark);
         } else if theme_changed || environment_changed {
@@ -4776,9 +4775,6 @@ impl<'doc> Page<'doc> {
                 let root = self.layout.root();
                 self.layout.layout.tree.invalidate_subtree(root);
             }
-        }
-        if grid_changed {
-            self.layout.land_all_motions();
         }
         let moment = Moment {
             now: surface.now,
