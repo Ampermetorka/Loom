@@ -9590,7 +9590,7 @@ mod text_checking {
 
 mod search_field {
     use super::{ControlRect, guard, lend_optional};
-    use loom_render::search_icon::{PAINT, SearchIcon};
+    use loom_render::search_icon::SearchIcon;
     use loom_runtime::controls::{
         Point,
         search::{self, Binding, CaretMove, Layout, Replacement, Search},
@@ -9728,6 +9728,7 @@ mod search_field {
 
     #[test]
     fn the_icon_outlines_are_read_step_by_step_until_the_end_mark() {
+        use loom_render::search_icon::PAINT;
         let point = |x, y, verb| Step { x, y, verb, ..Step::default() };
         assert_eq!(loom_search_outline(false, 0), point(13., 8.5, 0));
         assert_eq!((loom_search_outline(false, 9).verb, loom_search_outline(false, 12).verb), (PAINT, PAINT));
