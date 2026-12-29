@@ -36,6 +36,25 @@ final class PluginTests: Loom2DTestCase {
         XCTAssertTrue(p.bodies.isEmpty)
     }
 
+    func testPageAppliesAnImpulseOnceWithAFixedTickHandler() throws {
+        let v = try view("""
+        import p2d
+        state ticks = 0
+        on fixedTick(dt) { ticks += 1 }
+        on launch() { p2d.push("ball", 100, 0) }
+        on inspect() { let ball = p2d.body("ball") }
+        Physics(gravity: [0, 0]) {
+            Rect().frame(width: 20, height: 20).body(.dynamic, drag: true).id("ball")
+        }.frame(width: 200, height: 200)
+        """)
+        let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
+        XCTAssertTrue(p.usesPageScene)
+        XCTAssertTrue(v.handle("launch"))
+        v.updateNow()
+        guard case let .record(body) = p.query("p2d.body", [.string("ball")]) else { return XCTFail("missing ball") }
+        XCTAssertEqual(try XCTUnwrap(body["vx"]?.asDouble), 100, accuracy: 0.01)
+    }
+
     func testConfettiBurstLandsFadesAndReleasesItsLayer() throws {
         for forceLayers in [false, true] {
             Loom2D.forceLayerParticles = forceLayers
