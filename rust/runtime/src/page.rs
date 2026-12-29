@@ -3982,6 +3982,9 @@ impl<'doc> Page<'doc> {
         let update = FieldUpdate { identity, edit: &edit, key_window: !surface.inactive };
         self.present_with_field(surface, host, false, Some(update), Some(captured))?;
         self.leave_unseen_focus(host)?;
+        if submit {
+            self.follow_field_text(rules)?;
+        }
         outcome.handled = takes_press.unwrap_or(true);
         Ok(outcome)
     }
