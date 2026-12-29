@@ -895,7 +895,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         super.init(frame: frame)
         LoomAccessibilityDisplay.adopt(initialRuntime)
         adoptHostOptions(document.meta)
-        registerLayoutDirection()
+        registerLiveView()
         refreshTooltipDocument()
         renderer.hostView = self
         renderer.onMediaPlaybackEvent = { [weak self] element, event in self?.mediaPlaybackEvent(element, event) }
