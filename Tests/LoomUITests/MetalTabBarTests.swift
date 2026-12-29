@@ -69,7 +69,7 @@ final class MetalTabBarTests: LoomUITestCase {
     }
 
     private func glassBytes(_ view: LoomView) throws -> (width: Int, height: Int, data: [UInt8]) {
-        let layer = try XCTUnwrap(element(view, id: "glass")?.renderObject as? LoomLayer)
+        let layer = try XCTUnwrap(view.glassLayer(id: "glass"))
         return try bytes(XCTUnwrap(layer.surface?.metalGlass?.group).output.contents)
     }
 
@@ -124,7 +124,7 @@ final class MetalTabBarTests: LoomUITestCase {
         spin()
         view.renderer.drawMetalGlass(still: false)
         spin()
-        let layer = try XCTUnwrap(element(view, id: "glass")?.renderObject as? LoomLayer)
+        let layer = try XCTUnwrap(view.glassLayer(id: "glass"))
         let output = try XCTUnwrap(layer.surface?.metalGlass?.group).output, picture = try bytes(output.contents)
         func alpha(_ x: CGFloat, _ y: CGFloat) -> UInt8 {
             let p = output.convert(CGPoint(x: x, y: y), from: layer), scale = output.contentsScale
@@ -186,7 +186,7 @@ final class MetalTabBarTests: LoomUITestCase {
             let view = try view("ZStack {}.frame(width: 200, height: 48).glass(radius: 24\(options)).id(\"glass\")")
             show(view)
             view.updateNow()
-            return try XCTUnwrap((element(view, id: "glass")?.renderObject as? LoomLayer)?.surface?.metalGlass).look.tint
+            return try XCTUnwrap(view.glassLayer(id: "glass")?.surface?.metalGlass).look.tint
         }
         XCTAssertEqual(try tint(""), [1, 0, 0, 0.3])
         XCTAssertEqual(try tint(", tintAlpha: 0.15"), [1, 0, 0, 0.15])
