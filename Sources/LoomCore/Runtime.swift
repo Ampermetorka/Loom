@@ -3425,18 +3425,18 @@ public final class LoomRuntime {
     }
 
     public func itemCount(_ e: Element) -> Int {
-        guard e.kind == .forEach else { return 0 }
-        return itemCount(of: structuralValue(e, nodes[Int(e.node)], .items))
+        e.kind == .forEach ? itemCount(of: structuralValue(e, nodes[Int(e.node)], .items)) : 0
     }
 
     @discardableResult
     public func moveRow(_ e: Element, from: Int, to: Int) -> Bool {
         guard !isPreparingLazyRowResource, e.kind == .forEach, from != to else { return false }
-        let node = nodes[Int(e.node)]
-        let count = itemCount(of: structuralValue(e, node, .items))
+        let node = nodes[Int(e.node)], count = itemCount(of: structuralValue(e, node, .items))
         guard from >= 0, to >= 0, from < count, to < count else { return false }
-        if let id = e.lazyState.pageInstance, let page = pageSession,
-           page.handle?.observe([.string("moveDisplayRow"), .int(Int(truncatingIfNeeded: id)), .int(from), .int(to)]) == nil { return false }
+        if let id = e.lazyState.pageInstance, let page = pageSession {
+            guard page.handle?.observe([.string("moveDisplayRow"), .int(Int(truncatingIfNeeded: id)), .int(from), .int(to)]) != nil else { return false }
+            page.dirty = true
+        }
         var order = e.displayOrder ?? Array(0..<count)
         order.insert(order.remove(at: from), at: to)
         e.displayOrder = order.elementsEqual(0..<count) ? nil : order
