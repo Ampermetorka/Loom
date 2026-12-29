@@ -142,7 +142,7 @@ public final class LoomTestPage: LoomRule {
         guard let session = pageSession, seconds.isFinite, seconds >= 0 else { return false }
         if session.windowClock == nil { session.schedule(.infinity) }
         let now = session.clock + seconds
-        session.windowClock = ({ now }, { now })
+        session.windowClock = ({ now }, { now }, { now })
         guard session.deliver([.int(2), .int(0)]) != nil else { return false }
         if let size, !session.render([.double(size.width), .double(size.height), .double(now), .int(1), .double(scale), .int(0), .null, .int(0)], []) { return false }
         flush()
@@ -1212,8 +1212,9 @@ public final class LoomRustSession {
     package func setStructuralAnimation(_ seconds: Double) { _ = handle?.observe([.string("structuralAnimation"), .double(seconds)]) }
     private var cancelWake: (() -> Void)?, due = Double.infinity
     package private(set) var clock = 0.0
+    private var elapsed: Double { runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?.elapsed() ?? ProcessInfo.processInfo.systemUptime }
     package var onAnimation: ((Double) -> Void)?
-    package var windowClock: (now: () -> Double, media: () -> Double)?
+    package var windowClock: (now: () -> Double, media: () -> Double, elapsed: () -> Double)?
     private var timers: LoomActionTimers?
     var actionError: String? {
         switch failure as? LoomPageFailure {
@@ -1267,12 +1268,12 @@ public final class LoomRustSession {
         self.init(document: document, environment: environment, initialState: initialState, lazy: lazy, libraries: libraries, trust: trust, maximumElements: maximumElements, profiler: profiler, spanTextLayout: spanTextLayout, imageSizes: imageSizes, text: text, drawsPins: drawsPins, mode: .hosted)
     }
 
-    package init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil, text: TextMeasurer? = nil, drawsPins: Bool = false, mode: Opening) {
+    package init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil, text: TextMeasurer? = nil, drawsPins: Bool = false, windowClock: (now: () -> Double, media: () -> Double, elapsed: () -> Double)? = nil, mode: Opening) {
         id = Self.lock.withLock { Self.next += 1; return Self.next }
         self.text = text
         let prepared = LoomDocumentCache.prepared(document)
         self.maximumElements = min(max(1, maximumElements), LoomRuntimeLimits.elements)
-        self.profiler = profiler
+        (self.profiler, self.windowClock) = (profiler, windowClock)
         self.document = document
         self.libraries = libraries
         storedTrust = trust
@@ -1528,7 +1529,7 @@ public final class LoomRustSession {
         if event.first == .int(0), event.count >= 3, case let .list(rows) = event[2], runtime?.trust == .app, Thread.isMainThread { owner?.prepareTail(spans: rows) }
         if event.first == .int(7) { owner?.captureMoves(event) }
         beforeRowChange?()
-        clock = max(clock, runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?.now() ?? ProcessInfo.processInfo.systemUptime)
+        clock = max(clock, event.first != .int(2) && elapsed == due ? due.nextDown : elapsed)
         if timers == nil, windowClock == nil, owner == nil, timerClock != nil || runtime != nil && LoomActionTimers.scheduleFactory != nil {
             timers = LoomActionTimers(clock: timerClock)
         }
@@ -1625,7 +1626,7 @@ public final class LoomRustSession {
             if let runtime { runtime.delegate?.loomRuntimeWillScheduleActions(runtime) }
         } else {
             cancelWake = item.cancel
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - ProcessInfo.processInfo.systemUptime), execute: item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - elapsed), execute: item)
         }
     }
 

@@ -106,6 +106,7 @@ final class DocumentTests: XCTestCase {
         state ticks = 0
         state status = "idle"
         on ready(label) { status = status + label }
+        on search() { debounce("search", 0.5) { status = status + " search" } }
         on start() {
             haptic.tap("levelChange")
             after(0.2) { status = status + " timer" }
@@ -114,10 +115,7 @@ final class DocumentTests: XCTestCase {
         Text(status)
         """)
         try write("timed.mock.json", """
-        {"libraries":{"haptic.tap":{"replies":[
-          {"handler":"ready","args":[" late"],"delayMs":480},
-          {"handler":"ready","args":[" first"],"delayMs":200}
-        ]}}}
+        {"libraries":{"haptic.tap":{"replies":[{"handler":"ready","args":[" late"],"delayMs":480}, {"handler":"ready","args":[" first"],"delayMs":200}]}}}
         """)
         try write("timed.test.loom", """
         test "timers" {
@@ -131,8 +129,9 @@ final class DocumentTests: XCTestCase {
             advance(800)
             expect(ticks == 10 && status == "idle first timer late")
         }
+        test "a second search waits again" { handle("search"); advance(400); handle("search"); advance(499); expect(status == "idle"); advance(1); expect(status == "idle search") }
         """)
-        XCTAssertEqual(try runFixtures(), "1 passed, 0 failed")
+        XCTAssertEqual(try runFixtures(), "2 passed, 0 failed")
     }
 
     func testMockFormatsSetupAndSelection() throws {

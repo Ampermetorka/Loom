@@ -18,13 +18,13 @@ public final class Clock {
     private static let longestFrame = 0.1
     public var uptime: () -> Double = { Shot.uptime }
     public private(set) var advanced = 0.0
-    private var advancedAt: Double?, origin: Double?
+    private var advancedAt: Double?, origin: Double?, startedAt = 0.0
     @_spi(PixelProof) public func useRecordedTime() { (origin, uptime) = (0, { 0 }) }
     var usesRecordedTime: Bool { origin == 0 }
-    var mediaOffset: Double { origin ?? started }
+    var mediaOffset: Double { origin ?? max(1, uptime() - advanced) }
     var media: Double { mediaOffset + now }
     public var now: Double { advanced + (advancedAt.map { uptime() - $0 } ?? 0) }
-    private var started: Double { max(1, uptime() - advanced) }
+    var elapsed: Double { now - startedAt }
     private var entries: [Entry] = []
     private var order = 0
     let frames = LoomFrameClockRegistry()
@@ -61,9 +61,9 @@ public final class Clock {
         let time = max(advanced, time)
         if resumingFrames { frames.pause(for: time - advanced) }
         if let root, root !== self { join(at: time) }
-        advanced = time
-        advancedAt = uptime()
-        if let root, root !== self { origin = root.mediaOffset } else if origin == nil { origin = started }
+        if advancedAt == nil { startedAt = time - advanced }
+        (advanced, advancedAt) = (time, uptime())
+        origin = (root ?? self).mediaOffset
         let due = entries.filter { $0.due <= advanced }.sorted { ($0.due, $0.order) < ($1.due, $1.order) }
         entries.removeAll { $0.due <= advanced }
         frames.deliver(at: advanced, ordered: true)
