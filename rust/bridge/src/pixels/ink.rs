@@ -157,6 +157,34 @@ pub fn picture(bounds: ControlRect, mut size: Size, mode: &[u8], scale: f64) -> 
     }
 }
 
+
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+pub struct PathStep {
+    pub kind: u64,
+    pub point: [f64; 2],
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+}
+
+pub fn selection(rects: &[ControlRect], radius: f64, output: &mut [PathStep]) -> usize {
+    use loom_render::selection_shape::{Step, path};
+    let lines: Vec<_> = rects.iter().copied().map(Into::into).collect();
+    let mut count = 0;
+    path(&lines, radius, |step| {
+        if let Some(to) = output.get_mut(count) {
+            *to = match step {
+                Step::Move(point) => PathStep { point, ..PathStep::default() },
+                Step::Line(point) => PathStep { kind: 1, point, ..PathStep::default() },
+                Step::Curve(a, b, point) => PathStep { kind: 2, point, a, b },
+                Step::Close => PathStep { kind: 3, ..PathStep::default() },
+            };
+        }
+        count += 1;
+    });
+    count
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

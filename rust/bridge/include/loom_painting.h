@@ -28,6 +28,8 @@ typedef struct { double a, b, c, d, tx, ty; uint8_t kind; } LoomInkTransform;
 typedef struct { double value; bool present; } LoomInkNumber;
 typedef struct { double radius, opacity, x, y; bool theme, follows, valid; } LoomInkShadowInfo;
 typedef struct { LoomControlRect pixels, area; double away, x, y, blur; bool valid; } LoomInkRaster;
+typedef struct { uint64_t kind; double x, y, ax, ay, bx, by; } LoomInkPathStep;
+size_t loom_ink_selection(const LoomControlRect *_Nonnull rects, size_t count, double radius, LoomInkPathStep *_Nonnull output, size_t capacity);
 LoomInkTransform loom_ink_turn(LoomControlRect frame, double ax, double ay, double degrees, double scale, double sx, double sy, bool mirrored);
 LoomInkShadowInfo loom_ink_shadow(double plain, bool clipped, bool themed, bool path, bool content, LoomInkNumber radius, LoomInkNumber opacity, LoomInkNumber x, LoomInkNumber y);
 LoomControlRect loom_ink_extent(LoomInkShadowInfo shadow, LoomControlRect frame);

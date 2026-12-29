@@ -1,4 +1,5 @@
 #if LOOM_PORTABLE
+import CLoomBridge
 import Foundation
 import LoomCore
 import LoomGeometry
@@ -34,7 +35,23 @@ public struct LoomShapePath: Equatable {
 public extension LoomSelectionShape {
     static func path(_ rects: [CGRect], radius: CGFloat) -> LoomShapePath {
         var path = LoomShapePath()
-        for group in groups(rects) { append(outline(group), outerRadius: radius, innerRadius: radius, to: &path) }
+        guard (1...1_048_576).contains(rects.count) else { return path }
+        let lines = rects.map(LoomControlRect.init)
+        var steps = Array(repeating: LoomInkPathStep(), count: min(lines.count * 10, 4096))
+        let count = loom_ink_selection(lines, lines.count, radius, &steps, steps.count)
+        if count > steps.count {
+            steps = Array(repeating: LoomInkPathStep(), count: count)
+            guard loom_ink_selection(lines, lines.count, radius, &steps, count) == count else { return path }
+        }
+        path.elements = steps.prefix(count).map { step in
+            let point = CGPoint(x: step.x, y: step.y)
+            switch step.kind {
+            case 0: return .move(point)
+            case 1: return .line(point)
+            case 2: return .curve(CGPoint(x: step.ax, y: step.ay), CGPoint(x: step.bx, y: step.by), point)
+            default: return .close
+            }
+        }
         return path
     }
 
@@ -62,32 +79,6 @@ public extension LoomSelectionShape {
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         guard LoomPixelEffect.block.draw(&pixels, width: width, height: height, rowBytes: width * 4, params) else { return nil }
         return LoomBitmap.image(pixels, width: width, height: height, bytesPerRow: width * 4, space: space).map { (frame.origin, $0) }
-    }
-
-    private static func append(_ points: [CGPoint], outerRadius: CGFloat, innerRadius: CGFloat, to path: inout LoomShapePath) {
-        let reach: CGFloat = 0.5522847498
-        var pen = CGPoint.zero
-        func toward(_ point: CGPoint, from corner: CGPoint, by distance: CGFloat) -> CGPoint {
-            let length = hypot(point.x - corner.x, point.y - corner.y)
-            guard length > 0 else { return corner }
-            return CGPoint(x: corner.x + (point.x - corner.x) / length * distance, y: corner.y + (point.y - corner.y) / length * distance)
-        }
-        for segment in LoomSelectionShapeModel.segments(points, outerRadius: outerRadius, innerRadius: innerRadius) {
-            switch segment {
-            case let .move(point):
-                path.elements.append(.move(point))
-                pen = point
-            case let .line(point):
-                path.elements.append(.line(point))
-                pen = point
-            case let .arc(corner, next, radius):
-                let start = toward(pen, from: corner, by: radius), end = toward(next, from: corner, by: radius)
-                if start != pen { path.elements.append(.line(start)) }
-                path.elements.append(.curve(toward(corner, from: start, by: radius * reach), toward(corner, from: end, by: radius * reach), end))
-                pen = end
-            case .close: path.elements.append(.close)
-            }
-        }
     }
 }
 #endif
