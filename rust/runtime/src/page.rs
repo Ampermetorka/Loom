@@ -651,6 +651,20 @@ impl<'doc> Page<'doc> {
         self.layout.set_native_loops(true);
     }
 
+    pub fn scene_pointer(&mut self, identity: u64, phase: u32, point: [f64; 2]) -> Option<(&'static str, String, [f64; 4])> {
+        if !matches!(phase, 0..=3 | 8) || !point.iter().all(|v| v.is_finite()) { return None; }
+        let mode = if phase == 0 && !self.session.has_handler("tap3d") { 9 } else { phase };
+        let (id, [x, y, z]) = self.session.pointer_in_scene(identity, point, mode)?;
+        let event = match phase {
+            2 => "tap3d",
+            3 => "hover3d",
+            _ => "",
+        };
+        self.layout.redraw();
+        self.host_changed = true;
+        Some((event, id, [x, y, z, 0.]))
+    }
+
     pub fn physics_pointer(&mut self, phase: u32, point: [f64; 2]) -> Option<(&'static str, String, [f64; 4])> {
         let mut flags = phase;
         if self.session.has_handler("tap") { flags |= 8; }
@@ -4261,7 +4275,7 @@ impl<'doc> Page<'doc> {
         self.session.keep_animation(self.host_animation.take());
         let scene_frame = surface.now > self.surface.now && self.session.scene_moving();
         if surface.now > self.surface.now {
-            self.session.advance_scene(surface.now)?;
+            self.session.advance_scene_with_physics(self.display.drawing(), surface.now)?;
             self.session.advance_physics(self.display.drawing(), surface.now)?;
         }
         self.pager_turns.clear();

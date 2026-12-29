@@ -156,6 +156,7 @@ pub struct ControlPage {
     projected: Vec<(usize, Frame, Option<u32>)>,
     nodes: Vec<HitNode>,
     poses: Vec<ProjectivePose>,
+    content_poses: Vec<super::hit::Affine>,
     revision: u64,
     targets: Vec<Target>,
     cursors: Vec<String>,
@@ -994,6 +995,7 @@ impl ControlPage {
         self.by_element.resize(page.layout.tree.nodes.len(), NIL);
         self.nodes.clear();
         self.poses.clear();
+        self.content_poses.clear();
         self.paths.clear();
         self.own_poses.clear();
         self.focus.clear();
@@ -1149,6 +1151,15 @@ impl ControlPage {
             }
             let mut pose = page.pose(e);
             let effects = (!node.transparent).then(|| page.effects.get(&e)).flatten();
+            if effects.is_some_and(|fx| fx.has_camera())
+                && let Some([x, y, zoom]) = physics.and_then(|scene| scene.body_camera(item.identity))
+                && zoom > 0.
+            {
+                node.content_pose = Some(self.content_poses.len() as u32);
+                self.content_poses.push(super::hit::Affine {
+                    a: 1. / zoom, b: 0., c: 0., d: 1. / zoom, tx: -x / zoom, ty: -y / zoom,
+                });
+            }
             if effects.is_some_and(|fx| fx.has_body()) && let Some(scene) = physics {
                 if let Some([x, y, cos, sin]) = scene.body_pose(item.identity) {
                     pose.offset = [x, y];
@@ -1691,7 +1702,7 @@ impl ControlPage {
                 offsets: &[],
                 grid_starts: &[],
                 row_edges: &[],
-                content_poses: &[],
+                content_poses: &self.content_poses,
             },
             targets: &mut self.targets,
             sliders: &mut self.sliders,
@@ -1733,7 +1744,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
-            content_poses: &[],
+            content_poses: &self.content_poses,
         };
         let mut walk = super::hit::HitWalk::default();
         walk.foreground_hit(&tree, root, point, |i| tree.nodes[i as usize].above_natives)
@@ -1797,7 +1808,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
-            content_poses: &[],
+            content_poses: &self.content_poses,
         };
         let targets = &self.targets;
         let cursors = &self.cursors;
@@ -2190,7 +2201,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
-            content_poses: &[],
+            content_poses: &self.content_poses,
         };
         let targets = &self.targets;
         let hit = walk.first(&tree, 0, point, |hit| {
@@ -2434,7 +2445,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
-            content_poses: &[],
+            content_poses: &self.content_poses,
         };
         let targets = &self.targets;
         let hit = walk.first(&tree, 0, point, |hit| {
@@ -2619,7 +2630,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
-            content_poses: &[],
+            content_poses: &self.content_poses,
         };
         let targets = &self.targets;
         let hit = walk.first(&tree, 0, point, |hit| {
@@ -2783,7 +2794,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
-            content_poses: &[],
+            content_poses: &self.content_poses,
         };
         let targets = &self.targets;
         let hit = walk.first(&tree, 0, point, |hit| {

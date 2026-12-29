@@ -342,6 +342,48 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
+        [Input::Text("chartTransition"), index] => {
+            let s = page.snapshot().ok()?;
+            let instance = s.session.instances().iter().enumerate().filter(|(_, i)| i.kind == Kind::Chart as u8).nth(integer(index)?)?.0;
+            let element = s.layout.element(instance)?;
+            let (loading, reduced, reveal) = s.layout.chart_placeholder(element);
+            w.byte(reduced.into())?;
+            if loading {
+                w.byte(0)?;
+                w.string("loading")?;
+                w.count(0)?;
+                w.byte(0)?;
+            } else {
+                let command = s.display.drawing()?.commands.iter().find(|c| c.instance as usize == instance && matches!(c.step, loom_runtime::display::Step::Control { kind: Kind::Chart, .. }))?;
+                let loom_runtime::display::Step::Control { frame, .. } = command.step else { return None };
+                let source = command.chart(s.session, s.layout).ok()??;
+                let describe = |w: &mut Writer, source: &loom_runtime::display::ChartSource<'_>| {
+                    let shown = if source.shows_pie() { loom_charts::ChartKind::Pie } else { source.kind };
+                    w.string(&format!("{shown:?}"))?;
+                    let chart = source.stroke_chart(frame, live.surface.grid.backing, live.surface.dark).ok()??;
+                    w.count(chart.sectors.len() * 6)?;
+                    for sector in &chart.sectors {
+                        let s = sector.slice;
+                        w.floats(&[s.series as f64, s.sum, s.fraction, s.start_angle, s.end_angle, s.percent as f64])?;
+                    }
+                    Some(())
+                };
+                w.byte(source.zoomed_to_pie().into())?;
+                describe(&mut w, &source)?;
+                if let Some(progress) = reveal {
+                    w.byte(1)?;
+                    w.string("loading")?;
+                    w.count(0)?;
+                    w.floats(&[progress])?;
+                } else if let Some((old, progress)) = source.previous(s.layout, element) {
+                    w.byte(1)?;
+                    describe(&mut w, &old)?;
+                    w.floats(&[progress])?;
+                } else {
+                    w.byte(0)?;
+                }
+            }
+        }
         [Input::Text("chart"), index] => {
             let s = page.snapshot().ok()?;
             let c = s.display.drawing()?.commands.iter().filter(|c| matches!(c.step, loom_runtime::display::Step::Control { kind: Kind::Chart, .. })).nth(integer(index)?)?;
@@ -410,6 +452,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
+        [Input::Text("sceneMotion")] => w.byte(page.snapshot().ok()?.session.scene_moving().into())?,
         [Input::Text("sceneUsage"), Input::Bool(redraw)] => {
             let snapshot = page.snapshot().ok()?;
             let scene = snapshot.display.drawing()?;
@@ -1197,6 +1240,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.byte(page.snapshot().ok()?.display.drawing()?.broken_body(id).into())?;
         }
+        [Input::Text("bodyCamera"), way] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            w.floats(&page.snapshot().ok()?.display.drawing()?.body_camera(id)?)?;
+        }
         [Input::Text("bodyPose"), way] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.floats(&page.snapshot().ok()?.display.drawing()?.body_pose(id)?)?;
@@ -1220,6 +1267,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.u64(updates)?;
             w.byte(held.into())?;
             w.byte(active.into())?;
+        }
+        [Input::Text("physicsPointer"), phase, x, y, way] => {
+            let scene = row_ways::rows(page, &[way])?.pop()??;
+            let (event, id, fields) = page.scene_pointer(scene.0, integer(phase)?, [number(x)?, number(y)?])?;
+            super::write_physics_event(&mut w, event, &id, fields)?;
         }
         [Input::Text("physicsPointer"), phase, x, y] => {
             let (event, id, fields) = page.physics_pointer(integer(phase)?, [number(x)?, number(y)?])?;

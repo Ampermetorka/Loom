@@ -971,6 +971,10 @@ impl Measurements {
 }
 
 impl TextHost for Measurements {
+    fn opening_scene(&mut self, session: &Session<'_>, instance: usize, frame: loom_runtime::model::Frame) -> Option<std::sync::Arc<dyn loom_runtime::host::SceneHost>> {
+        loom_render::scene_pictures::opening_scene(session, instance, frame)
+    }
+
     fn projected_leaf(&mut self, session: &Session<'_>, instance: u32, frame: loom_runtime::model::Frame, width: Option<f64>, placed: bool) -> Option<Size> {
         let host = self.hosted.as_mut()?;
         let item = session.instances().get(instance as usize)?;
@@ -2245,8 +2249,8 @@ pub fn with_painted_page<T>(
 
 fn write_physics_event(out: &mut frame::Writer, name: &str, label: &str, fields: [f64; 4]) -> Option<()> {
     out.string(name)?;
-    let named = matches!(name, "drag" | "drop");
-    let n = match name { "tap" | "drag" => 2, "drop" => 4, _ => 0 };
+    let named = matches!(name, "drag" | "drop" | "tap3d" | "hover3d");
+    let n = match name { "tap" | "drag" => 2, "tap3d" | "hover3d" => 3, "drop" => 4, _ => 0 };
     out.count(n + usize::from(named))?;
     if named {
         out.byte(5)?;

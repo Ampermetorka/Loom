@@ -250,6 +250,10 @@ pub struct TextPrep {
 }
 
 pub trait TextHost {
+    fn opening_scene(&mut self, _session: &Session<'_>, _instance: usize, _frame: Frame) -> Option<std::sync::Arc<dyn crate::host::SceneHost>> {
+        None
+    }
+
     fn projected_leaf(&mut self, _session: &Session<'_>, _instance: u32, _frame: Frame, _width: Option<f64>, _placed: bool) -> Option<Size> {
         None
     }

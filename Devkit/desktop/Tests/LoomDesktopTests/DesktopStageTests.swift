@@ -3553,13 +3553,13 @@ final class DesktopStageTests: LayerWindowTestCase {
 
     func testParticlesGoOnInAHostAndOverHostedViews() throws {
         for look in ["", ".aboveNatives()"] {
-            let (view, _, part) = try presented(inside: "Rect().frame(width: 10, height: 10)\(look).particles(style: \"spoiler\")"), painter = try XCTUnwrap(view.surface as? Screen).painter
+            let (view, _, part) = try presented(inside: "Rect().frame(width: 10, height: 10)\(look).particles(style: \"spoiler\")"), screen = try XCTUnwrap(view.surface as? Screen)
             func goesOn(_ place: String) throws {
                 draw()
-                let overlay = try XCTUnwrap(painter.particleOverlays.values.first, look + place)
+                let overlay = try XCTUnwrap(screen.hostedPage?.particleLayer, look + place)
                 for _ in 0..<3 {
                     draw(after: 0.1)
-                    XCTAssertTrue(painter.particleOverlays.values.first === overlay, look + place)
+                    XCTAssertEqual(screen.hostedPage?.particleLayer, overlay, look + place)
                 }
             }
             try goesOn("document")

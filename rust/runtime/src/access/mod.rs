@@ -565,7 +565,12 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                             _ => None,
                         };
                         let options = self.value(e, key::CHART_OPTIONS)?;
-                        charts::plot(values, options, &self.string(e, key::CHART_TYPE)?, count)?
+                        let kind = if self.page.charts.pie_zoom(e).is_some() {
+                            "pie".to_owned()
+                        } else {
+                            self.string(e, key::CHART_TYPE)?
+                        };
+                        charts::plot(values, options, &kind, count)?
                     }
                 };
                 if unnamed {

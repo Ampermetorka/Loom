@@ -3622,7 +3622,7 @@ impl Traversal<'_> {
             let glass_group = effects.and_then(|fx| fx.glass_group());
             let turns_cube = effects.is_some_and(|fx| fx.cube().is_some());
             let has_physics = physics_cfg.is_some();
-            let camera = effects.and_then(|fx| fx.camera()).cloned();
+            let camera = effects.and_then(|fx| fx.camera()).and_then(|camera| camera.transform(self, e, content, grid));
             let scrolls = matches!(kind, Kind::Scroll | Kind::HScroll);
             let offset = if scrolls { self.layout.tree.offset(e) } else { Default::default() };
             let outer = self.scrolled();
@@ -3642,6 +3642,9 @@ impl Traversal<'_> {
                     if let Ok(mut sims) = pen.into.simulations.lock() {
                         sims.heard = self.physics_heard;
                         sims.begin(id, content, cfg.focused(self.physics_focused), self.physics_trust, stage.time);
+                        if let Some(t) = camera {
+                            sims.set_camera(id, [t.tx + (t.a - 1.) * content.x, t.ty + (t.d - 1.) * content.y, t.a]);
+                        }
                         sims.follow_scroll(id, &self.layout.tree, self.layout.tree.n(e).parent);
                         sims.name_container(id, self.layout.tree.n(e).name);
                     }
@@ -3688,8 +3691,7 @@ impl Traversal<'_> {
             let mut filmed = None;
             let turned;
             let filmed_rare;
-            if let Some(camera) = camera.as_ref()
-                && let Some(t) = camera.transform(self, e, content, grid)
+            if let Some(t) = camera
                 && let Some(inverse) = t.inverse()
             {
                 let Shift { t: outer, is_uneven } = *shift.unwrap_or(&Shift::NONE);
@@ -5098,6 +5100,18 @@ impl PageLayout {
                 if running { pen.again(FRAME); }
                 let arts = pie.draw(sectors, frame, paint, &self.theme, pen);
                 pen.into.pies.of(view).set_arts(arts);
+                return;
+            }
+            if kind == Kind::Chart
+                && let Some((legend, progress)) = self.step_scales.leaving_placeholder(e)
+            {
+                let level = pen.level();
+                pen.open(Effect::Opacity(1. - progress));
+                super::chart_loading::draw(frame, legend, &self.chart_widths, self.theme.dark, self.movers.loops(), pen);
+                pen.close(level);
+                pen.open(Effect::Opacity(progress));
+                pen.put(Step::Control { kind, frame });
+                pen.close(level);
                 return;
             }
             if kind == Kind::Chart

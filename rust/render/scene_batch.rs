@@ -2964,6 +2964,12 @@ impl Painter<'_> {
                 }
                 return Ok(());
             }
+            if kind == Kind::Chart
+                && let Some((old, progress)) = self.frame.resources.previous_chart(instance)
+            {
+                list(batch, canvas, old, canvas.alpha * (1. - progress))?;
+                return list(batch, canvas, fills, canvas.alpha * progress);
+            }
             return list(batch, canvas, fills, canvas.alpha);
         }
         if kind == Kind::Scene3D

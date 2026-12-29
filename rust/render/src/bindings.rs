@@ -115,6 +115,11 @@ impl Bindings for Prepared<'_> {
         self.segment_label?(text, font, scale, point, light, read)
     }
 
+    fn previous_chart(&self, instance: u32) -> Option<(DisplayList<'_>, f64)> {
+        let (previous, progress) = self.steps.iter().find(|p| p.0 == instance)?.1.previous.as_ref()?;
+        Some((previous.list(), *progress))
+    }
+
     fn step_fills(&self, instance: u32) -> Option<DisplayList<'_>> {
         self.steps.iter().find(|p| p.0 == instance).map(|p| p.1.list())
     }

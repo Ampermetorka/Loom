@@ -407,6 +407,39 @@ pub fn loom_host_page_draw(handle:u64, width:f32, height:f32, scale:f32) -> bool
     show_rust_page(handle, |page| page.draw(handle, surface).map(|()| true))
 }
 
+#[cfg(feature = "capture")]
+thread_local! {
+    pub(crate) static SCENE_DRAW_SECONDS: Cell<Option<f64>> = const { Cell::new(None) };
+}
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_scene_draw_ms(ms: f64) {
+    #[cfg(feature = "capture")]
+    SCENE_DRAW_SECONDS.set((ms.is_finite() && ms > 0.).then_some(ms / 1000.));
+}
+
+#[cfg(feature = "desktop")]
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LoomSceneFrame {
+    pub count: usize,
+    pub bytes: usize,
+    pub width: usize,
+    pub height: usize,
+}
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_page_scene(handle: u64, index: usize, mut pixels: c_slice::Mut<'_, u8>) -> LoomSceneFrame {
+    #[cfg(feature = "capture")]
+    if let Some([count, bytes, width, height]) = RUST_PAGE.with_borrow(|pages| pages.scene_frame(handle, index, &mut pixels)) {
+        return LoomSceneFrame { count, bytes, width, height };
+    }
+    LoomSceneFrame { count: usize::MAX, bytes: usize::MAX, ..Default::default() }
+}
+
 #[cfg(feature = "desktop")]
 #[derive_ReprC]
 #[repr(C)]

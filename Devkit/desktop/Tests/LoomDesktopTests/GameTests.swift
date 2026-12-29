@@ -21,9 +21,7 @@ final class GameTests: SteppedScreenTestCase {
 
     private func open(_ source: String) throws -> Screen {
         GlassHost.capturing = false
-        let screen = try make(source)
-        screen.frame(size, scale: 1, time: 0)
-        return screen
+        return try super.open(source)
     }
 
     private func shot(_ body: String, scale: Int = 1, _ steps: [String] = []) throws -> Data {
@@ -102,15 +100,12 @@ final class GameTests: SteppedScreenTestCase {
         XCTAssertEqual(screen.window(card).apply(CGPoint(x: 0, y: 0)), CGPoint(x: 80, y: 60))
         XCTAssertEqual(screen.window(card).apply(CGPoint(x: 20, y: 20)), CGPoint(x: 120, y: 100))
         XCTAssertEqual(Painter.window(card, screen.painter.bodies).apply(CGPoint(x: 20, y: 20)), CGPoint(x: 120, y: 100))
-        func press(_ p: CGPoint) {
-            screen.click(p)
-        }
-        press(CGPoint(x: 118, y: 98))
+        screen.click(CGPoint(x: 118, y: 98))
         XCTAssertEqual(screen.runtime.value(of: "taps"), .int(1))
-        press(CGPoint(x: 125, y: 98))
-        press(CGPoint(x: 78, y: 98))
+        screen.click(CGPoint(x: 125, y: 98))
+        screen.click(CGPoint(x: 78, y: 98))
         XCTAssertEqual(screen.runtime.value(of: "taps"), .int(1))
-        press(CGPoint(x: 10, y: 10))
+        screen.click(CGPoint(x: 10, y: 10))
         XCTAssertEqual(screen.runtime.value(of: "fixed"), .int(1))
         let start = screen.window(ball).apply(CGPoint(x: 10, y: 10))
         XCTAssertEqual(start.x, 20, accuracy: 0.001)

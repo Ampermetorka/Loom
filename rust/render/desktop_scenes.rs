@@ -60,7 +60,7 @@ pub(super) struct DesktopScenes {
     elements: ElementTextures,
     assets: Vec<HeldAsset>,
     programs: Vec<Program>,
-    frames: ScenePictures,
+    pub(super) frames: ScenePictures,
     textures: Vec<(DecodedPicture, Arc<[u8]>)>,
     shader_blocks: Vec<ShapedText>,
     uploaded: bool,
@@ -110,6 +110,8 @@ impl DesktopScenes {
         missing: &mut Option<String>,
     ) -> Result<(), Error> {
         let scale = snapshot.display.surface().ok_or(Error::Surface)?.1.density();
+        #[cfg(feature = "capture")]
+        { self.frames.draw_seconds = crate::desktop::window::SCENE_DRAW_SECONDS.get(); }
         self.frames.glyph_mask = Some(glyph_mask);
         self.frames.glyph_atlas = Some(glyph_atlas);
         self.frames.direct_glyph_atlas = true;

@@ -430,7 +430,7 @@ impl NativePage {
     }
 
     fn asks_again(&mut self) -> bool {
-        let arrived = self.pictures.has_arrived();
+        let arrived = self.pictures.has_arrived() || self.scenes.frames.needs_draw();
         if arrived {
             self.resources.images.forget();
             self.resources.text.forget();
@@ -965,6 +965,40 @@ impl DesktopPages {
 
     pub(crate) fn plays(&self) -> bool {
         self.last().is_some_and(DesktopPage::plays)
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn scene_frame(&self, handle: u64, index: usize, pixels: &mut [u8]) -> Option<[usize; 4]> {
+        let (page, native) = self.pages.iter().find_map(|(id, _, page)| {
+            if *id == handle { return Some((page, &page.root)); }
+            page.children.iter().enumerate().find_map(|(i, (_, child, native))| {
+                (*child == handle && page.active_children & (1 << i) != 0).then_some((page, native))
+            })
+        })?;
+        if (!pixels.is_empty() && page.pending.is_some()) || page.is_guarded() || page.root.public.is_some() || native.public.is_some() {
+            return None;
+        }
+        let frames = &native.scenes.frames;
+        loom_bridge::with_page_snapshot(handle, |snapshot| {
+            let protection = protection::inspect(&snapshot, true).ok()?;
+            if protection.guarded || protection.public.is_some() || native.resources.text.revision()? != (&snapshot).into() {
+                return None;
+            }
+            let mut count = 0;
+            let mut size = [0, 0];
+            for image in frames.images() {
+                if snapshot.session.instances().get(image.instance as usize)?.kind != loom_render::Kind::Scene3D as u8 { continue; }
+                if count == index {
+                    size = [image.width, image.height];
+                    if !pixels.is_empty() {
+                        if pixels.len() != image.pixels.len() { return None; }
+                        pixels.copy_from_slice(&image.pixels);
+                    }
+                }
+                count += 1;
+            }
+            Some([count, frames.raster_bytes(), size[0], size[1]])
+        })?
     }
 
     pub(crate) fn token(&self, handle: u64, index: usize) -> Option<(u32, loom_render::token_field::PresentedChip, f64)> {

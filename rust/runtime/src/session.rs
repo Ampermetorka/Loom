@@ -1780,8 +1780,12 @@ impl<'a> Session<'a> {
         self.hosts.scene_keys.get_or_init(Default::default).lock().ok()
     }
 
-    pub fn bind_scene(&self, scene: std::sync::Weak<dyn crate::host::SceneHost>) -> Result<()> {
-        self.hosts.bind_scene(scene)
+    pub fn opening_scene(&self, identity: u64) -> Option<std::sync::Arc<dyn crate::host::SceneHost>> {
+        self.hosts.opening_scene(identity)
+    }
+
+    pub fn bind_scenes(&self, scenes: Vec<(u64, std::sync::Weak<dyn crate::host::SceneHost>)>) -> Result<()> {
+        self.hosts.bind_scene(crate::host::SceneLink::Mounted(scenes))
     }
 
     pub fn scene_call<T>(&self, name: &str, arguments: &[Input<'_>], action: bool, answer: impl FnOnce(Values<'_>, Value) -> T) -> Result<T> {
@@ -1825,6 +1829,10 @@ impl<'a> Session<'a> {
         self.hosts.scene().ok()??.host_fixed(now)
     }
 
+    pub(crate) fn pointer_in_scene(&self, identity: u64, point: [f64; 2], phase: u32) -> Option<(String, [f64; 3])> {
+        self.hosts.scene_for(Some(identity)).ok()??.pointer(point, phase)
+    }
+
     pub fn scene_pointer(&self, point: [f64; 2], phase: u32) -> Option<(String, [f64; 3])> {
         self.hosts.scene().ok()??.pointer(point, phase)
     }
@@ -1843,19 +1851,40 @@ impl<'a> Session<'a> {
         self.hosts.scene().ok().flatten().is_some()
     }
 
-    pub(crate) fn has_handler(&self, name: &str) -> bool {
+    pub fn has_handler(&self, name: &str) -> bool {
         self.document.handlers.iter().any(|h| self.document.constants.string(h.name) == Some(name))
     }
 
     pub fn advance_scene(&mut self, now: f64) -> Result<()> {
+        self.advance_scene_with_physics(None, now)
+    }
+
+    pub(crate) fn advance_scene_with_physics(&mut self, drawing: Option<&crate::display::Scene>, now: f64) -> Result<()> {
         let Some(scene) = self.hosts.scene()? else { return Ok(()) };
         let fixed = self.has_handler("fixedTick");
         let ticking = self.has_handler("tick");
+        let shared = (fixed || ticking) && drawing.is_some_and(|scene| scene.physics_drives_clock(ticking));
         self.project(|session| {
             let mut run = |dt| session.step(&[Event::Handler("fixedTick", &[Input::Double(dt)])]);
-            let callback: Option<&mut dyn FnMut(f64) -> Result<()>> = if fixed { Some(&mut run) } else { None };
-            if let Some(elapsed) = scene.advance(now, callback)? && ticking {
+            let callback: Option<&mut dyn FnMut(f64) -> Result<()>> = if fixed && !shared { Some(&mut run) } else { None };
+            if let Some(elapsed) = scene.advance(now, callback)? && ticking && !shared {
                 session.step(&[Event::Handler("tick", &[Input::Double(elapsed)])])?;
+            }
+            for event in scene.take_events() {
+                use crate::host::SceneEvent;
+                match event {
+                    SceneEvent::Collision(a, b, speed) if session.has_handler("collide3d") => {
+                        session.step(&[Event::Handler("collide3d", &[Input::Text(&a), Input::Text(&b), Input::Double(speed)])])?;
+                    }
+                    SceneEvent::Sensor(sensor, other) if session.has_handler("sensor3d") => {
+                        session.step(&[Event::Handler("sensor3d", &[Input::Text(&sensor), Input::Text(&other)])])?;
+                    }
+                    SceneEvent::Arrive(id) if session.has_handler("arrive3d") => {
+                        session.step(&[Event::Handler("arrive3d", &[Input::Text(&id)])])?;
+                    }
+                    SceneEvent::Settled if session.has_handler("settle3d") => session.step(&[Event::Handler("settle3d", &[])])?,
+                    _ => (),
+                }
             }
             Ok(())
         })

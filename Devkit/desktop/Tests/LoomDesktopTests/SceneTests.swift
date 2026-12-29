@@ -1,5 +1,6 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
+import CLoomHost
 import LoomCompiler
 import LoomCore
 import XCTest
@@ -181,7 +182,7 @@ final class SceneTests: SceneTestCase {
         let steps = Array(repeating: ["--wait", "0.0167"], count: 24).flatMap { $0 }
         let fast = try shot(falling, steps)
         XCTAssertNotEqual(fast, try shot(falling))
-        Scenes.drawTime = { _ in 400 }
+        loom_host_scene_draw_ms(400)
         XCTAssertEqual(try shot(falling, steps), fast)
     }
 
@@ -205,7 +206,7 @@ final class SceneTests: SceneTestCase {
 
     func testASceneThatIsSlowToDrawTicksLessOften() throws {
         func ticks(_ drawMs: Double) throws -> Int? {
-            Scenes.drawTime = { _ in drawMs }
+            loom_host_scene_draw_ms(drawMs)
             let screen = try make("""
             state ticks = 0
             on tick(dt) { ticks += 1 }
@@ -219,12 +220,6 @@ final class SceneTests: SceneTestCase {
         XCTAssertEqual(try ticks(2_000), 0)
     }
 
-    private func click(_ screen: Screen, _ from: CGPoint, to: CGPoint? = nil) {
-        screen.down(from, button: 0, clicks: 1, modifiers: 0)
-        if let to { screen.move(to, held: true) }
-        screen.up(to ?? from, button: 0, clicks: 1, modifiers: 0)
-    }
-
     func testATapNamesTheNodeUnderThePointer() throws {
         let nodes = "Mesh(.box).id(\"left\").position([-1, 0, 0]); Mesh(.box).id(\"right\").position([1, 0, 0])"
         let screen = try open("""
@@ -234,11 +229,11 @@ final class SceneTests: SceneTestCase {
             Rect().fill("#ffffff").frame(width: 200, height: 20).onTap { emit("cover") }
         }.frame(width: 200, height: 200)
         """)
-        click(screen, CGPoint(x: 50, y: 80))
-        click(screen, CGPoint(x: 150, y: 80))
-        click(screen, CGPoint(x: 150, y: 80), to: CGPoint(x: 153, y: 80))
-        click(screen, CGPoint(x: 150, y: 80), to: CGPoint(x: 160, y: 80))
-        click(screen, CGPoint(x: 150, y: 100))
+        screen.click(CGPoint(x: 50, y: 80))
+        screen.click(CGPoint(x: 150, y: 80))
+        screen.click(CGPoint(x: 150, y: 80), to: CGPoint(x: 153, y: 80), moving: true)
+        screen.click(CGPoint(x: 150, y: 80), to: CGPoint(x: 160, y: 80), moving: true)
+        screen.click(CGPoint(x: 150, y: 100))
         XCTAssertEqual(events, ["tap left 0.5", "tap right 0.5", "tap right 0.5", "cover"])
     }
 
@@ -339,7 +334,7 @@ final class SceneTests: SceneTestCase {
             \(scene("Mesh(.box)")).frame(width: 200, height: 200).onTap { emit("scene") }.onDoubleTap { emit("twice") }
         }.frame(width: 200, height: 200).onTap { emit("above") }
         """)
-        click(screen, CGPoint(x: 100, y: 100))
+        screen.click(CGPoint(x: 100, y: 100))
         screen.click(CGPoint(x: 100, y: 100), clicks: 2)
         XCTAssertEqual(events, ["tap3d", "tap3d"])
     }
@@ -350,7 +345,7 @@ final class SceneTests: SceneTestCase {
         on tap3d(id, x, y, z) { emit("tap3d") }
         \(scene("Mesh(.box)")).frame(width: 200, height: 200).onDrag { dragged = true }.onTap { emit("scene") }
         """)
-        click(screen, CGPoint(x: 50, y: 100), to: CGPoint(x: 150, y: 100))
+        screen.click(CGPoint(x: 50, y: 100), to: CGPoint(x: 150, y: 100), moving: true)
         XCTAssertEqual(screen.runtime.value(of: "dragged"), .bool(true))
         XCTAssertEqual(events, [])
     }
@@ -367,7 +362,7 @@ final class SceneTests: SceneTestCase {
 
     func testATapOnTheSceneItselfStillRuns() throws {
         let screen = try open(scene("Mesh(.box)") + ".frame(width: 200, height: 200).onTap { emit(\"tapped\") }")
-        click(screen, CGPoint(x: 100, y: 100))
+        screen.click(CGPoint(x: 100, y: 100))
         XCTAssertEqual(events, ["tapped"])
     }
 

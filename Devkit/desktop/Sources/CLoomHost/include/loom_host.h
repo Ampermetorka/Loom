@@ -558,6 +558,13 @@ typedef struct {
     bool leaving, moving;
     double x, y, scale, opacity, shake, wake;
 } LoomPresentedChip;
+void loom_host_scene_draw_ms(double ms);
+typedef struct { size_t count, bytes, width, height; } LoomSceneFrame;
+LoomSceneFrame loom_host_page_scene(uint64_t handle, size_t index, LoomMaskBuffer pixels);
+static inline LoomSceneFrame loom_host_scene_frame(uint64_t handle, size_t index, uint8_t *_Nullable data, size_t length) {
+    uint8_t empty = 0;
+    return loom_host_page_scene(handle, index, (LoomMaskBuffer){data ? data : &empty, data ? length : 0});
+}
 LoomPresentedChip loom_host_page_chip(uint64_t handle, uint32_t index);
 bool loom_host_page_draw(uint64_t handle, float width, float height, float scale);
 double loom_host_refresh(void);
