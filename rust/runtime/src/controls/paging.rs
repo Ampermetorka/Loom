@@ -1,3 +1,5 @@
+pub mod sections;
+
 use super::{Point, swift_max, swift_min, swipe_wheel::EventPhase};
 
 pub const SETTLE_DURATION: f64 = 0.4;
