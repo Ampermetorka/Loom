@@ -32,65 +32,6 @@ final class MeasureCacheTests: XCTestCase {
         func imageSize(_ element: Element) -> CGSize { CGSize(width: 20, height: 20) }
     }
 
-    static let source = """
-    state tick = 0
-    state wide = false
-    state big = false
-    state count = 3
-    state label = "alpha"
-    VStack(spacing: 4) {
-        HStack {
-            Text("\\(label) \\(tick)")
-            Text("beta gamma delta").font(size: big ? 18 : 13)
-            Spacer()
-            Text("x")
-        }
-        HStack {
-            Text("a long sentence that will need to wrap in narrow widths \\(tick % 7)")
-            Text("tail words here").priority(1)
-        }.padding(6)
-        ViewThatFits {
-            HStack { Text("first option is wide"); Text("really wide indeed") }
-            VStack { Text("first option"); Text("stacked") }
-        }
-        HStack {
-            ZStack {
-                Circle().frame(width: 20, height: 20)
-                Text("\\(tick % 100)").padding(h: 2)
-            }
-            VStack(align: .leading) {
-                Text("name \\(label)").font(size: big ? 15 : 13)
-                Text("status line that can wrap \\(wide ? "with more words" : "")")
-            }
-            Spacer()
-        }
-        for i in range(count) {
-            HStack {
-                VStack(align: .leading) {
-                    Text("row \\(i) title")
-                    Text("subtitle \\(wide ? "wider text" : "s")")
-                }
-                Spacer()
-                Text("\\(i * tick % 13)")
-            }
-        }
-        Text("fixed width").frame(width: wide ? 80 : 60)
-        HStack {
-            Text("one two three")
-            Text("four five six seven")
-        }.frame(maxWidth: wide ? 300 : 150)
-        Text("centered words that wrap").frame(maxWidth: .infinity).padding(h: big ? 20 : 8)
-        VStack(spacing: 2) {
-            Text("tinted \\(label)").foreground(tick % 2 == 0 ? .red : .blue)
-            HStack { Text(tick % 3 == 0 ? "a bb ccc dddd eeeee" : "a b") }.frame(maxWidth: .infinity)
-            VStack {
-                Text("nested \\(tick % 4 == 0 ? "row with several words" : "row")").opacity(wide ? 0.5 : 1)
-                Text("steady words here")
-            }.background(big ? .red : .blue)
-        }.padding(3)
-    }
-    """
-
     private func frames(_ e: Element, _ out: inout [CGRect]) {
         out.append(e.frame)
         for c in e.children { frames(c, &out) }
@@ -183,48 +124,6 @@ final class MeasureCacheTests: XCTestCase {
         XCTAssertGreaterThan(engine.measureCount, before)
         runtime.invalidateAllLayout()
         runtime.root.forEachInSubtree { XCTAssertNil($0.measuredFor) }
-    }
-
-    func testRandomWidthsAndChangesLayOutLikeAFreshRuntime() throws {
-        let document = try LoomCompiler.compile(MeasureCacheTests.source)
-        let seeds = Int(ProcessInfo.processInfo.environment["MEASURE_FUZZ_SEEDS"] ?? "") ?? 12
-        for seed in 0..<seeds {
-            try fuzz(document, seed: UInt64(seed))
-        }
-    }
-
-    private func fuzz(_ document: Document, seed: UInt64) throws {
-        let runtime = try XCTUnwrap(LoomHeadlessPage.open(document: document, trust: .untrusted))
-        let engine = LoomHostLayout(measurer: WordMeasurer())
-        let widths: [CGFloat] = [120, 175.5, 260, 400]
-        var size = CGSize(width: 260, height: 1200)
-        engine.placePage(runtime, in: size)
-        var generator = RelayoutFuzzTests.Generator(state: 0x5eed_cafe_f00d_1234 &+ seed &* 0x9e37_79b9_7f4a_7c15)
-        let names = ["tick", "wide", "big", "count", "label"]
-        var hits = 0
-        for step in 0..<600 {
-            switch generator.next(7) {
-            case 0, 1: size.width = widths[generator.next(widths.count)]
-            case 2: runtime.set("wide", .bool(!(runtime.value(of: "wide")?.isTruthy ?? false)))
-            case 3: runtime.set("big", .bool(!(runtime.value(of: "big")?.isTruthy ?? false)))
-            case 4: runtime.set("count", .int(generator.next(5)))
-            case 5: runtime.set("label", .string(["alpha", "be", "gamma delta epsilon"][generator.next(3)]))
-            default: runtime.set("tick", .int(generator.next(1000)))
-            }
-            _ = runtime.flush()
-            let before = engine.measureCount
-            engine.placePage(runtime, in: size)
-            if engine.measureCount == before { hits += 1 }
-            settle(runtime.root)
-            var state: [String: Value] = [:]
-            for name in names { state[name] = runtime.value(of: name) }
-            var a: [CGRect] = []
-            frames(runtime.root, &a)
-            let b = freshFrames(document, state, size)
-            XCTAssertEqual(a, b, "seed \(seed) step \(step)")
-            if a != b { break }
-        }
-        XCTAssertGreaterThan(hits, 0)
     }
 
     func testATextIsMeasuredOncePerChangeAtItsWidth() throws {

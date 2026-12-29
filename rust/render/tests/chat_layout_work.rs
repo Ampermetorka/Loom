@@ -4,14 +4,16 @@ use loom_compiler::{Options, libraries::Libraries};
 use loom_runtime::{
     access::AccessHost,
     display::{Grid, HostWallpaper},
+    environment::Environment,
     identity::InstanceId,
     layout::{
         box_model::Size,
         engine::TextAnswer,
         page::{TextHost, TextItem},
+        style::flag,
         tree::Kind,
     },
-    model::{SlotId, Trust, Value},
+    model::{Frame, SlotId, Trust, Value},
     page::{HostPlacement, Page, Surface},
     session::{EvaluatedProperty, Event, HostRows, Input, Session},
 };
@@ -104,18 +106,36 @@ struct Run {
     live: bool,
 }
 
+fn compile(source: &str) -> Vec<u8> {
+    let options = Options {
+        trust: loom_compiler::Trust::App,
+        prelude: None,
+        libraries: &Libraries::standard(),
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap()
+}
+
+fn placement(resize: bool) -> HostPlacement {
+    HostPlacement {
+        curve: None,
+        heights: vec![],
+        holds_hidden_pages: false,
+        resize,
+        reflow: false,
+        margin: 250.,
+        least_pass_limit: 16384,
+        measures_per_view: 64,
+        fractional: false,
+    }
+}
+
 impl Run {
     fn open(source: &str, state: &[(SlotId, Input<'_>)]) -> Self {
-        let options = Options {
-            trust: loom_compiler::Trust::App,
-            prelude: None,
-            libraries: &Libraries::standard(),
-            resolver: None,
-            source_id: None,
-            lints: false,
-            pixels: false,
-        };
-        let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+        let bytes = compile(source);
         let mut host = Words::default();
         let page = Page::prepare_hosted(
             &bytes,
@@ -146,17 +166,7 @@ impl Run {
             grid: Grid { factor: 1., backing: 2. },
             ..Default::default()
         };
-        let options = HostPlacement {
-            curve: None,
-            heights: vec![],
-            holds_hidden_pages: false,
-            resize: self.live,
-            reflow: false,
-            margin: 250.,
-            least_pass_limit: 16384,
-            measures_per_view: 64,
-            fractional: false,
-        };
+        let options = placement(self.live);
         let s = self.page.session();
         let rows = s
             .instances()
@@ -389,4 +399,145 @@ VStack {
         }
     });
     assert_eq!(page.work(events), Work { measured: 1189, texts: 712, placed: 1681, arranged: 477, realized: 0 });
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Shot {
+    frames: Vec<Option<Frame>>,
+    content: Vec<Size>,
+    choices: Vec<u16>,
+    stale: Vec<usize>,
+}
+
+fn shot(page: &Page<'_>, root: u32, check_text: bool) -> Shot {
+    let session = page.session();
+    let layout = page.snapshot().unwrap().layout;
+    let tree = &layout.layout.tree;
+    let mut out = Shot::default();
+    let mut stack = vec![root];
+    let mut probe = Words::default();
+    while let Some(e) = stack.pop() {
+        let node = tree.n(e);
+        if tree.style(e).has(flag::HIDDEN) {
+            out.frames.push(None);
+            continue;
+        }
+        if check_text && node.kind == Kind::Text && node.frame.width > 0. && !node.text_width.is_nan() {
+            let measured =
+                if node.text_width == -1. { tree.memo(e).unwrap().text_width as f32 } else { node.text_width };
+            let inner = (node.frame.width - layout.insets(e).horizontal()).max(0.);
+            let instance = layout.instance(e).unwrap();
+            let props = session.instances()[instance as usize].properties.slice(session.properties()).unwrap();
+            let line_limit = props
+                .iter()
+                .rev()
+                .find(|p| p.key == 27)
+                .and_then(|p| session.values().integer(p.value))
+                .unwrap_or(0);
+            let (text, spans) = layout.content(session, instance).unwrap();
+            let mut measure = |width| {
+                probe
+                    .page_text(TextItem { text: &text, line_limit, instance }, width, session, props, spans, None)
+                    .size
+            };
+            if measure(f64::from(measured)) != measure(inner) {
+                out.stale.push(out.frames.len());
+            }
+        }
+        out.frames.push(Some(node.frame));
+        if matches!(node.kind, Kind::Scroll | Kind::HScroll) {
+            out.content.push(tree.content(e));
+        }
+        if node.kind == Kind::Fits {
+            out.choices.push(node.choice);
+        }
+        stack.extend(tree.children(e).iter().rev());
+    }
+    out
+}
+
+#[test]
+fn wrapping_moves_clean_fields_without_laying_them_out_again() {
+    let bytes = compile(
+        r#"state value = "short"
+state hidden = false
+state font = 12
+ScrollView {
+    VStack(spacing: 3) {
+        Text(value).fontSize(font).frame(maxWidth: .infinity)
+        for i in range(40) {
+            Text("row").frame(maxWidth: .infinity).hidden(hidden && i == 3)
+        }
+    }
+}"#,
+    );
+    let open = |state: &[(SlotId, Input<'_>)]| {
+        let mut env = Environment::default();
+        env.eager_rows = true;
+        Page::prepare_hosted(
+            &bytes,
+            Trust::Untrusted,
+            state,
+            None,
+            &[],
+            env,
+            Surface::default(),
+            None,
+            vec![],
+            (HostWallpaper::Plain, 0),
+            true,
+            true,
+            true,
+            Default::default(),
+            &mut Words::default(),
+        )
+        .unwrap()
+    };
+    let mut surface = Surface {
+        viewport: Size { width: 120., height: 300. },
+        grid: Grid { factor: 1., backing: 2. },
+        ..Default::default()
+    };
+    let mut host = Words::default();
+    let mut page = open(&[]);
+    let place = |page: &mut Page<'_>, host: &mut Words, surface: Surface| {
+        page.place_host_frames(host, surface, placement(false), &[], vec![], (false, 0, None)).unwrap();
+    };
+    place(&mut page, &mut host, surface);
+    let layout = page.snapshot().unwrap().layout;
+    let root = layout.root();
+    let identity = layout.identity(root);
+    let calls = host.calls;
+    let placed = layout.layout.place_count;
+    let text = Input::Text("one two three four five six seven eight");
+    page.with_session(|s| s.step(&[Event::Set(SlotId(0), text)])).unwrap();
+    place(&mut page, &mut host, surface);
+    assert_eq!(host.calls - calls, 1);
+    assert!(page.snapshot().unwrap().layout.layout.place_count - placed < 10);
+    let mut state = vec![(SlotId(0), text)];
+    for step in 0..6 {
+        match step {
+            1 => state.push((SlotId(1), Input::Bool(true))),
+            2 => state.push((SlotId(2), Input::Int(21))),
+            3 => surface.viewport.width = 93.5,
+            4 => state[1].1 = Input::Bool(false),
+            5 => {
+                surface.grid = Grid { factor: 1.5, backing: 2. };
+                page.invalidate_host_layout();
+            }
+            _ => {}
+        }
+        for &(slot, value) in &state {
+            page.with_session(|s| s.step(&[Event::Set(slot, value)])).unwrap();
+        }
+        place(&mut page, &mut host, surface);
+        let layout = page.snapshot().unwrap().layout;
+        assert_eq!(layout.root(), root);
+        assert_eq!(layout.identity(root), identity);
+        let actual = shot(&page, root, true);
+        let mut reference = open(&state);
+        place(&mut reference, &mut Words::default(), surface);
+        let expected = shot(&reference, reference.snapshot().unwrap().layout.root(), false);
+        assert_eq!(actual, expected, "step {step}");
+    }
 }

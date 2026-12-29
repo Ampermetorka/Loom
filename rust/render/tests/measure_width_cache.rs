@@ -9,7 +9,7 @@ use loom_runtime::{
         engine::TextAnswer,
         page::{TextHost, TextItem},
     },
-    model::{Frame, SlotId, Trust},
+    model::{Frame, SlotId, Trust, Value},
     page::{HostPlacement, Page, Surface},
     session::{EvaluatedProperty, Event, Input},
     values::Values,
@@ -100,7 +100,11 @@ impl Layout {
     }
 
     fn set(&mut self, value: Input<'_>) {
-        self.0.with_session(|s| s.step(&[Event::Set(SlotId(0), value)])).unwrap();
+        self.set_slot(0, value);
+    }
+
+    fn set_slot(&mut self, slot: u32, value: Input<'_>) {
+        self.0.with_session(|s| s.step(&[Event::Set(SlotId(slot), value)])).unwrap();
     }
 
     fn count(&self) -> usize {
@@ -178,10 +182,7 @@ VStack(align: .leading) {
     assert_eq!(page.count() - warm, 2 * 7);
 }
 
-#[test]
-fn alternating_widths_are_mostly_answered_from_the_cache() {
-    let bytes = compile(
-        r#"
+const WIDTH_PAGE: &str = r#"
 state tick = 0
 state wide = false
 state big = false
@@ -238,8 +239,11 @@ VStack(spacing: 4) {
         }.background(big ? .red : .blue)
     }.padding(3)
 }
-"#,
-    );
+"#;
+
+#[test]
+fn alternating_widths_are_mostly_answered_from_the_cache() {
+    let bytes = compile(WIDTH_PAGE);
     let mut page = Layout::open(&bytes, &[]);
     let widths = [400., 180.];
     page.place(widths[0], 900.);
@@ -252,6 +256,58 @@ VStack(spacing: 4) {
         assert_eq!(page.frames(), fresh(&bytes, &[], width, 900.), "width {width}");
     }
     assert!((page.count() - warm) * 10 < cold * 6);
+}
+
+#[test]
+fn random_widths_and_changes_match_a_fresh_layout() {
+    let bytes = compile(WIDTH_PAGE);
+    let seeds = std::env::var("MEASURE_FUZZ_SEEDS").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(12);
+    for seed in 0..seeds {
+        let mut state = 0x5eed_cafe_f00d_1234u64.wrapping_add(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut next = |bound: usize| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((state >> 33) % bound as u64) as usize
+        };
+        let mut page = Layout::open(&bytes, &[]);
+        let mut width = 260.;
+        page.place(width, 1200.);
+        let mut hits = 0;
+        for step in 0..600 {
+            match next(7) {
+                0 | 1 => width = [120., 175.5, 260., 400.][next(4)],
+                choice @ (2 | 3) => {
+                    let slot = choice - 1;
+                    let Value::Bool(flag) = page.0.session().state()[slot] else { panic!("expected a flag") };
+                    page.set_slot(slot as u32, Input::Bool(!flag));
+                }
+                4 => page.set_slot(3, Input::Int(next(5) as i64)),
+                5 => page.set_slot(4, Input::Text(["alpha", "be", "gamma delta epsilon"][next(3)])),
+                _ => page.set(Input::Int(next(1000) as i64)),
+            }
+            let before = page.count();
+            page.place(width, 1200.);
+            if page.count() == before {
+                hits += 1;
+            }
+            let session = page.0.session();
+            let initial = session
+                .state()
+                .iter()
+                .enumerate()
+                .map(|(i, &value)| {
+                    let input = match value {
+                        Value::Bool(b) => Input::Bool(b),
+                        Value::Int(n) => Input::Int(n),
+                        Value::String(id) => Input::Text(session.values().string(id).unwrap()),
+                        other => panic!("unexpected state {other:?}"),
+                    };
+                    (SlotId(i as u32), input)
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(page.frames(), fresh(&bytes, &initial, width, 1200.), "seed {seed} step {step}");
+        }
+        assert!(hits > 0, "seed {seed}");
+    }
 }
 
 #[test]

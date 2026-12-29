@@ -432,3 +432,171 @@ VStack(spacing: 4) {
     assert_eq!(frames[1], frames[3]);
     assert_eq!(frames[3], frames[5]);
 }
+
+fn shown_rows(layout: &Layout) -> std::collections::BTreeMap<i64, Frame> {
+    let snapshot = layout.page.snapshot().unwrap();
+    let session = snapshot.session;
+    let nodes = session.instances();
+    let list = nodes
+        .iter()
+        .position(|item| session.lazy_rows(item.identity).is_some())
+        .unwrap();
+    let mut frames = std::collections::BTreeMap::new();
+    for (i, item) in nodes.iter().enumerate() {
+        if item.parent != Some(list as u32) {
+            continue;
+        }
+        let locals = session.instance_locals(i as u32).unwrap();
+        let index = session.values().integer(*locals.last().unwrap()).unwrap();
+        let child = nodes.get(i + 1).unwrap();
+        assert_eq!(child.parent, Some(i as u32));
+        assert_eq!(child.kind, loom_runtime::layout::tree::Kind::HStack as u8);
+        let element = snapshot.layout.element(i + 1).unwrap();
+        let frame = snapshot.layout.layout.tree.n(element).frame;
+        assert!(frames.insert(index, frame).is_none());
+    }
+    frames
+}
+
+#[test]
+fn shown_rows_are_exact_again_after_a_pass_reached_the_limit() {
+    let mut row = r#"Text("row \(i) with some words that need several lines")"#.to_owned();
+    for level in (0..8).rev() {
+        row = if level % 2 == 0 {
+            format!("HStack(align: .firstBaseline) {{\n{row}\nText(\"b\")\n}}.margin(2)")
+        } else {
+            format!("HStack {{\n{row}\nText(\"some more words\")\n}}.frame(maxWidth: 300)")
+        };
+    }
+    let bytes = compile(&format!(
+        "ScrollView {{ List {{ for i in range(0, 200) {{\n{row}\n}} }} }}"
+    ));
+    let mut exact = Layout::open(&bytes, Trust::Untrusted, Measure::Words, None);
+    let mut stopped = Layout::open(&bytes, Trust::Untrusted, Measure::Words, None);
+    stopped.least_pass_limit = 200;
+    stopped.measures_per_view = 0;
+    exact.place(390., 800.);
+    stopped.place(390., 800.);
+    assert_ne!(shown_rows(&stopped)[&0], shown_rows(&exact)[&0]);
+    stopped.least_pass_limit = isize::MAX as usize;
+    exact.place(391., 800.);
+    stopped.place(391., 800.);
+    let expected = shown_rows(&exact);
+    let found = shown_rows(&stopped);
+    for i in 0..4 {
+        assert_eq!(found[&i], expected[&i], "row {i}");
+    }
+}
+
+fn proposal(layout: &mut Layout, size: Size, frames: Option<&mut [Frame]>) -> Size {
+    let surface = Surface {
+        grid: Grid {
+            factor: 1.,
+            backing: 2.,
+        },
+        ..Surface::default()
+    };
+    let mut settled = Vec::new();
+    let answer = layout
+        .page
+        .measure_proposal(&mut layout.host, size, &surface, Some(&mut settled))
+        .unwrap();
+    let Some(frames) = frames else { return answer };
+    let snapshot = layout.page.snapshot().unwrap();
+    for (element, old) in settled {
+        let frame = snapshot.layout.layout.tree.n(element).frame;
+        if frame != old {
+            frames[snapshot.layout.instance(element).unwrap() as usize] = frame;
+        }
+    }
+    answer
+}
+
+#[test]
+fn asking_for_many_sizes_never_uses_up_the_limit() {
+    let bytes = compile(r#"VStack { Text("one two three four five six seven eight nine ten") }"#);
+    let mut page = Layout::open(&bytes, Trust::Untrusted, Measure::Words, None);
+    let mut limited = loom_runtime::layout::page::PageLayout::default();
+    limited.layout.least_pass_limit = 20;
+    limited.layout.measures_per_view = 0;
+    let surface = Surface {
+        grid: Grid {
+            factor: 1.,
+            backing: 2.,
+        },
+        ..Surface::default()
+    };
+    surface.apply_grid(&mut limited);
+    let mut limited_host = Host {
+        measure: Measure::Words,
+        calls: 0,
+        widths: Vec::new(),
+        breaks: None,
+    };
+    for width in 40..=440 {
+        let size = Size {
+            width: f64::from(width),
+            height: f64::INFINITY,
+        };
+        let mut fresh = Layout::open(&bytes, Trust::Untrusted, Measure::Words, None);
+        let actual = proposal(&mut page, size, None);
+        let expected = proposal(&mut fresh, size, None);
+        assert_eq!(actual, expected, "width {width}");
+        let root = limited
+            .measure_root(page.page.session(), &mut limited_host, size)
+            .unwrap();
+        assert_eq!(root, expected, "limited width {width}");
+    }
+    assert!(page.measured() > 20);
+    assert!(limited.layout.measure_count > 20);
+}
+
+#[test]
+fn many_small_changes_never_use_up_the_limit() {
+    let bytes = compile(
+        r#"state count = 0
+VStack {
+    HStack {
+        Rect().frame(width: 20 + count, height: 10)
+        Text("some words that need several lines").grow(1)
+    }.frame(width: 160, height: 90)
+    Text("below")
+}"#,
+    );
+    for only_sizes in [false, true] {
+        let mut layout = Layout::open(&bytes, Trust::Untrusted, Measure::Words, None);
+        layout.least_pass_limit = 30;
+        layout.measures_per_view = 0;
+        layout.place(390., 800.);
+        let mut frames = layout.frames();
+        for count in 1..=60 {
+            layout.set(Input::Int(count));
+            if only_sizes {
+                proposal(
+                    &mut layout,
+                    Size {
+                        width: 390.,
+                        height: 800.,
+                    },
+                    Some(&mut frames),
+                );
+            } else {
+                layout.place(390., 800.);
+                frames = layout.frames();
+            }
+            let mut fresh = Layout::open(
+                &bytes,
+                Trust::Untrusted,
+                Measure::Words,
+                Some(Input::Int(count)),
+            );
+            fresh.place(390., 800.);
+            assert_eq!(
+                frames,
+                fresh.frames(),
+                "only_sizes {only_sizes}, count {count}"
+            );
+        }
+        assert!(layout.measured() > 60);
+    }
+}

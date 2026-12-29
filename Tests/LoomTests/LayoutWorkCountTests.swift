@@ -257,56 +257,6 @@ final class LayoutWorkCountTests: XCTestCase {
         XCTAssertLessThan(work.texts, 4_000)
     }
 
-    func testWrappingMovesCleanFieldsWithoutLayingThemOutAgain() throws {
-        let doc = try LoomCompiler.compile("""
-        state value = "short"
-        state hidden = false
-        state font = 12
-        ScrollView {
-            VStack(spacing: 3) {
-                Text(value).fontSize(font).frame(maxWidth: .infinity)
-                for i in range(40) {
-                    Text("row").frame(maxWidth: .infinity).hidden(hidden && i == 3)
-                }
-            }
-        }
-        """)
-        let m = RelayoutFuzzTests.Measurer()
-        let session = LoomLayoutSession(document: doc, measurer: m)
-        var size = CGSize(width: 120, height: 300)
-        let root = session.layout(in: size)
-        settle(root)
-        let text = Value.string("one two three four five six seven eight")
-        let calls = m.calls
-        let placed = session.engine.placeCount
-        session.runtime.set("value", text)
-        _ = session.layout(in: size)
-        XCTAssertEqual(m.calls - calls, 1)
-        XCTAssertLessThan(session.engine.placeCount - placed, 10)
-        var state = ["value": text]
-        for step in 0..<6 {
-            if step == 1 { state["hidden"] = .bool(true) }
-            if step == 2 { state["font"] = .int(21) }
-            if step == 3 { size.width = 93.5 }
-            if step == 4 { state["hidden"] = .bool(false) }
-            if step == 5 {
-                session.engine.scale = 3
-                session.engine.interfaceScale = 1.5
-                session.runtime.invalidateAllLayout()
-            }
-            for (key, value) in state { session.runtime.set(key, value) }
-            _ = session.layout(in: size)
-            var actual = RelayoutFuzzTests.Shot()
-            RelayoutFuzzTests.shot(root, &actual, m)
-            let reference = LoomLayoutSession(document: doc, state: state, measurer: RelayoutFuzzTests.Measurer())
-            reference.engine.scale = session.engine.scale
-            reference.engine.interfaceScale = session.engine.interfaceScale
-            var expected = RelayoutFuzzTests.Shot()
-            RelayoutFuzzTests.shot(reference.layout(in: size), &expected)
-            XCTAssertEqual(actual, expected, "step \(step)")
-        }
-    }
-
     func testCachedWidthReusesOnlyUnbrokenText() throws {
         let doc = try LoomCompiler.compile("""
         state value = "short"
