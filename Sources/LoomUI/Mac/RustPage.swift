@@ -410,6 +410,19 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             LoomGlassMemberPress.apply(to: pane, in: tier, transform: transform, spring: .pressScale)
         }
         display.resourceContent = { [weak self] kind, identity, instance, frame, textFlags in self?.resource(kind, identity, instance, frame, textFlags) }
+        display.mediaOpacity = { [weak self] layer, own, shown, sampled in
+            guard let self, let field = layer as? FieldLayer, field.hosted == nil, let element = field.owner,
+                  field.mediaLevel != shown || element.style.opacity != own || sampled != own else { return }
+            let follower = self.view.nativeControl(for: element).flatMap { $0.followsAncestorOpacity ? $0 : nil }
+            let level = follower == nil ? own : sampled
+            field.mediaLevel = shown
+            if element.style.opacity != level {
+                element.setMediaOpacity(level)
+                inputsChanged = true
+            } else if let follower {
+                self.view.followStaticOpacity(follower, element, nil, level: shown)
+            }
+        }
         if !loomRustControls { root.show = { [weak self] in self?.flushPendingSync() } }
     }
 

@@ -633,6 +633,7 @@ enum LoomParticleColors {
 final class FieldLayer: LoomLayer, LoomInkedField {
     var editor: Value?
     var inputFrame: CGRect?
+    var mediaLevel: Float?
     struct Key: Equatable {
         let text: String
         let placeholder: String

@@ -1998,6 +1998,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         panel->_presentingPage = display->_presentingPage;
         panel.maskImage = display.maskImage;
         panel.resourceContent = display.resourceContent;
+        panel.mediaOpacity = display.mediaOpacity;
         panel.resourceLayer = display.resourceLayer;
         panel.shaderSource = display.shaderSource;
         panel.blurLayer = display.blurLayer;
@@ -2266,6 +2267,10 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             return true;
     }
     CALayer *layer = getLayer(display->_layers, identifier);
+    if (s->kind == LoomMacResourceMedia && display.mediaOpacity) {
+        id content = event == 8 ? layer.sublayers.firstObject : getObj(display->_prepared, identifier);
+        if ([content isKindOfClass:CALayer.class]) display.mediaOpacity(content, s->args[0], (float)s->args[1], s->args[3]);
+    }
     BOOL group = (s->kind >= 3 && s->kind <= 8) || s->kind == 14 || s->kind == 18 || s->kind == 19 || s->kind == 21 || s->kind == 23 || s->kind == 33 || s->kind == wallpaperPattern || s->kind == heldRow || s->kind == rowPinned || s->kind == pinScroll || s->kind == captureGroup || (s->kind >= 25 && s->kind <= 27);
     CGRect bounds = (CGRect){group ? CGPointMake(s->frame[0] + s->inner[0],s->frame[1] + s->inner[1]) : CGPointZero,frame.size};
     if (s->kind == 6) {
@@ -2277,6 +2282,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             LoomDisplayLayer *dl = (LoomDisplayLayer *)layer;
             if (!CGPointEqualToPoint(dl->_mPos, frame.origin)) { dl->_mPos = frame.origin; dl.position = frame.origin; }
             if (group && !CGRectEqualToRect(dl->_mBounds, bounds)) { dl->_mBounds = bounds; dl.bounds = bounds; }
+            if (s->kind == LoomMacResourceMedia) dlSetOpacity(dl, (float)s->args[2]);
         } else {
             layer.position = frame.origin;
             if (group) layer.bounds = bounds;
@@ -2326,6 +2332,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
     if (dl) {
         if (s->kind == 30 && (s->flags & 24)) playLoops(display, dl, &dl->_loops, bytes, length);
         dlSetBoundsPos(dl, bounds, frame.origin);
+        if (s->kind == LoomMacResourceMedia) dlSetOpacity(dl, (float)s->args[2]);
     } else {
         layer.bounds = bounds;
         layer.position = frame.origin;

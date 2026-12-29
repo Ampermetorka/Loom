@@ -1449,11 +1449,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return true
     }
 
-    func settleLazyRowsForRustWake() {
-        let removed = settleLazyRows()
-        if !removed.isEmpty { runtime.parkDetachedLazyRows(removed) }
-    }
-
     func withSwiftScrollSync<R>(_ body: () -> R) -> R {
         wakeSwiftLayout()
         defer { rustPage?.flushPendingSync() }
@@ -1508,12 +1503,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func publishSettlingGeometry() -> Bool { runtime.publishGeometry(feedback: .heldFor(seconds: 0.25, now: ProcessInfo.processInfo.systemUptime)) }
 
     private weak var placedForInput: LoomRuntime?
-    private func layoutPage(_ size: CGSize, _ caller: StaticString = #function) {
-        syncRustPage(.update)
-        if rustPage?.adoptOpeningFrames() == true { placedForInput = runtime }
-    }
-
-    private func layoutShapingInParallel(_ size: CGSize) { layoutPage(size) }
 
     func syncNativesAfterPluginMove() { if !natives.isEmpty || !fields.isEmpty { syncFields(resizeOnly: true) } }
 
@@ -1567,7 +1556,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         } else if natives.isEmpty, rustDeferredLayout { nativeOrder = rustPage?.mediaOrder }
         defer { nativeOrder = nil }
         var presentedChanged = !resizeOnly
-        var representatives: [ObjectIdentifier: Element] = [:]
         if !renderer.scrollRaised.isEmpty || mediaContainers.values.contains(where: { $0.document.raised != nil }) { syncScrollRaised(animation: animation) }
         if !pressedGlass.isEmpty { dropReleasedGlass() }
         for (id, e) in controlElements where nativeKinds.contains(e.kind) {
@@ -1625,6 +1613,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
             if control is LoomNativeSnapshotControl { syncNativeSnapshot(control, e, id: id) }
             if let animated = control as? LoomNativeAnimatedControl { syncControlTimeline(animated, e, id: id) }
+            let level = placed != nil && runtime.hasOpacity && control.followsAncestorOpacity ? rustPage?.inputLayer(e)?.mediaLevel : nil
+            if level != nil || created && !(control is LoomHostFramedControl) {
+                if control.followsAncestorOpacity { followStaticOpacity(control, e, container?.view, level: level) } else { followedOpacity.reset(control.view) }
+            }
             let frame = control.frame(for: rect)
             if let framed = control as? LoomHostFramedControl {
                 if !nativeExits.isEmpty { nativeExits[id] = nil }
@@ -1648,10 +1640,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             } else if !nativeExits.isEmpty {
                 nativeExits[id] = nil
             }
-            if created {
-                if control.followsAncestorOpacity { followStaticOpacity(control, e, container?.view) } else { followedOpacity.reset(control.view) }
-                if !control.followsAncestorMotion, let layer = control.view.layer { followedTargets.apply(LoomFollowedAnimations(), to: layer, ownsFilters: layer is LoomLayer) }
-            }
+            if created, !control.followsAncestorMotion, let layer = control.view.layer { followedTargets.apply(LoomFollowedAnimations(), to: layer, ownsFilters: layer is LoomLayer) }
             let entrance = LoomHostedEntrance(isCommitted: committed, isSuppressed: nativeAppearSuppressed, isQuiet: renderer.quietAppears, holdsStill: holdsStill)
             if let motion, entrance.plays(created: created, wasAdopted: adoptedNativeIds.contains(id), isShown: container == nil || LoomView.drawsAppear(e), wasLive: lastLiveNatives.contains(id),
                                           isShared: natives.contains(where: { $0.key != id && $0.value.view === control.view })) {
@@ -1708,13 +1697,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 }
             }
             followFast[id] = nil
-        }
-        for (scrollId, e) in representatives where !placedContainers.contains(scrollId) {
-            if mediaContainer(for: e, placed: &placedContainers) == nil {
-                followFast = followFast.filter { $0.value != scrollId }
-                syncFields(animation: 0)
-                return
-            }
         }
         if presentedChanged, !renderer.presentations.isEmpty { orderPresentedNatives() }
         if !renderer.cubeSettles.isEmpty { renderer.cubeSettles.removeAll() }
@@ -3941,7 +3923,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             removed += r.removed
             let t1 = CACurrentMediaTime()
             let pins = alignment == nil ? capturePins(limit: 1, only: only, excluding: excludingAnchors) : []
-            layoutPage(bounds.size)
+            syncRustPage(.update)
+            if rustPage?.adoptOpeningFrames() == true { placedForInput = runtime }
             if applyPins(pins) { prefetchNear = true }
             if let alignment, let target = alignment.nextOffset {
                 setAnchoredOffset(alignment.scroll, target)

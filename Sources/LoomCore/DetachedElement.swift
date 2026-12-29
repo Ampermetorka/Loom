@@ -92,6 +92,11 @@ extension Element {
         touched = true; uniformPaint = false; dirty = [.layout, .paint]
     }
 
+    package func setMediaOpacity(_ value: CGFloat) {
+        updateStyle { $0.opacity = value }
+        styleStamp &+= 1
+    }
+
     package func place(_ size: CGSize) {
         frame = CGRect(origin: .zero, size: size)
         (needsLayout, subtreeNeedsLayout) = (false, false)

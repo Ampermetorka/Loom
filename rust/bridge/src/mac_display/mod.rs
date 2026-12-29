@@ -242,6 +242,7 @@ struct Presenter {
     direct_controls: bool,
     raises_in_scrolls: bool,
     stamp: Option<(u64, u64, u64, u64)>,
+    media_fades: Vec<(u32, f64)>,
     keys: LayerKeys,
     next: u64,
     previous: Tree,
@@ -1096,6 +1097,7 @@ impl Presenter {
         let mut pin_scroll: Option<(usize, usize, usize)> = None;
         let mut pins = Pins { held: &self.held, ..Pins::default() };
         let mut groups = std::mem::take(&mut self.groups);
+        self.media_fades.clear();
         groups.clear();
         groups.push((scene.commands.len(), 0usize, 0usize));
         self.counts.begin();
@@ -2371,6 +2373,17 @@ impl Presenter {
                             }
                             if stop as usize == i + 2
                                 && plain_box
+                                && let Some(child) = scene.commands.get(i + 1)
+                                && matches!(child.step, Step::Control { kind: Kind::Media, .. })
+                                && scene.lifted.is_none()
+                                && !leaving.waits(stop as usize)
+                                && (child.instance == cmd.instance || !self.keys.planes && self.routes.is_empty() && !has_pins)
+                            {
+                                fill_opacity = Some((i + 1, a));
+                                return Some(());
+                            }
+                            if stop as usize == i + 2
+                                && plain_box
                                 && let Some(fill_cmd) = scene.commands.get(i + 1)
                                 && fill_cmd.instance == cmd.instance
                                 && match fill_cmd.step {
@@ -3075,6 +3088,29 @@ impl Presenter {
                 style.args[3] = track.commit_delay();
                 node.looped = Some(Box::new((track.clone(), LoopPart::Shadow)));
             }
+            if style.kind == 11 {
+                style.args[0] = s.layout.paint(cmd.element).opacity;
+                style.args[2] = fill_opacity.take().filter(|(index, _)| *index == i).map_or(1., |(_, a)| a);
+                style.args[3] = if moves { s.layout.moving_opacity(cmd.element).unwrap_or(style.args[0]) } else { style.args[0] };
+                style.args[1] = groups.iter().rev().map(|&(_, at, _)| {
+                    let group = &tree.nodes[at].1;
+                    let parent = &group.style;
+                    match parent.kind {
+                        5 if group.looped.is_some() => {
+                            if let Some(e) = s.layout.element(group.instance as usize)
+                                && let Some(level) = s.layout.moving_opacity(e)
+                            {
+                                self.media_fades.push((e, level));
+                                level
+                            } else { parent.args[0] }
+                        }
+                        5 => parent.args[0],
+                        4 if parent.flags & (16 | 64) == 64 => parent.args[5],
+                        6 if parent.flags & 64 != 0 => parent.color[3],
+                        _ => 1.,
+                    }
+                }).fold(style.args[2], |level, opacity| level * opacity);
+            }
             let is_finite = |values: &[f64]| !values.iter().fold(false, |bad, v| bad | !v.is_finite());
             if !(is_finite(&style.frame) && is_finite(&style.args) && is_finite(&style.radii) && is_finite(&style.color) && is_finite(&node.operands)) {
                 return None;
@@ -3428,7 +3464,9 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
     let mut command = None;
     let snapshot = crate::page::with_display(page, |s, labels| {
         let stamp = (s.session_id, s.revision, s.resources, scale.to_bits());
-        if Some(stamp) == state.stamp {
+        if Some(stamp) == state.stamp
+            && state.media_fades.iter().all(|&(e, level)| s.layout.moving_opacity(e) == Some(level))
+        {
             return Some((stamp, None));
         }
         let state = &mut *state;
@@ -3940,6 +3978,53 @@ fn an_outside_shimmer_has_one_square_band_and_a_separate_corner_path() {
     assert_eq!(corners.style.flags & 6, 6);
     assert_eq!(corners.style.color, [1., 0., 0., 1.]);
     assert!(crate::free(page));
+}
+
+#[test]
+fn the_media_view_knows_its_own_opacity_and_what_the_display_shows() {
+    use crate::page::motion_tests::test_page;
+    for clip in ["", ".clip()"] {
+        let page = test_page(&format!(r#"
+            ScrollView {{
+                List(spacing: 0) {{
+                    for i in range(20) key i {{
+                        ZStack {{
+                            Media("badge").frame(width: 16, height: 16).opacity(0.5)
+                        }}.frame(height: 32).fillWidth(){clip}.opacity(0.25)
+                    }}.rowHeight(32)
+                }}
+            }}
+        "#));
+        let mut presenter = Presenter::default();
+        let tree = with_page_snapshot(page, |s| presenter.collect(s, 2., &mut None)).flatten().unwrap();
+        let mut media = tree.nodes.iter().map(|(_, node)| &node.style).filter(|style| style.kind == 11).peekable();
+        assert!(media.peek().is_some());
+        for style in media {
+            assert_eq!(style.args[..2], [0.5, 0.125], "{clip}");
+        }
+        assert!(crate::free(page));
+    }
+}
+
+#[test]
+fn a_fade_can_use_the_media_layer_only_when_it_is_the_only_child() {
+    use crate::page::motion_tests::test_page;
+    for sibling in ["", "Rect().fill(.accent).frame(width: 8, height: 8)"] {
+        let page = test_page(&format!(r#"
+            ZStack {{
+                Media("badge").frame(width: 16, height: 16)
+                {sibling}
+            }}.opacity(0.5)
+        "#));
+        let mut presenter = Presenter::default();
+        let tree = with_page_snapshot(page, |s| presenter.collect(s, 2., &mut None)).flatten().unwrap();
+        let styles = || tree.nodes.iter().map(|(_, node)| &node.style);
+        let media = styles().find(|style| style.kind == 11).unwrap();
+        assert_eq!(media.args[..2], [1., 0.5]);
+        assert_eq!(media.args[2], if sibling.is_empty() { 0.5 } else { 1. });
+        assert_eq!(styles().any(|style| style.kind == 5 && style.args[0] == 0.5), !sibling.is_empty());
+        assert!(crate::free(page));
+    }
 }
 
 #[test]
