@@ -41,7 +41,6 @@ enum P3WireOp {
     static let sliderTranslation: UInt8 = 0x55
     static let memoryReport: UInt8 = 0x56
     static let contactImpulse: UInt8 = 0x57
-    static let inverseAngularMass: UInt8 = 0x58
 
     static let sceneGround: UInt8 = 0x60
     static let sceneTower: UInt8 = 0x61
@@ -325,14 +324,6 @@ struct P3WireReader {
         P3Transform(p: v3(), q: quat())
     }
 
-    mutating func string() -> String {
-        let n = Int(u32())
-        guard n > 0, pos + n <= end else { return "" }
-        let s = String(decoding: bytes[pos..<(pos + n)], as: UTF8.self)
-        pos += n
-        return s
-    }
-
     mutating func optionalString() -> String? {
         let n = Int(u32())
         guard n > 0, pos + n <= end else { return nil }
@@ -345,10 +336,6 @@ struct P3WireReader {
         P3ContactEvent(shapeA: i32(), shapeB: i32(), bodyA: i32(), bodyB: i32(), point: v3(), normal: v3(), speed: f32())
     }
 
-}
-
-@inline(__always) func p3ReadU8(_ bytes: [UInt8], at offset: Int) -> UInt8 {
-    bytes[offset]
 }
 
 @inline(__always) func p3ReadU32(_ bytes: [UInt8], at offset: Int) -> UInt32 {

@@ -123,14 +123,24 @@ public final class P3World {
         body >= 0 && Int(body) < commandedAt.count && commandedAt[Int(body)] == snapshotCount
     }
 
-    func execScratch(_ encode: (inout P3WireWriter) -> Void) -> Int {
-        encode(&pending)
-        pendingCount &+= 1
+    private func send(_ out: inout [UInt8]) -> Int {
         pending.patchBatchCount(pendingCount)
-        let len = P3FFI.worldExec(handle, input: pending.bytes, out: &scratchOut)
+        let len = P3FFI.worldExec(handle, input: pending.bytes, out: &out)
         pending.resetForBatch()
         pendingCount = 0
         return len
+    }
+
+    package func modifyWorld(_ update: (UInt64) -> Void) {
+        if pendingCount > 0 { _ = send(&scratchOut) }
+        snapDirty = true
+        update(handle)
+    }
+
+    func execScratch(_ encode: (inout P3WireWriter) -> Void) -> Int {
+        encode(&pending)
+        pendingCount &+= 1
+        return send(&scratchOut)
     }
 
     private func createdId(_ len: Int) -> Int32 {
@@ -155,12 +165,8 @@ public final class P3World {
     private func execSnap(_ encode: (inout P3WireWriter) -> Void) -> Int {
         encode(&pending)
         pendingCount &+= 1
-        pending.patchBatchCount(pendingCount)
-        let len = P3FFI.worldExec(handle, input: pending.bytes, out: &snapBuf)
-        pending.resetForBatch()
-        pendingCount = 0
-        snapLen = len
-        return len
+        snapLen = send(&snapBuf)
+        return snapLen
     }
 
     private func ensureSnapshot() {
@@ -301,7 +307,7 @@ public final class P3World {
         var out: [(String, Int)] = []
         out.reserveCapacity(n)
         for _ in 0..<n {
-            out.append((r.string(), Int(r.u64())))
+            out.append((r.optionalString() ?? "", Int(r.u64())))
         }
         return out
     }
@@ -322,7 +328,7 @@ public final class P3World {
 
     public func isValid(_ body: Int32) -> Bool {
         guard let off = bodyOffset(body) else { return false }
-        return (p3ReadU8(snapBuf, at: off) & 1) != 0
+        return (snapBuf[off] & 1) != 0
     }
 
     public func destroyBody(_ body: Int32) {
@@ -334,7 +340,7 @@ public final class P3World {
 
     public func bodyType(_ body: Int32) -> P3BodyType {
         guard let off = bodyOffset(body) else { return .static }
-        return P3BodyType(rawValue: (p3ReadU8(snapBuf, at: off) >> 2) & 3) ?? .static
+        return P3BodyType(rawValue: (snapBuf[off] >> 2) & 3) ?? .static
     }
 
     public func userData(_ body: Int32) -> Int32 {
@@ -380,7 +386,7 @@ public final class P3World {
     public func isAwake(_ body: Int32) -> Bool {
         if awakeStale { ensureSnapshot() }
         guard let off = bodyOffset(body) else { return false }
-        return (p3ReadU8(snapBuf, at: off) & 2) != 0
+        return (snapBuf[off] & 2) != 0
     }
 
     public func interpolatedTransform(_ body: Int32, alpha: Float) -> P3Transform {
@@ -413,7 +419,7 @@ public final class P3World {
 
     public func inverseAngularMass(_ body: Int32, along axis: V3) -> Float {
         guard p3Valid(axis), let off = bodyOffset(body) else { return 0 }
-        let bf = p3ReadU8(snapBuf, at: off)
+        let bf = snapBuf[off]
         guard (bf & 1) != 0, ((bf >> 2) & 3) == P3BodyType.dynamic.rawValue else { return 0 }
         let m00 = p3ReadF32(snapBuf, at: off + 125)
         let m01 = p3ReadF32(snapBuf, at: off + 129)
@@ -580,7 +586,7 @@ public final class P3World {
 
     public func isSensor(_ shape: Int32) -> Bool {
         guard let off = shapeOffset(shape) else { return false }
-        return (p3ReadU8(snapBuf, at: off) & 2) != 0
+        return (snapBuf[off] & 2) != 0
     }
 
     @discardableResult
@@ -613,7 +619,7 @@ public final class P3World {
 
     public func hingeAngle(_ j: Int32) -> Float {
         guard let off = jointOffset(j) else { return 0 }
-        let kind = (p3ReadU8(snapBuf, at: off) >> 1) & 7
+        let kind = (snapBuf[off] >> 1) & 7
         if kind == P3JointType.hinge.rawValue {
             return p3ReadF32(snapBuf, at: off + 5)
         }
@@ -627,7 +633,7 @@ public final class P3World {
 
     public func sliderTranslation(_ j: Int32) -> Float {
         guard let off = jointOffset(j) else { return 0 }
-        let kind = (p3ReadU8(snapBuf, at: off) >> 1) & 7
+        let kind = (snapBuf[off] >> 1) & 7
         if kind == P3JointType.slider.rawValue {
             return p3ReadF32(snapBuf, at: off + 5)
         }
@@ -732,17 +738,21 @@ public final class P3World {
         }
     }
 
+    private func cast(_ encode: (inout P3WireWriter) -> Void) -> P3RayHit? {
+        let len = execScratch(encode)
+        guard len >= 5 else { return nil }
+        var r = P3WireReader(scratchOut, start: 4, end: len)
+        guard r.bool() else { return nil }
+        return P3RayHit(shape: r.i32(), body: r.i32(), point: r.v3(), normal: r.v3(), fraction: r.f32())
+    }
+
     public func rayCastClosest(from p1: V3, to p2: V3, mask: UInt32 = 0xFFFF_FFFF) -> P3RayHit? {
-        let len = execScratch { w in
+        cast { w in
             w.u8(P3WireOp.rayCastClosest)
             w.v3(p1)
             w.v3(p2)
             w.u32(mask)
         }
-        guard len >= 5 else { return nil }
-        var r = P3WireReader(scratchOut, start: 4, end: len)
-        guard r.bool() else { return nil }
-        return P3RayHit(shape: r.i32(), body: r.i32(), point: r.v3(), normal: r.v3(), fraction: r.f32())
     }
 
     public func overlap(_ shape: P3QueryShape, at xf: P3Transform, mask: UInt32 = 0xFFFF_FFFF, _ results: inout [Int32]) {
@@ -760,23 +770,15 @@ public final class P3World {
     }
 
     public func shapeCast(_ shape: P3QueryShape, from xf: P3Transform, translation: V3, mask: UInt32 = 0xFFFF_FFFF) -> P3ShapeCastHit? {
-        shapeCast(shape, from: xf, translation: translation, mask: mask, ignoringSeparatingInitialHits: false)
-    }
-
-    package func shapeCast(_ shape: P3QueryShape, from xf: P3Transform, translation: V3, mask: UInt32, ignoringSeparatingInitialHits: Bool, ignoring body: Int32 = -1) -> P3ShapeCastHit? {
-        let len = execScratch { w in
+        cast { w in
             w.u8(P3WireOp.shapeCast)
             w.queryShape(shape)
             w.transform(xf)
             w.v3(translation)
             w.u32(mask)
-            w.u8(ignoringSeparatingInitialHits ? 1 : 0)
-            w.i32(body)
+            w.u8(0)
+            w.i32(-1)
         }
-        guard len >= 5 else { return nil }
-        var r = P3WireReader(scratchOut, start: 4, end: len)
-        guard r.bool() else { return nil }
-        return P3ShapeCastHit(shape: r.i32(), body: r.i32(), point: r.v3(), normal: r.v3(), fraction: r.f32())
     }
 
     public func particleColliders(limit: Int, includeSensors: Bool = false)

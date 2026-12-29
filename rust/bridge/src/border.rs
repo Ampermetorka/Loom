@@ -3654,6 +3654,26 @@ pub fn physics_kernels() -> loom_physics_ffi::Kernels {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn loom_physics_limits(trust: u8) -> protocol::SettingsLimits {
+    protocol::SettingsLimits::preset(trust)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn loom_physics_same_limits(a: protocol::SettingsLimits, b: protocol::SettingsLimits) -> bool {
+    a == b
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn loom_physics_defaults() -> protocol::Settings {
+    protocol::Settings::default()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn loom_physics_validated(settings: protocol::Settings) -> protocol::Settings {
+    settings.validated()
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn loom_physics_snapshot(data: *const u8, length: usize) -> protocol::Snapshot {
     guard(protocol::Snapshot::default(), || {
         lend(data, length, |bytes| {
@@ -4632,6 +4652,117 @@ extern "C" fn loom_particle_letters(codes: particle_cloud::Packed, count: usize)
 #[unsafe(no_mangle)]
 extern "C" fn loom_particle_budget(trust: u8) -> usize {
     guard(0, || particle_cloud::budget(trust))
+}
+
+use crate::terrain_particles::{character, vehicle};
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_vehicle_open(data: *const u8, count: usize, body: i32, extent: f32) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend_short(data, count, |bytes| {
+            bytes.map_or(REFUSED_ANSWER, |b| vehicle::create(b, body, extent))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_vehicle_wheel(
+    id: u64,
+    index: usize,
+    mount: LoomRigVector,
+    base: LoomRigQuaternion,
+    radius: f32,
+    drive: bool,
+    steer: bool,
+) {
+    guard((), || {
+        vehicle::update(id, |car| car.wheel(index, mount.into(), base.into(), radius, drive, steer));
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_vehicle_remove_wheel(id: u64, index: usize) {
+    guard((), || {
+        vehicle::update(id, |car| car.remove_wheel(index));
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_vehicle_drive(id: u64, throttle: f32, steer: f32, brake: f32) {
+    guard((), || {
+        vehicle::update(id, |car| car.drive([throttle, steer, brake]));
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_vehicle_step(world: u64, id: u64, dt: f32) {
+    guard((), || vehicle::step(world, id, dt))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_vehicle_placement(
+    id: u64,
+    index: usize,
+    p: LoomRigVector,
+    q: LoomRigQuaternion,
+) -> LoomRigPose {
+    guard(LoomRigPose::default(), || vehicle::placement(id, index, p, q))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_vehicle_stats(id: u64, velocity: LoomRigVector, rotation: LoomRigQuaternion) -> vehicle::Stats {
+    guard(vehicle::Stats::default(), || vehicle::stats(id, velocity, rotation))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_character_open(
+    bytes: *const u8,
+    count: usize,
+    half: LoomRigVector,
+    offset: LoomRigVector,
+    mask: u32,
+    extent: f32,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(bytes, count, |input| {
+            input.map_or(REFUSED_ANSWER, |s| {
+                character::create(s, half, offset, mask, extent)
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_character_walk(id: u64, x: f32, z: f32) {
+    guard((), || {
+        character::update(id, |v| v.walk(x, z));
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_character_jump(id: u64, speed: f32, standard: bool) {
+    guard((), || {
+        character::update(id, |v| v.jump((!standard).then_some(speed)));
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_character_placed(id: u64) {
+    guard((), || {
+        character::update(id, |v| v.placed());
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_character_grounded(id: u64) -> bool {
+    guard(false, || {
+        character::update(id, |v| v.grounded()).unwrap_or(false)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_character_step(world: u64, body: i32, id: u64, dt: f32) {
+    guard((), || character::step(world, body, id, dt))
 }
 
 use crate::terrain_particles::grass::{self, DustState, Field as GrassField};
