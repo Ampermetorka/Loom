@@ -97,7 +97,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     }
     private(set) var plainViews = LoomPlainViews(hosting: LoomPageLayers.defaultNativeKinds)
 
-    @inline(__always) func hostsNative(_ kind: NodeKind) -> Bool { plainViews.hosts(kind) }
     var composer: LoomTransformComposer?
     var pluginsMoveGlass = false {
         didSet {

@@ -1444,12 +1444,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func rowElement(id: String, index: Int) -> Element? { rowTarget([.string("motionRow"), .string(id), .int(index)], inspect: true) }
 
-    func traceSwift(_ reason: @autoclosure () -> String, _ caller: StaticString = #function) {
-        #if DEBUG
-        if LoomSwiftTrial.enabled, presentsPageScenes { _ = LoomSwiftTrial.write("wake", runtime.document.pageID, String(describing: caller), reason()) }
-        #endif
-    }
-
     func wakeSwiftLayout(_ caller: StaticString = #function, id: String = "", reason: String = "layout.deferred") {
         if refuseSwift(reason, caller, id: id) { return }
     }

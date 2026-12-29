@@ -706,6 +706,7 @@ struct RareLayout: StylePart {
         return t.v.counter.isEmpty && t.v.roll == .null && t.v.alongPath == .null && t.v.glyphRange == .null
     }
     package var hasCounter: Bool { !(rare?.v.text?.v.counter.isEmpty ?? true) }
+    package var followsPath: Bool { rare?.v.text.map { $0.v.alongPath != .null } ?? false }
     package var leafText: (spans: Value, strike: Bool, underline: Bool, legacyStrike: Bool, smooth: Bool, firstLineIndent: CGFloat, secretText: String, secretFormat: String, markdownLinkInk: ColorRef?, markdown: String, markdownInk: ColorRef?, markdownLink: String, truncation: UInt8, kerning: CGFloat)? {
         rare?.v.text.map { ($0.v.spans, $0.v.strikethrough, $0.v.underline, $0.v.legacyStrike, $0.v.smoothFonts, $0.v.firstLineIndent, $0.v.secretText, $0.v.secretFormat, $0.v.markdownLinkInk, $0.v.markdown, $0.v.markdownInk, $0.v.markdownLink, $0.v.truncation, $0.v.kerning) }
     }
