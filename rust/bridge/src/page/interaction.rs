@@ -2256,6 +2256,42 @@ mod tests {
     }
 
     #[test]
+    fn a_field_that_goes_away_with_the_keyboard_reports_the_end_of_its_focus_once() {
+        use Input::{Int, Text};
+
+        install_field_host();
+        for field in [
+            r#"TextField("Find", text: $find)"#,
+            r#"SearchField("Find", text: $find)"#,
+            r#"TokenField("Find", text: $find, tokens: [])"#,
+            r#"TokenField("Find", text: $find, tokens: [["id": 1, "title": "Ann"]])"#,
+        ] {
+            let id = hosted(&format!(r#"
+                state log = ""
+                state find = ""
+                state shown = true
+                VStack(spacing: 0) {{
+                    if shown {{
+                        {field}.id("find").frame(width: 180, height: 40)
+                            .onChange {{ if newValue == "ab" {{ shown = false }} }}
+                            .onFocus {{ log = "\(log)\(focused) \(responder) \(animated), " }}
+                    }}
+                    TextField("Name").id("name").frame(width: 180, height: 30)
+                }}
+            "#));
+            assert_eq!(send_to_field(id, &[Int(16), Text("find"), Int(0)]), 1, "{field}");
+            send_to_field(id, &[Int(12), Text("a")]);
+            assert_eq!(field_state(id).0, "true true true, ", "{field}");
+            send_to_field(id, &[Int(12), Text("b")]);
+            let left = "true true true, false false true, ";
+            assert_eq!(field_state(id), (left.to_owned(), "ab".to_owned(), None), "{field}");
+            send_to_field(id, &[Int(16), Text("name"), Int(0)]);
+            assert_eq!(field_state(id).0, left, "{field}");
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn a_focus_handler_can_shut_its_own_field() {
         use Input::{Bool, Int, List, Null};
 

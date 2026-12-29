@@ -79,7 +79,7 @@ impl Session<'_> {
     pub(crate) fn hold_focused(&mut self, instance: Option<u32>) {
         if let Some(at) = instance {
             self.frame.focused = self.instances().get(at as usize).and_then(|item| {
-                if item.kind != Kind::TextField as u8 {
+                if !matches!(Kind::from_code(item.kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField)) {
                     return None;
                 }
                 let props = item.properties.slice(self.properties())?;
