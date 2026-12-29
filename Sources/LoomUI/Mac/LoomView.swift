@@ -231,6 +231,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var boundFieldTexts: [ObjectIdentifier: String] = [:]
     private(set) var pressed: Element?
     public internal(set) var focused: Element?
+    var focusHandle: Value? { if let focused { rustPage?.keyIdentity(focused) } else { .null } }
     var focusAnnouncer: (LoomAccessibilityElement) -> Void = { NSAccessibility.post(element: $0, notification: .focusedUIElementChanged) }
     let focusRing: CALayer = {
         let l = CALayer()
@@ -3303,6 +3304,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func routeGameKey(_ event: NSEvent, down: Bool) {
+        guard !down || LoomDocumentModal.allowsKeys(self) else { return }
         if down, event.keyCode == 53 { releasePointerLock() }
         if plugins.contains(where: { down ? $0.keyDown(self, event: event) : $0.keyUp(self, event: event) }) { return }
         let name = LoomPlugins.keyName(event)
@@ -3323,13 +3325,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if event.keyCode == 53 { releasePointerLock() }
         if plugins.contains(where: { $0.keyDown(self, event: event) }) { return }
+        if rustDeferredLayout, focused != nil || event.keyCode == 48 { updateIfPending(); _ = rustPage?.tabRing() }
         let name = LoomView.keyName(event)
-        if routesKeys, let routed = name ?? (routesShortcutKeys ? LoomView.shortcutKeyName(event) : nil), !focusTakesKey(routed),
+        if let name, focusTakesKey(name) { rustPage?.focusKey(name, repeats: event.isARepeat); return }
+        if routesKeys, let routed = name ?? (routesShortcutKeys ? LoomView.shortcutKeyName(event) : nil),
            handleTaking("key", [.string(routed), LoomView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)], directInput: (routesShortcutKeys || routed == "return" || routed == "space") && !event.isARepeat) { return }
-        if rustDeferredLayout, focused != nil || event.keyCode == 48 { updateIfPending(); _ = rustPage?.tabRing(refresh: true) }
         if focused == nil, layerScrollMotion.keyDown(event) { return }
         if event.keyCode == 48 { return moveFocus(forward: !event.modifierFlags.contains(.shift)) }
-        if let name, focusTakesKey(name) { rustPage?.focusKey(name, repeats: event.isARepeat); return }
         if name == "escape" { focus(nil) } else { super.keyDown(with: event) }
     }
 

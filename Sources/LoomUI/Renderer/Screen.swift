@@ -4229,7 +4229,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func takesShortcut(_ name: String, modifiers: UInt32) -> Bool {
-        guard routesShortcutKeys, modifiers & 30 == 18, LoomKeyNames.shortcut(0, characters: name, modifiers: .control) != nil, !keepsShortcuts else { return false }
+        guard allowsKeys, routesShortcutKeys, modifiers & 30 == 18, LoomKeyNames.shortcut(0, characters: name, modifiers: .control) != nil, !keepsShortcuts else { return false }
         if editing ? ["a", "c", "x", "z"].contains(name) : name == "c" && copyingScreen != nil { return false }
         if let child = keyboardChild, child.takesShortcut(name, modifiers: modifiers) { return true }
         guard Self.shortcutKeys(name, modifiers: modifiers).contains(where: { offersKey($0, in: rustFieldElement ?? painter.field?.element, modifiers: modifiers) }) else { return false }
@@ -4279,6 +4279,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func takes(_ name: String, modifiers: UInt32) -> Bool {
+        guard allowsKeys else { return false }
         if showsMenu {
             key(name, modifiers: modifiers)
             return true
@@ -4417,8 +4418,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func takeFocusReveal() -> Element? {
         defer { unrevealed = nil }
-        guard let e = unrevealed else { return nil }
-        return e === painter.field?.element || e === painter.timeEntry?.element || e === focused ? e : nil
+        return unrevealed.flatMap { $0 === painter.field?.element || $0 === painter.timeEntry?.element || $0 === focused ? $0 : nil }
     }
 
     public func focusControl(_ next: Element) {

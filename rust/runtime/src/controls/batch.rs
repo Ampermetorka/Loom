@@ -1874,25 +1874,15 @@ impl Controls {
                     let focused = self.focus.and_then(|at| Some((at, *scene.targets.get(at as usize)?)));
                     match focused {
                         None => self.scroll_by_key(scene, key),
-                        Some((instance, t))
-                            if t.control.kind == Kind::Segments
-                                && matches!(key, "left" | "right") =>
-                        {
-                            if !t.control.disabled
-                                && !t.control.busy
-                                && let Some(choice) = ChoiceInput::find(scene.choices, instance)
-                                && let Some(index) = choice.neighbour(key == "right")
-                            {
-                                self.changes.push(Change::TouchTitles {
-                                    instance,
-                                    touch: Touch::Reveal(index),
-                                });
-                                self.changes.push(Change::Pick { instance, index });
-                            } else {
-                                self.changes.push(Change::Consumed);
-                            }
-                        }
                         Some((instance, t)) => match focused_key(key, t.control) {
+                            KeyResult::Select(right) => {
+                                if let Some(index) = ChoiceInput::find(scene.choices, instance).and_then(|choice| choice.neighbour(right)) {
+                                    self.changes.push(Change::TouchTitles { instance, touch: Touch::Reveal(index) });
+                                    self.changes.push(Change::Pick { instance, index });
+                                } else {
+                                    self.changes.push(Change::Consumed);
+                                }
+                            }
                             KeyResult::Pass if t.control.kind == Kind::Field => (),
                             KeyResult::Pass => self.scroll_by_key(scene, key),
                             KeyResult::Clear => self.set_focus(None),

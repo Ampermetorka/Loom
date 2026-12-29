@@ -36,6 +36,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private var retiredHostTexts: [String] = []
     private(set) var needsHostTexts = false
     private var page: LoomBridgeObject? { session?.handle }
+    func focusTakes(_ name: String) -> Bool? { page?.focusTakes(name) }
     private(set) var keyTarget: Element?
     func followKeys() { keyTarget = target([.string("keyboardFocus")]) }
     var isAwake = true

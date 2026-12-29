@@ -3783,13 +3783,29 @@ impl<'doc> Page<'doc> {
         Ok(steps)
     }
 
-    pub fn first_editor(&mut self) -> Option<InstanceId> {
-        self.sync_controls().ok()?;
-        let targets = self.interaction.as_ref()?.view.targets();
-        self.session.instances().iter().enumerate().find_map(|(at, item)| {
-            (crate::layout::tree::Kind::from_code(item.kind)?.is_input() && !targets.get(at)?.control.disabled
-                && !self.layout.is_out_of_sight(self.layout.element(at)?)).then_some(item.identity)
-        })
+    pub fn first_editor(&mut self, after: Option<u32>) -> Result<Option<u32>> {
+        self.sync_controls()?;
+        let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
+        let scene = view.scene().ok_or(Error::PageFault)?;
+        let items = self.session.instances();
+        let is_input = |at: u32| items.get(at as usize)
+            .and_then(|item| crate::layout::tree::Kind::from_code(item.kind))
+            .is_some_and(crate::layout::tree::Kind::is_input);
+        let order = scene.focus_order;
+        let start = after.filter(|&at| !is_input(at)).and_then(|at| {
+            order.iter().position(|&id| id == at).map(|index| index + 1)
+                .or_else(|| scene.focus_left_out.iter().find(|&&(id, _)| id == at).map(|&(_, index)| index as usize))
+        }).unwrap_or(0);
+        Ok(order.iter().skip(start).chain(order.iter().take(start)).copied().find(|&at| {
+            is_input(at) && self.layout.element(at as usize).is_some_and(|e| !self.layout.is_out_of_sight(e))
+        }))
+    }
+
+    pub fn focus_takes_key(&mut self, at: u32, key: &str) -> Option<bool> {
+        use crate::controls::{keyboard::{focused_key, KeyResult}, widgets::Kind};
+        if !self.tab_visible(at) { return None; }
+        let control = self.interaction.as_ref()?.view.targets().get(at as usize)?.control;
+        Some(control.kind != Kind::Field && focused_key(key, control) != KeyResult::Pass)
     }
 
     pub fn tab_visible(&mut self, at: u32) -> bool {

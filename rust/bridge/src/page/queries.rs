@@ -709,9 +709,28 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let boundary = edge.and_then(|at| items.get(at as usize)).is_some_and(|item| Some(item.identity) == current);
             w.byte(boundary.into())?;
         }
-        [Input::Text("tabStop"), Input::Bool(forward), from] => {
+        [Input::Text("focusRoute"), from, Input::Text(key)] if key.len() <= 128 => {
+            let id = match from {
+                Input::Null => page.focused_identity().map(|id| id.0 as i64),
+                Input::Int(id) => Some(id),
+                _ => return None,
+            };
+            let takes = if let Some(id) = id {
+                instance(page, id).and_then(|at| page.focus_takes_key(at, key)).or_else(|| { *reason = Reason::Stale; None })?
+            } else { false };
+            w.byte(takes.into())?;
+        }
+        [Input::Text("tabStop"), direction, from] => {
             let current = focus_target(page, from).or_else(|| { *reason = Reason::Stale; None })?;
-            if let Some(next) = page.tab_stop(current, forward).ok()? {
+            let stop = match direction {
+                Input::Bool(forward) => page.tab_stop(current, forward),
+                Input::Text("editor") => {
+                    let after = current.or_else(|| page.focused_identity().and_then(|id| instance(page, id.0 as i64)));
+                    page.first_editor(after)
+                }
+                _ => return None,
+            };
+            if let Some(next) = stop.ok()? {
                 let items = page.snapshot().ok()?.session.instances();
                 let item = items.get(next as usize)?;
                 w.u64(u64::from(item.node.0) << 32 | u64::from(crate::mac_display::name(items, next as usize)))?;
@@ -746,7 +765,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
         }
         [Input::Text("firstEditor")] => {
-            if let Some(id) = page.first_editor() { w.u64(id.0)?; }
+            if let Some(at) = page.first_editor(None).ok()? {
+                w.u64(page.snapshot().ok()?.session.instances().get(at as usize)?.identity.0)?;
+            }
         }
         [Input::Text("fieldOrder")] => {
             for item in page.snapshot().ok()?.session.instances() {
@@ -3631,6 +3652,67 @@ VStack { Rect().frame(width: 40, height: 30).id("row").disabled(locked) }.disabl
             assert!(rect("absent").is_none());
             assert_eq!(query(id, &[Input::Text("namedLayer"), Input::Text("child")]).unwrap().len(), 16);
         }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn first_editor_uses_tab_order_after_a_control_even_with_equal_field_names() {
+        use Input::{Bool, Int, Null, Text};
+        let id = test_page(r#"state draft = ""
+            VStack {
+                for i in range(3) key i {
+                    TextField("Field", text: $draft).frame(width: 120, height: 24).disabled(i == 1).id("same")
+                    if i == 0 { Rect().frame(width: 80, height: 20).onTap { emit("pick") } }
+                }
+            }"#);
+        let stop = |direction, from| {
+            let row = query(id, &[Text("tabStop"), direction, from]).unwrap();
+            i64::from_le_bytes(row[12..20].try_into().unwrap())
+        };
+        let first = stop(Text("editor"), Null);
+        let button = stop(Bool(true), Int(first));
+        let second = stop(Text("editor"), Int(button));
+        assert_ne!(first, second);
+        assert_eq!(stop(Bool(true), Int(button)), second);
+        assert_eq!(stop(Bool(false), Int(second)), button);
+        assert_eq!(stop(Bool(false), Int(button)), first);
+        assert_eq!(stop(Text("editor"), Int(second)), first);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn focused_arrows_precede_shortcuts_without_following_a_replacement() {
+        use crate::page::{Event, Output, SlotId, perform};
+        use Input::{Bool, Int, Null, Text};
+        let id = test_page(r#"state rows = [1, 2, 3]
+            state choice = 0
+            VStack {
+                for i in rows key i {
+                    Segments(titles: ["One", "Two"], binding: $choice).frame(width: 120, height: 32).disabled(i == 2).id("same")
+                }
+            }"#);
+        let tab = |forward, from| {
+            let row = query(id, &[Text("tabStop"), Bool(forward), from]).unwrap();
+            i64::from_le_bytes(row[12..20].try_into().unwrap())
+        };
+        let route = |who, key| query(id, &[Text("focusRoute"), Int(who), Text(key)]);
+        let first = tab(true, Null);
+        let last = tab(true, Int(first));
+        assert_ne!(first, last);
+        assert_eq!(tab(false, Int(last)), first);
+        assert_eq!(route(first, "right"), Some(vec![1]));
+        assert_eq!(route(last, "up"), Some(vec![0]));
+        let handle = find::<PageHandle>(id).unwrap();
+        {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let mut surface = live.surface;
+            surface.viewport.width += 40.;
+            perform(live, surface, &[Event::Set(SlotId(0), Input::List(&[Int(4), Int(2), Int(3)]))], &[], Output::Advance).unwrap();
+        }
+        assert_eq!(route(first, "right"), None);
+        assert_eq!(route(last, "escape"), Some(vec![1]));
+        assert_ne!(tab(true, Null), first);
         assert!(crate::free(id));
     }
 

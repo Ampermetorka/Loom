@@ -569,7 +569,8 @@ pub(crate) fn point_out(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer
 
 pub(super) fn focus_key(live: &mut super::LivePage, identity: i64, key: &str, repeats: bool) -> Option<()> {
     let at = super::queries::instance(&live.page, identity)?;
-    if !live.page.tab_visible(at) || key.len() > 128 { return None }
+    if key.len() > 128 { return None }
+    if !live.page.focus_takes_key(at, key)? { return Some(()) }
     live.page.ring(Some(loom_runtime::identity::InstanceId(identity as u64))).ok()?;
     let time = live.surface.now;
     let keys = [TimedInput { time, event: Control::RepeatsKey }, TimedInput { time, event: Control::Key(key) }, TimedInput { time, event: Control::Focus(None) }];
@@ -4067,10 +4068,14 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         "#);
         let next = super::super::queries::query(id, &[Text("tabStop"), Bool(true), Null]).unwrap();
         let identity = i64::from_le_bytes(next[12..20].try_into().unwrap());
-        let key = |target, repeats| dispatch(id, Some(&[b"LPS1LPI1", &written(&[Text("focusKey"), Int(target), Text("return"), Bool(repeats)])[..]].concat())).state;
-        assert_ne!(key(identity ^ 1, false), crate::DONE);
-        assert_eq!(key(identity, false), crate::DONE);
-        assert_eq!(key(identity, true), crate::DONE);
+        let key = |target, name, repeats| {
+            let bytes = written(&[Text("focusKey"), Int(target), Text(name), Bool(repeats)]);
+            dispatch(id, Some(&[b"LPS1LPI1", &bytes[..]].concat())).state
+        };
+        assert_ne!(key(identity ^ 1, "return", false), crate::DONE);
+        assert_eq!(key(identity, "up", false), crate::DONE);
+        assert_eq!(key(identity, "return", false), crate::DONE);
+        assert_eq!(key(identity, "return", true), crate::DONE);
         crate::with_page_snapshot(id, |snap| {
             assert_eq!(snap.session.values().text(snap.session.state()[0]).unwrap(), "xx");
         }).unwrap();

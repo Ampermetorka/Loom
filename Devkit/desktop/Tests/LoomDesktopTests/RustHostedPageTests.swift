@@ -247,7 +247,10 @@ final class RustHostedPageTests: XCTestCase {
         XCTAssertEqual(screen.editorSession, session)
         screen.edit(0, session: session, range: nil, text: "文", selected: nil)
         screen.key("tab", modifiers: 0)
-        XCTAssertNotEqual(try XCTUnwrap(screen.editorSession), session)
+        let second = try XCTUnwrap(screen.editorSession)
+        XCTAssertNotEqual(second, session)
+        screen.key("tab", modifiers: 1)
+        XCTAssertNotEqual(try XCTUnwrap(screen.editorSession), second)
         screen.edit(0, session: session, range: nil, text: "late", selected: nil)
         XCTAssertEqual(screen.runtime.value(of: "draft"), .string("a文b")); XCTAssertTrue(screen.drawsRustPage)
     }
