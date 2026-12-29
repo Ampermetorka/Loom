@@ -129,14 +129,11 @@ extension LoomUserPrelude {
         }
     }
 
-    enum Use {
+    enum Use: Equatable {
         case open
         case prewarm(evicting: Bool)
 
-        var isPrewarm: Bool {
-            if case .prewarm = self { return true }
-            return false
-        }
+        var isPrewarm: Bool { self != .open }
     }
 
     static func screenLiterals(in document: Document, valid: (String) -> Bool) -> [String] {
