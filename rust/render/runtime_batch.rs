@@ -722,7 +722,7 @@ pub(super) fn draw(
         if !raised && page.display.drawing().is_some_and(|scene| scene.airborne > 0) {
             batch.airborne.push((batch.host_path.clone(), origin));
         }
-        let color = if raised { 0 } else { page.resources.background() };
+        let color = if part.is_some_and(|slice| slice.hides(loom_render::planes::BELOW)) { 0 } else { page.resources.background() };
         if color & 255 != 0 {
             batch.spend(1)?;
             let quad = Quad { shape: BoxShape { frame: layer.frame, ..Default::default() }, color, ..Default::default() };

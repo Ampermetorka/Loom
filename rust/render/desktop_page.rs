@@ -1316,7 +1316,7 @@ impl DesktopPage {
                 let id: u64 = id.parse().map_err(|_| Error::Index)?;
                 let part: usize = part.parse().map_err(|_| Error::Index)?;
                 let index = self.children.iter().position(|c| c.1 == id).ok_or(Error::Index)?;
-                if keys[index].0 != handle || !(2..32).contains(&part) || source.is_empty() {
+                if keys[index].0 != handle || self.children[index].2.media_only || !(1..32).contains(&part) || source.is_empty() {
                     return Err(Error::Index);
                 }
                 split[index] |= 1 << part;

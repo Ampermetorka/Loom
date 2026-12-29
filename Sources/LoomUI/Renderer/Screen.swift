@@ -193,9 +193,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 let name = Painter.source(item)
                 guard let child = inLayers[name] ?? embedded?(name), nested[name] == nil, !child.isDrawn(with: frameRoot ?? self) else { return }
                 prepare(child, for: item)
-                (child.parent, child.hostElement) = (self, item)
                 let place = window(item), inner = Painter.inner(CGRect(origin: .zero, size: item.frame.size), item.style.padding)
-                child.layoutOriginAtPaint = place.apply(.zero)
+                (child.parent, child.hostElement, child.layoutOriginAtPaint) = (self, item, place.apply(.zero))
                 child.placement = Affine.translation(inner.minX, inner.minY).then(place).then(placement)
                 child.beginFrame(inner.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
                 defer { child.drawing = false }
@@ -209,6 +208,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 child.rustPagePlace = result.children.isEmpty ? (result.handle, child.size, scale) : nil
                 children.append(contentsOf: result.children)
                 children.append(("\u{1f}\(handle):\(name)", result.handle, child.paintsBackground ? child.background.packed : 0, false))
+                for (slot, owner) in lifted where parent == nil && owner === child { children.append(("\u{1e}\(result.handle):1:\(slot)", 0, 0, false)) }
                 for (slot, layer) in raised where layer.screen === child && layer.presented == nil && parent == nil {
                     guard let part = child.pagePart(layer.plane), part != 2 || child.document.uses(.aboveNatives) else { continue }
                     children.append(("\u{1e}\(result.handle):\(part):\(slot)", 0, 0, false))
