@@ -802,11 +802,15 @@ pub(super) fn drawing(
     nested.depth = batch.depth;
     nested.blend = batch.blend;
     nested.clips[..batch.depth].copy_from_slice(&batch.clips[..batch.depth]);
+    if matches!(list.commands, [Command::Quad(0)]) {
+        (nested.keeps_wholes, nested.opened) = (batch.keeps_wholes, batch.opened.clone());
+    }
     if let Some(t) = exact {
         nested.exact(t, list.commands, opacity)?;
     } else {
         nested.draw(list.commands, opacity)?;
     }
     batch.remaining = nested.remaining;
+    batch.wholes.append(&mut nested.wholes);
     Ok(())
 }
