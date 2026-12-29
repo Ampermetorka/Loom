@@ -141,16 +141,72 @@ impl Painter<'_> {
             crate::border::contour(&mut out, inner, radii, 0.5522847498);
             elements(&out.verbs, &out.points).ok_or(Error::Index)
         };
-        let mut layer = image.empty();
+        let fill_elements = (quad.color & 255 != 0).then(|| outline(0.)).transpose()?;
+        let border = f64::from(quad.border);
+        let stroke_elements = (quad.border > 0. && quad.border_color & 255 != 0)
+            .then(|| outline(border / 2.))
+            .transpose()?;
+        if fill_elements.is_none() && stroke_elements.is_none() {
+            return Ok(());
+        }
+        let mut bounds: Option<[f64; 4]> = None;
+        let mut extend = |b: [f64; 4], pad: f64| {
+            let expanded = [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
+            bounds = Some(bounds.map_or(expanded, |cur| {
+                [
+                    cur[0].min(expanded[0]),
+                    cur[1].min(expanded[1]),
+                    cur[2].max(expanded[2]),
+                    cur[3].max(expanded[3]),
+                ]
+            }));
+        };
+        if let Some(ref elems) = fill_elements
+            && let Some(b) = control_bounds(elems, device)
+        {
+            extend(b, 1.);
+        }
+        if let Some(ref elems) = stroke_elements
+            && let Some(b) = control_bounds(elems, device)
+        {
+            extend(b, border / 2. * 4. * self.scale + 1.);
+        }
+        let Some(bounds) = bounds else {
+            return Ok(());
+        };
+        let image_area = image.area();
+        let whole = Edges {
+            left: image_area.columns.start as f64,
+            top: image_area.rows.start as f64,
+            right: image_area.columns.end as f64,
+            bottom: image_area.rows.end as f64,
+        };
+        let limit = clip.intersect(whole);
+        let region = Edges {
+            left: bounds[0].floor(),
+            top: bounds[1].floor(),
+            right: bounds[2].ceil(),
+            bottom: bounds[3].ceil(),
+        }
+        .intersect(Edges {
+            left: limit.left.floor(),
+            top: limit.top.floor(),
+            right: limit.right.ceil(),
+            bottom: limit.bottom.ceil(),
+        })
+        .intersect(whole);
+        if !region.positive() {
+            return Ok(());
+        }
+        let mut layer = PictureLayer::covering(region.points(1.))?;
         let none = [0.; 4];
         let pen = Pen { width: 0., cap: Cap::Butt, join: Join::Miter, miter_limit: 4. };
-        if quad.color & 255 != 0 {
-            layer.draw_path(&outline(0.)?, device, bgra(quad.color), false, none, &pen, 0.0..1., &[])?;
+        if let Some(elems) = fill_elements {
+            layer.draw_path(&elems, device, bgra(quad.color), false, none, &pen, 0.0..1., &[])?;
         }
-        if quad.border > 0. && quad.border_color & 255 != 0 {
-            let border = f64::from(quad.border);
+        if let Some(elems) = stroke_elements {
             let pen = Pen { width: border, ..pen };
-            layer.draw_path(&outline(border / 2.)?, device, none, false, bgra(quad.border_color), &pen, 0.0..1., &[])?;
+            layer.draw_path(&elems, device, none, false, bgra(quad.border_color), &pen, 0.0..1., &[])?;
         }
         let area = layer.area().clone();
         let whole = Edges {

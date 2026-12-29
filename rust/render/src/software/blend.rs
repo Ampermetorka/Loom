@@ -182,10 +182,20 @@ impl Painter<'_> {
         if children.is_empty() || !part.positive() {
             return self.draw(image, children, Edges::default());
         }
-        let (mut layer, _) = self.isolated(image, children)?;
+        let Some((mut layer, _)) = self.isolated_bounded(image, children, 0)? else {
+            return Ok(());
+        };
+        let used = layer.used();
+        let cols_start = (part.left as i64).max(used.columns.start);
+        let cols_end = (part.right as i64).min(used.columns.end);
+        let rows_start = (part.top as i64).max(used.rows.start);
+        let rows_end = (part.bottom as i64).min(used.rows.end);
+        if cols_start >= cols_end || rows_start >= rows_end {
+            return Ok(());
+        }
         let replaced = Area {
-            columns: part.left as i64..part.right as i64,
-            rows: part.top as i64..part.bottom as i64,
+            columns: cols_start..cols_end,
+            rows: rows_start..rows_end,
         };
         image.ink().canvas_mut().combine_pixels(&replaced, layer.ink().canvas(), |below, drawn| {
             blend_pixel(mode, linear, below, drawn)
