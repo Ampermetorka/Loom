@@ -2181,6 +2181,48 @@ fn pie_hover_skips_pointer_moves_within_same_sector_and_empty_bounds() {
 }
 
 #[test]
+fn pointer_transform_skips_pointer_moves_outside_its_bounds() {
+    let page = PointerPage::open(
+        r##"
+        HStack(spacing: 0) {
+            Rect().fill("blue").frame(width: 60, height: 60)
+                .pointerTransform(pitch: 15, yaw: 15, perspective: 300).id("target")
+            Rect().frame(width: 40, height: 60).background(.accent)
+        }
+    "##,
+    );
+    let surface = list(&[100, 80, 2, 1, 1, 4, 0, 0].map(int));
+    ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
+    let [x, y] = page.center();
+    let moves = [
+        [x + 40., y],
+        [x + 45., y],
+        [x - 20., y],
+        [x - 10., y],
+        [x + 40., y],
+        [x + 45., y],
+    ];
+    let changed = moves.map(|point| static_pie_hover(&page, point));
+    assert_eq!(changed, [0, 0, 1, 1, 1, 0]);
+}
+
+#[test]
+fn pointer_transform_with_reference_keeps_invalidating_pointer_moves() {
+    let page = PointerPage::open(
+        r##"
+        ZStack {
+            Rect().fill("blue").frame(width: 60, height: 60)
+                .pointerTransform(reference: "tile", pitch: 15, yaw: 15, perspective: 300)
+        }.frame(width: 100, height: 80).id("tile")
+    "##,
+    );
+    let surface = list(&[100, 80, 2, 1, 1, 4, 0, 0].map(int));
+    ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
+    let changed = [[10., 10.], [15., 15.]].map(|point| static_pie_hover(&page, point));
+    assert_eq!(changed, [1, 1]);
+}
+
+#[test]
 fn pie_hover_keeps_a_displaced_named_texture_current() {
     use loom_runtime::display::{Display, TextureSource};
 
