@@ -409,6 +409,32 @@ pub fn string(id: u64, start: usize, end: usize, output: &mut [u8]) -> usize {
     on(id, |layout: &mut CodeLayout| copy_out(layout.string(start..end).bytes(), output))
 }
 
+fn scan(mut output: &mut [u8], names: impl Iterator<Item = (u8, String)>) -> bool {
+    use std::io::Write;
+    for (kind, name) in names {
+        let Ok(length) = u32::try_from(name.len()) else { return false };
+        if output.write_all(&[kind]).is_err() || output.write_all(&length.to_le_bytes()).is_err() || output.write_all(name.as_bytes()).is_err() {
+            return false;
+        }
+    }
+    output.write_all(&[0]).is_ok()
+}
+
+pub fn colors(limit: u64, input: &[u8], output: &mut [u8]) -> bool {
+    use loom_code_editor::{InlineColor, color_tokens};
+    let Ok(text) = str::from_utf8(input) else { return false };
+    let names = color_tokens(text, limit as usize).into_iter().map(|color| match color {
+        InlineColor::Token(name) => (1, name),
+        InlineColor::Hex(name) => (2, name),
+    });
+    scan(output, names)
+}
+
+pub fn images(limit: u64, input: &[u8], output: &mut [u8]) -> bool {
+    let Ok(text) = str::from_utf8(input) else { return false };
+    scan(output, loom_code_editor::image_calls(text, limit as usize).into_iter().map(|name| (1, name)))
+}
+
 pub fn matches(buffer: u64, query: &str) -> LoomBridgeAnswer {
     let made = with(buffer, |kept: &Mutex<Document>| {
         CodeMatches::new(query, &kept.lock().unwrap_or_else(PoisonError::into_inner).buffer)

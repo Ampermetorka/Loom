@@ -376,6 +376,8 @@ extern "C" fn loom_compiler_run(call: Option<crate::page::host::Call>) -> LoomBr
 }
 
 crate::border! {
+    fill loom_code_colors = crate::code_editor::colors;
+    fill loom_code_images = crate::code_editor::images;
     fill loom_cli_run = crate::language_server::run;
 }
 
