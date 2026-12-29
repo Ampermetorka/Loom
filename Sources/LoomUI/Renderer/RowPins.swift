@@ -27,7 +27,7 @@ final class RowPins {
     private var held: [Element] = []
 
     var isFollowing: Bool { source != nil }
-    var lags: Bool { source != nil && seen != list.map { LoomRowPinScrollView(scroll: $0.scroll, rows: $0.rows) } }
+    var lags: Bool { source != nil && seen != list.map { LoomRowPinScrollView(($0.scroll, $0.rows)) } }
 
     private func placed(_ e: Element) -> Element {
         guard !held.isEmpty, e.style.rowPin != .null, !held.contains(where: { $0 === e }) else { return e }
@@ -57,8 +57,7 @@ final class RowPins {
         release = nil
         guard state.before == nil else { return }
         _ = place(screen)
-        let list = list
-        state.hold(scroll: list?.scroll, rows: list?.rows)
+        state.hold(list: list.map { ($0.scroll, $0.rows) })
     }
 
     func letGo(duration: Double, timing: LoomTiming) {
@@ -109,7 +108,7 @@ final class RowPins {
         source?.wakeForReading()
         moves = moves.filter { state.placed[$0.key] != nil }
         let list = list
-        seen = source?.runtime.pageSession?.dirty == true ? nil : list.map { LoomRowPinScrollView(scroll: $0.scroll, rows: $0.rows) }
+        seen = source?.runtime.pageSession?.dirty == true ? nil : list.map { LoomRowPinScrollView(($0.scroll, $0.rows)) }
         guard let (scroll, rows, way) = list else { return false }
         guard state.before == nil || release != nil else { return noteScroll(LoomRowPinScrollView(scroll: scroll, rows: rows), screen) }
         let runtime = screen.runtime, time = screen.clock.advanced, offset = scroll.scrollOffset.y, viewport = scroll.frame.height
@@ -126,7 +125,7 @@ final class RowPins {
         if let release {
             self.release = nil
             let curve = LoomTimingCurve(release.timing)
-            for motion in state.release(animated: release.duration > 0 && !screen.reducesMotion) {
+            for motion in state.release(duration: release.duration, canAnimate: !screen.reducesMotion) {
                 moves[ObjectIdentifier(motion.element), default: []].append(Move(start: time, duration: release.duration, curve: curve, progress: motion.progress, values: motion.values))
             }
         }

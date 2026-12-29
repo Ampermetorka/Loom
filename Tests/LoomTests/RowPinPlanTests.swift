@@ -270,18 +270,18 @@ final class RowPinPlanTests: XCTestCase {
         }
         XCTAssertEqual(hops, [])
 
-        state.hold(scroll: scroll, rows: list)
+        state.hold(list: LoomRowPinList(scroll: scroll, rows: list))
         scroll.scrollOffset.y = 460
         _ = state.place(scroll: scroll, rows: list, scale: 1, heldAlong: [460], awayAt: 460, allowHop: true) { _, step in
             if step.element === topic, let hop = step.hop { hops.append(hop) }
         }
         XCTAssertEqual(hops, [])
-        let released = state.release(animated: true)
+        let released = state.release(duration: 1, canAnimate: true)
         XCTAssertTrue(released.contains { $0.element === topic && $0.values == [-32, 0] })
         XCTAssertNil(state.before)
 
-        state.hold(scroll: scroll, rows: list)
-        XCTAssertEqual(state.release(animated: false).count, 0)
+        state.hold(list: LoomRowPinList(scroll: scroll, rows: list))
+        XCTAssertEqual(state.release(duration: 1, canAnimate: false).count, 0)
         XCTAssertNil(state.before)
 
         topic.updateStyle { $0.rowPin = .null }
