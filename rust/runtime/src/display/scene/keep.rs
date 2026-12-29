@@ -14,6 +14,7 @@ pub(super) enum Place {
     Inside,
     Away,
     Across,
+    Clipped,
 }
 
 impl Place {
@@ -87,6 +88,25 @@ pub(super) fn listing(tree: &Tree, element: u32) -> (bool, bool) {
     (false, above != NIL && tree.n(above).kind == Kind::ForEach)
 }
 
+#[derive(Clone)]
+pub(super) struct ClippedRows {
+    shape: [u64; 3],
+    above: std::ops::Range<usize>,
+    below: std::ops::Range<usize>,
+}
+
+impl ClippedRows {
+    fn len(&self) -> usize { self.above.len() + self.below.len() }
+
+    fn fits(&self, page: &PageLayout, rows: &[u32], top: f64, bottom: f64) -> bool {
+        let before = |i: usize| f64::from(page.reaches[rows[i] as usize].sides[3]) < top;
+        let after = |i: usize| f64::from(page.reaches[rows[i] as usize].sides[1]) > bottom;
+        let (first, end) = (self.above.end, self.below.start);
+        (first == 0 || before(first - 1)) && (first == rows.len() || !before(first))
+            && (end == rows.len() || after(end)) && (end == first || !after(end - 1))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct WrittenScene {
     pub commands: Vec<Command>,
@@ -101,6 +121,7 @@ pub(super) struct WrittenScene {
     pub turn_origins: Vec<(usize, [f64; 2])>,
     pub swaps: Vec<Swap>,
     pub seen: Vec<SceneSeen>,
+    windows: crate::hashing::Map<u32, ClippedRows>,
 }
 
 #[derive(Clone, Copy)]
@@ -391,10 +412,31 @@ impl Scene {
             std::mem::swap(&mut self.turn_origins, &mut self.last.turn_origins);
             std::mem::swap(&mut self.swaps.table, &mut self.last.swaps);
             std::mem::swap(&mut self.seen, &mut self.last.seen);
+            std::mem::swap(&mut self.windows, &mut self.last.windows);
         } else {
             self.last.seen.clear();
         }
+        self.windows.clear();
         self.clear();
+    }
+
+    pub(super) fn masked_window(&mut self, page: &PageLayout, e: u32, top: f64, bottom: f64) -> std::ops::Range<usize> {
+        let rows = page.layout.tree.children(e);
+        let shape = page.shape();
+        let cuts = if self.keeps && let Some(cuts) = self.last.windows.get(&e)
+            && cuts.shape == shape && cuts.below.end == rows.len()
+            && cuts.fits(page, rows, top, bottom)
+        {
+            self.replayed_rows = self.replayed_rows.saturating_add(cuts.len());
+            cuts.clone()
+        } else {
+            let window = page.in_view(e, [0., top, 0., bottom]);
+            ClippedRows { shape, above: 0..window.start, below: window.end..rows.len() }
+        };
+        let visible = cuts.above.end..cuts.below.start;
+        self.retained_rows += cuts.len();
+        self.windows.insert(e, cuts);
+        visible
     }
 
     pub(crate) fn repeat_rows(&mut self) {
@@ -450,7 +492,7 @@ pub(super) fn keep_scene_subtree(
     into: &mut Scene,
 ) -> Option<u32> {
     let seen = *into.last.seen.get(page.reaches[e as usize].scene_seen as usize)?;
-    if seen.element != e || seen.ink != scope.ink {
+    if seen.element != e || seen.ink != scope.ink || (place[0] == Place::Clipped) != (seen.place[0] == Place::Clipped) {
         return None;
     }
     let dx = content[0] - seen.content[0];
