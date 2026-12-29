@@ -529,6 +529,10 @@ typedef struct { uint32_t id; uint8_t miss; bool registered; double width, heigh
 static inline LoomPageImage loom_page_image_miss(LoomPictureMiss miss) { return (LoomPageImage){.miss = (uint8_t)miss}; }
 static inline LoomPageImage loom_page_registered(LoomPageImage image) { image.registered = true; return image; }
 static inline LoomPageImage loom_page_artwork(uint32_t id, double width, double height) { return (LoomPageImage){.id = id, .width = width, .height = height, .has_tint = true}; }
+static inline LoomPageImage loom_page_vector(LoomDerivedImage made, double width, double height, bool is_template, bool has_tint, uint32_t tint) {
+    if (!made.id) return loom_page_image_miss(LoomPictureFailed);
+    return (LoomPageImage){.id = made.id, .width = width, .height = height, .ticket = made.ticket, .is_template = is_template, .has_tint = has_tint, .fallback_tint = tint};
+}
 LoomPageImage loom_host_page_borrowed_picture(uint32_t id, double scale, bool is_template, bool hosted, bool lent, uint32_t leaving, double leaving_scale, double arrival);
 LoomPageImage loom_proof_catalog_picture(const char *_Nonnull name, bool dark);
 typedef LoomPageImage (*LoomPageImageSource)(const char *_Nonnull name, const char *_Nonnull mode, double width, double height, double scale, uint32_t current);

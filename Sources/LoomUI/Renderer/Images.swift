@@ -511,10 +511,7 @@ public final class Images {
             let tint = icon.tint.map { painter.palette.ink($0, "text").packed }, hasPlate = icon.base != nil
             guard let pixels = vector.pixels(width: width, height: height, current: current, icon: icon, plate: icon.base.flatMap { painter.palette.ink($0.color) }, tint: tint) else { return loom_page_image_miss(LoomPictureFailed) }
             let made = loom_image_derived_made(pixels, pixels.count, UInt32(width))
-            var image = LoomPageImage()
-            (image.id, image.width, image.height, image.ticket) = (made.id, natural.width, natural.height, made.ticket)
-            (image.is_template, image.has_tint, image.fallback_tint) = (takesInk(name), tint != nil || hasPlate, hasPlate ? 0 : tint ?? 0)
-            return image
+            return loom_page_vector(made, natural.width, natural.height, takesInk(name), tint != nil || hasPlate, hasPlate ? 0 : tint ?? 0)
         case nil:
             var image = LoomPageImage()
             switch awaits(name) ? .empty : painter.stand(name) {
