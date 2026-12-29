@@ -80,13 +80,6 @@ size_t loom_cluster_retreat(const LoomShapedCluster *_Nonnull clusters, size_t c
 LoomClusterWidths loom_cluster_widths(const LoomShapedCluster *_Nonnull clusters, size_t count, size_t start,
                                       const intptr_t *_Nonnull ends, size_t lines, double width);
 
-typedef struct { size_t left, top, width, height, bytes; } LoomTextMask;
-LoomTextMask loom_text_mask(uint8_t *_Nonnull data, size_t length, size_t width, size_t height, size_t stride, bool colored);
-bool loom_text_masks_touch(const uint8_t *_Nonnull first, size_t count, size_t width, size_t height,
-                           const uint8_t *_Nonnull second, size_t length, size_t other_width, size_t other_height, intptr_t dx, intptr_t dy);
-typedef struct { intptr_t x, y; double fraction, rise; uint32_t key; } LoomGlyphPosition;
-LoomGlyphPosition loom_text_position(uint16_t glyph, double x, double y, double height, uint32_t steps, double color_offset);
-
 typedef struct { double width, trailing, start; bool containsRTL, startsRTL; } LoomLabelMetrics;
 void loom_label_tabs(LoomShapedCluster *_Nonnull clusters, size_t count, bool rtl);
 bool loom_label_settle(const LoomShapedCluster *_Nonnull clusters, size_t count, size_t start, bool rtl,
@@ -218,16 +211,6 @@ LoomPaintBounds loom_inline_band(double left, double right, double ascent, doubl
 LoomPaintBounds loom_inline_picture(LoomPaintBounds frame, double width, double height);
 LoomPaintBounds loom_inline_pixels(LoomPaintBounds frame, double scale);
 LoomPaintBounds loom_text_image_place(LoomPaintBounds frame, size_t width, size_t height, double image_scale, double scale, bool shown, bool only, bool spoiler);
-
-typedef struct { LoomPaintBounds shape, clip; } LoomPaintMask;
-typedef struct { LoomPaintBounds frame; uint32_t color; } LoomPaintRow;
-typedef struct {
-    LoomPaintMask full, left, right;
-    LoomPaintBounds middle;
-    LoomPaintRow head, body, tail;
-    bool split;
-} LoomPaintFigure;
-LoomPaintFigure loom_text_figure(LoomPaintBounds frame, double width, double height, double scale, double radius, double columns, bool header, uint32_t color);
 
 typedef struct { bool live, visible, background, attached; } LoomTextPlayback;
 LoomTextPlayback loom_text_playback(bool visible, bool foreground, bool covered, bool background, size_t hosts);

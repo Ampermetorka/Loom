@@ -1,6 +1,4 @@
 pub mod block_layout;
-pub mod figure;
-pub mod glyph_mask;
 pub mod glyph_reuse;
 pub mod letters;
 pub mod line_fit;
