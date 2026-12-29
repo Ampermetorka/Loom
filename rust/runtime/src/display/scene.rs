@@ -219,6 +219,10 @@ struct ShaderPlayback {
 struct PiePointer {
     frame: Frame,
     inverse: Affine,
+    layout: loom_charts::PieLayout,
+    sectors: Vec<loom_charts::Sector>,
+    follows: bool,
+    moving: bool,
 }
 
 impl PiePointer {
@@ -232,6 +236,21 @@ impl PiePointer {
         ];
         ((0.0..frame.width).contains(&local[0]) && (0.0..frame.height).contains(&local[1]))
             .then_some(local)
+    }
+
+    fn place(&self, point: Option<[f64; 2]>) -> Option<usize> {
+        let [x, y] = self.local(point)?;
+        self.layout.place_at(loom_charts::Point { x, y }, &self.sectors)
+    }
+
+    fn changed(&self, previous: Option<[f64; 2]>, point: Option<[f64; 2]>) -> bool {
+        if self.local(previous) == self.local(point) {
+            return false;
+        }
+        if !self.follows || self.moving {
+            return true;
+        }
+        self.place(previous) != self.place(point)
     }
 }
 
@@ -719,7 +738,7 @@ impl Scene {
             || self
                 .pie_pointers
                 .iter()
-                .any(|pie| pie.local(previous) != pie.local(point))
+                .any(|pie| pie.changed(previous, point))
             || self.has_scene3d
             || self.shaders.iter().flat_map(|shader| shader.textures.iter().flatten())
                 .any(|texture| matches!(texture.source, super::TextureSource::Element(_)))
@@ -5473,13 +5492,16 @@ impl PageLayout {
         if let Some(effects) = effects {
             if let Some(pie) = effects.pie().as_ref() {
                 let inks = super::pie::inks(paint, &self.theme);
-                let pointer = scope.transform().inverse().and_then(|inverse| {
-                    let pie = PiePointer { frame, inverse };
-                    let local = pie.local(self.tilts.point());
-                    if pen.into.shown.is_some() {
-                        pen.into.pie_pointers.push(pie);
-                    }
-                    local
+                let inverse = scope.transform().inverse();
+                let pointer = inverse.and_then(|inverse| {
+                    let [x, y] = self.tilts.point()?;
+                    let local = [
+                        inverse.a * x + inverse.c * y + inverse.tx - frame.x,
+                        inverse.b * x + inverse.d * y + inverse.ty - frame.y,
+                    ];
+                    ((0.0..frame.width).contains(&local[0])
+                        && (0.0..frame.height).contains(&local[1]))
+                    .then_some(local)
                 });
                 let active = scope.stage().is_none_or(|stage| stage.active);
                 let view = self.view(e);
@@ -5488,6 +5510,24 @@ impl PageLayout {
                     .pies
                     .of(view)
                     .sample(pie, inks, frame, pointer, self.movers.loops().filter(|_| !scope.stage().is_some_and(|stage| stage.rests)), active);
+                if let Some(inverse) = inverse
+                    && pen.into.shown.is_some()
+                {
+                    let follows = pen.into.pies.of(view).follows();
+                    let kept_sectors = if follows && !running {
+                        sectors.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    pen.into.pie_pointers.push(PiePointer {
+                        frame,
+                        inverse,
+                        layout: pie.layout(frame),
+                        sectors: kept_sectors,
+                        follows,
+                        moving: running,
+                    });
+                }
                 if running { pen.again(FRAME); }
                 let arts = pie.draw(sectors, frame, paint, &self.theme, pen);
                 pen.into.pies.of(view).set_arts(arts);

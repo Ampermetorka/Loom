@@ -2124,6 +2124,63 @@ fn pie_hover_only_invalidates_pointer_moves_touching_the_chart() {
 }
 
 #[test]
+fn pie_hover_skips_pointer_moves_within_same_sector_and_empty_bounds() {
+    let page = PointerPage::open(
+        r##"
+        state selected = ""
+        PieChart([["id": "a", "count": 1, "color": "#FF0000"],
+                  ["id": "b", "count": 1, "color": "#0000FF"]])
+            .frame(width: 100, height: 100).id("target")
+            .onChange { selected = newValue }
+    "##,
+    );
+    let surface = list(&[100, 100, 2, 1, 1, 4, 0, 0].map(int));
+    ask(page.0, &[text("render"), surface.clone(), list(&[])]).unwrap();
+    let moves = [
+        [2., 2.],
+        [4., 4.],
+        [75., 50.],
+        [78., 54.],
+        [25., 50.],
+        [22., 46.],
+        [50., 50.],
+        [51., 50.],
+        [98., 98.],
+    ];
+    let mut sectors = Vec::new();
+    let changed = moves.map(|point| {
+        let changed = static_pie_hover(&page, point);
+        sectors.push(pie_hovered(&page));
+        changed
+    });
+    assert_eq!(changed, [0, 0, 1, 0, 1, 0, 1, 0, 0]);
+    assert_eq!(
+        sectors.iter().map(Option::as_deref).collect::<Vec<_>>(),
+        [
+            None,
+            None,
+            Some("b"),
+            Some("b"),
+            Some("a"),
+            Some("a"),
+            None,
+            None,
+            None
+        ]
+    );
+    assert_eq!(static_pie_hover(&page, [75., 50.]), 1);
+    ask(page.0, &[text("render"), surface.clone(), list(&[])]).unwrap();
+    assert_eq!(pie_hovered(&page).as_deref(), Some("b"));
+    page.send(0, [75., 50.], &[int(1)]);
+    page.send(1, [75., 50.], &[vec![0], vec![1]]);
+    assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), text("b"));
+    ask(page.0, &[text("render"), surface.clone(), list(&[])]).unwrap();
+    assert_eq!(static_pie_hover(&page, [78., 54.]), 1);
+    ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
+    assert_eq!(static_pie_hover(&page, [79., 55.]), 0);
+}
+
+#[test]
 fn pie_hover_keeps_a_displaced_named_texture_current() {
     use loom_runtime::display::{Display, TextureSource};
 
