@@ -1,3 +1,4 @@
+mod roll;
 mod swipe;
 
 use super::{Number, guard, lend_written};

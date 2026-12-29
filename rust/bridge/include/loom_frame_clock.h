@@ -103,4 +103,21 @@ LoomModalEnding loom_modal_cancel(uint64_t id);
 typedef struct { LoomModalSpring values[3]; } LoomModalSprings;
 LoomModalSprings loom_modal_springs(bool opening);
 
+typedef struct { intptr_t start, end; } LoomRollRange;
+typedef struct { size_t byte, unit; intptr_t value, steps; } LoomRollDigit;
+typedef struct { size_t first, last; } LoomRollSpan;
+typedef struct { double offset, scale; float opacity; } LoomRollPose;
+typedef struct { double y, height, baseline; } LoomRollWindow;
+typedef struct { double x, width, anchor_x, anchor_y; } LoomRollColumn;
+LoomRollWindow loom_roll_window(double height, double origin);
+LoomRollColumn loom_roll_column(LoomRollWindow window, double pen, double start, double end, double cap, double *_Nonnull advances, size_t count);
+size_t loom_roll_limit(void);
+void loom_roll_steps(size_t *_Nullable values, size_t count, intptr_t turns);
+size_t loom_roll_digits(const char *_Nonnull text, size_t length, const LoomRollRange *_Nullable ranges, size_t byte_count, size_t unit_count, intptr_t turns, LoomRollDigit *_Nonnull result, size_t capacity);
+LoomRollSpan loom_roll_visible(size_t steps, double progress);
+size_t loom_roll_samples(double duration);
+void loom_roll_progress(double a, double b, double c, double d, double *_Nonnull values, size_t count);
+LoomRollPose loom_roll_pose(double distance, double height);
+bool loom_roll_frames(size_t step, size_t steps, double height, const double *_Nonnull progress, size_t count, LoomRollPose *_Nonnull output);
+
 #endif
