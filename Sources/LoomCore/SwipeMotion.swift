@@ -35,9 +35,9 @@ public struct LoomSwipeMotion {
         case closed, dragging, settling(open: Bool), open, filling
     }
 
-    fileprivate var driver = try? LoomBridgeObject(loom_swipe_open(0))
+    fileprivate var driver: LoomBridgeObject?
     package var object: LoomBridgeObject? { driver }
-    init() {}
+    init() { driver = try? LoomBridgeObject(loom_swipe_open(0)) }
     init(_ object: LoomBridgeObject) { driver = object }
     private var info: LoomSwipeInfo? { driver.map { loom_swipe_info($0.id) } }
     private mutating func writing() -> UInt64 {
@@ -67,7 +67,10 @@ public struct LoomSwipeMotion {
     public var scales: [LoomSwipeSpringReading] { info.map { (0..<$0.count).map { sample(4, $0) } } ?? [] }
     public var opacities: [LoomSwipeSpringReading] { info.map { (0..<$0.count).map { sample(5, $0) } } ?? [] }
 
-    public var isAtRest: Bool { info?.rest ?? true }
+    public var isAtRest: Bool {
+        guard let driver else { return true }
+        return loom_swipe_info(driver.id).rest
+    }
     public var wantsOpen: Bool { info?.open ?? false }
 
     public mutating func configure(_ parameters: LoomSwipeParameters) {
