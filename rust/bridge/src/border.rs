@@ -2459,6 +2459,31 @@ extern "C" fn loom_tiled_read(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_tilt_focus(center: f32, band: f32, blur: f32) -> ascii_3d::tilt::Focus {
+    guard(ascii_3d::tilt::Focus::default(), || ascii_3d::tilt::Focus::new(center, band, blur))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_tilt_ramp(focus: ascii_3d::tilt::Focus, y: f32) -> f32 {
+    guard(0., || focus.ramp(y))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_tilt_rows(focus: ascii_3d::tilt::Focus, height: isize) -> ascii_3d::tilt::Rows {
+    guard(ascii_3d::tilt::Rows::default(), || focus.rows(height))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_tilt_level(sigma: f32) -> f32 {
+    guard(0., || ascii_3d::tilt::level(sigma))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_tilt_count(sigma: f32, width: isize, height: isize) -> isize {
+    guard(0, || ascii_3d::tilt::count(sigma, width, height))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_ascii_3d_new() -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, ascii_3d::make)
 }
@@ -2471,6 +2496,16 @@ extern "C" fn loom_ascii_3d_bytes(id: u64) -> usize {
 #[unsafe(no_mangle)]
 extern "C" fn loom_ascii_3d_display(linear: f32) -> u8 {
     guard(0, || loom_ascii_3d::display_byte(linear))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_glyph_level_bytes() -> usize {
+    guard(0, || loom_raster_3d::Glyph::ALPHA_BYTES)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_glyph_levels(alpha: *const u8, count: usize, output: *mut u8, length: usize) -> u32 {
+    fill(alpha, count, output, length, loom_raster_3d::Glyph::alpha_levels)
 }
 
 #[unsafe(no_mangle)]
