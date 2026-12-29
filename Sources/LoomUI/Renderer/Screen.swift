@@ -267,7 +267,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     @discardableResult
     func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, keepsFocus: Bool = false) -> Bool {
-        if rustHoldsRow || rustDragWindow != nil || events.first?.first == .int(6) && Self.rustTypist === self, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
+        if rustHoldsRow || rustDragWindow != nil || events.first?.first == .int(6) && Self.rustTypist === self, runtime.hasPendingChanges { hostedPage?.follow() }
         let tab = rustHoldsTab, modifiers = modifiers | UInt32(Self.pointerModifiers(modifiers).rawValue)
         if tab || events.first?.first == .int(2) && document.uses(.onTextAction) || rustHoldsRow && reorder?.drag.isActive == true || picksChart && (events.first?.first == .int(1) || events.first?.first == .int(6)), let event = events.first, events.count == 1 {
             guard pagePointer(event, p, modifiers) != nil else { return false }
@@ -384,7 +384,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if !routed, phase == 0, momentum == 0, turnsSwiftPage(dx: dx, dy: dy) { wakeHostedPage(); return nil }
         if begins, !handler, refusesWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) == true { return true }
         if begins, documentLiveScroll != nil, liveScrollIsGesture != precise { endLiveScroll() }
-        if momentum != 0, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
+        if momentum != 0, runtime.hasPendingChanges { hostedPage?.follow() }
         let before = hostedPage?.scrolls, field = painter.field
         var paths: [ObjectIdentifier: [Value]] = [:]
         if let field, let e = field.element, Field.multiline(e), let path = runtime.pagePath(to: e, &paths) {
