@@ -377,6 +377,10 @@ impl DocumentScene {
                     driver.scene.update_navigation(&mut driver.navigation);
                     return driver.scene.bodies().navigate(key, &mut driver.navigation, target, speed);
                 }
+                if name == "g3d.motor" {
+                    let Some(speed) = args.get(1).and_then(|&v| number(values, v)) else { return false };
+                    return self.driver.scene.bodies().motor(key, speed);
+                }
                 if name == "g3d.jump" {
                     return self.driver.scene.bodies().jump(key, args.get(1).and_then(|&v| number(values, v)));
                 }

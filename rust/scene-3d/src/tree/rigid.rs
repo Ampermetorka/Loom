@@ -565,6 +565,12 @@ impl Bodies {
         true
     }
 
+    pub(crate) fn motor(&mut self, key: u64, speed: f32) -> bool {
+        let (Some(world), true) = (self.world.as_mut(), self.handles.contains_key(&key)) else { return false };
+        self.constraints.motor(world, key, speed);
+        true
+    }
+
     pub(crate) fn wake(&mut self) {
         if let Some(world) = self.world.as_mut() {
             for item in &self.live {

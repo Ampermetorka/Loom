@@ -1,5 +1,5 @@
 use super::*;
-use crate::tree::rigid::constraints::Constraint;
+use crate::tree::rigid::constraints::{Constraint, direction};
 use crate::tree::rigid::vehicle::{Suspension, VEHICLE_BIT, WheelSpec};
 use crate::tree::rigid::{Form, Spec, character};
 use loom_physics::math::{Quat, V3};
@@ -329,11 +329,10 @@ impl InstalledJoint {
         }
         let record = Record::new(values, value);
         let joint = record.constraint(world.def.limits.max_extent)?;
-        let kind = joint.def.joint_type;
-        let angular = matches!(kind, JointType::Hinge | JointType::Wheel);
+        let (sign, angular) = direction(joint.def.joint_type);
         Some(Self {
             id: joint.install(world, a, b),
-            sign: if angular || kind == JointType::Slider { -1. } else { 1. },
+            sign,
             break_impulse: record.float("breakImpulse", 0.).clamp(0., 1e6),
             angular,
         })

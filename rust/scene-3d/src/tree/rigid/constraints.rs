@@ -1,5 +1,13 @@
 use super::*;
-use loom_physics::{math::rotate, world_types::JointDef};
+use loom_physics::{
+    math::{SWIFT_FLOAT_PI, rotate},
+    world_types::{JointDef, JointType},
+};
+
+pub(crate) fn direction(kind: JointType) -> (f32, bool) {
+    let angular = matches!(kind, JointType::Hinge | JointType::Wheel);
+    (if angular || kind == JointType::Slider { -1. } else { 1. }, angular)
+}
 
 #[derive(PartialEq)]
 pub(crate) struct Constraint {
@@ -70,6 +78,14 @@ impl Constraints {
             world.destroy_joint(joint.handle);
             false
         });
+    }
+
+    pub(super) fn motor(&self, world: &mut World, key: u64, speed: f32) {
+        for joint in self.active.iter().filter(|((owner, _), _)| *owner == key).map(|(_, joint)| joint) {
+            let (sign, angular) = direction(joint.spec.joint_type);
+            let speed = if angular { speed * SWIFT_FLOAT_PI / 180. } else { speed };
+            world.set_motor_speed(joint.handle, sign * speed);
+        }
     }
 
     pub(super) fn connect(

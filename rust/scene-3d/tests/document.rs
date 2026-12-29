@@ -1201,6 +1201,58 @@ fn scene_clock_drives_bodies_and_retires_their_old_handles() {
 }
 
 #[test]
+fn a_motor_command_turns_joints_back_to_their_lower_limit() {
+    use loom_scene_3d::GameAnswer;
+    let document = compile(
+        r#"state lift = "lift"
+        state arm = "arm"
+        state motorArm = "motorArm"
+        state down = -1
+        state back = -90
+        state wall = "wall"
+        Scene3D(camera: .ortho(size: 10), gravity: [0, 0, 0]) {
+            Mesh(.box).size([1, 4, 1]).position([-3, 0, 0]).body3d(.static).id("rail")
+            Mesh(.box).size(0.5).position([-3, 0, 0]).body3d(.dynamic).joint3d(to: "rail", kind: .slider, axis: [0, 1, 0], lower: -0.5, upper: 1.5, motor: 1, force: 500).id("lift")
+            Mesh(.box).size([3, 0.2, 0.5]).position([3, 0, 0]).body3d(.dynamic).joint3d(kind: .hinge, axis: [0, 0, 1], lower: -30, upper: 45, motor: 90, force: 500).id("arm")
+            Mesh(.box).size([3, 0.2, 0.5]).position([3, 4, 0]).body3d(.dynamic).joint3d(kind: .motor, axis: [0, 0, 1], lower: -30, upper: 45, motor: 90, force: 500).id("motorArm")
+        }.frame(width: 96, height: 96)"#,
+    );
+    let session = Session::open(
+        decode(&document, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut scene = DocumentScene::new(Trust::App);
+    let args = session.state();
+    let values = session.values();
+    let run = |scene: &mut DocumentScene, frames: usize| {
+        for _ in 0..frames {
+            scene.frame_session(&session, 1, root, 1. / 60., [96.; 2], &mut NoPhysics, &mut Rest).unwrap();
+        }
+        let body = |scene: &mut DocumentScene, id: usize| {
+            let Some(GameAnswer::Body(body)) = scene.world_query(values, "g3d.body", &args[id..=id]) else { panic!() };
+            body
+        };
+        let angle = |body: loom_scene_3d::BodyState| 2. * body.rotation[2].atan2(body.rotation[3]);
+        let lift = body(scene, 0).position[1];
+        [lift, angle(body(scene, 1)), angle(body(scene, 2))]
+    };
+    let near = |found: [f32; 3], expected: [f32; 3]| {
+        assert!(found.iter().zip(expected).all(|(a, b)| (a - b).abs() <= 0.05), "{found:?}");
+    };
+    let degrees = std::f32::consts::PI / 180.;
+    run(&mut scene, 30);
+    near(run(&mut scene, 120), [1.5, 45. * degrees, 45. * degrees]);
+    assert!(scene.world_action(values, "g3d.motor", &[args[0], args[3]]));
+    assert!(scene.world_action(values, "g3d.motor", &[args[1], args[4]]));
+    assert!(scene.world_action(values, "g3d.motor", &[args[2], args[4]]));
+    near(run(&mut scene, 180), [-0.5, -30. * degrees, -30. * degrees]);
+    assert!(!scene.world_action(values, "g3d.motor", &args[..1]));
+    assert!(!scene.world_action(values, "g3d.motor", &[args[5], args[3]]));
+}
+
+#[test]
 fn suspension_uses_the_chassis_pose_and_releases_removed_wheels() {
     use loom_scene_3d::GameAnswer;
     let document = compile(
