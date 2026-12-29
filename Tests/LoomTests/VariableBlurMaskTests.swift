@@ -11,6 +11,7 @@ final class VariableBlurMaskTests: XCTestCase {
         XCTAssertEqual(stops.first?.alpha, 1)
         XCTAssertEqual(stops.last?.alpha, 0)
         XCTAssertTrue(zip(stops, stops.dropFirst()).allSatisfy { $0.0.location < $0.1.location && $0.0.alpha >= $0.1.alpha })
+        XCTAssertEqual(stops[38].location, 0.32752613240418116, accuracy: 1e-12)
         XCTAssertEqual(stops[38].alpha, 0.6862745098039216 / 0.8470588235294118, accuracy: 1e-12)
     }
 
