@@ -129,6 +129,7 @@ final class SurfaceTests: XCTestCase {
         update(0.5)
         let scene = try XCTUnwrap(sprite.scene)
         let field = try XCTUnwrap(scene.children.compactMap { $0 as? SKFieldNode }.first)
+        XCTAssertEqual(scene.children.filter { $0 is SKFieldNode }.count, 1)
         XCTAssertTrue(emitter.parent === scene)
         XCTAssertTrue(sprite.isPaused, "a view that isn't on screen keeps SpriteKit paused")
         XCTAssertEqual(emitter.position, CGPoint(x: 40, y: 60))
@@ -649,12 +650,20 @@ final class PageSpriteParticlesTests: RustPageTestCase {
     private func page(_ state: String, _ particles: String, width: CGFloat = 80, _ play: (Hand, (Double) throws -> [Spark]?) throws -> Void) throws {
         try playPage("\(state)\nZStack(alignment: .topLeading) { \(particles) }.frame(width: \(width), height: 80, alignment: .topLeading)", size: CGSize(width: width, height: 80)) { hand in
             let page = try XCTUnwrap(hand.view.rustPage)
-            var now = Date().timeIntervalSince1970; page.clock = { now }
+            var now = Date().timeIntervalSince1970
+            page.clock = { now }
             func sparks(after seconds: Double) throws -> [Spark]? {
-                for step in [0, seconds] { now += step; hand.view.updateNow(); page.sync(.motion); page.flushPendingSync() }
+                for step in [0, seconds] {
+                    now += step
+                    hand.view.updateNow()
+                    page.sync(.motion)
+                    page.flushPendingSync()
+                }
                 guard var reply = page.observe([.string("particles"), .int(0)]), reply.integer(8) != nil,
                       reply.count() != nil, reply.count() != nil, reply.byte() != nil, let names = reply.count() else { return nil }
-                for _ in 0..<names { _ = (reply.text(), reply.double()) }
+                for _ in 0..<names {
+                    guard reply.text() != nil, reply.double() != nil else { return nil }
+                }
                 var sparks: [Spark] = []
                 while !reply.isAtEnd {
                     let n = try (0..<9).map { _ in try XCTUnwrap(reply.double()) }
@@ -702,9 +711,14 @@ final class PageSpriteParticlesTests: RustPageTestCase {
 
     func testSpriteKitParticlesFollowTheForegroundColour() throws {
         try page("state blue = false", """
-        Particles(engine: "spritekit", birthRate: 20).color(blue ? "#0000ff" : "#ff0000").frame(width: 80, height: 80)
+        Particles(engine: "spritekit", birthRate: 20, yAcceleration: 5, scales: [1, 0.5]).color(blue ? "#0000ff" : "#ff0000").frame(width: 80, height: 80)
         """) { hand, sparks in
-            XCTAssertEqual(try sparks(0.5)?.last.map { [$0.red, $0.blue] }, [1, 0])
+            let red = try XCTUnwrap(sparks(0.5))
+            let first = try XCTUnwrap(red.first)
+            let age = (1 - first.scale) / 0.25
+            XCTAssertGreaterThan(age, 0.4)
+            XCTAssertEqual(first.place[1], 40 - 40 * age + 2.5 * age * age, accuracy: 1e-6)
+            XCTAssertEqual(red.last.map { [$0.red, $0.blue] }, [1, 0])
             hand.view.runtime.set("blue", .bool(true))
             XCTAssertEqual(try sparks(0.5)?.last.map { [$0.red, $0.blue] }, [0, 1])
         }
