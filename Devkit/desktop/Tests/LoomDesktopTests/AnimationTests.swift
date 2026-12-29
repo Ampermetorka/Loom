@@ -1607,8 +1607,6 @@ final class AnimationTests: ScreenTestCase {
         return stage
     }
 
-    private func numbers(_ values: [Int]) -> Value { .list(values.map { .int($0) }) }
-
     func testRowsSlideWhenARowIsAddedRemovedOrResized() throws {
         let half = eased(0.5)
         for (change, from, to) in [(["items": numbers([1, 9, 2, 3])], 20.0, 40.0), (["items": numbers([2, 3])], 20, 0), (["tall": .bool(true)], 20, 50)] as [([String: Value], Double, Double)] {
