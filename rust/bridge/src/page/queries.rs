@@ -307,6 +307,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let e = s.layout.element(unique(&s, name, None, reason)? as usize)?;
             w.floats(&s.layout.tab_item(e)?)?;
         }
+        [Input::Text("tabSpring")] => {
+            if let Some(curve) = page.snapshot().ok()?.layout.tab_stretch_curve() {
+                let loom_motion::CurveKind::Spring { mass, stiffness, damping, spring_duration } = curve.kind else { return None };
+                w.floats(&[mass, stiffness, damping, spring_duration, curve.duration, curve.delay])?;
+            }
+        }
         [Input::Text("tabStretch")] => w.floats(&page.snapshot().ok()?.layout.tab_stretch()?)?,
         [Input::Text("tabLens"), time] => {
             if let Some((pose, moves)) = page.snapshot().ok()?.layout.tab_lens(number(time)?) {
