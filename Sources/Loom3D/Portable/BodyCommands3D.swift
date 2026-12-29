@@ -140,12 +140,12 @@ extension ScenePhysics {
             return .record(["id": .string(id), "x": r3(point.x), "y": r3(point.y), "z": r3(point.z),
                             "nx": r3(normal.x), "ny": r3(normal.y), "nz": r3(normal.z)])
         case "g3d.vehicle":
-            guard let n = target(args, in: scene), let car = vehicles[n.body] else { return .null }
-            let state = car.state.use { loom_vehicle_stats($0, .init(world.linearVelocity(n.body)), .init(world.rotation(n.body).vector)) }
+            guard let n = target(args, in: scene), vehicles[n.body] != nil else { return .null }
+            let state = loom_vehicle_stats(world.handle, n.body, .init(world.linearVelocity(n.body)), .init(world.rotation(n.body).vector))
             return .record(["speed": r3(state.speed), "wheels": .int(state.wheels), "contacts": .int(state.contacts), "steer": r3(state.steer)])
         case "g3d.grounded":
-            guard let n = target(args, in: scene), let c = characters[n.body] else { return .null }
-            return .bool(c.use { loom_character_grounded($0) })
+            guard let n = target(args, in: scene), characters.contains(n.body) else { return .null }
+            return .bool(loom_character_grounded(world.handle, n.body))
         case "g3d.shapeCast":
             guard let r = num(0), let x1 = num(1), let y1 = num(2), let z1 = num(3), let x2 = num(4), let y2 = num(5), let z2 = num(6) else { return .null }
             let start = F3(x1, y1, z1), end = F3(x2, y2, z2)
@@ -258,7 +258,7 @@ extension ScenePhysics {
             w.setTransform(n.body, position: p, rotation: w.rotation(n.body))
             w.setLinearVelocity(n.body, .zero)
             w.setAngularVelocity(n.body, .zero)
-            characters[n.body]?.use { loom_character_placed($0) }
+            if characters.contains(n.body) { loom_character_placed(w.handle, n.body) }
             n.bodyPos = p
             n.bodyAwake = true
         case "g3d.gravity":

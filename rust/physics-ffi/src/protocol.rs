@@ -22,7 +22,7 @@ use loom_physics::shapes::{
     PolyData, Proxy, ShapeKind,
 };
 use loom_physics::tree::{BoxTree, TreePath};
-use loom_physics::world::World;
+pub use loom_physics::world::World;
 use loom_physics::world_types::{
     BodyDef, BodyType, ContactEvent, ContactFlags, JointDef, JointType, QueryShape, SatCache,
     ShapeDef, ShapeFlags, WorldDef,
@@ -217,7 +217,13 @@ fn decode_handle(handle: u64) -> Option<(u32, usize)> {
     Some((generation, low - 1))
 }
 
+pub trait Drivers: std::any::Any + Send {
+    fn step(&mut self, world: &mut World, dt: f32);
+    fn remove(&mut self, body: i32);
+}
+
 struct WorldSession {
+    drivers: Option<Box<dyn Drivers>>,
     world: Box<World>,
     last_out: Vec<u8>,
     step_records: Option<Range<usize>>,
@@ -1331,6 +1337,7 @@ fn create_rigid_world(def: WorldDef, kernels: Kernels, watchdog: bool) -> Result
     world.watchdog.enabled = watchdog;
     world.solver_ws.kernels = kernels;
     let session = WorldSession {
+        drivers: None,
         world,
         step_records: None,
         last_out: Vec::new(),
@@ -1344,6 +1351,24 @@ pub fn with_world<T>(handle: u64, update: impl FnOnce(&mut World) -> T) -> Optio
     let mut session = session.lock().ok()?;
     session.step_records = None;
     Some(update(&mut session.world))
+}
+
+pub fn install_drivers<D: Drivers + Default, T>(
+    handle: u64, install: impl FnOnce(&mut World, &mut D) -> T,
+) -> Option<T> {
+    let session = worlds().lock().ok()?.get(handle)?;
+    let mut session = session.lock().ok()?;
+    let WorldSession { world, drivers, step_records, .. } = &mut *session;
+    *step_records = None;
+    let current = drivers.get_or_insert_with(|| Box::<D>::default());
+    Some(install(world, (&mut **current as &mut dyn std::any::Any).downcast_mut::<D>()?))
+}
+
+pub fn drive<D: Drivers, T>(handle: u64, update: impl FnOnce(&mut D) -> T) -> Option<T> {
+    let session = worlds().lock().ok()?.get(handle)?;
+    let mut session = session.lock().ok()?;
+    let current = session.drivers.as_deref_mut()? as &mut dyn std::any::Any;
+    Some(update(current.downcast_mut::<D>()?))
 }
 
 pub fn world_destroy(handle: u64) -> i32 {
@@ -2092,6 +2117,7 @@ fn run_world<C: AsRef<[WorldCommand]> + IntoIterator<Item = WorldCommand>>(
     };
     let WorldSession {
         world,
+        drivers,
         last_out,
         step_records,
     } = &mut *session;
@@ -2110,7 +2136,7 @@ fn run_world<C: AsRef<[WorldCommand]> + IntoIterator<Item = WorldCommand>>(
         let mut dirty = world.sims.len() * BODY_BYTES..0;
         for cmd in cmds.into_iter().take(count - 1) {
             let body = edited_body(&cmd);
-            execute_world_cmd(world, cmd, &mut overlap_buf, &mut w);
+            execute_world_cmd(world, drivers, cmd, &mut overlap_buf, &mut w);
             if let (Some(range), Some(id)) = (&previous, body)
                 && world.is_valid(id)
                 && !world.is_awake(id)
@@ -2119,6 +2145,7 @@ fn run_world<C: AsRef<[WorldCommand]> + IntoIterator<Item = WorldCommand>>(
             }
         }
         let before = world.step_count;
+        if let Some(active) = drivers { active.step(world, dt) }
         world.step(dt, substeps);
         let reusable = previous.filter(|_| world.step_count != before);
         let records = write_step_snapshot(world, reusable.as_ref(), count, &mut w, &mut dirty);
@@ -2132,7 +2159,7 @@ fn run_world<C: AsRef<[WorldCommand]> + IntoIterator<Item = WorldCommand>>(
     w.buf.clear();
     w.u32(count as u32);
     for cmd in cmds {
-        execute_world_cmd(world, cmd, &mut overlap_buf, &mut w);
+        execute_world_cmd(world, drivers, cmd, &mut overlap_buf, &mut w);
     }
     emit(last_out, 0..0, 0..0)
 }
@@ -2155,6 +2182,7 @@ pub fn world_read_out(handle: u64, emit: impl FnOnce(&[u8]) -> i32) -> i32 {
 
 fn execute_world_cmd(
     world: &mut World,
+    drivers: &mut Option<Box<dyn Drivers>>,
     cmd: WorldCommand,
     overlap_buf: &mut Vec<i32>,
     w: &mut Writer<'_>,
@@ -2179,7 +2207,10 @@ fn execute_world_cmd(
             w.i32(id);
             write_admission_err(world, id < 0, w);
         }
-        WorldCommand::DestroyBody(id) => world.destroy_body(id),
+        WorldCommand::DestroyBody(id) => {
+            if let Some(active) = drivers { active.remove(id) }
+            world.destroy_body(id);
+        }
         WorldCommand::SetMass {
             body,
             mass,
@@ -2271,6 +2302,7 @@ fn execute_world_cmd(
             substeps,
             snapshot_flags,
         } => {
+            if let Some(active) = drivers { active.step(world, dt) }
             world.step(dt, substeps);
             write_world_snapshot(world, snapshot_flags, w);
         }
@@ -5113,6 +5145,47 @@ mod frame_tests {
             measurement: 2.,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn drivers_follow_edits_and_are_removed_before_body_reuse() {
+        #[derive(Default)]
+        struct Probe {
+            target: Option<i32>,
+            speeds: Vec<f32>,
+        }
+        impl Drivers for Probe {
+            fn step(&mut self, world: &mut World, _: f32) {
+                if let Some(id) = self.target {
+                    self.speeds.push(world.linear_velocity(id).x);
+                }
+            }
+            fn remove(&mut self, body: i32) {
+                if self.target == Some(body) { self.target = None }
+            }
+        }
+        let handle = Settings::default().create(Kernels::default()).unwrap();
+        let create = |world: &mut World| world.create_body(BodyDef::new(BodyType::Dynamic, V3::ZERO, Quat::IDENTITY));
+        let body = install_drivers(handle, |world, actor: &mut Probe| {
+            let id = create(world);
+            actor.target = Some(id);
+            id
+        }).unwrap();
+        assert!(body >= 0);
+        let mut output = [0; 4096];
+        for sleeping in [false, true] {
+            let speed = if sleeping { 7. } else { 3. };
+            let walk = Edit { target: body, kind: WORLD_OP_SET_LINEAR_VELOCITY, value: [speed, 0., 0.], ..Default::default() };
+            refresh(handle, &[walk], FrameRequest { sleeping, ..frame() }, &mut output);
+            refresh(handle, &[], FrameRequest::default(), &mut output);
+        }
+        let remove = Edit { target: body, kind: WORLD_OP_DESTROY_BODY, ..Edit::default() };
+        execute_edits(handle, &[remove], &mut output);
+        assert_eq!(with_world(handle, create), Some(body));
+        refresh(handle, &[], frame(), &mut output);
+        assert_eq!(drive(handle, |a: &mut Probe| a.speeds.clone()), Some(vec![3., 7.]));
+        assert_eq!(world_destroy(handle), LOOM_PHYSICS_OK);
+        assert!(drive(handle, |_: &mut Probe| ()).is_none());
     }
 
     #[test]

@@ -3399,7 +3399,21 @@ extern "C" fn loom_scene_body(
                 lend_optional(vertices, vertex_count, |mesh| {
                     let mesh = mesh?;
                     loom_runtime::session::packet::value(bytes, |values, value| {
-                        protocol::with_world(id, |world| setup.install(world, values, value, parts, mesh))?
+                        if !setup.character && !setup.vehicle {
+                            return protocol::with_world(id, |world| setup.install(world, values, value, parts, mesh))?;
+                        }
+                        protocol::install_drivers(id, |world, actors: &mut character::Actors| {
+                            let info = setup.install(world, values, value, parts, mesh)?;
+                            let extent = world.def.limits.max_extent;
+                            if setup.character && info.half[0] > 0. {
+                                let walker = camera::Walker::from_value(values, value, info.half, info.center, info.mask, extent);
+                                actors.walkers.insert(info.id, walker);
+                            }
+                            if setup.vehicle {
+                                actors.vehicles.insert(info.id, camera::Vehicle::from_value(values, value, info.id, extent));
+                            }
+                            Some(info)
+                        })?
                     })?
                 })
             })
@@ -4467,17 +4481,9 @@ extern "C" fn loom_particle_budget(trust: u8) -> usize {
 use crate::terrain_particles::{character, vehicle};
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_vehicle_open(data: *const u8, count: usize, body: i32, extent: f32) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend_short(data, count, |bytes| {
-            bytes.map_or(REFUSED_ANSWER, |b| vehicle::create(b, body, extent))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_vehicle_wheel(
     id: u64,
+    body: i32,
     index: usize,
     mount: LoomRigVector,
     base: LoomRigQuaternion,
@@ -4486,93 +4492,66 @@ extern "C" fn loom_vehicle_wheel(
     steer: bool,
 ) {
     guard((), || {
-        vehicle::update(id, |car| car.wheel(index, mount.into(), base.into(), radius, drive, steer));
+        vehicle::update(id, body, |car| car.wheel(index, mount.into(), base.into(), radius, drive, steer));
     })
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_vehicle_remove_wheel(id: u64, index: usize) {
+extern "C" fn loom_vehicle_remove_wheel(id: u64, body: i32, index: usize) {
     guard((), || {
-        vehicle::update(id, |car| car.remove_wheel(index));
+        vehicle::update(id, body, |car| car.remove_wheel(index));
     })
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_vehicle_drive(id: u64, throttle: f32, steer: f32, brake: f32) {
+extern "C" fn loom_vehicle_drive(id: u64, body: i32, throttle: f32, steer: f32, brake: f32) {
     guard((), || {
-        vehicle::update(id, |car| car.drive([throttle, steer, brake]));
+        vehicle::update(id, body, |car| car.drive([throttle, steer, brake]));
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vehicle_step(world: u64, id: u64, dt: f32) {
-    guard((), || vehicle::step(world, id, dt))
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_vehicle_placement(
     id: u64,
+    body: i32,
     index: usize,
     p: LoomRigVector,
     q: LoomRigQuaternion,
 ) -> LoomRigPose {
-    guard(LoomRigPose::default(), || vehicle::placement(id, index, p, q))
+    guard(LoomRigPose::default(), || vehicle::placement(id, body, index, p, q))
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_vehicle_stats(id: u64, velocity: LoomRigVector, rotation: LoomRigQuaternion) -> vehicle::Stats {
-    guard(vehicle::Stats::default(), || vehicle::stats(id, velocity, rotation))
+extern "C" fn loom_vehicle_stats(id: u64, body: i32, velocity: LoomRigVector, rotation: LoomRigQuaternion) -> vehicle::Stats {
+    guard(vehicle::Stats::default(), || vehicle::stats(id, body, velocity, rotation))
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_character_open(
-    bytes: *const u8,
-    count: usize,
-    half: LoomRigVector,
-    offset: LoomRigVector,
-    mask: u32,
-    extent: f32,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(bytes, count, |input| {
-            input.map_or(REFUSED_ANSWER, |s| {
-                character::create(s, half, offset, mask, extent)
-            })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_character_walk(id: u64, x: f32, z: f32) {
+extern "C" fn loom_character_walk(id: u64, body: i32, x: f32, z: f32) {
     guard((), || {
-        character::update(id, |v| v.walk(x, z));
+        character::update(id, body, |v| v.walk(x, z));
     })
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_character_jump(id: u64, speed: f32, standard: bool) {
+extern "C" fn loom_character_jump(id: u64, body: i32, speed: f32, standard: bool) {
     guard((), || {
-        character::update(id, |v| v.jump((!standard).then_some(speed)));
+        character::update(id, body, |v| v.jump((!standard).then_some(speed)));
     })
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_character_placed(id: u64) {
+extern "C" fn loom_character_placed(id: u64, body: i32) {
     guard((), || {
-        character::update(id, |v| v.placed());
+        character::update(id, body, |v| v.placed());
     })
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_character_grounded(id: u64) -> bool {
+extern "C" fn loom_character_grounded(id: u64, body: i32) -> bool {
     guard(false, || {
-        character::update(id, |v| v.grounded()).unwrap_or(false)
+        character::update(id, body, |v| v.grounded()).unwrap_or(false)
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_character_step(world: u64, body: i32, id: u64, dt: f32) {
-    guard((), || character::step(world, body, id, dt))
 }
 
 use crate::terrain_particles::grass::{self, DustState, Field as GrassField};

@@ -26,7 +26,7 @@ extension ScenePhysics {
 
     func stepNavAgents(_ h: Float) {
         for body in navAgents.keys.sorted() {
-            guard var a = navAgents[body], world.isValid(body), characters[body] != nil else {
+            guard var a = navAgents[body], world.isValid(body), characters.contains(body) else {
                 navAgents[body] = nil
                 continue
             }

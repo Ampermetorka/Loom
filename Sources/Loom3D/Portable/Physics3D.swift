@@ -1,5 +1,4 @@
 import CLoomBridge
-import LoomBridge
 import Foundation
 import LoomSIMD
 import LoomCore
@@ -59,7 +58,7 @@ final class ScenePhysics {
     var notes: [(String, [Value])] = []
     var grabbed: P3Grab?
     static let maxCharacters = 16
-    var characters: [Int32: LoomBridgeObject] = [:]
+    var characters: Set<Int32> = []
     var vehicles: [Int32: P3Vehicle] = [:]
     var wheelNodes: [Node3D] = []
 
@@ -292,12 +291,8 @@ final class ScenePhysics {
                 return false
             }
         }
-        if character && info.half.x > 0 {
-            characters[body] = try? LoomBridgeObject(loom_character_open(input, input.count, info.half, info.center, info.mask, limits.maxExtent))
-        }
-        if vehicle, let state = try? LoomBridgeObject(loom_vehicle_open(input, input.count, body, limits.maxExtent)) {
-            vehicles[body] = P3Vehicle(state: state)
-        }
+        if character && info.half.x > 0 { characters.insert(body) }
+        if vehicle { vehicles[body] = P3Vehicle() }
         hasBreakableBodies = hasBreakableBodies || info.breakImpulse > 0
         if info.extended || !fields.isEmpty || !deformables.isEmpty {
             extended[body] = P3ExtendedBody(category: info.category, gravityScale: info.gravityScale, breakImpulse: info.breakImpulse)
@@ -305,8 +300,8 @@ final class ScenePhysics {
         n.body = body
         n.bodyType = type
         let constant = info.constant
-        n.driven = type == .dynamic || (type == .kinematic && constant) || characters[body] != nil
-        n.follows = type == .kinematic && !constant && characters[body] == nil
+        n.driven = type == .dynamic || (type == .kinematic && constant) || characters.contains(body)
+        n.follows = type == .kinematic && !constant && !characters.contains(body)
         n.bodyPos = pose.p
         n.bodyRot = pose.q
         n.bodyAwake = type != .static
@@ -321,7 +316,7 @@ final class ScenePhysics {
 
     func destroy(_ n: Node3D) {
         if n.body >= 0 {
-            characters[n.body] = nil
+            characters.remove(n.body)
             vehicles[n.body] = nil
             if !jointBodies.isEmpty {
                 var dropped: [(Int32, JointInfo)] = []
@@ -528,25 +523,17 @@ final class ScenePhysics {
     }
 
     func walkCharacter(_ body: Int32, _ v: F3) {
-        guard let actor = characters[body] else { return }
-        actor.use { loom_character_walk($0, v.x, v.z) }
+        guard characters.contains(body) else { return }
+        loom_character_walk(world.handle, body, v.x, v.z)
         world.wake(body)
         kicked = true
     }
 
     func jumpCharacter(_ body: Int32, _ speed: Float?) {
-        guard let actor = characters[body] else { return }
-        actor.use { loom_character_jump($0, speed ?? 0, speed == nil) }
+        guard characters.contains(body) else { return }
+        loom_character_jump(world.handle, body, speed ?? 0, speed == nil)
         world.wake(body)
         kicked = true
-    }
-
-    private func stepCharacters(_ h: Float) {
-        world.modifyWorld { id in
-            for body in characters.keys.sorted() {
-                characters[body]?.use { loom_character_step(id, body, $0, h) }
-            }
-        }
     }
 
     func advance(_ dt: Double) -> Bool {
@@ -566,8 +553,6 @@ final class ScenePhysics {
             if !fields.isEmpty { applyFields() }
             if grabbed != nil { applyGrab() }
             if !navAgents.isEmpty { stepNavAgents(Float(h)) }
-            if !characters.isEmpty { stepCharacters(Float(h)) }
-            if !vehicles.isEmpty { stepVehicles(Float(h)) }
             world.step(Float(h), substeps: ScenePhysics.substeps)
             collectNotes()
             kicked = false

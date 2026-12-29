@@ -69,7 +69,7 @@ extension Scene3DGame {
             return (false, true)
         case "g3d.navigate":
             guard let id = args.first?.asString, let x = num(1), let y = num(2), let z = num(3),
-                  let ph = physics, let n = scene.node(id), n.body >= 0, ph.characters[n.body] != nil else { return (false, false) }
+                  let ph = physics, let n = scene.node(id), n.body >= 0, ph.characters.contains(n.body) else { return (false, false) }
             guard let path = navPath(scene, ph.world.transform(n.body).p, F3(x, y, z)) else {
                 if ph.navAgents.removeValue(forKey: n.body) != nil { ph.walkCharacter(n.body, .zero) }
                 return (false, false)

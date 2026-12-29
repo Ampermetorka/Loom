@@ -1,39 +1,29 @@
-use super::rig::LoomRigVector;
-use crate::{LoomBridgeAnswer, keep, with};
-use loom_render::scene_pictures::Walker;
-use std::sync::Mutex;
+use loom_physics_ffi::protocol::{self, Drivers, World};
+use loom_render::scene_pictures::{Vehicle, Walker};
+use std::collections::BTreeMap;
 
-type State = Mutex<Walker>;
-
-pub fn create(
-    input: &[u8],
-    half: LoomRigVector,
-    offset: LoomRigVector,
-    mask: u32,
-    extent: f32,
-) -> LoomBridgeAnswer {
-    keep(
-        |_| 1,
-        || {
-            if !extent.is_finite() || extent < 0.02 {
-                return None;
-            }
-            let walker = loom_runtime::session::packet::value(input, |values, v| {
-                Walker::from_value(values, v, half.into(), offset.into(), mask, extent)
-            })?;
-            Some(Mutex::new(walker))
-        },
-    )
+#[derive(Default)]
+pub(crate) struct Actors {
+    pub walkers: BTreeMap<i32, Walker>,
+    pub vehicles: BTreeMap<i32, Vehicle>,
 }
 
-pub fn update<T>(id: u64, action: impl FnOnce(&mut Walker) -> T) -> Option<T> {
-    with(id, |state: &State| {
-        state.lock().ok().map(|mut v| action(&mut v))
-    })?
+impl Drivers for Actors {
+    fn step(&mut self, world: &mut World, dt: f32) {
+        for (&body, walker) in &mut self.walkers {
+            walker.step(world, body, dt);
+        }
+        for car in self.vehicles.values_mut() {
+            car.advance(world, dt);
+        }
+    }
+
+    fn remove(&mut self, body: i32) {
+        self.walkers.remove(&body);
+        self.vehicles.remove(&body);
+    }
 }
 
-pub fn step(world: u64, body: i32, id: u64, dt: f32) {
-    update(id, |actor| {
-        loom_physics_ffi::protocol::with_world(world, |w| actor.step(w, body, dt))
-    });
+pub fn update<T>(world: u64, body: i32, action: impl FnOnce(&mut Walker) -> T) -> Option<T> {
+    protocol::drive(world, |actors: &mut Actors| actors.walkers.get_mut(&body).map(action))?
 }

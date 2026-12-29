@@ -1,5 +1,4 @@
 import CLoomBridge
-import LoomBridge
 import LoomSIMD
 import LoomCore
 
@@ -11,7 +10,6 @@ struct P3Wheel {
 }
 
 struct P3Vehicle {
-    let state: LoomBridgeObject
     var wheels: [P3Wheel] = []
 }
 
@@ -26,7 +24,7 @@ extension ScenePhysics {
             for index in car.wheels.indices.reversed() {
                 if let node = car.wheels[index].node, node.seen == generation,
                    let id = node.bodySpec.asRecord?["vehicle"]?.asString, scene.node(id)?.body == body { continue }
-                car.state.use { loom_vehicle_remove_wheel($0, index) }
+                loom_vehicle_remove_wheel(world.handle, body, index)
                 vehicles[body]?.wheels.remove(at: index)
             }
         }
@@ -39,7 +37,7 @@ extension ScenePhysics {
             let mount = index < car.wheels.count ? car.wheels[index].mount : simd_act(base.q.inverse, pose.p - base.p)
             let radius = max(0.02, min(limits.maxExtent, max(n.size.x, n.size.y, n.size.z) * 0.5))
             let drive = spec["drive"]?.isTruthy ?? true, steer = spec["steer"]?.isTruthy ?? (mount.z < 0)
-            car.state.use { loom_vehicle_wheel($0, index, .init(mount), .init((base.q.inverse * pose.q).vector), radius, drive, steer) }
+            loom_vehicle_wheel(world.handle, chassis.body, index, .init(mount), .init((base.q.inverse * pose.q).vector), radius, drive, steer)
             let wheel = P3Wheel(node: n, mount: mount, drive: drive, steer: steer)
             if index < car.wheels.count {
                 vehicles[chassis.body]?.wheels[index] = wheel
@@ -53,18 +51,10 @@ extension ScenePhysics {
     }
 
     func driveVehicle(_ body: Int32, throttle: Float, steer: Float, brake: Float) {
-        guard let car = vehicles[body] else { return }
-        car.state.use { loom_vehicle_drive($0, throttle, steer, brake) }
+        guard vehicles[body] != nil else { return }
+        loom_vehicle_drive(world.handle, body, throttle, steer, brake)
         world.wake(body)
         kicked = true
-    }
-
-    func stepVehicles(_ h: Float) {
-        world.modifyWorld { id in
-            for body in vehicles.keys.sorted() {
-                vehicles[body]?.state.use { loom_vehicle_step(id, $0, h) }
-            }
-        }
     }
 
     func drawWheels() {
@@ -72,7 +62,7 @@ extension ScenePhysics {
             guard let chassis = owner(body) else { continue }
             for (index, wheel) in car.wheels.enumerated() {
                 guard let node = wheel.node else { continue }
-                let pose = car.state.use { loom_vehicle_placement($0, index, .init(chassis.bodyPos), .init(chassis.bodyRot.vector)) }
+                let pose = loom_vehicle_placement(world.handle, body, index, .init(chassis.bodyPos), .init(chassis.bodyRot.vector))
                 node.bodyPos = pose.translation.vector
                 node.bodyRot = simd_quatf(vector: pose.rotation.vector)
                 node.driven = true

@@ -16,7 +16,7 @@ final class P3HeightfieldLink {
 }
 
 public final class P3World {
-    let handle: UInt64
+    package let handle: UInt64
     public var watchdog = P3Watchdog()
 
     private var pending: [LoomPhysics3DEdit] = []
