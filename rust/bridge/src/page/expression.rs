@@ -75,7 +75,7 @@ mod tests {
         REFUSED_ANSWER, find, free,
         page::{host, library, motion_tests::test_document},
     };
-    use loom_runtime::session::Input::*;
+    use loom_runtime::session::Input::{self, *};
 
     fn input(items: &[loom_runtime::session::Input<'_>]) -> Vec<u8> {
         let mut writer = Writer(b"LPI1".to_vec());
@@ -97,6 +97,112 @@ mod tests {
             library::input(&mut reply, Text("translated")).unwrap();
             host::answer(request, Some(&reply.0));
         }
+    }
+
+    fn picked<'a>(expr: &loom_compiler::Expr, slots: &[Input<'a>]) -> Vec<Input<'a>> {
+        if expr.deps().is_empty() {
+            return Vec::new();
+        }
+        slots
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| if expr.deps().contains(&i) { v } else { Null })
+            .collect()
+    }
+
+    fn program(exprs: &[loom_compiler::Expr], count: usize) -> u64 {
+        use loom_compiler::{Document, Node, NodeKind, Record, StateSlot, Value};
+        let document = Document {
+            title: "".into(),
+            state: (0..count)
+                .map(|i| StateSlot {
+                    name: format!("s{i}").into(),
+                    initial: Value::Null,
+                })
+                .collect(),
+            exprs: exprs.to_vec(),
+            nodes: vec![Node::new(NodeKind::Spacer, vec![], vec![])],
+            root: 0,
+            functions: vec![],
+            actions: vec![],
+            handlers: vec![],
+            sources: Box::default(),
+            meta: Record::empty(),
+            extra: None,
+        };
+        let prepared = prepare(0, &document.encoded().unwrap());
+        assert_eq!(prepared.state, crate::DONE);
+        prepared.id
+    }
+
+    #[test]
+    fn an_expression_gets_only_the_slots_it_reads() {
+        use loom_compiler::{BinaryOp::Add, EachOp::Map, Expr, Instr::*, Value};
+
+        let mut exprs = [
+            Expr::new(vec![Slot(2), JumpIfFalse(4), Slot(70), Jump(5), Apply(1, 0)]),
+            Expr::new(vec![Slot(130), Each(Map, 2, 0)]),
+            Expr::new(vec![Slot(5), Local(0), Binary(Add)]),
+            Expr::new(vec![Push(Value::Int(1))]),
+        ];
+        Expr::link_for_execution(&mut exprs);
+        let slots: Vec<_> = (0..140)
+            .map(|i| match i {
+                130 => List(&[Int(1), Int(2)]),
+                2 => Int(0),
+                _ => Int(i),
+            })
+            .collect();
+        let expected: Vec<_> = slots
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| if [2, 5, 70, 130].contains(&i) { v } else { Null })
+            .collect();
+        assert_eq!(input(&picked(&exprs[0], &slots)), input(&expected));
+        assert!(picked(&exprs[3], &slots).is_empty());
+        let id = program(&exprs, slots.len());
+        let run = |index, values: &[Input<'_>]| {
+            let args = input(&[List(values), List(&[Int(3)])]);
+            take(evaluate(id, index, false, Some(&args), Asker::new(id, ask)))
+        };
+        for (i, expr) in exprs.iter().enumerate() {
+            let full = run(i as u32, &slots);
+            assert_ne!(full[4], 0);
+            let mut subset = picked(expr, &slots);
+            subset.resize(slots.len(), Null);
+            let sparse = run(i as u32, &subset);
+            assert_eq!(sparse[..4], full[..4]);
+            assert_eq!(sparse[4..], full[4..]);
+        }
+        assert!(free(id));
+    }
+
+    #[test]
+    fn an_expression_knows_the_slots_of_the_longest_chain_of_calls() {
+        use loom_compiler::{BinaryOp::Add, CALL_DEPTH_LIMIT, Expr, Instr::*, Value, vm::TAIL_DEPTH_LIMIT};
+
+        let mut exprs: Vec<_> = (0..CALL_DEPTH_LIMIT + TAIL_DEPTH_LIMIT)
+            .map(|i| {
+                let mut code = vec![Apply(i as i32 + 1, 0)];
+                if i < CALL_DEPTH_LIMIT {
+                    code.extend([Push(Value::Int(1)), Binary(Add)]);
+                }
+                Expr::new(code)
+            })
+            .collect();
+        exprs.push(Expr::new(vec![Slot(1)]));
+        Expr::link_for_execution(&mut exprs);
+        let slots = [Int(5), Int(7)];
+        let subset = picked(&exprs[0], &slots);
+        assert_eq!(input(&subset), input(&[Null, Int(7)]));
+        let id = program(&exprs, slots.len());
+        let expected = input(&[Int(7 + CALL_DEPTH_LIMIT as i64)]);
+        for values in [&slots[..], &subset[..]] {
+            let args = input(&[List(values), List(&[])]);
+            let result = take(evaluate(id, 0, false, Some(&args), Asker::new(id, ask)));
+            assert_eq!(&result[4..], &expected[9..]);
+        }
+        assert!(free(id));
     }
 
     #[test]
