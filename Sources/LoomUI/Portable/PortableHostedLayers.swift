@@ -17,7 +17,6 @@ public extension LoomNativeContentProvider {
 }
 
 public extension LoomLayerProvider {
-    var layer: SimpleLayer { nativeContent as? SimpleLayer ?? SimpleLayer() }
     func mount(in host: LoomHost?) { attached(to: host) }
 }
 
@@ -322,7 +321,6 @@ extension LoomView {
 }
 
 public extension LoomView {
-    var prioritizesScrollFrames: Bool { get { false } set {} }
     var pacesHostedStartsWhileScrolling: Bool {
         get { hostedPace.isOn }
         set {
