@@ -49,7 +49,7 @@ struct Live {
     character: Option<character::Character>,
     driven: bool,
     base: Transform,
-    ground: Option<Arc<RwLock<HeightSamples>>>,
+    ground: Option<(Arc<RwLock<HeightSamples>>, Matrix)>,
 }
 
 #[derive(Default)]
@@ -532,6 +532,18 @@ impl Scene {
     }
 }
 
+impl Tables {
+    fn standing(&self, i: usize) -> Placed {
+        let mut placed = self.placed[i];
+        if self.links[i].queued {
+            let local = self.nodes[i].pose.matrix();
+            let parent = self.links[i].parent;
+            placed.world = if parent == NONE { local } else { multiply(self.placed[parent].world, local) };
+        }
+        placed
+    }
+}
+
 impl Bodies {
     pub(crate) fn pointer(&mut self, phase: u32, ray: Option<(V, V)>) -> bool {
         if phase >= 2 { return self.grab.take().is_some(); }
@@ -827,10 +839,22 @@ impl Bodies {
         }
         self.old_wheels
             .extend(self.vehicles.values().flat_map(Vehicle::ids));
-        self.live.retain(|item| {
-            let ground = t.lands.get(&item.key).map(|land| Arc::as_ptr(&land.samples));
-            if self.specs.get(&item.key) == Some(&item.spec)
-                && item.ground.as_ref().map(Arc::as_ptr) == ground
+        self.live.retain_mut(|item| {
+            let land = t.lands.get(&item.key).and_then(|land| Some((land, t.standing(t.resolve(item.id)?).world)));
+            let sizes = |m: Matrix| [0, 1, 2].map(|i| length(xyz(m[i])));
+            let kept = match (&mut item.ground, land) {
+                (None, None) => true,
+                (Some((samples, old)), Some((land, new))) if Arc::ptr_eq(samples, &land.samples) && sizes(*old) == sizes(new) => {
+                    if *old != new {
+                        world.set_transform(item.handle, V3::from_array(xyz(new[3])), rotation(new));
+                        *old = new;
+                    }
+                    true
+                }
+                _ => false,
+            };
+            if kept
+                && self.specs.get(&item.key) == Some(&item.spec)
                 && t.resolve(item.id).is_some_and(|i| t.placed[i].shown || item.spec.shape.is_sensor)
             {
                 return true;
@@ -856,16 +880,7 @@ impl Bodies {
                 if !t.links[i].alive || (!t.placed[i].shown && !spec.shape.is_sensor) || self.handles.contains_key(&key) {
                     continue;
                 }
-                let mut placed = t.placed[i];
-                if t.links[i].queued {
-                    let local = t.nodes[i].pose.matrix();
-                    let parent = t.links[i].parent;
-                    placed.world = if parent == NONE {
-                        local
-                    } else {
-                        multiply(t.placed[parent].world, local)
-                    };
-                }
+                let placed = t.standing(i);
                 if spec.character.is_some() && self.live.iter().filter(|item| item.character.is_some()).count() >= 16 { continue; }
                 let Some((handle, character)) =
                     Self::insert(world, spec, t, &self.specs, &self.forms, i, placed)
@@ -888,7 +903,7 @@ impl Bodies {
                         .insert(handle, Vehicle::new(key, handle, spec));
                 }
                 self.live.push(Live {
-                    ground: t.lands.get(&key).map(|land| land.samples.clone()),
+                    ground: t.lands.get(&key).map(|land| (land.samples.clone(), placed.world)),
                     base: world.transform(handle),
                     id: t.id(i),
                     key,

@@ -719,10 +719,14 @@ fn a_tap_and_a_query_find_the_slope_of_a_terrain() {
         state bank = "bank"
         state flat = "flat"
         state box = "box"
+        state left = 1.5
+        state right = 2.5
+        state thin = "thin"
         Scene3D(camera: .perspective(position: [2, 10, 4], target: [2, 4.5, -2])) {
             Mesh(.box).position([-9, 0, 0]).id("box")
             Terrain(height: .grid([[0, 1], [0, 1]])).position([2, 3, -2]).scale([2, 3, 2]).id("bank")
             Terrain(size: [40, 40], height: .flat(1)).rotation([0, 0, 180]).id("flat")
+            Terrain(height: .flat(1)).scale([1, 0, 1]).body3d().id("thin")
         }"#,
     );
     let session = Session::open(
@@ -737,6 +741,11 @@ fn a_tap_and_a_query_find_the_slope_of_a_terrain() {
     let (id, point) = scene.pointer_hit([50., 50.], false).unwrap();
     assert_eq!(id, "bank");
     assert!(near(point, [2., 4.5, -2.]), "{point:?}");
+    for (x, side) in [(44., 1.5), (56., 2.5)] {
+        let (id, [x, y, _]) = scene.pointer_hit([x, 50.], false).unwrap();
+        assert!(id == "bank" && (x - side).abs() < 0.3, "{x}");
+        assert!((y - 1.5 * (x + 1.)).abs() < 0.002, "{x} {y}");
+    }
     let args = session.state();
     let mut ask = |name: &str, x: usize, id: Option<usize>| {
         let args: Vec<_> = [Some(x), Some(1), id].into_iter().flatten().map(|i| args[i]).collect();
@@ -748,10 +757,17 @@ fn a_tap_and_a_query_find_the_slope_of_a_terrain() {
     };
     let side = 13f64.sqrt();
     assert!(near(ask("g3d.height", 0, None).unwrap(), [0., 4.5, 0.]));
+    assert!(near(ask("g3d.height", 6, None).unwrap(), [0., 3.75, 0.]));
+    assert!(near(ask("g3d.height", 7, Some(3)).unwrap(), [0., 5.25, 0.]));
+    assert_eq!(ask("g3d.height", 0, Some(8)), None);
     assert!(near(ask("g3d.normal", 0, Some(3)).unwrap(), [-3. / side, 2. / side, 0.]));
     assert!(near(ask("g3d.height", 2, Some(4)).unwrap(), [0., -1., 0.]));
     assert_eq!(ask("g3d.normal", 2, None), None);
     assert_eq!(ask("g3d.height", 0, Some(5)), None);
+    for x in [f64::NAN, f64::INFINITY] {
+        let args = [loom_runtime::model::Value::Double(x), args[1]];
+        assert_eq!(scene.world_query(session.values(), "g3d.height", &args), None);
+    }
 }
 
 #[test]
@@ -1716,6 +1732,8 @@ fn bodies_stand_on_the_ground_of_a_terrain() {
     use loom_scene_3d::GameAnswer;
     let document = compile(
         r#"state level = 1
+        state tall = 2
+        state depth = 0
         state ball = "ball"
         state x = 2
         state top = 10
@@ -1724,7 +1742,8 @@ fn bodies_stand_on_the_ground_of_a_terrain() {
         state low = -10
         state z2 = -2
         Scene3D(shadows: false) {
-            Terrain(size: [8, 8], height: .flat(level), style: .blocks).position([20, 0, 0]).body3d().id("floor")
+            Group { Terrain(size: [8, 8], height: .flat(level), style: .blocks).body3d().id("floor") }
+                .position([20, depth, 0]).scale([1, tall, 1])
             Mesh(.sphere).size(1).position([20, 4, 0]).body3d(.dynamic).id("ball")
             Terrain(height: .grid([[0, 1], [0, 1]])).position([2, 3, -2]).scale([2, 3, 2]).body3d().id("bank")
         }.frame(width: 96, height: 96)"#,
@@ -1744,13 +1763,13 @@ fn bodies_stand_on_the_ground_of_a_terrain() {
                 .unwrap();
             lively = frame.lively;
         }
-        let Some(GameAnswer::Body(ball)) = scene.world_query(session.values(), "g3d.body", &session.state()[1..2]) else {
+        let Some(GameAnswer::Body(ball)) = scene.world_query(session.values(), "g3d.body", &session.state()[3..4]) else {
             panic!();
         };
-        (ball.position[1], lively, scene.world_query(session.values(), "g3d.raycast", &session.state()[2..]))
+        (ball.position[1], lively, scene.world_query(session.values(), "g3d.raycast", &session.state()[4..]))
     };
     let (height, lively, hit) = rest(&session);
-    assert!((height - 1.5).abs() < 0.03 && !lively, "{height}");
+    assert!((height - 2.5).abs() < 0.03 && !lively, "{height}");
     assert_eq!(
         hit,
         Some(GameAnswer::Ray {
@@ -1760,9 +1779,11 @@ fn bodies_stand_on_the_ground_of_a_terrain() {
             normal: [-0.832, 0.555, 0.],
         })
     );
-    session.step(&[Event::Set(SlotId(0), Input::Double(0.))]).unwrap();
-    let (height, lively, _) = rest(&session);
-    assert!((height - 0.5).abs() < 0.03 && !lively, "{height}");
+    for (slot, value, expected) in [(1, 1., 1.5), (2, -0.5, 1.), (0, 0., 0.)] {
+        session.step(&[Event::Set(SlotId(slot), Input::Double(value))]).unwrap();
+        let (height, lively, _) = rest(&session);
+        assert!((height - expected).abs() < 0.03 && !lively, "slot {slot}: {height}");
+    }
 }
 
 #[test]
