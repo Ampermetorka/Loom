@@ -5918,6 +5918,34 @@ mod tests {
     };
 
     #[test]
+    fn scroll_offsets_and_end_anchors() {
+        assert_eq!(loom_scroll_offset(-10., 200., 100.), 0.);
+        assert_eq!(loom_scroll_offset(150., 200., 100.), 100.);
+        assert_eq!(loom_scroll_offset(10., 50., 100.), 0.);
+        let anchor = |name: &str| loom_scroll_anchor(name.as_ptr(), name.len());
+        for name in ["bottom", "trailing", "end"] {
+            assert_eq!(anchor(name), 3, "{name}");
+        }
+        assert_ne!(anchor("leading"), 3);
+    }
+
+    #[test]
+    fn a_finished_scroll_flight_has_no_time_left() {
+        assert_eq!(loom_scroll_left(10., 12.), 0.);
+    }
+
+    #[test]
+    fn a_pager_keeps_the_leading_offset_in_a_right_to_left_strip() {
+        let cell = ControlRect { x: 150., y: 0., width: 40., height: 20. };
+        let view = ControlRect { x: 0., y: 0., width: 100., height: 50. };
+        let content = ControlRect { x: 20., ..view };
+        let leading = loom_scroll_anchor(b"leading".as_ptr(), 7);
+        let target = |pager| loom_scroll_target(cell, view, content, 0., 0., true, true, pager, leading, 8.);
+        assert_eq!(target(false), 102.);
+        assert_eq!(target(true), 178.);
+    }
+
+    #[test]
     fn span_plan_rejects_aliasing_short_buffers_and_invalid_lengths() {
         let mark = SpanFields { start: 1, length: 1, slots: [1, 2, 3, 4, 5, 6] };
         let mut output = [mark; 4];
