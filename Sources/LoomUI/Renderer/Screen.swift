@@ -449,7 +449,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func canTurnPager(dx: Double, dy: Double) -> Bool {
         guard hostedPage != nil, runtime.hasPagers, clock.now - rustTurnedAt > scrollRouter.gestureTimeout else { return false }
-        return abs(dx) > abs(dy) || scrollRouter.isLocked(at: clock.now)
+        return abs(dx) > abs(dy) || holdsPagingAxis
     }
 
     @discardableResult
@@ -1594,7 +1594,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public static var reportsLift = true
 
     private func takesPageSwipe(_ p: CGPoint, dx: Double, dy: Double, precise: Bool) -> Bool {
-        guard precise, Self.reportsLift, !scrollRouter.isLocked(at: clock.now), document.uses(.reveal, .onSwipe), let handle = runtime.handle?.id else { return false }
+        guard precise, Self.reportsLift, !holdsPagingAxis, document.uses(.reveal, .onSwipe), let handle = runtime.handle?.id else { return false }
         return painter.swipes.tracks || painter.swipes.mayBeginRow(dx: dx, dy: dy) && loom_swipe_target(handle, p.x, p.y, true, .init()) != .max
             || loom_swipe_target(handle, p.x, p.y, false, .init()) != .max
     }
@@ -2651,7 +2651,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #if LOOM_PORTABLE && !os(Android)
         if routed, canTurnPager(dx: dx, dy: dy) {
             let owner = wheelPath.owner?.scrollInstance.map { Value.int(Int(truncatingIfNeeded: $0)) }
-            query += [owner ?? .null, .bool(scrollRouter.isLocked(at: clock.now)), .bool(precise)]
+            query += [owner ?? .null, .bool(holdsPagingAxis), .bool(precise)]
         }
         #endif
         var route = routed ? runtime.request(query, observing: true) : nil

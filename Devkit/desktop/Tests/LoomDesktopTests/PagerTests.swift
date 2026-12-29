@@ -45,6 +45,14 @@ final class PagerTests: ScreenTestCase {
     }
 
     func testASwipeThatTurnsThePageGoesOnOverAViewThatBlocksPaging() throws {
+        try turnAcrossBlocker()
+    }
+
+    func testPagerOwnershipSurvivesInputAheadOfTheNextDisplayTimestamp() throws {
+        try turnAcrossBlocker(lagged: true)
+    }
+
+    private func turnAcrossBlocker(lagged: Bool = false) throws {
         let size = CGSize(width: 200, height: 200)
         let screen = try Screen(document: LoomCompiler.compile("""
         state page = 0
@@ -52,8 +60,11 @@ final class PagerTests: ScreenTestCase {
             Pager(selection: $page) { Rect(); Rect().frame(width: 200, height: 200).blocksPaging() }.frame(width: 200, height: 200)
         }
         """), title: "", size: size, state: [:])
+        var uptime = 7.0
+        if lagged { screen.clock.uptime = { uptime } }
         screen.frame(size, scale: 1, time: 0)
         for step in 1...6 {
+            if step == 3 { uptime += 0.045 }
             screen.scroll(CGPoint(x: 180, y: 100), dx: -20, dy: 0, precise: true)
             screen.frame(size, scale: 1, time: Double(step) / 60)
         }

@@ -39,7 +39,7 @@ struct WheelPath {
     }
 
     func continues(at p: CGPoint, _ time: Double, within timeout: Double) -> Bool {
-        last.map { ($0.point == p || capturesScroll) && (0...timeout).contains(time - $0.time) } == true
+        last.map { ($0.point == p || capturesScroll) && time - $0.time <= timeout } == true
     }
 
     mutating func follow(_ p: CGPoint, _ time: Double, within timeout: Double) {
@@ -57,6 +57,11 @@ struct PageSwipe {
 }
 
 extension Screen {
+    var holdsPagingAxis: Bool {
+        let now = clock.now
+        return scrollRouter.isLocked(at: max(now, scrollRouter.lastEventTime ?? now))
+    }
+
     public func cancelScroll() {
         Self.touchedScroll = nil
         endScrollGesture(.cancelled)
@@ -153,7 +158,7 @@ extension Screen {
     }
 
     private func declines(_ wheel: HostWheel, at p: CGPoint) -> Bool {
-        pageSwipes.isEmpty && !scrollRouter.isLocked(at: clock.now) && declinesWheel?(p, wheel) == true
+        pageSwipes.isEmpty && !holdsPagingAxis && declinesWheel?(p, wheel) == true
     }
 
     public func endGlide() {
