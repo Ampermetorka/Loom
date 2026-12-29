@@ -305,6 +305,7 @@ pub enum Event<'a> {
         property: u16,
     },
     LeaveHovered,
+    LeaveFocused,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -339,6 +340,7 @@ struct FrameState {
     search_row: bool,
     search_state: Option<u64>,
     hovered: appearance::Hovered,
+    focused: Option<appearance::View>,
     views: Vec<appearance::View>,
     local_plan: Option<locals::Plan>,
     usage: restricted::StateUsage,
@@ -2464,6 +2466,7 @@ impl<'a> Session<'a> {
             list_nodes: self.frame.list_nodes.clone(),
             moved: self.frame.moved.clone(),
             hovered: self.frame.hovered.clone(),
+            focused: self.frame.focused.clone(),
             views: self.frame.views.clone(),
             timers: self.frame.timers.clone(),
             pending: self.frame.pending.clone(),
@@ -2504,6 +2507,12 @@ impl<'a> Session<'a> {
                 .push(view.transfer(self.values(), &mut next.arena)?);
         }
         next.hovered = self.frame.hovered.transfer(self.values(), &mut next.arena)?;
+        next.focused = self
+            .frame
+            .focused
+            .as_ref()
+            .map(|view| view.transfer(self.values(), &mut next.arena))
+            .transpose()?;
         next.usage = self.frame.usage.clone();
         next.list_nodes.clone_from(&self.frame.list_nodes);
         next.moved.clone_from(&self.frame.moved);
@@ -2638,6 +2647,12 @@ impl<'a> Session<'a> {
                 Event::Reorder { .. } => (),
                 Event::LeaveHovered => {
                     if let Some(mut view) = turn.state.hovered.left.take() && let Some(action) = view.leave {
+                        turn.target = Some(view.id);
+                        turn.action(action, &mut view.locals, 0)?;
+                    }
+                }
+                Event::LeaveFocused => {
+                    if let Some(mut view) = turn.state.focused.take() && let Some(action) = view.leave {
                         turn.target = Some(view.id);
                         turn.action(action, &mut view.locals, 0)?;
                     }

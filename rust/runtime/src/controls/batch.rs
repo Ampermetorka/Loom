@@ -3127,6 +3127,7 @@ impl Controls {
         if self.keeps_hovered {
             session.hold_hovered(self.hover, self.hover_point);
         }
+        session.hold_focused(self.focus);
         self.capture_instances(session.instances())
     }
 

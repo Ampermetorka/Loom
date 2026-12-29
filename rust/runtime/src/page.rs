@@ -4441,6 +4441,11 @@ impl<'doc> Page<'doc> {
         let removed = std::mem::take(&mut state.controls.focus_is_removed) && state.controls.focus.is_none();
         let closed = state.controls.focus.is_some_and(|instance| self.layout.closes_field(&state.view, instance));
         let focused = state.controls.focus.and_then(|instance| self.layout.element(instance as usize));
+        if removed {
+            state.actions.leave_focused();
+        } else {
+            self.session.discard_focused();
+        }
         if !removed && !closed && !focused.is_some_and(|e| self.layout.is_out_of_sight(e)) {
             return Ok(());
         }

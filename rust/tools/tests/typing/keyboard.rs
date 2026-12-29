@@ -132,6 +132,9 @@ impl Field {
 }
 
 fn report_focus(screen: &mut Screen, instance: u32, focused: bool, responder: bool) {
+    if !screen.is_search(instance) {
+        return;
+    }
     let arguments = [focused, responder, true].map(Input::Bool);
     screen.activate(instance, FOCUS, &arguments);
 }
@@ -293,8 +296,14 @@ impl Keyboard {
     }
 
     pub fn focus(&mut self, screen: &mut Screen, instance: Option<u32>) {
+        let identity = instance.map(|instance| screen.instance(instance).identity);
+        if self.field.as_ref().map(|field| field.identity) != identity
+            && let Some(field) = self.field.take()
+        {
+            self.leave(screen, field);
+        }
+        self.focused = identity;
         screen.input(PageInput::Focus(instance));
-        self.focused = instance.map(|instance| screen.instance(instance).identity);
         self.follow(screen);
     }
 
