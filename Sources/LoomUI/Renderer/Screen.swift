@@ -4731,7 +4731,6 @@ extension Screen: LoomSecretFieldHost {
             if current.isResponder {
                 guard let session = editorSession else { return }
                 if current.text != text {
-                    // A host replacement drops line breaks. Pasting into the editor would put spaces there.
                     let line = text.filter { !$0.isNewline }
                     rustEdit(0, session: session, range: 0..<current.text.utf16.count, text: line, selected: nil)
                 }
