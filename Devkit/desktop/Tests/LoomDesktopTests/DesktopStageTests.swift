@@ -3413,7 +3413,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertFalse(isRolling(word, on: screen), order)
     }
 
-    private func isRolling(_ word: Element, on screen: Screen) -> Bool { word.style.secretText.isEmpty ? screen.painter.look(word).changes?.roll?.isRunning(at: screen.painter.time) == true : screen.rolling(word, at: screen.painter.time) }
+    private func isRolling(_ word: Element, on screen: Screen) -> Bool { word.style.secretText.isEmpty ? screen.hostedPage?.observe([.string("counterRolling"), .string(word.style.id)])?.firstFlag == true : screen.rolling(word, at: screen.painter.time) }
 
     func testASecretInAPresentedElementRollsBeforeItIsForgotten() throws {
         for order in [LoomHostView.Order.above, .below] {

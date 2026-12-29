@@ -460,18 +460,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
-        [Input::Text("shakeOffset"), Input::Text(name)] => {
+        [Input::Text(kind @ ("shakeOffset" | "ringFraction" | "counterRolling")), Input::Text(name)] => {
             let at = page.named_instance(name)? as usize;
             let s = page.snapshot().ok()?;
             if loom_runtime::controls::field_capture::protected_ancestor(s.session, at) { return None; }
-            w.floats(&[s.layout.shake_offset(s.layout.element(at)?)?])?;
-        }
-        [Input::Text("ringFraction"), Input::Text(name)] => {
-            let at = page.named_instance(name)?;
-            let snapshot = page.snapshot().ok()?;
-            if loom_runtime::controls::field_capture::protected_ancestor(snapshot.session, at as usize) { return None; }
-            let layout = snapshot.layout;
-            w.floats(&[layout.ring_fraction(snapshot.display.drawing()?, layout.element(at as usize)?)?])?;
+            let element = s.layout.element(at)?;
+            match kind {
+                "shakeOffset" => w.floats(&[s.layout.shake_offset(element)?])?,
+                "ringFraction" => w.floats(&[s.layout.ring_fraction(s.display.drawing()?, element)?])?,
+                _ => w.byte(s.layout.counter_rolling(element).into())?,
+            }
         }
         [Input::Text("nextWake")] | [Input::Text("nextWake" | "frameWake"), Input::Double(_)] => {
             let scene = page.snapshot().ok()?.display.drawing()?;
