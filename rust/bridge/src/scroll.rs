@@ -2686,6 +2686,69 @@ pub fn paging_release(start: i64, selected: i64, count: i64, disabled: bool, off
     state.release_target(selected, count, disabled, offset, width, speed)
 }
 
+#[test]
+fn a_horizontal_paging_offer_waits_for_the_host_before_tracking() {
+    let id = paging_open(0).id;
+    assert!(!paging_active(id));
+    let began = paging_handle(id, EventPhase::BEGAN.0, 0, 0., 0., 1., false, 0);
+    assert_eq!((began.consumed, began.kind), (false, 0));
+
+    let first_move = |answer| paging_handle(id, EventPhase::CHANGED.0, 0, -20., 2., 1.02, false, answer);
+    let offer = first_move(0);
+    assert_eq!((offer.consumed, offer.kind, offer.delta), (false, 5, 20.));
+    assert!(!paging_active(id));
+    let begin = first_move(if offer.delta > 0. { 1 } else { 2 });
+    assert_eq!((begin.consumed, begin.kind, begin.delta), (true, 1, 20.));
+    assert!(paging_active(id));
+
+    let track = paging_handle(id, EventPhase::CHANGED.0, 0, -10., 0., 1.04, false, 0);
+    assert_eq!((track.consumed, track.kind, track.delta), (true, 2, 10.));
+    let release = paging_handle(id, EventPhase::ENDED.0, 0, 0., 0., 1.06, false, 0);
+    assert_eq!((release.consumed, release.kind), (false, 4));
+    assert!((release.delta - 750.).abs() < 1e-6);
+    assert!(!paging_active(id));
+
+    for (momentum, time, consumed) in [
+        (EventPhase::CHANGED, 1.08, true),
+        (EventPhase::ENDED, 1.1, true),
+        (EventPhase::CHANGED, 1.12, false),
+    ] {
+        let step = paging_handle(id, 0, momentum.0, 0., 0., time, false, 0);
+        assert_eq!((step.consumed, step.kind), (consumed, 0));
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_vertical_gesture_passes_and_an_inverted_horizontal_gesture_can_cancel() {
+    let id = paging_open(0).id;
+    let vertical = paging_handle(id, EventPhase::BEGAN.0, 0, 2., 15., 2., true, 0);
+    assert_eq!((vertical.consumed, vertical.kind), (false, 0));
+    assert!(!paging_active(id));
+    let ignored = paging_handle(id, EventPhase::CHANGED.0, 0, 30., 0., 2.02, true, 0);
+    assert_eq!((ignored.consumed, ignored.kind), (false, 0));
+
+    let first_move = |answer| paging_handle(id, EventPhase::BEGAN.0, 0, 15., 1., 3., true, answer);
+    let offer = first_move(0);
+    assert_eq!((offer.consumed, offer.kind, offer.delta), (false, 5, 15.));
+    let begin = first_move(1);
+    assert_eq!((begin.consumed, begin.kind, begin.delta), (true, 1, 15.));
+    let cancel = paging_handle(id, EventPhase::CANCELLED.0, 0, 0., 0., 3.05, true, 0);
+    assert_eq!((cancel.consumed, cancel.kind), (true, 3));
+    assert!(!paging_active(id));
+    assert!(crate::free(id));
+}
+
+#[test]
+fn paging_release_checks_the_selection_and_the_remaining_pages() {
+    let release = |start, count, disabled| paging_release(start, 1, count, disabled, -80., 200., 0.);
+    assert_eq!(release(1, 3, false), 2);
+    assert_eq!(release(0, 3, false), 1);
+    assert_eq!(release(-1, 3, false), 1);
+    assert_eq!(release(1, 2, false), 1);
+    assert_eq!(release(1, 3, true), 1);
+}
+
 pub fn fling_open(id: u64) -> LoomBridgeAnswer {
     motion_open::<Fling>(id)
 }
