@@ -128,6 +128,7 @@ fn a_build_never_clears_the_folder_of_its_sources() {
     let profile = Profile::load(None, None, None, &[]).unwrap();
     for cached in [false, true] {
         for name in [".", "..", ".artwork", ".artwork/original.svg", "new/products"] {
+            fs::create_dir(&dir).unwrap();
             fs::create_dir_all(source.join(".artwork")).unwrap();
             for file in &files {
                 fs::write(file, PAGE).unwrap();

@@ -5,6 +5,82 @@ import LoomCore
 import XCTest
 
 final class PortableCommandLineTests: XCTestCase {
+    private func sampleProfile() -> LoomHostProfile {
+        let library = LoomLibrary(name: "shop", summary: "Sample shop helpers.", functions: [
+            LoomFunction("price", ["item", "currency"], parameterTypes: ["string", "string?"], optional: 1, returnType: "string", example: "shop.price(\"tea\")", summary: "Formats a price."),
+            LoomFunction("buy", ["item"], kind: .action, access: .user, permission: "shop.buy", summary: "Buys an item."),
+            LoomFunction("stock", kind: .source, access: .app, summary: "Current stock."),
+            LoomFunction("search", ["query"], kind: .async, summary: "Searches catalog."),
+        ])
+        return LoomHostProfile(
+            name: "Shop",
+            prelude: { "component PriceBadge(item) { Text(shop.price(item)) }\n" },
+            preludeDocs: { "# Shop prelude\n\nUse `PriceBadge(item)` for prices.\n" },
+            docs: ["shopguide": { "# Shop guide\n\n## Checkout\n\nAlways show the currency.\n" }],
+            libraries: { LoomLibraries.standard.merged(with: LoomLibraries([library])) }
+        )
+    }
+
+    private let button = #"component Action(h = 32) { Text("Open").frame(height: h).id("press").accessibility(role: "button").onTap { emit("open") } }"#
+    private let catalog = #"""
+    {
+      "Action": {"family":"test","version":1,"summary":"","parameters":["h = 32"],"sample":"","variants":["h: 48"],
+                 "ids":["press"],"roles":["button"],"events":{"open":[0]},"sizes":{"press":{"height":"h"}}},
+      "Missing": {"family":"test","version":1,"summary":"","parameters":[],"sample":""}
+    }
+    """#
+
+    private func contracts(_ args: [String], in folder: URL, exit: Int32, line: UInt = #line) throws -> [String: Any] {
+        let result = LoomPortableCommandLine.run(["loomc", "contract-test", "--json"] + args, currentDirectory: folder)
+        XCTAssertEqual(result.exitCode, exit, result.stdout + result.stderr, line: line)
+        XCTAssertTrue(result.stderr.isEmpty, result.stderr, line: line)
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any])
+        XCTAssertEqual(report["ok"] as? Bool, exit == 0, line: line)
+        return report
+    }
+
+    func testExportedProfileKeepsContractAndReferenceWhenOverridingPrelude() throws {
+        let folder = try temporaryFolder()
+        let silent = #"component Action(h = 32) { Text("Open").frame(height: h).id("press").accessibility(role: "button") }"#
+        var host = LoomHostProfile(name: "Sample", prelude: { silent }, libraries: { .standard })
+        host.referencePrelude = { silent }
+        host.previewContracts = try JSONDecoder().decode([String: LoomComponentContract].self, from: Data(catalog.utf8))
+        host.previewContracts["Action"]?.name = "Action"
+        host.previewContracts["Missing"] = nil
+        try button.write(to: folder.appendingPathComponent("active.loom"), atomically: true, encoding: .utf8)
+        let export = LoomPortableCommandLine.run(["loomc", "export-profile", "host", "--prelude", "active.loom"], host: host, currentDirectory: folder)
+        XCTAssertEqual(export.exitCode, 0, export.stderr)
+        let loaded = try LoomHostProfileFile.load(folder.appendingPathComponent("host"))
+        XCTAssertEqual(loaded.previewContracts, host.previewContracts)
+        XCTAssertEqual(loaded.contractNames, ["Action"])
+        XCTAssertEqual(loaded.referencePrelude?(), silent)
+        let args = ["--profile", "host"]
+        let active = try contracts(args, in: folder, exit: 0)
+        XCTAssertEqual(active["events"] as? Int, 1)
+        try silent.write(to: folder.appendingPathComponent("silent.loom"), atomically: true, encoding: .utf8)
+        let override = args + ["--prelude", "silent.loom"]
+        let compared = try contracts(override, in: folder, exit: 0)
+        XCTAssertEqual((compared["conditional"] as? [String: [String]])?["Action"], ["event missing open"])
+        _ = try contracts(override + ["--reference", "active.loom"], in: folder, exit: 1)
+    }
+
+    func testNewScaffoldCreatesCompilableScreenAndRejectsBadUsage() throws {
+        let folder = try temporaryFolder()
+        let badUsage = LoomPortableCommandLine.run(["loomc", "new"], currentDirectory: folder)
+        XCTAssertEqual(badUsage.exitCode, 2)
+        XCTAssertTrue(badUsage.stderr.contains("Usage:"))
+
+        let created = LoomPortableCommandLine.run(["loomc", "new", "screen", "screens/demo.card"], currentDirectory: folder)
+        XCTAssertEqual(created.exitCode, 0, created.stderr)
+        XCTAssertTrue(created.stdout.contains("Created"))
+        let loomFile = folder.appendingPathComponent("screens/demo.card.loom")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: loomFile.path))
+
+        let duplicate = LoomPortableCommandLine.run(["loomc", "new", "screen", "screens/demo.card"], currentDirectory: folder)
+        XCTAssertEqual(duplicate.exitCode, 1)
+        XCTAssertTrue(duplicate.stderr.contains("already exists"))
+    }
+
     func testCommandsOfTheMacToolSayThatTheyAreNotHere() throws {
         let folder = try temporaryFolder()
         let options = ["test": "--test", "shot": "--shot", "tree": "--inspect, or --shot with --tree", "query": "--query",
@@ -41,6 +117,54 @@ final class PortableCommandLineTests: XCTestCase {
         XCTAssertEqual(result.exitCode, exitCode, result.stdout + result.stderr)
         XCTAssertEqual(result.stderr, "")
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any], result.stdout)
+    }
+
+    func testExportProfileAndCompileWithProfilePreludeAndLibraryManifest() throws {
+        let folder = try temporaryFolder()
+        let profile = sampleProfile()
+        let exported = LoomPortableCommandLine.run(["loomc", "export-profile", "host-profile"], host: profile, currentDirectory: folder)
+        XCTAssertEqual(exported.exitCode, 0, exported.stderr)
+        XCTAssertEqual(exported.stdout, "host-profile: Shop profile\n")
+
+        let profileDir = folder.appendingPathComponent("host-profile")
+        let loaded = try LoomHostProfileFile.load(profileDir)
+        XCTAssertEqual(loaded.name, "Shop")
+        XCTAssertEqual(loaded.prelude, profile.prelude)
+        XCTAssertEqual(loaded.preludeDocs, profile.preludeDocs)
+        XCTAssertEqual(loaded.doc("shopguide"), profile.doc("shopguide"))
+        XCTAssertEqual(loaded.libraries().libraries["shop"], profile.libraries().libraries["shop"])
+
+        let screen = folder.appendingPathComponent("cart.loom")
+        try Data("import shop\nVStack { PriceBadge(item: \"tea\")\nButton(\"Buy\") { shop.buy(\"tea\") } }\n".utf8).write(to: screen)
+
+        let withProfile = LoomPortableCommandLine.run(["loomc", "cart.loom", "--profile", "host-profile", "-o", "cart.loomb"], currentDirectory: folder)
+        XCTAssertEqual(withProfile.exitCode, 0, withProfile.stderr)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("cart.loomb").path))
+
+        let withExplicitFlags = LoomPortableCommandLine.run(
+            ["loomc", "cart.loom", "--prelude", "host-profile/prelude.loom", "--library", "host-profile/libraries/shop.json"],
+            currentDirectory: folder
+        )
+        XCTAssertEqual(withExplicitFlags.exitCode, 0, withExplicitFlags.stderr)
+    }
+
+    func testProfileValidationRejectsEscapesInvalidUTF8AndDuplicateKeys() throws {
+        let folder = try temporaryFolder()
+        let profileFile = folder.appendingPathComponent(LoomHostProfileFile.fileName)
+
+        for escaped in ["../outside.json", "/etc/passwd", "\\outside.json", "C:\\outside.json"] {
+            let escapedJSON = escaped.replacingOccurrences(of: "\\", with: "\\\\")
+            try Data("{\"name\":\"Escape\",\"libraries\":[\"\(escapedJSON)\"]}".utf8).write(to: profileFile)
+            XCTAssertThrowsError(try LoomHostProfileFile.load(folder), escaped)
+        }
+
+        var invalidUTF8 = Data(#"{"name":"Shop","libraries":[]}"#.utf8)
+        invalidUTF8[10] = 0xff
+        try invalidUTF8.write(to: profileFile)
+        XCTAssertThrowsError(try LoomHostProfileFile.load(folder))
+
+        try Data(#"{"name":"A","name":"B","libraries":[]}"#.utf8).write(to: profileFile)
+        XCTAssertThrowsError(try LoomHostProfileFile.load(folder))
     }
 
     func testLibraryManifestsReadLikeTheJSONDecoder() throws {

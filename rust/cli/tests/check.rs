@@ -218,16 +218,16 @@ fn mocks_of_broken_screens_are_skipped_on_any_path_to_the_folder() {
     write(&folder, "valid.loom", "Text(\"Hi\")\n");
     write(&folder, "valid.mock.json", "{}");
     let base = folder.to_str().unwrap();
-    let mut paths = ["", "/", "/sub/..", "/./sub/../"]
-        .map(|end| format!("{base}{end}"))
-        .to_vec();
+    let paths = ["", "/", "/sub/..", "/./sub/../"].map(|end| format!("{base}{end}"));
     #[cfg(unix)]
-    {
+    let paths = {
         std::os::unix::fs::symlink(&*root, root.join("link")).unwrap();
         let link = root.join("link");
+        let mut paths = paths.to_vec();
         paths
             .extend(["/screens", "/screens/sub/../"].map(|end| format!("{}{end}", link.display())));
-    }
+        paths
+    };
     for path in &paths {
         let report = json::parse(&loomc(&folder, &["check", path, "--json"]).stdout).unwrap();
         assert_eq!(counts(&report), [8, 2, 3, 3], "{path}");
@@ -491,16 +491,18 @@ fn a_folder_is_read_without_its_hidden_and_foreign_folders() {
     #[cfg(windows)]
     {
         write(&folder, "a/hidden.loom", "Text(\"screen\")\n");
+        let directory = loom_tools::windows_system_directory().unwrap();
+        assert!(directory.is_absolute());
         let run = |program: &str, args: &[&str]| {
-            let output = Command::new(program)
+            let output = Command::new(directory.join(program))
                 .current_dir(folder.join("a"))
                 .args(args)
                 .output()
                 .unwrap();
             assert!(output.status.success(), "{output:?}");
         };
-        run("attrib", &["+h", "hidden.loom"]);
-        run("cmd", &["/c", "mklink", "/J", "up", ".."]);
+        run("attrib.exe", &["+h", "hidden.loom"]);
+        run("cmd.exe", &["/d", "/c", "mklink", "/J", "up", ".."]);
     }
     let files = loom_tools::check::input_files(&folder).unwrap();
     let names = files.iter().map(|file| {

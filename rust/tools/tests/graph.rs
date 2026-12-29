@@ -124,8 +124,11 @@ VStack {
             .collect::<Vec<_>>(),
         ["alpha", "beta"]
     );
-    for name in ["PriceTag", "shop.buy"] {
-        let paged = query(&[name, "--offset", "0", "--limit", "1"]).unwrap();
+    for args in [
+        &["PriceTag", "--limit", "1"][..],
+        &["shop.buy", "--offset", "0", "--limit", "1"],
+    ] {
+        let paged = query(args).unwrap();
         assert_eq!(paged.field("users").as_list().unwrap().len(), 1);
         assert_eq!(paged.integer("next"), Some(1));
     }
