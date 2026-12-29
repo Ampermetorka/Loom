@@ -1463,9 +1463,11 @@ impl<'a> Turn<'a, '_> {
                             self.state.effects.push(Effect::Handled { name, args: args.clone() });
                         }
                         args.resize(h.parameters as usize, Value::Null);
+                        let caller = (self.target.take(), self.exclusive.take());
                         self.handler_depth += 1;
                         let result = self.action(h.action, &mut args, depth + 1);
                         self.handler_depth -= 1;
+                        (self.target, self.exclusive) = caller;
                         result?;
                     } else {
                         self.journal(Moment::Emitted { name: label, arguments: &args });
