@@ -280,8 +280,14 @@ pub(crate) fn query(id: u64, input: &[u8]) -> LoomBridgeAnswer {
                     ("await", [Bool(dotted)]) => out
                         .0
                         .push(symbols.is_after_await(at, *dotted, units).into()),
-                    ("locals", []) => out.list(symbols.locals_at(at), Output::local),
-                    ("documented", [Text(name)]) => out.local(symbols.documented_local(name, at)?),
+                    ("locals", []) => out.list(symbols.locals_at(at), |out, local| {
+                        out.entry(&Symbols::local_entry(local));
+                        out.optional(None);
+                    }),
+                    ("entries", []) => out.list(symbols.document_entries(), |out, (entry, shape)| {
+                        out.entry(&entry);
+                        out.optional(shape.as_deref());
+                    }),
                     ("value", [Text(name)]) => out.0.push(symbols.has_value(name, at).into()),
                     ("type", [Text(name)]) => out.text(symbols.variable_type(name, at)?),
                     ("fields", [Text(name)]) => out.fields(symbols.record_fields(name)?),

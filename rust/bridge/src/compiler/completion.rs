@@ -135,7 +135,7 @@ pub(crate) fn index(_: u64, input: &[u8]) -> LoomBridgeAnswer {
 }
 
 impl Output {
-    fn entry(&mut self, entry: &Entry) {
+    pub(super) fn entry(&mut self, entry: &Entry) {
         self.text(&entry.name);
         self.text(entry.kind);
         self.text(&entry.signature);

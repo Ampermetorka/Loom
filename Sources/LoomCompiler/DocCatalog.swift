@@ -41,7 +41,7 @@ public enum LoomDocCatalog {
         var reader = LoomRustReader(reply ?? [])
         return reader.items { r in
             let function = r.optionalText()
-            return r.libraryEntry(library.name, function, shapes)
+            return r.completionEntry(library.name, function, shapes)
         } ?? []
     }
 
@@ -196,17 +196,25 @@ public enum LoomDocCatalog {
     }
 }
 
-private extension LoomRustReader {
-    mutating func libraryEntry(_ library: String, _ function: String?, _ shapes: [LoomCompletionHints.RecordShape]) -> LoomDocEntry? {
+extension LoomRustReader {
+    mutating func completionEntry(_ library: String? = nil, _ function: String? = nil, _ shapes: [LoomCompletionHints.RecordShape] = []) -> LoomDocEntry? {
         guard let name = text(), let type = text(), let kind = LoomDocEntry.Kind(rawValue: type),
               let signature = text(), let category = text(), let params = parameterDocs() else { return nil }
         let returns = optionalText(), access = byte().flatMap(LoomAccess.init(rawValue:)), permission = optionalText()
         guard let summary = text(), let detail = text() else { return nil }
         let example = optionalText(), insert = optionalText()
-        guard byte() == 0 else { return nil }
-        return LoomDocEntry(name: name, qualifiedName: function ?? library, category: category, kind: kind, signature: signature,
-                            parameters: params, returnType: returns, returnShape: LoomCompletionHints.recordShape(for: returns, in: shapes),
-                            access: access, permission: permission, summary: summary, detail: detail, example: example, insertTemplate: insert,
-                            sourceLocation: .library(name: library, function: function))
+        let source: LoomDocSource, shape: String?
+        if let library {
+            guard byte() == 0 else { return nil }
+            source = .library(name: library, function: function)
+            shape = LoomCompletionHints.recordShape(for: returns, in: shapes)
+        } else {
+            guard byte() == 1, let range = symbolRange() else { return nil }
+            source = .document(range)
+            shape = optionalText()
+        }
+        return LoomDocEntry(name: name, qualifiedName: function ?? library ?? name, category: category, kind: kind, signature: signature,
+                            parameters: params, returnType: returns, returnShape: shape, access: access, permission: permission,
+                            summary: summary, detail: detail, example: example, insertTemplate: insert, sourceLocation: source)
     }
 }
