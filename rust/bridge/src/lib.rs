@@ -7,6 +7,7 @@ mod audio;
 mod border;
 mod time_picker;
 mod charts;
+mod code_editor;
 mod color_picker;
 mod compiler;
 mod counter_roll;

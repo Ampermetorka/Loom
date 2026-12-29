@@ -7790,6 +7790,59 @@ control_calls! {
             .is_some_and(loom_shader_program::Program::valid_name));
 }
 
+use crate::code_editor as code;
+
+numbers!(code::Span code::Piece code::Frame);
+
+fn code_text<R>(text: *const u8, length: usize, failed: R, work: impl FnOnce(&str) -> R) -> R {
+    lend(text, length, |text| match text.map(str::from_utf8) {
+        Some(Ok(text)) => work(text),
+        _ => failed,
+    })
+}
+
+control_calls! {
+    fn loom_code_copy(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, code::copy(id);
+    fn loom_code_buffer_new(syntax:u8,text:*const u8,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
+        code_text(text, length, REFUSED_ANSWER, |text| code::buffer(syntax, text));
+    fn loom_code_buffer_act(id:u64,action:u8,first:isize,second:isize,extending:bool,text:*const u8,length:usize) -> code::State = code::State::default(),
+        code_text(text, length, code::State::default(), |text| code::act(id, action, first, second, extending, text));
+    fn loom_code_buffer_text(id:u64,start:usize,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER, code::text(id, start, length);
+    fn loom_code_buffer_change(id:u64) -> code::Change = code::Change::default(), code::change(id);
+    fn loom_code_buffer_characters(id:u64) -> code::Span = code::Span::default(), code::characters(id);
+    fn loom_code_buffer_unit(id:u64,clicks:usize,offset:isize) -> code::Span = code::Span::default(), code::unit(id, clicks, offset);
+    fn loom_code_buffer_content(id:u64,offset:isize) -> code::Span = code::Span::default(), code::content(id, offset);
+    fn loom_code_buffer_line(id:u64,offset:isize) -> usize = 0, code::line(id, offset);
+    fn loom_code_buffer_line_start(id:u64,line:isize) -> usize = 0, code::line_start(id, line);
+    fn loom_code_buffer_brackets(id:u64,search:code::Brackets,ignored:bool) -> code::Brackets = code::NO_BRACKETS, code::brackets(id, search, ignored);
+    fn loom_code_typing(syntax:u8,action:u8,text:*const u16,count:usize,location:isize,length:isize,typed:*const u8,size:usize) -> code::Edit = code::NO_EDIT,
+        code_text(typed, size, code::NO_EDIT, |typed| lend(text, count, |text| {
+            text.map_or(code::NO_EDIT, |text| code::typing(syntax, action, text, (location, length), typed))
+        }));
+    fn loom_code_typing_brackets(text:*const u16,count:usize,caret:isize,search:code::Brackets,ignored:bool) -> code::Brackets = code::NO_BRACKETS,
+        lend(text, count, |text| code::text_brackets(text.unwrap_or_default(), caret, search, ignored));
+    fn loom_code_snippet_caret(snippet:*const u8,length:usize) -> isize = -1,
+        code_text(snippet, length, -1, |snippet| loom_code_editor::CodeTyping::caret_in_inserted(snippet).map_or(-1, |caret| caret as isize));
+    fn loom_code_layout_new(buffer:u64,width:f64,advance:f64) -> LoomBridgeAnswer = FAILED_ANSWER, code::layout(buffer, width, advance);
+    fn loom_code_layout_replace(id:u64,buffer:u64,change:code::Change) -> usize = 0, code::relayout(id, buffer, change);
+    fn loom_code_layout_row(id:u64,row:usize) -> code::Row = code::Row::default(), code::row(id, row);
+    fn loom_code_layout_row_at(id:u64,offset:isize,line:isize) -> usize = 0, code::row_at(id, offset, line);
+    fn loom_code_layout_x(id:u64,offset:isize,row:usize) -> f64 = 0., code::x(id, offset, row);
+    fn loom_code_layout_offset(id:u64,row:usize,x:f64) -> usize = 0, code::offset_in_row(id, row, x);
+    fn loom_code_layout_character(id:u64,x:f64,y:f64) -> isize = -1, code::character(id, x, y);
+    fn loom_code_layout_pieces(id:u64,row:usize,pieces:*mut code::Piece,count:usize) -> usize = 0,
+        lend_mut(pieces, count, |pieces| code::pieces(id, row, pieces.unwrap_or_default()));
+    fn loom_code_layout_frames(id:u64,location:isize,length:isize,first:usize,last:usize,breaks:bool,frames:*mut code::Frame,count:usize) -> usize = 0,
+        lend_mut(frames, count, |frames| code::frames(id, (location, length), (first, last), breaks, frames.unwrap_or_default()));
+    fn loom_code_layout_string(id:u64,start:usize,end:usize,text:*mut u8,length:usize) -> usize = 0,
+        lend_mut(text, length, |text| code::string(id, start, end, text.unwrap_or_default()));
+    fn loom_code_matches_new(buffer:u64,query:*const u8,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
+        code_text(query, length, REFUSED_ANSWER, |query| code::matches(buffer, query));
+    fn loom_code_matches_replace(id:u64,buffer:u64,change:code::Change) -> usize = 0, code::rematch(id, buffer, change);
+    fn loom_code_matches_ranges(id:u64,ranges:*mut code::Span,count:usize) -> usize = 0,
+        lend_mut(ranges, count, |ranges| code::ranges(id, ranges.unwrap_or_default()));
+}
+
 mod inline_media;
 use loom_render::text::letters;
 use crate::clock::ParsedCurve;
