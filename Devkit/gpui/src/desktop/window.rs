@@ -1319,7 +1319,7 @@ fn code(key: &str, modifiers: Modifiers) -> Option<u32> {
         49 => true,
         61 => modifiers == Modifiers::none(),
         39..49 if cfg!(target_os = "macos") && modifiers.control => true,
-        _ if alt_gr(modifiers) => modifiers.number_of_modifiers() == 2 && matches!(key.as_bytes(), [b'1'..=b'9' | b'-']),
+        _ if alt_gr(modifiers) => modifiers.number_of_modifiers() == 2 && matches!(key.as_bytes(), [b'1'..=b'9' | b'-' | b'=']),
         50.. if cfg!(target_os = "macos") && !matches!(key, "," | "/" | "-" | "=" | "\\") => false,
         _ => letter_shortcut(modifiers),
     };
@@ -3666,10 +3666,10 @@ pub(crate) mod tests {
             [[Received::Key("f", 18)], [Received::Key("j", 19)], [Received::Key("0", 18)], [Received::Key("9", 18)], [Received::Key(",", 18)]]
         );
         assert_eq!(
-            received(&["ctrl-alt-1", "ctrl-alt-2", "ctrl-alt-3", "ctrl-alt-4", "ctrl-alt-5", "ctrl-alt-6", "ctrl-alt-7", "ctrl-alt-8", "ctrl-alt-9", "ctrl-alt--"]),
-            ["1", "2", "3", "4", "5", "6", "7", "8", "9", "-"].map(|key| [Received::Key(key, 22)])
+            received(&["ctrl-alt-1", "ctrl-alt-2", "ctrl-alt-3", "ctrl-alt-4", "ctrl-alt-5", "ctrl-alt-6", "ctrl-alt-7", "ctrl-alt-8", "ctrl-alt-9", "ctrl-alt--", "ctrl-alt-="]),
+            ["1", "2", "3", "4", "5", "6", "7", "8", "9", "-", "="].map(|key| [Received::Key(key, 22)])
         );
-        assert!(received(&["f", "shift-f", "1", "alt-f", "ctrl-alt-f", "ctrl-alt-0", "ctrl-alt-=", "ctrl-alt-shift-2", "ctrl-alt-."]).iter().all(Vec::is_empty));
+        assert!(received(&["f", "shift-f", "1", "alt-f", "ctrl-alt-f", "ctrl-alt-0", "ctrl-alt-shift-2", "ctrl-alt-."]).iter().all(Vec::is_empty));
         assert!(NAMED.iter().enumerate().all(|(at, name)| NAMED.iter().position(|n| n == name) == Some(at)));
     }
 
@@ -4130,6 +4130,15 @@ pub(crate) mod tests {
         let composed = Keystroke { modifiers: Modifiers::control(), key: "f13".into(), key_char: Some("語".into()) };
         cx.update_window(handle.into(), |_, window, cx| window.dispatch_keystroke(composed, cx)).unwrap();
         assert_eq!(TYPED.take(), [(0, 7)], "an input method writes into the offered field");
+        #[cfg(not(target_os = "macos"))]
+        {
+            let modifiers = Modifiers { alt: true, ..Modifiers::control() };
+            let keystroke = Keystroke { modifiers, key: "=".into(), key_char: Some("~".into()) };
+            let event = gpui::PlatformInput::KeyDown(KeyDownEvent { keystroke, is_held: false, prefer_character_input: true });
+            let result = cx.update_window(handle.into(), |_, window, cx| window.dispatch_event(event, cx)).unwrap();
+            assert!(result.propagate, "the system types the AltGr character into the field");
+            assert!(RECEIVED.take().is_empty(), "the window gets no key");
+        }
         field::reset();
     }
 
