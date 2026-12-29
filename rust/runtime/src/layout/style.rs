@@ -180,6 +180,8 @@ impl AlignCode {
     pub const NONE: AlignCode = AlignCode(0);
     const BASELINE: u8 = 0x10;
 
+    pub fn bits(self) -> u8 { self.0 }
+
     pub fn new(input: Input) -> Self {
         let mut code = 0x80;
         match input {

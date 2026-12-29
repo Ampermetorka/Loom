@@ -12,6 +12,13 @@ typedef void (*LoomPageAsk)(uint64_t host, uint32_t kind, uint64_t request, size
 uint32_t loom_color_parse(uint64_t mode, const char *_Nonnull text, size_t length, uint8_t *_Nonnull output, size_t capacity);
 LoomBridgeAnswer loom_color_transform(uint64_t reserved, const uint8_t *_Nonnull input, size_t length);
 LoomBridgeAnswer loom_expression_reads(uint64_t execution, const uint8_t *_Nonnull input, size_t length);
+uint8_t loom_style_node(const char *_Nonnull name, size_t length);
+uint16_t loom_style_property(const char *_Nonnull name, size_t length);
+uint16_t loom_style_kind_flags(uint8_t id);
+uint8_t loom_style_property_flags(uint16_t id);
+uint8_t loom_style_alignment(const char *_Nonnull name, size_t length);
+uint8_t loom_style_anchor(const char *_Nonnull name, size_t length, bool rtl);
+LoomBridgeAnswer loom_property_aliases(uint64_t reserved, const uint8_t *_Nonnull input, size_t length);
 LoomBridgeAnswer loom_document_lists(uint64_t reserved, const uint8_t *_Nonnull document, size_t length);
 LoomBridgeAnswer loom_document_function_uses(uint64_t reserved, const uint8_t *_Nonnull document, size_t length);
 LoomBridgeAnswer loom_expression_prepare(uint64_t reserved, const uint8_t *_Nonnull document, size_t length);

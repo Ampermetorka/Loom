@@ -352,6 +352,7 @@ crate::border! {
     answer loom_page_compile_plan = crate::page::compile_plan;
     answer loom_color_transform = crate::page::color::transform;
     answer loom_expression_reads = crate::page::dependencies::inspect;
+    answer loom_property_aliases = crate::page::style::aliases;
     answer loom_document_lists = crate::page::document::lists;
     answer loom_document_function_uses = crate::page::document::function_uses;
     answer loom_expression_prepare = crate::page::expression::prepare;
@@ -7846,6 +7847,19 @@ control_calls! {
     fn loom_code_matches_replace(id:u64,buffer:u64,change:code::Change) -> usize = 0, code::rematch(id, buffer, change);
     fn loom_code_matches_ranges(id:u64,ranges:*mut code::Span,count:usize) -> usize = 0,
         lend_mut(ranges, count, |ranges| code::ranges(id, ranges.unwrap_or_default()));
+}
+
+fn style_name<T: Copy>(name: *const u8, len: usize, fallback: T, lookup: impl FnOnce(&str) -> T) -> T {
+    lend(name, len, |data| data.and_then(|s| str::from_utf8(s).ok()).map_or(fallback, lookup))
+}
+
+control_calls! {
+    fn loom_style_node(name:*const u8,len:usize) -> u8 = u8::MAX, style_name(name,len,u8::MAX,crate::page::style::node);
+    fn loom_style_property(name:*const u8,len:usize) -> u16 = u16::MAX, style_name(name,len,u16::MAX,crate::page::style::property);
+    fn loom_style_kind_flags(id:u8) -> u16 = 0, crate::page::style::kind_flags(id);
+    fn loom_style_property_flags(id:u16) -> u8 = 0, crate::page::style::property_flags(id);
+    fn loom_style_alignment(name:*const u8,len:usize) -> u8 = 0, style_name(name,len,0,crate::page::style::alignment);
+    fn loom_style_anchor(name:*const u8,len:usize,rtl:bool) -> u8 = 5, style_name(name,len,5,|s|crate::page::style::anchor(s,rtl));
 }
 
 mod inline_media;

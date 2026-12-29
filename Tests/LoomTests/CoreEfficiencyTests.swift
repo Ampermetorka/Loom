@@ -3,6 +3,47 @@ import XCTest
 @testable import LoomCore
 
 final class CoreEfficiencyTests: XCTestCase {
+    func testKindsAndPropertiesMatchTheDocumentVocabulary() {
+        XCTAssertEqual(NodeKind.named("Physics"), .zstack)
+        XCTAssertEqual(NodeKind.named("LazyVGrid"), .list)
+        XCTAssertEqual(NodeKind.named("Pager"), .hscroll)
+        XCTAssertNil(NodeKind.named("Text\0x"))
+        XCTAssertEqual(PropKey.aliases.count, 24)
+        for (alias, key) in PropKey.aliases { XCTAssertEqual(PropKey.named(alias), key) }
+        let hidden: Set<PropKey> = [.menuPoint, .tapPoint, .hoverPoint, .rowHeight, .changeOf, .onChangeOf, .greyTint, .secretFormat, .scrollBinding, .geometryBinding]
+        for key in PropKey.allCases {
+            XCTAssertEqual(PropKey.named(String(describing: key)), hidden.contains(key) ? nil : key)
+        }
+        XCTAssertEqual(PropKey.allCases.filter { !$0.affectsLayout }.count, 182)
+        XCTAssertEqual(NodeKind.allCases.filter(\.isFieldInput), [.searchField, .tokenField, .timePicker, .codeField, .keyEntry])
+        XCTAssertEqual(NodeKind.allCases.filter(\.isTransparent), [.conditional, .forEach, .group, .bind])
+        XCTAssertEqual(NodeKind.allCases.filter(\.isScroll), [.scroll, .hscroll])
+    }
+
+    func testElementTraitsFollowDirectionAndStyleChanges() {
+        let e = Element(node: 0, kind: .zstack)
+        XCTAssertFalse(e.needsLayer)
+        e.storedStyle.background = .token("card")
+        XCTAssertTrue(e.needsLayer)
+        e.storedStyle.anchor = .string("bottomLeading")
+        XCTAssertEqual(e.style.transformAnchor, CGPoint(x: 0, y: 1))
+        e.storedDirection = Element.directionRTL
+        XCTAssertEqual(e.style.transformAnchor, CGPoint(x: 1, y: 1))
+        e.storedStyle.align = .string("topTrailing")
+        XCTAssertEqual(e.alignment(axis: 0), .end)
+        XCTAssertEqual(e.alignment(axis: 1), .start)
+        e.storedStyle.align = .null
+        XCTAssertEqual(e.alignment(axis: 0), .center)
+        let slider = Element(node: 1, kind: .slider)
+        slider.storedDirection = Element.directionRTL
+        XCTAssertTrue(slider.insetsLayer)
+        XCTAssertFalse(slider.roundsLayer)
+        XCTAssertTrue(slider.style.flipsForRightToLeft)
+        slider.storedStyle.vertical = true
+        XCTAssertFalse(slider.style.flipsForRightToLeft)
+        XCTAssertFalse(slider.insetsLayer)
+    }
+
     func testNameValidationMatchesCharacterRules() {
         func reference(_ name: String, limit: Int, dot: Bool) -> Bool {
             guard !name.isEmpty, name.count <= limit, !dot || name.contains(".") else { return false }

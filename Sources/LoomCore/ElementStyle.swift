@@ -1,3 +1,4 @@
+import CLoomBridge
 import LoomGeometry
 
 public struct ElementStyle {
@@ -39,7 +40,7 @@ public struct ElementStyle {
         let x = element.storedStyle.offsetX
         return element.storedDirection & Element.directionMirrored == 0 ? x : -x
     }
-    public var flipsForRightToLeft: Bool { element.storedDirection & Element.directionRTL != 0 && (element.storedStyle.flipsForRightToLeft || element.kind == .toggle || element.kind == .stepSlider || (element.kind == .slider && !element.storedStyle.vertical)) }
+    public var flipsForRightToLeft: Bool { element.storedDirection & Element.directionRTL != 0 && (element.storedStyle.flipsForRightToLeft || element.kind.mirrorsControl || (element.kind == .slider && !element.storedStyle.vertical)) }
     public var offsetY: CGFloat { element.storedStyle.offsetY }
     public var scale: CGFloat { element.storedStyle.scale }
     public var scaleX: CGFloat { element.storedStyle.scaleX }
@@ -167,19 +168,8 @@ public struct ElementStyle {
         case let .record(r):
             return CGPoint(x: r["x"]?.asCoordinate ?? 0.5, y: r["y"]?.asCoordinate ?? 0.5)
         case let .string(s):
-            let leading: CGFloat = element.rightToLeft ? 1 : 0
-            let trailing = 1 - leading
-            switch s {
-            case "leading": return CGPoint(x: leading, y: 0.5)
-            case "trailing": return CGPoint(x: trailing, y: 0.5)
-            case "top": return CGPoint(x: 0.5, y: 0)
-            case "bottom": return CGPoint(x: 0.5, y: 1)
-            case "topLeading": return CGPoint(x: leading, y: 0)
-            case "topTrailing": return CGPoint(x: trailing, y: 0)
-            case "bottomLeading": return CGPoint(x: leading, y: 1)
-            case "bottomTrailing": return CGPoint(x: trailing, y: 1)
-            default: return CGPoint(x: 0.5, y: 0.5)
-            }
+            let code = loom_style_anchor(s, s.utf8.count, element.rightToLeft)
+            return CGPoint(x: CGFloat(code & 3) * 0.5, y: CGFloat(code >> 2) * 0.5)
         default:
             return CGPoint(x: 0.5, y: 0.5)
         }

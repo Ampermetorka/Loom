@@ -168,42 +168,15 @@ public enum Align: UInt8 {
         }
     }
 
-    static func isBaseline(_ v: Value) -> Bool {
-        guard case let .string(t) = v else { return false }
-        return t == "firstBaseline" || t == "baseline" || t == "lastBaseline"
+    static func code(_ value: Value) -> UInt8 {
+        guard !value.isNull else { return 0 }
+        let text = value.text
+        return loom_style_alignment(text, text.utf8.count)
     }
 
-    init(_ v: Value, axis: Int) {
-        if case let .string(raw) = v, let known = Align.common(raw, axis: axis) {
-            self = known
-            return
-        }
-        let t = v.text.lowercased()
-        if t.isEmpty { self = .start; return }
-        if t == "center" || t == "middle" { self = .center; return }
-        if t == "stretch" || t == "fill" { self = .stretch; return }
-        if axis == 0 {
-            self = t.contains("leading") || t.contains("start") || t.contains("left") ? .start : (t.contains("trailing") || t.contains("end") || t.contains("right") ? .end : .center)
-        } else {
-            self = t.contains("top") ? .start : (t.contains("bottom") ? .end : .center)
-        }
-    }
-
-    private static func common(_ raw: String, axis: Int) -> Align? {
-        switch raw {
-        case "": return .start
-        case "center", "middle": return .center
-        case "stretch", "fill": return .stretch
-        case "leading": return axis == 0 ? .start : .center
-        case "trailing": return axis == 0 ? .end : .center
-        case "top": return axis == 0 ? .center : .start
-        case "bottom": return axis == 0 ? .center : .end
-        case "topLeading": return .start
-        case "topTrailing": return axis == 0 ? .end : .start
-        case "bottomLeading": return axis == 0 ? .start : .end
-        case "bottomTrailing": return .end
-        default: return nil
-        }
+    init(_ value: Value, axis: Int) {
+        let code = Align.code(value)
+        self = code == 0 ? .center : Align(rawValue: (code >> (axis == 0 ? 0 : 2)) & 3) ?? .center
     }
 }
 
@@ -867,12 +840,7 @@ struct RareLayout: StylePart {
         set { rawText = newValue }
     }
     public var spacing: CGFloat? = nil
-    private(set) var alignCode: UInt8 = 0
-    public var align: Value = .null {
-        didSet {
-            if case .null = align { alignCode = 0 } else { alignCode = Style.alignUnparsed }
-        }
-    }
+    public var align: Value = .null
     public var padding = Insets()
     public var width: CGFloat? = nil
     public var height: CGFloat? = nil
@@ -895,17 +863,6 @@ struct RareLayout: StylePart {
     public var hidden = false
     public var clip = false
     public var disabled = false
-
-    static let alignUnparsed: UInt8 = 0x40
-
-    static func alignCode(_ v: Value) -> UInt8 {
-        if case .null = v { return 0 }
-        return 0x80 | Align(v, axis: 0).rawValue | Align(v, axis: 1).rawValue << 2 | (Align.isBaseline(v) ? 0x10 : 0)
-    }
-
-    mutating func cacheAlignCode(_ code: UInt8) {
-        alignCode = code
-    }
 
     public init() {}
 

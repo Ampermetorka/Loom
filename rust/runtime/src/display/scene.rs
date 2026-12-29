@@ -2084,12 +2084,7 @@ impl PageLayout {
     }
 
     fn needs_layer(&self, e: u32, kind: Kind, frame: Frame) -> bool {
-        match kind {
-            Kind::Spacer | Kind::Conditional | Kind::ForEach | Kind::Group | Kind::Bind => false,
-            Kind::VStack | Kind::HStack | Kind::ZStack | Kind::List | Kind::HList | Kind::Grid
-            | Kind::Wrap | Kind::Fits => self.paints_layer(e, kind, frame),
-            _ => true,
-        }
+        kind.needs_layer(|| self.paints_layer(e, kind, frame))
     }
 
     /// How far the painter moves what lies inside scrolling views to put their offsets on whole pixels.
