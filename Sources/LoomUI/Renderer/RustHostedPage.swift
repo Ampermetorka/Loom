@@ -889,7 +889,10 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.readHostMotion(bytes) else { return false }
         pagerStepped = true
         let moved = time == nil ? nil : zip(scrolls, motion.scrolls).first { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }
-        if hasRow, motion.flags & 32 == 0, let runtime { _ = session?.adoptFrames(runtime) }
+        if hasRow, motion.flags & 32 == 0, let runtime {
+            _ = session?.adoptFrames(runtime)
+            (runtime.delegate as? Screen)?.hostingView?.hostIsBehind = true
+        }
         (hasRow, clearsTokens) = (motion.flags & 32 != 0, motion.flags & 64 != 0)
         if runtime?.pageSession != nil, runtime?.document.meta["tabGroup"] != nil, var reply = observe([.string("tabState")]), let tab = reply.byte() {
             (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)

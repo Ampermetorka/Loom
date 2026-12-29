@@ -1901,7 +1901,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard let reorder = painter.reorder else { return }
         if reorder.drag.hasMoved { reorder.reconcile(in: self) }
         painter.reorder = nil
-        reorder.finish(emit: runtime.pageSession == nil)
+        reorder.finish(emit: !reorder.isMovedByPage)
+        hostingView?.hostIsBehind = true
         loom_host_redraw()
     }
 

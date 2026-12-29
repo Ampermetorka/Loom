@@ -3507,8 +3507,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     @inline(__always) func heldBlocksFastPath(_ scroll: Element) -> Bool { heldRows.holds(scroll, firstScroll: firstScroll()) }
 
-    private var settleAnchors: [ObjectIdentifier: Element] = [:]
-
     private var scrollListsCache: (generation: Int, scroll: ObjectIdentifier, lists: [Element])?
 
     private func lazyLists(in s: Element) -> [Element] {
@@ -3532,48 +3530,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             guard let k = pins.firstIndex(where: { $0.scroll === s }), pins[k].takesRows else { continue }
             var shown = pins[k].offset
             if s.kind == .scroll, let l = s.renderObject as? ScrollLayer, l.hasResiduals, l.activeNavigation == nil { shown += l.residualOffsetY() }
-            pins[k].pinRows(of: fe, top: top, shownOffset: shown, settled: settleAnchors.isEmpty ? nil : settleAnchors[ObjectIdentifier(s)], limit: limit, unmeasured: limit == 1 && s.kind == .hscroll)
+            pins[k].pinRows(of: fe, top: top, shownOffset: shown, settled: nil, limit: limit, unmeasured: limit == 1 && s.kind == .hscroll)
         }
         for k in pins.indices { pins[k].sortRows() }
         return pins
-    }
-
-    #if DEBUG
-    private func logAnchor(_ phase: String, _ p: LoomScrollPin, row: Element?, old: CGFloat?, new: CGFloat?, target: CGFloat?) {
-        let key = row.flatMap { runtime.rowKey(of: $0)?.text } ?? "-"
-        let index = row?.locals.last?.asInt.map(String.init) ?? "-"
-        func f(_ v: CGFloat?) -> String { v.map { String(format: "%.1f", $0) } ?? "-" }
-        let delta = old.flatMap { o in new.map { $0 - o } }
-        NSLog("loom.anchor %@ layer row %@ #%@ y %@ -> %@ pin delta %@ offset %@ -> %@ (correction %@) content %@ edge %d held %d", phase, key, index, f(old), f(new), f(delta), f(p.offset), f(target ?? p.scroll.scrollOffset.y), f(target.map { $0 - p.scroll.scrollOffset.y }), f(p.scroll.contentSize.height), p.edge ? 1 : 0, p.held ? 1 : 0)
-    }
-
-    #endif
-
-    @discardableResult
-    func applyPins(_ pins: [LoomScrollPin], keep: Bool = false, excluding movedRows: Set<ObjectIdentifier> = []) -> Bool {
-        var moved = false
-        #if DEBUG
-        if LoomView.anchorLog { for p in pins where p.edge || p.rows.isEmpty { logAnchor(keep ? "update" : "layout", p, row: nil, old: nil, new: nil, target: nil) } }
-        #endif
-        for p in pins where !p.edge && !p.rows.isEmpty {
-            let s = p.scroll
-            guard let (index, y) = p.survivor(excluding: movedRows) else {
-                #if DEBUG
-                if LoomView.anchorLog { logAnchor(keep ? "update-lost" : "layout-lost", p, row: p.rows.first?.row, old: p.rows.first?.y, new: nil, target: nil) }
-                #endif
-                continue
-            }
-            let anchor = p.rows[index]
-            if keep { settleAnchors[ObjectIdentifier(s)] = anchor.row }
-            let target = p.target(keeping: index, at: y)
-            #if DEBUG
-            if LoomView.anchorLog { logAnchor(keep ? "update" : "layout", p, row: anchor.row, old: anchor.y, new: y, target: target) }
-            #endif
-            guard target != s.scrollPosition else { continue }
-            setAnchoredOffset(s, target)
-            moved = true
-        }
-        return moved
     }
 
     private func listMoveRowOwner(_ element: Element) -> ObjectIdentifier? {
