@@ -1447,7 +1447,7 @@ impl<'doc> Page<'doc> {
         let result = self.step_events(events, scrolls, surface, host);
         self.layout.draws_frame = false;
         let result = result.and_then(|()| self.look_again(surface, host));
-        self.layout.answers.is_paused = false;
+        self.layout.answers.is_paused = surface.renders_frames;
         result?;
         self.snapshot()
     }
@@ -1834,7 +1834,7 @@ impl<'doc> Page<'doc> {
                 }
                 self.look_again(surface, host)
             });
-        self.layout.answers.is_paused = false;
+        self.layout.answers.is_paused = surface.renders_frames;
         stepped?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         if let Some((revision, _)) = &mut state.activation { *revision = self.revision; }
