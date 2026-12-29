@@ -51,6 +51,12 @@ bool loom_document_valid_name(const char *_Nonnull name, size_t count, size_t li
 int64_t loom_document_validate(const int32_t *_Nonnull input, size_t count, int32_t root, size_t limit);
 uint32_t loom_document_branches(const int32_t *_Nonnull input, size_t count, uint8_t *_Nonnull output, size_t capacity);
 uint32_t loom_document_secrets(const int32_t *_Nonnull input, size_t count, uint8_t *_Nonnull output, size_t capacity);
+typedef struct { size_t linear, shared, orders, slots; } LoomShapePolicy;
+typedef struct { uint32_t next; uint8_t slot; bool shared, remember; } LoomShapePlan;
+LoomShapePolicy loom_shape_policy(void);
+LoomShapePlan loom_shape_plan(size_t count, size_t stored, uint32_t next);
+size_t loom_shape_recent(size_t count);
+size_t loom_shape_pair_slot(size_t occupied, uint32_t id);
 size_t loom_list_patch_limit(size_t old_count, size_t new_count);
 uint32_t loom_list_subsequence(const intptr_t *_Nonnull input, size_t count, intptr_t *_Nonnull output, size_t capacity);
 uint32_t loom_list_placements(const intptr_t *_Nonnull removed, size_t count, const intptr_t *_Nonnull pairs, size_t length, intptr_t *_Nonnull output, size_t capacity);
