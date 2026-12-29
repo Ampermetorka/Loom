@@ -180,6 +180,12 @@ struct Held {
     grip: Grip,
 }
 
+struct Shake {
+    index: usize,
+    requested: f64,
+    start: Option<f64>,
+}
+
 #[derive(Default)]
 pub(crate) struct Charts {
     chosen: Map<u32, Chosen>,
@@ -187,7 +193,7 @@ pub(crate) struct Charts {
     buttons: Map<u32, Option<f64>>,
     held: Option<Held>,
     hovered: Option<(u32, Point)>,
-    shakes: Map<u32, (usize, Option<f64>)>,
+    shakes: Map<u32, Shake>,
     now: f64,
 }
 
@@ -267,15 +273,16 @@ impl Charts {
     }
 
     pub(crate) fn tick(&mut self, time: f64) -> bool {
-        let same_frame = self.now == time;
         self.now = time;
         if self.shakes.is_empty() {
             return false;
         }
         let steps = (SHAKE_OFFSETS.len() - 1) as f64;
-        self.shakes.retain(|_, (_, start)| {
-            if same_frame && start.is_none() { return true; }
-            let began = *start.get_or_insert(time);
+        self.shakes.retain(|_, shake| {
+            if shake.start.is_none() && time == shake.requested {
+                return true;
+            }
+            let began = *shake.start.get_or_insert(time);
             let place = ((time - began).max(0.) / SHAKE_DURATION) * steps;
             (place as usize) < SHAKE_OFFSETS.len() - 1
         });
@@ -291,8 +298,9 @@ impl Charts {
     }
 
     pub(crate) fn shift_at(&self, element: u32, time: f64) -> Option<(usize, f64)> {
-        let &(index, start) = self.shakes.get(&element)?;
-        let began = start.unwrap_or(self.now);
+        let shake = self.shakes.get(&element)?;
+        let index = shake.index;
+        let Some(began) = shake.start else { return Some((index, 0.)) };
         let steps = (SHAKE_OFFSETS.len() - 1) as f64;
         let place = ((time - began).max(0.) / SHAKE_DURATION) * steps;
         let step = place as usize;
@@ -479,7 +487,7 @@ impl PageLayout {
                 let _ = self.choose_range(session, instance, next, &mut changes)?;
             }
             Element::ChartLegend => {
-                self.choose_series(session, instance, index, false, &mut changes)?;
+                self.choose_series(session, instance, index, false, self.charts.now, &mut changes)?;
             }
             _ => (),
         }
@@ -559,6 +567,7 @@ impl PageLayout {
         instance: u32,
         index: usize,
         solo: bool,
+        time: f64,
         changes: &mut Vec<Change>,
     ) -> Result<bool> {
         let element = self.element(instance as usize).ok_or(Error::InvalidReference)?;
@@ -573,7 +582,7 @@ impl PageLayout {
         if solo {
             mask.iter_mut().enumerate().for_each(|(at, shown)| *shown = only || at == index);
         } else if only {
-            self.charts.shakes.insert(element, (index, None));
+            self.charts.shakes.insert(element, Shake { index, requested: time, start: None });
             self.redraw();
             return Ok(true);
         } else {
@@ -852,7 +861,7 @@ pub(super) fn route(
             if (solo || released && !*soloed)
                 && let Some(instance) = target
             {
-                dirty |= page.choose_series(session, instance, *index, solo, changes)?;
+                dirty |= page.choose_series(session, instance, *index, solo, input.time, changes)?;
             }
         }
         Grip::Gap => {
@@ -862,7 +871,7 @@ pub(super) fn route(
                 && walk.first(&scene.tree, scene.root, point, |hit| hit.instance == instance).is_some()
                 && let Some(index) = page.chip_at(instance, local)
             {
-                dirty |= page.choose_series(session, instance, index, false, changes)?;
+                dirty |= page.choose_series(session, instance, index, false, input.time, changes)?;
             }
         }
     }
