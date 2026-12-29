@@ -188,7 +188,10 @@ pub fn find(
         );
         let mut packages = BTreeMap::<PathBuf, Vec<usize>>::new();
         for (id, file) in files::screens(root, true) {
-            let Ok(source) = fs::read_to_string(&file) else {
+            let Some(source) = fs::read(&file)
+                .ok()
+                .and_then(|bytes| files::module_text(bytes).ok())
+            else {
                 continue;
             };
             let hits = quoted.found(&source);
