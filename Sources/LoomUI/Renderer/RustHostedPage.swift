@@ -290,29 +290,24 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             skipsEntrances = false
             _ = observe([.string("skipEntrances")])
         }
-        (surface, hasStepped) = (next, true)
-        concealsAgain = true
+        (surface, hasStepped, concealsAgain) = (next, true, true)
         (pinTable, pinEntriesRead) = (nil, nil)
         guard events.allSatisfy({ $0.asList.flatMap { session.deliver($0) } != nil }) else { return false }
         return session.render(next.values(now, names), scrolls, theme: theme) && readMotion()
     }
 
     func sendMediaEvents() -> Bool {
-        LoomFrames.pump()
         guard let page, let surface else { return false }
         var events: [Value] = []
         while true {
-            let next = loom_host_page_take_media_event(page.id)
-            let record: Value
+            let next = loom_host_page_take_media_event(page.id), record: Value
             switch next.kind {
             case 1: record = LoomMediaPlaybackEvent.loaded(frames: Int(next.value))
             case 2: record = LoomMediaPlaybackEvent.reached(frame: Int(next.value))
             case 3: record = LoomMediaPlaybackEvent.looped(frame: Int(next.value))
             case 4: record = LoomMediaPlaybackEvent.ended(frame: Int(next.value))
             case 5: record = LoomMediaPlaybackEvent.failed()
-            default:
-                guard !events.isEmpty else { return false }
-                return step(surface, events, [])
+            default: return !events.isEmpty && step(surface, events, [])
             }
             events.append(.list([.int(3), .int(Int(next.instance)), .int(36), .list([record])]))
         }

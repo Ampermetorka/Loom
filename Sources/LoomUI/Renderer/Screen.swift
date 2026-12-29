@@ -20,7 +20,7 @@ import LoomSpelling
 
 public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #if LOOM_PORTABLE && !os(Android)
-    public typealias DisplayPage = (handle: UInt64, children: [(String, UInt64, UInt32)])
+    public typealias DisplayPage = (handle: UInt64, children: [(String, UInt64, UInt32, Bool)])
     public static var rustPage: ((Screen, CGSize, Double, Double) throws -> DisplayPage)?
     var hostedPage: RustHostedPage?
     var hostedRefusal: (runtime: ObjectIdentifier, reason: String)?
@@ -38,7 +38,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     static var rustResourceOwner: Screen? { (placingRustPage ?? RenderWindows.current.screen)?.resourceOwner(loom_host_page_image_child()) }
     private func resourceOwner(_ handle: UInt64) -> Screen? {
         if handle == 0 || hostedPage?.handle == handle { return self }
-        return nested.values.lazy.compactMap { $0.resourceOwner(handle) }.first
+        return nested.values.lazy.compactMap { $0.resourceOwner(handle) }.first ?? raised.values.first { $0.presented != nil && $0.screen.hostedPage?.handle == handle }?.screen
     }
     private(set) var fallbackReason: String?
     static var rustWheel = LoomSwiftTrial.rustOnly || ProcessInfo.processInfo.environment["TG_RUST_WHEEL"] != "0"
@@ -76,7 +76,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if scenes != nil { loom_host_scene_parts(!GlassHost.capturing && !clock.usesRecordedTime) }
         if hostedPage != nil { loom_host_page_part(part, (painter.holdsContent ? 2 : 0) | (painter.scrollPlanes.contains(.view) ? 4 : 0) | ((1 << UInt32(raisedScrolls.count)) - 1) << 3) }
-        guard page.children.allSatisfy({ loom_host_page_child($0, $1, $2) }) else { return decline("invalid hosted page") }
+        guard page.children.allSatisfy({ loom_host_page_child($0, $1, $2, $3) }) else { return decline("invalid hosted page") }
         if part == 0 { reportReadyPictures(on: page.handle, owner: 0) }
         guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return decline("too many rounded corners") }
         guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
@@ -136,7 +136,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         rustPagePlace = page.children.isEmpty ? (page.handle, size, scale) : nil
-        if let hostedPage, hostedPage.sendMediaEvents() { redraw() }
+        LoomFrames.pump()
         for child in nested.values where child.scenes != nil && child.hostedPage?.readMotion() == true && child.hostedPage?.isMoving == true { redraw() }
         if let scenes, let hostedPage {
             _ = hostedPage.readMotion()
@@ -184,7 +184,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let page = hostedPage { checkSpelling(page) }
         if document.uses(.physics) { painter.bodies = hostedPage }
         if !painter.tilts.isEmpty { hostTilt([]) }
-        var children: [(String, UInt64, UInt32)] = []
+        var children: [(String, UInt64, UInt32, Bool)] = []
         if embedded != nil || !inLayers.isEmpty || !nested.isEmpty {
             (nestedBefore, nested) = (nested, [:])
             runtime.root.forEachInSubtree { item in
@@ -207,22 +207,24 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 (nested[name], child.drawsRustPage) = (child, true)
                 child.rustPagePlace = result.children.isEmpty ? (result.handle, child.size, scale) : nil
                 children.append(contentsOf: result.children)
-                children.append(("\u{1f}\(handle):\(name)", result.handle, child.paintsBackground ? child.background.packed : 0))
+                children.append(("\u{1f}\(handle):\(name)", result.handle, child.paintsBackground ? child.background.packed : 0, false))
                 for (slot, layer) in raised where layer.screen === child && layer.presented == nil && parent == nil {
                     guard let part = child.pagePart(layer.plane), part != 2 || child.document.uses(.aboveNatives) else { continue }
-                    children.append(("\u{1e}\(result.handle):\(part):\(slot)", 0, 0))
+                    children.append(("\u{1e}\(result.handle):\(part):\(slot)", 0, 0, false))
                 }
             }
         }
-        for layer in raised.values where layer.presented != nil {
+        for (name, layer) in raised where layer.presented?.isForeground == false {
             let child = layer.screen
             guard child.beganNumber != frameNumber else { continue }
             child.beganNumber = frameNumber
             if !child.isDrawn(with: frameRoot ?? self) {
                 if !child.permitsRustDisplay { child.bindPrivateText(time); continue }
                 let roots = raised.values.compactMap { $0.screen === child ? $0.presented?.element : nil }
-                if child.hasFireTimer { child.supplyTimerWall([.list(child.hostedPage?.handles(roots).map { .int($0.id) } ?? [])]) }
+                child.presentsMedia = !child.isSecret && child.document.nodes.contains { $0.kind == .media }
+                if child.hasFireTimer || child.presentsMedia { child.supplyTimerWall([.list(child.hostedPage?.handles(roots).map { .int($0.id) } ?? [])]) }
                 guard child.updateHostedPage(child.size, scale: scale, time: time) == nil else { continue }
+                if child.presentsMedia, let id = child.hostedPage?.handle { children.append(("\u{1f}\(handle):\(name)", id, 0, true)) }
             }
             if let wake = child.hostedPage?.nextWake { child.painter.asksFrame(wake) }
         }
@@ -889,6 +891,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if painter.isStage { place(canvas) } else { canvas.clipping(rect, radii, place) }
     }
 
+    private var presentsMedia = false
     private lazy var hasFireTimer = document.nodes.contains { $0.kind == .fireTimer }
     private func supplyTimerWall(_ roots: [Value] = []) {
         runtime.pageSession?.dirty = true
@@ -905,7 +908,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         drawing = true
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
         if !keepsTimers { advanceTimers(to: time) }
-        if hasFireTimer { supplyTimerWall() }
+        if hasFireTimer || presentsMedia { supplyTimerWall(); presentsMedia = false }
         painter.presses.removeSettled(at: time)
         type.spoilers.time = time
         if rootScreen === self { flights?.step(at: time) }

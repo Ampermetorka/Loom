@@ -1140,7 +1140,7 @@ impl<'doc> Page<'doc> {
     pub fn set_host_timer_wall(&mut self, wall: f64, roots: Option<Vec<crate::identity::InstanceId>>) {
         self.set_timer_wall(Some(wall));
         if let Some(scene) = self.display.drawing_mut() {
-            scene.timer_roots = roots;
+            scene.presented_roots = roots;
         }
     }
 

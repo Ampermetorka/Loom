@@ -51,6 +51,7 @@ mod desktop_steps;
 #[derive(Default)]
 pub struct NativePage {
     background: u32,
+    media_only: bool,
     background_changes: u64,
     revisions: HostedRevisions,
     scenes: desktop_scenes::DesktopScenes,
@@ -177,6 +178,7 @@ impl NativePage {
             let (frame, requested) = PagePaint::media_geometry(snapshot.layout, &layer)
                 .map_err(|e| format!("hosted size: {e:?}"))?;
             if slot.source.is_empty()
+                || snapshot.display.drawing().is_some_and(|s| !s.presents(snapshot.layout, layer.element))
                 || bound(&slot.source, snapshot.layout.identity(layer.element).0)
                 || frame.width == 0.
                 || frame.height == 0.
@@ -471,12 +473,7 @@ impl NativePage {
             self.reported.clear();
         }
         self.pictures.proof_appearance = strict.then_some(snapshot.layout.theme.dark);
-        let time = if strict {
-            snapshot.seconds
-        } else {
-            crate::desktop::window::staged_at()
-        };
-        if strict { self.tokens.time = time; }
+        if strict { self.tokens.time = snapshot.seconds; }
         let changed = self.resources.text.revision() != Some(snapshot.into());
         if changed {
             let prepared_before = self.prepared.take();
@@ -753,7 +750,7 @@ impl NativePage {
             .drawing()
             .and_then(|s| s.window_active())
             .unwrap_or_else(|| strict || loom_host_active());
-        self.players.begin(time, is_active, snapshot.session.instances().iter().map(|i| i.identity.0));
+        self.players.begin(self.tokens.time, is_active, snapshot.session.instances().iter().map(|i| i.identity.0));
         self.players.advance_images(&mut self.resources.images);
         Ok(())
     }
@@ -927,8 +924,8 @@ impl DesktopPages {
         true
     }
 
-    pub(crate) fn child(&mut self, name: &str, handle: u64, background: u32) -> bool {
-        self.asked.child(name, handle, background)
+    pub(crate) fn child(&mut self, name: &str, handle: u64, background: u32, media_only: bool) -> bool {
+        self.asked.child(name, handle, background, media_only)
     }
 
     pub(crate) fn ready(&mut self, occurrence: u64) {
@@ -971,11 +968,11 @@ impl DesktopPages {
         let asked = &self.asked;
         let mut changed = page.root.set_attached(&self.attached);
         for (name, handle, offered) in &asked.children[..asked.used] {
-            if !page.child(name, *handle, offered.background) { return Err(Error::Resource); }
+            if !page.child(name, *handle, offered.background, offered.media_only) { return Err(Error::Resource); }
             changed |= page.children[page.used - 1].2.set_attached(&offered.attached);
         }
         for name in &asked.empty[..asked.empty_used] {
-            if !page.child(name, 0, 0) { return Err(Error::Resource); }
+            if !page.child(name, 0, 0, false) { return Err(Error::Resource); }
         }
         if changed {
             page.last = None;
@@ -1132,7 +1129,7 @@ impl DesktopPage {
         };
         mark(&self.root, handle);
         for (index, (_, id, page)) in self.children.iter().enumerate() {
-            if self.active_children & (1 << index) != 0 { mark(page, *id); }
+            if !page.media_only && self.active_children & (1 << index) != 0 { mark(page, *id); }
         }
     }
 
@@ -1141,7 +1138,7 @@ impl DesktopPage {
         self.used = 0;
         self.empty_used = 0;
     }
-    pub(crate) fn child(&mut self, name: &str, handle: u64, background: u32) -> bool {
+    pub(crate) fn child(&mut self, name: &str, handle: u64, background: u32, media_only: bool) -> bool {
         if name.is_empty()
             || name.len() > 4096
             || self.used + self.empty_used >= 64
@@ -1174,7 +1171,8 @@ impl DesktopPage {
             self.children[self.used] = (name.to_owned(), handle, NativePage::default());
         }
         let child = &mut self.children[self.used].2;
-        if child.background != background {
+        if child.background != background || child.media_only != media_only {
+            child.media_only = media_only;
             child.background = background;
             child.background_changes = child.background_changes.wrapping_add(1);
             self.last = None;
@@ -1282,7 +1280,7 @@ impl DesktopPage {
                 let (layer, slot) = entry?;
                 if self.root.attached.contains(&snapshot.layout.identity(layer.element).0) { continue; }
                 if let Some(index) = keys.iter().position(|key| *key == (handle, slot.source.as_ref())) {
-                    slots.push((layer.instance, index, 0));
+                    if !self.children[index].2.media_only { slots.push((layer.instance, index, 0)); }
                     active |= 1 << index;
                 } else if let Some(&(_, index, part)) = raised.iter().find(|s| s.0 == slot.source.as_ref()) {
                     slots.push((layer.instance, index, part));
@@ -1987,7 +1985,7 @@ mod tests {
         let mut counts = Vec::new();
         for (child, mount) in [(12, Some(12)), (12, None), (13, Some(12)), (13, Some(13))] {
             pages.begin_at(0.);
-            assert!(pages.child(if child == 12 { "first" } else { "second" }, child, 0));
+            assert!(pages.child(if child == 12 { "first" } else { "second" }, child, 0, false));
             if let Some(owner) = mount { pages.child_ready(owner, occurrence); }
             let frame = pages.page(11).unwrap();
             ASKED.set(0);

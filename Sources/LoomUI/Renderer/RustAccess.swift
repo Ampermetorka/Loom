@@ -18,7 +18,7 @@ extension Screen {
         answerRustWishes()
         if LoomSwiftTrial.rustOnly, Self.rustTypist == nil { publish() } else { publishRustField() }
         if parent == nil { (GlassHost.size, GlassHost.scale) = (size, scale) }
-        renderPageSounds()
+        renderPageMedia { if $0.hostedPage?.sendMediaEvents() == true { redraw() } }
         if hostedPage != nil, parent == nil, let next = describe(at: time) { RenderWindows.current.wake(after: next) }
     }
 

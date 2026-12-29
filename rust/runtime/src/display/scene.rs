@@ -279,7 +279,7 @@ pub struct Scene {
     pub waves_leaving: Vec<super::LeavingWave>,
     timer_wall: Option<f64>,
     timer_wall_override: Option<f64>,
-    pub(crate) timer_roots: Option<Vec<InstanceId>>,
+    pub(crate) presented_roots: Option<Vec<InstanceId>>,
     pub(crate) timer_events: Vec<super::fire_timer::TimerEvent>,
     timers: Remembered<super::fire_timer::Motion>,
     meters: Remembered<super::radial::Motion>,
@@ -674,9 +674,19 @@ impl Scene {
         Some(self.turn_origins[index].1)
     }
 
+    pub fn presents(&self, page: &PageLayout, e: u32) -> bool {
+        let Some(roots) = &self.presented_roots else { return true };
+        let tree = &page.layout.tree;
+        let ancestors = std::iter::successors(Some(e), |at| {
+            let parent = tree.nodes.get(*at as usize)?.parent;
+            tree.nodes.get(parent as usize).map(|_| parent)
+        });
+        ancestors.take(MAX_DEPTH).any(|at| roots.contains(&page.identity(at)))
+    }
+
     pub fn set_timer_wall(&mut self, wall: Option<f64>) {
         self.timer_wall_override = wall;
-        self.timer_roots = None;
+        self.presented_roots = None;
         self.shown = None;
     }
 
@@ -5240,16 +5250,7 @@ impl PageLayout {
                 return sample.draw(frame, color, pen);
             }
             if kind == Kind::FireTimer && let Some(timer) = effects.timer().as_deref() {
-                if let Some(roots) = &pen.into.timer_roots {
-                    let tree = &self.layout.tree;
-                    let ancestors = std::iter::successors(Some(e), |at| {
-                        let parent = tree.nodes.get(*at as usize)?.parent;
-                        tree.nodes.get(parent as usize).map(|_| parent)
-                    });
-                    if !ancestors.take(MAX_DEPTH).any(|at| roots.contains(&self.identity(at))) {
-                        return;
-                    }
-                }
+                if !pen.into.presents(self, e) { return; }
                 let wall = *pen
                     .into
                     .timer_wall

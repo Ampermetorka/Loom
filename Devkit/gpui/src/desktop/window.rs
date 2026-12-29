@@ -392,8 +392,8 @@ pub fn loom_host_page_dust(name: char_p::Ref<'_>, width: f64, height: f64, color
 
 #[cfg(feature = "desktop")]
 #[ffi_export]
-pub fn loom_host_page_child(name: char_p::Ref<'_>, handle: u64, background: u32) -> bool {
-    RUST_PAGE.with_borrow_mut(|page| page.child(name.to_str(), handle, background))
+pub fn loom_host_page_child(name: char_p::Ref<'_>, handle: u64, background: u32, media_only: bool) -> bool {
+    RUST_PAGE.with_borrow_mut(|page| page.child(name.to_str(), handle, background, media_only))
 }
 
 #[cfg(feature = "desktop")]
@@ -3090,7 +3090,7 @@ mod tests {
             loom_host_page_begin();
             for (&(slot, _), &page) in shown.children.iter().zip(&pages[1..]) {
                 let slot = std::ffi::CString::new(slot).unwrap();
-                assert!(loom_host_page_child(slot.as_c_str().into(), page, 0));
+                assert!(loom_host_page_child(slot.as_c_str().into(), page, 0, false));
             }
             assert!(loom_host_page_place(pages[0], 200., 100., scale, shown.x, 0., 1., 1., false, 0));
         }
