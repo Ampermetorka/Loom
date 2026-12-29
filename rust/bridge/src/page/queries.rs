@@ -267,7 +267,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             });
             w.byte(u8::from(!protected))?;
         }
-        [Input::Text("pictureClip"), Input::Text(name)] => {
+        [Input::Text(kind @ ("pictureClip" | "pictureClipInPage")), Input::Text(name)] => {
             use loom_runtime::display::{Effect, Op, Step};
             let s = page.snapshot().ok()?;
             let scene = s.display.drawing()?;
@@ -284,8 +284,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     if let Step::Group { effect: Effect::Clip(shell), end } = group.step
                         && end as usize > index && shell.radii.iter().any(|&radius| radius > 0.)
                     {
-                        let clip = shell.frame;
-                        w.floats(&[clip.x - frame.x, clip.y - frame.y, clip.width, clip.height])?;
+                        let mut clip = shell.frame;
+                        if kind == "pictureClip" {
+                            clip.x -= frame.x;
+                            clip.y -= frame.y;
+                        }
+                        w.floats(&[clip.x, clip.y, clip.width, clip.height])?;
                         break;
                     }
                 }
