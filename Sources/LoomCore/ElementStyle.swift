@@ -59,9 +59,6 @@ public struct ElementStyle {
     public var accessibilityUnclippedFrame: Bool { element.storedStyle.accessibilityUnclippedFrame }
     public var accessibilitySelected: Bool? { element.storedStyle.accessibilitySelected }
     public var animationCurve: LoomCurve? { element.storedStyle.animationCurve }
-    public var animationAppear: String { element.storedStyle.animationAppear }
-    package var hasKeyframes: Bool { element.storedStyle.hasKeyframes }
-    package var hasColorCurve: Bool { element.storedStyle.hasColorCurve }
     public var keyframes: LoomKeyframes? { element.storedStyle.keyframes }
     public var matchedGeometry: String { element.storedStyle.matchedGeometry }
     public var onDrag: Int32? { element.storedStyle.onDrag }
@@ -74,8 +71,6 @@ public struct ElementStyle {
     public var hardEdges: Bool { element.storedStyle.hardEdges }
     public var hold: Bool { element.storedStyle.hold }
     public var smoothFonts: Bool { element.storedStyle.smoothFonts }
-    public var gridMode: Bool { element.storedStyle.gridMode }
-    public var rowSpacing: CGFloat? { element.storedStyle.rowSpacing }
     public var minCellWidth: CGFloat { element.storedStyle.minCellWidth }
     public var cellHeight: CGFloat { element.storedStyle.cellHeight }
     public var glassWave: Value { element.storedStyle.glassWave }
@@ -194,7 +189,6 @@ public struct ElementStyle {
     public var rasterize: Value { element.storedStyle.rasterize }
     public var pixelCenter: Bool { element.storedStyle.pixelCenter }
     public var fractionalFrame: Bool { element.storedStyle.fractionalFrame }
-    public var roundCenter: Bool { element.storedStyle.roundCenter }
     public var ceilShares: Bool { element.storedStyle.ceilShares }
     public var aboveNatives: Bool { element.storedStyle.aboveNatives }
     public var aboveNativesInScroll: Bool { element.storedStyle.aboveNativesInScroll }
@@ -255,7 +249,6 @@ public struct ElementStyle {
     public var scrollerInsets: Value { element.storedStyle.scrollerInsets }
     public var alignSelf: Value { element.storedStyle.alignSelf }
     public var layoutBox: (margin: Insets?, width: CGFloat?, height: CGFloat?)? { element.storedStyle.layoutBox }
-    public var alignSelfValue: Value? { element.storedStyle.alignSelfValue }
     public var hasBoxShape: Bool { element.storedStyle.hasBoxShape }
     public var progress: Double? { element.storedStyle.progress }
     public var pager: Bool { element.storedStyle.pager }

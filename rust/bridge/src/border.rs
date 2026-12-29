@@ -7903,19 +7903,21 @@ control_calls! {
         lend_mut(ranges, count, |ranges| code::ranges(id, ranges.unwrap_or_default()));
 }
 
-fn style_name<T: Copy>(name: *const u8, len: usize, fallback: T, lookup: impl FnOnce(&str) -> T) -> T {
-    lend(name, len, |data| data.and_then(|s| str::from_utf8(s).ok()).map_or(fallback, lookup))
-}
-
 control_calls! {
     fn loom_list_subsequence(input:*const isize,count:usize,output:*mut isize,capacity:usize) -> u32 = FAILED, fill(input,count,output,capacity,crate::page::merge::subsequence);
     fn loom_list_placements(removed:*const isize,count:usize,pairs:*const isize,length:usize,output:*mut isize,capacity:usize) -> u32 = FAILED, fill_from_two((removed,count),(pairs,length),(output,capacity),crate::page::merge::placements);
-    fn loom_style_node(name:*const u8,len:usize) -> u8 = u8::MAX, style_name(name,len,u8::MAX,crate::page::style::node);
-    fn loom_style_property(name:*const u8,len:usize) -> u16 = u16::MAX, style_name(name,len,u16::MAX,crate::page::style::property);
+    fn loom_color_leaf(mode:u64,text:*const u8,len:usize) -> u64 = u64::MAX, code_text(text,len,u64::MAX,|s|crate::page::color::leaf(mode,s));
+    fn loom_color_hex(value:u32) -> crate::page::color::Hex = Default::default(), crate::page::color::hex(value);
+    fn loom_style_direction(name:*const u8,len:usize) -> u8 = 0, code_text(name,len,0,loom_runtime::layout::style::direction);
+    fn loom_style_text_alignment(name:*const u8,len:usize) -> u8 = 0, code_text(name,len,0,crate::page::style::text_alignment);
+    fn loom_style_elastic(name:*const u8,len:usize) -> u8 = 0, code_text(name,len,0,crate::page::style::elastic);
+    fn loom_style_drop_kinds(input:*const u8,len:usize) -> u8 = 7, lend(input,len,|b| b.map_or(7,crate::page::style::drop_kinds));
+    fn loom_style_node(name:*const u8,len:usize) -> u8 = u8::MAX, code_text(name,len,u8::MAX,crate::page::style::node);
+    fn loom_style_property(name:*const u8,len:usize) -> u16 = u16::MAX, code_text(name,len,u16::MAX,crate::page::style::property);
     fn loom_style_kind_flags(id:u8) -> u16 = 0, crate::page::style::kind_flags(id);
     fn loom_style_property_flags(id:u16) -> u8 = 0, crate::page::style::property_flags(id);
-    fn loom_style_alignment(name:*const u8,len:usize) -> u8 = 0, style_name(name,len,0,crate::page::style::alignment);
-    fn loom_style_anchor(name:*const u8,len:usize,rtl:bool) -> u8 = 5, style_name(name,len,5,|s|crate::page::style::anchor(s,rtl));
+    fn loom_style_alignment(name:*const u8,len:usize) -> u8 = 0, code_text(name,len,0,crate::page::style::alignment);
+    fn loom_style_anchor(name:*const u8,len:usize,rtl:bool) -> u8 = 5, code_text(name,len,5,|s|crate::page::style::anchor(s,rtl));
 }
 
 mod inline_media;

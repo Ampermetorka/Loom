@@ -41,9 +41,15 @@ public enum ColorRef: Hashable {
     private static func parse(_ text: String, _ mode: UInt64) -> ColorRef? {
         let size = text.utf8.count
         guard size <= maxMixedLength else { return nil }
+        let leaf = loom_color_leaf(mode, text, size)
+        switch leaf >> 32 {
+        case 0: return .rgba(UInt32(truncatingIfNeeded: leaf))
+        case 1: return .token(text)
+        case 2: break
+        default: return nil
+        }
         var bytes = [UInt8](repeating: 0, count: 8 * size + 8)
         guard loom_color_parse(mode, text, size, &bytes, bytes.count) == LOOM_BRIDGE_DONE else { return nil }
-        if bytes[0] == 9 { return .token(text) }
         var reader = LoomRustReader(bytes)
         return read(&reader)
     }
@@ -120,6 +126,10 @@ public enum ColorRef: Hashable {
 
     public var string: String {
         if case let .token(token) = self { return token }
+        if case let .rgba(value) = self {
+            let d = loom_color_hex(value).digits
+            return String(decoding: [d.0, d.1, d.2, d.3, d.4, d.5, d.6, d.7, d.8], as: UTF8.self)
+        }
         return String(decoding: Self.answer([packet]) ?? [], as: UTF8.self)
     }
 
@@ -153,20 +163,6 @@ public enum ColorRef: Hashable {
 
 public enum Align: UInt8 {
     case start, center, end, stretch
-
-    init(_ v: Value, default d: Align) {
-        self = Align.named(v.text) ?? d
-    }
-
-    package static func named(_ name: String) -> Align? {
-        switch name {
-        case "leading", "top", "start": return .start
-        case "center", "middle": return .center
-        case "trailing", "bottom", "end": return .end
-        case "stretch", "fill": return .stretch
-        default: return nil
-        }
-    }
 
     static func code(_ value: Value) -> UInt8 {
         guard !value.isNull else { return 0 }
@@ -330,9 +326,6 @@ struct Rare: StylePart {
     var fractionalFrame: Bool = false
     var layoutDirection: UInt8 = 0
     var flipsForRightToLeft: Bool = false
-    var roundCenter: Bool = false
-    var roundCenterX: Bool = false
-    var pixelShares: Bool = false
     var ceilShares: Bool = false
     var aboveNatives: Bool = false
     var aboveNativesInScroll: Bool = false
@@ -518,8 +511,6 @@ struct RareControl: StylePart {
     var offTint: ColorRef? = nil
     var disabledTint: ColorRef? = nil
     var blobs: Value = .null
-    var gridMode: Bool = false
-    var rowSpacing: CGFloat? = nil
     var minCellWidth: CGFloat = 0
     var cellHeight: CGFloat = 0
     var glassWave: Value = .null
@@ -565,7 +556,6 @@ struct RareAccess: StylePart {
 struct RareMotion: StylePart {
     var colorCurve: LoomCurve? = nil
     var animationCurve: LoomCurve? = nil
-    var animationAppear: String = ""
     var keyframes: LoomKeyframes? = nil
     var matchedGeometry: String = ""
     var transition: String = ""
@@ -743,8 +733,6 @@ struct RareLayout: StylePart {
         return true
     }
 
-    var hasKeyframes: Bool { rare?.v.motion?.v.keyframes != nil }
-    var hasColorCurve: Bool { rare?.v.motion?.v.colorCurve != nil }
     public var hasStateContent: Bool {
         guard let i = rare?.v.interact else { return false }
         return !i.v.hoverImage.isEmpty || !i.v.pressImage.isEmpty || i.v.hoverTint != nil || i.v.pressTint != nil
@@ -752,23 +740,11 @@ struct RareLayout: StylePart {
     public static let inheritedDirection: UInt8 = 0
     public static let leftToRightDirection: UInt8 = 1
     public static let rightToLeftDirection: UInt8 = 2
-    static func direction(_ v: Value) -> UInt8 {
-        switch v.text {
-        case "leftToRight", "ltr": return leftToRightDirection
-        case "rightToLeft", "rtl": return rightToLeftDirection
-        default: return inheritedDirection
-        }
-    }
-
     public var layoutBox: (margin: Insets?, width: CGFloat?, height: CGFloat?)? {
         guard let l = rare?.v.layout else { return nil }
         let m = l.v.margin, w = l.v.widthPercent, h = l.v.heightPercent
         if m == nil && w == nil && h == nil { return nil }
         return (m, w, h)
-    }
-    public var alignSelfValue: Value? {
-        guard let l = rare?.v.layout, case .string = l.v.alignSelf else { return nil }
-        return l.v.alignSelf
     }
     public var hasBoxShape: Bool {
         guard let b = rare else { return false }
@@ -978,20 +954,17 @@ struct RareLayout: StylePart {
             applyFont(key, v)
         case .lineLimit: lineLimit = max(0, v.asInt ?? 0)
         case .textAlign:
-            textAlign = Align(v, default: .start)
-            naturalTextAlignment = v.text == "natural"
+            let name = v.text
+            let code = loom_style_text_alignment(name, name.utf8.count)
+            textAlign = Align(rawValue: code & 3) ?? .start
+            naturalTextAlignment = code & 4 != 0
         case .image: image = v.text
         case .value: value = Style.number(v) ?? 0
         case .minValue: self.minValue = Style.number(v) ?? 0
         case .maxValue: self.maxValue = Style.number(v) ?? 1
         case .placeholder: self.placeholder = v.text
-        case .columns:
-            self.columns = max(1, min(64, v.asInt ?? 2))
-            self.gridMode = true
-        case .rowSpacing: self.rowSpacing = Style.finite(v)
-        case .minCellWidth:
-            self.minCellWidth = max(0, Style.finite(v) ?? 0)
-            self.gridMode = true
+        case .columns: self.columns = max(1, min(64, v.asInt ?? 2))
+        case .minCellWidth: self.minCellWidth = max(0, Style.finite(v) ?? 0)
         case .cellHeight: self.cellHeight = max(0, Style.finite(v) ?? 0)
         case .hidden: hidden = v.isTruthy
         case .clip: clip = v.isTruthy
@@ -999,9 +972,6 @@ struct RareLayout: StylePart {
             let (duration, curve) = LoomCurve.parse(v)
             self.animation = duration
             if curve != nil || self.animationCurve != nil { self.animationCurve = curve }
-            var appear = ""
-            if case let .record(r) = v, let a = r["appear"] { appear = a.text }
-            if appear != self.animationAppear { self.animationAppear = appear }
         case .offsetX, .offsetY, .scale, .scaleX, .scaleY, .rotation: Style.applyPose(key, v, to: &rare)
         case .colorAnimation:
             let (duration, curve) = LoomCurve.parse(v)
@@ -1081,7 +1051,9 @@ struct RareLayout: StylePart {
         case .blend: self.blend = v.text
         case .sampling: self.sampling = v.text
         case .pixelSnap: self.fractionalFrame = v == .bool(false)
-        case .layoutDirection: self.layoutDirection = Style.direction(v)
+        case .layoutDirection:
+            let name = v.text
+            self.layoutDirection = loom_style_direction(name, name.utf8.count)
         case .flipsForRightToLeft: self.flipsForRightToLeft = v == .null ? false : v.isTruthy
         case .backdrop: self.backdrop = v
         case .stroke: self.stroke = v
@@ -1194,11 +1166,7 @@ struct RareLayout: StylePart {
         case .menuPoint: self.menuPoint = v.isTruthy
         case .tapPoint: self.tapPoint = v.isTruthy
         case .hoverPoint: self.hoverPoint = v.isTruthy
-        case .pixelCenter:
-            self.pixelCenter = v.isTruthy
-            self.roundCenter = v.asString == "round"
-            self.roundCenterX = v.asString == "roundX"
-            self.pixelShares = v.asString == "shares"
+        case .pixelCenter: self.pixelCenter = v.isTruthy
         case .margin:
             let p = Style.finite(v) ?? 0
             self.margin = p == 0 ? nil : Insets(top: p, leading: p, bottom: p, trailing: p)
@@ -1295,7 +1263,7 @@ struct RareLayout: StylePart {
         case .chartRange: self.chartRange = v
         case .chartVisible: self.chartVisible = v
         case .chartOptions: self.chartOptions = v
-        case .onAppear, .onDisappear, .onFlight: break
+        case .onAppear, .onDisappear, .onFlight, .rowSpacing: break
         case .flightSource: self.flightSource = v.text
         case .flightTarget: self.flightTarget = v
         case .rowPin: self.rowPin = v
@@ -1316,22 +1284,8 @@ public enum DropKinds {
     public static let names: [(String, UInt8)] = [("files", files), ("image", image), ("text", text)]
 
     public static func parse(_ v: Value) -> UInt8 {
-        var names: [String] = []
-        switch v {
-        case let .list(items): names = items.compactMap { $0.asString }
-        case let .string(s): names = s.split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init)
-        default: return all
-        }
-        var mask: UInt8 = 0
-        for n in names {
-            switch n {
-            case "files", "file": mask |= files
-            case "image", "images": mask |= image
-            case "text", "string": mask |= text
-            default: break
-            }
-        }
-        return mask == 0 ? all : mask
+        let bytes = LoomRustPacket(v).bytes
+        return loom_style_drop_kinds(bytes, bytes.count)
     }
 
     public static func list(_ mask: UInt8) -> Value {
@@ -1343,17 +1297,8 @@ public enum LoomElastic: UInt8, Hashable {
     case both, top, bottom, none
 
     public init(_ v: Value) {
-        switch v {
-        case .bool(let on): self = on ? .both : .none
-        case .null: self = .both
-        default:
-            switch v.text {
-            case "none", "false", "off": self = .none
-            case "top", "leading": self = .top
-            case "bottom", "trailing": self = .bottom
-            default: self = .both
-            }
-        }
+        let name = v.text
+        self = LoomElastic(rawValue: loom_style_elastic(name, name.utf8.count)) ?? .both
     }
 
     public var top: Bool { self == .both || self == .top }

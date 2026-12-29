@@ -20,6 +20,23 @@ final class CoreEfficiencyTests: XCTestCase {
         XCTAssertEqual(NodeKind.allCases.filter(\.isScroll), [.scroll, .hscroll])
     }
 
+    func testStyleNamesUsePageSemantics() {
+        var style = Style()
+        for (name, align) in [("fill", Align.stretch), ("bottom", .end), ("middle", .center), ("natural", .start), ("top", .start)] {
+            style.apply(.textAlign, .string(name))
+            XCTAssertEqual(style.textAlign, align)
+            XCTAssertEqual(style.naturalTextAlignment, name == "natural")
+        }
+        for (name, direction) in [("ltr", 1), ("rightToLeft", 2), ("automatic", 0)] {
+            style.apply(.layoutDirection, .string(name))
+            XCTAssertEqual(style.layoutDirection, UInt8(direction))
+        }
+        XCTAssertEqual([false, true, "off", "leading", "bottom", Value.null].map(LoomElastic.init), [.none, .both, .none, .top, .bottom, .both])
+        XCTAssertEqual(DropKinds.parse("files, images"), 3)
+        XCTAssertEqual(DropKinds.parse(.list(["file", "string", 42])), 5)
+        XCTAssertEqual(DropKinds.parse(.list(["file,image"])), 7)
+    }
+
     func testElementTraitsFollowDirectionAndStyleChanges() {
         let e = Element(node: 0, kind: .zstack)
         XCTAssertFalse(e.needsLayer)

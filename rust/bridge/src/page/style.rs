@@ -1,10 +1,10 @@
 use super::{LoomBridgeAnswer, bytes, frame::Writer};
 use loom_compiler::{NodeKind, PropKey};
 use loom_runtime::{
-    controls::named_anchor,
+    controls::{drops::DropKinds, named_anchor, page::elastic_edges},
     layout::{
         page::affects_layout,
-        style::{AlignCode, Input},
+        style::{Align, AlignCode, Input},
         tree::Kind,
     },
 };
@@ -73,6 +73,20 @@ pub(crate) fn kind_flags(id: u8) -> u16 {
         | u16::from(insets) << 5
         | u16::from(rounds) << 6
         | u16::from(matches!(kind, Toggle | StepSlider)) << 7
+}
+
+pub(crate) fn text_alignment(text: &str) -> u8 {
+    Align::text(text) as u8 | u8::from(text == "natural") << 2
+}
+
+pub(crate) fn elastic(text: &str) -> u8 {
+    let (top, bottom) = elastic_edges(text);
+    u8::from(!top) << 1 | u8::from(!bottom)
+}
+
+pub(crate) fn drop_kinds(input: &[u8]) -> u8 {
+    super::input::packet(input, |value| Some(DropKinds::parse(value).bits()))
+        .unwrap_or(DropKinds::ALL.bits())
 }
 
 pub(crate) fn alignment(text: &str) -> u8 {

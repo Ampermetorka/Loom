@@ -763,7 +763,6 @@ public struct UpdateResult {
     public var animationCurve: LoomCurve?
     package var lazyRowMoves: [LoomLazyRowMove] = []
     package var changesChildren = false
-    package var movedRows: Set<ObjectIdentifier> { Set(lazyRowMoves.compactMap { $0.row.map(ObjectIdentifier.init) }) }
 }
 
 public final class LoomGeometryTarget {
