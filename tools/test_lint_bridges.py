@@ -114,6 +114,16 @@ class BridgeTests(unittest.TestCase):
         self.source.write_text("#[no_mangle] fn other() {}")
         self.header.write_text("void other(\n uint16_t mode\n);")
         self.assertIn("other.mode", self.failures()[0])
+        self.header.write_text("void other(unsigned operationID);")
+        self.assertIn("other.operationID", self.failures()[0])
+        self.header.write_text("void other(void);")
+        self.source.write_text("#[no_mangle] fn other(mode_number: u16) {}")
+        self.assertIn("other.mode_number", self.failures()[0])
+
+    def test_target_does_not_grant_extra_exports(self):
+        self.source.write_text("#[no_mangle] fn first() {} #[no_mangle] fn loom_page_open_hosted() {}")
+        self.assertIn("exports grew", self.failures()[0])
+        self.assertEqual(self.inventory()["exports"] - lint["TARGET"], {"first"})
 
     def test_update_never_records_growth_or_reuses_old_savings(self):
         tools = self.root / "tools"

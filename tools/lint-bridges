@@ -7,8 +7,31 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tools/lint-bridges.baseline.json"
+TARGET = {
+    "loom_bridge_free",
+    "loom_bridge_read",
+    "loom_ca_open_direct",
+    "loom_ca_present",
+    "loom_frames_deliver",
+    "loom_frames_failed",
+    "loom_frames_open_failed",
+    "loom_frames_opened",
+    "loom_host_page_image_source",
+    "loom_host_page_image_versions",
+    "loom_host_page_media_source",
+    "loom_host_page_model_source",
+    "loom_host_page_registered_image_changed",
+    "loom_page_accessibility",
+    "loom_page_accessibility_action",
+    "loom_page_advance",
+    "loom_page_answer",
+    "loom_page_input",
+    "loom_page_motion",
+    "loom_page_observe",
+    "loom_page_open_hosted",
+}
 EXPORT = re.compile(r"\b(no_mangle|export_name|ffi_export)\b")
-SELECTOR = r"(?:mode|op|operation|opcode|op_code|operation_code|command|cmd|selector)"
+SELECTOR = r"(?:mode|op|operation|command|cmd|selector|dispatch)(?:_?(?:code|id|number))?"
 RUST_SELECTOR = re.compile(rf"\b({SELECTOR})\s*:\s*[iu](?:8|16|32|64|128|size)\b", re.I)
 C_SELECTOR = re.compile(rf"\b(?:u?int(?:8|16|32|64|ptr)_t|int|long|short|unsigned|size_t)\s+({SELECTOR})\b", re.I)
 LEXEME = re.compile(r'''//[^\n]*|/\*|(?:br|cr|r)(\#*)"(?s:.*?)"\1|"(?:[^"\\]|\\.)*"|'(?:[^'\\\n]|\\.)' ''', re.X)
@@ -217,9 +240,16 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--ci", action="store_true")
     mode.add_argument("--update-baseline", action="store_true")
+    mode.add_argument("--list-remaining", action="store_true")
     options = parser.parse_args()
     current = inventory(ROOT / "rust")
+    remaining = current["exports"] - TARGET
+    if options.list_remaining:
+        for name in sorted(remaining):
+            print(name)
+        return
     failures = list(compare(current, json.loads(BASELINE.read_text(encoding="utf-8"))))
+    print(f"host target: {len(current['exports'] & TARGET)} present, {len(remaining)} exports left to retire")
     if failures:
         sys.exit("\n".join(failures))
     if options.update_baseline:

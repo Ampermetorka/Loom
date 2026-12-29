@@ -24,6 +24,7 @@ Run the tests with `swift test`.
 Move a unit together with its callers. Exports, header declarations and callbacks may only stay level or fall. Never hide several operations behind an integer or a byte packet.
 Keep frame, row, element, glyph and hit-test work in Rust. The host opens pages, sets values, receives actions, supplies media and starts windows.
 Run `python3 -B tools/lint-bridges --ci` and report the counts before and after. Run `python3 -B tools/lint-bridges --update-baseline` to record removals and `python3 -B tools/test_lint_bridges.py` to test the check.
+Use `python3 -B tools/lint-bridges --list-remaining` to see the exports outside the proposed page, media and window host boundary. The target grants no extra budget.
 
 ## Less Swift with every request
 
