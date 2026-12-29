@@ -1407,7 +1407,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard finishLazyRowRemovals(removed) else { return }
         anchoredPopover?.refreshAnchor(settled: !contentResized)
         updating = wasUpdating
-        syncRustPage(.update, swift: (t3 - t0) * 1000)
+        syncRustPage(first ? .open : .update, swift: (t3 - t0) * 1000)
         onUpdate?(metrics)
         checkLoadMore()
     }
