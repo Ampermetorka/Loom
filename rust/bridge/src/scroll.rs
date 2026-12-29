@@ -1723,6 +1723,29 @@ pub fn activity(phase: u8, live: bool, handles: bool, same: bool, rest: f64) -> 
 mod batch_tests {
     use super::*;
     #[test]
+    fn the_skin_chooses_the_knob_inset() {
+        let plain = IndicatorStyle {
+            width: f64::NAN,
+            expanded: f64::NAN,
+            inset: f64::NAN,
+            radius: f64::NAN,
+            top: f64::NAN,
+            bottom: f64::NAN,
+            styled: false,
+        };
+        assert_eq!(plain.inset(), 2.);
+        let styled = IndicatorStyle {
+            width: 8.,
+            expanded: 11.,
+            inset: 4.,
+            radius: 2.,
+            top: 6.,
+            bottom: 7.,
+            styled: true,
+        };
+        assert_eq!(styled.inset(), 4.);
+    }
+    #[test]
     fn grabbing_paging_and_jumping_use_the_displayed_knob() {
         let knob = Knob {
             bar: ScrollBar {

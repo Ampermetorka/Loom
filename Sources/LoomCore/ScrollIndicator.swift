@@ -29,8 +29,6 @@ public enum LoomScrollIndicator {
         loom_indicator_width(indicator(style), expanded)
     }
 
-    public static func inset(style: Style?) -> CGFloat { loom_indicator_inset(indicator(style)) }
-
     public static func radius(width: CGFloat, expanded: Bool, style: Style?) -> CGFloat {
         loom_indicator_radius(indicator(style), width, expanded)
     }

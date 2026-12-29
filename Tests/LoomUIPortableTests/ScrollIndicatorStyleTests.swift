@@ -39,10 +39,8 @@ final class ScrollIndicatorStyleTests: XCTestCase {
     func testTheSkinChoosesTheKnobWidthRadiusAndInset() {
         XCTAssertEqual(LoomScrollIndicator.width(expanded: false, style: nil), LoomScroller.width)
         XCTAssertEqual(LoomScrollIndicator.width(expanded: true, style: nil), LoomScroller.hoverWidth)
-        XCTAssertEqual(LoomScrollIndicator.inset(style: nil), LoomScroller.inset)
         XCTAssertEqual(LoomScrollIndicator.width(expanded: false, style: style), 8)
         XCTAssertEqual(LoomScrollIndicator.width(expanded: true, style: style), 11)
-        XCTAssertEqual(LoomScrollIndicator.inset(style: style), 4)
         XCTAssertEqual(LoomScrollIndicator.radius(width: 8, expanded: false, style: style), 2)
         XCTAssertEqual(LoomScrollIndicator.radius(width: 11, expanded: true, style: style), 5.5)
         XCTAssertEqual(LoomScrollIndicator.radius(width: 3, expanded: false, style: nil), 1.5)

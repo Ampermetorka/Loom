@@ -11207,7 +11207,6 @@ control_calls! {
 
 control_calls! {
     fn loom_indicator_width(style:scroll::IndicatorStyle,hover:bool) -> f64 = 3., style.width(hover);
-    fn loom_indicator_inset(style:scroll::IndicatorStyle) -> f64 = 2., style.inset();
     fn loom_indicator_radius(style:scroll::IndicatorStyle,width:f64,hover:bool) -> f64 = 0., style.radius(width,hover);
     fn loom_indicator_insets(style:scroll::IndicatorStyle,top:f64,bottom:f64,chrome_top:f64,chrome_bottom:f64) -> ControlRect = ControlRect::default(), style.insets(top,bottom,chrome_top,chrome_bottom);
     fn loom_indicator_track(style:scroll::IndicatorStyle,height:f64,content:f64,top:f64,bottom:f64,chrome_top:f64,chrome_bottom:f64,margin:f64,minimum:f64) -> scroll::Track = scroll::Track::default(), scroll::indicator_track(style,height,content,top,bottom,chrome_top,chrome_bottom,margin,minimum);

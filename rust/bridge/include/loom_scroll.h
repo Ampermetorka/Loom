@@ -143,7 +143,6 @@ typedef struct { double width, expanded, inset, radius, top, bottom; bool styled
 typedef struct { double top, length, start, track; bool needed; } LoomIndicatorTrack;
 typedef struct { LoomScrollBar bar; LoomIndicatorStyle style; double width, normal, hover, offset; } LoomIndicatorKnob;
 double loom_indicator_width(LoomIndicatorStyle style, bool hover);
-double loom_indicator_inset(LoomIndicatorStyle style);
 double loom_indicator_radius(LoomIndicatorStyle style, double width, bool hover);
 LoomControlRect loom_indicator_insets(LoomIndicatorStyle style, double top, double bottom, double chromeTop, double chromeBottom);
 LoomIndicatorTrack loom_indicator_track(LoomIndicatorStyle style, double height, double content, double top, double bottom, double chromeTop, double chromeBottom, double margin, double minimum);
