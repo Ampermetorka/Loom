@@ -313,6 +313,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&[mass, stiffness, damping, spring_duration, curve.duration, curve.delay])?;
             }
         }
+        [Input::Text("tabInteraction")] => {
+            let (stretch, glow, picked) = page.snapshot().ok()?.layout.tab_interaction()?;
+            w.byte(glow.map_or(0, |pressed| 1 + u8::from(pressed)) | u8::from(picked) << 2)?;
+            if let Some(target) = stretch { w.floats(&target)?; }
+        }
         [Input::Text("tabStretch")] => w.floats(&page.snapshot().ok()?.layout.tab_stretch()?)?,
         [Input::Text("tabLens"), time] => {
             if let Some((pose, moves)) = page.snapshot().ok()?.layout.tab_lens(number(time)?) {
