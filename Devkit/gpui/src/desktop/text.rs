@@ -2854,11 +2854,6 @@ pub fn loom_text_shape(text: char_p::Ref<'_>, family: char_p::Ref<'_>, size: f32
     shape_paragraph(text.to_str(), family.to_str(), size, weight, flags, kern)
 }
 
-#[ffi_export]
-pub fn loom_text_private_shape(text: char_p::Ref<'_>, family: char_p::Ref<'_>, size: f32, weight: f32, flags: u32, kern: f32) -> u32 {
-    shape_layout(text.to_str(), family.to_str(), size, weight, flags, kern, true)
-}
-
 fn shape_paragraph(text: &str, family: &str, size: f32, weight: f32, flags: u32, kern: f32) -> u32 {
     shape_layout(text, family, size, weight, flags, kern, false)
 }
@@ -3936,7 +3931,7 @@ pub mod tests {
             loom_text_line(0, 6, false, 0, 0);
             if private { loom_text_private_end() } else { loom_text_end() }
         };
-        let shaped = loom_text_private_shape(c"abcdef".into(), c".SystemUIFont".into(), 14., 400., 0, 0.);
+        let shaped = shape_layout("abcdef", ".SystemUIFont", 14., 400., 0, 0., true);
         assert!(shaped > 0);
         let first = make(true);
         let held = block(first).unwrap();

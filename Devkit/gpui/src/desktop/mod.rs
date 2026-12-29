@@ -40,7 +40,15 @@ mod frame;
 #[cfg(any(target_os = "windows", test))]
 mod file_name;
 #[cfg(target_os = "linux")]
+mod device_model;
+#[cfg(target_os = "linux")]
+mod file_types;
+#[cfg(target_os = "linux")]
 mod files;
+#[cfg(target_os = "linux")]
+mod icon_theme;
+#[cfg(all(test, target_os = "linux"))]
+mod test_folder;
 #[cfg(target_os = "linux")]
 mod fprint;
 mod glass;

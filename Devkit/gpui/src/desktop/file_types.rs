@@ -1,0 +1,260 @@
+use std::{collections::HashMap, fs, path::Path};
+
+#[derive(Clone, Debug)]
+struct Rule {
+    weight: i64,
+    length: usize,
+    kind: String,
+    database: usize,
+}
+
+fn best<'a>(first: Option<&'a Rule>, second: Option<&'a Rule>) -> Option<&'a Rule> {
+    match (first, second) {
+        (Some(first), Some(second)) => {
+            let higher = (first.weight, first.length, second.database) < (second.weight, second.length, first.database);
+            Some(if higher { second } else { first })
+        }
+        _ => first.or(second),
+    }
+}
+
+fn keep(rules: &mut HashMap<String, Rule>, key: String, rule: Rule) {
+    if let Some(winner) = best(rules.get(&key), Some(&rule)).cloned() {
+        rules.insert(key, winner);
+    }
+}
+
+#[derive(Default)]
+struct Index {
+    names: HashMap<String, Rule>,
+    suffixes: HashMap<String, Rule>,
+    patterns: Vec<(Vec<char>, Rule)>,
+}
+
+impl Index {
+    fn add(&mut self, glob: &str, rule: Rule) {
+        let wild = |text: &str| text.contains(['*', '?', '[']);
+        if !wild(glob) {
+            keep(&mut self.names, glob.into(), rule);
+        } else if let Some(suffix) = glob.strip_prefix('*').filter(|suffix| suffix.starts_with('.') && !wild(suffix)) {
+            keep(&mut self.suffixes, suffix.into(), rule);
+        } else {
+            self.patterns.push((glob.chars().collect(), rule));
+        }
+    }
+
+    fn best_glob(&self, name: &str) -> Option<&Rule> {
+        let letters: Vec<char> = name.chars().collect();
+        let suffixes = name.match_indices('.').map(|(dot, _)| self.suffixes.get(&name[dot..]));
+        let patterns = self.patterns.iter().map(|(glob, rule)| matches(glob, &letters).then_some(rule));
+        suffixes.chain(patterns).fold(None, best)
+    }
+}
+
+fn matches(pattern: &[char], name: &[char]) -> bool {
+    let (mut glob, mut letter, mut star) = (0, 0, None);
+    while letter < name.len() {
+        if pattern.get(glob) == Some(&'*') {
+            star = Some((glob + 1, letter));
+            glob += 1;
+        } else if let Some(next) = step(pattern, glob, name[letter]) {
+            glob = next;
+            letter += 1;
+        } else if let Some((after, from)) = star {
+            star = Some((after, from + 1));
+            glob = after;
+            letter = from + 1;
+        } else {
+            return false;
+        }
+    }
+    pattern[glob..].iter().all(|&rest| rest == '*')
+}
+
+fn step(pattern: &[char], at: usize, letter: char) -> Option<usize> {
+    match *pattern.get(at)? {
+        '?' => Some(at + 1),
+        '\\' => (pattern.get(at + 1) == Some(&letter)).then_some(at + 2),
+        '[' => match set(pattern, at + 1, letter) {
+            Some((found, end)) => found.then_some(end),
+            None => (letter == '[').then_some(at + 1),
+        },
+        other => (other == letter).then_some(at + 1),
+    }
+}
+
+fn set(pattern: &[char], mut at: usize, letter: char) -> Option<(bool, usize)> {
+    let negated = matches!(pattern.get(at), Some('!' | '^'));
+    at += usize::from(negated);
+    let start = at;
+    let mut found = false;
+    loop {
+        let mut low = *pattern.get(at)?;
+        if low == ']' && at > start {
+            return Some((found != negated, at + 1));
+        }
+        if low == '\\' {
+            at += 1;
+            low = *pattern.get(at)?;
+        }
+        match (pattern.get(at + 1), pattern.get(at + 2)) {
+            (Some('-'), Some(&high)) if high != ']' => {
+                found |= (low..=high).contains(&letter);
+                at += 3;
+            }
+            _ => {
+                found |= low == letter;
+                at += 1;
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct FileTypes {
+    sensitive: Index,
+    insensitive: Index,
+}
+
+impl FileTypes {
+    pub(super) fn new<'a>(databases: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut types = Self::default();
+        let mut overridden = Vec::<String>::new();
+        for (order, database) in databases.into_iter().enumerate() {
+            let Ok(text) = fs::read_to_string(Path::new(database).join("mime/globs2")) else { continue };
+            let mut overrides = Vec::new();
+            let mut previous_sensitive: Option<Vec<&str>> = None;
+            for line in text.split('\n').filter(|line| !line.is_empty() && !line.starts_with('#')) {
+                let fields: Vec<&str> = line.split(':').collect();
+                let case_sensitive = fields.get(3).is_some_and(|flags| flags.split(',').any(|flag| flag == "cs"));
+                let twin = fields.len() == 3 && previous_sensitive.as_deref() == Some(&fields[..]);
+                previous_sensitive = case_sensitive.then(|| fields[..3].to_vec());
+                if fields.len() < 3 || twin {
+                    continue;
+                }
+                if fields[2] == "__NOGLOBS__" {
+                    overrides.push(fields[1].to_string());
+                } else if !overridden.iter().any(|kind| kind == fields[1]) {
+                    types.add(&fields, order, case_sensitive);
+                }
+            }
+            overridden.append(&mut overrides);
+        }
+        types
+    }
+
+    pub(super) fn kind(&self, name: &str) -> Option<&str> {
+        let folded = name.to_lowercase();
+        best(self.sensitive.names.get(name), self.insensitive.names.get(&folded))
+            .or_else(|| best(self.sensitive.best_glob(name), self.insensitive.best_glob(&folded)))
+            .map(|rule| rule.kind.as_str())
+    }
+
+    fn add(&mut self, fields: &[&str], database: usize, case_sensitive: bool) {
+        let (Ok(weight), glob) = (fields[0].parse(), fields[2]) else { return };
+        if glob.is_empty() {
+            return;
+        }
+        let rule = Rule { weight, length: glob.chars().count(), kind: fields[1].into(), database };
+        if case_sensitive {
+            self.sensitive.add(glob, rule);
+        } else {
+            self.insensitive.add(&glob.to_lowercase(), rule);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desktop::test_folder::TestFolder;
+
+    #[test]
+    fn file_types_prefer_weight_then_the_longer_pattern() {
+        let root = TestFolder::new();
+        root.write(
+            "user/mime/globs2",
+            "# comment\n50:application/gzip:*.gz\n50:application/x-compressed-tar:*.tar.gz\n50:text/x-csrc:*.c\n50:text/x-c++src:*.C:cs\n\
+             50:text/x-makefile:makefile\n10:text/x-readme:README*\n50:application/pdf:*.pdf\n60:image/x-special:*.[ab]x\nbroken\n50:text/none:",
+        );
+        root.write("system/mime/globs2", "50:application/other:*.pdf\n50:text/plain:*.txt\n");
+        let folders = ["user", "missing", "system"].map(|name| root.path(name));
+        let types = FileTypes::new(folders.iter().map(String::as_str));
+        for (name, kind) in [
+            ("a.tar.gz", "application/x-compressed-tar"),
+            ("b.GZ", "application/gzip"),
+            ("x.c", "text/x-csrc"),
+            ("x.C", "text/x-c++src"),
+            ("Makefile", "text/x-makefile"),
+            ("README.txt", "text/plain"),
+            ("README", "text/x-readme"),
+            ("Отчёт.PDF", "application/pdf"),
+            ("q.bx", "image/x-special"),
+        ] {
+            assert_eq!(types.kind(name), Some(kind), "{name}");
+        }
+        for name in ["file", "file.unknown", "pdf", ""] {
+            assert_eq!(types.kind(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn file_types_ignore_lower_priority_globs_only_for_the_overridden_type() {
+        let root = TestFolder::new();
+        root.write("user/mime/globs2", "50:text/x-diff:*.local");
+        root.write("site/mime/globs2", "0:text/x-diff:__NOGLOBS__\n50:text/x-diff:*.diff\n0:text/x-old:__NOGLOBS__");
+        root.write(
+            "system/mime/globs2",
+            "50:text/x-diff:*.patch\n50:text/x-diff:PATCH:cs\n50:text/x-diff:patch-*\n50:text/x-old:*.old\n40:text/plain:*.old",
+        );
+        let folders = ["user", "site", "system"].map(|name| root.path(name));
+        let types = FileTypes::new(folders.iter().map(String::as_str));
+        assert_eq!(types.kind("change.local"), Some("text/x-diff"));
+        assert_eq!(types.kind("change.diff"), Some("text/x-diff"));
+        assert_eq!(types.kind("change.patch"), None);
+        assert_eq!(types.kind("PATCH"), None);
+        assert_eq!(types.kind("patch-1"), None);
+        assert_eq!(types.kind("notes.old"), Some("text/plain"));
+    }
+
+    #[test]
+    fn file_types_rank_case_sensitive_and_insensitive_matches_together() {
+        let root = TestFolder::new();
+        root.write(
+            "data/mime/globs2",
+            "55:text/plain:*.txt\n50:text/x-cmake:cmakelists.txt\n50:application/gzip:*.gz\n50:application/x-compressed-tar:*.tar.gz\n\
+             50:text/x-csrc:*.c\n50:text/x-c++src:*.C:cs\n60:text/x-readme:README-*\n80:application/x-trace:*.TRACE\n\
+             90:application/x-special:*.TRACE:cs\n50:application/x-core:core:cs\n50:application/x-core:core\n",
+        );
+        root.write("system/mime/globs2", "50:text/x-system-cmake:cmakelists.txt:cs\n");
+        let folders = ["data", "system"].map(|name| root.path(name));
+        let types = FileTypes::new(folders.iter().map(String::as_str));
+        for (name, kind) in [
+            ("CMakeLists.txt", "text/x-cmake"),
+            ("cmakelists.txt", "text/x-cmake"),
+            ("backup.TAR.gz", "application/x-compressed-tar"),
+            ("main.C", "text/x-c++src"),
+            ("main.c", "text/x-csrc"),
+            ("readme-guide.txt", "text/x-readme"),
+            ("boot.TRACE", "application/x-special"),
+            ("boot.Trace", "application/x-trace"),
+            ("core", "application/x-core"),
+        ] {
+            assert_eq!(types.kind(name), Some(kind), "{name}");
+        }
+        assert_eq!(types.kind("CORE"), None);
+    }
+
+    #[test]
+    fn a_pattern_matches_as_fnmatch_without_flags() {
+        let found = |pattern: &str, name: &str| {
+            matches(&pattern.chars().collect::<Vec<_>>(), &name.chars().collect::<Vec<_>>())
+        };
+        for (pattern, name) in [("*.anim[1-9j]", "a.anim7"), ("*.anim[1-9j]", "a.animj"), ("*.t??", "x/y.tgz"), ("[!a]b", "cb"), ("[]x]", "]"), ("a[", "a["), ("\\*a", "*a"), ("*a*b", "xaxab")] {
+            assert!(found(pattern, name), "{pattern} {name}");
+        }
+        for (pattern, name) in [("*.anim[1-9j]", "a.anim0"), ("?", ""), ("[^a]b", "ab"), ("a*b", "acbc"), ("\\*a", "xa")] {
+            assert!(!found(pattern, name), "{pattern} {name}");
+        }
+    }
+}

@@ -71,7 +71,6 @@ static inline void loom_paragraphs_project_lines(const char *_Nonnull source, Lo
     loom_paragraphs_project(source, (LoomParagraphLines){data, length});
 }
 uint32_t loom_text_shape(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float kern);
-uint32_t loom_text_private_shape(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float kern);
 LoomTextCluster loom_text_cluster(uint32_t index);
 uint32_t loom_text_breaks(const char *_Nonnull text);
 uint32_t loom_text_break(uint32_t index);
@@ -1156,7 +1155,9 @@ bool loom_file_picture_read(LoomFileBuffer buffer);
 static inline bool loom_file_picture_copy(uint8_t *_Nonnull data, size_t length) {
     return length > 0 && loom_file_picture_read((LoomFileBuffer){data, length});
 }
-void loom_file_icon_theme(void (*_Nonnull found)(const char *_Nonnull name));
+size_t loom_file_type(const char *_Nonnull file_name, const char *_Nonnull data_folders);
+size_t loom_file_icons(const char *_Nonnull icon_name, const char *_Nonnull data_folders, const char *_Nonnull home);
+size_t loom_device_model(void);
 bool loom_thumbnails_connect(void (*_Nonnull finished)(uint32_t id));
 bool loom_thumbnails_queue(uint32_t id, const char *_Nonnull uri, const char *_Nonnull type, const char *_Nonnull flavor);
 void loom_thumbnails_cancel(uint32_t id);

@@ -1,3 +1,7 @@
+use super::{
+    file_types::FileTypes,
+    icon_theme::{IconTheme, icon_folders},
+};
 use png::{BitDepth, ColorType, Decoder, Limits, Transformations};
 use resvg::{
     tiny_skia::{Pixmap, Transform},
@@ -9,6 +13,7 @@ use std::{
     fs::File,
     io::{BufReader, Read, Seek},
     path::Path,
+    sync::OnceLock,
     time::Duration,
 };
 use zbus::{
@@ -144,16 +149,36 @@ pub fn loom_file_picture_read(mut buffer: c_slice::Mut<'_, u8>) -> bool {
     fits
 }
 
-#[ffi_export]
-pub fn loom_file_icon_theme(found: extern "C" fn(char_p::Raw)) {
-    let Ok(connection) = Builder::session().and_then(|builder| builder.method_timeout(Duration::from_secs(1)).build()) else { return };
-    let theme = THEMES.iter().find_map(|setting| {
+pub(super) fn opened(bytes: Vec<u8>) -> usize {
+    let length = bytes.len();
+    OPENED.set(bytes);
+    length
+}
+
+fn icon_theme() -> Option<String> {
+    let connection = Builder::session().and_then(|builder| builder.method_timeout(Duration::from_secs(1)).build()).ok()?;
+    THEMES.iter().find_map(|setting| {
         let reply = connection.call_method(Some(PORTAL), "/org/freedesktop/portal/desktop", Some(SETTINGS), "Read", setting).ok()?;
         reply.body().deserialize::<OwnedValue>().ok().and_then(|value| name(&value))
+    })
+}
+
+#[ffi_export]
+pub fn loom_file_type(file_name: char_p::Ref<'_>, data_folders: char_p::Ref<'_>) -> usize {
+    static TYPES: OnceLock<FileTypes> = OnceLock::new();
+    let types = TYPES.get_or_init(|| FileTypes::new(data_folders.to_str().split('\n')));
+    opened(types.kind(file_name.to_str()).unwrap_or_default().as_bytes().to_vec())
+}
+
+#[ffi_export]
+pub fn loom_file_icons(icon_name: char_p::Ref<'_>, data_folders: char_p::Ref<'_>, home: char_p::Ref<'_>) -> usize {
+    static THEME: OnceLock<IconTheme> = OnceLock::new();
+    let theme = THEME.get_or_init(|| {
+        let folders = icon_folders(data_folders.to_str().split('\n'), home.to_str());
+        IconTheme::new(icon_theme().as_deref(), &folders)
     });
-    if let Some(theme) = theme.and_then(|theme| char_p::Box::try_from(theme).ok()) {
-        found(theme.as_ref().into());
-    }
+    let icons = theme.icons(icon_name.to_str());
+    opened(icons.iter().flat_map(|icon| format!("{}\0{}\0{}\0", icon.path, icon.low, icon.high).into_bytes()).collect())
 }
 
 #[cfg(test)]

@@ -5,13 +5,7 @@ import PlatformLinux
 import PlatformServices
 
 final class HostFiles {
-    static let shared = HostFiles()
-    private static let lock = NSLock()
-    private static var themeName: String?
-
-    private lazy var types = HostFileTypes(databases: Self.dataFolders())
-    private lazy var theme = HostIconTheme(name: Self.currentTheme(), folders: Self.iconFolders())
-    private let lock = NSLock()
+    private static let folders = dataFolders().joined(separator: "\n")
 
     static func dataFolders(_ environment: [String: String] = ProcessInfo.processInfo.environment, home: String = NSHomeDirectory()) -> [String] {
         let user = environment["XDG_DATA_HOME"] ?? ""
@@ -19,16 +13,22 @@ final class HostFiles {
         return [user.hasPrefix("/") ? user : home + "/.local/share"] + (shared.isEmpty ? ["/usr/local/share", "/usr/share"] : shared)
     }
 
-    static func iconFolders(_ environment: [String: String] = ProcessInfo.processInfo.environment, home: String = NSHomeDirectory()) -> [String] {
-        [home + "/.icons"] + dataFolders(environment, home: home).map { $0 + "/icons" } + ["/usr/share/pixmaps"]
+    static func answer(_ length: Int) -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: length)
+        return loom_file_picture_copy(&bytes, length) ? bytes : []
     }
 
-    func mimeType(forFileName name: String) -> String? {
-        lock.withLock { types }.type(forFileName: name)
+    static func mimeType(forFileName name: String) -> String? {
+        let type = answer(loom_file_type(name, folders))
+        return type.isEmpty ? nil : String(decoding: type, as: UTF8.self)
     }
 
-    func icons(named name: String) -> [LinuxThemeIcon] {
-        lock.withLock { theme }.icons(named: name)
+    static func icons(named name: String) -> [LinuxThemeIcon] {
+        let fields = answer(loom_file_icons(name, folders, NSHomeDirectory())).split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+        return stride(from: 0, to: fields.count - 2, by: 3).compactMap { index in
+            guard let low = Int(fields[index + 1]), let high = Int(fields[index + 2]) else { return nil }
+            return LinuxThemeIcon(identifier: fields[index], pixels: low...high)
+        }
     }
 
     static func picture(at path: String, pixels: Int) -> LinuxThumbnailPicture? {
@@ -41,14 +41,6 @@ final class HostFiles {
         return PlatformImage(width: Int(picture.width), height: Int(picture.height), pixels: PlatformPixels(premultipliedRGBA: Data(bytes[..<count]))).map {
             LinuxThumbnailPicture(image: $0, uri: text(uri), modificationTime: text(uri.upperBound..<bytes.count))
         }
-    }
-
-    private static func currentTheme() -> String? {
-        loom_file_icon_theme { name in
-            let name = String(cString: name)
-            HostFiles.lock.withLock { HostFiles.themeName = name }
-        }
-        return lock.withLock { themeName }
     }
 }
 
@@ -95,8 +87,8 @@ final class HostThumbnails {
 }
 
 extension HostPortalBus: LinuxFileIconBus, LinuxThumbnailBus {
-    public func mimeType(forFileName name: String) -> String? { HostFiles.shared.mimeType(forFileName: name) }
-    public func icons(named name: String) -> [LinuxThemeIcon] { HostFiles.shared.icons(named: name) }
+    public func mimeType(forFileName name: String) -> String? { HostFiles.mimeType(forFileName: name) }
+    public func icons(named name: String) -> [LinuxThemeIcon] { HostFiles.icons(named: name) }
     public func loadIcon(_ icon: LinuxThemeIcon, pixels: Int) -> PlatformImage? { HostFiles.picture(at: icon.identifier, pixels: icon.identifier.hasSuffix(".svg") ? pixels : 1024)?.image }
     public func decodeThumbnail(at path: String, maximumPixels: Int) -> LinuxThumbnailPicture? { HostFiles.picture(at: path, pixels: maximumPixels) }
     public func createThumbnail(_ request: LinuxThumbnailRequest, finished: @escaping () -> Void) -> PlatformObservation { HostThumbnails.create(request, finished: finished) }
