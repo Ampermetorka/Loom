@@ -157,8 +157,6 @@ fn blend_pixel(mode: u32, linear: bool, below: [u8; 4], drawn: [u8; 4]) -> [u8; 
     }
     let read = |pixel: [u8; 4]| pixel.map(|channel| f32::from(channel) / 255.);
     let pixel = mix(mode, linear, read(below), read(drawn), 1.).map(level);
-    // Compositing the old intermediate image onto a clear layer dropped
-    // zero-alpha pixels entirely. Preserve this canonical visible result.
     if pixel[3] == 0 { [0; 4] } else { pixel }
 }
 
@@ -196,7 +194,6 @@ impl Painter<'_> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,8 +202,6 @@ mod tests {
 
     #[test]
     fn combining_blended_pixels_matches_the_old_intermediate_image() {
-        // Same float shader formulas, old BGRA round-trip vs. the new direct
-        // canvas operation. Vary modes, linear light, alpha, origin and clip.
         const W: usize = 65;
         const H: usize = 31;
         let frame = Frame { x: -7., y: 11., width: W as f64, height: H as f64 };
@@ -221,7 +216,6 @@ mod tests {
         };
         let mut under = produce();
         let mut above = produce();
-        // Ensure premultiplied bytes including opaque/clear and all channels.
         for (i, pixel) in under.chunks_exact_mut(4).chain(above.chunks_exact_mut(4)).enumerate() {
             pixel[0] = ((i * 13) % (usize::from(pixel[3]) + 1)) as u8;
             pixel[1] = ((i * 29) % (usize::from(pixel[3]) + 1)) as u8;

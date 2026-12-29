@@ -12,14 +12,18 @@ public struct LoomHSV: Equatable {
         self.brightness = brightness
     }
 
-    public init(packed: UInt32) { self = loom_picker_unpack(packed).hsv }
+    public init(packed: UInt32) {
+        self = loom_picker_unpack(packed).hsv
+    }
 
     public var rgb: (red: CGFloat, green: CGFloat, blue: CGFloat) {
         let color = LoomHSBColor(hue: Double(hue), saturation: Double(saturation), brightness: Double(brightness)).rgb
         return (CGFloat(color.red), CGFloat(color.green), CGFloat(color.blue))
     }
 
-    public var packed: UInt32 { loom_picker_pack(.init(self)) }
+    public var packed: UInt32 {
+        loom_picker_pack(.init(self))
+    }
 
     public var hex: String { Self.hex(packed) }
 

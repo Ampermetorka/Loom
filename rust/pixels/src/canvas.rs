@@ -138,9 +138,6 @@ impl Canvas {
         });
     }
 
-    /// Combines corresponding premultiplied BGRA pixels within the intersection
-    /// of both canvases and the requested area. Independent rows can be mixed
-    /// in parallel without making a copy of either entire canvas.
     pub fn combine_pixels(&mut self, area: &Area, other: &Self, mix: impl Fn([u8; 4], [u8; 4]) -> [u8; 4] + Sync) {
         self.change_with(&other.part(area), 8, |(), row, first, line| {
             let other = other.line(row, &(first..first + line.len() as i64));

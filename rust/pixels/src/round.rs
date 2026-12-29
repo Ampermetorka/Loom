@@ -97,13 +97,7 @@ impl Round {
             start..(high as i64).clamp(start, columns.end)
         };
         if self.continuous && self.radius() > 0.0 && self.corners.contains(&true) {
-            // The scaled distance is shorter than the true one by up to sqrt(2).
             let outer = within([2.0 * soft + slack[0], 2.0 * soft + slack[1]]);
-            // At least two radii from an edge, both the circular and bent terms
-            // of continuous_distance on that axis are exactly zero. Deep inside
-            // both axes the coverage is one. On an upright row with four equal
-            // corners, the remaining y term (including the straight AA edge)
-            // is also identical for the whole deep horizontal span.
             let deep = most(2.0 * self.radius(), soft);
             let down = if inverse.is_upright() && self.corners == [true; 4] { 2.0 * soft } else { -deep };
             let inner = if self.unit > 0.0 {
@@ -222,9 +216,6 @@ pub(crate) fn shaped(area: &Area, inverse: &Place, shapes: &[&Round], value: imp
         });
         let mut same_row = false;
         for row in area.rows.clone() {
-            // In the middle of a continuous rectangle the vertical curve term
-            // is exactly zero. For upright, equal-corner shapes each such row
-            // therefore has the same coverage, including its side AA edges.
             let same = repeats && shapes.iter().all(|shape| {
                 let down = (inverse.center(0, row)[1] - shape.middle[1]).abs() - shape.size[1] / 2.0;
                 down <= -most(2.0 * shape.radius(), 0.5 / shape.unit)
