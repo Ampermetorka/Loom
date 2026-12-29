@@ -37,10 +37,68 @@ final class CodeEditorChangeTests: XCTestCase {
     let שלום = [total, 1_000, .left]
 
     """
+    private static let json = "{\n  \"key\": \"a\\\"b\", \"n\": -1.5e+3,\n  \"漢\": [true, null, \"👩‍👩‍👧\"]\n}\n"
     private static let loomParts = ["a", "total", "name", " ", "\t", "\"", "\"\"\"", "/*", "*/", "//", "\\", "\\(", "(", ")", "{", "}", ".", "$", "5%", "#", "\n", "\r\n", "\r", "state ", "state\n", "state a", "ui.", ";",
                                     "漢", "👩‍👩‍👧", "\u{301}", "e\u{301}", "שלום", "السلام", "1.5", "\u{2028}", "\n\nstate total\n\n", "Text(\"x\")\nstate b = 2\n// c\n"]
+    private static let jsonParts = ["a", "\"", "\\", ":", ",", "1", "-", "true", "null", "\n", "\\\n", "\r\n", " ", "漢", "👩‍👩‍👧", "\u{301}", "שלום", "{\"a\": 1,\n\"b\": [2]}\n"]
 
     private var hasFailed: Bool { testRun?.totalFailureCount ?? 0 > 0 }
+
+    private func change(_ code: inout CodeBuffer, _ parts: [String], _ dice: inout Dice) {
+        let at = Int.random(in: 0...code.length, using: &dice), length = Bool.random(using: &dice) ? 0 : Int.random(in: 0...min(Int.random(in: 0..<20, using: &dice) == 0 ? 700 : 12, code.length - at), using: &dice)
+        switch Int.random(in: 0..<16, using: &dice) {
+        case 0: code.undo()
+        case 1: code.redo()
+        case 2, 3:
+            code.select(NSRange(location: at, length: 0))
+            code.newline()
+        case 4, 5:
+            code.select(NSRange(location: at, length: length))
+            code.delete(Bool.random(using: &dice) ? .left : .right)
+        case 6:
+            code.select(NSRange(location: at, length: length))
+            code.toggleComment()
+        case 7, 8, 9:
+            code.select(NSRange(location: at, length: 0))
+            for _ in 0..<3 { code.type(parts.randomElement(using: &dice)!) }
+        default: code.insert(parts.randomElement(using: &dice)!, replacing: NSRange(location: at, length: length))
+        }
+    }
+
+    private func checkChanges(_ source: String, _ syntax: CodeTyping.Syntax, _ parts: [String], seed: UInt64, count: Int) {
+        var dice = Dice(state: seed), code = CodeBuffer(String(repeating: source, count: 6), syntax: syntax)
+        var tokens = CodeTokenPages(code.text, syntax: syntax, libraries: ["ui"]), layout = CodeLayout(code, width: 300, advance: 7.5)
+        for step in 0..<count {
+            let before = code.text
+            change(&code, parts, &dice)
+            if code.length > 9000 { code.insert("", replacing: NSRange(location: 2000, length: 6000)) }
+            if code.length < 1500 { code.insert(String(repeating: source, count: 2000 / source.utf16.count), replacing: NSRange(location: code.length / 2, length: 0)) }
+            if let change = code.takeChange() {
+                tokens.replace(NSRange(location: change.location, length: change.removed), with: change.inserted, in: code.text)
+                layout.replace(change, in: code)
+            } else {
+                XCTAssertTrue(before.utf16.elementsEqual(code.text.utf16))
+            }
+            var lines = LineOffsetIndex()
+            lines.rebuild(code.text)
+            XCTAssertEqual(code.lines.starts, lines.starts)
+            XCTAssertEqual(code.length, lines.totalLength)
+            let whole = CodeLayout(code, width: 300, advance: 7.5)
+            XCTAssertEqual(layout.rows, whole.rows)
+            XCTAssertEqual(layout.string(0..<code.length).utf16.count, code.length)
+            for line in [1, lines.lineCount / 2 + 1, lines.lineCount] { XCTAssertEqual(layout.caret(at: lines.offset(forLine: line), line: line), whole.caret(at: lines.offset(forLine: line), line: line)) }
+            XCTAssertEqual(tokens.tokens(), LoomCodeToken.classify(code.text, syntax: syntax, libraries: ["ui"]))
+            if hasFailed { return XCTFail("seed \(seed), step \(step)") }
+        }
+    }
+
+    func testChangesColourAndPlaceLoomLikeAWholePass() {
+        for seed in 1...6 { checkChanges(Self.loom, .loom, Self.loomParts, seed: UInt64(seed), count: 250) }
+    }
+
+    func testChangesColourAndPlaceJSONLikeAWholePass() {
+        for seed in 1...3 { checkChanges(Self.json, .json, Self.jsonParts, seed: UInt64(seed), count: 400) }
+    }
 
     func testJSONHighlightAndBridgedSearchUseTheSameUTF16Offsets() throws {
         let source = String(repeating: "{\"key\": true}\n", count: 40) + "{\"label\":\"漢\"}\n"
@@ -57,6 +115,16 @@ final class CodeEditorChangeTests: XCTestCase {
         XCTAssertTrue(NSLocationInRange(at + 2, repaint.range))
         XCTAssertEqual(tokens.kind(at: at + 2), .string)
         XCTAssertEqual(tokens.tokens(), LoomCodeToken.classify(code.text, syntax: .json, libraries: []))
+    }
+
+    func testAWholePassFollowsTheTokensOfTheLanguage() {
+        var dice = Dice(state: 7), code = CodeBuffer(String(repeating: Self.loom, count: 4))
+        for _ in 0..<300 {
+            change(&code, Self.loomParts, &dice)
+            let expected = LoomSyntax.tokens(code.text).filter { $0.kind != .identifier }.map(\.range)
+            let names = Set(LoomSyntax.tokens(code.text).filter { $0.kind == .identifier }.map(\.range))
+            XCTAssertEqual(LoomCodeToken.classify(code.text, syntax: .loom, libraries: []).map(\.range).filter { !names.contains($0) }, expected)
+        }
     }
 
     func testOnlyTheChangedLinesAreColouredAgain() {
