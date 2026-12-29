@@ -1136,6 +1136,26 @@ mod tests {
     }
 
     #[test]
+    fn hosted_wheel_rolls_in_pixels_at_the_current_page_density() {
+        use Input::{Bool, Double, Int, List, Null};
+
+        let document = test_document("ScrollView { Rect().frame(width: 200, height: 1000) }.frame(width: 200, height: 200)");
+        let id = crate::page::host::tests::hosted_surface(&document, 0, 0);
+        let send = |now, events: &[Input<'_>]| {
+            let surface = [Int(200), Int(200), Double(now), Int(1), Double(1.5), Int(0), Null, Int(0)];
+            hosted_input(id, &surface, 100., 50., events).unwrap();
+            crate::with_page_snapshot(id, |s| s.layout.layout.offset(s.layout.root()).y).unwrap() * 1.5
+        };
+        let wheel = [Int(3), Int(100), Int(50), Int(0), Int(-3), Int(0), Int(0), Bool(false), Int(0), Bool(false)];
+        send(0., &[List(&[Int(9), Bool(true), Bool(false)]), List(&wheel)]);
+        for (step, pixels) in [(1., 15.), (2., 23.), (47., 180.)] {
+            let offset = send(step / 144., &[List(&[Int(10)])]);
+            assert!((offset - pixels).abs() < 1e-6, "{step} {offset}");
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn hosted_wheel_takes_the_lift_of_an_invisible_pull_only_while_the_host_bounces() {
         use Input::{Bool, Double, Int, List, Null};
 

@@ -356,8 +356,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return abs(dx) > abs(dy) || scrollRouter.isLocked(at: clock.now)
     }
 
-    func stopRustWheel() {
-        if rustWheelMoves, let page = rustPagePlace { _ = inputRustPage(page.handle, page.size, scale: page.scale, at: .zero, events: [[.int(9), .bool(false)]]) }
+    @discardableResult
+    func rollRustWheel(stopping: Bool = false) -> Bool {
+        guard rustWheelMoves, stopping || rustRollPoint != nil, let page = rustPagePlace else { return false }
+        let event: [Value] = stopping ? [.int(9), .bool(false)] : [.int(10)]
+        let rolls = inputRustPage(page.handle, page.size, scale: page.scale, at: .zero, events: [event]).consumed
+        if stopping { rustRollPoint = nil } else { rustWheelMoves = rolls }
+        return rolls
     }
 
     @discardableResult
@@ -400,7 +405,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func hostedMove(_ p: CGPoint, held: Bool, modifiers: UInt32) -> Bool { false }
     private func followCursor(_ p: CGPoint) {}
     func lookAfterRustScroll(_ p: CGPoint) {}
-    func stopRustWheel() {}
+    @discardableResult func rollRustWheel(stopping: Bool = false) -> Bool { false }
     @discardableResult func endRustWheel(_ phase: Int, velocity: CGPoint = .zero) -> Bool { false }
     func stretchRustPage(_ p: CGPoint, by delta: Double, vertical: Bool) -> Bool { false }
     #endif

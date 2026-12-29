@@ -966,6 +966,7 @@ impl ControlPage {
     }
 
     pub(crate) fn sync_drawn(&mut self, session: &Session<'_>, page: &mut PageLayout, scene: Option<&crate::display::Scene>) -> Result<()> {
+        self.scale = page.layout.scale;
         let physics = scene.filter(|s| s.physics_worlds().is_some());
         self.restore_projected();
         page.follow_page();
