@@ -1,5 +1,3 @@
-//! The two music decks of a session: which one plays, the crossfade and where each ends.
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Deck {
     pub active: bool,
@@ -13,7 +11,6 @@ pub struct Deck {
 pub struct Decks {
     pub decks: [Deck; 2],
     pub current: u32,
-    /// The current deck holds music that was asked for and not stopped or ended.
     pub named: bool,
     pub looping: bool,
     pub fading: bool,
@@ -28,7 +25,6 @@ impl Decks {
         usize::from(self.current != 0)
     }
 
-    /// The music that already plays is asked for again, at another volume perhaps.
     pub fn again(&mut self, volume: f32) {
         let current = self.now_playing();
         if self.fading {
@@ -38,7 +34,6 @@ impl Decks {
         }
     }
 
-    /// Other music starts on the idle deck. Returns that deck.
     pub fn play(
         &mut self,
         now: f64,
@@ -82,8 +77,6 @@ impl Decks {
         next
     }
 
-    /// Turns looping on or off. Returns the offset from which the current deck is loaded
-    /// again, or `None` when nothing changes.
     pub fn set_looping(&mut self, looping: bool, now: f64, duration: f64) -> Option<f64> {
         let current = self.now_playing();
         if looping == self.looping
@@ -110,7 +103,6 @@ impl Decks {
         if !self.decks.iter().any(|deck| deck.active) {
             return;
         }
-        // A fade out that ends sooner than the asked one is left to finish.
         if fade > 0.0
             && !self.named
             && self.fading
@@ -177,7 +169,6 @@ impl Decks {
         self.named && deck.active && (deck.looping || paused || deck.ends > now)
     }
 
-    /// A deck waited `by` seconds for the output to start.
     pub fn delay(&mut self, index: usize, by: f64) {
         if let Some(deck) = self.decks.get_mut(index) {
             deck.began += by;
@@ -185,7 +176,6 @@ impl Decks {
         }
     }
 
-    /// The session goes on after a pause of `by` seconds.
     pub fn resume(&mut self, by: f64) {
         for index in 0..2 {
             if self.decks[index].active {
@@ -197,7 +187,6 @@ impl Decks {
         }
     }
 
-    /// The output was made anew and the current deck starts from the beginning.
     pub fn restart(&mut self, now: f64, duration: f64) {
         let looping = self.looping;
         let deck = &mut self.decks[usize::from(self.current != 0)];

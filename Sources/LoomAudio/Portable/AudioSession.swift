@@ -344,6 +344,8 @@ public final class LoomAudioSession {
         for index in decks.indices {
             let d = decks[index]
             let state = index == 0 ? music.first : music.second
+            d.began = state.began
+            d.clipEnds = state.ends
             if d.active && !state.active {
                 d.halt()
                 d.active = false

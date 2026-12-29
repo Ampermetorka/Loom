@@ -84,8 +84,6 @@ impl From<Deck> for LoomMusicDeck {
     }
 }
 
-/// One order for the two music decks. `flag` is looping, paused or the delayed deck, and
-/// `time` the fade of a start or a stop or the seconds a deck waited.
 pub fn music(
     music: LoomMusicDecks,
     order: u32,
