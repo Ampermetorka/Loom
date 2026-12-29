@@ -487,4 +487,225 @@ mod tests {
         assert_eq!((still.kind, still.flag), (0, false));
         assert_eq!(still.state.position, 2.);
     }
+
+    const TITLES: [&str; 3] = ["One", "Two", "Three"];
+    const NONE: (i8, f64, bool) = (0, 0., false);
+    const LAYOUT: (i8, f64, bool) = (1, 0., false);
+
+    fn selection(position: f64, animated: bool) -> (i8, f64, bool) {
+        (2, position, animated)
+    }
+
+    fn change(step: Step) -> (i8, f64, bool) {
+        (step.kind, step.value, step.flag)
+    }
+
+    #[derive(Default)]
+    struct Strip {
+        state: Record,
+        look: Look,
+        labels: Vec<f64>,
+        titles: Option<Vec<&'static str>>,
+        pressed: Vec<ControlRect>,
+    }
+
+    impl Strip {
+        fn new(width: f64, label: f64, overlapping: bool) -> Self {
+            Self {
+                look: Look {
+                    width,
+                    height: 40.,
+                    overlapping,
+                    ..Look::default()
+                },
+                labels: vec![label; 3],
+                ..Self::default()
+            }
+        }
+
+        fn held(overlapping: bool, selected: usize, position: Option<f64>) -> Self {
+            let mut strip = Self::new(306., 40., overlapping);
+            strip.follow(&TITLES, overlapping, selected);
+            strip.apply(Some(selected), position, 3, false, false);
+            assert!(strip.press(strip.middle()));
+            strip.lift(true);
+            strip
+        }
+
+        fn follow(
+            &mut self,
+            titles: &[&'static str],
+            overlapping: bool,
+            index: usize,
+        ) -> (bool, (i8, f64, bool)) {
+            let next = overlapping.then(|| titles.to_vec());
+            let changed = self.titles != next;
+            self.titles = next;
+            let step = self.state.follow(
+                changed,
+                overlapping,
+                Some(index),
+                titles.len().cast_signed(),
+                self.labels.len().cast_signed(),
+            );
+            self.state = step.state;
+            (step.answer, change(step))
+        }
+
+        fn apply(
+            &mut self,
+            index: Option<usize>,
+            position: Option<f64>,
+            titles: isize,
+            resets: bool,
+            clears: bool,
+        ) -> (i8, f64, bool) {
+            let step = self
+                .state
+                .apply(self.look, &self.labels, index, position, titles, resets, clears);
+            self.state = step.state;
+            change(step)
+        }
+
+        fn middle(&self) -> LoomVectorPoint {
+            let mut slots = vec![ControlRect::default(); self.labels.len()];
+            self.look.slots(&self.labels, self.state.offset, &mut slots);
+            at(slots[1].x + slots[1].width / 2.)
+        }
+
+        fn press(&mut self, point: LoomVectorPoint) -> bool {
+            let mut slots = vec![ControlRect::default(); self.labels.len()];
+            let step = self.state.press(self.look, &self.labels, point, &mut slots);
+            if step.answer {
+                self.state = step.state;
+                self.pressed = slots;
+            }
+            step.answer
+        }
+
+        fn lift(&mut self, permitted: bool) {
+            self.state = self.state.lift(permitted).state;
+        }
+
+        fn show(&mut self, position: f64) {
+            self.state = self.state.select(self.look, 0.4, position, false, 0., true).state;
+        }
+
+        fn release(&mut self, point: LoomVectorPoint) -> (Option<(isize, bool)>, (i8, f64, bool)) {
+            let picked = self.state.release(self.look, &self.labels, &self.pressed, point);
+            self.state = picked.step.state;
+            let pick = picked.picked.then_some((picked.index, picked.changed));
+            (pick, change(picked.step))
+        }
+
+        fn selected(&self) -> Option<usize> {
+            whole(self.state.index, self.state.selected)
+        }
+
+        fn position(&self) -> Option<f64> {
+            self.state.shown.then_some(self.state.position)
+        }
+    }
+
+    #[test]
+    fn overlapping_titles_respect_a_document_selection_while_pressed() {
+        for (overlaps, next, holds) in [(true, 2, false), (true, 0, true), (false, 2, true)] {
+            let mut strip = Strip::new(240., 30., overlaps);
+            strip.follow(&TITLES, overlaps, 0);
+            strip.apply(Some(0), None, 3, false, true);
+            let middle = strip.middle();
+            assert!(strip.press(middle));
+            strip.lift(true);
+            strip.follow(&TITLES, overlaps, next);
+            strip.apply(Some(next), None, 3, false, true);
+            assert_eq!(strip.state.held, holds);
+            if !holds {
+                assert!(!strip.state.lifted);
+                assert_eq!(strip.selected(), Some(next));
+            }
+            let pick = strip.release(middle).0;
+            assert_eq!(pick.map(|pick| pick.0), holds.then_some(1));
+        }
+    }
+
+    #[test]
+    fn a_press_goes_on_until_its_titles_change_or_go_away() {
+        let renamed = ["One", "Two", "New"];
+        let more = ["One", "Two", "Three", "Four"];
+        let fewer = ["One", "Two"];
+        let cases: [(bool, &[&'static str], usize, bool, bool); 9] = [
+            (false, &TITLES, 0, true, false),
+            (false, &TITLES, 2, true, false),
+            (false, &renamed, 0, true, false),
+            (false, &more, 0, true, false),
+            (false, &fewer, 0, false, false),
+            (true, &TITLES, 0, true, false),
+            (true, &TITLES, 2, false, true),
+            (true, &renamed, 0, false, true),
+            (true, &fewer, 0, false, true),
+        ];
+        for (overlapping, next, index, holds, restarts) in cases {
+            let case = format!("{overlapping} {next:?} {index}");
+            let mut strip = Strip::held(overlapping, 0, None);
+            let first = strip.follow(next, overlapping, index);
+            assert_eq!(first.0, restarts, "{case}");
+            let expected = if holds { NONE } else { selection(0., true) };
+            assert_eq!(first.1, expected, "{case}");
+            assert_eq!([strip.state.held, strip.state.lifted], [holds, holds], "{case}");
+            let second = strip.follow(next, overlapping, index);
+            assert!(!second.0, "{case}");
+            assert_eq!(second.1, NONE, "{case}");
+            let pick = strip.release(strip.middle()).0;
+            assert_eq!(pick.map(|pick| pick.0), holds.then_some(1), "{case}");
+        }
+    }
+
+    #[test]
+    fn overlapping_titles_start_once_per_state() {
+        let mut strip = Strip::default();
+        let twice = [1, 2].map(|_| strip.follow(&TITLES, true, 0).0);
+        assert_eq!(twice, [true, false]);
+        strip = Strip::default();
+        assert!(strip.follow(&TITLES, true, 0).0);
+        assert!(strip.follow(&TITLES, false, 0).0);
+    }
+
+    #[test]
+    fn fewer_titles_give_the_pill_back_to_the_position_of_the_document() {
+        for (overlapping, expected) in [(false, selection(0.5, false)), (true, selection(0., true))] {
+            let mut strip = Strip::held(overlapping, 0, Some(0.5));
+            let (restarts, end) = strip.follow(&["One", "Two"], overlapping, 0);
+            assert_eq!(end, selection(0., true));
+            assert_eq!(strip.apply(Some(0), Some(0.5), 2, restarts, false), expected);
+        }
+    }
+
+    #[test]
+    fn a_release_is_judged_by_the_value_that_the_document_has_then() {
+        for (selected, next, changed) in [(0, 1, false), (1, 2, true)] {
+            let mut strip = Strip::held(false, selected, None);
+            assert_eq!(strip.apply(Some(next), None, 3, false, false), LAYOUT);
+            assert_eq!(strip.release(strip.middle()).0, Some((1, changed)));
+        }
+        for (next, expected) in [(Some(2), selection(2., true)), (None, LAYOUT)] {
+            let mut strip = Strip::held(false, 0, None);
+            strip.show(1.);
+            strip.apply(next, None, 3, false, next.is_none());
+            let outside = LoomVectorPoint { x: 153., y: 90. };
+            assert_eq!(strip.release(outside).1, expected);
+            assert_eq!(strip.position(), next.map(|_| 1.));
+        }
+        let mut missing = Strip::held(false, 0, None);
+        missing.apply(None, None, 3, false, false);
+        assert_eq!(missing.selected(), Some(0));
+    }
+
+    #[test]
+    fn a_position_that_comes_during_a_press_still_moves_the_pill_after_it() {
+        let mut strip = Strip::held(false, 0, Some(0.));
+        strip.apply(Some(1), Some(0.6), 3, false, false);
+        assert_eq!(strip.release(strip.middle()).1, selection(1., true));
+        let later = strip.apply(Some(1), Some(0.6), 3, false, false);
+        assert_eq!(later, selection(0.6, false));
+    }
 }

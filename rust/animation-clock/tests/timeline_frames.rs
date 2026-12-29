@@ -1,4 +1,7 @@
-use loom_animation_clock::{Change, Completion, Kind, LayerId, LayerState, Output, Preset, Property, Timeline, Timing};
+use loom_animation_clock::{
+    Change, Completion, Easing, Frames, Keyframe, Kind, LayerId, LayerState, Output, Preset, Property, Segment, Timeline, Timing,
+};
+use std::sync::Arc;
 
 fn linear(duration: f64, delay: f64) -> Timing {
     Timing::new(Kind::Timing(Preset::Linear), duration, delay)
@@ -179,4 +182,63 @@ fn a_retarget_at_a_rounded_deadline_finishes_the_original_once() {
         timeline.advance(2.0, &mut out);
         assert_eq!(out.completions, [Completion { token: 1, finished: true }]);
     }
+}
+
+fn cube() -> Segment {
+    Segment::Eased(Easing::new(1.0 / 3.0, 0.0, 2.0 / 3.0, 0.0).unwrap())
+}
+
+fn framed(change: Change, keyframes: &[(f64, f64)], segments: Vec<Segment>) -> Change {
+    let keyframes = keyframes.iter().map(|&(time, value)| Keyframe { time, value }).collect();
+    Change {
+        frames: Some(Arc::new(Frames {
+            keyframes,
+            segments: Some(segments),
+        })),
+        ..change
+    }
+}
+
+#[test]
+fn a_delayed_global_curve_selects_the_interval_before_the_local_easing() {
+    let mut timeline = Timeline::new();
+    let mut out = Output::default();
+    let layer = timeline.make_layer(LayerState::default());
+    let timing = Timing::new(Kind::Bezier(0.0, 0.0, 0.0, 1.0), 8.0, 2.0);
+    let change = framed(
+        set(layer, Property::PositionY, 32.0, Some(timing), None),
+        &[(0.25, 8.0), (0.75, 24.0)],
+        vec![Segment::Hold, cube(), Segment::Linear],
+    );
+    timeline.commit(4.0, &[change], &mut out);
+    timeline.advance(6.0, &mut out);
+    assert_eq!(shown(&timeline, layer).position_y, 0.0);
+    timeline.advance(7.0, &mut out);
+    assert!((shown(&timeline, layer).position_y - 10.0).abs() <= 1e-10);
+    timeline.advance(9.375, &mut out);
+    assert!((shown(&timeline, layer).position_y - 27.0).abs() <= 1e-10);
+}
+
+#[test]
+fn malformed_segment_counts_cannot_displace_the_active_track() {
+    let mut timeline = Timeline::new();
+    let mut out = Output::default();
+    let mut results = Vec::new();
+    let layer = timeline.make_layer(LayerState::default());
+    let first = framed(set(layer, Property::PositionX, 64.0, Some(linear(1.0, 0.0)), Some(1)), &[], vec![cube()]);
+    timeline.commit(0.0, &[first], &mut out);
+    results.append(&mut out.completions);
+    for (token, count) in [(2, 0), (3, 1), (4, 3)] {
+        let change = set(layer, Property::PositionX, 99.0, Some(linear(1.0, 0.0)), Some(token));
+        timeline.commit(0.5, &[framed(change, &[(0.5, 3.0)], vec![Segment::Hold; count])], &mut out);
+        results.append(&mut out.completions);
+    }
+    let refused = [2, 3, 4].map(|token| Completion { token, finished: false });
+    assert_eq!(results, refused);
+    assert_eq!(target(&timeline, layer).position_x, 64.0);
+    assert!((shown(&timeline, layer).position_x - 8.0).abs() <= 1e-12);
+    timeline.advance(1.0, &mut out);
+    results.append(&mut out.completions);
+    assert_eq!(results[3..], [Completion { token: 1, finished: true }]);
+    assert_eq!(results.len(), 4);
 }
