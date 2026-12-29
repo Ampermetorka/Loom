@@ -349,6 +349,8 @@ func pictureData(_ source: String, _ size: CGSize, _ options: [String] = [], tru
     return try pictureData(Screen(document: document, title: "", size: size, state: [:]), options)
 }
 
+let swiftMotionFixtures = (0..<3).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
+    .appendingPathComponent(LoomSystem.current == .windows ? "fixtures/windows" : "fixtures")
 private(set) var capture: (frame: ((Double) -> Void)?, step: (Int) -> Bool)?
 
 func captureData(_ size: CGSize, _ scale: Double = 1, frame: ((Double) -> Void)? = nil, step: @escaping (Int) -> Bool = { _ in false }) throws -> Data {
