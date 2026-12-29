@@ -1768,7 +1768,9 @@ public final class DesktopStage: LoomWindowSystem {
         }
     }
 
-    private static func isSunk(_ view: LoomHostView) -> Bool { (view.layer?.zPosition ?? 0) < 0 }
+    static func isSunk(_ view: LoomHostView) -> Bool {
+        (view.layer?.zPosition ?? 0) < 0 || ((view as? LoomLayerView)?.hosted.zPosition ?? 0) < 0
+    }
 
     private static func cover(from first: Int, of placed: inout [Placed], with mask: LoomShownMask, on owner: AnyObject, isCut: Bool = false, at origin: CGPoint, scale: CGSize) {
         guard placed.count > first else { return }
