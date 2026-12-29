@@ -28,7 +28,6 @@ uint8_t loom_drop_action(bool copy, bool move, bool generic, bool same);
 bool loom_drop_inside(size_t index, intptr_t start, size_t count);
 intptr_t loom_drop_target(size_t index, intptr_t start, size_t count, bool same);
 bool loom_drop_removed(intptr_t start, size_t count, bool moved, size_t length);
-size_t loom_drop_after(size_t index, size_t start, size_t count);
 intptr_t loom_drop_follow(size_t start, size_t count, size_t location, size_t length, intptr_t delta);
 LoomDropTransfer loom_drop_begin(size_t index, intptr_t start, size_t count, bool moving, size_t length);
 LoomDropTransfer loom_drop_reply(LoomDropTransfer step, bool accepted);

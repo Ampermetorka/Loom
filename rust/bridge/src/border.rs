@@ -11462,7 +11462,6 @@ control_calls! {
         text_drop::target(index,text_tools::dragged(start,count).as_ref(),same).map_or(-1, |i| i as isize);
     fn loom_drop_removed(start:isize,count:usize,moved:bool,length:usize) -> bool = false,
         text_drop::removed(text_tools::dragged(start,count),moved,length).is_some();
-    fn loom_drop_after(index:usize,start:usize,count:usize) -> usize = index, text_drop::after_removal(index,&(start..start.saturating_add(count)));
     fn loom_drop_follow(start:usize,count:usize,location:usize,length:usize,delta:isize) -> isize = -1,
         text_tools::follow_drag(start,count,location,length,delta).unwrap_or(-1);
     fn loom_drop_begin(index:usize,start:isize,count:usize,moving:bool,length:usize) -> Transfer = Transfer{finished:true,..Default::default()},
