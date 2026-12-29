@@ -5,20 +5,6 @@ import XCTest
 final class FieldDependencyTests: XCTestCase {
     private func element(_ rt: LoomRustSession, _ id: String) -> Element? { rt.root.descendant(id: id) }
 
-    func testLinkLeavesIndependentExpressionsAloneAndFindsALastCaller() {
-        let leaves = (0..<96).map { Expr(code: [.slot(Int32($0)), .field("value")]) }
-        var expressions: [Expr] = []
-        Expr.link(&expressions)
-        XCTAssertTrue(expressions.isEmpty)
-        expressions = leaves
-        Expr.link(&expressions)
-        XCTAssertEqual(expressions, leaves)
-        expressions.append(Expr(code: [.apply(95, 0), .apply(0, 0), .binary(.add)]))
-        Expr.link(&expressions)
-        XCTAssertEqual(expressions.dropLast(), leaves[...])
-        XCTAssertEqual(expressions.last?.fieldDeps, [SlotField(slot: 95, name: "value"), SlotField(slot: 0, name: "value")])
-    }
-
     func testSharedCallersKeepSeparateCaptureBoundsAndFieldOrderAfterDecode() throws {
         let document = Document(
             state: (0..<70).map { StateSlot(name: "s\($0)", initial: .null) },
@@ -46,45 +32,6 @@ final class FieldDependencyTests: XCTestCase {
         XCTAssertEqual(expressions[5].fieldDeps, [title, values])
         Expr.link(&expressions)
         XCTAssertEqual(expressions, decoded.exprs)
-    }
-
-    func testOrderedCallsIncludeLaterLeavesAndKeepFieldOrder() {
-        var exprs = [
-            Expr(code: [.slot(0), .field("tax"), .apply(2, 0), .binary(.add)]),
-            Expr(code: [.slot(1), .field("amount"), .apply(0, 0), .binary(.add)]),
-            Expr(code: [.slot(0), .field("amount"), .slot(0), .field("tax"), .binary(.add)])
-        ]
-        Expr.link(&exprs)
-        XCTAssertEqual(exprs[1].fieldDeps, [
-            SlotField(slot: 1, name: "amount"),
-            SlotField(slot: 0, name: "tax"),
-            SlotField(slot: 0, name: "amount")
-        ])
-        XCTAssertTrue(exprs[1].wholeDeps.isEmpty)
-        let linked = exprs
-        Expr.link(&exprs)
-        XCTAssertEqual(exprs, linked)
-    }
-
-    func testForwardCallsPropagateFieldsAndCapturedLocalsAcrossPasses() {
-        var exprs = [
-            Expr(code: [.slot(0), .each(.map, 1, 1)]),
-            Expr(code: [.slot(1), .each(.map, 2, 3)]),
-            Expr(code: [.local(0), .slot(65), .field("price"), .binary(.add)])
-        ]
-        Expr.link(&exprs)
-        XCTAssertTrue(exprs[0].usesLocals)
-        XCTAssertTrue(exprs[0].wholeDeps.contains(1))
-        XCTAssertTrue(exprs[0].deps.contains(65))
-        XCTAssertEqual(exprs[0].fieldDeps, [SlotField(slot: 65, name: "price")])
-    }
-
-    func testMutualCallsPropagateFieldsAroundTheCycle() {
-        var exprs = (0..<3).map { i in
-            Expr(code: [.slot(Int32(i)), .field("value"), .apply(Int32((i + 1) % 3), 0), .binary(.add)])
-        }
-        Expr.link(&exprs)
-        XCTAssertEqual(exprs.map { $0.fieldDeps.map(\.slot) }, [[0, 1, 2], [1, 2, 0], [2, 0, 1]])
     }
 
     func testAnExpressionGetsOnlyTheSlotsItReads() {

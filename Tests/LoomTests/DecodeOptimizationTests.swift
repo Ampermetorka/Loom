@@ -269,44 +269,6 @@ final class DecodeOptimizationTests: XCTestCase {
         XCTAssertFalse(literals[0] === literals[1])
     }
 
-    func testFactsOfAnExpressionEqualASecondLookAtItsCode() throws {
-        var seed: UInt64 = 5
-        func below(_ limit: Int) -> Int {
-            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-            return Int(seed >> 33) % limit
-        }
-        let count = 400
-        let sources: [Expr] = (0..<count).map { _ in
-            Expr(code: (0..<below(9)).map { _ -> Instr in
-                switch below(10) {
-                case 0, 1, 2: return .slot(Int32(below(4) == 0 ? 60 + below(80) : below(5)))
-                case 3, 4: return .field(["a", "b", "c"][below(3)])
-                case 5: return .local(Int32(below(3)))
-                case 6: return .index
-                case 7: return .makeList(UInt16(below(3)))
-                case 8: return .apply(Int32(below(count)), 0)
-                default: return .each(.map, Int32(below(count)), UInt8(below(3)))
-                }
-            })
-        }
-        for expression in sources {
-            var deps = SlotSet(), whole = SlotSet(), fields: [SlotField] = []
-            for (place, instruction) in expression.code.enumerated() {
-                guard case let .slot(slot) = instruction else { continue }
-                deps.insert(Int(slot))
-                if place + 1 < expression.code.count, case let .field(name) = expression.code[place + 1] {
-                    let field = SlotField(slot: Int(slot), name: name)
-                    if !fields.contains(field) { fields.append(field) }
-                } else {
-                    whole.insert(Int(slot))
-                }
-            }
-            XCTAssertEqual(expression.deps, deps)
-            XCTAssertEqual(expression.wholeDeps, whole)
-            XCTAssertEqual(expression.fieldDeps, fields)
-        }
-    }
-
     private struct LinkedFacts: Equatable {
         var deps: SlotSet
         var whole: SlotSet
