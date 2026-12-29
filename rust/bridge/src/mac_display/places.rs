@@ -70,6 +70,10 @@ pub(super) fn follow(old: &Tree, next: &mut Tree, index: &mut Map<u64, usize>) {
         let node = &next.nodes[at].1;
         let Some(before) = old.before(next, at) else { continue };
         if node.children.is_empty() {
+            if matches!(node.style.kind, 5..=8) {
+                let by = moved(&before.style, &node.style);
+                next.nodes[at].1.style.inner = [before.style.inner[0] - by[0], before.style.inner[1] - by[1]];
+            }
             continue;
         }
         let own = moved(&before.style, &node.style);
