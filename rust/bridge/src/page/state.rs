@@ -244,13 +244,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     return Some(out.0);
                 }
-                [Input::Text(mode @ ("eval" | "evalShared" | "evalProfile")), index, args] => {
+                [Input::Text(mode @ ("eval" | "evalShared")), index, args] => {
                     let expression = ExprId(integer(index)?);
                     let args = list(args)?;
                     let state = if mode == "evalShared" { session.state().to_vec() } else { Vec::new() };
-                    #[cfg(feature = "language-server")]
-                    let probe = (mode == "evalProfile").then(loom_runtime::probe::Probe::start);
-                    let result = live
+                    return live
                         .page
                         .with_session(|s| {
                             s.evaluate(expression, args, |values, value| {
@@ -269,14 +267,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                                 Ok(out.value(values, value, 0).map(|()| out.0))
                             })
                         })
-                        .ok()??;
-                    #[cfg(feature = "language-server")]
-                    if let Some(probe) = probe {
-                        let mut out = frame::Writer(result);
-                        out.profile(probe)?;
-                        return Some(out.0);
-                    }
-                    return Some(result);
+                        .ok()?;
                 }
                 [Input::Text("holdRow"), owner, ref position @ ..] => {
                     let (key, offset, once) = match *position {
