@@ -5,7 +5,6 @@ enum P3WireOp {
     static let setProfiling: UInt8 = 0x03
 
     static let destroyBody: UInt8 = 0x11
-    static let setMass: UInt8 = 0x12
     static let setTransform: UInt8 = 0x13
     static let setLinearVelocity: UInt8 = 0x14
     static let setAngularVelocity: UInt8 = 0x15
@@ -20,16 +19,9 @@ enum P3WireOp {
     static let setMotorSpeed: UInt8 = 0x32
 
     static let hingeAngle: UInt8 = 0x54
-    static let sliderTranslation: UInt8 = 0x55
-    static let memoryReport: UInt8 = 0x56
     static let contactImpulse: UInt8 = 0x57
 
     static let sceneGround: UInt8 = 0x60
-    static let sceneTower: UInt8 = 0x61
-    static let scenePyramid: UInt8 = 0x62
-    static let sceneSquarePyramid: UInt8 = 0x63
-    static let sceneHeightfieldGround: UInt8 = 0x64
-    static let sceneWalls: UInt8 = 0x65
     static let sceneMixed: UInt8 = 0x66
 }
 
@@ -48,76 +40,12 @@ extension LoomPhysics3DEdit {
     }
 }
 
-extension P3BodyDef {
-    var input: LoomPhysics3DBody {
-        LoomPhysics3DBody(position: position.coordinates, rotation: rotation.vector.coordinates,
-                        velocity: linearVelocity.coordinates, spin: angularVelocity.coordinates,
-                        linearDamping: linearDamping, angularDamping: angularDamping, gravityScale: gravityScale,
-                        userData: userData, kind: type.rawValue, bullet: bullet, fixed: fixedRotation, awake: awake, sleep: sleepEnabled)
-    }
-}
-
-extension P3JointDef {
-    var input: LoomPhysics3DJoint {
-        LoomPhysics3DJoint(a: bodyA, b: bodyB, anchor: (worldAnchor ?? .zero).coordinates,
-                         anchorB: (worldAnchorB ?? .zero).coordinates, axis: (worldAxis ?? .zero).coordinates,
-                         localA: localAnchorA.coordinates, localB: localAnchorB.coordinates, localAxis: localAxisA.coordinates,
-                         lower: lower, upper: upper, speed: motorSpeed, force: maxMotorForce, hertz: hertz,
-                         damping: dampingRatio, length: length, kind: type.rawValue, hasAnchor: worldAnchor != nil,
-                         hasAnchorB: worldAnchorB != nil, hasAxis: worldAxis != nil, collide: collideConnected,
-                         limit: enableLimit, motor: enableMotor, spring: enableSpring)
-    }
-}
-
-extension P3ShapeDef {
-    var input: LoomPhysics3DCollider {
-        LoomPhysics3DCollider(position: position.coordinates, rotation: rotation.vector.coordinates, size: (0, 0, 0),
-                            density: density, friction: friction, restitution: restitution, category: category, mask: mask,
-                            userData: userData, rows: 0, columns: 0, values: 0, indices: 0, kind: 0, sensor: isSensor ? 1 : 0,
-                            events: enableEvents ? 1 : 0)
-    }
-}
-
-struct P3ShapeInputs {
-    var values = [Float]()
-    var indices = [Int32]()
-
-    mutating func shape(_ geometry: P3Geometry, _ def: P3ShapeDef) -> LoomPhysics3DCollider {
-        var c = def.input
-        let start = values.count
-        switch geometry {
-        case let .sphere(r): c.size = (r, 0, 0)
-        case let .box(h): (c.kind, c.size) = (1, h.coordinates)
-        case let .capsule(h, r): (c.kind, c.size) = (2, (h, r, 0))
-        case let .hull(v), let .mesh(v, _):
-            c.kind = 3
-            values.reserveCapacity(start + 3 * v.count)
-            for p in v { values.append(contentsOf: [p.x, p.y, p.z]) }
-            if case let .mesh(_, faces) = geometry {
-                c.kind = 4
-                c.indices = UInt32(faces.count)
-                indices.append(contentsOf: faces)
-            }
-        case let .heightfield(h, rows, columns, cell):
-            (c.kind, c.size) = (5, cell.coordinates)
-            (c.rows, c.columns) = (UInt32(max(0, rows)), UInt32(max(0, columns)))
-            values.append(contentsOf: h)
-        }
-        c.values = UInt32(values.count - start)
-        return c
-    }
-}
-
 @inline(__always) func p3ReadU32(_ bytes: [UInt8], at offset: Int) -> UInt32 {
     let b0 = UInt32(bytes[offset])
     let b1 = UInt32(bytes[offset + 1]) << 8
     let b2 = UInt32(bytes[offset + 2]) << 16
     let b3 = UInt32(bytes[offset + 3]) << 24
     return b0 | b1 | b2 | b3
-}
-
-@inline(__always) func p3ReadI32(_ bytes: [UInt8], at offset: Int) -> Int32 {
-    Int32(bitPattern: p3ReadU32(bytes, at: offset))
 }
 
 @inline(__always) func p3ReadF32(_ bytes: [UInt8], at offset: Int) -> Float {

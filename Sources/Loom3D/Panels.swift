@@ -189,10 +189,6 @@ extension LoomScenePlugin {
         attach(l, to: host)
     }
 
-    func attachNative(_ renderer: SceneRenderer, to host: CALayer) {
-        attach(renderer.layer, to: host)
-    }
-
     private func attach(_ layer: CALayer, to host: CALayer) {
         let fallback = layer === hostStorage.fallback
         let frame = fallback ? CGRect(x: 0, y: max(0, host.bounds.height / 2 - 9), width: host.bounds.width, height: 18) : host.bounds

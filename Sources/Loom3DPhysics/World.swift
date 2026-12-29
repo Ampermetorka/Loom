@@ -17,9 +17,6 @@ final class P3HeightfieldLink {
 
 public final class P3World {
     let handle: UInt64
-    private var _def: P3WorldDef
-    private var _profiling = false
-    public var profile: P3Profile { snapshot.counts.profile }
     public var watchdog = P3Watchdog()
 
     private var pending: [LoomPhysics3DEdit] = []
@@ -33,7 +30,6 @@ public final class P3World {
     private var commandedAt: [Int] = []
 
     private var snapshot = LoomPhysicsSnapshot()
-    private var snapLastAdmissionError: String?
     private var eventsDecoded = true
     private var touchingDecoded = true
     private var cachedBeginEvents: [P3ContactEvent] = []
@@ -45,24 +41,19 @@ public final class P3World {
     private var heightfieldLinks: [Int32: P3HeightfieldLink] = [:]
 
     public var def: P3WorldDef {
-        get { _def }
-        set {
-            _def = newValue.validated
-            modifyWorld { loom_physics_configure($0, _def) }
+        didSet {
+            def = def.validated
+            modifyWorld { loom_physics_configure($0, def) }
         }
     }
 
-    public var profiling: Bool {
-        get { _profiling }
-        set {
-            _profiling = newValue
-            queue(.init(P3WireOp.setProfiling, newValue ? 1 : 0))
-        }
+    public var profiling = false {
+        didSet { queue(.init(P3WireOp.setProfiling, profiling ? 1 : 0)) }
     }
 
     public init(_ def: P3WorldDef = P3WorldDef()) {
-        _def = def.validated
-        handle = loom_physics_start(_def)
+        self.def = def.validated
+        handle = loom_physics_start(self.def)
     }
 
     deinit {
@@ -119,13 +110,11 @@ public final class P3World {
         let sleeping = dt != nil && snapshot.counts.sleeping != 0 && !snapDirty && !totalsStale && pending.isEmpty
         let request = LoomPhysicsFrameRequest(elapsed: dt ?? 0, substeps: substeps,
             measurement: dt != nil && watchdog.enabled ? watchdog.clock?() ?? .nan : .nan,
-            budget: _def.limits.stepBudgetMs, limit: _def.limits.watchdogSteps, over: watchdog.overBudget,
+            budget: def.limits.stepBudgetMs, limit: def.limits.watchdogSteps, over: watchdog.overBudget,
             enabled: watchdog.enabled, sleeping: sleeping, tick: dt != nil)
         func read(_ output: inout [UInt8]) -> LoomPhysicsFrameResult {
             let result = loom_physics_refresh(handle, pending, pending.count, request, &output, output.count)
             guard result.length > 0, P3FFI.finish(handle, result.length, &output) == result.length else { return .init() }
-            let message = result.snapshot.message
-            snapLastAdmissionError = message.count == 0 ? nil : String(decoding: output[Int(message.start)..<(Int(message.start) + Int(message.count))], as: UTF8.self)
             return result
         }
         let frame = sleeping ? read(&scratchOut) : read(&snapBuf)
@@ -160,14 +149,15 @@ public final class P3World {
         if !loom_physics_contacts(snapBuf, snapLen, table, kind, &result, count) { result.removeAll() }
     }
 
-    private func ensureEventsDecoded() {
+    @inline(__always) private func events(_ read: () -> [P3ContactEvent]) -> [P3ContactEvent] {
         ensureSnapshot()
-        guard !eventsDecoded else { return }
+        if eventsDecoded { return read() }
         readContacts(snapshot.begin, kind: 0, into: &cachedBeginEvents)
         readContacts(snapshot.end, kind: 1, into: &cachedEndEvents)
         readContacts(snapshot.sensorBegin, kind: 2, into: &cachedSensorBeginEvents)
         readContacts(snapshot.sensorEnd, kind: 2, into: &cachedSensorEndEvents)
         eventsDecoded = true
+        return read()
     }
 
     private func ensureTouchingDecoded() {
@@ -182,16 +172,6 @@ public final class P3World {
         return snapshot.bodies.offset(body)
     }
 
-    private func shapeInfo(_ id: Int32) -> LoomPhysics3DShapeInfo {
-        ensureSnapshot()
-        return loom_physics_shape_info(snapBuf, snapLen, snapshot.shapes, id)
-    }
-
-    @inline(__always) private func jointInfo(_ id: Int32, _ kind: P3JointType) -> LoomPhysics3DJointInfo {
-        ensureSnapshot()
-        return loom_physics_joint_info(snapBuf, snapLen, snapshot.joints, id, kind.rawValue)
-    }
-
     private var totals: LoomPhysicsCounts {
         ensureSnapshot()
         return snapshot.counts
@@ -201,40 +181,16 @@ public final class P3World {
     public var awakeBodyCount: Int { totals.awake }
     public var bodyCount: Int { totals.bodies }
     public var contactCount: Int { totals.contacts }
-    public var touchingContactCount: Int { totals.touching }
     public var isSleeping: Bool { totals.sleeping != 0 }
-
-    public var lastAdmissionError: String? {
-        ensureSnapshot()
-        return snapLastAdmissionError
-    }
 
     public var jointCount: Int {
         if snapDirty { ensureSnapshot() }
         return snapshot.counts.joints
     }
 
-    public var memoryReport: [(String, Int)] {
-        let len = send(.init(P3WireOp.memoryReport))
-        guard len >= 8 else { return [] }
-        var cursor = 8
-        var out: [(String, Int)] = []
-        while cursor < len {
-            let field = loom_physics_report_field(scratchOut, len, cursor)
-            guard field.end >= cursor else { return [] }
-            out.append((String(decoding: scratchOut[field.start..<field.end], as: UTF8.self), field.bytes))
-            cursor = field.end + 8
-        }
-        return out
-    }
-
-    public var memoryBytes: Int {
-        memoryReport.reduce(0) { $0 + $1.1 }
-    }
-
     @discardableResult
     public func createBody(_ d: P3BodyDef) -> Int32 {
-        modifyWorld { loom_physics_body($0, d.input) }
+        modifyWorld { loom_physics_body($0, d) }
     }
 
     public func isValid(_ body: Int32) -> Bool {
@@ -251,44 +207,29 @@ public final class P3World {
         return P3BodyType(rawValue: (snapBuf[off] >> 2) & 3) ?? .static
     }
 
-    public func userData(_ body: Int32) -> Int32 {
-        guard let off = bodyOffset(body) else { return 0 }
-        return p3ReadI32(snapBuf, at: off + 149)
-    }
-
     public func transform(_ body: Int32) -> P3Transform {
         guard let off = bodyOffset(body) else { return P3Transform() }
         return P3Transform(p: p3ReadV3(snapBuf, at: off + 1), q: p3ReadQuat(snapBuf, at: off + 25))
     }
 
-    public func position(_ body: Int32) -> V3 {
+    @inline(__always) private func bodyVector(_ body: Int32, at field: Int) -> V3 {
         guard let off = bodyOffset(body) else { return .zero }
-        return p3ReadV3(snapBuf, at: off + 1)
+        return p3ReadV3(snapBuf, at: off + field)
     }
+
+    public func position(_ body: Int32) -> V3 { bodyVector(body, at: 1) }
+    public func center(_ body: Int32) -> V3 { bodyVector(body, at: 81) }
+    public func linearVelocity(_ body: Int32) -> V3 { bodyVector(body, at: 57) }
+    public func angularVelocity(_ body: Int32) -> V3 { bodyVector(body, at: 69) }
 
     public func rotation(_ body: Int32) -> Quat {
         guard let off = bodyOffset(body) else { return p3Identity }
         return p3ReadQuat(snapBuf, at: off + 25)
     }
 
-    public func center(_ body: Int32) -> V3 {
-        guard let off = bodyOffset(body) else { return .zero }
-        return p3ReadV3(snapBuf, at: off + 81)
-    }
-
     public func mass(_ body: Int32) -> Float {
         guard let off = bodyOffset(body) else { return 0 }
         return p3ReadF32(snapBuf, at: off + 117)
-    }
-
-    public func linearVelocity(_ body: Int32) -> V3 {
-        guard let off = bodyOffset(body) else { return .zero }
-        return p3ReadV3(snapBuf, at: off + 57)
-    }
-
-    public func angularVelocity(_ body: Int32) -> V3 {
-        guard let off = bodyOffset(body) else { return .zero }
-        return p3ReadV3(snapBuf, at: off + 69)
     }
 
     public func isAwake(_ body: Int32) -> Bool {
@@ -346,36 +287,20 @@ public final class P3World {
         queueBody(P3WireOp.sleep, body)
     }
 
-    public func setMass(_ body: Int32, mass: Float?, inertia: V3?) {
-        var edit = LoomPhysics3DEdit(P3WireOp.setMass, body, inertia ?? .zero)
-        edit.extra.0 = mass ?? 0
-        edit.hasMass = mass == nil ? 0 : 1
-        edit.hasInertia = inertia == nil ? 0 : 1
-        queue(edit)
-    }
-
     @discardableResult
-    public func addShape(_ body: Int32, _ geometry: P3Geometry, _ d: P3ShapeDef = P3ShapeDef()) -> Int32 {
-        var data = P3ShapeInputs()
-        let shape = data.shape(geometry, d)
-        let id = modifyWorld { loom_physics_shape($0, body, shape, data.values, data.indices) }
+    public func addShape(_ body: Int32, _ geometry: P3QueryShape, _ d: P3ShapeDef = P3ShapeDef()) -> Int32 {
+        var shape = d
+        switch geometry {
+        case let .sphere(r): shape.size = (r, 0, 0)
+        case let .box(h): (shape.kind, shape.size) = (1, h.coordinates)
+        }
+        let id = modifyWorld { loom_physics_shape($0, body, shape, nil, nil) }
         if id >= 0 { heightfieldLinks[id] = nil }
         return id
     }
 
-    @discardableResult
-    public func addShapes(_ body: Int32, _ added: [(geometry: P3Geometry, definition: P3ShapeDef)]) -> [Int32] {
-        var data = P3ShapeInputs()
-        let shapes = added.map { data.shape($0.geometry, $0.definition) }
-        let ids = ids(modifyWorld {
-            loom_physics_shapes($0, body, shapes, shapes.count, data.values, data.values.count, data.indices, data.indices.count)
-        })
-        for id in ids where id >= 0 { heightfieldLinks[id] = nil }
-        return ids
-    }
-
     package func addHeightfield(_ body: Int32, samples: P3HeightSamples, cell: V3, definition: P3ShapeDef, initialRanges: [SIMD2<Float>]? = nil) -> [Int32] {
-        var c = definition.input
+        var c = definition
         c.size = cell.coordinates
         c.rows = UInt32(max(0, samples.rows))
         c.columns = UInt32(max(0, samples.columns))
@@ -398,21 +323,27 @@ public final class P3World {
         link?.syncedEditCount = edits.count
     }
 
-    public func shapeUserData(_ shape: Int32) -> Int32 { shapeInfo(shape).data }
-    @inline(__always) private func frameField(_ id: Int32, joint: Bool) -> UInt32? {
+    @inline(__always) private func frameOffset(_ id: Int32, joint: Bool) -> Int? {
         ensureSnapshot()
         let range = joint ? snapshot.joints : snapshot.shapes
         guard UInt32(bitPattern: id) < range.count else { return nil }
         let offset = Int(range.start) + Int(id) * 9
-        return snapBuf[offset] & 1 == 0 ? nil : p3ReadU32(snapBuf, at: offset + 1)
+        return snapBuf[offset] & 1 == 0 ? nil : offset
     }
-    public func shapeBody(_ shape: Int32) -> Int32 { Int32(bitPattern: frameField(shape, joint: false) ?? .max) }
-    public func bodyOwningShape(_ shape: Int32) -> Int32 { shapeBody(shape) }
-    public func isSensor(_ shape: Int32) -> Bool { shapeInfo(shape).sensor }
+
+    public func bodyOwningShape(_ shape: Int32) -> Int32 {
+        guard let offset = frameOffset(shape, joint: false) else { return -1 }
+        return Int32(bitPattern: p3ReadU32(snapBuf, at: offset + 1))
+    }
+
+    public func isSensor(_ shape: Int32) -> Bool {
+        guard let offset = frameOffset(shape, joint: false) else { return false }
+        return snapBuf[offset] & 2 != 0
+    }
 
     @discardableResult
     public func createJoint(_ d: P3JointDef) -> Int32 {
-        installJoint { loom_physics_joint($0, d.input) }
+        installJoint { loom_physics_joint($0, d) }
     }
 
     package func installJoint(_ create: (UInt64) -> Int32) -> Int32 {
@@ -433,21 +364,19 @@ public final class P3World {
     }
 
     public func hingeAngle(_ j: Int32) -> Float {
-        let info = jointInfo(j, .hinge)
-        return info.fallback ? askNumber(P3WireOp.hingeAngle, j) : info.value
+        guard let offset = frameOffset(j, joint: true) else { return 0 }
+        guard (snapBuf[offset] >> 1) & 7 == P3JointType.hinge.rawValue else { return askNumber(P3WireOp.hingeAngle, j) }
+        return p3ReadF32(snapBuf, at: offset + 5)
     }
 
-    public func jointImpulse(_ id: Int32) -> Float { Float(bitPattern: frameField(id, joint: true) ?? 0) }
-
-    public func sliderTranslation(_ j: Int32) -> Float {
-        let info = jointInfo(j, .slider)
-        return info.fallback ? askNumber(P3WireOp.sliderTranslation, j) : info.value
+    public func jointImpulse(_ id: Int32) -> Float {
+        guard let offset = frameOffset(id, joint: true) else { return 0 }
+        return p3ReadF32(snapBuf, at: offset + 1)
     }
 
     public func contactImpulse(_ event: P3ContactEvent) -> Float {
         if !snapDirty && !totalsStale {
-            ensureEventsDecoded()
-            if let hit = cachedBeginEvents.first(where: { $0.shapeA == event.shapeA && $0.shapeB == event.shapeB }) {
+            if let hit = beginContactEvents.first(where: { $0.shapeA == event.shapeA && $0.shapeB == event.shapeB }) {
                 return hit.impulse
             }
         }
@@ -456,8 +385,7 @@ public final class P3World {
 
     public func visitContactImpulses(_ visit: (Int32, Int32, Float) -> Void) {
         ensureTouchingDecoded()
-        let items = cachedTouching
-        for item in items {
+        for item in cachedTouching {
             guard item.awake != 0 && item.impulse > 0 else { continue }
             if snapDirty {
                 guard isValid(item.bodyA) && isValid(item.bodyB) else { continue }
@@ -469,41 +397,18 @@ public final class P3World {
     public func visitTouching(_ body: Int32, _ visit: (Int32, V3, V3, Float) -> Void) {
         ensureTouchingDecoded()
         guard isValid(body) else { return }
-        let items = cachedTouching
-        for item in items {
-            if item.bodyA == body {
-                if snapDirty {
-                    guard isValid(body) && isValid(item.bodyB) else { continue }
-                }
-                visit(item.bodyB, -item.normal, item.point, item.impulse)
-            } else if item.bodyB == body {
-                if snapDirty {
-                    guard isValid(body) && isValid(item.bodyA) else { continue }
-                }
-                visit(item.bodyA, item.normal, item.point, item.impulse)
-            }
+        for item in cachedTouching where item.bodyA == body || item.bodyB == body {
+            let first = item.bodyA == body
+            let other = first ? item.bodyB : item.bodyA
+            if snapDirty && !(isValid(body) && isValid(other)) { continue }
+            visit(other, first ? -item.normal : item.normal, item.point, item.impulse)
         }
     }
 
-    public var beginContactEvents: [P3ContactEvent] {
-        ensureEventsDecoded()
-        return cachedBeginEvents
-    }
-
-    public var endContactEvents: [P3ContactEvent] {
-        ensureEventsDecoded()
-        return cachedEndEvents
-    }
-
-    public var sensorBeginEventsList: [P3ContactEvent] {
-        ensureEventsDecoded()
-        return cachedSensorBeginEvents
-    }
-
-    public var sensorEndEventsList: [P3ContactEvent] {
-        ensureEventsDecoded()
-        return cachedSensorEndEvents
-    }
+    public var beginContactEvents: [P3ContactEvent] { events { cachedBeginEvents } }
+    public var endContactEvents: [P3ContactEvent] { events { cachedEndEvents } }
+    public var sensorBeginEventsList: [P3ContactEvent] { events { cachedSensorBeginEvents } }
+    public var sensorEndEventsList: [P3ContactEvent] { events { cachedSensorEndEvents } }
 
     public func step(_ dt: Float, substeps: Int = 4) {
         guard dt >= 1e-7, dt <= 1, !watchdog.paused else {
@@ -530,7 +435,7 @@ public final class P3World {
         results = ids(loom_physics_overlap(handle, .init(shape, xf, .zero, mask)))
     }
 
-    public func shapeCast(_ shape: P3QueryShape, from xf: P3Transform, translation: V3, mask: UInt32 = 0xFFFF_FFFF) -> P3ShapeCastHit? {
+    public func shapeCast(_ shape: P3QueryShape, from xf: P3Transform, translation: V3, mask: UInt32 = 0xFFFF_FFFF) -> P3RayHit? {
         cast(.init(shape, xf, translation, mask))
     }
 
@@ -545,9 +450,9 @@ public final class P3World {
         }
     }
 
-    func fixture(_ kind: UInt8, count: Int = 0, size: Float, extra: Float = 0, seed: UInt64 = 0) -> [Int32] {
+    func fixture(_ kind: UInt8, count: Int = 0, size: Float, seed: UInt64 = 0) -> [Int32] {
         guard let count = UInt32(exactly: count) else { return [] }
-        let answer = modifyWorld { loom_physics_scene($0, kind, count, size, extra, seed) }
+        let answer = modifyWorld { loom_physics_scene($0, kind, count, size, 0, seed) }
         return ids(answer)
     }
 
@@ -556,7 +461,6 @@ public final class P3World {
         var ids = [Int32](repeating: 0, count: answer.length)
         return result.use { loom_physics_scene_ids($0, &ids, ids.count) } ? ids : []
     }
-
 }
 
 private extension LoomPhysicsTable {

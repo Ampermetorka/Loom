@@ -10,7 +10,6 @@ let p3MaxMagnitude: Float = 1e12
 
 @inline(__always) func p3Valid(_ x: Float) -> Bool { abs(x) <= p3MaxMagnitude }
 
-
 public struct P3Transform: Equatable {
     public var p: V3
     public var q: Quat
@@ -26,19 +25,9 @@ public enum P3BodyType: UInt8 {
     case dynamic = 2
 }
 
-public enum P3Geometry {
-    case sphere(radius: Float)
-    case box(halfExtents: V3)
-    case capsule(halfHeight: Float, radius: Float)
-    case hull(points: [V3])
-    case mesh(vertices: [V3], indices: [Int32])
-    case heightfield(heights: [Float], rows: Int, columns: Int, cellSize: V3)
-}
-
 public enum P3QueryShape {
     case sphere(radius: Float)
     case box(halfExtents: V3)
-    case capsule(halfHeight: Float, radius: Float)
 }
 
 extension LoomPhysicsCast {
@@ -52,7 +41,6 @@ extension LoomPhysicsCast {
         switch shape {
         case let .sphere(r): (kind, size) = (0, (r, 0, 0))
         case let .box(h): (kind, size) = (1, (h.x, h.y, h.z))
-        case let .capsule(h, r): (kind, size) = (2, (h, r, 0))
         case nil: kind = 3
         }
     }
@@ -62,88 +50,59 @@ public enum P3JointType: UInt8 {
     case ball = 0
     case hinge = 1
     case fixed = 2
-    case slider = 3
-    case distance = 4
-    case wheel = 5
 }
 
-public struct P3BodyDef {
-    public var type: P3BodyType = .dynamic
-    public var position: V3 = .zero
-    public var rotation: Quat = Quat(ix: 0, iy: 0, iz: 0, r: 1)
-    public var linearVelocity: V3 = .zero
-    public var angularVelocity: V3 = .zero
-    public var linearDamping: Float = 0
-    public var angularDamping: Float = 0.05
-    public var gravityScale: Float = 1
-    public var bullet = false
-    public var fixedRotation = false
-    public var awake = true
-    public var sleepEnabled = true
-    public var userData: Int32 = 0
-    public init(type: P3BodyType = .dynamic, position: V3 = .zero, rotation: Quat = Quat(ix: 0, iy: 0, iz: 0, r: 1)) {
-        self.type = type
-        self.position = position
-        self.rotation = rotation
+public typealias P3BodyDef = LoomPhysics3DBody
+
+extension LoomPhysics3DBody {
+    public init() { self.init(type: .dynamic) }
+
+    public init(type: P3BodyType = .dynamic, position: V3 = .zero) {
+        self.init(position: position.coordinates, rotation: (0, 0, 0, 1), velocity: (0, 0, 0), spin: (0, 0, 0),
+                  linearDamping: 0, angularDamping: 0.05, gravityScale: 1, userData: 0,
+                  kind: type.rawValue, bullet: false, fixed: false, awake: true, sleep: true)
     }
 }
 
-public struct P3ShapeDef {
-    public var density: Float = 1
-    public var friction: Float = 0.6
-    public var restitution: Float = 0
-    public var isSensor = false
-    public var enableEvents = false
-    public var category: UInt32 = 1
-    public var mask: UInt32 = 0xFFFF_FFFF
-    public var position: V3 = .zero
-    public var rotation: Quat = Quat(ix: 0, iy: 0, iz: 0, r: 1)
-    public var userData: Int32 = 0
-    public init(density: Float = 1, friction: Float = 0.6, restitution: Float = 0, isSensor: Bool = false, enableEvents: Bool = false) {
-        self.density = density
-        self.friction = friction
-        self.restitution = restitution
-        self.isSensor = isSensor
-        self.enableEvents = enableEvents
+public typealias P3ShapeDef = LoomPhysics3DCollider
+
+extension LoomPhysics3DCollider {
+    public init() { self.init(enableEvents: false) }
+
+    public init(density: Float = 1, friction: Float = 0.6, restitution: Float = 0, isSensor: Bool = false,
+                enableEvents: Bool, category: UInt32 = 1, mask: UInt32 = .max, position: V3 = .zero) {
+        self.init(position: position.coordinates, rotation: (0, 0, 0, 1), size: (0, 0, 0),
+                  density: density, friction: friction, restitution: restitution, category: category, mask: mask,
+                  userData: 0, rows: 0, columns: 0, values: 0, indices: 0, kind: 0, sensor: isSensor ? 1 : 0,
+                  events: enableEvents ? 1 : 0)
     }
 }
 
-public struct P3JointDef {
-    public var type: P3JointType
-    public var bodyA: Int32
-    public var bodyB: Int32
-    public var worldAnchor: V3?
-    public var worldAnchorB: V3?
-    public var worldAxis: V3?
-    public var localAnchorA = V3.zero
-    public var localAnchorB = V3.zero
-    public var localAxisA = V3(0, 1, 0)
-    public var collideConnected = false
-    public var enableLimit = false
-    public var lower: Float = 0
-    public var upper: Float = 0
-    public var enableMotor = false
-    public var motorSpeed: Float = 0
-    public var maxMotorForce: Float = 0
-    public var enableSpring = false
-    public var hertz: Float = 0
-    public var dampingRatio: Float = 0
-    public var length: Float = -1
+public typealias P3JointDef = LoomPhysics3DJoint
+
+extension LoomPhysics3DJoint {
     public init(type: P3JointType, bodyA: Int32, bodyB: Int32) {
-        self.type = type
-        self.bodyA = bodyA
-        self.bodyB = bodyB
+        self.init()
+        (kind, a, b) = (type.rawValue, bodyA, bodyB)
+        localAxis = (0, 1, 0)
+        length = -1
+    }
+
+    public var worldAnchor: V3? {
+        get { hasAnchor ? V3(anchor.0, anchor.1, anchor.2) : nil }
+        set {
+            hasAnchor = newValue != nil
+            anchor = (newValue ?? .zero).coordinates
+        }
     }
 }
 
 public typealias P3Limits = LoomPhysics3DSettingsLimits
 
-extension LoomPhysics3DSettingsLimits: @retroactive Equatable {
+extension LoomPhysics3DSettingsLimits {
     public static let untrusted = loom_physics_limits(0)
     public static let user = loom_physics_limits(1)
     public static let app = loom_physics_limits(2)
-
-    public static func == (lhs: Self, rhs: Self) -> Bool { loom_physics_same_limits(lhs, rhs) }
 }
 
 public typealias P3WorldDef = LoomPhysics3DSettings
@@ -184,26 +143,9 @@ public struct P3Watchdog {
 
 public typealias P3ContactEvent = LoomPhysics3DContact
 
-extension LoomPhysics3DContact: @retroactive Equatable {
-    public init(shapeA: Int32, shapeB: Int32, bodyA: Int32, bodyB: Int32, point: V3, normal: V3, speed: Float) {
-        self.init(shapeA: shapeA, shapeB: shapeB, bodyA: bodyA, bodyB: bodyB, location: point.coordinates,
-                  direction: normal.coordinates, speed: speed, impulse: 0, awake: 0)
-    }
-
-    public var point: V3 {
-        get { V3(location.0, location.1, location.2) }
-        set { location = newValue.coordinates }
-    }
-
-    public var normal: V3 {
-        get { V3(direction.0, direction.1, direction.2) }
-        set { direction = newValue.coordinates }
-    }
-
-    public static func == (a: Self, b: Self) -> Bool {
-        a.shapeA == b.shapeA && a.shapeB == b.shapeB && a.bodyA == b.bodyA && a.bodyB == b.bodyB
-            && a.point == b.point && a.normal == b.normal && a.speed == b.speed
-    }
+extension LoomPhysics3DContact {
+    var point: V3 { V3(location.0, location.1, location.2) }
+    var normal: V3 { V3(direction.0, direction.1, direction.2) }
 }
 
 public struct P3RayHit: Equatable {
@@ -212,19 +154,7 @@ public struct P3RayHit: Equatable {
     public var point: V3
     public var normal: V3
     public var fraction: Float
-
-    public init(shape: Int32, body: Int32, point: V3, normal: V3, fraction: Float) {
-        self.shape = shape
-        self.body = body
-        self.point = point
-        self.normal = normal
-        self.fraction = fraction
-    }
 }
-
-public typealias P3ShapeCastHit = P3RayHit
-
-public typealias P3Profile = LoomPhysicsProfile
 
 package final class P3HeightSamples {
     package static let patchSide = 32
@@ -285,29 +215,6 @@ public enum P3Scenes {
     @discardableResult
     public static func ground(_ w: P3World, halfSize: Float = 50) -> Int32 {
         w.fixture(P3WireOp.sceneGround, size: halfSize).first ?? -1
-    }
-
-    public static func tower(_ w: P3World, height: Int, half: Float = 0.5, x: Float = 0) -> [Int32] {
-        guard height >= 0 else { return [] }
-        return w.fixture(P3WireOp.sceneTower, count: height, size: half, extra: x)
-    }
-
-    public static func pyramid(_ w: P3World, rows: Int, half: Float = 0.5) -> [Int32] {
-        guard rows >= 0 else { return [] }
-        return w.fixture(P3WireOp.scenePyramid, count: rows, size: half)
-    }
-
-    public static func squarePyramid(_ w: P3World, levels: Int, half: Float = 0.5) -> [Int32] {
-        guard levels >= 0 else { return [] }
-        return w.fixture(P3WireOp.sceneSquarePyramid, count: levels, size: half)
-    }
-
-    public static func heightfieldGround(_ w: P3World, cells: Int = 32, size: Float = 40) -> Int32 {
-        w.fixture(P3WireOp.sceneHeightfieldGround, count: max(0, cells), size: size).first ?? -1
-    }
-
-    public static func walls(_ w: P3World, half: Float, height: Float) {
-        _ = w.fixture(P3WireOp.sceneWalls, size: half, extra: height)
     }
 
     public static func mixed(_ w: P3World, count: Int, seed: UInt64 = 7, area: Float = 12) -> [Int32] {

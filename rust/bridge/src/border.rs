@@ -3327,11 +3327,6 @@ pub extern "C" fn loom_physics_limits(trust: u8) -> protocol::SettingsLimits {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_physics_same_limits(a: protocol::SettingsLimits, b: protocol::SettingsLimits) -> bool {
-    guard(false, || a == b)
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn loom_physics_defaults() -> protocol::Settings {
     guard(protocol::Settings::FALLBACK, protocol::Settings::default)
 }
@@ -3343,21 +3338,6 @@ pub extern "C" fn loom_physics_validated(settings: protocol::Settings) -> protoc
 
 fn physics_field<R: Default>(bytes: *const u8, count: usize, work: impl FnOnce(&[u8]) -> Option<R>) -> R {
     lend(bytes, count, |data| data.and_then(work).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_report_field(bytes: *const u8, count: usize, cursor: usize) -> protocol::ReportField {
-    guard(protocol::ReportField::EMPTY, || physics_field(bytes, count, |b| protocol::report_field(b, cursor).ok()))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_shape_info(bytes: *const u8, count: usize, table: protocol::EventRange, id: i32) -> protocol::ShapeInfo {
-    guard(protocol::ShapeInfo::NONE, || physics_field(bytes, count, |b| protocol::shape_info(b, table, id)))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_joint_info(bytes: *const u8, count: usize, table: protocol::EventRange, id: i32, kind: u8) -> protocol::JointInfo {
-    guard(protocol::JointInfo::EMPTY, || physics_field(bytes, count, |b| protocol::joint_info(b, table, id, kind)))
 }
 
 #[unsafe(no_mangle)]
@@ -3462,22 +3442,6 @@ extern "C" fn loom_physics_shape(
             })
         }).unwrap_or(-1)
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_shapes(
-    id: u64, body: i32, colliders: *const protocol::Collider, count: usize,
-    values: *const f32, length: usize, indices: *const i32, faces: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::keep(Vec::len, || {
-        lend_optional(colliders, count, |inputs| {
-            lend_optional(values, length, |values| {
-                lend_optional(indices, faces, |indices| {
-                    protocol::Collider::add_all(id, body, inputs?, values?, indices?)
-                })
-            })
-        })
-    }))
 }
 
 #[unsafe(no_mangle)]

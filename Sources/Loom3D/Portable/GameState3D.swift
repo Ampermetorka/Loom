@@ -19,12 +19,6 @@ final class Scene3DGame {
 
 extension Scene3DModel {
     static func rounded(_ v: Float) -> Value { .double((Double(v) * 1000).rounded() / 1000) }
-
-    static func vecOrNil(_ v: Value?) -> F3? {
-        guard let l = v?.asList, l.count == 3 else { return nil }
-        let f = F3(float(l[0], .nan), float(l[1], .nan), float(l[2], .nan))
-        return f.x.isFinite && f.y.isFinite && f.z.isFinite ? f : nil
-    }
 }
 
 extension ScenePhysics {

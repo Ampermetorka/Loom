@@ -41,7 +41,6 @@ final class ScenePhysics {
     var layerNames: [String] = []
     var navAgents: [Int32: P3NavAgent] = [:]
     var generation = 0
-    var wasAwake = false
     var followers = 0
     var staticTweens = 0
     var wantsContacts = false
@@ -276,13 +275,12 @@ final class ScenePhysics {
         let body = info.id
         guard body >= 0, let type = P3BodyType(rawValue: info.kind) else { return false }
         if let terrain = n.terrain {
-            var sd = P3ShapeDef(density: info.density, friction: info.friction, restitution: info.restitution,
-                                isSensor: info.sensor, enableEvents: info.events)
-            (sd.category, sd.mask) = (info.category, info.mask)
             terrain.colliderScale = Self.worldScale(n.world) * n.size
             let grid = terrain.grid
             let scale = terrain.colliderScale
-            sd.position = F3(grid.originX, 0, grid.originZ) * scale
+            let sd = P3ShapeDef(density: info.density, friction: info.friction, restitution: info.restitution,
+                                isSensor: info.sensor, enableEvents: info.events, category: info.category, mask: info.mask,
+                                position: F3(grid.originX, 0, grid.originZ) * scale)
             let ranges = terrain.edited.isEmpty ? terrain.asset.initialRanges : nil
             guard let samples = grid.samples else {
                 world.destroyBody(body)
