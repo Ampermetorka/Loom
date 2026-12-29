@@ -368,7 +368,7 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
             is_enabled: node.enabled,
             on: node.on,
             allowed: allowed(self.session, node)?,
-            is_focused: node.focused && node.role == Role::TextField,
+            is_focused: node.focused,
             secret: super::is_secret(self.session, instance)?,
             ..Told::default()
         };
@@ -484,6 +484,7 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
             }
             rows.push(group);
         }
+        let focused = split.items.iter().position(|item| item.is_selected).unwrap_or(0);
         for (part, segment) in (0..).zip(split.items) {
             let mut button = Told {
                 part,
@@ -491,6 +492,7 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
                 frame: segment.frame.map(|frame| self.segment_frame(instance, frame)).unwrap_or_default(),
                 label: segment.title,
                 on: Some(segment.is_selected),
+                is_focused: node.focused && part as usize == focused,
                 allowed: split.allowed,
                 ..blank.clone()
             };

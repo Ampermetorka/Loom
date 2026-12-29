@@ -591,7 +591,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u64(u64::MAX)?;
             }
         }
-        [Input::Text("tabRing"), Input::Int(identity), ref args @ ..] => {
+        [Input::Text("tabRing"), ref target @ ..] => {
+            let (identity, args) = match target {
+                [] => (page.focused_identity()?.0 as i64, target),
+                [Input::Int(id), args @ ..] => (*id, args),
+                _ => return None,
+            };
             let slide = match args {
                 [] => None,
                 &[scroll, distance] => super::interaction::slide(scroll, distance)?,

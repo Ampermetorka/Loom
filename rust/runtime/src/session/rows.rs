@@ -514,6 +514,10 @@ impl Session<'_> {
         self.frame.lists.len() == 1 && self.frame.lists.contains_key(&id)
     }
 
+    pub(crate) fn translated_text(&self, key: &str) -> Option<String> {
+        self.hosts.environment.as_deref()?.translated_text(key)
+    }
+
     pub(crate) fn translation(&self, key: &str) -> Option<&str> {
         self.hosts.environment.as_deref()?.translation(key)
     }

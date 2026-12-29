@@ -186,8 +186,12 @@ fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> 
         w.put(&identity.0.to_le_bytes())?;
         return Some(w.0);
     }
-    let host = TYPING.get()?;
-    let rows = (host.rows)(FieldRows { layout: live.page.snapshot().ok()?.layout, other: None });
+    let layout = live.page.snapshot().ok()?.layout;
+    let rows = match TYPING.get() {
+        Some(host) => (host.rows)(FieldRows { layout, other: None }),
+        None if question.is_empty() => Default::default(),
+        None => return None,
+    };
     let frame = |units, upstream| {
         let Frame { x, y, width, height } = rows.frame(units, upstream);
         [x, y, width, height]
@@ -209,7 +213,7 @@ fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> 
         }
         &[start, end] => w.floats(&frame(integer(start)?..integer(end)?, false))?,
         &[x, y, Input::Null] => {
-            w.count((host.spot)(live.page.snapshot().ok()?.layout, point(x, y)?, false)?.index)?
+            w.count((TYPING.get()?.spot)(layout, point(x, y)?, false)?.index)?
         }
         _ => return None,
     }

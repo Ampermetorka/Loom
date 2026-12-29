@@ -2498,9 +2498,7 @@ extension Screen {
         return keyScreen?() ?? nested.values.first(where: \.holdsKeyboard) ?? hoveredChild
     }
 
-    public var keepsShortcuts: Bool {
-        showsMenu || painter.field?.edit.marked != nil || nested.values.contains(where: \.keepsShortcuts)
-    }
+    public var keepsShortcuts: Bool { showsMenu || hasMarkedInput || nested.values.contains(where: \.keepsShortcuts) }
 
     static var offeredSession: UInt32?
     private static var sessions: UInt32 = 0

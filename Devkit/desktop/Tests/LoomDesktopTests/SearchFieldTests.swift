@@ -243,7 +243,7 @@ final class SearchFieldTests: ScreenTestCase {
 
     func testTheTextLeftInARowStaysInThatRow() throws {
         let screen = try open("""
-        ScrollView { List(spacing: 0) { for row in range(200) key row { SearchField("Search").frame(height: 30).onChange { emit("change", row, newValue) } } } }
+        ScrollView { List(spacing: 0) { for row in range(200) key row { SearchField("Search").frame(height: 30).accessibilityLabel(str(row)).onChange { emit("change", row, newValue) } } } }
         """)
         click(screen, text)
         screen.type("cat")
@@ -254,7 +254,7 @@ final class SearchFieldTests: ScreenTestCase {
             screen.scroll(text, dx: 0, dy: -20, precise: true)
             screen.frame(size, scale: 1, time: Double(turn))
             for node in screen.accessNodes() where node.role == .search {
-                XCTAssertEqual(node.value, LoomLazyAnchor.rowKey(above: node.element, in: screen.runtime) == .int(0) ? "cat" : "")
+                XCTAssertEqual(node.value, try XCTUnwrap(Int(node.label)) == 0 ? "cat" : "")
             }
         }
     }
