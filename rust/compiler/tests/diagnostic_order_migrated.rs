@@ -188,3 +188,43 @@ Text("Three")"#, "2:17: unterminated comment");
     assert_diagnostic_description("/* The title\nText(\"One\")", "1:1: unterminated comment");
     assert_diagnostic_description("VStack { Text(\"a\" }\n/* later", "1:19: expected ',' or ')'");
 }
+
+#[test]
+fn shader_pass_rejects_instance_and_material_shaders() {
+    for kind in ["INSTANCE", "MATERIAL"] {
+        let source = format!(r#"shader wash """
+LOOM_COLOR_EFFECT(wash) {{ return color; }}
+"""
+shader other """
+LOOM_{kind}(other) {{ return half4(1); }}
+"""
+Text("hi").colorEffect("wash", passes: [["shader": "other"]])"#);
+        assert_diagnostic_contains(&source, &format!("other is a LOOM_{kind} shader"));
+    }
+}
+
+#[test]
+fn shader_material_checks_argument_count_and_types() {
+    for (args, expected) in [
+        (r##"["#ff0000", 1]"##, "reads 1 argument but gets 2"),
+        ("[0.5]", "is a colour"),
+    ] {
+        let source = format!(r#"shader gem """
+LOOM_MATERIAL(gem) {{ return loom_color(u.args[0]); }}
+"""
+Scene3D {{ Mesh(.box).material(.shader("gem", args: {args})) }}"#);
+        assert_diagnostic_contains(&source, expected);
+    }
+}
+
+#[test]
+fn shader_declaration_still_requires_its_exact_metal_spelling_after_a_call() {
+    let source = r#"shader K """
+LOOM_COLOR_EFFECT(K) { return color; }
+"""
+Text("Label").colorEffect("K")"#;
+    let error = diagnostic(source, None);
+    assert_eq!(error.get("line").unwrap().as_int(), Some(2));
+    let actual = description(&error);
+    assert!(actual.contains("must define LOOM_COLOR_EFFECT"), "{actual}");
+}
