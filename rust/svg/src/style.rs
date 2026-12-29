@@ -199,12 +199,14 @@ impl<'a> Builder<'a> {
         if let Some(rule) = p.get(Name::ClipRule).and_then(fill_rule) {
             s.clip_even_odd = rule;
         }
-        if let Some(stroke) = p
-            .get(Name::Stroke)
-            .filter(|v| !is_inherit(v))
-            .and_then(|v| self.paint(v, s.color))
-        {
-            s.stroke = stroke;
+        if let Some(raw) = p.get(Name::Stroke) {
+            if keyword(raw) == "initial" {
+                s.stroke = Style::default().stroke;
+            } else if !is_inherit(raw)
+                && let Some(stroke) = self.paint(raw, s.color)
+            {
+                s.stroke = stroke;
+            }
         }
         if let Some(f) = p.get(Name::StrokeOpacity).and_then(fraction) {
             s.stroke_opacity = f;
