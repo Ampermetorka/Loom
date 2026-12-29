@@ -406,7 +406,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         weak var view: LoomHostView?
         let levels: [Double]
     }
-    var cubeProgress: [ObjectIdentifier: CubeStateRecord] = [:]
+    var cubeProgress: [UInt64: CGFloat] = [:]
     var cubeFollowers: [ObjectIdentifier: CubeFollower] = [:]
     var controlTimelines: [ObjectIdentifier: LoomControlTimeline] = [:]
     var controlTimelineStop: (() -> Void)?
@@ -1303,7 +1303,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         let theme = documentTheme, page = live.count > 1 ? runtime : nil
         for element in live {
             if let page, runtime !== page { return }
-            let control = slots.mount(element, frame: slotPlace(of: element), theme: theme)
+            let control = slots.mount(element, frame: place(of: element), theme: theme)
             slots.host(of: element)?.hostView.map { _ = house($0, of: element) }
             clipSlot(element)
             guard element.style.keyframes != nil || !controlTimelines.isEmpty,
@@ -1382,7 +1382,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var slotsLag: Bool {
         guard committed, slots != nil || hostedLayers != nil else { return false }
         return followedPageOffset != pageOffset || mountedHierarchy != hierarchy || pageSlots.mounts.values.contains { $0.flags & 4 != 0 }
-            || mounted.contains { slots?.isPlaced($0, at: slotPlace(of: $0)) == false || onDetachedPage($0) && slots?.host(of: $0)?.hostView?.viewport?.isNull != true }
+            || mounted.contains { slots?.isPlaced($0, at: place(of: $0)) == false || onDetachedPage($0) && slots?.host(of: $0)?.hostView?.viewport?.isNull != true }
             || mountedLayers.contains { $0.isCurrent && ($0.posed != posedLayer(of: $0.element) || onDetachedPage($0.element) && $0.view.viewport?.isNull != true) }
     }
 

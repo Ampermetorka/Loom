@@ -300,8 +300,18 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, w: &mut Writer) -> Optio
     w.byte(item.kind)?; w.put(&item.identity.0.to_le_bytes())?;
     if !controls && item.kind == Kind::TextField as u8 { return Some(()) }
     let mut found = ancestry(&page.snapshot().ok()?, at)?;
+    let layout = page.snapshot().ok()?.layout;
+    let cube = if controls && item.kind == Kind::Media as u8 && !found.raised && found.scrolls.is_empty() {
+        layout.cube_container(layout.element(at)?).and_then(|(container, side)| Some((layout.instance(container)?, side)))
+    } else {
+        None
+    };
+    let cube = match cube {
+        Some((owner, side)) => Some((owner, side, page.unposed_frame(owner).ok()?)),
+        None => None,
+    };
     let inspect = |page: &mut Page<'_>, index| {
-        if !found.matrices.is_empty() { page.unposed_frame(index).ok() }
+        if !found.matrices.is_empty() || cube.is_some() && index == at as u32 { page.unposed_frame(index).ok() }
         else if found.path_scale.is_some() { page.scroll_frame(index, None).ok()? }
         else { page.inspected_frame(index).ok() }
     };
@@ -395,6 +405,15 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, w: &mut Writer) -> Optio
     host::append_slot(session, at as u32, found.restriction, &mut style)?;
     w.count(style.len())?;
     w.put(&style)?;
+    if let Some((owner, side, bounds)) = cube {
+        let parent = session.instances().get(owner as usize)?;
+        let props = parent.properties.slice(session.properties())?;
+        let state = props.iter().rev().find(|p| p.key == 183)?.value;
+        w.u64(parent.identity.0)?;
+        w.count(side)?;
+        w.floats(&[bounds.x, bounds.y, bounds.width, bounds.height])?;
+        w.value(session.values(), state, 0)?;
+    }
     Some(())
 }
 

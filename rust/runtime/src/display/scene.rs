@@ -4533,7 +4533,7 @@ impl PageLayout {
         (find(self, container, e, &mut before) && before < 2).then_some(before)
     }
 
-    pub(crate) fn resting_cube_side(&self, e: u32) -> Option<Option<Matrix>> {
+    pub fn cube_container(&self, e: u32) -> Option<(u32, usize)> {
         let tree = &self.layout.tree;
         if !self.effects.has_cubes() || tree.n(e).kind.transparent() {
             return None;
@@ -4542,8 +4542,14 @@ impl PageLayout {
         while container != NIL && tree.n(container).kind.transparent() {
             container = tree.n(container).parent;
         }
+        self.effects.get(&container)?.cube()?;
+        Some((container, self.cube_side(container, e)?))
+    }
+
+    pub(crate) fn resting_cube_side(&self, e: u32) -> Option<Option<Matrix>> {
+        let tree = &self.layout.tree;
+        let (container, index) = self.cube_container(e)?;
         let cube = self.effects.get(&container)?.cube()?;
-        let index = self.cube_side(container, e)?;
         let (own, size) = (tree.n(e).frame, tree.n(container).frame);
         let offset = self.poses.get(&e).map_or([0.; 2], |pose| pose.offset);
         let face = cube.rest(index, self.layer(e, own), offset, [size.width, size.height]);
