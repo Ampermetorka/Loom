@@ -5,10 +5,10 @@ use crate::{
     protocol::{encode, object},
     runner::strings,
 };
-use loom_compiler::{Lexer, TokenKind};
+use loom_compiler::{Lexer, Token, TokenKind};
 use loom_strings::canonical;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -63,22 +63,35 @@ impl Quoted {
 mod matching;
 pub use matching::matching;
 
-fn plural(source: &str, base: &str) -> bool {
-    source.match_indices("l10nPlural").any(|(offset, name)| {
-        if source[..offset]
-            .chars()
-            .next_back()
-            .is_some_and(|c| c == '_' || c.is_alphanumeric())
+const MAX_INTERPOLATION_DEPTH: usize = 128;
+
+fn collect_plural_keys(tokens: &[Token], depth: usize, keys: &mut HashSet<String>) {
+    for (index, token) in tokens.iter().enumerate() {
+        if let TokenKind::String(text) = &token.kind
+            && depth < MAX_INTERPOLATION_DEPTH
         {
-            return false;
+            for (part, position) in text.split('\u{1}').skip(1).zip(&token.interpolations) {
+                let expression = part.split('\u{2}').next().unwrap_or_default();
+                if expression.contains("l10nPlural")
+                    && let Ok(inner) = Lexer::new(expression, 0, position.line).tokens()
+                {
+                    collect_plural_keys(&inner, depth + 1, keys);
+                }
+            }
         }
-        source[offset + name.len()..]
-            .trim_start()
-            .strip_prefix('(')
-            .and_then(|s| s.trim_start().strip_prefix('"'))
-            .and_then(|s| s.strip_prefix(base))
-            .is_some_and(|s| s.starts_with('"'))
-    })
+        let [name, open, literal, end, ..] = &tokens[index..] else {
+            continue;
+        };
+        if matches!(&name.kind, TokenKind::Ident(name) if name == "l10nPlural")
+            && (index == 0 || tokens[index - 1].kind != TokenKind::Symbol("."))
+            && open.kind == TokenKind::Symbol("(")
+            && matches!(end.kind, TokenKind::Symbol(")" | ","))
+            && literal.interpolations.is_empty()
+            && let TokenKind::String(key) = &literal.kind
+        {
+            keys.insert(key.clone());
+        }
+    }
 }
 struct Screen {
     id: String,
@@ -221,17 +234,36 @@ fn search(
             };
             let hits = quoted.found(&source);
             let mut keys = (0..found.len()).filter(|&i| hits[i]).collect::<Vec<_>>();
-            for (&(i, base), &hit) in plurals.iter().zip(&hits[found.len()..]) {
-                if hit && !hits[i] && plural(&source, base) {
-                    keys.push(i)
+            let mut plural_candidates = plurals
+                .iter()
+                .zip(&hits[found.len()..])
+                .filter_map(|(&(i, base), &hit)| (hit && !hits[i]).then_some((i, base)))
+                .peekable();
+            let has_plural_candidates =
+                plural_candidates.peek().is_some() && source.contains("l10nPlural");
+            if keys.is_empty() && !has_plural_candidates {
+                continue;
+            }
+            let tokens = Lexer::new(&source, 0, 1).tokens();
+            if has_plural_candidates {
+                let mut plural_keys = HashSet::new();
+                match &tokens {
+                    Ok(tokens) => collect_plural_keys(tokens, 0, &mut plural_keys),
+                    Err(_) if keys.is_empty() => {
+                        let prefix = Lexer::new(&source, 0, 1).tokens_before_error();
+                        collect_plural_keys(&prefix, 0, &mut plural_keys);
+                    }
+                    Err(error) => return Err(error.to_string()),
                 }
+                keys.extend(
+                    plural_candidates
+                        .filter_map(|(i, base)| plural_keys.contains(base).then_some(i)),
+                );
             }
             if keys.is_empty() {
                 continue;
             }
-            let tokens = Lexer::new(&source, 0, 1)
-                .tokens()
-                .map_err(|e| e.to_string())?;
+            let tokens = tokens.map_err(|e| e.to_string())?;
             let imports = tokens
                 .windows(2)
                 .filter_map(|pair| match (&pair[0].kind, &pair[1].kind) {
@@ -546,6 +578,35 @@ mod tests {
                 "spaced",
                 r#"Text("\(l10nPlural( "Chat.Members", 3)) online")"#,
             ),
+            (
+                "commented",
+                r#"Text(l10nPlural /* translation */ (/* count */ "Chat.Members", 3))"#,
+            ),
+            (
+                "commented-interpolation",
+                r#"Text("\(l10nPlural(/* count */ "Chat.Members", 3)) online")"#,
+            ),
+            (
+                "line-comment",
+                "Text(l10nPlural(// count\n\"Chat.Members\", 3))",
+            ),
+            (
+                "comment-only",
+                "// l10nPlural(\"Chat.Members\", 3)\nText(\"Unrelated\")",
+            ),
+            (
+                "key-in-comment",
+                r#"Text(l10nPlural(/* "Chat.Members" */ "Other", 3))"#,
+            ),
+            (
+                "identifier-suffix",
+                r#"Text(l10nPluralCustom("Chat.Members", 3))"#,
+            ),
+            (
+                "qualified-call",
+                r#"Text(sample.l10nPlural("Chat.Members", 3))"#,
+            ),
+            ("invalid-gap", r#"Text(l10nPlural # ("Chat.Members", 3))"#),
             ("full", r#"Text(l10nPlural("Chat.Members_other", 3))"#),
             ("title", r#"Text(l10n("Chat.Members"))"#),
             ("longer", r#"Text(l10nPlural("Chat.MembersOnline", 3))"#),
@@ -555,7 +616,13 @@ mod tests {
         let data = json::parse(&lookup("member", true).0).unwrap();
         let matches = data.field("matches").as_list().unwrap();
         assert_eq!(matches.len(), 2);
-        for (i, expected) in ["plural,spaced", "full,plural,spaced"].iter().enumerate() {
+        for (i, expected) in [
+            "commented,commented-interpolation,line-comment,plural,spaced",
+            "commented,commented-interpolation,full,line-comment,plural,spaced",
+        ]
+        .iter()
+        .enumerate()
+        {
             assert_eq!(
                 matches[i]
                     .field("screens")
@@ -567,6 +634,17 @@ mod tests {
                     .join(","),
                 *expected
             )
+        }
+        for source in [
+            "Text(\"Chat.Members_other\")\nText(\"first\nsecond\")\n#",
+            "Text(l10nPlural(/* count */ \"Chat.Members\", 3))\n#",
+        ] {
+            fs::write(loom.join("broken.loom"), source).unwrap();
+            let error = Lexer::new(source, 0, 1).tokens().unwrap_err();
+            assert_eq!(
+                find(&root, "member", &strings, &["App"], true).unwrap_err(),
+                error.to_string()
+            );
         }
         fs::remove_dir_all(root).unwrap()
     }
