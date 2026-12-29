@@ -9537,6 +9537,22 @@ use crate::clock::ParsedCurve;
 
 control_calls! {
     fn loom_overlay_path(flight:crate::overlay::LoomOverlayFlight) -> crate::overlay::LoomOverlayPath = Default::default(), crate::overlay::path(flight);
+    fn loom_dust_clock(state:dust_native::Clock,now:f64,frozen:bool) -> dust_native::Clock = state, state.sample(now,frozen);
+    fn loom_dust_emitter(width:f64,height:f64) -> crate::dust::Emitter = Default::default(), crate::dust::emitter(width,height);
+    fn loom_dust_births(width:f64,height:f64,density:f64,cap:f64,lifetime:f64) -> f64 = 0., dust_native::births(width,height,density,cap,lifetime);
+    fn loom_dust_twinkle(age:f64) -> f64 = 0., loom_render::word_dust::twinkle(age);
+    fn loom_dust_frozen(state:dust_native::Playback) -> bool = true, state.frozen();
+    fn loom_dust_change(state:dust_native::Playback,action:u8,value:bool,animated:bool,generation:u64) -> crate::dust::Decision = Default::default(), {
+        crate::dust::change(state,action,value,animated,generation)
+    };
+    fn loom_dust_words(state:dust_native::Update,words:*const DustWord,count:usize,rects:*const ControlRect,length:usize,rate:f64,clock:dust_native::Clock,out:*mut DustWord,capacity:usize) -> dust_native::Update = dust_native::Update { changed: false, ..state }, {
+        lend(readable_empty(words,count),count,|prior| lend(readable_empty(rects,length),length,|rects| lend_mut(out,capacity,|out| {
+            let (Some(prior),Some(rects),Some(out)) = (prior,rects,out) else {
+                return dust_native::Update { changed: false, ..state };
+            };
+            state.replace(prior, rects.iter().map(|r| [r.x,r.y,r.width,r.height]), rate, clock, out)
+        })))
+    };
     fn loom_overlay_pose(flight:crate::overlay::LoomOverlayFlight,progress:f64,interpolated:bool) -> crate::overlay::LoomOverlayPose = Default::default(), {
         crate::overlay::pose(flight, progress, interpolated)
     };
@@ -11453,7 +11469,9 @@ extern "C" fn loom_access_single_link(text:*const u8,length:usize,start:isize,co
 }
 use crate::flight;
 
-numbers!(ControlRect);
+use loom_render::word_dust::{HostedWord as DustWord, native as dust_native};
+const _: () = assert!(size_of::<DustWord>() == 8 * size_of::<u64>());
+numbers!(ControlRect DustWord);
 
 control_calls! {
     fn loom_flight_prune(count:isize) -> bool = false, flight::prune(count);
