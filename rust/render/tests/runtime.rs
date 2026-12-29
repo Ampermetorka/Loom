@@ -8688,6 +8688,56 @@ fn a_press_that_scales_dims_or_colours_stays_with_the_page() {
 }
 
 #[test]
+fn the_pointer_over_the_strip_of_a_chart_shows_what_a_press_would_do() {
+    use loom_runtime::{
+        controls::{
+            Point,
+            actions::Tap,
+            batch::{Input, TimedInput},
+        },
+        page::{Page, Surface},
+    };
+    let (sides, hand, brings) = (Some("resizeLeftRight"), Some("openHand"), Some("pointingHand"));
+    let surface = |height: f64| Surface { viewport: Size { width: 232., height }, ..Surface::default() };
+    let at = |part: f64| Point { x: 16. + 200. * part, y: 24. };
+    for (more, wanted) in [
+        ("range: [0.2, 0.6]", [sides, hand, sides, brings]),
+        ("range: [0.2, 0.6], paged: true", [hand, hand, hand, brings]),
+        ("range: [0.2, 0.6], disabled: true", [None; 4]),
+        ("range: [0.2, 0.6], cursor: \"crosshair\"", [Some("crosshair"); 4]),
+    ] {
+        let source = format!(
+            r#"ChartPreview(type: .line, x: [1, 2, 3], series: [["values": [1, 2, 3]]], {more}).frame(width: 232, height: 48)"#
+        );
+        let bytes = compiled(&source);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(48.), &mut Room).unwrap();
+        let shown = [0.2, 0.4, 0.6, 0.95].map(|part| page.cursor_at(at(part), true).unwrap().map(str::to_owned));
+        assert_eq!(shown.each_ref().map(|name| name.as_deref()), wanted, "{more}");
+        let crosshair = wanted[0].filter(|_| more.contains("cursor"));
+        for point in [Point { x: 15., y: 24. }, Point { x: 216., y: 24. }, Point { x: 100., y: 0.5 }, Point { x: 100., y: 47. }] {
+            assert_eq!(page.cursor_at(point, true).unwrap(), crosshair, "{more} {point:?}");
+        }
+    }
+    let series = r#"[["values": [1, 2, 3, 4]], ["values": [4, 3, 2, 1]]]"#;
+    let source = format!(
+        "VStack(spacing: 0) {{
+    ChartPreview(type: .percent, x: [1, 2, 3, 4], series: {series}, zoomToPie: true).frame(width: 232, height: 48)
+    Chart(type: .percent, x: [1, 2, 3, 4], series: {series}, zoomToPie: true).frame(width: 232, height: 200)
+}}"
+    );
+    let bytes = compiled(&source);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(248.), &mut Room).unwrap();
+    assert_eq!(page.cursor_at(at(0.), true).unwrap(), sides);
+    assert_eq!(page.cursor_at(at(0.6), true).unwrap(), hand);
+    let point = Point { x: 40., y: 150. };
+    let events = [Input::ClickPress { point, clicks: 1 }, Input::Release { point, window_local: None, cancelled: false }];
+    let events = events.map(|event| TimedInput { time: 0., event });
+    page.step_inputs(&[], &events, surface(248.), &mut Room, |_, _, _| Tap::default()).unwrap();
+    assert_eq!(page.cursor_at(at(0.), true).unwrap(), hand);
+    assert_eq!(page.cursor_at(at(0.6), true).unwrap(), brings);
+}
+
+#[test]
 fn cursor_property_aliases_dynamic_updates_and_busy_suppression() {
     use loom_runtime::{
         controls::Point,

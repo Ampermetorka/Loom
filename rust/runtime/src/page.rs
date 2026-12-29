@@ -3089,7 +3089,7 @@ impl<'doc> Page<'doc> {
         Ok(self
             .interaction
             .as_mut()
-            .and_then(|state| state.view.cursor_at(point, button_pointer, |instance, local| layout.is_on_field_button(session, instance, local, scale))))
+            .and_then(|state| state.view.cursor_at(point, button_pointer, |instance, local| layout.part_cursor(session, instance, local, scale))))
     }
 
     pub fn cursor_kind_at(&mut self, point: Point, button_pointer: bool) -> Result<Option<u32>> {

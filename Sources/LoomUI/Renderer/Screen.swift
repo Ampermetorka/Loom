@@ -299,8 +299,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             else { tooltips.aim(at: showsTooltip ? hostTooltip(p) : nil, p) }
         }
         rustLook = (id, p, runtime.changeCount, page.scrollGeneration, heldCursor)
-        let chart = document.memoized("hasPreview") { document.nodes.contains { $0.kind == .chartPreview } }
-        let cursor = chart && !page.wheelFrames ? self.cursor(at: p) : kind == UInt32.max ? nil : UInt32(kind)
+        let cursor = kind == UInt32.max ? nil : UInt32(kind)
         shownCursor = heldCursor ?? .some(flags & 2 == 0 ? pointerCursor?(p).map(CursorName.kind) ?? cursor : cursor)
         RenderWindows.current.show(cursor: pointerCursorKind)
     }

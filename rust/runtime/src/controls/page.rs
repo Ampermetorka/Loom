@@ -2275,7 +2275,7 @@ impl ControlPage {
             .map_or("", String::as_str)
     }
 
-    pub fn cursor_at(&mut self, point: Point, button_pointer: bool, on_field_button: impl FnOnce(u32, Point) -> bool) -> Option<&str> {
+    pub fn cursor_at(&mut self, point: Point, button_pointer: bool, part: impl Fn(u32, Point) -> Option<super::hover::CursorName>) -> Option<&str> {
         if !self.ready {
             return None;
         }
@@ -2283,6 +2283,7 @@ impl ControlPage {
         let mut cover = super::hit::NativeCover::new(possible);
         let mut field: Option<(u32, Point)> = None;
         let mut shaped: Option<(u32, Point)> = None;
+        let mut over_strip = None;
         let mut walk = super::hit::HitWalk::default();
         let tree = HitTree {
             pin_offset: self.pin_offset,
@@ -2308,7 +2309,7 @@ impl ControlPage {
                 field = Some((hit.instance, hit.point));
                 return true;
             }
-            if shaped.is_none() {
+            if shaped.is_none() && over_strip.is_none() {
                 let cursor = t
                     .cursor
                     .and_then(|i| cursors.get(i as usize))
@@ -2321,16 +2322,22 @@ impl ControlPage {
                     tap: t.control.tap,
                     role: if t.role_none { "none" } else { "" },
                 };
-                if shape.belongs(button_pointer) {
+                let strip = t.control.kind == Kind::ChartPreview && !t.control.disabled;
+                if shape.belongs(button_pointer) || strip && t.control.busy {
                     shaped = Some((hit.instance, hit.point));
+                } else if strip {
+                    over_strip = part(hit.instance, hit.point);
                 }
             }
             false
         });
         drop(tree);
         if let Some((i, local)) = field {
-            let shape = || if on_field_button(i, local) { super::hover::CursorName::Arrow.as_str() } else { super::hover::BEAM };
+            let shape = || part(i, local).map_or(super::hover::BEAM, |name| name.as_str());
             return (!self.targets[i as usize].control.busy).then(shape);
+        }
+        if let Some(name) = over_strip {
+            return Some(name.as_str());
         }
         if let Some((i, local)) = shaped {
             let t = self.targets[i as usize];

@@ -2,6 +2,7 @@ use super::{
     Point,
     batch::{Change, Input, Scene, TimedInput},
     hit::HitWalk,
+    hover::CursorName,
     widgets::Kind,
 };
 use crate::{
@@ -589,6 +590,33 @@ impl PageLayout {
         Ok(true)
     }
 
+    fn strip_window(&self, source: &ChartSource<'_>, element: u32) -> Result<(Span, bool)> {
+        if let Some(zoom) = self.charts.pie_zoom(element) {
+            return Ok((zoom.range, true));
+        }
+        let settings = source.settings()?;
+        Ok((source.shown_range(settings.minimum)?, settings.paged))
+    }
+
+    pub(crate) fn part_cursor(&self, session: &Session<'_>, instance: u32, local: Point, scale: f64) -> Option<CursorName> {
+        if self.is_on_field_button(session, instance, local, scale) {
+            return Some(CursorName::Arrow);
+        }
+        let element = self.element(instance as usize)?;
+        let node = self.layout.tree.n(element);
+        let area = Frame { x: SIDE, y: 1., width: node.frame.width - SIDE * 2., height: node.frame.height - 2. };
+        if node.kind != Element::ChartPreview || !contains(area, local) {
+            return None;
+        }
+        let (source, _) = self.chart_source(session, element).ok()?;
+        let (range, paged) = self.strip_window(&source, element).ok()?;
+        Some(match strip::hit(local.x, area.x, area.width, range, paged) {
+            strip::Hit::Lower | strip::Hit::Upper => CursorName::ResizeLeftRight,
+            strip::Hit::Pan => CursorName::OpenHand,
+            strip::Hit::Recenter => CursorName::PointingHand,
+        })
+    }
+
     fn press_strip(
         &mut self,
         session: &Session<'_>,
@@ -599,13 +627,8 @@ impl PageLayout {
     ) -> Result<bool> {
         let element = self.element(instance as usize).ok_or(Error::InvalidReference)?;
         let (source, _) = self.chart_source(session, element)?;
-        let settings = source.settings()?;
         let pie_zoom = self.charts.pie_zoom(element).cloned();
-        let range = pie_zoom.as_ref().map_or_else(
-            || source.shown_range(settings.minimum),
-            |zoom| Ok(zoom.range),
-        )?;
-        let paged = pie_zoom.is_some() || settings.paged;
+        let (range, paged) = self.strip_window(&source, element)?;
         let width = (self.layout.tree.n(element).frame.width - SIDE * 2.).max(1.);
         let Some((drag, next)) = strip::begin(local.x, SIDE, width, range, clicks, paged) else {
             return Ok(false);
