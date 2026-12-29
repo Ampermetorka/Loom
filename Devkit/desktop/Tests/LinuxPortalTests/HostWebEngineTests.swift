@@ -466,4 +466,31 @@ final class HostWebEngineTests: XCTestCase {
         XCTAssertEqual(client.crashCount, 0)
     }
 
+    func testFailedLoadReportsCrashAndRemovesThePage() {
+        let engine = HostWebEngine.shared
+        var sends = 0
+        var closed: [UInt32] = []
+        engine.startHelper = { _ in true }
+        engine.sendCommand = { _ in
+            sends += 1
+            return sends == 1
+        }
+        engine.closeSheet = { closed.append($0) }
+
+        XCTAssertTrue(engine.start("helper"))
+        let client = Client()
+        let page = HostWebPage([:], pane: nil, client: client)
+        let id = page.id
+        XCTAssertTrue(engine.owns(page))
+
+        page.load(URL(string: "https://example.com")!, prefersCache: false)
+        drainMainQueue()
+
+        XCTAssertEqual(client.crashCount, 1)
+        XCTAssertFalse(engine.owns(page))
+        XCTAssertNil(engine.latest)
+        XCTAssertEqual(page.id, 0)
+        XCTAssertEqual(closed, [id])
+    }
+
 }
