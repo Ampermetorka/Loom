@@ -159,3 +159,71 @@ fn dots_stay_inside_the_word_and_under_the_baseline() {
     assert_eq!(dots([0., 20.], 10., [f64::NAN, 9.], 0., 0., &mut []).1, 0);
     assert_eq!(dots([0., 20.], 10., [1e300, f64::INFINITY], 0., 0., &mut []).1, 1);
 }
+
+#[test]
+fn a_range_that_is_missing_negative_or_too_long_is_clamped() {
+    assert_eq!(Span::new(isize::MAX, 5).clamp(10), Span::new(10, 0));
+    assert_eq!(Span::new(-3, 8).clamp(10), Span::new(0, 8));
+    assert_eq!(Span::new(4, -2).clamp(10), Span::new(4, 0));
+    assert_eq!(Span::new(14, 5).clamp(10), Span::new(10, 0));
+    assert_eq!(Span::new(6, 20).clamp(10), Span::new(6, 4));
+    assert_eq!(Span::new(2, 3).clamp(0), Span::new(0, 0));
+    assert_eq!(Span::new(2, 3).clamp(-5), Span::new(0, 0));
+}
+
+#[test]
+fn a_later_edit_keeps_what_waits_before_it_and_a_shrink_is_clamped() {
+    let first = record_edit(None, Span::new(2, 3), 1, 20);
+    let second = record_edit(Some(first), Span::new(10, 2), 2, 22);
+    assert_eq!(second, Span::new(2, 10));
+    assert_eq!(record_edit(Some(second), Span::new(8, 0), -15, 5), Span::new(2, 3));
+}
+
+#[test]
+fn a_plan_drops_misses_and_overlaps_and_starts_from_the_end() {
+    let rows = [2, 0, 2, 0, 4, 1, 2, 0, 3, 3, 1, 2, 1, 2, 2, 0, 8, 1, 1, 6, 2];
+    let mut order = [usize::MAX; 7];
+    assert_eq!(plan(&rows, 9, 1, &mut order), 2);
+    assert_eq!(order[..2], [5, 6]);
+    let mut order = [usize::MAX; 3];
+    assert_eq!(plan(&[2, 0, 3, 3, 1, 2, 2, 0, 2], 4, 1, &mut order), 1);
+    assert_eq!(order[0], 0);
+}
+
+#[test]
+fn the_caret_moves_by_replacements_before_it_and_stays_in_the_text() {
+    assert_eq!(adjusted_caret(10, &[12, 2, 5, 4, 3, 5, 0, 2, 1], 20), 11);
+    assert_eq!(adjusted_caret(15, &[], 10), 10);
+    assert_eq!(adjusted_caret(6, &[2, 4, 1], 8), 3);
+}
+
+#[test]
+fn the_next_misspelling_follows_the_selection_and_wraps() {
+    assert_eq!(next(&[], Span::new(0, 0)), None);
+    let places = [2, 10, 18];
+    assert_eq!(next(&places, Span::new(0, 0)), Some(0));
+    assert_eq!(next(&places, Span::new(2, 3)), Some(1));
+    assert_eq!(next(&places, Span::new(10, 0)), Some(1));
+    assert_eq!(next(&places, Span::new(18, 2)), Some(0));
+}
+
+#[test]
+fn dots_are_counted_first_and_then_placed_under_the_line() {
+    let line = |line: [f64; 2], baseline: f64, bounds: [f64; 2], inset: f64, origin: f64| {
+        let mut places = vec![0.; dots(line, baseline, bounds, inset, origin, &mut []).1];
+        let (y, count) = dots(line, baseline, bounds, inset, origin, &mut places);
+        assert_eq!(count, places.len());
+        (y, places)
+    };
+    let (y, places) = line([10., 24.], 13., [5., 15.5], 3., 4.);
+    assert_eq!(places.len(), 3);
+    for (place, expected) in places.iter().zip([8., 12., 16.]) {
+        assert!((place - expected).abs() <= 0.001, "{place}");
+    }
+    assert!((y - 25.5).abs() <= 0.001, "{y}");
+    assert!((DOT - 2.5).abs() <= 0.001);
+    let (y, places) = line([10., 30.], 12., [0., 6.4], 0., 2.);
+    assert_eq!(places.len(), 1);
+    assert!((y - 26.).abs() <= 0.001, "{y}");
+    assert!(line([0., 10.], 8., [0., 2.4], 5., 0.).1.is_empty());
+}
