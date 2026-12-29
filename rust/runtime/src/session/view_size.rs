@@ -10,6 +10,10 @@ impl Session<'_> {
         self.state().get(index).copied()
     }
 
+    pub(crate) fn keep_view_size(&mut self, size: Size) {
+        self.published_size.get_or_insert(size);
+    }
+
     pub(super) fn publish_view_size(&mut self, size: Size) -> Result<()> {
         if self.published_size == Some(size) {
             return Ok(());

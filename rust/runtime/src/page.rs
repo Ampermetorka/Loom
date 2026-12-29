@@ -1073,6 +1073,10 @@ impl<'doc> Page<'doc> {
         }
     }
 
+    pub fn keep_view_size(&mut self, size: Size) {
+        self.session.keep_view_size(size);
+    }
+
     pub fn set_timer_wall(&mut self, wall: Option<f64>) {
         self.host_changed = true;
         self.display.set_timer_wall(wall);

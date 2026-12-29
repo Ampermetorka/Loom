@@ -228,6 +228,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let rows = page.told(&Protected, area, &mut live.metrics).ok()??;
             return super::frame::told(&rows, &[], page.snapshot().ok()?, true);
         }
+        [Input::Text("keepViewSize"), width, height] => {
+            use super::interaction::scalar;
+            let size = loom_runtime::layout::box_model::Size { width: scalar(width)?, height: scalar(height)? };
+            if size.width < 0. || size.height < 0. { return None }
+            page.keep_view_size(size);
+            w.byte(1)?;
+        }
         [Input::Text("timerWall"), wall] => {
             page.set_timer_wall(Some(number(wall)?));
             w.byte(1)?;

@@ -773,9 +773,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                               imageSizes: { images.size($0) })
         }
         let made = probe?.diagnostics.map { $0.withRecording(makeSession) } ?? makeSession()
-        made.engine.rightToLeft = rightToLeft
-        made.hostRules.buildsRowsAheadLater = probe == nil
+        (made.engine.rightToLeft, made.hostRules.buildsRowsAheadLater) = (rightToLeft, probe == nil)
         made.engine.holdsHiddenPages = made.runtime.hasPagers && !made.runtime.hasGeometryBindings
+        if let publishedSize { _ = made.runtime.pageSession?.handle?.observe([.string("keepViewSize"), .double(publishedSize.width), .double(publishedSize.height)]) }
         made.runtime.profiler = probe?.profiler
         made.runtime.actionTimerClock = { [weak self] in self?.timer($0, $1, $2) }
         made.runtime.pageSession?.windowClock = ({ clock.now }, { clock.media })
