@@ -1,5 +1,6 @@
 mod chat_selection_layout;
 mod keyed_rows;
+mod patched_reads;
 
 use super::{Output, host, motion_tests, open, open_hosted, requirements, step};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
