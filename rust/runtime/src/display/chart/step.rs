@@ -357,6 +357,19 @@ impl ChartSource<'_> {
         self.stroke_chart(bounds, scale, dark)
     }
 
+    pub(super) fn pie_day(
+        &self,
+        data: loom_charts::ChartData,
+    ) -> (loom_charts::ChartData, Option<usize>) {
+        let Some((window, range)) = &self.pie_zoom else {
+            return (data, None);
+        };
+        let days = slice_data(&data, window.clone());
+        let center = (range.lower + range.upper) * 0.5;
+        let day = crate::controls::charts::PieZoom::paged_index(center, days.len());
+        (days, Some(day))
+    }
+
     pub fn stroke_chart(&self, bounds: Frame, scale: f64, dark: bool) -> Result<Option<StepChart>> {
         if bounds.width <= 32. {
             return Ok(None);
@@ -367,18 +380,12 @@ impl ChartSource<'_> {
         if selection.stage != ChartStage::Plot || full_data.is_empty() {
             return Ok(None);
         }
-        let pie_zoom = self.pie_zoom.clone();
-        let effective_kind = if pie_zoom.is_some() { ChartKind::Pie } else { self.kind };
-        let (data, selected_pie) = if let Some((window, zoom_range)) = &pie_zoom {
-            let sliced = slice_data(&full_data, window.clone());
-            let selected = crate::controls::charts::PieZoom::paged_index(
-                (zoom_range.lower + zoom_range.upper) * 0.5,
-                sliced.len(),
-            );
-            (sliced, Some(selected))
+        let effective_kind = if self.shows_pie() {
+            ChartKind::Pie
         } else {
-            (full_data, None)
+            self.kind
         };
+        let (data, selected_pie) = self.pie_day(full_data);
         let format = resolved_x_format(
             XFormat::parse(self.option("xFormat")?.unwrap_or("")),
             data.x(),
@@ -427,7 +434,7 @@ impl ChartSource<'_> {
         let mut hovered = None;
         if effective_kind == ChartKind::Pie {
             plot = self.plot_frame(bounds, selection.header);
-            pie_slices = selection.pie(&data, None, selected_pie);
+            pie_slices = selection.pie(&data, Some(&selection.weights), selected_pie);
         } else {
             hovered = self.hovered_sample(&data, &selection, local_plot);
             ChartPlot {
@@ -472,13 +479,13 @@ impl ChartSource<'_> {
             let slice_count = pie_slices.len();
             let mut sectors = Vec::with_capacity(slice_count);
             for (index, &slice) in pie_slices.iter().enumerate() {
-                let pop = self.motion.and_then(|motion| motion.pops.get(index)).copied()
+                let pop = self.motion.and_then(|motion| motion.pops.get(slice.series)).copied()
                     .unwrap_or_else(|| f64::from(hovered_slice == Some(index)));
                 if let Some(sector) = Sector::new(plot, slice, slice_count, pop) {
                     sectors.push(sector);
                 }
             }
-            let zoomed = settings.zoomed || pie_zoom.is_some();
+            let zoomed = settings.zoomed || self.zoomed_to_pie();
             let overlay = hovered_slice.and_then(|index| {
                 let slice = pie_slices.get(index)?;
                 let tooltip = Tooltip::pie(&data, &chart_options, zoomed, slice.series, slice.sum)?;

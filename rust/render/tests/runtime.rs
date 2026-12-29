@@ -12572,6 +12572,187 @@ VStack(spacing: 0) {
 }
 
 #[test]
+fn a_slice_of_an_opened_day_moves_out_and_back_under_the_pointer() {
+    use loom_runtime::{
+        controls::{
+            Point,
+            actions::Tap,
+            batch::{Input, TimedInput},
+        },
+        page::{Page, Surface},
+    };
+    let source = r#"Chart(type: .percent, zoomToPie: true, x: [1, 2, 3, 4], series: [
+        ["id": "a", "values": [1, 2, 3, 4]], ["id": "b", "values": [4, 3, 2, 1]]
+    ])"#;
+    let bytes = compiled(source);
+    let mut surface = Surface {
+        viewport: Size {
+            width: 240.,
+            height: 180.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let raised = |page: &Page| {
+        let shown = page.snapshot().unwrap();
+        let commands = &shown.display.drawing().unwrap().commands;
+        let chart = commands
+            .iter()
+            .find_map(|c| c.chart(shown.session, shown.layout).unwrap())
+            .unwrap();
+        let drawing = chart
+            .stroke_chart(
+                Frame {
+                    x: 0.,
+                    y: 0.,
+                    width: 240.,
+                    height: 180.,
+                },
+                1.,
+                false,
+            )
+            .unwrap()
+            .unwrap();
+        let places: Vec<_> = drawing
+            .sectors
+            .iter()
+            .map(|sector| sector.label.as_ref().unwrap().2)
+            .collect();
+        (places, shown.moves_on)
+    };
+    let mut step = |time: f64, events: &[Input]| {
+        surface.now = time;
+        let events: Vec<_> = events
+            .iter()
+            .map(|&event| TimedInput { time, event })
+            .collect();
+        page.step_inputs(&[], &events, surface, &mut Room, |_, _, _| Tap::default())
+            .unwrap();
+        raised(&page)
+    };
+    let hover = |x, y| Input::Hover {
+        point: Point { x, y },
+        leave_local: None,
+        content_changed: false,
+    };
+    let point = Point { x: 80., y: 90. };
+    step(
+        1.,
+        &[
+            Input::ClickPress { point, clicks: 1 },
+            Input::Release {
+                point,
+                window_local: None,
+                cancelled: false,
+            },
+        ],
+    );
+    let (rest, _) = step(2., &[hover(20., 20.)]);
+    step(2., &[hover(150., 100.)]);
+    step(2.02, &[]);
+    let (early, moves) = step(2.04, &[]);
+    assert!(moves);
+    let (out, moves) = (0..60).fold((early.clone(), true), |_, frame| {
+        step(2.06 + 0.02 * f64::from(frame), &[])
+    });
+    assert!(!moves);
+    let moved: Vec<_> = (0..2).filter(|&index| out[index] != rest[index]).collect();
+    let [slice] = moved[..] else {
+        panic!("{rest:?} {out:?}")
+    };
+    let way = |from: [f64; 2], to: [f64; 2]| (to[0] - from[0]).hypot(to[1] - from[1]);
+    let whole = way(rest[slice], out[slice]);
+    assert!(way(rest[slice], early[slice]) > 0. && way(rest[slice], early[slice]) < whole);
+    step(4., &[hover(20., 20.)]);
+    step(4.02, &[]);
+    let (back, moves) = step(4.04, &[]);
+    assert!(moves && back[slice] != out[slice] && back[slice] != rest[slice]);
+}
+
+#[test]
+fn a_hidden_slice_of_a_pie_narrows_and_a_shown_one_grows() {
+    use loom_runtime::{
+        controls::{
+            Point,
+            actions::Tap,
+            batch::{Input, TimedInput},
+        },
+        page::{Page, Surface},
+        session::Event,
+    };
+    let bounds = Frame {
+        x: 0.,
+        y: 0.,
+        width: 240.,
+        height: 180.,
+    };
+    for (kind, rest) in [("pie", [0.5, 0.5]), ("percent", [0.4, 0.6])] {
+        let bytes = compiled(&format!(
+            r#"
+state all = true
+on press() {{ all = !all }}
+Chart(type: .{kind}, zoomToPie: true, x: [1, 2, 3, 4], visible: all ? ["a", "b", "c"] : ["a", "b"], series: [
+    ["id": "a", "values": [1, 2, 3, 4]], ["id": "b", "values": [4, 3, 2, 1]], ["id": "c", "values": [5, 5, 5, 5]]
+])"#
+        ));
+        let mut surface = Surface {
+            viewport: Size {
+                width: bounds.width,
+                height: bounds.height,
+            },
+            ..Surface::default()
+        };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let point = Point { x: 80., y: 90. };
+        let click = [
+            Input::ClickPress { point, clicks: 1 },
+            Input::Release {
+                point,
+                window_local: None,
+                cancelled: false,
+            },
+            Input::Leave,
+        ]
+        .map(|event| TimedInput { time: 0., event });
+        page.step_inputs(&[], &click, surface, &mut Room, |_, _, _| Tap::default())
+            .unwrap();
+        let mut slices = |time: f64, events: &[Event<'_>]| {
+            surface.now = time;
+            page.step(events, &[], surface, &mut Room).unwrap();
+            let shown = page.snapshot().unwrap();
+            let commands = &shown.display.drawing().unwrap().commands;
+            let chart = commands
+                .iter()
+                .find_map(|c| c.chart(shown.session, shown.layout).unwrap())
+                .unwrap();
+            let drawing = chart.stroke_chart(bounds, 1., false).unwrap().unwrap();
+            let slices = drawing.sectors.iter().map(|sector| sector.slice);
+            let fractions: Vec<_> = slices.map(|slice| (slice.series, slice.fraction)).collect();
+            (fractions, shown.moves_on)
+        };
+        let press = [Event::Handler("press", &[])];
+        let hidden = |weight: f64| weight / (1. + weight);
+        let near = |found: &[(usize, f64)], third: f64| {
+            let wanted = [rest[0] * (1. - third), rest[1] * (1. - third), third];
+            assert_eq!(found.len(), 3, "{kind}: {found:?}");
+            for (at, &(series, fraction)) in found.iter().enumerate() {
+                assert!(series == at && (fraction - wanted[at]).abs() < 1e-9, "{kind}: {found:?} {wanted:?}");
+            }
+        };
+        near(&slices(2., &[]).0, 0.5);
+        near(&slices(5., &press).0, 0.5);
+        let (narrow, moves) = slices(5.05, &[]);
+        near(&narrow, hidden((-0.9_f64).exp()));
+        assert!(moves, "{kind}");
+        let (gone, moves) = (2..60).fold((narrow, true), |_, frame| slices(5. + 0.05 * f64::from(frame), &[]));
+        assert_eq!(gone, [(0, rest[0]), (1, rest[1])], "{kind}");
+        assert!(!moves, "{kind}");
+        assert_eq!(slices(10., &press).0, gone, "{kind}");
+        near(&slices(10.05, &[]).0, hidden(1. - (-0.9_f64).exp()));
+    }
+}
+
+#[test]
 fn a_zoomed_pie_strip_is_told_and_stepped_by_its_pages() {
     use loom_runtime::{
         access::{Role, offered_actions},
