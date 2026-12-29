@@ -84,7 +84,7 @@ struct LivePage {
     swipe_calls: Vec<swipes::Call>,
     key_calls: Vec<swipes::KeyCall>,
     activation: Option<(u64, u32)>,
-    told: Option<(u64, u64)>,
+    told: Option<(u64, u64, bool)>,
     spoken_step: Option<interaction::SpokenStep>,
     media: media_slots::Changes,
     element_scratch: Vec<u8>,
@@ -2893,8 +2893,10 @@ fn read_access(id: u64, reads_sensitive: bool, area: loom_runtime::model::Frame,
         let asker = live.metrics.hosted.as_ref().map(|host| host.asker);
         let (nodes, rows) = page.told_nodes(&Spoken(reads_sensitive, asker.as_ref()), area, &mut live.metrics, None).ok()??;
         let snapshot = page.snapshot().ok()?;
-        live.told = Some((snapshot.revision, snapshot.session.revision()));
-        frame::told(&rows, &nodes, snapshot, scoped)
+        let reading = (snapshot.revision, snapshot.session.revision(), reads_sensitive);
+        let bytes = frame::told(&rows, &nodes, snapshot, scoped)?;
+        live.told = Some(reading);
+        Some(bytes)
     })
 }
 

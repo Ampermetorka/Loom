@@ -1078,7 +1078,7 @@ pub(crate) fn accessibility_action(
                 let args = list(root)?;
                 let [_, Input::Bool(sensitive), ..] = args else { return None };
                 let mut series = SpokenSeries::requested(action, row, args);
-                let only_moved = action == 14 && live.told == Some((revision, before));
+                let only_moved = action == 14 && live.told == Some((revision, before, *sensitive));
                 if revision != current && !only_moved && !live.spoken_step.as_ref().is_some_and(|step| {
                     step.read == revision && step.reached == current && Some(step.series) == series && step.sensitive == *sensitive
                 }) {
@@ -2756,25 +2756,31 @@ mod tests {
             let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
             (revision, add[0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse::<i64>().unwrap())
         };
-        let press = |(revision, identity), seconds| {
-            let data = written(&[Int(identity), Bool(false), Int(0), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Input::Double(seconds)]);
+        let press = |(revision, identity), seconds, sensitive| {
+            let data = written(&[Int(identity), Bool(sensitive), Int(0), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Input::Double(seconds)]);
             let answer = accessibility_action(id, revision, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()));
             if answer.state == crate::DONE { assert!(crate::free(answer.id)); }
             answer.reason
         };
+        let stale = super::super::Reason::Stale as u32;
+        later(0.05);
+        let older = read();
         later(0.1);
         let first = read();
         later(0.2);
         later(0.3);
+        assert_eq!(press(older, 0.3, false), stale);
+        assert_eq!(press(first, 0.3, true), stale);
         assert_ne!(first.0, crate::with_page_snapshot(id, |s| s.revision).unwrap());
-        assert_eq!(press(first, 0.3), 0);
+        assert_eq!(press(first, 0.3, false), 0);
+        assert_eq!(press(first, 0.3, false), stale);
         assert!(told(id, false).unwrap().iter().any(|row| row[12] == format!("{:?}", Text("1"))));
         later(0.4);
-        assert_eq!(press(first, 0.4), super::super::Reason::Stale as u32);
+        assert_eq!(press(first, 0.4, false), super::super::Reason::Stale as u32);
         let second = read();
         later(0.5);
-        assert_eq!(press(second, 0.5), 0);
-        assert_eq!(press(first, 0.5), super::super::Reason::Stale as u32);
+        assert_eq!(press(second, 0.5, false), 0);
+        assert_eq!(press(first, 0.5, false), super::super::Reason::Stale as u32);
         assert!(crate::free(id));
     }
 
