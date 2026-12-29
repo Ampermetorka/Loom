@@ -2102,7 +2102,7 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
         let mut guard = handle.try_lock().ok()?;
         let live = guard.as_mut()?;
         let slides = live.page.slide_targets();
-        let (moving, due) = live.page.motion_schedule();
+        let (moving, due) = live.page.host_motion_schedule();
         let is_busy = live.page.shows_busy().ok()?;
         let rows = u8::from(live.page.is_reordering()) << 5;
         let snapshot = live.page.snapshot().ok()?;
@@ -3765,6 +3765,26 @@ VStack {
         let e = step(id, Some(&step_packet(5.0, 0, Some(Input::Bool(false)))), Output::Advance);
         assert_eq!(e.state, crate::DONE);
         assert!(page_wait(id, 5.0, false).unwrap().is_finite());
+        assert!(crate::free(id));
+
+        let shown = open(Some(&bytes), 2, Some(&step_packet(0., 4096, None)));
+        assert_eq!(shown.state, crate::DONE);
+        let id = shown.id;
+        assert_eq!(page_wait(id, 0., true), Some(0.));
+        assert_eq!(step(id, Some(&step_packet(0.1, 4096, None)), Output::Advance).state, crate::DONE);
+        let (moves, due) = motion_tests::schedule(id);
+        assert!(due.is_finite() && due > 0.1);
+        assert_eq!(page_wait(id, 0.1, true), Some(f64::INFINITY));
+        assert_eq!(page_wait(id, 0.1, false), Some(0.));
+        assert!(moves, "the page still needs a turn when the presenter refuses it");
+        let packet = motion(id);
+        let bytes = crate::find::<Vec<u8>>(packet.id).unwrap();
+        assert_eq!(bytes[0] & 1, 0);
+        assert!(crate::free(packet.id));
+        let wake = |key| queries::query(id, &[Input::Text(key), Input::Double(0.1)]).unwrap();
+        assert_eq!(wake("nextWake").len(), 8);
+        assert!(wake("frameWake").is_empty(), "the desktop already schedules the turn");
+        assert_eq!(f64::from_le_bytes(bytes[1..9].try_into().unwrap()), 0.1);
         assert!(crate::free(id));
     }
 

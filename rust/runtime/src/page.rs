@@ -1309,6 +1309,16 @@ impl<'doc> Page<'doc> {
         self.schedule_without(false)
     }
 
+    pub fn host_motion_schedule(&self) -> (bool, f64) {
+        let (immediate, frame, due) = self.schedule(false);
+        if !immediate && frame && self.display.drawing().is_some_and(|s| {
+            s.wake.into_iter().chain(s.field_wake).all(|delay| delay > crate::display::FRAME)
+        }) {
+            return (false, due.min(self.surface.now));
+        }
+        (immediate || frame, due)
+    }
+
     pub fn set_host_clock(&mut self, clock: f64) {
         if let Some(scene) = self.display.drawing_mut() {
             scene.clock = clock;
@@ -1340,7 +1350,14 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn schedule_without(&self, turns: bool) -> (bool, f64) {
-        let wake = self.display.drawing().and_then(|s| if turns { s.wake } else { s.next_wake() });
+        let (immediate, frame, due) = self.schedule(turns);
+        (immediate || frame, due)
+    }
+
+    fn schedule(&self, turns: bool) -> (bool, bool, f64) {
+        let scene = self.display.drawing();
+        let wake = scene.and_then(|s| if turns { s.wake } else { s.next_wake() });
+        let frame = self.surface.renders_frames && wake.is_some_and(|delay| delay <= crate::display::FRAME);
         let immediate = self.layout.charts.waits()
             || self.layout.content_moving()
             || self.slides.moving()
@@ -1356,11 +1373,11 @@ impl<'doc> Page<'doc> {
                 .as_ref()
                 .is_some_and(|i| i.controls.steps_move(self.surface.now) || i.edit_menus.moves())
             || self.session.scene_moving()
-            || self.display.drawing().is_some_and(|s| s.host_physics_moving())
-            || wake.is_some_and(|delay| delay <= 0.0 || self.surface.renders_frames && delay <= crate::display::FRAME);
+            || scene.is_some_and(|s| s.host_physics_moving())
+            || wake.is_some_and(|delay| delay <= 0.);
         let due = [
             if self.host_timers { None } else { self.session.next_deadline() },
-            self.display.drawing().and_then(|s| s.next(self.surface.now, turns)),
+            scene.and_then(|s| s.next(self.surface.now, turns)),
             self.tips().and_then(|tips| tips.next_due()),
             self.layout.row_drag.as_ref().and_then(|drag| drag.due()),
             self.interaction.as_ref().and_then(|i| i.controls.step_wake(self.surface.now)).map(|wait| self.surface.now + wait),
@@ -1369,7 +1386,7 @@ impl<'doc> Page<'doc> {
         .into_iter()
         .flatten()
         .fold(f64::INFINITY, f64::min);
-        (immediate, due)
+        (immediate, frame, due)
     }
 
     pub fn spoken_frame(

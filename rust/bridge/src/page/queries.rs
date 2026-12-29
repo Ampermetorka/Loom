@@ -498,7 +498,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("nextWake")] | [Input::Text("nextWake" | "frameWake"), Input::Double(_)] => {
             let scene = page.snapshot().ok()?.display.drawing()?;
-            let wake = if matches!(request[0], Input::Text("frameWake")) { scene.frame_wake() } else { scene.next_wake() };
+            let wake = match request[0] {
+                Input::Text("frameWake") if live.surface.renders_frames => scene.wake,
+                Input::Text("frameWake") => scene.frame_wake(),
+                _ => scene.next_wake(),
+            };
             if let Some(wake) = wake {
                 let elapsed = match (request.get(1), scene.frame_time()) {
                     (Some(Input::Double(now)), Some(at)) => (now - at).max(0.),
