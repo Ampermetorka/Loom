@@ -11,7 +11,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     static let rustOnly = LoomSwiftTrial.rustOnly
     static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI_PAGES"] != "0"
     private struct Opening: Equatable { let runtime: ObjectIdentifier, theme: Int, isDark: Bool, locale: String, trust: LoomTrust }
-    struct Surface: Equatable { let size: CGSize, scale: Double, flags: Int, resources: Int, fields: [Value] }
+    struct Surface: Equatable { let size: CGSize, scale: Double; var flags: Int; let resources: Int, fields: [Value] }
     struct RowRules: Equatable { var fades = false, backdrop: String? }
     private(set) var now = 0.0, hasRow = false, hasTab = false
     private var holdsTab = false { didSet { if holdsTab != oldValue { TabGroup.holdHand(holdsTab) } } }
@@ -60,9 +60,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     var handle: UInt64? { page?.id }
 
-    func takesDrops() -> Bool {
-        observe([.string("takesDrops")])?.firstFlag == true
-    }
+    func takesDrops() -> Bool { observe([.string("takesDrops")])?.firstFlag == true }
 
     func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool {
         guard let session, settle() else { return false }
@@ -302,7 +300,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, editor: Value? = nil) -> [UInt8]? {
-        guard settle(), let page, let surface else { return nil }
+        guard settle(), let page, var surface else { return nil }
+        if events.first?.first == .int(0), runtime?.document.meta["tabGroup"] != nil, (GlassSetting.active == .gpui && TabGroup.lensEnabled()) != (surface.flags & 2048 == 0) {
+            surface.flags ^= 2048
+            guard step(surface, [], []) else { return nil }
+        }
         let report = events.first?.first?.asInt.map { (0...7).contains($0) || (11...19).contains($0) && $0 != 17 || $0 == 21 } == true
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))] + (report ? [.bool(true)] + (editor.map { [$0] } ?? []) : [])
         let packet = LoomRustPacket(.list([.list(values(surface)), .list([]), .list(at), .list(events.map { .list($0) })])).bytes

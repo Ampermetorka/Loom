@@ -275,10 +275,22 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let s = page.snapshot().ok()?;
             w.byte((s.layout.has_entrances() || s.display.drawing()?.exits.is_leaving()).into())?;
         }
+        [Input::Text("tabPose"), Input::Text(name)] => {
+            let s = page.snapshot().ok()?;
+            let e = s.layout.element(unique(&s, name, None, reason)? as usize)?;
+            if let Some(pose) = s.layout.tab_pose_for_item(e) { w.floats(&pose)?; }
+        }
         [Input::Text("tabItem"), Input::Text(name)] => {
             let s = page.snapshot().ok()?;
             let e = s.layout.element(unique(&s, name, None, reason)? as usize)?;
             w.floats(&s.layout.tab_item(e)?)?;
+        }
+        [Input::Text("tabStretch")] => w.floats(&page.snapshot().ok()?.layout.tab_stretch()?)?,
+        [Input::Text("tabLens"), time] => {
+            if let Some((pose, moves)) = page.snapshot().ok()?.layout.tab_lens(number(time)?) {
+                w.floats(&pose)?;
+                w.byte(moves.into())?;
+            }
         }
         [Input::Text(query @ ("tabState" | "tabMarker"))] => {
             let layout = page.snapshot().ok()?.layout;

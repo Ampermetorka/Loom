@@ -100,6 +100,7 @@ pub(super) struct Shown {
     pub lift: f64,
 }
 
+#[derive(Clone)]
 pub(super) struct Slide {
     springs: LensSprings,
     goal: Option<(Frame, f64)>,
@@ -621,6 +622,22 @@ impl PageLayout {
         let tabs = self.tabs.group.as_ref().filter(|tabs| tabs.items.contains(&e))?;
         let [offset, scale] = tabs.shown(e, self).unwrap_or([0., 1.]);
         Some([self.layout.tree.n(e).frame.x + offset, scale])
+    }
+
+    pub fn tab_stretch(&self) -> Option<[f64; 4]> {
+        let tabs = self.tabs.group.as_ref()?;
+        Some(tabs.stretch.value(tabs.now))
+    }
+
+    pub fn tab_pose_for_item(&self, e: u32) -> Option<[f64; 2]> {
+        self.tabs.group.as_ref()?.shown(e, self)
+    }
+
+    pub fn tab_lens(&self, time: f64) -> Option<([f64; 8], bool)> {
+        let tabs = self.tabs.group.as_ref()?;
+        let (shown, moves) = tabs.lens.clone()?.look(time);
+        let f = shown.frame;
+        Some(([f.x, f.y, f.width, f.height, shown.size[0], shown.size[1], shown.optics, shown.lift], moves))
     }
 
     pub fn tab_marker(&self) -> Option<[f64; 13]> {

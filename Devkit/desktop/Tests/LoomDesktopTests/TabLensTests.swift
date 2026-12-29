@@ -56,14 +56,9 @@ final class TabLensTests: XCTestCase {
         (GlassSetting.requested, GlassSetting.supported, GlassSetting.systemReducesTransparency) = (.gpui, { true }, false)
     }
 
-    private func group(_ selected: Int, reorder: Bool = false, hidden: Bool = false) -> Value {
-        .record(LoomRecord(["selected": .int(selected), "reorder": .bool(reorder), "hidden": .bool(hidden)]))
-    }
+    private func group(_ selected: Int, reorder: Bool = false, hidden: Bool = false) -> Value { .record(["selected": .int(selected), "reorder": .bool(reorder), "hidden": .bool(hidden)]) }
 
     private func open(_ source: String = bar, _ state: Value? = nil, rightToLeft: Bool = false) throws -> Screen {
-        #if os(Linux) || os(Windows)
-        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
-        #endif
         GlassClock.override = { [unowned self] in time }
         let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: state.map { ["group": $0] } ?? [:], rightToLeft: rightToLeft)
         screen.clock.uptime = { 0 }
@@ -71,7 +66,10 @@ final class TabLensTests: XCTestCase {
         return screen
     }
 
-    private func look(_ screen: Screen) throws -> TabLens.Look { try XCTUnwrap(screen.painter.tabs?.look(at: time)) }
+    private func look(_ screen: Screen) throws -> TabLens.Look {
+        var lens = try XCTUnwrap(screen.hostedPage?.observe([.string("tabLens"), .double(time)]))
+        return try TabLens.Look(frame: XCTUnwrap(lens.rect()), size: XCTUnwrap(lens.size()), optics: XCTUnwrap(lens.double()), lift: XCTUnwrap(lens.double()), moves: XCTUnwrap(lens.byte()) == 1)
+    }
 
     @discardableResult
     private func play(_ screen: Screen, _ seconds: Double, _ check: (TabLens.Look) -> Void = { _ in }) throws -> TabLens.Look {
@@ -99,7 +97,7 @@ final class TabLensTests: XCTestCase {
         XCTAssertEqual(look.frame, slot(index), line: line)
         XCTAssertFalse(look.isRaised, line: line)
         XCTAssertFalse(look.moves, line: line)
-        XCTAssertNil(screen.painter.wake, "a bar at rest asks for no frames", line: line)
+        XCTAssertEqual(screen.hostedPage?.isMoving, false, "a bar at rest asks for no frames", line: line)
     }
 
     func testTheLensNeedsTheWishOfTheAppAndGlassThatWorks() throws {
@@ -122,14 +120,14 @@ final class TabLensTests: XCTestCase {
         try assertRests(screen, on: 1)
         press(screen, item(1))
         let early = try play(screen, 0.05)
-        XCTAssertNotNil(screen.painter.wake)
+        XCTAssertEqual(screen.hostedPage?.isMoving, true)
         XCTAssertGreaterThan(early.lift, 0)
         XCTAssertLessThan(early.lift, 1)
         XCTAssertGreaterThan(early.frame.width, slot(1).width)
         let lifted = try play(screen, 3)
         XCTAssertEqual(lifted.frame, slot(1).insetBy(dx: -8, dy: -8))
         XCTAssertEqual([lifted.optics, lifted.lift], [1, 1])
-        XCTAssertNil(screen.painter.wake, "a held lens that stands still asks for no frames")
+        XCTAssertEqual(screen.hostedPage?.isMoving, false, "a held lens that stands still asks for no frames")
         release(screen, item(1))
         let landing = try play(screen, 0.1)
         XCTAssertGreaterThan(landing.optics, landing.lift, "the glass stays longer than the size")
@@ -229,23 +227,25 @@ final class TabLensTests: XCTestCase {
     func testAnotherAnswerOfTheAppEndsThePressAndChangesTheMarker() throws {
         for wish in [true, false] {
             TabGroup.lensEnabled = { wish }
-            let screen = try open(Self.elastic + Self.bar), tabs = try XCTUnwrap(screen.painter.tabs)
+            let screen = try open(Self.elastic + Self.bar), tabs = try XCTUnwrap(screen.hostedPage)
             press(screen, item(2))
             frame(screen, after: 0.5)
-            XCTAssertTrue(tabs.isHeld)
+            XCTAssertTrue(tabs.hasTab)
             TabGroup.lensEnabled = { !wish }
             frame(screen, after: 0.5)
-            XCTAssertEqual(tabs.hasLens, !wish)
-            XCTAssertFalse(tabs.isHeld)
-            XCTAssertEqual(tabs.marker(at: time).frame, slot(1))
-            XCTAssertEqual(tabs.marker(at: time).plates.map(\.opacity), [0, 0])
-            XCTAssertNil(tabs.pose(of: try XCTUnwrap(screen.element(withId: "tabs.item.c")), at: time))
-            XCTAssertTrue(screen.painter.externalGlassPresses.isEmpty)
+            XCTAssertEqual(tabs.observe([.string("tabLens"), .double(time)])?.isAtEnd, wish)
+            XCTAssertFalse(tabs.hasTab)
+            let marker = try XCTUnwrap(tabs.tabMarker())
+            XCTAssertEqual(marker.frame, slot(1))
+            XCTAssertEqual(marker.plates.map(\.opacity), [0, 0])
+            XCTAssertEqual(tabs.observe([.string("tabPose"), .string("tabs.item.c")])?.isAtEnd, true)
+            var stretch = try XCTUnwrap(tabs.observe([.string("tabStretch")]))
+            XCTAssertEqual((0..<4).map { _ in stretch.double() }, [1, 1, 0, 0])
             release(screen, item(2))
             XCTAssertEqual(log(screen), "")
             TabGroup.lensEnabled = { wish }
             press(screen, item(2))
-            XCTAssertEqual(tabs.hasLens, wish, "a press asks again")
+            XCTAssertEqual(tabs.observe([.string("tabLens"), .double(time)])?.isAtEnd, !wish, "a press asks again")
         }
     }
 
@@ -299,17 +299,17 @@ final class TabLensTests: XCTestCase {
     }
 
     func testASecondPressLiftsTheBarFromWhereItIs() throws {
-        let screen = try open(Self.elastic + Self.bar), bar = try XCTUnwrap(screen.element(withId: "tabs"))
-        func scale() -> Double { screen.painter.externalGlassPose(bar, size: bar.layerFrame.size)?.a ?? 1 }
+        let screen = try open(Self.elastic + Self.bar), tabs = try XCTUnwrap(screen.hostedPage)
+        func scale() throws -> Double { var read = tabs.observe([.string("tabStretch")]); return try XCTUnwrap(read?.double()) }
         press(screen, item(0))
         try play(screen, 0.3)
         release(screen, item(0))
         try play(screen, 0.05)
-        let shown = scale()
+        let shown = try scale()
         XCTAssertGreaterThan(shown, 1.01)
         press(screen, item(2))
         screen.frame(size, scale: 2, time: time)
-        XCTAssertEqual(scale(), shown, accuracy: 1e-9)
+        XCTAssertEqual(try scale(), shown, accuracy: 1e-9)
     }
 
     func testAnElasticBarStretchesWithoutGlassToo() throws {

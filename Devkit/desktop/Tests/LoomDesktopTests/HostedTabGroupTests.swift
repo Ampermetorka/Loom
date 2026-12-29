@@ -80,10 +80,7 @@ final class HostedTabGroupTests: LayerWindowTestCase {
     private func marker(_ hosted: Hosted) throws -> CGRect { try XCTUnwrap(hosted.screen.hostedPage?.tabMarker()).frame }
     private func item(_ index: Int, _ shift: Int = 0) -> CGPoint { CGPoint(x: 20 + 4 + 98 * index + 49 + shift, y: 34) }
 
-    private func takeEvents() -> [String] {
-        defer { events = [] }
-        return events
-    }
+    private func takeEvents() -> [String] { defer { events = [] }; return events }
 
     func testThePointerTellsTheAppWhatItChose() throws {
         let hosted = try open()
