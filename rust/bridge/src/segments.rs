@@ -62,21 +62,6 @@ impl Look {
         layout
     }
 
-    pub fn height(self) -> f64 {
-        self.style().height()
-    }
-
-    pub fn widths(self, widths: &mut [f64]) {
-        let separate = Self {
-            overlapping: false,
-            ..self
-        };
-        let layout = separate.layout(widths);
-        for (width, slot) in widths.iter_mut().zip(layout.slots(0.)) {
-            *width = slot.width;
-        }
-    }
-
     pub fn maximum(self, labels: &[f64]) -> f64 {
         self.layout(labels).maximum
     }
@@ -123,18 +108,10 @@ impl Look {
     }
 }
 
-pub fn fit(widths: &mut [f64], space: f64, allowance: f64) -> bool {
-    segments::fit_widths(widths, space, allowance, &mut Vec::new())
-}
-
 pub fn selection(position: f64, slots: &[ControlRect]) -> ControlRect {
     segments::selection_in(&frames(slots), position)
         .map(Into::into)
         .unwrap_or_default()
-}
-
-pub fn position(x: f64, slots: &[ControlRect]) -> f64 {
-    segments::position(x, &frames(slots))
 }
 
 #[cfg(test)]
@@ -158,18 +135,54 @@ mod tests {
         }
     }
 
+    fn fit(widths: &mut [f64], space: f64, allowance: f64) -> bool {
+        segments::fit_widths(widths, space, allowance, &mut Vec::new())
+    }
+
+    fn position(x: f64, slots: &[ControlRect]) -> f64 {
+        segments::position(x, &frames(slots))
+    }
+
     #[test]
-    fn slot_widths_of_an_overlapping_strip_keep_the_separate_rule() {
-        let mut separate = [20., 30., 40.];
-        look(306.).widths(&mut separate);
-        let mut overlapping = [20., 30., 40.];
-        Look {
-            overlapping: true,
-            ..look(306.)
-        }
-        .widths(&mut overlapping);
-        assert_eq!(separate, [100., 100., 100.]);
-        assert_eq!(overlapping, separate);
+    fn widths_fit_the_space_or_are_refused() {
+        let mut none: [f64; 0] = [];
+        assert!(fit(&mut none, 100., 10.));
+        let mut wide = [80., 80.];
+        assert!(!fit(&mut wide, 100., 10.));
+        let mut narrow = [40., 20.];
+        assert!(fit(&mut narrow, 100., 10.));
+        assert_eq!(narrow, [50., 50.]);
+    }
+
+    #[test]
+    fn a_centre_between_two_slots_is_a_position_between_them() {
+        let slots = [
+            ControlRect {
+                x: 0.,
+                y: 0.,
+                width: 40.,
+                height: 30.,
+            },
+            ControlRect {
+                x: 40.,
+                y: 0.,
+                width: 60.,
+                height: 30.,
+            },
+        ];
+        assert!((position(45., &slots) - 0.5).abs() <= 0.0001);
+    }
+
+    fn widths(look: Look, labels: &[f64]) -> Vec<f64> {
+        look.layout(labels)
+            .slots(0.)
+            .map(|slot| slot.width)
+            .collect()
+    }
+
+    #[test]
+    fn separate_slots_share_the_width() {
+        assert_eq!(widths(look(306.), &[20., 30., 40.]), [100., 100., 100.]);
     }
 
     #[test]
@@ -198,10 +211,8 @@ mod tests {
             selection: 2.,
             ..look(200.)
         };
-        let mut widths = [10.5, 60.];
-        custom.widths(&mut widths);
-        assert_eq!(widths, [50., 76.]);
-        assert_eq!(custom.height(), 28.);
+        assert_eq!(widths(custom, &[10.5, 60.]), [50., 76.]);
+        assert_eq!(custom.style().height(), 28.);
         assert_eq!(custom.hit(60., &[rect(0., 50.), rect(50., 76.)]), 1);
         assert_eq!(custom.hit(200., &[rect(0., 50.), rect(50., 76.)]), -1);
     }

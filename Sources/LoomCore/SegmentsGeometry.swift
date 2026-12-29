@@ -68,12 +68,6 @@ public enum LoomSegmentsGeometry {
         frames.indices.min { abs(frames[$0].midX - x) < abs(frames[$1].midX - x) }
     }
 
-    public static func slotWidths(itemWidths: [CGFloat], availableWidth: CGFloat, paddingAllowance: CGFloat) -> [CGFloat]? {
-        var widths = itemWidths.map { Double($0) }
-        guard loom_segments_fit(&widths, widths.count, availableWidth, paddingAllowance) else { return nil }
-        return widths.map { CGFloat($0) }
-    }
-
     private static func recordField(_ v: Value, _ key: String) -> Value? {
         if case let .record(r) = v { return r[key] }
         return nil
@@ -96,9 +90,5 @@ public enum LoomSegmentsGeometry {
 
     public static func selectionFrame(at position: CGFloat, slots: [CGRect]) -> CGRect {
         LoomStepSliderGeometry.rect(loom_segments_selection(position, slots.map { LoomControlRect($0) }, slots.count))
-    }
-
-    public static func position(forCenterX x: CGFloat, slots: [CGRect]) -> CGFloat {
-        loom_segments_position(x, slots.map { LoomControlRect($0) }, slots.count)
     }
 }

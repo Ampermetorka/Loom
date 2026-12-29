@@ -70,19 +70,11 @@ public struct LoomSegmentsLayout {
 
     fileprivate var labelWidths: [Double] { labelSizes.map { Double($0.width) } }
 
-    public var controlHeight: CGFloat { loom_segments_height(look) }
-
     public var selectionInset: CGFloat { compactStyle?.selectionInset ?? LoomSegmentsGeometry.lensInset }
     public var slotInset: CGFloat { compactStyle == nil ? LoomSegmentsGeometry.lensInset : 0 }
     public var availableWidth: CGFloat { max(0, bounds.width - slotInset * 2) }
     public var springDuration: TimeInterval { compactStyle?.springDuration ?? 0.4 }
     public var rightToLeft: Bool { elementRightToLeft || compactStyle?.rightToLeft == true }
-
-    public var slotWidths: [CGFloat] {
-        var widths = labelWidths
-        loom_segments_widths(look, &widths, widths.count)
-        return widths.map { CGFloat($0) }
-    }
 
     public var maximumScrollOffset: CGFloat { loom_segments_maximum(look, labelWidths, labelSizes.count) }
 
