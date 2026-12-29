@@ -216,46 +216,22 @@ public final class Skeleton3D {
     }
 }
 
-public struct AnimationTrack3D {
-    public let jointIndex: Int
-    public let times: [Float]
-    public let translations: [F3], rotations: [F4], scales: [F3]
-}
-
-public struct AnimationEvent3D: Equatable {
-    public let time: Float
-    public let name: String
-}
+public typealias AnimationEvent3D = ModelPreviewPayload.AnimationEvent
 
 public final class AnimationClip3D {
     public let name: String
     public let duration: Float
-    private let channels: [LoomJointTrack]
     fileprivate let data: LoomBridgeObject
     fileprivate let byteCost: Int
 
-    public var tracks: [AnimationTrack3D] {
-        channels.map { track in
-            var keys = [LoomJointKey](repeating: LoomJointKey(), count: Int(track.keys))
-            let state = data.use { loom_pose_keys($0, track.joint, &keys, keys.count) }
-            precondition(state == LOOM_BRIDGE_DONE)
-            return AnimationTrack3D(jointIndex: Int(track.joint), times: keys.map(\.time),
-                                    translations: track.channels & 1 == 0 ? [] : keys.map { $0.pose.translation.vector },
-                                    rotations: track.channels & 2 == 0 ? [] : keys.map { $0.pose.rotation.vector },
-                                    scales: track.channels & 4 == 0 ? [] : keys.map { $0.pose.scale.vector })
-        }
-    }
-    public let trackForJoint: [Int32]
     public let events: [AnimationEvent3D]
 
-    init(_ clip: ModelPreviewPayload.AnimationClip, morphs: ModelPreviewPayload.MorphClip?, jointCount: Int, values: inout [Float]) throws {
+    init(_ clip: ModelPreviewPayload.AnimationClip, morphs: ModelPreviewPayload.MorphClip?, values: inout [Float]) throws {
         name = clip.name
         duration = max(clip.duration, morphs?.duration ?? 0)
         values.removeAll(keepingCapacity: true)
         values.reserveCapacity(clip.tracks.reduce(0) { $0 + $1.times.count + $1.translations.count + $1.rotations.count + $1.scales.count })
-        var lut = [Int32](repeating: -1, count: jointCount)
-        channels = clip.tracks.enumerated().map { index, t in
-            lut[Int(t.jointIndex)] = Int32(index)
+        let channels = clip.tracks.map { t in
             values += t.times
             values += t.translations
             values += t.rotations
@@ -265,10 +241,7 @@ public final class AnimationClip3D {
         }
         byteCost = values.count * 4
         data = try LoomBridgeObject(loom_pose_clip(channels, channels.count, values, values.count))
-        trackForJoint = lut
-        events = clip.events
-            .map { AnimationEvent3D(time: $0.time, name: $0.name) }
-            .sorted { $0.time < $1.time }
+        events = clip.events.sorted { $0.time < $1.time }
     }
 }
 
@@ -376,7 +349,7 @@ public final class Model3DAsset {
                 guard state == LOOM_BRIDGE_DONE else { throw LoomBridgeError.failed }
                 morphBytes += (track.times.count + track.weights.count) * 4
             }
-            let built = try AnimationClip3D(c, morphs: animation, jointCount: jointCount, values: &keys)
+            let built = try AnimationClip3D(c, morphs: animation, values: &keys)
             if clipMap[built.name] == nil { clipMap[built.name] = clipList.count }
             clipList.append(built)
         }
