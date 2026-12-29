@@ -241,7 +241,7 @@ pub mod reference;
 mod sections;
 
 mod command;
-pub(crate) use command::run;
+pub(crate) use command::{custom, document, host_pages, run};
 
 #[cfg(test)]
 mod tests {

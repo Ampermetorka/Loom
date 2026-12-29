@@ -4,6 +4,23 @@ use loom_compiler::command::{HELP, USAGE};
 use std::process::Command;
 
 #[test]
+fn a_tool_with_too_many_words_shows_the_usage() {
+    for args in [
+        &["tool"][..],
+        &["tools", "loom_docs"],
+        &["tool", "loom_docs", "{}", "{}"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_loomc"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert_eq!(output.stderr, USAGE.as_bytes(), "{args:?}");
+    }
+}
+
+#[test]
 fn help_matches_the_swift_command_line() {
     for name in ["help", "-h", "--help"] {
         for json in [false, true] {

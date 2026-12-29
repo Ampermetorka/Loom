@@ -61,8 +61,6 @@ fn main() -> ExitCode {
             print!("{HELP}");
         }
         ExitCode::SUCCESS
-    } else if args == ["tool"] {
-        loom_compiler::command::run(Vec::new())
     } else if loom_tools::fuzz::handles(&args) {
         loom_tools::fuzz::run(&args)
     } else if uses_runtime(&args) {

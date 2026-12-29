@@ -165,7 +165,13 @@ impl<'a> Arguments<'a> {
         }
     }
     pub fn runtime_environment(&self) -> Result<Configured, String> {
-        let mut configured = self.environment()?;
+        self.runtime_environment_with(|_, _| {})
+    }
+    pub(crate) fn runtime_environment_with(
+        &self,
+        observe: impl FnMut(&loom_compiler::libraries::Library, &crate::Value),
+    ) -> Result<Configured, String> {
+        let mut configured = self.environment_with(observe)?;
         let folder = |p: &Profile| p.theme_directory.clone();
         let mut theme_directory = configured.profile.as_ref().and_then(folder);
         let mut root = configured.root.clone();
