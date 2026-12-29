@@ -38,7 +38,8 @@ impl Item {
 
 impl Frame {
     pub(super) fn is_behind(&self, items: &Range<usize>) -> bool {
-        self.hidden > 0 && items.end <= self.hidden || self.behind.contains(items)
+        self.hidden > 0 && items.end <= self.hidden
+            || self.behind.binary_search_by_key(&(items.end, items.start), |range| (range.end, range.start)).is_ok()
     }
 }
 
@@ -59,24 +60,27 @@ impl Stage {
         if moving.is_empty() {
             return;
         }
-        moving.sort_by_key(|moving| moving.items.end);
+        moving.sort_by_key(|moving| (moving.items.end, moving.items.start));
         let (covers, readers) = above(items, &mut moving, parts, self.scale);
-        for Moving { items, source, covers: over, readers: read } in moving {
-            if over == 0 {
-                continue;
-            }
-            let area = match source {
-                Source::Known(area) => Some(area),
-                Source::Arc(at) => self.frame.arcs[at].clone().reach(self),
-                Source::Part(at) => parts[at].reach(self),
-            };
-            let is_behind = area.is_some_and(|area| {
-                covers[..over].iter().any(|cover| area.is_contained_within(cover))
-                    && !readers[..read].iter().any(|read| read.intersects(&area))
-                    && !self.layers.reads_item(items.start, &area)
+        for group in moving.chunk_by(|a, b| a.items == b.items) {
+            let items = &group[0].items;
+            let is_behind = group.iter().all(|motion| {
+                if motion.covers == 0 {
+                    return false;
+                }
+                let area = match motion.source {
+                    Source::Known(area) => Some(area),
+                    Source::Arc(at) => self.frame.arcs[at].clone().reach(self),
+                    Source::Part(at) => parts[at].reach(self),
+                };
+                area.is_some_and(|area| {
+                    covers[..motion.covers].iter().any(|cover| area.is_contained_within(cover))
+                        && !readers[..motion.readers].iter().any(|read| read.intersects(&area))
+                        && !self.layers.reads_item(items.start, &area)
+                })
             });
             if is_behind {
-                self.frame.behind.push(items);
+                self.frame.behind.push(items.clone());
             }
         }
     }
@@ -264,6 +268,23 @@ mod tests {
             let scene = end();
             assert!(scene.turns_by(scene.time + 0.125), "{at}");
         }
+        reset();
+    }
+
+    #[test]
+    fn empty_parts_at_the_same_position_can_paint_in_different_places() {
+        let _guard = exclusive();
+        reset();
+        begin(rect(0., 0., 120., 90.), 1.);
+        card(0., 0., 8., 8., 0., SOLID);
+        for x in [40., 104.] {
+            loom_clip_push(x, 40., 8., 8.);
+            loom_part_begin();
+            assert_ne!(loom_part_end(0.25, stop), 0);
+            loom_clip_pop();
+        }
+        card(20., 20., 80., 60., 0., SOLID);
+        assert!(end().has_parts());
         reset();
     }
 

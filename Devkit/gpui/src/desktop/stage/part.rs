@@ -290,6 +290,8 @@ impl Part {
             Draw::Scene(step) => step.draw.bounds.intersect(&step.draw.image),
             #[cfg(feature = "desktop")]
             Draw::Blink(step) => step.bounds,
+            #[cfg(feature = "desktop")]
+            Draw::Spin(_) => self.clip,
         };
         Some(area.intersect(&self.clip))
     }
