@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod effects;
+pub(crate) mod flat;
 pub(crate) mod ink;
 mod pack;
 

@@ -1,8 +1,17 @@
 use super::{guard, lend};
-use crate::{pixels::ink, scroll::ControlRect};
+use crate::{
+    pixels::{flat, ink},
+    scroll::ControlRect,
+};
 use loom_motion::Size;
 
+impl super::Number for flat::Layer {}
+
 control_calls! {
+    fn loom_flat_overlaps(a:ControlRect, b:ControlRect) -> bool = false,
+        flat::overlaps(a, b);
+    fn loom_flat_level(layers:*const flat::Layer, count:usize, frame:ControlRect) -> usize = 0,
+        lend(layers, count, |layers| flat::level(layers.unwrap_or_default(), frame));
     fn loom_ink_turn(frame:ControlRect, ax:f64, ay:f64, degrees:f64, scale:f64, sx:f64, sy:f64, mirrored:bool) -> ink::Turn = ink::Turn::default(),
         ink::turn(frame, ax, ay, degrees, scale, sx, sy, mirrored);
     fn loom_ink_shadow(plain:f64, clipped:bool, themed:bool, path:bool, content:bool, radius:ink::Number, opacity:ink::Number, x:ink::Number, y:ink::Number) -> ink::Shadow = ink::Shadow::default(),
