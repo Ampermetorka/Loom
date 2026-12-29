@@ -296,6 +296,7 @@ mod tests {
         let mut opens = 0;
         assert!(connect_with(|| { opens += 1; Ok(bus::testing::client(&address1)) }, on_finished));
         assert_eq!(opens, 1);
+        daemon1.signal("-STOP");
         assert!(queue(1));
         assert!(connect_with(|| { opens += 1; Ok(bus::testing::client(&address1)) }, on_finished));
         assert_eq!(opens, 1);
@@ -316,6 +317,7 @@ mod tests {
         let (daemon2, address2) = bus::testing::daemon();
         assert!(connect_with(|| { opens += 1; Ok(bus::testing::client(&address2)) }, on_finished));
         assert_eq!(opens, 2);
+        daemon2.signal("-STOP");
         assert!(queue(2));
         loom_thumbnails_cancel(2);
         drop(daemon2);
@@ -325,9 +327,11 @@ mod tests {
         let (daemon3, address3) = bus::testing::daemon();
         assert!(connect_with(|| { opens += 1; Ok(bus::testing::client(&address3)) }, on_finished));
         assert_eq!(opens, 3);
+        daemon3.signal("-STOP");
         assert!(queue(3));
         loom_thumbnails_cancel(3);
         drop(daemon3);
         wait_disconnected();
+        assert_eq!(CALLBACKS.load(Ordering::SeqCst), 1);
     }
 }
