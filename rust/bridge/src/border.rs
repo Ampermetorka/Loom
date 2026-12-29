@@ -7966,6 +7966,34 @@ use loom_render::text::letters;
 use crate::clock::ParsedCurve;
 
 control_calls! {
+    fn loom_host_keyframes(input:*const u8,count:usize,copies:bool,out:*mut u8,capacity:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
+        let Some(data) = lend(input, count, |input| crate::page::keyframes::frames(input?,copies)) else { return REFUSED_ANSWER };
+        let length = data.len();
+        if length > capacity { return crate::bytes(|| Some(data)) }
+        lend_mut(out, capacity, |out| {
+            let Some(dest) = out.and_then(|v| v.get_mut(..length)) else { return FAILED_ANSWER };
+            dest.copy_from_slice(&data);
+            LoomBridgeAnswer { length, ..LoomBridgeAnswer::empty(DONE) }
+        })
+    };
+    fn loom_frame_grid(start:f64,end:f64,step:f64,limit:usize,out:*mut f64) -> usize = 0, {
+        if limit == 0 || limit > 1 << 20 { 0 } else {
+            lend_mut(out, limit, |target| {
+                let Some(target) = target else { return 0; };
+                let grid = loom_runtime::display::frame_plan::grid(start,end,step,limit);
+                target[..grid.len()].copy_from_slice(&grid);
+                grid.len()
+            })
+        }
+    };
+    fn loom_host_spring(omega:f64,damping:f64) -> clock::HostSpring = clock::HostSpring::new(loom_motion::SpringCurve::new(0.,1.)),
+        clock::HostSpring::new(loom_motion::SpringCurve::new(omega,damping));
+    fn loom_host_settling_spring(mass:f64,stiffness:f64,damping:f64,duration:f64) -> clock::HostSpring = clock::HostSpring::new(loom_motion::SpringCurve::new(0.,1.)),
+        clock::HostSpring::new(loom_motion::SpringCurve::settling_in(mass,stiffness,damping,duration));
+    fn loom_host_spring_duration(mass:f64,stiffness:f64,damping:f64) -> f64 = 0., loom_motion::SpringCurve::duration(mass,stiffness,damping);
+    fn loom_host_spring_remaining(spring:clock::HostSpring,time:f64) -> f64 = 0., spring.curve.remaining(time);
+    fn loom_host_spring_impulse(spring:clock::HostSpring,time:f64) -> f64 = 0., spring.impulse(time);
+    fn loom_host_spring_settle(spring:clock::HostSpring,distance:f64,tolerance:f64,rate:f64,limit:f64) -> f64 = 0., spring.curve.settling_time(distance,tolerance,rate,limit);
     fn loom_curve_name(text:*const u8,count:usize,timing:bool) -> ParsedCurve = ParsedCurve::default(),
         lend_optional(text, count, |bytes| ParsedCurve::name(bytes, timing));
     fn loom_curve_value(data:*const u8,count:usize) -> ParsedCurve = ParsedCurve::default(),
