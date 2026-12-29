@@ -441,6 +441,7 @@ mod hosted {
                 };
                 let list =
                     |items: Vec<&str>| Value::list(items.into_iter().map(Value::string).collect());
+                let [integers, bits, issues] = parsed.numeric_options();
                 let values = loom_compiler::Record::from_pairs(
                     parsed
                         .values
@@ -449,6 +450,9 @@ mod hosted {
                 );
                 Ok(encode(&object([
                     ("positionals", list(parsed.words)),
+                    ("integers", Value::Record(integers)),
+                    ("doubleBits", Value::Record(bits)),
+                    ("issues", Value::Record(issues)),
                     ("values", Value::Record(values)),
                     ("libraries", list(parsed.libraries)),
                     ("flags", list(parsed.flags.into_iter().collect())),

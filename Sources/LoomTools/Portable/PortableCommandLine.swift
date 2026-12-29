@@ -32,6 +32,17 @@ public struct LoomPortableCommandLine {
         package let values: [String: String]
         let libraries: [String]
         package let flags: Set<String>
+        private let integers: [String: Int], doubleBits: [String: Int64], issues: [String: String]
+
+        package func integer(_ name: String) throws -> Int? {
+            if let issue = issues[name] { throw LoomToolError(issue) }
+            return integers[name]
+        }
+
+        package func number(_ name: String) throws -> Double? {
+            if let issue = issues[name] { throw LoomToolError(issue) }
+            return doubleBits[name].map { Double(bitPattern: UInt64(bitPattern: $0)) }
+        }
     }
 
     package struct ResolvedEnvironment {
@@ -230,12 +241,9 @@ public struct LoomPortableCommandLine {
         host: LoomHostProfile,
         currentDirectory: URL
     ) throws -> ResolvedEnvironment {
-        let trust = try parsed.values["--trust"].map { name in
-            guard let value = LoomTrust.allCases.first(where: { $0.name == name }) else {
-                throw LoomToolError("--trust takes untrusted, user or app")
-            }
-            return value
-        } ?? .app
+        guard let raw = try parsed.integer("--trust"), let trust = LoomTrust(rawValue: UInt8(clamping: raw)) else {
+            throw LoomToolError("Invalid trust level")
+        }
         let (profile, libraries) = try loadProfile(host, directory: parsed.values["--profile"], prelude: parsed.values["--prelude"], manifests: parsed.libraries, in: currentDirectory)
         let root = parsed.values["--repo"].map { resolvePath($0, relativeTo: currentDirectory).standardizedFile }
             ?? profile.tooling.repositoryRoot(from: currentDirectory)
@@ -278,8 +286,8 @@ public struct LoomPortableCommandLine {
             let report = try LoomContractTests.run(catalog, prelude: env.profile.prelude ?? "", reference: reference)
             return CommandOutcome(ok: report["passed"] as? Bool == true, message: jsonString(report), payload: report)
         case "graph":
-            guard let limit = Int(parsed.values["--limit"] ?? "80") else { throw LoomToolError("--limit takes an integer") }
-            guard let offset = Int(parsed.values["--offset"] ?? "0") else { throw LoomToolError("--offset takes an integer") }
+            let limit = try parsed.integer("--limit") ?? 80
+            let offset = try parsed.integer("--offset") ?? 0
             let env = try resolveEnvironment(parsed, host: host, currentDirectory: currentDirectory)
             guard let root = env.root else { throw LoomToolError("A project root is required") }
             let graph = try LoomProjectGraph.graph(parsed.positionals[0], root: root, profile: env.profile, libraries: env.libraries, trust: env.trust, theme: env.theme, limit: limit, offset: offset)

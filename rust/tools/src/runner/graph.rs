@@ -206,17 +206,8 @@ fn run(args: &[String], workers: usize, batch: usize) -> Result<String, String> 
     let parsed = Arguments::parse("graph", args, &options, &[])?;
     parsed.require("graph", 1..=1)?;
     let query = parsed.words[0];
-    let integer = |name: &str, default: &str| {
-        parsed
-            .values
-            .get(name)
-            .copied()
-            .unwrap_or(default)
-            .parse::<i64>()
-            .map_err(|_| format!("{name} takes an integer"))
-    };
-    let limit = integer("--limit", "80")?.min(200);
-    let offset = integer("--offset", "0")?;
+    let limit = parsed.integer("--limit")?.unwrap_or(80).min(200);
+    let offset = parsed.integer("--offset")?.unwrap_or(0);
     let config = parsed.environment()?.discover_repository()?;
     let root = config.root.as_deref().ok_or("A project root is required")?;
     let files = files::screens(root, true);

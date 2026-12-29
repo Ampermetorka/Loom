@@ -145,6 +145,76 @@ impl<'a> Arguments<'a> {
         Ok((parsed, false))
     }
 
+    fn trust(&self) -> Result<Trust, String> {
+        let trust = match self.values.get("--trust").copied().unwrap_or("app") {
+            "app" => Trust::App,
+            "user" => Trust::User,
+            "untrusted" => Trust::Untrusted,
+            _ => return Err("--trust takes untrusted, user or app".into()),
+        };
+        Ok(trust)
+    }
+
+    pub fn integer(&self, name: &str) -> Result<Option<i64>, String> {
+        self.values
+            .get(name)
+            .map(|text| match name {
+                "--top" => text
+                    .parse()
+                    .ok()
+                    .filter(|&n| n > 0)
+                    .ok_or_else(|| "--top takes a positive number".to_owned()),
+                _ => text.parse().map_err(|_| format!("{name} takes an integer")),
+            })
+            .transpose()
+    }
+
+    pub fn anonymize(&self) -> Result<bool, String> {
+        match self.values.get("--anonymize").copied().unwrap_or("false") {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err("--anonymize takes true or false".into()),
+        }
+    }
+
+    pub fn numeric_options(&self) -> [loom_compiler::Record; 3] {
+        use loom_compiler::{Record, Value};
+        let mut integers = Record::empty();
+        let mut bits = Record::empty();
+        let mut issues = Record::empty();
+        match self.trust() {
+            Ok(trust) => integers.set(
+                "--trust",
+                Value::Int(match trust {
+                    Trust::Untrusted => 0,
+                    Trust::User => 1,
+                    Trust::App => 2,
+                }),
+            ),
+            Err(message) => issues.set("--trust", Value::string(&message)),
+        }
+        for &name in self.values.keys() {
+            let value = match name {
+                "--width" | "--inset" => self
+                    .number(name)
+                    .map(|v| (v.map(|x| x.to_bits() as i64), &mut bits)),
+                "--anonymize" => self
+                    .anonymize()
+                    .map(|yes| (Some(i64::from(yes)), &mut integers)),
+                "--limit" | "--offset" | "--tokens" | "--top" | "--step" => {
+                    self.integer(name).map(|v| (v, &mut integers))
+                }
+                _ => continue,
+            };
+            match value {
+                Ok((Some(n), out)) => out.set(name, Value::Int(n)),
+                Ok((None, _)) => {}
+                Err(message) => issues.set(name, Value::string(&message)),
+            }
+        }
+        [integers, bits, issues]
+    }
+
     pub(crate) fn number(&self, name: &str) -> Result<Option<f64>, String> {
         self.values
             .get(name)
@@ -214,12 +284,7 @@ impl<'a> Arguments<'a> {
         base: Environment,
         mut observe: impl FnMut(&loom_compiler::libraries::Library, &crate::Value),
     ) -> Result<Configured, String> {
-        let trust = match self.values.get("--trust").copied().unwrap_or("app") {
-            "app" => Trust::App,
-            "user" => Trust::User,
-            "untrusted" => Trust::Untrusted,
-            _ => return Err("--trust takes untrusted, user or app".into()),
-        };
+        let trust = self.trust()?;
         let mut env = Environment { trust, ..base };
         let mut profile = None;
         let mut profile_inputs = Vec::new();
@@ -358,4 +423,31 @@ pub fn help(program: &str, flags: &[String], developer: bool) -> String {
         .join(" ");
     text.replace("loomc", program)
         .replace("[--host-prelude]", &options)
+}
+
+#[cfg(test)]
+mod numeric_tests {
+    use super::*;
+    use loom_compiler::Value;
+
+    #[test]
+    fn host_defers_numeric_errors_until_each_option_is_used() {
+        let args = ["screen", "--width", "-inf", "--tokens", "10.1"].map(str::to_owned);
+        let (options, _) = Arguments::for_host("tree", &args, "loom", &[], false).unwrap();
+        let [_, bits, errors] = options.numeric_options();
+        assert_eq!(
+            bits.get("--width"),
+            Some(&Value::Int(f64::NEG_INFINITY.to_bits() as i64))
+        );
+        assert_eq!(
+            errors.get("--tokens").and_then(Value::as_str),
+            Some("--tokens takes an integer")
+        );
+        let args = ["screen", "--top", "0"].map(str::to_owned);
+        let (options, _) = Arguments::for_host("profile", &args, "loom", &[], false).unwrap();
+        assert_eq!(
+            options.integer("--top").unwrap_err(),
+            "--top takes a positive number"
+        );
+    }
 }

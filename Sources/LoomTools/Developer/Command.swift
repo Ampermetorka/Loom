@@ -52,18 +52,6 @@ public struct LoomDeveloperCommand {
         let rightToLeft = parsed.flags.contains("--rtl")
         lazy var tools = LoomDeveloperTools(root: env.root, libraries: env.libraries, profile: env.profile, trust: env.trust)
         let scenario = values["--scenario"]
-        func number(_ name: String) throws -> Double? {
-            try values[name].map { value in
-                guard let number = Double(value) else { throw LoomToolError("\(name) takes a number") }
-                return number
-            }
-        }
-        func integer(_ name: String) throws -> Int? {
-            try values[name].map { value in
-                guard let number = Int(value) else { throw LoomToolError("\(name) takes an integer") }
-                return number
-            }
-        }
         func result(_ message: String, _ payload: [String: Any], ok: Bool = true) -> Result {
             Result(ok: ok, message: message, payload: payload)
         }
@@ -113,8 +101,8 @@ public struct LoomDeveloperCommand {
             let success = ["satisfied", "success"].contains(report["stop"] as? String ?? "")
             return result(LoomPortableCommandLine.jsonString(report), report, ok: success)
         case "record":
-            guard let anonymize = Bool(values["--anonymize"] ?? "false") else { throw LoomToolError("--anonymize takes true or false") }
-            let report = try tools.record(screen(positionals[0]), scenario: scenario, width: number("--width"), step: integer("--step") ?? -1, element: values["--element"], anonymize: anonymize)
+            let anonymize = try parsed.integer("--anonymize") == 1
+            let report = try tools.record(screen(positionals[0]), scenario: scenario, width: parsed.number("--width"), step: parsed.integer("--step") ?? -1, element: values["--element"], anonymize: anonymize)
             return result(LoomPortableCommandLine.jsonString(report), report)
         case "budget":
             let report = try tools.budget(screen(positionals[0]), scenario: scenario)
@@ -136,24 +124,21 @@ public struct LoomDeveloperCommand {
             let failures = report.failed.keys.sorted().map { "\($0): \(report.failed[$0] ?? "")" }
             return result((["\(report.screens.count) screens, \(report.failed.count) failed"] + failures).joined(separator: "\n"), values["--output"] == nil ? try object(report) : ["screens": report.screens.count, "failed": report.failed])
         case "validate":
-            let issues = try tools.validateLayout(screen(positionals[0]), scenario: scenario, width: number("--width"), inset: number("--inset") ?? 0)
+            let issues = try tools.validateLayout(screen(positionals[0]), scenario: scenario, width: parsed.number("--width"), inset: parsed.number("--inset") ?? 0)
             return result(LoomPortableCommandLine.jsonString(issues), ["findings": issues])
         case "query":
-            let rows = try tools.tree(screen(positionals[0]), scenario: scenario, width: number("--width"), analysis: true)
-            let payload = try LoomElementIndex(rows).query(positionals[1], tokens: integer("--tokens") ?? 2000)
+            let rows = try tools.tree(screen(positionals[0]), scenario: scenario, width: parsed.number("--width"), analysis: true)
+            let payload = try LoomElementIndex(rows).query(positionals[1], tokens: parsed.integer("--tokens") ?? 2000)
             return result(LoomPortableCommandLine.jsonString(payload), payload)
         case "tree":
-            let elements = try tools.tree(screen(positionals[0]), scenario: scenario, element: values["--element"], question: values["--question"], tokens: integer("--tokens"), width: number("--width"))
+            let elements = try tools.tree(screen(positionals[0]), scenario: scenario, element: values["--element"], question: values["--question"], tokens: parsed.integer("--tokens"), width: parsed.number("--width"))
             if values["--question"] != nil {
                 return result(LoomPortableCommandLine.jsonString(elements), ["elements": elements])
             }
             return result(LoomDeveloperTools.describeTree(elements), ["elements": elements])
         case "profile":
             let report = try tools.profile(screen(positionals[0]), scenario: scenario)
-            let top = try values["--top"].map { value in
-                guard let count = Int(value), count > 0 else { throw LoomToolError("--top takes a positive number") }
-                return count
-            } ?? 15
+            let top = try parsed.integer("--top") ?? 15
             return result(report.summary(top: top), try object(report))
         case "run":
             guard let path = values["--journal"] else { throw LoomToolError("\(program) run requires --journal <out.json>") }

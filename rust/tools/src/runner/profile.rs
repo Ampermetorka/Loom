@@ -89,14 +89,7 @@ pub fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<String, Strin
     })?;
     drop(probe);
     let phases = walk(&page, &scenario, &mut |_| {})?;
-    let top = match parsed.values.get("--top") {
-        None => 15,
-        Some(top) => top
-            .parse::<i64>()
-            .ok()
-            .filter(|&top| top > 0)
-            .ok_or("--top takes a positive number")? as usize,
-    };
+    let top = parsed.integer("--top")?.unwrap_or(15) as usize;
     if !parsed.json {
         return Ok(summary(&phases, &tables, top));
     }

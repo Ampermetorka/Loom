@@ -794,18 +794,11 @@ pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
     let configured = parsed.runtime_environment()?.measured_with(fonts);
     parsed.require("record", 1..=1)?;
     let value = |name: &str| parsed.values.get(name).copied();
-    let anonymize = match value("--anonymize").unwrap_or("false") {
-        "true" => true,
-        "false" => false,
-        _ => return Err("--anonymize takes true or false".into()),
-    };
+    let anonymize = parsed.anonymize()?;
     let file = files::screen(configured.root.as_deref(), parsed.words[0])
         .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
     let width = parsed.number("--width")?;
-    let step = value("--step")
-        .map(|text| text.parse::<i64>().map_err(|_| "--step takes an integer"))
-        .transpose()?
-        .unwrap_or(-1);
+    let step = parsed.integer("--step")?.unwrap_or(-1);
     let options = Options {
         width,
         step,
