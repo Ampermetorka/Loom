@@ -451,8 +451,14 @@ public final class LoomRustSession {
     private var rustCurve: LoomCurve?
     public weak var replacement: LoomRustSession? { didSet { if replacement != nil { retire() } } }
 
-    private func retire() {
+    package var onPageRetired: (() -> Void)?
+    package var onPagePresentation: ((Bool) -> Void)?
+    package private(set) var answering = false
+
+    package func retire() {
+        guard !pageRefused else { return }
         pageRefused = true
+        onPageRetired?()
         stopPageRows()
         schedule(.infinity)
         cancelScheduledActions()
@@ -1340,10 +1346,10 @@ public final class LoomRustSession {
         let opened = loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask)
         chunks = []; chunkShapes = []; rowsAhead = nil
         do { handle = try LoomBridgeObject(opened) }
-        catch LoomPageFailure.frameLimit { runtime?.exceeded = "frame instruction limit"; return false }
-        catch LoomPageFailure.elementLimit { runtime?.exceeded = "more than \(runtime?.maximumElements ?? LoomRuntimeLimits.elements) elements"; return false }
-        catch LoomPageFailure.timeLimit { runtime?.exceeded = "evaluation ran longer than \(LoomRuntimeLimits.evaluationSeconds) s"; return false }
-        catch { return false }
+        catch LoomPageFailure.frameLimit { failure = LoomPageFailure.frameLimit; runtime?.exceeded = "frame instruction limit"; return false }
+        catch LoomPageFailure.elementLimit { failure = LoomPageFailure.elementLimit; runtime?.exceeded = "more than \(runtime?.maximumElements ?? LoomRuntimeLimits.elements) elements"; return false }
+        catch LoomPageFailure.timeLimit { failure = LoomPageFailure.timeLimit; runtime?.exceeded = "evaluation ran longer than \(LoomRuntimeLimits.evaluationSeconds) s"; return false }
+        catch { failure = error; return false }
         if let profiler, var reply = request([.string("openingProfile")]) { profiler.probe.read(&reply) }
         if defaultAwaitTimeout != LoomRuntimeLimits.defaultAwaitTimeout, !setAwaitTimeout(defaultAwaitTimeout) { return false }
         return runtime == nil && rule == nil || deliver([.int(2), .int(0)]) != nil
@@ -1354,6 +1360,9 @@ public final class LoomRustSession {
 
     private static func handleAsk(_ host: UInt64, _ kind: UInt32, _ request: UInt64, _ length: Int) {
         guard let session = lock.withLock({ hosts[host]?.session }) else { return }
+        let wasAnswering = session.answering
+        session.answering = true
+        defer { session.answering = wasAnswering }
         let runtime = session.runtime
         let environment: LoomEnvironment? = session.projection?.environment ?? session.environment ?? session.rule?.environment
         var bytes = [UInt8](repeating: 0, count: length)
@@ -1512,11 +1521,11 @@ public final class LoomRustSession {
     package func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { value([.string("eval"), .int(Int(expression)), .list(locals)]) }
     @discardableResult package func send(_ event: [Value]) -> [Int] {
         if event.first == .int(10) { dirty = true }
-        if event.first == .int(0), event.count >= 3, case let .list(rows) = event[2], runtime?.trust == .app, Thread.isMainThread { owner?.prepareTail(spans: rows) }
         return deliver(event) ?? []
     }
     package var beforeRowChange: (() -> Void)?
     package func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
+        if event.first == .int(0), event.count >= 3, case let .list(rows) = event[2], runtime?.trust == .app, Thread.isMainThread { owner?.prepareTail(spans: rows) }
         if event.first == .int(7) { owner?.captureMoves(event) }
         beforeRowChange?()
         clock = max(clock, runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?.now() ?? ProcessInfo.processInfo.systemUptime)

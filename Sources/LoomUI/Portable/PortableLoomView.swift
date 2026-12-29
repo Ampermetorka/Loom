@@ -825,6 +825,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         plugins.forEach { $0.didRender(self) }
         guard retireRemovedRows() else { return }
         hostIsBehind = false
+        runtime.onPagePresentation?(runtime.exceeded == nil)
         onUpdate?(metrics)
         if surface.session.listsChanged {
             surface.session.listsChanged = false

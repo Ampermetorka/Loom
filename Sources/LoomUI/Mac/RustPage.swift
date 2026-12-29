@@ -1809,6 +1809,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private func fail(_ stage: String, _ detail: String?) {
+        view.runtime.onPagePresentation?(false)
         LoomRustFallbacks.note(view.runtime.document.rustSignature, stage: stage, reason: detail ?? "unknown")
         if isLive, view.refuseSwift("page." + stage) { opening = nil; return }
         hasFailed = true; stop(); view.restRows(false)
@@ -2608,6 +2609,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if view.scrollIndex.live == nil { view.scrollIndex.live = { [weak self] in self?.indexedScroll($0) } }
         view.applyScrollInsets()
         (isLive, hasFailed) = (true, false); schedule()
+        runtime.onPagePresentation?(true)
         LoomShaders.refreshElementInputs(after: view.renderer)
         if !view.renderer.createdSincePause.isEmpty { view.syncInactivePause() }
         if runtime.document.hasScrollPaths, !drawn.isEmpty { view.plugin(LoomScrollPaths.self)?.didRender(view) }

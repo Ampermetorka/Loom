@@ -457,7 +457,7 @@ public final class LoomLibraries {
         return asyncFunctions[name].map { !isImplemented($0) } ?? false
     }
 
-    private func isImplemented(_ f: LoomFunction) -> Bool {
+    package func isImplemented(_ f: LoomFunction) -> Bool {
         switch f.kind {
         case .pure: return pure[f.name] != nil
         case .action: return actions[f.name] != nil

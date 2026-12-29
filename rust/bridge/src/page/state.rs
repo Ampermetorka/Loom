@@ -1,6 +1,49 @@
 use super::*;
 use loom_runtime::model::{ActionId, ExprId, Value};
 
+fn keyed_splice<'a>(session: &Session<'_>, slot: Input<'_>, change: &[Input<'a>], reason: &mut Reason) -> Option<Vec<ListOp<'a>>> {
+    let &[Input::Int(5), after, Input::List(removing), Input::List(records)] = change else { return None };
+    let Value::List(rows) = *session.state().get(integer::<usize>(slot)?)? else { return None };
+    let values = session.values();
+    let mut keys = HashMap::with_capacity(rows.count as usize);
+    for (index, &row) in values.list(rows).ok()?.iter().enumerate() {
+        let Value::Record(record) = row else { return None };
+        let (fields, data) = values.record(record).ok()?;
+        let Value::String(id) = data[fields.iter().position(|&k| values.string(k).ok() == Some("id"))?] else { return None };
+        if keys.insert(values.string(id).ok()?, index).is_some() {
+            *reason = Reason::Ambiguous;
+            return None;
+        }
+    }
+    let mut removed = Vec::with_capacity(removing.len());
+    for &key in removing {
+        let Some(index) = keys.remove(text(key)?) else { *reason = Reason::Stale; return None };
+        removed.push(index);
+    }
+    let at = match after {
+        Input::Null => 0,
+        Input::Text(key) => {
+            let Some(&index) = keys.get(key) else { *reason = Reason::Stale; return None };
+            index + 1 - removed.iter().filter(|&&i| i < index).count()
+        }
+        _ => return None,
+    };
+    for &record in records {
+        let Input::Record(fields) = record else { return None };
+        let key = text(fields.iter().find(|(name, _)| *name == "id")?.1)?;
+        if keys.insert(key, 0).is_some() { *reason = Reason::Ambiguous; return None }
+    }
+    removed.sort_unstable();
+    let mut ops = Vec::new();
+    while let Some(end) = removed.pop() {
+        let mut start = end;
+        while removed.last().is_some_and(|&i| i + 1 == start) { start = removed.pop()?; }
+        ops.push(ListOp::Splice { at: start, count: end + 1 - start, records: &[] });
+    }
+    if !records.is_empty() { ops.push(ListOp::Splice { at, count: 0, records }); }
+    Some(ops)
+}
+
 fn row_heights(hints: &[Input<'_>]) -> Option<Vec<(u32, Vec<f64>)>> {
     hints.iter().map(|&entry| {
         let &[node, Input::List(values)] = list(entry)? else { return None };
@@ -749,6 +792,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => input,
                     };
                     let ops = match *list(input)? {
+                        [Input::Int(7), slot, Input::Null, Input::Null, Input::List([Input::List(change @ [Input::Int(5), _, Input::List(_), _])])] =>
+                            keyed_splice(session, slot, change, reason)?,
                         [Input::Int(7), _, _, _, entries] => list(entries)?
                             .iter()
                             .copied()
@@ -759,7 +804,15 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     if positions.is_some() && ops.iter().any(|op| matches!(op, ListOp::Splice { .. })) {
                         return None;
                     }
+                    let mut updates = Vec::new();
                     let command = match *list(input)? {
+                        [Input::List([Input::Int(0), slot, value]), ref more @ ..] => {
+                            for &entry in more {
+                                let &[Input::Int(0), id, v] = list(entry)? else { return None };
+                                updates.push(Event::Set(SlotId(integer(id)?), v));
+                            }
+                            Event::Set(SlotId(integer(*slot)?), *value)
+                        }
                         [Input::Int(9), action, args, Input::Text(name), Input::Bool(true)] => {
                             Event::UserAction(ActionId(integer(action)?), list(args)?, name)
                         }
@@ -804,7 +857,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                                 revision_result = stale.then_some(0);
                                 return Ok(());
                             }
-                            let events = asked.into_iter().chain([command]).collect();
+                            let events = asked.into_iter().chain([command]).chain(updates).collect();
                             let edits = s.step_at(now, events, hosted, tracing, (positions.is_some() || record.is_some()) && current)?;
                             if let Some((_, count, resolved)) = &mut positions {
                                 let expected = ops.len() + ops.iter().filter(|op| matches!(op, ListOp::Move { .. })).count();
