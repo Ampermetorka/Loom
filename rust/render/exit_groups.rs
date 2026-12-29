@@ -34,6 +34,7 @@ pub(super) struct Pane {
     pub commands: Range<usize>,
     pub frame: Frame,
     pub radius: f64,
+    pub stretch: [f64; 2],
     pub path: Option<std::sync::Arc<str>>,
 }
 
@@ -109,7 +110,7 @@ impl Lens {
         };
         if let Some(union) = self.union.as_ref().filter(|union| union.panes.len() > 1) {
             let panels: Vec<_> = union.panes.iter().enumerate()
-                .map(|(index, pane)| loom_render::scene_lens::Panel { frame: place(pane.frame, by(index)), radius: pane.radius, path: pane.path.as_deref() })
+                .map(|(index, pane)| loom_render::scene_lens::Panel { frame: place(pane.frame, by(index)), radius: pane.radius, stretch: pane.stretch, path: pane.path.as_deref() })
                 .collect();
             return loom_render::scene_lens::group_program(
                 self.style.shared(union.style), self.tint, &panels, union.spacing, self.viewport, self.scale, zoom, self.active, self.alpha * factor,

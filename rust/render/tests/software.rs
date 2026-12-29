@@ -3418,8 +3418,8 @@ ZStack {
         style,
         tint,
         &[
-            Panel { frame: t.bounds(anchored_frame), radius: 0., path: Some(path_text) },
-            Panel { frame: box_frame, radius: box_radius, path: None },
+            Panel { stretch: [1.; 2], frame: t.bounds(anchored_frame), radius: 0., path: Some(path_text) },
+            Panel { stretch: [1.; 2], frame: box_frame, radius: box_radius, path: None },
         ],
         spacing,
         viewport,
@@ -3433,8 +3433,8 @@ ZStack {
         style,
         tint,
         &[
-            Panel { frame: t.bounds(path_frame), radius: 0., path: Some(path_text) },
-            Panel { frame: box_frame, radius: box_radius, path: None },
+            Panel { stretch: [1.; 2], frame: t.bounds(path_frame), radius: 0., path: Some(path_text) },
+            Panel { stretch: [1.; 2], frame: box_frame, radius: box_radius, path: None },
         ],
         spacing,
         viewport,
@@ -3844,4 +3844,42 @@ fn inline_vectors_match_vector_pixels_for_shades_clips_filters_and_scaled_stroke
     )
     .unwrap();
     assert_eq!(img.bgra().as_chunks::<4>().0[2 * 8 + 2], [0, 255, 0, 255]);
+}
+
+#[test]
+fn a_pulled_circle_and_the_multiline_field_draw_as_one_glass_lens() {
+    use loom_render::scene_lens::{Panel, group_program};
+
+    for height in [40, 84] {
+        for left in [true, false] {
+            let (button, field, shift) = if left { (10, 56, 8) } else { (216, 10, -8) };
+            let source = format!(r#"ZStack(alignment: .topLeading) {{
+                ZStack {{}}.frame(width: 40, height: 40).glass(radius: 20, interactive: true)
+                    .scale(x: 1.25, y: 0.95).offset(x: {shift}, y: 0).margin(leading: {button}, top: 56)
+                ZStack {{}}.frame(width: 200, height: {height}).glass(radius: 20, interactive: true)
+                    .margin(leading: {field}, top: {})
+            }}.frame(width: 266, height: 108).glassGroup(spacing: 5)"#, 96 - height);
+            let mut layout = page(&source, 266, 108);
+            let size = Size { width: 266., height: 108. };
+            let viewport = Frame { width: size.width, height: size.height, ..Default::default() };
+            let mut scene = Scene::default();
+            layout.scene(size, Grid { backing: 2., ..Grid::default() }, &mut scene);
+            let drawing = SceneDrawing::new(&scene, viewport, &layout, &Display::default()).unwrap();
+            let list = drawing.list();
+            assert_eq!(list.glass.len(), 1);
+            let style = scene.glass[0].1;
+            let circle = Panel {
+                frame: Frame { x: (button + shift - 5) as f64, y: 57., width: 50., height: 38. },
+                radius: 20., stretch: [1.25, 0.95], path: None,
+            };
+            let text = Panel {
+                frame: Frame { x: field as f64, y: (96 - height) as f64, width: 200., height: height as f64 },
+                radius: 20., stretch: [1.; 2], path: None,
+            };
+            let expected = group_program(
+                style, scene.glass_tint(style), &[circle, text], 5., viewport, 2., 1., true, 1.,
+            ).unwrap();
+            assert!(list.programs == expected);
+        }
+    }
 }
