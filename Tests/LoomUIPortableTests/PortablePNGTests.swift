@@ -1,3 +1,4 @@
+import CLoomBridge
 import LoomCore
 import XCTest
 @testable import LoomUI
@@ -13,36 +14,6 @@ final class PortablePNGTests: XCTestCase {
             | (UInt32(bytes[offset + 1]) << 16)
             | (UInt32(bytes[offset + 2]) << 8)
             | UInt32(bytes[offset + 3])
-    }
-
-    func testChecksumsMatchStandardVectors() {
-        let sample = Array("123456789".utf8)
-        XCTAssertEqual(LoomPortablePNG.crc32(sample), 0xcbf4_3926)
-        XCTAssertEqual(LoomPortablePNG.adler32(Array("Wikipedia".utf8)), 0x11e6_0398)
-    }
-
-    func testEncodeRGBAProducesValidChunkStructureAndCRCs() throws {
-        let pixels: [UInt8] = [0x11, 0x22, 0x33, 255] + Array(repeating: 255, count: 12)
-        let png = try XCTUnwrap(LoomPortablePNG.encodeRGBA(width: 2, height: 2, pixels: pixels))
-        XCTAssertEqual(Array(png[0 ..< 8]), [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-
-        var offset = 8
-        var chunks: [String] = []
-        while offset < png.count {
-            let length = Int(readBE32(png, at: offset))
-            let typeStart = offset + 4
-            let typeBytes = Array(png[typeStart ..< typeStart + 4])
-            let name = try XCTUnwrap(String(bytes: typeBytes, encoding: .ascii))
-            let expectedCRC = readBE32(png, at: typeStart + 4 + length)
-            XCTAssertEqual(LoomPortablePNG.crc32(png, start: typeStart, count: 4 + length), expectedCRC, name)
-            chunks.append(name)
-            offset = typeStart + 4 + length + 4
-        }
-        XCTAssertEqual(offset, png.count)
-        XCTAssertEqual(chunks, ["IHDR", "IDAT", "IEND"])
-        XCTAssertEqual(readBE32(png, at: 16), 2)
-        XCTAssertEqual(readBE32(png, at: 20), 2)
-        XCTAssertEqual(Array(png[24 ..< 29]), [8, 6, 0, 0, 0])
     }
 
     func testEncodeRGBASupportsMultiBlockFaceTextureSize() throws {
@@ -62,14 +33,10 @@ final class PortablePNGTests: XCTestCase {
         let rawBytes = (w * 4 + 1) * h
         XCTAssertGreaterThan(idatLen, 2 + rawBytes + 4)
         let idatType = 37
-        XCTAssertEqual(LoomPortablePNG.crc32(png, start: idatType, count: 4 + idatLen), readBE32(png, at: idatType + 4 + idatLen))
-    }
-
-    func testEncodeRGBARejectsInvalidDimensionsAndBufferLength() {
-        XCTAssertNil(LoomPortablePNG.encodeRGBA(width: 0, height: 1, pixels: []))
-        XCTAssertNil(LoomPortablePNG.encodeRGBA(width: 1, height: 0, pixels: []))
-        XCTAssertNil(LoomPortablePNG.encodeRGBA(width: 2, height: 2, pixels: [1, 2, 3, 4]))
-        XCTAssertNil(LoomPortablePNG.encodeRGBA(width: Int.max, height: 1, pixels: []))
+        let end = idatType + 4 + idatLen
+        var crc: UInt64 = 0
+        XCTAssertEqual(loom_wire_bytes_checksum(LOOM_WIRE_BYTES_CRC32, png, png.count, idatType, end, &crc), LOOM_BRIDGE_DONE)
+        XCTAssertEqual(crc, UInt64(readBE32(png, at: end)))
     }
 
     func testFaceTextureClipsOverflowAndRejectsNonFiniteInputs() throws {

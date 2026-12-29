@@ -9903,6 +9903,8 @@ control_calls! {
 
 #[cfg(test)]
 mod callers;
+#[cfg(test)]
+mod portable_png;
 mod frame_clock;
 mod inline_media;
 mod ink;
