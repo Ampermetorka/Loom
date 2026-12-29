@@ -4526,9 +4526,10 @@ impl Traversal<'_> {
     }
 
     fn holds_cut(&self, e: u32, depth: usize) -> bool {
-        depth < MAX_DEPTH && self.layout.tree.children(e).iter().any(|&child| {
-            self.effects.cuts(child)
-                || self.layout.tree.n(child).kind.transparent() && self.holds_cut(child, depth + 1)
+        let tree = &self.layout.tree;
+        depth < MAX_DEPTH && tree.children(e).iter().any(|&child| {
+            !tree.style(child).has(flag::HIDDEN)
+                && (self.effects.cuts(child) || tree.n(child).kind.transparent() && self.holds_cut(child, depth + 1))
         })
     }
 
