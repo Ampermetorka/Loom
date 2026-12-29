@@ -451,7 +451,7 @@ final class RustPageChangeTests: XCTestCase {
                 }
                 if i == 4 {
                     view.setScrollPosition(.init(key: .int(110), offset: 1200 - y), updateImmediately: false)
-                    try publish { view.runtime.setKeyedListSnapshot("rows", .list((40..<128).map(record))) }
+                    try publish { view.runtime.set("rows", .list((40..<128).map(record))) }
                     view.setScrollPosition(nil)
                 }
                 if i == 6 { try publish { view.setKeyedListSnapshot("rows", .list((40..<168).map(record))) } }
@@ -463,16 +463,16 @@ final class RustPageChangeTests: XCTestCase {
             for i in 0..<6 {
                 send(dy, momentum: i == 0 ? 1 : 2)
                 XCTAssertTrue(motion.tickGlide())
-                if i == 2 { try publish { view.runtime.setKeyedListSnapshot("rows", .list((0..<128).map(record))) } }
+                if i == 2 { try publish { view.runtime.set("rows", .list((0..<128).map(record))) } }
                 try check(plan.offset(at: time) - 1600, shift: i < 2 ? 1600 : 3200)
             }
             send(0, momentum: 3)
             motion.stopGlide(touching: true)
             view.animatesEnteringListMoves = false
-            view.runtime.setKeyedListSnapshot("rows", .list((80..<140).map(record)))
+            view.runtime.set("rows", .list((80..<140).map(record)))
             view.updateNow(); flush(view); motion.place(scroll, -24); flush(view)
             let top = try marker(80)
-            view.runtime.setKeyedListSnapshot("rows", .list((40..<128).map(record)))
+            view.runtime.set("rows", .list((40..<128).map(record)))
             view.updateNow(); flush(view)
             XCTAssertEqual(scroll.scrollPosition, 1576); XCTAssertEqual(top.convert(CGPoint.zero, to: root).y, 24)
             XCTAssertEqual(try XCTUnwrap(page.firstVisibleRow()).place, 24)

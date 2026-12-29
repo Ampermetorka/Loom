@@ -2299,11 +2299,6 @@ public final class LoomRuntime {
         if let curve { pendingAnimationCurve = curve }
     }
 
-    public func setKeyedListSnapshot(_ name: String, _ value: Value) {
-        guard let slot = document.slot(named: name) else { return }
-        set(slot: slot, value)
-    }
-
     public func publish(_ name: String, _ value: Value) { if let s = document.slot(named: name) { publish(slot: s, value) } }
 
     public func publish(slot: Int, _ value: Value) {
@@ -2316,14 +2311,6 @@ public final class LoomRuntime {
             }
         }
         if Thread.isMainThread { send() } else { DispatchQueue.main.async(execute: send) }
-    }
-
-    @discardableResult
-    func applyRecordFields(slot: Int, patches: [(field: String, value: Value)]) -> Bool {
-        guard document.state.indices.contains(slot), !patches.isEmpty else { return false }
-        guard case var .record(record) = slotValue(slot) else { return false }
-        for patch in patches { record[patch.field] = patch.value }
-        return set(slot: slot, .record(record))
     }
 
     @discardableResult
