@@ -331,7 +331,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if let activation, let kind = events.first?.first?.asInt, kind == 0 || kind == 1, let e = target([.string("activation")]) { activation(e) }
         guard !report || session?.acceptInput(&data, events: events) == true else { return nil }
         if let kind = events.first?.first?.asInt, kind == 5 || kind == 26 || keyTarget != nil && [0, 4].contains(kind) { followKeys() }
-        _ = readMotion()
+        _ = readMotion(hover: events.first?.first == .int(2) && session?.dirty == false && runtime?.hasPendingChanges == false)
         return data
     }
 
@@ -836,8 +836,8 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     @discardableResult
-    func readMotion(turnedAt time: Double? = nil) -> Bool {
-        (lastScroll, glideOwner, framesCurrent) = (nil, nil, false)
+    func readMotion(turnedAt time: Double? = nil, hover: Bool = false) -> Bool {
+        (lastScroll, glideOwner, framesCurrent) = (nil, nil, hover && framesCurrent && !isMoving)
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.readHostMotion(bytes) else { return false }
         scrolling = motion.flags & 4 != 0
         pagerStepped = true
@@ -852,7 +852,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         }
         if !scrolls.elementsEqual(motion.scrolls, by: { $0.offset == $1.offset }) {
             if time == nil, !isPulled { wheelFrames = false }
-            (scrollGeneration, hasTurned, listsMoved, slotsMoved, concealsAgain) = (scrollGeneration &+ 1, true, !wheelFrames, true, true)
+            (scrollGeneration, hasTurned, listsMoved, slotsMoved, concealsAgain, framesCurrent) = (scrollGeneration &+ 1, true, !wheelFrames, true, true, false)
         }
         (isMoving, isSwiping, needsHostTexts, deadline, scrolls) = (motion.flags & 1 != 0, motion.flags & 8 != 0, motion.needsHostTexts, motion.deadline, motion.scrolls)
         if let time = time ?? (wheelFrames ? now : nil), let runtime {
