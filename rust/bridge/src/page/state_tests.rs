@@ -3425,6 +3425,28 @@ fn projected_host_writes_compare_the_first_and_last_values_once() {
 }
 
 #[test]
+fn a_segment_press_cannot_resume_when_a_removed_title_returns_before_release() {
+    let page = PointerPage::open(r#"
+        state short = false
+        state at = 0
+        Segments(titles: short ? ["All", "Missed"] : ["All", "Missed", "Outgoing"], binding: $at).id("target")
+    "#);
+    let render = || ask(page.0, &[text("render"), list(&[400, 80, 1, 1, 1, 0, 0, 0].map(int)), list(&[])]).unwrap();
+    render();
+    let middle = page.center();
+    page.send(0, middle, &[int(1)]);
+    for short in [true, false] {
+        ask(page.0, &[text("send"), int(1), list(&[int(0), int(0), vec![1 + u8::from(short)]])]).unwrap();
+        render();
+    }
+    page.send(1, middle, &[vec![0], vec![1]]);
+    assert_eq!(ask(page.0, &[text("read"), int(1)]).unwrap(), int(0));
+    page.send(0, middle, &[int(1)]);
+    page.send(1, middle, &[vec![0], vec![1]]);
+    assert_eq!(ask(page.0, &[text("read"), int(1)]).unwrap(), int(1));
+}
+
+#[test]
 fn segments_first_measured_by_the_host_keep_their_hit_regions() {
     let page = PointerPage::open(r#"
         state show = false
