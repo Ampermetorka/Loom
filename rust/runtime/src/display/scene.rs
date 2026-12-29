@@ -1432,20 +1432,20 @@ impl Pen<'_> {
         let offset = preview.map_or(0.0, |preview| preview.1);
         let pressed = held.is_some() && !disabled;
         let cancelled = std::mem::take(&mut position.cancelled);
-        let lens_time = now.filter(|_| lenses && !(native && cancelled));
+        let now = now.filter(|_| !cancelled);
+        let lens_time = now.filter(|_| lenses);
         let (glass, raising) = position.glass(pressed, unit, lens_time);
-        position.native = native.then_some((on, pressed, now.is_some() && !cancelled, offset));
+        position.native = native.then_some((on, pressed, now.is_some(), offset));
         if native {
-            let playing = now.filter(|_| !cancelled);
-            let (place, moving) = position.update(on, playing);
-            let (_, pull, pulled) = position.hold(pressed, offset, playing);
+            let (place, moving) = position.update(on, now);
+            let (_, pull, pulled) = position.hold(pressed, offset, now);
             let glass = glass.map(|glass| {
                 let x = glass.frame.x + 14. * (place - f64::from(on)) * unit + pull - offset;
                 super::ThumbGlass { frame: Frame { x, ..glass.frame }, ..glass }
             });
             if raising || glass.is_some() && (moving || pulled) { self.again(FRAME); }
             return super::toggle::Shown {
-                source: playing.map(|time| (id, time)), place: f64::from(on), lift: f64::from(pressed), offset, glass,
+                source: now.map(|time| (id, time)), place: f64::from(on), lift: f64::from(pressed), offset, glass,
             };
         }
         let (place, moving) = position.update(on, now);

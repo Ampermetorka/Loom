@@ -410,6 +410,10 @@ mod tests {
         assert_eq!(own.token("secondary"), theme.token("red"));
         assert_eq!(own.token("highlight"), [1., 1., 1., 0.25]);
         assert_eq!(own.token("accent"), theme.token("accent"));
+        let red = [("track".into(), "red".into())];
+        let skinned = theme.with_tokens(&[("toggleOff".into(), "secondary".into())]).with_tokens(&red);
+        assert_eq!([skinned.token("toggleOff"), skinned.token("track")], [gray, theme.token("red")]);
+        assert_eq!(theme.with_tokens(&red).token("toggleOff"), theme.token("red"));
         let ink = own.ink("listGray", false);
         assert_eq!(own.rgba(ink), gray);
         assert_ne!(own.generation(), theme.generation());

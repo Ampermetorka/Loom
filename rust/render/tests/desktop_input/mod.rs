@@ -163,7 +163,7 @@ impl Screen {
                 event,
             })
             .collect();
-        let tap = |_, _, _| Tap::default();
+        let tap = |_, local: Option<Point>, _| Tap { local: local.unwrap_or_default(), ..Tap::default() };
         let (_, changes) = self
             .page
             .step_inputs(&[], &inputs, self.surface, &mut Host, tap)

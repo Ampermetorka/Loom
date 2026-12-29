@@ -1,0 +1,11 @@
+#![forbid(unsafe_code)]
+
+mod colors;
+#[path = "../desktop_input/mod.rs"]
+pub mod desktop_input;
+mod picture;
+mod pointer;
+mod sliders;
+mod steps;
+mod switches;
+mod vertical;
