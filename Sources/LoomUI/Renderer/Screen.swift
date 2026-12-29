@@ -152,8 +152,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         rustPageTime = (time, clock.uptime())
         if let next = takeFocusReveal() { hostedPage?.revealFocus(next) }
         guard runtime.pageSession?.adoptFrames(runtime) == true else { return nil }
-        let tookFocus = takeWantedFocus(), closedSearch = syncSearches()
-        if painter.flights?.update(self) == true || tookFocus || closedSearch {
+        let closedSearch = syncSearches()
+        if painter.flights?.update(self) == true || closedSearch {
             guard updateHostedPage(size, scale: scale, time: time) == nil, runtime.pageSession?.adoptFrames(runtime) == true else { return nil }
         }
         if document.uses(.steps) {
@@ -190,6 +190,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
         }
         if parent == nil && pinsLag { painter.again(0) }
+        if Self.rustTypingScreen === self, let wake = hostedPage?.nextWake { RenderWindows.current.wake(after: wake) }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         let moving = hostedPage?.isMoving == true
         finishPointer(at: time, places: (runtime.changeCount, 0, nil, moving), drawsAgainSoon: moving)
@@ -375,6 +376,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var rustMovesList: Bool { false }
     var drawsRustPage: Bool { false }
     var isRustTyping: Bool { false }
+    var rustFieldElement: Element? { nil }
     var hasMarkedInput: Bool { painter.field?.edit.marked != nil }
     private func drawRustPart(_ plane: RaisedPlane?, scale: Double, on canvas: Canvas) {}
     public var focused: Element? { hostFocusTarget }
@@ -3270,15 +3272,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func nameFocusedField(_ e: Element?) {
         hostFocus?(e)
-        guard let slot = focusedFieldSlot else { return }
-        runtime.set(slot: slot, .string(e.flatMap(LoomFocusTraversal.fieldId) ?? ""))
+        if let slot = focusedFieldSlot { runtime.set(slot: slot, .string(e.flatMap(LoomFocusTraversal.fieldId) ?? "")) }
     }
 
     func isShown(_ e: Element) -> Bool { e.isShown(in: runtime.root) }
 
     private func reportFocus(_ e: Element, focused: Bool, responder: Bool) {
-        guard let action = e.style.onFocus else { return }
-        runtime.perform(action: action, on: e, arguments: [.bool(focused), .bool(responder), .bool(true)])
+        if let action = e.style.onFocus { runtime.perform(action: action, on: e, arguments: [.bool(focused), .bool(responder), .bool(true)]) }
     }
 
     private func focus(_ e: Element?, notify: Bool = true) {
@@ -3587,15 +3587,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         refresh(field, notify: false)
     }
 
-    func submit(_ key: String) {
-        if let e = input(key) { submit(e, painter.texts.text(e)) }
-    }
+    func submit(_ key: String) { if let e = input(key) { submit(e, painter.texts.text(e)) } }
 
     @discardableResult
-    func focus(on key: String, selectAll: Bool = false) -> Bool {
-        guard let e = input(key), !e.style.disabled else { return false }
-        return focus(e, selectAll: selectAll)
-    }
+    func focus(on key: String, selectAll: Bool = false) -> Bool { input(key).map { !$0.style.disabled && focus($0, selectAll: selectAll) } == true }
 
     func blurAll() { top.leaveRust(); top.blur() }
 
@@ -3610,9 +3605,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func draw(_ art: @escaping (String, Canvas, CGRect) -> Bool) { painter.art = { art($0, $1.unturned, $2) } }
 
-    private func settle(_ field: Field) {
-        if field.edit.marked != nil { edited(field) { $0.unmark() } }
-    }
+    private func settle(_ field: Field) { if field.edit.marked != nil { edited(field) { $0.unmark() } } }
 
     private func selectAllText(in field: Field) {
         _ = field.sync()
@@ -4363,10 +4356,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func takeWantedFocus() -> Bool {
         let previous = leaving
         leaving = nil
-        if let previous, painter.field === previous {
-            focus(nil)
-            return true
-        }
+        if let previous, painter.field === previous { focus(nil); return true }
         guard let wanted = wantedFocus, hasKeyboard() else { return false }
         wantedFocus = nil
         return wanted.id == nil ? focusFirstField() : focusField(wanted.id, selectAll: wanted.selectAll)

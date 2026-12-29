@@ -254,6 +254,12 @@ pub enum Found {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub enum InputTarget<'a> {
+    Name(&'a str),
+    Mounted(crate::identity::InstanceId),
+}
+
+#[derive(Clone, Copy, Debug)]
 pub enum Typed<'a> {
     Key {
         code: u16,
@@ -275,7 +281,7 @@ pub enum Typed<'a> {
     Select([usize; 2]),
     Unmark,
     Focus(Option<usize>, Option<Press>),
-    Find(&'a str, Found),
+    Find(InputTarget<'a>, Found),
     Drag(Press),
     Caret { offset: usize, clicks: i64 },
     Reach(usize),

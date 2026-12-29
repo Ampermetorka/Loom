@@ -36,9 +36,7 @@ extension Screen {
 
     public func cancelDrag() -> Bool { cancelTextDrag() || cancelReorder() || cancelToggle() }
 
-    public func endsOwnStep() -> Bool {
-        cancelDrag() || closeSwipes() || operate("escape")
-    }
+    public func endsOwnStep() -> Bool { cancelDrag() || closeSwipes() || operate("escape") }
 
     func takesFocusedKey(_ name: String) -> Bool { focused.map { LoomFocusedControlKey.action(for: name, on: $0) != nil || $0.kind == .segments && ["left", "right"].contains(name) } == true }
 

@@ -131,8 +131,14 @@ extension Screen: LoomViewSurface {
     public var measuresText: Bool { RenderWindows.drawsFrames }
     public var secretTexts: [String: String] { type.secrets }
 
-    public func focusInput(_ element: Element, selectAll: Bool) -> Bool { !element.style.disabled && focus(element, selectAll: selectAll) }
-    public func leaveInput(_ element: Element) { if painter.field?.element === element || painter.timeEntry?.element === element { unfocus() } }
+    public func focusInput(_ element: Element, selectAll: Bool) -> Bool {
+        guard !element.style.disabled else { return false }
+        #if !os(Android)
+        if drawsRustPage { return hostedPage?.handles([element]).first.map { findRustField(.int($0.id), selectAll ? 1 : 0) } == true }
+        #endif
+        return focus(element, selectAll: selectAll)
+    }
+    public func leaveInput(_ element: Element) { if rustFieldElement === element || painter.field?.element === element || painter.timeEntry?.element === element { unfocus() } }
 
     public func releasePointerLock() { PointerLock.end(on: self) }
     public var holdsPointer: Bool { PointerLock.holds(self) }

@@ -217,15 +217,15 @@ final class SearchFieldTests: ScreenTestCase {
             SearchField("Second", text: $query).id("b").onFocus { emit("b", focused, responder) }
         }
         """)
-        XCTAssertTrue(screen.focus(on: "a"))
+        XCTAssertTrue(screen.focusInput(try XCTUnwrap(screen.element(withId: "a")), selectAll: false))
         screen.key("tab", modifiers: 0)
         XCTAssertEqual(events, ["a true true", "a true false", "b true true"])
         screen.change(0) { $0.set("query", .string("")) }
         screen.frame(size, scale: 1, time: 0)
         screen.frame(size, scale: 1, time: 1)
         XCTAssertEqual(events, ["a true true", "a true false", "b true true", "a false false"])
-        XCTAssertEqual(screen.painter.field?.element?.style.id, "b")
-        XCTAssertEqual(screen.painter.field?.edit.text, "")
+        XCTAssertEqual(screen.rustFieldElement?.style.id, "b")
+        XCTAssertEqual(screen.accessNodes().filter(\.focused).map(\.value), [""])
     }
 
     func testClearingTheQueryWhileLeavingClosesTheSearchAtOnce() throws {

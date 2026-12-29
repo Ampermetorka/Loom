@@ -104,12 +104,20 @@ fn typed(v: Input<'_>) -> Option<Typed<'_>> {
         }
         &[Input::Int(18), start, end] => Typed::Select([integer(start)?, integer(end)?]),
         &[Input::Int(15)] => Typed::Unmark,
-        &[Input::Int(16), Input::Text(name), Input::Int(found)] => Typed::Find(name, match found {
-            0 => Found::Caret,
-            1 => Found::All,
-            2 => Found::EmptyCell,
-            _ => return None,
-        }),
+        &[Input::Int(16), target, Input::Int(found)] => {
+            use loom_runtime::{controls::typing::InputTarget, identity::InstanceId};
+            let target = match target {
+                Input::Text(name) => InputTarget::Name(name),
+                Input::Int(id) => InputTarget::Mounted(InstanceId(id as u64)),
+                _ => return None,
+            };
+            Typed::Find(target, match found {
+                0 => Found::Caret,
+                1 => Found::All,
+                2 => Found::EmptyCell,
+                _ => return None,
+            })
+        }
         &[Input::Int(16), place] => Typed::Focus(integer(place), None),
         &[Input::Int(16), place, x, y, Input::Int(clicks), Input::Bool(extends)] => {
             Typed::Focus(integer(place), Some(Press { point: point(x, y)?, clicks, extends }))
