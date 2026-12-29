@@ -3960,7 +3960,7 @@ VStack {{
     }}
 }}"#));
         let tree = query(id, &[Input::Text("elements"), Input::Null]).unwrap();
-        assert_eq!(tree.windows(12).filter(|part| part == b"shared group").count(), 2, "once in the list and once for all of its rows");
+        assert_eq!(tree.windows(12).filter(|part| part == b"shared group").count(), 1, "once for all of its rows");
         assert!(crate::free(id));
     }
 

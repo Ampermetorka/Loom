@@ -193,6 +193,29 @@ fn element_updates_distinguish_drawing_sizing_and_branch_changes_across_trust_le
 }
 
 #[test]
+fn the_element_tree_does_not_carry_the_rows_that_have_no_element() {
+    use super::Input;
+    let told = |count: usize| {
+        let page = motion_tests::test_page("state rows = []\nScrollView { List { for row in rows key row.id { Rect().frame(height: 20).id(row.text) } } }.frame(width: 80, height: 40)");
+        let send = |event: &[Vec<u8>]| { ask(page, &[text("send"), int(1), list(event)]).unwrap(); };
+        let surface = || list(&[int(80), int(40), int(1), int(1), int(1), int(0), int(0), int(0)]);
+        send(&[int(0), int(0), rows(count)]);
+        ask(page, &[text("render"), surface(), list(&[])]).unwrap();
+        let elements = |since| super::queries::query(page, &[Input::Text("elements"), since]).unwrap();
+        let opened = elements(Input::Null);
+        let revision = i64::from_le_bytes(opened[16..24].try_into().unwrap());
+        let fields = [vec![7, 1, 0, 0, 0], text("text")[1..].to_vec(), text("other")].concat();
+        send(&[int(7), int(0), vec![0], vec![0], list(&[list(&[int(2), int(0), fields, int(0)])])]);
+        ask(page, &[text("render"), surface(), list(&[])]).unwrap();
+        let update = elements(Input::Int(revision));
+        assert!(update.windows(5).any(|part| part == b"other"));
+        assert!(crate::free(page));
+        [opened.len(), update.len()]
+    };
+    assert_eq!(told(200), told(2000));
+}
+
+#[test]
 fn reporting_without_changing_the_view_does_not_request_another_layout() {
     use super::Input;
     let document = motion_tests::test_document("state page = 1\nRect().frame(width: page)\non report() { emit(\"seen\", page) }");

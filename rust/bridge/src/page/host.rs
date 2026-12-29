@@ -57,6 +57,7 @@ const TEXT_KEY: u16 = 0;
 const INK_KEY: u16 = 18;
 const DIRECTION_KEY: u16 = 257;
 const VALUE_KEY: u16 = 30;
+const ITEMS_KEY: u16 = 39;
 pub(super) const KEYFRAMES_KEY: u16 = 72;
 const POSITION_KEY: u16 = 193;
 const OWN_TEXT: [u16; 5] = [TEXT_KEY, 37, 67, 125, 244];
@@ -825,6 +826,7 @@ fn append_rows(
                 }
                 for p in slice {
                     if counter && (matches!(p.key, 27 | 131..=134 | 145 | 216 | 271) || p.key == 28 && moved.is_some() || p.key == 53 && p.value != Value::Bool(true)) { continue; }
+                    if p.key == ITEMS_KEY && matches!(rows, Rows::Inspection) { continue; }
                     if p.action.is_none() && !replaced(p.key) && (matches!(rows, Rows::Inspection)
                         || !(is_text && p.key == DIRECTION_KEY || is_drawn_still && drawn_on_parent(p.key)))
                     {
