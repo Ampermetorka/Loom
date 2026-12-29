@@ -4405,6 +4405,11 @@ extern "C" fn loom_shader_wgsl(id: u64) -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_shader_words(id: u64) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || shader::words(id))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_shader_machine(id: u64) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || shader::machine(id))
 }
