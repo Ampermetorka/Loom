@@ -2127,7 +2127,14 @@ mod tests {
         let handle = open_page("4c4f4f4d0400030007236666303030300723303066663030000000000004110003110005010a00033c0b00033c00020001a400020100110003110005020a00033c0b00033c000100000201020300000700", 1., false, false);
         let surface = Surface { width: 200., height: 100., scale: 1., effects: false };
         let mut pages = DesktopPages::default();
-        for covered in [false, true, true, false, false, true, false] {
+        for (step, covered) in [false, true, true, false, false, true, false].into_iter().enumerate() {
+            if step == 2 {
+                let config = crate::desktop::window::tests::page_config(2., 0, &[]);
+                assert_eq!(loom_bridge::loom_page_advance(handle, config.as_ptr(), config.len()).state, 0);
+                loom_bridge::with_page_snapshot(handle, |s| {
+                    assert!(s.display.drawing().is_some() && s.display.layers.is_empty());
+                }).unwrap();
+            }
             pages.frame();
             pages.confirm_shield(covered);
             pages.draw(handle, surface).unwrap();

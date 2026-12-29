@@ -106,6 +106,12 @@ pub(super) fn projection(
         });
     }
     inherit(&mut hidden, |index| instances[index].parent)?;
+    if s.display.layers.is_empty() && s.display.drawing().is_some() {
+        let public = s.display.project(s.layout, |id| hidden.get(id as usize) == Some(&2))
+            .filter(|display| !redacting || !display.drawing().is_some_and(|scene| scene.guarded))
+            .ok_or(Error::Resource)?;
+        return Ok(Protection { public: Some(public), guarded, watched });
+    }
     let mut visible = Display::default();
     let mut removed = false;
     for (i, layer) in s.display.layers.iter().enumerate() {

@@ -225,6 +225,17 @@ impl Display {
         size
     }
 
+    pub fn project(&self, layout: &PageLayout, includes: impl Fn(u32) -> bool) -> Option<Self> {
+        let mut drawing = blank_scene();
+        drawing.session_id = self.drawing()?.session_id;
+        if !self.scene_only || !layout.project_scene(self, &mut drawing, Some(&includes))
+            || drawing.commands.iter().chain(&drawing.entering_media).any(|item| !includes(item.instance))
+        {
+            return None;
+        }
+        Some(Self { drawing: Some(drawing), shown: self.shown, presenting: self.presenting, ..Self::default() })
+    }
+
     pub fn drawing(&self) -> Option<&super::Scene> {
         self.drawing.as_deref()
     }
