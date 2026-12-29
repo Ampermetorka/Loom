@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 import LoomNavigation
@@ -541,7 +542,7 @@ public final class LoomDocumentModal: NSObject {
                 self?.morph = nil
             })
         morph = Self.host.morph(request)
-        if LoomDocumentModalCandidatePolicy.shouldRestoreLiveContainer(morphStarted: morph != nil) {
+        if loom_modal_source(morph != nil, false, false).restoreContainer {
             restoreContainer(rootView.containerHost)
         }
     }
@@ -595,7 +596,7 @@ public final class LoomDocumentModal: NSObject {
         applySize(plan.layoutName("initial"), rootView.bounds.size)
         layerMotion = plan["layer"]?.asDouble
         let morphSourceView = plan["source"] == .bool(true) ? stage.morphCandidate() : nil
-        let sourceRegion = LoomDocumentModalCandidatePolicy.shouldSelectRegion(hasSourceView: morphSourceView != nil, regionPlanEnabled: plan["region"] == .bool(true)) ? stage.morphRegionCandidate() : nil
+        let sourceRegion = loom_modal_source(false, morphSourceView != nil, plan["region"] == .bool(true)).selectRegion ? stage.morphRegionCandidate() : nil
         let morphStaticSource = plan["snapshot"] == .bool(true) ? morphSnapshot ?? Self.host.snapshot() : nil
         rootView.onParentResize = { [weak self] size in self?.applySize(plan.layoutName("resize"), size) }
 
@@ -631,7 +632,7 @@ public final class LoomDocumentModal: NSObject {
             morphs: morph != nil,
             frame: presentedContainer.frame) { body in
             background.play("present", [body, layerMotion.map(Value.double) ?? .null], moving: [.chrome, .box]) { [weak self] in
-                guard let self, LoomDocumentModalCandidatePolicy.shouldDeliverDidAppear(isClosing: self.isClosing) else { return }
+                guard let self, loom_modal_visibility(true, self.isClosing, false, false).presented else { return }
                 self.content?.modalDidAppear(true)
                 self.hasAppeared = true
                 self.updateCover()
@@ -641,17 +642,13 @@ public final class LoomDocumentModal: NSObject {
             hasAppeared = true
             updateCover()
         }
-        switch LoomDocumentModalCandidatePolicy.postMorphHold(morphStarted: morph != nil, hasSourceView: morphSourceView != nil, hasRegionHold: sourceRegion?.onHold != nil) {
-        case .sourceView:
-            if let morphSourceView { releaseHold = stage.hold(morphSourceView) }
-        case .region:
-            if let onHold = sourceRegion?.onHold {
-                releaseHold = { onHold(false) }
-                heldRegionLands = sourceRegion?.landingLayer != nil
-                onHold(true)
-            }
-        case .none:
-            break
+        let hold = loom_modal_source(morph != nil, morphSourceView != nil, sourceRegion?.onHold != nil)
+        if hold.holdView, let morphSourceView {
+            releaseHold = stage.hold(morphSourceView)
+        } else if hold.holdRegion, let onHold = sourceRegion?.onHold {
+            releaseHold = { onHold(false) }
+            heldRegionLands = sourceRegion?.landingLayer != nil
+            onHold(true)
         }
     }
 

@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 import LoomNavigation
@@ -94,7 +95,7 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
     #else
     public override var retainWhilePresented: Bool { true }
     public override var passive: Bool { isPassivePreview }
-    public override var blocksScroll: Bool { LoomDocumentModalViewPolicy.blocksScroll(redirectsMouse: redirectsMouse) }
+    public override var blocksScroll: Bool { loom_modal_blocks_scroll(redirectsMouse) }
 
     public override func resize(from previous: CGSize) {
         parentDidResize()
