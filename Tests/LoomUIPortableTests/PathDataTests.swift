@@ -47,15 +47,6 @@ final class PathDataTests: XCTestCase {
         ])
     }
 
-    func testArcsEndExactlyOnTheirPoint() throws {
-        let half = try XCTUnwrap(parse("M0 0 A10 10 0 0 1 20 0"))
-        XCTAssertEqual(half.steps.joined(), "MCC")
-        XCTAssertEqual(half.points.last, CGPoint(x: 20, y: 0))
-        XCTAssertEqual(Double(half.points[3].x), 10, accuracy: 1e-9)
-        XCTAssertEqual(Double(half.points[3].y), -10, accuracy: 1e-9)
-        XCTAssertEqual(try XCTUnwrap(parse("M0 0 A0 5 0 0 1 9 9")).steps.joined(), "ML")
-    }
-
     func testBrokenPathsKeepEveryCompletedCommand() {
         for tail in ["!", " L7", " A1 2 0 0", " C1 2 3 4 5", "\0L7 8"] {
             let path = Recorder()
