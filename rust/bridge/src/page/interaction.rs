@@ -4863,6 +4863,28 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_shown_rectangle_stops_following_a_name_that_becomes_ambiguous() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+        let id = hosted(r#"state doubled = false
+            VStack(alignment: .leading, spacing: 0) {
+                Rect().frame(width: 60, height: 40).id("tab").onTap { doubled = true }.onHover { emit("hover", hovering) }
+                if doubled { Rect().frame(width: 20, height: 10).id("tab") }
+                Spacer()
+            }.fillWidth().fillHeight()"#);
+        let rect = || crate::page::queries::query(id, &[Text("rect"), Text("tab"), Bool(false), Null, Double(0.)]);
+        let present = || assert!(crate::page_presented(id, crate::with_page_snapshot(id, |s| s.revision).unwrap()));
+        reported(id, 1., &[List(&[Int(2), Int(150), Int(20), Null, Bool(false)])]);
+        present();
+        assert!(rect().is_some());
+        reported(id, 2., &[List(&[Int(0), Int(20), Int(20), Int(1)])]);
+        reported(id, 2.1, &[List(&[Int(1), Int(20), Int(20), Null, Bool(false)])]);
+        present();
+        reported(id, 3., &[List(&[Int(2), Int(20), Int(20), Null, Bool(false)])]);
+        assert!(rect().is_none());
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_rect_stays_the_shown_one_until_the_next_frame_and_no_longer() {
         use Input::{Bool, Double, Int, List, Null, Text};
         let id = hosted(r#"state step = 0

@@ -118,8 +118,8 @@ pub(super) struct ShownRect {
 impl ShownRect {
     pub(super) fn follow(&mut self, page: &mut loom_runtime::page::Page<'_>) -> Option<()> {
         let snapshot = page.snapshot().ok()?;
-        let at = snapshot.layout.mounted_instance(self.id)?;
-        if !snapshot.layout.instance_has_id(snapshot.session, at, &self.name).ok()? { return None }
+        let [Some(at), None] = snapshot.layout.unique_instance(snapshot.session, &self.name, None).ok()? else { return None };
+        if snapshot.session.instances().get(at as usize)?.identity != self.id { return None }
         if self.skips_hidden && is_hidden(page, at)? { return None }
         self.frame = page.scroll_frame(at, None).ok()??;
         Some(())
