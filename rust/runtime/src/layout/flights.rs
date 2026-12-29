@@ -264,12 +264,17 @@ impl PageLayout {
         self.reveals().find(|m| m.scroll == scroll && m.flight.shown == shown).map(|m| m.flight.to)
     }
 
+    pub fn scroll_flight(&self, scroll: u32) -> Option<Flight> {
+        let id = self.identity(scroll);
+        self.flights.moving.iter().find(|m| m.scroll == id).map(|m| m.flight)
+    }
+
     pub fn scroll_goal(&self, scroll: u32) -> Option<f64> {
         let id = self.identity(scroll);
         if let Some(pending) = self.flights.pending.iter().rfind(|p| p.keyed == Some(id)) {
             return self.destination(pending.request.aim, scroll, None).map(|d| d.offset);
         }
-        self.flights.moving.iter().find(|m| m.scroll == id).map(|m| m.flight.to)
+        self.scroll_flight(scroll).map(|flight| flight.to)
     }
 
     pub(crate) fn keep_focused(&mut self, id: Option<InstanceId>) {

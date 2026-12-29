@@ -361,10 +361,14 @@ impl PageLayout {
     }
 
     pub(super) fn window(&self, rows: u32, viewport: Size) -> Option<Window> {
+        self.list_window(rows, viewport, false)
+    }
+
+    pub(super) fn list_window(&self, rows: u32, viewport: Size, allow_empty: bool) -> Option<Window> {
         let tree = &self.layout.tree;
         let list = tree.host(rows).filter(|_| tree.is_lazy(rows))?;
         let state = tree.rows(rows);
-        if state.count() == 0 || state.offsets.len() != state.count() {
+        if (!allow_empty && state.count() == 0) || state.offsets.len() != state.count() {
             return None;
         }
         let across = tree.n(list).kind == Kind::HList;

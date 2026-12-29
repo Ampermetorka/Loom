@@ -168,7 +168,7 @@ impl PageLayout {
     pub(super) fn pin_groups(&self, scroll: u32) -> impl Iterator<Item = (crate::identity::InstanceId, f64, &super::rows::Rows)> {
         self.lists.iter().filter_map(move |&list| {
             if !self.is_inside(list, scroll) || self.is_left_out(list, true) { return None; }
-            let seen = self.window(list, Size::default())?;
+            let seen = self.list_window(list, Size::default(), true)?;
             let rows = self.layout.tree.rows(list);
             (seen.scroll == Some(scroll) && !seen.across && seen.length.is_finite() && rows.heights.len() == rows.offsets.len())
                 .then(|| (self.identity(list), super::window::position(&self.layout.tree, scroll) - seen.top, rows))

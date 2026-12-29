@@ -38,7 +38,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private var landing: [ElementLink] = [], skipsEntrances = false, pulsed: [(row: ElementLink, start: Double)] = []
     private var concealed: [ElementLink] = [], hasAirborne = false, concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
     private var heldPagers: [ObjectIdentifier: Bool] = [:], pagerStepped = false
-    private var pinTable: (scroll: Int, rows: LoomPinRows)?
+    private var pinTable: (scroll: Int, table: (LoomPinRows, [CGFloat]))?
     private var pins: [UInt64: Element] = [:], pinEntriesRead: [LoomRowPinEntry]?
     final class RowGhost {
         fileprivate let id: Int
@@ -438,9 +438,12 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         runtime?.restoreDeferredFlush()
         let needsPlaces = holdsLists
         isAwake = true
-        guard needsPlaces, let runtime else { return layout() }
-        (pulled, turnedList) = ([], nil)
+        guard let runtime else { return layout() }
+        if !needsPlaces { layout() }
         var positions = places(runtime)
+        defer { rowCounts = Dictionary(uniqueKeysWithValues: positions.map { (ObjectIdentifier($0.element), $0.place.count) }) }
+        guard needsPlaces else { return }
+        (pulled, turnedList) = ([], nil)
         var adopted: Set<Int> = []
         for pass in 0 ..< 5 {
             var moved = false
@@ -473,23 +476,20 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             positions = places(runtime)
         }
         for (element, _) in positions where element.kind == .hscroll { _ = element.takeRevealAnimation() }
-        rowCounts = Dictionary(uniqueKeysWithValues: positions.map { (ObjectIdentifier($0.element), $0.place.count) })
     }
 
     func settle(_ next: Surface? = nil, restoring: Bool = false) -> Bool {
         if next == nil { now = (runtime?.delegate as? Screen)?.drawing == true ? clock.advanced : clock.now }
-        var gave = giveSwipes()
+        let gave = giveSwipes()
         guard isAwake || gave else { return true }
         defer { (isAwake, rowCounts) = (false, [:]) }
-        for _ in 0 ..< 4 {
-            guard let surface = next ?? surface, let runtime, gave || !scrolls.isEmpty else { return true }
-            let requests = holdsLists ? [] : places(runtime).compactMap { element, place in !turnsItself(element) && rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil }
-            if requests.isEmpty, !gave { return true }
-            gave = false
-            if restoring { _ = observe([.string("revealFocus")]) }
-            guard step(surface, [], requests) else { return false }
+        guard let surface = next ?? surface, let runtime, gave || !scrolls.isEmpty else { return true }
+        let requests = holdsLists ? [] : places(runtime).compactMap { element, place in
+            !turnsItself(element) && rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil
         }
-        return true
+        if requests.isEmpty, !gave { return true }
+        if !requests.isEmpty, restoring || (runtime.delegate as? Screen)?.painter.scrolled == nil { _ = observe([.string("restoreScroll")]) }
+        return step(surface, [], requests)
     }
 
     private func values(_ s: Surface, _ names: Value? = nil) -> [Value] {
@@ -524,11 +524,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if rowRules.fades { _ = tick() }
     }
 
-    func pinRows(_ instance: Int) -> LoomPinRows? {
-        if let pinTable, pinTable.scroll == instance { return pinTable.rows }
-        guard let rows = LoomPinRows(observe([.string("pinRows"), .int(instance)])) else { return nil }
-        pinTable = (instance, rows)
-        return rows
+    func pinRows(_ instance: Int) -> (LoomPinRows, [CGFloat])? {
+        if let pinTable, pinTable.scroll == instance { return pinTable.table }
+        guard var data = observe([.string("pinRows"), .int(instance), .double(now)]), let way = data.items(minimum: 8, { $0.double().map { CGFloat($0) } }), let rows = LoomPinRows(data) else { return nil }
+        pinTable = (instance, (rows, way))
+        return (rows, way)
     }
 
     func pinEntries() -> [LoomRowPinEntry]? {
