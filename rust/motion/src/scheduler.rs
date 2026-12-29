@@ -15,7 +15,6 @@ pub fn end(tracks: &[TimingTrack], now: f64) -> Option<f64> {
             .then(|| max(last, t.start.unwrap_or(now) + t.duration / t.speed))
     })
 }
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Timed<T> {
     pub due: f64,
@@ -30,21 +29,6 @@ impl<T> Timed<T> {
 
     fn ready(&self, now: f64) -> bool {
         self.due <= now
-    }
-
-    pub fn batch(rows: &mut [Self], ordered: usize, now: Option<f64>) -> usize {
-        for i in ordered..rows.len() {
-            let start = Self::insertion(&rows[..i], rows[i].due);
-            rows[start..=i].rotate_right(1);
-        }
-        let Some(now) = now else { return rows.len() };
-        let count = rows.partition_point(|t| t.ready(now));
-        if rows[..count].iter().any(|t| !t.ready(now)) || rows[count..].iter().any(|t| t.ready(now)) {
-            rows.sort_by_key(|t| !t.ready(now));
-            rows.partition_point(|t| t.ready(now))
-        } else {
-            count
-        }
     }
 }
 

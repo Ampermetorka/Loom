@@ -1,4 +1,3 @@
-mod commit;
 mod follow;
 mod menu_panel;
 mod navigation;

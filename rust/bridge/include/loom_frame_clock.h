@@ -184,9 +184,4 @@ LoomTextPathPoint loom_text_path_place(LoomVectorRect rect, double radius, doubl
 size_t loom_text_path_steps(double length);
 size_t loom_text_path_frames(LoomVectorTextPath input, bool animated);
 
-typedef struct { double due; size_t index; } LoomCommitTime;
-typedef struct { size_t ready, ordered; double next; } LoomCommitSchedule;
-bool loom_commit_due(LoomCommitSchedule schedule, size_t count, double first, double now);
-LoomCommitSchedule loom_commit_times(LoomCommitTime *_Nonnull items, size_t count, size_t ordered, double now, bool check);
-
 #endif
