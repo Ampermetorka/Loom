@@ -10,6 +10,7 @@ final class PressHostTests: LoomUITestCase {
         state taps = 0
         ZStack(alignment: .topLeading) { Rect().frame(width: 80, height: 60).margin(leading: 100, top: 50).onTap { taps += 1 } }
         """, width: 400, height: 300, encoded: true))
+        XCTAssertEqual(view.dragThreshold, 3)
         let window = try XCTUnwrap(view.window)
         let origin = window.frame.origin
         let start = CGPoint(x: 130, y: 70)

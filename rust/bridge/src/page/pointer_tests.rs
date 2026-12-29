@@ -222,6 +222,7 @@ fn a_change_of_theme_keeps_pointer_backgrounds_in_the_new_palette() {
     let wear = |view: &mut Pointer, dark| {
         view.surface.dark = dark;
         view.page.step(&[], &[], view.surface, &mut Host).unwrap();
+        assert_eq!(view.page.snapshot().unwrap().layout.theme.dark, dark);
     };
     let point = at(40., 18.);
     view.hover(point);
@@ -278,6 +279,8 @@ fn accessibility_tooltips_and_inspected_frames_are_drawn() {
     let regions = view.page.tooltip_regions(frame(0., 0., 300., 400.)).unwrap();
     assert_eq!(regions.iter().map(|region| (region.text.as_str(), region.rect)).collect::<Vec<_>>(), [("pill", drawn)]);
     assert_eq!(view.drawn("inner"), frame(44., 104., 40., 16.));
+    let inner = view.named("inner");
+    assert_eq!(view.page.unposed_frame(inner).unwrap(), frame(4., 4., 40., 16.));
     let heard = view.page.told(&Host, frame(0., 0., 300., 400.), &mut Host).unwrap().unwrap();
     assert_eq!(heard.iter().find(|told| told.label == "Pill").unwrap().frame, drawn);
 }
@@ -511,7 +514,7 @@ fn pointer_colors_fill_a_box_with_unequal_corners() {
             view.hover(point);
             assert_eq!(view.colors("button"), rgb(0x00ff00), "{corners}{base} hovered");
             assert_eq!(view.corners("button"), [[12., 12., 12., last]], "{corners}{base} hovered");
-                view.down(point);
+            view.down(point);
             assert_eq!(view.colors("button"), rgb(0xff0000), "{corners}{base} pressed");
             assert_eq!(view.corners("button"), [[12., 12., 12., last]], "{corners}{base} pressed");
             view.up(point);
@@ -568,6 +571,10 @@ fn slider(modifiers: &str) -> String {
 #[test]
 fn the_page_threshold_decides_between_a_tap_and_a_drag() {
     let start = at(130., 70.);
+    let mut diagonal = Pointer::open(HANDLE);
+    diagonal.slop = 10.;
+    diagonal.press(&[start, at(136., 76.)]);
+    assert_eq!(diagonal.state(), ["0", "0", "1"]);
     for (slop, moved, counts) in [
         (3., 2., ["0", "0", "1"]), (3., 3., ["1", "1", "0"]),
         (0., 1., ["1", "1", "0"]), (0., 0., ["0", "0", "1"]),
@@ -675,6 +682,13 @@ fn a_threshold_follows_state_and_is_never_negative() {
         let mut seen = Vec::new();
         view.page.hit_target(at(29., 120.), |_, target| { seen.push(target.drag_threshold); target.on_drag.is_some() }).unwrap();
         assert_eq!(seen.last(), Some(&threshold), "{modifier}");
+        seen.clear();
+        let hit = view.page.hit_target(at(116., 36.), |_, target| {
+            seen.push(target.drag_threshold);
+            taps(target)
+        }).unwrap();
+        assert!(hit.is_some());
+        assert_eq!(seen.last(), Some(&None));
     }
 }
 
