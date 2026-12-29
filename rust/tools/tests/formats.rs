@@ -107,15 +107,15 @@ VStack {
 }
 "#;
     let test = r#"test "library" {
-    expect(element("time").text == "13:20")
-    expect(element("date").text == "15.03.2024, 13:20")
+    expect(element("time").text == "10:20")
+    expect(element("date").text == "15.03.2024, 10:20")
 }
 "#;
     let output = shown(
         &folder,
         page,
         test,
-        &[("LOOM_CLOCK_LOCALE", "de_DE"), ("LOOM_TIMEZONE", "UTC")],
+        &[("LOOM_CLOCK_LOCALE", "de_DE"), ("TZ", "UTC")],
     );
     fs::remove_dir_all(folder).unwrap();
     assert_eq!(output.trim(), "1 passed, 0 failed");
@@ -224,6 +224,30 @@ VStack {
     let output = shown(&folder, page, test, &[("LOOM_LOCALE", "de_CH")]);
     assert!(output.starts_with("0 passed, 1 failed"), "{output}");
     assert!(output.contains("Unsupported(\"locale formatter\")"), "{output}");
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_clock_of_the_library_follows_the_language_of_the_system() {
+    let folder = folder("language-clock");
+    let page = r#"import format
+Text(format.time(1710498030)).id("time")
+Text(format.dateTime(1710498030)).id("date")
+"#;
+    for (system, date) in [
+        ("de_DE.UTF-8", "15.03.2024, 10:20"),
+        ("ru_RU.UTF-8", "15 марта 2024\u{202f}г., 10:20"),
+    ] {
+        let test = format!(
+            r#"test "clock" {{
+    expect(element("time").text == "10:20")
+    expect(element("date").text == "{date}")
+}}
+"#
+        );
+        let output = shown(&folder, page, &test, &[("LC_ALL", system), ("TZ", "UTC")]);
+        assert_eq!(output.trim(), "1 passed, 0 failed");
+    }
     fs::remove_dir_all(folder).unwrap();
 }
 
