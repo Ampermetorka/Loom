@@ -3586,6 +3586,22 @@ HStack {{
     }
 
     #[test]
+    fn code_fields_and_time_pickers_are_spoken_with_and_without_a_label() {
+        use loom_runtime::access::Role;
+        let id = test_page(r#"VStack {
+    CodeField(count: 4)
+    TimePicker(time: 600)
+    TimePicker(time: 600).accessibilityLabel("Opening Time")
+    TimePicker(time: 600).hidden(true)
+}"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        let rows = handle.try_lock().unwrap().as_mut().unwrap().page.spoken_nodes(&Spoken(false, None)).unwrap();
+        let rows: Vec<_> = rows.iter().map(|n| (n.role, n.label.as_str())).collect();
+        assert_eq!(rows, [(Role::Group, ""), (Role::Group, ""), (Role::Group, "Opening Time")]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_control_inside_a_row_is_spoken_while_the_host_has_its_focus_there() {
         let id = test_page(r#"VStack {
     HStack {

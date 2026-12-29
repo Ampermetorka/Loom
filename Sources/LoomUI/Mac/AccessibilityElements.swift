@@ -389,7 +389,7 @@ extension LoomView {
         if accessibilityRowProxyPolicy != nil || accessibilityGroupContext != currentAccessibilityGroupContext { _ = accessibilityChildren(registeringNative: nil) }
     }
 
-    private func ownParts(of e: Element, registeringNative registerNative: ((NSView, Element) -> Void)?) -> [Any] {
+    private func ownParts(of e: Element, registeringNative registerNative: ((NSView, Element) -> Void)? = nil) -> [Any] {
         switch e.renderObject {
         case let picker as TimePickerLayer: picker.view = self; return [picker.accessibilityGroup]
         case let entry as KeyEntryLayer: entry.view = self; return [entry.accessibilityEntry]
@@ -432,7 +432,7 @@ extension LoomView {
             let previous = ax.groupChildren ?? []
             if let old = ax.groupChildren?.compactMap({ $0 as? LoomSegmentAccessibilityItem }), !old.isEmpty { cachedTabs[id] = old }
             (ax.rustInfo, ax.rustItem, ax.groupChildren) = (info, item, info.role == .tabGroup ? [] : nil)
-            let group = nodes.indices.contains(parent) ? nodes[parent] : nil, child = nativeView(for: element) ?? ax as AnyObject
+            let group = nodes.indices.contains(parent) ? nodes[parent] : nil, child = nativeView(for: element) ?? ownParts(of: element).first ?? ax
             if element.kind == .segments, let group, group.rustInfo?.role == .tabGroup {
                 group.groupChildren = (group.groupChildren ?? []) + makeTabs(tabs, of: element, item: item, owner: group)
             } else {
@@ -524,7 +524,7 @@ extension LoomView {
         guard let window else { return self }
         let localPoint = convert(window.convertPoint(fromScreen: point), from: nil)
         if activeHostedAccessibilityList == nil, let hit = rustAccessibilityChildren(at: localPoint) {
-            if let element = (hit.first as? LoomAccessibilityElement)?.element, let native = nativeView(for: element) { return native.accessibilityHitTest(point) ?? native }
+            if let element = (hit.first as? LoomAccessibilityElement)?.element, let own = (nativeView(for: element) ?? ownParts(of: element).first) as? NSObject { return own.accessibilityHitTest(point) ?? own }
             if let ax = hit.first as? LoomAccessibilityElement { return inlineLink(in: ax) }
             return hit.first ?? accessibilityHitFallback?(point) ?? self
         }
@@ -541,8 +541,8 @@ extension LoomView {
         }
         func hit(_ children: [Any]) -> Any? {
             for child in children.reversed() {
-                if let picker = child as? LoomTimePickerAccessibility {
-                    if picker.accessibilityFrame().contains(point), let element = picker.picker?.owner, accessibilityViewportContains(localPoint, element: element) { return picker }
+                if let group = child as? LoomFieldGroupAccessibility {
+                    if group.accessibilityFrame().contains(point), let element = (group.target as? LoomKeyFieldLayer)?.owner, accessibilityViewportContains(localPoint, element: element) { return group.accessibilityHitTest(point) }
                 } else if let entry = child as? LoomKeyEntryAccessibility {
                     if entry.accessibilityFrame().contains(point), let element = entry.entry?.owner, accessibilityViewportContains(localPoint, element: element) { return entry }
                 } else if let token = child as? LoomTokenAccessibility { if token.accessibilityFrame().contains(point) { return token }
@@ -551,10 +551,6 @@ extension LoomView {
                         return (search.accessibilityChildren() ?? []).compactMap { $0 as? LoomSearchClearElement }.first { $0.accessibilityFrame().contains(point) } ?? search
                     }
                 } else if let clear = child as? LoomSearchClearElement { if clear.accessibilityFrame().contains(point) { return clear }
-                } else if let group = child as? LoomCodeFieldAccessibility {
-                    if group.accessibilityFrame().contains(point), let field = group.field, let element = field.owner, accessibilityViewportContains(localPoint, element: element) {
-                        return field.accessibilityCells.first { $0.accessibilityFrame().contains(point) } ?? group
-                    }
                 } else if let native = child as? NSView {
                     guard native.accessibilityFrame().contains(point), let element = nativeElements[ObjectIdentifier(native)], accessibilityViewportContains(localPoint, element: element) else { continue }
                     return native.accessibilityHitTest(point) ?? native
