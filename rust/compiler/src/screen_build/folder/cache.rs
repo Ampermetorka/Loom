@@ -66,6 +66,7 @@ impl Input {
                 hash = digest_bytes(hash, &buffer[tail..tail + n]);
                 let end = tail + n;
                 tail = match std::str::from_utf8(&buffer[..end]) {
+                    _ if self.size >= 0 => 0,
                     Ok(_) => 0,
                     Err(error) if error.error_len().is_none() => {
                         buffer.copy_within(error.valid_up_to()..end, 0);

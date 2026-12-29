@@ -13,16 +13,20 @@ pub struct Input {
 
 impl Input {
     pub fn new(path: impl Into<String>, text: Option<&str>) -> Self {
+        Self::from_bytes(path, text.map(str::as_bytes))
+    }
+
+    pub(crate) fn from_bytes(path: impl Into<String>, bytes: Option<&[u8]>) -> Self {
         Self {
             path: path.into(),
-            size: text.map_or(-1, |text| text.len() as i64),
-            hash: text.map(digest).unwrap_or_default(),
+            size: bytes.map_or(-1, |bytes| bytes.len() as i64),
+            hash: bytes.map(digest).unwrap_or_default(),
         }
     }
 }
 
-pub fn digest(text: &str) -> String {
-    let hash = digest_bytes(0xcbf29ce484222325, text.as_bytes());
+pub fn digest(bytes: impl AsRef<[u8]>) -> String {
+    let hash = digest_bytes(0xcbf29ce484222325, bytes.as_ref());
     format!("{hash:x}")
 }
 
