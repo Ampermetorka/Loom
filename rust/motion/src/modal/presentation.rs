@@ -6,15 +6,22 @@ pub struct Presentation {
     pub redirects_mouse: bool,
     pub releases_pointer_lock: bool,
     pub strip_border: bool,
+    pub blocks_scroll: bool,
+    pub accepts_chrome: bool,
+    pub accepts_content: bool,
 }
 
 pub fn presentation(effect: bool, below: bool, redirects: bool, passive: bool, full: bool) -> Presentation {
+    let redirects_mouse = redirects && !passive;
     Presentation {
         visual_effect: effect && !passive,
         content_below: below && !passive,
-        redirects_mouse: redirects && !passive,
+        redirects_mouse,
         releases_pointer_lock: !passive,
         strip_border: full || below && !passive,
+        blocks_scroll: !redirects_mouse,
+        accepts_chrome: !redirects_mouse,
+        accepts_content: true,
     }
 }
 

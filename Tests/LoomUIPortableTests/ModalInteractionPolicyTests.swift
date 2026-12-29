@@ -19,8 +19,8 @@ final class ModalInteractionPolicyTests: XCTestCase {
     func testInteractionRules() {
         XCTAssertTrue(ModalTraits(options: .preserveFocus).passive)
         XCTAssertFalse(ModalTraits().passive)
-        XCTAssertTrue(loom_modal_blocks_scroll(false))
-        XCTAssertFalse(loom_modal_blocks_scroll(true))
+        XCTAssertTrue(loom_modal_presentation(false, false, false, false, false).blocksScroll)
+        XCTAssertFalse(loom_modal_presentation(false, false, true, false, false).blocksScroll)
         XCTAssertTrue(loom_modal_visibility(false, false, false, false).blocksInput)
         XCTAssertFalse(loom_modal_visibility(false, true, false, false).blocksInput)
         XCTAssertFalse(loom_modal_visibility(false, false, true, false).blocksInput)

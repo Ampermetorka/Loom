@@ -66,7 +66,7 @@ LoomControlRect loom_modal_screen_rect(LoomControlRect rect, bool known, double 
 LoomModalPixels loom_modal_pixels(double width, double height, double scale);
 bool loom_modal_blank(const uint8_t *_Nonnull pixels, size_t count, intptr_t width, intptr_t height, intptr_t stride, uint8_t threshold);
 
-typedef struct { bool visualEffect, contentBelow, redirectsMouse, releasesPointerLock, stripBorder; } LoomModalPresentation;
+typedef struct { bool visualEffect, contentBelow, redirectsMouse, releasesPointerLock, stripBorder, blocksScroll, acceptsChrome, acceptsContent; } LoomModalPresentation;
 typedef struct { bool fullScreen, reposition; } LoomModalPlacement;
 typedef struct { bool installWindowCloseObserver, tryWindowEscapeHandler, monitorKeys, monitorPresses; } LoomModalEvents;
 typedef struct { bool presented, blocksInput, canClose, tryMorph; } LoomModalVisibility;
@@ -76,8 +76,6 @@ LoomModalPlacement loom_modal_placement(bool full, bool below, bool sheet);
 LoomModalEvents loom_modal_events(bool bound, bool overlay, bool window, bool passive, bool redirects);
 LoomModalVisibility loom_modal_visibility(bool attached, bool closing, bool passive, bool common);
 LoomModalSource loom_modal_source(bool started, bool view, bool region);
-bool loom_modal_blocks_scroll(bool redirects);
-bool loom_modal_accepts(bool blocks, bool chrome);
 bool loom_modal_delays_close(double duration);
 
 typedef struct { double omega, damping; } LoomModalSpring;

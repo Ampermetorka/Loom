@@ -293,8 +293,6 @@ control_calls! {
         presentation::visibility(attached, closing, passive, common);
     fn loom_modal_source(started:bool,view:bool,region:bool) -> presentation::Source = Default::default(),
         presentation::source(started, view, region);
-    fn loom_modal_blocks_scroll(redirects:bool) -> bool = false, !redirects;
-    fn loom_modal_accepts(blocks:bool,chrome:bool) -> bool = false, blocks || !chrome;
     fn loom_modal_delays_close(duration:f64) -> bool = false, duration > 0.;
 }
 

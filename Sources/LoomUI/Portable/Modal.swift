@@ -219,11 +219,16 @@ struct ModalTraits: Equatable {
     var contentBelow: Bool { options.contains(.contentBelowBackground) }
     var redirectsMouse: Bool { options.contains(.redirectMouseAfterClosing) }
     var passive: Bool { options.contains(.preserveFocus) }
-    var blocksScroll: Bool { loom_modal_blocks_scroll(redirectsMouse) }
+    private(set) var blocksScroll = true
+    private(set) var acceptsChrome = true
+    private(set) var acceptsContent = true
     var placement: LoomModalPlacement { loom_modal_placement(fullScreen, contentBelow, sheet != nil) }
 
     mutating func normalize() -> Bool {
         let normalized = loom_modal_presentation(visualEffect, contentBelow, redirectsMouse, passive, fullScreen)
+        blocksScroll = normalized.blocksScroll
+        acceptsChrome = normalized.acceptsChrome
+        acceptsContent = normalized.acceptsContent
         visualEffect = normalized.visualEffect
         if !normalized.contentBelow { options.remove(.contentBelowBackground) }
         if !normalized.redirectsMouse { options.remove(.redirectMouseAfterClosing) }
@@ -332,7 +337,8 @@ struct ModalPresentation<View: ModalSurface> {
 struct ModalState<View: ModalSurface> {
     let traits: ModalTraits
     let hold = ModalSourceHold<View>()
-    fileprivate(set) var isClosing = false
+    fileprivate var visibility: LoomModalVisibility
+    var isClosing: Bool { !visibility.canClose }
     fileprivate(set) var key: String?
     fileprivate(set) var contentSize: CGSize
     fileprivate(set) var morph: LoomDocumentModalMorphing?
@@ -347,6 +353,7 @@ struct ModalState<View: ModalSurface> {
 
     init(traits: ModalTraits, size: CGSize) {
         self.traits = traits
+        visibility = loom_modal_visibility(true, false, traits.passive, false)
         contentSize = ModalContainerLayout.contentSize(size)
     }
 }
@@ -388,8 +395,8 @@ extension ModalHost {
     var traits: ModalTraits { state.traits }
     var isClosable: Bool { traits.closable }
     var isAttached: Bool { surfaces.view.parent != nil }
-    var isShown: Bool { loom_modal_visibility(isAttached, isClosing, traits.passive, false).presented }
-    var blocksInput: Bool { loom_modal_visibility(false, isClosing, traits.passive, false).blocksInput }
+    var isShown: Bool { state.visibility.presented && isAttached }
+    var blocksInput: Bool { state.visibility.blocksInput }
     var isTop: Bool { Self.stack.receivesInput(self) }
 
     var backdrop: Value {
@@ -607,7 +614,7 @@ extension ModalHost {
         let plan = loom_modal_visibility(false, isClosing, traits.passive, request == .common)
         guard plan.canClose else { return }
         let window = self.window
-        state.isClosing = true
+        state.visibility = loom_modal_visibility(false, true, traits.passive, false)
         removeEventHandlers()
         handOverDim(in: window, closing: true, animated: !request.skipsMotion)
         Self.stack.remove(self)
@@ -697,7 +704,8 @@ extension ModalHost {
     }
 
     func accepts(_ hit: View) -> Bool {
-        loom_modal_accepts(traits.blocksScroll, hit === surfaces.view || hit === surfaces.container || hit === surfaces.clip)
+        let chrome = hit === surfaces.view || hit === surfaces.container || hit === surfaces.clip
+        return chrome ? traits.acceptsChrome : traits.acceptsContent
     }
 
     func pressBegan(at point: CGPoint) {
