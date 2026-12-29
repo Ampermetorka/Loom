@@ -131,8 +131,8 @@ public final class Images {
     public init(icons: URL?, media: URL?) throws {
         #if LOOM_PORTABLE
         loom_host_page_font_source { name in
-            guard let (size, weight) = Screen.rustResourceOwner?.theme.fonts[String(cString: name)] else { return LoomPageFont() }
-            return LoomPageFont(size: Double(size), weight: Palette.weight(weight))
+            guard let theme = Screen.rustResourceOwner?.theme, case let name = String(cString: name), theme.nativeFonts[name] != nil || theme.fonts[name] != nil, case let face = theme.face(FontSpec(style: name)) else { return LoomPageFont() }
+            return LoomPageFont(size: face.size, weight: face.weight)
         }
         loom_host_page_family_source { weight, isHost in
             let spec = FontSpec(weight: LoomFontWeight(number: weight).name, design: isHost ? FontSpec.designCode(.string("app")) : 0)

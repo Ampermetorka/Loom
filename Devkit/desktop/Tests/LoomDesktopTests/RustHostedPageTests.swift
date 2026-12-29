@@ -160,6 +160,7 @@ final class RustHostedPageTests: XCTestCase {
                 fresh.wear(next)
                 XCTAssertNotEqual(after.picture, before.picture, message)
                 XCTAssertEqual(after.picture, try shot(fresh).picture, message)
+                if name == "font of the app" { XCTAssertEqual(after.picture, try shot(open(source.replacingOccurrences(of: "\"body\"", with: "size: 24"), size)).picture, message) }
                 XCTAssertEqual(later.picture, after.picture, message)
                 XCTAssertEqual(later.page, after.page, message)
             }
