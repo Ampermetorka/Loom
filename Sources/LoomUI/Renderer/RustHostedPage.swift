@@ -304,7 +304,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         }
     }
 
-    func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, editor: Value? = nil) -> [UInt8]? {
+    func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, editor: Value? = nil, activation: ((Element) -> Void)? = nil) -> [UInt8]? {
         guard settle(), let page, var surface else { return nil }
         if events.first?.first == .int(0), runtime?.document.meta["tabGroup"] != nil, (GlassSetting.active == .gpui && TabGroup.lensEnabled()) != (surface.flags & 2048 == 0) {
             surface.flags ^= 2048
@@ -319,6 +319,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             var copy = LoomRustReader(data, start: 5)
             if let text = copy.text() { _ = Screen.copyVisible(text) }
         }
+        if let activation, let kind = events.first?.first?.asInt, kind == 0 || kind == 1, let e = target([.string("activation")]) { activation(e) }
         guard !report || session?.acceptInput(&data, events: events) == true else { return nil }
         if let kind = events.first?.first?.asInt, kind == 5 || kind == 26 || keyTarget != nil && [0, 4].contains(kind) { followKeys() }
         _ = readMotion()
@@ -373,10 +374,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return (element, scroll.offset.y)
     }
 
-    private func ask(_ request: [Value]) -> [Value]? {
-        var reader = observe(request)
-        return reader?.values()
-    }
+    private func ask(_ request: [Value]) -> [Value]? { var reader = observe(request); return reader?.values() }
 
     func handles(_ elements: [Element]) -> [(id: Int, index: Int, element: Element)] {
         var known: [ObjectIdentifier: [Value]] = [:]
@@ -386,6 +384,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             guard let id = reply.integer(8), let index = reply.count(), index != UInt32.max else { return nil }
             return (Int(truncatingIfNeeded: id), index, e)
         }
+    }
+
+    func target(_ query: [Value]) -> Element? {
+        guard var r = observe(query), let id = r.integer(8), let node = r.count() else { return nil }
+        return element(Int(truncatingIfNeeded: id), Int32(truncatingIfNeeded: node))
     }
 
     func element(_ id: Int, _ node: Int32) -> Element? {
@@ -531,9 +534,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return entries
     }
 
-    func slidePins(_ command: [Value], _ state: LoomRowPinState) -> Bool {
-        !pins.isEmpty && state.present(observe(command), pins: pins) != nil && tick()
-    }
+    func slidePins(_ command: [Value], _ state: LoomRowPinState) -> Bool { !pins.isEmpty && state.present(observe(command), pins: pins) != nil && tick() }
 
     func placePins(_ state: LoomRowPinState, scale: CGFloat, _ shift: (Element) -> CGFloat?) -> Bool {
         pins.isEmpty || slidePins(state.projection(pins, scale: scale, shift: shift), state)

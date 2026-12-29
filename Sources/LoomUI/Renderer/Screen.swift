@@ -256,9 +256,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var routed = events
         if events.first?.first == .int(0) {
             let missed = hostingView?.missedLayers(at: p) ?? []
-            if keepsFocus || !missed.isEmpty { routed[0].append(.list([.bool(keepsFocus), .list(missed)])) }
+            let top = hostingView?.requiresTopmostPressTarget.flatMap { check in hostedPage?.target([.string("tap"), .double(p.x), .double(p.y)]).map(check) } == true
+            if keepsFocus || !missed.isEmpty || top { routed[0].append(.list([.bool(keepsFocus), .list(missed), .bool(top)])) }
         }
-        guard let data = hostedPage?.send(routed, at: p, modifiers: modifiers), data.count > 9 else { return false }
+        guard let data = hostedPage?.send(routed, at: p, modifiers: modifiers, activation: hostActivation), data.count > 9 else { return false }
         let end = 9 + 5 * (0..<4).reduce(0) { $0 | Int(data[5 + $1]) << (8 * $1) }
         guard end < data.count else { return false }
         if end > 9 { awaitsFrame = true }

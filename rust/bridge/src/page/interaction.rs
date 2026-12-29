@@ -607,7 +607,9 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let mut events = Vec::with_capacity(rows.len() + 2);
             let mut missed = Vec::new();
             let mut press = None;
-            if let [Input::List(row @ [Input::Int(0), .., Input::List([Input::Bool(keep), Input::List(ids)])])] = rows {
+            let mut topmost = false;
+            if let [Input::List(row @ [Input::Int(0), .., Input::List([Input::Bool(keep), Input::List(ids), policy @ ..])])] = rows {
+                topmost = match policy { [] => false, [Input::Bool(enabled)] => *enabled, _ => return None };
                 press = Some(Input::List(row.split_last()?.1));
                 for &id in *ids {
                     let Input::Int(id) = id else { return None };
@@ -716,6 +718,11 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 }
                 if live.metrics.hosted.is_some() {
                     let by_key = events.iter().any(|input| matches!(input.event, Control::Key(_)));
+                    live.activation = changes.iter().rev().find_map(|change| {
+                        let (Change::Activate { instance, .. } | Change::Pick { instance, .. }) = *change else { return None };
+                        let target = snap.session.instances().get(instance as usize)?;
+                        Some((target.identity.0, target.node.0))
+                    });
                     live.key_calls = changes.iter().filter(|_| by_key).filter_map(|change| super::swipes::key_call(snap.session, change)).collect();
                     live.swipe_calls.extend(changes.iter().filter_map(|change| super::swipes::call(snap.session, change)));
                 }
@@ -734,6 +741,9 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 retry = true;
             };
             live.page.keep_measured_changes(false);
+            if topmost {
+                live.page.check_press_target(false, true);
+            }
             let mut w = frame::Writer(Vec::with_capacity(10 + 5 * looks.len()));
             w.put(b"LPU1")?;
             w.byte(consumed as u8)?;

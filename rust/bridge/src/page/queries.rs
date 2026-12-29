@@ -746,6 +746,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             super::swipes::write(&mut w, page.snapshot().ok()?.session, rows, held, calls)?;
         }
         [Input::Text("cleared")] => super::swipes::write_keys(&mut w, page.take_cleared_tokens().into_iter().map(super::swipes::cleared).collect())?,
+        [Input::Text("activation")] => {
+            if let Some((id, node)) = live.activation.take() {
+                w.put(&id.to_le_bytes())?;
+                w.u32(node)?;
+            }
+        }
         [Input::Text("keys")] => super::swipes::write_keys(&mut w, std::mem::take(&mut live.key_calls))?,
         [Input::Text("rowChanges"), Input::Int(node), Input::Int(count), previous] => {
             let session = page.snapshot().ok()?.session;
