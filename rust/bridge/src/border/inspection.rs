@@ -5,7 +5,7 @@ use crate::{FAILED_ANSWER, LoomBridgeAnswer, bytes};
 mod selector;
 #[cfg(feature = "language-server")]
 use loom_tools::elements::query::selector;
-use selector::{Comparison, Filter, Subject};
+use selector::{Filter, Subject};
 
 fn text(packet: &mut Vec<u8>, value: &str) {
     packet.extend((value.len() as u32).to_le_bytes());
@@ -63,13 +63,16 @@ control_calls! {
             }
             lend(input, length, |input| Some(predicates(std::str::from_utf8(input?).ok()?)))
         });
-    fn loom_inspection_compare(op:u8, actual:f64, target:f64) -> bool = false,
-        Comparison::ALL.get(op as usize).is_some_and(|(_, op)| op.of(actual, target));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use selector::Comparison;
+
+    fn compare(op: u8, actual: f64, target: f64) -> bool {
+        Comparison::ALL.get(op as usize).is_some_and(|(_, op)| op.of(actual, target))
+    }
 
     fn encoded(values: &[&str]) -> Vec<u8> {
         let mut data = vec![0, 0, 0, 0, 1, 0, 0, 0];
@@ -116,12 +119,12 @@ mod tests {
                 assert_eq!(usize::from(data[17]), i);
                 assert_eq!(data[19..], (-0.25f64).to_le_bytes());
                 assert_eq!(
-                    [-1., -0.25, 0.].map(|x| loom_inspection_compare(data[18], x, -0.25)),
+                    [-1., -0.25, 0.].map(|x| compare(data[18], x, -0.25)),
                     expected
                 );
             }
         }
-        assert!(!loom_inspection_compare(255, 1., 1.));
+        assert!(!compare(255, 1., 1.));
     }
 
     #[test]

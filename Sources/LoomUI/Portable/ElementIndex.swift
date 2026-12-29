@@ -27,10 +27,8 @@ public struct LoomElementIndex {
         children = Dictionary(grouping: rows.indices, by: { parents[$0] })
     }
 
-    func ancestors(_ i: Int) -> [Int] {
-        var indices = [Int](), parent = parents[i]
-        while parent >= 0 { indices.append(parent); parent = parents[parent] }
-        return indices
+    func ancestors(_ i: Int) -> some Sequence<Int> {
+        sequence(first: i) { parents[$0] >= 0 ? parents[$0] : nil }.dropFirst()
     }
 
     func overlaps(_ i: Int, _ j: Int) -> Bool {
@@ -50,10 +48,11 @@ public struct LoomElementIndex {
     private func predicate(_ reader: inout LoomRustReader) -> ((Int) -> Bool)? {
         guard let kind = reader.text() else { return nil }
         if kind == "frame" {
-            guard let axis = reader.byte(), axis < 4, let op = reader.byte(), let target = reader.double() else { return nil }
-            return { i in
-                let f = frames[i]
-                return loom_inspection_compare(op, [f.minX, f.minY, f.width, f.height][Int(axis)], target)
+            let operators: [(Double, Double) -> Bool] = [(!=), (<=), (>=), (==), (==), (<), (>)]
+            guard let axis = reader.byte(), axis < 4, let op = reader.byte(), Int(op) < operators.count, let target = reader.double() else { return nil }
+            return { [compare = operators[Int(op)]] i in
+                let frame = frames[i]
+                return compare(axis == 0 ? frame.minX : axis == 1 ? frame.minY : axis == 2 ? frame.width : frame.height, target)
             }
         }
         guard let field = reader.text(), let op = reader.text(), let target = reader.text() else { return nil }
