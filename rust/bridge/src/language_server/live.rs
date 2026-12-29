@@ -26,7 +26,7 @@ mod appearance;
 mod inputs;
 #[cfg(not(feature = "language-server"))]
 use appearance::Appearance;
-use inputs::{Inputs, Pending, Reload};
+use inputs::{CompilerRequest, Inputs, Pending, Reload};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -35,6 +35,7 @@ struct Checkout {
     watch: Watch,
     appearance: Appearance,
     inputs: Inputs,
+    compiler: CompilerRequest,
     pending: Option<Pending>,
     paths: BTreeMap<String, String>,
     batch: Option<LiveChange>,
@@ -241,6 +242,20 @@ pub(super) fn input(bytes: &[u8]) -> Option<Vec<u8>> {
     let checkout = &mut *guard;
     let flag = |key| matches!(request.field(key), Value::Bool(true));
     match action {
+        "declarations" => {
+            let n = request.integer("length")?.try_into().ok()?;
+            let (libraries, bundled) = payload.split_at_checked(n)?;
+            checkout.compiler.declarations(libraries, bundled)?;
+        }
+        "compile" => return checkout.compiler.start(checkout.pending.as_ref()?),
+        "include" => {
+            return CompilerRequest::module(
+                request.string("path")?,
+                request.string("importer")?,
+                request.string("id")?,
+                payload,
+            );
+        }
         "prelude" => {
             checkout.inputs.prelude = if flag("bundled") {
                 None
@@ -263,9 +278,17 @@ pub(super) fn input(bytes: &[u8]) -> Option<Vec<u8>> {
                 Reload::Revert => return Some(vec![1]),
                 Reload::Prepare(mut pending) => {
                     let mut response = vec![if pending.check_bundle.is_some() { 3 } else { 2 }];
-                    response.extend_from_slice(pending.source_id().as_bytes());
-                    response.push(0);
-                    response.extend_from_slice(std::mem::take(&mut pending.source).as_bytes());
+                    let custom = flag("checkout");
+                    if custom && pending.check_bundle.is_none() {
+                        response.push(0);
+                    } else {
+                        response.extend_from_slice(pending.source_id().as_bytes());
+                        response.push(0);
+                        response.extend_from_slice(pending.source.as_bytes());
+                    }
+                    if !custom {
+                        pending.source = String::new();
+                    }
                     checkout.pending = Some(pending);
                     return Some(response);
                 }

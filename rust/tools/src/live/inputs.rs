@@ -71,6 +71,57 @@ pub struct Pending {
     pub check_bundle: Option<PathBuf>,
 }
 
+#[derive(Default)]
+pub struct CompilerRequest {
+    libraries: Vec<u8>,
+    bundled: Vec<u8>,
+}
+
+fn append(out: &mut Vec<u8>, field: &[u8]) -> Option<()> {
+    out.extend_from_slice(&u32::try_from(field.len()).ok()?.to_le_bytes());
+    out.extend_from_slice(field);
+    Some(())
+}
+
+impl CompilerRequest {
+    pub fn declarations(&mut self, manifests: &[u8], bundled: &[u8]) -> Option<()> {
+        let mut libraries = Vec::with_capacity(manifests.len());
+        for manifest in manifests.split(|b| *b == 0).filter(|item| !item.is_empty()) {
+            append(&mut libraries, manifest)?;
+        }
+        append(&mut libraries, &[])?;
+        self.libraries = libraries;
+        self.bundled = bundled.to_vec();
+        Some(())
+    }
+
+    pub fn start(&self, pending: &Pending) -> Option<Vec<u8>> {
+        let prelude = pending
+            .input
+            .prelude
+            .as_deref()
+            .map_or(self.bundled.as_slice(), str::as_bytes);
+        let id = pending.source_id();
+        let mut out = Vec::with_capacity(
+            self.libraries.len() + pending.source.len() + id.len() + prelude.len() + 12,
+        );
+        out.extend_from_slice(&self.libraries);
+        append(&mut out, pending.source.as_bytes())?;
+        append(&mut out, id.as_bytes())?;
+        append(&mut out, prelude)?;
+        Some(out)
+    }
+
+    pub fn module(path: &str, importer: &str, id: &str, content: &[u8]) -> Option<Vec<u8>> {
+        let mut out =
+            Vec::with_capacity(path.len() + importer.len() + id.len() + content.len() + 16);
+        for part in [path.as_bytes(), importer.as_bytes(), id.as_bytes(), content] {
+            append(&mut out, part)?;
+        }
+        Some(out)
+    }
+}
+
 impl Pending {
     pub fn parts(&mut self) -> (&str, &mut BTreeMap<String, Vec<u8>>) {
         (&self.source, &mut self.input.modules)
@@ -221,5 +272,24 @@ impl Inputs {
             pending.input.failed = failed;
             self.previous.insert(pending.id, pending.input);
         }
+    }
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    #[test]
+    fn checkout_frames_count_utf8_bytes_and_end_libraries_with_empty_data() {
+        let mut compiler = CompilerRequest::default();
+        compiler.declarations(b"{}\0[]\0", b"prelude").unwrap();
+        assert_eq!(compiler.libraries, b"\x02\0\0\0{}\x02\0\0\0[]\0\0\0\0");
+        let module = CompilerRequest::module("a", "", "b", "🌳".as_bytes()).unwrap();
+        assert_eq!(
+            module,
+            b"\x01\0\0\0a\0\0\0\0\x01\0\0\0b\x04\0\0\0\xf0\x9f\x8c\xb3"
+        );
+        compiler.declarations(&[], b"new").unwrap();
+        assert_eq!(compiler.libraries, [0; 4]);
     }
 }

@@ -11,25 +11,21 @@ public final class LoomLiveRegistry {
 
     public typealias CheckoutCompiler = ([UInt8]) -> [UInt8]?
     private let checkoutCompiler: CheckoutCompiler?
-    private var compilerLibraries: (revision: Int, data: [UInt8])?
+    private var compilerRevision: Int?
 
-    private func compileCheckout(_ compile: CheckoutCompiler, source: String, id: String, prelude: String, libraries: LoomLibraries, revision: Int, modules: LoomModuleResolver) throws -> Document {
-        var request = [UInt8]()
-        func append<Bytes: Collection>(_ bytes: Bytes) where Bytes.Element == UInt8 {
-            let size = UInt32(bytes.count)
-            for shift in [0, 8, 16, 24] { request.append(UInt8(truncatingIfNeeded: size >> shift)) }
-            request.append(contentsOf: bytes)
+    private func compileCheckout(_ compile: CheckoutCompiler, libraries: LoomLibraries, revision: Int, modules: LoomModuleResolver) throws -> Document {
+        if compilerRevision != revision {
+            var setup = Data()
+            for library in libraries.libraries.values {
+                setup.append(try LoomLibraryManifest.data(library))
+                setup.append(0)
+            }
+            let length = setup.count
+            setup.append(contentsOf: bundledPrelude.utf8)
+            _ = try rules.input("declarations", ["length": length], bytes: setup)
+            compilerRevision = revision
         }
-        if let known = compilerLibraries, known.revision == revision {
-            request = known.data
-        } else {
-            for library in libraries.libraries.values { append(try LoomLibraryManifest.data(library)) }
-            append(Data())
-            compilerLibraries = (revision, request)
-        }
-        append(source.utf8)
-        append(id.utf8)
-        append(prelude.utf8)
+        var request = try rules.input("compile", [:])
         for _ in 0 ... 256 {
             guard let answer = compile(request), let status = answer.first else { break }
             if status == 1 { return try Document(data: Data(answer.dropFirst()), limits: .bundled) }
@@ -38,10 +34,7 @@ public final class LoomLiveRegistry {
             guard status == 2, pair.count == 2 else { break }
             let path = String(decoding: pair[0], as: UTF8.self), importer = String(decoding: pair[1], as: UTF8.self)
             let module = try LoomBuiltinModules.text(path).map { LoomModuleSource(id: path, text: $0) } ?? modules(path, importer.isEmpty ? nil : importer)
-            append(path.utf8)
-            append(importer.utf8)
-            append(module.id.utf8)
-            append(module.text.utf8)
+            request += try rules.input("include", ["path": path, "importer": importer, "id": module.id], bytes: Data(module.text.utf8))
         }
         throw LoomOverrideError("Invalid checkout compiler response")
     }
@@ -318,7 +311,7 @@ public final class LoomLiveRegistry {
             let bundled = locked { registered[id] }
             let snapshot = revisions.snapshot(for: id)
             guard bundled != nil || snapshot != nil || observed.contains(id) else { continue }
-            var fields: [String: Any] = ["root": root.path, "id": id, "retry": retryingFailures.contains(id), "revision": librariesRevision]
+            var fields: [String: Any] = ["root": root.path, "id": id, "retry": retryingFailures.contains(id), "revision": librariesRevision, "checkout": checkoutCompiler != nil]
             fields["bundled"] = bundled?.path
             guard let input = try? rules.input("prepare", fields), let action = input.first else { continue }
             if action == 1 {
@@ -345,7 +338,7 @@ public final class LoomLiveRegistry {
                 let document: Document
                 if let checkoutCompiler {
                     document = try Self.onCompileThread {
-                        try self.compileCheckout(checkoutCompiler, source: source, id: sourceID, prelude: prelude, libraries: libraries, revision: librariesRevision, modules: modules)
+                        try self.compileCheckout(checkoutCompiler, libraries: libraries, revision: librariesRevision, modules: modules)
                     }
                 } else if compilesInProcess {
                     document = try inProcess()
