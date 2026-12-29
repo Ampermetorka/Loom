@@ -5,10 +5,16 @@ use std::{
     env, fs,
     path::PathBuf,
     process::{self, Command},
+    sync::{Mutex, MutexGuard, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 struct Fixture(PathBuf);
+
+fn alone() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -18,6 +24,7 @@ impl Drop for Fixture {
 
 #[test]
 fn profile_runs_without_the_runtime_companion() {
+    let _alone = alone();
     let path = env::temp_dir().join(format!(
         "loom-cli-profile-{}-{}",
         process::id(),
@@ -84,6 +91,7 @@ Text("Count \(count)")"#,
 
 #[test]
 fn profile_does_not_ignore_an_existing_broken_companion() {
+    let _alone = alone();
     let path = env::temp_dir().join(format!(
         "loom-cli-profile-broken-{}-{}",
         process::id(),
@@ -111,6 +119,7 @@ fn profile_does_not_ignore_an_existing_broken_companion() {
 #[test]
 fn profile_preserves_an_installed_companions_exit_status_and_arguments() {
     use std::os::unix::fs::PermissionsExt;
+    let _alone = alone();
     let path = env::temp_dir().join(format!(
         "loom-cli-profile-companion-{}-{}",
         process::id(),

@@ -4,11 +4,19 @@ use std::{
     env, fs,
     path::PathBuf,
     process::{self, Command},
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
 struct Fixture(PathBuf);
+
+fn alone() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 impl Fixture {
     fn new() -> Self {
@@ -49,6 +57,7 @@ impl Drop for Fixture {
 #[test]
 fn tree_and_validate_preserve_installed_native_measurement_commands() {
     use std::os::unix::fs::PermissionsExt;
+    let _alone = alone();
     let fixture = Fixture::new();
     let companion = fixture.companion();
     fs::write(&companion, "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit 37\n").unwrap();
@@ -65,6 +74,7 @@ fn tree_and_validate_preserve_installed_native_measurement_commands() {
 
 #[test]
 fn tree_and_validate_do_not_hide_broken_installed_companions() {
+    let _alone = alone();
     let fixture = Fixture::new();
     fs::create_dir(fixture.companion()).unwrap();
     for command in ["tree", "validate"] {
@@ -77,6 +87,7 @@ fn tree_and_validate_do_not_hide_broken_installed_companions() {
 
 #[test]
 fn measured_command_names_keep_file_drive_precedence() {
+    let _alone = alone();
     let fixture = Fixture::new();
     let executable = fixture.0.join(format!("loomc{}", env::consts::EXE_SUFFIX));
     for name in ["profile", "tree", "validate"] {
