@@ -150,7 +150,7 @@ public final class HostWebPage: LinuxWebPage {
         default:
             if event == "started" { ended = false }
             if event == "history" { change(history: values) }
-            self.event(event, values).map { client?.receive($0) }
+            self.event(event, values).map(notify)
         }
     }
 
@@ -362,6 +362,11 @@ public final class HostWebPage: LinuxWebPage {
         let waiting = answers.values
         answers = [:]
         for answer in waiting { answer(.failure(PlatformWebScriptError("The page didn't answer."))) }
+    }
+
+    private func notify(_ event: LinuxWebEvent) {
+        guard pane?.page == nil || pane?.page === self else { return }
+        client?.receive(event)
     }
 
     private func change(history values: [String: Any]) {

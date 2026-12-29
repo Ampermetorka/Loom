@@ -613,4 +613,22 @@ final class HostWebPageTests: XCTestCase {
         XCTAssertNotNil(pane.activeCallback)
         newPage.close()
     }
+
+    func testAnOldPageDoesNotNotifyItsClientAfterPaneHandoff() {
+        let pane = Pane()
+        let oldClient = Client()
+        let oldPage = HostWebPage([:], pane: pane, client: oldClient)
+        let newClient = Client()
+        let newPage = HostWebPage([:], pane: pane, client: newClient)
+        defer {
+            oldPage.close()
+            newPage.close()
+        }
+
+        oldPage.receive("finished", [:])
+        newPage.receive("finished", [:])
+
+        XCTAssertTrue(oldClient.stages.isEmpty)
+        XCTAssertEqual(newClient.stages, [.finished])
+    }
 }
