@@ -110,6 +110,11 @@ fn set(pattern: &[char], mut at: usize, letter: char) -> Option<(bool, usize)> {
             low = *pattern.get(at)?;
         }
         match (pattern.get(at + 1), pattern.get(at + 2)) {
+            (Some('-'), Some(&'\\')) => {
+                let high = *pattern.get(at + 3)?;
+                found |= (low..=high).contains(&letter);
+                at += 4;
+            }
             (Some('-'), Some(&high)) if high != ']' => {
                 found |= (low..=high).contains(&letter);
                 at += 3;
@@ -291,6 +296,38 @@ mod tests {
         for (pattern, name) in [("*.anim[1-9j]", "a.anim0"), ("?", ""), ("[^a]b", "ab"), ("a*b", "acbc"), ("\\*a", "xa")] {
             assert!(!found(pattern, name), "{pattern} {name}");
         }
+    }
+
+    #[test]
+    fn a_set_unescapes_the_end_of_a_range() {
+        let found = |pattern: &str, name: &str| {
+            matches(&pattern.chars().collect::<Vec<_>>(), &name.chars().collect::<Vec<_>>())
+        };
+        for (pattern, name) in [
+            ("*.[a-\\z]", "a.m"),
+            ("*.[a-\\z]", "a.z"),
+            ("*.[A-\\\\]", "a.B"),
+            ("*.[A-\\\\]", "a.\\"),
+            ("*.[A-\\]]", "a.]"),
+            ("*.[A-\\]]", "a.B"),
+            ("*.[\\]-\\_]", "a.^"),
+            ("*.[+-\\-]", "a.,"),
+            ("[a-\\z", "[a-z"),
+        ] {
+            assert!(found(pattern, name), "{pattern} {name}");
+        }
+        for (pattern, name) in [
+            ("*.[a-\\z]", "a.\\"),
+            ("*.[A-\\\\]", "a.a"),
+            ("*.[a-\\\\]", "a.\\"),
+            ("*.[A-\\]]", "a.B]"),
+            ("*.[a-\\]]", "a.]"),
+            ("*.[a-\\]", "a.]"),
+            ("*.[a-\\]", "a.a"),
+        ] {
+            assert!(!found(pattern, name), "{pattern} {name}");
+        }
+        assert_eq!(set(&['a', '-', '\\'], 0, 'a'), None);
     }
 
     #[test]
