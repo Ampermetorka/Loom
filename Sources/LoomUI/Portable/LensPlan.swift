@@ -52,7 +52,9 @@ struct LoomLensStage {
     private var plan = LoomLensStagePlan()
     var generation: Int { plan.generation }
     private(set) var state: LoomLensState? {
-        didSet { plan = loom_lens_advance(plan, state != nil, Double(state?.progress ?? 0)) }
+        didSet {
+            plan = loom_lens_advance(plan, state != nil, Double(state?.progress ?? 0))
+        }
     }
 
     mutating func advance(to next: LoomLensState) -> LoomLensChange? {
@@ -62,14 +64,18 @@ struct LoomLensStage {
         return change
     }
 
-    mutating func reset() { state = nil }
+    mutating func reset() {
+        state = nil
+    }
 
     func surfaceRemoval(duration: TimeInterval, hasSurface: Bool) -> Removal {
         let removal = loom_lens_removal(plan, duration, hasSurface)
         return removal.delayed ? .after(duration) : removal.now ? .now : .keep
     }
 
-    func removesSurface(scheduledIn generation: Int) -> Bool { loom_lens_removes(plan, generation) }
+    func removesSurface(scheduledIn generation: Int) -> Bool {
+        loom_lens_removes(plan, generation)
+    }
 }
 
 struct LoomLensMask: Equatable {
