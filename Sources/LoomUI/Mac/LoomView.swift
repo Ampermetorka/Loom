@@ -1471,7 +1471,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func rowRect(id: String) -> CGRect? { pageRect(id: id) }
 
-    public func rowElement(id: String, index _: Int) -> Element? { rustPage?.rowTree(id) }
+    public func rowElement(id: String, index: Int) -> Element? { rowTarget([.string("motionRow"), .string(id), .int(index)], inspect: true) }
 
     func traceSwift(_ reason: @autoclosure () -> String, _ caller: StaticString = #function) {
         #if DEBUG

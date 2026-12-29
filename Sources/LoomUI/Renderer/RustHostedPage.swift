@@ -483,7 +483,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if let saved {
             isAwake = true
             saved.restoreScrolls(in: runtime) { $0.scrollPosition = $1 }
-            if let row = saved.row { _ = observe([.string("holdRow"), .int(-1), row.key, .double(row.offset), .bool(true)]) }
+            if let row = saved.row { _ = session?.request([.string("holdRow"), .null, row.key, .double(row.offset), .bool(true)]) }
         }
         let requests = holdsLists ? [] : places(runtime).compactMap { element, place -> Value? in
             guard !turnsItself(element), rowCounts[ObjectIdentifier(element)] ?? place.count == place.count, let request = place.request(deferred: false, holdsPull: true) else { return nil }

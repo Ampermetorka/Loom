@@ -1466,9 +1466,22 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     private final class FixtureList: LoomListHost {
-        let root: LoomView
-        init(_ root: LoomView) { self.root = root }
+        let root: LoomView, rowScope: String?
+        init(_ root: LoomView, _ scope: String? = nil) { (self.root, rowScope) = (root, scope) }
         func rowLocation(key: Int) -> (index: Int, count: Int, id: String)? { (key, 60, "m\(key)") }
+    }
+
+    func testBorrowedMotionUsesTheSelectedList() throws {
+        let (view, _) = try makeHostedView(Self.fixture("row-owners"), state: ["rows": .list((0..<60).map(Value.int))], size: CGSize(width: 200, height: 90))
+        let list = FixtureList(view, "right"), scroll = try XCTUnwrap(view.scrollElement(id: "right"))
+        let row = try XCTUnwrap(list.realizedRowElement(key: 1, forMotion: true))
+        XCTAssertEqual(view.rect(of: row).minX, 100)
+        XCTAssertEqual(list.realizedRowFrames(key: 1).first?.1, view.rect(of: try XCTUnwrap(list.realizedRowPart(key: 1, id: "part"))))
+        XCTAssertTrue(row.children.isEmpty && row.locals.isEmpty && view.showsRustRows)
+        scrollAndFlush(view, scroll, to: 900)
+        XCTAssertTrue(view.captureLayers(of: row)?.isEmpty != false)
+        XCTAssertNil(list.realizedRowElement(key: 1, forMotion: true))
+        XCTAssertEqual(realizedCount(in: view), 0)
     }
 
     func testBorrowedControlsWithRepeatedIDsPressOnlyTheirOwnLayers() throws {
