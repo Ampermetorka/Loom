@@ -49,6 +49,13 @@ final class LazyRowWindowTests: XCTestCase {
         XCTAssertEqual(LoomRowSearch.first(atOrAfter: 4, in: []), 0)
     }
 
+    func testAWindowIncludesPaddingOnBothSidesOfTheViewport() {
+        let window = LoomRowWindow(top: 1000, viewport: 400, padding: 0.25)
+        XCTAssertEqual([window.lower, window.upper], [900, 1500])
+        let unpadded = LoomRowWindow(top: 1000, viewport: 400, padding: 0)
+        XCTAssertEqual([unpadded.lower, unpadded.upper], [1000, 1400])
+    }
+
     func testAWindowStartsOneRowEarlyAndAGridAtTheFirstCellOfItsRow() throws {
         let column = try column()
         XCTAssertEqual(column.row(before: 410), 20)
