@@ -830,3 +830,378 @@ fn joints_and_contacts_of_a_chain_report_their_impulses() {
             .any(|event| push(event) > 0.)
     );
 }
+
+#[test]
+fn the_warm_pyramid_does_not_grow_any_solver_buffer_per_step() {
+    let mut w = World::new(WorldDef::default());
+    ground(&mut w, 0., 80.);
+    assert_eq!(pyramid(&mut w, 10).len(), 55);
+    step(&mut w, 5);
+    let before = w.memory_report();
+    for frame in 0..60 {
+        step(&mut w, 1);
+        for ((name, held), (_, limit)) in w.memory_report().into_iter().zip(before) {
+            assert!(held <= limit, "frame {frame} {name} {held} > {limit}");
+        }
+    }
+}
+
+#[test]
+fn many_impulses_in_one_answer_equal_the_single_ones() {
+    let mut w = World::new(WorldDef::default());
+    body(&mut w, Static, V2::ZERO, block(V2::ZERO, 20., 1.));
+    let balls: Vec<_> = (0..6)
+        .map(|i| {
+            body(
+                &mut w,
+                Dynamic,
+                at(i as f32 * 1.5, 2.),
+                Geometry::Circle {
+                    center: V2::ZERO,
+                    radius: 0.5,
+                },
+            )
+        })
+        .collect();
+    let joints: Vec<_> = balls
+        .windows(2)
+        .map(|pair| w.create_joint(&JointDef::new(Distance, pair[0], pair[1])))
+        .collect();
+    while w.contact_begin_events().is_empty() && w.step_count() < 120 {
+        step(&mut w, 1);
+    }
+    w.destroy_joint(joints[2]);
+    let impulses = |ids: &[i32]| {
+        ids.iter()
+            .map(|&id| w.joint_impulse(id))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(impulses(&[joints[2], -1, 99]), [0.; 3]);
+    assert!(impulses(&joints).into_iter().any(|n| n > 0.));
+    assert!(impulses(&[]).is_empty());
+    let begun = w.contact_begin_events();
+    let mut hits = vec![0_f32; begun.len()];
+    w.visit_contact_impulses(|a, b, n| {
+        for (event, hit) in begun.iter().zip(&mut hits) {
+            if (a, b) == (event.body_a, event.body_b) || (a, b) == (event.body_b, event.body_a) {
+                *hit = n;
+            }
+        }
+    });
+    assert!(hits.iter().any(|&n| n > 0.));
+    assert_eq!(
+        hits,
+        begun
+            .iter()
+            .map(|e| w.contact_impulse(e.shape_a, e.shape_b))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn waiting_commands_arrive_in_order() {
+    let mut w = free();
+    let b = body(
+        &mut w,
+        Dynamic,
+        V2::ZERO,
+        Geometry::Circle {
+            center: V2::ZERO,
+            radius: 0.5,
+        },
+    );
+    for i in 0..5000 {
+        w.set_linear_velocity(b, at(i as f32, 0.));
+    }
+    w.apply_linear_impulse(b, at(0., 2.) * w.mass(b), None);
+    assert_eq!(w.linear_velocity(b).x, 4999.);
+    assert!((w.linear_velocity(b).y - 2.).abs() <= 1e-5);
+    w.set_linear_velocity(b, at(3., 0.));
+    w.step(0.5, 4);
+    assert!((w.position(b).x - 1.5).abs() <= 1e-4);
+}
+
+struct Dice(u64);
+
+impl Dice {
+    fn pick(&mut self, n: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % n
+    }
+    fn point(&mut self, reach: f32) -> V2 {
+        at(
+            self.pick(2001) as f32 - 1000.,
+            self.pick(2001) as f32 - 1000.,
+        ) * reach
+            / 1000.
+    }
+}
+
+fn read_world(w: &World, kind: usize, b: i32, joint: i32) -> Vec<u32> {
+    let values = match kind {
+        0 => {
+            let t = w.transform(b);
+            let c = w.center(b);
+            vec![t.p.x, t.p.y, t.q.x, t.q.y, c.x, c.y]
+        }
+        1 => vec![
+            w.linear_velocity(b).x,
+            w.linear_velocity(b).y,
+            w.angular_velocity(b),
+        ],
+        2 => vec![
+            f32::from(w.is_awake(b)),
+            f32::from(w.is_valid(b)),
+            w.body_type(b) as u8 as f32,
+        ],
+        3 => {
+            let t = w.interpolated_transform(b, 0.3);
+            vec![t.p.x, t.p.y, t.q.x, t.q.y]
+        }
+        4 => vec![
+            w.awake_body_count() as f32,
+            f32::from(w.is_sleeping()),
+            w.step_count() as f32,
+        ],
+        5 => vec![
+            w.joint_count() as f32,
+            w.body_count() as f32,
+            w.contacts().len() as f32,
+        ],
+        6 => vec![w.mass(b), w.inertia(b), w.joint_impulse(joint)],
+        _ => w
+            .contact_begin_events()
+            .iter()
+            .chain(w.contact_end_events())
+            .flat_map(|e| [e.body_a as f32, e.body_b as f32, e.point.x, e.speed])
+            .collect(),
+    };
+    values.into_iter().map(f32::to_bits).collect()
+}
+
+#[test]
+fn all_world_reads_match_across_replays_and_invalid_joint_removals() {
+    for seed in 1..=12 {
+        let mut dice = Dice(seed);
+        let mut worlds = [
+            World::new(WorldDef::default()),
+            World::new(WorldDef::default()),
+        ];
+        let both = |pair: &mut [World; 2], f: &dyn Fn(&mut World) -> i32| {
+            let [a, b] = pair.each_mut().map(f);
+            assert_eq!(a, b);
+            a
+        };
+        let mut joints = Vec::new();
+        let mut bodies = vec![both(&mut worlds, &|w| {
+            body(w, Static, at(0., -1.), block(V2::ZERO, 20., 1.))
+        })];
+        for i in 0..70 {
+            let kind = if i % 9 == 0 { Kinematic } else { Dynamic };
+            let p = at((i % 14) as f32 - 7., 0.5 + (i / 14) as f32);
+            let shape = if i % 2 == 0 {
+                Geometry::Circle {
+                    center: at(0.1, 0.),
+                    radius: 0.4,
+                }
+            } else {
+                block(V2::ZERO, 0.4, 0.4)
+            };
+            bodies.push(both(&mut worlds, &|w| body(w, kind, p, shape.clone())));
+        }
+        for step in 0..40 {
+            for _ in 0..40 {
+                let b = bodies[dice.pick(bodies.len())];
+                let command = dice.pick(16);
+                let v = dice.point(4.);
+                let turn = dice.point(5.).x;
+                let point = (turn <= 0.).then_some(v);
+                let apply =
+                    |pair: &mut [World; 2], f: &dyn Fn(&mut World)| pair.iter_mut().for_each(f);
+                match command {
+                    0 => apply(&mut worlds, &|w| w.set_linear_velocity(b, v)),
+                    1 => apply(&mut worlds, &|w| w.set_angular_velocity(b, turn)),
+                    2 => apply(&mut worlds, &|w| w.apply_linear_impulse(b, v, point)),
+                    3 => apply(&mut worlds, &|w| w.apply_angular_impulse(b, turn)),
+                    4 => apply(&mut worlds, &|w| w.apply_force(b, v * 5., point)),
+                    5 => apply(&mut worlds, &|w| w.apply_torque(b, turn)),
+                    6 => apply(&mut worlds, &|w| w.wake(b)),
+                    7 => apply(&mut worlds, &|w| w.sleep(b)),
+                    8 if dice.pick(6) == 0 => {
+                        apply(&mut worlds, &|w| w.set_transform(b, v + at(0., 5.), turn))
+                    }
+                    9 if joints.len() < 30 => {
+                        let mut joint = JointDef::new(
+                            [Revolute, Distance, Weld, Mouse][dice.pick(4)],
+                            bodies[dice.pick(bodies.len())],
+                            b,
+                        );
+                        joint.target = v;
+                        joint.max_force = 100.;
+                        let made = both(&mut worlds, &|w| w.create_joint(&joint));
+                        if made >= 0 {
+                            joints.push(made);
+                        }
+                    }
+                    10 if !joints.is_empty() => {
+                        let j = joints[dice.pick(joints.len())];
+                        apply(&mut worlds, &|w| w.set_joint_target(j, v));
+                    }
+                    11 if joints.len() > 10 => {
+                        let j = joints.remove(dice.pick(joints.len()));
+                        apply(&mut worlds, &|w| w.destroy_joint(j));
+                    }
+                    12 if dice.pick(8) == 0 && bodies.len() > 40 => {
+                        let gone = bodies.remove(dice.pick(bodies.len()));
+                        apply(&mut worlds, &|w| w.destroy_body(gone));
+                    }
+                    13 if dice.pick(4) == 0 => bodies.push(both(&mut worlds, &|w| {
+                        body(
+                            w,
+                            Dynamic,
+                            v + at(0., 6.),
+                            Geometry::Circle {
+                                center: V2::ZERO,
+                                radius: 0.3,
+                            },
+                        )
+                    })),
+                    14 => apply(&mut worlds, &|w| {
+                        let _ = w.ray_cast_closest(v, at(v.x, -8.), u32::MAX);
+                    }),
+                    _ => (),
+                }
+                let other = if dice.pick(20) == 0 {
+                    dice.pick(200) as i32 - 1
+                } else if dice.pick(2) == 0 {
+                    b
+                } else {
+                    bodies[dice.pick(bodies.len())]
+                };
+                let kind = dice.pick(8);
+                let joint = joints.last().copied().unwrap_or(-1);
+                worlds[1].destroy_joint(-1);
+                assert_eq!(
+                    read_world(&worlds[0], kind, other, joint),
+                    read_world(&worlds[1], kind, other, joint),
+                    "seed {seed} step {step} command {command} read {kind} body {other}"
+                );
+            }
+            for w in &mut worlds {
+                w.step(DT, 4);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_ball_falls_onto_another_one() {
+    let mut world = World::new(WorldDef::default());
+    for (id, kind, y) in [(0, Static, 0.), (1, Dynamic, 1.5)] {
+        let b = world.create_body(&BodyDef {
+            user_data: 7,
+            ..BodyDef::new(kind, at(0., y))
+        });
+        assert_eq!(b, id);
+        assert_eq!(
+            world.add_shape(
+                b,
+                &Geometry::circle(0.5),
+                &ShapeDef {
+                    user_data: 9,
+                    ..Default::default()
+                }
+            ),
+            id
+        );
+    }
+    step(&mut world, 25);
+    assert_eq!(
+        [
+            world.body_slots(),
+            world.body_count(),
+            world.awake_body_count(),
+            usize::from(world.is_sleeping()),
+            world.step_count(),
+            world.contacts().len(),
+            world.joint_count(),
+            world.contact_begin_events().len(),
+            world.contact_end_events().len(),
+            world.sensor_begin_events().len(),
+            world.sensor_end_events().len()
+        ],
+        [2, 2, 1, 0, 25, 1, 0, 0, 0, 0, 0]
+    );
+    let center = world.center(1);
+    assert!((center.y - 1.).abs() < 0.01);
+    assert!(world.is_valid(1) && world.is_awake(1));
+    world.sleep(1);
+    assert_eq!(world.center(1), center);
+    assert_eq!(world.linear_velocity(1), V2::ZERO);
+    assert!(!world.is_awake(1));
+    let hit = world
+        .ray_cast_closest(at(0., 5.), at(0., -5.), u32::MAX)
+        .unwrap();
+    assert_eq!((hit.body, hit.shape), (1, 1));
+    assert!((hit.point.y - 1.5).abs() < 0.01);
+    assert_eq!(world.contacts().len(), 1);
+}
+
+#[test]
+fn the_joint_and_contact_impulses_match_repeated_queries() {
+    let mut w = World::new(WorldDef::default());
+    for (kind, y) in [(Static, 0.), (Dynamic, 0.9), (Dynamic, 3.)] {
+        body(&mut w, kind, at(0., y), Geometry::circle(0.5));
+    }
+    assert_eq!(w.create_joint(&JointDef::new(Weld, 0, 1)), 0);
+    step(&mut w, 40);
+    let pull = w.joint_impulse(0);
+    assert!(pull > 0.);
+    assert_eq!([0, 5, 0].map(|id| w.joint_impulse(id)), [pull, 0., pull]);
+    assert_eq!([0, 5].map(|id| w.joint_type(id)), [Some(Weld), None]);
+    let push = w.contact_impulse(1, 2);
+    assert!(push > 0.);
+    let mut hits = Vec::new();
+    w.visit_contact_impulses(|_, _, impulse| hits.push(impulse));
+    assert_eq!(hits.len(), 2);
+    assert!(hits.contains(&push));
+    assert!(
+        w.ray_cast_closest(at(50., 5.), at(50., -5.), u32::MAX)
+            .is_none()
+    );
+}
+
+#[test]
+fn ids_that_name_nothing_change_nothing() {
+    let mut w = World::new(WorldDef::default());
+    for id in [-1, i32::MAX, i32::MIN, 0] {
+        w.destroy_body(id);
+        w.destroy_joint(id);
+        w.sleep(id);
+        w.wake(id);
+        w.set_linear_velocity(id, V2::ZERO);
+        w.set_angular_velocity(id, 0.);
+        w.set_transform(id, V2::ZERO, 0.);
+        w.apply_linear_impulse(id, V2::ZERO, None);
+        w.apply_angular_impulse(id, 0.);
+        w.apply_torque(id, 0.);
+        w.apply_force(id, V2::ZERO, None);
+        w.set_joint_target(id, V2::ZERO);
+        w.set_joint_anchor_a(id, V2::ZERO);
+        w.set_motor_speed(id, 0.);
+        assert!(!w.is_valid(id));
+        assert_eq!(
+            [
+                w.body_slots(),
+                w.body_count(),
+                w.awake_body_count(),
+                w.joint_count()
+            ],
+            [0; 4]
+        );
+        assert!(w.is_sleeping());
+    }
+}
