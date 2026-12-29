@@ -4,7 +4,7 @@ import LoomCore
 
 extension Screen {
     public func segmentFrames(of e: Element) -> [CGRect] {
-        #if os(Linux) || os(Windows)
+        #if LOOM_PORTABLE && !canImport(CoreText)
         if drawsRustPage { return hostedPage?.segmentFrames(of: e) ?? [] }
         #endif
         return painter.segmentFrames(of: e)
@@ -12,7 +12,7 @@ extension Screen {
 
     public func scrollsTitles(_ e: Element) -> Bool {
         guard e.kind == .segments else { return false }
-        #if os(Linux) || os(Windows)
+        #if LOOM_PORTABLE && !canImport(CoreText)
         if drawsRustPage { return hostedPage?.scrollsTitles(e) == true }
         #endif
         return painter.scrollsTitles(e)

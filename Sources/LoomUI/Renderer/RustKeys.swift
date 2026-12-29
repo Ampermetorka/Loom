@@ -1,4 +1,4 @@
-#if LOOM_PORTABLE && !os(Android)
+#if LOOM_PORTABLE
 import Foundation
 import LoomCore
 

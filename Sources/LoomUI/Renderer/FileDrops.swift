@@ -133,7 +133,7 @@ extension Screen {
         Self.boardOwner = nil
     }
 
-#if LOOM_PORTABLE && !os(Android)
+#if LOOM_PORTABLE
     private func leaveRustDrop() {
         if let contents = rustDropContents, let page = rustDropPage {
             _ = page.drop(contents, phase: "leave", at: .zero)
@@ -163,7 +163,7 @@ extension Screen {
         if p != nil { fillBoard() }
         let contents = drops.contents
         let shielded = p.map { shieldsDrops(at: $0, contents: contents) || raisedShield(at: $0, contents: contents) != nil } ?? false
-#if LOOM_PORTABLE && !os(Android)
+#if LOOM_PORTABLE
         if shielded { leaveRustDrop() }
         if !shielded, let handled = routeRustDrop(contents, at: p, phase: "over") {
             if p == nil { letGoOfFiles() }
@@ -195,7 +195,7 @@ extension Screen {
         dragFiles(to: p)
         let contents = drops.contents
         let shielded = shieldsDrops(at: p, contents: contents) || raisedShield(at: p, contents: contents) != nil
-#if LOOM_PORTABLE && !os(Android)
+#if LOOM_PORTABLE
         if !shielded, let handled = routeRustDrop(contents, at: p, phase: "land") {
             leaveRustDrop()
             if handled { loom_host_redraw() }

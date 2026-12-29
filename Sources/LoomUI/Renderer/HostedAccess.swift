@@ -55,7 +55,6 @@ extension Screen {
     var isReadSecretly: Bool { sequence(first: self, next: \.parent).contains(where: \.isSecret) }
 
     func performHosted(_ node: Access.Node, _ action: Access.Action, value: Double, text: String) {
-        #if LOOM_PORTABLE && !os(Android)
         if let page = node.owner as? RustHostedPage {
             let reveal = node.enabled && (action == .press || action == .menu) ? node.proxy : nil
             guard node.role == .scrollBar || reveal != nil else { return node.act?(action, value, text) ?? () }
@@ -66,7 +65,6 @@ extension Screen {
                       let row = view.element(id: reveal.name), page.handles([row]).first.map({ UInt64(truncatingIfNeeded: $0.id) }) == node.hostedInstance, hostShows(row) else { return }
             }
         }
-        #endif
         guard let root = sequence(first: self, next: \.parent).reversed().first,
               let now = root.accessNodes().first(where: { $0.owner === node.owner && $0.id == node.id && $0.screen === self && $0.proxy?.name == node.proxy?.name && $0.proxyModel === node.proxyModel && (node.role != .scrollBar || $0.role == .scrollBar && $0.part == node.part && $0.hostedInstance == node.hostedInstance) }), now.enabled || action == .reveal, action != .named || now.names == node.names else { return }
         if !performEditor(node, now, action, text: text) { now.act?(action, value, text) }

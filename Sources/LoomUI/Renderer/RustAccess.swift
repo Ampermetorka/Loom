@@ -1,6 +1,6 @@
 import Foundation
 import LoomCore
-#if LOOM_PORTABLE && !os(Android)
+#if LOOM_PORTABLE
 import CLoomBridge
 #endif
 
@@ -13,7 +13,7 @@ extension Screen {
                embedded: { self.documents(in: $0).filter { $0.isReadable(readsSensitive) } })
     }
 
-    #if LOOM_PORTABLE && !os(Android)
+    #if LOOM_PORTABLE
     func finishRustPage(at time: Double, on canvas: Canvas) {
         answerRustWishes()
         if LoomSwiftTrial.rustOnly, Self.rustTypist == nil { publish() } else { publishRustField() }

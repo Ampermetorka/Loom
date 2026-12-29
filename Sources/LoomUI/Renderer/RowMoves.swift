@@ -152,7 +152,7 @@ extension Screen {
     public func movesItself(_ element: Element) -> Bool { movingParts([element]).contains(ObjectIdentifier(element)) }
 
     public func movingParts(_ parts: [Element]) -> Set<ObjectIdentifier> {
-        #if LOOM_PORTABLE && !os(Android)
+        #if LOOM_PORTABLE
         if drawsRustPage { return hostedPage?.movingParts(parts) ?? [] }
         #endif
         return Set(parts.filter(painter.animations.displaces).map(ObjectIdentifier.init))
@@ -161,14 +161,14 @@ extension Screen {
     public func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
         if offset != nil, let scroll = sequence(first: row, next: \.parent).first(where: { $0.kind.isScroll }) { painter.animations.shifts[ObjectIdentifier(scroll)]?.slid = .zero }
         painter.rowMoves.add(row, offset: offset, fades: fades, height: height, duration: duration, curve: curve, at: clock.now)
-        #if LOOM_PORTABLE && !os(Android)
+        #if LOOM_PORTABLE
         if drawsRustPage { hostedPage?.slide(row, by: offset, fades: fades, from: height, duration: duration, curve: curve, at: clock.now) }
         #endif
         if !painter.rowMoves.isEmpty { loom_host_redraw() }
     }
 
     public func ghost(of row: Element) -> AnyObject? {
-        #if LOOM_PORTABLE && !os(Android)
+        #if LOOM_PORTABLE
         if drawsRustPage, let ghost = hostedPage?.ghost(of: row) { return ghost }
         #endif
         return FlightPicture.taken(of: row, in: self)
@@ -176,13 +176,13 @@ extension Screen {
 
     public func removeGhosts(_ ids: Set<AnyHashable>) {
         painter.rowMoves.removeGhosts(ids)
-        #if LOOM_PORTABLE && !os(Android)
+        #if LOOM_PORTABLE
         hostedPage?.removeGhosts(ids)
         #endif
     }
 
     public func fade(_ ghost: AnyObject, as id: AnyHashable, in frame: CGRect, duration: Double) {
-        #if LOOM_PORTABLE && !os(Android)
+        #if LOOM_PORTABLE
         if let ghost = ghost as? RustHostedPage.RowGhost {
             hostedPage?.fade(ghost, as: id, at: frame.origin, duration: duration, start: clock.now)
             loom_host_redraw()

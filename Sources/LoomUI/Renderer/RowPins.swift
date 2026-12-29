@@ -86,7 +86,7 @@ final class RowPins {
         }
     }
 
-    #if LOOM_PORTABLE && !os(Android)
+    #if LOOM_PORTABLE
     func update(_ screen: Screen, on page: RustHostedPage, again: () -> Bool) -> Bool {
         moved = false
         treeStamp = (screen.runtime.childGeneration, screen.runtime.changeCount)
@@ -163,7 +163,7 @@ final class RowPins {
 
     private var list: (pins: LoomRowPinList, way: [CGFloat])? {
         guard let source, let scroll = source.runtime.root.firstScrollDescendant else { return nil }
-        #if LOOM_PORTABLE && !os(Android)
+        #if LOOM_PORTABLE
         if RustHostedPage.rustOnly || source.hostedPage != nil {
             guard let page = source.hostedPage, let place = page.places(source.runtime).first(where: { $0.element === scroll })?.place else { return nil }
             return page.pinRows(place.instance).map { ((scroll, $0.0), $0.1) }

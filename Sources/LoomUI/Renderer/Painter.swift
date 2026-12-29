@@ -1923,7 +1923,7 @@ public final class Painter {
     }
 
     private func particles(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ visible: Area = .everywhere) {
-        #if LOOM_PORTABLE && !os(Android)
+        #if LOOM_PORTABLE
         let source: (handle: UInt64, instance: Int)
         if let inkScene {
             guard let pair = inkScene.emission(e) else { return }

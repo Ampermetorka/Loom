@@ -143,7 +143,7 @@ extension Screen {
         if frameRoot?.drawing != true { drawnPlaces.2 = nil }
         if let parent, parent.hoveredChild !== self { return parent.pressedChild == nil && parent.hoveredHolders.contains { $0 === self } ? hover(p) : () }
         if let child = child(p) {
-            #if LOOM_PORTABLE && !os(Android)
+            #if LOOM_PORTABLE
             if drawsRustPage { _ = hostedPage?.settle() }
             #endif
             enterChild(child, at: p)
@@ -192,7 +192,7 @@ extension Screen {
     public func fingerReach(at p: CGPoint, isInScroll: Bool) -> LoomFingerReach {
         if showsMenu { return .scrolls }
         if let child = child(p) { return child.fingerReach(at: child.local(p), isInScroll: isInScroll || scrollsContent(at: p)) }
-        #if LOOM_PORTABLE && !os(Android)
+        #if LOOM_PORTABLE
         if drawsRustPage, let hostedPage {
             if !document.uses(.onMove), let reach = hostedPage.fingerReach(at: p, isInScroll: isInScroll) { return reach }
             wakeHostedPage()
