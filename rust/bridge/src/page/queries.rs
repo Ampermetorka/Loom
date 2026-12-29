@@ -1255,6 +1255,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.skip_next_entrances();
             w.byte(1)?;
         }
+        [Input::Text("physicsPaused")] => {
+            w.byte(super::audio::physics_paused(&page.snapshot().ok()?).into())?;
+        }
         [Input::Text("bodyHidden"), way] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.byte(page.snapshot().ok()?.display.drawing()?.broken_body(id).into())?;
