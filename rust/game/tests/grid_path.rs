@@ -1,4 +1,4 @@
-use loom_game::{BLOCKED, Cell, GridPathfinder, line_is_clear};
+use loom_game::{BLOCKED, Cell, GridPathfinder, MAX_CELLS, line_is_clear};
 
 struct Map {
     width: i64,
@@ -130,6 +130,17 @@ fn smoothed_paths_stay_clear() {
         assert!(smooth.len() < raw.len() && smooth.len() <= 6);
         assert_eq!((smooth[0], smooth[smooth.len() - 1]), ([0, 0], [29, 29]));
         assert!(smooth.windows(2).all(|pair| map.is_clear(pair[0], pair[1])));
+        for pair in smooth.windows(2) {
+            let [a, b] = [pair[0], pair[1]];
+            let (sx, sy) = (f64::from(a[0]) + 0.5, f64::from(a[1]) + 0.5);
+            let (ex, ey) = (f64::from(b[0]) + 0.5, f64::from(b[1]) + 0.5);
+            for sample in 0..=2000 {
+                let t = f64::from(sample) / 2000.0;
+                let x = (sx + (ex - sx) * t).floor() as usize;
+                let y = (sy + (ey - sy) * t).floor() as usize;
+                assert_ne!(map.cells[y * 30 + x], BLOCKED);
+            }
+        }
     }
 }
 
@@ -166,6 +177,7 @@ fn the_limit_of_work_ends_a_search_and_the_finder_can_be_used_again() {
     assert!(path.is_empty() && finder.last_expanded() <= 11);
     assert!(finder.find_path(100, 100, &cells, [0, 0], [99, 99], true, false, 1 << 20, &mut path));
     assert_eq!(path.len(), 100);
+    assert!(finder.last_expanded() > 0);
 }
 
 #[test]
@@ -192,4 +204,85 @@ fn shortcuts_do_not_cross_expensive_cells() {
         let even = dear(&[cost; 400], 20, 20);
         assert_eq!(even.find([0, 0], [19, 7], diagonal, true).unwrap(), [[0, 0], [19, 7]]);
     }
+}
+
+fn maze(size: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed;
+    let mut next = || {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        state >> 33
+    };
+    let mut cells: Vec<u8> = (0..size * size)
+        .map(|_| match next() % 100 {
+            0..28 => BLOCKED,
+            28..35 => (next() % 200) as u8,
+            _ => 0,
+        })
+        .collect();
+    cells[0] = 0;
+    cells[size * size - 1] = 0;
+    cells
+}
+
+#[test]
+fn straight_runs_and_turns_match_stepwise_smoothing() {
+    let side = 64usize;
+    let mut cells = vec![0u8; side * side];
+    for y in 0..48 {
+        cells[y * side + 32] = BLOCKED;
+    }
+    for y in 22..64 {
+        cells[y * side + 50] = BLOCKED;
+    }
+    let mut finder = GridPathfinder::default();
+    let targets = [[0, 63], [31, 31], [63, 63], [63, 0]];
+    for target in targets {
+        for diagonal in [false, true] {
+            let mut raw = Vec::new();
+            assert!(finder.find_path(side as i64, side as i64, &cells, [0, 0], target, diagonal, false, MAX_CELLS as i64, &mut raw));
+            let expanded = finder.last_expanded();
+            let mut expected = vec![[0, 0]];
+            for i in 2..raw.len() {
+                if !line_is_clear(side as i64, side as i64, &cells, *expected.last().unwrap(), raw[i]) {
+                    expected.push(raw[i - 1]);
+                }
+            }
+            expected.push(target);
+            assert!(finder.find_path(side as i64, side as i64, &cells, [0, 0], target, diagonal, true, MAX_CELLS as i64, &mut raw));
+            assert_eq!(raw, expected);
+            assert_eq!(finder.last_expanded(), expanded);
+        }
+    }
+}
+
+#[test]
+fn repeated_and_fresh_searches_give_the_same_path() {
+    let cells = maze(64, 7);
+    let (mut first, mut second) = (GridPathfinder::default(), GridPathfinder::default());
+    let (mut a, mut b, mut c) = (Vec::new(), Vec::new(), Vec::new());
+    let found_a = first.find_path(64, 64, &cells, [0, 0], [63, 63], true, false, MAX_CELLS as i64, &mut a);
+    let found_b = first.find_path(64, 64, &cells, [0, 0], [63, 63], true, false, MAX_CELLS as i64, &mut b);
+    let found_c = second.find_path(64, 64, &cells, [0, 0], [63, 63], true, false, MAX_CELLS as i64, &mut c);
+    assert_eq!(found_a, found_b);
+    assert_eq!(found_a, found_c);
+    assert_eq!(a, b);
+    assert_eq!(a, c);
+}
+
+#[test]
+fn a_random_256_maze_finds_a_path() {
+    let size = 256usize;
+    let mut seed = 3u64;
+    let mut cells = maze(size, seed);
+    let mut finder = GridPathfinder::default();
+    let mut path = Vec::new();
+    while !finder.find_path(size as i64, size as i64, &cells, [0, 0], [255, 255], true, false, MAX_CELLS as i64, &mut path) {
+        seed += 1;
+        cells = maze(size, seed);
+    }
+    assert!(finder.find_path(size as i64, size as i64, &cells, [0, 0], [255, 255], true, false, MAX_CELLS as i64, &mut path));
+    assert!(!path.is_empty());
+    assert!(finder.last_expanded() > 0);
+    let map = Map { width: size as i64, height: size as i64, cells };
+    assert!(map.cost(&path) > 0.0);
 }

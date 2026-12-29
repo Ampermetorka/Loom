@@ -256,9 +256,12 @@ fn broken_polygons_are_left_out() {
         assert_eq!(mesh.polygon_at([0.5, 0.0, 0.5], infinite), None);
         assert_eq!((mesh.centroid(1000), mesh.neighbours(1000), mesh.portal(1000)), ([0.0; 3], 0..0, None));
     }
-    let mut same = mesh(&vec![square(0.0, 0.0); 3]);
+    let mut same = NavMesh::new(&vec![square(0.0, 0.0); 3], nan, -infinite);
     assert_eq!(same.polygon_count(), 3);
+    assert!(same.find_path([0.0; 3], [1.0, 0.0, 1.0], &mut path));
     assert!(!same.find_path([nan, 0.0, 0.0], [1.0, 0.0, 1.0], &mut path));
+    assert!(same.nearest([0.5, 0.0, 0.5], infinite).is_some());
+    assert!(same.polygon_at([0.5, 0.0, 0.5], infinite).is_some());
     let many: Vec<Polygon> = (0..5000).map(|place| square((place % 100) as f32, (place / 100) as f32)).collect();
     assert_eq!(mesh(&many).polygon_count(), MAX_POLYGONS);
 }
@@ -412,6 +415,7 @@ fn random_meshes_answer_soundly() {
             } else {
                 assert!(path.is_empty());
             }
+            assert!(mesh.polygon_at(from, f32::INFINITY).is_none_or(|polygon| polygon < mesh.polygon_count()));
             let limit = random.range(0.0, 5.0);
             if let Some((polygon, point)) = mesh.nearest(to, limit) {
                 assert!(polygon < mesh.polygon_count() && distance(point, to) <= limit * 1.0001);

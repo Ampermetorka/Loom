@@ -110,4 +110,5 @@ fn repeated_paths_need_no_new_memory() {
     for corner in [[10.0, 0.0, 15.0], [11.0, 0.0, 15.0]] {
         assert!(path.iter().any(|point| distance_squared(*point, corner) < 1e-8), "{path:?}");
     }
+    assert!(path.iter().all(|point| mesh.polygon_at(*point, 1e-3).is_some()));
 }
