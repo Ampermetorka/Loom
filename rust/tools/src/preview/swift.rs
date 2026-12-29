@@ -47,7 +47,7 @@ pub fn parse_double(text: &str) -> Option<f64> {
         b'+' => (false, &text[1..]),
         _ => (false, text),
     };
-    if let Some(hex) = body.strip_prefix("0x") {
+    if let Some(hex) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
         let (mantissa, exponent) = match hex.split_once(['p', 'P']) {
             Some((m, e)) => (m, e.parse::<i32>().ok()?),
             None => (hex, 0),
