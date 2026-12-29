@@ -294,11 +294,7 @@ pub fn press(point: f64, knob: f64, length: f64, jumps: bool, page: f64) -> Scro
 
 use loom_motion::{Jump, NavigationPlan};
 use loom_runtime::{
-    layout::{
-        box_model::Size,
-        request::{self, Anchor, Seen},
-        tree,
-    },
+    layout::request::{self, Anchor},
     model::Frame,
 };
 
@@ -405,75 +401,6 @@ pub fn jump(
         reset: plan.resets_residuals,
         bottom: plan.to_bottom,
     }
-}
-
-fn seen(view: ControlRect, content: ControlRect, top: f64, bottom: f64) -> Seen {
-    Seen {
-        viewport: view.into(),
-        offset: tree::Point {
-            x: content.x,
-            y: content.y,
-        },
-        size: Size {
-            width: content.width,
-            height: content.height,
-        },
-        insets: [top, bottom],
-    }
-}
-
-pub fn reveal(
-    row: ControlRect,
-    view: ControlRect,
-    current: f64,
-    top: f64,
-    bottom: f64,
-    gap: f64,
-) -> f64 {
-    request::row_offset(
-        row.into(),
-        seen(view, ControlRect { y: current, ..view }, top, bottom),
-        gap,
-    )
-    .unwrap_or(f64::NAN)
-}
-
-pub fn anchor(name: &[u8]) -> u32 {
-    match Anchor::named(std::str::from_utf8(name).unwrap_or_default()) {
-        Anchor::Nearest => 0,
-        Anchor::Start => 1,
-        Anchor::Center => 2,
-        Anchor::End => 3,
-    }
-}
-
-pub fn target(
-    row: ControlRect,
-    view: ControlRect,
-    content: ControlRect,
-    top: f64,
-    bottom: f64,
-    horizontal: bool,
-    rtl: bool,
-    pager: bool,
-    anchor: u32,
-    offset: f64,
-) -> f64 {
-    let anchor = match anchor {
-        1 => Anchor::Start,
-        2 => Anchor::Center,
-        3 => Anchor::End,
-        _ => Anchor::Nearest,
-    };
-    request::element_offset(
-        row.into(),
-        seen(view, content, top, bottom),
-        horizontal,
-        horizontal && rtl && !pager,
-        anchor,
-        offset,
-    )
-    .unwrap_or(f64::NAN)
 }
 
 use loom_runtime::controls::{
@@ -738,50 +665,19 @@ mod tests {
 
     #[test]
     fn reveal_and_mirrored_scroll_are_relative_to_the_viewport() {
-        let view = ControlRect {
-            x: 10.,
-            y: 20.,
-            width: 200.,
-            height: 300.,
+        use loom_runtime::layout::{box_model::Size, request::Seen, tree::Point};
+        let view = Seen {
+            viewport: Frame { x: 10., y: 20., width: 200., height: 300. },
+            size: Size { width: 200., height: 300. },
+            offset: Point { x: 10., y: 120. },
+            insets: [0., 0.],
         };
-        let row = ControlRect {
-            x: 70.,
-            y: 270.,
-            width: 30.,
-            height: 40.,
-        };
-        assert!(reveal(row, view, 120., 0., 0., 8.).is_nan());
-        assert_eq!(reveal(row, view, 120., 5., 20., 8.), 357.);
-        assert_eq!(
-            target(
-                row,
-                view,
-                ControlRect { x: 200., ..view },
-                0.,
-                0.,
-                true,
-                true,
-                false,
-                anchor(b"leading"),
-                5.
-            ),
-            85.
-        );
-        assert_eq!(
-            target(
-                row,
-                view,
-                ControlRect { x: 200., ..view },
-                0.,
-                0.,
-                true,
-                true,
-                true,
-                anchor(b"leading"),
-                5.
-            ),
-            265.
-        );
+        let row = Frame { x: 70., y: 270., width: 30., height: 40. };
+        assert_eq!(request::row_offset(row, view, 8.), None);
+        assert_eq!(request::row_offset(row, Seen { insets: [5., 20.], ..view }, 8.), Some(357.));
+        let strip = Seen { offset: Point { x: 200., y: 20. }, ..view };
+        assert_eq!(request::element_offset(row, strip, true, true, Anchor::Start, 5.), Some(85.));
+        assert_eq!(request::element_offset(row, strip, true, false, Anchor::Start, 5.), Some(265.));
     }
 }
 

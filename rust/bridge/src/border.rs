@@ -6588,14 +6588,15 @@ mod tests {
 
     #[test]
     fn scroll_offsets_and_end_anchors() {
-        assert_eq!(loom_scroll_offset(-10., 200., 100.), 0.);
-        assert_eq!(loom_scroll_offset(150., 200., 100.), 100.);
-        assert_eq!(loom_scroll_offset(10., 50., 100.), 0.);
-        let anchor = |name: &str| loom_scroll_anchor(name.as_ptr(), name.len());
+        use loom_runtime::layout::request::Anchor;
+        let offset = |value, content: f64, viewport: f64| loom_motion::clamped(value, (content - viewport).max(0.));
+        assert_eq!(offset(-10., 200., 100.), 0.);
+        assert_eq!(offset(150., 200., 100.), 100.);
+        assert_eq!(offset(10., 50., 100.), 0.);
         for name in ["bottom", "trailing", "end"] {
-            assert_eq!(anchor(name), 3, "{name}");
+            assert_eq!(Anchor::named(name), Anchor::End, "{name}");
         }
-        assert_ne!(anchor("leading"), 3);
+        assert_ne!(Anchor::named("leading"), Anchor::End);
     }
 
     #[test]
@@ -6605,11 +6606,15 @@ mod tests {
 
     #[test]
     fn a_pager_keeps_the_leading_offset_in_a_right_to_left_strip() {
-        let cell = ControlRect { x: 150., y: 0., width: 40., height: 20. };
-        let view = ControlRect { x: 0., y: 0., width: 100., height: 50. };
-        let content = ControlRect { x: 20., ..view };
-        let leading = loom_scroll_anchor(b"leading".as_ptr(), 7);
-        let target = |pager| loom_scroll_target(cell, view, content, 0., 0., true, true, pager, leading, 8.);
+        use loom_runtime::{layout::{box_model::Size, request::{Anchor, Seen, element_offset}, tree::Point}, model::Frame};
+        let cell = Frame { x: 150., y: 0., width: 40., height: 20. };
+        let view = Seen {
+            viewport: Frame { x: 0., y: 0., width: 100., height: 50. },
+            size: Size { width: 100., height: 50. },
+            offset: Point { x: 20., y: 0. },
+            insets: [0., 0.],
+        };
+        let target = |pager: bool| element_offset(cell, view, true, !pager, Anchor::named("leading"), 8.).unwrap();
         assert_eq!(target(false), 102.);
         assert_eq!(target(true), 178.);
     }
@@ -11052,16 +11057,6 @@ control_calls! {
     fn loom_scroll_ignore(animated:bool,overscroll:f64,offset:f64,target:f64,limit:f64) -> bool = false, NavigationPlan::ignores_overscroll(animated,overscroll,offset,target,limit);
     fn loom_scroll_displacement(from:f64,to:f64,scale:f64) -> f64 = 0., NavigationPlan::displacement(from,to,scale);
     fn loom_scroll_clamped(offset:f64,limit:f64) -> f64 = 0., loom_motion::clamped(offset,limit);
-    fn loom_scroll_reveal(row:ControlRect,view:ControlRect,current:f64,top:f64,bottom:f64,gap:f64) -> f64 = f64::NAN, scroll::reveal(row,view,current,top,bottom,gap);
-    fn loom_scroll_target(row:ControlRect,view:ControlRect,content:ControlRect,top:f64,bottom:f64,horizontal:bool,rtl:bool,pager:bool,anchor:u32,offset:f64) -> f64 = f64::NAN, scroll::target(row,view,content,top,bottom,horizontal,rtl,pager,anchor,offset);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_scroll_anchor(name: *const u8, length: usize) -> u32 {
-    guard(0, || {
-        if length > 8 { return 0; }
-        lend(name, length, |bytes| bytes.map_or(0, scroll::anchor))
-    })
 }
 
 use crate::glass::lens as glass_lens;
@@ -12313,7 +12308,6 @@ control_calls! {
     fn loom_scroll_left(end:f64,now:f64) -> f64 = 0., (end-now).max(0.);
     fn loom_scroll_spring(duration:f64,settle:f64) -> ControlRect = ControlRect::default(), scroll::spring_parameters(duration,settle);
     fn loom_scroll_max(content:f64,viewport:f64) -> f64 = 0., (content-viewport).max(0.);
-    fn loom_scroll_offset(value:f64,content:f64,viewport:f64) -> f64 = 0., loom_motion::clamped(value,(content-viewport).max(0.));
     fn loom_scroll_leading(value:f64,limit:f64,horizontal:bool,rtl:bool,pager:bool) -> f64 = value, if horizontal && rtl && !pager {limit-value} else {value};
 }
 

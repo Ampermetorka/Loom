@@ -1340,7 +1340,7 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
-    pub fn scroll_moved_by(&mut self, request: &crate::layout::request::ScrollRequest) -> Option<(u32, f64)> {
+    pub fn scroll_moved_by(&mut self, request: &crate::layout::request::ScrollRequest) -> Option<crate::layout::request::ScrollPreview> {
         if self.failed {
             return None;
         }

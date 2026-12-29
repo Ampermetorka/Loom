@@ -2108,12 +2108,15 @@ pub(crate) fn reveal_location(id: u64, name: &str, scroll: u32) -> Option<Reveal
 pub struct ScrollJump {
     edge: f64,
     scroll: isize,
+    identity: u64,
+    offset: f64,
+    sticks_to_bottom: bool,
     taken: bool,
 }
 
 impl Default for ScrollJump {
     fn default() -> Self {
-        Self { edge: 0., scroll: -1, taken: false }
+        Self { edge: 0., scroll: -1, identity: u64::MAX, offset: 0., sticks_to_bottom: false, taken: false }
     }
 }
 
@@ -2125,8 +2128,14 @@ pub(crate) fn request_scroll(id: u64, request: loom_runtime::layout::request::Sc
         page.request_scroll_after(request, previous);
         return Some(ScrollJump { taken: true, ..Default::default() });
     }
-    let (scroll, edge) = page.scroll_moved_by(&request)?;
-    Some(ScrollJump { edge, scroll: scroll as isize, taken: false })
+    let preview = page.scroll_moved_by(&request)?;
+    let mut jump = ScrollJump { edge: preview.edge, scroll: preview.instance as isize, ..Default::default() };
+    if let Some(to) = preview.destination {
+        jump.identity = page.snapshot().ok()?.session.instances().get(preview.instance as usize)?.identity.0;
+        jump.offset = to.offset;
+        jump.sticks_to_bottom = to.sticks_to_bottom;
+    }
+    Some(jump)
 }
 
 pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
@@ -3714,6 +3723,31 @@ HStack {{
         assert!(spoken_bounds(item(u64::MAX), surface, true).is_none());
         assert!(spoken_commands(item(u64::MAX)).is_none());
         assert_eq!(spoken_commands(item(identity)).unwrap(), 0u32.to_le_bytes());
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_scroll_preview_identifies_the_list_and_its_destination_without_moving_it() {
+        let bytes = test_document(r#"
+ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(width: 100, height: 200)
+        Rect().frame(width: 100, height: 300).id("row")
+    }
+}.frame(width: 100, height: 150).id("list")"#);
+        let opened = super::open(Some(&bytes), 2, Some(&viewport_packet(100, 150, None, None)));
+        assert_eq!(opened.state, crate::DONE);
+        let id = opened.id;
+        let preview = |name, kind, anchor, value| request_scroll(id, crate::scroll::request(name, kind, anchor, value, false).unwrap(), None, false).unwrap();
+        let end = preview("list", 0, "bottom", 0.);
+        assert_eq!(Some(end.scroll), scroll_instance(id, Some("list")));
+        assert_eq!((end.offset, end.edge, end.sticks_to_bottom, end.taken), (350., 1., true, false));
+        let row = preview("row", 0, "top", 5.);
+        assert_eq!(row.identity, end.identity);
+        assert_ne!(row.identity, u64::MAX);
+        assert_eq!((row.offset, row.edge, row.sticks_to_bottom), (205., 0., false));
+        assert_eq!(preview("list", 2, "", 42.).offset, 42.);
+        assert_eq!(preview("list", 3, "", 15.).offset, 15.);
         assert!(crate::free(id));
     }
 
