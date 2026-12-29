@@ -2831,12 +2831,13 @@ impl<'doc> Page<'doc> {
         self.transformed_text_hit(point, &[], |_, _, _| true)
     }
 
-    pub fn host_shapes_pointer(&mut self, point: Point) -> Result<bool> {
-        if self.hit_where(None, point, |_, control| control.kind == crate::controls::widgets::Kind::ChartPreview)?.is_some() {
-            return Ok(true);
-        }
-        let Some(hit) = self.text_hit(point)? else { return Ok(false) };
-        Ok(self.selectable_text_at(point)?.is_some() || access::answers_pointer(&self.session, &self.layout, hit.instance)?)
+    pub fn pointer_look(&mut self, point: Point) -> Result<(crate::controls::batch::PointerLook, &str)> {
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        let look = state.controls.pointer_look(&scene, point);
+        let tip = look.tooltip.map_or("", |(_, at)| state.view.tooltip_text(at));
+        Ok((look, tip))
     }
 
     pub fn transformed_text_hit(
