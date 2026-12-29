@@ -296,41 +296,27 @@ public enum LoomListMerge {
         return ops
     }
 
-    private static func changedKeys(_ old: LoomRecord, _ new: LoomRecord) -> [String] {
-        if old.sameStorage(as: new) { return [] }
-        var keys: [String] = []
-        if old.shape.hasSameKeys(as: new.shape) {
-            let a = old.values, b = new.values
-            for i in 0..<a.count where !LazyEdit.same(a[i], b[i]) { keys.append(old.shape.keys[i]) }
-            return keys
-        }
-        for (k, v) in old where new[k].map({ !LazyEdit.same(v, $0) }) ?? true { keys.append(k) }
-        for (k, _) in new where old[k] == nil { keys.append(k) }
-        return keys
-    }
-
     public static func diffUpdateOp(key: Value, old: Value, new: Value, at index: Int) -> LoomListOp? {
         if LazyEdit.same(old, new) { return nil }
-        if case let .record(oldRec) = old, case let .record(newRec) = new {
-            if oldRec.sameStorage(as: newRec) { return nil }
-            let changed = changedKeys(oldRec, newRec)
-            if changed.isEmpty { return nil }
-            if changed.count <= 12 && changed.count * 2 < newRec.count {
-                var fields: [String: Value] = [:]
-                fields.reserveCapacity(changed.count)
-                var allPresent = true
-                for f in changed {
-                    if let v = newRec[f] {
-                        fields[f] = v
-                    } else {
-                        allPresent = false
-                        break
-                    }
-                }
-                if allPresent { return .patch(key: key, fields: fields, at: index) }
+        let update = LoomListOp.update(key: key, record: new, at: index)
+        guard case let .record(a) = old, case let .record(b) = new else { return update }
+        let limit = loom_list_patch_limit(a.count, b.count)
+        let aligned = a.shape.hasSameKeys(as: b.shape)
+        var matched = 0, changed: [Int] = []
+        for i in b.values.indices {
+            if let prior = aligned ? a.values[i] : a[b.shape.keys[i]] {
+                matched += 1
+                if LazyEdit.same(prior, b.values[i]) { continue }
             }
+            guard changed.count < limit else { return update }
+            changed.append(i)
         }
-        return .update(key: key, record: new, at: index)
+        guard matched == a.count else { return update }
+        if changed.isEmpty { return nil }
+        var fields: [String: Value] = [:]
+        fields.reserveCapacity(changed.count)
+        for i in changed { fields[b.shape.keys[i]] = b.values[i] }
+        return .patch(key: key, fields: fields, at: index)
     }
 
     public static func diff<T, ID: Hashable>(
