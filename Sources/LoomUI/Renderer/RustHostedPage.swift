@@ -930,7 +930,7 @@ extension Screen {
             guard hostedPage?.settle(positions: positions) != false else { return "pending scroll" }
             scrollActions.submit(self)
         }
-        (session.engine.scale, session.engine.interfaceScale) = (CGFloat(scale), RenderWindows.current.interfaceScale)
+        (session.engine.scale, session.engine.interfaceScale, session.engine.mediaGeneration) = (CGFloat(scale), RenderWindows.current.interfaceScale, type.imageRevision)
         painter.scale = CGFloat(scale)
         let held = hostedPage ?? RustHostedPage(self)
         if scrolling || held.surface?.size != size || runtime.dirty && !followsWheelHover { held.wheelFrames = false }

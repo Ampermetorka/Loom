@@ -517,6 +517,38 @@ fn a_late_child_registration_remeasures_only_its_slots() {
 }
 
 #[test]
+fn placing_a_presented_page_keeps_what_was_measured() {
+    thread_local! { static CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+    extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
+        if kind == host::TEXT {
+            CALLS.set(CALLS.get() + 1);
+            host::answer(request, Some(&[b"LPI1".to_vec(), list(&[int(60), int(14)])].concat()));
+        }
+    }
+    let document = motion_tests::test_document(r#"VStack { Text("Welcome") }"#);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("drawsPins")]);
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, measure));
+    assert_eq!(page.state, crate::DONE);
+    let fields = list(&[int(12), vec![2], vec![1]]);
+    let drawn = |flags, resources| [[180, 80, 1, 1, 1, flags, 0, resources].map(int).to_vec(), vec![vec![0], vec![0], list(&[]), fields.clone()]].concat();
+    let options = list(&[vec![1], vec![1], vec![1], int(250), int(16384), int(64), vec![1], list(&[])]);
+    for (flags, resources, remeasures) in [(129, 1, true), (129, 1, false), (129, 2, true), (128, 2, true)] {
+        let before = CALLS.get();
+        ask(page.id, &[text("render"), list(&drawn(flags, resources)), list(&[])]).unwrap();
+        assert_eq!(CALLS.get() > before, remeasures, "{flags} {resources}");
+        let (calls, shown) = (CALLS.get(), crate::with_page_snapshot(page.id, |s| s.revision).unwrap());
+        for _ in 0..2 {
+            let surface = list(&[180, 80, 1, 1, 1, 0, 0, resources].map(int));
+            ask(page.id, &[text("place"), surface, options.clone(), list(&[]), list(&[]), vec![1], int(0), vec![0]]).unwrap();
+            ask(page.id, &[text("render"), list(&drawn(flags, resources)), list(&[])]).unwrap();
+        }
+        assert_eq!(CALLS.get(), calls, "{flags} {resources}");
+        assert_eq!(crate::with_page_snapshot(page.id, |s| s.revision).unwrap(), shown);
+    }
+    assert!(crate::free(page.id));
+}
+
+#[test]
 fn proposal_metrics_follow_resources_and_scale_without_replacing_the_presentation() {
     use super::{Input, queries::query};
     thread_local! {
