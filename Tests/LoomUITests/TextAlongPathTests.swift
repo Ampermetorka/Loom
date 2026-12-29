@@ -15,10 +15,10 @@ final class TextAlongPathTests: XCTestCase {
         let view = try loomView(source, width: 400, height: 400, encoded: true)
         let window = makeWindow(view, style: [.titled])
         view.updateNow()
-        return (view, window, try XCTUnwrap(textLayer(in: view.rustPage?.shownContent)))
+        return (view, window, try XCTUnwrap(textLayers(in: view.rustPage?.shownContent).first))
     }
 
-    private func textLayer(in layer: CALayer?) -> TextLayer? { layer as? TextLayer ?? layer?.sublayers?.lazy.compactMap(textLayer).first }
+    private func textLayers(in layer: CALayer?) -> [TextLayer] { [layer as? TextLayer].compactMap { $0 } + (layer?.sublayers ?? []).flatMap { textLayers(in: $0) } }
 
     func testRoundedRectPathWalksThePerimeterClockwise() {
         let path = LoomRoundedRectPath(rect: CGRect(x: 0, y: 0, width: 284, height: 316), radius: 34)
@@ -108,7 +108,8 @@ final class TextAlongPathTests: XCTestCase {
         let view = try loomView("ZStack { Text(\"plain\").id(\"ring\") }", width: 400, height: 400, encoded: true)
         let window = makeWindow(view, style: [.titled])
         view.updateNow()
-        XCTAssertNil(textLayer(in: try XCTUnwrap(view.rustPage?.shownContent))?.pathLetters)
+        XCTAssertEqual(view.renderedTextSnapshot().matches("plain").count, 1)
+        XCTAssertTrue(textLayers(in: try XCTUnwrap(view.rustPage?.shownContent)).allSatisfy { $0.pathLetters == nil })
         _ = window
     }
 
