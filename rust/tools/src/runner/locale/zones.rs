@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     env, fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, LazyLock, Mutex, OnceLock},
 };
 
 #[derive(Clone, Debug)]
@@ -387,14 +387,34 @@ fn folder() -> PathBuf {
         .map_or_else(|| "/usr/share/zoneinfo".into(), PathBuf::from)
 }
 
-fn windows() -> Option<PathBuf> {
-    let system = PathBuf::from(env::var_os("SystemRoot")?);
-    Some(
-        system
-            .join("Globalization")
-            .join("ICU")
-            .join("zoneinfo64.res"),
-    )
+#[cfg(windows)]
+fn icu(file: &str) -> Option<PathBuf> {
+    let directory = crate::windows_system_directory()?;
+    Some(directory.parent()?.join("Globalization").join("ICU").join(file))
+}
+
+#[cfg(not(windows))]
+fn computer() -> Option<Zone> {
+    let rules = Rules::read(&fs::read("/etc/localtime").ok()?)?;
+    Some(Zone::Rules(Arc::new(rules)))
+}
+
+#[cfg(windows)]
+fn computer() -> Option<Zone> {
+    use std::{os::windows::process::CommandExt, process::Command};
+
+    let answer = Command::new(crate::windows_system_directory()?.join("tzutil.exe"))
+        .creation_flags(0x0800_0000)
+        .arg("/g")
+        .output()
+        .ok()?;
+    if !answer.status.success() {
+        return None;
+    }
+    let names = fs::read(icu("windowsZones.res")?).ok()?;
+    set_in_windows(std::str::from_utf8(&answer.stdout).ok()?.trim(), |name| {
+        Zone::named(&bundle::usual_name(&names, name)?).ok()?
+    })
 }
 
 #[cfg(any(windows, test))]
@@ -447,7 +467,11 @@ impl Zone {
         if let Some(zone) = known.get(name) {
             return zone.clone();
         }
-        let zone = find(name, &folder(), windows());
+        #[cfg(windows)]
+        let file = icu("zoneinfo64.res");
+        #[cfg(not(windows))]
+        let file = None;
+        let zone = find(name, &folder(), file);
         known.insert(name.to_owned(), zone.clone());
         zone
     }
@@ -474,9 +498,8 @@ impl Zone {
                 }
             }
         }
-        let file = fs::read("/etc/localtime").ok();
-        let rules = file.and_then(|file| Rules::read(&file));
-        Ok(rules.map_or(Self::Fixed(0), |rules| Self::Rules(Arc::new(rules))))
+        static COMPUTER: LazyLock<Option<Zone>> = LazyLock::new(computer);
+        Ok(COMPUTER.clone().unwrap_or(Self::Fixed(0)))
     }
 
     pub(super) fn offset(&self, at: i64) -> i64 {

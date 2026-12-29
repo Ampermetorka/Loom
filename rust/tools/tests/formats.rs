@@ -5,7 +5,7 @@ fn shown(folder: &Path, page: &str, test: &str, settings: &[(&str, &str)]) -> St
     fs::write(&path, page).unwrap();
     fs::write(path.with_extension("test.loom"), test).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_loom-tools"));
-    for name in ["LOOM_LOCALE", "LOOM_CLOCK_LOCALE", "LOOM_TIMEZONE", "TZ"] {
+    for name in ["LOOM_LOCALE", "LOOM_CLOCK_LOCALE", "LOOM_TIMEZONE", "TZFILE", "TZ"] {
         command.env_remove(name);
     }
     let output = command
@@ -117,6 +117,43 @@ VStack {
         test,
         &[("LOOM_CLOCK_LOCALE", "de_DE"), ("TZ", "UTC")],
     );
+    fs::remove_dir_all(folder).unwrap();
+    assert_eq!(output.trim(), "1 passed, 0 failed");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_page_shows_the_time_of_the_computer() {
+    let directory = loom_tools::windows_system_directory().unwrap();
+    assert!(directory.is_absolute());
+    let answer = Command::new(directory.join("reg.exe"))
+        .args([
+            "query",
+            r"HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation",
+        ])
+        .args(["/v", "ActiveTimeBias"])
+        .output()
+        .unwrap();
+    assert!(answer.status.success());
+    let answer = String::from_utf8_lossy(&answer.stdout);
+    let (_, minutes) = answer.trim().rsplit_once("0x").unwrap();
+    let behind = i64::from(u32::from_str_radix(minutes, 16).unwrap() as i32);
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
+    let minute = (now / 60 - behind).rem_euclid(1_440);
+    let shown_time = format!("{:02}:{:02}", minute / 60, minute % 60);
+
+    let folder = folder("computer");
+    let page = format!(
+        "import format\nVStack {{ Text(format.time({now})).id(\"library\"); Text(formatDate({now}, \"HH:mm\")).id(\"builtin\") }}\n"
+    );
+    let test = format!(
+        r#"test "computer" {{
+    expect(element("library").text == "{shown_time}")
+    expect(element("builtin").text == "{shown_time}")
+}}
+"#
+    );
+    let output = shown(&folder, &page, &test, &[("LOOM_CLOCK_LOCALE", "en_GB")]);
     fs::remove_dir_all(folder).unwrap();
     assert_eq!(output.trim(), "1 passed, 0 failed");
 }
