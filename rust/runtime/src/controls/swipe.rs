@@ -2,7 +2,7 @@ use super::{Point, gesture::SwipeSamples, swift_max, swift_min};
 use crate::{model::Frame, session::Input};
 use loom_motion::{SwipeMotion, SwipeParameters, SwipeState};
 
-pub const FRAME_RATE: f64 = 120.;
+pub use loom_motion::swipe_scene::FRAME_RATE;
 pub const FILL_HOLD: f64 = 0.3;
 pub const UPDATE_TIMEOUT: f64 = 0.5;
 

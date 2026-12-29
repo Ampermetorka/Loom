@@ -1,7 +1,29 @@
 #ifndef LOOM_SWIPE_SCENE_H
 #define LOOM_SWIPE_SCENE_H
 
-#include "loom_bridge.h"
+#include "loom_scroll.h"
+
+typedef struct { double frame_rate, fill_hold, update_timeout; } LoomSwipeClock;
+typedef struct { double open, confirmation, armed; } LoomSwipeDistances;
+typedef struct { double width; uint8_t icon; } LoomSwipeTitle;
+typedef struct { double width, height; } LoomSwipeSize;
+typedef struct {
+    double scale;
+    LoomSwipeSize shape;
+    double slot, title, icon, radius, expansion, spacing, edge;
+} LoomSwipeSizing;
+typedef struct {
+    double scale, width, inset, surface_z;
+    LoomSwipeSize surface;
+    bool strip_follows, surface_follows;
+} LoomSwipeMount;
+
+LoomSwipeClock loom_swipe_clock(void);
+bool loom_swipe_sideways(double dx, double dy);
+LoomSwipeDistances loom_swipe_distances(LoomSwipeConfig config);
+LoomSwipeSizing loom_swipe_metrics(double height, bool icons, double scale, double line);
+LoomSwipeSizing loom_swipe_fit(double height, const LoomSwipeTitle *_Nullable titles, size_t count, bool pills, double line);
+LoomSwipeMount loom_swipe_mount(double width, double height, double trailing, double inset, double scale, bool masked, bool held, bool flat, bool contents);
 
 typedef struct {
     double now, x, y, translation;

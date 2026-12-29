@@ -1,8 +1,8 @@
 use crate::border::{Number, guard, lend, lend_written, overlaps};
 use crate::{FAILED_ANSWER, LoomBridgeAnswer, REFUSED_ANSWER, find, keep};
 use loom_motion::{
-    Point, SwipeLayout, SwipeMotion,
-    swipe_scene::{Change, Part, Property, Scene},
+    Point, Size, SwipeLayout, SwipeMetrics, SwipeMotion, SwipeParameters,
+    swipe_scene::{Attachment, Attachments, Change, Part, Property, Scene},
 };
 use loom_runtime::controls::{
     swipe::{self, Run},
@@ -279,7 +279,76 @@ fn with_drawing<T>(
     Some(call(&mut stage, &active))
 }
 
+#[repr(C)]
+#[derive(Default)]
+struct Clock {
+    frame_rate: f64,
+    fill_hold: f64,
+    update_timeout: f64,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Distances {
+    open: f64,
+    confirmation: f64,
+    armed: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Title {
+    width: f64,
+    icon: u8,
+}
+
+impl Number for Title {}
+
+#[repr(C)]
+#[derive(Default)]
+struct Mount {
+    scale: f64,
+    width: f64,
+    inset: f64,
+    surface_z: f64,
+    surface: Size,
+    strip_follows: bool,
+    surface_follows: bool,
+}
+
 control_calls! {
+    fn loom_swipe_clock() -> Clock = Clock::default(), Clock {
+        frame_rate: swipe::FRAME_RATE,
+        fill_hold: swipe::FILL_HOLD,
+        update_timeout: swipe::UPDATE_TIMEOUT,
+    };
+    fn loom_swipe_sideways(dx:f64,dy:f64) -> bool = false, loom_motion::is_sideways(dx, dy);
+    fn loom_swipe_distances(p:SwipeParameters) -> Distances = Distances::default(), Distances {
+        open: p.open_distance(),
+        confirmation: p.confirmation_distance(),
+        armed: p.armed_distance(),
+    };
+    fn loom_swipe_metrics(height:f64,icons:bool,scale:f64,line:f64) -> SwipeMetrics = SwipeMetrics::new(0.,false,0.,0.),
+        SwipeMetrics::new(height, icons, scale, line);
+    fn loom_swipe_fit(height:f64,titles:*const Title,count:usize,pills:bool,line:f64) -> SwipeMetrics = SwipeMetrics::new(0.,false,0.,0.),
+        lend(titles, count, |titles| {
+            let titles = titles.unwrap_or_default().iter().map(|t| (t.width, t.icon != 0));
+            SwipeMetrics::fit_titles(height, titles, pills, line)
+        });
+    fn loom_swipe_mount(width:f64,height:f64,trailing:f64,inset:f64,scale:f64,masked:bool,held:bool,flat:bool,contents:bool) -> Mount = Mount::default(), {
+        let width = (width - trailing.max(0.)).max(0.);
+        let attachments = Attachments::new(masked || held, flat, contents, Point::default(), Size { width, height }, inset);
+        let surface_follows = attachments.surface == Attachment::RowBack;
+        Mount {
+            scale: scale.max(1.),
+            width,
+            inset: attachments.surface_frame.origin.x,
+            surface_z: if surface_follows { -2. } else { 0. },
+            surface: attachments.surface_frame.size,
+            strip_follows: attachments.strip == Attachment::RowFront,
+            surface_follows,
+        }
+    };
     fn loom_swipe_idle_delay(sampled:bool,interval:f64) -> f64 = 0., swipe::idle_delay(sampled.then_some(interval));
     fn loom_swipe_advance_to(id:u64,from:f64,now:f64) -> () = (), {
         if let Some(motion) = find::<Mutex<SwipeMotion>>(id)
@@ -328,6 +397,42 @@ control_calls! {
     fn loom_swipe_icon_change(id:u64,index:usize) -> IconChange = IconChange::default(), {
         find::<Mutex<Stage>>(id).and_then(|stage| stage.lock().ok()?.icons.get(index).copied()).unwrap_or_default()
     };
+}
+
+#[test]
+fn swipe_measurements_cover_titles_and_row_attachments() {
+    let titles = [
+        Title {
+            width: 80.,
+            icon: 1,
+        },
+        Title {
+            width: 42.,
+            icon: 0,
+        },
+    ];
+    let fit = |pills| loom_swipe_fit(70., titles.as_ptr(), titles.len(), pills, 14.);
+    let m = fit(false);
+    assert_eq!(m.shape.width, 40.);
+    assert_eq!(m.spacing, 26.);
+    assert_eq!(m.edge_inset, 23.);
+    assert_eq!(fit(true).shape.width, 87.);
+    let empty = loom_swipe_fit(70., std::ptr::null(), 0, false, 14.);
+    assert_eq!(empty, loom_swipe_metrics(70., false, 0.8, 14.));
+    let attached = loom_swipe_mount(100., 60., 8., 2., 2., false, false, false, false);
+    assert!(attached.strip_follows && attached.surface_follows);
+    assert_eq!(
+        attached.surface,
+        Size {
+            width: 88.,
+            height: 56.
+        }
+    );
+    let flat = loom_swipe_mount(100., 60., 8., 2., 2., false, false, true, false);
+    assert!(flat.strip_follows && !flat.surface_follows);
+    let held = loom_swipe_mount(100., 60., 110., 2., 0., false, true, false, false);
+    assert!(!held.strip_follows && !held.surface_follows);
+    assert_eq!((held.surface.width, held.scale), (0., 1.));
 }
 
 #[test]

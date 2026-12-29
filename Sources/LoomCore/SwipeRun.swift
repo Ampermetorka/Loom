@@ -18,9 +18,9 @@ public struct LoomSwipeRun {
         }
     }
 
-    public static let frameRate = 120.0
-    public static let fillHold = 0.3
-    public static let updateTimeout = 0.5
+    public static let frameRate = loom_swipe_clock().frame_rate
+    public static let fillHold = loom_swipe_clock().fill_hold
+    public static let updateTimeout = loom_swipe_clock().update_timeout
     static let fillOverhang = 74.0
 
     public let direction: CGFloat

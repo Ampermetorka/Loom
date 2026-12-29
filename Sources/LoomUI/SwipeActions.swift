@@ -158,17 +158,18 @@ final class LoomSwipeButton {
 
 final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
     static let noActions: [String: CAAction] = ["position": NSNull(), "bounds": NSNull(), "opacity": NSNull(), "sublayerTransform": NSNull(), "transform": NSNull(), "contents": NSNull(), "backgroundColor": NSNull(), "cornerRadius": NSNull(), "hidden": NSNull()]
-    static let frameRate = LoomSwipeScene.frameRate
+    static let frameRate = LoomSwipeRun.frameRate
 
     weak var row: CALayer?
     let isHeld: Bool
     private(set) var buttons: [LoomSwipeButton]
     private let pills: Bool
     let container = CALayer()
-    let containerFollowsRow: Bool
-    let surfaceFollowsRow: Bool
+    private let mount: LoomSwipeMount
+    var containerFollowsRow: Bool { mount.strip_follows }
+    var surfaceFollowsRow: Bool { mount.surface_follows }
     var surface: CALayer?
-    var surfaceInset: CGFloat = 0
+    var surfaceInset: CGFloat { mount.inset }
     let size: CGSize
     let scale: CGFloat
     var appliedOrigin: CGPoint = .zero
@@ -189,16 +190,14 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
     init(element: Element, row: CALayer, direction: CGFloat, optionLists: LoomSwipeOptionLists, options: [LoomSwipeOption], images: (String) -> CGImage?, animatedIcon: LoomRevealIconFactory?, pills: Bool, surface: (CGColor, CGFloat, CGFloat)?, scale: CGFloat, trailingInset: CGFloat, isHeld: Bool) {
         self.row = row
         self.isHeld = isHeld
-        let follows = !row.masksToBounds && !isHeld
-        containerFollowsRow = follows
-        surfaceFollowsRow = follows && !(row is FlatLayer) && row.contents == nil
         self.pills = pills
-        let rasterScale = max(1, scale)
-        self.scale = rasterScale
         let bounds = row.bounds.size
-        let size = CGSize(width: max(0, bounds.width - max(0, trailingInset)), height: bounds.height)
+        let mount = loom_swipe_mount(bounds.width, bounds.height, trailingInset, Double(surface?.2 ?? 0), scale, row.masksToBounds, isHeld, row is FlatLayer, row.contents != nil)
+        self.mount = mount
+        self.scale = mount.scale
+        let size = CGSize(width: mount.width, height: bounds.height)
         self.size = size
-        let made = LoomSwipeSession.makeButtons(options, direction: direction, size: size, scale: rasterScale, pills: pills, images: images, animatedIcon: animatedIcon)
+        let made = LoomSwipeSession.makeButtons(options, direction: direction, size: size, scale: mount.scale, pills: pills, images: images, animatedIcon: animatedIcon)
         buttons = made.0
         super.init(element: element, rowSize: bounds, options: options, layout: made.1, lists: optionLists, direction: direction, time: CACurrentMediaTime())
         container.anchorPoint = .zero
@@ -206,16 +205,16 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
         container.edgeAntialiasingMask = []
         container.actions = LoomSwipeSession.noActions
         container.zPosition = 2
-        if let (color, radius, inset) = surface {
+        if let (color, radius, _) = surface {
             let l = CALayer()
             l.actions = LoomSwipeSession.noActions
             l.anchorPoint = .zero
-            l.zPosition = surfaceFollowsRow ? -2 : 0
+            l.zPosition = mount.surface_z
             if #available(macOS 10.15, *) { l.cornerCurve = .continuous }
             l.backgroundColor = color
             l.cornerRadius = radius
             l.opacity = 0
-            surfaceInset = inset
+            l.bounds = CGRect(x: 0, y: 0, width: mount.surface.width, height: mount.surface.height)
             self.surface = l
         }
         for index in layout.drawingOrder { container.addSublayer(buttons[index].slot) }
@@ -287,7 +286,6 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
                 parent.insertSublayer(s, below: row)
             }
             let origin: CGPoint = surfaceFollowsRow ? .zero : rowOrigin
-            s.bounds = CGRect(x: 0, y: 0, width: max(0, size.width - 2 * surfaceInset), height: max(0, size.height - 2 * surfaceInset))
             s.position = CGPoint(x: origin.x + surfaceInset, y: origin.y + surfaceInset)
         }
     }
