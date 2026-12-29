@@ -685,20 +685,13 @@ public struct AnimationLayer3D: Equatable {
 public final class AnimationPlayer3D {
     public static let maxLayers = 4
 
-    struct Layer {
-        var clip: Int, weight: Float, root: Int
-        var sync: Bool, loop: Bool, additive: Bool
-        var time: Float
-        var mask: [Float]
-    }
-
     public let asset: Model3DAsset
-    public private(set) var clipIndex: Int = -1, clipName: String = ""
-    public private(set) var time: Float = 0, speed: Float = 1, loop: Bool = true, playing: Bool = false
-
-    private var blendFromClip: Int = -1, blendFromTime: Float = 0
-    private var blendFromLoop: Bool = true, blendFromSnapshot: Bool = false
-    private var blendDuration: Float = 0, blendElapsed: Float = 0
+    public var clipIndex: Int { Int(samples[0].clip) }
+    public var clipName: String { clipIndex < 0 ? "" : asset.clips[clipIndex].name }
+    public var time: Float { samples[0].time }
+    public var speed: Float { status.speed }
+    public var loop: Bool { status.looped != 0 }
+    public var playing: Bool { status.playing != 0 }
 
     var local: [LoomRigPose]
     var localT: [F3] {
@@ -714,7 +707,7 @@ public final class AnimationPlayer3D {
         set { for i in local.indices { local[i].scale = .init(newValue[i]) } }
     }
     private var snapshot: [LoomRigPose] = []
-    private var samples: [LoomPoseSample] = []
+    private var samples = [LoomPoseSample](repeating: LoomPoseSample(clip: -1, root: -1, time: 0, weight: 1, mode: LOOM_POSE_BASE), count: 7)
     private var morph: MorphPose3D?
     private var morphedMeshes: [Int: MorphedMesh3D] = [:]
 
@@ -722,294 +715,122 @@ public final class AnimationPlayer3D {
     public private(set) var skinMatrices: [M4]
     var poseDirty: Bool = true
     var rig: CharacterRig3D?
-    private var locomotionClip: Int = -1
-    private var locomotionWeight: Float = 0
     private var customEvents: [String: [AnimationEvent3D]] = [:]
     var pendingEvents: [(name: String, clip: String)] = []
-    private(set) var layers: [Layer] = []
+    private let control: LoomBridgeObject?
+    private var status = LoomPlaybackStatus()
+    private var events: [AnimationEvent3D] = []
+    private var markers = [UInt32](repeating: 0, count: 16)
+    private var masks: [Int: [Float]] = [:]
 
-    public var layerCount: Int { layers.count }
+    public var layerCount: Int { Int(status.layers) }
+    public var isBlending: Bool { status.base > 1 }
+    public var isActive: Bool { status.active != 0 }
 
-    public var isBlending: Bool {
-        blendDuration > 0 && blendElapsed < blendDuration && (blendFromClip >= 0 || blendFromSnapshot)
-    }
-
-    public var isActive: Bool {
-        (playing && clipIndex >= 0 && speed != 0) || isBlending || layersAdvance
-    }
-
-    private var layersAdvance: Bool {
-        for l in layers where l.weight > 0 && !l.sync && (speed != 0 || l.additive) && asset.clips[l.clip].duration > 1e-6 {
-            let rate = l.additive ? 1 : speed
-            if l.loop || (rate > 0 ? l.time < asset.clips[l.clip].duration : l.time > 0) { return true }
-        }
-        return false
+    var layers: [LoomAnimationTrack] {
+        guard let control else { return [] }
+        return (0..<layerCount).map { i in control.use { loom_playback_layer($0, i) } }
     }
 
     public func setLayers(_ specs: [AnimationLayer3D]) {
-        let skel = asset.skeleton
-        var resolved: [(clip: Int, weight: Float, root: Int, sync: Bool, loop: Bool, additive: Bool)] = []
-        resolved.reserveCapacity(min(specs.count, Self.maxLayers))
-        for spec in specs {
-            guard resolved.count < Self.maxLayers, let ci = asset.clipIndexByName[spec.clip] else { continue }
-            let w = spec.weight.isFinite ? max(0, min(1, spec.weight)) : 0
-            var root = -1
-            if let joint = spec.joint {
-                root = skel?.jointIndex(named: joint) ?? -2
+        guard let control else { return }
+        let tracks = specs.lazy.compactMap { [asset] spec -> LoomAnimationTrack? in
+            guard let index = asset.clipIndexByName[spec.clip] else { return nil }
+            let root = spec.joint.map { asset.skeleton?.jointIndex(named: $0) ?? -2 } ?? -1
+            return LoomAnimationTrack(clip: Int32(index), root: Int32(root), weight: spec.weight, sync: spec.sync ? 1 : 0,
+                                      looped: spec.loop ? 1 : 0, additive: spec.additive ? 1 : 0)
+        }.prefix(Self.maxLayers)
+        let list = Array(tracks)
+        control.use { loom_playback_layers($0, list, list.count) }
+        if morph != nil {
+            masks.removeAll(keepingCapacity: true)
+            for track in list where track.root >= 0 {
+                let root = Int(track.root)
+                var mask = [Float](repeating: 0, count: asset.skeleton?.joints.count ?? 0)
+                for j in asset.subtree(of: root) { mask[j] = 1 }
+                masks[root] = mask
             }
-            resolved.append((ci, w, root, spec.sync, spec.loop, spec.additive))
         }
-        if resolved.count == layers.count && zip(resolved, layers).allSatisfy({ $0.clip == $1.clip && $0.root == $1.root && $0.sync == $1.sync && $0.loop == $1.loop && $0.additive == $1.additive }) {
-            for i in 0 ..< layers.count where layers[i].weight != resolved[i].weight {
-                layers[i].weight = resolved[i].weight
-                poseDirty = true
-            }
-            return
-        }
-        var next: [Layer] = []
-        next.reserveCapacity(resolved.count)
-        let count = skel?.joints.count ?? 0
-        for r in resolved {
-            var mask: [Float] = []
-            if morph != nil, r.root >= 0 {
-                mask = [Float](repeating: 0, count: count)
-                for j in asset.subtree(of: r.root) { mask[j] = 1 }
-            }
-            let kept = layers.first { $0.clip == r.clip }?.time ?? 0
-            next.append(Layer(clip: r.clip, weight: r.weight, root: r.root, sync: r.sync, loop: r.loop, additive: r.additive, time: kept, mask: mask))
-        }
-        layers = next
-        poseDirty = true
+        refresh()
     }
 
     public init(asset: Model3DAsset) {
         self.asset = asset
+        let durations = asset.clips.map(\.duration)
+        control = try? LoomBridgeObject(loom_playback_open(durations, durations.count))
         morph = asset.morphLayout.map(MorphPose3D.init)
         let n = asset.skeleton?.joints.count ?? 0
         local = asset.skeleton?.joints.map { LoomRigPose(translation: .init($0.bindTranslation), rotation: .init($0.bindRotation), scale: .init($0.bindScale)) } ?? []
         globalPose = asset.skeleton?.bindGlobal ?? []
         skinMatrices = [M4](repeating: M3D.identity, count: n)
         skinGlobals()
+        refresh()
         poseDirty = false
     }
 
     func setLocomotionBlend(clip: Int, weight: Float) {
-        let w = weight.isFinite ? max(0, min(1, weight)) : 0
-        let c = clip >= 0 && clip < asset.clips.count ? clip : -1
-        if c != locomotionClip || abs(w - locomotionWeight) > 1e-5 {
-            locomotionClip = c
-            locomotionWeight = w
-            poseDirty = true
-        }
+        control?.use { loom_playback_walk($0, Int32(clamping: clip), weight) }
+        refresh()
     }
 
     func markPoseDirty() { poseDirty = true }
 
     public func setCustomEvents(_ map: [String: [AnimationEvent3D]]) {
-        customEvents = map.mapValues { $0.sorted { $0.time < $1.time } }
+        customEvents = map
+        if clipIndex >= 0 { bindEvents(clipIndex) }
+    }
+
+    private func bindEvents(_ index: Int) {
+        let clip = asset.clips[index]
+        let local = customEvents[clip.name] ?? []
+        events = clip.events + local + (customEvents[""] ?? [])
+        control?.use { loom_playback_events($0, events.map(\.time), events.count, clip.events.count, local.count) }
     }
 
     public func play(clip name: String, loop: Bool = true, blend: Float = 0, speed: Float? = nil, startTime: Float? = nil) {
-        guard let nextIndex = asset.clipIndexByName[name] else {
-            return
+        guard let control, let index = asset.clipIndexByName[name] else { return }
+        if control.use({ loom_playback_play($0, index, loop, blend, speed ?? .nan, startTime ?? .nan) }) {
+            evaluateLocalPose(baseOnly: true)
+            evaluateBaseMorphs()
+            morph?.capture()
+            snapshot = local
         }
-        let clampedBlend = blend.isFinite ? max(0, min(10, blend)) : 0
-        if clampedBlend > 1e-4 && clipIndex >= 0 {
-            if isBlending {
-                evaluateLocalPose(baseOnly: true)
-                evaluateBaseMorphs()
-                morph?.capture()
-                snapshot = local
-                blendFromSnapshot = true
-                blendFromClip = -1
-            } else {
-                blendFromSnapshot = false
-                blendFromClip = clipIndex
-                blendFromTime = time
-                blendFromLoop = self.loop
-            }
-            blendDuration = clampedBlend
-            blendElapsed = 0
-        } else {
-            blendFromSnapshot = false
-            blendFromClip = -1
-            blendDuration = 0
-            blendElapsed = 0
-        }
-        clipIndex = nextIndex
-        clipName = name
-        self.loop = loop
-        if let speed, speed.isFinite {
-            self.speed = max(-20, min(20, speed))
-        }
-        let dur = asset.clips[nextIndex].duration
-        if let startTime, startTime.isFinite {
-            time = Self.clampOrWrap(startTime, duration: dur, loop: loop)
-        } else {
-            time = 0
-        }
-        playing = true
-        poseDirty = true
-        collectEventsAtStart(clipIndex: nextIndex, startTime: time)
+        bindEvents(index)
+        refresh()
     }
 
     public func stop() {
-        playing = false
-        blendFromSnapshot = false
-        blendFromClip = -1
-        blendDuration = 0
-        blendElapsed = 0
+        control?.use(loom_playback_stop)
+        refresh()
     }
 
     public func setSpeed(_ value: Float) {
-        guard value.isFinite else { return }
-        speed = max(-20, min(20, value))
+        control?.use { loom_playback_speed($0, value) }
+        refresh()
     }
 
     public func setTime(_ value: Float) {
-        guard value.isFinite else { return }
-        if clipIndex >= 0 {
-            let dur = asset.clips[clipIndex].duration
-            time = Self.clampOrWrap(value, duration: dur, loop: loop)
-        } else {
-            time = max(0, value)
-        }
-        poseDirty = true
+        control?.use { loom_playback_time($0, value) }
+        refresh()
     }
 
     public func advance(dt: Float) {
-        guard dt > 0, dt.isFinite else { return }
-        for i in 0 ..< layers.count where !layers[i].sync && layers[i].weight > 0 {
-            let dur = asset.clips[layers[i].clip].duration
-            let next = Self.clampOrWrap(layers[i].time + dt * (layers[i].additive ? 1 : speed), duration: dur, loop: layers[i].loop)
-            if next != layers[i].time {
-                layers[i].time = next
-                poseDirty = true
-            }
-        }
-        if isBlending {
-            blendElapsed += dt
-            if !blendFromSnapshot && blendFromClip >= 0 {
-                let fDur = asset.clips[blendFromClip].duration
-                blendFromTime = Self.clampOrWrap(blendFromTime + dt * speed, duration: fDur, loop: blendFromLoop)
-            }
-            if blendElapsed >= blendDuration {
-                blendElapsed = blendDuration
-                blendFromClip = -1
-                blendFromSnapshot = false
-                blendDuration = 0
-            }
-            poseDirty = true
-        }
-        guard playing, clipIndex >= 0 else { return }
-        let clip = asset.clips[clipIndex]
-        let delta = dt * speed
-        if delta == 0 { return }
-        let prev = time
-        let dur = clip.duration
-        if dur <= 1e-6 {
-            time = 0
-            if !loop { playing = false }
-            poseDirty = true
-            return
-        }
-        let rawNext = prev + delta
-        if loop {
-            let wrapped = Self.wrappedTime(rawNext, duration: dur)
-            collectEvents(clip: clip, from: prev, to: rawNext, duration: dur, looped: true)
-            time = wrapped
-        } else {
-            if delta > 0 {
-                let clamped = min(dur, rawNext)
-                collectEvents(clip: clip, from: prev, to: clamped, duration: dur, looped: false)
-                time = clamped
-                if clamped >= dur { playing = false }
-            } else {
-                let clamped = max(0, rawNext)
-                collectEvents(clip: clip, from: prev, to: clamped, duration: dur, looped: false)
-                time = clamped
-                if clamped <= 0 { playing = false }
-            }
-        }
-        poseDirty = true
+        refresh(dt)
     }
 
-    private func collectEventsAtStart(clipIndex: Int, startTime: Float) {
-        let clip = asset.clips[clipIndex]
-        emitMatching(events: clip.events, clipName: clip.name) { abs($0 - startTime) <= 1e-5 && startTime == 0 }
-        if let extra = customEvents[clip.name] {
-            emitMatching(events: extra, clipName: clip.name) { abs($0 - startTime) <= 1e-5 && startTime == 0 }
+    private func refresh(_ dt: Float = 0) {
+        guard let control else { return }
+        status = control.use { loom_playback_advance($0, dt, pendingEvents.count, &samples, 7) }
+        if status.dirty != 0 { poseDirty = true }
+        let hits = Int(status.hits)
+        if hits > 0 && control.use({ loom_playback_markers($0, &markers, hits) }) == LOOM_BRIDGE_DONE {
+            for i in 0..<hits { pendingEvents.append((events[Int(markers[i])].name, clipName)) }
         }
-        if let anyExtra = customEvents[""] {
-            emitMatching(events: anyExtra, clipName: clip.name) { abs($0 - startTime) <= 1e-5 && startTime == 0 }
-        }
-    }
-
-    private func collectEvents(clip: AnimationClip3D, from: Float, to: Float, duration: Float, looped: Bool) {
-        guard !clip.events.isEmpty || !customEvents.isEmpty else { return }
-        let check: (Float) -> Bool
-        if to >= from {
-            if looped && to >= duration {
-                let wrapped = to.truncatingRemainder(dividingBy: duration)
-                let multi = (to - from) >= duration
-                check = { t in
-                    if multi { return true }
-                    return (t > from && t <= duration) || (t >= 0 && t <= wrapped)
-                }
-            } else {
-                check = { t in t > from && t <= to }
-            }
-        } else {
-            if looped && to < 0 {
-                var wrapped = to.truncatingRemainder(dividingBy: duration)
-                if wrapped < 0 { wrapped += duration }
-                let multi = (from - to) >= duration
-                check = { t in
-                    if multi { return true }
-                    return (t >= 0 && t < from) || (t >= wrapped && t <= duration)
-                }
-            } else {
-                check = { t in t >= to && t < from }
-            }
-        }
-        emitMatching(events: clip.events, clipName: clip.name, predicate: check)
-        if let extra = customEvents[clip.name] {
-            emitMatching(events: extra, clipName: clip.name, predicate: check)
-        }
-        if let anyExtra = customEvents[""] {
-            emitMatching(events: anyExtra, clipName: clip.name, predicate: check)
-        }
-    }
-
-    private func emitMatching(events: [AnimationEvent3D], clipName: String, predicate: (Float) -> Bool) {
-        guard !events.isEmpty else { return }
-        for e in events where predicate(e.time) {
-            if pendingEvents.count < 16 {
-                pendingEvents.append((e.name, clipName))
-            }
-        }
-    }
-
-    private static func clampOrWrap(_ value: Float, duration: Float, loop: Bool) -> Float {
-        guard duration > 1e-6 else { return 0 }
-        if loop { return wrappedTime(value, duration: duration) }
-        return max(0, min(duration, value))
-    }
-
-    private static func wrappedTime(_ value: Float, duration: Float) -> Float {
-        if value >= 0 && value < duration { return value }
-        let remainder = value.truncatingRemainder(dividingBy: duration)
-        return remainder < 0 ? remainder + duration : remainder
     }
 
     public func ensureEvaluated() {
         guard poseDirty else { return }
         evaluatePose()
-    }
-
-    private var phase: Float {
-        guard clipIndex >= 0, asset.clips[clipIndex].duration > 1e-6 else { return -1 }
-        return max(0, min(1, time / asset.clips[clipIndex].duration))
     }
 
     public func morphWeights(submesh: Int) -> ArraySlice<Float> {
@@ -1038,53 +859,33 @@ public final class AnimationPlayer3D {
         guard morph != nil else { return }
         morph?.pose(clipIndex >= 0 ? asset.clips[clipIndex].morphTracks : [], at: time)
         guard isBlending else { return }
-        if !blendFromSnapshot { morph?.poseOrigin(asset.clips[blendFromClip].morphTracks, at: blendFromTime) }
-        morph?.blendFromOrigin(max(0, min(1, blendElapsed / blendDuration)))
+        let from = samples[1]
+        if from.clip >= 0 { morph?.poseOrigin(asset.clips[Int(from.clip)].morphTracks, at: from.time) }
+        morph?.blendFromOrigin(from.weight)
     }
 
     private func evaluateMorphs() {
         guard morph != nil else { return }
         evaluateBaseMorphs()
-        let phase = self.phase
-        if locomotionClip >= 0 && locomotionWeight > 0 && phase >= 0 {
-            let clip = asset.clips[locomotionClip]
-            morph?.mix(clip.morphTracks, at: phase * clip.duration, weight: locomotionWeight, mask: [])
-        }
-        for layer in layers where layer.weight > 0 && layer.root >= -1 {
-            let clip = asset.clips[layer.clip]
-            let at = layer.sync && phase >= 0 ? phase * clip.duration : layer.time
-            if layer.additive {
-                morph?.add(clip.morphTracks, at: at, weight: layer.weight, mask: layer.mask)
+        for i in Int(status.base)..<Int(status.count) {
+            let sample = samples[i]
+            let tracks = asset.clips[Int(sample.clip)].morphTracks
+            let mask = masks[Int(sample.root)] ?? []
+            if sample.mode == LOOM_POSE_ADD {
+                morph?.add(tracks, at: sample.time, weight: sample.weight, mask: mask)
             } else {
-                morph?.mix(clip.morphTracks, at: at, weight: layer.weight, mask: layer.mask)
+                morph?.mix(tracks, at: sample.time, weight: sample.weight, mask: mask)
             }
         }
     }
 
     private func evaluateLocalPose(baseOnly: Bool = false, compose: Bool = false) {
-        guard let poses = asset.poses else { return }
-        samples.removeAll(keepingCapacity: true)
-        samples.append(LoomPoseSample(clip: Int32(clipIndex), root: -1, time: time, weight: 1, mode: LOOM_POSE_BASE))
-        if isBlending {
-            let alpha = max(0, min(1, blendElapsed / blendDuration))
-            samples.append(LoomPoseSample(clip: Int32(blendFromClip), root: -1, time: blendFromTime, weight: alpha, mode: LOOM_POSE_FROM))
-        }
-        if !baseOnly {
-            let phase = self.phase
-            if locomotionClip >= 0 && locomotionWeight > 0 && phase >= 0 {
-                let t = phase * asset.clips[locomotionClip].duration
-                samples.append(LoomPoseSample(clip: Int32(locomotionClip), root: -1, time: t, weight: locomotionWeight, mode: LOOM_POSE_WALK))
-            }
-            for layer in layers where layer.weight > 0 && layer.root >= -1 {
-                let t = layer.sync && phase >= 0 ? phase * asset.clips[layer.clip].duration : layer.time
-                samples.append(LoomPoseSample(clip: Int32(layer.clip), root: Int32(layer.root), time: t, weight: layer.weight,
-                                               mode: layer.additive ? LOOM_POSE_ADD : LOOM_POSE_REPLACE))
-            }
-        }
+        guard let poses = asset.poses, status.count > 0 else { return }
+        let sampleCount = Int(baseOnly ? status.base : status.count)
         let count = local.count
         let state = poses.use { id in
-            if !compose { return loom_pose_evaluate(id, samples, samples.count, snapshot, snapshot.count, &local, count) }
-            return loom_pose_frame(id, samples, samples.count, snapshot, snapshot.count, &local, &globalPose, &skinMatrices, count)
+            if !compose { return loom_pose_evaluate(id, samples, sampleCount, snapshot, snapshot.count, &local, count) }
+            return loom_pose_frame(id, samples, sampleCount, snapshot, snapshot.count, &local, &globalPose, &skinMatrices, count)
         }
         precondition(state == LOOM_BRIDGE_DONE)
     }

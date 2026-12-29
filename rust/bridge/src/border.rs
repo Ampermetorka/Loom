@@ -4252,6 +4252,116 @@ use loom_terrain_particles::rig_math::Mat4;
 
 numbers!(LoomJointTrack LoomJointKey LoomPoseBounds LoomPoseBox LoomPoseJoint LoomPoseSample Mat4 [u8; 4]);
 
+use crate::pose::playback::{self, Status as PlaybackStatus, Track as AnimationTrack};
+numbers!(AnimationTrack);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_playback_open(durations: *const f32, count: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(durations, count, |values| {
+            values.map_or(REFUSED_ANSWER, playback::open)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_playback_play(
+    id: u64,
+    clip: usize,
+    looped: bool,
+    blend: f32,
+    speed: f32,
+    start: f32,
+) -> bool {
+    guard(false, || {
+        playback::play(id, clip, looped, blend, speed, start)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_playback_stop(id: u64) {
+    guard((), || playback::stop(id))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_playback_speed(id: u64, value: f32) {
+    guard((), || playback::speed(id, value))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_playback_time(id: u64, value: f32) {
+    guard((), || playback::time(id, value))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_playback_walk(id: u64, clip: i32, weight: f32) {
+    guard((), || playback::walk(id, clip, weight))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_playback_layers(id: u64, layers: *const AnimationTrack, count: usize) {
+    guard((), || {
+        lend(layers, count, |values| {
+            if let Some(values) = values {
+                playback::layers(id, values)
+            }
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_playback_layer(id: u64, index: usize) -> AnimationTrack {
+    guard(AnimationTrack::default(), || playback::layer(id, index))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_playback_events(
+    id: u64,
+    times: *const f32,
+    count: usize,
+    base: usize,
+    extra: usize,
+) {
+    guard((), || {
+        lend(times, count, |values| {
+            if let Some(values) = values {
+                playback::events(id, values, base, extra)
+            }
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_playback_markers(id: u64, indices: *mut u32, count: usize) -> u32 {
+    fill(no_input(), 0, indices, count, |_, out| {
+        playback::markers(id, out)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_playback_advance(
+    id: u64,
+    dt: f32,
+    pending: usize,
+    samples: *mut LoomPoseSample,
+    count: usize,
+) -> PlaybackStatus {
+    let mut result = PlaybackStatus::default();
+    let state = fill(no_input(), 0, samples, count, |_, out| {
+        if let Some(status) = playback::advance(id, dt, pending, out) {
+            result = status;
+            true
+        } else {
+            false
+        }
+    });
+    if state == DONE {
+        result
+    } else {
+        PlaybackStatus::default()
+    }
+}
+
 numbers!(LoomRigVector);
 
 #[unsafe(no_mangle)]
