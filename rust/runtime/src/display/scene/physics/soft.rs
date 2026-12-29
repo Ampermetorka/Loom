@@ -5,6 +5,7 @@ use loom_physics::{
         ParticleBody, ParticleBodySpec, ParticleCollider, ParticleKind, ParticleObstacles, ParticleSensor,
         ParticleSensorTracker, ParticleSurface, ParticleSurfaces,
     },
+    fields::acceleration,
     math::{Quat, V3},
 };
 use std::sync::Arc;
@@ -267,12 +268,15 @@ impl Simulation {
         let gravity = self.world.def().gravity * self.config.scale;
         let gravity = V3::new(gravity.x, gravity.y, 0.);
         let [width, height] = self.size.map(|side| side as f32);
+        let regions = self.config.regions.clone();
+        let regions = regions.as_deref().unwrap_or_default();
         for at in 0..self.softs.len() {
             let body = &mut self.softs[at].body;
             if body.sleeping {
                 continue;
             }
             let meets = |category: u32, mask: u32| category & body.mask != 0 && mask & body.category != 0;
+            let (weight, category) = (gravity * body.gravity_scale, body.category);
             let (lower, upper) = body.bounds();
             let near = surfaces.iter().enumerate().filter_map(|(other, surface)| {
                 let surface = surface.as_ref().filter(|_| other != at)?;
@@ -287,7 +291,7 @@ impl Simulation {
             for _ in 0..steps {
                 body.step_with(
                     gravity,
-                    |_, _| V3::ZERO,
+                    |point, velocity| acceleration(regions, point, velocity, weight, category),
                     |point, previous, radius| {
                         let mut p = near.project(met.project(point, previous));
                         if self.config.bounds {

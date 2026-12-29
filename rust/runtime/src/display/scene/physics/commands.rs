@@ -585,6 +585,7 @@ mod tests {
             seed: 1,
             pairs: Default::default(),
             layers: Default::default(),
+            regions: None,
             bounds: false,
             paused: false, continuous: false, inertia: 0.,
             hz: 60,

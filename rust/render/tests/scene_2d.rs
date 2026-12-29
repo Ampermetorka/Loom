@@ -1400,6 +1400,102 @@ Physics(continuous: true, bounds: false) {
     }
 }
 
+fn places(page: &mut Page<'_>, ids: &[&str]) -> Vec<[f64; 2]> {
+    let session = page.snapshot().unwrap().session;
+    let place = |id: &&str| {
+        session.scene_call("p2d.body", &[Input::Text(id)], false, |v, body| {
+            let loom_runtime::model::Value::Record(body) = body else { panic!() };
+            let (names, fields) = v.record(body).unwrap();
+            ["x", "y"].map(|key| {
+                let at = names.iter().position(|&name| v.string(name).unwrap() == key).unwrap();
+                (v.double(fields[at]).unwrap() * 10.).round() / 10.
+            })
+        })
+    };
+    ids.iter().map(|id| place(id).unwrap()).collect()
+}
+
+fn play(page: &mut Page<'_>, s: &mut Surface, frames: usize) {
+    for _ in 0..frames {
+        s.now += 1. / 60.;
+        page.step(&[], &[], *s, &mut Host).unwrap();
+    }
+}
+
+#[test]
+fn each_force_field_moves_bodies_to_the_places_of_swift() {
+    for (gravity, fields, frames, wanted) in [
+        (600, ".gravity(center: [90, 110], radius: 65, vector: [30, -180])", 30, [[93.8, 87.4], [215., 117.7]]),
+        (600, ".wind(center: [90, 110], size: [85, 170], vector: [10, -890])", 30, [[91.3, 73.6], [215., 117.7]]),
+        (600, ".wind(vector: [20, 5], strength: -3)", 30, [[82.5, 183.4], [207.5, 115.8]]),
+        (0, ".magnet(center: [200, 60], radius: 150, strength: 600), .magnet(center: [330, 160], radius: 200, strength: -900, mask: 2)", 30, [[104.5, 103.4], [197.6, 23.7]]),
+        (600, ".drag(center: [90, 250], size: [150, 100], strength: 9.5), .drag(strength: 200, mask: 2)", 150, [[90., 543.5], [195.5, 121.8]]),
+        (600, ".buoyancy(center: [200, 250], size: [400, 100], strength: 1.35)", 150, [[90., 207.4], [253.8, 259.3]]),
+        (0, ".vortex(center: [150, 110], radius: 100, strength: 700)", 30, [[93.1, 75.6], [217.2, 122.]]),
+    ] {
+        let bytes = compile(&format!(
+            r#"
+import p2d
+Physics(gravity: [0, {gravity}], fields: [{fields}]) {{
+    Rect().frame(width: 20, height: 20).offset(x: 80, y: 100).body(.dynamic).id("light")
+    Rect().frame(width: 30, height: 20).offset(x: 180, y: 100).body(.dynamic, category: 2, gravityScale: 0.5, velocity: [40, -60]).id("half")
+}}.frame(width: 400, height: 600)
+"#
+        ));
+        let mut s = surface(400., 600.);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+        page.step(&[], &[], s, &mut Host).unwrap();
+        play(&mut page, &mut s, frames);
+        assert_eq!(places(&mut page, &["light", "half"]), wanted, "{fields}");
+    }
+}
+
+#[test]
+fn a_wind_that_starts_moves_a_resting_body_from_where_it_lies() {
+    let bytes = compile(
+        r#"
+import p2d
+state wind = 0
+Physics(gravity: [0, 600], fields: [.wind(vector: [wind, 0])]) {
+    Rect().frame(width: 20, height: 20).offset(x: 80, y: 100).body(.dynamic).id("leaf")
+}.frame(width: 400, height: 600)
+"#,
+    );
+    let mut s = surface(400., 600.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    play(&mut page, &mut s, 180);
+    assert_eq!(places(&mut page, &["leaf"]), [[90., 590.]]);
+    page.step(&[Event::Set(loom_runtime::model::SlotId(0), Input::Int(500))], &[], s, &mut Host).unwrap();
+    play(&mut page, &mut s, 12);
+    assert_eq!(places(&mut page, &["leaf"]), [[92.8, 590.]]);
+}
+
+#[test]
+fn force_fields_reach_soft_bodies_ropes_and_fluids() {
+    let bytes = compile(
+        r#"
+import p2d
+Physics(gravity: [0, 600], fields: [
+    .buoyancy(center: [200, 250], size: [400, 100], strength: 1.35),
+    .wind(center: [300, 100], radius: 80, vector: [-300, 0], mask: 1),
+    .magnet(center: [150, 60], radius: 90, strength: 900)
+]) {
+    Circle().frame(width: 40, height: 40).offset(x: 20, y: 180).body(.soft).id("jelly")
+    Rect().frame(width: 40, height: 40).offset(x: 280, y: 60).body(.fluid, particles: 12, gravityScale: 0.7).id("water")
+    Rect().frame(width: 60, height: 8).offset(x: 120, y: 60).body(.rope, pinned: true).id("rope")
+}.frame(width: 400, height: 600)
+"#,
+    );
+    let mut s = surface(400., 600.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    page.step(&[], &[], s, &mut Host).unwrap();
+    play(&mut page, &mut s, 60);
+    let found = places(&mut page, &["jelly", "water", "rope"]);
+    for (found, swift) in found.as_flattened().iter().zip([40., 214.5, 243.1, 160.7, 142.5, 64.7]) {
+        assert!((found - swift).abs() < 1., "{found} is not {swift}");
+    }
+}
+
 #[test]
 fn an_animated_sprite_without_a_body_obeys_the_game_clock_and_idle_limit() {
     let bytes = compile(r##"

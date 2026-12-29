@@ -12,6 +12,7 @@ pub(in crate::display) mod letters;
 mod movement;
 pub(in crate::display) mod links;
 mod platformer;
+mod regions;
 pub(in crate::display) mod soft;
 use self::layers::{LayerNames, Layers, Sides};
 use super::{Frame, InstanceId, Map};
@@ -19,6 +20,7 @@ use crate::display::effects::Fields;
 use crate::model::Trust;
 use crate::values::Result;
 use loom_game::FixedClock;
+use loom_physics::fields::Field;
 use loom_physics_2d::{
     admission::WorldDef,
     geometry::Geometry,
@@ -57,6 +59,7 @@ fn body_type(members: &Map<InstanceId, Member>, id: i32) -> Option<BodyType> {
 pub(in crate::display) struct Config {
     pairs: events::Pairs,
     layers: Layers,
+    regions: Option<Arc<[Field]>>,
     pub scale: f32,
     seed: u64,
     gravity: V2,
@@ -107,6 +110,7 @@ impl Config {
             inertia: number(f, "inertia", 0., 0., 1.)?,
             pairs: events::Pairs::read(f)?,
             layers: Layers::read(f.find("layers")?, f.values)?,
+            regions: regions::read(f)?,
             hz: number(f, "hz", 120., 30., 240.)?.round() as i64,
             substeps: number(f, "substeps", 4., 1., 8.)? as i32,
             tick_hz: f.input("tickHz")?.double().unwrap_or(60.),
@@ -466,6 +470,10 @@ impl Simulations {
             .worlds
             .entry(id)
             .or_insert_with(|| Box::new(Simulation::new(config.clone(), size, trust, time)));
+        if sim.config.regions != config.regions {
+            sim.config.regions = config.regions.clone();
+            sim.wake_all();
+        }
         if sim.config.paused != config.paused {
             sim.config.paused = config.paused;
             sim.time = time;
@@ -701,6 +709,7 @@ impl Simulation {
         self.confetti.step(self.clock.dt() as f32, &self.config, self.size[1]);
         self.drive(false);
         self.step_controllers();
+        self.push_regions();
         self.couple(self.clock.dt() as f32);
         self.world.step(self.clock.dt() as f32, self.config.substeps);
         self.drive(true);
@@ -960,6 +969,7 @@ mod tests {
             seed: 1,
             pairs: Default::default(),
             layers: Default::default(),
+            regions: None,
             scale: 50.,
             bounds: false,
             paused: false,

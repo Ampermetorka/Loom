@@ -193,6 +193,7 @@ mod tests {
             seed: 1,
             pairs: Default::default(),
             layers: Default::default(),
+            regions: None,
             scale: 50.,
             bounds: false,
             paused: false, continuous: false, inertia: 0.,
