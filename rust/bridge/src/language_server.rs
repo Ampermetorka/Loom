@@ -34,6 +34,7 @@ mod deliveries;
 mod scenarios;
 mod live;
 mod mockups;
+mod sheets;
 #[cfg(feature = "language-server")]
 use loom_tools::budget;
 #[cfg(feature = "language-server")]
@@ -172,6 +173,9 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         let request = loom_compiler::json::read(input, 2_000_032, 52, true)?;
                         if request.string("operation") == Some("edits") {
                             return Some(edits::call(&request));
+                        }
+                        if request.string("operation") == Some("sheet") {
+                            return Some(sheets::call(&request));
                         }
                         if request.string("operation") == Some("screens") {
                             return Some(Ok(screens(request.string("root")?)));
