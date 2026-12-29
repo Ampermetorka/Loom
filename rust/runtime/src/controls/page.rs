@@ -2269,13 +2269,13 @@ impl ControlPage {
             .map_or("", String::as_str)
     }
 
-    pub fn cursor_at(&mut self, point: Point, button_pointer: bool) -> Option<&str> {
+    pub fn cursor_at(&mut self, point: Point, button_pointer: bool, on_field_button: impl FnOnce(u32, Point) -> bool) -> Option<&str> {
         if !self.ready {
             return None;
         }
         let possible = self.nodes.iter().any(|n| n.above_natives);
         let mut cover = super::hit::NativeCover::new(possible);
-        let mut field: Option<u32> = None;
+        let mut field: Option<(u32, Point)> = None;
         let mut shaped: Option<(u32, Point)> = None;
         let mut walk = super::hit::HitWalk::default();
         let tree = HitTree {
@@ -2299,7 +2299,7 @@ impl ControlPage {
                 return false;
             };
             if t.is_cursor_field && !t.control.disabled {
-                field = Some(hit.instance);
+                field = Some((hit.instance, hit.point));
                 return true;
             }
             if shaped.is_none() {
@@ -2322,8 +2322,9 @@ impl ControlPage {
             false
         });
         drop(tree);
-        if let Some(i) = field {
-            return (!self.targets[i as usize].control.busy).then_some(super::hover::BEAM);
+        if let Some((i, local)) = field {
+            let shape = || if on_field_button(i, local) { super::hover::CursorName::Arrow.as_str() } else { super::hover::BEAM };
+            return (!self.targets[i as usize].control.busy).then(shape);
         }
         if let Some((i, local)) = shaped {
             let t = self.targets[i as usize];
@@ -2346,11 +2347,6 @@ impl ControlPage {
             return shape.name(|| over_step);
         }
         None
-    }
-
-    pub fn cursor_kind_at(&mut self, point: Point, button_pointer: bool) -> Option<u32> {
-        self.cursor_at(point, button_pointer)
-            .map(super::hover::cursor_kind)
     }
 
     pub fn tooltip_text(&self, instance: u32) -> &str {

@@ -2622,16 +2622,7 @@ impl<'doc> Page<'doc> {
         {
             return None;
         }
-        self.search_contents(instance, identity).ok()
-    }
-
-    fn search_contents(&self, instance: u32, identity: InstanceId) -> Result<(std::borrow::Cow<'_, str>, bool, bool)> {
-        let (open, active) = self.layout.search_focus(instance, identity);
-        let text = match active {
-            Some(field) => field.edit.text().into(),
-            None => self.layout.content(&self.session, instance)?.0.into(),
-        };
-        Ok((text, open, active.is_some()))
+        self.layout.search_contents(&self.session, instance, identity).ok()
     }
 
     fn search_at(
@@ -2644,27 +2635,8 @@ impl<'doc> Page<'doc> {
         if self.session.instances()[instance].kind != Kind::SearchField as u8 { return Ok(None) }
         let frame = self.layout.shifted_frame(element);
         let instance = u32::try_from(instance).map_err(|_| Error::InvalidReference)?;
-        let (text, focused, _) = self.search_contents(instance, identity)?;
-        let has_query = !crate::controls::search::query(&text).is_empty();
-        let style = self.layout.layout.tree.style(element);
-        let layout = crate::controls::search::Layout {
-            size: Point { x: frame.width, y: frame.height },
-            clear_size: Point { x: 16., y: 16. },
-            left: has_query,
-            bare_insets: style.has(crate::layout::style::flag::BARE_SEARCH).then_some((style.padding.leading, style.padding.trailing)),
-            ..Default::default()
-        };
-        let mut local = Point { x: point.x - frame.x, y: point.y - frame.y };
-        if self.layout.layout.tree.n(element).has(crate::layout::tree::bit::RTL) {
-            local.x = frame.width - local.x;
-        }
-        let search = crate::controls::search::Search {
-            focused,
-            text: has_query,
-            loading: self.layout.search_is_loading(element),
-            bare: style.has(crate::layout::style::flag::BARE_SEARCH),
-            ..Default::default()
-        };
+        let local = Point { x: point.x - frame.x, y: point.y - frame.y };
+        let (search, layout, local) = self.layout.search_point(&self.session, instance, element, local)?;
         Ok(Some((instance, search, layout, local)))
     }
 
@@ -3096,10 +3068,11 @@ impl<'doc> Page<'doc> {
         if self.layout.holds_tab() {
             return Ok(Some(CursorName::ClosedHand.as_str()));
         }
+        let (layout, session, scale) = (&self.layout, &self.session, self.surface.grid.factor);
         Ok(self
             .interaction
             .as_mut()
-            .and_then(|state| state.view.cursor_at(point, button_pointer)))
+            .and_then(|state| state.view.cursor_at(point, button_pointer, |instance, local| layout.is_on_field_button(session, instance, local, scale))))
     }
 
     pub fn cursor_kind_at(&mut self, point: Point, button_pointer: bool) -> Result<Option<u32>> {

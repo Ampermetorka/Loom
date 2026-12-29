@@ -2097,6 +2097,48 @@ mod tests {
     }
 
     #[test]
+    fn the_buttons_inside_a_field_show_an_arrow_and_its_text_a_text_cursor_as_in_swift() {
+        use Input::Bool;
+
+        install_field_host();
+        let id = hosted(r#"
+            state find = "cats"
+            state empty = ""
+            state people = "ann"
+            VStack(spacing: 10, alignment: .leading) {
+                SearchField("Find", text: $find).id("full").frame(width: 200, height: 30)
+                SearchField("Find", text: $empty).id("empty").frame(width: 200, height: 30)
+                TokenField("People", text: $people, tokens: [["id": 1, "title": "Ann"], ["id": 2, "title": "Bob"]]).id("people").frame(width: 200, height: 60)
+                TextField("Name").id("name").frame(width: 200, height: 30)
+            }.padding(20).frame(width: 320, height: 240, alignment: .topLeading)
+        "#);
+        send_to_field(id, &[Input::Int(5), Bool(true)]);
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let page = &mut guard.as_mut().unwrap().page;
+        let shown = page.snapshot().unwrap();
+        let places = ["full", "empty", "people", "name"].map(|name| {
+            let at = shown.layout.unique_instance(shown.session, name, None).unwrap()[0].unwrap();
+            let frame = shown.layout.shifted_frame(shown.layout.element(at as usize).unwrap());
+            let chip = shown.layout.token_rect(shown.session.instances()[at as usize].identity, 2, &[]);
+            (name, frame, chip)
+        });
+        let mut look = |x: f64, y: f64| page.cursor_at(Point { x, y }, false).unwrap().map(str::to_owned);
+        for (name, frame, chip) in places {
+            let (middle, right) = (frame.y + frame.height / 2., frame.x + frame.width);
+            let button = match chip {
+                Some(chip) => look(frame.x + chip.x + 4., frame.y + chip.y + chip.height / 2.),
+                None => look(right - 18., middle),
+            };
+            let expected = if matches!(name, "full" | "people") { "arrow" } else { "iBeam" };
+            assert_eq!(button.as_deref(), Some(expected), "{name}");
+            assert_eq!(look(right - 60., frame.y + frame.height - 3.).as_deref(), Some("iBeam"), "{name}");
+        }
+        drop(guard);
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_typed_field_reports_each_change_of_responder_once() {
         let id = open(r#"
             state log = ""

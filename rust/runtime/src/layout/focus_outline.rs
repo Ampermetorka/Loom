@@ -1,11 +1,13 @@
 use std::borrow::Cow;
-use super::{page::PageLayout, style::flag, tree::Kind as Element};
+use super::{page::PageLayout, style::flag, tree::{Kind as Element, bit}};
 use crate::controls::{
+    Point,
     code_entry::{CodeEntry, TypedCode},
     field::TextEdit,
     field_display::{ActiveField, Blink, FieldUpdate},
     field_label::mask,
     input_keys::System,
+    search::{Layout as SearchLayout, Search, query},
     typing::Typing,
     pickers::{TimeKey, TimePicker, TimeValue, time_key_name},
     token_input::{TokenKey, takes_removal, token_keys},
@@ -218,6 +220,43 @@ impl PageLayout {
     pub(crate) fn search_focus(&self, instance: u32, identity: InstanceId) -> (bool, Option<&ActiveField>) {
         let active = self.active_field(instance);
         (active.is_some() || self.open_searches.contains(&identity), active)
+    }
+
+    pub(crate) fn search_contents(&self, session: &Session<'_>, instance: u32, identity: InstanceId) -> Result<(Cow<'_, str>, bool, bool)> {
+        let (open, active) = self.search_focus(instance, identity);
+        let text = match active {
+            Some(field) => field.edit.text().into(),
+            None => self.content(session, instance)?.0.into(),
+        };
+        Ok((text, open, active.is_some()))
+    }
+
+    pub(crate) fn search_point(&self, session: &Session<'_>, instance: u32, e: u32, mut local: Point) -> Result<(Search, SearchLayout, Point)> {
+        let (text, focused, _) = self.search_contents(session, instance, self.identity(e))?;
+        let has_query = !query(&text).is_empty();
+        let (node, style) = (self.layout.tree.n(e), self.layout.tree.style(e));
+        let bare = style.has(flag::BARE_SEARCH);
+        if node.has(bit::RTL) {
+            local.x = node.frame.width - local.x;
+        }
+        let layout = SearchLayout {
+            size: Point { x: node.frame.width, y: node.frame.height },
+            clear_size: Point { x: 16., y: 16. },
+            left: has_query,
+            bare_insets: bare.then_some((style.padding.leading, style.padding.trailing)),
+            ..Default::default()
+        };
+        let search = Search { focused, text: has_query, loading: self.search_is_loading(e), bare, ..Default::default() };
+        Ok((search, layout, local))
+    }
+
+    pub(crate) fn is_on_field_button(&self, session: &Session<'_>, instance: u32, local: Point, scale: f64) -> bool {
+        let Some(e) = self.element(instance as usize) else { return false };
+        match self.layout.tree.n(e).kind {
+            Element::SearchField => self.search_point(session, instance, e, local).is_ok_and(|(search, layout, local)| search.presses_clear(local, layout, scale)),
+            Element::TokenField => self.token_at(session, instance, local).is_ok_and(|token| token.is_some()),
+            _ => false,
+        }
     }
 
     pub fn search_is_loading(&self, e: u32) -> bool {
