@@ -4477,7 +4477,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func mouseExited(with event: NSEvent) { clearPointerHover() }
 
     private func followPageHover(_ event: NSEvent, at point: CGPoint, caller: StaticString = #function) -> Bool {
-        let host = rustDeferredLayout ? pointerCursor.map { $0(point) } : nil
+        let host = rustDeferredLayout ? pointerCursor.map { _ in resolvedCursor(at: point) } : nil
         if let name = pagePointer(2, event: event, extra: [.null, .bool(false)])?.cursor {
             (rustHover, rustHears) = (true, true)
             updateLinkCursor(host ?? Self.cursor(named: name))
