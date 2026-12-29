@@ -1153,7 +1153,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 inputsChanged = true
             }
         }
-        guard inputsChanged || !view.nativeSnapshots.isEmpty else { return }
+        guard inputsChanged || !view.editedKeyFields.isEmpty || !view.nativeSnapshots.isEmpty else { return }
         inputsChanged = false
         if hasUpperPlane { raisePlane() }
         view.syncFields(resizeOnly: true)
@@ -2534,7 +2534,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             guard page != nil else { return }
             let nextSurface = currentSurface()
             if !scrollingToRow, runtime.pageSession?.dirty != true, onlyScrolls(nextSurface) {
-                if inputsChanged { placeHostedLayers() }
+                if inputsChanged || !view.editedKeyFields.isEmpty { placeHostedLayers() }
                 placeLooseFields(); return
             }
             (slid, shown) = (nil, 0)
