@@ -255,7 +255,7 @@ struct HostRequest {
     scale: f64,
     current: u32,
     answer: HostPicture,
-    checked: Cell<Option<CheckedPicture>>,
+    checked: Cell<Option<u64>>,
     registration: Cell<Option<Registration>>,
     stamp: u32,
     used: Cell<u64>,
@@ -279,12 +279,18 @@ impl HostRequest {
     }
 
     fn holds(&self, answer: HostPicture) -> bool {
-        answer == self.answer && super::loom_image_stamp(answer.id) == self.stamp
+        answer == self.answer && (answer.id == 0 || super::loom_image_stamp(answer.id) == self.stamp)
+    }
+
+    fn current_registration(&self) -> Option<Registration> {
+        let previous = self.registration.get()?;
+        let version = previous.current(self.name.as_ref())?;
+        if version.epoch != previous.epoch { self.registration.set(Some(version)); }
+        Some(version)
     }
 
     fn registered(&self) -> Option<CheckedPicture> {
-        let version = self.registration.get()?.current(self.name.as_ref())?;
-        self.registration.set(Some(version));
+        let version = self.current_registration()?;
         Some(CheckedPicture { image: self.answer, registration: Some(version), epoch: version.epoch })
     }
 
@@ -360,7 +366,9 @@ impl NamedPictures {
         if std::mem::take(&mut self.asked_slots) || all {
             self.checked_answers.clear();
             for (key, request) in self.asked.extract_if(|key, _| all || key.slot) {
-                if let Some(answer) = request.checked.take().or_else(|| request.registered()) {
+                if let Some(answer) = request.checked.take().map(|epoch| CheckedPicture {
+                    image: request.answer, registration: request.registration.get(), epoch,
+                }).or_else(|| request.registered()) {
                     self.checked_answers.insert(key, answer);
                 }
             }
@@ -411,7 +419,7 @@ impl NamedPictures {
     fn request(&mut self, name: &str, mode: &str, size: [f64; 2], scale: f64, current: u32, slot: bool) -> Option<Rc<HostRequest>> {
         let key = Asked { name: name.to_owned(), mode: mode.to_owned(), size: size.map(f64::to_bits), scale: scale.to_bits(), current, slot };
         if let Some(known) = self.asked.get(&key) && known.answer.ticket == 0
-            && (slot || self.is_asked && known.checked.get().is_some_and(|answer| answer.epoch == ASSET_EPOCH.get()))
+            && (slot || self.is_asked && known.checked.get() == Some(ASSET_EPOCH.get()))
         {
             known.used.set(self.frame);
             return Some(known.clone());
@@ -451,23 +459,38 @@ impl NamedPictures {
             return false;
         }
         let frame = self.frame;
-        for request in self.asked.values() { request.checked.set(None); }
-        self.is_asked = !self.asked.iter().filter(|(_, request)| request.used.get() == frame && request.answer.ticket == 0).any(|(_, request)| {
-            let polled = request.poll();
-            let answer = polled.image;
-            let unchanged = request.holds(answer);
-            if let Some(image) = ticket(answer) {
-                still::loom_image_close_derived(image);
-            } else {
-                request.checked.set(Some(polled));
+        let mut requests = self.asked.iter();
+        let mut arrival = None;
+        self.is_asked = true;
+        for (key, request) in requests.by_ref() {
+            if request.used.get() != frame || request.answer.ticket != 0 {
+                request.checked.set(None);
+                continue;
             }
-            if unchanged { request.registration.set(polled.registration); }
-            !unchanged
-        });
-        if self.is_asked {
-            return false;
+            if let Some(version) = request.current_registration()
+                && (request.answer.id == 0 || super::loom_image_stamp(request.answer.id) == request.stamp)
+            {
+                request.checked.set(Some(version.epoch));
+                continue;
+            }
+            let polled = request.query();
+            if !request.holds(polled.image) {
+                request.checked.set(None);
+                if let Some(image) = ticket(polled.image) {
+                    still::loom_image_close_derived(image);
+                } else {
+                    arrival = Some((key.clone(), polled));
+                }
+                self.is_asked = false;
+                break;
+            }
+            request.checked.set(Some(polled.epoch));
+            request.registration.set(polled.registration);
         }
+        if self.is_asked { return false; }
+        for (_, request) in requests { request.checked.set(None); }
         self.finish_requests(true);
+        if let Some((key, answer)) = arrival { self.checked_answers.insert(key, answer); }
         self.fades.clear();
         self.revision = None;
         self.arrivals += 1;
