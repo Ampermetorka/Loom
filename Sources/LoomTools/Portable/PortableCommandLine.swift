@@ -51,6 +51,13 @@ public struct LoomPortableCommandLine {
         package let plainOutput: String?
         package let isStderr: Bool
 
+        init(report: Data) throws {
+            guard var payload = try JSONSerialization.jsonObject(with: report) as? [String: Any],
+                  let ok = payload.removeValue(forKey: "ok") as? Bool else { throw LoomToolError("Invalid command report") }
+            let text = payload.removeValue(forKey: "message") as? String ?? LoomPortableCommandLine.jsonString(payload["changes"] ?? payload)
+            self.init(ok: ok, message: text, payload: payload)
+        }
+
         package init(ok: Bool = true, message: String, payload: [String: Any], exitCode: Int32? = nil, plainOutput: String? = nil, isStderr: Bool = false) {
             self.ok = ok
             self.message = message
@@ -199,9 +206,7 @@ public struct LoomPortableCommandLine {
             let previous = LoomHostProfile.current
             LoomHostProfile.current = selection.profile
             defer { LoomHostProfile.current = previous }
-            let root = option("--repo", in: arguments).map { resolvePath($0, relativeTo: currentDirectory) } ?? selection.profile.tooling.repositoryRoot(from: currentDirectory, levels: 8)
-            let theme = LoomDeveloperTools.themeVocabulary(root: root, profile: selection.profile)
-            return compileDocument(args: arguments, profile: selection.profile, usesPrelude: selection.usesPrelude, theme: theme, currentDirectory: currentDirectory)
+            return compileDocument(args: arguments, profile: selection.profile, usesPrelude: selection.usesPrelude, currentDirectory: currentDirectory)
         } catch {
             return Result(exitCode: 1, stderr: "\(error)\n")
         }
@@ -252,14 +257,11 @@ public struct LoomPortableCommandLine {
         let parsed = try parseSubcommand(subcommand, arguments: arguments, flags: subcommand == "docs" ? Set(preludeFlags) : [],
                                           command: command, usage: usageOnBadNewArgs)
         switch subcommand {
-        case "new":
+        case "new", "diff":
             if parsed.usage {
                 return CommandOutcome(ok: false, message: "Usage: \(command) new <screen|component|plugin> [path] [--json]\n", payload: [:], exitCode: 2, isStderr: true)
             }
-            let paths = try LoomScaffold.create(kind: parsed.positionals[0], path: parsed.positionals.dropFirst().first, in: currentDirectory)
-            let folder = paths[0].deletingLastPathComponent()
-            let shown = folder.standardizedFile.path == currentDirectory.standardizedFile.path ? paths.map(\.lastPathComponent) : paths.map(\.path)
-            return CommandOutcome(message: "Created \(shown.joined(separator: ", "))", payload: ["files": paths.map(\.path)])
+            return try CommandOutcome(report: LoomToolRequest.run(subcommand, ["directory": currentDirectory.path, "paths": parsed.positionals, "values": parsed.values]))
         case "check":
             let env = try resolveEnvironment(parsed, host: host, currentDirectory: currentDirectory)
             let path = try parsed.positionals.first.map { try LoomPortableCheck.resolveScreen($0, root: env.root, currentDirectory: currentDirectory) }
@@ -282,20 +284,13 @@ public struct LoomPortableCommandLine {
             guard let root = env.root else { throw LoomToolError("A project root is required") }
             let graph = try LoomProjectGraph.graph(parsed.positionals[0], root: root, profile: env.profile, libraries: env.libraries, trust: env.trust, theme: env.theme, limit: limit, offset: offset)
             return CommandOutcome(message: jsonString(graph), payload: graph)
-        case "diff":
-            let paths = parsed.positionals.map { resolvePath($0, relativeTo: currentDirectory).standardizedFile.path }
-            let data = try LoomToolRequest.run("diff", ["paths": paths, "points": parsed.values["--points"] ?? "0", "color": parsed.values["--color"] ?? "0"])
-            let changes = try JSONSerialization.jsonObject(with: data)
-            return CommandOutcome(message: jsonString(changes), payload: ["changes": changes])
         case "find":
             let env = try resolveEnvironment(parsed, host: host, currentDirectory: currentDirectory)
             guard !parsed.positionals.isEmpty, let root = env.root else { throw LoomToolError("\(command) find requires visible text and a repository") }
             let strings = env.profile.tooling.stringsPath.map { LoomPortableCheck.loadStrings(root.appendingPathComponent($0)) } ?? [:]
             let data = try LoomToolRequest.run("find", ["directory": root.path, "query": parsed.positionals.joined(separator: " "),
                                                         "strings": strings, "sources": env.profile.tooling.hostSourceDirectories])
-            guard let report = try JSONSerialization.jsonObject(with: data) as? [String: Any], let ok = report["ok"] as? Bool,
-                  let message = report["message"] as? String, let matches = report["matches"] else { throw LoomToolError("Invalid search report") }
-            return CommandOutcome(ok: ok, message: message, payload: ["matches": matches])
+            return try CommandOutcome(report: data)
         case "ast":
             let env = try resolveEnvironment(parsed, host: host, currentDirectory: currentDirectory)
             let file = try LoomPortableCheck.resolveScreen(parsed.positionals[0], root: env.root, currentDirectory: currentDirectory)

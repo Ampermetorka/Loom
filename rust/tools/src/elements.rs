@@ -228,6 +228,15 @@ pub fn diff_files(before: &Path, after: &Path, points: &str, color: &str) -> Res
     ))
 }
 
+pub fn hosted(root: &Path, paths: &[String], points: &str, color: &str) -> Result<String, String> {
+    let [before, after] = paths else {
+        return Err("expected two trees".into());
+    };
+    let local = |name: &str| crate::files::absolute(&root.join(name)).map_err(|e| e.to_string());
+    let changes = diff_files(&local(before)?, &local(after)?, points, color)?;
+    Ok(encode(&object([("changes", changes), ("ok", Value::Bool(true))])))
+}
+
 pub fn command(args: &[String]) -> Result<String, String> {
     let parsed = Arguments::parse("diff", args, &["--repo", "--points", "--color"], &[])?;
     parsed.require("diff", 2..=2)?;

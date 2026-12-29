@@ -431,15 +431,15 @@ mod hosted {
                     ("usage", Value::Bool(usage)),
                 ])))
             }
+            "new" => scaffold::hosted(directory()?, &words(request, "paths")?),
             "diff" => {
-                let paths = words(request, "paths")?;
-                let [before, after] = paths.as_slice() else { return Err("expected two trees".into()) };
-                let changes = loom_tools::elements::diff_files(
-                    Path::new(before), Path::new(after), field(request, "points")?, field(request, "color")?,
-                )?;
-                let mut text = String::new();
-                loom_compiler::json::write_value(&changes, &mut text);
-                Ok(text)
+                let options = request.field("values");
+                loom_tools::elements::hosted(
+                    directory()?,
+                    &words(request, "paths")?,
+                    options.string("--points").unwrap_or("0"),
+                    options.string("--color").unwrap_or("0"),
+                )
             }
             "find" => {
                 let paths = words(request, "sources")?;

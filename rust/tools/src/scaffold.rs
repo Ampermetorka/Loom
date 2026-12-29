@@ -145,6 +145,10 @@ fn generate(parsed: Arguments<'_>) -> Result<String, String> {
             .join(",");
         return Ok(format!(r#"{{"files":[{files}],"ok":true}}"#));
     }
+    Ok(created(root, &paths, |p| p.display().to_string()))
+}
+
+fn created(root: &Path, paths: &[PathBuf], full: impl Fn(&Path) -> String) -> String {
     let local = paths
         .first()
         .and_then(|path| path.parent())
@@ -156,11 +160,29 @@ fn generate(parsed: Arguments<'_>) -> Result<String, String> {
             if local {
                 p.file_name().unwrap().to_string_lossy().into_owned()
             } else {
-                p.display().to_string()
+                full(p)
             }
         })
         .collect::<Vec<_>>();
-    Ok(format!("Created {}", shown.join(", ")))
+    format!("Created {}", shown.join(", "))
+}
+
+pub fn hosted(root: &Path, words: &[String]) -> Result<String, String> {
+    use crate::protocol::{encode, object};
+    use loom_compiler::Value;
+    let kind = words.first().ok_or("missing scaffold kind")?;
+    let paths = create(root, kind, words.get(1).map(String::as_str))?;
+    let root = files::absolute(root).map_err(|error| error.to_string())?;
+    let format = crate::live::paths::path_text;
+    let names = paths.iter().map(|p| Value::string(&format(p))).collect();
+    Ok(encode(&object([
+        ("ok", Value::Bool(true)),
+        ("files", Value::list(names)),
+        (
+            "message",
+            Value::string(&created(existing_alias(&root), &paths, format)),
+        ),
+    ])))
 }
 
 #[cfg(test)]
