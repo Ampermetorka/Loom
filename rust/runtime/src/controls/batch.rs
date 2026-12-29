@@ -2432,6 +2432,10 @@ impl Controls {
         .is_some_and(|h| !within(h.instance))
     }
 
+    pub(crate) fn wheel_axis(&self) -> Option<super::wheel::Axis> {
+        self.wheel_router.axis
+    }
+
     pub(crate) fn wheel_handler(&mut self, scene: &Scene<'_>, point: Point) -> Option<u32> {
         if scene
             .targets

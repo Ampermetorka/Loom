@@ -1193,6 +1193,10 @@ impl<'doc> Page<'doc> {
         Some(self.interaction.as_mut()?.controls.editor_wheel.take()?.offset)
     }
 
+    pub fn wheel_axis(&self) -> Option<crate::controls::wheel::Axis> {
+        self.interaction.as_ref()?.controls.wheel_axis()
+    }
+
     pub fn glide_owner(&self) -> Option<(crate::identity::InstanceId, u32)> {
         let id = self.interaction.as_ref()?.controls.glide_owner()?;
         Some((id, self.layout.mounted_instance(id)?))

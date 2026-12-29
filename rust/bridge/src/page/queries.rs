@@ -769,6 +769,33 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.value(session.values(), value, 0)?;
             }
         }
+        [Input::Text("wheelAxis")] => {
+            use loom_runtime::controls::wheel::Axis;
+            w.string(match page.wheel_axis()? {
+                Axis::Vertical => "vertical",
+                Axis::Horizontal => "horizontal",
+            })?;
+        }
+        [Input::Text("rowIcon"), Input::Text(name)] => {
+            use loom_runtime::display::{Effect, Step};
+            let snapshot = page.snapshot().ok()?;
+            let scene = snapshot.display.drawing()?;
+            for (index, command) in scene.commands.iter().enumerate().rev() {
+                let Step::RowLabel { label, frame } = command.step else { continue };
+                let icon = scene.row_labels.get(label as usize)?;
+                if icon.size.is_some() || icon.text.as_ref() != name { continue }
+                if loom_runtime::controls::field_capture::protected_ancestor(snapshot.session, command.instance as usize) { return None; }
+                let mut place = Affine::moved(0., 0.);
+                for group in scene.commands[..index].iter().rev() {
+                    if let Step::Group { effect: Effect::Transform(turn), end } = group.step && end as usize > index {
+                        place = place.then(turn);
+                    }
+                }
+                let shown = place.bounds(frame);
+                w.floats(&[shown.x, shown.y, shown.width, shown.height])?;
+                break;
+            }
+        }
         [Input::Text("swipes")] => {
             let rows = page.swiped_rows();
             let held = page.held_swipe();
