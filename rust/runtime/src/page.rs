@@ -1782,6 +1782,13 @@ impl<'doc> Page<'doc> {
         if self.layout.has_keyed_flight() {
             for input in inputs {
                 use crate::controls::batch::Input;
+                if let Input::Wheel { point, dx, dy, .. } = input.event
+                    && dy.abs() > dx.abs()
+                    && let Some(instance) = self.wheel_hit(Some(point), false, false, None)?
+                    && let Some(e) = self.layout.element(instance as usize)
+                {
+                    self.layout.catch_keyed(e);
+                }
                 if let Input::Press { point } | Input::ClickPress { point, .. } = input.event {
                     for hit in self.hits_at(point)? {
                         if let Some(e) = self.layout.element(hit.instance as usize) {
