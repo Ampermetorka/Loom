@@ -589,10 +589,14 @@ mod hosted {
             }
             let request = Value::Record(request);
             let reply = call(&request, encode(&request).as_bytes()).unwrap();
-            loom_compiler::json::parse(&reply)
-                .unwrap()
-                .field("report")
-                .clone()
+            let (metadata, report) = reply.split_once('\0').expect("check packet separator");
+            let metadata = loom_compiler::json::parse(metadata).expect("check metadata");
+            let report = loom_compiler::json::parse(report).expect("public check report");
+            assert_eq!(
+                metadata.field("fixes").as_list().unwrap().len(),
+                report.field("issues").as_list().unwrap().len()
+            );
+            report
         };
         assert_eq!(check(None).field("ok"), &Value::Bool(true));
         assert_eq!(
