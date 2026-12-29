@@ -11,6 +11,107 @@ use crate::{
 };
 use loom_pixels::{Area, Image, Run, Runs, polygon_coverage};
 
+fn project_pixels(
+    src: &[[u8; 4]], dst: &mut [[u8; 4]], [width, height]: [usize; 2],
+    [x0, y0]: [f64; 2], back: [[f64; 3]; 3],
+    (columns, rows): (std::ops::Range<usize>, std::ops::Range<usize>),
+    workers: usize,
+) {
+    const TAPS: [[f64; 2]; 4] = [
+        [0.125, 0.375],
+        [-0.125, -0.375],
+        [0.375, -0.125],
+        [-0.375, 0.125],
+    ];
+
+    let far = [width as f64 * 256., height as f64 * 256.];
+    let spread = |texel: [u8; 4]| -> u64 {
+        let wide = u64::from(u32::from_le_bytes(texel));
+        let wide = (wide | wide << 16) & 0x0000_ffff_0000_ffff;
+        (wide | wide << 8) & 0x00ff_00ff_00ff_00ff
+    };
+    if rows.is_empty() || columns.is_empty() {
+        return;
+    }
+    let count = rows.len().div_ceil(workers);
+    let parts = dst[rows.start * width..rows.end * width].chunks_mut(count * width);
+    loom_pixels::share(parts.enumerate(), workers, |(part, pixels)| {
+        for (iy, row) in (rows.start + part * count..).zip(pixels.chunks_exact_mut(width)) {
+            let py = y0 + iy as f64 + 0.5;
+            for ix in columns.clone() {
+                let px = x0 + ix as f64 + 0.5;
+                let mut sum = 0x0080_0080_0080_0080u64;
+                let mut hit = false;
+                for [ox, oy] in TAPS {
+                    let (x, y) = (px + ox, py + oy);
+                    let w = x * back[0][2] + y * back[1][2] + back[2][2];
+                    if !(w > 0. && w.is_finite()) {
+                        continue;
+                    }
+                    let u = ((x * back[0][0] + y * back[1][0] + back[2][0]) / w - x0) * 256.;
+                    let v = ((x * back[0][1] + y * back[1][1] + back[2][1]) / w - y0) * 256.;
+                    if !(u >= 0. && u <= far[0] && v >= 0. && v <= far[1]) {
+                        continue;
+                    }
+                    hit = true;
+                    let (ui, vi) = ((u as u32).saturating_add(128), (v as u32).saturating_add(128));
+                    let (right, below) = ((ui >> 8) as usize, (vi >> 8) as usize);
+                    let above_row = &src[below.saturating_sub(1) * width..][..width];
+                    let below_row = &src[below.min(height - 1) * width..][..width];
+                    let (left, right) = (right.saturating_sub(1), right.min(width - 1));
+                    let (fx, fy) = (ui & 255, vi & 255);
+                    let both = (fx * fy + 128) >> 8;
+                    let [fx, fy, both] = [fx, fy, both].map(u64::from);
+                    let tap = spread(above_row[left]) * (256 + both - fx - fy)
+                        + spread(above_row[right]) * (fx - both)
+                        + spread(below_row[left]) * (fy - both)
+                        + spread(below_row[right]) * both;
+                    sum += (tap >> 2) & 0x3fff_3fff_3fff_3fff;
+                }
+                if hit {
+                    let bytes = sum.to_le_bytes();
+                    row[ix] = [bytes[1], bytes[3], bytes[5], bytes[7]];
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod projection_row_tests {
+    use super::*;
+    use crate::turns::Projection;
+
+    #[test]
+    fn projected_pixels_are_identical_for_one_or_many_row_workers() {
+        let (width,height) = (73usize,47usize);
+        let src: Vec<[u8;4]> = (0..width*height).map(|i| {
+            let alpha = (i*37) as u8;
+            let part = |n| ((i*n) % (usize::from(alpha)+1)) as u8;
+            [part(7),part(11),part(19),alpha]
+        }).collect();
+        for projection in [
+            Projection([1.,0.,0.,0.,1.,0.,0.,0.,1.]),
+            Projection([0.91,0.12,0.0007,-0.07,1.03,-0.0004,11.,-8.,1.]),
+            Projection([-1.,0.,0.0009,0.,1.,0.001,55.,2.,1.]),
+        ] {
+            let back = projection.back().unwrap();
+            for (columns,rows) in [(0..width,0..height),(3..51,5..37),(2..2,7..19)] {
+                let mut serial = vec![[0;4]; width*height];
+                let mut parallel = serial.clone();
+                project_pixels(&src,&mut serial,[width,height],[-7.,4.],back,(columns.clone(),rows.clone()),1);
+                project_pixels(&src,&mut parallel,[width,height],[-7.,4.],back,(columns,rows),4);
+                assert_eq!(serial,parallel);
+                let frame = Frame { x: -7., y: 4., width: width as f64, height: height as f64 };
+                let bytes = serial.as_flattened();
+                let mut old = PictureLayer::covering(frame).unwrap();
+                old.draw_pixels(Image::new(bytes, width, height, width * 4).unwrap(), frame, Affine::IDENTITY, true, None, None).unwrap();
+                assert_eq!(old.bgra(), bytes);
+            }
+        }
+    }
+}
+
 fn axis_aligned(t: Affine) -> bool {
     t.b.abs() < 1e-9 && t.c.abs() < 1e-9 || t.a.abs() < 1e-9 && t.d.abs() < 1e-9
 }
@@ -1165,12 +1266,6 @@ impl<'a> Painter<'a> {
         children: &[Command],
         clip: Edges,
     ) -> Result<(), PaintError> {
-        const TAPS: [[f64; 2]; 4] = [
-            [0.125, 0.375],
-            [-0.125, -0.375],
-            [0.375, -0.125],
-            [-0.375, 0.125],
-        ];
         if children.is_empty() || !clip.positive() {
             return self.draw(image, children, Edges::default());
         }
@@ -1198,64 +1293,19 @@ impl<'a> Painter<'a> {
         let mut out = vec![0u8; width * height * 4];
         let dst = out.as_chunks_mut::<4>().0;
         let (x0, y0) = (area.columns.start as f64, area.rows.start as f64);
-        let far = [width as f64 * 256., height as f64 * 256.];
         let c0 = (visible.left.floor() as i64 - area.columns.start).clamp(0, width as i64) as usize;
         let c1 = (visible.right.ceil() as i64 - area.columns.start).clamp(0, width as i64) as usize;
         let r0 = (visible.top.floor() as i64 - area.rows.start).clamp(0, height as i64) as usize;
         let r1 = (visible.bottom.ceil() as i64 - area.rows.start).clamp(0, height as i64) as usize;
-        let spread = |texel: [u8; 4]| -> u64 {
-            let wide = u64::from(u32::from_le_bytes(texel));
-            let wide = (wide | wide << 16) & 0x0000_ffff_0000_ffff;
-            (wide | wide << 8) & 0x00ff_00ff_00ff_00ff
-        };
-        for iy in r0..r1 {
-            let py = y0 + iy as f64 + 0.5;
-            let row = &mut dst[iy * width..][..width];
-            for ix in c0..c1 {
-                let px = x0 + ix as f64 + 0.5;
-                let mut sum = 0x0080_0080_0080_0080u64;
-                let mut hit = false;
-                for [ox, oy] in TAPS {
-                    let (x, y) = (px + ox, py + oy);
-                    let w = x * back[0][2] + y * back[1][2] + back[2][2];
-                    if !(w > 0. && w.is_finite()) {
-                        continue;
-                    }
-                    let u = ((x * back[0][0] + y * back[1][0] + back[2][0]) / w - x0) * 256.;
-                    let v = ((x * back[0][1] + y * back[1][1] + back[2][1]) / w - y0) * 256.;
-                    if !(u >= 0. && u <= far[0] && v >= 0. && v <= far[1]) {
-                        continue;
-                    }
-                    hit = true;
-                    let (ui, vi) = ((u as u32).saturating_add(128), (v as u32).saturating_add(128));
-                    let (right, below) = ((ui >> 8) as usize, (vi >> 8) as usize);
-                    let above_row = &src[below.saturating_sub(1) * width..][..width];
-                    let below_row = &src[below.min(height - 1) * width..][..width];
-                    let (left, right) = (right.saturating_sub(1), right.min(width - 1));
-                    let (fx, fy) = (ui & 255, vi & 255);
-                    let both = (fx * fy + 128) >> 8;
-                    let [fx, fy, both] = [fx, fy, both].map(u64::from);
-                    let tap = spread(above_row[left]) * (256 + both - fx - fy)
-                        + spread(above_row[right]) * (fx - both)
-                        + spread(below_row[left]) * (fy - both)
-                        + spread(below_row[right]) * both;
-                    sum += (tap >> 2) & 0x3fff_3fff_3fff_3fff;
-                }
-                if hit {
-                    let bytes = sum.to_le_bytes();
-                    row[ix] = [bytes[1], bytes[3], bytes[5], bytes[7]];
-                }
-            }
-        }
-        let source = Image::new(&out, width, height, width * 4).ok_or(Error::Geometry)?;
+        let rows = r0..r1;
+        let columns = c0..c1;
+        let workers = loom_pixels::workers(rows.len().saturating_mul(columns.len()).saturating_mul(8), rows.len());
+        project_pixels(src, dst, [width, height], [x0, y0], back, (columns, rows), workers);
         let mut shown = image.empty();
-        let frame = Frame {
-            x: whole.left,
-            y: whole.top,
-            width: whole.right - whole.left,
-            height: whole.bottom - whole.top,
-        };
-        shown.draw_pixels(source, frame, Affine::IDENTITY, true, None, None)?;
+        // The supersampled projection is already premultiplied canvas pixels.
+        if !shown.ink().canvas_mut().replace_bytes(&out) {
+            return Err(Error::Geometry.into());
+        }
         self.lay(image, shown, whole, clip)
     }
 }
