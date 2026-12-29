@@ -872,7 +872,7 @@ final class RowReplayTests: ScreenTestCase {
     private func scrolled(_ row: String, height: Int = 30, by dy: Double = -2, scale: Double = 1, look: String = "", reuses: Bool) throws -> (picture: Data, replayed: Int) {
         let size = CGSize(width: 120, height: 200)
         let screen = try make("ScrollView { for n in \(Array(0..<20)) key n { VStack(alignment: \"leading\") { \(row) }.frame(width: 80, height: \(height)) } }.fillWidth().fillHeight()\(look)", size: size)
-        screen.painter.reusesRows = reuses
+        (screen.painter.reusesRows, screen.clock.uptime) = (reuses, { 1 })
         let picture = try captureData(size, scale, frame: { screen.frame(size, scale: $0, time: 1) }, step: { step in
             screen.scroll(CGPoint(x: 60, y: 60), dx: 0, dy: dy, precise: true)
             return step < 16

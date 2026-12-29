@@ -6,7 +6,7 @@ use crate::display::mask::MaskOperand;
 use crate::display::outline::{PathSource, Traces};
 use crate::display::theme::{Ink, Rgba};
 use crate::layout::page::PageLayout;
-use crate::layout::tree::bit;
+use crate::layout::tree::{Kind, NIL, Tree, bit};
 use crate::model::Frame;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -60,6 +60,29 @@ pub(super) struct SceneSeen {
     pub content: [f64; 2],
     pub view: [f64; 4],
     pub place: [Place; 2],
+}
+
+impl SceneSeen {
+    fn empty(&self) -> bool {
+        self.cmd_first == self.cmd_end && self.loop_first == self.loop_end
+            && self.turn_first == self.turn_end && self.swap_first == self.swap_end
+            && self.nap_first == self.nap_end
+    }
+}
+
+pub(super) fn listing(tree: &Tree, element: u32) -> (bool, bool) {
+    let parent = |e| {
+        let mut id = tree.n(e).parent;
+        while id != NIL && matches!(tree.n(id).kind, Kind::Conditional | Kind::Bind | Kind::Group) {
+            id = tree.n(id).parent;
+        }
+        id
+    };
+    let owner = parent(element);
+    if owner == NIL { return (false, false); }
+    if tree.n(owner).kind == Kind::ForEach { return (true, false); }
+    let above = parent(owner);
+    (false, above != NIL && tree.n(above).kind == Kind::ForEach)
 }
 
 #[derive(Default)]
@@ -281,6 +304,12 @@ impl Scene {
             self.breaks += 1;
             return None;
         }
+        if row && self.commands.len() == mark.cmd_first as usize
+            && self.loops.len() == mark.loops as usize && self.turn_origins.len() == mark.turn_origins as usize
+            && self.swaps.table.len() == mark.swaps as usize && mark.naps == movers.naps.count()
+        {
+            self.retained_rows = mark.rows + 1;
+        }
         let (verb_end, point_end) = self.traces.lens();
         let index = self.seen.len() as u32;
         self.seen.push(SceneSeen {
@@ -324,7 +353,16 @@ impl Scene {
         while self.pin_groups.pop_if(|group| group.0 >= at as usize).is_some() {}
         while self.raised_switches.pop_if(|switch| switch.command + 1 >= at).is_some() {}
         self.pure = 0..0;
-        while self.seen.pop_if(|seen| seen.cmd_end > at).is_some() {}
+        if self.seen.last().is_some_and(|seen| seen.cmd_end > at) {
+            let from = self.seen.partition_point(|seen| seen.cmd_end <= at);
+            if self.seen[from..].iter().all(SceneSeen::empty) {
+                for seen in &mut self.seen[from..] {
+                    (seen.cmd_first, seen.cmd_end) = (at, at);
+                }
+            } else {
+                self.seen.truncate(from);
+            }
+        }
         while self.exits.unseen.pop_if(|start| *start >= at as usize).is_some() {}
         while self.loops.pop_if(|known| known.0 >= at as usize).is_some() {}
         while self.fins.pop_if(|fins| fins.first + super::super::spinner::Fins::COUNT > at).is_some() {}
@@ -353,6 +391,7 @@ impl Scene {
 
     pub(crate) fn repeat_rows(&mut self) {
         self.replayed_rows = self.replayed_rows.saturating_add(self.retained_rows);
+        self.retained_rows += std::mem::take(&mut self.settling_rows);
     }
 
     pub fn kept_commands(&self) -> usize {
@@ -404,12 +443,19 @@ pub(super) fn keep_scene_subtree(
     let dx = content[0] - seen.content[0];
     let dy = content[1] - seen.content[1];
     let fits = |axis: usize| place[axis] != Place::Across && place[axis] == seen.place[axis];
-    let fits_x = fits(0) || dx == 0.0 && view[0] == seen.view[0] && view[2] == seen.view[2];
-    let fits_y = fits(1) || dy == 0.0 && view[1] == seen.view[1] && view[3] == seen.view[3];
-    let is_unlisted = seen.cmd_first == seen.cmd_end && !page.movers.naps.goes_on();
-    if !fits_x || !fits_y || is_unlisted {
-        return None;
+    let fits_x = fits(0) || view[0] == seen.view[0] && view[2] == seen.view[2];
+    let fits_y = fits(1) || view[1] == seen.view[1] && view[3] == seen.view[3];
+    if !fits_x || !fits_y { return None; }
+    if seen.empty() {
+        if seen.rows == 0 { return None; }
+        let index = into.seen.len() as u32;
+        let at = into.commands.len() as u32;
+        into.seen.push(SceneSeen { cmd_first: at, cmd_end: at, content, view, place, ..seen });
+        into.retained_rows += seen.rows;
+        into.replayed_rows = into.replayed_rows.saturating_add(seen.rows);
+        return Some(index);
     }
+    if seen.cmd_first == seen.cmd_end && !page.movers.naps.goes_on() { return None; }
     let loops = seen.loop_first as usize..seen.loop_end as usize;
     let turns = &into.last.turn_origins[seen.turn_first as usize..seen.turn_end as usize];
     let moves = dx != 0.0 || dy != 0.0;
@@ -570,7 +616,9 @@ pub(super) fn keep_scene_subtree(
     }
     let (verb_end, point_end) = into.traces.lens();
     into.kept += cmd_count;
-    into.kept_ranges.push(KeptRange { first: cmd_base, before: seen.cmd_first, count: cmd_count as u32 });
+    if cmd_count != 0 {
+        into.kept_ranges.push(KeptRange { first: cmd_base, before: seen.cmd_first, count: cmd_count as u32 });
+    }
     let index = into.seen.len() as u32;
     into.retained_rows += seen.rows;
     into.replayed_rows = into.replayed_rows.saturating_add(seen.rows);
