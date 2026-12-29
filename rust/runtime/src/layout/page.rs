@@ -1401,6 +1401,13 @@ impl PageLayout {
         self.host_rows.iter().find(|rows| rows.node == self.node(list))
     }
 
+    pub(crate) fn set_spoken_row(&mut self, name: &str) -> bool {
+        if self.spoken_row == name { return false; }
+        name.clone_into(&mut self.spoken_row);
+        self.rested = None;
+        true
+    }
+
     pub(crate) fn set_host_rows(&mut self, rows: Vec<HostRows>) -> bool {
         let changed = self.host_rows != rows;
         if changed {

@@ -3335,7 +3335,7 @@ VStack {
         assert!(!built("row-70"));
         assert!(query(id, &[Input::Text("keepSpokenRow"), Input::Text("row-70")]).is_some());
         let handle = find::<PageHandle>(id).unwrap();
-        for dark in [true, false] {
+        for dark in [false, true, false] {
             {
                 let mut guard = handle.lock().unwrap();
                 let live = guard.as_mut().unwrap();

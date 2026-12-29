@@ -1926,10 +1926,7 @@ impl<'doc> Page<'doc> {
 
     pub fn keep_spoken_row(&mut self, name: &str) {
         let name = if self.session.trust() == crate::model::Trust::App { name } else { "" };
-        if self.layout.spoken_row != name {
-            name.clone_into(&mut self.layout.spoken_row);
-            self.host_changed = true;
-        }
+        self.host_changed |= self.layout.set_spoken_row(name);
     }
 
     pub fn reveal_row(&mut self, name: &str, scale: f64, animated: bool, flash: bool) -> bool {
