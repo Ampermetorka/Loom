@@ -594,10 +594,11 @@ impl Server {
                 .map(Rc::new)
         });
         let index = self.index(local.as_ref());
+        let docs = super::navigation::ByPath::new(&self.docs);
         let resolve = |name: &str, from: Option<&str>| {
             super::diagnostics::resolve(
                 file.as_deref(),
-                &self.docs,
+                &docs,
                 &self.environment,
                 &self.host,
                 name,
