@@ -14,21 +14,22 @@ public struct DecodeError: Error, CustomStringConvertible {
 }
 
 public struct DecodeLimits {
-    public var maxBytes = 16 << 20
-    public var maxNodes = 200_000
-    public var maxExprs = 200_000
+    static let defaults = loom_binary_limits()
+    public var maxBytes = Int(DecodeLimits.defaults.bytes)
+    public var maxNodes = Int(DecodeLimits.defaults.nodes)
+    public var maxExprs = Int(DecodeLimits.defaults.expressions)
     public var maxInstrs = 64
-    public var maxStrings = 200_000
-    public var maxCollection = 100_000
-    public var maxDepth = 64
-    public var maxShapes = 16_384
+    public var maxStrings = Int(DecodeLimits.defaults.strings)
+    public var maxCollection = Int(DecodeLimits.defaults.collection)
+    public var maxDepth = Int(DecodeLimits.defaults.depth)
+    public var maxShapes = Int(DecodeLimits.defaults.shapes)
     public var vectors = VectorLimits.app
     var checksVectors = true
     public init() {}
 
     public static let bundled: DecodeLimits = {
         var limits = DecodeLimits()
-        limits.maxDepth = 128
+        limits.maxDepth = Int(defaults.bundled)
         return limits
     }()
 }
@@ -208,7 +209,7 @@ struct Reader {
         return try accept(loom_binary_long(bytes, bytes.count, pos))
     }
 
-    private mutating func accept(_ result: LoomBinaryRead) throws -> UInt64 {
+    fileprivate mutating func accept(_ result: LoomBinaryRead) throws -> UInt64 {
         pos = result.offset
         guard result.failure.id == 0, result.failure.state == LOOM_BRIDGE_DONE else {
             throw fail(String(decoding: try result.failure.bytes(), as: UTF8.self))
@@ -586,13 +587,13 @@ extension Document {
     private static func readHeader(_ r: inout Reader) throws -> (String, [StateSlot], [String]) {
         if r.version >= 6 { try r.shapeTable() }
         let title = try r.string()
-        let stateCount = try r.uint(max: 4096)
+        let stateCount = try r.uint(max: Int(DecodeLimits.defaults.states))
         var state: [StateSlot] = []
         state.reserveCapacity(min(stateCount, r.bytes.count - r.pos))
         for _ in 0..<stateCount { state.append(StateSlot(name: try r.string(), initial: try r.value())) }
         var functions: [String] = []
         if r.version >= 2 {
-            let functionCount = try r.uint(max: 1024)
+            let functionCount = try r.uint(max: Int(DecodeLimits.defaults.functions))
             functions.reserveCapacity(min(functionCount, r.bytes.count - r.pos))
             for _ in 0..<functionCount {
                 let name = try r.string()
@@ -606,11 +607,7 @@ extension Document {
     public static func prepareBinaryPrefix(_ data: Data, limits: DecodeLimits = DecodeLimits()) throws -> BinaryPrefix {
         guard data.count <= limits.maxBytes else { throw DecodeError(message: "too large", offset: 0) }
         var r = Reader([UInt8](data), limits: limits)
-        guard r.bytes.count >= 6, Array(r.bytes[0..<4]) == Document.magic else { throw r.fail("bad magic") }
-        r.pos = 4
-        let version = UInt16(try r.u8()) | UInt16(try r.u8()) << 8
-        guard version >= 1 && version <= Document.formatVersion else { throw r.fail("unsupported version \(version)") }
-        r.version = version
+        r.version = UInt16(try r.accept(loom_binary_prefix(r.bytes, r.bytes.count)))
         let stringCount = try r.uint(max: limits.maxStrings)
         r.strings.reserveCapacity(min(stringCount, r.bytes.count))
         for _ in 0..<stringCount {
