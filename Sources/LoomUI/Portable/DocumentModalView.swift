@@ -111,9 +111,7 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
         return LoomWindowCover.hides(loomView.bounds, by: loomView.runtime.root, frame: { loomView.rect(of: $0) }, alpha: { loomView.theme.color($0, default: "clear").alpha })
     }
 
-    func passesThrough(hit: LoomPlatformView?) -> Bool {
-        hit === view || hit === loomView ? !input.acceptsChrome : !input.acceptsContent
-    }
+    func passesThrough(hit: LoomPlatformView?) -> Bool { !input.acceptsChrome && (hit === view || hit === loomView) }
 
     private func parentDidResize() {
         let newSize = bounds.size
