@@ -250,7 +250,7 @@ public struct MetalGlassRecipe: Equatable {
 
     private static let inputCount = MetalGlassNumber.names.count + 17
 
-    fileprivate static func read(_ input: [Double], count: Int) -> [Double] {
+    static func read(_ input: [Double], count: Int) -> [Double] {
         var output = [Double](repeating: 0, count: count)
         precondition(loom_glass_recipe(input, input.count, &output, count) == LOOM_BRIDGE_DONE)
         return output
