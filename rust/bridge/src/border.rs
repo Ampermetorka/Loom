@@ -4110,6 +4110,64 @@ extern "C" fn loom_confetti_samples(id: u64, output: *mut PaperSample, count: us
 use scene::emitter::{self, LoomEmitterInfo, LoomEmitterState};
 use loom_render::scene_pictures::EmitterInstance;
 
+use crate::terrain_particles::cloud::{self as particle_cloud, Cloud as ParticleCloud, GlyphList};
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_glyph_codes(
+    text: *const u8,
+    length: usize,
+    assigned: *const u32,
+    count: usize,
+    extended: bool,
+    limit: usize,
+) -> GlyphList {
+    guard(GlyphList::default(), || {
+        lend(text, length, |t| {
+            lend(assigned, count, |a| {
+                t.and_then(|s| particle_cloud::codes(s, a.unwrap_or_default(), extended, limit)).unwrap_or_default()
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_settings(
+    input: *const u8,
+    length: usize,
+    assigned: *const u32,
+    count: usize,
+    extended: bool,
+) -> ParticleCloud {
+    guard(ParticleCloud::failed(), || {
+        lend(input, length, |v| {
+            lend(assigned, count, |a| {
+                v.and_then(|b| particle_cloud::settings(b, a.unwrap_or_default(), extended)).unwrap_or_else(ParticleCloud::failed)
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_codes(input: *const u8, length: usize) -> particle_cloud::Packed {
+    guard(particle_cloud::Packed::default(), || {
+        lend(input, length, |codes| {
+            particle_cloud::Packed(loom_terrain_particles::particles::pack_glyphs(codes.unwrap_or_default()))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_letters(codes: particle_cloud::Packed, count: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::bytes(|| {
+        Some(codes.0.into_iter().flat_map(u32::to_le_bytes).take(count).collect())
+    }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_budget(trust: u8) -> usize {
+    particle_cloud::budget(trust)
+}
+
 use crate::terrain_particles::grass::{self, DustState, Field as GrassField};
 use loom_render::scene_pictures::GrassBlade;
 

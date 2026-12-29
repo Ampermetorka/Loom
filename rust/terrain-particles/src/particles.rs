@@ -2075,7 +2075,7 @@ fn mix([low, high]: [f32; 2], fraction: f32) -> f32 {
     low + (high - low) * fraction
 }
 
-fn rgb(color: u32) -> Vec3 {
+pub fn rgb(color: u32) -> Vec3 {
     [0, 8, 16].map(|shift| ((color >> shift) & 255) as f32 / 255.0)
 }
 

@@ -126,6 +126,30 @@ typedef struct {
 } LoomRigMatrix;
 
 typedef struct {
+    LoomBridgeAnswer codes, additions;
+    size_t dropped;
+} LoomGlyphList;
+
+typedef struct {
+    LoomGlyphList glyphs;
+    LoomBridgeAnswer splashes;
+    size_t count, splashCount;
+    LoomRigVector at, area, velocityLow, velocityHigh, gravity;
+    float wind, drag, wander, life[2], cycle[2], size[2], stretch, spin[2], bounce, splashSize, splashLife, rings, farFade;
+    LoomRigVector colorStart, colorEnd;
+    uint32_t seed;
+    bool followCamera, collide, lit;
+} LoomParticleSettings;
+
+LoomGlyphList loom_glyph_codes(const uint8_t *text, size_t length, const uint32_t *assigned, size_t count, bool extended, size_t limit);
+LoomParticleSettings loom_particle_settings(const uint8_t *request, size_t length, const uint32_t *assigned, size_t count, bool extended);
+size_t loom_particle_budget(uint8_t trust);
+typedef struct { uint32_t words[4]; } LoomPackedGlyphs;
+LoomPackedGlyphs loom_particle_codes(const uint8_t *input, size_t length);
+LoomBridgeAnswer loom_particle_letters(LoomPackedGlyphs glyphs, size_t count);
+
+
+typedef struct {
     size_t count;
     uint32_t active;
 } LoomEmitterState;
