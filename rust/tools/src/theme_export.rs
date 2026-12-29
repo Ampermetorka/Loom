@@ -118,7 +118,7 @@ pub fn decode(exported: &Record) -> Option<Decoded> {
                 if let [size, weight] = items
                     && let (Some(size), Some(weight)) = (number(size), weight.as_str())
                 {
-                    out.insert(name.to_string(), (size.clamp(1., 200.), weight.to_string()));
+                    out.insert(name.to_string(), (size, weight.to_string()));
                 }
             }
             Some(out)
