@@ -67,6 +67,13 @@ impl Members {
     }
 }
 
+#[derive(PartialEq, Eq)]
+struct LoopKey {
+    size: u64,
+    active: bool,
+    sliding: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct Entrances {
     realized: Members,
@@ -88,7 +95,7 @@ pub(crate) struct Entrances {
     names: Option<Map<u32, Box<str>>>,
     pub(super) slides: Map<u32, super::row_slides::Slide>,
     pub(crate) skips_next: bool,
-    cached_loops: std::cell::RefCell<Map<u32, (u64, super::Loop)>>,
+    cached_loops: std::cell::RefCell<Map<u32, (LoopKey, super::Loop)>>,
 }
 
 impl Entrances {
@@ -236,13 +243,17 @@ impl Entrances {
     }
 
     pub(super) fn playback(&self, e: u32, size: f64) -> Option<super::Loop> {
-        let key = size.to_bits();
+        let span = self.interval(e)?;
+        let key = LoopKey {
+            size: size.to_bits(),
+            active: self.active.contains_key(&e),
+            sliding: self.slides.contains_key(&e),
+        };
         if let Some((cached_key, cached_loop)) = self.cached_loops.borrow().get(&e)
             && *cached_key == key
         {
             return Some(cached_loop.clone());
         }
-        let span = self.interval(e)?;
         let mut tracks = super::finite::Tracks { rows: Vec::with_capacity(24), end: 0., entrance: true };
         if let Some(moving) = self.active.get(&e)
             && moving.has_constant_offset() && !self.slides.contains_key(&e)
@@ -693,6 +704,17 @@ fn entrance_tracks_match_sampling_all_four_channels() {
     });
     entrances.invalidate_loop(0);
     compare(&entrances);
+    let slide = entrances.slides.remove(&0).unwrap();
+    compare(&entrances);
+    entrances.slides.insert(0, slide);
+    entrances.invalidate_loop(0);
+    compare(&entrances);
+    entrances.active.remove(&0);
+    let remaining = entrances.playback(0, 180.).unwrap();
+    entrances.invalidate_loop(0);
+    assert_eq!(remaining, entrances.playback(0, 180.).unwrap());
+    entrances.hosted = false;
+    assert!(entrances.playback(0, 180.).is_none());
 }
 
 #[test]
