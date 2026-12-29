@@ -688,6 +688,12 @@ impl<'doc> Page<'doc> {
         self.layout.structural_animation = duration;
     }
 
+    pub fn repeat_rows(&mut self) {
+        if self.layout.reuses_rows && let Some(scene) = self.display.drawing_mut() {
+            scene.repeat_rows();
+        }
+    }
+
     pub fn presented_rolls(&mut self, elements: &[u32]) {
         self.layout.presented_rolls(elements);
     }
