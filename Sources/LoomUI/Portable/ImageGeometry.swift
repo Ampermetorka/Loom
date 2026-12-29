@@ -107,10 +107,14 @@ public enum LoomImageTransform {
 enum LoomPixelEffect: Double {
     case corners = 2
     case shadow = 3
+    case block = 4
 
-    func draw(_ pixels: inout [UInt8], width: Int, height: Int, rowBytes: Int, _ parameters: [CGFloat]) {
+    @discardableResult
+    func draw(_ pixels: inout [UInt8], width: Int, height: Int, rowBytes: Int, _ parameters: [CGFloat]) -> Bool {
         let w = Double(width), h = Double(height)
         let program = [w, h, Double(rowBytes), 0, 0, w, 0, h, 0, 0, rawValue] + parameters.map { Double($0) }
-        LoomSoftwarePasses.report(loom_pixels_draw(program, program.count, [], 0, [], 0, &pixels, pixels.count))
+        let result = loom_pixels_draw(program, program.count, [], 0, [], 0, &pixels, pixels.count)
+        LoomSoftwarePasses.report(result)
+        return result == LOOM_BRIDGE_DONE
     }
 }

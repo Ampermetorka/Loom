@@ -34,7 +34,7 @@ fn drawn(mut program: &[f64], mut bytes: &[u8], mask: &[f32], pixels: &mut [u8])
         bytes_per_row,
         is_opaque: is_opaque == 1,
     };
-    if matches!(program.first(), Some(&effects::CORNERS | &effects::SHADOW)) {
+    if matches!(program.first(), Some(&effects::CORNERS | &effects::SHADOW | &effects::BLOCK)) {
         if [left, right, top, bottom, is_crisp, count, is_opaque] != [0, width, 0, height, 0, 0, 0]
             || !mask.is_empty()
             || !bytes.is_empty()
