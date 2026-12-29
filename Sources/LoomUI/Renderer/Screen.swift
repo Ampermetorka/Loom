@@ -473,6 +473,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public let trust: LoomTrust
     var maximumElements = LoomRuntimeLimits.elements
     @_spi(LoomDesktop) public var pageTime: Double? { runtime.pageSession?.clock }
+    @_spi(LoomDesktop) public func observePageAnimations(_ receive: @escaping (Double) -> Void) { runtime.pageSession?.onAnimation = receive }
     public let clock: Clock
     private(set) lazy var timers = Clock(like: clock, runs: keepsTimers)
     var bell: (due: Double, source: DispatchSourceTimer)?, isRinging = false
