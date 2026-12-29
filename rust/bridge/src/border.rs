@@ -414,48 +414,7 @@ extern "C" fn loom_markdown_plain_runs(
     })
 }
 
-use loom_wire_bytes::sha256::{self, Hasher as LoomWireSHA256State};
-
-numbers!(LoomWireSHA256State);
-
-const _: () = assert!(size_of::<LoomWireSHA256State>() == 104);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_wire_sha256_init(state: *mut LoomWireSHA256State) -> u32 {
-    fill(no_input(), 0, state, 1, |_, state| {
-        state[0] = LoomWireSHA256State::new();
-        true
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_wire_sha256_update(
-    state: *mut LoomWireSHA256State,
-    bytes: *const u8,
-    count: usize,
-) -> u32 {
-    change(
-        (bytes, count),
-        (no_input(), 0),
-        (no_input(), 0),
-        (state, 1),
-        |bytes, _, _, state| {
-            state[0].update(bytes);
-            true
-        },
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_wire_sha256_finish(
-    state: LoomWireSHA256State,
-    output: *mut u8,
-    length: usize,
-) -> u32 {
-    fill(no_input(), 0, output, length, |_, output| {
-        wire_bytes::write_digest(output, || state.finalize())
-    })
-}
+use loom_wire_bytes::sha256;
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_wire_sha256_digest(
@@ -6150,23 +6109,17 @@ mod tests {
     }
 
     #[test]
-    fn copied_hashes_keep_their_own_partial_block() {
-        let mut state = LoomWireSHA256State::new();
-        assert_eq!(loom_wire_sha256_update(&mut state, b"ab".as_ptr(), 2), DONE);
-        let mut copy = state;
-        assert_eq!(loom_wire_sha256_update(&mut state, b"c".as_ptr(), 1), DONE);
-        assert_eq!(loom_wire_sha256_update(&mut copy, b"d".as_ptr(), 1), DONE);
+    fn digest_requires_an_exact_output_buffer() {
         let mut output = [0; 33];
-        for length in [31, 33] {
-            assert_eq!(
-                loom_wire_sha256_finish(state, output.as_mut_ptr(), length),
-                REFUSED
-            );
+        for length in [31, 33, 32] {
+            let status = loom_wire_sha256_digest(b"abc".as_ptr(), 3, output.as_mut_ptr(), length);
+            assert_eq!(status, if length == 32 { DONE } else { REFUSED });
+            if length != 32 {
+                assert_eq!(output, [0; 33]);
+            }
         }
-        for (hash, text) in [(state, b"abc"), (copy, b"abd"), (state, b"abc")] {
-            assert_eq!(loom_wire_sha256_finish(hash, output.as_mut_ptr(), 32), DONE);
-            assert_eq!(output[..32], sha256::digest(text));
-        }
+        assert_eq!(output[..32], sha256::digest(b"abc"));
+        assert_eq!(output[32], 0);
     }
 
     #[test]

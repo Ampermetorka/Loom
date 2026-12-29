@@ -136,6 +136,50 @@ fn inflate_scratch_reuses_tables_across_valid_and_refused_streams() {
 }
 
 #[test]
+fn copied_hashes_keep_their_own_partial_block() {
+    let mut first = sha256::Hasher::new();
+    first.update(b"ab");
+    let mut second = first;
+    first.update(b"c");
+    second.update(b"d");
+    assert_eq!(first.finalize(), sha256::digest(b"abc"));
+    assert_eq!(second.finalize(), sha256::digest(b"abd"));
+    assert_eq!(first.finalize(), sha256::digest(b"abc"));
+}
+
+#[test]
+fn streaming_hash_matches_every_prefix_and_repeated_finalization() {
+    let bytes: Vec<_> = (0..700).map(|n| ((n * n) >> 2) as u8).collect();
+    for size in [1, 7, 63, 64, 65, 128, 300] {
+        let mut state = sha256::Hasher::new();
+        for (index, piece) in bytes.chunks(size).enumerate() {
+            state.update(piece);
+            let end = ((index + 1) * size).min(bytes.len());
+            assert_eq!(state.finalize(), sha256::digest(&bytes[..end]), "{size} {end}");
+        }
+    }
+    for length in [0, 3, 55, 56, 63, 64, 65, 128, 200] {
+        let mut padded = vec![0xaa, 0xbb, 0xcc];
+        if length == 3 {
+            padded.extend_from_slice(b"abc");
+        } else {
+            padded.extend((0..length).map(|i| (i * 31 + 7) as u8));
+        }
+        padded.extend([0xdd, 0xee]);
+        let message = &padded[3..3 + length];
+        let expected = sha256::digest(message);
+        for size in [1, 3, 7, 17, 63, 64, 65] {
+            let mut state = sha256::Hasher::new();
+            for piece in message.chunks(size) {
+                state.update(piece);
+            }
+            assert_eq!(state.finalize(), expected);
+            assert_eq!(state.finalize(), expected);
+        }
+    }
+}
+
+#[test]
 fn hashes_match_the_known_values() {
     assert_eq!(crc32(&[0xFF; 70_000]), 0x80F9_5A0A);
     assert_eq!(adler32(&[0xFF; 70_000]), 0x2A28_6E81);

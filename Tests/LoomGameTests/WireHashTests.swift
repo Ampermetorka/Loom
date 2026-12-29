@@ -11,18 +11,6 @@ final class WireHashTests: XCTestCase {
         XCTAssertEqual(hex(LoomWireSHA256.digest(repeatElement(UInt8(97), count: 1_000_000))), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
     }
 
-    func testPiecesGiveTheDigestOfTheWhole() {
-        let bytes = (0..<700).map { (index: Int) -> UInt8 in UInt8(truncatingIfNeeded: index &* index >> 2) }
-        for size in [1, 7, 63, 64, 65, 128, 300] {
-            var hasher = LoomWireSHA256.Hasher()
-            for start in stride(from: 0, to: bytes.count, by: size) {
-                let end = min(bytes.count, start + size)
-                hasher.update(bytes[start..<end])
-                XCTAssertEqual(hasher.finalize(), LoomWireSHA256.digest(bytes[..<end]), "\(size) \(end)")
-            }
-        }
-    }
-
     func testBase64OfEveryLengthAndWrongLetters() {
         let bytes = (0..<4000).map { (index: Int) -> UInt8 in UInt8(truncatingIfNeeded: index &* 37 >> 1) }
         for count in Array(0..<70) + [3071, 3072, 3073, 4000] {

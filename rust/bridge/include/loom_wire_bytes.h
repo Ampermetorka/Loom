@@ -3,15 +3,6 @@
 
 #include "loom_bridge.h"
 
-typedef struct {
-    uint32_t state[8];
-    uint8_t buffer[64];
-    uint64_t byte_count;
-} LoomWireSHA256State;
-
-uint32_t loom_wire_sha256_init(LoomWireSHA256State *_Nonnull state);
-uint32_t loom_wire_sha256_update(LoomWireSHA256State *_Nonnull state, const uint8_t *_Nonnull bytes, size_t count);
-uint32_t loom_wire_sha256_finish(LoomWireSHA256State state, uint8_t *_Nonnull output, size_t length);
 uint32_t loom_wire_sha256_digest(const uint8_t *_Nonnull bytes, size_t count, uint8_t *_Nonnull output, size_t length);
 uint32_t loom_wire_sha256_hmac(const uint8_t *_Nonnull key, size_t key_length, const uint8_t *_Nonnull bytes, size_t count, uint8_t *_Nonnull output, size_t length);
 

@@ -41,30 +41,18 @@ final class SHA256Tests: XCTestCase {
         }
     }
 
-    func testStreamingHasherMatchesOneShotAcrossChunkSizesAndSlices() {
+    func testDigestsOfSlicesMatchArrays() {
         let messages: [[UInt8]] = [
             [],
             bytes("abc"),
         ] + [55, 56, 63, 64, 65, 128, 200].map { length in
             (0..<length).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) }
         }
-        let chunkSizes = [1, 3, 7, 17, 63, 64, 65]
         for message in messages {
             let expected = LoomSHA256.digest(message)
             let padded = Data([0xaa, 0xbb, 0xcc]) + Data(message) + Data([0xdd, 0xee])
             let slice = padded[(padded.startIndex + 3)..<(padded.endIndex - 2)]
             XCTAssertEqual(LoomSHA256.digest(slice), expected, "slice one-shot length \(message.count)")
-            for chunkSize in chunkSizes {
-                var hasher = LoomSHA256.Hasher()
-                var offset = slice.startIndex
-                while offset < slice.endIndex {
-                    let end = slice.index(offset, offsetBy: chunkSize, limitedBy: slice.endIndex) ?? slice.endIndex
-                    hasher.update(slice[offset..<end])
-                    offset = end
-                }
-                XCTAssertEqual(hasher.finalize(), expected, "length \(message.count), chunk \(chunkSize)")
-                XCTAssertEqual(hasher.finalize(), expected, "second finalize length \(message.count), chunk \(chunkSize)")
-            }
         }
     }
 

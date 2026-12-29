@@ -85,10 +85,9 @@ func answer(_ kind: UInt8, _ option: Int, _ bytes: [UInt8]) -> [UInt8]? {
     case 99: return little(LoomInflater.crc32(bytes[...])) + little(LoomInflater.adler32(bytes)) + little(XXHash64.digest(bytes, bytes.indices))
     case 109: return LoomWireSHA256.hmac(key: Array(bytes[..<option]), message: Array(bytes[option...]))
     default:
-        var hasher = LoomWireSHA256.Hasher(), digests = LoomWireSHA256.digest(bytes)
+        var digests = LoomWireSHA256.digest(bytes)
         for start in stride(from: 0, to: bytes.count, by: option) {
-            hasher.update(bytes[start..<min(bytes.count, start + option)])
-            digests += hasher.finalize()
+            digests += LoomWireSHA256.digest(bytes.prefix(min(bytes.count, start + option)))
         }
         return digests
     }
