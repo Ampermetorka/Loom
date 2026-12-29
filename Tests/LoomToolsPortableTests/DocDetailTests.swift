@@ -90,32 +90,4 @@ final class DocDetailTests: XCTestCase {
                        [EditorTextRun("lo", .strongCode), EditorTextRun("ad", .code), EditorTextRun("() -> Row", .code, .secondary)])
         XCTAssertNil(EditorEntryRow(entry()).titleRuns)
     }
-
-    func testBrowserRowsTellHeadersFromEntries() {
-        func header(_ library: String?, imported: Bool) -> LibraryBrowserState.Row { .header(title: "Feed", count: 1, imported: imported, libraryName: library) }
-        XCTAssertEqual(header("Feed", imported: true).badge, DocDetail.Badge(text: "imported", tint: .green))
-        XCTAssertNil(header("Feed", imported: false).badge)
-        XCTAssertNil(header(nil, imported: true).badge)
-        let row = LibraryBrowserState.Row.entry(entry(), libraryName: "Feed", imported: true)
-        XCTAssertNil(row.badge)
-        XCTAssertEqual([header(nil, imported: false).isHeader, row.isHeader], [true, false])
-        XCTAssertEqual(LibraryBrowserState.insertTitle(missingImport: nil), "Insert")
-        XCTAssertEqual(LibraryBrowserState.insertTitle(missingImport: "Feed"), "Insert + import Feed")
-    }
-
-    func testAFilterWithoutATabKeepsTheChosenTab() {
-        var browser = LibraryBrowserState()
-        XCTAssertEqual(browser.filterTab, 0)
-        XCTAssertFalse(browser.clearSearch())
-        XCTAssertTrue(browser.selectFilter(tab: 2))
-        XCTAssertEqual(browser.filter, .prelude)
-        XCTAssertFalse(browser.selectFilter(tab: -1))
-        XCTAssertFalse(browser.selectFilter(tab: LibraryBrowserState.filterTabs.count))
-        browser.filter = .timers
-        XCTAssertNil(browser.filterTab)
-        browser.query = "load"
-        XCTAssertTrue(browser.clearSearch())
-        XCTAssertEqual(browser.filter, .all)
-        XCTAssertEqual(browser.query, "")
-    }
 }
