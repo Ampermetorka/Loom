@@ -411,13 +411,22 @@ pub(super) fn press_handler(event: Control<'_>) -> Option<Control<'static>> {
     }
 }
 
+pub(super) fn second_click(page: &loom_runtime::page::Page<'_>, row: &[Input<'_>]) -> Option<Control<'static>> {
+    match *row {
+        [Input::Int(1), x, y, _, Input::Bool(false), Input::Int(2)] if page.lifted_row_hole().is_none() && !page.holds_body() => {
+            Some(Control::DoubleTap { point: point(x, y)?, clicks: 2 })
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
     Some(match list(v)? {
         &[Input::Int(0), x, y, clicks] | &[Input::Int(0), x, y, clicks, Input::Bool(_)] => Control::ClickPress {
             point: point(x, y)?,
             clicks: integer(clicks)?,
         },
-        &[Input::Int(1), x, y, local, Input::Bool(cancelled)] => Control::Release {
+        &[Input::Int(1), x, y, local, Input::Bool(cancelled)] | &[Input::Int(1), x, y, local, Input::Bool(cancelled), Input::Int(_)] => Control::Release {
             point: point(x, y)?,
             window_local: optional_point(local)?,
             cancelled,
@@ -638,6 +647,9 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     events.push(TimedInput { time: surface.now, event: Control::ForgetScrub });
                 }
                 if let Some(event) = press_handler(event) {
+                    events.push(TimedInput { time: surface.now, event });
+                }
+                if let Some(event) = second_click(&guard.as_ref()?.page, list(row)?) {
                     events.push(TimedInput { time: surface.now, event });
                 }
                 if matches!(event, Control::ClickPress { .. } | Control::Key(_)) && modifiers & SHIFT != 0 {
@@ -2582,6 +2594,14 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                     "drag" => &[List(&[Int(6), x, y, Double(3.)])],
                     "up" => &[List(&[Int(1), x, y, Null, Bool(false)])],
                     "wait" => &[List(&[Int(12), x, y])],
+                    "again" => {
+                        let [to_x, to_y] = [(); 2].map(|_| Double(numbers.next().unwrap()));
+                        let clicks = Int(numbers.next().unwrap() as i64);
+                        send(&hover);
+                        send(&[List(&[Int(0), x, y, clicks])]);
+                        send(&[List(&[Int(6), to_x, to_y, Double(3.)])]);
+                        &[List(&[Int(1), to_x, to_y, Null, Bool(false), clicks])]
+                    }
                     "wheel" => {
                         let dy = Double(numbers.next().unwrap());
                         let wheel = [Int(3), x, y, Int(0), dy, Int(0), Int(0), Bool(true), Int(0), Bool(false)];
@@ -2611,6 +2631,21 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(steps, expected_steps);
     }
 
+    #[test]
+    fn hosted_double_clicks_match_the_swift_recordings() {
+        let presses = include_str!("../../../runtime/tests/fixtures/presses.txt");
+        let press_recording = include_str!("../../../runtime/tests/fixtures/presses-swift.txt");
+        let fields = include_str!("../../../runtime/tests/fixtures/press-fields.txt");
+        let field_recording = include_str!("../../../runtime/tests/fixtures/press-fields-swift.txt");
+        for (document, recording, steps) in [(presses, press_recording, 41), (fields, field_recording, 56)] {
+            let doubles: String = recording
+                .split("# ")
+                .filter(|case| case.contains("\nagain "))
+                .map(|case| format!("# {case}"))
+                .collect();
+            replay_presses(document, &doubles, steps);
+        }
+    }
 
     #[test]
     fn qa_second_click_release_order_matches_swift_recording() {
@@ -3190,6 +3225,45 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         for key in ["return", "space"] {
             check(&[Int(4), Text(key), Bool(false)], Some(("tap", 131)));
             check(&[Int(4), Text(key), Bool(true)], Some(("tap", 3)));
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_second_click_is_direct_input_unless_its_press_was_cancelled() {
+        use Input::{Bool, Int, Null};
+        let id = open(r#"Rect().frame(width: 200, height: 100).onTap { emit("tap") }.onDoubleTap { emit("double") }"#);
+        for (cancelled, clicks, expected) in [(false, 2, &["double", "tap"][..]), (false, 3, &["tap"]), (true, 2, &[])] {
+            asked(id, &[Int(0), Int(10), Int(10), Int(clicks)]);
+            asked(id, &[Int(1), Int(10), Int(10), Null, Bool(cancelled), Int(clicks)]);
+            crate::with_page_snapshot(id, |snap| {
+                let mut w = frame::Writer(Vec::new());
+                frame::effects(&mut w, snap.session, true).unwrap();
+                let mut bytes = w.0.as_slice();
+                assert_eq!(count(&mut bytes), expected.len(), "{cancelled} {clicks}");
+                for name in expected {
+                    assert_eq!(bytes.split_off_first(), Some(&131), "{name}");
+                    assert_eq!(text(&mut bytes), *name);
+                    assert_eq!(count(&mut bytes), 0);
+                }
+            }).unwrap();
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_held_body_takes_the_second_click() {
+        use Input::{Bool, Double, Int, Null, Text};
+        let id = open(r#"state log = ""
+        Physics(gravity: [0, 0]) { Rect().frame(width: 40, height: 40).body(drag: true) }
+            .frame(width: 200, height: 100).onDoubleTap { log = log + "double" }"#);
+        for (held, expected) in [(true, ""), (false, "double")] {
+            let body = |phase| crate::page::queries::query(id, &[Text("physicsPointer"), Int(phase), Double(10.), Double(10.)]);
+            asked(id, &[Int(0), Int(10), Int(10), Int(2)]);
+            assert!(!held || body(4).is_some());
+            asked(id, &[Int(1), Int(10), Int(10), Null, Bool(false), Int(2)]);
+            assert_eq!(body(6).is_some(), held);
+            crate::with_page_snapshot(id, |s| assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), expected)).unwrap();
         }
         assert!(crate::free(id));
     }

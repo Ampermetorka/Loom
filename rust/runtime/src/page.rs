@@ -679,6 +679,10 @@ impl<'doc> Page<'doc> {
         Some(event)
     }
 
+    pub fn holds_body(&self) -> bool {
+        self.display.drawing().is_some_and(|scene| scene.holds_body())
+    }
+
     pub fn set_scene_only(&mut self, on: bool) {
         self.display.scene_only = on;
     }

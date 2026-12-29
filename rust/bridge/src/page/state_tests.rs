@@ -1534,6 +1534,36 @@ fn pending_reorder_is_visible_to_other_gestures_until_release() {
 }
 
 #[test]
+fn a_second_click_is_a_double_tap_before_the_release_unless_a_tab_or_row_is_held() {
+    let rows = r#"state log = ""
+        VStack(spacing: 0) { for n in [1, 2] key n {
+            Rect().frame(width: 80, height: 30).onTap { log = log + "tap" }.onDoubleTap { log = log + "double " }
+        }.onMove {} }"#;
+    let pie = r##"state log = ""
+        PieChart([["id": "a", "count": 1, "color": "#FF0000"]]).frame(width: 80, height: 80)
+            .onChange { log = log + newValue }.onDoubleTap { log = log + "double " }"##;
+    let tabs = r#"meta tabGroup = "tabs"
+        state log = ""
+        on tabSelect(index, dragged) { log = log + "tab" }
+        ZStack(alignment: .topLeading) {
+            ZStack { for i in [0, 1] key i { Rect().frame(width: 40, height: 40).margin(leading: i * 40).id("tabs.item." + str(i)) } }
+                .id("tabs").frame(width: 80, height: 40)
+        }.onDoubleTap { log = log + "double " }"#;
+    for (source, from, to, expected) in [
+        (rows, [40., 15.], [40., 15.], "double tap"),
+        (rows, [40., 15.], [40., 45.], ""),
+        (pie, [40., 65.], [40., 65.], "double a"),
+        (tabs, [60., 20.], [60., 20.], "tab"),
+    ] {
+        let page = PointerPage::open(source);
+        page.send(0, from, &[int(2)]);
+        page.send(6, to, &[int(3)]);
+        page.send(1, to, &[vec![0], vec![1], int(2)]);
+        assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), text(expected), "{source}");
+    }
+}
+
+#[test]
 fn page_pointer_ripple_and_reorder() {
     anchored(r##"Rect().ripple("#2481cc")"##).exercise();
     PointerPage::open(r#"VStack { for n in [1, 2] key n { Rect().frame(width: 80, height: 30) }.onMove {} }"#).exercise_at([50., 25.]);

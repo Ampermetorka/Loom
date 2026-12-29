@@ -72,6 +72,10 @@ impl super::super::Scene {
         }
         None
     }
+
+    pub fn holds_body(&self) -> bool {
+        self.simulations.lock().is_ok_and(|sims| sims.worlds.values().any(|sim| sim.grab.is_some()))
+    }
 }
 
 impl Simulation {

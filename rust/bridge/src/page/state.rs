@@ -324,8 +324,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let held_thumb = live.page.holds_scroll_thumb();
                     let revision = live.page.snapshot().ok()?.revision;
                     live.page.set_keeps_hovered(true);
-                    let mut inputs = [TimedInput { time: surface.now, event }; 3];
+                    let mut inputs = [TimedInput { time: surface.now, event }; 4];
                     let first = super::interaction::press_handler(event);
+                    let second = super::interaction::second_click(&live.page, parts);
                     let drag = match event {
                         Control::ClickPress { point, .. } if route == PointerRoute::Drag => Some(Control::DragBegin { point }),
                         Control::MovePress { point, .. } => Some(Control::DragMove { point, threshold: number(threshold)?, modifiers }),
@@ -333,8 +334,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => None,
                     };
                     let sample_time = surface.now - number(age)?;
-                    let mut start = 2;
-                    for event in [drag, first].into_iter().flatten() {
+                    let mut start = 3;
+                    for event in [drag, second, first].into_iter().flatten() {
                         start -= 1;
                         inputs[start] = TimedInput { time: sample_time, event };
                     }
