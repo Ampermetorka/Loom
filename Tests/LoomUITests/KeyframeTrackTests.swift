@@ -26,7 +26,9 @@ final class KeyframeTrackTests: XCTestCase {
             view.updateNow()
             view.rustPage?.flushPendingSync()
             CATransaction.flush()
-            let shown = try XCTUnwrap(parent.layer?.presentation())
+            let root = try XCTUnwrap(parent.layer)
+            if root.presentation() == nil { _ = try? coreAnimationImage(of: root) }
+            let shown = try XCTUnwrap(root.presentation())
             for scale in [1, 2] {
                 let size = 32 * scale
                 let context = try XCTUnwrap(CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
