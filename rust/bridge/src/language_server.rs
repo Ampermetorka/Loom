@@ -338,6 +338,24 @@ mod hosted {
         Ok(env)
     }
 
+    fn check_files(request: &Value, folder: &Path) -> Result<Vec<std::path::PathBuf>, String> {
+        if let Some(root) = request.string("repository") {
+            let mut files = Vec::new();
+            for screen in loom_tools::files::screens(Path::new(root), true).into_values() {
+                files.extend(super::discovery::input_files(&screen)?);
+            }
+            if files.is_empty() {
+                return Err(format!("no Loom screens in {root}"));
+            }
+            files.sort_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
+            return Ok(files);
+        }
+        if !folder.exists() {
+            return Err(format!("no Loom sources in {}", folder.display()));
+        }
+        super::discovery::input_files(folder)
+    }
+
     pub(super) fn call(request: &Value, input: &[u8]) -> Result<String, String> {
         let directory = || field(request, "directory").map(Path::new);
         match field(request, "operation")? {
@@ -356,24 +374,7 @@ mod hosted {
                 )?;
                 Ok(encode(&report))
             }
-            "checkFiles" => {
-                let folder = directory()?;
-                if let Some(root) = request.string("repository") {
-                    let mut files = Vec::new();
-                    for screen in loom_tools::files::screens(Path::new(root), true).into_values() {
-                        files.extend(super::discovery::input_files(&screen)?);
-                    }
-                    if files.is_empty() {
-                        return Err(format!("no Loom screens in {root}"));
-                    }
-                    files.sort_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
-                    return Ok(super::paths(files));
-                }
-                if !folder.exists() {
-                    return Err(format!("no Loom sources in {}", folder.display()));
-                }
-                super::discovery::input_files(folder).map(super::paths)
-            }
+            "checkFiles" => check_files(request, directory()?).map(super::paths),
             "benchTargets" => {
                 let folder = directory()?;
                 let root = request.string("root").map(Path::new);
@@ -475,11 +476,16 @@ mod hosted {
                 )
             }
             "check" => {
+                let directory = directory()?;
+                let paths = check_files(request, directory)?;
+                let root = if let Some(root) = request.string("repository") {
+                    Path::new(root)
+                } else if paths.first().is_some_and(|path| path == directory) {
+                    directory.parent().unwrap_or(directory)
+                } else {
+                    directory
+                };
                 let env = environment(request)?;
-                let paths = words(request, "paths")?
-                    .into_iter()
-                    .map(std::path::PathBuf::from)
-                    .collect::<Vec<_>>();
                 let fix = matches!(request.field("fix"), Value::Bool(true));
                 let dry = matches!(request.field("dryRun"), Value::Bool(true));
                 let theme = if request.contains("colors") || request.contains("fonts") {
@@ -491,8 +497,8 @@ mod hosted {
                     None
                 };
                 let report =
-                    env.run_files_with_theme(&paths, directory()?, fix, dry, theme.as_ref())?;
-                Ok(report.host_report(fix, dry))
+                    env.run_files_with_theme(&paths, root, fix, dry, theme.as_ref())?;
+                Ok(report.host_packet(fix, dry))
             }
             "compile" => {
                 let args = words(request, "arguments")?;

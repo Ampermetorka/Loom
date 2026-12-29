@@ -59,6 +59,21 @@ impl Issue {
         format!("{place} {}", self.message)
     }
 
+    fn edits(&self) -> String {
+        let Some(fix) = &self.fix else {
+            return "null".into();
+        };
+        let edits = fix.0.iter().map(|edit| {
+            format!(
+                r#"{{"offset":{},"old":{},"new":{}}}"#,
+                edit.offset,
+                quote(&edit.old),
+                quote(&edit.new)
+            )
+        }).collect::<Vec<_>>().join(",");
+        format!("[{edits}]")
+    }
+
     fn json(&self) -> String {
         let mut fields = Vec::new();
         if let Some(column) = self.column {
@@ -130,41 +145,33 @@ impl Report {
         self.formatted(false)
     }
 
-    pub fn host_report(&self, fix: bool, dry: bool) -> String {
-        let edits = |issues: &[Issue]| {
-            let fixes = issues
-                .iter()
-                .map(|issue| match &issue.fix {
-                    None => "null".into(),
-                    Some(fix) => {
-                        let edits = fix
-                            .0
-                            .iter()
-                            .map(|edit| {
-                                format!(
-                                    r#"{{"offset":{},"old":{},"new":{}}}"#,
-                                    edit.offset,
-                                    quote(&edit.old),
-                                    quote(&edit.new)
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                            .join(",");
-                        format!("[{edits}]")
-                    }
-                })
-                .collect::<Vec<String>>()
-                .join(",");
-            format!("[{fixes}]")
+    fn counts(&self) -> (usize, usize, usize) {
+        let errors = self.issues.iter().filter(|i| i.severity == "error").count();
+        let skipped = self.issues.iter().filter(|i| i.severity == "skipped").count();
+        (errors, skipped, self.issues.len() - errors - skipped)
+    }
+
+    fn metadata_fields(&self, fix: bool, dry: bool) -> String {
+        let (errors, skipped, warnings) = self.counts();
+        let fixes = |issues: &[Issue]| {
+            let edits = issues.iter().map(Issue::edits).collect::<Vec<_>>().join(",");
+            format!("[{edits}]")
         };
         format!(
-            r#"{{"message":{},"report":{},"details":{},"fixes":{},"repairs":{}}}"#,
+            r#""message":{},"details":{},"fixes":{},"repairs":{},"errors":{errors},"skipped":{skipped},"warnings":{warnings}"#,
             quote(&self.text(fix, dry)),
-            self.json(),
             self.formatted(true),
-            edits(&self.issues),
-            edits(&self.repaired)
+            fixes(&self.issues),
+            fixes(&self.repaired)
         )
+    }
+
+    pub fn host_report(&self, fix: bool, dry: bool) -> String {
+        format!(r#"{{{},"report":{}}}"#, self.metadata_fields(fix, dry), self.json())
+    }
+
+    pub fn host_packet(&self, fix: bool, dry: bool) -> String {
+        format!("{{{}}}\0{}", self.metadata_fields(fix, dry), self.json())
     }
 
     fn formatted(&self, detailed: bool) -> String {
@@ -314,12 +321,7 @@ impl Report {
                 lines.push(self.diff())
             }
         }
-        let errors = self.issues.iter().filter(|i| i.severity == "error").count();
-        let skipped = self
-            .issues
-            .iter()
-            .filter(|i| i.severity == "skipped")
-            .count();
+        let (errors, skipped, warnings) = self.counts();
         let count = if self.sidecars == 0 {
             String::new()
         } else {
@@ -338,7 +340,7 @@ impl Report {
             "Checked {}/{} files{count}, {errors} errors, {} warnings{skipped_text}",
             self.checked,
             self.files,
-            self.issues.len() - errors - skipped
+            warnings
         ));
         let n = self.issues.iter().filter(|i| i.fix.is_some()).count();
         if n > 0 {
@@ -779,5 +781,31 @@ mod tests {
         assert_eq!(local.file, PathBuf::from("screen.loom"));
         assert!(local.fix.is_some());
         assert!(local.json().contains("\"repairable\":true"));
+    }
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::*;
+    use loom_compiler::{json, language::Fields};
+
+    #[test]
+    fn host_packet_keeps_cli_bytes_and_reports_counts_and_fixes() {
+        let mut report = Report::default();
+        let file = Path::new("a.loom");
+        report.issues.push(Issue::new(file, "error", "a\0b"));
+        report.issues.push(Issue::new(file, "skipped", "skipped"));
+        report.issues.push(Issue::new(file, "warning", "first\nsecond"));
+        let wire = report.host_packet(false, false);
+        let (metadata, body) = wire.split_once('\0').unwrap();
+        assert_eq!(body, report.json());
+        let metadata = json::parse(metadata).unwrap();
+        let full = json::parse(&report.host_report(false, false)).unwrap();
+        assert_eq!(full.field("report"), &json::parse(body).unwrap());
+        for key in ["errors", "skipped", "warnings"] {
+            assert_eq!(metadata.integer(key), Some(1));
+        }
+        assert_eq!(metadata.field("fixes").as_list().unwrap().len(), 3);
+        assert_eq!(full.field("details"), metadata.field("details"));
     }
 }
