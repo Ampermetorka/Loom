@@ -17,7 +17,6 @@ typedef struct {
 typedef struct { double dt; bool due; } LoomClockStep;
 LoomClockSubscriber loom_clock_subscriber(size_t id, double fps, bool fast, bool started, double time);
 float loom_clock_limit(const double *_Nonnull intervals, size_t count);
-float loom_clock_request(bool fast, float limit, float screen);
 LoomClockSubscriber loom_clock_reset(LoomClockSubscriber state, bool started, double time);
 LoomClockSubscriber loom_clock_pause(LoomClockSubscriber state, double seconds);
 double loom_clock_next(LoomClockSubscriber state, double now);
@@ -49,10 +48,6 @@ double loom_clock_requested_fps(double rate, bool untrusted);
 int64_t loom_clock_bench_rate(int64_t requested);
 float loom_clock_top_rate(float cap, float screen);
 int64_t loom_clock_fixed_divisor(double top, double rate);
-int64_t loom_clock_divisor(float screen, float paced, bool fixed, int64_t divisor, bool capped, int64_t pacer);
-float loom_clock_paced_rate(int64_t divisor, float top, float requested);
-bool loom_clock_should_pace(bool automatic, float screen, float paced, float requested, float top);
-double loom_clock_timer_rate(bool fast, float screen, float limit, bool paced, float rate);
 
 typedef struct { double duration, delay, stiffness, damping; } LoomSpringResponse;
 LoomSpringResponse loom_clock_spring(double response, double bounce, double delay);

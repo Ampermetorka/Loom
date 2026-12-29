@@ -1512,6 +1512,18 @@ mod tests {
     use crate::{binary::Constants, session::Input, values::Arena};
 
     #[test]
+    fn scatter_grid_keeps_the_block_until_the_limit_then_grows_it() {
+        let grid = scatter_dimensions(1400., 900., 2., 480_000);
+        assert_eq!(grid, scatter_dimensions(1400., 900., 2., 1_000_000));
+        assert_eq!(grid, Some((700, 450, 2.)));
+        let (columns, rows, block) = scatter_dimensions(2560., 1440., 2., 480_000).unwrap();
+        assert_eq!(block, 3.);
+        assert!(columns * rows <= 480_000);
+        assert_eq!(scatter_dimensions(0., 10., 2., 10), None);
+        assert_eq!(scatter_dimensions(10., 10., f64::NAN, 100).unwrap().2, 2.);
+    }
+
+    #[test]
     fn scatter_grid_expands_block_size_to_stay_within_limit() {
         assert_eq!(scatter_grid(100., 50., 2., 0., true), Some([50., 25., 2., 0.]));
         let capped = scatter_grid(100., 100., 1., 100., true).unwrap();

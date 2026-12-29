@@ -1,7 +1,6 @@
 import CLoomBridge
 import Foundation
 import LoomBridge
-import LoomCoreAnimation
 
 private extension LoomWallpaperRGB {
     init(_ c: [Float]) {
@@ -22,46 +21,12 @@ public enum LoomWallpaperGradient {
     }
 
     public static func pixels(width: Int, height: Int, rowBytes: Int, colors: [[Float]], positions: [CGPoint], flipVertical: Bool = false) -> [UInt8] {
-        gradient(width, height, rowBytes, colors, positions, false, flipVertical)
-    }
-
-    private static func gradient(_ width: Int, _ height: Int, _ stride: Int, _ colors: [[Float]], _ positions: [CGPoint], _ pad: Bool, _ flip: Bool) -> [UInt8] {
-        let (rows, tooHigh) = height.addingReportingOverflow(pad ? 2 : 0)
-        let (count, tooLarge) = stride.multipliedReportingOverflow(by: rows)
-        guard width > 0, height > 0, stride > 0, !tooHigh, !tooLarge else { return [] }
+        let (count, tooLarge) = rowBytes.multipliedReportingOverflow(by: height)
+        guard width > 0, height > 0, rowBytes > 0, !tooLarge else { return [] }
         var bytes = [UInt8](repeating: 0, count: count)
         let stops = colors.map(LoomWallpaperRGB.init), points = positions.map { LoomVectorPoint(x: $0.x, y: $0.y) }
-        loom_wallpaper_pixels(width, height, stride, pad, flip, stops, points, min(stops.count, points.count), &bytes, count)
+        loom_wallpaper_pixels(width, height, rowBytes, false, flipVertical, stops, points, min(stops.count, points.count), &bytes, count)
         return bytes
-    }
-
-    static func curve(_ x: CGFloat) -> CGFloat {
-        CGFloat(LoomAnimationTiming.snappingBezier(0.23, 1, 0.32, 1, Double(x)))
-    }
-
-    public static func morphSteps(duration: Double) -> [CGFloat] {
-        var steps: [Double] = []
-        let count = loom_wallpaper_steps(duration, &steps, 0)
-        steps = Array(repeating: 0, count: count)
-        _ = loom_wallpaper_steps(duration, &steps, count)
-        return steps.map { CGFloat($0) }
-    }
-
-    public static let maxDuration = 60.0
-
-    public static func canAnimate(duration: Double, reducesMotion: Bool = false) -> Bool {
-        !reducesMotion && loom_wallpaper_animates(duration)
-    }
-
-    public static func paddedPixels(width: Int, height: Int, colors: [[Float]], positions: [CGPoint]) -> [UInt8] {
-        guard width > 0, width <= Int.max / 4 - 2 else { return [] }
-        return gradient(width, height, (width + 2) * 4, colors, positions, true, false)
-    }
-
-    public static func morphedPositions(from start: [CGPoint], to end: [CGPoint], step: CGFloat) -> [CGPoint] {
-        (0 ..< start.count).map { i in
-            CGPoint(x: start[i].x * (1 - step) + end[i].x * step, y: start[i].y * (1 - step) + end[i].y * step)
-        }
     }
 }
 

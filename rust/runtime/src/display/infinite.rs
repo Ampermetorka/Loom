@@ -25,7 +25,6 @@ pub struct Endless {
 
 impl Endless {
     pub const EVERY: f64 = FRAME;
-    pub const TIMING: [f64; 4] = TURN;
     pub const PAUSED: f64 = 0.708;
 
     pub fn circle(width: f64, line: Option<f64>, inset: f64) -> [f64; 2] {
@@ -300,6 +299,40 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_end_grows_before_the_start_shrinks() {
+        assert_eq!(TURN[3], 1.25);
+        assert_eq!(sweep_at(0.), [0., 0.]);
+        let growing = sweep_at(0.625);
+        assert_eq!(growing[0], 0.);
+        assert!(growing[1] > 0. && growing[1] < 1.);
+        assert_eq!(sweep_at(1.25), [0., 1.]);
+        let shrinking = sweep_at(1.875);
+        assert_eq!(shrinking[1], 1.);
+        assert!(shrinking[0] > 0. && shrinking[0] < 1.);
+        assert_eq!(sweep_at(2.5), [0., 0.]);
+    }
+
+    #[test]
+    fn one_turn_is_a_full_circle_without_a_pause() {
+        let [from, to, period, _] = TURN;
+        assert!((to - from - 2. * PI).abs() <= 1e-9);
+        assert_eq!(period, 1.5);
+        assert!((rotation(0.75) - from - PI).abs() <= 1e-9);
+        assert_eq!(rotation(period), from);
+    }
+
+    #[test]
+    fn a_sweep_eases_between_its_ends() {
+        let sweep = Sweep::new(0.2, 0.6, 10.);
+        assert_eq!(sweep.value(9.), 0.2);
+        assert_eq!(sweep.value(10.), 0.2);
+        assert!((sweep.value(10. + sweep.duration / 2.) - 0.4).abs() <= 1e-6);
+        assert!((sweep.value(10. + sweep.duration / 4.) - (0.2 + 0.4 * 0.12916)).abs() <= 1e-4);
+        assert!((sweep.value(10. + sweep.duration) - 0.6).abs() <= 1e-9);
+        assert!((sweep.value(99.) - 0.6).abs() <= 1e-9);
+    }
 
     #[test]
     fn cycle_grows_and_shrinks_and_restarts_on_return_from_progress() {

@@ -57,25 +57,6 @@ final class WallpaperGradientPixelsTests: XCTestCase {
         for row in 0 ..< 3 { XCTAssertEqual(Array(plain[(row * 16) ..< (row * 16 + 16)]), Array(flipped[((2 - row) * 16) ..< ((2 - row) * 16 + 16)])) }
     }
 
-    func testMorphStepsRiseToTheTargetAndShortMorphsHaveNone() {
-        XCTAssertEqual(LoomWallpaperGradient.morphSteps(duration: 0), [])
-        XCTAssertEqual(LoomWallpaperGradient.morphSteps(duration: 0.05), [])
-        let steps = LoomWallpaperGradient.morphSteps(duration: 0.5)
-        XCTAssertEqual(steps.count, 15)
-        XCTAssertEqual(steps.first, 0)
-        XCTAssertEqual(steps.last, 1)
-        XCTAssertEqual(steps, steps.sorted())
-        XCTAssertEqual(LoomWallpaperGradient.curve(0), 0)
-        XCTAssertEqual(LoomWallpaperGradient.curve(1), 1)
-    }
-
-    func testMorphedPositionsInterpolateEachPoint() {
-        let start = [CGPoint(x: 0, y: 1)], end = [CGPoint(x: 1, y: 0)]
-        XCTAssertEqual(LoomWallpaperGradient.morphedPositions(from: start, to: end, step: 0), start)
-        XCTAssertEqual(LoomWallpaperGradient.morphedPositions(from: start, to: end, step: 0.25), [CGPoint(x: 0.25, y: 0.75)])
-        XCTAssertEqual(LoomWallpaperGradient.morphedPositions(from: start, to: end, step: 1), end)
-    }
-
     func testTheLinearWallpaperStartsAtTheBottomAndCorrectsTheAngleForTheShape() {
         func check(_ size: CGSize, _ rotation: CGFloat, _ from: CGPoint, _ to: CGPoint, line: UInt = #line) {
             let (a, b) = LoomWallpaperLayout.points(size: size, rotation: rotation)
@@ -106,11 +87,6 @@ final class WallpaperGradientPixelsTests: XCTestCase {
     }
 
     func testCanAnimateAndTileFramesShareExactBoundaryRules() {
-        XCTAssertTrue(LoomWallpaperGradient.canAnimate(duration: 0.5))
-        XCTAssertFalse(LoomWallpaperGradient.canAnimate(duration: 0.5, reducesMotion: true))
-        XCTAssertFalse(LoomWallpaperGradient.canAnimate(duration: 0.001))
-        XCTAssertFalse(LoomWallpaperGradient.canAnimate(duration: .infinity))
-        XCTAssertFalse(LoomWallpaperGradient.canAnimate(duration: .nan))
         let frame = CGRect(x: 10, y: 20, width: 600, height: 300), image = CGSize(width: 100, height: 200)
         XCTAssertEqual(LoomWallpaperLayout.tileFrames(in: frame, image: image, tiled: true, fromBottom: false),
                        [10, 260, 510].map { CGRect(x: $0, y: 20, width: 250, height: 500) })

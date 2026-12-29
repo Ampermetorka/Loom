@@ -97,10 +97,6 @@ public struct LoomScatterGrid: Equatable {
         (columns, rows, block) = (grid.columns, grid.rows, grid.block)
     }
 
-    public init?(width: Double, height: Double, block: Double, limit: Int) {
-        self.init(loom_shader_grid(width, height, block, max(0, limit)))
-    }
-
     public init?(name: String, width: Double, height: Double, block: Double, requestedLimit: Float, trusted: Bool) {
         guard LoomShaderCode.scattered.contains(name) else { return nil }
         self.init(loom_shader_scatter(width, height, block, requestedLimit, trusted))

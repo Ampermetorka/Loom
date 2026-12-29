@@ -54,9 +54,6 @@ control_calls! {
             for (dst, [x, y]) in out.iter_mut().zip(Pixels::phase(phase)) { *dst = Point { x, y }; }
         }
     });
-    fn loom_wallpaper_animates(duration:f64) -> bool = false, Pixels::animates(duration);
-    fn loom_wallpaper_steps(duration:f64,values:*mut f64,count:usize) -> usize = 0,
-        lend_written(values, count, |out| out.map_or(0, |out| Pixels::ramp(duration, out)));
     fn loom_wallpaper_tiles(rect:Rect,w:f64,h:f64,tiled:bool,bottom:bool,tiles:*mut Rect,count:usize) -> usize = 0,
         lend_written(tiles, count, |out| {
             let Some(out) = out else { return 0 };

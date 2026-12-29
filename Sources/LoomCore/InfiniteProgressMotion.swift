@@ -13,24 +13,6 @@ public struct InfiniteProgressRing: Equatable {
     }
 }
 
-public struct InfiniteProgressTrack: Equatable {
-    public enum Property: String { case strokeStart, strokeEnd, rotation = "transform.rotation.z" }
-    public enum Rest { case none, before, after }
-
-    public let property: Property
-    public let from: CGFloat
-    public let to: CGFloat
-    public private(set) var begin = 0.0
-    public let duration: Double
-    public private(set) var rest = Rest.none
-
-    private static let timing = loom_infinite_timings()
-    public static let turn = Self(property: .rotation, from: timing.from, to: timing.to, duration: timing.period)
-    public static let grow = Self(property: .strokeEnd, from: 0, to: 1, duration: timing.growth, rest: .after)
-    public static let shrink = Self(property: .strokeStart, from: 0, to: 1, begin: grow.duration, duration: timing.growth, rest: .before)
-    public static let cycle = shrink.begin + shrink.duration
-}
-
 public struct InfiniteProgressArc: Equatable {
     public let start: CGFloat
     public let end: CGFloat
@@ -89,5 +71,4 @@ public struct InfiniteProgressMotion {
 
 extension LoomInfiniteSweep: @retroactive Equatable {
     public static func == (a: Self, b: Self) -> Bool { (a.from, a.to, a.begin, a.duration) == (b.from, b.to, b.begin, b.duration) }
-    public func value(at time: Double) -> CGFloat { loom_infinite_value(self, time) }
 }

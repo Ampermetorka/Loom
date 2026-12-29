@@ -59,3 +59,16 @@ fn the_policy_clamps_periods_and_rates_and_paces_by_the_divisor() {
     assert_eq!(desired_timer_rate(false, 120.0, 0.0, None), 60.0);
     assert_eq!(desired_timer_rate(false, 120.0, 30.0, Some(20.0)), 20.0);
 }
+
+#[test]
+fn the_requested_rate_follows_removal_during_delivery() {
+    let mut registry = loom_animation_clock::FrameClockRegistry::new();
+    let slow = registry.add(10., false, None);
+    let fast = registry.add(0., true, None);
+    assert_eq!(registry.requested_rate(120.), 120.);
+    assert_eq!(registry.begin_delivery(), [slow, fast]);
+    assert!(registry.notify(slow, 10.).is_some());
+    registry.remove(fast);
+    registry.end_delivery();
+    assert_eq!(registry.requested_rate(120.), 10.);
+}

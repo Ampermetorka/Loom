@@ -5,7 +5,7 @@ use crate::mac_display::fits::{self, BitmapInfo, Placement};
 use crate::mixer::{self, LoomMixerPlacement, LoomMixerPoint, LoomMusicDecks};
 use crate::terrain_particles as scene;
 use crate::vectors::LoomVectorPoint;
-use loom_vectors::{geometry::Rect as LoomVectorRect, keyframe_mask::Planar as LoomVectorPlanar};
+use loom_vectors::geometry::Rect as LoomVectorRect;
 use crate::{
     DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, REFUSED_ANSWER, ascii_3d,
     asset_values::{self, LoomAssetLimits},
@@ -1126,65 +1126,7 @@ extern "C" fn loom_vector_plan(
     )
 }
 
-numbers!(LoomVectorPoint LoomVectorPlanar LoomVectorRect);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_mask_frames(
-    rects: *const LoomVectorRect,
-    count: usize,
-    bounds: LoomVectorRect,
-    anchor: LoomVectorPoint,
-    matrices: *const LoomVectorPlanar,
-    matrix_count: usize,
-    origin: LoomVectorPoint,
-    output: *mut LoomVectorPoint,
-    length: usize,
-) -> u32 {
-    change(
-        (rects, count),
-        (matrices, matrix_count),
-        (no_input(), 0),
-        (output, length),
-        |rects, matrices, _, output| {
-            crate::vectors::mask_frames(rects, bounds, anchor, matrices, origin, output)
-        },
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_mask_polygon(
-    rect: LoomVectorRect,
-    bounds: LoomVectorRect,
-    anchor: LoomVectorPoint,
-    matrix: LoomVectorPlanar,
-    output: *mut LoomVectorPoint,
-    length: usize,
-) -> usize {
-    guard(0, || {
-        lend_written(output, length, |output| {
-            output.map_or(0, |output| {
-                crate::vectors::mask_polygon(rect, bounds, anchor, matrix, output)
-            })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_pad_vertices(
-    points: *const LoomVectorPoint,
-    count: usize,
-    origin: LoomVectorPoint,
-    output: *mut LoomVectorPoint,
-    length: usize,
-) -> u32 {
-    change(
-        (points, count),
-        (no_input(), 0),
-        (no_input(), 0),
-        (output, length),
-        |points, _, _, output| crate::vectors::pad_vertices(points, origin, output),
-    )
-}
+numbers!(LoomVectorPoint LoomVectorRect);
 
 use crate::vectors::{LoomVectorEncoded, LoomVectorHead, LoomVectorNode, Parts};
 use loom_vectors::vector::Limits as LoomVectorLimits;
@@ -6648,6 +6590,31 @@ mod tests {
     }
 
     #[test]
+    fn time_in_the_window_follows_the_glide_in_both_directions() {
+        let edges = loom_motion::Edges { furthest: 20_000., length: 400., bounces_at_start: false, bounces_at_end: false };
+        for velocity in [12_000., -12_000.] {
+            let plan = GlidePlan::new(50., 10_000., velocity, edges, 2., None);
+            let handle = crate::keep(|_| 0, || Some(plan));
+            let stay = |top, now| loom_course_time(handle.id, 0., 0., top, top + 100., 400., now);
+            let mut travel = 500.;
+            while travel < (plan.rest() - 10_000.).abs() - 500. {
+                let top = 10_000. + velocity.signum() * travel;
+                let (entry, exit) = if velocity > 0. { (top - 400., top + 100.) } else { (top + 100., top - 400.) };
+                let enters = plan.time_reaching(entry);
+                let leaves = plan.time_reaching(exit);
+                assert!((loom_glide_offset(handle.id, enters) - entry).abs() <= 2.);
+                assert!((loom_glide_offset(handle.id, leaves) - exit).abs() <= 2.);
+                assert!((stay(top, 50.) - (leaves - enters)).abs() <= 1e-9);
+                assert_eq!(stay(top, leaves + 0.01), 0.);
+                travel += 700.;
+            }
+            assert_eq!(stay(plan.rest(), 50.), f64::INFINITY);
+            assert_eq!(stay(plan.rest() + velocity.signum() * 2000., 50.), f64::INFINITY);
+            assert!(loom_bridge_free(handle.id));
+        }
+    }
+
+    #[test]
     fn a_glass_crest_requires_a_complete_bar_and_five_arcs() {
         let model = loom_glass::wave::WaveModel::new(3, Some(7));
         let values = model.parameters(400., &loom_glass::wave::WaveSpec::default());
@@ -9510,8 +9477,6 @@ control_calls! {
 
 
 control_calls! {
-    fn loom_shader_grid(w:f64,h:f64,b:f64,limit:usize) -> Grid = Grid::default(),
-        Grid::new(w,h,b,limit);
     fn loom_shader_scatter(w:f64,h:f64,b:f64,requested:f32,trusted:bool) -> Grid = Grid::default(),
         Grid::new(w,h,b,loom_runtime::display::scatter_limit(requested, trusted));
     fn loom_shader_valid_name(text:*const u8,count:usize) -> bool = false,
@@ -9783,7 +9748,6 @@ mod matrix;
 mod prelude;
 #[cfg(test)]
 mod sections;
-use loom_render::text::letters;
 use crate::clock::ParsedCurve;
 
 control_calls! {
@@ -9850,10 +9814,6 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_letter_frame(x:f64,y:f64,lead:f64,baseline:f64,left:f64,right:f64,ascent:f64,descent:f64)
-        -> paint::Bounds = paint::Bounds::default(), letters::frame(x,y,lead,baseline,left,right,ascent,descent);
-    fn loom_letter_turn(frame:paint::Bounds,dx:f64,dy:f64,cos:f64,sin:f64)
-        -> letters::Turn = letters::Turn::default(), letters::turn(frame,dx,dy,cos,sin);
     fn loom_inline_band(left:f64,right:f64,ascent:f64,descent:f64,x:f64,y:f64,emoji:bool,height:f64,fixed:bool,font_height:f64)
         -> paint::Bounds = paint::Bounds::default(), {
             use loom_render::inline::Band;
@@ -10342,7 +10302,6 @@ control_calls! {
     fn loom_glide_translate(id:u64,delta:f64,limit:f64) -> GlideResult = GlideResult::MISSING, scroll::translate(id,delta,limit);
     fn loom_glide_offset(id:u64,time:f64) -> f64 = 0., crate::with::<GlidePlan,_>(id,|p|p.offset(time)).unwrap_or_default();
     fn loom_glide_speed(id:u64,time:f64) -> f64 = 0., crate::with::<GlidePlan,_>(id,|p|p.speed(time)).unwrap_or_default();
-    fn loom_glide_arrival(id:u64,offset:f64) -> f64 = f64::INFINITY, crate::with::<GlidePlan,_>(id,|p|p.time_reaching(offset)).unwrap_or(f64::INFINITY);
     fn loom_glide_momentum_end(id:u64,time:f64) -> f64 = time, crate::with::<GlidePlan,_>(id,|p|p.momentum_end_sample_time(time)).unwrap_or(time);
     fn loom_glide_bouncing(id:u64,time:f64) -> bool = false, crate::with::<GlidePlan,_>(id,|p|p.is_bouncing(time)).unwrap_or_default();
     fn loom_glide_samples(id:u64,start:f64,limit:f64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::samples(id,start,limit);
@@ -12494,19 +12453,15 @@ control_calls! {
 }
 
 use crate::glass::wave;
-use loom_glass::wave::WaveRandom;
 
 control_calls! {
     fn loom_wave_settings(settings: wave::Settings) -> wave::Settings = Default::default(), settings.normalized();
     fn loom_wave_overflow(settings: wave::Settings) -> f64 = 0., settings.spec(false).overflow();
     fn loom_wave_edge_inset(settings: wave::Settings, width:f64) -> f64 = 0., settings.spec(false).edge_inset(width);
     fn loom_wave_disc_side(disc:f64) -> f64 = 0., loom_glass::wave::DiscModel::side(disc);
-    fn loom_wave_ease(progress:f64) -> f64 = 0., loom_glass::wave::WaveModel::ease(progress);
-    fn loom_wave_random(seed:i64, seeded:bool) -> WaveRandom = WaveRandom::new(Some(0)), WaveRandom::new(seeded.then_some(seed));
     fn loom_wave_bar(crests:usize, seed:i64, seeded:bool) -> LoomBridgeAnswer = FAILED_ANSWER, wave::bar(crests, seeded.then_some(seed));
     fn loom_wave_disc(seed:i64, seeded:bool) -> LoomBridgeAnswer = FAILED_ANSWER, wave::disc(seeded.then_some(seed));
     fn loom_wave_copy(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, wave::copy(id);
-    fn loom_wave_next(state:WaveRandom) -> wave::Draw = wave::Draw { state, value: 0. }, wave::next(state);
     fn loom_wave_state(id:u64) -> wave::State = Default::default(), wave::state(id);
     fn loom_wave_set_level(id:u64, level:f64) -> bool = false, wave::level(id, level);
     fn loom_wave_set_active(id:u64, active:bool) -> bool = false, wave::active(id, active);

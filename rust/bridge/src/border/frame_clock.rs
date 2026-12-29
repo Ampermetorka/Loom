@@ -99,14 +99,6 @@ control_calls! {
     fn loom_clock_bench_rate(requested:i64) -> i64 = 1, clock::clamped_bench_rate(requested);
     fn loom_clock_top_rate(cap:f32, screen:f32) -> f32 = 0., clock::top_rate(cap, screen);
     fn loom_clock_fixed_divisor(top:f64, rate:f64) -> i64 = 1, clock::RateMode::Fixed(rate).divisor(top).unwrap_or(1);
-    fn loom_clock_divisor(screen:f32, paced:f32, fixed:bool, divisor:i64, capped:bool, pacer:i64) -> i64 = 1,
-        clock::divisor(screen, paced, fixed.then_some(divisor), capped, pacer);
-    fn loom_clock_paced_rate(divisor:i64, top:f32, requested:f32) -> f32 = f32::NAN,
-        clock::paced_rate(divisor, top, requested).unwrap_or(f32::NAN);
-    fn loom_clock_should_pace(automatic:bool, screen:f32, paced:f32, requested:f32, top:f32) -> bool = false,
-        clock::should_pace(automatic, screen, paced, requested, top);
-    fn loom_clock_timer_rate(fast:bool, screen:f32, limit:f32, paced:bool, rate:f32) -> f64 = 0.,
-        clock::desired_timer_rate(fast, screen, limit, paced.then_some(rate));
 }
 
 #[repr(C)]
@@ -410,8 +402,6 @@ control_calls! {
         clock::Subscriber::new(id, fps, fast, started.then_some(time));
     fn loom_clock_limit(intervals:*const f64,count:usize) -> f32 = 0.,
         super::lend(intervals, count, |values| clock::FrameClockRegistry::rate_limit(values.unwrap_or_default().iter().copied()));
-    fn loom_clock_request(fast:bool,limit:f32,screen:f32) -> f32 = screen,
-        clock::FrameClockRegistry::request(fast, limit, screen);
     fn loom_clock_reset(mut_state:clock::Subscriber,started:bool,time:f64) -> clock::Subscriber = mut_state, {
         let mut state = mut_state;
         state.set_last(started.then_some(time));

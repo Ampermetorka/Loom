@@ -50,23 +50,6 @@ public enum LoomFrameClockPolicy {
     public static func topRate(cap: Float, screenRate: Float) -> Float {
         loom_clock_top_rate(cap, screenRate)
     }
-
-    public static func divisor(screenRate: Float, pacedScreenRate: Float, fixedDivisor: Int?, systemCapped: Bool, pacerDivisor: Int) -> Int {
-        Int(loom_clock_divisor(screenRate, pacedScreenRate, fixedDivisor != nil, Int64(fixedDivisor ?? 0), systemCapped, Int64(pacerDivisor)))
-    }
-
-    public static func pacedRate(divisor: Int, topRate: Float, requestedRate: Float) -> Float? {
-        let rate = loom_clock_paced_rate(Int64(divisor), topRate, requestedRate)
-        return rate.isNaN ? nil : rate
-    }
-
-    public static func shouldPace(isAutoMode: Bool, screenRate: Float, pacedScreenRate: Float, requestedRate: Float, topRate: Float) -> Bool {
-        loom_clock_should_pace(isAutoMode, screenRate, pacedScreenRate, requestedRate, topRate)
-    }
-
-    public static func desiredTimerRate(wantsFast: Bool, screenRate: Float, maxRate: Float, pacedRate: Float?) -> Double {
-        loom_clock_timer_rate(wantsFast, screenRate, maxRate, pacedRate != nil, pacedRate ?? 0)
-    }
 }
 
 public final class LoomFrameClockRegistry {
@@ -90,10 +73,6 @@ public final class LoomFrameClockRegistry {
 
     public var maxRate: Float { loom_clock_limit(subscribers.map { $0.state.interval }, count) }
     public var wantsFast: Bool { subscribers.contains { $0.state.fast } }
-
-    public func requestedRate(screenRate: Float) -> Float {
-        loom_clock_request(wantsFast, maxRate, screenRate)
-    }
 
     public func nextTick(after now: Double) -> Double? {
         subscribers.lazy.map { loom_clock_next($0.state, now) }.min()

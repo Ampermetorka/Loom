@@ -191,14 +191,6 @@ impl Pixels {
 
     pub fn endpoints(size: [f64; 2], rotation: f64) -> ([f64; 2], [f64; 2]) { ends(size, rotation) }
 
-    pub fn ramp(duration: f64, values: &mut [f64]) -> usize {
-        let count = steps(duration);
-        for (i, value) in values.iter_mut().take(count).enumerate() {
-            *value = step(i, count);
-        }
-        count
-    }
-
     pub fn canvas(sides: [f64; 2]) -> Option<[f64; 2]> {
         sides.iter().all(|side| side.is_finite() && *side > 0.0).then(|| sides.map(|side| side.min(WIDEST)))
     }

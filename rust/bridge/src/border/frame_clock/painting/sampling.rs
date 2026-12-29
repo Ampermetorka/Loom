@@ -139,20 +139,7 @@ struct RingSize {
     width: f64,
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct Timings {
-    from: f64,
-    to: f64,
-    period: f64,
-    growth: f64,
-}
-
 control_calls! {
-    fn loom_infinite_timings() -> Timings = Timings::default(), {
-        let [from, to, period, growth] = Endless::TIMING;
-        Timings { from, to, period, growth }
-    };
     fn loom_infinite_size(width:f64,line:f64,inset:f64) -> RingSize = RingSize::default(), {
         let [radius, width] = Endless::circle(width, (!line.is_nan()).then_some(line), inset);
         RingSize { radius, width }
@@ -184,5 +171,4 @@ control_calls! {
             else { -1. };
         RingArc { start, end, turn, wait }
     };
-    fn loom_infinite_value(s:Ramp,time:f64) -> f64 = 0., Endless::fraction(s.values(), time);
 }

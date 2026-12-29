@@ -46,14 +46,6 @@ final class ScrollGlidePlanTests: XCTestCase {
         }
     }
 
-    func testTheTimeOfAPlaceIsTheTimeWhenTheGlideIsThere() {
-        let plan = plan(velocity: 3000), half = (plan.anchor + plan.rest) / 2, time = plan.time(reaching: half)
-        XCTAssertTrue(time > 10 && time < plan.finish)
-        XCTAssertEqual(plan.offset(at: time), half, accuracy: 1)
-        XCTAssertEqual(plan.time(reaching: 400), 10)
-        XCTAssertEqual(plan.time(reaching: plan.rest + 1), .infinity)
-    }
-
     func testAMovedGlideKeepsItsCourse() {
         let first = plan(velocity: 3000), moved = first.translated(by: 300, maxY: 100_300)
         XCTAssertEqual(moved.finish, first.finish)
