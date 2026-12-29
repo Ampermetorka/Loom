@@ -1322,7 +1322,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("movingOffset"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
-            let layout = page.snapshot().ok()?.layout;
+            let snapshot = page.snapshot().ok()?;
+            if loom_runtime::controls::field_capture::protected_ancestor(snapshot.session, at as usize) { return None; }
+            let layout = snapshot.layout;
             w.floats(&layout.moving_offset_delta(layout.element(at as usize)?))?;
         }
         [Input::Text("shownOpacity"), way, time] => {

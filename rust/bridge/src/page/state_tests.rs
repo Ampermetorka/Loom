@@ -2739,3 +2739,43 @@ HStack {
     assert_eq!(read(1), text("halftimeout"));
     assert_eq!(read(2), text("halftimeout"));
 }
+
+#[test]
+fn pausing_a_frame_source_from_input_finishes_the_current_frame_without_delaying_a_restart() {
+    extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
+    let document = motion_tests::test_document(r#"
+        import time
+        state running = true
+        state restart = 0
+        state ms = 0 from time.frame(0, restart, running)
+        on toggle() { running = !running }
+        on reset() { restart += 1; running = false }
+        Rect()
+    "#);
+    let bindings = list(&[list(&[text("time.frame"), int(2), int(0), int(0), int(4)])]);
+    let config = [b"LPI1".to_vec(), list(&[
+        list(&[100, 80, 0, 1, 1, 0, 0, 0].map(int)), bindings, list(&[list(&[int(2), int(0)])]),
+        vec![7, 0, 0, 0, 0], vec![0], vec![2],
+    ])].concat();
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, noop)).id;
+    let subscription = |reply: Vec<u8>| {
+        let changed = u32::from_le_bytes(reply[12..16].try_into().unwrap()) as usize;
+        let effects = &reply[16 + 4 * changed..];
+        if effects == [0; 4] { return None; }
+        assert_eq!(&effects[..9], &[1, 0, 0, 0, 4, 2, 0, 0, 0]);
+        Some(u64::from_le_bytes(effects[9..17].try_into().unwrap()) as usize)
+    };
+    let generation = subscription(ask(page, &[text("resume")]).unwrap()).unwrap();
+    let send = |now, event| subscription(ask(page, &[text("send"), int(now), event]).unwrap());
+    let action = |i| list(&[int(9), int(i), list(&[]), text(""), vec![2]]);
+    let tick = |ms| list(&[int(4), int(2), int(generation), int(ms)]);
+    assert_eq!(send(1, tick(100)), None);
+    assert_eq!(send(2, action(0)), None);
+    let paused = send(3, tick(200)).unwrap();
+    assert!(paused > generation);
+    assert_eq!(ask(page, &[text("read"), int(2)]).unwrap(), int(200));
+    let resumed = send(4, action(0)).unwrap();
+    assert!(resumed > paused);
+    assert!(send(5, action(1)).unwrap() > resumed);
+    assert!(crate::free(page));
+}

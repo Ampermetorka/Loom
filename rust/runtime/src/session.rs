@@ -800,7 +800,7 @@ impl<'a> Turn<'a, '_> {
                 self.trust,
             )?;
             self.state.reads.clear();
-            let args = self.arguments(call.arguments, &[])?;
+            let mut args = self.arguments(call.arguments, &[])?;
             let mut reads = self.state.reads.clone();
             reads.sort_unstable_by_key(|s| s.0);
             reads.dedup();
@@ -810,7 +810,8 @@ impl<'a> Turn<'a, '_> {
                 changed = s.args.len() != args.len();
                 if !changed {
                     let mark = self.state.arena.mark();
-                    for (&old, &new) in s.args.iter().zip(&args) {
+                    for (index, &old) in s.args.iter().enumerate() {
+                        let new = args[index];
                         let old = match v {
                             Some(values) => values.transfer(old, &mut self.state.arena, 0)?,
                             None => old,
@@ -818,6 +819,16 @@ impl<'a> Turn<'a, '_> {
                         if std::mem::discriminant(&old) != std::mem::discriminant(&new)
                             || !self.values().equivalent(old, new)?
                         {
+                            if user_action && index == 2 && old == Value::Bool(true) && new == Value::Bool(false)
+                                && s.args.get(3) == args.get(3)
+                                && self.doc.constants.string(self.doc.functions[call.function as usize]) == Some("time.frame")
+                            {
+                                args[index] = old;
+                                if let Err(at) = reads.binary_search_by_key(&source.slot.0, |slot| slot.0) {
+                                    reads.insert(at, source.slot);
+                                }
+                                continue;
+                            }
                             changed = true;
                             break;
                         }
@@ -825,23 +836,6 @@ impl<'a> Turn<'a, '_> {
                     self.state.arena.rewind(mark);
                 }
                 generation = s.generation;
-            }
-            if changed && user_action && args.get(2) == Some(&Value::Bool(false))
-                && let Some((old, values)) = prior
-                && old.args.get(2) == Some(&Value::Bool(true))
-                && self.doc.constants.string(self.doc.functions[call.function as usize]) == Some("time.frame")
-            {
-                let mut pending = old.clone();
-                if let Some(values) = values {
-                    for arg in &mut pending.args {
-                        *arg = values.transfer(*arg, &mut self.state.arena, 0)?;
-                    }
-                }
-                if let Err(at) = pending.reads.binary_search_by_key(&source.slot.0, |slot| slot.0) {
-                    pending.reads.insert(at, source.slot);
-                }
-                self.state.subscriptions.push(pending);
-                continue;
             }
             if changed {
                 let highest = |list: &[Subscription]| {
