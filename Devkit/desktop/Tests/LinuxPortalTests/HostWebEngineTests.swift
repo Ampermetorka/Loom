@@ -383,6 +383,24 @@ final class HostWebEngineTests: XCTestCase {
         XCTAssertEqual(client.crashCount, 0)
     }
 
+    func testNavigationClearsFieldAndComposition() throws {
+        XCTAssertTrue(engine.start("helper"))
+        let page = makePage(client: Client())
+        defer { page.close() }
+        let url = try XCTUnwrap(URL(string: "https://example.com"))
+        page.receive("history", ["back": [1]])
+        let item = try XCTUnwrap(page.history.back.first)
+        let actions: [() -> Void] = [{ page.load(url, prefersCache: false) }, page.reload, { page.go(to: item) }]
+        for navigate in actions {
+            page.receive("field", ["field": ["x": 1, "y": 2, "height": 16, "size": 12]])
+            page.compose("before navigation")
+            XCTAssertNotNil(page.field)
+            navigate()
+            XCTAssertNil(page.field)
+            XCTAssertEqual(page.composed, "")
+        }
+    }
+
     func testFailedLoadReportsCrashAndRemovesThePage() {
         recordOpen(sending: true)
         XCTAssertTrue(engine.start("helper"))
