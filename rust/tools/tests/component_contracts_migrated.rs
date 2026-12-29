@@ -133,8 +133,10 @@ fn compose(layers: Vec<Value>, protected: bool) -> Value {
 fn failure<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     rec(field(v, "failures")).get(key)?.as_str()
 }
-fn implementation(v: &Value) -> Option<&str> {
-    rec(field(v, "implementations")).get("Pill")?.as_str()
+fn assert_implementations(v: &Value, expected: Option<&str>) {
+    let entries = rec(field(v, "implementations"));
+    assert_eq!(entries.len(), usize::from(expected.is_some()));
+    assert_eq!(entries.get("Pill").and_then(Value::as_str), expected);
 }
 fn check(prelude: &str, contract: Value) -> Value {
     call(
@@ -283,7 +285,7 @@ fn protected_probe_rolls_back_both_candidates() {
     );
     assert!(field(&result, "refusal").is_null());
     assert!(field(&result, "protectedPrelude").is_null());
-    assert!(implementation(&result).is_none());
+    assert_implementations(&result, None);
     assert!(failure(&result, "component.Pill").is_some());
     assert_eq!(text(&result, "prelude"), base);
     assert_eq!(integer(&result, "probes"), 2);
@@ -421,7 +423,7 @@ fn builtin_expands_next_implementation_in_chain() {
     ];
     let result = compose(layers.clone(), false);
     good(&result);
-    assert_eq!(implementation(&result), Some("child"));
+    assert_implementations(&result, Some("child"));
     assert_eq!(integer(&result, "probes"), 2);
     assert_eq!(integer(&result, "preludeParses"), 1);
     let unchecked = compose_with(PILL, PILL, contract(false), layers, false, &standard_host);
@@ -510,7 +512,7 @@ fn protected_contracts_accept_only_official_layers() {
         ],
         true,
     );
-    assert_eq!(implementation(&official), Some("desk"));
+    assert_implementations(&official, Some("desk"));
     assert!(failure(&official, "component.Pill").is_some());
     assert!(text(&official, "protectedPrelude").contains("weight: \"bold\""));
 }
@@ -581,7 +583,7 @@ component Pill(
     let child = layer("child", "BuiltIn().opacity(0.5)", false, 1);
     let result = compose(vec![base, child.clone()], false);
     good(&result);
-    assert_eq!(implementation(&result), Some("child"));
+    assert_implementations(&result, Some("child"));
     let compiled = compile_with(text(&result, "prelude"), r#"Pill(title: "Go")"#);
     let root = &compiled.document.nodes[compiled.document.root as usize];
     assert_eq!(root.kind, NodeKind::Button);
