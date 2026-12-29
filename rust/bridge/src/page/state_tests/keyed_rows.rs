@@ -203,3 +203,5 @@ fn two_patches_follow_the_row_across_an_optional_move() {
         }
     }
 }
+
+mod projection_shift;
