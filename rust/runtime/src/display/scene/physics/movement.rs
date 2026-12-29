@@ -95,6 +95,7 @@ impl Simulation {
             acceleration,
             previous,
         ) {
+            self.facing_left.entry(b).or_default();
             self.drives.insert(b, drive);
         }
     }
@@ -106,7 +107,10 @@ impl Simulation {
         let scale = self.config.scale;
         let step = self.clock.dt() as f32;
         self.drives.retain(|&body, drive| {
-            if drive.advance(&mut self.world, body, scale, step, after).is_some() {
+            if let Some(facing) = drive.advance(&mut self.world, body, scale, step, after) {
+                if facing != 0. && let Some(left) = self.facing_left.get_mut(&body) {
+                    *left = facing < 0.;
+                }
                 return true;
             }
             if self.heard.has("arrive") && self.arrivals.len() < 16 {

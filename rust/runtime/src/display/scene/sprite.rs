@@ -276,10 +276,11 @@ impl Sprite {
         {
             if self.automatic
                 && let Some((_, mode, _)) = motion
+                && (!mode.is_empty() || self.sheet.clip_index("walk") == Some(track.animator.clip() as usize))
                 && loom_scene_2d::follow_body_clip(
                     &mut track.animator,
                     &self.sheet,
-                    self.sheet.clip_index(mode),
+                    self.sheet.clip_index(if mode.is_empty() { "idle" } else { mode }),
                 )
             {
                 track

@@ -1215,3 +1215,166 @@ Physics(continuous: true, bounds: false) {
     assert!(scene.physics_stats().unwrap().5);
     assert_eq!(scene.physics_run(true).unwrap().runs, 2);
 }
+
+#[test]
+fn a_steered_pixel_sprite_walks_faces_the_target_and_returns_to_idle() {
+    let bytes = compile(r##"
+import p2d
+pixels cowArt(palette: ["w": "#ffffff", "k": "#222222", "g": "#00ff00"], size: [8,4], data: """
+gkkw gwww
+wwww wkkw
+kwwk kwwk
+.ww. .ww.
+""")
+spritesheet cow(image: "cowArt", frame: 4, clips: [
+    "idle": ["frames": [0], "events": ["0": "idle"]],
+    "walk": ["frames": [0, 1], "fps": 8, "events": ["0": "walk"]]
+])
+state mode = 0
+on spriteEvent(name, id, clip) {
+    if id == "cow" && clip == "walk" { mode = 1 }
+    if id == "cow" && clip == "idle" { mode = 2 }
+}
+on go() { p2d.steer("cow", 20, 40, 60) }
+Physics(continuous: true, gravity: [0, 0]) {
+    Sprite("cow").frame(width: 16, height: 16).offset(x: 40, y: 40).body(.dynamic, fixedRotation: true).id("cow")
+}.frame(width: 400, height: 400)
+"##);
+    let mut s = surface(400., 400.);
+    s.app_active = true;
+    s.renders_frames = true;
+    let mut page = Page::open_bytes(&bytes, Trust::User, &[], &[], s, &mut Host).unwrap();
+    let mut limits = budget();
+    limits.games = true;
+    page.set_physics_budget(Some(limits), input(0));
+    let first = page.step(&[], &[], s, &mut Host).unwrap();
+    let sprites = &first.display.drawing().unwrap().pixels;
+    assert_eq!(sprites.len(), 1);
+    assert_eq!(&sprites[0].bgra[..4], [0, 255, 0, 255]);
+    page.step(&[Event::Handler("go", &[])], &[], s, &mut Host).unwrap();
+    for i in 1..=69 {
+        s.now = i as f64 / 30.;
+        let reply = page.step(&[], &[], s, &mut Host).unwrap();
+        if i == 9 || i == 69 {
+            let clip = reply.session.values().integer(reply.session.state()[0]);
+            assert_eq!(clip, Some(if i == 9 { 1 } else { 2 }), "frame {i}");
+            let sprites = &reply.display.drawing().unwrap().pixels;
+            assert_eq!(sprites.len(), 1);
+            let end = sprites[0].width as usize * 4;
+            assert_eq!(&sprites[0].bgra[end - 4..end], [0, 255, 0, 255], "frame {i}");
+        }
+    }
+}
+
+fn confetti_fills(scene: &loom_runtime::display::Scene) -> Vec<[f64; 4]> {
+    use loom_runtime::display::Step;
+    scene.commands.iter().filter_map(|cmd| match cmd.step {
+        Step::Fill { shell, color } if shell.frame.width == 2. && shell.frame.height == 2. => Some(color),
+        _ => None,
+    }).collect()
+}
+
+#[test]
+fn a_new_burst_replaces_the_previous_fill_colors_then_fades() {
+    let bytes = compile(r##"
+import p2d
+on red() { p2d.burst(50, 50, 2, 0, ["#ff0000"]) }
+on clear() { p2d.reset() }
+on blue() { p2d.burst(50, 50, 1, 0, ["#0000ff"]) }
+Physics(gravity: [0,0], seed: 1, bounds: false) { Rect().frame(width: 1, height: 1) }.frame(width: 100, height: 100)
+"##);
+    let mut s = surface(100., 100.);
+    s.renders_frames = true;
+    s.app_active = true;
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let mut frame = |i: u32, events: &[Event<'_>]| {
+        s.now = f64::from(i) / 60.;
+        let reply = page.step(events, &[], s, &mut Host).unwrap();
+        confetti_fills(reply.display.drawing().unwrap())
+    };
+    assert_eq!(frame(1, &[Event::Handler("red", &[])]), vec![[1., 0., 0., 1.]; 2]);
+    assert!(frame(2, &[Event::Handler("clear", &[])]).is_empty());
+    assert_eq!(frame(3, &[Event::Handler("blue", &[])]), [[0., 0., 1., 1.]]);
+    for i in 4..129 { frame(i, &[]); }
+    let faded = frame(129, &[]);
+    assert_eq!(faded.len(), 1);
+    assert_eq!(&faded[0][..3], [0., 0., 1.]);
+    assert!(faded[0][3] > 0. && faded[0][3] < 1.);
+}
+
+#[test]
+fn an_untrusted_burst_flies_up_releases_its_draw_commands_and_stops() {
+    use loom_runtime::display::{Effect, Step};
+    struct Labels;
+    impl AccessHost for Labels {}
+    impl TextHost for Labels {
+        fn text(&mut self, _: TextItem<'_>, _: f64) -> TextAnswer {
+            TextAnswer { size: Size { width: 50., height: 16. }, reusable: true }
+        }
+        fn image(&mut self, _: &str) -> Size { panic!() }
+    }
+    let bytes = compile(r#"
+import p2d
+state n = 0
+on settle() { n += 1 }
+on blast() { p2d.burst(200, 300, 5000) }
+on rain() { p2d.confetti() }
+on invalid(x) { p2d.burst(x, 1) }
+Physics { VStack { Text("Settings"); Button("Go") { p2d.burst(200, 300, 120) } } }.frame(width: 400, height: 600)
+"#);
+    let mut s = surface(400., 600.);
+    s.app_active = true;
+    s.renders_frames = true;
+    let mut page = Page::open_bytes(&bytes, Trust::Untrusted, &[], &[], s, &mut Labels).unwrap();
+    let reply = page.step(&[Event::Handler("blast", &[])], &[], s, &mut Labels).unwrap();
+    let scene = reply.display.drawing().unwrap();
+    assert_eq!(scene.physics_usage().unwrap().particles, 300);
+    assert_eq!(confetti_fills(scene).len(), 300);
+    assert!(scene.physics_stats().unwrap().5);
+    for frame in 1..=330 {
+        s.now = f64::from(frame) / 60.;
+        let reply = page.step(&[], &[], s, &mut Labels).unwrap();
+        let scene = reply.display.drawing().unwrap();
+        if frame == 30 {
+            assert_eq!(confetti_fills(scene).len(), 300);
+            assert!(scene.commands.iter().any(|cmd| matches!(cmd.step, Step::Group {
+                effect: Effect::Transform(t), ..
+            } if t.ty > 0. && t.ty < 300.)));
+        }
+        if frame == 330 {
+            assert_eq!(scene.physics_usage().unwrap().particles, 0);
+            assert!(confetti_fills(scene).is_empty());
+            assert!(!scene.physics_stats().unwrap().5);
+        }
+    }
+    for event in [Event::Handler("rain", &[]), Event::Handler("invalid", &[Input::Double(f64::NAN)])] {
+        s.now += 1. / 60.;
+        let reply = page.step(&[event], &[], s, &mut Labels).unwrap();
+        assert_eq!(reply.display.drawing().unwrap().physics_usage().unwrap().particles, 150);
+    }
+}
+
+#[test]
+fn a_slow_particle_drawable_never_charges_the_untrusted_world() {
+    let bytes = compile(r#"
+import p2d
+on blast() { p2d.burst(150, 150, 40) }
+Physics { Rect().frame(width: 1, height: 1) }.frame(width: 300, height: 300)
+"#);
+    let mut s = surface(300., 300.);
+    s.app_active = true;
+    s.renders_frames = true;
+    let mut page = Page::open_bytes(&bytes, Trust::Untrusted, &[], &[], s, &mut Host).unwrap();
+    page.step(&[Event::Handler("blast", &[])], &[], s, &mut Host).unwrap();
+    for frame in 1..=35 {
+        s.now = f64::from(frame) / 60.;
+        let reply = page.step(&[], &[], s, &mut Host).unwrap();
+        let scene = reply.display.drawing().unwrap();
+        let usage = scene.physics_usage().unwrap();
+        assert!(usage.running);
+        assert!(!usage.paused);
+        assert_eq!(usage.particles, 40);
+        assert!(!confetti_fills(scene).is_empty());
+        std::thread::sleep(std::time::Duration::from_millis(6));
+    }
+}

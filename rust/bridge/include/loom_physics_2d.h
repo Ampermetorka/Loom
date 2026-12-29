@@ -32,6 +32,9 @@ typedef struct {
     size_t bodies, moving, joints, particles;
     int64_t hz, maxSteps;
     int32_t substeps;
+    double fps;
+    size_t worlds, awake, steps, sprites, steering, gliding, left, games, refused;
+    bool running, paused, continuous;
 } LoomPhysicsUsage;
 
 bool loom_page_physics_budget(uint64_t page, bool enabled, LoomPhysicsBudget limits, LoomPhysicsBudgetInput input);

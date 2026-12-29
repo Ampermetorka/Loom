@@ -392,10 +392,10 @@ pub(crate) fn advance(worlds: &Mutex<Simulations>, session: &mut Session<'_>, ti
             sim.time = time;
             continue;
         }
-        let start = charges.as_ref().map(|_| std::time::Instant::now());
         let past = time - sim.time;
         let game = sim.config.continuous;
         let Some((due, elapsed)) = sim.wind(time) else { continue };
+        let start = std::time::Instant::now();
         let ticks = heard.has("fixedTick").then_some(sim.tick_every);
         let interval = sim.tick_every as f64 / sim.clock.hz() as f64;
         let first = sim.clock.steps() - due;
@@ -428,8 +428,10 @@ pub(crate) fn advance(worlds: &Mutex<Simulations>, session: &mut Session<'_>, ti
             }
             sims = lock()?;
         }
-        if let (Some(charges), Some(start)) = (&mut charges, start) {
+        if let Some(charges) = &mut charges {
             charges[usize::from(game)].record(past, due, start);
+        } else if let Some(sim) = sims.worlds.get_mut(&id) {
+            sim.observe_work(trust, start.elapsed());
         }
     }
     if let Some(charges) = charges { sims.account(charges); }

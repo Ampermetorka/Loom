@@ -371,6 +371,7 @@ impl super::Scene {
 
 struct Simulation {
     blocked: bool,
+    slow_frames: u8,
     room: Option<budget::Room>,
     config: Config,
     camera: Option<[f64; 3]>,
@@ -405,6 +406,7 @@ struct Simulation {
     was_awake: bool,
     last_tick: f64,
     drives: std::collections::BTreeMap<i32, movement::Drive>,
+    facing_left: std::collections::BTreeMap<i32, bool>,
     arrivals: Vec<Arc<str>>,
     grab: Option<grab::Grab>,
     confetti: confetti::Confetti,
@@ -647,6 +649,25 @@ impl Simulations {
 }
 
 impl Simulation {
+    fn observe_work(&mut self, trust: Trust, elapsed: std::time::Duration) {
+        let millis = match trust {
+            Trust::Untrusted => 4,
+            Trust::User => 8,
+            Trust::App => 12,
+        };
+        if elapsed <= std::time::Duration::from_millis(millis) {
+            self.slow_frames = 0;
+            return;
+        }
+        self.slow_frames = self.slow_frames.saturating_add(1);
+        if self.slow_frames >= 30 {
+            self.blocked = true;
+            self.end_letters();
+            self.confetti.clear();
+            self.release_grab();
+        }
+    }
+
     fn active(&self) -> bool {
         !self.blocked && !self.config.paused && (self.world.awake_body_count() > 0 || self.softs_move()
             || self.tracking.as_ref().is_some_and(|t| t.state.moving() || t.reaim || t.pending > 0.)
@@ -744,6 +765,7 @@ impl Simulation {
         }
         Self {
             blocked: false,
+            slow_frames: 0,
             room: None,
             camera: None,
             tracking: None,
@@ -774,6 +796,7 @@ impl Simulation {
             soft_time: 0.,
             soft_alpha: 1.,
             drives: Default::default(),
+            facing_left: Default::default(),
             arrivals: Vec::new(),
             grab: None,
             scroll: None,
@@ -804,6 +827,7 @@ impl Simulation {
             if m.body.kind == BodyType::Static && let Some(room) = &mut self.room { room.statics -= 1; }
             self.fragile.remove(&m.id);
             self.drives.remove(&m.id);
+            self.facing_left.remove(&m.id);
             self.controllers.remove(m.id);
             self.untie(|owner, target| owner == m.id || target == Some(m.id));
             self.world.destroy_body(m.id);
@@ -823,7 +847,10 @@ impl Simulation {
             self.refused_at_limit = true;
             return None;
         }
-        if !self.admits_body(body.kind) { return None; }
+        if !self.admits_body(body.kind) {
+            if let Some(room) = &mut self.room { room.refused += 1; }
+            return None;
+        }
         let s = self.config.scale;
         let geometry = body.geometry(size, s, circle, corner);
         let id = self.world.create_body(&body.definition(position, angle, s));
@@ -946,6 +973,52 @@ mod tests {
         worlds
             .place(WORLD, ITEM, item(None), V2::ZERO, 0.)
             .unwrap()
+    }
+
+    #[test]
+    fn watchdog_stays_paused_after_thirty_consecutive_slow_frames() {
+        use std::time::Duration;
+        let mut worlds = Simulations::default();
+        sample(&mut worlds, config(), 0.);
+        assert!(worlds.finish());
+        let sim = worlds.worlds.get_mut(&WORLD).unwrap();
+        for _ in 0..29 {
+            sim.observe_work(Trust::Untrusted, Duration::from_millis(10));
+            assert!(sim.active());
+        }
+        sim.observe_work(Trust::Untrusted, Duration::from_millis(1));
+        assert!(sim.active());
+        for _ in 0..29 {
+            sim.observe_work(Trust::Untrusted, Duration::from_millis(10));
+            assert!(sim.active());
+        }
+        sim.observe_work(Trust::Untrusted, Duration::from_millis(10));
+        assert!(!sim.active());
+        assert!(sim.blocked);
+        sim.world.wake(sim.members[&ITEM].id);
+        assert!(!sim.active());
+        assert!(sim.wind(0.2).is_none());
+    }
+
+    #[test]
+    fn time_waiting_for_a_drawable_is_outside_the_watchdog_interval() {
+        use std::time::{Duration, Instant};
+        let mut worlds = Simulations::default();
+        sample(&mut worlds, config(), 0.);
+        assert!(worlds.finish());
+        let sim = worlds.worlds.get_mut(&WORLD).unwrap();
+        let mut now = Instant::now();
+        for _ in 0..35 {
+            let start = now;
+            now += Duration::from_millis(1);
+            let submitted = now;
+            sim.observe_work(Trust::Untrusted, submitted - start);
+            now += Duration::from_millis(6);
+            assert!(now - submitted > Duration::from_millis(5));
+            assert!(submitted - start < Duration::from_millis(4));
+        }
+        assert!(!sim.blocked);
+        assert!(sim.active());
     }
 
     #[test]

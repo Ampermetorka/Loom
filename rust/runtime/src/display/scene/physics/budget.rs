@@ -239,6 +239,42 @@ mod tests {
     }
 
     #[test]
+    fn eight_consecutive_slow_frames_end_only_the_current_run() {
+        for scale in [1., 16.] {
+            let mut limits = plugin();
+            limits.milliseconds *= scale;
+            let mut run = Run::default();
+            assert!(run.admit(present(0), false));
+            for frame in 1..=8 {
+                let reason = run.account(&limits, false, 0, 1. / 30., 4, limits.milliseconds + 1.);
+                assert_eq!(reason, if frame < 8 { Pause::None } else { Pause::Limit });
+            }
+            assert!(!run.admit(present(0), false));
+            assert!(run.admit(present(1), false));
+            assert_eq!(run.stats.pause, Pause::None);
+        }
+    }
+
+    #[test]
+    fn three_expensive_seconds_freeze_a_game_until_input() {
+        for scale in [1., 16.] {
+            let mut limits = plugin();
+            limits.cpu *= scale;
+            let mut run = Run::default();
+            assert!(run.admit(present(0), true));
+            for _ in 0..105 {
+                if run.account(&limits, true, 0, 1. / 30., 2, 15. * scale) == Pause::Cpu {
+                    break;
+                }
+            }
+            assert_eq!(run.stats.pause, Pause::Cpu);
+            assert!(run.stats.cpu > limits.cpu);
+            assert!(!run.admit(present(0), true));
+            assert!(run.admit(present(1), true));
+        }
+    }
+
+    #[test]
     fn game_focus_resumes_without_granting_idle_or_cpu_credit() {
         let mut run = Run::default();
         let limits = plugin();
@@ -290,6 +326,7 @@ pub(super) struct Room {
     pub statics: usize,
     pub interval: f64,
     pub sprite: bool,
+    pub refused: usize,
 }
 
 #[derive(Default)]
@@ -377,6 +414,7 @@ impl Simulations {
             total: b.bodies,
             interval: 1. / if config.continuous { b.game_fps } else { b.fps }.max(1.),
             sprite: false,
+            refused: 0,
             statics: self.worlds.get(&id).map_or(0, |sim| sim.count_types().1),
         };
         for (&other, sim) in &self.worlds {
@@ -460,10 +498,10 @@ impl Simulations {
             surface.input = input;
             for sim in self.worlds.values_mut() {
                 let game = sim.config.continuous;
-                if game && !input.focused || sim.active() {
-                    surface.admit(game);
-                }
                 sim.blocked = surface.blocked(game);
+                if game && !input.focused || sim.active() {
+                    sim.blocked = !surface.admit(game);
+                }
             }
         } else {
             return false;
@@ -539,21 +577,53 @@ pub struct Usage {
     pub hz: i64,
     pub max_steps: i64,
     pub substeps: i32,
+    pub fps: f64,
+    pub worlds: usize,
+    pub awake: usize,
+    pub steps: usize,
+    pub sprites: usize,
+    pub steering: usize,
+    pub gliding: usize,
+    pub left: usize,
+    pub games: usize,
+    pub refused: usize,
+    pub running: bool,
+    pub paused: bool,
+    pub continuous: bool,
 }
 
 impl crate::display::Scene {
     pub fn physics_usage(&self) -> Option<Usage> {
         let sims = self.simulations.lock().ok()?;
-        let mut used = Usage::default();
+        let mut used = Usage {
+            worlds: sims.worlds.len(),
+            sprites: self.sprites.len(),
+            ..Usage::default()
+        };
         for sim in sims.worlds.values() {
             let (moving, fixed) = sim.count_types();
             used.bodies += moving + fixed;
+            used.awake += sim.world.awake_body_count();
+            used.running |= sim.active();
+            used.left += sim.facing_left.values().filter(|&&left| left).count();
+            used.games += usize::from(sim.config.continuous);
+            for drive in sim.drives.values() {
+                match drive {
+                    super::movement::Drive::Glide { .. } => used.gliding += 1,
+                    super::movement::Drive::Steer { .. } => used.steering += 1,
+                }
+            }
+            used.refused += sim.room.as_ref().map_or(0, |room| room.refused);
             used.moving += moving;
             used.joints += sim.world.joint_count();
             used.particles += sim.confetti.count();
         }
         if let Some(sim) = sims.primary.and_then(|id| sims.worlds.get(&id)) {
+            used.fps = sim.room.as_ref().map_or(0., |room| 1. / room.interval);
             used.hz = sim.clock.hz();
+            used.steps = sim.clock.steps() as usize;
+            used.paused = sim.config.paused || sim.blocked && sim.room.is_none();
+            used.continuous = sim.config.continuous;
             used.max_steps = sim.clock.max_steps();
             used.substeps = sim.config.substeps;
         }

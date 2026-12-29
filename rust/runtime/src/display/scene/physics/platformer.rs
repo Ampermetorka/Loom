@@ -148,8 +148,13 @@ impl Simulations {
     ) -> Option<(f64, &'static str, bool)> {
         self.worlds.values().find_map(|sim| {
             let body = sim.members.get(&id)?.id;
-            let state = &sim.controllers.get(body)?.state;
-            Some((sim.clock.time(), state.mode.name(), state.facing < 0.))
+            if let Some(controller) = sim.controllers.get(body) {
+                let state = &controller.state;
+                return Some((sim.clock.time(), state.mode.name(), state.facing < 0.));
+            }
+            let walking = matches!(sim.drives.get(&body), Some(super::movement::Drive::Steer { .. }));
+            let left = sim.facing_left.get(&body).copied();
+            (walking || left.is_some()).then_some((sim.clock.time(), if walking { "walk" } else { "" }, left.unwrap_or(false)))
         })
     }
 
