@@ -459,8 +459,23 @@ impl Screen<'_> {
             if let Some(journal) = &screen.journal {
                 journal.start();
             }
+            let turned = slot(doc, "env.rtl")
+                .ok()
+                .filter(|_| screen.viewport.page.layout.right_to_left);
+            if let Some(slot) = turned {
+                screen.runtime.suspend_sources();
+                screen
+                    .runtime
+                    .step(&[Event::Set(slot, Input::Bool(true))])
+                    .map_err(|e| error(doc, e))?;
+                screen.collect()?;
+                // The Swift session listens to the page only after the turn.
+                screen.events.clear()
+            }
             if simulate_mocks {
-                mocks.start();
+                mocks.start()
+            }
+            if simulate_mocks || turned.is_some() {
                 screen.runtime.start_sources().map_err(|e| error(doc, e))?
             }
             screen.collect()?;
