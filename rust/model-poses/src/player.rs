@@ -217,6 +217,11 @@ impl Player {
         self.playing
     }
 
+    pub fn is_finished(&self, model: &impl ClipTimes) -> bool {
+        let end = self.clip.and_then(|clip| model.duration(clip)).filter(|_| !self.looped);
+        end.is_some_and(|end| if self.speed < 0. { self.time <= 0. } else { self.time >= end })
+    }
+
     pub fn is_blending(&self) -> bool {
         self.crossfade.is_some()
     }

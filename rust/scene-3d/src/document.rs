@@ -742,8 +742,10 @@ impl DocumentScene {
                         clip: clip.to_owned(),
                         looped: spec.boolean("loop", true),
                         blend: spec.float("blend", 0.),
-                        speed: r.float("speed", spec.float("speed", 1.)),
-                        start: r.get("time").or_else(|| spec.get("time")).map(|v| r.number(Some(v), 0.)),
+                        speed: spec.get("speed").map(|v| r.number(Some(v), 1.)),
+                        start: spec.get("time").map(|v| r.number(Some(v), 0.)),
+                        rate: r.get("speed").map(|v| r.number(Some(v), 1.)),
+                        time: r.get("time").map(|v| r.number(Some(v), 0.)),
                         stopped: r.boolean("stop", false),
                     }))
                 });

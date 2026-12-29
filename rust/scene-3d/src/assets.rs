@@ -21,13 +21,15 @@ impl ModelBuilder for Rest {
     }
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Play {
     pub clip: String,
     pub looped: bool,
     pub blend: f32,
-    pub speed: f32,
+    pub speed: Option<f32>,
     pub start: Option<f32>,
+    pub rate: Option<f32>,
+    pub time: Option<f32>,
     pub stopped: bool,
 }
 

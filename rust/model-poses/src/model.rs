@@ -292,6 +292,7 @@ struct Playback {
     player: Player,
     scratch: Scratch,
     skin: Option<Arc<[Mat4]>>,
+    spec: Option<Play>,
 }
 
 impl AnimationSource for Model<'static> {
@@ -301,24 +302,38 @@ impl AnimationSource for Model<'static> {
             model: self,
             scratch: Scratch::default(),
             skin: None,
+            spec: None,
         })
     }
 }
 
 impl ModelPlayer for Playback {
     fn configure(&mut self, spec: &Play) {
-        let model = &*self.model;
-        if let Some(clip) = model.clip(&spec.clip) {
-            if self.player.clip() != Some(clip) || self.player.is_looped() != spec.looped || !self.player.is_playing() {
-                self.player.play(model, clip, spec.looped, spec.blend, Some(spec.speed), spec.start);
-            } else {
-                self.player.set_speed(spec.speed);
-                if let Some(time) = spec.start { self.player.set_time(model, time); }
-            }
-        } else {
-            self.player.stop();
+        let (model, player) = (&*self.model, &mut self.player);
+        let last = self.spec.replace(spec.clone());
+        let last = last.as_ref();
+        if spec.rate != last.and_then(|last| last.rate) && let Some(rate) = spec.rate {
+            player.set_speed(rate);
         }
-        if spec.stopped { self.player.stop(); }
+        let settings = |play: &Play| (play.looped, play.blend, play.speed, play.start);
+        let is_same = last.is_some_and(|last| last.clip == spec.clip && settings(last) == settings(spec));
+        if !is_same || last.is_some_and(|last| last.stopped) != spec.stopped {
+            if spec.stopped {
+                player.stop();
+            } else if let Some(clip) = model.clip(&spec.clip) {
+                let is_current = player.clip() == Some(clip);
+                if is_current && player.is_playing() && player.is_looped() == spec.looped && spec.start.is_none() {
+                    if let Some(speed) = spec.speed { player.set_speed(speed); }
+                } else {
+                    let resumes = is_same && is_current && !player.is_finished(model);
+                    let start = if resumes { Some(player.time()) } else { spec.start };
+                    player.play(model, clip, spec.looped, spec.blend, spec.speed, start);
+                }
+            }
+        }
+        if spec.time != last.and_then(|last| last.time) && let Some(time) = spec.time {
+            player.set_time(model, time);
+        }
     }
 
     fn advance(&mut self, dt: f32) -> Option<Bounds> {
