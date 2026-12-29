@@ -3999,10 +3999,12 @@ extern "C" fn loom_particle_fade(
 }
 
 use crate::pose::{
-    self, LoomJointKey, LoomJointTrack, LoomPoseJoint, LoomPoseSample,
+    self, LoomJointKey, LoomJointTrack, LoomPoseBounds, LoomPoseBox, LoomPoseJoint, LoomPoseReach,
+    LoomPoseSample,
 };
+use loom_terrain_particles::rig_math::Mat4;
 
-numbers!(LoomJointTrack LoomJointKey LoomPoseJoint LoomPoseSample [u8; 4]);
+numbers!(LoomJointTrack LoomJointKey LoomPoseBounds LoomPoseBox LoomPoseJoint LoomPoseSample Mat4 [u8; 4]);
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_pose_clip(
@@ -4041,12 +4043,16 @@ extern "C" fn loom_pose_set(
     count: usize,
     clips: *const u64,
     length: usize,
+    boxes: *const LoomPoseBox,
+    box_count: usize,
 ) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(joints, count, |joints| {
-            lend(clips, length, |clips| match (joints, clips) {
-                (Some(joints), Some(clips)) => pose::set(joints, clips),
-                _ => REFUSED_ANSWER,
+            lend(clips, length, |clips| {
+                lend(boxes, box_count, |boxes| match (joints, clips, boxes) {
+                    (Some(joints), Some(clips), Some(boxes)) => pose::set(joints, clips, boxes),
+                    _ => REFUSED_ANSWER,
+                })
             })
         })
     })
@@ -4067,7 +4073,120 @@ extern "C" fn loom_pose_evaluate(
         (snapshot, saved),
         (no_input(), 0),
         (output, length),
-        |samples, snapshot, _, out| pose::evaluate(id, samples, snapshot, out),
+        |samples, snapshot, _, out| pose::evaluate(id, samples, snapshot, out, None),
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pose_frame(
+    id: u64,
+    samples: *const LoomPoseSample,
+    count: usize,
+    snapshot: *const LoomRigPose,
+    saved: usize,
+    output: *mut LoomRigPose,
+    globals: *mut Mat4,
+    skins: *mut Mat4,
+    length: usize,
+) -> u32 {
+    guard(FAILED, || {
+        if [globals, skins].iter().any(|&matrices| {
+            overlaps(samples, count, matrices, length)
+                || overlaps(snapshot, saved, matrices, length)
+                || overlaps(output, length, matrices, length)
+        }) || overlaps(globals, length, skins, length)
+        {
+            return REFUSED;
+        }
+        change(
+            (samples, count),
+            (snapshot, saved),
+            (no_input(), 0),
+            (output, length),
+            |samples, snapshot, _, out| {
+                lend_written(globals, length, |globals| {
+                    lend_written(skins, length, |skins| {
+                        let matrices = globals.zip(skins);
+                        matrices.is_some() && pose::evaluate(id, samples, snapshot, out, matrices)
+                    })
+                })
+            },
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pose_compose(
+    id: u64,
+    local: *const LoomRigPose,
+    globals: *mut Mat4,
+    length: usize,
+) -> u32 {
+    change(
+        (local, length),
+        (no_input(), 0),
+        (no_input(), 0),
+        (globals, length),
+        |local, _, _, globals| pose::compose(id, local, globals),
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pose_skin(
+    id: u64,
+    globals: *const Mat4,
+    skins: *mut Mat4,
+    length: usize,
+) -> u32 {
+    change(
+        (globals, length),
+        (no_input(), 0),
+        (no_input(), 0),
+        (skins, length),
+        |globals, _, _, skins| pose::skin(id, globals, skins),
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pose_bounds(
+    id: u64,
+    skins: *const Mat4,
+    count: usize,
+    hidden: *const u8,
+    submeshes: usize,
+    output: *mut LoomPoseBounds,
+) -> u32 {
+    fill_from_two(
+        (skins, count),
+        (hidden, submeshes),
+        (output, 1),
+        |skins, hidden, out| {
+            pose::bounds(id, skins, hidden)
+                .map(|bounds| out[0] = bounds)
+                .is_some()
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pose_animated_bounds(
+    id: u64,
+    durations: *const f32,
+    clips: usize,
+    radii: *const f32,
+    joints: usize,
+    reach: LoomPoseReach,
+    output: *mut LoomPoseBounds,
+) -> u32 {
+    fill_from_two(
+        (durations, clips),
+        (radii, joints),
+        (output, 1),
+        |durations, radii, out| {
+            pose::animated_bounds(id, durations, radii, reach)
+                .map(|bounds| out[0] = bounds)
+                .is_some()
+        },
     )
 }
 
