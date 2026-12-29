@@ -11,6 +11,9 @@ size_t loom_stroke_box(uint64_t id, LoomVectorRect rect, double inset, double tl
 bool loom_stroke_shifted(const double *_Nonnull dash, size_t count, double phase, double scale);
 LoomStrokeSize loom_stroke_trace(uint64_t id, LoomStrokePart part, const uint8_t *_Nonnull verbs, size_t n, const float *_Nonnull points, size_t m, const double *_Nonnull dash, size_t count, uint8_t *_Nonnull commands, size_t v, float *_Nonnull coordinates, size_t p);
 
+typedef struct { int32_t verb, count, point; double a, b, c, d, tx, ty; } LoomVectorPathPart;
+LoomVectorRect loom_vector_path_bounds(LoomVectorPathPart part, const uint8_t *_Nonnull verbs, size_t n, const float *_Nonnull points, size_t m, bool moves);
+
 uint32_t loom_vector_effect(const uint8_t *_Nonnull source, size_t count, const double *_Nonnull numbers, size_t number_count, uint8_t *_Nonnull output, size_t length);
 uint32_t loom_vector_scaling(const uint8_t *_Nonnull text, size_t length, uint8_t *_Nonnull scaling);
 
