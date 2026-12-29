@@ -95,6 +95,9 @@ final class HostFprintBus: FprintBus {
         case 3:
             statuses.notify((lock.withLock { Set(lastSteps.filter { $0.value == id }.keys) }, text, code == 1))
         default:
+            if kind == 5 {
+                HostFprintBus.clearConnection(self)
+            }
             lock.withLock {
                 texts.removeAll()
                 lastSteps.removeAll()

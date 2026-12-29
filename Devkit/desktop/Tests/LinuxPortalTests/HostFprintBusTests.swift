@@ -208,4 +208,77 @@ final class HostFprintBusTests: XCTestCase {
         bus.receive(4, id: 0, code: 0, text: "")
         XCTAssertTrue(HostFprintBus.current === bus)
     }
+
+    func testDisconnectClearsConnectionStateAndAllowsReconnect() throws {
+        guard HostFprintBus.current == nil else { throw XCTSkip("HostFprintBus already connected") }
+        var sent: [(id: UInt32, member: String)] = []
+        let bus = HostFprintBus { id, member, _ in
+            sent.append((id, member))
+            return true
+        }
+        guard let connected = HostFprintBus.connect(open: { true }) else {
+            return XCTFail("expected connection")
+        }
+        defer {
+            HostFprintBus.clearConnection(connected)
+            if let current = HostFprintBus.current {
+                HostFprintBus.clearConnection(current)
+            }
+        }
+        XCTAssertTrue(HostFprintBus.current === connected)
+
+        bus.receive(5, id: 0, code: 0, text: "")
+        XCTAssertTrue(HostFprintBus.current === connected)
+
+        var statuses: [String] = []
+        var losses = 0
+        var reconnectedInObserver: HostFprintBus?
+        let statusObservation = connected.onStatus(device: reader) { result, done in
+            statuses.append("\(result):\(done)")
+        }
+        let lossObservation = connected.onServiceLoss {
+            losses += 1
+            if HostFprintBus.current == nil {
+                reconnectedInObserver = HostFprintBus.connect(open: { true })
+            }
+        }
+        defer {
+            statusObservation.cancel()
+            lossObservation.cancel()
+        }
+
+        var found: String? = "initial"
+        var findID: UInt32 = 0
+        let findBus = HostFprintBus { id, member, _ in
+            sent.append((id, member))
+            return true
+        }
+        findBus.defaultDevice { found = $0 }
+        findID = sent[0].id
+        findBus.receive(1, id: findID, code: 0, text: reader)
+        findBus.startVerification(device: reader) { _ in }
+        let startID = sent[1].id
+        var findBusStatuses: [String] = []
+        let findBusStatusObservation = findBus.onStatus(device: reader) { result, done in
+            findBusStatuses.append("\(result):\(done)")
+        }
+        defer { findBusStatusObservation.cancel() }
+        findBus.receive(5, id: 0, code: 0, text: "")
+        findBus.receive(2, id: findID, code: 1, text: "")
+        findBus.receive(3, id: startID, code: 1, text: "verify-match")
+        XCTAssertNil(found)
+        XCTAssertEqual(findBusStatuses, [])
+
+        connected.receive(4, id: 0, code: 0, text: "")
+        XCTAssertTrue(HostFprintBus.current === connected)
+        XCTAssertEqual(losses, 1)
+        XCTAssertNil(reconnectedInObserver)
+
+        connected.receive(5, id: 0, code: 0, text: "")
+        XCTAssertEqual(losses, 2)
+        XCTAssertNotNil(reconnectedInObserver)
+        XCTAssertFalse(reconnectedInObserver === connected)
+        XCTAssertTrue(HostFprintBus.current === reconnectedInObserver)
+        XCTAssertEqual(statuses, [])
+    }
 }

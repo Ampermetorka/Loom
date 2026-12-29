@@ -52,6 +52,7 @@ enum Outcome {
     Answered(u32, bool),
     Status(u32, bool, String),
     Lost,
+    Disconnected,
     Abandoned(String),
 }
 
@@ -210,6 +211,16 @@ impl State {
         self.expired_claims.clear();
         iter::once(Outcome::Lost).chain(self.pending.drain().map(|(_, call)| Outcome::Answered(call.id, false))).collect()
     }
+
+    fn disconnect(&mut self) -> Vec<Outcome> {
+        self.last_steps.clear();
+        self.expired_claims.clear();
+        self.pending
+            .drain()
+            .map(|(_, call)| Outcome::Answered(call.id, false))
+            .chain(iter::once(Outcome::Disconnected))
+            .collect()
+    }
 }
 
 fn deliver(event: Event, outcomes: Vec<Outcome>) {
@@ -219,6 +230,7 @@ fn deliver(event: Event, outcomes: Vec<Outcome>) {
             Outcome::Answered(id, accepted) => emit(event, 2, id, accepted as u32, ""),
             Outcome::Status(id, done, result) => emit(event, 3, id, done as u32, &result),
             Outcome::Lost => emit(event, 4, 0, 0, ""),
+            Outcome::Disconnected => emit(event, 5, 0, 0, ""),
             Outcome::Abandoned(device) => {
                 fprint(|f| request("Release", &device, f.state.owner.as_deref()).map(|message| f.connection.send(&message)));
             }
@@ -253,7 +265,7 @@ fn connect(connection: Connection, event: Event) -> zbus::Result<()> {
             deliver(event, outcomes);
         }
         let ended = lock().take();
-        deliver(event, ended.map(|mut f| f.state.lost()).unwrap_or_default());
+        deliver(event, ended.map(|mut f| f.state.disconnect()).unwrap_or_default());
     })?;
     Ok(())
 }
@@ -584,5 +596,46 @@ mod tests {
         let list = state.begin(20, "ListEnrolledFingers", READER).unwrap();
         state.rollback(list.primary_header().serial_num(), None);
         assert_eq!(matched(&mut state), status_of(20, true, "verify-match"));
+    }
+
+    #[test]
+    fn disconnect_answers_pending_calls_before_emitting_disconnected() {
+        static EVENTS: Mutex<Vec<(u32, u32, u32)>> = Mutex::new(Vec::new());
+        extern "C" fn record(kind: u32, id: u32, code: u32, _text: char_p::Raw) {
+            EVENTS.lock().unwrap_or_else(PoisonError::into_inner).push((kind, id, code));
+        }
+
+        let mut state = connected();
+        let late = state.begin(4, "Claim", READER).unwrap();
+        state.expired(late.primary_header().serial_num());
+        start_check(&mut state, 1);
+        let (stop, claim) = (state.begin(2, "VerifyStop", READER).unwrap(), state.begin(3, "Claim", READER).unwrap());
+
+        let mut outcomes = state.disconnect();
+        let last = outcomes.len() - 1;
+        assert_eq!(outcomes[last], Outcome::Disconnected);
+        outcomes[..last].sort_by_key(|outcome| matches!(outcome, Outcome::Answered(3, _)));
+        assert_eq!(outcomes[..last], [Outcome::Answered(2, false), Outcome::Answered(3, false)]);
+        assert_eq!(refuse(&mut state, BUS, &stop), []);
+        assert_eq!(reply(&mut state, OWNER, &claim, &()), []);
+        assert_eq!(state.expired(claim.primary_header().serial_num()), []);
+        assert!(state.expired_claims.is_empty());
+        assert_eq!(matched(&mut state), []);
+
+        let mut events = EVENTS.lock().unwrap_or_else(PoisonError::into_inner);
+        events.clear();
+        drop(events);
+        deliver(record, outcomes);
+        let mut seen = EVENTS.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        assert_eq!(seen.pop(), Some((5, 0, 0)));
+        seen.sort();
+        assert_eq!(seen, [(2, 2, 0), (2, 3, 0)]);
+
+        let mut owner_loss = connected();
+        let mut events = EVENTS.lock().unwrap_or_else(PoisonError::into_inner);
+        events.clear();
+        drop(events);
+        deliver(record, change_owner(&mut owner_loss, BUS, SERVICE, OWNER, ""));
+        assert_eq!(*EVENTS.lock().unwrap_or_else(PoisonError::into_inner), [(4, 0, 0)]);
     }
 }
