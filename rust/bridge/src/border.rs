@@ -5385,10 +5385,20 @@ extern "C" fn loom_mesh_animation(id: u64, offsets: *mut usize, count: usize) ->
 #[unsafe(no_mangle)]
 extern "C" fn loom_mesh_weights(
     id: u64, samples: *const LoomPoseSample, count: usize, snapshot: *const f32, saved: usize,
-    output: *mut f32, length: usize,
+    output: *mut f32, length: usize, activity: *mut u8, activity_count: usize,
 ) -> u32 {
-    fill_from_two((samples, count), (snapshot, saved), (output, length), |samples, snapshot, output| {
-        mesh::weights(id, samples, snapshot, output)
+    guard(FAILED, || {
+        if overlaps(samples, count, activity, activity_count)
+            || overlaps(snapshot, saved, activity, activity_count)
+            || overlaps(output, length, activity, activity_count)
+        {
+            return REFUSED;
+        }
+        fill_from_two((samples, count), (snapshot, saved), (output, length), |samples, snapshot, output| {
+            lend_mut(activity, activity_count, |flags| {
+                flags.is_some_and(|flags| mesh::weights(id, samples, snapshot, output, flags))
+            })
+        })
     })
 }
 

@@ -443,6 +443,7 @@ public final class AnimationPlayer3D {
     }
     private var snapshot: [LoomRigPose] = []
     private var samples = [LoomPoseSample](repeating: LoomPoseSample(clip: -1, root: -1, time: 0, weight: 1, mode: LOOM_POSE_BASE), count: 7)
+    private var activeMeshes: [UInt8]
     private var weights: [Float]
     private var origin: [Float] = []
     private var morphedMeshes: [Int: MorphedMesh3D] = [:]
@@ -484,6 +485,7 @@ public final class AnimationPlayer3D {
         self.asset = asset
         let durations = asset.clips.map(\.duration)
         control = try? LoomBridgeObject(loom_playback_open(durations, durations.count))
+        activeMeshes = [UInt8](repeating: 0, count: asset.morphOffsets.count)
         weights = [Float](repeating: 0, count: asset.morphOffsets.last ?? 0)
         let n = asset.skeleton?.joints.count ?? 0
         local = asset.skeleton?.joints.map { LoomRigPose(translation: .init($0.bindTranslation), rotation: .init($0.bindRotation), scale: .init($0.bindScale)) } ?? []
@@ -569,23 +571,24 @@ public final class AnimationPlayer3D {
     var isMorphed: Bool {
         guard !weights.isEmpty else { return false }
         ensureEvaluated()
-        return asset.submeshes.indices.contains { asset.submeshes[$0].morph?.moves(morphWeights(submesh: $0)) == true }
+        return activeMeshes[0] != 0
     }
 
     func morphed(submesh index: Int) -> MorphedMesh3D? {
         guard !weights.isEmpty, asset.submeshes.indices.contains(index), let shape = asset.submeshes[index].morph else { return nil }
         ensureEvaluated()
-        let weights = morphWeights(submesh: index)
-        guard shape.moves(weights) else { return nil }
+        guard activeMeshes[index + 1] != 0 else { return nil }
         let mesh = morphedMeshes[index] ?? MorphedMesh3D()
         morphedMeshes[index] = mesh
-        mesh.update(shape, weights, base: asset.submeshes[index].vertices)
+        mesh.update(shape, morphWeights(submesh: index), base: asset.submeshes[index].vertices)
         return mesh
     }
 
     private func evaluateMorphs(_ count: Int) {
         guard let layout = asset.morphLayout else { return }
-        let state = layout.use { loom_mesh_weights($0, samples, count, origin, origin.count, &weights, weights.count) }
+        let state = layout.use {
+            loom_mesh_weights($0, samples, count, origin, origin.count, &weights, weights.count, &activeMeshes, activeMeshes.count)
+        }
         precondition(state == LOOM_BRIDGE_DONE)
     }
 

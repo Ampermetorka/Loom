@@ -23,12 +23,10 @@ public struct MorphTarget3D {
 public final class ModelMorph3D {
     let morph: LoomBridgeObject
     public let targets: [MorphTarget3D]
-    public let rest: [Float]
     let byteCost: Int
 
     init?(_ mesh: ModelPreviewPayload.Mesh) {
         guard !mesh.morphTargets.isEmpty, mesh.morphWeights.count == mesh.morphTargets.count else { return nil }
-        rest = mesh.morphWeights
         var targets: [MorphTarget3D] = []
         for target in mesh.morphTargets {
             let answer = loom_morph_target(mesh.vertexCount, target.positions, target.positions.count,
@@ -40,26 +38,22 @@ public final class ModelMorph3D {
         guard let morph = try? LoomBridgeObject(answer) else { return nil }
         self.morph = morph
         self.targets = targets
-        byteCost = targets.reduce((rest.count + answer.length) * 4) {
+        byteCost = targets.reduce((targets.count + answer.length) * 4) {
             $0 + $1.count * (4 + ($1.hasNormals ? 2 : 1) * MemoryLayout<F3>.stride)
         }
     }
 
-    public func moves(_ weights: ArraySlice<Float>) -> Bool {
-        guard weights.count == rest.count else { return false }
-        return targets.indices.contains { weights[weights.startIndex + $0] - rest[$0] != 0 && targets[$0].count != 0 }
-    }
-
     @discardableResult
-    public func apply(_ weights: ArraySlice<Float>, to base: [ModelVertex3D], into out: inout [ModelVertex3D]) -> Bool {
-        guard moves(weights) else { return false }
-        return applyChanged(Array(weights), to: base, into: &out)
-    }
-
-    @discardableResult
-    fileprivate func applyChanged(_ weights: [Float], to base: [ModelVertex3D], into out: inout [ModelVertex3D]) -> Bool {
-        if out.count != base.count { out = base }
-        return morph.use { loom_morph_apply($0, weights, weights.count, base, &out, base.count) == LOOM_BRIDGE_DONE }
+    public func apply(_ input: some Collection<Float>, to base: [ModelVertex3D], into out: inout [ModelVertex3D]) -> Bool {
+        let weights = Array(input)
+        func deform(_ output: inout [ModelVertex3D]) -> Bool {
+            morph.use { loom_morph_apply($0, weights, weights.count, base, &output, base.count) == LOOM_BRIDGE_DONE }
+        }
+        if out.count == base.count { return deform(&out) }
+        var fresh = base
+        guard deform(&fresh) else { return false }
+        out = fresh
+        return true
     }
 }
 
@@ -73,7 +67,7 @@ final class MorphedMesh3D {
         guard !self.weights.elementsEqual(weights) else { return }
         rasterAsset.clear()
         self.weights = Array(weights)
-        morph.applyChanged(self.weights, to: base, into: &vertices)
+        morph.apply(self.weights, to: base, into: &vertices)
         upload = nil
     }
 }

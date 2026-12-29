@@ -130,7 +130,8 @@ LoomPlaybackStatus loom_playback_advance(uint64_t id, float dt, size_t pending, 
 LoomBridgeAnswer loom_pose_clip(const LoomJointTrack *_Nonnull tracks, size_t count, const float *_Nonnull values, size_t length);
 uint32_t loom_pose_keys(uint64_t clip, uint32_t joint, LoomJointKey *_Nonnull output, size_t count);
 uint32_t loom_mesh_weights(uint64_t id, const LoomPoseSample *_Nonnull samples, size_t count,
-                           const float *_Nonnull snapshot, size_t saved, float *_Nonnull weights, size_t length);
+                           const float *_Nonnull snapshot, size_t saved, float *_Nonnull weights, size_t length,
+                           uint8_t *_Nonnull activity, size_t activity_count);
 uint32_t loom_pose_evaluate(uint64_t set, const LoomPoseSample *_Nonnull samples, size_t count,
                             const LoomRigPose *_Nonnull snapshot, size_t saved, LoomRigPose *_Nonnull output, size_t length);
 uint32_t loom_pose_frame(uint64_t set, const LoomPoseSample *_Nonnull samples, size_t count,

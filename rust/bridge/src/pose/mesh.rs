@@ -19,6 +19,7 @@ struct Builder {
 struct Model {
     skin: SkinBounds,
     animation: MorphAnimation,
+    shapes: Vec<(usize, Arc<Morph>)>,
     bounds: Option<Bounds>,
     parts: Vec<LoomPoseBox>,
     count: u32,
@@ -62,6 +63,7 @@ pub fn begin(joints: &[LoomPoseJoint]) -> LoomBridgeAnswer {
             let model = Model {
                 skin: SkinBounds::new(&global),
                 animation: MorphAnimation::default(),
+                shapes: Vec::new(),
                 bounds: None,
                 parts: Vec::new(),
                 count: 0,
@@ -238,6 +240,9 @@ pub fn prepare(id: u64, morph: u64, a: Attributes<'_>) -> Option<Info> {
     model
         .animation
         .push(shape.as_deref(), builder.joints.len(), a.joints, a.weights);
+    if let Some(morph) = shape {
+        model.shapes.push((index as usize, morph));
+    }
     model.bounds = Some(model.bounds.map_or(sub.bounds, |b| b.union(sub.bounds)));
     if !joints.is_empty() {
         model.skin.include(&sub, reach.as_ref());
@@ -346,6 +351,7 @@ pub fn track(id: u64, clip: usize, mesh: usize, times: &[f32], weights: &[f32]) 
 
 struct Animation {
     morphs: MorphAnimation,
+    shapes: Vec<(usize, Arc<Morph>)>,
     skeleton: Arc<Skeleton>,
 }
 
@@ -371,6 +377,7 @@ pub fn animation(id: u64, offsets: &mut [usize]) -> LoomBridgeAnswer {
         || {
             Some(Animation {
                 morphs: std::mem::take(&mut model.animation),
+                shapes: std::mem::take(&mut model.shapes),
                 skeleton: Arc::clone(&builder.skeleton),
             })
         },
@@ -381,12 +388,22 @@ thread_local! {
     static SCRATCH: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-pub fn weights(id: u64, samples: &[LoomPoseSample], snapshot: &[f32], output: &mut [f32]) -> bool {
+pub fn weights(
+    id: u64,
+    samples: &[LoomPoseSample],
+    snapshot: &[f32],
+    output: &mut [f32],
+    activity: &mut [u8],
+) -> bool {
     if samples.len() > 7 {
         return false;
     }
     with(id, |a: &Animation| {
         let layout = &a.morphs;
+        let offsets = layout.offsets();
+        if activity.len() != offsets.len() {
+            return None;
+        }
         if samples.is_empty() {
             if output.len() != layout.rest().len() {
                 return None;
@@ -428,7 +445,13 @@ pub fn weights(id: u64, samples: &[LoomPoseSample], snapshot: &[f32], output: &m
                 layout.layer(sample, mask, snapshot, output, scratch)?;
             }
             Some(())
-        })
+        })?;
+        for (i, shape) in &a.shapes {
+            let active = shape.moves(&output[offsets[*i]..offsets[i + 1]]) as u8;
+            activity[i + 1] = active;
+            activity[0] |= active;
+        }
+        Some(())
     })
     .flatten()
     .is_some()
