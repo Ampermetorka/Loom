@@ -103,6 +103,24 @@ mod discovery;
 #[cfg(feature = "language-server")]
 use loom_tools::check::discovery;
 
+#[cfg(not(feature = "language-server"))]
+#[allow(dead_code)]
+#[path = "../../tools/src/files.rs"]
+mod files;
+#[cfg(feature = "language-server")]
+use loom_tools::files;
+
+fn screens(root: &str) -> String {
+    use loom_compiler::{Record, Value, json};
+    let screens = files::screens(std::path::Path::new(root), true);
+    let mut text = String::new();
+    let names = screens.iter().filter(|(_, path)| {
+        path.strip_prefix(root).is_ok_and(|relative| relative.components().count() == 6)
+    }).map(|(id, path)| (id.as_str().into(), Value::string(&path.to_string_lossy())));
+    json::write_value(&Value::Record(Record::from_pairs(names)), &mut text);
+    text
+}
+
 fn paths(files: Vec<std::path::PathBuf>) -> String {
     use loom_compiler::Value;
     let values = files
@@ -112,6 +130,24 @@ fn paths(files: Vec<std::path::PathBuf>) -> String {
     let mut text = String::new();
     loom_compiler::json::write_value(&Value::list(values), &mut text);
     text
+}
+
+pub(crate) fn plan_move(id: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
+    crate::bytes(|| {
+        let (to, name) = str::from_utf8(input).ok()?.split_once('\n')?;
+        let to = to.parse::<i64>().ok()?;
+        crate::with_page_snapshot(id, |snapshot| {
+            let rows = steps::Rows { runtime: snapshot.session, page: snapshot.layout };
+            let [Some(at), None] = snapshot.layout.unique_instance(snapshot.session, name, None).ok()? else {
+                return None;
+            };
+            Some(match rows.plan(at as usize, to) {
+                Ok(Some((owner, from))) => format!("[6,{owner},{from},{to}]").into_bytes(),
+                Ok(None) => b"[]".to_vec(),
+                Err(reason) => reason.into_bytes(),
+            })
+        })?
+    })
 }
 
 pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
@@ -136,6 +172,9 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         let request = loom_compiler::json::read(input, 2_000_032, 52, true)?;
                         if request.string("operation") == Some("edits") {
                             return Some(edits::call(&request));
+                        }
+                        if request.string("operation") == Some("screens") {
+                            return Some(Ok(screens(request.string("root")?)));
                         }
                         if request.string("operation") == Some("testFiles") {
                             let path = std::path::Path::new(request.string("path")?);

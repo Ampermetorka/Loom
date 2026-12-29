@@ -343,6 +343,7 @@ crate::border! {
     answer loom_page_fill = crate::page::fill;
     answer loom_compiler_highlight = crate::compiler::highlight;
     answer loom_code_literal = crate::code_editor::literal;
+    answer loom_cli_move = crate::language_server::plan_move;
     answer loom_cli_request = crate::language_server::request;
     answer loom_compiler_format = crate::compiler::format;
     answer loom_compiler_symbols = crate::compiler::symbols::scan;
