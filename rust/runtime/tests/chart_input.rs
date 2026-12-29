@@ -343,7 +343,8 @@ fn the_button_of_a_zoomed_chart_leads_back() {
     charts.click(Point { x: 24., y: 20. });
     charts.click(Point { x: 97., y: 20. });
     charts.click(Point { x: 99., y: 20. });
-    assert_eq!(charts.calls(), ["zoomOut", "zoomOut", "tapped"]);
+    charts.click(Point { x: 101., y: 20. });
+    assert_eq!(charts.calls(), ["zoomOut", "zoomOut", "zoomOut", "tapped"]);
 }
 
 #[test]

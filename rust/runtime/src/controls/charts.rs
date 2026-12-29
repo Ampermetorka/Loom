@@ -711,7 +711,7 @@ impl PageLayout {
         }
         let shows_pie = self.charts.pie_zoom(element).is_some();
         if (shows_pie || settings.zoomed) && let Some(Some(label)) = self.charts.buttons.get(&element) {
-            let button = Frame { x: 6., y: 1., width: label + 20. + 12., height: 26. + 12. };
+            let button = Frame { x: 6., y: 1., width: (label + 2.).ceil() + 20. + 12., height: 26. + 12. };
             if contains(button, local) {
                 if shows_pie {
                     self.show_pie(session, element, None)?;
