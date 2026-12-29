@@ -112,6 +112,7 @@ HStack(spacing: 0, alignment: .center) {
             (Some("0.5"), 9),
             (Some("1"), 9),
             (Some("1.25"), 8),
+            (Some("0x1.4"), 8),
             (Some("1.5"), 9),
             (Some("2"), 10),
             (Some("4"), 10),

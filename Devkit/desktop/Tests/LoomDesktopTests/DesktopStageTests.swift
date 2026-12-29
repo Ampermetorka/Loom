@@ -4827,6 +4827,40 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertFalse(layer.isHidden)
     }
 
+    func testRapidTextLaunchesKeepTheFirstRowUntilItsOwnHandback() throws {
+        let view = try shownView("""
+        state rows = []
+        state hits = []
+        VStack { for k in rows key k { Rect().fill(.accent).frame(width: 36, height: 36).flightTarget("send", hold: 0.5).onFlight { hits.append(k) } } }
+        """, CGRect(x: 0, y: 0, width: 200, height: 200))
+        let window = try XCTUnwrap(view.window), screen = try XCTUnwrap(view.surface as? Screen)
+        let start = max(screen.clock.now, stage.screen.clock.now) + 1
+        for clock in [screen.clock, stage.screen.clock] { clock.uptime = { 0 } }
+        stage.draw(in: size, at: start)
+        let first = SimpleLayer(), second = SimpleLayer()
+        func send(_ layer: SimpleLayer) -> Bool {
+            LoomFlights.launch(LoomFlightLaunch(id: "send", frame: CGRect(x: 0, y: 108, width: 80, height: 36), conceals: layer), in: window, keepingLandings: true)
+        }
+        XCTAssertTrue(send(first))
+        view.set("rows", [1])
+        stage.draw(in: size, at: start + 0.05)
+        XCTAssertTrue(LoomFlights.isLanding("send", in: window))
+        XCTAssertTrue(send(second))
+        XCTAssertTrue(first.isHidden)
+        view.set("rows", [1, 2])
+        stage.draw(in: size, at: start + 0.2)
+        XCTAssertTrue(first.isHidden && second.isHidden)
+        XCTAssertTrue(screen.drawsRustPage)
+        XCTAssertEqual(screen.top.flights?.airborne(in: screen).count, 2)
+        stage.draw(in: size, at: start + 0.56)
+        XCTAssertTrue(!first.isHidden && second.isHidden)
+        XCTAssertEqual(screen.top.flights?.airborne(in: screen).count, 1)
+        stage.draw(in: size, at: start + 0.71)
+        XCTAssertFalse(second.isHidden || LoomFlights.isActive("send", in: window))
+        XCTAssertEqual(view.value(of: "hits")?.asList, [1, 2])
+        XCTAssertTrue(screen.top.flights?.isIdle ?? true)
+    }
+
     func testOverlappingConcealedFlightsKeepTheirLayerHiddenUntilTheLastEnds() throws {
         let view = try shownView("Rect().frame(width: 40, height: 40)", CGRect(x: 0, y: 0, width: 100, height: 100))
         let window = try XCTUnwrap(view.window), layer = SimpleLayer()

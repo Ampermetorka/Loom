@@ -731,23 +731,23 @@ private extension LoomDustLayer {
     }
 }
 
-private final class FlightDeck: LoomFlightHost {
+private final class FlightDeck: LoomPageFlightHost {
     private let screen: Screen
+    private weak var window: LoomHostWindow?
 
-    init?(_ screen: Screen?) {
+    init?(_ screen: Screen?, in window: LoomHostWindow) {
+        self.window = window
         guard let screen else { return nil }
         self.screen = screen
     }
 
-    func launch(_ launch: LoomFlightLaunch) -> Bool {
-        self.launch(launch, known: [], concealsElement: nil)
-    }
-
     func launch(_ launch: LoomFlightLaunch, known: [LoomFlightWeakElement], concealsElement: Element?) -> Bool {
-        screen.top.openFlights().launch(launch, picture: launch.snapshot.flatMap { FlightPicture($0) }, conceals: concealsElement, known: known, from: screen)
+        let record = screen.top.openFlights().launch(launch, picture: launch.snapshot.flatMap { FlightPicture($0) }, conceals: concealsElement, from: screen)
+        if let window { LoomView.flightViews(in: window).compactMap { $0.runtime.pageSession }.forEach(record.rememberTargets) }
         return true
     }
 
+    func cancelPending(_ id: String, animated: Bool) { screen.top.flights?.cancelPending(id, at: animated ? screen.clock.now : nil) }
     func cancel(_ id: String, animated: Bool) { screen.cancelFlight(id, animated: animated) }
     func isPending(_ id: String) -> Bool { screen.isFlightPending(id) }
     func isLanding(_ id: String) -> Bool { screen.isFlightLanding(id) }
@@ -1214,7 +1214,7 @@ public final class DesktopStage: LoomWindowSystem {
         LoomHostMotion.onNeedsWindowFrame = { RenderWindows.redraw($0) }
         if let presenter { LoomPresentedWindow.presenter = presenter }
         LoomDustLayer.drawsSpecks = { $0.specks(at: $1, $2) }
-        LoomFlights.host = { FlightDeck(holding($0)?.screen) }
+        LoomFlights.host = { FlightDeck(holding($0)?.screen, in: $0) }
         LoomView.releasePointerLocks = { PointerLock.end() }
         LoomRedrawMarks.show = { loom_show_damage($0) }
         LoomModalMorph.beep = { Screen.beep() }

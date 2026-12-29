@@ -1841,9 +1841,18 @@ fn flight_projects_the_field_and_an_album_into_each_receivers_own_space() {
     ask(page, &[text("render"), surface, list(&[])]).unwrap();
     let launch = [text("flight"), text("media"), num(1.), rect([13, 210, 280, 110]), rect([18, 219, 260, 88]),
                   int(7), text("loom.flight:3"), list(&[list(&[text("baseline"), int(22), int(232)])]),
-                  rect([0, 0, 300, 200]), list(&[])];
+                  rect([0, 0, 300, 200]), list(&[]), num(2.)];
     let answer = ask(page, &launch).unwrap();
+    assert_eq!(answer[answer.len() - 37], 3);
     assert_eq!(answer[answer.len() - 36..answer.len() - 32], 2u32.to_le_bytes());
+    for (i, row) in answer[answer.len() - 32..].chunks_exact(16).enumerate() {
+        use loom_runtime::session::Input;
+        let id = Input::Int(i64::from_le_bytes(row[..8].try_into().unwrap()));
+        let route = super::queries::query(page, &[Input::Text("flightRoute"), id, Input::Text("mount")]).unwrap();
+        assert_eq!(f64::from_le_bytes(route[8..16].try_into().unwrap()), i as f64 * 100.);
+        let key = [&u32::MAX.to_le_bytes()[..], &int(i + 1)].concat();
+        assert!(route[40..].windows(key.len()).any(|step| step == key), "row {} mount {route:?}", i + 1);
+    }
     crate::with_page_snapshot(page, |s| {
         let values = s.session.values();
         let super::Value::List(rows) = s.session.state()[0] else { panic!() };
@@ -1929,6 +1938,26 @@ fn flight_waits_for_the_new_row_to_clear_the_composer() {
 }
 
 #[test]
+fn flight_reports_pending_excluded_and_expired_without_delivering() {
+    let page = motion_tests::test_page(r#"
+        state deliveries = 0
+        Rect().frame(width: 50, height: 30).flightTarget("send").onFlight { deliveries += 1 }
+    "#);
+    let field = list(&[0, 40, 100, 30].map(int));
+    let visible = list(&[0, 0, 200, 200].map(int));
+    for (name, since, reduced, status) in [("missing", 1., 0, 0), ("send", 1., 1, 1), ("send", 2., 0, 2)] {
+        let surface = list(&[200, 200, 1, 1, 1, 4 * reduced, 1, 0].map(int));
+        ask(page, &[text("render"), surface, list(&[])]).unwrap();
+        let request = [text("flight"), text(name), num(since), field.clone(), field.clone(), int(0), vec![0],
+                       list(&[]), visible.clone(), list(&[]), num(2.)];
+        let answer = ask(page, &request).expect("bounded flight must return its disposition");
+        assert_eq!(answer.last(), Some(&status));
+        assert_eq!(ask(page, &[text("read"), int(0)]).unwrap(), int(0));
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
 fn flight_follows_the_bottom_after_a_held_scroll_position_is_released() {
     use loom_runtime::{layout::tree::Kind, session::Input};
     let page = motion_tests::test_page(r#"
@@ -1966,6 +1995,80 @@ fn flight_follows_the_bottom_after_a_held_scroll_position_is_released() {
         crate::with_page_snapshot(page, |s| {
             assert_eq!(s.session.values().double(s.session.state()[1]), Some(origin));
         }).unwrap();
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
+fn flight_hands_two_texts_and_an_album_to_their_settled_rows() {
+    use loom_runtime::{layout::tree::Kind, session::Input};
+    let page = motion_tests::test_page(r#"
+        state messages = []
+        state arrivals = []
+        ScrollView(anchor: .bottom) {
+            VStack(spacing: 0) {
+                Rect().frame(height: 260)
+                for message in messages key message {
+                    Rect().fill(.accent).frame(width: 300, height: 36)
+                        .flightTarget(message > 2 ? "album" : "text")
+                        .onFlight { arrivals.append([message, landing.y, landing.anchors.baseline.y, landing.snapshot.y, landing.union.y, landing.union.h, landing.count, landing.index]) }
+                }
+                Spacer().frame(height: 60)
+            }
+        }.fillWidth().fillHeight()
+        on first() { messages = [1] }
+        on second() { messages = [1, 2] }
+        on album() { messages = [1, 2, 3, 4] }
+        on remove() { messages = [2] }
+    "#);
+    let scroll = super::with_page_snapshot(page, |s| s.session.instances().iter()
+        .position(|i| i.kind == Kind::Scroll as u8).unwrap()).unwrap();
+    let draw = |t, delta| {
+        let surface = list(&[int(300), int(300), num(t), int(1), int(2), int(0), int(1), int(1)]);
+        ask(page, &[text("render"), surface, list(&[list(&[int(scroll), num(delta)])])]).unwrap();
+    };
+    let send = |t, name| { ask(page, &[text("send"), num(t), list(&[int(1), text(name), list(&[])])]).unwrap(); };
+    let known = |name| super::queries::query(page, &[Input::Text("flightKnown"), Input::Text(name)]).unwrap()
+        .chunks_exact(8).map(|v| int(usize::from_le_bytes(v.try_into().unwrap()))).collect::<Vec<_>>();
+    let mut landed = Vec::new();
+    for (slot, (event, name, count)) in [("first", "text", 1), ("second", "text", 1), ("album", "album", 2)].into_iter().enumerate() {
+        let since = 1. + slot as f64 * 0.1;
+        draw(since, 0.);
+        let previous = known(name);
+        send(since, event);
+        draw(since, 0.);
+        let displacement = 36. * count as f64;
+        draw(since, -displacement);
+        let rect = |sides: [usize; 4]| list(&sides.map(int));
+        let deliver = || ask(page, &[text("flight"), text(name), num(since), rect([20, 248, 250, 40]),
+            rect([24, 252, 240, 36]), int(7), text("loom.flight:2"), list(&[list(&[text("baseline"), int(30), int(268)])]),
+            rect([0, 0, 300, 300]), list(&previous), num(since + 0.5)]).unwrap();
+        assert_eq!(deliver().last(), Some(&0), "a held row must remain pending");
+        draw(since, displacement);
+        let reply = deliver();
+        let receipt = &reply[reply.len() - 5 - count * 16..];
+        assert_eq!(receipt[0], 3);
+        assert_eq!(u32::from_le_bytes(receipt[1..5].try_into().unwrap()) as usize, count);
+        landed.extend(receipt[5..].chunks_exact(16).map(|item| i64::from_le_bytes(item[..8].try_into().unwrap())));
+    }
+    super::with_page_snapshot(page, |s| {
+        let values = s.session.values();
+        let super::Value::List(log) = s.session.state()[1] else { panic!() };
+        let arrivals: Vec<Vec<f64>> = values.list(log).unwrap().iter().map(|v| {
+            let super::Value::List(fields) = v else { panic!() };
+            values.list(*fields).unwrap().iter().map(|&v| values.double(v).unwrap()).collect()
+        }).collect();
+        assert_eq!(arrivals, [
+            [1., 44., 64., 48., 0., 36., 1., 0.],
+            [2., 44., 64., 48., 0., 36., 1., 0.],
+            [3., 80., 100., 84., 0., 72., 2., 0.],
+            [4., 44., 64., 48., -36., 72., 2., 1.],
+        ]);
+    }).unwrap();
+    send(1.3, "remove");
+    draw(1.3, 0.);
+    for (i, id) in landed.into_iter().enumerate() {
+        assert_eq!(super::queries::query(page, &[Input::Text("flightRoute"), Input::Int(id), Input::Text("mount")]).is_some(), i == 1);
     }
     assert!(crate::free(page));
 }

@@ -81,6 +81,13 @@ impl Language {
             .or_else(|| Names::named(name).map(Self::Other))
     }
 
+    pub(super) fn code(self) -> &'static str {
+        match self {
+            Self::English(_) => "en",
+            Self::Other(names) => names.code,
+        }
+    }
+
     pub(super) fn style(self, name: &str) -> Option<String> {
         match self {
             Self::English(english) => style(name, english),
@@ -107,29 +114,6 @@ impl Language {
         let seconds = hour * 3_600 + minute * 60;
         let pattern = self.style("time").unwrap_or_default();
         Moment::new(seconds as f64, &Zone::Fixed(0))?.pattern(&pattern, self)
-    }
-
-    pub(super) fn relative_day(self, difference: i64) -> Option<&'static str> {
-        let words = match self {
-            Self::English(_) => ["Yesterday", "Today", "Tomorrow"],
-            Self::Other(names) => match names.code {
-                "de" => ["Gestern", "Heute", "Morgen"],
-                "ru" => ["вчера", "сегодня", "завтра"],
-                _ => return None,
-            },
-        };
-        words.get(usize::try_from(difference + 1).ok()?).copied()
-    }
-
-    pub(super) fn relative_between(self) -> &'static str {
-        match self {
-            Self::English(_) => " at ",
-            Self::Other(names) => match names.code {
-                "de" => " um ",
-                "ru" => " в ",
-                _ => " at ",
-            },
-        }
     }
 }
 
@@ -511,7 +495,7 @@ fn parts(name: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-pub(super) fn style(name: &str, english: English) -> Option<String> {
+fn style(name: &str, english: English) -> Option<String> {
     let (date, time) = parts(name)?;
     let day = match (date, english.day_first()) {
         ("short", false) => "M/d/yy",
