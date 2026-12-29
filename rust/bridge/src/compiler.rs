@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+pub(crate) mod documentation;
+
 use crate::{LoomBridgeAnswer, bytes};
 use loom_compiler::{Record, Value, json, service};
 use loom_runtime::session::{Input, packet};

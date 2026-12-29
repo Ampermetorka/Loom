@@ -6,6 +6,7 @@ mod builtins;
 mod color;
 mod date;
 mod document;
+pub mod documentation;
 mod expr;
 pub mod host;
 pub mod json;
