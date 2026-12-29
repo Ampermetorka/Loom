@@ -29,6 +29,7 @@ pub use loom_runtime::{
 pub use page::{TypingHost, effect_seen, page_presented, page_shown, page_wait, set_typing_host, with_page_snapshot, with_painted_page, with_presented_page};
 mod morph;
 mod pixels;
+mod overlay;
 mod pose;
 mod radial;
 mod reels;

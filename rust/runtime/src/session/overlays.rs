@@ -42,6 +42,25 @@ fn then(values: Values<'_>, value: Option<Value>) -> Option<String> {
     text(values, Some(fields[at])).filter(|name| !name.is_empty()).map(str::to_owned)
 }
 
+impl Options {
+    pub fn from_host(input: Input<'_>) -> Option<Self> {
+        let constants = crate::binary::Constants::default();
+        let mut arena = Arena::default();
+        let value = input.value(&constants, &mut arena).ok()?;
+        let mut record = options(Values { constants: &constants, arena: &arena }, Some(value));
+        let finite = |x: &f64| x.is_finite();
+        if !record.elevation.is_finite() { record.elevation = 50.; }
+        if !record.scale.is_finite() { record.scale = 2.; }
+        if !record.inset.is_finite() { record.inset = 0.; }
+        record.size = match record.size {
+            Some(Sides::One(n)) if !n.is_finite() => None,
+            Some(Sides::Two(w, h)) => Some(Sides::Two(w.filter(finite), h.filter(finite))),
+            size => size,
+        };
+        Some(record)
+    }
+}
+
 fn options(values: Values<'_>, value: Option<Value>) -> Options {
     let mut options = Options::default();
     let Some(Value::Record(id)) = value else { return options };

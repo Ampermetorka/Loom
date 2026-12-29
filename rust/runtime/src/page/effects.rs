@@ -106,8 +106,12 @@ impl Flight {
     const POINTS: usize = 10;
 
     fn point(&self, index: usize) -> [f64; 2] {
+        self.point_at(index as f64 / (Self::POINTS - 1) as f64)
+    }
+
+    #[inline]
+    pub fn point_at(&self, k: f64) -> [f64; 2] {
         let ([ax, ay], [bx, by]) = (self.from, self.to);
-        let k = index as f64 / (Self::POINTS - 1) as f64;
         let x = ax * (1. - k) + bx * k;
         if (ay - by).abs() < 5. && (ax - bx).abs() < 5. {
             return [x, ay * (1. - k) + by * k];
@@ -277,6 +281,116 @@ impl Effects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::session::Input::{self, Double, Int, List, Null, Record, Text};
+
+    const ROW: Frame = Frame { x: 10., y: 100., width: 200., height: 30. };
+
+    fn host(fields: &[(&str, Input<'_>)]) -> Options {
+        Options::from_host(Record(fields)).unwrap()
+    }
+
+    #[test]
+    fn missing_options_use_the_defaults() {
+        for value in [Null, Text("x"), Record(&[]), Record(&[("then", Text(""))])] {
+            let options = Options::from_host(value).unwrap();
+            assert_eq!(options.then, None);
+            assert_eq!([options.elevation, options.scale, options.duration(3.)], [50., 2., 3.]);
+            assert_eq!(options.size([200., 30.]), [200., 30.]);
+            assert_eq!(options.center(ROW, false), [110., 115.]);
+        }
+        let options = host(&[("then", Text("land")), ("elevation", Int(20)), ("scale", Double(1.5)), ("duration", Int(-1))]);
+        assert_eq!(options.then.as_deref(), Some("land"));
+        assert_eq!([options.elevation, options.scale, options.duration(3.)], [20., 1.5, 0.]);
+    }
+
+    #[test]
+    fn a_size_is_one_number_or_two_sides() {
+        let size = |value| host(&[("size", value)]).size([30., 20.]);
+        assert_eq!(size(Int(80)), [80.; 2]);
+        assert_eq!(size(Int(-8)), [0.; 2]);
+        assert_eq!(size(List(&[Int(40), Int(10)])), [40., 10.]);
+        assert_eq!(size(List(&[Int(40)])), [40.; 2]);
+        assert_eq!(size(List(&[Text("wide"), Int(10)])), [30., 10.]);
+        assert_eq!(size(List(&[])), [30.; 2]);
+        assert_eq!(size(Text("big")), [30., 20.]);
+        assert_eq!(size(Null), [30., 20.]);
+    }
+
+    #[test]
+    fn numbers_that_are_not_finite_fall_back_to_the_host_defaults() {
+        for bad in [Double(f64::NAN), Double(f64::INFINITY), Double(f64::NEG_INFINITY), Text("inf")] {
+            let options = host(&[("size", bad), ("inset", bad), ("anchor", Text("leading")), ("elevation", bad), ("scale", bad)]);
+            assert_eq!(options.size([200., 30.]), [200., 30.]);
+            assert_eq!(options.center(ROW, false), [10., 115.]);
+            assert_eq!([options.elevation, options.scale], [50., 2.]);
+            assert_eq!(host(&[("size", List(&[bad, Int(12)]))]).size([200., 30.]), [200., 12.]);
+            assert_eq!(host(&[("size", List(&[Int(12), bad]))]).size([200., 30.]), [12., 12.]);
+        }
+    }
+
+    #[test]
+    fn the_anchor_follows_the_reading_direction() {
+        let center = |anchor, rtl| host(&[("anchor", Text(anchor)), ("inset", Int(14))]).center(ROW, rtl);
+        assert_eq!(center("leading", false), [24., 115.]);
+        assert_eq!(center("trailing", false), [196., 115.]);
+        assert_eq!(center("leading", true), [196., 115.]);
+        assert_eq!(center("trailing", true), [24., 115.]);
+        assert_eq!(center("top", false), [110., 114.]);
+        assert_eq!(center("bottom", false), [110., 116.]);
+        assert_eq!(center("elsewhere", false), [110., 115.]);
+    }
+
+    #[test]
+    fn a_flight_ends_centred_on_its_target() {
+        let start = Frame { x: 20., y: 260., width: 20., height: 20. };
+        let options = host(&[("size", Int(26)), ("elevation", Int(30)), ("scale", Double(1.5))]);
+        let plan = Plan::fly(start, ROW, &options).unwrap();
+        assert_eq!(plan.frame, Frame { x: 97., y: 102., width: 26., height: 26. });
+        assert_eq!(plan.duration, 0.2);
+        assert_eq!(plan.flight, Some(Flight { from: [30., 270.], to: [110., 115.], elevation: 30., scale: 1.5 }));
+        assert_eq!(Plan::fly(start, ROW, &host(&[])).unwrap().frame, ROW);
+    }
+
+    #[test]
+    fn nothing_runs_without_area_or_flight_time() {
+        let empty = Frame { width: 0., ..ROW };
+        let zero = host(&[("duration", Int(0))]);
+        assert!(Plan::play(empty, &host(&[]), false).is_none());
+        assert!(Plan::play(empty, &host(&[("size", Int(20))]), false).is_some());
+        assert!(Plan::play(ROW, &host(&[("size", List(&[Int(20), Int(-1)]))]), false).is_none());
+        assert!(Plan::fly(ROW, empty, &host(&[])).is_none());
+        assert!(Plan::fly(ROW, ROW, &zero).is_none());
+        assert!(Plan::play(ROW, &zero, false).is_some());
+        assert!(Plan::fly(empty, ROW, &host(&[])).is_some());
+    }
+
+    #[test]
+    fn a_flight_grows_on_its_way_and_lands_at_its_own_size() {
+        let start = Frame { x: 0., y: 200., width: 20., height: 20. };
+        let plan = Plan::fly(start, ROW, &host(&[("size", Int(20)), ("duration", Int(2))])).unwrap();
+        let flight = Flight { from: [10., 210.], to: [110., 115.], elevation: 50., scale: 2. };
+        assert_eq!(plan.flight, Some(flight));
+        let path: [[f64; 2]; 10] = std::array::from_fn(|i| flight.point_at(i as f64 / 9.));
+        let step = 2. / 9.;
+        let grown = 20. + 40. / 9.;
+        let expected = [
+            (-1., path[0], 20.), (0., path[0], 20.), (step, path[1], grown),
+            (step * 8., path[8], grown), (2., path[9], 20.), (9., path[9], 20.),
+        ];
+        for (time, [x, y], side) in expected {
+            let frame = plan.frame_at(time);
+            assert!((frame.x + frame.width / 2. - x).abs() < 0.001);
+            assert!((frame.y + frame.height / 2. - y).abs() < 0.001);
+            assert!((frame.width - side).abs() < 0.001);
+            assert!((frame.height - side).abs() < 0.001);
+        }
+        let top = plan.frame_at(1.);
+        assert!((top.width - 40.).abs() < 0.001);
+        assert!((top.y + top.height / 2. - (path[4][1] + path[5][1]) / 2.).abs() < 0.001);
+        assert!(top.y + top.height / 2. > 210.);
+        assert_eq!(Plan::play(ROW, &host(&[]), false).unwrap().frame_at(1.), ROW);
+    }
 
     const TARGET: Frame = Frame { x: 100., y: 40., width: 30., height: 20. };
 

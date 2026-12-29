@@ -9536,6 +9536,19 @@ mod sections;
 use crate::clock::ParsedCurve;
 
 control_calls! {
+    fn loom_overlay_path(flight:crate::overlay::LoomOverlayFlight) -> crate::overlay::LoomOverlayPath = Default::default(), crate::overlay::path(flight);
+    fn loom_overlay_pose(flight:crate::overlay::LoomOverlayFlight,progress:f64,interpolated:bool) -> crate::overlay::LoomOverlayPose = Default::default(), {
+        crate::overlay::pose(flight, progress, interpolated)
+    };
+    fn loom_overlay_plan(input:*const u8,count:usize,start:crate::scroll::ControlRect,target:crate::scroll::ControlRect,flies:bool,rtl:bool) -> crate::overlay::LoomOverlayPlan = Default::default(), {
+        lend(input, count, |input| crate::overlay::prepare(input?, start, target, flies, rtl)).unwrap_or_default()
+    };
+    fn loom_overlay_frame(plan:crate::overlay::LoomOverlayPlan,time:f64) -> crate::scroll::ControlRect = Default::default(), {
+        crate::overlay::frame(plan, time)
+    };
+    fn loom_overlay_limit(app:bool) -> usize = 0, {
+        crate::overlay::limit(app)
+    };
     fn loom_host_keyframes(input:*const u8,count:usize,copies:bool,out:*mut u8,capacity:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
         let Some(data) = lend(input, count, |input| crate::page::keyframes::frames(input?,copies)) else { return REFUSED_ANSWER };
         let length = data.len();
