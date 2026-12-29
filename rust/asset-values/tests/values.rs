@@ -567,3 +567,55 @@ fn every_limit_of_swift_has_the_same_number() {
         assert!(decode(&chain(depth + 1), limits).is_none());
     }
 }
+
+#[test]
+fn fractions_keep_every_digit() {
+    let numbers = [
+        0.1_f64 + 0.2_f64,
+        0.8414709848078965,
+        55.755826000000006,
+        -122.41941550000001,
+        0.9999999999999999,
+    ];
+    let text = format!(
+        "[{}]",
+        numbers.iter().map(|n| format!("{n:?}")).collect::<Vec<_>>().join(",")
+    );
+    let reply = json(text.as_bytes(), Limits::JSON, false, false).unwrap();
+    let values = decode(&reply, Limits::JSON).unwrap();
+    let Value::List(items) = values.root() else {
+        panic!("expected list");
+    };
+    let parsed_bits: Vec<u64> = items
+        .map(|(_, value)| match value {
+            Value::Double(number) => number.to_bits(),
+            other => panic!("expected double, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(parsed_bits, numbers.map(f64::to_bits));
+}
+
+#[test]
+fn mutated_metadata_input_and_reply_stay_within_limits() {
+    let limits = Limits::PLUGIN_METADATA;
+    let input = br#"{"format":1,"entries":[{"id":"test.entry","payload":"AAEC"}]}"#;
+    let reply = json(input, limits, false, false).unwrap();
+    for index in 0..input.len() {
+        for byte in [0u8, 0x22, 0x7f, 0xff] {
+            let mut mutation = input.to_vec();
+            mutation[index] = byte;
+            if let Some(encoded) = json(&mutation, limits, false, false) {
+                assert!(decode(&encoded, limits).is_some());
+            }
+        }
+    }
+    for index in 0..reply.len() {
+        for byte in [0u8, 0x22, 0x7f, 0xff] {
+            let mut mutation = reply.clone();
+            mutation[index] = byte;
+            if let Some(values) = decode(&mutation, limits) {
+                assert!(decode(&values.encoded(), limits).is_some());
+            }
+        }
+    }
+}

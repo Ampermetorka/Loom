@@ -138,24 +138,4 @@ final class AssetMetadataTests: XCTestCase {
             _ = try? LoomAssetProcessor.localization(input.prefix(size))
         }
     }
-
-    func testMutatedInputAndReplyStayWithinMetadataLimits() throws {
-        let limits = LoomAssetValuePayload.Limits.pluginMetadata
-        let input = Data(#"{"format":1,"entries":[{"id":"test.entry","payload":"AAEC"}]}"#.utf8)
-        let value = try LoomAssetJSONParser.parse(input, limits: limits, requiresRecord: false)
-        let reply = try LoomAssetValuePayload.encode(value, limits: limits)
-        for data in [input, reply] {
-            for index in data.indices {
-                for byte: UInt8 in [0, 0x22, 0x7f, 0xff] {
-                    var mutation = data
-                    mutation[index] = byte
-                    if data == input {
-                        _ = try? LoomAssetJSONParser.parse(mutation, limits: limits, requiresRecord: false)
-                    } else {
-                        _ = try? LoomAssetValuePayload.decode(mutation, limits: limits)
-                    }
-                }
-            }
-        }
-    }
 }

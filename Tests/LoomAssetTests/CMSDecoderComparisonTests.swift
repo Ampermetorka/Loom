@@ -3,6 +3,41 @@ import LoomCMSVerifierServer
 import Security
 import XCTest
 
+private struct CMSFixtures: Decodable {
+    struct Message: Decodable {
+        let certificate: String
+        let message: Data
+        let valid: Bool
+    }
+
+    let digest: Data
+    let certificates: [String: Data]
+    let messages: [String: Message]
+
+    static func load() throws -> CMSFixtures {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/cms-signatures.json")
+        return try JSONDecoder().decode(CMSFixtures.self, from: Data(contentsOf: url))
+    }
+
+    static func mutate(_ bytes: [UInt8], seed: inout UInt64) -> [UInt8] {
+        func next(_ bound: Int) -> Int {
+            seed ^= seed << 13
+            seed ^= seed >> 7
+            seed ^= seed << 17
+            return Int(truncatingIfNeeded: seed >> 33) % bound
+        }
+        var result = bytes
+        switch next(4) {
+        case 0: result[next(result.count)] ^= 1 << UInt8(next(8))
+        case 1: result.insert(UInt8(next(256)), at: next(result.count))
+        case 2: result.remove(at: next(result.count))
+        default: result = Array(result.prefix(next(result.count)))
+        }
+        return result
+    }
+}
+
 final class CMSDecoderComparisonTests: XCTestCase {
     private func systemAccepts(_ signature: Data, digest: Data, certificate: Data) -> Bool {
         var decoder: CMSDecoder?

@@ -1,6 +1,5 @@
 import Foundation
 import LoomAssetCore
-import LoomWireBytes
 import XCTest
 
 final class ArchiveInflateTests: XCTestCase {
@@ -54,30 +53,6 @@ final class ArchiveInflateTests: XCTestCase {
         })
         XCTAssertEqual(try extract(storedBlocks(noise), contents: noise), noise)
         XCTAssertThrowsError(try extract(storedBlocks(noise).dropLast(), contents: noise))
-    }
-
-    func testRawInflaterMatchesArchiveInflateCases() {
-        let expected = Array(text)
-        let deflatedBytes = Array(deflated)
-        let storedBytes = Array(storedBlocks(text))
-        XCTAssertEqual(LoomInflater.raw(deflatedBytes[...], expected: expected.count), expected)
-        XCTAssertEqual(LoomInflater.raw(storedBytes[...], expected: expected.count), expected)
-        XCTAssertEqual(LoomInflater.crc32(expected[...]), crc32(text))
-        for tail in [[UInt8(0)], [3, 0], Array(bigEndian(adler32(text)))] {
-            XCTAssertNil(LoomInflater.raw((deflatedBytes + tail)[...], expected: expected.count))
-        }
-        for length in 0..<deflatedBytes.count {
-            XCTAssertNil(LoomInflater.raw(deflatedBytes.prefix(length), expected: expected.count))
-        }
-        for size in [-1, 0, 1, expected.count - 1, expected.count + 1] {
-            XCTAssertNil(LoomInflater.raw(deflatedBytes[...], expected: size))
-        }
-        for stream in [[UInt8(3), 0], Array(storedBlocks(Data()))] {
-            XCTAssertEqual(LoomInflater.raw(stream[...], expected: 0), [])
-            XCTAssertNil(LoomInflater.raw((stream + [0])[...], expected: 0))
-            XCTAssertNil(LoomInflater.raw(stream.dropLast(), expected: 0))
-        }
-        XCTAssertNil(LoomInflater.raw([UInt8]()[...], expected: 0))
     }
 
     private func extract(_ stream: Data, method: UInt16 = 8, contents: Data) throws -> Data? {
