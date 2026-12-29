@@ -103,16 +103,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return decline("canvas transform or blend") }
         #if LOOM_NO_SWIFT_ENGINE
         guard let page = prepareRustPage(size, scale, time) else { return false }
+        defer { if drawsRustPage { finishRustPointer(time) } }
         #else
         let page: DisplayPage
         if let prepare = Self.rustPage {
             do { page = try prepare(self, size, scale, time) }
             catch { return decline("host could not prepare page") }
-        } else {
-            if let reason = updateHostedPage(size, scale: scale, time: time) { return decline(reason) }
-            guard let handle = hostedPage?.handle else { return decline("hosted page lost") }
-            page = (handle, [])
-        }
+        } else if let reason = updateHostedPage(size, scale: scale, time: time) { return decline(reason) }
+        else if let handle = hostedPage?.handle { page = (handle, []) }
+        else { return decline("hosted page lost") }
         #endif
         (painter.time, rustPageTime) = (time, (time, clock.uptime()))
         if rustWheelMoves {
@@ -129,8 +128,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         images.beginFrame()
         defer { images.endFrame() }
         guard place(page, size, scale: scale, time: time, on: canvas) else { return false }
-        fallbackReason = nil
-        drawsRustPage = true
+        (fallbackReason, drawsRustPage) = (nil, true)
         if parent == nil { closeStaleMenu() }
         if frameRoot === self, flights != nil || painter.menu != nil || painter.closingMenu != nil {
             flights?.paint(on: canvas, in: self)
@@ -230,9 +228,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if parent == nil && pinsLag { painter.again(0) }
         if Self.rustTypingScreen === self, let wake = hostedPage?.nextWake { RenderWindows.current.wake(after: wake) }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
+        return (handle, children)
+    }
+
+    private func finishRustPointer(_ time: Double) {
+        for child in nested.values where child.drawsRustPage { child.finishRustPointer(time) }
         let moving = hostedPage?.isMoving == true
         finishPointer(at: time, places: (runtime.changeCount, hostedPage?.scrollGeneration ?? 0, nil, moving), drawsAgainSoon: moving)
-        return (handle, children)
     }
     #endif
 
@@ -955,9 +957,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             let layer = self.inLayers[name]
             guard let rootScreen, let child = layer ?? self.embedded?(name) else { return false }
             self.prepare(child, for: element)
-            self.nested[name] = child
-            child.parent = self
-            child.hostElement = element
+            (self.nested[name], child.parent, child.hostElement) = (child, self, element)
             child.layoutOriginAtPaint = self.window(element).apply(.zero)
             self.withChildCanvas(in: rect, radii, on: canvas, inLayer: layer != nil) { inner in
                 child.placement = inner.place
