@@ -8866,6 +8866,66 @@ control_calls! {
         }));
 }
 
+use loom_render::text::line_geometry::{self, Caret, Extent, Hit, Placed, Row, Run};
+numbers!(Placed Run Row);
+
+control_calls! {
+    fn loom_label_place(clusters:*const line_fit::Shaped, count:usize, rtl:bool, levels:*const isize, directions:usize,
+                        order:*const usize, start:f64, placed:*mut Placed) -> isize = -1, {
+        let mut kept = None;
+        change((clusters, count), (levels, directions), (order, directions), (placed, count), |cs, levels, order, placed| {
+            kept = line_geometry::place(cs, rtl, levels, order, start, placed);
+            kept.is_some()
+        });
+        kept.map_or(-1, |kept| kept as isize)
+    };
+    fn loom_label_caret(placed:*const Placed, count:usize, logical:usize, location:isize, length:isize, index:isize) -> Caret = Caret::default(),
+        lend(placed, count, |gs| gs.map(|gs| line_geometry::caret(gs, logical, location, length, index)).unwrap_or_default());
+    fn loom_label_character(placed:*const Placed, count:usize, x:f64, fallback:isize) -> isize = fallback,
+        lend(placed, count, |gs| gs.map_or(fallback, |gs| line_geometry::character(gs, x, fallback)));
+    fn loom_label_glyph(placed:*const Placed, count:usize, x:f64) -> Hit = Hit::default(),
+        lend(placed, count, |gs| gs.map(|gs| line_geometry::glyph(gs, x)).unwrap_or_default());
+    fn loom_label_extent(placed:*const Placed, count:usize, location:isize, length:isize) -> Extent = Extent::default(),
+        lend(placed, count, |gs| gs.map(|gs| line_geometry::extent(gs, location, length)).unwrap_or_default());
+    fn loom_label_runs(placed:*const Placed, count:usize, runs:*mut Run) -> isize = -1, {
+        let mut found = None;
+        change((placed, count), (no_input(), 0), (no_input(), 0), (runs, count), |gs, _, _, runs| {
+            found = line_geometry::runs(gs, runs);
+            found.is_some()
+        });
+        found.map_or(-1, |found| found as isize)
+    };
+    fn loom_label_row_at(rows:*const Row, count:usize, y:f64) -> isize = -1,
+        lend(rows, count, |rows| rows.and_then(|rows| line_geometry::row_at(rows, y)).map_or(-1, |row| row as isize));
+    fn loom_label_row_of(rows:*const Row, count:usize, index:isize, length:isize) -> isize = -1,
+        lend(rows, count, |rows| rows.and_then(|rows| line_geometry::row_of(rows, index, length)).map_or(-1, |row| row as isize));
+}
+
+#[cfg(test)]
+#[test]
+fn loom_label_geometry_refuses_missing_and_short_buffers() {
+    let cs = [(0, 4.), (1, 6.)].map(|(location, advance)| line_fit::Shaped { location, advance, length: 1, ..Default::default() });
+    let mut placed = [Placed::default(); 2];
+    let none = std::ptr::null();
+    assert_eq!(loom_label_place(cs.as_ptr(), 2, false, [].as_ptr(), 0, [].as_ptr(), 0., placed.as_mut_ptr()), 2);
+    assert_eq!((placed[1].x, placed[1].logical), (4., 1));
+    assert_eq!(loom_label_place(cs.as_ptr(), 2, false, [].as_ptr(), 0, [].as_ptr(), 0., std::ptr::null_mut()), -1);
+    assert_eq!(loom_label_place(cs.as_ptr(), 2, false, [0].as_ptr(), 1, [0].as_ptr(), 0., placed.as_mut_ptr()), -1);
+    assert_eq!(loom_label_caret(placed.as_ptr(), 2, 2, 0, 2, 1), Caret { primary: 4., secondary: 4. });
+    assert_eq!(loom_label_caret(placed.as_ptr(), 2, 9, 0, 2, 1), Caret::default());
+    assert_eq!(loom_label_caret(none, 2, 2, 0, 2, 1), Caret::default());
+    assert_eq!((loom_label_character(placed.as_ptr(), 2, 9., -1), loom_label_character(none, 2, 9., -7)), (2, -7));
+    assert_eq!((loom_label_glyph(placed.as_ptr(), 2, 3.), loom_label_glyph(none, 2, 3.)), (Hit { location: 0, found: true }, Hit::default()));
+    assert_eq!(loom_label_extent(placed.as_ptr(), 2, 0, 2), Extent { min: 0., max: 10., found: true });
+    assert_eq!(loom_label_extent(none, 2, 0, 2), Extent::default());
+    let mut runs = [Run::default(); 2];
+    assert_eq!((loom_label_runs(placed.as_ptr(), 2, runs.as_mut_ptr()), runs[0].max), (1, 10.));
+    assert_eq!(loom_label_runs(placed.as_ptr(), 2, std::ptr::null_mut()), -1);
+    let rows = [Row { y: 0., location: 0, length: 2 }, Row { y: 10., location: 2, length: 1 }];
+    assert_eq!((loom_label_row_at(rows.as_ptr(), 2, 5.), loom_label_row_at(std::ptr::null(), 2, 5.), loom_label_row_at(rows.as_ptr(), 0, 5.)), (1, -1, -1));
+    assert_eq!((loom_label_row_of(rows.as_ptr(), 2, 3, 3), loom_label_row_of(rows.as_ptr(), 2, 4, 3), loom_label_row_of(std::ptr::null(), 2, 1, 3)), (1, -1, -1));
+}
+
 #[cfg(test)]
 #[test]
 fn loom_label_measure_uses_only_the_requested_slice() {
