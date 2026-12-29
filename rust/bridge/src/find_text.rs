@@ -963,6 +963,17 @@ fn adjoining_selection_lines_share_width_before_alignment_and_padding() {
 }
 
 #[test]
+fn selection_lines_of_nearly_equal_width_join_and_padding_widens_a_centered_line() {
+    let line = |x, y, width, flush| Line { rect: ControlRect { x, y, width, height: 10. }, flush };
+    let mut joined = [ControlRect::default(); 2];
+    line_rects(&[line(0., 0., 50., 0.), line(0., 12., 46., 0.)], &mut joined, 100., 10., 0., 0., 0.);
+    assert_eq!(joined.map(|r| r.width), [50., 50.]);
+    let mut centered = [ControlRect::default()];
+    line_rects(&[line(20., 3., 40., 0.5)], &mut centered, 100., 10., 5., 2., 1.);
+    assert_eq!(centered.map(|r| [r.x, r.y, r.width, r.height]), [[30., 1., 60., 13.]]);
+}
+
+#[test]
 fn selection_block_uses_neighbor_for_the_inside_turn() {
     let rows = [
         ControlRect {

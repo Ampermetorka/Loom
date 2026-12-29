@@ -9744,6 +9744,8 @@ control_calls! {
 mod callers;
 #[cfg(test)]
 mod portable_png;
+#[cfg(test)]
+mod text_selection;
 mod frame_clock;
 mod inline_media;
 mod image_cache;
