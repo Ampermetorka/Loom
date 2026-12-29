@@ -9075,6 +9075,7 @@ control_calls! {
     fn loom_style_anchor(name:*const u8,len:usize,rtl:bool) -> u8 = 5, code_text(name,len,5,|s|crate::page::style::anchor(s,rtl));
 }
 
+mod frame_clock;
 mod inline_media;
 use loom_render::text::letters;
 use crate::clock::ParsedCurve;
