@@ -103,6 +103,9 @@ fn simple(items: &[Input<'_>], mode: &str) -> Option<Vec<u8>> {
         inline_color, inline_marked, inline_style, rich_markdown, span_limits,
     };
     let (max_runs, max_bytes) = span_limits();
+    if items.len() > max_runs {
+        return None;
+    }
     let mut text = String::new();
     let mut body = Writer(Vec::with_capacity(128));
     let mut count = 0usize;
@@ -221,5 +224,13 @@ mod tests {
                 assert_eq!(direct, full, "{source:?} in {mode:?}");
             }
         }
+    }
+
+    #[test]
+    fn direct_styles_refuse_more_than_the_run_limit_instead_of_truncating() {
+        let fields = [("text", Text("x"))];
+        let (max_runs, _) = loom_runtime::span_storage::span_limits();
+        let items: Vec<_> = (0..=max_runs).map(|_| Record(&fields)).collect();
+        assert!(simple(&items, "").is_none());
     }
 }
