@@ -1169,6 +1169,18 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         return element.inHitShape(point, hosted: shape?.takesPointer(at: point))
     }
 
+    func visiblePlayback(in rect: CGRect) -> Set<ObjectIdentifier> {
+        guard !mountedLayers.isEmpty, !rect.isEmpty else { return [] }
+        let players: [Value] = pageSlots.mounts.compactMap { id, slot in
+            guard let name = mountedLayer(slot.element)?.hosted.playbackVisibleAncestorID else { return nil }
+            return .list([.int(Int(truncatingIfNeeded: id)), .string(name)])
+        }
+        guard !players.isEmpty, var answer = presentedPage?.observe([.string("visiblePlayback"), .list(players), .double(rect.minX), .double(rect.minY), .double(rect.width), .double(rect.height), .int(0), .double(0)]) else { return [] }
+        var visible = Set<ObjectIdentifier>()
+        while let id = answer.integer(8), let slot = pageSlots.mounts[id] { visible.insert(ObjectIdentifier(slot.element)) }
+        return visible
+    }
+
     package func missedLayers(at point: CGPoint) -> [Value] {
         guard !mountedLayers.isEmpty else { return [] }
         return pageSlots.mounts.compactMap { id, slot in

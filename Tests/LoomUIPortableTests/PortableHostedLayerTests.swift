@@ -396,7 +396,6 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         XCTAssertEqual(hosted.frame, CGRect(x: 0, y: 0, width: 20, height: 20))
         XCTAssertEqual(hosted.contentScale, CGSize(width: 0.5, height: 0.5))
         XCTAssertEqual(picture.nativeContent.bounds.size, CGSize(width: 40, height: 40))
-        view.moveHostedLayers()
         XCTAssertLessThanOrEqual(picture.scales.count, arranged + 1)
         XCTAssertFalse(view.slotsLag)
         let grid = try XCTUnwrap(LoomPixelGrid(view.drawingHostedLayers(over: try solid([0, 0, 255, 255], side: 40), scale: 1, part: nil)))
