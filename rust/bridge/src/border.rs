@@ -9485,3 +9485,61 @@ control_calls! {
     fn loom_time_enter(state:PickerEdit,field:isize,value:f64,busy:bool,enabled:bool,commit:bool) -> PickerEdit = state.rejected(),
         state.edit(|p| if commit { p.set_field(field as usize,value,busy,enabled) } else { p.enter(field as usize,value,busy,enabled) }.map(|t| (t,false)));
 }
+
+use loom_runtime::controls::editor_menu;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct EditorSelection {
+    start: usize,
+    end: usize,
+    update_typing: bool,
+}
+
+control_calls! {
+    fn loom_editor_guess_count(count:usize) -> usize = 0, count.min(editor_menu::MAX_GUESSES);
+    fn loom_editor_run_end(start:usize,prefix:usize) -> usize = start, editor_menu::mapped_run(start,prefix).end;
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_editor_allows(name: *const u8, length: usize, editable: bool, text_length: usize, speaking: bool) -> i8 {
+    guard(-1, || shown_string(name, length, |s| Some(editor_menu::allows(s, editable, text_length, speaking).map_or(-1, i8::from))).unwrap_or(-1))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_editor_valid_lookup(text: *const u8, length: usize) -> bool {
+    guard(false, || shown_string(text, length, |s| Some(editor_menu::valid_lookup(s))).unwrap_or(false))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_editor_replacement_order(pairs: *const usize, count: usize, scope_start: usize, scope_length: usize, out: *mut u32) -> usize {
+    guard(0, || {
+        if count > 1 << 24 || overlaps(pairs, count.saturating_mul(2), out, count) { return 0; }
+        lend_optional(pairs, count * 2, |pairs| {
+            lend_mut(out, count, |out| {
+                let (Some(pairs), Some(out)) = (pairs, out) else { return 0 };
+                let ranges: Vec<_> = pairs.chunks_exact(2).map(|p| p[0]..p[0].saturating_add(p[1])).collect();
+                let mut order = Vec::new();
+                editor_menu::replacement_order(&ranges, scope_start..scope_start.saturating_add(scope_length), &mut order);
+                for (slot, index) in out.iter_mut().zip(&order) { *slot = *index as u32; }
+                order.len().min(out.len())
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_editor_selection(initial_start: usize, initial_length: usize, scope_start: usize, scope_length: usize, edits: *const usize, count: usize) -> EditorSelection {
+    guard(EditorSelection::default(), || {
+        if count > 1 << 24 { return EditorSelection::default(); }
+        lend_optional(edits, count * 3, |edits| {
+            let Some(edits) = edits else { return EditorSelection::default() };
+            let chosen = editor_menu::adjusted(
+                initial_start..initial_start.saturating_add(initial_length),
+                scope_start..scope_start.saturating_add(scope_length),
+                edits.chunks_exact(3).map(|e| (e[0]..e[0].saturating_add(e[1]), e[2])),
+            );
+            EditorSelection { start: chosen.range.start, end: chosen.range.end, update_typing: chosen.update_typing }
+        })
+    })
+}

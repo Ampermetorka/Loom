@@ -150,4 +150,12 @@ typedef struct {
 LoomBridgeAnswer loom_text_edits(const uint8_t *_Nullable text, size_t length, const LoomTextEditMark *_Nullable marks, size_t count, const uint8_t *_Nullable replacements, size_t replacement_count);
 LoomBridgeAnswer loom_field_text_runs(const uint8_t *_Nullable text, size_t length, const int64_t *_Nullable starts, size_t count, const int64_t *_Nullable backwards, size_t backwards_count);
 
+typedef struct { size_t start, end; bool updateTyping; } LoomEditorSelection;
+size_t loom_editor_guess_count(size_t count);
+size_t loom_editor_run_end(size_t start, size_t prefix);
+int8_t loom_editor_allows(const uint8_t *_Nullable name, size_t length, bool editable, size_t textLength, bool speaking);
+bool loom_editor_valid_lookup(const uint8_t *_Nullable text, size_t length);
+size_t loom_editor_replacement_order(const size_t *_Nullable pairs, size_t count, size_t scopeStart, size_t scopeLength, uint32_t *_Nullable out);
+LoomEditorSelection loom_editor_selection(size_t initialStart, size_t initialLength, size_t scopeStart, size_t scopeLength, const size_t *_Nullable edits, size_t count);
+
 #endif
