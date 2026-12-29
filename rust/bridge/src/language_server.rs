@@ -16,19 +16,30 @@ pub(crate) fn run(_: u64, launch: &[u8], output: &mut [u8]) -> bool {
 }
 
 #[cfg(not(feature = "language-server"))]
-pub(crate) fn request(_: u64, _: &[u8]) -> crate::LoomBridgeAnswer {
-    crate::FAILED_ANSWER
-}
+#[path = "../../tools/src/scenario.rs"]
+#[allow(dead_code)]
+mod scenario;
 
 #[cfg(feature = "language-server")]
+use loom_tools::scenario;
+
+mod scenarios;
+
 pub(crate) fn request(_: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
     crate::bytes(|| {
         let result = std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .stack_size(16 << 20)
                 .spawn_scoped(scope, move || {
-                    let request = loom_compiler::json::read(input, 1 << 20, 48, true)?;
-                    Some(hosted::call(&request))
+                    use loom_compiler::language::Fields;
+                    let request = loom_compiler::json::read(input, 2_000_032, 52, true)?;
+                    if request.string("operation") == Some("scenario") {
+                        return Some(scenarios::call(&request));
+                    }
+                    #[cfg(feature = "language-server")]
+                    return Some(hosted::call(&request));
+                    #[cfg(not(feature = "language-server"))]
+                    None
                 })
                 .ok()?
                 .join()
