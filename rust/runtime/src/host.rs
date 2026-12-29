@@ -177,6 +177,7 @@ pub enum SceneEvent {
     Frozen(String),
     Sensor(String, String),
     Arrive(String),
+    Animation(String, String, String),
     Settled,
     Physics { handler: &'static str, bodies: Vec<String>, impulse: Option<f64> },
 }

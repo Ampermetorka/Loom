@@ -1,4 +1,5 @@
 mod ascii;
+mod clip_events;
 pub use ascii::AsciiStyle;
 pub(super) use ascii::AsciiNode;
 mod deformed_mesh;
@@ -742,6 +743,7 @@ impl DocumentScene {
                     let clip = spec.text("clip").or_else(|| r.text("play")).unwrap_or_default();
                     (asset, Play {
                         clip: clip.to_owned(),
+                        events: r.clip_events(),
                         looped: spec.boolean("loop", true),
                         layers: r.clip_layers(),
                         blend: spec.float("blend", 0.),

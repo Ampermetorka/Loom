@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::bones::{Bones, BoundPart, Reaches};
 use crate::bounds::{Bounds, Ext, high, magnitude};
 use crate::clip::Clip;
+use crate::markers::ClipEvents;
 use crate::morph::{Layout, Morph, Reach};
 use loom_model_payload::{self as payload, Error, clip_key};
 use loom_scene_3d::{ModelAsset, Submesh, Trust};
@@ -304,6 +305,7 @@ struct Playback {
     scratch: Scratch,
     skin: Option<Arc<[Mat4]>>,
     spec: Option<Play>,
+    events: ClipEvents,
 }
 
 impl AnimationSource for Model<'static> {
@@ -314,13 +316,15 @@ impl AnimationSource for Model<'static> {
             scratch: Scratch::default(),
             skin: None,
             spec: None,
+            events: ClipEvents::default(),
         })
     }
 }
 
 impl ModelPlayer for Playback {
     fn configure(&mut self, spec: &Play) {
-        let (model, player) = (&*self.model, &mut self.player);
+        let (model, player, events) = (&*self.model, &mut self.player, &mut self.events);
+        events.add(model, player, &spec.events);
         let last = self.spec.replace(spec.clone());
         let last = last.as_ref();
         if spec.rate != last.and_then(|last| last.rate) && let Some(rate) = spec.rate {
@@ -339,6 +343,7 @@ impl ModelPlayer for Playback {
                     let resumes = is_same && is_current && !player.is_finished(model);
                     let start = if resumes { Some(player.time()) } else { spec.start };
                     player.play(model, clip, spec.looped, spec.blend, spec.speed, start);
+                    if !resumes { events.start(model, player); }
                 }
             }
         }
@@ -355,6 +360,7 @@ impl ModelPlayer for Playback {
             ModelCommand::Play { clip, looped, blend, speed } => {
                 let Some(clip) = model.clip(clip) else { return false };
                 self.player.play(model, clip, looped, blend, speed, None);
+                self.events.start(model, &self.player);
             }
             ModelCommand::Stop => self.player.stop(),
             ModelCommand::Speed(speed) => self.player.set_speed(speed),
@@ -365,7 +371,8 @@ impl ModelPlayer for Playback {
 
     fn advance(&mut self, dt: f32) -> Option<Bounds> {
         let model = &*self.model;
-        self.player.advance(model, dt);
+        let span = self.player.advance(model, dt);
+        self.events.pass(model, &self.player, false, span);
         if !self.player.is_dirty() { return None; }
         let skin = self.skin.get_or_insert_with(|| vec![[[0.; 4]; 4]; model.bind().len()].into());
         self.player.evaluate(model, &mut self.scratch, Arc::make_mut(skin));
@@ -373,6 +380,8 @@ impl ModelPlayer for Playback {
     }
 
     fn moving(&self) -> bool { self.player.is_active(&*self.model) }
+
+    fn take_events(&mut self) -> Vec<(String, String)> { std::mem::take(&mut self.events.pending) }
 
     fn skin(&self) -> Option<&Arc<[Mat4]>> { self.skin.as_ref() }
 }

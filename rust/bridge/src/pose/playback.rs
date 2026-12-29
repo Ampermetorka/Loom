@@ -1,9 +1,8 @@
 use super::LoomPoseSample;
 use crate::{LoomBridgeAnswer, keep};
-use loom_model_poses::{Durations, Layer, Mode, Player, Sample};
+use loom_model_poses::{Durations, Layer, MOST_PENDING as MARKERS, Markers, Mode, Player, Sample};
 use std::sync::Mutex;
 
-const MARKERS: usize = 16;
 const SAMPLES: usize = 7;
 
 #[derive(Clone, Copy, Default)]
@@ -34,7 +33,7 @@ pub struct Status {
 struct Controller {
     player: Player,
     clips: Durations,
-    events: Vec<(f32, u32)>,
+    events: Markers,
     indices: [u32; MARKERS],
     start: bool,
 }
@@ -46,7 +45,7 @@ pub fn open(durations: &[f32]) -> LoomBridgeAnswer {
             Some(Mutex::new(Controller {
                 player: Player::unbound(),
                 clips: Durations(durations.to_vec()),
-                events: Vec::new(),
+                events: Markers::default(),
                 indices: [0; MARKERS],
                 start: false,
             }))
@@ -94,15 +93,7 @@ pub fn events(id: u64, times: &[f32], base: usize, extra: usize) {
     if base > times.len() || extra > times.len() - base {
         return;
     }
-    with(id, |c| {
-        c.events.clear();
-        c.events
-            .extend(times.iter().enumerate().map(|(i, &t)| (t, i as u32)));
-        let (local, all) = c.events[base..].split_at_mut(extra);
-        for group in [local, all] {
-            group.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        }
-    });
+    with(id, |c| c.events.set(times.iter().copied(), base, extra));
 }
 
 pub fn markers(id: u64, out: &mut [u32]) -> bool {
@@ -170,19 +161,10 @@ pub fn advance(id: u64, dt: f32, pending: usize, out: &mut [LoomPoseSample]) -> 
         let span = p.advance(&c.clips, dt);
         let at_start = std::mem::take(&mut c.start) && p.time() == 0.;
         let mut hits = 0;
-        if pending < MARKERS && (at_start || span.is_some()) {
-            for &(t, index) in &c.events {
-                if (at_start && t.abs() <= 1e-5)
-                    || span.is_some_and(|s| s.crosses(t, c.clips.0[s.clip]))
-                {
-                    c.indices[hits] = index;
-                    hits += 1;
-                    if pending + hits == MARKERS {
-                        break;
-                    }
-                }
-            }
-        }
+        c.events.pass(at_start, span, &c.clips, pending, |index| {
+            c.indices[hits] = index;
+            hits += 1;
+        });
         out[0] = LoomPoseSample {
             clip: p.clip().map_or(-1, |i| i as i32),
             root: -1,

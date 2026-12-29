@@ -77,6 +77,10 @@ impl ModelPlayer for Counted<Box<dyn ModelPlayer>> {
         self.0.moving()
     }
 
+    fn take_events(&mut self) -> Vec<(String, String)> {
+        self.0.take_events()
+    }
+
     fn skin(&self) -> Option<&Arc<[Matrix]>> {
         self.0.skin()
     }

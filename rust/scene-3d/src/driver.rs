@@ -126,6 +126,18 @@ impl Driver {
         self.resting.retain(|k, _| keep(k));
     }
 
+    pub(crate) fn take_clip_events(&mut self) -> Vec<(Id, String, String)> {
+        let snapshot = self.scene.snapshot();
+        let mut events = Vec::new();
+        for (&key, track) in &mut self.playing {
+            let (Some(id), Some(player)) = (snapshot.authored(key), &mut track.player) else { continue };
+            events.extend(player.take_events().into_iter().map(|(name, clip)| (id, name, clip)));
+        }
+        events.sort_by_key(|event| event.0.index);
+        events.truncate(16);
+        events
+    }
+
     pub const MAX_SCENES: usize = 4;
     pub fn new(trust: Trust) -> Self {
         Self {

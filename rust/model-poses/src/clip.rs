@@ -191,6 +191,8 @@ struct Group {
 
 #[derive(Debug)]
 pub struct Clip {
+    pub(crate) name: String,
+    pub(crate) events: Vec<(f32, String)>,
     duration: f32,
     groups: Vec<Group>,
     covers_exact: usize,
@@ -275,6 +277,8 @@ impl Clip {
             0
         };
         Self {
+            name: clip.map(|clip| clip.name).or(morphs.map(|clip| clip.name)).unwrap_or_default().to_owned(),
+            events: clip.map_or(&[][..], |clip| &clip.events).iter().map(|event| (event.time, event.name.to_owned())).collect(),
             duration: higher(
                 clip.map_or(0.0, |clip| clip.duration),
                 morphs.map_or(0.0, |clip| clip.duration),
