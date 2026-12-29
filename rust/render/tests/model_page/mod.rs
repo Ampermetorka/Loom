@@ -27,7 +27,7 @@ impl TextHost for Host {
     }
 }
 
-fn hero() -> Arc<ModelResource> {
+pub fn hero() -> Arc<ModelResource> {
     ModelLibrary::default()
         .asset("hero.glb", None, Some(&demo_model(false)), SceneTrust::App)
         .unwrap()
@@ -38,10 +38,19 @@ pub fn played(
     frames: usize,
     events: &[(usize, Event<'_>)],
 ) -> (Vec<Arc<[u8]>>, String) {
+    played_by(hero(), model, frames, events)
+}
+
+pub fn played_by(
+    hero: Arc<ModelResource>,
+    model: &str,
+    frames: usize,
+    events: &[(usize, Event<'_>)],
+) -> (Vec<Arc<[u8]>>, String) {
     let source = format!(
         "import g3d\nstate paused = false\nstate rate = 0\nstate heard = \"\"\n\
          on animationEvent(name, id, clip) {{ heard = \"\\(heard)\\(name) \\(id) \\(clip), \" }}\n\
-         on walk() {{ g3d.play(\"hero\", \"walk\") }}\non stop() {{ g3d.stop(\"hero\") }}\n\
+         on play(clip) {{ g3d.play(\"hero\", clip) }}\non stop() {{ g3d.stop(\"hero\") }}\n\
          on speed(value) {{ g3d.setSpeed(\"hero\", value) }}\non seek(value) {{ g3d.setTime(\"hero\", value) }}\n\
          on joint(name) {{ heard = \"\\(g3d.jointPosition(\"hero\", name))\" }}\n\
          Scene3D(camera: .ortho(size: 4, position: [0, 1.5, 10], target: [0, 1.5, 0]), shadows: false) {{\n\
@@ -80,7 +89,7 @@ pub fn played(
         });
     let mut page = Page::open_bytes(&bytes, Trust::App, &[], &actions, surface, &mut Host).unwrap();
     let mut pictures = ScenePictures::default();
-    pictures.models.push(("hero.glb".into(), hero()));
+    pictures.models.push(("hero.glb".into(), hero));
     let shown = (0..frames)
         .map(|frame| {
             surface.now = 1. + frame as f64 / 16.;

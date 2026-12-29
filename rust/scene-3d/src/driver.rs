@@ -33,6 +33,7 @@ impl<P: ModelPoses> ModelPoses for Posing<'_, P> {
 
 pub struct Driver {
     playing: std::collections::HashMap<u64, Playback>,
+    resting: std::collections::HashMap<u64, Playback>,
     pose_changes: Vec<(Id, Bounds)>,
     pub scene: Scene,
     pub(crate) ascii: Option<AsciiStyle>,
@@ -95,6 +96,7 @@ pub struct AsciiFrame<'a> {
 impl Driver {
     pub(crate) fn play(&mut self, key: u64, request: Option<(u32, Play)>) {
         let Some((asset, spec)) = request else {
+            self.resting.remove(&key);
             if self.playing.remove(&key).is_some() { self.picture.changed_material.push(key); }
             return;
         };
@@ -104,23 +106,31 @@ impl Driver {
                 if let Some(player) = &mut current.player { player.configure(&current.spec); }
             }
         } else {
-            self.playing.insert(key, Playback { asset, spec, player: None });
+            let (from, into) = if spec.clip.is_empty() { (&mut self.playing, &mut self.resting) } else { (&mut self.resting, &mut self.playing) };
+            from.remove(&key);
+            into.insert(key, Playback { asset, spec, player: None });
         }
     }
 
     pub(crate) fn command_model(&mut self, key: u64, command: ModelCommand<'_>) -> bool {
-        let player = self.playing.get_mut(&key).and_then(|track| track.start(&self.resources));
-        player.is_some_and(|player| player.command(command))
+        let is_resting = self.resting.contains_key(&key);
+        let tracks = if is_resting { &mut self.resting } else { &mut self.playing };
+        let player = tracks.get_mut(&key).and_then(|track| track.start(&self.resources));
+        let is_done = player.is_some_and(|player| player.command(command));
+        if is_resting && is_done { self.playing.extend(self.resting.remove_entry(&key)); }
+        is_done
     }
 
     pub(crate) fn retain_players(&mut self, keep: impl Fn(&u64) -> bool) {
         self.playing.retain(|k, _| keep(k));
+        self.resting.retain(|k, _| keep(k));
     }
 
     pub const MAX_SCENES: usize = 4;
     pub fn new(trust: Trust) -> Self {
         Self {
             playing: Default::default(),
+            resting: Default::default(),
             pose_changes: Vec::new(),
             deformables: Default::default(),
             materials: Default::default(),
@@ -187,7 +197,7 @@ impl Driver {
                 return Ok(());
             }
         }
-        for track in self.playing.values_mut().filter(|track| track.asset == id) {
+        for track in self.playing.values_mut().chain(self.resting.values_mut()).filter(|track| track.asset == id) {
             track.player = None;
         }
         self.picture.model(id, resource.as_deref());
@@ -287,8 +297,7 @@ impl Driver {
         let mut animating = false;
         for (&key, track) in &mut self.playing {
             let Some(id) = self.scene.authored(key) else { continue };
-            if !track.spec.clip.is_empty() { track.start(&self.resources); }
-            if let Some(player) = &mut track.player {
+            if let Some(player) = track.start(&self.resources) {
                 if let Some(bounds) = player.advance(step as f32) {
                     self.pose_changes.push((id, bounds));
                 }
