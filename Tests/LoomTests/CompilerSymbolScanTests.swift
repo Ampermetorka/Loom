@@ -881,8 +881,8 @@ final class CompilerSymbolScanTests: XCTestCase {
             XCTAssertEqual(path, "./mod.loom")
             return LoomModuleSource(id: "mod.loom", text: moduleSource)
         })
-        let rt = LoomRuntime(document: try Document(data: doc.encoded()), trust: .app)
-        _ = rt.flush()
+        let rt = LoomTestPage(document: try Document(data: doc.encoded()), trust: .app)
+        rt.flush()
         XCTAssertEqual(rt.value(of: "item"), Value.record(["label": .string("FromModule")]))
     }
 
