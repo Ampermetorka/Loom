@@ -118,7 +118,7 @@ mod scene;
 pub use scene::physics::plans as physics_plans;
 mod scroll_path;
 mod pin_scroll;
-pub use pin_scroll::{PinBounds, PinPlacement, PinPosition, PinScroll, PinSpan};
+pub use pin_scroll::{PinBounds, PinLayer, PinPlacement, PinPosition, PinScroll, PinSpan};
 pub(crate) use scroll_path::PathShift;
 pub use scroll_path::ScrollPath;
 pub(crate) use scene::sprite::Note as SpriteNote;

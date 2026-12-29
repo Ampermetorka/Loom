@@ -1291,7 +1291,7 @@ pub fn decision(target: f64, old: f64, animated: bool, duration: f64) -> ScrollD
     }
 }
 
-pub use loom_runtime::display::{PinBounds, PinPlacement};
+pub use loom_runtime::display::{PinBounds, PinLayer, PinPlacement};
 
 #[repr(C)]
 #[derive(Default)]

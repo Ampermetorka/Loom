@@ -10447,6 +10447,24 @@ control_calls! {
     fn loom_span_place(bounds:scroll::PinBounds,offset:f64,scale:f64,viewport:f64,leaders:*const scroll::PinBounds,count:usize,path:*const f64,length:usize,relative:bool,spot:f64)
         -> scroll::PinPlacement = scroll::PinPlacement { leader: -1, ..Default::default() },
         lend(leaders, count, |values| lend(path, length, |steps| bounds.along(offset, scale, viewport, values.unwrap_or_default().iter().copied(), steps.unwrap_or_default(), relative, spot)));
+    fn loom_span_layer(start:f64,end:f64,height:f64,origin:f64,viewport:f64,
+        first:isize,target:isize,before:bool,lower:bool,level:isize,rule:scroll::PinBounds) -> scroll::PinLayer = scroll::PinLayer::default(), {
+        scroll::PinLayer::resolve(start, end, height, origin, viewport, first, target,
+            before, lower, level, rule).unwrap_or_default()
+    };
+    fn loom_span_leaders(layers:*const scroll::PinLayer,count:usize,index:usize,out:*mut usize) -> usize = 0, {
+        let mut size = 0;
+        let result = fill(layers, count, out, count, |layers, output| {
+            let Some(layer) = layers.get(index) else { return false };
+            size = layer.leaders(layers, output);
+            true
+        });
+        if result == DONE { size } else { 0 }
+    };
+    fn loom_span_moved(from:f64,old_end:f64,offset:f64,end:f64,handler:bool) -> bool = false,
+        scroll::PinLayer::moved(from, old_end, offset, end, handler);
+    fn loom_span_keeps(origin:f64,at:f64,old:f64,previous:f64,distance:f64) -> bool = false,
+        scroll::PinLayer::keeps(origin, at, old, previous, distance);
     fn loom_span_range(offsets:*const f64,heights:*const f64,count:usize,origin:f64,top:f64,bottom:f64,window:bool,previous:usize,old:scroll::PinRange)
         -> scroll::PinRange = scroll::PinRange::default(), {
             lend(offsets, count, |ys| lend(heights, count, |hs| {
@@ -11041,6 +11059,7 @@ control_calls! {
 
 impl Number for scroll::SwipeLabel {}
 impl Number for scroll::PinBounds {}
+impl Number for scroll::PinLayer {}
 #[unsafe(no_mangle)]
 extern "C" fn loom_swipe_layout(p:scroll::SwipePlacement,labels:*const scroll::SwipeLabel,count:usize)->LoomBridgeAnswer{
     guard(FAILED_ANSWER, || {
