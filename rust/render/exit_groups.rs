@@ -279,6 +279,13 @@ fn exacts(batch: &Batch<'_>, held: Range<usize>) -> Vec<(Range<usize>, Frame)> {
     batch.wholes.get(held).unwrap_or_default().iter().filter(|whole| whole.round.is_some() && whole.ramp.is_none()).map(|whole| (whole.items.clone(), whole.quad.shape.frame)).collect()
 }
 
+fn gradient_start(held: usize, extra: usize) -> Result<u32, Error> {
+    if held.saturating_add(extra) > 1 << 20 {
+        return Err(Error::Limit);
+    }
+    Ok(held as u32)
+}
+
 fn recut(batch: &mut Batch<'_>, s: &mut super::Stage, item: &Item, around: &[super::layer::Round], is_apart: bool) -> Result<bool, Error> {
     use super::super::Fill;
     let Shape::Quad(bounds, radii, fill, edges, border) = &item.shape else { return Ok(false) };
@@ -299,11 +306,13 @@ fn recut(batch: &mut Batch<'_>, s: &mut super::Stage, item: &Item, around: &[sup
     let quad = super::Quad { shape: boxed(bounds, radii, item.curve), color: INSIDE, border: edges.top.into(), border_color: LINE, gradient: None };
     let whole = loom_render::clip::RoundedRect::pixels(quad.shape, scale).rect;
     let (clips, depth, start) = (batch.clips, batch.depth, s.frame.items.len());
-    if is_apart {
-        batch.depth = 0;
+    let base = if is_apart { 0 } else { depth };
+    if base + around.len() > clips.len() {
+        return Err(Error::Limit);
     }
+    batch.depth = base;
     for round in around {
-        *batch.clips.get_mut(batch.depth).ok_or(Error::Limit)? = loom_render::clip::RoundedRect::pixels(boxed(&round.clip, &round.radii, round.curve), scale);
+        batch.clips[batch.depth] = loom_render::clip::RoundedRect::pixels(boxed(&round.clip, &round.radii, round.curve), scale);
         batch.depth += 1;
     }
     s.clips.push(item.clip);
@@ -320,7 +329,11 @@ fn recut(batch: &mut Batch<'_>, s: &mut super::Stage, item: &Item, around: &[sup
             (_, &Fill::Gradient { angle, start, len }) => {
                 let place = loom_render::clip::RoundedRect::pixels(boxed(place, radii, item.curve), scale).rect;
                 let [from, size] = whole.rebase(place, angle.into());
-                let (first, stops) = (frame.stops.len() as u32, start as usize..start as usize + usize::from(len));
+                let first = gradient_start(frame.stops.len(), usize::from(len))?;
+                let stops = start as usize..start as usize + usize::from(len);
+                if stops.end > frame.stops.len() {
+                    return Err(Error::Index);
+                }
                 for at in stops {
                     let (stop, color) = frame.stops[at];
                     frame.stops.push(((from + f64::from(stop) * size) as f32, color));
@@ -345,7 +358,9 @@ impl Whole {
         let (mut shape, curve) = s.frame.items.drain(start..).next_back().map(|item| (item.shape, item.curve)).ok_or(Error::Limit)?;
         if let Some(ramp) = &self.ramp && let Shape::Quad(_, _, fill, ..) = &mut shape {
             let (angle, stops) = &**ramp;
-            *fill = super::super::Fill::Gradient { angle: *angle, start: s.frame.stops.len() as u32, len: stops.len() as u16 };
+            let start = gradient_start(s.frame.stops.len(), stops.len())?;
+            let len = u16::try_from(stops.len()).map_err(|_| Error::Limit)?;
+            *fill = super::super::Fill::Gradient { angle: *angle, start, len };
             s.frame.stops.extend_from_slice(stops);
         }
         Ok((shape, curve))
@@ -3333,6 +3348,14 @@ mod tests {
         assert_eq!(replay(51. / 255., below_half), 25. / 255.);
         assert_eq!(replay(1., 0.5), 128. / 255.);
         assert_eq!(replay(22. / 255., 0.75), 16. / 255.);
+    }
+
+    #[test]
+    fn replayed_gradients_share_the_cut_stop_limit() {
+        let limit = 1 << 20;
+        assert_eq!(gradient_start(limit - 2, 2), Ok((limit - 2) as u32));
+        assert_eq!(gradient_start(limit - 1, 2), Err(Error::Limit));
+        assert_eq!(gradient_start(usize::MAX, 1), Err(Error::Limit));
     }
 
     #[test]
