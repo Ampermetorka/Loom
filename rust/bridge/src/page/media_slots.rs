@@ -224,7 +224,7 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, presented: &[Input<'_>]) 
 fn motion(page: &mut Page<'_>, found: &Ancestry) -> Option<Affine> {
     let mut result = Affine::scaled(1., 1.);
     for &at in &found.tracks {
-        let frame = page.inspected_frame(at).ok()?;
+        let frame = page.resting_frame_in(at, None).ok()?;
         let layout = page.snapshot().ok()?.layout;
         let element = layout.element(at as usize)?;
         if let Some(current) = layout.moving_transform(element, frame) {
@@ -377,7 +377,7 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, presented: &[Input<'_>],
     let inspect = |page: &mut Page<'_>, index| {
         if has_projection || cube.is_some() && index == at as u32 { page.unposed_frame(index).ok() }
         else if found.path_scale.is_some() { page.scroll_frame(index, None).ok()? }
-        else { page.inspected_frame_in(index, local).ok() }
+        else { page.resting_frame_in(index, local).ok() }
     };
     let mut frame = inspect(page, at as u32)?;
     let layout = page.snapshot().ok()?.layout;
@@ -1147,4 +1147,33 @@ fn a_hosted_media_slot_matches_fit_thickness_shift_rotate_raw_and_roll() {
     assert!(!schedule(id).0);
     assert_corners_near(settled, rest, "rich settled");
     assert!(crate::free(id));
+}
+
+#[test]
+fn a_motion_that_a_layer_plays_leaves_the_slot_where_the_layout_puts_it() {
+    use super::{host, motion_tests::{change, hosted, test_document, test_page}, queries};
+    let media = r#"Media("m").frame(width: 50, height: 40)"#;
+    let seconds = r#"animation(duration: 0.4, curve: "linear")"#;
+    for (content, start) in [
+        (format!(r#"if on {{ {media}.transition("grow@0.2/0.4/linear") }}"#), [0., 0., 50., 40.]),
+        (format!(r#"if on {{ {media}.transition("slideBottom/0.4/linear") }}"#), [0., 0., 50., 40.]),
+        (format!(r#"if on {{ ZStack {{ {media} }}.transition("grow@0.2/0.4/linear") }}"#), [0., 0., 50., 40.]),
+        (format!("{media}.margin(leading: on ? 80 : 0).{seconds}"), [80., 0., 50., 40.]),
+        (format!("{media}.offset(x: on ? 80 : 0).{seconds}"), [0., 0., 50., 40.]),
+        (format!(r#"if on {{ {media}.margin(leading: 80).matchedGeometry("m").{seconds} }} else {{ {media}.matchedGeometry("m").{seconds} }}"#), [80., 0., 50., 40.]),
+    ] {
+        let source = format!("state on = false\nZStack(alignment: .topLeading) {{ {content} }}.fillWidth().fillHeight()");
+        let pages = [test_page(&source), hosted(host::tests::hosted_document(&test_document(&source), 1))];
+        for page in pages { change(page, 0.5, false); }
+        for time in [1., 1.2, 1.5] {
+            let [drawn, layered] = pages.map(|page| {
+                change(page, time, true);
+                let bytes = queries::query(page, &[Input::Text("mediaSlots")]).unwrap();
+                [25, 33, 41, 49].map(|i| f64::from_le_bytes(bytes[i..i + 8].try_into().unwrap()))
+            });
+            if time == 1. { assert_eq!(drawn, start, "{content}"); }
+            for (a, b) in drawn.into_iter().zip(layered) { assert!((a - b).abs() < 0.001, "{content} at {time}: {drawn:?} {layered:?}"); }
+        }
+        for page in pages { assert!(crate::free(page)); }
+    }
 }

@@ -2333,6 +2333,15 @@ impl<'doc> Page<'doc> {
         self.interaction.as_ref().and_then(|state| state.view.inspected_frame_in(instance, container)).ok_or(Error::PageFault)
     }
 
+    pub fn resting_frame_in(&mut self, instance: u32, container: Option<u32>) -> Result<Frame> {
+        self.sync_controls()?;
+        let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
+        view.restore_projected();
+        let frame = view.inspected_frame_in(instance, container).ok_or(Error::PageFault);
+        view.project_motion(&self.layout);
+        frame
+    }
+
     pub fn context_hit(&mut self, point: Point, text_menu: bool) -> Result<Option<crate::controls::hit::Hit>> {
         Ok(match self.context_menu(point, text_menu)? {
             ContextMenu::Hit(hit) => Some(hit),
