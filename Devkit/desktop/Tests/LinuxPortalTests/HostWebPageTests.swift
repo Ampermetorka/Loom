@@ -323,6 +323,37 @@ final class HostWebPageTests: XCTestCase {
         assertPointer(received[5], kind: 0, button: 1, held: false)
     }
 
+    func testViewportRetriesAfterARejectedSizeCommand() throws {
+        try startCommandLogger()
+        let engine = HostWebEngine.shared
+        let pane = Pane()
+        pane.frame = CGRect(x: 0, y: 0, width: 100, height: 80)
+        let page = HostWebPage([:], pane: pane, client: Client())
+        let original = engine.sendCommand
+        defer {
+            engine.sendCommand = original
+            page.close()
+        }
+        var sizeCommands = 0
+        var rejectFirst = true
+        engine.sendCommand = { command in
+            guard let data = command.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  object["do"] as? String == "size" else { return original(command) }
+            sizeCommands += 1
+            if rejectFirst {
+                rejectFirst = false
+                return false
+            }
+            return original(command)
+        }
+
+        page.show(in: 1, area: pane.frame, clip: pane.frame)
+        page.show(in: 1, area: pane.frame, clip: pane.frame)
+
+        XCTAssertEqual(sizeCommands, 2)
+    }
+
     func testReplacingOpenOptionsIgnoresSynchronousAndDelayedStaleCallbacks() throws {
         try startCommandLogger()
         let page = trackingReleases(pane: pane, client: Client())

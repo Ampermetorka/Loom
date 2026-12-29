@@ -106,9 +106,9 @@ public final class HostWebPage: LinuxWebPage {
         guard let pane, case let width = pane.bounds.width, width > 0 else { return }
         let next = (width: Int(area.width.rounded()), height: Int(area.height.rounded()), scale: Double(area.width / width), isDark: pane.isDark)
         guard place.map({ $0 != next }) ?? true, next.width > 0, next.height > 0 else { return }
+        guard send("size", ["width": next.width, "height": next.height, "scale": next.scale, "dark": next.isDark]) else { return }
         place = next
         scale = next.scale
-        send("size", ["width": next.width, "height": next.height, "scale": next.scale, "dark": next.isDark])
     }
 
     public func hide() {
