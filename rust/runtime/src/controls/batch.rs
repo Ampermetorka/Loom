@@ -145,6 +145,7 @@ pub struct Target {
     pub scroller_reach: f64,
     pub hides_indicators: bool,
     pub covers: bool,
+    pub code_cells: u8,
 }
 
 impl Target {
@@ -684,6 +685,12 @@ pub(super) fn pressed(walk: &mut HitWalk, scene: &Scene<'_>, p: Point) -> Option
         let Some(t) = scene.targets.get(hit.instance as usize) else {
             return false;
         };
+        if t.code_cells != 0 {
+            let frame = crate::model::Frame { x: 0., y: 0., ..scene.tree.nodes[hit.instance as usize].frame };
+            if super::code_entry::CodeCells::new(frame, t.code_cells).index(hit.point).is_none() {
+                return false;
+            }
+        }
         if cover.hides(scene.tree.nodes, scene.targets, hit.instance, |_| true) {
             return false;
         }

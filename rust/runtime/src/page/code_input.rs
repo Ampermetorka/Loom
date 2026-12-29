@@ -127,13 +127,6 @@ impl Page<'_> {
         Ok(point.and_then(|point| CodeCells::new(frame, count).index(point)))
     }
 
-    pub(super) fn acts_around(&self, instance: u32) -> bool {
-        let instances = self.session.instances();
-        let targets = self.interaction.as_ref().map_or(&[][..], |state| state.view.targets());
-        let parent = |id: &u32| instances.get(*id as usize).and_then(|node| node.parent);
-        std::iter::successors(parent(&instance), parent).any(|id| targets.get(id as usize).is_some_and(|target| target.control.interactive()))
-    }
-
     pub(super) fn pick_cell(
         &mut self,
         instance: u32,

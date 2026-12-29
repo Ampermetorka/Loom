@@ -5902,6 +5902,33 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_click_between_code_cells_reaches_the_surrounding_tap() {
+        use Input::{Bool, Int, List, Null, Text};
+
+        install_field_host();
+        let id = hosted(r#"
+            state log = ""
+            state code = "1"
+            VStack(spacing: 0) {
+                CodeField(count: 4, code: $code).frame(width: 200, height: 160)
+                    .onTap { log += "submit" }
+            }.onTap { log += "around" }
+        "#);
+        let click = |x| {
+            reported(id, 1., &[List(&[Int(0), Int(x), Int(80), Int(1)])]);
+            reported(id, 1., &[List(&[Int(16), Null, Int(x), Int(80), Int(1), Bool(false)])]);
+            reported(id, 1., &[List(&[Int(1), Int(x), Int(80), Null, Bool(false), Int(1)])]);
+        };
+        click(172);
+        reported(id, 1., &[List(&[Int(12), Text("4")])]);
+        assert_eq!(field_state(id).0, "");
+        assert_eq!(field_state(id).1, "14");
+        click(100);
+        assert_eq!(field_state(id).0, "around");
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_code_field_tells_its_document_every_digit() {
         let id = open(
             "state code = \"12\"

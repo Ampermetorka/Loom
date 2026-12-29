@@ -1540,6 +1540,9 @@ impl ControlPage {
                 }
             };
             let target = self.targets.last_mut().unwrap();
+            if n.kind == Element::CodeField {
+                target.code_cells = tree.style(e).columns.max(1);
+            }
             if has_button_feedback && !target.control.disabled && self.button_feedback.applies(session, n.kind, props)? {
                 target.press_feedback = true;
                 let press = props.iter().rev().find(|p| p.key == 59).map_or(Value::Null, |p| p.value);
