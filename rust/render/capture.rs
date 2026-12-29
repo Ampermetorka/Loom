@@ -210,6 +210,12 @@ impl Capture {
         self.presenter.borrow().swapped_media.clone()
     }
 
+    #[cfg(test)]
+    pub(super) fn present(&mut self, scene: super::Scene) -> Result<image::RgbaImage, Error> {
+        self.presenter.borrow_mut().scene = Some(scene);
+        self.expose()
+    }
+
     pub fn expose(&mut self) -> Result<image::RgbaImage, Error> {
         let image = self
             .context

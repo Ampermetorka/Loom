@@ -217,7 +217,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     func ringFraction(_ id: String) -> Double? { var reply = observe([.string("ringFraction"), .string(id)]); return reply?.double() }
-    var nextWake: Double? { var reply = observe([.string("frameWake"), .double(now)]); return reply?.double() }
+    var nextWake: Double? { nextWake(includingParts: false) }
+    func nextWake(includingParts: Bool) -> Double? {
+        var reply = observe([.string(includingParts ? "nextWake" : "frameWake"), .double(now)])
+        return reply?.double()
+    }
 
     func pictureClip(_ name: String, inPage: Bool = false) -> CGRect? { var reply = observe([.string(inPage ? "pictureClipInPage" : "pictureClip"), .string(name)]); return reply?.rect() }
 
@@ -436,7 +440,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if needsPlaces, let view = (runtime.delegate as? Screen)?.hostingView, view.followsScroll {
             for (element, _) in places(runtime) { view.preservePendingScroll(element) }
         }
-        if !needsPlaces || runtime.hasPendingChanges && runtime.dirty || !framesCurrent && !runtime.adoptFrames(runtime) { layout() }
+        if !needsPlaces || runtime.hasPendingChanges && runtime.dirty { layout() }
+        else if !framesCurrent {
+            framesCurrent = runtime.adoptFrames(runtime)
+            if !framesCurrent { layout() }
+        }
         rowCounts.removeAll(keepingCapacity: true)
         for (element, place) in places(runtime) {
             rowCounts[ObjectIdentifier(element)] = place.count

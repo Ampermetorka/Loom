@@ -663,8 +663,12 @@ impl Draw {
     }
 
     pub fn paint(&self, window: &mut Window) {
+        self.paint_at(gpui::Point::default(), window);
+    }
+
+    pub(super) fn paint_at(&self, by: gpui::Point<Pixels>, window: &mut Window) {
         let scale = window.scale_factor();
-        let (bounds, image) = (stage::settled(self.bounds, scale), stage::settled(self.image, scale));
+        let (bounds, image) = (stage::settled(self.bounds + by, scale), stage::settled(self.image + by, scale));
         let draw = Draw { bounds, image, radii: self.radii, opacity: self.opacity, data: self.data.clone() };
         let whole = (self.radii == Corners::default()).then(|| pixels::enlarged(&draw, window)).flatten();
         let (bounds, image, data) = whole.map_or_else(|| (bounds, image, draw.data), |(place, data)| (place, place, data));

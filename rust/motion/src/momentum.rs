@@ -135,6 +135,16 @@ impl Momentum {
         self.constant() * 4.0 * (self.flight - time).powf(3.0)
     }
 
+    pub fn presentation_velocity(&self, time: f64) -> f64 {
+        if time >= self.stop { return 0.; }
+        if let Some(elapsed) = self.time_in_band(time) {
+            let slope = ELASTIC_AMPLITUDE * elastic_slope(self.elastic_velocity);
+            let stretch = slope.mul_add(elapsed, -self.elastic_offset);
+            return elastic_decay(elapsed) * (stretch * ELASTIC_STIFFNESS / ELASTIC_PERIOD - slope);
+        }
+        self.speed(time).copysign(self.flight_destination - self.input.origin)
+    }
+
     pub fn velocity(&self, time: f64) -> f64 {
         let current = self.speed(time);
         let velocity = self.input.velocity;

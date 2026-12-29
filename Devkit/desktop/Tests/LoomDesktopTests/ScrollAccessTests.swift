@@ -54,6 +54,26 @@ final class ScrollAccessTests: DesktopTextTestCase {
         XCTAssertEqual(bar.flags & (1 << 8), 1 << 8)
     }
 
+    func testAListHitAndTheNextFrameShareGeometryUntilMotionChanges() throws {
+        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
+        let screen = try open("""
+        ScrollView { List(spacing: 0) { for row in range(40) key row {
+            Rect().fillWidth().frame(height: 50).id("item-\\(row)")
+        }.rowHeight(50) } }.fillWidth().fillHeight()
+        """)
+        let page = try XCTUnwrap(screen.hostedPage)
+        let point = CGPoint(x: 30, y: 25)
+        for step in 1...3 {
+            XCTAssertTrue(page.readMotion())
+            XCTAssertFalse(page.framesCurrent)
+            XCTAssertTrue(page.holdsLists)
+            XCTAssertNotNil(screen.hit(point) { $0.kind.isScroll })
+            XCTAssertTrue(page.framesCurrent)
+            screen.frame(size, scale: 1, time: Double(step) / 60)
+            XCTAssertTrue(page.framesCurrent)
+        }
+    }
+
     func testTheNodeFollowsTheWheel() throws {
         let screen = try open(tall)
         screen.scroll(CGPoint(x: 60, y: 50), dx: 0, dy: -150, precise: true)

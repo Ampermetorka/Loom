@@ -70,7 +70,7 @@ impl Replay {
     }
 }
 
-fn is_within(inner: &Bounds<Pixels>, outer: &Bounds<Pixels>) -> bool {
+pub(super) fn is_within(inner: &Bounds<Pixels>, outer: &Bounds<Pixels>) -> bool {
     inner.left() >= outer.left() && inner.top() >= outer.top() && inner.right() <= outer.right() && inner.bottom() <= outer.bottom()
 }
 
@@ -235,6 +235,7 @@ pub(super) fn moved(shape: &Shape, by: Point<Pixels>, stops: impl FnOnce(u32, u1
         solid => solid,
     };
     Some(match shape {
+        Shape::Row(row, offset) => Shape::Row(row.clone(), *offset + by),
         Shape::Quad(bounds, radii, fill, border, color) => Shape::Quad(*bounds + by, *radii, filled(fill), *border, *color),
         Shape::Blend(blend, bounds, radii, fill) => Shape::Blend(*blend, *bounds + by, *radii, filled(fill)),
         Shape::Path(outline, fill) if by == Point::default() => Shape::Path(outline.clone(), filled(fill)),
@@ -285,10 +286,26 @@ impl Stage {
         let outer = *self.clips.last()?;
         let last = self.replay.last.clone()?;
         let items = last.items.get(start..end)?;
-        if self.is_layered() || self.replay.open.is_some() || self.blend.is_some() || self.frame.items.len() + items.len() > super::MAX_ITEMS {
+        let count = self.frame.packed + self.frame.items.len();
+        if self.is_layered() || self.replay.open.is_some() || self.blend.is_some() || count + items.len() > super::MAX_ITEMS {
             return None;
         }
-        if items.iter().any(|item| matches!(&item.shape, Shape::Path(outline, _) if by != Point::default() || self.keeps_steps(&outline.area))) {
+        if let [Item { shape: Shape::Row(row, offset), curve, .. }] = items {
+            let offset = *offset + by;
+            if !row.fits(self.frame.packed, offset, &outer) || count + row.len() > super::MAX_ITEMS {
+                return None;
+            }
+            let start = self.frame.items.len() as u32;
+            self.replay.pictures.extend(row.pictures.iter().copied());
+            self.frame.packed += row.len() - 1;
+            self.frame.items.push(Item { shape: Shape::Row(row.clone(), offset), clip: outer, curve: *curve });
+            return Some(LoomStretch { start, end: start + 1, whole: true, cut: false });
+        }
+        if items.iter().any(|item| match &item.shape {
+            Shape::Row(..) => true,
+            Shape::Path(outline, _) => by != Point::default() || self.keeps_steps(&outline.area),
+            _ => false,
+        }) {
             return None;
         }
         let from = self.frame.items.len();

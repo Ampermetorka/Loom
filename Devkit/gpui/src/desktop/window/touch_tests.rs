@@ -35,7 +35,8 @@ extern "C" fn mouse(kind: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
 extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, _: bool) {
     got(Scroll(dy));
 }
-extern "C" fn started() {
+extern "C" fn started(touch: bool) {
+    assert!(touch);
     got(Start);
 }
 extern "C" fn lifted() -> bool {

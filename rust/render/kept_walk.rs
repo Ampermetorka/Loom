@@ -45,6 +45,7 @@ pub(in super::super) struct Rows {
     pictures: Vec<[u32; 3]>,
     seen: Vec<[u32; 3]>,
     kept: Vec<KeptRange>,
+    children: Vec<Rows>,
 }
 
 impl Rows {
@@ -52,6 +53,7 @@ impl Rows {
         self.drawn = None;
         self.rows.clear();
         self.pictures.clear();
+        self.children.clear();
     }
 
     pub(in super::super) fn kept(&self, index: usize) -> (usize, usize, [u32; 3]) {
@@ -62,6 +64,7 @@ impl Rows {
     #[cfg(test)]
     pub(in super::super) fn replayed(&self) -> usize {
         self.rows.iter().filter(|row| row.age > 0 && !row.is_refused).count()
+            + self.children.iter().map(Self::replayed).sum::<usize>()
     }
 
     #[cfg(test)]
@@ -73,13 +76,20 @@ impl Rows {
 pub(in super::super) struct KeptWalk<'a> {
     last: &'a Rows,
     now: Rows,
+    depth: usize,
+    used: usize,
 }
 
 impl<'a> KeptWalk<'a> {
-    pub(in super::super) fn new(scene: &'a Scene, resources: &dyn Bindings, last: &'a Rows, mut now: Rows, surface: Surface, session: u64, part: Option<Part<'_>>) -> Self {
-        now.clear();
+    pub(in super::super) fn new(scene: Option<&Scene>, resources: &dyn Bindings, last: &'a Rows, mut now: Rows, surface: Surface, session: u64, part: Option<Part<'_>>) -> Self {
+        now.rows.clear();
+        now.pictures.clear();
         now.kept.clear();
         now.drawn = Some((surface, session));
+        let Some(scene) = scene else {
+            now.turn = 0;
+            return Self { last, now, depth: 0, used: 0 };
+        };
         now.turn = scene.turn();
         now.number = loom_replay_number();
         let is_plain = scene.swap_parts().is_empty()
@@ -101,7 +111,7 @@ impl<'a> KeptWalk<'a> {
             }
             if prior > 0 && now.kept.len() > prior { now.kept.sort_unstable_by_key(|k| k.first); }
         }
-        Self { last, now }
+        Self { last, now, depth: 0, used: 0 }
     }
 
     pub(in super::super) fn first(&self) -> usize {
@@ -115,8 +125,40 @@ impl<'a> KeptWalk<'a> {
         (found, next.map_or(usize::MAX, |kept| kept.first as usize))
     }
 
-    pub(in super::super) fn finish(self) -> Rows {
+    pub(in super::super) fn finish(mut self) -> Rows {
+        self.now.children.truncate(self.used);
         self.now
+    }
+
+    fn child(&mut self, depth: usize, scene: &Scene, resources: &dyn Bindings, part: Option<Part<'_>>) -> Option<Self> {
+        if !scene.has_rows() && resources.hosted_pages().is_empty() { return None; }
+        let (surface, _) = self.now.drawn?;
+        static EMPTY: std::sync::LazyLock<Rows> = std::sync::LazyLock::new(Rows::default);
+        let last = self.last.children.get(self.used).unwrap_or(&EMPTY);
+        let current = self.now.children.get_mut(self.used).map(std::mem::take).unwrap_or_default();
+        let walk = Self::new(Some(scene), resources, last, current, surface, scene.session_id, part);
+        Some(Self { depth, ..walk })
+    }
+}
+
+impl Batch<'_> {
+    pub(in super::super) fn hosted_rows<T>(&mut self, scene: &Scene, resources: &dyn Bindings, part: Option<Part<'_>>, draw: impl FnOnce(&mut Self) -> T) -> T {
+        let Some(mut parent) = self.kept.take() else { return draw(self) };
+        let next = self.next_row;
+        self.kept = parent.child(self.hosted_depth, scene, resources, part);
+        self.next_row = self.kept.as_ref().map_or(usize::MAX, KeptWalk::first);
+        let result = draw(self);
+        if let Some(child) = self.kept.take() {
+            if let Some(rows) = parent.now.children.get_mut(parent.used) {
+                *rows = child.finish();
+            } else {
+                parent.now.children.push(child.finish());
+            }
+            parent.used += 1;
+        }
+        self.kept = Some(parent);
+        self.next_row = next;
+        result
     }
 }
 
@@ -171,7 +213,7 @@ fn spot(commands: &[Command]) -> Option<[f64; 2]> {
 
 impl Painter<'_> {
     pub(super) fn kept_row(&mut self, batch: &mut Batch<'_>, canvas: Canvas, at: usize, limit: usize) -> Result<Option<usize>, Error> {
-        let Some((found, next)) = batch.kept.as_ref().filter(|_| batch.hosted_depth == 0).map(|walk| walk.starting_at(at)) else { return Ok(None) };
+        let Some((found, next)) = batch.kept.as_ref().filter(|walk| batch.hosted_depth == walk.depth).map(|walk| walk.starting_at(at)) else { return Ok(None) };
         batch.next_row = next;
         let Some(kept) = found else { return Ok(None) };
         let end = at + kept.count as usize;
@@ -266,7 +308,7 @@ impl Painter<'_> {
         let before = extras(batch);
         loom_record_begin();
         let result = self.walk_steps(batch, at..end, canvas);
-        let stretch = loom_record_end();
+        let mut stretch = loom_record_end();
         let mut seen = SEEN.take().unwrap_or_default();
         let is_alone = extras(batch) == before;
         let walk = batch.kept.as_mut().unwrap();
@@ -274,7 +316,10 @@ impl Painter<'_> {
         result?;
         if is_alone && stretch.whole && seen.iter().all(|picture| picture[2] != 0) {
             walk.now.pictures.append(&mut seen);
-            let has_path = stage(|s| s.frame.items[stretch.start as usize..stretch.end as usize].iter().any(|item| matches!(item.shape, Shape::Path(..))));
+            let has_path = stage(|s| {
+                if self.scene.exits.sources.is_empty() { s.retain_row(&mut stretch); }
+                s.frame.items[stretch.start as usize..stretch.end as usize].iter().any(|item| matches!(item.shape, Shape::Path(..)))
+            });
             row = Row { stretch, pictures: first..walk.now.pictures.len(), is_still: stretch.cut, has_path, is_refused: false, ..row };
         }
         walk.now.rows.push(row);

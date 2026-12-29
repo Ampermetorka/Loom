@@ -18,6 +18,30 @@ final class LoomViewSharedTests: XCTestCase {
         return view
     }
 
+    func testScrollEndRequestsDoNotRelayoutAnUnchangedPage() throws {
+        let view = try makeView("""
+        state height = 20
+        on scrollEnd { emit("page") }
+        on grow { height = height + 1 }
+        VStack(spacing: 0) { Rect().frame(height: height).id("box"); Spacer() }
+        """)
+        var pages = 0
+        view.onEmit = { name, _ in if name == "page" { pages += 1 } }
+        let before = view.renderPasses
+        view.onUpdate = { [weak view] _ in
+            if pages == 0 { XCTAssertEqual(view?.handle("scrollEnd"), true) }
+        }
+        XCTAssertTrue(view.handle("grow"))
+        XCTAssertEqual(pages, 1)
+        XCTAssertEqual(view.renderPasses, before + 1)
+        XCTAssertEqual(view.element(id: "box")?.frame.height, 21)
+        view.set("height", .int(22))
+        XCTAssertTrue(view.handle("scrollEnd"))
+        XCTAssertEqual(pages, 2)
+        XCTAssertEqual(view.renderPasses, before + 2)
+        XCTAssertEqual(view.element(id: "box")?.frame.height, 22)
+    }
+
     func testPresentationUpdateBatchesThemeAndStateRender() throws {
         let view = try makeView("""
         state count = 0

@@ -26,6 +26,7 @@ use super::{
 };
 use loom_render::{
     Kind,
+    page_images::ImageAsset,
     drawing::{
         self, BackdropFilter, Cap, Cover, Effect, GlassStyle, GradientShape, Join, MaskBand, MaskKind, MaskOperand,
         Mixing, Replicas, Scene, Shell, Step, Stroke, effect_reach,
@@ -111,6 +112,26 @@ pub(super) use kept_walk::{KeptWalk, Rows, note};
 #[path = "scroll_edge.rs"]
 mod scroll_edge;
 pub(super) use scroll_edge::Bending;
+
+pub(in super::super) struct ParticleStep {
+    particles: std::sync::Arc<drawing::ParticleLoop>,
+    start: f64,
+    canvas: Canvas,
+    asset: Option<ImageAsset>,
+}
+
+impl ParticleStep {
+    pub(in super::super) fn play(&self, time: f64, by: gpui::Point<gpui::Pixels>) -> f64 {
+        let mut canvas = self.canvas;
+        canvas.t.tx += f64::from(by.x);
+        canvas.t.ty += f64::from(by.y);
+        let mut batch = Batch::new(DisplayList::default(), false);
+        let picture = self.asset.as_ref().map(|asset| (asset, asset.size));
+        self.particles.sample(time - self.start, |spot, scale, side, tint, color| {
+            Painter::spark(&mut batch, canvas, picture, spot, scale, side, tint, color).is_ok()
+        }).unwrap_or(-1.)
+    }
+}
 
 struct Painter<'a> {
     hosted_part: Option<loom_render::planes::Part<'a>>,
@@ -964,6 +985,34 @@ impl Painter<'_> {
                 }
             }
             let step = command.step;
+            if matches!(step, Step::Spark { .. } | Step::Fill { .. })
+                && let Some((end, start, particles)) = scene.particles_at(at)
+            {
+                let separate = end <= range_end && canvas.alpha == 1. && !canvas.mixing && canvas.t.straight()
+                    && (batch.depth == 0 || !batch.keeps_wholes) && batch.blend.is_none();
+                if let Some((first, clip)) = stage(|s| {
+                    #[cfg(test)]
+                    if host::cycle::REFUSES.get() { return None; }
+                    (separate && s.can_play()).then_some((s.frame.items.len(), *s.clips.last()?))
+                }) {
+                    batch.spend(end - at - 1)?;
+                    for i in at..end {
+                        self.step(batch, i, scene.commands[i].step, canvas)?;
+                    }
+                    let asset = match step {
+                        Step::Spark { art: Some(id), .. } => self.frame.resources.particle_art(id).cloned(),
+                        _ => None,
+                    };
+                    let draw = ParticleStep { particles: particles.clone(), start, canvas, asset };
+                    stage(|s| {
+                        let draw = host::part::Draw::Particles(std::rc::Rc::new(draw), Default::default());
+                        s.add_part(draw, clip, first..s.frame.items.len(), particles.wait);
+                    });
+                    at = end;
+                    continue;
+                }
+                batch.is_refused.set(true);
+            }
             if (self.tab_pass.is_some() || scene.tab_parts.whole)
                 && let Some(end) = self.tab_part(batch, at..range_end, canvas)?
             {
@@ -2741,7 +2790,8 @@ impl Painter<'_> {
                 let alpha = color[3] * canvas.alpha;
                 let record = batch.keeps_wholes && alpha != 1. && (alpha * 255.).fract() != 0.;
                 let turning = batch.keeps_wholes && !scene.exits.slides.is_empty() && !canvas.t.straight();
-                let start = (record || turning).then(|| stage(|s| s.frame.items.len()));
+                let fade = scene.scroller_at(at);
+                let start = (record || turning || fade.is_some()).then(|| stage(|s| s.frame.items.len()));
                 if self.between(command.element, shell.frame, canvas) {
                     let color = packed(color, canvas.alpha);
                     if color & 255 != 0 && shell.frame.width > 0. && shell.frame.height > 0. {
@@ -2751,6 +2801,13 @@ impl Painter<'_> {
                     }
                 } else {
                     fill(batch, canvas, shape(shell), color)?;
+                }
+                if let (Some(start), Some(clock)) = (start, fade) {
+                    let separate = canvas.alpha == 1. && !canvas.mixing && canvas.t.straight()
+                        && (batch.depth == 0 || !batch.keeps_wholes) && batch.blend.is_none();
+                    if !separate || !stage(|s| s.put_fade(start, clock)) {
+                        batch.is_refused.set(true);
+                    }
                 }
                 if let Some(start) = start && turning {
                     super::exit_groups::turned_fill(batch, start, shape(shell), canvas.t);
@@ -2920,7 +2977,11 @@ impl Painter<'_> {
                 let specks = specks.slice(&self.scene.specks).ok_or(Error::Index)?;
                 super::desktop_dust::media(batch, specks, canvas.t, canvas.alpha * opacity)
             }
-            Step::Spark { art, spot, scale, side, tint, color } => self.spark(batch, canvas, command.element, art, spot, scale, side, tint, color),
+            Step::Spark { art, spot, scale, side, tint, color } => {
+                let asset = art.and_then(|id| self.frame.resources.particle_art(id));
+                let picture = asset.map(|a| (a, a.particle_size(self.layout, command.element, side)));
+                Self::spark(batch, canvas, picture, spot, scale, side, tint, color)
+            }
         }
     }
 
@@ -3134,11 +3195,9 @@ impl Painter<'_> {
 
     #[allow(clippy::too_many_arguments)]
     fn spark(
-        &mut self,
         batch: &mut Batch<'_>,
         canvas: Canvas,
-        element: u32,
-        art: Option<u32>,
+        picture: Option<(&ImageAsset, loom_render::runtime::Size)>,
         [x, y]: [f64; 2],
         scale: f64,
         side: f64,
@@ -3146,11 +3205,10 @@ impl Painter<'_> {
         color: Rgba,
     ) -> Result<(), Error> {
         let centered = |width: f64, height: f64| Frame { x: x - width / 2., y: y - height / 2., width, height };
-        let Some(asset) = art.and_then(|id| self.frame.resources.particle_art(id)) else {
+        let Some((asset, size)) = picture else {
             let frame = centered(side * scale, side * scale);
             return fill(batch, canvas, BoxShape { frame, radii: [(frame.width / 2.) as f32; 4], ..Default::default() }, color);
         };
-        let size = asset.particle_size(self.layout, element, side);
         let frame = centered(size.width * scale, size.height * scale);
         let picture = Picture {
             handle: asset.handle,

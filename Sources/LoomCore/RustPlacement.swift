@@ -145,7 +145,8 @@ extension LoomRustSession {
     }
 
     package func adoptFrames(_ runtime: LoomRustSession, placed: Bool = false) -> Bool {
-        guard var frames = handle?.observe([.string(placed ? "placedFrames" : "hostFrames")]), runtime.readElements(projectingRows: true) else { return false }
+        guard var frames = handle?.observe([.string(placed ? "placedFrames" : "hostFrames"), .string("revision")]), let revision = frames.slice(24),
+              runtime.readElements(projectingRows: true, frameRevision: self === runtime ? revision : nil) else { return false }
         if placed { _ = runtime.takeAnimation() } else { _ = runtime.flush() }
         return runtime.root.adoptPageFrames(&frames, runtime: runtime, placed: placed) && frames.isAtEnd
     }

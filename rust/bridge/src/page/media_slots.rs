@@ -288,7 +288,7 @@ pub(super) struct Changes {
 }
 
 impl Changes {
-    pub(super) fn write(&mut self, page: &mut Page<'_>, kinds: &[Input<'_>], since: u64, controls: bool, presented: &[Input<'_>], w: &mut Writer) -> Option<()> {
+    pub(super) fn write(&mut self, page: &mut Page<'_>, kinds: &[Input<'_>], since: u64, controls: bool, presented: &[Input<'_>], moves: bool, w: &mut Writer) -> Option<()> {
         let order = ordered(page, kinds, controls)?;
         let snapshot = page.snapshot().ok()?;
         let instances = snapshot.session.instances();
@@ -312,14 +312,27 @@ impl Changes {
             let id = page.snapshot().ok()?.session.instances().get(at as usize)?.identity.0;
             scratch.0.clear();
             scratch.count(rank)?;
-            record(page, at, controls, presented, &mut scratch)?;
+            let frame = record(page, at, controls, presented, &mut scratch)?;
             total = total.checked_add(scratch.0.len())?;
             if total > 32 << 20 { return None }
-            if reset || self.records.get(&id) != Some(&scratch.0) {
+            let previous = if reset { None } else { self.records.get(&id) };
+            if previous == Some(&scratch.0) { continue }
+            if moves && let Some(frame) = frame && let Some(old) = previous
+                && old.len() == scratch.0.len()
+                && old[..frame.start] == scratch.0[..frame.start]
+                && old[frame.end..] == scratch.0[frame.end..] {
+                w.count(13 + frame.len())?;
+                w.u32(u32::MAX)?;
+                w.byte(Kind::Media as u8)?;
+                w.u64(id)?;
+                let start = w.0.len();
+                w.put(&scratch.0[frame.clone()])?;
+                updated.push((id, start..w.0.len(), Some(frame)));
+            } else {
                 w.count(scratch.0.len())?;
                 let start = w.0.len();
                 w.put(&scratch.0)?;
-                updated.push((id, start..w.0.len()));
+                updated.push((id, start..w.0.len(), None));
             }
         }
         self.scratch = scratch.0;
@@ -327,10 +340,14 @@ impl Changes {
         if reset || count + removed > 0 || self.cursor == 0 {
             self.cursor = self.cursor.checked_add(1)?;
             self.records.retain(|k, _| live.contains(k));
-            for (id, range) in updated {
+            for (id, range, frame) in updated {
                 let data = self.records.entry(id).or_default();
-                data.clear();
-                data.extend_from_slice(&w.0[range]);
+                if let Some(frame) = frame {
+                    data.get_mut(frame)?.copy_from_slice(&w.0[range]);
+                } else {
+                    data.clear();
+                    data.extend_from_slice(&w.0[range]);
+                }
             }
         }
         w.0[..8].copy_from_slice(&self.cursor.to_le_bytes());
@@ -347,11 +364,11 @@ pub(super) fn write(page: &mut Page<'_>, kinds: &[Input<'_>], w: &mut Writer) ->
     Some(())
 }
 
-fn record(page: &mut Page<'_>, at: u32, controls: bool, presented: &[Input<'_>], w: &mut Writer) -> Option<()> {
+fn record(page: &mut Page<'_>, at: u32, controls: bool, presented: &[Input<'_>], w: &mut Writer) -> Option<Option<std::ops::Range<usize>>> {
     let at = at as usize;
     let item = page.snapshot().ok()?.session.instances().get(at)?;
     w.byte(item.kind)?; w.put(&item.identity.0.to_le_bytes())?;
-    if !controls && item.kind == Kind::TextField as u8 { return Some(()) }
+    if !controls && item.kind == Kind::TextField as u8 { return Some(None) }
     let mut found = ancestry_within(&page.snapshot().ok()?, at, presented)?;
     let is_media = item.kind == Kind::Media as u8;
     let media = controls && is_media;
@@ -457,7 +474,10 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, presented: &[Input<'_>],
     let item = &session.instances()[at];
     w.u32(item.node.0)?;
     w.put(&pin(session, at).to_le_bytes())?;
-    w.floats(&[frame.x, frame.y, frame.width, frame.height, found.opacity])?;
+    let start = w.0.len();
+    w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
+    let placement = (media && presented.is_empty() && found.own[0].to_bits() == found.own[1].to_bits()).then_some(start..w.0.len());
+    w.floats(&[found.opacity])?;
     let slides = controls && found.shift != [0.; 2];
     let path = layer_scale != 1. || found.path_opacity.is_some();
     w.byte(
@@ -502,7 +522,7 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, presented: &[Input<'_>],
         w.floats(&[bounds.x, bounds.y, bounds.width, bounds.height])?;
         w.value(session.values(), state, 0)?;
     }
-    Some(())
+    Some(placement)
 }
 
 #[test]

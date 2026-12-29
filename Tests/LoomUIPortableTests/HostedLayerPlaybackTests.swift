@@ -3,7 +3,7 @@ import Foundation
 import LoomCompiler
 import LoomCore
 import LoomNavigation
-import LoomUI
+@testable import LoomUI
 import XCTest
 
 final class HostedLayerPlaybackTests: XCTestCase {
@@ -197,6 +197,10 @@ final class HostedLayerPlaybackTests: XCTestCase {
         XCTAssertEqual(made.count, 2)
         let extra = try XCTUnwrap(made.last)
         XCTAssertTrue(extra.isPlayable)
+        let system = TestWindowSystem(occluded: false)
+        window.system = system; system.occlusionReads = 0
+        view.refreshInlinePlayback()
+        XCTAssertEqual(system.occlusionReads, 1)
         view.runtime.set("expanded", .bool(false))
         view.updateNow()
         XCTAssertFalse(extra.isPlayable)

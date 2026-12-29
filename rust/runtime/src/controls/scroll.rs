@@ -198,7 +198,7 @@ impl WheelRoll {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scroller {
     pub start: f64,
     pub track: f64,

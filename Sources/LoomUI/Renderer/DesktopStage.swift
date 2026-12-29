@@ -1140,6 +1140,23 @@ public final class DesktopStage: LoomWindowSystem {
     private var order: [LoomView] = []
     private var picturePass = NSObject()
     private var inPlace: [ObjectIdentifier: [(element: Element, view: ObjectIdentifier, parts: [Placed])]] = [:]
+    private struct LayerFields: Equatable {
+        let frame, clip, picture: CGRect
+        let ground: CGRect?
+        let scale, own: CGSize
+        let mirror: CGPoint
+        let corners: LoomCornerGeometry
+        let radius: CGFloat
+        let fill: Ink
+        let tint: Ink?
+        let opacity, turn, arrival: Double
+        let hosts, raises, leaving, pictured: Bool
+        let blend: String?
+        let clips: [LoomRoundedClip]
+    }
+
+    private var records: [String: (LayerFields, Value)] = [:]
+    private var slots: [String: Value] = [:]
     private var shown: Value?
     private var scrolling = false
     private var gesture: LoomEventPhase = []
@@ -1432,6 +1449,7 @@ public final class DesktopStage: LoomWindowSystem {
         for item in all where item.presented == nil { if let plane = item.raises, let view = item.document { raising[ObjectIdentifier(view), default: []].insert(plane) } }
         let lifting = Set(all.compactMap { item in item.lifts ? item.document.map(ObjectIdentifier.init) : nil })
         var drawn: [String: Picture] = [:]
+        var nextRecords: [String: (LayerFields, Value)] = [:], nextSlots: [String: Value] = [:]
         (painted, screen.painter.movingPictures) = ([:], [:])
         func paint(_ item: Placed) -> CGRect? {
             guard let shown = item.picture else { return nil }
@@ -1467,7 +1485,10 @@ public final class DesktopStage: LoomWindowSystem {
                     if let child = parts.first?.document { surface.inLayers[name] = show(child, as: key); continue }
                     guard let slot = before[key] ?? (try? Screen(document: screen.runtime.document, title: "", size: element.frame.size, state: [:])) else { continue }
                     if before[key] == nil { (slot.embedded, slot.paintsBackground, slot.passesThroughNonInteractive) = (screen.embedded, false, true) }
-                    (slot.images.host, slot.updates["views"]) = (screen.images.host, .list(parts.map(record)))
+                    slot.images.host = screen.images.host
+                    let views = Value.list(parts.map(record))
+                    slot.updateLayers(views, replacing: before[key] == nil ? nil : slots[key])
+                    nextSlots[key] = views
                     (surface.inLayers[name], hosted[key]) = (slot, slot)
                 }
             } else {
@@ -1521,13 +1542,22 @@ public final class DesktopStage: LoomWindowSystem {
             }
             let ink = blink == nil ? Ink(item.fill) ?? .clear : .clear
             let rounded = item.shape
-            let own = item.ownSize
+            let own = item.ownSize, tint = item.picture?.tint.flatMap(Ink.init)
+            let leaving = drawn[Self.leaving(id)] != nil, pictured = drawn[id] != nil || painted[id] != nil
+            let arrival = leaving ? item.fade?.progress ?? 1 : 1
+            let snapshot = LayerFields(frame: item.frame, clip: item.clip, picture: pictureFrame, ground: item.ground, scale: item.scale, own: own,
+                                       mirror: item.mirror, corners: rounded, radius: item.radius, fill: ink, tint: tint, opacity: item.opacity, turn: item.turn,
+                                       arrival: arrival, hosts: hosts, raises: raises, leaving: leaving, pictured: pictured, blend: item.blend, clips: item.clips)
+            if item.pane == nil, let saved = records[id], saved.0 == snapshot {
+                nextRecords[id] = saved
+                return saved.1
+            }
             var fields: [String: Value] = [
                 "id": .string(id), "hosts": .bool(hosts), "raises": .bool(raises), "fill": .string(ink.a > 0 ? ink.text : ""), "opacity": .double(item.opacity), "turn": .double(item.turn), "radius": number(item.radius),
                 "radiusTL": number(rounded.topLeading), "radiusTR": number(rounded.topTrailing), "radiusBL": number(rounded.bottomLeading), "radiusBR": number(rounded.bottomTrailing),
                 "x": number(item.clip.minX), "y": number(item.clip.minY), "clipWidth": number(item.clip.width), "clipHeight": number(item.clip.height),
-                "leaving": .string(drawn[Self.leaving(id)] == nil ? "" : Self.leaving(id)), "arrival": .double(drawn[Self.leaving(id)] == nil ? 1 : item.fade?.progress ?? 1),
-                "picture": .string(drawn[id] == nil && painted[id] == nil ? "" : id), "tint": item.picture?.tint.flatMap(Ink.init).map { .string($0.text) } ?? .null,
+                "leaving": .string(leaving ? Self.leaving(id) : ""), "arrival": .double(arrival),
+                "picture": .string(pictured ? id : ""), "tint": tint.map { .string($0.text) } ?? .null,
                 "pictureX": number(pictureFrame.minX), "pictureY": number(pictureFrame.minY), "pictureWidth": number(pictureFrame.width), "pictureHeight": number(pictureFrame.height),
                 "left": number(item.inset.x), "top": number(item.inset.y), "mirrorX": number(item.mirror.x), "mirrorY": number(item.mirror.y), "width": number(item.frame.width), "height": number(item.frame.height),
                 "scaleX": number(item.scale.width), "scaleY": number(item.scale.height), "ownWidth": number(own.width), "ownHeight": number(own.height),
@@ -1542,17 +1572,20 @@ public final class DesktopStage: LoomWindowSystem {
                 fields.merge(["fill": .string(""), "ground": .string(ink.text), "groundLeft": number(inset.x), "groundTop": number(inset.y), "groundWidth": number(ground.width), "groundHeight": number(ground.height)]) { $1 }
             }
             if let blend = item.blend { fields.merge(["blend": .string(blend), "mix": .double(item.opacity), "opacity": .double(1)]) { $1 } }
-            return .record(fields.merging(writing(over: item)) { field, _ in field })
+            let value = Value.record(fields.merging(writing(over: item)) { field, _ in field })
+            if item.pane == nil { nextRecords[id] = (snapshot, value) }
+            return value
         }
         let next = Value.list(placed.map(record))
         if let page = placed.lazy.compactMap(\.document).first?.surface as? Screen, page.background.a == 1 { screen.background = page.background }
-        (pictures, turn) = (drawn, turn + 1)
+        (pictures, turn, records, slots) = (drawn, turn + 1, nextRecords, nextSlots)
         loaded = loaded.filter { turn - $0.value.turn < Self.keptTurns }
         for (id, child) in before where hosted[id] !== child {
             screen.nested[id] = nil
             child.images.letGoUnlessDrawn()
         }
-        if shown != next { (shown, screen.updates["views"]) = (next, next) }
+        screen.updateLayers(next, replacing: shown)
+        shown = next
         resumeHandOver()
         if window.isOccluded != true, LoomHostMotion.isRunning(in: window) { loom_host_redraw() }
     }

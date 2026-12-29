@@ -154,7 +154,7 @@ private extension SimpleLayer {
         mounted.plane.frame = rect(of: element)
         let pictures = theme.images.map { images in { LoomImageNames.isWatched($0) ? nil : images($0) } }
         if mounted.emoji.update(items, at: origin, in: mounted.plane, revealed: false, tint: tint ?? theme.color(element.effectiveForeground, default: "text"),
-                                images: images, themed: pictures, host: self) { syncPlayback(of: mounted) }
+                                images: images, themed: pictures, host: self) { syncEmojiPlayback(CollectionOfOne(mounted)) }
         return mounted
     }
 
@@ -164,7 +164,7 @@ private extension SimpleLayer {
         guard !mountedEmoji.isEmpty else { return }
         emojiTurn += 1
         for (id, mounted) in mountedEmoji where mounted.element == nil || emojiTurn - mounted.turn > Self.keptEmojiTurns { mountedEmoji[id] = nil }
-        syncEmojiPlayback()
+        syncEmojiPlayback(mountedEmoji.values)
     }
 }
 
@@ -175,20 +175,16 @@ extension LoomView {
 
     private static let keptEmojiTurns = 120
 
-    private func syncEmojiPlayback() { mountedEmoji.values.forEach { syncPlayback(of: $0) } }
-
-    private func syncPlayback(of mounted: LoomMountedEmoji) {
-        guard mounted.emoji.hasMedia, let element = mounted.element else { return }
-        let origin = rect(of: element).origin
-        mounted.emoji.updatePlayback(visible: mounted.turn >= emojiTurn - 1 ? viewport(playing: element) : nil) { $0.offsetBy(dx: origin.x, dy: origin.y) }
-    }
-
-    private func viewport(playing element: Element) -> CGRect? {
-        guard playsHostedLayers, playbackActive else { return nil }
-        if documentLayer != nil { return bounds }
-        let viewport = visibleRect
-        guard showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible), !viewport.isEmpty, window?.isForeground == true, !LoomDocumentModal.covers(self), LoomHostedPlayback.shows(element, in: viewport, rect: { rect(of: $0) }) else { return nil }
-        return viewport
+    private func syncEmojiPlayback(_ items: some Sequence<LoomMountedEmoji>) {
+        lazy var viewport = visibleRect
+        lazy var visible = !viewport.isEmpty && showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible) && window?.isForeground == true && !LoomDocumentModal.covers(self)
+        for mounted in items {
+            guard mounted.emoji.hasMedia, let element = mounted.element else { continue }
+            let active = mounted.turn >= emojiTurn - 1 && playsHostedLayers && playbackActive && (documentLayer != nil || visible)
+            let frame = active ? rect(of: element) : .zero
+            let shown = active && (documentLayer != nil || LoomHostedPlayback.shows(element, in: viewport) { $0 === element ? frame : rect(of: $0) })
+            mounted.emoji.updatePlayback(visible: shown ? (documentLayer != nil ? bounds : viewport) : nil) { $0.offsetBy(dx: frame.origin.x, dy: frame.origin.y) }
+        }
     }
 
     func unmountHostedLayers() {
@@ -241,16 +237,16 @@ extension LoomView {
     }
 
     func refreshInlinePlayback() {
-        syncEmojiPlayback()
-        let viewport = visibleRect
+        syncEmojiPlayback(mountedEmoji.values)
+        let viewport = visibleRect, isCovered = LoomDocumentModal.covers(self)
         var starts = hostedPace.starts(in: viewport, at: LoomHostMotion.now())
-        let isCovered = LoomDocumentModal.covers(self)
         var waits = syncNativePlayback(in: viewport, isCovered: isCovered, &starts)
         let shownRows = visiblePlayback(in: viewport)
+        lazy var visible = !viewport.isEmpty && showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible)
         for mounted in mountedLayers where mounted.isCurrent {
             mounted.setShown(documentLayer != nil ? playsHostedLayers : isShown)
             if mounted.isCurrent, mounted.hosted.playsMedia {
-                let plays = canPlay(mounted, in: viewport, shownRows: shownRows, isCovered: isCovered, dwell: starts.dwell), admitted = plays && admits(mounted, &starts, in: viewport)
+                let plays = canPlay(mounted, in: viewport, shownRows: shownRows, visible: visible, isCovered: isCovered, dwell: starts.dwell), admitted = plays && admits(mounted, &starts, in: viewport)
                 if !plays { mounted.visibleSince = 0 }
                 mounted.setPlayable(admitted)
                 if plays, !admitted { waits = true }
@@ -277,13 +273,13 @@ extension LoomView {
         return layers.isEmpty ? document : LoomLayerRaster.composed(layers, over: document, scale: scale, origin: origin) ?? document
     }
 
-    private func canPlay(_ mounted: LoomMountedLayer, in viewport: CGRect, shownRows: Set<ObjectIdentifier>, isCovered: Bool, dwell: Double) -> Bool {
+    private func canPlay(_ mounted: LoomMountedLayer, in viewport: CGRect, shownRows: Set<ObjectIdentifier>, visible: @autoclosure () -> Bool, isCovered: Bool, dwell: Double) -> Bool {
         guard playsHostedLayers, playbackActive, !isCovered || mounted.hosted.playsInBackgroundWindow else { return false }
         if documentLayer != nil { return true }
         let element = mounted.element, ancestor = mounted.hosted.playbackVisibleAncestorID, plays = mounted.hosted.playsInBackgroundWindow || window?.isForeground == true
         guard !mounted.view.isHidden, !mounted.view.hosted.isHidden, mounted.layer?.isHidden == false else { return false }
         if showsPresented(mounted.view) { return plays || ancestor != nil }
-        guard showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible), !viewport.isEmpty, mounted.view.superview === self else { return false }
+        guard visible(), mounted.view.superview === self else { return false }
         if ancestor != nil { return shownRows.contains(ObjectIdentifier(element)) }
         guard plays else { return false }
         let area = LoomHostedPlayback.area(viewport, playing: mounted.isPlayable && dwell == 0)

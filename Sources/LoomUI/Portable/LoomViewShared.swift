@@ -46,7 +46,7 @@ public extension LoomView {
     @discardableResult
     func handle(_ name: String, _ arguments: [Value] = [], directInput: Bool = false) -> Bool {
         let handled = performHandling { runtime.handle(name, arguments, directInput: directInput) }
-        if handled { updateNow() }
+        if handled, !committed || presentationUpdate != nil || runtime.awaitsFlush || hasPendingUpdate || heldRows.needsPlacement { updateNow() }
         return handled
     }
 

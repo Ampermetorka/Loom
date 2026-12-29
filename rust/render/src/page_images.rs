@@ -12,6 +12,7 @@ use loom_runtime::{
     page::Snapshot,
 };
 
+#[derive(Clone)]
 pub struct ImageAsset {
     pub handle: u32,
     pub size: Size,

@@ -404,6 +404,8 @@ pub struct Scene {
     fins: Vec<super::spinner::Fins>,
     arcs: Vec<(usize, super::Endless)>,
     picture_turns: Vec<(usize, PictureTurn)>,
+    scrollers: Vec<(usize, super::ScrollerFade)>,
+    particles: Vec<(usize, usize, Arc<super::ParticleLoop>)>,
     composed: f64,
     pub(crate) clock: f64,
     pub(super) native_loops: bool,
@@ -894,6 +896,19 @@ impl Scene {
         self.picture_turns.iter().map(|(command, _)| *command)
     }
 
+    #[inline]
+    pub fn scroller_at(&self, command: usize) -> Option<super::ScrollerFade> {
+        let index = self.scrollers.binary_search_by_key(&command, |known| known.0).ok()?;
+        Some(self.scrollers[index].1.after(self.composed + self.clock))
+    }
+
+    #[inline]
+    pub fn particles_at(&self, command: usize) -> Option<(usize, f64, &Arc<super::ParticleLoop>)> {
+        let index = self.particles.binary_search_by_key(&command, |known| known.0).ok()?;
+        let (_, end, particles) = &self.particles[index];
+        Some((*end, self.composed + self.clock, particles))
+    }
+
     pub fn arc_at(&self, command: usize) -> Option<super::Endless> {
         let index = self.arcs.binary_search_by_key(&command, |known| known.0).ok()?;
         Some(self.arcs[index].1.after(self.composed + self.clock))
@@ -905,6 +920,8 @@ impl Scene {
         let origins = self.turn_origins.partition_point(|known| known.0 < first)..self.turn_origins.len();
         let fins = self.fins.partition_point(|fins| (fins.first as usize) < first)..self.fins.len();
         let arcs = self.arcs.partition_point(|known| known.0 < first)..self.arcs.len();
+        let scrollers = self.scrollers.partition_point(|known| known.0 < first)..self.scrollers.len();
+        let particles = self.particles.partition_point(|known| known.0 < first)..self.particles.len();
         for copy in 1..copies.count {
             let opacity = copies.opacity(copy);
             if first == end || opacity <= 0. {
@@ -931,6 +948,14 @@ impl Scene {
             }
             for at in fins.clone() {
                 self.fins.push(self.fins[at].after(shift as u32));
+            }
+            for at in scrollers.clone() {
+                let (command, fade) = self.scrollers[at];
+                self.scrollers.push((command + shift, fade));
+            }
+            for at in particles.clone() {
+                let (start, end, flow) = &self.particles[at];
+                self.particles.push((start + shift, end + shift, flow.clone()));
             }
             for at in arcs.clone() {
                 let (command, arc) = self.arcs[at];
@@ -968,6 +993,8 @@ impl Scene {
         self.fins.clear();
         self.arcs.clear();
         self.picture_turns.clear();
+        self.scrollers.clear();
+        self.particles.clear();
         self.commands.clear();
         self.pin_groups.clear();
         self.lifted = None;
@@ -1259,6 +1286,13 @@ impl Pen<'_> {
         if !self.unseen && !self.into.native_loops {
             self.turn_in(seconds);
             self.into.fins.push(fins);
+        }
+    }
+
+    pub(super) fn fade(&mut self, clock: super::ScrollerFade, seconds: f64) {
+        if !self.unseen {
+            self.turn_in(seconds);
+            self.into.scrollers.push((self.into.commands.len(), clock));
         }
     }
 
@@ -3924,6 +3958,7 @@ impl Traversal<'_> {
                     if kind == Kind::Particles && emitter.is_sprite() {
                         pen.open(Effect::Clip(Shell { frame, radii: [0.; 4], smooth: false }));
                     }
+                    let first = pen.into.commands.len();
                     let wake = flow.emit(base, now, |spark| {
                         if pen.into.commands.len() >= MAX_LAYERS {
                             pen.into.overflow = true;
@@ -3956,7 +3991,14 @@ impl Traversal<'_> {
                     });
                     pen.close(emitter_depth);
                     if let Some(wake) = wake && runs && self.movers.loops().is_some() && flow.reaches(frame, clip) {
-                        pen.again(wake);
+                        let end = pen.into.commands.len();
+                        if !pen.unseen && first < end && emitter.loops_separately() {
+                            let particles = super::ParticleLoop::new(flow, now, base, [frame.x, frame.y], wake);
+                            pen.into.particles.push((first, end, Arc::new(particles)));
+                            pen.turn_in(wake);
+                        } else {
+                            pen.again(wake);
+                        }
                     }
                     pen.into.emissions.put(view, emission);
                 }

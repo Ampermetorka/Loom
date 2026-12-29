@@ -210,6 +210,7 @@ extension Element {
         return { [unowned self] in (storedStyle, parent) = (style, above); invalidateLayout() }
     }
 
+    package func moveSlot(_ rect: CGRect, under above: Element?) { adoptSlot(rect, under: above); styleStamp &+= 1 }
     package func adoptSlot(_ rect: CGRect, under above: Element?) { frame = rect; rendered = true; parent = above }
 
     package static func slotAncestor(_ kind: NodeKind, _ rect: CGRect, corners: Value, path: Value = .null, radius: CGFloat, clips: Bool, opacity: CGFloat = 1, hidden: Bool = false) -> Element {
@@ -286,7 +287,7 @@ extension LoomRustReader {
         return Element.hostedTarget(old, node: Int32(node), props: document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
     }
 
-    package mutating func readTree(_ document: Document, reusing prior: [Element?] = [], keepingFrames: Bool = false, keepingChildren: Bool = false, recycling: ((Int, NodeKind) -> Element?)? = nil, visit: ((Element) -> Void)? = nil, pose: ((Element) -> Void)? = nil) -> Element? {
+    package mutating func readTree(_ document: Document, reusing prior: [Element?] = [], includesFrames: Bool = true, keepingChildren: Bool = false, recycling: ((Int, NodeKind) -> Element?)? = nil, visit: ((Element) -> Void)? = nil, pose: ((Element) -> Void)? = nil) -> Element? {
         var elements: [Element] = [], lists: [Value] = []
         while !self.isAtEnd {
             let previous = prior.indices.contains(elements.count) ? prior[elements.count] : nil
@@ -297,11 +298,11 @@ extension LoomRustReader {
                 guard let previous else { return nil }
                 item = previous
             } else {
-                guard let kind = self.byte(), let direction = self.byte(), let choice = self.count(), let rect = self.rect(),
-                      let size = self.count(), var target = self.slice(size),
+                guard let kind = self.byte(), let direction = includesFrames ? self.byte() : 0, let choice = includesFrames ? self.count() : 0,
+                      let rect = includesFrames ? self.rect() : .zero, let size = self.count(), var target = self.slice(size),
                       let locals = target.treeLocals(&lists), let fresh = target.target(document, node, previous, true, locals: locals, recycling: recycling), fresh.kind.rawValue == kind else { return nil }
                 item = fresh
-                if !keepingFrames { item.adoptRustFrame(rect, direction: direction, choice: choice, rendered: true) }
+                if includesFrames { item.adoptRustFrame(rect, direction: direction, choice: choice, rendered: true) }
             }
             if keepingChildren {
                 guard item === previous else { return nil }

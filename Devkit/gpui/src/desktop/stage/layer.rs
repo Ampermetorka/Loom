@@ -36,6 +36,7 @@ pub(super) fn drawn(item: &Item) -> Option<Bounds<Pixels>> {
 fn reach(item: &Item) -> Option<Reach> {
     let same = |bounds: Bounds<Pixels>| Some(Reach { drawn: bounds, ink: bounds });
     let Reach { drawn, ink } = match &item.shape {
+        Shape::Row(..) => same(item.clip)?,
         Shape::Quad(bounds, ..) | Shape::Blend(_, bounds, ..) => same(*bounds)?,
         Shape::Specks(specks) => same(specks.iter().map(LoomSpeck::bounds).reduce(|whole, speck| whole.union(&speck))?)?,
         Shape::Shadow(bounds, _, shadow) if shadow.inset => same(*bounds)?,
@@ -79,7 +80,7 @@ pub(super) fn covered(items: &[Item]) -> Option<(Bounds<Pixels>, bool)> {
         whole = Some(whole.map_or(drawn, |whole| whole.union(&drawn)));
         if !overlaps && !ink.is_empty() {
             overlaps = match &item.shape {
-                Shape::Blend(..) => true,
+                Shape::Row(..) | Shape::Blend(..) => true,
                 Shape::Specks(specks) => specks.iter().any(|speck| meets(speck.bounds().intersect(&item.clip))),
                 shape => is_bordered(shape) || meets(ink),
             };

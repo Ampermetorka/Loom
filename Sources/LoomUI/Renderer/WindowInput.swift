@@ -55,8 +55,10 @@ extension Screen {
 
     private func report(_ input: DocumentWindowInput, at p: CGPoint, over: Bool) {
         if runtime.hasHandler(Self.windowInputHandler) { reportWindowInput(input, over: over) }
-        let under = over ? child(p) : nil
-        for child in nested.values where fieldIsVisible(child.hostElement) {
+        let listeners = nested.values.filter(\.hearsWindowInput)
+        guard !listeners.isEmpty else { return }
+        let under = over ? (top.scrollingByTouch ? wheelPath.taker ?? glideOwner?.screen : nil) ?? child(p) : nil
+        for child in listeners where fieldIsVisible(child.hostElement) {
             child.report(input, at: child.local(p), over: child === under)
         }
     }

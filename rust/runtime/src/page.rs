@@ -2985,16 +2985,28 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn transformed_hits_at(&mut self, point: Point, transforms: &[(u32, [f64; 9])]) -> Result<Vec<crate::controls::hit::Hit>> {
+        let mut hits = Vec::new();
+        self.visit_transformed_hits(point, transforms, |hit, _, _| {
+            hits.push(hit);
+            Some(())
+        })?;
+        Ok(hits)
+    }
+
+    pub fn visit_transformed_hits(
+        &mut self,
+        point: Point,
+        transforms: &[(u32, [f64; 9])],
+        mut visit: impl FnMut(crate::controls::hit::Hit, &Session<'doc>, &PageLayout) -> Option<()>,
+    ) -> Result<()> {
+        self.revision()?;
         self.sync_controls()?;
-        let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
-        view.with_hit_poses(&self.layout, transforms, |scene| {
-            let mut hits = Vec::new();
-            crate::controls::hit::HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
-                hits.push(hit);
-                false
-            });
-            hits
-        }).ok_or(Error::PageFault)
+        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let stopped = interaction.view.with_hit_poses(&self.layout, transforms, |scene| {
+            interaction.controls.walk.first(&scene.tree, scene.root, point, |hit| visit(hit, &self.session, &self.layout).is_none())
+        }).ok_or(Error::PageFault)?;
+        if stopped.is_some() { return Err(Error::PageFault); }
+        Ok(())
     }
 
     pub fn hit_target(

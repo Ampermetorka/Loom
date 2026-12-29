@@ -1,5 +1,6 @@
 #[cfg(test)]
 use super::{PageHandle, find};
+use super::projection::{Projection, shared_key};
 use super::{LivePage, Reason, frame::Writer, host, input::integer, number, row_ways};
 use loom_runtime::{controls::Point, display::FoundMark, layout::{drafts::{Draft, DraftField}, tree::Kind}, model::Frame, session::Input};
 
@@ -818,9 +819,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(if field { 2 } else { state })?;
         }
         [Input::Text("mediaSlots")] => super::media_slots::write(page, &[Input::Int(loom_runtime::layout::tree::Kind::Media as i64)], &mut w)?,
-        [Input::Text("mediaSlots"), Input::List(kinds), Input::Int(since), Input::Bool(controls), ref rest @ ..] => {
+        [Input::Text(mode @ ("mediaSlots" | "mediaUpdates")), Input::List(kinds), Input::Int(since), Input::Bool(controls), ref rest @ ..] => {
             let presented = match rest { [] => &[], [Input::List(presented)] => *presented, _ => return None };
-            live.media.write(page, kinds, since as u64, controls, presented, &mut w)?
+            live.media.write(page, kinds, since as u64, controls, presented, mode == "mediaUpdates", &mut w)?
         }
         [Input::Text("mediaSlots"), Input::List(kinds)] => super::media_slots::write(page, kinds, &mut w)?,
         [Input::Text("visiblePlayback"), Input::List(players), x, y, width, height, Input::Int(owner), distance] => {
@@ -1956,20 +1957,20 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text(kind @ ("hitIDs" | "hitRows" | "hitTargets")), x, y, ref rest @ ..] => {
             let transforms = hit_poses(page, rest)?;
-            let hits = page.transformed_hits_at(Point { x: number(x)?, y: number(y)? }, &transforms).ok()?;
-            let snapshot = page.snapshot().ok()?;
-            for hit in hits {
+            let point = Point { x: number(x)?, y: number(y)? };
+            page.visit_transformed_hits(point, &transforms, |hit, session, layout| {
                 let at = hit.instance as usize;
                 if kind != "hitIDs" {
-                    let item = snapshot.session.instances().get(at)?;
-                    w.put(&item.identity.0.to_le_bytes())?;
+                    let item = session.instances().get(at)?;
+                    w.u64(item.identity.0)?;
                     if kind == "hitTargets" { w.u32(item.node.0)?; }
                     w.floats(&[hit.point.x, hit.point.y])?;
                 } else {
-                    let name = snapshot.layout.id(snapshot.session, snapshot.layout.element(at)?);
+                    let name = layout.id(session, layout.element(at)?);
                     if !name.is_empty() { w.string(&name)?; }
                 }
-            }
+                Some(())
+            }).ok()?;
         }
         [Input::Text(kind @ ("hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap")), x, y] => {
             let hit = page.hit_target(Point { x: number(x)?, y: number(y)? }, |_, target| match kind {
@@ -2863,9 +2864,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&[f.x, f.y, f.width, f.height, node.proposal.width, node.proposal.height])?;
             }
         }
-        [Input::Text(mode @ ("openingFrames" | "hostFrames" | "placedFrames"))] => {
+        [Input::Text(mode @ ("openingFrames" | "hostFrames" | "placedFrames"))]
+        | [Input::Text(mode @ ("hostFrames" | "placedFrames")), Input::Text("revision")] => {
             use loom_runtime::layout::tree::bit;
             let snapshot = page.snapshot().ok()?;
+            if request.len() == 2 {
+                w.u64(snapshot.session.evaluations())?;
+                w.u64(snapshot.session.row_updates())?;
+                w.u64(snapshot.session.revision())?;
+            }
             let tree = &snapshot.layout.layout.tree;
             let placement = mode == "placedFrames";
             let host = placement || mode == "hostFrames";
@@ -3073,7 +3080,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let frames = props.iter().rev().find(|p| p.key == host::KEYFRAMES_KEY)?;
             w.value(session.values(), frames.value, 0)?;
         }
-        [Input::Text("elements"), since] => {
+        [Input::Text(mode @ ("elements" | "hostElements")), since] => {
             let snapshot = page.snapshot().ok()?;
             let session = snapshot.session;
             let prior = match since {
@@ -3118,6 +3125,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     if *keep { *flag = item.kind == 16 && window.lists.contains(&item.identity); }
                 }
             }
+            let projected = live.projection.as_deref().filter(|p| prior == Some(p.revision));
+            let projection = Projection::capture(session, projected, previous.as_deref(), &mut kept);
             w.count(changed.len())?;
             for (at, (item, changed)) in session.instances().iter().zip(changed).enumerate() {
                 w.u64(item.identity.0)?;
@@ -3136,7 +3145,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     for &index in order { w.u32(index)?; }
                 }
             }
-            write_tree(session, snapshot.layout, 0, &mut w, &kept, host::append_inspected)?;
+            let placement = (mode == "elements").then_some(snapshot.layout);
+            write_tree(session, placement, 0, &mut w, &kept, projection.as_deref(), host::append_inspected)?;
+            live.projection = projection;
         }
         [Input::Text("placedTree")] => {
             let snapshot = page.snapshot().ok()?;
@@ -3291,18 +3302,18 @@ fn write_hit_frame(page: &loom_runtime::page::Page<'_>, hit: loom_runtime::contr
 }
 
 pub(super) fn write_row_tree(session: &super::Session<'_>, layout: &loom_runtime::layout::page::PageLayout, at: u32, w: &mut Writer) -> Option<()> {
-    write_tree(session, layout, at, w, &[], host::append_element)
+    write_tree(session, Some(layout), at, w, &[], None, host::append_element)
 }
 
 fn write_tree(
     session: &super::Session<'_>,
-    layout: &loom_runtime::layout::page::PageLayout,
+    layout: Option<&loom_runtime::layout::page::PageLayout>,
     at: u32,
     w: &mut Writer,
     kept: &[bool],
+    projection: Option<&Projection>,
     append: impl Fn(&super::Session<'_>, u32, &mut Vec<u8>) -> Option<()>,
 ) -> Option<()> {
-    let tree = &layout.layout.tree;
     let mut written = Map::default();
     for (index, item) in session.instances().iter().enumerate().skip(at as usize) {
         if index as u32 != at && item.parent.is_none_or(|parent| parent < at) {
@@ -3313,36 +3324,41 @@ fn write_tree(
             w.u32(u32::MAX)?;
             continue;
         }
-        let node = layout.element(index).filter(|element| tree.is_live(*element)).map(|element| tree.n(element));
-        write_page_frame(item, node, false, w)?;
+        if let Some(layout) = layout {
+            let tree = &layout.layout.tree;
+            let node = layout.element(index).filter(|element| tree.is_live(*element)).map(|element| tree.n(element));
+            write_page_frame(item, node, false, w)?;
+        } else {
+            w.u32(item.node.0)?;
+            w.byte(item.kind)?;
+        }
         let start = w.0.len();
         w.u32(0)?;
-        write_locals(session, index as u32, w, Some(&mut written))?;
-        append(session, index as u32, &mut w.0)?;
+        let mut fields = projection.and_then(|p| p.fields(item.identity));
+        let style = fields.as_mut().and_then(|fields| fields.next_back());
+        write_locals(session, index as u32, w, Some(&mut written), fields.into_iter().flatten())?;
+        if let Some(style) = style { w.put(style)?; }
+        else { append(session, index as u32, &mut w.0)?; }
         close_record(&mut w.0, start)?;
     }
     Some(())
 }
 
 pub(super) fn write_target(session: &loom_runtime::session::Session<'_>, at: u32, w: &mut Writer) -> Option<()> {
-    write_locals(session, at, w, None)?;
+    write_locals(session, at, w, None, std::iter::empty())?;
     host::append_element(session, at, &mut w.0)
 }
 
-fn write_locals(
+fn write_locals<'a>(
     session: &super::Session<'_>, at: u32, w: &mut Writer,
     mut written: Option<&mut Map<(bool, u32, u32), usize>>,
+    mut fields: impl Iterator<Item = &'a [u8]>,
 ) -> Option<()> {
-    use loom_runtime::model::Value;
     let locals = session.instance_locals(at)?;
     w.count(locals.len())?;
     for &value in locals {
-        let key = match value {
-            Value::List(range) => Some((false, range.start, range.count)),
-            Value::Record(id) => Some((true, id, 0)),
-            _ => None,
-        };
-        if let (Some(written), Some(key)) = (&mut written, key) {
+        let bytes = fields.next();
+        if let (Some(written), Some(key)) = (&mut written, shared_key(value)) {
             if let Some(&index) = written.get(&key) {
                 w.byte(255)?;
                 w.count(index)?;
@@ -3350,7 +3366,7 @@ fn write_locals(
             }
             written.insert(key, written.len());
         }
-        w.value(session.values(), value, 0)?;
+        if let Some(bytes) = bytes { w.put(bytes)?; } else { w.value(session.values(), value, 0)?; }
     }
     Some(())
 }
@@ -3854,6 +3870,47 @@ SearchField("Search", text: $q).fillWidth().fillHeight()"#);
             assert!(page.pointer_route(inside, false).unwrap() == PointerRoute::Page);
             assert_eq!(page.cursor_at(inside, true).unwrap(), Some("iBeam"));
             assert!(page.pointer_route(inside, true).unwrap() == PointerRoute::Platform);
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn hit_queries_keep_front_to_back_order_and_local_points_after_an_interrupted_walk() {
+        let id = test_page(r#"ZStack(alignment: .topLeading) {
+            Rect().fillWidth().fillHeight().id("back")
+            Rect().frame(width: 60, height: 60).offset(x: 10, y: 5).id("front")
+        }.fillWidth().fillHeight().id("root")"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        let point = Point { x: 25., y: 20. };
+        let mut targets = Writer(Vec::new());
+        let mut rows = Writer(Vec::new());
+        let mut ids = Writer(Vec::new());
+        {
+            let mut guard = handle.lock().unwrap();
+            let page = &mut guard.as_mut().unwrap().page;
+            let hits = page.hits_at(point).unwrap();
+            let snapshot = page.snapshot().unwrap();
+            assert_eq!(hits.len(), 3);
+            let back = hits[1].instance;
+            for (hit, (expected, x, y)) in hits.into_iter().zip([("front", 15., 15.), ("back", 25., 20.), ("root", 25., 20.)]) {
+                let at = hit.instance as usize;
+                let item = &snapshot.session.instances()[at];
+                let name = snapshot.layout.id(snapshot.session, snapshot.layout.element(at).unwrap());
+                assert_eq!((name.as_ref(), hit.point.x, hit.point.y), (expected, x, y));
+                ids.string(&name).unwrap();
+                for (reply, node) in [(&mut targets, true), (&mut rows, false)] {
+                    reply.u64(item.identity.0).unwrap();
+                    if node { reply.u32(item.node.0).unwrap(); }
+                    reply.floats(&[hit.point.x, hit.point.y]).unwrap();
+                }
+            }
+            let pose = [1., 0., 0., 0., 1., 0., 200., 0., 1.];
+            assert!(page.visit_transformed_hits(point, &[(back, pose)], |_, _, _| None).is_err());
+        }
+        for (kind, expected) in [("hitTargets", targets), ("hitRows", rows), ("hitIDs", ids)] {
+            let at = |x| query(id, &[Input::Text(kind), Input::Double(x), Input::Double(point.y)]).unwrap();
+            assert!(at(-100.).is_empty());
+            assert_eq!(at(point.x), expected.0);
         }
         assert!(crate::free(id));
     }
@@ -4607,6 +4664,14 @@ ScrollView { List { for i in range(100) key i { SearchField("Name", text: $query
     #[test]
     fn host_frames_keep_scroll_geometry_realized_row_indices_and_following_siblings() {
         let id = test_page("VStack { ScrollView { List { for i in range(200) key i { Rect().frame(height: 30) } } }.frame(height: 90)\nRect().frame(width: 20, height: 10) }");
+        let elements = query(id, &[Input::Text("elements"), Input::Null]).unwrap();
+        let revision = i64::from_le_bytes(elements[16..24].try_into().unwrap());
+        let current = query(id, &[Input::Text("elements"), Input::Int(revision)]).unwrap();
+        for kind in ["hostFrames", "placedFrames"] {
+            let stamped = query(id, &[Input::Text(kind), Input::Text("revision")]).unwrap();
+            assert_eq!(&stamped[..24], current.as_slice());
+            assert_eq!(stamped[24..], query(id, &[Input::Text(kind)]).unwrap());
+        }
         let bytes = query(id, &[Input::Text("hostFrames")]).unwrap();
         let mut frame = bytes.as_slice();
         let mut scrolls = 0;

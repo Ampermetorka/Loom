@@ -446,6 +446,10 @@ impl Scene {
         self.retained_rows += std::mem::take(&mut self.settling_rows);
     }
 
+    pub fn has_rows(&self) -> bool {
+        !self.seen.is_empty()
+    }
+
     pub fn kept_commands(&self) -> usize {
         self.kept
     }

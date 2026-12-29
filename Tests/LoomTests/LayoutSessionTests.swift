@@ -15,6 +15,10 @@ final class LayoutSessionTests: XCTestCase {
         """)
         let session = LoomLayoutSession(document: document, state: ["title": .string("One")], measurer: FixedMeasurer())
         let root = session.layout(in: CGSize(width: 240, height: 200))
+        let reads = session.runtime.stats.treeReads
+        XCTAssertTrue(session.runtime.adoptFrames(session.runtime))
+        XCTAssertTrue(session.runtime.adoptFrames(session.runtime, placed: true))
+        XCTAssertEqual(session.runtime.stats.treeReads, reads)
         let children = root.layoutChildren
         XCTAssertEqual(children.count, 4)
         let title = try XCTUnwrap(children.first)

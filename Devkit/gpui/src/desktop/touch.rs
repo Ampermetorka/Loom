@@ -19,6 +19,7 @@ fn tell(start: u32, phase: TouchPhase, position: Point<Pixels>, window: &mut Win
     idle::received();
     let Some(hook) = HOOK.get() else { return };
     panes::enter(window);
+    if phase == TouchPhase::Started { window::contact::finish(); }
     let kind = match phase {
         TouchPhase::Started if frame::covers(position, window, cx) => return,
         TouchPhase::Started => start,

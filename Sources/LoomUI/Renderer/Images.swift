@@ -160,7 +160,8 @@ public final class Images {
             Screen.rustResourceOwner?.images.sameContent(String(cString: old), String(cString: new)).map { $0 ? 2 : 1 } ?? 0
         }
         loom_host_page_inline_media { owner, tint, index, count, name, x, y, width, height, hidden in
-            guard let screen = Screen.rustResourceOwner, let element = screen.emojiOwners[Int(truncatingIfNeeded: owner)] else { return }
+            guard let screen = Screen.rustResourceOwner, screen.hostedPage != nil, screen.hostingView?.images != nil, screen.document.uses(.spans),
+                  let element = screen.runtime.projectedElement(instance: owner), element.kind == .text, !element.style.spans.isNull else { return }
             if index == 0 { screen.emojiItems.removeAll(keepingCapacity: true) }
             screen.emojiItems.append((CGRect(x: x, y: y, width: width, height: height), String(cString: name), hidden))
             guard index + 1 == count else { return }

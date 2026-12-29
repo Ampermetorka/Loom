@@ -27,6 +27,41 @@ struct Shown {
     style: Option<Indicator>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrollerFade {
+    bar: Scroller,
+    offset: f64,
+    scale: f64,
+    color: super::Rgba,
+    age: f64,
+    hold: f64,
+    fade: f64,
+}
+
+impl ScrollerFade {
+    pub(super) fn after(self, start: f64) -> Self {
+        Self { age: self.age - start, ..self }
+    }
+
+    pub fn offset(self) -> f64 { self.offset }
+
+    pub fn following(self, offset: f64, elapsed: f64) -> (f64, f64, super::Rgba, f64) {
+        let (start, _) = self.bar.knob(self.offset, self.scale);
+        let (top, height) = self.bar.knob(offset, self.scale);
+        let (color, wait) = Self { age: 0., ..self }.sample(elapsed.max(0.));
+        (top - start, height, color, wait)
+    }
+
+    pub fn sample(self, time: f64) -> (super::Rgba, f64) {
+        let age = self.age + time;
+        let strength = Scroller::strength(age, self.hold, self.fade);
+        let mut color = self.color;
+        color[3] *= strength;
+        let wait = if strength <= 0. { f64::INFINITY } else if age < self.hold { self.hold - age } else { FRAME };
+        (color, wait)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Scrollers {
     pub(crate) style: Option<Indicator>,
@@ -107,15 +142,7 @@ impl PageLayout {
         let margin = if holds_tokens { Scroller::TOKENS_MARGIN } else { 0.0 };
         let insets = shown.style.map_or(shown.insets, |style| style.insets(shown.insets, chrome));
         let Some(bar) = Scroller::over(&position, insets, margin) else { return };
-        let (hold, _) = shown.timing();
         let age = shown.left.map(|left| self.scrollers.now - left);
-        let strength = shown.strength(self.scrollers.now);
-        if strength <= 0.0 {
-            return;
-        }
-        if let Some(age) = age {
-            pen.again(if age < hold { hold - age } else { FRAME });
-        }
         let expanded = age.is_none();
         let width = match (holds_tokens, expanded) {
             (false, false) => Scroller::WIDTH,
@@ -147,7 +174,14 @@ impl PageLayout {
             color[3] *= SHADE;
             color
         };
-        color[3] *= strength;
+        if let Some(age) = age {
+            let (hold, fade) = shown.timing();
+            let clock = ScrollerFade { bar, offset: position.value, scale: self.scroller_scale(), color, age, hold, fade };
+            let (sample, wait) = clock.sample(0.);
+            if !wait.is_finite() { return; }
+            pen.fade(clock, wait);
+            color = sample;
+        }
         pen.put(Step::Fill { shell: Shell { frame: knob, radii: [radius; 4], smooth: false }, color });
     }
 }

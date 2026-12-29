@@ -109,6 +109,14 @@ final class PointerCensusRuntimeTests: XCTestCase {
         rt.set("spans", .bool(true))
         _ = rt.flush()
         XCTAssertEqual(rt.pointerCensus, [.markupText])
+        LoomHostLayout(measurer: FixedMeasurer()).placePage(rt, in: CGSize(width: 320, height: 480))
+        let text = try XCTUnwrap(rt.elements { $0.kind == .text && !$0.style.spans.isNull }.values.first?.first)
+        var paths: [ObjectIdentifier: [Value]] = [:]
+        let path = try XCTUnwrap(rt.pagePath(to: text, &paths))
+        var reply = try XCTUnwrap(rt.handle?.observe([.string("rowHandles"), .list([.list(path)])]))
+        let owner = try XCTUnwrap(reply.integer(8))
+        XCTAssertNotEqual(try XCTUnwrap(reply.count()), Int(UInt32.max))
+        XCTAssertTrue(rt.projectedElement(instance: owner) === text)
         rt.set("slider", .bool(true))
         _ = rt.flush()
         XCTAssertEqual(rt.pointerCensus, [.markupText, .cursor])
@@ -116,6 +124,7 @@ final class PointerCensusRuntimeTests: XCTestCase {
         rt.set("spans", .bool(false))
         rt.set("slider", .bool(false))
         _ = rt.flush()
+        XCTAssertNil(rt.projectedElement(instance: owner))
         XCTAssertEqual(rt.pointerCensus, [])
         assertCensusMatchesTree(rt)
     }

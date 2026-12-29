@@ -17,9 +17,11 @@ pub(super) enum Draw {
     #[cfg(feature = "desktop")]
     Scene(SceneStep),
     #[cfg(feature = "desktop")]
-    Blink(BlinkStep),
+    Quad(TimedQuad),
     #[cfg(feature = "desktop")]
     Spin(super::soft::Spin),
+    #[cfg(feature = "desktop")]
+    Particles(Rc<super::runtime_render::ParticleStep>, gpui::Point<Pixels>),
 }
 
 #[cfg(feature = "desktop")]
@@ -42,8 +44,15 @@ impl SceneStep {
 
 #[cfg(feature = "desktop")]
 #[derive(Clone)]
-pub(super) struct BlinkStep {
-    clock: loom_render::runtime::HostedBlink,
+enum QuadClock {
+    Blink(loom_render::runtime::HostedBlink),
+    Fade(loom_render::drawing::ScrollerFade),
+}
+
+#[cfg(feature = "desktop")]
+#[derive(Clone)]
+pub(super) struct TimedQuad {
+    clock: QuadClock,
     clip: Bounds<Pixels>,
     bounds: Bounds<Pixels>,
     radii: gpui::Corners<Pixels>,
@@ -54,12 +63,36 @@ pub(super) struct BlinkStep {
 }
 
 #[cfg(feature = "desktop")]
-impl BlinkStep {
-    fn sample(&self, elapsed: f64) -> (Option<Item>, f64) {
-        let (shown, wait) = self.clock.sample(elapsed);
-        let item = shown.then(|| Item {
+impl TimedQuad {
+    pub(super) fn following(&self, position: f64, elapsed: f64) -> (Option<Item>, f64) {
+        let QuadClock::Fade(clock) = self.clock else { unreachable!() };
+        let (by, height, color, wait) = clock.following(position, elapsed);
+        let mut bounds = self.bounds;
+        bounds.origin.y += gpui::px(by as f32);
+        bounds.size.height = gpui::px(height as f32);
+        let color = loom_render::runtime::packed(color, 1.);
+        let item = (color & 255 != 0).then(|| Item {
             clip: self.clip, curve: self.curve,
-            shape: Shape::Quad(self.bounds, self.radii, self.fill, self.edges, self.border),
+            shape: Shape::Quad(bounds, self.radii, super::Fill::Solid(gpui::rgba(color).into()), self.edges, self.border),
+        });
+        (item, wait)
+    }
+
+    fn sample(&self, time: f64) -> (Option<Item>, f64) {
+        let (fill, wait) = match self.clock {
+            QuadClock::Blink(clock) => {
+                let (shown, wait) = clock.sample(time - staged_at());
+                (shown.then_some(self.fill), wait)
+            }
+            QuadClock::Fade(clock) => {
+                let (color, wait) = clock.sample(time);
+                let color = loom_render::runtime::packed(color, 1.);
+                ((color & 255 != 0).then(|| super::Fill::Solid(gpui::rgba(color).into())), wait)
+            }
+        };
+        let item = fill.map(|fill| Item {
+            clip: self.clip, curve: self.curve,
+            shape: Shape::Quad(self.bounds, self.radii, fill, self.edges, self.border),
         });
         (item, wait)
     }
@@ -67,17 +100,31 @@ impl BlinkStep {
 
 #[cfg(feature = "desktop")]
 impl Stage {
+    fn timed_quad(&self, start: usize, clock: QuadClock) -> Option<TimedQuad> {
+        match self.frame.items.get(start..) {
+            Some([Item { clip, shape: Shape::Quad(bounds, radii, fill @ super::Fill::Solid(_), edges, border), curve }]) =>
+                Some(TimedQuad { clock, clip: *clip, bounds: *bounds, radii: *radii, fill: *fill, edges: *edges, border: *border, curve: *curve }),
+            _ => None,
+        }
+    }
+
+    pub(super) fn put_fade(&mut self, start: usize, clock: loom_render::drawing::ScrollerFade) -> bool {
+        #[cfg(test)]
+        if super::cycle::REFUSES.get() { return false; }
+        if !self.can_play() { return false; }
+        let Some(step) = self.timed_quad(start, QuadClock::Fade(clock)) else { return false };
+        let clip = step.clip;
+        self.add_part(Draw::Quad(step), clip, start..self.frame.items.len(), clock.sample(staged_at()).1);
+        true
+    }
+
     pub(super) fn put_blink(&mut self, start: usize, clock: loom_render::runtime::HostedBlink) {
         let (shown, wait) = clock.sample(0.);
-        let step = match self.frame.items.get(start..) {
-            Some([Item { clip, shape: Shape::Quad(bounds, radii, fill @ super::Fill::Solid(_), edges, border), curve }]) =>
-                Some(BlinkStep { clock, clip: *clip, bounds: *bounds, radii: *radii, fill: *fill, edges: *edges, border: *border, curve: *curve }),
-            _ => None,
-        };
+        let step = self.timed_quad(start, QuadClock::Blink(clock));
         if !shown { self.frame.items.truncate(start); }
         if let Some(step) = step {
             let clip = step.clip;
-            self.add_part(Draw::Blink(step), clip, start..self.frame.items.len(), wait);
+            self.add_part(Draw::Quad(step), clip, start..self.frame.items.len(), wait);
         } else {
             ask(wait);
         }
@@ -96,7 +143,8 @@ impl Stage {
             if clip.is_empty() { continue; }
             let range = first + part.items.start..first + part.items.end;
             let draw = match &part.draw {
-                Draw::Blink(step) => Draw::Blink(BlinkStep { clip, bounds: step.bounds + by, ..step.clone() }),
+                Draw::Quad(step) => Draw::Quad(TimedQuad { clip, bounds: step.bounds + by, ..step.clone() }),
+                Draw::Particles(step, offset) => Draw::Particles(step.clone(), *offset + by),
                 Draw::Spin(step) => {
                     let placed = step.placed(by, clip);
                     if !step.current() {
@@ -155,13 +203,13 @@ pub fn loom_part_image(texture: u32, wait: f64, update: extern "C" fn(u32, f64) 
 
 #[cfg(all(feature = "capture", feature = "desktop"))]
 pub(crate) fn blink_count() -> usize {
-    stage(|s| s.parts.drawn.iter().filter(|part| matches!(&part.draw, Draw::Blink(_))).count())
+    stage(|s| s.parts.drawn.iter().filter(|part| matches!(&part.draw, Draw::Quad(TimedQuad { clock: QuadClock::Blink(_), .. }))).count())
 }
 
 #[cfg(all(feature = "capture", feature = "desktop"))]
 pub(crate) fn blink_tick(index: usize, elapsed: f64) -> Option<f64> {
     stage(|s| s.parts.drawn.iter().filter_map(|part| match &part.draw {
-        Draw::Blink(step) => Some(step),
+        Draw::Quad(TimedQuad { clock: QuadClock::Blink(clock), .. }) => Some(clock),
         _ => None,
     }).nth(index).map(|step| step.sample(elapsed).1))
 }
@@ -289,11 +337,27 @@ impl Part {
             #[cfg(feature = "desktop")]
             Draw::Scene(step) => step.draw.bounds.intersect(&step.draw.image),
             #[cfg(feature = "desktop")]
-            Draw::Blink(step) => step.bounds,
+            Draw::Quad(step) => step.bounds,
             #[cfg(feature = "desktop")]
             Draw::Spin(spin) => spin.reach(stage.scale),
+            #[cfg(feature = "desktop")]
+            Draw::Particles(..) => self.clip,
         };
         Some(area.intersect(&self.clip))
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(super) fn scroll_offset(&self) -> Option<f64> {
+        let Draw::Quad(step) = &self.draw else { return None };
+        let QuadClock::Fade(clock) = step.clock else { return None };
+        Some(clock.offset())
+    }
+
+    pub(super) fn thumb(&self, after: usize, origin: f64) -> Option<TimedQuad> {
+        let Draw::Quad(step) = &self.draw else { return None };
+        let QuadClock::Fade(clock) = step.clock else { return None };
+        (self.items == (after..after + 1) && clock.offset() == origin && self.room.is_none()
+            && self.above.is_empty() && self.rounds.is_empty()).then(|| step.clone())
     }
 
     pub(super) fn limited(&self, room: &Bounds<Pixels>, above: impl IntoIterator<Item = Bounds<Pixels>>) -> Self {
@@ -324,8 +388,10 @@ impl Part {
                 } else { -1. }
             }
             #[cfg(feature = "desktop")]
-            Draw::Blink(step) => {
-                let (item, wait) = step.sample(time - staged_at());
+            Draw::Particles(step, by) => step.play(time, *by),
+            #[cfg(feature = "desktop")]
+            Draw::Quad(step) => {
+                let (item, wait) = step.sample(time);
                 if let Some(item) = item { stage(|s| s.frame.items.push(item)); }
                 wait
             }
@@ -397,12 +463,13 @@ impl Scene {
     }
 
     pub fn next_look(&self) -> Option<f64> {
-        self.next_part(true)
+        if self.scrolling() { Some(self.time) } else { self.next_part(true) }
     }
 
     pub fn step(&self, time: f64) -> Option<Self> {
         let mut scene = self.clone();
         scene.time = time;
+        if let Some(scroll) = &mut scene.scroll { scroll.advance(time)?; }
         scene.parts.iter_mut().filter(|part| part.due <= time && !self.is_behind(&part.items)).all(|part| part.play(time)).then_some(scene)
     }
 }

@@ -730,6 +730,34 @@ fn a_part_is_drawn_again_as_often_as_it_asks() {
 }
 
 #[test]
+fn a_redraw_and_an_animation_share_one_platform_request() {
+    let _guard = exclusive();
+    let mut stand = Stand::new(Content::Steady, 1.);
+    let before = stand.painted().0;
+    TEST_TIME.set(Some(moment(1)));
+    let callbacks = stand.cx.update_window(stand.window, |_, window, cx| {
+        loom_host_redraw();
+        settle(window, cx);
+        window.run_next_frame_callbacks(cx)
+    }).unwrap();
+    assert_eq!(stand.painted().0, before + 1);
+    assert_eq!(callbacks, 1);
+}
+
+#[test]
+fn a_turn_due_during_the_previous_frame_needs_no_timer() {
+    let _guard = exclusive();
+    let expected = fresh(Content::Bare, 1., moment(1));
+    let mut stand = Stand::new(Content::Bare, 1.);
+    let before = stand.painted();
+    TEST_TIME.set(Some(moment(1)));
+    stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
+    stand.tick(RequestFrameOptions::default());
+    assert_eq!(stand.painted(), (before.0, before.1 + 1));
+    assert!(stand.pixels() == expected);
+}
+
+#[test]
 fn only_the_first_of_many_frames_starts_a_task() {
     let _guard = exclusive();
     let mut stand = Stand::new(Content::Steady, 1.);
@@ -2736,6 +2764,98 @@ const ROWS_ARC: &str = "4c4f4f4d040003000923323038303230666607236666636330300000
 const GLASS_ARC: &str = "4c4f4f4d0600060004746578740663656e746572086d6174657269616c05676c6173730a746f704c656164696e6701010300000000000320000576000077000306120005010a00033c0b00033c00020005020005020a0003780b0003501300032857000800050401000200030a000390030b0003c801020005050101020000070000";
 const PILL_ARC: &str = "4c4f4f4d06000b0004746578740663656e74657206626f72646572046c6f6f6b086d6174657269616c0672616469757306736861646f770562616b656405676c6173730a746f704c656164696e670105030405060700000000000320000576000077000304120005010a0003280b00032800020005020005020a0003580b0003585700080002050805090310011300032c01000200030a000390030b0003c8010200050a0101020000070000";
 
+const STARS: &str = "4c4f4f4d060012000962697274685261746506636f6c6f72730d656d697373696f6e52616e676505696d616765086c69666574696d65046d6f6465057363616c650a7363616c6552616e67650573686170650574696d65730876656c6f6369747909233333393966663030092333333939666639341769636f6e2e737461747573537461725061727469636c65077375726661636506636972636c650a746f704c656164696e67010b0102030405060708090a0b00000000000219000352000800030c0604050c050d050d050c03d005050e04000000000000f83f050f04333333333333c33f047b14ae47e17a943f05100604030004555555555555d53f04555555555555e53f0302049a9999999999b93f0a0003500b00035000020003020005110a000390030b0003c8010100010000070000";
+const SMALL_DOTS: &str = "4c4f4f4d06000a0009626972746852617465086c69666574696d65046d6f64650573686170650473697a650876656c6f63697479077375726661636506636972636c650a746f704c656164696e67010601020304050600000000000219000352000800030c04000000000000f83f050705080310049a9999999999b93f0a0003500b00035000020001020005090100010000070000";
+const DOTS: &str = "4c4f4f4d0600090009626972746852617465086c69666574696d65046d6f64650573686170650473697a650876656c6f63697479077375726661636506636972636c65010601020304050600000000000119000352000800030c04000000000000f83f05070508031003140a0003500b00035000000000070000";
+
+#[test]
+fn the_scroll_thumb_fades_then_stops_without_advancing_the_page() {
+    let _guard = exclusive();
+    let document = "4c4f4f4d0400030007233333363639390a746f704c656164696e67000000000003110003110005010a0003c0010b0003d804000c00020a0003c0010b0003a00101000200010200050201010200000700";
+    for scale in [1., 2.] {
+        for opacity in [1., 0.5] {
+            let [(turned, count), (whole, reference)] = [false, true].map(|refuses| {
+                REFUSES.set(refuses);
+                let mut stand = PageStand::new(Page { document, at: [7., 3., 1., opacity], ..PAGE }, scale);
+                SCROLL.set(20);
+                stand.0.repaint();
+                stand.0.pass(11.12);
+                let fading = stand.0.pixels();
+                SCROLL.set(25);
+                stand.0.repaint();
+                let before = ADVANCED.get();
+                let shown = [11.62, 12.13, 12.20, 12.27, 12.34, 12.38, 12.48].map(|time| {
+                    stand.0.pass(time);
+                    stand.0.pixels()
+                });
+                assert!(fading != shown[0]);
+                let after = stand.0.painted();
+                stand.0.pass(13.);
+                assert_eq!(stand.0.painted(), after);
+                REFUSES.set(false);
+                (shown, ADVANCED.get() - before)
+            });
+            assert!(turned.windows(2).all(|pair| pair[0] != pair[1]));
+            assert!(turned == whole);
+            assert!(reference >= 6);
+            assert_eq!(count, if opacity == 1. { 0 } else { reference });
+        }
+    }
+}
+
+#[test]
+fn particle_steps_leave_the_rust_page_alone_and_match_full_frames() {
+    use media::named_pictures::{HostPicture, loom_host_page_image_source};
+    use safer_ffi::prelude::char_p;
+    thread_local! { static STAR: RefCell<Option<runtime_render::resources::DecodedPicture>> = const { RefCell::new(None) }; }
+    extern "C" fn image(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+        let id = STAR.with_borrow_mut(|image| {
+            if let Some(id) = image.as_ref().and_then(|picture| picture.handle().ok()) { return id; }
+            image.insert(runtime_render::resources::DecodedPicture::rgba(2, 2, &[255; 16]).unwrap()).handle().unwrap()
+        });
+        HostPicture { id, width: 40., height: 36., ..Default::default() }
+    }
+
+    let _guard = exclusive();
+    for (document, textured) in [(STARS, true), (STARS, false), (DOTS, false), (SMALL_DOTS, false)] {
+        if textured { loom_host_page_image_source(Some(image)); }
+        for scale in [1., 2.] {
+            for opacity in [1., 0.5] {
+                let page = Page { document, at: [7.5, 3., 1., opacity], ..PAGE };
+                let mut stand = PageStand::new(page, scale);
+                stand.0.pass(moment(1));
+                let before = ADVANCED.get();
+                let steps = [2, 6, 11, 24, 39, 49];
+                let shown = steps.map(|step| {
+                    stand.0.pass(moment(step));
+                    stand.0.pixels()
+                });
+                let built = ADVANCED.get() - before;
+                assert!(shown.windows(2).any(|pair| pair[0] != pair[1]));
+                let separate = opacity == 1.;
+                if separate { assert_eq!(built, 0); } else { assert_eq!(built, steps.len() as u32); }
+                let mark = if (textured || document == SMALL_DOTS) && separate {
+                    SHOWS_DAMAGE.set(true);
+                    stand.0.pass(moment(55));
+                    Some(stand.0.pixels())
+                } else { None };
+                drop(stand);
+                for (step, image) in steps.into_iter().zip(&shown) {
+                    assert!(page_without_turns(page, scale, moment(step)) == *image, "step {step}, scale {scale}, opacity {opacity}, textured {textured}");
+                }
+                if let Some(mark) = mark {
+                    let plain = page_without_turns(page, scale, moment(55));
+                    let ([x, y, right, bottom], color) = marked(&mark, &plain, 120 * scale as usize).unwrap();
+                    assert_eq!(color, GREEN);
+                    assert!(right - x < 60 * scale as usize && bottom - y < 60 * scale as usize, "{x} {y} {right} {bottom}");
+                }
+            }
+        }
+        loom_host_page_image_source(None);
+    }
+    STAR.take();
+}
+
 const ARC_STEPS: [u32; 8] = [2, 3, 20, 31, 62, 63, 64, 90];
 
 fn arc_pages() -> [(Page, bool); 11] {
@@ -3135,4 +3255,95 @@ fn the_bars_of_a_playing_song_move_when_they_come_out_from_behind_a_card() {
             stand.0.pixels() != shown
         }));
     }
+}
+
+#[test]
+fn a_fast_fling_prepares_only_new_lines() {
+    let _guard = exclusive();
+    let list = |start: usize, slide: f32| {
+        let mut parts = Vec::new();
+        for row in 0..10 {
+            for column in 0..4 {
+                let at = (start + row) * 4 + column;
+                let ink = 0x208090ff + (at as u32) * 0x10000;
+                parts.push(Part::Text(at % WORDS.len(), [6. + column as f32 * 26., slide + row as f32 * 8., 0.6], 1., ink));
+            }
+        }
+        parts
+    };
+    PARTS.set(list(0, 10.));
+    let mut stand = Stand::new(Content::Parts, 2.);
+    stand.change(&list(0, 11.));
+    let ready = text::prepared_lines();
+    let visible = list(4, 10.);
+    stand.change(&visible);
+    let built = text::prepared_lines() - ready;
+    let shown = stand.pixels();
+    drop(stand);
+    assert!(shown == whole(&visible, 2.));
+    assert_eq!(built, 16);
+}
+
+#[test]
+fn one_release_presents_the_same_pixels_without_staging_another_page() {
+    use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
+    let _guard = exclusive();
+    let edges = Edges { furthest: 100., length: 66., bounces_at_start: true, bounces_at_end: true };
+    let motion = Motion::fling(10., 0., 190., edges, 2., FlingCurve::Android).unwrap();
+    let times = [10. + 1. / 120., 10. + 2. / 120., 10. + 3. / 120., 10.125, motion.end_time()];
+    let parts = |shift: f32, clips| {
+        let mut parts = vec![Part::Block([0., 0., 120., 90.], 0., 0x0a162aff)];
+        if clips { parts.push(Part::ClipOpen([0., 8., 120., 66.])); }
+        for row in 0..6 {
+            let y = row as f32 * 15.;
+            parts.push(Part::Block([3., (y + 1.) - shift, 12., 12.], 6., COLORS[row % COLORS.len()]));
+            parts.push(Part::Text(row, [17., (y + 11.) - shift, 1.], 1., 0));
+        }
+        if clips { parts.push(Part::ClipClose); }
+        parts.push(Part::Frost([0., 6., 120., 12.], 0., 1.));
+        parts
+    };
+    for scale in [1., 1.5, 2.] {
+        let fresh = times.map(|time| whole(&parts(motion.sample(time).position as f32, true), scale));
+        PARTS.set(parts(0., false));
+        let mut stand = Stand::new(Content::Parts, scale);
+        let band = |generation, last| ScrollBand {
+            generation, items: 3..15, viewport: rect(0., 8., 120., 66.), prepared: 0. ..=last, origin: 0., motion,
+        };
+        assert!(!release_scroll(band(4, 5.)));
+        assert!(release_scroll(band(5, 16.)));
+        assert!(scroll_sample(4).is_none());
+        stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
+        let (pages, frames) = stand.painted();
+        for (i, (time, pixels)) in times.into_iter().zip(fresh).enumerate() {
+            let before = TEST_TIME.replace(Some(time)).unwrap();
+            stand.cx.advance_clock(Duration::from_secs_f64(time - before));
+            stand.cx.run_until_parked();
+            stand.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
+            assert_eq!(scroll_sample(5), Some(motion.sample(time)), "at {time}, next {:?}", next_look());
+            assert_eq!(stand.painted(), (pages, frames + i as u32 + 1), "at {time}");
+            assert!(stand.pixels() == pixels, "at {time} scale {scale}");
+        }
+        assert_eq!(next_look(), None);
+        stand.pass(motion.end_time() + 0.05);
+        assert_eq!(stand.painted(), (pages, frames + times.len() as u32));
+    }
+}
+
+#[test]
+fn a_line_beyond_the_scroll_clip_is_ready_before_it_appears() {
+    let _guard = exclusive();
+    let rows: Vec<_> = (0..15).map(|row| (row % WORDS.len(), 10.3 + row as f32 * 0.5, 1., 0)).collect();
+    PARTS.set(list(&rows, 14.));
+    let mut stand = Stand::new(Content::Parts, 2.);
+    stand.change(&list(&rows, 13.));
+    stand.cx.run_until_parked();
+    let ready = text::prepared_lines();
+    let visible = list(&rows, -14.);
+    stand.change(&visible);
+    let built = text::prepared_lines() - ready;
+    let shown = stand.pixels();
+    drop(stand);
+    assert!(shown == whole(&visible, 2.));
+    assert_eq!(built, 0);
 }

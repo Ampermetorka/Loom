@@ -1,0 +1,30 @@
+state rows = range(200)
+state selected = -1
+ZStack(alignment: .topLeading) {
+    ScrollView {
+        List {
+            for i in rows key i {
+                HStack(spacing: 9) {
+                    ZStack {
+                        Circle().fill(i % 2 == 0 ? "#5798db" : "#48bbac").frame(width: 48, height: 48)
+                        Image("avatar").frame(width: 40, height: 40).cornerRadius(20)
+                        Text("P\(i)").font(size: 12).color("#ffffff")
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            Text("Contact \(i)").font(size: 15).color("#222222")
+                            Text("★").font(size: 14).color("#3594dc")
+                        }
+                        Text("A message 👋 number \(i)").font(size: 12).color("#777777")
+                    }.frame(width: 220)
+                    ZStack {
+                        Circle().fill("#3899eb").frame(width: 24, height: 24)
+                        Text("\(i % 90)").font(size: 12).color("#ffffff")
+                    }
+                }.frame(width: 360, height: 72).background(i == selected ? "#b2dfff" : "#ffffff").onTap { selected = i }
+            }
+        }
+    }.frame(width: 360, height: 800)
+    Rect().frame(width: 360, height: 42).glass(tint: "#ffffff", tintAlpha: 0.2, radius: 10)
+    Rect().frame(width: 360, height: 44).glass(tint: "#ffffff", tintAlpha: 0.2, radius: 10).offset(y: 756)
+}.frame(width: 360, height: 800)

@@ -134,6 +134,7 @@ extension Screen {
     }
 
     func hoverAfterScroll(_ p: CGPoint) {
+        if top.scrollingByTouch { return }
         if usesWheelFrames, nested.isEmpty, hoveredChild == nil {
             if parent?.hoveredHolders.contains(where: { $0 === self }) == true { parent?.movesUnderPointer = true }
             return followCursor(p, scrolling: true)

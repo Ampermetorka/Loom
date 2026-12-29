@@ -232,27 +232,29 @@ struct LoomPageSlots {
     mutating func invalidate() { cursor = 0 }
     mutating func update(_ page: LoomBridgeObject, _ kinds: [Value], _ document: Document, _ children: [String: LoomChildDocument], controls: Bool = false, presented: [(key: Int, element: Element)] = [], follows: (Element) -> Bool, remove: (Element) -> Void) -> Bool? {
         let same = page === source
-        guard var data = page.observe([.string("mediaSlots"), .list(kinds), .int(same ? cursor : 0), .bool(controls), .list(presented.map { .int($0.key) })]),
+        guard var data = page.observe([.string(controls ? "mediaUpdates" : "mediaSlots"), .list(kinds), .int(same ? cursor : 0), .bool(controls), .list(presented.map { .int($0.key) })]),
               let next = data.integer(8), let count = data.count(), let released = data.count() else { return nil }
         if same, next == cursor, count == 0, released == 0, data.isAtEnd { return false }
-        if !same || released == Int(UInt32.max) {
-            if !same { for mount in mounts.values { remove(mount.element) }; mounts.removeAll() }
-            fields.removeAll()
-        } else {
-            for _ in 0..<released {
-                guard let key = data.integer(8) else { return nil }
-                if let old = mounts.removeValue(forKey: key) { remove(old.element) }
-                fields[key] = nil
-            }
+        let reset = !same || released == Int(UInt32.max)
+        if !same { for mount in mounts.values { remove(mount.element) }; mounts.removeAll() }
+        if reset { fields.removeAll() }
+        for _ in 0..<(reset ? 0 : released) {
+            guard let key = data.integer(8) else { return nil }
+            if let old = mounts.removeValue(forKey: key) { remove(old.element) }
+            fields[key] = nil
         }
-        var stale = released == Int(UInt32.max) ? Set(mounts.keys) : []
+        var stale = reset ? Set(mounts.keys) : []
         for _ in 0..<count {
             guard let length = data.count(), var r = data.slice(length), let rank = r.count(), let kind = r.byte().flatMap(NodeKind.init(rawValue:)), let id = r.integer(8) else { return nil }
+            if rank == UInt32.max {
+                guard !reset, controls, kind == .media, let old = mounts[id], old.element.kind == kind, let frame = r.rect(), r.isAtEnd else { return nil }
+                old.element.moveSlot(frame, under: old.ancestors.first); continue
+            }
             stale.remove(id)
             if kind == .textField && !controls { guard r.isAtEnd else { return nil }; fields[id] = rank; continue }
             guard let index = r.count(), document.nodes.indices.contains(index), document.nodes[index].kind == kind,
                   let pin = r.integer(8), let frame = r.rect(), let opacity = r.double(), let flags = r.byte(), let own = r.counts(), let clips = r.count() else { return nil }
-            var chain: [Element] = [], scrolls: [(Element, ArraySlice<Int>)] = [], style = Style()
+            var chain: [Element] = [], scrolls: [(Element, ArraySlice<Int>)] = [], style = Style(), pose: LoomTransform3D?, slide: CGPoint?, cube: CubeFace?
             for _ in 0..<clips {
                 guard let tag = r.byte() else { return nil }
                 if tag == 3 {
@@ -265,7 +267,6 @@ struct LoomPageSlots {
             }
             if opacity != 1 { chain.insert(.slotAncestor(.zstack, .zero, corners: .null, radius: 0, clips: false, opacity: opacity), at: 0) }
             for (e, above) in zip(chain, chain.dropFirst()) { e.adoptSlot(e.frame, under: above) }
-            var pose: LoomTransform3D?
             if flags & 4 != 0 {
                 guard let motion = r.rect() else { return nil }
                 pose = .identity.translatedBy(x: motion.origin.x, y: motion.origin.y, z: 0).scaledBy(x: motion.size.width, y: motion.size.height, z: 1)
@@ -274,7 +275,6 @@ struct LoomPageSlots {
                 guard let matrix = LoomTransform3D(loom: .list((0..<16).compactMap { _ in r.double().map(Value.double) })) else { return nil }
                 pose = pose?.concatenating(matrix) ?? matrix
             }
-            var slide: CGPoint?, cube: CubeFace?
             if flags & 64 != 0 { guard let x = r.double(), let y = r.double() else { return nil }; slide = CGPoint(x: x, y: y) }
             let hasPath = flags & 128 != 0
             guard let opacity = hasPath ? r.double() : 1, let scale = hasPath ? r.double() : 1 else { return nil }
@@ -290,8 +290,7 @@ struct LoomPageSlots {
             if flags & 16 != 0 { style.disabled = true }
             var former = mounts[id]?.element
             if kind == .media, let old = former, old.style.image != style.image, children[old.style.image] != nil || children[style.image] != nil {
-                remove(old)
-                former = nil
+                remove(old); former = nil
             }
             style.opacity = former.map(follows) == true ? level : still
             let e = Element.hostedTarget(former, node: Int32(index), props: document.nodes[index].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: kind)
@@ -300,7 +299,7 @@ struct LoomPageSlots {
         }
         guard data.isAtEnd else { return nil }
         for id in stale { if let old = mounts.removeValue(forKey: id) { remove(old.element) } }
-        source = page; cursor = Int(truncatingIfNeeded: next)
+        (source, cursor) = (page, Int(truncatingIfNeeded: next))
         return true
     }
 

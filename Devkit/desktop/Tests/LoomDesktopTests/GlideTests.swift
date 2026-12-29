@@ -86,6 +86,27 @@ final class GlideTests: ScreenTestCase {
         XCTAssertEqual(offset(child, "inner"), 60)
     }
 
+    func testTouchKeepsItsPageWithoutProbingAgainUntilTheNextGesture() throws {
+        let root = try open(#"Media("screen:child").frame(width: 200, height: 200)"#)
+        let child = try open(long)
+        root.embedded = { $0 == "screen:child" ? child : nil }
+        root.frame(size, scale: 1, time: 0)
+        var probes = 0
+        child.isReached = { _ in probes += 1; return true }
+        root.scrollingByTouch = true
+        XCTAssertTrue(root.scroll(point, dx: 0, dy: -10, precise: true))
+        XCTAssertGreaterThan(probes, 0)
+        probes = 0
+        for _ in 0..<4 { XCTAssertTrue(root.scroll(point, dx: 0, dy: -10, precise: true)) }
+        _ = root.lift()
+        XCTAssertEqual(glide(root, dy: -10, steps: 4), 4)
+        XCTAssertEqual(offset(child, "list"), 90)
+        XCTAssertEqual(probes, 0)
+        root.cancelScroll()
+        _ = root.scroll(point, dx: 0, dy: -10, precise: true)
+        XCTAssertGreaterThan(probes, 0)
+    }
+
     func testAnEmbeddedScreenKeepsItsGlide() throws {
         let window = try open("ScrollView { VStack(spacing: 0) { Media(\"screen:child\").frame(width: 200, height: 100)\nRect().frame(width: 200, height: 600) } }.id(\"outer\")")
         let child = try open("ScrollView { Rect().frame(width: 200, height: 250) }.id(\"inner\")")

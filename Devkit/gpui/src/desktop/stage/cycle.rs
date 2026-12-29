@@ -194,15 +194,15 @@ impl Scene {
     }
 
     pub fn is_still(&self) -> bool {
-        self.visible_cycles().next().is_none() && self.arcs().iter().all(|arc| self.is_behind(&(arc.item..arc.item + 1))) && !self.has_parts()
+        !self.scrolling() && self.next_thumb().is_none() && self.visible_cycles().next().is_none() && self.arcs().iter().all(|arc| self.is_behind(&(arc.item..arc.item + 1))) && !self.has_parts()
     }
 
     pub fn next_turn(&self) -> Option<f64> {
-        next_turn(self.visible_cycles(), self.time).into_iter().chain(self.next_part(false)).reduce(f64::min)
+        next_turn(self.visible_cycles(), self.time).into_iter().chain(self.next_part(false)).chain(self.next_thumb()).reduce(f64::min)
     }
 
     pub fn turns_by(&self, time: f64) -> bool {
-        self.visible_cycles().any(|Cycling { cycle, .. }| cycle.turn(time) > cycle.turn(self.time))
+        self.scrolling() || self.next_thumb().is_some_and(|due| due <= time) || self.visible_cycles().any(|Cycling { cycle, .. }| cycle.turn(time) > cycle.turn(self.time))
             || [true, false].into_iter().filter_map(|follows| self.next_part(follows)).any(|due| due <= time)
     }
 
@@ -213,6 +213,7 @@ impl Scene {
     fn turning(&self) -> Vec<Range<usize>> {
         let mut turning: Vec<Range<usize>> = Vec::new();
         let mut moving: Vec<_> = self.visible_cycles().map(Cycling::items).chain(self.visible_parts().map(|part| part.items.clone())).collect();
+        if let Some(scroll) = &self.scroll { moving.push(scroll.range()); }
         moving.sort_by_key(|items| items.start);
         for items in moving {
             match turning.last_mut() {
@@ -273,11 +274,23 @@ fn is_wide(item: &Item, viewport: Bounds<Pixels>, scale: f32) -> bool {
 }
 
 fn work(item: &Item) -> usize {
-    if matches!(item.shape, Shape::Text(..)) { TEXT_WORK } else { 1 }
+    match &item.shape {
+        Shape::Text(..) => TEXT_WORK,
+        Shape::Row(row, _) => row.len() + row.texts * (TEXT_WORK - 1),
+        _ => 1,
+    }
 }
 
 fn has_many_texts(items: &[Item]) -> bool {
-    items.iter().filter(|item| matches!(item.shape, Shape::Text(..))).nth(MIN_TEXTS - 1).is_some()
+    let mut texts = 0;
+    items.iter().any(|item| {
+        texts += match &item.shape {
+            Shape::Text(..) => 1,
+            Shape::Row(row, _) => row.texts,
+            _ => 0,
+        };
+        texts >= MIN_TEXTS
+    })
 }
 
 #[derive(Clone, Copy)]

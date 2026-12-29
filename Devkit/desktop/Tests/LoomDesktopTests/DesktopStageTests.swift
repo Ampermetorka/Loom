@@ -100,6 +100,77 @@ final class DesktopStageTests: LayerWindowTestCase {
         return (try DesktopStage(window, title: "Slot"), view, slot)
     }
 
+    func testProjectedMediaFollowTreeOrderWhenRowsChange() throws {
+        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
+        let (stage, view, _) = try slotted("""
+            state count = 3
+            on replace(n) { count = n }
+            VStack {
+                Text("Title")
+                for i in range(count) key i {
+                    HStack { Text(str(i)); Media("film-\\(i)").id("media-\\(i)").frame(width: 4, height: 4) }
+                }
+                Media("end").id("end").frame(width: 4, height: 4)
+            }
+            """)
+        for (frame, count) in [3, 0, 5, 2, 2].enumerated() {
+            if frame > 0 { XCTAssertTrue(view.runtime.handle("replace", [.int(count)])) }
+            stage.draw(in: view.bounds.size, at: Double(frame))
+            let page = try XCTUnwrap(view.surface as? Screen)
+            XCTAssertTrue(page.drawsRustPage)
+            var all: [Element] = []
+            page.runtime.root.forEachInSubtree { all.append($0) }
+            XCTAssertEqual(page.runtime.projectedMedia.map(ObjectIdentifier.init), all.filter { $0.kind == .media }.map(ObjectIdentifier.init))
+            XCTAssertEqual(page.runtime.projectedMedia.map { $0.style.id }, (0..<count).map { "media-\($0)" } + ["end"])
+        }
+    }
+
+    func testChangingOneMediaFieldOnlySendsThatField() throws {
+        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
+        let layer = SimpleLayer()
+        layer.backgroundColor = .white
+        let (stage, view, _) = try slotted("Media(\"film\").frame(width: 40, height: 40)") { _ in LoomHostedArtwork(layer) }
+        drawFrames(of: stage)
+        let page = try XCTUnwrap(view.surface as? Screen), slot = try XCTUnwrap(page.inLayers.values.first)
+        layer.backgroundColor = .black
+        stage.arrange(in: view.bounds.size, scale: 1, time: 2)
+        let next = try XCTUnwrap(slot.updates["views"])
+        let ops = try XCTUnwrap(slot.layerPatches(next))
+        XCTAssertEqual(ops.count, 1)
+        guard case let .patch(_, fields, 0)? = ops.first else { return XCTFail() }
+        XCTAssertEqual(Set(fields.keys), ["fill"])
+        let prior = try XCTUnwrap(slot.runtime.value(of: "views"))
+        XCTAssertTrue(slot.runtime.applyListOps("views", ops))
+        XCTAssertEqual(slot.runtime.value(of: "views"), next)
+        slot.runtime.set("views", prior)
+        slot.takeUpdates()
+        XCTAssertEqual(slot.runtime.value(of: "views"), next)
+        layer.backgroundColor = .white
+        stage.arrange(in: view.bounds.size, scale: 1, time: 3)
+        layer.backgroundColor = .black
+        stage.arrange(in: view.bounds.size, scale: 1, time: 4)
+        XCTAssertEqual(slot.layerPatches(try XCTUnwrap(slot.updates["views"])), [])
+        slot.takeUpdates()
+        XCTAssertEqual(slot.runtime.value(of: "views"), next)
+    }
+
+    func testUnchangedMediaLayersDoNotSendTheirRecordsAgain() throws {
+        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
+        let layer = SimpleLayer()
+        layer.backgroundColor = .white
+        let (stage, view, _) = try slotted("Media(\"film\").frame(width: 40, height: 40)") { _ in LoomHostedArtwork(layer) }
+        drawFrames(of: stage)
+        let page = try XCTUnwrap(view.surface as? Screen), slot = try XCTUnwrap(page.inLayers.values.first)
+        stage.arrange(in: view.bounds.size, scale: 1, time: 1)
+        XCTAssertNil(slot.updates["views"])
+        layer.backgroundColor = .black
+        stage.arrange(in: view.bounds.size, scale: 1, time: 2)
+        XCTAssertNotNil(slot.updates["views"])
+        stage.draw(in: view.bounds.size, at: 3)
+        stage.arrange(in: view.bounds.size, scale: 1, time: 4)
+        XCTAssertNil(slot.updates["views"])
+    }
+
     func testSettledMediaLayerInARustPageRequestsNoFurtherFrame() throws {
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let host = TestRenderWindow(), layer = SimpleLayer()

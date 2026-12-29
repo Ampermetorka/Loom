@@ -5,7 +5,9 @@ use super::{
 };
 use crate::desktop::{glass, media, text};
 use gpui::{App, CornerCurve, Edges, Window, px, rgba};
-pub use loom_render::{Frame, TableRange, list::*};
+pub use loom_render::{Frame, TableRange, list::*, presentation};
+pub use super::ScrollBand;
+pub use crate::desktop::window::{release_scroll, scroll_sample};
 
 pub use loom_render::runtime::{Bindings, Display, DisplayLayer, Input, Op, RuntimeFrame};
 pub use soft::with_glyphs;
@@ -66,6 +68,7 @@ use runtime_batch::desktop_field;
 mod token_batch;
 #[path = "scene_batch.rs"]
 mod scene_batch;
+pub(super) use scene_batch::ParticleStep;
 
 use loom_render::{clip::RoundedRect, planes::{self, CONTENT, Part}};
 
@@ -319,7 +322,8 @@ impl Presenter {
             Input::Runtime(frame) => {
                 batch.runtime = Some(frame);
                 let is_plain = self.pose == Pose::default() && self.clips.is_empty();
-                batch.kept = frame.display.drawing().filter(|_| is_plain).map(|scene| {
+                let scene = frame.display.drawing();
+                batch.kept = (is_plain && (scene.is_some() || !frame.resources.hosted_pages().is_empty())).then(|| {
                     scene_batch::KeptWalk::new(scene, frame.resources, last_rows, std::mem::take(rows), surface, revision.session, part)
                 });
                 batch.next_row = batch.kept.as_ref().map_or(usize::MAX, scene_batch::KeptWalk::first);

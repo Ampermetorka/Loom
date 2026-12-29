@@ -284,6 +284,7 @@ mod tests {
             cursor: 0,
             time: 0.,
             parts: Vec::new(),
+            scroll: None,
         }
     }
 

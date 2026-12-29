@@ -11,6 +11,9 @@ mod layer;
 mod drawing;
 mod part;
 mod replay;
+mod retained;
+mod scroll;
+pub use scroll::ScrollBand;
 pub(super) mod soft;
 
 pub use {cycle::Steps, damage::SHOWS_DAMAGE};
@@ -115,6 +118,7 @@ enum Step {
 
 #[derive(PartialEq)]
 enum Shape {
+    Row(Rc<retained::Row>, Point<Pixels>),
     Masked(Box<Shape>, std::sync::Arc<[Bounds<Pixels>]>),
     Quad(Bounds<Pixels>, Corners<Pixels>, Fill, Edges<Pixels>, Hsla),
     Specks(Vec<LoomSpeck>),
@@ -266,6 +270,7 @@ struct Frame {
     cycles: Vec<cycle::Cycling>,
     arcs: Vec<arc::Arc>,
     places: Vec<Bounds<Pixels>>,
+    packed: usize,
     hidden: usize,
     behind: Vec<Range<usize>>,
     specks: usize,
@@ -282,6 +287,7 @@ impl Frame {
         self.cycles.clear();
         self.arcs.clear();
         self.places.clear();
+        self.packed = 0;
         self.hidden = 0;
         self.behind.clear();
         self.specks = 0;
@@ -349,6 +355,7 @@ pub struct Scene {
     cursor: u32,
     time: f64,
     parts: Vec<part::Part>,
+    scroll: Option<scroll::Scroll>,
 }
 
 impl PartialEq for Scene {
@@ -505,7 +512,7 @@ pub fn end() -> Scene {
         if let Some(old) = s.replay.keep(frame.clone()).and_then(|old| Rc::try_unwrap(old).ok()) {
             s.recycle(old);
         }
-        (Scene { frame, cursor: pointer::show(s.cursor), time: staged_at(), parts }, s.layers.asks_again(), next)
+        (Scene { frame, cursor: pointer::show(s.cursor), time: staged_at(), parts, scroll: None }, s.layers.asks_again(), next)
     });
     if moves {
         loom_host_redraw();
@@ -534,6 +541,9 @@ pub fn sweep(cx: &mut gpui::App, window: &mut Window) {
 }
 
 pub fn turn_parts(scene: &Scene, time: f64, cx: &mut gpui::App, window: &mut Window) -> Option<Scene> {
+    if scene.scroll.is_some() {
+        return scene.step(time);
+    }
     stage(|s| {
         s.swap_caches();
         s.layers.begin_step(&mut s.of_steps.layers);
@@ -551,7 +561,8 @@ pub fn turn_parts(scene: &Scene, time: f64, cx: &mut gpui::App, window: &mut Win
 
 impl Scene {
     pub fn looks_like(&self, other: &Self) -> bool {
-        self.cycles_alike(other)
+        self.scroll_alike(other)
+            && self.cycles_alike(other)
             && self.parts_alike(other)
             && match (&self.frame, &other.frame) {
                 (Some(a), Some(b)) if Rc::ptr_eq(a, b) => true,
@@ -587,7 +598,7 @@ pub fn corners(a: f32, b: f32, c: f32, d: f32) -> Corners<Pixels> {
 
 impl Stage {
     fn visible_clip(&mut self, bounds: Option<Bounds<Pixels>>) -> Option<Bounds<Pixels>> {
-        let clip = self.clips.last().filter(|_| self.frame.items.len() < MAX_ITEMS);
+        let clip = self.clips.last().filter(|_| self.frame.items.len() + self.frame.packed < MAX_ITEMS);
         let visible = clip.filter(|clip| !clip.is_empty() && bounds.is_none_or(|b| b.intersects(clip)));
         if visible.is_none() {
             self.replay.cull(clip);
@@ -1077,6 +1088,15 @@ impl Scene {
     }
 
     fn paint_items(&self, range: Range<usize>, letters: &mut text::Letters, window: &mut Window, cx: &mut gpui::App) {
+        if let Some(scroll) = &self.scroll {
+            let items = scroll.range();
+            let moving = items.start.max(range.start)..items.end.min(range.end);
+            if !moving.is_empty() {
+                self.paint_run(range.start..moving.start, letters, window, cx);
+                self.paint_scroll(scroll, moving.clone(), letters, window, cx);
+                return self.paint_run(moving.end..range.end, letters, window, cx);
+            }
+        }
         let mut start = range.start;
         for (items, shown) in self.parts_in(&range) {
             self.paint_run(start..items.start, letters, window, cx);
@@ -1121,7 +1141,12 @@ impl Scene {
 
 impl Shape {
     fn paint(&self, stops: &[Stop], window: &mut Window, cx: &mut gpui::App, last_text: &mut Option<(u32, Rc<text::Block>)>, letters: &mut text::Letters) {
+        self.paint_at(Point::default(), stops, window, cx, last_text, letters);
+    }
+
+    fn paint_at(&self, by: Point<Pixels>, stops: &[Stop], window: &mut Window, cx: &mut gpui::App, last_text: &mut Option<(u32, Rc<text::Block>)>, letters: &mut text::Letters) {
         match self {
+            Shape::Row(row, offset) => row.paint(*offset + by, window, cx, last_text, letters),
             Shape::Masked(shape, bands) => {
                 let clip = window.content_mask().bounds;
                 for band in bands.iter().filter(|b| b.intersects(&clip)) {
@@ -1129,7 +1154,7 @@ impl Shape {
                 }
             }
             Shape::Quad(bounds, radii, fill, edges, border) => {
-                let bounds = &settled(keep_thin(*bounds, window.scale_factor()), window.scale_factor());
+                let bounds = &settled(keep_thin(*bounds + by, window.scale_factor()), window.scale_factor());
                 let radii = radii.clamp_radii_for_quad_size(bounds.size);
                 fill.paint(
                     stops,
@@ -1159,9 +1184,9 @@ impl Shape {
             Shape::Shadow(bounds, radii, shadow) => {
                 let radii = radii.clamp_radii_for_quad_size(bounds.size);
                 if shadow.inset {
-                    window.paint_inset_shadows(settled(*bounds, window.scale_factor()), radii, std::slice::from_ref(shadow));
+                    window.paint_inset_shadows(settled(*bounds + by, window.scale_factor()), radii, std::slice::from_ref(shadow));
                 } else {
-                    window.paint_drop_shadows(*bounds, radii, std::slice::from_ref(shadow));
+                    window.paint_drop_shadows(*bounds + by, radii, std::slice::from_ref(shadow));
                 }
             }
             Shape::Path(outline, fill) => outline.paint(fill, stops, window),
@@ -1170,10 +1195,10 @@ impl Shape {
                     *last_text = text::block(*id).map(|block| (*id, block));
                 }
                 if let Some((_, block)) = last_text.as_ref() {
-                    block.paint_with(*id, *line as usize, *x, *baseline, *scale, *zooms, *opacity, *ink, letters, window, cx);
+                    block.paint_with(*id, *line as usize, x + f32::from(by.x), baseline + f32::from(by.y), *scale, *zooms, *opacity, *ink, letters, window, cx);
                 }
             }
-            Shape::Image(draw) => draw.paint(window),
+            Shape::Image(draw) => draw.paint_at(by, window),
             Shape::Glass(glass) => window.paint_backdrop_effect(glass.effect.clone()),
             Shape::Pattern(pattern) if pattern.is_covered => {}
             Shape::Pattern(pattern) => pattern.paint(window),

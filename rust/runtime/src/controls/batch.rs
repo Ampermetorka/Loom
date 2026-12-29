@@ -602,7 +602,7 @@ pub struct Controls {
     steps: Steps,
     pub(crate) reduces_motion: bool,
     pub(crate) reduces_transparency: bool,
-    pub(super) walk: HitWalk,
+    pub(crate) walk: HitWalk,
     press: Option<Press>,
     pub(super) links: LinkPress,
     hover: Option<u32>,

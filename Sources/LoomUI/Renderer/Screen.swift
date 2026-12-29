@@ -69,21 +69,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return false
     }
 
-    var emojiOwners: [Int: Element] = [:]
     var emojiItems: [InlineEmoji.Item] = []
 
     private func visitPages(_ visit: (Screen) -> Void) {
         visit(self)
         for child in nested.values where child.drawsRustPage { child.visitPages(visit) }
-    }
-
-    private func beginPictures() {
-        images.beginFrame()
-        painter.watch?.begin(at: painter.time, playing: hostedPage?.takeCalls("drawingActivity") ?? [])
-        emojiOwners.removeAll(keepingCapacity: true)
-        guard hostingView?.images != nil, document.uses(.spans), let page = hostedPage else { return }
-        let texts = runtime.elements { $0.kind == .text && !$0.style.spans.isNull }
-        for owner in page.handles(texts.values.flatMap { $0 }) { emojiOwners[owner.id] = owner.element }
     }
 
     private func place(_ page: DisplayPage, _ size: CGSize, scale: Double, time: Double, on canvas: Canvas) -> Bool {
@@ -145,7 +135,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if rustWheelMoves { loom_host_redraw() }
         }
         _ = dressByState()
-        visitPages { $0.beginPictures() }
+        visitPages { $0.images.beginFrame(); $0.painter.watch?.begin(at: $0.painter.time, playing: $0.hostedPage?.takeCalls("drawingActivity") ?? []) }
         defer { visitPages { $0.images.endFrame(); $0.painter.watch?.end(); $0.hostingView?.didDrawEmoji() } }
         guard place(page, size, scale: scale, time: time, on: canvas) else { return false }
         (fallbackReason, drawsRustPage, awaitsFrame) = (nil, true, false)
@@ -215,10 +205,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var children: [(String, UInt64, UInt32, Bool)] = []
         if embedded != nil || !inLayers.isEmpty || !nested.isEmpty {
             (nestedBefore, nested) = (nested, [:])
-            runtime.root.forEachInSubtree { item in
-                guard item.kind == .media else { return }
-                let name = Painter.source(item)
-                guard document.hasScrollPaths && inLayers[name] != nil || reach(item).isVisible, let child = inLayers[name] ?? embedded?(name), nested[name] == nil, !child.isDrawn(with: frameRoot ?? self) else { return }
+            for item in runtime.projectedMedia {
+                let name = Painter.source(item), layer = inLayers[name]
+                guard nested[name] == nil, layer != nil || embedded != nil,
+                      layer != nil && document.hasScrollPaths || reach(item).isVisible,
+                      let child = layer ?? embedded?(name), !child.isDrawn(with: frameRoot ?? self) else { continue }
                 prepare(child, for: item)
                 let place = window(item), inner = Painter.inner(CGRect(origin: .zero, size: item.frame.size), item.style.padding)
                 (child.parent, child.hostElement, child.layoutOriginAtPaint) = (self, item, place.apply(.zero))
@@ -226,7 +217,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 child.beginFrame(inner.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
                 defer { child.drawing = false }
                 (child.drawsRustPage, child.leafPage, child.rustPageTime) = (false, false, nil)
-                guard child.permitsRustDisplay, let result = child.prepareRustPage(child.size, scale, time) else { return }
+                guard child.permitsRustDisplay, let result = child.prepareRustPage(child.size, scale, time) else { continue }
                 (nested[name], child.drawsRustPage) = (child, true)
                 child.answerRustWishes()
                 child.leafPage = result.children.isEmpty
@@ -563,6 +554,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private let shade: String?
     public internal(set) var background = Ink.clear
     var updates: [String: Value]
+    private var previousLayers: Value?
     public private(set) var size: CGSize
     private var pointer: CGPoint?, drawnPointer: PointerLook?, drawnDue: Double?
     private let hoverHandler = LoomHoverHandler(keepsElement: true)
@@ -650,6 +642,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var declinesWheel: ((CGPoint, HostWheel) -> Bool)?
     var holdingScreen: (() -> Screen?)?
     lazy var scrollPathPage: () -> Screen? = { [weak self] in self }
+    public var scrollingByTouch = false
     var wheelPath = WheelPath()
     var movesUnderPointer = false { didSet { if movesUnderPointer, !drawing { asksForFrame() } } }
     var asksForFrame: () -> Void = { loom_host_redraw() }
@@ -1181,9 +1174,30 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             || raised.values.contains { layer in layer.presented.map { !$0.isForeground && layer.screen.protects(around: $0.element, subtree: true, upTo: self) } == true }
     }
 
+    func updateLayers(_ next: Value, replacing previous: Value?) {
+        guard next != previous else { return }
+        if updates["views"] == nil { previousLayers = previous }
+        updates["views"] = next
+    }
+
+    func layerPatches(_ next: Value) -> [LoomListOp]? {
+        guard let before = previousLayers?.asList, let after = next.asList, before.count == after.count, LoomListOps.enabled else { return nil }
+        var changes: [LoomListOp] = []
+        for i in after.indices {
+            guard case let .record(a) = before[i], case let .record(b) = after[i] else { return nil }
+            if a.sameStorage(as: b) { continue }
+            guard let key = a["id"], b["id"] == key else { return nil }
+            if let op = LoomListMerge.diffUpdateOp(key: key, old: before[i], new: after[i], at: i) { changes.append(op) }
+        }
+        return changes
+    }
+
     func takeUpdates(in size: CGSize? = nil) {
-        for (name, value) in updates { runtime.set(name, value) }
-        updates = [:]
+        for (name, value) in updates {
+            if name == "views", let ops = layerPatches(value), ops.isEmpty || runtime.applyListOps(name, ops) { continue }
+            runtime.set(name, value)
+        }
+        (updates, previousLayers) = ([:], nil)
         if let size, publishedSize != size { publishedSize = size; runtime.publishViewSize(size) }
     }
 
@@ -2638,7 +2652,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         announce(.wheel(dx: dx, dy: dy, precise: precise, momentum: false), at: p)
         dismissTooltips()
         endGlide()
-        if !precise { Self.touchedScroll = nil }
+        if !precise { Self.touchedScroll = nil; top.scrollingByTouch = false }
         scrollModifiers = modifiers
         if precise {
             painter.swipes.noteWheel(within: scrollRouter.gestureTimeout)
@@ -2651,7 +2665,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             wheelPath = WheelPath()
         }
         if top.painter.menu != nil { return true }
+        let finger = top.scrollingByTouch
+        if finger, let taker = wheelPath.taker, isNested(taker), wheelPath.screens.allSatisfy(isNested) {
+            return passWheel(HostWheel(dx: dx, dy: dy), at: p) { _ in nil }
+        }
         #if LOOM_PORTABLE
+        if finger, wheelPath.holdsRust, wheelPath.owner == nil, !holdsPagingAxis,
+           let moved = turnRustPage(p, dx: dx, dy: dy, precise: true, routed: true) { return moved }
         if leafPage, !runtime.scrollHandlers, let moved = turnRustPage(p, dx: dx, dy: dy, precise: precise) { return moved }
         #endif
         let routed = !painter.isStage && hosting.map { $0.parent.isBusy($0.element) } != true
@@ -2674,11 +2694,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let changes = (runtime.changeCount, under?.runtime.changeCount)
         let pointerChanged = hoveredChild !== under || (under == nil ? pointer != p : childPointer != p)
         latchWheel(over: under, at: p)
-        if let child = under {
+        if let child = under, !finger {
             enterChild(child, at: p)
             if pressedChild == nil { hoverAround(p) }
         }
-        let isSettled = !pointerChanged && changes == (runtime.changeCount, under?.runtime.changeCount)
+        let isSettled = (finger || !pointerChanged) && changes == (runtime.changeCount, under?.runtime.changeCount)
         let isPassed = wheelPath.owner == nil && passWheel(HostWheel(dx: dx, dy: dy, precise: precise), at: p) { passed in
             let next = passed.isEmpty && isSettled ? first : childTarget(p, handler: handlerID, under: passed)
             guard let next, next.wheel else { return nil }

@@ -1,3 +1,5 @@
+pub(super) mod contact;
+
 use super::{access, carry, drag_out, drops, field, frame, glass, glide::Momentum, held_keys, media, panes, place, shield, stage, stages, stay, surface, text, wheel_press, wm};
 #[cfg(target_os = "linux")]
 use super::webkit;
@@ -91,7 +93,7 @@ thread_local! {
     static ASKED: RefCell<Asked> = RefCell::default();
     static PRESENCE: RefCell<Vec<extern "C" fn(bool, bool)>> = const { RefCell::new(Vec::new()) };
     static LOW_MEMORY: RefCell<Vec<extern "C" fn()>> = const { RefCell::new(Vec::new()) };
-    static SCROLL_START: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
+    static SCROLL_START: Cell<Option<extern "C" fn(bool)>> = const { Cell::new(None) };
     static SCROLL_CANCEL: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
     static SCROLL_MODIFIERS: Cell<u32> = const { Cell::new(0) };
     static LIFT: Cell<Option<extern "C" fn() -> bool>> = const { Cell::new(None) };
@@ -164,6 +166,8 @@ pub struct Kept {
     pending: Pending,
     glide_generation: u64,
     momentum: Momentum,
+    held_scroll: Option<contact::Change>,
+    scroll_route: Option<contact::Route>,
     press: Option<wheel_press::Press>,
     active: bool,
     shown: Option<Shown>,
@@ -171,6 +175,7 @@ pub struct Kept {
     staging: bool,
     generation: u64,
     staged_at: f64,
+    refresh: f64,
     turn_at: Option<f64>,
     paced: Option<f64>,
     linked: Option<f64>,
@@ -237,11 +242,14 @@ pub fn swap(kept: &mut Kept) {
     kept.modifiers = SCROLL_MODIFIERS.replace(kept.modifiers);
     kept.glide_generation = GLIDE_GENERATION.replace(kept.glide_generation);
     kept.momentum = MOMENTUM.replace(kept.momentum);
+    kept.held_scroll = contact::HELD.replace(kept.held_scroll);
+    kept.scroll_route = contact::ROUTE.replace(kept.scroll_route);
     kept.press = wheel_press::PRESS.replace(kept.press);
     kept.active = ACTIVE.replace(kept.active);
     kept.staging = STAGING.replace(kept.staging);
     kept.generation = GENERATION.replace(kept.generation);
     kept.staged_at = STAGED_AT.replace(kept.staged_at);
+    kept.refresh = REFRESH.replace(kept.refresh);
     kept.turn_at = TURN_AT.replace(kept.turn_at);
     kept.paced = PACED.replace(kept.paced);
     kept.linked = LINKED.replace(kept.linked);
@@ -325,6 +333,7 @@ fn hand_frame(window: &Window) {
 fn hand_frame(_: &Window) {}
 
 fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Option<(stage::Scene, Option<PublicFrame>)> {
+    contact::flush();
     hand_frame(window);
     media::sweep(cx, window);
     text::install(window.text_system().clone());
@@ -846,22 +855,28 @@ pub(crate) fn log_page_failure(page: &str, reason: &str) {
 }
 
 fn await_frame(window: &mut Window, cx: &App) {
-    #[cfg(feature = "capture")]
-    if TICK.get().is_some() {
-        return;
-    }
     if AWAITED.get().is_some() {
         return;
     }
     AWAITED.set(Some(cx.background_executor().now()));
     window.on_next_frame(|window, cx| {
         panes::enter(window);
-        AWAITED.set(None);
         if panes::drawn(window, true) {
             report_presence(window);
             settle(window, cx);
         }
+        AWAITED.set(None);
+        let follows = FOLLOWING.take();
+        if STAGING.take() {
+            advance(window, cx);
+        } else if follows {
+            show_due(window, cx);
+        }
     });
+    #[cfg(feature = "capture")]
+    if TICK.get().is_some() {
+        return;
+    }
     if WATCH.with_borrow(|watch| watch.as_ref().is_some_and(|watch| !watch.is_ready())) {
         return;
     }
@@ -895,38 +910,37 @@ fn queue_frame(window: &mut Window, cx: &App) {
     if SHOWN.with_borrow(Option::is_none) {
         return window.refresh();
     }
+    STAGING.set(true);
     await_frame(window, cx);
-    if !STAGING.replace(true) {
-        window.on_next_frame(|window, cx| {
-            panes::enter(window);
-            STAGING.set(false);
-            advance(window, cx);
-        });
-    }
 }
 
 fn follow(window: &mut Window, cx: &App) {
+    FOLLOWING.set(true);
     await_frame(window, cx);
-    if !FOLLOWING.replace(true) {
-        window.on_next_frame(|window, cx| {
-            panes::enter(window);
-            FOLLOWING.set(false);
-            let time = frame_time(cx);
-            let frame = PACED.get().into_iter().chain(LINKED.get()).reduce(f64::min);
-            match frame.into_iter().chain(next_look()).reduce(f64::min) {
-                Some(due) if time < due => follow(window, cx),
-                Some(_) if !STAGING.get() && surface::request_redraw() => {
-                    if frame.is_some_and(|due| due <= time) {
-                        return advance(window, cx);
-                    }
-                    turn_scene(window, cx);
-                    if frame.is_some() {
-                        follow(window, cx);
-                    }
-                }
-                _ => {}
+}
+
+fn show_due(window: &mut Window, cx: &mut App) {
+    let time = frame_time(cx);
+    let frame = PACED.get().into_iter().chain(LINKED.get()).reduce(f64::min);
+    if frame.is_some_and(|due| due <= time) {
+        if surface::request_redraw() {
+            advance(window, cx);
+        }
+        return;
+    }
+    let look = next_look();
+    let tracks_frame = PACED.get().is_some() || LINKED.get().is_some_and(|due| due <= time + REFRESH.get() || LINK_TASK.with_borrow(|task| task.as_ref().is_none_or(Task::is_ready)));
+    if look.into_iter().chain(next_turn()).any(|due| due <= time) {
+        if surface::request_redraw() {
+            turn_scene(window, cx);
+            if tracks_frame {
+                follow(window, cx);
             }
-        });
+        }
+    } else if tracks_frame || look.is_some() {
+        follow(window, cx);
+    } else {
+        await_turn(window, cx);
     }
 }
 
@@ -1015,6 +1029,22 @@ pub fn staged_at() -> f64 {
     STAGED_AT.get()
 }
 
+pub fn release_scroll(band: stage::ScrollBand) -> bool {
+    if STAGING.get() || NEXT.with_borrow(Option::is_some) {
+        return false;
+    }
+    SHOWN.with_borrow_mut(|shown| {
+        let shown = shown.as_mut().filter(|s| !s.waits && !s.private_scene && s.private_page.is_none())?;
+        shown.scene.release(band)?;
+        shown.steps = None;
+        Some(())
+    }).is_some()
+}
+
+pub fn scroll_sample(generation: u64) -> Option<loom_render::presentation::Sample> {
+    SHOWN.with_borrow(|shown| shown.as_ref()?.scene.scroll_sample(generation))
+}
+
 fn next_turn() -> Option<f64> {
     SHOWN.with_borrow(|shown| shown.as_ref()?.scene.next_turn())
 }
@@ -1041,31 +1071,30 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
 }
 
 fn await_turn(window: &mut Window, cx: &mut App) {
-    let Some(at) = next_turn().filter(|_| next_look().is_none()) else {
+    let Some(at) = AWAITED.get().is_none().then(next_turn).flatten() else {
         TURN_AT.set(None);
         TURN_TASK.take();
         return;
     };
+    let wait = at - now();
+    if wait <= REFRESH.get() {
+        TURN_AT.set(None);
+        TURN_TASK.take();
+        return follow(window, cx);
+    }
     if TURN_AT.replace(Some(at)) == Some(at) {
         return;
     }
-    let delay = Duration::from_secs_f64((at - now()).clamp(0.001, 3600.));
     TURN_TASK.set(Some(window.spawn(cx, async move |cx| {
-        cx.background_executor().timer(delay).await;
+        cx.background_executor().timer(Duration::from_secs_f64(wait.min(3600.))).await;
         let _ = cx.update(|window, cx| {
             panes::enter(window);
-            if TURN_AT.get() != Some(at) {
-                return;
-            }
-            if next_turn() != Some(at) || next_look().is_some() || !surface::request_redraw() {
-                return TURN_AT.set(None);
-            }
-            await_frame(window, cx);
-            window.on_next_frame(|window, cx| {
-                panes::enter(window);
+            if TURN_AT.get() == Some(at) {
                 TURN_AT.set(None);
-                turn_scene(window, cx);
-            });
+                if next_turn() == Some(at) {
+                    follow(window, cx);
+                }
+            }
         });
     })));
 }
@@ -1076,6 +1105,8 @@ pub(super) fn retire_pages() {
 }
 
 pub fn forget() {
+    contact::HELD.take();
+    contact::ROUTE.take();
     wheel_press::stop();
     PENDING.take();
     MOMENTUM.take();
@@ -1084,6 +1115,7 @@ pub fn forget() {
     SHOWN.set(None);
     NEXT.set(None);
     STAGING.set(false);
+    REFRESH.set(0.);
     TURN_AT.set(None);
     PACED.set(None);
     LINKED.set(None);
@@ -1752,6 +1784,9 @@ fn listen(window: &mut Window) {
             if frame::covers(e.position, window, cx) {
                 return;
             }
+            if e.touch_phase != gpui::TouchPhase::Moved || e.source != gpui::ScrollSource::Touch {
+                contact::flush();
+            }
             if e.touch_phase == gpui::TouchPhase::Cancelled {
                 MOMENTUM.take();
                 if let Some(cancel) = SCROLL_CANCEL.get() {
@@ -1785,7 +1820,13 @@ fn listen(window: &mut Window) {
             }
             let momentum_arrives = is_finger || cfg!(any(target_os = "macos", target_os = "windows"));
             if momentum_arrives && normalized.precise && e.touch_phase == gpui::TouchPhase::Moved && momentum.continues(now()) {
-                let next = momentum.next(normalized.is_zero(), now(), || step(x, y, normalized.dx, normalized.dy));
+                let next = momentum.next(normalized.is_zero(), now(), || {
+                    if is_finger && contact::shift(e.position, normalized.dx, normalized.dy, true, window, cx) {
+                        return true;
+                    }
+                    contact::flush();
+                    step(x, y, normalized.dx, normalized.dy)
+                });
                 MOMENTUM.set(next);
                 if cfg!(target_os = "windows") && !is_finger && matches!((momentum, next), (Momentum::Waits(_), Momentum::Moves(_))) {
                     await_rest(e.position, window);
@@ -1796,12 +1837,20 @@ fn listen(window: &mut Window) {
                 step(x, y, 0., 0.);
             }
             let started = normalized.precise && e.touch_phase == gpui::TouchPhase::Started;
+            if started {
+                contact::begin(e.position, is_finger && normalized.dx == 0.);
+            }
             if started && let Some(start) = SCROLL_START.get() {
-                start();
+                start(is_finger);
             }
             if !normalized.is_zero() {
                 SCROLL_MODIFIERS.set(mask(e.modifiers));
-                input(|h| (h.scroll)(x, y, normalized.dx, normalized.dy, normalized.precise));
+                if !(is_finger && e.touch_phase == gpui::TouchPhase::Moved
+                    && contact::shift(e.position, normalized.dx, normalized.dy, false, window, cx))
+                {
+                    contact::flush();
+                    input(|h| (h.scroll)(x, y, normalized.dx, normalized.dy, normalized.precise));
+                }
             }
             if started || !normalized.is_zero() {
                 settle(window, cx);
@@ -2722,7 +2771,7 @@ pub fn loom_host_scroll_modifiers() -> u32 {
 }
 
 #[ffi_export]
-pub fn loom_host_on_scroll_start(start: extern "C" fn()) {
+pub fn loom_host_on_scroll_start(start: extern "C" fn(bool)) {
     SCROLL_START.set(Some(start));
 }
 
@@ -3939,7 +3988,8 @@ pub(crate) mod tests {
             static GOT: RefCell<Vec<Got>> = RefCell::default();
             static TAKES: Cell<bool> = const { Cell::new(false) };
         }
-        extern "C" fn started() {
+        extern "C" fn started(touch: bool) {
+            assert!(!touch);
             GOT.with_borrow_mut(|got| got.push(Got::Start));
         }
         extern "C" fn scrolled(_: f32, _: f32, _: f32, dy: f32, _: bool) {
@@ -4077,7 +4127,8 @@ pub(crate) mod tests {
         extern "C" fn moved(_: f32, _: f32, _: f32, _: f32, _: bool) {
             EVENTS.with_borrow_mut(|events| events.push(Moved));
         }
-        extern "C" fn started() {
+        extern "C" fn started(touch: bool) {
+            assert!(!touch);
             EVENTS.with_borrow_mut(|events| events.push(Started));
         }
         extern "C" fn cancelled() {

@@ -167,6 +167,7 @@ func mouse(_ kind: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
     }
     if kind == 1 { pressedButtons.insert(button) } else if kind == 2 { pressedButtons.remove(button) }
     if kind == 0, button == 0 { pressedButtons = [] }
+    Desktop.screen?.scrollingByTouch = false
     LoomHostPointerButtons.followMouse(kind: kind, button: button)
     if kind == 4 {
         pressedButtons = []
@@ -306,6 +307,7 @@ func keyUp(_ name: String) {
 func span(_ start: UInt32, _ end: UInt32) -> Range<Int>? { start == .max || end < start ? nil : Int(start)..<Int(end) }
 
 private func cancelHostScroll() {
+    Desktop.screen?.scrollingByTouch = false
     Desktop.window.stopGlide(keepingSamples: false)
     guard Desktop.stage?.endScroll(.cancelled) != true else { return }
     Desktop.screen?.cancelScroll()
@@ -344,7 +346,10 @@ func listen() {
     loom_host_on_key_up { keyUp(String(cString: $0)) }
     loom_host_on_glide { Desktop.screen?.glide(CGPoint(x: Double($0), y: Double($1)), dx: Double($2), dy: Double($3)) ?? false }
     loom_host_on_lift { Desktop.window.lift() }
-    loom_host_on_scroll_start(cancelHostScroll)
+    loom_host_on_scroll_start { touch in
+        cancelHostScroll()
+        Desktop.screen?.scrollingByTouch = touch
+    }
     loom_host_on_scroll_cancel(cancelHostScroll)
     loom_host_on_pinch { kind, x, y, magnification in pinched(.magnify, kind, x, y, magnification) }
     loom_host_on_turn { kind, x, y, degrees in pinched(.rotate, kind, x, y, degrees) }

@@ -768,7 +768,9 @@ pub(super) fn draw(
         let viewport = batch.viewport.take();
         let bending = batch.bending.take();
         let answer = if let Some(scene) = page.display.drawing() {
-            super::scene_batch::page_part(batch, page, scene, origin, opacity, part)
+            batch.hosted_rows(scene, page.resources, part, |batch| {
+                super::scene_batch::page_part(batch, page, scene, origin, opacity, part)
+            })
                 .and_then(|()| match batch.previous {
                     Some(groups) if !raised && !scene.exits.samples.is_empty() => groups.draw(scene, batch, None, Some(opacity), |sample| sample.host.is_none()),
                     _ => Ok(()),

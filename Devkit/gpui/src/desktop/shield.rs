@@ -113,7 +113,12 @@ pub fn loom_shield_window(window: u64, affinity: u32) -> bool {
     done
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "android")]
+fn exclude(excluded: bool) -> bool {
+    gpui_platform::protect(excluded)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "windows")))]
 fn exclude(_: bool) -> bool {
     false
 }

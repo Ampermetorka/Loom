@@ -39,11 +39,18 @@ final class ParticlesTests: XCTestCase {
         return screen.hostedPage?.nextWake != nil
     }
 
+    private func particleWake(_ screen: Screen, burst: Bool = false) throws -> Double? {
+        let page = try XCTUnwrap(screen.hostedPage)
+        let wake = page.nextWake(includingParts: true)
+        XCTAssertEqual(page.nextWake, burst ? wake : nil)
+        return wake
+    }
+
     private func paced(_ arguments: String, x: Int = 0) throws -> Double? {
         let screen = try open(source: "ZStack { Particles(\(arguments)).frame(width: 40, height: 40).offset(x: \(x), y: 0) }")
         screen.frame(size, scale: 1, time: 0.5)
         XCTAssertNil(screen.painter.wake)
-        return screen.hostedPage?.nextWake
+        return try particleWake(screen)
     }
 
     func testSlowParticlesAskForFewerFramesThanFastOnes() throws {
@@ -69,11 +76,11 @@ final class ParticlesTests: XCTestCase {
             on move(to) { x = to }
             ZStack { Particles(\(burst ? "duration: 0.5, " : "")birthRate: 10, lifetime: 1, velocity: 1, scale: 0.05).frame(width: 40, height: 40).offset(x: x, y: 0) }
             """)
-            XCTAssertEqual(screen.hostedPage?.nextWake, 1.0 / 30)
+            XCTAssertEqual(try particleWake(screen, burst: burst), 1.0 / 30)
             for (time, x) in [(0.1, away), (3, 0)] {
                 XCTAssertTrue(screen.send("move", [.int(x)]))
                 screen.frame(size, scale: 1, time: time)
-                XCTAssertEqual(screen.hostedPage?.nextWake, x == 0 && !burst ? 1.0 / 30 : nil, "\(burst) \(away) \(time)")
+                XCTAssertEqual(try particleWake(screen, burst: burst), x == 0 && !burst ? 1.0 / 30 : nil, "\(burst) \(away) \(time)")
             }
             XCTAssertEqual(try XCTUnwrap(screen.hostedPage?.particles()).sparks.isEmpty, burst)
         }

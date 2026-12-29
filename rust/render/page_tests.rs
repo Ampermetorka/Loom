@@ -2890,6 +2890,46 @@ fn rows_that_only_move_are_drawn_from_the_frame_before() {
 }
 
 #[test]
+fn a_nested_scroll_replays_the_same_rows_as_a_standalone_page() {
+    use loom_render::{bindings::PageScene, page_paint::PagePaint};
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let bytes = kept_page(include_str!("../runtime/tests/fixtures/kept-walk.txt"));
+    let mut rows = KeptRows::open(&bytes, 70);
+    rows.surface.viewport = Size { width: 160., height: 210. };
+    let wrapper = kept_page("4c4f4f4d04000300056368696c640a746f704c656164696e670000000000021700031d0005010a0003c0020b0003a40300020003020005020a0003c0020b0003a40301000100000700");
+    let mut host = NativeHost::default();
+    let mut window = Page::open_bytes(&wrapper, Trust::App, &[], &[], rows.surface, &mut host).unwrap();
+    window.set_scene_only(true);
+    let mut nested = Capture::open(160., 210., 1.).unwrap();
+    let mut direct = Capture::open(160., 210., 1.).unwrap();
+    let instance = {
+        let s = rows.page.snapshot().unwrap();
+        (0..s.session.instances().len()).find(|&i| s.layout.element(i).is_some_and(|e| s.layout.layout.tree.n(e).kind == loom_render::Kind::Scroll)).unwrap() as u32
+    };
+    for (step, distance) in [0., 5., 5., 5., -5., 7., 5., 5.].into_iter().enumerate() {
+        rows.surface.now += 0.05;
+        let snapshot = rows.page.step(&[], &[Scroll { instance, distance }], rows.surface, &mut rows.host).unwrap();
+        let child = rows.native.proof_scene(&snapshot).unwrap();
+        let parent = window.step(&[], &[], rows.surface, &mut host).unwrap();
+        let mut pages = Vec::new();
+        PagePaint::new(parent.session).hosted_pages(parent.display, &mut pages, |_, _| Ok(Some(child.frame()))).unwrap();
+        assert_eq!(pages.len(), 1);
+        let scene = PageScene::new(&parent, Prepared { hosted: &pages, ..Default::default() }).with_scene_generation(step as u64);
+        nested.render(scene.revision(), scene.frame()).unwrap();
+        let mut fresh = Capture::open(160., 210., 1.).unwrap();
+        fresh.render(scene.revision(), scene.frame()).unwrap();
+        let pixels = nested.expose().unwrap();
+        assert!(pixels == fresh.expose().unwrap(), "nested scroll differs at step {step}");
+        assert!(pixels.pixels().any(|pixel| *pixel != pixels[(0, 0)]));
+        direct.render(child.revision(), child.frame()).unwrap();
+        assert_eq!(direct.replayed(), if step < 2 { 0 } else { 2 });
+        assert_eq!(nested.replayed(), direct.replayed(), "replay at step {step}");
+    }
+    media::named_pictures::loom_host_page_image_source(None);
+}
+
+#[test]
 fn a_hosted_page_does_not_inherit_the_parent_scroll_view() {
     use loom_render::{bindings::PageScene, geometry::Affine, page_images::ImageAsset, page_paint::PagePaint};
     let decode = |hex: &str| (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect::<Vec<_>>();
@@ -6841,6 +6881,29 @@ fn a_frames_emoji_takes_the_colour_of_its_span_only_when_its_source_says_so() {
 }
 
 #[test]
+fn an_inline_animation_does_not_prevent_replaying_other_rows() {
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let bytes = kept_page("4c4f4f4d0600070004526f772005656d6f6a6904746578740f6672616d65733a726f773a6c6f6f700178096c6f636b2e66696c6c01020203000000020102000300050102000a0200070300037d000601080005040505190003200b000328000400031d0005060a0003180b0003180003000200010112000503000100010b0003320201021000022700060e03000302030403060308030a030c030e03100312031403160318031a2801000103000001010003000200040c00000105060000070000");
+    let mut rows = KeptRows::open(&bytes, 0);
+    let mut capture = Capture::open(100., 200., 1.).unwrap();
+    let instance = rows.page.snapshot().unwrap().session.instances().iter().position(|i| i.kind == loom_render::Kind::Scroll as u8).unwrap() as u32;
+    let replayed = [0., 1., 1., 1., -1., 1., 1., 1.].map(|distance| {
+        rows.surface.now += 0.05;
+        let snapshot = rows.page.step(&[], &[Scroll { instance, distance }], rows.surface, &mut rows.host).unwrap();
+        let scene = rows.native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), scene.frame()).unwrap();
+        let mut fresh = Capture::open(100., 200., 1.).unwrap();
+        fresh.render(scene.revision(), scene.frame()).unwrap();
+        assert!(capture.expose().unwrap() == fresh.expose().unwrap());
+        answer_two_frames();
+        capture.replayed()
+    });
+    media::named_pictures::loom_host_page_image_source(None);
+    assert_eq!(replayed, [0, 0, 0, 7, 7, 7, 7, 7]);
+}
+
+#[test]
 fn a_frames_emoji_of_a_row_goes_on_playing_while_its_list_scrolls() {
     let _guard = media::tests::exclusive();
     crate::desktop::text::tests::install_bundled();
@@ -6930,4 +6993,154 @@ fn a_tinted_frames_emoji_leaves_its_place_empty_until_its_frames_come() {
     let scene = native.proof_scene(&snapshot).unwrap();
     capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
     assert_eq!(capture.expose().unwrap().pixels().filter(|pixel| pixel.0 == [255, 0, 0, 255]).count(), 0);
+}
+
+fn scroll_band_document() -> Vec<u8> {
+    let options = loom_compiler::Options {
+        trust: loom_compiler::Trust::App,
+        prelude: None,
+        libraries: &loom_compiler::libraries::Libraries::standard(),
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    loom_compiler::compile(include_str!("scroll-band.loom"), &options).unwrap().document.encoded().unwrap()
+}
+
+#[test]
+fn a_fling_places_one_instance_per_unchanged_row_and_matches_a_fresh_page() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let bytes = scroll_band_document();
+    let mut rows = KeptRows::open(&bytes, 0);
+    HOST_IMAGES.with_borrow_mut(|host| host.shared = shared_image(70));
+    rows.surface.viewport = Size { width: 360., height: 800. };
+    rows.surface.grid.backing = 2.;
+    let instance = {
+        let s = rows.page.snapshot().unwrap();
+        (0..s.session.instances().len()).find(|&i| s.layout.element(i).is_some_and(|e| s.layout.layout.tree.n(e).kind == loom_render::Kind::Scroll)).unwrap() as u32
+    };
+    let screen = Surface { width: 360., height: 800., scale: 2., effects: true };
+    let mut page = DesktopPage::default();
+    let placing = Placing { x: 3., y: 6., opacity: 1., zoom: 1., is_flat: false, background: 0 };
+    let viewport = rect(0., 0., 370., 820.);
+    let mut capture = Capture::open(360., 800., 2.).unwrap();
+    let mut previous = Scene::default();
+    let mut shared = 0;
+    let mut shared_after_realizing = 0;
+    let mut revision = 0;
+    for (step, distance) in [814., 17.25, 17.25, 17.25, 17.25, 17.25, -17.25, 75.25, 95.75, 93.25, 93.25, -76.5, -60.25, 0., -93.25].into_iter().enumerate() {
+        rows.surface.now += 1. / 90.;
+        let change = [PageEvent::Set(SlotId(1), StateInput::Int(18))];
+        let events = if distance == 0. { &change[..] } else { &[] };
+        let snapshot = rows.page.step(events, &[Scroll { instance, distance }], rows.surface, &mut rows.host).unwrap();
+        let realized = revision != snapshot.session.revision() && snapshot.session.rearranged().is_some();
+        revision = snapshot.session.revision();
+        let scene = rows.native.proof_scene(&snapshot).unwrap();
+        page.presenter.update(screen, scene.revision(), scene.frame()).unwrap();
+        let staged = page.presenter.scene.as_ref().unwrap();
+        crate::desktop::stage::begin(viewport, 2.);
+        page.put(staged, viewport, placing).unwrap();
+        let placed = crate::desktop::stage::end();
+        let mut reused = 0;
+        for (source, item) in staged.items().iter().zip(placed.items()) {
+            let Shape::Row(row, by) = &item.shape else { continue };
+            assert!(matches!(&source.shape, Shape::Row(old, at) if std::rc::Rc::ptr_eq(old, row) && *by == *at + gpui::point(px(3.), px(6.))));
+            if previous.items().iter().any(|old| matches!(&old.shape, Shape::Row(last, at) if std::rc::Rc::ptr_eq(last, row) && at != by)) {
+                reused += 1;
+            }
+        }
+        if realized && reused >= 5 { shared_after_realizing += 1; }
+        if reused >= 8 {
+            assert!(placed.items().len() < 50);
+            assert!(placed.frame.as_ref().unwrap().packed >= 64);
+            shared += 1;
+        }
+        previous = placed;
+        capture.render(scene.revision(), scene.frame()).unwrap();
+        let pixels = capture.expose().unwrap();
+        let mut native = NativePage::default();
+        let expected = native.proof_scene(&snapshot).unwrap();
+        let mut fresh = Capture::open(360., 800., 2.).unwrap();
+        fresh.render(expected.revision(), expected.frame()).unwrap();
+        assert!(pixels == fresh.expose().unwrap(), "different pixels at step {step}");
+        assert!(pixels.pixels().any(|pixel| *pixel != pixels[(0, 0)]));
+    }
+    assert!(shared >= 2);
+    assert!(shared_after_realizing >= 3, "{shared_after_realizing}");
+    media::named_pictures::loom_host_page_image_source(None);
+}
+
+#[test]
+fn a_released_page_moves_the_rows_and_the_indicator_under_both_glass_bars() {
+    use loom_render::presentation::Motion;
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let bytes = scroll_band_document();
+    let mut rows = KeptRows::open(&bytes, 0);
+    HOST_IMAGES.with_borrow_mut(|host| host.shared = shared_image(70));
+    rows.surface.viewport = Size { width: 360., height: 800. };
+    rows.surface.grid.backing = 2.;
+    let instance = {
+        let s = rows.page.snapshot().unwrap();
+        (0..s.session.instances().len()).find(|&i| s.layout.element(i).is_some_and(|e| s.layout.layout.tree.n(e).kind == loom_render::Kind::Scroll)).unwrap() as u32
+    };
+    let origin = 884.;
+    let mut capture = Capture::open(360., 800., 2.).unwrap();
+    let mut page = DesktopPage::default();
+    let surface = Surface { width: 360., height: 800., scale: 2., effects: true };
+    for distance in [origin - 15., 7., 8.] {
+        rows.surface.now += 1. / 90.;
+        let snapshot = rows.page.step(&[], &[Scroll { instance, distance }], rows.surface, &mut rows.host).unwrap();
+        let scene = rows.native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), scene.frame()).unwrap();
+        page.presenter.update(surface, scene.revision(), scene.frame()).unwrap();
+    }
+    let mut released = page.presenter.scene.clone().unwrap();
+    let start = released.time;
+    let frame = released.frame.clone().unwrap();
+    let end = released.parts[0].items.start;
+    assert!(released.items()[..end].iter().filter(|item| matches!(item.shape, Shape::Row(..))).count() >= 9);
+    assert_eq!(released.items()[end..].iter().filter(|item| matches!(item.shape, Shape::Glass(..))).count(), 2);
+    let motion = Motion::to(start, origin, 0., origin + 15., 0.25).unwrap();
+    let at = gpui::point(px(160.), px(400.));
+    assert!(released.strip(gpui::point(px(450.), px(400.)), 1, |_| Some(motion)).is_none());
+    let (_window, dragged, flung) = crate::desktop::window::contact::move_scene(released.clone(), at);
+    let band = released.strip(at, 1, |_| Some(motion)).unwrap();
+    assert_eq!(band.items, 0..end);
+    assert_eq!(band.origin, origin);
+    assert_eq!(band.prepared, 864. ..=928.);
+    released.release(band).unwrap();
+    let mut at = origin;
+    for elapsed in [0., 0.125, 0.25, 1.375, 1.625] {
+        let time = start + elapsed;
+        rows.surface.now += time - released.time;
+        released = released.step(time).unwrap();
+        assert!(std::rc::Rc::ptr_eq(&frame, released.frame.as_ref().unwrap()));
+        let pixels = capture.present(released.clone()).unwrap();
+        let position = motion.sample(time).position;
+        let scroll = [Scroll { instance, distance: position - at }];
+        let shifts = if elapsed <= 0.25 { &scroll[..] } else { &[] };
+        let snapshot = rows.page.step(&[], shifts, rows.surface, &mut rows.host).unwrap();
+        at = position;
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        let mut fresh = Capture::open(360., 800., 2.).unwrap();
+        fresh.render(scene.revision(), scene.frame()).unwrap();
+        let expected = fresh.expose().unwrap();
+        assert!(pixels == expected, "different pixels at {elapsed}");
+        if elapsed == 0.125 {
+            assert!(std::rc::Rc::ptr_eq(&frame, dragged.frame.as_ref().unwrap()));
+            assert!(capture.present(dragged.clone()).unwrap() == expected);
+        }
+        if elapsed == 0.25 {
+            assert!(released.next_turn().is_some());
+            assert!(std::rc::Rc::ptr_eq(&frame, flung.frame.as_ref().unwrap()));
+            assert!(capture.present(flung.clone()).unwrap() == expected);
+        }
+    }
+    assert!(released.is_still());
+    media::named_pictures::loom_host_page_image_source(None);
 }

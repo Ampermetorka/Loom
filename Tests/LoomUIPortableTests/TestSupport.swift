@@ -207,7 +207,7 @@ final class TestModalContent: LoomDocumentModalContent {
 }
 
 final class TestWindowSystem: LoomWindowSystem {
-    var occluded: Bool?
+    var occluded: Bool?, occlusionReads = 0
     var visibleFrame: CGRect?
     var exclusionResult = true
     var fullScreen: Bool?
@@ -222,7 +222,7 @@ final class TestWindowSystem: LoomWindowSystem {
         (self.occluded, self.visibleFrame, self.open) = (occluded, visibleFrame, open)
     }
 
-    func isOccluded(_: LoomViewWindow) -> Bool? { occluded }
+    func isOccluded(_: LoomViewWindow) -> Bool? { occlusionReads += 1; return occluded }
     func visibleScreenFrame(of _: LoomViewWindow) -> CGRect? { visibleFrame }
     func setCaptureExclusion(_ rect: CGRect?, of _: LoomViewWindow) -> Bool { rects.append(rect); return exclusionResult }
     func isFullScreen(_: LoomViewWindow) -> Bool? { fullScreen }

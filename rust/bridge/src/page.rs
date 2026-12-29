@@ -34,6 +34,7 @@ pub(crate) mod library;
 mod list_moves;
 mod measurements;
 mod media_slots;
+mod projection;
 mod queries;
 mod pointer;
 mod row_ways;
@@ -83,6 +84,7 @@ struct LivePage {
     art: queries::Art,
     presented: Option<u64>,
     shown_rects: Vec<queries::ShownRect>,
+    projection: Option<Box<projection::Projection>>,
     audio: audio::Audio,
     selection: Option<selection::Selection>,
     drag_revision: Option<u64>,
@@ -163,6 +165,7 @@ impl LivePage {
             art: queries::Art::default(),
             presented: None,
             shown_rects: Vec::new(),
+            projection: None,
             audio: audio::Audio::default(),
             selection: None,
             drag_revision: None,

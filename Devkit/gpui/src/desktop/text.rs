@@ -2175,7 +2175,11 @@ impl Block {
         }
         let look = Look { block, line, x, scale, device: window.scale_factor(), zooms, opacity, ink };
         let (Some(area), Some((line, segments, part))) = (self.area(line, x, baseline, scale), self.drawing(line)) else { return };
-        if !area.intersects(&window.content_mask().bounds) {
+        let clip = window.content_mask().bounds;
+        if !area.intersects(&clip) {
+            if let Some(kept) = &mut letters.kept && !clip.is_empty() && area.intersects(&clip.dilate(px(48.))) {
+                kept.ahead(look, window, cx);
+            }
             return;
         }
         if segments.iter().flat_map(|s| part.styles(s)).any(|(_, style)| style.underline || style.strike) {
@@ -2313,12 +2317,12 @@ impl Letters {
         }
     }
 
-    fn keep(&mut self, font: &Font, window: &Window) -> Option<ShapedLine> {
+    fn keep(&mut self, font: &Font, system: &gpui::WindowTextSystem) -> Option<ShapedLine> {
         if self.line.runs.is_empty() {
             return None;
         }
         let runs: Vec<_> = self.colors.drain(..).map(|run| TextRun { color: run.color, ..plain_run(1, font) }).collect();
-        let mut line = window.text_system().shape_line(" ".repeat(runs.len()).into(), px(1.), &runs, None);
+        let mut line = system.shape_line(" ".repeat(runs.len()).into(), px(1.), &runs, None);
         *line = Arc::new(std::mem::take(&mut self.line));
         Some(line)
     }

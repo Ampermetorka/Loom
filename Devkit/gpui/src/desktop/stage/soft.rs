@@ -564,6 +564,15 @@ impl Group {
                 continue;
             }
             match &item.shape {
+                Shape::Row(row, by) => {
+                    let parts = row.expanded(*by, &item.clip);
+                    let sub = Self::collect(area, &parts, 0, &[], &[], partial, spare.saturating_sub(letters))?;
+                    group.is_partial |= sub.is_partial;
+                    for ((clip, part), bounds) in sub.parts.into_iter().zip(sub.areas) {
+                        letters += usize::from(matches!(part, Part::Glyph { .. }));
+                        group.add(clip, bounds, part);
+                    }
+                }
                 Shape::Quad(bounds, radii, fill, border, color) => {
                     let part = Part::Quad(*bounds, *radii, Ink::new(*fill, stops), f32::from(border.top), *color);
                     group.add(item.clip, *bounds, part);

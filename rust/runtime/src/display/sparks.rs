@@ -73,6 +73,7 @@ pub(super) struct Spark {
     pub color: Rgba,
 }
 
+#[derive(Clone)]
 struct Run {
     from: f64,
     base: f64,
@@ -279,7 +280,11 @@ impl Emitter {
     }
 
     pub(super) fn loops_image(&self) -> bool {
-        self.sprite.is_none() && !self.additive && self.playing && self.burst.is_none() && matches!(self.cells.as_slice(), [cell] if cell.art.is_some() && cell.spin == [0.; 2])
+        self.loops_separately() && self.art(0).is_some()
+    }
+
+    pub(super) fn loops_separately(&self) -> bool {
+        self.sprite.is_none() && !self.additive && self.playing && self.burst.is_none() && matches!(self.cells.as_slice(), [cell] if cell.spin == [0.; 2])
     }
 
     pub(super) fn is_plain(&self) -> bool {
@@ -527,6 +532,36 @@ impl Flow {
         let short_burst = is_emitting && emitter.burst.is_some_and(|duration| duration < SLOW_FRAME);
         (live || is_emitting)
             .then(|| if !short_burst && emitter.cells.iter().all(|cell| cell.motion().1) { SLOW_FRAME } else { FRAME })
+    }
+}
+
+pub struct ParticleLoop {
+    flow: Flow,
+    now: f64,
+    base: Rgba,
+    origin: [f64; 2],
+    pub wait: f64,
+}
+
+impl ParticleLoop {
+    pub(super) fn new(flow: &Flow, now: f64, base: Rgba, origin: [f64; 2], wait: f64) -> Self {
+        let flow = Flow {
+            emitter: flow.emitter.clone(),
+            runs: flow.runs.clone(),
+            sources: flow.sources.clone(),
+            since: flow.since,
+            playing: flow.playing,
+            simulation: None,
+        };
+        Self { flow, now, base, origin, wait }
+    }
+
+    pub fn sample(&self, elapsed: f64, mut draw: impl FnMut([f64; 2], f64, f64, Option<Rgba>, Rgba) -> bool) -> Option<f64> {
+        let tinted = self.flow.emitter.is_tinted(0, self.base);
+        self.flow.emit(self.base, self.now + elapsed, |spark| {
+            let spot = [self.origin[0] + spark.spot[0], self.origin[1] + spark.spot[1]];
+            draw(spot, spark.scale, spark.side, tinted.then_some(spark.color), spark.color)
+        })
     }
 }
 

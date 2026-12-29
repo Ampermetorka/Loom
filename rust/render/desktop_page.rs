@@ -134,6 +134,7 @@ impl NativePage {
     }
 
     fn omit(reported: &mut Failures, snapshot: &Snapshot<'_, '_>, element: u32, reason: &'static str) {
+        if reason == "pending hosted slot" { return; }
         reported.note(snapshot.layout.identity(element).0, Scope::Item, reason, log_page_failure);
     }
 
@@ -576,7 +577,7 @@ impl NativePage {
         if strict { self.tokens.time = snapshot.seconds; }
         let changed = self.resources.text.revision() != Some(snapshot.into());
         if changed {
-            let prepared_before = self.prepared.take().filter(|_| self.media.is_empty());
+            let prepared_before = self.prepared.take();
             self.media.clear();
             let session_key = (snapshot.session_id, snapshot.session.revision());
             let was_filtered = self.public.is_some() && self.resources.text.revision().is_some_and(|r| r.session == snapshot.session_id);
@@ -609,8 +610,13 @@ impl NativePage {
                 dark: snapshot.layout.theme.dark,
             };
             let scene = snapshot.display.drawing().filter(|_| self.public.is_none());
+            let keeps_rows = |revision: u64| {
+                let current = snapshot.session.revision();
+                revision == current || revision.checked_add(1) == Some(current)
+                    && snapshot.session.rearranged().is_some_and(|change| !change.from_list_ops && change.dirty.is_empty())
+            };
             let kept = match (scene, prepared_before) {
-                (Some(scene), Some((turn, revision, before))) if revision == snapshot.session.revision() && before == env => scene.kept_since(turn),
+                (Some(scene), Some((turn, revision, before))) if before == env && keeps_rows(revision) => scene.kept_since(turn),
                 _ => &[],
             };
             self.pictures
@@ -1703,7 +1709,7 @@ impl DesktopPage {
             }
             drop(keys);
             let mut shown = active;
-            borrow_children(&mut self.children, &self.empty, &split, needed, 0, &[], &mut |pages| {
+            borrow_children(&mut self.children, &self.empty, &split, needed, 0, None, &mut |pages| {
                 let mut hosts = Vec::with_capacity(slots.len());
                 let mut parts = Vec::new();
                 let mut stamps = Vec::with_capacity(slots.len());
@@ -1875,7 +1881,8 @@ impl DesktopPage {
             let scales = stage.text_scales[0].len();
             let specks = scene.frame.as_ref().map_or(0, |f| f.specks);
             let mut zooms = false;
-            if before + scene.items().len() + usize::from(background & 255 != 0)
+            let packed = scene.frame.as_ref().map_or(0, |frame| frame.packed);
+            if before + stage.frame.packed + scene.items().len() + packed + usize::from(background & 255 != 0)
                 > super::super::MAX_ITEMS
                 || stage.frame.specks + specks > super::super::MAX_ITEMS
             {
@@ -1937,6 +1944,7 @@ impl DesktopPage {
                     curve: item.curve,
                 });
             }
+            stage.frame.packed += packed;
             stage.frame.specks += specks;
             stage.frame.page_text.push(self.presenter.blocks.clone());
             stage.put_arcs(scene, by);
@@ -1986,8 +1994,8 @@ fn child_key(key: &str, root: u64) -> (u64, &str) {
         .and_then(|(parent, name)| Some((parent.parse().ok()?, name))).unwrap_or((root, key))
 }
 
-#[derive(Clone, Copy)]
 struct ChildFrame<'a> {
+    earlier: Option<&'a Self>,
     runs: &'a Runs,
     key: (u64, &'a str),
     content: Result<(loom_render::runtime::RuntimeFrame<'a>, Revision, u64), Error>,
@@ -1999,23 +2007,25 @@ fn borrow_children(
     split: &[u32; 64],
     active: u64,
     index: usize,
-    previous: &[ChildFrame<'_>],
-    draw: &mut dyn FnMut(&[ChildFrame<'_>]) -> Result<(), Error>,
+    previous: Option<&ChildFrame<'_>>,
+    draw: &mut dyn FnMut(&[&ChildFrame<'_>]) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let Some(((name, handle, page), rest)) = children.split_first_mut() else {
-        return draw(previous);
-    };
+    let frames = std::iter::successors(previous, |child| child.earlier);
+    if active == 0 {
+        let Some(last) = previous else { return draw(&[]) };
+        if last.earlier.is_none() { return draw(&[last]); }
+        let mut ordered = Vec::with_capacity(index);
+        ordered.extend(frames);
+        ordered.reverse();
+        return draw(&ordered);
+    }
+    let ((name, handle, page), rest) = children.split_first_mut().ok_or(Error::Resource)?;
     if active & 1 == 0 {
         return borrow_children(rest, empty, split, active >> 1, index + 1, previous, draw);
     }
     let key = child_key(name, 0);
-    let mut descend = |child: ChildFrame<'_>| {
-        let mut frames = Vec::with_capacity(previous.len() + 1);
-        frames.extend_from_slice(previous);
-        frames.push(child);
-        borrow_children(rest, empty, split, active >> 1, index + 1, &frames, draw)
-    };
-    let find = |source: &str| previous.iter().find(|c| c.key == (*handle, source));
+    let mut descend = |child: ChildFrame<'_>| borrow_children(rest, empty, split, active >> 1, index + 1, Some(&child), draw);
+    let find = |source: &str| frames.clone().filter(|c| c.key == (*handle, source)).last();
     let prepared = loom_bridge::with_painted_page(*handle, |snapshot| {
         let display;
         let snapshot = if let Some(part) = page.presentation {
@@ -2073,11 +2083,11 @@ fn borrow_children(
             let projections: Vec<_> = page.projections.iter().enumerate().map(|(i, p)| (p.root, p.foreground, 31 - i)).collect();
             runs.read_presented(snapshot.session, snapshot.display.drawing(), snapshot.layout.raised_in_scrolls(), &projections);
         }
-        Ok(descend(ChildFrame { key, runs: &runs, content: Ok((scene.frame(), scene.revision(), mask)) }))
+        Ok(descend(ChildFrame { earlier: previous, key, runs: &runs, content: Ok((scene.frame(), scene.revision(), mask)) }))
     }).unwrap_or(Err(Error::Resource));
     match prepared {
         Ok(result) => result,
-        Err(error) => descend(ChildFrame { key, runs: &Runs::default(), content: Err(error) }),
+        Err(error) => descend(ChildFrame { earlier: previous, key, runs: &Runs::default(), content: Err(error) }),
     }
 }
 
@@ -2101,6 +2111,23 @@ mod tests {
     extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
         ASKED.set(ASKED.get() + 1);
         READY.get()
+    }
+
+    #[test]
+    fn borrowed_pages_follow_slot_order_even_with_missing_and_inactive_children() {
+        let mut children = (0..64).map(|i| (i.to_string(), 0, NativePage::default())).collect::<Vec<_>>();
+        for mask in [0, 1, 0x8000_0000_0000_0021, (1 << 20) - 1, u64::MAX] {
+            let mut draws = 0;
+            borrow_children(&mut children, &[], &[0; 64], mask, 0, None, &mut |pages| {
+                draws += 1;
+                assert_eq!(std::mem::size_of_val(pages), pages.len() * std::mem::size_of::<usize>());
+                assert!(pages.iter().all(|p| p.content.is_err()));
+                let expected = (0..64).filter(|i| mask & (1 << i) != 0);
+                assert!(pages.iter().map(|p| p.key.1.parse::<usize>().unwrap()).eq(expected));
+                Ok(())
+            }).unwrap();
+            assert_eq!(draws, 1);
+        }
     }
 
     #[test]
