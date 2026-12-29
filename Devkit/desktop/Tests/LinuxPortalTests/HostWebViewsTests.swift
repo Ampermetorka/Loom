@@ -5,7 +5,7 @@ import XCTest
 
 final class HostWebViewsTests: XCTestCase {
     private func channelLiteral(for messageName: String, file: StaticString = #filePath, line: UInt = #line) throws -> String {
-        let views = HostWebViews(helper: "/bin/sh", folder: "/tmp/web")
+        let views = HostWebViews(helper: "helper", folder: "")
         let setup = PlatformWebViewSetup(messageName: messageName, store: .ephemeral)
         let options = views.options(setup)
         XCTAssertEqual(options["message"] as? String, messageName, file: file, line: line)
