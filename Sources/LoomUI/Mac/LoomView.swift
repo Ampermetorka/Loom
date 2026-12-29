@@ -250,7 +250,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var editedKeyFields: [LoomLayer] = []
     weak var keyEntryTracking: KeyEntryLayer?, tokenFieldTracking: LoomTokenizedView?, searchFieldTracking: LoomSearchField?
     var tokenFieldControls = 0, searchFieldControls = 0
-    private weak var hoveredSegments: SegmentsLayer?
     private(set) weak var hovered: Element?
     var dropSession: LoomDropSession?, dropRegistered = false
     public weak var hostDrop: LoomHostDropTarget? { didSet { if let types = hostDrop?.dropTypes, !types.isEmpty { registerForDraggedTypes(types) } } }
@@ -2475,7 +2474,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let p, !found.isComplete else { return found }
         for (e, local) in hits(at: p) {
             found.take(e, at: local, hasFeedback: { $0.defaultHoverFeedback }, changesContent: { _ in false },
-                       hasGlass: { ($0.renderObject as? SegmentsLayer)?.native != nil })
+                       hasGlass: { _ in false })
             if found.isComplete { break }
         }
         found.drop(where: isBusy)
@@ -2487,10 +2486,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if scroll == nil { followRustHover(p) }
         let found = hoverTargets(at: p)
         if runtime.scrubHandlers { updateScrubHover(found.scrub, at: p) }
-        let segments = found.segments?.element.renderObject as? SegmentsLayer
-        if let old = hoveredSegments, old !== segments { old.hover(at: nil) }
-        hoveredSegments = segments
-        if let segments, let p { segments.hover(at: segments.convert(p, from: content)) }
         setHovered(found.color?.element)
     }
 
