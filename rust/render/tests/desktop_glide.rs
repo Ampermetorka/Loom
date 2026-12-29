@@ -69,6 +69,15 @@ impl Screen {
         self.offset(id).x
     }
 
+    fn scrolled(&self) -> Vec<(u32, Point)> {
+        let tree = &self.page.snapshot().unwrap().layout.layout.tree;
+        let offsets = (0..tree.nodes.len() as u32).map(|e| (e, tree.offset(e)));
+        offsets
+            .filter(|(_, offset)| offset.x != 0. || offset.y != 0.)
+            .map(|(e, offset)| (e, at(offset.x, offset.y)))
+            .collect()
+    }
+
     fn turn_notches(&mut self, notches: f64) {
         self.rolls = true;
         self.scroll(POINT, 0., -120. * notches, false);
@@ -389,6 +398,7 @@ fn the_list_takes_a_gesture_when_its_tabs_go_away() {
         assert_eq!(screen.page.named_instance("tabs"), None);
         screen.drag(-1., -12., 3);
         assert_eq!(screen.y("list"), 36., "{scale}");
+        assert_eq!(screen.scrolled(), [(screen.element("list"), at(0., 36.))]);
     }
 }
 

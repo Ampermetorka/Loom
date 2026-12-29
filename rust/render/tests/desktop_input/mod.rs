@@ -13,7 +13,7 @@ use loom_runtime::{
         engine::TextAnswer,
         page::{TextHost, TextItem},
     },
-    model::{SlotId, Trust, Value},
+    model::{Frame, SlotId, Trust, Value},
     page::{Page, Surface},
     session::{Event, Input},
 };
@@ -180,6 +180,11 @@ impl Screen {
         }
     }
 
+    pub fn frame_at(&mut self, now: f64) {
+        self.now = now;
+        self.frame();
+    }
+
     pub fn send(&mut self, name: &str, arguments: &[i64]) {
         self.calls.push((name.to_owned(), arguments.to_vec()));
     }
@@ -331,6 +336,11 @@ impl Screen {
             .layout
             .tree
             .max_offset(self.element(id))
+    }
+
+    pub fn place(&mut self, id: &str) -> Frame {
+        let instance = self.page.named_instance(id).unwrap();
+        self.page.inspected_frame(instance).unwrap()
     }
 
     pub fn is_pulled(&self) -> bool {
