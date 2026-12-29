@@ -10,8 +10,6 @@ fn encode(value: &Value) -> Vec<u8> {
     json::encode(value).unwrap().into_bytes()
 }
 
-// Exercise the same compile service as the Swift compiler bridge, including
-// its structured failure and module-source replies.
 fn diagnostic_with(source: &str, trust: &str, module: Option<(&str, Option<&str>)>) -> Record {
     let input = encode(&record([
         ("operation", "compile".into()),
