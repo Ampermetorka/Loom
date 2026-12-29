@@ -76,8 +76,47 @@ pub(crate) fn input<'a>(values: Values<'a>, value: Value) -> Result<Input<'a>> {
     })
 }
 
+pub(crate) enum PreviousHints {
+    Changes(Vec<HintChange>),
+    Full(Vec<f64>),
+}
+
+pub(crate) enum HintChange {
+    Row(usize, f64),
+    Range(Edit, Vec<f64>),
+}
+
+impl PreviousHints {
+    pub(crate) fn new() -> Self {
+        Self::Changes(Vec::new())
+    }
+
+    pub(crate) fn refresh(&mut self, heights: &mut Vec<f64>) {
+        if let Self::Changes(changes) = self {
+            let mut old = std::mem::take(heights);
+            for change in changes.drain(..).rev() {
+                match change {
+                    HintChange::Row(i, height) => old[i] = height,
+                    HintChange::Range(edit, before) => {
+                        old.splice(edit.start..edit.new_end, before);
+                    }
+                }
+            }
+            *self = Self::Full(old);
+        }
+    }
+
+    fn take(&mut self) -> Vec<f64> {
+        match std::mem::replace(self, Self::new()) {
+            Self::Full(old) => old,
+            Self::Changes(_) => Vec::new(),
+        }
+    }
+}
+
 pub(crate) struct Learned {
     pub facts: RowFacts,
+    previous_heights: PreviousHints,
     edit: Option<Edit>,
     in_place: bool,
     revision: u64,
@@ -1870,7 +1909,9 @@ impl PageLayout {
             let in_place = session.is_edited_in_place(id);
             if let Some(known) = &mut known {
                 let steady = session.environment_revision() <= known.revision;
-                let changed = session.follow_facts(id, &mut known.facts, covering.filter(|_| steady))?;
+                let changed = session.follow_facts(
+                    id, &mut known.facts, covering.filter(|_| steady), &mut known.previous_heights,
+                )?;
                 known.revision = revision;
                 let mut keeps_rows = in_place
                     && !changed
@@ -1910,8 +1951,9 @@ impl PageLayout {
                     if let Some(buffers) = &mut self.row_buffers {
                         facts.keys = std::mem::take(&mut buffers.facts);
                     }
-                    session.follow_facts(id, &mut facts, None)?;
-                    Learned { facts, edit, in_place: false, revision, version: self.versions }
+                    let mut previous_heights = PreviousHints::new();
+                    session.follow_facts(id, &mut facts, None, &mut previous_heights)?;
+                    Learned { facts, previous_heights, edit, in_place: false, revision, version: self.versions }
                 }
             };
             if let Some(edit) = edit
@@ -2766,11 +2808,13 @@ impl PageLayout {
     pub(super) fn fill_rows(&mut self, session: &Session<'_>, index: usize, count: usize) -> Result<()> {
         let e = self.elements[index];
         let tree = &mut self.layout.tree;
-        let learned = self.facts.get(&session.instances()[index].identity);
+        let mut learned = self.facts.get_mut(&session.instances()[index].identity);
+        let previous = learned.as_mut().map(|l| l.previous_heights.take()).unwrap_or_default();
+        let learned = learned.as_deref();
         let facts = learned.map(|learned| &learned.facts);
         let version = learned.map_or(0, |learned| learned.version);
         let hint = |at: usize| {
-            facts.and_then(|f| f.heights.get(at).copied()).filter(|h| *h >= 0.0).map_or(0.0, super::rows::stored)
+            facts.and_then(|f| f.heights.get(at).copied()).map_or(0.0, super::rows::from_hint)
         };
         let keys = facts.map_or(&[][..], |f| &f.keys);
         self.bound[e as usize].side |= side::KEYS;
@@ -2798,7 +2842,8 @@ impl PageLayout {
             let tree = &mut self.layout.tree;
             let edit = learned.and_then(|learned| learned.edit);
             let in_place = learned.is_some_and(|learned| learned.in_place);
-            tree.rows_mut(e).follow(known, keys, count, edit, in_place, hint);
+            let rows = tree.rows_mut(e);
+            rows.follow_with_hints(known, keys, count, edit, in_place, hint, &previous);
         } else {
             tree.rows_mut(e).elements.fill(NIL);
         }

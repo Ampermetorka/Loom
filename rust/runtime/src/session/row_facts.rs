@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::page::{HintChange, PreviousHints};
 use crate::document::Instruction;
 use std::hash::{Hash, Hasher};
 
@@ -1761,7 +1762,7 @@ impl Session<'_> {
     pub fn row_facts(&mut self, id: InstanceId) -> Result<RowFacts> {
         let mut facts = RowFacts::default();
         let pending = self.frame.lists.get_mut(&id).ok_or(Error::InvalidReference)?.pending_touched.take();
-        let result = self.follow_facts(id, &mut facts, None);
+        let result = self.follow_facts(id, &mut facts, None, &mut PreviousHints::new());
         self.frame.lists.get_mut(&id).ok_or(Error::InvalidReference)?.pending_touched = pending;
         result.map(|_| facts)
     }
@@ -1790,6 +1791,7 @@ impl Session<'_> {
         id: InstanceId,
         known: &mut RowFacts,
         edit: Option<Edit>,
+        previous_heights: &mut PreviousHints,
     ) -> Result<bool> {
         let list = self.frame.lists.get_mut(&id).ok_or(Error::InvalidReference)?;
         let (count, items, list_instance) = (list.count, list.items, list.instance);
@@ -1832,6 +1834,12 @@ impl Session<'_> {
                 && !(known.fixed && sticks)
                 && known.keys.len() + edit.new_end == count as usize + edit.old_end
         });
+        if edit.is_some_and(|e| !e.is_nothing())
+            && let PreviousHints::Changes(changes) = previous_heights
+            && !changes.is_empty()
+        {
+            previous_heights.refresh(&mut known.heights.clone());
+        }
         if let (Some(edit), Some(mut touched)) = (edit, pending_touched)
             && edit.old_end == edit.new_end
             && known.keys.len() == count as usize
@@ -1909,6 +1917,9 @@ impl Session<'_> {
                         let value = turn.eval_fast(height, &mut row)?;
                         let h = height_hint(turn.values().double(value));
                         if known.heights[idx] != h {
+                            if let PreviousHints::Changes(changes) = previous_heights {
+                                changes.push(HintChange::Row(idx, known.heights[idx]));
+                            }
                             known.heights[idx] = h;
                             changed = true;
                         }
@@ -2044,10 +2055,21 @@ impl Session<'_> {
         self.frame.arena.rewind(mark);
         result?;
         Ok(match edit {
-            Some(edit) => known.follow(edit, facts),
+            Some(edit) => {
+                if height.is_some() && let PreviousHints::Changes(changes) = previous_heights {
+                    let old = &known.heights[edit.start..edit.old_end];
+                    if old != facts.heights {
+                        changes.push(HintChange::Range(edit, old.to_vec()));
+                    }
+                }
+                known.follow(edit, facts)
+            }
             None => {
                 (known.linked, known.watched) = (facts.linked, facts.watched);
                 let changed = *known != facts;
+                if changed && height.is_some() {
+                    previous_heights.refresh(&mut known.heights);
+                }
                 *known = facts;
                 changed
             }
