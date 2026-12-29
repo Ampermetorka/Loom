@@ -1249,10 +1249,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return found
     }
 
-    func barHits(at p: CGPoint) -> ScrollBar.Hits {
-        var hits = ScrollBar.Hits()
-        _ = hitTargets(p) { hits.found($0, $1) }
-        return hits
+    func barHits(at p: CGPoint) -> Element? {
+        guard painter.bar.canShow, let page = runtime.handle?.id else { return nil }
+        if !drawing { finishOpening() }
+        let id = loom_bar_at(page, p.x, p.y)
+        guard id != .max, let element = runtime.projectedElement(instance: id), !isBusy(element) else { return nil }
+        return element
     }
 
     private func hitTargets(_ p: CGPoint, _ match: (Element, CGPoint) -> Bool) -> (element: Element, local: CGPoint)? {
@@ -1449,8 +1451,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var acted = redraws
         pointer = point
         painter.tilts.pointer = point
-        var barHits = ScrollBar.Hits()
-        let seeksBar = painter.bar.canShow
         var tooltipHit: (element: Element, local: CGPoint)?
         var topHit: (element: Element, local: CGPoint)?
         var questions = LoomHoverTargets.Questions(in: runtime, color: relights && painter.hoverColors, content: relights && painter.stateContent,
@@ -1460,14 +1460,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let showsTooltip = self.showsTooltip
         if let point, !painter.bar.isPressed {
             _ = hitTargets(point) { e, local in
-                let hasBar = !seeksBar || barHits.found(e, local)
                 if showsTooltip, tooltipHit == nil, !e.style.tooltip.isEmpty { tooltipHit = (e, local) }
                 if topHit == nil, !e.kind.isTransparent { topHit = (e, local) }
                 found.take(e, at: local, changesContent: painter.changesContent, hasGlass: { painter.glassControl($0) != nil })
-                return hasBar && topHit != nil && (!showsTooltip || tooltipHit != nil) && found.isComplete
+                return topHit != nil && (!showsTooltip || tooltipHit != nil) && found.isComplete
             }
         }
-        let p = showBar(barHits) ? nil : point
+        let p = showBar(point.flatMap { barHits(at: $0) }) ? nil : point
         if p == nil { (tooltipHit, topHit, found) = (nil, nil, LoomHoverTargets()) }
         found.drop(where: isBusy)
         tooltips.aim(at: tooltipHit.flatMap { !isBusy($0.element) ? $0.element : nil } ?? (showsTooltip ? p.flatMap(hostTooltip) : nil), p)
@@ -1491,7 +1490,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func child(_ p: CGPoint, stoppingAt blocks: (Element) -> Bool = { Screen.interactive($0) || Screen.draggable($0) }, under passed: [Screen] = []) -> Screen? {
-        guard !nested.isEmpty, painter.bar.target(at: p, in: self) == nil else { return nil }
+        guard !nested.isEmpty, barHits(at: p) == nil else { return nil }
         return hit(p) { blocks($0) || self.screen(in: $0, takes: p, under: passed) }.flatMap { screen(of: $0.element) }
     }
 
@@ -1499,7 +1498,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func isBackground(at p: CGPoint) -> Bool {
         if let child = child(p) { return child.isBackground(at: child.local(p)) }
-        return top.painter.menu == nil && painter.bar.target(at: p, in: self) == nil
+        return top.painter.menu == nil && barHits(at: p) == nil
             && hit(p) { Self.interactive($0) || Self.draggable($0) || $0.scrollsContent || Field.takes($0) } == nil
     }
 
@@ -1536,7 +1535,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func preparePress(at p: CGPoint, button: UInt32) -> Bool {
         let target = child(p)
         if button == 0 { pressedChild = target } else { secondaryChild = target }
-        if button == 0, painter.bar.target(at: p, in: self) != nil || hostKeepsFocus(at: p) { return true }
+        if button == 0, barHits(at: p) != nil || hostKeepsFocus(at: p) { return true }
         let childKeepsFocus = target.map { $0.preparePress(at: $0.local(p), button: button) } ?? false
         if target == nil, !hostTakesFocus, (hit(p) { Field.takes($0) }?.element ?? inputNear(p)) == nil { return true }
         guard button == 0, runtime.declinesFocus, let (e, _) = hit(p, { e in
@@ -1982,7 +1981,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if e.kind == .scroll { scrollActions.cancel(e, keyedOnly: true) }
             return false
         }
-        if swiped, painter.bar.target(at: p, in: self) != nil { pressHostedPage() }
+        if swiped, barHits(at: p) != nil { pressHostedPage() }
         if button == 0, pressBar(at: p) { return }
         swipePress = button == 0 && pressSwipe(p)
         if swiped { dropRustSwipe() }
@@ -2738,9 +2737,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     var bar: ScrollBar { painter.bar }
 
-    private func showBar(_ hits: ScrollBar.Hits) -> Bool {
+    private func showBar(_ found: Element?) -> Bool {
         if painter.bar.isPressed { return true }
-        let found = painter.bar.target(hits, in: self)?.element
         if let old = painter.bar.show(found) { painter.scrolled = (old, clock.now) }
         return found != nil
     }

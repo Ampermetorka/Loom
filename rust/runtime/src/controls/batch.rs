@@ -2316,11 +2316,15 @@ impl Controls {
         }
     }
 
+    pub(crate) fn bar_at(&mut self, scene: &Scene<'_>, point: Point) -> Option<InstanceId> {
+        scene.bar_at(&mut self.walk, point).map(|bar| scene.targets[bar.0 as usize].identity)
+    }
+
     fn show_bar(&mut self, scene: &Scene<'_>, point: Option<Point>) {
         if !self.holds_bar() {
             let point = point.filter(|_| !self.bars_are_frozen);
-            let found = point.and_then(|point| scene.bar_at(&mut self.walk, point));
-            self.bars.show(found.map(|bar| scene.targets[bar.0 as usize].identity), self.bar_time);
+            let found = point.and_then(|point| self.bar_at(scene, point));
+            self.bars.show(found, self.bar_time);
         }
     }
 

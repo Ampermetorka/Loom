@@ -2848,6 +2848,10 @@ impl<'doc> Page<'doc> {
 
     /// True when a swipe or wheel that starts at `point` must not page a `Pager`:
     /// the topmost drawn view there is flagged `blocksPaging`, or is inside one.
+    pub fn bar_at(&mut self, point: Point) -> Result<Option<crate::identity::InstanceId>> {
+        self.after_slide(None, |controls, scene, _| controls.bar_at(scene, point))
+    }
+
     pub fn paging_blocked(&mut self, point: Point, slide: Option<Scroll>) -> Result<bool> {
         if !self.session.document().facts().has_blocks_paging {
             return Ok(false);
