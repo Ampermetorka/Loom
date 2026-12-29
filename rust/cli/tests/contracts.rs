@@ -2,7 +2,7 @@
 
 mod program;
 
-use loom_tools::{Value, json, protocol::Fields};
+use loom_tools::{Value, json, profile::Profile, protocol::Fields};
 use program::{Folder, loomc, write};
 
 const BUTTON: &str = r#"component Action(h = 32) { Text("Open").frame(height: h).id("press").accessibility(role: "button").onTap { emit("open") } }"#;
@@ -55,6 +55,7 @@ fn a_catalog_is_checked_whole_or_by_one_component() {
         failures.iter().map(|(name, _)| &**name).collect::<Vec<_>>(),
         ["Missing"]
     );
+    assert!(!texts(both.field("failures").field("Missing")).is_empty());
     write(&folder, "skin.loom", BROKEN);
     let broken = contracts(&folder, &action, 1);
     let failures = texts(broken.field("failures").field("Action"));
@@ -141,6 +142,13 @@ fn an_exported_profile_keeps_its_contract_and_reference_under_another_prelude() 
     ];
     let exported = loomc(&folder, &export);
     assert_eq!(exported.code, Some(0), "{}", exported.stderr);
+    let host = Profile::load(&folder.join("host")).unwrap();
+    let mut contract = json::parse(ACTION).unwrap().as_record().unwrap().clone();
+    contract.set("name", Value::string("Action"));
+    contract.set("protected", Value::Bool(false));
+    let contract = ("Action".to_owned(), Value::Record(contract));
+    assert_eq!(host.contracts, [contract].into());
+    assert_eq!(host.reference_prelude.as_deref(), Some(SILENT));
     let active = contracts(&folder, &["--profile", "host"], 0);
     assert_eq!(active.integer("events"), Some(1));
     let silent = ["--profile", "host", "--prelude", "silent.loom"];

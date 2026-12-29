@@ -174,8 +174,9 @@ fn a_folder_that_is_a_link_is_read() {
             checked.stdout
         );
     }
-    write(&folder, "screens/card.test.loom", "");
-    let linked = folder.join("linked");
+    write(&folder, "tests/card.test.loom", "");
+    let linked = folder.join("linked-tests");
+    std::os::unix::fs::symlink(folder.join("tests"), &linked).unwrap();
     let tests = loom_tools::check::discovery::test_files(&linked, &linked).unwrap();
     let names: Vec<_> = tests.iter().map(|file| file.file_name().unwrap()).collect();
     assert_eq!(names, ["card.test.loom"]);
@@ -220,15 +221,20 @@ fn mocks_of_broken_screens_are_skipped_on_any_path_to_the_folder() {
     let base = folder.to_str().unwrap();
     let paths = ["", "/", "/sub/..", "/./sub/../"].map(|end| format!("{base}{end}"));
     #[cfg(unix)]
+    let other = Folder::new();
+    #[cfg(unix)]
     let paths = {
-        std::os::unix::fs::symlink(&*root, root.join("link")).unwrap();
-        let link = root.join("link");
+        let link = other.join("link");
+        std::os::unix::fs::symlink(&*root, &link).unwrap();
         let mut paths = paths.to_vec();
         paths
             .extend(["/screens", "/screens/sub/../"].map(|end| format!("{}{end}", link.display())));
         paths
     };
     for path in &paths {
+        let text = loomc(&folder, &["check", path]).stdout;
+        let totals = "Checked 2/8 files (4 screens, 4 sidecars), 3 errors, 0 warnings, 3 skipped\n";
+        assert!(text.starts_with(totals), "{path}: {text}");
         let report = json::parse(&loomc(&folder, &["check", path, "--json"]).stdout).unwrap();
         assert_eq!(counts(&report), [8, 2, 3, 3], "{path}");
         let skipped = issues(&report)
@@ -242,6 +248,9 @@ fn mocks_of_broken_screens_are_skipped_on_any_path_to_the_folder() {
         );
     }
     let screen = format!("{base}/sub/../first.loom");
+    let text = loomc(&folder, &["check", &screen]).stdout;
+    let totals = "Checked 0/2 files (1 screens, 1 sidecars), 1 errors, 0 warnings, 1 skipped\n";
+    assert!(text.starts_with(totals), "{text}");
     let report = json::parse(&loomc(&folder, &["check", &screen, "--json"]).stdout).unwrap();
     assert_eq!(counts(&report), [2, 0, 1, 1]);
 }
@@ -271,9 +280,11 @@ fn a_mock_checked_alone_reports_its_screen() {
     assert!(issues(&report)[0].2.is_some());
     let missing = check("missing.mock.json");
     assert_eq!(counts(&missing), [1, 0, 1, 0]);
+    let found = missing.field("issues").as_list().unwrap();
+    assert_eq!(found.len(), 1);
     assert_eq!(
-        file(&missing),
-        folder.join("missing.mock.json").canonicalize().unwrap()
+        found[0].string("file"),
+        folder.join("missing.mock.json").to_str()
     );
 }
 
@@ -639,24 +650,27 @@ fn a_folder_reports_what_every_screen_reports_alone() {
             "{key}"
         );
     }
-    let severity = |kind: &str| {
-        let found = issues(together.field("report"));
-        found.iter().filter(|issue| issue.0 == kind).count()
-    };
-    assert_eq!(severity("skipped"), 12);
-    assert!(severity("warning") > 0);
+    for key in ["errors", "warnings", "skipped"] {
+        let count = |report: &Value| report.integer(key).unwrap();
+        assert_eq!(
+            count(&together),
+            alone.iter().map(count).sum::<i64>(),
+            "{key}"
+        );
+    }
+    assert_eq!(together.integer("skipped"), Some(12));
+    assert!(together.integer("warnings") > Some(0));
     for key in ["cost", "costLimit", "costLimitSource", "costRegressions"] {
         let joined: BTreeMap<_, _> = alone
             .iter()
             .flat_map(|report| details(report, key))
             .collect();
+        assert!(!joined.is_empty(), "{key}");
         assert_eq!(details(&together, key), joined, "{key}");
     }
     assert_eq!(details(&together, "costRegressions").len(), 6);
-    assert_eq!(
-        report(&folder).string("message"),
-        together.string("message")
-    );
+    let message = together.string("message").unwrap();
+    assert_eq!(report(&folder).string("message"), Some(message));
 }
 
 #[test]

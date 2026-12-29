@@ -28,8 +28,9 @@ fn json(folder: &Folder, args: &[&str], code: i32, keys: &[&str]) -> Value {
 }
 
 fn has_topic(list: &Value, topic: &str) -> bool {
-    let topics = list.field("topics").as_list().unwrap();
-    topics.iter().any(|name| name.as_str() == Some(topic))
+    let topics = list.field("topics").as_list().unwrap().iter();
+    let topics: Vec<_> = topics.map(|name| name.as_str().unwrap()).collect();
+    topics.contains(&topic)
 }
 
 #[test]
@@ -124,7 +125,8 @@ fn the_guide_of_a_repository_and_a_library_file_are_read() {
             .map(String::as_str)
             .filter(|&word| word != "1")
             .collect();
-        loomc(&repo, &page).stdout.contains("cart.checkout")
+        let page = loomc(&repo, &page);
+        page.code == Some(0) && page.stdout.contains("cart.checkout")
     });
     assert!(found);
 }

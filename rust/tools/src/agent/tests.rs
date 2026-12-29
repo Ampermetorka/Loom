@@ -85,6 +85,10 @@ fn portable_tools_publish_requirements() {
         read.field("properties").field("id").string("type"),
         Some("string")
     );
+    for property in read.field("properties").as_record().unwrap().values() {
+        let details = property.as_record().unwrap().values();
+        assert!(details.iter().all(|text| text.as_str().is_some()));
+    }
     assert_eq!(
         get("loom_write_screen")
             .field("input_schema")
@@ -236,6 +240,45 @@ fn docs_know_the_functions_and_the_pages_of_the_host() {
 }
 
 #[test]
+fn docs_list_the_topics_and_show_the_page_of_the_prelude() {
+    let repo = Repo::new("docs-topics");
+    fs::write(
+        repo.0.join("profile.json"),
+        r#"{"name":"Shop","docs":{"checkout":"checkout.md"},"prelude":"prelude.loom","preludeDocs":"prelude.md","libraries":["shop.json"]}"#,
+    )
+    .unwrap();
+    fs::write(repo.0.join("prelude.md"), "# Shop prelude\n").unwrap();
+    let folder = repo.0.display().to_string();
+    let args = ["loom_docs", "--profile", &folder];
+    let (text, ok) = command("tool", &args.map(String::from)).unwrap();
+    assert!(ok, "{text}");
+    let answer = json::parse(&text).unwrap();
+    let topics = answer.field("topics").as_list().unwrap().iter();
+    let topics: Vec<_> = topics.map(|topic| topic.as_str().unwrap()).collect();
+    for topic in ["start", "reference", "checkout"] {
+        assert!(topics.contains(&topic), "{topic}");
+    }
+    let prelude = repo.tool("docs", r#"{"topic":"prelude"}"#);
+    assert_eq!(prelude.string("text"), Some("# Shop prelude\n"));
+    let missing = failure(&repo, "docs", r#"{"topic":"no_such_topic_xyz"}"#);
+    assert!(
+        missing.starts_with("nothing named no_such_topic_xyz in the docs"),
+        "{missing}"
+    );
+    let libraries = r#"{"topic":"libraries 1"}"#;
+    let args = [
+        "loom_docs",
+        libraries,
+        "--overrides",
+        "none",
+        "--profile",
+        &folder,
+    ];
+    let (text, ok) = command("tool", &args.map(String::from)).unwrap();
+    assert!(ok, "{text}");
+}
+
+#[test]
 fn reads_overrides_but_preserves_bundled_state_contracts() {
     let repo = Repo::new("read");
     let found = repo.tool("list_screens", "{}");
@@ -276,6 +319,86 @@ fn reads_overrides_but_preserves_bundled_state_contracts() {
             .unwrap()
             .starts_with("unknown tool loom_unknown; tools: loom_docs")
     );
+}
+
+#[test]
+fn an_unknown_tool_is_told_every_name_and_arguments_are_an_object() {
+    let repo = Repo::new("wrong-calls");
+    let all = schemas("");
+    let names: Vec<_> = all
+        .as_list()
+        .unwrap()
+        .iter()
+        .map(|tool| tool.string("name").unwrap())
+        .collect();
+    assert_eq!(
+        failure(&repo, "unknown", "{}"),
+        format!("unknown tool loom_unknown; tools: {}", names.join(", "))
+    );
+    for args in ["{", "[]", "\"id\"", "{\"id\": }", ""] {
+        assert_eq!(
+            failure(&repo, "read_screen", args),
+            "arguments must be a JSON object",
+            "{args}"
+        );
+    }
+}
+
+#[test]
+fn a_missing_repository_has_an_empty_list_of_screens() {
+    let repo = Repo::new("no-screens");
+    let missing = repo.0.join("missing").display().to_string();
+    let args = [
+        "loom_list_screens",
+        "--repo",
+        &missing,
+        "--overrides",
+        &missing,
+    ];
+    let (text, ok) = command("tool", &args.map(String::from)).unwrap();
+    assert!(ok, "{text}");
+    let answer = json::parse(&text).unwrap();
+    assert_eq!(answer.field("screens"), &Value::list(vec![]));
+}
+
+#[test]
+fn strings_are_ranked_and_limited() {
+    let repo = Repo::new("strings");
+    let folder = repo.0.join("Telegram-Mac/en.lproj");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("Localizable.strings"),
+        "\"Cart.Title\" = \"Your cart\";\n\"Cart.Empty\" = \"Nothing here\";\n\"Cart.Total\" = \"Total\";\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.0.join("profile.json"),
+        r#"{"name":"Telegram","libraries":[]}"#,
+    )
+    .unwrap();
+    let found = |args: &str| {
+        let answer = repo.tool("strings", args);
+        answer.field("strings").as_list().unwrap().to_vec()
+    };
+    let all = [
+        r#"{"key":"Cart.Empty","text":"Nothing here"}"#,
+        r#"{"key":"Cart.Title","text":"Your cart"}"#,
+        r#"{"key":"Cart.Total","text":"Total"}"#,
+    ]
+    .map(|row| json::parse(row).unwrap());
+    assert_eq!(found(r#"{"query":"cart"}"#), all);
+    assert_eq!(found(r#"{"query":"cart","limit":1}"#), all[..1]);
+    assert_eq!(found(r#"{"query":"cart","limit":true}"#), all);
+    assert_eq!(found(r#"{"query":"your cart"}"#), all[1..2]);
+    assert!(found(r#"{"query":"absent"}"#).is_empty());
+    for args in [
+        "{}",
+        r#"{"query":7}"#,
+        r#"{"query":""}"#,
+        r#"{"query":null}"#,
+    ] {
+        assert_eq!(failure(&repo, "strings", args), "missing query", "{args}");
+    }
 }
 
 #[test]
@@ -583,6 +706,26 @@ fn check_fix_returns_the_repaired_override_without_installing_it() {
 }
 
 #[test]
+fn a_checked_and_a_written_screen_tell_the_same_findings() {
+    let repo = Repo::new("write-findings");
+    let fades = HOME.replace(".padding(8)", ".keyframes(opacity: [1, 0], duration: 0.2)");
+    let args = crate::protocol::encode(&object([
+        ("id", Value::string("shop.home")),
+        ("source", Value::string(&fades)),
+    ]));
+    for tool in ["check", "write_screen"] {
+        let report = repo.tool(tool, &args);
+        let findings = report.field("findings").as_list().unwrap();
+        assert_eq!(findings.len(), 1, "{tool}");
+        assert_eq!(findings[0].string("file"), Some("shop.home.loom"));
+        assert_eq!(findings[0].string("severity"), Some("warning"));
+        assert_eq!(findings[0].integer("line"), Some(5));
+        assert_eq!(findings[0].field("repairable"), &Value::Bool(true));
+    }
+    assert_eq!(written(&repo, "shop.home").as_deref(), Some(&*fades));
+}
+
+#[test]
 fn check_fix_reports_only_repairs_to_the_proposal_even_on_errors() {
     let repo = Repo::new("check-fix-unchanged");
     for source in ["Text(\"New\")", "MissingView()"] {
@@ -774,6 +917,27 @@ fn screen_ids_and_modules_cannot_leave_source_folders() {
         .unwrap();
         assert!(check("Secret", "./escape.loom").contains("errors"));
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn screens_import_modules_from_a_linked_overrides_folder() {
+    let repo = Repo::new("linked-overrides");
+    let overrides = repo.0.join("overrides");
+    let folder = repo.0.join("elsewhere");
+    fs::rename(&overrides, &folder).unwrap();
+    fs::write(
+        folder.join("shop.parts.loom"),
+        "component Part() { Text(\"part\") }\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(folder, overrides).unwrap();
+    let checked = repo.tool(
+        "check",
+        r#"{"id":"shop.home","source":"import \"./shop.parts.loom\"\nstate count = 1\nPart()\n"}"#,
+    );
+    assert!(!checked.contains("errors"), "{checked:?}");
+    assert!(checked.contains("nodes"));
 }
 
 fn failure(repo: &Repo, name: &str, args: &str) -> String {
@@ -1061,6 +1225,13 @@ fn revert_components_without_an_override_stays_at_version_zero() {
 fn write_components_dry_run_and_history_round_trip() {
     let repo = Repo::new("write-components");
     let path = repo.0.join("overrides/components.loom");
+    let constants = |report: &Value, expected: &str| {
+        assert_eq!(report.field("constants"), &json::parse(expected).unwrap())
+    };
+    let initial = repo.tool("read_components", "{}");
+    assert_eq!(initial.string("source"), Some(""));
+    constants(&initial, r#"[{"name":"pageInset","value":"16"}]"#);
+
     let source = "let pageInset = 24\ncomponent Badge(label) { Text(label) }\ncomponent Pill() { Text(\"New\") }\n";
     let dry_args = crate::protocol::encode(&object([
         ("source", Value::string(source)),
@@ -1092,8 +1263,7 @@ fn write_components_dry_run_and_history_round_trip() {
 
     let read = repo.tool("read_components", "{}");
     assert_eq!(read.string("source"), Some(source));
-    let constants = read.field("constants").as_list().unwrap();
-    assert_eq!(constants[0].string("user"), Some("24"));
+    constants(&read, r#"[{"name":"pageInset","value":"16","user":"24"}]"#);
 
     let next = "let pageInset = 32\ncomponent Badge(label) { PriceTag(label: label) }\n";
     let next_args = crate::protocol::encode(&object([
@@ -1128,6 +1298,10 @@ fn write_components_dry_run_and_history_round_trip() {
     assert_eq!(reverted.field("canRedo"), &Value::Bool(true));
     assert!(!path.exists());
     assert_eq!(repo.tool("read_components", "{}").string("source"), Some(""));
+
+    let restored = repo.tool("redo", r#"{"id":"components","steps":2}"#);
+    assert_eq!(restored.integer("version"), Some(2));
+    assert_eq!(fs::read_to_string(&path).unwrap(), next);
 }
 
 #[test]

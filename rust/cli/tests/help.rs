@@ -49,6 +49,8 @@ fn help_matches_the_swift_command_line() {
                 "find",
                 "ast",
                 "export-profile",
+                "tools",
+                "tool <name>",
             ] {
                 assert!(expected.contains(&format!("loomc {command} ")), "{command}");
             }

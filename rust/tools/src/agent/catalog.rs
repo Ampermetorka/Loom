@@ -216,6 +216,34 @@ mod tests {
     }
 
     #[test]
+    fn the_portable_tools_keep_their_names_and_order() {
+        let entries = json::parse(&host("editing").unwrap()).unwrap();
+        let rows = entries.as_list().unwrap().iter();
+        let names: Vec<_> = rows.map(|row| row.string("name").unwrap()).collect();
+        assert_eq!(
+            names,
+            [
+                "loom_docs",
+                "loom_strings",
+                "loom_list_screens",
+                "loom_read_screen",
+                "loom_check",
+                "loom_graph",
+                "loom_write_screen",
+                "loom_edit_screen",
+                "loom_revert_screen",
+                "loom_history",
+                "loom_undo",
+                "loom_redo",
+                "loom_goto",
+                "loom_read_components",
+                "loom_write_components",
+                "loom_revert_components",
+            ]
+        );
+    }
+
+    #[test]
     fn host_catalogs_keep_tool_and_parameter_order() {
         for (scope, count) in [("reading", 6), ("editing", 16), ("agent", 33)] {
             let data = host(scope).unwrap();

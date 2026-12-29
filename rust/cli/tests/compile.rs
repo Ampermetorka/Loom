@@ -19,7 +19,7 @@ fn a_linked_source_is_not_replaced() {
     for link in ["soft.loomb", "hard.loomb"] {
         let output = folder.join(link);
         let refused = loomc(&folder, &["screen.loom", "-o", output.to_str().unwrap()]);
-        assert_ne!(refused.code, Some(0), "{link}");
+        assert_eq!(refused.code, Some(2), "{link}");
         assert_eq!(
             fs::read_to_string(folder.join("screen.loom")).unwrap(),
             PAGE,
@@ -140,7 +140,7 @@ fn commands_read_and_write_on_a_share() {
     let folder = Folder::new();
     let place = folder.to_str().unwrap();
     let share = format!(r"\\localhost\{}${}", &place[..1], &place[2..]);
-    if !Path::new(&share).exists() {
+    if !Path::new(r"\\localhost\C$").exists() {
         eprintln!("the drives of this computer are not shared");
         return;
     }
