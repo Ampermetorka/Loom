@@ -1983,9 +1983,10 @@ impl Drop for Capturing {
     }
 }
 
-#[cfg(all(feature = "capture", feature = "desktop"))]
+#[cfg(feature = "desktop")]
 #[ffi_export]
 pub fn loom_host_stage_frame(width: f32, height: f32, scale: f32, time: f64, frame: extern "C" fn(f32, f32, f32, f64)) {
+    #[cfg(feature = "capture")]
     if CAPTURING.get() {
         return frame(width, height, scale, time);
     }
