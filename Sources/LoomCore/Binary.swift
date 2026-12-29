@@ -649,15 +649,17 @@ extension Document {
     public static func summary(of data: Data, limits: DecodeLimits = DecodeLimits()) throws -> Summary {
         var r = try prepareBinaryPrefix(data, limits: limits).reader
         r.internsShapes = false
+        let (title, state, functions) = try readHeader(&r)
+        return Summary(title: title, state: state.map(\.name), functions: functions)
+    }
+
+    private static func readHeader(_ r: inout Reader) throws -> (String, [StateSlot], [String]) {
         if r.version >= 6 { try r.shapeTable() }
         let title = try r.string()
         let stateCount = try r.uint(max: 4096)
-        var state: [String] = []
+        var state: [StateSlot] = []
         state.reserveCapacity(min(stateCount, r.bytes.count - r.pos))
-        for _ in 0..<stateCount {
-            state.append(try r.string())
-            _ = try r.value()
-        }
+        for _ in 0..<stateCount { state.append(StateSlot(name: try r.string(), initial: try r.value())) }
         var functions: [String] = []
         if r.version >= 2 {
             let functionCount = try r.uint(max: 1024)
@@ -668,7 +670,7 @@ extension Document {
                 functions.append(name)
             }
         }
-        return Summary(title: title, state: state, functions: functions)
+        return (title, state, functions)
     }
 
     public static func prepareBinaryPrefix(_ data: Data, limits: DecodeLimits = DecodeLimits()) throws -> BinaryPrefix {
@@ -697,36 +699,20 @@ extension Document {
         var r = binaryPrefix.reader
         let version = r.version
         let limits = r.limits
-        if version >= 6 { try r.shapeTable() }
-        let title = try r.string()
-        let stateCount = try r.uint(max: 4096)
-        var state: [StateSlot] = []
-        state.reserveCapacity(min(stateCount, r.bytes.count - r.pos))
-        for _ in 0..<stateCount { state.append(StateSlot(name: try r.string(), initial: try r.value())) }
-        var functions: [String] = []
-        if version >= 2 {
-            let functionCount = try r.uint(max: 1024)
-            functions.reserveCapacity(min(functionCount, r.bytes.count - r.pos))
-            for _ in 0..<functionCount {
-                let name = try r.string()
-                guard Self.validName(name, limit: 128, dot: true) else { throw r.fail("bad function name") }
-                functions.append(name)
-            }
-        }
-
+        let (title, state, functions) = try Self.readHeader(&r)
+        let stateCount = state.count
         let exprCount = try r.uint(max: limits.maxExprs)
         var exprs: [Expr] = []
         exprs.reserveCapacity(min(exprCount, r.bytes.count - r.pos))
-        var facts = Expr.Facts()
         for _ in 0..<exprCount {
             let n = try r.uint(max: 4096)
             try r.chargeInstructions(n)
             var code: [Instr] = []
             code.reserveCapacity(min(n, r.bytes.count - r.pos))
             var invalidJump = false
-            for pc in 0..<n { code.append(try Self.decodeInstr(&r, &facts, at: pc, of: n, &invalidJump, stateCount: stateCount, functionCount: functions.count, exprCount: exprCount)) }
+            for pc in 0..<n { code.append(try Self.decodeInstr(&r, at: pc, of: n, &invalidJump, stateCount: stateCount, functionCount: functions.count, exprCount: exprCount)) }
             guard !invalidJump else { throw r.fail("bad jump target") }
-            exprs.append(Expr.make(code, &facts))
+            exprs.append(Expr(unlinked: code))
         }
 
         let actionCount = try r.uint(max: limits.maxExprs)
@@ -852,7 +838,7 @@ extension Document {
         guard nodeCount > 0 else { throw r.fail("no nodes") }
         guard r.pos == r.bytes.count else { throw r.fail("trailing bytes") }
         try Self.validateTree(nodes, root: root, maxDepth: limits.maxDepth)
-        Expr.link(&exprs, facts)
+        Expr.link(&exprs, execution: false)
         self.init(title: title, state: state, linked: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors)
     }
 
@@ -886,23 +872,13 @@ extension Document {
         }
     }
 
-    static func decodeInstr(_ r: inout Reader, _ facts: inout Expr.Facts, at pc: Int, of count: Int, _ invalidJump: inout Bool, stateCount: Int, functionCount: Int, exprCount: Int) throws -> Instr {
+    static func decodeInstr(_ r: inout Reader, at pc: Int, of count: Int, _ invalidJump: inout Bool, stateCount: Int, functionCount: Int, exprCount: Int) throws -> Instr {
         let tag = try r.u8()
-        if tag != 3 { facts.finishSlot() }
         switch tag {
         case 0: return .push(try r.value())
-        case 1:
-            let slot = try r.index32(below: stateCount)
-            facts.add(slot: slot)
-            return .slot(slot)
-        case 2:
-            let local = Int32(try r.uint(max: 255))
-            facts.add(local: local)
-            return .local(local)
-        case 3:
-            let name = try r.string()
-            facts.add(field: name)
-            return .field(name)
+        case 1: return .slot(try r.index32(below: stateCount))
+        case 2: return .local(Int32(try r.uint(max: 255)))
+        case 3: return .field(try r.string())
         case 4:
             return .index
         case 5:
@@ -931,12 +907,10 @@ extension Document {
             let f = try r.index32(below: exprCount)
             let argc = try r.u8()
             guard argc <= 64 else { throw r.fail("too many arguments") }
-            facts.add(apply: f)
             return .apply(f, argc)
         case 15:
             guard let op = EachOp(rawValue: try r.u8()), r.version >= 7 || op != .groupBy else { throw r.fail("bad each op") }
             let f = try r.index32(below: exprCount), base = try r.u8()
-            facts.add(each: f, base)
             return .each(op, f, base)
         case 16 where r.version >= 8:
             let n = try r.u8()

@@ -349,6 +349,7 @@ crate::border! {
     answer loom_shader_diagnostic = crate::shader::metal_diagnostic;
     answer loom_page_compile_plan = crate::page::compile_plan;
     answer loom_color_transform = crate::page::color::transform;
+    answer loom_expression_reads = crate::page::dependencies::inspect;
     answer loom_document_lists = crate::page::document::lists;
     answer loom_document_function_uses = crate::page::document::function_uses;
     answer loom_expression_prepare = crate::page::expression::prepare;
