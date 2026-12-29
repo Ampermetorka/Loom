@@ -1,4 +1,4 @@
-use loom_compiler::{Lexer, Token, TokenKind};
+use loom_compiler::{Lexer, Token, TokenKind, features};
 use loom_strings::canonical;
 use std::{
     collections::{HashMap, HashSet},
@@ -57,6 +57,7 @@ pub struct Declaration {
     pub extent: Range<usize>,
     pub depth: usize,
     scope: Range<usize>,
+    is_closure: bool,
 }
 pub struct Import {
     pub path: String,
@@ -67,6 +68,7 @@ pub struct Reference {
     pub name: String,
     pub range: Range<usize>,
     pub owner: Option<String>,
+    next: Option<&'static str>,
 }
 #[derive(Default)]
 pub struct Names {
@@ -121,9 +123,11 @@ struct Scan {
     partners: Vec<Option<usize>>,
     depth: Vec<usize>,
     ends: Vec<usize>,
-    next_block: Vec<Option<usize>>,
     blocks: Vec<(usize, usize)>,
     declared: HashSet<usize>,
+    grammar: HashSet<usize>,
+    components: HashSet<String>,
+    libraries: HashSet<String>,
     fields: Vec<Range<usize>>,
     names: Names,
 }
@@ -144,9 +148,11 @@ impl Scan {
             partners: vec![None; n],
             depth: vec![0; n],
             ends: vec![n - 1; n],
-            next_block: vec![None; n],
             blocks: vec![],
             declared: HashSet::new(),
+            grammar: HashSet::new(),
+            components: HashSet::new(),
+            libraries: HashSet::new(),
             fields: vec![],
             names: Names::default(),
         }
@@ -173,11 +179,26 @@ impl Scan {
         let mut stack = Vec::new();
         for i in 0..self.pieces.len() {
             let sym = self.symbol(i);
-            if matches!(sym, Some(")" | "]" | "}"))
-                && let Some(j) = stack.pop()
+            let opener = match sym {
+                Some(")") => Some("("),
+                Some("]") => Some("["),
+                Some("}") => Some("{"),
+                _ => None,
+            };
+            // A bracket left open ends with the one around it. Only `}` ends a block.
+            while opener.is_some()
+                && let Some(&j) = stack.last()
             {
-                self.partners[j] = Some(i);
-                self.partners[i] = Some(j);
+                let is_opener = self.symbol(j) == opener;
+                if !is_opener && self.symbol(j) == Some("{") {
+                    break;
+                }
+                stack.pop();
+                if is_opener {
+                    self.partners[j] = Some(i);
+                    self.partners[i] = Some(j);
+                    break;
+                }
             }
             self.depth[i] = stack.len();
             if matches!(sym, Some("(" | "[" | "{")) {
@@ -186,20 +207,12 @@ impl Scan {
         }
         let last = self.pieces.len() - 1;
         let mut stops = vec![last];
-        let mut blocks = vec![None];
         for i in (0..=last).rev() {
             let d = self.depth[i];
             stops.resize(d + 1, (i + 1).min(last));
-            blocks.resize(d + 1, None);
             self.ends[i] = stops[d];
-            self.next_block[i] = if self.symbol(i) == Some("{") {
-                Some(i)
-            } else {
-                blocks[d]
-            };
             let newline =
                 i > 0 && self.pieces[i].line > self.pieces[i - 1].line && self.word(i).is_some();
-            blocks[d] = if newline { None } else { self.next_block[i] };
             if matches!(self.symbol(i), Some("," | ";"))
                 || newline && matches!(self.symbol(i.wrapping_sub(1)), None | Some(")" | "]" | "}"))
             {
@@ -240,6 +253,7 @@ impl Scan {
                 0..self.pieces.last().unwrap().range.end + 1
             }
         });
+        let is_closure = matches!(kind, Kind::Local | Kind::Parameter) && self.is_closure(i);
         self.names.declarations.push(Declaration {
             name,
             kind,
@@ -247,7 +261,98 @@ impl Scan {
             extent,
             depth,
             scope,
+            is_closure,
         });
+    }
+    /// `x => …`, `(x, i) => …` or a parameter with the type `fn`: only these names are called.
+    fn is_closure(&self, i: usize) -> bool {
+        match self.symbol(i + 1) {
+            Some(":") => self.word(i + 2) == Some("fn"),
+            Some("=") => {
+                let last = match self.symbol(i + 2) {
+                    Some("(") => self.close(i + 2),
+                    _ => i + 2,
+                };
+                self.symbol(last + 1) == Some("=>")
+            }
+            _ => false,
+        }
+    }
+    /// The token after the expression at `first`: a block, or the first word behind an operand.
+    fn after(&self, first: usize, limit: usize) -> usize {
+        (first..limit)
+            .find(|&i| {
+                let is_behind = i > first
+                    && matches!(self.symbol(i - 1), None | Some(")" | "]" | "}"))
+                    && !self.is_awaited(i);
+                self.depth[i] == self.depth[first]
+                    && match self.symbol(i) {
+                        Some("{") => is_behind || self.symbol(i + 1) != Some("..."),
+                        Some("(") => is_behind && !self.goes_on(i),
+                        None | Some("!") => is_behind,
+                        _ => false,
+                    }
+            })
+            .unwrap_or(limit)
+    }
+    /// The arguments of a call, or a further value inside the same string.
+    fn goes_on(&self, open: usize) -> bool {
+        let (last, open) = (&self.pieces[open - 1], &self.pieces[open]);
+        if open.range.is_empty() {
+            matches!(last.kind, TokenKind::Symbol(")")) && open.range.start < last.range.end
+        } else {
+            matches!(last.kind, TokenKind::Ident(_))
+        }
+    }
+    /// The call in `await f()` and in `await(timeout: 2) f()`.
+    fn is_awaited(&self, i: usize) -> bool {
+        self.word(self.partners[i - 1].unwrap_or(i).wrapping_sub(1)) == Some("await")
+    }
+    /// Where a loop's item ends: at its block or at `.rowHeight(…)`, the one modifier that reads it.
+    fn loop_end(&self, close: usize) -> usize {
+        let mut last = close;
+        let mut at = close + 1;
+        while self.symbol(at) == Some(".")
+            && let Some(name) = self.word(at + 1)
+        {
+            at += 2;
+            for open in ["(", "{"] {
+                if self.symbol(at) == Some(open) {
+                    at = self.close(at) + 1
+                }
+            }
+            if name == "rowHeight" {
+                last = at - 1
+            }
+        }
+        last
+    }
+    /// A slot names parameters only directly inside a component call. Elsewhere it passes values.
+    fn fills_slot(&self) -> bool {
+        let head = self.blocks.last().and_then(|&(open, _)| {
+            let head = open.checked_sub(1)?;
+            match self.symbol(head) {
+                Some(")") => self.partners[head]?.checked_sub(1),
+                _ => Some(head),
+            }
+        });
+        head.is_some_and(|i| {
+            self.word(i).is_some_and(|name| {
+                self.components.contains(name)
+                    || name.starts_with(char::is_uppercase)
+                        && features::find(features::Kind::View, name).is_none()
+            }) && !matches!(self.word(i.wrapping_sub(1)), Some("component" | "slot"))
+        })
+    }
+    fn calls_library(&self, i: usize, word: &str) -> bool {
+        if !self.libraries.contains(word) {
+            return false;
+        }
+        let mut last = i;
+        while self.symbol(last + 1) == Some(".") && self.word(last + 2).is_some() {
+            last += 2
+        }
+        last > i && self.symbol(last + 1) == Some("(")
     }
     fn row(&self, mut i: usize) -> Vec<usize> {
         let mut out = Vec::new();
@@ -280,6 +385,10 @@ impl Scan {
     }
     fn run(mut self) -> Names {
         self.pair();
+        self.components = (1..self.pieces.len())
+            .filter(|&i| self.word(i - 1) == Some("component"))
+            .filter_map(|i| self.word(i).map(str::to_owned))
+            .collect();
         for i in 0..self.pieces.len() {
             while self.blocks.last().is_some_and(|b| b.1 < i) {
                 self.blocks.pop();
@@ -305,7 +414,15 @@ impl Scan {
                 );
                 continue;
             }
-            if matches!(self.symbol(i.wrapping_sub(1)), Some("." | "?.")) {
+            // A word after an operator on its line is an operand, not a keyword.
+            if let Some(s) = self.symbol(i.wrapping_sub(1))
+                && !matches!(s, "{" | "}" | ")" | "]")
+                && (matches!(s, "." | "?.") || self.pieces[i - 1].line == self.pieces[i].line)
+            {
+                continue;
+            }
+            // So is the first word of a loop's list.
+            if self.word(i.wrapping_sub(1)) == Some("in") && self.grammar.contains(&(i - 1)) {
                 continue;
             }
             match self.word(i) {
@@ -318,8 +435,11 @@ impl Scan {
                     {
                         i + 3
                     } else {
+                        self.grammar.insert(i + 1);
+                        self.libraries.extend(self.word(i + 1).map(str::to_owned));
                         continue;
                     };
+                    self.grammar.extend(i..j);
                     self.names.imports.push(Import {
                         path: self.string(j).unwrap().into(),
                         alias: (j != i + 1).then(|| self.word(i + 1).unwrap().into()),
@@ -334,19 +454,43 @@ impl Scan {
                         )
                     }
                 }
-                Some("for") => {
+                Some("title") if self.depth[i] == 0 && self.string(i + 1).is_some() => {
+                    self.grammar.insert(i);
+                }
+                Some("meta" | "from") if self.depth[i] == 0 && self.word(i + 1).is_some() => {
+                    self.grammar.extend([i, i + 1]);
+                }
+                Some("for" | "ForEach") => {
                     let found = self.row(i + 1);
                     let at = found.last().unwrap_or(&i) + 1;
                     if self.word(at) == Some("in")
-                        && let Some(open) = self.next_block.get(at + 1).copied().flatten()
+                        && let [item, index @ ..] = found.as_slice()
                     {
-                        self.scoped(found, Kind::Local, i, self.close(open))
+                        self.grammar.extend([i, at]);
+                        // The names are bound after the list: in the key and in the block.
+                        let last = self.pieces.len() - 1;
+                        let start = self.after(at + 1, last);
+                        let mut open = start;
+                        if matches!(self.word(start), Some("key" | "id")) {
+                            open = self.after(start + 1, last)
+                        }
+                        if self.symbol(open) != Some("{") {
+                            continue;
+                        }
+                        self.grammar.insert(start);
+                        let close = self.close(open);
+                        self.scoped(vec![*item], Kind::Local, start, self.loop_end(close));
+                        self.scoped(index.to_vec(), Kind::Local, start, close)
                     }
                 }
                 Some("catch") if self.word(i + 1).is_some() && self.symbol(i + 2) == Some("{") => {
                     self.scoped(vec![i + 1], Kind::Local, i, self.close(i + 2))
                 }
-                Some("slot") if self.word(i + 1).is_some() && self.symbol(i + 2) == Some("(") => {
+                Some("slot") if self.word(i + 1).is_some() => {
+                    self.grammar.extend([i, i + 1]);
+                    if self.symbol(i + 2) != Some("(") || !self.fills_slot() {
+                        continue;
+                    }
                     let next = self.close(i + 2) + 1;
                     if self.symbol(next) == Some("{") {
                         self.scoped(self.arguments(i + 2), Kind::Parameter, i, self.close(next))
@@ -402,16 +546,30 @@ impl Scan {
                         }
                         _ => self.ends[i + 1].saturating_sub(1).max(i + 1),
                     };
+                    self.grammar.insert(i);
                     let start = self.pieces[i].range.start;
                     let nested =
                         self.depth[i] > 0 && !matches!(kind, Kind::Component | Kind::Function);
+                    // A local is bound after its value, a parameter after its default.
+                    let scope = nested.then(|| {
+                        let end = self.blocks.last().map_or(self.pieces.len() - 1, |b| b.1);
+                        let next = self.after(i + 3, last + 1);
+                        // Where an unfinished value ends is unknown.
+                        let is_unfinished = (i + 3..next).any(|j| {
+                            self.partners[j].is_none()
+                                && matches!(self.symbol(j), Some("(" | "[" | "{"))
+                        });
+                        self.scope(if is_unfinished { i } else { next }, end)
+                    });
                     self.declare(
                         i + 1,
                         if nested { Kind::Local } else { kind },
                         start..start.max(self.pieces[last].range.end),
-                        None,
+                        scope,
                     );
-                    self.scoped(parameters, Kind::Parameter, i, last);
+                    for i in parameters {
+                        self.scoped(vec![i], Kind::Parameter, self.ends[i], last)
+                    }
                 }
                 _ => {}
             }
@@ -426,12 +584,18 @@ impl Scan {
             let prev = self.symbol(i.wrapping_sub(1));
             let mut owner = None;
             if !self.declared.contains(&range.start) {
+                if self.grammar.contains(&i) || self.calls_library(i, word) {
+                    continue;
+                }
                 if self.fields.get(field).is_some_and(|r| r.contains(&i))
-                    && !matches!(prev, Some(":" | "["))
+                    && !matches!(prev, Some(":" | "[" | "(" | "."))
                 {
                     continue;
                 }
-                if self.symbol(i + 1) == Some(":") && matches!(prev, Some("(" | "," | "{")) {
+                if self.symbol(i + 1) == Some(":")
+                    && (matches!(prev, Some("(" | "," | "{"))
+                        || prev == Some("[") && !word.starts_with(char::is_uppercase))
+                {
                     continue;
                 }
                 if matches!(prev, Some("." | "?.")) {
@@ -450,6 +614,7 @@ impl Scan {
                 name: word.into(),
                 range,
                 owner,
+                next: self.symbol(i + 1),
             });
         }
         self.names.declarations.sort_by_key(|d| d.range.start);
@@ -484,6 +649,24 @@ impl Names {
         if r.owner.is_some() {
             return None;
         }
+        let is_call = r.next == Some("(");
+        let is_built_in = || features::find(features::Kind::Function, &r.name).is_some();
+        let fits = |d: &Declaration| match d.kind {
+            Kind::Handler => false,
+            Kind::Import => r.next == Some("."),
+            Kind::State | Kind::Constant => !is_call,
+            Kind::Parameter | Kind::Local => !is_call || d.is_closure || !is_built_in(),
+            _ => true,
+        };
+        let rank = |d: &Declaration| {
+            let is_function = matches!(d.kind, Kind::Function | Kind::Component);
+            let is_behind = if is_call {
+                !is_function && !d.is_closure
+            } else {
+                is_function
+            };
+            (is_behind, d.scope.len())
+        };
         let mut best: Option<&Declaration> = None;
         for d in self
             .indices
@@ -494,15 +677,15 @@ impl Names {
             if d.range == r.range {
                 return Some(d);
             }
-            if d.kind == Kind::Handler
+            if !fits(d)
                 || !d.scope.contains(&r.range.start)
                 || d.depth != 0 && d.range.start > r.range.start
             {
                 continue;
             }
             if best.is_none_or(|b| {
-                d.scope.len() < b.scope.len()
-                    || d.scope == b.scope && d.depth > 0 && d.range.start > b.range.start
+                rank(d) < rank(b)
+                    || rank(d) == rank(b) && d.depth > 0 && d.range.start > b.range.start
             }) {
                 best = Some(d)
             }
