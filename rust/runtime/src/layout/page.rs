@@ -312,6 +312,9 @@ pub trait TextHost {
     fn text_queries(&self) -> Option<crate::host::TextQueries> {
         None
     }
+    fn symbols(&self) -> Option<crate::host::DrawsSymbol> {
+        None
+    }
     fn field_prompt(&mut self, _item: TextItem<'_>, _width: f64, _: &Session<'_>, _: &[EvaluatedProperty]) -> Option<TextAnswer> {
         None
     }

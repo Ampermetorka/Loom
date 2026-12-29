@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 use loom_runtime::{
-    host::{TextCluster, TextFacts, TextFont, TextFrame, TextQueries, TextQuery, TextRow},
+    host::{
+        DrawsSymbol, TextCluster, TextFacts, TextFont, TextFrame, TextQueries, TextQuery, TextRow,
+    },
     layout::{
         box_model::Size,
         engine::TextAnswer,
@@ -72,6 +74,9 @@ impl TextHost for Measuring {
     }
     fn text_queries(&self) -> Option<TextQueries> {
         Some(facts)
+    }
+    fn symbols(&self) -> Option<DrawsSymbol> {
+        Some(|name, is_dark| name == if is_dark { "moon" } else { "star" })
     }
 }
 
@@ -306,6 +311,27 @@ fn a_page_measures_text_itself_with_the_fonts_of_the_host() {
         let fonts = Fonts::Host(|_| Box::new(Measuring));
         let outline = tree(&page.words(&[]), fonts).unwrap();
         assert!(outline.contains(&format!("\"{answer}\"")), "{call}: {outline}");
+    }
+}
+
+#[test]
+fn a_page_asks_the_host_which_symbols_it_draws() {
+    let page = Page::new("symbols");
+    let source =
+        r#"Text(join(map(["star", "moon", "", nil], name => str(symbolAvailable(name))), " "))"#;
+    fs::write(page.0.join("page.loom"), source).unwrap();
+    let scenarios = r#"scenario "night" { theme("dark") }"#;
+    fs::write(page.0.join("page.mock.loom"), scenarios).unwrap();
+    let night = ["--scenario", "night"];
+    let measuring = Fonts::Host(|_| Box::new(Measuring));
+    for (fonts, flags, answer) in [
+        (measuring, &[][..], "true false false false"),
+        (measuring, &night, "false true false false"),
+        (WIDE, &[], "false false false false"),
+        (Fonts::Fixed, &[], "false false false false"),
+    ] {
+        let outline = tree(&page.words(flags), fonts).unwrap();
+        assert!(outline.contains(&format!("\"{answer}\"")), "{outline}");
     }
 }
 

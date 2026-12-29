@@ -85,6 +85,7 @@ pub struct TextCluster {
 }
 
 pub type TextQueries = fn(&TextQuery<'_>) -> Option<TextFacts>;
+pub type DrawsSymbol = fn(name: &str, is_dark: bool) -> bool;
 
 pub trait PureHost: Sync {
     fn image_size(&self, _name: &str) -> Option<[f64; 2]> {

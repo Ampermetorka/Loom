@@ -369,6 +369,10 @@ impl Screen<'_> {
                 .iter()
                 .filter_map(|(k, v)| Some((k.as_str(), v.as_str()?)))
                 .collect::<Vec<_>>();
+            let dark = scenario.theme.as_deref() == Some("dark");
+            let symbols = host
+                .symbols()
+                .map(|draws| move |name: &str| draws(name, dark));
             let environment = Environment::new(&strings, &[])
                 .map_err(reason)?
                 .with_translations(p.translations.clone())
@@ -377,6 +381,11 @@ impl Screen<'_> {
                 .with_pure_host(&mocks)
                 .with_fact_host(&Formats::OPCODES, Formats::system().as_ref())
                 .with_library_host(Formats::system().clone());
+            let environment = if let Some(draws) = &symbols {
+                environment.with_symbols(draws)
+            } else {
+                environment
+            };
             let environment = if simulate_mocks {
                 environment.with_source_host(&mocks)
             } else {
@@ -405,7 +414,6 @@ impl Screen<'_> {
                 )
                 .map_err(reason)?
             };
-            let dark = scenario.theme.as_deref() == Some("dark");
             let theme = if surface.palette.is_some() {
                 runtime.theme(dark)
             } else {
