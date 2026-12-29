@@ -1432,14 +1432,28 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn act_on_told(&mut self, nodes: Vec<AccessNode>, row: usize, action: AccessAction, now: f64, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
+        let tap = self.spoken_tap(&nodes[row], action).unwrap_or_default();
         let kept = std::mem::replace(&mut self.access, nodes);
         let previous = std::mem::replace(&mut self.surface.now, now);
-        let follows = self.accessibility_action(self.revision, row as u32, action, Tap::default(), host);
+        let follows = self.accessibility_action(self.revision, row as u32, action, tap, host);
         if !matches!(follows, Ok(true)) {
             self.surface.now = previous;
             self.access = kept;
         }
         follows
+    }
+
+    fn spoken_tap(&mut self, node: &AccessNode, action: AccessAction) -> Option<Tap> {
+        let view = &mut self.interaction.as_mut()?.view;
+        let AccessAction::Menu(segment) = action else { return view.tap_at(node.instance, None) };
+        let owner = std::iter::successors(Some(node.instance), |&at| self.session.instances()[at as usize].parent)
+            .find(|&at| view.targets().get(at as usize).is_some_and(|target| target.on_menu.is_some()))?;
+        let Some(segment) = segment else { return view.tap_at(owner, None) };
+        let slot = access::segments(&self.session, &self.layout, self.display.drawing(), node).ok()?.items.get(segment)?.frame?;
+        let tap = view.tap_at(node.instance, Some(Point { x: slot.x + slot.width / 2., y: slot.y + slot.height / 2. }))?;
+        let scene = view.scene()?;
+        let local = crate::controls::hit::HitWalk::default().local_point(&scene.tree, scene.root, owner, tap.window)?;
+        Some(Tap { local, ..tap })
     }
 
     fn access_rows(&mut self, host: &impl AccessHost, drawn_controls: bool) -> Result<Vec<AccessNode>> {

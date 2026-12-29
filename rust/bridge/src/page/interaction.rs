@@ -3172,6 +3172,41 @@ mod tests {
     }
 
     #[test]
+    fn what_a_reader_opens_or_presses_gets_the_middle_of_its_view() {
+        use Input::{Bool, Double, Int, Null, Text};
+        let id = hosted(r#"
+            state at = []
+            VStack(spacing: 0, alignment: .leading) {
+                VStack(spacing: 0) {
+                    Text("Song").frame(height: 20)
+                    Segments(titles: ["A", "B"], selected: 0).frame(width: 180, height: 20)
+                }.frame(width: 200, height: 40).onMenu { at = [segment, x, y, rootX, rootY] }
+                Segments(titles: ["C", "D"], selected: 0).frame(width: 200, height: 20).onMenu { at = [segment, x, y, rootX, rootY] }
+                Rect().frame(width: 200, height: 20).accessibility("Photo", role: "button").onTap { at = [x, y, rootX, rootY] }
+                Text(join(at, " "))
+                Spacer()
+            }.fillWidth()
+        "#);
+        for (label, action, expected) in [
+            ("Song", 1, "-1 100 20 100 20"),
+            ("B", 1, "1 143.5 30 143.5 30"),
+            ("C", 1, "0 51.5 10 51.5 50"),
+            ("Photo", 0, "100 10 100 70"),
+        ] {
+            let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+            let before = told(id, false).unwrap();
+            let row = before.iter().find(|row| row[12] == format!("{:?}", Text(label))).unwrap();
+            let number = |cell: &String| cell[4..cell.len() - 1].parse::<i64>().unwrap();
+            let data = written(&[Int(number(&row[0])), Bool(false), Int(action), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Double(0.)]);
+            let answer = accessibility_action(id, revision, number(&row[1]) as u32, 14, Some(&[b"LPI1", data.as_slice()].concat()));
+            assert_eq!(answer.state, crate::DONE, "{label}");
+            assert!(crate::free(answer.id));
+            assert_eq!(told(id, false).unwrap().last().unwrap()[12], format!("{:?}", Text(expected)), "{label}");
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn only_a_trusted_page_can_report_the_whole_partly_visible_frame() {
         for modifier in [".accessibilityUnclippedFrame()", ".accessibility(unclippedFrame: true)"] {
             let document = test_document(&format!(r#"ZStack(alignment: .topLeading) {{
