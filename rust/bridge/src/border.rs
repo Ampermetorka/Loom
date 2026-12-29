@@ -4257,7 +4257,7 @@ extern "C" fn loom_particle_letters(codes: particle_cloud::Packed, count: usize)
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_particle_budget(trust: u8) -> usize {
-    particle_cloud::budget(trust)
+    guard(0, || particle_cloud::budget(trust))
 }
 
 use crate::terrain_particles::grass::{self, DustState, Field as GrassField};
