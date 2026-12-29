@@ -41,6 +41,25 @@ impl Frame {
         self.hidden > 0 && items.end <= self.hidden
             || self.behind.binary_search_by_key(&(items.end, items.start), |range| (range.end, range.start)).is_ok()
     }
+
+    pub(super) fn cover_patterns(&mut self, parts: &[Part], scale: f32) {
+        for at in 0..self.items.len() {
+            let (below, above) = self.items.split_at_mut(at + 1);
+            let Shape::Pattern(pattern) = &mut below[at].shape else { continue };
+            let next = above.iter().zip(at + 1..).find(|(item, at)| {
+                reads_frame(&item.shape) || item.covers_viewport(pattern.bounds, scale) && !parts.iter().any(|part| part.items.contains(at))
+            });
+            pattern.is_covered = next.is_some_and(|(item, _)| !reads_frame(&item.shape));
+        }
+    }
+}
+
+fn reads_frame(shape: &Shape) -> bool {
+    match shape {
+        Shape::Glass(_) | Shape::Blend(..) | Shape::Pattern(_) | Shape::Backdrop(_) | Shape::Group(..) => true,
+        Shape::Masked(inner, _) => reads_frame(inner),
+        _ => false,
+    }
 }
 
 impl Scene {
@@ -125,7 +144,7 @@ fn above(items: &[Item], moving: &mut [Moving], parts: &[Part], scale: f32) -> (
 mod tests {
     use super::super::*;
     use crate::desktop::{backdrop::{LoomBackdrop, loom_backdrop}, media::tests::exclusive};
-    use gpui::hsla;
+    use gpui::{EffectContents, EffectFormat, EffectImage, EffectTexture, hsla};
 
     const SOLID: u32 = 0x203040ff;
 
@@ -215,6 +234,55 @@ mod tests {
         card(20., 20., 80., 60., 10., SOLID);
         stage(|s| s.find_behind(&[]));
         assert_eq!(stage(|s| s.frame.behind.clone()), [0..1]);
+        reset();
+    }
+
+    fn covered(over: &dyn Fn(), scale: f32) -> Vec<bool> {
+        reset();
+        begin(rect(0., 0., 120., 90.), scale);
+        card(0., 0., 120., 90., 0., SOLID);
+        wallpaper();
+        over();
+        end().items().iter().filter_map(|item| if let Shape::Pattern(pattern) = &item.shape { Some(pattern.is_covered) } else { None }).collect()
+    }
+
+    fn wallpaper() {
+        let texture = EffectTexture { size: [1, 1], format: EffectFormat::Rgba8Unorm, mip_levels: 1 };
+        let picture = Rc::new(EffectImage { texture, contents: EffectContents::Pixels(vec![0, 0, 0, 255]) });
+        let (blend, bounds) = (Blend::new(8, false).unwrap(), rect(10.3, 0., 100.4, 80.7));
+        assert!(super::super::pattern(Pattern { blend, bounds, radii: Corners::default(), tile: bounds, columns: 1, opacity: 1., id: 1, picture, is_covered: false }));
+    }
+
+    #[test]
+    fn a_pattern_wholly_under_an_opaque_view_is_not_painted() {
+        let _guard = exclusive();
+        let whole = |color| card(10.3, 0., 100.4, 80.7, 0., color);
+        let grouped = |finish: u32| {
+            assert!(loom_group_begin(0., 0., 120., 90., true));
+            whole(SOLID);
+            assert!(loom_group_end(finish, 0.5));
+        };
+        let cases: [(&dyn Fn(), &[bool]); 14] = [
+            (&|| whole(SOLID), &[true]),
+            (&|| card(0., 0., 120., 85., 0., SOLID), &[true]),
+            (&|| { card(20., 20., 9., 9., 4., 0xffffff80); turning(40.); whole(SOLID); wallpaper() }, &[true, false]),
+            (&|| { wallpaper(); whole(SOLID) }, &[false, true]),
+            (&|| {}, &[false]),
+            (&|| whole(0x203040fe), &[false]),
+            (&|| card(10.3, 0., 99.4, 80.7, 0., SOLID), &[false]),
+            (&|| card(10.3, 0., 100.4, 80.7, 8., SOLID), &[false]),
+            (&|| loom_quad(10.3, 0., 100.4, 80.7, 0., 0., 0., 0., SOLID, 1., 0xffffff40), &[false]),
+            (&|| { loom_clip_push(12., 0., 108., 90.); whole(SOLID); loom_clip_pop() }, &[false]),
+            (&|| { loom_gradient(60.); loom_gradient_stop(0., SOLID); loom_gradient_stop(1., 0x20304000); whole(SOLID) }, &[false]),
+            (&|| { loom_blend(1, false); card(0., 0., 9., 9., 0., SOLID); whole(SOLID) }, &[false]),
+            (&|| grouped(1), &[false]),
+            (&|| { loom_part_begin(); whole(SOLID); assert_ne!(loom_part_end(-0.0, stop), 0) }, &[false]),
+        ];
+        for scale in [1., 1.5, 2.625] {
+            for (at, (over, expected)) in cases.iter().enumerate() {
+                assert_eq!(covered(over, scale), *expected, "{at} at {scale}");
+            }
+        }
         reset();
     }
 

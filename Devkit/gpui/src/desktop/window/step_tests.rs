@@ -63,7 +63,7 @@ enum Part {
     Turned([f32; 4], f32, u32),
     BlurOpen,
     BlurClose(f32),
-    Pattern,
+    Pattern([f32; 4], bool),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -101,6 +101,10 @@ thread_local! {
     static EMOJI: Cell<u32> = const { Cell::new(0) };
     static LOOK: Cell<Look> = const { Cell::new(Look::Plain) };
     static MARKS: RefCell<Vec<(u32, f32, f32)>> = const { RefCell::new(Vec::new()) };
+    static INK: Rc<gpui::EffectImage> = Rc::new(gpui::EffectImage {
+        texture: gpui::EffectTexture { size: [8, 8], format: gpui::EffectFormat::Rgba8Unorm, mip_levels: 1 },
+        contents: gpui::EffectContents::Pixels((0..64_u8).flat_map(|at| [0, 0, 0, at * 4]).collect()),
+    });
 }
 
 fn block(x: f32, y: f32, w: f32, h: f32, color: u32) {
@@ -234,13 +238,10 @@ fn show(part: &Part, time: f64) {
             }
             loom_text_paint(EMOJI.get(), 0, 4., 40., scale, 1., false, 0);
         }
-        Part::Pattern => {
-            glass::set_window_effects(false);
-            let texture = gpui::EffectTexture { size: [8, 8], format: gpui::EffectFormat::Rgba8Unorm, mip_levels: 1 };
-            let pixels = (0..64_u8).flat_map(|at| [0, 0, 0, at * 4]).collect();
-            let picture = Rc::new(gpui::EffectImage { texture, contents: gpui::EffectContents::Pixels(pixels) });
-            let blend = blend::Blend::new(8, false).unwrap();
-            assert!(pattern(blend::Pattern { blend, bounds: rect(0., 0., 120., 90.), radii: Default::default(), tile: rect(0., 0., 16., 16.), columns: 8, opacity: 1., id: 1, picture }));
+        Part::Pattern([x, y, w, h], effects) => {
+            glass::set_window_effects(effects);
+            let (picture, blend) = (INK.with(Rc::clone), blend::Blend::new(8, false).unwrap());
+            assert!(pattern(blend::Pattern { blend, bounds: rect(x, y, w, h), radii: Default::default(), tile: rect(0., 0., 16., 16.), columns: 8, opacity: 1., id: 1, picture, is_covered: false }));
         }
         Part::BlurOpen => loom_blur_begin(),
         Part::BlurClose(sigma) => assert!(loom_blur_end(sigma)),
@@ -1336,6 +1337,37 @@ fn an_occluded_background_stays_skipped_during_partial_steps() {
             })
             .collect();
         assert!(counts[0] < 30 && counts[1..].iter().all(|&count| count <= 2), "scale {scale}: {counts:?}");
+    }
+}
+
+#[test]
+fn a_pattern_under_a_card_that_comes_and_goes_shows_what_a_whole_frame_shows() {
+    let _guard = exclusive();
+    let dots: Vec<Part> = (0..60).map(|at| Part::Block([(at % 10) as f32 * 11., (at / 10) as f32 * 12., 5., 5.], 2., 0x3390ec80)).collect();
+    let (under, dot) = ([3.3, 4.6, 101.4, 71.2], Part::Mixed([50., 40., 1., 1.], 0xff0000ff));
+    let page = |over: &[Part]| [&[Part::Block([0., 0., 120., 90.], 0., 0x3366ccff), Part::Pattern(under, true)], &dots[..30], over, &dots[30..]].concat();
+    let [x, y, w, h] = under;
+    let cards = [
+        Part::Block(under, 0., 0x203040ff),
+        Part::Block([x - 3., y, w + 9., h], 0., 0x203040ff),
+        Part::Block([x, y, w - 2., h], 0., 0x203040ff),
+        Part::Block(under, 9., 0x203040ff),
+        Part::Block(under, 0., 0x203040c0),
+    ];
+    let mut pages = vec![page(&[])];
+    pages.extend(cards.iter().map(|card| page(&[*card])));
+    for scale in [1., 1.25, 1.5, 2., 2.625] {
+        let shots: Vec<_> = pages.iter().map(|page| whole(page, scale)).collect();
+        assert!(shots[0] != whole(&[&pages[0][..1], &dots].concat(), scale), "no pattern at {scale}");
+        for (at, card) in cards[..4].iter().enumerate() {
+            assert!(shots[at + 1] == whole(&page(&[dot, *card]), scale), "card {at} at {scale}");
+        }
+        PARTS.set(pages[1].clone());
+        let mut stand = Stand::new(Content::Parts, scale);
+        for at in [0, 2, 3, 1, 5, 2, 4, 1, 0] {
+            stand.change(&pages[at]);
+            assert!(stand.pixels() == shots[at], "page {at} at {scale}");
+        }
     }
 }
 
@@ -2442,7 +2474,7 @@ fn a_turning_part_leaves_the_pictures_of_its_page_and_none_of_its_own() {
     for look in [Look::Plain, Look::Blurred, Look::Faded, Look::Turned, Look::Shaded] {
         LOOK.set(look);
         let mut stand = settled(&[Part::Rounded([0., 0., 120., 90.])], 1., &photo);
-        let wall = [Part::Picture(PICTURE.get(), [0., 0., 120., 90.]), Part::Pattern];
+        let wall = [Part::Picture(PICTURE.get(), [0., 0., 120., 90.]), Part::Pattern([0., 0., 120., 90.], false)];
         let page = |width| [&wall[..], &[Part::Moving(40., 40.), Part::Block([60., 60., width, 8.], 0., 0xff0000ff)]].concat();
         media::enlarged::tests::want(true);
         stand.change(&wall);

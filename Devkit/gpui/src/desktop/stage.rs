@@ -457,6 +457,7 @@ pub fn end() -> Scene {
         let parts = s.end_parts();
         s.frame.hidden = s.frame.covered_prefix(&parts, s.scale);
         s.find_behind(&parts);
+        s.frame.cover_patterns(&parts, s.scale);
         let next = s.end_cycles();
         s.end_arcs();
         let cap = s.frame.items.capacity();
@@ -1174,6 +1175,7 @@ impl Shape {
             }
             Shape::Image(draw) => draw.paint(window),
             Shape::Glass(glass) => window.paint_backdrop_effect(glass.effect.clone()),
+            Shape::Pattern(pattern) if pattern.is_covered => {}
             Shape::Pattern(pattern) => pattern.paint(window),
             Shape::Backdrop(backdrop) => backdrop.paint(window),
             Shape::Turned(turned) => turned.paint(window),
