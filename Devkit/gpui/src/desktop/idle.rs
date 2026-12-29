@@ -1,4 +1,4 @@
-use gpui::{App, DispatchPhase, MouseDownEvent, MouseMoveEvent, ScrollEvent, Window};
+use gpui::{App, DispatchPhase, MouseDownEvent, MouseMoveEvent, Window};
 use safer_ffi::prelude::*;
 use std::cell::Cell;
 
@@ -32,11 +32,6 @@ pub fn listen(window: &mut Window) {
         if phase.capture() && !super::window::contact::stationary(event, window) { received(); }
     });
     window.on_mouse_event(captured::<MouseDownEvent>);
-    window.on_mouse_event(|event: &ScrollEvent, phase, _, _| {
-        if phase.capture() && !(event.source == gpui::ScrollSource::Touch && event.touch_phase == gpui::TouchPhase::Moved) {
-            received();
-        }
-    });
 }
 
 pub fn watch(cx: &mut App) {

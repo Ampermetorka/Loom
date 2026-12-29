@@ -1719,6 +1719,7 @@ fn listen(window: &mut Window) {
     window.on_mouse_event(|e: &MouseDownEvent, phase, window, cx| {
         if phase.bubble() && !drag_out::replaying() {
             panes::enter(window);
+            contact::finish();
             if wheel_press::stop() {
                 settle(window, cx);
                 return window.prevent_default();
@@ -1784,8 +1785,9 @@ fn listen(window: &mut Window) {
             if frame::covers(e.position, window, cx) {
                 return;
             }
-            if e.touch_phase != gpui::TouchPhase::Moved || e.source != gpui::ScrollSource::Touch {
+            if e.touch_phase != gpui::TouchPhase::Moved {
                 contact::flush();
+                super::idle::received();
             }
             if e.touch_phase == gpui::TouchPhase::Cancelled {
                 MOMENTUM.take();
@@ -1821,7 +1823,7 @@ fn listen(window: &mut Window) {
             let momentum_arrives = is_finger || cfg!(any(target_os = "macos", target_os = "windows"));
             if momentum_arrives && normalized.precise && e.touch_phase == gpui::TouchPhase::Moved && momentum.continues(now()) {
                 let next = momentum.next(normalized.is_zero(), now(), || {
-                    if is_finger && contact::shift(e.position, normalized.dx, normalized.dy, true, window, cx) {
+                    if is_finger && contact::shift(e.position, normalized.dx, normalized.dy, contact::Source::Glide, window, cx) {
                         return true;
                     }
                     contact::flush();
@@ -1844,11 +1846,16 @@ fn listen(window: &mut Window) {
                 start(is_finger);
             }
             if !normalized.is_zero() {
-                SCROLL_MODIFIERS.set(mask(e.modifiers));
-                if !(is_finger && e.touch_phase == gpui::TouchPhase::Moved
-                    && contact::shift(e.position, normalized.dx, normalized.dy, false, window, cx))
+                let source = if is_finger { contact::Source::Drag } else { contact::Source::Wheel };
+                if e.touch_phase == gpui::TouchPhase::Moved && e.modifiers == Modifiers::default()
+                    && !matches!(e.delta, ScrollDelta::Pages(_))
+                    && contact::shift(e.position, normalized.dx, normalized.dy, source, window, cx)
                 {
+                    SCROLL_MODIFIERS.set(0);
+                } else {
                     contact::flush();
+                    if !is_finger && e.touch_phase == gpui::TouchPhase::Moved { super::idle::received(); }
+                    SCROLL_MODIFIERS.set(mask(e.modifiers));
                     input(|h| (h.scroll)(x, y, normalized.dx, normalized.dy, normalized.precise));
                 }
             }
