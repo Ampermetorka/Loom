@@ -91,6 +91,29 @@ impl Output {
                 docs::lookup::query_words(&text.replace("\r\n", "\n")),
                 |out, word| out.text(word),
             ),
+            List([Text("descriptions"), List(names), List(pages)]) => {
+                let views = names
+                    .iter()
+                    .filter_map(|name| match name {
+                        Text(n) => Some(*n),
+                        _ => None,
+                    })
+                    .collect();
+                let sources = pages.iter().filter_map(|p| match p {
+                    List([Text(topic), Text(markdown)]) => Some((*topic, *markdown)),
+                    _ => None,
+                });
+                self.list(
+                    docs::descriptions(&views, sources),
+                    |out, (name, symbol)| {
+                        out.text(name);
+                        out.text(symbol.topic);
+                        out.text(symbol.heading);
+                        out.text(&symbol.body);
+                        out.0.push(u8::from(symbol.view));
+                    },
+                )
+            }
             List([Text("definitions"), Text(term), List(topics), Int(limit)]) => {
                 let sources = topics.iter().filter_map(|row| match row {
                     List([Text(name), Text(body)]) => Some((*name, *body)),
