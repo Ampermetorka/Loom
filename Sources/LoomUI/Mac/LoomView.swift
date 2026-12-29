@@ -55,6 +55,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private(set) var rustMediaSlots = false
     private weak var rustLayoutChecked: LoomRustSession?
     weak var renderLayerHost: CALayer?
+    var concealedInteractionLayers: [String: Set<CALayer>] = [:]
     var interactionProxies: [String: LoomInteractionView] = [:], interactionHidden: Set<String> = []
     var raisedView: LoomRaisedView?, belowView: LoomRaisedView?, scrollRaisedViews: [ObjectIdentifier: LoomRaisedView] = [:]
     @_spi(LoomTools) public var traceFrame: ((LoomView) -> Void)? {
