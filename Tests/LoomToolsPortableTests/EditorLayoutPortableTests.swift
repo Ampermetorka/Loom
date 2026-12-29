@@ -99,6 +99,10 @@ final class EditorLayoutPortableTests: XCTestCase {
             XCTAssertEqual(preset.frameStyle, frame)
             XCTAssertEqual(LoomPreviewDevicePreset(rawValue: preset.rawValue), preset)
         }
+        let widths: [(CGFloat, LoomPreviewDevicePreset)] = [(320, .compact320), (380.9, .sheet380), (479.1, .panel480), (640, .wide640), (500, .sheet380), (321, .sheet380)]
+        for (width, preset) in widths { XCTAssertEqual(LoomPreviewDevicePreset.floatingPanel.fitting(width: width), preset, "\(width)") }
+        XCTAssertEqual(LoomPreviewDevicePreset.panel480.fitting(width: nil), .fit)
+        XCTAssertEqual(LoomPreviewDevicePreset.sidePanel.fitting(width: nil), .sidePanel, "a device keeps its preset")
         XCTAssertEqual(LoomEditorWindowStyle.headerHeight, 46)
         XCTAssertEqual(LoomEditorWindowStyle.trafficLightInset, 78)
     }

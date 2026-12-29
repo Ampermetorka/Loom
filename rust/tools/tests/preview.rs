@@ -3,7 +3,7 @@
 use loom_tools::{
     Value,
     preview::{
-        Candidate, CompilationFailure, ConsentState, DevicePreset, EventLog, Pixels, PreviewSymbol, Rect, SessionState, SessionTransition,
+        Candidate, Canvas, CompilationFailure, ConsentState, EventLog, Pixels, PreviewSymbol, Rect, SessionState, SessionTransition,
         SheetLayout, Size, StageLayout, candidates, decode_variants, reply, tile_label, variant_reports,
     },
     protocol::Fields,
@@ -220,11 +220,52 @@ fn the_pixel_budget_counts_earlier_tiles() {
 // PreviewStageLayoutTests
 
 const BOUNDS: Size = Size { width: 900., height: 600. };
+const FIT: (f64, f64, u8) = (0., 0., 0);
+const WIDE: (f64, f64, u8) = (640., 0., 1);
+const PANEL: (f64, f64, u8) = (360., 480., 2);
+const SMALL_WIDGET: (f64, f64, u8) = (290., 156., 4);
+const LARGE_WIDGET: (f64, f64, u8) = (290., 320., 4);
+
+fn stage(
+    bounds: Size,
+    (width, height, style): (f64, f64, u8),
+    chosen: Option<f64>,
+    zoom: f64,
+) -> StageLayout {
+    StageLayout::new(&Canvas {
+        bounds,
+        device: Size::new(width, height),
+        preview_width: chosen.unwrap_or_default(),
+        has_width: chosen.is_some(),
+        zoom,
+        style,
+        ..Canvas::default()
+    })
+}
+
+fn inspector(inspector_width: f64, target: Rect, bounds: Size) -> Rect {
+    let canvas = Canvas {
+        bounds,
+        inspector_width,
+        target,
+        ..Canvas::default()
+    };
+    StageLayout::new(&canvas).inspector
+}
+
+fn performance(performance_width: f64, bounds: Size) -> Rect {
+    let canvas = Canvas {
+        bounds,
+        performance_width,
+        ..Canvas::default()
+    };
+    StageLayout::new(&canvas).performance
+}
 
 #[test]
 fn fit_fills_the_pane_at_every_zoom() {
     for zoom in [0.5, 1., 2.] {
-        let layout = StageLayout::new(BOUNDS, DevicePreset::Fit, None, zoom);
+        let layout = stage(BOUNDS, FIT, None, zoom);
         assert_eq!(layout.stage, Rect::of_size(BOUNDS));
         assert_eq!(layout.header.height, 0.);
         assert_eq!(layout.body, Rect::of_size(BOUNDS));
@@ -240,7 +281,7 @@ fn fit_fills_the_pane_at_every_zoom() {
 
 #[test]
 fn panel_keeps_its_header_above_the_document() {
-    let layout = StageLayout::new(BOUNDS, DevicePreset::FloatingPanel, None, 0.5);
+    let layout = stage(BOUNDS, PANEL, None, 0.5);
     assert_eq!(layout.stage, Rect::new(360., 173., 180., 254.));
     assert_eq!(layout.header, Rect::new(0., 0., 180., 14.));
     assert_eq!(layout.body, Rect::new(0., 14., 180., 240.));
@@ -252,7 +293,7 @@ fn panel_keeps_its_header_above_the_document() {
 
 #[test]
 fn stage_larger_than_the_pane_starts_at_the_padding() {
-    let layout = StageLayout::new(Size::new(300., 200.), DevicePreset::WidgetLarge, None, 2.);
+    let layout = stage(Size::new(300., 200.), LARGE_WIDGET, None, 2.);
     assert_eq!(layout.stage, Rect::new(18., 18., 580., 640.));
     assert_eq!(layout.corner, 18.);
     assert_eq!(layout.body_corner, 9.);
@@ -261,63 +302,52 @@ fn stage_larger_than_the_pane_starts_at_the_padding() {
 #[test]
 fn sheet_width_is_limited_by_the_pane_only_when_it_was_chosen() {
     let narrow = Size::new(336., 400.);
-    let chosen = StageLayout::new(narrow, DevicePreset::Wide640, Some(640.), 2.);
+    let chosen = stage(narrow, WIDE, Some(640.), 2.);
     assert_eq!((chosen.preview.width, chosen.preview.height), (150., 182.));
     assert_eq!(chosen.stage, Rect::new(18., 18., 300., 364.));
-    assert_eq!(StageLayout::new(narrow, DevicePreset::Wide640, None, 2.).preview.width, 640.);
-    assert_eq!(StageLayout::new(narrow, DevicePreset::WidgetCompact, Some(640.), 2.).preview.width, 290.);
+    assert_eq!(stage(narrow, WIDE, None, 2.).preview.width, 640.);
+    assert_eq!(stage(narrow, SMALL_WIDGET, Some(640.), 2.).preview.width, 290.);
 }
 
 #[test]
 fn tiny_pane_still_lays_out_a_usable_document() {
-    for preset in DevicePreset::ALL {
-        let layout = StageLayout::new(Size::ZERO, preset, preset.size().map(|s| s.width), 1.);
-        assert!(layout.preview.width >= 120., "{}", preset.name());
-        assert!(layout.preview.height >= 120., "{}", preset.name());
+    let sheets = [320., 380., 480.].map(|width| (width, 0., 1));
+    for device in sheets.into_iter().chain([FIT, WIDE, PANEL, (320., 560., 3), SMALL_WIDGET, LARGE_WIDGET]) {
+        let layout = stage(Size::ZERO, device, (device != FIT).then_some(device.0), 1.);
+        assert!(layout.preview.width >= 120., "{device:?}");
+        assert!(layout.preview.height >= 120., "{device:?}");
     }
 }
 
 #[test]
-fn width_picks_the_preset() {
-    use DevicePreset::*;
-    for (width, preset) in [(320., Compact320), (380.9, Sheet380), (479.1, Panel480), (640., Wide640), (500., Sheet380), (321., Sheet380)] {
-        assert_eq!(StageLayout::preset(Some(width), FloatingPanel), Some(preset), "{width}");
-    }
-    assert_eq!(StageLayout::preset(None, Panel480), Some(Fit));
-    assert_eq!(StageLayout::preset(None, SidePanel), None, "a device keeps its preset");
+fn an_unknown_frame_style_fills_the_pane() {
+    assert_eq!(stage(BOUNDS, (360., 480., u8::MAX), None, 1.), stage(BOUNDS, FIT, None, 1.));
 }
 
 #[test]
 fn zoom_is_limited() {
-    assert_eq!([0., 0.5, 1.15, 9.].map(StageLayout::zoom), [0.5, 0.5, 1.15, 2.]);
+    let width = |zoom| stage(BOUNDS, PANEL, None, zoom).stage.width;
+    assert_eq!([0., 0.5, 1.15, 9.].map(width), [180., 180., 414., 720.]);
 }
 
 #[test]
 fn inspector_uses_both_edges_of_an_inverted_target_and_rounds_half_points() {
     let target = Rect::new(125.5, 40.5, -25., -19.);
-    let size = Size::new(80.5, 16.);
-    assert_eq!(
-        StageLayout::inspector_label(size, target, BOUNDS),
-        Rect::new(101., 47., 81., 20.)
-    );
+    assert_eq!(inspector(80.5, target, BOUNDS), Rect::new(101., 47., 81., 20.));
 }
 
 #[test]
 fn inspector_label_stays_in_the_pane() {
-    let label = Size::new(120., 16.);
-    assert_eq!(StageLayout::inspector_label(label, Rect::new(100., 200., 50., 30.), BOUNDS), Rect::new(100., 174., 120., 20.));
-    assert_eq!(StageLayout::inspector_label(label, Rect::new(100., 10., 50., 30.), BOUNDS), Rect::new(100., 46., 120., 20.), "no room above");
-    assert_eq!(StageLayout::inspector_label(label, Rect::new(880., 0., 50., 600.), BOUNDS), Rect::new(772., 572., 120., 20.));
-    assert_eq!(
-        StageLayout::inspector_label(Size::new(400., 16.), Rect::new(-40., 200., 50., 30.), Size::new(200., 600.)),
-        Rect::new(8., 174., 184., 20.)
-    );
+    assert_eq!(inspector(120., Rect::new(100., 200., 50., 30.), BOUNDS), Rect::new(100., 174., 120., 20.));
+    assert_eq!(inspector(120., Rect::new(100., 10., 50., 30.), BOUNDS), Rect::new(100., 46., 120., 20.), "no room above");
+    assert_eq!(inspector(120., Rect::new(880., 0., 50., 600.), BOUNDS), Rect::new(772., 572., 120., 20.));
+    assert_eq!(inspector(400., Rect::new(-40., 200., 50., 30.), Size::new(200., 600.)), Rect::new(8., 174., 184., 20.));
 }
 
 #[test]
 fn performance_label_sits_in_the_top_right_corner() {
-    assert_eq!(StageLayout::performance_label(100., BOUNDS), Rect::new(774., 8., 116., 22.));
-    assert_eq!(StageLayout::performance_label(400., Size::new(200., 100.)), Rect::new(8., 8., 184., 22.));
+    assert_eq!(performance(100., BOUNDS), Rect::new(774., 8., 116., 22.));
+    assert_eq!(performance(400., Size::new(200., 100.)), Rect::new(8., 8., 184., 22.));
 }
 
 // PreviewPaneModelTests

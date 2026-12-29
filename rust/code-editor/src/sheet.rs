@@ -17,6 +17,8 @@ pub struct SheetCell {
     pub height: i64,
     pub label: Rect,
     pub picture: Rect,
+    pub top_down_label: Rect,
+    pub top_down_picture: Rect,
 }
 
 impl SheetGrid {
@@ -43,6 +45,8 @@ impl SheetGrid {
         for (index, cell) in cells.iter_mut().enumerate() {
             cell.label = grid.label(index as i64);
             cell.picture = grid.picture(index as i64, Size::new(cell.width as f64, cell.height as f64));
+            cell.top_down_label = grid.top_down(cell.label);
+            cell.top_down_picture = grid.top_down(cell.picture);
         }
         Some(grid)
     }
@@ -83,7 +87,7 @@ impl SheetGrid {
 
 #[cfg(test)]
 mod tests {
-    use super::{Rect, SheetGrid, Size};
+    use super::{Rect, SheetCell, SheetGrid, Size};
 
     #[test]
     fn unrepresentable_sheet_positions_do_not_wrap() {
@@ -92,6 +96,23 @@ mod tests {
         assert_eq!(grid.label(i64::MAX), Rect::default());
         assert_eq!(grid.picture(i64::MIN, Size::new(1., 1.)), Rect::default());
         assert_eq!(SheetGrid::default().label(0), Rect::default());
+    }
+
+    #[test]
+    fn a_sheet_places_its_cells_from_both_corners_in_one_call() {
+        let mut cells = [SheetCell {
+            width: 50,
+            height: 40,
+            ..SheetCell::default()
+        }];
+        let grid = SheetGrid::layout(&mut cells).unwrap();
+        assert_eq!([grid.width, grid.height], [322, 102]);
+        let [cell] = cells;
+        assert_eq!(cell.label, Rect::new(16., 71., 290., 18.));
+        assert_eq!(cell.picture, Rect::new(136., 22., 50., 40.));
+        assert_eq!(cell.top_down_label, Rect::new(16., 13., 290., 18.));
+        assert_eq!(cell.top_down_picture, Rect::new(136., 40., 50., 40.));
+        assert!(SheetGrid::layout(&mut []).is_none());
     }
 
     #[test]

@@ -13,7 +13,7 @@ if __package__:
 else:
     from command_replies import read_replies
 
-parser = argparse.ArgumentParser(description="Compare the Rust preview logic (variants, sheet and stage layouts, event log, session state, symbols) with the Swift files of Sources/LoomTools/Portable on seeded inputs, byte for byte.")
+parser = argparse.ArgumentParser(description="Compare the Rust preview logic (variants, sheet layout, event log, session state, symbols) with the Swift files of Sources/LoomTools/Portable on seeded inputs, byte for byte.")
 parser.add_argument("out", type=Path, help="directory for the build products and the two answers")
 parser.add_argument("--cases", type=int, default=3000, help="random cases of each kind")
 parser.add_argument("--seed", type=int, default=4622)
@@ -51,17 +51,14 @@ def build():
     (out / "ui.swift").write_text((here / "ui_stub.swift").read_text() + (sources / "LoomUI/Portable/ElementDiff.swift").read_text())
     subprocess.run([*common, "-emit-module", "-emit-module-path", modules / "LoomUI.swiftmodule", "-module-name", "LoomUI", "-I", modules,
                     "-c", out / "ui.swift", "-o", modules / "ui.o"], check=True)
-    # The device presets of EditorTheme.swift and Value.literal of DemoReplay.swift, as the repository has them, without the files around them.
-    theme = (portable / "EditorTheme.swift").read_text().split("\n")
-    first = next(i for i, line in enumerate(theme) if line.startswith("public enum LoomPreviewFrameStyle"))
-    last = next(i for i, line in enumerate(theme) if line.startswith("public final class LoomEditorLayoutStore"))
+    # Value.literal of DemoReplay.swift, as the repository has it, without the file around it.
     replay = (portable / "DemoReplay.swift").read_text().split("\n")
     start = next(i for i, line in enumerate(replay) if line.startswith("extension Value {"))
-    (out / "slices.swift").write_text("import CLoomBridge\nimport Foundation\n" + "\n".join(theme[first:last]) + "\nimport LoomCore\n" + "\n".join(replay[start:]) + "\n")
+    (out / "slices.swift").write_text("import Foundation\nimport LoomCore\n" + "\n".join(replay[start:]) + "\n")
     (out / "main.swift").write_text((here / "driver.swift").read_text())
     graphics = ["-Xfrontend", "-import-module", "-Xfrontend", "CoreGraphics"] if sys.platform == "darwin" else []
     subprocess.run([swiftc, *graphics, *swift_bridge.include(target), "-O", "-package-name", "loom", "-suppress-warnings", "-module-cache-path", out / "cache", "-I", modules, out / "main.swift", out / "slices.swift", here / "scenario_stub.swift",
-                    portable / "PreviewVariants.swift", portable / "PreviewSheetLayout.swift", portable / "PreviewStageLayout.swift", portable / "PreviewPaneModel.swift", portable / "ToolError.swift",
+                    portable / "PreviewVariants.swift", portable / "PreviewSheetLayout.swift", portable / "PreviewPaneModel.swift", portable / "ToolError.swift",
                     modules / "core.o", modules / "ui.o", *swift_bridge.library(target), "-o", swift_program], check=True)
     subprocess.run(["cargo", "build", "--release", "--locked", "-j", "6", "--manifest-path", repo / "rust/tools/Cargo.toml", "--example", "preview_dump"],
                    env=dict(os.environ, CARGO_TARGET_DIR=str(out / "target")), check=True)
@@ -177,18 +174,6 @@ def commands():
     lines.append("SL " + pair_list([(400, 300)] * 4))
     for _ in range(args.cases):
         lines.append(f"SF {bits(rng.choice([0, 1, 2000, 2001, 4000, math.inf, math.nan, -5, 1e9, 3999.5]))} {bits(rng.choice([10, 1000, 1, 0, 4000]))} {bits(rng.choice([1, 2, 0.5, 3, 0]))} " + (pair_list([(4000, 2000)] * rng.randint(0, 3)) or "-"))
-    for _ in range(args.cases * 2):
-        sizes = [0, 1, 100, 119.5, 120, 300, 336, 337.5, 400, 600, 900, 1000.25, 1440]
-        pw = "-" if rng.random() < 0.4 else bits(rng.choice([0, 100, 320, 380, 480, 640, 700, 150.5]))
-        lines.append(f"ST {bits(rng.choice(sizes))} {bits(rng.choice(sizes))} {rng.randrange(9)} {pw} {bits(rng.choice([0.5, 0.75, 1, 1.15, 1.5, 2, 0.3, 3, 0.3333]))}")
-    for _ in range(300):
-        lines.append(f"SZ {bits(rng.choice([0, 0.5, 1.15, 9, -3, 0.49999, 2.0001, math.inf, math.nan]) if rng.random() < 0.6 else rng.uniform(0, 3))}")
-        width = "-" if rng.random() < 0.2 else bits(rng.choice([320, 380.9, 479.1, 640, 500, 321, 319.01, 639.5, 0, 1e9, 379.0001]))
-        lines.append(f"SP {width} {rng.randrange(9)}")
-    for _ in range(args.cases):
-        v = lambda: bits(rng.choice([-40, 0, 8, 10, 100, 120, 200, 400, 600, 880, 7.5, 33.3]))
-        lines.append(f"SI {v()} {v()} {v()} {v()} {v()} {v()} {bits(rng.choice([200, 900, 100, 20]))} {bits(rng.choice([600, 100, 40]))}")
-        lines.append(f"SQ {v()} {bits(rng.choice([200, 900, 100, 20, 0]))} {bits(rng.choice([600, 100, 40]))}")
     for _ in range(args.cases):
         ops = []
         for _ in range(rng.randint(1, 14)):

@@ -1,4 +1,5 @@
 import AppKit
+import CLoomBridge
 import LoomCore
 @_spi(LoomTools) import LoomUI
 
@@ -205,7 +206,7 @@ final class PreviewCanvas: NSView {
 
     var previewWidth: CGFloat? {
         didSet {
-            if let next = PreviewStageLayout.preset(forWidth: previewWidth, current: preset) { preset = next }
+            preset = preset.fitting(width: previewWidth)
             needsLayout = true
         }
     }
@@ -217,12 +218,7 @@ final class PreviewCanvas: NSView {
         }
     }
 
-    var zoom: CGFloat = 1.0 {
-        didSet {
-            zoom = PreviewStageLayout.zoom(zoom)
-            needsLayout = true
-        }
-    }
+    var zoom: CGFloat = 1.0 { didSet { needsLayout = true } }
 
     var deviceTitle: String = "Preview" {
         didSet {
@@ -264,27 +260,37 @@ final class PreviewCanvas: NSView {
         hudLabel.stringValue = "  \(text)  "
         hudLabel.sizeToFit()
         let converted = preview.convert(targetRectInPreview, to: self)
-        hudLabel.frame = PreviewStageLayout.inspectorLabel(size: hudLabel.frame.size, target: converted, in: bounds.size)
+        hudLabel.frame = stage(inspecting: converted).inspector.rect
         hudLabel.isHidden = false
+    }
+
+    private func stage(inspecting target: CGRect = .zero) -> LoomCodeStage {
+        let device = preset.size ?? .zero, performance = performanceLabel?.intrinsicContentSize ?? .zero
+        return loom_code_stage(LoomCodeCanvas(
+            width: bounds.width, height: bounds.height, deviceWidth: device.width, deviceHeight: device.height,
+            previewWidth: previewWidth ?? 0, zoom: zoom,
+            performanceWidth: performance.width, inspectorWidth: hudLabel.frame.width,
+            target: LoomCodeFrame(x: target.origin.x, y: target.origin.y, width: target.size.width, height: target.size.height),
+            style: preset.frameStyle.rawValue, hasWidth: previewWidth != nil))
     }
 
     override func layout() {
         super.layout()
         let dark = isDark
         let style = preset.frameStyle
-        let layout = PreviewStageLayout(bounds: bounds.size, preset: preset, previewWidth: previewWidth, zoom: zoom)
+        let layout = stage()
 
-        stageContainer.frame = layout.stage
+        stageContainer.frame = layout.stage.rect
         chromeHeader.isHidden = layout.header.height == 0
         chromeHeader.style = style
         chromeHeader.isDarkAppearance = dark
-        chromeHeader.frame = layout.header
+        chromeHeader.frame = layout.header.rect
 
         LoomLayerTransaction.begin(animated: false)
-        zoomLayerHost.frame = layout.body
-        zoomLayerHost.bounds = layout.bodyBounds
-        preview?.frame = layout.preview
-        overlay?.frame = layout.preview
+        zoomLayerHost.frame = layout.body.rect
+        zoomLayerHost.bounds = layout.bodyBounds.rect
+        preview?.frame = layout.preview.rect
+        overlay?.frame = layout.preview.rect
 
         stageContainer.layer?.cornerRadius = layout.corner
         stageContainer.layer?.masksToBounds = false
@@ -300,7 +306,7 @@ final class PreviewCanvas: NSView {
         LoomLayerTransaction.commit()
 
         if let label = performanceLabel, !label.isHidden {
-            label.frame = PreviewStageLayout.performanceLabel(width: label.intrinsicContentSize.width, in: bounds.size)
+            label.frame = layout.performance.rect
         }
     }
 

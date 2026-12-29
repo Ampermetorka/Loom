@@ -5,8 +5,8 @@
 use loom_tools::{
     Value,
     preview::{
-        Candidate, CapturedTile, CompilationFailure, ConsentState, DevicePreset, EventLog, Pixels, PreviewSymbol, Rect, SessionState,
-        SessionTransition, SheetLayout, Size, StageLayout, assemble, candidates, decode_variants, double_description, literal, tile_label,
+        Candidate, CapturedTile, CompilationFailure, ConsentState, EventLog, Pixels, PreviewSymbol, Rect, SessionState,
+        SessionTransition, SheetLayout, Size, assemble, candidates, decode_variants, double_description, literal, tile_label,
         variant_reports,
     },
     protocol::{Fields, object},
@@ -32,10 +32,6 @@ fn hex(text: &str) -> String {
 
 fn double(bits: &str) -> f64 {
     f64::from_bits(u64::from_str_radix(bits, 16).unwrap())
-}
-
-fn optional_double(bits: &str) -> Option<f64> {
-    (bits != "-").then(|| double(bits))
 }
 
 fn describe(value: f64) -> String {
@@ -249,29 +245,6 @@ fn answer(line: &str) -> String {
             out.join(" ")
         }
         "SF" => SheetLayout::fits(Size::new(double(parts[1]), double(parts[2])), double(parts[3]), &pixels(parts[4])).to_string(),
-        "ST" => {
-            let layout = StageLayout::new(
-                Size::new(double(parts[1]), double(parts[2])),
-                DevicePreset::ALL[parts[3].parse::<usize>().unwrap()],
-                optional_double(parts[4]),
-                double(parts[5]),
-            );
-            format!(
-                "{} {} {}",
-                [layout.stage, layout.header, layout.body, layout.body_bounds, layout.preview].map(rect).join("|"),
-                describe(layout.corner),
-                describe(layout.body_corner)
-            )
-        }
-        "SZ" => describe(StageLayout::zoom(double(parts[1]))),
-        "SP" => StageLayout::preset(optional_double(parts[1]), DevicePreset::ALL[parts[2].parse::<usize>().unwrap()])
-            .map_or("nil".to_string(), |p| DevicePreset::ALL.iter().position(|&q| q == p).unwrap().to_string()),
-        "SI" => rect(StageLayout::inspector_label(
-            Size::new(double(parts[1]), double(parts[2])),
-            Rect::new(double(parts[3]), double(parts[4]), double(parts[5]), double(parts[6])),
-            Size::new(double(parts[7]), double(parts[8])),
-        )),
-        "SQ" => rect(StageLayout::performance_label(double(parts[1]), Size::new(double(parts[2]), double(parts[3])))),
         "EV" => {
             let mut log = EventLog::default();
             let mut out = vec![];

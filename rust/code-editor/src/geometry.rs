@@ -6,6 +6,7 @@ pub struct Point {
 }
 
 /// `CGSize`.
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Size {
     pub width: f64,

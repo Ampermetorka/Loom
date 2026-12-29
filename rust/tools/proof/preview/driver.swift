@@ -16,7 +16,6 @@ func unhex(_ text: Substring) -> String {
 
 func hex(_ text: String) -> String { text.isEmpty ? "-" : text.utf8.map { String(format: "%02x", $0) }.joined() }
 func double(_ bits: Substring) -> Double { Double(bitPattern: UInt64(bits, radix: 16)!) }
-func optionalDouble(_ bits: Substring) -> Double? { bits == "-" ? nil : double(bits) }
 func describe(_ value: Double) -> String { "\(value)" }
 
 func json(_ text: String) -> Any? { try? JSONSerialization.jsonObject(with: Data(text.utf8)) }
@@ -68,7 +67,6 @@ struct Compile { let source: String; let id: Int }
 struct Failure: Error, LoomPreviewCompilationFailure { let message: String; let line: Int; let column: Int }
 
 setvbuf(stdout, nil, _IOLBF, 0)
-let presets = LoomPreviewDevicePreset.allCases
 
 func transition(_ t: LoomPreviewSessionTransition) -> String {
     switch t {
@@ -152,18 +150,6 @@ while let line = readLine() {
             return PreviewSheetLayout.Pixels(width: size[0], height: size[1])
         }
         print(PreviewSheetLayout.fits(CGSize(width: double(parts[1]), height: double(parts[2])), scale: CGFloat(double(parts[3])), after: tiles))
-    case "ST":
-        let layout = PreviewStageLayout(bounds: CGSize(width: double(parts[1]), height: double(parts[2])), preset: presets[Int(parts[3])!], previewWidth: optionalDouble(parts[4]).map { CGFloat($0) }, zoom: CGFloat(double(parts[5])))
-        print([layout.stage, layout.header, layout.body, layout.bodyBounds, layout.preview].map(rect).joined(separator: "|") + " \(describe(Double(layout.corner))) \(describe(Double(layout.bodyCorner)))")
-    case "SZ":
-        print(describe(Double(PreviewStageLayout.zoom(CGFloat(double(parts[1]))))))
-    case "SP":
-        print(PreviewStageLayout.preset(forWidth: optionalDouble(parts[1]).map { CGFloat($0) }, current: presets[Int(parts[2])!]).map { "\(presets.firstIndex(of: $0)!)" } ?? "nil")
-    case "SI":
-        let target = CGRect(x: double(parts[3]), y: double(parts[4]), width: double(parts[5]), height: double(parts[6]))
-        print(rect(PreviewStageLayout.inspectorLabel(size: CGSize(width: double(parts[1]), height: double(parts[2])), target: target, in: CGSize(width: double(parts[7]), height: double(parts[8])))))
-    case "SQ":
-        print(rect(PreviewStageLayout.performanceLabel(width: CGFloat(double(parts[1])), in: CGSize(width: double(parts[2]), height: double(parts[3])))))
     case "EV":
         let log = LoomPreviewEventLog()
         var out = [String]()

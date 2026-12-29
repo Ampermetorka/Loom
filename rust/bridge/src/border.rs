@@ -8869,16 +8869,7 @@ use crate::code_editor as code;
 use loom_code_editor::preview as stage;
 
 control_calls! {
-    fn loom_code_device(preset:u8) -> code::Device = Default::default(), code::device(preset);
-    fn loom_code_stage(width:f64,height:f64,preset:u8,preview_width:f64,has_width:bool,zoom:f64) -> stage::StageLayout = Default::default(),
-        stage::StageLayout::new(stage::Size::new(width, height), code::preset(preset), has_width.then_some(preview_width), zoom);
-    fn loom_code_zoom(value:f64) -> f64 = 1.0, stage::StageLayout::zoom(value);
-    fn loom_code_preset(width:f64,has_width:bool,current:u8) -> u8 = u8::MAX,
-        stage::StageLayout::preset(has_width.then_some(width), code::preset(current)).map_or(u8::MAX, |preset| preset as u8);
-    fn loom_code_inspector_label(width:f64,x:f64,y:f64,w:f64,h:f64,bw:f64,bh:f64) -> stage::Rect = Default::default(),
-        stage::StageLayout::inspector_label(stage::Size::new(width, 0.0), stage::Rect::new(x, y, w, h), stage::Size::new(bw, bh));
-    fn loom_code_performance_label(width:f64,bw:f64,bh:f64) -> stage::Rect = Default::default(),
-        stage::StageLayout::performance_label(width, stage::Size::new(bw, bh));
+    fn loom_code_stage(canvas:stage::Canvas) -> stage::StageLayout = Default::default(), stage::StageLayout::new(&canvas);
 }
 
 use loom_code_editor::sheet::{SheetCell, SheetGrid};
@@ -8886,11 +8877,8 @@ use loom_code_editor::sheet::{SheetCell, SheetGrid};
 numbers!(SheetCell);
 
 control_calls! {
-    fn loom_code_sheet_budget() -> i64 = 0, SheetGrid::PIXEL_BUDGET;
     fn loom_code_sheet(cells:*mut SheetCell,count:usize) -> SheetGrid = Default::default(),
         lend_written(cells, count, |cells| cells.and_then(SheetGrid::layout).unwrap_or_default());
-    fn loom_code_sheet_label(grid:SheetGrid,index:isize) -> stage::Rect = Default::default(), grid.label(index as i64);
-    fn loom_code_sheet_flip(grid:SheetGrid,frame:stage::Rect) -> stage::Rect = Default::default(), grid.top_down(frame);
     fn loom_code_sheet_fits(width:f64,height:f64,scale:f64,used:i64) -> bool = false,
         SheetGrid::fits(stage::Size::new(width, height), scale, used);
 }

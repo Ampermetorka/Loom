@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
 use crate::{FAILED_ANSWER, LoomBridgeAnswer, bytes, find, keep, with};
-use loom_code_editor::preview::DevicePreset;
 use loom_code_editor::{BracketSearch, CodeBuffer, CodeChange, CodeLayout, CodeMatches, CodeTyping, Move, NsRange, Point, Syntax};
 use std::{
     any::Any,
@@ -80,34 +79,6 @@ pub struct Brackets {
     at: usize,
     depth: usize,
     step: u8,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Device {
-    width: f64,
-    height: f64,
-    style: u8,
-    sized: bool,
-}
-
-pub fn preset(index: u8) -> DevicePreset {
-    DevicePreset::ALL
-        .get(usize::from(index))
-        .copied()
-        .unwrap_or(DevicePreset::Fit)
-}
-
-pub fn device(index: u8) -> Device {
-    let preset = preset(index);
-    let size = preset.size();
-    let bounds = size.unwrap_or_default();
-    Device {
-        width: bounds.width,
-        height: bounds.height,
-        style: preset.frame_style() as u8,
-        sized: size.is_some(),
-    }
 }
 
 #[derive(Clone)]
@@ -460,21 +431,6 @@ pub fn ranges(id: u64, output: &mut [Span]) -> usize {
 mod tests {
     use super::*;
     use crate::{DONE, free};
-
-    #[test]
-    fn preview_device_ids_round_trip_and_unknown_ids_fit_the_pane() {
-        for expected in DevicePreset::ALL {
-            let id = expected as u8;
-            assert_eq!(preset(id), expected);
-            let info = device(id);
-            assert_eq!(info.style, expected.frame_style() as u8);
-            assert_eq!(
-                info.sized.then_some((info.width, info.height)),
-                expected.size().map(|s| (s.width, s.height))
-            );
-        }
-        assert_eq!(preset(u8::MAX), DevicePreset::Fit);
-    }
 
     #[test]
     fn a_copy_keeps_its_own_text() {

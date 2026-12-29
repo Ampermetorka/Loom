@@ -7,7 +7,7 @@ mod sheet_layout;
 mod swift;
 mod variants;
 
-pub use loom_code_editor::preview::{DevicePreset, FrameStyle, StageLayout};
+pub use loom_code_editor::preview::{Canvas, StageLayout};
 pub use pane_model::{
     CompilationFailure, ConsentState, Event, EventLog, PreviewSymbol, SessionState, SessionTransition, StateSlot, TreeRow,
     literal,
