@@ -135,6 +135,6 @@ struct LoomInkShadow {
     func raster(of box: CGRect, scale: CGFloat) -> (pixels: CGRect, area: CGRect, away: CGFloat, offset: CGSize, blur: CGFloat)? {
         let r = loom_ink_raster(info, .init(box), scale, LoomRuntimeLimits.bitmapSide, LoomRuntimeLimits.bitmapPixels)
         guard r.valid else { return nil }
-        return (r.pixels.tokenRect, r.area.tokenRect, r.away, CGSize(width: r.x, height: r.y), r.blur)
+        return (r.pixels.tokenRect, r.area.tokenRect, CGFloat(r.away), CGSize(width: r.x, height: r.y), CGFloat(r.blur))
     }
 }

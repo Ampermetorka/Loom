@@ -1,3 +1,4 @@
+import CLoomBridge
 import CLoomHost
 import Foundation
 import LoomCore
@@ -98,7 +99,6 @@ public final class Painter {
     private(set) var screen = CGSize.zero
     var below: CGFloat = 0
     var wallpapers: [ObjectIdentifier: WallpaperMotion] = [:]
-    var wallpaperPictures: [WallpaperMotion.PictureKey: WallpaperMotion.Picture] = [:]
     let portableFills: PortableFills
     public var hovered: Element?
     var focusRing: (() -> (frame: CGRect, radius: CGFloat)?)?
@@ -1816,12 +1816,8 @@ public final class Painter {
     }
 
     static func stretched(_ from: CGPoint, _ to: CGPoint, _ size: CGSize) -> CGPoint {
-        let w = Double(size.width), h = Double(size.height)
-        guard w > 0, h > 0 else { return to }
-        let x = Double(to.x - from.x) / w, y = Double(to.y - from.y) / h, length = x * x + y * y
-        guard length > 0 else { return to }
-        let dx = x / w / length, dy = y / h / length, reach = dx * dx + dy * dy
-        return CGPoint(x: Double(from.x) + dx / reach, y: Double(from.y) + dy / reach)
+        let point = loom_gradient_stretch(from.x, from.y, to.x, to.y, size.width, size.height)
+        return CGPoint(x: point.x, y: point.y)
     }
 
     static func linear(_ from: CGPoint, _ to: CGPoint, _ stops: [(at: Double, ink: Ink)], _ size: CGSize) -> Gradient? {

@@ -7,10 +7,6 @@ extension LoomWallpaperMotion {
     func picture(_ wallpaper: Wallpaper, in frame: CGSize, at time: Double, reducesMotion: Bool = false) -> (picture: Picture, moving: Bool)? {
         picture(colors: wallpaper.colors, phase: wallpaper.phase, duration: wallpaper.duration, in: frame, at: time, reducesMotion: reducesMotion)
     }
-
-    func picture(_ wallpaper: Wallpaper, in frame: CGSize, at time: Double, reducesMotion: Bool = false, cache: inout [PictureKey: Picture], cachesStill: Bool = true) -> (picture: Picture, moving: Bool)? {
-        picture(colors: wallpaper.colors, phase: wallpaper.phase, duration: wallpaper.duration, in: frame, at: time, reducesMotion: reducesMotion, cache: &cache, cachesStill: cachesStill)
-    }
 }
 
 struct Wallpaper {
@@ -69,7 +65,7 @@ extension Painter {
             let motion = wallpapers[ObjectIdentifier(e)] ?? WallpaperMotion()
             wallpapers[ObjectIdentifier(e)] = motion
             motion.turn = turn
-            guard let (picture, moving) = motion.picture(wallpaper, in: frame.size, at: time, reducesMotion: reducesMotion, cache: &wallpaperPictures) else { return }
+            guard let (picture, moving) = motion.picture(wallpaper, in: frame.size, at: time, reducesMotion: reducesMotion) else { return }
             c.pixels(picture.bgra, width: picture.width, visible, picture: picture.frame(over: frame), radii)
             if moving { again(1.0 / 60) }
         }

@@ -128,3 +128,6 @@ control_calls! {
 }
 
 mod sampling;
+mod fire;
+mod gradient;
+mod wallpaper;

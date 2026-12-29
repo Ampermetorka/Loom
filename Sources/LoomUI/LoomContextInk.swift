@@ -469,7 +469,7 @@ public final class LoomContextInk {
                 var transform = CGAffineTransform(translationX: bounds.minX, y: bounds.minY)
                 let outline = LoomEffects.outline(r)
                 guard let path = (outline?.path(around: source) ?? source).copy(using: &transform) else { return nil }
-                let width = outline == nil ? max(0, LoomGradientPlan.number(r["stroke"]) ?? 0) : 0
+                let width = outline == nil ? max(0, r["stroke"]?.asCoordinate ?? 0) : 0
                 let cap = LoomSurfaceValues.lineCap(r["cap"]?.asString ?? "")
                 let join = LoomSurfaceValues.lineJoin(r["join"]?.asString ?? "")
                 let lineCap: CGLineCap = cap == .round ? .round : cap == .square ? .square : .butt
@@ -575,16 +575,11 @@ public final class LoomContextInk {
         guard let made = CGGradient(colorsSpace: LoomRasterSpace.sRGB, colors: colors as CFArray, locations: locations) else { return nil }
         let box = shape.bounds
         func point(_ unit: CGPoint) -> CGPoint { CGPoint(x: box.minX + unit.x * box.width, y: box.minY + unit.y * box.height) }
-        if type == "radial" {
-            let (center, edge) = LoomGradientPlan.radialPoints(g)
-            let radii = CGSize(width: abs(edge.x - center.x) * box.width, height: abs(edge.y - center.y) * box.height)
-            return Gradient(shape: shape, gradient: made, axis: .radial(point(center), radii))
-        }
-        let start: CGPoint, end: CGPoint
-        if let a = LoomGradientPlan.unitPoint(g["start"]), let b = LoomGradientPlan.unitPoint(g["end"]) {
-            (start, end) = (a, b)
-        } else {
-            (start, end) = LoomGradientPlan.gradientPoints(angle: LoomGradientPlan.number(g["angle"]) ?? 90)
+        let plan = LoomGradientPlan(g, colorCount: items.count)
+        let start = plan.startPoint, end = plan.endPoint
+        if plan.kind == .radial {
+            let radii = CGSize(width: abs(end.x - start.x) * box.width, height: abs(end.y - start.y) * box.height)
+            return Gradient(shape: shape, gradient: made, axis: .radial(point(start), radii))
         }
         return Gradient(shape: shape, gradient: made, axis: .linear(point(start), point(end)))
     }

@@ -565,6 +565,47 @@ pub(super) fn turned(angle: f64) -> f64 {
     }
 }
 
+impl Shape {
+    pub fn gradient(
+        kind: &str,
+        point: impl Fn(&str) -> Result<Option<[f64; 2]>>,
+        angle: impl FnOnce() -> Result<Option<f64>>,
+        turn: impl FnOnce() -> Result<Option<f64>>,
+    ) -> Result<Self> {
+        Ok(match kind {
+            "radial" => Self::Radial {
+                start: point("start")?.unwrap_or([0.5; 2]),
+                end: point("end")?.unwrap_or([1.0; 2]),
+            },
+            "conic" => {
+                let center = match point("center")? {
+                    Some(center) => center,
+                    None => point("start")?.unwrap_or([0.5; 2]),
+                };
+                let angle = match (turn()?, point("end")?) {
+                    (None, Some(end)) => (end[1] - center[1]).atan2(end[0] - center[0]),
+                    (angle, _) => turned(angle.unwrap_or(0.0)),
+                };
+                Self::Conic { center, angle }
+            }
+            _ => match (point("start")?, point("end")?) {
+                (Some(start), Some(end)) => Self::Axial { start, end },
+                _ => {
+                    let radians = angle()?.unwrap_or(90.0).to_radians();
+                    let (x, y) = (radians.cos() / 2.0, radians.sin() / 2.0);
+                    Self::Axial { start: [0.5 - x, 0.5 - y], end: [0.5 + x, 0.5 + y] }
+                }
+            },
+        })
+    }
+
+    pub fn stretched(from: [f64; 2], to: [f64; 2], size: [f64; 2]) -> [f64; 2] {
+        super::scene::stretched(from, to, size)
+    }
+
+    pub fn turn(angle: f64) -> f64 { turned(angle) }
+}
+
 fn gradient(fields: &Fields<'_>, theme: &mut Theme) -> Result<Option<Shades>> {
     let Some(colors) = fields.list("colors")?.filter(|colors| !colors.is_empty()) else {
         return Ok(None);
@@ -579,34 +620,12 @@ fn gradient(fields: &Fields<'_>, theme: &mut Theme) -> Result<Option<Shades>> {
             .map(|&v| fields.values.double(v).filter(|v| v.is_finite()));
         places.collect::<Option<Vec<_>>>()
     });
-    let shape = match fields.input("type")?.text() {
-        Some("radial") => Shape::Radial {
-            start: fields.point("start")?.unwrap_or([0.5; 2]),
-            end: fields.point("end")?.unwrap_or([1.0; 2]),
-        },
-        Some("conic") => {
-            let center = match fields.point("center")? {
-                Some(center) => center,
-                None => fields.point("start")?.unwrap_or([0.5; 2]),
-            };
-            let angle = match (fields.find("startAngle")?, fields.point("end")?) {
-                (None, Some(end)) => (end[1] - center[1]).atan2(end[0] - center[0]),
-                (angle, _) => turned(angle.and_then(|a| fields.values.double(a)).unwrap_or(0.0)),
-            };
-            Shape::Conic { center, angle }
-        }
-        _ => match (fields.point("start")?, fields.point("end")?) {
-            (Some(start), Some(end)) => Shape::Axial { start, end },
-            _ => {
-                let angle = fields.length("angle")?.unwrap_or(90.0).to_radians();
-                let (x, y) = (angle.cos() / 2.0, angle.sin() / 2.0);
-                Shape::Axial {
-                    start: [0.5 - x, 0.5 - y],
-                    end: [0.5 + x, 0.5 + y],
-                }
-            }
-        },
-    };
+    let shape = Shape::gradient(
+        fields.input("type")?.text().unwrap_or_default(),
+        |name| fields.point(name),
+        || fields.length("angle"),
+        || Ok(fields.find("startAngle")?.map(|a| fields.values.double(a).unwrap_or(0.0))),
+    )?;
     let mut inks = Vec::with_capacity(colors.len().max(2));
     for &color in colors {
         let ink = input(fields.values, color)?
