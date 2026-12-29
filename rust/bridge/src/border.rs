@@ -10065,6 +10065,7 @@ mod callers;
 mod portable_png;
 mod frame_clock;
 mod inline_media;
+mod display_link;
 mod ink;
 mod inspection;
 mod matrix;

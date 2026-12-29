@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod display;
 mod pacer;
 mod policy;
 mod registry;
