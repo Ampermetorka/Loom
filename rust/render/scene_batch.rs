@@ -1692,7 +1692,9 @@ impl Painter<'_> {
             let (batch_joined, lenses, layer) = (batch.joined.len(), batch.lenses.len(), batch.marks.here());
             self.dressed(batch, look.own, range.clone(), inner)?;
             super::exit_groups::preserve(&mut batch.sources[before..]);
-            if Marks::close_layer(batch, layer, |batch| layer::fade_end(canvas.alpha as f32, batch.keeps_wholes)) {
+            let hosted = !self.frame.resources.hosted_pages().is_empty()
+                && self.scene.commands[range.clone()].iter().any(|cmd| self.frame.hosted(cmd.instance).is_some());
+            if Marks::close_layer(batch, layer, |batch| layer::fade_end(canvas.alpha as f32, batch.keeps_wholes, hosted)) {
                 super::exit_groups::note_fade(batch, self.scene, (look.own, range), layer, true);
                 if super::stage(|s| s.frame.items.last().is_some_and(|item| super::exit_groups::sheet(item).is_some())) {
                     for (_, _, child) in batch.arrivals[arrivals..].iter_mut().filter(|(_, slot, _)| *slot == layer.1) {

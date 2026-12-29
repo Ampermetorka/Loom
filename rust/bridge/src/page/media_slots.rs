@@ -367,10 +367,11 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, presented: &[Input<'_>],
         Some((owner, side)) => Some((owner, side, page.unposed_frame(owner).ok()?)),
         None => None,
     };
+    let local = found.host.as_ref().filter(|_| found.matrices.is_empty() && cube.is_none() && found.path_scale.is_none()).map(|host| host.owner);
     let inspect = |page: &mut Page<'_>, index| {
         if !found.matrices.is_empty() || cube.is_some() && index == at as u32 { page.unposed_frame(index).ok() }
         else if found.path_scale.is_some() { page.scroll_frame(index, None).ok()? }
-        else { page.inspected_frame(index).ok() }
+        else { page.inspected_frame_in(index, local).ok() }
     };
     let mut frame = inspect(page, at as u32)?;
     let layout = page.snapshot().ok()?.layout;
@@ -421,7 +422,7 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, presented: &[Input<'_>],
     let mut clips = found.clips.iter().map(|clip| inspect(page, clip.owner)).collect::<Option<Vec<_>>>()?;
     let mut origin = match &found.host {
         Some(host) => {
-            let frame = inspect(page, host.owner)?;
+            let frame = if local.is_some() { Default::default() } else { inspect(page, host.owner)? };
             [frame.x + found.shift[0] - host.inside[0], frame.y + found.shift[1] - host.inside[1]]
         }
         None => [0., 0.],
