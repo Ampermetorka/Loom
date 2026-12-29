@@ -57,9 +57,12 @@ pub(super) struct Pointer {
 
 impl Pointer {
     pub(super) fn open(source: &str) -> Self {
-        let data: &'static [u8] = test_document(source).leak();
-        let surface = Surface { viewport: Size { width: 300., height: 400. }, now: 1., accessibility: true, ..Surface::default() };
-        let page = Page::open_bytes(data, Trust::App, &[], &[], surface, &mut Host).unwrap();
+        Self::load(test_document(source), Trust::App, 300., 400.)
+    }
+
+    pub(super) fn load(document: Vec<u8>, trust: Trust, width: f64, height: f64) -> Self {
+        let surface = Surface { viewport: Size { width, height }, now: 1., accessibility: true, ..Surface::default() };
+        let page = Page::open_bytes(document.leak(), trust, &[], &[], surface, &mut Host).unwrap();
         Self { page, surface, slop: SLOP, modifiers: 0, pressed: None, menus: Vec::new() }
     }
 
