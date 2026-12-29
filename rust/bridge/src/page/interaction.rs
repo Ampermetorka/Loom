@@ -1078,7 +1078,8 @@ pub(crate) fn accessibility_action(
                 let args = list(root)?;
                 let [_, Input::Bool(sensitive), ..] = args else { return None };
                 let mut series = SpokenSeries::requested(action, row, args);
-                if revision != current && !live.spoken_step.as_ref().is_some_and(|step| {
+                let only_moved = action == 14 && live.told == Some((revision, before));
+                if revision != current && !only_moved && !live.spoken_step.as_ref().is_some_and(|step| {
                     step.read == revision && step.reached == current && Some(step.series) == series && step.sensitive == *sensitive
                 }) {
                     *reason = super::Reason::Stale;
@@ -2733,6 +2734,47 @@ mod tests {
         assert!(!adjust(first, 0, 0, false, 2));
         let rows = told(id, false).unwrap();
         assert_eq!(rows[0][11], rows[1][11]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_reader_presses_a_page_that_only_moved_since_it_was_told() {
+        use Input::{Bool, Int, Null, Text};
+        let id = crate::page::host::tests::hosted_surface(&test_document(r#"state count = 0
+            VStack(spacing: 0) {
+                Rect().fill(.red).frame(width: 20, height: 20).keyframes(x: [0, 40], duration: 1, repeat: true)
+                Rect().frame(width: 100, height: 20).accessibility("Add", role: "button").onTap { count = count + 1 }
+                Text("\(count)")
+            }"#), 1, 4096);
+        let later = |seconds: f64| {
+            let time = [&b"LPI0"[..], &seconds.to_le_bytes()].concat();
+            assert_eq!(crate::page::step(id, Some(&time), Output::Advance).state, crate::DONE);
+        };
+        let read = || {
+            let rows = told(id, false).unwrap();
+            let add = rows.iter().find(|row| row[12] == format!("{:?}", Text("Add"))).unwrap();
+            let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+            (revision, add[0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse::<i64>().unwrap())
+        };
+        let press = |(revision, identity), seconds| {
+            let data = written(&[Int(identity), Bool(false), Int(0), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Input::Double(seconds)]);
+            let answer = accessibility_action(id, revision, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()));
+            if answer.state == crate::DONE { assert!(crate::free(answer.id)); }
+            answer.reason
+        };
+        later(0.1);
+        let first = read();
+        later(0.2);
+        later(0.3);
+        assert_ne!(first.0, crate::with_page_snapshot(id, |s| s.revision).unwrap());
+        assert_eq!(press(first, 0.3), 0);
+        assert!(told(id, false).unwrap().iter().any(|row| row[12] == format!("{:?}", Text("1"))));
+        later(0.4);
+        assert_eq!(press(first, 0.4), super::super::Reason::Stale as u32);
+        let second = read();
+        later(0.5);
+        assert_eq!(press(second, 0.5), 0);
+        assert_eq!(press(first, 0.5), super::super::Reason::Stale as u32);
         assert!(crate::free(id));
     }
 
