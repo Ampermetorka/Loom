@@ -1723,8 +1723,7 @@ pub fn refresh(handle: u64, input: &[u8], request: FrameRequest, output: &mut [u
     use loom_physics::limits::Watchdog;
     let mut reply = FrameResult { over: request.over, ..FrameResult::default() };
     let start = (request.tick && request.enabled && request.measurement.is_nan()).then(std::time::Instant::now);
-    let Ok(mut commands) = world_commands(input, 1) else { return reply };
-    commands.push(if request.tick {
+    let command = if request.tick {
         WorldCommand::Step {
             dt: request.elapsed,
             substeps: request.substeps.clamp(1, 16) as usize,
@@ -1732,14 +1731,21 @@ pub fn refresh(handle: u64, input: &[u8], request: FrameRequest, output: &mut [u
         }
     } else {
         WorldCommand::GetSnapshot(SNAP_ALL)
-    });
-    run_world(handle, Ok(commands), |bytes, records, dirty| {
+    };
+    let emit = |bytes: &[u8], records, dirty| {
         let Ok(snapshot) = describe_snapshot(bytes) else { return LOOM_PHYSICS_ERR_PROTOCOL };
         copy_snapshot(output, bytes, records, dirty);
         reply.length = bytes.len();
         reply.snapshot = snapshot;
         LOOM_PHYSICS_OK
-    });
+    };
+    if input == [0; 4] {
+        run_world(handle, Ok([command]), emit);
+    } else {
+        let Ok(mut commands) = world_commands(input, 1) else { return reply };
+        commands.push(command);
+        run_world(handle, Ok(commands), emit);
+    }
     if request.tick && request.enabled {
         let mut watch = Watchdog { over_budget: request.over, ..Watchdog::default() };
         let ms = start.map_or(request.measurement, |instant| instant.elapsed().as_secs_f64() * 1000.);
@@ -1750,9 +1756,9 @@ pub fn refresh(handle: u64, input: &[u8], request: FrameRequest, output: &mut [u
     reply
 }
 
-fn run_world(
+fn run_world<C: AsRef<[WorldCommand]> + IntoIterator<Item = WorldCommand>>(
     handle: u64,
-    decoded: Result<Vec<WorldCommand>, i32>,
+    decoded: Result<C, i32>,
     emit: impl FnOnce(&[u8], Range<usize>, Range<usize>) -> i32,
 ) -> i32 {
     let session_arc = {
@@ -1779,12 +1785,12 @@ fn run_world(
     let previous = step_records.take();
     let mut overlap_buf = Vec::new();
     let mut w = Writer::new(last_out);
-    let count = cmds.len();
+    let count = cmds.as_ref().len();
     if let [edits @ .., WorldCommand::Step {
         dt,
         substeps,
         snapshot_flags: SNAP_ALL,
-    }] = cmds.as_slice()
+    }] = cmds.as_ref()
         && edits.iter().all(|cmd| edited_body(cmd).is_some())
     {
         let (dt, substeps) = (*dt, *substeps);
