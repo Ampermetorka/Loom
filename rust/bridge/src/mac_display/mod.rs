@@ -3809,6 +3809,26 @@ fn mac_path_clears_malformed_geometry_but_keeps_the_byte_limit() {
 }
 
 #[test]
+fn mac_moving_mask_starts_before_and_ends_after_its_host() {
+    let host = Frame { x: 10., y: 4., width: 100., height: 20. };
+    let mut style = Style::default();
+    for (band, travel) in [(40., 140.), (0., 101.)] {
+        let operand = MaskOperand::Sweep { thinking: false, band: Some(band), alpha: 0.3, period: 1. };
+        assert_eq!(style.moving_mask(host, &operand), Some(()));
+        assert_eq!(style.args[4], travel);
+        if band == 40. {
+            assert_eq!(style.args, [-10., 14., 380., 20., 140., 0.]);
+            for (stop, expected) in style.radii[..3].iter().zip([170., 190., 210.]) {
+                assert!((stop * 380. - expected).abs() <= 1e-9);
+            }
+            let left = style.args[0] - style.args[2] / 2.;
+            assert!(left + travel <= host.x);
+            assert!(left + style.args[2] >= host.x + host.width);
+        }
+    }
+}
+
+#[test]
 fn mac_moving_mask_geometry_and_limits() {
     let bounds = Frame { x: 7., y: 13., width: 120., height: 30. };
     let mut style = Style::default();

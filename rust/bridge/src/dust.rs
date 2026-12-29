@@ -57,3 +57,27 @@ pub fn emitter(width: f64, height: f64) -> Emitter {
         rate,
     }
 }
+
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct Strip {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    alpha: f64,
+}
+
+pub fn strips(band: loom_runtime::display::MaskBand, bounds: Strip, scale: f64, by: f64, from: f64, out: &mut [Strip]) -> usize {
+    use loom_render::geometry::Edges;
+    let Strip { left, top, right, bottom, .. } = bounds;
+    let area = Edges { left, top, right, bottom };
+    let mut used = 0;
+    loom_render::mask_strips::visit(band, area, scale, [by, from], |Edges { left, top, right, bottom }, alpha| {
+        if let Some(slot) = out.get_mut(used) {
+            *slot = Strip { left, top, right, bottom, alpha };
+            used += 1;
+        }
+    });
+    used
+}

@@ -867,14 +867,8 @@ fn mask(fields: &Fields<'_>) -> Result<Option<MaskOperand>> {
             .filter(|v| v.is_finite()))
     };
     Ok(Some(match name {
-        Some("pending" | "thinking") => {
-            let thinking = name == Some("thinking");
-            MaskOperand::Sweep {
-                thinking,
-                band: number("band")?.filter(|n| *n > 0.),
-                alpha: number("alpha")?.unwrap_or(if thinking { 0.6 } else { 0.3 }),
-                period: number("period")?.unwrap_or(1.),
-            }
+        Some(name @ ("pending" | "thinking")) => {
+            return Ok(MaskOperand::moving(name, number("band")?, number("alpha")?, number("period")?));
         }
         Some("shimmer") => MaskOperand::Shimmer,
         _ => {

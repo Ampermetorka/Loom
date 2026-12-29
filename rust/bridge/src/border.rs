@@ -9537,6 +9537,16 @@ use crate::clock::ParsedCurve;
 
 control_calls! {
     fn loom_overlay_path(flight:crate::overlay::LoomOverlayFlight) -> crate::overlay::LoomOverlayPath = Default::default(), crate::overlay::path(flight);
+    fn loom_mask_strips(band:loom_runtime::display::MaskBand,bounds:crate::dust::Strip,scale:f64,by:f64,from:f64,out:*mut crate::dust::Strip,capacity:usize) -> usize = 0, {
+        lend_mut(out, capacity, |out| out.map_or(0, |out| crate::dust::strips(band, bounds, scale, by, from, out)))
+    };
+    fn loom_mask_sample(name:*const u8,count:usize,width:f64,time:f64,band:f64,alpha:f64,period:f64) -> loom_runtime::display::MaskBand = Default::default(), {
+        code_text(name, count, Default::default(), |name| {
+            loom_runtime::display::MaskOperand::moving(name, Some(band), Some(alpha), Some(period))
+                .and_then(|mask| mask.at(width, time)).unwrap_or_default()
+        })
+    };
+    fn loom_mask_alpha(band:loom_runtime::display::MaskBand,x:f64) -> f64 = 0., band.alpha(x);
     fn loom_dust_clock(state:dust_native::Clock,now:f64,frozen:bool) -> dust_native::Clock = state, state.sample(now,frozen);
     fn loom_dust_emitter(width:f64,height:f64) -> crate::dust::Emitter = Default::default(), crate::dust::emitter(width,height);
     fn loom_dust_births(width:f64,height:f64,density:f64,cap:f64,lifetime:f64) -> f64 = 0., dust_native::births(width,height,density,cap,lifetime);
@@ -11471,7 +11481,7 @@ use crate::flight;
 
 use loom_render::word_dust::{HostedWord as DustWord, native as dust_native};
 const _: () = assert!(size_of::<DustWord>() == 8 * size_of::<u64>());
-numbers!(ControlRect DustWord);
+numbers!(ControlRect DustWord crate::dust::Strip);
 
 control_calls! {
     fn loom_flight_prune(count:isize) -> bool = false, flight::prune(count);
