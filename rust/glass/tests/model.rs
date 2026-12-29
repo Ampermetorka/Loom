@@ -16,7 +16,9 @@ use loom_glass::{
 fn half_precision_rounding() {
     for (value, half) in [
         (0.0, 0.0),
+        (-0.0, -0.0),
         (1e-8, 0.0),
+        (-1e-8, -0.0),
         (3e-8, 5.9604645e-8),
         (1e-5, 1.001358e-5),
         (0.1, 0.099975586),
@@ -27,8 +29,10 @@ fn half_precision_rounding() {
         (65504.0, 65504.0),
         (65519.0, 65504.0),
         (65520.0, f32::INFINITY),
+        (f32::INFINITY, f32::INFINITY),
+        (f32::NEG_INFINITY, f32::NEG_INFINITY),
     ] {
-        assert_eq!(half_round(value), half);
+        assert_eq!(half_round(value).to_bits(), half.to_bits(), "{value}");
     }
     assert!(half_round(f32::NAN).is_nan());
     assert_eq!(sdf::half_bits(1.0), 0x3c00);
@@ -108,7 +112,11 @@ fn half_precision_rounds_to_the_nearest_even_step() {
         } else {
             rounded
         };
-        assert_eq!(half_round(x), expected.copysign(x), "{x}");
+        assert_eq!(
+            half_round(x).to_bits(),
+            expected.copysign(x).to_bits(),
+            "{x}"
+        );
     }
 }
 
@@ -168,9 +176,8 @@ fn color_matrices_match_the_product_of_their_steps() {
         }
         let color = fill.map(|[r, g, b, a]| Rgba::new(r, g, b, a));
         let rows = Rows::composite(white, black, s, color);
-        for (row, expected) in rows.0.iter().zip(&expected[..3]) {
-            assert_eq!(row[..5], expected[..]);
-        }
+        let packed = expected.map(|[r, g, b, a, offset]| [r, g, b, a, offset, 0.0, 0.0, 0.0]);
+        assert_eq!(rows.0, packed);
     }
 }
 
