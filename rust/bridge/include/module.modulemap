@@ -11,6 +11,7 @@ module CLoomBridge {
     header "loom_nav_grid.h"
     header "loom_language_server.h"
     header "loom_markdown.h"
+    header "loom_matrix.h"
     header "loom_ascii_3d.h"
     header "loom_mixer.h"
     header "loom_tile_gids.h"

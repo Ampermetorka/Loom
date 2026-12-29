@@ -9934,6 +9934,7 @@ mod portable_png;
 mod frame_clock;
 mod inline_media;
 mod ink;
+mod matrix;
 mod prelude;
 mod sections;
 use loom_render::text::letters;
