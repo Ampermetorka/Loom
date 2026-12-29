@@ -352,6 +352,12 @@ pub fn loom_host_page_ready(occurrence: u64) {
 
 #[cfg(feature = "desktop")]
 #[ffi_export]
+pub fn loom_host_page_child_ready(owner: u64, occurrence: u64) {
+    RUST_PAGE.with_borrow_mut(|page| page.child_ready(owner, occurrence))
+}
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
 pub fn loom_host_page_child(name: char_p::Ref<'_>, handle: u64, background: u32) -> bool {
     RUST_PAGE.with_borrow_mut(|page| page.child(name.to_str(), handle, background))
 }
