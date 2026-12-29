@@ -28,17 +28,6 @@ final class DatePartsTests: XCTestCase {
         }
     }
 
-    func testDaysAroundTheCalendarReformAndTheEdgesMatchTheCalendar() throws {
-        let days = Array(-141_800 ... -140_600) + Array(-800 ... 800) + Array(46_000 ... 48_000)
-        let edges: [Double] = [-62_135_596_800, -12_219_292_801, -12_219_292_800, -12_212_553_601, -12_212_553_600, -0.5, -1e-7, 0, 253_402_300_799]
-        for offset in [0, 50_400, -43_200] {
-            let zone = try XCTUnwrap(TimeZone(secondsFromGMT: offset))
-            check(days.map { Double($0) * 86_400 - 1 }, in: zone)
-            check(days.map { Double($0) * 86_400 + 43_199.75 }, in: zone)
-            check(edges, in: zone)
-        }
-    }
-
     func testRandomDatesInEveryTimeZoneMatchTheCalendar() throws {
         var bits: UInt64 = 1
         func random(_ range: ClosedRange<Double>) -> Double {
@@ -50,18 +39,6 @@ final class DatePartsTests: XCTestCase {
             let zone = try XCTUnwrap(TimeZone(identifier: name))
             for range in ranges {
                 check((0 ..< 12).map { _ in random(range) }, in: zone)
-            }
-        }
-    }
-
-    func testTimeDatePartsMatchesTheCalendar() throws {
-        for (utc, zone) in [(true, LoomDate.utc), (false, TimeZone.current)] {
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = zone
-            for step in -4_000 ... 4_000 {
-                let seconds = Double(step) * 86_399.25 * 47
-                let made = LoomLibraries.standard.callPure("time.dateParts", [.double(seconds), .bool(utc)])
-                XCTAssertEqual(made, .record(LoomRecord(fields(Date(timeIntervalSince1970: seconds), calendar))), "\(seconds)")
             }
         }
     }

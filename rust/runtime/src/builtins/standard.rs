@@ -1088,6 +1088,17 @@ mod tests {
             ),
             Ok(Null)
         );
+        let over_ascii = arena.push_text(&"a".repeat(65537)).unwrap();
+        let single_b = arena.push_text("b").unwrap();
+        assert_eq!(
+            call(
+                &constants,
+                &mut arena,
+                "text.replacing",
+                &[over_ascii, needle_val, single_b],
+            ),
+            Ok(Null)
+        );
         let over_needle = arena.push_text(&"a".repeat(65537)).unwrap();
         assert_eq!(
             call(

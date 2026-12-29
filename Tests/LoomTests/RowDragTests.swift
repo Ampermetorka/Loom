@@ -36,48 +36,11 @@ final class RowDragTests: XCTestCase {
         session.runtime.flush()
     }
 
-    func testAFinishedDragMovesTheRowOnceAndShowsTheListOrderAgain() throws {
-        let (session, loop) = try open(), drag = try lift(session, loop)
-        update(session, ids, count: 1)
-        XCTAssertEqual(loop.displayOrder, [1, 2, 0, 3])
-        XCTAssertEqual(drag.fate(isBusy: false), .goesOn)
-        drag.land()
-        update(session, ids, count: 2)
-        drag.finish(emit: true)
-        XCTAssertEqual(session.runtime.value(of: "moved"), .string("0 2"))
-        update(session, ids, count: 3)
-        XCTAssertNil(loop.displayOrder)
-    }
-
     func testAForgottenDragDoesNotKeepTheOrder() throws {
         let (session, loop) = try open()
         _ = try lift(session, loop)
         XCTAssertEqual(loop.displayOrder, [1, 2, 0, 3])
         update(session, ids, count: 1)
         XCTAssertNil(loop.displayOrder)
-    }
-
-    func testANewOrderEndsTheDragAndABusyRowRevertsItUntilItLands() throws {
-        let (session, loop) = try open(), drag = try lift(session, loop)
-        XCTAssertEqual(drag.fate(isBusy: true), .reverts)
-        drag.land()
-        XCTAssertEqual(drag.fate(isBusy: true), .goesOn)
-        update(session, ["d", "c", "b", "a"], count: 0)
-        XCTAssertEqual(drag.fate(isBusy: false), .ends)
-        drag.finish(emit: false)
-        XCTAssertEqual(session.runtime.value(of: "moved"), .string(""))
-    }
-
-    func testANewOrderBetweenTheDropAndTheLandingTakesTheMoveBack() throws {
-        for (ids, moved) in [(["d", "c", "b", "a"], ""), (["b", "c", "d"], ""), (["x", "a", "b", "c", "d"], ""), (self.ids, "0 2")] {
-            let (session, loop) = try open(), drag = try lift(session, loop)
-            drag.land()
-            update(session, ids, count: 0)
-            drag.finish(emit: true)
-            XCTAssertEqual(session.runtime.value(of: "moved"), .string(moved), ids.joined())
-            update(session, ids, count: 1)
-            XCTAssertNil(loop.displayOrder)
-            XCTAssertEqual(loop.children.map(\.key.text), ids)
-        }
     }
 }

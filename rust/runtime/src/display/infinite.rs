@@ -390,4 +390,26 @@ mod tests {
             assert_eq!((scene.wake, scene.next_wake()), (None, Some(FRAME)));
         }
     }
+
+    #[test]
+    fn ring_clamps_progress_and_only_restarts_when_style_changes() {
+        let mut ring = Ring::default();
+        ring.apply(118, Input::Double(-3.0));
+        assert_eq!(ring.progress, Some(0.0));
+        ring.apply(118, Input::Double(7.0));
+        assert_eq!(ring.progress, Some(1.0));
+        let mut motion = Motion::default();
+        let first = Ring { progress: Some(0.5), width: Some(2.0), inset: 2.0 };
+        let _ = motion.arc(first, Some(0.0), false);
+        let initial_begin = motion.sweep.unwrap().begin;
+        let _ = motion.arc(first, Some(0.2), false);
+        assert_eq!(motion.sweep.unwrap().begin, initial_begin);
+        let mut same = Ring { progress: None, width: Some(2.0), inset: 2.0 };
+        same.apply(118, Input::Double(0.5));
+        let _ = motion.arc(same, Some(0.3), false);
+        assert_eq!(motion.sweep.unwrap().begin, initial_begin);
+        let changed = Ring { progress: Some(0.8), width: Some(2.0), inset: 2.0 };
+        let _ = motion.arc(changed, Some(0.4), false);
+        assert_eq!(motion.sweep.unwrap().begin, 0.4);
+    }
 }

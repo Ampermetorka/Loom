@@ -518,3 +518,192 @@ pub(super) fn day_start(v: Values<'_>, args: &[Value], facts: &[Value]) -> Resul
         _ => Err(Error::InvalidReference),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn jdn_reference(seconds: f64, offset: i32) -> [i64; 9] {
+        let local = (seconds - EPOCH).floor() + EPOCH + f64::from(offset);
+        let unix_day = (local / 86_400.0).floor() as i64;
+        let tod = local as i64 - unix_day * 86_400;
+        let jdn = unix_day + 2_440_588;
+        let (year, month, day) = if jdn < 2_299_161 {
+            let b = jdn + 1524;
+            let c = ((b as f64 - 122.1) / 365.25).floor() as i64;
+            let d = (365.25 * c as f64).floor() as i64;
+            let e = ((b - d) as f64 / 30.6001).floor() as i64;
+            let day = b - d - (30.6001 * e as f64).floor() as i64;
+            let month = if e < 14 { e - 1 } else { e - 13 };
+            let year = if month > 2 { c - 4716 } else { c - 4715 };
+            (year, month, day)
+        } else {
+            let alpha = ((jdn as f64 - 1_867_216.25) / 36_524.25).floor() as i64;
+            let a = jdn + 1 + alpha - alpha.div_euclid(4);
+            let b = a + 1524;
+            let c = ((b as f64 - 122.1) / 365.25).floor() as i64;
+            let d = (365.25 * c as f64).floor() as i64;
+            let e = ((b - d) as f64 / 30.6001).floor() as i64;
+            let day = b - d - (30.6001 * e as f64).floor() as i64;
+            let month = if e < 14 { e - 1 } else { e - 13 };
+            let year = if month > 2 { c - 4716 } else { c - 4715 };
+            (year, month, day)
+        };
+        let is_leap = if year <= 1582 {
+            year % 4 == 0
+        } else {
+            year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        };
+        let month_lengths = [
+            31,
+            if is_leap { 29 } else { 28 },
+            31,
+            30,
+            31,
+            30,
+            31,
+            31,
+            30,
+            31,
+            30,
+            31,
+        ];
+        let mut ordinal: i64 = month_lengths[..(month - 1) as usize].iter().sum::<i64>() + day;
+        if year == 1582 && (month > 10 || (month == 10 && day >= 15)) {
+            ordinal -= 10;
+        }
+        let weekday = (unix_day + 4).rem_euclid(7) + 1;
+        [
+            year,
+            month,
+            day,
+            weekday,
+            tod / 3600,
+            tod / 60 % 60,
+            tod % 60,
+            i64::from(offset),
+            ordinal,
+        ]
+    }
+
+    fn read_fields(
+        c: &Constants<'_>,
+        arena: &Arena,
+        value: Value,
+        include_ordinal: bool,
+    ) -> Vec<i64> {
+        let values = Values { constants: c, arena };
+        let Value::Record(range) = value else {
+            panic!("expected record, got {value:?}");
+        };
+        let (keys, vals) = values.record(range).unwrap();
+        let names = if include_ordinal {
+            &[
+                "year",
+                "month",
+                "day",
+                "weekday",
+                "hour",
+                "minute",
+                "second",
+                "tzOffset",
+                "dayOfYear",
+            ][..]
+        } else {
+            &["year", "month", "day", "weekday", "hour", "minute", "second", "tzOffset"][..]
+        };
+        assert_eq!(keys.len(), names.len());
+        names
+            .iter()
+            .map(|&name| {
+                keys.iter()
+                    .zip(vals.iter())
+                    .find_map(|(&key, &val)| {
+                        (values.string(key).ok() == Some(name)).then_some(val)
+                    })
+                    .and_then(|v| values.integer(v))
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn days_around_the_calendar_reform_and_edges_match_the_calendar() {
+        let constants = Constants::default();
+        let mut days = Vec::new();
+        days.extend(-141_800..=-140_600);
+        days.extend(-800..=800);
+        days.extend(46_000..=48_000);
+        let edges = [
+            -62_135_596_800.0,
+            -12_219_292_801.0,
+            -12_219_292_800.0,
+            -12_212_553_601.0,
+            -12_212_553_600.0,
+            -0.5,
+            -1e-7,
+            0.0,
+            253_402_300_799.0,
+        ];
+        for offset in [0, 50_400, -43_200] {
+            let mut arena = Arena::default();
+            for &day in &days {
+                for seconds in [day as f64 * 86_400.0 - 1.0, day as f64 * 86_400.0 + 43_199.75] {
+                    let result = date_parts(&constants, &mut arena, seconds, offset, true).unwrap();
+                    let actual = read_fields(&constants, &arena, result, true);
+                    assert_eq!(actual, jdn_reference(seconds, offset), "{seconds} offset {offset}");
+                }
+            }
+            for &seconds in &edges {
+                let result = date_parts(&constants, &mut arena, seconds, offset, true).unwrap();
+                let actual = read_fields(&constants, &arena, result, true);
+                assert_eq!(actual, jdn_reference(seconds, offset), "edge {seconds} offset {offset}");
+            }
+        }
+        let mut arena = Arena::default();
+        let before_val = date_parts(&constants, &mut arena, -12_219_292_801.0, 0, true).unwrap();
+        let before = read_fields(&constants, &arena, before_val, true);
+        assert_eq!(before, [1582, 10, 4, 5, 23, 59, 59, 0, 277]);
+        let after_val = date_parts(&constants, &mut arena, -12_219_292_800.0, 0, true).unwrap();
+        let after = read_fields(&constants, &arena, after_val, true);
+        assert_eq!(after, [1582, 10, 15, 6, 0, 0, 0, 0, 278]);
+    }
+
+    #[test]
+    fn random_dates_across_offsets_and_time_date_parts_match_the_calendar() {
+        let constants = Constants::default();
+        let mut bits: u64 = 1;
+        let mut random = |low: f64, high: f64| {
+            bits = bits
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            low + ((bits ^ (bits >> 29)) >> 11) as f64 / 9_007_199_254_740_992.0 * (high - low)
+        };
+        let ranges = [
+            (-12_220_000_000.0, 253_402_300_799.0),
+            (-3_000_000_000.0, 4_000_000_000.0),
+            (1_600_000_000.0, 1_900_000_000.0),
+        ];
+        for offset_hours in -12..=14 {
+            let offset = offset_hours * 3600;
+            let mut arena = Arena::default();
+            for &(low, high) in &ranges {
+                for _ in 0..24 {
+                    let seconds = random(low, high);
+                    let result = date_parts(&constants, &mut arena, seconds, offset, true).unwrap();
+                    let actual = read_fields(&constants, &arena, result, true);
+                    assert_eq!(actual, jdn_reference(seconds, offset), "{seconds} offset {offset}");
+                }
+            }
+        }
+        for offset in [0, 3600, -18_000, 19_800] {
+            let mut arena = Arena::default();
+            for step in -4_000..=4_000 {
+                let seconds = step as f64 * 86_399.25 * 47.0;
+                let result = date_parts(&constants, &mut arena, seconds, offset, false).unwrap();
+                let actual = read_fields(&constants, &arena, result, false);
+                assert_eq!(actual, &jdn_reference(seconds, offset)[..8], "{seconds} offset {offset}");
+            }
+        }
+    }
+}

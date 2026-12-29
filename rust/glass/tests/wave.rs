@@ -82,3 +82,51 @@ fn the_same_draws_give_the_shapes_of_the_reference_waves() {
         }
     }
 }
+
+#[test]
+fn seeds_repeat_and_unseeded_models_differ() {
+    let spec = WaveSpec::default();
+    let shape = |seed| WaveModel::new(3, seed).parameters(200.0, &spec);
+    assert_eq!(shape(Some(7)), shape(Some(7)));
+    assert_ne!(shape(Some(7)), shape(Some(8)));
+    assert_ne!(shape(None), shape(None));
+}
+
+#[test]
+fn copied_models_advance_independently_from_the_same_random_state() {
+    let spec = WaveSpec::default();
+    let mut bar = WaveModel::new(3, Some(i64::MAX));
+    bar.advance(0.6);
+    let mut another = bar.clone();
+    another.set_level(1.0);
+    another.advance(2.0);
+    assert_eq!(bar.target(), 0.0);
+    assert_ne!(bar.parameters(180.0, &spec), another.parameters(180.0, &spec));
+    bar.set_level(1.0);
+    bar.advance(2.0);
+    assert_eq!(bar.parameters(180.0, &spec), another.parameters(180.0, &spec));
+    let mut disc = loom_glass::wave::DiscModel::new(Some(0));
+    let mut lifted = disc.clone();
+    lifted.set_active(true);
+    lifted.advance(1.5);
+    assert!(disc.is_settled());
+    assert!(!disc.is_active());
+    assert_ne!(disc.presence(), lifted.presence());
+    disc.set_active(true);
+    disc.advance(1.5);
+    assert_eq!(disc.parameters(60.0, false), lifted.parameters(60.0, false));
+}
+
+#[test]
+fn default_overflow_and_flat_wave_parameters_match_spec() {
+    assert_eq!(
+        WaveSpec::default().overflow(),
+        (20.0_f64 * 1.7 * 0.25 * 1.3 + 16.0 + 2.0 + 18.0 + 0.5).ceil()
+    );
+    let flat_spec = WaveSpec::new(loom_glass::wave::WaveFields {
+        flat: true,
+        ..Default::default()
+    });
+    let flat = WaveModel::new(3, Some(1)).parameters(100.0, &flat_spec);
+    assert!((1..24).step_by(2).all(|index| flat[index] == 0.0));
+}

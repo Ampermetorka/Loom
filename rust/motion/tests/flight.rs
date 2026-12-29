@@ -112,18 +112,38 @@ fn testRetargetPreservesAllFourVelocitiesAndSizeProgressUntilSettled() {
     let (r, f) = m.sample(0.125);
     close(r.width(), 96.9512515198134, 1e-9);
     close(r.height(), 70.94645637620977, 1e-9);
-    let next = m.retargeted(target, t, springs(true));
-    for (a, b) in m.channels().iter().zip(next.channels()) {
+    let next = m.retargeted(target, elapsed(t * 2., 0., 2.), springs(true));
+    let after = next.sample(0.).0;
+    close(after.mid_x(), r.mid_x(), 1e-10);
+    close(after.mid_y(), r.mid_y(), 1e-10);
+    close(after.width(), r.width(), 1e-10);
+    close(after.height(), r.height(), 1e-10);
+    let expected_velocities = [
+        1676.526824254689,
+        2069.9974054573204,
+        1945.7736104042858,
+        829.2159646109561,
+    ];
+    let expected_from = [r.mid_x(), r.mid_y(), r.width(), r.height()];
+    for (((a, b), v), from) in m
+        .channels()
+        .iter()
+        .zip(next.channels())
+        .zip(expected_velocities)
+        .zip(expected_from)
+    {
+        close(b.from, from, 1e-10);
         close(b.from, a.value(t), 1e-10);
+        close(b.initial_velocity, v, 1e-10);
         close(b.initial_velocity, a.velocity(t), 1e-10);
         close(b.value(0.), a.value(t), 1e-10);
         close(b.velocity(0.), a.velocity(t), 1e-10)
     }
     close(next.sample(0.).1, f, 1e-10);
     assert_eq!(next.sample(1.).0, target);
-    let settled = m.retargeted(target, m.duration, springs(true));
+    let settled = m.retargeted(target, elapsed(m.duration, 0., 1.), springs(true));
     assert_eq!(settled.sample(0.), (B, 1.));
-    assert!(settled.channels().iter().all(|c| c.velocity(0.) == 0.))
+    assert!(settled.channels().iter().all(|c| c.initial_velocity == 0. && c.velocity(0.) == 0.))
 }
 #[test]
 fn testSmoothstepClampsAndStepsAtFirstEdgeForNonIncreasingEdges() {

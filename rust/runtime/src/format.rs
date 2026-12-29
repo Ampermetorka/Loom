@@ -103,6 +103,7 @@ mod tests {
             ("%2$lld after %1$ld", vec!["1", "2"], "2 after 1"),
             ("%llld %l@ %l", vec!["1"], "%llld %l@ %l"),
             ("100% of %@, {0}%", vec!["a"], "100% of a, a%"),
+            ("%2$@/{0}", vec!["", "🌐\0x"], "🌐\0x/"),
         ] {
             assert_eq!(
                 fill(

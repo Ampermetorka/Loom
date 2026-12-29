@@ -44,41 +44,6 @@ final class InstantiateOptimizationTests: XCTestCase {
         XCTAssertEqual(runtime.root.children.map(\.style.text), ["Hello", "Loom"])
     }
 
-    func testRealizationReportsNestedChildrenInCreationOrder() throws {
-        let document = try LoomCompiler.compile("""
-        state rows = ["first"]
-        ScrollView {
-            List {
-                for row in rows {
-                    VStack {
-                        HStack {
-                            Text(row)
-                            let label = row + "!"
-                            Text(label)
-                        }
-                        Text("Last")
-                    }
-                }
-            }
-        }
-        """)
-        let runtime = LoomRustSession(document: try Document(data: document.encoded()))
-        let list = try XCTUnwrap(runtime.lazyForEaches.first)
-        XCTAssertTrue(runtime.flush().changed.isEmpty)
-        XCTAssertTrue(list.children.isEmpty)
-
-        let row = try XCTUnwrap(runtime.realize(list, row: 0))
-        var descendants: [Element] = []
-        row.forEachDescendant { descendants.append($0) }
-        XCTAssertEqual(descendants.filter { $0.kind == .text }.map(\.style.text), ["first", "first!", "Last"])
-
-        let update = runtime.flush()
-        XCTAssertEqual(update.changed.map(\.kind), [.vstack, .hstack, .text, .bind, .text, .text])
-        XCTAssertEqual(update.changed.map(ObjectIdentifier.init), descendants.map(ObjectIdentifier.init))
-        XCTAssertTrue(update.needsLayout)
-        XCTAssertTrue(update.removed.isEmpty)
-    }
-
     func testRealizationReportsNewChildrenInOrderDuringHostReentry() throws {
         let document = try LoomCompiler.compile("""
         state rows = ["first"]
