@@ -721,6 +721,7 @@ pub(super) struct Source {
     entered: Option<Pose>,
     /// What the exits hosted by this view drew into it, and which exits those are.
     ghosts: Vec<(Range<usize>, Vec<u64>)>,
+    lifts: bool,
 }
 
 impl Source {
@@ -984,7 +985,7 @@ pub(super) fn walk(
     }).collect();
     let ghosts = ghosts.filter(|_| !raised);
     let outer = batch.scope.replace(scope.clone());
-    let drawn = sliced(batch, scene, scope, &sources, ghosts, alpha, [0; 4], &mut draw);
+    let drawn = sliced(batch, scene, scope, &sources, ghosts, alpha, [0; 5], &mut draw);
     (batch.scope, batch.row) = (outer, 0..0);
     drawn
 }
@@ -997,7 +998,7 @@ fn sliced<Draw: FnMut(&mut Batch<'_>, Range<usize>) -> Result<(), Error>>(
     sources: &[&drawing::ExitSource],
     ghosts: Option<&Groups>,
     alpha: f64,
-    marks: [usize; 4],
+    marks: [usize; 5],
     draw: &mut Draw,
 ) -> Result<(), Error> {
     let sources = || sources.iter().copied();
@@ -1062,6 +1063,12 @@ fn sliced<Draw: FnMut(&mut Batch<'_>, Range<usize>) -> Result<(), Error>>(
     }
     let boundary = |cut: usize| cuts.binary_search(&cut).ok().and_then(|at| boundaries.get(at)).ok_or(Error::Group);
     let items = |range: &Range<usize>| Ok::<_, Error>(boundary(range.start)?.0.end..boundary(range.end)?.0.start);
+    for source in sources().filter(|source| source.lifts && !row.contains(&source.start)) {
+        let span = items(&(source.start..source.end))?;
+        if !span.is_empty() {
+            batch.marks.lifted.push((span, source.id));
+        }
+    }
     for source in sources().filter(|source| !row.contains(&source.start)) {
         let Range { start, end } = items(&(source.start..source.end))?;
         let held = boundary(source.start)?.1.end..boundary(source.end)?.1.start;
@@ -1090,6 +1097,10 @@ fn sliced<Draw: FnMut(&mut Batch<'_>, Range<usize>) -> Result<(), Error>>(
         let mut matched = Vec::with_capacity(source.matched.len());
         for (range, element) in &source.matched {
             matched.push((items(range)?, *element));
+        }
+        for view in source.lifted.iter().map(|&at| &scene.exits.sources[at]) {
+            let span = batch.marks.lifted.iter().rev().find(|(_, id)| *id == view.id).map(|(span, _)| span.clone());
+            matched.extend(span.filter(|span| start <= span.start && span.end <= end).map(|span| (span, view.element)));
         }
         let slides = if source.slides.is_empty() { Vec::new() } else { slides(batch, marks, scene, source, start..end) };
         let cuts = moving_cuts(batch, marks, scene, source, start..end);
@@ -1170,6 +1181,7 @@ fn hold_unseen(
         saved: None,
         entered: None,
         ghosts: Vec::new(),
+        lifts: false,
     });
     preserve(&mut batch.sources[held..]);
     batch.sweeps.truncate(swept);
@@ -1188,7 +1200,7 @@ fn hold_unseen(
 
 fn slides(
     batch: &Batch<'_>,
-    [from, ..]: [usize; 4],
+    [from, ..]: [usize; 5],
     scene: &drawing::Scene,
     source: &drawing::ExitSource,
     items: Range<usize>,
@@ -1271,7 +1283,7 @@ pub(super) fn note_fade(
     batch: &mut Batch<'_>,
     scene: &drawing::Scene,
     (own, body): (u32, Range<usize>),
-    ([_, _, from, _], start): ([usize; 4], usize),
+    ([_, _, from, ..], start): ([usize; 5], usize),
     is_closed: bool,
 ) {
     let before = scene.exits.fades.partition_point(|(range, _)| range.start < body.start);
@@ -1288,7 +1300,7 @@ pub(super) fn note_fade(
     batch.marks.fades.push(Fade { at: range.start, items, is_closed, track: track.clone() });
 }
 
-fn dims(batch: &Batch<'_>, [_, _, from, _]: [usize; 4], source: &drawing::ExitSource, items: &Range<usize>) -> Vec<Fade> {
+fn dims(batch: &Batch<'_>, [_, _, from, ..]: [usize; 5], source: &drawing::ExitSource, items: &Range<usize>) -> Vec<Fade> {
     let found = batch.marks.fades.get(from..).unwrap_or_default().iter();
     found.filter(|fade| (source.start..source.end).contains(&fade.at) && items.start <= fade.items.start && fade.items.end <= items.end).cloned().collect()
 }
@@ -1320,7 +1332,7 @@ fn close_faded(shape: &mut Shape, factor: f64) -> bool {
 
 fn moving_cuts(
     batch: &Batch<'_>,
-    [_, from, ..]: [usize; 4],
+    [_, from, ..]: [usize; 5],
     scene: &drawing::Scene,
     source: &drawing::ExitSource,
     items: Range<usize>,
@@ -1431,6 +1443,7 @@ fn captured(batch: &Batch<'_>, scene: &drawing::Scene, source: &drawing::ExitSou
         saved: None,
         entered,
         ghosts: batch.marks.ghosts.iter().filter(|(span, _)| start <= span.start && span.end <= end).cloned().collect(),
+        lifts: source.lifts,
     }
 }
 
@@ -1443,7 +1456,7 @@ pub(super) fn keep_settled(
 ) -> Result<(), Error> {
     let leaving: Vec<_> = scene.exits.sources.iter().filter(|source| {
         source.start == commands.start && source.end == commands.end && source.entered.is_some()
-            && source.scales.is_empty() && source.fades.is_empty() && source.colors.is_empty() && source.matched.is_empty()
+            && source.scales.is_empty() && source.fades.is_empty() && source.colors.is_empty() && source.matched.is_empty() && source.lifted.is_empty()
     }).collect();
     if leaving.is_empty() {
         return Ok(());
@@ -1858,7 +1871,7 @@ impl Groups {
                 let begun = std::cell::RefCell::new(vec![None; source.cuts.len()]);
                 let mut part = |batch: &mut Batch<'_>, span: Range<usize>, opacity: f64, swept: Option<&Sweep>| {
                     let (items, record) = swept.map_or((items, record), |sweep| (&sweep.record.items[..], &sweep.record));
-                    let has_edge = batch.has_edge || swept.is_some();
+                    let has_edge = batch.has_edge || swept.is_some() || source.lifts;
                     let repositions = scales || geometry.is_some();
                     let seen = stage(|s| s.visible_clip(None)).filter(|_| repositions || transformed || has_edge);
                     if (repositions || transformed || has_edge) && seen.is_none() {
@@ -1973,7 +1986,7 @@ impl Groups {
                             };
                             let own = source.clip(index, &held, slid.unwrap_or_default(), sample.time, f64::from(s.scale))
                                 .filter(|_| geometry.is_none());
-                            let within = own.unwrap_or_else(|| if repositions || transformed { source.freed(&held) } else { held });
+                            let within = own.unwrap_or_else(|| if repositions || transformed || source.lifts { source.freed(&held) } else { held });
                             if cuts_anew && !masks_only && let Some(whole) = whole(index) {
                                 if index == whole.items.start {
                                     if let Some(inner) = &whole.inner {
@@ -3527,6 +3540,7 @@ mod tests {
             outer: None,
             saved: None,
             ghosts: Vec::new(),
+            lifts: false,
             entered: None,
         }];
         preserve(&mut sources);
@@ -3574,6 +3588,7 @@ mod tests {
             outer: None,
             saved: None,
             ghosts: Vec::new(),
+            lifts: false,
             entered: None,
         };
         Source { scroll_snap, ..source }
@@ -3823,6 +3838,7 @@ mod tests {
             outer: None,
             saved: None,
             ghosts: Vec::new(),
+            lifts: false,
             entered: None,
         };
         let groups = Groups { previous: vec![(source, recorded)] };
@@ -4053,6 +4069,7 @@ mod tests {
             outer: None,
             saved: None,
             ghosts: Vec::new(),
+            lifts: false,
             entered: None,
         };
         let mut scene = DrawingScene::default();

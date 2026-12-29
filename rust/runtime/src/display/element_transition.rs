@@ -522,6 +522,14 @@ impl Departure {
         }
     }
 
+    fn has_side(&self) -> bool {
+        matches!(self.style, ExitStyle::Side(..))
+    }
+
+    fn lifts_out(&self) -> bool {
+        self.lifts && matches!(&self.style, ExitStyle::Side(text, _) if Side::read(text, crate::number::parse_double).blur.is_some())
+    }
+
     pub fn during(mut self, page: &PageLayout) -> Self {
         let update = page.entrances.running;
         let left_with_branch = self.branch.is_some_and(|(element, id)| !page.present(element, id));
