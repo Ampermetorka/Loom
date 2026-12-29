@@ -23,7 +23,13 @@ mod scenario;
 #[cfg(feature = "language-server")]
 use loom_tools::scenario;
 
+#[cfg(not(feature = "language-server"))]
+#[path = "../../tools/src/budget/limits.rs"]
+mod budget;
+mod budgets;
 mod scenarios;
+#[cfg(feature = "language-server")]
+use loom_tools::budget;
 
 #[cfg(not(feature = "language-server"))]
 #[path = "../../tools/src/find/matching.rs"]
@@ -71,6 +77,9 @@ pub(crate) fn request(_: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                 .spawn_scoped(scope, move || {
                     use loom_compiler::language::Fields;
                     let request = loom_compiler::json::read(input, 2_000_032, 52, true)?;
+                    if request.string("operation") == Some("budget") {
+                        return Some(budgets::call(&request));
+                    }
                     if request.string("operation") == Some("scenario") {
                         return Some(scenarios::call(&request));
                     }
