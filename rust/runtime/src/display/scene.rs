@@ -1752,7 +1752,7 @@ impl PageLayout {
         self.on_path(e, frame, self.turn_of(e, frame))
     }
 
-    fn turn_of(&self, e: u32, frame: Frame) -> Option<Affine> {
+    pub(super) fn turn_of(&self, e: u32, frame: Frame) -> Option<Affine> {
         let turn = self.turn(e);
         (turn != Turn::STILL).then(|| self.turned(e, turn, frame))
     }
@@ -3334,8 +3334,7 @@ impl Traversal<'_> {
         } else {
             None
         };
-        if let Some(mut tilt) = tilt {
-            self.tilts.apply_roll(&mut tilt);
+        if let Some(tilt) = tilt {
             let mut light_moves = false;
             let bounds = around(own);
             if let Self::Layout(page) = self && page.tilts.follow(e, &tilt, scope.stage(), bounds, scope.transform()) {
@@ -3351,9 +3350,10 @@ impl Traversal<'_> {
                     into.tilt_pointers.push(PointerBox { frame: bounds, inverse });
                 }
             }
-            let unit = owned_effects.as_deref().or_else(|| self.effects.get(&e).map(Arc::as_ref))
-                .and_then(|fx| fx.anchor).map_or([0.5; 2], |a| a.unit(self.layout.tree.n(e).has(bit::RTL)));
-            let look = self.tilts.look(e, &tilt, [layer.width, layer.height], grid.density().max(1.), unit);
+            let current = owned_effects.as_deref().or_else(|| self.effects.get(&e).map(Arc::as_ref));
+            let Some(look) = self.tilt_look(e, current, [layer.width, layer.height], grid.density().max(1.)) else {
+                return;
+            };
             if !look.is_visible {
                 return;
             }
