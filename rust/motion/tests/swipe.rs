@@ -213,3 +213,28 @@ fn targets_follow_a_catch_a_resize_and_a_new_release() {
         assert_eq!(motion.state(), reference.state());
     }
 }
+
+#[test]
+fn a_settling_row_ignores_invalid_time_and_stops_at_the_target() {
+    let mut motion = dragged(0., false);
+    motion.settle(80., 0., true, false);
+    for seconds in [0., -1., f64::NAN, f64::INFINITY] {
+        motion.advance(seconds);
+        assert_eq!((motion.body().value, motion.body().velocity), (0., 0.));
+    }
+    for _ in 0..240 {
+        motion.advance(1. / 120.);
+    }
+    assert!(motion.is_at_rest());
+    assert_eq!((motion.body().value, motion.body().velocity), (80., 0.));
+}
+
+#[test]
+fn settling_the_row_transfers_only_velocity_toward_its_target() {
+    for (speed, position, expected) in [(500., 0., 500.), (-500., 0., 0.), (500., 99., 100.), (500., 100., 0.)] {
+        let mut motion = dragged(position, false);
+        assert_eq!(motion.body().value, position);
+        motion.settle(100., speed, true, false);
+        assert_eq!(motion.body().velocity, expected);
+    }
+}
