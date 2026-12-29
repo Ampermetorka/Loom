@@ -207,7 +207,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if document.uses(.steps) {
             runtime.root.forEachInSubtree { e in if e.kind == .tokenField, e.textLayout is TokenList { type.tokens(e).presented() } }
         }
-        syncInputState(at: time)
+        syncInputState()
         if let page = hostedPage { checkSpelling(page) }
         if document.uses(.physics) { painter.bodies = hostedPage }
         if !painter.tilts.isEmpty { hostTilt([]) }
@@ -269,9 +269,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if rustHoldsRow || rustDragWindow != nil || events.first?.first == .int(6) && Self.rustTypist === self, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
         let tab = rustHoldsTab, modifiers = modifiers | UInt32(Self.pointerModifiers(modifiers).rawValue)
         if tab || events.first?.first == .int(2) && document.uses(.onTextAction) || rustHoldsRow && reorder?.drag.isActive == true || picksChart && (events.first?.first == .int(1) || events.first?.first == .int(6)), let event = events.first, events.count == 1 {
-            let command: [Value] = [.string("pointer"), .list(event), .double(p.x), .double(p.y), .int(Int(modifiers)), .double(tabEventTime), .bool(LoomView.buttonPointer), .double(dragThreshold), .double(0)]
-            guard runtime.accept(command, reply: { _ in }) != nil else { return false }
-            redraw()
+            guard pagePointer(event, p, modifiers) != nil else { return false }
             return hostedPage?.readMotion() == true && tab
         }
         guard drawsRustPage, !swipePress else { return false }
@@ -347,7 +345,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if runtime.hasPendingChanges { hostingView?.hostIsBehind = true }
         if !runtime.lazyForEaches.isEmpty { keepElements() }
         hostedPage.wake { _ = layout(in: size) }
-        endStoppedInput(at: clock.now)
+        endStoppedInput()
         if syncSearches() { _ = layout(in: size) }
     }
 
@@ -457,7 +455,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func wakeForReading() {}
     private var holdsRustSwipe: Bool { false }
     private func dropRustSwipe() {}
-    @discardableResult func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, keepsFocus: Bool = false) -> Bool { false }
+    @discardableResult func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, keepsFocus: Bool = false) -> Bool {
+        guard let event = events.first else { return false }
+        if event.first == .int(0) {
+            guard let e = hit(p, Self.interactive)?.element, [.slider, .stepSlider, .colorPicker, .chart, .chartLegend, .chartPreview, .pieChart].contains(e.kind) else { return false }
+        }
+        _ = pagePointer(event, p, modifiers)
+        return false
+    }
     private func hostedMove(_ p: CGPoint, held: Bool, modifiers: UInt32) -> Bool { false }
     func followCursor(_ p: CGPoint, scrolling: Bool = false) {}
     var usesWheelFrames: Bool { false }
@@ -465,6 +470,19 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     @discardableResult func endRustWheel(_ phase: Int, velocity: CGPoint = .zero) -> Bool { false }
     func stretchRustPage(_ p: CGPoint, by delta: Double, vertical: Bool) -> Bool { false }
     #endif
+    private func pagePointer(_ event: [Value], _ p: CGPoint, _ modifiers: UInt32) -> Bool? {
+        #if LOOM_PORTABLE
+        let buttons = LoomView.buttonPointer
+        #else
+        let buttons = false
+        #endif
+        var handled = false
+        let command: [Value] = [.string("pointer"), .list(event), .double(p.x), .double(p.y), .int(Int(modifiers)), .double(tabEventTime), .bool(buttons), .double(dragThreshold), .double(0)]
+        guard runtime.accept(command, reply: { _ = $0.byte(); handled = ($0.byte() ?? 0) & 4 != 0 }) != nil else { return nil }
+        redraw()
+        return handled
+    }
+
     public let origin: AnyObject?
     #if !LOOM_ANDROID_DEMO
     let models: LoomModelAssetSource?
@@ -534,10 +552,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public static var speller: LoomSpellingChecker?
     #endif
     var wasActive = false
-    private var drag: Element?
     private var adjusted: TimeEntry?
-    private var scrubState = LoomScrubState()
-    private var knobGrab: CGPoint?
     package var gestures = LoomGestureState()
     private var pressedToken: (hit: TokenList.Hit, keepsFocus: Bool)?
     private var passed = false
@@ -550,7 +565,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var stirred = false
     private var composed: (text: String, session: UInt64)?
     private var selectingText = false, selectionGrew = false, clearing = false
-    private var legendPress: ChartLegendPress?
     private var traced = ""
     private var longPress: (() -> Void)?
     let tooltips: Tooltips
@@ -1038,7 +1052,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             let e = selection.element
             if !fieldIsVisible(e) || e?.style.selectable != true || e.map({ type.selectable($0).text }) != selection.text { painter.selection = nil }
         }
-        syncInputState(at: time)
+        syncInputState()
         if syncSearches() { root = layout(in: size) }
         adjusted = nil
         if dressByState(), !themeListeners.isEmpty { root = layout(in: size) }
@@ -1187,7 +1201,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func keepElements() {
         gestures.drag?.follow(in: runtime)
         gestures.press?.follow(in: runtime)
-        session.keptElements = [hostRow, pressedChild?.hostElement, segmenting, painter.field?.element, focused, painter.selection?.element, painter.timeEntry?.element, gestures.magnifyTarget, gestures.rotateTarget, painter.pressed, gestures.press?.element, drag, gestures.drag?.element, painter.reorder?.row, painter.bar.held, hoverHandler.element, scrubState.active?.element, scrubState.hover?.element].compactMap { $0 }
+        session.keptElements = [hostRow, pressedChild?.hostElement, segmenting, painter.field?.element, focused, painter.selection?.element, painter.timeEntry?.element, gestures.magnifyTarget, gestures.rotateTarget, painter.pressed, gestures.press?.element, gestures.drag?.element, painter.reorder?.row, painter.bar.held, hoverHandler.element].compactMap { $0 }
             + drops.elements + painter.swipes.elements
             + painter.stepThumbs.values.map(\.element)
     }
@@ -1422,7 +1436,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var topHit: (element: Element, local: CGPoint)?
         var questions = LoomHoverTargets.Questions(in: runtime, color: relights && painter.hoverColors, content: relights && painter.stateContent,
                                                   segments: painter.glass.enabled, chart: painter.hasCharts)
-        if drawsRustPage { questions.remove(.scrub) }
+        questions.remove(.scrub)
         var found = LoomHoverTargets(questions)
         let showsTooltip = self.showsTooltip
         if let point, !painter.bar.isPressed {
@@ -1445,7 +1459,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let cause {
             if !drawsRustPage { hoverTextAction(at: p) }
             if hoverSegments(p, found.segments?.element) { acted = true }
-            if !drawsRustPage, hoverScrub(found.scrub, at: p) { acted = true }
             #if !LOOM_ANDROID_DEMO
             if scenes?.hover(p) == true { acted = true }
             #endif
@@ -1642,13 +1655,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return loom_host_redraw()
         }
         if bodyPointer(held ? .drag : .up, p) { return loom_host_redraw() }
-        if held { legendPress?.move(to: p) }
         if !held { cancelGlass() }
         if held, dragGlass(p) { return loom_host_redraw() }
         if held, pointerPress?.isHeld != true, let e = painter.pressed, e.kind == .segments, let local = local(p, in: e) { painter.dragTitles(e, to: local) }
-        if held, let e = drag {
-            if e.kind == .chartPreview { slideChart(e, p) } else if e.kind == .slider, e.style.vertical { dragKnob(e, to: p) } else { slide(e, p) }
-        }
         #if LOOM_PORTABLE && !os(Android)
         if held { dragRustEntry(p, modifiers: modifiers) }
         #endif
@@ -1685,7 +1694,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         } else if let e = painter.pressed {
             dragPress(e, to: p)
         }
-        hover(p, cause: .move, redraws: !rests, relights: !held || painter.pressed != nil && drag == nil)
+        hover(p, cause: .move, redraws: !rests, relights: !held || painter.pressed != nil && painter.pressed?.kind != .stepSlider)
     }
 
     private var restsUnderPointer: Bool {
@@ -1917,12 +1926,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         releaseBar()
         pressEnd(at: nil)
         if let held = gestures.drag?.last { _ = gestureMouseUp(held, time: clock.now, modifiers: []) }
-        (drag, pressedSpoiler) = (nil, nil)
+        pressedSpoiler = nil
         (selecting, selectingText, selectionGrew, clearing) = (false, false, false, false)
         cancelReorder()
-        let scrubbing = scrubState.cancel()
-        (painter.scrub, painter.leftPress) = (nil, nil)
-        if endsScrub, let scrubbing { runtime.perform(action: scrubbing.action, on: scrubbing.element, arguments: [.string("end"), .null]) }
+        painter.leftPress = nil
         let child = pressedChild
         pressedChild = nil
         child?.settlePress(endsScrub: endsScrub)
@@ -2028,7 +2035,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         clearing = false
         (selectingText, selectionGrew) = (false, false)
         (painter.pressed, painter.leftPress) = (nil, nil)
-        legendPress = nil
         endPress()
         pressEnd(at: nil)
         gestures.pressedPoint = p
@@ -2072,12 +2078,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if Field.takes(e), !Field.opens(e) { return }
         if Self.textKeepsPress, selectingText, painter.selection?.element !== e { return startPress(onText: true) }
-        if e.kind == .colorPicker {
-            gestures.drag = nil
-            guard !drawsRustPage, !e.style.disabled, let at = self.local(p, in: e) else { return }
-            drag = e
-            return change(e, .string(ColorPicker.of(e).press(at, in: e.layerFrame.size)))
-        }
+        if e.kind == .colorPicker { gestures.drag = nil; return }
         if e.kind == .segments, !e.style.disabled, let control = painter.glassControl(e), let at = self.local(p, in: e) {
             focus(nil)
             gestures.drag = nil
@@ -2136,48 +2137,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return
         }
         startPress(onText: selectingText)
-        if e.kind == .slider || e.kind == .stepSlider {
-            if drawsRustPage, e.kind == .slider { return }
-            if e.kind == .stepSlider, !painter.track(e).pressArea.contains(local) { return }
-            if LoomSliderStep.isResetClick(clicks: clicks, style: e.style) {
-                change(e, .double(LoomSliderStep.resetValue(for: e.style)))
-                return
-            }
-            drag = e
-            scrubState.clearActive()
-            if let slider = VerticalSlider(e) {
-                knobGrab = nil
-                #if !LOOM_ANDROID_DEMO
-                if slider.length > 0, slider.knob(at: LoomSliderLayout.fraction(of: e.style), scale: painter.scale).contains(local) { knobGrab = p }
-                #endif
-                return
-            }
-            if LoomSeekBar.takes(e) {
-                startScrub(e)
-                if !LoomSeekBar.isLive(e), let at = self.local(p, in: e) {
-                    painter.scrub = (e, fraction(e, at: at))
-                    runtime.reportScrub(.move, of: e)
-                }
-                return
-            }
-            if LoomSeekBar.hasKnob(e) { startScrub(e) }
-            slide(e, p)
-            return
-        }
-        if e.kind == .chartPreview {
-            if drawsRustPage { return }
-            drag = e
-            if let range = ChartPreview.of(e).state.beginDrag(at: local.x, in: ChartPreview.area(e.frame.size), clicks: clicks) { choose(range, in: e) }
-            return
-        }
+        if e.kind == .slider || e.kind == .stepSlider || e.kind == .chartPreview { return }
         pointerPress = LoomPointerPress(on: e, from: p, checksWindowHit: checksWindowPointer(e))
-        if e.kind == .chartLegend {
-            if !drawsRustPage, let press = pressLegend(e, local, at: p) {
-                legendPress = press
-                press.waitForSolo { clock.schedule($0, $1) }
-            }
-            return
-        }
+        if e.kind == .chartLegend { return }
         if e.kind == .segments, !e.style.disabled, let at = self.local(p, in: e) { painter.holdTitles(e, at: at) }
         if LoomPointerPress.takesHold(e) {
             if !selectingText, pressedLink == nil {
@@ -2208,7 +2170,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if drawsRustPage { painter.scrollPaths?.follow(self) }
         if button == 0 {
             let tap = pressedChild == nil && gestures.drag?.finishes(at: p, threshold: pressSlop) != true && painter.menu == nil && !buttonPressCancelled && !clearing && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
-            let tab = rustHoldsTab, picks = tap || tab || (rustHoldsRow && reorder?.drag.isActive == true) || drag?.kind == .stepSlider || painter.pressed?.kind == .segments || picksChart
+            let tab = rustHoldsTab, picks = tap || tab || (rustHoldsRow && reorder?.drag.isActive == true) || painter.pressed?.kind == .stepSlider || painter.pressed?.kind == .segments || picksChart
             let local = pointerPress?.checksWindowHit == true ? painter.pressed.flatMap { windowPointerHit($0, at: p) } : nil
             if hostedPointer(!rustHoldsRow && reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(1), .double(p.x), .double(p.y), local.map { .list([.double($0.x), .double($0.y)]) } ?? .null, .bool(!picks), .int(selectingText ? 1 : clicks)]], at: p, modifiers: modifiers) || tab { return }
         }
@@ -2276,28 +2238,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #if !LOOM_ANDROID_DEMO
         scenes?.release(at: p)
         #endif
-        if let e = drag, e.kind == .colorPicker {
-            drag = nil
-            if let hex = ColorPicker.of(e).release() { change(e, .string(hex)) }
-            return loom_host_redraw()
-        }
-        if let e = drag, e.kind == .stepSlider { releaseStep(e) }
         let selectsText = Self.textKeepsPress && (selectingText || selectionGrew)
         offerSelection()
         selecting = false
         selectingText = false
-        finishScrub(at: p)
-        drag = nil
         loom_host_redraw()
         if let e = pressedSpoiler {
             pressedSpoiler = nil
             if spoiler(at: p) === e { uncover(e) }
             return
-        }
-        if let press = legendPress {
-            legendPress = nil
-            if buttonPressCancelled { press.cancel() } else { press.release(at: p) }
-            painter.pressed = nil
         }
         let pressed = painter.pressed
         painter.pressed = nil
@@ -2480,15 +2429,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if let at = self.local(p, in: e), let index = painter.segment(of: e, at: at) { pick(e, index) }
             return
         }
-        if e.kind == .chartLegend, !s.disabled {
-            if !drawsRustPage, let ids = legendTarget(e).hitChip(at: local).flatMap(legendTarget(e).toggle) { showSeries(ids, in: e) }
-            return
-        }
-        if e.kind == .chart, !s.disabled, drawsRustPage || zoomChart(e, local) { return }
-        if e.kind == .pieChart, !s.disabled {
-            if !drawsRustPage, let id = PieChart.of(e).click(at: local), let action = s.onChange { runtime.perform(action: action, on: e, arguments: [.string(id)], directInput: true) }
-            return loom_host_redraw()
-        }
+        if !s.disabled, [.chartLegend, .chart, .pieChart].contains(e.kind) { return }
         hostActivation?(e)
         guard runtime.writeToggle(e, to: side ?? (currentValue(s) == 0), directInput: modifiers & 32 == 0) else { return }
         guard let action = s.onTap else { return }
@@ -2501,22 +2442,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return ChartLegendTarget(legend: legend, frames: legend.frames(type, width: e.frame.width))
     }
 
-    private func pressLegend(_ e: Element, _ local: CGPoint, at p: CGPoint) -> ChartLegendPress? {
-        ChartLegendPress(on: legendTarget(e), at: local, windowPoint: p, find: { [weak self, weak e] p in
-            guard let self, let e, painter.pressed === e, fieldIsVisible(e), !e.style.disabled, !isBusy(e), let local = inside(p, of: e) else { return nil }
-            return (legendTarget(e), local)
-        }, choose: { [weak self, weak e] ids in
-            if let self, let e { showSeries(ids, in: e) }
-        })
-    }
-
     private func showSeries(_ ids: [String], in e: Element) { ChartCard(around: e).choose(ids, in: e, runtime: runtime) }
-
-    private func slideChart(_ e: Element, _ p: CGPoint) {
-        guard !e.style.disabled, !isBusy(e), let local = inside(p, of: e),
-              let range = ChartPreview.of(e).state.continueDrag(to: local.x, in: ChartPreview.area(e.frame.size)) else { return }
-        choose(range, in: e, dragging: true)
-    }
 
     private func choose(_ range: ClosedRange<Double>, in e: Element, dragging: Bool = false) {
         ChartCard(around: e).choose(range, in: e, on: ChartPreview.of(e), dragging: dragging, runtime: runtime)
@@ -2529,29 +2455,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         loom_host_redraw()
     }
 
-    private func slide(_ e: Element, _ p: CGPoint) {
-        guard !e.style.disabled, !isBusy(e), let local = local(p, in: e) else { return }
-        if e.kind == .colorPicker {
-            if let color = ColorPicker.of(e).drag(to: local, in: e.layerFrame.size) { change(e, .string(color)) }
-            return
-        }
-        if e.kind == .stepSlider {
-            slideStep(e, to: local)
-            return loom_host_redraw()
-        }
-        let result = scrubState.drag(e, atX: local.x, width: e.frame.width, fraction: fraction(e, at: local))
-        if let event = result.hover { runtime.report(event) }
-        switch result.step {
-        case .none: break
-        case let .seekPreview(fraction, value):
-            painter.scrub = (e, fraction)
-            runtime.reportScrub(.move, value, of: e)
-            loom_host_redraw()
-        case let .seekLive(value), let .knob(value), let .step(value):
-            change(e, .double(value))
-        }
-    }
-
     func local(_ p: CGPoint, in e: Element) -> CGPoint? {
         guard painter.isTilted(e) else { return layer(e).inverse?.apply(p) }
         let shift = CGPoint(x: e.frame.minX - e.layerFrame.minX, y: e.frame.minY - e.layerFrame.minY)
@@ -2560,69 +2463,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func inside(_ p: CGPoint, of e: Element) -> CGPoint? { painter.isTilted(e) ? painter.inside(p, of: e) : window(e).inverse?.apply(p) }
 
-    private func fraction(_ e: Element, at local: CGPoint) -> Double {
-        LoomSeekBar.trackFraction(e, at: local, in: e.frame.size, trackWidth: e.layerFrame.width)
-    }
-
-    private func scrubValue(_ e: Element, at local: CGPoint, trackFraction: Double) -> Double { LoomSeekBar.scrubValue(e, atX: local.x, width: e.frame.width, trackFraction: trackFraction) }
-
-    private func startScrub(_ e: Element) {
-        if let action = scrubState.start(e, rowKey: LoomLazyAnchor.rowKey(above: e, in: runtime)) {
-            runtime.reportScrub(.start, of: e, to: action)
-        }
-    }
-
-    private func finishScrub(at p: CGPoint) {
-        painter.scrub = nil
-        switch scrubState.finish(element: drag, isBusy: isBusy, isAttached: { LoomLazyAnchor.isAttached($0, in: runtime) }, sameRow: { LoomLazyAnchor.rowKey(above: $0, in: runtime) == $1 }) {
-        case .none: return
-        case let .endOnly(e, action):
-            guard fieldIsVisible(e) else { return }
-            runtime.reportScrub(.end, of: e, to: action)
-        case .finish:
-            guard let e = drag, let local = local(p, in: e) else { return }
-            switch LoomSeekBar.releaseStep(for: e) {
-            case .knob:
-                slide(e, p)
-                runtime.reportScrub(.end, of: e)
-            case let .track(emitsTrailingMove):
-                runtime.reportScrub(.end, of: e)
-                change(e, .double(LoomSeekBar.value(for: e.style, fraction: fraction(e, at: local))))
-                if emitsTrailingMove { runtime.reportScrub(.move, of: e) }
-            case .vertical:
-                guard let slider = VerticalSlider(e), knobGrab == nil, CGRect(origin: .zero, size: e.frame.size).contains(local) else { return }
-                guard let next = slider.clickedValue(at: local.y, style: e.style) else {
-                    return step(e, to: LoomSeekBar.value(for: e.style, fraction: fraction(e, at: local)))
-                }
-                change(e, .double(next))
-            case .none: break
-            }
-        }
-    }
-
-    private func dragKnob(_ e: Element, to p: CGPoint) {
-        guard let last = knobGrab, let from = local(last, in: e), let to = local(p, in: e) else { return }
-        knobGrab = p
-        nudge(e, by: from.y - to.y)
-    }
-
     private func nudge(_ e: Element, by points: CGFloat) {
         guard accepts(e), let slider = VerticalSlider(e),
               let next = slider.nudgedValue(from: currentValue(e.style), by: points, style: e.style) else { return }
         change(e, .double(next))
-    }
-
-    private var holdsSeekBar: Bool { drag.map { LoomSeekBar.takes($0) || LoomSeekBar.hasKnob($0) } == true }
-
-    private func scrubValue(_ e: Element, under p: CGPoint) -> Double? {
-        local(p, in: e).map { scrubValue(e, at: $0, trackFraction: fraction(e, at: $0)) }
-    }
-
-    private func hoverScrub(_ found: LoomHoverTargets.Target?, at p: CGPoint?) -> Bool {
-        guard runtime.scrubHandlers || scrubState.hasHover, !holdsSeekBar else { return false }
-        let events = scrubState.moveHover(to: found?.element, value: found.flatMap { e, _ in p.flatMap { scrubValue(e, under: $0) } })
-        events.forEach(runtime.report)
-        return !events.isEmpty
     }
 
     func holdDelay(_ p: CGPoint) -> Double? {
@@ -3004,7 +2848,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         scrollActions.cancel(e)
         _ = closeSwipes()
         cancelLongPress()
-        (pressedChild, painter.pressed, drag, swipePress, selecting, selectingText) = (nil, nil, nil, false, false, false)
+        (pressedChild, painter.pressed, swipePress, selecting, selectingText) = (nil, nil, false, false, false)
         exitChildren(at: p)
         _ = painter.bar.show(e)
         hover(p)
@@ -3096,13 +2940,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return !closed.isEmpty && runtime.hasPendingChanges
     }
 
-    private func endStoppedInput(at time: Double) {
-        if let e = drag, !fieldIsVisible(e) || (e.style.disabled || isBusy(e)) && (e.kind == .colorPicker || e.kind == .stepSlider || LoomSeekBar.hasKnob(e)) {
-            if e.kind == .colorPicker { ColorPicker.of(e).cancel() }
-            (drag, painter.scrub) = (nil, nil)
-        }
+    private func endStoppedInput() {
         followSegmenting()
-        followSteps(dragged: drag, at: time)
         if let pressed = painter.pressed, pressed.kind == .button || clearing, pressed.style.disabled || isBusy(pressed) {
             cancelLongPress()
             painter.pressed = nil
@@ -3118,8 +2957,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return root
     }
 
-    private func syncInputState(at time: Double) {
-        endStoppedInput(at: time)
+    private func syncInputState() {
+        endStoppedInput()
         defer { if let drag = painter.textDrag, !drag.isCurrent(with: painter.field) { cancelTextDrag() } }
         if let entry = painter.timeEntry {
             if let e = entry.element, fieldIsVisible(e), !e.style.disabled { entry.sync(e) } else { focus(nil) }
