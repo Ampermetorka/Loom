@@ -8867,6 +8867,24 @@ control_calls! {
             })
         }
     };
+    fn loom_match_timing(style:bool,seconds:f64,limit:f64,update:bool,duration:f64) -> loom_motion::layer_motion::MatchTiming = Default::default(),
+        loom_motion::layer_motion::match_timing(style, seconds, limit, update, duration);
+    fn loom_match_copy(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, clock::copy_matches(id);
+    fn loom_match_begin(id:u64,leaving:bool) -> () = (), {
+        clock::matches(id, |views| views.begin(leaving));
+    };
+    fn loom_match_add(id:u64,left:bool,key:*const u8,length:usize,link:u64,place:usize) -> bool = false,
+        code_text(key, length, false, |name| clock::matches(id, |views| {
+            if left { views.add_left(name,link,place); !name.is_empty() }
+            else { views.note(name,link,place); true }
+        }).unwrap_or(false));
+    fn loom_match_take(id:u64,key:*const u8,length:usize,flags:*const u8,count:usize) -> clock::Selection = clock::Selection::default(),
+        code_text(key, length, clock::Selection::default(), |name| lend(flags,count,|flags| {
+            clock::matches(id, |views| views.take_with(name, |_, index| {
+                flags.and_then(|items| items.get(index)).is_some_and(|&flag| flag != 0)
+            })).flatten().map(|(index, retain)| clock::Selection { index: index + 1, retain }).unwrap_or_default()
+        }));
+    fn loom_match_taken(id:u64,link:u64) -> bool = false, clock::matches(id, |views| views.is_taken(link)).unwrap_or(false);
     fn loom_host_spring(omega:f64,damping:f64) -> clock::HostSpring = clock::HostSpring::new(loom_motion::SpringCurve::new(0.,1.)),
         clock::HostSpring::new(loom_motion::SpringCurve::new(omega,damping));
     fn loom_host_settling_spring(mass:f64,stiffness:f64,damping:f64,duration:f64) -> clock::HostSpring = clock::HostSpring::new(loom_motion::SpringCurve::new(0.,1.)),
