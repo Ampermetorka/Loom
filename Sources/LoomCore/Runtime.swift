@@ -3296,7 +3296,7 @@ public final class LoomRuntime {
             if deferLazyForRust && lazyAllowed && (e.layoutParent?.kind == .list || e.layoutParent?.kind == .hlist) {
                 e.lazyRows = []; e.rowHeights = []; e.children = []
                 registerLazyList(e)
-                let sticky = stickyTemplate(e.node, node).deps
+                let sticky = stickyTemplate(e.node).deps
                 var merged = SlotSet(); swap(&merged, &e.deps); merged.formUnion(sticky); swap(&merged, &e.deps)
                 deferredLazyLists.append(e)
             } else {
@@ -3307,7 +3307,7 @@ public final class LoomRuntime {
                     e.rowHeights = hintedHeights(e, items)
                     e.children = []
                     registerLazyList(e)
-                    let sticky = stickyTemplate(e.node, node).deps
+                    let sticky = stickyTemplate(e.node).deps
                     var merged = SlotSet()
                     swap(&merged, &e.deps)
                     merged.formUnion(sticky)
@@ -4500,7 +4500,7 @@ public final class LoomRuntime {
         case .forEach where e.isLazy:
             let node = nodes[Int(e.node)]
             if own { refreshRowHeights(e, node: node, changed: changed, localsChanged: localsChanged, items: reflectedItems) }
-            if e.sectionRows != nil && (refreshing || localsChanged || stickyInputsChanged(e, node: node, changed: changed)) {
+            if e.sectionRows != nil && (refreshing || localsChanged || stickyInputsChanged(e, changed: changed)) {
                 updateSticky(e, from: 0) { refreshSticky(e, node: node, items: reflectedItems ?? forEachItems(e, node: node)) }
             }
         default:
@@ -5231,6 +5231,7 @@ public final class LoomRuntime {
         var expressions: [Int32] = []
         var readsIndex = false
         var neighbours: StickyNeighbours?
+        var single: Int?
     }
 
     private struct StickyNeighbours {
@@ -5240,7 +5241,7 @@ public final class LoomRuntime {
 
     private var stickyTemplates: [Int32: StickyTemplate] = [:]
 
-    private func stickyTemplate(_ id: Int32, _ node: Node) -> StickyTemplate {
+    private func stickyTemplate(_ id: Int32) -> StickyTemplate {
         if let template = stickyTemplates[id] { return template }
         guard var reply = activePage?.handle?.observe([.string("headerInputs"), .int(Int(id))]),
               let headed = reply.byte(), let count = reply.count() else { return StickyTemplate() }
@@ -5249,71 +5250,21 @@ public final class LoomRuntime {
             guard let index = reply.count(), nodes.indices.contains(index) else { return StickyTemplate() }
             template.stickyNodes.append(Int32(index))
         }
-        while let index = reply.count(), exprs.indices.contains(index) { template.expressions.append(Int32(index)) }
-        for x in template.expressions {
-            template.deps.formUnion(exprs[Int(x)].deps)
-            template.readsIndex = template.readsIndex || expressionReadsLocal(x, index: Int32(node.locals) + 1)
+        while let index = reply.count(), exprs.indices.contains(index) {
+            template.expressions.append(Int32(index))
+            template.deps.formUnion(exprs[index].deps)
         }
-        if template.readsIndex { template.neighbours = stickyNeighbours(id, node, template.expressions) }
+        template.readsIndex = reply.byte() != 0
+        if let reach = reply.byte(), reach > 0, let target = forEachBinding(id)?.target {
+            template.neighbours = StickyNeighbours(reach: Int(reach), otherDeps: template.deps.subtracting(SlotSet(target.slot)))
+        }
+        template.single = reply.count()
         stickyTemplates[id] = template
         return template
     }
 
-    private func stickyNeighbours(_ id: Int32, _ node: Node, _ expressions: [Int32]) -> StickyNeighbours? {
-        guard let target = forEachBinding(id)?.target else { return nil }
-        var neighbours = StickyNeighbours()
-        for x in expressions {
-            guard let reach = neighbourReach(exprs[Int(x)].code, target: target, index: Int32(node.locals) + 1) else { return nil }
-            neighbours.reach = Swift.max(neighbours.reach, reach)
-            neighbours.otherDeps.formUnion(exprs[Int(x)].deps.subtracting(SlotSet(target.slot)))
-        }
-        return neighbours
-    }
-
-    private func neighbourReach(_ code: [Instr], target: ListTarget, index: Int32) -> Int? {
-        var jumps = Set<Int>()
-        for instruction in code {
-            switch instruction {
-            case let .jump(to), let .jumpIfFalse(to), let .shortCircuit(_, to): jumps.insert(Int(to))
-            case .push, .slot, .local, .field, .index, .unary, .binary, .call, .concat: break
-            default: return nil
-            }
-        }
-        var reach = 0
-        var at = 0
-        while at < code.count {
-            let start = at
-            switch code[at] {
-            case let .slot(slot) where Int(slot) == target.slot:
-                at += 1
-                if let name = target.field {
-                    guard at < code.count, case let .field(site) = code[at], site.name == name else { return nil }
-                    at += 1
-                }
-                guard at + 1 < code.count, case .local(index) = code[at] else { return nil }
-                at += 1
-                if case .index = code[at] {
-                    at += 1
-                } else {
-                    guard at + 2 < code.count, case let .push(.int(step)) = code[at], (-8...8).contains(step),
-                          case let .binary(op) = code[at + 1], op == .add || op == .sub, case .index = code[at + 2] else { return nil }
-                    reach = Swift.max(reach, abs(step))
-                    at += 3
-                }
-            case .local(index):
-                guard at + 2 < code.count, case .push(.int(0)) = code[at + 1],
-                      case let .binary(op) = code[at + 2], op == .eq || op == .ne else { return nil }
-                at += 3
-            default:
-                at += 1
-            }
-            if at - start > 1, (start + 1..<at).contains(where: { jumps.contains($0) }) { return nil }
-        }
-        return reach
-    }
-
-    private func stickyInputsChanged(_ e: Element, node: Node, changed: SlotSet) -> Bool {
-        let template = stickyTemplate(e.node, node)
+    private func stickyInputsChanged(_ e: Element, changed: SlotSet) -> Bool {
+        let template = stickyTemplate(e.node)
         return template.deps.intersects(changed) && template.expressions.contains { affected($0, changed) }
     }
 
@@ -5461,33 +5412,10 @@ public final class LoomRuntime {
         }
     }
 
-    private func singleHeaderIndex(_ node: Node) -> Int? {
-        var index: Int?
-        for id in node.children {
-            let child = nodes[Int(id)]
-            switch child.kind {
-            case .conditional:
-                guard index == nil, child.children.count == 1,
-                      case let .expr(x)? = child.prop(.condition) else { return nil }
-                switch exprs[Int(x)].fast {
-                case let .binary(.local(slot), .constant(.int(value)), .eq),
-                     let .binary(.constant(.int(value)), .local(slot), .eq):
-                    guard slot == Int(node.locals) + 1 else { return nil }
-                    index = value
-                default: return nil
-                }
-            case .bind, .group: return nil
-            default:
-                if child.prop(.sticky) != nil || child.prop(.section) != nil { return nil }
-            }
-        }
-        return index
-    }
-
     private func stickyRows(_ e: Element, node: Node, items: [Value], range: Range<Int>) -> StickyRows {
         var rows = StickyRows()
         var selected = range
-        if trust == .app, profiler == nil, stickyTemplate(e.node, node).readsIndex, let index = singleHeaderIndex(node) {
+        if trust == .app, profiler == nil, let index = stickyTemplate(e.node).single {
             guard range.contains(index) else { return rows }
             selected = index..<(index + 1)
         }
@@ -5510,11 +5438,11 @@ public final class LoomRuntime {
         e.stickyRows = rows.sticky.isEmpty && !rows.sections.isEmpty ? nil : rows.sticky
         e.sectionRows = rows.sections
         e.fixedStickyRows = rows.fixed
-        if !rows.sticky.isEmpty { e.stickyNodes = stickyTemplate(e.node, nodes[Int(e.node)]).stickyNodes }
+        if !rows.sticky.isEmpty { e.stickyNodes = stickyTemplate(e.node).stickyNodes }
     }
 
     private func refreshSticky(_ e: Element, node: Node, items: [Value]) {
-        guard stickyTemplate(e.node, node).hasHeaders else { return }
+        guard stickyTemplate(e.node).hasHeaders else { return }
         setStickyRows(stickyRows(e, node: node, items: items, range: items.indices), on: e)
     }
 
@@ -5539,9 +5467,9 @@ public final class LoomRuntime {
 
     private func applyStickyOps(_ e: Element, node: Node, items: [Value], batch: PendingListOpBatch, changed: SlotSet) {
         guard let sections = e.sectionRows else { return }
-        let template = stickyTemplate(e.node, node)
+        let template = stickyTemplate(e.node)
         var edited: EditedRows?
-        if stickyInputsChanged(e, node: node, changed: changed) || template.readsIndex {
+        if stickyInputsChanged(e, changed: changed) || template.readsIndex {
             if let neighbours = template.neighbours, !neighbours.otherDeps.intersects(changed) {
                 edited = EditedRows(reach: neighbours.reach)
             }
@@ -5722,7 +5650,7 @@ public final class LoomRuntime {
                 replacedHi = max(replacedHi, j)
             }
         }
-        if delta == 0, replacedHi < replacedLo, !hasHeightHint(e), !stickyTemplate(e.node, node).hasHeaders,
+        if delta == 0, replacedHi < replacedLo, !hasHeightHint(e), !stickyTemplate(e.node).hasHeaders,
            !inserted, middleCount == newEnd - p {
             return true
         }
@@ -5746,8 +5674,8 @@ public final class LoomRuntime {
                 state.reflowThrough = max(state.reflowThrough, j)
             }
             if e.sectionRows != nil && !refreshing && !localsChanged {
-                let sticky = stickyTemplate(e.node, node)
-                let inputsChanged = stickyInputsChanged(e, node: node, changed: changed)
+                let sticky = stickyTemplate(e.node)
+                let inputsChanged = stickyInputsChanged(e, changed: changed)
                 if inputsChanged || (delta != 0 && sticky.readsIndex) {
                     if let neighbours = sticky.neighbours, !neighbours.otherDeps.intersects(changed) {
                         patchSticky(e, node: node, items: items, previous: previous, edit: edit, reach: neighbours.reach, updateHeight: updateHeight)
@@ -5796,11 +5724,6 @@ public final class LoomRuntime {
         guard let flag = reply?.byte() else { return true }
         if actions { indexActionReaders[id] = flag != 0 } else { indexReaders[id] = flag != 0 }
         return flag != 0
-    }
-
-    private func expressionReadsLocal(_ x: Int32, index: Int32) -> Bool {
-        guard exprs[Int(x)].usesLocals else { return false }
-        return expressionReads.reads(Int(x)).map { $0[Int(index)] != nil } ?? true
     }
 
     private func rowKeysChanged(_ e: Element, changed: SlotSet, localsChanged: Bool) -> Bool {

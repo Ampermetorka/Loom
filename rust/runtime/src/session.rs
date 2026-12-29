@@ -20,7 +20,7 @@ mod row_windows;
 mod window_table;
 use window_table::WindowTable;
 pub use row_edit::Edit;
-pub use row_facts::RowFacts;
+pub use row_facts::{HeaderInputs, RowFacts};
 pub use row_inputs::RowInputs;
 pub use row_windows::Rearranged;
 mod rows;

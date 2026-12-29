@@ -4,7 +4,7 @@ use std::{collections::HashSet, hash::BuildHasherDefault};
 
 const ID: u16 = 48;
 const CONDITION: u16 = 38;
-const ITEMS: u16 = 39;
+pub(super) const ITEMS: u16 = 39;
 const TEMPLATE_DEPTH: usize = 128;
 
 impl Turn<'_, '_> {

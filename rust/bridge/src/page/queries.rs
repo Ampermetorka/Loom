@@ -1787,11 +1787,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("headerInputs"), node] => {
             let node = integer(node)?;
-            let (headed, sticky, expressions) = page.with_session(|s| s.header_inputs(node)).ok()?;
-            w.byte(headed.into())?;
-            w.count(sticky.len())?;
-            for id in sticky { w.u32(id)?; }
-            for expr in expressions { w.u32(expr)?; }
+            let plan = page.with_session(|s| s.header_inputs(node)).ok()?;
+            w.byte(plan.headed.into())?;
+            w.count(plan.sticky.len())?;
+            for id in plan.sticky { w.u32(id)?; }
+            for expr in plan.expressions { w.u32(expr)?; }
+            w.u32(u32::MAX)?;
+            w.byte(plan.reads_index.into())?;
+            w.byte(plan.reach)?;
+            if let Some(index) = plan.single { w.u32(index)?; }
         }
         [Input::Text("rowHeaders"), node, start, count, displayed, Input::List(locals), Input::Bool(profile)] => {
             let (node, start, count) = (integer(node)?, integer(start)?, integer(count)?);

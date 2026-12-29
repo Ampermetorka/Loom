@@ -240,6 +240,15 @@ enum HeaderStep {
     },
 }
 
+pub struct HeaderInputs {
+    pub headed: bool,
+    pub sticky: Vec<u32>,
+    pub expressions: Vec<u32>,
+    pub reads_index: bool,
+    pub reach: u8,
+    pub single: Option<u32>,
+}
+
 pub(super) struct HeaderPlan {
     expressions: Vec<ExprId>,
     sticky_nodes: Vec<u32>,
@@ -251,7 +260,79 @@ pub(super) struct HeaderPlan {
     ties: Ties,
 }
 
+fn adjacent_rows(code: &[Instruction], slot: SlotId, field: Option<StringId>, ordinal: u8) -> Option<u8> {
+    use Instruction::*;
+    let mut targets = std::collections::HashSet::new();
+    for op in code {
+        match op {
+            Jump(at) | JumpIfFalse(at) | ShortCircuit(_, at) => { targets.insert(*at as usize); }
+            Push(_) | Slot(_) | Local(_) | Field(_) | Index | Unary(_) | Binary(_) | Call(..) | Concat(_) => {}
+            _ => return None,
+        }
+    }
+    let mut reach = 1;
+    let mut at = 0;
+    while at < code.len() {
+        let start = at;
+        match code[at] {
+            Slot(id) if id == slot => {
+                at += 1;
+                if let Some(name) = field {
+                    if !matches!(code.get(at), Some(Field(key)) if *key == name) { return None; }
+                    at += 1;
+                }
+                match &code[at..] {
+                    [Local(i), Index, ..] if *i == ordinal => at += 2,
+                    [Local(i), Push(Value::Int(step)), Binary(0 | 1), Index, ..]
+                        if *i == ordinal && (-8..=8).contains(step) => {
+                        reach = reach.max(step.unsigned_abs() as u8);
+                        at += 4;
+                    }
+                    _ => return None,
+                }
+            }
+            Local(i) if i == ordinal => {
+                if !matches!(&code[at..], [Local(_), Push(Value::Int(0)), Binary(5 | 6), ..]) { return None; }
+                at += 3;
+            }
+            _ => at += 1,
+        }
+        if (start + 1..at).any(|i| targets.contains(&i)) { return None; }
+    }
+    Some(reach)
+}
+
 impl HeaderPlan {
+    fn reach(&self, doc: &Document<'_>, node: &Node) -> Option<u8> {
+        let PropertyValue::Expression(id) = property(doc, node, row_search::ITEMS)? else { return None };
+        let (slot, field) = match kept_rows::Uses::code(doc, id).ok()? {
+            [Instruction::Slot(slot)] => (*slot, None),
+            [Instruction::Slot(slot), Instruction::Field(field)] => (*slot, Some(*field)),
+            _ => return None,
+        };
+        let ordinal = node.locals.checked_add(1)?;
+        self.expressions.iter().try_fold(1, |reach, &id| {
+            let code = kept_rows::Uses::code(doc, id).ok()?;
+            Some(reach.max(adjacent_rows(code, slot, field, ordinal)?))
+        })
+    }
+
+    fn single(&self, doc: &Document<'_>, node: &Node) -> Option<u32> {
+        use Instruction::*;
+        let ordinal = node.locals.checked_add(1)?;
+        let mut roots = self.links[self.roots.clone()].iter()
+            .map(|&id| &self.steps[id as usize]).filter(|step| !matches!(step, HeaderStep::Skip));
+        let HeaderStep::If {
+            cond: FastExpr::General(PropertyValue::Expression(id)), else_step: None, ..
+        } = roots.next()? else { return None };
+        if roots.next().is_some() { return None; }
+        match kept_rows::Uses::code(doc, *id).ok()? {
+            [Local(i), Push(Value::Int(value)), Binary(5)] | [Push(Value::Int(value)), Local(i), Binary(5)]
+                if *i == ordinal => u32::try_from(*value).ok(),
+            _ => None,
+        }
+    }
+
     fn compile(doc: &Document<'_>, values: Values<'_>, list: &Node, fast: bool) -> Result<Self> {
         let item_local = fast.then_some(list.locals);
         let children = list.children.slice(&doc.tree.children).ok_or(Error::InvalidReference)?;
@@ -1550,11 +1631,26 @@ impl Session<'_> {
         Ok(plan)
     }
 
-    pub fn header_inputs(&mut self, source: u32) -> Result<(bool, Vec<u32>, Vec<u32>)> {
+    pub fn header_inputs(&mut self, source: u32) -> Result<HeaderInputs> {
         let id = NodeId(source);
         let node = *self.document.tree.node(id).filter(|n| n.kind == 16).ok_or(Error::InvalidReference)?;
         let plan = self.header_plan(id, &node)?;
-        Ok((plan.has_headed, plan.sticky_nodes.clone(), plan.expressions.iter().map(|x| x.0).collect()))
+        let mut uses = kept_rows::Uses::new(node.locals as usize + 1);
+        let mut reads_index = false;
+        for &id in &plan.expressions {
+            if uses.of(&self.document, PropertyValue::Expression(id))? & kept_rows::ORDINAL != 0 {
+                reads_index = true;
+                break;
+            }
+        }
+        Ok(HeaderInputs {
+            headed: plan.has_headed,
+            sticky: plan.sticky_nodes.clone(),
+            expressions: plan.expressions.iter().map(|x| x.0).collect(),
+            reads_index,
+            reach: if reads_index { plan.reach(&self.document, &node).unwrap_or(0) } else { 0 },
+            single: if reads_index { plan.single(&self.document, &node) } else { None },
+        })
     }
 
     pub fn projected_headers(
@@ -1954,6 +2050,20 @@ mod tests {
     }
 
     #[test]
+    fn adjacent_row_limits_require_a_complete_indexed_access() {
+        use Instruction::*;
+        let slot = SlotId(2);
+        let field = StringId(3);
+        let shifted = [Slot(slot), Field(field), Local(1), Push(Value::Int(-8)), Binary(0), Index];
+        assert_eq!(adjacent_rows(&shifted, slot, Some(field), 1), Some(8));
+        assert_eq!(adjacent_rows(&shifted[..5], slot, Some(field), 1), None);
+        assert_eq!(adjacent_rows(&shifted, slot, None, 1), None);
+        assert_eq!(adjacent_rows(&[Slot(slot), Local(1), Push(Value::Int(9)), Binary(1), Index], slot, None, 1), None);
+        assert_eq!(adjacent_rows(&[Jump(2), Slot(slot), Local(1), Index], slot, None, 1), None);
+        assert_eq!(adjacent_rows(&[Local(1), Push(Value::Int(0)), Binary(6)], slot, None, 1), Some(1));
+    }
+
+    #[test]
     fn a_row_calculation_cannot_depend_on_other_locals_slots_or_the_host() {
         use Instruction::*;
         let mut program = Program::default();
@@ -2193,7 +2303,11 @@ mod tests {
         assert!(facts.fixed);
         assert_eq!(facts.sticky, vec![0]);
         assert_eq!(facts.sections, vec![0, 2]);
-        assert!(session.header_inputs(each.0).unwrap().0);
+        let inputs = session.header_inputs(each.0).unwrap();
+        assert!(inputs.headed);
+        assert!(!inputs.reads_index);
+        assert_eq!(inputs.reach, 0);
+        assert_eq!(inputs.single, None);
         let (_, all) = session.projected_headers(each.0, 0, 3, Input::Null, &[], false).unwrap();
         assert_eq!(all, [(0, 3), (2, 1)]);
         let (reads, projected) = session.projected_headers(each.0, 7, 2, Input::List(&rows[1..]), &[], true).unwrap();
