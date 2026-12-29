@@ -12,19 +12,16 @@ struct HostWheel {
 }
 
 struct GlideOwner {
-    enum Kind { case action, screen, host, page }
+    enum Kind { case screen, host, page }
 
     static let host = GlideOwner(.host), page = GlideOwner(.page)
 
     let kind: Kind
-    private(set) weak var element: Element?
     private(set) weak var screen: Screen?
     var last: CGPoint?
     var time: Double?
 
     private init(_ kind: Kind) { self.kind = kind }
-
-    init(_ element: Element, _ kind: Kind) { (self.element, self.kind) = (element, kind) }
 
     init(screen: Screen) { (self.screen, kind) = (screen, .screen) }
 }
@@ -69,7 +66,6 @@ extension Screen {
         Self.touchedScroll = nil
         endScrollGesture(.cancelled)
         scrollRouter.reset()
-        titleWheel = TitleWheel()
         endRustWheel(16)
         endGlide()
         endLiveScroll()
@@ -87,12 +83,7 @@ extension Screen {
 
     func liftScroll(velocity: CGPoint = .zero) -> Bool {
         var lifted = endRustWheel(8, velocity: velocity)
-        let pending = titleWheel.finish()
         for child in nested.values where child.lift() { lifted = true }
-        if let pending {
-            scroll(pending.point, dx: pending.dx, dy: pending.dy, precise: true, isHeldBack: true)
-            endScrollGesture(.ended)
-        }
         let pages = Array(pageSwipes.keys), still = glideOwner != nil && reducesMotion
         for id in pages { settlePage(id) }
         scrollRouter.reset()
@@ -104,8 +95,7 @@ extension Screen {
         #if LOOM_PORTABLE && !os(Android)
         if glideOwner?.kind == .page { return hostedPage?.glideTarget }
         #endif
-        guard let element = glideOwner?.element else { return nil }
-        return (element, element.scrollOffset.y)
+        return nil
     }
 
     public func glide(_ p: CGPoint, dx: Double, dy: Double) -> Bool {
@@ -176,9 +166,8 @@ extension Screen {
         guard let owner = glideOwner else { return }
         glideOwner = nil
         if owner.kind == .screen { owner.screen?.endGlide() }
+        if owner.kind == .page, runtime.scrollHandlers, let last = owner.last { _ = turnRustPage(last, dx: 0, dy: 0, precise: true, momentum: 8) }
         if owner.kind == .host, let last = owner.last { _ = hostWheel?(last, HostWheel(momentum: .ended)) }
-        guard owner.kind == .action, let last = owner.last, let e = owner.element else { return }
-        _ = deliverScroll(to: e, at: last, dx: 0, dy: 0, timestamp: clock.now, precise: true, momentum: "ended", modifiers: Self.pointerModifiers(scrollModifiers))
     }
 
     static var endsScrollAtRest: Bool = {
@@ -192,18 +181,6 @@ extension Screen {
     static let wheelLineHeight = 40.0
     static let wheelNotchLines = 3.0
 
-    func scrollView(_ found: Element?, at p: CGPoint, dx: Double, dy: Double, precise: Bool) -> Element? {
-        if precise {
-            gestures.scrollPoint = p
-            cancelScrollEnd()
-            if Self.endsScrollAtRest {
-                cancelScrollEnd = clock.schedule(scrollRouter.gestureTimeout) { [weak self] in self?.endOwnScrollRoute(.ended) }
-            }
-        }
-        let unit = precise ? 1 : Self.wheelLineHeight
-        return routeScroll(at: p, phase: precise ? gestures.scroll.isResolved ? .changed : .began : [], dx: CGFloat(dx / unit), dy: CGFloat(dy / unit), timestamp: clock.now, precise: precise, modifiers: Self.pointerModifiers(scrollModifiers)) { found }
-    }
-
     func endScrollGesture(_ phase: LoomEventPhase) {
         wheelPath = WheelPath()
         endWindowScroll(phase == .cancelled ? .cancelled : .ended)
@@ -212,13 +189,7 @@ extension Screen {
 
     func endScrollRoute(_ phase: LoomEventPhase) {
         for child in nested.values { child.endScrollRoute(phase) }
-        endOwnScrollRoute(phase)
-    }
-
-    private func endOwnScrollRoute(_ phase: LoomEventPhase) {
-        guard gestures.scroll.isResolved else { return }
-        cancelScrollEnd()
-        _ = routeScroll(at: gestures.scrollPoint, phase: phase, dx: 0, dy: 0, timestamp: clock.now, precise: true, modifiers: Self.pointerModifiers(scrollModifiers)) { nil }
+        if cancelScrollEnd != nil { endRustWheel(Int(phase.rawValue)) }
     }
 
     private func moveGlide(_ p: CGPoint, dx: Double, dy: Double) -> Bool {
@@ -229,14 +200,7 @@ extension Screen {
             return child.glide(child.local(p), dx: dx, dy: dy)
         }
         if owner.kind == .host { return hostWheel?(p, HostWheel(dx: dx, dy: dy, momentum: owner.last == nil ? .began : .changed)) == true }
-        #if LOOM_PORTABLE && !os(Android)
-        if owner.kind == .page { return turnRustPage(p, dx: dx, dy: dy, precise: true, momentum: 4) == true }
-        #endif
-        if drawsRustPage { wakeHostedPage() }
-        guard let e = owner.element, fieldIsVisible(e),
-              deliverScroll(to: e, at: p, dx: CGFloat(dx), dy: CGFloat(dy), timestamp: clock.now, precise: true, momentum: owner.last == nil ? "began" : "changed", modifiers: Self.pointerModifiers(scrollModifiers)) else { return false }
-        hoverAfterScroll(p)
-        return true
+        return turnRustPage(p, dx: dx, dy: dy, precise: true, momentum: 4) == true
     }
 
     func swipe(_ pager: Element, to x: CGFloat) {

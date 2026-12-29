@@ -993,7 +993,7 @@ extension Screen {
     func inputRustPage(at p: CGPoint, events: [[Value]]) -> (consumed: Bool, moved: Bool) {
         guard let hostedPage, let handle = hostedPage.handle, let known = hostedPage.surface else { return (false, false) }
         let surface = known.values(rustPageNow)
-        let report = document.uses(.vertical) || runtime.hasGeometryBindings || hostedPage.usesSwipes
+        let report = document.uses(.vertical) || runtime.hasGeometryBindings || runtime.scrollHandlers || hostedPage.usesSwipes
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(scrollModifiers))] + (report ? [.bool(true)] : [])
         let packet = LoomRustPacket(.list([.list(surface), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
         guard var data = try? loom_page_input(handle, packet, packet.count).bytes(), !report || hostedPage.session?.acceptInput(&data, events: events) == true, data.count >= 9 else { return (false, false) }
@@ -1006,9 +1006,7 @@ extension Screen {
 
     var rustFlags: Int { (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (reducesMotion ? 4 : 0) | (GlassSetting.reducesTransparency ? 32 : 0) | (GlassSetting.blurs ? 0 : 65536) | (painter.isFixture ? 256 : 0) | (GlassHost.capturing ? 262144 : 0) }
 
-    func wheelRustPage(at p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: Int, momentum: Int, velocity: CGPoint = .zero) -> (consumed: Bool, moved: Bool) {
-        let line = precise ? 1 : Self.wheelLineHeight
-        let wheel: [Value] = [.int(3), .double(Double(p.x)), .double(Double(p.y)), .double(dx / line), .double(dy / line), .int(phase), .int(momentum), .bool(precise), .int(Int(scrollModifiers)), .bool(painter.swipes.isInverted())]
+    func wheelRustPage(_ wheel: [Value], at p: CGPoint, dx: Double, dy: Double, precise: Bool, velocity: CGPoint) -> (consumed: Bool, moved: Bool) {
         var events: [[Value]] = [[.int(9), .bool(Self.rollsWheel), .bool(parent != nil && hostingView == nil)]]
         if hostedPage?.usesSwipes == true {
             let refused = painter.swipes.refusals(dx: dx, dy: dy, precise: precise)

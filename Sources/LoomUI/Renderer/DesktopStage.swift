@@ -178,8 +178,7 @@ extension Screen: LoomViewSurface {
         let precise = event.hasPreciseScrollingDeltas, unit = precise ? 1 : Self.wheelLineHeight
         let dx = Double(event.scrollingDeltaX) * unit, dy = Double(event.scrollingDeltaY) * unit
         endGlide()
-        if let e = scrollAction(at: p, dx: dx, dy: dy, precise: precise) {
-            glideOwner = GlideOwner(e, .action)
+        if scrollAction(at: p, dx: dx, dy: dy, precise: precise) != nil {
             for child in sequence(first: self, next: \.parent) { child.parent?.glideOwner = GlideOwner(screen: child) }
         } else if precise, painter.swipes.tracks {
             painter.swipes.move(by: CGFloat(dx))

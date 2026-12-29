@@ -1700,7 +1700,11 @@ impl Controls {
                         continue;
                     }
                     let mut route = std::mem::take(&mut self.scroll);
-                    let (target, resolved, owner, _) = route.bindings();
+                    let (target, resolved, mut owner, _) = route.bindings();
+                    if self.host_wheel && momentum != Phase::None && target.is_some() {
+                        route.route(Phase::Ended, Phase::None, || None);
+                        owner = target;
+                    }
                     let implicit = self.host_wheel && precise && phase == Phase::None && momentum == Phase::None;
                     if momentum == Phase::None && let Some(last) = self.handler_glide.take()
                         && let ScrollOutcome::Deliver { instance, phase, momentum } = route.route(Phase::None, Phase::Ended, || None)
@@ -1792,6 +1796,7 @@ impl Controls {
                                 }
                             }
                         }
+                        ScrollOutcome::Swallow if self.host_wheel && momentum != Phase::None => self.stop_glide(),
                         ScrollOutcome::Swallow => self.changes.push(Change::Consumed),
                         ScrollOutcome::Deliver {
                             instance,
@@ -1803,13 +1808,15 @@ impl Controls {
                                 && let Some(action) = t.on_scroll
                             {
                                 self.glide = None;
-                                if self.host_wheel { self.changes.push(Change::Consumed); }
                                 let Some(mut local) =
                                     self.walk
                                         .local_point(&scene.tree, scene.root, instance, point)
                                 else {
                                     continue;
                                 };
+                                if self.host_wheel && !matches!(phase, Phase::Ended | Phase::Cancelled) {
+                                    self.changes.push(Change::Consumed);
+                                }
                                 if t.rtl && !t.mirrored_coordinates {
                                     local.x =
                                         scene.tree.nodes[instance as usize].frame.width - local.x;
