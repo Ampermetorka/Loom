@@ -3399,6 +3399,35 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(try colors(here + there), ["green", "red", "blue", "red", "paper", "paper", "paper", "paper"])
     }
 
+    func testTheFrontPartsOfAHostedPageAreDrawnWhereItsForegroundIs() throws {
+        let front = "Rect().fill(\"#0000ff\").frame(width: 20, height: 20).aboveNatives()"
+        let host = try layerHost("ZStack(alignment: .topLeading) { Rect().fill(\"#ff0000\").frame(width: 60, height: 20)\n\(front) }")
+        let root = LoomHostView(frame: CGRect(origin: .zero, size: size)), cover = SimpleLayer(frame: CGRect(x: 10, y: 10, width: 40, height: 20))
+        let slots = [LoomLayerHostSlot(plane: .content, name: "back"), LoomLayerHostSlot(plane: .foreground, name: "front")], points = [(x: 20, y: 20), (x: 40, y: 20), (x: 60, y: 20)]
+        cover.backgroundColor = LoomColor.loomSRGB(red: 0, green: 1, blue: 0, alpha: 1)
+        for layer in [slots[0].layer, cover, slots[1].layer] { try XCTUnwrap(root.layer).addSublayer(layer) }
+        for slot in slots { (slot.layer.frame, slot.host) = (CGRect(x: 10, y: 10, width: 60, height: 20), host) }
+        try show(root)
+        XCTAssertEqual(try colors(points), ["blue", "green", "red"])
+        slots[1].host = nil
+        XCTAssertEqual(try colors(points), ["green", "green", "red"])
+    }
+
+    func testAViewInARaisedPartIsInFrontOfTheRaisedPartsBeforeItAndUnderThoseAfterIt() throws {
+        let source = """
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#ff0000").frame(width: 60, height: 20).aboveNatives()
+            ZStack(alignment: .topLeading) { Media("page").frame(width: 40, height: 20) }.aboveNatives()
+            Rect().fill("#0000ff").frame(width: 20, height: 20).aboveNatives()
+        }
+        """
+        let inner = LoomView(document: try LoomCompiler.compile("Rect().fill(\"#00ff00\").fillWidth().fillHeight()"), context: context(.standard), trust: .app)
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 60, height: 20), trust: .app)
+        view.media = { _, _ in LoomViewSlot(inner) }
+        try show(view)
+        XCTAssertEqual(try colors([(x: 10, y: 10), (x: 30, y: 10), (x: 50, y: 10)]), ["blue", "green", "red"])
+    }
+
     func testAnElementOverOrBesideASunkViewIsStillDrawnOnlyInItsHost() throws {
         for extra in ["", ".aboveNatives()"] {
             let (view, _, part) = try presented(extra), sunk = LoomHostView(frame: CGRect(x: 150, y: 150, width: 10, height: 10))
