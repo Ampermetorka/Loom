@@ -198,6 +198,8 @@ Shorthand;
         ]
         .map(|(key, value)| (key.into(), value.into()));
         assert_eq!(decode(text.as_bytes()).unwrap(), expected.into());
+        assert_eq!(decode(b"Name = value; /* unfinished").unwrap()["Name"], "value");
+        assert!(decode(b"Name = value; Next = /* unfinished").is_none());
         for broken in ["a = ;", "= \"1\";", "a b;", "a = \"1\"", "'a = 1;"] {
             assert!(decode(broken.as_bytes()).is_none(), "{broken}");
         }
@@ -205,7 +207,9 @@ Shorthand;
 
     #[test]
     fn a_table_is_read_in_every_encoding_and_not_from_a_broken_file() {
-        let file = std::env::temp_dir().join(format!("loom-{}.strings", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("loom-strings-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("Localizable.strings");
         let text = r#"/* top */
 "a" = "Привет, \"%1$@\"\n"; // tail"#;
         let text = format!("{text}\r\n\"b\"=\"\";");
@@ -223,5 +227,6 @@ Shorthand;
         std::fs::write(&file, "\"a\" = \"1\";\n\"b\" = ").unwrap();
         assert!(load(&file).unwrap_err().ends_with("invalid strings"));
         std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 }
