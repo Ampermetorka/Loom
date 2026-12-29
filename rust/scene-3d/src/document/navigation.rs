@@ -403,6 +403,10 @@ impl DocumentScene {
                 ) {
                     let Some(v) = components(1) else { return false };
                     v
+                } else if name == "g3d.walk" {
+                    let arg = |i: usize| args.get(i).and_then(|v| number(values, *v));
+                    let (Some(x), Some(z)) = (arg(1), arg(2)) else { return false };
+                    [x, 0., z]
                 } else if name == "g3d.drive" {
                     let arg = |i: usize| args.get(i).and_then(|v| number(values, *v));
                     let Some(throttle) = arg(1) else { return false };

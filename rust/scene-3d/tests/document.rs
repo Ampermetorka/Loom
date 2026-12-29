@@ -1325,6 +1325,54 @@ fn scene_camera_and_ray_queries_use_live_shapes_and_declared_layers() {
 }
 
 #[test]
+fn a_character_walks_a_step_up_and_stops_at_the_wall() {
+    use loom_scene_3d::GameAnswer;
+    let document = compile(
+        r#"state hero = "hero"
+        state x = 3
+        state z = 0
+        state still = 0
+        state box = "step"
+        Scene3D(camera: .perspective(fov: 50, position: [0, 6, 10])) {
+            Mesh(.plane).size([40, 1, 40]).body3d(.static).id("floor")
+            Mesh(.box).size([2, 0.2, 4]).position([3, 0.1, 0]).body3d(.static).id("step")
+            Mesh(.box).size([1, 3, 4]).position([9, 1.5, 0]).body3d(.static).id("wall")
+            Mesh(.box).size([0.6, 1.8, 0.6]).position([0, 2, 0]).body3d(.character, step: 0.3, jump: 5).id("hero")
+        }.frame(width: 96, height: 96)"#,
+    );
+    let session = Session::open(
+        decode(&document, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut scene = DocumentScene::new(Trust::App);
+    let values = session.values();
+    let args = session.state();
+    let run = |scene: &mut DocumentScene, frames: usize| {
+        for _ in 0..frames {
+            scene.frame_session(&session, 1, root, 1. / 60., [96.; 2], &mut NoPhysics, &mut Rest).unwrap();
+        }
+        let Some(GameAnswer::Body(b)) = scene.world_query(values, "g3d.body", &args[..1]) else { panic!() };
+        b.position
+    };
+    let near = |a: f32, b: f32, accuracy: f32| (a - b).abs() <= accuracy;
+    assert!(near(run(&mut scene, 90)[1], 0.9, 0.06));
+    assert!(scene.world_action(values, "g3d.walk", &args[..3]));
+    let step = run(&mut scene, 72);
+    assert!(step[0] > 2.4 && near(step[1], 1.1, 0.08), "{step:?}");
+    let wall = run(&mut scene, 180);
+    assert!(wall[0] > 8. && wall[0] < 8.25 && near(wall[1], 0.9, 0.08), "{wall:?}");
+    assert!(scene.world_action(values, "g3d.walk", &[args[0], args[2], args[1]]));
+    assert!(run(&mut scene, 60)[2] > 2.4);
+    assert!(scene.world_action(values, "g3d.walk", &[args[0], args[2], args[3]]));
+    let still = run(&mut scene, 1);
+    assert!(near(run(&mut scene, 30)[2], still[2], 0.01));
+    assert!(!scene.world_action(values, "g3d.walk", &args[..2]));
+    assert!(!scene.world_action(values, "g3d.walk", &[args[4], args[1], args[2]]));
+}
+
+#[test]
 fn scene_motion_queries_return_swept_hits_contacts_and_fixed_time() {
     use loom_scene_3d::GameAnswer;
     let document = compile(
