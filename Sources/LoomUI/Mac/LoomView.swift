@@ -3562,9 +3562,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var fadesOffscreenListMoves = false
     var tracksListMoveRows: Bool { crossfadesListMoves || fadesOffscreenListMoves }
     public var listMoveBackdrop: String? { didSet { if listMoveBackdrop != oldValue { configureRowMoves() } } }
-    func configureRowMoves() { _ = runtime.pageSession?.request([.string("rowMoves"), .int(0), listMoveBackdrop.map(Value.string) ?? .null]) }
+    func configureRowMoves() { _ = runtime.pageSession?.request([.string("rowMoves"), .int(rigidListRows ? 4 : 0), listMoveBackdrop.map(Value.string) ?? .null]) }
 
-    public var rigidListRows: Bool { get { renderer.rigidListRows } set { renderer.rigidListRows = newValue } }
+    public var rigidListRows = false { didSet { if rigidListRows != oldValue { configureRowMoves() } } }
 
     private var prefetchScheduled = false, prefetchPending = false, prefetchSettled = false
     var hasPendingPrefetch: Bool { prefetchPending || prefetchScheduled }

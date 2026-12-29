@@ -3208,3 +3208,51 @@ fn a_rigid_row_is_swiped_selected_added_and_moved_like_any_other() {
         assert_eq!(play(action, 4), play(action, 0), "{action}");
     }
 }
+
+#[test]
+fn rows_that_the_mac_moves_itself_are_the_same_in_a_rigid_list() {
+    use loom_runtime::display::{Op, Step};
+    use loom_runtime::session::Input::{Bool, Int, List, Null, Text};
+    let play = |flags: usize, captures: bool| {
+        let page = motion_tests::test_page(r##"
+            meta structuralAnimation = 0.2
+            state pinned = [0]
+            state rest = [1, 2, 3]
+            state badge = 0
+            component Row(k) { HStack(spacing: 0) {
+                Rect().fill("#3366cc").frame(width: 100 - badge, height: 10)
+                Rect().fill("#cc3366").frame(width: 20, height: 10)
+            }.frame(height: 40).fillWidth() }
+            ScrollView { List(spacing: 0) {
+                for k in pinned key k { Row(k: k) }
+                for k in rest key k { Row(k: k) }
+            } }.frame(width: 300, height: 200)
+            on arrive() { rest = [3, 1, 2]; badge = 40 }
+        "##);
+        let frame = |now| {
+            let surface = list(&[int(300), int(200), num(now), int(1), int(1), int(0), int(0), int(0)]);
+            ask(page, &[text("render"), surface, list(&[])]).unwrap();
+            super::with_painted_page(page, |s| {
+                let fills = s.display.drawing().unwrap().commands.iter().filter_map(|c| match c.step {
+                    Step::Fill { shell, .. } => Some(shell.frame),
+                    Step::Content(Op::Fill { frame, .. }) => Some(frame),
+                    _ => None,
+                });
+                fills.map(|f| [f.x, f.y, f.width]).collect::<Vec<_>>()
+            }).unwrap()
+        };
+        assert_eq!(ask(page, &[text("rowMoves"), int(flags), text("card")]), Some(vec![1]));
+        frame(1.);
+        if captures { super::queries::query(page, &[Text("captureMoves"), Int(1), Null, List(&[Int(3)]), Bool(false)]).unwrap(); }
+        ask(page, &[text("send"), int(1), list(&[int(1), text("arrive"), list(&[])])]).unwrap();
+        frame(1.1);
+        if captures { super::queries::query(page, &[Text("presentMoves"), Bool(false), Bool(true)]).unwrap(); }
+        let frames = [1.2, 1.6].map(frame);
+        assert!(crate::free(page));
+        frames
+    };
+    let ([free, end], [rigid, _]) = (play(0, true), play(4, true));
+    assert_eq!((&free[2..], &rigid[2..]), (&end[2..], &end[2..]));
+    assert!(free[..2] != end[..2] && rigid[..2] == end[..2], "{free:?} {rigid:?}");
+    assert_ne!(play(0, false)[0][2..], end[2..]);
+}

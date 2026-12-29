@@ -857,7 +857,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         session.owner = self
         page = session.handle
         if view.structuralAnimation > 0 { session.setStructuralAnimation(view.structuralAnimation) }
-        if view.listMoveBackdrop != nil { view.configureRowMoves() }
+        if view.listMoveBackdrop != nil || view.rigidListRows { view.configureRowMoves() }
         return session.render(surfaceValues(current), [], theme: (colors, wallpaper))
     }
 
