@@ -453,6 +453,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public var session: LoomLayoutSession { openedSession ?? open() }
     let scrollActions = ScrollActions()
     let overlayEffects = OverlayEffects()
+    func hostEffects(at time: Double) -> ((Canvas) -> Double?)? {
+        overlayEffects.start(limit: OverlayEffectPlan.limit(for: runtime.trust), rightToLeft: rightToLeft, still: reducesMotion, rect: elementFrame)
+        return overlayEffects.count == 0 ? nil : { [unowned self] canvas in overlayEffects.draw(at: time) { painter.overlay($0, canvas, $1, $2) } }
+    }
     private lazy var focusedFieldSlot = document.slot(named: "$focusedField")
     public let document: Document
     private var state: [String: Value]
@@ -937,7 +941,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             guard drawsRustPage else { return }
             if runtime.hoverHandlers, hoveredChild == nil, let pointer, drawnPlaces.0 != runtime.changeCount { lookAfterRustScroll(pointer) }
             adjusted = nil
-            return finishRustPage(at: time)
+            return finishRustPage(at: time, on: canvas)
         }
         #endif
         #if !LOOM_NO_SWIFT_ENGINE
@@ -1045,8 +1049,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.tilts.scale = scale
         painter.focusRing = focused == nil ? nil : { [weak self] in self?.focusRing }
         painter.ringed = focused
-        overlayEffects.start(limit: OverlayEffectPlan.limit(for: runtime.trust), rightToLeft: self.rightToLeft, still: reducesMotion) { [unowned self] in elementFrame($0) }
-        painter.overlays = overlayEffects.count == 0 ? nil : { [unowned self] canvas in overlayEffects.draw(at: time) { painter.overlay($0, canvas, $1, $2) } }
+        painter.overlays = hostEffects(at: time)
         (nestedBefore, nested) = (nested, [:])
         #if !LOOM_ANDROID_DEMO
         if let physics = physicsSimulation {
