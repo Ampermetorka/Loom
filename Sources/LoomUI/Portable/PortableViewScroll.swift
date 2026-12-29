@@ -171,7 +171,11 @@ public extension LoomView {
         notifyGestureObservers(element, started: started, gesture: gesture)
     }
 
-    @_spi(LoomDesktop) var followsScroll: Bool { renderedTextState != nil || !mounted.isEmpty || !mountedLayers.isEmpty || !scrollObservers.entries.isEmpty }
+    @_spi(LoomDesktop) var followsScroll: Bool {
+        if renderedTextState != nil || !mounted.isEmpty || !mountedLayers.isEmpty || !scrollObservers.entries.isEmpty { return true }
+        let kinds = slots != nil || hostedLayers != nil ? runtime.document.memoized("kinds") { Set(runtime.document.nodes.map(\.kind)) } : []
+        return kinds.contains(.media) || !nativeKinds.isDisjoint(with: kinds)
+    }
 
     func advanceScrolling() {
         advanceMoves()

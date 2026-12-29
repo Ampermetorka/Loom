@@ -1291,4 +1291,32 @@ final class LayerStageTests: LayerWindowTestCase {
         XCTAssertEqual(press(10) {}, 2, "a mask doesn't change what a press hits")
         XCTAssertEqual(press(100) { view.removeKeyframes() }, 3)
     }
+
+    func testHostedLayersReturnAfterScrollingPastThem() throws {
+        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
+        let source = """
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(40) key i {
+                    if i < 2 { Media("film:\\(i)").frame(width: 40, height: 80) } else { Rect().fill("#cccccc").frame(width: 40, height: 80) }
+                }
+            }
+        }.fillWidth().fillHeight().id("list")
+        """
+        let red = try redPicture()
+        let page = try page(source) { _ in
+            let film = LoomHostedArtwork()
+            film.layer.contents = red
+            return film
+        }
+        try show(page)
+        XCTAssertTrue((page.surface as? Screen)?.drawsRustPage == true)
+        XCTAssertEqual(page.mountedLayers.count, 2)
+        for _ in 0 ..< 20 { scroll(200, 150, 0, -100, true) }
+        draw()
+        XCTAssertEqual(page.mountedLayers.count, 0)
+        for _ in 0 ..< 20 { scroll(200, 150, 0, 100, true) }
+        draw()
+        XCTAssertEqual(page.mountedLayers.count, 2)
+    }
 }

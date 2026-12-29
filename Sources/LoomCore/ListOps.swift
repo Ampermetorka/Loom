@@ -671,17 +671,3 @@ extension ArraySlice {
         try body(ListSectionBuffer(self))
     }
 }
-
-final class LoomUnfairLock {
-    private let mutex = NSLock()
-
-    @inline(__always)
-    func lock() {
-        mutex.lock()
-    }
-
-    @inline(__always)
-    func unlock() {
-        mutex.unlock()
-    }
-}
