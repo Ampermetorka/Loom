@@ -1,11 +1,10 @@
-#if DEBUG && os(macOS)
 import AppKit
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
 @testable import LoomUI
 
-final class ProgressTests: RustPageTestCase {
+final class ProgressTests: XCTestCase {
     func view(_ source: String) throws -> LoomView {
         return try rendered(source, width: 100, height: 100, encoded: true)
     }
@@ -105,7 +104,10 @@ final class ProgressTests: RustPageTestCase {
         XCTAssertEqual(slide.timingFunction, CAMediaTimingFunction(name: .linear))
         XCTAssertNil(move(0.2, nil))
     }
+}
 
+#if DEBUG && os(macOS)
+final class RustPageProgressTests: RustPageTestCase {
     private let rings = """
     state p = 0.1
     ScrollView {
