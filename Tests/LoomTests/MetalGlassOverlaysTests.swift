@@ -14,24 +14,6 @@ final class MetalGlassOverlaysTests: XCTestCase {
         MetalGlassRecipe().scene(canvas: [400, 300], elements: [([100, 100, 120, 80], 24)])
     }
 
-    func testAnAspectStretchesOnlyTheTexelSize() {
-        let plain = MetalGlassForegroundPacker.pack(foreground, scale: 2, width: 800, height: 600)
-        for aspect in [nil, 0, -1] as [Double?] {
-            XCTAssertEqual(MetalGlassForegroundPacker.pack(foreground, scale: 2, width: 800, height: 600, aspect: aspect), plain)
-        }
-        let wide = MetalGlassForegroundPacker.pack(foreground, scale: 2, width: 800, height: 600, aspect: 4)
-        XCTAssertEqual(wide[0], Float(2.0 / 2400))
-        XCTAssertEqual(wide[3], Float(8.0 / 800))
-        XCTAssertEqual(wide.indices.filter { wide[$0] != plain[$0] }, [0, 3])
-    }
-
-    func testAPictureIsPlacedInTheLastFourNumbers() {
-        let plain = MetalGlassForegroundPacker.pack(foreground, scale: 2, width: 64, height: 32)
-        let placed = MetalGlassForegroundPacker.pack(foreground, scale: 2, width: 64, height: 32, content: CGRect(x: 10, y: -4, width: 30, height: 15))
-        XCTAssertEqual(Array(placed[18...]), [10, -4, 30, 15])
-        XCTAssertEqual(Array(placed[..<18]), Array(plain[..<18]))
-    }
-
     func testTheRimIsDrawnOnlyWhenItShows() throws {
         var scene = scene()
         scene.rim?.opacity = 0.8

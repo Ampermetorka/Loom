@@ -623,3 +623,67 @@ impl<'a> Writer<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Bound, Content, Program, Target};
+    use crate::builder::{Builder, Frame, Glass};
+    use crate::plan::Plan;
+    use crate::{Recipe, Rect, Size};
+
+    #[test]
+    fn encoder_rejects_out_of_bounds_programs() {
+        fn assert_rejected(good: &Program, case: &str, change: impl FnOnce(&mut Program)) {
+            let mut program = good.clone();
+            change(&mut program);
+            assert!(program.encoded().is_none(), "encoder accepted {case}");
+        }
+
+        let mut scene = Recipe::default().scene(
+            "recipe",
+            Size::new(320.0, 220.0),
+            2.0,
+            &[(Rect::new(60.0, 80.0, 180.0, 56.0), 28.0)],
+            1.0,
+        );
+        scene.render_options.target_gamma = 2.2;
+        let plan = Plan::new(&scene, 8.0).expect("capsule plan");
+        let mut builder = Builder::new(Frame::crop(&plan));
+        assert!(builder.glass(&Glass::new(plan), None));
+        let good = builder.finish().expect("capsule program");
+        assert!(
+            good.encoded().is_some(),
+            "the reference capsule must encode"
+        );
+        let first_binding = good.steps[0].bindings.range().start;
+
+        assert_rejected(good, "an oversized texture", |p| {
+            p.textures[0].width = 16_385
+        });
+        assert_rejected(good, "a zero-height texture", |p| p.textures[0].height = 0);
+        assert_rejected(good, "too many mip levels", |p| p.textures[0].mips = 16);
+        assert_rejected(good, "too many textures", |p| {
+            p.textures.extend(std::iter::repeat_n(p.textures[0], 64));
+        });
+        assert_rejected(good, "too many steps", |p| {
+            p.steps.extend(std::iter::repeat_n(p.steps[0], 256));
+        });
+        assert_rejected(good, "an out-of-range texture binding", |p| {
+            p.bound[first_binding] = Bound::Texture(64);
+        });
+        assert_rejected(good, "an out-of-range image binding", |p| {
+            p.bound[first_binding] = Bound::Image(p.images.len() as i64);
+        });
+        assert_rejected(good, "an out-of-range texture mip binding", |p| {
+            p.bound[first_binding] = Bound::TextureMip(0, 9);
+        });
+        assert_rejected(good, "an image target in a top-level step", |p| {
+            p.steps[0].target = Target::Image;
+        });
+        assert_rejected(good, "a NaN bound", |p| p.bounds[0] = f32::NAN);
+        assert_rejected(good, "an incorrect image pixel count", |p| {
+            let pixels = p.add_pixels(&[0]);
+            p.images[0].content = Content::Pixels(pixels);
+        });
+    }
+}

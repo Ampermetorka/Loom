@@ -404,24 +404,14 @@ final class GlassProgramTests: XCTestCase {
         }
     }
 
-    func testBoundsAreChecked() throws {
+    func testProgramBridgeLimitsAndEmptyBuilder() throws {
         let good = try build(GlassProgramGlass(plan: try capsule()))
-        func rejected(_ change: (inout GlassProgram) -> Void, _ line: UInt = #line) {
-            var p = good
-            change(&p)
-            XCTAssertNil(p.encoded(), line: line)
-        }
-        rejected { $0.textures[0].width = 16385 }
-        rejected { $0.textures[0].height = 0 }
-        rejected { $0.textures[0].mips = 16 }
-        rejected { $0.textures += [GlassProgramTexture](repeating: $0.textures[0], count: 64) }
-        rejected { $0.steps += [GlassProgramStep](repeating: $0.steps[0], count: 256) }
-        rejected { $0.steps[0].bindings[0] = .texture(64) }
-        rejected { $0.steps[0].bindings[0] = .image($0.images.count) }
-        rejected { $0.steps[0].bindings[0] = .textureMip(0, mip: 9) }
-        rejected { $0.steps[0].target = .image }
-        rejected { $0.bounds[0] = .nan }
-        rejected { $0.images[0].content = .pixels([0]) }
+        var excessTextures = good
+        excessTextures.textures += [GlassProgramTexture](repeating: good.textures[0], count: 64)
+        XCTAssertNil(excessTextures.encoded())
+        var excessSteps = good
+        excessSteps.steps += [GlassProgramStep](repeating: good.steps[0], count: 256)
+        XCTAssertNil(excessSteps.encoded())
         XCTAssertNil(GlassProgramBuilder(frame: GlassProgramFrame(originPixels: [0, 0], size: [10, 10])).encoded())
     }
 

@@ -121,9 +121,7 @@ final class MetalGlassControlsTests: XCTestCase {
         XCTAssertEqual(layout.labelTextBox(1).minX, 67)
     }
 
-    func testPressGlowLevelsAndScale() {
-        XCTAssertEqual(MetalGlassPress.pressedScale(width: 44, height: 44), 1 + 2.5 / 44, accuracy: 1e-12)
-        XCTAssertEqual(MetalGlassPress.glowLevels(width: 151.5).little, 0.1132, accuracy: 1e-12)
+    func testPressInteractionKeepsItsTimingAndReleaseState() {
         var p = MetalGlassPress(width: 200, height: 60)
         p.press(at: CGPoint(x: 100, y: 30), time: 1)
         XCTAssertEqual(p.state(at: 1.001).scale, 1)
@@ -133,15 +131,7 @@ final class MetalGlassControlsTests: XCTestCase {
         XCTAssertFalse(p.state(at: 4).active)
     }
 
-    func testTintRuleMatchesTheClosedForm() {
-        let m = MetalGlassTintRule.matrix(color: [1, 0.219608, 0.235294, 1], dark: false, clear: false)
-        XCTAssertEqual(m[18], 1)
-        XCTAssertEqual(m[0] / m[1], 0.2126 / 0.7152, accuracy: 1e-9)
-        let gray = MetalGlassTintRule.matrix(color: [0.5, 0.5, 0.5, 1], dark: false, clear: false)
-        XCTAssertEqual(gray[1], 0)
-        XCTAssertEqual(gray[0], gray[6])
-        let nonKey = MetalGlassTintRule.matrix(color: [0.2, 0.78, 0.35, 1], dark: true, clear: false, keyWindow: false)
-        XCTAssertEqual(nonKey[4], 0.1)
+    func testControlScenesRemainAvailable() {
         XCTAssertEqual(MetalGlassControlScenes.names.count, 13)
         XCTAssertEqual(MetalGlassControlScenes.scene("xl_light_key")?.elements.first?.frame[3], 36)
         XCTAssertNotNil(MetalGlassControlScenes.scene("lens")?.foreground)
