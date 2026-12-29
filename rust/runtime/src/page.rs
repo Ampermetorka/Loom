@@ -822,9 +822,14 @@ impl<'doc> Page<'doc> {
                 (state.pager_shown == shown as i32 && state.pager_keep == keep as i32 && state.pager_offset == offset
                     && state.reveal_from.to_bits() == reveal.to_bits() && state.pager_shift == 0.)) { continue }
             self.host_changed = true;
+            let from = state.offset.x;
             state.offset.x = x;
             state.offset.y = y;
-            if pager {
+            if pager && from != x && state.pager_shown == shown as i32 && state.pager_keep == keep as i32
+                && state.pager_offset == offset && state.reveal_from.to_bits() == reveal.to_bits()
+            {
+                tree.follow_pager(e, from);
+            } else if pager {
                 state.pager_shown = shown as i32;
                 state.pager_keep = keep as i32;
                 state.pager_offset = offset;
