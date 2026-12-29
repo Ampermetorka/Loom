@@ -1,12 +1,16 @@
 const SCALE: u32 = 1 << 24;
 
 #[derive(Default, Debug)]
-pub(crate) struct Vignette {
+pub struct Vignette {
     key: (usize, usize, f32),
     gains: Vec<u32>,
 }
 
 impl Vignette {
+    pub fn used_bytes(&self) -> usize {
+        self.gains.len() * size_of::<u32>()
+    }
+
     pub fn bytes(&self) -> usize {
         self.gains.capacity() * size_of::<u32>()
     }

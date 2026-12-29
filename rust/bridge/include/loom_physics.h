@@ -17,6 +17,29 @@ enum {
     LOOM_PHYSICS_ERR_PANIC = -5
 };
 
+typedef struct {
+    double pairs, collide, solve, finalize, continuous, sleep, total;
+} LoomPhysicsProfile;
+
+typedef struct {
+    size_t bodies, awake, joints, contacts, touching, steps;
+    uint8_t sleeping;
+    LoomPhysicsProfile profile;
+} LoomPhysicsCounts;
+
+typedef struct {
+    size_t start, count, stride;
+} LoomPhysicsTable;
+
+typedef struct {
+    LoomPhysicsCounts counts;
+    size_t message;
+    LoomPhysicsTable bodies, shapes, joints;
+    size_t events, touching;
+} LoomPhysicsSnapshot;
+
+LoomPhysicsSnapshot loom_physics_snapshot(const uint8_t *data, size_t length);
+
 uint64_t loom_physics_world_create(const uint8_t *def_ptr, size_t def_len);
 int32_t loom_physics_world_destroy(uint64_t handle);
 int32_t loom_physics_world_exec(

@@ -2758,8 +2758,34 @@ extern "C" fn loom_morph_apply(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_raster_gains() -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, raster::gains)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_raster_vignette(
+    id: u64,
+    strength: f32,
+    width: usize,
+    height: usize,
+    pixels: *mut u8,
+    length: usize,
+) -> usize {
+    guard(0, || {
+        lend_written(pixels, length, |p| {
+            p.and_then(|p| raster::vignette(id, strength, width, height, p)).unwrap_or(0)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_raster_renderer() -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, raster::renderer)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_raster_mesh_data(id: u64) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || scene_primitives::raster_mesh_data(id))
 }
 
 #[unsafe(no_mangle)]
@@ -3625,6 +3651,15 @@ pub fn physics_kernels() -> loom_physics_ffi::Kernels {
         return unsafe { loom_physics_ffi::Kernels::fused() };
     }
     loom_physics_ffi::Kernels::default()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn loom_physics_snapshot(data: *const u8, length: usize) -> protocol::Snapshot {
+    guard(protocol::Snapshot::default(), || {
+        lend(data, length, |bytes| {
+            bytes.and_then(|b| protocol::describe_snapshot(b).ok()).unwrap_or_default()
+        })
+    })
 }
 
 #[unsafe(no_mangle)]

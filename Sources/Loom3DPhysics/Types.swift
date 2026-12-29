@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomSIMD
 
@@ -288,16 +289,7 @@ public struct P3RayHit: Equatable {
 
 public typealias P3ShapeCastHit = P3RayHit
 
-public struct P3Profile {
-    public var pairs: Double = 0
-    public var collide: Double = 0
-    public var solve: Double = 0
-    public var finalize: Double = 0
-    public var continuous: Double = 0
-    public var sleep: Double = 0
-    public var total: Double = 0
-    public init() {}
-}
+public typealias P3Profile = LoomPhysicsProfile
 
 package final class P3HeightSamples {
     package static let patchSide = 32

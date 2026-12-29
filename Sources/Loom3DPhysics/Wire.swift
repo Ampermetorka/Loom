@@ -2,12 +2,7 @@ import CLoomBridge
 import LoomSIMD
 
 enum P3WireOp {
-    static let snapBodies: UInt32 = 1 << 0
-    static let snapShapes: UInt32 = 1 << 1
-    static let snapJoints: UInt32 = 1 << 2
-    static let snapEvents: UInt32 = 1 << 3
-    static let snapTouching: UInt32 = 1 << 4
-    static let snapAll: UInt32 = snapBodies | snapShapes | snapJoints | snapEvents | snapTouching
+    static let snapAll: UInt32 = 0x1f
 
     static let setDef: UInt8 = 0x01
     static let setWatchdog: UInt8 = 0x02
@@ -314,10 +309,6 @@ struct P3WireReader {
         Float(bitPattern: u32())
     }
 
-    @inline(__always) mutating func f64() -> Double {
-        Double(bitPattern: u64())
-    }
-
     @inline(__always) mutating func v3() -> V3 {
         V3(f32(), f32(), f32())
     }
@@ -354,9 +345,6 @@ struct P3WireReader {
         P3ContactEvent(shapeA: i32(), shapeB: i32(), bodyA: i32(), bodyB: i32(), point: v3(), normal: v3(), speed: f32())
     }
 
-    @inline(__always) mutating func skip(_ count: Int) {
-        pos = min(end, pos + count)
-    }
 }
 
 @inline(__always) func p3ReadU8(_ bytes: [UInt8], at offset: Int) -> UInt8 {

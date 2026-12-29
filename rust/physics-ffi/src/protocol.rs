@@ -2411,6 +2411,115 @@ fn apply_heightfield_update(world: &World, shapes: &[i32], update: HeightfieldUp
 const USER_DATA_OFFSET: usize = 1 + 37 * 4;
 const BODY_BYTES: usize = USER_DATA_OFFSET + 8;
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SnapshotProfile {
+    pairs: f64,
+    collide: f64,
+    solve: f64,
+    finalize: f64,
+    continuous: f64,
+    sleep: f64,
+    total: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SnapshotCounts {
+    bodies: usize,
+    awake: usize,
+    joints: usize,
+    contacts: usize,
+    touching: usize,
+    steps: usize,
+    sleeping: u8,
+    profile: SnapshotProfile,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SnapshotTable {
+    start: usize,
+    count: usize,
+    stride: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Snapshot {
+    counts: SnapshotCounts,
+    message: usize,
+    bodies: SnapshotTable,
+    shapes: SnapshotTable,
+    joints: SnapshotTable,
+    events: usize,
+    touching: usize,
+}
+
+pub fn describe_snapshot(bytes: &[u8]) -> Result<Snapshot, i32> {
+    let mut r = Reader::new(bytes);
+    r.take(4)?;
+    let flags = r.u32()?;
+    let slots = r.u32()? as usize;
+    let counts = SnapshotCounts {
+        bodies: r.u32()? as usize,
+        awake: r.u32()? as usize,
+        joints: r.u32()? as usize,
+        contacts: r.u32()? as usize,
+        touching: r.u32()? as usize,
+        steps: r.u64()?.try_into().map_err(|_| LOOM_PHYSICS_ERR_PROTOCOL)?,
+        sleeping: r.u8()? & 1,
+        profile: {
+            r.take(8)?;
+            SnapshotProfile {
+                pairs: r.f64()?,
+                collide: r.f64()?,
+                solve: r.f64()?,
+                finalize: r.f64()?,
+                continuous: r.f64()?,
+                sleep: r.f64()?,
+                total: r.f64()?,
+            }
+        },
+    };
+    let mut snapshot = Snapshot { counts, ..Default::default() };
+    let message = r.pos;
+    let length = r.u32()? as usize;
+    if length != 0 {
+        snapshot.message = message;
+        r.take(length)?;
+    }
+    let mut table = |count: Option<usize>, stride: usize| -> Result<SnapshotTable, i32> {
+        let count = match count {
+            Some(n) => n,
+            None => r.u32()? as usize,
+        };
+        let start = r.pos;
+        r.take(count.checked_mul(stride).ok_or(LOOM_PHYSICS_ERR_PROTOCOL)?)?;
+        Ok(SnapshotTable { start, count, stride })
+    };
+    if flags & SNAP_BODIES != 0 {
+        snapshot.bodies = table(Some(slots), BODY_BYTES)?;
+    }
+    if flags & SNAP_SHAPES != 0 {
+        snapshot.shapes = table(None, 9)?;
+    }
+    if flags & SNAP_JOINTS != 0 {
+        snapshot.joints = table(None, 9)?;
+    }
+    if flags & SNAP_EVENTS != 0 {
+        snapshot.events = table(None, 48)?.start - 4;
+        table(None, 44)?;
+        table(None, 45)?;
+        table(None, 45)?;
+    }
+    if flags & SNAP_TOUCHING != 0 {
+        snapshot.touching = table(None, 37)?.start - 4;
+    }
+    r.finish()?;
+    Ok(snapshot)
+}
+
 fn edited_body(cmd: &WorldCommand) -> Option<i32> {
     use WorldCommand::*;
     match *cmd {
@@ -4072,5 +4181,42 @@ fn exec_tree_op(r: &mut Reader<'_>, w: &mut Writer<'_>) -> Result<(), i32> {
             Ok(())
         }
         _ => Err(LOOM_PHYSICS_ERR_PROTOCOL),
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_tables_cover_only_the_selected_records() {
+        let mut world = World::new(WorldDef::default());
+        let a = world.create_body(BodyDef::default());
+        let b = world.create_body(BodyDef::default());
+        assert_ne!(a, b);
+        world.destroy_body(a);
+        for flags in 0..=SNAP_ALL {
+            let mut bytes = Vec::new();
+            let mut w = Writer::new(&mut bytes);
+            w.u32(1);
+            write_world_snapshot(&world, flags, &mut w);
+            let view = describe_snapshot(&bytes).unwrap();
+            assert_eq!(view.counts.bodies, 1);
+            assert_eq!(view.events != 0, flags & SNAP_EVENTS != 0);
+            assert_eq!(view.touching != 0, flags & SNAP_TOUCHING != 0);
+            if flags & SNAP_BODIES == 0 {
+                assert_eq!(view.bodies.count, 0);
+            } else {
+                let rows = view.bodies;
+                assert_eq!(rows.count, 2);
+                assert_eq!(bytes[rows.start] & 1, 0);
+                assert_eq!(bytes[rows.start + rows.stride] & 1, 1);
+            }
+            for end in 0..bytes.len() {
+                assert!(describe_snapshot(&bytes[..end]).is_err());
+            }
+            bytes.push(0);
+            assert!(describe_snapshot(&bytes).is_err());
+        }
     }
 }
