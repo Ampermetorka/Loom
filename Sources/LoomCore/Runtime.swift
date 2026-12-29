@@ -1385,7 +1385,6 @@ public final class LoomRuntime {
         return next
     }
 
-    public var keyedListSlots: [LoomKeyedListSlot] { document.keyedListSlots }
     private var markEpoch: UInt32 = 0
     private static let boundaryLimit = 8192
     private var boundaries: [Element] = []
@@ -1795,7 +1794,7 @@ public final class LoomRuntime {
         prepareReboundLazyRow(row)
         row.parent = list
         let scope = rowScope(list, node: node, item: item, index: index, reusing: row.scope)
-        row.key = rowKey(node, scope: scope, item: item)
+        row.key = rowKey(node, locals: scope, item: item)
         prepareLazyRowResources(row, list: list, item: item)
         Element.withEach(row.children) { child in
             update(child, changed: changed, localsChanged: true)
@@ -2587,15 +2586,10 @@ public final class LoomRuntime {
     }
 
     @inline(__always)
-    private func eval(_ e: Int32, _ scope: LocalScope) -> Value { scope.withValues { eval(e, $0) } }
-
-    @inline(__always)
-    private func eval(_ e: Int32, _ locals: [Value]) -> Value { eval(e, ValueBuffer(locals)) }
-
-    private func eval(_ e: Int32, _ locals: ValueBuffer) -> Value {
+    private func eval(_ e: Int32, _ locals: some RandomAccessCollection<Value>) -> Value {
         guard exprs.indices.contains(Int(e)), let page = activePage else { return .null }
         stats.evaluations += 1
-        let read = expressionReads.picked(Int(e), from: Array(locals))
+        let read = expressionReads.picked(Int(e), from: locals)
         if let profiler { return profiler.probe.evaluate(page, e, read) }
         return page.evaluate(e, read)
     }
@@ -3198,7 +3192,7 @@ public final class LoomRuntime {
     public func rowTextSources(_ fe: Element, range: Range<Int>) -> (slots: [Value], rows: [[Value]])? {
         guard let lazyRows = fe.lazyRows else { return nil }
         let node = nodes[Int(fe.node)]
-        let source = structuralValue(fe, node, .items)
+        let source = currentItems(fe, node)
         let count = itemCount(of: source)
         let order = displayOrder(fe, count: count)
         var rows: [[Value]] = []
@@ -3240,7 +3234,7 @@ public final class LoomRuntime {
 
     public func loopKey(of row: Element) -> Value? {
         guard let loop = row.parent, loop.kind == .forEach, row.scope.count >= 2 else { return nil }
-        return rowKey(nodes[Int(loop.node)], scope: row.scope, item: row.scope[row.scope.count - 2])
+        return rowKey(nodes[Int(loop.node)], locals: row.scope, item: row.scope[row.scope.count - 2])
     }
 
     public func lazyIndex(of key: Value, in fe: Element, hint: Int? = nil) -> Int? {
@@ -3299,8 +3293,16 @@ public final class LoomRuntime {
         return Array(items.prefix(room))
     }
 
+    private func currentItems(_ e: Element, _ node: Node) -> Value {
+        guard !changedSlots.isEmpty, let target = forEachBinding(e.node)?.target, changedSlots.contains(target.slot) else {
+            return structuralValue(e, node, .items)
+        }
+        let source = slotValue(target.slot)
+        return target.field.map { VM.field(source, $0) } ?? source
+    }
+
     private func forEachItem(_ e: Element, node: Node, at i: Int) -> Value? {
-        let v = structuralValue(e, node, .items)
+        let v = pendingListOps.isEmpty ? structuralValue(e, node, .items) : currentItems(e, node)
         var at = i
         if !pendingListOps.isEmpty, let binding = forEachBinding(e.node), let batch = pendingListOps[binding.target], batch.reflectedItems(of: e) == nil {
             guard let mapped = LoomRuntime.indexAfter(i, batch.ops) else { return nil }
@@ -3397,7 +3399,10 @@ public final class LoomRuntime {
     }
 
     public func itemCount(_ e: Element) -> Int {
-        e.kind == .forEach ? itemCount(of: structuralValue(e, nodes[Int(e.node)], .items)) : 0
+        guard e.kind == .forEach else { return 0 }
+        if !changedSlots.isEmpty, let target = forEachBinding(e.node)?.target, target.field == nil,
+           changedSlots.contains(target.slot), let count = listCount(target.slot) { return count }
+        return itemCount(of: currentItems(e, nodes[Int(e.node)]))
     }
 
     @discardableResult
@@ -3431,7 +3436,7 @@ public final class LoomRuntime {
             let last = row.scope.count - 1
             guard last >= 0, row.scope[last] != .int(k) else { continue }
             row.scope.set(last, .int(k))
-            if keysFollow, last > 0 { row.key = rowKey(node, scope: row.scope, item: row.scope[last - 1]) }
+            if keysFollow, last > 0 { row.key = rowKey(node, locals: row.scope, item: row.scope[last - 1]) }
             for c in row.children {
                 update(c, changed: SlotSet(), localsChanged: true)
             }
@@ -3462,19 +3467,10 @@ public final class LoomRuntime {
         return l
     }
 
-    private func rowKey(_ node: Node, locals: @autoclosure () -> [Value], item: Value) -> Value {
+    private func rowKey<L: RandomAccessCollection>(_ node: Node, locals: @autoclosure () -> L, item: Value) -> Value where L.Element == Value {
         guard let p = node.prop(.key) else { return item }
         switch p {
         case let .expr(x): return plainRowKey(node, x, item) ?? eval(x, locals())
-        case let .constant(v): return v
-        default: return item
-        }
-    }
-
-    private func rowKey(_ node: Node, scope: LocalScope, item: Value) -> Value {
-        guard let p = node.prop(.key) else { return item }
-        switch p {
-        case let .expr(x): return plainRowKey(node, x, item) ?? eval(x, scope)
         case let .constant(v): return v
         default: return item
         }
@@ -3513,7 +3509,7 @@ public final class LoomRuntime {
         let scope = rowScope(e, node: node, item: item, index: index)
         let row = Element(node: e.node, kind: .group, scope: scope)
         row.parent = e
-        row.key = rowKey(node, scope: scope, item: item)
+        row.key = rowKey(node, locals: scope, item: item)
         stats.elements += 1
         liveElements += 1
         prepareLazyRowResources(row, list: e, item: item)
@@ -4043,19 +4039,9 @@ public final class LoomRuntime {
     }
 
     private func structuralValue(_ e: Element, _ node: Node, _ key: PropKey) -> Value {
-        var slot = 0
-        for p in node.props {
-            switch p.value {
-            case let .constant(c):
-                if p.key == key { return c }
-            case .expr, .binding:
-                if p.key == key { return slot < e.values.count ? e.values[slot] : .null }
-                slot += 1
-            case .action:
-                if p.key == key { return .null }
-            }
-        }
-        return .null
+        if case let .constant(value) = node.prop(key) { return value }
+        guard let index = propPlan(Int(e.node)).dynamic.firstIndex(where: { $0.key == key }), index < e.values.count else { return .null }
+        return e.values[index]
     }
 
     private func recomputeUp(_ e: Element) {
