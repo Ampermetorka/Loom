@@ -1207,9 +1207,12 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             if !released.isEmpty { live.removeAll { released[ObjectIdentifier($0)]?.element === $0 } }
             playSlots(live, in: slots)
             for slot in pageSlots.mounts.values {
-                guard let host = slots.host(of: slot.element)?.hostView else { continue }
+                guard let host = slots.host(of: slot.element)?.hostView, let control = slots.control(of: slot.element) else { continue }
                 host.comingSlide = slot.slide
-                guard let control = slots.control(of: slot.element), control.followsAncestorTransforms || control.followsAncestorMotion, let layer = host.layer as? LoomViewLayer else { continue }
+                if control.followsAncestorOpacity || runtime.document.hasScrollPaths {
+                    followOpacity(host, of: slot.element, pathOnly: control.followsAncestorOpacity ? nil : slot.pathOpacity ?? 1)
+                }
+                guard control.followsAncestorTransforms || control.followsAncestorMotion, let layer = host.layer as? LoomViewLayer else { continue }
                 layer.slotPose = host.superview === self && !onDetachedPage(slot.element) ? slot.pose : nil
             }
         }
@@ -1303,7 +1306,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             let control = slots.mount(element, frame: slotPlace(of: element), theme: theme)
             slots.host(of: element)?.hostView.map { _ = house($0, of: element) }
             clipSlot(element)
-            followOpacity(ofSlot: element)
             guard element.style.keyframes != nil || !controlTimelines.isEmpty,
                   let animated = control as? LoomNativeAnimatedControl else { continue }
             syncControlTimeline(animated, element, id: ObjectIdentifier(element))
@@ -1338,30 +1340,20 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         HostedPaintOrder.restacked(parent.subviews, hosted: hosted)?.forEach(parent.addSubview)
     }
 
-    private func followOpacity(ofSlot element: Element) {
-        guard let control = slots?.control(of: element), control.followsAncestorOpacity || runtime.document.hasScrollPaths, let view = slots?.host(of: element)?.hostView else { return }
-        followOpacity(view, of: element, onlyPaths: !control.followsAncestorOpacity)
-    }
-
-    func followOpacity(_ view: LoomHostView, of element: Element, onlyPaths: Bool = false) {
+    func followOpacity(_ view: LoomHostView, of element: Element, pathOnly: Double? = nil) {
         guard runtime.hasOpacity || runtime.document.hasScrollPaths else { return }
         let id = ObjectIdentifier(view), known = followedOpacity[id].flatMap { $0.view === view ? $0.levels : nil }
-        let document = hosted, path = hostedPath(of: element), levels = path.map { Double(min(1, max(0, document.opacity(of: $0, atRest: onlyPaths ? 1 : $0.style.opacity)))) }
-        guard levels != known, !onlyPaths || known != nil || levels.contains(where: { $0 != 1 }) else { return }
+        let path = hostedPath(of: element), levels = pathOnly.map { [$0] } ?? path.map { Double(min(1, max(0, $0.style.opacity))) }
+        guard levels != known, pathOnly == nil || known != nil || levels.contains(where: { $0 != 1 }) else { return }
         followedOpacity[id] = FollowedOpacity(view: view, levels: levels)
         let level = levels.reduce(1, *), previous = known?.reduce(1, *)
         guard level != previous ?? 1 else { return }
-        guard let known, known.count == levels.count,
+        guard pathOnly == nil, let known, known.count == levels.count,
               let changed = zip(path, zip(known, levels)).first(where: { $1.0 != $1.1 })?.0, changed.style.animation > 0, LoomScrollPath(changed)?.fades != true else {
             view.alphaValue = CGFloat(level)
             return
         }
         view.fade(from: view.shownOpacity, to: level, changed.style.animationCurve ?? LoomCurve(kind: .timing("default"), duration: changed.style.animation, delay: 0), completion: nil)
-    }
-
-    private func followOpacities() {
-        for element in mounted { followOpacity(ofSlot: element) }
-        for mounted in mountedLayers where mounted.isCurrent { followOpacity(mounted.view, of: mounted.element) }
     }
 
     func resetOpacity(of view: LoomHostView) {
@@ -1404,7 +1396,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     private func followPlaces() {
         syncPresentationHostFrames(animation: 0, curve: nil)
-        if runtime.document.hasScrollPaths { followOpacities() }
         guard slotsLag else { return }
         followedPageOffset = pageOffset
         mountMedia()

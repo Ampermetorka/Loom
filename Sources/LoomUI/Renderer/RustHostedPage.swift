@@ -255,6 +255,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func advanceSlots(at time: Double) -> Bool {
         defer { slotsMoved = false }
+        if let screen = runtime?.delegate as? Screen, screen.painter.scrollPaths != nil, !followPage(screen) { return false }
         guard let surface, session?.dirty == true || isMoving, Self.rustOnly else { return slotsMoved }
         now = time
         return step(surface, [], [])
@@ -576,9 +577,12 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         slides.append((row.link, [offset, .int(fades ? 1 : 0), height.map { .double(Double($0)) } ?? .null, .double(start), .double(duration), .string(curve)]))
     }
 
-    func followPage(at offset: Double??) -> Bool {
+    func followPage(_ screen: Screen) -> Bool {
+        let paths = screen.scrollPathPage() === screen ? nil : screen.painter.scrollPaths
+        paths?.follow(screen)
+        let offset = paths.map(\.offset)
         guard offset != followed else { return true }
-        followed = offset
+        (followed, slotsMoved) = (offset, true)
         return observe([.string("scrollPathPage")] + (offset.map { [$0.map(Value.double) ?? .null] } ?? [])) != nil && tick()
     }
 
@@ -947,9 +951,7 @@ extension Screen {
             if held.holdsSwipes { _ = held.settle() }
             painter.swipes.playIcons()
         }
-        let paths = scrollPathPage() === self ? nil : painter.scrollPaths
-        paths?.follow(self)
-        guard held.followPage(at: paths.map(\.offset)) else { return held.reason ?? "scroll path of another page" }
+        guard held.followPage(self) else { return held.reason ?? "scroll path of another page" }
         painter.rowMoves.removeSettled(at: time)
         if held.keyTarget != nil, runtime.changeCount != drawnPlaces.0 { held.followKeys() }
         guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self), held.giveRaised(of: self) else { return held.reason ?? "moved rows" }

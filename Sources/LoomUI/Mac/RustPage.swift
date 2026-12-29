@@ -348,6 +348,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         for slot in media.mounts.values {
             guard let control = view.nativeControl(for: slot.element) else { continue }
             if control.followsAncestorOpacity { view.followStaticOpacity(control, slot.element, nil, level: slot.level) }
+            else if let opacity = slot.pathOpacity { view.followedOpacity.apply(Float(opacity), to: control.view) }
+            else { view.followedOpacity.reset(control.view) }
             guard let pose = slot.pose, control.followsAncestorMotion || control.followsAncestorTransforms else { continue }
             let key = ObjectIdentifier(control.view)
             view.applyNativePose(pose, to: control)

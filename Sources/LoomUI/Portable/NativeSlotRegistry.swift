@@ -226,7 +226,7 @@ public final class LoomNativeSlotRegistry {
 struct LoomPageSlots {
     struct Mount {
         let rank: Int, element: Element, ancestors: [Element], scrolls: [(Element, ArraySlice<Int>)]
-        let pin: UInt64, flags: UInt8, level: Float, pose: LoomTransform3D?, slide: CGPoint?
+        let pin: UInt64, flags: UInt8, level: Float, pathOpacity: Double?, pose: LoomTransform3D?, slide: CGPoint?
     }
     private weak var source: LoomBridgeObject?
     private var cursor = 0, fields: [UInt64: Int] = [:]
@@ -280,14 +280,21 @@ struct LoomPageSlots {
             }
             var slide: CGPoint?
             if flags & 64 != 0 { guard let x = r.double(), let y = r.double() else { return nil }; slide = CGPoint(x: x, y: y) }
+            var pathOpacity: Double?
+            if flags & 128 != 0 {
+                guard let fade = r.double(), let scale = r.double() else { return nil }
+                pathOpacity = fade
+                style.apply(.scale, .double(scale))
+            }
             let former = mounts[id]?.element
             guard let still = r.double(), let level = r.double(), let locals = r.values(), let size = r.count(), var props = r.slice(size), r.isAtEnd,
                   let leaf = props.readLeaf(into: &style, keepsRounding: true), leaf.kind == kind else { return nil }
+            if document.hasScrollPaths { style.apply(.scrollPath, .null) }
             if flags & 16 != 0 { style.disabled = true }
             style.opacity = former.map(follows) == true ? level : still
             let e = Element.hostedTarget(former, node: Int32(index), props: document.nodes[index].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: kind)
             e.adoptSlot(frame, under: chain.first); scrolls.append((e, own[...]))
-            mounts[id] = Mount(rank: rank, element: e, ancestors: chain, scrolls: scrolls, pin: pin, flags: flags, level: Float(level), pose: pose, slide: slide)
+            mounts[id] = Mount(rank: rank, element: e, ancestors: chain, scrolls: scrolls, pin: pin, flags: flags, level: Float(level), pathOpacity: pathOpacity, pose: pose, slide: slide)
         }
         guard data.isAtEnd else { return nil }
         for id in stale { if let old = mounts.removeValue(forKey: id) { remove(old.element) } }
