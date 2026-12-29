@@ -66,7 +66,6 @@ pub(crate) fn is_near(a: [f64; 2], b: [f64; 2]) -> bool {
     (a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01
 }
 
-/// Whether a view lies deeper in a row of a list than the views that make up the row.
 pub(super) fn is_inside_row(tree: &Tree, e: u32) -> bool {
     let (mut at, mut is_deeper) = (tree.n(e).parent, false);
     while at != NIL {
