@@ -306,9 +306,12 @@ package final class LoomRustSession {
     }
     deinit { stopSources(); cancelPageCalls(); cancelWake?(); Self.lock.withLock { Self.hosts[id] = nil } }
     package private(set) var measuringMedia: UInt64?
-    private static let ask: LoomPageAsk = { host, kind, request, length in
+    private static let ask: LoomPageAsk = { LoomRustSession.handleAsk($0, $1, $2, $3) }
+
+    private static func handleAsk(_ host: UInt64, _ kind: UInt32, _ request: UInt64, _ length: Int) {
         guard let session = lock.withLock({ hosts[host]?.session }) else { return }
-        let runtime = session.runtime, environment = session.projection?.environment ?? session.measurementEnvironment ?? runtime?.environment ?? session.rule?.environment
+        let runtime = session.runtime
+        let environment: LoomEnvironment? = session.projection?.environment ?? session.measurementEnvironment ?? runtime?.environment ?? session.rule?.environment
         var bytes = [UInt8](repeating: 0, count: length)
         guard loom_bridge_read(request, &bytes, length) else { return }
         var reader = LoomRustReader(bytes), answer: [UInt8]?
@@ -319,7 +322,12 @@ package final class LoomRustSession {
             if let projection = session.projection {
                 guard let fn = runtime?.document.functions.firstIndex(of: name) else { return }
                 answer = LoomRustPacket(projection.environment.host(Int32(fn), args)).bytes
-            } else { answer = (runtime?.answer(function: name, args) ?? session.rule?.answer(name, args) ?? LoomStandardLibrary.environmentQueries[name]?(args, environment) ?? (name == "time.media" ? .double(session.windowClock?.media() ?? LoomTraceClock.uptime()) : nil)).map { LoomRustPacket($0).bytes } }
+            } else {
+                var value: Value? = runtime?.answer(function: name, args) ?? session.rule?.answer(name, args)
+                if value == nil { value = LoomStandardLibrary.environmentQueries[name]?(args, environment) }
+                if value == nil, name == "time.media" { value = .double(session.windowClock?.media() ?? LoomTraceClock.uptime()) }
+                answer = value.map { LoomRustPacket($0).bytes }
+            }
         case 3:
             guard let runtime, let code = reader.byte(), let args = reader.values(), reader.isAtEnd else { return }
             if LoomSwiftTrial.rustOnly, runtime.trust == .app {
