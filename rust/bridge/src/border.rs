@@ -2499,6 +2499,19 @@ extern "C" fn loom_tilt_count(sigma: f32, width: isize, height: isize) -> isize 
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_ascii_3d_lab(r: f32, g: f32, b: f32, linear: bool) -> ascii_3d::Lab {
+    guard(ascii_3d::Lab::default(), || {
+        let [l, a, b] = loom_ascii_3d::oklab([r, g, b], linear);
+        ascii_3d::Lab { l, a, b }
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_ascii_3d_normalize(values: *mut f32, length: usize) -> bool {
+    guard(false, || lend_written(values, length, |words| words.is_some_and(ascii_3d::normalize)))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_ascii_3d_new() -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, ascii_3d::make)
 }
@@ -2534,6 +2547,11 @@ extern "C" fn loom_ascii_3d_grid(
     fill(settings, count, output, length, |settings, output| {
         ascii_3d::grid(settings, budget, output)
     })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_ascii_3d_bounds(input: *const f32, count: usize, output: *mut f32, length: usize) -> u32 {
+    guard(FAILED, || fill(input, count, output, length, ascii_3d::bounds))
 }
 
 #[unsafe(no_mangle)]
@@ -3068,7 +3086,16 @@ extern "C" fn loom_ca_letters(handle: u64, page: u64, node: u32, ordinal: u32) -
 #[unsafe(no_mangle)]
 extern "C" fn loom_page_scene_native(id: u64, enabled: bool) -> bool {
     guard(false, || {
-        crate::page::with_page_snapshot(id, |s| loom_render::scene_pictures::metal::select(s.session, enabled)).unwrap_or(false)
+        loom_page_scene_passes(id, enabled, false)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_page_scene_passes(id: u64, enabled: bool, ascii: bool) -> bool {
+    guard(false, || {
+        crate::page::with_page_snapshot(id, |s| {
+            loom_render::scene_pictures::metal::select_passes(s.session, enabled, ascii)
+        }).unwrap_or(false)
     })
 }
 

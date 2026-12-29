@@ -4,6 +4,7 @@
 #include "loom_bridge.h"
 
 bool loom_page_scene_native(uint64_t page, bool enabled);
+bool loom_page_scene_passes(uint64_t page, bool enabled, bool ascii);
 LoomBridgeAnswer loom_page_scene_frame(uint64_t page, uint64_t identity, uint64_t previous);
 LoomBridgeAnswer loom_page_scene_resource(uint64_t page, uint64_t identity, uint64_t generation, size_t index, uint32_t slot);
 LoomBridgeAnswer loom_page_model_pixels(uint64_t page, float w, float h, size_t width, size_t height, const uint8_t *_Nonnull data, size_t length);
