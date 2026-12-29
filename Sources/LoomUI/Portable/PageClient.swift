@@ -185,13 +185,16 @@ public extension LoomView {
         return (identity, element)
     }
     func pressHit(at point: CGPoint) -> (identity: AnyHashable, target: Element)? {
+        pressedInstance(at: point).map { ([$0.page, $0.identity], $0.target) }
+    }
+    internal func pressedInstance(at point: CGPoint) -> (page: UInt64, identity: UInt64, target: Element)? {
         guard let page = presentedPage else { return nil }
         #if os(macOS) && !LOOM_PORTABLE
         guard let hit = rustPage?.pressHit(point) else { return nil }
         #else
         guard var r = hitQuery("tap", point), let hit = readPressHit(&r), !hit.1.style.disabled else { return nil }
         #endif
-        return ([page.id, hit.0], hit.1)
+        return (page.id, hit.0, hit.1)
     }
     private func hitQuery(_ name: String, _ point: CGPoint) -> LoomRustReader? {
         #if os(macOS) && !LOOM_PORTABLE

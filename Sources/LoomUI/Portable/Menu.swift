@@ -54,6 +54,7 @@ public final class LoomMenuPresenter {
         let window: LoomMenuWindow, surface: LoomMenuSurface, content: LoomView
         var parentRow: Int?, source: AnyObject?
         var loading: LoomMenuSubtree.SubmenuLoad?
+        var clickReceipt: Value?
         var selected: Int?, hovered: Int?, hoverArmed: Int?
         var submenuTimer: Timer?, hoverTimer: Timer?
         var way = LoomMenuWay()
@@ -130,6 +131,16 @@ public final class LoomMenuPresenter {
     }
 
     deinit { teardown() }
+
+    static func click(in runtime: LoomRustSession, id: String, at point: CGPoint, perform: () -> Bool) -> Bool {
+        guard id.hasPrefix("menu."), let level = shown.last(where: { $0.active != nil })?.levels.first(where: { $0.content.runtime === runtime }) else { return perform() }
+        if let page = level.content.presentedPage, (try? page.scope(presented: true)) == nil { level.content.updateNow() }
+        guard let hit = level.content.pressedInstance(at: point), hit.target.style.id == id else { return false }
+        let previous = level.clickReceipt
+        defer { level.clickReceipt = previous }
+        level.clickReceipt = .list([.int(Int(truncatingIfNeeded: hit.page)), .int(Int(truncatingIfNeeded: hit.identity))])
+        return perform()
+    }
 
     public static var isShown: Bool { isShown(excluding: []) }
 
@@ -445,7 +456,7 @@ public final class LoomMenuPresenter {
         let path = self.path(level, row: row), revision = entriesRevision
         if let shouldPick, !shouldPick(path, entry) { return }
         guard !isClosed, revision == entriesRevision else { return }
-        let rect = level.target(row, holding: byMouse && level.content.runtime.isHandlingDirectInput ? .bool(true) : nil)?.rect
+        let rect = level.target(row, holding: byMouse && level.content.runtime.isHandlingDirectInput ? level.clickReceipt ?? .bool(true) : nil)?.rect
         guard shortcut || rect != nil else { close(); return }
         arm(level, nil)
         if let rect, let image = LoomModalMorphContext.picture(of: level.content, rect) {
