@@ -1046,7 +1046,7 @@ final class RowReplayTests: ScreenTestCase {
             let picture = try film(screen, size, 2, steps: steps) { step in
                 if step % 3 == 0 { screen.change(0) { $0.set("rows", rows(max(first, 2 + step / 3))) } }
             }
-            return (picture, screen.painter.replayed)
+            var counts = try XCTUnwrap(screen.hostedPage?.observe([.string("rowReplay")])); return (picture, try XCTUnwrap(counts.count()))
         }
         var pictures: Set<Data> = []
         for steps in stride(from: 4, through: 32, by: 4) {
