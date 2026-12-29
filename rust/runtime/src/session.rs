@@ -1956,6 +1956,9 @@ impl<'a> Session<'a> {
                     SceneEvent::Collision(a, b, speed) if session.has_handler("collide3d") => {
                         session.step(&[Event::Handler("collide3d", &[Input::Text(&a), Input::Text(&b), Input::Double(speed)])])?;
                     }
+                    SceneEvent::Frozen(reason) if session.has_handler("budget3d") => {
+                        session.step(&[Event::Handler("budget3d", &[Input::Text(&reason)])])?;
+                    }
                     SceneEvent::Sensor(sensor, other) if session.has_handler("sensor3d") => {
                         session.step(&[Event::Handler("sensor3d", &[Input::Text(&sensor), Input::Text(&other)])])?;
                     }

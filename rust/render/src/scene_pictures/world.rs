@@ -49,7 +49,10 @@ impl SceneHost for World {
     }
 
     fn take_events(&self) -> Vec<loom_runtime::host::SceneEvent> {
-        self.0.lock().map(|mut world| world.document.take_events()).unwrap_or_default()
+        let Ok(mut world) = self.0.lock() else { return Vec::new() };
+        let mut events = world.document.take_events();
+        events.extend(world.document.driver.budget.take_freeze().map(loom_runtime::host::SceneEvent::Frozen));
+        events
     }
 
     fn take_host_tick(&self) -> Option<f64> {
@@ -204,6 +207,7 @@ impl LibraryHost for World {
                 | "g3d.hit"
                 | "g3d.pick"
                 | "g3d.joints"
+                | "g3d.tickBudget"
                 | "g3d.clips"
                 | "g3d.navNearest"
                 | "g3d.navPath"
@@ -316,6 +320,15 @@ impl LibraryHost for World {
                 ("y", Input::Double(y)),
                 ("z", Input::Double(z)),
             ])),
+            Some(GameAnswer::TickBudget { budget_ms, last_ms, max_ms, frozen, diagnostic }) => {
+                call.answer(Input::Record(&[
+                    ("budgetMs", Input::Double(budget_ms)),
+                    ("lastMs", Input::Double(last_ms)),
+                    ("maxMs", Input::Double(max_ms)),
+                    ("frozen", Input::Bool(frozen)),
+                    ("diagnostic", Input::Text(&diagnostic)),
+                ]))
+            }
             _ => call.answer(Input::Null),
         }
     }

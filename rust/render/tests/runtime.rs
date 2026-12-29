@@ -9588,6 +9588,65 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), gravity: [0,-10,0]) {
 }
 
 #[test]
+fn a_page_is_told_once_that_its_fixed_ticks_are_too_slow() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::page::{Page, Surface};
+    let document = drawing_document(
+        r#"
+import g3d
+state n = 0
+state told = 0
+state reason = ""
+state limit = 0
+state longest = 0
+state frozen = false
+state height = 2
+on fixedTick(dt) { n += sum(map(range(200), i => sin(i))) * 0 + 1 }
+on budget3d(message) { told += 1; reason = message }
+on tick(dt) {
+    let budget = g3d.tickBudget()
+    limit = budget.budgetMs
+    longest = budget.maxMs
+    frozen = budget.frozen && budget.diagnostic == reason
+    height = g3d.position("b")[1]
+}
+Scene3D(tickHz: 60, tickBudget: 0.0001, shadows: false) {
+    Mesh(.plane).size([10, 1, 10]).body3d(.static)
+    Mesh(.box).position([0, 2, 0]).body3d(.custom).id("b")
+}.frame(width: 64, height: 64)
+"#,
+    );
+    let surface = Surface {
+        viewport: Size { width: 64., height: 64. },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    let mut scenes = ScenePictures::default();
+    scenes.prepare_frame(&page.snapshot().unwrap(), 1., true).unwrap();
+    let mut run = |frames: std::ops::Range<u32>| {
+        for step in frames {
+            let surface = Surface { now: f64::from(step) / 60., ..surface };
+            let frame = page.step(&[], &[], surface, &mut Lines).unwrap();
+            scenes.prepare_frame(&frame, 1., true).unwrap();
+        }
+        let frame = page.snapshot().unwrap();
+        let (state, values) = (frame.session.state(), frame.session.values());
+        let loom_runtime::model::Value::String(reason) = state[2] else { panic!("{:?}", state[2]) };
+        let number = |i: usize| values.double(state[i]).unwrap();
+        assert!((number(3) - 0.0001).abs() < 1e-9 && number(4) > number(3));
+        let reason = values.string(reason).unwrap().to_owned();
+        (number(0), number(1), values.truth(state[5]).unwrap(), reason, number(6))
+    };
+    let (ticks, told, frozen, reason, _) = run(1..90);
+    assert!(ticks > 30. && ticks <= 40., "{ticks}");
+    assert_eq!((told, frozen), (1., true));
+    assert!(reason.contains("over its 0.00 ms budget"), "{reason}");
+    let (later, told, _, _, height) = run(90..120);
+    assert_eq!((later, told), (ticks, 1.));
+    assert!(height < 1., "{height}");
+}
+
+#[test]
 fn a_scene_without_handlers_requests_only_its_moving_frames() {
     use loom_render::scene_pictures::ScenePictures;
     use loom_runtime::page::{Page, Surface};

@@ -9,6 +9,7 @@ pub struct TickBudget {
     pub overruns: u64,
     pub frozen: bool,
     pub diagnostic: String,
+    told: bool,
 }
 impl Default for TickBudget {
     fn default() -> Self {
@@ -20,6 +21,7 @@ impl Default for TickBudget {
             overruns: 0,
             frozen: false,
             diagnostic: String::new(),
+            told: false,
         }
     }
 }
@@ -60,6 +62,9 @@ impl TickBudget {
             self.budget_ms
         );
         true
+    }
+    pub fn take_freeze(&mut self) -> Option<String> {
+        (self.frozen && !std::mem::replace(&mut self.told, true)).then(|| self.diagnostic.clone())
     }
 }
 pub fn rounded(p: V) -> [f64; 3] {
