@@ -3047,7 +3047,7 @@ mod tests {
             loom_host_page_begin();
             for (&(slot, _), &page) in shown.children.iter().zip(&pages[1..]) {
                 let slot = std::ffi::CString::new(slot).unwrap();
-                assert!(loom_host_page_child(slot.as_c_str().into(), page));
+                assert!(loom_host_page_child(slot.as_c_str().into(), page, 0));
             }
             assert!(loom_host_page_place(pages[0], 200., 100., scale, shown.x, 0., 1., 1., false, 0));
         }
