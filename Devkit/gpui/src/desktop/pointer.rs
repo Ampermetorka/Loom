@@ -56,8 +56,11 @@ pub fn style(kind: u32) -> CursorStyle {
         16 => CursorStyle::ResizeDown,
         17 => CursorStyle::IBeamCursorForVerticalLayout,
         18 => CursorStyle::DragLink,
+        #[cfg(not(target_os = "android"))]
         19 => CursorStyle::ScrollUpDown,
+        #[cfg(not(target_os = "android"))]
         20 => CursorStyle::ScrollUp,
+        #[cfg(not(target_os = "android"))]
         21 => CursorStyle::ScrollDown,
         CONCEALED => CursorStyle::ResizeColumn,
         _ => CursorStyle::Arrow,
