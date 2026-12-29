@@ -456,4 +456,21 @@ mod tests {
         assert_eq!(link_batch(&text, text.len(), &mut answer), text.len());
         assert_eq!(answer[0], 0);
     }
+
+    #[test]
+    fn the_number_of_links_comes_first_and_the_links_that_fit() {
+        let text: Vec<u16> = "a.de (b.de) c.de".encode_utf16().collect();
+        for (room, expected) in [
+            (1, vec![3]),
+            (4, vec![3, 0, 4, 0]),
+            (7, vec![3, 0, 4, 6, 10, 12, 16]),
+            (9, vec![3, 0, 4, 6, 10, 12, 16, 0, 0]),
+        ] {
+            let mut answer = vec![0; room];
+            let (count, ends) = answer.split_first_mut().unwrap();
+            assert_eq!(write_links(&text, 0, count, ends, usize::MAX), text.len());
+            assert_eq!(answer, expected);
+        }
+        assert_eq!(link_batch(&text, 0, &mut []), 0);
+    }
 }

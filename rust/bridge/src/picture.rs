@@ -134,10 +134,6 @@ pub(crate) struct Rows {
     pub stride: usize,
 }
 
-impl Rows {
-
-}
-
 pub fn with_decoded_picture<T>(id: u64, read: impl FnOnce(&PictureBitmap) -> T) -> Option<T> {
     let bitmap = find::<PictureBitmap>(id)?;
     Some(read(&bitmap))

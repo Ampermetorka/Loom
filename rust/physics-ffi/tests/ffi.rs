@@ -257,6 +257,32 @@ fn pointer_and_handle_validation() {
     let mut out = [0u8; 32];
     let mut out_len: usize = 0;
     assert_eq!(
+        loom_physics_stateless_exec(ptr::null(), 4, out.as_mut_ptr(), out.len(), &mut out_len),
+        LOOM_PHYSICS_ERR_INVALID_ARGS
+    );
+    assert_eq!(
+        loom_physics_stateless_exec(
+            out.as_ptr(),
+            64 * 1024 * 1024 + 1,
+            out.as_mut_ptr(),
+            out.len(),
+            &mut out_len
+        ),
+        LOOM_PHYSICS_ERR_INVALID_ARGS
+    );
+    assert_eq!(
+        loom_physics_stateless_exec(ptr::null(), 0, out.as_mut_ptr(), out.len(), ptr::null_mut()),
+        LOOM_PHYSICS_ERR_INVALID_ARGS
+    );
+    assert_eq!(
+        loom_physics_stateless_exec(ptr::null(), 0, ptr::null_mut(), 8, &mut out_len),
+        LOOM_PHYSICS_ERR_INVALID_ARGS
+    );
+    assert_eq!(
+        loom_physics_stateless_exec(ptr::null(), 0, out.as_mut_ptr(), usize::MAX, &mut out_len),
+        LOOM_PHYSICS_ERR_INVALID_ARGS
+    );
+    assert_eq!(
         loom_physics_world_read_out(h, ptr::null_mut(), 4, &mut out_len),
         LOOM_PHYSICS_ERR_INVALID_ARGS
     );

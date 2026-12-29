@@ -853,8 +853,8 @@ mod tests {
         with_layout(springs, |pose, binding| Some(make_bound(&PARENTS, pose, binding))).unwrap_or(crate::REFUSED_ANSWER)
     }
 
-    fn rebind(id: u64, parents: &[Option<usize>]) -> bool {
-        with_layout(&springs(), |pose, binding| rebind_bound(id, parents, pose, binding)).is_some()
+    fn rebind(id: u64, parents: &[Option<usize>], springs: &[LoomRigSpringInput]) -> bool {
+        with_layout(springs, |pose, binding| rebind_bound(id, parents, pose, binding)).is_some()
     }
 
     fn make_rig() -> u64 {
@@ -1081,12 +1081,12 @@ mod tests {
         let id = make_rig();
         let mut broken = PARENTS;
         broken[0] = Some(0);
-        assert!(!rebind(id, &broken));
+        assert!(!rebind(id, &broken, &springs()));
         let mut bindings = [LoomRigSpringBinding::default(); MAX_CHAINS];
         assert!(spring_bindings(id, &mut bindings));
         let b = bindings[0];
         assert_eq!((b.source, b.link_count, b.end, b.links[0].joint), (0, 1, 4, 1));
-        assert!(rebind(id, &PARENTS));
+        assert!(rebind(id, &PARENTS, &springs()));
         assert!(crate::free(id));
     }
 
@@ -1099,6 +1099,7 @@ mod tests {
             make(&bad_springs).state,
             crate::REFUSED
         );
+        assert!(!rebind(id, &PARENTS, &bad_springs));
         assert!(!update_springs(id, &[bad_springs[0].spring]));
 
         let valid = LoomRigLocomotion {

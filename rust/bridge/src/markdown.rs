@@ -15,7 +15,6 @@ fn text(input: &[u8]) -> Option<&str> {
 struct Output<'a>(&'a mut [u8]);
 
 impl Output<'_> {
-
     fn number(&mut self, value: usize) {
         self.put(&(value as u32).to_le_bytes());
     }
@@ -318,8 +317,32 @@ mod tests {
     }
 
     #[test]
-    fn refuses_invalid_text_and_code_ranges() {
+    fn refuses_invalid_text() {
         assert!(!parse(1, &[0xff], &mut [0; 16]));
+    }
+
+    #[test]
+    fn link_marks_fit_without_touching_the_unused_bytes() {
+        let text = b"[]()[]()".map(u16::from);
+        let marks = |code: &[[usize; 2]]| {
+            let mut fields = Vec::new();
+            loom_text_tools::each_mark_with_edges(&text, code, |mark| {
+                fields.push([mark.open, mark.close, mark.target.start, mark.target.len(), mark.end]);
+            });
+            fields
+        };
+        assert_eq!(marks(&[]), [[0, 1, 3, 0, 3], [4, 5, 7, 0, 7]]);
+        assert_eq!(marks(&[[0, 4]]), [[4, 5, 7, 0, 7]]);
+        let mut output = [0xa5; 32];
+        assert!(!parse(1, b"[ab](cd)", &mut output[..27]));
+        assert_eq!(output, [0xa5; 32]);
+        assert!(parse(1, b"[ab](cd)", &mut output));
+        assert_eq!(&output[..4], &2_u32.to_le_bytes());
+        assert_eq!(&output[4..6], b"ab");
+        let fields = [0_u32, 1, 0, 2, 2].map(u32::to_le_bytes);
+        assert_eq!(&output[6..26], fields.as_flattened());
+        assert_eq!(&output[26..28], b"cd");
+        assert_eq!(&output[28..], &[0xa5; 4]);
     }
 
     #[test]

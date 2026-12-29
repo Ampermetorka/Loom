@@ -6985,7 +6985,33 @@ mod tests {
     }
 
     #[test]
+    fn physics_inputs_reject_null_and_oversized_buffers() {
+        assert!(lend_short(null(), 1, |input| input.is_none()));
+        assert!(lend_short(null(), LONGEST_INPUT + 1, |input| input.is_none()));
+        let data = [0u8; 1];
+        assert!(lend_short(data.as_ptr(), LONGEST_INPUT + 1, |input| input.is_none()));
+    }
+
+    #[test]
     fn invalid_scene_inputs_are_refused_without_a_handle() {
+        let view = FlightView::default();
+        let stride = size_of::<FlightInput>();
+        let empty = std::ptr::dangling();
+        let heights = std::ptr::dangling();
+        for answer in [
+            loom_particle_flight(view, empty, 0, stride - 1, heights, 0),
+            loom_particle_flight(view, null(), 1, stride, heights, 0),
+            loom_particle_flight(view, empty, 0, stride, null(), 1),
+        ] {
+            assert_eq!((answer.state, answer.id, answer.length), (REFUSED, 0, 0));
+        }
+        let mut result = [7_f32; 4];
+        let out = result.as_mut_ptr();
+        assert_eq!(
+            fill_from_two((no_input(), 0), (out.cast_const(), 1), (out, 4), |_, _, _| true),
+            REFUSED
+        );
+        assert_eq!(result, [7.; 4]);
         for answer in [
             loom_3d_voxels(1, 1, 1, 1., [0].as_ptr(), 1, null(), 1).data,
             loom_3d_voxels(1, 1, 1, 1., null(), 1, [0].as_ptr(), 1).data,
@@ -8524,6 +8550,134 @@ extern "C" fn loom_picture_read(id: u64, output: *mut u8, length: usize) -> bool
         let pixels = bitmap.bgra();
         pixels.len() == length && fill(pixels.as_ptr(), length, output, length, read) == DONE
     })
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+    use loom_render::picture::{PictureBitmap, PictureClip, PictureImage};
+
+    #[test]
+    fn immediate_pictures_write_padded_rows_and_refuse_aliases() {
+        let mut result = [9; 16];
+        let draw = |source: *const u8, count, output, length| {
+            fill(source, count, output, length, |source, cleared| {
+                let image = PictureImage::new(source, 1, 2, 8);
+                PictureBitmap::draw_into(
+                    [1, 2],
+                    8,
+                    source.is_empty(),
+                    &[],
+                    image.as_slice(),
+                    cleared,
+                )
+                .is_ok()
+            })
+        };
+        assert_eq!(draw(no_input(), 0, result.as_mut_ptr(), 16), DONE);
+        assert_eq!(
+            result,
+            [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]
+        );
+        assert_eq!(draw(result.as_ptr(), 16, result.as_mut_ptr(), 16), REFUSED);
+        assert_eq!(draw(no_input(), 0, result.as_mut_ptr(), 8), REFUSED);
+        let bgra = [5; 16];
+        assert_eq!(draw(bgra.as_ptr(), 16, result.as_mut_ptr(), 16), DONE);
+        assert_eq!(result, [0; 16]);
+    }
+
+    #[test]
+    fn joined_picture_masks_preserve_fractional_edges_and_winding() {
+        let place = [1., 0., 0., 1., 0., 0.];
+        let bounds = [0.25, 0., 2., 1., 1.125, 0.5, 1.75, 1.];
+        let mut shape = Vec::from(place);
+        shape.extend(place);
+        shape.push(0.);
+        shape.extend(bounds);
+        shape.extend(&bounds[..4]);
+        assert_eq!(
+            PictureBitmap::coverage([2, 1], false, &shape).unwrap(),
+            [0.75, 1.]
+        );
+        shape.extend_from_within(..);
+        assert_eq!(
+            PictureBitmap::coverage([2, 1], true, &shape).unwrap(),
+            [0., 0.]
+        );
+        assert!(loom_pixels::coverage(&shape, 2, 1, false, &mut [0.; 1]).is_err());
+        assert!(PictureBitmap::coverage([2, 1], false, &shape[..5]).is_err());
+        assert_eq!(
+            PictureBitmap::coverage([2, 1], false, &[]).unwrap(),
+            [0., 0.]
+        );
+    }
+
+    #[test]
+    fn incremental_paint_preserves_the_source_and_checks_mask_bounds() {
+        let original = [0, 0, 0, 255, 0, 0, 0, 255];
+        let start = PictureBitmap::from_bgra(2, 1, 8, original.to_vec()).unwrap();
+        let mut program = vec![0., 1., 1., 1., 1., 0., 0., 1.];
+        for _ in 0..2 {
+            program.extend([1., 0., 0., 1., 0., 0.]);
+        }
+        program.extend([0., 0., 0., 2., 1., 1., 0.5, 2., 1., 0., 0., 2., 1.]);
+        let mask = [1.0, 0.5];
+        let paint = |count| {
+            let clip = PictureClip {
+                columns: 1..2,
+                rows: 0..1,
+                is_crisp: true,
+                mask: Some(&mask[..count]),
+            };
+            start.painted(false, &program, &[], &clip)
+        };
+        assert!(paint(1).is_err());
+        let painted = paint(2).unwrap();
+        assert_eq!(start.bgra(), original);
+        assert_eq!(painted.bgra(), [0, 0, 0, 255, 128, 0, 0, 255]);
+    }
+
+    #[test]
+    fn pictures_have_typed_lifetimes_and_packed_rows() {
+        let bgra = [3, 2, 1, 4, 9, 9, 7, 6, 5, 8, 9, 9];
+        let mut bytes = vec![0; 8];
+        let program = [1., 2., 4., 0., 0., 1., 0., 2., 0., 0., 5., 6.];
+        assert!(pixels::draw(&program, &bgra, &[], &mut bytes));
+        let length = |bitmap: &PictureBitmap| bitmap.bgra().len();
+        let image = crate::keep(length, || PictureBitmap::from_bgra(1, 2, 4, bytes).ok());
+        assert_eq!((image.state, image.length), (DONE, 8));
+        let mut packed = [0; 8];
+        assert!(loom_picture_read(
+            image.id,
+            packed.as_mut_ptr(),
+            packed.len()
+        ));
+        assert_eq!(packed, [3, 2, 1, 4, 7, 6, 5, 8]);
+        let draw = || {
+            crate::keep(length, || {
+                let source = find::<PictureBitmap>(image.id)?;
+                PictureBitmap::draw([1, 1], true, &[], &[source.image()], None).ok()
+            })
+        };
+        let blank = draw();
+        assert_eq!(blank.state, DONE);
+        assert!(loom_bridge_free(image.id));
+        assert!(!loom_picture_read(
+            image.id,
+            packed.as_mut_ptr(),
+            packed.len()
+        ));
+        assert_eq!(draw().state, REFUSED);
+        assert!(!loom_picture_read(
+            blank.id,
+            packed.as_mut_ptr(),
+            packed.len()
+        ));
+        assert!(loom_picture_read(blank.id, packed.as_mut_ptr(), 4));
+        assert_eq!(&packed[..4], &[0, 0, 0, 255]);
+        assert!(loom_bridge_free(blank.id));
+        assert!(PictureBitmap::draw([8193, 1], false, &[], &[], None).is_err());
+    }
 }
 
 const EMPTY_HOST_RECT: crate::picture_layer::Rect = crate::picture_layer::Rect {

@@ -9,6 +9,7 @@ const PARALLEL_PARTICLES: usize = 8192;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct View {
     time: f64,
     eye: [f32; 3],
@@ -210,8 +211,12 @@ mod tests {
     use loom_terrain_particles::particles::{self, Bounds, HEIGHT_COUNT, Spec};
 
     fn cards(frame: &Frame, input: &[f32], codes: &[u32], samples: &[f32]) -> Option<Vec<Card>> {
-        let rows = input.as_chunks::<SYSTEM_VALUES>().0.iter();
-        compute(frame, rows.zip(codes.as_chunks::<SYSTEM_CODES>().0.iter().copied()), samples)
+        let (rows, remaining) = input.as_chunks::<SYSTEM_VALUES>();
+        let (codes, extra) = codes.as_chunks::<SYSTEM_CODES>();
+        if !remaining.is_empty() || !extra.is_empty() || rows.len() != codes.len() {
+            return None;
+        }
+        compute(frame, rows.iter().zip(codes.iter().copied()), samples)
     }
 
     fn gpu(spec: &Spec<'_>, grid: Option<Grid>) -> ([f32; SYSTEM_VALUES], [u32; SYSTEM_CODES]) {
@@ -507,5 +512,38 @@ mod tests {
                 .unwrap();
             assert_eq!(actual, expected);
         }
+    }
+
+    #[test]
+    fn particles_frame_rejects_bad_buffer_lengths_and_bad_count() {
+        let frame = Frame::default();
+        let spec = Spec {
+            count: 2,
+            ..Spec::default()
+        };
+        let (input, mut codes) = gpu(&spec, None);
+        assert!(cards(&frame, &input[..input.len() - 1], &codes, &[]).is_none());
+        assert!(cards(&frame, &input, &codes[..codes.len() - 1], &[]).is_none());
+        assert!(cards(&frame, &input, &codes, &[0.0]).is_none());
+        codes[9] = MAX_PARTICLES as u32 + 1;
+        assert!(cards(&frame, &input, &codes, &[]).is_none());
+        codes[9] = 2;
+        let invalid = Frame { time: f64::NAN, ..frame };
+        assert!(cards(&invalid, &input, &codes, &[]).is_none());
+    }
+
+    #[test]
+    fn rebuilding_a_grid_accepts_float_obstacles_and_keeps_valid_heights() {
+        let grid = Grid::centered([0.0; 2], 1.0).unwrap();
+        let mut samples = [1.5; HEIGHT_COUNT];
+        samples[0] = 1e16;
+        let obstacle = Bounds { lo: [0.0; 3], hi: [0.5, 2.5, 0.5] };
+        let mut heights = [0.0; HEIGHT_COUNT];
+        grid.rebuild_samples_into(&samples, [obstacle], &mut heights).unwrap();
+        assert_eq!(grid.height_at(&heights, -23.5, -23.5), Ok(0.0));
+        assert_eq!(grid.height_at(&heights, 0.0, 0.0), Ok(2.5));
+        assert_eq!(grid.height_at(&heights, 2.0, 2.0), Ok(1.5));
+        assert!(grid.rebuild_samples_into(&samples[1..], [], &mut heights).is_err());
+        assert_eq!(grid.height_at(&heights, 0.0, 0.0), Ok(2.5));
     }
 }
