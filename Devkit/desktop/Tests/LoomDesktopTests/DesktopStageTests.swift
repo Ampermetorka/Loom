@@ -6224,7 +6224,7 @@ final class DesktopStageTests: LayerWindowTestCase {
             return [feed.scrollOffset.y, pane.scrollOffset.y, CGFloat(taps), CGFloat(presses)]
         }
         XCTAssertEqual(use(20), [0, 0, 0, 0])
-        XCTAssertEqual((cover.surface as? Screen)?.painter.field?.element?.style.id, "field")
+        XCTAssertEqual((cover.surface as? Screen)?.rustFieldElement?.style.id, "field")
         XCTAssertEqual(use(70), [0, 0, 0, 0])
         XCTAssertEqual(use(120), [0, 0, 0, 1])
         XCTAssertEqual(use(170), [0, 30, 0, 1])
