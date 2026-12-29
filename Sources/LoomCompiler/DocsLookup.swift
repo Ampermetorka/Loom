@@ -60,7 +60,7 @@ extension LoomDocs {
                 let text = generatedTopics.contains(first) ? generatedTopic(first) : page(first) ?? hostPage(first)
                 if let text { return bounded(first, text, part: part) }
             }
-            if first.contains("/") || first.contains("."), let text = read(first, part: part ?? 1) { return text }
+            if first.contains("/") || first.contains(".") || first.contains("#"), let text = read(first, part: part ?? 1) { return text }
         }
         if pages.contains(first), words.count > 1 { return section(first, words.dropFirst().joined(separator: " "), limit: limit) }
         if words.count > 1, let markdown = hostPage(first) { return section(first, words.dropFirst().joined(separator: " "), markdown: markdown, limit: limit) }

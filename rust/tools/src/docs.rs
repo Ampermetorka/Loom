@@ -147,6 +147,10 @@ pub fn quote(text: &str) -> String {
 
 pub(crate) use reference::HostVocabulary;
 
+fn is_section_id(name: &str) -> bool {
+    name.contains(['/', '.', '#'])
+}
+
 pub fn lookup(query: &str, desktop: bool) -> Option<Cow<'static, str>> {
     lookup_with_components(query, desktop, "", String::new)
 }
@@ -192,8 +196,7 @@ pub(crate) fn lookup_with_host(
             .map(Cow::Owned)
         }
         [id] | [id, _]
-            if (id.contains('/') || id.contains('.'))
-                && (words.len() == 1 || words[1].parse::<i64>().is_ok()) =>
+            if is_section_id(id) && (words.len() == 1 || words[1].parse::<i64>().is_ok()) =>
         {
             let part = words
                 .get(1)

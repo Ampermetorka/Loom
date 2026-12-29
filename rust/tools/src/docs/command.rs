@@ -81,7 +81,7 @@ fn custom(
         }));
     }
     if (!docs.is_empty() || profile_count > 0)
-        && (first.contains(['/', '.']) || matches!(first, "search" | "grep"))
+        && (super::is_section_id(first) || matches!(first, "search" | "grep"))
     {
         let sections = docs
             .iter()
@@ -215,6 +215,25 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn topic_continuations_open_by_the_id_returned_by_search() {
+        let editor = crate::docs::page("hosting-editor").unwrap();
+        for (id, docs) in [
+            ("hosting-editor#2", BTreeMap::new()),
+            ("guide#2", BTreeMap::from([("guide", editor)])),
+        ] {
+            let read = |query| {
+                custom(query, false, &docs, None, &[], 0)
+                    .unwrap_or_else(|| panic!("missing {query}"))
+            };
+            let results = read("search TextKit editor pasteboard services");
+            assert!(results.contains(&format!(". {id} · ")));
+            let section = read(id);
+            assert!(section.starts_with(&format!("{id} · ")));
+            assert_eq!(read(&format!("{id} 1")), section);
+        }
+    }
 
     #[test]
     fn reference_lists_declared_parameters_and_keeps_unfinished_headers() {
