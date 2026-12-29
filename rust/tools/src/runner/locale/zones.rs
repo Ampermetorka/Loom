@@ -285,6 +285,12 @@ impl Rules {
         })
     }
 
+    #[cfg(any(windows, test))]
+    fn standard(&self) -> i64 {
+        let latest = self.changes.last().map_or(self.first, |change| change.1);
+        self.last.map_or(latest, |(_, yearly)| yearly.standard)
+    }
+
     pub(super) fn offset(&self, at: i64) -> i64 {
         let after = self.changes.partition_point(|&(time, _)| time <= at);
         match self.last {
@@ -389,6 +395,17 @@ fn windows() -> Option<PathBuf> {
             .join("ICU")
             .join("zoneinfo64.res"),
     )
+}
+
+#[cfg(any(windows, test))]
+fn set_in_windows(setting: &str, zone: impl Fn(&str) -> Option<Zone>) -> Option<Zone> {
+    match setting.strip_suffix("_dstoff") {
+        Some(name) => zone(name).map(|zone| match zone {
+            Zone::Rules(rules) => Zone::Fixed(rules.standard()),
+            fixed => fixed,
+        }),
+        None => zone(setting),
+    }
 }
 
 fn find(name: &str, folder: &Path, windows: Option<PathBuf>) -> Result<Option<Zone>> {
@@ -633,6 +650,33 @@ mod tests {
         }
         for setting in ["GMT0", "EST5EDT", "Asia/Tokyo", "UTC", "ABC25", "AB0"] {
             assert!(!unlisted_posix_fixed_offset(setting), "{setting}");
+        }
+    }
+
+    #[test]
+    fn a_computer_without_summer_time_keeps_its_standard_time() {
+        let yearly = Yearly::parse("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+        let with_summer = Rules::new(vec![(0, 7_200)], 3_600, Some((1_970, yearly)));
+        let without_rule = Rules::new(vec![(0, 7_200), (100, 10_800)], 3_600, None);
+        let zones = [with_summer, without_rule].map(|rules| Zone::Rules(Arc::new(rules)));
+        let zone = |name: &str| match name {
+            "Summer Standard Time" => Some(zones[0].clone()),
+            "Moved Standard Time" => Some(zones[1].clone()),
+            "UTC" => Some(Zone::Fixed(0)),
+            _ => None,
+        };
+        let july = 1_720_000_000;
+        for (setting, offset) in [
+            ("Summer Standard Time", Some(7_200)),
+            ("Summer Standard Time_dstoff", Some(3_600)),
+            ("Moved Standard Time_dstoff", Some(10_800)),
+            ("UTC", Some(0)),
+            ("UTC_dstoff", Some(0)),
+            ("Other Standard Time", None),
+            ("", None),
+        ] {
+            let found = set_in_windows(setting, zone).map(|zone| zone.offset(july));
+            assert_eq!(found, offset, "{setting}");
         }
     }
 
