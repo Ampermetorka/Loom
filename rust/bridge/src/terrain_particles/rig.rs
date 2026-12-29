@@ -60,16 +60,19 @@ pub(crate) struct LoomRigMatrix {
 }
 
 impl From<Mat4> for LoomRigMatrix {
-    fn from(m: Mat4) -> Self {
+    #[inline]
+    fn from([a, b, c, d]: Mat4) -> Self {
         Self {
-            columns: m.map(Into::into),
+            columns: [a.into(), b.into(), c.into(), d.into()],
         }
     }
 }
 
 impl From<LoomRigMatrix> for Mat4 {
+    #[inline]
     fn from(m: LoomRigMatrix) -> Self {
-        m.columns.map(Into::into)
+        let [a, b, c, d] = m.columns;
+        [a.into(), b.into(), c.into(), d.into()]
     }
 }
 

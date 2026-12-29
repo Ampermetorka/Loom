@@ -4357,6 +4357,118 @@ extern "C" fn loom_terrain_quad_indices(output: *mut u16, count: usize) -> u32 {
 
 use scene::primitives::{self as scene_primitives, LoomVoxelModelAnswer, Primitive};
 
+use crate::pose::project::{
+    self, SceneLens, View as CameraView, ViewPlanes,
+};
+use loom_render::scene_pictures as camera;
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera_rig() -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, project::rig)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera_configure(id: u64, input: *const u8, count: usize, seed: u64, active: bool, reset: bool) -> project::Settings {
+    guard(project::Settings::default(), || lend_short(input, count, |bytes| {
+        bytes.map_or_else(project::Settings::default, |b| project::configure(id, b, seed, active, reset))
+    }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera_command(id: u64, input: *const u8, count: usize, shake: bool) {
+    guard((), || lend_short(input, count, |bytes| {
+        if let Some(b) = bytes { project::command(id, b, shake) }
+    }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera_look(
+    id: u64, eye: LoomRigVector, target: LoomRigVector, fov: f32,
+    position: LoomRigVector, velocity: LoomRigVector, found: bool, moving: bool, dt: f64, preview: bool,
+) -> project::Look {
+    guard(project::Look::default(), || {
+        project::look(id, eye, target, fov, position, velocity, found, moving, dt, preview)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera_step(id: u64, target: LoomRigVector, velocity: LoomRigVector, dt: f32) -> LoomRigVector {
+    guard(LoomRigVector::default(), || {
+        project::update(id, |game| {
+            game.rig.step(target.into(), velocity.into(), dt);
+            game.rig.position().into()
+        }).unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_lens(lens: SceneLens, distance: f32, aspect: f32) -> LoomRigMatrix {
+    guard(LoomRigMatrix::default(), || lens.lens(distance, aspect))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_view(
+    lens: SceneLens,
+    eye: LoomRigVector,
+    target: LoomRigVector,
+    up: LoomRigVector,
+    width: f32,
+    height: f32,
+) -> CameraView {
+    guard(CameraView::default(), || {
+        lens.view(eye, target, up, width, height)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_box_ray(
+    origin: LoomRigVector,
+    direction: LoomRigVector,
+    lo: LoomRigVector,
+    hi: LoomRigVector,
+) -> f32 {
+    guard(-1., || {
+        loom_render::scene_pictures::Bounds {
+            lo: lo.into(),
+            hi: hi.into(),
+        }
+        .ray(origin.into(), direction.into())
+        .unwrap_or(-1.)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_perspective(fov: f32, aspect: f32, near: f32, far: f32) -> LoomRigMatrix {
+    guard(LoomRigMatrix::default(), || {
+        camera::perspective(fov, aspect, near, far).into()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_ortho(width: f32, height: f32, near: f32, far: f32) -> LoomRigMatrix {
+    guard(LoomRigMatrix::default(), || {
+        camera::ortho(width, height, near, far).into()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_look_at(
+    eye: LoomRigVector,
+    target: LoomRigVector,
+    up: LoomRigVector,
+) -> LoomRigMatrix {
+    guard(LoomRigMatrix::default(), || {
+        camera::look_at(eye.into(), target.into(), up.into()).into()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_planes(matrix: LoomRigMatrix) -> ViewPlanes {
+    guard(ViewPlanes::default(), || ViewPlanes {
+        planes: camera::planes(matrix.into()),
+    })
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_3d_box() -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || scene_primitives::mesh(Primitive::Box))

@@ -4,6 +4,34 @@
 #include "loom_terrain_particles.h"
 #include "loom_morph.h"
 
+typedef struct { float shift_x, shift_y, fov, ortho; } LoomSceneLens;
+typedef struct { LoomRigQuaternion planes[6]; } LoomViewPlanes;
+typedef struct {
+    LoomRigMatrix matrix;
+    LoomViewPlanes frustum;
+    LoomRigVector right, up;
+    float distance;
+} LoomCameraView;
+typedef struct { LoomRigVector eye, target, up; float fov; bool settled; } LoomCameraLook;
+LoomBridgeAnswer loom_camera_rig(void);
+typedef struct {
+    LoomRigVector position, target, offset;
+    LoomSceneLens lens;
+    float smoothing;
+    bool needsVelocity;
+} LoomCameraSettings;
+LoomCameraSettings loom_camera_configure(uint64_t id, const uint8_t *input, size_t count, uint64_t seed, bool active, bool reset);
+void loom_camera_command(uint64_t id, const uint8_t *input, size_t count, bool shake);
+LoomCameraLook loom_camera_look(uint64_t id, LoomRigVector eye, LoomRigVector target, float fov, LoomRigVector position, LoomRigVector velocity, bool found, bool moving, double dt, bool preview);
+LoomRigVector loom_camera_step(uint64_t id, LoomRigVector target, LoomRigVector velocity, float dt);
+LoomRigMatrix loom_scene_lens(LoomSceneLens lens, float distance, float aspect);
+LoomCameraView loom_scene_view(LoomSceneLens lens, LoomRigVector eye, LoomRigVector target, LoomRigVector up, float width, float height);
+float loom_scene_box_ray(LoomRigVector origin, LoomRigVector direction, LoomRigVector lo, LoomRigVector hi);
+LoomRigMatrix loom_scene_perspective(float fov, float aspect, float near_z, float far_z);
+LoomRigMatrix loom_scene_ortho(float width, float height, float near_z, float far_z);
+LoomRigMatrix loom_scene_look_at(LoomRigVector eye, LoomRigVector target, LoomRigVector up);
+LoomViewPlanes loom_scene_planes(LoomRigMatrix matrix);
+
 LoomBridgeAnswer loom_pose_demo(bool rig);
 LoomBridgeAnswer loom_pose_robot(bool binary);
 

@@ -837,27 +837,7 @@ impl DocumentScene {
             .text("case")
             .or_else(|| r.text("camera"))
             .unwrap_or("perspective");
-        let ortho = kind == "ortho";
-        let mut c = Camera::default();
-        c.target = camera.vector("target", [0.; 3]);
-        c.position = camera.vector("position", if ortho { [10.; 3] } else { c.position });
-        c.fov = camera
-            .number(
-                camera.get("fov").or_else(|| camera.get("_0")),
-                if follow { 45. } else { 50. },
-            )
-            .clamp(1., 170.);
-        if ortho || follow && camera.get("size").is_some() {
-            c.ortho_size = Some(
-                camera
-                    .number(camera.get("size").or_else(|| camera.get("_0")), 10.)
-                    .max(0.01),
-            );
-        }
-        if let Some(l) = camera.list("shift").filter(|l| l.len() == 2) {
-            c.shift = std::array::from_fn(|i| camera.number(Some(l[i]), 0.).clamp(-4., 4.));
-        }
-        d.camera.camera = c;
+        d.camera.camera = camera.lens(kind == "ortho", follow);
         d.follow_instance = follow.then(|| {
             (
                 target,
@@ -868,31 +848,12 @@ impl DocumentScene {
         if !follow {
             d.camera.follow = None;
         }
-        let rig = &mut d.camera.rig;
-        let vector = |name| camera.get(name).and_then(|v| camera.camera_vector(v));
-        let dead_zone = vector("deadZone");
-        let look_ahead = vector("lookAhead").or_else(|| {
-            let n = camera.values.double(camera.get("lookAhead")?)?;
-            n.is_finite().then(|| [n.clamp(0., 10.) as f32; 3])
-        });
-        let bounds = camera.list("bounds").and_then(|pair| {
-            let [a, b] = pair else { return None };
-            let a = camera.camera_vector(*a)?;
-            let b = camera.camera_vector(*b)?;
-            Some(([0, 1, 2].map(|i| a[i].min(b[i])), [0, 1, 2].map(|i| a[i].max(b[i]))))
-        });
-        (rig.bounds_min, rig.bounds_max) = bounds.unzip();
-        rig.dead_zone = dead_zone.unwrap_or_default().map(f32::abs);
-        rig.look_ahead = look_ahead.unwrap_or_default();
-        rig.look_ahead_smoothing = camera.float("lookAheadSmoothing", 0.3).clamp(0., 5.);
-        rig.shake_amplitude = [camera.float("shake", 0.25).clamp(0., 100.); 3];
-        rig.shake_decay = camera.float("shakeDecay", 1.6).clamp(0.01, 20.);
-        d.camera.rigged = follow && (dead_zone.is_some() || look_ahead.is_some() || bounds.is_some());
+        d.camera.configure_rig(camera, follow);
         d.ascii = r.ascii_style();
         let cfg = &mut d.config;
         cfg.ascii = d.ascii.is_some();
         cfg.seed = r.get("seed").and_then(|v| r.values.double(v)).unwrap_or(1.);
-        rig.seed(cfg.effective(60.).seed as u64);
+        d.camera.rig.seed(cfg.effective(60.).seed as u64);
         cfg.background = r.color(r.get("background"), 0);
         cfg.fog_color = r.get("fogColor").map(|v| r.color(Some(v), u32::MAX));
         cfg.fog = r
@@ -1218,5 +1179,84 @@ impl DocumentScene {
         Ok(self
             .driver
             .frame_layout(layout, elapsed, size, &changes, physics, poses))
+    }
+}
+
+
+impl Record<'_> {
+    fn lens(self, ortho: bool, follow: bool) -> Camera {
+        let camera = self;
+        let mut c = Camera::default();
+        c.target = camera.vector("target", [0.; 3]);
+        c.position = camera.vector("position", if ortho { [10.; 3] } else { c.position });
+        c.fov = camera
+            .number(
+                camera.get("fov").or_else(|| camera.get("_0")),
+                if follow { 45. } else { 50. },
+            )
+            .clamp(1., 170.);
+        if ortho || follow && camera.get("size").is_some() {
+            c.ortho_size = Some(
+                camera
+                    .number(camera.get("size").or_else(|| camera.get("_0")), 10.)
+                    .max(0.01),
+            );
+        }
+        if let Some(l) = camera.list("shift").filter(|l| l.len() == 2) {
+            c.shift = std::array::from_fn(|i| camera.number(Some(l[i]), 0.).clamp(-4., 4.));
+        }
+        c
+    }
+}
+
+impl GameCamera {
+    fn configure_rig(&mut self, camera: Record<'_>, follow: bool) {
+        let rig = &mut self.rig;
+        let vector = |name| camera.get(name).and_then(|v| camera.camera_vector(v));
+        let dead_zone = vector("deadZone");
+        let look_ahead = vector("lookAhead").or_else(|| {
+            let n = camera.values.double(camera.get("lookAhead")?)?;
+            n.is_finite().then(|| [n.clamp(0., 10.) as f32; 3])
+        });
+        let bounds = camera.list("bounds").and_then(|pair| {
+            let [a, b] = pair else { return None };
+            let a = camera.camera_vector(*a)?;
+            let b = camera.camera_vector(*b)?;
+            Some(([0, 1, 2].map(|i| a[i].min(b[i])), [0, 1, 2].map(|i| a[i].max(b[i]))))
+        });
+        (rig.bounds_min, rig.bounds_max) = bounds.unzip();
+        rig.dead_zone = dead_zone.unwrap_or_default().map(f32::abs);
+        rig.look_ahead = look_ahead.unwrap_or_default();
+        rig.look_ahead_smoothing = camera.float("lookAheadSmoothing", 0.3).clamp(0., 5.);
+        rig.shake_amplitude = [camera.float("shake", 0.25).clamp(0., 100.); 3];
+        rig.shake_decay = camera.float("shakeDecay", 1.6).clamp(0.01, 20.);
+        self.rigged = follow && (dead_zone.is_some() || look_ahead.is_some() || bounds.is_some());
+    }
+
+    pub fn configure_follow(&mut self, values: Values<'_>, value: Value, seed: u64, active: bool, reset: bool) {
+        if reset {
+            let previous = self.override_view;
+            *self = Self::default();
+            self.override_view = previous;
+        }
+        let camera = Record::new(values, value);
+        let ortho = camera.text("case") == Some("ortho")
+            || matches!(value, Value::String(index) if values.string(index) == Ok("ortho"));
+        let follow = camera.text("case") == Some("follow");
+        self.camera = camera.lens(ortho, follow);
+        if ortho {
+            self.camera.fov = Camera::default().fov;
+        } else if follow {
+            self.camera.position = Camera::default().position;
+        }
+        let settings = if follow { camera } else { Record::new(values, Value::Null) };
+        self.configure_rig(settings, active);
+        self.rig.seed(seed);
+        self.rig.smoothing = settings.float("smoothing", 0.15).clamp(0., 5.);
+        self.follow = active.then(|| Follow {
+            id: Id { index: 0, generation: 0 },
+            offset: camera.vector("offset", [0., 7., 7.]),
+            smoothing: self.rig.smoothing,
+        });
     }
 }

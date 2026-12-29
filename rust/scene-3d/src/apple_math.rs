@@ -11,7 +11,8 @@ pub(super) fn transform(matrix: Matrix, column: V4) -> V4 {
 
 #[inline(always)]
 pub(super) fn multiply(left: Matrix, right: Matrix) -> Matrix {
-    right.map(|column| transform(left, column))
+    let [a, b, c, d] = right;
+    [transform(left, a), transform(left, b), transform(left, c), transform(left, d)]
 }
 
 const fn root_estimates() -> [f32; 256] {
@@ -54,10 +55,15 @@ fn estimates_preserve_the_midpoint_rounding_for_all_mantissa_buckets() {
 pub(super) fn reciprocal_root(x: f32) -> f32 {
     if !x.is_normal() {
         if x.is_subnormal() && x > 0. {
-            return reciprocal_root(x * 16777216.) * 4096.;
+            return root_normal(x * 16777216.) * 4096.;
         }
         return 1. / x.sqrt();
     }
+    root_normal(x)
+}
+
+#[inline(always)]
+fn root_normal(x: f32) -> f32 {
     let bits = x.to_bits();
     let exponent = (bits >> 23) as i32 - 127;
     const ESTIMATES: [f32; 256] = root_estimates();

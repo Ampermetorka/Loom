@@ -136,6 +136,7 @@ impl Bounds {
                 .iter()
                 .any(|&p| dot(xyz(p), center) + p[3] + dot(xyz(p).map(f32::abs), extent) < -margin)
     }
+    #[inline(always)]
     pub fn ray(self, o: V, d: V) -> Option<f32> {
         let (mut near, mut far) = (0f32, f32::MAX);
         for i in 0..3 {
@@ -171,9 +172,11 @@ use loom_terrain_particles::rig_math::multiply;
 mod apple_math;
 pub use panel::*;
 
+#[inline(always)]
 fn length(v: V) -> f32 {
     dot(v, v).sqrt()
 }
+#[inline(always)]
 fn normalized(v: V) -> V {
     #[cfg(all(target_vendor = "apple", target_arch = "aarch64"))]
     {
