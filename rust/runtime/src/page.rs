@@ -1754,7 +1754,7 @@ impl<'doc> Page<'doc> {
                 .targets
                 .get(instance as usize)
                 .ok_or(Error::InvalidReference)?;
-            if on_control && target.control.disabled && !permitted_tap || target.control.busy {
+            if on_control && target.control.disabled && !permitted_tap || target.control.busy && !matches!(action, AccessAction::Menu(_)) {
                 return Ok(false);
             }
             let pressed = Change::Activate { instance, local: Some(tap.local) };
@@ -1791,8 +1791,9 @@ impl<'doc> Page<'doc> {
                 let mut owner = instance;
                 loop {
                     let item = scene.targets.get(owner as usize).ok_or(Error::InvalidReference)?;
-                    if item.control.disabled || item.control.busy { return Ok(false); }
+                    if item.control.disabled { return Ok(false); }
                     if let Some(action) = item.on_menu {
+                        if item.control.busy { return Ok(false); }
                         break Some(Change::ContextMenu { instance: owner, action, local: tap.local, window: tap.window, segment });
                     }
                     let Some(parent) = self.session.instances()[owner as usize].parent else { return Ok(false); };
