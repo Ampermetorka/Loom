@@ -661,6 +661,7 @@ impl<'doc> Page<'doc> {
         let answer = catch_unwind(AssertUnwindSafe(|| run(&mut self.session)));
         if self.session.revision() != before {
             self.host_changed = true;
+            self.layout.note(&self.session);
             if let Some(asked) = self.session.pending_animation()
                 && self.host_animation.is_none_or(|kept| asked.curve.duration > kept.curve.duration)
             {
