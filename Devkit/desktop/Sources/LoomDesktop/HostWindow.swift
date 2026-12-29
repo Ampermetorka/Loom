@@ -106,7 +106,7 @@ final class HostWindow: LoomRenderWindow {
             fling.stop()
             return true
         }
-        guard Self.glidesAfterLift, let screen else { return false }
+        guard Self.glidesAfterLift, let screen, !screen.scrollingByTouch else { return false }
         fling.lift(at: time, scale: Double(screen.painter.scale))
         if fling.isMoving { loom_host_redraw() }
         return false

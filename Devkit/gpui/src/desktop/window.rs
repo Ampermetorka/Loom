@@ -1700,7 +1700,7 @@ fn listen(window: &mut Window) {
     window.on_mouse_event(|e: &MouseMoveEvent, phase, window, cx| {
         if phase.bubble() && (!cx.has_active_drag() || drag_out::carries_text()) && !drag_out::takes_moves() {
             panes::enter(window);
-            if wheel_press::is_on() { return; }
+            if wheel_press::is_on() || contact::stationary(e, window) { return; }
             if carry::moved(e.pressed_button.is_some(), window, cx) {
                 return;
             }
@@ -1857,7 +1857,7 @@ fn listen(window: &mut Window) {
             }
             let lifted = normalized.precise && e.touch_phase == gpui::TouchPhase::Ended;
             if lifted {
-                let taken = LIFT.get().is_some_and(|lift| lift()) || is_finger && cfg!(target_os = "linux");
+                let taken = LIFT.get().is_some_and(|lift| lift());
                 MOMENTUM.set(Momentum::lifted(taken, now()));
                 settle(window, cx);
             }

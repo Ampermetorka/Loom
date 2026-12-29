@@ -1,5 +1,5 @@
 use super::{MOMENTUM, SHOWN, STAGING, NEXT, Shown, frame_time, input, page_size, stage, step};
-use gpui::{App, Pixels, Point, Window};
+use gpui::{App, MouseMoveEvent, Pixels, Point, Window};
 use loom_render::presentation::Motion;
 use std::{cell::Cell, rc::Rc};
 
@@ -42,6 +42,12 @@ pub(super) fn flush() {
     } else {
         input(|h| (h.scroll)(at.x.into(), at.y.into(), 0., dy, true));
     }
+}
+
+pub(in crate::desktop) fn stationary(event: &MouseMoveEvent, window: &Window) -> bool {
+    event.pressed_button.is_none() && event.modifiers == Default::default()
+        && HELD.get().is_some_and(|change| change.at == event.position)
+        && SHOWN.with_borrow(|s| s.as_ref().is_some_and(|shown| eligible(shown, window)))
 }
 
 fn eligible(shown: &Shown, window: &Window) -> bool {
@@ -91,16 +97,21 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         dy != 0.
     }
     thread_local! { static MOVES: Cell<(usize, f32)> = const { Cell::new((0, 0.)) }; }
-    extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) {}
-    extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
+    thread_local! { static CALLS: Cell<usize> = const { Cell::new(0) }; }
+    extern "C" fn called() { CALLS.set(CALLS.get() + 1); }
+    extern "C" fn ignored() {}
+    extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) { called(); }
+    extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) { called(); }
     extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, _: bool) {
+        called();
         let (count, delta) = MOVES.get();
         MOVES.set((count + 1, delta + dy));
     }
-    extern "C" fn key(_: u32, _: u32, _: u32) {}
+    extern "C" fn key(_: u32, _: u32, _: u32) { called(); }
     forget();
     TEST_TIME.set(Some(0.));
     install_hooks(frame, mouse, scroll, key);
+    crate::desktop::idle::loom_input_observe(called);
     let mut cx = capture_context();
     let handle: AnyWindowHandle = cx.open_headless_window(size(px(360.), px(800.)), screen).unwrap().into();
     cx.platform().window(handle).unwrap().simulate_scale_factor_change(2.);
@@ -112,11 +123,20 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         begin(at, true);
         assert!(!shift(at, 0., -5., false, window, cx));
         ROUTE.set(Some(Route { at, started: -1., initial: Some(876.) }));
-        assert!(shift(at, 0., -5., false, window, cx));
-        assert!(shift(at, 0., -2.5, false, window, cx));
+        CALLS.set(0);
+        for dy in [-5., -2.5] {
+            let event = ScrollEvent {
+                position: at, source: ScrollSource::Touch, touch_phase: TouchPhase::Moved,
+                delta: ScrollDelta::Pixels(point(px(0.), px(dy))), ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::Scroll(event), cx);
+            let hover = MouseMoveEvent { position: at, pressed_button: None, modifiers: Default::default() };
+            window.dispatch_event(PlatformInput::MouseMove(hover), cx);
+            window.draw(cx).clear(cx);
+            assert_eq!(CALLS.get(), 0, "covered drag and stationary hover");
+        }
         assert_eq!(MOVES.get(), (0, 0.));
         assert!(!shift(at, 0., -70., false, window, cx));
-        window.draw(cx).clear(cx);
         flush();
         flush();
         assert_eq!(MOVES.get(), (1, -7.5));
@@ -125,6 +145,7 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
     super::STEP.set(Some(glided));
     MOMENTUM.set(super::Momentum::lifted(false, 0.));
     MOVES.set((0, 0.));
+    CALLS.set(0);
     let mut advance = |time: f64, dy: f32, touch_phase| {
         TEST_TIME.set(Some(time));
         cx.update_window(handle, |_, window, cx| {
@@ -138,12 +159,15 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         }).unwrap()
     };
     let first = advance(0.01, -4., TouchPhase::Moved);
+    assert_eq!(CALLS.get(), 0, "first momentum frame");
     let last = advance(0.02, -3.5, TouchPhase::Moved);
     assert_eq!(MOVES.get(), (0, 0.));
+    assert_eq!(CALLS.get(), 0, "continuing momentum frame");
     assert!(Rc::ptr_eq(first.steps.as_ref().unwrap(), last.steps.as_ref().unwrap()));
     assert!(first.scene.shares_strip(&last.scene));
     advance(0.03, 0., TouchPhase::Ended);
     assert_eq!(MOVES.get(), (2, -7.5));
+    crate::desktop::idle::loom_input_observe(ignored);
     super::STEP.set(None);
     TEST_TIME.set(None);
     forget();
