@@ -4631,3 +4631,5 @@ fn host_capture_protection_persists_until_released_or_removed() {
     assert_eq!(ask(page, &[text("protectFromCapture"), int(pins as usize), vec![1]]), Some(vec![0]));
     assert!(crate::free(page));
 }
+
+mod recycle;
