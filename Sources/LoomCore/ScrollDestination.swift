@@ -21,6 +21,6 @@ public extension LoomScrollRequest {
             return loom_scroll_enqueue(page.id, bytes, bytes.count, kind, key, key.count, value, animated, false)
         }
         guard jump.identity != .max, let scroll = runtime.projectedElement(instance: jump.identity) else { return nil }
-        return (scroll, jump.offset, jump.sticks_to_bottom)
+        return (scroll, CGFloat(jump.offset), jump.sticks_to_bottom)
     }
 }

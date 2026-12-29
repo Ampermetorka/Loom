@@ -223,7 +223,7 @@ public enum LoomLocaleFormatters {
         defer { lock.unlock() }
         let key = PatternKey(locale: locale, timeZone: timeZone, pattern: pattern, currentCalendar: currentCalendar, template: template)
         let formatter = patternFormatters.value(for: key) {
-            let f = formatter(locale, timeZone, currentCalendar ? calendar(in: timeZone) : nil)
+            let f = Self.formatter(locale, timeZone, currentCalendar ? calendar(in: timeZone) : nil)
             f.dateFormat = template ? localizedPattern(pattern, locale: locale) : pattern
             return f
         }
