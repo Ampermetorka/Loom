@@ -437,6 +437,9 @@ impl Draw {
 }
 
 #[cfg(test)]
+mod validation;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Binding, Instance, PointLight, Vertex};
@@ -473,6 +476,7 @@ mod tests {
         scene.view.light.points.push(PointLight { position: [3., 2., 1.], range: 42., color: [0.5; 3] });
         let mut draw = Draw::default();
         draw.encode(&scene, [40, 50], None).unwrap();
+        super::validation::check(&draw);
         let bytes = draw.bytes();
         let start = 32 + UNIFORMS;
         let joints = start + 160;
@@ -507,6 +511,7 @@ mod tests {
         glow.emission_wrap = glow.wrap;
         glow.coverage = Coverage::Blend;
         draw.encode(&scene, [40, 50], None).unwrap();
+        super::validation::check(&draw);
         let bytes = draw.bytes();
         assert_eq!(word(bytes, 20), 4 | 8 | 16);
         let start = records + 128 + 8;
@@ -534,6 +539,7 @@ mod tests {
         }
         let mut draw = Draw::default();
         draw.encode(&scene, [50, 50], None).unwrap();
+        super::validation::check(&draw);
         let bytes = draw.bytes();
         assert_eq!(word(bytes, 20), 8);
         let offset = 32 + UNIFORMS + 4 * 112;
@@ -551,6 +557,7 @@ mod tests {
         let mut draw = Draw::default();
         assert!(draw.encode(&scene, [32, 32], None).is_err());
         draw.encode_with_glyphs(&scene, [32, 32], Some([1.; 4]), &['Ж']).unwrap();
+        super::validation::check(&draw);
         let bytes = draw.bytes();
         assert_eq!(word(bytes, 20), 96);
         let table = 32 + UNIFORMS + 16;
@@ -575,6 +582,7 @@ mod tests {
         }
         let mut draw = Draw::default();
         draw.encode(&scene, [32, 32], None).unwrap();
+        super::validation::check(&draw);
         for i in 0..=255u32 {
             let value = word(draw.bytes(), 32 + UNIFORMS + i as usize * 80 + 68);
             assert_eq!(value, 1 | 4 | 8 | i << 8 | (255 - i) << 16);

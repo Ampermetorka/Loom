@@ -92,28 +92,6 @@ public struct Ascii3DConfig: Equatable {
         aerialRange = v[16].isFinite ? SIMD2(v[16], v[17]) : nil
     }
 
-    init?(settings words: [UInt32]) {
-        guard words.count >= 28 else { return nil }
-        let flags = words[22]
-        self.init()
-        apply(words.prefix(18).map(Float.init(bitPattern:)))
-        var rest = words.dropFirst(24)
-        func letters() -> String? {
-            guard let count = rest.popFirst(), count <= rest.count else { return nil }
-            let scalars = rest.prefix(Int(count)).compactMap(UnicodeScalar.init)
-            rest = rest.dropFirst(Int(count))
-            return String(String.UnicodeScalarView(scalars))
-        }
-        guard let ramp = letters(), let edges = letters(), let water = letters(), let grass = letters(), rest.count <= Self.maxPalette, rest.count == flags >> 16 else { return nil }
-        (self.ramp, edgeGlyphs, self.water, self.grass, palette) = (ramp, edges, water, grass, Array(rest))
-        (self.edges, animate, crisp, bold) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0, flags & 8 != 0)
-        fogColor = flags & 64 != 0 ? words[18] : nil
-        background = flags & 128 != 0 ? words[19] : nil
-        horizon = flags & 256 != 0 ? words[20] : nil
-        outlineColor = flags & 512 != 0 ? words[21] : nil
-        levels = Int(words[23])
-    }
-
     static func outline(_ v: Value?) -> (Float, UInt32?) {
         guard let v else { return (0, nil) }
         if case .bool(let on) = v { return (on ? 1 : 0, nil) }
