@@ -27,7 +27,7 @@ LoomBridgeAnswer loom_ascii_3d_new(void);
 size_t loom_ascii_3d_bytes(uint64_t id);
 uint8_t loom_ascii_3d_byte(float value);
 uint8_t loom_ascii_3d_display(float linear);
-size_t loom_glyph_level_bytes(void);
+#define LOOM_GLYPH_ALPHA_BYTES 3411
 uint32_t loom_glyph_levels(const uint8_t *_Nonnull alpha, size_t count,
                            uint8_t *_Nonnull output, size_t length);
 typedef struct {

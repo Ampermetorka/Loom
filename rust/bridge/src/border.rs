@@ -2448,13 +2448,8 @@ extern "C" fn loom_ascii_3d_display(linear: f32) -> u8 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_glyph_level_bytes() -> usize {
-    guard(0, || loom_raster_3d::Glyph::ALPHA_BYTES)
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_glyph_levels(alpha: *const u8, count: usize, output: *mut u8, length: usize) -> u32 {
-    fill(alpha, count, output, length, loom_raster_3d::Glyph::alpha_levels)
+    fill(alpha, count, output, length, loom_raster_3d::Glyph::atlas)
 }
 
 #[unsafe(no_mangle)]

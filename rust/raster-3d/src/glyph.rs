@@ -78,6 +78,27 @@ impl Glyph {
             .is_ok()
     }
 
+    pub fn atlas(alpha: &[u8], output: &mut [u8]) -> bool {
+        let size = Self::WIDTH * Self::HEIGHT;
+        let mip_bytes = Self::ALPHA_BYTES - size;
+        if alpha.is_empty()
+            || !alpha.len().is_multiple_of(size)
+            || (alpha.len() / size).checked_mul(mip_bytes) != Some(output.len())
+        {
+            return false;
+        }
+        alpha.chunks_exact(size)
+            .zip(output.chunks_exact_mut(mip_bytes))
+            .all(|(source, pixels)| {
+                Self::levels(source, |w, h, start, level| {
+                    if let Some(index) = start.checked_sub(size) {
+                        pixels[index..index + w * h].copy_from_slice(level);
+                    }
+                })
+                .is_ok()
+            })
+    }
+
     pub fn new(alpha: &[u8]) -> Result<Self, Error> {
         let mut texels = Vec::with_capacity(Self::ALPHA_BYTES);
         Self::levels(alpha, |w, h, _, pixels| {
@@ -435,6 +456,23 @@ impl<'a> GlyphTriangle<'a> {
 #[cfg(test)]
 mod tests {
     use super::Glyph;
+
+    #[test]
+    fn an_atlas_preserves_slice_order_and_rejects_partial_layers() {
+        let size = Glyph::WIDTH * Glyph::HEIGHT;
+        let alpha: Vec<_> = (0..size * 6).map(|i| (i + i / size) as u8).collect();
+        let mut atlas = vec![7; (Glyph::ALPHA_BYTES - size) * 6];
+        assert!(!Glyph::atlas(&[], &mut []));
+        assert!(!Glyph::atlas(&alpha[1..], &mut atlas));
+        assert!(!Glyph::atlas(&alpha, &mut atlas[1..]));
+        assert!(atlas.iter().all(|&v| v == 7));
+        assert!(Glyph::atlas(&alpha, &mut atlas));
+        for (source, pixels) in alpha.chunks_exact(size).zip(atlas.chunks_exact(Glyph::ALPHA_BYTES - size)) {
+            let mut expected = vec![0; Glyph::ALPHA_BYTES];
+            assert!(Glyph::alpha_levels(source, &mut expected));
+            assert_eq!(pixels, &expected[size..]);
+        }
+    }
 
     #[test]
     fn glyph_uploads_keep_every_rounded_level_of_the_mask() {

@@ -2888,14 +2888,9 @@ final class GlyphAtlas3D {
     let sampler: MTLSamplerState
     let scalars: [UInt32]
 
-    convenience init?(device: MTLDevice) {
-        self.init(device: device, scalars: Self.ascii)
-    }
-
-    init?(device: MTLDevice, scalars: [UInt32]) {
+    init?(device: MTLDevice, scalars: [UInt32] = GlyphAtlas3D.ascii) {
         guard !scalars.isEmpty, scalars.count <= Self.count + LoomGlyphScalars.maxPerScene else { return nil }
         self.scalars = scalars
-        let glyphCount = scalars.count
         let w = Self.slot.x, h = Self.slot.y
         let levels = Int(log2(Double(max(w, h)))) + 1
         let d = MTLTextureDescriptor()
@@ -2903,23 +2898,25 @@ final class GlyphAtlas3D {
         d.pixelFormat = .r8Unorm
         d.width = w
         d.height = h
-        d.arrayLength = glyphCount * Self.weights
+        d.arrayLength = scalars.count * Self.weights
         d.mipmapLevelCount = levels
         d.usage = .shaderRead
         d.storageMode = .managed
         guard let texture = device.makeTexture(descriptor: d) else { return nil }
         guard let sampler = device.sceneSampler(mip: .linear, anisotropy: 4) else { return nil }
         guard let slices = Self.draw(scalars) else { return nil }
-        let length = loom_glyph_level_bytes()
-        var pixels = [UInt8](repeating: 0, count: length)
+        var alpha = [UInt8]()
+        alpha.reserveCapacity(w * h * slices.count)
+        for slice in slices { alpha += slice }
+        var pixels = [UInt8](repeating: 0, count: Self.bytes(glyphs: scalars.count) - alpha.count)
+        guard loom_glyph_levels(alpha, alpha.count, &pixels, pixels.count) == LOOM_BRIDGE_DONE else { return nil }
+        var offset = 0
         for (slice, drawn) in slices.enumerated() {
-            guard loom_glyph_levels(drawn, drawn.count, &pixels, length) == LOOM_BRIDGE_DONE else { return nil }
-            var offset = 0
             for level in 0..<levels {
                 let lw = max(1, w >> level), lh = max(1, h >> level)
                 let bytes = level == 0 ? drawn : Array(pixels[offset..<(offset + lw * lh)])
                 texture.replace(region: MTLRegionMake2D(0, 0, lw, lh), mipmapLevel: level, slice: slice, withBytes: bytes, bytesPerRow: lw, bytesPerImage: lw * lh)
-                offset += lw * lh
+                if level > 0 { offset += lw * lh }
             }
         }
         self.texture = texture
