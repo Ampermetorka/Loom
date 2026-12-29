@@ -166,6 +166,39 @@ fn op_bounds(ops: &[Op]) -> Edges {
         .unwrap_or_default()
 }
 
+/// Make the replacement only for the integer clip of a cutout. The bytes
+/// are already premultiplied pixels, so no identity image resampling is needed.
+fn cut_region(image: &PictureLayer, layer: &PictureLayer, area: &Area, mode: Cutout) -> Result<Option<PictureLayer>, Error> {
+    if area.columns.is_empty() || area.rows.is_empty() {
+        return Ok(None);
+    }
+    let whole = image.area();
+    let width = (whole.columns.end - whole.columns.start) as usize;
+    let columns = (area.columns.start - whole.columns.start) as usize..(area.columns.end - whole.columns.start) as usize;
+    let height = (area.rows.end - area.rows.start) as usize;
+    let mut out = Vec::with_capacity(columns.len() * height * 4);
+    let under = image.bgra().as_chunks::<4>().0;
+    let over = layer.bgra().as_chunks::<4>().0;
+    let scaled = |value: u8, by: u8| ((u32::from(value) * u32::from(255 - by) + 127) / 255) as u8;
+    for y in area.rows.clone() {
+        let start = (y - whole.rows.start) as usize * width;
+        let range = start + columns.start..start + columns.end;
+        for (&under, &over) in under[range.clone()].iter().zip(&over[range]) {
+            let pixel = match mode {
+                Cutout::SourceOut => over.map(|value| scaled(value, under[3])),
+                Cutout::DestinationOut | Cutout::Copy => under.map(|value| scaled(value, over[3])),
+            };
+            out.extend_from_slice(&pixel);
+        }
+    }
+    let frame = Frame { x: area.columns.start as f64, y: area.rows.start as f64, width: columns.len() as f64, height: height as f64 };
+    let mut made = PictureLayer::covering(frame)?;
+    if !made.ink().canvas_mut().replace_bytes(&out) {
+        return Err(Error::Geometry);
+    }
+    Ok(Some(made))
+}
+
 impl<'a> Painter<'a> {
     pub(super) fn own_pose(&self, layer: &DisplayLayer) -> Pose {
         let runtime = self.runtime;
@@ -950,38 +983,13 @@ impl<'a> Painter<'a> {
             return self.draw(image, children, Edges::default());
         }
         let (layer, _) = self.isolated(image, children)?;
-        let area = image.area().clone();
-        let width = (area.columns.end - area.columns.start) as usize;
-        let height = (area.rows.end - area.rows.start) as usize;
-        let mut out = image.bgra().to_vec();
-        let drawn = layer.bgra();
-        let scaled = |value: u8, by: u8| ((u32::from(value) * u32::from(255 - by) + 127) / 255) as u8;
-        for y in part.top as i64..part.bottom as i64 {
-            for x in part.left as i64..part.right as i64 {
-                let at = ((y - area.rows.start) as usize * width + (x - area.columns.start) as usize) * 4;
-                let (under, over) = (&image.bgra()[at..at + 4], &drawn[at..at + 4]);
-                for channel in 0..4 {
-                    out[at + channel] = match mode {
-                        Cutout::SourceOut => scaled(over[channel], under[3]),
-                        Cutout::DestinationOut | Cutout::Copy => scaled(under[channel], over[3]),
-                    };
-                }
-            }
-        }
-        let pixels = Image::new(&out, width, height, width * 4).ok_or(Error::Geometry)?;
-        let mut made = image.empty();
-        let frame = Frame {
-            x: whole.left,
-            y: whole.top,
-            width: whole.right - whole.left,
-            height: whole.bottom - whole.top,
-        };
-        made.draw_pixels(pixels, frame, Affine::IDENTITY, true, None, None)?;
         let replaced = Area {
             columns: part.left as i64..part.right as i64,
             rows: part.top as i64..part.bottom as i64,
         };
-        image.ink().canvas_mut().replace(&replaced, made.ink().canvas());
+        if let Some(mut made) = cut_region(image, &layer, &replaced, mode)? {
+            image.ink().canvas_mut().replace(&replaced, made.ink().canvas());
+        }
         if matches!(mode, Cutout::Copy) {
             self.draw(image, children, part)?;
         }
@@ -1307,5 +1315,53 @@ impl<'a> Painter<'a> {
             return Err(Error::Geometry.into());
         }
         self.lay(image, shown, whole, clip)
+    }
+}
+
+
+#[cfg(test)]
+mod cut_tests {
+    use super::*;
+
+    #[test]
+    fn clipped_cut_bytes_match_the_old_full_image_roundtrip() {
+        let frame = Frame { x: -9., y: 13., width: 65., height: 31. };
+        let (width,height) = (65,31);
+        let mut image = PictureLayer::covering(frame).unwrap();
+        let mut layer = image.empty();
+        let bytes = |seed: usize| (0..width * height).flat_map(|i| {
+            let alpha = (i * 73 + seed) as u8;
+            let part = |n| ((i * n + seed) % (usize::from(alpha) + 1)) as u8;
+            [part(11), part(19), part(31), alpha]
+        }).collect::<Vec<_>>();
+        let (under,over) = (bytes(3),bytes(97));
+        assert!(image.ink().canvas_mut().replace_bytes(&under));
+        assert!(layer.ink().canvas_mut().replace_bytes(&over));
+        let area = Area { columns: -7..27, rows: 17..41 };
+        for mode in [Cutout::SourceOut,Cutout::DestinationOut,Cutout::Copy] {
+            let mut old = under.clone();
+            let scaled = |value: u8, by: u8| ((u32::from(value) * u32::from(255 - by) + 127) / 255) as u8;
+            for y in area.rows.clone() {
+                for x in area.columns.clone() {
+                    let index = ((y - 13) as usize * width + (x + 9) as usize) * 4;
+                    for channel in 0..4 {
+                        old[index + channel] = match mode {
+                            Cutout::SourceOut => scaled(over[index + channel], under[index + 3]),
+                            Cutout::DestinationOut | Cutout::Copy => scaled(under[index + channel], over[index + 3]),
+                        };
+                    }
+                }
+            }
+            let mut painted = image.empty();
+            painted.draw_pixels(Image::new(&old,width,height,width*4).unwrap(),frame,Affine::IDENTITY,true,None,None).unwrap();
+            let mut expected = image.clone();
+            expected.ink().canvas_mut().replace(&area, painted.ink().canvas());
+            let mut made = cut_region(&image,&layer,&area,mode).unwrap().unwrap();
+            let mut actual = image.clone();
+            actual.ink().canvas_mut().replace(&area,made.ink().canvas());
+            assert_eq!(actual.bgra(),expected.bgra(),"{mode:?}");
+        }
+        let empty = Area { columns: 1..1, rows: 20..25 };
+        assert!(cut_region(&image,&layer,&empty,Cutout::Copy).unwrap().is_none());
     }
 }
