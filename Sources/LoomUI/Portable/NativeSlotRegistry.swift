@@ -292,7 +292,6 @@ struct LoomPageSlots {
             let former = mounts[id]?.element
             guard let still = r.double(), let level = r.double(), let locals = r.values(), let size = r.count(), var props = r.slice(size),
                   let leaf = props.readLeaf(into: &style, keepsRounding: true), leaf.kind == kind else { return nil }
-            var cube: CubeFace?
             if !r.isAtEnd {
                 guard let container = r.integer(8), let side = r.count(), let bounds = r.rect(), let state = r.value().flatMap(LoomCubeState.init), r.isAtEnd else { return nil }
                 cube = CubeFace(container: container, index: side, frame: bounds, state: state)
