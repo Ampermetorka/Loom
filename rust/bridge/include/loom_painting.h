@@ -1,6 +1,7 @@
 #ifndef LOOM_PAINTING_H
 #define LOOM_PAINTING_H
 #include "loom_scroll.h"
+#include "loom_sampling.h"
 
 typedef struct {
     double duration, delay, a, b, c, d;
