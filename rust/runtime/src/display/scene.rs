@@ -301,6 +301,7 @@ pub struct Scene {
     pub guarded: bool,
     guarded_before: bool,
     pub(crate) focused_field_seen: bool,
+    pub(crate) field_wake: Option<f64>,
     reduced_transparency: bool,
     glass_tints: super::GlassTints,
     pub wake: Option<f64>,
@@ -413,6 +414,10 @@ impl Scene {
     }
 
     pub fn next_wake(&self) -> Option<f64> {
+        self.frame_wake().into_iter().chain(self.field_wake).reduce(f64::min)
+    }
+
+    pub fn frame_wake(&self) -> Option<f64> {
         self.wake.into_iter().chain(self.turns_at).reduce(f64::min)
     }
 
@@ -823,7 +828,7 @@ impl Scene {
         #[cfg(test)]
         self.visited.clear();
         self.kept_ranges.clear();
-        (self.wake, self.turns_at, self.due) = (None, None, f64::INFINITY);
+        (self.wake, self.turns_at, self.field_wake, self.due) = (None, None, None, f64::INFINITY);
     }
 }
 
@@ -1426,6 +1431,7 @@ impl PageLayout {
             let passed = into.drawn - now;
             into.wake = into.wake.map(|wake| wake + passed);
             into.turns_at = into.turns_at.map(|at| at + passed);
+            into.field_wake = into.field_wake.map(|at| at + passed);
             into.drawn = now;
             return false;
         }

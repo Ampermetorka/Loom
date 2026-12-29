@@ -1516,10 +1516,11 @@ public final class DesktopStage: LoomWindowSystem {
                 painted[id] = picture
                 pictureFrame = CGRect(origin: .zero, size: item.whole.size)
             }
-            if let dust = item.dust {
-                screen.wordLayers[id] = dust
-                let size = CGRect(origin: .zero, size: item.frame.size)
-                screen.painter.dusts[id] = LayerPart(shape: size, pictureFrame: size, dust: dust.painted(in: size))
+            let blink = item.host?.blink
+            if item.dust != nil || blink != nil {
+                screen.wordLayers[id] = item.dust
+                let size = CGRect(origin: .zero, size: blink == nil ? item.frame.size : item.ownSize)
+                screen.painter.dusts[id] = LayerPart(fill: blink == nil ? nil : Ink(item.fill), shape: size, pictureFrame: size, dust: item.dust?.painted(in: size), blink: blink)
                 raises = true
             } else if item.raises != nil || item.lifts {
                 if let view = item.document, view.paintsDocument, let surface = view.surface as? Screen {
@@ -1529,12 +1530,7 @@ public final class DesktopStage: LoomWindowSystem {
             } else if let view = item.document {
                 hosts = show(view, as: id) != nil
             }
-            if let blink = item.host?.blink {
-                let size = CGRect(origin: .zero, size: item.ownSize)
-                screen.painter.dusts[id] = LayerPart(fill: Ink(item.fill), shape: size, pictureFrame: size, blink: blink)
-                raises = true
-            }
-            let ink = item.host?.blink == nil ? Ink(item.fill) ?? .clear : .clear
+            let ink = blink == nil ? Ink(item.fill) ?? .clear : .clear
             let rounded = item.shape
             let own = item.ownSize
             var fields: [String: Value] = [

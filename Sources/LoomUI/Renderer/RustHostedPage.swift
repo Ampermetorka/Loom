@@ -207,7 +207,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     func ringFraction(_ id: String) -> Double? { var reply = observe([.string("ringFraction"), .string(id)]); return reply?.double() }
-    var nextWake: Double? { var reply = observe([.string("nextWake"), .double(now)]); return reply?.double() }
+    var nextWake: Double? { var reply = observe([.string("frameWake"), .double(now)]); return reply?.double() }
 
     func pictureClip(_ name: String, inPage: Bool = false) -> CGRect? { var reply = observe([.string(inPage ? "pictureClipInPage" : "pictureClip"), .string(name)]); return reply?.rect() }
 

@@ -87,6 +87,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         Screen.placingRustPage = self
         defer { Screen.placingRustPage = previous }
         loom_host_page_begin_at(time)
+        for (name, layer) in painter.dusts {
+            if let blink = layer.blink, let ink = layer.fill, !isReadSecretly { loom_host_page_blink(name, ink.packed, blink.lowerBound - clock.mediaOffset, blink.upperBound - blink.lowerBound) }
+        }
         for (name, layer) in wordLayers {
             guard let ink = layer.contentsTint.flatMap(Ink.init) else { continue }
             let now = layer.time()

@@ -15,6 +15,8 @@ pub(super) enum Draw {
     Arc(Arc),
     #[cfg(feature = "desktop")]
     Scene(SceneStep),
+    #[cfg(feature = "desktop")]
+    Blink(BlinkStep),
 }
 
 #[cfg(feature = "desktop")]
@@ -36,7 +38,66 @@ impl SceneStep {
 }
 
 #[cfg(feature = "desktop")]
+#[derive(Clone)]
+pub(super) struct BlinkStep {
+    clock: loom_render::runtime::HostedBlink,
+    clip: Bounds<Pixels>,
+    bounds: Bounds<Pixels>,
+    radii: gpui::Corners<Pixels>,
+    fill: super::Fill,
+    edges: gpui::Edges<Pixels>,
+    border: gpui::Hsla,
+    curve: gpui::CornerCurve,
+}
+
+#[cfg(feature = "desktop")]
+impl BlinkStep {
+    fn sample(&self, elapsed: f64) -> (Option<Item>, f64) {
+        let (shown, wait) = self.clock.sample(elapsed);
+        let item = shown.then(|| Item {
+            clip: self.clip, curve: self.curve,
+            shape: Shape::Quad(self.bounds, self.radii, self.fill, self.edges, self.border),
+        });
+        (item, wait)
+    }
+}
+
+#[cfg(feature = "desktop")]
 impl Stage {
+    pub(super) fn put_blink(&mut self, start: usize, clock: loom_render::runtime::HostedBlink) {
+        let (shown, wait) = clock.sample(0.);
+        let step = match self.frame.items.get(start..) {
+            Some([Item { clip, shape: Shape::Quad(bounds, radii, fill @ super::Fill::Solid(_), edges, border), curve }]) =>
+                Some(BlinkStep { clock, clip: *clip, bounds: *bounds, radii: *radii, fill: *fill, edges: *edges, border: *border, curve: *curve }),
+            _ => None,
+        };
+        if !shown { self.frame.items.truncate(start); }
+        if let Some(step) = step {
+            let clip = step.clip;
+            self.add_part(Draw::Blink(step), clip, start..self.frame.items.len(), wait);
+        } else {
+            ask(wait);
+        }
+    }
+
+    pub(super) fn put_blinks(&mut self, scene: &Scene, by: gpui::Point<Pixels>, outer: Bounds<Pixels>, opacity: f64) {
+        let first = self.frame.items.len() - scene.items().len();
+        for part in &scene.parts {
+            let Draw::Blink(step) = &part.draw else { continue };
+            let clip = (step.clip + by).intersect(&outer);
+            if clip.is_empty() { continue; }
+            if opacity != 1. || !self.can_play() {
+                ask(part.wait);
+                continue;
+            }
+            let placed = BlinkStep { clip, bounds: step.bounds + by, ..step.clone() };
+            let range = first + part.items.start..first + part.items.end;
+            let at = self.parts.drawn.partition_point(|p| p.items.start < range.start);
+            self.add_part(Draw::Blink(placed), clip, range, part.wait);
+            self.parts.drawn[at..].rotate_right(1);
+        }
+    }
+
     pub(super) fn put_scene(&mut self, start: usize, handle: u64, index: usize, texture: u32, time: f64, wait: f64) {
         if !self.can_play() || !crate::desktop::window::plays_scenes() { return; }
         let Some(data) = crate::desktop::media::still(texture) else { return };
@@ -51,6 +112,19 @@ impl Stage {
         self.add_part(Draw::Scene(step), clip, at..at + 1, wait);
         self.parts.drawn[position..].rotate_right(1);
     }
+}
+
+#[cfg(all(feature = "capture", feature = "desktop"))]
+pub(crate) fn blink_count() -> usize {
+    stage(|s| s.parts.drawn.iter().filter(|part| matches!(&part.draw, Draw::Blink(_))).count())
+}
+
+#[cfg(all(feature = "capture", feature = "desktop"))]
+pub(crate) fn blink_tick(index: usize, elapsed: f64) -> Option<f64> {
+    stage(|s| s.parts.drawn.iter().filter_map(|part| match &part.draw {
+        Draw::Blink(step) => Some(step),
+        _ => None,
+    }).nth(index).map(|step| step.sample(elapsed).1))
 }
 
 #[cfg(all(feature = "capture", feature = "desktop"))]
@@ -180,6 +254,12 @@ impl Part {
         self.wait = match &self.draw {
             Draw::Host(draw) => draw(self.number, time - staged_at()),
             Draw::Arc(arc) => arc.play(time),
+            #[cfg(feature = "desktop")]
+            Draw::Blink(step) => {
+                let (item, wait) = step.sample(time - staged_at());
+                if let Some(item) = item { stage(|s| s.frame.items.push(item)); }
+                wait
+            }
             #[cfg(feature = "desktop")]
             Draw::Scene(step) => {
                 if let Some((draw, wait)) = step.next(time - staged_at()) {

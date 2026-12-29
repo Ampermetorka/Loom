@@ -604,6 +604,7 @@ static inline size_t loom_word_specks(double time, double x, double y, double w,
     return loom_host_word_specks(time, x, y, w, h, births, stream, from, until, (LoomSeconds){output, length});
 }
 int32_t loom_host_page_dust_count(uint64_t handle);
+void loom_host_page_blink(const char *_Nonnull name, uint32_t color, double first, double interval);
 bool loom_host_page_dust(const char *_Nonnull name, double width, double height, uint32_t color, double time, double x, double y, double w, double h, double births, uint64_t stream, double from, double until);
 void loom_host_page_presented_scene(const char *_Nonnull name, uint64_t handle, uint64_t root, double x, double y);
 bool loom_host_page_child(const char *_Nonnull name, uint64_t handle, uint32_t background, bool media_only);
@@ -617,6 +618,8 @@ typedef struct {
     double x, y, scale, opacity, shake, wake;
 } LoomPresentedChip;
 void loom_host_scene_parts(bool plays);
+size_t loom_host_blink_count(void);
+double loom_host_blink_tick(size_t index, double elapsed);
 size_t loom_host_scene_count(uint64_t handle);
 double loom_host_scene_tick(uint64_t handle, size_t index, double elapsed);
 void loom_host_scene_draw_ms(double ms);
