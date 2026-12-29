@@ -1457,6 +1457,9 @@ impl<'a> Batch<'a> {
 #[cfg(all(test, feature = "capture"))]
 #[path = "gpui_tests.rs"]
 mod tests;
+#[cfg(all(test, feature = "capture"))]
+#[path = "backdrop_blur_blend_tests.rs"]
+mod backdrop_blur_blend_tests;
 #[cfg(all(test, feature = "capture", any(target_os = "linux", target_os = "windows")))]
 #[path = "hosted_page_tests.rs"]
 mod hosted_page_tests;
