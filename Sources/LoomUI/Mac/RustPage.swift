@@ -2592,6 +2592,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }
         view.readNativeState(page)
         if loomRustControls, view.scrollIndex.live == nil { view.scrollIndex.live = { [weak self] in self?.indexedScroll($0) } }
+        view.applyScrollInsets()
         (isLive, hasFailed) = (true, false); view.restRows(true); schedule()
         if !view.renderer.createdSincePause.isEmpty { view.syncInactivePause() }
         if loomRustControls, runtime.document.hasScrollPaths, !drawn.isEmpty { view.plugin(LoomScrollPaths.self)?.didRender(view) }
