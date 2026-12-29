@@ -190,6 +190,14 @@ fn hashes_match_the_known_values() {
         0xFBCE_A83C_8A37_8BF1
     );
     assert_eq!(
+        hex(&sha256::digest(b"")),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(
+        hex(&sha256::digest(b"abc")),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
         hex(&sha256::digest(&[b'a'; 1_000_000])),
         "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
     );
@@ -205,10 +213,68 @@ fn base64_refuses_wrong_letters_and_left_over_bits() {
         decode_base64(b"+/+/AA==").as_deref(),
         Some(&[0xFB, 0xFF, 0xBF, 0][..])
     );
+    assert_eq!(decode_base64(b"AA==").as_deref(), Some(&[0][..]));
+    assert_eq!(
+        decode_base64(b"+/+/").as_deref(),
+        Some(&[0xFB, 0xFF, 0xBF][..])
+    );
     for text in [
         "A", "A===", "====", "AB==", "AAB=", "=AAA", "A=AA", "AA=A", "AA==AAAA", "AA-A",
     ] {
         assert_eq!(decode_base64(text.as_bytes()), None, "{text}");
+    }
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let a = u32::from(chunk[0]);
+        let b = u32::from(*chunk.get(1).unwrap_or(&0));
+        let c = u32::from(*chunk.get(2).unwrap_or(&0));
+        let n = (a << 16) | (b << 8) | c;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+#[test]
+fn base64_of_every_length_and_wrong_letters() {
+    let bytes: Vec<u8> = (0..4000usize)
+        .map(|index| ((index.wrapping_mul(37)) >> 1) as u8)
+        .collect();
+    let counts = (0..70usize).chain([3071, 3072, 3073, 4000]);
+    for count in counts {
+        let slice = &bytes[..count];
+        let text = encode_base64(slice);
+        assert_eq!(decode_base64(text.as_bytes()).as_deref(), Some(slice));
+        let mut with_eq = text.as_bytes().to_vec();
+        with_eq.push(b'=');
+        assert_eq!(decode_base64(&with_eq), None);
+        if count > 6 {
+            for wrong in ["-", "=", " ", "é"] {
+                let mut mutated = String::with_capacity(text.len() + wrong.len());
+                mutated.push_str(&text[..count / 2]);
+                mutated.push_str(wrong);
+                mutated.push_str(&text[count / 2 + 1..]);
+                assert_eq!(
+                    decode_base64(mutated.as_bytes()),
+                    None,
+                    "{count} {wrong}"
+                );
+            }
+        }
     }
 }
 

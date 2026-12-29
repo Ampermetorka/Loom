@@ -14,7 +14,7 @@ fn parser_keeps_whitespace_out_and_composed_characters_whole() {
     let ascii = parse("a\tb \r\n.\u{B}a", 2, 2, &palette).unwrap();
     assert_eq!(ascii.indices, [1, 2, 0, 1]);
     assert_eq!(ascii.palette, [0, 0x1122_33FF, 0x6677_88FF, 0xCCDD_00FF]);
-    assert_eq!(parse("K\u{2003}a", 2, 1, &palette).unwrap().indices, [3, 1]);
+    assert_eq!(parse("\u{212A}\u{2003}a", 2, 1, &palette).unwrap().indices, [3, 1]);
     assert_eq!(parse("e\u{301}", 1, 1, &[("\u{E9}", 0xABCD_EF80)]).unwrap().indices, [1]);
     let refused = parse("a?\u{301}", 2, 1, &palette).unwrap_err();
     assert_eq!(refused, "pixels data uses \"?\u{301}\", which is not in the palette");
