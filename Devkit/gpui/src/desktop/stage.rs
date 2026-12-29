@@ -258,8 +258,20 @@ struct Item {
     curve: CornerCurve,
 }
 
+#[cfg(feature = "desktop")]
+struct WindowPage {
+    handle: u64,
+    end: usize,
+    clip: Bounds<Pixels>,
+    origin: Point<Pixels>,
+    zoom: f32,
+    children: Vec<(u64, String, u64)>,
+}
+
 #[derive(Default)]
 struct Frame {
+    #[cfg(feature = "desktop")]
+    pages: Vec<WindowPage>,
     #[cfg(feature = "desktop")]
     page_text: Vec<Rc<text::batch::Retained>>,
     snapshot: u32,
@@ -280,6 +292,8 @@ impl Frame {
     fn clear(&mut self) {
         #[cfg(feature = "desktop")]
         self.page_text.clear();
+        #[cfg(feature = "desktop")]
+        self.pages.clear();
         self.snapshot = 0;
         self.items.clear();
         self.stops.clear();
@@ -1074,6 +1088,38 @@ fn clip_run_end(items: &[Item], start: usize) -> usize {
 }
 
 impl Scene {
+    #[cfg(feature = "desktop")]
+    pub(super) fn travel(&self, at: Point<Pixels>) -> Option<(u64, u32, bool)> {
+        let frame = self.frame.as_ref()?;
+        let page = frame.pages.iter().rev().find(|p| p.clip.contains(&at))?;
+        if page.end <= frame.hidden || frame.items.get(page.end..)?.iter().any(|item| item.clip.contains(&at)) { return None; }
+        let mut local = at - page.origin;
+        if let Some(scroll) = &self.scroll && scroll.band.viewport.contains(&at) {
+            local.y += px((scroll.sample.position - scroll.band.origin) as f32);
+        }
+        let mut point = loom_render::runtime::Point {
+            x: (f32::from(local.x) / page.zoom).into(), y: (f32::from(local.y) / page.zoom).into(),
+        };
+        let mut handle = page.handle;
+        let mut cursor = 0;
+        for _ in 0..=page.children.len() {
+            let (kind, changed, nested) = loom_bridge::window_pointer(handle, point, |key| {
+                page.children.iter().find(|(owner, name, _)| *owner == handle && name == key).map(|c| c.2)
+            })?;
+            if kind != 0 { cursor = kind; }
+            if changed || nested.is_none() { return Some((handle, cursor, changed)); }
+            (handle, point) = nested?;
+        }
+        None
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(super) fn move_cursor(&mut self, kind: u32) -> bool {
+        let previous = self.cursor;
+        self.cursor = pointer::show(kind);
+        previous != self.cursor
+    }
+
     pub fn show_cursor(&self, window: &mut Window) {
         window.set_window_cursor_style(pointer::style(self.cursor));
     }

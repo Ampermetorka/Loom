@@ -38,6 +38,7 @@ fn follows(at: Point<Pixels>, band: &stage::ScrollBand) -> bool {
 }
 
 thread_local! {
+    pub(super) static ACTING: Cell<Option<u64>> = const { Cell::new(None) };
     pub(super) static ROUTE: Cell<Option<Route>> = const { Cell::new(None) };
     pub(super) static HELD: Cell<Option<Change>> = const { Cell::new(None) };
 }
@@ -56,6 +57,31 @@ pub(in crate::desktop) fn stationary(event: &MouseMoveEvent, window: &Window) ->
     event.pressed_button.is_none() && event.modifiers == Default::default()
         && HELD.get().is_some_and(|change| change.at == event.position)
         && SHOWN.with_borrow(|s| s.as_ref().is_some_and(|shown| eligible(shown, window)))
+}
+
+pub(super) fn travel(event: &MouseMoveEvent, window: &Window, cx: &mut App) -> bool {
+    if event.pressed_button.is_some() || event.modifiers != Default::default()
+        || STAGING.get() || crate::desktop::pointer_lock::is_held() { return false; }
+    #[cfg(feature = "desktop")]
+    if let Some((handle, kind, changed)) = SHOWN.with_borrow(|s| {
+        s.as_ref().filter(|s| eligible(s, window))?.scene.travel(event.position)
+    }) {
+        let leaving = ACTING.get().is_some_and(|previous| previous != handle);
+        if changed || leaving {
+            ACTING.set(changed.then_some(handle));
+            return false;
+        }
+        NEXT.with_borrow_mut(|next| {
+            if let Some(shown) = next {
+                shown.scene.move_cursor(kind);
+            } else if let Some(mut shown) = SHOWN.with_borrow(Option::clone) && shown.scene.move_cursor(kind) {
+                cx.notify(shown.view);
+                *next = Some(shown);
+            }
+        });
+        return true;
+    }
+    false
 }
 
 fn eligible(shown: &Shown, window: &Window) -> bool {
@@ -217,4 +243,76 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
     TEST_TIME.set(None);
     forget();
     (cx, shifted, last.scene)
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
+fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
+    use super::{capture_context, forget, install_hooks, screen, tests::page_config, TEST_TIME, loom_host_page_begin, loom_host_page_child, loom_host_page_place};
+    use gpui::{AnyWindowHandle, AppContext, PlatformInput, point, px, size};
+    thread_local! {
+        static PAGES: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+        static CALLS: Cell<usize> = const { Cell::new(0) };
+    }
+    extern "C" fn called() { CALLS.set(CALLS.get() + 1); }
+    extern "C" fn ignored() {}
+    extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) { called(); }
+    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) { called(); }
+    extern "C" fn key(_: u32, _: u32, _: u32) { called(); }
+    extern "C" fn draw(_: f32, _: f32, scale: f32, _: f64) {
+        called();
+        let (root, child) = PAGES.get();
+        loom_host_page_begin();
+        loom_host_page_child(c"body".into(), child, 0, false);
+        loom_host_page_place(root, 200., 100., scale, 20., 10., 1., 1., false, 0);
+    }
+    let _guard = crate::desktop::media::tests::exclusive();
+    forget();
+    crate::desktop::surface::recycle();
+    TEST_TIME.set(Some(10.));
+    let open = |source| {
+        let options = loom_compiler::Options {
+            trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+            resolver: None, source_id: None, lints: false, pixels: false,
+        };
+        let doc = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+        let config = page_config(1., 0, &[]);
+        let page = loom_bridge::loom_page_open(doc.as_ptr(), doc.len(), 2, config.as_ptr(), config.len());
+        assert_eq!(page.state, 0);
+        let tick = [b"LPI0".as_slice(), &10_f64.to_le_bytes()].concat();
+        assert_eq!(loom_bridge::loom_page_advance(page.id, tick.as_ptr(), tick.len()).state, 0);
+        page.id
+    };
+    let root = open(r#"Media("body").frame(width: 200, height: 100)"#);
+    let child = open(r##"HStack(spacing: 0) {
+        Rect().fill("#ffffff").frame(width: 80, height: 100).cursor("pointer")
+        Rect().fill("#eeeeee").frame(width: 80, height: 100)
+        Rect().fill("#eeeeee").frame(width: 40, height: 100).hoverColor(.red)
+    }"##);
+    PAGES.set((root, child));
+    install_hooks(draw, mouse, scroll, key);
+    crate::desktop::idle::loom_input_observe(called);
+    let mut cx = capture_context();
+    let window: AnyWindowHandle = cx.open_headless_window(size(px(240.), px(120.)), screen).unwrap().into();
+    cx.update_window(window, |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+        CALLS.set(0);
+        for (x, cursor) in [(40., 1), (80., 1), (110., 0), (150., 0), (200., 0)] {
+            let position = point(px(x), px(50.));
+            let event = MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() };
+            window.dispatch_event(PlatformInput::MouseMove(event), cx);
+            if x == 200. {
+                assert_eq!(CALLS.get(), 2);
+                break;
+            }
+            if NEXT.with_borrow(Option::is_some) { window.draw(cx).clear(cx); }
+            assert_eq!(CALLS.get(), 0, "travel to {x}");
+            assert_eq!(SHOWN.with_borrow(|s| s.as_ref()?.scene.travel(position)), Some((child, cursor, false)));
+        }
+    }).unwrap();
+    crate::desktop::idle::loom_input_observe(ignored);
+    assert!(loom_bridge::loom_bridge_free(root) && loom_bridge::loom_bridge_free(child));
+    TEST_TIME.set(None);
+    forget();
 }

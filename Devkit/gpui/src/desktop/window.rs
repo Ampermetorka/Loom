@@ -166,6 +166,7 @@ pub struct Kept {
     pending: Pending,
     glide_generation: u64,
     momentum: Momentum,
+    acting: Option<u64>,
     held_scroll: Option<contact::Change>,
     scroll_route: Option<contact::Route>,
     press: Option<wheel_press::Press>,
@@ -242,6 +243,7 @@ pub fn swap(kept: &mut Kept) {
     kept.modifiers = SCROLL_MODIFIERS.replace(kept.modifiers);
     kept.glide_generation = GLIDE_GENERATION.replace(kept.glide_generation);
     kept.momentum = MOMENTUM.replace(kept.momentum);
+    kept.acting = contact::ACTING.replace(kept.acting);
     kept.held_scroll = contact::HELD.replace(kept.held_scroll);
     kept.scroll_route = contact::ROUTE.replace(kept.scroll_route);
     kept.press = wheel_press::PRESS.replace(kept.press);
@@ -1105,6 +1107,7 @@ pub(super) fn retire_pages() {
 }
 
 pub fn forget() {
+    contact::ACTING.take();
     contact::HELD.take();
     contact::ROUTE.take();
     wheel_press::stop();
@@ -1711,6 +1714,9 @@ fn listen(window: &mut Window) {
             if frame::moved(e.position, e.pressed_button.is_some(), window, cx) {
                 return;
             }
+            if contact::travel(e, window, cx) { return; }
+            contact::finish();
+            super::idle::received();
             let held = e.pressed_button.map_or(0, |b| button(b) + 1);
             input(|h| (h.mouse)(0, e.position.x.into(), e.position.y.into(), held, 0, mask(e.modifiers)));
             settle(window, cx);
@@ -1770,6 +1776,7 @@ fn listen(window: &mut Window) {
     window.on_mouse_event(|e: &MouseExitEvent, phase, window, cx| {
         if phase.bubble() {
             panes::enter(window);
+            contact::ACTING.take();
             frame::exited(window, cx);
             if drag_out::carries_text() {
                 return;

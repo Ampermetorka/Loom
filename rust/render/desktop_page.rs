@@ -1303,6 +1303,19 @@ impl DesktopPages {
                     });
                 }
                 page.presented(handle);
+                super::stage(|stage| {
+                    let origin = gpui::point(gpui::px(placing.x), gpui::px(placing.y));
+                    let bounds = super::rect(placing.x, placing.y, surface.width * placing.zoom, surface.height * placing.zoom);
+                    let Some(outer) = stage.clips.last() else { return };
+                    let children = page.children.iter().enumerate().filter_map(|(i, (key, child, native))| {
+                        if native.media_only || page.active_children & (1 << i) == 0 { return None; }
+                        let (parent, name) = child_key(key, handle);
+                        Some((parent, name.to_owned(), *child))
+                    }).collect();
+                    stage.frame.pages.push(super::super::WindowPage {
+                        handle, end: stage.frame.items.len(), clip: bounds.intersect(outer), origin, zoom: placing.zoom, children,
+                    });
+                });
             }
             Ok(seen)
         });
