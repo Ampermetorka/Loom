@@ -13,12 +13,15 @@ struct Params {
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> P: Params;
 @group(0) @binding(2) var linear_sampler: sampler;
+@group(0) @binding(3) var reduced: texture_storage_2d<rgba16float, write>;
 
 @vertex fn backdrop_vert(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(f32(i & 1u) * 4.0 - 1.0, 1.0 - f32(i >> 1u) * 4.0, 0.0, 1.0);
 }
 
-@fragment fn backdrop_shrink(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+@compute @workgroup_size(8, 8) fn backdrop_shrink(@builtin(global_invocation_id) id: vec3u) {
+    if (any(id.xy >= textureDimensions(reduced))) { return; }
+    let pos = vec2f(id.xy) + 0.5;
     let step = P.pass_size.x;
     let taps = max(1, i32(step * 0.5 + 0.5));
     let part = step / f32(taps);
@@ -33,7 +36,7 @@ struct Params {
             sum += textureSampleLevel(source, linear_sampler, at / size, 0.0);
         }
     }
-    return sum / f32(taps * taps);
+    textureStore(reduced, id.xy, sum / f32(taps * taps));
 }
 
 fn level(at: f32) -> f32 {
@@ -50,7 +53,9 @@ fn level(at: f32) -> f32 {
     return mix(low, high, t - f32(i));
 }
 
-@fragment fn backdrop_blur(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+@compute @workgroup_size(8, 8) fn backdrop_blur(@builtin(global_invocation_id) id: vec3u) {
+    if (any(id.xy >= textureDimensions(reduced))) { return; }
+    let pos = vec2f(id.xy) + 0.5;
     let sigma = max(P.look.x * level(P.part.y + pos.y * P.pass_size.x) / P.pass_size.x, 0.01);
     let last = vec2i(textureDimensions(source)) - 1;
     let at = vec2i(pos.xy);
@@ -65,7 +70,7 @@ fn level(at: f32) -> f32 {
         sum += (before + after) * weight;
         total += 2.0 * weight;
     }
-    return sum / total;
+    textureStore(reduced, id.xy, sum / total);
 }
 
 fn cover(p: vec2f) -> f32 {

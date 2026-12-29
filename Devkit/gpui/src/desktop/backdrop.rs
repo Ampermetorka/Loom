@@ -80,13 +80,18 @@ impl Backdrop {
     }
 
     pub fn paint(&self, window: &mut Window) {
-        let scale = window.scale_factor();
-        let Some(area) = area(self.bounds, scale) else { return };
+        if let Some(effect) = self.effect(window.scale_factor(), window.content_mask().bounds) {
+            window.paint_backdrop_effect(Rc::new(effect));
+        }
+    }
+
+    fn effect(&self, scale: f32, clip: Bounds<Pixels>) -> Option<BackdropEffect> {
+        let area = area(self.bounds, scale)?;
         let mut params = self.params(area.map(|v| v.as_f32()), scale);
         let (sigma, step) = (params[8], params[12]);
-        let seen = window.content_mask().bounds.scale(scale).intersect(&area);
+        let seen = clip.scale(scale).intersect(&area);
         if seen.is_empty() {
-            return;
+            return None;
         }
         let seen = (seen - area.origin).map(|v| v.as_f32() / step);
         let all = area.size.map(|side| (side.as_f32() / step).ceil());
@@ -98,38 +103,36 @@ impl Backdrop {
         params[28..30].copy_from_slice(&[part.left(), part.top()].map(|v| v.as_f32()));
         let size = [width, height].map(|side| side as u32);
         let texture = EffectTexture { size, format: EffectFormat::Rgba16Float, mip_levels: 1 };
-        let draw = |fragment, source, along: [f32; 2], target| {
+        let filter = |entry, source, along: [f32; 2], index| {
             let mut params = params;
             params[13..15].copy_from_slice(&along);
-            let frame = matches!(target, EffectTarget::Frame);
-            let mut bindings = Vec::with_capacity(if along == [0., 0.] { 3 } else { 2 });
-            bindings.push(source);
-            bindings.push(EffectBinding::Uniform(params.as_slice().into()));
-            if along == [0., 0.] {
-                bindings.push(EffectBinding::LinearSampler);
-            }
-            EffectStep::Draw {
+            EffectStep::Compute {
                 shader: SHADER,
-                vertex: "backdrop_vert",
-                fragment,
-                bindings,
-                target,
-                blend: if frame { EffectBlend::SourceOver } else { EffectBlend::Replace },
-                vertices: 0..3,
-                area: frame.then_some(part),
+                entry,
+                bindings: vec![source, EffectBinding::Uniform(params.as_slice().into()), EffectBinding::LinearSampler, EffectBinding::Target],
+                target: EffectTarget::Texture { index, mip: 0 },
+                workgroups: size.map(|side| side.div_ceil(8)),
             }
         };
-        let texel = |index| EffectTarget::Texture { index, mip: 0 };
-        window.paint_backdrop_effect(Rc::new(BackdropEffect {
+        Some(BackdropEffect {
             bounds: part,
             textures: vec![texture; 2],
             steps: vec![
-                draw("backdrop_shrink", EffectBinding::Frame, [0., 0.], texel(0)),
-                draw("backdrop_blur", EffectBinding::Texture(0), [1., 0.], texel(1)),
-                draw("backdrop_blur", EffectBinding::Texture(1), [0., 1.], texel(0)),
-                draw("backdrop_frag", EffectBinding::Texture(0), [0., 0.], EffectTarget::Frame),
+                filter("backdrop_shrink", EffectBinding::Frame, [0., 0.], 0),
+                filter("backdrop_blur", EffectBinding::Texture(0), [1., 0.], 1),
+                filter("backdrop_blur", EffectBinding::Texture(1), [0., 1.], 0),
+                EffectStep::Draw {
+                    shader: SHADER,
+                    vertex: "backdrop_vert",
+                    fragment: "backdrop_frag",
+                    bindings: vec![EffectBinding::Texture(0), EffectBinding::Uniform(params.as_slice().into()), EffectBinding::LinearSampler],
+                    target: EffectTarget::Frame,
+                    blend: EffectBlend::SourceOver,
+                    vertices: 0..3,
+                    area: Some(part),
+                },
             ],
-        }));
+        })
     }
 }
 
@@ -355,6 +358,26 @@ pub fn loom_backdrop(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_backdrop_filters_in_compute_before_one_frame_draw() {
+        let backdrop = Backdrop {
+            bounds: rect(0., 0., 129., 33.),
+            radii: Corners::default(),
+            look: LoomBackdrop { blur: 4., opacity: 1., ..Default::default() },
+            levels: [1.; LEVELS],
+        };
+        let effect = backdrop.effect(1., backdrop.bounds).unwrap();
+        assert_eq!(effect.textures.len(), 2);
+        assert_eq!(effect.textures[0].size, [65, 17]);
+        let [filters @ .., EffectStep::Draw { target: EffectTarget::Frame, .. }] = effect.steps.as_slice() else { panic!() };
+        assert_eq!(filters.len(), 3);
+        for (step, index) in filters.iter().zip([0, 1, 0]) {
+            let EffectStep::Compute { workgroups, target, .. } = step else { panic!() };
+            assert_eq!(*workgroups, [9, 3]);
+            assert_eq!(*target, EffectTarget::Texture { index, mip: 0 });
+        }
+    }
 
     #[test]
     fn a_large_blur_works_on_fewer_pixels() {
