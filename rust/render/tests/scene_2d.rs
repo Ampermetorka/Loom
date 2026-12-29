@@ -738,3 +738,217 @@ Physics(maxBodies: 1) {
             .unwrap()
     );
 }
+
+#[test]
+fn changing_the_step_rate_and_pausing_preserves_the_page_clock_and_body() {
+    let bytes = compile(
+        r#"
+import p2d
+state rate = 120
+state scale = 1
+state paused = false
+on tune(hz, speed, stop) { rate = hz; scale = speed; paused = stop }
+on launch() { p2d.velocity("ball", 50, 0) }
+Physics(gravity: [0, 0], bounds: false, hz: rate, timeScale: scale, paused: paused) {
+    Rect().frame(width: 10, height: 10).body(.dynamic).id("ball")
+}.frame(width: 300, height: 200)
+"#,
+    );
+    let mut s = surface(300., 200.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    page.step(&[], &[], s, &mut Host).unwrap();
+    page.step(&[Event::Handler("launch", &[])], &[], s, &mut Host)
+        .unwrap();
+    for (hz, speed, stop, frames, steps, elapsed) in [
+        (120., 1., false, 60, 120, 1.),
+        (60., 1., false, 30, 150, 1.5),
+        (120., 1., true, 30, 150, 1.5),
+        (120., 0.5, false, 60, 210, 2.),
+        (120., 0., false, 30, 210, 2.),
+    ] {
+        let settings = [Input::Double(hz), Input::Double(speed), Input::Bool(stop)];
+        page.step(&[Event::Handler("tune", &settings)], &[], s, &mut Host)
+            .unwrap();
+        for _ in 0..frames {
+            s.now += 1. / 60.;
+            page.step(&[], &[], s, &mut Host).unwrap();
+        }
+        let r = page.step(&[], &[], s, &mut Host).unwrap();
+        assert_eq!(
+            r.display.drawing().unwrap().physics_stats().unwrap().2,
+            steps
+        );
+        assert_eq!(
+            r.session
+                .scene_call("p2d.time", &[], false, |v, t| v.double(t))
+                .unwrap(),
+            Some(elapsed)
+        );
+        assert!(
+            r.session
+                .scene_call("p2d.body", &[Input::Text("ball")], false, |v, b| {
+                    let loom_runtime::model::Value::Record(id) = b else {
+                        return false;
+                    };
+                    v.record(id).is_ok_and(|(keys, values)| {
+                        keys.iter().zip(values).any(|(k, n)| {
+                            v.string(*k).ok() == Some("vx") && v.double(*n) == Some(50.)
+                        })
+                    })
+                })
+                .unwrap()
+        );
+    }
+}
+
+#[test]
+fn a_stopped_sprite_needs_no_tick_and_the_clip_uses_half_the_atlas() {
+    let bytes = compile(
+        r##"
+import p2d
+pixels art(palette: ["r": "#e53935", "b": "#1e88e5"], size: [2,1], data: "rb")
+spritesheet hero(image: "art", frame: 1, clips: [
+    "run": ["frames": [0, 1], "fps": 10],
+    "jump": ["frames": [1]]
+])
+state rate = 0
+on speed(n) { rate = n }
+on jump() { p2d.play("hero", "jump") }
+Physics(bounds: false) {
+    Sprite("hero", clip: "run", speed: rate).id("hero")
+}.frame(width: 100, height: 100)
+"##,
+    );
+    let mut s = surface(100., 100.);
+    s.app_active = true;
+    s.renders_frames = true;
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let red = [0x35, 0x39, 0xe5, 255];
+    let blue = [0xe5, 0x88, 0x1e, 255];
+    let mut check = |now, events: &[Event<'_>], moving, color| {
+        s.now = now;
+        let r = page.step(events, &[], s, &mut Host).unwrap();
+        let scene = r.display.drawing().unwrap();
+        assert_eq!(scene.next_wake().is_some(), moving, "at {now}");
+        assert_eq!(scene.pixels.len(), 1);
+        let picture = &scene.pixels[0];
+        assert_eq!((picture.width, picture.height), (1, 1));
+        assert_eq!(&picture.bgra[..], color, "at {now}");
+    };
+    check(0., &[], false, red);
+    check(0.11, &[], false, red);
+    check(
+        0.11,
+        &[Event::Handler("speed", &[Input::Int(1)])],
+        true,
+        red,
+    );
+    check(0.22, &[], true, blue);
+    check(
+        0.22,
+        &[Event::Handler("speed", &[Input::Int(0)])],
+        false,
+        blue,
+    );
+    check(0.33, &[Event::Handler("jump", &[])], false, blue);
+}
+
+#[test]
+fn controller_queries_see_velocity_changes_without_waiting_for_another_draw() {
+    let bytes = compile(
+        r#"
+import p2d
+state runners = range(3)
+on remove() { runners = [0, 2] }
+on add() { runners = [0, 2, 1] }
+Physics(gravity: [0, 0], bounds: false) {
+    for i in runners key i {
+        Rect().frame(width: 8, height: 8).offset(x: 20 + i * 24, y: 20)
+            .body(.platformer, keys: false).id("runner-\(i)")
+    }
+}.frame(width: 200, height: 100)
+"#,
+    );
+    let s = surface(200., 100.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    page.step(&[], &[], s, &mut Host).unwrap();
+    for (change, id, speed, expected) in [
+        ("remove", "runner-2", 42., [Some(0.), None, Some(42.)]),
+        ("add", "runner-1", -30., [Some(0.), Some(-30.), Some(42.)]),
+    ] {
+        let r = page
+            .step(&[Event::Handler(change, &[])], &[], s, &mut Host)
+            .unwrap();
+        r.session
+            .scene_call(
+                "p2d.velocity",
+                &[Input::Text(id), Input::Double(speed), Input::Int(0)],
+                true,
+                |_, _| (),
+            )
+            .unwrap();
+        for (runner, vx) in ["runner-0", "runner-1", "runner-2"]
+            .into_iter()
+            .zip(expected)
+        {
+            let read = r
+                .session
+                .scene_call(
+                    "p2d.controller",
+                    &[Input::Text(runner)],
+                    false,
+                    |v, body| {
+                        let loom_runtime::model::Value::Record(id) = body else {
+                            return None;
+                        };
+                        let (names, values) = v.record(id).unwrap();
+                        let i = names
+                            .iter()
+                            .position(|&name| v.string(name).unwrap() == "vx")
+                            .unwrap();
+                        v.double(values[i])
+                    },
+                )
+                .unwrap();
+            assert_eq!(read, vx, "{runner} after {change}");
+        }
+    }
+}
+
+#[test]
+fn an_explicit_clip_draws_exactly_the_second_half_of_the_sprite_sheet() {
+    let bytes = compile(
+        r##"
+import p2d
+pixels art(palette: ["r": "#e53935", "b": "#1e88e5"], size: [16, 8], data: """
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+""")
+spritesheet hero(image: "art", frame: 8, clips: [
+    "idle": ["frames": [0]],
+    "jump": ["frames": [1]]
+])
+state ended = ""
+on spriteEnd(id, clip) { ended = clip }
+Physics(bounds: false) {
+    Sprite("hero", clip: "jump").id("s")
+}.frame(width: 100, height: 100)
+"##,
+    );
+    let mut s = surface(100., 100.);
+    s.app_active = true;
+    s.renders_frames = true;
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let r = page.step(&[], &[], s, &mut Host).unwrap();
+    let scene = r.display.drawing().unwrap();
+    assert_eq!(scene.pixels.len(), 1);
+    let pic = &scene.pixels[0];
+    assert_eq!((pic.width, pic.height), (8, 8));
+    assert_eq!(&pic.bgra[..], &[0xe5, 0x88, 0x1e, 255].repeat(64));
+}

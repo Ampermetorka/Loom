@@ -239,6 +239,9 @@ impl Sprite {
                 }
             }
         }
+        if track.time.is_some() && track.animator.speed == 0. && self.speed > 0. {
+            track.time = now;
+        }
         track.animator.speed = self.speed;
         let notes = std::cell::RefCell::new(&mut pen.into.sprite_notes);
         let notify = |index: i64, event: Option<&str>| {

@@ -71,6 +71,19 @@ pub(in crate::display) struct Config {
 }
 
 impl Config {
+    fn timing(&self, clock: &mut FixedClock, trust: Trust) -> i64 {
+        let speed = if trust == Trust::Untrusted { self.time_scale.min(1.) } else { self.time_scale };
+        clock.set_hz(self.hz);
+        clock.set_max_steps((4 * speed.ceil().max(1.) as i64).min(16));
+        clock.set_time_scale(speed);
+        let cap = match trust {
+            Trust::App => 60.,
+            Trust::User => 30.,
+            Trust::Untrusted => 15.,
+        };
+        FixedClock::ticks_every(self.hz, self.tick_hz.min(cap))
+    }
+
     pub(super) fn focused(&self, focused: bool) -> Self {
         let mut config = self.clone();
         config.paused |= config.continuous && !focused;
@@ -442,6 +455,12 @@ impl Simulations {
             sim.config.paused = config.paused;
             sim.time = time;
         }
+        if (sim.config.hz, sim.config.tick_hz, sim.config.time_scale) != (config.hz, config.tick_hz, config.time_scale) {
+            sim.tick_every = config.timing(&mut sim.clock, trust);
+            sim.config.hz = config.hz;
+            sim.config.tick_hz = config.tick_hz;
+            sim.config.time_scale = config.time_scale;
+        }
         if sim.reset_pending || sim.config != config || sim.size != size || time < sim.time {
             sim.release_maps();
             **sim = Simulation::new(config, size, trust, time);
@@ -663,13 +682,8 @@ impl Simulation {
             Trust::User => (1000, 1000),
             Trust::App => (4000, 4000),
         };
-        let speed = if trust == Trust::Untrusted {
-            config.time_scale.min(1.)
-        } else {
-            config.time_scale
-        };
-        let mut clock = FixedClock::new(config.hz, (4 * speed.ceil().max(1.) as i64).min(16));
-        clock.set_time_scale(speed);
+        let mut clock = FixedClock::new(config.hz, 4);
+        let tick_every = config.timing(&mut clock, trust);
         let mut world = World::new(WorldDef {
             gravity: config.gravity / config.scale,
             max_bodies: limit + 2,
@@ -709,14 +723,7 @@ impl Simulation {
             maps: Vec::new(),
             controllers: Default::default(),
             held: Default::default(),
-            tick_every: FixedClock::ticks_every(
-                config.hz,
-                config.tick_hz.min(match trust {
-                    Trust::App => 60.,
-                    Trust::User => 30.,
-                    Trust::Untrusted => 15.,
-                }),
-            ),
+            tick_every,
             clock,
             time,
             members: Map::default(),

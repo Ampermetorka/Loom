@@ -53,7 +53,12 @@ final class GameCoreTests: Loom2DTestCase {
 
     func view(_ source: String, trust: LoomTrust = .app, size: CGSize = CGSize(width: 320, height: 160)) throws -> (LoomView, LoomPhysicsPlugin) {
         let doc = try LoomCompiler.compile(source)
-        let v = LoomView(document: doc, frame: NSRect(origin: .zero, size: size), trust: trust)
+        let v = LoomView(document: doc, frame: NSRect(origin: .zero, size: size), trust: trust, rendersInitially: false)
+        #if DEBUG || LOOM_TEST_CLOCK
+        let clock = LoomFrameClock(view: v)
+        v.frameClock = clock
+        clock.useManualTime(period: 1 / 60)
+        #endif
         v.startSources()
         v.updateNow()
         let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
@@ -77,6 +82,13 @@ final class GameCoreTests: Loom2DTestCase {
         var reply = try XCTUnwrap(v.runtime.handle?.observe([.string("physicsStats")]))
         XCTAssertEqual(reply.count(), 1)
         return try XCTUnwrap(reply.count())
+    }
+
+    func stepCount(_ view: LoomView) throws -> UInt64 {
+        var r = try XCTUnwrap(view.runtime.handle?.observe([.string("physicsStats")]))
+        XCTAssertEqual(r.count(), 1)
+        _ = try XCTUnwrap(r.count())
+        return try XCTUnwrap(r.integer(8))
     }
 
     func pictures(_ v: LoomView) throws -> Int {
@@ -144,7 +156,7 @@ final class GameCoreTests: Loom2DTestCase {
         XCTAssertEqual(a.count, b.count)
         for (x, y) in zip(a, b) { XCTAssertEqual(x, y) }
         XCTAssertEqual(position(p60, "box"), position(p120, "box"))
-        XCTAssertEqual(p60.game.clock.steps, p120.game.clock.steps)
+        XCTAssertEqual(try stepCount(v60), try stepCount(v120))
         XCTAssertEqual(v60.runtime.value(of: "ticks"), v120.runtime.value(of: "ticks"))
         XCTAssertEqual(v60.runtime.value(of: "ticks"), .int(240))
         XCTAssertGreaterThan(a.last!.x, 150)
@@ -160,38 +172,49 @@ final class GameCoreTests: Loom2DTestCase {
         let (v, p) = try view(GameCoreTests.art + """
         import p2d
         state rate = 0
+        state frame = 0
+        on spriteEvent(name, id, clip) { frame = name == "step" ? 1 : 0 }
         Physics(bounds: false) {
             Sprite("hero", clip: "run", speed: rate).id("s")
         }.frame(width: 100, height: 100)
         """)
-        XCTAssertFalse(p.game.wantsClock)
-        p.stepSprites(0.11)
-        p.drawSprite(0)
-        XCTAssertEqual(p.game.sprites.first?.shown, 0)
+        func wantsTick() throws -> Bool {
+            var reply = try XCTUnwrap(v.runtime.handle?.observe([.string("gamePictures")]))
+            XCTAssertEqual(reply.count(), 1)
+            _ = try XCTUnwrap(reply.integer(8))
+            _ = try XCTUnwrap(reply.byte())
+            return try XCTUnwrap(reply.count()) > 0
+        }
+        XCTAssertFalse(try wantsTick())
+        p.tick(0.11)
+        XCTAssertEqual(v.runtime.value(of: "frame"), .int(0))
         v.runtime.set("rate", .int(1))
         v.updateNow()
-        XCTAssertTrue(p.game.wantsClock)
-        p.stepSprites(0.11)
-        p.drawSprite(0)
-        XCTAssertEqual(p.game.sprites.first?.shown, 1)
+        XCTAssertTrue(try wantsTick())
+        p.tick(0.11)
+        XCTAssertEqual(v.runtime.value(of: "frame"), .int(1))
         v.runtime.set("rate", .int(0))
         v.updateNow()
-        XCTAssertFalse(p.game.wantsClock)
+        XCTAssertFalse(try wantsTick())
     }
 
     func testPauseAndTimeScale() throws {
-        let (v, p) = try view(platformerSource(extra: "state slow = false"))
+        let source = platformerSource(extra: "state held = false\nstate speed = 1")
+            .replacingOccurrences(of: "Physics(gravity:", with: "Physics(paused: held, timeScale: speed, gravity:")
+        let (v, p) = try view(source)
         run(p, frames: 60, hz: 60)
-        let steps = p.game.clock.steps
-        p.game.clock.paused = true
+        let steps = try stepCount(v)
+        v.runtime.set("held", .bool(true))
+        v.updateNow()
         let before = position(p, "box")
         run(p, frames: 30, hz: 60)
-        XCTAssertEqual(p.game.clock.steps, steps)
+        XCTAssertEqual(try stepCount(v), steps)
         XCTAssertEqual(position(p, "box"), before)
-        p.game.clock.paused = false
-        p.game.clock.setTimeScale(0.5)
+        v.runtime.set("held", .bool(false))
+        v.runtime.set("speed", .double(0.5))
+        v.updateNow()
         run(p, frames: 60, hz: 60)
-        XCTAssertEqual(p.game.clock.steps - steps, 60)
+        XCTAssertEqual(try stepCount(v) - steps, 60)
         XCTAssertEqual(v.runtime.value(of: "ticks"), .int(90))
         XCTAssertEqual(p.query("p2d.time", []).asDouble ?? 0, 1.5, accuracy: 1e-6)
     }
@@ -206,7 +229,7 @@ final class GameCoreTests: Loom2DTestCase {
         """
         let (v, p) = try view(source)
         run(p, frames: 60, hz: 60)
-        XCTAssertEqual(p.game.clock.steps, 30)
+        XCTAssertEqual(try stepCount(v), 30)
         v.runtime.set("scale", .double(0))
         v.updateNow()
         let y = position(p, "a").y
@@ -230,16 +253,17 @@ final class GameCoreTests: Loom2DTestCase {
         XCTAssertEqual(try gameTime(), 1, accuracy: 1e-6)
         view.runtime.set("rate", .int(60))
         view.updateNow()
-        XCTAssertEqual(physics.game.clock.hz, 60)
+        XCTAssertEqual(try stepCount(view), 120)
         XCTAssertEqual(try gameTime(), 1, accuracy: 1e-6)
         run(physics, frames: 30, hz: 60)
         XCTAssertEqual(try gameTime(), 1.5, accuracy: 1e-6)
 
         view.runtime.set("rate", .int(120))
         view.updateNow()
-        XCTAssertEqual(physics.game.clock.hz, 120)
+        XCTAssertEqual(try stepCount(view), 150)
         XCTAssertEqual(try gameTime(), 1.5, accuracy: 1e-6)
         run(physics, frames: 30, hz: 60)
+        XCTAssertEqual(try stepCount(view), 210)
         XCTAssertEqual(try gameTime(), 2, accuracy: 1e-6)
     }
 
@@ -272,6 +296,8 @@ final class GameCoreTests: Loom2DTestCase {
         let source = """
         import p2d
         state slow = false
+        state ticks = 0
+        on fixedTick(dt) { ticks += 1 }
         Physics(gravity: [0, 0], bounds: false, timeScale: slow ? 0.5 : 1) {
             Rectangle().frame(width: 20, height: 100).offset(x: 50, y: 0).body(.static, layer: "wall").id("wall")
             Rectangle().frame(width: 20, height: 100).offset(x: 120, y: 0).body(.static, layer: "door").id("door")
@@ -282,7 +308,9 @@ final class GameCoreTests: Loom2DTestCase {
         XCTAssertEqual(p.query("p2d.raycast", ray).asRecord?["id"]?.asString, "door")
         v.runtime.set("slow", .bool(true))
         v.updateNow()
-        XCTAssertEqual(p.game.clock.timeScale, 0.5)
+        run(p, frames: 60, hz: 60)
+        XCTAssertEqual(try stepCount(v), 60)
+        XCTAssertEqual(v.runtime.value(of: "ticks"), .int(30))
         XCTAssertEqual(p.query("p2d.raycast", ray).asRecord?["id"]?.asString, "door")
     }
 
@@ -368,32 +396,43 @@ final class GameCoreTests: Loom2DTestCase {
     }
 
     func testSpriteClipsFollowControllerAndFireEvents() throws {
-        let (v, p) = try view(platformerSource(extra: "state steps = 0\non spriteEvent(name, id, clip) { if name == \"step\" { steps += 1 } }"))
+        let source = platformerSource(extra: """
+        state steps = 0
+        state active = ""
+        on spriteEvent(name, id, clip) {
+            active = clip
+            if name == "step" { steps += 1 }
+        }
+        """)
+        .replacingOccurrences(of: #""idle": ["frames": [0]"#, with: #""idle": ["frames": [0], "events": ["0": "still"]"#)
+        .replacingOccurrences(of: #""jump": ["frames": [1]"#, with: #""jump": ["frames": [1], "events": ["0": "air"]"#)
+        let (v, p) = try view(source)
         run(p, frames: 40, hz: 60)
-        XCTAssertEqual(p.game.sprites[0].sheet.clips[p.game.sprites[0].animator.clip].name, "idle")
+        XCTAssertEqual(v.runtime.value(of: "active"), .string("idle"))
         for _ in 0..<60 {
             p.perform("p2d.input", [.string("hero"), .double(1), .bool(false)])
             p.tick(1 / 60)
         }
-        XCTAssertEqual(p.game.sprites[0].sheet.clips[p.game.sprites[0].animator.clip].name, "run")
+        XCTAssertEqual(v.runtime.value(of: "active"), .string("run"))
         XCTAssertGreaterThanOrEqual(v.runtime.value(of: "steps")?.asInt ?? 0, 4)
         p.perform("p2d.play", [.string("hero"), .string("jump")])
-        XCTAssertEqual(p.game.sprites[0].shown, 1)
+        XCTAssertEqual(v.runtime.value(of: "active"), .string("jump"))
     }
 
     func testExplicitClipAndSpriteEnd() throws {
         let source = GameCoreTests.art + """
         import p2d
         state ended = ""
+        state active = ""
+        on spriteEvent(name, id, clip) { active = clip }
         on spriteEnd(id, clip) { ended = clip }
         Physics(bounds: false) {
             Sprite("hero", clip: "jump").id("s")
         }.frame(width: 100, height: 100)
         """
-        let (_, p) = try view(source)
-        XCTAssertEqual(p.game.sprites.count, 1)
-        XCTAssertEqual(p.game.sprites[0].shown, 1)
-        XCTAssertEqual(p.game.sprites[0].layer.contentsRect.width, 0.5, accuracy: 1e-6)
+        let (view, _) = try view(source.replacingOccurrences(of: #""jump": ["frames": [1]"#, with: #""jump": ["frames": [1], "events": ["0": "air"]"#))
+        XCTAssertEqual(try pictures(view), 1)
+        XCTAssertEqual(view.runtime.value(of: "active"), .string("jump"))
     }
 
     func testControllerClipFiresItsFirstFrameEventBeforeAdvancing() throws {
@@ -402,14 +441,15 @@ final class GameCoreTests: Loom2DTestCase {
         on spriteEvent(name, id, clip) { events.append(name) }
         """))
         run(physics, frames: 40, hz: 60)
-        XCTAssertEqual(physics.game.controllers[0].state.mode, .idle)
+        func mode() -> String? {
+            physics.query("p2d.controller", [.string("hero")]).asRecord?["state"]?.asString
+        }
+        XCTAssertEqual(mode(), "idle")
         XCTAssertEqual(view.runtime.value(of: "events"), .list([]))
 
         physics.perform("p2d.input", [.string("hero"), .double(1), .bool(false)])
         run(physics, frames: 3, hz: 60)
-        let sprite = physics.game.sprites[0]
-        XCTAssertEqual(sprite.sheet.clips[sprite.animator.clip].name, "run")
-        XCTAssertEqual(sprite.animator.index, 0)
+        XCTAssertEqual(mode(), "run")
         XCTAssertEqual(view.runtime.value(of: "events"), .list([.string("run-start")]))
 
         run(physics, frames: 5, hz: 60)
@@ -509,17 +549,18 @@ final class GameCoreTests: Loom2DTestCase {
             HStack {
                 Physics(paused: \(paused), bounds: false, camera: .fixed(at: [600, 50])) {
                     Rectangle().frame(width: 10, height: 10).offset(x: 595, y: 45).body(.static)
-                }.frame(width: w, height: 100)
+                }.frame(width: w, height: 100).id("world")
             }
             """, size: CGSize(width: 400, height: 100))
             for width in [200.0, 400, 120] {
                 view.runtime.set("w", .double(width))
                 view.updateNow()
                 run(p, frames: 2, hz: 60)
-                let container = try XCTUnwrap(p.container)
-                XCTAssertEqual(container.frame.width, width)
-                let layer = try XCTUnwrap(container.renderObject as? CALayer)
-                XCTAssertEqual(layer.sublayerTransform.m41, width / 2 - 600, accuracy: 0.6, "\(paused) \(width)")
+                let container = try XCTUnwrap(view.element(withId: "world"))
+                let camera = try XCTUnwrap(p.query("p2d.camera", []).asRecord)
+                XCTAssertEqual(camera["w"]?.asDouble, width)
+                let origin = try XCTUnwrap(camera["x"]?.asDouble)
+                XCTAssertEqual(-origin, width / 2 - 600, accuracy: 0.6, "\(paused) \(width)")
                 let mapped = try CGPoint(x: width / 2, y: 50).applying(XCTUnwrap(p.contentTransform(for: container)))
                 XCTAssertEqual(mapped.x, 600, accuracy: 0.6, "\(paused) \(width)")
             }
@@ -535,15 +576,22 @@ final class GameCoreTests: Loom2DTestCase {
             }.frame(width: 200, height: 200)
             """, size: CGSize(width: 200, height: 200))
             run(p, frames: 2, hz: 60)
-            XCTAssertEqual(p.game.cameraShown, CGPoint(x: 100, y: 500), "\(paused)")
+            func center() throws -> CGPoint {
+                let camera = try XCTUnwrap(p.query("p2d.camera", []).asRecord)
+                let x = try XCTUnwrap(camera["x"]?.asDouble) + 100
+                let y = try XCTUnwrap(camera["y"]?.asDouble) + 100
+                return CGPoint(x: x, y: y)
+            }
+            XCTAssertEqual(try center(), CGPoint(x: 100, y: 500), "\(paused)")
             for (x, shown) in [(600.0, 600.0), (2000, 900), (-50, 100)] {
                 view.runtime.set("x", .double(x))
                 view.updateNow()
                 if !paused {
-                    XCTAssertNotNil(p.stopFrames)
+                    var reply = try XCTUnwrap(view.runtime.handle?.observe([.string("gameRunning")]))
+                    XCTAssertEqual(reply.byte(), 1)
                     run(p, frames: 180, hz: 60)
                 }
-                XCTAssertEqual(p.game.cameraShown.x, shown, accuracy: 0.6, "\(paused) \(x)")
+                XCTAssertEqual(try center().x, shown, accuracy: 0.6, "\(paused) \(x)")
             }
         }
     }
