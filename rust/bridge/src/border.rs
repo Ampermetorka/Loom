@@ -8292,6 +8292,15 @@ control_calls! {
     fn loom_glide_momentum_end(id:u64,time:f64) -> f64 = time, crate::with::<GlidePlan,_>(id,|p|p.momentum_end_sample_time(time)).unwrap_or(time);
     fn loom_glide_bouncing(id:u64,time:f64) -> bool = false, crate::with::<GlidePlan,_>(id,|p|p.is_bouncing(time)).unwrap_or_default();
     fn loom_glide_samples(id:u64,start:f64,limit:f64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::samples(id,start,limit);
+    fn loom_scroll_bend_length() -> usize = 0, 4 + 2 * loom_motion::scroll_bend::profile().points.len();
+    fn loom_scroll_bend(view:scroll::BendView,clips:*const f64,count:usize,geometry:*mut f32,length:usize) -> scroll::BendPlan = Default::default(), {
+        let mut plan = scroll::BendPlan::default();
+        fill(clips, count, geometry, length, |input, output| {
+            plan = view.plan(input, output).unwrap_or_default();
+            plan.valid
+        });
+        plan
+    };
     fn loom_bar_needed(bar:ScrollBar) -> bool = false, Scroller::from(bar).needed();
     fn loom_bar_length(bar:ScrollBar,offset:f64) -> f64 = 0., Scroller::from(bar).length(offset);
     fn loom_bar_position(bar:ScrollBar,offset:f64,length:f64) -> f64 = 0., Scroller::from(bar).position(offset,length);
@@ -10289,6 +10298,22 @@ control_calls! {
     fn loom_swipe_parameters(id:u64) -> scroll::SwipeConfig = Default::default(), scroll::swipe_parameters(id);
     fn loom_swipe_info(id:u64) -> scroll::SwipeInfo = Default::default(), scroll::swipe_info(id);
     fn loom_swipe_sample(id:u64,index:usize,track:u8) -> scroll::SwipeSample = Default::default(), scroll::swipe_sample(id,index,track);
+}
+
+impl Number for scroll::ChainTarget {}
+
+control_calls! {
+    fn loom_scroll_identity(id:u64,instance:usize,node:u32) -> u64 = u64::MAX,
+        crate::with_page_snapshot(id, |page| page.session.instances().get(instance).filter(|item| item.node.0 == node).map(|item| item.identity.0)).flatten().unwrap_or(u64::MAX);
+    fn loom_wheel_add(roll:scroll::WheelRoll,distance:f64,now:f64) -> scroll::RollStep = Default::default(), scroll::RollStep::add(roll,distance,now);
+    fn loom_wheel_advance(roll:scroll::WheelRoll,view:scroll::Viewport,now:f64,scale:f64) -> scroll::RollStep = Default::default(), scroll::RollStep::advance(roll,view,now,scale);
+    fn loom_chain_begin(timeout:f64,claim:bool,time:f64) -> scroll::ChainState = Default::default(), scroll::ChainState::begin(timeout,claim,time);
+    fn loom_chain_status(state:scroll::ChainState,time:f64) -> u8 = 0, state.status(time);
+    fn loom_chain_short(state:scroll::ChainState,first:scroll::ChainTarget,second:scroll::ChainTarget,count:usize,dx:f64,dy:f64,precise:bool,time:f64) -> scroll::ShortChain = Default::default(),
+        state.short(first,second,count,dx,dy,precise,time);
+    fn loom_chain_route(state:scroll::ChainState,targets:*mut scroll::ChainTarget,count:usize,dx:f64,dy:f64,precise:bool,time:f64) -> scroll::ChainResult = Default::default(),
+        lend_written(targets,count,|rows|rows.map_or_else(Default::default,|rows|state.route(rows,dx,dy,precise,time)));
+    fn loom_chain_page(offset:f64,limit:f64,viewport:f64,direction:f64) -> f64 = 0., loom_runtime::controls::chain::Router::page_offset(offset,limit,viewport,direction);
 }
 
 impl Number for scroll::SwipeLabel {}
