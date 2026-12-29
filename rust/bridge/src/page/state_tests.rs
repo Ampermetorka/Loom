@@ -2609,6 +2609,84 @@ on animated() { withAnimation(2.007) { active = !active; emit("sent") } }"#);
 }
 
 #[test]
+fn a_page_is_drawn_again_when_its_host_places_other_rows() {
+    let page = motion_tests::test_page(r##"ScrollView { LazyVStack(spacing: 0) { for row in range(400) key row {
+        ZStack { Rect().fill("#ff0000").fillWidth().fillHeight() }.frame(height: 20)
+    } } }"##);
+    let surface = list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int));
+    let options = list(&[vec![1], vec![1], vec![1], int(250), int(16384), int(64), vec![1], list(&[])]);
+    let render = |scrolls: &[Vec<u8>]| ask(page, &[text("render"), surface.clone(), list(scrolls)]).unwrap();
+    let place = |margin| {
+        ask(page, &[text("place"), surface.clone(), options.clone(), list(&[]), list(&[]), vec![1], int(0), int(margin)]).unwrap();
+    };
+    let look = |s: loom_runtime::page::Snapshot<'_, 'static>| {
+        let commands = &s.display.drawing().unwrap().commands;
+        let is_current = commands.iter().all(|c| s.layout.element(c.instance as usize) == Some(c.element));
+        assert!(commands.len() > 4);
+        (is_current, s.session.instances().len(), s.revision)
+    };
+    let laid = || super::with_page_snapshot(page, look).unwrap();
+    let painted = || super::with_painted_page(page, look).unwrap();
+    render(&[]);
+    let scroll = super::with_page_snapshot(page, |s| {
+        s.session.instances().iter().position(|i| i.kind == loom_runtime::layout::tree::Kind::Scroll as u8)
+    });
+    render(&[list(&[int(scroll.unwrap().unwrap()), int(3000)])]);
+    for (margin, paints) in [(40, true), (0, true), (40, false), (0, false)] {
+        let (_, rows, revision) = laid();
+        place(margin);
+        assert_eq!((laid().0, laid().2), (false, revision));
+        assert_ne!(laid().1, rows);
+        if paints {
+            assert_eq!((painted().0, painted().2), (true, revision + 1));
+        }
+        render(&[]);
+        assert!(laid().0);
+        assert_eq!(painted(), laid());
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
+fn a_timer_that_its_host_scrolls_into_view_is_heard_once_after_its_row_moves() {
+    use loom_runtime::session::Input;
+    let page = motion_tests::test_page(r#"state deadline = 9999999999.0
+    state heard = ""
+    ScrollView { LazyVStack(spacing: 0) { for row in range(400) key row { ZStack {
+        if row == 151 { FireTimer(deadline: deadline, timeout: 20).frame(width: 16, height: 16).onChange { heard += newValue } }
+    }.frame(height: 20) } } }"#);
+    let surface = list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int));
+    let options = list(&[vec![1], vec![1], vec![1], int(250), int(16384), int(64), vec![1], list(&[])]);
+    let render = |scrolls: &[Vec<u8>]| ask(page, &[text("render"), surface.clone(), list(scrolls)]).unwrap();
+    let place = |margin, offsets: &[Vec<u8>]| {
+        ask(page, &[text("place"), surface.clone(), options.clone(), list(offsets), list(&[]), vec![1], int(0), int(margin)]).unwrap();
+    };
+    let wall = |at| super::queries::query(page, &[Input::Text("timerWall"), Input::Double(at)]).unwrap();
+    let timer = || {
+        super::with_painted_page(page, |s| {
+            s.session.instances().iter().position(|i| i.kind == loom_runtime::layout::tree::Kind::FireTimer as u8)
+        }).unwrap().unwrap()
+    };
+    let heard = || ask(page, &[text("read"), int(1)]).unwrap();
+    ask(page, &[text("send"), int(1), list(&[int(0), int(0), int(115)])]).unwrap();
+    wall(115.5);
+    render(&[]);
+    let scroll = super::with_page_snapshot(page, |s| {
+        s.session.instances().iter().find(|i| i.kind == loom_runtime::layout::tree::Kind::Scroll as u8).map(|i| i.node.0)
+    }).unwrap().unwrap();
+    place(40, &[list(&[int(scroll as usize), vec![0], int(0), int(3000), int(0), int(0), int(0), int(0), vec![1], vec![1]])]);
+    let first = timer();
+    place(0, &[]);
+    assert_ne!(timer(), first);
+    assert_eq!(heard(), text(""));
+    render(&[]);
+    assert_eq!(heard(), text("halftimeout"));
+    render(&[]);
+    assert_eq!(heard(), text("halftimeout"));
+    assert!(crate::free(page));
+}
+
+#[test]
 fn render_tracks_host_text_names_from_surface_field_13() {
     use loom_runtime::session::Input;
     let document = motion_tests::test_document(r#"
