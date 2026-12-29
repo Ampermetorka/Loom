@@ -268,6 +268,20 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         return Some(w.0);
     }
+    if let [Input::Text("advanceScrolls"), now, Input::Bool(reduces_motion)] = *request {
+        let time = number(now).filter(|t| t.is_finite())?;
+        let moves = live.page.advance_host_scrolls(&mut live.metrics, time, reduces_motion).ok()?;
+        return Some(vec![u8::from(moves)]);
+    }
+    if let [Input::Text("scrollFlight"), Input::Int(owner), ref rest @ ..] = *request {
+        let id = loom_runtime::identity::InstanceId(owner as u64);
+        match rest {
+            [Input::Bool(keyed)] => live.page.interrupt_scroll(id, *keyed)?,
+            [step, Input::Bool(glides)] => live.page.scroll_by_key(id, number(*step)?, *glides)?,
+            _ => return None,
+        }
+        return Some(Vec::new());
+    }
     if let [Input::Text("scrollOffsets"), owner] = *request {
         let id = match owner {
             Input::Int(id) => loom_runtime::identity::InstanceId(id as u64),
@@ -2714,7 +2728,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.byte(u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1
                     | u8::from(scroll.is_some()) << 2 | u8::from(host_list) << 3
                     | u8::from(measured) << 4 | u8::from(pager) << 5 | u8::from(table.is_some()) << 6
-                    | u8::from(placement && tree.sticks_to_bottom(element)) << 7)?;
+                    | u8::from(scroll.is_some() && tree.sticks_to_bottom(element)) << 7)?;
                 w.u32(u32::from(node.choice))?;
                 let f = if placement && tree.style(element).has(loom_runtime::layout::style::flag::HIDDEN)
                     && tree.host(element).is_none_or(|parent| tree.n(parent).kind != Kind::Fits)
@@ -4684,6 +4698,25 @@ fn scoped_rows_follow_the_presented_list_and_refuse_recycled_handles() {
     assert!(answer(id, guard.as_mut().unwrap(), &[Input::Text("motionRow"), Input::List(&stale), Input::Int(0), Input::Text("part"), Input::Null, Input::Double(0.)], &mut reason).is_none());
     assert!(matches!(reason, Reason::Stale));
     drop(guard);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn scroll_flight_keeps_an_action_until_the_host_grabs_the_same_list() {
+    use super::{Output, motion_tests, request_scroll, step, with_page_snapshot};
+    use loom_runtime::layout::request::{Aim, ScrollRequest};
+    let id = motion_tests::test_page(r#"ScrollView { Rect().frame(width: 420, height: 2400) }.id("feed")"#);
+    let owner = with_page_snapshot(id, |s| s.session.instances()[0].identity.0).unwrap();
+    let read = || with_page_snapshot(id, |s| s.layout.scroll_goal(s.layout.element(0).unwrap())).unwrap();
+    let interrupt = |keyed| query(id, &[Input::Text("scrollFlight"), Input::Int(owner as i64), Input::Bool(keyed)]);
+    assert!(read().is_none());
+    request_scroll(id, ScrollRequest { id: "feed".into(), aim: Aim::Offset(360.), animated: true }, None, true).unwrap();
+    assert_eq!(step(id, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
+    assert_eq!(read(), Some(360.));
+    assert!(interrupt(true).is_some());
+    assert_eq!(read(), Some(360.));
+    assert!(interrupt(false).is_some());
+    assert!(read().is_none());
     assert!(crate::free(id));
 }
 
