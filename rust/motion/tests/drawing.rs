@@ -155,7 +155,7 @@ fn testReducedTracksStayWithinTheToleranceOfEveryFrame() {
         for (i, v) in src[a..=b].iter().enumerate() {
             assert!(
                 (x.components[0] + (y.components[0] - x.components[0]) * (i as f64 / (b - a) as f64) - v).abs()
-                    <= 0.0011
+                    < 0.0011
             );
         }
     }
