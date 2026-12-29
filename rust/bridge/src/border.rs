@@ -4820,6 +4820,17 @@ mod tests {
     }
 
     #[test]
+    fn reel_calls_leave_refused_buffers_untouched() {
+        let mut output = [17u64, 42];
+        let numbers = output.as_mut_ptr();
+        let bytes = numbers.cast::<u8>().wrapping_add(3);
+        assert_eq!(loom_reel_show(1, bytes, 8, 4, 4, true, false, numbers, 2).count, 0);
+        assert_eq!(output, [17, 42]);
+        assert!(!loom_reel_delivered(1, 4, bytes, 8, numbers, 2));
+        assert_eq!(output, [17, 42]);
+    }
+
+    #[test]
     fn page_navigation_matches_the_swift_recording() {
         nav::replay::compare(loom_nav_back, loom_nav_swipe);
     }
@@ -7477,6 +7488,9 @@ extern "C" fn loom_glass_program(
 #[unsafe(no_mangle)]
 extern "C" fn loom_reel_show(element: u64, name: *const u8, length: usize, width: u32, height: u32, is_shown: bool, is_reduced: bool, numbers: *mut u64, count: usize) -> LoomReel {
     guard(LoomReel::default(), || {
+        if count == 0 || overlaps(name, length, numbers, count) {
+            return LoomReel::default();
+        }
         lend(name, length, |name| {
             lend_mut(numbers, count, |numbers| {
                 let (Some(Ok(name)), Some(numbers)) = (name.map(std::str::from_utf8), numbers) else { return LoomReel::default() };
@@ -7511,6 +7525,9 @@ extern "C" fn loom_reel_opened(key: *const u8, length: usize, width: u32, height
 #[unsafe(no_mangle)]
 extern "C" fn loom_reel_delivered(request: u64, row_bytes: usize, bytes: *const u8, length: usize, numbers: *mut u64, count: usize) -> bool {
     guard(false, || {
+        if count == 0 || overlaps(bytes, length, numbers, count) {
+            return false;
+        }
         lend(bytes, length, |bytes| {
             lend_mut(numbers, count, |numbers| {
                 let (Some(bytes), Some(numbers)) = (bytes, numbers) else { return false };

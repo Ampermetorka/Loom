@@ -5,6 +5,7 @@ import LoomCore
 
 final class LoomReels<Picture>: @unchecked Sendable {
     struct Shown {
+        var element: UInt64 = 0
         var pictures: [Picture] = []
         var numbers: [UInt64] = []
         var passes = 0, piece = 0, number = 0, length = 0
@@ -26,7 +27,20 @@ final class LoomReels<Picture>: @unchecked Sendable {
     private let working = DispatchQueue(label: "loom.frames", qos: .userInitiated)
     private var pictures: [UInt64: Picture] = [:]
     private var tints: [Tint: Picture] = [:]
-    private var tinting: Set<Tint> = []
+    private var wanted: [UInt64: Set<Tint>] = [:]
+    private var tinting = false
+    var tintedCount: Int { tints.count }
+
+    private func retainTints(_ keys: Set<Tint>, for element: UInt64) {
+        if wanted[element] == keys || keys.isEmpty && wanted[element] == nil { return }
+        let old = wanted.removeValue(forKey: element)
+        if !keys.isEmpty { wanted[element] = keys }
+        if let old {
+            for key in old.subtracting(keys) where !wanted.values.contains(where: { $0.contains(key) }) {
+                tints[key] = nil
+            }
+        }
+    }
     private var waiting: [ObjectIdentifier: () -> Void] = [:]
     private var elements: UInt64 = 0
     private var isPumping = false
@@ -41,6 +55,7 @@ final class LoomReels<Picture>: @unchecked Sendable {
     }
 
     func forget(_ element: UInt64) {
+        retainTints([], for: element)
         loom_reel_forget(element)
         release()
         if !waiting.isEmpty { DispatchQueue.main.async { [self] in answered() } }
@@ -49,7 +64,12 @@ final class LoomReels<Picture>: @unchecked Sendable {
     func wait(_ waiter: AnyObject, _ again: @escaping () -> Void) { waiting[ObjectIdentifier(waiter)] = again }
 
     func show(_ element: UInt64, name: String, width: Int, height: Int, isShown: Bool, isReduced: Bool) -> Shown {
-        var shown = Shown()
+        var shown = Shown(element: element)
+        defer {
+            if shown.pictures.isEmpty || !shown.isTintable || !name.split(separator: ":").contains("tint") {
+                retainTints([], for: element)
+            }
+        }
         guard let width = UInt32(exactly: width), let height = UInt32(exactly: height), width > 0, height > 0 else { return shown }
         var numbers = [UInt64](repeating: 0, count: 1024)
         let bytes = Array(name.utf8)
@@ -73,17 +93,20 @@ final class LoomReels<Picture>: @unchecked Sendable {
 
     func coloured(_ shown: Shown, _ color: String, _ colour: @escaping (Picture) -> Picture?) -> [Picture]? {
         let keys = shown.numbers.map { Tint(number: $0, color: color) }
+        retainTints(Set(keys), for: shown.element)
         let found = keys.compactMap { tints[$0] }
         if found.count == keys.count { return found }
-        let missing = zip(keys, shown.pictures).filter { tints[$0.0] == nil && !tinting.contains($0.0) }
+        guard !tinting else { return nil }
+        var unique: Set<Tint> = []
+        let missing = zip(keys, shown.pictures).filter { tints[$0.0] == nil && unique.insert($0.0).inserted }
         guard !missing.isEmpty else { return nil }
-        tinting.formUnion(missing.map(\.0))
+        tinting = true
         working.async {
             let made = missing.map { ($0.0, colour($0.1) ?? $0.1) }
             DispatchQueue.main.async { [self] in
-                for (key, picture) in made {
-                    tinting.remove(key)
-                    if pictures[key.number] != nil { tints[key] = picture }
+                tinting = false
+                for (key, picture) in made where pictures[key.number] != nil && wanted.values.contains(where: { $0.contains(key) }) {
+                    tints[key] = picture
                 }
                 answered()
             }

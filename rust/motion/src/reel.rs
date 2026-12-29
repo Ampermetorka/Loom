@@ -113,6 +113,9 @@ impl<P> FrameStore<P> {
 
     pub fn reel(&mut self, owner: u64, element: u64, name: &str, width: u32, height: u32, is_shown: bool, room: usize) -> Reel {
         let mut reel = Reel::default();
+        if room == 0 {
+            return reel;
+        }
         let at = (owner, element);
         let Some(source) = MediaSource::read(name) else { return reel };
         let Some(key) = frame_key(name).filter(|key| key.len() <= MAX_KEY_BYTES) else {
@@ -373,6 +376,14 @@ mod tests {
             }
         }
         panic!("the reel never settled");
+    }
+
+    #[test]
+    fn no_host_slots_request_no_frames() {
+        let mut store: FrameStore<()> = FrameStore::default();
+        store.clock_at(1., true, false);
+        assert_eq!(store.reel(0, 1, "frames:a:loop", 1536, 1536, true, 0), Reel::default());
+        assert!(store.take_ask().is_none());
     }
 
     #[test]

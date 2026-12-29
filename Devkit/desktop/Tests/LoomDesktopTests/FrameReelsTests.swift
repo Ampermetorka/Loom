@@ -75,6 +75,30 @@ final class FrameReelsTests: XCTestCase {
         reels.forget(element)
     }
 
+    func testOnlyCurrentTintsOfSharedPicturesStay() {
+        let a = reels.element(), b = reels.element()
+        defer { reels.forget(a); reels.forget(b) }
+        let name = "frames:shared:loop:tint:from=0:to=3"
+        let first = settled(a, name, side: 8), second = settled(b, name, side: 8)
+        func painted(_ shown: LoomReels<Int>.Shown, _ tint: Int) -> [Int]? {
+            for _ in 0..<200 {
+                if let ready = reels.coloured(shown, String(tint), { $0 + tint }) { return ready }
+                _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.002))
+            }
+            return nil
+        }
+        XCTAssertEqual(painted(first, 1), [1, 2, 3, 4])
+        XCTAssertEqual(painted(second, 2), [2, 3, 4, 5])
+        for tint in 3...100 {
+            _ = reels.coloured(first, String(tint)) { $0 + tint }
+        }
+        XCTAssertEqual(painted(first, 100), [100, 101, 102, 103])
+        XCTAssertEqual(painted(second, 2), [2, 3, 4, 5])
+        XCTAssertEqual(reels.tintedCount, 8)
+        XCTAssertEqual(painted(first, 2), [2, 3, 4, 5])
+        XCTAssertEqual(reels.tintedCount, 4)
+    }
+
     func testAKeyThatCannotBeOpenedIsTold() {
         let element = reels.element()
         XCTAssertEqual(settled(element, "frames:gone:loop", side: 8).events, [LoomMediaPlaybackEvent.failed()])

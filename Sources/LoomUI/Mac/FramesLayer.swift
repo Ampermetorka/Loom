@@ -40,7 +40,12 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
         }
         name = element.style.image
         color = name.split(separator: ":").contains("tint") ? theme.color(element.style.foreground, default: "accent") : nil
-        pixels = (max(1, Int((size.width * scale).rounded())), max(1, Int((size.height * scale).rounded())))
+        func side(_ points: CGFloat) -> Int {
+            let rounded = (points * scale).rounded()
+            guard rounded.isFinite else { return Int(UInt32.max) }
+            return Int(UInt32(exactly: max(1, rounded)) ?? UInt32.max)
+        }
+        pixels = (side(size.width), side(size.height))
         layer.frame = CGRect(origin: .zero, size: size)
         refresh()
     }
@@ -64,7 +69,7 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
         timer = nil
         var pictures = shown.pictures
         if let color, shown.isTintable, !pictures.isEmpty {
-            let key = (color.components ?? []).map { String(Int(($0 * 255).rounded())) }.joined(separator: ",")
+            let key = (color.components ?? []).map { String(Double($0).bitPattern) }.joined(separator: ",")
             pictures = reels.coloured(shown, key) { LoomFramesLayer.colour($0, color) } ?? []
         }
         if pictures.isEmpty {
