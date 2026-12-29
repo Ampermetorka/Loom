@@ -89,8 +89,8 @@ struct State {
 }
 
 impl State {
-    fn commit(&mut self, global: u32) {
-        let Some(entry) = self.entries.iter_mut().find(|entry| entry.global == global) else { return };
+    fn commit(&mut self, index: usize) {
+        let Some(entry) = self.entries.get_mut(index) else { return };
         entry.committed = entry.description.monitor();
         self.publish();
     }
@@ -111,8 +111,8 @@ impl State {
         }
     }
 
-    fn edit(&mut self, global: u32, change: impl FnOnce(&mut Description)) {
-        if let Some(entry) = self.entries.iter_mut().find(|e| e.global == global) {
+    fn edit(&mut self, index: usize, change: impl FnOnce(&mut Description)) {
+        if let Some(entry) = self.entries.get_mut(index) {
             change(&mut entry.description);
         }
     }
@@ -154,11 +154,12 @@ impl Dispatch<WlRegistry, ()> for State {
 }
 
 impl Dispatch<WlOutput, u32> for State {
-    fn event(state: &mut Self, _: &WlOutput, event: wl_output::Event, global: &u32, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(state: &mut Self, output: &WlOutput, event: wl_output::Event, global: &u32, _: &Connection, _: &QueueHandle<Self>) {
+        let Some(index) = state.entries.iter().position(|entry| entry.global == *global && &entry.output == output) else { return };
         match event {
-            wl_output::Event::Name { name } => state.edit(*global, |d| d.name = name),
-            wl_output::Event::Scale { factor } => state.edit(*global, |d| d.scale = factor),
-            wl_output::Event::Geometry { x, y, make, model, transform, .. } => state.edit(*global, |d| {
+            wl_output::Event::Name { name } => state.edit(index, |d| d.name = name),
+            wl_output::Event::Scale { factor } => state.edit(index, |d| d.scale = factor),
+            wl_output::Event::Geometry { x, y, make, model, transform, .. } => state.edit(index, |d| {
                 d.position = (x, y);
                 d.model = format!("{make} {model}");
                 d.sideways = matches!(
@@ -167,12 +168,12 @@ impl Dispatch<WlOutput, u32> for State {
                 );
             }),
             wl_output::Event::Mode { flags: WEnum::Value(flags), width, height, refresh } if flags.contains(wl_output::Mode::Current) => {
-                state.edit(*global, |d| {
+                state.edit(index, |d| {
                     d.mode = (width, height);
                     d.refresh = refresh;
                 });
             }
-            wl_output::Event::Done => state.commit(*global),
+            wl_output::Event::Done => state.commit(index),
             _ => {}
         }
     }
@@ -184,15 +185,16 @@ impl Dispatch<ZxdgOutputManagerV1, ()> for State {
 
 impl Dispatch<ZxdgOutputV1, u32> for State {
     fn event(state: &mut Self, extra: &ZxdgOutputV1, event: zxdg_output_v1::Event, global: &u32, _: &Connection, _: &QueueHandle<Self>) {
+        let Some(index) = state.entries.iter().position(|entry| entry.global == *global && entry.extra.as_ref() == Some(extra)) else { return };
         match event {
-            zxdg_output_v1::Event::LogicalPosition { x, y } => state.edit(*global, |d| d.logical_position = Some((x, y))),
-            zxdg_output_v1::Event::LogicalSize { width, height } => state.edit(*global, |d| d.logical_size = Some((width, height))),
-            zxdg_output_v1::Event::Name { name } => state.edit(*global, |d| {
+            zxdg_output_v1::Event::LogicalPosition { x, y } => state.edit(index, |d| d.logical_position = Some((x, y))),
+            zxdg_output_v1::Event::LogicalSize { width, height } => state.edit(index, |d| d.logical_size = Some((width, height))),
+            zxdg_output_v1::Event::Name { name } => state.edit(index, |d| {
                 if d.name.is_empty() {
                     d.name = name;
                 }
             }),
-            zxdg_output_v1::Event::Done if extra.version() < 3 => state.commit(*global),
+            zxdg_output_v1::Event::Done if extra.version() < 3 => state.commit(index),
             _ => {}
         }
     }
@@ -329,6 +331,129 @@ mod tests {
         registry_event(&mut state, wl_registry::Event::GlobalRemove { name: 6 });
         assert!(state.manager.is_none());
         assert!(!third_manager.is_alive());
+    }
+
+    #[test]
+    fn stale_output_and_xdg_events_are_ignored_after_global_id_reuse() {
+        let (client, _server) = UnixStream::pair().unwrap();
+        let connection = Connection::from_socket(client).unwrap();
+        let queue = connection.new_event_queue();
+        let handle = queue.handle();
+        let registry = connection.display().get_registry(&handle, ());
+        let published = Arc::default();
+        let (changes, mut updates) = futures::channel::mpsc::unbounded();
+        let mut state = State { manager: None, entries: Vec::new(), published: Arc::clone(&published), changes };
+        let registry_event = |state: &mut State, event| {
+            <State as Dispatch<WlRegistry, ()>>::event(state, &registry, event, &(), &connection, &handle);
+        };
+        let mode = |width, height| wl_output::Event::Mode {
+            flags: WEnum::Value(wl_output::Mode::Current),
+            width,
+            height,
+            refresh: 60000,
+        };
+        let geometry = |x, y| wl_output::Event::Geometry {
+            x,
+            y,
+            physical_width: 0,
+            physical_height: 0,
+            subpixel: WEnum::Value(wl_output::Subpixel::Unknown),
+            make: "Old".into(),
+            model: "Panel".into(),
+            transform: WEnum::Value(wl_output::Transform::Normal),
+        };
+
+        registry_event(&mut state, wl_registry::Event::Global { name: 1, interface: "zxdg_output_manager_v1".into(), version: 3 });
+        registry_event(&mut state, wl_registry::Event::Global { name: 2, interface: "wl_output".into(), version: 4 });
+        let old_output = state.entries[0].output.clone();
+        let old_extra = state.entries[0].extra.clone().unwrap();
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &old_output, mode(1920, 1080), &2, &connection, &handle);
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &old_output, wl_output::Event::Done, &2, &connection, &handle);
+        assert!(updates.try_recv().is_ok());
+
+        registry_event(&mut state, wl_registry::Event::GlobalRemove { name: 2 });
+        assert!(state.entries.is_empty());
+        assert!(!old_output.is_alive());
+        assert!(!old_extra.is_alive());
+        assert!(updates.try_recv().is_ok());
+
+        registry_event(&mut state, wl_registry::Event::Global { name: 2, interface: "wl_output".into(), version: 4 });
+        let new_output = state.entries[0].output.clone();
+        let new_extra = state.entries[0].extra.clone().unwrap();
+        assert_ne!(old_output, new_output);
+        assert_ne!(old_extra, new_extra);
+
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &new_output, wl_output::Event::Name { name: "DP-2".into() }, &2, &connection, &handle);
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &new_output, wl_output::Event::Scale { factor: 1 }, &2, &connection, &handle);
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &new_output, mode(2560, 1440), &2, &connection, &handle);
+        <State as Dispatch<ZxdgOutputV1, u32>>::event(
+            &mut state,
+            &new_extra,
+            zxdg_output_v1::Event::LogicalPosition { x: 100, y: 200 },
+            &2,
+            &connection,
+            &handle,
+        );
+        <State as Dispatch<ZxdgOutputV1, u32>>::event(
+            &mut state,
+            &new_extra,
+            zxdg_output_v1::Event::LogicalSize { width: 2560, height: 1440 },
+            &2,
+            &connection,
+            &handle,
+        );
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &new_output, wl_output::Event::Done, &2, &connection, &handle);
+        assert!(updates.try_recv().is_ok());
+        let expected_description = state.entries[0].description.clone();
+        let expected_snapshot = published.lock().unwrap().clone();
+
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &old_output, wl_output::Event::Name { name: "STALE".into() }, &2, &connection, &handle);
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &old_output, wl_output::Event::Scale { factor: 3 }, &2, &connection, &handle);
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &old_output, geometry(999, 888), &2, &connection, &handle);
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &old_output, mode(640, 480), &2, &connection, &handle);
+        <State as Dispatch<ZxdgOutputV1, u32>>::event(
+            &mut state,
+            &old_extra,
+            zxdg_output_v1::Event::LogicalPosition { x: 777, y: 666 },
+            &2,
+            &connection,
+            &handle,
+        );
+        <State as Dispatch<ZxdgOutputV1, u32>>::event(
+            &mut state,
+            &old_extra,
+            zxdg_output_v1::Event::LogicalSize { width: 800, height: 600 },
+            &2,
+            &connection,
+            &handle,
+        );
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &old_output, wl_output::Event::Done, &2, &connection, &handle);
+
+        assert!(updates.try_recv().is_err());
+        assert_eq!(state.entries[0].description, expected_description);
+        assert_eq!(*published.lock().unwrap(), expected_snapshot);
+
+        registry_event(&mut state, wl_registry::Event::Global { name: 3, interface: "zxdg_output_manager_v1".into(), version: 2 });
+        registry_event(&mut state, wl_registry::Event::Global { name: 4, interface: "wl_output".into(), version: 2 });
+        let old_v2_extra = state.entries[1].extra.clone().unwrap();
+        registry_event(&mut state, wl_registry::Event::GlobalRemove { name: 4 });
+        registry_event(&mut state, wl_registry::Event::Global { name: 4, interface: "wl_output".into(), version: 2 });
+        let new_v2_output = state.entries[1].output.clone();
+        <State as Dispatch<WlOutput, u32>>::event(&mut state, &new_v2_output, mode(1280, 720), &4, &connection, &handle);
+        <State as Dispatch<ZxdgOutputV1, u32>>::event(
+            &mut state,
+            &old_v2_extra,
+            zxdg_output_v1::Event::Name { name: "STALE-XDG".into() },
+            &4,
+            &connection,
+            &handle,
+        );
+        <State as Dispatch<ZxdgOutputV1, u32>>::event(&mut state, &old_v2_extra, zxdg_output_v1::Event::Done, &4, &connection, &handle);
+
+        assert!(updates.try_recv().is_err());
+        assert!(state.entries[1].description.name.is_empty());
+        assert!(state.entries[1].committed.is_none());
+        assert_eq!(*published.lock().unwrap(), expected_snapshot);
     }
 
     fn described(mode: (i32, i32), logical: Option<(i32, i32)>, scale: i32, sideways: bool) -> (f64, f64, f64) {
