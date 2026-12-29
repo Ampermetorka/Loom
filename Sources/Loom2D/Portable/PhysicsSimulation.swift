@@ -1,4 +1,5 @@
 import CLoomBridge
+import LoomBridge
 import Foundation
 import LoomCore
 import LoomDeformables
@@ -48,7 +49,8 @@ public class LoomPhysicsSimulation {
         var color: Value?, drawing: P2RopeDrawing?
         var localA: V2 = .zero, base: V2 = .zero
         var breakImpulse: Float = 0
-        var coupling: P2Coupling?
+        var coupling: LoomBridgeObject?
+        var impulse: Float = 0
         var slot: Int = 0
         var count: Int { joints.count + (coupling == nil ? 0 : 1) }
     }

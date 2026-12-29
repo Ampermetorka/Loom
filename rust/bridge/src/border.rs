@@ -3269,6 +3269,27 @@ extern "C" fn loom_pixels_finish(id: u64) -> TileImage {
     guard(TileImage::failed(), || tile_pixels::finish(id).unwrap_or_else(TileImage::failed))
 }
 
+use crate::physics_2d::links::{self as links_2d, Attachment as LinkAttachment, Installed as LinkInstalled};
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_link_install(world: u64, place: LinkAttachment, spec: *const u8, count: usize) -> LinkInstalled {
+    guard(LinkInstalled::failed(), || {
+        lend(spec, count, |data| links_2d::install(world, place, data?)).unwrap_or_else(LinkInstalled::failed)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_link_ids(id: u64, output: *mut i32, count: usize) -> u32 {
+    guard(FAILED, || {
+        lend_written(output, count, |out| state(out.and_then(|v| links_2d::ids(id, v))))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_link_solve(world: u64, id: u64, step: f32) -> f32 {
+    guard(0., || links_2d::solve(world, id, step).unwrap_or_default())
+}
+
 use crate::physics_2d::controller::{
     self, Opened as ControllerOpened, Input as ControllerInput, Record as ControllerRecord, Setup as ControllerSetup,
     State as ControllerState,

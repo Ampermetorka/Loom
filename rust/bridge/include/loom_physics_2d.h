@@ -91,6 +91,24 @@ typedef struct {
     bool keys;
 } LoomControllerOpened;
 
+typedef struct {
+    int32_t owner, target;
+    float scale, point[2];
+    size_t freeJoints, limit;
+    bool anchored, round, targetRound;
+} LoomLinkAttachment;
+
+typedef struct {
+    LoomBridgeAnswer handle;
+    size_t joints, links;
+    float origin[2], base[2], half, width, strength;
+    bool follows, coupled;
+} LoomLinkInstalled;
+
+LoomLinkInstalled loom_link_install(uint64_t world, LoomLinkAttachment attachment, const uint8_t *_Nonnull spec, size_t count);
+uint32_t loom_link_ids(uint64_t id, int32_t *_Nonnull output, size_t count);
+float loom_link_solve(uint64_t world, uint64_t id, float step);
+
 LoomControllerOpened loom_controller_open(LoomControllerSetup setup, const uint8_t *_Nonnull spec, size_t count);
 LoomControllerInput loom_controller_keys(const uint8_t *_Nonnull keys, size_t count);
 LoomControllerState loom_controller_step(uint64_t id, uint64_t world, float dt, bool keys, LoomControllerInput input, LoomControllerInput held);
