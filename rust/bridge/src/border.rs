@@ -4806,6 +4806,18 @@ mod tests {
     }
 
     #[test]
+    fn tab_reorder_keeps_the_selection_if_either_endpoint_is_gone() {
+        for (source, destination, moved) in [(0, 2, 0), (3, 1, 2)] {
+            assert_eq!(loom_tab_reordered_index(1, source, destination, 4), moved);
+            assert_eq!(loom_tab_reordered_index(1, source, destination, 2), 1);
+        }
+        assert_eq!(loom_tab_reordered_index(0, 0, 2, 0), 0);
+        assert_eq!(loom_tab_reordered_index(1, -1, 2, 4), 1);
+        assert_eq!(loom_tab_reordered_index(1, 3, -1, 4), 1);
+        assert_eq!(loom_tab_reordered_index(-1, 0, 2, 4), -1);
+    }
+
+    #[test]
     fn page_navigation_matches_the_swift_recording() {
         nav::replay::compare(loom_nav_back, loom_nav_swipe);
     }
@@ -8808,6 +8820,7 @@ extern "C" fn loom_access_named(name: *const u8, length: usize) -> u8 {
 }
 
 use crate::tab_lens as tab;
+use loom_runtime::controls::tabs;
 
 numbers!(tab::Pixels);
 
@@ -8819,6 +8832,9 @@ fn tab_times<T: Default>(values: *const f64, count: usize, work: impl FnOnce(&[f
 }
 
 control_calls! {
+    fn loom_tab_reordered_index(index:isize, source:isize, destination:isize, count:isize) -> isize = index,
+        if index < 0 || source < 0 || destination < 0 || count <= 0 { index }
+        else { tabs::reordered_index(index as usize, source as usize, destination as usize, count as usize) as isize };
     fn loom_tab_motion_new(tabs:bool) -> LoomBridgeAnswer = FAILED_ANSWER, tab::new(tabs);
     fn loom_tab_motion_copy(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, tab::copy(id);
     fn loom_tab_motion_follows(id:u64, tabs:bool) -> () = (), tab::with(id, |s| s.follows_tabs = tabs);
