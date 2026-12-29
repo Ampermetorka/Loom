@@ -38,19 +38,6 @@ package enum FlatOp<Theme: FlatTheme> {
         }
     }
 
-    func offsetBy(dx: CGFloat, dy: CGFloat) -> FlatOp {
-        switch self {
-        case let .fill(r, c, radius, ellipse): return .fill(r.offsetBy(dx: dx, dy: dy), c, radius, ellipse: ellipse)
-        case let .drawnFill(r, c, corners): return .drawnFill(r.offsetBy(dx: dx, dy: dy), c, corners)
-        case let .stroke(r, c, w, radius): return .stroke(r.offsetBy(dx: dx, dy: dy), c, w, radius)
-        case let .text(r, box, c, inset, align): return .text(r.offsetBy(dx: dx, dy: dy), box, c, inset, align)
-        case let .image(r, img, mode, imgScale, alpha, radius): return .image(r.offsetBy(dx: dx, dy: dy), img, mode, scale: imgScale, opacity: alpha, radius: radius)
-        case let .vector(r, v, prepared, current, tint): return .vector(r.offsetBy(dx: dx, dy: dy), v, prepared, current, tint)
-        case let .translucent(r, alpha, ops):
-            return .translucent(r.offsetBy(dx: dx, dy: dy), alpha, ops.map { $0.offsetBy(dx: dx, dy: dy) })
-        }
-    }
-
     static func usedWidth(_ ops: [FlatOp], size: CGSize) -> CGFloat {
         var maxX: CGFloat = 0
         for op in ops {
