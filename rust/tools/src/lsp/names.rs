@@ -434,6 +434,7 @@ impl Scan {
             range,
             owner: None,
             qualification: Qualification::Event,
+            type_annotation: false,
             next: None,
         })
     }
