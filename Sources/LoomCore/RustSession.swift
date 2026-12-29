@@ -473,8 +473,10 @@ package final class LoomRustSession {
         if event.first == .int(0), event.count >= 3, case let .list(rows) = event[2], runtime?.trust == .app, Thread.isMainThread { owner?.prepareTail(spans: rows) }
         return deliver(event) ?? []
     }
+    package var beforeRowChange: (() -> Void)?
     package func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
         if event.first == .int(7) { owner?.captureMoves(event) }
+        beforeRowChange?()
         clock = max(clock, runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?.now() ?? ProcessInfo.processInfo.systemUptime)
         if timers == nil, windowClock == nil, owner == nil, timerClock != nil || runtime != nil && LoomActionTimers.scheduleFactory != nil {
             timers = LoomActionTimers(clock: timerClock)

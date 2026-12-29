@@ -46,7 +46,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         fileprivate init(_ id: Int, _ page: RustHostedPage) { (self.id, self.page) = (id, page) }
         deinit { page?.drop([id]) }
     }
-    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false, hasTurned = false, slotsMoved = false, drafts: [Value] = [], raised: [Set<Value>] = [], found: [Value] = [], followed: Double??
+    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], hasTurned = false, slotsMoved = false, drafts: [Value] = [], raised: [Set<Value>] = [], found: [Value] = [], followed: Double??
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private weak var runtime: LoomRuntime?
     private(set) var reason: String?, isMoving = false, clearsTokens = false, deadline = Double.infinity
@@ -492,7 +492,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         session?.stopPageRows()
         (session, reason, self.surface) = (nil, nil, surface)
         (pins, pinEntriesRead, pinTable) = ([:], nil, nil)
-        (slides, ghosts, fades, recordsRows, hasTurned, drafts, raised, found, uncovered) = ([], [:], [], false, false, [], [], [], [:])
+        (slides, ghosts, fades, hasTurned, drafts, raised, found, uncovered) = ([], [:], [], false, [], [], [], [:])
         (usesSwipes, isSwiping, held, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
         let glass = ["glassBase": nil, "glassBaseLight": "light", "glassBaseDark": "dark"].compactMapValues { palette.baseGlassTint($0) }
         (colors, wallpaper) = (.record(palette.colors.merging(glass) { $1 }.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) }), (nil, 0))
@@ -765,20 +765,17 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func ghost(of row: Element) -> RowGhost? {
         guard let way = path(row), var reader = observe([.string("watchRow"), .list(way)]), let id = reader.integer(8) else { return nil }
-        recordsRows = true
+        session?.beforeRowChange = { [weak self, weak session] in
+            session?.beforeRowChange = nil
+            guard let self, self.session === session, let page, let surface, tick() else { return }
+            loom_host_page_begin()
+            _ = loom_host_page_draw(page.id, Float(surface.size.width), Float(surface.size.height), Float(surface.scale))
+        }
         return RowGhost(Int(bitPattern: UInt(id)), self)
     }
 
-    private func recordRows() {
-        guard recordsRows, let page, let surface else { return }
-        recordsRows = false
-        guard tick() else { return }
-        loom_host_page_begin()
-        _ = loom_host_page_draw(page.id, Float(surface.size.width), Float(surface.size.height), Float(surface.scale))
-    }
-
     func fade(_ ghost: RowGhost, as id: AnyHashable, at place: CGPoint, duration: Double, start: Double) {
-        recordRows()
+        session?.beforeRowChange?()
         ghost.page = nil
         ghosts = ghosts.filter { $0.value.until > start }
         ghosts[id] = (ghost.id, start + duration)
