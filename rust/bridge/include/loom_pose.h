@@ -3,6 +3,8 @@
 
 #include "loom_terrain_particles.h"
 
+LoomBridgeAnswer loom_pose_demo(bool rig);
+
 typedef struct {
     uint32_t joint, keys, channels;
 } LoomJointTrack;

@@ -4250,6 +4250,11 @@ use loom_terrain_particles::rig_math::Mat4;
 numbers!(LoomJointTrack LoomJointKey LoomPoseBounds LoomPoseBox LoomPoseJoint LoomPoseSample Mat4 [u8; 4]);
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_pose_demo(rig: bool) -> LoomBridgeAnswer {
+    crate::bytes(|| Some(loom_render::scene_pictures::demo_model(rig)))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_pose_clip(
     tracks: *const LoomJointTrack,
     count: usize,
