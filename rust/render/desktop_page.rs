@@ -1307,11 +1307,16 @@ impl DesktopPages {
                     let origin = gpui::point(gpui::px(placing.x), gpui::px(placing.y));
                     let bounds = super::rect(placing.x, placing.y, surface.width * placing.zoom, surface.height * placing.zoom);
                     let Some(outer) = stage.clips.last() else { return };
-                    let children = page.children.iter().enumerate().filter_map(|(i, (key, child, native))| {
+                    let mut children: Vec<_> = page.children.iter().enumerate().filter_map(|(i, (key, child, native))| {
                         if native.media_only || page.active_children & (1 << i) == 0 { return None; }
                         let (parent, name) = child_key(key, handle);
-                        Some((parent, name.to_owned(), *child))
+                        Some((parent, name.to_owned(), *child, 0))
                     }).collect();
+                    for (child, part, name) in page.empty.iter().filter_map(|key| raised_key(key)) {
+                        if children.iter().any(|c| c.2 == child) {
+                            children.push((handle, name.to_owned(), child, part as u32));
+                        }
+                    }
                     stage.frame.pages.push(super::super::WindowPage {
                         handle, end: stage.frame.items.len(), clip: bounds.intersect(outer), origin, zoom: placing.zoom, children,
                     });
@@ -1642,13 +1647,10 @@ impl DesktopPage {
             let keys: Vec<_> = self.children.iter().map(|(name, _, _)| child_key(name, handle)).collect();
             let mut split = [0_u32; 64];
             let mut raised = Vec::new();
-            for name in self.empty.iter().filter_map(|key| key.strip_prefix('\u{1e}')) {
-                let (id, rest) = name.split_once(':').ok_or(Error::Index)?;
-                let (part, source) = rest.split_once(':').ok_or(Error::Index)?;
-                let id: u64 = id.parse().map_err(|_| Error::Index)?;
-                let part: usize = part.parse().map_err(|_| Error::Index)?;
+            for name in self.empty.iter().filter(|key| key.starts_with('\u{1e}')) {
+                let (id, part, source) = raised_key(name).ok_or(Error::Index)?;
                 let index = self.children.iter().position(|c| c.1 == id).ok_or(Error::Index)?;
-                if keys[index].0 != handle || self.children[index].2.media_only || !(1..32).contains(&part) || source.is_empty() {
+                if keys[index].0 != handle || self.children[index].2.media_only || source.is_empty() {
                     return Err(Error::Index);
                 }
                 split[index] |= 1 << part;
@@ -2000,6 +2002,13 @@ impl DesktopPage {
     pub(crate) fn take(&mut self) -> Option<Scene> {
         self.pending.take()
     }
+}
+
+fn raised_key(key: &str) -> Option<(u64, usize, &str)> {
+    let (child, rest) = key.strip_prefix('\u{1e}')?.split_once(':')?;
+    let (part, source) = rest.split_once(':')?;
+    let part = part.parse().ok()?;
+    (1..32).contains(&part).then_some((child.parse().ok()?, part, source))
 }
 
 fn child_key(key: &str, root: u64) -> (u64, &str) {

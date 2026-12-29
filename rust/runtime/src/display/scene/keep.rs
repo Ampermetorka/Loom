@@ -458,8 +458,8 @@ impl Scene {
         self.turn
     }
 
-    pub fn masked_rows(&self) -> impl Iterator<Item = std::ops::Range<u32>> + '_ {
-        self.seen.iter().filter(|row| row.rows == 1 && row.mask_first < row.mask_end && row.cmd_first < row.cmd_end)
+    pub fn recordable_rows(&self) -> impl Iterator<Item = std::ops::Range<u32>> + '_ {
+        self.seen.iter().filter(|row| row.rows == 1 && row.cmd_first < row.cmd_end)
             .map(|row| row.cmd_first..row.cmd_end)
     }
 

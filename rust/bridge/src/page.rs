@@ -211,7 +211,7 @@ pub fn page_presented(id: u64, revision: u64) -> bool {
     find::<PageHandle>(id).and_then(|handle| handle.try_lock().ok()?.as_mut()?.present(revision, true)).is_some()
 }
 
-pub use pointer::window_pointer;
+pub use pointer::{window_pointer, window_scroll};
 
 type PageHandle = Mutex<Option<Box<LivePage>>>;
 

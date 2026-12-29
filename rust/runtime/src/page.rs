@@ -4529,6 +4529,7 @@ impl<'doc> Page<'doc> {
             let bars = interaction.controls.bars;
             let changed = self.session.project(|session| {
                 interaction.view.reduces_motion = surface.reduces_motion;
+                interaction.view.look_ahead = self.looks_ahead.then_some(surface.now - self.surface.now);
                 interaction.controls.reduces_motion = surface.reduces_motion;
                 interaction.controls.reduces_transparency = surface.reduces_transparency || surface.flat_glass;
                 let time = (!surface.reduces_motion).then_some(surface.now);

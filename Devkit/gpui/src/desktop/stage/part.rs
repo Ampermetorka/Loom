@@ -64,6 +64,11 @@ pub(super) struct TimedQuad {
 
 #[cfg(feature = "desktop")]
 impl TimedQuad {
+    pub(super) fn scroll_limit(&self) -> f64 {
+        let QuadClock::Fade(clock) = self.clock else { unreachable!() };
+        clock.limit()
+    }
+
     pub(super) fn following(&self, position: f64, elapsed: f64) -> (Option<Item>, f64) {
         let QuadClock::Fade(clock) = self.clock else { unreachable!() };
         let (by, height, color, wait) = clock.following(position, elapsed);

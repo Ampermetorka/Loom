@@ -2,7 +2,7 @@ use super::{Canvas, Painter, Picture, even};
 use crate::desktop::{
     media,
     stage::{
-        replay::{LoomStretch, loom_record_begin, loom_record_end, loom_replay, loom_replay_number},
+        replay::{LoomStretch, record, loom_record_end, loom_replay, loom_replay_number},
         runtime_render::{Batch, Error, Surface},
         stage, Shape,
     },
@@ -99,17 +99,23 @@ impl<'a> KeptWalk<'a> {
         if is_plain && last.drawn == now.drawn {
             now.kept.extend(scene.kept_since(last.turn).iter().filter(|kept| resources.keeps(kept.first..kept.first + kept.count) && !part.is_some_and(|part| part.cuts(kept.first as usize..(kept.first + kept.count) as usize))));
         }
-        if is_plain && !scene.masks.is_empty() {
+        if is_plain && scene.has_rows() {
             let prior = now.kept.len();
-            let mut end = 0;
-            for row in scene.masked_rows() {
-                if row.start < end || part.is_some_and(|part| part.cuts(row.start as usize..row.end as usize)) { continue; }
+            for row in scene.recordable_rows() {
+                if part.is_some_and(|part| part.cuts(row.start as usize..row.end as usize)) { continue; }
                 let at = now.kept[..prior].partition_point(|k| k.first + k.count <= row.start);
-                if at < prior && now.kept[at].first < row.end { continue; }
+                if at < prior && now.kept[at].first <= row.start && now.kept[at].first + now.kept[at].count >= row.end { continue; }
                 now.kept.push(KeptRange { first: row.start, before: u32::MAX, count: row.end - row.start });
-                end = row.end;
             }
-            if prior > 0 && now.kept.len() > prior { now.kept.sort_unstable_by_key(|k| k.first); }
+            if now.kept.len() > prior {
+                now.kept.sort_unstable_by_key(|k| (k.first, std::cmp::Reverse(k.count)));
+                let mut end = 0;
+                now.kept.retain(|k| {
+                    if k.first < end { return false; }
+                    end = k.first + k.count;
+                    true
+                });
+            }
         }
         Self { last, now, depth: 0, used: 0 }
     }
@@ -306,7 +312,7 @@ impl Painter<'_> {
         batch.next_row = usize::MAX;
         SEEN.set(Some(seen));
         let before = extras(batch);
-        loom_record_begin();
+        record(true);
         let result = self.walk_steps(batch, at..end, canvas);
         let mut stretch = loom_record_end();
         let mut seen = SEEN.take().unwrap_or_default();
@@ -317,7 +323,7 @@ impl Painter<'_> {
         if is_alone && stretch.whole && seen.iter().all(|picture| picture[2] != 0) {
             walk.now.pictures.append(&mut seen);
             let has_path = stage(|s| {
-                if self.scene.exits.sources.is_empty() { s.retain_row(&mut stretch); }
+                if batch.hosted_depth > 0 || self.scene.exits.sources.is_empty() { s.retain_row(&mut stretch); }
                 s.frame.items[stretch.start as usize..stretch.end as usize].iter().any(|item| matches!(item.shape, Shape::Path(..)))
             });
             row = Row { stretch, pictures: first..walk.now.pictures.len(), is_still: stretch.cut, has_path, is_refused: false, ..row };

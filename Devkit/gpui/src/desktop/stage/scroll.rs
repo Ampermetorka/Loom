@@ -44,6 +44,19 @@ impl Scene {
         self.scroll.as_ref().zip(other.scroll.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(&a.band, &b.band))
     }
 
+    #[cfg(feature = "desktop")]
+    pub(in crate::desktop) fn needs_rows(&self, dy: f32) -> bool {
+        let Some(scroll) = &self.scroll else { return false };
+        let Some(thumb) = &scroll.thumb else { return true };
+        let space = &scroll.band.prepared;
+        let reserve = (f64::from(dy.abs()) * 2.).max(64.);
+        if dy < 0. {
+            *space.end() < thumb.scroll_limit() && space.end() - scroll.sample.position <= reserve
+        } else {
+            *space.start() > 0. && scroll.sample.position - space.start() <= reserve
+        }
+    }
+
     pub(in crate::desktop) fn shift_by(&mut self, at: Point<Pixels>, time: f64, dy: f64) -> Option<()> {
         let scroll = self.scroll.as_mut().filter(|s| s.held_at.is_some() && s.band.viewport.contains(&at))?;
         let position = scroll.sample.position - dy;
@@ -77,11 +90,26 @@ impl Scene {
             });
         }
         let [part] = self.parts.as_slice() else { return None };
-        let origin = part.scroll_offset()?;
-        let end = part.items.start;
+        if self.is_behind(&part.items) { return None; }
+        self.rows(at, generation, part.items.start, part.scroll_offset()?, launch)
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(in crate::desktop) fn start_wheel(&self, at: Point<Pixels>, time: f64, dy: f64) -> Option<ScrollBand> {
+        if !self.parts.is_empty() || self.scroll.is_some() { return None; }
+        let end = self.items().iter().rposition(|item| matches!(item.shape, Shape::Row(..)) && item.clip.contains(&at))?;
+        let (handle, point, _, false) = self.target(at)? else { return None };
+        let (offset, frame) = loom_bridge::window_scroll(handle, point, dy)?;
+        let viewport = super::rect(f32::from(at.x) + (frame.x - point.x) as f32, f32::from(at.y) + (frame.y - point.y) as f32,
+            frame.width as f32, frame.height as f32);
+        if viewport != self.items()[end].clip { return None; }
+        self.rows(at, 0, end + 1, offset, |y| Motion::hold(time, y - dy))
+    }
+
+    fn rows(&self, at: Point<Pixels>, generation: u64, end: usize, origin: f64, launch: impl FnOnce(f64) -> Option<Motion>) -> Option<ScrollBand> {
         let items = self.items().get(..end)?;
         let viewport = items.last()?.clip;
-        if !viewport.contains(&at) || self.is_behind(&part.items) { return None; }
+        if !viewport.contains(&at) { return None; }
         let mut span = None::<Bounds<Pixels>>;
         let mut first = end;
         for item in items.iter().rev() {
@@ -91,7 +119,6 @@ impl Scene {
             if span.is_some_and(|next| next.top() != area.bottom()) { return None; }
             span = Some(span.map_or(area, |next| next.union(&area)));
             first -= 1;
-            if span.is_some_and(|all| viewport.is_contained_within(&all)) { break; }
         }
         let all = span?;
         if !viewport.is_contained_within(&all) || end - first < 2 { return None; }

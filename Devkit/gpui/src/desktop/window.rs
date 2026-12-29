@@ -335,6 +335,7 @@ fn hand_frame(window: &Window) {
 fn hand_frame(_: &Window) {}
 
 fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Option<(stage::Scene, Option<PublicFrame>)> {
+    STAGING.set(false);
     contact::flush();
     hand_frame(window);
     media::sweep(cx, window);

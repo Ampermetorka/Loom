@@ -57,8 +57,25 @@ pub(super) fn targets(page: &mut Page<'_>, point: Point, handler: Option<Instanc
     Some(result)
 }
 
+pub fn window_scroll(id: u64, point: Point, dy: f64) -> Option<(f64, loom_runtime::model::Frame)> {
+    let handle = crate::find::<super::PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let live = guard.as_mut()?;
+    let page = &mut live.page;
+    let targets = page.wheel_targets(point, 0., dy, None).ok()?;
+    let [Some(instance), None, None] = targets.targets else { return None };
+    if targets.tokens || page.wheel_hit(Some(point), false, false, None).ok()? != Some(instance) { return None; }
+    let snapshot = page.snapshot().ok()?;
+    if live.presented? != snapshot.revision { return None; }
+    let e = snapshot.layout.element(instance as usize)?;
+    let tree = &snapshot.layout.layout.tree;
+    if tree.n(e).kind != loom_render::Kind::Scroll { return None; }
+    let offset = tree.offset(e).y;
+    Some((offset, page.scroll_frame(instance, None).ok()??))
+}
+
 pub fn window_pointer(
-    id: u64, point: Point, child: impl FnOnce(&str) -> Option<u64>,
+    id: u64, point: Point, child: impl Fn(&str) -> Option<(u64, u32)>,
 ) -> Option<(u32, bool, Option<(u64, Point)>)> {
     let handle = crate::find::<super::PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
@@ -66,14 +83,24 @@ pub fn window_pointer(
     let page = &mut live.page;
     if live.presented? != page.snapshot().ok()?.revision { return None; }
     let hits = targets(page, point, None, &[])?;
-    let nested = if let Some(slot) = hits.children.first().filter(|_| hits.bar.is_none()) {
-        if slot.busy { return None; }
+    let mut nested = None;
+    if hits.bar.is_none() && !hits.children.is_empty() {
         let snapshot = page.snapshot().ok()?;
         let paint = loom_render::page_paint::PagePaint::new(snapshot.session);
-        let (_, media) = paint.presented_media(snapshot.layout, snapshot.display)
-            .filter_map(Result::ok).find(|(layer, _)| layer.instance == slot.hit.instance)?;
-        Some((child(&media.source)?, slot.hit.point))
-    } else { None };
+        for slot in hits.children {
+            if slot.busy { return None; }
+            let (_, media) = paint.presented_media(snapshot.layout, snapshot.display)
+                .filter_map(Result::ok).find(|(layer, _)| layer.instance == slot.hit.instance)?;
+            let Some((next, part)) = child(&media.source) else {
+                if slot.blocks { return None; }
+                continue;
+            };
+            let p = slot.hit.point;
+            if part != 0 && !takes_pointer(next, p.x, p.y, part)? { continue; }
+            nested = Some((next, p));
+            break;
+        }
+    }
     let (look, tip) = page.pointer_look(point).ok()?;
     let changed = look.held || look.changed || !tip.is_empty() || page.hovered_text_action().is_some()
         || page.needs_platform_pointer(point, false).ok()?;
@@ -81,7 +108,6 @@ pub fn window_pointer(
     Some((cursor, changed, nested))
 }
 
-#[cfg(test)]
 pub(super) fn takes_pointer(id: u64, x: f64, y: f64, part: u32) -> Option<bool> {
     let handle = crate::find::<super::PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;

@@ -45,6 +45,8 @@ impl ScrollerFade {
 
     pub fn offset(self) -> f64 { self.offset }
 
+    pub fn limit(self) -> f64 { (self.bar.content - self.bar.visible).max(0.) }
+
     pub fn following(self, offset: f64, elapsed: f64) -> (f64, f64, super::Rgba, f64) {
         let (start, _) = self.bar.knob(self.offset, self.scale);
         let (top, height) = self.bar.knob(offset, self.scale);

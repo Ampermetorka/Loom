@@ -20,6 +20,7 @@ struct Open {
     outer: Bounds<Pixels>,
     is_whole: bool,
     is_cut: bool,
+    keeps_row: bool,
 }
 
 #[derive_ReprC]
@@ -59,6 +60,10 @@ impl Replay {
         if let Some(open) = &mut self.open {
             open.is_cut |= *clip == open.outer && (!is_within(whole, clip) || whole == clip);
         }
+    }
+
+    pub(super) fn keeps_row(&self, clip: &Bounds<Pixels>) -> bool {
+        self.open.as_ref().is_some_and(|open| open.keeps_row && open.outer == *clip)
     }
 
     pub(super) fn cull(&mut self, clip: Option<&Bounds<Pixels>>) {
@@ -357,10 +362,14 @@ pub fn loom_replay_number() -> u32 {
 
 #[ffi_export]
 pub fn loom_record_begin() {
+    record(false);
+}
+
+pub(super) fn record(keeps_row: bool) {
     stage(|s| {
         let outer = s.clips.last().copied().unwrap_or_default();
         let is_whole = !s.is_layered() && s.blend.is_none() && s.stops.is_empty() && !outer.is_empty();
-        s.replay.open = Some(Open { start: s.frame.items.len(), depth: s.clips.len(), outer, is_whole, is_cut: false });
+        s.replay.open = Some(Open { start: s.frame.items.len(), depth: s.clips.len(), outer, is_whole, is_cut: false, keeps_row });
     });
 }
 

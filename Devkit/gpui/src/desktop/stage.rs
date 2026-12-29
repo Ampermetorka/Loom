@@ -265,7 +265,7 @@ struct WindowPage {
     clip: Bounds<Pixels>,
     origin: Point<Pixels>,
     zoom: f32,
-    children: Vec<(u64, String, u64)>,
+    children: Vec<(u64, String, u64, u32)>,
 }
 
 #[derive(Default)]
@@ -613,7 +613,7 @@ pub fn corners(a: f32, b: f32, c: f32, d: f32) -> Corners<Pixels> {
 impl Stage {
     fn visible_clip(&mut self, bounds: Option<Bounds<Pixels>>) -> Option<Bounds<Pixels>> {
         let clip = self.clips.last().filter(|_| self.frame.items.len() + self.frame.packed < MAX_ITEMS);
-        let visible = clip.filter(|clip| !clip.is_empty() && bounds.is_none_or(|b| b.intersects(clip)));
+        let visible = clip.filter(|clip| !clip.is_empty() && (bounds.is_none_or(|b| b.intersects(clip)) || self.replay.keeps_row(clip)));
         if visible.is_none() {
             self.replay.cull(clip);
         }
@@ -1090,6 +1090,12 @@ fn clip_run_end(items: &[Item], start: usize) -> usize {
 impl Scene {
     #[cfg(feature = "desktop")]
     pub(super) fn travel(&self, at: Point<Pixels>) -> Option<(u64, u32, bool)> {
+        let (handle, _, cursor, changed) = self.target(at)?;
+        Some((handle, cursor, changed))
+    }
+
+    #[cfg(feature = "desktop")]
+    fn target(&self, at: Point<Pixels>) -> Option<(u64, loom_render::runtime::Point, u32, bool)> {
         let frame = self.frame.as_ref()?;
         let page = frame.pages.iter().rev().find(|p| p.clip.contains(&at))?;
         if page.end <= frame.hidden || frame.items.get(page.end..)?.iter().any(|item| item.clip.contains(&at)) { return None; }
@@ -1104,10 +1110,10 @@ impl Scene {
         let mut cursor = 0;
         for _ in 0..=page.children.len() {
             let (kind, changed, nested) = loom_bridge::window_pointer(handle, point, |key| {
-                page.children.iter().find(|(owner, name, _)| *owner == handle && name == key).map(|c| c.2)
+                page.children.iter().find(|(owner, name, ..)| *owner == handle && name == key).map(|c| (c.2, c.3))
             })?;
             if kind != 0 { cursor = kind; }
-            if changed || nested.is_none() { return Some((handle, cursor, changed)); }
+            if changed || nested.is_none() { return Some((handle, point, cursor, changed)); }
             (handle, point) = nested?;
         }
         None

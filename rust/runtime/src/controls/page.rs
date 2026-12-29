@@ -210,6 +210,7 @@ pub struct ControlPage {
     paths: Vec<Ridden>,
     own_poses: Vec<(u32, Option<ProjectivePose>)>,
     pub(crate) reduces_motion: bool,
+    pub(crate) look_ahead: Option<f64>,
     pub(crate) row_dirty: bool,
     templates: ControlTemplates,
 }
@@ -1972,6 +1973,7 @@ impl ControlPage {
                 target.chosen = controls.kept_side(target.identity);
             }
         }
+        let look_ahead = self.look_ahead;
         let mut scene = self.scene().ok_or(Error::InvalidReference)?;
         let mut dirty = false;
         controls.bar_scale = page.scroller_scale();
@@ -2085,9 +2087,13 @@ impl ControlPage {
                 if horizontal {
                     scroll.offset.x = offset;
                 } else {
+                    let distance = offset - scroll.offset.y;
                     scroll.offset.y = offset;
                     if bottom {
                         scroll.sticks_to_bottom = sticks_to_bottom;
+                    }
+                    if let Some(elapsed) = look_ahead {
+                        page.look_ahead(element, distance, elapsed);
                     }
                 }
             }
@@ -3401,6 +3407,7 @@ mod tests {
         session.show(&mut page, &mut Measure, size).unwrap();
         let mut view = ControlPage {
             reduces_motion: true,
+            look_ahead: None,
             ..Default::default()
         };
         view.sync(&session, &mut page).unwrap();
