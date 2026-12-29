@@ -1353,6 +1353,24 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.count(colors.len())?;
             for rgb in colors { w.count(rgb as usize)?; }
         }
+        [Input::Text("physicalLetters"), Input::Text(name)] => {
+            let at = page.named_instance(name)? as usize;
+            let s = page.snapshot().ok()?;
+            if loom_runtime::controls::field_capture::protected_ancestor(s.session, at) { return None; }
+            let shown = s.layout.physical_letters(s.layout.element(at)?)?;
+            w.count(shown.letters.len())?;
+            for letter in &shown.letters {
+                let f = letter.frame;
+                w.floats(&[f.x, f.y, f.width, f.height])?;
+            }
+        }
+        [Input::Text("letterStats")] => {
+            let s = page.snapshot().ok()?;
+            if s.session.instances().iter().enumerate().any(|(i, _)| loom_runtime::controls::field_capture::protected_ancestor(s.session, i)) { return None; }
+            let (sets, bodies) = s.display.drawing()?.letter_stats()?;
+            w.count(sets)?;
+            w.count(bodies)?;
+        }
         [Input::Text("physicsStats")] => {
             let (worlds, bodies, steps, updates, held, active) = page.snapshot().ok()?.display.drawing()?.physics_stats()?;
             w.count(worlds)?;

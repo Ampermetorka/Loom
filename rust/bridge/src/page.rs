@@ -1028,6 +1028,47 @@ impl TextHost for Measurements {
         self.pointer_hit.as_ref()?.action()
     }
 
+    fn shown_text(&mut self, spot: TextSpot, session: &Session<'_>) -> Option<loom_runtime::layout::page::ShownText> {
+        use loom_runtime::layout::page::{ShownLetter, ShownText};
+        let host = self.hosted.as_mut()?;
+        let area = spot.inner;
+        host.reset_scratch();
+        for side in [area.x, area.y, area.width, area.height] {
+            host.scratch.extend_from_slice(&side.to_le_bytes());
+        }
+        let (mut byte, mut unit) = (0u32, 0usize);
+        let mut intervals = Vec::new();
+        host.scratch.extend_from_slice(&0u32.to_le_bytes());
+        for ch in loom_runtime::letters::characters(&spot.text) {
+            let start = byte;
+            let from = unit;
+            byte = byte.checked_add(u32::try_from(ch.len()).ok()?)?;
+            unit += ch.encode_utf16().count();
+            if ch.trim().is_empty() { continue; }
+            if intervals.len() == 4000 { return None; }
+            intervals.push(from..unit);
+            host.scratch.extend_from_slice(&start.to_le_bytes());
+            host.scratch.extend_from_slice(&byte.to_le_bytes());
+        }
+        host.scratch[32..36].copy_from_slice(&(2 * intervals.len() as u32).to_le_bytes());
+        host::append_text_measure(session, spot.instance, &mut host.scratch)?;
+        let letters = host.asker.ask_with(host::LETTER_FRAMES, &mut host.scratch, |reply| packet(reply, |value| {
+            let frames = list(value)?;
+            if frames.len() != intervals.len() { return None; }
+            let mut letters = Vec::with_capacity(frames.len());
+            for (&item, units) in frames.iter().zip(intervals) {
+                if matches!(item, Input::Null) { continue; }
+                let &[line, x, y, width, height] = list(item)? else { return None };
+                let (x, y, width, height) = (number(x)?, number(y)?, number(width)?, number(height)?);
+                if ![x, y, width, height].into_iter().all(|n| n.abs() <= 1e7) || width < 0. || height < 0. { return None; }
+                let frame = loom_runtime::model::Frame { x, y, width, height };
+                letters.push(ShownLetter { units, line: integer(line)?, frame });
+            }
+            Some(letters)
+        }))?;
+        Some(ShownText { text: spot.text, letters })
+    }
+
     fn text_press(&mut self, spot: TextSpot, session: &Session<'_>) -> Option<TextPress> {
         if let Some(hit) = &self.pointer_hit && hit.instance == spot.instance {
             return hit.press.clone();

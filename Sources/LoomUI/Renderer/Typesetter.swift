@@ -1003,6 +1003,16 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
         return made
     }
 
+    package func hostedLetters(_ e: Element, _ bytes: [Int]) -> [Value] {
+        let run = placed(e)
+        return stride(from: 0, to: bytes.count, by: 2).map { i in
+            let line = run.line(of: bytes[i])
+            guard line < run.block.lines, bytes[i] <= bytes[i + 1], bytes[i + 1] <= run.block.end(line) else { return .null }
+            let f = run.frame(of: bytes[i]..<bytes[i + 1], in: line)
+            return .list([.int(line)] + [f.minX, f.minY, f.width, f.height].map { .double(Double($0)) })
+        }
+    }
+
     package func hostedLinks(_ e: Element, in area: CGRect?) -> [(text: String, target: String, frame: CGRect)]? {
         guard let hosted = hosted(e) else { return nil }
         let origin = area.map { HostedText.origin(of: hosted.size, e, in: $0) } ?? hosted.origin(in: e)

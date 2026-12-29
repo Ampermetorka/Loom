@@ -5401,6 +5401,19 @@ impl PageLayout {
             }
         }
         match self.content_op(e, kind, paint, frame, ink, grid) {
+            Some(op @ Op::Text { .. }) if let Some((world, container)) = scope.physics()
+                && let Some(spec) = effects.and_then(|fx| fx.letter_body())
+                && let Some(text) = self.letter_text.get(&e).and_then(|layout| layout.text.as_ref()) =>
+            {
+                let center = container.center(frame);
+                let offset = self.turn(e).offset;
+                let origin = [center[0] - frame.width / 2. + offset[0], center[1] - frame.height / 2. + offset[1]];
+                let sims = pen.into.simulations.clone();
+                let shown = sims.lock().is_ok_and(|mut sims| {
+                    sims.paint_letters(world, self.identity(e), spec, text, origin, frame, op, pen)
+                });
+                if !shown { pen.put(Step::Content(op)); }
+            }
             Some(Op::Text { frame, color, align }) if let Some(letters) = self.movers.letters(e) => {
                 pen.into.breaks += 1;
                 self.put_letters(letters, frame, color, align, pen);

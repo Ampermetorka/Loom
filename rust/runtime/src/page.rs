@@ -4735,6 +4735,7 @@ impl<'doc> Page<'doc> {
         self.slides.start(&mut self.layout, &mut self.session, host, surface.viewport, moment)?;
         self.layout.follow_rows(&self.session, host, surface.now, surface.reduces_motion)?;
         self.pager_turns.extend(moved.turns);
+        self.layout.prepare_letters(&self.session, self.resources, host)?;
         if surface.layout_only && self.layout.movers.lending {
             if let (Some(state), Some(captured)) = (&mut self.interaction, captured) {
                 state.controls.rebind(captured, &mut self.session);

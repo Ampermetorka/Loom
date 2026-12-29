@@ -345,6 +345,12 @@ pub struct ImageItem<'a> {
     pub instance: u32,
 }
 
+#[derive(Default)]
+pub(crate) struct LetterLayout {
+    pub measured: Option<(u64, u64, Frame)>,
+    pub text: Option<std::sync::Arc<ShownText>>,
+}
+
 pub struct PageLayout {
     pub layout: Box<Layout>,
     drafts: Vec<Draft>,
@@ -399,6 +405,7 @@ pub struct PageLayout {
     pub(crate) turn: u64,
     pub(crate) scene_turn: u64,
     pub(crate) effects: EffectTable,
+    pub(crate) letter_text: Map<u32, LetterLayout>,
     pub(crate) chart_widths: [f64; 8],
     pub(crate) segment_widths: Map<u32, Vec<f64>>,
     pub wave_seed: Option<i64>,
@@ -601,6 +608,7 @@ impl Default for PageLayout {
             lists_children: true,
             reaches: Vec::new(),
             effects: EffectTable::default(),
+            letter_text: Map::default(),
             chart_widths: [0.; 8],
             segment_widths: Map::default(),
             wave_seed: None,
@@ -2124,6 +2132,7 @@ impl PageLayout {
                 }
             }
             if has_effects {
+                self.letter_text.remove(&e);
                 self.effects.remove(&e);
                 self.text_paths.update(e, None);
             }
@@ -2490,6 +2499,11 @@ impl PageLayout {
             {
                 self.follow_clock(e, effects.time_offset);
                 self.movers.is_timed |= effects.timing().is_some();
+                if effects.has_letter_body() {
+                    self.letter_text.insert(e, LetterLayout::default());
+                } else if !self.letter_text.is_empty() {
+                    self.letter_text.remove(&e);
+                }
                 self.effects.insert(e, effects);
                 true
             }
@@ -2497,6 +2511,7 @@ impl PageLayout {
             None if self.effects.is_empty() => false,
             None => {
                 self.follow_clock(e, 0.0);
+                self.letter_text.remove(&e);
                 self.effects.remove(&e).is_some()
             }
         };

@@ -1,6 +1,5 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
-@testable import Loom2D
 import LoomCompiler
 @testable import LoomCore
 import XCTest
@@ -119,44 +118,44 @@ final class ConfettiAndLettersTests: DesktopTextTestCase {
         }
     }
 
+    private func letters(_ screen: Screen) throws -> [Int] {
+        var reply = try XCTUnwrap(screen.hostedPage?.observe([.string("letterStats")]))
+        return try [XCTUnwrap(reply.count()), XCTUnwrap(reply.count())]
+    }
+
     func testLettersActionsRenderReturnAndSettleOnce() throws {
         let source = """
         import p2d
         state rests = 0
         on settle() { rests += 1 }
+        on jump() { p2d.jump("msg") }
+        on throwAgain() { p2d.push("msg", 20, -40); p2d.velocity("msg", 0, -120); p2d.spin("msg", 90); p2d.toss("msg") }
         Physics(gravity: [0, 1500]) {
             Text("Hover me").font(24).padding(20).offset(x: 40, y: 120).letters().id("msg")
         }.frame(width: 320, height: 240).id("world")
         """
         let screen = try open(source)
-        let physics = try XCTUnwrap(screen.physicsSimulation)
-        XCTAssertEqual(physics.activePortableLetterSets, 0)
+        XCTAssertEqual(try letters(screen), [0, 0])
         XCTAssertTrue(screen.clock.frames.isEmpty)
-
-        physics.perform("p2d.jump", [.string("msg")])
-        XCTAssertEqual(physics.activePortableLetterSets, 1)
-        XCTAssertEqual(physics.portableLetterBodies, 7)
-
+        act(screen, "jump")
+        XCTAssertEqual(try letters(screen), [1, 7])
         run(screen, 0.15)
-        XCTAssertEqual(physics.portableLetterBodies, 7)
-
-        physics.perform("p2d.push", [.string("msg"), .double(20), .double(-40)])
-        physics.perform("p2d.velocity", [.string("msg"), .double(0), .double(-120)])
-        physics.perform("p2d.spin", [.string("msg"), .double(90)])
-        physics.perform("p2d.toss", [.string("msg")])
-        XCTAssertEqual(physics.activePortableLetterSets, 1)
+        XCTAssertEqual(try letters(screen), [1, 7])
+        act(screen, "throwAgain")
+        XCTAssertEqual(try letters(screen), [1, 7])
 
         run(screen, 7.0)
-        XCTAssertEqual(physics.activePortableLetterSets, 0)
-        XCTAssertEqual(physics.portableLetterBodies, 0)
+        XCTAssertEqual(try letters(screen), [0, 0])
         XCTAssertEqual(screen.runtime.value(of: "rests"), .int(1))
         XCTAssertTrue(screen.clock.frames.isEmpty)
         XCTAssertNil(screen.clock.next)
+        XCTAssertEqual(screen.hostedPage?.isMoving, false)
+        XCTAssertNil(screen.hostedPage?.nextWake)
 
         run(screen, 0.5)
         XCTAssertEqual(screen.runtime.value(of: "rests"), .int(1))
 
-        func jump(_ screen: Screen) { screen.physicsSimulation?.perform("p2d.jump", [.string("msg")]) }
+        func jump(_ screen: Screen) { act(screen, "jump") }
         let plain = try picture(source)
         XCTAssertNotEqual(plain, try picture(source.replacingOccurrences(of: "Hover me", with: " ")))
         XCTAssertNotEqual(try picture(source) { jump($0); self.run($0, 0.15) }, plain)
@@ -164,64 +163,45 @@ final class ConfettiAndLettersTests: DesktopTextTestCase {
     }
 
     func testLettersPreserveWrapRTLAndRichStyles() throws {
-        let wrapped = try open("""
-        import p2d
-        Physics(gravity: [0, 1500]) {
-            Text("one two three four").font(20).frame(width: 90).lineLimit(0).letters().id("msg")
-        }.frame(width: 320, height: 240)
-        """)
-        let wrappedElement = try XCTUnwrap(wrapped.element(withId: "msg"))
-        let wrappedLetters = try XCTUnwrap(DesktopPhysicsLetters(element: wrappedElement, type: wrapped.type))
-        defer { wrappedLetters.end() }
-        XCTAssertGreaterThan(Set(wrappedLetters.frames.map { $0.midY.rounded() }).count, 1)
-
-        let rtl = try open("""
-        import p2d
-        Physics(gravity: [0, 1500]) {
-            Text("مرحبا").font(22).letters().id("msg")
-        }.frame(width: 320, height: 240)
-        """)
-        let rtlElement = try XCTUnwrap(rtl.element(withId: "msg"))
-        let rtlLetters = try XCTUnwrap(DesktopPhysicsLetters(element: rtlElement, type: rtl.type))
-        defer { rtlLetters.end() }
-        let centers = rtlLetters.frames.map(\.midX)
+        func frames(_ text: String) throws -> [CGRect] {
+            let screen = try open("""
+            import p2d
+            Physics(gravity: [0, 1500]) {
+                \(text).letters().id("msg")
+            }.frame(width: 320, height: 240)
+            """)
+            var reply = try XCTUnwrap(screen.hostedPage?.observe([.string("physicalLetters"), .string("msg")]))
+            return try XCTUnwrap(reply.items(minimum: 32) { $0.rect() })
+        }
+        let wrapped = try frames(#"Text("one two three four").font(20).frame(width: 90).lineLimit(0)"#)
+        XCTAssertGreaterThan(Set(wrapped.map { $0.midY.rounded() }).count, 1)
+        let centers = try frames(#"Text("مرحبا").font(22)"#).map(\.midX)
         XCTAssertEqual(centers.count, 5)
         XCTAssertEqual(centers, centers.sorted(by: >))
-
-        let styled = try open("""
-        import p2d
-        Physics(gravity: [0, 1500]) {
-            Text { Span("Hi").background(.red) }.font(20).letters().id("msg")
-        }.frame(width: 320, height: 240)
-        """)
-        let styledElement = try XCTUnwrap(styled.element(withId: "msg"))
-        let styledLetters = try XCTUnwrap(DesktopPhysicsLetters(element: styledElement, type: styled.type))
-        defer { styledLetters.end() }
-        XCTAssertEqual(styledLetters.frames.count, 2)
+        XCTAssertEqual(try frames(#"Text { Span("Hi").background(.red) }.font(20)"#).count, 2)
     }
 
     func testTextChangeEndsActiveLettersAndFreesBodies() throws {
         let screen = try open("""
         import p2d
         state label = "Hello"
+        on jump() { p2d.jump("msg") }
         Physics(gravity: [0, 1500]) {
             Text(label).font(20).letters().id("msg")
         }.frame(width: 320, height: 240)
         """)
-        let physics = try XCTUnwrap(screen.physicsSimulation)
-        physics.perform("p2d.jump", [.string("msg")])
-        XCTAssertEqual(physics.activePortableLetterSets, 1)
-        XCTAssertEqual(physics.portableLetterBodies, 5)
+        act(screen, "jump")
+        XCTAssertEqual(try letters(screen), [1, 5])
 
         screen.runtime.set("label", .string("World!"))
         screen.frame(size, scale: 1, time: time + 1.0 / 60)
-        XCTAssertEqual(physics.activePortableLetterSets, 0)
-        XCTAssertEqual(physics.portableLetterBodies, 0)
+        XCTAssertEqual(try letters(screen), [0, 0])
     }
 
     func testDocumentWithoutPhysicsHasNoWorldOrFrames() throws {
         let screen = try open("Text(\"plain\").padding(12)")
-        XCTAssertNil(screen.physicsSimulation)
+        var reply = try XCTUnwrap(screen.hostedPage?.observe([.string("physicsStats")]))
+        XCTAssertEqual(reply.count(), 0)
         XCTAssertTrue(screen.clock.frames.isEmpty)
         XCTAssertNil(screen.clock.next)
     }
