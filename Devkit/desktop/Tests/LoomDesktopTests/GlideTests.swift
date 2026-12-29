@@ -202,6 +202,37 @@ final class GlideTests: ScreenTestCase {
         }
     }
 
+    private func drag(_ screen: Screen, dx: Double, dy: Double, steps: Int, size: CGSize, scale: CGFloat) {
+        for _ in 0..<steps {
+            now += 0.016
+            screen.scroll(point, dx: dx, dy: dy, precise: true)
+            screen.frame(size, scale: scale, time: now)
+        }
+    }
+
+    private let tabs = """
+    state shown = true
+    ScrollView { VStack(spacing: 0) {
+        if shown { ScrollView(.horizontal, wheel: "horizontal") { Rect().frame(width: 300, height: 100) }.id("tabs").fillWidth().frame(height: 100) }
+        Rect().frame(width: 200, height: 900)
+    } }.id("list")
+    """
+
+    func testTheListTakesAGestureWhenItsTabsGoAway() throws {
+        for scale in [CGFloat(1), 2] {
+            let screen = try open(tabs)
+            drag(screen, dx: -8, dy: 0, steps: 2, size: size, scale: scale)
+            let removed = try element(screen, "tabs")
+            XCTAssertEqual(screen.shownOffset(of: removed).x, 16)
+            screen.runtime.set("shown", .bool(false))
+            screen.frame(size, scale: scale, time: now)
+            XCTAssertNil(find(screen, "tabs"))
+            drag(screen, dx: -1, dy: -12, steps: 3, size: size, scale: scale)
+            XCTAssertEqual(offset(screen, "list"), 36)
+            XCTAssertEqual(screen.shownOffset(of: removed).x, 16)
+        }
+    }
+
     func testAStretchedShortListKeepsItsGestureFromThePages() throws {
         let screen = try open("""
         Pager {
@@ -210,21 +241,33 @@ final class GlideTests: ScreenTestCase {
         }.id("pages").frame(width: 200, height: 200)
         """)
         for (dx, dy) in [(0, 30), (0, 30), (-2, -20), (-3, -20), (-3, -20), (-3, -2), (-4, -1), (-6, -1), (-20, -1), (-20, 0)] as [(Double, Double)] {
-            now += 0.016
-            screen.scroll(point, dx: dx, dy: dy, precise: true)
-            screen.frame(size, scale: 1, time: now)
+            drag(screen, dx: dx, dy: dy, steps: 1, size: size, scale: 1)
         }
         XCTAssertEqual(find(screen, "pages").map { screen.shownOffset(of: $0).x }, 0)
     }
 
-    func testAnActionHearsOneNotch() throws {
-        let screen = try open("state heard = 0\nZStack { Rect().frame(width: 200, height: 100).onScroll { heard = heard + 1 } }")
+    private func turn(_ screen: Screen, _ notches: Double = 1) {
         hold(Screen.rollsWheel, true) { Screen.rollsWheel = $0 }
-        screen.scroll(point, dx: 0, dy: -120, precise: false)
-        for _ in 0..<200 {
-            now += 1.0 / 60
-            _ = screen.rollWheel()
-        }
+        screen.scroll(point, dx: 0, dy: -120 * notches, precise: false)
+    }
+
+    private func rest(_ screen: Screen, _ rate: Double = 60) -> Int {
+        (1...200).first { _ in
+            now += 1 / rate
+            let rolls = screen.rollWheel(), pixels = offset(screen, "list") * screen.scale
+            XCTAssertEqual(pixels, pixels.rounded(), accuracy: 1e-6)
+            return !rolls
+        } ?? 0
+    }
+
+    func testAListJumpsWithReducedMotionAndAnActionHearsOneNotch() throws {
+        let still = try make(long + ".opacity(env.reduceMotion ? 1 : 0.9)", ["env.reduceMotion": .bool(true)])
+        still.frame(size, scale: 1, time: 0)
+        turn(still)
+        XCTAssertEqual(offset(still, "list"), 120)
+        let screen = try open("state heard = 0\nZStack { Rect().frame(width: 200, height: 100).onScroll { heard = heard + 1 } }")
+        turn(screen)
+        _ = rest(screen)
         XCTAssertEqual(screen.runtime.value(of: "heard"), .int(1))
     }
 }
