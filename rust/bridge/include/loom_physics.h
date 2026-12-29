@@ -1,6 +1,7 @@
 #ifndef LOOM_PHYSICS_H
 #define LOOM_PHYSICS_H
 
+#include "loom_bridge.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -75,7 +76,40 @@ typedef struct {
     size_t events, touching;
 } LoomPhysicsSnapshot;
 
-LoomPhysicsSnapshot loom_physics_snapshot(const uint8_t *data, size_t length);
+typedef struct {
+    float elapsed;
+    intptr_t substeps;
+    double measurement, budget;
+    size_t limit, over;
+    bool enabled, sleeping, tick;
+} LoomPhysicsFrameRequest;
+
+typedef struct {
+    LoomPhysicsSnapshot snapshot;
+    size_t length, over;
+    bool paused;
+} LoomPhysicsFrameResult;
+
+LoomPhysicsFrameResult loom_physics_refresh(uint64_t id, const uint8_t *input, size_t count, LoomPhysicsFrameRequest request, uint8_t *output, size_t capacity);
+
+typedef struct {
+    float position[3], rotation[4], size[3], direction[3];
+    uint32_t mask;
+    uint8_t kind;
+} LoomPhysicsCast;
+typedef struct {
+    int32_t shape, body;
+    float point[3], normal[3], fraction;
+    bool valid;
+} LoomPhysicsHit;
+LoomPhysicsHit loom_physics_cast(uint64_t id, LoomPhysicsCast query);
+LoomBridgeAnswer loom_physics_overlap(uint64_t id, LoomPhysicsCast query);
+
+uint64_t loom_physics_start(LoomPhysics3DSettings settings);
+void loom_physics_configure(uint64_t id, LoomPhysics3DSettings settings);
+LoomBridgeAnswer loom_physics_scene(uint64_t id, uint8_t kind, uint32_t count, float size, float extra, uint64_t seed);
+bool loom_physics_scene_ids(uint64_t id, int32_t *out, size_t count);
+bool loom_physics_height_ranges(size_t columns, size_t rows, float step, const float *input, size_t count, float *pairs, size_t length);
 
 uint64_t loom_physics_world_create(const uint8_t *def_ptr, size_t def_len);
 int32_t loom_physics_world_destroy(uint64_t handle);

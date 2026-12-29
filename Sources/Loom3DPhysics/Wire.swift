@@ -2,10 +2,6 @@ import CLoomBridge
 import LoomSIMD
 
 enum P3WireOp {
-    static let snapAll: UInt32 = 0x1f
-
-    static let setDef: UInt8 = 0x01
-    static let setWatchdog: UInt8 = 0x02
     static let setProfiling: UInt8 = 0x03
 
     static let createBody: UInt8 = 0x10
@@ -30,12 +26,6 @@ enum P3WireOp {
     static let destroyJoint: UInt8 = 0x31
     static let setMotorSpeed: UInt8 = 0x32
 
-    static let step: UInt8 = 0x40
-    static let getSnapshot: UInt8 = 0x41
-
-    static let rayCastClosest: UInt8 = 0x50
-    static let overlap: UInt8 = 0x51
-    static let shapeCast: UInt8 = 0x52
     static let particleColliders: UInt8 = 0x53
     static let hingeAngle: UInt8 = 0x54
     static let sliderTranslation: UInt8 = 0x55
@@ -49,8 +39,6 @@ enum P3WireOp {
     static let sceneHeightfieldGround: UInt8 = 0x64
     static let sceneWalls: UInt8 = 0x65
     static let sceneMixed: UInt8 = 0x66
-
-    static let statelessHeightSamplesPatchRanges: UInt8 = 0x07
 }
 
 struct P3WireWriter {
@@ -95,17 +83,8 @@ struct P3WireWriter {
         u32(UInt32(bitPattern: v))
     }
 
-    @inline(__always) mutating func u64(_ v: UInt64) {
-        u32(UInt32(truncatingIfNeeded: v))
-        u32(UInt32(v >> 32))
-    }
-
     @inline(__always) mutating func f32(_ v: Float) {
         u32(v.bitPattern)
-    }
-
-    @inline(__always) mutating func f64(_ v: Double) {
-        u64(v.bitPattern)
     }
 
     @inline(__always) mutating func v3(_ v: V3) {
@@ -124,36 +103,6 @@ struct P3WireWriter {
     @inline(__always) mutating func transform(_ xf: P3Transform) {
         v3(xf.p)
         quat(xf.q)
-    }
-
-    mutating func limits(_ l: P3Limits) {
-        u32(UInt32(max(0, l.maxBodies)))
-        u32(UInt32(max(0, l.maxJoints)))
-        u32(UInt32(max(0, l.maxTriangles)))
-        u32(UInt32(max(0, l.maxHullPoints)))
-        f32(l.maxExtent)
-        f32(l.maxRestitution)
-        u32(UInt32(max(0, l.maxEventsPerStep)))
-        f64(l.stepBudgetMs)
-        u32(UInt32(max(1, l.watchdogSteps)))
-    }
-
-    mutating func worldDef(_ d: P3WorldDef) {
-        v3(d.gravity)
-        f32(d.contactHertz)
-        f32(d.contactDampingRatio)
-        f32(d.jointHertz)
-        f32(d.jointDampingRatio)
-        f32(d.contactPushMaxVelocity)
-        f32(d.restitutionThreshold)
-        f32(d.maxLinearSpeed)
-        f32(d.sleepThreshold)
-        f32(d.timeToSleep)
-        bool(d.enableSleep)
-        bool(d.enableContinuous)
-        u32(UInt32(max(1, d.workers)))
-        u32(UInt32(max(1, d.parallelSolveBundles)))
-        limits(d.limits)
     }
 
     mutating func bodyDef(_ d: P3BodyDef) {
@@ -218,21 +167,6 @@ struct P3WireWriter {
             v3(cellSize)
             u32(UInt32(heights.count))
             for h in heights { f32(h) }
-        }
-    }
-
-    mutating func queryShape(_ q: P3QueryShape) {
-        switch q {
-        case let .sphere(radius):
-            u8(0)
-            f32(radius)
-        case let .box(halfExtents):
-            u8(1)
-            v3(halfExtents)
-        case let .capsule(halfHeight, radius):
-            u8(2)
-            f32(halfHeight)
-            f32(radius)
         }
     }
 
@@ -363,32 +297,17 @@ struct P3WireReader {
 }
 
 enum P3FFI {
-    @inline(__always) static func worldCreate(_ defBytes: [UInt8]) -> UInt64 {
-        loom_physics_world_create(defBytes, defBytes.count)
-    }
-
-    @inline(__always) static func worldDestroy(_ handle: UInt64) {
-        _ = loom_physics_world_destroy(handle)
-    }
-
     static func worldExec(_ handle: UInt64, input: [UInt8], out: inout [UInt8]) -> Int {
-        var length = loom_physics_world_update(handle, input, input.count, &out, out.count)
+        let length = loom_physics_world_update(handle, input, input.count, &out, out.count)
+        return finish(handle, length, &out)
+    }
+
+    static func finish(_ handle: UInt64, _ expected: Int, _ out: inout [UInt8]) -> Int {
+        var length = expected
         guard length > out.count else { return length }
         let needed = max(length, out.count * 2)
         out.append(contentsOf: repeatElement(0, count: needed - out.count))
         let rc = loom_physics_world_read_out(handle, &out, out.count, &length)
         return rc == Int32(LOOM_PHYSICS_OK) ? length : 0
-    }
-
-    static func statelessExec(_ input: [UInt8], initialCapacity: Int = 4096) -> ([UInt8], Int) {
-        var out = [UInt8](repeating: 0, count: max(64, initialCapacity))
-        var outLen = 0
-        var rc = loom_physics_stateless_exec(input, input.count, &out, out.count, &outLen)
-        if rc == Int32(LOOM_PHYSICS_ERR_BUFFER_TOO_SMALL) {
-            let needed = max(outLen, out.count * 2)
-            out.append(contentsOf: repeatElement(0, count: needed - out.count))
-            rc = loom_physics_stateless_exec(input, input.count, &out, out.count, &outLen)
-        }
-        return rc == Int32(LOOM_PHYSICS_OK) ? (out, outLen) : ([], 0)
     }
 }

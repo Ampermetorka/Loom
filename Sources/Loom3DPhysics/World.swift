@@ -1,4 +1,5 @@
 import CLoomBridge
+import LoomBridge
 import Foundation
 import LoomSIMD
 
@@ -57,12 +58,8 @@ public final class P3World {
     public var def: P3WorldDef {
         get { _def }
         set {
-            let v = newValue.validated
-            _def = v
-            queueVoid { w in
-                w.u8(P3WireOp.setDef)
-                w.worldDef(v)
-            }
+            _def = newValue.validated
+            modifyWorld { loom_physics_configure($0, _def) }
         }
     }
 
@@ -78,24 +75,13 @@ public final class P3World {
     }
 
     public init(_ def: P3WorldDef = P3WorldDef()) {
-        let validated = def.validated
-        self._def = validated
-        var w = P3WireWriter(capacity: 128)
-        w.worldDef(validated)
-        self.handle = P3FFI.worldCreate(w.bytes)
+        _def = def.validated
+        handle = loom_physics_start(_def)
         pending.resetForBatch()
-        queueVoid { w in
-            w.u8(P3WireOp.setWatchdog)
-            w.bool(false)
-            w.bool(false)
-            w.bool(false)
-        }
     }
 
     deinit {
-        if handle != 0 {
-            P3FFI.worldDestroy(handle)
-        }
+        if handle != 0 { _ = loom_physics_world_destroy(handle) }
     }
 
     @inline(__always) func queueVoid(_ encode: (inout P3WireWriter) -> Void) {
@@ -131,10 +117,14 @@ public final class P3World {
         return len
     }
 
-    package func modifyWorld(_ update: (UInt64) -> Void) {
+    private func flush() {
         if pendingCount > 0 { _ = send(&scratchOut) }
+    }
+
+    package func modifyWorld<R>(_ update: (UInt64) -> R) -> R {
+        flush()
         snapDirty = true
-        update(handle)
+        return update(handle)
     }
 
     func execScratch(_ encode: (inout P3WireWriter) -> Void) -> Int {
@@ -162,41 +152,39 @@ public final class P3World {
         return r.f32()
     }
 
-    private func execSnap(_ encode: (inout P3WireWriter) -> Void) -> Int {
-        encode(&pending)
-        pendingCount &+= 1
-        snapLen = send(&snapBuf)
-        return snapLen
-    }
-
     private func ensureSnapshot() {
-        guard snapDirty || totalsStale else { return }
-        let len = execSnap { w in
-            w.u8(P3WireOp.getSnapshot)
-            w.u32(P3WireOp.snapAll)
-        }
-        parseSnapshotHeader(len: len)
+        if snapDirty || totalsStale { refresh() }
     }
 
-    private func readSnapshot(_ bytes: [UInt8], length: Int) -> LoomPhysicsSnapshot {
-        let result = loom_physics_snapshot(bytes, length)
-        if result.message > 0 {
-            var reader = P3WireReader(bytes, start: result.message, end: length)
-            snapLastAdmissionError = reader.optionalString()
-        } else {
-            snapLastAdmissionError = nil
+    private func refresh(_ dt: Float? = nil, substeps: Int = 0) {
+        let sleeping = dt != nil && snapshot.counts.sleeping != 0 && !snapDirty && !totalsStale && pendingCount == 0
+        let request = LoomPhysicsFrameRequest(elapsed: dt ?? 0, substeps: substeps,
+            measurement: dt != nil && watchdog.enabled ? watchdog.clock?() ?? .nan : .nan,
+            budget: _def.limits.stepBudgetMs, limit: _def.limits.watchdogSteps, over: watchdog.overBudget,
+            enabled: watchdog.enabled, sleeping: sleeping, tick: dt != nil)
+        pending.patchBatchCount(pendingCount)
+        func read(_ output: inout [UInt8]) -> LoomPhysicsFrameResult {
+            let result = loom_physics_refresh(handle, pending.bytes, pending.bytes.count, request, &output, output.count)
+            guard result.length > 0, P3FFI.finish(handle, result.length, &output) == result.length else { return .init() }
+            var reader = P3WireReader(output, start: result.snapshot.message, end: result.length)
+            snapLastAdmissionError = result.snapshot.message > 0 ? reader.optionalString() : nil
+            return result
         }
-        return result
-    }
-
-    private func parseSnapshotHeader(len: Int) {
-        snapDirty = false
-        totalsStale = false
-        awakeStale = false
+        let frame = sleeping ? read(&scratchOut) : read(&snapBuf)
+        pending.resetForBatch()
+        pendingCount = 0
+        if dt != nil { watchdog.update(frame) }
+        if sleeping {
+            snapshot.counts = frame.snapshot.counts
+            resetEvents()
+            snapDirty = snapshot.counts.sleeping == 0
+            return
+        }
+        snapshot = frame.snapshot
+        snapLen = frame.length
+        (snapDirty, totalsStale, awakeStale) = (false, false, false)
         snapshotCount += 1
-        eventsDecoded = false
-        touchingDecoded = false
-        snapshot = readSnapshot(snapBuf, length: len)
+        (eventsDecoded, touchingDecoded) = (false, false)
     }
 
     private func resetEvents() {
@@ -709,76 +697,28 @@ public final class P3World {
             resetEvents()
             return
         }
-        let start = watchdog.enabled ? DispatchTime.now().uptimeNanoseconds : 0
-        let clampedSubsteps = UInt32(max(1, min(substeps, 16)))
-        if snapshot.counts.sleeping != 0 && !snapDirty && !totalsStale && pendingCount == 0 {
-            let len = execScratch { w in
-                w.u8(P3WireOp.step)
-                w.f32(dt)
-                w.u32(clampedSubsteps)
-                w.u32(0)
-            }
-            if len >= 4 {
-                snapshot.counts = readSnapshot(scratchOut, length: len).counts
-                resetEvents()
-                if snapshot.counts.sleeping == 0 { snapDirty = true }
-            }
-        } else {
-            let len = execSnap { w in
-                w.u8(P3WireOp.step)
-                w.f32(dt)
-                w.u32(clampedSubsteps)
-                w.u32(P3WireOp.snapAll)
-            }
-            parseSnapshotHeader(len: len)
-        }
-        if watchdog.enabled {
-            let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
-            watchdog.record(ms, budget: _def.limits.stepBudgetMs, steps: _def.limits.watchdogSteps)
-        }
+        refresh(dt, substeps: substeps)
     }
 
-    private func cast(_ encode: (inout P3WireWriter) -> Void) -> P3RayHit? {
-        let len = execScratch(encode)
-        guard len >= 5 else { return nil }
-        var r = P3WireReader(scratchOut, start: 4, end: len)
-        guard r.bool() else { return nil }
-        return P3RayHit(shape: r.i32(), body: r.i32(), point: r.v3(), normal: r.v3(), fraction: r.f32())
+    private func cast(_ query: LoomPhysicsCast) -> P3RayHit? {
+        flush()
+        let hit = loom_physics_cast(handle, query)
+        guard hit.valid else { return nil }
+        return P3RayHit(shape: hit.shape, body: hit.body, point: V3(hit.point.0, hit.point.1, hit.point.2),
+                        normal: V3(hit.normal.0, hit.normal.1, hit.normal.2), fraction: hit.fraction)
     }
 
     public func rayCastClosest(from p1: V3, to p2: V3, mask: UInt32 = 0xFFFF_FFFF) -> P3RayHit? {
-        cast { w in
-            w.u8(P3WireOp.rayCastClosest)
-            w.v3(p1)
-            w.v3(p2)
-            w.u32(mask)
-        }
+        cast(.init(nil, P3Transform(p: p1), p2, mask))
     }
 
     public func overlap(_ shape: P3QueryShape, at xf: P3Transform, mask: UInt32 = 0xFFFF_FFFF, _ results: inout [Int32]) {
-        results.removeAll(keepingCapacity: true)
-        let len = execScratch { w in
-            w.u8(P3WireOp.overlap)
-            w.queryShape(shape)
-            w.transform(xf)
-            w.u32(mask)
-        }
-        guard len >= 8 else { return }
-        var r = P3WireReader(scratchOut, start: 4, end: len)
-        let n = Int(r.u32())
-        for _ in 0..<n { results.append(r.i32()) }
+        flush()
+        results = ids(loom_physics_overlap(handle, .init(shape, xf, .zero, mask)))
     }
 
     public func shapeCast(_ shape: P3QueryShape, from xf: P3Transform, translation: V3, mask: UInt32 = 0xFFFF_FFFF) -> P3ShapeCastHit? {
-        cast { w in
-            w.u8(P3WireOp.shapeCast)
-            w.queryShape(shape)
-            w.transform(xf)
-            w.v3(translation)
-            w.u32(mask)
-            w.u8(0)
-            w.i32(-1)
-        }
+        cast(.init(shape, xf, translation, mask))
     }
 
     public func particleColliders(limit: Int, includeSensors: Bool = false)
@@ -800,69 +740,16 @@ public final class P3World {
         return out
     }
 
-    func sceneGround(_ halfSize: Float) -> Int32 {
-        snapDirty = true
-        let len = execScratch { w in
-            w.u8(P3WireOp.sceneGround)
-            w.f32(halfSize)
-        }
-        guard len >= 8 else { return -1 }
-        var r = P3WireReader(scratchOut, start: 4, end: len)
-        return r.i32()
+    func fixture(_ kind: UInt8, count: Int = 0, size: Float, extra: Float = 0, seed: UInt64 = 0) -> [Int32] {
+        guard let count = UInt32(exactly: count) else { return [] }
+        let answer = modifyWorld { loom_physics_scene($0, kind, count, size, extra, seed) }
+        return ids(answer)
     }
 
-    private func pile(_ kind: UInt8, _ count: Int, _ half: Float, x: Float? = nil) -> [Int32] {
-        snapDirty = true
-        let len = execScratch { w in
-            w.u8(kind)
-            w.u32(UInt32(count))
-            w.f32(half)
-            if let x { w.f32(x) }
-        }
-        return readI32Array(len: len)
-    }
-
-    func sceneTower(height: Int, half: Float, x: Float) -> [Int32] {
-        pile(P3WireOp.sceneTower, height, half, x: x)
-    }
-
-    func scenePyramid(rows: Int, half: Float) -> [Int32] {
-        pile(P3WireOp.scenePyramid, rows, half)
-    }
-
-    func sceneSquarePyramid(levels: Int, half: Float) -> [Int32] {
-        pile(P3WireOp.sceneSquarePyramid, levels, half)
-    }
-
-    func sceneHeightfieldGround(cells: Int, size: Float) -> Int32 {
-        snapDirty = true
-        let len = execScratch { w in
-            w.u8(P3WireOp.sceneHeightfieldGround)
-            w.u32(UInt32(cells))
-            w.f32(size)
-        }
-        guard len >= 8 else { return -1 }
-        var r = P3WireReader(scratchOut, start: 4, end: len)
-        return r.i32()
-    }
-
-    func sceneWalls(half: Float, height: Float) {
-        queueVoid { w in
-            w.u8(P3WireOp.sceneWalls)
-            w.f32(half)
-            w.f32(height)
-        }
-    }
-
-    func sceneMixed(count: Int, seed: UInt64, area: Float) -> [Int32] {
-        snapDirty = true
-        let len = execScratch { w in
-            w.u8(P3WireOp.sceneMixed)
-            w.u32(UInt32(count))
-            w.u64(seed)
-            w.f32(area)
-        }
-        return readI32Array(len: len)
+    private func ids(_ answer: LoomBridgeAnswer) -> [Int32] {
+        guard let result = try? LoomBridgeObject(answer), answer.length > 0 else { return [] }
+        var ids = [Int32](repeating: 0, count: answer.length)
+        return result.use { loom_physics_scene_ids($0, &ids, ids.count) } ? ids : []
     }
 
     private func readI32Array(len: Int, admission: Bool = false) -> [Int32] {

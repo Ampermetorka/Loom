@@ -3610,10 +3610,74 @@ pub extern "C" fn loom_physics_validated(settings: protocol::Settings) -> protoc
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_physics_snapshot(data: *const u8, length: usize) -> protocol::Snapshot {
-    guard(protocol::Snapshot::default(), || {
-        lend(data, length, |bytes| {
-            bytes.and_then(|b| protocol::describe_snapshot(b).ok()).unwrap_or_default()
+pub extern "C" fn loom_physics_refresh(
+    id: u64, input: *const u8, count: usize, request: protocol::FrameRequest, output: *mut u8, capacity: usize,
+) -> protocol::FrameResult {
+    guard(protocol::FrameResult::default(), || {
+        if overlaps(input, count, output, capacity) {
+            return protocol::FrameResult::default();
+        }
+        lend_short(input, count, |b| {
+            let Some(b) = b else { return protocol::FrameResult::default() };
+            lend_written(output, capacity, |out| {
+                out.map_or_else(protocol::FrameResult::default, |out| protocol::refresh(id, b, request, out))
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_cast(id: u64, query: protocol::Cast) -> protocol::Hit {
+    guard(protocol::Hit::default(), || query.hit(id).unwrap_or_default())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_overlap(id: u64, query: protocol::Cast) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::keep(Vec::len, || query.overlap(id)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn loom_physics_start(settings: protocol::Settings) -> u64 {
+    guard(0, || settings.create(physics_kernels()).unwrap_or(0))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn loom_physics_configure(id: u64, settings: protocol::Settings) {
+    guard((), || settings.apply(id))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_scene(id: u64, kind: u8, count: u32, size: f32, extra: f32, seed: u64) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::keep(Vec::len, || protocol::scene_bodies(id, kind, count, size, extra, seed)))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_scene_ids(id: u64, out: *mut i32, count: usize) -> bool {
+    guard(false, || {
+        lend_written(out, count, |output| {
+            let Some(output) = output else { return false };
+            crate::with(id, |ids: &Vec<i32>| {
+                if output.len() != ids.len() { return false }
+                output.copy_from_slice(ids);
+                true
+            }).unwrap_or(false)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_height_ranges(
+    columns: usize, rows: usize, step: f32, input: *const f32, count: usize, pairs: *mut f32, length: usize,
+) -> bool {
+    guard(false, || {
+        if overlaps(input, count, pairs, length) {
+            return false;
+        }
+        lend(input, count, |heights| {
+            let Some(heights) = heights else { return false };
+            lend_written(pairs, length, |output| {
+                output.is_some_and(|out| protocol::patch_ranges(columns, rows, step, heights, out))
+            })
         })
     })
 }

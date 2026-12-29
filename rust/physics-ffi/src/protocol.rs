@@ -1322,7 +1322,12 @@ pub fn world_create(input: &[u8], kernels: Kernels) -> Result<u64, i32> {
         r.finish()?;
         d
     };
+    create_rigid_world(def, kernels, true)
+}
+
+fn create_rigid_world(def: WorldDef, kernels: Kernels, watchdog: bool) -> Result<u64, i32> {
     let mut world = Box::new(World::new(def));
+    world.watchdog.enabled = watchdog;
     world.solver_ws.kernels = kernels;
     let session = WorldSession {
         world,
@@ -1352,9 +1357,13 @@ pub fn world_destroy(handle: u64) -> i32 {
 }
 
 pub fn decode_world_batch(input: &[u8]) -> Result<Vec<WorldCommand>, i32> {
+    world_commands(input, 0)
+}
+
+fn world_commands(input: &[u8], spare: usize) -> Result<Vec<WorldCommand>, i32> {
     let mut r = Reader::new(input);
     let count = r.count(1)?;
-    let mut cmds = Vec::with_capacity(count.min(4096));
+    let mut cmds = Vec::with_capacity(count.min(4096) + spare);
     for _ in 0..count {
         let op = r.u8()?;
         let cmd = match op {
@@ -1670,17 +1679,75 @@ pub fn world_update(handle: u64, input: &[u8], output: &mut [u8]) -> usize {
     let mut length = 0;
     run_world(handle, decode_world_batch(input), |bytes, records, dirty| {
         length = bytes.len();
-        if let Some(out) = output.get_mut(..length) {
-            out[..records.start].copy_from_slice(&bytes[..records.start]);
-            if !dirty.is_empty() {
-                let changed = records.start + dirty.start..records.start + dirty.end;
-                out[changed.clone()].copy_from_slice(&bytes[changed]);
-            }
-            out[records.end..].copy_from_slice(&bytes[records.end..]);
-        }
+        copy_snapshot(output, bytes, records, dirty);
         LOOM_PHYSICS_OK
     });
     length
+}
+
+fn copy_snapshot(output: &mut [u8], bytes: &[u8], records: Range<usize>, dirty: Range<usize>) {
+    if let Some(out) = output.get_mut(..bytes.len()) {
+        out[..records.start].copy_from_slice(&bytes[..records.start]);
+        if !dirty.is_empty() {
+            let changed = records.start + dirty.start..records.start + dirty.end;
+            out[changed.clone()].copy_from_slice(&bytes[changed]);
+        }
+        out[records.end..].copy_from_slice(&bytes[records.end..]);
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FrameRequest {
+    pub elapsed: f32,
+    pub substeps: isize,
+    pub measurement: f64,
+    pub budget: f64,
+    pub limit: usize,
+    pub over: usize,
+    pub enabled: bool,
+    pub sleeping: bool,
+    pub tick: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FrameResult {
+    pub snapshot: Snapshot,
+    pub length: usize,
+    pub over: usize,
+    pub paused: bool,
+}
+
+pub fn refresh(handle: u64, input: &[u8], request: FrameRequest, output: &mut [u8]) -> FrameResult {
+    use loom_physics::limits::Watchdog;
+    let mut reply = FrameResult { over: request.over, ..FrameResult::default() };
+    let start = (request.tick && request.enabled && request.measurement.is_nan()).then(std::time::Instant::now);
+    let Ok(mut commands) = world_commands(input, 1) else { return reply };
+    commands.push(if request.tick {
+        WorldCommand::Step {
+            dt: request.elapsed,
+            substeps: request.substeps.clamp(1, 16) as usize,
+            snapshot_flags: if request.sleeping { 0 } else { SNAP_ALL },
+        }
+    } else {
+        WorldCommand::GetSnapshot(SNAP_ALL)
+    });
+    run_world(handle, Ok(commands), |bytes, records, dirty| {
+        let Ok(snapshot) = describe_snapshot(bytes) else { return LOOM_PHYSICS_ERR_PROTOCOL };
+        copy_snapshot(output, bytes, records, dirty);
+        reply.length = bytes.len();
+        reply.snapshot = snapshot;
+        LOOM_PHYSICS_OK
+    });
+    if request.tick && request.enabled {
+        let mut watch = Watchdog { over_budget: request.over, ..Watchdog::default() };
+        let ms = start.map_or(request.measurement, |instant| instant.elapsed().as_secs_f64() * 1000.);
+        watch.record(ms, request.budget, request.limit);
+        reply.over = watch.over_budget;
+        reply.paused = watch.paused;
+    }
+    reply
 }
 
 fn run_world(
@@ -2545,6 +2612,14 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn create(self, kernels: Kernels) -> Result<u64, i32> {
+        create_rigid_world(self.into(), kernels, false)
+    }
+
+    pub fn apply(self, id: u64) {
+        with_world(id, |world| world.set_def(self.into()));
+    }
+
     pub fn validated(self) -> Self {
         WorldDef::from(self).validated().into()
     }
@@ -4381,5 +4456,214 @@ mod settings_tests {
         assert_eq!(clean.acceleration, WorldDef::default().gravity.to_array());
         assert_eq!(clean.workers, 1);
         assert!(clean.validated() == clean);
+    }
+}
+
+
+pub fn scene_bodies(id: u64, kind: u8, count: u32, size: f32, extra: f32, seed: u64) -> Option<Vec<i32>> {
+    let count = count as usize;
+    with_world(id, |world| match kind {
+        WORLD_OP_SCENE_GROUND => Some(vec![Scenes::ground(world, size)]),
+        WORLD_OP_SCENE_TOWER => Some(Scenes::tower(world, count, size, extra)),
+        WORLD_OP_SCENE_PYRAMID => Some(Scenes::pyramid(world, count, size)),
+        WORLD_OP_SCENE_SQUARE_PYRAMID => Some(Scenes::square_pyramid(world, count, size)),
+        WORLD_OP_SCENE_HEIGHTFIELD_GROUND => Some(vec![Scenes::heightfield_ground(world, count, size)]),
+        WORLD_OP_SCENE_WALLS => {
+            Scenes::walls(world, size, extra);
+            Some(Vec::new())
+        }
+        WORLD_OP_SCENE_MIXED => Some(Scenes::mixed(world, count, seed, size)),
+        _ => None,
+    })?
+}
+
+pub fn patch_ranges(columns: usize, rows: usize, step: f32, heights: &[f32], pairs: &mut [f32]) -> bool {
+    if columns < 2 || rows < 2 || heights.len() > 1 << 21 || columns.checked_mul(rows) != Some(heights.len()) {
+        return false;
+    }
+    let samples = HeightSamples::new(heights.to_vec(), columns, rows, step);
+    let ranges = samples.patch_height_ranges();
+    if ranges.len() * 2 != pairs.len() {
+        return false;
+    }
+    pairs.copy_from_slice(ranges.as_flattened());
+    true
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Cast {
+    pub position: [f32; 3],
+    pub rotation: [f32; 4],
+    pub size: [f32; 3],
+    pub direction: [f32; 3],
+    pub mask: u32,
+    pub kind: u8,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Hit {
+    shape: i32,
+    body: i32,
+    point: [f32; 3],
+    normal: [f32; 3],
+    fraction: f32,
+    valid: bool,
+}
+
+impl Cast {
+    fn object(self) -> Option<(QueryShape, Transform)> {
+        let [x, y, z, w] = self.rotation;
+        let pose = Transform { p: V3::from_array(self.position), q: Quat::new(x, y, z, w) };
+        let shape = match self.kind {
+            0 => QueryShape::Sphere { radius: self.size[0] },
+            1 => QueryShape::Box { half_extents: V3::from_array(self.size) },
+            2 => QueryShape::Capsule { half_height: self.size[0], radius: self.size[1] },
+            _ => return None,
+        };
+        Some((shape, pose))
+    }
+
+    pub fn hit(self, id: u64) -> Option<Hit> {
+        let session = worlds().lock().ok()?.get(id)?;
+        let session = session.lock().ok()?;
+        let world = &session.world;
+        let to = V3::from_array(self.direction);
+        let (shape, body, point, normal, fraction) = if self.kind == 3 {
+            let h = world.ray_cast_closest(V3::from_array(self.position), to, self.mask)?;
+            (h.shape, h.body, h.point, h.normal, h.fraction)
+        } else {
+            let (shape, from) = self.object()?;
+            let h = world.shape_cast(shape, from, to, self.mask)?;
+            (h.shape, h.body, h.point, h.normal, h.fraction)
+        };
+        Some(Hit { shape, body, point: point.to_array(), normal: normal.to_array(), fraction, valid: true })
+    }
+
+    pub fn overlap(self, id: u64) -> Option<Vec<i32>> {
+        let (shape, at) = self.object()?;
+        let mut ids = Vec::new();
+        let session = worlds().lock().ok()?.get(id)?;
+        session.lock().ok()?.world.overlap(shape, at, self.mask, &mut ids);
+        Some(ids)
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    fn frame() -> FrameRequest {
+        FrameRequest {
+            tick: true,
+            elapsed: 1. / 60.,
+            substeps: 4,
+            enabled: true,
+            budget: 1.,
+            limit: 2,
+            measurement: 2.,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn short_output_keeps_a_complete_snapshot_without_stepping_twice() {
+        let handle = Settings::default().create(Kernels::default()).unwrap();
+        let ids = scene_bodies(handle, WORLD_OP_SCENE_TOWER, 8, 0.5, 0., 0).unwrap();
+        assert_eq!(ids.len(), 8);
+        let mut small = [85; 4];
+        let first = refresh(handle, &[0; 4], frame(), &mut small);
+        assert!(first.length > small.len());
+        assert_eq!(small, [85; 4]);
+        assert_eq!(first.snapshot.counts.bodies, 8);
+        assert_eq!(first.snapshot.counts.steps, 1);
+        let mut full = vec![0; first.length];
+        assert_eq!(world_read_out(handle, |b| {
+            full.copy_from_slice(b);
+            LOOM_PHYSICS_OK
+        }), LOOM_PHYSICS_OK);
+        let view = describe_snapshot(&full).unwrap();
+        assert_eq!(view.counts.steps, 1);
+        assert_eq!(view.bodies.count, 8);
+        assert_eq!(view.bodies.start, first.snapshot.bodies.start);
+        let mut pending = vec![1, 0, 0, 0, WORLD_OP_SET_LINEAR_VELOCITY];
+        pending.extend(ids[0].to_le_bytes());
+        for f in [1.5_f32, 2., 3.] {
+            pending.extend(f.to_le_bytes());
+        }
+        let now = refresh(handle, &pending, FrameRequest::default(), &mut full);
+        assert_eq!(now.snapshot.counts.steps, 1);
+        assert_eq!(with_world(handle, |w| w.linear_velocity(ids[0]).to_array()), Some([1.5, 2., 3.]));
+        assert_eq!(world_destroy(handle), LOOM_PHYSICS_OK);
+    }
+
+    #[test]
+    fn sleeping_ticks_keep_the_counters_and_respect_consecutive_budget_overruns() {
+        let handle = Settings::default().create(Kernels::default()).unwrap();
+        scene_bodies(handle, WORLD_OP_SCENE_GROUND, 0, 10., 0., 0).unwrap();
+        let mut out = [0; 2048];
+        let full = refresh(handle, &[0; 4], FrameRequest { enabled: false, ..frame() }, &mut out);
+        assert_eq!(full.snapshot.counts.sleeping, 1);
+        assert_eq!(full.snapshot.bodies.count, 1);
+        let mut request = FrameRequest { sleeping: true, ..frame() };
+        let tick = refresh(handle, &[0; 4], request, &mut out);
+        assert!(tick.length < full.length);
+        assert_eq!(tick.snapshot.counts.bodies, 1);
+        assert_eq!(tick.snapshot.bodies.count, 0);
+        assert_eq!(tick.over, 1);
+        assert!(!tick.paused);
+        request.over = tick.over;
+        assert!(refresh(handle, &[0; 4], request, &mut out).paused);
+        request.measurement = request.budget;
+        let on_time = refresh(handle, &[0; 4], request, &mut out);
+        assert_eq!(on_time.over, 0);
+        assert!(!on_time.paused);
+        assert_eq!(world_destroy(handle), LOOM_PHYSICS_OK);
+    }
+
+    #[test]
+    fn height_ranges_include_the_partial_patch_and_reject_mismatched_storage() {
+        let mut heights = vec![0.; 34 * 2];
+        heights[0] = -2.;
+        heights[67] = 5.;
+        let mut pairs = [1.; 4];
+        assert!(patch_ranges(34, 2, 0., &heights, &mut pairs));
+        assert_eq!(pairs, [-2., 0., 0., 5.]);
+        assert!(!patch_ranges(34, 2, 0., &heights, &mut pairs[..2]));
+        assert!(!patch_ranges(34, 2, 0., &heights[..67], &mut pairs));
+        assert!(!patch_ranges(usize::MAX, 2, 0., &heights, &mut pairs));
+    }
+
+    #[test]
+    fn casts_use_endpoints_for_rays_and_translations_for_shapes_and_apply_the_mask() {
+        let handle = Settings::default().create(Kernels::default()).unwrap();
+        let ground = scene_bodies(handle, WORLD_OP_SCENE_GROUND, 0, 10., 0., 0).unwrap();
+        let ray = Cast {
+            position: [0., 3., 0.],
+            rotation: [0., 0., 0., 1.],
+            size: [0.5; 3],
+            direction: [0., -1., 0.],
+            mask: u32::MAX,
+            kind: 3,
+        };
+        let h = ray.hit(handle).unwrap();
+        assert!(h.valid);
+        assert_eq!(h.body, ground[0]);
+        assert!((h.fraction - 0.75).abs() < 1e-5);
+        assert_eq!(h.normal, [0., 1., 0.]);
+        assert!(Cast { mask: 0, ..ray }.hit(handle).is_none());
+        for kind in 0..3 {
+            let shape = Cast { kind, ..ray };
+            assert!(shape.hit(handle).is_none());
+            let swept = Cast { direction: [0., -4., 0.], ..shape }.hit(handle).unwrap();
+            assert_eq!(swept.body, h.body);
+            assert!(swept.fraction > 0. && swept.fraction < h.fraction);
+            let near = Cast { position: [0., 0.1, 0.], ..shape };
+            assert_eq!(near.overlap(handle).unwrap(), [h.shape]);
+            assert!(Cast { mask: 0, ..near }.overlap(handle).unwrap().is_empty());
+        }
+        assert_eq!(world_destroy(handle), LOOM_PHYSICS_OK);
+        assert!(ray.hit(handle).is_none());
     }
 }

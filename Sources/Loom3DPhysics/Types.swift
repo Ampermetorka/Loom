@@ -55,6 +55,23 @@ public enum P3QueryShape {
     case capsule(halfHeight: Float, radius: Float)
 }
 
+extension LoomPhysicsCast {
+    init(_ shape: P3QueryShape?, _ pose: P3Transform, _ direction: V3, _ mask: UInt32) {
+        let p = pose.p, q = pose.q.vector
+        self.init()
+        self.mask = mask
+        position = (p.x, p.y, p.z)
+        rotation = (q.x, q.y, q.z, q.w)
+        self.direction = (direction.x, direction.y, direction.z)
+        switch shape {
+        case let .sphere(r): (kind, size) = (0, (r, 0, 0))
+        case let .box(h): (kind, size) = (1, (h.x, h.y, h.z))
+        case let .capsule(h, r): (kind, size) = (2, (h, r, 0))
+        case nil: kind = 3
+        }
+    }
+}
+
 public enum P3JointType: UInt8 {
     case ball = 0
     case hinge = 1
@@ -169,14 +186,8 @@ public struct P3Watchdog {
 
     public init() {}
 
-    mutating func record(_ ms: Double, budget: Double, steps: Int) {
-        let measured = clock?() ?? ms
-        if measured > budget {
-            overBudget += 1
-        } else {
-            overBudget = 0
-        }
-        if overBudget >= steps { paused = true }
+    mutating func update(_ result: LoomPhysicsFrameResult) {
+        (overBudget, paused) = (result.over, result.paused)
     }
 
     public mutating func resume() {
@@ -262,23 +273,11 @@ package final class P3HeightSamples {
 
     package func patchHeightRanges() -> [SIMD2<Float>] {
         guard columns >= 2, rows >= 2 else { return [] }
-        var w = P3WireWriter(capacity: 17 + heights.count * 4)
-        w.u8(P3WireOp.statelessHeightSamplesPatchRanges)
-        w.u32(UInt32(columns))
-        w.u32(UInt32(rows))
-        w.f32(step)
-        w.u32(UInt32(heights.count))
-        for h in heights { w.f32(h) }
-        let (out, len) = P3FFI.statelessExec(w.bytes)
-        guard len >= 4 else { return [] }
-        var r = P3WireReader(out, end: len)
-        let n = Int(r.u32())
-        var ranges: [SIMD2<Float>] = []
-        ranges.reserveCapacity(n)
-        for _ in 0..<n {
-            ranges.append(SIMD2(r.f32(), r.f32()))
-        }
-        return ranges
+        let across = (columns - 2) / Self.patchSide + 1
+        let down = (rows - 2) / Self.patchSide + 1
+        var values = [Float](repeating: 0, count: across * down * 2)
+        guard loom_physics_height_ranges(columns, rows, step, heights, heights.count, &values, values.count) else { return [] }
+        return stride(from: 0, to: values.count, by: 2).map { SIMD2(values[$0], values[$0 + 1]) }
     }
 }
 
@@ -295,30 +294,30 @@ public enum P3Scenes {
 
     @discardableResult
     public static func ground(_ w: P3World, halfSize: Float = 50) -> Int32 {
-        w.sceneGround(halfSize)
+        w.fixture(P3WireOp.sceneGround, size: halfSize).first ?? -1
     }
 
     public static func tower(_ w: P3World, height: Int, half: Float = 0.5, x: Float = 0) -> [Int32] {
         guard height >= 0 else { return [] }
-        return w.sceneTower(height: height, half: half, x: x)
+        return w.fixture(P3WireOp.sceneTower, count: height, size: half, extra: x)
     }
 
     public static func pyramid(_ w: P3World, rows: Int, half: Float = 0.5) -> [Int32] {
         guard rows >= 0 else { return [] }
-        return w.scenePyramid(rows: rows, half: half)
+        return w.fixture(P3WireOp.scenePyramid, count: rows, size: half)
     }
 
     public static func squarePyramid(_ w: P3World, levels: Int, half: Float = 0.5) -> [Int32] {
         guard levels >= 0 else { return [] }
-        return w.sceneSquarePyramid(levels: levels, half: half)
+        return w.fixture(P3WireOp.sceneSquarePyramid, count: levels, size: half)
     }
 
     public static func heightfieldGround(_ w: P3World, cells: Int = 32, size: Float = 40) -> Int32 {
-        w.sceneHeightfieldGround(cells: max(0, cells), size: size)
+        w.fixture(P3WireOp.sceneHeightfieldGround, count: max(0, cells), size: size).first ?? -1
     }
 
     public static func walls(_ w: P3World, half: Float, height: Float) {
-        w.sceneWalls(half: half, height: height)
+        _ = w.fixture(P3WireOp.sceneWalls, size: half, extra: height)
     }
 
     public static func hullPoints(_ rng: inout Random, radius: Float) -> [V3] {
@@ -333,6 +332,6 @@ public enum P3Scenes {
 
     public static func mixed(_ w: P3World, count: Int, seed: UInt64 = 7, area: Float = 12) -> [Int32] {
         guard count > 0 else { return [] }
-        return w.sceneMixed(count: count, seed: seed, area: area)
+        return w.fixture(P3WireOp.sceneMixed, count: count, size: area, seed: seed)
     }
 }
