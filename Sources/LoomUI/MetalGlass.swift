@@ -882,12 +882,6 @@ extension LoomTabIconInk where Layer == CALayer {
             [layer.observe(\.contents) { _, _ in changed() }, layer.observe(\.sublayers) { _, _ in changed() }]
         }
     }
-
-    static func bare(_ icon: CALayer, live: Bool) -> CALayer? {
-        guard let layer = LoomLayerCopy(icon, presentation: live)?.make() else { return nil }
-        if icon.mask is LoomInkedIconMask { layer.mask = nil }
-        return layer
-    }
 }
 
 final class MetalTabInkMasks {
