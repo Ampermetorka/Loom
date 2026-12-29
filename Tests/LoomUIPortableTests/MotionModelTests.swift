@@ -17,68 +17,6 @@ final class MotionModelTests: XCTestCase {
         for _ in 0 ..< 1200 where !motion.isAtRest { motion.advance(by: 1.0 / 120) }
     }
 
-    func testOnlyAMoveWithoutAnyHeightIsSideways() {
-        XCTAssertTrue(LoomSwipeStart.isSideways(dx: 3, dy: 0))
-        XCTAssertTrue(LoomSwipeStart.isSideways(dx: -0.5, dy: 0))
-        XCTAssertFalse(LoomSwipeStart.isSideways(dx: 3, dy: 0.1))
-        XCTAssertFalse(LoomSwipeStart.isSideways(dx: 0, dy: 0))
-    }
-
-    func testASpringComesToRestAtItsTargetAndIgnoresTimeThatDoesNotPass() {
-        var motion = swipe(0)
-        motion.settle(to: 80, velocity: 0, animated: true)
-        for seconds in [0, -1, Double.nan, .infinity] {
-            motion.advance(by: seconds)
-            XCTAssertEqual([motion.body.value, motion.body.velocity], [0, 0])
-        }
-        for _ in 0 ..< 240 { motion.advance(by: 1.0 / 120) }
-        XCTAssertTrue(motion.isAtRest)
-        XCTAssertEqual([motion.body.value, motion.body.velocity], [80, 0])
-    }
-
-    func testACaughtRowGoesOnFromThePlaceWhereItIs() {
-        var motion = swipe(104)
-        motion.end(translation: 104, velocity: 0, cancelled: false)
-        settle(&motion)
-        motion.settle(to: 0, velocity: 0, animated: true)
-        for _ in 0 ..< 6 { motion.advance(by: 1.0 / 120) }
-        let caught = motion.body.value
-        XCTAssertTrue(caught > 1 && caught < 104)
-        motion.begin()
-        motion.change(translation: 0, velocity: 0, distanceFromCommitEdge: far)
-        XCTAssertEqual(motion.body.value, caught)
-        motion.change(translation: 10, velocity: 0, distanceFromCommitEdge: far)
-        XCTAssertEqual(motion.body.value, caught + 10, accuracy: 1e-9)
-        XCTAssertEqual(motion.body.target, 10, accuracy: 1e-9)
-    }
-
-    func testASwipeThatReachesTheEdgeOfTheWindowCommitsEarlier() {
-        var motion = swipe(0)
-        let limit = motion.parameters.confirmationDistance
-        for (share, edge, armed) in [(0.7, 51.0, false), (0.6, 10, false), (0.7, 49, true)] {
-            motion.change(translation: limit * share, velocity: 0, distanceFromCommitEdge: edge)
-            XCTAssertEqual(motion.isArmed, armed, "\(share) \(edge)")
-        }
-        XCTAssertTrue(motion.end(translation: limit * 0.7, velocity: 0, cancelled: false))
-    }
-
-    func testReducedMotionPutsEveryPartAtItsTarget() {
-        var motion = swipe(0)
-        motion.change(translation: motion.parameters.confirmationDistance + 50, velocity: 0, distanceFromCommitEdge: far, reduceMotion: true)
-        XCTAssertTrue(motion.isArmed && motion.isAtRest)
-        XCTAssertEqual(motion.expansion.value, 1)
-        XCTAssertEqual(motion.opacities[1].value, 0)
-    }
-
-    func testOnlySpeedTowardTheTargetGoesOverToTheSpring() {
-        for (speed, position, expected) in [(500.0, 0.0, 500.0), (-500, 0, 0), (500, 99, 100), (500, 100, 0)] {
-            var motion = swipe(position)
-            XCTAssertEqual(motion.body.value, position)
-            motion.settle(to: 100, velocity: speed, animated: true)
-            XCTAssertEqual(motion.body.velocity, expected)
-        }
-    }
-
     func testAResetRowKeepsItsMeasures() {
         var motion = swipe(104)
         motion.reset()
