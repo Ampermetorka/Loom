@@ -694,6 +694,7 @@ fn mass_and_inertia_match_sum_over_tetrahedra() {
         let mass = HullBuilder::mass_build(&hull, 2.0);
         let (volume, middle) = tetra_solid(&expected.verts, &expected.faces);
         assert_approx(mass.mass, volume * 2.0, 1e-4 * volume * 2.0, "mass");
+        assert_approx((mass.center - middle).len(), 0.0, 1e-4, "center distance");
         for axis in 0..3 {
             assert_approx(mass.center.axis(axis), middle.axis(axis), 1e-4, "center");
         }
