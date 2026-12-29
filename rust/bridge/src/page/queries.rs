@@ -28,7 +28,7 @@ impl Picture {
 
 #[derive(Default)]
 pub(super) struct Art {
-    held: Map<u64, (Option<Pose>, Vec<Picture>)>,
+    held: Map<u64, (Option<Pose>, Vec<(Picture, Option<u32>)>)>,
 }
 
 impl Art {
@@ -74,7 +74,8 @@ impl Art {
             }
             if let Some(held) = self.held.remove(&sample.id) {
                 let (pose, by) = sample.since(held.0);
-                for picture in &held.1 {
+                for (picture, child) in &held.1 {
+                    if child.is_some_and(|part| scene.exits.skipped.contains(&(sample.id, part))) { continue; }
                     let [width, height] = picture.size;
                     let bounds = picture.place.then(by).bounds(Frame { x: 0., y: 0., width, height });
                     if bounds.x < s.viewport.width && bounds.y < s.viewport.height && bounds.x + bounds.width > 0. && bounds.y + bounds.height > 0. {
@@ -89,7 +90,10 @@ impl Art {
             let start = pictures.partition_point(|(index, _)| *index < source.start);
             let end = pictures.partition_point(|(index, _)| *index < source.end);
             if start < end {
-                let group = pictures[start..end].iter().map(|(_, picture)| picture.clone()).collect();
+                let group = pictures[start..end].iter().map(|(index, picture)| {
+                    let matched = source.matched.iter().find(|(range, _)| range.contains(index));
+                    (picture.clone(), matched.map(|(_, child)| *child))
+                }).collect();
                 active.insert(source.id, (source.entered, group));
             }
         }
