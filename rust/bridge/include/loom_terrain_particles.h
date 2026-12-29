@@ -205,10 +205,9 @@ LoomInstalledBody3D loom_scene_body(uint64_t id, LoomBodySetup3D setup, const ui
 
 typedef struct { float x, z, cell; } LoomParticleSquare;
 
-LoomParticleSquare loom_particle_square(float x, float z, float cell);
 float loom_particle_cell(LoomParticleSquare grid, float x, float z, float extent, double time, LoomRigVector last, double previous);
 float loom_particle_elevation(LoomParticleSquare grid, const float *samples, size_t count, float x, float z);
-uint32_t loom_particle_project(LoomParticleSquare square, LoomTerrainGrid grid, const float *heights, size_t count, LoomRigMatrix world,
+LoomParticleSquare loom_particle_project(float x, float z, float cell, LoomTerrainGrid grid, const float *heights, size_t count, LoomRigMatrix world,
                                const float *obstacles, size_t obstacleCount, float *output, size_t length);
 
 

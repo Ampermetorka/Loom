@@ -115,8 +115,6 @@ final class ParticleHeights3D {
 
     @discardableResult
     func rebuild(scene: Scene3DModel, center: SIMD2<Float>, cell: Float) -> Bool {
-        let next = loom_particle_square(center.x, center.y, cell)
-        guard next.cell > 0 else { return false }
         let terrain = scene.terrainNode(nil)
         let grid = terrain?.terrain?.grid
         let samples = grid?.samples?.heights ?? []
@@ -127,9 +125,9 @@ final class ParticleHeights3D {
         }
         let length = heights.count
         var output = [Float](repeating: 0, count: length)
-        let status = loom_particle_project(next, grid?.bridgeGrid ?? .init(), samples, samples.count,
+        let next = loom_particle_project(center.x, center.y, cell, grid?.bridgeGrid ?? .init(), samples, samples.count,
                                            LoomRigMatrix(terrain?.terrainMatrix ?? M3D.identity), obstacles, obstacles.count, &output, length)
-        guard status == LOOM_BRIDGE_DONE else { return false }
+        guard next.cell > 0 else { return false }
         square = next
         heights = output
         previous = .nan

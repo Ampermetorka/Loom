@@ -4729,11 +4729,6 @@ extern "C" fn loom_particle_read(id: u64, output: *mut FlightOutput, count: usiz
 use crate::terrain_particles::terrain::Square as ParticleSquare;
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_particle_square(x: f32, z: f32, cell: f32) -> ParticleSquare {
-    guard(ParticleSquare::default(), || ParticleSquare::centered(x, z, cell).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_particle_cell(
     grid: ParticleSquare,
     x: f32,
@@ -4755,7 +4750,9 @@ extern "C" fn loom_particle_elevation(square: ParticleSquare, samples: *const f3
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_particle_project(
-    square: ParticleSquare,
+    x: f32,
+    z: f32,
+    cell: f32,
     grid: LoomTerrainGrid,
     heights: *const f32,
     count: usize,
@@ -4764,13 +4761,22 @@ extern "C" fn loom_particle_project(
     obstacle_count: usize,
     output: *mut f32,
     length: usize,
-) -> u32 {
-    fill_from_two(
-        (heights, count),
-        (obstacles, obstacle_count),
-        (output, length),
-        |samples, objects, result| scene::terrain::project(square, grid, samples, world, objects, result).is_some(),
-    )
+) -> ParticleSquare {
+    guard(ParticleSquare::default(), || {
+        if length != loom_terrain_particles::particles::HEIGHT_COUNT {
+            return ParticleSquare::default();
+        }
+        let Some(square) = ParticleSquare::centered(x, z, cell) else {
+            return ParticleSquare::default();
+        };
+        let status = fill_from_two(
+            (heights, count),
+            (obstacles, obstacle_count),
+            (output, length),
+            |samples, objects, result| scene::terrain::project(square, grid, samples, world, objects, result).is_some(),
+        );
+        if status == DONE { square } else { ParticleSquare::default() }
+    })
 }
 
 use scene::rules::{
@@ -6030,6 +6036,26 @@ mod tests {
         panic::panic_any,
         ptr::{null_mut, without_provenance},
     };
+
+    #[test]
+    fn particle_projection_returns_the_aligned_square_only_with_a_complete_field() {
+        let grid = LoomTerrainGrid {
+            width: 0, depth: 0, cell: 0., step: 0., blocks: 0, has_steep: 0, steep: 0,
+        };
+        let project = |cell, out: &mut [f32]| {
+            loom_particle_project(
+                1.25, -0.25, cell, grid, [].as_ptr(), 0, LoomRigMatrix::default(), [].as_ptr(), 0,
+                out.as_mut_ptr(), out.len(),
+            )
+        };
+        let mut out = [7.; 48 * 48];
+        assert_eq!(project(f32::NAN, &mut out).cell, 0.);
+        assert_eq!(project(0.5, &mut out[..20]).cell, 0.);
+        assert_eq!(out, [7.; 48 * 48]);
+        let square = project(0.5, &mut out);
+        assert_eq!((square.x, square.z, square.cell), (-11., -12.5, 0.5));
+        assert_eq!(out, [0.; 48 * 48]);
+    }
 
     #[test]
     fn scroll_offsets_and_end_anchors() {
