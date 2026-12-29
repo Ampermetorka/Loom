@@ -1907,6 +1907,10 @@ impl PageLayout {
         self.effects.get(&element).is_some_and(|fx| fx.bends_bottom)
     }
 
+    pub fn moves_blur(&self, element: u32) -> bool {
+        self.movers.moves_blur(element)
+    }
+
     pub fn has_path(&self, element: u32) -> bool {
         self.effects.get(&element).is_some_and(|fx| fx.path().is_some())
     }

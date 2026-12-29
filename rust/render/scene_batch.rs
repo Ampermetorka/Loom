@@ -1597,11 +1597,17 @@ impl Painter<'_> {
             host::soft::loom_blur_begin();
         }
         let (before, layer) = (batch.sources.len(), batch.marks.here());
+        let command = batch.marks.found.last().filter(|_| batch.marks.depth > 0 && batch.hosted_depth == 0 && !self.scene.exits.sources.is_empty()).map(|mark| mark.0);
         let result = self.posed(batch, range, canvas, look);
         if look.blur > 0. {
             super::exit_groups::preserve(&mut batch.sources[before..]);
             let transform = look.deep.map_or(canvas.t, |tilt| tilt.flat);
-            Marks::close_layer(batch, layer, |batch| super::exit_groups::end_blur(batch, (look.blur * transform.magnitude()) as f32));
+            let sigma = (look.blur * transform.magnitude()) as f32;
+            let moves = self.layout.is_some_and(|layout| layout.moves_blur(look.own));
+            Marks::close_layer(batch, layer, |batch| match command {
+                Some(command) => super::exit_groups::end_held_blur(batch, sigma, command, moves),
+                None => super::exit_groups::end_blur(batch, sigma),
+            });
             self.blurs -= 1;
         }
         result
