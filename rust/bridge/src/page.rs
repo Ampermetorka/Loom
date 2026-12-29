@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub(crate) mod audio;
+pub(crate) mod document;
 pub(crate) mod expression;
 mod frame;
 pub(crate) mod flights;

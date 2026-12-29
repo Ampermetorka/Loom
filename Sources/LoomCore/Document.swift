@@ -1,3 +1,5 @@
+import CLoomBridge
+import LoomBridge
 import Foundation
 import LoomGeometry
 
@@ -1035,66 +1037,19 @@ extension Document {
     public var hasKeyFields: Bool { nodes.contains { $0.kind == .timePicker || $0.kind == .codeField || $0.kind == .keyEntry } }
 
     public var keyedListSlots: [LoomKeyedListSlot] {
-        guard !nodes.isEmpty, root >= 0, Int(root) < nodes.count else { return [] }
-        struct Candidate {
-            var extractor: ListKeyExtractor
-            var hasLazy: Bool
-            var conflicted: Bool
-        }
-        var candidates: [ListTarget: Candidate] = [:]
-        var order: [ListTarget] = []
-
-        func parseTarget(_ node: Node) -> ListTarget? {
-            guard case let .expr(x)? = node.prop(.items), x >= 0, Int(x) < exprs.count else { return nil }
-            return ListTarget.from(expr: exprs[Int(x)], slotLimit: state.count)
-        }
-
-        func visit(_ id: Int32, inLazy: Bool, depth: Int) {
-            guard depth < 128, id >= 0, Int(id) < nodes.count else { return }
-            let node = nodes[Int(id)]
-            if node.kind == .forEach {
-                if let target = parseTarget(node) {
-                    if let extractor = ListKeyExtractor.pure(node: node, exprs: exprs) {
-                        if var existing = candidates[target] {
-                            if existing.extractor != extractor {
-                                existing.conflicted = true
-                            }
-                            if inLazy { existing.hasLazy = true }
-                            candidates[target] = existing
-                        } else {
-                            order.append(target)
-                            candidates[target] = Candidate(extractor: extractor, hasLazy: inLazy, conflicted: false)
-                        }
-                    } else {
-                        if var existing = candidates[target] {
-                            existing.conflicted = true
-                            candidates[target] = existing
-                        } else {
-                            order.append(target)
-                            candidates[target] = Candidate(extractor: .identity, hasLazy: false, conflicted: true)
-                        }
-                    }
-                }
-                for c in node.children { visit(c, inLazy: false, depth: depth + 1) }
-                return
+        memoized("keyedListSlots") {
+            let input = Array(encoded())
+            guard let bytes = try? loom_document_lists(0, input, input.count).bytes() else { return [] }
+            var reader = LoomRustReader(bytes)
+            let slots: [LoomKeyedListSlot]? = reader.items(minimum: 6) { r in
+                guard let slot = r.count(), state.indices.contains(slot), let hasField = r.byte(), hasField <= 1 else { return nil }
+                let field = hasField == 1 ? r.text() : nil
+                guard hasField == 0 || field != nil, let hasPath = r.byte(), hasPath <= 1 else { return nil }
+                let path = hasPath == 1 ? r.items(minimum: 4) { $0.text() } : nil
+                guard hasPath == 0 || path != nil else { return nil }
+                return LoomKeyedListSlot(slot: slot, slotName: state[slot].name, field: field, keyPath: path, isLazy: true)
             }
-            let childLazy: Bool
-            if node.kind == .list || node.kind == .hlist {
-                childLazy = true
-            } else if node.kind.isTransparent {
-                childLazy = inLazy
-            } else {
-                childLazy = false
-            }
-            for c in node.children { visit(c, inLazy: childLazy, depth: depth + 1) }
+            return reader.isAtEnd ? slots ?? [] : []
         }
-
-        visit(root, inLazy: false, depth: 0)
-        var out: [LoomKeyedListSlot] = []
-        for target in order {
-            guard let c = candidates[target], !c.conflicted, c.hasLazy else { continue }
-            out.append(LoomKeyedListSlot(slot: target.slot, slotName: state[target.slot].name, field: target.field, keyPath: c.extractor.keyPath, isLazy: true, extractor: c.extractor))
-        }
-        return out
     }
 }

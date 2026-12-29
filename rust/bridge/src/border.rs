@@ -345,6 +345,7 @@ crate::border! {
     answer loom_shader_source = crate::shader::metal_source;
     answer loom_shader_diagnostic = crate::shader::metal_diagnostic;
     answer loom_page_compile_plan = crate::page::compile_plan;
+    answer loom_document_lists = crate::page::document::lists;
     answer loom_expression_prepare = crate::page::expression::prepare;
     answer loom_markdown_template = crate::markdown::template;
     answer loom_markdown_insert = crate::markdown::insert;
