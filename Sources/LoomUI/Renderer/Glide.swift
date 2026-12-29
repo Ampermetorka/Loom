@@ -115,11 +115,11 @@ extension Screen {
     }
 
     func holdsWheel(_ child: Screen, at p: CGPoint) -> Bool {
-        wheelPath.continues(at: p, clock.now, within: scrollRouter.gestureTimeout) && wheelPath.screens.contains { $0 === child }
+        (top.scrollingByTouch || wheelPath.continues(at: p, clock.now, within: scrollRouter.gestureTimeout)) && wheelPath.screens.contains { $0 === child }
     }
 
     func followsWheel(at p: CGPoint) -> Bool {
-        wheelPath.continues(at: p, clock.now, within: scrollRouter.gestureTimeout) && !wheelPath.screens.isEmpty
+        (top.scrollingByTouch || wheelPath.continues(at: p, clock.now, within: scrollRouter.gestureTimeout)) && !wheelPath.screens.isEmpty
     }
 
     func latchWheel(over under: Screen?, at p: CGPoint) {

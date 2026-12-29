@@ -97,6 +97,7 @@ final class GlideTests: ScreenTestCase {
         XCTAssertTrue(root.scroll(point, dx: 0, dy: -10, precise: true))
         XCTAssertGreaterThan(probes, 0)
         probes = 0
+        now += 1
         for _ in 0..<4 { XCTAssertTrue(root.scroll(point, dx: 0, dy: -10, precise: true)) }
         _ = root.lift()
         XCTAssertEqual(glide(root, dy: -10, steps: 4), 4)

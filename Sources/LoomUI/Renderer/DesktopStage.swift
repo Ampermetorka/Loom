@@ -2451,7 +2451,7 @@ public final class DesktopStage: LoomWindowSystem {
         let began = !scrolling
         scrolling = true
         cancelRest()
-        if Screen.endsScrollAtRest { cancelRest = screen.clock.schedule(screen.scrollRouter.gestureTimeout) { [weak self] in _ = self?.endScroll(.ended) } }
+        if Screen.endsScrollAtRest, !screen.scrollingByTouch { cancelRest = screen.clock.schedule(screen.scrollRouter.gestureTimeout) { [weak self] in _ = self?.endScroll(.ended) } }
         gesture = began ? .began : .changed
         if began { offered = [] }
         let step = wheel(gesture, p, dx: dx, dy: dy)

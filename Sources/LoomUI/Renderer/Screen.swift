@@ -376,7 +376,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if begins, precise {
                 rustWheelPoint = p
                 cancelScrollEnd?()
-                cancelScrollEnd = Self.endsScrollAtRest ? clock.schedule(scrollRouter.gestureTimeout) { [weak self] in self?.endRustWheel(8) } : {}
+                cancelScrollEnd = Self.endsScrollAtRest && !top.scrollingByTouch ? clock.schedule(scrollRouter.gestureTimeout) { [weak self] in self?.endRustWheel(8) } : {}
             }
             if phase == 0 { hoverAfterScroll(p) }
             return phase == 0
@@ -2665,7 +2665,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         scrollModifiers = modifiers
         if precise {
             painter.swipes.noteWheel(within: scrollRouter.gestureTimeout)
-            wheelPath.follow(p, clock.now, within: scrollRouter.gestureTimeout)
+            if !top.scrollingByTouch || wheelPath.last == nil { wheelPath.follow(p, clock.now, within: scrollRouter.gestureTimeout) }
             if let owner = wheelPath.owner, !owner.isPager || !fieldIsVisible(owner) || isBusy(owner) {
                 wheelPath.owner = nil
                 scrollRouter.reset()
