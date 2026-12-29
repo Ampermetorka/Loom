@@ -13,6 +13,13 @@ import PlatformServices
 import XCTest
 
 final class DesktopStageTests: LayerWindowTestCase {
+    func testHostedLayerDepthSinksItsView() {
+        let view = LoomLayerView(SimpleLayer())
+        XCTAssertFalse(DesktopStage.isSunk(view))
+        view.hosted.zPosition = -1
+        XCTAssertTrue(DesktopStage.isSunk(view))
+    }
+
     func testPictureCacheReleasesDetachedSource() throws {
         final class Source: LoomImageSource {
             var requests = 0
