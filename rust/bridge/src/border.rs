@@ -8248,6 +8248,8 @@ control_calls! {
         lend_optional(data, count, ParsedCurve::value);
     fn loom_curve_bezier(a:f64,b:f64,c:f64,d:f64) -> ParsedCurve = ParsedCurve::default(),
         ParsedCurve::bezier([a, b, c, d]);
+    fn loom_curve_continue(curve:ParsedCurve,distance:f64,remaining:f64,next:f64) -> ParsedCurve = ParsedCurve::default(),
+        curve.continuing(distance, remaining, next);
 }
 
 control_calls! {
