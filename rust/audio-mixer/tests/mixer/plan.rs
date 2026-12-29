@@ -37,6 +37,51 @@ fn passing_is_the_same_as_taking() {
 }
 
 #[test]
+fn passing_large_counts_does_not_overflow() {
+    let mut looping = ReadHead::new(100, 1, true, 10.0);
+    looping.pass(usize::MAX);
+    assert_eq!(looping.cursor(), ((usize::MAX - 91) % 100) + 1);
+
+    let mut looping_from_zero = ReadHead::new(100, 1, true, 0.0);
+    looping_from_zero.pass(0);
+    assert_eq!(looping_from_zero.cursor(), 0);
+    looping_from_zero.pass(usize::MAX);
+    assert_eq!(looping_from_zero.cursor(), ((usize::MAX - 1) % 100) + 1);
+
+    let mut looping_from_end = ReadHead::new(100, 1, true, 100.0);
+    looping_from_end.pass(usize::MAX);
+    assert_eq!(looping_from_end.cursor(), ((usize::MAX - 1) % 100) + 1);
+
+    let mut once = ReadHead::new(100, 1, false, 10.0);
+    once.pass(usize::MAX);
+    assert_eq!(once.cursor(), 100);
+
+    let mut empty_loop = ReadHead::new(0, 1, true, 0.0);
+    empty_loop.pass(0);
+    assert_eq!(empty_loop.cursor(), 0);
+    empty_loop.pass(usize::MAX);
+    assert_eq!(empty_loop.cursor(), 0);
+
+    let mut empty_once = ReadHead::new(0, 1, false, 0.0);
+    empty_once.pass(usize::MAX);
+    assert_eq!(empty_once.cursor(), 0);
+
+    let mut huge = ReadHead::new(usize::MAX, 1, true, 0.0);
+    huge.pass(usize::MAX);
+    assert_eq!(huge.cursor(), usize::MAX);
+    huge.pass(usize::MAX);
+    assert_eq!(huge.cursor(), usize::MAX);
+
+    let mut huge_once = ReadHead::new(usize::MAX, 1, false, f64::INFINITY);
+    huge_once.pass(usize::MAX);
+    assert_eq!(huge_once.cursor(), usize::MAX);
+
+    let mut single = ReadHead::new(1, 1, true, 1.0);
+    single.pass(usize::MAX);
+    assert_eq!(single.cursor(), 1);
+}
+
+#[test]
 fn a_clip_needs_whole_frames_and_a_rate() {
     assert!(Clip::new(vec![0.0; 6], 2, 48_000).is_ok());
     let refused = [

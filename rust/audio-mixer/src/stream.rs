@@ -48,13 +48,13 @@ impl ReadHead {
     }
 
     pub fn pass(&mut self, count: usize) {
-        if count == 0 {
-            return;
-        }
-        if self.loops && self.frames > 0 {
-            self.cursor = (self.cursor + count - 1) % self.frames + 1;
+        let rest = self.frames - self.cursor;
+        if count <= rest {
+            self.cursor += count;
+        } else if self.loops && self.frames > 0 {
+            self.cursor = (count - rest - 1) % self.frames + 1;
         } else {
-            self.cursor = (self.cursor + count).min(self.frames);
+            self.cursor = self.frames;
         }
     }
 
