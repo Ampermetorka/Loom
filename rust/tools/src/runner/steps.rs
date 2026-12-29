@@ -245,6 +245,78 @@ pub fn expect_count(
     }
 }
 
+pub fn verb(command: &str) -> &str {
+    match command {
+        "menu" => "open the menu of",
+        "type" => "type into",
+        "select" => "select in",
+        _ => command,
+    }
+}
+
+pub fn missing(command: &str, id: &str) -> String {
+    let verb = verb(command);
+    format!(
+        "cannot {verb} #{id}: no element has this id. Rows of a lazy List exist only near the viewport; scroll(…) first"
+    )
+}
+
+pub fn duplicates(id: &str, count: usize) -> String {
+    if count > 1 {
+        format!(
+            "; {count} elements have id {id} and the first one with a size is used, so give each one its own id"
+        )
+    } else {
+        String::new()
+    }
+}
+
+pub fn check_kind(command: &str, id: &str, kind: u8) -> Result<(), String> {
+    use loom_compiler::NodeKind;
+    match command {
+        "tap" if kind == NodeKind::Segments as u8 => Err(format!(
+            "cannot tap #{id}: it is a Segments control, and a tap does not say which segment; use select(\"{id}\", index)"
+        )),
+        "select" if kind != NodeKind::Segments as u8 => Err(format!(
+            "cannot select in #{id}: it is not a Segments control"
+        )),
+        _ => Ok(()),
+    }
+}
+
+pub fn typing(id: &str, kind: u8, secret: bool, disabled: bool) -> Result<(), String> {
+    use loom_compiler::NodeKind;
+    if kind != NodeKind::TextField as u8
+        && kind != NodeKind::SearchField as u8
+        && !(kind == NodeKind::CodeField as u8 && secret)
+    {
+        return Err(format!(
+            "cannot type into #{id}: it is not a TextField or SearchField"
+        ));
+    }
+    if disabled {
+        return Err(format!("cannot type into #{id}: it is disabled"));
+    }
+    Ok(())
+}
+
+pub fn no_reveal(id: &str) -> String {
+    format!("cannot swipe #{id}: neither it nor a view around it has .reveal(…) {{ … }}")
+}
+
+pub fn swipe(id: &str, option: &str, options: Vec<&str>, disabled: bool) -> Result<(), String> {
+    if !options.iter().any(|id| loom_strings::equal(id, option)) {
+        return Err(format!(
+            "#{id} has no swipe action \"{option}\"; its actions: {}",
+            options.join(", ")
+        ));
+    }
+    if disabled {
+        return Err(format!("cannot swipe #{id}: the row is disabled"));
+    }
+    Ok(())
+}
+
 pub fn select_index(
     id: &str,
     index: f64,

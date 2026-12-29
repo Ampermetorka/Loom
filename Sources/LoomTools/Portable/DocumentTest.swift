@@ -221,36 +221,42 @@ extension LoomTestScreen {
         test.observeCommand?(args.name, args.positional, args.named)
         let plan = try args.plan()
         let id = plan.id
-        func existing(_ verb: String) throws -> Element {
-            try target ?? self.existing(id, verb)
+        func existing() throws -> Element {
+            let view = target ?? element(id)
+            let reason: String?
+            switch args.name {
+            case "tap": reason = view.flatMap(tapProblem)
+            case "type", "menu", "focus", "select": reason = view.flatMap(hiddenReason)
+            default: reason = nil
+            }
+            let repeats = reason != nil && (args.name == "tap" || args.name == "type") ? matches(id).count : 0
+            let packet = LoomRustPacket(.list([
+                .string(args.name), .string(id), .int(view.map { Int($0.kind.rawValue) } ?? -1),
+                .bool(view?.style.secretField.isEmpty == false), .bool(view?.style.disabled == true),
+                reason.map(Value.string) ?? .null, .int(repeats), plan.issue.map(Value.string) ?? .null,
+                .double(plan.number), .int(view?.style.steps.asList?.count ?? 0),
+                .string(args.name == "select" ? args.positional[1].text : "")
+            ]))
+            _ = try LoomToolRequest.send(3, packet.bytes)
+            guard let view else { throw LoomBridgeError.failed }
+            return view
         }
         switch args.name {
         case "set":
             try set(args.named)
         case "tap":
-            let element = try existing("tap")
-            if element.kind == .segments { throw LoomToolError("cannot tap #\(id): it is a Segments control, and a tap does not say which segment; use select(\"\(id)\", index)") }
-            if let problem = tapProblem(element) { throw LoomToolError("cannot tap #\(id): \(problem)\(duplicates(id))") }
-            try plan.checkTarget()
+            let element = try existing()
             guard tap(element, at: plan.point) else { throw LoomToolError("cannot tap #\(id)") }
         case "type":
-            let element = try existing("type into")
-            if let hidden = hiddenReason(element) { throw LoomToolError("cannot type into #\(id): \(hidden)\(duplicates(id))") }
-            guard element.kind == .textField || element.kind == .searchField || (element.kind == .codeField && !element.style.secretField.isEmpty) else { throw LoomToolError("cannot type into #\(id): it is not a TextField or SearchField") }
-            guard !element.style.disabled else { throw LoomToolError("cannot type into #\(id): it is disabled") }
-            try plan.checkTarget()
+            let element = try existing()
             guard enter(plan.text, into: element) else {
                 throw LoomToolError("cannot type into #\(id): it has no text: $binding or onChange, or its secret field is not on screen")
             }
         case "menu":
-            let element = try existing("open the menu of")
-            if let hidden = hiddenReason(element) { throw LoomToolError("cannot open the menu of #\(id): \(hidden)") }
-            try plan.checkTarget()
+            let element = try existing()
             guard try openMenu(of: element, at: plan.point) else { throw LoomToolError("cannot open the menu of #\(id): neither it nor a view around it has .onMenu { … }") }
         case "focus":
-            let element = try existing("focus")
-            if let hidden = hiddenReason(element) { throw LoomToolError("cannot focus #\(id): \(hidden)") }
-            try focus(on: element)
+            try focus(on: existing())
         case "key":
             guard try press(id) else { throw LoomToolError("unsupported key \(id)") }
         case "scroll":
@@ -261,30 +267,18 @@ extension LoomTestScreen {
             self.scroll(scroll, by: plan.number - (plan.absolute ? Double(scroll.scrollPosition) : 0))
         case "swipe":
             let option = plan.text
-            let found = try existing("swipe")
-            var row: Element? = found
+            var row: Element? = try existing()
             while let candidate = row, candidate.style.onReveal == nil { row = candidate.parent }
-            guard let row, let action = row.style.onReveal, case let .record(reveal) = row.style.reveal else {
-                throw LoomToolError("cannot swipe #\(id): neither it nor a view around it has .reveal(…) { … }")
-            }
-            let options = ["leading", "trailing"].flatMap { reveal[$0]?.asList ?? [] }.compactMap { $0.fixtureFields?["id"]?.asString }
-            guard options.contains(option) else {
-                throw LoomToolError("#\(id) has no swipe action \"\(option)\"; its actions: \(options.joined(separator: ", "))")
-            }
-            guard !row.style.disabled else { throw LoomToolError("cannot swipe #\(id): the row is disabled") }
+            let packet = LoomRustPacket(.list([.string("reveal"), .string(id), .string(option), row?.style.reveal ?? .null, .bool(row?.style.disabled == true)]))
+            _ = try LoomToolRequest.send(3, packet.bytes)
+            guard let row, let action = row.style.onReveal else { throw LoomBridgeError.failed }
             runtime.perform(action: action, on: row, arguments: [.string(option)])
         case "select":
-            let element = try existing("select in")
-            guard element.kind == .segments else { throw LoomToolError("cannot select in #\(id): it is not a Segments control") }
-            if let hidden = hiddenReason(element) { throw LoomToolError("cannot select in #\(id): \(hidden)") }
-            try plan.checkTarget()
-            let index = plan.number
-            let titles = element.style.steps.asList?.count ?? 0
-            _ = try LoomToolRequest.run("step", ["name": id, "index": index, "text": args.positional[1].text, "count": titles])
-            guard try select(Int(index), in: element) else { throw LoomToolError("cannot select in #\(id): it is disabled or busy") }
+            let element = try existing()
+            guard try select(Int(plan.number), in: element) else { throw LoomToolError("cannot select in #\(id): it is disabled or busy") }
         case "move":
             let index = Int(plan.number)
-            let found = try existing("move")
+            let found = try existing()
             if found.parent == nil, found !== runtime.root, !id.isEmpty, let page = runtime.handle {
                 let bytes = Array("\(index)\n\(id)".utf8)
                 if let plan = try? page.use({ try loom_cli_move($0, bytes, bytes.count).bytes() }) {
@@ -330,13 +324,6 @@ extension LoomTestScreen {
         if let exceeded = runtime.exceeded { throw LoomToolError(exceeded) }
     }
 
-    private func existing(_ id: String, _ verb: String) throws -> Element {
-        guard let element = element(id) else {
-            throw LoomToolError("cannot \(verb) #\(id): no element has this id. Rows of a lazy List exist only near the viewport; scroll(…) first")
-        }
-        return element
-    }
-
     private func matches(_ id: String) -> [Element] {
         guard let root = runtime.root else { return [] }
         var found: [Element] = root.style.id == id ? [root] : []
@@ -370,11 +357,6 @@ extension LoomTestScreen {
     @_spi(LoomDesktop) public func element(_ id: String) -> Element? {
         guard let root = runtime.root, let first = LoomInputLookup.element(id: id, in: root) else { return nil }
         return first.frame.isEmpty ? matches(id).first { !$0.frame.isEmpty } ?? first : first
-    }
-
-    private func duplicates(_ id: String) -> String {
-        let count = matches(id).count
-        return count > 1 ? "; \(count) elements have id \(id) and the first one with a size is used, so give each one its own id" : ""
     }
 
     private func frame(of element: Element) -> CGRect {

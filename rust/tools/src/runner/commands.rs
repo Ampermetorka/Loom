@@ -9,7 +9,8 @@ use crate::{
     protocol::Fields,
     scenario,
 };
-use loom_compiler::{NodeKind, PropKey, syntax::Expr};
+use loom_compiler::{PropKey, syntax::Expr};
+use super::steps;
 use loom_runtime::session::Event;
 
 pub(super) use super::steps::Args;
@@ -194,8 +195,8 @@ impl Screen<'_> {
         }
         Some(format!("it is not visible ({place}){duplicates}"))
     }
-    fn existing(&self, id: &str, verb: &str) -> Result<usize, String> {
-        self.index(id).ok_or_else(||format!("cannot {verb} #{id}: no element has this id. Rows of a lazy List exist only near the viewport; scroll(…) first"))
+    fn existing(&self, id: &str, command: &str) -> Result<usize, String> {
+        self.index(id).ok_or_else(|| steps::missing(command, id))
     }
     fn target(&self, i: usize, key: PropKey) -> Option<usize> {
         self.ancestors(i)
@@ -313,16 +314,12 @@ impl Screen<'_> {
             "tap" | "menu" => {
                 let id = plan.id;
                 let menu = args.name == "menu";
-                let verb = if menu { "open the menu of" } else { "tap" };
+                let verb = steps::verb(args.name);
                 let i = match target {
                     Some(i) => i,
-                    None => self.existing(id, verb)?,
+                    None => self.existing(id, args.name)?,
                 };
-                if !menu && self.runtime.instances()[i].kind == NodeKind::Segments as u8 {
-                    return Err(format!(
-                        "cannot tap #{id}: it is a Segments control, and a tap does not say which segment; use select(\"{id}\", index)"
-                    ));
-                }
+                steps::check_kind(args.name, id, self.runtime.instances()[i].kind)?;
                 let reach = self.transformed_reach(i)?;
                 let prepared = reach.is_some();
                 if let Some(reason) = self.hidden_reason(i, id, !menu, reach) {
@@ -340,7 +337,7 @@ impl Screen<'_> {
                 let id = plan.id;
                 let i = match target {
                     Some(i) => i,
-                    None => self.existing(id, "type into")?,
+                    None => self.existing(id, args.name)?,
                 };
                 if let Some(reason) = self.test_obstacle(i, id, true)? {
                     return Err(format!("cannot type into #{id}: {reason}"));
@@ -349,17 +346,7 @@ impl Screen<'_> {
                 let secret = self
                     .property(i, PropKey::SecretField)
                     .is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()));
-                if kind != NodeKind::TextField as u8
-                    && kind != NodeKind::SearchField as u8
-                    && !(kind == NodeKind::CodeField as u8 && secret)
-                {
-                    return Err(format!(
-                        "cannot type into #{id}: it is not a TextField or SearchField"
-                    ));
-                }
-                if self.flag(i, PropKey::Disabled) {
-                    return Err(format!("cannot type into #{id}: it is disabled"));
-                }
+                steps::typing(id, kind, secret, self.flag(i, PropKey::Disabled))?;
                 let mut text = self.text(i);
                 plan.check_target()?;
                 text.push_str(plan.text);
@@ -374,13 +361,9 @@ impl Screen<'_> {
                 let id = plan.id;
                 let i = match target {
                     Some(i) => i,
-                    None => self.existing(id, "select in")?,
+                    None => self.existing(id, args.name)?,
                 };
-                if self.runtime.instances()[i].kind != NodeKind::Segments as u8 {
-                    return Err(format!(
-                        "cannot select in #{id}: it is not a Segments control"
-                    ));
-                }
+                steps::check_kind(args.name, id, self.runtime.instances()[i].kind)?;
                 if let Some(reason) = self.test_obstacle(i, id, false)? {
                     return Err(format!("cannot select in #{id}: {reason}"));
                 }
@@ -401,35 +384,23 @@ impl Screen<'_> {
                 let option = plan.text;
                 let i = match target {
                     Some(i) => i,
-                    None => self.existing(id, "swipe")?,
+                    None => self.existing(id, args.name)?,
                 };
-                let Some(row) = self.target(i, PropKey::OnReveal) else {
-                    return Err(format!(
-                        "cannot swipe #{id}: neither it nor a view around it has .reveal(…) {{ … }}"
-                    ));
-                };
+                let row = self.target(i, PropKey::OnReveal).ok_or_else(|| steps::no_reveal(id))?;
                 let reveal = self.property(row, PropKey::Reveal).unwrap_or_default();
                 let options = ["leading", "trailing"]
                     .iter()
                     .flat_map(|k| reveal.field(k).as_list().unwrap_or_default())
                     .filter_map(|v| v.string("id"))
                     .collect::<Vec<_>>();
-                if !options.iter().any(|id| loom_strings::equal(id, option)) {
-                    return Err(format!(
-                        "#{id} has no swipe action \"{option}\"; its actions: {}",
-                        options.join(", ")
-                    ));
-                }
-                if self.flag(row, PropKey::Disabled) {
-                    return Err(format!("cannot swipe #{id}: the row is disabled"));
-                }
+                steps::swipe(id, option, options, self.flag(row, PropKey::Disabled))?;
                 self.activate(row, PropKey::OnReveal, &[Value::string(option)])
             }
             "focus" => {
                 let id = plan.id;
                 let i = match target {
                     Some(i) => i,
-                    None => self.existing(id, "focus")?,
+                    None => self.existing(id, args.name)?,
                 };
                 if let Some(reason) = self.test_obstacle(i, id, false)? {
                     return Err(format!("cannot focus #{id}: {reason}"));
@@ -465,7 +436,7 @@ impl Screen<'_> {
                 let id = plan.id;
                 let i = match target {
                     Some(i) => i,
-                    None => self.existing(id, "move")?,
+                    None => self.existing(id, args.name)?,
                 };
                 self.move_row(i, id, index)
             }

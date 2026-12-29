@@ -30,12 +30,6 @@ pub(super) fn call(request: &Value) -> Result<String, String> {
         steps::expect_count(command, name, request.field("expected"), count)?;
         return Ok(String::new());
     }
-    if let Some(index) = request.field("index").as_finite_double() {
-        steps::select_index(name, index, count, || {
-            request.string("text").unwrap_or_default().to_owned()
-        })?;
-        return Ok(String::new());
-    }
     let keys = request.field("keys").as_list().ok_or("missing keys")?;
     let keys = keys
         .iter()
@@ -59,8 +53,92 @@ fn scalar(input: Input<'_>) -> Value {
     }
 }
 
+fn field<'a>(fields: &'a [(&str, Input<'a>)], key: &str) -> Option<Input<'a>> {
+    fields
+        .iter()
+        .find_map(|(name, input)| (*name == key).then_some(*input))
+}
+
+fn swipe<'a>(id: &str, option: &str, reveal: Input<'a>, disabled: bool) -> Result<String, String> {
+    let Input::Record(fields) = reveal else {
+        return Err(steps::no_reveal(id));
+    };
+    let options = ["leading", "trailing"]
+        .into_iter()
+        .filter_map(|key| match field(fields, key)? {
+            Input::List(items) => Some(items),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|item| {
+            let Input::Record(option) = item else {
+                return None;
+            };
+            let Input::Text(id) = field(option, "id")? else {
+                return None;
+            };
+            Some(id)
+        })
+        .collect();
+    steps::swipe(id, option, options, disabled)?;
+    Ok(String::new())
+}
+
+fn target(command: &str, id: &str, fields: &[Input<'_>]) -> Option<Result<String, String>> {
+    let [
+        Input::Int(kind),
+        Input::Bool(secret),
+        Input::Bool(disabled),
+        reason,
+        Input::Int(duplicates),
+        issue,
+        Input::Double(index),
+        Input::Int(count),
+        Input::Text(text),
+    ] = fields
+    else {
+        return None;
+    };
+    Some((|| {
+        let kind = u8::try_from(*kind).map_err(|_| steps::missing(command, id))?;
+        steps::check_kind(command, id, kind)?;
+        if let Input::Text(reason) = reason {
+            let suffix = steps::duplicates(id, *duplicates as usize);
+            return Err(format!(
+                "cannot {} #{id}: {reason}{suffix}",
+                steps::verb(command)
+            ));
+        }
+        if command == "type" {
+            steps::typing(id, kind, *secret, *disabled)?;
+        }
+        if let Input::Text(issue) = issue {
+            return Err(issue.to_string());
+        }
+        if command == "select" {
+            steps::select_index(id, *index, *count as usize, || text.to_string())?;
+        }
+        Ok(String::new())
+    })())
+}
+
 pub(super) fn plan(bytes: &[u8]) -> Option<Result<String, String>> {
     packet::unpacked(bytes, 2_000_000, |value| {
+        if let Input::List(
+            [
+                Input::Text("reveal"),
+                Input::Text(id),
+                Input::Text(option),
+                reveal,
+                Input::Bool(disabled),
+            ],
+        ) = value
+        {
+            return Some(swipe(id, option, *reveal, *disabled));
+        }
+        if let Input::List([Input::Text(name), Input::Text(id), fields @ ..]) = value {
+            return target(name, id, fields);
+        }
         let Input::List([Input::Text(name), Input::List(pos), Input::Record(fields)]) = value
         else {
             return None;
