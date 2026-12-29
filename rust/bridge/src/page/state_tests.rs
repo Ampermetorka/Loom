@@ -1928,6 +1928,61 @@ fn hosted_app_keeps_local_updates_around_an_uninstalled_action() {
 }
 
 #[test]
+fn a_question_that_changes_nothing_keeps_the_revision() {
+    extern "C" fn host(_: u64, _: u32, _: u64, _: usize) {}
+    let document = motion_tests::test_document(
+        r#"
+            import haptic
+            state n = 0
+            on claims(x, y) { emit("answer", ["claims": x > y]) }
+            on add() { n += 1; emit("answer", n) }
+            on buzz() { haptic.tap(); emit("answer", true) }
+            on later() { after(0.3) { n = 9 }; emit("answer", true) }
+            on move() { withAnimation(0.4) { n += 1 } }
+            Text(str(n))
+        "#,
+    );
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    let opened = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, host));
+    assert_eq!(opened.state, crate::DONE);
+    let page = opened.id;
+    ask(page, &[text("theme"), vec![7, 0, 0, 0, 0], vec![0]]).unwrap();
+    let tap = list(&[text("haptic.tap"), int(1), int(0), int(0), int(2)]);
+    ask(page, &[text("bindings"), list(&[tap])]).unwrap();
+    let revision = || {
+        let handle = crate::find::<crate::page::PageHandle>(page).unwrap();
+        let guard = handle.lock().unwrap();
+        guard.as_ref().unwrap().page.snapshot().unwrap().session.revision()
+    };
+    let call = |name: &str, args: &[Vec<u8>]| ask(page, &[text("send"), int(1), list(&[int(1), text(name), list(args)])]).unwrap();
+    let says = |reply: &[u8], word: &str| reply.windows(word.len()).any(|part| part == word.as_bytes());
+    let point = [int(2), int(1)];
+    let opened = revision();
+    for _ in 0..3 {
+        assert!(says(&call("claims", &point), "claims"));
+    }
+    assert_eq!(revision(), opened);
+    for owner in [vec![text("")], vec![text(""), vec![2]], vec![]] {
+        let mut event = vec![int(9), int(0), list(&point)];
+        event.extend(owner);
+        let reply = ask(page, &[text("send"), int(1), list(&event)]).unwrap();
+        assert!(says(&reply, "claims"));
+        assert_eq!(revision(), opened);
+    }
+    for name in ["add", "buzz", "later", "move"] {
+        let before = revision();
+        call(name, &[]);
+        assert_eq!(revision(), before + 1, "{name}");
+    }
+    let animated = revision();
+    call("claims", &point);
+    assert_eq!(revision(), animated + 1);
+    call("claims", &point);
+    assert_eq!(revision(), animated + 1);
+    assert!(crate::free(page));
+}
+
+#[test]
 fn installed_action_bindings_apply_to_an_open_page() {
     let page = motion_tests::test_page(
         "import haptic\nstate count = 0\non press() { count += 1; haptic.tap() }\nRect().height(20)",
