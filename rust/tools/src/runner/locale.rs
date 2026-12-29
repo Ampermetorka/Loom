@@ -241,18 +241,18 @@ impl Formats {
                     Input::Text(&numbers::file_size(count, exponent)),
                 ]);
             }
-            DURATION => Some(if text(1)? == Some("full") {
+            DURATION => {
+                let locale = self.full_duration.map_or_else(refused, Ok)?;
                 let seconds = double(0)?;
                 if !(0.0..=MAX_DURATION_SECONDS).contains(&seconds) {
                     return batch.push(&[Input::Null]);
                 }
-                self.full_duration
-                    .map_or_else(refused, Ok)?
-                    .write(seconds as i64)
-            } else {
-                english(usize::MAX)?;
-                numbers::short_duration(double(0)?)
-            }),
+                Some(if text(1)? == Some("full") {
+                    locale.write(seconds as i64)
+                } else {
+                    numbers::short_duration(seconds, locale)
+                })
+            }
             DATE => {
                 let language = language(2)?;
                 let option = argument(1);
@@ -498,5 +498,26 @@ mod tests {
             FullDuration::named("en_US").unwrap().write(61),
             "1 minute, 1 second"
         );
+    }
+
+    #[test]
+    fn durations_follow_the_locale_for_full_and_short_styles() {
+        for (locale, full, short) in [
+            ("de_DE", "1 Minute, 5 Sekunden", "1 Min., 5 Sek."),
+            ("es_ES", "1 minuto y 5 segundos", "1 min y 5 s"),
+            ("fr_FR", "1 minute et 5\u{a0}secondes", "1\u{202f}min et 5\u{202f}s"),
+            ("ja_JP", "1 分 5 秒", "1 分 5 秒"),
+            ("ko_KR", "1분 5초", "1분 5초"),
+            ("it_IT", "1 minuto e 5 secondi", "1 min e 5 s"),
+            ("pt_BR", "1 minuto e 5 segundos", "1 min e 5 s"),
+            ("nl_NL", "1 minuut en 5 seconden", "1 min, 5 sec"),
+            ("uk_UA", "1 хвилина і 5 секунд", "1 хв і 5 с"),
+        ] {
+            let duration = FullDuration::named(locale).unwrap();
+            assert_eq!(duration.write(65), full, "{locale}");
+            assert_eq!(super::numbers::short_duration(65.0, duration), short, "{locale}");
+        }
+        let russian = FullDuration::named("ru_RU").unwrap();
+        assert_eq!(super::numbers::short_duration(3_690.0, russian), "1 ч 2 мин");
     }
 }

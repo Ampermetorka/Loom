@@ -231,6 +231,35 @@ VStack {
 }
 
 #[test]
+fn durations_follow_non_english_locales() {
+    let folder = folder("locale-durations");
+    let page = r#"import format
+VStack {
+    Text(formatDuration(65, "full")).id("full")
+    Text(formatDuration(3690)).id("short")
+}
+"#;
+    for (locale, full, short) in [
+        ("ru_RU", "1 минута 5 секунд", "1 ч 2 мин"),
+        ("de_DE", "1 Minute, 5 Sekunden", "1 Std., 2 Min."),
+        ("fr_FR", "1 minute et 5\u{a0}secondes", "1\u{202f}h et 2\u{202f}min"),
+        ("ja_JP", "1 分 5 秒", "1 時間 2 分"),
+        ("es_ES", "1 minuto y 5 segundos", "1 h y 2 min"),
+    ] {
+        let test = format!(
+            r#"test "duration" {{
+    expect(element("full").text == "{full}")
+    expect(element("short").text == "{short}")
+}}
+"#
+        );
+        let output = shown(&folder, page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn colors_have_the_roots_of_their_lightness_and_hue() {
     let folder = folder("roots");
     let page = r#"state color = [1, 0.5, 0.25]
