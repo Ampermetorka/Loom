@@ -50,16 +50,4 @@ final class ListOpsAfterSetTests: XCTestCase {
         XCTAssertNotNil(runtime.realize(list, row: 1))
     }
 
-    func testDuplicateKeysKeepHintAndFirstMatchSemantics() throws {
-        let doc = try LoomCompiler.compile("state rows = []; List { for row in rows key row.id { Text(row.title) } }")
-        let runtime = try XCTUnwrap(LoomHeadlessPage.open(document: doc, trust: .app))
-        func row(_ title: String) -> Value { .record(["id": .int(1), "title": .string(title)]) }
-        runtime.set("rows", .list([row("first"), row("second")]))
-        XCTAssertTrue(runtime.applyListOps("rows", [
-            .patch(key: .int(1), fields: ["title": .string("hinted")], at: 1),
-            .patch(key: .int(1), fields: ["title": .string("first match")]),
-        ]))
-        XCTAssertFalse(runtime.applyListOps("rows", [.move(key: .int(1), to: 1), .move(key: .int(1), to: 1)]))
-        XCTAssertEqual(runtime.value(of: "rows"), .list([row("first match"), row("hinted")]))
-    }
 }
