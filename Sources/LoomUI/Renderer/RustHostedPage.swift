@@ -41,6 +41,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     func focusTakes(_ name: String) -> Bool? { page?.focusTakes(name) }
     private(set) var keyTarget: Element?
     func followKeys() { keyTarget = target([.string("keyboardFocus")]) }
+    private var frameRevision: UInt64?
     var isAwake = true, framesCurrent = false, wheelFrames = false
     private var landing: [ElementLink] = [], skipsEntrances = false, pulsed: [(row: ElementLink, start: Double)] = []
     private var concealed: [ElementLink] = [], hasAirborne = false, concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
@@ -349,7 +350,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     private func place(_ scroll: LoomRustScroll, in runtime: LoomRustSession) -> Position? {
-        guard let handle, let element = runtime.projectedElement(instance: loom_scroll_identity(handle, scroll.instance, UInt32(bitPattern: scroll.node))) else { return nil }
+        guard let element = runtime.projectedElement(instance: scroll.identity) else { return nil }
         return (element, LoomRustPlace(element, scroll, in: runtime))
     }
 
@@ -853,12 +854,14 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     @discardableResult
     func readMotion(turnedAt time: Double? = nil, hover: Bool = false) -> Bool {
-        (lastScroll, glideOwner, framesCurrent) = (nil, nil, hover && framesCurrent && !isMoving)
-        guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.read(motion: bytes) else { return false }
+        (lastScroll, glideOwner) = (nil, nil)
+        guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.read(motion: bytes) else { framesCurrent = false; return false }
+        framesCurrent = framesCurrent && !isMoving && (hover || frameRevision == motion.revision && motion.flags & 17 == 0)
+        frameRevision = motion.revision
         let runtime = session
         scrolling = motion.flags & 4 != 0
         pagerStepped = true
-        let wheeled = wheelFrames || isPulled, moved = time == nil && !wheeled ? nil : zip(scrolls, motion.scrolls).first { $0.instance == $1.instance && $0.node == $1.node && $0.offset != $1.offset }
+        let wheeled = wheelFrames || isPulled, moved = time == nil && !wheeled ? nil : zip(scrolls, motion.scrolls).first { $0.identity == $1.identity && $0.offset != $1.offset }
         if hasRow, motion.flags & 32 == 0, let runtime {
             _ = session?.adoptFrames(runtime)
             (runtime.delegate as? Screen)?.hostingView?.hostIsBehind = true
@@ -867,7 +870,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if runtime?.pageSession != nil, runtime?.document.meta["tabGroup"] != nil, var reply = observe([.string("tabState")]), let tab = reply.byte() {
             (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)
         }
-        if !scrolls.elementsEqual(motion.scrolls, by: { $0.offset == $1.offset && $0.lead == $1.lead }) {
+        if !scrolls.elementsEqual(motion.scrolls, by: { $0.identity == $1.identity && $0.offset == $1.offset && $0.lead == $1.lead }) {
             if time == nil, !isPulled { wheelFrames = false }
             (scrollGeneration, hasTurned, listsMoved, slotsMoved, concealsAgain, framesCurrent) = (scrollGeneration &+ 1, true, !wheelFrames, true, true, false)
         }

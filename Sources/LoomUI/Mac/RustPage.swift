@@ -19,7 +19,7 @@ extension LoomBridgeObject {
         return LoomRustAdvance(id, packet.bytes, packet.bytes.count).state == 0
     }
 
-    var motion: (flags: UInt8, deadline: Double, scrolls: [LoomRustScroll], needsHostTexts: Bool)? { Self.bytes(LoomRustMotion(id)).flatMap(LoomRustScroll.read) }
+    var motion: (flags: UInt8, deadline: Double, revision: UInt64, scrolls: [LoomRustScroll], needsHostTexts: Bool)? { Self.bytes(LoomRustMotion(id)).flatMap(LoomRustScroll.read) }
     func nativeState(_ query: [UInt8]) -> UInt8 { (try? loom_page_observe(id, query, query.count).bytes())?.first ?? 1 }
 
     static func bytes(_ answer: LoomRustAnswer) -> [UInt8]? {

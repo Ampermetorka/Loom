@@ -253,7 +253,6 @@ uint8_t loom_glide_attached(bool rendered, bool live, bool layer, bool issued, b
 typedef struct { double value, remaining; bool active; } LoomLiveFlight;
 LoomLiveFlight loom_scroll_displayed(double old, double residual, double start, double duration, double now);
 double loom_scroll_jump_displacement(double old, double shown, double target, double viewport, double limit, bool replacing, double settled, double scale);
-uint64_t loom_scroll_identity(uint64_t page, size_t instance, uint32_t node);
 intptr_t loom_scroll_instance(uint64_t page, const uint8_t *_Nonnull id, size_t count, bool named);
 typedef struct { double edge; intptr_t scroll; uint64_t identity; double offset; bool sticks_to_bottom, taken; } LoomScrollJump;
 LoomScrollJump loom_scroll_enqueue(uint64_t page, const uint8_t *_Nonnull id, size_t count, uint8_t kind, const uint8_t *_Nonnull anchor, size_t length, double value, bool animated, bool queues);

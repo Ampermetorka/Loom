@@ -2148,9 +2148,10 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
         let is_busy = live.page.shows_busy().ok()?;
         let rows = u8::from(live.page.is_reordering()) << 5;
         let snapshot = live.page.snapshot().ok()?;
-        let mut w = frame::Writer(Vec::with_capacity(if live.scrolls.range.is_empty() { 16 } else { 112 }));
+        let mut w = frame::Writer(Vec::with_capacity(if live.scrolls.range.is_empty() { 17 } else { 128 }));
         w.byte(rows | u8::from(moving))?;
         w.floats(&[due])?;
+        w.u64(snapshot.revision)?;
         let instances = snapshot.session.instances();
         let revision = snapshot.session.revision();
         live.scrolls.anchors.clear();
@@ -2184,6 +2185,7 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
             }
             w.u32(at)?;
             w.u32(instance.node.0)?;
+            w.u64(instance.identity.0)?;
             let x = slides.iter().find(|(strip, _)| *strip == e).map_or(offset.x, |slide| slide.1);
             w.floats(&[x, offset.y, content.width, content.height, frame.width, frame.height])?;
             let row = snapshot.layout.row_in_view(e);
@@ -3400,6 +3402,7 @@ pub(crate) mod motion_tests {
             let due = wake.map_or(f64::INFINITY, |wake| s.seconds + wake);
             let mut bytes = vec![u8::from(s.moves_on && wake.is_none())];
             bytes.extend(s.session.next_deadline().unwrap_or(f64::INFINITY).min(due).to_le_bytes());
+            bytes.extend(s.revision.to_le_bytes());
             for (at, instance) in s.session.instances().iter().enumerate() {
                 if instance.kind == Kind::Scroll as u8 || instance.kind == Kind::HScroll as u8 {
                     let e = s.layout.element(at).unwrap();
@@ -3408,6 +3411,7 @@ pub(crate) mod motion_tests {
                     let frame = s.layout.layout.tree.n(e).frame;
                     bytes.extend((at as u32).to_le_bytes());
                     bytes.extend(instance.node.0.to_le_bytes());
+                    bytes.extend(instance.identity.0.to_le_bytes());
                     bytes.extend(offset.x.to_le_bytes());
                     bytes.extend(offset.y.to_le_bytes());
                     bytes.extend(content.width.to_le_bytes());
@@ -3418,7 +3422,7 @@ pub(crate) mod motion_tests {
             }
             bytes
         }).unwrap();
-        assert_eq!(expected.len(), 9 + 56 * count);
+        assert_eq!(expected.len(), 17 + 64 * count);
         for _ in 0..2 {
             let answer = motion(id);
             let bytes = crate::find::<Vec<u8>>(answer.id).unwrap();
@@ -3759,8 +3763,8 @@ ZStack(alignment: .topLeading) {
             change_slot(page, 1. + i as f64 * 0.06, Input::Int(gap));
             let answer = motion(page);
             let bytes = crate::find::<Vec<u8>>(answer.id).unwrap();
-            let (scroll, rest) = bytes[9..].split_at(56);
-            let y = f64::from_le_bytes(scroll[16..24].try_into().unwrap());
+            let (scroll, rest) = bytes[17..].split_at(64);
+            let y = f64::from_le_bytes(scroll[24..32].try_into().unwrap());
             let lead = if rest.is_empty() {
                 0.
             } else {
@@ -3772,6 +3776,21 @@ ZStack(alignment: .topLeading) {
             assert!(crate::free(answer.id));
         }
         assert!(crate::free(page));
+    }
+
+    #[test]
+    fn motion_keeps_the_stationary_parent_revision_across_clock_ticks() {
+        let id = test_page("state height = 40\nRect().frame(height: height)");
+        let before = check(id, 0);
+        for tick in 1..=24 {
+            let now = tick as f64 / 120.;
+            let packet = [&b"LPI0"[..], &now.to_le_bytes()].concat();
+            assert_eq!(step(id, Some(&packet), Output::Advance).state, crate::DONE);
+            assert_eq!(check(id, 0), before);
+        }
+        change_slot(id, 0.3, Input::Int(60));
+        assert_ne!(check(id, 0)[9..], before[9..]);
+        assert!(crate::free(id));
     }
 
     #[test]
@@ -3791,7 +3810,8 @@ ZStack(alignment: .topLeading) {
             assert_eq!(wheel_hit(id, 1., 1., false, true, Slide::default()), Some(-1));
             assert_eq!(wheel_hit(id, f64::NAN, f64::NAN, false, false, Slide::default()).unwrap() >= 0, shown);
             if !shown {
-                assert_eq!(bytes, empty);
+                assert_eq!(bytes[..9], empty[..9]);
+                assert_ne!(bytes[9..], empty[9..]);
             }
         }
         assert!(crate::free(id));
@@ -3801,17 +3821,17 @@ ZStack(alignment: .topLeading) {
     fn motion_tracks_duplicate_scroll_nodes_across_offsets_and_branch_changes() {
         let id = page("4c4f4f4d040002000573686f776e000101010002010100010201000a1100020a0003a01f0b000328001e00010b000350010013000001010f000126010001021100020a0003500b0003904e000c00010b0003e80201041000022700060303000302030428010101051100020a0003a01f0b000328001e00010b0003500107000000030306080900000700");
         let before = check(id, 4);
-        let first = u32::from_le_bytes(before[9..13].try_into().unwrap());
+        let first = u32::from_le_bytes(before[17..21].try_into().unwrap());
         let advance = |shown, at| {
             assert_eq!(step(id, Some(&packet(shown, at)), Output::Advance).state, crate::DONE);
         };
         advance(None, Some(first));
-        assert_ne!(check(id, 4), before);
+        assert_ne!(check(id, 4)[17..], before[17..]);
         advance(Some(true), None);
         let inserted = check(id, 5);
-        let horizontal = u32::from_le_bytes(inserted[9..13].try_into().unwrap());
+        let horizontal = u32::from_le_bytes(inserted[17..21].try_into().unwrap());
         advance(None, Some(horizontal));
-        assert_ne!(check(id, 5), inserted);
+        assert_ne!(check(id, 5)[17..], inserted[17..]);
         advance(Some(false), None);
         check(id, 4);
         with_page_snapshot(id, |_| assert_eq!(motion(id).state, crate::REFUSED)).unwrap();

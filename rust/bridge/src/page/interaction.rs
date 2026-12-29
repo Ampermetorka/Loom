@@ -1646,7 +1646,7 @@ mod tests {
         assert_eq!(answer.state, crate::DONE);
         let bytes = find::<Vec<u8>>(answer.id).unwrap();
         assert!(crate::free(answer.id));
-        let mut data = &bytes[9..];
+        let mut data = &bytes[17..];
         let mut scrolls = Vec::new();
         while !data.is_empty() {
             let instance = count(&mut data);
@@ -1656,6 +1656,7 @@ mod tests {
                 data = &data[12..];
                 continue;
             }
+            data = &data[8..];
             scrolls.push(std::array::from_fn(|_| f64::from_le_bytes(data.split_off(..8).unwrap().try_into().unwrap())));
         }
         scrolls
