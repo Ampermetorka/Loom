@@ -115,6 +115,7 @@ pub mod confetti {
     };
 }
 mod scene;
+pub use scene::physics::plans as physics_plans;
 mod scroll_path;
 mod pin_scroll;
 pub use pin_scroll::{PinBounds, PinPlacement, PinPosition, PinScroll, PinSpan};

@@ -19,6 +19,7 @@ type Kept = Mutex<World>;
 
 pub(crate) mod controller;
 pub(crate) mod pixels;
+pub(crate) mod plans;
 
 mod command {
     pub const CONFIGURE: u32 = 0;

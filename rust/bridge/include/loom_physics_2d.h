@@ -6,6 +6,55 @@
 typedef struct { float x, y; } LoomPhysicsPoint;
 
 typedef struct {
+    double width, height, corner;
+    float rotation, scale, x, y;
+    uint32_t category, mask;
+    bool circle;
+} LoomPhysicsPlacement;
+
+typedef struct {
+    size_t cap, bodies;
+    double fps, steps;
+    size_t gameBodies;
+    double gameFPS, gameSteps;
+    bool limited, games;
+} LoomPhysicsLimits;
+
+typedef struct {
+    uint64_t seed;
+    double display;
+    size_t count, substeps;
+    float scale, gx, gy, inertia, hz;
+    bool bounds, paused, animations, continuous;
+} LoomPhysicsSettings;
+
+typedef struct {
+    float radius;
+    uint8_t kind;
+    bool sensor, oneWay;
+} LoomPhysicsCollider;
+
+typedef struct {
+    float x, y, rounded;
+    bool valid;
+} LoomPhysicsOutline;
+
+typedef struct {
+    LoomPhysicsCollider collider;
+    float x, y, angle, vx, vy, spin, linear, angular, gravity;
+    float density, friction, restitution, rolling, breakImpulse;
+    float ax, ay, bx, by, radius;
+    uint32_t category, mask;
+    uint8_t kind, geometry;
+    bool platformer, drag, fixedRotation, bullet, oneWay, events;
+} LoomPhysicsPlan;
+
+LoomPhysicsSettings loom_physics_settings(const uint8_t *bytes, size_t length, LoomPhysicsLimits limits);
+LoomPhysicsPlan loom_physics_plan(const uint8_t *bytes, size_t length, LoomPhysicsPlacement place);
+LoomPhysicsOutline loom_physics_outline(LoomPhysicsCollider spec, double width, double height, float scale, bool circle, double corner);
+
+
+typedef struct {
     LoomPhysicsPoint origin, turn, center, center_before, turn_before, local_center, velocity;
     float spin, mass, inertia;
     uint32_t flags;

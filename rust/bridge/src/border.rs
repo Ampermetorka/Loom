@@ -3111,6 +3111,27 @@ pub fn physics_2d_kernels() -> Kernels {
     Kernels::default()
 }
 
+use crate::physics_2d::plans::{self as body_plans, Collider, Limits as BodyLimits, Outline, Placement as BodyPlacement, Plan, Settings};
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_settings(bytes: *const u8, length: usize, limits: BodyLimits) -> Settings {
+    guard(Settings::default(), || {
+        lend(bytes, length, |raw| raw.and_then(|b| body_plans::settings(b, limits)).unwrap_or_default())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_plan(bytes: *const u8, length: usize, place: BodyPlacement) -> Plan {
+    guard(Plan::default(), || {
+        lend(bytes, length, |raw| raw.and_then(|b| body_plans::plan(b, place)).unwrap_or_default())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_outline(spec: Collider, width: f64, height: f64, scale: f32, circle: bool, corner: f64) -> Outline {
+    guard(Outline::default(), || spec.outline([width, height], scale, circle, corner).unwrap_or_default())
+}
+
 use crate::physics_2d::pixels::{
     self as tile_pixels, Atlas as TileAtlas, Image as TileImage, Map as TileChunk, Region as PixelRegion,
 };
