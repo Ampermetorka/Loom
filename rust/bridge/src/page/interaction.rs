@@ -5328,12 +5328,22 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
 
     #[test]
     fn host_focus_reveals_the_addressed_control_inside_the_insets() {
+        reveals_focus_at(20, 58.);
+    }
+
+    #[test]
+    fn host_focus_shows_the_start_of_a_control_taller_than_the_view() {
+        reveals_focus_at(88, 120.);
+        reveals_focus_at(150, 120.);
+    }
+
+    fn reveals_focus_at(height: i64, expected: f64) {
         use Input::{Int, List, Null};
-        let id = open(r#"ScrollView { VStack(spacing: 0) {
+        let id = open(&format!(r#"ScrollView {{ VStack(spacing: 0) {{
             Rect().frame(height: 120)
-            Rect().frame(height: 20).focusable()
+            Rect().frame(height: {height}).focusable()
             Rect().frame(height: 180)
-        } }.contentInsets(bottom: 10).fillWidth().fillHeight()"#);
+        }} }}.contentInsets(bottom: 10).fillWidth().fillHeight()"#));
         let way = crate::with_page_snapshot(id, |s| {
             let items = s.session.instances();
             let mut step = Some(3);
@@ -5354,8 +5364,8 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             assert!(crate::free(answer.id));
             crate::with_page_snapshot(id, |s| s.layout.layout.offset(s.layout.root()).y).unwrap()
         };
-        assert_eq!(send(&way), 58.);
-        assert_eq!(send(&way), 58.);
+        assert_eq!(send(&way), expected);
+        assert_eq!(send(&way), expected);
         assert!(crate::free(id));
     }
 
