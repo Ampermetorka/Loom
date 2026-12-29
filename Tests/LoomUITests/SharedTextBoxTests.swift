@@ -7,19 +7,19 @@ import XCTest
 final class SharedTextBoxTests: XCTestCase {
     private let source = """
     VStack(spacing: 0) {
-        Text("A shared title that wraps across the width of the card").frame(width: 120)
-        Text("Second line of text")
+        Text("A shared title that wraps across the width of the card").frame(width: 120).id("title")
+        Text("Second line of text").id("subtitle")
     }
     """
 
     private func view(_ theme: LoomTheme = .light) throws -> LoomView {
-        LoomView(document: try Document(data: LoomCompiler.compile(source).encoded()), theme: theme, frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        let view = LoomView(document: try Document(data: LoomCompiler.compile(source).encoded()), theme: theme, frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        view.updateNow()
+        return view
     }
 
     private func boxes(_ view: LoomView) -> [TextBox] {
-        var found: [TextBox] = []
-        view.runtime.root.forEachDescendant { if let b = $0.textLayout as? TextBox { found.append(b) } }
-        return found
+        ["title", "subtitle"].compactMap { view.element(id: $0).flatMap(view.textBox) }
     }
 
     override func setUp() {
@@ -288,6 +288,7 @@ final class SharedTextBoxTests: XCTestCase {
         let first = try view()
         let second = try view()
         XCTAssertEqual(boxes(first).count, 2)
+        XCTAssertEqual(boxes(second).count, 2)
         XCTAssertEqual(second.textSystem.layouts, 0, "the second view shapes nothing")
         for (a, b) in zip(boxes(first), boxes(second)) { XCTAssertTrue(a === b) }
         XCTAssertEqual(boxes(first).map(\.size), boxes(second).map(\.size))
