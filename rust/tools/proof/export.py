@@ -53,7 +53,7 @@ def compare(swift,rust,profile):
             for _ in range(2):
                 p=subprocess.run([program,"export-profile",*args],cwd=root,capture_output=True,timeout=60)
                 out=root/"result"
-                files={str(f.relative_to(out)):f.read_bytes() if f.is_file() else None for f in out.rglob("*")}
+                files={f.relative_to(out).as_posix():f.read_bytes() if f.is_file() else None for f in out.rglob("*")}
                 result.append((p.returncode,p.stdout,p.stderr,files))
             return result
 
