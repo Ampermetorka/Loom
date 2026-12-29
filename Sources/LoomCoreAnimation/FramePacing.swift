@@ -11,9 +11,6 @@ public struct LoomFramePacer {
     }
 
     public static let lowest = 5
-    static let warmup = 0.125
-    static let dwell = 1.0
-    static let recoverySeconds = loom_pacer_new().recovery_delay
 
     @usableFromInline var state = loom_pacer_new()
 
