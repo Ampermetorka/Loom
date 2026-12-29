@@ -123,6 +123,27 @@ final class HostWebPageTests: XCTestCase {
         XCTAssertEqual(keys.compactMap { $0["key"] as? String }, ["b"])
     }
 
+    func testNavigationClearsFieldAndComposition() {
+        let engine = HostWebEngine.shared
+        engine.startHelper = { _ in true }
+        engine.sendCommand = { _ in true }
+        XCTAssertTrue(engine.start("helper"))
+        let page = HostWebPage([:], pane: nil, client: Client())
+        defer { page.close() }
+
+        page.receive("field", ["field": ["x": 1, "y": 2, "height": 16, "size": 12]])
+        page.compose("before load")
+        page.load(URL(string: "https://example.com")!, prefersCache: false)
+        XCTAssertNil(page.field)
+        XCTAssertEqual(page.composed, "")
+
+        page.receive("field", ["field": ["x": 1, "y": 2, "height": 16, "size": 12]])
+        page.compose("before reload")
+        page.reload()
+        XCTAssertNil(page.field)
+        XCTAssertEqual(page.composed, "")
+    }
+
     func testEndAfterCloseDoesNotReleaseZeroID() {
         let pane = Pane()
         let client = Client()
