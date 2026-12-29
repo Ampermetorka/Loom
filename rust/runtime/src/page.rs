@@ -2079,6 +2079,10 @@ impl<'doc> Page<'doc> {
         }
     }
 
+    pub fn follow_pointer(&mut self) {
+        self.follows_pointer = true;
+    }
+
     pub fn skip_next_entrances(&mut self) {
         self.layout.entrances.skips_next = true;
     }
@@ -4228,7 +4232,11 @@ impl<'doc> Page<'doc> {
                 )?;
                 let mut press_point = interaction.controls.take_press_point();
                 let changes = interaction.controls.changes();
-                self.follows_pointer = changes.iter().any(|change| matches!(change, Change::Drag { report, .. } if !report.ended));
+                self.follows_pointer = changes.iter().any(|change| match change {
+                    Change::Drag { report, .. } => !report.ended,
+                    Change::Wheel { .. } => true,
+                    _ => false,
+                });
                 let mut changed = interaction.view.row_dirty || before != session.revision();
                 for input in inputs {
                     use crate::controls::batch::Input;

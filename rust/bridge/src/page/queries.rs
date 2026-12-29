@@ -1313,6 +1313,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.set_structural_animation(number(duration)?.max(0.));
             w.byte(1)?;
         }
+        [Input::Text("followPointer")] => {
+            page.follow_pointer();
+            w.byte(1)?;
+        }
         [Input::Text("skipEntrances")] => {
             page.skip_next_entrances();
             w.byte(1)?;
