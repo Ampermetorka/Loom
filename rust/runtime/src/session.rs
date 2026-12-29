@@ -335,6 +335,7 @@ pub(crate) struct PendingAnimation {
 
 #[derive(Default)]
 struct FrameState {
+    evaluations: u64,
     search_row: bool,
     search_state: Option<u64>,
     hovered: appearance::Hovered,
@@ -626,6 +627,7 @@ impl<'a> Turn<'a, '_> {
                 .ok_or(Error::InvalidReference)?,
             _ => locals,
         };
+        self.state.evaluations = self.state.evaluations.wrapping_add(1);
         let _probe = crate::probe::evaluation(expr);
         #[cfg(test)]
         TEST_EVALS.with(|c| c.set(c.get() + 1));
@@ -667,6 +669,7 @@ impl<'a> Turn<'a, '_> {
         stop: usize,
         held: &mut [Value; 4],
     ) -> Result<usize> {
+        self.state.evaluations = self.state.evaluations.wrapping_add(1);
         let _probe = crate::probe::evaluation(expr);
         #[cfg(test)]
         TEST_EVALS.with(|c| c.set(c.get() + 1));
@@ -1912,6 +1915,10 @@ impl<'a> Session<'a> {
         self.revision
     }
 
+    pub fn evaluations(&self) -> u64 {
+        self.frame.evaluations
+    }
+
     pub fn changed(&self) -> Option<&[u32]> {
         self.frame.changed.as_deref()
     }
@@ -2399,6 +2406,7 @@ impl<'a> Session<'a> {
     #[inline(never)]
     fn reused_frame(&mut self) -> FrameState {
         let mut next = FrameState {
+            evaluations: self.frame.evaluations,
             list_nodes: self.frame.list_nodes.clone(),
             moved: self.frame.moved.clone(),
             hovered: self.frame.hovered.clone(),

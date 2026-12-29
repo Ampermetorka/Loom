@@ -700,7 +700,7 @@ public final class Element {
     }
 
     fileprivate(set) var cachedLayoutChildren: [Element]?
-    private func dropLayoutChildren() {
+    func dropLayoutChildren() {
         cachedLayoutChildren = nil
         storedLink?.unplaced = []
     }

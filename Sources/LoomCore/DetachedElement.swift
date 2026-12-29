@@ -283,12 +283,17 @@ extension LoomRustReader {
         return Element.hostedTarget(old, node: Int32(node), props: document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
     }
 
-    package mutating func readTree(_ document: Document, pose: ((Element) -> Void)? = nil) -> Element? {
+    package mutating func readTree(_ document: Document, reusing prior: [Element?] = [], visit: ((Element) -> Void)? = nil, pose: ((Element) -> Void)? = nil) -> Element? {
         var elements: [Element] = []
         while !self.isAtEnd {
             guard let parent = self.count(), elements.isEmpty || elements.indices.contains(parent), let node = self.count(), let kind = self.byte(),
                   let direction = self.byte(), let choice = self.count(), let rect = self.rect(), let size = self.count(), var target = self.slice(size),
-                  let item = target.target(document, node, nil, true), item.kind.rawValue == kind else { return nil }
+                  let item = target.target(document, node, prior.indices.contains(elements.count) ? prior[elements.count] : nil, true), item.kind.rawValue == kind else { return nil }
+            if !prior.isEmpty {
+                item.dropLayoutChildren()
+                item.storedChildren.removeAll(keepingCapacity: true)
+            }
+            visit?(item)
             item.adoptRustFrame(rect, direction: direction, choice: choice, rendered: true)
             if item.hasExtendedStyle { pose?(item) }
             if !elements.isEmpty { item.attach(to: elements[parent]) }

@@ -2198,6 +2198,17 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let frames = props.iter().rev().find(|p| p.key == host::KEYFRAMES_KEY)?;
             w.value(session.values(), frames.value, 0)?;
         }
+        [Input::Text("testTree")] => {
+            let snapshot = page.snapshot().ok()?;
+            let session = snapshot.session;
+            w.u64(session.evaluations())?;
+            w.count(session.instances().len())?;
+            for item in session.instances() {
+                w.u64(item.identity.0)?;
+                w.u32(session.lazy_rows(item.identity).map_or(u32::MAX, |(count, _)| count))?;
+            }
+            write_tree(session, snapshot.layout, 0, &mut w, host::append_inspected)?;
+        }
         [Input::Text("placedTree")] => {
             let snapshot = page.snapshot().ok()?;
             write_row_tree(snapshot.session, snapshot.layout, 0, &mut w)?;
@@ -2351,6 +2362,16 @@ fn write_hit_frame(page: &loom_runtime::page::Page<'_>, hit: loom_runtime::contr
 }
 
 pub(super) fn write_row_tree(session: &super::Session<'_>, layout: &loom_runtime::layout::page::PageLayout, at: u32, w: &mut Writer) -> Option<()> {
+    write_tree(session, layout, at, w, host::append_element)
+}
+
+fn write_tree(
+    session: &super::Session<'_>,
+    layout: &loom_runtime::layout::page::PageLayout,
+    at: u32,
+    w: &mut Writer,
+    append: impl Fn(&super::Session<'_>, u32, &mut Vec<u8>) -> Option<()>,
+) -> Option<()> {
     let tree = &layout.layout.tree;
     for (index, item) in session.instances().iter().enumerate().skip(at as usize) {
         if index as u32 != at && item.parent.is_none_or(|parent| parent < at) {
@@ -2361,17 +2382,23 @@ pub(super) fn write_row_tree(session: &super::Session<'_>, layout: &loom_runtime
         write_page_frame(item, node, false, w)?;
         let start = w.0.len();
         w.u32(0)?;
-        write_target(session, index as u32, w)?;
+        write_locals(session, index as u32, w)?;
+        append(session, index as u32, &mut w.0)?;
         close_record(&mut w.0, start)?;
     }
     Some(())
 }
 
 pub(super) fn write_target(session: &loom_runtime::session::Session<'_>, at: u32, w: &mut Writer) -> Option<()> {
+    write_locals(session, at, w)?;
+    host::append_element(session, at, &mut w.0)
+}
+
+fn write_locals(session: &super::Session<'_>, at: u32, w: &mut Writer) -> Option<()> {
     let locals = session.instance_locals(at)?;
     w.count(locals.len())?;
     for &value in locals { w.value(session.values(), value, 0)?; }
-    host::append_element(session, at, &mut w.0)
+    Some(())
 }
 
 fn direction(node: &loom_runtime::layout::tree::Node) -> u8 {

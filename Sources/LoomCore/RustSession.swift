@@ -93,11 +93,20 @@ public class LoomRule {
 }
 
 public final class LoomTestPage: LoomRule {
+    public let libraries: LoomLibraries?
     public let trust: LoomTrust
     fileprivate let bindings: LoomLibraries.Bindings?
     private var tree: Element?, refusedState: [Value]?
+    private var elements: [UInt64: Element] = [:]
+    public private(set) var evaluations: UInt64 = 0
+    public private(set) var lists: [(element: Element, count: Int)] = []
+    public var hasPendingChanges: Bool { pageSession?.dirty == true }
+    package var scrolls: [LoomRustScroll] {
+        (try? pageSession?.handle?.use { loom_page_motion($0) }.bytes()).flatMap(LoomRustScroll.read)?.scrolls ?? []
+    }
     public init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted) {
         self.trust = trust
+        self.libraries = libraries
         bindings = libraries?.resolve(document, trust: trust)
         let state = document.state.reduce(into: initialState) { if $0[$1.name] == nil { $0[$1.name] = $1.initial } }
         super.init(document, document, environment, state, libraries, trust, bindings)
@@ -120,9 +129,29 @@ public final class LoomTestPage: LoomRule {
     }
 
     public func flush() {
-        guard let pageSession, var reply = pageSession.handle?.observe([.string("placedTree")]) else { tree = nil; return }
+        guard let pageSession, var reply = pageSession.handle?.observe([.string("testTree")]), let evaluations = reply.integer(8),
+              let keys: [(UInt64, Int)] = reply.items(minimum: 12, { reader in
+                  guard let id = reader.integer(8), let count = reader.count() else { return nil }
+                  return (id, count)
+              }) else { tree = nil; return }
+        self.evaluations = evaluations
+        let prior = keys.map { elements[$0.0] }
+        elements.removeAll(keepingCapacity: true)
+        lists.removeAll(keepingCapacity: true)
+        var index = 0
+        tree = reply.readTree(document, reusing: prior, visit: { item in
+            guard keys.indices.contains(index) else { return }
+            let (id, count) = keys[index]
+            self.elements[id] = item
+            if count != UInt32.max { self.lists.append((item, count)) }
+            index += 1
+        })
         pageSession.dirty = false
-        tree = reply.readTree(document)
+    }
+
+    public func showRows(_ rows: Range<Int>, in list: Element) {
+        let window: Value = .list([.int(Int(list.node)), .int(rows.lowerBound), .int(rows.upperBound)])
+        if pageSession?.accept([.string("projectChanges"), .list([window])]) != nil { flush() }
     }
 
     public func perform(action: Int32, on element: Element?, arguments: [Value] = []) {

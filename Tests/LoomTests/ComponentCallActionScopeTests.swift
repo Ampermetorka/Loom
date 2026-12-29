@@ -100,14 +100,11 @@ final class ComponentCallActionScopeTests: XCTestCase {
     }
 
     func testJointOnComponentCallKeepsTheComponentsOwnJointArguments() throws {
-        let runtime = try loomRuntime("""
+        let runtime = LoomTestPage(document: try LoomCompiler.compile("""
         component Box(anchor) { Rect().frame(width: 4, height: 4).body(.dynamic).joint(anchor, kind: .rope) }
         VStack { Box("a").joint("b").id("box") }
-        """)
-        _ = runtime.flush()
-        var box: Element?
-        runtime.root.forEachDescendant { if $0.style.id == "box" { box = $0 } }
-        let joints = try XCTUnwrap(box?.style.joint.asList)
+        """))
+        let joints = try XCTUnwrap(runtime.element("box")?.style.joint.asList)
         let targets = joints.compactMap { joint -> String? in
             guard case let .record(fields) = joint else { return nil }
             return fields["to"]?.asString

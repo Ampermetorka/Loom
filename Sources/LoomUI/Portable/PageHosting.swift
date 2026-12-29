@@ -73,12 +73,8 @@ public extension LoomView {
     }
 }
 
-public protocol LoomStateSession: AnyObject {
-    func publishList(_ slot: String, updates: [LoomListOp]?, count: Int, fallback: () -> [Value]) -> (rows: [Value], incremental: Bool)
-    func value(of name: String) -> Value?
-    func set(_ name: String, _ value: Value)
+public protocol LoomStateSession: LoomListPublisher {
     @discardableResult func handle(_ name: String, _ arguments: [Value], directInput: Bool) -> Bool
-    @discardableResult func applyListOps(_ name: String, _ edits: [LoomListOp]) -> Bool
     func publish(_ name: String, _ value: Value)
     func activateSources()
     func stopSources()
