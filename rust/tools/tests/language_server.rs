@@ -449,6 +449,51 @@ café""", "ready") }"#,
 }
 
 #[test]
+fn event_navigation_distinguishes_actions_from_labels_and_return_values() {
+    let mut c = Client::new();
+    let page = "untitled:actions";
+    c.open(
+        page,
+        r#"on save {}
+component emit(label) { Text(label) }
+Button() { emit("save") }.onTap {}
+Button("Save") { emit("save") }
+func go() -> number { emit("save"); return 5 }
+func send(v) = v
+func label() { let a = 5; send("save") }
+func title() { return
+    send("save") }
+Text(label())
+Text(title())"#,
+    );
+    assert!(c.issues()[page].is_empty());
+    assert_eq!(
+        local_references(&mut c, page, 0, 4, false),
+        [[3, 23, 3, 27], [4, 28, 4, 32]]
+    );
+    for (row, col, declaration) in [(2, 12, 1), (6, 27, 5), (8, 5, 5)] {
+        let reply = c.ask("textDocument/definition", &at(page, row, col));
+        assert_eq!(span(reply.field("result").field("range"))[0], declaration);
+    }
+}
+
+#[test]
+fn a_module_component_slot_is_not_an_action_block() {
+    let root = Folder::new(&[("ui.loom", "component Panel() { slot body }")]);
+    let page = root.uri("page.loom");
+    let mut c = Client::new();
+    c.open(
+        &page,
+        r#"import ui from "./ui.loom"
+on save {}
+component emit(label) { Text(label) }
+ui.Panel { slot body { emit("save") } }"#,
+    );
+    assert!(c.issues()[&page].is_empty());
+    assert!(local_references(&mut c, &page, 1, 4, false).is_empty());
+}
+
+#[test]
 fn ordinary_strings_and_host_events_are_not_handler_references() {
     let root = Folder::new(&[("foo.loom", "func send(v) = v")]);
     let mut c = Client::new();

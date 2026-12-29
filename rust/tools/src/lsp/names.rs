@@ -374,29 +374,46 @@ impl Scan {
         }
         last > i && self.symbol(last + 1) == Some("(")
     }
+    fn action_block(&self, open: usize, aliases: &HashSet<String>) -> bool {
+        let Some(head) = self.block_head(open) else {
+            return false;
+        };
+        if matches!(self.symbol(head), Some("(" | "," | ":")) {
+            return self.symbol(open + 1) != Some("...");
+        }
+        if self.symbol(head.wrapping_sub(1)) == Some(".") {
+            return self.word(head) != Some("mask")
+                && self
+                    .word(head.wrapping_sub(2))
+                    .is_none_or(|owner| !aliases.contains(canonical(owner).as_ref()));
+        }
+        if self.word(head) != Some("Button") || self.symbol(head + 1) != Some("(") {
+            return false;
+        }
+        let mut arg = head + 2;
+        while arg < open - 1 {
+            if self.word(arg).is_none() || self.symbol(arg + 1) != Some(":") {
+                return true;
+            }
+            arg += 2;
+            while arg < open - 1 && self.symbol(arg) != Some(",") {
+                arg = arg.max(self.partners[arg].unwrap_or(arg)) + 1;
+            }
+            arg += 1;
+        }
+        false
+    }
     fn event_statement(&self, i: usize) -> bool {
         let Some(&(open, _)) = self.blocks.last() else {
             return false;
         };
-        if self.depth[i] != self.depth[open] + 1
-            || self.symbol(i + 1) != Some("(")
-            || !matches!(self.symbol(i + 3), Some("," | ")"))
-            || !matches!(self.symbol(i - 1), None | Some("{" | "}" | ")" | "]"))
-            || matches!(self.word(i - 1), Some("if" | "in" | "await"))
-            || self.word(i - 1) == Some("return") && self.pieces[i - 1].line == self.pieces[i].line
-        {
-            return false;
-        }
-        self.blocks.iter().rev().take(128).any(|&(open, _)| {
-            let Some(head) = self.block_head(open) else {
-                return false;
-            };
-            let prev = head.wrapping_sub(1);
-            matches!(self.word(prev), Some("on" | "func"))
-                || matches!(self.symbol(head), Some("(" | "," | ":"))
-                || self.symbol(prev) == Some(".") && self.word(head) != Some("mask")
-                || self.word(head) == Some("Button") && self.symbol(head + 1) == Some("(")
-        })
+        self.depth[i] == self.depth[open] + 1
+            && self.symbol(i + 1) == Some("(")
+            && matches!(self.symbol(i + 3), Some("," | ")"))
+            && matches!(self.symbol(i - 1), None | Some("{" | "}" | ")" | "]"))
+            && !matches!(self.word(i - 1), Some("if" | "in" | "await"))
+            && (self.word(i - 1) != Some("return")
+                || self.pieces[i - 1].line != self.pieces[i].line)
     }
     fn event(&self, i: usize) -> Option<Reference> {
         let name = self.string(i).filter(|name| !name.is_empty())?;
@@ -476,8 +493,29 @@ impl Scan {
             Qualification::Field
         }
     }
-    fn run(mut self) -> Names {
+    fn pure_calls(&self, source: &str) -> HashSet<usize> {
+        let mut calls = HashSet::new();
+        if (1..self.pieces.len()).any(|i| {
+            matches!(self.word(i), Some("emit" | "send")) && self.word(i - 1) == Some("func")
+        }) && let Ok(file) = loom_compiler::parse(source)
+        {
+            let functions: HashSet<_> = file.functions.iter().map(|f| &f.name).collect();
+            for f in &file.functions {
+                if let loom_compiler::syntax::Expr::Call(name, _, loc) = f.body.as_ref()
+                    && functions.contains(name)
+                {
+                    calls.insert(loc.offset as usize);
+                }
+            }
+        }
+        calls
+    }
+    fn run(mut self, source: &str) -> Names {
         self.pair();
+        let pure_calls = self.pure_calls(source);
+        let mut bodies = HashSet::new();
+        let mut aliases = HashSet::new();
+        let mut action_end = 0;
         self.components = (1..self.pieces.len())
             .filter(|&i| self.word(i - 1) == Some("component"))
             .filter_map(|i| self.word(i).map(str::to_owned))
@@ -488,6 +526,9 @@ impl Scan {
             }
             if self.symbol(i) == Some("{") {
                 let close = self.close(i);
+                if i >= action_end && (bodies.contains(&i) || self.action_block(i, &aliases)) {
+                    action_end = close;
+                }
                 self.blocks.push((i, close));
                 let found = self.row(i + 1);
                 let at = found.last().unwrap_or(&i) + 1;
@@ -537,6 +578,7 @@ impl Scan {
                         range: self.pieces[j].range.clone(),
                     });
                     if j != i + 1 {
+                        aliases.insert(canonical(self.word(i + 1).unwrap()).into_owned());
                         self.declare(
                             i + 1,
                             Kind::Import,
@@ -545,7 +587,11 @@ impl Scan {
                         )
                     }
                 }
-                Some("emit" | "send") if self.event_statement(i) => {
+                Some("emit" | "send")
+                    if i < action_end
+                        && self.event_statement(i)
+                        && !pure_calls.contains(&self.pieces[i].range.start) =>
+                {
                     self.grammar.insert(i);
                 }
                 Some("title") if self.depth[i] == 0 && self.string(i + 1).is_some() => {
@@ -624,7 +670,12 @@ impl Scan {
                                 at += 1
                             }
                             match self.symbol(at) {
-                                Some("{") => self.close(at),
+                                Some("{") => {
+                                    if kind != Kind::Component {
+                                        bodies.insert(at);
+                                    }
+                                    self.close(at)
+                                }
                                 Some("=") => self.ends[at].saturating_sub(1),
                                 _ => at.saturating_sub(1).max(i + 1),
                             }
@@ -731,7 +782,7 @@ impl Scan {
 
 impl Names {
     pub fn new(source: &str) -> Self {
-        Scan::new(source).run()
+        Scan::new(source).run(source)
     }
     pub fn at(&self, offset: usize) -> Option<&Reference> {
         self.references
