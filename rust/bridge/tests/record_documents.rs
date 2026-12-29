@@ -2,8 +2,8 @@
 
 use loom_compiler::{Options, libraries::Libraries};
 use loom_runtime::{
-    model::{SlotId, Trust},
-    session::{Event, HostRows, Input, Session},
+    model::{SlotId, Trust, Value},
+    session::{Event, Input, Session},
 };
 
 fn document(source: &str) -> Vec<u8> {
@@ -65,6 +65,12 @@ on flip(i) { rows[i].on = true; last = ["k": rows[i].id, "j": i]; last["z"] = 3 
     );
     let mut page = open(&bytes);
     handle(&mut page, "flip", &[Input::Int(0)]);
+    let values = page.values();
+    let Value::Record(last) = page.state()[1] else { panic!("expected a record") };
+    assert_eq!(values.record(last).unwrap().1, [Value::Int(0), Value::Int(1), Value::Int(3)]);
+    let Value::List(rows) = page.state()[0] else { panic!("expected a list") };
+    let [Value::Record(row)] = values.list(rows).unwrap() else { panic!("expected one record") };
+    assert_eq!(values.record(*row).unwrap().1, [Value::Int(1), Value::Bool(true)]);
     assert_eq!(state(&page, 1), "{j: 0, k: 1, z: 3}");
     assert_eq!(state(&page, 0), "[{id: 1, on: true}]");
 }
