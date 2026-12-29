@@ -3059,7 +3059,10 @@ impl ControlPage {
             let Some(node) = self.nodes.get_mut(at as usize) else { continue };
             let shift = crate::display::Pose { offset: [row.offset(), 0.], ..Default::default() };
             let pose = super::pose::matrix(shift, Point::default());
-            let shown = node.pose.map_or(pose, |index| super::pose::compose(self.poses[index as usize], pose));
+            let shown = node.pose.map_or(pose, |index| {
+                let own = self.poses[index as usize];
+                super::pose::compose(ProjectivePose { center: own.center, ..pose }, own)
+            });
             saved.push((at, node.pose, node.plugin_pose));
             node.pose = Some(self.poses.len() as u32);
             self.poses.push(shown);

@@ -331,6 +331,36 @@ fn offsets_in_a_scrolled_list_hit_where_drawn() {
 }
 
 #[test]
+fn a_swiped_row_is_hit_where_its_own_transform_draws_it() {
+    let slanted = ".transform(matrix: [1, 0.5, 0, 1, 0, 0])";
+    for (transform, [a, b, c, d]) in [
+        ("", [1., 0., 0., 1.]), (".scale(0.5)", [0.5, 0., 0., 0.5]), (".rotation(90)", [0., 1., -1., 0.]), (slanted, [1., 0.5, 0., 1.]),
+    ] {
+        let mut view = Pointer::open(&format!(r##"
+            ZStack {{
+                ZStack {{ Rect().frame(width: 100, height: 40).background("#ff0000").id("leaf") }}.frame(width: 100, height: 40).id("row")
+                    .reveal(leading: [["id": "read", "title": "Read"]]) {{ }}{transform}
+            }}.frame(width: 300, height: 400)
+        "##));
+        for _ in 0..10 {
+            view.surface.now += 0.05;
+            let (phase, momentum) = (Phase::None, Phase::None);
+            view.send(&[Touch::Wheel { point: at(150., 200.), dx: 5., dy: 0., phase, momentum, precise: true, modifiers: 0, inverted: true }]);
+        }
+        let swiped = &view.page.swiped_rows()[0];
+        let offset = swiped.direction * swiped.motion.body().value;
+        assert!(offset > 20., "{transform}: {offset}");
+        let (x, y) = (40. + offset, 10.);
+        let point = at(150. + a * x + c * y, 200. + b * x + d * y);
+        let hits = view.page.hits_at(point).unwrap();
+        for name in ["row", "leaf"] {
+            let hit = hits.iter().find(|hit| hit.instance == view.named(name)).unwrap_or_else(|| panic!("{name} {transform} {offset} {:?}", view.drawn(name)));
+            assert!((hit.point.x - 90.).abs() < 1e-9 && (hit.point.y - 30.).abs() < 1e-9, "{name} {transform} {:?}", hit.point);
+        }
+    }
+}
+
+#[test]
 fn a_child_outside_its_parent_is_hit_unless_the_parent_clips() {
     let mut view = Pointer::open(fixture!("children-outside-the-parent-frame-hit-unless-the-parent-clips"));
     let (out, group) = (view.named("out"), view.named("box"));
