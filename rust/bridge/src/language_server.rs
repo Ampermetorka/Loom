@@ -167,7 +167,25 @@ pub(crate) fn plan_move(id: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
 }
 
 pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
+    use loom_compiler::language::Fields;
+    use std::sync::Mutex;
+    if kind == 5 {
+        return crate::keep(|_| 0, || {
+            let request = loom_compiler::json::read(input, 12, 2, true)?;
+            demo::Transfer::open(
+                request.string("folder")?,
+                request.string("revision")?,
+                request.field("reuse").is_truthy(),
+            ).map(Mutex::new)
+        });
+    }
     crate::bytes(|| {
+        if kind == 6 {
+            let (header, body) = input.split_first_chunk()?;
+            let transfer = crate::find::<Mutex<demo::Transfer>>(u64::from_le_bytes(*header))?;
+            let (path, bytes) = body.split_at_checked(body.iter().position(|b| *b == 0)?)?;
+            return transfer.lock().ok()?.next(std::str::from_utf8(path).ok()?, &bytes[1..]);
+        }
         if kind == 4 {
             return live::input(input);
         }

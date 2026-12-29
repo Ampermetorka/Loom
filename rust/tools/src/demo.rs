@@ -1,7 +1,8 @@
 use loom_compiler::{Record, Value, language::Fields};
+use loom_wire_bytes::sha256::{DIGEST_LENGTH, digest};
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const MAX_FILES: usize = 512;
 const INVALID: &str = "unsupported demo manifest";
@@ -98,6 +99,123 @@ fn inventory(manifests: &[Value], reading: bool) -> Result<Value, String> {
     ))
 }
 
+const REVISION: &str = ".catalog-revision-v1";
+const VERSION_BYTES: usize = 40;
+const MANIFESTS: [&str; 2] = ["engine-manifest.json", "telegram-manifest.json"];
+
+fn read(file: &Path, limit: usize) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let input = fs::File::open(file).ok()?;
+    let metadata = input.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > limit as u64 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    input.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= limit).then_some(bytes)
+}
+
+pub struct Transfer {
+    directory: PathBuf,
+    inventory: Vec<u8>,
+    reuse: bool,
+    total: usize,
+    count: usize,
+}
+
+impl Transfer {
+    pub fn open(folder: &str, revision: &str, reuse: bool) -> Option<Self> {
+        let directory = PathBuf::from(folder);
+        let name = directory.file_name()?.to_str()?;
+        if !revision.is_empty()
+            && (revision.len() != VERSION_BYTES
+                || !revision
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        {
+            return None;
+        }
+        let inventory = if reuse {
+            if name != "current" || revision.is_empty() {
+                return None;
+            }
+            let limit = VERSION_BYTES + DIGEST_LENGTH * (MANIFESTS.len() + MAX_FILES);
+            let bytes = read(&directory.join(REVISION), limit)?;
+            if !bytes.starts_with(revision.as_bytes()) {
+                return None;
+            }
+            bytes
+        } else {
+            if !name.starts_with("staging-") || !safe(name) {
+                return None;
+            }
+            fs::create_dir_all(directory.parent()?).ok()?;
+            fs::create_dir(&directory).ok()?;
+            revision.as_bytes().to_vec()
+        };
+        Some(Self {
+            directory,
+            inventory,
+            reuse,
+            total: 0,
+            count: 0,
+        })
+    }
+
+    pub fn next(&mut self, name: &str, bytes: &[u8]) -> Option<Vec<u8>> {
+        if name.is_empty() {
+            if self.count < MANIFESTS.len() {
+                return None;
+            }
+            if self.reuse {
+                if self.inventory.len() != VERSION_BYTES + self.count * DIGEST_LENGTH {
+                    return None;
+                }
+            } else if !self.inventory.is_empty() {
+                let _ = fs::write(self.directory.join(REVISION), &self.inventory);
+            }
+            return Some(Vec::new());
+        }
+        if !safe(name) || self.count >= MANIFESTS.len() + MAX_FILES {
+            return None;
+        }
+        let manifest = MANIFESTS.get(self.count);
+        if manifest.is_some_and(|expected| name != *expected) {
+            return None;
+        }
+        let file = self.directory.join(name);
+        let limit = if manifest.is_some() {
+            64 << 10
+        } else {
+            2 << 20
+        };
+        let cached = if self.reuse {
+            Some(read(&file, limit)?)
+        } else {
+            None
+        };
+        let content = cached.as_deref().unwrap_or(bytes);
+        if content.is_empty() || content.len() > limit || self.total + content.len() > 64 << 20 {
+            return None;
+        }
+        if self.reuse {
+            let at = VERSION_BYTES + self.count * DIGEST_LENGTH;
+            if self.inventory.get(at..at + DIGEST_LENGTH)? != digest(content) {
+                return None;
+            }
+        } else {
+            fs::create_dir_all(file.parent()?).ok()?;
+            fs::write(file, content).ok()?;
+            if !self.inventory.is_empty() {
+                self.inventory.extend_from_slice(&digest(content));
+            }
+        }
+        self.count += 1;
+        self.total += content.len();
+        Some(cached.filter(|_| manifest.is_some()).unwrap_or_default())
+    }
+}
+
 fn install(root: &Path, staging: &str, backup: &str) -> std::io::Result<()> {
     if !staging.starts_with("staging-")
         || !backup.starts_with("previous-")
@@ -150,6 +268,39 @@ pub fn request(input: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stored_revisions_require_every_file_in_order_with_no_extra_digests() {
+        let root = std::env::temp_dir().join(format!(
+            "demo-transfer-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        fs::create_dir(&root).unwrap();
+        let version = "a".repeat(40);
+        let folder = root.join("staging-demo");
+        let mut writer = Transfer::open(folder.to_str().unwrap(), &version, false).unwrap();
+        let entries = [MANIFESTS[0], MANIFESTS[1], "module/a.loom"];
+        assert!(writer.next("../bad", b"x").is_none());
+        for file in entries {
+            writer.next(file, file.as_bytes()).unwrap();
+        }
+        writer.next("", &[]).unwrap();
+        install(&root, "staging-demo", "previous-demo").unwrap();
+        let current = root.join("current");
+        let open = || Transfer::open(current.to_str().unwrap(), &version, true).unwrap();
+        let mut reader = open();
+        assert!(reader.next(MANIFESTS[1], &[]).is_none());
+        for name in MANIFESTS {
+            assert_eq!(reader.next(name, &[]).unwrap(), name.as_bytes());
+        }
+        assert!(reader.next("", &[]).is_none());
+        reader.next(entries[2], &[]).unwrap();
+        reader.next("", &[]).unwrap();
+        fs::write(current.join(entries[0]), b"changed").unwrap();
+        assert!(open().next(entries[0], &[]).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn transfer_collects_relative_modules_and_orders_duplicate_files_once() {

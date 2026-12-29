@@ -43,13 +43,10 @@ public final class LoomDemoCatalog {
         let images: [String: String]
     }
 
-    private static let revisionFile = ".catalog-revision-v1"
     private static let revisionLength = 40
     private static let manifests = ["engine-manifest.json", "telegram-manifest.json"]
     private static let maximumManifestSize = 64 * 1024
     private static let maximumFileSize = 2 * 1024 * 1024
-    private static let maximumTotalSize = 64 * 1024 * 1024
-    private static let maximumFiles = 512
 
     private let root: URL
     private let base: URL
@@ -139,24 +136,14 @@ public final class LoomDemoCatalog {
         guard !isCancelled else { return false }
         let target = root.appendingPathComponent("current", isDirectory: true)
         let revision = remoteRevision()
-        if let revision, canReuse(target, revision: revision) {
+        if let revision, transferFiles(in: target, revision: revision, source: nil) {
             return !isCancelled
         }
         guard !isCancelled else { return false }
         let source = revision.map { base.deletingLastPathComponent().appendingPathComponent($0, isDirectory: true) } ?? base
         let staging = root.appendingPathComponent("staging-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: staging) }
-        var inventory = Data(revision?.utf8 ?? "".utf8)
-        let complete = transferFiles(progress: report, fetch: { fetch($0, from: source, limit: $1) }) { path, data in
-            if #available(macOS 10.15, *), revision != nil {
-                inventory.append(contentsOf: LoomSHA256.digest(Array(data)))
-            }
-            return store(data, at: path, in: staging)
-        }
-        guard complete, !isCancelled else { return false }
-        if revision != nil {
-            try? inventory.write(to: staging.appendingPathComponent(Self.revisionFile), options: .atomic)
-        }
+        guard transferFiles(in: staging, revision: revision, source: source), !isCancelled else { return false }
         let backup = "previous-\(UUID().uuidString)"
         return !isCancelled && (try? Self.request(Bool.self, ["root": root.path, "staging": staging.lastPathComponent, "backup": backup])) == true
     }
@@ -169,44 +156,26 @@ public final class LoomDemoCatalog {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private func canReuse(_ target: URL, revision: String) -> Bool {
-        guard #available(macOS 10.15, *) else { return false }
-        let digestLength = LoomSHA256.digestLength
-        let limit = Self.revisionLength + (Self.manifests.count + Self.maximumFiles) * digestLength
-        guard let inventory = Self.bytes(target, Self.revisionFile, limit: limit),
-              inventory.starts(with: revision.utf8) else { return false }
-        var digests = inventory.dropFirst(Self.revisionLength)
-        let matches = transferFiles(fetch: { Self.bytes(target, $0, limit: $1) }) { _, data in
-            guard LoomSHA256.digest(Array(data)).elementsEqual(digests.prefix(digestLength)) else { return false }
-            digests = digests.dropFirst(digestLength)
-            return true
+    private func transferFiles(in folder: URL, revision: String?, source: URL?) -> Bool {
+        guard let transfer = try? LoomToolRequest.DemoTransfer(folder: folder, revision: revision, reuse: source == nil) else { return false }
+        func receive(_ path: String, limit: Int) -> Data? {
+            guard !isCancelled else { return nil }
+            guard let source else { return try? transfer.submit(path) }
+            guard let data = fetch(path, from: source, limit: limit), (try? transfer.submit(path, data)) != nil else { return nil }
+            return data
         }
-        return matches && digests.isEmpty
-    }
-
-    private func transferFiles(
-        progress: ((Int, Int) -> Void)? = nil,
-        fetch: (String, Int) -> Data?,
-        receive: (String, Data) -> Bool
-    ) -> Bool {
         var manifests: [Any] = []
-        var total = 0
         for name in Self.manifests {
-            guard !isCancelled, let data = fetch(name, Self.maximumManifestSize),
-                  let manifest = try? Self.manifest(data), receive(name, data) else { return false }
-            total += data.count
+            guard let data = receive(name, limit: Self.maximumManifestSize), let manifest = try? Self.manifest(data) else { return false }
             manifests.append(manifest)
         }
         guard let ordered = try? Self.request([String].self, ["manifests": manifests]) else { return false }
-        progress?(0, ordered.count)
+        if source != nil { report(0, ordered.count) }
         for (index, path) in ordered.enumerated() {
-            guard !isCancelled, let data = fetch(path, Self.maximumFileSize),
-                  !data.isEmpty, data.count <= Self.maximumFileSize else { return false }
-            total += data.count
-            guard total <= Self.maximumTotalSize, receive(path, data) else { return false }
-            progress?(index + 1, ordered.count)
+            guard receive(path, limit: Self.maximumFileSize) != nil else { return false }
+            if source != nil { report(index + 1, ordered.count) }
         }
-        return true
+        return (try? transfer.submit()) != nil
     }
 
     private var isCancelled: Bool {
@@ -246,17 +215,6 @@ public final class LoomDemoCatalog {
         }.resume()
         semaphore.wait()
         return result.flatMap { $0.count <= limit ? $0 : nil }
-    }
-
-    private func store(_ data: Data, at path: String, in folder: URL) -> Bool {
-        let url = folder.appendingPathComponent(path)
-        do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: url, options: .atomic)
-            return true
-        } catch {
-            return false
-        }
     }
 
     private static func request<T: Decodable>(_ type: T.Type, _ fields: [String: Any]) throws -> T {

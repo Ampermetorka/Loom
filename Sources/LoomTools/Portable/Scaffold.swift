@@ -11,6 +11,24 @@ package enum LoomToolRequest {
         return try send(["step", "contracts", "profile", "live", "mockup", "toolSpecs"].contains(operation) ? 1 : 0, input)
     }
 
+    package final class DemoTransfer {
+        private let handle: LoomBridgeObject
+
+        package init(folder: URL, revision: String?, reuse: Bool) throws {
+            let data = try Array(JSONSerialization.data(withJSONObject: ["folder": folder.path, "revision": revision ?? "", "reuse": reuse]))
+            handle = try LoomBridgeObject(loom_cli_request(5, data, data.count))
+        }
+
+        package func submit(_ path: String = "", _ data: Data? = nil) throws -> Data {
+            var input = (0 ..< 8).map { UInt8(truncatingIfNeeded: handle.id >> ($0 * 8)) }
+            input.reserveCapacity(input.count + path.utf8.count + 1 + (data?.count ?? 0))
+            input.append(contentsOf: path.utf8)
+            input.append(0)
+            if let data { input.append(contentsOf: data) }
+            return Data(try loom_cli_request(6, input, input.count).bytes())
+        }
+    }
+
     static func send(_ kind: UInt64, _ input: [UInt8]) throws -> Data {
         let result = try loom_cli_request(kind, input, input.count).bytes()
         guard let status = result.first else { throw LoomBridgeError.failed }
