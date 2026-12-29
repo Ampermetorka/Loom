@@ -9,17 +9,21 @@ pub(super) struct Soft {
 }
 
 impl Soft {
-    pub fn new(layer: &PictureLayer, sigma: f32, tint: impl Fn(&mut [f32; 4])) -> Result<Option<Self>, Error> {
+    pub fn new(layer: &PictureLayer, sigma: f32, scale: f64, interpolate: bool, tint: impl Fn(&mut [f32; 4])) -> Result<Option<Self>, Error> {
         let (whole, used) = (layer.area(), layer.used());
         if used.columns.is_empty() || used.rows.is_empty() {
             return Ok(None);
         }
-        let kernel = kernel(sigma);
-        let reach = (kernel.len() / 2) as i64;
-        let around = |used: &Range<i64>, whole: &Range<i64>| {
-            (used.start - reach).max(whole.start)..(used.end + reach).min(whole.end)
+        let axis = |used: &Range<i64>, whole: &Range<i64>| {
+            let size = (whole.end - whole.start) as f64;
+            let side = ((size / scale) * scale).ceil().max(1.) as f32;
+            let weights = kernel(sigma * scale as f32 * size as f32 / side);
+            let reach = (weights.len() / 2) as i64 + i64::from(interpolate);
+            let area = used.start.saturating_sub(reach).max(whole.start)..used.end.saturating_add(reach).min(whole.end);
+            (area, weights)
         };
-        let (columns, rows) = (around(&used.columns, &whole.columns), around(&used.rows, &whole.rows));
+        let (columns, across) = axis(&used.columns, &whole.columns);
+        let (rows, down) = axis(&used.rows, &whole.rows);
         let [width, height] = [&columns, &rows].map(|side| (side.end - side.start) as usize);
         let stride = (whole.columns.end - whole.columns.start) as usize * 4;
         let first = (rows.start - whole.rows.start) as usize * stride + (columns.start - whole.columns.start) as usize * 4;
@@ -27,8 +31,8 @@ impl Soft {
         let drawn = [used.rows.start, used.rows.end].map(|row| (row - rows.start) as usize * width * 4);
         let lines = &mut pixels[drawn[0]..drawn[1]];
         lines.as_chunks_mut::<4>().0.iter_mut().for_each(tint);
-        convolve(lines, width, lines.len() / (width * 4), true, &kernel, false);
-        convolve(&mut pixels, width, height, false, &kernel, false);
+        convolve(lines, width, lines.len() / (width * 4), true, &across, false);
+        convolve(&mut pixels, width, height, false, &down, false);
         Ok(Some(Self {
             bgra: bytes(&pixels),
             size: [width, height],
@@ -82,12 +86,35 @@ mod tests {
                 scale: 1.,
             };
             assert!(blur(&mut whole, 48, 40, &look));
-            let soft = Soft::new(&layer, sigma, |_| ()).unwrap().unwrap();
+            let soft = Soft::new(&layer, sigma, 1., false, |_| ()).unwrap().unwrap();
             assert_eq!(soft.size, size, "{sigma}");
             let mut shown = layer.empty();
             shown.draw_pixels(soft.image().unwrap(), soft.frame, Affine::IDENTITY, true, None, None).unwrap();
             assert!(shown.bgra() == bytes(&whole), "{sigma}");
         }
-        assert!(Soft::new(&drawn(&[]), 4., |_| ()).unwrap().is_none());
+        assert!(Soft::new(&drawn(&[]), 4., 1., false, |_| ()).unwrap().is_none());
+    }
+
+    #[test]
+    fn fractional_shadows_match_a_translated_whole_layer() {
+        let layer = drawn(&[Frame { x: 8., y: 17., width: 12., height: 8. }]);
+        let moved = Affine { tx: 0.25, ty: -1.5, ..Affine::IDENTITY };
+        for (radius, scale) in [(0., 1.), (0.4, 1.25), (1.2, 2.), (1.5, 1.1)] {
+            let mut whole = floats(layer.bgra(), 48, 40, 48 * 4).unwrap();
+            let look = Blur {
+                radius, radius_y: radius, within: None, extends_edges: false, linear_light: false,
+                size: [48. / scale, 40. / scale], scale,
+            };
+            assert!(blur(&mut whole, 48, 40, &look));
+            let pixels = bytes(&whole);
+            let image = Image::new(&pixels, 48, 40, 48 * 4).unwrap();
+            let mut expected = layer.empty();
+            let frame = Frame { x: -5., y: 3., width: 48., height: 40. };
+            expected.draw_pixels(image, frame, moved, false, None, None).unwrap();
+            let soft = Soft::new(&layer, radius, scale, true, |_| ()).unwrap().unwrap();
+            let mut shown = layer.empty();
+            shown.draw_pixels(soft.image().unwrap(), soft.frame, moved, false, None, None).unwrap();
+            assert!(shown.bgra() == expected.bgra(), "{radius} at {scale}");
+        }
     }
 }

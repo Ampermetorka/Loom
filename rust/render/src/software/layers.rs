@@ -659,7 +659,7 @@ impl<'a> Painter<'a> {
         }
         let (content, whole) = self.isolated(image, children)?;
         let mut shown = image.empty();
-        if let Some(soft) = Soft::new(&content, sigma * self.scale as f32, |_| ())? {
+        if let Some(soft) = Soft::new(&content, sigma, self.scale, false, |_| ())? {
             shown.draw_pixels(soft.image()?, soft.frame, Affine::IDENTITY, true, None, None)?;
         }
         if clip.intersect(whole) != whole {
@@ -797,7 +797,7 @@ impl<'a> Painter<'a> {
         }
         let (content, whole) = self.isolated(image, children)?;
         let [r, g, b, a] = color.to_be_bytes().map(|v| f32::from(v) / 255.);
-        let soft = Soft::new(&content, sigma * self.scale as f32, |pixel| {
+        let soft = Soft::new(&content, sigma, self.scale, true, |pixel| {
             let alpha = pixel[3] * a;
             *pixel = [b * alpha, g * alpha, r * alpha, alpha];
         })?;

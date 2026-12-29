@@ -90,7 +90,7 @@ impl Painter<'_> {
         }
         if shadow.blur > 0. {
             let mut blurred = image.empty();
-            if let Some(soft) = Soft::new(&layer, shadow.blur * self.scale as f32, |_| ())? {
+            if let Some(soft) = Soft::new(&layer, shadow.blur, self.scale, false, |_| ())? {
                 blurred.draw_pixels(soft.image()?, soft.frame, Affine::IDENTITY, true, None, None)?;
             }
             layer = blurred;
