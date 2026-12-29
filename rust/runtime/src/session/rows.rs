@@ -518,6 +518,14 @@ impl Session<'_> {
         self.hosts.environment.as_deref()?.translation(key)
     }
 
+    pub fn lazy_items(&self, node: u32) -> Option<Value> {
+        let mut lists = self.frame.lists.values().filter(|list| {
+            self.frame.instances.get(list.instance as usize).is_some_and(|item| item.node.0 == node)
+        });
+        let items = lists.next()?.items;
+        lists.next().is_none().then_some(items)
+    }
+
     pub fn lazy_rows(&self, id: InstanceId) -> Option<(u32, Range<u32>)> {
         self.frame
             .lists

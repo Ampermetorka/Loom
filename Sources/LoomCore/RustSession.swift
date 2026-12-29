@@ -343,7 +343,7 @@ package final class LoomRustSession {
         else if name == "resume" { _ = accept([.string(name)]) }
         else { _ = request([.string(name)] + (id.map { [.int(Int($0))] } ?? [])) }
     }
-    private var leasedLists: [Int32] = [], rowMotion: Double?
+    private var leasedLists: [Int32] = [], rowMotion: Double?, usesHeightHints = false
     package func moveRows(_ duration: Double) { rowMotion = duration; dirty = true }
     package func stopPageRows() {
         guard let runtime, !leasedLists.isEmpty else { return }
@@ -367,6 +367,17 @@ package final class LoomRustSession {
     }
     package func render(_ settings: [Value], _ scrolls: [Value], theme: (Value, Value)? = nil) -> Bool {
         if let owner, !leasePageRows(owner.leasedLists) { return false }
+        if let runtime, usesHeightHints != (runtime.rowHeightHint != nil) || dirty && usesHeightHints {
+            let hints = runtime.lazyForEaches.compactMap { list -> Value? in
+                let node = Value.int(Int(list.node))
+                guard let hint = runtime.rowHeightHint, runtime.document.nodes[Int(list.node)].prop(.rowHeight) == nil,
+                      case let .list(items) = value([.string("rowItems"), node]) else { return nil }
+                let heights = items.map { item in hint(list, item).flatMap { $0.isFinite && $0 >= 0 ? LoomRowGeometry.stored($0) : nil } ?? 0 }
+                return .list([node, .list(heights.map { .double(Double($0)) })])
+            }
+            guard request([.string("rowHeights"), .list(hints)]) != nil else { return false }
+            usesHeightHints = runtime.rowHeightHint != nil
+        }
         dirty = false
         var command: [Value] = [.string("render"), .list(settings), .list(scrolls)]
         if let theme { command.append(.list([theme.0, theme.1])) }

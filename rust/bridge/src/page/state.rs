@@ -1,6 +1,14 @@
 use super::*;
 use loom_runtime::model::{ActionId, ExprId, Value};
 
+fn row_heights(hints: &[Input<'_>]) -> Option<Vec<(u32, Vec<f64>)>> {
+    hints.iter().map(|&entry| {
+        let &[node, Input::List(values)] = list(entry)? else { return None };
+        let heights = values.iter().map(|&value| number(value).filter(|n| n.is_finite())).collect::<Option<_>>()?;
+        Some((integer(node)?, heights))
+    }).collect()
+}
+
 fn shared(out: &mut frame::Writer, values: Values<'_>, value: Value) -> Option<()> {
     if let Some(slot) = values.snapshot_slot(value) {
         out.byte(9)?;
@@ -182,6 +190,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     for (slot, &known) in (integer(index)?..).zip(known.iter()) {
                         changed(&mut out, session, SlotId(slot), integer(known)?)?;
                     }
+                    return Some(out.0);
+                }
+                [Input::Text("rowItems"), node] => {
+                    let mut out = frame::Writer(Vec::new());
+                    out.value(session.values(), session.lazy_items(integer(node)?).unwrap_or(Value::Null), 0)?;
                     return Some(out.0);
                 }
                 [Input::Text("read"), index] => {
@@ -419,11 +432,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 }
                 [Input::Text("place"), settings, Input::List(options), Input::List(previous), Input::List(kept), Input::Bool(later), step, margin] => {
                     let &[Input::Bool(holds_hidden_pages), Input::Bool(resize), Input::Bool(reflow), resize_margin, least, per_view, Input::Bool(fractional), Input::List(hints)] = options else { return None };
-                    let heights = hints.iter().map(|&entry| {
-                        let &[node, Input::List(values)] = list(entry)? else { return None };
-                        let heights = values.iter().map(|&value| number(value).filter(|n| n.is_finite())).collect::<Option<_>>()?;
-                        Some((integer(node)?, heights))
-                    }).collect::<Option<_>>()?;
+                    let heights = row_heights(hints)?;
                     let options = loom_runtime::page::HostPlacement {
                         heights,
                         holds_hidden_pages, resize, reflow, fractional,
@@ -508,6 +517,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                 }
                 [Input::Text("theme"), colors, backdrop] => theme(live, colors, backdrop)?,
+                [Input::Text("rowHeights"), Input::List(hints)] => {
+                    live.page.set_host_heights(row_heights(hints)?);
+                    return Some(vec![1]);
+                }
                 [Input::Text("rowMoves"), fades, backdrop] => {
                     let backdrop = match backdrop {
                         Input::Text(token) => Some(token),

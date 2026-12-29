@@ -836,6 +836,13 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
+    pub fn set_host_heights(&mut self, heights: Vec<(u32, Vec<f64>)>) {
+        if self.layout.host_heights != heights {
+            self.layout.host_heights = heights;
+            self.host_changed = true;
+        }
+    }
+
     pub fn set_host_rows(&mut self, rows: Vec<HostRows>) {
         self.host_changed |= self.layout.set_host_rows(rows);
     }
