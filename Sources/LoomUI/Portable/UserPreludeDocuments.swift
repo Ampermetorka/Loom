@@ -94,7 +94,7 @@ extension LoomUserPrelude {
         mutating func startPrewarming(_ children: [String], of id: String, document token: AnyObject, entries: [String: Entry]) -> [String] {
             var picked: [String] = []
             for child in children where child != id && !prewarming.contains(child) && picked.count < Self.prewarmedChildren {
-                guard let entry = entries[child], entry.compiled == .file || entry.compiled.isMemory, documents[child]?.key != entry.key else { continue }
+                guard let entry = entries[child], entry.compiled.hasDocument, documents[child]?.key != entry.key else { continue }
                 picked.append(child)
             }
             guard !picked.isEmpty, order.count + picked.count <= maxCount else {

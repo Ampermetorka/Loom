@@ -62,6 +62,8 @@ extension LoomUserPrelude {
         case failure(String)
         case served
 
+        var hasDocument: Bool { self == .file || isMemory }
+
         var isMemory: Bool {
             if case .memory = self { return true }
             return false
