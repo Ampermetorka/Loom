@@ -98,6 +98,30 @@ test "old calendar" {{
 }
 
 #[test]
+fn library_dates_follow_a_non_english_clock_locale() {
+    let folder = folder("library-non-english");
+    let page = r#"import format
+VStack {
+    Text(format.time(1710498030)).id("time")
+    Text(format.dateTime(1710498030)).id("date")
+}
+"#;
+    let test = r#"test "library" {
+    expect(element("time").text == "13:20")
+    expect(element("date").text == "15.03.2024, 13:20")
+}
+"#;
+    let output = shown(
+        &folder,
+        page,
+        test,
+        &[("LOOM_CLOCK_LOCALE", "de_DE"), ("LOOM_TIMEZONE", "UTC")],
+    );
+    fs::remove_dir_all(folder).unwrap();
+    assert_eq!(output.trim(), "1 passed, 0 failed");
+}
+
+#[test]
 fn languages_countries_scripts_and_currencies_have_their_english_names() {
     let folder = folder("names");
     let page = r#"import format

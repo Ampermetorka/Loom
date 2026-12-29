@@ -113,7 +113,7 @@ pub(super) struct Formats {
     system_numbers: Option<NumberSeparators>,
     language: Option<Language>,
     full_duration: Option<FullDuration>,
-    clock: Option<English>,
+    clock: Option<Language>,
     zone: Result<Zone>,
     local: Result<Zone>,
 }
@@ -142,7 +142,7 @@ impl Formats {
                 system_numbers: chosen_locale("LOOM_LOCALE", "LC_NUMERIC", NumberSeparators::named),
                 language,
                 full_duration,
-                clock: chosen_locale("LOOM_CLOCK_LOCALE", "LC_TIME", English::named),
+                clock: chosen_locale("LOOM_CLOCK_LOCALE", "LC_TIME", Language::named),
                 zone: Zone::chosen(&["LOOM_TIMEZONE", "TZFILE", "TZ"]),
                 local: Zone::chosen(&["TZFILE", "TZ"]),
             })
