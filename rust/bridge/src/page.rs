@@ -1296,6 +1296,10 @@ impl TextHost for Measurements {
         self.hosted.as_mut()?.control_metric(host::CONTROL, instance, width, session)
     }
 
+    fn page_hosts_field(&mut self, instance: u32, width: f64, session: &Session<'_>) -> bool {
+        self.hosted.as_mut().and_then(|host| host.control_metric(host::HOSTED_CONTROL, instance, width, session)).is_some()
+    }
+
     fn page_image(&mut self, item: loom_runtime::layout::page::ImageItem<'_>, session: &Session<'_>) -> Size {
         if let Some(size) = self.hosted.as_mut().and_then(|h| h.picture(item.instance, session)) {
             return size;

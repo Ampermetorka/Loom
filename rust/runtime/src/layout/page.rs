@@ -291,6 +291,9 @@ pub trait TextHost {
     fn page_control(&mut self, _instance: u32, _width: f64, _: &Session<'_>) -> Option<Size> {
         None
     }
+    fn page_hosts_field(&mut self, instance: u32, width: f64, session: &Session<'_>) -> bool {
+        self.page_control(instance, width, session).is_some()
+    }
     fn text_size_only(&self) -> bool {
         false
     }
@@ -3110,7 +3113,7 @@ impl PageLayout {
                 if self.fields.hosts_text_fields {
                     for (element, node) in self.layout.tree.nodes.iter().enumerate() {
                         if node.kind == Kind::TextField
-                            && host.page_control(self.bound[element].instance, node.frame.width, session).is_some()
+                            && host.page_hosts_field(self.bound[element].instance, node.frame.width, session)
                         {
                             self.hosted_fields.insert(element as u32);
                         }
