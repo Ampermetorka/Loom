@@ -680,6 +680,7 @@ impl PageLayout {
         if across {
             scroll.offset.x = target;
         } else {
+            scroll.anchor_shift += target - scroll.offset.y;
             scroll.offset.y = target;
             if bottom {
                 scroll.sticks_to_bottom = target >= limit - 0.5;

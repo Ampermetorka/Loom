@@ -500,9 +500,12 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             let distance = match origin {
                                 [] => number(delta)?,
                                 &[start] => {
-                                    let id = live.page.session().instances().get(instance as usize)?.identity;
-                                    let (current, _) = live.page.scroll_offsets(id)?;
-                                    number(delta)? + (number(start)? - current.y)
+                                    let view = live.page.snapshot().ok()?.layout;
+                                    let e = view.element(instance as usize)?;
+                                    let current = view.layout.tree.scroll(e)?;
+                                    let before = live.scrolls.anchor_shifts.get(&view.identity(e)).copied().unwrap_or_default();
+                                    let shifted = current.anchor_shift - before;
+                                    number(delta)? + (number(start)? - current.offset.y) + shifted
                                 }
                                 _ => return None,
                             };
