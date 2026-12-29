@@ -623,6 +623,26 @@ impl Scene {
         self.pies.get_mut(id)?.click(pie, frame, local, time)
     }
 
+    pub(super) fn copy_visible(&self, into: &mut Scene, includes: impl Fn(u32) -> bool) -> bool {
+        if self.front != 0 || self.airborne != 0 || self.lifted.is_some() || self.exits.holds_items()
+            || !self.entering_media.is_empty() || !self.swaps().is_empty() || !self.loops.is_empty()
+            || !self.glass.is_empty() || !self.glass_groups.is_empty() || !self.missing.is_empty()
+        {
+            return false;
+        }
+        into.commands.reserve(self.commands.len());
+        for command in &self.commands {
+            if !includes(command.instance) { continue; }
+            match command.step {
+                Step::Shadow { .. } | Step::Fill { .. } | Step::Content(_) | Step::Control { kind: Kind::Media, .. } => {}
+                Step::Border { stroke, .. } if stroke.dash.count == 0 => {}
+                _ => return false,
+            }
+            into.commands.push(*command);
+        }
+        true
+    }
+
     pub fn body(&self) -> usize {
         self.commands.len().saturating_sub(self.front)
     }
