@@ -2171,13 +2171,13 @@ impl<'doc> Page<'doc> {
         })
     }
 
-    pub fn is_on_hidden_page(&mut self, instance: u32) -> bool {
+    pub fn is_on_hidden_page(&mut self, instance: u32, keep_pagers: bool) -> bool {
         let mut held = instance;
         let mut next = self.session.instances().get(instance as usize).and_then(|item| item.parent);
         while let Some(at) = next {
             let (Some(owner), Some(page)) = (self.layout.element(at as usize), self.layout.element(held as usize)) else { return false };
             let tree = &mut self.layout.layout.tree;
-            if tree.is_pager(owner) && !tree.page_attached(owner, page) || tree.n(owner).kind == crate::layout::tree::Kind::Fits && tree.chosen(owner) != page {
+            if !keep_pagers && tree.is_pager(owner) && !tree.page_attached(owner, page) || tree.n(owner).kind == crate::layout::tree::Kind::Fits && tree.chosen(owner) != page {
                 return true;
             }
             if !tree.n(owner).kind.transparent() {

@@ -115,7 +115,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         let source = "state page = 0\nZStack(alignment: .topLeading) { Rect().frame(width: 10, height: 10).opacity(page > 0 ? 0.5 : 1).animation(duration: 5)\nPager(selection: $page) { Media(\"a\").frame(width: 140, height: 100); Media(\"b\").fillWidth().fillHeight(); Media(\"c\").fillWidth().fillHeight() }.frame(width: 100, height: 100).margin(leading: 20) }.fillWidth().fillHeight()"
         let size = CGSize(width: 240, height: 100), clip = CGRect(x: 20, y: 0, width: 100, height: 100)
         #if os(Linux) || os(Windows)
-        let modes = [false, true], setRust = { (on: Bool) in self.hold(RustHostedPage.isOn, on) { RustHostedPage.isOn = $0 } }, checkRust = { (s: Screen?, on: Bool) in XCTAssertEqual(s?.drawsRustPage, on) }
+        let modes = [false, true], setRust = { (on: Bool) in self.hold(RustHostedPage.isOn, on) { RustHostedPage.isOn = $0 } }, checkRust = { (s: Screen?, on: Bool) in XCTAssertEqual(s?.drawsRustPage, on || RustHostedPage.rustOnly) }
         #else
         let modes = [false], setRust: (Bool) -> Void = { _ in }, checkRust: (Screen?, Bool) -> Void = { _, _ in }
         #endif
