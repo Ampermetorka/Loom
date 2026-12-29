@@ -1,5 +1,5 @@
 use super::{Scene, Words};
-use loom_glass::{Capture, Rgba, Rows, layout};
+use loom_glass::{Capture, layout};
 
 pub(crate) const MAX_WORDS: usize =
     1 + 9 * layout::MAX_ELEMENTS + 2 + super::Number::ALL.len() + 18 + 18;
@@ -11,42 +11,6 @@ const RIM: u32 = 3;
 const VIBRANT: u32 = 4;
 const SDF: u32 = 5;
 const FLAGS: u32 = 6;
-
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct Fill {
-    lighten: f64,
-    darken: f64,
-    normal: f64,
-}
-
-pub(crate) fn blur_fill(lighten: f64, darken: f64, normal: f64) -> Fill {
-    let (lighten, darken, normal) = loom_glass::normalized_fill(lighten, darken, normal);
-    Fill {
-        lighten,
-        darken,
-        normal,
-    }
-}
-
-pub(crate) fn composite(input: &[f64], output: &mut [f64]) -> bool {
-    let [white, black, saturation, rest @ ..] = input else {
-        return false;
-    };
-    let fill = match rest {
-        [] => None,
-        [r, g, b, a] => Some(Rgba::new(*r, *g, *b, *a)),
-        _ => return false,
-    };
-    if output.len() != 24 {
-        return false;
-    }
-    let rows = Rows::composite(*white, *black, *saturation, fill);
-    for (out, row) in output.chunks_exact_mut(8).zip(rows.0) {
-        out.copy_from_slice(&row);
-    }
-    true
-}
 
 impl Words<'_> {
     fn panel(&mut self, out: &mut [f32]) -> Option<()> {
@@ -137,7 +101,7 @@ pub(crate) fn pack(kind: u32, words: &[u64], out: &mut [f32]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_glass::{Element, Inputs, Number, Point, Rect, ShapeTransform, Size};
+    use loom_glass::{Element, Inputs, Number, Point, Rect, Rgba, ShapeTransform, Size};
 
     fn panel_words(count: usize) -> (Vec<u64>, Scene, Capture) {
         let mut element = Element::new(Rect::new(1.0, 3.0, 80.0, 32.0), 14.0);
@@ -217,17 +181,5 @@ mod tests {
             assert!(!pack(PANEL, &panel_words(n).0, &mut out));
         }
         assert_eq!(out, [1.0; layout::COUNT]);
-    }
-
-    #[test]
-    fn composite_needs_three_full_rows_and_an_optional_rgba() {
-        let mut rows = [0.0; 24];
-        let input = [1.0, 0.0, 0.8, 0.1, 0.2, 0.3, 0.4];
-        assert!(!composite(&input, &mut rows[1..]));
-        for n in 0..=input.len() {
-            assert_eq!(composite(&input[..n], &mut rows), n == 3 || n == 7);
-        }
-        let expected = Rows::composite(1.0, 0.0, 0.8, Some(Rgba::new(0.1, 0.2, 0.3, 0.4)));
-        assert_eq!(rows[..], expected.0[..3].as_flattened()[..]);
     }
 }

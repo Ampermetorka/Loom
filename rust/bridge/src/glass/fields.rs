@@ -35,23 +35,6 @@ impl From<Bounds> for Rect {
 
 #[repr(C)]
 #[derive(Default)]
-pub(crate) struct Margin {
-    x: f64,
-    margin: f64,
-}
-
-pub(crate) fn margin(dark: bool, index: usize) -> Margin {
-    let table = if dark {
-        &sdf::DARK_MARGIN_TABLE[..]
-    } else {
-        &sdf::MARGIN_TABLE[..]
-    };
-    let (x, margin) = table.get(index).copied().unwrap_or_default();
-    Margin { x, margin }
-}
-
-#[repr(C)]
-#[derive(Default)]
 pub(crate) struct Pixels {
     width: usize,
     height: usize,

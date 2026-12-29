@@ -4,7 +4,6 @@
 #include "loom_bridge.h"
 
 typedef struct { double x, y, width, height; } LoomGlassFieldRect;
-typedef struct { double x, margin; } LoomGlassFieldMargin;
 typedef struct { size_t width, height; } LoomGlassFieldSize;
 typedef struct { float sigma, stride; } LoomGlassFieldBlur;
 typedef struct { LoomGlassFieldRect rect; double clamp; } LoomGlassFieldLayout;
@@ -25,7 +24,6 @@ typedef struct { bool covered, checkPaint, enter, checkClip; } LoomGlassGroupNei
 LoomGlassGroupAncestor loom_glass_group_ancestor(size_t depth, double spacing, bool interactive);
 LoomGlassGroupNeighbor loom_glass_group_neighbor(LoomGlassFieldRect own, LoomGlassFieldRect target, bool loom, bool member);
 
-LoomGlassFieldMargin loom_glass_margin_entry(bool dark, size_t index);
 double loom_glass_margin(double side, bool dark);
 LoomGlassFieldRect loom_glass_image_rect(LoomGlassFieldRect box, bool dark);
 LoomGlassFieldRect loom_glass_group_image_rect(LoomGlassFieldRect box, double side, double spacing, bool dark);

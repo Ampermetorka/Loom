@@ -198,7 +198,7 @@ impl PyramidPlan {
             .map(|e| ((e / self.grid as f64 - 1e-6).ceil() as i64) * self.grid)
     }
 
-    pub fn lossy_bounds(b: [i64; 2]) -> bool {
+    fn lossy_bounds(b: [i64; 2]) -> bool {
         b[0] % 16 == 0 && b[1] % 4 == 0
     }
 

@@ -12,7 +12,7 @@ pub const PAIR_LIMIT: usize = 1_000_000;
 pub const CACHED_FIELDS: usize = 16;
 pub const CACHED_FIELD_PIXELS: usize = 1 << 24;
 
-pub const MARGIN_TABLE: [(f64, f64); 9] = [
+const MARGIN_TABLE: [(f64, f64); 9] = [
     (0.0, 8.890357668551713),
     (1.0 / 6.0, 8.890357668551713),
     (31.0 / 96.0, 13.50482282025848),
@@ -24,7 +24,7 @@ pub const MARGIN_TABLE: [(f64, f64); 9] = [
     (1.0, 37.90279930729474),
 ];
 
-pub const DARK_MARGIN_TABLE: [(f64, f64); 22] = [
+const DARK_MARGIN_TABLE: [(f64, f64); 22] = [
     (79.397, 8.890357668551713),
     (80.0, 9.108050347595269),
     (84.0, 10.55233872163963),

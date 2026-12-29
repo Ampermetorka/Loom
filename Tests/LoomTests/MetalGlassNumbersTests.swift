@@ -1,14 +1,8 @@
-import CLoomBridge
 import Foundation
 @testable import LoomCore
 import XCTest
 
 final class MetalGlassNumbersTests: XCTestCase {
-    private func random(_ seed: inout UInt64) -> Double {
-        seed = seed &* 6364136223846793005 &+ 1442695040888963407
-        return Double(Int64(bitPattern: seed) >> 40) / 65536
-    }
-
     func testEveryNameHasItsOwnNumber() {
         XCTAssertEqual(MetalGlassNumber.names.count, MetalGlassNumber.allCases.count)
         XCTAssertEqual(Set(MetalGlassNumber.names), Set(MetalGlassInputs.serverDefaults.keys).union(["KeyFillHighlightSpreadSDR"]))
@@ -62,53 +56,10 @@ final class MetalGlassNumbersTests: XCTestCase {
         for (place, name) in places {
             let half = (U["face_cm0"]..<U["shadow_cm0"] + 12).contains(place) || (U["blur_alpha0"]..<U["aberration_dir"] + 2).contains(place)
             let value = Float(scene.inputs.num(name))
-            XCTAssertEqual(u[place], half ? loom_glass_half(value) : value, name)
+            XCTAssertEqual(u[place], half ? value.half : value, name)
         }
-        XCTAssertEqual(u[U["blur_alpha0"] + 3], loom_glass_half(Float(scene.inputs.num("BlurOpacity2") - scene.inputs.num("BlurOpacity3"))))
+        XCTAssertEqual(u[U["blur_alpha0"] + 3], Float(scene.inputs.num("BlurOpacity2") - scene.inputs.num("BlurOpacity3")).half)
         XCTAssertEqual(Array(u[U["sdf_tr"]..<U["sdf_tr"] + 4]), [1, 0, 0, 1])
-    }
-
-    func testColorMatricesMatchTheProductOfTheirSteps() {
-        func product(_ a: [[Double]], _ b: [[Double]]) -> [[Double]] {
-            a.map { row in
-                (0..<5).map { j in
-                    let sum = (0..<4).reduce(0.0) { $0 + row[$1] * b[$1][j] }
-                    return j == 4 ? sum + row[4] : sum
-                }
-            }
-        }
-        let last: [Double] = [0, 0, 0, 1, 0]
-        let toYcc = [[0.2126, 0.7152, 0.0722, 0, 0], [-0.1146, -0.3854, 0.5, 0, 0.5], [0.5, -0.4542, -0.0458, 0, 0.5], last]
-        let toRgb = [[1, 0, 1.5748, 0, -0.7874], [1, -0.187324, -0.468124, 0, 0.327724], [1, 1.8556, 0, 0, -0.9278], last]
-        var seed: UInt64 = 7
-        for round in 0..<200 {
-            let white = random(&seed), black = random(&seed), s = random(&seed)
-            let fill = round % 3 == 0 ? nil : (0..<4).map { _ in random(&seed) / 128 }
-            let levels = [[white - black, 0, 0, 0, black], [0, 1, 0, 0, 0], [0, 0, 1, 0, 0], last]
-            let saturated = [[1, 0, 0, 0, 0], [0, s, 0, 0, 0.5 - 0.5 * s], [0, 0, s, 0, 0.5 - 0.5 * s], last]
-            var expected = Array(product(toRgb, product(saturated, product(levels, toYcc))).prefix(3))
-            if let fill {
-                for i in 0..<3 {
-                    for j in 0..<5 { expected[i][j] *= 1 - fill[3] }
-                    expected[i][4] += fill[i] * fill[3]
-                }
-            }
-            let input = [white, black, s] + (fill ?? [])
-            var rows = [Double](repeating: 0, count: 24)
-            XCTAssertEqual(loom_glass_composite(input, input.count, &rows, rows.count), LOOM_BRIDGE_DONE)
-            XCTAssertEqual([0, 8, 16].map { Array(rows[$0..<($0 + 5)]) }, expected)
-        }
-    }
-
-    func testHalfRoundingMatchesTheSystem() {
-        for k in stride(from: UInt32(0), to: .max - 65521, by: 65521) {
-            let x = Float(bitPattern: k)
-            guard x.isFinite else { continue }
-            let half = loom_glass_half(x), a = abs(x)
-            let step = a < 0x1p-14 ? 0x1p-24 : Float(sign: .plus, exponent: a.exponent - 10, significand: 1)
-            let expected = (a / step).rounded(.toNearestOrEven) * step
-            XCTAssertEqual(half, (x < 0 ? -1 : 1) * (expected > 65504 ? .infinity : expected), "\(x)")
-        }
     }
 
     func testUniformListsAreClampedPaddedAndWrittenInOrder() throws {
@@ -124,5 +75,13 @@ final class MetalGlassNumbersTests: XCTestCase {
         let words: [UInt32] = [5, 8] + padded.map(\.bitPattern) + [6, 6] + values.map(\.bitPattern)
         let expected = words.flatMap { word in (0..<4).map { UInt8(truncatingIfNeeded: word >> ($0 * 8)) } }
         XCTAssertEqual(Array(encoded.suffix(expected.count)), expected)
+    }
+}
+
+extension Float {
+    var half: Float {
+        let step = Float(sign: .plus, exponent: max(exponent, -14) - 10, significand: 1)
+        let rounded = (magnitude / step).rounded(.toNearestOrEven) * step
+        return (self < 0 ? -1 : 1) * (rounded > 65504 ? .infinity : rounded)
     }
 }

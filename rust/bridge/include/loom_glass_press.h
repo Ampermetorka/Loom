@@ -16,8 +16,6 @@ typedef struct {
 } LoomPressSpringValue;
 
 double loom_glass_spring_value(LoomPressSpringValue value, double time, bool stepped, int64_t steps);
-double loom_glass_spring_raw(LoomPressSpringValue value, double time, bool stepped, int64_t steps);
-bool loom_glass_spring_ended(LoomPressSpringValue value, double time, bool stepped, int64_t steps);
 LoomPressSpringValue loom_glass_spring_retarget(LoomPressSpringValue value, double target, LoomPressSpring spring, double time, double quantum);
 double loom_glass_spring_displacement(LoomPressSpringValue value, double age);
 bool loom_glass_spring_settled(LoomPressSpringValue value, double time, double epsilon);
@@ -57,7 +55,6 @@ double loom_glass_press_cutoff(double width);
 double loom_glass_press_side(double width, double height);
 double loom_glass_press_scale(double width, double height);
 LoomPressPoint loom_glass_press_levels(double width);
-LoomPressPoint loom_glass_press_shadow(double side);
 LoomPressSize loom_glass_lens_source(LoomPressRect lens, double scale);
 LoomPressSize loom_glass_tab_source(LoomPressRect lens, LoomPressSize stretch, LoomPressSize canvas, double scale);
 

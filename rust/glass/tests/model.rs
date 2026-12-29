@@ -8,15 +8,28 @@ use loom_glass::sdf::{self, Step};
 use loom_glass::segments::{SegmentSize, SegmentedLayout};
 use loom_glass::spring::{Spring, SpringValue};
 use loom_glass::{
-    Element, Foreground, Number, Point, PyramidPlan, Recipe, Rect, Scene, Size, half_round, pack,
-    swift_max, swift_min,
+    Element, Foreground, Number, Point, PyramidPlan, Recipe, Rect, Rgba, Rows, Scene, Size, flags,
+    half_round, pack, swift_max, swift_min,
 };
 
 #[test]
 fn half_precision_rounding() {
-    assert_eq!(half_round(1.0), 1.0);
-    assert_eq!(half_round(65520.0), f32::INFINITY);
-    assert_eq!(half_round(0.1), 0.099975586);
+    for (value, half) in [
+        (0.0, 0.0),
+        (1e-8, 0.0),
+        (3e-8, 5.9604645e-8),
+        (1e-5, 1.001358e-5),
+        (0.1, 0.099975586),
+        (-0.3, -0.30004883),
+        (1.0, 1.0),
+        (2049.0, 2048.0),
+        (2051.0, 2052.0),
+        (65504.0, 65504.0),
+        (65519.0, 65504.0),
+        (65520.0, f32::INFINITY),
+    ] {
+        assert_eq!(half_round(value), half);
+    }
     assert!(half_round(f32::NAN).is_nan());
     assert_eq!(sdf::half_bits(1.0), 0x3c00);
     assert_eq!(sdf::half_bits(-0.0), 0x8000);
@@ -77,6 +90,88 @@ fn half_precision_rounding() {
         })
         .collect();
     assert_eq!(sdf::halves(&signed), expected);
+}
+
+#[test]
+fn half_precision_rounds_to_the_nearest_even_step() {
+    for x in (0..=u32::MAX - 65521)
+        .step_by(65521)
+        .map(f32::from_bits)
+        .filter(|x| x.is_finite())
+    {
+        let a = x.abs();
+        let exponent = (a.to_bits() >> 23) as i32 - 127;
+        let step = 2f32.powi(exponent.max(-14) - 10);
+        let rounded = (a / step).round_ties_even() * step;
+        let expected = if rounded > 65504.0 {
+            f32::INFINITY
+        } else {
+            rounded
+        };
+        assert_eq!(half_round(x), expected.copysign(x), "{x}");
+    }
+}
+
+#[test]
+fn color_matrices_match_the_product_of_their_steps() {
+    type Steps = [[f64; 5]; 4];
+    let product = |a: Steps, b: Steps| {
+        a.map(|row| {
+            [0, 1, 2, 3, 4].map(|j| {
+                let sum = (0..4).fold(0.0, |sum, k| sum + row[k] * b[k][j]);
+                if j == 4 { sum + row[4] } else { sum }
+            })
+        })
+    };
+    let last = [0.0, 0.0, 0.0, 1.0, 0.0];
+    let to_ycc = [
+        [0.2126, 0.7152, 0.0722, 0.0, 0.0],
+        [-0.1146, -0.3854, 0.5, 0.0, 0.5],
+        [0.5, -0.4542, -0.0458, 0.0, 0.5],
+        last,
+    ];
+    let to_rgb = [
+        [1.0, 0.0, 1.5748, 0.0, -0.7874],
+        [1.0, -0.187324, -0.468124, 0.0, 0.327724],
+        [1.0, 1.8556, 0.0, 0.0, -0.9278],
+        last,
+    ];
+    let mut seed = 7u64;
+    let mut random = || {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed as i64 >> 40) as f64 / 65536.0
+    };
+    for round in 0..200 {
+        let [white, black, s] = [(); 3].map(|()| random());
+        let fill = (round % 3 != 0).then(|| [(); 4].map(|()| random() / 128.0));
+        let grey = 0.5 - 0.5 * s;
+        let levels = [
+            [white - black, 0.0, 0.0, 0.0, black],
+            [0.0, 1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0, 0.0],
+            last,
+        ];
+        let saturated = [
+            [1.0, 0.0, 0.0, 0.0, 0.0],
+            [0.0, s, 0.0, 0.0, grey],
+            [0.0, 0.0, s, 0.0, grey],
+            last,
+        ];
+        let mut expected = product(to_rgb, product(saturated, product(levels, to_ycc)));
+        if let Some([r, g, b, a]) = fill {
+            for (row, channel) in expected.iter_mut().zip([r, g, b]) {
+                *row = row.map(|v| v * (1.0 - a));
+                row[4] += channel * a;
+            }
+        }
+        let color = fill.map(|[r, g, b, a]| Rgba::new(r, g, b, a));
+        let rows = Rows::composite(white, black, s, color);
+        for (row, expected) in rows.0.iter().zip(&expected[..3]) {
+            assert_eq!(row[..5], expected[..]);
+        }
+    }
 }
 
 #[test]
@@ -718,6 +813,12 @@ fn the_margin_grows_only_for_a_shadow_that_outreaches_it() {
             assert!(lifted.margin_width >= own.margin_width);
         }
     }
+}
+
+#[test]
+fn a_plain_panel_takes_the_shader_with_every_effect() {
+    let scene = reference_scene(&Recipe::default(), Rect::new(100.0, 75.0, 200.0, 150.0));
+    assert_eq!(flags(&scene.inputs).name(), "all");
 }
 
 #[test]

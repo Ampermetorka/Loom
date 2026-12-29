@@ -9677,7 +9677,6 @@ control_calls! {
         loom_glass::group::ancestor(depth, spacing, interactive);
     fn loom_glass_group_neighbor(own:fields::Bounds,target:fields::Bounds,loom:bool,member:bool) -> loom_glass::group::Neighbor = Default::default(),
         loom_glass::group::neighbor(own.into(), target.into(), loom, member);
-    fn loom_glass_margin_entry(dark:bool,index:usize) -> fields::Margin = Default::default(), fields::margin(dark, index);
     fn loom_glass_margin(side:f64,dark:bool) -> f64 = 0., glass_sdf::margin(side, dark);
     fn loom_glass_image_rect(rect:fields::Bounds,dark:bool) -> fields::Bounds = Default::default(),
         glass_sdf::image_rect(rect.into(), dark).into();
@@ -9894,8 +9893,6 @@ use loom_glass::{
 
 control_calls! {
     fn loom_glass_spring_value(s:GlassSpringValue, t:f64, stepped:bool, steps:i64) -> f64 = 0.0, s.value_at_step(t, stepped.then_some(steps));
-    fn loom_glass_spring_raw(s:GlassSpringValue, t:f64, stepped:bool, steps:i64) -> f64 = 0.0, s.raw_value_at_step(t, stepped.then_some(steps));
-    fn loom_glass_spring_ended(s:GlassSpringValue, t:f64, stepped:bool, steps:i64) -> bool = false, s.ended_at_step(t, stepped.then_some(steps));
     fn loom_glass_spring_retarget(s:GlassSpringValue, target:f64, spring:GlassSpring, t:f64, quantum:f64) -> GlassSpringValue = s, {
         let mut next = s;
         next.retarget(target, spring, t, quantum);
@@ -9929,10 +9926,6 @@ control_calls! {
     fn loom_glass_press_levels(w:f64) -> GlassPoint = GlassPoint::default(), {
         let (little, big) = GlassPress::glow_levels(w);
         GlassPoint::new(little, big)
-    };
-    fn loom_glass_press_shadow(side:f64) -> GlassPoint = GlassPoint::default(), {
-        let (sigma, amplitude) = GlassPress::little_glow_shadow(side);
-        GlassPoint::new(sigma, amplitude)
     };
     fn loom_glass_lens_source(r:GlassRect, scale:f64) -> GlassSize = GlassSize::default(), GlassPress::lens_source_size(r, scale);
     fn loom_glass_tab_source(r:GlassRect, stretch:GlassSize, canvas:GlassSize, scale:f64) -> GlassSize = GlassSize::default(),
@@ -11144,10 +11137,7 @@ control_calls! {
         -> loom_glass::PyramidPlan = loom_glass::PyramidPlan::default(),
         lend(format, length, |text| lend(numbers, count, |v|
             request.plan(glass::plan::inputs(v.unwrap_or_default(), low, high), text.and_then(|t| str::from_utf8(t).ok()).unwrap_or_default())));
-    fn loom_glass_max_blur(numbers:*const f64,count:usize,low:u64,high:u64) -> f64 = 0.,
-        lend(numbers, count, |v| loom_glass::PyramidPlan::max_blur_radius_points(&glass::plan::inputs(v.unwrap_or_default(), low, high)));
     fn loom_glass_pyramid_equal(a:loom_glass::PyramidPlan,b:loom_glass::PyramidPlan) -> bool = false, a == b;
-    fn loom_glass_lossy(w:i64,h:i64) -> bool = false, loom_glass::PyramidPlan::lossy_bounds([w,h]);
     fn loom_glass_geometry(plan:loom_glass::PyramidPlan) -> loom_glass::Capture = loom_glass::Capture::default(), plan.geometry();
     fn loom_glass_skips_pyramid(plan:loom_glass::PyramidPlan) -> bool = false, plan.skips_pyramid();
     fn loom_glass_pyramid_bounds(plan:loom_glass::PyramidPlan) -> glass::plan::Pixels = glass::plan::Pixels::default(), glass::plan::Pixels::from(plan.pyramid_bounds());
@@ -11155,7 +11145,6 @@ control_calls! {
     fn loom_glass_pyramid_lossy_by_rule(plan:loom_glass::PyramidPlan) -> bool = false, plan.pyramid_lossy_by_rule();
     fn loom_glass_tex_coord_base(plan:loom_glass::PyramidPlan) -> glass::plan::Pixels = glass::plan::Pixels::default(), glass::plan::Pixels::from(plan.tex_coord_base());
     fn loom_glass_cap_origin_canvas(plan:loom_glass::PyramidPlan) -> glass::plan::Pixels = glass::plan::Pixels::default(), glass::plan::Pixels::from(plan.cap_origin_canvas());
-    fn loom_glass_l0_origin_canvas(plan:loom_glass::PyramidPlan) -> glass::plan::Pixels = glass::plan::Pixels::default(), glass::plan::Pixels::from(plan.l0_origin_canvas());
     fn loom_glass_stored_size(plan:loom_glass::PyramidPlan) -> glass::plan::Pixels = glass::plan::Pixels::default(), glass::plan::Pixels::from(plan.stored_size());
     fn loom_glass_model(words:*const u64,count:usize,pixels:*const u8,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
         lend(words, count, |input| lend(pixels, length, |pixels| glass::code::read(input, pixels)));
@@ -11164,25 +11153,6 @@ control_calls! {
         else { fill(input, count, values, length, glass::recipe::write) }
     };
     fn loom_glass_edge_highlight(scale:f64) -> f64 = 0., loom_glass::Recipe::edge_highlight(scale);
-    fn loom_glass_composite(input:*const f64,count:usize,rows:*mut f64,length:usize) -> u32 = FAILED, {
-        if !matches!(count, 3 | 7) || length != 24 {
-            REFUSED
-        } else {
-            fill(input, count, rows, length, glass::uniforms::composite)
-        }
-    };
-    fn loom_glass_blur_fill(lighten:f64,darken:f64,normal:f64) -> glass::uniforms::Fill = glass::uniforms::Fill::default(),
-        glass::uniforms::blur_fill(lighten, darken, normal);
-    fn loom_glass_shadow_vibrancy(opacity:f64,contribution:f64) -> f64 = 0., loom_glass::shadow_vibrancy(opacity, contribution);
-    fn loom_glass_half(x:f32) -> f32 = x, loom_glass::half_round(x);
-    fn loom_glass_variant(c:bool,r:bool,e:bool,out:*mut u8,length:usize) -> usize = 0, {
-        let name = loom_glass::Variant { c, r, e }.name();
-        lend_mut(out,length,|bytes| {
-            let Some(dest) = bytes.and_then(|b|b.get_mut(..name.len())) else {return 0};
-            dest.copy_from_slice(name.as_bytes());
-            name.len()
-        })
-    };
     fn loom_glass_layout() -> LoomBridgeAnswer = FAILED_ANSWER, crate::bytes(|| {
         use loom_glass::layout::{COUNT, FIELDS, MAX_ELEMENTS};
         let mut data = Vec::with_capacity(2048);
@@ -11196,7 +11166,6 @@ control_calls! {
         }
         Some(data)
     });
-    fn loom_glass_hdr_scale(maximum:f64,headroom:f64) -> f64 = 1., loom_glass::hdr_scale(maximum, headroom);
 }
 
 control_calls! {
