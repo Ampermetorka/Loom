@@ -49,15 +49,21 @@ fn read_within(bytes_after: u32, limit: usize, incr: Atom, take: impl FnOnce() -
     (kind != incr && value.len() <= limit).then_some(value)
 }
 
+fn take_property(bytes: u32, request: impl FnOnce(u32) -> Option<(Atom, Vec<u8>, u32)>) -> Option<(Atom, Vec<u8>)> {
+    let (kind, value, after) = request(bytes.div_ceil(4))?;
+    (after == 0).then_some((kind, value))
+}
+
 fn read_incr_chunk(
     received_len: usize,
     limit: usize,
     incr: Atom,
     probe: impl FnOnce() -> Option<u32>,
-    take: impl FnOnce() -> Option<(Atom, Vec<u8>)>,
+    take: impl FnOnce(u32) -> Option<(Atom, Vec<u8>)>,
 ) -> Option<Vec<u8>> {
     let remaining = limit.checked_sub(received_len)?;
-    read_within(probe()?, remaining, incr, take)
+    let bytes = probe()?;
+    read_within(bytes, remaining, incr, || take(bytes))
 }
 
 struct Desktop {
@@ -112,21 +118,27 @@ impl Peer {
         if answered == NONE {
             return None;
         }
-        let take = || connection.get_property(true, self.window, property, AtomEnum::ANY, 0, u32::MAX / 4).ok()?.reply().ok();
         let probe = || connection.get_property(false, self.window, property, AtomEnum::ANY, 0, 0).ok()?.reply().ok();
-        let take_typed = || take().map(|reply| (reply.type_, reply.value));
+        let take = |bytes| {
+            take_property(bytes, |words| {
+                let reply = connection.get_property(true, self.window, property, AtomEnum::ANY, 0, words).ok()?.reply().ok()?;
+                Some((reply.type_, reply.value, reply.bytes_after))
+            })
+        };
         let found = probe()?;
         if found.type_ != self.atoms.INCR {
-            return read_within(found.bytes_after, limit, self.atoms.INCR, take_typed);
+            return read_within(found.bytes_after, limit, self.atoms.INCR, || take(found.bytes_after));
         }
-        take()?;
+        if take(4)?.0 != self.atoms.INCR {
+            return None;
+        }
         let mut received = Vec::new();
         loop {
             self.wait(end, |event| match event {
                 Event::PropertyNotify(e) if e.atom == property && e.state == Property::NEW_VALUE => Some(()),
                 _ => None,
             })?;
-            let chunk = read_incr_chunk(received.len(), limit, self.atoms.INCR, || probe().map(|reply| reply.bytes_after), take_typed)?;
+            let chunk = read_incr_chunk(received.len(), limit, self.atoms.INCR, || probe().map(|reply| reply.bytes_after), take)?;
             if Instant::now() >= end {
                 return None;
             }
@@ -288,7 +300,7 @@ pub fn connect(changes: Changes) -> Option<Box<dyn Clipboard>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Changes, PATIENCE, Peer, connect, read_incr_chunk, read_within};
+    use super::{Changes, PATIENCE, Peer, connect, read_incr_chunk, read_within, take_property};
     use safer_ffi::prelude::char_p;
     use std::{
         env, fs,
@@ -392,17 +404,31 @@ mod tests {
     }
 
     #[test]
+    fn property_reads_round_up_and_reject_partial_replies() {
+        for (bytes, words) in [(0, 0), (1, 1), (4, 1), (5, 2), (u32::MAX, 1 << 30)] {
+            let result = take_property(bytes, |length| {
+                assert_eq!(length, words);
+                Some((31, Vec::new(), 0))
+            });
+            assert_eq!(result, Some((31, Vec::new())));
+        }
+        assert_eq!(take_property(4, |_| Some((31, vec![1; 4], 1))), None);
+        assert_eq!(take_property(0, |_| Some((31, Vec::new(), 1))), None);
+        assert_eq!(read_incr_chunk(3, 8, 10, || Some(5), |bytes| Some((31, vec![1; bytes as usize]))), Some(vec![1; 5]));
+    }
+
+    #[test]
     fn incr_chunk_enforces_remaining_limit_and_rejects_incr_type() {
         let (incr, string) = (10, 31);
-        assert_eq!(read_incr_chunk(4, 8, incr, || Some(5), || panic!("probe already exceeded remaining limit")), None);
-        assert_eq!(read_incr_chunk(9, 8, incr, || panic!("received already exceeded limit"), || panic!("must not take")), None);
-        assert_eq!(read_incr_chunk(4, 8, incr, || None, || panic!("probe failed")), None);
-        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), || None), None);
-        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), || Some((string, vec![1; 5]))), None);
-        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), || Some((incr, vec![4, 0, 0, 0]))), None);
-        assert_eq!(read_incr_chunk(8, 8, incr, || Some(0), || Some((incr, Vec::new()))), None);
-        assert_eq!(read_incr_chunk(8, 8, incr, || Some(0), || Some((string, Vec::new()))), Some(Vec::new()));
-        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), || Some((string, vec![7; 4]))), Some(vec![7; 4]));
+        assert_eq!(read_incr_chunk(4, 8, incr, || Some(5), |_| panic!("probe already exceeded remaining limit")), None);
+        assert_eq!(read_incr_chunk(9, 8, incr, || panic!("received already exceeded limit"), |_| panic!("must not take")), None);
+        assert_eq!(read_incr_chunk(4, 8, incr, || None, |_| panic!("probe failed")), None);
+        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), |_| None), None);
+        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), |_| Some((string, vec![1; 5]))), None);
+        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), |_| Some((incr, vec![4, 0, 0, 0]))), None);
+        assert_eq!(read_incr_chunk(8, 8, incr, || Some(0), |_| Some((incr, Vec::new()))), None);
+        assert_eq!(read_incr_chunk(8, 8, incr, || Some(0), |_| Some((string, Vec::new()))), Some(Vec::new()));
+        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), |_| Some((string, vec![7; 4]))), Some(vec![7; 4]));
     }
 
     #[test]
