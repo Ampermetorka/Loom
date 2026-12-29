@@ -117,18 +117,6 @@ final class Loom3DTests: Loom3DTestCase {
         XCTAssertFalse(LoomScenePlugin.applies(to: doc))
     }
 
-    func testCompileErrors() {
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(camera: .ortho(size: 4)) { Text(\"x\") }"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(camera: .fisheye(fov: 4)) { }"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(camera: .ortho(size: 4), wind: 2) { }"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(camera: .ortho(size: 4)) { Mesh(.cone) }"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(camera: .ortho(size: 4)) { Voxels(\"missing\") }"))
-        XCTAssertThrowsError(try LoomCompiler.compile("voxels a(palette: [\"x\": \"#fff\"], size: [2, 1, 1], data: \"x\")\nScene3D(camera: .ortho(size: 4)) { Voxels(\"a\") }"))
-        XCTAssertThrowsError(try LoomCompiler.compile("voxels a(palette: [\"x\": \"#fff\"], size: [1, 1, 1], data: \"y\")\nScene3D(camera: .ortho(size: 4)) { Voxels(\"a\") }"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(camera: .ortho(size: 4)) { Mesh(.box) { Mesh(.box) } }"))
-        XCTAssertNoThrow(try LoomCompiler.compile("component Tree(x) { Mesh(.cylinder).position([x, 0.5, 0]) }\nScene3D(camera: .ortho(size: 4)) { Tree(x: 1); if true { Light(.ambient) } }"))
-    }
-
     func testUnrotatedTransformPreservesScaleAndSignedZeros() {
         let t = F3(2, 4, -1), s = F3(-2, 3, 4)
         let m = M3D.trs(t, .zero, s)

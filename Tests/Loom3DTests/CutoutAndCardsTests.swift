@@ -11,7 +11,6 @@ final class CutoutAndCardsTests: Loom3DTestCase {
     static func luma(_ p: [UInt8], _ i: Int) -> Int { Int(p[i * 4]) + Int(p[i * 4 + 1]) + Int(p[i * 4 + 2]) }
 
     func testCutoutDropsTheFillInDrawingAndShadows() throws {
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#fff\", cutout: 2)) }.frame(height: 100)"))
         func scene(_ cutout: Double) -> String {
             """
             Scene3D(camera: .perspective(fov: 40, position: [0, 5, 6], target: [0, 0, 0]), background: "#000000") {

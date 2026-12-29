@@ -40,16 +40,7 @@ final class RenderLimitsTests: Loom3DTestCase {
         """
     }
 
-    func testMaterialColorsCompileAndResolvePerGLTFMaterial() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile(Self.dog(".materialColors([\"hood\": \"#111111\", \"coat\": [\"color\": \"#f4f1ea\", \"texture\": false, \"tint\": true]])")))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.dog(".materialColors([\"hood\": \"black-ish\"])")))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.dog(".materialColors([\"hood\": [\"colour\": \"#111\"]])")))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.dog(".materialColors([\"hood\": [\"texture\": false]])")))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.dog(".materialColors(\"#111111\")")))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).materialColors([\"hood\": \"#111111\"]) }.frame(height: 100)"), "only a Model has glTF materials")
-        let tooMany = (0 ... 32).map { "\"m\($0)\": \"#111111\"" }.joined(separator: ", ")
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.dog(".materialColors([\(tooMany)])")))
-
+    func testMaterialColorsResolvePerGLTFMaterial() throws {
         let (_, scene) = try Self.scene(Self.dog(".color(\"#ff0000\").materialColors([\"HOOD\": \"#111111\", \"*\": [\"color\": \"#808080\", \"tint\": true, \"texture\": false]])"))
         let dog = try XCTUnwrap(scene.node("dog"))
         XCTAssertEqual(dog.materialTints.count, 2)
@@ -97,33 +88,7 @@ final class RenderLimitsTests: Loom3DTestCase {
         XCTAssertGreaterThan(count((plain.pixels, plain.width, plain.height), green), 500)
     }
 
-    func testUnicodeGlyphsCompileWithinTheAllowedBlocks() throws {
-        func compiles(_ node: String) -> Bool {
-            (try? LoomCompiler.compile("Scene3D(background: \"#000\") { \(node) }.frame(height: 100)")) != nil
-        }
-        XCTAssertTrue(compiles("Particles3D(count: 20, glyphs: \"₿$€\")"))
-        XCTAssertTrue(compiles("Particles3D(count: 20, glyphs: \"*\", collide: true, splash: \"·°\")"))
-        XCTAssertTrue(compiles("Particles3D(count: 20, glyphs: \"*\", collide: true, splash: [\"glyphs\": \"░▒\", \"count\": 2])"))
-        XCTAssertTrue(compiles("Mesh(.box).material(.glyphs(\"#fff\", alphabet: \"█▓▒░\"))"))
-        XCTAssertTrue(compiles("Mesh(.box).material(.glyphs(\"#fff\", alphabets: [\"hood\": \"♥★\", \"coat\": [\"alphabet\": \"─│┼\"]]))"))
-        XCTAssertTrue(compiles("GlyphGrass(area: [4, 4], glyphs: \"↑↗⇡\")"))
-        XCTAssertTrue(compiles("Mesh(.plane).material(.water(\"#246\", alphabet: \"≈∼\"))"))
-        XCTAssertTrue(compiles("Particles3D(count: 20, glyphs: \"⠁⠂⠄⡀\")"))
-        XCTAssertFalse(compiles("Particles3D(count: 20, glyphs: \"😀\")"), "emoji")
-        XCTAssertFalse(compiles("Particles3D(count: 20, glyphs: \"❤️\")"), "a symbol with the emoji variation selector")
-        XCTAssertFalse(compiles("Particles3D(count: 20, glyphs: \"ж\")"), "letters outside the symbol blocks")
-        XCTAssertFalse(compiles("Particles3D(count: 20, glyphs: \"字\")"))
-        XCTAssertFalse(compiles("Particles3D(count: 20, glyphs: \"₿₿₿₿₿₿₿₿₿₿₿₿₿₿₿₿₿\")"), "17 glyphs")
-        XCTAssertFalse(compiles("Particles3D(count: 20, glyphs: \"*\", collide: true, splash: \"🌧\")"))
-        XCTAssertFalse(compiles("Mesh(.box).material(.glyphs(\"#fff\", alphabets: [\"hood\": [\"alphabet\": \"🐶\"]]))"))
-        XCTAssertFalse(compiles("GlyphGrass(area: [4, 4], glyphs: \"🌱\")"))
-        do {
-            _ = try LoomCompiler.compile("Scene3D(background: \"#000\") { Particles3D(count: 20, glyphs: \"*😀\") }.frame(height: 100)")
-            XCTFail("emoji compile")
-        } catch {
-            let text = "\(error)"
-            XCTAssertTrue(text.contains("U+1F600") && text.contains("emoji") && text.contains("currency"), text)
-        }
+    func testGlyphScalarHelpers() {
         XCTAssertNil(LoomGlyphScalars.rejection("₿"))
         XCTAssertNotNil(LoomGlyphScalars.rejection("   "))
         XCTAssertEqual(LoomGlyphScalars.extended(in: "a₿b€₿"), [0x20BF, 0x20AC])

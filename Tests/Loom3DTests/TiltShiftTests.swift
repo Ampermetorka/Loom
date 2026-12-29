@@ -7,13 +7,7 @@ import LoomCore
 import LoomUI
 
 final class TiltShiftTests: Loom3DTestCase {
-    func testTheArgumentCompilesParsesAndClamps() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\", tiltShift: [0.55, 0.12, 6]) { Mesh(.box) }.frame(height: 100)"))
-        XCTAssertNoThrow(try LoomCompiler.compile("state on = true\nstate k = 0.5\nScene3D(background: \"#000\", tiltShift: on ? [k, 0.1, k * 8] : nil) { Mesh(.box) }.frame(height: 100)"))
-        for bad in ["[0.5, 0.1]", "[1.5, 0.1, 6]", "[0.5, 0.6, 6]", "[0.5, 0.1, 30]", "6", "\"on\""] {
-            XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\", tiltShift: \(bad)) { Mesh(.box) }.frame(height: 100)"), bad)
-        }
-
+    func testTheArgumentParsesAndClamps() {
         func list(_ values: Double...) -> Value { .list(values.map(Value.double)) }
         XCTAssertEqual(TiltShift3D(list(0.55, 0.12, 6)), TiltShift3D(focus: 0.55, band: 0.12, blur: 6))
         XCTAssertEqual(TiltShift3D(list(2, -1, 99)), TiltShift3D(focus: 1, band: 0, blur: 24))

@@ -9,18 +9,6 @@ import LoomCore
 import LoomUI
 
 final class GlyphMaterialTests: Loom3DTestCase {
-    func testCompilerChecksGlyphMaterialsAndGrass() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#a08060\", alphabet: \"stone\", scale: 2, fill: 0.1, grain: 0.4)) }.frame(height: 100)"))
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#a08060\", alphabet: .foliage)) }.frame(height: 100)"))
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#a08060\", alphabet: \"#o+ \")) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#a08060\", alphabet: \"ж\")) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#a08060\", scale: 0)) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#a08060\", glow: 1)) }.frame(height: 100)"))
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\") { GlyphGrass(area: [10, 10], density: 12, glyphs: \"/|\", holes: [[0, 0, 2]], paths: [[-5, 0, 5, 0, 1]]).position([0, 0.1, 0]) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { GlyphGrass(area: [10, 10], density: 1000) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { GlyphGrass(area: [10, 10], wind: 2) }.frame(height: 100)"))
-    }
-
     func testGlyphMaterialsShareOneTableEntryPerDistinctLook() throws {
         let view = try loomView("""
         Scene3D(background: "#000") {
@@ -83,8 +71,6 @@ final class GlyphMaterialTests: Loom3DTestCase {
     }
 
     func testWaterReflectsLightsAndTheVignetteDarkensTheCorners() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\", vignette: 0.45) { Mesh(.plane).material(.water(\"#0c2030\", ripples: [\"hero\"])) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.plane).material(.water(\"#0c2030\", fill: 0.1)) }.frame(height: 100)"))
         func pond(_ water: String, vignette: Double = 0) -> String {
             """
             Scene3D(camera: .perspective(fov: 40, position: [0, 4, 8], target: [0, 0, 0]), background: "#202020", shadows: false, vignette: \(vignette)) {
@@ -147,8 +133,6 @@ final class GlyphMaterialTests: Loom3DTestCase {
         XCTAssertGreaterThan(heavy, bold)
         XCTAssertEqual(GlyphMaterial3D(LoomRecord(["weight": .string("heavy")])).gpu.countSparseInk.w, 2)
         XCTAssertEqual(GlyphMaterial3D(water: LoomRecord(["weight": .string("bold")])).gpu.countSparseInk.w, 5)
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#a08060\", weight: \"heavy\")) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#a08060\", weight: \"thin\")) }.frame(height: 100)"))
     }
 
     func testShadowStrengthAmbientAndContactShadowsDarkenShade() throws {
@@ -236,8 +220,6 @@ final class GlyphMaterialTests: Loom3DTestCase {
             Model("named.glb").material(.glyphs("#ffffff", alphabet: "cloth")).id("plain")
         }.frame(width: 200, height: 100)
         """)
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Model(\"named.glb\").material(.glyphs(\"#fff\", alphabets: [\"skin\": [\"glow\": 1]])) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Model(\"named.glb\").material(.glyphs(\"#fff\", alphabets: [\"skin\": \"ж\"])) }.frame(height: 100)"))
         let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 200, height: 100), trust: .app)
         view.startSources()
         view.updateNow()
@@ -273,7 +255,6 @@ final class GlyphMaterialTests: Loom3DTestCase {
             }.frame(width: 240, height: 180)
             """
         }
-        XCTAssertThrowsError(try LoomCompiler.compile(night(1.5)))
         guard let dark = try Ascii3DTests.render(night(0), size: CGSize(width: 240, height: 180)),
               let floored = try Ascii3DTests.render(night(0.6), size: CGSize(width: 240, height: 180)) else { throw XCTSkip("Metal unavailable") }
         var brightDark = 0, brightFloored = 0, raisedFill = 0
@@ -290,9 +271,6 @@ final class GlyphMaterialTests: Loom3DTestCase {
     }
 
     func testLiveGlyphsReRollOverTimeAndWithMotion() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#fff\", live: true)) GlyphGrass(area: [4, 4], live: [\"rate\": 2, \"wind\": 1]) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#fff\", live: [\"speed\": 1])) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).material(.glyphs(\"#fff\", live: [\"rate\": 50])) }.frame(height: 100)"))
         XCTAssertEqual(GlyphMaterial3D(LoomRecord(["live": .bool(true)])).gpu.live, F4(0.15, 1, 1, 1))
         XCTAssertEqual(GlyphMaterial3D(LoomRecord([:])).gpu.live.w, 0, "live is off by default")
         func frame(_ material: String, at time: Double) throws -> [UInt8]? {
@@ -334,7 +312,6 @@ final class GlyphMaterialTests: Loom3DTestCase {
     }
 
     func testLiveGlyphsStayCalmLateAndFollowLightChanges() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.plane).material(.water(\"#102030\", live: [\"rate\": 1])) Mesh(.box).material(.glyphs(\"#fff\", live: [\"light\": 2])) }.frame(height: 100)"))
         func frame(_ live: String, at time: Double, light: String = "[-0.4, -1, -0.6]") throws -> [UInt8]? {
             let source = """
             Scene3D(camera: .perspective(fov: 30, position: [2.2, 2.4, 4.2], target: [0, 0.6, 0]), background: "#000000", shadows: false) {

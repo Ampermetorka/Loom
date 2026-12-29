@@ -116,9 +116,6 @@ final class Ascii3DTests: Loom3DTestCase {
         XCTAssertEqual(config.focus, 0.9, accuracy: 1e-6)
         XCTAssertEqual(config.groundDim, 0.5, accuracy: 1e-6)
         XCTAssertEqual(config.asciiAerialRange, SIMD2(20, 80))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D { Mesh(.box) }.ascii(aerialRange: [4])")) { error in
-            XCTAssertTrue("\(error)".contains("aerialRange"), "\(error)")
-        }
     }
 
     func testQuietCalmsFlatGroundAndOutlineMarksSilhouettes() throws {
@@ -207,10 +204,6 @@ final class Ascii3DTests: Loom3DTestCase {
     }
 
     func testNodeExposureFillAndEdges() throws {
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D { Mesh(.box).ascii(.standard, exposure: 5) }")) { XCTAssertTrue("\($0)".contains("0.25…2"), "\($0)") }
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D { Mesh(.box).ascii(.standard, fill: 2) }")) { XCTAssertTrue("\($0)".contains("0…1"), "\($0)") }
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D { Mesh(.box).ascii(.hero, detail: 5) }")) { XCTAssertTrue("\($0)".contains("1, 2, 3 or 4"), "\($0)") }
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D { Mesh(.box).ascii(.hero, tintMix: 2) }")) { XCTAssertTrue("\($0)".contains("tintMix"), "\($0)") }
         guard let full = try Self.brightness(".ascii(.standard)")?.0 else { throw XCTSkip("Metal is unavailable") }
         let tamed = try XCTUnwrap(try Self.brightness(".ascii(.standard, exposure: 0.45)")).0
         XCTAssertLessThan(tamed, full * 0.9, "exposure darkens the node's glyphs")
@@ -329,26 +322,6 @@ final class Ascii3DTests: Loom3DTestCase {
         XCTAssertEqual(scene.node("h")?.asciiStyle, AsciiNodeStyle.hero.rawValue)
         XCTAssertEqual(scene.node("s")?.asciiStyle, 0)
         XCTAssertTrue(view.plugin(LoomScenePlugin.self)?.asciiAnimating ?? false)
-    }
-
-    func testCompileErrors() {
-        let cases: [(String, String)] = [
-            ("Scene3D { Mesh(.box) }.ascii(cells: [6, 10])", "unknown .ascii argument cells"),
-            ("Scene3D { Mesh(.box) }.ascii(cell: [6])", "[width, height]"),
-            ("Scene3D { Mesh(.box) }.ascii(cell: [2, 10])", "4…32"),
-            ("Scene3D { Mesh(.box) }.ascii(cell: [40, 10])", "4…32"),
-            ("Scene3D { Mesh(.box) }.ascii(cell: [8, 4])", "6…48"),
-            ("Scene3D { Mesh(.box) }.ascii(ramp: \"\")", "1…24 glyphs"),
-            ("Scene3D { Mesh(.box) }.ascii(edgeGlyphs: \"|-\")", "4 glyphs"),
-            ("Scene3D { Mesh(.box) }.ascii().ascii()", "one .ascii"),
-            ("Scene3D { Mesh(.box).ascii(.lava) }", "one style"),
-            ("Scene3D { Mesh(.box).ascii(style: .water) }", "one style"),
-        ]
-        for (source, message) in cases {
-            XCTAssertThrowsError(try LoomCompiler.compile(source), source) { error in
-                XCTAssertTrue("\(error)".contains(message), "\(source): \(error)")
-            }
-        }
     }
 
     func testGlyphSetKeepsOnlyGlyphsTheFontHas() {

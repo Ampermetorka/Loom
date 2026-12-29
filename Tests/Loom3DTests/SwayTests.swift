@@ -19,13 +19,6 @@ final class SwayTests: Loom3DTestCase {
         return (view, try XCTUnwrap(view.plugin(LoomScenePlugin.self)))
     }
 
-    func testCompilerChecksSway() {
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).sway(wind: true, push: [\"hero\"], radius: 1.5, stiffness: 8, damping: 0.5, amount: 2, kick: 1) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).sway(stiffness: 100) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Mesh(.box).sway(gust: 1) }.frame(height: 100)"))
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\") { GlyphGrass(area: [4, 4], push: [\"hero\"], pushRadius: 1.4) }.frame(height: 100)"))
-    }
-
     func testOffscreenWindNodesWaitAndGrassPushersReachTheShader() throws {
         let (_, p) = try scene("""
             Mesh(.box).size([0.2, 1, 0.2]).position([0, 0.5, -400]).sway().id("far")

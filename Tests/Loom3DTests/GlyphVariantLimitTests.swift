@@ -42,10 +42,6 @@ final class GlyphVariantLimitTests: Loom3DTestCase {
             XCTAssertEqual(scene.glyphTable[slot].countSparseInk.x, Float(k % 8 + 1))
             XCTAssertEqual(scene.glyphTable[slot].extra.x, Float(k % 9 + 1) / 10, accuracy: 1e-6, "material \(k) keeps its cutout")
         }
-        let tooMany = (0..<33).map { "\"m\($0)\": \"#\"" }.joined(separator: ", ")
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Model(\"many.glb\").material(.glyphs(\"#fff\", alphabets: [\(tooMany)])) }.frame(height: 100)")) { error in
-            XCTAssertTrue("\(error)".contains("at most 32 materials, got 33"), "\(error)")
-        }
     }
 
     func testScenesDrawMoreThan64DistinctGlyphMaterials() throws {

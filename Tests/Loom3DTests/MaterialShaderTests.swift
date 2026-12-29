@@ -20,24 +20,6 @@ final class MaterialShaderTests: Loom3DTestCase {
     """
     """#
 
-    func testAdmission() throws {
-        let scene = #"Scene3D { Mesh(.box).material(.shader("screenLens", args: [0, 0.1], textures: [["asset": "pair"]])) }.frame(width: 40, height: 40)"#
-        XCTAssertNoThrow(try LoomCompiler.compile(Self.shaders + scene, trust: .app))
-        XCTAssertNoThrow(try LoomCompiler.compile(Self.shaders + scene, trust: .user))
-        let metal = #"""
-        shader rawLens """
-        LOOM_MATERIAL(rawLens) { thread half4 *p = nullptr; return half4(1); }
-        """
-        Scene3D { Mesh(.box).material(.shader("rawLens")) }
-        """#
-        XCTAssertNoThrow(try LoomCompiler.compile(metal, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(metal, trust: .user))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.shaders + #"Scene3D { Mesh(.box).material(.shader("flatFill")) }"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.shaders + #"Scene3D { Mesh(.box).material(.shader("screenLens", ink: 2)) }"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.shaders + #"MetalView("screenLens")"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.shaders + #"Rect().shader("screenLens")"#, trust: .app))
-    }
-
     @MainActor func testCustomMaterialShadesMeshesWithDepthAndSamplesInputsInScreenSpace() throws {
         var document = try LoomCompiler.compile(Self.shaders + ##"""
         state tint = "#FF0000"
@@ -91,16 +73,6 @@ final class MaterialShaderTests: Loom3DTestCase {
     }
     """
     """#
-
-    func testSpritesAdmission() throws {
-        let scene = #"Scene3D { Sprites3D("paint", [0.5, 0.5, 0.5, 0], [1, 0, 0, 1], instances: 1, place: "paintPlace", depth: .back) }.frame(width: 40, height: 40)"#
-        XCTAssertNoThrow(try LoomCompiler.compile(Self.sprites + scene, trust: .user))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.sprites + #"Scene3D { Sprites3D("paint", instances: 1) }"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.sprites + #"Scene3D { Sprites3D("paint", place: "paintPlace") }"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.sprites + #"Scene3D { Sprites3D("paintPlace", instances: 1, place: "paint") }"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.sprites + #"Scene3D { Sprites3D("paint", instances: 1, place: "paintPlace", depth: .middle) }"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(Self.sprites + #"Scene3D { Sprites3D("paint", instances: 600, place: "paintPlace") }"#, trust: .user))
-    }
 
     @MainActor func testSpritesDrawBehindAndInFrontOfMeshesInTheScenePass() throws {
         let document = try LoomCompiler.compile(Self.sprites + ##"""

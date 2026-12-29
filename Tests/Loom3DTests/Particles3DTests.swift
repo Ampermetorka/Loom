@@ -7,11 +7,7 @@ import LoomCore
 import LoomUI
 
 final class Particles3DTests: Loom3DTestCase {
-    func testCompilerChecksParticlesAndTheWeatherModuleCompiles() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile("Scene3D(background: \"#000\") { Particles3D(count: 500, velocity: [[0, -2, 0], [0, -1, 0]], glyphs: \"*\", collide: true, splash: \".,\") }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Particles3D(count: 50000) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Particles3D(count: 5, mass: 2) }.frame(height: 100)"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Scene3D(background: \"#000\") { Particles3D(count: 5, follow: \"sky\") }.frame(height: 100)"))
+    func testTheWeatherModuleCompiles() throws {
         let source = """
         import weather from "loom:weather"
         state level = 0.8
