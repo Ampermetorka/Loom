@@ -1986,6 +1986,170 @@ mod tests {
         assert!(crate::free(id));
     }
 
+    struct TypedSearch {
+        id: u64,
+        now: f64,
+        seen: usize,
+    }
+
+    impl TypedSearch {
+        fn open(text: &str, taps: &str) -> Self {
+            install_field_host();
+            let id = hosted(&format!(r#"
+                state log = ""
+                state find = ""
+                state name = ""
+                VStack(spacing: 0) {{
+                    SearchField("Search"{text}).id("find").frame(width: 180, height: 30)
+                        .onChange {{ log = "\(log)[\(newValue)]" }}{taps}
+                    TextField("Name", text: $name).id("name").frame(width: 180, height: 30)
+                }}
+            "#));
+            Self { id, now: 2., seen: 0 }
+        }
+
+        fn state(&self, at: usize) -> String {
+            crate::with_page_snapshot(self.id, |s| s.session.values().text(s.session.state()[at]).unwrap().to_owned()).unwrap()
+        }
+
+        fn draw(&mut self) -> [Input<'static>; 8] {
+            use Input::{Double, Int, List, Null, Text};
+            self.now += 0.1;
+            let surface = [Int(200), Int(160), Double(self.now), Int(1), Int(1), Int(8), Null, Int(1)];
+            requested(self.id, &[Text("render"), List(&surface), List(&[])]);
+            surface
+        }
+
+        fn send(&mut self, event: &[Input<'_>]) -> (u8, String) {
+            let surface = self.draw();
+            let answer = hosted_input(self.id, &surface, 0., 0., &[Input::List(event)]).unwrap()[4];
+            self.draw();
+            let log = self.state(0);
+            (answer, log[std::mem::replace(&mut self.seen, log.len())..].to_owned())
+        }
+
+        fn told(&mut self, event: &[Input<'_>]) -> String {
+            self.send(event).1
+        }
+
+        fn typed(&mut self, text: &str) -> String {
+            text.chars().map(|c| self.told(&[Input::Int(12), Input::Text(c.encode_utf8(&mut [0; 4]))])).collect()
+        }
+
+        fn field(&self) -> Option<(String, usize, usize)> {
+            crate::with_page_snapshot(self.id, |s| {
+                let (_, field) = s.layout.focused_field()?;
+                Some((field.edit.text().to_owned(), field.edit.anchor(), field.edit.caret()))
+            }).unwrap()
+        }
+    }
+
+    impl Drop for TypedSearch {
+        fn drop(&mut self) {
+            crate::free(self.id);
+        }
+    }
+
+    fn shown(text: &str, anchor: usize, caret: usize) -> Option<(String, usize, usize)> {
+        Some((text.to_owned(), anchor, caret))
+    }
+
+    #[test]
+    fn a_search_tells_the_page_its_query_as_in_the_swift_recording() {
+        use Input::{Int, Null, Text};
+
+        let mut page = TypedSearch::open(", text: $find", "");
+        page.told(&[Int(16), Text("find"), Int(0)]);
+        assert_eq!((page.typed(" "), page.field()), (String::new(), shown("", 0, 0)));
+        assert_eq!((page.typed("one"), page.field()), ("[o][on][one]".into(), shown("one", 3, 3)));
+        assert_eq!((page.typed(" "), page.field()), (String::new(), shown("one ", 4, 4)));
+        assert_eq!(page.state(1), "one");
+        assert_eq!((page.typed("two"), page.field()), ("[one t][one tw][one two]".into(), shown("one two", 7, 7)));
+        page.told(&[Int(18), Int(4), Int(4)]);
+        assert_eq!(page.told(&[Int(11), Int(51), Null, Int(0)]), "[onetwo]");
+        assert_eq!(page.field(), shown("onetwo", 3, 3));
+        assert_eq!((page.told(&[Int(13), Text("\n")]), page.field()), (String::new(), shown("onetwo", 3, 3)));
+        assert_eq!((page.told(&[Int(13), Text("a\nb")]), page.field()), ("[onea btwo]".into(), shown("onea btwo", 6, 6)));
+        assert_eq!(page.told(&[Int(11), Int(36), Null, Int(0)]), "");
+        assert_eq!((page.told(&[Int(11), Text("escape"), Null, Int(0)]), page.field()), ("[]".into(), None));
+        assert_eq!(page.state(1), "");
+    }
+
+    #[test]
+    fn a_search_left_with_a_space_keeps_it_as_in_the_swift_recording() {
+        use Input::{Bool, Int, List, Text};
+
+        for by_tab in [false, true] {
+            let mut page = TypedSearch::open(", text: $find", "");
+            let find = [Int(16), Text("find"), Int(0)];
+            page.told(&find);
+            assert_eq!((page.typed("one "), page.field()), ("[o][on][one]".into(), shown("one ", 4, 4)));
+            page.told(&if by_tab { vec![Int(5), Bool(true)] } else { vec![Int(16), Text("name"), Int(0)] });
+            assert_eq!(page.field(), shown("", 0, 0));
+            assert_eq!(page.state(1), "one");
+            if by_tab {
+                assert_eq!(page.told(&[Int(5), Bool(false)]), "");
+                assert_eq!(page.field(), shown("one ", 0, 4));
+                continue;
+            }
+            assert_eq!((page.told(&find), page.field()), (String::new(), shown("one ", 4, 4)));
+            assert_eq!((page.typed("x"), page.field()), ("[one x]".into(), shown("one x", 5, 5)));
+            requested(page.id, &[Text("send"), Int(2), List(&[Int(0), Int(1), Text("")])]);
+            page.draw();
+            assert_eq!(page.field(), shown("", 0, 0));
+            assert_eq!((page.typed("y"), page.field()), ("[y]".into(), shown("y", 1, 1)));
+        }
+    }
+
+    #[test]
+    fn a_search_left_open_follows_the_text_the_page_sets() {
+        use Input::{Int, List, Text};
+
+        let mut page = TypedSearch::open(", text: $find", "");
+        let find = [Int(16), Text("find"), Int(0)];
+        page.told(&find);
+        page.typed("one ");
+        page.told(&[Int(16), Text("name"), Int(0)]);
+        requested(page.id, &[Text("send"), Int(2), List(&[Int(0), Int(1), Text("two")])]);
+        page.draw();
+        assert_eq!((page.told(&find), page.field()), (String::new(), shown("two", 3, 3)));
+    }
+
+    #[test]
+    fn a_search_without_a_slot_keeps_its_space_and_an_untouched_one_tells_nothing() {
+        use Input::{Int, List, Text};
+
+        let find = [Int(16), Text("find"), Int(0)];
+        let mut page = TypedSearch::open("", "");
+        page.told(&find);
+        assert_eq!(page.typed("one "), "[o][on][one]");
+        page.told(&[Int(16), Text("name"), Int(0)]);
+        assert_eq!((page.told(&find), page.field()), (String::new(), shown("one ", 4, 4)));
+
+        let mut page = TypedSearch::open(", text: $find", "");
+        requested(page.id, &[Text("send"), Int(2), List(&[Int(0), Int(1), Text(" one")])]);
+        assert_eq!((page.told(&find), page.field()), (String::new(), shown(" one", 4, 4)));
+        assert_eq!((page.typed("s"), page.field()), ("[ones]".into(), shown(" ones", 5, 5)));
+    }
+
+    #[test]
+    fn return_in_a_search_calls_its_action_as_in_swift() {
+        use Input::{Int, Null, Text};
+
+        let enter = [Int(11), Int(36), Null, Int(0)];
+        for (taps, answer, expected) in [
+            (r#".onTap { log = "\(log)tap[\(find)]" }"#, 1, "tap[one]"),
+            (r#".onTap { log = "\(log)tap[\(find)]" }.busy(true)"#, 1, ""),
+            ("", 17, ""),
+        ] {
+            let mut page = TypedSearch::open(", text: $find", taps);
+            page.told(&[Int(16), Text("find"), Int(0)]);
+            page.typed("one ");
+            assert_eq!(page.send(&enter), (answer, expected.to_owned()), "{taps}");
+            assert_eq!(page.field(), shown("one ", 4, 4));
+        }
+    }
+
     #[test]
     fn hosted_field_limits_paste_at_a_character_boundary() {
         let id = open(r#"state name = ""

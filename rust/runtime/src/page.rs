@@ -4136,12 +4136,11 @@ impl<'doc> Page<'doc> {
         let changes = props.iter().any(|p| p.key == 36 && p.action.is_some());
         let text = self.layout.content(&self.session, instance)?.0;
         let typing = match &mut interaction.typing {
-            Some(typing) if typing.identity == identity && typing.secure() == secure => {
-                typing.follow(rules, &text).map_err(|_| Error::InvalidReference)?;
-                typing
-            }
+            Some(typing) if typing.identity == identity && typing.secure() == secure => typing,
             slot => slot.insert(Typing::field(identity, &text, multiline, limit, system, secure)),
         };
+        typing.is_search = search;
+        typing.follow(rules, &text).map_err(|_| Error::InvalidReference)?;
         typing.secret = secure || has_secret_name;
         typing.editor.edit.multiline = multiline;
         typing.editor.edit.limit = limit;
@@ -4176,7 +4175,7 @@ impl<'doc> Page<'doc> {
             return Ok(outcome);
         }
         const HOST_BUSY: u32 = 1 << 31;
-        let submits = outcome.returned && node.kind == crate::layout::tree::Kind::TextField as u8
+        let submits = outcome.returned && (search || node.kind == Kind::TextField as u8)
             && props.iter().any(|p| p.key == 35 && p.action.is_some())
             && !access::is_secret(&self.session, instance)?;
         outcome.returned &= !multiline && !submits;
@@ -4195,6 +4194,10 @@ impl<'doc> Page<'doc> {
         let report = saved.as_deref().filter(|_| has_secret_name).map(|typed| secret::Report::typed(&text, typed, edit.is_deleting()).fields());
         let value = [report.as_ref().map_or_else(|| Input::Text(saved.as_deref().unwrap_or_else(|| edit.text())), |fields| Input::Record(fields))];
         let mut events = Vec::new();
+        let kept = (search && !typing.secret).then(|| edit.text());
+        if kept.is_some_and(|kept| kept != text) {
+            self.layout.keep_draft(&self.session, instance, edit.text())?;
+        }
         if let Some(typed) = saved.as_deref() {
             match binding {
                 Some(slot) => {
@@ -4202,7 +4205,7 @@ impl<'doc> Page<'doc> {
                     events.push(Event::Set(slot, Input::Text(typed)));
                 }
                 None => {
-                    if let Some(name) = self.layout.keep_draft(&self.session, instance, typed)? {
+                    if let Some(name) = self.layout.keep_draft(&self.session, instance, kept.unwrap_or(typed))? {
                         outcome.stored = Some((Keeper::Name(name), typed.to_string()));
                     }
                 }
