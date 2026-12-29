@@ -201,6 +201,14 @@ pub struct Document<'a> {
 }
 
 impl Document<'_> {
+    pub fn handler(&self, name: &str) -> Option<&Handler> {
+        self.handlers.iter().find(|handler| {
+            self.constants
+                .string(handler.name)
+                .is_some_and(|known| loom_strings::equal(known, name))
+        })
+    }
+
     pub(crate) fn row_reads(&self) -> &crate::session::patched_reads::RowFieldReads {
         self.program
             .row_reads

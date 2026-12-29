@@ -20,10 +20,16 @@ impl std::error::Error for DecodeError {}
 pub type Result<T> = std::result::Result<T, DecodeError>;
 
 pub fn valid_name(name: &str, limit: usize, dotted: bool) -> bool {
+    let is_word = |character: &str| match character {
+        "_" => true,
+        "." => dotted,
+        _ => character.starts_with(char::is_alphanumeric),
+    };
+    let mut characters = loom_strings::characters(name);
     !name.is_empty()
-        && name.len() <= limit
         && (!dotted || name.contains('.'))
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || dotted && b == b'.')
+        && characters.by_ref().take(limit).all(is_word)
+        && characters.next().is_none()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -500,9 +506,6 @@ impl<'a> Reader<'a> {
     pub(crate) fn name(&mut self, limit: usize, dotted: bool) -> Result<StringId> {
         let id = self.string_id()?;
         let name = self.constants.strings[id.0 as usize];
-        if !name.is_ascii() {
-            return Err(self.error("unsupported Unicode identifier"));
-        }
         if !valid_name(name, limit, dotted) {
             return Err(self.error(if dotted {
                 "bad function name"

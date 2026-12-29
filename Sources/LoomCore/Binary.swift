@@ -754,12 +754,7 @@ extension Document {
     }
 
     static func validName(_ name: String, limit: Int, dot: Bool) -> Bool {
-        if name.utf8.allSatisfy({ $0 < 128 }) {
-            return loom_document_valid_name(name, name.utf8.count, max(0, limit), dot)
-        }
-        guard name.count <= limit else { return false }
-        let letters = String(name.map { $0.isLetter || $0.isNumber ? "a" : $0 })
-        return loom_document_valid_name(letters, letters.utf8.count, max(0, limit), dot)
+        loom_document_valid_name(name, name.utf8.count, max(0, limit), dot)
     }
 
     static func decodeInstr(_ r: inout Reader, at pc: Int, of count: Int, _ invalidJump: inout Bool, stateCount: Int, functionCount: Int, exprCount: Int) throws -> Instr {

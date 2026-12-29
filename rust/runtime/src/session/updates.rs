@@ -210,10 +210,7 @@ impl Session<'_> {
             return None;
         }
         let doc = &self.document;
-        let handler = doc
-            .handlers
-            .iter()
-            .find(|h| doc.constants.string(h.name) == Some(name))?;
+        let handler = doc.handler(name)?;
         let program = &doc.program;
         let action = program.actions.get(handler.action.0 as usize)?;
         if action.exclusive {

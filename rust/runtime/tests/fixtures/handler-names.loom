@@ -1,0 +1,10 @@
+state total = 0
+
+on café(step) { total += step }
+on OK() { total += 10 }
+
+VStack {
+    Button("One") { emit("café", 1) }
+    Button("Ten") { emit("OK") }
+    Button("Other") { emit("caffe") }
+}
