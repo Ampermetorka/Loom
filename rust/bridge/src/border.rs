@@ -8126,6 +8126,20 @@ control_calls! {
         stage::StageLayout::performance_label(width, stage::Size::new(bw, bh));
 }
 
+use loom_code_editor::sheet::{SheetCell, SheetGrid};
+
+numbers!(SheetCell);
+
+control_calls! {
+    fn loom_code_sheet_budget() -> i64 = 0, SheetGrid::PIXEL_BUDGET;
+    fn loom_code_sheet(cells:*mut SheetCell,count:usize) -> SheetGrid = Default::default(),
+        lend_written(cells, count, |cells| cells.and_then(SheetGrid::layout).unwrap_or_default());
+    fn loom_code_sheet_label(grid:SheetGrid,index:isize) -> stage::Rect = Default::default(), grid.label(index as i64);
+    fn loom_code_sheet_flip(grid:SheetGrid,frame:stage::Rect) -> stage::Rect = Default::default(), grid.top_down(frame);
+    fn loom_code_sheet_fits(width:f64,height:f64,scale:f64,used:i64) -> bool = false,
+        SheetGrid::fits(stage::Size::new(width, height), scale, used);
+}
+
 numbers!(code::Span code::Piece code::Frame);
 
 fn code_text<R>(text: *const u8, length: usize, failed: R, work: impl FnOnce(&str) -> R) -> R {

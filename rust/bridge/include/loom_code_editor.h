@@ -12,6 +12,15 @@ typedef struct { size_t start, end; double x; } LoomCodePiece;
 typedef struct { double x, y, width, height; } LoomCodeFrame;
 typedef struct { size_t index, at, depth; uint8_t step; } LoomCodeBrackets;
 
+typedef struct { int64_t width, height, columns, cellWidth, cellHeight; } LoomCodeSheet;
+typedef struct { int64_t width, height; LoomCodeFrame label, picture; } LoomCodeCell;
+
+int64_t loom_code_sheet_budget(void);
+LoomCodeSheet loom_code_sheet(LoomCodeCell *_Nonnull initializedCells, size_t count);
+LoomCodeFrame loom_code_sheet_label(LoomCodeSheet grid, intptr_t index);
+LoomCodeFrame loom_code_sheet_flip(LoomCodeSheet grid, LoomCodeFrame frame);
+bool loom_code_sheet_fits(double width, double height, double scale, int64_t used);
+
 typedef struct {
     LoomCodeFrame stage, header, body, bodyBounds, preview;
     double corner, bodyCorner;
