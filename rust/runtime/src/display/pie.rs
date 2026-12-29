@@ -920,3 +920,6 @@ fn particle_drift_pauses_in_inactive_window_and_places_inside_sector() {
         assert!(distance + reach <= sectors[0].radius + 1e-6);
     }
 }
+
+#[cfg(test)]
+mod tests;
