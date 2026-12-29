@@ -87,6 +87,25 @@ final class HostWebEngineTests: XCTestCase {
         _ = firstPage
     }
 
+    func testExitWhileMakingPaneDoesNotLeaveAnUnopenedPageAfterRestart() {
+        let engine = HostWebEngine.shared
+        engine.startHelper = { _ in true }
+        let makePane = HostWebViews.makePane
+        defer { HostWebViews.makePane = makePane }
+        HostWebViews.makePane = {
+            engine.handleEvent(2, 0, "")
+            return nil
+        }
+        let views = HostWebViews(helper: "helper-1", folder: "")
+        let setup = PlatformWebViewSetup(messageName: "app", store: .ephemeral)
+        let client = Client()
+        XCTAssertNil(views.open(setup, client: client))
+        XCTAssertTrue(engine.start("helper-2"))
+        drainMainQueue()
+        XCTAssertNil(engine.latest)
+        XCTAssertEqual(client.crashCount, 0)
+    }
+
     func testEndedDuringStartLeavesEngineStopped() {
         let engine = HostWebEngine.shared
         var startCount = 0
