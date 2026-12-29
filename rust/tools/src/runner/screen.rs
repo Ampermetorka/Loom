@@ -469,7 +469,6 @@ impl Screen<'_> {
                     .step(&[Event::Set(slot, Input::Bool(true))])
                     .map_err(|e| error(doc, e))?;
                 screen.collect()?;
-                // The Swift session listens to the page only after the turn.
                 screen.events.clear()
             }
             if simulate_mocks {
