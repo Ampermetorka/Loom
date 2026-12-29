@@ -254,6 +254,30 @@ fn a_picture_and_its_centered_overlay_share_fractional_scroll_steps() {
     assert_shared_slide(crate::page::host::tests::hosted_document(&doc, 1), 1.125, 40);
 }
 
+#[test]
+fn a_counter_bar_and_its_hit_area_scroll_with_the_post() {
+    let doc = motion_tests::test_document(r##"
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(10) key i {
+                    ZStack(alignment: .topLeading) {
+                        Rect().background("#168acd26").frame(width: 315, height: 1).offset(x: 46, y: 72)
+                        for j in range(3) key j {
+                            Image("avatar").frame(width: 22, height: 22).cornerRadius(11)
+                                .offset(x: 65 + j * 19, y: 82)
+                        }
+                        Text("24 Comments").font(size: 13).lineLimit(1).counter().offset(x: 132, y: 84)
+                        Image("arrow").frame(width: 12, height: 12).offset(x: 348, y: 87)
+                        ZStack {}.frame(width: 315, height: 42).offset(x: 46, y: 72).hitThrough().id("comments-\(i)")
+                    }.frame(height: 144).fillWidth()
+                }.rowHeight(144)
+            }
+        }.fillWidth().fillHeight()
+    "##);
+    assert_shared_slide(crate::page::host::tests::hosted_document(&doc, 1), 1., 60);
+    assert_shared_slide(crate::page::host::tests::hosted_document(&doc, 1), 1.125, 60);
+}
+
 fn assert_shared_slide(page: u64, delta: f64, transforms: usize) {
     thread_local! { static WRITES: std::cell::RefCell<Vec<(u32, u64, u32)>> = const { std::cell::RefCell::new(Vec::new()) }; }
     extern "C" fn record(_: usize, event: u32, id: u64, _: u64, _: u32, style: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
