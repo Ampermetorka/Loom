@@ -5931,6 +5931,60 @@ mod page_tests {
     }
 
     #[test]
+    fn accessibility_rejects_held_rows_after_a_sibling_reorders_or_removes_them() {
+        use loom_runtime::session::{Input, packet::page};
+        let doc = crate::page::motion_tests::test_document(r#"
+            state rows = [1,2]
+            state count = 0
+            VStack(spacing: 0) {
+                for row in rows key row {
+                    Text("Same").frame(width: 100, height: 40).accessibilityAction(["Swap", "Hide", "Choose"]) {
+                        if action == 0 { rows = [2,1] } else if action == 1 { rows = [1] } else { count += row }
+                    }
+                }
+                Text("private").accessibility(role: "sensitive")
+                Spacer()
+            }"#);
+        let id = crate::page::host::tests::hosted_document(&doc, 1);
+        let exposes = |sensitive| read(loom_page_told(id, sensitive, 0., 0., 200., 100.)).windows(7).any(|s| s == b"private");
+        assert!(exposes(true));
+        assert!(!exposes(false));
+        let rows = || {
+            let data = read(loom_page_told(id, false, 0., 0., 200., 54.));
+            let revision = u64::from_le_bytes(data[..8].try_into().unwrap());
+            let items = page(&data[12..], |packet| {
+                let Input::List(rows) = packet else { panic!() };
+                rows.iter().filter_map(|&row| {
+                    let Input::List(fields) = row else { panic!() };
+                    let (Input::Int(id), Input::Int(0), Input::Double(height), Input::Text("Same")) =
+                        (fields[0], fields[1], fields[10], fields[12]) else { return None };
+                    Some((id, height))
+                }).collect::<Vec<_>>()
+            }).unwrap();
+            (revision, items)
+        };
+        let press = |revision, identity, command| {
+            let query = packed(&[int(identity), vec![1], int(command)]);
+            loom_page_accessibility_action(id, revision, 0, 15, query.as_ptr(), query.len())
+        };
+        let (first, original) = rows();
+        let [(a, 40.), (b, 14.)] = original[..] else { panic!("{original:?}") };
+        assert_ne!(a, b);
+        read(press(first, a, 0));
+        let stale = press(first, b, 2);
+        assert_eq!((stale.state, stale.reason), (REFUSED, 3));
+        let (next, swapped) = rows();
+        assert_eq!(swapped, [(b, 40.), (a, 14.)]);
+        read(press(next, a, 1));
+        assert_eq!(press(next, b, 2).reason, 3);
+        let (last, remaining) = rows();
+        assert_eq!(remaining, [(a, 40.)]);
+        read(press(last, a, 2));
+        assert_eq!(crate::with_page_snapshot(id, |s| s.session.state()[1]), Some(loom_runtime::model::Value::Int(1)));
+        assert!(loom_bridge_free(id));
+    }
+
+    #[test]
     fn native_pointer_key_and_accessibility_share_the_live_page() {
         let doc = [
             76, 79, 79, 77, 4, 0, 4, 0, 4, 116, 97, 112, 115, 8, 80, 114, 101, 115, 115, 32, 109,

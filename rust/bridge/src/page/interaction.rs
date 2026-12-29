@@ -927,10 +927,13 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
             offered = Some(commands);
             action
         } else {
-            let allowed = loom_runtime::access::Allowed::for_item(snapshot.session, at, nodes[row].focused, nodes[row].link.is_some()).ok()?;
-            let segments = snapshot.session.instances()[at as usize].kind == Kind::Segments as u8;
+            let node = &nodes[row];
+            let kind = Kind::from_code(snapshot.session.instances().get(at as usize)?.kind)?;
+            let inline = kind == Kind::Text && part > 0 && node.link.is_none() && matches!(node.role, Role::Group | Role::StaticText | Role::Button);
+            let allowed = Allowed::for_item(snapshot.session, at, node.focused, inline || node.link.is_some()).ok()?;
             match integer::<u32>(request)? {
-                0 if segments && allowed.has(Allowed::PRESS) => Act::Segment(part),
+                0 if inline && allowed.has(Allowed::PRESS) => Act::Link(part - 1),
+                0 if kind == Kind::Segments && allowed.has(Allowed::PRESS) => Act::Segment(part),
                 0 if part == 0 && allowed.has(Allowed::PRESS) => Act::Press,
                 2 if part == 0 && allowed.has(Allowed::ADJUST) => Act::Increment,
                 3 if part == 0 && allowed.has(Allowed::ADJUST) => Act::Decrement,
@@ -3347,6 +3350,16 @@ mod tests {
         let answered = |target: &str| (target.to_owned(), None);
         assert_eq!(pressed[..4], ["text first", "text second", "message first", "message second"].map(answered));
         assert_eq!(pressed[4..], [&b"closed"[..], b"locked"].map(|target| ("message second".to_owned(), Some(target))));
+        let identity = rows[1][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+        let data = written(&[Int(identity), Bool(false), Int(0)]);
+        let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let native = |part| accessibility_action(id, revision, part, 16, Some(&[b"LPI1", data.as_slice()].concat()));
+        assert_eq!(native(3).state, crate::REFUSED);
+        let answer = native(2);
+        assert_eq!(answer.state, crate::DONE);
+        assert!(crate::free(answer.id));
+        assert_eq!(native(1).state, crate::REFUSED);
+        assert_eq!(crate::with_page_snapshot(id, |s| s.session.values().text(s.session.state()[0]).unwrap().to_owned()).unwrap(), "text second");
         assert!(crate::free(id));
     }
 
