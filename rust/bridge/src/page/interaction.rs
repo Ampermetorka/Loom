@@ -5636,6 +5636,25 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn disabled_hidden_and_read_only_time_pickers_reject_spoken_edits() {
+        for (suffix, edits) in [
+            (".disabled(true).onChange { t = newValue }", false),
+            (".hidden(true).onChange { t = newValue }", false),
+            ("", false),
+            (".onChange { t = newValue }", true),
+        ] {
+            let id = open(&format!("state t = [\"hours\": 9, \"minutes\": 5]\nTimePicker(time: t){suffix}"));
+            assert_eq!(act_on(id, 9, 0, Input::Int(1)), edits, "{suffix}");
+            assert_eq!(act_on(id, 10, 1, Input::Double(35.)), edits, "{suffix}");
+            let time = crate::with_page_snapshot(id, |s| {
+                loom_runtime::controls::pickers::TimeValue::read(s.session.values(), s.session.state()[0]).unwrap()
+            }).unwrap();
+            assert_eq!((time.hours, time.minutes), if edits { (10, 35) } else { (9, 5) }, "{suffix}");
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn the_fields_of_a_time_picker_step_and_take_values() {
         let id = open("state t = [\"hours\": 23, \"minutes\": 5]\nTimePicker(time: t).onChange { t = newValue }");
         let told = |hours: f64, minutes: f64| {
