@@ -179,7 +179,7 @@ extension Screen: LoomViewSurface {
         let dx = Double(event.scrollingDeltaX) * unit, dy = Double(event.scrollingDeltaY) * unit
         endGlide()
         if scrollAction(at: p, dx: dx, dy: dy, precise: precise) != nil {
-            for child in sequence(first: self, next: \.parent) { child.parent?.glideOwner = GlideOwner(screen: child) }
+            for child in sequence(first: self, next: \.parent) { child.parent?.glideOwner = GlideOwner(kind: .screen, screen: child) }
         } else if precise, painter.swipes.tracks {
             painter.swipes.move(by: CGFloat(dx))
         } else if precise, abs(dx) > abs(dy), let e = swipeHandler(at: p) {
@@ -374,7 +374,7 @@ extension Screen: LoomViewSurface {
     public func isScrollTouched(_ element: Element) -> Bool { Self.touchedScroll === element }
     public func isGliding(_ element: Element) -> Bool { glideOffset(of: element) != nil }
     public func glideOffset(of element: Element) -> CGFloat? {
-        guard glideOwner?.time != nil, let target = glideTarget, target.element === element else { return nil }
+        guard glideOwner?.last != nil, let target = glideTarget, target.element === element else { return nil }
         return target.offset
     }
 

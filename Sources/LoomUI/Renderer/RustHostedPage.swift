@@ -950,9 +950,7 @@ extension Screen {
             type.grown += held.takeCalls("cleared").map { ($0.0, true, $0.0.scrollOffset.y) }
             _ = clearQueries()
         }
-        if runtime.hasLoadMore, var more = held.observe([.string("loadMore")]) {
-            while let id = more.text() { _ = runtime.handle("loadMore", [.string(id)]) }
-        }
+        loadMore.check(runtime) { _ = runtime.handle("loadMore", [.string($0)]) }
         if !painter.swipes.isEmpty || held.isSwiping {
             held.followSwipes { held.wake { relayout() } }
             if held.holdsSwipes { _ = held.settle() }
@@ -988,7 +986,7 @@ extension Screen {
     func inputRustPage(at p: CGPoint, events: [[Value]]) -> (consumed: Bool, moved: Bool) {
         guard let hostedPage, let handle = hostedPage.handle, let known = hostedPage.surface else { return (false, false) }
         let surface = known.values(rustPageNow)
-        let report = document.uses(.vertical) || runtime.hasGeometryBindings || runtime.scrollHandlers || hostedPage.usesSwipes
+        let report = document.uses(.vertical) || runtime.hasGeometryBindings || hostedPage.usesSwipes
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(scrollModifiers))] + (report ? [.bool(true)] : [])
         let packet = LoomRustPacket(.list([.list(surface), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
         guard var data = try? loom_page_input(handle, packet, packet.count).bytes(), !report || hostedPage.session?.acceptInput(&data, events: events) == true, data.count >= 9 else { return (false, false) }

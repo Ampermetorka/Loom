@@ -7,8 +7,6 @@ typedef struct { double offset, limit, consumed; bool horizontal, redirects, mir
 typedef struct { LoomChainState next; double remaining; bool horizontal; } LoomChainResult;
 LoomChainState loom_chain_begin(double timeout, bool claim, double time);
 uint8_t loom_chain_status(LoomChainState state, double time);
-typedef struct { LoomChainResult result; LoomChainTarget first, second; } LoomShortChain;
-LoomShortChain loom_chain_short(LoomChainState state, LoomChainTarget first, LoomChainTarget second, size_t count, double dx, double dy, bool precise, double time);
 LoomChainResult loom_chain_route(LoomChainState state, LoomChainTarget *_Nonnull targets, size_t count, double dx, double dy, bool precise, double time);
 double loom_chain_page(double offset, double limit, double viewport, double direction);
 

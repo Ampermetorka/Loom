@@ -29,12 +29,6 @@ pub struct ChainResult {
     next: ChainState, remaining: f64, horizontal: bool,
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub struct ShortChain {
-    result: ChainResult, first: ChainTarget, second: ChainTarget,
-}
-
 impl From<Chain> for ChainState {
     fn from(chain: Chain) -> Self {
         let last = chain.last_event();
@@ -63,12 +57,6 @@ impl ChainState {
     pub fn status(self, time: f64) -> u8 {
         let chain = self.restore();
         u8::from(chain.locked(time)) | u8::from(chain.claimed(time)) << 1 | u8::from(chain.owned(InstanceId(0), time)) << 2
-    }
-
-    pub fn short(self, first: ChainTarget, second: ChainTarget, count: usize, dx: f64, dy: f64, precise: bool, time: f64) -> ShortChain {
-        let mut pair = [first, second];
-        let result = self.route(&mut pair[..count.min(2)], dx, dy, precise, time);
-        ShortChain { result, first: pair[0], second: pair[1] }
     }
 
     pub fn route(self, rows: &mut [ChainTarget], dx: f64, dy: f64, precise: bool, time: f64) -> ChainResult {

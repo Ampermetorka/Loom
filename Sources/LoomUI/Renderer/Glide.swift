@@ -14,16 +14,11 @@ struct HostWheel {
 struct GlideOwner {
     enum Kind { case screen, host, page }
 
-    static let host = GlideOwner(.host), page = GlideOwner(.page)
+    static let host = GlideOwner(kind: .host), page = GlideOwner(kind: .page)
 
     let kind: Kind
     private(set) weak var screen: Screen?
     var last: CGPoint?
-    var time: Double?
-
-    private init(_ kind: Kind) { self.kind = kind }
-
-    init(screen: Screen) { (self.screen, kind) = (screen, .screen) }
 }
 
 struct WheelPath {
@@ -102,9 +97,8 @@ extension Screen {
         guard dx != 0 || dy != 0 else { endGlide(); return false }
         announce(.wheel(dx: dx, dy: dy, precise: true, momentum: true), at: p)
         guard moveGlide(p, dx: dx, dy: dy) else { glideOwner = nil; return false }
-        let started = glideOwner?.time == nil
+        let started = glideOwner?.last == nil
         glideOwner?.last = p
-        glideOwner?.time = clock.now
         if started, let e = glideTarget?.element { glideStarted(e) }
         return true
     }
@@ -150,7 +144,7 @@ extension Screen {
             let scrolls = !waits && child.scroll(local, dx: wheel.dx, dy: wheel.dy, precise: wheel.precise, modifiers: scrollModifiers)
             if scrolls || child.passesToHost(local, wheel) {
                 wheelPath.taker = child
-                glideOwner = GlideOwner(screen: child)
+                glideOwner = GlideOwner(kind: .screen, screen: child)
                 return true
             }
             guard waits || child.passesThroughNonInteractive || child.declines(wheel, at: local) else { return false }
@@ -170,13 +164,11 @@ extension Screen {
         if owner.kind == .host, let last = owner.last { _ = hostWheel?(last, HostWheel(momentum: .ended)) }
     }
 
-    static var endsScrollAtRest: Bool = {
-        #if os(Linux)
-        return false
-        #else
-        return true
-        #endif
-    }()
+    #if os(Linux)
+    static var endsScrollAtRest = false
+    #else
+    static var endsScrollAtRest = true
+    #endif
 
     static let wheelLineHeight = 40.0
     static let wheelNotchLines = 3.0
