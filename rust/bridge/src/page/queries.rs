@@ -1680,6 +1680,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 keys.iter().try_for_each(|&key| w.value(values, key, 0))
             })).ok()??;
         }
+        [Input::Text("paintRows"), node] => {
+            let snapshot = page.snapshot().ok()?;
+            let list = snapshot.layout.element(list_at(snapshot.session, integer(node)?)?)?;
+            let range = snapshot.layout.paint_rows(list, snapshot.viewport)?;
+            w.u32(range.start)?;
+            w.u32(range.end)?;
+        }
         [Input::Text("rows"), Input::Int(instance), slide] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
@@ -3504,18 +3511,21 @@ impl super::TextHost for RowMeasure<'_> {
     }
 }
 
+fn list_at(session: &super::Session<'_>, node: u32) -> Option<usize> {
+    let mut lists = session.instances().iter().enumerate().filter(|(_, i)| i.node.0 == node && session.lazy_rows(i.identity).is_some());
+    let (at, _) = lists.next()?;
+    lists.next().is_none().then_some(at)
+}
+
 fn search_identity(session: &super::Session<'_>, node: u32) -> Option<super::InstanceId> {
     if session.trust() != super::Trust::App { return None; }
-    let mut lists = session.instances().iter().filter(|i| i.node.0 == node && session.lazy_rows(i.identity).is_some());
-    let id = lists.next()?.identity;
-    lists.next().is_none().then_some(id)
+    Some(session.instances()[list_at(session, node)?].identity)
 }
 
 fn search_list(snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: u32) -> Option<(u32, super::InstanceId, f64)> {
     let session = snapshot.session;
-    let mut lists = session.instances().iter().enumerate().filter(|(_, i)| i.node.0 == node && session.lazy_rows(i.identity).is_some());
-    let (at, item) = lists.next()?;
-    if lists.next().is_some() { return None; }
+    let at = list_at(session, node)?;
+    let item = &session.instances()[at];
     use loom_runtime::layout::{tree::Kind, style::flag};
     if session.trust() != super::Trust::App || session.instances().get(item.parent? as usize)?.kind != Kind::List as u8 {
         return None;

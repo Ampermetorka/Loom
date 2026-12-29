@@ -66,13 +66,25 @@ impl PageLayout {
         self.overscan.map(|over| (over.scroll, over.sides()))
     }
 
+    fn paint_margins(&self, scroll: Option<u32>) -> [f64; 2] {
+        self.overscan.filter(|over| Some(over.scroll) == scroll).map_or([0.; 2], Overscan::sides)
+    }
+
+    pub fn paint_rows(&self, list: u32, viewport: Size) -> Option<std::ops::Range<u32>> {
+        let mut seen = self.window(list, viewport)?;
+        let [above, below] = self.paint_margins(seen.scroll);
+        seen.top -= above;
+        seen.length += above + below;
+        Some(self.shown_rows(list, &seen))
+    }
+
     pub(crate) fn is_near_view(&self, e: u32, viewport: Size) -> bool {
         let tree = &self.layout.tree;
         let mut at = e;
         while at != NIL {
             let rows = tree.n(at).parent;
             if rows != NIL && tree.is_lazy(rows) && let Some(seen) = self.window(rows, viewport) {
-                let [above, below] = self.overscan.filter(|over| seen.scroll == Some(over.scroll)).map_or([0.; 2], |over| over.sides());
+                let [above, below] = self.paint_margins(seen.scroll);
                 let row = tree.n(at).row as usize;
                 let offsets = &tree.rows(rows).offsets;
                 let next = offsets.get(row + 1).copied().unwrap_or(f64::INFINITY);
@@ -97,7 +109,7 @@ impl PageLayout {
     }
 
     pub fn slides_freely(&self, session: &Session<'_>, scroll: u32, viewport: Size) -> Option<(Vec<u32>, [f64; 2])> {
-        let sides = self.overscan.filter(|over| over.scroll == scroll).map_or([0.; 2], Overscan::sides);
+        let sides = self.paint_margins(Some(scroll));
         let tree = &self.layout.tree;
         let offset = tree.offset(scroll).y;
         let left = tree.max_offset(scroll) - offset;
