@@ -1945,6 +1945,148 @@ mod tests {
         assert!(crate::free(id));
     }
 
+    fn token_field(people: usize, query: &str, more: &str) -> u64 {
+        install_field_host();
+        let people: Vec<_> = (1..=people).map(|id| format!(r#"["id": {id}, "title": "P{id}"]"#)).collect();
+        hosted(&format!(r#"
+            state log = ""
+            state query = "{query}"
+            state people = [{}]
+            VStack(spacing: 0) {{
+                TokenField("Find", text: $query, tokens: people).id("find").frame(width: 180, height: 60)
+                    .onRemove {{ log += "remove " + (id == nil ? "nil" : str(id)) + ", "; people = filter(people, p => p.id != id) }}
+                    .onChange {{ log += "change " + newValue + ", " }}{more}
+                TextField("Name").id("name").frame(width: 180, height: 30)
+            }}
+        "#, people.join(", ")))
+    }
+
+    fn send_to_field(id: u64, event: &[Input<'_>]) -> u8 {
+        field_list_input(id, 0., 0., &[Input::List(event)]).unwrap()[4]
+    }
+
+    fn press_in_field(id: u64, name: &str, flags: u32) -> u8 {
+        send_to_field(id, &[Input::Int(11), Input::Text(name), Input::Null, Input::Int(flags.into())])
+    }
+
+    fn field_state(id: u64) -> (String, String, Option<(std::ops::Range<usize>, Option<i64>)>) {
+        crate::with_page_snapshot(id, |s| {
+            let text = |at: usize| s.session.values().text(s.session.state()[at]).unwrap().to_owned();
+            let field = s.layout.focused_field().map(|(at, field)| (field.edit.selection(), s.layout.chosen_token(at).map(|token| token.id)));
+            (text(0), text(1), field)
+        }).unwrap()
+    }
+
+    #[test]
+    fn a_token_field_takes_the_focus_that_the_page_or_the_app_asks_for() {
+        use Input::{Int, Text};
+
+        let id = token_field(1, "ab", "");
+        let find = crate::with_page_snapshot(id, |s| {
+            let kind = loom_runtime::layout::tree::Kind::TokenField as u8;
+            s.session.instances().iter().find(|node| node.kind == kind).unwrap().identity.0
+        }).unwrap();
+        for target in [Text("find"), Int(find as i64), Text("")] {
+            assert_eq!(send_to_field(id, &[Int(16), Text("name"), Int(0)]), 1);
+            assert_eq!(send_to_field(id, &[Int(16), target, Int(0)]), 1, "{target:?}");
+            assert_eq!(field_state(id).2, Some((2..2, None)), "{target:?}");
+        }
+        assert_eq!(send_to_field(id, &[Int(12), Text("c")]) & 1, 1);
+        assert_eq!(field_state(id), ("change abc, ".into(), "abc".into(), Some((3..3, None))));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn keys_choose_and_remove_the_tokens_of_a_field_as_in_swift() {
+        use Input::{Bool, Int, Text};
+        use loom_runtime::controls::keyboard::COMMAND;
+
+        type Step<'a> = (&'a str, u32, &'a str, &'a str, std::ops::Range<usize>, Option<i64>);
+        let empty: &[Step<'_>] = &[
+            ("backspace", 0, "", "", 0..0, Some(3)),
+            ("backspace", 0, "remove 3, ", "", 0..0, None),
+            ("left", 0, "", "", 0..0, Some(2)),
+            ("left", 0, "", "", 0..0, Some(1)),
+            ("left", 0, "", "", 0..0, Some(1)),
+            ("backspace", 0, "remove 1, ", "", 0..0, Some(2)),
+            ("right", 0, "", "", 0..0, None),
+            ("left", 0, "", "", 0..0, Some(2)),
+            ("home", 0, "", "", 0..0, None),
+            ("left", 0, "", "", 0..0, Some(2)),
+            ("left", SHIFT, "", "", 0..0, None),
+            ("backspace", COMMAND, "", "", 0..0, None),
+            ("backspace", SHIFT, "", "", 0..0, Some(2)),
+            ("x", 0, "change x, ", "x", 1..1, None),
+            ("backspace", 0, "change , ", "", 0..0, None),
+        ];
+        let filled: &[Step<'_>] = &[
+            ("backspace", 0, "change , ", "", 0..0, None),
+            ("a", 0, "change a, ", "a", 1..1, None),
+            ("b", 0, "change ab, ", "ab", 2..2, None),
+            ("left", 0, "", "ab", 1..1, None),
+            ("home", 0, "", "ab", 0..0, None),
+            ("left", 0, "", "ab", 0..0, Some(3)),
+            ("left", 0, "", "ab", 0..0, Some(2)),
+            ("backspace", 0, "remove 2, ", "ab", 0..0, Some(3)),
+            ("right", 0, "", "ab", 2..2, None),
+            ("c", 0, "change abc, ", "abc", 3..3, None),
+            ("home", 0, "", "abc", 0..0, None),
+            ("backspace", 0, "", "abc", 0..0, Some(3)),
+            ("d", 0, "change dabc, ", "dabc", 1..1, None),
+        ];
+        for (query, steps) in [("", empty), ("abc", filled)] {
+            let id = token_field(3, query, "");
+            send_to_field(id, &[Int(5), Bool(true)]);
+            assert_eq!(field_state(id).2, Some((0..query.len(), None)));
+            let mut seen = 0;
+            for (at, &(key, flags, told, text, ref selection, chosen)) in steps.iter().enumerate() {
+                if key.len() == 1 {
+                    send_to_field(id, &[Int(12), Text(key)]);
+                } else {
+                    press_in_field(id, key, flags);
+                }
+                let (log, query, field) = field_state(id);
+                let news = &log[std::mem::replace(&mut seen, log.len())..];
+                assert_eq!((news, query.as_str(), field), (told, text, Some((selection.clone(), chosen))), "step {at}, {key}");
+            }
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn a_token_field_without_tokens_asks_to_remove_what_stands_before_it() {
+        use Input::{Int, Text};
+        use loom_runtime::controls::keyboard::COMMAND;
+
+        for (more, told) in [("", "remove nil, "), (".busy(true)", "")] {
+            let id = token_field(0, "", more);
+            send_to_field(id, &[Int(5), Input::Bool(true)]);
+            press_in_field(id, "backspace", COMMAND);
+            assert_eq!(field_state(id).0, "");
+            press_in_field(id, "backspace", 0);
+            assert_eq!(field_state(id).0, told);
+            assert!(crate::free(id));
+        }
+        let id = token_field(0, "", "");
+        send_to_field(id, &[Int(5), Input::Bool(true)]);
+        send_to_field(id, &[Int(12), Text("a")]);
+        press_in_field(id, "backspace", 0);
+        assert_eq!(field_state(id).0, "change a, change , ");
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn return_stays_in_a_token_field_with_a_tap_as_in_swift() {
+        for (more, answer) in [("", 17), (r#".onTap { log += "tap, " }"#, 1)] {
+            let id = token_field(2, "", more);
+            send_to_field(id, &[Input::Int(5), Input::Bool(true)]);
+            press_in_field(id, "left", 0);
+            assert_eq!([0, SHIFT].map(|flags| press_in_field(id, "enter", flags)), [answer; 2], "{more}");
+            assert_eq!(field_state(id), (String::new(), String::new(), Some((0..0, Some(2)))));
+            assert!(crate::free(id));
+        }
+    }
+
     #[test]
     fn a_search_opened_by_tab_closes_on_escape_as_in_swift() {
         use Input::{Bool, Int, List, Null, Text};

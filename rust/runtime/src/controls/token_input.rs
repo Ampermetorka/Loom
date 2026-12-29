@@ -362,7 +362,7 @@ fn removes(page: &mut PageLayout, field: InstanceId, instance: u32, token: Token
     changes.push(Change::RemoveToken { instance, id: Some(token.id) });
 }
 
-fn key(page: &mut PageLayout, session: &Session<'_>, scene: &Scene<'_>, name: &str, changes: &mut Vec<Change>) -> Result<bool> {
+pub(crate) fn key(page: &mut PageLayout, session: &Session<'_>, scene: &Scene<'_>, name: &str, changes: &mut Vec<Change>) -> Result<bool> {
     let Some((instance, active)) = page.focused_field() else { return Ok(false) };
     let node = &session.instances()[instance as usize];
     let control = scene.targets.get(instance as usize).map(|target| target.control);

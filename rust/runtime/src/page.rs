@@ -4065,7 +4065,7 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<crate::controls::typing::Outcome<'t>> {
-        use crate::controls::{field_display::FieldUpdate, input_keys::navigation, secret, token_input, typing::{Keeper, Outcome, Report, Typed, Typing}};
+        use crate::controls::{field_display::FieldUpdate, input_keys::{editor_command, navigation}, secret, token_input, typing::{Keeper, Outcome, Report, Typed, Typing}};
         self.catch_up(surface, host)?;
         self.sync_controls()?;
         self.interaction
@@ -4122,6 +4122,9 @@ impl<'doc> Page<'doc> {
             };
             return Ok(Outcome { stored: committed, ..outcome });
         }
+        if let Some(instance) = self.focus() && self.step_token(instance, input, surface, host)? {
+            return Ok(Outcome { handled: true, stored: committed, ..Outcome::default() });
+        }
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let focused = interaction.controls.focus.and_then(|id| {
             let target = interaction.view.targets().get(id as usize)?;
@@ -4149,6 +4152,15 @@ impl<'doc> Page<'doc> {
         typing.editor.edit.multiline = multiline;
         typing.editor.edit.limit = limit;
         interaction.view.sync_field_allow(identity, &mut typing.editor.edit);
+        let has_tokens = self.layout.has_tokens(&self.session, instance);
+        if has_tokens
+            && let Some(active) = self.layout.active_field(instance)
+            && let (shown, edit) = (&active.edit, &mut typing.editor.edit)
+            && shown.text() == edit.text() && shown.marked().is_none() && edit.marked().is_none()
+            && (shown.anchor(), shown.caret()) != (edit.anchor(), edit.caret())
+        {
+            edit.select(shown.anchor(), shown.caret());
+        }
         if matches!(input, Typed::Key { code, .. } if navigation(code) == Some("delete"))
             && node.kind == crate::layout::tree::Kind::TextField as u8
             && typing.editor.edit.text().is_empty() && typing.editor.edit.marked().is_none()
@@ -4163,6 +4175,12 @@ impl<'doc> Page<'doc> {
             .map_err(|_| Error::InvalidReference)?;
         typing.keep_side();
         outcome.stored = committed;
+        if has_tokens && let Typed::Key { code, letter, flags } = input {
+            outcome.returned &= !props.iter().any(|p| p.key == 35 && p.action.is_some());
+            if !matches!(editor_command(system, code, letter, flags), None | Some("copy:" | "cut:" | "insertNewline:")) {
+                self.layout.drop_token(instance);
+            }
+        }
         if outcome.left {
             let end = typing.editor.edit.length();
             if node.kind == Kind::SearchField as u8 && end > 0 {
@@ -4897,6 +4915,7 @@ mod code_input;
 mod entry_input;
 mod find_input;
 mod time_input;
+mod token_keys;
 
 #[cfg(test)]
 mod control_table;
