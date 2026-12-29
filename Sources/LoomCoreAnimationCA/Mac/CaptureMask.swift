@@ -55,14 +55,6 @@ public final class LoomCaptureMask: AVSampleBufferDisplayLayer {
         nil
     }
 
-    package static func host(of layer: CALayer) -> CALayer { (layer.mask as? LoomCaptureMask) ?? layer }
-
-    package static func install(_ mask: CALayer, on layer: CALayer) {
-        let host = host(of: layer)
-        mask.frame = host === layer ? layer.bounds : layer.bounds.offsetBy(dx: -host.frame.minX, dy: -host.frame.minY)
-        if !(host.mask is Placeholder), host.mask !== mask { host.mask = mask }
-    }
-
     public override func action(forKey event: String) -> CAAction? {
         NSNull()
     }

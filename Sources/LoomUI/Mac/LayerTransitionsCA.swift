@@ -398,8 +398,7 @@ extension LoomView {
 }
 
 public enum LoomLayerProperty: String {
-    case position, bounds, transform, sublayerTransform, opacity, contents, backgroundColor
-    case cornerRadius, borderWidth, borderColor, shadowOpacity, shadowRadius, shadowOffset, shadowColor, shadowPath
+    case position, bounds, transform, sublayerTransform, opacity, backgroundColor, cornerRadius
 }
 
 public extension LoomCurve {

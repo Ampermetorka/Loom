@@ -144,8 +144,6 @@ public final class LoomMediaDustLayer: LoomEmitterLayer {
         case stationary
     }
 
-    public static let outset = MediaDustLayout.outset
-
     private let cell: CAEmitterCell
     private let holes = LoomMediaDustMask()
     private var playback = MediaDustPlayback()

@@ -17,10 +17,6 @@ enum LoomSharedMove {
         "bounds", make: LoomCellAnimations.move, reuse: LoomCellAnimations.reuse)
     static var additivePosition = LoomMoveTemplate(
         "position", make: LoomCellAnimations.additiveMove, reuse: LoomCellAnimations.reuse)
-    static var transform = LoomMoveTemplate(
-        "transform", make: LoomCellAnimations.moveTo, reuse: LoomCellAnimations.reuseTo)
-    static var cornerRadius = LoomMoveTemplate(
-        "cornerRadius", make: LoomCellAnimations.moveTo, reuse: LoomCellAnimations.reuseTo)
 }
 
 extension LoomLayer {

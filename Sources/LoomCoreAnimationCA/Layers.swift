@@ -147,10 +147,6 @@ public final class LoomWallpaperLayer: LoomActionlessCALayer {
     public var linear: LoomWallpaperLinear? {
         sublayers?.first(where: { $0 is LoomWallpaperLinear }) as? LoomWallpaperLinear
     }
-
-    public var tiles: [LoomWallpaperPart] {
-        (sublayers ?? []).compactMap { $0 as? LoomWallpaperPart }
-    }
 }
 
 public enum LoomPlaneLayer {
@@ -296,58 +292,6 @@ public final class LoomBackdropDisplacement {
         LoomLayerTransaction.still {
             layer.removeFromSuperlayer()
             host.filters = nil
-        }
-    }
-}
-
-extension LoomAnimationTransaction {
-    public func commit(_ changes: () -> Void) {
-        LoomLayerTransaction.begin()
-        changes()
-        LoomLayerTransaction.commit()
-    }
-
-    public func animate(_ track: LoomScalarTrack, on layer: CALayer, key: String, completion: (() -> Void)? = nil) {
-        guard track.isValid else {
-            completion?()
-            return
-        }
-        let path: String
-        switch track.property {
-        case .rotation: path = "transform.rotation.z"
-        case .opacity: path = "opacity"
-        case .strokeStart: path = "strokeStart"
-        case .strokeEnd: path = "strokeEnd"
-        }
-        let animation: CAPropertyAnimation
-        switch track.values {
-        case let .tween(from, to):
-            let basic = CABasicAnimation(path, from: from, to: to)
-            animation = basic
-        case let .keyframes(keys):
-            let frames = CAKeyframeAnimation(path, values: keys.map { $0.value }, times: keys.map { NSNumber(value: $0.at) })
-            animation = frames
-        }
-        let timing: CAMediaTimingFunctionName
-        switch track.curve {
-        case .linear: timing = .linear
-        case .easeOut: timing = .easeOut
-        case .easeInOut: timing = .easeInEaseOut
-        }
-        animation.timingFunction = CAMediaTimingFunction(name: timing)
-        animation.duration = track.duration
-        if track.repeats { animation.repeatCount = .infinity }
-        if let targetTime {
-            animation.beginTime = layer.convertTime(targetTime, from: nil)
-            animation.fillMode = .backwards
-        }
-        if let completion {
-            commit {
-                CATransaction.setCompletionBlock(completion)
-                layer.add(animation, forKey: key)
-            }
-        } else {
-            layer.add(animation, forKey: key)
         }
     }
 }

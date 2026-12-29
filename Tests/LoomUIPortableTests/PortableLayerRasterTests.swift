@@ -1,5 +1,4 @@
 #if LOOM_PORTABLE && !canImport(CoreGraphics)
-import CLoomBridge
 import Foundation
 import LoomCore
 import LoomGeometry
@@ -163,57 +162,11 @@ final class PortableLayerRasterTests: XCTestCase {
 
     func testALayerThatEndsBetweenPixelsStaysInsideThePicture() throws {
         for part in [0.2, 5.0 / 3, 8.0 / 11, 12.0 / 7] as [CGFloat] {
-            let canvas = try XCTUnwrap(LoomLayerCanvas(covering: CGRect(x: -3, y: -3, width: 10, height: 10)))
-            let covered = canvas.covered(CGRect(x: -3 + part, y: -3 + part, width: 50, height: 50))
-            XCTAssertEqual([covered.columns.upperBound, covered.rows.upperBound], [7, 7])
             let layer = filled(CGRect(x: -3 + part, y: -3 + part, width: 50, height: 50))
             let shown = try pixels(layer, CGRect(x: -3, y: -3, width: 10, height: 10), scale: 1)
             XCTAssertEqual(shown.count, 400)
             XCTAssertEqual((0 ..< 10).map { shown[$0 * 40 + 39] }.last, 179)
         }
-    }
-
-    private func plain(_ polygons: [[CGPoint]], evenOdd: Bool, width: Int, height: Int) -> [Float] {
-        var result = [Float](repeating: 0, count: width * height)
-        for row in 0 ..< height {
-            for step in 0 ..< 8 {
-                let y = CGFloat(row) + (CGFloat(step) + 0.5) / 8
-                var crossings: [(x: CGFloat, way: Int)] = []
-                for polygon in polygons {
-                    for (first, second) in zip(polygon, polygon.dropFirst() + polygon.prefix(1)) where first.y != second.y {
-                        let (a, b) = first.y < second.y ? (first, second) : (second, first)
-                        if a.y <= y, y < b.y { crossings.append((a.x + (y - a.y) * ((b.x - a.x) / (b.y - a.y)), first.y < second.y ? 1 : -1)) }
-                    }
-                }
-                crossings.sort { $0.x < $1.x }
-                var winding = 0
-                for index in crossings.indices.dropLast() {
-                    winding += crossings[index].way
-                    guard evenOdd ? winding & 1 != 0 : winding != 0 else { continue }
-                    let from = max(0, crossings[index].x), to = min(CGFloat(width), crossings[index + 1].x)
-                    for column in 0 ..< width {
-                        let part = min(to, CGFloat(column + 1)) - max(from, CGFloat(column))
-                        if to > from, part > 0 { result[row * width + column] += Float(part) / 8 }
-                    }
-                }
-            }
-        }
-        return result.map { min(1, $0) }
-    }
-
-    private func coverage(_ polygons: [[CGPoint]], evenOdd: Bool, origin: CGPoint = .zero) -> [Float] {
-        var points: [Double] = []
-        for polygon in polygons {
-            points.append(Double(polygon.count))
-            for point in polygon {
-                points.append(Double(point.x))
-                points.append(Double(point.y))
-            }
-        }
-        let rect = LoomPictureRect(x: Double(origin.x), y: Double(origin.y), width: 40, height: 40)
-        var values = [Float](repeating: 0, count: 40 * 40)
-        XCTAssertEqual(loom_picture_layer_coverage(rect, evenOdd, points, points.count, &values, values.count), LOOM_BRIDGE_DONE)
-        return values
     }
 
     func testALayerWithHardEdgesCoversWholePixels() throws {
@@ -222,25 +175,6 @@ final class PortableLayerRasterTests: XCTestCase {
         for (edges, isHard) in [(layer.edgeAntialiasingMask, false), ([], true)] as [(SimpleLayer.EdgeMask, Bool)] {
             layer.edgeAntialiasingMask = edges
             for scale in [1, 1.25, 1.5, 2, 3.75] as [CGFloat] { XCTAssertEqual(Set(try pixels(SimpleLayer(layer: layer), scale: scale)) == [0, 255], isHard, "\(scale)x") }
-        }
-    }
-
-    func testCoverageOfShapesAgreesWithASampleOfEveryPixel() {
-        var dice = Dice(state: 11)
-        let box = [CGPoint(x: 2, y: 1), CGPoint(x: 30.5, y: 1), CGPoint(x: 30.5, y: 17), CGPoint(x: 2, y: 17)]
-        let hole = [CGPoint(x: 8.25, y: 4.3), CGPoint(x: 8.25, y: 12), CGPoint(x: 20, y: 12), CGPoint(x: 20, y: 4.3)]
-        var cases = [[box], [box, hole], [box, Array(hole.reversed())], [box, box], [[CGPoint(x: -9, y: -4), CGPoint(x: 60, y: 11), CGPoint(x: -9, y: 40)]], [hole, box.map { CGPoint(x: $0.x, y: $0.y + 21) }]]
-        for _ in 0 ..< 60 {
-            cases.append((0 ... dice.next(4)).map { _ in (0 ... 2 + dice.next(5)).map { _ in CGPoint(x: dice.length(-6, 46), y: dice.length(-6, 46)) } })
-        }
-        for (number, polygons) in cases.enumerated() {
-            for evenOdd in [false, true] {
-                let expected = plain(polygons, evenOdd: evenOdd, width: 40, height: 40)
-                XCTAssertEqual(coverage(polygons, evenOdd: evenOdd), expected, "case \(number) \(evenOdd)")
-                let moved = polygons.map { $0.map { CGPoint(x: $0.x - 64, y: $0.y + 128) } }
-                let shifted = coverage(moved, evenOdd: evenOdd, origin: CGPoint(x: -64, y: 128))
-                for (a, b) in zip(shifted, expected) { XCTAssertEqual(a, b, accuracy: 0.0001) }
-            }
         }
     }
 }

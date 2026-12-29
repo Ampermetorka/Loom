@@ -301,48 +301,6 @@ pub(crate) fn group(id: u64, operation: u32, opacity: f32) -> bool {
     })
 }
 
-pub(crate) fn copy(id: u64) -> LoomBridgeAnswer {
-    keep(
-        |_: &Layers| 0,
-        || {
-            let handle = find::<Layers>(id)?;
-            let stack = handle.0.lock().ok()?;
-            Some(Layers(Mutex::new(vec![stack.last()?.clone()])))
-        },
-    )
-}
-
-pub(crate) fn mask(id: u64, data: &[f64]) -> bool {
-    change(id, |stack| {
-        let canvas = stack.last_mut()?.ink().canvas_mut();
-        let mut mask = loom_pixels::Runs {
-            top: canvas.whole().rows.start,
-            ..Default::default()
-        };
-        let (values, rest) = data.as_chunks::<4>();
-        if !rest.is_empty() {
-            return None;
-        }
-        let mut values = values.iter().peekable();
-        for row in canvas.whole().rows.clone() {
-            while let Some(&[_, left, right, value]) = values.next_if(|item| item[0] == row as f64)
-            {
-                mask.runs.push(loom_pixels::Run {
-                    start: left as i64,
-                    end: right as i64,
-                    value: value as f32,
-                });
-            }
-            mask.ends.push(mask.runs.len());
-        }
-        if values.next().is_some() {
-            return None;
-        }
-        canvas.keep(&mask);
-        Some(())
-    })
-}
-
 pub(crate) fn keep_round(id: u64, inverse: Transform, unit: f64, clip: Corners) -> bool {
     change(id, |stack| {
         let canvas = stack.last_mut()?.ink().canvas_mut();
@@ -370,42 +328,6 @@ pub(crate) fn clear(id: u64) -> bool {
     })
 }
 
-pub(crate) fn combine(id: u64, other: u64, operation: u32, opacity: f32, rect: Rect) -> bool {
-    if id == other {
-        return false;
-    }
-    change(id.min(other), |first| {
-        let handle = find::<Layers>(id.max(other))?;
-        let mut second = handle.0.lock().ok()?;
-        let (first, second) = (first.last_mut()?, second.last_mut()?);
-        let (target, source) = if id < other {
-            (first, second)
-        } else {
-            (second, first)
-        };
-        match operation {
-            1 if target.area() == source.area() => target
-                .ink()
-                .canvas_mut()
-                .composite(source.ink().canvas(), opacity),
-            2 => target.keep_alpha(source).ok()?,
-            3 => target.cross(source, opacity).ok()?,
-            4 => {
-                let area = loom_pixels::Area {
-                    columns: rect.x as i64..(rect.x + rect.width) as i64,
-                    rows: rect.y as i64..(rect.y + rect.height) as i64,
-                };
-                target
-                    .ink()
-                    .canvas_mut()
-                    .replace(&area, source.ink().canvas());
-            }
-            _ => return None,
-        }
-        Some(())
-    })
-}
-
 impl Transform {
     fn place(self) -> loom_pixels::Place {
         loom_pixels::Place {
@@ -417,45 +339,6 @@ impl Transform {
             ty: self.ty,
         }
     }
-}
-
-pub(crate) fn coverage(rect: Rect, even_odd: bool, mut points: &[f64], out: &mut [f32]) -> bool {
-    let (width, height) = (rect.width as usize, rect.height as usize);
-    if width == 0
-        || height == 0
-        || width > 8192
-        || height > 8192
-        || width * height != out.len()
-        || out.len() > 16 << 20
-        || rect.x.abs() >= 1e9
-        || rect.y.abs() >= 1e9
-    {
-        return false;
-    }
-    let mut polygons = Vec::new();
-    while let Some((&count, rest)) = points.split_first() {
-        let count = count as usize;
-        if count > rest.len() / 2 {
-            return false;
-        }
-        let (polygon, tail) = rest.split_at(count * 2);
-        polygons.push(polygon.as_chunks::<2>().0.to_vec());
-        points = tail;
-    }
-    let (x, y) = (rect.x as i64, rect.y as i64);
-    let area = loom_pixels::Area {
-        columns: x..x + width as i64,
-        rows: y..y + height as i64,
-    };
-    let runs = loom_pixels::polygon_coverage(&polygons, even_odd, &area);
-    let mut first = 0;
-    for (row, end) in out.chunks_exact_mut(width).zip(runs.ends) {
-        for run in &runs.runs[first..end] {
-            row[(run.start - x) as usize..(run.end - x) as usize].fill(run.value);
-        }
-        first = end;
-    }
-    true
 }
 
 #[cfg(test)]

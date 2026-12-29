@@ -137,9 +137,4 @@ package enum LoomNativeColors {
         color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
         return NSColor(hue: hue, saturation: saturation, brightness: adjust(brightness), alpha: alpha).cgColor
     }
-
-    package static func components(_ color: CGColor) -> SIMD4<Double>? {
-        guard let n = NSColor(cgColor: color)?.usingType(.componentBased), n.numberOfComponents >= 3 else { return nil }
-        return SIMD4(Double(n.redComponent), Double(n.greenComponent), Double(n.blueComponent), Double(n.alphaComponent))
-    }
 }

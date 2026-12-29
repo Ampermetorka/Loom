@@ -178,12 +178,6 @@ public enum LoomAlphaFilter {
     public static func clamp() -> NSObject? { CIFilter(name: "CIColorClamp") }
 }
 
-extension CALayer: LoomSampledLayer {
-    public func setTranslation(_ value: Double, vertical: Bool) {
-        setValue(value, forKeyPath: vertical ? "transform.translation.y" : "transform.translation.x")
-    }
-}
-
 public typealias LoomLayerPlaybackTarget = LoomKeyframePlaybackTarget<CALayer>
 
 public extension CALayer {

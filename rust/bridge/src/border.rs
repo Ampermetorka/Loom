@@ -8565,20 +8565,6 @@ extern "C" fn loom_picture_layer_path(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_copy(id: u64) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::picture_layer::copy(id))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_mask(id: u64, data: *const f64, length: usize) -> bool {
-    guard(false, || {
-        lend(data, length, |data| {
-            data.is_some_and(|runs| crate::picture_layer::mask(id, runs))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_picture_layer_read(id: u64, out: *mut u8, length: usize) -> u32 {
     fill(no_input(), 0, out, length, |_, out| {
         crate::picture_layer::read(id, out)
@@ -8588,19 +8574,6 @@ extern "C" fn loom_picture_layer_read(id: u64, out: *mut u8, length: usize) -> u
 #[unsafe(no_mangle)]
 extern "C" fn loom_picture_layer_clear(id: u64) -> bool {
     guard(false, || crate::picture_layer::clear(id))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_combine(
-    id: u64,
-    other: u64,
-    operation: u32,
-    opacity: f32,
-    rect: crate::picture_layer::Rect,
-) -> bool {
-    guard(false, || {
-        crate::picture_layer::combine(id, other, operation, opacity, rect)
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -8681,20 +8654,6 @@ extern "C" fn loom_picture_layer_ink_image(
                     crate::picture_layer::context::image(id, image, operation, frame)
                 })
         })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_coverage(
-    rect: crate::picture_layer::Rect,
-    even_odd: bool,
-    points: *const f64,
-    count: usize,
-    out: *mut f32,
-    length: usize,
-) -> u32 {
-    fill(points, count, out, length, |points, out| {
-        crate::picture_layer::coverage(rect, even_odd, points, out)
     })
 }
 

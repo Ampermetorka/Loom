@@ -347,3 +347,6 @@ fn device_inverse(t: Affine) -> Option<(Place, f64)> {
 pub mod host;
 pub mod context;
 pub mod tiles;
+
+#[cfg(test)]
+mod coverage_tests;

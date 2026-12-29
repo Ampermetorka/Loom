@@ -6,12 +6,6 @@ import LoomGeometry
 final class LoomActionlessDelegate: NSObject, CALayerDelegate {
     static let shared = LoomActionlessDelegate()
 
-    static func layer() -> CALayer {
-        let layer = CALayer()
-        layer.delegate = shared
-        return layer
-    }
-
     func action(for layer: CALayer, forKey event: String) -> CAAction? {
         NSNull()
     }
@@ -382,8 +376,6 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     func commonInit() {
         if anchorPoint != CGPoint(x: 0.5, y: 0.5) { anchorPoint = CGPoint(x: 0.5, y: 0.5) }
     }
-
-    var motionActionless: Bool { false }
 
     override func action(forKey event: String) -> CAAction? {
         guard animating else { return NSNull() }
@@ -3097,13 +3089,6 @@ final class ScrollLayer: LoomLayer {
     }
 
     static let pinPrefix = "loom.pin."
-
-    func addResidual(_ a: CAAnimation, from: CGFloat, to: CGFloat, counter: Bool = true) {
-        residualSerial &+= 1
-        addContentAnimation(a, forKey: ScrollLayer.residualPrefix + String(residualSerial), counter: counter)
-        let speed = a.speed == 0 ? 1 : Double(a.speed)
-        extendTrail(from, to, until: localTime + a.duration / speed + 0.05)
-    }
 
     var counterKeys: Set<String> = []
     var pinnedCounterLayers = false
