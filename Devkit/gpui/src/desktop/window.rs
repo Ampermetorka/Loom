@@ -1910,6 +1910,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
                 return true;
             }
             contact::flush();
+            contact::forwarded();
             step(x, y, normalized.dx, normalized.dy)
         });
         MOMENTUM.set(next);
@@ -1937,6 +1938,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
             SCROLL_MODIFIERS.set(0);
         } else {
             contact::flush();
+            contact::forwarded();
             if !is_finger && e.touch_phase == gpui::TouchPhase::Moved { super::idle::received(); }
             if normalized.precise {
                 input(|h| {

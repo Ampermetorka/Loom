@@ -34,6 +34,12 @@ pub(super) fn begin(at: Point<Pixels>, vertical: bool) {
     }));
 }
 
+pub(super) fn forwarded() {
+    if let Some(route) = ROUTE.get() {
+        ROUTE.set(Some(Route { started: super::staged_at(), ..route }));
+    }
+}
+
 fn follows(at: Point<Pixels>, band: &stage::ScrollBand) -> bool {
     ROUTE.get().is_some_and(|route| route.at == at && route.started != super::staged_at()
         && route.initial != Some(band.origin))
@@ -177,13 +183,13 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
 
 pub(super) fn shift(at: Point<Pixels>, dx: f32, dy: f32, source: Source, window: &mut Window, cx: &mut App) -> bool {
     let previous = HELD.get();
-    if dx != 0. || dy == 0. || STAGING.get() || previous.is_some_and(|h| h.at != at || h.source != source)
-        || previous.is_none() && NEXT.with_borrow(Option::is_some)
+    if dx != 0. || dy == 0. || previous.is_some_and(|h| h.at != at || h.source != source)
+        || source == Source::Wheel && (STAGING.get() || previous.is_none() && NEXT.with_borrow(Option::is_some))
     {
         return false;
     }
-    let Some(mut shown) = NEXT.with_borrow(Option::clone).or_else(|| SHOWN.with_borrow(Option::clone)).filter(|s| eligible(s, window)) else { return false };
     let time = frame_time(cx);
+    let Some(mut shown) = NEXT.with_borrow(Option::clone).or_else(|| SHOWN.with_borrow(Option::clone)).filter(|s| eligible(s, window)) else { return false };
     if previous.is_some() && shown.scene.scroll_sample(0).is_some() {
         if shown.scene.shift_by(at, time, f64::from(dy)).is_none() {
             if let Some(held) = previous.filter(|_| REQUESTED.get()) {
@@ -275,6 +281,9 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         assert!(!shift(at, 0., -5., Source::Drag, window, cx));
         ROUTE.set(Some(Route { at, started: -1., initial: Some(876.) }));
         CALLS.set(0);
+        NEXT.set(SHOWN.with_borrow(Option::clone));
+        STAGING.set(true);
+        assert!(!shift(at, 0., -5., Source::Wheel, window, cx));
         for dy in [-5., -2.5] {
             let event = ScrollEvent {
                 position: at, source: ScrollSource::Touch, touch_phase: TouchPhase::Moved,
@@ -286,6 +295,7 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
             window.draw(cx).clear(cx);
             assert_eq!(CALLS.get(), 0, "covered drag and stationary hover");
         }
+        assert!(STAGING.take());
         assert_eq!(MOVES.get(), (0, 0.));
         assert!(!shift(at, 0., -500., Source::Drag, window, cx));
         flush();
