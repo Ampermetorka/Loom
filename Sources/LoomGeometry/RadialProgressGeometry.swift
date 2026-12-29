@@ -66,9 +66,9 @@ public struct RadialProgressFlowPath {
     @inlinable public var total: CGFloat { distances[distances.count - 1] }
 
     public static func make(diameter: CGFloat, ringCenter: LoomPoint, ringRadius: CGFloat) -> RadialProgressFlowPath {
-        let count = 279, input = [Double(diameter), Double(ringCenter.x), Double(ringCenter.y), Double(ringRadius)]
+        let count = 279
         var n = [Double](repeating: 0, count: 4 + 3 * count)
-        _ = loom_radial_flow_path(input, input.count, &n, n.count)
+        _ = loom_radial_flow_path(Double(diameter), Double(ringCenter.x), Double(ringCenter.y), Double(ringRadius), &n, n.count)
         let points = (0 ..< count).map { LoomPoint(x: n[4 + 2 * $0], y: n[5 + 2 * $0]) }
         return RadialProgressFlowPath(points: points, distances: n[(4 + 2 * count)...].map { CGFloat($0) }, stemLength: n[0], entryDistance: n[1], entryAngle: n[2], radius: ringRadius, arrowLineWidth: n[3], diameter: diameter)
     }

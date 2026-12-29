@@ -47,14 +47,8 @@ pub(crate) fn glyph(kind: u32, diameter: f64, inner: f64, value: f64) -> LoomRad
     LoomRadialShape { stem, first, second, line_width: g.line_width }
 }
 
-pub(crate) fn flow_path(input: &[f64], output: &mut [f64]) -> bool {
-    match *input {
-        [d, x, y, radius] => flow(&FlowPath::new(d, Point { x, y }, radius), d, output),
-        _ => false,
-    }
-}
-
-fn flow(path: &FlowPath, diameter: f64, output: &mut [f64]) -> bool {
+pub(crate) fn flow_path(diameter: f64, x: f64, y: f64, radius: f64, output: &mut [f64]) -> bool {
+    let path = FlowPath::new(diameter, Point { x, y }, radius);
     let m = path.measure;
     let head = [m.stem_length, m.entry_distance, m.entry_angle, Glyph::arrow(diameter).line_width];
     let points = path.points.iter().flat_map(|p| [p.x, p.y]);
@@ -68,7 +62,7 @@ pub(crate) fn blur_frames(width: f64, height: f64, shown: f64, edge: f64, top: b
     LoomBlurFrames { gradient, solid }
 }
 
-pub(crate) fn blur_stops(_: &[f64], output: &mut [f64]) -> bool {
+pub(crate) fn blur_stops(output: &mut [f64]) -> bool {
     write(output, effects::GRADIENT_STOPS.iter().flat_map(|&(at, alpha)| [at, alpha]))
 }
 

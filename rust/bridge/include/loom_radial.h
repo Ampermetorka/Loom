@@ -42,8 +42,8 @@ typedef struct { LoomRadialSegment stem, first, second; double line_width; } Loo
 typedef struct { double x, y, width, height; } LoomBlurRect;
 typedef struct { LoomBlurRect gradient, solid; } LoomBlurFrames;
 LoomRadialShape loom_radial_glyph(uint32_t kind, double diameter, double inner, double value);
-uint32_t loom_radial_flow_path(const double *_Nonnull input, size_t count, double *_Nonnull output, size_t length);
+uint32_t loom_radial_flow_path(double diameter, double x, double y, double radius, double *_Nonnull output, size_t length);
 LoomBlurFrames loom_blur_frames(double width, double height, double shown, double edge, bool top);
-uint32_t loom_blur_stops(const double *_Nonnull input, size_t count, double *_Nonnull output, size_t length);
+uint32_t loom_blur_stops(double *_Nonnull output, size_t length);
 
 #endif

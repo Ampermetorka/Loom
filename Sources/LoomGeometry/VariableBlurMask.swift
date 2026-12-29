@@ -20,7 +20,7 @@ public enum LoomVariableBlurMask {
 
     public static let gradientStops: [GradientStop] = {
         var n = [Double](repeating: 0, count: 180)
-        _ = loom_blur_stops([0], 1, &n, n.count)
+        _ = loom_blur_stops(&n, n.count)
         return stride(from: 0, to: n.count, by: 2).map { GradientStop(location: n[$0], alpha: n[$0 + 1]) }
     }()
 

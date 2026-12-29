@@ -3714,8 +3714,13 @@ extern "C" fn loom_radial_glyph(kind: u32, diameter: f64, inner: f64, value: f64
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_radial_flow_path(input: *const f64, count: usize, output: *mut f64, length: usize) -> u32 {
-    fill(input, count, output, length, shapes::flow_path)
+extern "C" fn loom_radial_flow_path(diameter: f64, x: f64, y: f64, radius: f64, output: *mut f64, length: usize) -> u32 {
+    guard(FAILED, || {
+        if length != 841 {
+            return REFUSED;
+        }
+        fill(no_input(), 0, output, length, |_, out| shapes::flow_path(diameter, x, y, radius, out))
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -3724,8 +3729,13 @@ extern "C" fn loom_blur_frames(width: f64, height: f64, shown: f64, edge: f64, t
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_blur_stops(input: *const f64, count: usize, output: *mut f64, length: usize) -> u32 {
-    fill(input, count, output, length, shapes::blur_stops)
+extern "C" fn loom_blur_stops(output: *mut f64, length: usize) -> u32 {
+    guard(FAILED, || {
+        if length != 180 {
+            return REFUSED;
+        }
+        fill(no_input(), 0, output, length, |_, out| shapes::blur_stops(out))
+    })
 }
 
 #[unsafe(no_mangle)]
