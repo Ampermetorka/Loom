@@ -50,10 +50,8 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
         refresh()
     }
 
-    func tell(_ runtime: @escaping () -> LoomRuntime?, as instance: UInt32) {
-        onPlaybackEvent = { event in
-            runtime()?.pageSession?.send([.int(3), .int(Int(instance)), .int(36), .list([event])])
-        }
+    func tell(_ runtime: @escaping () -> LoomRustSession?, as instance: UInt32) {
+        onPlaybackEvent = { event in runtime()?.pageSession?.send([.int(3), .int(Int(instance)), .int(36), .list([event])]) }
     }
 
     func setPlayable(_ playable: Bool) {
