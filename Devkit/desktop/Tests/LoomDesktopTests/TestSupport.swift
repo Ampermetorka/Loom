@@ -178,6 +178,15 @@ class SteppedScreenTestCase: ScreenTestCase {
     }
 }
 
+let twoFields = """
+    state note = ""
+    state draft = ""
+    VStack(spacing: 10) {
+        TextField("Note", text: $note).fillWidth().id("note")
+        TextField("Draft", text: $draft).lineLimit(4).fillWidth().id("draft")
+    }
+    """
+
 class PictureTestCase: XCTestCase {
     func shot(_ body: String) throws -> Data {
         return try pictureData("ZStack { \(body) }.fillWidth().fillHeight().background(\"#ffffff\")", CGSize(width: 120, height: 80))

@@ -1478,7 +1478,7 @@ public final class DesktopStage: LoomWindowSystem {
                     let name = Painter.source(element), key = id + ".layer." + name
                     if let child = parts.first?.document { surface.inLayers[name] = show(child, as: key); continue }
                     guard let slot = before[key] ?? (try? Screen(document: screen.runtime.document, title: "", size: element.frame.size, state: [:])) else { continue }
-                    if before[key] == nil { slot.embedded = screen.embedded }
+                    if before[key] == nil { (slot.embedded, slot.paintsBackground, slot.passesThroughNonInteractive) = (screen.embedded, false, true) }
                     (slot.images.host, slot.updates["views"]) = (screen.images.host, .list(parts.map(record)))
                     (surface.inLayers[name], hosted[key]) = (slot, slot)
                 }
