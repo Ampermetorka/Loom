@@ -112,7 +112,7 @@ enum LoomElementCapture {
             pageCount = page?.count
             var layers = page ?? parts.compactMap { $0.appKitLayer }
             if withHosted, page != nil, let live = view.rustPage {
-                layers += live.mediaLayers(in: element, outside: layers)
+                layers += live.mediaLayers(in: live.mediaTarget(element), outside: layers)
             } else if withHosted {
                 let hosted = LoomRowMotion.nativeLayers(in: element, view: view, rowLayers: layers)
                 layers.append(contentsOf: hosted)
@@ -124,7 +124,7 @@ enum LoomElementCapture {
 
         func isAttached(_ element: Element, in view: LoomView) -> Bool {
             guard let count = pageCount, !layers.isEmpty, let root = view.layer, var current = view.captureLayers(of: element), current.count == count else { return false }
-            if count < layers.count, let page = view.rustPage { current += page.mediaLayers(in: element, outside: current) }
+            if count < layers.count, let page = view.rustPage { current += page.mediaLayers(in: page.mediaTarget(element), outside: current) }
             return layers.elementsEqual(current, by: ===) && current.allSatisfy { $0.isDescendant(of: root) }
         }
 

@@ -58,9 +58,9 @@ extension LoomView {
 
     @discardableResult
     func pressRustGlass(_ layers: [CALayer], target: Value?, frame: CGRect, press: CATransform3D?, spring: LoomSpring?) -> Bool {
-        if let pane = layers.lazy.compactMap(\.rustGlassLayer).first { followMedia(in: target, on: pane, press: press, spring: spring) }
-        let rest = CATransform3DIdentity
-        return pressRustLayers(layers, frame: frame, press ?? rest, by: spring?.press(from: rest, to: rest), forKey: LoomGlassTouch.key, spring: spring)
+        let pane = layers.lazy.compactMap(\.rustGlassLayer).first, rest = CATransform3DIdentity
+        if let pane { followMedia(in: target, on: pane, press: press, spring: spring) }
+        return pressRustLayers(pane == nil ? layers + (rustPage?.mediaLayers(in: target, outside: layers) ?? []) : layers, frame: frame, press ?? rest, by: spring?.press(from: rest, to: rest), forKey: LoomGlassTouch.key, spring: spring)
     }
 
     func dimRustLayers(of e: Element, _ on: Bool) {

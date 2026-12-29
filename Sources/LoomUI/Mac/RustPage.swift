@@ -301,9 +301,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private func mediaSlot(_ key: UInt64) -> Element? {
         media.mounts[key]?.element ?? (drawn[key << 8 | UInt64(LoomMacResource.media.rawValue)]?.layer as? FieldLayer)?.owner
     }
-    func mediaLayers(in element: Element, outside layers: [CALayer]) -> [CALayer] {
+    func mediaLayers(in target: Value?, outside layers: [CALayer]) -> [CALayer] {
         var result: [CALayer] = []
-        visitMedia(in: mediaTarget(element)) { slot in
+        visitMedia(in: target) { slot in
             if let layer = view.nativeView(for: slot)?.layer, layer.superlayer != nil, !layers.contains(where: { layer.isDescendant(of: $0) }) { result.append(layer) }
         }
         return result
