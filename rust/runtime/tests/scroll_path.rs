@@ -137,8 +137,7 @@ fn an_element_follows_the_list_of_another_page() {
     }
 }
 
-/// On a Mac a view with a path of its own keeps its group also while it stands still.
-const HOLDS_ITS_GROUP: bool = cfg!(target_vendor = "apple");
+const KEEPS_PIN_GROUP_AT_REST: bool = cfg!(target_vendor = "apple");
 
 fn pinned(draws_pins: bool) -> Page<'static> {
     let data = code(include_str!("fixtures/row-pin.txt").trim());
@@ -151,7 +150,7 @@ fn a_pinned_view_is_drawn_at_its_new_place_in_the_same_moment() {
     let (mut page, surface) = (pinned(true), surface(false));
     let pin = page.snapshot().unwrap().session.instances()[1].identity;
     let still = shown(&page).0;
-    assert_eq!(still, vec![[1., 0., 0., 1., 0., 0.]; usize::from(HOLDS_ITS_GROUP)]);
+    assert_eq!(still, vec![[1., 0., 0., 1., 0., 0.]; usize::from(KEEPS_PIN_GROUP_AT_REST)]);
     for down in [40., 12.5, 0., -30.] {
         page.position_pins([(pin, down)].into()).unwrap();
         page.step(&[], &[], surface, &mut Host).unwrap();
@@ -172,7 +171,7 @@ fn a_host_that_moves_its_pinned_views_itself_gets_no_other_picture() {
     };
     let still = state(&page);
     let mut drawn = state(&pinned(true)).0;
-    if HOLDS_ITS_GROUP {
+    if KEEPS_PIN_GROUP_AT_REST {
         let own = drawn.remove(0).step;
         assert!(matches!(own, Step::Group { effect: Effect::Transform(t), .. } if [t.a, t.b, t.c, t.d, t.tx, t.ty] == [1., 0., 0., 1., 0., 0.]), "{own:?}");
     }
