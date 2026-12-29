@@ -1325,6 +1325,38 @@ Physics(gravity: [0, 10], hz: 240, bounds: false, continuous: true) {
 }
 
 #[test]
+fn a_game_opened_in_the_background_runs_only_while_focused_and_visible() {
+    let bytes = compile(r#"
+Physics(continuous: true, gravity: [0, 0], bounds: true) {
+    Circle().frame(width: 20, height: 20).offset(x: 40, y: 40).body(.dynamic, velocity: [60, 0]).id("ball")
+}.frame(width: 320, height: 480)
+"#);
+    let mut s = surface(320., 480.);
+    s.app_active = true;
+    s.renders_frames = true;
+    let mut page = Page::open_bytes(&bytes, Trust::User, &[], &[], s, &mut Host).unwrap();
+    let mut limits = budget();
+    limits.games = true;
+    let mut state = input(0);
+    let mut steps = 0;
+    for (focused, visible) in [(false, true), (true, true), (false, true), (true, true), (false, true), (true, false), (true, true)] {
+        state.focused = focused;
+        state.visible = visible;
+        page.set_physics_budget(Some(limits), state);
+        for _ in 0..12 {
+            s.now += 1. / 60.;
+            page.step(&[], &[], s, &mut Host).unwrap();
+        }
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let (_, _, next, _, _, running) = scene.physics_stats().unwrap();
+        assert_eq!(running, focused && visible);
+        assert_eq!(next > steps, focused && visible);
+        steps = next;
+    }
+}
+
+#[test]
 fn a_scene_that_waits_for_a_place_starts_when_another_one_goes_away() {
     let bytes = compile(
         r#"

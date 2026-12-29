@@ -573,7 +573,11 @@ final class PhysicsTests: SteppedScreenTestCase {
         """), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(origin: .zero, size: size), trust: .user, rendersInitially: false)
         view.effectBudget = .pluginGame
         let screen = try XCTUnwrap(view.surface as? Screen)
+        let window = TestRenderWindow()
+        window.screen = screen
+        hold(RenderWindows.all, [window]) { RenderWindows.all = $0 }
         var isKey = false
+        screen.painter.isActive = { true }
         screen.painter.glass.keyWindow = { isKey }
         screen.clock.uptime = { 0 }
         view.updateNow()
@@ -583,6 +587,16 @@ final class PhysicsTests: SteppedScreenTestCase {
             run(screen, 0.2)
             XCTAssertEqual(try stats(screen).running, shown)
         }
+        screen.painter.isActive = { false }
+        run(screen, 0.2)
+        XCTAssertFalse(try stats(screen).running)
+        screen.painter.isActive = { true }
+        window.screen = nil
+        run(screen, 0.2)
+        XCTAssertFalse(try stats(screen).running)
+        window.screen = screen
+        run(screen, 0.2)
+        XCTAssertTrue(try stats(screen).running)
     }
 
     func testADocumentWithoutPhysicsHasNoWorld() throws {
