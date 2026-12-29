@@ -335,11 +335,13 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return data
     }
 
-    func places(_ runtime: LoomRustSession) -> [(element: Element, place: LoomRustPlace)] {
+    typealias Position = (element: Element, place: LoomRustPlace)
+
+    func places(_ runtime: LoomRustSession) -> [Position] {
         scrolls.compactMap { place($0, in: runtime) }
     }
 
-    private func place(_ scroll: LoomRustScroll, in runtime: LoomRustSession) -> (element: Element, place: LoomRustPlace)? {
+    private func place(_ scroll: LoomRustScroll, in runtime: LoomRustSession) -> Position? {
         guard let handle, let element = runtime.projectedElement(instance: loom_scroll_identity(handle, scroll.instance, UInt32(bitPattern: scroll.node))) else { return nil }
         return (element, LoomRustPlace(element, scroll, in: runtime))
     }
@@ -432,29 +434,29 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             for (element, _) in places(runtime) { view.preservePendingScroll(element) }
         }
         if !needsPlaces || runtime.hasPendingChanges && runtime.dirty || !framesCurrent && !runtime.adoptFrames(runtime) { layout() }
-        let positions = places(runtime)
-        rowCounts = Dictionary(uniqueKeysWithValues: positions.map { (ObjectIdentifier($0.element), $0.place.count) })
-        guard needsPlaces else { return }
-        for (element, place) in positions {
+        rowCounts.removeAll(keepingCapacity: true)
+        for (element, place) in places(runtime) {
+            rowCounts[ObjectIdentifier(element)] = place.count
+            guard needsPlaces else { continue }
             element.rendered = true
             element.elasticOffsets = element.kind == .scroll ? place.pull != 0 : element.overscroll != 0
             if element.kind == .hscroll { _ = element.takeRevealAnimation() }
         }
     }
 
-    func settle(_ next: Surface? = nil, restoring: Bool = false) -> Bool {
+    func settle(_ next: Surface? = nil, restoring: Bool = false, positions: [Position]? = nil) -> Bool {
         if next == nil { now = (runtime?.delegate as? Screen)?.drawing == true ? clock.advanced : clock.now }
         let gave = giveSwipes()
         let saved = restoring ? (runtime?.delegate as? Screen)?.carried?.view : nil
         guard isAwake || gave || saved != nil else { return true }
-        defer { (isAwake, rowCounts) = (false, [:]) }
+        defer { isAwake = false; rowCounts.removeAll(keepingCapacity: true) }
         guard let surface = next ?? surface, let runtime, gave || !scrolls.isEmpty else { return true }
         if let saved {
             isAwake = true
             saved.restoreScrolls(in: runtime) { $0.scrollPosition = $1 }
             if let row = saved.row { _ = session?.request([.string("holdRow"), .null, row.key, .double(row.offset), .bool(true)]) }
         }
-        let requests = holdsLists ? [] : places(runtime).compactMap { element, place -> Value? in
+        let requests = holdsLists ? [] : (positions ?? places(runtime)).compactMap { element, place -> Value? in
             guard !turnsItself(element), rowCounts[ObjectIdentifier(element)] ?? place.count == place.count, let request = place.request(deferred: false, holdsPull: true) else { return nil }
             return element.kind != .scroll && place.offset != element.scrollOffset && scrollOffsets(of: element)?.shown == element.scrollOffset ? nil : request
         }
@@ -925,12 +927,14 @@ extension Screen {
         takeUpdates(in: size)
         let scrolling = !scrollActions.isIdle
         if scrolling {
-            if let page = hostedPage, page.places(runtime).contains(where: { $0.element.overscroll != 0 && $0.element.scrollOffset != $0.place.offset }) {
+            var positions = hostedPage?.places(runtime)
+            if positions?.contains(where: { $0.element.overscroll != 0 && $0.element.scrollOffset != $0.place.offset }) == true {
                 relayout()
-                page.readMotion()
+                hostedPage?.readMotion()
+                positions = nil
             }
             hostedPage?.isAwake = true
-            guard hostedPage?.settle() != false else { return "pending scroll" }
+            guard hostedPage?.settle(positions: positions) != false else { return "pending scroll" }
             scrollActions.submit(self)
         }
         (session.engine.scale, session.engine.interfaceScale) = (CGFloat(scale), RenderWindows.current.interfaceScale)

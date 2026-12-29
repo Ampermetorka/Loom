@@ -70,7 +70,8 @@ final class ScrollActions {
         guard movingPage != nil || !isIdle, let page = screen.runtime.pageSession else { return false }
         submit(screen)
         guard var reply = page.request([.string("advanceScrolls"), .double(time), .bool(screen.reducesMotion)], observing: true),
-              let moves = reply.byte(), page.adoptFrames(page, placed: true) else { movingPage = nil; return false }
+              let moves = reply.byte(), let jumped = reply.byte(), page.adoptFrames(page, placed: true) else { movingPage = nil; return false }
+        if jumped == 1 { screen.endGlide() }
         movingPage = moves == 1 ? page : nil
         return movingPage != nil
     }

@@ -1242,9 +1242,10 @@ impl<'doc> Page<'doc> {
         Some((id, self.layout.mounted_instance(id)?))
     }
 
-    pub fn advance_host_scrolls(&mut self, host: &mut impl TextHost, now: f64, reduces_motion: bool) -> Result<bool> {
+    pub fn advance_host_scrolls(&mut self, host: &mut impl TextHost, now: f64, reduces_motion: bool) -> Result<(bool, bool)> {
         self.host_changed = true;
-        self.advance_scrolls(host, self.surface.viewport, Moment { now, reduces_motion })
+        let moving = self.advance_scrolls(host, self.surface.viewport, Moment { now, reduces_motion })?;
+        Ok((moving, self.layout.take_jump()))
     }
 
     fn advance_scrolls(&mut self, host: &mut impl TextHost, viewport: Size, moment: Moment) -> Result<bool> {
