@@ -158,7 +158,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if document.uses(.steps) {
             runtime.root.forEachInSubtree { e in if e.kind == .tokenField, e.textLayout is TokenList { type.tokens(e).presented() } }
         }
-        syncEditor()
+        syncInputState(at: time)
         if let page = hostedPage { checkSpelling(page) }
         if document.uses(.physics) { painter.bodies = hostedPage }
         var children: [(String, UInt64)] = []
@@ -939,12 +939,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if startSlides(at: time) { root = layout(in: size) }
         checkReorder()
         leaveUnseenFocus()
-        endStoppedInput(at: time)
         if let selection = painter.selection {
             let e = selection.element
             if !fieldIsVisible(e) || e?.style.selectable != true || e.map({ type.selectable($0).text }) != selection.text { painter.selection = nil }
         }
-        syncEditor()
+        syncInputState(at: time)
         if let drag = painter.textDrag, !drag.isCurrent(with: painter.field) { cancelTextDrag() }
         if syncSearches() { root = layout(in: size) }
         adjusted = nil
@@ -3174,7 +3173,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return root
     }
 
-    private func syncEditor() {
+    private func syncInputState(at time: Double) {
+        endStoppedInput(at: time)
         guard let field = painter.field else { return }
         guard field.element.map(Field.opens) == true, fieldIsVisible(field.element) else { return focus(nil) }
         let changed = field.sync()
