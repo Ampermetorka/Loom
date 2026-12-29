@@ -5,7 +5,7 @@ import XCTest
 @testable import LinuxPortal
 
 final class HostWebPageTests: XCTestCase {
-    final class Pane: HostWebPane {
+    class Pane: HostWebPane {
         var removed = false
         weak var page: HostWebPage?
         var onWithdraw: () -> Void = {}
@@ -218,6 +218,13 @@ final class HostWebPageTests: XCTestCase {
         XCTAssertTrue(Self.helperStarted)
     }
 
+    private func loggedPage(pane: Pane?, client: Client, trackReleases: Bool = false) throws -> HostWebPage {
+        try startCommandLogger()
+        let page = trackReleases ? trackingReleases(pane: pane, client: client) : HostWebPage([:], pane: pane, client: client)
+        addTeardownBlock { page.close() }
+        return page
+    }
+
     private func commands(for pageID: UInt32) -> [[String: Any]] {
         guard let data = try? Data(contentsOf: Self.logURL), let text = String(data: data, encoding: .utf8) else { return [] }
         return text.split(separator: "\n").compactMap { line in
@@ -244,9 +251,7 @@ final class HostWebPageTests: XCTestCase {
     }
 
     private func checkUnfocus(button: UInt32, expected: Int, from: CGPoint, to: CGPoint) throws {
-        try startCommandLogger()
-        let page = HostWebPage([:], pane: nil, client: Client())
-        defer { page.close() }
+        let page = try loggedPage(pane: nil, client: Client())
         page.mouse(1, at: from, button: button, clicks: 1, modifiers: 0)
         page.unfocus()
         page.mouse(0, at: to, button: 0, clicks: 0, modifiers: 0)
@@ -266,9 +271,7 @@ final class HostWebPageTests: XCTestCase {
     }
 
     func testMouseMoveStaysHeldUntilReleaseWithoutUnfocus() throws {
-        try startCommandLogger()
-        let page = HostWebPage([:], pane: nil, client: Client())
-        defer { page.close() }
+        let page = try loggedPage(pane: nil, client: Client())
         page.mouse(1, at: CGPoint(x: 5, y: 6), button: 0, clicks: 1, modifiers: 0)
         page.mouse(0, at: CGPoint(x: 15, y: 16), button: 0, clicks: 0, modifiers: 0)
         page.mouse(2, at: CGPoint(x: 15, y: 16), button: 0, clicks: 1, modifiers: 0)
@@ -281,9 +284,7 @@ final class HostWebPageTests: XCTestCase {
     }
 
     func testEndClearsHeldButtonSoSubsequentMoveIsNotHeld() throws {
-        try startCommandLogger()
-        let page = HostWebPage([:], pane: nil, client: Client())
-        defer { page.close() }
+        let page = try loggedPage(pane: nil, client: Client())
         page.mouse(1, at: CGPoint(x: 10, y: 20), button: 1, clicks: 1, modifiers: 0)
         page.end()
         page.mouse(0, at: CGPoint(x: 30, y: 40), button: 0, clicks: 0, modifiers: 0)
@@ -310,9 +311,7 @@ final class HostWebPageTests: XCTestCase {
     }
 
     func testReplacingOpenOptionsIgnoresSynchronousAndDelayedStaleCallbacks() throws {
-        try startCommandLogger()
-        let page = trackingReleases(pane: pane, client: Client())
-        defer { page.close() }
+        let page = try loggedPage(pane: pane, client: Client(), trackReleases: true)
 
         page.receive("options", ["entries": [["title": "First"], ["title": "Second"]]])
         page.receive("options", ["entries": [["title": "Third"]]])
@@ -334,9 +333,7 @@ final class HostWebPageTests: XCTestCase {
     }
 
     func testReplacingPastePromptDeniesOnceAndKeepsTheNewHold() throws {
-        try startCommandLogger()
-        let page = trackingReleases(pane: pane, client: Client())
-        defer { page.close() }
+        let page = try loggedPage(pane: pane, client: Client(), trackReleases: true)
 
         page.receive("paste", ["question": 7])
         page.receive("options", ["entries": [["title": "Copy"]]])
@@ -360,9 +357,7 @@ final class HostWebPageTests: XCTestCase {
     }
 
     func testOutOfRangeOptionIndexCancelsWithoutCrashing() throws {
-        try startCommandLogger()
-        let page = trackingReleases(pane: pane, client: Client())
-        defer { page.close() }
+        let page = try loggedPage(pane: pane, client: Client(), trackReleases: true)
 
         page.receive("options", ["entries": [["title": "One"], ["title": "Two"]]])
         XCTAssertEqual(pane.offeredCallbacks.count, 1)
@@ -405,9 +400,7 @@ final class HostWebPageTests: XCTestCase {
     }
 
     func testFailedAnswerCanCloseThePage() throws {
-        try startCommandLogger()
-        let page = HostWebPage([:], pane: pane, client: Client())
-        defer { page.close() }
+        let page = try loggedPage(pane: pane, client: Client())
         page.call("pending", arguments: [:], isolated: false) { _ in page.close() }
         XCTAssertNotEqual(page.id, 0)
         page.end()
@@ -439,9 +432,7 @@ final class HostWebPageTests: XCTestCase {
     }
 
     func testEndDoesNotReenterWhileFailingAPendingAnswer() throws {
-        try startCommandLogger()
-        let page = trackingReleases(pane: nil, client: client)
-        defer { page.close() }
+        let page = try loggedPage(pane: nil, client: client, trackReleases: true)
 
         page.call("pending", arguments: [:], isolated: false) { _ in page.end() }
         page.end()
@@ -595,10 +586,7 @@ final class HostWebPageTests: XCTestCase {
     }
 
     func testProgressFromPreviousDocumentIsIgnoredUntilNavigationStarts() throws {
-        try startCommandLogger()
-        let client = Client()
-        let page = HostWebPage([:], pane: nil, client: client)
-        defer { page.close() }
+        let page = try loggedPage(pane: nil, client: client)
 
         page.receive("started", [:])
         page.receive("progress", ["value": 0.4])
