@@ -6400,6 +6400,9 @@ mod page_tests {
         assert_eq!(state, ["row"]);
         let stale = send(&[handler(generation + 1)]);
         assert_eq!((stale.id, stale.state), (0, DONE));
+        let packet = [b"LPS1".to_vec(), packed(&[string("send"), int(1), handler(generation + 1)])].concat();
+        let stale = crate::page::step(page.id, Some(&packet), crate::page::Output::Advance);
+        assert_eq!((stale.id, stale.state, stale.reason), (0, REFUSED, 3));
         assert!(loom_bridge_free(page.id));
     }
 

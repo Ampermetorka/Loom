@@ -2882,7 +2882,12 @@ fn restarting_sources_does_not_repeat_an_await_or_edit_a_replacement() {
     assert!(second > first);
     let update = |generation| send(page, 2, list(&[int(4), int(1), int(generation), int(7)]));
     assert_eq!(update(first).reason, super::Reason::Stale as u32);
-    assert!(read(update(second)).is_some());
+    let edit = |generation| list(&[int(7), int(1), vec![0], int(generation), list(&[list(&[int(0), int(0), int(11)])])]);
+    assert_eq!(send(page, 2, edit(first)).reason, super::Reason::Stale as u32);
+    let delivered = read(update(second)).unwrap();
+    assert_eq!(&delivered[12..], &[2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    let idle = read(send(page, 2, list(&[int(2), int(0)]))).unwrap();
+    assert_eq!(&idle[12..], &[0; 8]);
     assert_eq!(ask(page, &[text("read"), int(0)]).unwrap(), list(&[int(4)]));
     assert_eq!(ask(page, &[text("read"), int(1)]).unwrap(), int(7));
     ask(page, &[text("cancelAwaits")]).unwrap();
