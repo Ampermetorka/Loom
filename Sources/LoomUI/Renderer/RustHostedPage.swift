@@ -630,6 +630,8 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             painter.overMedia.values.forEach(raise)
             if screen.document.uses(.aboveNatives) { screen.runtime.root.forEachDescendant { if $0.style.aboveNatives { raise($0) } } }
         }
+        let presented = painter.presentedElements?().compactMap { runtime?.pagePath(to: $0, &ways) } ?? []
+        if !presented.isEmpty { scrolls[ObjectIdentifier(painter)] = Set(presented.map { .list($0) }) }
         raisedScrolls = scrolls.keys.sorted { UInt(bitPattern: $0) < UInt(bitPattern: $1) }
         let new = raisedScrolls.map { scrolls[$0] ?? [] }
         guard new != raised else { return true }
