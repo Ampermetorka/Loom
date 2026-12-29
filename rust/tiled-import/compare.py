@@ -25,7 +25,6 @@ pkg = Path(__file__).resolve().parent
 suffix = ".exe" if os.name=="nt" else ""
 swift = out/("swift-reference"+suffix)
 rust = out/"target/release/examples"/("tiled_compare"+suffix)
-border = out/("swift-border"+suffix)
 if not args.replay:
     subprocess.run(["cargo","build","-j","6","--release","--manifest-path",pkg/"Cargo.toml","--example","tiled_compare","--target-dir",out/"target"],check=True)
 else:
@@ -50,18 +49,9 @@ def compare(rows):
     try:
         reference = subprocess.check_output([swift],input=data).splitlines()
         candidate = subprocess.check_output([rust],input=data)
-        through = subprocess.check_output([border],input=data).splitlines()
     except subprocess.CalledProcessError:
         (out/"failed-batch.txt").write_bytes(data)
         raise
-    if len(through)!=len(reference):
-        raise RuntimeError("incomplete batch through the border")
-    for row,expected,actual in zip(rows,reference,through):
-        if expected!=actual and not refuses_damaged_text(row,base64.b64decode(actual)):
-            (out/"difference.txt").write_bytes(row+b"\n")
-            (out/"swift.bytes").write_bytes(base64.b64decode(expected))
-            (out/"border.bytes").write_bytes(base64.b64decode(actual))
-            raise SystemExit(f"through the border differs after {compared} comparisons, saved in {out}")
     if len(reference)!=len(rows):
         raise RuntimeError("incomplete Swift batch")
     offset = 0
@@ -252,6 +242,6 @@ else:
     print(f"{time.monotonic()-start:.1f}s iterations [{args.first}, {index})")
 if archive:
     archive.close()
-print(f"{compared} comparisons, {accepted} parsed, {compared-accepted} refused, zero differences in the crate and through the border")
+print(f"{compared} comparisons, {accepted} parsed, {compared-accepted} refused, zero differences")
 if damaged_texts:
     print(f"{damaged_texts} texts with a damaged UTF-8 byte are refused, Foundation on a Mac reads them")

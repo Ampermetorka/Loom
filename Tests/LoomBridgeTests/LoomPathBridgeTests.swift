@@ -9,35 +9,6 @@ final class LoomPathBridgeTests: XCTestCase {
         try XCTUnwrap(LoomNavGrid(originX: 0, originZ: 0, sizeX: side, sizeZ: side, cell: 0.5))
     }
 
-    func testLongAndShortPathsOfOneFinderAreWhole() {
-        let finder = LoomGridPathfinder()
-        var path: [SIMD2<Int32>] = []
-        for length in [2, 32, 33, 500, 1, 34, 501, 3] {
-            let row = [UInt8](repeating: 0, count: length)
-            XCTAssertTrue(finder.findPath(width: length, height: 1, blocked: row, from: [0, 0], to: [Int32(length) - 1, 0], into: &path))
-            XCTAssertEqual(path, (0..<Int32(length)).map { [$0, 0] })
-        }
-    }
-
-    func testTheCallersPathKeepsItsMemory() {
-        var cells = [UInt8](repeating: 0, count: 128 * 128)
-        for y in stride(from: 2, to: 126, by: 4) {
-            for x in 0..<127 { cells[y * 128 + (y % 8 == 2 ? x : x + 1)] = 255 }
-        }
-        let finder = LoomGridPathfinder()
-        var path: [SIMD2<Int32>] = []
-        XCTAssertTrue(finder.findPath(width: 128, height: 128, blocked: cells, from: [0, 0], to: [127, 127], smooth: true, into: &path))
-        let count = path.count, capacity = path.capacity
-        XCTAssertGreaterThan(count, 30)
-        for _ in 0..<100 {
-            XCTAssertTrue(finder.findPath(width: 128, height: 128, blocked: cells, from: [0, 0], to: [127, 127], smooth: true, into: &path))
-            XCTAssertEqual(path.count, count)
-            XCTAssertEqual(path.capacity, capacity)
-        }
-        XCTAssertTrue(finder.findPath(width: 16, height: 16, blocked: [UInt8](repeating: 0, count: 256), from: [0, 0], to: [15, 15], into: &path))
-        XCTAssertEqual(path.capacity, capacity)
-    }
-
     func testRoutesOfOneTwoAndManyPointsAreWhole() throws {
         let grid = try grid()
         XCTAssertEqual(grid.path(from: [2, 2], to: [2, 2], radius: 0.4), LoomNavPath(points: [[2, 2]], reached: true))
@@ -61,7 +32,7 @@ final class LoomPathBridgeTests: XCTestCase {
             gone = grid
         }
         XCTAssertNil(gone)
-        let last = loom_grid_path_new()
+        let last = loom_nav_grid_new(LoomNavFrame(origin_x: 0, origin_z: 0, size_x: 1, size_z: 1, cell: 1, max_cells: 1, shape_cells: 1, columns: 0, rows: 0, state: 0))
         XCTAssertTrue(loom_bridge_free(last.id))
         for id in last.id - 200 ..< last.id { XCTAssertEqual(loom_nav_grid_frame(id).state, LOOM_BRIDGE_FAILED) }
     }

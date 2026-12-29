@@ -23,9 +23,9 @@ class ReplayTests(unittest.TestCase):
             swift = b'AQ==\n' * len(rows)
             rust = (struct.pack('<Q', 1) + b'\x01') * len(rows)
             with patch.object(sys, 'argv', [str(script), out, '--replay', str(replay)]), \
-                    patch('subprocess.check_output', side_effect=[swift, rust, swift]) as drivers:
+                    patch('subprocess.check_output', side_effect=[swift, rust]) as drivers:
                 runpy.run_path(str(script), run_name='__main__')
-            self.assertEqual([call.kwargs['input'] for call in drivers.call_args_list], [expected] * 3)
+            self.assertEqual([call.kwargs['input'] for call in drivers.call_args_list], [expected] * 2)
 
 
 if __name__ == '__main__':

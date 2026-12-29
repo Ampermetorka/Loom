@@ -84,11 +84,6 @@ public struct LoomNavPath: Equatable {
     public var reached: Bool
 }
 
-struct LoomNavCellRect: Equatable {
-    var i0: Int, j0: Int, i1: Int, j1: Int
-    var isEmpty: Bool { i0 > i1 || j0 > j1 }
-}
-
 public final class LoomNavGrid {
     public static let radiusCells: Float = 4
 
@@ -129,34 +124,12 @@ public final class LoomNavGrid {
 
     public var cellCount: Int { columns * rows }
     public var maxRadius: Float { cell * Self.radiusCells }
-    var cap: Float { maxRadius + cell }
 
     public var blocked: [LoomNavShape] { shapes(open: false) }
     public var open: [LoomNavShape] { shapes(open: true) }
 
-    public var clearance: [Float] {
-        var clearance = [Float](repeating: 0, count: cellCount)
-        _ = object.use { loom_nav_grid_clearances($0, &clearance, clearance.count) }
-        return clearance
-    }
-
-    func centerX(_ i: Int) -> Float { originX + (Float(i) + 0.5) * (sizeX < cell * 0.5 ? sizeX : cell) }
-
-    func centerZ(_ j: Int) -> Float { originZ + (Float(j) + 0.5) * (sizeZ < cell * 0.5 ? sizeZ : cell) }
-
     public func clamp(_ p: SIMD2<Float>) -> SIMD2<Float> {
         SIMD2(min(max(p.x, originX), originX + sizeX), min(max(p.y, originZ), originZ + sizeZ))
-    }
-
-    func cells(minX: Float, maxX: Float, minZ: Float, maxZ: Float) -> LoomNavCellRect {
-        let corners = LoomNavSegment(from_x: minX, from_z: minZ, to_x: maxX, to_z: maxZ, radius: 0)
-        var cells: [Int32] = [1, 1, 0, 0]
-        _ = object.use { loom_nav_grid_cells($0, corners, &cells, cells.count) }
-        return LoomNavCellRect(i0: Int(cells[0]), j0: Int(cells[1]), i1: Int(cells[2]), j1: Int(cells[3]))
-    }
-
-    public func clearance(at p: SIMD2<Float>) -> Float {
-        ask { loom_nav_grid_clearance($0, p.x, p.y) }.x
     }
 
     @discardableResult
@@ -199,10 +172,6 @@ public final class LoomNavGrid {
     public func nearestFree(_ point: SIMD2<Float>, radius: Float) -> SIMD2<Float>? {
         let answer = ask { loom_nav_grid_nearest_free($0, point.x, point.y, radius) }
         return answer.is_true ? SIMD2(answer.x, answer.z) : nil
-    }
-
-    func segmentClear(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ r: Float, _ fa: Float, _ fb: Float) -> Bool {
-        ask { loom_nav_grid_is_clear($0, Self.segment(a, b, r), fa, fb) }.is_true
     }
 
     private static func segment(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ radius: Float) -> LoomNavSegment {

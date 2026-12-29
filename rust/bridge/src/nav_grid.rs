@@ -205,14 +205,6 @@ fn copy(from: &[f32], to: &mut [f32]) -> bool {
     is_whole
 }
 
-pub(crate) fn clearances(id: u64, clearances: &mut [f32]) -> bool {
-    with(id, |kept| copy(kept.grid.clearance(), clearances)).unwrap_or(false)
-}
-
-pub(crate) fn clearance(id: u64, point: Point) -> LoomNavAnswer {
-    ask(id, |kept, answer| answer.x = kept.grid.clearance_at(point))
-}
-
 pub(crate) fn path(
     id: u64,
     segment: &LoomNavSegment,
@@ -253,21 +245,4 @@ pub(crate) fn nearest_free(id: u64, point: Point, radius: f32) -> LoomNavAnswer 
             None => answer.state = REFUSED,
         }
     })
-}
-
-pub(crate) fn is_clear(id: u64, segment: &LoomNavSegment, rooms: [f32; 2]) -> LoomNavAnswer {
-    let [from, to] = segment.ends();
-    ask(id, |kept, answer| {
-        answer.is_true = kept.grid.is_clear(from, to, segment.radius, rooms);
-    })
-}
-
-pub(crate) fn cells(id: u64, corners: &LoomNavSegment, cells: &mut [i32]) -> bool {
-    let [low, high] = corners.ends();
-    let known = with(id, |kept| kept.grid.cells(low, high));
-    let (Some(known), Ok(places)) = (known, <&mut [i32; 4]>::try_from(cells)) else {
-        return false;
-    };
-    *places = known;
-    true
 }

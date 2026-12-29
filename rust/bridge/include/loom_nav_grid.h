@@ -23,13 +23,9 @@ LoomBridgeAnswer loom_nav_grid_new(LoomNavFrame frame);
 LoomNavFrame loom_nav_grid_frame(uint64_t id);
 LoomNavAnswer loom_nav_grid_update(uint64_t id, const float *_Nonnull shapes, size_t length, size_t blocked);
 LoomBridgeAnswer loom_nav_grid_shapes(uint64_t id, bool open);
-uint32_t loom_nav_grid_clearances(uint64_t id, float *_Nonnull clearances, size_t length);
-LoomNavAnswer loom_nav_grid_clearance(uint64_t id, float x, float z);
 LoomNavAnswer loom_nav_grid_path(uint64_t id, LoomNavSegment segment, int64_t expanded, int64_t smoothing);
 uint32_t loom_nav_grid_points(uint64_t id, float *_Nonnull points, size_t length);
 LoomNavAnswer loom_nav_grid_reachable(uint64_t id, LoomNavSegment segment);
 LoomNavAnswer loom_nav_grid_nearest_free(uint64_t id, float x, float z, float radius);
-LoomNavAnswer loom_nav_grid_is_clear(uint64_t id, LoomNavSegment segment, float from_room, float to_room);
-uint32_t loom_nav_grid_cells(uint64_t id, LoomNavSegment corners, int32_t *_Nonnull cells, size_t length);
 
 #endif

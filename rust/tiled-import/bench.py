@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
 import swift_bridge
 
-parser = argparse.ArgumentParser(description="Make Tiled maps of many shapes with a program, parse each with the Swift reader of before, with LoomTiled and with the crate alone in turns on one core, print the medians.")
+parser = argparse.ArgumentParser(description="Make Tiled maps of many shapes with a program, parse each with the Swift reader of before and with the crate in turns on one core, print the medians.")
 parser.add_argument("out", type=Path, help="directory for build products and the map files")
 parser.add_argument("--runs", type=int, default=3, help="rounds of the programs in turns")
 parser.add_argument("--repeats", type=int, default=7, help="parses of one file in one program run")
@@ -34,7 +34,6 @@ sources = crate.parents[1] / "Sources"
 env = dict(os.environ, CARGO_TARGET_DIR=str(out / "target"))
 swiftc = os.environ.get("SWIFTC", "swiftc")
 swift_program = out / "swift-bench"
-border_program = out / "border-bench"
 old = args.swift_tree.resolve() if args.swift_tree else out / "history"
 if not args.swift_tree:
     old.mkdir(exist_ok=True)
@@ -57,8 +56,7 @@ for module in modules:
                     "-emit-module-path", out / (module + ".swiftmodule"), *files, "-o", obj], check=True, cwd=out)
     objects.append(obj)
 (out / "main.swift").write_text((crate / "bench.swift").read_text())
-for tree, program in ((old / "Sources", swift_program), (sources, border_program)):
-    subprocess.run([*flags, *sorted((tree / "LoomTiledImport").glob("*.swift")), out / "main.swift", *objects, "-o", program], check=True, cwd=out)
+subprocess.run([*flags, *sorted((old / "Sources/LoomTiledImport").glob("*.swift")), out / "main.swift", *objects, "-o", swift_program], check=True, cwd=out)
 subprocess.run(["cargo", "build", "--release", "--offline", "-j", "6", "--manifest-path", crate / "Cargo.toml", "--example", "tiled_bench"], env=env, check=True)
 
 LAYER_LIMIT = 16
@@ -184,8 +182,8 @@ def memory(program, path):
     return {"peak": peaks[1], "faults": max(0, faults[1] - faults[0])}
 
 
-systems = ["swift", "border", "rust"] + (["before"] if args.before else [])
-programs = {"swift": swift_program, "border": border_program, "rust": rust_program, "before": args.before}
+systems = ["swift", "rust"] + (["before"] if args.before else [])
+programs = {"swift": swift_program, "rust": rust_program, "before": args.before}
 results = {key: {s: [] for s in systems} for key in files}
 for _ in range(args.runs):
     print("load", " ".join(f"{v:.2f}" for v in os.getloadavg()), flush=True)
@@ -198,12 +196,12 @@ def middle(key, system, field):
     return statistics.median(r[field] for r in results[key][system])
 
 
-head = "| map | size MB | result | Swift ms | Swift peak MB | LoomTiled ms | LoomTiled peak MB |" + (" Rust before ms |" if args.before else "") + " crate ms | crate peak MB | Swift / LoomTiled |"
+head = "| map | size MB | result | Swift ms | Swift peak MB |" + (" Rust before ms |" if args.before else "") + " crate ms | crate peak MB | Swift / crate |"
 print(head)
 print("|" + "---|" * (head.count("|") - 1))
 for key, path in files.items():
-    swift, border, rust = (middle(key, system, args.stat) for system in ("swift", "border", "rust"))
+    swift, rust = (middle(key, system, args.stat) for system in ("swift", "rust"))
     agree = {r["result"] for s in systems for r in results[key][s]}
     before = f" {middle(key, 'before', args.stat):.2f} |" if args.before else ""
-    print(f"| {key} | {path.stat().st_size / 1048576:.2f} | {'/'.join(sorted(agree))} | {swift:.3f} | {middle(key, 'swift', 'peak'):.1f} | {border:.3f} | {middle(key, 'border', 'peak'):.1f} |{before} "
-          f"{rust:.3f} | {middle(key, 'rust', 'peak'):.1f} | {swift / border:.2f} |")
+    print(f"| {key} | {path.stat().st_size / 1048576:.2f} | {'/'.join(sorted(agree))} | {swift:.3f} | {middle(key, 'swift', 'peak'):.1f} |{before} "
+          f"{rust:.3f} | {middle(key, 'rust', 'peak'):.1f} | {swift / rust:.2f} |")

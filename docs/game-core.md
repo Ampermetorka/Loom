@@ -73,7 +73,7 @@ Source paths below are relative to the repository root.
 | Piece | Swift target | Source |
 |---|---|---|
 | Fixed clock, camera rig, sprites, platformer, pixel art, tilemaps, A* and navmesh | `LoomGame` | `Sources/LoomGame` |
-| Tiled JSON import (used by the compiler) | `LoomTiledImport` | `Sources/LoomTiledImport` |
+| Tiled JSON import (used by the compiler) | Rust compiler | `rust/tiled-import` |
 | Asset records and runtime libraries | `LoomCore` | `Sources/LoomCore/GameValues.swift`, `Library.swift` |
 | Asset syntax, physics and scene code generation, file imports | `LoomCompiler` | `Sources/LoomCompiler/GameCodegen.swift`, `Codegen.swift`, `Codegen3D.swift`, `Modules.swift` |
 | 2D game runtime and rigid-body solver | Rust page | `rust/runtime/src/display/scene/physics.rs`, `rust/physics-2d`, `rust/scene-2d` |
@@ -163,26 +163,25 @@ tilemap castle(tiled: "castle.tmj")
 - Rendering: each visible 16 × 16 chunk is drawn once into one bitmap layer and cached; chunks outside the camera are culled, with at most 6 new chunks drawn per frame and at most 48 / 160 / 512 cached chunk bitmaps (untrusted / user / app). Unflipped tiles draw directly into their destination rectangles. Tiled flip flags use a per-tile orientation transform.
 - Limits: 4096 tiles per side, 1024 × 1024 pixels and 8 collision shapes per tile, 1 M cells over all layers, 16 layers, 32 tilesets, 4096 objects, 8 MB of Tiled JSON. Tiled atlases have the `columns:`, `margin:` and `spacing:` ranges above.
 
-### External Tiled JSON tilesets in Swift
+### External Tiled JSON tilesets in Rust
 
-`LoomTiledImport` can import a map and its tilesets from memory. Pass the map as `String` or `Data`, its path within a virtual resource root, and a dictionary of JSON tileset bytes keyed by normalized paths from that root:
+`rust/tiled-import` can import a map and its tilesets from memory. Pass the bytes of the map, its path within a virtual resource root, and a dictionary of JSON tileset bytes keyed by normalized paths from that root:
 
-```swift
-import Foundation
-import LoomTiledImport
+```rust
+use loom_tiled_import::parse_with_resources;
+use std::collections::HashMap;
 
-let level = try LoomTiled.parse(mapData, mapPath: "maps/level.tmj", externalTilesets: [
-    "sets/forest.tsj": forestData
-])
+let tilesets = HashMap::from([("sets/forest.tsj".to_owned(), forest)]);
+let level = parse_with_resources(map, "maps/level.tmj", &tilesets)?;
 ```
 
-A map entry `{"firstgid":17,"source":"../sets/forest.tsj"}` uses the map's `firstgid` and resolves the source relative to `maps/level.tmj`. If `forest.tsj` declares `"image":"../art/trees.png"`, the resulting `LoomTileset.image` is `art/trees.png`. Embedded atlas paths in this mode are relative to the map. The importer never opens files, fetches URLs or loads images. It does not search by basename.
+A map entry `{"firstgid":17,"source":"../sets/forest.tsj"}` uses the map's `firstgid` and resolves the source relative to `maps/level.tmj`. If `forest.tsj` declares `"image":"../art/trees.png"`, the resulting `Tileset::image` is `art/trees.png`. Embedded atlas paths in this mode are relative to the map. The importer never opens files, fetches URLs or loads images. It does not search by basename.
 
-Use `/` in dictionary keys. References accept `/`, `\`, `.` and `..` within the root. Absolute paths, drive names, URLs, control characters, empty components and directory references are invalid. Both input and resolved paths must fit 256 UTF-8 bytes. The map and all referenced tileset documents together must fit `LoomTiled.maxBytes` (8 MiB); repeated references count each time, unused dictionary entries do not. The 32-tileset limit includes embedded sets.
+Use `/` in dictionary keys. References accept `/`, `\`, `.` and `..` within the root. Absolute paths, drive names, URLs, control characters, empty components and directory references are invalid. Both input and resolved paths must fit 256 UTF-8 bytes. The map and all referenced tileset documents together must fit `MAX_BYTES` (8 MiB); repeated references count each time, unused dictionary entries do not. The 32-tileset limit includes embedded sets.
 
 Supply standalone `.tsj` or `.json` tilesets with `tilewidth` and `tileheight` and, if present, `type` set to `tileset`. The map reference contains only `firstgid` and `source`; the external document cannot supply either. Tileset dimensions, counts and IDs must be integers. Atlas geometry, tile properties and collision objects use the embedded tileset parser. XML `.tsx`, image collections and nested references are not supported.
 
-The original `LoomTiled.parse(_:)` overloads and the `tiled:` compiler path still require embedded tilesets and keep only the atlas basename.
+`parse` and the `tiled:` compiler path require embedded tilesets and keep only the atlas basename.
 
 ## Sprites
 
@@ -219,7 +218,7 @@ Sprite("heroSheet").offset(x: 40, y: 100)
 
 ## Pathfinding
 
-- `p2d.path(x1, y1, x2, y2, diagonal?)` runs A* over the first `Tilemap`'s blocked grid (solid, slope and custom collision tiles block) and returns the smoothed path as `[[x, y], …]` tile centres in container points, or nil. Diagonal moves never cut corners. For a horizontal or vertical visibility check, the smoother scans the matching row or column span, including both endpoints. Once a path query builds the blocked grid, a tile edit refreshes just that cell using the collision layers. The search budget is 65 536 expanded cells for untrusted documents; `LoomGridPathfinder` reuses its buffers, so repeated queries don't allocate.
+- `p2d.path(x1, y1, x2, y2, diagonal?)` runs A* over the first `Tilemap`'s blocked grid (solid, slope and custom collision tiles block) and returns the smoothed path as `[[x, y], …]` tile centres in container points, or nil. Diagonal moves never cut corners. For a horizontal or vertical visibility check, the smoother scans the matching row or column span, including both endpoints. Once a path query builds the blocked grid, a tile edit refreshes just that cell using the collision layers. The search budget is 65 536 expanded cells for untrusted documents; `GridPathfinder` of `rust/game` reuses its buffers, so repeated queries don't allocate.
 - `.navmesh()` on 3D nodes adds their top faces (boxes and planes exactly, other meshes their bounding box top) to the scene's navmesh; faces that share edges or touch within 5 cm connect, steps up to 0.35 units count as connected. Where the step varies along a shared edge, only the span within that height limit is available for crossing. A single point of contact is not a crossing. `g3d.navPath(x1, y1, z1, x2, y2, z2)` returns the funnel-smoothed corner list, `g3d.navNearest(x, y, z)` the closest point on the mesh, and `g3d.navigate(id, x, y, z, speed?)` walks a `.body3d(.character)` along the path on physics steps and fires `on arrive3d(id)`; `g3d.walk` cancels it. Moving a `.navmesh()` node rebuilds the mesh and its component labels.
 
 ## Write your own physics in Loom
@@ -290,7 +289,7 @@ The Loom Demo page Loom3D → Flight puts these together. Tests: `Tests/Loom3DTe
 ## Performance characteristics
 
 - Game logic in `.loom` is interpreted, so per-entity math costs two to three orders of magnitude more than the same Swift; keep it to what the frame needs (a few hundred entities at 120 Hz). Small vector functions are inlined and their list literals folded away, element and field writes (`ents[i].x = …`, `append`, `remove`) edit the list in place in O(1), and `app` documents get 4M expression steps per evaluation.
-- Hot paths don't allocate: the clock, camera rig, sprite animator and platformer step are value types updated in place; `castBox` uses the world's query scratch; `LoomGridPathfinder` reuses its buffers; sprite and tile rendering only touch layers whose frame or chunk changed.
+- Hot paths don't allocate: the clock, camera rig, sprite animator and platformer step are value types updated in place; `castBox` uses the world's query scratch; `GridPathfinder` of `rust/game` reuses its buffers; sprite and tile rendering only touch layers whose frame or chunk changed.
 - Sprite animation and facing look up platformer controllers by body ID. The body index supports lookups while the ordered controller array drives the simulation.
 - Tile colliders and bitmaps are built per 16 × 16 chunk, so `p2d.setTile` rebuilds one chunk. Chunks on the same tilemap reuse the tileset collision lookup.
 - While building the navmesh, Loom groups polygons connected by portals. Routes between disconnected groups return before A* search.

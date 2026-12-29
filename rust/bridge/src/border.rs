@@ -10,10 +10,9 @@ use crate::{
     DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, REFUSED_ANSWER, ascii_3d,
     asset_values::{self, LoomAssetLimits},
     charts, clock, find, free, glass, gltf,
-    grid_path::{self, LoomGridPath, LoomGridQuestion},
     nav_grid::{self, LoomNavAnswer, LoomNavFrame, LoomNavSegment},
     pixels, radial, raster, read, regex, shader, shapes, signatures, spelling, split, svg, text_tools, tile_gids,
-    tiled, wire_bytes,
+    wire_bytes,
 };
 use loom_physics_2d::Kernels;
 use loom_physics_ffi::{
@@ -2149,50 +2148,6 @@ extern "C" fn loom_text_has_complete_link_tail(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_grid_path_new() -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, grid_path::new)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_grid_path_find(
-    id: u64,
-    blocked: *const u8,
-    length: usize,
-    question: LoomGridQuestion,
-    cells: *mut i32,
-    capacity: usize,
-) -> LoomGridPath {
-    guard(LoomGridPath::default(), || {
-        let mut found = LoomGridPath::default();
-        fill(blocked, length, cells, capacity, |blocked, cells| {
-            found = grid_path::find_path(id, blocked, &question, cells);
-            true
-        });
-        found
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_grid_path_cells(id: u64, cells: *mut i32, length: usize) -> u32 {
-    fill(no_input(), 0, cells, length, |_, cells| {
-        grid_path::cells(id, cells)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_grid_path_line_is_clear(
-    blocked: *const u8,
-    length: usize,
-    question: LoomGridQuestion,
-) -> bool {
-    guard(false, || {
-        lend(blocked, length, |blocked| {
-            grid_path::line_is_clear(blocked, &question)
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_nav_grid_new(frame: LoomNavFrame) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || nav_grid::new(&frame))
 }
@@ -2219,18 +2174,6 @@ extern "C" fn loom_nav_grid_update(
 #[unsafe(no_mangle)]
 extern "C" fn loom_nav_grid_shapes(id: u64, open: bool) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || nav_grid::shapes(id, open))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_nav_grid_clearances(id: u64, clearances: *mut f32, length: usize) -> u32 {
-    fill(no_input(), 0, clearances, length, |_, clearances| {
-        nav_grid::clearances(id, clearances)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_nav_grid_clearance(id: u64, x: f32, z: f32) -> LoomNavAnswer {
-    guard(LoomNavAnswer::default(), || nav_grid::clearance(id, [x, z]))
 }
 
 #[unsafe(no_mangle)]
@@ -2267,30 +2210,6 @@ extern "C" fn loom_nav_grid_nearest_free(id: u64, x: f32, z: f32, radius: f32) -
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_nav_grid_is_clear(
-    id: u64,
-    segment: LoomNavSegment,
-    from_room: f32,
-    to_room: f32,
-) -> LoomNavAnswer {
-    guard(LoomNavAnswer::default(), || {
-        nav_grid::is_clear(id, &segment, [from_room, to_room])
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_nav_grid_cells(
-    id: u64,
-    segment: LoomNavSegment,
-    cells: *mut i32,
-    length: usize,
-) -> u32 {
-    fill(no_input(), 0, cells, length, |_, cells| {
-        nav_grid::cells(id, &segment, cells)
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_svg_compile(
     source: *const u8,
     length: usize,
@@ -2300,24 +2219,6 @@ extern "C" fn loom_svg_compile(
     guard(FAILED_ANSWER, || {
         lend(source, length, |source| {
             lend(limits, count, |limits| svg::compile(source, limits))
-        })
-    })
-}
-
-crate::border! {
-    fill loom_tiled_cells = crate::tiled::cells;
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_tiled_read(
-    map: *const u8,
-    length: usize,
-    resources: *const u8,
-    count: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(map, length, |map| {
-            lend(resources, count, |resources| tiled::read(map, resources))
         })
     })
 }

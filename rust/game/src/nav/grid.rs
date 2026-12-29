@@ -110,15 +110,6 @@ impl NavGrid {
         self.field.evaluate(self.clamp(point))
     }
 
-    pub fn is_clear(&mut self, from: Point, to: Point, radius: f32, rooms: [f32; 2]) -> bool {
-        self.field.is_clear(from, to, radius, (rooms[0], rooms[1]), i64::MAX)
-    }
-
-    pub fn cells(&self, low: Point, high: Point) -> [i32; 4] {
-        let area = self.field.frame.cells((low[0], high[0]), (low[1], high[1]));
-        [area.i0, area.j0, area.i1, area.j1]
-    }
-
     pub fn update(&mut self, blocked: &[NavShape], open: &[NavShape]) -> i64 {
         self.field.update(blocked, open)
     }

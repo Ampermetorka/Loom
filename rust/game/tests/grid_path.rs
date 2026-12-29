@@ -101,7 +101,12 @@ fn closed_places_and_wrong_sizes_have_no_path() {
     for (from, to) in [([1, 0], [2, 1]), ([0, 0], [1, 0]), ([-1, 0], [2, 1]), ([0, 0], [3, 1]), ([0, 0], [2, 2])] {
         assert_eq!(map.find(from, to, true, false), None);
     }
-    for (width, height) in [(4, 2), (0, 2), (-3, -2), (i64::MAX, i64::MAX), (1 << 21, 1)] {
+    for end in [i32::MIN, -1, 3, i32::MAX] {
+        assert_eq!(map.find([0, 0], [end, end], true, true), None);
+        assert!(!map.is_clear([0, 0], [end, end]));
+    }
+    let huge = [(i64::MIN, 1), (i64::MAX, i64::MAX), (1 << 32, 1 << 32), (1 << 21, 1)];
+    for (width, height) in [(4, 2), (0, 2), (3, 0), (-3, -2)].into_iter().chain(huge) {
         let map = Map { width, height, cells: map.cells.clone() };
         assert_eq!(map.find([0, 0], [0, 0], true, false), None);
         assert!(!map.is_clear([0, 0], [0, 0]));
@@ -285,4 +290,14 @@ fn a_random_256_maze_finds_a_path() {
     assert!(finder.last_expanded() > 0);
     let map = Map { width: size as i64, height: size as i64, cells };
     assert!(map.cost(&path) > 0.0);
+}
+
+#[test]
+fn long_and_short_paths_of_one_finder_are_whole() {
+    let (mut finder, mut path) = (GridPathfinder::default(), Vec::new());
+    for length in [2, 32, 33, 500, 1, 34, 501, 3] {
+        let row = vec![0; length as usize];
+        assert!(finder.find_path(length, 1, &row, [0, 0], [length as i32 - 1, 0], true, false, 1 << 20, &mut path));
+        assert_eq!(path, (0..length as i32).map(|x| [x, 0]).collect::<Vec<_>>());
+    }
 }

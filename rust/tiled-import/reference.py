@@ -13,12 +13,13 @@ parser.add_argument("--swift-tree",type=Path,help="tree with the Swift reader (d
 parser.add_argument("--target")
 args = parser.parse_args()
 LAST_SWIFT = "5b47eb369"
+FUZZ = "Tests/LoomGameTests/AdmissionFuzzTests.swift"
 
 
 def history(out):
     tree = out / "history"
     tree.mkdir(exist_ok=True)
-    archive = subprocess.run(["git", "-C", Path(__file__).resolve().parents[2], "archive", LAST_SWIFT, "Sources/LoomTiledImport"], check=True, capture_output=True).stdout
+    archive = subprocess.run(["git", "-C", Path(__file__).resolve().parents[2], "archive", LAST_SWIFT, "Sources/LoomTiledImport", FUZZ], check=True, capture_output=True).stdout
     subprocess.run(["tar", "-x", "-C", tree], input=archive, check=True)
     return tree
 
@@ -28,7 +29,7 @@ out.mkdir(exist_ok=True,parents=True)
 repository = Path(__file__).resolve().parents[2]
 old = args.swift_tree.resolve() if args.swift_tree else history(out)
 src = repository / "Sources"
-fuzz = (repository/"Tests/LoomGameTests/AdmissionFuzzTests.swift").read_text()
+fuzz = (old/FUZZ).read_text()
 rng = fuzz[fuzz.index("struct GameFuzzRandom"):fuzz.index("final class GameAdmissionFuzzTests")]
 generate = fuzz[fuzz.index('        let base = """',fuzz.index("func testRandomGidStreams")):fuzz.index("            if let map = try? LoomTiled.parse(text)")]
 generate = generate.replace("for seed in 0..<20_000", "for seed in first..<(first+count)")
@@ -112,6 +113,5 @@ for module in modules:
                     "-emit-module-path",out/(module+".swiftmodule"),*files,"-o",obj],check=True,cwd=out)
     objects.append(obj)
 suffix = ".exe" if os.name=="nt" else ""
-for name, tree in (("swift-reference", old), ("swift-border", repository)):
-    subprocess.run([*swift,*sorted((tree/"Sources/LoomTiledImport").glob("*.swift")),out/"main.swift",*objects,
-                    "-o",out/(name+suffix)],check=True,cwd=out)
+subprocess.run([*swift,*sorted((old/"Sources/LoomTiledImport").glob("*.swift")),out/"main.swift",*objects,
+                "-o",out/("swift-reference"+suffix)],check=True,cwd=out)

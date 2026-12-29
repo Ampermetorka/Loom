@@ -1,5 +1,4 @@
 use super::*;
-use crate::grid_path::{LoomGridPath, LoomGridQuestion};
 use crate::nav_grid::{LoomNavFrame, LoomNavSegment};
 use std::ptr::NonNull;
 
@@ -242,26 +241,6 @@ fn grid(size: f32, max_cells: i64) -> u64 {
     made.id
 }
 
-fn finder() -> u64 {
-    let made = loom_grid_path_new();
-    assert_eq!((made.state, made.reason), (DONE, 0));
-    made.id
-}
-
-fn question(width: i64, height: i64, to: i32) -> LoomGridQuestion {
-    LoomGridQuestion { width, height, max_expanded: i64::MAX, from_x: 0, from_y: 0, to_x: to, to_y: to, diagonal: true, smooth: true }
-}
-
-fn find_path(id: u64, blocked: &[u8], question: LoomGridQuestion, room: usize) -> (LoomGridPath, Vec<i32>) {
-    let mut cells = vec![7; room];
-    let answer = loom_grid_path_find(id, blocked.as_ptr(), blocked.len(), question, cells.as_mut_ptr(), room);
-    (answer, cells)
-}
-
-fn line_is_clear(blocked: &[u8], question: LoomGridQuestion) -> bool {
-    loom_grid_path_line_is_clear(blocked.as_ptr(), blocked.len(), question)
-}
-
 fn update(id: u64, shapes: &[f32], blocked: usize) -> crate::nav_grid::LoomNavAnswer {
     loom_nav_grid_update(id, shapes.as_ptr(), shapes.len(), blocked)
 }
@@ -322,44 +301,10 @@ fn nav_answers_go_only_into_a_whole_buffer() {
         let mut points = vec![7.0f32; length];
         assert_eq!(loom_nav_grid_points(kept, points.as_mut_ptr(), length), REFUSED);
     }
-    let (mut points, mut clearances) = ([7.0f32; 4], [0.0f32; 63]);
+    let mut points = [7.0f32; 4];
     assert_eq!(loom_nav_grid_points(kept, points.as_mut_ptr(), 4), DONE);
     assert_eq!(points, [1.0, 1.0, 7.0, 7.0]);
-    assert_eq!(loom_nav_grid_clearances(kept, clearances.as_mut_ptr(), 63), REFUSED);
     assert!(loom_bridge_free(kept));
-}
-
-#[test]
-fn cells_with_broken_sizes_are_refused() {
-    let finder = finder();
-    let cells = [0u8; 16];
-    for (width, height) in [(0, 16), (4, 5), (-4, -4), (i64::MAX, i64::MAX), (i64::MIN, 1), (1 << 32, 1 << 32), (16, 0)] {
-        assert_eq!(find_path(finder, &cells, question(width, height, 3), 4).0.state, REFUSED);
-        assert!(!line_is_clear(&cells, question(width, height, 3)));
-    }
-    for end in [i32::MIN, -1, 4, i32::MAX] {
-        assert_eq!(find_path(finder, &cells, question(4, 4, end), 4).0.state, REFUSED);
-        assert!(!line_is_clear(&cells, question(4, 4, end)));
-    }
-    assert_eq!(find_path(finder, &cells, question(4, 4, 3), 4).0.count, 2);
-    assert!(loom_bridge_free(finder));
-}
-
-#[test]
-fn a_path_comes_with_the_answer_when_it_fits() {
-    let finder = finder();
-    let cells = [0u8; 16];
-    let rooms: [(usize, &[i32]); 4] = [(4, &[0, 0, 3, 3]), (6, &[0, 0, 3, 3, 0, 0]), (3, &[0, 0, 0]), (0, &[])];
-    for (room, path) in rooms {
-        let (answer, found) = find_path(finder, &cells, question(4, 4, 3), room);
-        assert_eq!(answer.count, 2);
-        assert_eq!(answer.state, DONE);
-        assert_eq!(found, path);
-    }
-    let mut kept = [0; 4];
-    assert_eq!(loom_grid_path_cells(finder, kept.as_mut_ptr(), 4), DONE);
-    assert_eq!(kept, [0, 0, 3, 3]);
-    assert!(loom_bridge_free(finder));
 }
 
 #[test]
@@ -367,16 +312,15 @@ fn a_freed_object_or_one_of_another_kind_fails() {
     let freed = grid(8.0, 64);
     assert_eq!(loom_nav_grid_frame(freed).state, DONE);
     assert!(loom_bridge_free(freed));
-    let finder = finder();
+    let other = crate::keep(|_| 0, || Some(0u8)).id;
     let ahead = || segment(0.0, 0.0, 1.0, 1.0, 0.0);
-    for id in [freed, finder, 0, u64::MAX] {
+    for id in [freed, other, 0, u64::MAX] {
         assert_eq!(loom_nav_grid_frame(id).state, FAILED);
         assert_eq!(loom_nav_grid_path(id, ahead(), 1, 1).state, FAILED);
         assert_eq!(loom_nav_grid_reachable(id, ahead()).state, FAILED);
         assert_eq!(loom_nav_grid_update(id, NonNull::dangling().as_ptr(), 0, 0).state, FAILED);
     }
-    assert_eq!(find_path(freed, &[0], question(1, 1, 0), 4).0.state, FAILED);
-    assert!(loom_bridge_free(finder));
+    assert!(loom_bridge_free(other));
 }
 
 #[test]
