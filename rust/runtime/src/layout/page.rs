@@ -1411,40 +1411,50 @@ impl PageLayout {
         }
     }
 
-    fn collect_inset_scrolls(&self, root: u32, lists: &mut Vec<u32>) {
-        let Some(e) = self.find_scroll(root, true) else { return };
+    fn collect_inset_scrolls(&self, root: u32, lists: &mut Vec<u32>) -> bool {
+        let Some(e) = self.find_scroll(root, true) else { return false };
         let tree = &self.layout.tree;
         if tree.is_pager(e) {
             for &page in tree.children(e) {
                 self.collect_inset_scrolls(page, lists);
             }
+            true
         } else {
             lists.push(e);
+            false
         }
     }
 
-    fn apply_host_insets(&mut self, session: &Session<'_>) {
+    fn apply_host_insets(&mut self, session: &Session<'_>) -> bool {
         if self.root == NIL || self.host_insets.is_none() && self.inset_scrolls.is_empty() {
-            return;
+            return false;
         }
         let mut lists = std::mem::take(&mut self.inset_scrolls);
         lists.clear();
-        self.collect_inset_scrolls(self.root, &mut lists);
+        let pager = self.collect_inset_scrolls(self.root, &mut lists);
         lists.retain(|&e| {
             let index = self.bound[e as usize].instance as usize;
             let props = session.instances().get(index).and_then(|i| i.properties.slice(session.properties()));
             !props.unwrap_or_default().iter().any(|p| p.key == CONTENT_INSETS)
         });
+        self.inset_scrolls = lists;
+        if !pager { self.fit_host_insets(false); }
+        pager
+    }
+
+    fn fit_host_insets(&mut self, pager: bool) -> bool {
         let [top, bottom] = self.host_insets.unwrap_or_default();
-        let tree = &mut self.layout.tree;
-        for &e in &lists {
-            let scroll = tree.own_scroll(e);
+        let mut changed = false;
+        for &e in &self.inset_scrolls {
+            let top = if pager && self.frame_in_page(e).y >= 1. { 0. } else { top };
+            let scroll = self.layout.tree.own_scroll(e);
             if [scroll.inset_top, scroll.inset_bottom] != [top, bottom] {
                 [scroll.inset_top, scroll.inset_bottom] = [top, bottom];
-                tree.invalidate(e);
+                self.layout.tree.invalidate(e);
+                changed = true;
             }
         }
-        self.inset_scrolls = lists;
+        changed
     }
 
     pub fn set_wallpaper(&mut self, wallpaper: HostWallpaper, phase: i64) {
@@ -2833,7 +2843,7 @@ impl PageLayout {
         if self.root == NIL {
             return Err(Error::InvalidReference);
         }
-        self.apply_host_insets(session);
+        let pager = self.apply_host_insets(session);
         if self.layout.legends.values().any(|legend| legend.above == super::legend::CARD_HEIGHT && legend.letters.len() > 1) {
             self.chart_widths = crate::display::chart_loading::measure(host);
         }
@@ -2912,18 +2922,25 @@ impl PageLayout {
                 host.prepare_texts(&self.scratch.prep, session);
             }
         }
-        let mut measure = PageMeasurer {
-            frames_only: self.frames_only,
-            segment_widths: Some(&mut self.segment_widths),
-            session,
-            bound: &self.bound,
-            host_texts: &self.host_texts,
-            host_text_layouts: &self.host_text_layouts,
-            host,
-            failure: None,
+        let mut place = |page: &mut Self| {
+            let mut measure = PageMeasurer {
+                frames_only: page.frames_only,
+                segment_widths: Some(&mut page.segment_widths),
+                session,
+                bound: &page.bound,
+                host_texts: &page.host_texts,
+                host_text_layouts: &page.host_text_layouts,
+                host,
+                failure: None,
+            };
+            page.layout.layout(&mut measure, page.root, viewport);
+            measure.failure
         };
-        self.layout.layout(&mut measure, self.root, viewport);
-        match measure.failure {
+        let mut failure = place(self);
+        if failure.is_none() && pager && self.fit_host_insets(true) {
+            failure = place(self);
+        }
+        match failure {
             Some(error) => Err(error),
             None => {
                 if !self.charts.is_empty() {
