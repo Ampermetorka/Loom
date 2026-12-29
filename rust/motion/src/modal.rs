@@ -1,3 +1,5 @@
+pub mod presentation;
+
 use crate::curve::{settle, spring_remaining, spring_response};
 use crate::number::{max, min};
 use crate::{Point, Rect, Size};
@@ -395,16 +397,19 @@ pub enum Stop {
     Finishes,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 pub struct ModalMorphRun {
     opening: bool,
     lands_live: bool,
     finished: bool,
-    motion: Option<ModalMotion>,
+    started: bool,
+    motion: ModalMotion,
     generation: u64,
 }
 impl ModalMorphRun {
     pub fn new(opening: bool, lands_live: bool) -> Self {
-        Self { opening, lands_live, finished: false, motion: None, generation: 0 }
+        Self { opening, lands_live, ..Self::default() }
     }
     pub fn moves_content(s: Size) -> bool {
         s.width >= 1. && s.height >= 1.
@@ -416,13 +421,19 @@ impl ModalMorphRun {
         self.opening && !self.finished
     }
     pub fn play(&mut self, motion: ModalMotion) -> u64 {
-        self.motion = Some(motion);
+        self.started = true;
+        self.motion = motion;
         self.generation = self.generation.wrapping_add(1);
         self.generation
     }
+    fn motion(&self) -> Option<&ModalMotion> {
+        self.started.then_some(&self.motion)
+    }
+    pub fn can_retarget(&self, modal: Rect) -> bool {
+        self.is_opening() && self.motion().is_some_and(|motion| motion.can_retarget(modal))
+    }
     pub fn retargeted(&self, modal: Rect, springs: Springs, elapsed: impl FnOnce() -> f64) -> Option<ModalMotion> {
-        let m = self.motion.as_ref()?;
-        (self.is_opening() && m.can_retarget(modal)).then(|| m.retargeted(modal, elapsed(), springs))
+        self.can_retarget(modal).then(|| self.motion.retargeted(modal, elapsed(), springs))
     }
     pub fn stopped(&self, generation: u64) -> Stop {
         if generation != self.generation {
@@ -498,7 +509,7 @@ impl ModalMorphPlayer {
         self.morph.content_size
     }
     pub fn first(&self) -> Option<ModalMorphFrame> {
-        Some(self.morph.frame(self.run.motion.as_ref()?, 0.))
+        Some(self.morph.frame(self.run.motion()?, 0.))
     }
     pub fn retarget(&mut self, modal: Rect, size: Size, now: f64) -> Option<ModalMorphFrame> {
         let next = self.run.retargeted(modal, springs(true), || self.start.map_or(0., |t| elapsed(now, t, 1.)))?;
@@ -513,7 +524,7 @@ impl ModalMorphPlayer {
         if !self.playing {
             return None;
         }
-        let motion = self.run.motion.as_ref()?;
+        let motion = self.run.motion()?;
         let fraction = min(1., elapsed(now, *self.start.get_or_insert(now), 1.) / motion.playback(1.).0);
         let frame = self.morph.frame(motion, fraction);
         self.shown = frame.rect;
