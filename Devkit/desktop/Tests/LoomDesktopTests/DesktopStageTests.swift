@@ -3,7 +3,7 @@
 import CLoomHost
 import LoomAudio
 import LoomCompiler
-import LoomCore
+@testable import LoomCore
 import LoomNavigation
 @testable import LoomTools
 @_spi(LoomTools) @testable import LoomUI
@@ -1357,9 +1357,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         editor.onSave = { saves += 1 }
         settle()
         let screen = try XCTUnwrap(editor.view.surface as? Screen)
-        var session: UInt32 = 0
-        screen.onFieldSync = { field, _ in session = field?.session ?? 0 }
-        func type(_ text: String) { for character in text { screen.edit(0, session: session, range: nil, text: String(character), selected: nil) } }
+        func type(_ text: String) { for character in text { screen.edit(0, session: screen.editorSession ?? 0, range: nil, text: String(character), selected: nil) } }
         press(CGPoint(x: 200, y: 300))
         XCTAssertTrue(screen.editing)
         type("VStac")
@@ -5004,7 +5002,8 @@ final class DesktopStageTests: LayerWindowTestCase {
         screen.move(far, held: false)
         XCTAssertEqual(textEvents, ["text enter time 90", "text tap time 90", "text menu time 90", "text exit time 90"])
         textEvents = []
-        let spoken = stage.screen.accessNodes().filter { $0.element.kind == .text }
+        let identity = screen.hostedPage?.handles([hosted]).first.map { UInt64(truncatingIfNeeded: $0.id) }
+        let spoken = stage.screen.accessNodes().filter { screen.drawsRustPage ? identity != nil && $0.hostedInstance == identity && $0.screen === screen : $0.element.kind == .text }
         XCTAssertEqual(spoken.map(\.label), ["at 1:30 stop", "1:30"])
         XCTAssertEqual(spoken.map(\.role), [.text, .link])
         XCTAssertEqual(spoken.map { [$0.frame.contains(time), $0.frame.contains(far)] }, [[true, true], [true, false]])
@@ -5425,11 +5424,8 @@ final class DesktopStageTests: LayerWindowTestCase {
     func testAHostRevealsARowOnceItIsThereAndShakesAField() throws {
         let source = "state shown = false\nScrollView { VStack(spacing: 0) { Rect().frame(width: 40, height: 400) if shown { Rect().frame(width: 40, height: 40).id(\"late\") } Rect().frame(width: 40, height: 10).id(\"field\") } }.frame(width: 40, height: 100)"
         let view = try shownView(source, CGRect(x: 0, y: 0, width: 40, height: 100), context: LoomUIContext(theme: .light, localize: { $0 }))
-        let scroll = try XCTUnwrap(view.firstScroll())
-        func settle() {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-            draw()
-        }
+        let scroll = try XCTUnwrap(view.firstScroll()), screen = try XCTUnwrap(view.surface as? Screen)
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.02)); draw() }
         view.revealWhenReady(id: "late")
         settle()
         XCTAssertEqual(scroll.scrollOffset.y, 0)
@@ -5442,7 +5438,9 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(scroll.scrollOffset.y, 350)
         view.shake(id: "field", silent: true)
         settle()
-        XCTAssertFalse(try XCTUnwrap(view.surface as? Screen).painter.shakes.isEmpty)
+        func shaking(_ pending: Bool) -> Bool { screen.hostedPage?.observe([.string("shaking"), .string("field"), .bool(pending)])?.firstFlag == true }
+        XCTAssertTrue(screen.drawsRustPage ? shaking(true) : !screen.painter.shakes.isEmpty)
+        if screen.drawsRustPage { draw(after: 0.04); XCTAssertTrue(shaking(false)) }
     }
 
     func testAShakenViewSwingsOnTheStageAndBeepsOnce() throws {
@@ -5880,7 +5878,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         press(try word("guide", of: body, in: view), button: 1)
         XCTAssertEqual(menus.map(\.text), ["guide"])
         XCTAssertEqual(menus.first?.link, "https://example.com/guide")
-        XCTAssertEqual((menus.first?.linkValue as? LoomMarkdownLink)?.target, "https://example.com/guide")
+        XCTAssertEqual((menus.first?.linkValue as? LoomUI.LoomMarkdownLink)?.target, "https://example.com/guide")
         XCTAssertEqual(menus.first?.event.eventKind, .secondaryDown)
         XCTAssertEqual(view.selectedText, "guide")
         press(today, button: 1)

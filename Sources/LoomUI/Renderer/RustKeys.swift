@@ -65,6 +65,11 @@ extension Screen {
     }
 
     func answerRustWishes() {
+        if let field = carried?.field, hasKeyboard(), findRustField(.string(field.id), 0) {
+            fieldSelection = field.selection
+            _ = runtime.pageSession?.adoptFrames(runtime)
+        }
+        carried = nil
         if leavesRust { leaveRust() }
         if let wanted = wantedFocus, asksRust, hasKeyboard() {
             wantedFocus = nil
@@ -163,7 +168,7 @@ extension Screen {
     func rustKey(_ name: String, modifiers: UInt32, window: (() -> Bool)?) {
         let composing = Self.rustTypist === self && Self.composesInRust
         let held = Self.rustTypist === self && top.keepsKey(name, modifiers: modifiers, session: Self.rustField.shown.session, marked: composing)
-        if !held, !takesFocusedKey(name), window?() == true { return }
+        if !held, !takesFocusedKey(name), documentTakes(name, typedInto: rustFieldElement, modifiers: modifiers, window: window) == true { return }
         let flags = [(1, 17), (2, 18), (4, 19), (16, 20)].reduce(UInt32(0)) { modifiers & $1.0 != 0 ? $0 | 1 << $1.1 : $0 }
         if name == "tab" {
             if Self.rustTypist === self, Self.typesCode, sendRust([[.int(11), .string(name), .null, .int(Int(flags))]]) { return }

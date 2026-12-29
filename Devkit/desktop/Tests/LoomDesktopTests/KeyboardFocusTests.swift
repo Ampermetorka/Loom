@@ -514,12 +514,10 @@ final class KeyboardFocusTests: DesktopTextTestCase {
 
     func testLeftAndRightChooseASegmentAndStopAtTheEnds() throws {
         for rightToLeft in [false, true] {
-            let screen = try Screen(document: LoomCompiler.compile("""
+            let screen = try open("""
             state tab = 0
             Segments(titles: ["One", "Two", "Three"], binding: $tab).onChange { emit("pick", newValue) }
-            """), title: "", size: size, state: [:], rightToLeft: rightToLeft)
-            screen.hear { [unowned self] name, args in events.append(([name] + args.map(\.text)).joined(separator: " ")) }
-            screen.frame(size, scale: 1, time: 0)
+            """, rightToLeft: rightToLeft)
             let forward = rightToLeft ? "left" : "right", back = rightToLeft ? "right" : "left"
             XCTAssertEqual(press(screen, "tab", back), [], "\(rightToLeft)")
             XCTAssertEqual(press(screen, forward, forward, forward), ["pick 1", "pick 2"], "\(rightToLeft)")

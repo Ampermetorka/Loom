@@ -923,7 +923,19 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
         let row = nodes.iter().position(|n| (n.role == Role::ScrollBar) == item.scroll.is_some() && (n.role == Role::Tokens) == token)?;
         let allowed = |right| item.is_enabled && item.allowed.has(right);
         let segment = kind == Kind::Segments && item.role == ToldRole::RadioButton;
-        let action = match integer::<u32>(request)? {
+        let requested = integer::<u32>(request)?;
+        if let Some(hit) = &item.text_action {
+            let phase = match requested {
+                0 if allowed(Allowed::PRESS) => Some("tap"),
+                1 if allowed(Allowed::MENU) => Some("menu"),
+                6 => None,
+                _ => return None,
+            };
+            if let Some(phase) = phase {
+                return live.page.perform_text_action(hit, phase, &mut live.metrics).ok()?.then_some(());
+            }
+        }
+        let action = match requested {
             0 if item.allowed.has(Allowed::PRESS) => {
                 if segment { Act::Segment(part) }
                 else if token { Act::Token(rows.iter().filter(|r| r.role == ToldRole::Button).position(|r| r.part == part)?.try_into().ok()?) }

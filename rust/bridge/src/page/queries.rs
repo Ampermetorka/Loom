@@ -293,6 +293,18 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
         }
         [Input::Text("presentedArt")] => live.art.write(page.snapshot().ok()?, &mut w)?,
+        [Input::Text("shaking"), Input::Text(name), Input::Bool(pending)] => {
+            let s = page.snapshot().ok()?;
+            let e = s.layout.element(unique(&s, name, None, reason)? as usize)?;
+            w.byte(s.layout.is_shaking(e, pending.then_some(name)).into())?;
+        }
+        [Input::Text("swappingChildren"), Input::Text(name)] => {
+            let s = page.snapshot().ok()?;
+            let instance = unique(&s, name, None, reason)?;
+            let id = s.session.instances().get(instance as usize)?.identity;
+            let swaps = s.display.drawing()?.swaps();
+            w.byte(swaps.iter().any(|swap| swap.id == id.0 && swap.motion.is_some()).into())?;
+        }
         [Input::Text("transitioning")] => {
             let s = page.snapshot().ok()?;
             w.byte((s.layout.has_entrances() || s.display.drawing()?.exits.is_leaving()).into())?;
