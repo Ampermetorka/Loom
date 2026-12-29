@@ -4863,6 +4863,62 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_rect_stays_the_shown_one_until_the_next_frame_and_no_longer() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+        let id = hosted(r#"state step = 0
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) {
+                    Rect().frame(width: 60, height: 40).onHover { emit("hoverTab", hovering) }.onTap { step += 1 }
+                    if step > 0 { Rect().frame(width: 20, height: 40) }
+                }.id("tabs")
+                if step == 0 { Rect().frame(width: 30, height: 10).id("badge").transition("opacity") }
+                Rect().frame(width: 40, height: 10).id(step < 2 ? "name" : "old")
+                Rect().frame(width: 50, height: 10).id(step < 2 ? "other" : "name")
+                Rect().frame(width: 200, height: 40).hidden(step > 0).id("veil")
+                Spacer()
+            }.fillWidth().fillHeight()"#);
+        let rect = |name, skips_hidden| crate::page::queries::query(id, &[Text("rect"), Text(name), Bool(skips_hidden), Null, Double(0.)])
+            .map(|rect| [0, 8, 16].map(|at| f64::from_le_bytes(rect[at..at + 8].try_into().unwrap())));
+        let all = || (["tabs", "badge", "name", "absent"].map(|name| rect(name, false)), rect("veil", true).is_some());
+        let revision = || crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let present = || assert!(crate::page_presented(id, revision()));
+        let hover = |now, x| { reported(id, now, &[List(&[Int(2), Int(x), Int(20), Null, Bool(false)])]); };
+        let tap = |now| {
+            reported(id, now, &[List(&[Int(0), Int(20), Int(20), Int(1)])]);
+            reported(id, now + 0.1, &[List(&[Int(1), Int(20), Int(20), Null, Bool(false)])]);
+        };
+        hover(1., 150);
+        assert_eq!(all(), ([None; 4], false));
+        present();
+        let first = ([Some([0., 0., 60.]), Some([0., 40., 30.]), Some([0., 50., 40.]), None], true);
+        assert_eq!(all(), first);
+        let shown = revision();
+        hover(2., 20);
+        assert_ne!(revision(), shown);
+        assert_eq!(all(), first);
+        present();
+        assert_eq!(all(), first);
+
+        tap(3.);
+        assert_eq!(all(), first);
+        present();
+        hover(4., 150);
+        let second = ([Some([0., 0., 80.]), None, Some([0., 40., 40.]), None], false);
+        assert_eq!(all(), second);
+        present();
+        assert_eq!(all(), second);
+
+        tap(5.);
+        assert_eq!(all(), second);
+        present();
+        hover(6., 150);
+        assert_eq!(all().0[2], None);
+        present();
+        assert_eq!(all().0[2], Some([0., 50., 50.]));
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_moved_offset_runs_its_change_handler_in_the_same_answer() {
         use Input::{Bool, Double, Int, List, Text};
 

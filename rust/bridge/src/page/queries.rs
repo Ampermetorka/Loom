@@ -106,6 +106,31 @@ impl Art {
     }
 }
 
+const SHOWN_RECTS: usize = 32;
+
+pub(super) struct ShownRect {
+    name: String,
+    skips_hidden: bool,
+    id: loom_runtime::identity::InstanceId,
+    frame: Frame,
+}
+
+impl ShownRect {
+    pub(super) fn follow(&mut self, page: &mut loom_runtime::page::Page<'_>) -> Option<()> {
+        let snapshot = page.snapshot().ok()?;
+        let at = snapshot.layout.mounted_instance(self.id)?;
+        if !snapshot.layout.instance_has_id(snapshot.session, at, &self.name).ok()? { return None }
+        if self.skips_hidden && is_hidden(page, at)? { return None }
+        self.frame = page.scroll_frame(at, None).ok()??;
+        Some(())
+    }
+}
+
+fn is_hidden(page: &loom_runtime::page::Page<'_>, at: u32) -> Option<bool> {
+    let layout = page.snapshot().ok()?.layout;
+    Some(layout.layout.tree.style(layout.element(at as usize)?).has(loom_runtime::layout::style::flag::HIDDEN))
+}
+
 fn unique(snapshot: &loom_runtime::page::Snapshot<'_, '_>, name: &str, root: Option<u32>, reason: &mut Reason) -> Option<u32> {
     match snapshot.layout.unique_instance(snapshot.session, name, root).ok()? {
         [Some(at), None] => Some(at),
@@ -2759,28 +2784,32 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
         [Input::Text("rect"), Input::Text(name), Input::Bool(skip_hidden), ref placement @ ..] => {
-            let at = if placement.is_empty() {
-                page.named_instance(name)?
-            } else {
-                let snapshot = page.snapshot().ok()?;
-                if Some(snapshot.revision) != live.presented { *reason = Reason::Pending; return None }
-                unique(&snapshot, name, None, reason)?
-            };
-            if skip_hidden {
-                let snapshot = page.snapshot().ok()?;
-                let element = snapshot.layout.element(at as usize)?;
-                if snapshot.layout.layout.tree.style(element).has(loom_runtime::layout::style::flag::HIDDEN) {
-                    return None;
-                }
-            }
-            let f = match placement {
-                [] => page.inspected_frame(at).ok()?,
-                [scroll, distance] => {
-                    let slide = slide(*scroll, *distance)?;
-                    page.scroll_frame(at, slide).ok()??
-                }
+            let slide = match placement {
+                [] => None,
+                [scroll, distance] => Some(slide(*scroll, *distance)?),
                 _ => return None,
             };
+            let stays = matches!(slide, Some(None));
+            let known = live.shown_rects.iter().position(|shown| stays && shown.name == name && shown.skips_hidden == skip_hidden);
+            if slide.is_some() && Some(page.revision().ok()?) != live.presented {
+                *reason = Reason::Pending;
+                live.presented?;
+                let f = live.shown_rects.get(known?)?.frame;
+                w.floats(&[f.x, f.y, f.width, f.height])?;
+                return Some(w.0);
+            }
+            if let Some(known) = known { live.shown_rects.remove(known); }
+            let at = if slide.is_none() { page.named_instance(name)? } else { unique(&page.snapshot().ok()?, name, None, reason)? };
+            if skip_hidden && is_hidden(page, at)? { return None; }
+            let f = match slide {
+                None => page.inspected_frame(at).ok()?,
+                Some(slide) => page.scroll_frame(at, slide).ok()??,
+            };
+            if stays {
+                let id = page.snapshot().ok()?.session.instances().get(at as usize)?.identity;
+                if live.shown_rects.len() == SHOWN_RECTS { live.shown_rects.remove(0); }
+                live.shown_rects.push(ShownRect { name: name.to_owned(), skips_hidden: skip_hidden, id, frame: f });
+            }
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
         [Input::Text("style"), Input::Text(name)] => {

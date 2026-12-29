@@ -56,6 +56,7 @@ struct ScrollPlaces {
 struct LivePage {
     art: queries::Art,
     presented: Option<u64>,
+    shown_rects: Vec<queries::ShownRect>,
     audio: audio::Audio,
     selection: Option<selection::Selection>,
     drag_revision: Option<u64>,
@@ -133,6 +134,8 @@ impl LivePage {
         if success {
             if self.presented == Some(revision) { self.page.repeat_rows(); }
             self.presented = Some(revision);
+            let page = &mut self.page;
+            self.shown_rects.retain_mut(|shown| shown.follow(page).is_some());
         }
         Some(())
     }
@@ -1373,6 +1376,7 @@ fn configured(
                     Box::new(LivePage {
                         art: queries::Art::default(),
                         presented: None,
+                        shown_rects: Vec::new(),
                         audio: audio::Audio::default(),
                         selection: None,
                         drag_revision: None, editing: (None, 0), pressed_search: None,
@@ -1583,6 +1587,7 @@ pub(crate) fn open_hosted(
                 Some(page.map(|page| Box::new(LivePage {
                     art: queries::Art::default(),
                     presented: None,
+                    shown_rects: Vec::new(),
                     audio: audio::Audio::default(),
                     selection: None,
                     drag_revision: None, editing: (None, 0), pressed_search: None,
