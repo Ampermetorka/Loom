@@ -622,7 +622,7 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(pins.rustPage?.pinnedLayer(of: date)).frame.minY, 8); XCTAssertTrue(list.rustDeferredLayout); XCTAssertEqual(realizedCount(in: list), 0)
     }
 
-    func testScrollMovesOnlyTheListAndThePhotoStillTravellingWithItsRows() throws {
+    func testScrollMovesOnlyTheListAndTheParentOfRestingPins() throws {
         let rows = try LoomCompiler.compile("ScrollView { List(spacing: 0) { for i in range(40) key i { Rect().background(.accent).frame(height: 50) }.rowHeight(50) } }")
         let list = LoomView(document: rows, frame: CGRect(x: 0, y: 0, width: 360, height: 360), trust: .app, rendersInitially: false), images = FakeImageSource()
         windows.append(makeWindow(list)); list.updateNow(); flush(list)
@@ -633,13 +633,21 @@ final class RustPageChangeTests: XCTestCase {
         let photo = try XCTUnwrap(pins.rustPage?.pinnedLayer(of: try XCTUnwrap(pins.element(withId: "p0"))))
         let layers = pieces(root), redraws = RedrawCounter(root)
         var changed = Set<CALayer>()
-        let watches = layers.flatMap { layer in [layer.observe(\.transform) { l, _ in changed.insert(l) }, layer.observe(\.bounds) { l, _ in changed.insert(l) }] }
+        let watches = layers.flatMap { layer in [layer.observe(\.sublayerTransform) { l, _ in changed.insert(l) }, layer.observe(\.transform) { l, _ in changed.insert(l) }, layer.observe(\.bounds) { l, _ in changed.insert(l) }] }
         for y in 81...140 {
             changed.removeAll(); scrollAndFlush(list, scroll, to: CGFloat(y)); redraws.sample(root)
-            XCTAssertEqual(photo.frame, CGRect(x: 12, y: 210 - y, width: 36, height: 36))
-            XCTAssertEqual(changed.count, 2); XCTAssertTrue(changed.contains(photo))
+            XCTAssertEqual(photo.convert(photo.bounds, to: root), CGRect(x: 12, y: 210 - y, width: 36, height: 36))
+            XCTAssertEqual(changed.count, 2); XCTAssertTrue(changed.contains(try XCTUnwrap(photo.superlayer))); XCTAssertFalse(changed.contains(photo))
             XCTAssertEqual(pieces(root), layers); XCTAssertEqual(redraws.count, 0)
         }
+        var opened: [Value] = []
+        pins.onEmit = { name, args in if name == "openAuthor" { opened += args } }
+        for i in 0...1 {
+            let layer = try XCTUnwrap(pins.rustPage?.pinnedLayer(of: try XCTUnwrap(pins.element(withId: "p\(i)"))))
+            let frame = layer.convert(layer.bounds, to: pins.layer)
+            try click(pins, CGPoint(x: frame.midX, y: frame.midY))
+        }
+        XCTAssertEqual(opened, [.int(0), .int(1)])
         withExtendedLifetime(watches) {}
     }
 
@@ -2099,10 +2107,10 @@ final class RustPageChangeTests: XCTestCase {
         let scroll = try XCTUnwrap(list.firstScroll())
         let dates = (0 ..< 4).map { LoomSpanPin(start: CGFloat($0 * 500), end: CGFloat($0 * 500 + 500), height: 20, line: 8) }
         let topic = LoomSpanPin(start: 100, end: 2000, height: 20, line: 8)
-        func check(_ step: String, line: UInt = #line) throws {
+        func check(_ step: String, prepended: Int = 0, line: UInt = #line) throws {
             flush(list)
             XCTAssertEqual(pins.rustPage?.isLive, true, step, line: line)
-            let index = Int(scroll.clampedScrollOffset(scroll.scrollPosition) / 50) + 1
+            let index = Int(scroll.clampedScrollOffset(scroll.scrollPosition) / 50) + 1 - prepended
             let row = "r\(index)", page = try XCTUnwrap(list.rustPage)
             XCTAssertTrue(page.isLive, step, line: line); XCTAssertNotNil(page.rect(of: row, skipHidden: true), step, line: line)
             let drawn = try XCTUnwrap(page.layers(id: row).first, step)
@@ -2112,8 +2120,8 @@ final class RustPageChangeTests: XCTestCase {
             func pin(_ id: String, _ expected: (CGFloat) -> CGFloat) throws {
                 let element = try XCTUnwrap(pins.element(withId: id))
                 let layer = try XCTUnwrap(pins.rustPage?.pinnedLayer(of: element), "\(step) \(id)", line: line)
-                XCTAssertEqual(layer.frame.minY, expected(model), "\(step) \(id) model", line: line)
-                XCTAssertEqual(try XCTUnwrap(layer.presentation()).frame.minY, expected(shown), "\(step) \(id) shown", line: line)
+                XCTAssertEqual(layer.convert(layer.bounds, to: list.layer).minY, expected(model), "\(step) \(id) model", line: line)
+                XCTAssertEqual(try XCTUnwrap(layer.presentation()).convert(layer.bounds, to: list.layer?.presentation()).minY, expected(shown), "\(step) \(id) shown", line: line)
             }
             for (g, date) in dates.enumerated() {
                 try pin("p\(g)") { max(date.start - $0, min(date.end - 34 - $0, height - 38)) }
@@ -2150,6 +2158,10 @@ final class RustPageChangeTests: XCTestCase {
         try check("append")
         list.setFrameSize(CGSize(width: 240, height: 360)); list.updateNow()
         try check("resize")
+        list.publish("rows", .list((-5 ... 40).map(Value.int))); list.updateNow()
+        try check("earlier rows", prepended: 5)
+        list.setFrameSize(CGSize(width: 240, height: 276)); list.updateNow()
+        try check("growing composer", prepended: 5)
     }
 
     func testTheRowUnderThePointerIsColouredOnTheRustPage() throws {

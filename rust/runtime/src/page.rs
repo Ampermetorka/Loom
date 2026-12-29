@@ -1813,14 +1813,61 @@ impl<'doc> Page<'doc> {
         self.layout.instance(element)
     }
 
+    pub fn pin_scroll(&self) -> Option<&crate::display::PinScroll> {
+        self.layout.pin_scroll.as_deref()
+    }
+
+    pub fn track_pins(&mut self, spans: &[(InstanceId, f64, crate::display::PinSpan)], offset: f64, scale: f64) -> Result<Option<Box<crate::display::PinScroll>>> {
+        let mut plan = crate::display::PinScroll::plan(spans, offset, scale).ok_or(Error::InvalidReference)?;
+        plan.shape = self.layout.shape();
+        self.sync_controls()?;
+        let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
+        view.position_pins(&self.session, &self.layout, plan.positions().collect())?;
+        view.pin_offset = plan.offset;
+        if self.layout.limits.draws_pins {
+            let changed = self.layout.place_pins(&plan.local);
+            let previous = self.layout.pin_scroll.as_deref();
+            if changed || previous.is_none_or(|old| old.fixed != plan.fixed) {
+                self.layout.redraw();
+                self.host_changed = true;
+            } else if previous.is_some_and(|old| old.offset != plan.offset) && plan.local.len() > plan.fixed.len() {
+                self.slide_pin_groups(plan.offset);
+            }
+        }
+        Ok(self.layout.pin_scroll.replace(Box::new(plan)))
+    }
+
+    pub fn slide_pins(&mut self, offset: f64) -> bool {
+        let shape = self.layout.shape();
+        let Some(plan) = self.layout.pin_scroll.as_mut().filter(|p| p.shape == shape) else { return false };
+        let previous = plan.offset;
+        if !plan.slide(offset) { return false; }
+        if previous != plan.offset {
+            if let Some(input) = &mut self.interaction { input.view.pin_offset = plan.offset; }
+            if self.layout.limits.draws_pins && plan.local.len() > plan.fixed.len() {
+                let y = plan.offset;
+                self.slide_pin_groups(y);
+            }
+        }
+        true
+    }
+
+    fn slide_pin_groups(&mut self, offset: f64) {
+        if !self.display.drawing_mut().is_some_and(|scene| scene.scroll_pins(offset)) { self.layout.redraw(); }
+        self.host_changed = true;
+    }
+
     pub fn position_pins(&mut self, pins: std::collections::HashMap<crate::identity::InstanceId, f64>) -> Result<()> {
+        self.layout.pin_scroll = None;
         if pins.len() > crate::values::COLLECTION_LIMIT || pins.values().any(|shift| !shift.is_finite()) { return Err(Error::InvalidReference) }
         self.sync_controls()?;
         if self.layout.limits.draws_pins && self.layout.place_pins(&pins) && self.display.drawing().is_some() {
             self.layout.redraw();
             self.host_changed = true;
         }
-        self.interaction.as_mut().ok_or(Error::PageFault)?.view.position_pins(&self.session, &self.layout, pins)
+        let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
+        view.pin_offset = 0.;
+        view.position_pins(&self.session, &self.layout, pins.into_iter().map(|(id, y)| (id, crate::display::PinPosition::Viewport(y))).collect())
     }
 
     pub fn mark_text(&mut self, marked: Option<(crate::identity::InstanceId, crate::layout::page::MarkedText)>) {

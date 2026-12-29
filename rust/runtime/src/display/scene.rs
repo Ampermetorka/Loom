@@ -222,6 +222,7 @@ pub struct Scene {
     pub exits: super::ExitGroups,
     pub(super) swaps: super::Swaps,
     pub commands: Vec<Command>,
+    pin_groups: Vec<(usize, Option<u32>)>,
     pub lifted: Option<usize>,
     pub airborne: usize,
     airborne_poses: Vec<(u32, Option<(InstanceId, body::Container)>, Affine)>,
@@ -744,6 +745,7 @@ impl Scene {
         self.fins.clear();
         self.arcs.clear();
         self.commands.clear();
+        self.pin_groups.clear();
         self.lifted = None;
         self.airborne = 0;
         self.airborne_poses.clear();
@@ -956,8 +958,31 @@ pub(super) struct Pen<'a> {
     pub(super) into: &'a mut Scene,
 }
 
-#[cfg(test)]
 impl Scene {
+    pub(crate) fn scroll_pins(&mut self, offset: f64) -> bool {
+        if self.pin_groups.is_empty() { return false; }
+        for &(index, _) in &self.pin_groups {
+            let Some(Command { step: Step::Group { effect: Effect::Transform(t), .. }, .. }) = self.commands.get_mut(index) else { return false };
+            t.ty = -offset;
+        }
+        true
+    }
+
+    fn begin_pins(&mut self, element: u32, instance: u32, offset: f64) {
+        self.breaks += 1;
+        let parent = self.open.last().copied();
+        if let Some(&(index, last)) = self.pin_groups.last()
+            && last == parent
+            && let Some(Command { step: Step::Group { end, .. }, .. }) = self.commands.get(index)
+            && *end as usize == self.commands.len()
+        {
+            self.open.push(index as u32);
+        } else {
+            self.pin_groups.push((self.commands.len(), parent));
+            self.pen(element, instance).open(Effect::Transform(Affine::moved(0., -offset)));
+        }
+    }
+
     pub(super) fn pen(&mut self, element: u32, instance: u32) -> Pen<'_> {
         Pen { element, instance, unseen: false, into: self }
     }
@@ -2309,6 +2334,18 @@ impl Traversal<'_> {
 
     #[inline(always)]
     fn follow(&mut self, e: u32, scope: &Scope<'_>, into: &mut Scene) {
+        if self.limits.draws_pins && let Some(pins) = &self.pin_scroll {
+            let id = self.identity(e);
+            if pins.local.contains_key(&id) && !pins.fixed.contains(&id) {
+                let level = into.open.len();
+                let instance = self.instance_of(e);
+                into.begin_pins(e, instance, pins.offset);
+                let clip = Frame { x: scope.clip.x, width: scope.clip.width, ..all_source() };
+                self.compose(e, &Scope { clip, ..*scope }, into);
+                into.pen(e, instance).close(level);
+                return;
+            }
+        }
         let naps = scope.cube().is_none()
             && match self {
                 Self::Layout(page) => page.prepare_nap(e) && page.is_far(e, scope.clip, scope.origin),

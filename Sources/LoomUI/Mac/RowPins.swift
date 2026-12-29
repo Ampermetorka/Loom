@@ -4,8 +4,8 @@ import LoomCoreAnimationCA
 
 final class LoomRowPins: LoomViewPlugin {
     private weak var view: LoomView?
-    private let state = LoomRowPinState()
-    private var motionSerial = 0, announcing = false
+    let state = LoomRowPinState()
+    private var motionSerial = 0, announcing = false, releasing = false
     private var heldOrigin: CGFloat?, rowSlide: (animation: CABasicAnimation, distance: CGFloat)?
     private var movedAt: TimeInterval = 0
     let follower = LoomGlideFollower(key: "loom.rowPin.glide")
@@ -39,6 +39,7 @@ final class LoomRowPins: LoomViewPlugin {
 
     func hold() {
         guard state.before == nil else { return }
+        place()
         let source = view?.rowPinSource, scroll = source?.firstScroll()
         rowSlide = nil
         heldOrigin = scroll?.rowMotionOrigin ?? 0
@@ -51,11 +52,11 @@ final class LoomRowPins: LoomViewPlugin {
 
     func release(duration: Double, timing: CAMediaTimingFunction) {
         let animated = duration > 0 && view?.window != nil && !reducesMotion
-        heldOrigin = nil
-        if !animated { rowSlide = nil }
+        heldOrigin = nil; if !animated { rowSlide = nil }
         place()
         let motions = state.release(animated: animated), slide = rowSlide
         guard let view, !motions.isEmpty else { rowSlide = nil; return }
+        releasing = true
         let retiring = state.hasDepartingPins && slide != nil
         if retiring {
             LoomLayerTransaction.begin()
@@ -94,14 +95,16 @@ final class LoomRowPins: LoomViewPlugin {
         let glide = (live ? nil : source.glidePath(of: scroll)) ?? Self.flightPath(of: scroll, page: live && loomRustControls ? source.rustPage : nil)
         let allowHop = view.window != nil && !reducesMotion && glide == nil && !source.isGliding(scroll) && offset == scroll.clampedScrollOffset(offset)
         LoomLayerTransaction.still {
+            if scrolling, !releasing, glide == nil, follower.isEmpty, view.rustPage?.slidePins([.string("scrollPins"), .double(offset)], state) == true { return }
             result = state.place(scroll: scroll, rows: rows, scale: view.content.contentsScale, heldAlong: [offset] + (glide?.offsets ?? []).map { offset + $0 }, awayAt: offset, allowHop: allowHop, keepDeparting: rowSlide != nil) { plan, step in
                 if step.moved && (!live || step.element.renderObject != nil || step.shift == 0 || !LoomView.isPosed(step.element)) { view.refreshTransform(step.element) }
                 apply(step, in: view, direct: live && glide == nil, scrolling: scrolling, glide: glide) { path in
                     plan.glide(step.item, times: path.times, offsets: path.offsets, from: offset)
                 }
             }
-            view.rustPage?.positionPins(self)
+            view.rustPage?.positionPins(self, scrolling: scrolling)
         }
+        if scrolling { releasing = false }
         if result.moved { view.pluginMovedLayers() }
         if LoomRowPinHeldState.report(result.changes, to: view.runtime) { view.updateIfPending() }
     }

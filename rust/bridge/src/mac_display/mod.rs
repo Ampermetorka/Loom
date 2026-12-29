@@ -691,6 +691,7 @@ const ARC_ROW: f64 = 9.;
 const VECTOR_BITMAP: u32 = 49;
 const HELD: u32 = 50;
 const CAPTURE: u32 = 51;
+const PIN_SCROLL: u32 = 52;
 const PROGRESS_FILL: u32 = 1 << 30;
 const PROTECTED: u32 = 1 << 31;
 const ROW_PIN: u16 = 292;
@@ -1092,6 +1093,7 @@ impl Presenter {
             Vec::new()
         };
         let mut planes = Planes { rule: loom_render::planes::Planes::new(self.routes.clone(), if self.raises_in_scrolls { loom_render::planes::Raised::InScrolls } else { loom_render::planes::Raised::OutsideScrolls }), ..Planes::default() };
+        let mut pin_scroll: Option<(usize, usize, usize)> = None;
         let mut pins = Pins { held: &self.held, ..Pins::default() };
         let mut groups = std::mem::take(&mut self.groups);
         groups.clear();
@@ -1235,6 +1237,26 @@ impl Presenter {
                 pins.open = Some((pin, end));
                 let owner = s.session.instances().get(pin as usize)?;
                 let kind = if self.held.contains(&owner.identity.0) { HELD } else { PINNED };
+                if kind == PINNED {
+                    let carrier = if let Some((previous, container, stop)) = pin_scroll
+                        && previous == parent && stop == i && stencil_starts.get(&parent) != Some(&i)
+                    {
+                        container
+                    } else {
+                        let (found, id) = reserve(owner.identity.0, PIN_SCROLL)?;
+                        let mut style = Style { kind: PIN_SCROLL, ..Style::default() };
+                        style.rect(canvas);
+                        let container = tree.nodes.len();
+                        tree.add(id, Node { identity: owner.identity.0, instance: pin, style, ..Node::default() }, found);
+                        tree.push_child(parent, id)?;
+                        if stencil_starts.get(&parent).is_some_and(|&start| i < start) {
+                            tree.nodes[parent].1.style.args[0] += 1.;
+                        }
+                        container
+                    };
+                    pin_scroll = Some((parent, carrier, end));
+                    parent = carrier;
+                }
                 let mut style = Style { kind, ..Style::default() };
                 style.rect(snapped(frame_on_page(&s.layout.layout.tree, s.layout.element(pin as usize)?), scale));
                 style.args = [f64::from(owner.node.0), f64::from(name(s.session.instances(), pin as usize)), 0., 0., 0., 0.];
@@ -3875,8 +3897,10 @@ fn an_element_level_with_a_row_has_a_layer_the_app_can_move() {
     assert_eq!(pinned[0].1.style.args[0], pinned[1].1.style.args[0]);
     assert!(pinned.iter().all(|(_, node)| node.children.len() == 2));
     let page_children = &nodes.iter().find(|(id, _)| *id == 0).unwrap().1.children;
-    assert_eq!(page_children.len(), 3);
-    assert!(pinned.iter().all(|(id, _)| page_children.contains(id)));
+    let rail = nodes.iter().find(|(_, node)| node.style.kind == PIN_SCROLL).unwrap();
+    assert_eq!(page_children.len(), 2);
+    assert!(page_children.contains(&rail.0));
+    assert_eq!(rail.1.children, pinned.iter().map(|(id, _)| *id).collect::<Vec<_>>());
     drop(state);
     let root = with_page_snapshot(page, |s| s.session.instances()[0].node.0).unwrap();
     assert_eq!(route(id.id, page, 0, Some((root, 0))), Some(()));
@@ -3884,7 +3908,8 @@ fn an_element_level_with_a_row_has_a_layer_the_app_can_move() {
     let state = find::<Mutex<Presenter>>(id.id).unwrap();
     let state = state.lock().unwrap();
     let hosted = state.previous.nodes.iter().find(|(id, _)| *id == UPPER_ROOT - 1).unwrap();
-    assert_eq!(hosted.1.children.len(), 3);
+    assert_eq!(hosted.1.children.len(), 2);
+    assert!(state.previous.nodes.iter().any(|(id, n)| n.style.kind == PIN_SCROLL && n.children.len() == 2 && hosted.1.children.contains(id)));
     drop(state);
     assert!(crate::free(id.id) && crate::free(page));
 }

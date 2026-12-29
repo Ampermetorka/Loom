@@ -1176,6 +1176,11 @@ pub fn decision(target: f64, old: f64, animated: bool, duration: f64) -> ScrollD
     }
 }
 
+pub fn place_pin(bounds: loom_runtime::display::PinBounds, offset: f64, scale: f64, viewport: f64, leaders: &[f64]) -> loom_runtime::display::PinPlacement {
+    let leading = leaders.chunks_exact(4).map(|v| loom_runtime::display::PinBounds { start: v[0], end: v[1], height: v[2], line: v[3] });
+    bounds.placement(offset, scale, viewport, leading)
+}
+
 #[repr(C)]
 #[derive(Default)]
 pub struct Pin {

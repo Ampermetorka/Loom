@@ -1520,25 +1520,29 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         visit(root, 0)
     }
 
-    private var pagePins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:]
+    private var pagePins: [UInt64: Element] = [:]
     private(set) var needsSwiftPins = false
     private var pinsChanged = false
 
     func observe(_ command: [Value]) -> LoomRustReader? { page?.observe(command) }
 
-    func positionPins(_ plugin: LoomRowPins) {
-        guard view.rustDeferredLayout, !isWorking, !needsSwiftPins else { return }
-        var shifts: [UInt64: CGFloat] = [:]
-        for (id, element) in pagePins {
-            if let shift = plugin.shift(for: element) { shifts[id] = shift }
-            pinnedLayers[ObjectIdentifier(element)]?.placePin(shifts[id] ?? 0)
+    func slidePins(_ command: [Value], _ state: LoomRowPinState) -> Bool {
+        guard view.rustDeferredLayout, !isWorking, !needsSwiftPins, !pagePins.isEmpty else { return false }
+        let y = state.present(observe(command), pins: pagePins) { element, shift, fixed in
+            display.placePin(pinnedLayers[ObjectIdentifier(element)], at: shift, fixed: fixed)
         }
-        guard shifts != pinShifts else { return }
+        guard let offset = y else { return false }
+        display.scrollPins(offset)
         if !view.renderer.playingHosts.isEmpty { view.scheduleInlinePlayback() }
-        let values = shifts.map { Value.list([.int(Int(bitPattern: UInt($0.key))), .double($0.value)]) }
-        let moved = mediaPins.values.contains { shifts[$0] != pinShifts[$0] }; if moved { mediaStale = true }
-        if observe([.string("positionPins"), .list(values)]) != nil, !moved || placeMediaSlots() { pinShifts = shifts }
-        else { needsSwiftPins = true; view.wakeSwiftLayout() }
+        guard !mediaPins.isEmpty else { return true }
+        mediaStale = true
+        return placeMediaSlots()
+    }
+
+    func positionPins(_ plugin: LoomRowPins, scrolling: Bool = false) {
+        guard view.rustDeferredLayout, !isWorking, !needsSwiftPins, !pagePins.isEmpty else { return }
+        let plan = plugin.state.projection(pagePins, scale: view.content.contentsScale, scrolling: scrolling, shift: plugin.shift)
+        if !slidePins(plan, plugin.state) { needsSwiftPins = true; view.wakeSwiftLayout() }
     }
 
     private func collectPins(_ plugin: LoomRowPins) -> Bool {
@@ -1619,6 +1623,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         pinnedLayers = [:]
         guard let pins = view.plugin(LoomRowPins.self) else { return }
         if view.rustDeferredLayout { needsSwiftPins = !collectPins(pins); return }
+        display.scrollPins(0)
         if needsSwiftPins { needsSwiftPins = observe([.string("pinEntries")]) == nil }
         forEachName(where: { $0.style.rowPin != .null }) { element, name in
             let layer = display.pinnedLayer(node: UInt32(bitPattern: element.node), ordinal: name)
@@ -1781,7 +1786,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     func stop() {
         forgetMediaSlots()
-        pagePins.removeAll(); pinShifts.removeAll(); pinnedLayers.removeAll(); needsSwiftPins = false; pinsChanged = false
+        pagePins.removeAll(); pinnedLayers.removeAll(); needsSwiftPins = false; pinsChanged = false
         placeFields(inRust: false)
         pageAudio?.endPageAudio()
         moveLayers.removeAll(); capturedMoves = false
@@ -2527,7 +2532,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if next != opening {
             let sameDocument = opening?.document == next.document; opening = next
             guard open() else { return fail("open", reason) }
-            pinShifts.removeAll()
             if !sameDocument { places = []; pagePins.removeAll(); pageStrips.removeAll() }
             if deferred, !sameDocument { guard distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }
             else { guard settleScrolls(&elements), loomRustControls || !deferred || distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }

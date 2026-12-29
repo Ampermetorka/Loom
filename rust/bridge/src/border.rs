@@ -7618,6 +7618,9 @@ control_calls! {
     fn loom_scroll_area(scroll:bool,pager:bool,limit:f64) -> bool = false, scroll && !pager && limit>0.;
     fn loom_scroll_elastic(value:f64,limit:f64) -> f64 = 0., value-loom_motion::clamped(value,limit);
     fn loom_scroll_settle(view:scroll::Viewport) -> i8 = -1, { let mut p=view.position(); if p.horizontal {-1} else { p.settle(p.value); i8::from(p.sticks_to_bottom) } };
+    fn loom_span_place(start:f64,end:f64,height:f64,line:f64,offset:f64,scale:f64,viewport:f64,leaders:*const f64,count:usize)
+        -> loom_runtime::display::PinPlacement = loom_runtime::display::PinPlacement { leader: -1, ..Default::default() },
+        lend(leaders, count, |values| scroll::place_pin(loom_runtime::display::PinBounds { start, end, height, line }, offset, scale, viewport, values.unwrap_or_default()));
     fn loom_pin_state(held:bool,bottom:bool,sticky:bool,rtl:bool,value:f64,limit:f64,height:f64,lead:f64,top:f64,end:f64,padding:f64) -> scroll::Pin = scroll::Pin::default(), scroll::pin(held,bottom,sticky,rtl,value,limit,height,lead,top,end,padding);
     fn loom_pin_target(value:f64,before:f64,after:f64,elastic:bool,rtl:bool,old:f64,new:f64) -> f64 = value, scroll::pin_target(value,before,after,elastic,rtl,old,new);
     fn loom_pin_rows(edge:bool,held:bool) -> bool = false, !edge && !held;

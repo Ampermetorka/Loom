@@ -241,11 +241,37 @@ fn a_held_or_pinned_row_stays_in_the_content_of_its_mask() {
         let nodes = &state.previous.nodes;
         assert_eq!(nodes.iter().filter(|(_, node)| matches!(node.style.kind, HELD | PINNED)).count(), holders);
         let mask = &nodes.iter().find(|(_, node)| node.style.kind == 19).unwrap().1;
-        assert_eq!((mask.style.args[0], mask.children.len()), (3., 4), "{holders} {held:?}");
+        if page == pinned {
+            assert_eq!((mask.style.args[0], mask.children.len()), (1., 2));
+            let content = &nodes.iter().find(|(id, _)| *id == mask.children[0]).unwrap().1;
+            assert_eq!(content.style.kind, PIN_SCROLL);
+            assert_eq!(content.children, nodes.iter().filter(|(_, n)| n.style.kind == PINNED).map(|(id, _)| *id).collect::<Vec<_>>());
+        } else {
+            assert_eq!((mask.style.args[0], mask.children.len()), (3., 4), "{holders} {held:?}");
+        }
         drop(state);
         assert!(crate::free(id));
     }
     assert!(crate::free(plain) && crate::free(pinned));
+}
+
+#[test]
+fn pins_in_a_stencil_scroll_separately_from_its_content() {
+    let tree = collected(crate::page::motion_tests::hosted(test_page(r##"
+        ZStack {
+            Rect().fill("#dddddd").frame(width: 80, height: 40).rowPin(id: "a", from: 0, line: 0)
+        }.mask {
+            Rect().fill("#000000").frame(width: 60, height: 40).rowPin(id: "b", from: 1, line: 0)
+        }
+    "##)));
+    let node = |id| &tree.nodes.iter().find(|n| n.0 == id).unwrap().1;
+    let mask = &tree.nodes.iter().find(|(_, n)| n.style.kind == 19).unwrap().1;
+    assert_eq!((mask.style.args[0], mask.children.len()), (1., 2));
+    for &id in &mask.children {
+        assert_eq!(node(id).style.kind, PIN_SCROLL);
+        assert_eq!(node(id).children.len(), 1);
+        assert_eq!(node(node(id).children[0]).style.kind, PINNED);
+    }
 }
 
 #[test]

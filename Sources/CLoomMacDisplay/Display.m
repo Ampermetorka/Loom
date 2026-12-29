@@ -241,6 +241,70 @@ enum {
 - (id<CAAction>)actionForKey:(NSString *)event { return (id)NSNull.null; }
 @end
 
+@class LoomPinGroup;
+
+@interface LoomPinnedLayer : LoomDisplayLayer
+@property(nonatomic, weak) LoomPinGroup *group;
+@property(nonatomic) BOOL fixed;
+@end
+
+@implementation LoomPinnedLayer
+@end
+
+@interface LoomPinGroup : LoomDisplayLayer
+@property(nonatomic) BOOL regroup;
+- (void)order:(NSArray<LoomPinnedLayer *> *)layers;
+- (void)slide:(CGFloat)offset;
+@end
+
+@implementation LoomPinGroup {
+    NSArray<LoomPinnedLayer *> *_order;
+    NSMutableArray<LoomDisplayLayer *> *_tracks;
+    NSUInteger _used;
+    CGFloat _offset;
+}
+
+- (void)order:(NSArray<LoomPinnedLayer *> *)layers {
+    if ([_order isEqualToArray:layers]) return;
+    _order = layers;
+    for (LoomPinnedLayer *layer in layers) layer.group = self;
+    if (!_tracks) _tracks = [NSMutableArray array];
+    while (_tracks.count < (layers.count + 1) / 2) [_tracks addObject:LoomDisplayLayer.layer];
+    _regroup = YES;
+    [self slide:_offset];
+}
+
+- (void)slide:(CGFloat)offset {
+    if (_regroup) {
+        _regroup = NO;
+        _used = 0;
+        NSMutableArray *order = [NSMutableArray array];
+        for (NSUInteger i = 0; i < _order.count;) {
+            if (_order[i].fixed) {
+                [order addObject:_order[i++]];
+            } else {
+                NSUInteger start = i;
+                while (i < _order.count && !_order[i].fixed) ++i;
+                CALayer *track = _tracks[_used++];
+                NSArray *children = [_order subarrayWithRange:NSMakeRange(start, i - start)];
+                if (![track.sublayers isEqualToArray:children]) track.sublayers = children;
+                [order addObject:track];
+            }
+        }
+        for (NSUInteger i = _used; i < _tracks.count; ++i) {
+            if (_tracks[i].sublayers.count) _tracks[i].sublayers = nil;
+            [order addObject:_tracks[i]];
+        }
+        if (![self.sublayers isEqualToArray:order]) self.sublayers = order;
+    } else if (_offset == offset) return;
+    _offset = offset;
+    for (NSUInteger i = 0; i < _used; ++i) {
+        CALayer *track = _tracks[i];
+        if (track.sublayerTransform.m42 != -offset) track.sublayerTransform = CATransform3DMakeTranslation(0, -offset, 0);
+    }
+}
+@end
+
 @interface LoomProtectedLayer : LoomDisplayLayer
 @property (nonatomic, weak) LoomMacDisplay *owner;
 - (void)verifyMask;
@@ -759,6 +823,7 @@ static const uint32_t shaderGroup = 41;
 static const uint32_t displacementGroup = 44;
 static const uint32_t wallpaperPattern = 42;
 static const uint32_t rowPinned = 43;
+static const uint32_t pinScroll = 52;
 static const uint32_t particleImage = 45;
 static CGPathRef displayPath(const LayerStyle *s, const uint8_t *bytes, size_t length, NSMutableArray **outDash) {
     const double (*rows)[7] = (const double (*)[7])bytes;
@@ -1236,6 +1301,7 @@ id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, 
     NSString *_fallbackReason;
     NSMutableSet<NSString *> *_missingPictures;
     NSMapTable<NSNumber *,CALayer *> *_pinned;
+    NSHashTable<LoomPinGroup *> *_pinScrolls;
     NSArray<CALayer *> *_found;
 }
 
@@ -1826,6 +1892,20 @@ static void finishPooledLayers(LoomMacDisplay *display) {
     return layer;
 }
 
+- (void)scrollPins:(CGFloat)offset {
+    for (LoomPinGroup *group in _pinScrolls) [group slide:offset];
+}
+
+- (void)placePin:(CALayer *)layer at:(CGFloat)y fixed:(BOOL)fixed {
+    if (![layer isKindOfClass:LoomPinnedLayer.class]) return;
+    LoomPinnedLayer *pin = (LoomPinnedLayer *)layer;
+    if (pin.fixed != fixed) {
+        pin.fixed = fixed;
+        pin.group.regroup = YES;
+    }
+    if (pin.transform.m42 != y) pin.transform = CATransform3DMakeTranslation(0, y, 0);
+}
+
 - (CALayer *)pinnedLayerOfNode:(uint32_t)node ordinal:(uint32_t)ordinal {
     return [_pinned objectForKey:@((uint64_t)node << 32 | ordinal)];
 }
@@ -2072,6 +2152,12 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 if (count > 0) ((LoomDisplayLayer *)parent)->_dirty |= LoomDirtySublayers;
                 else if (!((LoomDisplayLayer *)parent)->_kept && !((LoomDisplayLayer *)parent)->_inlineMedia) ((LoomDisplayLayer *)parent)->_dirty &= ~LoomDirtySublayers;
             }
+            if ([parent isKindOfClass:LoomPinGroup.class]) {
+                NSMutableArray *order = [NSMutableArray arrayWithCapacity:count];
+                for (size_t i = 0; i < count; ++i) [order addObject:getLayer(display->_layers, children[i])];
+                [(LoomPinGroup *)parent order:order];
+                return true;
+            }
             if (s->kind == wallpaperPattern) {
                 NSMutableArray *order = [NSMutableArray arrayWithCapacity:count];
                 for (size_t i=0;i<count;i++) [order addObject:getLayer(display->_layers, children[i])];
@@ -2180,7 +2266,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             return true;
     }
     CALayer *layer = getLayer(display->_layers, identifier);
-    BOOL group = (s->kind >= 3 && s->kind <= 8) || s->kind == 14 || s->kind == 18 || s->kind == 19 || s->kind == 21 || s->kind == 23 || s->kind == 33 || s->kind == wallpaperPattern || s->kind == heldRow || s->kind == rowPinned || s->kind == captureGroup || (s->kind >= 25 && s->kind <= 27);
+    BOOL group = (s->kind >= 3 && s->kind <= 8) || s->kind == 14 || s->kind == 18 || s->kind == 19 || s->kind == 21 || s->kind == 23 || s->kind == 33 || s->kind == wallpaperPattern || s->kind == heldRow || s->kind == rowPinned || s->kind == pinScroll || s->kind == captureGroup || (s->kind >= 25 && s->kind <= 27);
     CGRect bounds = (CGRect){group ? CGPointMake(s->frame[0] + s->inner[0],s->frame[1] + s->inner[1]) : CGPointZero,frame.size};
     if (s->kind == 6) {
         frame.origin.x += bounds.size.width * s->color[0];
@@ -2229,7 +2315,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             dl = protected;
             layer = dl;
         } else {
-            dl = dequeuePlain(display, s->kind);
+            dl = s->kind == pinScroll ? LoomPinGroup.layer : s->kind == rowPinned ? LoomPinnedLayer.layer : dequeuePlain(display, s->kind);
             layer = dl;
         }
         setObj(display->_layers, identifier, layer);
@@ -2286,6 +2372,11 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             break;
         case heldRow:
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
+            break;
+        case pinScroll:
+            if (dl) dl->_dirty |= LoomDirtyUnpoolable;
+            if (!display->_pinScrolls) display->_pinScrolls = [NSHashTable weakObjectsHashTable];
+            [display->_pinScrolls addObject:(LoomPinGroup *)layer];
             break;
         case rowPinned:
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;

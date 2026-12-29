@@ -39,7 +39,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private var concealed: [ElementLink] = [], hasAirborne = false, concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
     private var heldPagers: [ObjectIdentifier: Bool] = [:], pagerStepped = false
     private var pinTable: (scroll: Int, rows: LoomPinRows)?
-    private var pins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:], pinEntriesRead: [LoomRowPinEntry]?
+    private var pins: [UInt64: Element] = [:], pinEntriesRead: [LoomRowPinEntry]?
     final class RowGhost {
         fileprivate let id: Int
         fileprivate weak var page: RustHostedPage?
@@ -467,7 +467,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private func open(_ runtime: LoomRuntime, _ palette: Palette, _ surface: Surface, _ names: Value?) -> Bool {
         session?.stopPageRows()
         (session, reason, self.surface) = (nil, nil, surface)
-        (pins, pinShifts, pinEntriesRead, pinTable) = ([:], [:], nil, nil)
+        (pins, pinEntriesRead, pinTable) = ([:], nil, nil)
         (slides, ghosts, fades, recordsRows, hasTurned, drafts, raised, found, uncovered) = ([], [:], [], false, false, [], [], [], [:])
         (usesSwipes, isSwiping, held, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
         let glass = ["glassBase": nil, "glassBaseLight": "light", "glassBaseDark": "dark"].compactMapValues { palette.baseGlassTint($0) }
@@ -510,13 +510,12 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return entries
     }
 
-    func placePins(_ shift: (Element) -> CGFloat?) -> Bool {
-        let shifts = pins.compactMapValues(shift)
-        guard shifts != pinShifts else { return true }
-        let values = shifts.map { Value.list([.int(Int(bitPattern: UInt($0.key))), .double($0.value)]) }
-        guard observe([.string("positionPins"), .list(values)]) != nil else { return false }
-        pinShifts = shifts
-        return tick()
+    func slidePins(_ command: [Value], _ state: LoomRowPinState) -> Bool {
+        !pins.isEmpty && state.present(observe(command), pins: pins) != nil && tick()
+    }
+
+    func placePins(_ state: LoomRowPinState, scale: CGFloat, _ shift: (Element) -> CGFloat?) -> Bool {
+        pins.isEmpty || slidePins(state.projection(pins, scale: scale, shift: shift), state)
     }
 
     private func path(_ element: Element) -> [Value]? { var known: [ObjectIdentifier: [Value]] = [:]; return runtime?.pagePath(to: element, &known) }

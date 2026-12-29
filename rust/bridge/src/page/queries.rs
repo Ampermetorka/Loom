@@ -923,6 +923,38 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if !page.turn_told(id as u64, action, number(now)?, &mut live.metrics).ok()? { return None }
             w.byte(1)?;
         }
+        [Input::Text("scrollPins"), offset, ref args @ ..] => {
+            use loom_runtime::{display::PinSpan, identity::InstanceId};
+            let offset = number(offset)?;
+            let previous = if let [scale, Input::List(entries), Input::Bool(scrolling)] = args {
+                let spans = entries.iter().map(|&entry| {
+                    let Input::List(&[Input::Int(id), shift, before, after, Input::Bool(content), Input::Bool(snap_difference), Input::Bool(fractional)]) = entry else { return None };
+                    Some((InstanceId(id as u64), number(shift)?, PinSpan {
+                        before: number(before)?, after: number(after)?, content, snap_difference, fractional,
+                    }))
+                }).collect::<Option<Vec<_>>>()?;
+                page.track_pins(&spans, offset, number(*scale)?).ok()?.filter(|_| *scrolling)
+            } else if args.is_empty() && page.slide_pins(offset) {
+                None
+            } else {
+                w.byte(0)?;
+                return Some(w.0);
+            };
+            let pins = page.pin_scroll()?;
+            w.byte(1)?;
+            w.floats(&[offset, pins.offset])?;
+            if args.is_empty() {
+                w.count(0)?;
+            } else {
+                let updates: Vec<_> = pins.updates(previous.as_deref()).collect();
+                w.count(updates.len())?;
+                for (id, shift, fixed) in updates {
+                    w.u64(id.0)?;
+                    w.floats(&[shift])?;
+                    w.byte(fixed.into())?;
+                }
+            }
+        }
         [Input::Text("positionPins"), Input::List(entries)] => {
             let pins = entries.iter().map(|&entry| {
                 let Input::List(&[Input::Int(id), shift]) = entry else { return None };

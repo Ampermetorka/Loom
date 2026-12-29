@@ -3749,3 +3749,6 @@ VStack(spacing: 0) {
     assert!(wheel_target(id, 210., 660., Some(false), Slide::default()).is_none());
     assert!(crate::free(id));
 }
+
+#[cfg(test)]
+mod pin_tests;
