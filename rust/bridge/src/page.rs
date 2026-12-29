@@ -21,6 +21,8 @@ mod disabled_tests;
 #[cfg(test)]
 mod state_tests;
 #[cfg(test)]
+mod document_tests;
+#[cfg(test)]
 mod sticky_neighbour;
 pub(crate) mod host;
 mod input;
