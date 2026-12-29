@@ -9570,24 +9570,7 @@ use crate::flight;
 
 numbers!(ControlRect);
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_flight_frames(viewport:flight::Viewport, lengths:*const i64, channels:usize, samples:*const f64, count:usize, output:*mut ControlRect, capacity:usize) -> bool {
-    guard(false,||{
-        if channels!=8 || capacity>65536 || count>capacity*8 || overlaps(samples,count,output,capacity) || overlaps(lengths,channels,output,capacity) {return false;}
-        lend(lengths,channels,|sizes|{
-            lend(samples,count,|data|{
-                lend_written(output,capacity,|out|{
-                    let (Some(sizes),Some(data),Some(out))=(sizes,data,out) else {return false;};
-                    viewport.project(sizes,data,out)
-                })
-            })
-        })
-    })
-}
-
 control_calls! {
-    fn loom_flight_contents(layer:ControlRect,attached:ControlRect,flipped:bool) -> ControlRect = ControlRect::default(), flight::contents(layer,attached,flipped);
-    fn loom_flight_landing(since:f64,delay:f64,duration:f64,limit:f64) -> f64 = f64::NAN, since+delay.min(limit)+duration.min(limit);
     fn loom_flight_prune(count:isize) -> bool = false, flight::prune(count);
     fn loom_reorder_offset(index:isize,delta:isize,low:isize,high:isize) -> isize = -1, nav::reorder_offset(index,delta,low,high);
     fn loom_reorder_spring(drag:DragInput,followed:bool) -> bool = false, drag.springs(followed);
