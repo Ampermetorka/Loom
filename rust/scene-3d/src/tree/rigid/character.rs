@@ -61,6 +61,11 @@ impl Character {
         self.jump = speed.clamp(0., 100.);
     }
 
+    pub(super) fn placed(&mut self) {
+        self.vy = 0.;
+        self.last = None;
+    }
+
     fn advance(p: &mut V3, delta: V3, hit: ShapeCastHit) {
         let length = delta.len();
         if length > 1e-9 {
@@ -275,8 +280,7 @@ impl Walker {
     }
 
     pub fn placed(&mut self) {
-        self.state.vy = 0.;
-        self.state.last = None;
+        self.state.placed();
     }
 
     pub fn grounded(&self) -> bool {

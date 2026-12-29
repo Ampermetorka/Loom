@@ -643,6 +643,9 @@ impl Bodies {
                 world.set_transform(handle, v, world.rotation(handle));
                 world.set_linear_velocity(handle, V3::ZERO);
                 world.set_angular_velocity(handle, V3::ZERO);
+                if let Some(c) = self.live.iter_mut().find(|b| b.handle == handle).and_then(|b| b.character.as_mut()) {
+                    c.placed();
+                }
             }
             _ => return false,
         }

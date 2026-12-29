@@ -1581,6 +1581,39 @@ fn a_character_walks_a_step_up_and_stops_at_the_wall() {
 }
 
 #[test]
+fn a_placed_character_drops_its_fall_speed() {
+    use loom_scene_3d::GameAnswer;
+    let document = compile(
+        r#"state hero = "hero"
+        state x = 0
+        state y = 5
+        state z = 0
+        Scene3D(camera: .perspective(fov: 50, position: [0, 6, 10])) {
+            Mesh(.box).size([0.6, 1.8, 0.6]).position([0, 5, 0]).body3d(.character).id("hero")
+        }.frame(height: 300)"#,
+    );
+    let session = Session::open(
+        decode(&document, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut scene = DocumentScene::new(Trust::User);
+    let (values, args) = (session.values(), session.state());
+    let height = |scene: &mut DocumentScene, frames: usize| {
+        for _ in 0..frames {
+            scene.frame_session(&session, 1, root, 1. / 120., [400., 300.], &mut NoPhysics, &mut Rest).unwrap();
+        }
+        let Some(GameAnswer::Body(b)) = scene.world_query(values, "g3d.body", &args[..1]) else { panic!() };
+        b.position[1]
+    };
+    assert!(height(&mut scene, 120) < 1.);
+    assert!(scene.world_action(values, "g3d.place", &args[..4]));
+    let placed = height(&mut scene, 12);
+    assert!(placed > 4.8, "{placed}");
+}
+
+#[test]
 fn scene_motion_queries_return_swept_hits_contacts_and_fixed_time() {
     use loom_scene_3d::GameAnswer;
     let document = compile(
