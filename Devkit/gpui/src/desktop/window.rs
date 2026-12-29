@@ -196,6 +196,11 @@ pub fn is_title_asked() -> bool {
     PENDING.with_borrow(|p| p.title.is_some())
 }
 
+#[cfg(all(test, feature = "capture"))]
+pub(super) fn wake_is_asked() -> bool {
+    PENDING.with_borrow(|p| p.wake.is_some())
+}
+
 #[cfg(feature = "capture")]
 pub fn is_shield_asked() -> bool {
     PENDING.with_borrow(|p| p.rust_guarded || p.shield == Some(true))
