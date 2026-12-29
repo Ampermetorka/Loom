@@ -281,8 +281,17 @@ impl Stage {
 }
 
 impl Part {
-    fn visible(&self, hidden: usize) -> bool {
-        hidden == 0 || self.items.end > hidden
+    pub(super) fn reach(&self, stage: &mut Stage) -> Option<Bounds<Pixels>> {
+        let area = match &self.draw {
+            Draw::Host(_) => self.clip,
+            Draw::Arc(arc) => arc.reach(stage)?,
+            Draw::Picture(_, draw, _) => draw.bounds.intersect(&draw.image),
+            #[cfg(feature = "desktop")]
+            Draw::Scene(step) => step.draw.bounds.intersect(&step.draw.image),
+            #[cfg(feature = "desktop")]
+            Draw::Blink(step) => step.bounds,
+        };
+        Some(area.intersect(&self.clip))
     }
 
     pub(super) fn limited(&self, room: &Bounds<Pixels>, above: impl IntoIterator<Item = Bounds<Pixels>>) -> Self {
@@ -366,8 +375,7 @@ impl Scene {
     }
 
     pub(super) fn visible_parts(&self) -> impl Iterator<Item = &Part> {
-        let hidden = self.hidden();
-        self.parts.iter().filter(move |part| part.visible(hidden))
+        self.parts.iter().filter(|part| !self.is_behind(&part.items))
     }
 
     pub fn has_parts(&self) -> bool {
@@ -393,7 +401,7 @@ impl Scene {
     pub fn step(&self, time: f64) -> Option<Self> {
         let mut scene = self.clone();
         scene.time = time;
-        scene.parts.iter_mut().filter(|part| part.due <= time && part.visible(self.hidden())).all(|part| part.play(time)).then_some(scene)
+        scene.parts.iter_mut().filter(|part| part.due <= time && !self.is_behind(&part.items)).all(|part| part.play(time)).then_some(scene)
     }
 }
 
