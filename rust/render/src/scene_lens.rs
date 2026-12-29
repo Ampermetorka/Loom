@@ -124,19 +124,31 @@ pub fn pressed_program(
         }
     }
     let plan = Plan::new(&scene, 8.)?;
-    let mut builder = Builder::new(ProgramFrame::window(plan.root_pixels));
     let mut glass = Glass::new(plan);
     if let Some(path) = path {
         glass.shape = crate::path_lens::shape(path, &glass.plan, style.dark, scene.scale)?;
     }
     glass.opacity = (opacity < 1.).then_some(opacity);
     glass.press.extend(press.map(|state| light(state, rect, radius, style.dark)));
-    if !builder.glass(&glass, None) {
-        return None;
-    }
-    let program = builder.finish()?;
-    let mut bytes = Vec::new();
-    program.encode_into(&mut bytes).then_some(bytes)
+    encode(&glass)
+}
+
+pub fn warmup_program() -> Option<Vec<u8>> {
+    let mut scene = Recipe::default().scene(
+        "panel",
+        Size::new(360., 800.),
+        2.,
+        &[(Rect::new(12., 12., 110., 48.), 24.)],
+        1.,
+    );
+    scene.render_options.target_gamma = 2.2;
+    encode(&Glass::new(Plan::new(&scene, 8.)?))
+}
+
+fn encode(glass: &Glass) -> Option<Vec<u8>> {
+    let mut builder = Builder::new(ProgramFrame::window(glass.plan.root_pixels));
+    builder.glass(glass, None).then_some(())?;
+    builder.finish()?.encoded()
 }
 
 fn shade(scene: &mut Scene, style: GlassStyle) {

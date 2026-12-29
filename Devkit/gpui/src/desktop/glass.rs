@@ -614,8 +614,17 @@ pub fn is_allowed() -> bool {
 
 const PREPARED: [(u32, u32); 11] = [(1, 1), (4, 12), (2, 3), (3, 9), (2, 2), (3, 5), (4, 10), (4, 11), (4, 13), (7, 21), (7, 22)];
 
-pub fn prepare(window: &gpui::Window) {
+fn lens_sample() -> Option<BackdropEffect> {
+    crate::glass::decode_transient(&loom_render::scene_lens::warmup_program()?)
+}
+
+pub fn prepare(window: &gpui::Window, cx: &gpui::App) {
     prepare_programs(|shader, points| window.prepare_effect_shader(shader, points));
+    if is_allowed() && window.supports_backdrop_effects() {
+        for effect in [lens_sample(), super::backdrop::Backdrop::sample()].into_iter().flatten() {
+            window.prepare_backdrop_effect(&effect, cx);
+        }
+    }
 }
 
 fn prepare_programs(mut prepare: impl FnMut(gpui::EffectShader, gpui::EffectEntryPoints)) {
@@ -934,6 +943,25 @@ mod tests {
 
     fn resolve_direct(bytes: &[u8]) -> Option<Glass> {
         PROGRAMS.with_borrow_mut(|cache| cache.resolve(bytes))
+    }
+
+    #[test]
+    fn the_first_window_prepares_the_shaders_of_day_and_night_glass() {
+        let key = |step: &EffectStep| {
+            let (source, points) = step.shader();
+            (source.key(), points)
+        };
+        let sample = lens_sample().unwrap();
+        let ready: Vec<_> = sample.steps.iter().map(key).collect();
+        for bytes in [
+            include_bytes!("../glass/fixtures/regular-pill-day-0.bin"),
+            include_bytes!("../glass/fixtures/regular-pill-night-0.bin"),
+        ] {
+            let effect = crate::glass::decode_transient(bytes).unwrap();
+            for step in &effect.steps {
+                assert!(ready.contains(&key(step)), "{:?}", key(step).1);
+            }
+        }
     }
 
     #[test]

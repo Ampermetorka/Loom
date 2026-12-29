@@ -2283,14 +2283,16 @@ pub fn loom_host_run(
         super::idle::watch(cx);
         follow_memory(cx);
         let first = options(0, title, extent, None, cx);
-        let window = cx.open_window(first, screen);
+        let window = cx.open_window(first, |window, cx| {
+            glass::prepare(window, cx);
+            screen(window, cx)
+        });
         let mut ready = futures::stream::select(media::notify().map(|_| false), signals().map(|_| true));
         cx.spawn(async move |cx| {
             let Some(window) = opened(window, cx).await else {
                 cx.update(refuse);
                 return Ok(());
             };
-            window.update(cx, |_, window, _| glass::prepare(window))?;
             window.update(cx, |_, window, cx| stay::began(window, cx))?;
             #[cfg(target_os = "linux")]
             window.update(cx, |_, window, cx| super::activation::follow(window, cx))?;

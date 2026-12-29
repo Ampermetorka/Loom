@@ -9,7 +9,7 @@ use gpui::{
 use safer_ffi::prelude::*;
 use std::{ops::Range, rc::Rc};
 
-const SHADER: EffectShader = EffectShader { label: "backdrop", source: include_str!("backdrop.wgsl"), half_source: None };
+static SHADER: EffectShader = EffectShader { label: "backdrop", source: include_str!("backdrop.wgsl"), half_source: None };
 const LEVELS: usize = 32;
 const PARAMS: usize = 32;
 const SIDE: f32 = 32.;
@@ -43,6 +43,15 @@ pub fn step(sigma: f32) -> f32 {
 }
 
 impl Backdrop {
+    pub(super) fn sample() -> Option<BackdropEffect> {
+        Self {
+            bounds: rect(0., 0., 160., 48.),
+            radii: Corners::default(),
+            look: LoomBackdrop { blur: 20., saturation: 1., opacity: 1., ..Default::default() },
+            levels: [1.; LEVELS],
+        }.effect(1., rect(0., 0., 160., 48.))
+    }
+
     pub(in crate::desktop) fn place(&mut self, bounds: Bounds<Pixels>, scale: f32, opacity: f32) {
         self.bounds = bounds;
         self.radii *= scale;
