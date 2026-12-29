@@ -566,6 +566,7 @@ void loom_host_stage_frame(float width, float height, float scale, double time, 
 void loom_host_page_begin(void);
 void loom_host_page_begin_at(double time);
 void loom_host_page_part(uint32_t part, uint32_t holds);
+bool loom_host_page_public_picture(uint64_t handle, float width, float height, float scale, float x, float y);
 bool loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background);
 void loom_host_page_ready(uint64_t occurrence);
 void loom_host_page_child_ready(uint64_t owner, uint64_t occurrence);

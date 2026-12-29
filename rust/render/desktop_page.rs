@@ -59,6 +59,7 @@ pub struct NativePage {
     report_revision: Option<(u64, u64, u64)>,
     paragraphs: resources::Paragraphs,
     empty_secret_host: bool,
+    redacting: bool,
     attached: std::collections::HashSet<u64>,
     unprotected: Option<(u64, u64)>,
     guarded: bool,
@@ -413,6 +414,7 @@ impl NativePage {
     }
 
     fn prepare_overlays(&mut self, snapshot: &Snapshot<'_, '_>) -> Result<(), Error> {
+        if self.redacting { return Ok(()); }
         self.edit_menus.prepare(&mut self.resources.edit_menus, &mut self.paragraphs, snapshot)?;
         self.tooltip.prepare(&mut self.resources.tooltip, &mut self.paragraphs, snapshot)
     }
@@ -455,11 +457,12 @@ impl NativePage {
         snapshot: &Snapshot<'_, '_>,
         strict: bool,
     ) -> Result<(), (String, Error)> {
-        let empty_secret_host = strict || snapshot.layout.fields.empty_secret_host;
+        let empty_secret_host = !self.redacting && (strict || snapshot.layout.fields.empty_secret_host);
         if self.empty_secret_host != empty_secret_host || self.pictures.proof_appearance.is_some() != strict {
             let stands_in = self.pictures.stands_in.take();
             *self = Self {
                 empty_secret_host,
+                redacting: self.redacting,
                 background: self.background,
                 background_changes: self.background_changes,
                 scenes: self.scenes.restarted(),
@@ -485,7 +488,7 @@ impl NativePage {
                 self.public = None;
                 self.guarded = false;
             } else {
-                let protection = protection::inspect(snapshot, self.empty_secret_host)
+                let protection = protection::projection(snapshot, self.empty_secret_host, self.redacting)
                     .map_err(|e| ("capture protection".into(), e))?;
                 self.unprotected = (protection.public.is_none() && !protection.watched).then_some(session_key);
                 self.public = protection.public;
@@ -790,6 +793,7 @@ pub(crate) struct DesktopPage {
     dust_changes: u64,
     dust_count: usize,
     root: NativePage,
+    protected_history: bool,
     children: Vec<(String, u64, NativePage)>,
     empty: Vec<String>,
     empty_used: usize,
@@ -1039,6 +1043,41 @@ impl DesktopPages {
         shown
     }
 
+    pub(crate) fn public_picture(&self, handle: u64, surface: Surface, placing: Placing) -> Result<bool, Error> {
+        surface.validate()?;
+        if !super::stage(|stage| stage.layers.is_in_panel()) { return Err(Error::Resource); }
+        let (source, root, top) = self.pages.iter().find_map(|(id, _, page)| {
+            if *id == handle { return Some((page, &page.root, true)); }
+            page.children[..page.used].iter().enumerate().find_map(|(i, (_, id, native))| {
+                (*id == handle && page.active_children & (1 << i) != 0).then_some((page, native, false))
+            })
+        }).ok_or(Error::Resource)?;
+        let confirmed = |id, page: &NativePage| {
+            loom_bridge::with_presented_page(id, |snapshot| {
+                (page.resources.text.revision() == Some((&snapshot).into()))
+                    .then(|| snapshot.display.drawing().is_some_and(|d| d.exits.is_leaving()))
+            }).flatten()
+        };
+        let leaving = confirmed(handle, root).ok_or(Error::Resource)?;
+        let mut picture = DesktopPage::default();
+        picture.root.redacting = true;
+        if leaving && top && !source.protected_history
+            && source.children.is_empty() && !source.presenter.reads_below && source.presenter.hides == 0
+            && source.last.is_some_and(|(size, _)| size.width == surface.width && size.height == surface.height && size.scale == surface.scale)
+            && let Some(scene) = &source.presenter.scene
+        {
+            let bounds = super::rect(placing.x, placing.y, surface.width, surface.height);
+            return picture.put(&scene.now(), bounds, placing);
+        }
+        for (i, (name, id, child)) in source.children[..source.used].iter().enumerate() {
+            if source.active_children & (1 << i) == 0 || *id == handle { continue; }
+            if child_key(name, handle).0 != handle { continue; }
+            if confirmed(*id, child).is_none() || !picture.child(name, *id, child.background) { return Err(Error::Resource); }
+            picture.children[picture.used - 1].2.redacting = true;
+        }
+        picture.place(handle, surface, placing, &[], Split::default())
+    }
+
     pub(crate) fn wait(&self, handle: u64, time: f64) -> f64 {
         self.last().map_or(f64::INFINITY, |page| page.wait(handle, time))
     }
@@ -1263,6 +1302,7 @@ impl DesktopPage {
                         || self.dust.contains_key(name) || keys.contains(&(handle, name))
                         || raised.iter().any(|slot| slot.0 == name)
                 })?;
+                self.protected_history |= self.root.unprotected.is_none() || self.used != 0;
                 self.root.prepare_overlays(&snapshot)?;
                 self.ready = Some(stamp.1);
                 self.others.iter_mut().for_each(|other| other.1 = None);
@@ -1385,7 +1425,7 @@ impl DesktopPage {
         if !placing.is_valid() {
             return Err(Error::Geometry);
         }
-        if !super::stage(|stage| stage.is_painting) {
+        if !super::stage(|stage| stage.is_painting || self.root.redacting && stage.layers.is_in_panel()) {
             return self.draw(handle, surface).map(|()| true);
         }
         let (pose, shown, by) = placing.split(surface, placing.zoom == 1. && clips.is_empty());
@@ -1450,7 +1490,7 @@ impl DesktopPage {
         let background = super::faded(background, opacity);
         let by = gpui::point(gpui::px(x), gpui::px(y));
         let (zooms, is_seen, wait) = super::stage(|stage| {
-            if !stage.is_painting || stage.blend.is_some() {
+            if !(stage.is_painting || self.root.redacting && stage.layers.is_in_panel()) || stage.blend.is_some() {
                 return Err(Error::Effect);
             }
             let outer = *stage.clips.last().ok_or(Error::Geometry)?;

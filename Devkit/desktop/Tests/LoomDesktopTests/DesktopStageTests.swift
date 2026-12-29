@@ -6905,7 +6905,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         let child = try document("Rect().fill(\"#0000ff\").fillWidth().fillHeight().preventsCapture(hidden)")
         let parent = try XCTUnwrap(host.surface as? Screen), nested = try XCTUnwrap(child.surface as? Screen)
         parent.embedded = { $0 == "child" ? nested : nil }
-        func draw() { parent.frame(frame.size, scale: 2, time: 0) }
+        func draw() { presentFrame(parent, frame.size, scale: 2) }
         draw()
         let first = try XCTUnwrap(host.snapshotImage(scale: 1))
         XCTAssertEqual(Array(first.pixels.prefix(4)), [255, 0, 0, 255])

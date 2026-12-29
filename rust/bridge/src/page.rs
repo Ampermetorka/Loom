@@ -2262,6 +2262,18 @@ pub fn with_page_snapshot<T>(
     Some(work(snapshot))
 }
 
+pub fn with_presented_page<T>(
+    id: u64,
+    work: impl FnOnce(loom_runtime::page::Snapshot<'_, 'static>) -> T,
+) -> Option<T> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let live = guard.as_mut()?;
+    if live.page.snapshot().ok()?.revision != live.presented? { return None; }
+    live.page.ensure_display().ok()?;
+    Some(work(live.page.snapshot().ok()?))
+}
+
 pub fn with_painted_page<T>(
     id: u64,
     work: impl FnOnce(loom_runtime::page::Snapshot<'_, 'static>) -> T,

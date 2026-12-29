@@ -592,6 +592,14 @@ pub fn loom_host_page_place(handle: u64, width: f32, height: f32, scale: f32, x:
     show_rust_page(handle, |page| page.place(handle, surface, stage::runtime_render::Placing { x, y, zoom, opacity, is_flat, background }))
 }
 
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_page_public_picture(handle: u64, width: f32, height: f32, scale: f32, x: f32, y: f32) -> bool {
+    let surface = stage::runtime_render::Surface { width, height, scale, effects: false };
+    let placement = stage::runtime_render::Placing { x, y, zoom: 1., opacity: 1., is_flat: true, background: 0 };
+    RUST_PAGE.with_borrow(|pages| pages.public_picture(handle, surface, placement).unwrap_or(false))
+}
+
 #[ffi_export]
 pub fn loom_host_page_fallback(page: char_p::Ref<'_>, reason: char_p::Ref<'_>) {
     log_page_failure(page.to_str(), reason.to_str())

@@ -246,22 +246,12 @@ extension Screen: LoomViewSurface {
 
     public var measuresMedia: LoomNativeControlMeasure? {
         get { hostMeasure }
-        set {
-            hostMeasure = newValue
-            let measure = newValue
-            type.measureChild = measure.map { measure in { measure($0, $1.width) } }
-        }
+        set { (hostMeasure, type.measureChild) = (newValue, newValue.map { measure in { measure($0, $1.width) } }) }
     }
 
-    public var measuresControls: LoomNativeControlMeasure? {
-        get { type.measureNative }
-        set { type.measureNative = newValue }
-    }
+    public var measuresControls: LoomNativeControlMeasure? { get { type.measureNative } set { type.measureNative = newValue } }
 
-    public var nativeControls: Set<NodeKind> {
-        get { painter.nativeControls }
-        set { painter.nativeControls = newValue }
-    }
+    public var nativeControls: Set<NodeKind> { get { painter.nativeControls } set { painter.nativeControls = newValue } }
 
     public func conceal(_ element: Element, _ hidden: Bool) { painter.conceal(element, hidden) }
     public func dragFiles(_ paths: [String], picture: (image: LoomPixelImage, frame: CGRect)?) -> Bool {
@@ -307,21 +297,30 @@ extension Screen: LoomViewSurface {
     public func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { leavingOutProtected { picture(of: element, in: frame, over: nil, scale: scale) } }
 
     private func picture(of element: Element, in frame: CGRect, over background: Ink?, scale: CGFloat, cut: CGRect? = nil) -> LoomPixelImage? {
+        let redacted = painter.leavesOutProtected && element === runtime.root && drawsRustPage ? hostedPage?.handle : nil
         wakeForPicture()
-        guard canCapture(element) else { return nil }
+        guard redacted == nil ? canCapture(element) : cut == nil && hosting.map({ $0.parent.protects(around: $0.element) }) != true
+            && documents.allSatisfy({ $0.captureAllowed($0.runtime.root, subtree: true) != nil }) else { return nil }
         let bounds = CGRect(origin: .zero, size: frame.size), painter = painter
         var area = Area(bounds)
         if let cut, shownDocuments.isEmpty, !needsSurroundings(element) {
             area = Area(CGRect(x: cut.minX / scale, y: cut.minY / scale, width: cut.width / scale, height: cut.height / scale))
         }
-        let look = painter.look(element)
-        return PictureSheet.image(frame.size, scale: scale, with: painter) { canvas in
+        var shown = true
+        let image = PictureSheet.image(frame.size, scale: scale, with: painter) { canvas in
             if let cut { loom_panel_crop(Int32(cut.minX), Int32(cut.minY), UInt32(cut.width), UInt32(cut.height)) }
             var canvas = canvas
             background.map { canvas.fill(bounds, $0) }
+            let look = painter.look(element)
+            guard !look.hidden else { return }
+            if let redacted {
+                shown = loom_host_page_public_picture(redacted, Float(size.width), Float(size.height), Float(scale), -Float(frame.minX), -Float(frame.minY))
+                return
+            }
             canvas.t = canvas.t.moved(-Double(frame.minX), -Double(frame.minY))
-            if !look.hidden { betweenFrames(documentOnly: true) { painter.draw(element, look, canvas, area, raised: painter.isPresented(element)) } }
+            betweenFrames(documentOnly: true) { painter.draw(element, look, canvas, area, raised: painter.isPresented(element)) }
         }
+        return shown ? image : nil
     }
 
     public func completed(_ libraries: LoomLibraries) -> LoomLibraries { installed(in: clock.install(in: libraries, for: document)) }
