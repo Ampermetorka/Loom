@@ -164,11 +164,7 @@ public enum LoomListMerge {
         let nr = right.count
         var oldIndexById: [ID: Int] = [:]
         oldIndexById.reserveCapacity(nl)
-        var i = 0
-        while i < nl {
-            oldIndexById[id(left[relative: i])] = i
-            i += 1
-        }
+        for i in 0..<nl { oldIndexById[id(left[relative: i])] = i }
 
         var matchedOld = [Int](repeating: -1, count: nr)
         var j = 0
@@ -273,26 +269,14 @@ public enum LoomListMerge {
 
         @inline(__always)
         func appendUpdate(newIdx: Int, item: T, oldIdx: Int) {
-            let k = key(item)
-            if let patch, let op = patch(left[relative: oldIdx], item, k, newIdx + indexOffset) {
+            let k = key(item), old = left[relative: oldIdx], at = newIdx + indexOffset
+            if let op = patch?(old, item, k, at) ?? LoomListMerge.diffUpdateOp(key: k, old: record(old), new: record(item), at: at) {
                 ops.append(op)
-            } else {
-                let oldRec = record(left[relative: oldIdx])
-                let newRec = record(item)
-                if let op = LoomListMerge.diffUpdateOp(key: k, old: oldRec, new: newRec, at: newIdx + indexOffset) {
-                    ops.append(op)
-                }
             }
         }
 
-        for (newIdx, item, oldIdx) in movedUpdates {
-            appendUpdate(newIdx: newIdx, item: item, oldIdx: oldIdx)
-        }
-
-        for (newIdx, item, oldIdx) in result.updated {
-            appendUpdate(newIdx: newIdx, item: item, oldIdx: oldIdx)
-        }
-
+        for (newIdx, item, oldIdx) in movedUpdates { appendUpdate(newIdx: newIdx, item: item, oldIdx: oldIdx) }
+        for (newIdx, item, oldIdx) in result.updated { appendUpdate(newIdx: newIdx, item: item, oldIdx: oldIdx) }
         return ops
     }
 
@@ -301,17 +285,25 @@ public enum LoomListMerge {
         let update = LoomListOp.update(key: key, record: new, at: index)
         guard case let .record(a) = old, case let .record(b) = new else { return update }
         let limit = loom_list_patch_limit(a.count, b.count)
-        let aligned = a.shape.hasSameKeys(as: b.shape)
-        var matched = 0, changed: [Int] = []
-        for i in b.values.indices {
-            if let prior = aligned ? a.values[i] : a[b.shape.keys[i]] {
-                matched += 1
-                if LazyEdit.same(prior, b.values[i]) { continue }
+        var changed: [Int] = []
+        if a.shape.hasSameKeys(as: b.shape) {
+            let left = a.values, right = b.values
+            for i in right.indices where !LazyEdit.same(left[i], right[i]) {
+                guard changed.count < limit else { return update }
+                changed.append(i)
             }
-            guard changed.count < limit else { return update }
-            changed.append(i)
+        } else {
+            var matched = 0
+            for i in b.values.indices {
+                if let prior = a[b.shape.keys[i]] {
+                    matched += 1
+                    if LazyEdit.same(prior, b.values[i]) { continue }
+                }
+                guard changed.count < limit else { return update }
+                changed.append(i)
+            }
+            guard matched == a.count else { return update }
         }
-        guard matched == a.count else { return update }
         if changed.isEmpty { return nil }
         var fields: [String: Value] = [:]
         fields.reserveCapacity(changed.count)
