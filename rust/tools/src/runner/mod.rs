@@ -2,6 +2,7 @@ pub mod ast;
 pub mod bench;
 pub mod budget;
 mod commands;
+pub mod contract_rules;
 pub mod contracts;
 pub mod deliveries;
 pub mod drive;

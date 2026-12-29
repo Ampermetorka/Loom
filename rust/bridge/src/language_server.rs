@@ -82,9 +82,19 @@ mod steps;
 use loom_tools::runner::steps;
 mod fixtures;
 
+#[cfg(not(feature = "language-server"))]
+#[path = "../../tools/src/runner/contract_rules.rs"]
+mod contract_rules;
+#[cfg(feature = "language-server")]
+use loom_tools::runner::contract_rules;
+mod contracts;
+
 pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
     crate::bytes(|| {
-        let result = if kind == 1 {
+        let result = if kind == 2 {
+            let request = loom_compiler::json::read(input, 2_000_032, 12, true)?;
+            contracts::call(&request)
+        } else if kind == 1 {
             let request = loom_compiler::json::read(input, 2_000_032, 4, true)?;
             fixtures::call(&request)
         } else {
