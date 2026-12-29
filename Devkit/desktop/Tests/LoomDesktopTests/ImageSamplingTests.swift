@@ -107,4 +107,16 @@ final class DerivedImageLifetimeTests: XCTestCase {
     func testGrayCopiesFollowTheirOwnersLifetime() throws {
         try verifyCopies(GrayImages.init, byteCount: original.count) { try XCTUnwrap($0.picture($1)) }
     }
+
+    func testNearestCopiesFollowTheirOwnersLifetime() throws {
+        try verifyCopies(SampledImages.init, byteCount: 7 * 5 * 4) {
+            $0.picture($1, .nearest, shown: CGSize(width: 7, height: 5))
+        }
+    }
+
+    func testTrilinearCopiesFollowTheirOwnersLifetime() throws {
+        try verifyCopies(SampledImages.init, byteCount: 4) {
+            $0.picture($1, .trilinear, shown: CGSize(width: 1, height: 1))
+        }
+    }
 }
