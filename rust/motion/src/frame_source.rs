@@ -65,6 +65,7 @@ enum SourceState {
 struct Source {
     state: SourceState,
     used: f64,
+    visible: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -86,11 +87,12 @@ struct Pictures<P> {
     identical_frames: bool,
     total: usize,
     used: f64,
+    visible: bool,
 }
 
 impl<P> Default for Pictures<P> {
     fn default() -> Self {
-        Self { frames: HashMap::new(), asked: None, latest: None, on_screen: None, failed: false, tintable: false, loops: false, identical_frames: false, total: 0, used: 0. }
+        Self { frames: HashMap::new(), asked: None, latest: None, on_screen: None, failed: false, tintable: false, loops: false, identical_frames: false, total: 0, used: 0., visible: false }
     }
 }
 
@@ -123,6 +125,7 @@ pub struct FrameStore<P = FramePixels> {
     pictures: HashMap<FrameKey, Pictures<P>>,
     clocks: HashMap<ClockId, Clock>,
     elements: HashMap<(u64, u64), Element>,
+    swept: bool,
     asks: VecDeque<FrameAsk>,
     request: u64,
     bytes: usize,
@@ -141,6 +144,7 @@ impl<P> Default for FrameStore<P> {
             pictures: HashMap::new(),
             clocks: HashMap::new(),
             elements: HashMap::new(),
+            swept: false,
             asks: VecDeque::new(),
             request: 0,
             bytes: 0,
@@ -232,7 +236,7 @@ impl<P> FrameStore<P> {
         let asks = &mut self.asks;
         let opened = self.sources.entry(frame.key.clone()).or_insert_with(|| {
             asks.push_back(FrameAsk::Open { key: frame.key.clone() });
-            Source { state: SourceState::Opening, used: now }
+            Source { state: SourceState::Opening, used: now, visible: true }
         });
         opened.used = now;
         let pictures = self.pictures.entry(frame.clone()).or_default();
@@ -347,6 +351,7 @@ impl<P> FrameStore<P> {
         if is_broken {
             shown.events.retain(|event| !matches!(event, MediaEvent::Ended { .. }));
         }
+        self.swept = false;
         self.elements.insert(element, Element { clock: id, frame, picture, index, ahead, turn, told, has_failed });
         shown
     }
@@ -372,12 +377,16 @@ impl<P> FrameStore<P> {
 
     fn sweep(&mut self) {
         let now = self.now;
-        let seen: HashSet<&ClockId> = self.elements.values().map(|element| &element.clock).collect();
+        let mut seen: HashSet<&ClockId> = HashSet::new();
+        self.swept = true;
         let mut held: HashSet<(&FrameKey, usize)> = HashSet::new();
         let mut frames: HashSet<&FrameKey> = HashSet::new();
         for element in self.elements.values() {
+            seen.insert(&element.clock);
             frames.insert(&element.frame);
-            held.extend(element.ahead.iter().map(|&index| (&element.frame, index)));
+            if !element.ahead.is_empty() && !self.pictures.get(&element.frame).is_some_and(|pictures| pictures.loops) {
+                held.extend(element.ahead.iter().map(|&index| (&element.frame, index)));
+            }
             if let Some((frame, index)) = &element.picture {
                 frames.insert(frame);
                 held.insert((frame, *index));
@@ -385,7 +394,8 @@ impl<P> FrameStore<P> {
         }
         let keys: HashSet<&str> = frames.iter().map(|frame| frame.key.as_str()).collect();
         for (key, source) in &mut self.sources {
-            if keys.contains(key.as_str()) {
+            source.visible = keys.contains(key.as_str());
+            if source.visible {
                 source.used = now;
             }
         }
@@ -425,23 +435,25 @@ impl<P> FrameStore<P> {
         let bytes = &mut self.bytes;
         self.pictures.retain(|frame, pictures| {
             let is_seen = frames.contains(frame);
+            pictures.visible = is_seen;
             if is_seen {
                 pictures.used = now;
             } else {
                 (pictures.failed, pictures.asked) = (false, None);
             }
-            pictures.frames.retain(|&index, (_, size)| {
-                let keeps = pictures.loops
-                    || if is_seen {
+            if !pictures.loops {
+                pictures.frames.retain(|&index, (_, size)| {
+                    let keeps = if is_seen {
                         held.contains(&(frame, index))
                     } else {
                         pictures.on_screen.or(pictures.latest) == Some(index)
                     };
-                if !keeps {
-                    *bytes -= *size;
-                }
-                keeps
-            });
+                    if !keeps {
+                        *bytes -= *size;
+                    }
+                    keeps
+                });
+            }
             is_seen || !pictures.frames.is_empty()
         });
         let drawn: HashSet<&str> =
@@ -450,7 +462,8 @@ impl<P> FrameStore<P> {
         self.sources.retain(|key, source| {
             let is_failed = matches!(source.state, SourceState::Failed);
             let waits = drawn.contains(key.as_str()) && now - source.used <= KEEP_SECONDS;
-            let is_kept = keys.contains(key.as_str()) || !is_failed && waits;
+            let is_kept = source.visible || !is_failed && waits;
+            self.swept &= is_kept;
             if !is_kept && !is_failed && !unsent.contains(key) {
                 asks.push_back(FrameAsk::Close { key: key.clone() });
             }
@@ -459,6 +472,7 @@ impl<P> FrameStore<P> {
     }
 
     pub fn retain_pixels(&mut self, is_alive: impl Fn(&P) -> bool) {
+        self.swept = false;
         for pictures in self.pictures.values_mut() {
             let bytes = &mut self.bytes;
             let previous_count = pictures.frames.len();
@@ -494,6 +508,7 @@ impl<P> FrameStore<P> {
 
     pub fn open_failed(&mut self, key: &str) {
         if let Some(source) = self.sources.get_mut(key) {
+            self.swept = false;
             source.state = SourceState::Failed;
         }
     }
@@ -521,6 +536,7 @@ impl<P> FrameStore<P> {
         is_tight: bool,
         mut make: impl FnMut(&FrameKey, &[u8]) -> Option<P>,
     ) -> bool {
+        self.swept = false;
         let Some((frame, batch, compares_frames)) = self.pictures.iter_mut().find_map(|(frame, pictures)| {
             let batch = pictures.asked.filter(|batch| batch.request == request)?;
             pictures.asked = None;

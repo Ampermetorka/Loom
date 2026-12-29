@@ -92,6 +92,7 @@ impl<P> FrameStore<P> {
         if self.bytes + needed <= STORE_BYTES {
             return true;
         }
+        self.swept = false;
         let mut held: HashSet<(&FrameKey, usize)> = HashSet::new();
         for element in self.elements.values() {
             held.extend(element.ahead.iter().map(|&index| (&element.frame, index)));
@@ -144,14 +145,15 @@ impl<P> FrameStore<P> {
             self.clocks.remove(&id);
         }
         let is_new = self.elements.get(&at).is_none_or(|known| known.clock != id || known.frame != frame);
-        if is_new {
+        let changes = is_new && (self.elements.contains_key(&at) || !self.refresh_shared_loop(&id, &frame));
+        if changes {
             self.leaving(at);
             self.sweep();
         }
         let asks = &mut self.asks;
         let opened = self.sources.entry(frame.key.clone()).or_insert_with(|| {
             asks.push_back(FrameAsk::Open { key: frame.key.clone() });
-            Source { state: SourceState::Opening, used: now }
+            Source { state: SourceState::Opening, used: now, visible: true }
         });
         opened.used = now;
         let pictures = self.pictures.entry(frame.clone()).or_default();
@@ -178,26 +180,6 @@ impl<P> FrameStore<P> {
             let total = length.saturating_mul(bytes);
             let mine = Held { frame: frame.clone(), first, last, every };
             let settled = before.as_ref().filter(|playing| playing.is_settled && playing.held == mine).map(|playing| playing.piece);
-            let (sharers, whole_bytes, taken, is_held_whole) = sharers(&self.playing, &mine, &id);
-            let standing: usize = self
-                .elements
-                .iter()
-                .filter(|(element, _)| **element != at && !self.playing.contains_key(element))
-                .map(|(_, one)| one.frame.width as usize * 4 * one.frame.height as usize)
-                .sum();
-            let free = (STORE_BYTES / 8 * 7).saturating_sub(whole_bytes);
-            let share = (free / sharers).min(REEL_BYTES);
-            let window = ((share / 2) / bytes).max((free / sharers / 2 / bytes).min(4));
-            let spare = free.saturating_sub(taken + standing);
-            let part = per_second.min(window).min(held / 2).min(spare / 2 / bytes).max(1);
-            let piece = match settled {
-                _ if is_held_whole => 0,
-                Some(0) => 0,
-                Some(before) => before.min(part),
-                None if length <= room && total <= share.min(spare) && whole_bytes + total <= WHOLE_BYTES => 0,
-                None => part,
-            };
-            let piece = if piece == 0 && (length > room || total > WHOLE_BYTES) { part } else { piece };
             let clock = self.clocks.entry(id.clone()).or_insert_with(Clock::default);
             let pass_seconds = (last - first + 1) as f64 / f64::from(info.rate);
             let at_position = |seconds: f64| position_at(seconds, pass_seconds, step_seconds, length);
@@ -221,6 +203,32 @@ impl<P> FrameStore<P> {
                 let is_done = clock.shown.is_some() && is_over(&source, range, info.rate, clock.clock.elapsed(now));
                 let stands = source.resting(range).unwrap_or(if is_done { end_frame(&source, range) } else { first + position * every });
                 (false, stands)
+            };
+            let whole = || settled == Some(0) || self.playing.values().any(|one| one.is_settled && one.piece == 0 && one.held == mine);
+            let (piece, spare) = if !moves || length <= room && total <= WHOLE_BYTES && whole() {
+                (0, 0)
+            } else {
+                let (sharers, whole_bytes, taken, is_held_whole) = sharers(&self.playing, &mine, &id);
+                let standing: usize = self
+                    .elements
+                    .iter()
+                    .filter(|(element, _)| **element != at && !self.playing.contains_key(element))
+                    .map(|(_, one)| one.frame.width as usize * 4 * one.frame.height as usize)
+                    .sum();
+                let free = (STORE_BYTES / 8 * 7).saturating_sub(whole_bytes);
+                let share = (free / sharers).min(REEL_BYTES);
+                let window = ((share / 2) / bytes).max((free / sharers / 2 / bytes).min(4));
+                let spare = free.saturating_sub(taken + standing);
+                let part = per_second.min(window).min(held / 2).min(spare / 2 / bytes).max(1);
+                let piece = match settled {
+                    _ if is_held_whole => 0,
+                    Some(0) => 0,
+                    Some(before) => before.min(part),
+                    None if length <= room && total <= share.min(spare) && whole_bytes + total <= WHOLE_BYTES => 0,
+                    None => part,
+                };
+                let piece = if piece == 0 && (length > room || total > WHOLE_BYTES) { part } else { piece };
+                (piece, spare)
             };
             let wanted = if !moves {
                 vec![stands]
@@ -291,8 +299,9 @@ impl<P> FrameStore<P> {
             reel.events.retain(|event| !matches!(event, MediaEvent::Ended { .. }));
         }
         let turn = self.turns.get(&owner).copied().unwrap_or(0);
+        self.swept &= matches!(id, ClockId::Shared(_));
         self.elements.insert(at, Element { clock: id, frame: frame.clone(), picture: None, index: None, ahead, turn, told, has_failed });
-        if is_new {
+        if changes {
             self.sweep();
         }
         if let Some((first, step, mut count)) = ask {
@@ -316,6 +325,24 @@ impl<P> FrameStore<P> {
         self.pictures.get(frame)?.frames.get(&index).map(|(pixels, _)| pixels)
     }
 
+    fn refresh_shared_loop(&mut self, id: &ClockId, frame: &FrameKey) -> bool {
+        if !self.swept
+            || !matches!(id, ClockId::Shared(_))
+            || !self.pictures.get(frame).is_some_and(|pictures| pictures.visible)
+            || self.sources.values().any(|source| !source.visible && self.now - source.used > super::KEEP_SECONDS)
+            || !self.elements.values().any(|other| other.clock == *id && other.frame == *frame)
+        {
+            return false;
+        }
+        for source in self.sources.values_mut().filter(|source| source.visible) {
+            source.used = self.now;
+        }
+        for pictures in self.pictures.values_mut().filter(|pictures| pictures.visible) {
+            pictures.used = self.now;
+        }
+        true
+    }
+
     fn leaving(&mut self, at: (u64, u64)) {
         let Some(known) = self.elements.get(&at) else { return };
         if let Some(clock) = self.clocks.get_mut(&known.clock) {
@@ -335,8 +362,10 @@ impl<P> FrameStore<P> {
         self.leaving((owner, element));
         self.refused.remove(&(owner, element));
         self.playing.remove(&(owner, element));
-        self.elements.remove(&(owner, element));
-        self.sweep();
+        let removed = self.elements.remove(&(owner, element));
+        if removed.is_none_or(|old| old.picture.is_some() || !self.refresh_shared_loop(&old.clock, &old.frame)) {
+            self.sweep();
+        }
     }
 
     pub fn clock_at(&mut self, now: f64, is_active: bool, is_reduced: bool) {
@@ -376,6 +405,77 @@ mod tests {
             }
         }
         panic!("the reel never settled");
+    }
+
+    #[test]
+    fn whole_loop_copies_share_frames_as_rows_enter_and_leave() {
+        let mut store = FrameStore::default();
+        let name = "frames:a:loop";
+        let (first, _) = run(&mut store, 1., name, 24, 36);
+        assert_eq!(first.frames, (0..36).collect::<Vec<_>>());
+        let bytes = 36 * 24 * 24 * 4;
+        for id in 2..=100 {
+            let (copy, asks) = run_as(&mut store, id, 1.1, name, 24, 36);
+            assert_eq!(copy.frames, first.frames);
+            assert_eq!(copy.piece, 0);
+            assert!(asks.is_empty());
+            assert_eq!(store.bytes(), bytes);
+        }
+        for id in 1..100 {
+            store.forget(0, id);
+        }
+        let (last, asks) = run_as(&mut store, 100, 1.2, name, 24, 36);
+        assert_eq!(last.frames, first.frames);
+        assert!(asks.is_empty());
+        assert_eq!(store.bytes(), bytes);
+        let small = store.reel(0, 101, name, 24, 24, true, 8);
+        assert!(small.piece > 0 && small.frames.len() <= 8);
+    }
+
+    #[test]
+    fn repeated_reels_keep_live_sources_fresh_and_expire_hidden_ones() {
+        let mut store = FrameStore::default();
+        let name = "frames:a:loop";
+        run(&mut store, 1., name, 12, 4);
+        run_as(&mut store, 2, 1., "frames:b:loop", 12, 4);
+        let (copy, asks) = run_as(&mut store, 3, 4., name, 12, 4);
+        assert_eq!(copy.frames.len(), 4);
+        assert!(asks.is_empty());
+        assert_eq!(store.sources["b"].used, 4.);
+        store.forget_at(5., 0, 2);
+        let (_, held) = run_as(&mut store, 4, 6., name, 12, 4);
+        assert!(held.is_empty());
+        assert_eq!(store.sources["b"].used, 5.);
+        assert_eq!(store.sources["a"].used, 6.);
+        let (next, log) = run_as(&mut store, 5, 8., name, 12, 4);
+        assert_eq!(next.frames, copy.frames);
+        assert_eq!(log, ["close b"]);
+        store.forget_at(9., 0, 1);
+        store.forget_at(9., 0, 3);
+        store.forget_at(9., 0, 4);
+        store.forget_at(9., 0, 5);
+        store.age(10.);
+        assert!(store.take_ask().is_none());
+        store.age(12.);
+        assert_eq!(store.take_ask(), Some(FrameAsk::Close { key: "a".into() }));
+        assert!(store.take_ask().is_none());
+    }
+
+    #[test]
+    fn a_pending_open_belongs_to_the_last_copy_even_across_owners() {
+        let mut store: FrameStore<()> = FrameStore::default();
+        let name = "frames:pending:loop";
+        store.clock_at(1., true, false);
+        for owner in 1..=3 {
+            store.reel(owner, 1, name, 24, 24, true, 32);
+        }
+        store.forget_at(1.1, 1, 1);
+        store.close(2);
+        assert_eq!(store.take_ask(), Some(FrameAsk::Open { key: "pending".into() }));
+        assert!(store.take_ask().is_none());
+        store.forget_at(1.2, 3, 1);
+        assert_eq!(store.take_ask(), Some(FrameAsk::Close { key: "pending".into() }));
+        assert!(store.take_ask().is_none());
     }
 
     #[test]
