@@ -236,7 +236,6 @@ typedef struct {
     LoomParticleConfig config;
 } LoomParticleSettings;
 
-LoomParticleConfig loom_particle_default(void);
 bool loom_particle_equal(LoomParticleConfig a, LoomParticleConfig b);
 void loom_particle_prepare(LoomParticleConfig config, size_t count, LoomRigVector centre, LoomRigVector wind,
                            LoomParticleSquare grid, bool heights, void *_Nonnull output, size_t stride);

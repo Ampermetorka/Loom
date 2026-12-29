@@ -45,11 +45,7 @@ struct ParticlesSpec3D: Equatable {
     }
 
     init(_ value: Value?, codes: GlyphCodes3D = .ascii) {
-        guard let value, case .record = value else {
-            config = loom_particle_default()
-            return
-        }
-        let bytes = LoomRustPacket(value).bytes
+        let bytes = value?.asRecord.map { LoomRustPacket(.record($0)).bytes } ?? []
         let p = loom_particle_settings(bytes, bytes.count, codes.scalars, codes.scalars.count, codes.extended)
         config = p.config
         codes.extend(p.glyphs)

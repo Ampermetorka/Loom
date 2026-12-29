@@ -55,6 +55,7 @@ pub fn codes(text: &[u8], assigned: &[u32], extended: bool, limit: usize) -> Opt
 }
 
 #[repr(C)]
+#[derive(Default)]
 pub struct Cloud {
     glyphs: GlyphList,
     config: Config,
@@ -107,15 +108,6 @@ pub struct Config {
     pub follow_camera: bool,
     pub collide: bool,
     pub lit: bool,
-}
-
-impl Cloud {
-    pub fn failed() -> Self {
-        Self {
-            glyphs: GlyphList::default(),
-            config: Config::default(),
-        }
-    }
 }
 
 impl Default for Config {
@@ -185,3 +177,17 @@ pub fn budget(trust: u8) -> usize {
 #[repr(C)]
 #[derive(Default, Clone, Copy, PartialEq)]
 pub struct Packed(pub [u32; 4]);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn absent_settings_use_the_particle_defaults_without_extending_the_alphabet() {
+        let fallback = settings(&[], &[], true).unwrap_or_default();
+        assert!(fallback.config == Config::default());
+        assert_eq!(fallback.glyphs.dropped, 0);
+        assert_eq!(fallback.glyphs.additions.id, 0);
+        assert_eq!(fallback.glyphs.codes.id, 0);
+    }
+}

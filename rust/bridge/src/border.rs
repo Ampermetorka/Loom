@@ -4456,21 +4456,16 @@ extern "C" fn loom_particle_settings(
     count: usize,
     extended: bool,
 ) -> ParticleCloud {
-    guard(ParticleCloud::failed(), || {
+    guard(ParticleCloud::default(), || {
         lend(input, length, |v| {
             lend(assigned, count, |a| {
-                v.and_then(|b| particle_cloud::settings(b, a.unwrap_or_default(), extended)).unwrap_or_else(ParticleCloud::failed)
+                v.and_then(|b| particle_cloud::settings(b, a.unwrap_or_default(), extended)).unwrap_or_default()
             })
         })
     })
 }
 
 use particle_cloud::Config as ParticleConfig;
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_default() -> ParticleConfig {
-    guard(ParticleConfig::default(), ParticleConfig::default)
-}
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_particle_equal(a: ParticleConfig, b: ParticleConfig) -> bool {
