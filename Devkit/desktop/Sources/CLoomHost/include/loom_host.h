@@ -561,6 +561,12 @@ void loom_host_page_part(uint32_t part, uint32_t holds);
 bool loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background);
 void loom_host_page_ready(uint64_t occurrence);
 void loom_host_page_child_ready(uint64_t owner, uint64_t occurrence);
+size_t loom_host_word_specks(double time, double x, double y, double w, double h, double births, uint64_t stream, double from, double until, LoomSeconds output);
+static inline size_t loom_word_specks(double time, double x, double y, double w, double h, double births, uint64_t stream, double from, double until, double *_Nonnull output, size_t length) {
+    return loom_host_word_specks(time, x, y, w, h, births, stream, from, until, (LoomSeconds){output, length});
+}
+int32_t loom_host_page_dust_count(uint64_t handle);
+bool loom_host_page_dust(const char *_Nonnull name, double width, double height, uint32_t color, double time, double x, double y, double w, double h, double births, uint64_t stream, double from, double until);
 bool loom_host_page_child(const char *_Nonnull name, uint64_t handle, uint32_t background);
 bool loom_host_page_clip(double left, double top, double right, double bottom, double a, double b, double c, double d, bool smooth);
 typedef struct { uint32_t instance; uint32_t kind; int64_t value; } LoomMediaEvent;

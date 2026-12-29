@@ -66,6 +66,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         Screen.placingRustPage = self
         defer { Screen.placingRustPage = nil }
         loom_host_page_begin_at(time)
+        for (name, layer) in wordLayers {
+            guard let ink = layer.contentsTint.flatMap(Ink.init) else { continue }
+            let now = layer.time()
+            for word in layer.words {
+                let r = word.rect
+                if loom_host_page_dust(name, layer.bounds.width, layer.bounds.height, ink.packed, now, r.minX, r.minY, r.width, r.height, word.births, UInt64(word.seed), word.from, word.until), !layer.isFrozen { painter.again(Dust.frame) }
+            }
+        }
         if scenes != nil { loom_host_scene_parts(!GlassHost.capturing && !clock.usesRecordedTime) }
         if hostedPage != nil { loom_host_page_part(part, (painter.holdsContent ? 2 : 0) | (painter.scrollPlanes.contains(.view) ? 4 : 0) | ((1 << UInt32(raisedScrolls.count)) - 1) << 3) }
         guard page.children.allSatisfy({ loom_host_page_child($0, $1, $2) }) else { return decline("invalid hosted page") }
@@ -127,8 +135,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if frameRoot === self, flights != nil || painter.menu != nil || painter.closingMenu != nil {
             flights?.paint(on: canvas, in: self)
             painter.editMenus(on: canvas)
-            if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         }
+        if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         rustPagePlace = page.children.isEmpty ? (page.handle, size, scale) : nil
         if let hostedPage, hostedPage.sendMediaEvents() { redraw() }
         for child in nested.values where child.scenes != nil && child.hostedPage?.readMotion() == true && child.hostedPage?.isMoving == true { redraw() }
@@ -637,6 +645,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private(set) lazy var scenes = SceneDriver3D.applies(to: document) ? Scenes(self) : nil
     #endif
     #if LOOM_PORTABLE
+    var wordLayers: [String: LoomDustLayer] = [:]
     private var holdsSecretInput: Bool { !secretInputs.isEmpty || painter.texts.holdsSecret || painter.field?.element?.style.secretField.isEmpty == false }
     var permitsRustDisplay: Bool { permitsCapture && !painter.leavesOutProtected }
     var permitsCapture: Bool { !isSecret && !isShielded && !isHeldFromCapture() && !holdsSecretInput && type.secrets.isEmpty && !holdsOldSecrets }
