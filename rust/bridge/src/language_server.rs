@@ -43,6 +43,10 @@ mod matching;
 #[cfg(feature = "language-server")]
 use loom_tools::find as matching;
 
+#[cfg(all(test, feature = "language-server"))]
+#[path = "../../tools/tests/support/mod.rs"]
+mod support;
+
 fn table(
     request: &loom_compiler::Value,
 ) -> Result<std::collections::HashMap<String, String>, String> {
@@ -166,7 +170,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
 #[cfg(feature = "language-server")]
 mod hosted {
     use loom_compiler::{
-        Prelude, Value, command,
+        Prelude, ThemeVocabulary, Value, command,
         libraries::{Libraries, Library},
     };
     use loom_tools::{
@@ -364,7 +368,16 @@ mod hosted {
                     .collect::<Vec<_>>();
                 let fix = matches!(request.field("fix"), Value::Bool(true));
                 let dry = matches!(request.field("dryRun"), Value::Bool(true));
-                let report = env.run_files(&paths, directory()?, fix, dry)?;
+                let theme = if request.contains("colors") || request.contains("fonts") {
+                    Some(ThemeVocabulary {
+                        colors: words(request, "colors")?.into_iter().collect(),
+                        fonts: words(request, "fonts")?.into_iter().collect(),
+                    })
+                } else {
+                    None
+                };
+                let report =
+                    env.run_files_with_theme(&paths, directory()?, fix, dry, theme.as_ref())?;
                 Ok(report.host_report(fix, dry))
             }
             "compile" => {
@@ -431,6 +444,59 @@ mod hosted {
                 )))
             }
             _ => Err("unknown tool operation".into()),
+        }
+    }
+
+    #[test]
+    fn check_uses_the_supplied_theme_in_screens_and_imports() {
+        let folder = super::support::Folder::new();
+        let file = folder.join("screen.loom");
+        std::fs::write(
+            &file,
+            "import kit from \"probe:kit\"\nVStack {\nText(\"a\").color(.secondry)\nkit.Badge()\n}",
+        )
+        .unwrap();
+        let badge = r#"export component Badge() { Text("Open").font(.hugeTitle) }"#;
+        let check = |theme: Option<(&str, &str)>| {
+            let mut request = loom_compiler::Record::empty();
+            request.set("operation", Value::string("check"));
+            request.set("directory", Value::string(folder.to_str().unwrap()));
+            request.set(
+                "paths",
+                Value::list(vec![Value::string(file.to_str().unwrap())]),
+            );
+            request.set("modules", object([("probe:kit", Value::string(badge))]));
+            if let Some((color, font)) = theme {
+                request.set("colors", Value::list(vec![Value::string(color)]));
+                request.set("fonts", Value::list(vec![Value::string(font)]));
+            }
+            let request = Value::Record(request);
+            let reply = call(&request, encode(&request).as_bytes()).unwrap();
+            loom_compiler::json::parse(&reply)
+                .unwrap()
+                .field("report")
+                .clone()
+        };
+        assert_eq!(check(None).field("ok"), &Value::Bool(true));
+        assert_eq!(
+            check(Some(("secondry", "hugeTitle"))).field("ok"),
+            &Value::Bool(true)
+        );
+        let report = check(Some(("secondary", "largeTitle")));
+        assert_eq!(report.field("ok"), &Value::Bool(false));
+        let issues = report.field("issues").as_list().unwrap();
+        assert_eq!(issues.len(), 2);
+        for (file, line, column, hint) in [
+            ("screen.loom", 3, 17, ".secondary"),
+            ("probe:kit", 1, 46, ".largeTitle"),
+        ] {
+            assert!(issues.iter().any(|issue| {
+                issue.string("file").unwrap().ends_with(file)
+                    && issue.integer("line") == Some(line)
+                    && issue.integer("column") == Some(column)
+                    && issue.string("severity") == Some("error")
+                    && issue.string("message").unwrap().contains(hint)
+            }));
         }
     }
 }

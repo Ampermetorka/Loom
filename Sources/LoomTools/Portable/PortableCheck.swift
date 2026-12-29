@@ -208,13 +208,13 @@ public enum LoomPortableCheck {
     ) throws -> LoomCheckReport {
         let files = try checkFiles(path, root: root, currentDirectory: currentDirectory)
         let baseRegistry = providedRegistry ?? buildRegistry(profile: profile, libraries: libraries)
-        let strings = providedStrings ?? (root.flatMap { root in
-            profile.tooling.stringsPath.map { loadStrings(root.appendingPathComponent($0)) }
-        } ?? [:])
+        let stringsFile = profile.tooling.stringsPath.flatMap { root?.appendingPathComponent($0) }
         var request = try LoomToolRequest.environment(baseRegistry, prelude: profile.prelude)
         request["paths"] = files.map(\.path)
         request["directory"] = (path.map { files.first == $0 ? $0.deletingLastPathComponent() : $0 } ?? root ?? currentDirectory).path
-        request["strings"] = strings
+        request["strings"] = providedStrings ?? stringsFile.map(loadStrings) ?? [:]
+        request["colors"] = theme.map { Array($0.colors) }
+        request["fonts"] = theme.map { Array($0.fonts) }
         request["trust"] = trust.name
         request["fix"] = fix
         request["dryRun"] = dryRun
