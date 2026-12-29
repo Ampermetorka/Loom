@@ -1338,6 +1338,7 @@ final class AnimationTests: ScreenTestCase {
         XCTAssertEqual(try look(1.1).fill, day)
         stage.wear(night)
         XCTAssertEqual(try look(1.2).fill, night.colors["card"])
+        stage.wakeForReading()
         let box = try XCTUnwrap(stage.element(withId: "box")), point = CGPoint(x: box.frame.midX, y: box.frame.midY)
         stage.move(point, held: false)
         XCTAssertEqual(try look(1.3).fill, Ink(0, 0, 1))
