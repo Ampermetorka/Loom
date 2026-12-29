@@ -1566,24 +1566,6 @@ extern "C" fn loom_charts_bands(
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_spreads(
-    series: u64,
-    first: usize,
-    end: usize,
-    size: usize,
-    spreads: *mut [f64; 2],
-    length: usize,
-) -> u32 {
-    guard(FAILED, || {
-        lend_mut(spreads.cast(), length.saturating_mul(2), |spreads| {
-            let is_done =
-                spreads.is_some_and(|spreads| charts::spreads(series, first, end, size, spreads));
-            if is_done { DONE } else { REFUSED }
-        })
-    })
-}
-
 fn chart_window(
     x: *const f64,
     length: usize,
