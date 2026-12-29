@@ -37,6 +37,62 @@ final class GLTFImportTests: XCTestCase {
     func isLimit(_ e: GLTFError) -> Bool { if case .limitExceeded = e { return true }; return false }
     func isUnsupported(_ e: GLTFError) -> Bool { if case .unsupported = e { return true }; return false }
 
+    func testExternalResourcesRejectPercentEncodedTraversalSchemesAndMalformedEscapes() {
+        let w = triangleWriter()
+        let bin = w.bin
+        var resolved = 0
+        var opts = GLTFImportOptions.standard
+        opts.resolveURI = { _ in
+            resolved += 1
+            return bin
+        }
+        for bad in [
+            "%2e%2e%5csecret.bin",
+            "%5c%5chost%5cshare",
+            "C%3a/Windows/win.ini",
+            "file%3a/etc/passwd",
+            "mesh%00.bin",
+            "a/%2e%2e/%ZZ",
+        ] {
+            let doc = w.document(bufferURI: bad)
+            expectError(json(doc), options: opts, isMalformed)
+        }
+        XCTAssertEqual(resolved, 0)
+    }
+
+    func testPositionsBeyondTheAssetBoundAreRejected() throws {
+        var far = GLTFWriter()
+        let pos = far.floats([0, 0, 0, 2e9, 0, 0, 0, 1, 0], type: "VEC3")
+        far.meshes = [["primitives": [["attributes": ["POSITION": pos]]]]]
+        far.nodes = [["mesh": 0]]
+        far.sceneNodes = [0]
+        expectError(far.glb(), isLimit)
+        expectError(far.glb(), options: .plugin, isLimit)
+        var scaled = triangleWriter()
+        scaled.nodes = [["mesh": 0, "scale": [3e9, 1, 1]]]
+        expectError(scaled.glb(), options: .plugin, isLimit)
+        var edge = triangleWriter()
+        edge.nodes = [["mesh": 0, "scale": [1e9, 1, 1]]]
+        let payload = try GLTFImporter.payload(from: edge.glb(), options: .plugin)
+        let decoded = try ModelPreviewPayload.decode(payload.encoded(), limits: .plugin)
+        XCTAssertNoThrow(try Model3DAsset(id: "edge", payload: decoded, limits: .plugin))
+    }
+
+    func testMaterialNamesReachThePayload() throws {
+        var w = triangleWriter()
+        w.materials = [["name": "Scarf.002"], ["name": "bad/name"]]
+        let primitive = try XCTUnwrap((w.meshes[0]["primitives"] as? [[String: Any]])?.first)
+        var first = primitive, second = primitive
+        first["material"] = 0
+        second["material"] = 1
+        w.meshes[0]["primitives"] = [first, second]
+        let payload = try GLTFImporter.payload(from: w.glb())
+        XCTAssertEqual(payload.materials.map(\.name), ["Scarf.002", "bad_name"])
+        XCTAssertTrue(payload.meshes.allSatisfy { !$0.name.isEmpty }, "mesh node names reach the payload")
+        XCTAssertEqual(try ModelPreviewPayload.decode(payload.encoded(), limits: .standard).meshes.map(\.name), payload.meshes.map(\.name))
+        XCTAssertEqual(try ModelPreviewPayload.decode(payload.encoded(), limits: .standard).materials.map(\.name), ["Scarf.002", "bad_name"])
+    }
+
     func testDemoImportsWithSkeletonClipsMaterialsAndTexture() throws {
         let payload = try GLTFImporter.payload(from: Self.demo)
         let joints = try XCTUnwrap(payload.skeleton).joints

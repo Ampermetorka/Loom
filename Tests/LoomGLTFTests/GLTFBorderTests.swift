@@ -4,6 +4,21 @@ import LoomModelPayload
 import XCTest
 
 final class GLTFBorderTests: XCTestCase {
+    func testJSONNestingStopsAt128WhateverTheOptionSays() {
+        var options = GLTFImportOptions.standard
+        options.maxJSONDepth = 1000
+        func nested(_ depth: Int) -> Data {
+            let arrays = String(repeating: "[", count: depth - 1) + String(repeating: "]", count: depth - 1)
+            return Data("{\"asset\":{\"version\":\"2.0\"},\"extras\":\(arrays)}".utf8)
+        }
+        XCTAssertThrowsError(try GLTFImporter.payload(from: nested(128), options: options)) {
+            XCTAssertEqual($0 as? GLTFError, .malformed("model has no triangle meshes"))
+        }
+        XCTAssertThrowsError(try GLTFImporter.payload(from: nested(129), options: options)) {
+            XCTAssertEqual($0 as? GLTFError, .limitExceeded("JSON nesting is deeper than 128"))
+        }
+    }
+
     func testEveryNumberGoesToRustInItsPlace() {
         var options = GLTFImportOptions.standard
         XCTAssertEqual(options.maxMorphTargets, 64)
