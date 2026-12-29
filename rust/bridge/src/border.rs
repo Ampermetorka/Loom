@@ -8965,6 +8965,12 @@ control_calls! {
             })).flatten().map(|(index, retain)| clock::Selection { index: index + 1, retain }).unwrap_or_default()
         }));
     fn loom_match_taken(id:u64,link:u64) -> bool = false, clock::matches(id, |views| views.is_taken(link)).unwrap_or(false);
+    fn loom_host_timing(name:*const u8,count:usize) -> clock::HostTiming = clock::HostTiming::default(),
+        code_text(name, count, clock::HostTiming::default(), |text| clock::HostTiming {
+            points: loom_motion::Timing::named(text).control_points(),
+        });
+    fn loom_timing_value(a:f64,b:f64,c:f64,d:f64,progress:f64) -> f64 = 0.,
+        loom_motion::TimingCurve::new([a,b,c,d]).value(progress);
     fn loom_host_spring(omega:f64,damping:f64) -> clock::HostSpring = clock::HostSpring::new(loom_motion::SpringCurve::new(0.,1.)),
         clock::HostSpring::new(loom_motion::SpringCurve::new(omega,damping));
     fn loom_host_settling_spring(mass:f64,stiffness:f64,damping:f64,duration:f64) -> clock::HostSpring = clock::HostSpring::new(loom_motion::SpringCurve::new(0.,1.)),
@@ -10446,6 +10452,18 @@ control_calls! {
         if overlaps(data,count,out,length) { 0 } else {
             lend(data,count,|data|lend_mut(out,length,|out|data.zip(out).and_then(|(data,out)|crate::page::fonts::merge(data,scalar,out)).unwrap_or(0)))
         };
+    fn loom_text_limits() -> loom_runtime::environment::TextLimits = Default::default(), loom_runtime::environment::LIMITS;
+    fn loom_text_ink_scale(scale:f64) -> f64 = 0., loom_runtime::environment::ink_scale(scale).unwrap_or(0.);
+    fn loom_text_container(width:f64) -> f64 = 0., loom_runtime::environment::positive_width(width)
+        .filter(|w| *w < f64::MAX).map(loom_runtime::environment::container_room).unwrap_or(0.);
+    fn loom_text_width(width:f64) -> f64 = f64::MAX, loom_runtime::environment::positive_width(width).unwrap_or(f64::MAX);
+    fn loom_text_limit(count:i64) -> i64 = 0, loom_runtime::environment::line_limit(count);
+    fn loom_text_outline(x:f64,y:f64,width:f64,height:f64,scale:f64) -> loom_runtime::environment::InkBounds = Default::default(),
+        loom_runtime::environment::outline(x, y, width, height, scale);
+    fn loom_text_measurement(key:*const u8,length:usize,spans:bool,rendered:bool) -> loom_runtime::environment::TextMeasurement = Default::default(),
+        code_text(key, length, Default::default(), |name| loom_runtime::environment::TextMeasurement::new(name, spans, rendered).unwrap_or_default());
+    fn loom_text_answer_width(plan:loom_runtime::environment::TextMeasurement,width:f64,height:f64,lines:i64) -> f64 = -1.,
+        plan.width(width, height, lines).unwrap_or(-1.);
     fn loom_text_font_size(n:f64) -> f64 = 13., crate::page::fonts::size(n);
     fn loom_text_font(n:f64,kern:f64,name:usize,style:usize,markdown:usize,design:*const u8,d:usize,truncation:*const u8,t:usize)
         -> crate::page::fonts::Font = Default::default(),

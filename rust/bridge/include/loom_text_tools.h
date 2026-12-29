@@ -59,6 +59,17 @@ typedef struct {
     bool design, name, style, markdown, truncation, sized;
 } LoomTextFontInfo;
 size_t loom_text_span_font(const uint8_t *_Nonnull data, size_t count, bool scalar, uint32_t *_Nonnull out, size_t length);
+typedef struct { size_t clusters, lines, ink, spans; double padding; } LoomTextLimits;
+typedef struct { double x, y, width, height; } LoomTextInkBounds;
+typedef struct { bool drawing, rounded, shape; } LoomTextMeasurement;
+LoomTextLimits loom_text_limits(void);
+double loom_text_ink_scale(double scale);
+double loom_text_container(double width);
+double loom_text_width(double width);
+int64_t loom_text_limit(int64_t count);
+LoomTextInkBounds loom_text_outline(double x, double y, double width, double height, double scale);
+LoomTextMeasurement loom_text_measurement(const char *_Nonnull key, size_t length, bool spans, bool rendered);
+double loom_text_answer_width(LoomTextMeasurement plan, double width, double height, int64_t lines);
 double loom_text_font_size(double n);
 LoomTextFontInfo loom_text_font(double n, double kern, size_t name, size_t style, size_t markdown, const uint8_t *_Nonnull design, size_t d, const uint8_t *_Nonnull truncation, size_t t);
 LoomBridgeAnswer loom_text_feature_tags(uint64_t reserved, const uint8_t *_Nonnull data, size_t count);
