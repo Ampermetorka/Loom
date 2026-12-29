@@ -127,6 +127,10 @@ mod tests {
             assert!(!uses_runtime(&args));
             assert!(loom_tools::handles(&args));
         }
+        for command in ["profile", "tree", "validate"] {
+            let args = [command.into()];
+            assert!(loom_tools::handles(&args));
+        }
         for command in ["input.loom", "--help", "-h"] {
             let args = [command.into()];
             assert!(!uses_runtime(&args));
