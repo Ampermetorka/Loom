@@ -4,6 +4,9 @@
 #include "loom_bridge.h"
 
 typedef struct { double x, y, width, height; } LoomVectorRect;
+typedef struct { size_t length; bool whole; } LoomPathSize;
+LoomPathSize loom_path_data(const char *_Nonnull text, size_t length, double *_Nonnull output, size_t capacity);
+
 typedef struct { size_t verb, count, point; double start, end, phase, scale; } LoomStrokePart;
 typedef struct { size_t verbs, points, cached; bool complete; } LoomStrokeSize;
 LoomBridgeAnswer loom_stroke_outlines(void);

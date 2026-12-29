@@ -35,12 +35,14 @@ def build():
     subprocess.run([*cargo, crate.parent / "bridge" / "Cargo.toml"], env=env, check=True)
     libraries += ["-L", out / "target" / "release", "-lloom_bridge"] + (["-lntdll", "-luserenv", "-lws2_32", "-ldbghelp"] if os.name == "nt" else [])
     sources = [crate / "compare.swift"]
+    originals = [("5c8c3990c", "PathData.swift")]
     if not args.parts or "texts" in args.parts:
-        for commit, file_name in (("533ea1259", "TextPathLayout.swift"), ("9edc17f5ab", "KeyframeGeometryMath.swift")):
-            copy = out / file_name
-            original = subprocess.check_output(["git", "show", f"{commit}:Sources/LoomCore/{file_name}"], cwd=root)
-            copy.write_bytes(b"import LoomCore\n" + original)
-            sources.append(copy)
+        originals += [("533ea1259", "TextPathLayout.swift"), ("9edc17f5ab", "KeyframeGeometryMath.swift")]
+    for commit, file_name in originals:
+        copy = out / file_name
+        original = subprocess.check_output(["git", "show", f"{commit}:Sources/LoomCore/{file_name}"], cwd=root)
+        copy.write_bytes(b"import LoomCore\n" + original)
+        sources.append(copy)
     subprocess.run([swiftc, *flags, *sources, "-module-name", "Reference", "-parse-as-library", *libraries, "-o", swift_program],
                    check=True, cwd=out)
 

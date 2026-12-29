@@ -6381,6 +6381,30 @@ mod tests {
     }
 
     #[test]
+    fn path_data_returns_the_exact_prefix_and_required_space() {
+        let text = b"M-0 0.9007199254740993 2 3 A0 5 0 014 5L6";
+        let mut output = [0.; 9];
+        let parse = |values: &mut [f64]| loom_path_data(text.as_ptr(), text.len(), values.as_mut_ptr(), values.len());
+        let size = parse(&mut output[..8]);
+        assert_eq!((size.length, size.whole), (9, false));
+        assert!(!parse(&mut output).whole);
+        assert_eq!(output.map(f64::to_bits), [0., -0., 0.9007199254740993, 1., 2., 3., 1., 4., 5.].map(f64::to_bits));
+        let out = output.as_mut_ptr();
+        assert_eq!(loom_path_data(out.cast(), 8, out, 9).length, 0);
+    }
+
+    #[test]
+    fn path_data_limits_the_whole_string_instead_of_one_coordinate() {
+        let mut text = format!("M1.{} 1", "0".repeat(loom_vectors::path::MAX_BYTES - 5));
+        let mut values = [0.; 3];
+        let mut parse = |s: &str| loom_path_data(s.as_ptr(), s.len(), values.as_mut_ptr(), values.len());
+        assert!(parse(&text).whole);
+        text.push(' ');
+        assert_eq!(parse(&text).length, 0);
+        assert_eq!(values, [0., 1., 1.]);
+    }
+
+    #[test]
     fn vector_bounds_use_the_selected_points_and_stop_before_a_broken_curve() {
         let verbs = [1, 0, 2, 0, 3];
         let points = [80., 90., 0., 0., 2., 4., 4., 0., 7., 8., 99., 100.];
@@ -9447,6 +9471,56 @@ macro_rules! control_calls {
         extern "C" fn $name($($arg:$ty),*) -> $output {
             guard($fallback, || $work)
         })*
+    };
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct PathSize {
+    length: usize,
+    whole: bool,
+}
+
+struct PathOutput<'a> {
+    values: &'a mut [f64],
+    length: usize,
+}
+
+impl PathOutput<'_> {
+    fn put<const N: usize>(&mut self, command: [f64; N]) {
+        let end = self.length + N;
+        if let Some(out) = self.values.get_mut(self.length..end) {
+            out.copy_from_slice(&command);
+        }
+        self.length = end;
+    }
+}
+
+impl loom_vectors::path::PathSink for PathOutput<'_> {
+    const IS_RUNTIME: bool = true;
+    const MAX_NUMBER_BYTES: usize = loom_vectors::path::MAX_BYTES;
+
+    fn coordinate_count(&self) -> usize { 0 }
+    fn move_to(&mut self, [x, y]: [f64; 2]) { self.put([0., x, y]); }
+    fn line_to(&mut self, [x, y]: [f64; 2]) { self.put([1., x, y]); }
+    fn quad_to(&mut self, [a, b]: [f64; 2], [x, y]: [f64; 2]) { self.put([2., a, b, x, y]); }
+    fn cubic_to(&mut self, [a, b]: [f64; 2], [c, d]: [f64; 2], [x, y]: [f64; 2]) {
+        self.put([3., a, b, c, d, x, y]);
+    }
+    fn continue_arc(&mut self) {}
+    fn close(&mut self) { self.put([4.]); }
+}
+
+control_calls! {
+    fn loom_path_data(text:*const u8,length:usize,output:*mut f64,capacity:usize) -> PathSize = Default::default(), {
+        if length > loom_vectors::path::MAX_BYTES || overlaps(text, length, output, capacity) {
+            return PathSize::default();
+        }
+        lend(text, length, |text| lend_written(output, capacity, |output| {
+            let mut path = PathOutput { values: output?, length: 0 };
+            let whole = loom_vectors::path::read(text?, [0.; 2], usize::MAX, &mut path).is_some();
+            Some(PathSize { length: path.length, whole })
+        })).unwrap_or_default()
     };
 }
 
