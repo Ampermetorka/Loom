@@ -2674,12 +2674,13 @@ pub(crate) fn spoken_bounds(item: SpokenItem, surface: SpokenSurface, clipped: b
     Some(crate::scroll::ControlRect { x: rect.x, y: rect.y, width: rect.width, height: rect.height })
 }
 
-pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f64)->LoomBridgeAnswer {
+pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f64,focus:u64)->LoomBridgeAnswer {
     bytes(||{
         let handle=find::<PageHandle>(id)?;
         let mut guard=handle.try_lock().ok()?;
         let live=guard.as_mut()?;
         live.page.snapshot().ok()?;
+        live.page.follow_host_focus((focus != u64::MAX).then_some(loom_runtime::identity::InstanceId(focus)));
         let nodes=live.page.spoken_nodes(&Spoken(sensitive, None)).ok()?;
         let mut hit = u32::MAX;
         let mut local = None;
@@ -2729,16 +2730,20 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
             out.byte(u8::from(node.focused))?;
             out.byte(u8::from(node.link.is_some()))?;
             out.string(&node.help)?;
-            if let Some(on)=node.on {
-                let mut label=node.label.clone();
-                if let Some(value)=node.value.as_ref().filter(|v| !v.is_empty()) {
+            let named=|mut label:String,value:&Option<String>|{
+                if let Some(value)=value.as_ref().filter(|v| !v.is_empty()) {
                     if !label.is_empty(){label.push_str(", ");}
                     label.push_str(value);
                 }
-                out.string(&label)?;
+                label
+            };
+            let above=node.parent.and_then(|at| nodes.get(at as usize)).filter(|above| above.on.is_some() && above.label==node.label);
+            let label=above.map_or_else(|| node.label.clone(), |above| named(above.label.clone(),&above.value));
+            if let Some(on)=node.on {
+                out.string(&named(label,&node.value))?;
                 out.byte(if on {4}else{3})?;
             }else{
-                out.string(&node.label)?;
+                out.string(&label)?;
                 if let Some(value)=&node.value{
                     out.byte(1)?;
                     out.string(value)?;
@@ -3487,7 +3492,7 @@ ZStack {{
                 bounds: crate::scroll::ControlRect { width: 420., height: 1360., ..Default::default() },
                 slide: u32::MAX, shown: 0.,
             };
-            let answer = spoken_tree(id, false, surface, 20., 30.);
+            let answer = spoken_tree(id, false, surface, 20., 30., u64::MAX);
             let data = crate::find::<Vec<u8>>(answer.id).unwrap();
             assert_eq!(data[..4], 2u32.to_le_bytes());
             assert_eq!(data[4..8], expected.to_le_bytes());
@@ -3495,6 +3500,47 @@ ZStack {{
             assert!(position(b"Cover") < position(b"Body"));
             assert!(crate::free(answer.id) && crate::free(id));
         }
+    }
+
+    #[test]
+    fn a_control_inside_a_row_is_spoken_while_the_host_has_its_focus_there() {
+        let id = test_page(r#"VStack {
+    HStack {
+        Rect().frame(width: 40, height: 40).accessibilityLabel("Anna")
+        Rect().frame(width: 40, height: 40).accessibilityLabel("Accept").onTap { }
+    }.onTap { }
+    Rect().frame(width: 40, height: 40).accessibilityLabel("Last").onTap { }
+}"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        let surface = SpokenSurface {
+            bounds: crate::scroll::ControlRect { width: 420., height: 1360., ..Default::default() },
+            slide: u32::MAX, shown: 0.,
+        };
+        let told = |focus: u64| {
+            assert!(crate::free(spoken_tree(id, false, surface, f64::NAN, f64::NAN, focus).id));
+            let mut guard = handle.try_lock().unwrap();
+            let page = &mut guard.as_mut().unwrap().page;
+            let rows = page.spoken_nodes(&Spoken(false, None)).unwrap();
+            let view = page.snapshot().unwrap();
+            rows.into_iter().map(|n| (n.label, n.parent, n.focused, view.session.instances()[n.instance as usize].identity.0)).collect::<Vec<_>>()
+        };
+        let row = |text: &str, parent, focused| (text.to_owned(), parent, focused);
+        let spoken = |rows: Vec<(String, Option<u32>, bool, u64)>| rows.into_iter().map(|(text, parent, focused, _)| (text, parent, focused)).collect::<Vec<_>>();
+        let still = told(u64::MAX);
+        let (anna, last) = (still[0].3, still[1].3);
+        assert_eq!(spoken(still), [row("Anna", None, false), row("Last", None, false)]);
+        assert_eq!(spoken(told(anna)), [row("Anna", None, true), row("Last", None, false)]);
+        let accept = {
+            let guard = handle.try_lock().unwrap();
+            let view = guard.as_ref().unwrap().page.snapshot().unwrap();
+            let all = view.session.instances();
+            let row = all.iter().position(|i| i.identity.0 == anna).unwrap();
+            all[row + 2].identity.0
+        };
+        assert_eq!(spoken(told(accept)), [row("Anna", None, false), row("Accept", Some(0), true), row("Last", None, false)]);
+        assert_eq!(spoken(told(last)), [row("Anna", None, false), row("Last", None, true)]);
+        assert_eq!(spoken(told(u64::MAX)), [row("Anna", None, false), row("Last", None, false)]);
+        assert!(crate::free(id));
     }
 
     #[test]

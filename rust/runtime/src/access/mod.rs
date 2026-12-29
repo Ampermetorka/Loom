@@ -382,7 +382,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         Ok(match Role::infer(kind, traits.adjust, traits.tap, traits.press, labelled, checkmark) {
             Reading::Role(role) => Some(role),
             Reading::Silent if kind == Kind::Media && traits.role.is_empty() && self.host.marks_media() => Some(Role::Group),
-            Reading::Silent => (self.drawn_controls && kind == Kind::Image && traits.tap).then_some(Role::Button),
+            Reading::Silent => ((self.drawn_controls || self.focus == Some(e)) && kind == Kind::Image && traits.tap).then_some(Role::Button),
             Reading::Text => {
                 if self.host.offers_text_actions(self.page.instance_of(e)) {
                     return Ok(Some(Role::Group));

@@ -1672,7 +1672,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func spokenRows(at point: CGPoint?) -> (rows: [SpokenRow], hit: Int)? {
         flushPendingSync()
         let sensitive = view.readsSensitive
-        guard isLive, let page, let data = try? loom_access_tree(page.id, sensitive, spokenSurface, Double(point?.x ?? .nan), Double(point?.y ?? .nan)).bytes() else { return nil }
+        guard isLive, let page, let data = try? loom_access_tree(page.id, sensitive, spokenSurface, Double(point?.x ?? .nan), Double(point?.y ?? .nan), tabFocus ?? .max).bytes() else { return nil }
         var reader = LoomRustReader(data), lent: [UInt64: Element] = [:], rows: [SpokenRow] = []
         guard let count = reader.count(), let hit = reader.count(), let revision = reader.integer(8) else { return nil }
         for _ in 0..<count {
@@ -2097,20 +2097,20 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return found
     }
     private(set) weak var tabTarget: Element?
-    private var tabIdentity: Value = .null
+    private(set) var tabFocus: UInt64?
     func trackFocus(_ target: Element?, identity: UInt64?) {
-        guard let target, let id = identity ?? lentIdentity(target) else { tabTarget = nil; return }
-        (tabTarget, tabIdentity) = (target, .int(Int(truncatingIfNeeded: id)))
+        guard let target, let id = identity ?? lentIdentity(target) else { (tabTarget, tabFocus) = (nil, nil); return }
+        (tabTarget, tabFocus) = (target, id)
     }
     func tabRing() -> (frame: CGRect, radius: CGFloat)? {
-        guard tabTarget != nil else { return nil }
+        guard let tabTarget, let identity = keyIdentity(tabTarget) else { return nil }
         let offset = liveSlide()
-        guard var r = observe([.string("tabRing"), tabIdentity, offset.scroll, .double(offset.distance)]), let index = r.count() else { return nil }
+        guard var r = observe([.string("tabRing"), identity, offset.scroll, .double(offset.distance)]), let index = r.count() else { return nil }
         guard index != UInt32.max else { view.focus(nil); return nil }
         guard let frame = r.rect(), let radius = r.double() else { return nil }
         return (frame, CGFloat(radius))
     }
-    func keyIdentity(_ e: Element) -> Value? { e === tabTarget ? tabIdentity : mountKey(e).map { .int(Int(truncatingIfNeeded: $0)) } }
+    func keyIdentity(_ e: Element) -> Value? { (e === tabTarget ? tabFocus : mountKey(e)).map { .int(Int(truncatingIfNeeded: $0)) } }
     func focusKey(_ name: String, repeats: Bool) {
         guard let id = view.focusHandle, let session = view.runtime.pageSession, session.handle === page,
               session.accept([.string("focusKey"), id, .string(name), .bool(repeats)]) != nil else { return }
