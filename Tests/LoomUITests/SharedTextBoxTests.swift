@@ -551,6 +551,22 @@ final class TextHighlightTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(system.box(for: key, width: 170)).inkRanges.isEmpty)
     }
 
+    func testAKeptBoxIsReusedOnlyInItsOwnThemeAndWidth() throws {
+        let text = "Bring photos to the station tomorrow", key = key(spans(text, try XCTUnwrap(text.range(of: "station"))))
+        let shown = TextSystem(theme: .light), opened = TextSystem(theme: .light)
+        let box = try XCTUnwrap(shown.box(for: key, width: 300))
+        opened.sharedBoxes = nil
+        XCTAssertNil(opened.reuse([box], maxWidth: 40))
+        XCTAssertTrue(opened.reuse([box], maxWidth: 300) === box)
+        XCTAssertTrue(opened.box(for: key, width: 300) === box)
+        XCTAssertEqual(opened.layouts, 0)
+        shown.theme = .dark
+        XCTAssertTrue(shown.box(for: key, width: 300) === box)
+        let dark = try pixels(box, .dark)
+        XCTAssertNil(TextSystem(theme: .light).reuse([box], maxWidth: 300))
+        XCTAssertEqual(try pixels(box, .dark), dark)
+    }
+
     func testAnEllipsisHasTheColourItHadBefore() throws {
         for (text, word, width) in [("👨‍👩‍👧 b завтра b to the 12:45", " завтра", 100), ("bring photos to the station", "station", 120), ("bring photos to the station", "photos to the station", 120), ("bring photos\n \nto the station", "photos\n \nto", 200),
                                     ("bring photos نلتقي\n \nto the station", "photos نلتقي\n \nto", 200),

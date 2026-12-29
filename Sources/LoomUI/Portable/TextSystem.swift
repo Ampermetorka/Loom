@@ -737,6 +737,13 @@ public final class TextSystem: TextMeasurer {
 
     func adopt(_ b: TextBox) -> Bool { lock.withLock { adoptLocked(b) } }
 
+    func reuse(_ boxes: [TextBox], maxWidth: CGFloat) -> TextBox? {
+        let width = TextSystem.width(maxWidth), palette = theme.identity
+        guard let b = boxes.first(where: { $0.serves(width) && (!$0.themed || $0.paletteIdentity == palette) }) else { return nil }
+        insert(b, generation: nil)
+        return b
+    }
+
     private func insert(_ b: TextBox, generation g: Int?) {
         guard b.key.host == nil else { return }
         withBoxCache(g) { insertLocked(b, into: &$0) }
