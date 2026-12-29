@@ -206,13 +206,6 @@ fn a_held_row_keeps_its_content_in_place_while_the_list_scrolls() {
 
 #[test]
 fn an_empty_hit_target_scrolls_with_the_badge_it_covers() {
-    thread_local! { static WRITES: std::cell::RefCell<Vec<(u32, u64, u32)>> = const { std::cell::RefCell::new(Vec::new()) }; }
-    extern "C" fn record(_: usize, event: u32, id: u64, _: u64, _: u32, style: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
-        if matches!(event, 0 | 2 | 8 | 9) {
-            WRITES.with_borrow_mut(|writes| writes.push((event, id, style.kind)));
-        }
-        true
-    }
     let page = motion_tests::hosted(motion_tests::test_page(r##"
         ScrollView {
             List(spacing: 0) {
@@ -228,18 +221,60 @@ fn an_empty_hit_target_scrolls_with_the_badge_it_covers() {
             }
         }.fillWidth().fillHeight()
     "##));
+    assert_shared_slide(page, 1., 20);
+}
+
+#[test]
+fn a_picture_and_its_centered_overlay_share_fractional_scroll_steps() {
+    let doc = motion_tests::test_document(r##"
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(10) key i {
+                    ZStack(alignment: .topLeading) {
+                        Rect().fill("#3366ff").frame(width: 4, height: 116).offset(x: 38, y: 12)
+                        Image("cover").frame(width: 292, height: 108).offset(x: 48, y: 16)
+                        ZStack {
+                            Image("play").frame(width: 28, height: 28)
+                        }.frame(width: 292, height: 108).offset(x: 48, y: 16).hitThrough()
+                        ZStack {}.frame(width: 292, height: 108).offset(x: 48, y: 16).hitThrough()
+                        Image("photo").frame(width: 56, height: 56).cornerRadius(8).offset(x: 352, y: 8)
+                        Image("tile").frame(width: 26, height: 24).cornerRadius(3).offset(x: 352, y: 68)
+                        Image("tile").frame(width: 26, height: 24).cornerRadius(3).offset(x: 382, y: 68)
+                        Image("thumbnail").frame(width: 30, height: 30).offset(x: 352, y: 96)
+                        HStack {
+                            Image("reaction").frame(width: 12, height: 12)
+                            Text("47")
+                        }.frame(width: 44, height: 20).background("#3377ffaa").cornerRadius(10).offset(x: 56, y: 98)
+                        Image("share").frame(width: 28, height: 28).glass(radius: 14).offset(x: 300, y: 82)
+                    }.frame(height: 144).fillWidth()
+                }.rowHeight(144)
+            }
+        }.fillWidth().fillHeight()
+    "##);
+    assert_shared_slide(crate::page::host::tests::hosted_document(&doc, 1), 1.125, 40);
+}
+
+fn assert_shared_slide(page: u64, delta: f64, transforms: usize) {
+    thread_local! { static WRITES: std::cell::RefCell<Vec<(u32, u64, u32)>> = const { std::cell::RefCell::new(Vec::new()) }; }
+    extern "C" fn record(_: usize, event: u32, id: u64, _: u64, _: u32, style: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+        if matches!(event, 0 | 2 | 8 | 9) {
+            WRITES.with_borrow_mut(|writes| writes.push((event, id, style.kind)));
+        }
+        true
+    }
     let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
     let id = open().id;
     let mut packet = motion_tests::packet(None, Some(scroll));
     let last = packet.len() - 8;
-    packet[last..].copy_from_slice(&1i64.to_le_bytes());
+    packet[last - 1] = 4;
+    packet[last..].copy_from_slice(&delta.to_le_bytes());
     let mut content = Vec::new();
     for y in 1..=61 {
         assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
         present(id, page, 2., 0, record).unwrap();
         let writes = WRITES.take();
         if y == 1 {
-            assert!(writes.iter().filter(|&&(event, _, kind)| event == 2 && kind == 6).count() >= 20, "{writes:?}");
+            assert!(writes.iter().filter(|&&(event, _, kind)| event == 2 && kind == 6).count() >= transforms, "{writes:?}");
             content = slide::inside_layers(id, page, u32::MAX, scroll).unwrap();
             assert_eq!(content.len(), 1);
         } else {

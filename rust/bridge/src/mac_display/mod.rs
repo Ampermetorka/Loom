@@ -3242,6 +3242,12 @@ impl Presenter {
             {
                 owner.children = buf;
             }
+            if node.style.kind == 10 && owner.style.kind == 6
+                && owner.children.is_empty() && groups.last().is_some_and(|&(end, at, _)| end == i + 1 && at == parent)
+                && owner.looped.is_none() && owner.style.flags == 0 && owner.style.args[..4] == [1., 0., 0., 1.]
+            {
+                owner.style.frame = node.style.frame;
+            }
             if owner.style.kind == DISPLACEMENT {
                 let frame = if owner.children.is_empty() { node.style.frame } else { owner.style.frame };
                 owner.style.args[..4].copy_from_slice(&frame);
