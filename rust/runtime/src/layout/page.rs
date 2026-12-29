@@ -148,6 +148,7 @@ pub(super) mod side {
     pub(super) const HIDDEN_WORDS: u16 = 1 << 12;
     pub(super) const MASK_SHOWN: u16 = 1 << 13;
     pub(super) const PAST_LAST_LINE: u16 = 1 << 14;
+    pub(super) const EFFECTS: u16 = 1 << 15;
     pub(super) const WORDS: u16 = HIDDEN_WORDS | PAST_LAST_LINE;
 }
 
@@ -1799,7 +1800,7 @@ impl PageLayout {
             Some(changed) if next && !self.dirty.rows => return self.dirty.some.extend_from_slice(changed),
             Some(changed) if next => changed,
             None if self.revision != 0 && let Some(news) = session.rearranged_since(noted) => &news.dirty,
-            None if next && !animates && let Some(altered) = session.altered() => altered,
+            None if next && let Some(altered) = session.altered() => altered,
             _ => {
                 self.dirty.all = true;
                 return;
@@ -2040,6 +2041,27 @@ impl PageLayout {
                     self.refresh(session, index as usize)?;
                 }
             }
+            if !joined && self.dirty.rows && self.movers.updates.records {
+                let rev = session.revision() as u32;
+                let has_motions = !self.movers.motions.is_empty();
+                for at in 0..self.elements.len() {
+                    let e = self.elements[at];
+                    let b = self.bound[e as usize];
+                    if b.described == rev {
+                        continue;
+                    }
+                    let has_fx = b.side & side::EFFECTS != 0;
+                    if has_fx
+                        || b.side & (side::POSE | side::MATCHING) != 0
+                        || self.paints[e as usize].insets
+                        || (has_motions && self.movers.motions.contains_key(&e))
+                    {
+                        let owns = has_fx
+                            && self.effects.get(&e).is_some_and(|effects| effects.motions.is_some());
+                        self.record(e, owns);
+                    }
+                }
+            }
         }
         if joined {
             let fresh = std::mem::take(&mut self.scratch.joined_fresh);
@@ -2220,7 +2242,7 @@ impl PageLayout {
                     self.layout.legends.remove(&e);
                 }
             }
-            if has_effects {
+            if has_effects && side & side::EFFECTS != 0 {
                 self.letter_text.remove(&e);
                 self.effects.remove(&e);
                 self.text_paths.update(e, None);
@@ -2491,9 +2513,12 @@ impl PageLayout {
             }
         }
         let mut noted = None;
+        let had_effects = side & side::EFFECTS != 0;
         if kind == Kind::Text {
-            self.text_paths.update(e, next.effects.as_ref().and_then(|fx| fx.text_path()));
-            self.text_rolls.update(e, next.effects.as_ref().and_then(|fx| fx.text_roll()));
+            if next.effects.is_some() || had_effects {
+                self.text_paths.update(e, next.effects.as_ref().and_then(|fx| fx.text_path()));
+                self.text_rolls.update(e, next.effects.as_ref().and_then(|fx| fx.text_roll()));
+            }
             if self.uncovered_texts.holds(e) {
                 let hides = side & side::HIDDEN_WORDS != 0;
                 let hidden = hides.then(|| hidden(session.values(), props)).transpose()?;
@@ -2570,11 +2595,10 @@ impl PageLayout {
         if self.movers.updates.records
             && (next.effects.is_some()
                 || !next.pose_still
-                || side & (side::POSE | side::MATCHING) != 0
+                || side & (side::POSE | side::MATCHING | side::EFFECTS) != 0
                 || next.paint.insets
                 || self.paints[e as usize] != next.paint
                 || self.layout.tree.style_id(e) != next.style_id
-                || self.effects.get(&e).is_some()
                 || self.movers.motions.contains_key(&e))
         {
             let owns = next.effects.as_ref().is_some_and(|effects| effects.motions.is_some());
@@ -2614,14 +2638,20 @@ impl PageLayout {
             side |= side::POSE;
             self.poses.insert(e, next_pose)
         };
+        if next.effects.is_some() {
+            side |= side::EFFECTS;
+        } else {
+            side &= !side::EFFECTS;
+        }
         let turned = std::mem::replace(&mut self.bound[e as usize].side, side) ^ side;
         let mut spreads = turned & side::WORDS != 0 || old != (!pose_still).then_some(next_pose);
         spreads |= match next.effects {
             Some(effects)
-                if self
-                    .effects
-                    .get(&e)
-                    .is_none_or(|old| !std::sync::Arc::ptr_eq(old, &effects) && **old != *effects) =>
+                if !had_effects
+                    || self
+                        .effects
+                        .get(&e)
+                        .is_none_or(|old| !std::sync::Arc::ptr_eq(old, &effects) && **old != *effects) =>
             {
                 self.follow_clock(e, effects.time_offset);
                 self.movers.is_timed |= effects.timing().is_some();
@@ -2634,7 +2664,7 @@ impl PageLayout {
                 true
             }
             Some(_) => false,
-            None if self.effects.is_empty() => false,
+            None if !had_effects => false,
             None => {
                 if let Some(old) = self.effects.remove(&e) {
                     if old.time_offset != 0.0 {
@@ -3563,5 +3593,131 @@ mod tests {
         assert_eq!(page.by_identity.len(), page.elements.len());
         assert_eq!(page.live(outer), Some(list_elem));
         assert_eq!(page.layout.tree.live_count(), page.elements.len());
+    }
+
+    #[test]
+    fn animated_altered_narrow_sync_records_surviving_effects_and_tracks_side_effects() {
+        use crate::session::Input;
+
+        let parse_hex = |hex: &str| -> Vec<u8> {
+            (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect()
+        };
+
+        let blur_bytes = parse_hex(concat!(
+            "4c4f4f4d04000500017306616363656e740a6261636b67726f756e6402676f0001010300000207010000030006050806",
+            "000306070700030007020000000605080600030007070200010106ac020100000102110004110005020a0003700b0003",
+            "484d0100000200030a0003c8010b00038c011100050301000101040100000700",
+        ));
+        let mut blur_session =
+            Session::open(decode(&blur_bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let mut blur_page = PageLayout::default();
+        blur_page.sync(&blur_session).unwrap();
+        assert!(!blur_page.effects.is_empty());
+        for &e in &blur_page.elements {
+            assert_eq!(
+                blur_page.bound[e as usize].side & side::EFFECTS != 0,
+                blur_page.effects.get(&e).is_some()
+            );
+        }
+        blur_session.step(&[Event::Handler("go", &[Input::Int(1)])]).unwrap();
+        blur_page.note(&blur_session);
+        blur_page.sync(&blur_session).unwrap();
+        assert!(blur_page.effects.is_empty());
+        for &e in &blur_page.elements {
+            assert_eq!(blur_page.bound[e as usize].side & side::EFFECTS, 0);
+        }
+
+        use crate::model::SlotId;
+        use crate::session::ListOp;
+
+        let hex = include_str!("../../tests/fixtures/kept-rows.txt").trim();
+        let bytes = parse_hex(hex);
+        let mut session =
+            Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let list_id = session
+            .instances()
+            .iter()
+            .find_map(|i| session.lazy_rows(i.identity).map(|_| i.identity))
+            .unwrap();
+        let list_slot = SlotId(
+            session
+                .state()
+                .iter()
+                .position(|v| matches!(v, Value::List(_)))
+                .unwrap() as u32,
+        );
+        session.step(&[Event::Rows(list_id, 0..6)]).unwrap();
+        let mut narrow = PageLayout::default();
+        let mut full = PageLayout::default();
+        narrow.sync(&session).unwrap();
+        full.sync(&session).unwrap();
+
+        let target = narrow.elements[0];
+        let mut seeded_fx = crate::display::Effects::default();
+        seeded_fx.blur = 2.0;
+        let seeded_fx = std::sync::Arc::new(seeded_fx);
+        for page in [&mut narrow, &mut full] {
+            for &e in &page.elements {
+                page.layout.tree.put(e, Frame { x: 0., y: 0., width: 80., height: 24. });
+            }
+            page.effects.insert(target, seeded_fx.clone());
+            page.bound[target as usize].side |= side::EFFECTS;
+        }
+
+        let Value::List(range) = session.state()[list_slot.0 as usize] else { panic!() };
+        let item = session.values().list(range).unwrap()[4];
+        let Value::Record(rec_id) = item else { panic!() };
+        let (keys, items) = session.values().record(rec_id).unwrap();
+        let pos = keys
+            .iter()
+            .position(|&k| session.values().string(k).unwrap() == "id")
+            .unwrap();
+        let Value::Int(moved_id) = items[pos] else { panic!() };
+        let ops = [ListOp::Move {
+            key: Input::Int(moved_id),
+            to: 1,
+            from: Some(4),
+        }];
+        session
+            .step(&[
+                Event::Animate(loom_motion::Curve::named("easeOut", 0.25, 0.0)),
+                Event::ListOps {
+                    slot: list_slot,
+                    field: None,
+                    generation: None,
+                    ops: &ops,
+                },
+            ])
+            .unwrap();
+        assert!(session.animation_ms() > 0);
+        assert!(session.changed().is_none());
+        assert!(session.altered().is_some());
+
+        narrow.note(&session);
+        assert!(!narrow.dirty.all);
+        assert!(narrow.dirty.rows);
+        narrow.movers.updates.records = true;
+        narrow.sync(&session).unwrap();
+
+        full.note(&session);
+        full.dirty.all = true;
+        full.movers.updates.records = true;
+        full.sync(&session).unwrap();
+
+        assert!(narrow.movers.motions.contains_key(&target));
+        assert_eq!(
+            narrow.movers.motions.contains_key(&target),
+            full.movers.motions.contains_key(&target)
+        );
+        assert_eq!(narrow.movers.motions.len(), full.movers.motions.len());
+        for &e in &narrow.elements {
+            assert_eq!(
+                narrow.bound[e as usize].side & side::EFFECTS != 0,
+                narrow.effects.get(&e).is_some()
+            );
+        }
     }
 }

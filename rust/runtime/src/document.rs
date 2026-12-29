@@ -157,9 +157,19 @@ pub struct Program {
     pub(crate) parts: std::sync::OnceLock<crate::session::parts::KnownParts>,
     pub(crate) facts: std::sync::OnceLock<DocumentFacts>,
     pub(crate) row_reads: std::sync::OnceLock<crate::session::patched_reads::RowFieldReads>,
+    pub(crate) identity: std::sync::OnceLock<u64>,
 }
 
+static NEXT_DOCUMENT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 impl Program {
+    #[inline]
+    pub(crate) fn identity(&self) -> u64 {
+        *self
+            .identity
+            .get_or_init(|| NEXT_DOCUMENT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+
     #[inline]
     pub(crate) fn expr_plan(&self, expr: ExprId) -> Option<crate::vm::ExprPlan> {
         let plans = self.expr_plans.get_or_init(|| {
