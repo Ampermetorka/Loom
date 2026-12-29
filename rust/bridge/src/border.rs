@@ -4973,6 +4973,42 @@ extern "C" fn loom_emitter_sample(id: u64, index: usize, velocity: u32) -> LoomR
     })
 }
 
+use scene::particles::{Input as FlightInput, Output as FlightOutput, View as FlightView};
+
+numbers!(FlightInput FlightOutput);
+
+const _: () = {
+    assert!(size_of::<FlightInput>() == 60 * size_of::<f32>());
+    assert!(size_of::<FlightOutput>() == 13 * size_of::<f32>());
+};
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_flight(
+    view: FlightView,
+    systems: *const FlightInput,
+    count: usize,
+    stride: usize,
+    heights: *const f32,
+    samples: usize,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        if stride != size_of::<FlightInput>() {
+            return REFUSED_ANSWER;
+        }
+        lend(systems, count, |systems| {
+            lend(heights, samples, |heights| match (systems, heights) {
+                (Some(systems), Some(heights)) => scene::particles::flight(view, systems, heights),
+                _ => REFUSED_ANSWER,
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_read(id: u64, output: *mut FlightOutput, count: usize) -> u32 {
+    fill(no_input(), 0, output, count, |_, out| scene::particles::read(id, out))
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_particle_cards(
     time: f64,

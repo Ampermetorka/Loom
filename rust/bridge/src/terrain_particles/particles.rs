@@ -2,12 +2,83 @@ use loom_terrain_particles::Error;
 use loom_terrain_particles::particles::{
     Batch, Bounds, Card, Frame, Grid, HEIGHT_COUNT, MAX_PARTICLES, MAX_SYSTEMS, System,
 };
-use std::ops::Range;
 
 const SYSTEM_VALUES: usize = 48;
 const SYSTEM_CODES: usize = 12;
 const CARD_BYTES: usize = 12 * size_of::<f32>() + 2;
 const PARALLEL_PARTICLES: usize = 8192;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct View {
+    time: f64,
+    eye: [f32; 3],
+    right: [f32; 3],
+    up: [f32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct Input {
+    values: [f32; SYSTEM_VALUES],
+    codes: [u32; SYSTEM_CODES],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct Output {
+    centre: [f32; 3],
+    across: [f32; 3],
+    along: [f32; 3],
+    color: [f32; 3],
+    code: u8,
+    narrow: u8,
+    lit: u8,
+    reserved: u8,
+}
+
+pub(crate) fn flight(view: View, input: &[Input], samples: &[f32]) -> crate::LoomBridgeAnswer {
+    crate::keep(Vec::len, || {
+        let frame = Frame {
+            time: view.time,
+            eye: view.eye,
+            right: view.right,
+            up: view.up,
+            budget: MAX_PARTICLES,
+        };
+        compute(
+            &frame,
+            input.iter().map(|s| {
+                let mut codes = s.codes;
+                codes[9] = codes[9].min(MAX_PARTICLES as u32);
+                (&s.values, codes)
+            }),
+            samples,
+        )
+    })
+}
+
+pub(crate) fn read(id: u64, out: &mut [Output]) -> bool {
+    crate::with(id, |cards: &Vec<Card>| {
+        if out.len() != cards.len() {
+            return false;
+        }
+        for (slot, card) in out.iter_mut().zip(cards) {
+            *slot = Output {
+                centre: card.centre,
+                across: card.across,
+                along: card.along,
+                color: card.color,
+                code: card.code,
+                narrow: card.is_narrow.into(),
+                lit: card.is_lit.into(),
+                reserved: 0,
+            };
+        }
+        true
+    })
+    .unwrap_or(false)
+}
 
 pub(crate) fn card_bytes(
     time: f64,
@@ -35,10 +106,29 @@ pub(crate) fn card_bytes(
     {
         return None;
     }
+    let cards = compute(&frame, rows.iter().zip(codes.iter().copied()), samples)?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(cards.len().checked_mul(CARD_BYTES)?)
+        .ok()?;
+    for card in cards {
+        write_card(card, &mut bytes);
+    }
+    Some(bytes)
+}
+
+fn compute<'a>(
+    frame: &Frame,
+    rows: impl ExactSizeIterator<Item = (&'a [f32; SYSTEM_VALUES], [u32; SYSTEM_CODES])>,
+    samples: &[f32],
+) -> Option<Vec<Card>> {
+    if rows.len() > MAX_SYSTEMS {
+        return None;
+    }
     let mut systems = Vec::with_capacity(rows.len());
     let mut remaining = MAX_PARTICLES;
     let mut collisions = 0;
-    for (row, codes) in rows.iter().zip(codes) {
+    for (row, codes) in rows {
         if remaining == 0 {
             break;
         }
@@ -46,7 +136,7 @@ pub(crate) fn card_bytes(
         if count == 0 {
             continue;
         }
-        match system(row, codes, remaining) {
+        match system(row, &codes, remaining) {
             Ok(system) => {
                 systems.push(system);
                 if row[43] > 0.5 {
@@ -59,20 +149,22 @@ pub(crate) fn card_bytes(
         remaining = remaining.saturating_sub(count);
     }
     let samples = (!samples.is_empty()).then_some(samples);
-    let batch = Batch::new(&systems, &frame, samples).ok()?;
+    let batch = Batch::new(&systems, frame, samples).ok()?;
+    let run = |range| {
+        let mut cards = Vec::new();
+        batch.step_range(range, &mut cards).ok()?;
+        Some(cards)
+    };
     if samples.is_some() && collisions >= PARALLEL_PARTICLES {
         let middle = batch.len() / 2;
-        let (left, right) = super::together(
-            || write_range(&batch, 0..middle, batch.len()),
-            || write_range(&batch, middle..batch.len(), batch.len() - middle),
-        );
-        let mut bytes = left?;
+        let (left, right) = super::together(|| run(0..middle), || run(middle..batch.len()));
+        let mut cards = left?;
         let mut tail = right?;
-        bytes.try_reserve_exact(tail.len()).ok()?;
-        bytes.append(&mut tail);
-        Some(bytes)
+        cards.try_reserve_exact(tail.len()).ok()?;
+        cards.append(&mut tail);
+        Some(cards)
     } else {
-        write_range(&batch, 0..batch.len(), batch.len())
+        run(0..batch.len())
     }
 }
 
@@ -95,24 +187,6 @@ fn system(
         .first_chunk::<12>()
         .ok_or(Error::InvalidDimensions)?;
     System::from_gpu(values, glyphs, splash_glyphs, counts)
-}
-
-fn write_range(batch: &Batch<'_>, range: Range<usize>, capacity: usize) -> Option<Vec<u8>> {
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(capacity.checked_mul(CARD_BYTES)?)
-        .ok()?;
-    let mut full = false;
-    batch
-        .for_each_card(range, |card| {
-            if !full && bytes.try_reserve(CARD_BYTES).is_ok() {
-                write_card(card, &mut bytes);
-            } else {
-                full = true;
-            }
-        })
-        .ok()?;
-    (!full).then_some(bytes)
 }
 
 fn write_card(card: Card, output: &mut Vec<u8>) {
