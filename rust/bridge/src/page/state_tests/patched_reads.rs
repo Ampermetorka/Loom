@@ -71,6 +71,7 @@ fn record(fields: &Record) -> Vec<u8> {
 struct Screen {
     page: u64,
     since: Input<'static>,
+    evaluations: u64,
     ids: Vec<u64>,
     tree: Vec<(u32, Vec<u8>)>,
 }
@@ -94,7 +95,7 @@ impl Screen {
         let config = commands(&[list(&initial), record(&Record::new()), vec![0], vec![2], text("rawInputs")]);
         let opened = open_hosted(Some(doc), trust, Some(&config), host::Asker::new(0, noop));
         assert_eq!(opened.state, crate::DONE);
-        let mut screen = Self { page: opened.id, since: Input::Null, ids: Vec::new(), tree: Vec::new() };
+        let mut screen = Self { page: opened.id, since: Input::Null, evaluations: 0, ids: vec![], tree: vec![] };
         screen.flush();
         let lists = with_page_snapshot(screen.page, |s| {
             s.session
@@ -125,6 +126,7 @@ impl Screen {
 
     fn flush(&mut self) {
         let packet = queries::query(self.page, &[Input::Text("elements"), self.since]).unwrap();
+        self.evaluations = u64::from_le_bytes(packet[..8].try_into().unwrap());
         let mut data = &packet[16..];
         let revision = i64::from_le_bytes(take(&mut data));
         if data.is_empty() {
@@ -382,3 +384,5 @@ fn screens_of_one_document_match_fresh_screens_after_each_patch() {
         }
     }
 }
+
+mod field_readers;

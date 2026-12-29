@@ -3,37 +3,6 @@ import XCTest
 @testable import LoomCore
 
 final class FieldDependencyTests: XCTestCase {
-    private let source = """
-    state data = ["rows": [], "separator": "separator", "width": 380]
-    state other = 0
-
-    func ink(kind) = kind + "." + data.separator
-
-    VStack(spacing: 0) {
-        for r in data.rows key r.id {
-            ZStack(alignment: .topLeading) {
-                Text(r.value).frame(width: 300, height: r.height).id("text:" + r.id)
-                Rect().background(data.separator).frame(width: max(0, data.width - 28), height: 1).id("line:" + r.id)
-                Text(ink(r.id)).id("ink:" + r.id)
-            }.frame(height: r.height).fillWidth()
-        }
-        Text("\\(other)").id("other")
-    }.fillWidth()
-    """
-
-    private func record(_ count: Int, changed: Int = -1, value: String = "changed", width: Double = 380, separator: String = "separator") -> Value {
-        let rows: [Value] = (0..<count).map { i in
-            .record(["id": .string("r\(i)"), "value": .string(i == changed ? value : "row \(i)"), "height": .double(i == changed ? 70 : 50)])
-        }
-        return .record(["rows": .list(rows), "separator": .string(separator), "width": .double(width)])
-    }
-
-    private func runtime(_ count: Int) throws -> LoomRustSession {
-        let rt = try loomRuntime(source, state: ["data": record(count)], encoded: true)
-        _ = rt.flush()
-        return rt
-    }
-
     private func element(_ rt: LoomRustSession, _ id: String) -> Element? { rt.root.descendant(id: id) }
 
     func testLinkLeavesIndependentExpressionsAloneAndFindsALastCaller() {
@@ -237,110 +206,6 @@ final class FieldDependencyTests: XCTestCase {
         XCTAssertTrue(rect.style.hidden)
     }
 
-    func testUnchangedFieldsSkipTheirReaders() throws {
-        let rt = try runtime(40)
-        let before = rt.stats.evaluations
-        rt.set("data", record(40, width: 300))
-        _ = rt.flush()
-        let widthOnly = rt.stats.evaluations - before
-        XCTAssertEqual(widthOnly, 40, "only the 40 separators read data.width; the rows list and the separator colour readers stay")
-        XCTAssertEqual(element(rt, "line:r7")?.style.width, 272)
-        XCTAssertEqual(element(rt, "ink:r7")?.style.text, "r7.separator")
-    }
-
-    func testFieldsReadThroughFunctionsUpdate() throws {
-        let rt = try runtime(4)
-        rt.set("data", record(4, separator: "border"))
-        _ = rt.flush()
-        XCTAssertEqual(element(rt, "ink:r2")?.style.text, "r2.border")
-        XCTAssertEqual(element(rt, "line:r2")?.style.width, 352)
-    }
-
-    func testFieldsMergeAcrossSetsBeforeAFlush() throws {
-        let rt = try runtime(4)
-        rt.set("data", record(4, width: 200))
-        rt.set("data", record(4, changed: 1, width: 200, separator: "border"))
-        _ = rt.flush()
-        XCTAssertEqual(element(rt, "line:r0")?.style.width, 172)
-        XCTAssertEqual(element(rt, "ink:r0")?.style.text, "r0.border")
-        XCTAssertEqual(element(rt, "text:r1")?.style.text, "changed")
-    }
-
-    func testWholeSlotReplacementStillUpdates() throws {
-        let rt = try runtime(4)
-        rt.set("data", .record(["rows": .list([]), "width": .double(100)]))
-        _ = rt.flush()
-        XCTAssertNil(element(rt, "line:r0"))
-        rt.set("data", record(2, separator: "x"))
-        _ = rt.flush()
-        XCTAssertEqual(element(rt, "ink:r1")?.style.text, "r1.x")
-        XCTAssertFalse(rt.set(slot: try XCTUnwrap(rt.document.slot(named: "data")), record(2, separator: "x")), "an equal record is no change")
-    }
-
-    func testOtherSlotsAreUnaffected() throws {
-        let rt = try runtime(40)
-        let before = rt.stats.evaluations
-        rt.set("other", .int(5))
-        _ = rt.flush()
-        XCTAssertEqual(rt.stats.evaluations - before, 1)
-        XCTAssertEqual(element(rt, "other")?.style.text, "5")
-    }
-
-    private let letSource = """
-    state model = ["title": "a", "subtitle": "b", "count": 1]
-
-    func caption(v) = "n=" + v
-
-    VStack {
-        let title = model.title
-        let caption = caption(model.subtitle)
-        let both = model.title + "/" + model.subtitle
-        Text(title).id("title")
-        Text(caption).id("caption")
-        Text(both).id("both")
-        Text("\\(model.count)").id("count")
-    }
-    """
-
-    private func letRuntime() throws -> LoomRustSession {
-        let rt = try loomRuntime(letSource, encoded: true)
-        _ = rt.flush()
-        return rt
-    }
-
-    func testLetBindingsSkipUnchangedFields() throws {
-        let rt = try letRuntime()
-        var before = rt.stats.evaluations
-        rt.set("model", .record(["title": .string("a"), "subtitle": .string("b"), "count": .int(2)]))
-        _ = rt.flush()
-        XCTAssertEqual(rt.stats.evaluations - before, 1, "only the count text reads model.count; the let bindings read other fields")
-        XCTAssertEqual(element(rt, "count")?.style.text, "2")
-        before = rt.stats.evaluations
-        rt.set("model", .record(["title": .string("A"), "subtitle": .string("b"), "count": .int(2)]))
-        _ = rt.flush()
-        XCTAssertEqual(element(rt, "title")?.style.text, "A")
-        XCTAssertEqual(element(rt, "both")?.style.text, "A/b")
-        XCTAssertEqual(element(rt, "caption")?.style.text, "n=b")
-        rt.set("model", .record(["title": .string("A"), "subtitle": .string("c"), "count": .int(2)]))
-        _ = rt.flush()
-        XCTAssertEqual(element(rt, "caption")?.style.text, "n=c", "a field read through a function updates its let")
-        XCTAssertEqual(element(rt, "both")?.style.text, "A/c")
-        XCTAssertEqual(element(rt, "title")?.style.text, "A")
-    }
-
-    func testLetBindingsFollowFieldsMergedBeforeAFlush() throws {
-        let rt = try letRuntime()
-        rt.set("model", .record(["title": .string("x"), "subtitle": .string("b"), "count": .int(1)]))
-        rt.set("model", .record(["title": .string("x"), "subtitle": .string("y"), "count": .int(1)]))
-        _ = rt.flush()
-        XCTAssertEqual(element(rt, "title")?.style.text, "x")
-        XCTAssertEqual(element(rt, "caption")?.style.text, "n=y")
-        rt.set("model", .record(["title": .string("z")]))
-        _ = rt.flush()
-        XCTAssertEqual(element(rt, "title")?.style.text, "z")
-        XCTAssertEqual(element(rt, "both")?.style.text, "z/")
-    }
-
     func testTogglingRepeatedDetailsAddsAndDropsTheirDependencies() throws {
         let rt = try loomRuntime("""
         state expanded = false
@@ -364,31 +229,6 @@ final class FieldDependencyTests: XCTestCase {
         rt.set("expanded", .bool(false))
         _ = rt.flush()
         XCTAssertTrue(texts(list).isEmpty)
-    }
-
-    func testSwitchingRowTemplatesKeepsAStateReadUniqueToOneRow() throws {
-        let rt = try loomRuntime("""
-        state expanded = false
-        state unit = "kg"
-        state alternate = "lb"
-        VStack {
-            for i in range(80) {
-                if expanded { Text(unit) }
-            }
-            for i in range(80) {
-                if expanded {
-                    if i == 37 { Text(alternate).id("middle") } else { Text(unit) }
-                }
-            }
-        }
-        """, encoded: true)
-        _ = rt.flush()
-        rt.set("expanded", .bool(true))
-        _ = rt.flush()
-        XCTAssertEqual(element(rt, "middle")?.style.text, "lb")
-        rt.set("alternate", .string("oz"))
-        _ = rt.flush()
-        XCTAssertEqual(element(rt, "middle")?.style.text, "oz")
     }
 
     func testMembershipSelectorOnBindUpdatesOnlyChangedRowsAndKeepsParkedPool() throws {
