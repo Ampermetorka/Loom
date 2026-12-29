@@ -6,8 +6,6 @@ extension Element {
         loom_scroll_leading(x, furthestScrollOffset, kind == .hscroll, rightToLeft, isPager)
     }
 
-    package var mapsVerticalWheelToStrip: Bool { !style.stripWheel && !style.pager }
-
     public var mirrorsPlainWheel: Bool { kind == .hscroll && rightToLeft && !isPager }
 
     public func plainWheelDistance(_ dy: CGFloat) -> CGFloat { mirrorsPlainWheel ? dy : -dy }

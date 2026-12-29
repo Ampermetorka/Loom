@@ -5057,3 +5057,15 @@ fn a_rejected_press_restores_the_hosted_hit_area() {
     let mut guard = handle.lock().unwrap();
     assert!(guard.as_mut().unwrap().page.declines_focus_at(point).unwrap());
 }
+
+#[test]
+fn a_reload_carries_the_slots_written_since_the_page_opened() {
+    let page = motion_tests::test_page("state kept = 10\nstate untouched = 10\nRect().frame(width: kept + untouched, height: 1)");
+    let slots = |ids: &[u32]| [&[ids.len() as u32][..], ids].concat().iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<_>>();
+    assert_eq!(ask(page, &[text("carried")]).unwrap(), slots(&[]));
+    for value in [9, 10] {
+        ask(page, &[text("send"), int(1), list(&[int(0), int(0), int(value)])]).unwrap();
+    }
+    assert_eq!(ask(page, &[text("carried")]).unwrap(), slots(&[0]));
+    assert!(crate::free(page));
+}

@@ -68,6 +68,31 @@ final class ReloadPlaceTests: OpenStageTestCase {
         [try element("feed").scrollOffset.y, try element("side").scrollOffset.y, try element("strip").scrollOffset.x]
     }
 
+    private static func starts(_ start: Int) -> String {
+        """
+        import time
+        state untouched = \(start)
+        state written = \(start)
+        state back = \(start)
+        state waiting = \(start)
+        on go() { waiting = 3; await time.sleep(60); waiting = 4 }
+        List(spacing: 0) { for i in range(3) key i { HStack(spacing: 0) { Rect().frame(width: untouched, height: 10).id("r\\(i)") } } }
+        """
+    }
+
+    func testANewDocumentStartsItsOwnValuesAndKeepsWhatWasWritten() throws {
+        try open(Self.starts(10))
+        view.runtime.set("written", .int(5))
+        view.runtime.set("back", .int(9))
+        view.runtime.set("back", .int(10))
+        XCTAssertTrue(view.runtime.handle("go"))
+        for start in [200, 40, 10, 20] {
+            try reload(Self.starts(start))
+            XCTAssertEqual(["untouched", "written", "back", "waiting"].map { view.runtime.value(of: $0)?.asInt }, [start, 5, 10, 3], "\(start)")
+            XCTAssertEqual(try element("r1").layerFrame.width, CGFloat(start), "a row reads the new start value")
+        }
+    }
+
     func testANewDocumentKeepsTheShownRowAndTheOtherScrolls() throws {
         try open(Self.source())
         try scrollEverything()
