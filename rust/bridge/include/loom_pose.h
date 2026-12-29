@@ -53,6 +53,16 @@ typedef struct {
     bool vignette;
     bool valid;
 } LoomSceneFramePlan;
+typedef struct {
+    size_t width;
+    size_t height;
+    double scale;
+    size_t bytes;
+} LoomSceneTarget;
+
+LoomSceneTarget loom_scene_target(double width, double height, double scale, intptr_t cap, size_t shadow,
+                                  size_t frames, size_t samples, bool ascii, bool memoryless, bool tilt);
+size_t loom_scene_grid_budget(size_t width, size_t height, intptr_t cap, size_t shadow, size_t frames);
 LoomSceneFramePlan loom_scene_frame(const uint32_t *_Nonnull words, size_t length,
                                 LoomSceneDraw *_Nonnull draws, size_t count);
 

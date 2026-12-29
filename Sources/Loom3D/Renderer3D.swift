@@ -1923,7 +1923,6 @@ final class TiltShiftPass {
     private(set) var pending = false
     private var targetSize = SIMD2<Int>(0, 0)
     private let pass = MTLRenderPassDescriptor()
-    static let bytesPerTargetPixel = 4.0 / 3.0
 
     init() {
         pass.colorAttachments[0].storeAction = .store
@@ -2172,19 +2171,14 @@ final class SceneRenderer {
     }
 
     func resize(_ size: CGSize, scale: CGFloat, textureCap: Int, ascii: Bool = false, tiltShift: Bool = false) -> CGSize {
-        guard size.width >= 1, size.width <= 16_384,
-              size.height >= 1, size.height <= 16_384 else { return .zero }
+        let plan = loom_scene_target(size.width, size.height, scale, textureCap, shadowSize, Self.framesInFlight,
+                                     Metal3D.sampleCount, ascii, metal.memoryless, tiltShift)
+        guard plan.width > 0 else { return .zero }
         releasedOffscreen = false
         if layer.framebufferOnly == tiltShift { layer.framebufferOnly = !tiltShift }
         if !tiltShift { tiltShiftPass.release() }
-        var s = scale.isFinite ? min(max(1, scale), 8) : 1
-        let perPixel = Double(4 * SceneRenderer.framesInFlight + (ascii ? 3 : metal.memoryless ? 0 : 8 * Metal3D.sampleCount)) + (tiltShift ? TiltShiftPass.bytesPerTargetPixel : 0)
-        let bytes = Double(size.width * size.height) * perPixel
-        let budget = Double(max(1 << 20, textureCap - shadowSize * shadowSize * 4))
-        if bytes * Double(s * s) > budget { s = CGFloat((budget / bytes).squareRoot()) }
-        let drawable = CGSize(width: min(16_384, max(1, floor(size.width * s))),
-                              height: min(16_384, max(1, floor(size.height * s))))
-        if layer.contentsScale != s { layer.contentsScale = s }
+        let drawable = CGSize(width: plan.width, height: plan.height)
+        if layer.contentsScale != plan.scale { layer.contentsScale = plan.scale }
         if layer.drawableSize != drawable {
             layer.drawableSize = drawable
             msaaColor = nil
@@ -2199,7 +2193,7 @@ final class SceneRenderer {
             msaaColor = metal.device.sceneTexture(pixelFormat, w, h, usage: .renderTarget, storage: storage, samples: Metal3D.sampleCount)
             msaaDepth = metal.device.sceneTexture(.depth32Float, w, h, usage: .renderTarget, storage: storage, samples: Metal3D.sampleCount)
         }
-        stats.drawableBytes = Int(Double(drawable.width * drawable.height) * perPixel) + shadowSize * shadowSize * 4
+        stats.drawableBytes = plan.bytes
         return drawable
     }
 
@@ -2259,7 +2253,7 @@ final class SceneRenderer {
             if ascii == nil { asciiFailed = true }
         }
         guard let a = ascii else { return nil }
-        let budget = max(1 << 20, textureCap - target.x * target.y * 4 * SceneRenderer.framesInFlight - shadowSize * shadowSize * 4)
+        let budget = loom_scene_grid_budget(target.x, target.y, textureCap, shadowSize, Self.framesInFlight)
         return a.prepare(drawable: target, scale: frame.scale, config: frame.config, budget: budget, layout: layout) ? a : nil
     }
 

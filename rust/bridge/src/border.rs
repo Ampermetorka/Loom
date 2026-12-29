@@ -5232,6 +5232,35 @@ mod scene_frame;
 use scene_frame::{LoomSceneDraw, LoomSceneFrame};
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_scene_target(
+    width: f64,
+    height: f64,
+    scale: f64,
+    cap: isize,
+    shadow: usize,
+    frames: usize,
+    samples: usize,
+    ascii: bool,
+    memoryless: bool,
+    tilt: bool,
+) -> scene_frame::Target {
+    guard(scene_frame::Target::default(), || {
+        scene_frame::target([width, height], scale, cap, shadow, frames, samples, ascii, memoryless, tilt)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_grid_budget(
+    width: usize,
+    height: usize,
+    cap: isize,
+    shadow: usize,
+    frames: usize,
+) -> usize {
+    guard(0, || scene_frame::grid_budget([width, height], cap, shadow, frames))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_scene_frame(
     source: *const u32,
     length: usize,
