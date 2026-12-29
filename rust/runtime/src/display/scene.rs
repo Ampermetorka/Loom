@@ -4464,7 +4464,11 @@ impl Traversal<'_> {
         };
         let inner_pinned = inner.pinned();
         let chosen = scope.chosen();
-        if !copied && !has_tabs && !slides && picked.is_none() && inner_pinned.is_empty() && chosen.is_none() {
+        let list = matches!(kind, Kind::Scroll | Kind::List);
+        if !copied && !has_tabs && !slides && picked.is_none() && inner_pinned.is_empty() && chosen.is_none()
+            && (!list || self.lists_children(e))
+        {
+            into.listed += usize::from(list);
             for at in seen {
                 let child = self.layout.tree.id(kids, at);
                 if !self.paints[child as usize].masks {
