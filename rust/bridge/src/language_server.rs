@@ -95,12 +95,40 @@ mod hosted {
         if let Some(source) = request.string("prelude") {
             env.prelude = Some(Prelude::parse(source).map_err(|e| e.to_string())?);
         }
+        env.trust = match request.string("trust").unwrap_or("app") {
+            "app" => loom_compiler::Trust::App,
+            "user" => loom_compiler::Trust::User,
+            "untrusted" => loom_compiler::Trust::Untrusted,
+            _ => return Err("invalid trust".into()),
+        };
+        if let Some(strings) = request.field("strings").as_record() {
+            for (key, text) in strings.iter() {
+                env.strings.insert(
+                    key.to_string(),
+                    text.as_str().ok_or("invalid localized string")?.to_owned(),
+                );
+            }
+        }
+        if let Some(directory) = request.string("themes") {
+            env.themes = loom_tools::theme_export::themes(Path::new(directory)).into();
+        }
         Ok(env)
     }
 
     pub(super) fn call(request: &Value) -> Result<String, String> {
         let directory = || field(request, "directory").map(Path::new);
         match field(request, "operation")? {
+            "check" => {
+                let env = environment(request)?;
+                let paths = words(request, "paths")?
+                    .into_iter()
+                    .map(std::path::PathBuf::from)
+                    .collect::<Vec<_>>();
+                let fix = matches!(request.field("fix"), Value::Bool(true));
+                let dry = matches!(request.field("dryRun"), Value::Bool(true));
+                let report = env.run_files(&paths, directory()?, fix, dry)?;
+                Ok(report.host_report(fix, dry))
+            }
             "compile" => {
                 let args = words(request, "arguments")?;
                 let (input, options) = args.split_first().ok_or("missing input")?;
