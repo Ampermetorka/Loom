@@ -67,6 +67,7 @@ pub struct Import {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Qualification {
     Bare,
+    Event,
     Field,
     Call,
     ViewOrType,
@@ -89,6 +90,7 @@ struct Piece {
     kind: TokenKind,
     range: Range<usize>,
     line: u32,
+    raw: bool,
 }
 impl Piece {
     fn bracket(symbol: &'static str, offset: usize, line: u32) -> Self {
@@ -96,6 +98,7 @@ impl Piece {
             kind: TokenKind::Symbol(symbol),
             range: offset..offset,
             line,
+            raw: false,
         }
     }
 }
@@ -122,6 +125,7 @@ fn append(pieces: &mut Vec<Piece>, tokens: Vec<Token>, depth: usize) {
                 kind: token.kind,
                 range,
                 line: token.loc.line,
+                raw: token.content_line != 0,
             })
         }
     }
@@ -149,6 +153,7 @@ impl Scan {
             kind: TokenKind::Eof,
             range: end..end,
             line: u32::MAX,
+            raw: false,
         });
         let n = pieces.len();
         Self {
@@ -339,14 +344,18 @@ impl Scan {
         }
         last
     }
+    fn block_head(&self, open: usize) -> Option<usize> {
+        let head = open.checked_sub(1)?;
+        match self.symbol(head) {
+            Some(")") => self.partners[head]?.checked_sub(1),
+            _ => Some(head),
+        }
+    }
     fn fills_slot(&self) -> bool {
-        let head = self.blocks.last().and_then(|&(open, _)| {
-            let head = open.checked_sub(1)?;
-            match self.symbol(head) {
-                Some(")") => self.partners[head]?.checked_sub(1),
-                _ => Some(head),
-            }
-        });
+        let head = self
+            .blocks
+            .last()
+            .and_then(|&(open, _)| self.block_head(open));
         head.is_some_and(|i| {
             self.word(i).is_some_and(|name| {
                 self.components.contains(name)
@@ -364,6 +373,47 @@ impl Scan {
             last += 2
         }
         last > i && self.symbol(last + 1) == Some("(")
+    }
+    fn event_statement(&self, i: usize) -> bool {
+        let Some(&(open, _)) = self.blocks.last() else {
+            return false;
+        };
+        if self.depth[i] != self.depth[open] + 1
+            || self.symbol(i + 1) != Some("(")
+            || !matches!(self.symbol(i + 3), Some("," | ")"))
+            || !matches!(self.symbol(i - 1), None | Some("{" | "}" | ")" | "]"))
+            || matches!(self.word(i - 1), Some("if" | "in" | "await"))
+            || self.word(i - 1) == Some("return") && self.pieces[i - 1].line == self.pieces[i].line
+        {
+            return false;
+        }
+        self.blocks.iter().rev().take(128).any(|&(open, _)| {
+            let Some(head) = self.block_head(open) else {
+                return false;
+            };
+            let prev = head.wrapping_sub(1);
+            matches!(self.word(prev), Some("on" | "func"))
+                || matches!(self.symbol(head), Some("(" | "," | ":"))
+                || self.symbol(prev) == Some(".") && self.word(head) != Some("mask")
+                || self.word(head) == Some("Button") && self.symbol(head + 1) == Some("(")
+        })
+    }
+    fn event(&self, i: usize) -> Option<Reference> {
+        let name = self.string(i).filter(|name| !name.is_empty())?;
+        let literal = &self.pieces[i];
+        let range = if literal.raw {
+            let end = literal.range.end - 3;
+            end - name.encode_utf16().count()..end
+        } else {
+            literal.range.start + 1..literal.range.end - 1
+        };
+        Some(Reference {
+            name: name.into(),
+            range,
+            owner: None,
+            qualification: Qualification::Event,
+            next: None,
+        })
     }
     fn row(&self, mut i: usize) -> Vec<usize> {
         let mut out = Vec::new();
@@ -495,6 +545,9 @@ impl Scan {
                         )
                     }
                 }
+                Some("emit" | "send") if self.event_statement(i) => {
+                    self.grammar.insert(i);
+                }
                 Some("title") if self.depth[i] == 0 && self.string(i + 1).is_some() => {
                     self.grammar.insert(i);
                 }
@@ -622,7 +675,15 @@ impl Scan {
             let prev = self.symbol(i.wrapping_sub(1));
             let mut owner = None;
             if !self.declared.contains(&range.start) {
-                if self.grammar.contains(&i) || self.calls_library(i, word) {
+                if self.grammar.contains(&i) {
+                    if matches!(word, "emit" | "send")
+                        && let Some(event) = self.event(i + 2)
+                    {
+                        self.names.references.push(event);
+                    }
+                    continue;
+                }
+                if self.calls_library(i, word) {
                     continue;
                 }
                 if self.fields.get(field).is_some_and(|r| r.contains(&i))
@@ -689,6 +750,9 @@ impl Names {
             .find(|d| d.depth == 0 && !matches!(d.kind, Kind::Handler | Kind::Import))
     }
     pub fn resolve(&self, r: &Reference) -> Option<&Declaration> {
+        if r.qualification == Qualification::Event {
+            return self.named(&r.name).find(|d| d.kind == Kind::Handler);
+        }
         if r.owner.is_some() {
             return None;
         }

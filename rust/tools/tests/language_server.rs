@@ -421,6 +421,60 @@ fn local_references(c: &mut Client, uri: &str, row: i64, col: i64, include: bool
 }
 
 #[test]
+fn event_literals_lead_to_the_local_handler_and_back() {
+    let mut c = Client::new();
+    let page = "untitled:events";
+    c.open(
+        page,
+        r#"state café = "idle"
+on café(café) { emit("done", café) }
+on load { let café = "🙂"; emit("café", café) }
+Text(café).onTap { send /* note */ (
+    "café", "ok") }
+on reopen { send("""
+café""", "ready") }"#,
+    );
+    assert!(c.issues()[page].is_empty());
+    let all = [[1, 3, 1, 7], [2, 33, 2, 37], [4, 5, 4, 9], [6, 0, 6, 4]];
+    for (row, col) in [(1, 4), (2, 34), (4, 6), (6, 2)] {
+        let reply = c.ask("textDocument/definition", &at(page, row, col));
+        assert_eq!(span(reply.field("result").field("range")), all[0]);
+        assert_eq!(local_references(&mut c, page, row, col, true), all);
+        assert_eq!(local_references(&mut c, page, row, col, false), all[1..]);
+    }
+    for (row, col, start) in [(1, 30, 8), (2, 41, 14), (3, 6, 6)] {
+        let reply = c.ask("textDocument/definition", &at(page, row, col));
+        assert_eq!(span(reply.field("result").field("range"))[1], start);
+    }
+}
+
+#[test]
+fn ordinary_strings_and_host_events_are_not_handler_references() {
+    let root = Folder::new(&[("foo.loom", "func send(v) = v")]);
+    let mut c = Client::new();
+    let page = root.uri("page.loom");
+    c.open(
+        &page,
+        r#"import foo from "./foo.loom"
+state done = true
+func send(v) = v
+on save {}
+Text("save")
+Text(foo.send("save"))
+Text(send("save"))
+Text("x").onTap { emit("done", "save") }
+component emit(label) { Text(label) }
+VStack { emit("save") }"#,
+    );
+    assert!(c.issues()[&page].is_empty());
+    for (row, col) in [(4, 7), (5, 16), (6, 12), (7, 25), (7, 33), (9, 16)] {
+        let reply = c.ask("textDocument/definition", &at(&page, row, col));
+        assert_eq!(reply.field("result"), &Value::Null);
+    }
+    assert!(local_references(&mut c, &page, 3, 4, false).is_empty());
+}
+
+#[test]
 fn module_aliases_open_the_module_and_only_count_uses_in_the_importer() {
     let root = Folder::new(&[
         (
