@@ -658,6 +658,7 @@ impl<'doc> Page<'doc> {
             let at = self.layout.mounted_instance(key)?;
             Some(self.layout.element_origin(self.layout.element(at as usize)?))
         })?;
+        self.layout.redraw();
         self.host_changed = true;
         Some(event)
     }
