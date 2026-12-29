@@ -58,7 +58,7 @@ impl Style {
     }
 
     fn takes_ripple(&self) -> bool {
-        self.ripple != Ink::NONE && !self.is_blocked && self.kind != Kind::Toggle
+        self.answers() && self.ripple != Ink::NONE && !self.is_blocked
     }
 }
 
@@ -401,7 +401,8 @@ impl PageLayout {
                         _ => None,
                     };
                     style.has_color |= name.is_some_and(|name| Color::parse(name).is_some());
-                    style.ripple = name.map_or(Ink::NONE, |name| self.theme.ink(name, false));
+                    let ink = name.map(|name| self.theme.ink(name, false));
+                    style.ripple = ink.filter(|&ink| self.theme.rgba(ink)[3] > 0.0).unwrap_or(Ink::NONE);
                 }
                 key::PRESS_SCALE => style.scale = number(1.0)?,
                 key::PRESS_OPACITY => style.opacity = number(PLAIN_PRESS_OPACITY)?,

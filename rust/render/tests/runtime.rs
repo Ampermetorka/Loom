@@ -11783,6 +11783,39 @@ fn a_held_switch_raises_a_lens_that_fades_its_knob_and_settles_back_after_the_re
 }
 
 #[test]
+fn only_a_ripple_that_can_be_seen_draws_and_asks_for_frames() {
+    use loom_runtime::{
+        controls::{Point, actions::Tap, batch::{Input, TimedInput}},
+        display::Step,
+        page::{Page, Surface},
+    };
+    let base = Surface { viewport: Size { width: 100., height: 40. }, ..Surface::default() };
+    let tap = |_, _, _| Tap { local: Point { x: 0., y: 0. }, window: Point { x: 0., y: 0. }, modifiers: 0 };
+    for (view, waves) in [
+        (r##"Rect().ripple("#ff000080").onTap { }"##, 1),
+        (r##"Rect().ripple("#ff000000").onTap { }"##, 0),
+        (r##"Slider(value: $level).ripple("#ff000080")"##, 0),
+        (r##"StepSlider(value: 0, steps: ["a", "b"]).ripple("#ff000080")"##, 0),
+        (r##"Segments(titles: ["a", "b"], selected: 0).ripple("#ff000080")"##, 0),
+        (r##"TextField("a", text: $name).ripple("#ff000080")"##, 0),
+    ] {
+        let bytes = compiled(&format!("state level = 0.5\nstate name = \"\"\n{view}.frame(width: 100, height: 40)"));
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], base, &mut Room).unwrap();
+        let down = [TimedInput { time: 1., event: Input::ClickPress { point: Point { x: 20., y: 20. }, clicks: 1 } }];
+        page.step_inputs(&[], &down, Surface { now: 1., ..base }, &mut Room, tap).unwrap();
+        page.step_inputs(&[], &[], Surface { now: 1.1, ..base }, &mut Room, tap).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let shown = snapshot.display.drawing().map_or(0, |drawing| {
+            drawing.commands.iter().filter(|command| matches!(command.step, Step::Fill { color: [1., 0., 0., _], .. })).count()
+        });
+        assert_eq!(shown, waves, "{view}");
+        if view.starts_with("Rect") {
+            assert_eq!(snapshot.moves_on, waves > 0, "{view}");
+        }
+    }
+}
+
+#[test]
 fn ripple_ends_on_drag_out_without_restarting_on_return_and_skips_disabled_and_toggle() {
     use loom_runtime::{
         controls::{
