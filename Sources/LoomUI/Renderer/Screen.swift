@@ -4709,20 +4709,47 @@ extension Screen: LoomSecretFieldHost {
 
     public func search(in e: Element) -> LoomSurfaceSearch? {
         guard e.kind == .searchField else { return nil }
+        #if !os(Android)
+        if drawsRustPage { return hostedPage?.search(in: e)?.state }
+        #endif
         let field = painter.field.flatMap { $0.element === e ? $0 : nil }
         return LoomSurfaceSearch(field?.edit.text ?? painter.texts.text(e), isOpen: field != nil || painter.texts.search(e) != nil, isResponder: field != nil)
     }
 
     public func setSearchText(_ text: String, in e: Element) {
-        guard let current = search(in: e), current.text != text else { return }
-        let field = painter.field.flatMap { $0.element === e ? $0 : nil } ?? Field(e, texts: painter.texts, session: 0, since: clock.now)
-        edited(field) { $0.replace(0..<$0.length, with: text) }
-        if painter.texts.search(e) != nil { painter.texts.keepSearch(field, in: runtime) }
+        changeSearch(text, in: e, closing: false)
     }
 
     public func closeSearch(in e: Element) {
+        changeSearch("", in: e, closing: true)
+    }
+
+    private func changeSearch(_ text: String, in e: Element, closing: Bool) {
+        #if !os(Android)
+        if drawsRustPage {
+            guard let page = hostedPage, let (id, current) = page.search(in: e) else { return }
+            if current.isResponder {
+                guard let session = editorSession else { return }
+                if current.text != text {
+                    // A host replacement drops line breaks. Pasting into the editor would put spaces there.
+                    let line = text.filter { !$0.isNewline }
+                    rustEdit(0, session: session, range: 0..<current.text.utf16.count, text: line, selected: nil)
+                }
+                if closing, editorSession == session { leaveRust() }
+            } else if current.text != text {
+                page.writeSearch(text, to: id)
+                redraw()
+            }
+            return
+        }
+        #endif
         guard let current = search(in: e) else { return }
-        setSearchText("", in: e)
+        if current.text != text {
+            let field = painter.field.flatMap { $0.element === e ? $0 : nil } ?? Field(e, texts: painter.texts, session: 0, since: clock.now)
+            edited(field) { $0.replace(0..<$0.length, with: text) }
+            if painter.texts.search(e) != nil { painter.texts.keepSearch(field, in: runtime) }
+        }
+        guard closing else { return }
         if current.isResponder { return focus(nil) }
         guard current.isOpen else { return }
         painter.texts.forgetSearch(e)

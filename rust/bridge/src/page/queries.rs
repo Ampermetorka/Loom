@@ -1358,6 +1358,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(1)?;
         }
         [Input::Text("editorWheel")] => w.floats(&[page.take_editor_wheel()?])?,
+        [Input::Text("searchState"), way] => {
+            let field = row_ways::rows(page, &[way])?.pop()??;
+            let (text, open, responder) = page.search_state(field)?;
+            w.u64(field.0)?;
+            w.string(&text)?;
+            w.byte(open.into())?;
+            w.byte(responder.into())?;
+        }
         [Input::Text("tokenRect"), way, Input::Int(id), Input::List(removed)] => {
             let field = row_ways::rows(page, &[way])?.pop()??;
             let removed = removed.iter().copied().map(integer).collect::<Option<Vec<usize>>>()?;
@@ -3319,6 +3327,27 @@ fn write_slots(w: &mut Writer, slots: &[Frame]) -> Option<()> {
     w.count(slots.len())?;
     for s in slots { w.floats(&[s.x, s.y, s.width, s.height])?; }
     Some(())
+}
+
+#[test]
+fn only_an_ordinary_search_gives_the_host_its_draft() {
+    use Input::{Int, List, Null, Text};
+    for (field, readable) in [
+        (r#"SearchField("Find", text: $word)"#, true),
+        (r#"SearchField("Find", text: $word).secure()"#, false),
+        (r#"TextField("Name", text: $word)"#, false),
+    ] {
+        let id = super::motion_tests::test_page(&format!("state word = \"cat\"\n{field}"));
+        let node = super::with_page_snapshot(id, |s| s.session.instances()[0].node.0).unwrap();
+        let path = [Int(node.into()), Int(0), Null];
+        let answer = query(id, &[Text("searchState"), List(&path)]);
+        if readable {
+            assert_eq!(&answer.unwrap()[8..], b"\x03\0\0\0cat\0\0");
+        } else {
+            assert!(answer.is_none());
+        }
+        assert!(crate::free(id));
+    }
 }
 
 #[test]

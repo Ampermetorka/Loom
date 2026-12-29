@@ -708,6 +708,18 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return observe([.string("scrollsTitles"), .list(path)])?.firstFlag == true
     }
 
+    func search(in e: Element) -> (id: Int, state: LoomSurfaceSearch)? {
+        guard let path = path(e), var reply = observe([.string("searchState"), .list(path)]),
+              let id = reply.integer(8), let text = reply.text(), let open = reply.byte(), let responder = reply.byte() else { return nil }
+        return (Int(truncatingIfNeeded: id), LoomSurfaceSearch(text, isOpen: open != 0, isResponder: responder != 0))
+    }
+
+    func writeSearch(_ text: String, to id: Int) {
+        guard let handle else { return }
+        let editor = Value.list([.int(Int(truncatingIfNeeded: handle)), .int(id)])
+        _ = session?.accept([.string("writeField"), editor, .string(text)])
+    }
+
     func tokenRect(_ e: Element, token id: Int64) -> CGRect? {
         guard let path = path(e), let id = Int(exactly: id) else { return nil }
         let removed = (e.textLayout as? TokenList)?.removedIndices(in: e) ?? []
