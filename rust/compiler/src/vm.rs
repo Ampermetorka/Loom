@@ -709,8 +709,11 @@ impl<'a> Walk<'a> {
             EachOp::Reduce => stack[self.x - 1] = r,
             EachOp::GroupBy => {
                 *steps += cost(item);
-                if *steps > STEP_LIMIT || matches!(r, Value::List(_) | Value::Record(_) | Value::Null) {
+                if *steps > STEP_LIMIT {
                     return None;
+                }
+                if matches!(r, Value::List(_) | Value::Record(_) | Value::Null) {
+                    return Some(Some(Value::Null));
                 }
                 let key: Rc<str> = r.text().into();
                 match self.groups.entry(loom_strings::canonical(&key).into_owned()) {

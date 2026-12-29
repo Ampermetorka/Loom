@@ -366,7 +366,7 @@ fn numeric_text(text: &str, limit: usize) -> Option<&str> {
     {
         return (bytes.len() <= limit).then_some(text);
     }
-    let trimmed = text.trim_matches(char::is_whitespace);
+    let trimmed = text.trim_matches(|c: char| c.is_whitespace() || c == '\u{200b}');
     (!trimmed.is_empty() && trimmed.len() <= limit).then_some(trimmed)
 }
 

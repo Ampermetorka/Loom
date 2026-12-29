@@ -430,7 +430,7 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
         },
         Trim => {
             let t = a0.as_text();
-            let trimmed = t.trim_matches(char::is_whitespace);
+            let trimmed = strings::trimmed(&t);
             if trimmed.len() > STRING_LIMIT {
                 Value::Null
             } else if trimmed.len() == t.len() && matches!(a0, Value::String(_)) {
@@ -808,6 +808,15 @@ mod tests {
             (ParseInt, vec![Double(9.2e18)], Int(9_200_000_000_000_000_000)),
             (ParseInt, vec![Double(-9223372036854775808.0)], Int(i64::MIN)),
             (ParseInt, vec![Double(9223372036854775808.0)], Null),
+            (ParseInt, vec![s("\u{200b}7")], Int(7)),
+            (ParseDouble, vec![s(" 1.5\u{200b}")], Double(1.5)),
+            (Trim, vec![s(" \u{301}")], s("")),
+            (Trim, vec![s(" \u{301}a\u{301} b\u{a0}\u{301}\r\n")], s("a\u{301} b")),
+            (Trim, vec![s("\r\n\u{301}a\n\u{301}")], s("\u{301}a\n\u{301}")),
+            (Trim, vec![s("\u{600} a")], s("\u{600} a")),
+            (SplitWhitespace, vec![s(" a  b\r\nc\u{3000}")], texts(&["a", "b", "c"])),
+            (SplitWhitespace, vec![s("a \u{301}")], texts(&["a"])),
+            (SplitWhitespace, vec![s("\t\u{301}x\n\u{301}")], texts(&["\u{301}x", "\u{301}"])),
             (Capitalize, vec![s("ǆep ǅEP ſtraße ﬁn")], s("ǅep ǅep Straße Fin")),
             (Capitalize, vec![s("თბილისი ᾳδω ⓐb ⅳc 🄰b ŉa")], s("თბილისი ᾼδω ⓐB ⅳC 🄰B ʼNa")),
             (Capitalize, vec![s("co\u{ad}op a^b a-b обʼєкт")], s("Co\u{ad}op A^b A-B Обʼєкт")),

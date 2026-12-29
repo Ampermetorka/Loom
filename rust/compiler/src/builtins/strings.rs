@@ -24,15 +24,36 @@ pub(super) fn capitalize(text: &str) -> Value {
     string(loom_strings::capitalized(text).into_owned())
 }
 
-fn split(text: &str) -> Value {
-    let mut words = Vec::new();
-    for word in text.split(char::is_whitespace).filter(|w| !w.is_empty()) {
-        if words.len() == COLLECTION_LIMIT {
-            return Value::Null;
+fn words(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> {
+    let mut characters = loom_strings::characters(text);
+    let mut end = 0;
+    std::iter::from_fn(move || {
+        let mut start = end;
+        for character in characters.by_ref() {
+            let is_space = character.starts_with(char::is_whitespace);
+            let word = start..end;
+            end += character.len();
+            if is_space {
+                start = end;
+                if !word.is_empty() {
+                    return Some(word);
+                }
+            }
         }
-        words.push(Value::string(word));
-    }
-    Value::list(words)
+        (start < end).then_some(start..end)
+    })
+}
+
+pub(super) fn trimmed(text: &str) -> &str {
+    let mut words = words(text);
+    let Some(first) = words.next() else { return "" };
+    let end = words.last().map_or(first.end, |last| last.end);
+    &text[first.start..end]
+}
+
+fn split(text: &str) -> Value {
+    let words: Vec<_> = words(text).take(COLLECTION_LIMIT + 1).map(|word| Value::string(&text[word])).collect();
+    if words.len() > COLLECTION_LIMIT { Value::Null } else { Value::list(words) }
 }
 
 fn needs_selector(c: char) -> bool {
