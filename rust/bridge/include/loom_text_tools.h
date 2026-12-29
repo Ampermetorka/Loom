@@ -105,6 +105,10 @@ LoomLabelPlacement loom_label_placement(LoomLabelStack stack, size_t lines, uint
                                          double height, double spacing, double lift);
 double loom_label_lift(double height, double spacing, double cap, double referenceHeight, double referenceCap);
 double loom_label_cut_width(double width, double limit, double measured, size_t attempt);
+#define LOOM_LABEL_FITS 0u
+#define LOOM_LABEL_CLIPPED 1u
+#define LOOM_LABEL_MARK_ONLY 2u
+uint32_t loom_label_last(double ink, double width, double room, double mark);
 LoomLabelClip loom_label_clip(const LoomShapedCluster *_Nonnull clusters, size_t count, const intptr_t *_Nonnull levels,
                               size_t length, double room, uint8_t truncation, bool rtl);
 

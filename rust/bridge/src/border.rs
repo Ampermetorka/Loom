@@ -9778,6 +9778,8 @@ control_calls! {
         label_stack::lift(height, spacing, cap, reference_height, reference_cap);
     fn loom_label_cut_width(width:f64, limit:f64, measured:f64, attempt:usize) -> f64 = 0.,
         label_stack::cut_width(width, limit, measured, attempt);
+    fn loom_label_last(ink:f64, width:f64, room:f64, mark:f64) -> u32 = label_stack::FITS,
+        label_stack::last_line(ink, width, room, mark);
     fn loom_label_clip(clusters:*const line_fit::Shaped, count:usize, levels:*const isize, length:usize,
                        room:f64, truncation:u8, rtl:bool) -> label_stack::Clip = Default::default(),
         lend(clusters, count, |cs| lend(levels, length, |levels| {
