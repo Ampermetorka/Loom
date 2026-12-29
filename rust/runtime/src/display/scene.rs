@@ -423,7 +423,7 @@ impl Scene {
         content
     }
 
-    pub fn hosted_glass_group(&self, session: &crate::session::Session<'_>, at: usize, glass: &super::GlassStyle) -> Option<usize> {
+    pub fn hosted_glass_group(&self, session: &crate::session::Session<'_>, page: &PageLayout, at: usize, glass: &super::GlassStyle) -> Option<usize> {
         use super::paint::key as paint;
         use crate::model::Value;
         const PRESS_COLOR: u16 = 59;
@@ -447,10 +447,12 @@ impl Scene {
             for p in item.properties.slice(session.properties())? {
                 if p.action.is_some() || p.value == Value::Null { continue; }
                 let blocked = match p.key {
-                    paint::BACKGROUND | PRESS_COLOR | HOVER_COLOR | key::CORNERS | key::KEYFRAMES | key::GRADIENT | key::SHADOW_STYLE | key::ROTATION_3D |
+                    paint::BACKGROUND | PRESS_COLOR | HOVER_COLOR | key::CORNERS | key::GRADIENT | key::SHADOW_STYLE | key::ROTATION_3D |
                     key::MASK | key::PATH_DATA | key::PARTICLES | key::REPLICATE | key::TRANSFORM | key::ANCHOR |
                     key::BLEND | key::STROKE | key::DASH | key::BORDER_SIDES | RASTERIZE | key::SHADER | key::PHYSICS |
                     key::BODY | key::CUBE | ROW_PIN | key::SCROLL_PATH => true,
+                    key::KEYFRAMES => page.effects.get(&page.element(next as usize)?)
+                        .and_then(|fx| fx.motions.as_ref()?.keyframes.as_ref()).is_some(),
                     paint::BORDER_WIDTH | key::SHADOW | paint::ROTATION | key::BLUR => session.values().double(p.value) != Some(0.),
                     paint::OPACITY | paint::SCALE | paint::SCALE_X | paint::SCALE_Y => session.values().double(p.value) != Some(1.),
                     paint::CLIP | key::MASK_CONTENT | paint::ABOVE_NATIVES | paint::BELOW_NATIVES | PAGER => session.values().truth(p.value).ok()?,

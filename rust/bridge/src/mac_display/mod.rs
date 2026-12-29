@@ -1526,7 +1526,7 @@ impl Presenter {
                         style.flags |= u32::from(end.is_some());
                     }
                     if let Some((_, glass)) = surface
-                        && let Some(index) = scene.hosted_glass_group(s.session, i, glass)
+                        && let Some(index) = scene.hosted_glass_group(s.session, s.layout, i, glass)
                         && let Some((owner, start, first, container)) = containers.get_mut(index)
                         && let Some(placed) = grouped_panel(&tree, &groups, parent, *owner, *first, style.frame, scene.glass_groups[index].1,
                             |at| Some(s.layout.press_scale(s.layout.element(at as usize)?)?.0.to))

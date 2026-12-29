@@ -307,3 +307,22 @@ fn row_pin_layers_cover_their_own_boxes_in_page_coordinates() {
     let pins = tree.nodes.iter().filter(|(_, n)| n.style.kind == PINNED).map(|(_, n)| n.style.frame).collect::<Vec<_>>();
     assert_eq!(pins, [[12., 0., 36., 36.], [125., 0., 110., 24.]]);
 }
+
+#[test]
+fn inactive_motion_tracks_keep_the_interactive_panes_in_one_blending_group() {
+    let tree = collect(r#"
+        ZStack(alignment: .topLeading) {
+            for m in [["id": "clip", "x": 0, "w": 40], ["id": "field", "x": 46, "w": 120], ["id": "voice", "x": 172, "w": 40]] key m.id {
+                ZStack {}.frame(width: m.w, height: 40).glass(radius: 20, interactive: true)
+                    .margin(leading: m.x).id(m.id)
+                    .keyframes(scale: [], x: [], y: [], opacity: [], duration: 0, curve: "linear")
+            }
+            ZStack {}.frame(width: 40, height: 40).glass(radius: 20).keyframes(scale: [1, 2], duration: 1)
+        }.frame(width: 212, height: 40).glassGroup(spacing: 5)
+    "#);
+    let groups = tree.nodes.iter().filter(|(_, n)| n.style.kind == GLASS_GROUP).collect::<Vec<_>>();
+    assert_eq!(groups.len(), 1);
+    let group = &groups[0].1;
+    assert_eq!(group.style.args[0], 5.);
+    assert_eq!(group.children.len(), 3);
+}
