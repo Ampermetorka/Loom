@@ -86,6 +86,15 @@ final class PortableContextPaintTests: XCTestCase {
         return path
     }
 
+    func testAPageWithoutARuleAnswersTheTextQueriesNobodyInstalled() throws {
+        let queries = LoomStandardLibrary.environmentQueries
+        defer { LoomStandardLibrary.environmentQueries = queries }
+        (LoomStandardLibrary.environmentQueries["text.measure"], LoomStandardLibrary.environmentQueries["text.lines"]) = (nil, nil)
+        let source = "import text\nHStack { if text.measure(\"Topic\", 13) != text.lines(\"Topic\", 13, 100) { Rect() }\n Rect().frame(width: 12, height: 8) }"
+        let page = LoomInkPage(try LoomCompiler.compile(source), .app, LoomLabelMeasurer())
+        XCTAssertTrue(page.place([:], CGSize(width: 40, height: 20), scale: 2, resources: 1))
+    }
+
     func testRectangleCoversExactPixelsAtBothScales() {
         let paint = Paint.fill(.rect(CGRect(x: 2, y: 3, width: 10, height: 5)), red)
         let one = shot(paint), two = shot(paint, scale: 2)
