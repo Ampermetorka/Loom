@@ -1272,6 +1272,10 @@ id LoomMacKeptPaint(CALayer *layer) {
     return [layer isKindOfClass:LoomDisplayLayer.class] ? ((LoomDisplayLayer *)layer)->_kept : nil;
 }
 
+id LoomMacKeptMedia(CALayer *layer) {
+    return [layer isKindOfClass:LoomDisplayLayer.class] ? ((LoomDisplayLayer *)layer)->_inlineMedia : nil;
+}
+
 id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, LoomMacLayerPaint paint) {
     LoomMacImagePaint *p = LoomMacPaintDeferred(-1, scale, gravity);
     p->_clips = clips;

@@ -410,6 +410,7 @@ struct Rare: StylePart {
 
 struct RareFx: StylePart {
     var contentTransition: String = ""
+    var keepsText = false
     var gradient: Value = .null
     var shadowStyle: Value = .null
     var blur: CGFloat = 0
@@ -742,6 +743,9 @@ struct RareLayout: StylePart {
     public var linear: Value { get { self[dynamicMember: \RareControl.linear] } set { self[dynamicMember: \RareControl.linear] = newValue } }
     public var playback: Value { get { self[dynamicMember: \RareControl.playback] } set { self[dynamicMember: \RareControl.playback] = newValue } }
 
+    public var morphsText: Bool { rare?.v.fx?.v.contentTransition == "textMorph" }
+    public var keepsShownText: Bool { rare?.v.fx?.v.keepsText == true }
+    public var motionCurve: LoomCurve? { self[dynamicMember: \Rare.animation] > 0 ? self[dynamicMember: \RareMotion.animationCurve] : nil }
     public var pushesContent: Bool {
         guard let f = rare?.v.fx, !f.v.contentTransition.isEmpty else { return false }
         return f.v.contentTransition.hasPrefix("push")
@@ -976,6 +980,7 @@ struct RareLayout: StylePart {
         case .contentTransition:
             let name = v.text
             if !name.isEmpty || !self.contentTransition.isEmpty { self.contentTransition = name }
+            self.keepsText = name.isEmpty || name == "textMorph"
         case .placeholderLines: self.placeholderLines = Style.count(key, v)
         case .rich: self.rich = v
         case .blobs: self.blobs = v

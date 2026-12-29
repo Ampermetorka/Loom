@@ -2082,6 +2082,98 @@ extern "C" fn loom_text_pairs(
     )
 }
 
+use crate::text_morph::{
+    self, LoomTextMorphChange, LoomTextMorphEdit, LoomTextMorphLetter, LoomTextMorphLine,
+    LoomTextMorphRaster, LoomTextMorphSize, LoomTextMorphSlice, LoomTextMorphTiming,
+    LoomTextMorphTrack,
+};
+
+numbers!(LoomTextMorphLine LoomTextMorphSlice LoomTextMorphLetter LoomTextMorphTrack);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_page_text_slides(id: u64, instance: u32) -> bool {
+    guard(false, || crate::with_page_snapshot(id, |s| {
+        s.layout.element(instance as usize).is_some_and(|e| s.layout.slides(e))
+    }).unwrap_or(false))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_morph_edit(
+    units: *const u16,
+    count: usize,
+    lines: *const LoomTextMorphLine,
+    line_count: usize,
+    size: LoomTextMorphSize,
+) -> LoomTextMorphEdit {
+    guard(LoomTextMorphEdit::default(), || {
+        lend(units, count, |units| {
+            lend(lines, line_count, |lines| text_morph::edit(units?, lines?, size))
+        })
+        .unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_morph_slices(
+    units: *const u16,
+    count: usize,
+    lines: *const LoomTextMorphLine,
+    line_count: usize,
+    carets: *const f64,
+    caret_count: usize,
+    size: LoomTextMorphSize,
+    old: LoomTextMorphRaster,
+    new: LoomTextMorphRaster,
+    x: f64,
+    y: f64,
+    bands: bool,
+    output: *mut LoomTextMorphSlice,
+    capacity: usize,
+) -> isize {
+    guard(-1, || {
+        let mut found = None;
+        change(
+            (units, count),
+            (lines, line_count),
+            (carets, caret_count),
+            (output, capacity),
+            |units, lines, carets, output| {
+                found = text_morph::slices(units, lines, carets, size, [old, new], [x, y], bands, output);
+                found.is_some()
+            },
+        );
+        found.map_or(-1, |count| count as isize)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_morph_tracks(
+    units: *const u16,
+    count: usize,
+    letters: *const LoomTextMorphLetter,
+    letter_count: usize,
+    kept: *const f64,
+    kept_count: usize,
+    motion: LoomTextMorphChange,
+    output: *mut LoomTextMorphTrack,
+    capacity: usize,
+) -> LoomTextMorphTiming {
+    guard(LoomTextMorphTiming::default(), || {
+        let mut timing = None;
+        change(
+            (units, count),
+            (letters, letter_count),
+            (kept, kept_count),
+            (output, capacity),
+            |units, letters, kept, output| {
+                timing = text_morph::tracks(units, letters, kept, motion, output);
+                timing.is_some()
+            },
+        );
+        timing.unwrap_or_default()
+    })
+}
+
 impl Number for text_tools::LoomTextEditMark {}
 
 fn lend_optional<T: Number, R>(
