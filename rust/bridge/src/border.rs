@@ -10186,7 +10186,21 @@ extern "C" fn loom_shown_matches(text: *const u8, count: usize, query: *const u8
     })))
 }
 
-use loom_render::text::{line_metrics, stack as label_stack};
+use loom_render::text::{block_layout, line_metrics, stack as label_stack};
+
+numbers!(block_layout::Block block_layout::Flow);
+
+control_calls! {
+    fn loom_block_begin(options:block_layout::Options, blocks:*const block_layout::Block, count:usize)
+        -> block_layout::Flow = block_layout::Flow { done: true, ..Default::default() },
+        lend(blocks, count, |items| block_layout::Flow::new(&options, items.unwrap_or_default()));
+    fn loom_block_advance(flow:*mut block_layout::Flow, options:block_layout::Options,
+                          blocks:*const block_layout::Block, count:usize, length:isize, width:f64, rtl:bool) -> bool = false,
+        edit(blocks, count, flow, 1, |items, output| {
+            output[0].advance(&options, items, length, width, rtl);
+            true
+        }) == DONE;
+}
 
 control_calls! {
     fn loom_label_tabs(clusters:*mut line_fit::Shaped, count:usize, rtl:bool) -> () = (),

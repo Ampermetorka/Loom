@@ -114,6 +114,36 @@ typedef struct { size_t head, tail; intptr_t level; } LoomLabelClip;
 uint32_t loom_label_step(LoomLabelStack stack, intptr_t line, intptr_t remaining, intptr_t count);
 LoomLabelPlacement loom_label_placement(LoomLabelStack stack, size_t lines, uint8_t alignment,
                                          double height, double spacing, double lift);
+typedef struct {
+    intptr_t start, length, id;
+    double padding, trailing, header, headerWidth;
+    bool measured;
+} LoomLayoutBlock;
+typedef struct {
+    intptr_t length, limit;
+    double width, lineHeight, spacing, lift, offset, flush, cutWidth, cutHeight;
+    bool leadingCut, hasCut, quote, clips, textView;
+} LoomBlockOptions;
+typedef struct {
+    intptr_t index, start, length;
+    double y, width, height;
+} LoomBlockBackdrop;
+typedef struct {
+    intptr_t start, index;
+    double baseline, leading, room, extra, minimum;
+    bool opens, fit, skipBreak;
+} LoomBlockSlot;
+typedef struct {
+    LoomBlockSlot slot;
+    LoomBlockBackdrop backdrop;
+    intptr_t rows;
+    double width, height, inset, boxWidth, lineWidth, flush;
+    bool ordered, changed, merged, done, truncated;
+} LoomBlockFlow;
+LoomBlockFlow loom_block_begin(LoomBlockOptions options, const LoomLayoutBlock *_Nonnull blocks, size_t count);
+bool loom_block_advance(LoomBlockFlow *_Nonnull flow, LoomBlockOptions options, const LoomLayoutBlock *_Nonnull blocks,
+                        size_t count, intptr_t length, double width, bool rtl);
+
 double loom_label_lift(double height, double spacing, double cap, double referenceHeight, double referenceCap);
 double loom_label_cut_width(double width, double limit, double measured, size_t attempt);
 #define LOOM_LABEL_FITS 0u
