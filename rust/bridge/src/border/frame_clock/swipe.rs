@@ -9,7 +9,7 @@ use loom_motion::{
 use loom_runtime::controls::{
     Point as HitPoint,
     reveal::Delivery,
-    swipe::{self, Run},
+    swipe,
     swipe_drawing::{Frame, Render, SwipeDrawing, Wake},
 };
 use std::sync::{Arc, Mutex};
@@ -98,7 +98,7 @@ struct Stage {
 }
 
 fn capacity(buttons: usize) -> usize {
-    2 * (5 + 12 * buttons)
+    2 * Scene::max_tracks(buttons)
 }
 
 fn open(layout: u64) -> LoomBridgeAnswer {
@@ -122,41 +122,38 @@ fn open(layout: u64) -> LoomBridgeAnswer {
 impl Update {
     fn from_change(change: Change<'_>, keys: &mut Vec<Key>) -> Self {
         let mut update = Self::default();
-        let (part, property) =
-            match change {
-                Change::Remove(part, property) => {
-                    update.remove = 1;
-                    (part, property)
-                }
-                Change::Set(part, property, value) => {
-                    [update.x, update.y, _] = value.components;
-                    (part, property)
-                }
-                Change::Animate(track) => {
-                    update.start = keys.len();
-                    let end = track.final_value().components[0];
-                    let steps = track.samples() - 1;
-                    keys.extend(track.keyframes().zip(track.key_times(steps)).map(
-                        |((_, v), time)| {
-                            let [x, y, _] = v.components;
-                            Key {
-                                time,
-                                x,
-                                y,
-                                relative: x - end,
-                            }
-                        },
-                    ));
-                    update.count = keys.len() - update.start;
-                    update.path = match track.key_path() {
-                        "position.x" => 1,
-                        "bounds.size.width" => 2,
-                        "transform.translation.x" => 3,
-                        _ => 0,
-                    };
-                    (track.part, track.property)
-                }
-            };
+        let (part, property) = match change {
+            Change::Remove(part, property) => {
+                update.remove = 1;
+                (part, property)
+            }
+            Change::Set(part, property, value) => {
+                [update.x, update.y, _] = value.components;
+                (part, property)
+            }
+            Change::Animate(track) => {
+                update.start = keys.len();
+                let end = track.final_value().components[0];
+                let steps = track.samples() - 1;
+                keys.extend(track.timed_values(steps).map(|(time, v)| {
+                    let [x, y, _] = v.components;
+                    Key {
+                        time,
+                        x,
+                        y,
+                        relative: x - end,
+                    }
+                }));
+                update.count = keys.len() - update.start;
+                update.path = match track.key_path() {
+                    "position.x" => 1,
+                    "bounds.size.width" => 2,
+                    "transform.translation.x" => 3,
+                    _ => 0,
+                };
+                (track.part, track.property)
+            }
+        };
         (update.part, update.index) = match part {
             Part::Row => (0, 0),
             Part::Strip => (1, 0),
@@ -224,23 +221,22 @@ impl Stage {
                 .filter_map(|(i, &flag)| (flag != 0).then_some(i))
                 .collect();
             let playing: Vec<_> = flags.iter().map(|&flag| flag == 2).collect();
-            let mut run = Run::new(self.layout.direction, input.now, motion.clone());
             let frame = Frame {
                 now: input.now,
                 row_translation: input.translation,
                 icons: &icons,
                 playing: &playing,
             };
-            batch.wake =
+            let (rest, end, wake) =
                 self.drawing
-                    .draw(&mut run, &scene, frame, put, |time, button, playing| {
+                    .predict(motion, &scene, frame, put, |time, button, playing| {
                         self.icons.push(IconChange {
                             time,
                             button,
                             playing,
                         });
                     });
-            let (rest, end) = run.rest?;
+            batch.wake = wake;
             batch.end = end;
             batch.rest = keep(|_| 0, || Some(Mutex::new(rest)));
         } else {
@@ -259,6 +255,7 @@ impl Stage {
 struct Schedule {
     deadline: f64,
     generation: u64,
+    icons: usize,
     drag: bool,
     deferred: bool,
 }
@@ -373,13 +370,33 @@ control_calls! {
             surface_follows,
         }
     };
-    fn loom_swipe_render(id:u64,motion:u64,now:f64,idle_delay:f64) -> Schedule = Schedule::default(), {
-        with_drawing(id, motion, |stage, active| match stage.drawing.request(active, now, idle_delay) {
-            Render::Now => Schedule::default(),
-            Render::Drag { deadline } => Schedule { deadline, drag: true, ..Schedule::default() },
-            Render::Deferred(generation) => Schedule { generation, deferred: true, ..Schedule::default() },
-        }).unwrap_or_default()
-    };
+    fn loom_swipe_render(id:u64,motion:u64,now:f64,idle_delay:f64,flags:*const u8,count:usize) -> Schedule = Schedule::default(),
+        lend(flags, count, |flags| {
+            let flags = flags.unwrap_or_default();
+            with_drawing(id, motion, |stage, active| {
+                if flags.len() != stage.layout.buttons.len() { return Schedule::default() }
+                stage.icons.clear();
+                for (button, &flag) in flags.iter().enumerate().filter(|(_, f)| **f != 0) {
+                    let playing = loom_motion::icon_plays_in(active, button, &stage.layout, flag == 2);
+                    if playing != (flag == 2) {
+                        stage.icons.push(IconChange { time: now, button, playing });
+                    }
+                }
+                let mut schedule = Schedule { icons: stage.icons.len(), ..Schedule::default() };
+                match stage.drawing.request(active, now, idle_delay) {
+                    Render::Now => (),
+                    Render::Drag { deadline } => {
+                        schedule.drag = true;
+                        schedule.deadline = deadline;
+                    }
+                    Render::Deferred(generation) => {
+                        schedule.deferred = true;
+                        schedule.generation = generation;
+                    }
+                }
+                schedule
+            }).unwrap_or_default()
+        });
     fn loom_swipe_current(id:u64,generation:u64) -> bool = false,
         find::<Mutex<Stage>>(id).is_some_and(|s| s.lock().is_ok_and(|s| s.drawing.is_current(generation)));
     fn loom_swipe_waiting(id:u64) -> bool = false,
@@ -508,7 +525,9 @@ fn swipe_batch_keeps_the_drag_and_transfers_the_compressed_animation() {
     assert_eq!(draw(false, &mut updates).updates, 0);
     let delay = swipe::idle_delay(None);
     assert_eq!(delay, 0.025);
-    let request = loom_swipe_render(stage.id, motion, 5., delay);
+    let render =
+        |time| loom_swipe_render(stage.id, motion, time, delay, flags.as_ptr(), flags.len());
+    let request = render(5.);
     assert!(request.deferred && !request.drag);
     assert!(loom_swipe_current(stage.id, request.generation));
     let batch = draw(true, &mut updates);
@@ -564,10 +583,15 @@ fn swipe_batch_keeps_the_drag_and_transfers_the_compressed_animation() {
     let active = find::<Mutex<SwipeMotion>>(motion).unwrap();
     assert!(active.lock().unwrap().is_at_rest());
     active.lock().unwrap().begin(0.);
-    let stopped = loom_swipe_render(stage.id, motion, 5.9, delay);
+    let stopped = render(5.9);
     assert!(!stopped.drag && !stopped.deferred);
+    assert_eq!(stopped.icons, 1);
+    assert!(loom_swipe_icon_change(stage.id, 0).playing);
+    let playing = [2];
+    let same = loom_swipe_render(stage.id, motion, 5.9, delay, playing.as_ptr(), 1);
+    assert_eq!(same.icons, 0);
     active.lock().unwrap().change(300., 0., f64::MAX, false);
-    let drag = loom_swipe_render(stage.id, motion, 6., delay);
+    let drag = render(6.);
     assert!(!loom_swipe_current(stage.id, batch.generation));
     assert!(drag.drag && loom_swipe_waiting(stage.id));
     assert_eq!(drag.deadline, 6. + delay);
@@ -576,7 +600,7 @@ fn swipe_batch_keeps_the_drag_and_transfers_the_compressed_animation() {
     let idle = loom_swipe_wake(stage.id, motion, 6., drag.deadline, true);
     assert!(idle.draw && !idle.rest && idle.time == 6.);
     assert!(!loom_swipe_waiting(stage.id));
-    assert!(loom_swipe_render(stage.id, motion, 7., delay).drag);
+    assert!(render(7.).drag);
     let canceled = loom_swipe_wake(stage.id, motion, 7., 7.1, false);
     assert!(!canceled.draw && !canceled.rest && canceled.time == 0.);
     assert!(!loom_swipe_waiting(stage.id));

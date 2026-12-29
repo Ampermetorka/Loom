@@ -100,7 +100,6 @@ final class LoomSwipeButton {
     let animatedIcon: LoomRevealIcon?
     let titleSize: CGSize
     var highlighted = false
-    private(set) var iconPlaying = false
 
     init(option: LoomSwipeOption, image: CGImage?, animatedIcon: LoomRevealIcon?, scale: CGFloat) {
         self.option = option
@@ -145,12 +144,6 @@ final class LoomSwipeButton {
         return LoomSwipeLayout.Button(titleSize: titleSize, icon: icon)
     }
 
-    func setIconPlaying(_ playing: Bool) {
-        guard let animatedIcon, iconPlaying != playing else { return }
-        iconPlaying = playing
-        animatedIcon.setPlaying(playing)
-    }
-
     static func titleImage(_ text: String, font: LoomFont, color: CGColor, scale: CGFloat) -> (CGImage?, CGSize) {
         LoomDrawnLine(LoomCoreTextBackend.line(text, font: font, ink: color)).image(scale: scale)
     }
@@ -176,6 +169,7 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
     weak var probeLayer: CALayer?
     var probeKey = ""
     private var drawing: LoomBridgeObject?
+    private var flags: [UInt8]
     private var updates: [LoomSwipeLayerUpdate] = []
     private var installed: [(CALayer, String)] = []
     private(set) var appliedOffset: CGFloat?
@@ -199,6 +193,7 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
         self.size = size
         let made = LoomSwipeSession.makeButtons(options, direction: direction, size: size, scale: mount.scale, pills: pills, images: images, animatedIcon: animatedIcon)
         buttons = made.0
+        flags = made.0.map { $0.animatedIcon == nil ? 0 : 1 }
         super.init(element: element, rowSize: bounds, options: options, layout: made.1, lists: optionLists, direction: direction, time: CACurrentMediaTime())
         container.anchorPoint = .zero
         container.masksToBounds = true
@@ -236,13 +231,14 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
 
     func replaceOptions(images: (String) -> CGImage?, animatedIcon: LoomRevealIconFactory?, animated shouldAnimate: Bool) {
         dropAnimations()
-        for button in buttons {
-            button.setIconPlaying(false)
-            button.slot.removeFromSuperlayer()
+        for i in buttons.indices {
+            play(i, false)
+            buttons[i].slot.removeFromSuperlayer()
         }
         drawing = nil
         appliedOffset = nil
         (buttons, layout) = Self.makeButtons(options, direction: direction, size: size, scale: scale, pills: pills, images: images, animatedIcon: animatedIcon)
+        flags = buttons.map { $0.animatedIcon == nil ? 0 : 1 }
         for index in layout.drawingOrder { container.addSublayer(buttons[index].slot) }
         configure(animated: shouldAnimate)
         applyCurrent()
@@ -291,7 +287,7 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
     }
 
     func detach() {
-        for button in buttons { button.setIconPlaying(false) }
+        for i in buttons.indices { play(i, false) }
         container.removeFromSuperlayer()
         surface?.removeFromSuperlayer()
         placeNativeViews(offset: 0)
@@ -336,10 +332,13 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
     }
 
     func render(now: CFTimeInterval) {
-        updateIcons(motion)
         guard let id = stage()?.id else { return }
         run.rest = nil
-        let schedule = loom_swipe_render(id, motion.object?.id ?? 0, now, run.idleDelay)
+        let schedule = loom_swipe_render(id, motion.object?.id ?? 0, now, run.idleDelay, flags, flags.count)
+        for i in 0..<schedule.icons {
+            let change = loom_swipe_icon_change(id, i)
+            play(change.button, change.playing)
+        }
         if schedule.drag {
             applyCurrent()
             let current = CACurrentMediaTime()
@@ -356,10 +355,10 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
         }
     }
 
-    private func updateIcons(_ motion: LoomSwipeMotion) {
-        for i in buttons.indices where buttons[i].animatedIcon != nil {
-            buttons[i].setIconPlaying(motion.playsIcon(i, in: layout, playing: buttons[i].iconPlaying))
-        }
+    private func play(_ index: Int, _ playing: Bool) {
+        guard flags[index] == (playing ? 1 : 2) else { return }
+        flags[index] = playing ? 2 : 1
+        buttons[index].animatedIcon?.setPlaying(playing)
     }
 
     func settled(_ remaining: Double) {
@@ -432,7 +431,6 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
         let now = time ?? 0
         let input = LoomSwipeDraw(now: now, x: appliedOrigin.x, y: appliedOrigin.y, translation: row.transform.m41,
                                   settle: time != nil, surface: surface != nil, strip_follows: containerFollowsRow, surface_follows: surfaceFollowsRow)
-        let flags: [UInt8] = time == nil ? [] : buttons.map { $0.animatedIcon == nil ? 0 : $0.iconPlaying ? 2 : 1 }
         let frame = loom_swipe_draw(drawing.id, motion.object?.id ?? 0, input, flags, flags.count, &updates, updates.count)
         if time != nil {
             guard let rest = try? LoomBridgeObject(frame.rest) else { return }
@@ -443,11 +441,11 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
             let change = loom_swipe_icon_change(drawing.id, i)
             let delay = change.time - CACurrentMediaTime()
             if delay <= 0 {
-                buttons[change.button].setIconPlaying(change.playing)
+                play(change.button, change.playing)
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                     guard let self, self.drawing?.id == id, loom_swipe_current(id, frame.generation) else { return }
-                    self.buttons[change.button].setIconPlaying(change.playing)
+                    self.play(change.button, change.playing)
                 }
             }
         }
