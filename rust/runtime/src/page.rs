@@ -4472,11 +4472,12 @@ impl<'doc> Page<'doc> {
                 let mut changed = interaction.view.row_dirty || before != session.revision();
                 for input in inputs {
                     use crate::controls::batch::Input;
-                    match input.event {
-                        Input::Hover { point, .. } => changed |= self.layout.point_at(Some([point.x, point.y])),
-                        Input::LeaveLook => changed |= self.layout.point_at(None),
-                        _ => {}
-                    }
+                    let point = match input.event {
+                        Input::Hover { point, .. } => Some([point.x, point.y]),
+                        Input::LeaveLook => None,
+                        _ => continue,
+                    };
+                    changed |= self.layout.point_at_in_scene(point, self.display.drawing());
                 }
                 let mut redraws = stays;
                 let mut chosen = Vec::new();

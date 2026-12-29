@@ -216,6 +216,25 @@ struct ShaderPlayback {
     frames: Option<Arc<EffectFrames>>,
 }
 
+struct PiePointer {
+    frame: Frame,
+    inverse: Affine,
+}
+
+impl PiePointer {
+    fn local(&self, point: Option<[f64; 2]>) -> Option<[f64; 2]> {
+        let [x, y] = point?;
+        let back = self.inverse;
+        let frame = self.frame;
+        let local = [
+            back.a * x + back.c * y + back.tx - frame.x,
+            back.b * x + back.d * y + back.ty - frame.y,
+        ];
+        ((0.0..frame.width).contains(&local[0]) && (0.0..frame.height).contains(&local[1]))
+            .then_some(local)
+    }
+}
+
 #[derive(Default)]
 pub struct Scene {
     pub session_id: u64,
@@ -272,6 +291,8 @@ pub struct Scene {
     rings: Remembered<super::infinite::Motion>,
     pub(super) strips: Remembered<super::segments::Strip>,
     pub(super) pies: Remembered<super::pie::Motion>,
+    pie_pointers: Vec<PiePointer>,
+    has_scene3d: bool,
     waves: Remembered<Box<super::glass_wave::Motion>>,
     voices: Remembered<Box<super::voice_blob::Motion>>,
     code_digits: Remembered<super::code_digits::CodeDigits>,
@@ -684,8 +705,24 @@ impl Scene {
     }
 
     pub(crate) fn is_behind(&self, layout: &PageLayout) -> bool {
-        let numbered = |[serial, revision, _, _, passes]: [u64; 5]| [serial, revision, passes];
-        self.shown.is_some_and(|(stamp, ..)| numbered(stamp) != numbered(layout.stamp()))
+        self.shown.is_some_and(|(stamp, ..)| !layout.matches_scene_layout(stamp))
+    }
+
+    pub(crate) fn pie_pointer_changed(
+        &self,
+        layout: &PageLayout,
+        previous: Option<[f64; 2]>,
+        point: Option<[f64; 2]>,
+    ) -> bool {
+        self.shown.is_none()
+            || self.is_behind(layout)
+            || self
+                .pie_pointers
+                .iter()
+                .any(|pie| pie.local(previous) != pie.local(point))
+            || self.has_scene3d
+            || self.shaders.iter().flat_map(|shader| shader.textures.iter().flatten())
+                .any(|texture| matches!(texture.source, super::TextureSource::Element(_)))
     }
 
     pub fn window_active(&self) -> Option<bool> {
@@ -825,6 +862,8 @@ impl Scene {
         self.exits.unseen.clear();
         self.front = 0;
         self.scrubbers.clear();
+        self.pie_pointers.clear();
+        self.has_scene3d = false;
         self.icons.clear();
         self.specks.clear();
         self.paths.clear();
@@ -3844,8 +3883,11 @@ impl Traversal<'_> {
                 self.leave(outer);
             }
         }
-        if kind == Kind::Scene3D && shows && scope.stage().is_some() && !self.effects.is_empty() {
-            self.move_panels(e, scope, pen.into.depth + 1, &mut pen.into.wake);
+        if kind == Kind::Scene3D && shows {
+            pen.into.has_scene3d = true;
+            if scope.stage().is_some() && !self.effects.is_empty() {
+                self.move_panels(e, scope, pen.into.depth + 1, &mut pen.into.wake);
+            }
         }
         if kind != Kind::Scene3D && !leaf && !empty(next) {
             if !clips && matches!(kind, Kind::Scroll | Kind::HScroll) {
@@ -5419,14 +5461,13 @@ impl PageLayout {
         if let Some(effects) = effects {
             if let Some(pie) = effects.pie().as_ref() {
                 let inks = super::pie::inks(paint, &self.theme);
-                let pointer = self.tilts.point().and_then(|[x, y]| {
-                    let back = scope.transform().inverse()?;
-                    let local = [
-                        back.a * x + back.c * y + back.tx - frame.x,
-                        back.b * x + back.d * y + back.ty - frame.y,
-                    ];
-                    ((0.0..frame.width).contains(&local[0]) && (0.0..frame.height).contains(&local[1]))
-                        .then_some(local)
+                let pointer = scope.transform().inverse().and_then(|inverse| {
+                    let pie = PiePointer { frame, inverse };
+                    let local = pie.local(self.tilts.point());
+                    if pen.into.shown.is_some() {
+                        pen.into.pie_pointers.push(pie);
+                    }
+                    local
                 });
                 let active = scope.stage().is_none_or(|stage| stage.active);
                 let view = self.view(e);
