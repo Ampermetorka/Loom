@@ -18,6 +18,8 @@ mod state;
 mod text_hit;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod sticky_neighbour;
 pub(crate) mod host;
 mod input;
 pub(crate) mod interaction;
