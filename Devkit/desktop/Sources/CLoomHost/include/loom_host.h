@@ -804,6 +804,21 @@ size_t loom_clipboard_file_path(LoomClipboardBytes address, LoomClipboardBuffer 
 static inline size_t loom_file_path(const uint8_t *_Nonnull address, size_t length, uint8_t *_Nonnull path, size_t count) {
     return count > 0 ? loom_clipboard_file_path((LoomClipboardBytes){address, length}, (LoomClipboardBuffer){path, count}) : 0;
 }
+typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomInheritedBytes;
+typedef struct { uint8_t *_Nonnull data; size_t length; } LoomInheritedBuffer;
+void loom_inherited_begin(uint32_t operation);
+void loom_inherited_argument(LoomInheritedBytes bytes);
+uint32_t loom_inherited_step(uint32_t status);
+size_t loom_inherited_count(void);
+size_t loom_inherited_size(size_t index);
+bool loom_inherited_read(size_t index, LoomInheritedBuffer bytes);
+void loom_inherited_finish(void);
+static inline void loom_inherited_give(const uint8_t *_Nonnull data, size_t length) {
+    loom_inherited_argument((LoomInheritedBytes){data, length});
+}
+static inline bool loom_inherited_take(size_t index, uint8_t *_Nonnull data, size_t length) {
+    return loom_inherited_read(index, (LoomInheritedBuffer){data, length});
+}
 #ifdef _WIN32
 #include <stddef.h>
 void loom_host_run_main_queue(void);
