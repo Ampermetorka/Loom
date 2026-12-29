@@ -11,13 +11,6 @@ final class WallpaperGradientPixelsTests: XCTestCase {
         XCTAssertEqual(LoomWallpaperGradient.positions(8), LoomWallpaperGradient.positions(0))
     }
 
-    func testImageSizeFitsSixteenPixels() {
-        XCTAssertEqual(LoomWallpaperGradient.imageSize(CGSize(width: 240, height: 120)), CGSize(width: 16, height: 8))
-        XCTAssertEqual(LoomWallpaperGradient.imageSize(CGSize(width: 100, height: 300)), CGSize(width: 6, height: 16))
-        XCTAssertEqual(LoomWallpaperGradient.imageSize(CGSize(width: 10.7, height: 16)), CGSize(width: 10, height: 16))
-        XCTAssertEqual(LoomWallpaperGradient.imageSize(.zero), .zero)
-    }
-
     func testOneColorFillsEveryPixelAndLeavesTheRowPaddingEmpty() {
         let bytes = LoomWallpaperGradient.pixels(width: 2, height: 2, rowBytes: 12, colors: [[1, 0.5, 0]], positions: [CGPoint(x: 0.5, y: 0.5)])
         XCTAssertEqual(bytes.count, 24)

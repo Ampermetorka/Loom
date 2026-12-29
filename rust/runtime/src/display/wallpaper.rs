@@ -187,8 +187,6 @@ impl Pixels {
 
     pub fn phase(phase: i64) -> Places { places(phase) }
 
-    pub fn dimensions(size: [f64; 2]) -> [f64; 2] { picture_size(size) }
-
     pub fn endpoints(size: [f64; 2], rotation: f64) -> ([f64; 2], [f64; 2]) { ends(size, rotation) }
 
     pub fn canvas(sides: [f64; 2]) -> Option<[f64; 2]> {

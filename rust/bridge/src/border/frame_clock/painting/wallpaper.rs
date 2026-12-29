@@ -41,10 +41,6 @@ control_calls! {
         let [x, y] = Pixels::canvas([width, height]).unwrap_or_default();
         Point { x, y }
     };
-    fn loom_wallpaper_size(width:f64,height:f64) -> Point = Point { x: 0., y: 0. }, {
-        let [x, y] = Pixels::dimensions([width, height]);
-        Point { x, y }
-    };
     fn loom_wallpaper_ends(width:f64,height:f64,rotation:f64) -> Rect = Rect::ZERO, {
         let ([x, y], [u, v]) = Pixels::endpoints([width, height], rotation);
         Rect::new(x, y, u, v)

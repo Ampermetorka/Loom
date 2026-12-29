@@ -15,11 +15,6 @@ public enum LoomWallpaperGradient {
         return points.map { CGPoint(x: $0.x, y: $0.y) }
     }
 
-    public static func imageSize(_ size: CGSize) -> CGSize {
-        let point = loom_wallpaper_size(size.width, size.height)
-        return CGSize(width: point.x, height: point.y)
-    }
-
     public static func pixels(width: Int, height: Int, rowBytes: Int, colors: [[Float]], positions: [CGPoint], flipVertical: Bool = false) -> [UInt8] {
         let (count, tooLarge) = rowBytes.multipliedReportingOverflow(by: height)
         guard width > 0, height > 0, rowBytes > 0, !tooLarge else { return [] }

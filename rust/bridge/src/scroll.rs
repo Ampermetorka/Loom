@@ -1734,6 +1734,16 @@ pub fn settle_after_stop(offset: f64, limit: f64, touch: bool) -> f64 {
 mod drift_tests {
     use super::*;
     #[test]
+    fn glide_rebases_after_movement_or_a_new_limit() {
+        let rebase = |delta, limit| drift(true, true, false, 0., 0., 0., delta, true, limit, 100.).translate;
+        assert!(!rebase(0., 100.));
+        assert!(!rebase(1e-6, 100.));
+        assert!(rebase(0.01, 100.));
+        assert!(rebase(-0.01, 100.));
+        assert!(rebase(0., 120.));
+    }
+
+    #[test]
     fn moving_content_and_changing_extent_request_one_rebase() {
         let changed = drift(true, true, false, 40., 120., 100., 0., false, 800., 800.);
         assert!(changed.translate && changed.moved == 20. && changed.base == 60.);

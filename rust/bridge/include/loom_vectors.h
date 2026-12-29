@@ -35,7 +35,6 @@ LoomVectorPlan loom_vector_plan(LoomVectorTextPath path, const LoomVectorCluster
 typedef struct { double x, y; } LoomVectorPoint;
 typedef struct { double m11, m12, m14, m21, m22, m24, m41, m42, m44; } LoomVectorPlanar;
 
-
 typedef struct { uint32_t index, start, length; uint8_t scaling; bool found; } LoomVectorTableEntry;
 
 LoomBridgeAnswer loom_vector_table_open(const uint8_t *_Nonnull bytes, size_t length);

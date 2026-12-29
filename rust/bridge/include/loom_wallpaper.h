@@ -6,7 +6,6 @@
 typedef struct { float red, green, blue; } LoomWallpaperRGB;
 typedef struct { size_t width, height; bool moving, changed; } LoomWallpaperFrame;
 LoomVectorPoint loom_wallpaper_canvas(double width, double height);
-LoomVectorPoint loom_wallpaper_size(double width, double height);
 LoomControlRect loom_wallpaper_ends(double width, double height, double rotation);
 void loom_wallpaper_phase(int64_t phase, LoomVectorPoint *_Nonnull points, size_t count);
 size_t loom_wallpaper_tiles(LoomControlRect frame, double w, double h, bool tiled, bool bottom, LoomControlRect *_Nonnull tiles, size_t count);

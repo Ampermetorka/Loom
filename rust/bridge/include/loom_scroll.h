@@ -72,7 +72,6 @@ bool loom_glide_matches(double moved, double requested, bool hasRequest);
 double loom_glide_blend_start(double target, double period, intptr_t divisor, double now);
 bool loom_glide_refresh(double now, double interval, double fraction, double until);
 double loom_glide_reach(double travel, double speed, double interval, double remaining, bool forward);
-bool loom_glide_shifted(double moved, double limit, double previous);
 LoomGlideRebase loom_glide_rebase(double old, double next, double rest, double nextRest, double moved, bool lazy);
 double loom_tracking_blend(double from, double begin, double duration, double now);
 LoomGlideResult loom_glide_new(double time, double anchor, double velocity, LoomScrollEdges edges, double scale, double phase, double period);

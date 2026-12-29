@@ -16,6 +16,7 @@ fn phases_wrap_around_the_eight_places() {
 
 #[test]
 fn a_picture_fits_sixteen_pixels() {
+    assert_eq!(picture_size([200.0, 100.0]), [16.0, 8.0]);
     assert_eq!(picture_size([240.0, 120.0]), [16.0, 8.0]);
     assert_eq!(picture_size([100.0, 300.0]), [6.0, 16.0]);
     assert_eq!(picture_size([10.7, 16.0]), [10.0, 16.0]);
