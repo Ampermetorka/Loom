@@ -3,7 +3,7 @@ import LoomBridge
 public struct LoomTextEdit: Equatable, Sendable {
     public enum EditKind: Sendable { case typing, deleting, other }
 
-    enum Action: UInt32 {
+    public enum Action: UInt32 {
         case select = 1, reset, type, erase, replace, drop, mark, compose, unmark, cancel, delete, undo, redo
         case beginSession, beginBatch, endBatch, resetText, setSelection, setComposingText, commitText, setRegion, replaceText
         case deleteAroundComposition, deleteAroundSelection, deleteCodePoints, finishComposition, endSession, revertEdit, redoEdit

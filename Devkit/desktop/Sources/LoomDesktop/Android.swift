@@ -137,49 +137,49 @@ public func back(_ release: Bool) -> Bool {
 @_cdecl("loom_android_ime_batch")
 public func imeBatch(_ session: UInt64, _ begin: Bool, _ seq: UInt64) -> Bool {
     pendingAckSeq = max(pendingAckSeq, seq)
-    return screen?.ime(.batch(begin: begin), session: session) ?? false
+    return screen?.ime(begin ? .beginBatch : .endBatch, session: session) ?? false
 }
 
 @_cdecl("loom_android_ime_compose")
 public func imeCompose(_ session: UInt64, _ cursor: Int32, _ seq: UInt64) -> Bool {
     pendingAckSeq = max(pendingAckSeq, seq)
-    return screen?.ime(.compose(readImeText(), cursor: Int(cursor)), session: session) ?? false
+    return screen?.ime(.setComposingText, text: readImeText(), cursor: Int(cursor), session: session) ?? false
 }
 
 @_cdecl("loom_android_ime_commit")
 public func imeCommit(_ session: UInt64, _ cursor: Int32, _ seq: UInt64) -> Bool {
     pendingAckSeq = max(pendingAckSeq, seq)
-    return screen?.ime(.commit(readImeText(), cursor: Int(cursor)), session: session) ?? false
+    return screen?.ime(.commitText, text: readImeText(), cursor: Int(cursor), session: session) ?? false
 }
 
 @_cdecl("loom_android_ime_compose_region")
 public func imeComposeRegion(_ session: UInt64, _ start: Int32, _ end: Int32, _ seq: UInt64) -> Bool {
     pendingAckSeq = max(pendingAckSeq, seq)
-    return screen?.ime(.region(start: Int(start), end: Int(end)), session: session) ?? false
+    return screen?.ime(.setRegion, start: Int(start), end: Int(end), session: session) ?? false
 }
 
 @_cdecl("loom_android_ime_finish_compose")
 public func imeFinishCompose(_ session: UInt64, _ seq: UInt64) -> Bool {
     pendingAckSeq = max(pendingAckSeq, seq)
-    return screen?.ime(.finish, session: session) ?? false
+    return screen?.ime(.finishComposition, session: session) ?? false
 }
 
 @_cdecl("loom_android_ime_selection")
 public func imeSelection(_ session: UInt64, _ start: Int32, _ end: Int32, _ seq: UInt64) -> Bool {
     pendingAckSeq = max(pendingAckSeq, seq)
-    return screen?.ime(.select(start: Int(start), end: Int(end)), session: session) ?? false
+    return screen?.ime(.setSelection, start: Int(start), end: Int(end), session: session) ?? false
 }
 
 @_cdecl("loom_android_ime_replace")
 public func imeReplace(_ session: UInt64, _ start: Int32, _ end: Int32, _ cursor: Int32, _ seq: UInt64) -> Bool {
     pendingAckSeq = max(pendingAckSeq, seq)
-    return screen?.ime(.replace(start: Int(start), end: Int(end), text: readImeText(), cursor: Int(cursor)), session: session) ?? false
+    return screen?.ime(.replaceText, text: readImeText(), start: Int(start), end: Int(end), cursor: Int(cursor), session: session) ?? false
 }
 
 @_cdecl("loom_android_ime_delete")
 public func imeDelete(_ session: UInt64, _ before: Int32, _ after: Int32, _ codePoints: Bool, _ seq: UInt64) -> Bool {
     pendingAckSeq = max(pendingAckSeq, seq)
-    return screen?.ime(.delete(before: Int(before), after: Int(after), codePoints: codePoints), session: session) ?? false
+    return screen?.ime(codePoints ? .deleteCodePoints : .deleteAroundComposition, start: Int(before), end: Int(after), session: session) ?? false
 }
 
 @_cdecl("loom_android_ime_action")

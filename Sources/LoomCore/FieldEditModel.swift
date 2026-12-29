@@ -99,7 +99,7 @@ public struct LoomFieldEditor: Equatable, Sendable {
 
     public mutating func beginSession(_ id: UInt64) { edit.send(.beginSession, session: id) }
 
-    private mutating func event(_ action: LoomTextEdit.Action, _ text: String = "", _ start: Int = 0, _ end: Int = 0, cursor: Int = 0, session: UInt64? = nil) -> LoomFieldEditResult {
+    package mutating func event(_ action: LoomTextEdit.Action, _ text: String = "", _ start: Int = 0, _ end: Int = 0, cursor: Int = 0, session: UInt64? = nil) -> LoomFieldEditResult {
         let result = edit.send(action, text, start: start, end: end, position: cursor, session: session)
         return LoomFieldEditResult(textChanged: result.changed, selectionChanged: result.selected, markedChanged: result.marked, committed: result.committed, rejected: result.rejected)
     }

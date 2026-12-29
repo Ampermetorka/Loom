@@ -3327,60 +3327,31 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return true
     }
 
-    enum IME {
-        case batch(begin: Bool)
-        case compose(String, cursor: Int)
-        case commit(String, cursor: Int)
-        case region(start: Int, end: Int)
-        case finish
-        case select(start: Int, end: Int)
-        case replace(start: Int, end: Int, text: String, cursor: Int)
-        case delete(before: Int, after: Int, codePoints: Bool)
-    }
-
-    func ime(_ command: IME, session: UInt64) -> Bool {
+    func ime(_ command: LoomTextEdit.Action, text: String = "", start: Int = 0, end: Int = 0, cursor: Int = 0, session: UInt64) -> Bool {
         guard let field = painter.field, field.editor.sessionID == session, let e = field.element else { return false }
         if KeyEntry.holds(e) {
             switch command {
-            case let .compose(text, _):
+            case .setComposingText:
                 composed = (text, session)
                 onFieldSync?(field, false)
                 return true
-            case let .commit(text, _), let .replace(_, _, text, _):
-                return imeEnter(e, text.isEmpty ? [] : [KeyEntry.text("insert", text)])
-            case .finish:
-                let text = composed?.session == session ? composed?.text ?? "" : ""
-                return imeEnter(e, text.isEmpty ? [] : [KeyEntry.text("insert", text)])
-            case .region: return false
-            case let .delete(before, after, _):
-                return imeEnter(e, (before > 0 ? [KeyEntry.command("deleteBackward")] : []) + (after > 0 ? [KeyEntry.command("deleteForward")] : []))
-            case .select, .batch: break
+            case .commitText, .replaceText, .finishComposition:
+                let input = command == .finishComposition ? composed.flatMap { $0.session == session ? $0.text : nil } ?? "" : text
+                return imeEnter(e, input.isEmpty ? [] : [KeyEntry.text("insert", input)])
+            case .setRegion: return false
+            case .deleteAroundComposition, .deleteCodePoints:
+                return imeEnter(e, (start > 0 ? [KeyEntry.command("deleteBackward")] : []) + (end > 0 ? [KeyEntry.command("deleteForward")] : []))
+            default: break
             }
         }
-        let result: LoomFieldEditResult
-        switch command {
-        case .batch(true): return field.editor.beginBatchEdit(session: session)
-        case .batch(false): result = field.editor.endBatchEdit(session: session)
-        case let .compose(text, cursor):
-            result = field.editor.setComposingText(Self.accepted(text, to: field), newCursorPosition: cursor, session: session)
-        case let .commit(text, cursor):
-            if takesCodeKeys(e, field), !text.isEmpty { typeCode(text, into: field, element: e); return true }
-            result = field.editor.commitText(Self.accepted(text, to: field), newCursorPosition: cursor, session: session)
-        case let .region(start, end): result = field.editor.setComposingRegion(utf16Start: start, utf16End: end, session: session)
-        case .finish: result = field.editor.finishComposingText(session: session)
-        case let .select(start, end): result = field.editor.setSelection(utf16Start: start, utf16End: end, session: session)
-        case let .replace(start, end, text, cursor):
-            result = field.editor.replaceText(utf16Start: start, utf16End: end, text: Self.accepted(text, to: field), newCursorPosition: cursor, session: session)
-        case let .delete(before, after, codePoints):
-            if before == 1, after == 0 {
-                if takesCodeKeys(e, field) { codeKey("backspace", e, field); return true }
-                if stepTokens(field, e, "backspace") { return true }
-            }
-            result = codePoints
-                ? field.editor.deleteSurroundingTextInCodePoints(beforeCodePoints: before, afterCodePoints: after, session: session)
-                : field.editor.deleteSurroundingText(beforeUTF16: before, afterUTF16: after, session: session)
+        if command == .beginBatch { return field.editor.beginBatchEdit(session: session) }
+        if command == .commitText, takesCodeKeys(e, field), !text.isEmpty { typeCode(text, into: field, element: e); return true }
+        if command == .deleteAroundComposition || command == .deleteCodePoints, start == 1, end == 0 {
+            if takesCodeKeys(e, field) { codeKey("backspace", e, field); return true }
+            if stepTokens(field, e, "backspace") { return true }
         }
-        return finishImeEdit(field, result)
+        let input = text.isEmpty ? text : Self.accepted(text, to: field)
+        return finishImeEdit(field, field.editor.event(command, input, start, end, cursor: cursor, session: session))
     }
 
     func imePerformAction(_ action: UInt32, session: UInt64) -> Bool {

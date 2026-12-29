@@ -6563,7 +6563,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         try pressAndSettle("backspace", 8 | 16)
         XCTAssertEqual(asked, [.deleteBackward, .submit, .cancel, .deleteBackward])
         let editor = try XCTUnwrap((field.textInput as? LoomViewInput)?.view?.surface as? Screen)
-        XCTAssertTrue(editor.ime(.compose("ni", cursor: 1), session: try XCTUnwrap(editor.painter.field?.editor.sessionID)))
+        XCTAssertTrue(editor.ime(.setComposingText, text: "ni", cursor: 1, session: try XCTUnwrap(editor.painter.field?.editor.sessionID)))
         settle()
         try pressAndSettle("escape")
         XCTAssertEqual(asked.count, 4)
