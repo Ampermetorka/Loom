@@ -186,7 +186,6 @@ extension Screen {
         if Self.rustTypist === self, let editor = Self.rustField.identity {
             if !Self.typesTime, !Self.typesEntry, name != "escape" || rustDragWindow == nil,
                !composing || name == "enter", let take = hostFieldCommand(name, modifiers: modifiers) {
-                // Backspace and Escape cancel marked text in the editor. Return commits it before the app answers.
                 if composing {
                     guard sendRust([[.int(15)]]), Self.rustField.identity == editor else { return }
                 }
