@@ -3,6 +3,7 @@ mod menu_panel;
 mod navigation;
 mod roll;
 mod swipe;
+mod text_path;
 
 use super::{Number, guard, lend_written};
 use loom_animation_clock::{
