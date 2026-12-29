@@ -1,5 +1,6 @@
 use crate::border::{Number, guard, lend, lend_written, overlaps};
 use loom_motion::{ContentPose, RollingDigit, TimingCurve};
+use std::cell::RefCell;
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -103,6 +104,48 @@ struct Column {
     anchor_y: f64,
 }
 
+struct Progress {
+    points: [u64; 4],
+    values: Box<[f64]>,
+}
+
+thread_local! {
+    static RECENT: RefCell<Vec<Progress>> = const { RefCell::new(Vec::new()) };
+}
+
+fn sample(points: [f64; 4], values: &mut [f64]) {
+    let curve = TimingCurve::new(points);
+    let steps = (values.len() - 1) as f64;
+    let draw = |values: &mut [f64]| {
+        for (i, slot) in values.iter_mut().enumerate() {
+            *slot = curve.value(i as f64 / steps);
+        }
+    };
+    if values.len() > RollingDigit::samples(1.) + 1
+        || (points[0] == points[1] && points[2] == points[3])
+    {
+        return draw(values);
+    }
+    let points = points.map(f64::to_bits);
+    RECENT.with_borrow_mut(|recent| {
+        if let Some(hit) = recent
+            .iter()
+            .find(|entry| entry.points == points && entry.values.len() == values.len())
+        {
+            values.copy_from_slice(&hit.values);
+            return;
+        }
+        draw(values);
+        if recent.len() == 4 {
+            recent.remove(0);
+        }
+        recent.push(Progress {
+            points,
+            values: Box::from(values),
+        });
+    });
+}
+
 control_calls! {
     fn loom_roll_window(height:f64,origin:f64) -> Window = Window::default(),
         Window { y: -3., height: height + 6., baseline: origin + 3. };
@@ -150,13 +193,8 @@ control_calls! {
     fn loom_roll_samples(duration:f64) -> usize = 2, RollingDigit::samples(duration);
     fn loom_roll_progress(a:f64,b:f64,c:f64,d:f64,values:*mut f64,count:usize) -> () = (), {
         if count < 2 { return }
-        let curve = TimingCurve::new([a,b,c,d]);
         lend_written(values, count, |values| {
-            if let Some(values) = values {
-                for (i, slot) in values.iter_mut().enumerate() {
-                    *slot = curve.value(i as f64 / (count - 1) as f64);
-                }
-            }
+            if let Some(values) = values { sample([a,b,c,d], values); }
         })
     };
     fn loom_roll_pose(distance:f64,height:f64) -> Pose = Pose::default(), RollingDigit::morph(distance, height).into();
@@ -231,4 +269,23 @@ fn roll_column_centers_every_variant_in_the_widest_slot() {
         (3., 14., 0.5, 1. / 3.)
     );
     assert_eq!(widths, [5., 2., 3.]);
+}
+
+#[test]
+fn roll_progress_matches_the_curve_across_reuse_size_changes_and_eviction() {
+    for i in [0, 0, 1, 2, 3, 4, 5, 0] {
+        let points = [0.25, 0., 0.2 + f64::from(i) / 10., 1.];
+        let curve = TimingCurve::new(points);
+        for steps in [50, 60, 50, 1200] {
+            let mut values = vec![0.; steps + 1];
+            sample(points, &mut values);
+            for (n, value) in values.into_iter().enumerate() {
+                assert_eq!(value, curve.value(n as f64 / steps as f64));
+            }
+        }
+    }
+    RECENT.with_borrow(|recent| {
+        assert_eq!(recent.len(), 4);
+        assert!(recent.iter().all(|entry| entry.values.len() <= 121));
+    });
 }

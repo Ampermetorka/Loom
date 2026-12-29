@@ -135,9 +135,4 @@ public enum TextRollModel {
         loom_roll_progress(timing.x1, timing.y1, timing.x2, timing.y2, &progress, progress.count)
         return progress
     }
-
-    package static func frames(_ progress: [Double], step: Int, steps: Int, height: Double) -> [LoomRollPose] {
-        var poses = Array(repeating: LoomRollPose(), count: progress.count)
-        return loom_roll_frames(step, steps, height, progress, progress.count, &poses) ? poses : []
-    }
 }

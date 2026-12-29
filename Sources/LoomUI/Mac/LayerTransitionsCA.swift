@@ -237,13 +237,13 @@ final class TextRoll {
             return
         }
         let progress = TextRollModel.progressSamples(duration: duration, curve: curve)
+        var morphs = Array(repeating: LoomRollPose(), count: progress.count)
         let begin = container.convertTime(start, from: nil)
         var first = true
         LoomLayerTransaction.begin(animated: false)
         for column in columns {
             for (step, cell) in column.cells.enumerated() {
-                let morphs = TextRollModel.frames(progress, step: step, steps: column.steps, height: column.height)
-                guard !morphs.isEmpty else { continue }
+                guard loom_roll_frames(step, column.steps, column.height, progress, progress.count, &morphs) else { continue }
                 let transform = CAKeyframeAnimation(keyPath: "transform")
                 transform.values = morphs.map { NSValue(caTransform3D: Self.transform($0.offset, $0.scale)) }
                 let opacity = CAKeyframeAnimation(keyPath: "opacity")
