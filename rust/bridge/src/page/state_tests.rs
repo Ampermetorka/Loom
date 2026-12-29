@@ -8,6 +8,15 @@ VStack { for row in rows key row.id { Rect().frame(width: 5, height: 5) } }.id(n
 on more() { rows.append(["id": 7, "text": "made here"]) }
 "#;
 
+#[test]
+fn flat_tabs_do_not_enable_the_switch_lens() {
+    use super::Input;
+    for (flags, raised) in [(0, false), (2048, false), (1048576, true), (1048576 | 2048, true)] {
+        let settings = [200, 100, 0, 1, 1, flags, 0, 0].map(Input::Int);
+        assert_eq!(super::surface(Input::List(&settings)).unwrap().raises_thumbs, raised);
+    }
+}
+
 fn int(n: usize) -> Vec<u8> {
     [&[3][..], &n.to_le_bytes()].concat()
 }

@@ -221,7 +221,7 @@ fn a_page_whose_host_plays_the_knob_raises_the_glass_only_where_the_host_mounts_
         let mut pointer = Pointer::open(&data);
         pointer.page.set_native_loops();
         pointer.surface.raises_thumbs = mounts;
-        let mut glass = |pointer: &mut Pointer<'_>, later: f64| {
+        let glass = |pointer: &mut Pointer<'_>, later: f64| {
             pointer.surface.now += later;
             let shown = pointer.page.step(&[], &[], pointer.surface, &mut Host).unwrap();
             shown.display.drawing().unwrap().raised_switches.first().map(|look| look.glass)
