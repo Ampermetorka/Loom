@@ -826,6 +826,9 @@ impl<H: TextHost> Mover<'_, '_, H> {
             if !page.carries(self.session, target, &motion.request.id)? || !page.is_seen(target) {
                 continue;
             }
+            if matches!(motion.request.aim, Aim::Centered(_)) {
+                motion.flight.start_by(self.moment.now);
+            }
             let to_edge = target == scroll && motion.flight.goes_to_bottom();
             let row = page.revised(&motion.request, target, scroll).filter(|_| !to_edge);
             let tree = &page.layout.tree;

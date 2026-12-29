@@ -1390,6 +1390,25 @@ impl Drop for PointerPage {
 }
 
 #[test]
+fn a_row_reveal_follows_the_frame_clock_after_a_late_key() {
+    use super::Input::{Bool, Double, Text};
+    let menu = PointerPage::open(r#"
+        component Rows() { VStack(spacing: 0) { for i in range(40) key i {
+            Rect().frame(height: 28).fillWidth().onTap { emit("menuPick", i) }.id("menu.\(i)")
+        } }.padding(v: 5).fillWidth() }
+        ScrollView { Rows() }.loadMore(id: "menu", threshold: 200, token: 40).id("menu.list")
+    "#);
+    assert_eq!(super::queries::query(menu.0, &[Text("revealRow"), Text("menu.39"), Double(1.), Bool(true), Bool(false)]), Some(vec![1]));
+    for now in [1.6_f64, 1., 1.5] {
+        let packet = [b"LPI0".as_slice(), &now.to_le_bytes()].concat();
+        assert_eq!(step(menu.0, Some(&packet), Output::Advance).state, crate::DONE);
+    }
+    let frame = super::queries::query(menu.0, &[Text("frame"), Text("menu.39")]).unwrap();
+    let y = f64::from_le_bytes(frame[8..16].try_into().unwrap());
+    assert!((0.0..=52.).contains(&y), "{y}");
+}
+
+#[test]
 fn a_list_with_host_actions_offers_each_load_token_once() {
     let page = PointerPage::open(r#"
         state loading = false
