@@ -12,10 +12,10 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI_PAGES"] != "0"
     private struct Opening: Equatable { let runtime: ObjectIdentifier, theme: Int, isDark: Bool, locale: String, trust: LoomTrust }
     struct Surface: Equatable {
-        let size: CGSize, scale: Double; var flags: Int; let resources: Int, fields: [Value], indicator: Value?
+        let size: CGSize, scale: Double; var flags: Int; let resources: Int, below: CGFloat, fields: [Value], indicator: Value?
         func values(_ now: Double, _ names: Value? = nil) -> [Value] {
             let grid = RenderWindows.current.grid(density: scale)
-            let extra = indicator.map { [names ?? .null, $0] } ?? names.map { [$0] } ?? []
+            let extra = below > 0 ? [names ?? .null, indicator ?? .null, .double(Double(below))] : indicator.map { [names ?? .null, $0] } ?? names.map { [$0] } ?? []
             return [.double(Double(size.width)), .double(Double(size.height)), .double(now), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(flags), .null, .int(resources)] + fields + extra
         }
     }
@@ -127,7 +127,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         let namesToSend = page == nil || next != opening || names?.version != sentTextVersion ? names?.list : nil
         sentTextVersion = names?.version
         let fields = Value.list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection), .bool(type.secrets.isEmpty)])
-        let nextSurface = Surface(size: size, scale: scale, flags: flags, resources: runtime.layoutRevision &+ type.imageRevision, fields: [
+        let nextSurface = Surface(size: size, scale: scale, flags: flags, resources: runtime.layoutRevision &+ type.imageRevision, below: (runtime.delegate as? Screen)?.painter.below ?? 0, fields: [
             insets.map { .double(Double($0.top)) } ?? .null, insets.map { .double(Double($0.bottom)) } ?? .null, .list([]), fields, pause
         ], indicator: LoomScrollIndicator.style.map { style in
             let tint = LoomScrollIndicator.color(dark: palette.isDark, style: style).flatMap(Ink.init)
@@ -971,7 +971,7 @@ extension Screen {
 
     func inputRustPage(_ handle: UInt64, _ size: CGSize, scale: Double, at p: CGPoint, events: [[Value]]) -> (consumed: Bool, moved: Bool) {
         let known = hostedPage?.surface
-        let surface = RustHostedPage.Surface(size: size, scale: scale, flags: known?.flags ?? rustFlags, resources: known?.resources ?? 0, fields: known?.fields ?? [], indicator: known?.indicator).values(rustPageNow)
+        let surface = RustHostedPage.Surface(size: size, scale: scale, flags: known?.flags ?? rustFlags, resources: known?.resources ?? 0, below: known?.below ?? 0, fields: known?.fields ?? [], indicator: known?.indicator).values(rustPageNow)
         let report = hostedPage?.session != nil && (document.uses(.vertical) || runtime.hasGeometryBindings)
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(scrollModifiers))] + (report ? [.bool(true)] : [])
         let packet = LoomRustPacket(.list([.list(surface), .list([]), .list(at), .list(events.map { .list($0) })])).bytes

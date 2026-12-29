@@ -184,6 +184,10 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         button_feedback: loom_runtime::page::ButtonFeedback { enabled: flags & 16384 != 0, hover: flags & 32768 != 0 },
         inactive: flags & 64 != 0,
         app_active: flags & 512 != 0,
+        draws_below: match list(value)?.get(15) {
+            None => 0.,
+            Some(&height) => number(height)?,
+        },
         renders_frames: flags & 4096 != 0,
         capturing: flags & 262144 != 0,
         layout_only: flags & 8192 != 0,
@@ -220,6 +224,7 @@ fn fields(value: Input<'_>, hosts_text_fields: bool) -> Option<FieldHost> {
 
 fn indicator(value: Input<'_>) -> Option<Option<loom_runtime::controls::scroll::Indicator>> {
     let Some(&style) = list(value)?.get(14) else { return Some(None) };
+    if matches!(style, Input::Null) && list(value)?.len() == 16 { return Some(None); }
     let &[width, expanded, inset, radius, top, bottom, hold, fade, color] = list(style)? else { return None };
     let optional = |v| if matches!(v, Input::Null) { Some(None) } else { number(v).map(Some) };
     let color = match color {
@@ -238,8 +243,8 @@ fn indicator(value: Input<'_>) -> Option<Option<loom_runtime::controls::scroll::
 fn insets(value: Input<'_>) -> Option<Option<[f64; 2]>> {
     match list(value)?.get(8..)? {
         &[] => Some(None),
-        &[Input::Null, Input::Null, ref extra @ ..] if (1..=5).contains(&extra.len()) => Some(None),
-        &[top, bottom, ref extra @ ..] if extra.len() <= 5 => Some(Some([number(top)?, number(bottom)?])),
+        &[Input::Null, Input::Null, ref extra @ ..] if (1..=6).contains(&extra.len()) => Some(None),
+        &[top, bottom, ref extra @ ..] if extra.len() <= 6 => Some(Some([number(top)?, number(bottom)?])),
         _ => None,
     }
 }
@@ -257,7 +262,7 @@ fn loop_pause(value: Input<'_>) -> Option<loom_runtime::page::LoopPause> {
 
 fn host_texts(value: Input<'_>) -> Option<Option<Vec<&str>>> {
     let Some(&names) = list(value)?.get(13) else { return Some(None) };
-    if matches!(names, Input::Null) && list(value)?.len() == 15 { return Some(None); }
+    if matches!(names, Input::Null) && list(value)?.len() >= 15 { return Some(None); }
     list(names)?.iter().copied().map(text).collect::<Option<_>>().map(Some)
 }
 

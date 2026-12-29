@@ -1494,7 +1494,7 @@ impl PageLayout {
             into.dust_clock.advance(stage.time, stage.active);
         }
         into.remember_living(self);
-        let clip = Frame { x: 0.0, y: 0.0, width: viewport.width, height: viewport.height };
+        let clip = Frame { x: 0.0, y: 0.0, width: viewport.width, height: viewport.height + self.draws_below };
         let clip = if self.overflows_viewport { widened_clip(clip, 32768.) } else { clip };
         if self.root() != NIL {
             self.reaches.resize(self.paints.len(), Reach::UNKNOWN);
@@ -1889,6 +1889,9 @@ impl PageLayout {
     }
 
     fn shows_blank(&self, e: u32, kind: Kind, frame: Frame, clip: Frame) -> bool {
+        if kind == Kind::Media && self.draws_below > 0. && frame.height == 0. && frame.width > 0. {
+            return touches_margin(frame, clip, 0.);
+        }
         kind == Kind::Text && empty(frame) && touches_margin(frame, clip, 0.)
             && if self.native_loops {
                 matches!(self.watched.get(&e), Some(super::Watched::Text { style, .. }) if !style.is_empty() && style.as_ref() != "stream")

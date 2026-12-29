@@ -311,15 +311,15 @@ final class DesktopStageTests: LayerWindowTestCase {
 
     func testAPageCanBeDrawnBehindTheKeyboard() throws {
         let view = LoomView(document: try LoomCompiler.compile("Media(\"mark\").frame(width: 40, height: 20).margin(top: 700)"), context: context(.standard), frame: CGRect(origin: .zero, size: size), trust: .app)
-        var marks = 0
         try show(view)
         window.coveredHeight = 200
-        try XCTUnwrap(view.surface as? Screen).draw { _, _, _ in marks += 1; return true }
-        for (below, reach) in [(0, 600.0), (200, 800)] {
+        let screen = try XCTUnwrap(view.surface as? Screen)
+        for (below, reach) in [(0, 600.0), (200, 800), (0, 600)] {
             view.drawsBelow = CGFloat(below)
             draw()
             XCTAssertEqual([window.root.frame.height, window.coveredHeight], [600, 200])
-            XCTAssertEqual([shown("id").last?["clipHeight"], .bool(marks > 0)], [.double(reach), .bool(below > 0)])
+            XCTAssertEqual(shown("id").last?["clipHeight"], .double(reach))
+            XCTAssertEqual(try XCTUnwrap(screen.hostedPage?.presentedArt()).filter { $0.name == "mark" }.map { $0.place.ty }, below > 0 ? [700] : [])
         }
     }
 

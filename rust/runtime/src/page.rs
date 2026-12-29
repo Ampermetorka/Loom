@@ -58,6 +58,7 @@ pub struct Surface {
     pub overflows_viewport: bool,
     pub inactive: bool,
     pub app_active: bool,
+    pub draws_below: f64,
     pub renders_frames: bool,
     pub capturing: bool,
     pub layout_only: bool,
@@ -90,7 +91,7 @@ impl Surface {
             || self.row_keep.is_some_and(|n| !n.is_finite() || n < 0.)
             || self.indicator.is_some_and(|style| !style.valid())
             || !self.fields.text_field_inset.is_finite()
-            || ![self.viewport.width, self.viewport.height]
+            || ![self.viewport.width, self.viewport.height, self.draws_below, self.viewport.height + self.draws_below]
                 .into_iter()
                 .all(|n| (0.0..=1e7).contains(&n))
             || ![self.grid.factor, self.grid.backing, density]
@@ -4658,6 +4659,10 @@ impl<'doc> Page<'doc> {
         self.layout.layout.interface_scale = surface.grid.factor;
         self.layout.layout.right_to_left = surface.right_to_left;
         self.layout.row_keep = surface.row_keep;
+        if self.layout.draws_below != surface.draws_below {
+            self.layout.draws_below = surface.draws_below;
+            self.layout.redraw();
+        }
         self.layout.reduces_transparency = surface.reduces_transparency;
         self.layout.nests_glass = surface.nests_glass;
         self.layout.overflows_viewport = surface.overflows_viewport;
