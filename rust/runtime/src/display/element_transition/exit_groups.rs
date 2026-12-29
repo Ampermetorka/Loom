@@ -1355,6 +1355,8 @@ impl ExitGroups {
 
     fn lift(&mut self, page: &PageLayout) -> Vec<u64> {
         let (former, mut lifted) = (&mut self.memory.former, Vec::new());
+        let concealed: Vec<_> = former.iter().filter(|outer| !outer.lifted.is_empty() && page.concealed.sources.iter().any(|key| key.0 == outer.id))
+            .flat_map(|outer| outer.lifted.iter().copied()).collect();
         for index in 0..former.len() {
             let block = &former[index];
             let is_drawn = |parent: Host| parent.is_none_or(|(parent, id)| page.present(parent, id));
@@ -1369,7 +1371,13 @@ impl ExitGroups {
             }
             let (id, host, parent, carrier, origin) = (block.id, block.host, block.parent, block.carrier, block.carrier_origin);
             for view in std::mem::take(&mut former[index].lifted) {
+                if concealed.contains(&view) {
+                    continue;
+                }
                 let view = &mut former[view];
+                if page.present(view.element, view.id) {
+                    continue;
+                }
                 (view.host, view.parent, view.carrier, view.carrier_origin) = (host, parent, carrier, origin);
                 lifted.push(view.id);
                 self.taken_parts.push((id, view.element, None));

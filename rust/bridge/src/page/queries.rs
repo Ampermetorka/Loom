@@ -92,7 +92,11 @@ impl Art {
             if start < end {
                 let group = pictures[start..end].iter().map(|(index, picture)| {
                     let matched = source.matched.iter().find(|(range, _)| range.contains(index));
-                    (picture.clone(), matched.map(|(_, child)| *child))
+                    let child = matched.map(|(_, child)| *child).or_else(|| {
+                        source.lifted.iter().map(|&at| &scene.exits.sources[at])
+                            .find(|view| (view.start..view.end).contains(index)).map(|view| view.element)
+                    });
+                    (picture.clone(), child)
                 }).collect();
                 active.insert(source.id, (source.entered, group));
             }

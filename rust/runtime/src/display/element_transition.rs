@@ -527,7 +527,7 @@ impl Departure {
     }
 
     fn lifts_out(&self) -> bool {
-        self.lifts && matches!(&self.style, ExitStyle::Side(text, _) if Side::read(text, crate::number::parse_double).blur.is_some())
+        self.lifts && self.lifts_out
     }
 
     pub fn during(mut self, page: &PageLayout) -> Self {
