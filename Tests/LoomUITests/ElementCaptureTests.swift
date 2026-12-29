@@ -42,7 +42,7 @@ final class ElementCaptureTests: XCTestCase {
     }
 
     private func binding(_ view: LoomView) -> LoomShaderTexture? {
-        (view.element(id: "target")?.renderObject as? LoomLayer)?.shader?.inputs?.bindings.first ?? nil
+        sequence(first: view.attachmentLayer(id: "target"), next: { $0?.sublayers?.first }).prefix(4).compactMap { ($0 as? LoomLayer)?.shader }.first?.inputs?.bindings.first ?? nil
     }
 
     private func pixels(_ texture: MTLTexture) throws -> [UInt8] {

@@ -9,7 +9,6 @@ public enum LoomCaches {
         let bytes = ImageLayer.cache.bytes + ImageLayer.placeholders.bytes + LoomDrawnBox.cache.bytes + FlatImageKey.cache.bytes + BareFlatTextKey.cache.bytes + LoomImagePipeline.cachedBytes + BarLayer.knobs.bytes
         return bytes
     }
-    public static var vectorBytes: Int { LoomVectorRender.cache.bytes + LoomIconRaster.shared.statistics.bytes }
 
     public static func purge() {
         TextRasterizer.shared.purge()

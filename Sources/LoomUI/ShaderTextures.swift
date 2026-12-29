@@ -42,6 +42,7 @@ final class LoomShaderTextures {
     private var scheduled = false
     private var cancelFrames: (() -> Void)?
 
+    private(set) lazy var capturesElements = specs.contains { if case .element = $0.source { return true } else { return false } }
     private(set) static var composedCaptures = 0
 
     init(_ specs: [LoomShaderTextureSpec], state: LoomShaderTextureConsumer, replacing previous: LoomShaderTextures? = nil) {
@@ -269,11 +270,11 @@ final class LoomShaderTextures {
         h.combine(ObjectIdentifier(layer)); h.combine(layer.shownContents.map(ObjectIdentifier.init))
         h.combine(layer.backgroundColor); h.combine(layer.borderColor); h.combine(layer.borderWidth)
         h.combine(layer.cornerRadius); h.combine(layer.opacity); h.combine(layer.isHidden)
+        (layer.filters as? [NSObject])?.forEach { h.combine(ObjectIdentifier($0)) }
         let bounds = layer.bounds
         h.combine(bounds.origin.x); h.combine(bounds.origin.y); h.combine(bounds.width); h.combine(bounds.height)
         if let loom = layer as? LoomLayer {
             h.combine(loom.owner?.styleStamp)
-            if let morphology = loom.surface?.morphology { h.combine(morphology.tint) }
             if loom.modelShadowOpacity > 0 { h.combine(loom.shadowColor) }
             if loom.hostedPlaying { playing = true }
         }

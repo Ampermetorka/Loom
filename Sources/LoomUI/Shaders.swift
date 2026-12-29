@@ -369,6 +369,10 @@ public final class LoomShaders {
         }
     }
 
+    static func refreshElementInputs(after host: LoomShaderHost) {
+        for state in instance?.states.all ?? [] where state.shaderHost === host && state.inputs?.capturesElements == true { state.inputs?.refresh() }
+    }
+
     private static var captureScheduled = false
 
     static func scheduleCaptures() {

@@ -17,7 +17,7 @@ typealias LoomLayerCopy = LoomCaptureTree<CALayer, LoomCapturedProperties>
 
 extension LoomLayerCopy {
     static func filtersAlpha(_ layer: CALayer) -> Bool {
-        LoomElementCapturePlan.filtersAlpha(layer) { ($0 as? LoomLayer)?.surface?.morphology != nil }
+        LoomElementCapturePlan.filtersAlpha(layer) { $0.filters?.isEmpty == false }
     }
 
     convenience init?(_ layer: CALayer, presentation: Bool, limit: LoomLayerCopyLimit? = nil, drawsMissingContents: Bool = true) {
