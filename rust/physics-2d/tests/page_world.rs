@@ -8,7 +8,7 @@ use loom_physics_2d::{
     types::{
         BodyDef,
         BodyType::{self, Dynamic, Kinematic, Static},
-        ShapeDef,
+        ContactEvent, ShapeDef,
     },
     world::World,
 };
@@ -787,4 +787,46 @@ fn awake_body_count_tracks_create_sleep_wake_and_destroy() {
     w.destroy_body(b);
     assert_eq!(w.awake_body_count(), 0);
     assert!(w.is_sleeping());
+}
+
+#[test]
+fn a_small_pyramid_takes_no_memory_after_its_first_steps() {
+    let mut w = World::new(WorldDef::default());
+    ground(&mut w, 0., 80.);
+    pyramid(&mut w, 10);
+    step(&mut w, 5);
+    let held = w.memory_report();
+    step(&mut w, 60);
+    assert_eq!(w.memory_report(), held);
+}
+
+#[test]
+fn joints_and_contacts_of_a_chain_report_their_impulses() {
+    let mut w = World::new(WorldDef::default());
+    body(&mut w, Static, V2::ZERO, Geometry::rectangle(20., 1.));
+    let place = |i| at(i as f32 * 1.5, 2.);
+    let balls: Vec<_> = (0..6)
+        .map(|i| w.create_body(&BodyDef::new(Dynamic, place(i))))
+        .collect();
+    for &ball in &balls {
+        assert!(w.add_shape(ball, &Geometry::circle(0.5), &ShapeDef::default()) >= 0);
+    }
+    let joints: Vec<_> = balls
+        .windows(2)
+        .map(|pair| w.create_joint(&JointDef::new(Distance, pair[0], pair[1])))
+        .collect();
+    while w.contact_begin_events().is_empty() && w.step_count() < 120 {
+        step(&mut w, 1);
+    }
+    w.destroy_joint(joints[2]);
+    for gone in [joints[2], -1, 99] {
+        assert_eq!(w.joint_impulse(gone), 0.);
+    }
+    assert!(joints.iter().any(|&joint| w.joint_impulse(joint) > 0.));
+    let push = |event: &ContactEvent| w.contact_impulse(event.shape_a, event.shape_b);
+    assert!(
+        w.contact_begin_events()
+            .iter()
+            .any(|event| push(event) > 0.)
+    );
 }
