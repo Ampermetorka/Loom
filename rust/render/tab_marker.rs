@@ -412,4 +412,3 @@ impl Painter<'_> {
 fn square(frame: Frame) -> Shell {
     Shell { frame, radii: [0.; 4], smooth: false }
 }
-

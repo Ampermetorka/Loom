@@ -826,18 +826,7 @@ mod tests {
             });
             groups.collect::<Vec<_>>()
         };
-        let hosted = crate::page::host::tests::hosted_surface(&test_document(source), 1, 0);
-        let drawn = crate::page::motion_tests::test_page(source);
-        for id in [hosted, drawn] {
-            let time = [b"LPI0".as_slice(), &0.1f64.to_le_bytes()].concat();
-            assert_eq!(crate::page::step(id, Some(&time), crate::page::Output::Advance).state, crate::DONE);
-        }
-        let mut presenter = Presenter::default();
-        let tree = crate::page::with_display(hosted, |s, labels| {
-            let mut own = Scene::default();
-            let scene = s.layout.native_display_scene(s.display, &mut own).unwrap();
-            let [outside, inside] = &copies(scene)[..] else { panic!("two copies of the icons: {:?}", copies(scene)) };
-            assert_eq!((outside.end, inside.end), (inside.start, scene.commands.len()));
+        let check_hole = |scene: &Scene, outside: &std::ops::Range<usize>, inset: f64| {
             let [look] = scene.tabs[..] else { panic!("one lens") };
             let Step::Group { effect: Effect::Mask { kind: MaskKind::Path, bounds, operand, .. }, end } = scene.commands[outside.start + 1].step else {
                 panic!("the copy around the lens is masked")
@@ -851,9 +840,26 @@ mod tests {
                 [left + bounds.x, top + bounds.y, right - left, bottom - top]
             });
             let lens = look.frame;
-            for (found, wanted) in hole.unwrap().into_iter().zip([lens.x + 1., lens.y + 1., lens.width - 2., lens.height - 2.]) {
+            for (found, wanted) in hole.unwrap().into_iter().zip([lens.x + inset, lens.y + inset, lens.width - 2. * inset, lens.height - 2. * inset]) {
                 assert!((found - wanted).abs() < 1e-6, "{found} {wanted}");
             }
+        };
+        let translucent = source.replace("\"accent\"", "\"#2481cc80\"");
+        let half = crate::page::host::tests::hosted_surface(&test_document(&translucent), 1, 0);
+        let hosted = crate::page::host::tests::hosted_surface(&test_document(source), 1, 0);
+        let drawn = crate::page::motion_tests::test_page(source);
+        for id in [hosted, drawn, half] {
+            let time = [b"LPI0".as_slice(), &0.1f64.to_le_bytes()].concat();
+            assert_eq!(crate::page::step(id, Some(&time), crate::page::Output::Advance).state, crate::DONE);
+        }
+        let mut presenter = Presenter::default();
+        let tree = crate::page::with_display(hosted, |s, labels| {
+            let mut own = Scene::default();
+            let scene = s.layout.native_display_scene(s.display, &mut own).unwrap();
+            let [outside, inside] = &copies(scene)[..] else { panic!("two copies of the icons: {:?}", copies(scene)) };
+            assert_eq!((outside.end, inside.end), (inside.start, scene.commands.len()));
+            let [look] = scene.tabs[..] else { panic!("one lens") };
+            check_hole(scene, outside, 1.);
             let Step::Group { effect: Effect::Clip(clip), end } = scene.commands[inside.start + 1].step else { panic!("the copy is clipped") };
             assert_eq!((clip, end as usize), (look.lens(), inside.end));
             let around = fills(scene, outside.clone(), text);
@@ -868,6 +874,13 @@ mod tests {
         }).flatten().unwrap();
         assert_eq!(tree.nodes.iter().filter(|(_, n)| n.style.kind == 6 && n.style.flags == 64).count(), 2);
         assert_eq!(tree.nodes.iter().filter(|(_, n)| n.style.kind == 21 && n.style.flags == 6 && n.path.len() > 8).count(), 1);
+        crate::page::with_display(half, |s, _| {
+            let mut own = Scene::default();
+            let scene = s.layout.native_display_scene(s.display, &mut own).unwrap();
+            let [outside, _] = &copies(scene)[..] else { panic!("two copies") };
+            check_hole(scene, outside, 0.);
+        }).unwrap();
+        crate::free(half);
         crate::free(hosted);
         crate::page::with_display(drawn, |s, _| {
             let scene = s.display.drawing().unwrap();

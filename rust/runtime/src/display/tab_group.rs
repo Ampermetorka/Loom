@@ -849,14 +849,15 @@ impl PageLayout {
         let inks = inks.map_or([None; 2], |inks| inks.map(Some));
         let lens = look.lens();
         let bounds = look.reach();
+        let seam = if inks[1].is_some_and(|ink| ink.color[3] < 1.) { 0. } else { INK_SEAM };
         let hole = Window {
             frame: Frame {
-                x: lens.frame.x - bounds.x + INK_SEAM,
-                y: lens.frame.y - bounds.y + INK_SEAM,
-                width: (lens.frame.width - 2. * INK_SEAM).max(0.),
-                height: (lens.frame.height - 2. * INK_SEAM).max(0.),
+                x: lens.frame.x - bounds.x + seam,
+                y: lens.frame.y - bounds.y + seam,
+                width: (lens.frame.width - 2. * seam).max(0.),
+                height: (lens.frame.height - 2. * seam).max(0.),
             },
-            radius: (lens.radii[0] - INK_SEAM).max(0.),
+            radius: (lens.radii[0] - seam).max(0.),
             smooth: Some(lens.smooth),
             is_inverted: true,
         };
@@ -918,13 +919,15 @@ impl PageLayout {
                         if growth.is_some() {
                             into.commands[at].step = clear.inked(step).unwrap_or(step);
                         }
+                        if grown.is_some_and(|(shown, ..)| item.is_none_or(|(next, _)| shown != next)) {
+                            Self::close_grown(&mut grown, into);
+                        }
                         for group in open.iter_mut().filter(|group| group.2.is_none()) {
                             group.2 = Some(into.repeat_group(group.0));
                         }
                         if let Some((growth, (item, frame))) = growth.filter(|&growth| growth != 1.).zip(item)
-                            && grown.is_none_or(|(shown, ..)| shown != item)
+                            && grown.is_none()
                         {
-                            Self::close_grown(&mut grown, into);
                             let [x, y] = [frame.x + frame.width / 2., frame.y + frame.height / 2.];
                             let effect = Effect::Transform(Affine::moved(-x, -y).then(Affine::scaled(growth, growth)).then(Affine::moved(x, y)));
                             grown = Some((item, into.commands.len(), open.len()));
