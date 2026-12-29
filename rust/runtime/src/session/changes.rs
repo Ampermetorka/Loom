@@ -42,6 +42,14 @@ impl Session<'_> {
         self.projects_changes = false;
         self.frame.deferred_changes = None;
     }
+
+    pub(crate) fn step_measured(&mut self, events: &[Event<'_>]) -> Result<()> {
+        if self.keeps_measured { return self.step(events) }
+        let projects = std::mem::take(&mut self.projects_changes);
+        let result = self.step(events);
+        self.projects_changes = projects;
+        result
+    }
 }
 
 pub(super) fn identical(values: Values<'_>, a: Value, b: Value, remaining: &mut usize) -> Option<bool> {

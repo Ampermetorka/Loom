@@ -2837,13 +2837,16 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
                 .next_deadline()
                 .is_some_and(|due| due <= now);
             let clock = [Event::Clock(now)];
-            perform(
+            live.page.keep_measured_changes(true);
+            let result = perform(
                 live,
                 surface,
                 if needs_clock { &clock } else { &[] },
                 &[],
                 output,
-            )
+            );
+            live.page.keep_measured_changes(false);
+            result
         } else {
             let result = packet(data, |root| {
                 let [settings, metrics, events, scrolls, extra @ ..] = list(root)? else {

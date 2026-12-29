@@ -686,6 +686,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let mut consumed = false;
             let mut changed = false;
             live.page.set_keeps_hovered(true);
+            live.page.keep_measured_changes(!report);
             let mut retry = false;
             let revision = loop {
                 let tap = |_, local: Option<Point>, _| Tap { local: local.unwrap_or_default(), window, modifiers };
@@ -727,6 +728,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 }
                 retry = true;
             };
+            live.page.keep_measured_changes(false);
             let mut w = frame::Writer(Vec::with_capacity(10 + 5 * looks.len()));
             w.put(b"LPU1")?;
             w.byte(consumed as u8)?;
@@ -3979,6 +3981,217 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             let end = word.encode_utf16().count();
             check_row(id, name, word, end..end);
         }
+        assert!(crate::free(id));
+    }
+
+    const FOLLOWED_OFFSET: &str = r#"
+        state y = 0
+        state taps = ""
+        state name = ""
+        ScrollView(offset: $y) {
+            List(spacing: 0) { for i in range(60) key i { Rect().frame(width: 200, height: 40).onTap { taps += str(i) + " " } } }
+        }.frame(width: 200, height: 160).onChange(of: round(y)) { emit("moved", newValue) }.onChange(of: name) { emit("named", oldValue, newValue) }
+    "#;
+
+    fn requested(id: u64, command: &[Input<'_>]) -> Vec<u8> {
+        let answer = crate::page::step(id, Some(&[b"LPS1LPI1", &written(command)[..]].concat()), Output::Advance);
+        assert_eq!(answer.state, crate::DONE, "{command:?}");
+        let data = find::<Vec<u8>>(answer.id).unwrap().to_vec();
+        assert!(crate::free(answer.id));
+        data
+    }
+
+    fn slot(id: u64, at: i64) -> String {
+        value(&mut &requested(id, &[Input::Text("read"), Input::Int(at)])[..])
+    }
+
+    fn says(reply: &[u8], word: &str) -> usize {
+        reply.windows(word.len()).filter(|part| *part == word.as_bytes()).count()
+    }
+
+    fn small_surface(now: f64) -> [Input<'static>; 8] {
+        use Input::{Double, Int, Null};
+        [Int(200), Int(160), Double(now), Int(1), Int(1), Int(0), Null, Int(1)]
+    }
+
+    fn reported(id: u64, now: f64, events: &[Input<'_>]) -> Vec<u8> {
+        use Input::{Bool, Int, List};
+        let packet = [List(&small_surface(now)), List(&[]), List(&[Int(100), Int(80), Int(0), Bool(true)]), List(events)];
+        let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+        assert_eq!(answer.state, crate::DONE, "{events:?}");
+        let data = find::<Vec<u8>>(answer.id).unwrap().to_vec();
+        assert!(crate::free(answer.id));
+        data
+    }
+
+    #[test]
+    fn a_moved_offset_runs_its_change_handler_in_the_same_answer() {
+        use Input::{Bool, Double, Int, List, Text};
+
+        let id = hosted(FOLLOWED_OFFSET);
+        let draw = |now: f64| requested(id, &[Text("render"), List(&small_surface(now)), List(&[])]);
+        requested(id, &[Text("projectChanges"), List(&[])]);
+        draw(0.);
+        let wheel = |dy: f64, precise: bool| [Int(3), Int(100), Int(80), Int(0), Double(dy), Int(0), Int(0), Bool(precise), Int(0), Bool(false)];
+        let reply = reported(id, 0.1, &[List(&[Int(9), Bool(false), Bool(false)]), List(&wheel(-40., true))]);
+        assert_eq!((says(&reply, "moved"), slot(id, 0)), (1, "40".to_owned()));
+
+        let mut now = 0.2;
+        let mut y = slot(id, 0);
+        let mut moved = std::collections::BTreeMap::new();
+        let mut follow = |what: &str, reply: Vec<u8>| {
+            let next = slot(id, 0);
+            let rounds = |y: &str| y.parse::<f64>().unwrap().round();
+            assert_eq!(says(&reply, "moved"), usize::from(rounds(&y) != rounds(&next)), "{what} from {y} to {next}");
+            moved.insert(what.to_owned(), y != next || moved.contains_key(what) && moved[what]);
+            y = next;
+        };
+        follow("roll", reported(id, now, &[List(&[Int(9), Bool(true), Bool(false)]), List(&wheel(-3., false))]));
+        for _ in 0..30 {
+            now += 1. / 60.;
+            follow("roll", reported(id, now, &[List(&[Int(10)])]));
+        }
+        for key in ["pagedown", "end", "home"] {
+            now += 1.;
+            follow(key, reported(id, now, &[List(&[Int(4), Text(key), Bool(false)])]));
+            for _ in 0..40 {
+                now += 1. / 60.;
+                follow(key, draw(now));
+            }
+        }
+        for _ in 0..8 {
+            now += 1.;
+            follow("tab", reported(id, now, &[List(&[Int(5), Bool(true)]), List(&[Int(19)])]));
+            for _ in 0..40 {
+                now += 1. / 60.;
+                follow("tab", draw(now));
+            }
+        }
+        assert_eq!(moved.len(), 5);
+        assert!(moved.values().all(|moved| *moved), "{moved:?}");
+        let name = |name| requested(id, &[Text("send"), Double(now), List(&[Int(0), Int(2), Text(name)])]);
+        assert_eq!(says(&name("a"), "named"), 0);
+        assert_eq!(says(&name("b"), "named"), 0);
+        assert_eq!(says(&requested(id, &[Text("projectChanges"), List(&[])]), "named"), 1);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_press_keeps_its_row_while_the_host_projects_and_places_older_rows() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+
+        let id = hosted(FOLLOWED_OFFSET);
+        requested(id, &[Text("projectChanges"), List(&[])]);
+        requested(id, &[Text("render"), List(&small_surface(0.)), List(&[])]);
+        let node = crate::with_page_snapshot(id, |s| {
+            s.session.instances().iter().find(|item| s.session.lazy_rows(item.identity).is_some()).unwrap().node.0
+        }).unwrap();
+        let mut taps = String::new();
+        for (step, (distance, row)) in [(-40., 1), (-1000., 26), (700., 9)].into_iter().enumerate() {
+            let now = step as f64 + 1.;
+            let wheel = [Int(3), Int(100), Int(80), Int(0), Double(distance), Int(0), Int(0), Bool(true), Int(0), Bool(false)];
+            reported(id, now, &[List(&[Int(9), Bool(false), Bool(false)]), List(&wheel)]);
+            for old in [&[][..], &[Int(0)], &[Int(0), Int(1), Int(2), Int(3)]] {
+                let project = || requested(id, &[Text("projectChanges"), List(&[List(&[Int(node.into()), List(old)])])]);
+                reported(id, now, &[List(&[Int(0), Int(20), Int(20), Int(1)])]);
+                project();
+                let options = [Bool(true), Bool(true), Bool(true), Int(250), Int(16384), Int(64), Bool(true), List(&[])];
+                requested(id, &[Text("place"), List(&small_surface(now)), List(&options), List(&[]), List(&[]), Bool(true), Int(0), Null]);
+                project();
+                reported(id, now, &[List(&[Int(1), Int(20), Int(20), Null, Bool(false)])]);
+                taps += &format!("{row} ");
+                assert_eq!(slot(id, 1), taps, "{old:?}");
+            }
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_wheel_turn_stays_when_the_host_places_with_the_offset_it_was_told_before_it() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+
+        let id = hosted(FOLLOWED_OFFSET);
+        requested(id, &[Text("projectChanges"), List(&[])]);
+        requested(id, &[Text("render"), List(&small_surface(0.)), List(&[])]);
+        let (node, list) = crate::with_page_snapshot(id, |s| {
+            s.session.instances().iter().find(|item| item.kind == 12).map(|item| (i64::from(item.node.0), item.identity.0 as i64)).unwrap()
+        }).unwrap();
+        let place = |now: f64, y: f64| {
+            let options = [Bool(true), Bool(true), Bool(true), Int(250), Int(16384), Int(64), Bool(true), List(&[])];
+            let known = [Int(node), Int(list), Double(0.), Double(y), Int(0), Int(0), Double(0.), Double(f64::NAN), Bool(false), Bool(false)];
+            requested(id, &[Text("place"), List(&small_surface(now)), List(&options), List(&[List(&known)]), List(&[]), Bool(true), Int(0), Null]);
+            crate::with_page_snapshot(id, |s| {
+                let at = s.session.instances().iter().position(|item| item.kind == 12).unwrap();
+                s.layout.layout.tree.scroll(s.layout.element(at).unwrap()).unwrap().offset.y
+            }).unwrap()
+        };
+        let told = |frames: &str| crate::page::queries::query(id, &[Text(frames)]).unwrap();
+        let wheel = |now: f64| {
+            let turn = [Int(3), Int(100), Int(80), Int(0), Double(-40.), Int(0), Int(0), Bool(true), Int(0), Bool(false)];
+            reported(id, now, &[List(&[Int(9), Bool(false), Bool(false)]), List(&turn)]);
+        };
+        let mut seen = vec![];
+        for (step, frames) in ["placedFrames", "hostFrames"].into_iter().enumerate() {
+            let now = 10. * step as f64;
+            place(now, 0.);
+            told(frames);
+            wheel(now + 1.);
+            seen.extend([place(now + 2., 0.), place(now + 3., 0.)]);
+            told(frames);
+            seen.extend([place(now + 4., 0.), place(now + 5., 25.)]);
+        }
+        assert_eq!(seen, [40., 40., 0., 25., 40., 40., 0., 25.]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_new_window_size_runs_its_change_handler_in_the_same_answer() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+
+        let id = hosted(r#"
+            meta widthState = "wide"
+            state wide = 0
+            Rect().fillWidth().frame(height: 20).onChange(of: wide > 300) { emit("grown", newValue) }
+        "#);
+        requested(id, &[Text("projectChanges"), List(&[])]);
+        let draw = |width: f64| {
+            let surface = [Double(width), Int(160), Int(0), Int(1), Int(1), Int(0), Null, Int(1)];
+            says(&requested(id, &[Text("render"), List(&surface), List(&[])]), "grown")
+        };
+        draw(200.);
+        assert_eq!([280., 320., 400., 240.].map(draw), [0, 1, 0, 1]);
+        let mut wide = small_surface(1.);
+        wide[0] = Int(340);
+        let quiet = [List(&wide), List(&[]), List(&[Int(0), Int(0), Int(0)]), List(&[List(&[Int(9), Bool(false), Bool(false)])])];
+        let answer = dispatch(id, Some(&[b"LPI1", &written(&quiet)[..]].concat()));
+        assert!(answer.state == crate::DONE && crate::free(answer.id));
+        let flush = || says(&requested(id, &[Text("projectChanges"), List(&[])]), "grown");
+        assert_eq!([flush(), flush()], [1, 0]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_change_measured_by_a_plain_advance_is_told_by_the_next_flush() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+
+        let id = hosted(r#"
+            state box = [:]
+            VStack(spacing: 0) {
+                Text(spans: [["host": "msg/1", "gen": 1, "text": "hi"]]).geometry($box).onChange(of: round(box.height)) { emit("grown", newValue) }
+            }.frame(width: 200)
+        "#);
+        let flush = || says(&requested(id, &[Text("projectChanges"), List(&[])]), "grown");
+        flush();
+        let mut named = small_surface(0.).to_vec();
+        named.extend([Null, Null, List(&[]), List(&[Int(0), Bool(false)]), Null, List(&[Text("msg/1")])]);
+        requested(id, &[Text("render"), List(&named), List(&[])]);
+        flush();
+        crate::page::queries::query(id, &[Text("needsHostTexts")]).unwrap();
+        let ready = [Text("msg/1"), Int(1), Int(0), Double(120.), Double(77.), Null, Int(1), List(&[])];
+        crate::page::queries::query(id, &[Text("hostTextLayouts"), List(&[List(&ready)])]).unwrap();
+        let tick = crate::page::step(id, Some(&[&b"LPI0"[..], &1f64.to_le_bytes()].concat()), Output::Advance);
+        assert_eq!((tick.state, tick.length), (crate::DONE, 0));
+        assert_eq!([flush(), flush()], [1, 0]);
         assert!(crate::free(id));
     }
 

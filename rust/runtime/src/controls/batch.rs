@@ -3144,9 +3144,9 @@ impl Controls {
         }
     }
 
-    pub fn capture_instances(&self, instances: &[crate::session::Instance]) -> CapturedInstances {
+    pub(crate) fn held_instances(&self) -> [Option<u32>; 18] {
         let (scroll, momentum) = self.scroll.indices();
-        let active = [
+        [
             self.press_look,
             self.hover_color,
             self.hover_content,
@@ -3165,9 +3165,12 @@ impl Controls {
             self.wheel_roll.map(|v| v.0),
             self.edge.as_ref().map(|edge| edge.instance),
             self.held_switch().map(|(toggle, _)| toggle),
-        ];
+        ]
+    }
+
+    pub fn capture_instances(&self, instances: &[crate::session::Instance]) -> CapturedInstances {
         CapturedInstances {
-            ids: active.map(|id| {
+            ids: self.held_instances().map(|id| {
                 id.and_then(|i| instances.get(i as usize))
                     .map(|i| i.identity)
             }),

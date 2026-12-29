@@ -40,7 +40,7 @@ impl Session<'_> {
                 }
                 let value = length as i64;
                 if self.state().get(index) != Some(&Value::Int(value)) {
-                    self.step(&[Event::Set(SlotId(index as u32), Input::Int(value))])?;
+                    self.step_measured(&[Event::Set(SlotId(index as u32), Input::Int(value))])?;
                 }
             }
         }
