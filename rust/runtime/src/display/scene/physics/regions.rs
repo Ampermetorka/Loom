@@ -1,5 +1,4 @@
 use super::{BodyType, Fields, Result, Simulation, V2, number, pair};
-use crate::model::Value;
 use loom_physics::{
     fields::{Field, FieldKind, acceleration},
     math::V3,
