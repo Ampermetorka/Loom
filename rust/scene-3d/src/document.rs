@@ -4,6 +4,7 @@ pub(super) use ascii::AsciiNode;
 mod deformed_mesh;
 mod geometry;
 pub(crate) mod gloss;
+pub(crate) mod mesh_filter;
 pub(crate) mod glyphs;
 mod rigid;
 pub use rigid::InstalledJoint;
@@ -664,6 +665,7 @@ impl DocumentScene {
         self.driver.lettering.remove(&element.key);
         self.driver.clouds.remove(&element.key);
         self.driver.materials.remove(&element.key);
+        self.driver.picture.filters.remove(&element.key);
         if self.driver.picture.gloss.remove(&element.key).is_some() {
             self.driver.picture.changed_material.push(element.key);
         }
@@ -721,6 +723,15 @@ impl DocumentScene {
                             .map_err(|_| DocumentError::InvalidGeometry)?,
                     );
                 }
+                let mat = Record::new(r.values, r.get("material").unwrap_or(Value::Null));
+                if mat.text("case") == Some("gloss") {
+                    let tint = r.color(mat.get("_0").or_else(|| mat.get("color")), color);
+                    self.driver.picture.gloss.insert(element.key, gloss::Material::read(mat, tint));
+                }
+                if let Some(filter) = mesh_filter::MeshFilter::read(Record::new(r.values, r.get("meshes").unwrap_or(Value::Null))) {
+                    self.driver.picture.filters.insert(element.key, filter);
+                }
+                self.driver.picture.changed_material.push(element.key);
                 let requested = item.model.and_then(|asset| {
                     let spec = Record::new(r.values, r.get("play")?);
                     let clip = spec.text("clip").or_else(|| r.text("play"))?;
@@ -772,7 +783,7 @@ impl DocumentScene {
                 } else if kind == "glyphs" {
                     self.driver.lettering.insert(element.key, glyphs::material(mat, &mut self.driver.glyphs));
                 } else if kind == "gloss" {
-                    self.driver.picture.gloss.insert(element.key, gloss::Material::read(mat));
+                    self.driver.picture.gloss.insert(element.key, gloss::Material::read(mat, u32::MAX));
                     self.driver.picture.changed_material.push(element.key);
                 } else if kind == "water" {
                     return Err(DocumentError::Unsupported(kind.to_owned()));
@@ -1142,6 +1153,7 @@ impl DocumentScene {
             self.driver.ascii_nodes.retain(|k, _| next.contains_key(k));
             self.driver.materials.retain(|k, _| next.contains_key(k));
             self.driver.picture.gloss.retain(|k, _| next.contains_key(k));
+            self.driver.picture.filters.retain(|k, _| next.contains_key(k));
             self.driver.sprites.retain(|k, _| next.contains_key(k));
             self.driver.grass.retain(|k| next.contains_key(&k));
             self.driver.lettering.retain(|k, _| next.contains_key(k));

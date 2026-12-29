@@ -60,7 +60,7 @@ final class Scenes {
         }, redraw: { loom_host_redraw() })
     }
 
-    private var models: LoomModelAssetSource? {
+    var models: LoomModelAssetSource? {
         #if os(macOS)
         screen.models
         #else

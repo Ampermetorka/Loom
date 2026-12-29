@@ -49,6 +49,7 @@ pub struct ModelResource {
     pub clips: Vec<String>,
     pub joints: Vec<String>,
     pub(crate) parts: Vec<loom_raster_3d::Instance>,
+    pub(crate) names: Vec<String>,
     cost: usize,
     pub(crate) trust: Trust,
 }
@@ -75,6 +76,7 @@ impl ModelResource {
             .iter()
             .map(|(_, _, bytes)| bytes.len())
             .sum::<usize>();
+        let names = asset.meshes.iter().filter(|m| !m.indices.is_empty()).map(|m| m.name.to_owned()).collect::<Vec<_>>();
         let weighted = asset.meshes.iter().filter(|part| !part.indices.is_empty()).map(|part| !part.joints.is_empty()).collect();
         let parts = asset.into_instances(trust)?;
         let vertices = parts
@@ -84,6 +86,7 @@ impl ModelResource {
         let metadata = clips
             .iter()
             .chain(&joints)
+            .chain(&names)
             .map(|s| s.len() + std::mem::size_of::<String>())
             .sum::<usize>();
         let cost = vertices
@@ -97,6 +100,7 @@ impl ModelResource {
             clips,
             joints,
             parts,
+            names,
             cost,
             trust,
         }))

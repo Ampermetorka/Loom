@@ -307,12 +307,13 @@ impl Driver {
             self.picture.changed_material.extend(self.picture.gloss.keys().copied());
             self.picture.scene.view.linear = c.linear;
         }
+        let pictures_slide = self.picture.slide(&snapshot, self.time) && !self.paused;
         self.picture.sync(&snapshot);
         for (&key, track) in &self.playing {
             if let Some(id) = snapshot.authored(key)
                 && let Some(asset) = self.resources.get(&track.asset)
                 && let Some(skin) = track.player.as_ref().and_then(|p| p.skin()) {
-                self.picture.pose(id.index as usize, asset, skin);
+                self.picture.pose(key, id.index as usize, asset, skin);
             }
         }
         let deforming = self.deformables.paint(&snapshot, &mut self.picture, self.trust, step);
@@ -327,7 +328,6 @@ impl Driver {
         view.ascii = c.ascii && self.glyphs_available;
         view.vignette = c.vignette;
         view.clouds_moving = self.phases.moving;
-        picture.detail.time = self.time;
         picture.detail.phases = loom_raster_3d::Phases {
             gust: self.phases.gust,
             wind: self.phases.wind,
@@ -402,13 +402,15 @@ impl Driver {
             || snapshot.moving
             || snapshot.tweening
             || !self.camera.settled
-            || sprites_active;
+            || sprites_active
+            || pictures_slide;
         let detail = &picture.detail;
         let reads_time = picture.view.light.clouds.is_some()
             || !detail.grass.is_empty()
             || !detail.particles.is_empty()
             || !detail.emitters.is_empty()
             || !self.sprites.is_empty()
+            || pictures_slide
             || animated_letters
             || self.materials.values().any(|program| program.reads_time());
         self.panels.compose(&snapshot, size, layout, picture);
