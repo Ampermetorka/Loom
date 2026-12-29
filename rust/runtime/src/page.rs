@@ -1869,7 +1869,7 @@ impl<'doc> Page<'doc> {
                         Ok(())
                     })?;
                 }
-                self.look_again(surface, host)
+                if self.tips().is_some() { self.look_again(surface, host) } else { Ok(()) }
             });
         self.layout.answers.is_paused = surface.renders_frames;
         stepped?;
@@ -2950,6 +2950,11 @@ impl<'doc> Page<'doc> {
         self.interaction.get_or_insert_with(Box::default).controls.keeps_hovered = on;
     }
 
+    /// Lets the colors under a resting pointer follow the page in the next frame when the window keeps the tooltip itself.
+    pub fn set_looks_again(&mut self, on: bool) {
+        self.interaction.get_or_insert_with(Box::default).controls.looks_again = on;
+    }
+
     pub fn set_keeps_tooltip(&mut self, on: bool) {
         let tips = &mut self.interaction.get_or_insert_with(Box::default).controls.tips;
         if tips.is_some() != on {
@@ -3018,9 +3023,10 @@ impl<'doc> Page<'doc> {
     }
 
     fn follow_places(&mut self) -> Result<()> {
-        let Some(is_shown) = self.tips().map(|tips| tips.is_shown()) else {
+        let is_shown = self.tips().is_some_and(|tips| tips.is_shown());
+        if self.tips().is_none() && !self.interaction.as_ref().is_some_and(|state| state.controls.looks_again) {
             return Ok(());
-        };
+        }
         let is_moving = self.layout.is_moving() || self.slides.moving() || self.layout.needs_entrance_frames();
         let places = self.places();
         let is_new = self.interaction.as_mut().is_some_and(|state| state.resting.stir(places, is_moving));

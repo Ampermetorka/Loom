@@ -718,6 +718,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let mut consumed = false;
             let mut changed = false;
             live.page.set_keeps_hovered(true);
+            live.page.set_looks_again(true);
             live.page.keep_measured_changes(!report);
             let mut retry = false;
             let revision = loop {
@@ -5581,5 +5582,103 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         }
         told(0., 59.);
         assert!(crate::free(id));
+    }
+
+    fn lit(id: u64) -> String {
+        crate::with_page_snapshot(id, |s| {
+            let Some(at) = s.layout.highlighted() else { return "-".to_owned() };
+            s.layout.element(at as usize).map_or("gone".into(), |e| s.layout.id(s.session, e))
+        }).unwrap()
+    }
+
+    fn rows(options: &str, log: &str) -> u64 {
+        hosted(&format!(
+            "state rows = [\"a\", \"b\", \"c\"]\nstate log = \"\"\nScrollView {{ VStack(alignment: .leading, spacing: 0) {{ for row in rows key row {{ Text(row).id(row).frame(width: 200, height: 30).hoverColor(\"accent\"){log} }} }}{options} }}.frame(width: 200, height: 160)"
+        ))
+    }
+
+    fn drawn_at(id: u64, now: f64) -> [Input<'static>; 8] {
+        let surface = [Input::Int(200), Input::Int(160), Input::Double(now), Input::Int(1), Input::Int(1), Input::Int(8), Input::Null, Input::Int(1)];
+        requested(id, &[Input::Text("render"), Input::List(&surface), Input::List(&[])]);
+        surface
+    }
+
+    fn send_at(id: u64, now: f64, y: f64, event: &[Input<'_>]) {
+        let surface = drawn_at(id, now);
+        hosted_input(id, &surface, 20., y, &[Input::List(event)]).unwrap();
+    }
+
+    fn move_to(id: u64, now: f64, y: f64) {
+        send_at(id, now, y, &[Input::Int(2), Input::Double(20.), Input::Double(y), Input::Null, Input::Bool(false)]);
+    }
+
+    fn show(id: u64, rows: &[&str]) {
+        let rows: Vec<_> = rows.iter().map(|&row| Input::Text(row)).collect();
+        update_first_slot(id, Input::List(&rows));
+    }
+
+    #[test]
+    fn a_resting_pointer_lights_the_row_that_comes_under_it() {
+        for log in ["", ".onHover { log += str(hovering) + row + \",\" }"] {
+            for (next, lights) in [(&["n", "a", "b", "c"][..], "a"), (&["b", "c"], "c"), (&["a", "c"], "c"), (&["n", "m", "k"], "m"), (&["a"], "-")] {
+                let id = rows("", log);
+                move_to(id, 1., 45.);
+                assert_eq!(lit(id), "b");
+                let heard = slot(id, 1);
+                show(id, next);
+                drawn_at(id, 2.);
+                assert_eq!(lit(id), lights, "{next:?}");
+                drawn_at(id, 3.);
+                assert_eq!(lit(id), lights, "{next:?}");
+                assert_eq!(slot(id, 1), heard);
+                assert!(crate::free(id));
+            }
+        }
+    }
+
+    #[test]
+    fn a_resting_pointer_follows_rows_that_slide() {
+        let id = rows(".animation(.linear(duration: 0.4), value: rows)", "");
+        move_to(id, 1., 45.);
+        show(id, &["n", "a", "b", "c"]);
+        for step in 0..=30 {
+            drawn_at(id, 1.1 + f64::from(step) / 60.);
+        }
+        assert_eq!(lit(id), "a");
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_pointer_that_left_or_holds_the_button_lights_no_new_row() {
+        let id = rows("", "");
+        move_to(id, 1., 45.);
+        send_at(id, 2., 45., &[Input::Int(2)]);
+        show(id, &["n", "a", "b", "c"]);
+        drawn_at(id, 3.);
+        assert_eq!(lit(id), "-");
+        assert!(crate::free(id));
+
+        for held in [vec![], vec![Input::Int(6), Input::Double(20.), Input::Double(15.), Input::Int(3)]] {
+            let id = rows("", ".onTap {}");
+            move_to(id, 1., 45.);
+            send_at(id, 2., 45., &[Input::Int(0), Input::Double(20.), Input::Double(45.), Input::Int(1)]);
+            if !held.is_empty() {
+                send_at(id, 3., 15., &held);
+            }
+            show(id, &["a", "c"]);
+            drawn_at(id, 4.);
+            let kept = lit(id);
+            assert_eq!(kept, if held.is_empty() { "-" } else { "a" });
+            show(id, &["n", "a", "c"]);
+            drawn_at(id, 5.);
+            assert_eq!(lit(id), kept);
+            send_at(id, 6., 15., &[Input::Int(1), Input::Double(20.), Input::Double(15.), Input::Null, Input::Bool(false)]);
+            drawn_at(id, 7.);
+            assert_eq!(lit(id), "n");
+            show(id, &["a", "c"]);
+            drawn_at(id, 8.);
+            assert_eq!(lit(id), "a");
+            assert!(crate::free(id));
+        }
     }
 }

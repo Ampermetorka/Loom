@@ -595,6 +595,8 @@ pub struct Controls {
     pub(super) links: LinkPress,
     hover: Option<u32>,
     pub(crate) keeps_hovered: bool,
+    pub(crate) looks_again: bool,
+    rests_at: Option<Point>,
     hover_is_removed: bool,
     hover_point: Point,
     hover_color: Option<u32>,
@@ -2219,6 +2221,13 @@ impl Controls {
         let is_key = matches!(event, Input::Key(_));
         self.holds_shift &= is_key || matches!(event, Input::Press { .. } | Input::ClickPress { .. } | Input::RepeatsKey);
         self.repeats_key &= is_key || matches!(event, Input::HoldShift);
+        self.rests_at = match event {
+            Input::Hover { point, content_changed, .. } if !is_held => Some(point).filter(|_| !content_changed || self.rests_at.is_some()),
+            Input::Release { point, .. } => self.pointer.map(|_| point),
+            Input::Press { .. } | Input::ClickPress { .. } | Input::MovePress { .. } | Input::DragMove { .. } => None,
+            Input::Leave | Input::LeaveLook => None,
+            _ => self.rests_at,
+        };
         match event {
             Input::MovePress { .. } | Input::DragMove { .. } => self.bars_are_frozen = !self.holds_bar(),
             Input::Release { .. } | Input::CancelPress => self.bars_are_frozen = false,
@@ -2951,7 +2960,11 @@ impl Controls {
     }
 
     pub(crate) fn resting_pointer(&self) -> Option<Point> {
-        self.tips.as_ref().filter(|_| self.is_free())?.pointer()
+        match &self.tips {
+            _ if !self.is_free() => None,
+            Some(tips) => tips.pointer(),
+            None => self.rests_at.filter(|_| self.looks_again),
+        }
     }
 
     fn is_free(&self) -> bool {
