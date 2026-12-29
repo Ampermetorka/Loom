@@ -1522,12 +1522,15 @@ impl Screen<'_> {
             .find(|p| p.key == key as u16)
     }
     pub fn fonts(&self, index: usize) -> impl Iterator<Item = (PropKey, Value)> + '_ {
-        const KEYS: [PropKey; 5] = [
+        const KEYS: [PropKey; 8] = [
             PropKey::Font,
             PropKey::FontSize,
             PropKey::FontWeight,
             PropKey::FontDesign,
             PropKey::Monospaced,
+            PropKey::FontFeatures,
+            PropKey::LineHeight,
+            PropKey::LineHeightPoints,
         ];
         self.runtime.instances()[index]
             .properties
