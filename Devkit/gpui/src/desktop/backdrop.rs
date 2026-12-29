@@ -4,13 +4,15 @@ use super::{
     stage::{self, corners, rect, soft::{Look, Place, Texels}},
 };
 use gpui::{
-    BackdropEffect, Bounds, Corners, EffectBinding, EffectBlend, EffectFormat, EffectShader, EffectStep, EffectTarget, EffectTexture, Pixels, Window, px,
+    BackdropEffect, Bounds, Corners, EffectBinding, EffectBlend, EffectFormat, EffectShader, EffectStep, EffectTarget, EffectTexture, Pixels, ScaledPixels, Window, point, px, size,
 };
 use safer_ffi::prelude::*;
-use std::rc::Rc;
+use std::{ops::Range, rc::Rc};
 
 const SHADER: EffectShader = EffectShader { label: "backdrop", source: include_str!("backdrop.wgsl"), half_source: None };
 const LEVELS: usize = 32;
+const PARAMS: usize = 32;
+const SIDE: f32 = 32.;
 pub const MAX_SIGMA: f32 = 400.;
 const MIN_SIGMA: f32 = 0.1;
 
@@ -61,9 +63,9 @@ impl Backdrop {
         step(if self.look.edge == 0. { sigma } else { sigma / 2. })
     }
 
-    fn params(&self, bounds: Bounds<f32>, scale: f32) -> [f32; 28 + LEVELS] {
+    fn params(&self, bounds: Bounds<f32>, scale: f32) -> [f32; PARAMS + LEVELS] {
         let sigma = self.sigma(scale);
-        let mut out = [0.; 28 + LEVELS];
+        let mut out = [0.; PARAMS + LEVELS];
         out[..4].copy_from_slice(&[bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height]);
         let radii = [self.radii.top_left, self.radii.top_right, self.radii.bottom_right, self.radii.bottom_left];
         out[4..8].copy_from_slice(&radii.map(|radius| f32::from(radius) * scale));
@@ -73,16 +75,28 @@ impl Backdrop {
             let start = 16 + i * 4;
             out[start..start + 4].copy_from_slice(&color.to_be_bytes().map(|channel| f32::from(channel) / 255.));
         }
-        out[28..].copy_from_slice(&self.levels);
+        out[PARAMS..].copy_from_slice(&self.levels);
         out
     }
 
     pub fn paint(&self, window: &mut Window) {
         let scale = window.scale_factor();
         let Some(area) = area(self.bounds, scale) else { return };
-        let params = self.params(area.map(|v| v.as_f32()), scale);
-        let step = params[12];
-        let size = [area.size.width, area.size.height].map(|side| (side.as_f32() / step).ceil().max(1.) as u32);
+        let mut params = self.params(area.map(|v| v.as_f32()), scale);
+        let (sigma, step) = (params[8], params[12]);
+        let seen = window.content_mask().bounds.scale(scale).intersect(&area);
+        if seen.is_empty() {
+            return;
+        }
+        let seen = (seen - area.origin).map(|v| v.as_f32() / step);
+        let all = area.size.map(|side| (side.as_f32() / step).ceil());
+        let reach = (sigma / step * REACH).ceil() + 1.;
+        let [left, width] = needed(seen.left()..seen.right(), all.width, reach);
+        let [top, height] = needed(seen.top()..seen.bottom(), all.height, reach);
+        let part = Bounds::new(point(left, top), size(width, height)).map(|v| ScaledPixels::from(v * step));
+        let part = (part + area.origin).intersect(&area);
+        params[28..30].copy_from_slice(&[part.left(), part.top()].map(|v| v.as_f32()));
+        let size = [width, height].map(|side| side as u32);
         let texture = EffectTexture { size, format: EffectFormat::Rgba16Float, mip_levels: 1 };
         let draw = |fragment, source, along: [f32; 2], target| {
             let mut params = params;
@@ -102,12 +116,12 @@ impl Backdrop {
                 target,
                 blend: if frame { EffectBlend::SourceOver } else { EffectBlend::Replace },
                 vertices: 0..3,
-                area: frame.then_some(area),
+                area: frame.then_some(part),
             }
         };
         let texel = |index| EffectTarget::Texture { index, mip: 0 };
         window.paint_backdrop_effect(Rc::new(BackdropEffect {
-            bounds: area,
+            bounds: part,
             textures: vec![texture; 2],
             steps: vec![
                 draw("backdrop_shrink", EffectBinding::Frame, [0., 0.], texel(0)),
@@ -117,6 +131,13 @@ impl Backdrop {
             ],
         }));
     }
+}
+
+fn needed(seen: Range<f32>, all: f32, reach: f32) -> [f32; 2] {
+    let start = (seen.start.floor() - reach).max(0.);
+    let end = (seen.end.ceil() + reach).min(all);
+    let size = (((end - start) / SIDE).ceil() * SIDE).min(all);
+    [start.min(all - size), size]
 }
 
 fn spread<'a>(out: &mut [[f32; 4]], center: &[[f32; 4]], weights: &[f32], sides: impl Fn(usize) -> [&'a [[f32; 4]]; 2]) {
@@ -343,6 +364,23 @@ mod tests {
     }
 
     #[test]
+    fn only_the_seen_part_of_a_blur_and_its_reach_is_drawn() {
+        assert_eq!(needed(262.0..451., 451., 9.), [227., 224.]);
+        assert_eq!(needed(0.0..451., 451., 9.), [0., 451.]);
+        assert_eq!(needed(100.5..110., 400., 7.), [93., 32.]);
+        assert_eq!(needed(9.25..11.75, 23., 7.), [0., 23.]);
+        assert_eq!(needed(0.0..4., 400., 7.), [0., 32.]);
+    }
+
+    #[test]
+    fn a_clip_that_moves_keeps_the_size_of_the_textures() {
+        for start in 0..300 {
+            let start = start as f32 + 0.25;
+            assert_eq!(needed(start..start + 90., 400., 9.)[1], 128., "{start}");
+        }
+    }
+
+    #[test]
     fn blurred_and_shaded_match_reference() {
         fn ref_spread<'a>(out: &mut [[f32; 4]], center: &[[f32; 4]], weights: &[f32], sides: impl Fn(usize) -> [&'a [[f32; 4]]; 2]) {
             for (sum, v) in out.as_flattened_mut().iter_mut().zip(center.as_flattened()) {
@@ -467,7 +505,7 @@ mod tests {
 mod picture_tests {
     use super::super::{
         blend::capture::{near, quad, shot},
-        stage::loom_quad,
+        stage::{loom_clip_pop, loom_clip_push, loom_quad},
     };
     use super::*;
 
@@ -534,6 +572,40 @@ mod picture_tests {
         ]
         .map(|(x, y, color)| near(&shot, x, y, color, 3));
         assert_eq!(all, [const { Ok(()) }; 6]);
+    }
+
+    const CELL: f32 = 200.;
+    const SEEN: [f32; 4] = [61.5, 57., 15., 11.];
+
+    fn blurred_tiles(clipped: bool) {
+        for (x, y) in (0..50u32).flat_map(|x| (0..50u32).map(move |y| (x, y))) {
+            quad(x as f32 * 8., y as f32 * 8., 8., (x.wrapping_mul(0x2f3b_1d00) ^ y.wrapping_mul(0x4b17_a700)) | 0xff);
+        }
+        let [x, y, w, h] = SEEN;
+        for (cell, (blur, edge)) in [(1.3, 0.), (1.3, 160.), (5., -80.), (14., 160.)].into_iter().enumerate() {
+            let [left, top] = [cell % 2, cell / 2].map(|side| side as f32 * CELL);
+            if clipped {
+                loom_clip_push(left + x, top + y, w, h);
+            }
+            assert!(drop(left + 5., top + 5., 190., 190., 30., LoomBackdrop { blur, edge, ..plain() }, &loom_render::glass::FADE_LEVELS));
+            if clipped {
+                loom_clip_pop();
+            }
+        }
+    }
+
+    #[test]
+    fn a_clipped_blur_shows_the_same_pixels_as_a_whole_one() {
+        let whole = shot("backdrop-whole", 2. * CELL, || blurred_tiles(false));
+        let clipped = shot("backdrop-clipped", 2. * CELL, || blurred_tiles(true));
+        let [x, y, w, h, cell] = [SEEN[0], SEEN[1], SEEN[2], SEEN[3], CELL].map(|side| (side * 2.) as u32);
+        for (left, top) in [(0, 0), (cell, 0), (0, cell), (cell, cell)] {
+            for (x, y) in (left + x..left + x + w).flat_map(|x| (top + y..top + y + h).map(move |y| (x, y))) {
+                assert_eq!(whole.get_pixel(x, y), clipped.get_pixel(x, y), "{x} {y}");
+            }
+            let beside = [left + x + w + 20, top + y];
+            assert_ne!(whole.get_pixel(beside[0], beside[1]), clipped.get_pixel(beside[0], beside[1]), "{beside:?}");
+        }
     }
 
     #[test]

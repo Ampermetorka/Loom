@@ -6,6 +6,7 @@ struct Params {
     tint: vec4f,
     tone: vec4f,
     darken: vec4f,
+    part: vec4f,
     levels: array<vec4f, 8>,
 }
 
@@ -23,7 +24,7 @@ struct Params {
     let part = step / f32(taps);
     let low = P.bounds.xy + 0.5;
     let high = P.bounds.xy + P.bounds.zw - 0.5;
-    let start = P.bounds.xy + (pos.xy - 0.5) * step;
+    let start = P.part.xy + (pos.xy - 0.5) * step;
     let size = vec2f(textureDimensions(source));
     var sum = vec4f(0.0);
     for (var y = 0; y < taps; y++) {
@@ -50,7 +51,7 @@ fn level(at: f32) -> f32 {
 }
 
 @fragment fn backdrop_blur(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let sigma = max(P.look.x * level(P.bounds.y + pos.y * P.pass_size.x) / P.pass_size.x, 0.01);
+    let sigma = max(P.look.x * level(P.part.y + pos.y * P.pass_size.x) / P.pass_size.x, 0.01);
     let last = vec2i(textureDimensions(source)) - 1;
     let at = vec2i(pos.xy);
     let along = vec2i(P.pass_size.yz);
@@ -76,7 +77,7 @@ fn cover(p: vec2f) -> f32 {
 }
 
 @fragment fn backdrop_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let at = (pos.xy - P.bounds.xy) / P.pass_size.x / vec2f(textureDimensions(source));
+    let at = (pos.xy - P.part.xy) / P.pass_size.x / vec2f(textureDimensions(source));
     let below = textureSampleLevel(source, linear_sampler, at, 0.0);
     let plain = below.rgb / max(below.a, 1e-6);
     var color = plain;
