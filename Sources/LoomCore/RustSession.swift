@@ -1440,6 +1440,10 @@ public final class LoomRustSession {
         } catch { failure = error; return false }
     }
 
+    package func editingField(_ editor: Value) -> Element? {
+        guard var reply = request([.string("editing"), editor, .string("owner")], observing: true), let id = reply.integer(8), reply.isAtEnd else { return nil }
+        return instances[id]
+    }
     package func request(_ command: [Value], observing: Bool = false) -> LoomRustReader? {
         guard let handle else { failure = LoomPageFailure.stale; return nil }
         failure = nil

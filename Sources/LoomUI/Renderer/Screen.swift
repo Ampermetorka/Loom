@@ -4003,6 +4003,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func fieldFrame(_ session: UInt32) -> CGRect? {
+        #if LOOM_PORTABLE && !os(Android)
+        if let frame = Self.rustCaret(session, nil) { return frame }
+        #endif
         if let owner = owner(session), owner !== self { return owner.fieldFrame(session) }
         guard let field = painter.field, field.session == session, let e = field.element else { return nil }
         return window(e).then(placement).bounds(CGRect(origin: .zero, size: e.frame.size))
