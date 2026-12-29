@@ -543,9 +543,9 @@ final class RowReplayTests: ScreenTestCase {
             if step == 9 { screen.move(CGPoint(x: 80, y: 90), held: false) }
             return true
         })
-        let rows = screen.painter.rows.values
+        let rows = screen.painter.rows.values; var counts = try XCTUnwrap(screen.hostedPage?.observe([.string("rowReplay")]))
         if reuses, part.contains("still") { XCTAssertEqual(Set(rows.flatMap(\.pictures).map(\.tint)).subtracting([0]).count, 2, "each color of the mask is kept") }
-        return (picture, screen.painter.replayed, rows.filter { $0.setting != nil && $0.record.end > $0.record.start }.count, rows.filter { $0.rests > 0 }.count)
+        return (picture, try XCTUnwrap(counts.count()), rows.filter { $0.setting != nil && $0.record.end > $0.record.start }.count, try XCTUnwrap(counts.count()))
     }
 
     private let raised = #"Rect().fill("red").frame(width: 50, height: 20).zIndex(1) Rect().fill("accent").frame(width: 30, height: 30)"#
@@ -885,7 +885,7 @@ final class RowReplayTests: ScreenTestCase {
             screen.scroll(CGPoint(x: 60, y: 60), dx: 0, dy: dy, precise: true)
             return step < 16
         })
-        return (picture, screen.painter.replayed)
+        var counts = try XCTUnwrap(screen.hostedPage?.observe([.string("rowReplay")])); return (picture, try XCTUnwrap(counts.count()))
     }
 
     private func slide(_ places: [CGPoint], width: Double = 200, scale: Double, reuses: Bool) throws -> (picture: Data, replays: [Int]) {

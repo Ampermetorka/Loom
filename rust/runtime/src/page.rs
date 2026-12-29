@@ -2075,8 +2075,9 @@ impl<'doc> Page<'doc> {
         Ok(is_uncovered)
     }
 
-    pub fn list_children(&mut self, enabled: bool) {
+    pub fn list_children(&mut self, enabled: bool, reuse_rows: bool) {
         self.layout.lists_children = enabled;
+        self.layout.reuses_rows = reuse_rows;
         self.show_rows_again();
     }
 
@@ -4506,7 +4507,9 @@ impl<'doc> Page<'doc> {
                     redraws |= scene.let_titles_go(held, time);
                 }
                 redraws |= self.display.show_thumbs(interaction.controls.thumbs(surface.now));
-                redraws |= !self.layout.native_loops && bars != interaction.controls.bars;
+                let bar_changed = !self.layout.native_loops && bars != interaction.controls.bars;
+                redraws |= bar_changed && (bars.shown != interaction.controls.bars.shown
+                    || bars.scrolled.map(|b| b.0) != interaction.controls.bars.scrolled.map(|b| b.0));
                 for input in inputs {
                     if let crate::controls::batch::Input::Key(key @ ("left" | "right")) = input.event
                         && let Some(focus) = interaction.controls.focus
@@ -4519,7 +4522,7 @@ impl<'doc> Page<'doc> {
                 if redraws {
                     self.layout.redraw();
                 }
-                Ok(changed || redraws)
+                Ok(changed || redraws || bar_changed)
             })?;
             use crate::controls::{batch::Input, field_display::FieldUpdate};
             let pending = interaction.controls.pending_field.take().map(|index| inputs[index].event);

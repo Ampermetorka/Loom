@@ -329,6 +329,9 @@ pub struct Scene {
     renumbered: bool,
     keeps: bool,
     records: bool,
+    changing_width: bool,
+    pub resting_rows: usize,
+    pub replayed_rows: usize,
     pictures: usize,
     theme_gen: u64,
     turn: u64,
@@ -1468,7 +1471,9 @@ impl PageLayout {
         if self.follow_tabs(stage, grid, into.allows_lenses()) {
             into.wake = Some(into.wake.map_or(FRAME, |wake| wake.min(FRAME)));
         }
-        let quiet = allow_keep
+        into.changing_width = into.shown.is_some_and(|(_, previous, ..)| previous.width != viewport.width);
+        into.resting_rows = 0;
+        let quiet = allow_keep && self.reuses_rows
             && !self.matching.watches()
             && self.row_flights.is_empty()
             && self.row_drag.is_none()
@@ -2508,11 +2513,21 @@ impl Traversal<'_> {
             let vy = scope.clip.y - scope.origin[1];
             let view = [vx, vy, vx + scope.clip.width, vy + scope.clip.height];
             let place = [0, 1].map(|at| Place::of([sides, drawn].map(|sides| [sides[at], sides[at + 2]]), [view[at], view[at + 2]]));
-            if into.keeps && let Some(index) = keep::keep_scene_subtree(page, e, scope, scope.grid().density(), content, view, place, into) {
-                page.reaches[e as usize].scene_seen = index;
-                return;
+            let tree = &page.layout.tree;
+            let mut parent = tree.n(e).parent;
+            while parent != NIL && tree.n(parent).kind == Kind::Group {
+                parent = tree.n(parent).parent;
             }
-            if into.records {
+            let row = parent != NIL && tree.n(parent).kind == Kind::ForEach;
+            if row && into.changing_width {
+                into.resting_rows += 1;
+            } else if into.keeps && let Some(index) = keep::keep_scene_subtree(page, e, scope, scope.grid().density(), content, view, place, into) {
+                page.reaches[e as usize].scene_seen = index;
+                if row {
+                    into.replayed_rows = into.replayed_rows.saturating_add(1);
+                }
+                return;
+            } else if into.records {
                 tracked = Some((into.snapshot_mark(&page.movers), content, view, place));
             }
         }
