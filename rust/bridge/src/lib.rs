@@ -38,6 +38,7 @@ mod wire_bytes;
 mod svg;
 mod vectors;
 mod tile_gids;
+mod tab_lens;
 mod terrain_particles;
 
 #[doc(hidden)]
