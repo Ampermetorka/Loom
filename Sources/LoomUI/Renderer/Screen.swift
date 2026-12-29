@@ -1926,7 +1926,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let point {
             gestures.pressedPoint = point
             hostedPointer([[.int(1), .double(point.x), .double(point.y), .null, .bool(true)]], at: point, modifiers: 0)
-        } else { hostedPointer([[.int(7)]], at: .zero, modifiers: 0) }
+        } else { hostedPointer([[.int(7), .bool(endsScrub)]], at: .zero, modifiers: 0) }
         releaseCursor()
         #if !LOOM_ANDROID_DEMO
         scenes?.cancelPress()

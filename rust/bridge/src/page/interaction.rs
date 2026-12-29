@@ -440,7 +440,7 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
             point: point(x, y)?,
             threshold: scalar(threshold)?.max(0.),
         },
-        &[Input::Int(7)] => Control::CancelPress,
+        &[Input::Int(7)] | &[Input::Int(7), Input::Bool(_)] => Control::CancelPress,
         &[Input::Int(9), Input::Bool(rolls)] => Control::WheelRules { rolls, embedded: false },
         &[Input::Int(9), Input::Bool(rolls), Input::Bool(embedded)] => Control::WheelRules { rolls, embedded },
         &[Input::Int(10)] => Control::WheelFrame,
@@ -615,6 +615,9 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     continue;
                 }
                 let event = control(row)?;
+                if let Some(&[Input::Int(7), Input::Bool(false)]) = list(row) {
+                    events.push(TimedInput { time: surface.now, event: Control::ForgetScrub });
+                }
                 if let Some(event) = press_handler(event) {
                     events.push(TimedInput { time: surface.now, event });
                 }

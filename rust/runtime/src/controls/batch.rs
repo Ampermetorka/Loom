@@ -281,6 +281,7 @@ pub enum Input<'a> {
     Leave,
     HoldShift,
     KeepPage,
+    ForgetScrub,
     RepeatsKey,
     DragBegin {
         point: Point,
@@ -1497,6 +1498,7 @@ impl Controls {
                         });
                     }
                 }
+                Input::ForgetScrub => self.scrub.clear_active(),
                 Input::CancelPress => {
                     self.drag = None;
                     self.cancel_tracking(scene);
