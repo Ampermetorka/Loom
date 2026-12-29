@@ -128,12 +128,9 @@ typedef struct {
 } LoomWheelPolicy;
 LoomWheelPolicy loom_wheel_policy(uint64_t phase, uint64_t momentum, bool precise, bool canDefer, bool hold);
 bool loom_wheel_direct(double period, double divisor, double elapsed);
-bool loom_wheel_reversed(double queued, double dy);
-double loom_wheel_queue(double queued, double dy, double offset, double limit);
 uint8_t loom_wheel_frame_end(bool active, bool queued, bool dirty, bool tracking, bool gliding, bool rendered, double elapsed, double gesture, double idle);
 double loom_wheel_autoscroll(bool rendered, double limit, double y, double top, double height);
 uint8_t loom_wheel_sync(bool dirty, bool rendered);
-LoomControlRect loom_scroll_catch(double value, double limit, double residual);
 intptr_t loom_glide_index(const double *_Nonnull times, size_t count, size_t offsets, double time);
 double loom_glide_value(double sample, double translation, double position, double lead);
 double loom_scroll_start(LoomJumpPlan plan, bool far);
@@ -210,7 +207,6 @@ intptr_t loom_wheel_hit(uint64_t page, double x, double y, bool horizontal, bool
 LoomControlRect loom_scroll_frame(uint64_t page, uint32_t scroll, LoomPageSlide slide);
 bool loom_wheel_defer(bool holds, bool frames);
 bool loom_wheel_catch(bool gesture, bool owned);
-bool loom_wheel_target(bool vertical, double height, double content, bool bounce, bool elastic);
 double loom_wheel_release(double value, double limit, double velocity);
 bool loom_scroll_stretches(LoomScrollEdges edges, bool scroll, double offset, double delta);
 bool loom_scroll_placed(double over, double old, double offset, double placed);

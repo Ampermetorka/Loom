@@ -768,8 +768,6 @@ struct RareLayout: StylePart {
         guard let i = rare?.v.interact else { return false }
         return !i.v.hoverImage.isEmpty || !i.v.pressImage.isEmpty || i.v.hoverTint != nil || i.v.pressTint != nil
     }
-    public static let inheritedDirection: UInt8 = 0
-    public static let leftToRightDirection: UInt8 = 1
     public static let rightToLeftDirection: UInt8 = 2
     public var layoutBox: (margin: Insets?, width: CGFloat?, height: CGFloat?)? {
         guard let l = rare?.v.layout else { return nil }
