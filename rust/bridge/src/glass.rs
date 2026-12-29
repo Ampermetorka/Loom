@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub(crate) mod lens;
+pub(crate) mod wave;
 
 use crate::{LoomBridgeAnswer, bytes};
 use loom_glass::{
@@ -713,6 +714,8 @@ fn program(words: &[u64], pixels: &[u8]) -> Option<Vec<u8>> {
 pub(crate) fn build(words: Option<&[u64]>, pixels: Option<&[u8]>) -> LoomBridgeAnswer {
     bytes(|| program(words?, pixels?))
 }
+
+pub(crate) mod geometry;
 
 #[cfg(test)]
 mod tests;
