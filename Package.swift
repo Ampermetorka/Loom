@@ -127,7 +127,7 @@ package.targets = [
         .testTarget(name: "LoomNavigationTests", dependencies: ["LoomNavigation", "LoomGeometry"]),
         .testTarget(name: "LoomLanguageServerTests", dependencies: ["LoomLanguageServer", "LoomWireBytes"]),
         .testTarget(name: "LoomToolsPortableTests", dependencies: ["LoomTools", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation"]),
-        .testTarget(name: "LoomUIPortableTests", dependencies: ["LoomUI", "LoomCore", "LoomCompiler", "LoomNavigation", "LoomSpelling", "LoomTools"]),
+        .testTarget(name: "LoomUIPortableTests", dependencies: ["CLoomBridge", "LoomUI", "LoomCore", "LoomCompiler", "LoomNavigation", "LoomSpelling", "LoomTools"]),
         .testTarget(name: "LoomUITests", dependencies: ["LoomCoreAnimation", "LoomCoreAnimationCA", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation", "LoomTools", "LoomWireBytes"]),
 ]
 
