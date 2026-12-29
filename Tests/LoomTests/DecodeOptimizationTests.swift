@@ -416,36 +416,6 @@ final class DecodeOptimizationTests: XCTestCase {
         XCTAssertEqual(decoded.encoded(), document.encoded())
     }
 
-    func testExpressionFieldDependenciesMatchAssignedValues() {
-        var e = Expr(code: [.slot(0), .field("title"), .slot(1), .binary(.add)])
-        XCTAssertEqual(e.deps, slots(0, 1))
-        XCTAssertEqual(e.wholeDeps, SlotSet(1))
-        XCTAssertEqual(e.fieldDeps, [SlotField(slot: 0, name: "title")])
-        let plain = Expr(code: [.slot(2)])
-        XCTAssertEqual(plain.wholeDeps, plain.deps)
-        XCTAssertTrue(plain.fieldDeps.isEmpty)
-        e.deps = slots(0, 1, 2)
-        XCTAssertEqual(e.wholeDeps, SlotSet(1))
-        XCTAssertEqual(e.fieldDeps, [SlotField(slot: 0, name: "title")])
-        e.fieldDeps = []
-        e.wholeDeps = e.deps
-        var expected = Expr(code: [.slot(0), .field("title"), .slot(1), .binary(.add)])
-        expected.deps = slots(0, 1, 2)
-        expected.fieldDeps = []
-        expected.wholeDeps = slots(0, 1, 2)
-        XCTAssertEqual(e, expected)
-        var widened = plain
-        widened.deps = slots(2, 3)
-        XCTAssertEqual(widened.wholeDeps, SlotSet(2))
-        XCTAssertEqual(widened.deps, slots(2, 3))
-    }
-
-    private func slots(_ values: Int...) -> SlotSet {
-        var set = SlotSet()
-        for v in values { set.insert(v) }
-        return set
-    }
-
     func testPreparedPrefixMatchesDirectDecodeAndRejectsTruncatedBody() throws {
         let document = Document(title: "Settings", nodes: [Node(kind: .spacer)])
         let data = document.encoded()

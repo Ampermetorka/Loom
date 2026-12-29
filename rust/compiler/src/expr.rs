@@ -219,3 +219,35 @@ impl Expr {
         }
     }
 }
+
+#[test]
+fn expression_field_dependencies_match_assigned_values() {
+    use Instr::{Binary, Field, Slot};
+
+    let code = vec![Slot(0), Field("title".into()), Slot(1), Binary(BinaryOp::Add)];
+    let title = SlotField { slot: 0, name: "title".into() };
+    let mut e = Expr::new(code.clone());
+    assert_eq!(e.deps(), [0, 1]);
+    assert_eq!(e.whole_deps(), [1]);
+    assert_eq!(e.field_deps(), std::slice::from_ref(&title));
+    let plain = Expr::new(vec![Slot(2)]);
+    assert_eq!(plain.whole_deps(), plain.deps());
+    assert!(plain.field_deps().is_empty());
+
+    e.deps = vec![0, 1, 2];
+    assert_eq!(e.whole_deps(), [1]);
+    assert_eq!(e.field_deps(), [title]);
+    e.fields.clear();
+    e.whole.clone_from(&e.deps);
+    let mut expected = Expr::new(code);
+    expected.deps = vec![0, 1, 2];
+    expected.fields = Vec::new();
+    expected.whole = vec![0, 1, 2];
+    assert_eq!(e, expected);
+
+    let mut widened = plain.clone();
+    widened.deps = vec![2, 3];
+    assert_eq!(widened.whole_deps(), [2]);
+    assert_eq!(widened.deps(), [2, 3]);
+    assert_eq!(plain.deps(), [2]);
+}

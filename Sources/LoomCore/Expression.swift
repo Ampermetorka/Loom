@@ -50,7 +50,6 @@ public struct Expr: Hashable {
         private var results: [Reads]?
 
         init(_ code: [[Instr]], execution: Bool = false) { self.code = code; self.execution = execution }
-        init(_ value: Reads) { code = []; execution = false; results = [value] }
 
         func read(_ index: Int) -> Reads {
             lock.lock()
@@ -94,31 +93,16 @@ public struct Expr: Hashable {
         }
     }
 
-    private var reads: Reads {
-        get { (program ?? Program([code])).read(index) }
-        set { program = Program(newValue); index = 0 }
-    }
+    private var reads: Reads { (program ?? Program([code])).read(index) }
 
-    public var usesLocals: Bool {
-        get { reads.usesLocals }
-        set { reads.usesLocals = newValue }
-    }
+    public var usesLocals: Bool { reads.usesLocals }
     public var calls: Bool { !reads.edges.isEmpty }
     var refinable: Bool { reads.refinable }
     public var lowestLocal: Int { reads.lowest }
     func callees() -> [(index: Int, base: Int?)] { reads.edges.map { ($0.index, $0.base) } }
-    public var deps: SlotSet {
-        get { reads.deps }
-        set { reads.deps = newValue }
-    }
-    public var wholeDeps: SlotSet {
-        get { reads.whole }
-        set { reads.whole = newValue }
-    }
-    public var fieldDeps: [SlotField] {
-        get { reads.fields }
-        set { reads.fields = newValue }
-    }
+    public var deps: SlotSet { reads.deps }
+    public var wholeDeps: SlotSet { reads.whole }
+    public var fieldDeps: [SlotField] { reads.fields }
 
     public static func == (a: Expr, b: Expr) -> Bool {
         a.code == b.code && (a.program === b.program && a.index == b.index || a.reads == b.reads)
