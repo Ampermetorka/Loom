@@ -123,10 +123,11 @@ pub(crate) fn bounds(input: &[f32], output: &mut [f32]) -> bool {
 }
 
 pub(crate) fn fine(
+    level: isize,
     [cw, ch, cols, rows, w, h]: [usize; 6],
     input: &[f32],
     output: &mut [f32],
-) -> Option<usize> {
+) -> Option<loom_ascii_3d::FineRegion> {
     let (rects, rest) = input.as_chunks::<4>();
     let (result, tail) = output.as_chunks_mut::<4>();
     if !rest.is_empty() || !tail.is_empty() || rects.len() > 32 {
@@ -137,7 +138,7 @@ pub(crate) fn fine(
         size: [cols, rows],
         scene: [w, h],
     };
-    Some(grid.fine_rects([w, h], rects, result.try_into().ok()?))
+    Some(grid.fine_region([w, h], rects, level.max(0) as usize, result.try_into().ok()?))
 }
 
 pub(crate) fn sample(

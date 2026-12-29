@@ -2479,6 +2479,16 @@ extern "C" fn loom_tilt_focus(center: f32, band: f32, blur: f32) -> ascii_3d::ti
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_tilt_enabled(focus: ascii_3d::tilt::Focus) -> bool {
+    guard(false, || focus.enabled())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_tilt_sigma(focus: ascii_3d::tilt::Focus, y: f32, scale: f32) -> f32 {
+    guard(0., || focus.sigma(y, scale))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_tilt_ramp(focus: ascii_3d::tilt::Focus, y: f32) -> f32 {
     guard(0., || focus.ramp(y))
 }
@@ -2519,6 +2529,11 @@ extern "C" fn loom_ascii_3d_new() -> LoomBridgeAnswer {
 #[unsafe(no_mangle)]
 extern "C" fn loom_ascii_3d_bytes(id: u64) -> usize {
     guard(0, || ascii_3d::bytes(id).unwrap_or(0))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_ascii_3d_byte(value: f32) -> u8 {
+    guard(0, || loom_ascii_3d::byte(value))
 }
 
 #[unsafe(no_mangle)]
@@ -2565,7 +2580,8 @@ extern "C" fn loom_ascii_3d_bounds(input: *const f32, count: usize, output: *mut
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_ascii_3d_fine(
+extern "C" fn loom_ascii_3d_region(
+    level: isize,
     cw: usize,
     ch: usize,
     cols: usize,
@@ -2576,14 +2592,14 @@ extern "C" fn loom_ascii_3d_fine(
     floats: usize,
     output: *mut f32,
     capacity: usize,
-) -> usize {
-    guard(0, || {
-        let mut count = 0;
-        let result = fill(rects, floats, output, capacity, |rects, output| {
-            count = ascii_3d::fine([cw, ch, cols, rows, w, h], rects, output).unwrap_or(0);
-            true
+) -> loom_ascii_3d::FineRegion {
+    guard(Default::default(), || {
+        let mut region = None;
+        fill(rects, floats, output, capacity, |rects, output| {
+            region = ascii_3d::fine(level, [cw, ch, cols, rows, w, h], rects, output);
+            region.is_some()
         });
-        if result == DONE { count } else { 0 }
+        region.unwrap_or_default()
     })
 }
 
