@@ -526,11 +526,7 @@ mod tests {
             }
             let index = Index::new(sections);
             let expanded = |term| {
-                index
-                    .expand(term)
-                    .iter()
-                    .map(|(i, _)| index.words[*i].text.clone())
-                    .collect::<Vec<_>>()
+                index.expansions(term).map(|(word, _)| word).collect::<Vec<_>>()
             };
             assert_eq!(expanded("widget"), prefixes[..24]);
             assert_eq!(expanded("stoxe"), ["stoke", "stole", "stone"]);
@@ -561,6 +557,7 @@ mod tests {
             let all = index.rank("preview motion velocity", kind, 900);
             let top = index.rank("preview motion velocity", kind, 10);
             assert_eq!(top.len(), 10);
+            assert_eq!(all.iter().take(10).count(), top.len());
             for (a, b) in top.iter().zip(&all) {
                 assert_eq!(a.section.id, b.section.id);
                 assert_eq!(a.score, b.score);
