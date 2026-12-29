@@ -3297,7 +3297,6 @@ fn write_lent_row(page: &mut loom_runtime::page::Page<'_>, at: u32, w: &mut Writ
     write_lent_target(page, at, frame, false, w)
 }
 
-/// A scaled or turned row has no frame of its own size on the page, so it lends the box it covers.
 fn lent_frame(page: &mut loom_runtime::page::Page<'_>, at: u32) -> Option<Frame> {
     page.control_frame(at).or_else(|_| page.inspected_frame(at)).ok()
 }
