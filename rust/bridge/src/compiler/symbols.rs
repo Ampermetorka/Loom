@@ -136,6 +136,15 @@ pub(crate) fn query(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             let mut out = Output::default();
             if id == 0 {
                 match input {
+                    List([Text("summary"), Text(text), Int(limit)]) => {
+                        out.text(&entries::summary(text, (*limit).max(1) as usize));
+                    }
+                    List([Text("permission"), Text(declared), Text(summary)]) => {
+                        out.optional(entries::permission(Some(declared), summary).as_deref());
+                    }
+                    List([Text("returns"), Text(declared), Text(summary)]) => {
+                        out.optional(entries::returns(Some(declared), summary).as_deref());
+                    }
                     List([Text("prelude"), Text(source), Text(host), Text(docs)]) => {
                         let units = Units::new(source);
                         out.list(
