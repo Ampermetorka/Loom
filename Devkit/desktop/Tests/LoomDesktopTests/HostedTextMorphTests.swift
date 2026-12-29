@@ -212,6 +212,7 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         XCTAssertTrue(screen.drawsRustPage)
         view?.runtime.set("text", spans(world))
         XCTAssertEqual(try captureData(size, 1) { screen.frame(self.size, scale: $0, time: 2.05) }, worldSwift)
+        XCTAssertNil(screen.selectedText)
         XCTAssertTrue(screen.drawsRustPage)
         XCTAssertEqual(try show(base.withHighlight([CGRect(x: 0, y: 0, width: 20, height: 16)], color: red)).0, plainPng)
     }

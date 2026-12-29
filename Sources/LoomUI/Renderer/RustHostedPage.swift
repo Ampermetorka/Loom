@@ -984,7 +984,9 @@ extension Screen {
         guard held.followHost(painter.pulses), held.giveGlassPresses(of: self) else { return failure("effects") }
         if let selection = painter.selection {
             if runtime.hasPendingChanges { _ = runtime.flush() }
-            if selection.element?.style.selectable != true || selection.element.map({ type.selectable($0).text }) != selection.text { painter.selection = nil }
+            if selection.element?.style.selectable != true || selection.element.map({ type.selectable($0).text.utf8.elementsEqual(selection.text.utf8) }) != true {
+                painter.selection = nil
+            }
         }
         guard held.mark(painter.selection, painter.selectionInk(of:), { e, range in
             type.hosted(e).map { $0.frames($0.text.units(range)) } ?? []
