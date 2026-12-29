@@ -143,58 +143,45 @@ struct ParticlesGPU {
 
 final class ParticleHeights3D {
     static let side = 48
-    private static let coordinateLimit: Float = 1e15
-    private(set) var origin = SIMD2<Float>.zero
-    private(set) var cell: Float = 1
-    private var lastUpdate: (center: SIMD2<Float>, time: Double)?
+    private var square = LoomParticleSquare(x: 0, z: 0, cell: 1)
+    var origin: SIMD2<Float> { SIMD2(square.x, square.z) }
+    var cell: Float { square.cell }
+    private var last = LoomRigVector()
+    private var previous = Double.nan
     private(set) var heights = [Float](repeating: 0, count: side * side)
 
     func update(scene: Scene3DModel, center: SIMD2<Float>, extent: Float) -> Bool {
-        guard abs(center.x) <= Self.coordinateLimit, abs(center.y) <= Self.coordinateLimit,
-              (0...Self.coordinateLimit).contains(extent), scene.time.isFinite else { return false }
-        let size = max(0.05, extent * 2 / Float(Self.side))
-        if let lastUpdate, simd_length(center - lastUpdate.center) <= size * 2, abs(size - cell) <= 1e-4,
-           scene.time - lastUpdate.time <= 0.25, scene.time >= lastUpdate.time { return false }
-        guard rebuild(scene: scene, center: center, cell: size) else { return false }
-        lastUpdate = (center, scene.time)
+        let size = loom_particle_cell(square, center.x, center.y, extent, scene.time, last, previous)
+        guard size > 0, rebuild(scene: scene, center: center, cell: size) else { return false }
+        last = LoomRigVector(x: center.x, y: 0, z: center.y)
+        previous = scene.time
         return true
     }
 
     @discardableResult
     func rebuild(scene: Scene3DModel, center: SIMD2<Float>, cell: Float) -> Bool {
-        let side = Self.side
-        guard abs(center.x) <= Self.coordinateLimit, abs(center.y) <= Self.coordinateLimit,
-              cell > 0, cell <= Self.coordinateLimit else { return false }
-        let origin = ((center - cell * Float(side) / 2) / cell).rounded(.down) * cell
-        guard abs(origin.x) <= Self.coordinateLimit, abs(origin.y) <= Self.coordinateLimit else { return false }
-        var samples = [Float](repeating: 0, count: side * side)
-        if let terrain = scene.terrainNode(nil) {
-            for row in 0..<side {
-                let z = origin.y + (Float(row) + 0.5) * cell
-                for column in 0..<side {
-                    let x = origin.x + (Float(column) + 0.5) * cell
-                    samples[row * side + column] = scene.terrainSurface(terrain, x: x, z: z)?.point.y ?? 0
-                }
-            }
-        }
+        let next = loom_particle_square(center.x, center.y, cell)
+        guard next.cell > 0 else { return false }
+        let terrain = scene.terrainNode(nil)
+        let grid = terrain?.terrain?.grid
+        let samples = grid?.samples?.heights ?? []
         var obstacles: [Float] = []
         for n in scene.nodes where n.hasBounds && n.shown && n.castShadow && (n.kind == .mesh || n.kind == .model || n.kind == .voxels) {
             if n.parent >= 0, scene.nodes[n.parent].kind == .terrain { continue }
             obstacles.append(contentsOf: [n.lo.x, n.lo.y, n.lo.z, n.hi.x, n.hi.y, n.hi.z])
         }
-        let length = samples.count
+        let length = heights.count
         var output = [Float](repeating: 0, count: length)
-        guard loom_particle_rebuild_grid(origin.x, origin.y, cell, obstacles, obstacles.count, samples, length, &output, length) == LOOM_BRIDGE_DONE else { return false }
-        self.origin = origin
-        self.cell = cell
-        lastUpdate = nil
+        let status = loom_particle_project(next, grid?.bridgeGrid ?? .init(), samples, samples.count,
+                                           LoomRigMatrix(terrain?.terrainMatrix ?? M3D.identity), obstacles, obstacles.count, &output, length)
+        guard status == LOOM_BRIDGE_DONE else { return false }
+        square = next
         heights = output
+        previous = .nan
         return true
     }
 
     func height(_ x: Float, _ z: Float) -> Float {
-        guard abs(x) <= Self.coordinateLimit, abs(z) <= Self.coordinateLimit else { return 0 }
-        func index(_ offset: Float) -> Int { Int(min(Float(Self.side - 1), max(0, (offset / cell).rounded(.down)))) }
-        return heights[index(z - origin.y) * Self.side + index(x - origin.x)]
+        loom_particle_elevation(square, heights, heights.count, x, z)
     }
 }

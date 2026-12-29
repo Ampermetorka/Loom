@@ -4396,6 +4396,53 @@ extern "C" fn loom_particle_cards(
     })
 }
 
+use crate::terrain_particles::terrain::Square as ParticleSquare;
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_square(x: f32, z: f32, cell: f32) -> ParticleSquare {
+    guard(ParticleSquare::default(), || ParticleSquare::centered(x, z, cell).unwrap_or_default())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_cell(
+    grid: ParticleSquare,
+    x: f32,
+    z: f32,
+    extent: f32,
+    time: f64,
+    last: LoomRigVector,
+    previous: f64,
+) -> f32 {
+    guard(0., || grid.next([x, z], extent, time, last, previous).unwrap_or_default())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_elevation(square: ParticleSquare, samples: *const f32, count: usize, x: f32, z: f32) -> f32 {
+    guard(0., || {
+        lend(samples, count, |v| v.and_then(|s| scene::terrain::elevation(square, s, x, z)).unwrap_or_default())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_particle_project(
+    square: ParticleSquare,
+    grid: LoomTerrainGrid,
+    heights: *const f32,
+    count: usize,
+    world: LoomRigMatrix,
+    obstacles: *const f32,
+    obstacle_count: usize,
+    output: *mut f32,
+    length: usize,
+) -> u32 {
+    fill_from_two(
+        (heights, count),
+        (obstacles, obstacle_count),
+        (output, length),
+        |samples, objects, result| scene::terrain::project(square, grid, samples, world, objects, result).is_some(),
+    )
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_particle_rebuild_grid(
     x: f32,
