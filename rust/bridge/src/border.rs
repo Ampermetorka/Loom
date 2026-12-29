@@ -3029,11 +3029,6 @@ extern "C" fn loom_ca_scene_asset(id: u64, width: usize, height: usize, input: *
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_ca_open() -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, crate::mac_display::open)
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_ca_open_direct() -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::mac_display::open_with_controls(true))
 }

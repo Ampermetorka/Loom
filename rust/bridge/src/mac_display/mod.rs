@@ -334,6 +334,7 @@ impl Drop for Presenter {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn open() -> LoomBridgeAnswer {
     open_with_controls(false)
 }
