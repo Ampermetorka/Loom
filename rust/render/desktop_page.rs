@@ -623,6 +623,31 @@ impl NativePage {
                         match request.host_text_layouts.and_then(|cache| cache.get(name, generation)) {
                             Some(loom_render::page_text::host_text::HostTextEntry::Plain) => {}
                             Some(loom_render::page_text::host_text::HostTextEntry::Ready(layout)) => {
+                                if request.content_transition() == "textMorph"
+                                    && desktop_morph::Labels::tracked(&request)
+                                    && u64::try_from(generation).ok().and_then(|generation| desktop_text::host_emoji(name, generation)).is_none()
+                                    && let Some(letters) = desktop_text::host_letters(layout, &request, output)?
+                                {
+                                    request.text = letters.text;
+                                    let laid = cache_key.and_then(|key| Some((&key.fast, text_cache.laid(key.fast.identity.0)?)));
+                                    let host = desktop_morph::Host { view: output.view(), lines: letters.lines, starts: letters.starts };
+                                    let lasts = labels.prepare(
+                                        &request,
+                                        layer.frame,
+                                        snapshot.layout.shifted_frame(layer.element),
+                                        snapshot.layout.text_morph(layer.element),
+                                        snapshot.layout.is_view_moving(layer.element),
+                                        (letters.block, Vec::new()),
+                                        &letters.spans,
+                                        laid,
+                                        Some(host),
+                                        output,
+                                    )?;
+                                    if let Some(seconds) = lasts {
+                                        snapshot.layout.text_morph_lasts(layer.element, seconds);
+                                    }
+                                    return Ok(());
+                                }
                                 let interleaved =
                                     desktop_text::shape_host_text(layout, &request, output, &mut self.blocks)?;
                                 let emoji = desktop_rows::host_media(&request, output, &mut self.media, |batch| self.pictures.prepare(batch, snapshot))?;
@@ -707,6 +732,7 @@ impl NativePage {
                                 (block, self.blocks.split_off(blocks_before)),
                                 &spans,
                                 laid,
+                                None,
                                 output,
                             )?;
                             if let Some(seconds) = lasts {
