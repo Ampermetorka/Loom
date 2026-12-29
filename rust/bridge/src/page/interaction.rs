@@ -4809,6 +4809,14 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             seen.extend([place(now + 4., 0.), place(now + 5., 25.)]);
         }
         assert_eq!(seen, [40., 40., 0., 25., 40., 40., 0., 25.]);
+        let at = crate::with_page_snapshot(id, |s| s.session.instances().iter().position(|item| item.kind == 12).unwrap()).unwrap();
+        let settle = |now: f64, by: f64| {
+            let shift = List(&[Int(at as i64), Double(by), Double(0.)]);
+            requested(id, &[Text("render"), List(&small_surface(now)), List(&[shift])]);
+            crate::with_page_snapshot(id, |s| s.layout.layout.tree.offset(s.layout.element(at).unwrap()).y).unwrap()
+        };
+        assert_eq!(settle(16., 25.), 25.);
+        assert_eq!(settle(17., 55.), 55.);
         assert!(crate::free(id));
     }
 

@@ -495,13 +495,18 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let scrolls = list(moved)?
                         .iter()
                         .map(|&entry| {
-                            let &[instance, distance] = list(entry)? else {
-                                return None;
+                            let &[instance, delta, ref origin @ ..] = list(entry)? else { return None };
+                            let instance = integer::<u32>(instance)?;
+                            let distance = match origin {
+                                [] => number(delta)?,
+                                &[start] => {
+                                    let id = live.page.session().instances().get(instance as usize)?.identity;
+                                    let (current, _) = live.page.scroll_offsets(id)?;
+                                    number(delta)? + (number(start)? - current.y)
+                                }
+                                _ => return None,
                             };
-                            Some(Scroll {
-                                instance: integer(instance)?,
-                                distance: number(distance)?,
-                            })
+                            Some(Scroll { instance, distance })
                         })
                         .collect::<Option<Vec<_>>>()?;
                     let mut surface = surface(settings)?;
