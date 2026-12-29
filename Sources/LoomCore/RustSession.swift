@@ -349,21 +349,15 @@ public final class LoomRustSession {
 
     @_spi(LoomTools) public var developerAwaitClock: ((Double, @escaping () -> Void) -> (() -> Void)?)?
 
-    @_spi(LoomTools) public var developerAwaits: [(id: UInt64, exclusive: Bool, timed: Bool)] { suspendedActions.map { ($0.id, $0.exclusive, $0.timed) } }
-
-    private var suspendedActions: [(id: UInt64, exclusive: Bool, timed: Bool, target: String)] {
-        guard pendingAwaitCount != 0, var reader = pageSession?.request([.string("awaits")]), let count = reader.count() else { return [] }
+    @_spi(LoomTools) public var developerAwaits: [(id: UInt64, exclusive: Bool, timed: Bool)] {
+        guard pendingAwaitCount != 0, var reader = request([.string("awaits")]), let count = reader.count() else { return [] }
         return (0 ..< count).compactMap { _ in
-            guard let id = reader.integer(8), let exclusive = reader.byte(), let timed = reader.byte(),
-                  let target = reader.text() else { return nil }
-            return (id, exclusive != 0, timed != 0, target)
+            guard let id = reader.integer(8), let exclusive = reader.byte(), let timed = reader.byte(), reader.text() != nil else { return nil }
+            return (id, exclusive != 0, timed != 0)
         }.sorted { $0.0 < $1.0 }
     }
 
-    public func suspendSources() {
-        guard sourcesStarted else { return }
-        stopSources(suspending: true)
-    }
+    public func suspendSources() { if sourcesStarted { stopSources(suspending: true) } }
 
     public func adopt(libraries new: LoomLibraries?) {
         guard new !== libraries else { return }
@@ -462,6 +456,7 @@ public final class LoomRustSession {
 
     private func retire() {
         pageRefused = true
+        stopPageRows()
         schedule(.infinity)
         cancelScheduledActions()
         timers = nil
@@ -1481,6 +1476,12 @@ public final class LoomRustSession {
         liveElements = current.count
         stats.elements &+= current.count
         return true
+    }
+    package func stateChanges(since cursor: inout Value) -> [String]? {
+        guard var reader = request([.string("stateChanges"), cursor]), let page = reader.integer(8), let revision = reader.integer(8),
+              let slots = reader.counts(), reader.isAtEnd, slots.allSatisfy(document.state.indices.contains) else { return nil }
+        cursor = .list([.int(Int(truncatingIfNeeded: page)), .int(Int(truncatingIfNeeded: revision))])
+        return slots.map { document.state[$0].name }
     }
     package func snapshot() -> [Value] {
         let count = document.state.count

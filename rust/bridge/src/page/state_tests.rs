@@ -90,6 +90,34 @@ impl Reads {
 }
 
 #[test]
+fn state_changes_report_only_ordered_slot_numbers_since_a_page_revision() {
+    let page = motion_tests::test_page(PAGE);
+    let changes = |since| ask(page, &[text("stateChanges"), since]).unwrap();
+    let cursor = |bytes: &[u8]| list(&[0, 8].map(|at| int(usize::from_le_bytes(bytes[at..at + 8].try_into().unwrap()))));
+    let initial = changes(vec![0]);
+    assert_eq!(&initial[..8], &page.to_le_bytes());
+    assert_eq!(&initial[16..], &0u32.to_le_bytes());
+    let send = |slot, value| ask(page, &[text("send"), int(1), list(&[int(0), int(slot), value])]).unwrap();
+    send(1, text("b"));
+    send(0, rows(300));
+    send(1, text("c"));
+    let current = changes(cursor(&initial));
+    assert_eq!(&current[16..], &[2u32, 0, 1].map(u32::to_le_bytes).concat());
+    for _ in 0..120 {
+        let idle = changes(cursor(&current));
+        assert_eq!(&idle[..16], &current[..16]);
+        assert_eq!(&idle[16..], &0u32.to_le_bytes());
+    }
+    let stale = |id, revision| {
+        let packet = [b"LPS1LPI1".to_vec(), list(&[text("stateChanges"), list(&[int(id), int(revision)])])].concat();
+        assert_eq!(step(page, Some(&packet), Output::Advance).reason, super::Reason::Stale as u32);
+    };
+    stale(page as usize + 1, 0);
+    stale(page as usize, i64::MAX as usize);
+    assert!(crate::free(page));
+}
+
+#[test]
 fn a_handler_can_return_the_updated_slot_in_one_turn() {
     let page = motion_tests::test_page(PAGE);
     let run = |slot| ask(page, &[text("rule"), int(1), text("more"), list(&[]), int(slot)]);
