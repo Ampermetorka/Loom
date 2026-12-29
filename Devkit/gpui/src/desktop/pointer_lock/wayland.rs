@@ -176,7 +176,6 @@ impl Client {
     }
 
     fn lock(&mut self, connection: &Connection, surface: &WlSurface, end: Instant) -> Option<()> {
-        self.state.constraints.as_ref().zip(self.state.motions.as_ref())?;
         self.sync(connection, end)?;
         let State { constraints: Some((_, constraints)), motions: Some((_, motions)), pointer: Some(Pointer { pointer, entered }), .. } = &self.state
         else {

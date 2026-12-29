@@ -220,6 +220,12 @@ fn a_removed_constraint_or_relative_pointer_global_is_destroyed_and_blocks_locki
         assert!(!loom_pointer_lock() && !is_held());
         assert!(desktop.answers());
         assert!(!has_lock_requests(&desktop.take_requests()));
+
+        let (interface, version) = GLOBALS[name as usize];
+        announce(&desktop.socket, desktop.registry, name + 10, interface, version);
+        let rebound = desktop.lock_requests();
+        assert_ne!(bound_id(&rebound, desktop.registry, name + 10), old_id);
+        loom_pointer_unlock();
     }
 }
 
