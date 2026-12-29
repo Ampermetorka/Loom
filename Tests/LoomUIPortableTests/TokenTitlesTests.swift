@@ -85,11 +85,4 @@ final class TokenTitlesTests: XCTestCase {
         XCTAssertFalse(grown.isFirst)
         XCTAssertNil(height.apply(900))
     }
-
-    func testAFailedTokenKeepsItsColorWhenSelected() {
-        XCTAssertEqual([(false, false), (true, false), (false, true), (true, true)].map { LoomTokenInk(selected: $0.0, failed: $0.1) },
-                       [.accent, .accentSelected, .failed, .failedSelected])
-        XCTAssertEqual(LoomTokenInk.lighter(0.25), 0.35, accuracy: 1e-12)
-        XCTAssertEqual(LoomTokenInk.lighter(0.95), 1)
-    }
 }

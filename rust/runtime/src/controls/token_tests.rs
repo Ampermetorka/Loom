@@ -420,3 +420,19 @@ fn motion_and_height_preserve_the_first_layout_and_reduced_motion() {
     assert!(grown.animate && grown.notify && !grown.first);
     assert!(!resize(900., Some(108.), true).changed);
 }
+#[test]
+fn keys_and_the_caret_use_the_same_indices() {
+    assert_eq!(step(Some(Left), true, 0..0, None, 2, false), (Select(Some(1)), true));
+    assert_eq!(after_removing(1, 1), Edit);
+    let mut caret = Caret::default();
+    caret.moved(Some(0..0), 0..3);
+    assert_eq!(caret.character(0..3, true, 3), 2..3);
+    assert_eq!(step(Some(Backspace), true, 0..3, Some(1), 2, false), (Select(None), false));
+}
+#[test]
+fn a_failed_token_keeps_its_color_when_selected() {
+    let inks = [(false, false), (true, false), (false, true), (true, true)].map(|(selected, failed)| Ink::new(selected, failed));
+    assert_eq!(inks, [Ink::Accent, Ink::AccentSelected, Ink::Failed, Ink::FailedSelected]);
+    assert!((Ink::lighter(0.25) - 0.35).abs() <= 1e-12);
+    assert_eq!(Ink::lighter(0.95), 1.);
+}

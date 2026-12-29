@@ -119,3 +119,12 @@ fn start_offsets_wrap_to_positive_distances() {
         assert_eq!(wrapped_start(offset, length).to_bits(), start.to_bits());
     }
 }
+
+#[test]
+fn animation_steps_are_half_the_length_between_eight_and_4096() {
+    for (length, steps) in
+        [(-10.0, 8), (0.0, 8), (10.0, 8), (16.0, 8), (17.0, 9), (200.0, 100), (8192.0, 4096), (20000.0, 4096)]
+    {
+        assert_eq!(animation_steps(length), steps, "{length}");
+    }
+}

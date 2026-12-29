@@ -176,4 +176,28 @@ mod tests {
         assert!(blends_as_group(group, true, 0.5, false, false, 0.));
         assert!(!blends_as_group(group, true, 1., false, true, 1.));
     }
+
+    #[test]
+    fn a_child_that_blends_as_a_group_cannot_be_drawn_piece_by_piece() {
+        let (stack, text, rect, image) = (Kind::HStack as u8, Kind::Text as u8, Kind::Rect as u8, Kind::Image as u8);
+        for (kind, children, opacity, clip, background, border) in [
+            (stack, true, 1., false, false, 0.),
+            (text, false, 0.5, false, false, 0.),
+            (rect, false, 0.5, false, false, 0.),
+            (image, false, 0.5, false, false, 0.),
+            (image, false, 1., false, true, 0.),
+            (text, false, 0.5, false, true, 0.),
+            (rect, false, 0.5, false, false, 1.),
+        ] {
+            assert!(!blends_as_group(kind, children, opacity, clip, background, border));
+        }
+        for (kind, children, opacity, clip, background, border) in [
+            (stack, true, 0.5, false, false, 0.),
+            (stack, true, 1., true, false, 0.),
+            (image, false, 0.5, false, true, 0.),
+            (image, false, 0.5, false, false, 1.),
+        ] {
+            assert!(blends_as_group(kind, children, opacity, clip, background, border));
+        }
+    }
 }

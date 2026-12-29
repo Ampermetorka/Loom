@@ -52,17 +52,6 @@ final class TextPathLayoutTests: XCTestCase {
         XCTAssertTrue(empty.isEmpty)
     }
 
-    func testAnimationStepsClamping() {
-        XCTAssertEqual(LoomTextPathLayout.animationSteps(pathLength: -10), 8)
-        XCTAssertEqual(LoomTextPathLayout.animationSteps(pathLength: 0), 8)
-        XCTAssertEqual(LoomTextPathLayout.animationSteps(pathLength: 10), 8)
-        XCTAssertEqual(LoomTextPathLayout.animationSteps(pathLength: 16), 8)
-        XCTAssertEqual(LoomTextPathLayout.animationSteps(pathLength: 17), 9)
-        XCTAssertEqual(LoomTextPathLayout.animationSteps(pathLength: 200), 100)
-        XCTAssertEqual(LoomTextPathLayout.animationSteps(pathLength: 8192), 4096)
-        XCTAssertEqual(LoomTextPathLayout.animationSteps(pathLength: 20000), 4096)
-    }
-
     func testStatePlaceStaticMovingIdempotencyAndTravelled() {
         let bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
         let clusters: [LoomTextPathLayout.ClusterSpec] = [

@@ -67,14 +67,6 @@ final class TokenPointerTests: XCTestCase {
         XCTAssertNil(click(from: hit(10), to: hit(10, in: [replaced])), "a token that took the place of the pressed one is another token")
     }
 
-    func testAPressBesideTheTokensFocusesOnThePlaceholderOnly() {
-        var press = LoomTokenPress<StubToken>()
-        XCTAssertTrue(press.press(nil, enabled: true, placeholder: true))
-        XCTAssertFalse(press.press(nil, enabled: true, placeholder: false))
-        XCTAssertFalse(press.press(hit(10), enabled: true, placeholder: true))
-        XCTAssertFalse(press.press(nil, enabled: false, placeholder: true))
-    }
-
     func testADisabledFieldAndACancelledPressIgnoreTheRelease() {
         var press = LoomTokenPress<StubToken>()
         _ = press.press(hit(10), enabled: true, placeholder: false)
@@ -83,20 +75,5 @@ final class TokenPointerTests: XCTestCase {
         _ = press.press(hit(10), enabled: true, placeholder: false)
         press.cancel()
         XCTAssertNil(press.release(hit(10), enabled: true))
-    }
-
-    func testKeyboardSelectionAndCaretUseTheBridgedIndices() {
-        let start = NSRange(location: 0, length: 0)
-        let left = LoomTokenStep(.left, enabled: true, text: start, selected: nil, count: 2, removesAtStart: false)
-        XCTAssertTrue(left.handled)
-        XCTAssertEqual(left.action, .select(1))
-        XCTAssertEqual(LoomTokenStep.afterRemoving(1, count: 1), .edit)
-        var caret = LoomTokenCaret()
-        let text = NSRange(location: 0, length: 3)
-        caret.moved(from: start, to: text)
-        XCTAssertEqual(caret.character(in: text, focused: true, length: 3), NSRange(location: 2, length: 1))
-        let edit = LoomTokenStep(.deleteBackward, enabled: true, text: text, selected: 1, count: 2, removesAtStart: false)
-        XCTAssertFalse(edit.handled)
-        XCTAssertEqual(edit.action, .select(nil))
     }
 }

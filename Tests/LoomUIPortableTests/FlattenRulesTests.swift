@@ -74,15 +74,4 @@ final class FlattenRulesTests: XCTestCase {
         try root(shape + ".blur(2)") { XCTAssertTrue(Flattener.needsOwnLayer($0.style, isDrawnShape: true)) }
         try root(shape + ".zIndex(1)") { XCTAssertTrue(Flattener.needsOwnLayer($0.style, isDrawnShape: true)) }
     }
-
-    func testAChildThatBlendsAsAGroupCannotBeDrawnPieceByPiece() throws {
-        try check([
-            #"HStack { Text("a") }"#, #"Text("a").opacity(0.5)"#, "Rect().opacity(0.5)", #"Image("star").opacity(0.5)"#, #"Image("star").background(.accent)"#,
-            #"Text("a").opacity(0.5).background(.accent)"#, "Rect().opacity(0.5).border(.separator, 1)",
-        ], false, Flattener.blendsAsGroup)
-        try check([
-            #"HStack { Text("a") }.opacity(0.5)"#, #"HStack { Text("a") }.clip()"#,
-            #"Image("star").opacity(0.5).background(.accent)"#, #"Image("star").opacity(0.5).border(.separator, 1)"#,
-        ], true, Flattener.blendsAsGroup)
-    }
 }
