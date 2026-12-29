@@ -69,6 +69,7 @@ pub(in crate::display) struct Config {
     time_scale: f64,
     tick_hz: f64,
     limit: usize,
+    world: Option<[f64; 2]>,
 }
 
 impl Config {
@@ -116,6 +117,7 @@ impl Config {
                 .unwrap_or(1.)
                 .clamp(0., 8.),
             limit: number(f, "maxBodies", 4000., 0., 4000.)? as usize,
+            world: f.point("world")?.and_then(loom_scene_2d::world_size),
         })
     }
 }
@@ -732,8 +734,9 @@ impl Simulation {
             ..WorldDef::default()
         });
         if config.bounds && size[0] > 0. && size[1] > 0. {
-            let w = size[0] as f32 / config.scale;
-            let h = size[1] as f32 / config.scale;
+            let [width, height] = config.world.unwrap_or(size);
+            let w = width as f32 / config.scale;
+            let h = height as f32 / config.scale;
             let id = world.create_body(&BodyDef::new(BodyType::Static, V2::ZERO));
             if world.is_valid(id) {
                 for (x, y, hw, hh) in [
@@ -930,6 +933,7 @@ mod tests {
             tick_hz: 30.,
             time_scale: 1.,
             limit: 4000,
+            world: None,
         }
     }
 

@@ -201,6 +201,7 @@ mod tests {
             tick_hz: 30.,
             time_scale: 1.,
             limit: 10,
+            world: None,
         };
         let body = Body {
             kind: BodyType::Kinematic,

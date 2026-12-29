@@ -592,6 +592,7 @@ mod tests {
             tick_hz: 60.,
             time_scale: 1.,
             limit: 16,
+            world: None,
         }
     }
 
