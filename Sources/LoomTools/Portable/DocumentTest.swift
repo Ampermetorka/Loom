@@ -150,11 +150,21 @@ struct FixtureArgs {
         return value
     }
 
-    func number(_ index: Int) throws -> Double {
-        guard positional.indices.contains(index), let value = positional[index].asDouble, value.isFinite else {
-            throw LoomToolError("\(name) argument \(index + 1) must be a finite number")
+    struct Plan: Decodable {
+        let id, text: String
+        let first, absolute: Bool
+        let number: Double
+        let point: CGPoint?
+        let issue: String?
+
+        func checkTarget() throws {
+            if let issue { throw LoomToolError(issue) }
         }
-        return value
+    }
+
+    func plan() throws -> Plan {
+        let packet = LoomRustPacket(.list([.string(name), .list(positional), .record(named)]))
+        return try JSONDecoder().decode(Plan.self, from: LoomToolRequest.send(3, packet.bytes))
     }
 }
 
@@ -209,63 +219,49 @@ extension LoomTestScreen {
 
     func execute(_ args: FixtureArgs, target: Element? = nil) throws {
         test.observeCommand?(args.name, args.positional, args.named)
-        func existing(_ id: String, _ verb: String) throws -> Element {
+        let plan = try args.plan()
+        let id = plan.id
+        func existing(_ verb: String) throws -> Element {
             try target ?? self.existing(id, verb)
         }
-        try args.validate()
         switch args.name {
         case "set":
-            guard !args.named.isEmpty else { throw LoomToolError("set needs at least one state slot") }
             try set(args.named)
         case "tap":
-            let id = try args.string(0)
-            let element = try existing(id, "tap")
+            let element = try existing("tap")
             if element.kind == .segments { throw LoomToolError("cannot tap #\(id): it is a Segments control, and a tap does not say which segment; use select(\"\(id)\", index)") }
             if let problem = tapProblem(element) { throw LoomToolError("cannot tap #\(id): \(problem)\(duplicates(id))") }
-            let location = try coordinates(args)
-            guard tap(element, at: location) else { throw LoomToolError("cannot tap #\(id)") }
+            try plan.checkTarget()
+            guard tap(element, at: plan.point) else { throw LoomToolError("cannot tap #\(id)") }
         case "type":
-            let id = try args.string(0)
-            let element = try existing(id, "type into")
+            let element = try existing("type into")
             if let hidden = hiddenReason(element) { throw LoomToolError("cannot type into #\(id): \(hidden)\(duplicates(id))") }
             guard element.kind == .textField || element.kind == .searchField || (element.kind == .codeField && !element.style.secretField.isEmpty) else { throw LoomToolError("cannot type into #\(id): it is not a TextField or SearchField") }
             guard !element.style.disabled else { throw LoomToolError("cannot type into #\(id): it is disabled") }
-            guard enter(try args.string(1), into: element) else {
+            try plan.checkTarget()
+            guard enter(plan.text, into: element) else {
                 throw LoomToolError("cannot type into #\(id): it has no text: $binding or onChange, or its secret field is not on screen")
             }
         case "menu":
-            let id = try args.string(0)
-            let element = try existing(id, "open the menu of")
+            let element = try existing("open the menu of")
             if let hidden = hiddenReason(element) { throw LoomToolError("cannot open the menu of #\(id): \(hidden)") }
-            let location = try coordinates(args)
-            guard try openMenu(of: element, at: location) else { throw LoomToolError("cannot open the menu of #\(id): neither it nor a view around it has .onMenu { … }") }
+            try plan.checkTarget()
+            guard try openMenu(of: element, at: plan.point) else { throw LoomToolError("cannot open the menu of #\(id): neither it nor a view around it has .onMenu { … }") }
         case "focus":
-            let id = try args.string(0)
-            let element = try existing(id, "focus")
+            let element = try existing("focus")
             if let hidden = hiddenReason(element) { throw LoomToolError("cannot focus #\(id): \(hidden)") }
             try focus(on: element)
         case "key":
-            let key = try args.string(0)
-            guard try press(key) else { throw LoomToolError("unsupported key \(key)") }
+            guard try press(id) else { throw LoomToolError("unsupported key \(id)") }
         case "scroll":
-            let absolute = args.named["to"]
-            let target = args.named["id"]
-            let scroll = target == nil ? firstScroll : target?.asString.flatMap(element)
-            guard let scroll, scroll.kind.isScroll else {
+            guard let scroll = plan.first ? firstScroll : element(id), scroll.kind.isScroll else {
                 throw LoomToolError("no matching scroll element")
             }
-            let distance: Double
-            if let absolute {
-                guard let offset = absolute.asDouble, offset.isFinite else { throw LoomToolError("scroll to must be a finite number") }
-                distance = offset - Double(scroll.scrollPosition)
-            } else {
-                distance = try args.number(0)
-            }
-            self.scroll(scroll, by: distance)
+            try plan.checkTarget()
+            self.scroll(scroll, by: plan.number - (plan.absolute ? Double(scroll.scrollPosition) : 0))
         case "swipe":
-            let id = try args.string(0)
-            let option = try args.string(1)
-            let found = try existing(id, "swipe")
+            let option = plan.text
+            let found = try existing("swipe")
             var row: Element? = found
             while let candidate = row, candidate.style.onReveal == nil { row = candidate.parent }
             guard let row, let action = row.style.onReveal, case let .record(reveal) = row.style.reveal else {
@@ -278,23 +274,19 @@ extension LoomTestScreen {
             guard !row.style.disabled else { throw LoomToolError("cannot swipe #\(id): the row is disabled") }
             runtime.perform(action: action, on: row, arguments: [.string(option)])
         case "select":
-            let id = try args.string(0)
-            let element = try existing(id, "select in")
+            let element = try existing("select in")
             guard element.kind == .segments else { throw LoomToolError("cannot select in #\(id): it is not a Segments control") }
             if let hidden = hiddenReason(element) { throw LoomToolError("cannot select in #\(id): \(hidden)") }
-            let index = try args.number(1)
+            try plan.checkTarget()
+            let index = plan.number
             let titles = element.style.steps.asList?.count ?? 0
             _ = try LoomToolRequest.run("step", ["name": id, "index": index, "text": args.positional[1].text, "count": titles])
             guard try select(Int(index), in: element) else { throw LoomToolError("cannot select in #\(id): it is disabled or busy") }
         case "move":
-            let target = args.named["to"] ?? (args.positional.count == 2 ? args.positional[1] : nil)
-            guard let index = target?.asDouble, index == index.rounded(), abs(index) < 1e9 else {
-                throw LoomToolError("move takes a row id and its new index: move(\"row-id\", to: 2)")
-            }
-            let id = try args.string(0)
-            let found = try existing(id, "move")
+            let index = Int(plan.number)
+            let found = try existing("move")
             if found.parent == nil, found !== runtime.root, !id.isEmpty, let page = runtime.handle {
-                let bytes = Array("\(Int(index))\n\(id)".utf8)
+                let bytes = Array("\(index)\n\(id)".utf8)
                 if let plan = try? page.use({ try loom_cli_move($0, bytes, bytes.count).bytes() }) {
                     guard let event = try? JSONDecoder().decode([Int].self, from: Data(plan)) else {
                         throw LoomToolError("cannot move #\(id): \(String(decoding: plan, as: UTF8.self))")
@@ -303,20 +295,18 @@ extension LoomTestScreen {
                     break
                 }
             }
-            if let reason = try move(found, to: Int(index)) { throw LoomToolError("cannot move #\(id): \(reason)") }
+            if let reason = try move(found, to: index) { throw LoomToolError("cannot move #\(id): \(reason)") }
         case "handle":
-            let name = try args.string(0)
-            guard runtime.handle(name, try argumentList(args.named["args"]) ?? []) else { throw LoomToolError("unknown handler \(name)") }
+            guard runtime.handle(id, args.named["args"]?.asList ?? []) else { throw LoomToolError("unknown handler \(id)") }
         case "advance":
-            try test.mocks.advance(args.number(0), settle: settle)
+            try test.mocks.advance(plan.number, settle: settle)
         case "expect":
             guard args.positional[0].isTruthy else { throw LoomToolError("expectation failed (got \(args.positional[0].text))") }
         case "expectEvent", "expectCall":
-            let name = try args.string(0)
             let source = args.name == "expectEvent" ? test.events : test.mocks.calls
-            let arguments = try argumentList(args.named["args"])
-            let matched = source.filter { $0.name == name && (arguments == nil || $0.arguments == arguments) }
-            var request: [String: Any] = ["name": name, "expectation": args.name, "count": matched.count]
+            let arguments = args.named["args"]?.asList
+            let matched = source.filter { $0.name == id && (arguments == nil || $0.arguments == arguments) }
+            var request: [String: Any] = ["name": id, "expectation": args.name, "count": matched.count]
             if case let .int(expected) = args.named["count"] ?? .int(1) { request["expected"] = expected }
             _ = try LoomToolRequest.run("step", request)
         default:
@@ -338,20 +328,6 @@ extension LoomTestScreen {
     private func checkRuntime() throws {
         if let error = test.mocks.errors.first { throw LoomToolError(error) }
         if let exceeded = runtime.exceeded { throw LoomToolError(exceeded) }
-    }
-
-    private func argumentList(_ value: Value?) throws -> [Value]? {
-        guard let value else { return nil }
-        guard let list = value.asList else { throw LoomToolError("args must be a list") }
-        return list
-    }
-
-    private func coordinates(_ args: FixtureArgs) throws -> CGPoint? {
-        guard args.named["x"] != nil || args.named["y"] != nil else { return nil }
-        guard let x = args.named["x"]?.asDouble, let y = args.named["y"]?.asDouble, x.isFinite, y.isFinite else {
-            throw LoomToolError("\(args.name) takes x and y together, as numbers: \(args.name)(\"id\", x: 30, y: 10)")
-        }
-        return CGPoint(x: x, y: y)
     }
 
     private func existing(_ id: String, _ verb: String) throws -> Element {
