@@ -4333,6 +4333,58 @@ extern "C" fn loom_3d_cylinder(segments: isize) -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_3d_voxel_mesh(
+    sx: usize,
+    sy: usize,
+    sz: usize,
+    scale: f32,
+    palette: *const u32,
+    palette_count: usize,
+    cells: *const u8,
+    cell_count: usize,
+    shaded: bool,
+) -> scene_primitives::LoomVoxelSurface {
+    guard(scene_primitives::LoomVoxelSurface::empty(FAILED_ANSWER), || {
+        lend(palette, palette_count, |palette| {
+            lend(cells, cell_count, |cells| {
+                let Some((palette, cells)) = palette.zip(cells) else {
+                    return scene_primitives::LoomVoxelSurface::empty(REFUSED_ANSWER);
+                };
+                scene_primitives::voxel_mesh([sx, sy, sz], scale, palette, cells, shaded)
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_3d_voxel_write(
+    id: u64,
+    vertices: *mut loom_terrain_particles::Vertex,
+    vertex_count: usize,
+    indices: *mut u32,
+    index_count: usize,
+) -> bool {
+    guard(false, || {
+        if overlaps(vertices, vertex_count, indices, index_count) {
+            return false;
+        }
+        let Some(surface) = find::<loom_render::scene_pictures::VoxelQuads>(id) else {
+            return false;
+        };
+        if vertex_count != surface.count() * 4 || index_count != surface.count() * 6 {
+            return false;
+        }
+        lend_written(vertices, vertex_count, |v| {
+            lend_written(indices, index_count, |i| {
+                v.zip(i).is_some_and(|(v, i)| surface.write(v, i))
+            })
+        })
+    })
+}
+
+impl Number for loom_terrain_particles::Vertex {}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_3d_voxels(
     sx: u32,
     sy: u32,
