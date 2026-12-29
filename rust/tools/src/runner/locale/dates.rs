@@ -766,14 +766,11 @@ pub(super) fn relative(
             let unit = match unit {
                 "year" => form("год", "года", "лет"),
                 "month" => form("месяц", "месяца", "месяцев"),
-                "week" if count == 1 => "неделю",
-                "week" => form("неделя", "недели", "недель"),
+                "week" => form("неделю", "недели", "недель"),
                 "day" => form("день", "дня", "дней"),
                 "hour" => form("час", "часа", "часов"),
-                "minute" if count == 1 => "минуту",
-                "minute" => form("минута", "минуты", "минут"),
-                "second" if count == 1 => "секунду",
-                "second" => form("секунда", "секунды", "секунд"),
+                "minute" => form("минуту", "минуты", "минут"),
+                "second" => form("секунду", "секунды", "секунд"),
                 _ => unreachable!(),
             };
             format!("{number} {unit}")
@@ -794,12 +791,12 @@ pub(super) fn relative(
         RelativeLanguage::French => {
             let unit = match unit {
                 "year" => if count == 1 { "an" } else { "ans" },
-                "month" => if count == 1 { "mois" } else { "mois" },
+                "month" => "mois",
                 "week" => if count == 1 { "semaine" } else { "semaines" },
                 "day" => if count == 1 { "jour" } else { "jours" },
                 "hour" => if count == 1 { "heure" } else { "heures" },
                 "minute" => if count == 1 { "minute" } else { "minutes" },
-                "second" => if count == 1 { "seconde" } else { "secondes" },
+                "second" => if count <= 1 { "seconde" } else { "secondes" },
                 _ => unreachable!(),
             };
             format!("{number} {unit}")
