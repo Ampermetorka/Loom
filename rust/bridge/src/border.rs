@@ -8848,6 +8848,27 @@ control_calls! {
 
 control_calls! {
     fn loom_document_valid_name(name:*const u8,count:usize,limit:usize,dotted:bool) -> bool = false, code_text(name,count,false,|name|loom_runtime::binary::valid_name(name,limit,dotted));
+    fn loom_binary_long(input:*const u8,len:usize,start:usize) -> crate::page::document::Read = crate::page::document::INVALID,
+        lend(input,len,|data|data.map_or(crate::page::document::INVALID,|d|crate::page::document::read(loom_runtime::binary::long_varint(d,start))));
+    fn loom_binary_children(input:*const u8,len:usize,start:usize,nodes:u32,count:usize,output:*mut i32,slots:usize) -> crate::page::document::Read = crate::page::document::INVALID, {
+        if overlaps(input,len,output,slots) { return crate::page::document::INVALID; }
+        lend(input,len,|d|lend_written(output,slots,|o| Some(crate::page::document::read(loom_runtime::binary::child_indices(d?,start,nodes,count,o?))))).unwrap_or(crate::page::document::INVALID)
+    };
+    fn loom_document_fingerprint(input:*const u8,count:usize,start:usize,end:usize) -> u64 = 0,
+        lend(input,count,|d|d.and_then(|s|s.get(start..end)).map_or(0,crate::page::document::fingerprint));
+    fn loom_document_equal(input:*const u8,count:usize,a:usize,b:usize,length:usize) -> bool = false, lend(input,count,|d|{
+        let data = d?;
+        Some(data.get(a..)?.get(..length)? == data.get(b..)?.get(..length)?)
+    }).unwrap_or_default();
+    fn loom_prop_plan(nodes:usize,used:usize) -> crate::page::document::PoolPlan = Default::default(), crate::page::document::pool_plan(nodes,used);
+    fn loom_prop_list(input:*const u8,count:usize,state:*mut u32,len:usize,start:usize,end:usize,properties:usize,budget:usize,node:usize) -> crate::page::document::Reuse = crate::page::document::MISS, {
+        if overlaps(input,count,state,len) { return crate::page::document::MISS; }
+        lend(input,count,|data|lend_written(state,len,|storage| crate::page::document::reuse(data?,storage?,start,end,properties,budget,node))).unwrap_or(crate::page::document::MISS)
+    };
+    fn loom_binary_version(requested:u16,uses:crate::page::document::Uses,asynchronous:bool,shapes:bool,vectors:bool) -> u16 = requested, crate::page::document::version(requested,uses,asynchronous,shapes,vectors);
+    fn loom_binary_instruction(version:u16,tag:u8,operand:u8) -> bool = false, version >= loom_runtime::document::instruction_version(tag,operand);
+    fn loom_binary_action(version:u16,tag:u8) -> bool = false, version >= loom_runtime::document::action_version(tag);
+    fn loom_binary_timer(kind:u8,keyed:bool) -> bool = false, loom_runtime::document::valid_timer(kind,keyed);
     fn loom_document_validate(input:*const i32,count:usize,root:i32,limit:usize) -> i64 = 1, lend(input,count,|data| data.map_or(1,|d|crate::page::document::validate(d,root,limit)));
     fn loom_document_branches(input:*const i32,count:usize,output:*mut u8,capacity:usize) -> u32 = FAILED, fill(input,count,output,capacity,crate::page::document::branches);
     fn loom_document_secrets(input:*const i32,count:usize,output:*mut u8,capacity:usize) -> u32 = FAILED, fill(input,count,output,capacity,crate::page::document::secrets);

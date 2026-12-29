@@ -440,6 +440,11 @@ public struct NodeChildren: RandomAccessCollection, MutableCollection, RangeRepl
         }
     }
 
+    init(list: [Int32]) {
+        self.init()
+        self.list = list
+    }
+
     init(run first: Int32, count: Int) {
         list = []
         base = first
