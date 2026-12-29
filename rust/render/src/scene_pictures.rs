@@ -313,6 +313,11 @@ impl ScenePictures {
         self.sharpens || self.retained.iter().any(|r| r.raster.refining())
     }
 
+    pub fn await_sprite(&mut self) {
+        self.revision = None;
+        self.awaits = true;
+    }
+
     pub fn awaits(&self) -> bool {
         self.awaits
     }
@@ -573,7 +578,7 @@ impl ScenePictures {
                     state.dark = snapshot.layout.theme.dark;
                 }
                 let mut wanted: Vec<String> = Vec::new();
-                for name in world.document.emitter_images() {
+                for name in world.document.emitter_images().chain(world.document.gloss_images()) {
                     if !wanted.iter().any(|existing| existing == name) {
                         wanted.push(name.to_owned());
                     }

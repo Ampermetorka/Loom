@@ -21,6 +21,44 @@ pub struct ImageAsset {
     pub viewport: Option<Affine>,
 }
 
+impl ImageAsset {
+    pub fn particle_size(&self, layout: Option<&crate::runtime::PageLayout>, element: u32, side: f64) -> Size {
+        if layout.is_some_and(|p| p.sprite_particles(element)) {
+            Size { width: side, height: side }
+        } else {
+            self.size
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct ParticleTurns {
+    pictures: std::collections::HashSet<(u32, Option<u32>, u64)>,
+    pixels: f64,
+}
+
+impl ParticleTurns {
+    pub fn allows(&mut self, resources: &dyn crate::runtime::Bindings, child: &loom_runtime::display::Command, magnitude: f64, backing: f64) -> bool {
+        let loom_runtime::display::Step::Spark { art: Some(art), scale, tint, .. } = child.step else { return true };
+        if resources.layout().is_some_and(|p| p.sprite_particles(child.element)) {
+            return true;
+        }
+        let Some(image) = resources.particle_art(art) else { return false };
+        let detail = magnitude * scale.max(1. / 16.).log2().ceil().exp2();
+        let key = (image.handle, tint.map(|[r, g, b, _]| crate::runtime::packed([r, g, b, 1.], 1.)).or(image.tint), detail.to_bits());
+        if self.pictures.contains(&key) {
+            return true;
+        }
+        let total = self.pixels + image.size.width * image.size.height * (detail * backing).powi(2);
+        if !(0.0..=1_048_576.).contains(&total) {
+            return false;
+        }
+        self.pictures.insert(key);
+        self.pixels = total;
+        true
+    }
+}
+
 /// The picture that an app replaces with a fade, and how far the new one has come.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LeavingPicture {

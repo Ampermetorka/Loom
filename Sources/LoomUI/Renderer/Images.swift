@@ -481,7 +481,7 @@ public final class Images {
         }
         func borrowed(_ picture: HostPicture, template: Bool = false, isHosted: Bool = false) -> LoomPageImage {
             let size = picture.size
-            guard picture.id != 0, size.width > 0, size.height > 0 else { return missing(LoomPictureFailed) }
+            guard picture.id != 0, size.width > 0, size.height > 0 else { return missing(picture.id != 0 && loom_image_state(picture.id) == 0 ? LoomPicturePending : LoomPictureFailed) }
             var image = LoomPageImage()
             (image.id, image.width, image.height, image.is_template, image.is_hosted, image.is_lent) = (picture.id, size.width, size.height, template, isHosted, picture.isLent)
             if let leaving = picture.leaving {

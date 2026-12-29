@@ -58,6 +58,7 @@ const SURFACE: Surface = Surface {
     resources: 0,
     accessibility: false,
     renders_frames: false,
+    capturing: false,
     layout_only: false,
 };
 

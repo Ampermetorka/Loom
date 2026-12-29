@@ -57,6 +57,7 @@ pub struct Surface {
     pub inactive: bool,
     pub app_active: bool,
     pub renders_frames: bool,
+    pub capturing: bool,
     pub layout_only: bool,
     pub fields: FieldHost,
     pub grid: Grid,
@@ -4440,6 +4441,7 @@ impl<'doc> Page<'doc> {
             self.layout.presented_rolls(&[]);
         }
         self.layout.physics_focused = !surface.inactive;
+        self.layout.wave_seed = surface.capturing.then_some(1);
         self.layout.fields = surface.fields;
         self.layout.builds_rows_later = true;
         let environment_changed = std::mem::take(&mut self.pending_environment) || environment_changed;

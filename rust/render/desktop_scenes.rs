@@ -122,6 +122,7 @@ impl DesktopScenes {
         let stands_in = pictures.stands_in.clone();
         let accent = packed(snapshot.layout.theme.token("accent"), 1.);
         let pictures = std::cell::RefCell::new(pictures);
+        let mut awaiting = false;
         let updated =
             self.frames
                 .prepare_with_sprites(
@@ -134,7 +135,7 @@ impl DesktopScenes {
                     |name| {
                         pictures
                             .borrow_mut()
-                            .sprite(name)
+                            .sprite(name, &mut awaiting)
                             .and_then(|(w, h, rgba)| PanelTexture::sprite(w, h, rgba).ok())
                     },
                     |asked| {
@@ -151,6 +152,7 @@ impl DesktopScenes {
                         }
                     },
                 )?;
+        if awaiting { self.frames.await_sprite(); }
         if self.textures.first().is_some_and(|(texture, _)| texture.handle().is_err()) {
             self.textures.clear();
             self.uploaded = false;

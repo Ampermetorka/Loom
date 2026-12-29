@@ -238,6 +238,10 @@ impl Driver {
         self.view = Some((projection, size.map(f64::from)));
         self.phases
             .advance(self.time, self.wind, c.gust, c.atmosphere.velocity);
+        if self.picture.scene.view.linear != c.linear {
+            self.picture.changed_gloss.extend(self.picture.gloss.keys().copied());
+            self.picture.scene.view.linear = c.linear;
+        }
         self.picture.sync(&snapshot);
         let deforming = self.deformables.paint(&snapshot, &mut self.picture, self.trust, step);
         let sprites_active = self.picture.animating_sprites(&snapshot);
@@ -248,7 +252,6 @@ impl Driver {
         view.right = projection.right;
         view.up = projection.up;
         view.background = c.background;
-        view.linear = c.linear;
         view.ascii = c.ascii && self.glyphs_available;
         view.vignette = c.vignette;
         view.clouds_moving = self.phases.moving;

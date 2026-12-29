@@ -647,6 +647,7 @@ fn open_live<'a>(
         accessibility: true,
         rests: false,
         renders_frames: false,
+        capturing: false,
         layout_only: false,
     };
     let mut host = CellsHost;

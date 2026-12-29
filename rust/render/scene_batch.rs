@@ -117,6 +117,7 @@ struct Painter<'a> {
     frame: RuntimeFrame<'a>,
     layout: Option<&'a PageLayout>,
     fields: FieldLabels,
+    particle_turns: loom_render::page_images::ParticleTurns,
     border: BorderDrawing,
     outlines: StrokeOutlines,
     anchors: loom_render::scene_strokes::AnchoredPaths,
@@ -780,6 +781,7 @@ impl<'a> Painter<'a> {
             frame,
             layout: frame.resources.layout(),
             fields: FieldLabels::read(scene, frame.display)?,
+            particle_turns: Default::default(),
             border: BorderDrawing::default(),
             outlines: StrokeOutlines::default(),
             anchors: loom_render::scene_strokes::AnchoredPaths::new(scene, frame),
@@ -1229,6 +1231,11 @@ impl Painter<'_> {
             stage = order;
             match effect {
                 Effect::Transform(t) => {
+                    if at + 2 == end && matches!(scene.commands[at + 1].step, Step::Spark { .. })
+                        && !self.particle_turns.allows(self.frame.resources, &scene.commands[at + 1], outer.t.magnitude(), super::stage(|s| f64::from(s.scale)))
+                    {
+                        return self.inner(batch, at + 1, end, canvas);
+                    }
                     has_turn = true;
                     look.origin = scene.turn_origin(at);
                     turns = placed(t);
@@ -2828,7 +2835,7 @@ impl Painter<'_> {
                 let specks = specks.slice(&self.scene.specks).ok_or(Error::Index)?;
                 super::desktop_dust::media(batch, specks, canvas.t, canvas.alpha * opacity)
             }
-            Step::Spark { art, spot, scale, side, tint, color } => self.spark(batch, canvas, art, spot, scale, side, tint, color),
+            Step::Spark { art, spot, scale, side, tint, color } => self.spark(batch, canvas, command.element, art, spot, scale, side, tint, color),
         }
     }
 
@@ -3045,6 +3052,7 @@ impl Painter<'_> {
         &mut self,
         batch: &mut Batch<'_>,
         canvas: Canvas,
+        element: u32,
         art: Option<u32>,
         [x, y]: [f64; 2],
         scale: f64,
@@ -3053,12 +3061,12 @@ impl Painter<'_> {
         color: Rgba,
     ) -> Result<(), Error> {
         let centered = |width: f64, height: f64| Frame { x: x - width / 2., y: y - height / 2., width, height };
-        let Some(art) = art else {
+        let Some(asset) = art.and_then(|id| self.frame.resources.particle_art(id)) else {
             let frame = centered(side * scale, side * scale);
             return fill(batch, canvas, BoxShape { frame, radii: [(frame.width / 2.) as f32; 4], ..Default::default() }, color);
         };
-        let asset = self.frame.resources.particle_art(art).ok_or(Error::Resource)?;
-        let frame = centered(asset.size.width * scale, asset.size.height * scale);
+        let size = asset.particle_size(self.layout, element, side);
+        let frame = centered(size.width * scale, size.height * scale);
         let picture = Picture {
             handle: asset.handle,
             time: asset.time,

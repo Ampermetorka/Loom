@@ -574,8 +574,19 @@ impl NamedPictures {
         self.plain(name).map(|image| Size { width: image.width, height: image.height })
     }
 
-    pub(crate) fn sprite(&mut self, name: &str) -> Option<(usize, usize, Vec<u8>)> {
-        still::image_rgba(self.plain(name)?.id)
+    pub(crate) fn sprite(&mut self, name: &str, awaiting: &mut bool) -> Option<(usize, usize, Vec<u8>)> {
+        let image = self.resolve_plain(name)?;
+        if image.id == 0 {
+            *awaiting |= image.state() == PictureState::Pending;
+            return None;
+        }
+        let [w, h] = super::runtime_samples::dimensions(image.id);
+        if !loom_render::scene_pictures::FillPicture::fits(w, h) {
+            return None;
+        }
+        let pixels = still::image_rgba(image.id);
+        *awaiting |= pixels.is_none() && super::awaits_pixels(image.id);
+        pixels
     }
 
     pub(crate) fn texture(&mut self, name: &str, [width, height]: [f64; 2], scale: f64, accent: u32) -> Option<(u32, u32)> {
@@ -596,6 +607,11 @@ impl NamedPictures {
     }
 
     fn plain(&mut self, name: &str) -> Option<HostPicture> {
+        let image = self.resolve_plain(name)?;
+        (image.id != 0).then_some(image)
+    }
+
+    fn resolve_plain(&mut self, name: &str) -> Option<HostPicture> {
         let mut image = HostPicture::default();
         if let Some(resolve) = RESOLVE.get() {
             let named = char_p::Box::try_from(name.to_owned()).ok()?;
@@ -611,7 +627,7 @@ impl NamedPictures {
         if image.id == 0 && !name.starts_with('\x1f') && let Some(dark) = self.proof_appearance {
             image = self.proof(name, dark);
         }
-        (image.id != 0).then_some(image)
+        Some(image)
     }
 
     fn proof(&mut self, name: &str, dark: bool) -> HostPicture {

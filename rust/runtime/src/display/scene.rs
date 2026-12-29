@@ -1888,6 +1888,10 @@ impl PageLayout {
         self.effects.get(&element).and_then(|fx| fx.radial()).is_some_and(|meter| meter.uses_host_mask())
     }
 
+    pub fn sprite_particles(&self, element: u32) -> bool {
+        self.effects.get(&element).and_then(|fx| fx.emitter()).is_some_and(|emitter| emitter.is_sprite())
+    }
+
     pub fn draws_particles(&self, element: u32) -> bool {
         self.effects.get(&element).is_some_and(|fx| {
             fx.dust().is_some() || fx.emitter().is_some_and(|emitter| !self.hosts_emitter(self.layout.tree.n(element).kind, emitter))

@@ -180,6 +180,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         inactive: flags & 64 != 0,
         app_active: flags & 512 != 0,
         renders_frames: flags & 4096 != 0,
+        capturing: flags & 262144 != 0,
         layout_only: flags & 8192 != 0,
         rests: flags & 256 != 0,
         fields: fields(value, flags & 128 != 0)?,

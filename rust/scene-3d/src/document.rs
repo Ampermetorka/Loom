@@ -2,6 +2,7 @@ mod ascii;
 pub use ascii::AsciiStyle;
 mod deformed_mesh;
 mod geometry;
+pub(crate) mod gloss;
 pub(crate) mod glyphs;
 mod rigid;
 pub(crate) mod soft_scene;
@@ -377,6 +378,11 @@ impl DocumentScene {
             .filter(|name| !name.is_empty())
     }
 
+    pub fn gloss_images(&self) -> impl Iterator<Item = &str> {
+        let visible = self.trust == Trust::App && self.driver.picture.scene.view.linear;
+        self.driver.picture.gloss.values().filter(move |_| visible).flat_map(gloss::Material::names)
+    }
+
     pub fn model_resource(
         &mut self,
         name: &str,
@@ -592,6 +598,9 @@ impl DocumentScene {
         self.driver.lettering.remove(&element.key);
         self.driver.clouds.remove(&element.key);
         self.driver.materials.remove(&element.key);
+        if self.driver.picture.gloss.remove(&element.key).is_some() {
+            self.driver.picture.changed_gloss.push(element.key);
+        }
         self.driver.sprites.remove(&element.key);
         match r.text("kind").unwrap_or("group") {
             "sprites" => {
@@ -681,7 +690,10 @@ impl DocumentScene {
                     }
                 } else if kind == "glyphs" {
                     self.driver.lettering.insert(element.key, glyphs::material(mat, &mut self.driver.glyphs));
-                } else if matches!(kind, "water" | "gloss") {
+                } else if kind == "gloss" {
+                    self.driver.picture.gloss.insert(element.key, gloss::Material::read(mat));
+                    self.driver.picture.changed_gloss.push(element.key);
+                } else if kind == "water" {
                     return Err(DocumentError::Unsupported(kind.to_owned()));
                 }
                 let has_record = matches!(r.get("material"), Some(Value::Record(_)));
@@ -1086,6 +1098,7 @@ impl DocumentScene {
             self.driver.deformables.retain(&next);
             self.driver.ascii_nodes.retain(|k, _| next.contains_key(k));
             self.driver.materials.retain(|k, _| next.contains_key(k));
+            self.driver.picture.gloss.retain(|k, _| next.contains_key(k));
             self.driver.sprites.retain(|k, _| next.contains_key(k));
             self.driver.grass.retain(|k| next.contains_key(&k));
             self.driver.lettering.retain(|k, _| next.contains_key(k));

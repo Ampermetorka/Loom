@@ -1812,7 +1812,7 @@ fn a_page_names_the_particles_that_rust_cannot_draw() {
         ("birthRate: 30, renderMode: \"additive\"", false),
         ("birthRate: 30, engine: \"spritekit\"", false),
         ("birthRate: 30, image: \"fire.sks\"", true),
-        ("birthRate: 30, image: \"star\", spin: 90", true),
+        ("birthRate: 30, image: \"star\", spin: 90", false),
         ("birthRate: 30).mask(\"shimmer\"", false),
         ("birthRate: 30, renderMode: \"additive\").mask(\"shimmer\"", false),
     ] {
@@ -1821,6 +1821,9 @@ fn a_page_names_the_particles_that_rust_cannot_draw() {
         let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
         let snapshot = page.snapshot().unwrap();
         let scene = snapshot.display.drawing().unwrap();
+        if particles.contains("spin:") {
+            assert!(scene.commands.iter().any(|c| matches!(c.step, Step::Spark { art: Some(_), .. })));
+        }
         if particles.contains("additive") {
             assert!(scene.commands.iter().any(|c| matches!(c.step,
                 Step::Group { effect: Effect::Mix(Mixing::Mode { index: 17, linear: false }), .. })));
@@ -4355,6 +4358,40 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), paused: true) {
     let image = pictures.images().first().expect("scene image");
     let center = (image.height / 2 * image.width + image.width / 2) * 4;
     assert!(image.pixels[center] > 200 && image.pixels[center + 3] > 200);
+}
+
+#[test]
+fn glossy_mesh_binds_a_named_texture_only_in_a_trusted_scene() {
+    use loom_render::scene_pictures::{PanelTexture, ScenePictures};
+    use loom_runtime::page::{Page, Surface};
+    let bytes = compiled(r##"
+Scene3D(camera: .ortho(size: 2, position: [0, 0, 10], target: [0, 0, 0]), background: "#336699", linear: true) {
+    Light(.ambient, intensity: 1)
+    Mesh(.plane).size([4, 1, 2]).rotation([90, 0, 0]).material(.gloss("#ffffff", texture: ["asset": "two", "filter": "nearest"]))
+}.frame(width: 64, height: 32)
+"##);
+    let surface = Surface { viewport: Size { width: 64., height: 32. }, ..Surface::default() };
+    for trust in [Trust::App, Trust::User] {
+        let page = Page::open_bytes(&bytes, trust, &[], &[], surface, &mut Room).unwrap();
+        let snap = page.snapshot().unwrap();
+        let mut pictures = ScenePictures::default();
+        let mut asked = Vec::new();
+        pictures.prepare_with_sprites(&snap, 1., true, |_, _| Ok(None), |name| {
+            asked.push(name.to_owned());
+            PanelTexture::sprite(2, 1, vec![0, 0, 0, 255, 255, 255, 255, 255]).ok()
+        }, |_| Ok(None)).unwrap();
+        let image = pictures.images().first().unwrap();
+        if trust == Trust::App {
+            assert_eq!(asked, ["two"]);
+            for row in image.pixels.chunks_exact(64 * 4) {
+                assert_eq!(&row[..32 * 4], [0, 0, 0, 255].repeat(32));
+                assert_eq!(&row[32 * 4..], [255; 32 * 4]);
+            }
+        } else {
+            assert!(asked.is_empty());
+            assert!(image.pixels.chunks_exact(4).all(|pixel| pixel == [51, 102, 153, 255]));
+        }
+    }
 }
 
 #[test]
