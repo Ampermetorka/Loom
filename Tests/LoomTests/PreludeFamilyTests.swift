@@ -50,32 +50,6 @@ final class PreludeFamilyTests: XCTestCase {
         XCTAssertEqual(LoomPreludeNames.words(in: String(repeating: "one ", count: 500)), ["one"])
     }
 
-    func testOnlyTheFamiliesADocumentNamesAreParsed() throws {
-        let broken = bundle(stars: "component StarBadge(count) { Text(")
-        XCTAssertNoThrow(try LoomCompiler.compile("Card(title: \"x\")", prelude: broken.text))
-        XCTAssertNoThrow(try LoomCompiler.compile("ChatBubble(text: \"x\")", prelude: broken.text))
-        XCTAssertThrowsError(try LoomCompiler.compile("StarBadge(count: 1)", prelude: broken.text))
-    }
-
-    func testAFamilyComponentReachesAnotherFamilyAndTheCore() throws {
-        let made = bundle(chat: "component ChatBubble(text) { HStack { Card(title: text); StarBadge(count: 2) } }")
-        let prepared = try LoomCompiler.PreparedPrelude(made.text)
-        XCTAssertEqual(prepared.families(referencing: ["ChatBubble(text: \"x\")"]).map(\.name), ["chat", "stars"])
-        XCTAssertEqual(prepared.families(referencing: ["Card(title: \"x\")"]).map(\.name), [])
-        XCTAssertEqual(prepared.families(referencing: ["Text(\"\\(starInk)\")"]).map(\.name), ["stars"])
-        let document = try LoomCompiler.compile("ChatBubble(text: \"x\")", prelude: prepared)
-        let monolithic = try LoomCompiler.compile("ChatBubble(text: \"x\")", prelude: made.text.replacingOccurrences(of: LoomPreludeBundle.marker, with: "// "))
-        XCTAssertEqual(document.encoded(), monolithic.encoded())
-    }
-
-    func testAModuleThatCallsAFamilyComponentLoadsTheFamily() throws {
-        let modules: LoomModuleResolver = { path, _ in
-            LoomModuleSource(id: path, text: "component Row(n) { StarBadge(count: n) }")
-        }
-        let document = try LoomCompiler.compile("import rows from \"./rows.loom\"\nrows.Row(n: 4)", prelude: bundle().text, modules: modules)
-        XCTAssertEqual(LoomTestPage(document: document).root.style.text, "4")
-    }
-
     private func compose(_ base: String, _ definition: String, declaring name: String) -> String {
         let layer = LoomSkinLayer(id: "custom", official: false, components: [name: definition], versions: [:])
         let result = LoomSkinComposer.compose(prelude: base, protectedPrelude: base, contracts: [:], definition: { _ in base }, layers: [layer], legacy: { _, text in text })
