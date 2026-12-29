@@ -7,21 +7,25 @@ import XCTest
 final class MediaDustTests: ScreenTestCase {
     func testMediaDustSurvivesAStyleUpdateOnALeaf() throws {
         let size = CGSize(width: 120, height: 80)
-        let screen = try open("""
+        let screen = try make("""
         state shown = false
         Rect().fill("#446688").frame(width: 120, height: 80).cornerRadius(12).clip()
             .particles(style: "spoiler", revealed: shown)
             .onTap { shown = true }
-        """, size: size)
+        """, size: size, held: true)
+        screen.painter.isActive = { true }
+        screen.frame(size, scale: 1, time: 0)
         let point = CGPoint(x: 60, y: 40)
-        let element = try XCTUnwrap(screen.hit(point) { $0.style.onTap != nil }).element
-        let dust = try XCTUnwrap(screen.painter.particleOverlays[ObjectIdentifier(element)]?.dust)
+        XCTAssertNotNil(screen.hit(point) { $0.style.onTap != nil })
+        let dust = try XCTUnwrap(screen.hostedPage?.particleLayer)
         screen.click(point)
-        screen.frame(size, scale: 1, time: 1)
-        XCTAssertTrue(screen.painter.particleOverlays[ObjectIdentifier(element)]?.dust === dust)
-        XCTAssertTrue(dust.fading)
-        screen.frame(size, scale: 1, time: 1.31)
-        XCTAssertFalse(dust.fading)
+        screen.frame(size, scale: 1, time: 0)
+        XCTAssertEqual(screen.hostedPage?.particleLayer, dust)
+        XCTAssertEqual(screen.hostedPage?.nextWake, 1.0 / 60)
+        screen.frame(size, scale: 1, time: 0.15)
+        XCTAssertEqual(screen.hostedPage?.nextWake, 1.0 / 60)
+        screen.frame(size, scale: 1, time: 0.31)
+        XCTAssertNil(screen.hostedPage?.nextWake)
     }
 
     func testModifierUsesTheEmitterWithoutReplacingTheHostImage() throws {
