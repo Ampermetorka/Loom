@@ -2,7 +2,7 @@ use crate::{scroll::ControlRect, vectors::LoomVectorPoint};
 use loom_runtime::{
     controls::{
         Point,
-        step_slider::{Geometry, Lens, Settle, StepSlider},
+        step_slider::{Geometry, Settle, StepSlider},
     },
     layout::box_model::{Insets, Size},
 };
@@ -236,18 +236,21 @@ impl State {
         })
     }
 
-    pub fn cancel(self) -> Change {
+    #[cfg(test)]
+    fn cancel(self) -> Change {
         self.change(|s, _| s.cancel())
     }
 
-    pub fn drop_commit(self) -> Change {
+    #[cfg(test)]
+    fn drop_commit(self) -> Change {
         self.change(|s, _| {
             s.drop_commit();
             true
         })
     }
 
-    pub fn report(self, index: isize) -> Change {
+    #[cfg(test)]
+    fn report(self, index: isize) -> Change {
         self.change(|s, _| {
             s.report(index as usize);
             true
@@ -262,7 +265,9 @@ impl State {
         })
     }
 
-    pub fn lens(self, installed: bool, reduce_motion: bool, enabled: bool) -> i8 {
+    #[cfg(test)]
+    fn lens(self, installed: bool, reduce_motion: bool, enabled: bool) -> i8 {
+        use loom_runtime::controls::step_slider::Lens;
         match self.slider().lens(installed, reduce_motion, || enabled) {
             Lens::Unchanged => 0,
             Lens::Remove => 1,
@@ -275,6 +280,9 @@ impl State {
         Pose { start: pose.start.into(), frame: pose.frame.into(), lifted: pose.lifted }
     }
 }
+
+#[cfg(test)]
+mod state_tests;
 
 #[cfg(test)]
 mod tests {
