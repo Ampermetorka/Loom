@@ -32,6 +32,9 @@ double loom_ink_scale(double a, double b, double c, double d, bool raster);
 LoomControlRect loom_ink_picture(LoomControlRect bounds, double width, double height, const char *_Nonnull mode, size_t count, double scale);
 
 typedef struct { LoomControlRect frame; size_t level; } LoomFlatLevelEntry;
+bool loom_flat_kind(uint8_t kind, bool movable);
+bool loom_flat_box_kind(uint8_t kind);
+bool loom_flat_group(uint8_t kind, bool children, double opacity, bool clip, bool background, double border);
 bool loom_flat_overlaps(LoomControlRect a, LoomControlRect b);
 size_t loom_flat_level(const LoomFlatLevelEntry *_Nullable layers, size_t count, LoomControlRect frame);
 

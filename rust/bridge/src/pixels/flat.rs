@@ -1,5 +1,6 @@
 use crate::scroll::ControlRect;
 use loom_motion::placement::TextFillTracker;
+use loom_runtime::layout::tree::Kind;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -27,6 +28,42 @@ pub fn level(layers: &[Layer], frame: ControlRect) -> usize {
         }
     }
     highest
+}
+
+fn can_flatten(kind: Kind, movable: bool) -> bool {
+    use Kind::*;
+    match kind {
+        ForEach => !movable,
+        GlassWave | Toggle | Slider | StepSlider | Segments | Media | TextField | Spinner
+        | Scroll | HScroll | List | HList | Progress | RadialProgress | InfiniteProgress
+        | VoiceBlob | PieChart | SearchField | TokenField | FireTimer | TimePicker
+        | ColorPicker | CodeField | KeyEntry | Chart | ChartPreview | ChartLegend => false,
+        _ => true,
+    }
+}
+
+pub fn flattenable(kind: u8, movable: bool) -> bool {
+    Kind::from_code(kind).is_some_and(|kind| can_flatten(kind, movable))
+}
+
+pub fn box_kind(kind: u8) -> bool {
+    Kind::from_code(kind).is_some_and(|k| {
+        !k.transparent() && !matches!(k, Kind::Text | Kind::Circle | Kind::Image | Kind::Svg)
+    })
+}
+
+pub fn blends_as_group(
+    kind: u8,
+    children: bool,
+    opacity: f64,
+    clip: bool,
+    background: bool,
+    border: f64,
+) -> bool {
+    children && (opacity != 1. || clip)
+        || Kind::from_code(kind) == Some(Kind::Image)
+            && opacity != 1.
+            && (background || border > 0.)
 }
 
 #[cfg(test)]
@@ -94,5 +131,49 @@ mod tests {
         assert!(!overlaps(a, rect(30., 10.)));
         assert!(!overlaps(a, rect(5., 0.)));
         assert!(!overlaps(a, ControlRect { y: 10., ..a }));
+    }
+
+    #[test]
+    fn a_movable_loop_and_live_controls_keep_their_layers() {
+        let excluded = [
+            8, 9, 10, 11, 12, 13, 21, 22, 23, 26, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42,
+            43, 44, 45, 47, 48,
+        ];
+        for code in 0..=u8::MAX {
+            let plain = Kind::from_code(code).is_some() && !excluded.contains(&code);
+            assert_eq!(flattenable(code, false), plain, "{code}");
+            assert_eq!(flattenable(code, true), plain && code != 16, "{code}");
+        }
+    }
+
+    #[test]
+    fn only_containers_can_supply_the_background_behind_text() {
+        assert!(box_kind(Kind::HStack as u8));
+        for kind in [
+            Kind::Conditional,
+            Kind::ForEach,
+            Kind::Group,
+            Kind::Bind,
+            Kind::Text,
+            Kind::Circle,
+            Kind::Image,
+            Kind::Svg,
+        ] {
+            assert!(!box_kind(kind as u8));
+        }
+    }
+
+    #[test]
+    fn a_leaf_image_blends_with_its_background_or_border_only_when_faded() {
+        let image = Kind::Image as u8;
+        assert!(!blends_as_group(image, false, 0.5, true, false, 0.));
+        assert!(blends_as_group(image, false, 0.5, false, true, 0.));
+        assert!(blends_as_group(image, false, 0.5, false, false, 1.));
+        assert!(!blends_as_group(image, false, 1., true, true, 1.));
+        let group = Kind::Group as u8;
+        assert!(!blends_as_group(group, false, 0.5, true, true, 1.));
+        assert!(blends_as_group(group, true, 1., true, false, 0.));
+        assert!(blends_as_group(group, true, 0.5, false, false, 0.));
+        assert!(!blends_as_group(group, true, 1., false, true, 1.));
     }
 }
