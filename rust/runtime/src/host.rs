@@ -177,6 +177,7 @@ pub enum SceneEvent {
     Sensor(String, String),
     Arrive(String),
     Settled,
+    Physics { handler: &'static str, bodies: Vec<String>, impulse: Option<f64> },
 }
 
 pub trait SceneHost: LibraryHost + std::any::Any {

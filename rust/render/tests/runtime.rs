@@ -1848,6 +1848,80 @@ Scene3D(gravity: [0,-10,0]) {
     }
 }
 
+#[test]
+fn a_page_is_told_what_its_bodies_touch_and_when_they_rest() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::{
+        page::{Page, Surface},
+        session::Event,
+    };
+    let document = drawing_document(
+        r#"
+import g3d
+state sensed = ""
+state touched = ""
+state impact = 0
+state hits = 0
+state slept = ""
+on physicsSensorEnter3d(sensor, other) { sensed = "\(sensed)in \(sensor) \(other), " }
+on physicsSensorExit3d(sensor, other) { sensed = "\(sensed)out \(sensor) \(other), " }
+on physicsContactBegin3d(a, b, impulse) {
+    touched = "\(touched)\(a == "ball" ? b : a) on, "
+    impact = max(impact, impulse)
+}
+on physicsContactEnd3d(a, b) { touched = "\(touched)\(a == "ball" ? b : a) off, " }
+on physicsContactImpulse3d(a, b, impulse) { if impulse > 0 { hits += 1 } }
+on physicsWake3d(id) { slept = "\(slept)\(id) wakes, " }
+on physicsSleep3d(id) { slept = "\(slept)\(id) sleeps, " }
+on lift() { g3d.setVelocity("ball", 0, 3, 0) }
+Scene3D(gravity: [0, -10, 0], shadows: false) {
+    Mesh(.box).size([5, 0.3, 5]).position([0, -0.15, 0]).body3d(.static).id("floor")
+    Mesh(.box).size([3, 0.2, 3]).position([0, 1.5, 0]).visible(false).body3d(.sensor).id("gate")
+    Mesh(.box).size(0.6).position([0, 3, 0]).body3d(.dynamic).id("ball")
+}.frame(width: 64, height: 64)
+"#,
+    );
+    let surface = Surface {
+        viewport: Size { width: 64., height: 64. },
+        ..Surface::default()
+    };
+    let bindings = [loom_runtime::host::NamedBinding {
+        name: "g3d.setVelocity",
+        kind: loom_runtime::host::Kind::Action,
+        access: Trust::App,
+        min_arguments: 4,
+        max_arguments: 4,
+        replies: &[],
+    }];
+    let mut page = Page::open_bytes(&document, Trust::App, &[], &bindings, surface, &mut Lines).unwrap();
+    let mut scenes = ScenePictures::default();
+    scenes.prepare_frame(&page.snapshot().unwrap(), 1., true).unwrap();
+    let mut heard = |frames: std::ops::Range<u32>, events: &[Event<'_>]| {
+        for step in frames.clone() {
+            let events = if step == frames.start { events } else { &[] };
+            let surface = Surface { now: f64::from(step) / 60., ..surface };
+            let frame = page.step(events, &[], surface, &mut Lines).unwrap();
+            scenes.prepare_frame(&frame, 1., true).unwrap();
+        }
+        let frame = page.snapshot().unwrap();
+        let (state, values) = (frame.session.state(), frame.session.values());
+        let text = |i: usize| match state[i] {
+            loom_runtime::model::Value::String(id) => values.string(id).unwrap().to_owned(),
+            value => panic!("{value:?}"),
+        };
+        let number = |i: usize| values.double(state[i]).unwrap();
+        ([text(0), text(1), text(4)], number(2) > 0., number(3) > 1.)
+    };
+    let fallen = ["in gate ball, out gate ball, ", "floor on, ", "ball sleeps, "];
+    assert_eq!(heard(1..240, &[]), (fallen.map(str::to_owned), true, true));
+    let lifted = [
+        "in gate ball, out gate ball, ",
+        "floor on, floor off, floor on, ",
+        "ball sleeps, ball wakes, ball sleeps, ",
+    ];
+    assert_eq!(heard(240..480, &[Event::Handler("lift", &[])]).0, lifted);
+}
+
 fn drawing_document(source: &str) -> Vec<u8> {
     use loom_compiler::{Options, libraries::Libraries};
     loom_compiler::compile(

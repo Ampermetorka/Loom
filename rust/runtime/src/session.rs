@@ -1949,6 +1949,10 @@ impl<'a> Session<'a> {
             for event in scene.take_events() {
                 use crate::host::SceneEvent;
                 match event {
+                    SceneEvent::Physics { handler, bodies, impulse } if session.has_handler(handler) => {
+                        let args: Vec<_> = bodies.iter().map(|id| Input::Text(id)).chain(impulse.map(Input::Double)).collect();
+                        session.step(&[Event::Handler(handler, &args)])?;
+                    }
                     SceneEvent::Collision(a, b, speed) if session.has_handler("collide3d") => {
                         session.step(&[Event::Handler("collide3d", &[Input::Text(&a), Input::Text(&b), Input::Double(speed)])])?;
                     }

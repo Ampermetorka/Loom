@@ -1,4 +1,5 @@
 use super::*;
+use crate::tree::rigid::Note;
 use loom_game::{NavShape, Point};
 
 #[derive(Debug, PartialEq)]
@@ -240,7 +241,7 @@ impl DocumentScene {
         use loom_runtime::host::SceneEvent;
         let reports = &mut self.driver.scene.bodies().reports;
         let settled = std::mem::take(&mut reports.settled);
-        if reports.collisions.is_empty() && reports.sensors.is_empty() && reports.arrivals.is_empty() && reports.broken.is_empty() {
+        if reports.collisions.is_empty() && reports.sensors.is_empty() && reports.arrivals.is_empty() && reports.broken.is_empty() && reports.notes.is_empty() {
             return if settled { vec![SceneEvent::Settled] } else { Vec::new() };
         }
         let mut reports = std::mem::take(reports);
@@ -260,6 +261,14 @@ impl DocumentScene {
         }
         for id in reports.arrivals.drain(..) {
             events.push(SceneEvent::Arrive(self.name_of(&snapshot, id).into()));
+        }
+        for Note { handler, bodies, impulse } in reports.notes.drain(..) {
+            let name = |id: Id| {
+                let key = snapshot.key(id)?;
+                Some(self.grid_sources.names.by_key.get(&key)?.1.to_string())
+            };
+            let bodies = bodies.into_iter().map(|id| id.and_then(name).unwrap_or_default()).collect();
+            events.push(SceneEvent::Physics { handler, bodies, impulse: impulse.map(f64::from) });
         }
         if settled { events.push(SceneEvent::Settled); }
         self.driver.scene.bodies().reports = reports;

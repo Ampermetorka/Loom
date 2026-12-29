@@ -1009,7 +1009,11 @@ impl DocumentScene {
         physics: &mut impl Physics,
         poses: &mut impl ModelPoses,
     ) -> Result<Frame<'_>, DocumentError> {
-        self.driver.scene.bodies().contacts = session.has_handler("collide3d");
+        let bodies = self.driver.scene.bodies();
+        bodies.reports.heard.clear();
+        bodies.reports.heard.extend(crate::tree::rigid::HANDLERS.into_iter().filter(|name| session.has_handler(name)));
+        bodies.contacts = session.has_handler("collide3d")
+            || bodies.reports.heard.iter().any(|name| matches!(*name, "physicsContactBegin3d" | "physicsContactEnd3d"));
         let required = match self.trust {
             Trust::App => loom_runtime::model::Trust::App,
             Trust::User => loom_runtime::model::Trust::User,

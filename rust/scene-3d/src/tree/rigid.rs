@@ -48,12 +48,31 @@ struct Live {
     spec: Spec,
     character: Option<character::Character>,
     driven: bool,
+    awake: bool,
     base: Transform,
     ground: Option<(Arc<RwLock<HeightSamples>>, Matrix)>,
 }
 
+pub(crate) const HANDLERS: [&str; 7] = [
+    "physicsContactBegin3d",
+    "physicsContactEnd3d",
+    "physicsContactImpulse3d",
+    "physicsSensorEnter3d",
+    "physicsSensorExit3d",
+    "physicsWake3d",
+    "physicsSleep3d",
+];
+
+pub(crate) struct Note {
+    pub handler: &'static str,
+    pub bodies: Vec<Option<Id>>,
+    pub impulse: Option<f32>,
+}
+
 #[derive(Default)]
 pub(crate) struct Reports {
+    pub heard: Vec<&'static str>,
+    pub notes: Vec<Note>,
     pub collisions: Vec<(Id, Id, f32)>,
     pub sensors: Vec<(Id, Id)>,
     pub arrivals: Vec<Id>,
@@ -62,8 +81,36 @@ pub(crate) struct Reports {
 }
 
 impl Reports {
+    fn note(&mut self, handler: &'static str, bodies: &[Option<Id>], impulse: Option<f32>) {
+        if self.notes.len() < 16 && self.heard.contains(&handler) {
+            self.notes.push(Note { handler, bodies: bodies.to_vec(), impulse });
+        }
+    }
+
     fn collect(&mut self, world: &World, live: &[Live]) {
         let owner = |h| live.iter().find(|b| b.handle == h).map(|b| b.id);
+        if !self.heard.is_empty() {
+            for event in world.end_contact_events() {
+                self.note("physicsContactEnd3d", &[event.body_a, event.body_b].map(owner), None);
+            }
+            let sensors = [
+                ("physicsSensorEnter3d", world.sensor_begin_events()),
+                ("physicsSensorExit3d", world.sensor_end_events()),
+            ];
+            for (handler, events) in sensors {
+                for event in events {
+                    let (a, b) = (owner(event.body_a), owner(event.body_b));
+                    self.note(handler, &if world.is_sensor(event.shape_a) { [a, b] } else { [b, a] }, None);
+                }
+            }
+            for &event in world.begin_contact_events() {
+                let bodies = [event.body_a, event.body_b].map(owner);
+                self.note("physicsContactBegin3d", &bodies, Some(world.contact_impulse(event)));
+            }
+            world.visit_contact_impulses(|a, b, impulse| {
+                self.note("physicsContactImpulse3d", &[a, b].map(owner), Some(impulse));
+            });
+        }
         for event in world.begin_contact_events().iter().take(16 - self.collisions.len()) {
             if let (Some(a), Some(b)) = (owner(event.body_a), owner(event.body_b)) {
                 self.collisions.push((a, b, event.speed));
@@ -914,6 +961,7 @@ impl Bodies {
                     spec,
                     character,
                     driven,
+                    awake: spec.body.body_type != BodyType::Static,
                 });
             }
         }
@@ -942,9 +990,14 @@ impl Bodies {
         }
         let was_awake = t.physics_awake;
         t.physics_awake = self.grab.is_some();
-        for item in &self.live {
+        for item in &mut self.live {
             if !item.driven {
                 continue;
+            }
+            let moving = world.is_awake(item.handle);
+            if std::mem::replace(&mut item.awake, moving) != moving {
+                let handler = if moving { "physicsWake3d" } else { "physicsSleep3d" };
+                self.reports.note(handler, &[Some(item.id)], None);
             }
             let awake = item.character.as_ref().map_or_else(|| world.is_awake(item.handle), |c| {
                 c.route.is_some() || world.linear_velocity(item.handle) != V3::ZERO || c.in_motion()
