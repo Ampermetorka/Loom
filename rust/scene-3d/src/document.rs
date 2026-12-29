@@ -192,6 +192,11 @@ impl<'a> Record<'a> {
         spec.seed = self.float("seed", 1.) as i32 as u32;
         spec
     }
+    fn finish(self, material: Record<'_>) -> [u8; 2] {
+        let part = |name, fallback| (material.float(name, fallback).clamp(0., 1.) * 255.) as u8;
+        let is_record = matches!(self.get("material"), Some(Value::Record(_)));
+        [if is_record { part("roughness", 0.5) } else { 128 }, part("metalness", 0.)]
+    }
     fn color(self, value: Option<Value>, fallback: u32) -> u32 {
         self.packed(value, fallback, 0)
     }
@@ -666,6 +671,7 @@ impl DocumentScene {
         self.driver.clouds.remove(&element.key);
         self.driver.materials.remove(&element.key);
         self.driver.picture.filters.remove(&element.key);
+        self.driver.picture.looks.remove(&element.key);
         if self.driver.picture.gloss.remove(&element.key).is_some() {
             self.driver.picture.changed_material.push(element.key);
         }
@@ -724,11 +730,7 @@ impl DocumentScene {
                             .map_err(|_| DocumentError::InvalidGeometry)?,
                     );
                 }
-                let mat = Record::new(r.values, r.get("material").unwrap_or(Value::Null));
-                if mat.text("case") == Some("gloss") {
-                    let tint = r.color(mat.get("_0").or_else(|| mat.get("color")), color);
-                    self.driver.picture.gloss.insert(element.key, gloss::Material::read(mat, tint));
-                }
+                self.dress(element.key, r, color);
                 if let Some(filter) = mesh_filter::MeshFilter::read(Record::new(r.values, r.get("meshes").unwrap_or(Value::Null))) {
                     self.driver.picture.filters.insert(element.key, filter);
                 }
@@ -785,12 +787,12 @@ impl DocumentScene {
                 } else if kind == "glyphs" {
                     self.driver.lettering.insert(element.key, glyphs::material(mat, &mut self.driver.glyphs));
                 } else if kind == "gloss" {
-                    self.driver.picture.gloss.insert(element.key, gloss::Material::read(mat, u32::MAX));
+                    self.driver.picture.gloss.insert(element.key, gloss::Material::read(mat));
                     self.driver.picture.changed_material.push(element.key);
                 } else if kind == "water" {
                     return Err(DocumentError::Unsupported(kind.to_owned()));
                 }
-                let has_record = matches!(r.get("material"), Some(Value::Record(_)));
+                let [roughness, metalness] = r.finish(mat);
                 item.surface = Some(Surface {
                     casts: r.boolean("castShadow", true),
                     receives: r.boolean("receiveShadow", true),
@@ -798,12 +800,8 @@ impl DocumentScene {
                     material: Material::resolve(kind, "", false, self.trust),
                     shader: None,
                     color: r.color(mat.get("_0").or_else(|| mat.get("color")), color),
-                    roughness: if has_record {
-                        (mat.float("roughness", 0.5).clamp(0., 1.) * 255.) as u8
-                    } else {
-                        128
-                    },
-                    metalness: (mat.float("metalness", 0.).clamp(0., 1.) * 255.) as u8,
+                    roughness,
+                    metalness,
                 });
             }
             "light" => {
@@ -844,6 +842,26 @@ impl DocumentScene {
             });
         }
         Ok(item)
+    }
+    fn dress(&mut self, key: u64, r: Record<'_>, color: u32) {
+        if ["material", "color", "castShadow", "receiveShadow"].iter().all(|name| r.get(name).is_none()) {
+            return;
+        }
+        let mat = Record::new(r.values, r.get("material").unwrap_or(Value::Null));
+        let kind = mat.text("case").or_else(|| r.text("material"));
+        if mat.text("case") == Some("gloss") {
+            self.driver.picture.gloss.insert(key, gloss::Material::read(mat));
+        }
+        let look = crate::raster::ModelLook {
+            casts: r.boolean("castShadow", true),
+            receives: r.boolean("receiveShadow", true),
+            color: r.color(mat.get("_0").or_else(|| mat.get("color")), color),
+            finish: kind.filter(|kind| !matches!(*kind, "glyphs" | "water" | "shader")).map(|kind| {
+                let [roughness, metalness] = r.finish(mat);
+                (Material::resolve(kind, "", false, self.trust), roughness, metalness)
+            }),
+        };
+        self.driver.picture.looks.insert(key, look);
     }
     fn configure(&mut self, r: Record<'_>, camera: Record<'_>, target: Option<u64>, follow: bool) {
         let d = &mut self.driver;
@@ -1157,6 +1175,7 @@ impl DocumentScene {
             self.driver.picture.gloss.retain(|k, _| next.contains_key(k));
             self.driver.picture.terrain.retain(|k| next.contains_key(k));
             self.driver.picture.filters.retain(|k, _| next.contains_key(k));
+            self.driver.picture.looks.retain(|k, _| next.contains_key(k));
             self.driver.sprites.retain(|k, _| next.contains_key(k));
             self.driver.grass.retain(|k| next.contains_key(&k));
             self.driver.lettering.retain(|k, _| next.contains_key(k));

@@ -85,18 +85,16 @@ impl Image {
 }
 
 pub(crate) struct Material {
-    pub tint: u32,
     base: Gloss,
     texture: Option<Image>,
     emissive: Option<Image>,
 }
 
 impl Material {
-    pub(super) fn read(spec: Record<'_>, tint: u32) -> Self {
+    pub(super) fn read(spec: Record<'_>) -> Self {
         let texture = Image::read(spec, "texture");
         let emissive = Image::read(spec, "emissive");
         Self {
-            tint,
             base: Gloss {
                 emission: spec.float("emission", f32::from(emissive.is_some())).clamp(0., 100.),
                 metalness: spec.float("metalness", 0.).clamp(0., 1.),

@@ -301,6 +301,142 @@ fn testOnlyAppScenesAskTheHostForPictures() {
     }
 }
 
+const SIGN: [[u8; 4]; 4] = [[200, 0, 0, 255], [0, 200, 0, 255], [0, 0, 0, 255], [200, 200, 200, 255]];
+
+fn card(texels: [[u8; 4]; 4], double_sided: bool) -> Vec<u8> {
+    let floats = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    let mut words = vec![0x334d_4754, 1, 1, 1, 1];
+    words.extend(floats(&[1., 1., 1., 1., 0., 1.]));
+    words.extend([0, 1, u32::from(double_sided), 2, 2]);
+    words.extend(texels.map(u32::from_le_bytes));
+    words.extend([4, 2, 3, 0]);
+    words.extend(floats(&[-1., -1., 0., 1., -1., 0., 1., 1., 0., -1., 1., 0.]));
+    words.extend(floats(&[0., 0., 1.].repeat(4)));
+    words.extend(floats(&[0., 0., 1., 0., 1., 1., 0., 1.]));
+    words.extend([0, 1, 2, 0, 2, 3]);
+    words.into_iter().flat_map(u32::to_le_bytes).collect()
+}
+
+fn model_picture(payload: &[u8], arguments: &str, nodes: &str) -> impl Fn(usize, usize) -> [u8; 4] + use<> {
+    let camera = "camera: .perspective(fov: 45, position: [0, 0, 5], target: [0, 0, 0])";
+    let bytes = compile(&format!("Scene3D({camera}{arguments}) {{ {nodes} }}.frame(width: 40, height: 40)"));
+    let session = Session::open(
+        decode(&bytes, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = DocumentScene::containers(&session, 0, None, 4)[0];
+    let mut scene = DocumentScene::new(Trust::App);
+    let model = loom_model_payload::decode(payload, Trust::App.payload_limits()).unwrap();
+    let asset = loom_scene_3d::ModelAsset::prepare(&model, Trust::App).unwrap();
+    scene.model_asset("sign", Some(asset)).unwrap();
+    let half = (0..32 * 32).flat_map(|i| if i % 32 < 16 { [255, 0, 0, 255] } else { [0, 0, 255, 255] });
+    let half = loom_raster_3d::Texture::sprite(32, 32, half.collect()).unwrap();
+    scene.driver.texture("half", Some(&half));
+    let frame = scene
+        .frame_session(&session, 1, root, 0., [40.; 2], &mut NoPhysics, &mut Rest)
+        .unwrap();
+    let pixels = loom_raster_3d::Renderer::default().draw(frame.picture, 80, 80).unwrap().pixels.to_vec();
+    move |x, y| pixels[(y * 80 + x) * 4..][..4].try_into().unwrap()
+}
+
+fn assert_near(a: [u8; 4], b: [u8; 4], gap: u8) {
+    assert!(a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= gap), "{a:?} is not {b:?}");
+}
+
+#[test]
+fn a_model_keeps_its_material_and_texture() {
+    let nodes = r#"Light(.ambient, intensity: 1) Model("sign")"#;
+    for (arguments, gap) in [(", shadows: false, linear: true", 30), (", shadows: false", 60)] {
+        let at = model_picture(&card(SIGN, false), arguments, nodes);
+        assert_near(at(30, 30), [200, 0, 0, 255], gap);
+        assert_near(at(49, 30), [0, 200, 0, 255], gap);
+    }
+}
+
+#[test]
+fn a_gloss_on_a_model_replaces_its_texture() {
+    let at = model_picture(
+        &card(SIGN, false),
+        ", shadows: false, linear: true",
+        r##"Light(.ambient, intensity: 1) Model("sign").material(.gloss("#ffffff", texture: "half"))"##,
+    );
+    assert_near(at(32, 40), [255, 0, 0, 255], 1);
+    assert_near(at(48, 40), [0, 0, 255, 255], 1);
+    let at = model_picture(
+        &card(SIGN, false),
+        ", shadows: false, linear: true",
+        r##"Light(.ambient, intensity: 1) Model("sign").material(.gloss("#ffffff", texture: "late"))"##,
+    );
+    assert_eq!(at(40, 40), [0; 4]);
+}
+
+#[test]
+fn a_material_and_a_color_on_a_model_change_every_piece() {
+    let draw = |arguments: &str, look: &str| {
+        let nodes = format!(r##"Light(.ambient, intensity: 0.5) Model("sign"){look}"##);
+        model_picture(&card(SIGN, false), arguments, &nodes)
+    };
+    for arguments in [", shadows: false", ", shadows: false, linear: true"] {
+        let own = draw(arguments, "")(30, 30);
+        let unlit = draw(arguments, ".material(.unlit)")(30, 30);
+        assert!(own[0] > 50 && unlit[0] > own[0] + 30, "{own:?} {unlit:?}");
+        let tinted = draw(arguments, r##".material(.unlit("#80ffff"))"##)(30, 30);
+        assert!(tinted[0] < unlit[0] - 40 && tinted[1..] == unlit[1..], "{unlit:?} {tinted:?}");
+        assert_eq!(draw(arguments, r##".color("#80ffff").material(.unlit)"##)(30, 30), tinted);
+        assert_eq!(draw(arguments, r##".color("#ffffff")"##)(30, 30), own);
+    }
+}
+
+#[test]
+fn a_model_and_a_mesh_with_the_same_material_look_the_same() {
+    for (turn, finish) in [
+        (0, "roughness: 0.3"),
+        (0, "roughness: 1"),
+        (0, "roughness: 0.5, metalness: 0.6"),
+        (80, "roughness: 0.1, metalness: 1"),
+        (80, "roughness: 0.4"),
+    ] {
+        let shot = |node: &str| {
+            let nodes = format!(
+                r##"Light(.ambient, intensity: 0.6) Light(.directional, intensity: 0.4, direction: [0.1, -0.2, -1])
+                Group {{ {node}.material(.pbr("#c08040", {finish})) }}.rotation([0, {turn}, 0])"##
+            );
+            model_picture(&card([[255; 4]; 4], false), ", shadows: false", &nodes)
+        };
+        let (model, mesh) = (shot(r#"Model("sign")"#), shot("Mesh(.plane).size(2).rotation([90, 0, 0])"));
+        for (x, y) in (39..41).flat_map(|x| (24..56).map(move |y| (x, y))) {
+            assert!(model(x, y)[3] == 255);
+            assert_near(model(x, y), mesh(x, y), 1);
+        }
+    }
+}
+
+#[test]
+fn a_model_casts_and_receives_a_shadow_only_when_it_should() {
+    let shot = |look: &str| {
+        let nodes = format!(
+            r##"Light(.directional, intensity: 1, direction: [-0.5, 0, -1])
+            Mesh(.box).size([6, 6, 0.1]).position([0, 0, -1]).color("#ffffff")
+            Mesh(.box).size([0.4, 0.4, 0.1]).position([1.5, 0, 1]).color("#ffffff")
+            Model("sign").scale(0.4).position([1, 0, 0]){look}"##
+        );
+        model_picture(&card(SIGN, true), "", &nodes)
+    };
+    let own = shot("");
+    let changed = |look: &str| {
+        let other = shot(look);
+        let points = (0..80 * 80).map(|i| (i % 80, i / 80)).filter(|&(x, y)| own(x, y) != other(x, y));
+        points.partition::<Vec<_>, _>(|&(x, y)| (52..68).contains(&x) && (31..49).contains(&y))
+    };
+    let (on_model, on_ground) = changed(".castShadow(true).receiveShadow(true)");
+    assert!(on_model.is_empty() && on_ground.is_empty());
+    let (on_model, on_ground) = changed(".castShadow(false)");
+    assert!(on_model.is_empty() && on_ground.len() > 20, "{on_model:?} {on_ground:?}");
+    let (on_model, on_ground) = changed(".receiveShadow(false)");
+    assert!(on_model.len() > 20 && on_ground.is_empty(), "{on_model:?} {on_ground:?}");
+}
+
 #[test]
 fn compiled_game_queries_follow_the_authored_navigation_grid() {
     use loom_scene_3d::{GameAnswer, GridAnswer};
