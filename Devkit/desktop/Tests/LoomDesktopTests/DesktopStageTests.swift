@@ -470,8 +470,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         let source = "HStack { Text(\"\").secretText(\"phrase.0\").id(\"word\") }"
         let (window, view, stage) = try makeStage(source, size: CGSize(width: 200, height: 40), title: "Secret")
         func width() throws -> CGFloat {
-            view.updateIfPending()
-            stage.screen.frame(window.root.frame.size, scale: 1, time: 0)
+            stage.draw(in: window.root.frame.size)
             return try XCTUnwrap(view.element(id: "word")).frame.width
         }
         let empty = try width()
@@ -504,8 +503,7 @@ final class DesktopStageTests: LayerWindowTestCase {
             let type = try XCTUnwrap(view.surface as? Screen).type
             view.setSecretText("abandon", for: "phrase.0")
             type.recorded = []
-            view.updateIfPending()
-            stage.screen.frame(window.root.frame.size, scale: 1, time: 0)
+            stage.draw(in: window.root.frame.size)
             let drawn = type.recorded?.map(\.id) ?? []
             type.recorded = nil
             XCTAssertTrue(drawn.contains { loom_text_ascent($0) > 0 })

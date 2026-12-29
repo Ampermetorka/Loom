@@ -88,9 +88,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
         defer { if parent == nil { RenderWindows.current.shield(!drawsRustPage || showsGuarded) } }
         (drawsRustPage, rustPagePlace, rustPageTime, declined) = (false, nil, nil, false)
-        #if LOOM_NO_SWIFT_ENGINE
-        if needsInputLayout { takeUpdates(in: size); relayout() }
-        #endif
         guard permitsRustDisplay else { return decline("protected surface") }
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return decline("canvas transform or blend") }
         #if LOOM_NO_SWIFT_ENGINE
@@ -181,7 +178,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 child.beginFrame(inner.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
                 defer { child.drawing = false }
                 (child.drawsRustPage, child.rustPagePlace, child.rustPageTime) = (false, nil, nil)
-                if child.needsInputLayout { child.takeUpdates(in: child.size); child.relayout() }
                 if child.isSecret {
                     if child.updateHostedPage(child.size, scale: scale, time: time) == nil { nested[name] = child }
                     return
@@ -622,7 +618,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #endif
     #if LOOM_PORTABLE
     private var holdsSecretInput: Bool { !secretInputs.isEmpty || painter.texts.holdsSecret || painter.field?.element?.style.secretField.isEmpty == false }
-    private var needsInputLayout: Bool { holdsSecretInput || !pendingFieldText.isEmpty }
     var permitsRustDisplay: Bool { permitsCapture && !painter.leavesOutProtected }
     var permitsCapture: Bool { !isSecret && !isShielded && !isHeldFromCapture() && !holdsSecretInput && type.secrets.isEmpty && !holdsOldSecrets }
     private var secretInputs: [String: DesktopSecretInput] = [:], refreshingInputs = false
@@ -852,6 +847,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         type.spoilers.time = time
         if rootScreen === self { flights?.step(at: time) }
         painter.flights = rootScreen.flights.flatMap { $0.isIdle ? nil : $0 }
+        #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
+        if holdsOldSecrets || !type.secrets.isEmpty { type.sweep() }
+        if holdsSecretInput || !pendingFieldText.isEmpty || holdsOldSecrets {
+            takeUpdates(in: size)
+            relayout()
+            if !painter.awaitsParts { forgetOldSecrets() }
+        }
+        #endif
     }
 
     func frame(_ size: CGSize, scale: Double, time: Double, on canvas: Canvas, visible: Area, rootScreen: Screen, number: UInt64) {
