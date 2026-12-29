@@ -895,15 +895,13 @@ fn restage(window: &mut Window, cx: &mut App) {
         surface::unchanged();
         settle(window, cx);
     } else {
-        let is_plain = !window.is_a11y_active();
-        let is_kept = is_plain && !shown.waits;
-        let steps = is_kept.then(|| stage::Steps::between(&shown.scene, &scene, shown.steps.as_deref(), shown.scale, cx)).flatten();
+        let steps = (!shown.waits).then(|| stage::Steps::between(&shown.scene, &scene, shown.steps.as_deref(), shown.scale, cx)).flatten();
         if steps.is_some() {
             cx.notify(shown.view);
         } else {
             window.refresh();
         }
-        let steps = steps.or_else(|| is_plain.then(|| stage::Steps::whole(&scene, shown.steps.as_deref(), shown.scale, cx)).flatten()).map(Rc::new);
+        let steps = steps.or_else(|| stage::Steps::whole(&scene, shown.steps.as_deref(), shown.scale, cx)).map(Rc::new);
         NEXT.set(Some(Shown { scene, steps, waits: false, ..shown }));
     }
 }
@@ -926,7 +924,7 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
     }
     let time = frame_time(cx);
     let Some(shown) = SHOWN.with_borrow(Option::clone)
-        .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window) && !window.is_a11y_active())
+        .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window) && !access::is_behind(window))
         .filter(|s| s.scene.turns_by(time))
     else {
         return restage(window, cx);
@@ -1361,7 +1359,7 @@ impl Render for Page {
                     let private_page = text::private::LIVE.take();
                     #[cfg(feature = "capture")]
                     let private_page = private_page.filter(|_| !CAPTURING.get());
-                    let is_still = private_page.is_none() && !window.is_a11y_active() && scene.is_still();
+                    let is_still = private_page.is_none() && scene.is_still();
                     let steps = is_still.then(|| Rc::new(stage::Steps::new(&scene, scale, cx)));
                     Some(Shown { window: handle, view: window.current_view(), bounds, viewport, scale, scene, private_page, steps, is_marked: stage::SHOWS_DAMAGE.get(), waits: false })
                 });
