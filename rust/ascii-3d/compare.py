@@ -40,7 +40,7 @@ def reference(out, bridge=False):
         section(sources / "LoomPortableSIMD/LoomPortableSIMD.swift", "@inlinable public func simd_min", "@inlinable public func simd_clamp"),
         (sources / "LoomGeometry/PrefixEnd.swift").read_text(encoding="utf-8"),
         section(portable / "Math3D.swift", "public typealias F3", "public typealias M4"),
-        section(portable / "Math3D.swift", "extension Float {"),
+        section(portable / "Math3D.swift", "extension Float {", "\n}"), "}",
         "enum Scene3DModel {", section(portable / "Scene.swift", "    static func rgb(", "    func tagId"), "}",
         section(config, "public typealias SceneGlyph3D", "    public init?("), "}",
         "extension Ascii3DConfig {", section(config, "    var asciiAerialRange", "    static func number"), "}",
