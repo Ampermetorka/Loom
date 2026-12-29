@@ -44,7 +44,9 @@ extension Screen {
                 var inner = child.accessNodes(readsSensitive: readsSensitive, in: placement.bounds(frame), isEmbedded: true)
                 if row[1].isTruthy { for i in inner.indices where !inner[i].busy { inner[i].markBusy(spokenWord("Loading")) } }
                 nodes += inner
-            } else if let node = rustNode(row, owner, page, revision, readsSensitive, inside, &reader) { nodes.append(node) } else { return [] }
+            } else if let node = rustNode(row, owner, page, revision, readsSensitive, inside, &reader) {
+                if node.hostedInstance.flatMap({ hostingView?.hostsControl($0) }) != true { nodes.append(node) }
+            } else { return [] }
         }
         return reader.isAtEnd ? nodes : []
     }
