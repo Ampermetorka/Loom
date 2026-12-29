@@ -144,7 +144,6 @@ impl ScrollPosition {
     }
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WheelRoll {
     rest: f64,

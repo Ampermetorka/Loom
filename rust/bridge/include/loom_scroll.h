@@ -71,7 +71,6 @@ double loom_glide_blend_start(double target, double period, intptr_t divisor, do
 bool loom_glide_refresh(double now, double interval, double fraction, double until);
 double loom_glide_reach(double travel, double speed, double interval, double remaining, bool forward);
 LoomGlideRebase loom_glide_rebase(double old, double next, double rest, double nextRest, double moved, bool lazy);
-double loom_tracking_blend(double from, double begin, double duration, double now);
 LoomGlideResult loom_glide_new(double time, double anchor, double velocity, LoomScrollEdges edges, double scale, double phase, double period);
 LoomGlideResult loom_glide_translate(uint64_t id, double delta, double limit);
 double loom_glide_offset(uint64_t id, double time);
@@ -111,10 +110,6 @@ LoomSwipePlacedButton loom_swipe_button(uint64_t layout, uint64_t motion, size_t
 bool loom_swipe_icon(uint64_t layout, uint64_t motion, size_t index, bool playing);
 typedef struct { double value, limit, length, leading, trailing; bool horizontal; } LoomScrollViewport;
 typedef struct { double offset; bool done, elastic, position; } LoomGlideTick;
-typedef struct { double rest, hidden, speed, time; } LoomWheelRoll;
-typedef struct { LoomWheelRoll roll; double offset; bool continues; } LoomWheelRollStep;
-LoomWheelRollStep loom_wheel_add(LoomWheelRoll roll, double distance, double now);
-LoomWheelRollStep loom_wheel_advance(LoomWheelRoll roll, LoomScrollViewport view, double now, double scale);
 double loom_scroll_fraction(LoomScrollViewport view);
 double loom_scroll_page_percent(LoomScrollViewport view);
 double loom_scroll_turn(LoomScrollViewport view, uint8_t direction);

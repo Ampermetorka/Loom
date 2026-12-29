@@ -614,21 +614,6 @@ pub fn frame_change(y: f64, shown: ControlRect, placed_y: f64, placed: ControlRe
     u8::from(slide.is_some()) | (u8::from(grow.is_some()) << 1)
 }
 
-pub fn stage_change(
-    model: f64,
-    target: f64,
-    running: bool,
-    from: f64,
-    duration: f64,
-    animated: bool,
-) -> u8 {
-    match pages::change(model, target, running, || Some(from), duration, animated) {
-        pages::StageChange::Keep => 0,
-        pages::StageChange::Stop => 1,
-        pages::StageChange::Run(..) => 2,
-    }
-}
-
 #[repr(C)]
 #[derive(Default)]
 pub struct Header {
@@ -646,23 +631,6 @@ pub fn header(reserved: f64, bottom: f64, height: f64, real: f64) -> Header {
         bottom: top + real,
         top,
         overflow: rows.overflow(),
-    }
-}
-
-use loom_motion::modal::Corners;
-pub fn corners(bl: bool, br: bool, tr: bool, tl: bool, rounded: f64, square: f64) -> ControlRect {
-    let radii = Corners {
-        bottom_left: bl,
-        bottom_right: br,
-        top_right: tr,
-        top_left: tl,
-    }
-    .radii(rounded, square);
-    ControlRect {
-        x: radii.bottom_left,
-        y: radii.bottom_right,
-        width: radii.top_right,
-        height: radii.top_left,
     }
 }
 
@@ -1081,24 +1049,6 @@ fn swipe_queries_observe_the_stage_after_callbacks() {
 pub struct RevealEdge {
     value: f64,
     possible: bool,
-}
-
-pub fn minimal(
-    row: f64,
-    height: f64,
-    viewport: f64,
-    offset: f64,
-    content: f64,
-    top: f64,
-    bottom: f64,
-    limit: f64,
-    start: bool,
-    previous: f64,
-) -> RevealEdge {
-    let (value, possible) = loom_runtime::layout::request::minimal(
-        row, height, viewport, offset, content, top, bottom, limit, start, previous,
-    );
-    RevealEdge { value, possible }
 }
 
 pub fn launch(shown: f64, target: f64, viewport: f64, limit: f64) -> RevealEdge {

@@ -180,11 +180,10 @@ impl Cursor {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Fit {
-    pub end: usize,
-    pub check_tabs: bool,
+#[derive(Debug, PartialEq)]
+struct Fit {
+    end: usize,
+    check_tabs: bool,
 }
 
 #[repr(C)]
@@ -296,7 +295,7 @@ pub fn fitting<C: Cluster>(cs: &[C], start: usize, width: f64) -> usize {
     scan::<_, false>(cs, start, width, false, false).end
 }
 
-pub fn fit(cs: &[Shaped], start: usize, width: f64, rtl: bool, wrap: bool) -> Fit {
+fn fit(cs: &[Shaped], start: usize, width: f64, rtl: bool, wrap: bool) -> Fit {
     scan::<_, true>(cs, start, width, rtl, wrap)
 }
 

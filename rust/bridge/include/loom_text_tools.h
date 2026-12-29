@@ -40,7 +40,6 @@ typedef struct {
 } LoomShapedCluster;
 typedef struct { uint32_t value; bool opens, closes; } LoomBreakScalar;
 typedef struct { size_t unchanged; bool tabs; } LoomClusterBreaks;
-typedef struct { size_t end; bool checkTabs; } LoomClusterFit;
 typedef struct { double lower, upper; } LoomClusterWidths;
 LoomClusterBreaks loom_cluster_prepare(LoomShapedCluster *_Nonnull clusters, size_t count, size_t kept,
                                        const uint16_t *_Nonnull units, size_t length, intptr_t offset,
@@ -73,8 +72,6 @@ double loom_text_font_size(double n);
 LoomTextFontInfo loom_text_font(double n, double kern, size_t name, size_t style, size_t markdown, const uint8_t *_Nonnull design, size_t d, const uint8_t *_Nonnull truncation, size_t t);
 LoomBridgeAnswer loom_text_feature_tags(uint64_t reserved, const uint8_t *_Nonnull data, size_t count);
 LoomBridgeAnswer loom_text_weights(uint64_t options, const uint8_t *_Nonnull data, size_t count);
-LoomClusterFit loom_cluster_fit(const LoomShapedCluster *_Nonnull clusters, size_t count, size_t start,
-                                double width, bool rtl, bool wrap);
 size_t loom_cluster_retreat(const LoomShapedCluster *_Nonnull clusters, size_t count, size_t start, size_t end);
 LoomClusterWidths loom_cluster_widths(const LoomShapedCluster *_Nonnull clusters, size_t count, size_t start,
                                       const intptr_t *_Nonnull ends, size_t lines, double width);

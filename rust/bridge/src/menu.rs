@@ -1160,35 +1160,6 @@ pub struct HitRow {
     stop: bool,
 }
 
-pub fn hit_row(
-    row: isize,
-    rect: ControlRect,
-    x: f64,
-    y: f64,
-    highlight: bool,
-    hovered: isize,
-    highlighted: isize,
-) -> HitRow {
-    let hit = submenu::rows(&[entry(0)], Point { x, y }, highlight, |_| {
-        Some(rect.into())
-    });
-    let hovered = if hovered < 0 && hit.hovered.is_some() {
-        row
-    } else {
-        hovered
-    };
-    let highlighted = if highlighted < 0 && hit.highlighted.is_some() {
-        row
-    } else {
-        highlighted
-    };
-    HitRow {
-        hovered,
-        highlighted,
-        stop: hovered >= 0 && (!highlight || highlighted >= 0),
-    }
-}
-
 pub fn match_index(rows: &[u8], kind: u8, selected: isize, repeat: bool, plain: bool) -> isize {
     let hits = rows.iter().enumerate().filter_map(|(i, &bits)| {
         let r = entry(bits);
@@ -1541,9 +1512,11 @@ fn hits_and_highlights_only_the_named_menu_rows_on_the_live_page() {
     let page = crate::page::motion_tests::test_page(
         r#"ZStack { Rect().frame(width: 80, height: 80).id("menu.1") }"#,
     );
-    let r = crate::page::menu_frame(page, 1).unwrap();
-    assert_eq!((r.width, r.height), (80., 80.));
-    let at = |dx: f64, flags: u8| live_rows(page, &[0, flags], r.x + dx, r.y + 20., true);
+    let hovered = |x: f64, y: f64| live_rows(page, &[0, 4], x, y, true).hovered;
+    assert_eq!([hovered(170., 640.), hovered(249.999, 719.999)], [1; 2]);
+    assert_eq!([hovered(169.999, 660.), hovered(250., 660.)], [-1; 2]);
+    assert_eq!([hovered(210., 639.999), hovered(210., 720.)], [-1; 2]);
+    let at = |dx: f64, flags: u8| live_rows(page, &[0, flags], 170. + dx, 660., true);
     assert_eq!(at(1., 4).hovered, 1);
     assert_eq!(at(1., 4).highlighted, -1);
     assert_eq!(at(10., 4).highlighted, 1);
@@ -1642,14 +1615,15 @@ fn submenu_uses_the_current_parent_and_skips_separator_rows() {
     let page = crate::page::motion_tests::test_page(
         r#"ZStack { Rect().frame(width: 80, height: 60).id("menu.4") }"#,
     );
-    assert!(crate::page::menu_frame(page, 3).is_none());
-    let r = crate::page::menu_frame(page, 4).unwrap();
-    assert_eq!((r.x, r.y, r.width, r.height), (170., 650., 80., 60.));
+    let at = |x: f64, y: f64| live_rows(page, &[4; 5], x, y, false).hovered;
+    assert_eq!([at(170., 650.), at(249.999, 709.999)], [4; 2]);
+    assert_eq!([at(169.999, 680.), at(250., 680.)], [-1; 2]);
+    assert_eq!([at(210., 649.999), at(210., 710.)], [-1; 2]);
     assert_eq!(child_focus(true, 4, 4, &[1, 4], false), 1);
     assert_eq!(child_focus(false, 4, 4, &[1, 4], true), -2);
     assert_eq!(child_focus(true, 4, 3, &[1, 4], true), -2);
     assert!(crate::free(page));
-    assert!(crate::page::menu_frame(page, 4).is_none());
+    assert_eq!(at(210., 680.), -1);
 }
 
 #[repr(C)]

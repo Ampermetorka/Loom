@@ -246,7 +246,8 @@ fn reading(
 ) -> [String; 7] {
     let mut extra = "-".to_owned();
     if name == "open-menu"
-        && let Some(f) = page.menu_frame(0)
+        && let Some(row) = page.named_instance("menu.0")
+        && let Ok(f) = page.control_frame(row)
     {
         extra = format!("row={}", rect(f.x, f.y, f.width, f.height));
     }

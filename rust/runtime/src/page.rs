@@ -3694,24 +3694,6 @@ impl<'doc> Page<'doc> {
         Ok(dispatched)
     }
 
-    pub fn menu_frame(&mut self, row: usize) -> Option<Frame> {
-        use crate::layout::tree::{Kind, NIL};
-        let at = self.named_instance(&format!("menu.{row}"))?;
-        let mut frame = self.control_frame(at).ok()?;
-        let tree = &self.layout.layout.tree;
-        let mut e = self.layout.element(at as usize)?;
-        while tree.n(e).parent != NIL {
-            e = tree.n(e).parent;
-            if tree.n(e).kind == Kind::Scroll {
-                if let Some(goal) = self.layout.scroll_goal(e) {
-                    frame.y += self.layout.layout.offset(e).y - goal;
-                }
-                break;
-            }
-        }
-        Some(frame)
-    }
-
     pub fn menu_rows(&mut self, entries: &[crate::controls::submenu::Entry], at: Point, highlight: bool) -> Result<crate::controls::submenu::Rows> {
         let mut frames = vec![None; entries.len()];
         self.sync_controls()?;
