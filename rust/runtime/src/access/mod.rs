@@ -92,6 +92,10 @@ pub trait AccessHost {
         false
     }
 
+    fn hides_text(&self) -> bool {
+        false
+    }
+
     fn marks_media(&self) -> bool {
         false
     }

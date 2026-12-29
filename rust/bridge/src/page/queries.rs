@@ -217,6 +217,17 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
     }
     let mut w = Writer(Vec::new());
     match *request {
+        [Input::Text("protectedAccess"), x, y, width, height] => {
+            use super::interaction::scalar;
+            struct Protected;
+            impl loom_runtime::access::AccessHost for Protected {
+                fn hides_text(&self) -> bool { true }
+            }
+            let area = Frame { x: scalar(x)?, y: scalar(y)?, width: scalar(width)?, height: scalar(height)? };
+            page.ensure_display().ok()?;
+            let rows = page.told(&Protected, area, &mut live.metrics).ok()??;
+            return super::frame::told(&rows, &[], page.snapshot().ok()?, true);
+        }
         [Input::Text("timerWall"), wall] => {
             page.set_timer_wall(Some(number(wall)?));
             w.byte(1)?;
@@ -3035,6 +3046,21 @@ ScrollView {
         query(id, &[Input::Text("positionPins"), Input::List(&[])]).unwrap();
         assert_eq!(visible(), movie.to_le_bytes());
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn secure_hosts_expose_only_control_labels_and_no_values() {
+        let id = test_page(r#"state word = "hidden entry"
+        VStack {
+            Rect().frame(width: 100, height: 20).accessibilityLabel("Volume").accessibilityValue("hidden value").onTap { emit("choose") }
+            TextField("Password", text: $word).frame(width: 100, height: 20)
+        }"#);
+        let bytes = query(id, &[Input::Text("protectedAccess"), Input::Int(0), Input::Int(0), Input::Int(420), Input::Int(1360)]).unwrap();
+        assert!(crate::free(id));
+        assert!(bytes.windows(8).any(|part| part == b"Password"));
+        assert!(bytes.windows(6).any(|part| part == b"Volume"));
+        assert!(!bytes.windows(6).any(|part| part == b"hidden"));
+        assert_eq!(bytes.len(), 12 + u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize);
     }
 
     #[test]
