@@ -1,4 +1,4 @@
-use super::{Ask, FixtureReply, Output, list, optional, record};
+use super::{Ask, FixtureHost, FixtureReply, Output, list, optional, record};
 use crate::{
     CompileError, Expr, Instr, Lexer, Parser, Record, TokenKind, Value,
     fixture::{
@@ -80,7 +80,7 @@ impl Resolver for Host<'_> {
     }
 }
 
-fn compute(code: Vec<Instr>) -> Result<Value, String> {
+pub(super) fn compute(code: Vec<Instr>) -> Result<Value, String> {
     let mut work = 0;
     Ok(vm::eval(&Expr::new(code), &[], &[], &mut work))
 }
@@ -92,7 +92,7 @@ impl Output {
         request: &Record,
         op: &str,
         ask: Ask,
-        reply: FixtureReply,
+        runtime: FixtureHost,
     ) -> Result<(), CompileError> {
         let bad = || CompileError::new("invalid fixture expression", 1, 1);
         let parsed;
@@ -131,14 +131,14 @@ impl Output {
         };
         let host = Host {
             ask,
-            reply,
+            reply: runtime.reply,
             functions: request.get("functions").and_then(Value::as_list).unwrap_or_default(),
             constant: op == "constant",
         };
         let result = match op {
             "expression" => Ok(expression::source(expression)),
-            "failure" => expression::failure_checked(expression, &host, compute),
-            _ => expression::evaluate_checked(expression, &host, compute).map(|value| fixture_json(&value)),
+            "failure" => expression::failure_checked(expression, &host, runtime.compute),
+            _ => expression::evaluate_checked(expression, &host, runtime.compute).map(|value| fixture_json(&value)),
         };
         match result {
             Ok(text) => self.fields.push(("text", Value::string(&text))),

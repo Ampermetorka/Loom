@@ -126,7 +126,7 @@ pub fn with_inputs<T>(
     f(&inputs)
 }
 
-pub(super) fn compute(code: Vec<Instr>) -> Result<Value, String> {
+pub fn compute(code: Vec<Instr>) -> Result<Value, String> {
     compute_in(code, Environment::default())
 }
 

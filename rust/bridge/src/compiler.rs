@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use crate::{LoomBridgeAnswer, bytes};
-use loom_compiler::{Record, Value, json};
+use loom_compiler::{Record, Value, json, service};
 use loom_runtime::session::{Input, packet};
 
 fn fixture_value(input: Input<'_>, depth: usize, remaining: &mut usize) -> Option<Value> {
@@ -40,7 +40,7 @@ fn fixture_value(input: Input<'_>, depth: usize, remaining: &mut usize) -> Optio
     })
 }
 
-pub(crate) fn fixture_reply(data: &[u8]) -> Option<Value> {
+fn fixture_reply(data: &[u8]) -> Option<Value> {
     const MAX_OVERHEAD: usize = size_of::<u32>() + size_of::<u64>();
     if data.len() > 4 + json::BYTE_LIMIT + MAX_OVERHEAD * json::NODE_LIMIT {
         return None;
@@ -71,6 +71,22 @@ pub(crate) fn highlight(paged: u64, input: &[u8]) -> LoomBridgeAnswer {
     })
 }
 
+pub(crate) fn request(
+    input: &[u8],
+    ask: &dyn Fn(u32, Vec<u8>) -> Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    #[cfg(feature = "language-server")]
+    {
+        let host = service::FixtureHost {
+            reply: fixture_reply,
+            compute: loom_tools::runner::values::compute,
+        };
+        service::request_with_fixture_host(input, ask, host)
+    }
+    #[cfg(not(feature = "language-server"))]
+    service::request_with_fixture_reply(input, ask, fixture_reply)
+}
+
 pub(crate) fn format(line: u64, input: &[u8]) -> LoomBridgeAnswer {
     bytes(|| {
         let (length, text) = input.split_first_chunk::<4>()?;
@@ -86,6 +102,29 @@ pub(crate) fn format(line: u64, input: &[u8]) -> LoomBridgeAnswer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "language-server")]
+    #[test]
+    fn fixture_values_and_expectation_messages_use_the_same_formats() {
+        let run = |operation: &str, source: &str| {
+            let source = json::encode(&Value::string(source)).unwrap();
+            let input = format!(r#"{{"operation":"{operation}","source":{source}}}"#);
+            let reply = request(input.as_bytes(), &|_, _| panic!("unexpected host call")).unwrap();
+            let json = json::read(&reply, 16, 8, true).unwrap();
+            let record = json.as_record().unwrap();
+            record.get("text").and_then(Value::as_str).unwrap().to_owned()
+        };
+        let date = r#"formatDatePattern(0, "yyyy-MM-dd HH:mm", "en_US", "UTC")"#;
+        assert_eq!(run("evaluate", date), r#""1970-01-01 00:00""#);
+        let percent = r#"formatPercent(0.5, 0, "en_US")"#;
+        assert_eq!(run("evaluate", percent), r#""50%""#);
+        assert_eq!(run("evaluate", r#"dateParts(0, "UTC").year"#), "1970");
+        let message = run("failure", &format!(r#"{date} == "later""#));
+        assert!(
+            message.ends_with(r#" is "1970-01-01 00:00", expected "later""#),
+            "{message}"
+        );
+    }
 
     #[test]
     fn fixture_round_trip_preserves_the_host_number_kinds() {

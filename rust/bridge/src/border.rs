@@ -352,11 +352,9 @@ extern "C" fn loom_compiler_run(call: Option<crate::page::host::Call>) -> LoomBr
     guard(FAILED_ANSWER, || crate::bytes(|| {
         let host = crate::page::host::Asker::new(0, call?);
         let input = host.ask_with(0, &mut Vec::new(), |bytes| Some(bytes.to_vec()))?;
-        loom_compiler::service::request_with_fixture_reply(
-            &input,
-            &|kind, mut request| host.ask_with(kind, &mut request, |bytes| Some(bytes.to_vec())),
-            crate::compiler::fixture_reply,
-        )
+        crate::compiler::request(&input, &|kind, mut request| {
+            host.ask_with(kind, &mut request, |bytes| Some(bytes.to_vec()))
+        })
     }))
 }
 
