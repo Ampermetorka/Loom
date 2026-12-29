@@ -254,11 +254,16 @@ pub(super) fn read(file: &[u8], name: &str) -> Option<Option<Rules>> {
     let root = word(bundle.root, 0)?;
     let names = bundle.items(bundle.named(root, "Names")?)?;
     let zones = bundle.items(bundle.named(root, "Zones")?)?;
-    let Some(index) = names
-        .iter()
-        .position(|&item| bundle.text(item).as_deref() == Some(name))
-    else {
-        return Some(None);
+    let mut complete = names.len() == zones.len() && !names.is_empty();
+    let index = names.iter().position(|&item| match bundle.text(item) {
+        Some(text) => text == name,
+        None => {
+            complete = false;
+            false
+        }
+    });
+    let Some(index) = index else {
+        return complete.then_some(None);
     };
     let mut zone = *zones.get(index)?;
     if let Some(target) = bundle.integer(zone) {
@@ -352,6 +357,15 @@ mod tests {
             usual_name(&file[..file.len() / 2], "Test Standard Time"),
             None
         );
+    }
+
+    #[test]
+    fn an_unreadable_name_cannot_rule_out_a_zone() {
+        let mut out = Writer(vec![0; 12]);
+        let names = out.list(&[u32::MAX]);
+        let zones = out.list(&[7 << 28]);
+        let root = out.table(&[("Names", names), ("Zones", zones)]);
+        assert!(read(&file(root, &mut out), "Test/Zone").is_none());
     }
 
     #[test]
