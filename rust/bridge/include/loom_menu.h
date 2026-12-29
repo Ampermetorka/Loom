@@ -12,12 +12,10 @@ typedef struct { uint64_t state; double time; intptr_t selected, hovered, parent
 typedef struct { LoomBridgeAnswer state; intptr_t row; uint8_t code; } LoomMenuAction;
 LoomMenuAction loom_menu_press(LoomMenuKey key, const uint8_t *_Nonnull text, size_t size, const uint32_t *_Nonnull lengths, size_t count);
 LoomMenuRoute loom_menu_route(uint32_t event, LoomMenuContext context, bool interacted);
-bool loom_menu_handoff(bool blocks, bool expanded, bool inside, bool parent, uint32_t event);
 uint32_t loom_menu_monitor(bool same, bool drag, bool up);
 uint32_t loom_menu_activate(uint8_t flags, bool mouse);
 intptr_t loom_menu_arm(uint8_t flags, intptr_t row, intptr_t current, bool handles);
 LoomMenuMove loom_menu_move(uint8_t hoverFlags, uint8_t highlightFlags, intptr_t hovered, intptr_t highlighted, intptr_t selected, intptr_t child);
-intptr_t loom_menu_step(const uint8_t *_Nonnull rows, size_t count, intptr_t selected, bool forward, bool wrap);
 LoomMenuDimensions loom_menu_size(double width, double height, double minWidth, double maxHeight, double screenWidth, double screenHeight, const double *_Nonnull limits, size_t count);
 typedef struct { LoomControlRect shapeRect, backdropRect, effectRect, hostRect, contentRect; } LoomMenuPanelLayout;
 typedef struct { bool testContent, siblings; } LoomMenuPanelHit;
@@ -71,7 +69,6 @@ LoomHitRow loom_menu_rows(uint64_t page, const uint8_t *_Nonnull rows, size_t co
 LoomHitRow loom_menu_row(intptr_t index, LoomControlRect rect, double x, double y, bool highlight, intptr_t hovered, intptr_t highlighted);
 bool loom_menu_selectable(bool separator, bool inert);
 bool loom_menu_has_submenu(bool empty, bool loader);
-bool loom_menu_opens(bool children, bool same, bool source, bool title);
 intptr_t loom_menu_match(const uint8_t *_Nonnull rows, size_t count, uint8_t kind, intptr_t selected, bool repeated, bool plain);
 typedef struct { bool show, press, pointer, button, keep, animate; } LoomMenuOpening;
 bool loom_menu_numbered(intptr_t kind);

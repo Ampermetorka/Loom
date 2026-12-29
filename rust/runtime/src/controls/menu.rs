@@ -371,6 +371,41 @@ mod visibility_tests {
             ))
         }
     }
+    fn entry(enabled: bool, separator: bool, inert: bool) -> MenuEntry<'static> {
+        MenuEntry {
+            searchable: "",
+            equivalent: "",
+            enabled,
+            separator,
+            inert,
+            submenu: false,
+        }
+    }
+    #[test]
+    fn arrows_skip_inert_rows_and_wrap_only_through_enabled_items() {
+        let heading = || entry(true, false, true);
+        let copy = || entry(true, false, false);
+        let separator = || entry(true, true, false);
+        let disabled = || entry(false, false, false);
+        let entries = [heading(), copy(), separator(), disabled(), copy()];
+        assert_eq!(step(&entries, None, true, false), Some(1));
+        assert_eq!(step(&entries, Some(1), true, false), Some(3));
+        assert_eq!(step(&entries, Some(4), true, false), Some(4));
+        assert_eq!(step(&entries, Some(1), false, false), Some(1));
+        assert_eq!(step(&entries, Some(1), true, true), Some(4));
+        assert_eq!(step(&entries, Some(4), true, true), Some(1));
+        assert_eq!(step(&entries, Some(1), false, true), Some(4));
+        assert_eq!(step(&[heading(), disabled(), separator()], None, true, true), None);
+        assert_eq!(step(&[disabled(), copy()], None, true, true), Some(1));
+        assert_eq!(step(&[heading(), copy()], None, true, false), Some(1));
+        let ends = [copy(), separator(), disabled(), copy()];
+        assert_eq!(step(&ends, None, true, false), Some(0));
+        assert_eq!(step(&ends, Some(0), true, false), Some(2));
+        assert_eq!(step(&ends, Some(3), true, false), Some(3));
+        assert_eq!(step(&ends, None, false, false), Some(3));
+        assert_eq!(step(&ends, Some(2), false, false), Some(0));
+        assert_eq!(step(&ends, Some(0), false, false), Some(0));
+    }
     #[test]
     fn menu_visibility_and_labels() {
         let items = [None, Some((true, None)), Some((false, Some("edit")))];

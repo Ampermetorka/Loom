@@ -217,7 +217,7 @@ fn item(bits: u8) -> MenuEntry<'static> {
     }
 }
 
-pub fn step(rows: &[u8], selected: isize, forward: bool, wrap: bool) -> isize {
+fn step(rows: &[u8], selected: isize, forward: bool, wrap: bool) -> isize {
     let entries = rows.iter().copied().map(item).collect::<Vec<_>>();
     output(menu::step(&entries, index(selected), forward, wrap))
 }

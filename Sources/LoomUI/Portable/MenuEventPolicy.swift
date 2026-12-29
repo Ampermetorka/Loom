@@ -37,10 +37,6 @@ enum LoomMenuEventPolicy {
 
     typealias Context = LoomMenuContext
 
-    static func handsOffTopPanelInput(blocksParentInput: Bool, hasExpandedTopPanel: Bool, inExpandedTopPanel: Bool, fromParent: Bool, event: EventKind) -> Bool {
-        return loom_menu_handoff(blocksParentInput, hasExpandedTopPanel, inExpandedTopPanel, fromParent, event.code)
-    }
-
     static func outsideClickMonitor(sameButton: Bool, isDrag: Bool, isUp: Bool) -> OutsideClickMonitorDecision {
         let flags = loom_menu_monitor(sameButton, isDrag, isUp)
         return .init(swallows: flags & 1 != 0, removesMonitor: flags & 2 != 0)

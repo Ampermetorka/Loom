@@ -47,6 +47,5 @@ final class MenuControlsTests: XCTestCase {
         let entries = [LoomMenuEntry(title: "Disabled", enabled: false), LoomMenuEntry(title: "Hover", hovers: true)]
         XCTAssertEqual(LoomMenuSubtree.arm(1, current: nil, entries: entries, handlesHover: true), .schedule(1))
         XCTAssertEqual(LoomMenuSubtree.arm(0, current: 1, entries: entries, handlesHover: true), .cancel)
-        XCTAssertEqual(LoomMenuNavigation.step(entries, from: nil, forward: true, wrap: true), 1)
     }
 }

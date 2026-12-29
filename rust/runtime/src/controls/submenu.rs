@@ -559,6 +559,19 @@ mod tests {
         ));
     }
     #[test]
+    fn a_submenu_follows_its_source_and_uses_titles_only_without_one() {
+        let menu = Entry {
+            source: Some(7),
+            ..branch(1)
+        };
+        assert!(menu.opens(2, Some(7)));
+        assert!(!menu.opens(1, Some(8)));
+        let lazy = branch(1);
+        assert!(lazy.opens(1, None));
+        assert!(!lazy.opens(2, None));
+        assert!(!row(3).opens(3, None));
+    }
+    #[test]
     fn focus_after_keyboard_navigation() {
         let load = Load {
             request: 1,

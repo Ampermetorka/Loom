@@ -10381,11 +10381,8 @@ mod search_field {
     }
 }
 
-use loom_runtime::controls::menu_events;
-
 control_calls! {
     fn loom_menu_route(code:u32,context:menu::Context,interacted:bool) -> menu::Route = menu::Route::default(), menu::route(code,context,interacted);
-    fn loom_menu_handoff(blocks:bool,expanded:bool,inside:bool,parent:bool,code:u32) -> bool = false, menu_events::hands_off(blocks,expanded,inside,parent,menu::event(code));
     fn loom_menu_monitor(same:bool,drag:bool,up:bool) -> u32 = 0, menu::monitor(same,drag,up);
     fn loom_menu_activate(flags:u8,mouse:bool) -> u32 = 0, menu::activate(flags,mouse);
 }
@@ -10413,11 +10410,6 @@ extern "C" fn loom_menu_arm(flags: u8, row: isize, current: isize, handles: bool
 #[unsafe(no_mangle)]
 extern "C" fn loom_menu_move(hover_flags: u8, highlight_flags: u8, hovered: isize, highlighted: isize, selected: isize, child: isize) -> menu::Move {
     guard(menu::Move::NONE, || menu::pointer(hover_flags, highlight_flags, hovered, highlighted, selected, child))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_step(rows: *const u8, count: usize, selected: isize, forward: bool, wrap: bool) -> isize {
-    guard(-1, || menu_rows(rows, count, -1, |r| menu::step(r, selected, forward, wrap)))
 }
 
 #[unsafe(no_mangle)]
@@ -11344,7 +11336,6 @@ control_calls! {
     fn loom_menu_row(i:isize,rect:ControlRect,x:f64,y:f64,highlight:bool,hovered:isize,highlighted:isize) -> menu::HitRow = menu::HitRow::default(), menu::hit_row(i,rect,x,y,highlight,hovered,highlighted);
     fn loom_menu_selectable(separator:bool,inert:bool) -> bool = false, !separator && !inert;
     fn loom_menu_has_submenu(empty:bool,loader:bool) -> bool = false, !empty || loader;
-    fn loom_menu_opens(children:bool,same:bool,source:bool,title:bool) -> bool = false, children && same && (source || title);
 }
 
 #[unsafe(no_mangle)]

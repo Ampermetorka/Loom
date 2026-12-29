@@ -26,10 +26,6 @@ public struct LoomMenuEntry {
 
     public var hasSubmenu: Bool { loom_menu_has_submenu(submenu.isEmpty, loadSubmenu != nil) }
 
-    package func opensSubmenu(titled title: String, from source: AnyObject?) -> Bool {
-        loom_menu_opens(hasSubmenu, self.source === source, source != nil, self.title == title)
-    }
-
     var titleWithoutEmoji: String { title.filter { $0.isASCII || !$0.unicodeScalars.contains(where: \.properties.isEmoji) } }
     public var searchable: String { titleWithoutEmoji.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -46,15 +42,6 @@ public struct LoomMenuEntry {
 }
 
 public enum LoomMenuNavigation {
-    public static func next(_ entries: [LoomMenuEntry], from selected: Int?) -> Int? { step(entries, from: selected, forward: true, wrap: false) }
-
-    public static func previous(_ entries: [LoomMenuEntry], from selected: Int?) -> Int? { step(entries, from: selected, forward: false, wrap: false) }
-
-    public static func step(_ entries: [LoomMenuEntry], from selected: Int?, forward: Bool, wrap: Bool) -> Int? {
-        let row = loom_menu_step(entries.map(\.menuFlags), entries.count, selected ?? -1, forward, wrap)
-        return row < 0 ? nil : row
-    }
-
     private static func matching(_ entries: [LoomMenuEntry], kind: UInt8, selected: Int? = nil, repeated: Bool = false, plain: Bool = true, test: (LoomMenuEntry) -> Bool) -> Int? {
         let rows = entries.map { $0.menuFlags | (test($0) ? 64 : 0) }
         let row = loom_menu_match(rows, rows.count, kind, selected ?? -1, repeated, plain)

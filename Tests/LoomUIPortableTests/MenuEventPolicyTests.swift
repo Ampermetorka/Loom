@@ -98,33 +98,6 @@ final class MenuEventPolicyTests: XCTestCase {
         XCTAssertFalse(token.consume(for: first))
     }
 
-    func testHandsOffTopPanelInputMatrix() {
-        XCTAssertFalse(LoomMenuEventPolicy.handsOffTopPanelInput(
-            blocksParentInput: false, hasExpandedTopPanel: true, inExpandedTopPanel: true, fromParent: true, event: .leftMouseDown
-        ))
-        XCTAssertFalse(LoomMenuEventPolicy.handsOffTopPanelInput(
-            blocksParentInput: true, hasExpandedTopPanel: false, inExpandedTopPanel: true, fromParent: true, event: .leftMouseDown
-        ))
-        for event: LoomMenuEventPolicy.EventKind in [.leftMouseDown, .mouseMoved, .scrollWheel, .keyDown(0), .otherMouseDown, .other] {
-            XCTAssertTrue(LoomMenuEventPolicy.handsOffTopPanelInput(
-                blocksParentInput: true, hasExpandedTopPanel: true, inExpandedTopPanel: true, fromParent: false, event: event
-            ))
-        }
-        XCTAssertFalse(LoomMenuEventPolicy.handsOffTopPanelInput(
-            blocksParentInput: true, hasExpandedTopPanel: true, inExpandedTopPanel: false, fromParent: false, event: .leftMouseDown
-        ))
-        for event: LoomMenuEventPolicy.EventKind in [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .keyDown(53)] {
-            XCTAssertTrue(LoomMenuEventPolicy.handsOffTopPanelInput(
-                blocksParentInput: true, hasExpandedTopPanel: true, inExpandedTopPanel: false, fromParent: true, event: event
-            ))
-        }
-        for event: LoomMenuEventPolicy.EventKind in [.keyDown(36), .otherMouseDown, .mouseMoved, .mouseEntered, .mouseExited, .scrollWheel, .other] {
-            XCTAssertFalse(LoomMenuEventPolicy.handsOffTopPanelInput(
-                blocksParentInput: true, hasExpandedTopPanel: true, inExpandedTopPanel: false, fromParent: true, event: event
-            ))
-        }
-    }
-
     func testRouteClickAndHoverMouseDownAndKeyDown() {
         var interacted = false
         let sidePanel = context(\.consumeOutside, \.sidePanel)

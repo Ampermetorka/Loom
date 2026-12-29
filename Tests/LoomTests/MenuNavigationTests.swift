@@ -13,26 +13,6 @@ final class MenuNavigationTests: XCTestCase {
         XCTAssertEqual(submenu.first?.submenu.map(\.title), ["Copy"])
     }
 
-    func testSubmenuTracksItsSourceAndUsesTitlesOnlyForSourcelessRows() {
-        final class Source {}
-        let source = Source()
-        let child = LoomMenuEntry(title: "Work")
-        let menu = LoomMenuEntry(title: "Folders", submenu: [child], source: source)
-        XCTAssertTrue(menu.opensSubmenu(titled: "Renamed", from: source))
-        XCTAssertFalse(menu.opensSubmenu(titled: "Folders", from: Source()))
-        let lazy = LoomMenuEntry(title: "Folders", loadSubmenu: { _ in })
-        XCTAssertTrue(lazy.opensSubmenu(titled: "Folders", from: nil))
-        XCTAssertFalse(lazy.opensSubmenu(titled: "Renamed", from: nil))
-        XCTAssertFalse(child.opensSubmenu(titled: "Work", from: nil))
-    }
-
-    func testArrowNavigationSkipsInertRowsAndWrapsOnlyThroughEnabledItems() {
-        var heading = LoomMenuEntry(title: "Group")
-        heading.inert = true
-        XCTAssertEqual(LoomMenuNavigation.next([heading, LoomMenuEntry(title: "Copy")], from: nil), 1)
-        XCTAssertNil(LoomMenuNavigation.step([heading, LoomMenuEntry(title: "Paste", enabled: false), separator], from: nil, forward: true, wrap: true))
-    }
-
     func testTypeAheadIgnoresLeadingEmojiAndMatchesTheFirstEligiblePrefix() {
         let entries = [LoomMenuEntry(title: "📁 Folder", enabled: false), LoomMenuEntry(title: "📂 Folder settings")]
         let query = LoomMenuNavigation.typed(" (FoL) ")
