@@ -292,6 +292,7 @@ pub struct Movie<'a> {
     pub copies: usize,
     pub chunks: Option<Vec<usize>>,
     pub edit: Option<(i64, i64)>,
+    pub movie_scale: i64,
     pub gaps: Option<&'a str>,
 }
 
@@ -317,6 +318,7 @@ impl<'a> Movie<'a> {
             copies: 1,
             chunks: None,
             edit: None,
+            movie_scale: 1000,
             gaps: None,
         }
     }
@@ -401,7 +403,10 @@ impl<'a> Movie<'a> {
         let movie = boxed(
             "moov",
             &[
-                &boxed("mvhd", &[&words(&[0, 0, 0, 1000]), &number(0, 84)]),
+                &boxed(
+                    "mvhd",
+                    &[&words(&[0, 0, 0, self.movie_scale]), &number(0, 84)],
+                ),
                 &boxed("trak", &[&edits, &media]),
                 &notes,
             ],

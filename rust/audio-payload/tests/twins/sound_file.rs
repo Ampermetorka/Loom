@@ -778,9 +778,23 @@ fn every_container_cuts_the_silence_of_the_encoder() {
         ..Core::new("aac ", &packets, 2500)
     };
     assert_eq!(decode(&skipped.build()).samples, all[1024..3524]);
-    for (edit, end) in [((1024, 50), 3229), ((1024, 0), 4096)] {
+    for (edit, end) in [((1024, 50), 3229), ((1024, 0), 4096), ((1024, 69), 4096)] {
         let edited = Movie {
             edit: Some(edit),
+            ..movie()
+        };
+        assert_eq!(samples(edited), all[1024..end]);
+    }
+    for (length, end) in [
+        (0, 4096),
+        (3070, 4094),
+        (3071, 4095),
+        (3072, 4096),
+        (3073, 4096),
+    ] {
+        let edited = Movie {
+            edit: Some((1024, length)),
+            movie_scale: 44100,
             ..movie()
         };
         assert_eq!(samples(edited), all[1024..end]);
