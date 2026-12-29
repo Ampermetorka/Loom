@@ -2730,20 +2730,11 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
             out.byte(u8::from(node.focused))?;
             out.byte(u8::from(node.link.is_some()))?;
             out.string(&node.help)?;
-            let named=|mut label:String,value:&Option<String>|{
-                if let Some(value)=value.as_ref().filter(|v| !v.is_empty()) {
-                    if !label.is_empty(){label.push_str(", ");}
-                    label.push_str(value);
-                }
-                label
-            };
-            let above=node.parent.and_then(|at| nodes.get(at as usize)).filter(|above| above.on.is_some() && above.label==node.label);
-            let label=above.map_or_else(|| node.label.clone(), |above| named(above.label.clone(),&above.value));
             if let Some(on)=node.on {
-                out.string(&named(label,&node.value))?;
+                out.string(&spoken_label(node))?;
                 out.byte(if on {4}else{3})?;
             }else{
-                out.string(&label)?;
+                out.string(&node.label)?;
                 if let Some(value)=&node.value{
                     out.byte(1)?;
                     out.string(value)?;
@@ -2798,7 +2789,22 @@ pub(crate) fn accessibility(id: u64) -> LoomBridgeAnswer {
 
 struct Spoken<'a>(bool, Option<&'a host::Asker>);
 
+fn spoken_label(node: &loom_runtime::access::AccessNode) -> String {
+    let mut label = node.label.clone();
+    if node.on.is_some() && let Some(value) = node.value.as_ref().filter(|v| !v.is_empty()) {
+        if !label.is_empty() {
+            label.push_str(", ");
+        }
+        label.push_str(value);
+    }
+    label
+}
+
 impl AccessHost for Spoken<'_> {
+    fn inherited_label(&self, row: &loom_runtime::access::AccessNode) -> String {
+        spoken_label(row)
+    }
+
     fn hosted_actions(&self, session: &Session<'_>, instance: u32, inner: loom_runtime::model::Frame) -> Vec<(String, loom_runtime::controls::text_actions::TextActionHit)> {
         use loom_runtime::controls::text_actions::TextActionHit;
         let Some(asker) = self.1 else { return Vec::new() };
@@ -3498,6 +3504,36 @@ ZStack {{
             assert_eq!(data[4..8], expected.to_le_bytes());
             let position = |s: &[u8]| data.windows(s.len()).position(|w| w == s).unwrap();
             assert!(position(b"Cover") < position(b"Body"));
+            assert!(crate::free(answer.id) && crate::free(id));
+        }
+    }
+
+    #[test]
+    fn only_an_unnamed_toggle_inherits_the_full_row_label() {
+        for (label, expected) in [("", "Anna, Accept"), (r#".accessibilityLabel("Anna")"#, "Anna")] {
+            let id = test_page(&format!(r#"state on = true
+HStack {{
+    Rect().frame(width: 40, height: 40).accessibilityLabel("Anna")
+    Rect().frame(width: 40, height: 40).accessibilityLabel("Accept")
+    Toggle(isOn: $on).frame(width: 50, height: 30){label}
+}}.onTap {{ }}"#));
+            let focus = crate::with_page_snapshot(id, |s| {
+                s.session.instances().iter()
+                    .find(|item| item.kind == loom_runtime::layout::tree::Kind::Toggle as u8)
+                    .unwrap().identity.0
+            }).unwrap();
+            let surface = SpokenSurface {
+                bounds: crate::scroll::ControlRect { width: 420., height: 1360., ..Default::default() },
+                slide: u32::MAX, shown: 0.,
+            };
+            let answer = spoken_tree(id, false, surface, f64::NAN, f64::NAN, focus);
+            let data = crate::find::<Vec<u8>>(answer.id).unwrap();
+            assert_eq!(data[..4], 2u32.to_le_bytes());
+            let mut toggle = frame::Writer(Vec::new());
+            toggle.string(expected).unwrap();
+            toggle.byte(4).unwrap();
+            toggle.count(0).unwrap();
+            assert!(data.ends_with(&toggle.0), "{label} should read as {expected}");
             assert!(crate::free(answer.id) && crate::free(id));
         }
     }

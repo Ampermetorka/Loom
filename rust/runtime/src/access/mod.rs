@@ -84,6 +84,10 @@ pub(crate) mod key {
 }
 
 pub trait AccessHost {
+    fn inherited_label(&self, row: &AccessNode) -> String {
+        row.label.clone()
+    }
+
     fn hosted_actions(&self, _session: &Session<'_>, _instance: u32, _inner: crate::model::Frame) -> Vec<(String, crate::controls::text_actions::TextActionHit)> {
         Vec::new()
     }
@@ -727,7 +731,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         let (above, inside) = self.nodes.split_at_mut(at);
         for node in inside {
             if node.label.is_empty() && node.role != Role::Button {
-                node.label.clone_from(&above[at - 1].label);
+                node.label = self.host.inherited_label(&above[at - 1]);
             }
         }
         Ok(())

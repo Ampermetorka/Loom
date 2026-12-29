@@ -1446,7 +1446,6 @@ impl<'doc> Page<'doc> {
         }))
     }
 
-    /// The view that has the focus when the host keeps the focus itself, as the Mac does.
     pub fn follow_host_focus(&mut self, focus: Option<InstanceId>) {
         self.host_focus = focus;
     }
