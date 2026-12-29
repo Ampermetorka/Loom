@@ -322,7 +322,8 @@ pub struct Scene {
     pub(super) pies: Remembered<super::pie::Motion>,
     pie_pointers: Vec<PiePointer>,
     tilt_pointers: Vec<PointerBox>,
-    has_unbounded_tilt: bool,
+    tilt_refs: Vec<u32>,
+    tilt_named_boxes: Vec<(u32, PointerBox)>,
     has_scene3d: bool,
     waves: Remembered<Box<super::glass_wave::Motion>>,
     voices: Remembered<Box<super::voice_blob::Motion>>,
@@ -754,12 +755,16 @@ impl Scene {
         point: Option<[f64; 2]>,
     ) -> bool {
         self.pointer_touches_dynamic_scene(layout)
-            || self.has_unbounded_tilt
             || self.replayed_rows > 0
             || self
                 .tilt_pointers
                 .iter()
                 .any(|tilt| tilt.local(previous).is_some() || tilt.local(point).is_some())
+            || (!self.tilt_refs.is_empty()
+                && self.tilt_named_boxes.iter().any(|(name, bounds)| {
+                    self.tilt_refs.contains(name)
+                        && (bounds.local(previous).is_some() || bounds.local(point).is_some())
+                }))
     }
 
     pub(crate) fn pie_pointer_changed(
@@ -923,7 +928,8 @@ impl Scene {
         self.scrubbers.clear();
         self.pie_pointers.clear();
         self.tilt_pointers.clear();
-        self.has_unbounded_tilt = false;
+        self.tilt_refs.clear();
+        self.tilt_named_boxes.clear();
         self.has_scene3d = false;
         self.icons.clear();
         self.specks.clear();
@@ -2751,9 +2757,14 @@ impl Traversal<'_> {
     fn compose_body(&mut self, e: u32, kind: Kind, own: Frame, leaf: bool, name: u32, scope: &Scope<'_>, into: &mut Scene) {
         #[cfg(test)]
         into.visited.push(e);
-        if let Self::Layout(page) = self && page.tilts.aims() && name != NIL {
+        if let Self::Layout(page) = self && name != NIL && page.effects.has_tilts() {
             let frame = Frame { x: own.x + scope.origin[0], y: own.y + scope.origin[1], ..own };
-            page.tilts.aim(name, frame, scope.transform());
+            if page.tilts.aims() {
+                page.tilts.aim(name, frame, scope.transform());
+            }
+            if into.shown.is_some() && let Some(inverse) = scope.transform().inverse() {
+                into.tilt_named_boxes.push((name, PointerBox { frame, inverse }));
+            }
         }
         let paint = &self.paints[e as usize];
         let has_effects = !self.effects.is_empty() && self.effects.get(&e).is_some();
@@ -3332,8 +3343,10 @@ impl Traversal<'_> {
                 light_moves = tilt.argument.is_some();
             }
             if into.shown.is_some() && tilt.tracks_pointer() {
-                if tilt.reference.is_some() {
-                    into.has_unbounded_tilt = true;
+                if let Some(reference) = tilt.reference {
+                    if !into.tilt_refs.contains(&reference) {
+                        into.tilt_refs.push(reference);
+                    }
                 } else if let Some(inverse) = scope.transform().inverse() {
                     into.tilt_pointers.push(PointerBox { frame: bounds, inverse });
                 }
