@@ -93,15 +93,12 @@ fn cluster_boundary(bytes: &[u8], i: usize) -> bool {
     i == 0 || i == bytes.len() || &bytes[i - 1..=i] != b"\r\n"
 }
 
-fn slice_graphemes(text: &str, from: usize, through: Option<usize>) -> Result<&str> {
-    if text.len() > letters::MAX_BYTES {
-        return Err(GRAPHEMES);
-    }
+fn slice_graphemes(text: &str, from: usize, through: Option<usize>) -> &str {
     if through.is_some_and(|end| end <= from) {
-        return Ok("");
+        return "";
     }
     if from == 0 && through.is_none() {
-        return Ok(text);
+        return text;
     }
     let mut clusters = loom_strings::characters(text);
     let start: usize = clusters.by_ref().take(from).map(str::len).sum();
@@ -109,13 +106,10 @@ fn slice_graphemes(text: &str, from: usize, through: Option<usize>) -> Result<&s
         Some(limit) => start + clusters.take(limit - from).map(str::len).sum::<usize>(),
         None => text.len(),
     };
-    Ok(&text[start..end])
+    &text[start..end]
 }
 
-fn trim_graphemes(text: &str) -> Result<&str> {
-    if text.len() > letters::MAX_BYTES {
-        return Err(GRAPHEMES);
-    }
+fn trim_graphemes(text: &str) -> &str {
     let mut start = text.len();
     let mut end = 0;
     let mut at = 0;
@@ -129,11 +123,7 @@ fn trim_graphemes(text: &str) -> Result<&str> {
         }
         at = next;
     }
-    if start == text.len() {
-        Ok("")
-    } else {
-        Ok(&text[start..end])
-    }
+    if start == text.len() { "" } else { &text[start..end] }
 }
 
 fn count_graphemes(text: &str) -> Result<usize> {
@@ -143,10 +133,7 @@ fn count_graphemes(text: &str) -> Result<usize> {
     letters::count(text).ok_or(GRAPHEMES)
 }
 
-fn words_graphemes(text: &str) -> Result<Vec<&str>> {
-    if text.len() > letters::MAX_BYTES {
-        return Err(GRAPHEMES);
-    }
+fn words_graphemes(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start = None;
     let mut at = 0;
@@ -156,7 +143,7 @@ fn words_graphemes(text: &str) -> Result<Vec<&str>> {
             if let Some(begin) = start.take() {
                 parts.push(&text[begin..at]);
                 if parts.len() > COLLECTION_LIMIT {
-                    return Ok(parts);
+                    return parts;
                 }
             }
         } else if start.is_none() {
@@ -167,7 +154,7 @@ fn words_graphemes(text: &str) -> Result<Vec<&str>> {
     if let Some(begin) = start {
         parts.push(&text[begin..at]);
     }
-    Ok(parts)
+    parts
 }
 
 pub(super) fn find(text: &str, needle: &str, start: usize) -> Result<i64> {
@@ -314,10 +301,7 @@ pub(super) fn transform(op: u8, source: &str) -> Result<Cow<'_, str>> {
         24 => Cow::Borrowed(if source.is_ascii() {
             source.trim_matches(|c| matches!(c, ' ' | '\t'..='\r'))
         } else {
-            match letters::trimmed(source) {
-                Some(trimmed) => trimmed,
-                None => trim_graphemes(source)?,
-            }
+            letters::trimmed(source).unwrap_or_else(|| trim_graphemes(source))
         }),
         _ => return Err(Error::Builtin(op)),
     })
@@ -437,9 +421,6 @@ pub(super) fn call(
                 return Ok(a);
             }
             if !source.is_ascii() {
-                if source.len() > letters::MAX_BYTES {
-                    return Err(GRAPHEMES);
-                }
                 let clusters: Vec<_> = loom_strings::characters(&source).collect();
                 if clusters.len() <= 1 && matches!(a, String(_)) {
                     return Ok(a);
@@ -476,10 +457,8 @@ pub(super) fn call(
             {
                 (from, end)
             } else if !source.is_ascii() {
-                let slice = match letters::slice(&source, from, through) {
-                    Some(slice) => slice,
-                    None => slice_graphemes(&source, from, through)?,
-                };
+                let slice = letters::slice(&source, from, through)
+                    .unwrap_or_else(|| slice_graphemes(&source, from, through));
                 if slice.len() == source.len() && matches!(a, String(_)) {
                     return Ok(a);
                 }
@@ -510,10 +489,6 @@ pub(super) fn call(
             } else {
                 Cow::Borrowed(" ")
             };
-            let is_unicode = !source.is_ascii() || !pad.is_ascii();
-            if is_unicode && (source.len() > letters::MAX_BYTES || pad.len() > letters::MAX_BYTES) {
-                return Err(GRAPHEMES);
-            }
             let width = v.integer(b).unwrap_or(0).clamp(0, STRING_BYTES as i64) as usize;
             let count = count_graphemes(&source)?;
             if width <= count || pad.is_empty() {
@@ -528,7 +503,7 @@ pub(super) fn call(
                 let tail = if pad.is_ascii() {
                     offset(&pad, rem)
                 } else {
-                    slice_graphemes(&pad, 0, Some(rem))?.len()
+                    slice_graphemes(&pad, 0, Some(rem)).len()
                 };
                 let Some(size) = repeats
                     .checked_mul(pad.len())
@@ -567,7 +542,7 @@ pub(super) fn call(
                     .take(COLLECTION_LIMIT + 1)
                     .collect()
             } else {
-                words_graphemes(&source)?
+                words_graphemes(&source)
             };
             if parts.len() > COLLECTION_LIMIT {
                 return Ok(Null);
@@ -738,7 +713,7 @@ pub(super) fn call(
 
 #[cfg(test)]
 mod tests {
-    use super::{GRAPHEMES, call, change_case, is_right_to_left, swift_cased};
+    use super::{call, change_case, is_right_to_left, swift_cased};
     use crate::binary::Constants;
     use crate::letters;
     use crate::model::Value;
@@ -959,8 +934,8 @@ mod tests {
 
         let over = "e\u{301}".repeat(letters::MAX_BYTES / 3 + 1);
         assert!(over.len() > letters::MAX_BYTES);
-        let source = arena.push_text(&over).unwrap();
-        assert_eq!(call(&constants, &mut arena, 24, &[source]), Err(GRAPHEMES));
+        assert_eq!(trim(&over), (over.clone(), true));
+        assert_eq!(trim(&format!(" \u{301}{over}\u{3000}")), (over, false));
     }
 
     #[test]
@@ -998,8 +973,7 @@ mod tests {
 
         let over = "e\u{301}".repeat(letters::MAX_BYTES / 3 + 1);
         assert!(over.len() > letters::MAX_BYTES);
-        let source = arena.push_text(&over).unwrap();
-        assert_eq!(call(&constants, &mut arena, 20, &[source]), Err(GRAPHEMES));
+        assert_eq!(reverse(&format!("{over}x")), (format!("x{over}"), false));
     }
 
     #[test]
@@ -1060,10 +1034,16 @@ mod tests {
         let over = "e\u{301}".repeat(letters::MAX_BYTES / 3 + 1);
         let over_val = arena.push_text(&over).unwrap();
         let space = arena.push_text(" ").unwrap();
-        assert_eq!(call(&constants, &mut arena, 32, &[over_val, Value::Int(10), space]), Err(GRAPHEMES));
-        assert_eq!(call(&constants, &mut arena, 33, &[source, Value::Int(10), over_val]), Err(GRAPHEMES));
-        assert_eq!(call(&constants, &mut arena, 32, &[space, Value::Int(10), over_val]), Err(GRAPHEMES));
-        assert_eq!(call(&constants, &mut arena, 32, &[over_val, Value::Int(1), space]), Err(GRAPHEMES));
+        let nine = "e\u{301}".repeat(9);
+        for (op, args, expected) in [
+            (32, [over_val, Value::Int(10), space], over.clone()),
+            (33, [source, Value::Int(10), over_val], format!("🇺🇸{nine}")),
+            (32, [space, Value::Int(10), over_val], format!("{nine} ")),
+            (32, [over_val, Value::Int(1), space], over.clone()),
+        ] {
+            let padded = call(&constants, &mut arena, op, &args).unwrap();
+            assert_eq!(Values { constants: &constants, arena: &arena }.text(padded).unwrap(), expected);
+        }
     }
 
     #[test]
@@ -1155,8 +1135,8 @@ mod tests {
 
         let over = "e\u{301}".repeat(letters::MAX_BYTES / 3 + 1);
         assert!(over.len() > letters::MAX_BYTES);
-        let source = arena.push_text(&over).unwrap();
-        assert_eq!(call(&constants, &mut arena, 96, &[source]), Err(GRAPHEMES));
+        assert_eq!(words(&over), (vec![over.clone()], true));
+        assert_eq!(words(&format!(" {over}\u{a0}x")), (vec![over, "x".into()], false));
     }
 
     #[test]
@@ -1215,11 +1195,10 @@ mod tests {
 
         let over = "e\u{301}".repeat(letters::MAX_BYTES / 3 + 1);
         assert!(over.len() > letters::MAX_BYTES);
-        let source = arena.push_text(&over).unwrap();
-        assert_eq!(
-            call(&constants, &mut arena, 31, &[source, Value::Int(0), Value::Int(1)]),
-            Err(GRAPHEMES)
-        );
+        let last = letters::MAX_BYTES as i64 / 3;
+        assert_eq!(slice(&over, Some(0), Some(1)), ("e\u{301}".into(), false));
+        assert_eq!(slice(&over, Some(last), None), ("e\u{301}".into(), false));
+        assert_eq!(slice(&over, Some(0), Some(last + 1)), (over, true));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 pub use loom_strings::characters;
+use crate::values::STRING_BYTES;
 use loom_strings::{canonical, character_length, splits_between, stands_alone};
 use std::sync::OnceLock;
 
@@ -61,7 +62,7 @@ pub(crate) fn count(text: &str) -> Option<usize> {
     if single(text) {
         return Some(length(text));
     }
-    (text.len() <= crate::values::STRING_BYTES).then(|| characters(text).count())
+    (text.len() <= STRING_BYTES).then(|| characters(text).count())
 }
 
 pub fn letter_has_one_spelling(c: char) -> bool {
@@ -136,7 +137,7 @@ fn place(text: &str, part: &str) -> Option<Option<usize>> {
 }
 
 fn unicode_find(text: &str, part: &str, start: usize) -> Option<i64> {
-    if text.len() > MAX_BYTES || part.len() > MAX_BYTES {
+    if text.len() > STRING_BYTES || part.len() > STRING_BYTES {
         return None;
     }
     if part.is_empty() {
@@ -205,7 +206,7 @@ fn unicode_borders(text: &str, part: &str, is_end: bool) -> Option<bool> {
     if part.is_empty() {
         return Some(true);
     }
-    if text.len() > MAX_BYTES || part.len() > MAX_BYTES {
+    if text.len() > STRING_BYTES || part.len() > STRING_BYTES {
         return None;
     }
     if is_end {
@@ -328,7 +329,7 @@ mod tests {
     use crate::builtins::batch::{Request, finish};
     use crate::model::Value;
     use crate::text_facts::reply;
-    use crate::values::{Arena, STATE_BYTES, Values};
+    use crate::values::{Arena, STATE_BYTES, STRING_BYTES, Values};
 
     #[rustfmt::skip]
     const PIECES: [&str; 51] = [
@@ -554,24 +555,17 @@ mod tests {
     fn long_and_joining_text_keeps_its_limits() {
         let constants = Constants::default();
         let long = "é".repeat(MAX_BYTES / 2 + 1);
-        for (source, contains_is_known) in [
-            (long.clone(), false),
-            (long + "a", false),
-            ("é\u{600}".to_owned(), true),
-        ] {
+        for source in [long.clone(), long + "a", "\u{e9}\u{600}".to_owned()] {
             let mut arena = Arena::default();
             let source = arena.push_text(&source).unwrap();
-            let part = arena.push_text("日").unwrap();
             assert!(call(&constants, &mut arena, 0, &[source]).is_ok());
-            assert_eq!(
-                call(&constants, &mut arena, 11, &[source, part]).is_ok(),
-                contains_is_known
-            );
-            let part = arena.push_text("б").unwrap();
-            assert_eq!(
-                call(&constants, &mut arena, 11, &[source, part]),
-                Ok(Value::Bool(false))
-            );
+            for part in ["日", "б"] {
+                let part = arena.push_text(part).unwrap();
+                assert_eq!(
+                    call(&constants, &mut arena, 11, &[source, part]),
+                    Ok(Value::Bool(false))
+                );
+            }
         }
     }
 
@@ -734,19 +728,24 @@ mod tests {
                 "table op 47 {source:?} {part:?}"
             );
         }
-        let max_decomposed = "e\u{301}".repeat(MAX_BYTES / 3);
-        let over_decomposed = "e\u{301}".repeat(MAX_BYTES / 3 + 1);
-        let over_ascii = "a".repeat(MAX_BYTES + 1);
+        let max_decomposed = "e\u{301}".repeat(STRING_BYTES / 3);
+        let over_decomposed = "e\u{301}".repeat(STRING_BYTES / 3 + 1);
+        let over_ascii = "a".repeat(STRING_BYTES + 1);
         for is_end in [false, true] {
             assert_eq!(super::borders(&max_decomposed, "é", is_end), Some(true));
             assert_eq!(super::borders(&over_decomposed, "é", is_end), None);
             assert_eq!(super::borders("é", &over_decomposed, is_end), None);
             assert_eq!(super::borders(&over_ascii, "é", is_end), None);
         }
-        let over = arena.push_text(&over_decomposed).unwrap();
-        let needle = arena.push_text("é").unwrap();
-        for op in [46, 47] {
-            assert!(crate::builtins::call(&constants, &mut arena, op, &[over, needle]).is_err());
+        let long = arena.push_text(&max_decomposed).unwrap();
+        for (part, expected) in [("é", true), ("e", false)] {
+            let part = arena.push_text(part).unwrap();
+            for op in [46, 47] {
+                assert_eq!(
+                    crate::builtins::call(&constants, &mut arena, op, &[long, part]),
+                    Ok(Value::Bool(expected))
+                );
+            }
         }
     }
 
@@ -864,13 +863,13 @@ mod tests {
                 );
             }
         }
-        let within = "e\u{301}".repeat(MAX_BYTES / 3);
-        assert!(within.len() <= MAX_BYTES);
+        let within = "e\u{301}".repeat(STRING_BYTES / 3);
+        assert!(within.len() <= STRING_BYTES);
         assert_eq!(unicode_find(&within, "é", 10), Some(10));
         assert_eq!(find(&within, "é", 10), Some(10));
         assert_eq!(contains(&within, "é"), Some(true));
-        let over = "e\u{301}".repeat(MAX_BYTES / 3 + 1);
-        assert!(over.len() > MAX_BYTES);
+        let over = "e\u{301}".repeat(STRING_BYTES / 3 + 1);
+        assert!(over.len() > STRING_BYTES);
         assert_eq!(unicode_find(&over, "é", 0), None);
         assert_eq!(find(&over, "é", 0), None);
         assert_eq!(find(&over, "é", 1), None);
@@ -878,10 +877,18 @@ mod tests {
         assert_eq!(unicode_find("é", &over, 0), None);
         assert_eq!(find("é", &over, 0), None);
         assert_eq!(contains("é", &over), None);
-        let over_h = arena.push_text(&over).unwrap();
-        let needle = arena.push_text("é").unwrap();
-        assert!(crate::builtins::call(&constants, &mut arena, 11, &[over_h, needle]).is_err());
-        assert!(crate::builtins::call(&constants, &mut arena, 74, &[over_h, needle, Value::Int(0)]).is_err());
-        assert!(crate::builtins::call(&constants, &mut arena, 74, &[over_h, needle, Value::Int(1)]).is_err());
+        let long = arena.push_text(&format!("{}й", "и".repeat(MAX_BYTES))).unwrap();
+        let needle = arena.push_text("и\u{306}").unwrap();
+        for (op, start, expected) in [
+            (11, 0, Value::Bool(true)),
+            (74, 0, Value::Int(MAX_BYTES as i64)),
+            (74, 1, Value::Int(MAX_BYTES as i64)),
+            (74, MAX_BYTES as i64 + 1, Value::Int(-1)),
+        ] {
+            assert_eq!(
+                crate::builtins::call(&constants, &mut arena, op, &[long, needle, Value::Int(start)]),
+                Ok(expected)
+            );
+        }
     }
 }
