@@ -1,3 +1,4 @@
+import CLoomBridge
 import LoomCore
 import LoomCoreAnimation
 import LoomGeometry
@@ -42,24 +43,19 @@ public extension CAKeyframeAnimation {
     }
 }
 
-private extension LoomAnimationTiming.Preset {
-    var mediaName: CAMediaTimingFunctionName {
-        switch self {
-        case .linear: return .linear
-        case .easeIn: return .easeIn
-        case .easeOut: return .easeOut
-        case .easeInOut: return .easeInEaseOut
-        case .default: return .default
-        }
-    }
-}
-
 public extension LoomTiming {
+    private static func built(_ name: String) -> CAMediaTimingFunction {
+        let curve = loom_curve_name(name, name.utf8.count, true)
+        return CAMediaTimingFunction(controlPoints: Float(curve.a), Float(curve.b), Float(curve.c), Float(curve.d))
+    }
+
+    private static let standard = built("default")
+    private static let functions = Dictionary(uniqueKeysWithValues: ["linear", "easeIn", "easeOut", "easeInOut"].map { ($0, built($0)) })
+
     var function: CAMediaTimingFunction {
         switch self {
         case let .named(name):
-            let preset = LoomAnimationTiming.Preset(rawValue: name) ?? .default
-            return CAMediaTimingFunction(name: preset.mediaName)
+            return Self.functions[name] ?? Self.standard
         case let .bezier(a, b, c, d):
             return CAMediaTimingFunction(controlPoints: Float(a), Float(b), Float(c), Float(d))
         }
@@ -159,11 +155,7 @@ public extension CATransform3D {
 
 public enum LoomBlobLayers {
     public static func settlingDuration(mass: CGFloat, stiffness: CGFloat, damping: CGFloat) -> Double {
-        let a = CASpringAnimation()
-        a.mass = mass
-        a.stiffness = stiffness
-        a.damping = damping
-        return a.settlingDuration
+        LoomCurve.settlingDuration(mass: Double(mass), stiffness: Double(stiffness), damping: Double(damping))
     }
 
     public static func animateSpring(
@@ -278,8 +270,6 @@ package enum LoomCubeTurn {
 }
 
 public extension LoomRevealMotion {
-    static func position(near: Bool) -> CABasicAnimation { curve(near: near).basic(keyPath: "position") }
-
     static func flash(frame: CGRect, color: CGColor?, delay: Double, in host: CALayer) -> CALayer {
         let flash = CALayer()
         flash.actions = ["position": NSNull(), "bounds": NSNull(), "opacity": NSNull(), "backgroundColor": NSNull()]

@@ -54,7 +54,7 @@ package.targets = [
         .target(name: "LoomSIMD", dependencies: ["LoomPortableSIMD"]),
         .target(name: "LoomGeometry", dependencies: ["CLoomBridge", "LoomBridge"], swiftSettings: engineSettings),
         .target(name: "LoomCoreAnimation", dependencies: ["LoomGeometry", "CLoomBridge", "LoomBridge"]),
-        .target(name: "LoomCoreAnimationCA", dependencies: ["LoomCoreAnimation", "LoomCore", "LoomGeometry"]),
+        .target(name: "LoomCoreAnimationCA", dependencies: ["CLoomBridge", "LoomCoreAnimation", "LoomCore", "LoomGeometry"]),
         .target(name: "LoomAtomic"),
         .target(name: "LoomGame", dependencies: ["CLoomBridge", "LoomBridge", "LoomSIMD"]),
         .target(name: "LoomTiledImport", dependencies: ["CLoomBridge", "LoomBridge", "LoomGame", "LoomWireBytes"]),

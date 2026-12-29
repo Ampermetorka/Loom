@@ -63,10 +63,6 @@ public struct LoomAnimationTiming: Hashable {
         }
     }
 
-    package enum Preset: String {
-        case linear, easeIn, easeOut, easeInOut, `default`
-    }
-
     static func presetIndex(_ name: String) -> UInt8 {
         switch name {
         case "linear": return 0
