@@ -135,8 +135,14 @@ thread_local! {
     static QUEUE: RefCell<Vec<Step>> = RefCell::default();
 }
 
+#[cfg(feature = "desktop")]
+type PublicFrame = (u64, stage::runtime_render::Revision);
+#[cfg(not(feature = "desktop"))]
+type PublicFrame = ();
+
 #[derive(Clone)]
 struct Shown {
+    source: Option<PublicFrame>,
     window: gpui::AnyWindowHandle,
     view: gpui::EntityId,
     bounds: Bounds<Pixels>,
@@ -296,7 +302,7 @@ fn hand_frame(window: &Window) {
 #[cfg(not(feature = "capture"))]
 fn hand_frame(_: &Window) {}
 
-fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Option<stage::Scene> {
+fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Option<(stage::Scene, Option<PublicFrame>)> {
     hand_frame(window);
     media::sweep(cx, window);
     text::install(window.text_system().clone());
@@ -333,8 +339,17 @@ fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Opt
     }
     let scene = stage::end();
     #[cfg(feature = "desktop")]
-    let scene = RUST_PAGE.with_borrow_mut(|page| page.take()).unwrap_or(scene);
-    drawn.then_some(scene)
+    let frame = RUST_PAGE.with_borrow_mut(|pages| pages.finish_frame(scene, |key| {
+        SHOWN.with_borrow(|shown| {
+            let shown = shown.as_ref()?;
+            (shown.source == Some(key) && shown.private_page.is_none() && shown.window == window.window_handle() && shown.bounds == bounds
+                && shown.viewport == page_size(window) && shown.scale == window.scale_factor()
+                && shown.scene.is_still()).then(|| shown.scene.clone())
+        })
+    }));
+    #[cfg(not(feature = "desktop"))]
+    let frame = (scene, None);
+    drawn.then_some(frame)
 }
 
 #[cfg(feature = "desktop")]
@@ -728,7 +743,13 @@ pub fn loom_host_page_public_picture(handle: u64, width: f32, height: f32, scale
 
 #[ffi_export]
 pub fn loom_host_page_fallback(page: char_p::Ref<'_>, reason: char_p::Ref<'_>) {
-    log_page_failure(page.to_str(), reason.to_str())
+    let handle = page.to_str().parse::<u64>().unwrap_or_default();
+    #[cfg(feature = "desktop")]
+    let revision = loom_bridge::with_page_snapshot(handle, |s| s.revision).unwrap_or_default();
+    #[cfg(not(feature = "desktop"))]
+    let revision = 0;
+    let reason = reason.to_str().strip_prefix("prepare surface ").unwrap_or(reason.to_str());
+    log_page_failure(&format!("{handle}@{revision}"), &format!("prepare surface: {reason}, omit"))
 }
 
 pub(crate) fn log_page_failure(page: &str, reason: &str) {
@@ -886,12 +907,12 @@ fn restage(window: &mut Window, cx: &mut App) {
     else {
         return window.refresh();
     };
-    let Some(scene) = stage_frame(shown.bounds, window, cx) else { return };
+    let Some((scene, source)) = stage_frame(shown.bounds, window, cx) else { return };
     if scene.looks_like(&shown.scene) && !shown.waits && !field::moved() && !access::changed() {
         if scene != shown.scene {
             refresh_cursor(window, cx);
         }
-        SHOWN.set(Some(Shown { scene, ..shown }));
+        SHOWN.set(Some(Shown { scene, source, ..shown }));
         surface::unchanged();
         settle(window, cx);
     } else {
@@ -902,7 +923,7 @@ fn restage(window: &mut Window, cx: &mut App) {
             window.refresh();
         }
         let steps = steps.or_else(|| stage::Steps::whole(&scene, shown.steps.as_deref(), shown.scale, cx)).map(Rc::new);
-        NEXT.set(Some(Shown { scene, steps, waits: false, ..shown }));
+        NEXT.set(Some(Shown { scene, source, steps, waits: false, ..shown }));
     }
 }
 
@@ -1355,13 +1376,13 @@ impl Render for Page {
                 let staged = next.or_else(|| {
                     stage::expect_single_frame();
                     text::private::LIVE.set(None);
-                    let scene = stage_frame(bounds, window, cx)?;
+                    let (scene, source) = stage_frame(bounds, window, cx)?;
                     let private_page = text::private::LIVE.take();
                     #[cfg(feature = "capture")]
                     let private_page = private_page.filter(|_| !CAPTURING.get());
                     let is_still = private_page.is_none() && scene.is_still();
                     let steps = is_still.then(|| Rc::new(stage::Steps::new(&scene, scale, cx)));
-                    Some(Shown { window: handle, view: window.current_view(), bounds, viewport, scale, scene, private_page, steps, is_marked: stage::SHOWS_DAMAGE.get(), waits: false })
+                    Some(Shown { source, window: handle, view: window.current_view(), bounds, viewport, scale, scene, private_page, steps, is_marked: stage::SHOWS_DAMAGE.get(), waits: false })
                 });
                 let Some(shown) = staged else {
                     if !window.is_visible() {
@@ -2671,7 +2692,7 @@ mod step_tests;
 mod touch_tests;
 
 #[cfg(all(test, feature = "capture"))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use gpui::TestAppContext;
 
@@ -3185,7 +3206,7 @@ mod tests {
         static PEAK_HELD_PICTURES: Cell<usize> = const { Cell::new(0) };
     }
 
-    fn open_page(document: &str, scale: f64, is_still: bool, is_inactive: bool) -> u64 {
+    pub(crate) fn open_page(document: &str, scale: f64, is_still: bool, is_inactive: bool) -> u64 {
         open_page_with(document, scale, if is_still { 4 } else { 0 } | if is_inactive { 64 } else { 0 })
     }
 

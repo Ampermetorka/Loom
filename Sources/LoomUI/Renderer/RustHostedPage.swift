@@ -505,9 +505,8 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         (concealed, hasAirborne, holds, landing, skipsEntrances, pulsed) = ([], false, [], [], false, [])
         (heldPagers, pagerStepped, marked, keyTarget) = ([:], true, nil, nil)
         if (runtime.delegate as? Screen)?.painter.reusesChildren == false { _ = runtime.pageSession?.handle?.observe([.string("listChildren"), .bool(false)]) }
-        guard let active = runtime.pageSession, active.leasePageRows(runtime.pageResourceLists ?? []), active.render(surface.values(now, names), [], theme: (colors, .null)) else { return false }
+        guard let active = runtime.pageSession, active.leasePageRows(runtime.pageResourceLists ?? []), active.render(surface.values(now, names), [], theme: (colors, .null)), active.handle != nil else { return false }
         session = active
-        guard page != nil else { return false }
         if rowRules != RowRules() { sendRowRules() }
         return readMotion()
     }

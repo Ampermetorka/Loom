@@ -131,8 +131,21 @@ impl Default for Pose {
     }
 }
 
+fn failure_reason(error: Error) -> &'static str {
+    match error {
+        Error::Effect | Error::SegmentsGlass => "unsupported effect",
+        Error::Geometry => "invalid geometry",
+        Error::Index => "invalid reference",
+        Error::Limit => "display limit",
+        Error::Group => "invalid group",
+        Error::Surface => "invalid surface",
+        Error::Resource => "unavailable resource",
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Omission {
+    scope: loom_render::recovery::Scope,
     at: usize,
     end: usize,
     element: u32,

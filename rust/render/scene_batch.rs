@@ -877,7 +877,9 @@ impl Painter<'_> {
                 _ => return result,
             };
             if at < limit && limit <= range.end {
-                recovery.failed = Some(super::Omission { at, end: limit, element: command.element, error });
+                use loom_render::recovery::Scope;
+                let scope = if matches!(command.step, Step::Group { .. }) { Scope::Group } else { Scope::Item };
+                recovery.failed = Some(super::Omission { at, end: limit, element: command.element, scope, error });
             }
         }
         result
@@ -3681,6 +3683,7 @@ fn a_rejected_group_never_draws_its_children_or_loses_its_siblings() {
     assert!(recovery.retry());
     assert_eq!(recovery.omitted.len(), 1);
     assert_eq!(recovery.omitted[0].element, 1);
+    assert_eq!(recovery.omitted[0].scope, loom_render::recovery::Scope::Group);
     let mut local = host::Stage::default();
     host::swap(&mut local);
     host::begin(host::rect(0., 0., 64., 64.), 1.);

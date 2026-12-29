@@ -54,9 +54,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var rustPageNow: Double { rustPageTime.map { $0.shown + clock.uptime() - $0.at } ?? clock.now }
 
     private func decline(_ reason: String, reported: Bool = false) -> Bool {
-        rustDragWindow = nil
-        if !reported && fallbackReason != reason { loom_host_page_fallback(String(hostedPage?.handle ?? 0), reason) }
-        fallbackReason = reason
+        if !reported && fallbackReason != reason { loom_host_page_fallback(String(hostedPage?.handle ?? runtime.pageSession?.handle?.id ?? 0), reason) }
+        (rustDragWindow, fallbackReason) = (nil, reason)
         return false
     }
 
@@ -197,16 +196,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func prepareRustPage(_ size: CGSize, _ scale: Double, _ time: Double) -> DisplayPage? {
         painter.resetWake()
         if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }
-        guard let handle = hostedPage?.handle else { return nil }
+        guard let handle = hostedPage?.handle else { _ = decline("hosted page lost"); return nil }
         rustPageTime = (time, clock.uptime())
         if let next = takeFocusReveal() { hostedPage?.revealFocus(next) }
-        guard runtime.pageSession?.adoptFrames(runtime) == true else { return nil }
+        guard runtime.pageSession?.adoptFrames(runtime) == true else { _ = decline("host frames unavailable"); return nil }
         if let held = bar.held, !fieldIsVisible(held) { bar.letGo() }
         if documentLiveScroll != nil { if liveScrollRests { endLiveScroll() } else { followLiveScroll() } }
         let left = leaving != nil && takeWantedFocus()
         let closedSearch = syncSearches()
         if painter.flights?.update(self) == true || closedSearch || left || runtime.hasPendingChanges {
-            guard updateHostedPage(size, scale: scale, time: time) == nil, runtime.pageSession?.adoptFrames(runtime) == true else { return nil }
+            if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }
+            guard runtime.pageSession?.adoptFrames(runtime) == true else { _ = decline("host frames unavailable"); return nil }
         }
         if document.uses(.steps) {
             runtime.root.forEachInSubtree { e in if e.kind == .tokenField, e.textLayout is TokenList { type.tokens(e).presented() } }
