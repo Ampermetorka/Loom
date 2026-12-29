@@ -304,7 +304,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     #endif
 
     var presentationUpdate: LoomPresentationUpdate<LoomTheme>?
-    private var scrollOffsetsToPreserve: Set<ObjectIdentifier> = []
+    private var preservesScrollOffset = false
 
     public var preservesTextSelectionOnThemeChange = false
 
@@ -662,7 +662,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         handling += 1
         body()
         handling -= 1
-        if scheduled { update(force: false, offMainShaping: shapesOffMain) }
+        if scheduled { update(force: false) }
     }
 
     @discardableResult
@@ -747,7 +747,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             retired.endLazyRowResources(detach: discardDrawing)
             retired.stopSources()
             retiringLazyRuntime = false
-            (heldUpdate, heldPins) = (nil, nil)
             pendingHostTextLayout.removeAll()
         } else { retired.stopSources(); discardDrawing(retired.root) }
         focus(nil)
@@ -1205,19 +1204,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard scheduled else { waitsForScroll = false; return }
         let wait = Self.scrolledAt + Self.scrollRest - CACurrentMediaTime()
         waitsForScroll = wait > 0 && (window == nil || isHiddenOrHasHiddenAncestor)
-        guard waitsForScroll else { return update(force: false, offMainShaping: shapesOffMain) }
+        guard waitsForScroll else { return update(force: false) }
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in if self?.waitsForScroll == true { self?.flushScheduled() } }
     }
 
     public var shapesOffMain = true
-    private var shapingInFlight = false, heldUpdate: UpdateResult?, heldPins: [LoomScrollPin]?
     private(set) var committed = false
     private static var shapingQueue: DispatchQueue { LoomPipeline.shapingQueue }
-    public var hasPendingUpdate: Bool { scheduled || shapingInFlight || heldUpdate != nil || runtime.hasPendingChanges || runtime.hasPendingLazyRowRemovals }
-
-    private struct RasterGuess {
-        let key: TextKey, width: CGFloat, color: CGColor, size: CGSize, padW: CGFloat?, padH: CGFloat?, scale: CGFloat, inset: Insets, align: Align, space: CGColorSpace
-    }
+    public var hasPendingUpdate: Bool { scheduled || runtime.hasPendingChanges || runtime.hasPendingLazyRowRemovals }
 
     public func updateNow() { updateNow(force: !committed || heldRows.needsPlacement) }
 
@@ -1226,7 +1220,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if presentationUpdate == nil { rustPage?.flushPendingSync() }
     }
     func forceUpdate() { update(force: true) }
-    package func updateIfPending() { if runtime.hasPendingChanges || heldUpdate != nil || !committed { updateNow() } }
+    package func updateIfPending() { if runtime.hasPendingChanges || !committed { updateNow() } }
 
     public func releaseRowPins(duration: Double = 0, timing: CAMediaTimingFunction = CAMediaTimingFunction(name: .easeOut)) {
         plugin(LoomRowPins.self)?.release(duration: duration, timing: timing)
@@ -1248,7 +1242,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         renderer.quietAppears = true; body(); renderer.quietAppears = wasQuiet
     }
 
-    func preparePreservedScrollOffset(_ scroll: Element) { scrollOffsetsToPreserve.insert(ObjectIdentifier(scroll)) }
+    func preparePreservedScrollOffset(_: Element) { preservesScrollOffset = true }
     func updateForMinimalReveal() { if !committed || hasPendingUpdate { updateNow() } }
 
     func updateForReorder(animation: Double, curve: LoomCurve?) {
@@ -1262,19 +1256,19 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return result
     }
 
-    func update(force requestedForce: Bool, animation reorderAnimation: Double? = nil, curve: LoomCurve? = nil, offMainShaping: Bool = false) {
+    func update(force requestedForce: Bool, animation reorderAnimation: Double? = nil, curve: LoomCurve? = nil) {
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
         let force = requestedForce || frameSizeUpdateRequiresForce || isRescaling
         frameSizeUpdateRequiresForce = false
         if presentationUpdate != nil { presentationUpdate?.render(force: force); return }
-        (listScrollWindow, accessibilityGroupContext, scheduled) = (nil, nil, false)
+        (accessibilityGroupContext, scheduled) = (nil, false)
         if !updating, tokens.isStale(in: runtime) { applyTheme(LoomThemeRequest(tokenBase ?? appliedTheme)) }
         if !committed, runtime.pageSession != nil { runtime.publishViewSize(bounds.size) }
         let rustOwns = rustOwnsLayout
         if rustOwns, rustPage?.isLive == true, !requestedForce, !isRescaling, committed, !updating,
            reorderAnimation == nil, curve == nil, rowMotion == nil, content.frame.size == bounds.size || rustPage?.isColored == false,
-           !runtime.hasPendingTreeChanges, pendingHostTextLayout.isEmpty, heldUpdate == nil, !revealsHeldLayouts,
-           scrollRequests.isEmpty, scrollOffsetsToPreserve.isEmpty,
+           !runtime.hasPendingTreeChanges, pendingHostTextLayout.isEmpty, !revealsHeldLayouts,
+           scrollRequests.isEmpty, !preservesScrollOffset,
            !applyScrollInsets() {
             let resized = content.frame.size != bounds.size, changed = resized || runtime.hasPendingChanges
             runtime.deferFlushForRust(); rustDeferredLayout = true
@@ -1299,22 +1293,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if renderer.tracksHostedGlass { renderer.hostedGlassChecked = nil }
             if renderer.hasPlayableMedia || renderer.parkedHostedGlass.count > 0 { scheduleInlinePlayback() }
         }
-        let t0 = CACurrentMediaTime(), preservedOffsets = scrollOffsetsToPreserve
-        scrollOffsetsToPreserve.removeAll(keepingCapacity: true)
+        let t0 = CACurrentMediaTime()
+        preservesScrollOffset = false
         traceGlideUpdate("begin")
-        let pins = heldPins?.compactMap { heldPin in
-            guard !preservedOffsets.contains(ObjectIdentifier(heldPin.scroll)) else { return nil }
-            var pin = heldPin
-            pin.offset = pin.scroll.scrollPosition
-            return pin
-        } ?? capturePins(excluding: preservedOffsets)
-        heldPins = nil
-        let counts = pins.isEmpty ? [] : runtime.lazyForEaches.map { ($0, $0.rowCount) }
         let revealLists = pendingReveal?.isMinimal == true ? LoomListStamps(runtime) : nil
         var result = flushRuntime()
         if !result.isEmpty { placedForInput = nil }
         if let revealLists, reorderAnimation != nil || revealLists.differ(in: runtime) { recheckPendingMinimalReveal() }
-        if var held = heldUpdate { heldUpdate = nil; held.merge(result); result = held }
         if runtime.mergeLazyRowRemovals(into: &result.removed) { result.needsLayout = true }
         if revealsHeldLayouts { revealsHeldLayouts = false; result.needsLayout = true }
         if !pendingHostTextLayout.isEmpty {
@@ -1329,7 +1314,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var removed = result.removed
         var listMoves = LoomNotedListMoves()
         if animatesEnteringListMoves || tracksListMoveRows { listMoves.note(result.lazyRowMoves, isDrawn: hasRowProjection) }
-        layoutEngine.rowsResized = false
         runtime.mergeLazyRowRemovals(into: &removed)
         renderer.liveResizing = isLiveResizing
         let holdsStill: Bool = renderer.suppressesLayoutAnimations
@@ -1340,9 +1324,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 anchorDuringScale(slider, at: center.y)
             }
         }
-        for pin in pins where pin.shift != 0 { anchoringPage?.noteRowShift(pin.scroll, by: pin.shift) }
         let t2 = CACurrentMediaTime()
-        let change = LoomUpdateChange(result, isForced: force, rowsChanged: layoutEngine.rowsResized || counts.contains { $0.0.rowCount != $0.1 }, fieldsChanged: fieldHeightsChanged(),
+        let change = LoomUpdateChange(result, isForced: force, rowsChanged: result.changesChildren, fieldsChanged: fieldHeightsChanged(),
                                       holdsStill: holdsStill, requested: reorderAnimation, structuralDuration: structuralAnimation)
         let structural = change.isStructural, animation = change.duration
         let crossfades = animation > 0 && tracksListMoveRows && reorder == nil ? listMoves.crossfades(in: runtime, whenSeenThroughout: crossfadesListMoves) : []
@@ -1483,7 +1466,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func restRows(_ on: Bool) {
-        if !on { if refuseSwift("draw.rows") { return }; wakeSwiftLayout() }
+        if !on { _ = refuseSwift("draw.rows") }
     }
     @discardableResult
     func publishSettlingGeometry() -> Bool { runtime.publishGeometry(feedback: .heldFor(seconds: 0.25, now: ProcessInfo.processInfo.systemUptime)) }
@@ -3421,7 +3404,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var lazyGridKeep: CGFloat = 1.5
     public var prefetchBudget: Int = 6
     public var prefetchSlice: Double = 0.001
-    public var coalescesListScrollUpdates = true { didSet { listScrollWindow = nil } }
+    public var coalescesListScrollUpdates = true
     public var animatesEnteringListMoves = false
     public var crossfadesListMoves = false
     public var fadesOffscreenListMoves = false
@@ -3433,7 +3416,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private var prefetchScheduled = false, prefetchPending = false
     var hasPendingPrefetch: Bool { prefetchPending || prefetchScheduled }
-    private var listScrollWindow: (scroll: ObjectIdentifier, offsets: Range<CGFloat>)?
 
     private func schedulePrefetch() {
         guard prefetchPending, !prefetchScheduled, !isLiveResizing else { return }
@@ -3441,37 +3423,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func hasRowProjection(_ root: Element) -> Bool { root.rendered || root.renderObject != nil || root.children.contains(where: hasRowProjection) }
-
-    @inline(__always) func heldBlocksFastPath(_ scroll: Element) -> Bool { heldRows.holds(scroll, firstScroll: firstScroll()) }
-
-    private var scrollListsCache: (generation: Int, scroll: ObjectIdentifier, lists: [Element])?
-
-    private func lazyLists(in s: Element) -> [Element] {
-        let generation = runtime.lazyListGeneration, id = ObjectIdentifier(s)
-        if let c = scrollListsCache, c.generation == generation, c.scroll == id { return c.lists }
-        let lists = runtime.lazyForEaches.filter { $0.verticalListPlace?.scroll === s }
-        scrollListsCache = (generation, id, lists)
-        return lists
-    }
-
-    func capturePins(limit: Int = LoomScrollPin.rowLimit, only: Element? = nil, excluding: Set<ObjectIdentifier> = []) -> [LoomScrollPin] {
-        var pins: [LoomScrollPin] = []
-        let scrolls = only.map { [$0] } ?? rustPage?.liveScrolls ?? []
-        for s in scrolls where s.kind == .scroll && s.rendered && !excluding.contains(ObjectIdentifier(s)) {
-            pins.append(LoomScrollPin(s, held: heldBlocksFastPath(s)))
-        }
-        let changes = limit == 1 || runtime.hasPendingChanges
-        for fe in only.map({ lazyLists(in: $0) + runtime.lazyForEaches.filter { $0.layoutParent?.kind == .hlist } }) ?? runtime.lazyForEaches where changes || fe.layoutParent?.kind != .hlist {
-            guard LoomScrollPin.hasPlacedRows(fe), let (s, top) = fe.listPlace else { continue }
-            if s.kind == .hscroll, s.rendered, !excluding.contains(ObjectIdentifier(s)), !pins.contains(where: { $0.scroll === s }), case let pin = LoomScrollPin(s, held: false), pin.takesRows { pins.append(pin) }
-            guard let k = pins.firstIndex(where: { $0.scroll === s }), pins[k].takesRows else { continue }
-            var shown = pins[k].offset
-            if s.kind == .scroll, let l = s.renderObject as? ScrollLayer, l.hasResiduals, l.activeNavigation == nil { shown += l.residualOffsetY() }
-            pins[k].pinRows(of: fe, top: top, shownOffset: shown, settled: nil, limit: limit, unmeasured: limit == 1 && s.kind == .hscroll)
-        }
-        for k in pins.indices { pins[k].sortRows() }
-        return pins
-    }
 
     private func listMoveRowOwner(_ element: Element) -> ObjectIdentifier? {
         var child = element
@@ -3648,8 +3599,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public var isApplyingScroll: Bool { applyingScrollDepth > 0 }
-    private var applyingScrollDepth = 0, resumingNavigation = false
-    public private(set) var scrollAppliedWithinListWindow = false
+    private var applyingScrollDepth = 0
+    public var scrollAppliedWithinListWindow: Bool { false }
 
     private var scrollsRestSwiftLayout: Bool {
         rustPage?.isLive == true && rustOwnsLayout && !runtime.isPreparingLazyRowResource && !retiringLazyRuntime
@@ -3658,7 +3609,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func restSwiftScrolls() { if !rustDeferredLayout, scrollsRestSwiftLayout { rustDeferredLayout = true } }
 
     func applyScroll(_ e: Element) {
-        applyingScrollDepth += 1; scrollAppliedWithinListWindow = false
+        applyingScrollDepth += 1
         defer {
             if !scrollMotionStep { rustPage?.flushPendingSync() }
             applyingScrollDepth -= 1
@@ -3672,7 +3623,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard source === runtime else { return }
         syncRustPage(.scroll)
         for p in plugins where listens(p) { p.didScroll(self, e) }
-        if !resumingNavigation { notifyScrollObservers(e, runtime: source) }
+        notifyScrollObservers(e, runtime: source)
     }
 
     func prepareScrollLookup() { if !joinedWindow { rustPage?.flushPendingSync() }; if !updating { restSwiftScrolls() } }

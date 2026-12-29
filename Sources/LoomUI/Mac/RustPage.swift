@@ -957,7 +957,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if adoptOffset || view.rustDeferredLayout, lostScroll(from: places, to: scrolls) {
             view.wakeSwiftLayout(); elements = nil
         }
-        let shifted = adoptOffset ? [] : places.filter { $0.shift != 0 }
         places.removeAll(keepingCapacity: true); guard !scrolls.isEmpty else { return [] }
         var known = elements ?? view.runtime.scrollElements(), counts: [Int32: Int] = [:]
         if !adoptOffset, view.rustDeferredLayout { known.merge(pageStrips.mapValues { [$0] }) { built, _ in built } }
@@ -986,8 +985,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 if moved, !deferred, !view.natives.isEmpty { slipped.append(element) }
                 else if moved, scroll.row != nil { deferRowReport(element) }
             }
-            var place = LoomRustPlace(element, scroll, in: view.runtime, deferred: deferred)
-            place.shift = shifted.first { $0.instance == scroll.instance && $0.element === element }?.shift ?? 0
+            let place = LoomRustPlace(element, scroll, in: view.runtime, deferred: deferred)
             places.append(place)
             let stretched = element.kind == .scroll && element.scrollPosition != scroll.offset.y
             if !isBuilt, !adoptOffset || stretched, let request = place.request(deferred: deferred) { result.append(request) }
@@ -1013,15 +1011,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return true
     }
 
-    func noteRowShift(_ scroll: Element, by delta: CGFloat) {
-        guard let index = places.firstIndex(where: { $0.element === scroll && $0.row != nil }) else { return }
-        places[index].shift += delta
-    }
-
-
     func adoptRustScrolls() {
         if !pagePins.isEmpty { showPinned() }
-        for index in places.indices { places[index].adopt() }
+        for place in places { place.adopt() }
     }
 
     func adopt(_ overlay: CALayer, frame: CGRect) {
@@ -1170,7 +1162,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
     }
 
-    func isStatic(_ e: Element) -> Bool { places.isEmpty || view.rustNativeBlocker == nil || !sequence(first: e, next: { $0.parent }).contains { $0.kind.isScroll } }
     var hasUpperPlane: Bool { display.hasUpperContent }
     func hitsForeground(_ point: CGPoint) -> Bool? {
         guard view.rustDeferredLayout, var reply = answer([.string("foreground"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
@@ -1731,7 +1722,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         for key in moves where selectionMark.animation(forKey: key) == nil { letters.animation(forKey: key).map { selectionMark.add($0, forKey: key) } }
     }
 
-    func scrollShift(_ element: Element) -> CGFloat { isLive && !view.rustDeferredLayout ? places.first { $0.element === element }?.shift ?? 0 : 0 }
     func isScrolling(_ element: Element) -> Bool { places.contains { $0.element === element } }
 
     func lastLayer(of element: Element) -> CALayer? {
@@ -2553,7 +2543,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         view.readNativeState(page)
         if view.scrollIndex.live == nil { view.scrollIndex.live = { [weak self] in self?.indexedScroll($0) } }
         view.applyScrollInsets()
-        (isLive, hasFailed) = (true, false); view.restRows(true); schedule()
+        (isLive, hasFailed) = (true, false); schedule()
         if !view.renderer.createdSincePause.isEmpty { view.syncInactivePause() }
         if runtime.document.hasScrollPaths, !drawn.isEmpty { view.plugin(LoomScrollPaths.self)?.didRender(view) }
     }

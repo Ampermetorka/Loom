@@ -108,7 +108,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     }
     var navigating = false
     var quietAppears = false
-    var restingRows = LoomRestingRows()
     var scrolls: [ObjectIdentifier: Element] = [:]
     var textSystem: TextSystem?
     var pointerTransforms: LoomPointerTransforms?
