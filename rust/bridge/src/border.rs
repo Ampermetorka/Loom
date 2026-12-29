@@ -5024,6 +5024,14 @@ extern "C" fn loom_shader_sprites(
     })
 }
 
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct LoomShaderWork {
+    count: usize,
+    boxes: f64,
+    covered: f64,
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_shader_records(
     id: u64,
@@ -5034,26 +5042,33 @@ extern "C" fn loom_shader_records(
     count: usize,
     packed: *const f32,
     length: usize,
+    texture: *const u8,
+    bytes: usize,
+    columns: usize,
+    linear: bool,
+    allow_nonfinite_args: bool,
     out: *mut f32,
     floats: usize,
     sample: Option<Sample>,
     context: u64,
 ) -> u32 {
     guard(FAILED, || {
-        if count > 33 || length > 20 * 16384 || floats > 4 * shader::MAX_PIXELS {
+        if bytes > (4 << 20) || count > 33 || length > 20 * 16384 || floats > 4 * shader::MAX_PIXELS {
             return REFUSED;
         }
-        edit_from_two(
+        change(
             (params, count),
             (packed, length),
+            (if bytes == 0 { no_input() } else { texture }, bytes),
             (out, floats),
-            |params, packed, out| {
+            |params, packed, pixels, out| {
                 shader::records(
                     id,
                     [x, y],
                     width,
                     params,
                     packed,
+                    shader::Atlas { pixels, width: columns, linear, allow_nonfinite_args },
                     out,
                     &mut sampler(sample, context),
                 )
@@ -8240,6 +8255,20 @@ control_calls! {
                 crate::vectors::trace(id, part, verbs?, points?, dash?, commands?, coordinates?)
             }))
         }))).unwrap_or_default()
+    };
+}
+
+control_calls! {
+    fn loom_shader_workload(packed:*const f32,length:usize,width:usize,height:usize,x:f32,y:f32) -> LoomShaderWork = LoomShaderWork::default(), {
+        if length > 20 * 16384 || !length.is_multiple_of(20) { return LoomShaderWork::default() }
+        lend(packed, length, |items| {
+            let (count, boxes, covered) = shader::workload(items.unwrap_or_default(), width, height, [x, y]);
+            LoomShaderWork { count, boxes, covered }
+        })
+    };
+    fn loom_shader_bgra(rgba:*const f32,count:usize,covers:bool,bytes:*mut u8,length:usize) -> u32 = FAILED, {
+        if count != length || length > 4 * shader::MAX_PIXELS { return REFUSED }
+        edit_from_two((rgba, count), (no_input(), 0), (bytes, length), |rgba, _, out| shader::bgra(rgba, covers, out))
     };
 }
 
