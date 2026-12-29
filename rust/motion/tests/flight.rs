@@ -262,7 +262,9 @@ fn testCoverageIsTheVisiblePartOfTheLandingPlace() {
     for (x, y, z) in [(0., 0., 1.), (80., 0., 0.5), (80., 90., 0.25), (400., 0., 0.)] {
         assert_eq!(l(0.).coverage(p(x, y)), z)
     }
+    assert_eq!(l(0.).area, 800.);
     assert_eq!(l(-20.).area, 400.);
+    assert_eq!(l(500.).area, 0.);
     assert_eq!(l(-20.).coverage(Point::default()), 1.);
     assert_eq!(l(500.).coverage(p(900., 0.)), 1.)
 }

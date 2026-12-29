@@ -104,19 +104,6 @@ final class ModalMorphFramesTests: XCTestCase {
         XCTAssertEqual(frames.last?.landingOffset, .zero)
     }
 
-    func testCoverageIsTheVisiblePartOfTheLandingPlace() {
-        let landing = ModalMorphLanding(frame: CGRect(x: 0, y: 0, width: 40, height: 20), viewport: CGRect(x: 0, y: 0, width: 100, height: 100))
-        XCTAssertEqual(landing.coverage(at: .zero), 1)
-        XCTAssertEqual(landing.coverage(at: CGPoint(x: 80, y: 0)), 0.5)
-        XCTAssertEqual(landing.coverage(at: CGPoint(x: 80, y: 90)), 0.25)
-        XCTAssertEqual(landing.coverage(at: CGPoint(x: 400, y: 0)), 0)
-        let clipped = ModalMorphLanding(frame: CGRect(x: -20, y: 0, width: 40, height: 20), viewport: CGRect(x: 0, y: 0, width: 100, height: 100))
-        XCTAssertEqual(clipped.area, 400)
-        XCTAssertEqual(clipped.coverage(at: .zero), 1)
-        let hidden = ModalMorphLanding(frame: CGRect(x: 500, y: 0, width: 40, height: 20), viewport: CGRect(x: 0, y: 0, width: 100, height: 100))
-        XCTAssertEqual(hidden.coverage(at: CGPoint(x: 900, y: 0)), 1)
-    }
-
     func testContentIsAtLeastOnePointLarge() {
         XCTAssertEqual(ModalMotion.contentSize(CGSize(width: 0.5, height: -3)), CGSize(width: 1, height: 1))
         XCTAssertEqual(ModalMotion.contentSize(CGSize(width: 30, height: 20)), CGSize(width: 30, height: 20))

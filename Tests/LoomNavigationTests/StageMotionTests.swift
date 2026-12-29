@@ -55,10 +55,4 @@ final class StageMotionTests: XCTestCase {
         XCTAssertEqual(rows.add(height: 20, realHeight: 26), 70)
         XCTAssertEqual(rows.overflow, 6)
     }
-
-    func testDismissedHeaderTravelsAboveTheStage() {
-        XCTAssertEqual(loom_nav_dismiss(10, 40), 50)
-        XCTAssertEqual(loom_nav_dismiss(-10, 40), 30)
-        XCTAssertTrue(loom_nav_dismiss(-40, 40).isNaN)
-    }
 }

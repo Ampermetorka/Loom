@@ -86,9 +86,7 @@ LoomBackPlan loom_nav_back_plan(LoomStageInput stage, LoomRouteInput active, Loo
 typedef struct { double reserved, bottom, top, overflow; } LoomHeaderStep;
 uint8_t loom_nav_stage_change(double model, double target, bool running, double shown, double duration, bool animated);
 LoomHeaderStep loom_nav_header(double reserved, double bottom, double height, double realHeight);
-double loom_nav_dismiss(double top, double height);
 LoomControlRect loom_nav_corners(bool bl, bool br, bool tr, bool tl, double rounded, double square);
-double loom_nav_landing(LoomControlRect frame, LoomControlRect viewport, double area, double x, double y);
 bool loom_nav_moves(double width, double height);
 bool loom_nav_morph(bool reduced, bool content, LoomControlRect control, LoomControlRect modal);
 uint8_t loom_nav_stop(intptr_t generation, intptr_t current, bool opening, bool lands);

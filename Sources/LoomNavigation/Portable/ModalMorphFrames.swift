@@ -19,11 +19,6 @@ extension LoomModalStyle {
 
 struct ModalMorphLanding {
     let frame: CGRect, viewport: CGRect
-    var area: CGFloat { loom_nav_landing(.init(frame), .init(viewport), .nan, 0, 0) }
-
-    func coverage(at offset: CGPoint) -> CGFloat {
-        loom_nav_landing(.init(frame), .init(viewport), area, offset.x, offset.y)
-    }
 }
 
 package typealias ModalMorphFrame = LoomModalFrame

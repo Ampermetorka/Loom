@@ -649,7 +649,7 @@ pub fn header(reserved: f64, bottom: f64, height: f64, real: f64) -> Header {
     }
 }
 
-use loom_motion::modal::{Corners, Landing};
+use loom_motion::modal::Corners;
 pub fn corners(bl: bool, br: bool, tr: bool, tl: bool, rounded: f64, square: f64) -> ControlRect {
     let radii = Corners {
         bottom_left: bl,
@@ -663,20 +663,6 @@ pub fn corners(bl: bool, br: bool, tr: bool, tl: bool, rounded: f64, square: f64
         y: radii.bottom_right,
         width: radii.top_right,
         height: radii.top_left,
-    }
-}
-pub fn landing(frame: ControlRect, viewport: ControlRect, area: f64, x: f64, y: f64) -> f64 {
-    let frame = frame.menu_rect();
-    let viewport = viewport.menu_rect();
-    if area.is_nan() {
-        Landing::new(frame, viewport).area
-    } else {
-        Landing {
-            frame,
-            viewport,
-            area,
-        }
-        .coverage(loom_motion::Point { x, y })
     }
 }
 
