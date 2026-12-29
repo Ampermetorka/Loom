@@ -4336,7 +4336,10 @@ impl Traversal<'_> {
         if !std::iter::successors(tree.host(element), |&e| tree.host(e)).any(|e| tree.n(e).kind == Kind::Scroll) {
             return;
         }
-        let (_, samples, at) = space.binding();
+        let (name, samples, at) = space.binding();
+        if matches!(self.spaces.get(name), Some(super::GradientSource::Host { .. })) {
+            return;
+        }
         let mut pen = Pen { element, instance, unseen: false, into };
         let height = pen.screen()[1];
         if at.is_some() || height <= 0. || frame.height <= 0. {
