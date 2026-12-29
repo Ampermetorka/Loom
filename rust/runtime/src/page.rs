@@ -4514,6 +4514,28 @@ impl<'doc> Page<'doc> {
         field: Option<crate::controls::field_display::FieldUpdate<'_>>,
         captured: Option<CapturedInstances>,
     ) -> Result<()> {
+        let mut focus_events = self.present_pass(surface, host, environment_changed, field, captured)?;
+        for _ in 0..8 {
+            if focus_events.is_empty() {
+                break;
+            }
+            self.leave_unseen_focus(host)?;
+            self.failed = true;
+            let captured = self.interaction.as_ref().map(|state| state.controls.capture(&mut self.session));
+            self.session.step(&focus_events)?;
+            focus_events = self.present_pass(surface, host, false, None, captured)?;
+        }
+        Ok(())
+    }
+
+    fn present_pass(
+        &mut self,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+        environment_changed: bool,
+        field: Option<crate::controls::field_display::FieldUpdate<'_>>,
+        captured: Option<CapturedInstances>,
+    ) -> Result<Vec<Event<'static>>> {
         self.failed = true;
         if let Some(media) = &mut self.media {
             // An overlay can be laid out on its own clock before it joins the window.
@@ -4603,7 +4625,7 @@ impl<'doc> Page<'doc> {
                 state.controls.rebind(captured, &mut self.session);
             }
             self.host_changed = true;
-            return Ok(());
+            return Ok(Vec::new());
         }
         let pause_loops = match &self.loop_pause {
             LoopPause::FollowWindow => crate::display::PauseLoops::FollowWindow,
@@ -4684,7 +4706,6 @@ impl<'doc> Page<'doc> {
                 self.session.step(&calls)?;
             }
         }
-        if !focus_events.is_empty() { self.session.step(&focus_events)?; }
         self.session.report_tabs(&mut self.layout)?;
         self.layout.look_for_more(&self.session)?;
         if let (Some(state), Some(captured)) = (&mut self.interaction, captured) {
@@ -4703,7 +4724,7 @@ impl<'doc> Page<'doc> {
             .ok_or(Error::Limit("revision"))?;
         self.follow_places()?;
         self.failed = false;
-        Ok(())
+        Ok(focus_events)
     }
 }
 
