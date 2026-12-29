@@ -164,10 +164,17 @@ fn near(value: f64, expected: f64, accuracy: f64) {
     assert!((value - expected).abs() <= accuracy, "{value} is not {expected}");
 }
 
+fn particle_wake(screen: &Screen, burst: bool) -> Option<f64> {
+    let scene = screen.page.snapshot().unwrap().display.drawing().unwrap();
+    let wake = scene.next_wake();
+    assert_eq!(scene.wake, if burst { wake } else { None });
+    wake
+}
+
 fn paced(arguments: &str, x: i32) -> Option<f64> {
     let mut screen = page(&format!("ZStack {{ Particles({arguments}).frame(width: 40, height: 40).offset(x: {x}, y: 0) }}"));
     screen.play(0.5, &[]);
-    screen.wake()
+    particle_wake(&screen, false)
 }
 
 #[test]
@@ -196,10 +203,10 @@ fn particles_that_come_back_move_at_once_and_a_finished_burst_stays_over() {
             "state x = 0\non move(to) {{ x = to }}\nZStack {{ Particles({}birthRate: 10, lifetime: 1, velocity: 1, scale: 0.05).frame(width: 40, height: 40).offset(x: x, y: 0) }}",
             if burst { "duration: 0.5, " } else { "" }
         ));
-        assert_eq!(screen.wake(), SLOW);
+        assert_eq!(particle_wake(&screen, burst), SLOW);
         for (time, x) in [(0.1, away), (3., 0)] {
             screen.play(time, &[Event::Handler("move", &[Input::Int(x)])]);
-            assert_eq!(screen.wake(), if x == 0 && !burst { SLOW } else { None }, "{burst} {away} {time}");
+            assert_eq!(particle_wake(&screen, burst), if x == 0 && !burst { SLOW } else { None }, "{burst} {away} {time}");
         }
         assert_eq!(screen.found().unwrap().sparks.is_empty(), burst);
     }
