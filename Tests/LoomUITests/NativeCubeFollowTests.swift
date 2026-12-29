@@ -5,13 +5,9 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class FlippedPage: NSView {
-    override var isFlipped: Bool { true }
-}
-
 private final class CubePage: LoomHostFramedControl {
     let view: NSView = {
-        let view = FlippedPage()
+        let view = FlippedContainer()
         view.wantsLayer = true
         return view
     }()

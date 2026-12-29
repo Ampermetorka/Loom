@@ -319,7 +319,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         movedMedia.removeAll()
         for slot in media.mounts.values { retireSlot(slot.element) }
         mediaStale = true
-        media = LoomPageSlots(); view.followCubes(media); mediaHosts.removeAll(); mediaRaised.removeAll(); lifted.removeAll(); mediaScrolls.removeAll(); mediaPins.removeAll(); mediaOrder = nil
+        media = LoomPageSlots()
+        view.followCubes(media)
+        mediaHosts.removeAll(); mediaRaised.removeAll(); lifted.removeAll(); mediaScrolls.removeAll(); mediaPins.removeAll(); mediaOrder = nil
     }
     private func retireSlot(_ element: Element) {
         view.controlElements[ObjectIdentifier(element)] = nil
