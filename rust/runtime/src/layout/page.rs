@@ -2388,6 +2388,11 @@ impl PageLayout {
         if self.is_pointed {
             self.wear_state(session, instance, e, kind, props, &mut next.paint)?;
         }
+        if session.is_protected(instance.identity) && next.effects.as_ref().is_none_or(|fx| !fx.guarded) {
+            let mut fx = next.effects.as_deref().cloned().unwrap_or_default();
+            fx.guarded = true;
+            next.effects = Some(std::sync::Arc::new(fx));
+        }
         self.bound[e as usize].dynamic_layer = next.dynamic_layer;
         let mut side = self.bound[e as usize].side;
         let transition = next.transition.map(|id| session.values().string(id)).transpose()?.unwrap_or("");
