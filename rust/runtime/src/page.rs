@@ -55,6 +55,7 @@ pub struct Surface {
     pub reduces_transparency: bool,
     pub flat_glass: bool,
     pub nests_glass: bool,
+    pub raises_thumbs: bool,
     pub overflows_viewport: bool,
     pub inactive: bool,
     pub app_active: bool,
@@ -4843,6 +4844,7 @@ impl<'doc> Page<'doc> {
         }
         self.layout.reduces_transparency = surface.reduces_transparency;
         self.layout.nests_glass = surface.nests_glass;
+        self.layout.raises_thumbs = surface.raises_thumbs;
         self.layout.overflows_viewport = surface.overflows_viewport;
         self.layout.button_feedback = surface.button_feedback;
         self.layout.scrollers.style = surface.indicator;

@@ -2452,20 +2452,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     var pointerCensus: PointerCensus { runtime.pointerCensus }
 
-    private func liftToggle(at p: CGPoint) {
-        guard let (t, _) = hit(runtime.root, p, { $0.kind == .toggle && !$0.style.disabled }), let l: ToggleLayer = pressLayer(t) else { return }
-        l.setLifted(true)
-        (liftedToggle, toggleDrag) = (l, LoomToggleDrag.Session(element: t, at: p, shown: l.isOn, value: t.style.value != 0))
-        watchPress()
-    }
-
-    private func dropToggle() {
-        liftedToggle?.setDragOffset(0, animated: true)
-        liftedToggle?.setLifted(false)
-        (liftedToggle, toggleDrag) = (nil, nil)
-        stopWatchingPress()
-    }
-
     private func pressText(at p: CGPoint) -> Bool {
         pressedTextAction = textActionHit(at: p)
         pressedLink = pressedTextAction == nil ? link(at: p) : nil
@@ -2474,41 +2460,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func dropLongPress() { longPress?.cancel(); longPress = nil }
     private func releasePress() { if let e = pressed { pressed = nil; setPressed(e, false) } }
 
-    private func dragToggle(to p: CGPoint) -> Bool {
-        guard var d = toggleDrag, let l = liftedToggle else { return false }
-        let dragged = d.move(to: p, unit: l.unit, mirrored: d.element?.style.flipsForRightToLeft == true)
-        toggleDrag = d
-        guard dragged else { return true }
-        l.setDragOffset(d.motion.offset)
-        if d.motion.side != l.isOn { l.move(to: d.motion.side, animated: true) }
-        return true
-    }
-
-    @discardableResult
-    func cancelToggleDrag() -> Bool {
-        guard let d = toggleDrag, let l = liftedToggle else { return false }
-        l.setDragOffset(0)
-        if let e = d.element { l.move(to: e.style.value != 0, animated: false) }
-        l.setLifted(false, animated: false)
-        (liftedToggle, toggleDrag) = (nil, nil)
-        stopWatchingPress()
-        dropLongPress()
-        releasePress()
-        return true
-    }
-
     private func watchPress() {
         guard pressMonitors.isEmpty, let window else { return }
         pressMonitors = [
             Self.input.monitor([.keyDown]) { [weak self] event in
                 guard let self, event.eventWindow === self.window, event.keyCode == 53 else { return false }
-                if !self.rustPress { return self.cancelToggleDrag() }
+                if !self.rustPress { return false }
                 self.cancelPressForReorder()
                 return true
             },
             Self.input.capturePointer(in: window) { [weak self] in
                 guard let self else { return }
-                if self.rustPress { self.cancelPressForReorder() } else { self.cancelToggleDrag() }
+                if self.rustPress { self.cancelPressForReorder() }
             }
         ]
     }
@@ -2695,8 +2658,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var copyAttributedText: LoomAttributedTextCopier?
     public var originalTextForCopy: ((Element) -> NSAttributedString?)?
     public var preservesTextSelectionOnPress: ((Element, Element) -> Bool)?
-    private weak var liftedToggle: ToggleLayer?
-    private var toggleDrag: LoomToggleDrag.Session?
     private var pressMonitors: [LoomEventMonitor] = []
 
     func frameInRoot(_ e: Element) -> CGRect { e.layoutFrameInRoot }
@@ -2859,7 +2820,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if hit.editor, editorMouseDown(event, point) { cancelPressForReorder(); return }
             let onText = hit.selectable && selectionMouseDown(event, point)
             pressHostedSubview(at: point)
-            if glassPull != nil { watchPress() }
+            if glassPull != nil || self.hit(runtime.root, point, { $0.kind == .toggle && !$0.style.disabled }) != nil { watchPress() }
             if usesNativeParagraphTextInteraction, !onText, !event.modifierFlags.contains(.shift) { window?.makeFirstResponder(nil) }
             else if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(point) != true && !preservesResponderForSelectionOnlyMenu(at: point, passiveOnly: true) { window?.makeFirstResponder(self) }
             return
@@ -2878,7 +2839,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         windowPointerPress = nil
         if onKeyboardFocus != nil, window?.firstResponder !== self { window?.makeFirstResponder(self) }
         releasePress()
-        dropToggle()
+        stopWatchingPress()
         if pointerLockState == nil, runtime.lookHandlers {
             pointerLockMouseDown(event, at: p)
             if pointerLockState != nil { return }
@@ -2959,7 +2920,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         setPressed(e, true)
         beginRipple(e, at: p)
         beginGlassPress(e, p)
-        liftToggle(at: p)
         scheduleLongPress(e, at: p, windowPoint: event.locationInWindow)
         if e.style.tapOnPress {
             LoomOpeningPress.dispatch(event, from: self) {
@@ -2978,7 +2938,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             window.map { convert($0.convertPoint(fromScreen: point), from: nil) }
         }
         endDrag()
-        dropToggle()
+        stopWatchingPress()
         endGlassPress(animated: true)
         cancelPressForReorder()
         pressEnd(at: point)
@@ -3039,9 +2999,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             slide(e, sliderPoint(event.locationInWindow, in: l))
             return
         }
-        if dragToggle(to: p) { return }
         if gestureMouseDragged(p, time: event.timestamp) {
-            dropToggle()
+            stopWatchingPress()
             return releasePress()
         }
         if reorderMouseDragged(p) { return releasePress() }
@@ -3114,11 +3073,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 }
             }
         }
-        let toggleSession = toggleDrag
-        let toggleDragged = toggleSession?.motion.isDragged == true ? liftedToggle : nil
-        let draggedToggle = toggleDragged == nil ? nil : toggleSession?.element
-        let clickedToggle = toggleDragged == nil ? toggleSession?.element : nil
-        dropToggle()
+        stopWatchingPress()
         if let s = pressedSpoiler {
             pressedSpoiler = nil
             if let hit = spoilerHit(at: p), hit.layer === s { revealSpoiler(hit) }
@@ -3153,16 +3108,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         defer { if releasesAfterActivation { setPressed(e, false) } }
         guard !dragged, windowPress?.press.isHeld != true else { return }
         guard usesTableRowPointerActivation ? !e.style.tapOnPress : windowPress?.press.activatesOnPress != true else { return }
-        if let toggleSession, let l = toggleDragged, let t = draggedToggle, t.renderObject === l, e === t || t.isDescendant(of: e) {
-            if case let .turn(side) = toggleSession.release(in: e, shown: l.isOn, value: t.style.value != 0,
-                                                            isBusy: isBusy(e) || isBusy(t),
-                                                            isAttached: isAttached, isBelow: true) {
-                activate(e, directInput: true, turning: side)
-                updateNow()
-            }
-            if !LoomToggleChoice.isKept(by: t, in: e), l.isOn != (t.style.value != 0) { l.move(to: t.style.value != 0, animated: true) }
-            return
-        }
         guard LoomPointerPress.canActivate(e, isBusy: isBusy(e)), windowPress?.hasDragged != true else { return }
         let point: CGPoint?
         if let windowPress, windowPress.press.checksWindowHit {
@@ -3175,23 +3120,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let local = point else { return }
         activationEvent = event
         defer { activationEvent = nil }
-        if let t = clickedToggle, e === t || t.isDescendant(of: e) {
-            activate(e, flipping: t, directInput: true, at: local)
-            return
-        }
         activate(e, directInput: true, at: local)
     }
 
     func activate(_ e: Element, flipping t: Element, directInput: Bool = false, at local: CGPoint? = nil) {
         if runtime.hasBusy, e.isInBusySubtree || t.isInBusySubtree { return }
-        guard let l: ToggleLayer = pressLayer(t), LoomToggleChoice.isKept(by: t, in: e) else {
-            activate(e, directInput: directInput, at: local)
-            return
-        }
-        let before = l.isOn
-        activate(e, directInput: directInput, at: local, turning: !before)
-        updateNow()
-        if t.renderObject === l, l.isOn == before { l.move(to: !before, animated: true) }
+        var known: [ObjectIdentifier: [Value]] = [:]
+        guard t.style.binding == nil, LoomToggleChoice.isKept(by: t, in: e), let page = rustPage, let way = runtime.pagePath(to: t, &known) else { return activate(e, directInput: directInput, at: local) }
+        var shown = page.observe([.string("switchSide"), .list(way), .null])
+        let side = !(shown?.byte().map { $0 == 1 } ?? (t.style.value != 0))
+        activate(e, directInput: directInput, at: local, turning: side)
+        _ = page.observe([.string("switchSide"), .list(way), .bool(side)])
+        page.sync(.input)
     }
 
     public func shownOpacity(of element: Element) -> Double? { (element.renderObject as? CALayer).map { Double($0.presentation()?.opacity ?? $0.opacity) } }
@@ -3875,7 +3815,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             endActionsOutsideAWindow()
             endLiveResizeState(relayout: false)
             cancelReorder(revert: true); endGlassPress(animated: false); pressEnd(at: nil); cancelScrollGestures(); layerScroll?.touchedScroll = nil
-            finishAllReveals(); endPaging(); cancelToggleDrag(); stopWatchingPress()
+            finishAllReveals(); endPaging(); stopWatchingPress()
             plugin(LoomTabGroupPlugin.self)?.cancelSelection(animated: false)
             clearTextSelection(); updateLinkCursor(nil); updateTextActionHover(nil)
             anchoredPopover?.close(.noneDelayed(0))
