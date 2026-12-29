@@ -299,10 +299,17 @@ impl PageLayout {
         self.segment_titles(element).is_some_and(|(titles, _)| index < titles.labels.len())
     }
 
-    pub(crate) fn segment_layout(&self, element: u32) -> Option<Layout> {
+    pub(crate) fn segment_area(&self, element: u32) -> Frame {
+        let Frame { width, height, .. } = self.layout.n(element).frame;
+        super::list::inset(Frame { width, height, ..Frame::default() }, self.insets(element))
+    }
+
+    pub(crate) fn segment_slots(&self, element: u32, offset: f64) -> Option<Vec<Frame>> {
         let (titles, rtl) = self.segment_titles(element)?;
         let widths = self.segment_widths.get(&element).filter(|widths| widths.len() == titles.labels.len())?;
-        Some(titles.layout(self.layout.n(element).frame, rtl, widths))
+        let area = self.segment_area(element);
+        let layout = titles.layout(area, rtl, widths);
+        Some(layout.slots(offset).map(|slot| Frame { x: slot.x + area.x, y: slot.y + area.y, ..slot }).collect())
     }
 }
 
@@ -611,7 +618,7 @@ impl super::Scene {
         let strip = self.strips.of(view);
         let widths = page.segment_widths.get(&element).filter(|widths| widths.len() == titles.labels.len());
         if !is_drawn && let Some(widths) = widths {
-            strip.place(titles, page.layout.tree.n(element).frame, rtl, widths);
+            strip.place(titles, page.segment_area(element), rtl, widths);
             strip.update(titles, None);
         }
         strip.state.reveal(index as f64);

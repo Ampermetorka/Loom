@@ -1895,7 +1895,7 @@ impl<'doc> Page<'doc> {
             (_, Some(index)) if self.layout.has_segment(node.element, index) => {
                 let scene = self.display.drawing_mut();
                 let offset = scene.map_or(0., |scene| scene.reveal_segment(&self.layout, node.element, index));
-                self.layout.segment_layout(node.element).and_then(|layout| layout.slots(offset).nth(index))
+                self.layout.segment_slots(node.element, offset).and_then(|slots| slots.get(index).copied())
             }
             (_, Some(index)) => {
                 let Some(frame) = self.link_frames(row, host)?.into_iter().nth(index) else { return Ok(false) };

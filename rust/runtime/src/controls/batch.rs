@@ -1103,14 +1103,14 @@ impl Controls {
                                         }
                                     }
                                     Some(c) if state.activates_on_press => {
-                                        if let Some(index) = c.title(p) {
+                                        if let Some(index) = c.title(c.on_titles(p)) {
                                             let instance = hit.instance;
                                             self.changes.push(Change::Pick { instance, index });
                                         }
                                         Tracking::None
                                     }
-                                    Some(c) => c.press(p).map_or(Tracking::None, |titles| {
-                                        let (instance, touch) = (hit.instance, Touch::Press(p));
+                                    Some(c) => c.press(c.on_titles(p)).map_or(Tracking::None, |titles| {
+                                        let (instance, touch) = (hit.instance, Touch::Press(c.on_titles(p)));
                                         self.changes.push(Change::TouchTitles { instance, touch });
                                         Tracking::Titles(Box::new(titles))
                                     }),
@@ -1178,6 +1178,7 @@ impl Controls {
                                 if !press.state.held
                                     && let Some(choice) = choice
                                 {
+                                    let p = choice.on_titles(p);
                                     choice.drag(titles, p);
                                     let (instance, touch) = (id, Touch::Drag(p));
                                     self.changes.push(Change::TouchTitles { instance, touch });
@@ -1319,7 +1320,7 @@ impl Controls {
                                 self.walk.local_point(&scene.tree, scene.root, id, point)
                         {
                             choice.follow(&mut titles);
-                            let p = mirrored(scene, id, c, p);
+                            let p = choice.on_titles(mirrored(scene, id, c, p));
                             let (instance, touch) = (id, Touch::Release(p));
                             self.changes.push(Change::TouchTitles { instance, touch });
                             if let Some(pick) = titles.release(p).0 {

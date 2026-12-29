@@ -32,6 +32,10 @@ impl TextHost for Host {
         }
     }
 
+    fn segment_width(&mut self, text: &str, size: f32) -> Option<f64> {
+        Some(text.chars().count() as f64 * f64::from(size) / 2.)
+    }
+
     fn image(&mut self, _: &str) -> Size {
         Size::default()
     }

@@ -13,7 +13,7 @@ use crate::{
         style::flag,
         tree::Kind,
     },
-    model::Value,
+    model::{Frame, Value},
     session::{EvaluatedProperty, Session},
     values::Result,
 };
@@ -31,6 +31,7 @@ pub struct ChoiceInput {
 #[derive(Clone, Debug)]
 enum Shape {
     Titles {
+        area: Frame,
         style: Style,
         widths: Vec<f64>,
         labels: u64,
@@ -63,8 +64,10 @@ impl ChoiceInput {
                 titles.keys.hash(&mut labels);
                 titles.labels.hash(&mut labels);
             }
+            let area = page.segment_area(element);
             Shape::Titles {
-                style: titles.style(node.frame, rtl),
+                area,
+                style: titles.style(area, rtl),
                 widths: widths.clone(),
                 labels: labels.finish(),
                 offset: 0.,
@@ -113,11 +116,14 @@ impl ChoiceInput {
         }
     }
 
-    pub(super) fn follow(&self, state: &mut Segments) {
-        self.follow_in(state, 0.);
+    pub(super) fn on_titles(&self, point: Point) -> Point {
+        match self.shape {
+            Shape::Titles { area, .. } => Point { x: point.x - area.x, y: point.y - area.y },
+            Shape::Steps(_) => point,
+        }
     }
 
-    fn follow_in(&self, state: &mut Segments, horizontal_padding: f64) {
+    pub(super) fn follow(&self, state: &mut Segments) {
         let Shape::Titles {
             style,
             widths,
@@ -130,25 +136,19 @@ impl ChoiceInput {
         let overlaps = style.overlapping;
         let index = SegmentSelection::index(self.current, widths.len(), overlaps);
         state.follow(Some(*labels), overlaps, index, widths.len());
-        let mut style = *style;
-        if horizontal_padding != 0. {
-            style.size.x = (style.size.x - horizontal_padding).max(0.);
-        }
-        state.layout.set(style, widths);
+        state.layout.set(*style, widths);
         let clears = SegmentSelection::allows_none(self.current, overlaps);
         state.apply(index, None, widths.len(), false, clears);
     }
 
     pub(super) fn press(&self, point: Point) -> Option<Segments> {
-        let Shape::Titles { offset, .. } = self.shape else {
+        let Shape::Titles { style, offset, .. } = self.shape else {
             return None;
         };
         let mut state = Segments::default();
         self.follow(&mut state);
         state.scroll_offset = offset;
-        state.press(point).then(|| {
-            state
-        })
+        (style.contains(point, 0.) && state.press(point)).then_some(state)
     }
 
     pub(super) fn drag(&self, state: &mut Segments, point: Point) {
@@ -229,8 +229,8 @@ impl ChoiceInput {
 
         let element = page.element(self.instance as usize)?;
         let (titles, _) = page.segment_titles(element)?;
-        let padding = page.insets(element);
-        let x = x - padding.leading;
+        let area = page.segment_area(element);
+        let x = x - area.x;
         if let Some(size) = titles.glass.as_deref().and_then(SegmentSize::from_name)
             && self.glass_visible(page, tree)
             && let Some(widths) = titles
@@ -240,27 +240,22 @@ impl ChoiceInput {
                 .collect::<Option<Vec<_>>>()
         {
             let layout = SegmentedLayout::new(&widths, size);
-            let width = page.layout.n(element).frame.width - padding.horizontal();
-            let x = x - ((width - layout.control_size.width) / 2.).round();
+            let x = x - ((area.width - layout.control_size.width) / 2.).round();
             return layout
                 .pill_frames
                 .iter()
                 .position(|f| x >= f.x && x < f.x + f.width);
         }
-        self.menu_slot(x, padding.horizontal())
+        self.menu_segment(x)
     }
 
-    pub fn menu_segment(&self, x: f64) -> Option<usize> {
-        self.menu_slot(x, 0.)
-    }
-
-    fn menu_slot(&self, x: f64, horizontal_padding: f64) -> Option<usize> {
+    fn menu_segment(&self, x: f64) -> Option<usize> {
         let Shape::Titles { offset, .. } = self.shape else {
             return None;
         };
         let mut state = Segments::default();
         state.scroll_offset = offset;
-        self.follow_in(&mut state, horizontal_padding);
+        self.follow(&mut state);
         state.fit_viewport();
         state
             .layout

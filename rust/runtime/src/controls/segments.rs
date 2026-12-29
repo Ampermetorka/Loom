@@ -98,7 +98,7 @@ impl Style {
             natural
         }
     }
-    fn contains(self, p: Point, reach: f64) -> bool {
+    pub(super) fn contains(self, p: Point, reach: f64) -> bool {
         p.x >= -reach && p.y >= -reach && p.x < self.size.x + reach && p.y < self.size.y + reach
     }
 }
