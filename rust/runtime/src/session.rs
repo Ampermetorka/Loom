@@ -523,6 +523,7 @@ pub struct Session<'a> {
     settled: settle::Settled,
     projecting: bool,
     projects_changes: bool,
+    pub(crate) batches_activations: bool,
     pub(crate) keeps_measured: bool,
     environment_revision: u64,
     slot_revisions: Vec<u64>,
@@ -1713,6 +1714,7 @@ impl<'a> Session<'a> {
             compact_at: frame.arena.compaction_threshold(),
             projecting: false,
             projects_changes: false,
+            batches_activations: false,
             keeps_measured: false,
             environment_revision: 1,
             slot_revisions: vec![1; document.slots.len()],
@@ -2355,9 +2357,9 @@ impl<'a> Session<'a> {
             };
             next.edit_positions = self.frame.edit_positions.as_ref().map(|_| Vec::new());
             next.records_handlers = self.frame.records_handlers;
-            if self.projects_changes
-                && !self.frame.watches.is_empty()
-                && events.iter().any(|e| matches!(e, Event::Set(..)))
+            if !self.frame.watches.is_empty()
+                && (self.projects_changes && events.iter().any(|e| matches!(e, Event::Set(..)))
+                    || self.batches_activations && events.iter().any(|e| matches!(e, Event::UserActivation { .. })))
             {
                 next.deferred_changes = Some(Box::default());
             }

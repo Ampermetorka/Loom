@@ -910,6 +910,11 @@ impl<'doc> Page<'doc> {
         self.host_changed |= self.layout.set_host_rows(rows);
     }
 
+    pub fn begin_host_frame(&mut self) -> bool {
+        self.session.batches_activations = true;
+        self.session.has_pending_changes()
+    }
+
     pub fn session(&self) -> &Session<'doc> {
         &self.session
     }

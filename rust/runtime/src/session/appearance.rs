@@ -213,7 +213,7 @@ impl Session<'_> {
     }
 
     fn appearance_handlers(&mut self, layout: &mut PageLayout, mut open: impl FnMut(&Self, usize, crate::model::Frame) -> Option<std::sync::Arc<dyn crate::host::SceneHost>>) -> Result<bool> {
-        if !self.has_appearance || self.document.program.operations.is_empty() {
+        if !self.has_appearance || self.has_pending_changes() || self.document.program.operations.is_empty() {
             return Ok(false);
         }
         let check = (
