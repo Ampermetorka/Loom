@@ -23,6 +23,23 @@ fn radial_glyph_geometry_matches_swift_scaling_and_morphing() {
     assert_eq!(middle.stem.from, Point { x: 20., y: 16.8 });
 }
 
+#[test]
+fn the_arrow_keeps_its_head_on_the_stem_axis() {
+    let arrow = RadialProgressGlyphGeometry::arrow(50.);
+    for (point, x, y) in [
+        (arrow.stem.from, 25., 17.),
+        (arrow.stem.to, 25., 34.),
+        (arrow.first.from, 17.5, 27.5),
+        (arrow.first.to, 25., 35.),
+        (arrow.second.from, 32.5, 27.5),
+    ] {
+        assert_near(point.x, x, 1e-6);
+        assert_near(point.y, y, 1e-6);
+    }
+    assert_eq!(arrow.line_width, 2.);
+    assert_eq!(RadialProgressGlyphGeometry::arrow(23.9).line_width, 1.3);
+}
+
 fn fetching() -> RadialProgress {
     let mut model = RadialProgress::default();
     model.set(state(Glyph::Fetching, 0.4), false, 0.0, false);
