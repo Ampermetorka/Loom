@@ -2,13 +2,6 @@
 #define LOOM_SCROLL_H
 #include "loom_bridge.h"
 
-typedef struct { double last, timeout; intptr_t owner; uint8_t axis; bool timed, claimed; } LoomChainState;
-typedef struct { double offset, limit, consumed; bool horizontal, redirects, mirrored; } LoomChainTarget;
-typedef struct { LoomChainState next; double remaining; bool horizontal; } LoomChainResult;
-LoomChainState loom_chain_begin(double timeout, bool claim, double time);
-uint8_t loom_chain_status(LoomChainState state, double time);
-LoomChainResult loom_chain_route(LoomChainState state, LoomChainTarget *_Nonnull targets, size_t count, double dx, double dy, bool precise, double time);
-double loom_chain_page(double offset, double limit, double viewport, double direction);
 
 typedef struct { double limit, length; bool top, bottom; } LoomScrollEdges;
 typedef struct { double x, y, rawX, rawY, time; uint64_t phase, momentum; int64_t count; } LoomWheelSample;

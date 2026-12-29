@@ -5,90 +5,11 @@ use loom_motion::{
 };
 use loom_runtime::controls::{
     paging::{self, Fling, Paging},
-    Point, chain::{Router as Chain, Target}, wheel::Axis as ChainAxis,
+    Point,
     scroll::{Scroller, ScrollerPress},
     stretch::{self, Strip},
 };
 use std::sync::Mutex;
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct ChainState {
-    last: f64, timeout: f64, owner: isize, axis: u8, timed: bool, claimed: bool,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct ChainTarget {
-    offset: f64, limit: f64, consumed: f64, horizontal: bool, redirects: bool, mirrored: bool,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct ChainResult {
-    next: ChainState, remaining: f64, horizontal: bool,
-}
-
-impl From<Chain> for ChainState {
-    fn from(chain: Chain) -> Self {
-        let last = chain.last_event();
-        Self {
-            last: last.unwrap_or_default(), timed: last.is_some(), timeout: chain.timeout(),
-            owner: chain.owner.map_or(-1, |id| id.0 as isize),
-            axis: match chain.axis { Some(ChainAxis::Horizontal) => 1, Some(ChainAxis::Vertical) => 2, None => 0 },
-            claimed: last.is_some_and(|t| chain.claimed(t)),
-        }
-    }
-}
-
-impl ChainState {
-    pub fn begin(timeout: f64, claim: bool, time: f64) -> Self {
-        let mut chain = Chain::new(timeout);
-        if claim { chain.claim(time); }
-        chain.into()
-    }
-
-    fn restore(self) -> Chain {
-        let owner = (self.owner >= 0).then_some(InstanceId(self.owner as u64));
-        let axis = match self.axis { 1 => Some(ChainAxis::Horizontal), 2 => Some(ChainAxis::Vertical), _ => None };
-        Chain::resume(self.timeout, self.timed.then_some(self.last), axis, owner, self.claimed)
-    }
-
-    pub fn status(self, time: f64) -> u8 {
-        let chain = self.restore();
-        u8::from(chain.locked(time)) | u8::from(chain.claimed(time)) << 1 | u8::from(chain.owned(InstanceId(0), time)) << 2
-    }
-
-    pub fn route(self, rows: &mut [ChainTarget], dx: f64, dy: f64, precise: bool, time: f64) -> ChainResult {
-        let mut chain = self.restore();
-        let heap;
-        let targets: &[Target] = match rows {
-            [] => &[],
-            [first] => &[first.target(0)],
-            [first, second] => &[first.target(0), second.target(1)],
-            _ => {
-                heap = rows.iter().enumerate().map(|(i, row)| row.target(i)).collect::<Vec<_>>();
-                &heap
-            }
-        };
-        let (axis, remaining) = chain.route(targets, Point { x: dx, y: dy }, precise, time, |step| {
-            let row = &mut rows[step.instance as usize];
-            row.offset = step.offset;
-            row.consumed = step.consumed;
-        });
-        ChainResult { next: chain.into(), remaining, horizontal: axis == ChainAxis::Horizontal }
-    }
-}
-
-impl ChainTarget {
-    fn target(self, i: usize) -> Target {
-        let axis = if self.horizontal { ChainAxis::Horizontal } else { ChainAxis::Vertical };
-        let mut target = Target::new(InstanceId(i as u64), i as u32, axis, self.offset, self.limit);
-        target.redirects = self.redirects;
-        target.mirrored = self.mirrored;
-        target
-    }
-}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
