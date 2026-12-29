@@ -10009,29 +10009,16 @@ control_calls! {
         loom_glass::group::neighbor(own.into(), target.into(), loom, member);
     fn loom_glass_margin_entry(dark:bool,index:usize) -> fields::Margin = Default::default(), fields::margin(dark, index);
     fn loom_glass_margin(side:f64,dark:bool) -> f64 = 0., glass_sdf::margin(side, dark);
-    fn loom_glass_group_clamp(side:f64,spacing:f64,dark:bool) -> f64 = 0., glass_sdf::group_clamp(side, spacing, dark);
     fn loom_glass_image_rect(rect:fields::Bounds,dark:bool) -> fields::Bounds = Default::default(),
         glass_sdf::image_rect(rect.into(), dark).into();
     fn loom_glass_group_image_rect(rect:fields::Bounds,side:f64,spacing:f64,dark:bool) -> fields::Bounds = Default::default(),
         glass_sdf::group_image_rect(rect.into(), side, spacing, dark).into();
     fn loom_glass_field_size(width:f64,height:f64,scale:f64) -> fields::Pixels = Default::default(), fields::pixels(width, height, scale);
     fn loom_glass_affordable(width:i64,height:i64,segments:i64) -> bool = false, glass_sdf::affordable(width, height, segments);
-    fn loom_glass_half_bits(value:f32) -> u16 = 0, glass_sdf::half_bits(value);
     fn loom_glass_halves(values:*const f32,count:usize,bytes:*mut u8,length:usize) -> u32 = FAILED, {
         if count.checked_mul(2) != Some(length) { return REFUSED; }
         fill(values, count, bytes, length, glass_sdf::halves_into)
     };
-    fn loom_glass_jumps(width:i64,height:i64,output:*mut i64,length:usize) -> usize = 0, {
-        let jumps = glass_sdf::jumps(width, height);
-        if length < jumps.len() || length > i64::BITS as usize { return 0; }
-        lend_mut(output, length, |out| {
-            let Some(out) = out else { return 0 };
-            out[..jumps.len()].copy_from_slice(&jumps);
-            jumps.len()
-        })
-    };
-    fn loom_glass_crossings(values:*const f32,count:usize,limit:usize) -> isize = -1,
-        lend(values, count, |data| glass_sdf::intersections(data?, limit)).map_or(-1, |n| n as isize);
     fn loom_glass_fillable(words:*const u64,count:usize,scale:f64) -> bool = false,
         lend(words, count, |data| fields::path(data?)).is_some_and(|path| glass_sdf::fillable(&path, scale));
     fn loom_glass_field_exact(words:*const u64,count:usize,width:i64,height:i64) -> bool = false,
