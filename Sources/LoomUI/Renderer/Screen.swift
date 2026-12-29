@@ -46,7 +46,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return nested.values.lazy.compactMap { $0.resourceOwner(handle) }.first ?? raised.values.first { $0.presented != nil && $0.screen.hostedPage?.handle == handle }?.screen
     }
     private(set) var fallbackReason: String?
-    private var rustPagePlace: (handle: UInt64, size: CGSize, scale: Double)?
+    private var leafPage = false
     private var rustWheelMoves = false, rustWheelPoint: CGPoint?, rustTurnedAt = -Double.infinity
     private(set) var wheelRoll: CGPoint?
     private var rustPageTime: (shown: Double, at: Double)?
@@ -129,7 +129,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
         defer { if parent == nil { RenderWindows.current.shield(!drawsRustPage || showsGuarded) } }
-        (drawsRustPage, rustPagePlace, rustPageTime) = (false, nil, nil)
+        (drawsRustPage, leafPage, rustPageTime) = (false, false, nil)
         guard permitsRustDisplay else { return decline("protected surface") }
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return decline("canvas transform or blend") }
         guard let page = prepareRustPage(size, scale, time) else { return false }
@@ -156,7 +156,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             painter.editMenus(on: canvas)
         }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
-        rustPagePlace = page.children.isEmpty ? (page.handle, size, scale) : nil
+        leafPage = page.children.isEmpty
         LoomFrames.pump()
         for child in nested.values where child.scenes != nil && child.hostedPage?.readMotion() == true && child.hostedPage?.isMoving == true { redraw() }
         if let scenes, let hostedPage {
@@ -225,11 +225,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 child.placement = Affine.translation(inner.minX, inner.minY).then(place).then(placement)
                 child.beginFrame(inner.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
                 defer { child.drawing = false }
-                (child.drawsRustPage, child.rustPagePlace, child.rustPageTime) = (false, nil, nil)
+                (child.drawsRustPage, child.leafPage, child.rustPageTime) = (false, false, nil)
                 guard child.permitsRustDisplay, let result = child.prepareRustPage(child.size, scale, time) else { return }
                 (nested[name], child.drawsRustPage) = (child, true)
                 child.answerRustWishes()
-                child.rustPagePlace = result.children.isEmpty ? (result.handle, child.size, scale) : nil
+                child.leafPage = result.children.isEmpty
                 children.append(contentsOf: result.children)
                 children.append(("\u{1f}\(handle):\(name)", result.handle, child.paintsBackground ? child.background.packed : 0, false))
                 for (slot, owner) in lifted where parent == nil && owner === child { children.append(("\u{1e}\(result.handle):1:\(slot)", 0, 0, false)) }
@@ -341,7 +341,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var usesRustWheel: Bool { loomRustControls && !document.uses(.pager) || !document.uses(.reveal, .onSwipe) }
 
     func wakeHostedPage(byWheel: Bool = false) {
-        guard drawsRustPage, let hostedPage, !byWheel || !painter.isStage && (rustPagePlace == nil || !usesRustWheel || runtime.scrollHandlers) else { return }
+        guard drawsRustPage, let hostedPage, !byWheel || !painter.isStage && (!leafPage || !usesRustWheel || runtime.scrollHandlers) else { return }
         if needsSwiftLayout, !hostedPage.holdsLists { return hostedPage.takeSwipes() }
         if runtime.hasPendingChanges { hostingView?.hostIsBehind = true }
         if !runtime.lazyForEaches.isEmpty { keepElements() }
@@ -1562,33 +1562,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public static var reportsLift = true
 
-    private func swipe(_ p: CGPoint, dx: Double, dy: Double, precise: Bool) -> Bool {
-        let swipes = painter.swipes, now = clock.now
-        if precise, swipes.tracks || scrollRouter.isClaimed(at: now) {
-            scrollRouter.claim(at: now)
-            swipes.move(by: CGFloat(dx))
-            if swipes.tracksReveal { claimedWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) }
-            return true
-        }
-        if dy != 0, abs(dy) >= abs(dx) { swipes.close() }
-        guard precise, Self.reportsLift, abs(dx) > abs(dy), painter.reorder?.drag.isActive != true, !scrollRouter.isLocked(at: now) else { return false }
-        let held = swipes.open?.element.flatMap { e in swipePoint(e, p).map { CGRect(origin: .zero, size: e.frame.size).contains($0) && RowSwipes.claims(e, at: $0.x) } == true ? e : nil }
-        let strip = strip(at: p)
-        let row = !swipes.mayBeginRow(dx: dx, dy: dy) ? nil : held ?? hitTargets(p) { e, local in
-            RowSwipes.claims(e, at: local.x) && (strip == nil || e.swipeFields.map(LoomSwipeOptionLists.drags) == false)
-        }?.element
-        if let row, swipes.begin(row, by: CGFloat(dx)) {
-            tooltips.dismiss()
-        } else if let view = hit(p, LoomViewSwipe.takes)?.element {
-            swipes.beginView(view, by: CGFloat(dx))
-        } else {
-            let edged = swipes.open?.element.flatMap { e in e.swipeFields?["edge"] == nil ? nil : e }
-            guard strip == nil, let owner = row ?? edged, sequence(first: owner, next: \.parent).contains(where: \.isPager) else { return false }
-        }
-        cancelGlass()
-        scrollRouter.claim(at: now)
-        if swipes.tracksReveal { claimedWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) }
-        return true
+    private func takesPageSwipe(_ p: CGPoint, dx: Double, dy: Double, precise: Bool) -> Bool {
+        guard precise, Self.reportsLift, !scrollRouter.isLocked(at: clock.now), document.uses(.reveal, .onSwipe), let handle = runtime.handle?.id else { return false }
+        return painter.swipes.tracks || painter.swipes.mayBeginRow(dx: dx, dy: dy) && loom_swipe_target(handle, p.x, p.y, true, .init()) != .max
+            || loom_swipe_target(handle, p.x, p.y, false, .init()) != .max
     }
 
     @discardableResult
@@ -2646,9 +2623,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if top.painter.menu != nil { return true }
         #if LOOM_PORTABLE && !os(Android)
-        if rustPagePlace != nil, !runtime.scrollHandlers, let moved = turnRustPage(p, dx: dx, dy: dy, precise: precise) { return moved }
+        if leafPage, !runtime.scrollHandlers, let moved = turnRustPage(p, dx: dx, dy: dy, precise: precise) { return moved }
         #endif
-        if painter.swipes.tracks, swipe(p, dx: dx, dy: dy, precise: precise) { return true }
         var topHit: Element?
         var actionHit: Element?
         var container: Element?
@@ -2699,14 +2675,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return true
         }
         if receiver != nil, container == nil, wheelPath.owner != nil { return false }
-        let row = painter.swipes.open?.element
-        let offset = row.map(painter.swipes.offset)
-        if tokens == nil, swipe(p, dx: dx, dy: dy, precise: precise) { return true }
-        if let row, offset != painter.swipes.offset(row) {
-            container = hit(p) { $0.kind.isScroll && !isBusy($0) }?.element
-        }
         #if LOOM_PORTABLE && !os(Android)
-        if turnsSwiftPage(dx: dx, dy: dy), tokens == nil, let area = wheelPath.owner ?? container {
+        if turnsSwiftPage(dx: dx, dy: dy), tokens == nil, !takesPageSwipe(p, dx: dx, dy: dy, precise: precise), let area = wheelPath.owner ?? container {
             let title = wheelPath.owner == nil ? hit(p, scrollsTitles)?.element : nil
             if let title, precise, Self.reportsLift, !isHeldBack {
                 guard let move = titleWheel.move(title, dx: dx, dy: dy, at: p, time: clock.now, timeout: scrollRouter.gestureTimeout) else {
@@ -2733,7 +2703,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 }
             }
         }
-        if !painter.isStage, container != nil || tokens != nil || wheelPath.holdsRust || runtime.scrollHandlers || rustPagePlace != nil,
+        if !painter.isStage, container != nil || tokens != nil || wheelPath.holdsRust || runtime.scrollHandlers || hostedPage?.usesSwipes == true || leafPage,
            let moved = turnRustPage(p, dx: dx, dy: dy, precise: precise, routed: true) { return moved }
         #else
         let unit = precise ? 1 : Self.wheelLineHeight
