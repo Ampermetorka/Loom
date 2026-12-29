@@ -5933,6 +5933,28 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_moved_code_field_stops_taking_digits_when_disabled() {
+        let id = open(r#"
+            state code = ""
+            state locked = false
+            state sent = ""
+            VStack {
+                if locked { Rect().frame(height: 10) }
+                CodeField(count: 3, code: $code).disabled(locked)
+                    .onChange { locked = true }.onTap { sent += code }
+            }
+        "#);
+        type_field(id, Typed::Focus(Some(0), None));
+        let data = asked(id, &[Input::Int(12), Input::Text("123")]);
+        assert_eq!(told_things(&data), "0 3 code=1 kind=type");
+        crate::with_page_snapshot(id, |s| {
+            assert_eq!(&*s.session.values().text(s.session.state()[0]).unwrap(), "1");
+            assert_eq!(&*s.session.values().text(s.session.state()[2]).unwrap(), "");
+        }).unwrap();
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_final_digit_submits_when_on_change_disables_the_code_field() {
         let id = open(r#"
             state code = "12"

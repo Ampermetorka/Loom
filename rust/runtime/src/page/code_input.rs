@@ -149,6 +149,10 @@ impl Page<'_> {
                         self.submit_code(instance, entry, surface, host, &mut outcome)?;
                         break;
                     }
+                    let target = self.interaction.as_ref().and_then(|state| state.view.targets().get(instance as usize));
+                    if target.is_none_or(|t| t.control.disabled) {
+                        break;
+                    }
                 }
             }
             Typed::Paste(text) if is_open => {
@@ -233,7 +237,6 @@ impl Page<'_> {
         Ok(())
     }
 
-    // Both callbacks can move the field. The bridge numbers this input's reports in the final tree.
     fn rebind_code_reports(&self, identity: crate::identity::InstanceId, outcome: &mut Outcome<'_>) -> Option<u32> {
         let Some(at) = self.layout.mounted_instance(identity) else {
             outcome.reports.clear();
