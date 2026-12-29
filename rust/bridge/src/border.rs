@@ -3386,49 +3386,32 @@ extern "C" fn loom_physics_outline(spec: Collider, width: f64, height: f64, scal
     guard(Outline::default(), || spec.outline([width, height], scale, circle, corner).unwrap_or_default())
 }
 
-use crate::physics_2d::pixels::{
-    self as tile_pixels, Atlas as TileAtlas, Image as TileImage, Map as TileChunk, Region as PixelRegion,
-};
+use crate::physics_2d::letters::{self as letters_2d, Placement as LetterPlacement, State as LetterState};
 
-numbers!(TileAtlas);
+impl Number for [f64; 4] {}
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_pixels_atlas(width: i64, height: i64, rgba: *const u8, length: usize) -> LoomBridgeAnswer {
+extern "C" fn loom_physics_2d_letters(
+    world: u64, place: LetterPlacement, spec: *const u8, length: usize,
+    rects: *const [f64; 4], ids: *mut i32, count: usize,
+) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
-        lend(rgba, length, |p| p.map_or(REFUSED_ANSWER, |v| tile_pixels::atlas(width, height, v)))
+        let mut result = REFUSED_ANSWER;
+        fill_from_two((spec, length), (rects, count), (ids, count), |bytes, frames, ids| {
+            result = letters_2d::begin(world, place, bytes, frames, ids);
+            result.state == DONE
+        });
+        result
     })
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_pixels_sprite(id: u64, region: PixelRegion, flip: bool, output: *mut u8, length: usize) -> bool {
-    guard(false, || {
-        lend_written(output, length, |buffer| {
-            buffer.and_then(|b| tile_pixels::sprite(id, region, flip, b)).is_some()
-        })
+extern "C" fn loom_physics_2d_letter_poses(
+    world: u64, id: u64, alpha: f32, clock: f64, poses: *mut [f64; 4], count: usize,
+) -> LetterState {
+    guard(LetterState::default(), || {
+        lend_written(poses, count, |out| letters_2d::step(world, id, alpha, clock, out?)).unwrap_or_default()
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pixels_chunk(request: TileChunk, sets: *const TileAtlas, count: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(sets, count, |p| p.map_or(REFUSED_ANSWER, |v| tile_pixels::chunk(request, v)))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pixels_layer(
-    id: u64, width: i64, height: i64, opacity: f32, gids: *const u32, count: usize,
-) -> u32 {
-    guard(FAILED, || {
-        lend(gids, count, |p| {
-            if p.and_then(|v| tile_pixels::layer(id, width, height, opacity, v)).is_some() { DONE } else { REFUSED }
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pixels_finish(id: u64) -> TileImage {
-    guard(TileImage::failed(), || tile_pixels::finish(id).unwrap_or_else(TileImage::failed))
 }
 
 use crate::physics_2d::movement::{self as motion_2d, Motion as Motion2D, Plan as MotionPlan};
