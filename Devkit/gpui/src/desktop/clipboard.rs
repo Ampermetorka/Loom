@@ -142,6 +142,9 @@ fn file_path(address: &[u8]) -> Option<String> {
         _ => named,
     };
     let host = decoded(named)?;
+    if host.contains(['/', '\\']) {
+        return None;
+    }
     let path = decoded(encoded)?;
     let local = host.eq_ignore_ascii_case("localhost") && has_drive_root(path.as_bytes().get(1..).unwrap_or_default());
     let path = if !host.is_empty() && !local {
@@ -365,6 +368,9 @@ mod tests {
             "file:///C:/a%0Ab",
             "file://%FFhost/share/a",
             "file://%5Chost/share/a",
+            "file://host%5Cdir/share/a",
+            "file://host%2fdir/share/a",
+            r"file://host\dir/share/a",
             r"file:///C:\a",
             "file://./share/a",
             "file://host/",
