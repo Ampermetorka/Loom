@@ -628,6 +628,7 @@ fn open_live<'a>(
             height: scenario.height.clamp(0.0, 4096.0),
         },
         now: 0.0,
+        indicator: None,
         reduces_motion: false,
         reduces_transparency: false,
         flat_glass: false,
