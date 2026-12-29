@@ -452,6 +452,8 @@ fn bytes_hash(line_limit: i64, bytes: &[u8]) -> u64 {
 }
 
 struct Hosted {
+    #[cfg(feature = "language-server")]
+    opening_profile: Vec<u8>,
     asker: host::Asker,
     raw_inputs: bool,
     resources: u64,
@@ -473,6 +475,8 @@ struct Hosted {
 impl Hosted {
     fn new(asker: host::Asker, raw_inputs: bool, resources: u64) -> Self {
         Self {
+            #[cfg(feature = "language-server")]
+            opening_profile: Vec::new(),
             asker,
             raw_inputs,
             resources,
@@ -1452,6 +1456,16 @@ pub(crate) fn open_hosted(
                 let &[settings, bindings, slots, colors, backdrop, ref mode @ ..] = list(root)? else {
                     return None;
                 };
+                let (mode, _profile) = match mode {
+                    [mode @ .., Input::Text("profile")] => (mode, true),
+                    _ => (mode, false),
+                };
+                #[cfg(feature = "language-server")]
+                let probe = _profile.then(loom_runtime::probe::Probe::start);
+                let (mode, eager) = match mode {
+                    [mode @ .., Input::Text("eagerRows")] => (mode, true),
+                    _ => (mode, false),
+                };
                 let (mode, limit) = match mode {
                     [mode @ .., Input::Text("elementLimit"), limit] => (mode, Some(integer::<usize>(*limit)?)),
                     _ => (mode, None),
@@ -1520,6 +1534,7 @@ pub(crate) fn open_hosted(
                     asker.ask_into(kind, req, buf)
                 };
                 let mut env = library.environment().with_palette(colors).ok()?;
+                env.eager_rows = eager;
                 if let Some(limit) = limit { env = env.with_element_limit(limit)?; }
                 if !snapshots.is_empty() {
                     env = env.with_snapshot(std::sync::Arc::new(move |slot, start, count| {
@@ -1559,6 +1574,12 @@ pub(crate) fn open_hosted(
                     &mut metrics,
                 );
                 if let (Ok(page), Some(names)) = (&mut page, names) { page.set_host_texts(&names); }
+                #[cfg(feature = "language-server")]
+                if let Some(probe) = probe {
+                    let mut out = frame::Writer(Vec::new());
+                    out.profile(probe)?;
+                    metrics.hosted.as_mut()?.opening_profile = out.0;
+                }
                 Some(page.map(|page| Box::new(LivePage {
                     art: queries::Art::default(),
                     presented: None,
