@@ -49,7 +49,7 @@ struct WheelPath {
     var holdsRust = false
 
     private var steps: [Step] = []
-    private var last: (point: CGPoint, time: Double)?
+    private(set) var last: (point: CGPoint, time: Double)?
 
     var capturesScroll: Bool { owner != nil || holdsRust || taker?.wheelPath.capturesScroll == true }
 

@@ -1689,8 +1689,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let hole = held ? rustRowHole : nil
         if !rustMovesList || hole == nil || hole == reorder?.drag.hole { wakeHostedPage() }
         let rests = !held && restsUnderPointer
+        if wheelPath.taker != nil, wheelPath.last?.point != p { wheelPath = WheelPath() }
         if gestures.scrollPoint != p {
-            if wheelPath.taker != nil { wheelPath = WheelPath() }
             endWindowScroll(.ended)
             if gestures.scroll.isResolved { endScrollRoute(.ended) }
         }
