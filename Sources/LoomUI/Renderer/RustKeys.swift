@@ -228,7 +228,7 @@ extension Screen {
         if let secret, flags & 32 != 0, let count = answer.count() {
             for _ in 0..<count {
                 guard answer.count() != nil, let kind = answer.byte(), let value = answer.value() else { return false }
-                if kind == 1, let text = value.asString { submitSecret(secret, text) }
+                if kind == 1, !secret.style.disabled, !isBusy(secret), let text = value.asString { submitSecret(secret.style.secretField, text) }
             }
         }
         if flags & 16 != 0, let secret, secret.kind != .codeField { submit(secret, painter.texts.text(secret)) }

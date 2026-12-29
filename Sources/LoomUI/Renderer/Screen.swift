@@ -3191,19 +3191,19 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         runtime.perform(action: action, on: e, arguments: [change])
     }
 
-    func submitSecret(_ e: Element, _ text: String) { submit(e, text, performsTap: false) }
+    func submitSecret(_ name: String, _ text: String) {
+        #if LOOM_PORTABLE
+        secretInputs[name]?.field.onSubmit?(text)
+        #endif
+        submitted?(name, text)
+    }
 
-    func submit(_ e: Element, _ text: String, performsTap: Bool = true) {
+    func submit(_ e: Element, _ text: String) {
         guard !e.style.disabled, !isBusy(e) else { return }
         let text = FieldTexts.value(text, for: e)
         guard e.kind != .codeField || text.count == Field.limit(e) else { return shakeEmptyCell(e) }
-        if !e.style.secretField.isEmpty {
-            #if LOOM_PORTABLE
-            secretInputs[e.style.secretField]?.field.onSubmit?(text)
-            #endif
-            submitted?(e.style.secretField, text)
-        }
-        if performsTap, let action = e.style.onTap { runtime.perform(action: action, on: e, arguments: e.style.secretField.isEmpty ? [.string(text)] : [], directInput: true) }
+        if !e.style.secretField.isEmpty { submitSecret(e.style.secretField, text) }
+        if let action = e.style.onTap { runtime.perform(action: action, on: e, arguments: e.style.secretField.isEmpty ? [.string(text)] : [], directInput: true) }
     }
 
     func shakeEmptyCell(_ e: Element) {
@@ -4264,8 +4264,7 @@ extension Screen: LoomSecretFieldHost {
 
     public func bindSecretField(_ name: String, _ field: LoomSecretField) {
         guard !name.isEmpty, secretInputs[name]?.field !== field else { return }
-        if let previous = secretInputs[name] { previous.field.detach(previous) }
-        secretInputs[name] = DesktopSecretInput(screen: self, name: name, field: field)
+        if let previous = secretInputs.updateValue(DesktopSecretInput(screen: self, name: name, field: field), forKey: name) { previous.field.detach(previous) }
         if shown && !drawing { syncInputs() }
     }
 
