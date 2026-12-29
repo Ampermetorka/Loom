@@ -17,6 +17,7 @@ public extension LoomNativeContentProvider {
 }
 
 public extension LoomLayerProvider {
+    var layer: SimpleLayer { nativeContent as? SimpleLayer ?? SimpleLayer() }
     func mount(in host: LoomHost?) { attached(to: host) }
 }
 
