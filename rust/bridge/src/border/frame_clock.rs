@@ -413,6 +413,9 @@ control_calls! {
 mod painting;
 
 #[cfg(test)]
+mod modal_policy;
+
+#[cfg(test)]
 #[test]
 fn display_schedule_agrees_with_the_rate_policy() {
     use clock::{FrameClockRegistry, RateMode};
