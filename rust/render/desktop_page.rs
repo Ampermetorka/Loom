@@ -20,7 +20,7 @@ mod desktop_range;
 #[path = "desktop_rows.rs"]
 mod desktop_rows;
 #[path = "desktop_text.rs"]
-mod desktop_text;
+pub(super) mod desktop_text;
 #[path = "desktop_text_cache.rs"]
 mod desktop_text_cache;
 #[path = "desktop_edit_menu.rs"]

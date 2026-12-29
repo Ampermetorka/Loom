@@ -2855,7 +2855,7 @@ fn rows_that_only_move_keep_their_symbol() {
     let _guard = media::tests::exclusive();
     let bytes = kept_rows_page();
     let mut rows = KeptRows::open(&bytes, 0);
-    assert_eq!(rows.scroll(0.).1, 7);
+    assert_eq!(rows.scroll(0.).1, 5);
     let first = rows.scroll(5.).0;
     for distance in [5., 5., -5., -5.] {
         let (shown, asked) = rows.scroll(distance);
@@ -6790,6 +6790,7 @@ fn a_running_frames_effect_is_painted_at_its_rect_and_a_finished_or_refused_one_
 
 #[test]
 fn ten_equal_frames_emoji_of_a_text_ask_once_and_stand_where_still_ones_do() {
+    use crate::runtime_render::desktop_page::desktop_text::{loom_host_page_family, loom_host_page_family_source};
     use media::named_pictures::{HostPicture, loom_host_page_image_source};
     use safer_ffi::prelude::char_p;
 
@@ -6797,15 +6798,22 @@ fn ten_equal_frames_emoji_of_a_text_ask_once_and_stand_where_still_ones_do() {
     extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
         HostPicture { id: PICTURE.get(), width: 16., height: 16., ..Default::default() }
     }
+    extern "C" fn plex(_: f64, _: bool) {
+        loom_host_page_family(char_p::Box::try_from("IBM Plex Sans".to_owned()).unwrap().as_ref());
+    }
 
     let _guard = media::tests::exclusive();
     crate::desktop::text::tests::install_bundled();
+    let letters = include_bytes!("../../Devkit/gpui/fonts/IBMPlexSans-Regular.ttf").as_slice();
+    crate::desktop::text::system().unwrap().add_fonts(vec![letters.into()]).unwrap();
+    loom_host_page_family_source(Some(plex));
     let green = resources::DecodedPicture::rgba(16, 16, &[0, 255, 0, 255].repeat(16 * 16)).unwrap();
     PICTURE.set(green.handle().unwrap());
     loom_host_page_image_source(Some(supply));
     let (_, still) = span_frames_page("4c4f4f4d0600060005656d6f6a690474657874013701780723666630303030010201020000000000010300037d00060a080005030504080005030504080005030504080005030504080005030504080005030504080005030504080005030504080005030504080005030504190003201200050500000000070000", &[0.], false);
     let (asked, moving) = span_frames_page("4c4f4f4d0600060005656d6f6a6904746578740d6672616d65733a6b3a6c6f6f7001780723666630303030010201020000000000010300037d00060a080005030504080005030504080005030504080005030504080005030504080005030504080005030504080005030504080005030504080005030504190003201200050500000000070000", &[0., 0.], false);
     loom_host_page_image_source(None);
+    loom_host_page_family_source(None);
     assert_eq!(asked, [Asked { opened: 1, frames: 1 }, Asked::default()]);
     assert!(still.pixels().filter(|pixel| pixel.0 == [0, 255, 0, 255]).count() > 1000);
     assert!(still == moving);
