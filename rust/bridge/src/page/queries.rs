@@ -268,9 +268,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         return Some(w.0);
     }
-    if let [Input::Text("advanceScrolls"), now, Input::Bool(reduces_motion)] = *request {
+    if let [Input::Text("advanceScrolls"), now, Input::Bool(reduces_motion), ref owner] = *request {
         let time = number(now).filter(|t| t.is_finite())?;
-        let (moves, jumped) = live.page.advance_host_scrolls(&mut live.metrics, time, reduces_motion).ok()?;
+        let owner = match owner {
+            Input::Int(id) => Some(loom_runtime::identity::InstanceId(*id as u64)),
+            Input::Null => None,
+            _ => return None,
+        };
+        let (moves, jumped) = live.page.advance_host_scrolls(&mut live.metrics, time, reduces_motion, owner).ok()?;
         return Some(vec![u8::from(moves), u8::from(jumped)]);
     }
     if let [Input::Text("scrollFlight"), Input::Int(owner), ref rest @ ..] = *request {
