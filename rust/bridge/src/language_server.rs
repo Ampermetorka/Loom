@@ -25,6 +25,44 @@ use loom_tools::scenario;
 
 mod scenarios;
 
+#[cfg(not(feature = "language-server"))]
+#[path = "../../tools/src/find/matching.rs"]
+mod matching;
+#[cfg(feature = "language-server")]
+use loom_tools::find as matching;
+
+fn table(
+    request: &loom_compiler::Value,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    use loom_compiler::language::Fields;
+    request
+        .field("strings")
+        .as_record()
+        .ok_or("missing strings")?
+        .iter()
+        .map(|(k, v)| {
+            Ok((
+                k.to_string(),
+                v.as_str().ok_or("invalid localized string")?.to_string(),
+            ))
+        })
+        .collect()
+}
+
+fn matches(request: &loom_compiler::Value) -> Result<String, String> {
+    use loom_compiler::{Value, json, language::Fields};
+    let limit = request.integer("limit").unwrap_or(15).max(0) as usize;
+    let query = request.string("query").ok_or("missing query")?;
+    let strings = table(request)?;
+    let rows = matching::matching(query, &strings, limit)
+        .into_iter()
+        .map(|(key, value)| Value::list(vec![Value::string(key), Value::string(value)]))
+        .collect();
+    let mut text = String::new();
+    json::write_value(&Value::list(rows), &mut text);
+    Ok(text)
+}
+
 pub(crate) fn request(_: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
     crate::bytes(|| {
         let result = std::thread::scope(|scope| {
@@ -35,6 +73,9 @@ pub(crate) fn request(_: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                     let request = loom_compiler::json::read(input, 2_000_032, 52, true)?;
                     if request.string("operation") == Some("scenario") {
                         return Some(scenarios::call(&request));
+                    }
+                    if request.string("operation") == Some("matches") {
+                        return Some(matches(&request));
                     }
                     #[cfg(feature = "language-server")]
                     return Some(hosted::call(&request));
@@ -112,13 +153,8 @@ mod hosted {
             "untrusted" => loom_compiler::Trust::Untrusted,
             _ => return Err("invalid trust".into()),
         };
-        if let Some(strings) = request.field("strings").as_record() {
-            for (key, text) in strings.iter() {
-                env.strings.insert(
-                    key.to_string(),
-                    text.as_str().ok_or("invalid localized string")?.to_owned(),
-                );
-            }
+        if request.contains("strings") {
+            env.strings.extend(super::table(request)?);
         }
         if let Some(directory) = request.string("themes") {
             env.themes = loom_tools::theme_export::themes(Path::new(directory)).into();
@@ -129,6 +165,46 @@ mod hosted {
     pub(super) fn call(request: &Value) -> Result<String, String> {
         let directory = || field(request, "directory").map(Path::new);
         match field(request, "operation")? {
+            "arguments" => {
+                use loom_tools::arguments::Arguments;
+                let args = words(request, "arguments")?;
+                let allowed = words(request, "allowed")?;
+                let flags = words(request, "flags")?;
+                let program = field(request, "program")?;
+                let parsed = Arguments::parse(
+                    field(request, "command")?,
+                    &args,
+                    &allowed.iter().map(String::as_str).collect::<Vec<_>>(),
+                    &flags.iter().map(String::as_str).collect::<Vec<_>>(),
+                )
+                .map_err(|e| e.replacen(" for loomc ", &format!(" for {program} "), 1))?;
+                let list =
+                    |items: Vec<&str>| Value::list(items.into_iter().map(Value::string).collect());
+                let values = loom_compiler::Record::from_pairs(
+                    parsed
+                        .values
+                        .into_iter()
+                        .map(|(key, value)| (key.into(), Value::string(value))),
+                );
+                Ok(encode(&object([
+                    ("positionals", list(parsed.words)),
+                    ("values", Value::Record(values)),
+                    ("libraries", list(parsed.libraries)),
+                    ("flags", list(parsed.flags.into_iter().collect())),
+                    ("wantsJSON", Value::Bool(parsed.json)),
+                ])))
+            }
+            "find" => {
+                let paths = words(request, "sources")?;
+                let (text, _) = loom_tools::find::find(
+                    directory()?,
+                    field(request, "query")?,
+                    &super::table(request)?,
+                    &paths.iter().map(String::as_str).collect::<Vec<_>>(),
+                    true,
+                )?;
+                Ok(text)
+            }
             "check" => {
                 let env = environment(request)?;
                 let paths = words(request, "paths")?
