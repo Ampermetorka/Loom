@@ -4590,6 +4590,35 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_readers_press_opens_a_menu_at_the_pressed_button_as_a_click_does() {
+        use Input::{Bool, Double, Int, Null, Text};
+        for press in [".onTap", ".onAccessibilityPress"] {
+            let id = hosted(&format!(r#"state open = false
+                VStack(spacing: 0) {{
+                    Rect().frame(width: 200, height: 50).accessibility("Compose", role: "button"){press} {{ open = true; emit("menu") }}.id("compose")
+                    Rect().frame(width: 200, height: 50).id("other")
+                }}"#));
+            let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+            assert!(super::super::page_presented(id, revision));
+            let anchor = |name, scope| super::super::queries::query(id, &[Text("popoverAnchor"), Text(name), Null, Int(0), scope]);
+            let shown = anchor("compose", Null).unwrap();
+            let rows = told(id, false).unwrap();
+            let identity = rows[0][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+            let data = written(&[Int(identity), Bool(false), Int(0), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Double(0.)]);
+            let answer = accessibility_action(id, revision, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()));
+            assert_eq!(answer.state, crate::DONE);
+            let bytes = find::<Vec<u8>>(answer.id).unwrap();
+            assert!(bytes.windows(9).any(|w| w == b"\x83\x04\0\0\0menu"), "{press}");
+            assert!(crate::free(answer.id));
+            assert_ne!(crate::with_page_snapshot(id, |s| s.revision).unwrap(), revision);
+            assert!(anchor("compose", Null).is_none());
+            assert_eq!(anchor("compose", Text("opening")).unwrap(), shown);
+            assert!(anchor("other", Bool(true)).is_none());
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn a_menu_pick_anchors_the_named_row_around_the_pressed_button() {
         use Input::{Bool, Int, Null, Text};
         let id = open(r#"VStack(spacing: 0) {

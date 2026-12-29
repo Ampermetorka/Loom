@@ -1724,6 +1724,7 @@ impl<'doc> Page<'doc> {
             return Ok(false);
         }
         let instance = node.instance;
+        let pressed = (action == AccessAction::Press).then(|| self.session.instances()[instance as usize].identity);
         let result = catch_unwind(AssertUnwindSafe(|| {
             if let AccessAction::Reveal(part) = action {
                 return self.reveal(row, part, host);
@@ -1859,6 +1860,7 @@ impl<'doc> Page<'doc> {
         self.settle(&result);
         if matches!(result, Ok(true)) {
             self.leave_unseen_focus(host)?;
+            if let Some(state) = &mut self.interaction { state.activation = pressed.map(|identity| (self.revision, identity)); }
         }
         result
     }
