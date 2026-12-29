@@ -258,7 +258,7 @@ pub trait TextHost {
         None
     }
 
-    fn projected_leaf(&mut self, _session: &Session<'_>, _instance: u32, _frame: Frame, _width: Option<f64>, _placed: bool) -> Option<Size> {
+    fn projected_leaf(&mut self, _session: &Session<'_>, _instance: u32, _frame: Frame, _text: Option<(f64, bool)>, _placed: bool) -> Option<Size> {
         None
     }
 
@@ -3116,8 +3116,9 @@ impl<'a, H: TextHost> PageMeasurer<'a, '_, H> {
             return Ok(TextAnswer { size: layout.size, reusable: true });
         }
         let (instance, props) = self.properties(e);
-        if self.frames_only
-            && let Some(size) = self.host.projected_leaf(self.session, instance, tree.n(e).frame, Some(max_width), false)
+        let line_breaks = self.frames_only.then(|| tree.style(e).accepts_width_range(true) && tree.style(e).reuses_text_width());
+        if let Some(breaks) = line_breaks
+            && let Some(size) = self.host.projected_leaf(self.session, instance, tree.n(e).frame, Some((max_width, breaks)), false)
         {
             return Ok(TextAnswer { size, reusable: true });
         }
@@ -3134,7 +3135,7 @@ impl<'a, H: TextHost> PageMeasurer<'a, '_, H> {
                 self.session,
                 props,
                 Value::Null,
-                self.frames_only.then(|| tree.style(e).accepts_width_range(true) && tree.style(e).reuses_text_width()),
+                line_breaks,
             ));
         }
         let kind = Kind::from_code(self.session.instances()[instance as usize].kind);
