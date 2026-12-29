@@ -7,9 +7,16 @@ use loom_runtime::{
     values::Values,
 };
 
-pub(crate) fn parse(_: u64, data: &[u8]) -> LoomBridgeAnswer {
+pub(crate) fn parse(kind: u64, data: &[u8]) -> LoomBridgeAnswer {
     bytes(|| {
         packet::page(data, |input| {
+            if kind == 1 {
+                return loom_runtime::span_storage::normalized_quote(input, |values, quote| {
+                    let mut w = Writer(Vec::new());
+                    w.value(values, quote, 0)?;
+                    Some(w.0)
+                });
+            }
             let Input::List([spans, Input::Text(mode), ink, Input::Text(weight)]) = input else {
                 return None;
             };

@@ -8955,6 +8955,15 @@ use loom_runtime::span_storage::{SpanFields, span_plan};
 numbers!(SpanFields);
 
 control_calls! {
+    fn loom_span_clip(from:isize,count:isize,location:isize,length:isize) -> loom_runtime::span_storage::SpanPart = loom_runtime::span_storage::SpanPart::default(),
+        loom_runtime::span_storage::SpanPart { start: from, length: count }.clipped(location, length);
+    fn loom_span_region(start:isize,length:isize,end:isize,limit:isize) -> u8 = 0,
+        loom_runtime::span_storage::SpanPart { start, length }.action(end, limit);
+    fn loom_markdown_marker(byte:u8) -> bool = false, loom_runtime::span_storage::marker(byte);
+    fn loom_markdown_needs(text:*const u8,length:usize,bold:bool) -> bool = false,
+        code_text(text,length,false,|text| loom_text_tools::needs_parsing(text, bold));
+    fn loom_markdown_may_hold(text:*const u8,length:usize,rich:bool,bold:bool) -> bool = false,
+        lend(text,length,|bytes| bytes.is_some_and(|bytes| crate::markdown::may_hold(bytes,rich,bold)));
     fn loom_span_plan(length:isize, marks:*const SpanFields, count:usize, output:*mut SpanFields, capacity:usize) -> usize = 0, {
         let mut written = None;
         let status = fill(marks, count, output, capacity, |marks, output| {
