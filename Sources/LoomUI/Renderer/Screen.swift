@@ -164,7 +164,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             scenes.sync()
             scenes.finish(moving: hostedPage.isMoving)
         }
-        let synced = runtime.hasPagers && pageSwipes.isEmpty && hostedPage?.syncPagers(runtime) == true
+        let synced = runtime.hasPagers && pageSwipes.isEmpty && hostedPage?.syncPagers() == true
         if synced { hostingView?.advanceScrolling() }
         if hostedPage?.isMoving == true || hostedPage?.needsHostTexts == true || synced { redraw() }
         finishRustPointer(time)
