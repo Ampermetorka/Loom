@@ -1678,7 +1678,8 @@ public final class DesktopStage: LoomWindowSystem {
         let shape = cornerRadius > 0 ? Rounding(rect: frame, radius: cornerRadius * min(scale.width, scale.height), corners: view.maskedCorners) : rounding
         let rounding = clips ? shape : rounding
         defer { if clips, cornerRadius > 0 { Self.round(&placed[first...], by: Cut(shape)) } }
-        let own = frame.lowered(by: below).intersection(clip), inPlace = document.map { putInPlace($0) } ?? [], lifted = document.map { Self.lifted(in: $0, besides: inPlace) } ?? []
+        let own = frame.lowered(by: below).intersection(clip), inPlace = document.map { putInPlace($0) } ?? []
+        let lifted = document.map { Self.lifted(in: $0, besides: inPlace) } ?? []
         let standing = inPlace.union(lifted.flatMap(\.views).map(ObjectIdentifier.init)), isInFront = document?.raisesInForeground == true
         let subviews = standing.isEmpty ? view.paintedSubviews : view.paintedSubviews.filter { !standing.contains(ObjectIdentifier($0)) }
         let parts = view.paintedParts, inner = clips ? own : clip
@@ -1759,7 +1760,7 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     private static func lifted(in document: LoomView, besides inPlace: Set<ObjectIdentifier>) -> [(part: ObjectIdentifier, views: [LoomHostView])] {
-        guard document.paintsDocument, document.surface is Screen else { return [] }
+        guard document.paintsDocument, document.surface is Screen, document.contentLayer.zPosition <= 0 || document.raisesInForeground else { return [] }
         return document.viewsInRaisedParts.reduce(into: []) { lifted, next in
             guard next.view.superview === document, !inPlace.contains(ObjectIdentifier(next.view)), !isSunk(next.view) else { return }
             let part = ObjectIdentifier(next.part)

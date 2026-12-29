@@ -568,7 +568,6 @@ public final class LoomDeformableShape {
 }
 
 extension CALayer {
-    package var isHostFlipped: Bool? { (delegate as? NSView)?.isFlipped }
     package var isHostDark: Bool { (delegate as? NSView)?.effectiveAppearance.loomIsDark == true }
 
     package var hostMaterial: LoomNativeMaterial? {
