@@ -841,7 +841,7 @@ final class LoomDocumentFacts {
 
     func memo<T>(_ key: String, _ make: () -> T) -> T {
         lock.lock()
-        if let known = memos[key] as? T {
+        if let stored = memos[key], let known = stored as? T {
             lock.unlock()
             return known
         }
@@ -899,8 +899,8 @@ public struct Document: Hashable {
     public var root: Int32 { didSet { facts = LoomDocumentFactsBox() } }
     private var facts = LoomDocumentFactsBox()
     public var functions: [String] { didSet { facts = LoomDocumentFactsBox() } }
-    public var handlers: [Handler]
-    public var sources: [Source]
+    public var handlers: [Handler] { didSet { facts = LoomDocumentFactsBox() } }
+    public var sources: [Source] { didSet { facts = LoomDocumentFactsBox() } }
     public var meta: LoomRecord { didSet { facts = LoomDocumentFactsBox() } }
     public var vectors: [LoomVector] { didSet { facts = LoomDocumentFactsBox() } }
     private var symbolSlot = LoomDebugSymbolSlot()
@@ -1035,6 +1035,21 @@ public struct Document: Hashable {
 
 extension Document {
     public var hasKeyFields: Bool { nodes.contains { $0.kind == .timePicker || $0.kind == .codeField || $0.kind == .keyEntry } }
+
+    var functionUses: [(String, LoomFunction.Kind?)]? {
+        memoized("functionUses") {
+            let input = Array(encoded())
+            guard let bytes = try? loom_document_function_uses(0, input, input.count).bytes() else { return nil }
+            var reader = LoomRustReader(bytes)
+            let uses: [(String, LoomFunction.Kind?)]? = reader.items(minimum: 5) { r in
+                guard let i = r.count(), functions.indices.contains(i), let raw = r.byte() else { return nil }
+                let kind = LoomFunction.Kind(rawValue: raw)
+                guard raw == .max || kind != nil else { return nil }
+                return (functions[i], kind)
+            }
+            return reader.isAtEnd ? uses : nil
+        }
+    }
 
     public var keyedListSlots: [LoomKeyedListSlot] {
         memoized("keyedListSlots") {
