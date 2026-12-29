@@ -1171,6 +1171,7 @@ public final class DesktopStage: LoomWindowSystem {
         window.title = title
         screen = try Screen(document: Self.chrome.get(), title: title, size: window.root.frame.size, state: [:])
         screen.painter.isStage = true
+        screen.session.engine.presentsPlacement = true
         screen.embedded = { [weak self] in self?.hosted[$0] }
         screen.keyScreen = { [weak self] in self?.keyScreen }
         screen.dropInput = { [weak self] point, text in self?.dropExternalText(text, at: point) ?? false }
