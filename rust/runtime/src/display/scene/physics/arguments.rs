@@ -1,3 +1,4 @@
+use loom_physics::math::V3;
 use super::*;
 use crate::binary::Constants;
 use crate::session::Input::{self, Bool, Double, Int, List, Null, Record, Text};
@@ -263,4 +264,63 @@ fn world_size_requires_a_pair_of_positive_numbers() {
             .and_then(loom_scene_2d::world_size))),
         Some([1e6, 20.])
     );
+}
+
+#[test]
+fn fields_respect_regions_and_categories() {
+    let gravity = Record(&[("case", Text("gravity")), ("vector", List(&[Int(0), Int(17)])), ("mask", Int(2))]);
+    let magnet = Record(&[("case", Text("magnet")), ("center", List(&[Int(0), Int(0)])), ("radius", Int(20)), ("strength", Int(-8))]);
+    let config = read(&[("fields", List(&[gravity, magnet]))], Config::read);
+    let fields = config.regions.unwrap();
+    assert_eq!(fields.len(), 2);
+    let at = V3::new(10., 0., 0.);
+    let g = V3::new(0., 100., 0.);
+    assert_eq!(fields[0].acceleration(at, V3::ZERO, g, 1), V3::ZERO);
+    assert_eq!(fields[0].acceleration(at, V3::ZERO, g, 2), V3::new(0., -83., 0.));
+    assert_eq!(fields[1].acceleration(at, V3::ZERO, g, 2), V3::new(4., 0., 0.));
+    assert_eq!(fields[1].acceleration(at * 3., V3::ZERO, g, 2), V3::ZERO);
+}
+
+#[test]
+fn a_vortex_circles_its_axis_with_falloff() {
+    let swirl = Record(&[
+        ("case", Text("vortex")), ("center", List(&[Int(0), Int(0)])), ("radius", Int(20)),
+        ("strength", Int(10)), ("vector", List(&[Int(1), Int(0)])),
+    ]);
+    let config = read(&[("fields", List(&[swirl]))], Config::read);
+    let fields = config.regions.unwrap();
+    let at = |x, y| fields[0].acceleration(V3::new(x, y, 0.), V3::ZERO, V3::new(0., 100., 0.), 1);
+    assert_eq!(at(10., 0.), V3::new(0., 5., 0.));
+    assert_eq!(at(0., 10.), V3::new(-5., 0., 0.));
+    assert_eq!(at(0., 0.), V3::ZERO);
+    assert_eq!(at(30., 0.), V3::ZERO);
+}
+
+#[test]
+fn field_counts_boxes_and_acceleration_are_bounded() {
+    let wind = Record(&[
+        ("case", Text("wind")), ("size", List(&[Int(-10), Int(4)])), ("vector", List(&[Int(1), Int(2)])),
+        ("strength", Int(1000000)),
+    ]);
+    let values = vec![wind; 17];
+    let config = read(&[("fields", List(&values))], Config::read);
+    let fields = config.regions.unwrap();
+    assert_eq!(fields.len(), 16);
+    let at = |x, y| fields[0].acceleration(V3::new(x, y, 0.), V3::ZERO, V3::ZERO, 1);
+    assert_eq!(at(5., -2.), V3::new(20_000., 40_000., 0.));
+    assert_eq!(at(5., -2.1), V3::ZERO);
+    let drag = Record(&[("case", Text("drag")), ("strength", Int(500))]);
+    let buoyant = Record(&[("case", Text("buoyancy")), ("strength", Double(1.5))]);
+    let config = read(&[("fields", List(&[drag, buoyant]))], Config::read);
+    let fields = config.regions.unwrap();
+    let at = |i: usize| fields[i].acceleration(V3::ZERO, V3::new(-4., 3., 0.), V3::new(0., 100., 0.), 1);
+    assert_eq!(at(0), V3::new(240., -180., 0.));
+    assert_eq!(at(1), V3::new(8., -156., 0.));
+}
+
+#[test]
+fn either_order_of_categories_reports_a_pair() {
+    let config = read(&[("eventPairs", List(&[List(&[Int(2), Int(1)])]))], Config::read);
+    assert!(config.pairs.admit(1, 2));
+    assert!(!config.pairs.admit(4, 1));
 }

@@ -80,7 +80,7 @@ impl Pairs {
         Ok(pairs)
     }
 
-    fn admit(&self, a: u32, b: u32) -> bool {
+    pub(super) fn admit(&self, a: u32, b: u32) -> bool {
         self.1 == 0
             || self.0[..self.1]
                 .iter()

@@ -1678,3 +1678,78 @@ Physics(gravity: [0, 0], bounds: false) {
     lab.run(1);
     assert_eq!(delivered(&lab).len(), 6);
 }
+
+#[test]
+fn gravity_and_wind_reach_rigid_and_soft_bodies_in_point_units() {
+    let bytes = compile(
+        r#"
+import p2d
+Physics(gravity: [0, 180], bounds: false, fields: [
+    .gravity(vector: [0, 0], mask: 2),
+    .wind(center: [120, 70], size: [240, 140], vector: [200, 0], strength: 2, mask: 2)
+]) {
+    Circle().frame(width: 16, height: 16).offset(x: 12, y: 22).body(.dynamic, category: 2, gravityScale: 2).id("rigid")
+    Circle().frame(width: 24, height: 24).offset(x: 58, y: 60).body(.soft, category: 2, particles: 14, gravityScale: 2).id("soft")
+    Circle().frame(width: 12, height: 12).offset(x: 86, y: 12).body(.dynamic, category: 4).id("other")
+    Circle().frame(width: 12, height: 12).offset(x: 300, y: 32).body(.dynamic, category: 2).id("outside")
+}.frame(width: 400, height: 300)
+"#,
+    );
+    let mut lab = Lab::new(&bytes);
+    let [x, y] = lab.place("soft");
+    lab.run(24);
+    assert!(lab.body("rigid", "vx") > 140.);
+    assert_eq!(lab.body("rigid", "vy"), 0.);
+    assert!(lab.body("soft", "x") > x + 10.);
+    assert!((lab.body("soft", "y") - y).abs() < 0.5);
+    assert_eq!(lab.body("other", "vx"), 0.);
+    assert!(lab.body("other", "vy") > 60.);
+    assert_eq!(lab.body("outside", "vx"), 0.);
+    assert_eq!(lab.body("outside", "vy"), 0.);
+}
+
+#[test]
+fn magnets_drag_buoyancy_and_vortices_act_on_the_page() {
+    let bytes = compile(
+        r#"
+import p2d
+Physics(gravity: [0, 120], bounds: false, fields: [
+    .magnet(center: [80, 50], radius: 50, strength: 800, mask: 1),
+    .drag(strength: 20, mask: 2),
+    .buoyancy(strength: 2, mask: 4),
+    .vortex(center: [300, 50], radius: 60, strength: 400, mask: 8)
+]) {
+    Circle().frame(width: 10, height: 10).offset(x: 55, y: 45).body(.dynamic, category: 1).id("metal")
+    Circle().frame(width: 10, height: 10).offset(x: 120, y: 45).body(.dynamic, category: 2, velocity: [100, 0]).id("braked")
+    Circle().frame(width: 10, height: 10).offset(x: 190, y: 45).body(.dynamic, category: 4).id("cork")
+    Circle().frame(width: 10, height: 10).offset(x: 325, y: 45).body(.dynamic, category: 8).id("leaf")
+}.frame(width: 400, height: 200)
+"#,
+    );
+    let mut lab = Lab::new(&bytes);
+    lab.run(6);
+    assert!(lab.body("metal", "vx") > 40.);
+    assert!(lab.body("braked", "vx") < 20.);
+    assert!(lab.body("cork", "vy") < -8.);
+    assert!(lab.body("leaf", "vy") > 25.);
+}
+
+#[test]
+fn changing_a_field_keeps_the_live_world() {
+    let bytes = compile(
+        r#"
+state strength = 1
+Physics(gravity: [0, 0], bounds: false, fields: [.wind(vector: [300, 0], strength: strength)]) {
+    Circle().frame(width: 12, height: 12).offset(x: 50, y: 60).body(.dynamic).id("ball")
+}.frame(width: 400, height: 200)
+"#,
+    );
+    let mut lab = Lab::new(&bytes);
+    lab.run(15);
+    let at = lab.place("ball");
+    assert!(at[0] > 62.);
+    lab.set(0, Input::Int(-1));
+    assert_eq!(lab.place("ball"), at);
+    lab.run(30);
+    assert!(lab.body("ball", "vx") < -60.);
+}
