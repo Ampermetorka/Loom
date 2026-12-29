@@ -2103,8 +2103,8 @@ impl<'doc> Page<'doc> {
         view.position_pins(&self.session, &self.layout, pins.into_iter().map(|(id, y)| (id, crate::display::PinPosition::Viewport(y))).collect())
     }
 
-    pub fn mark_text(&mut self, marked: Option<(crate::identity::InstanceId, crate::layout::page::MarkedText)>) {
-        if self.layout.mark_text(marked) {
+    pub fn mark_text(&mut self, marked: Option<(crate::identity::InstanceId, crate::layout::page::MarkedText)>, rects: Vec<crate::model::Frame>) {
+        if self.layout.mark_text(marked, rects) {
             self.layout.redraw();
             self.host_changed = true;
         }

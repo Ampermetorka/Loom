@@ -520,10 +520,12 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     private func path(_ element: Element) -> [Value]? { var known: [ObjectIdentifier: [Value]] = [:]; return runtime?.pagePath(to: element, &known) }
 
-    func mark(_ selection: TextSelection?, _ ink: (Element) -> Ink) -> Bool {
+    func mark(_ selection: TextSelection?, _ ink: (Element) -> Ink, _ rects: (Element, Range<Int>) -> [CGRect] = { _, _ in [] }) -> Bool {
         let next: [Value]? = selection.flatMap { selection in
             guard !selection.range.isEmpty, let e = selection.element, let way = path(e) else { return nil }
-            return [.list(way), .int(selection.range.lowerBound), .int(selection.range.upperBound), .int(Int(ink(e).packed))]
+            let boxes = rects(e, selection.range)
+            let base: [Value] = [.list(way), .int(selection.range.lowerBound), .int(selection.range.upperBound), .int(Int(ink(e).packed))]
+            return boxes.isEmpty ? base : base + [.list(boxes.map { .list([.double(Double($0.minX)), .double(Double($0.minY)), .double(Double($0.width)), .double(Double($0.height))]) })]
         }
         guard next != marked else { return true }
         guard observe([.string("markText")] + (next ?? [])) != nil else { return false }
@@ -980,7 +982,13 @@ extension Screen {
         guard held.conceal(in: self, flights: painter.flights), held.giveHolds() else { return failure("views that the app hides or holds") }
         painter.pulses.removeSettled(at: time)
         guard held.followHost(painter.pulses), held.giveGlassPresses(of: self) else { return failure("effects") }
-        guard held.mark(painter.selection, painter.selectionInk(of:)) else { return failure("marked text") }
+        if let selection = painter.selection {
+            if runtime.hasPendingChanges { _ = runtime.flush() }
+            if selection.element?.style.selectable != true || selection.element.map({ type.selectable($0).text }) != selection.text { painter.selection = nil }
+        }
+        guard held.mark(painter.selection, painter.selectionInk(of:), { e, range in
+            type.hosted(e).map { $0.frames($0.text.units(range)) } ?? []
+        }) else { return failure("marked text") }
         guard held.giveHostTexts(rustHostText) else { return failure("host text layouts") }
         if runtime.pageSession == nil, wantedFocus != nil, hasKeyboard(), !Self.rustKeys { return "keyboard focus" }
         return nil
