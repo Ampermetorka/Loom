@@ -9538,6 +9538,9 @@ control_calls! {
 use crate::color_picker;
 
 control_calls! {
+    fn loom_picker_unpack(rgb:u32) -> color_picker::Color = Default::default(), color_picker::Color::unpack(rgb);
+    fn loom_picker_pack(color:color_picker::Color) -> u32 = 0, color.pack();
+    fn loom_picker_hex(rgb:u32) -> color_picker::Hex = Default::default(), color_picker::Hex { digits: pickers::hex(rgb) };
     fn loom_picker_new() -> color_picker::Selection = color_picker::Selection::new(), color_picker::Selection::new();
     fn loom_picker_show(state:color_picker::Selection,rgb:u32) -> color_picker::Selection = state, state.show(rgb);
     fn loom_picker_press(state:color_picker::Selection,x:f64,y:f64,width:f64,height:f64,has_pointer:bool,pointer:ControlRect) -> color_picker::Selection = state, state.press(x,y,width,height,has_pointer.then_some(pointer));
