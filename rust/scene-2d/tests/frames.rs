@@ -62,6 +62,49 @@ fn testCameraFallsBackToTheWorldAndToAFixedPoint() {
     assert_eq!(bad.bounds, None);
 }
 #[test]
+fn testCameraRejectsBoundsWhoseMaxOverflows() {
+    for bounds in [
+        [3.0e38, 0., 3.0e38, 10.],
+        [0., 3.0e38, 10., 3.0e38],
+    ] {
+        let mut rig = CameraRig::default();
+        let cam = Camera::new(
+            CameraOptions {
+                bounds: Some(bounds),
+                ..Default::default()
+            },
+            None,
+            &mut rig,
+        );
+        assert_eq!(cam.bounds, None);
+        assert_eq!(rig.bounds_min, None);
+        assert_eq!(rig.bounds_max, None);
+
+        let fallback = Camera::new(
+            CameraOptions {
+                bounds: Some(bounds),
+                ..Default::default()
+            },
+            Some([300., 200.]),
+            &mut rig,
+        );
+        assert_eq!(fallback.bounds, Some([0., 0., 300., 200.]));
+        assert_eq!(rig.bounds_min, Some([0., 0., 0.]));
+        assert_eq!(rig.bounds_max, Some([300., 200., 0.]));
+    }
+    let mut rig = CameraRig::default();
+    let valid = Camera::new(
+        CameraOptions {
+            bounds: Some([-3.0e38, 0., 3.0e38, 10.]),
+            ..Default::default()
+        },
+        None,
+        &mut rig,
+    );
+    assert_eq!(valid.bounds, Some([-3.0e38, 0., 3.0e38, 10.]));
+    assert_eq!(rig.bounds_max, Some([0., 10., 0.]));
+}
+#[test]
 fn testWorldSizeMustBePositiveAndIsBounded() {
     assert_eq!(world_size([5e9, 20.]), Some([1e6, 20.]));
     for x in [0., f64::NAN, f64::INFINITY] {

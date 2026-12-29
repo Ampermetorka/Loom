@@ -55,7 +55,13 @@ impl Camera {
         let bounds = o
             .bounds
             .map(|b| b.map(|v| v as f32))
-            .filter(|b| b.iter().all(|x| x.is_finite()) && b[2] > 0. && b[3] > 0.)
+            .filter(|b| {
+                b.iter().all(|x| x.is_finite())
+                    && b[2] > 0.
+                    && b[3] > 0.
+                    && (b[0] + b[2]).is_finite()
+                    && (b[1] + b[3]).is_finite()
+            })
             .or_else(|| size.map(|[w, h]| [0., 0., w as f32, h as f32]));
         rig.bounds_min = bounds.map(|[x, y, _, _]| [x, y, 0.]);
         rig.bounds_max = bounds.map(|[x, y, w, h]| [x + w, y + h, 0.]);
