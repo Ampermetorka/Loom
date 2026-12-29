@@ -67,11 +67,15 @@ pub fn with<T>(f: impl FnOnce(&Catalog) -> T) -> T {
     SHARED.with(f)
 }
 
+fn view_or_modifier(entry: &Value) -> bool {
+    matches!(get(entry, "kind"), "view" | "modifier")
+}
+
 impl Catalog {
     fn new() -> Self {
         let mut entries = items(include_str!("../../resources/entries.jsonl"));
         for entry in &mut entries {
-            if !matches!(get(entry, "kind"), "view" | "modifier") {
+            if !view_or_modifier(entry) {
                 continue;
             }
             let detail = DESCRIPTIONS
@@ -132,12 +136,15 @@ impl Catalog {
     }
     fn sections(&self) -> Vec<Section> {
         let mut out: Vec<_> = self.entries.iter().map(index_sources::catalog_entry).collect();
-        for topic in super::topics() {
-            let Some(text) = super::page(topic) else {
-                continue;
-            };
-            out.extend(index_sources::language_page(topic, text, |name| DESCRIPTIONS.contains_key(name)));
-        }
+        let pages = super::topics()
+            .into_iter()
+            .filter_map(|topic| super::page(topic).map(|text| (topic, text)));
+        let names = self
+            .entries
+            .iter()
+            .filter(|entry| view_or_modifier(entry))
+            .map(|entry| get(entry, "name"));
+        out.extend(index_sources::language_pages(pages, names));
         for lib in &self.libraries {
             out.extend(index_sources::library(lib, "library"));
         }

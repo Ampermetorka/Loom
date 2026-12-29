@@ -25,9 +25,9 @@ extension LoomDocs {
     }
 
     public static func pageSections(_ topics: [String] = pages) -> [LoomDocSection] {
-        let names = Set(LoomDocCatalog.languageViewDocs.keys).union(LoomDocCatalog.languageModifierDocs.keys)
+        let entries = LoomDocCatalog.viewEntries + LoomDocCatalog.modifierEntries
         let pages: [Value] = topics.compactMap { topic in page(topic).map { .list([.string(topic), .string($0)]) } }
-        return sections("languagePages", [.list(pages), .list(names.map(Value.string))])
+        return sections("languagePages", [.list(pages), .list(entries.map { .string($0.qualifiedName) })])
     }
 
     private static func record(_ entry: LoomDocEntry, kind: String) -> Value {

@@ -91,24 +91,15 @@ impl Output {
                 })
             }
             List([Text("languagePages"), List(pages), List(names)]) => {
-                let names: std::collections::HashSet<_> = names
-                    .iter()
-                    .filter_map(|name| match name {
-                        Text(name) => Some(*name),
-                        _ => None,
-                    })
-                    .collect();
-                self.list(
-                    pages.iter().flat_map(|page| match page {
-                        List([Text(topic), Text(text)]) => {
-                            index_sources::language_page(topic, text, |name| {
-                                names.contains(name) || names.contains(format!(".{name}").as_str())
-                            })
-                        }
-                        _ => Vec::new(),
-                    }),
-                    Self::section,
-                );
+                let names = names.iter().filter_map(|name| match name {
+                    Text(name) => Some(*name),
+                    _ => None,
+                });
+                let pages = pages.iter().filter_map(|page| match page {
+                    List([Text(topic), Text(text)]) => Some((*topic, *text)),
+                    _ => None,
+                });
+                self.list(index_sources::language_pages(pages, names), Self::section);
             }
             List([Text("entryText"), entry, Int(limit)]) => self.text(&index_sources::entry_text(
                 &Self::value(*entry)?,

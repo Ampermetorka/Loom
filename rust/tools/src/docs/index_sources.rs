@@ -226,6 +226,14 @@ pub fn catalog_entry(e: &Value) -> Section {
         prior: 1.,
     }
 }
+pub fn language_pages<'a>(
+    pages: impl Iterator<Item = (&'a str, &'a str)>,
+    names: impl Iterator<Item = &'a str>,
+) -> impl Iterator<Item = Section> {
+    let covered: HashSet<_> = names.map(|name| name.trim_start_matches('.')).collect();
+    pages.flat_map(move |(topic, text)| language_page(topic, text, |name| covered.contains(name)))
+}
+
 pub fn language_page(topic: &str, text: &str, covered: impl Fn(&str) -> bool) -> Vec<Section> {
     let prior = if super::lookup::SECONDARY.contains(&topic) {
         0.85
