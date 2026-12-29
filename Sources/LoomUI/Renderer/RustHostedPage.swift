@@ -512,6 +512,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         (landing, skipsEntrances, pulsed) = ([], false, [])
         (heldPagers, pagerStepped) = ([:], true)
         (marked, keyTarget) = (nil, nil)
+        if (runtime.delegate as? Screen)?.painter.reusesChildren == false { _ = runtime.pageSession?.handle?.observe([.string("listChildren"), .bool(false)]) }
         guard let active = runtime.pageSession, active.leasePageRows(runtime.pageResourceLists ?? []), active.render(surface.values(now, names), [], theme: (colors, .null)) else { return false }
         session = active
         guard page != nil else { reason = reason ?? "open refused"; return false }

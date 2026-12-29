@@ -2032,6 +2032,11 @@ impl<'doc> Page<'doc> {
         Ok(is_uncovered)
     }
 
+    pub fn list_children(&mut self, enabled: bool) {
+        self.layout.lists_children = enabled;
+        self.show_rows_again();
+    }
+
     pub fn show_rows_again(&mut self) {
         self.layout.redraw();
         self.host_changed = true;
