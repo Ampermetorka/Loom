@@ -129,7 +129,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return decline("canvas transform or blend") }
         #if LOOM_NO_SWIFT_ENGINE
         guard let page = prepareRustPage(size, scale, time) else { return false }
-        defer { if drawsRustPage { finishRustPointer(time) } }
         #else
         let page: DisplayPage
         if let prepare = Self.rustPage {
@@ -154,7 +153,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         visitPages { $0.beginPictures() }
         defer { visitPages { $0.images.endFrame(); $0.hostingView?.didDrawEmoji() } }
         guard place(page, size, scale: scale, time: time, on: canvas) else { return false }
-        (fallbackReason, drawsRustPage) = (nil, true)
+        (fallbackReason, drawsRustPage, awaitsFrame) = (nil, true, false)
         if parent == nil { closeStaleMenu() }
         if frameRoot === self, flights != nil || painter.menu != nil || painter.closingMenu != nil {
             flights?.paint(on: canvas, in: self)
@@ -172,8 +171,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let synced = runtime.hasPagers && pageSwipes.isEmpty && hostedPage?.syncPagers(runtime) == true
         if synced { hostingView?.advanceScrolling() }
         if hostedPage?.isMoving == true || hostedPage?.needsHostTexts == true || synced { redraw() }
-        if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
+        #if LOOM_NO_SWIFT_ENGINE
+        finishRustPointer(time)
+        #else
         if nested.isEmpty, let pointer, cursorChecks.isDue(at: pointer, time: time, drawsAgainSoon: hostedPage?.isMoving == true || synced) { followCursor(pointer) }
+        #endif
+        if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
         drawnDue = clock.next
         if let due = [drawnDue, flights?.next].compactMap({ $0 }).min() { RenderWindows.current.wake(after: max(0, due - time)) }
         return true
@@ -973,11 +976,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if drawsRustPage { checkReorder() }
         if RustHostedPage.rustOnly || RustHostedPage.isOn && hostedRefusal?.runtime != ObjectIdentifier(runtime), drawRustPage(size, scale: scale, time: time, canvas: canvas) || RustHostedPage.rustOnly && !painter.isStage {
             guard drawsRustPage else { return }
-            awaitsFrame = false
-            if runtime.hoverHandlers, hoveredChild == nil, let pointer, rustLookedCount != runtime.changeCount {
-                rustLookedCount = runtime.changeCount
-                lookAfterRustScroll(pointer)
-            }
+            if runtime.hoverHandlers, hoveredChild == nil, let pointer, rustLookedCount != runtime.changeCount,
+               hostedPage?.scrolls.isEmpty == false { rustLookedCount = runtime.changeCount; lookAfterRustScroll(pointer) }
             adjusted = nil
             return finishRustPage(at: time, on: canvas)
         }
