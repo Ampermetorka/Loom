@@ -3922,6 +3922,10 @@ impl<'doc> Page<'doc> {
         Ok((scene.and_then(|scene| scene.field_near(self.session.instances(), point)), false))
     }
 
+    pub fn set_typing_system(&mut self, system: crate::controls::input_keys::System) {
+        self.interaction.get_or_insert_default().typing_system = Some(system);
+    }
+
     pub fn type_into<'t>(
         &mut self,
         input: crate::controls::typing::Typed<'t>,
@@ -4077,6 +4081,11 @@ impl<'doc> Page<'doc> {
         typing.keep_side();
         outcome.stored = committed;
         if outcome.left {
+            let end = typing.editor.edit.length();
+            if node.kind == Kind::SearchField as u8 && end > 0 {
+                let clear = Typed::Replace { range: [0, end], text: "", marked: None };
+                outcome.stored = self.type_in(clear, rules, rows, system, surface, host)?.stored;
+            }
             self.move_focus(None, surface, host)?;
             if let Some(state) = &mut self.interaction {
                 state.typing = None;
@@ -4188,7 +4197,6 @@ impl<'doc> Page<'doc> {
             let inputs = if stays { &[] } else { inputs };
             let before = self.session.revision();
             let bars = interaction.controls.bars;
-            let previous_focus = interaction.controls.focus;
             let changed = self.session.project(|session| {
                 interaction.view.reduces_motion = surface.reduces_motion;
                 interaction.controls.reduces_motion = surface.reduces_motion;
@@ -4389,11 +4397,9 @@ impl<'doc> Page<'doc> {
             } else if let Some(Input::Traverse { .. }) = pending
                 && let Some(instance) = interaction.controls.focus
                 && let Some(system) = interaction.typing_system
-                && interaction.typing.as_ref().is_none_or(|typing| {
-                    typing.can_select_on_tab(previous_focus.and_then(|from| self.layout.active_field(from)))
-                })
+                && interaction.typing.as_ref().is_none_or(|typing| typing.editor.edit.marked().is_none())
                 && let Some(node) = self.session.instances().get(instance as usize)
-                && node.kind == Kind::TextField as u8
+                && matches!(Kind::from_code(node.kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField))
                 && let Some(props) = node.properties.slice(self.session.properties())
                 && !props.iter().any(|p| p.key == crate::controls::field_label::SECRET_FIELD)
             {
@@ -4404,7 +4410,7 @@ impl<'doc> Page<'doc> {
                 });
                 typing.tab_to(node.identity, &text, multiline, secure);
                 selected = typing.editor.edit.for_display();
-                Some(FieldUpdate { identity: node.identity, edit: &selected, key_window: true })
+                Some(FieldUpdate { identity: node.identity, edit: &selected, key_window: !surface.inactive })
             } else {
                 None
             };

@@ -6,7 +6,7 @@ use super::{
     clipboard::Permissions,
     editing::{Answer, Context, Editing, PageMetrics, TextGeometry},
     field::{EditKind, FieldEditor, FieldError, Grapheme},
-    field_display::{ActiveField, FieldSpot},
+    field_display::FieldSpot,
     field_spot::contains,
     text_drag::{Landing, TextDrag, dropped},
     field_drag::FieldDrag,
@@ -392,17 +392,6 @@ impl Typing {
 
     pub(crate) fn keep_side(&mut self) {
         self.editor.edit.upstream = self.editing.caret(&self.editor.edit).upstream;
-    }
-
-    pub(crate) fn can_select_on_tab(&self, active: Option<&ActiveField>) -> bool {
-        self.editor.edit.marked().is_none() && active.is_none_or(|field| {
-            field.key_window && field.identity == self.identity
-                && field.edit.marked().is_none() && if self.secure() {
-                    self.editor.edit.masked().is_ok_and(|edit| field.edit.stands_as(&edit))
-                } else {
-                    field.edit.stands_as(&self.editor.edit)
-                }
-        })
     }
 
     pub(crate) fn tab_to(&mut self, identity: InstanceId, text: &str, multiline: bool, secure: bool) {
