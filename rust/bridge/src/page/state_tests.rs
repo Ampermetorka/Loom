@@ -214,6 +214,206 @@ fn reporting_without_changing_the_view_does_not_request_another_layout() {
     }
 }
 
+struct Shown {
+    page: u64,
+    since: i64,
+}
+
+impl Shown {
+    fn open(source: &str) -> Self {
+        let page = motion_tests::test_page(source);
+        let mut shown = Self { page, since: 0 };
+        shown.read(super::Input::Null);
+        shown
+    }
+
+    fn read(&mut self, since: super::Input<'_>) -> Vec<u8> {
+        let bytes = super::queries::query(self.page, &[super::Input::Text("elements"), since]).unwrap();
+        self.since = i64::from_le_bytes(bytes[16..24].try_into().unwrap());
+        bytes
+    }
+
+    fn again(&mut self) -> Vec<u8> {
+        self.read(super::Input::Int(self.since))
+    }
+
+    fn call(&self, name: &str) -> Vec<u8> {
+        ask(self.page, &[text("send"), int(1), list(&[int(1), text(name), list(&[])])]).unwrap()
+    }
+}
+
+fn holds(bytes: &[u8], word: &str) -> bool {
+    bytes.windows(word.len()).any(|part| part == word.as_bytes())
+}
+
+#[test]
+fn a_pass_that_leaves_every_element_sends_no_element_list() {
+    let mut shown = Shown::open(
+        r#"
+            state draft = ""
+            state empty = true
+            state n = 0
+            on type() { draft = draft + "a"; empty = draft.isEmpty }
+            on tick() { after(0.3) { n = 9 } }
+            on tell() { n += 1; emit("seen", n) }
+            Rect().accessibilityLabel(empty ? "Message" : "Send")
+        "#,
+    );
+    shown.call("type");
+    assert!(holds(&shown.again(), "Send"));
+    let since = shown.since;
+    for name in ["type", "tick", "tell", "type"] {
+        shown.call(name);
+        assert_eq!(shown.again().len(), 24, "{name}");
+        assert_eq!(shown.since, since);
+    }
+    let changes = ask(shown.page, &[text("stateChanges"), list(&[int(shown.page as usize), int(since as usize)])]).unwrap();
+    assert_eq!(changes[16..20], 2u32.to_le_bytes());
+    assert!(holds(&shown.call("tell"), "seen"));
+    assert!(crate::free(shown.page));
+}
+
+#[test]
+fn a_pass_that_changes_an_element_sends_the_elements() {
+    let source = r#"
+        state label = "one"
+        state shows = false
+        state rows = ["row"]
+        state hidden = 0
+        state opacity = 1.0
+        on write() { label = "two" }
+        on branch() { shows = true }
+        on add() { rows.append("added") }
+        on drop() { rows.remove(0) }
+        on fade() { opacity = 0.5 }
+        on move() { withAnimation(0.4) { hidden += 1 } }
+        VStack {
+            Rect().accessibilityLabel(label).opacity(opacity)
+            if shows { Rect().accessibilityLabel("branch") }
+            for row in rows key row { Rect().accessibilityLabel(row) }
+        }
+    "#;
+    for (name, word) in [("write", "two"), ("branch", "branch"), ("add", "added"), ("drop", "one"), ("fade", "one"), ("move", "")] {
+        let mut shown = Shown::open(source);
+        let since = shown.since;
+        shown.call(name);
+        let update = shown.again();
+        assert!(update.len() > 24 && shown.since > since, "{name}");
+        assert!(word.is_empty() || holds(&update, word), "{name}");
+        assert!(crate::free(shown.page));
+    }
+}
+
+#[test]
+fn a_change_after_passes_that_were_not_read_arrives_as_it_would_alone() {
+    let source = r#"
+        state rows = ["first", "second"]
+        state hidden = 0
+        on write() { hidden += 1 }
+        on add() { rows.append("third") }
+        VStack { for row in rows key row { Rect().accessibilityLabel(row) } }
+    "#;
+    let mut alone = Shown::open(source);
+    let mut after = Shown::open(source);
+    for _ in 0..2 {
+        after.call("write");
+        assert_eq!(after.again().len(), 24);
+    }
+    alone.call("add");
+    after.call("add");
+    let (alone_update, after_update) = (alone.again(), after.again());
+    assert_eq!(alone_update[24..], after_update[24..]);
+    after.call("write");
+    assert_eq!(after.again().len(), 24);
+    assert!(crate::free(alone.page));
+    assert!(crate::free(after.page));
+}
+
+#[test]
+fn an_unread_change_still_arrives_after_a_pass_that_changes_nothing() {
+    let mut shown = Shown::open("state label = \"one\"\nstate hidden = 0\non write() { label = \"two\" }\non hide() { hidden += 1 }\nRect().accessibilityLabel(label)");
+    shown.call("write");
+    shown.call("hide");
+    assert!(holds(&shown.again(), "two"));
+    assert!(crate::free(shown.page));
+}
+
+#[test]
+fn a_running_animation_and_an_action_still_send_the_elements() {
+    let mut shown = Shown::open(
+        r#"
+            state n = 0
+            on move() { withAnimation(0.4) { n += 1 } }
+            on write() { n += 1 }
+            Rect()
+        "#,
+    );
+    shown.call("move");
+    assert!(shown.again().len() > 24);
+    shown.call("write");
+    assert!(shown.again().len() > 24);
+    shown.call("write");
+    assert_eq!(shown.again().len(), 24);
+    assert!(crate::free(shown.page));
+}
+
+#[test]
+fn a_scroll_order_goes_out_after_passes_that_send_no_elements() {
+    let mut shown = Shown::open(
+        r#"
+            import scroll
+            state hidden = 0
+            on write() { hidden += 1 }
+            on jump() { scroll.to("rows", "top", false) }
+            ScrollView { Rect().frame(height: 400) }.id("rows").frame(height: 100)
+        "#,
+    );
+    shown.call("write");
+    assert_eq!(shown.again().len(), 24);
+    assert!(holds(&shown.call("jump"), "rows"));
+    assert!(crate::free(shown.page));
+}
+
+#[test]
+fn spoken_text_is_read_without_the_element_list() {
+    use super::Input;
+    let mut shown = Shown::open(
+        r#"
+            state hidden = 0
+            state label = "Volume"
+            on write() { hidden += 1 }
+            on change() { label = "Loudness" }
+            Rect().frame(width: 100, height: 20).accessibilityLabel(label).onTap { emit("choose") }
+        "#,
+    );
+    let spoken = |page| super::queries::query(page, &[Input::Text("protectedAccess"), Input::Int(0), Input::Int(0), Input::Int(420), Input::Int(1360)]).unwrap();
+    shown.call("write");
+    assert_eq!(shown.again().len(), 24);
+    assert!(holds(&spoken(shown.page), "Volume"));
+    shown.call("change");
+    assert!(holds(&spoken(shown.page), "Loudness"));
+    assert!(crate::free(shown.page));
+}
+
+#[test]
+fn a_protection_stays_owed_to_the_reader_after_a_pass_that_changes_nothing() {
+    let mut shown = Shown::open("state hidden = 0\non write() { hidden += 1 }\nRect().height(20).id(\"private\")");
+    let identity = {
+        let handle = crate::find::<crate::page::PageHandle>(shown.page).unwrap();
+        let guard = handle.lock().unwrap();
+        let page = &guard.as_ref().unwrap().page;
+        let at = page.named_instance("private").unwrap();
+        page.snapshot().unwrap().session.instances()[at as usize].identity.0
+    };
+    let since = shown.since;
+    assert_eq!(ask(shown.page, &[text("protectFromCapture"), int(identity as usize), vec![2]]), Some(vec![1]));
+    shown.call("write");
+    let update = shown.again();
+    assert!(update.len() > 24 && shown.since > since);
+    assert!(update.windows(3).any(|part| part == [164, 0, 2]));
+    assert!(crate::free(shown.page));
+}
+
 #[test]
 fn placed_tree_applies_state_before_measuring_children() {
     let page = motion_tests::test_page("state side = 4\nHStack { Rect().frame(width: side, height: 8) }");

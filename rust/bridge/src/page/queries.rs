@@ -3041,9 +3041,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             };
             w.u64(session.evaluations())?;
             w.u64(session.row_updates())?;
-            w.u64(session.revision())?;
-            if prior == Some(session.revision()) { return Some(w.0); }
-            let immediate = prior.and_then(|revision| revision.checked_add(1)) == Some(session.revision());
+            let unchanged = prior.filter(|&since| session.elements_unchanged_since(since));
+            w.u64(unchanged.unwrap_or_else(|| session.revision()))?;
+            if unchanged.is_some() { return Some(w.0); }
+            let immediate = prior.is_some_and(|since| session.elements_follow(since));
             let previous = session.previous_elements(prior);
             let delta = session.host_changes(prior);
             w.byte(match delta { None => 1, Some((_, true)) => 2, _ => 0 })?;
