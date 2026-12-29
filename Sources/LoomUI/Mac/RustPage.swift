@@ -724,7 +724,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if kind == .media {
             guard var element = reader.hostedLeaf(size: frame.size), element.kind == .media else { return nil }
             let native = view.rustDeferredLayout && view.hostsPageMedia && !element.style.image.hasPrefix("layer:")
-            guard native || view.hostedLayers != nil else { return CALayer() }
+            guard native || view.hostedLayers != nil || element.style.image.hasPrefix("frames:") else { return CALayer() }
             if let old, let field = old.layer as? FieldLayer, field.hosted == nil {
                 if native, sameRequest, old.size == frame.size { return field }
                 if native, let current = field.owner { current.take(element); current.place(frame.size); element = current }
@@ -732,6 +732,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             }
             let layer = old?.layer as? LoomLayer ?? (native ? FieldLayer() : LoomLayer()), renderer = view.renderer
             layer.owner = element; layer.bounds.size = frame.size; renderer.hostMedia(element, layer)
+            if !native { (layer.hosted as? LoomFramesLayer)?.tell({ [weak view] in view?.runtime }, as: instance) }
             if let host = layer.hosted?.layer {
                 if host.superlayer !== layer { layer.insertSublayer(host, at: 0) }
                 let corners = LoomCornerRadii(element.style.corners, fallback: element.style.cornerRadius)
@@ -1807,7 +1808,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private func returnHostedLayers() {
-        guard view.hostedLayers != nil else { return }
         for element in view.runtime.elements({ $0.kind == .media }).values.joined() {
             guard let own = element.renderObject as? LoomLayer, let hosted = own.hosted?.layer, hosted.superlayer !== own else { continue }
             own.insertSublayer(hosted, at: 0)
@@ -2827,7 +2827,7 @@ final class LoomRustLayerPage {
         if kind == .media || (kind == .control && raw.first == NodeKind.particles.rawValue), let element = reader.hostedLeaf(size: frame.size) {
             let layer = old ?? LoomLayer()
             layer.owner = element; layer.bounds.size = frame.size
-            if kind == .media { pipeline.renderer.hostMedia(element, layer) }
+            if kind == .media { pipeline.renderer.hostMedia(element, layer); (layer.hosted as? LoomFramesLayer)?.tell({ [weak host] in host?.runtime }, as: instance) }
             else { pipeline.renderer.applyEmitter(layer, element, hosted: true) }
             parts[key] = (layer, element); return layer
         }

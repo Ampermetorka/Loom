@@ -37,6 +37,8 @@ macro_rules! numbers {
 
 numbers!(usize u8 u16 u32 u64 i8 i16 i32 i64 f32 f64);
 
+use crate::reels::{self, LoomReel, LoomReelAsk};
+
 fn guard<R>(failed: R, work: impl FnOnce() -> R) -> R {
     catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|payload| {
         forget(payload);
@@ -7470,6 +7472,62 @@ extern "C" fn loom_glass_program(
             lend(pixels, length, |pixels| glass::build(words, pixels))
         })
     })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_reel_show(element: u64, name: *const u8, length: usize, width: u32, height: u32, is_shown: bool, is_reduced: bool, numbers: *mut u64, count: usize) -> LoomReel {
+    guard(LoomReel::default(), || {
+        lend(name, length, |name| {
+            lend_mut(numbers, count, |numbers| {
+                let (Some(Ok(name)), Some(numbers)) = (name.map(std::str::from_utf8), numbers) else { return LoomReel::default() };
+                reels::show(element, name, width, height, is_shown, is_reduced, numbers)
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_reel_forget(element: u64) {
+    guard((), || reels::forget(element));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_reel_take_ask(key: *mut u8, length: usize) -> LoomReelAsk {
+    guard(LoomReelAsk::default(), || lend_mut(key, length, |key| key.map(reels::take_ask).unwrap_or_default()))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_reel_opened(key: *const u8, length: usize, width: u32, height: u32, frames: usize, rate: u32, tintable: bool) {
+    guard((), || {
+        lend(key, length, |key| {
+            let info = (frames > 0).then_some(loom_motion::FrameInfo { width, height, frames, rate, tintable });
+            if let Some(key) = key {
+                reels::opened(key, info);
+            }
+        })
+    });
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_reel_delivered(request: u64, row_bytes: usize, bytes: *const u8, length: usize, numbers: *mut u64, count: usize) -> bool {
+    guard(false, || {
+        lend(bytes, length, |bytes| {
+            lend_mut(numbers, count, |numbers| {
+                let (Some(bytes), Some(numbers)) = (bytes, numbers) else { return false };
+                reels::delivered(request, row_bytes, bytes, numbers)
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_reel_failed(request: u64) {
+    guard((), || reels::failed(request));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_reel_released(numbers: *mut u64, count: usize) -> usize {
+    guard(0, || lend_mut(numbers, count, |numbers| numbers.map(reels::released).unwrap_or_default()))
 }
 
 #[unsafe(no_mangle)]

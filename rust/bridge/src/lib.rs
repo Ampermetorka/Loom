@@ -31,6 +31,7 @@ mod physics_2d;
 mod pixels;
 mod pose;
 mod radial;
+mod reels;
 mod raster;
 mod regex;
 mod signatures;
