@@ -24,6 +24,9 @@ pub trait ShapedField {
     fn caret_places(&self, _line: usize) -> Option<CaretPlaces> {
         None
     }
+    fn logical_step(&self, _offset: usize, _forward: bool) -> Option<usize> {
+        None
+    }
     fn is_right_to_left(&self, _line: usize) -> bool {
         false
     }

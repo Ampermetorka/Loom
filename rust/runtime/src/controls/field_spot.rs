@@ -175,7 +175,11 @@ impl<S: ShapedField> FieldLayout<'_, S> {
                     else if forward { Some(start) }
                     else { Some(if shared { self.edit.before(rules, end)? } else { end }) }
                 } else if bytes.len() > LONGEST_LINE {
-                    let step = if forward { self.edit.after(rules, offset)? } else { self.edit.before(rules, offset)? };
+                    let step = match self.shape.logical_step(self.edit.snapped(offset), forward) {
+                        Some(step) => step,
+                        None if forward => self.edit.after(rules, offset)?,
+                        None => self.edit.before(rules, offset)?,
+                    };
                     let at = self.edit.byte(step);
                     (step != offset && bytes.start <= at && (at < bytes.end || at == bytes.end && !shared)).then_some(step)
                 } else { None }

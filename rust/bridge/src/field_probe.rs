@@ -90,6 +90,7 @@ struct Stops {
     size: usize,
     rtl: Option<bool>,
     measured: usize,
+    boundaries: Vec<usize>,
     lines: std::collections::HashMap<usize, Option<CaretPlaces>>,
 }
 
@@ -141,6 +142,27 @@ impl ShapedField for Block<'_> {
 
     fn caret_x(&self, line: usize, unit: usize) -> Option<f64> {
         self.places(line, |places| places?.place(unit).map(|p| p.x))
+    }
+
+    fn logical_step(&self, offset: usize, forward: bool) -> Option<usize> {
+        let mut stops = self.stops?.try_lock().ok()?;
+        let boundaries = &mut stops.boundaries;
+        if boundaries.is_empty() {
+            let text = self.text.edit.text();
+            if text.len() > 1 << 20 || text.is_ascii() { return None; }
+            let mut unit = 0;
+            boundaries.push(0);
+            for cluster in loom_strings::characters(text) {
+                unit += cluster.encode_utf16().count();
+                boundaries.push(unit);
+            }
+        }
+        let index = if forward {
+            boundaries.partition_point(|&i| i <= offset).min(boundaries.len() - 1)
+        } else {
+            boundaries.partition_point(|&i| i < offset).saturating_sub(1)
+        };
+        boundaries.get(index).copied()
     }
 
     fn is_right_to_left(&self, line: usize) -> bool {

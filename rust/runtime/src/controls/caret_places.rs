@@ -3,7 +3,7 @@ use super::{
     field_geometry::Line,
     field_label::{FieldLines, LINE_BREAKS},
 };
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 pub(super) const LONGEST_LINE: usize = 4096;
 
@@ -85,9 +85,9 @@ pub struct Place {
 
 #[derive(Clone, Default)]
 pub struct CaretPlaces {
-    places: Vec<Place>,
+    places: Arc<[Place]>,
     stops: Range<usize>,
-    lookup: Vec<(usize, usize)>,
+    lookup: Arc<[(usize, usize)]>,
 }
 
 fn merge_runs(
@@ -338,9 +338,9 @@ impl CaretPlaces {
         }
         let stops = usize::from(continued && rtl)..found.len() - usize::from(continued && !rtl);
         Self {
-            places: found,
+            places: found.into(),
             stops,
-            lookup,
+            lookup: lookup.into(),
         }
     }
 
