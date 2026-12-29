@@ -289,7 +289,7 @@ public final class TextBlock {
         for (bytes, cut) in zip(layout.bounds, layout.cuts) {
             loom_text_line(UInt32(bytes.lowerBound), UInt32(bytes.upperBound), cut != nil, UInt32(cut?.lowerBound ?? 0), UInt32(cut?.upperBound ?? 0))
         }
-        let id = loom_text_end()
+        let id = key.secret ? loom_text_private_end() : loom_text_end()
         self.id = borrowed ? 0 : id
         mirrored = layout.bounds.indices.map { loom_text_right_to_left(id, UInt32($0)) }
         widths = layout.bounds.indices.map { Double(loom_text_line_width(id, UInt32($0))) }

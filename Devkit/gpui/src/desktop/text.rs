@@ -2707,6 +2707,19 @@ fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_
 }
 
 #[ffi_export]
+pub fn loom_text_private_end() -> u32 {
+    let _stage = stages::enter(stages::Stage::Shaping);
+    STATE.with_borrow_mut(|s| {
+        let text = std::mem::take(&mut s.text);
+        let spans = std::mem::take(&mut s.spans);
+        let Some(base) = s.base.take().or_else(|| spans.first().map(|span| span.style.clone())) else { return 0 };
+        let Some(system) = &s.system else { return 0 };
+        let block = Shaper::new(system, &text, &spans).block(&s.rows, &base, None);
+        store(s, Rc::new(block))
+    })
+}
+
+#[ffi_export]
 pub fn loom_text_end() -> u32 {
     let _stage = stages::enter(stages::Stage::Shaping);
     STATE.with_borrow_mut(|s| {
@@ -3874,6 +3887,40 @@ pub mod tests {
         }
         assert_eq!(bars, 2);
         assert!(glyphs > 0);
+    }
+
+    #[test]
+    fn private_text_is_never_looked_up_or_published_by_content() {
+        reset();
+        install(system());
+        let make = |private| {
+            loom_text_begin();
+            loom_text_span(c"abcdef".into(), c".SystemUIFont".into(), 14., 400., 0, 0xff, 0., 0.);
+            loom_text_line(0, 6, false, 0, 0);
+            if private { loom_text_private_end() } else { loom_text_end() }
+        };
+        let first = make(true);
+        let held = block(first).unwrap();
+        STATE.with_borrow(|s| {
+            assert!(s.texts.is_empty() && s.sources.is_empty() && s.recent.is_empty());
+            assert!(s.text.is_empty() && s.spans.is_empty());
+        });
+        let public = make(false);
+        let second = make(true);
+        let shared = block(public).unwrap();
+        assert!(!Rc::ptr_eq(&held, &shared));
+        assert!(!Rc::ptr_eq(&block(second).unwrap(), &shared));
+        assert!(!Rc::ptr_eq(&block(second).unwrap(), &held));
+        assert_eq!(loom_text_line_width(first, 0), loom_text_line_width(public, 0));
+        let piece = loom_text_piece(second, 1, 4, false);
+        assert!(piece.count > 0);
+        loom_text_free(first);
+        loom_text_free(second);
+        loom_text_free(piece.id);
+        assert_eq!(Rc::strong_count(&held), 1);
+        assert_eq!(count(), 1);
+        loom_text_free(public);
+        assert_eq!(count(), 0);
     }
 
     #[test]

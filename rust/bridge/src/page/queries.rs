@@ -1802,6 +1802,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             };
             inspect(page, root, usize::try_from(skip).ok()?, usize::try_from(limit).ok()?.min(256), details, &mut w)?;
         }
+        [Input::Text("mountedRowCount")] => {
+            let snapshot = page.snapshot().ok()?;
+            let layout = snapshot.layout;
+            let tree = &layout.layout.tree;
+            let count = snapshot.session.instances().iter().enumerate().filter(|(index, item)| {
+                item.row_key.is_some() && layout.element(*index).is_some_and(|e| tree.is_live(e) && !layout.is_hidden(e))
+            }).count();
+            w.count(count)?;
+        }
         [Input::Text("renderedRows"), ref args @ ..] => {
             let (scope, slide, filter) = match args {
                 [] => (None, None, &[][..]),
