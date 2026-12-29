@@ -81,10 +81,3 @@ struct SpriteLimit {
         return count == 0 || count > most ? most : count
     }
 }
-
-struct SpriteLook: Equatable {
-    let options: Value
-    let image: String
-    let isDark: Bool
-    let colors: [[CGFloat]]
-}
