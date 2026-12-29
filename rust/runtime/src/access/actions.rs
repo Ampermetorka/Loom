@@ -47,7 +47,6 @@ pub(super) fn acts(session: &Session<'_>, instance: u32, key: u16) -> Result<boo
     Ok(last(properties(session, instance)?, key).is_some_and(|p| p.action.is_some()))
 }
 
-/// Whether the instance or anything around it is busy.
 pub fn waits(session: &Session<'_>, instance: u32) -> Result<bool> {
     let mut at = Some(instance);
     while let Some(instance) = at {
