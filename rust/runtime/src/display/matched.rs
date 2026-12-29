@@ -219,6 +219,12 @@ impl Matches {
         self.shown.get(&e).copied()
     }
 
+    pub(super) fn shift(&self, e: u32) -> [f64; 2] {
+        let Some(travel) = self.moving.get(&e).filter(|_| self.native(e).is_none()) else { return [0.; 2] };
+        let (moved, Lengths(size)) = (travel.displacement(self.time), travel.size.value(self.time));
+        std::array::from_fn(|i| moved[i] - (size[i] - travel.size.target().0[i]) / 2.)
+    }
+
     pub(super) fn arriving_corners(&self, e: u32) -> Option<Radii> {
         self.arriving_frame(e)?;
         self.radii.get(&e).copied()

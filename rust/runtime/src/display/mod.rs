@@ -259,6 +259,10 @@ impl crate::layout::page::PageLayout {
         [shown.turn.offset[0] - rest[0], shown.turn.offset[1] - rest[1]]
     }
 
+    pub fn matched_offset_delta(&self, element: u32) -> [f64; 2] {
+        self.matching.shift(element)
+    }
+
     pub fn pointer_target(&self, element: u32) -> Option<[f64; 3]> {
         self.tilts.target_of(element)
     }

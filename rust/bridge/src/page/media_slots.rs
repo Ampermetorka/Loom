@@ -110,9 +110,9 @@ fn presenter(session: &Session<'_>, at: usize, presented: &[Input<'_>]) -> Optio
         .filter_map(|i| Some((i as usize, index(i)? as u32))).last()
 }
 
-fn ancestry(page: &Snapshot<'_, '_>, at: usize) -> Option<Ancestry> { ancestry_within(page, at, &[]) }
+fn ancestry(page: &Snapshot<'_, '_>, at: usize) -> Option<Ancestry> { ancestry_within(page, at, false, &[]) }
 
-fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, presented: &[Input<'_>]) -> Option<Ancestry> {
+fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented: &[Input<'_>]) -> Option<Ancestry> {
     let session = page.session;
     let instances = session.instances();
     instances.get(at)?;
@@ -184,7 +184,7 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, presented: &[Input<'_>]) 
                 84 if p.value != Value::Null => found.matrices.push(i as u32),
                 250 if p.value != Value::Null => found.tilts = true,
                 81 | 116 if !stays && i != at => found.unsupported |= p.value != Value::Null && number() != Some(1.),
-                73 if !stays && i != at && p.value != Value::Null => return None,
+                73 if !controls && !stays && i != at && p.value != Value::Null => return None,
                 _ => {}
             }
         }
@@ -205,8 +205,9 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, presented: &[Input<'_>]) 
                     if i == at { opacity = level; }
                 }
             }
-            if !moves_in_host && found.tracks.last() != Some(&(i as u32)) {
-                let [dx, dy] = page.layout.moving_offset_delta(e);
+            let moved = if moves_in_host || found.tracks.last() == Some(&(i as u32)) { [0.; 2] } else { page.layout.moving_offset_delta(e) };
+            let flown = if controls && !moves_in_host { page.layout.matched_offset_delta(e) } else { [0.; 2] };
+            for [dx, dy] in [moved, flown] {
                 found.shift[0] += dx;
                 found.shift[1] += dy;
             }
@@ -271,7 +272,7 @@ fn ordered(page: &mut Page<'_>, kinds: &[Input<'_>], controls: bool) -> Option<V
     order.retain(|&at| !loom_runtime::controls::field_capture::protected_ancestor(snapshot.session, at as usize));
     order.retain(|&at| if controls {
         snapshot.layout.element(at as usize).is_some_and(|e| !snapshot.layout.is_hidden(e))
-            && is_slot(&snapshot, at as usize)
+            && ancestry_within(&snapshot, at as usize, true, &[]).is_some()
     } else { !skip(&snapshot, at as usize) });
     order.retain(|&at| {
         let keep = controls && page.snapshot().is_ok_and(|s| s.session.instances()[at as usize].kind == Kind::Media as u8);
@@ -369,7 +370,7 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, presented: &[Input<'_>],
     let item = page.snapshot().ok()?.session.instances().get(at)?;
     w.byte(item.kind)?; w.put(&item.identity.0.to_le_bytes())?;
     if !controls && item.kind == Kind::TextField as u8 { return Some(None) }
-    let mut found = ancestry_within(&page.snapshot().ok()?, at, presented)?;
+    let mut found = ancestry_within(&page.snapshot().ok()?, at, controls, presented)?;
     let is_media = item.kind == Kind::Media as u8;
     let media = controls && is_media;
     if media && found.clips.iter().any(|clip| clip.kind == 1) {
@@ -1029,6 +1030,35 @@ fn hosted_controls_stay_mounted_while_an_ancestor_is_busy() {
     }
     assert_eq!(frames[..2], frames[2..4]);
     assert_eq!(frames[..2], frames[4..]);
+}
+
+#[test]
+fn a_view_in_a_matched_card_is_placed_and_flies_with_the_card() {
+    use super::{Output, motion_tests::{packet, test_page}, queries, step};
+    let kinds = Input::List(&[Input::Int(Kind::Media as i64)]);
+    let flight = r#".matchedGeometry("card").animation(duration: 1, curve: "linear").margin(leading: on ? 60 : 10, top: on ? 120 : 20)"#;
+    let twins = r#"Rect().fill("blue").frame(width: 100, height: 40).id("twin"); Media("panel").frame(width: 100, height: 40)"#;
+    for (native, card) in [
+        (1, format!("ZStack(alignment: .topLeading) {{ {twins} }}.frame(width: on ? 160 : 120, height: on ? 80 : 60){flight}")),
+        (3, format!(r#"ZStack(alignment: .topLeading) {{ Rect().fill("blue").frame(width: 100, height: 40).id("twin") }}.matchedGeometry("twin").animation(duration: 1, curve: "linear").margin(leading: on ? 60 : 10, top: on ? 120 : 20); Media("panel").frame(width: 100, height: 40){flight}"#)),
+    ] {
+        let id = test_page(&format!("state moved = false\nZStack(alignment: .topLeading) {{ for on in [moved] key on {{ {card} }} }}.fillWidth().fillHeight()"));
+        let place = || {
+            let slots = queries::query(id, &[Input::Text("mediaSlots"), kinds, Input::Int(0), Input::Bool(true)]).unwrap();
+            assert_eq!(slots[8..12], 1u32.to_le_bytes(), "{card}");
+            [45, 53, 61, 69].map(|at| f64::from_le_bytes(slots[at..at + 8].try_into().unwrap()))
+        };
+        assert_eq!(place(), [10., 20., 100., 40.]);
+        assert_eq!(step(id, Some(&packet(Some(true), None)), Output::Advance).state, crate::DONE);
+        for (time, [x, y]) in [(0., [10., 20.]), (0.25, [22.5, 45.]), (0.5, [35., 70.]), (1.5, [60., 120.])] {
+            let bytes = [b"LPI0".as_slice(), &f64::to_le_bytes(time)].concat();
+            assert_eq!(step(id, Some(&bytes), Output::Advance).state, crate::DONE);
+            assert_eq!(place(), [x, y, 100., 40.], "{card} at {time}");
+            assert_corners_near(project_corners(place(), Matrix::IDENTITY), drawn_twin_corners(id), &format!("{card} at {time}"));
+        }
+        assert_eq!(queries::query(id, &[Input::Text("native"), kinds]), Some(vec![native]));
+        assert!(crate::free(id));
+    }
 }
 
 #[cfg(test)]
