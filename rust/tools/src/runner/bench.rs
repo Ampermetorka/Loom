@@ -1,4 +1,4 @@
-use super::{Fonts, Prepared, Runner, Screen, compiled};
+use super::{Fonts, Prepared, Runner, Screen, compiled, preview::resident_kilobytes};
 use crate::{
     Record, Value,
     arguments::{Arguments, OPTIONS},
@@ -248,7 +248,7 @@ fn measure(
 
 fn time(page: &Prepared<'_>, scenario: &Scenario) -> Result<Value, String> {
     let millis = |start: Instant| start.elapsed().as_secs_f64() * 1000.;
-    let memory = resident();
+    let memory = resident_kilobytes();
     let began = Instant::now();
     Screen::run(page, scenario, |screen| {
         let open = millis(began);
@@ -305,7 +305,7 @@ fn time(page: &Prepared<'_>, scenario: &Scenario) -> Result<Value, String> {
             })?;
         }
         let grown = memory
-            .zip(resident())
+            .zip(resident_kilobytes())
             .map_or(Value::Null, |(before, after)| {
                 Value::Double((after - before).max(0.) / 1024.)
             });
@@ -379,15 +379,4 @@ fn machine() -> (Option<String>, Option<String>) {
         field("/proc/cpuinfo", "model name", ':'),
         field("/etc/os-release", "PRETTY_NAME", '='),
     )
-}
-
-pub(super) fn resident() -> Option<f64> {
-    if cfg!(target_os = "macos") {
-        let id = std::process::id().to_string();
-        return said("/bin/ps", &["-o", "rss=", "-p", &id])?.parse().ok();
-    }
-    field("/proc/self/status", "VmRSS", ':')?
-        .trim_end_matches(" kB")
-        .parse()
-        .ok()
 }

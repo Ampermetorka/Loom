@@ -202,7 +202,7 @@ impl<'a> Page<'a> {
     }
 }
 
-fn resident_kilobytes() -> Option<f64> {
+pub(super) fn resident_kilobytes() -> Option<f64> {
     if cfg!(target_os = "linux") {
         let status = fs::read_to_string("/proc/self/status").ok()?;
         let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?;
