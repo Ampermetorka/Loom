@@ -1127,4 +1127,266 @@ mod tests {
         }
         assert!(free(shader.id));
     }
+
+    fn compiled_worker(source: &str, name: &str) -> (u64, u64) {
+        let program = loom_compiler::shader::compile(source, name).unwrap();
+        let shader = Prepared {
+            program,
+            work: OnceLock::new(),
+            machine: OnceLock::new(),
+        };
+        let shader = keep(|_| 0, || Some(Arc::new(shader)));
+        let worker = machine(shader.id);
+        (shader.id, worker.id)
+    }
+
+    fn empty_slots() -> Vec<[f32; 4]> {
+        vec![[0.0_f32; 4]; 8 + Input::ALL.len() * 4 + 5]
+    }
+
+    fn run_one(worker: u64, changes: u64, slots: &[[f32; 4]], sample: &mut Sampler<'_>) -> [f32; 4] {
+        let mut out = [0.0_f32; 16];
+        assert!(run(worker, changes, slots.as_flattened(), 1, &mut out, sample));
+        [out[0], out[4], out[8], out[12]]
+    }
+
+    #[test]
+    fn sampler_may_run_another_machine() {
+        let (s1, outer) = compiled_worker("LOOM_FILL(s) { return inputs.sample0(position); }", "s");
+        let (s2, inner) = compiled_worker("LOOM_FILL(s) { return inputs.sample0(position); }", "s");
+        let slots = empty_slots();
+        let color = run_one(outer, 0, &slots, &mut |_, _, _| {
+            run_one(inner, 0, &slots, &mut |_, _, _| [1.0, 2.0, 3.0, 4.0])
+        });
+        assert_eq!(color, [1.0, 2.0, 3.0, 4.0]);
+        assert!(free(outer) && free(inner) && free(s1) && free(s2));
+    }
+
+    #[test]
+    fn samplers_stay_separate_beyond_the_first_table() {
+        let workers: Vec<(u64, u64)> = (0..70)
+            .map(|_| compiled_worker("LOOM_FILL(s) { return inputs.sample0(position); }", "s"))
+            .collect();
+        let slots = empty_slots();
+        for (i, &(_, worker)) in workers.iter().enumerate() {
+            let color = run_one(worker, 0, &slots, &mut |_, _, _| [i as f32; 4]);
+            assert_eq!(color, [i as f32; 4]);
+        }
+        for (shader, worker) in workers {
+            assert!(free(worker) && free(shader));
+        }
+    }
+
+    #[test]
+    fn frame_uses_every_pixel_and_rejects_over_budget_work() {
+        let (s1, worker) = compiled_worker("LOOM_FILL(s) { return half4(position, u.time, u.args[0].x); }", "s");
+        let mut about = [0_u64; 3];
+        assert!(info(worker, &mut about));
+        let cost = f64::from_bits(about[0]);
+        let mut slots = empty_slots();
+        slots[8 + 4 * Input::Time as usize] = [7.0; 4];
+        slots[0] = [0.25, 0.0, 0.0, 0.0];
+        let changes = (1_u64 << 0) | (1_u64 << (8 + Input::Time as usize));
+        let mut pixels = vec![[0.0_f32; 4]; 33];
+        let budget = cost * 33.0;
+        for limit in [budget.next_down(), f64::INFINITY, f64::NAN] {
+            assert!(!draw(worker, changes, slots.as_flattened(), 11, pixels.as_flattened_mut(), limit, &mut |_, _, _| [0.0; 4]));
+        }
+        assert!(!draw(worker, changes, slots.as_flattened(), usize::MAX, pixels.as_flattened_mut(), budget, &mut |_, _, _| [0.0; 4]));
+        assert!(draw(worker, changes, slots.as_flattened(), 11, pixels.as_flattened_mut(), budget, &mut |_, _, _| [0.0; 4]));
+        for (i, pixel) in pixels.iter().enumerate() {
+            assert_eq!(*pixel, [(i % 11) as f32 + 0.5, (i / 11) as f32 + 0.5, 7.0, 0.25]);
+        }
+        let other = machine(s1);
+        assert_eq!(run_one(other.id, 0, &empty_slots(), &mut |_, _, _| [0.0; 4]), [0.0; 4]);
+        assert_eq!(run_one(worker, 0, &slots, &mut |_, _, _| [0.0; 4])[3], 0.25);
+        assert!(free(other.id) && free(worker) && free(s1));
+    }
+
+    #[test]
+    fn changing_a_copy_leaves_the_original_program_and_its_workers_alone() {
+        let first = loom_compiler::shader::compile("LOOM_FILL(s) { return half4(1); }", "s").unwrap();
+        let second = loom_compiler::shader::compile("LOOM_FILL(s) { return half4(2); }", "s").unwrap();
+        let mut decoded = Program::from_value(&first.value().unwrap()).unwrap();
+        assert_eq!(decoded, first);
+        let mut original = Machine::<8>::new(&decoded).unwrap();
+        decoded.functions = second.functions.clone();
+        assert_eq!(decoded.metal_source("s").unwrap(), second.metal_source("s").unwrap());
+        assert_eq!(Machine::<8>::new(&decoded).unwrap().run(1).map(|v| v[0]), [2.0; 4]);
+        assert_eq!(original.run(1).map(|v| v[0]), [1.0; 4]);
+        assert!(decoded.metal_source("invalid name").is_err());
+        decoded.functions.clear();
+        assert!(decoded.validate().is_err());
+        assert!(decoded.wgsl_source().is_err());
+    }
+
+    #[test]
+    fn coverage_restores_the_actual_registers() {
+        let source = "LOOM_PLACE(p) { return float4x4(u.args[0], float4(u.time), float4(instance.index), float4(1)); }";
+        let (s, m) = compiled_worker(source, "p");
+        let mut slots = empty_slots();
+        slots[0] = [7.0, 9.0, 3.0, 0.1];
+        slots[8 + 4 * Input::Time as usize] = [23.0; 4];
+        slots[8 + 4 * Input::InstanceIndex as usize] = [33.0; 4];
+        let changes = (1_u64 << 0)
+            | (1_u64 << (8 + Input::Time as usize))
+            | (1_u64 << (8 + Input::InstanceIndex as usize));
+        let mut saved = [0.0_f32; 16];
+        assert!(run(m, changes, slots.as_flattened(), 16, &mut saved, &mut |_, _, _| [0.0; 4]));
+        assert_eq!(saved[4], 23.0);
+        assert_eq!(saved[8], 33.0);
+        let check = coverage(64, 64, [64.0, 64.0]);
+        let mut args = [[0.0_f32; 4]; 8];
+        args[0] = [16.0, 16.0, 2.0, 0.0];
+        assert!(add(check.id, m, 1, 2.0, args.as_flattened()));
+        let mut after = [0.0_f32; 16];
+        assert!(run(m, 0, slots.as_flattened(), 16, &mut after, &mut |_, _, _| [0.0; 4]));
+        assert_eq!(after, saved);
+        args[0] = [32.0, 32.0, 64.0, 0.0];
+        assert!(!add(check.id, m, 1, 3.0, args.as_flattened()));
+        assert!(run(m, 0, slots.as_flattened(), 16, &mut after, &mut |_, _, _| [0.0; 4]));
+        assert_eq!(after, saved);
+        assert!(free(check.id) && free(m) && free(s));
+    }
+
+    #[test]
+    fn overlapping_sprites_remain_visible_when_movement_stops() {
+        let (sf, f) = compiled_worker("LOOM_INSTANCE(s) { return half4(1, 0, 0, 1); }", "s");
+        let (sp, p) = compiled_worker(
+            "LOOM_PLACE(p) { return float4x4(float4(u.size * 0.5, u.size.x, 0), float4(0), float4(0), float4(1)); }",
+            "p",
+        );
+        for side in [128, 384] {
+            let mut pixels = vec![[0.0_f32; 4]; side * side];
+            let sprites = Sprites { fragment: f, placer: p, count: 114, width: side, height: side, size: [384.0, 384.0], time: 0.0 };
+            assert!(sprites.draw(&[], Target::Dense(&mut pixels), &mut |_, _, _| [0.0; 4]));
+            assert!(pixels.iter().all(|&px| px == [1.0, 0.0, 0.0, 1.0]));
+        }
+        let target = layer(384, 384);
+        let bad = Sprites { fragment: f, placer: f, count: 1, width: 384, height: 384, size: [384.0, 384.0], time: 0.0 };
+        assert!(!bad.layer(&[], target.id, &mut |_, _, _| [0.0; 4]));
+        assert_eq!(allocated(target.id), Some(0));
+        assert!(free(target.id) && free(f) && free(p) && free(sf) && free(sp));
+    }
+
+    #[test]
+    fn atlas_uses_bgra_filtering_and_premultiplied_tint() {
+        let mut quad: [f32; 20] = [0.5, 0.5, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let texture: [u8; 8] = [0, 0, 255, 255, 255, 0, 0, 255];
+        assert_eq!(workload(&quad, 1, 1, [1.0, 1.0]), (1, 1.0, 1.0));
+        let paint = |quad: &[f32; 20], linear: bool, ink: &[[f32; 4]]| -> [u8; 4] {
+            let mut color = [0.0_f32; 4];
+            let mut params = vec![0.0_f32];
+            params.extend_from_slice(ink.as_flattened());
+            let atlas = Atlas { allow_nonfinite_args: false, pixels: &texture, width: 2, linear };
+            assert!(records(0, [1.0, 1.0], 1, &params, quad, atlas, &mut color, &mut |_, _, _| [0.0; 4]));
+            let mut out = [0_u8; 4];
+            assert!(bgra(&color, true, &mut out));
+            out
+        };
+        assert_eq!(paint(&quad, false, &[]), [255, 0, 0, 255]);
+        assert_eq!(paint(&quad, true, &[]), [128, 0, 128, 255]);
+        quad[6] = 0.5;
+        assert_eq!(paint(&quad, true, &[[0.0, 1.0, 0.0, 0.5]]), [0, 64, 0, 64]);
+        quad[5] = f32::NAN;
+        assert_eq!(paint(&quad, true, &[]), [0, 0, 0, 0]);
+        let mut out = [0_u8; 4];
+        assert!(bgra(&[1.0, 0.0, 0.0, 0.5], false, &mut out));
+        assert_eq!(out, [0, 0, 255, 128]);
+    }
+
+    #[test]
+    fn packed_instances_use_their_cell_and_blend_in_order() {
+        let (s, m) = compiled_worker("LOOM_INSTANCE(s) { return half4(instance.cellUV, instance.index, 0.5); }", "s");
+        let quad: [f32; 20] = [1.0, 0.5, 2.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.25, 0.0, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let packed = [quad, quad].concat();
+        let mut pixels = [[0.0_f32; 4]; 2];
+        let atlas = Atlas { allow_nonfinite_args: false, pixels: &[], width: 0, linear: false };
+        assert!(records(m, [2.0, 1.0], 2, &[0.0], &packed, atlas, pixels.as_flattened_mut(), &mut |_, _, _| [0.0; 4]));
+        assert_eq!(pixels, [[0.5625, 0.75, 1.0, 0.75], [0.9375, 0.75, 1.0, 0.75]]);
+        assert!(free(m) && free(s));
+    }
+
+    #[test]
+    fn packed_instance_blends_over_the_picture_and_leaves_its_neighbour_alone() {
+        let (s, m) = compiled_worker("LOOM_INSTANCE(s) { return half4(0.5, 0, 0, 0.5); }", "s");
+        let quad: [f32; 20] = [0.5, 0.5, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let mut pixels = [[0.0, 0.0, 1.0, 1.0]; 2];
+        let atlas = Atlas { allow_nonfinite_args: false, pixels: &[], width: 0, linear: false };
+        assert!(records(m, [2.0, 1.0], 2, &[0.0], &quad, atlas, pixels.as_flattened_mut(), &mut |_, _, _| [0.0; 4]));
+        assert_eq!(pixels, [[0.5, 0.0, 0.5, 1.0], [0.0, 0.0, 1.0, 1.0]]);
+        assert!(free(m) && free(s));
+    }
+
+    #[test]
+    fn thin_turned_instance_pays_for_its_area_and_not_the_whole_box() {
+        let (s, m) = compiled_worker(
+            "LOOM_INSTANCE(s) { float a = 0; for (int i = 0; i < 455; i++) { a += 1; } return half4(a, 0, 0, 1); }",
+            "s",
+        );
+        let mut about = [0_u64; 3];
+        assert!(info(m, &mut about));
+        let cost = f64::from_bits(about[0]);
+        let mut quad: [f32; 20] = [
+            256.0, 256.0, 724.0, 0.5, 1.0, std::f32::consts::FRAC_PI_4, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0,
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        ];
+        let mut pixels = vec![[0.0_f32; 4]; 512 * 512];
+        assert!(cost * pixels.len() as f64 > 600_000_000.0);
+        let atlas = Atlas { allow_nonfinite_args: false, pixels: &[], width: 0, linear: false };
+        assert!(records(m, [512.0, 512.0], 512, &[0.0], &quad, atlas, pixels.as_flattened_mut(), &mut |_, _, _| [0.0; 4]));
+        assert_eq!(pixels.iter().filter(|&&px| px == [1.0, 0.0, 0.0, 1.0]).count(), 512);
+        let before = pixels.clone();
+        quad[3] = 724.0;
+        let atlas = Atlas { allow_nonfinite_args: false, pixels: &[], width: 0, linear: false };
+        assert!(!records(m, [512.0, 512.0], 512, &[0.0], &quad, atlas, pixels.as_flattened_mut(), &mut |_, _, _| [0.0; 4]));
+        assert_eq!(pixels, before);
+        assert!(free(m) && free(s));
+    }
+
+    #[test]
+    fn shader_metadata_with_unrepresentable_numbers_falls_back_to_defaults() {
+        use loom_compiler::{Options, Trust, compile, libraries::Libraries};
+        use loom_runtime::{
+            binary::DecodeProfile,
+            document::decode,
+            model::{Trust as RuntimeTrust, Value as RuntimeValue},
+            session::Session,
+        };
+        let libs = Libraries::standard();
+        let options = Options {
+            trust: Trust::Untrusted,
+            prelude: None,
+            libraries: &libs,
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        for number in ["99999999999999999999.0", "\"-1e300\"", "\"inf\"", "\"nan\""] {
+            let source = format!(
+                "meta shaders = [\"tint\": [\"source\": \"s\", \"kind\": \"fill\", \"args\": {number}, \"colors\": [{number}, 2], \"line\": {number}]]\nText(\"a\")"
+            );
+            let bytes = compile(&source, &options).unwrap().document.encoded().unwrap();
+            let doc = decode(&bytes, DecodeProfile::Standard).unwrap();
+            let session = Session::open(doc, RuntimeTrust::App).unwrap();
+            let values = session.values();
+            let field = |record: RuntimeValue, target: &str| {
+                let RuntimeValue::Record(id) = record else { return None };
+                let (keys, vals) = values.record(id).ok()?;
+                keys.iter()
+                    .zip(vals)
+                    .find_map(|(&k, &v)| (values.string(k).ok()? == target).then_some(v))
+            };
+            let shaders = field(session.document().meta.unwrap(), "shaders").unwrap();
+            let tint = field(shaders, "tint").unwrap();
+            assert_eq!(values.text(field(tint, "source").unwrap()).unwrap(), "s", "{number}");
+            assert_eq!(values.text(field(tint, "kind").unwrap()).unwrap(), "fill", "{number}");
+            assert_eq!(values.integer(field(tint, "args").unwrap()).unwrap_or(0), 0, "{number}");
+            let RuntimeValue::List(range) = field(tint, "colors").unwrap() else { panic!() };
+            let colors: Vec<i64> = values.list(range).unwrap().iter().map(|&v| values.integer(v).unwrap_or(0)).collect();
+            assert_eq!(colors, [0, 2], "{number}");
+            assert_eq!(values.integer(field(tint, "line").unwrap()).unwrap_or(1), 1, "{number}");
+        }
+    }
 }
