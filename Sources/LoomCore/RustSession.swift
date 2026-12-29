@@ -808,7 +808,7 @@ public final class LoomRustSession {
         return curve
     }
 
-    private func takeAnimation() -> (duration: Double, curve: LoomCurve?) {
+    func takeAnimation() -> (duration: Double, curve: LoomCurve?) {
         defer { (pendingAnimation, pendingAnimationCurve) = (0, nil) }
         guard let curve = askedCurve else { return (0, nil) }
         if pageSession != nil, curve.duration > rustCurve?.duration ?? 0 { rustCurve = curve }
