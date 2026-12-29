@@ -2748,9 +2748,7 @@ public final class LoomRuntime {
     }
 
     private func performNow(action: Int32, on element: Element?, arguments: [Value], directInput: Bool = false) {
-        var locals = element.map { Array($0.scope) } ?? []
-        if !dropsArguments(action, on: element) { locals += arguments }
-        dispatchAction(action, on: element, locals: locals, directInput: directInput)
+        dispatchAction(action, on: element, locals: element?.actionLocals(action, arguments) ?? arguments, directInput: directInput)
     }
 
     private func dispatchAction(_ action: Int32, on element: Element?, locals: [Value], directInput: Bool = false) {
@@ -2767,11 +2765,6 @@ public final class LoomRuntime {
         lastActionError = nil
         pageSession.send([.int(9), .int(Int(action)), .list(locals), .string(owner)] + (directInput ? [.bool(true)] : []) + (askedCurve?.event ?? []))
         if let error = pageSession.actionError { lastActionError = error }
-    }
-
-    private func dropsArguments(_ action: Int32, on element: Element?) -> Bool {
-        guard let element, element.storedStyle.onTap == action else { return false }
-        return element.storedStyle.onChange != action && !element.storedStyle.tapPoint
     }
 
     private var activePage: LoomRustSession? {
@@ -3991,57 +3984,16 @@ public final class LoomRuntime {
             switch p.value {
             case let .action(a):
                 if initial {
+                    e.updateStyle { $0.action(p.key, a) }
                     switch p.key {
-                    case .onChange: e.updateStyle { $0.onChange = a }
-                    case .onMenu: e.updateStyle { $0.onMenu = a }
-                    case .onLink: e.updateStyle { $0.onLink = a }
-                    case .onTextAction: e.updateStyle { $0.onTextAction = a }
-                    case .onDrag: e.updateStyle { $0.onDrag = a }
-                    case .onMove: e.updateStyle { $0.onMove = a }
-                    case .onReveal: e.updateStyle { $0.onReveal = a }
-                    case .onLongPress: e.updateStyle { $0.onLongPress = a }
-                    case .onSwipe: e.updateStyle { $0.onSwipe = a }
-                    case .onRemove: e.updateStyle { $0.onRemove = a }
-                    case .onFocus: e.updateStyle { $0.onFocus = a }
-                    case .onHover:
-                        e.updateStyle { $0.onHover = a }
-                        hoverHandlers = true
-                    case .onScrub:
-                        e.updateStyle { $0.onScrub = a }
-                        scrubHandlers = true
-                    case .onPage: e.updateStyle { $0.onPage = a }
-                    case .onDrop:
-                        e.updateStyle { $0.onDrop = a }
-                        dropTargets = true
-                    case .onDropHover:
-                        e.updateStyle { $0.onDropHover = a }
-                        dropTargets = true
-                    case .onAccessibilityAction: e.updateStyle { $0.onAccessibilityAction = a }
-                    case .onAccessibilityPress: e.updateStyle { $0.onAccessibilityPress = a }
-                    case .onAccessibilityAdjust: e.updateStyle { $0.onAccessibilityAdjust = a }
-                    case .onDoubleTap: e.updateStyle { $0.onDoubleTap = a }
-                    case .onMagnify:
-                        e.updateStyle { $0.onMagnify = a }
-                        pinchHandlers = true
-                    case .onRotate:
-                        e.updateStyle { $0.onRotate = a }
-                        pinchHandlers = true
-                    case .onPress:
-                        e.updateStyle { $0.onPress = a }
-                        pressHandlers = true
-                    case .onScroll:
-                        e.updateStyle { $0.onScroll = a }
-                        scrollHandlers = true
-                    case .onLook:
-                        e.updateStyle { $0.onLook = a }
-                        lookHandlers = true
-                    case .onZoom: e.updateStyle { $0.onZoom = a }
-                    case .onZoomOut: e.updateStyle { $0.onZoomOut = a }
-                    case .onAppear: e.updateStyle { $0.onAppear = a }
-                    case .onFlight: e.updateStyle { $0.onFlight = a }
-                    case .onDisappear: e.updateStyle { $0.onDisappear = a }
-                    case .onChangeOf: break
-                    default: e.storedStyle.onTap = a
+                    case .onHover: hoverHandlers = true
+                    case .onScrub: scrubHandlers = true
+                    case .onDrop, .onDropHover: dropTargets = true
+                    case .onMagnify, .onRotate: pinchHandlers = true
+                    case .onPress: pressHandlers = true
+                    case .onScroll: scrollHandlers = true
+                    case .onLook: lookHandlers = true
+                    default: break
                     }
                 }
                 continue

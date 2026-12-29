@@ -48,21 +48,25 @@ package extension LoomBridgeObject {
     }
 }
 
-public final class LoomRule {
+public class LoomRule {
     public let document: Document
     public var imageSizes: ((String) -> CGSize?)?
     public var onEmit: ((String, [Value]) -> Void)?
     fileprivate let environment: LoomEnvironment?
     private let functions: [(([Value]) -> Value)?]
-    private var session: LoomRustSession?
+    package private(set) var pageSession: LoomRustSession?
 
-    public init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], libraries: LoomLibraries? = nil, trust: LoomTrust) {
-        self.document = document
-        self.environment = environment
-        functions = libraries?.resolve(document, trust: trust).pure ?? []
+    public convenience init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], libraries: LoomLibraries? = nil, trust: LoomTrust) {
         let program = Document(title: document.title, state: document.state, linked: document.exprs, actions: document.actions, nodes: [Node(kind: .spacer)], root: 0,
                                functions: document.functions, handlers: document.handlers, sources: [], meta: [:], vectors: [])
-        session = LoomRustSession(program, trust, libraries, initialState: initialState, rule: self)
+        self.init(document, program, environment, initialState, libraries, trust, libraries?.resolve(document, trust: trust))
+    }
+
+    fileprivate init(_ document: Document, _ program: Document, _ environment: LoomEnvironment?, _ initialState: [String: Value], _ libraries: LoomLibraries?, _ trust: LoomTrust, _ bindings: LoomLibraries.Bindings?) {
+        self.document = document
+        self.environment = environment
+        functions = bindings?.pure ?? []
+        pageSession = LoomRustSession(program, trust, libraries, initialState: initialState, rule: self)
     }
 
     fileprivate func answer(_ name: String, _ args: [Value]) -> Value? {
@@ -70,22 +74,58 @@ public final class LoomRule {
         return LoomStandardLibrary.environmentQueries[name]?(args, environment) ?? body(args)
     }
 
-    public func set(_ name: String, _ value: Value) { if let slot = document.slot(named: name) { session?.send([.int(0), .int(slot), value]) } }
+    public func set(_ name: String, _ value: Value) { if let slot = document.slot(named: name) { pageSession?.send([.int(0), .int(slot), value]) } }
 
     @discardableResult public func handle(_ name: String, _ args: [Value] = []) -> Bool {
-        document.handlers.contains { $0.name == name } && session?.deliver([.int(1), .string(name), .list(args)]) != nil
+        document.handlers.contains { $0.name == name } && pageSession?.deliver([.int(1), .string(name), .list(args)]) != nil
     }
 
-    public func value(of name: String) -> Value? { document.slot(named: name).flatMap { session?.read($0) } }
+    public func value(of name: String) -> Value? { document.slot(named: name).flatMap { pageSession?.read($0) } }
     public func run(_ name: String, _ args: [Value] = [], reading slot: String) -> Value? {
         if onEmit != nil { return handle(name, args) ? value(of: slot) : nil }
         guard let index = document.slot(named: slot), document.handlers.contains(where: { $0.name == name }) else { return nil }
-        guard let session, var answer = session.request([.string("rule"), .double(ProcessInfo.processInfo.systemUptime), .string(name), .list(args), .int(index)]),
+        guard let session = pageSession, var answer = session.request([.string("rule"), .double(ProcessInfo.processInfo.systemUptime), .string(name), .list(args), .int(index)]),
               let deadline = answer.double(), deadline > -.infinity, let value = answer.value(), answer.isAtEnd else { return nil }
         session.schedule(deadline)
         return value
     }
-    public func cancelScheduledActions() { session?.control("cancel", nil) }
+    public func cancelScheduledActions() { pageSession?.control("cancel", nil) }
+}
+
+public final class LoomTestPage: LoomRule {
+    public let trust: LoomTrust
+    private let bindings: LoomLibraries.Bindings?
+    private var tree: Element?
+    public init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted) {
+        self.trust = trust
+        bindings = libraries?.resolve(document, trust: trust)
+        super.init(document, document, environment, initialState, libraries, trust, bindings)
+    }
+
+    public var root: Element! {
+        if tree == nil || pageSession?.dirty == true { flush() }
+        return tree
+    }
+
+    public func element(_ id: String) -> Element? {
+        guard let root else { return nil }
+        return root.style.id == id ? root : root.descendant(id: id)
+    }
+
+    public func flush() {
+        guard let pageSession, var reply = pageSession.handle?.observe([.string("placedTree")]) else { tree = nil; return }
+        pageSession.dirty = false
+        tree = reply.readTree(document)
+    }
+
+    public func perform(action: Int32, on element: Element?, arguments: [Value] = []) {
+        pageSession?.send([.int(9), .int(Int(action)), .list(element?.actionLocals(action, arguments) ?? arguments), .string("")])
+    }
+
+    fileprivate func call(_ name: String, _ args: [Value]) {
+        guard let i = document.functions.firstIndex(of: name), let body = bindings?.actions[i] else { return }
+        body(args, LoomCall(trust: trust) { [weak self] name, args in DispatchQueue.main.async { self?.handle(name, args) } })
+    }
 }
 
 public enum LoomHeadlessPage {
@@ -468,6 +508,7 @@ package final class LoomRustSession {
                     self.dirty = true
                     runtime.delegate?.loomRuntimeNeedsFlush(runtime)
                 }
+                if kind == 2 { (self.rule as? LoomTestPage)?.call(name, args) }
                 if kind == 3 { self.rule?.onEmit?(name, args) }
                 self.runtime?.pageEffect(kind, name, args, slot: slot, request: request, branch: branch)
             }

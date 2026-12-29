@@ -109,58 +109,6 @@ extension LoomView {
     }
 }
 
-extension LoomRustReader {
-    package mutating func target(_ document: Document, _ node: Int, _ previous: Element?, _ inspecting: Bool) -> Element? {
-        var style = Style()
-        guard document.nodes.indices.contains(node), let locals = values(),
-              let leaf = readLeaf(into: &style, keepsRounding: true, inspecting: inspecting, vectors: document.vectors) else { return nil }
-        let old = previous.flatMap { $0.node == node && $0.kind == leaf.kind ? $0 : nil }
-        return Element.hostedTarget(old, node: Int32(node), props: document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
-    }
-
-    mutating func readTree(_ document: Document, pose: ((Element) -> Void)? = nil) -> Element? {
-        var elements: [Element] = []
-        while !self.isAtEnd {
-            guard let parent = self.count(), elements.isEmpty || elements.indices.contains(parent), let node = self.count(), let kind = self.byte(),
-                  let direction = self.byte(), let choice = self.count(), let rect = self.rect(), let size = self.count(), var target = self.slice(size),
-                  let item = target.target(document, node, nil, true), item.kind.rawValue == kind else { return nil }
-            item.adoptRustFrame(rect, direction: direction, choice: choice, rendered: true)
-            if item.hasExtendedStyle { pose?(item) }
-            if !elements.isEmpty { item.attach(to: elements[parent]) }
-            elements.append(item)
-        }
-        return elements.first
-    }
-}
-
-extension LoomRustReader {
-    mutating func readLeaf(into style: inout Style, keeping kept: LoomRustSpans? = nil, keepsRounding: Bool = false, inspecting: Bool = false, vectors: [LoomVector] = []) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
-        guard let kind = byte().flatMap(NodeKind.init(rawValue:)), let own = count() else { return nil }
-        for _ in 0 ..< own {
-            guard let code = integer(2) else { return nil }
-            guard let key = PropKey(rawValue: UInt16(code)), inspecting || kind == .searchField || kind == .textField || !Element.isBoxKey(key) || (keepsRounding && key == .cornerRadius) || (kind == .media && key == .mask) || (kind == .radialProgress && key == .background) else {
-                guard skipValue() else { return nil }; continue
-            }
-            guard let v = key == .spans && kept != nil ? spans(kept!) : value() else { return nil }
-            if key == .binding { style.apply(.value, v); if kind == .text || kind == .textField || kind.isFieldInput { style.apply(.text, v) } }
-            else { style.apply(key, v, vectors: vectors) }
-        }
-        var font = style.font, foreground = style.foreground
-        while !isAtEnd {
-            guard byte().flatMap(NodeKind.init(rawValue:)) != nil, let n = count() else { return nil }
-            var ancFont = FontSpec(), ancFontSet = false, ancFg: ColorRef?
-            for _ in 0 ..< n {
-                guard let code = integer(2) else { return nil }
-                if let key = PropKey(rawValue: UInt16(code)) { guard let v = value() else { return nil }; Style.applyInherited(key, v, font: &ancFont, fontSet: &ancFontSet, foreground: &ancFg) }
-                else if !skipValue() { return nil }
-            }
-            if ancFontSet { font = font.merged(with: ancFont) }
-            if foreground == nil { foreground = ancFg }
-        }
-        return (kind, font, foreground)
-    }
-}
-
 extension TextSystem {
     public func inspectLayout(document: Document, state: [String: Value], environment: LoomEnvironment, trust: LoomTrust, maxWidth: CGFloat,
                               _ visit: (String, CGRect, Bool, String?, FontSpec) -> Void) -> CGSize? {
