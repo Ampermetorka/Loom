@@ -26,6 +26,8 @@ LoomGlyphGrid loom_shader_glyph_plan(const LoomGlyphMeasure *_Nonnull input, siz
 
 LoomBridgeAnswer loom_shader_program(const uint64_t *_Nonnull words, size_t count, uint8_t mode);
 LoomBridgeAnswer loom_shader_fields(uint64_t program);
+LoomBridgeAnswer loom_shader_source(uint64_t build, const uint8_t *_Nonnull input, size_t count);
+LoomBridgeAnswer loom_shader_diagnostic(uint64_t file_length, const uint8_t *_Nonnull input, size_t count);
 double loom_shader_work(uint64_t program);
 LoomBridgeAnswer loom_shader_metal(uint64_t program, const uint8_t *_Nonnull name, size_t count);
 LoomBridgeAnswer loom_shader_wgsl(uint64_t program);
