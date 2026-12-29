@@ -2,7 +2,6 @@ use super::{Body, Fields, Result, Simulation, V2, body_type, flag, number};
 use crate::display::theme::{Ink, Theme};
 use crate::layout::page::label;
 use crate::model::Value;
-use crate::values::Values;
 use loom_physics_2d::world::World;
 use loom_physics_2d::{
     geometry::Geometry,
@@ -343,7 +342,7 @@ impl Simulation {
         target: Option<(i32, bool)>,
         anchor: Option<(u32, V2)>,
     ) {
-        let ground = match target {
+        let other = match target {
             Some((id, _)) => id,
             None => *self.ground.get_or_insert_with(|| self.world.ground_body()),
         };
@@ -361,7 +360,7 @@ impl Simulation {
             free_joints: self.joint_limit.saturating_sub(self.joints),
             free_bodies: self.config.limit.min(self.limit).saturating_sub(occupied),
         };
-        if let Some(tie) = factory.build(ground, owner, round, start, link, slot, target, anchor) {
+        if let Some(tie) = factory.build(other, owner, round, start, link, slot, target, anchor) {
             self.joints += tie.count();
             self.ties.push(tie);
         }
@@ -390,20 +389,6 @@ impl Simulation {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Attachment {
-    pub owner: i32,
-    pub target: i32,
-    pub scale: f32,
-    pub point: [f32; 2],
-    pub free_joints: usize,
-    pub limit: usize,
-    pub anchored: bool,
-    pub round: bool,
-    pub target_round: bool,
-}
-
 struct Factory<'a> {
     world: &'a mut World,
     scale: f32,
@@ -413,37 +398,11 @@ struct Factory<'a> {
     free_bodies: usize,
 }
 
-pub fn connect(world: &mut World, values: Values<'_>, record: Value, p: Attachment) -> Option<Tie> {
-    if !(1.0..=1000.0).contains(&p.scale) || !world.is_valid(p.owner) || p.free_joints == 0 {
-        return None;
-    }
-    let link = Link::fields(&Fields { values, record }, Ink::NONE).ok()?;
-    let ground = if p.target < 0 {
-        world.ground_body()
-    } else if p.target != p.owner && world.is_valid(p.target) {
-        p.target
-    } else {
-        return None;
-    };
-    let point = V2::new(p.point[0], p.point[1]);
-    let anchor = p.anchored.then_some((0, point));
-    let target = (p.target >= 0).then_some((p.target, p.target_round));
-    let mut factory = Factory {
-        scale: p.scale,
-        gravity: length(world.def().gravity),
-        dynamic: world.body_type(p.owner) == BodyType::Dynamic || world.body_type(ground) == BodyType::Dynamic,
-        free_joints: p.free_joints,
-        free_bodies: p.limit.saturating_sub(world.body_count()),
-        world,
-    };
-    factory.build(ground, p.owner, p.round, point, &link, 0, target, anchor)
-}
-
 impl Factory<'_> {
     #[allow(clippy::too_many_arguments)]
     fn build(
         &mut self,
-        ground: i32,
+        other: i32,
         owner: i32,
         round: bool,
         start: V2,
@@ -453,7 +412,6 @@ impl Factory<'_> {
         anchor: Option<(u32, V2)>,
     ) -> Option<Tie> {
         let s = self.scale;
-        let other = target.map_or(ground, |(id, _)| id);
         let (ours, theirs) = (self.world.transform(owner), self.world.transform(other));
         let at = link.at / s;
         let pin = ours.apply(at);
@@ -689,10 +647,6 @@ impl Factory<'_> {
 }
 
 impl Tie {
-    pub fn coupled(&self) -> bool {
-        self.coupling.is_some()
-    }
-
     pub fn solve(&mut self, world: &mut World, step: f32) {
         let tie = self;
         let push = |error: f32| (error * 0.16 / step).clamp(-20., 20.);

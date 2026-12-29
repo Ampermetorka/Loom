@@ -57,7 +57,7 @@ pub struct Stats {
 }
 
 #[derive(Default)]
-pub struct Run {
+struct Run {
     pub stats: Stats,
     actions: Option<u64>,
     milliseconds: f64,
@@ -68,13 +68,7 @@ pub struct Run {
 }
 
 impl Run {
-    pub fn reset(&mut self) {
-        if self.actions.is_some() {
-            self.stats.pause = Pause::Limit;
-        }
-    }
-
-    pub fn admit(&mut self, input: Input, game: bool) -> bool {
+    fn admit(&mut self, input: Input, game: bool) -> bool {
         if !input.visible {
             return false;
         }
@@ -107,7 +101,7 @@ impl Run {
         true
     }
 
-    pub fn account(
+    fn account(
         &mut self,
         budget: &Budget,
         game: bool,

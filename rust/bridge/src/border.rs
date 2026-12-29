@@ -12,7 +12,6 @@ use crate::{
     charts, clock, find, free, glass, gltf,
     grid_path::{self, LoomGridPath, LoomGridQuestion},
     nav_grid::{self, LoomNavAnswer, LoomNavFrame, LoomNavSegment},
-    physics_2d::{self, LoomPhysicsBody},
     pixels, radial, raster, read, regex, shader, shapes, signatures, spelling, split, svg, text_tools, tile_gids,
     tiled, wire_bytes,
 };
@@ -3293,28 +3292,7 @@ pub fn physics_2d_kernels() -> Kernels {
     Kernels::default()
 }
 
-use crate::physics_2d::plans::{self as body_plans, Collider, Limits as BodyLimits, Outline, Placement as BodyPlacement, Plan, Settings};
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_settings(bytes: *const u8, length: usize, limits: BodyLimits) -> Settings {
-    guard(Settings::default(), || {
-        lend(bytes, length, |raw| raw.and_then(|b| body_plans::settings(b, limits)).unwrap_or_default())
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_plan(bytes: *const u8, length: usize, place: BodyPlacement) -> Plan {
-    guard(Plan::default(), || {
-        lend(bytes, length, |raw| raw.and_then(|b| body_plans::plan(b, place)).unwrap_or_default())
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_outline(spec: Collider, width: f64, height: f64, scale: f32, circle: bool, corner: f64) -> Outline {
-    guard(Outline::default(), || spec.outline([width, height], scale, circle, corner).unwrap_or_default())
-}
-
-use crate::physics_2d::budget::{self as budget_2d, Budget, BudgetInput, RunStats, Usage};
+use loom_runtime::display::physics_plans::{Budget, BudgetInput, RunStats, Usage};
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_page_physics_budget(page: u64, enabled: bool, limits: Budget, input: BudgetInput) -> bool {
@@ -3333,208 +3311,6 @@ extern "C" fn loom_page_physics_usage(page: u64) -> Usage {
     guard(Usage::default(), || {
         crate::page::with_page_snapshot(page, |s| s.display.drawing()?.physics_usage()).flatten().unwrap_or_default()
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_2d_run_open() -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, budget_2d::open)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_2d_run_reset(id: u64) {
-    guard((), || { budget_2d::update(id, |r| r.reset()); })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_2d_run_begin(id: u64, input: BudgetInput, game: bool) -> RunStats {
-    guard(budget_2d::stopped(), || budget_2d::update(id, |r| { r.admit(input, game); }))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_2d_run_charge(id: u64, limits: Budget, game: bool, actions: u64, seconds: f64, steps: usize, ms: f64) -> RunStats {
-    guard(budget_2d::stopped(), || budget_2d::update(id, |r| { r.account(&limits, game, actions, seconds, steps, ms); }))
-}
-
-use crate::physics_2d::movement::{self as motion_2d, Motion as Motion2D, Plan as MotionPlan};
-numbers!(Motion2D);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_drive_plan(world: u64, old: Motion2D, request: MotionPlan) -> Motion2D {
-    guard(old, || motion_2d::plan(world, old, request).unwrap_or(old))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_drive_step(world: u64, entries: *mut Motion2D, count: usize, scale: f32, step: f32, gliding: bool) -> bool {
-    guard(false, || {
-        lend_written(entries, count, |v| motion_2d::advance(world, v?, scale, step, gliding)).unwrap_or_default()
-    })
-}
-
-use crate::physics_2d::links::{self as links_2d, Attachment as LinkAttachment, Installed as LinkInstalled};
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_link_install(world: u64, place: LinkAttachment, spec: *const u8, count: usize) -> LinkInstalled {
-    guard(LinkInstalled::failed(), || {
-        lend(spec, count, |data| links_2d::install(world, place, data?)).unwrap_or_else(LinkInstalled::failed)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_link_ids(id: u64, output: *mut i32, count: usize) -> u32 {
-    guard(FAILED, || {
-        lend_written(output, count, |out| state(out.and_then(|v| links_2d::ids(id, v))))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_link_solve(world: u64, id: u64, step: f32) -> f32 {
-    guard(0., || links_2d::solve(world, id, step).unwrap_or_default())
-}
-
-use crate::physics_2d::camera::{
-    self as camera_2d, Frame as CameraFrame2D, Motion as CameraMotion2D, Point as CameraPoint2D,
-    Profile as CameraProfile2D,
-};
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_camera2d_open(
-    previous: u64,
-    spec: *const u8,
-    count: usize,
-    width: f64,
-    height: f64,
-    frame: CameraFrame2D,
-    seed: u64,
-    paused: bool,
-) -> CameraProfile2D {
-    guard(CameraProfile2D::failed(), || {
-        lend(spec, count, |bytes| {
-            camera_2d::open(previous, bytes?, [width, height], frame, seed, paused)
-        }).unwrap_or_else(CameraProfile2D::failed)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_camera2d_step(id: u64, frame: CameraFrame2D, dt: f32) -> CameraMotion2D {
-    guard(CameraMotion2D::default(), || camera_2d::step(id, frame, dt))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_camera2d_resize(id: u64, frame: CameraFrame2D, paused: bool) -> CameraMotion2D {
-    guard(CameraMotion2D::default(), || camera_2d::resize(id, frame, paused))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_camera2d_shake(id: u64, amount: f32) -> CameraMotion2D {
-    guard(CameraMotion2D::default(), || camera_2d::shake(id, amount))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_camera2d_show(id: u64, frame: CameraFrame2D, alpha: f32, scale: f64) -> CameraPoint2D {
-    guard(CameraPoint2D::default(), || camera_2d::show(id, frame, alpha, scale))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_camera2d_size(width: f64, height: f64) -> CameraPoint2D {
-    guard(CameraPoint2D::default(), || camera_2d::size(width, height))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_camera2d_measure(id: u64, x: f64, y: f64, scale: f64) -> CameraPoint2D {
-    guard(CameraPoint2D::default(), || camera_2d::measure(id, [x, y], scale))
-}
-
-use crate::physics_2d::controller::{
-    self, Opened as ControllerOpened, Input as ControllerInput, Record as ControllerRecord, Setup as ControllerSetup,
-    State as ControllerState,
-};
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_controller_open(setup: ControllerSetup, spec: *const u8, count: usize) -> ControllerOpened {
-    guard(ControllerOpened::failed(), || {
-        lend(spec, count, |args| args.and_then(|b| controller::open(setup, b)).unwrap_or_else(ControllerOpened::failed))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_controller_keys(keys: *const u8, count: usize) -> ControllerInput {
-    guard(ControllerInput::default(), || {
-        lend(keys, count, |data| data.and_then(controller::keys).unwrap_or_default())
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_controller_step(
-    id: u64,
-    world: u64,
-    dt: f32,
-    keys: bool,
-    input: ControllerInput,
-    held: ControllerInput,
-) -> ControllerState {
-    guard(ControllerState::default(), || {
-        controller::step(id, world, dt, keys, input, held).unwrap_or_default()
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_controller_velocity(id: u64, x: f32, y: f32, scale: f32, add: bool) -> ControllerState {
-    guard(ControllerState::default(), || {
-        controller::velocity(id, x, y, scale, add).unwrap_or_default()
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_controller_record(id: u64, x: f32, y: f32, scale: f32) -> ControllerRecord {
-    guard(ControllerRecord::default(), || {
-        controller::record(id, x, y, scale).unwrap_or_default()
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_2d_open() -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || physics_2d::open(physics_2d_kernels()))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_2d_run(
-    id: u64,
-    commands: *const u32,
-    count: usize,
-    answer: *mut u32,
-    length: usize,
-) -> u32 {
-    change(
-        (commands, count),
-        (no_input(), 0),
-        (no_input(), 0),
-        (answer, length),
-        |commands, _, _, answer| physics_2d::run(id, commands, answer),
-    )
-}
-
-numbers!(LoomPhysicsBody);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_2d_bodies(
-    id: u64,
-    commands: *const u32,
-    count: usize,
-    bodies: *mut LoomPhysicsBody,
-    slots: usize,
-) -> u32 {
-    change(
-        (commands, count),
-        (no_input(), 0),
-        (no_input(), 0),
-        (bodies, slots),
-        |commands, _, _, bodies| physics_2d::bodies(id, commands, bodies),
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_2d_list(id: u64, what: u32) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || physics_2d::list(id, what))
 }
 
 pub fn physics_kernels() -> loom_physics_ffi::Kernels {
@@ -12843,4 +12619,60 @@ control_calls! {
             roll::plan(parts?, bytes?, old, leaving, animated, reversed, output?)
         }))).unwrap_or_default()
     };
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn warmed_2d_steps_do_not_grow_the_process_heap() {
+    use loom_physics_2d::{
+        admission::WorldDef, geometry::Geometry, math::V2, types::{BodyDef, BodyType, ShapeDef}, world::World,
+    };
+    const CHILD: &str = "LOOM_MEASURE_2D_HEAP";
+    if std::env::var_os(CHILD).is_none() {
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "border::warmed_2d_steps_do_not_grow_the_process_heap"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stdout));
+        assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+        return;
+    }
+
+    #[derive(Default)]
+    #[repr(C)]
+    struct Statistics {
+        blocks_in_use: u32,
+        size_in_use: usize,
+        max_size_in_use: usize,
+        size_allocated: usize,
+    }
+
+    fn blocks() -> u32 {
+        unsafe extern "C" {
+            fn malloc_zone_statistics(zone: *mut std::ffi::c_void, result: &mut Statistics);
+        }
+        let mut result = Statistics::default();
+        unsafe { malloc_zone_statistics(std::ptr::null_mut(), &mut result) }
+        result.blocks_in_use
+    }
+
+    let mut world = World::new(WorldDef::default());
+    let ground = world.create_body(&BodyDef::new(BodyType::Static, V2::ZERO));
+    let floor = Geometry::Box {
+        half_width: 40., half_height: 0.5, center: V2::new(0., -0.5), angle: 0., radius: 0.,
+    };
+    assert!(world.add_shape(ground, &floor, &ShapeDef::default()) >= 0);
+    for row in 0..10 {
+        let count = 10 - row;
+        for i in 0..count {
+            let x = (i as f32 - (count - 1) as f32 / 2.) * 1.05;
+            let id = world.create_body(&BodyDef::new(BodyType::Dynamic, V2::new(x, 0.5 + row as f32)));
+            assert!(world.add_shape(id, &Geometry::rectangle(1., 1.), &ShapeDef::default()) >= 0);
+        }
+    }
+    for _ in 0..5 { world.step(1. / 60., 4); }
+    let before = blocks();
+    for _ in 0..60 { world.step(1. / 60., 4); }
+    assert!(blocks() <= before);
 }

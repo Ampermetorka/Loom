@@ -105,13 +105,6 @@ mod paint;
 pub mod picture_2d {
     pub use loom_scene_2d::{ChunkImage, Pixels};
 }
-pub mod camera_2d {
-    pub use super::scene::camera_view::host_camera;
-    pub use loom_scene_2d::{Camera, CameraState, CameraView, world_size};
-}
-pub mod platformer {
-    pub use loom_scene_2d::{BodyFilter, Controller, ControllerPhysics, held_input};
-}
 mod scene;
 pub use scene::physics::plans as physics_plans;
 mod scroll_path;
