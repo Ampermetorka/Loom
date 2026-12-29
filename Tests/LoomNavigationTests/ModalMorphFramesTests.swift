@@ -7,10 +7,11 @@ import XCTest
 final class ModalMorphFramesTests: XCTestCase {
     private let control = CGRect(x: 10, y: 20, width: 40, height: 30)
     private let modal = CGRect(x: 100, y: 50, width: 300, height: 400)
-    private let spring = ModalMotion.Spring(omega: 20, damping: 1)
 
     private func motion(opening: Bool = true) -> ModalMotion {
-        ModalMotion(control: control, modal: modal, opening: opening, springs: (spring, spring, spring))
+        var motion = ModalMotion(control: control, modal: modal, opening: opening)
+        motion.tracks.2.spring = .init(omega: 20, damping: 1)
+        return motion
     }
 
     private func style(corners: UInt = 0b1111, background: CGFloat? = 1) -> ModalMorphStyle {
@@ -61,7 +62,7 @@ final class ModalMorphFramesTests: XCTestCase {
     func testTheControlNeverGrowsPastItsOwnSizeOrTheFrame() throws {
         XCTAssertEqual(frames().last?.controlBounds, CGRect(x: 0, y: 0, width: 40, height: 30))
         let narrow = CGRect(x: 0, y: 0, width: 12, height: 400)
-        let motion = ModalMotion(control: control, modal: narrow, opening: true, springs: (spring, spring, spring))
+        let motion = ModalMotion(control: control, modal: narrow, opening: true)
         let last = try XCTUnwrap(motion.morph(from: control, count: 2, style: style(), contentSize: narrow.size, contentAnchor: .zero).last)
         XCTAssertEqual(last.controlSize, CGSize(width: 12, height: 30))
     }

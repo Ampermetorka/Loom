@@ -101,6 +101,9 @@ fn targets(r: Rect) -> [f64; 4] {
     [r.mid_x(), r.mid_y(), r.width(), r.height()]
 }
 impl ModalMotion {
+    pub fn transition(control: Rect, modal: Rect, opening: bool, starting: Option<Rect>) -> Self {
+        Self::new(control, modal, opening, starting, springs(opening))
+    }
     pub fn new(control: Rect, modal: Rect, opening: bool, starting_frame: Option<Rect>, springs: Springs) -> Self {
         let (start, end) = if opening { (control, modal) } else { (starting_frame.unwrap_or(modal), control) };
         Self::build(targets(start), end, [0.; 4], springs, modal, control.size, 0.)
@@ -420,6 +423,10 @@ impl ModalMorphRun {
     pub fn is_opening(&self) -> bool {
         self.opening && !self.finished
     }
+    pub fn play_segment(&mut self, motion: ModalMotion, scale: f64) -> (f64, usize) {
+        self.play(motion);
+        self.motion.playback(scale)
+    }
     pub fn play(&mut self, motion: ModalMotion) -> u64 {
         self.started = true;
         self.motion = motion;
@@ -494,7 +501,7 @@ impl ModalMorphPlayer {
             landing: viewport.map(|v| Landing::new(control, v)),
         };
         let mut run = ModalMorphRun::new(opening, viewport.is_some());
-        let motion = ModalMotion::new(control, modal, opening, starting, springs(opening));
+        let motion = ModalMotion::transition(control, modal, opening, starting);
         let shown = motion.sample(0.).0;
         run.play(motion);
         Some(Self { morph, run, start: None, shown, playing: true })

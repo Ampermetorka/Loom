@@ -47,8 +47,7 @@ final class PortableNavigationTests: XCTestCase {
     func testModalSampleCoverageAndAnchoredContent() throws {
         let control = CGRect(x: 10, y: 20, width: 40, height: 40)
         let modal = CGRect(x: 0, y: 0, width: 300, height: 400)
-        let spring = ModalMotion.Spring(omega: 20, damping: 1)
-        let motion = ModalMotion(control: control, modal: modal, opening: true, springs: (spring, spring, spring))
+        let motion = ModalMotion(control: control, modal: modal, opening: true)
         let style = ModalMorphStyle(cornerRadius: 18, controlCornerRadius: 8, controlCorners: 15, borderWidth: 1, backgroundAlpha: 0.5, hasControl: true)
         let landing = ModalMorphLanding(frame: control, viewport: modal)
         let frames = motion.morph(from: control, count: 2, style: style, contentSize: modal.size, contentAnchor: CGPoint(x: 0.25, y: 0.5), landing: landing) {

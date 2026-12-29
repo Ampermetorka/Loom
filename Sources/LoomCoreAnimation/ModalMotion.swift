@@ -12,26 +12,16 @@ private extension LoomControlRect {
 package typealias ModalMotion = LoomModalMotion
 
 extension LoomModalMotion {
-    package typealias Spring = LoomModalSpring
-    package typealias Springs = (position: Spring, width: Spring, height: Spring)
+    package typealias Timing = (now: Double, begin: Double, scale: Double)
 
-    package init(control: CGRect, modal: CGRect, opening: Bool, startingFrame: CGRect? = nil, springs: Springs) {
-        self = loom_modal_motion(LoomControlRect(control), LoomControlRect(modal), opening, LoomControlRect(startingFrame ?? modal),
-                                   springs.position, springs.width, springs.height)
+    package init(control: CGRect, modal: CGRect, opening: Bool, startingFrame: CGRect? = nil) {
+        self = loom_modal_motion(LoomControlRect(control), LoomControlRect(modal), opening, LoomControlRect(startingFrame ?? modal))
     }
 
     package var modal: CGRect { target.frame }
 
-    package func retargeted(to modal: CGRect, at elapsed: Double, springs: Springs) -> ModalMotion {
-        loom_modal_retarget(self, LoomControlRect(modal), elapsed, springs.position, springs.width, springs.height)
-    }
-
-    package func playback(durationScale: Double) -> LoomModalPlayback {
-        loom_modal_playback(self, durationScale)
-    }
-
-    package static func elapsed(now: Double, beginTime: Double, durationScale: Double) -> Double {
-        loom_modal_elapsed(now, beginTime, durationScale)
+    package func retargeted(to modal: CGRect, timing: Timing) -> ModalMotion {
+        loom_modal_retarget(self, LoomControlRect(modal), timing.now, timing.begin, timing.scale)
     }
 
     package func sample(at fraction: Double) -> (rect: CGRect, sizeFraction: CGFloat) {

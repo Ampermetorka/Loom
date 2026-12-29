@@ -11,7 +11,7 @@ use loom_animation_clock::{
 };
 use loom_motion::{
     Rect,
-    modal::{self, ModalMotion, Spring},
+    modal::{self, ModalMotion},
 };
 
 impl Number for FramePacer {}
@@ -176,19 +176,14 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_modal_motion(control:Rect, modal:Rect, opening:bool, start:Rect, position:Spring, width:Spring, height:Spring) -> ModalMotion = ModalMotion::default(),
-        ModalMotion::new(control, modal, opening, Some(start), [position, width, height]);
-    fn loom_modal_retarget(motion:ModalMotion, modal:Rect, elapsed:f64, position:Spring, width:Spring, height:Spring) -> ModalMotion = motion,
-        motion.retargeted(modal, elapsed, [position, width, height]);
+    fn loom_modal_motion(control:Rect, modal:Rect, opening:bool, start:Rect) -> ModalMotion = ModalMotion::default(),
+        ModalMotion::transition(control, modal, opening, Some(start));
+    fn loom_modal_retarget(motion:ModalMotion, modal:Rect, now:f64, begin:f64, scale:f64) -> ModalMotion = motion,
+        motion.retargeted(modal, modal::elapsed(now, begin, scale), modal::springs(true));
     fn loom_modal_sample(motion:ModalMotion, fraction:f64) -> Sample = Sample::default(), {
         let (rect, fraction) = motion.sample(fraction);
         Sample { rect, fraction }
     };
-    fn loom_modal_playback(motion:ModalMotion, scale:f64) -> Playback = Playback::default(), {
-        let (duration, count) = motion.playback(scale);
-        Playback { duration, count }
-    };
-    fn loom_modal_elapsed(now:f64, begin:f64, scale:f64) -> f64 = 0., modal::elapsed(now, begin, scale);
 }
 
 use loom_motion::{Point, Size, modal::{Corners, Landing, ModalMorphFrame, ModalMorphPlayer, ModalMorphStyle, Morph, PlayerConfig}};
@@ -304,8 +299,11 @@ control_calls! {
     fn loom_modal_run(opening:bool,lands:bool) -> ModalMorphRun = ModalMorphRun::default(), ModalMorphRun::new(opening, lands);
     fn loom_modal_run_opening(run:ModalMorphRun) -> bool = false, run.is_opening();
     fn loom_modal_run_target(run:ModalMorphRun,rect:Rect) -> bool = false, run.can_retarget(rect);
-    fn loom_modal_run_play(run:*mut ModalMorphRun,motion:ModalMotion) -> u64 = 0,
-        lend_written(run, 1, |runs| runs.and_then(|r| r.first_mut()).map_or(0, |r| r.play(motion)));
+    fn loom_modal_run_play(run:*mut ModalMorphRun,motion:ModalMotion,scale:f64) -> Playback = Playback::default(),
+        lend_written(run, 1, |runs| runs.and_then(|r| r.first_mut()).map_or_else(Playback::default, |r| {
+            let (duration, count) = r.play_segment(motion, scale);
+            Playback { duration, count }
+        }));
     fn loom_modal_run_stopped(run:ModalMorphRun,generation:u64) -> u8 = 0, match run.stopped(generation) {
         modal::Stop::Outdated => 0,
         modal::Stop::Waits => 1,
@@ -357,16 +355,6 @@ control_calls! {
         Tick { frame: tick.frame.into(), finish: tick.finish.into(), completed: tick.completed }
     });
     fn loom_modal_cancel(id:u64) -> Ending = Ending::default(), player(id, |p| Ending::from(p.cancel()));
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct Springs {
-    values: modal::Springs,
-}
-
-control_calls! {
-    fn loom_modal_springs(opening:bool) -> Springs = Springs::default(), Springs { values: modal::springs(opening) };
 }
 
 #[derive(Default)]

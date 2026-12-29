@@ -81,33 +81,32 @@ public final class LoomModalTransition {
         let contentSize = ModalMotion.contentSize(views.contentSize ?? modal.size)
         let reveal = views.attach(controlLayer, prepare: landingLayer == nil ? settings.prepareViews : nil)
         views.holdContent(contentSize)
-        animate(ModalMotion(control: control, modal: modal, opening: state.opening, startingFrame: startingFrame, springs: ModalMotion.springs(opening: state.opening)),
-                contentSize: contentSize)
+        animate(ModalMotion(control: control, modal: modal, opening: state.opening, startingFrame: startingFrame), contentSize: contentSize)
         reveal()
         views.hideModal()
     }
 
     public func retarget(to modal: CGRect, contentSize: CGSize) {
-        guard let next = state.retargeted(to: modal, springs: ModalMotion.springs(opening: true), elapsed: segmentElapsed) else { return }
+        guard let next = state.retargeted(to: modal, timing: segmentTiming) else { return }
         let size = ModalMotion.contentSize(views.contentSize == nil ? modal.size : contentSize)
         views.resize(to: modal, contentSize: size)
         animate(next, contentSize: size)
     }
 
-    private func segmentElapsed() -> Double {
+    private func segmentTiming() -> ModalMotion.Timing {
         guard let move = views.bubble.animation(forKey: "modalMorph.position"), move.beginTime > 0 else {
-            return 0
+            return (0, 0, 1)
         }
         let now = views.bubble.convertTime(CACurrentMediaTime(), from: nil)
-        return ModalMotion.elapsed(now: now, beginTime: move.beginTime, durationScale: settings.durationScale())
+        return (now, move.beginTime, settings.durationScale())
     }
 
     private func animate(_ segment: ModalMotion, contentSize: CGSize) {
         let bubble = views.bubble, shadow = views.shadow
-        let generation = state.play(segment)
+        let playback = state.play(segment, scale: settings.durationScale())
+        let generation = state.generation
         let dimLayer = landingLayer != nil ? views.hostLayer : nil
         let dimColor = dimLayer?.presentation()?.backgroundColor ?? dimLayer?.backgroundColor
-        let playback = segment.playback(durationScale: settings.durationScale())
         let frames = segment.morph(from: control, count: playback.count, style: style, contentSize: contentSize, contentAnchor: contentAnchor, landing: views.landing(of: control)) { views.landingPoint($0) }
         guard let last = frames.last else { return }
         let perCorner = style.corners != UInt8(Self.allCorners.rawValue)

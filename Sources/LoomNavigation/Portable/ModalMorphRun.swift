@@ -22,11 +22,13 @@ extension LoomModalRun {
 
     var isOpening: Bool { loom_modal_run_opening(self) }
 
-    mutating func play(_ motion: ModalMotion) -> UInt64 { loom_modal_run_play(&self, motion) }
+    mutating func play(_ motion: ModalMotion, scale: Double) -> LoomModalPlayback {
+        loom_modal_run_play(&self, motion, scale)
+    }
 
-    func retargeted(to modal: CGRect, springs: ModalMotion.Springs, elapsed: () -> Double) -> ModalMotion? {
+    func retargeted(to modal: CGRect, timing: () -> ModalMotion.Timing) -> ModalMotion? {
         guard loom_modal_run_target(self, .init(modal)) else { return nil }
-        return motion.retargeted(to: modal, at: elapsed(), springs: springs)
+        return motion.retargeted(to: modal, timing: timing())
     }
 
     enum Stop: UInt8 { case outdated, waits, finishes }

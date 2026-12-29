@@ -17,7 +17,7 @@ final class NavigationLayoutTests: XCTestCase {
     func testMorphSamplesCoverBothEndsAndRetainLiveControlExposure() throws {
         let control = CGRect(x: 0, y: 0, width: 40, height: 40)
         let modal = CGRect(x: 0, y: 0, width: 300, height: 400)
-        let motion = ModalMotion(control: control, modal: modal, opening: true, springs: ModalMotion.springs(opening: true))
+        let motion = ModalMotion(control: control, modal: modal, opening: true)
         let style = ModalMorphStyle(cornerRadius: 20, controlCornerRadius: 12, controlCorners: LoomModalTransition.allCorners.rawValue, borderWidth: 1, backgroundAlpha: 1, hasControl: true)
         let anchor = CGPoint(x: 0.5, y: 0.5)
         let frames = motion.morph(from: control, count: 3, style: style, contentSize: modal.size, contentAnchor: anchor)

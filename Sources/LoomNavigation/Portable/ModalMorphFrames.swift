@@ -41,8 +41,6 @@ extension LoomModalFrame {
 }
 
 extension ModalMotion {
-    static func springs(opening: Bool) -> Springs { loom_modal_springs(opening).values }
-
     func morph(from control: CGRect, count: Int, style: ModalMorphStyle, contentSize: CGSize, contentAnchor: CGPoint,
                landing: ModalMorphLanding? = nil, centerInLanding: (CGPoint) -> CGPoint = { $0 }) -> [ModalMorphFrame] {
         (0 ..< count).map { index in

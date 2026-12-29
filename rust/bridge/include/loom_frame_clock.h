@@ -87,11 +87,9 @@ typedef struct {
 } LoomModalMotion;
 typedef struct { LoomControlRect rect; double fraction; } LoomModalSample;
 typedef struct { double duration; size_t count; } LoomModalPlayback;
-LoomModalMotion loom_modal_motion(LoomControlRect control, LoomControlRect modal, bool opening, LoomControlRect start, LoomModalSpring position, LoomModalSpring width, LoomModalSpring height);
-LoomModalMotion loom_modal_retarget(LoomModalMotion motion, LoomControlRect modal, double elapsed, LoomModalSpring position, LoomModalSpring width, LoomModalSpring height);
+LoomModalMotion loom_modal_motion(LoomControlRect control, LoomControlRect modal, bool opening, LoomControlRect start);
+LoomModalMotion loom_modal_retarget(LoomModalMotion motion, LoomControlRect modal, double now, double begin, double scale);
 LoomModalSample loom_modal_sample(LoomModalMotion motion, double fraction);
-LoomModalPlayback loom_modal_playback(LoomModalMotion motion, double scale);
-double loom_modal_elapsed(double now, double begin, double scale);
 
 typedef struct { double width, height; } LoomModalSize;
 typedef struct { double x, y; } LoomModalPoint;
@@ -121,7 +119,7 @@ typedef struct {
 LoomModalRun loom_modal_run(bool opening, bool lands);
 bool loom_modal_run_opening(LoomModalRun run);
 bool loom_modal_run_target(LoomModalRun run, LoomControlRect rect);
-uint64_t loom_modal_run_play(LoomModalRun *_Nonnull run, LoomModalMotion motion);
+LoomModalPlayback loom_modal_run_play(LoomModalRun *_Nonnull run, LoomModalMotion motion, double scale);
 uint8_t loom_modal_run_stopped(LoomModalRun run, uint64_t generation);
 LoomModalEnding loom_modal_run_finish(LoomModalRun *_Nonnull run, bool cancel);
 typedef struct { LoomModalFrame frame; LoomModalEnding finish; bool completed; } LoomModalTick;
@@ -136,8 +134,6 @@ LoomModalFrame loom_modal_redirect(uint64_t id, LoomControlRect modal, LoomModal
 LoomModalTick loom_modal_advance(uint64_t id, double now, double shadow);
 LoomModalEnding loom_modal_cancel(uint64_t id);
 
-typedef struct { LoomModalSpring values[3]; } LoomModalSprings;
-LoomModalSprings loom_modal_springs(bool opening);
 
 #define LOOM_ROLL_DIGIT_LIMIT 32
 typedef struct { intptr_t start, end; } LoomRollRange;
