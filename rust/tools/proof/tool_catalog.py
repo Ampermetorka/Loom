@@ -19,4 +19,8 @@ if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("swift")
     path=Path(__file__).resolve().parent.parent/"resources"/"agent.json"
-    path.write_text(json.dumps(catalog(p.parse_args().swift),indent=2,ensure_ascii=False)+"\n")
+    expected=json.loads(path.read_text().replace("{exampleScreenID}", "app.settings"))
+    for item in expected:
+        item["parameters"].sort(key=lambda parameter: parameter[0])
+    if catalog(p.parse_args().swift)!=expected:
+        raise SystemExit("The host schemas differ from the Rust agent catalog")
