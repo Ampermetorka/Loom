@@ -7,6 +7,11 @@ final class LayoutBenchTests: XCTestCase {
     private static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     private var executable: URL { Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("LoomLayoutBench") }
 
+    func testRemovedOptionsRejectTheRun() {
+        XCTAssertEqual(BenchCommand(["LoomLayoutBench", "--work-only", "--present", "inertia"]).run(), 2)
+        XCTAssertEqual(BenchCommand(["LoomLayoutBench", "--work-only", "--backend", "gpui"]).run(), 2)
+    }
+
     func testScenariosAreUniqueAndCompile() throws {
         XCTAssertEqual(Set(Scenario.all.map(\.name)).count, Scenario.all.count)
         XCTAssertTrue((20...60).contains(Scenario.all.count))

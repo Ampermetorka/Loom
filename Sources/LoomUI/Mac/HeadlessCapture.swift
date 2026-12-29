@@ -3,16 +3,16 @@ import AppKit
 import LoomCore
 
 public enum LoomHeadless {
-    public static let enabled = ProcessInfo.processInfo.environment["LOOM_HEADLESS"] == "1"
-    public static let scale: CGFloat = 2
-    public static let frame = CGRect(x: 0, y: 0, width: 1080, height: 800)
+    public static let enabled = LoomHeadlessCapturePlan.isHeadlessEnabled(ProcessInfo.processInfo.environment[LoomHeadlessCapturePlan.headlessEnvKey])
+    public static let scale: CGFloat = LoomHeadlessCapturePlan.defaultScale
+    public static let frame = LoomHeadlessCapturePlan.defaultFrame
     private static let device = MTLCreateSystemDefaultDevice()
     private static let queue = device?.makeCommandQueue()
 
     public static func start() {
         guard enabled else { return }
         LoomFrameClock.assumeVisible = true
-        LoomFrameClock.benchRate = 60
+        LoomFrameClock.benchRate = LoomHeadlessCapturePlan.defaultBenchRate
     }
 
     public static func image(of window: NSWindow) -> CGImage? {
@@ -31,7 +31,7 @@ public enum LoomHeadless {
     private static func composed(_ window: NSWindow, layers: CGImage?) -> CGImage? {
         guard let content = window.contentView, let layers else { return nil }
         let bounds = CGRect(origin: .zero, size: content.bounds.size)
-        let frame = CGRect(x: 0, y: 0, width: window.frame.width, height: max(window.frame.height, bounds.height))
+        let frame = LoomHeadlessCapturePlan.compositionFrame(windowSize: window.frame.size, boundsSize: bounds.size)
         return LoomRaster.image(in: frame, scale: scale, flipped: false, space: LoomRasterSpace.sRGB) { context in
             context.setFillColor(window.backgroundColor.cgColor)
             context.fill(frame)
@@ -40,7 +40,8 @@ public enum LoomHeadless {
     }
 
     private static func pixels(_ size: CGSize) -> (width: Int, height: Int) {
-        (Int((size.width * scale).rounded()), Int((size.height * scale).rounded()))
+        let sized = LoomHeadlessCapturePlan.pixelSize(for: size, scale: scale)
+        return (sized.width, sized.height)
     }
 
     private static func layers(_ root: CALayer) -> CGImage? {

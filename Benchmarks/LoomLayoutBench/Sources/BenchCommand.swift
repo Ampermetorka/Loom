@@ -38,8 +38,11 @@ public struct BenchCommand {
             for scenario in Scenario.all { print(scenario.name.padding(toLength: 24, withPad: " ", startingAt: 0) + scenario.summary) }
             return 0
         }
+        guard !arguments.contains("--present"), (value("--backend") ?? "ca") == "ca" else {
+            Self.complain(Self.usage)
+            return 2
+        }
         guard LayoutBench.isOptimized || arguments.contains("--work-only") else { return relaunchOptimized() }
-        guard (value("--backend") ?? "ca") == "ca" else { Self.complain(Self.usage); return 2 }
         do {
             let scenarios = try value("--scenario").map { try $0.split(separator: ",").map { try Scenario.named(String($0)) } } ?? Scenario.all
             if arguments.contains("--child") { return try measureChild(scenarios) }

@@ -40,6 +40,21 @@ final class RendererTests: XCTestCase {
         XCTAssertGreaterThan(rows.count, 8, file: file, line: line)
     }
 
+    func testGravityHasTheNamesOfCoreAnimation() {
+        let names: [(CALayerContentsGravity, LoomGravity)] = [
+            (.resize, .resize), (.resizeAspect, .aspect), (.resizeAspectFill, .fill), (.center, .center), (.left, .left), (.right, .right),
+            (.top, .top), (.bottom, .bottom), (.topLeft, .topLeft), (.topRight, .topRight), (.bottomLeft, .bottomLeft), (.bottomRight, .bottomRight),
+        ]
+        for (name, gravity) in names {
+            XCTAssertEqual(LoomGravity(name), gravity, name.rawValue)
+            let layer = LoomLayer()
+            XCTAssertEqual(layer.gravity, .resize)
+            layer.contentsGravity = name
+            XCTAssertEqual(layer.gravity, gravity, name.rawValue)
+        }
+    }
+
+    #if DEBUG || LOOM_BENCH
     func testEmptyLayersShowTheWindowBackgroundOffscreen() throws {
         let window = makeWindow(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
         defer { window.close() }
@@ -48,6 +63,7 @@ final class RendererTests: XCTestCase {
         let image = try XCTUnwrap(LoomHeadless.image(of: window))
         XCTAssertEqual(Array(try XCTUnwrap(image.dataProvider?.data as Data?).prefix(4)), [0, 255, 0, 255])
     }
+    #endif
 
     func testTitledButtonsHaveTheDefaultLookAndTheirOwnModifiersWin() throws {
         let view = try rendered("""
