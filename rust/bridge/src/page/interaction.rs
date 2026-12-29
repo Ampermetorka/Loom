@@ -2602,6 +2602,36 @@ mod tests {
     }
 
     #[test]
+    fn clearing_a_field_preedit_before_the_commit_keeps_the_selected_emoji() {
+        use Input::{Int, Text};
+        install_field_host();
+        let id = open(r#"state draft = "a😀b"
+            TextField(text: $draft).frame(width: 120, height: 28).onChange { emit("change") }"#);
+        let changes = |event: &[Input<'_>]| asked(id, event).windows(6).filter(|item| *item == b"change").count();
+        let read = || super::super::queries::query(id, &[Text("editing")]).unwrap();
+        asked(id, &[Int(16), Int(0)]);
+        asked(id, &[Int(18), Int(1), Int(3)]);
+        let selected = read();
+        for draft in ["ㅎ", "하", "한", ""] {
+            let end = Int(draft.encode_utf16().count() as i64);
+            assert_eq!(changes(&[Int(14), Text(draft), end, end]), 1, "{draft:?}");
+        }
+        assert_eq!(read(), selected);
+        assert_eq!(changes(&[Int(12), Text("한")]), 1);
+        crate::with_page_snapshot(id, |s| assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "a한b")).unwrap();
+        for draft in ["ㄱ", "그", "글", ""] {
+            let end = Int(draft.encode_utf16().count() as i64);
+            assert_eq!(changes(&[Int(14), Text(draft), end, end]), 1, "{draft:?}");
+        }
+        assert_eq!(changes(&[Int(12), Text("글")]), 1);
+        crate::with_page_snapshot(id, |s| assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "a한글b")).unwrap();
+        let reply = read();
+        let undo = reply.len() - 36;
+        assert_eq!(&reply[undo..undo + 4], &1u32.to_le_bytes());
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn edits_belong_to_the_field_and_composition_that_requested_them() {
         use Input::{Bool, Int, List, Text};
         install_field_host();
