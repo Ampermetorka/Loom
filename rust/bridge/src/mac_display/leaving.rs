@@ -114,7 +114,6 @@ fn parts(id: u64, former: &Tree, planes: usize, parents: &mut Map<u64, u64>, sam
     {
         for left in former.left.iter().filter(|left| left.holder == former.nodes[node].0) {
             if samples.iter().any(|sample| sample.id == left.id) {
-                // A layer has one place. The fade that Core Animation plays goes on inside this view, any other exit stays outside of it.
                 if former.nodes[node].1.looped.is_none() {
                     continue;
                 }

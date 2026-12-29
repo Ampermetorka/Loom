@@ -255,6 +255,8 @@ fn a_child_that_leaves_longer_than_its_parent_has_one_layer() {
         shown.switch(1, 1., false);
         shown.at(1.2);
         assert_eq!((shown.colored(1.).len(), shown.holders().len()), (1, 1), "{exit}");
+        let layer = shown.colored(1.)[0];
+        let child_id = crate::with_page_snapshot(shown.page, |s| s.display.drawing().unwrap().exits.samples[0].id).unwrap();
         shown.set(1.5, false);
         for time in [1.6, 2., 2.4, 2.6, 3., 5.] {
             shown.at(time);
@@ -262,6 +264,10 @@ fn a_child_that_leaves_longer_than_its_parent_has_one_layer() {
             let removed: Vec<_> = SENT.with_borrow(|sent| sent.iter().filter(|sent| sent.0 == 4).map(|sent| sent.1).collect());
             shown.tree(|_, ids| assert!(removed.iter().all(|id| !ids.contains(id)), "{exit} at {time}"));
             assert_eq!(shown.colored(0.2).len(), usize::from(time < 2.5), "{exit} at {time}");
+            let leaving = crate::with_page_snapshot(shown.page, |s| {
+                s.display.drawing().unwrap().exits.samples.iter().any(|sample| sample.id == child_id)
+            }).unwrap();
+            assert_eq!(shown.colored(1.), leaving.then_some(layer).into_iter().collect::<Vec<_>>(), "{exit} at {time}");
         }
         assert_eq!((shown.colored(1.).len(), shown.holders().len()), (0, 0), "{exit}");
     }
