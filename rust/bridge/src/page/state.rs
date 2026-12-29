@@ -689,6 +689,13 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         *reason = Reason::Stale;
                         return None;
                     }
+                    if matches!(command, Event::Refresh)
+                        && let Some(host) = &mut live.metrics.hosted
+                        && !host.controls.is_empty()
+                    {
+                        host.controls.clear();
+                        live.page.invalidate_host_layout();
+                    }
                     let action = matches!(command, Event::Action(..) | Event::ActionFor(..) | Event::UserAction(..));
                     let written = match *list(input)? {
                         [Input::Int(12), slot, known, ..] => Some((SlotId(integer(slot)?), optional_integer(known)?)),
