@@ -9690,9 +9690,41 @@ control_calls! {
     fn loom_scroll_area(scroll:bool,pager:bool,limit:f64) -> bool = false, scroll && !pager && limit>0.;
     fn loom_scroll_elastic(value:f64,limit:f64) -> f64 = 0., value-loom_motion::clamped(value,limit);
     fn loom_scroll_settle(view:scroll::Viewport) -> i8 = -1, { let mut p=view.position(); if p.horizontal {-1} else { p.settle(p.value); i8::from(p.sticks_to_bottom) } };
-    fn loom_span_place(start:f64,end:f64,height:f64,line:f64,offset:f64,scale:f64,viewport:f64,leaders:*const f64,count:usize)
-        -> loom_runtime::display::PinPlacement = loom_runtime::display::PinPlacement { leader: -1, ..Default::default() },
-        lend(leaders, count, |values| scroll::place_pin(loom_runtime::display::PinBounds { start, end, height, line }, offset, scale, viewport, values.unwrap_or_default()));
+    fn loom_span_place(bounds:scroll::PinBounds,offset:f64,scale:f64,viewport:f64,leaders:*const scroll::PinBounds,count:usize,path:*const f64,length:usize,relative:bool,spot:f64)
+        -> scroll::PinPlacement = scroll::PinPlacement { leader: -1, ..Default::default() },
+        lend(leaders, count, |values| lend(path, length, |steps| bounds.along(offset, scale, viewport, values.unwrap_or_default().iter().copied(), steps.unwrap_or_default(), relative, spot)));
+    fn loom_span_range(offsets:*const f64,heights:*const f64,count:usize,origin:f64,top:f64,bottom:f64,window:bool,previous:usize,old:scroll::PinRange)
+        -> scroll::PinRange = scroll::PinRange::default(), {
+            lend(offsets, count, |ys| lend(heights, count, |hs| {
+                let range = scroll::PinBounds::rows(ys.unwrap_or_default(), hs.unwrap_or_default(), origin, top, bottom, window.then_some((previous, old.first..old.end)));
+                scroll::PinRange { first: range.start, end: range.end }
+            }))
+        };
+    fn loom_span_turns(bounds:scroll::PinBounds,leaders:*const scroll::PinBounds,count:usize,out:*mut f64,length:usize) -> usize = 0, {
+        let mut n = 0;
+        let result = fill(leaders, count, out, length, |input, output| {
+            bounds.turns(input.iter().copied(), |t| {
+                if let Some(value) = output.get_mut(n) { *value = t; }
+                n += 1;
+            });
+            true
+        });
+        if result == DONE { n } else { 0 }
+    };
+    fn loom_span_motion(bounds:scroll::PinBounds,old:scroll::PinBounds,from:f64,known:bool,end:f64,release:bool,out:*mut f64,length:usize) -> usize = 0, {
+        if length != 10 { 0 } else {
+            lend_mut(out, length, |output| {
+                let Some(v) = output else { return 0 };
+                let mut n = 0;
+                bounds.motion(old, known.then_some(from), release.then_some(end), |t, y| {
+                    v[n] = t;
+                    v[n + 5] = y;
+                    n += 1;
+                });
+                n
+            })
+        }
+    };
     fn loom_pin_state(held:bool,bottom:bool,sticky:bool,rtl:bool,value:f64,limit:f64,height:f64,lead:f64,top:f64,end:f64,padding:f64) -> scroll::Pin = scroll::Pin::default(), scroll::pin(held,bottom,sticky,rtl,value,limit,height,lead,top,end,padding);
     fn loom_pin_target(value:f64,before:f64,after:f64,elastic:bool,rtl:bool,old:f64,new:f64) -> f64 = value, scroll::pin_target(value,before,after,elastic,rtl,old,new);
     fn loom_pin_rows(edge:bool,held:bool) -> bool = false, !edge && !held;
@@ -10254,6 +10286,7 @@ control_calls! {
 }
 
 impl Number for scroll::SwipeLabel {}
+impl Number for scroll::PinBounds {}
 #[unsafe(no_mangle)]
 extern "C" fn loom_swipe_layout(p:scroll::SwipePlacement,labels:*const scroll::SwipeLabel,count:usize)->LoomBridgeAnswer{
     guard(FAILED_ANSWER, || {
