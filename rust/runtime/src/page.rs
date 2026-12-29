@@ -2950,7 +2950,6 @@ impl<'doc> Page<'doc> {
         self.interaction.get_or_insert_with(Box::default).controls.keeps_hovered = on;
     }
 
-    /// Lets the colors under a resting pointer follow the page in the next frame when the window keeps the tooltip itself.
     pub fn set_looks_again(&mut self, on: bool) {
         self.interaction.get_or_insert_with(Box::default).controls.looks_again = on;
     }
