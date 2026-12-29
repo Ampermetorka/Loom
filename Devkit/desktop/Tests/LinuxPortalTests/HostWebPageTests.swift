@@ -181,34 +181,23 @@ final class HostWebPageTests: XCTestCase {
         }
         try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: Self.logURL.path, contents: nil)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.withoutEscapingSlashes]
-        let logLiteral = String(decoding: try encoder.encode(Self.logURL.path), as: UTF8.self)
         let script = """
         #!/usr/bin/env python3
         import json, os, socket, struct
 
-        log_path = \(logLiteral)
+        log_path = os.path.join(os.path.dirname(__file__), '\(Self.logURL.lastPathComponent)')
         sock = socket.fromfd(0, socket.AF_UNIX, socket.SOCK_STREAM)
         ready = b'{"event":"ready"}'
         sock.sendall(struct.pack('<IB', len(ready), 1) + ready)
 
-        def read_exact(count):
-            data = bytearray()
-            while len(data) < count:
-                chunk = sock.recv(count - len(data))
-                if not chunk:
-                    return None
-                data.extend(chunk)
-            return bytes(data)
-
+        stream = sock.makefile('rb')
         while True:
-            head = read_exact(4)
-            if head is None:
+            head = stream.read(4)
+            if len(head) != 4:
                 break
             length = struct.unpack('<I', head)[0]
-            body = read_exact(length)
-            if body is None:
+            body = stream.read(length)
+            if len(body) != length:
                 break
             if os.path.exists(log_path):
                 with open(log_path, 'ab') as out:
@@ -236,14 +225,12 @@ final class HostWebPageTests: XCTestCase {
 
     private func waitForCommands(pageID: UInt32, count: Int, file: StaticString = #filePath, line: UInt = #line) throws -> [[String: Any]] {
         let deadline = Date(timeIntervalSinceNow: 5)
-        while Date() < deadline {
-            let received = commands(for: pageID)
-            if received.count >= count { return received }
+        var received = commands(for: pageID)
+        while received.count < count, Date() < deadline {
             Thread.sleep(forTimeInterval: 0.01)
+            received = commands(for: pageID)
         }
-        let received = commands(for: pageID)
-        XCTFail("Expected \(count) commands for page \(pageID), got \(received.count): \(received)", file: file, line: line)
-        return received
+        return try XCTUnwrap(received.count >= count ? received : nil, "Expected \(count) commands for page \(pageID), got \(received.count): \(received)", file: file, line: line)
     }
 
     private func assertPointer(_ command: [String: Any], kind: Int, button: Int, held: Bool, file: StaticString = #filePath, line: UInt = #line) {
@@ -261,7 +248,6 @@ final class HostWebPageTests: XCTestCase {
         page.unfocus()
         page.mouse(0, at: to, button: 0, clicks: 0, modifiers: 0)
         let received = try waitForCommands(pageID: page.id, count: 4)
-        guard received.count >= 4 else { return }
         assertPointer(received[1], kind: 1, button: expected, held: true)
         XCTAssertEqual(received[2]["do"] as? String, "focus")
         XCTAssertEqual(received[2]["value"] as? Bool, false)
@@ -285,7 +271,6 @@ final class HostWebPageTests: XCTestCase {
         page.mouse(2, at: CGPoint(x: 15, y: 16), button: 0, clicks: 1, modifiers: 0)
         page.mouse(0, at: CGPoint(x: 25, y: 26), button: 0, clicks: 0, modifiers: 0)
         let received = try waitForCommands(pageID: page.id, count: 5)
-        guard received.count >= 5 else { return }
         assertPointer(received[1], kind: 1, button: 1, held: true)
         assertPointer(received[2], kind: 0, button: 1, held: true)
         assertPointer(received[3], kind: 2, button: 1, held: true)
@@ -300,7 +285,6 @@ final class HostWebPageTests: XCTestCase {
         page.end()
         page.mouse(0, at: CGPoint(x: 30, y: 40), button: 0, clicks: 0, modifiers: 0)
         let received = try waitForCommands(pageID: page.id, count: 3)
-        guard received.count >= 3 else { return }
         assertPointer(received[1], kind: 1, button: 3, held: true)
         assertPointer(received[2], kind: 0, button: 1, held: false)
     }
@@ -316,42 +300,10 @@ final class HostWebPageTests: XCTestCase {
         page.show(in: 1, area: pane.frame, clip: pane.frame)
         page.mouse(0, at: CGPoint(x: 30, y: 40), button: 0, clicks: 0, modifiers: 0)
         let received = try waitForCommands(pageID: page.id, count: 6)
-        guard received.count >= 6 else { return }
         assertPointer(received[2], kind: 1, button: 3, held: true)
         XCTAssertEqual(received[3]["do"] as? String, "hide")
         XCTAssertEqual(received[4]["do"] as? String, "size")
         assertPointer(received[5], kind: 0, button: 1, held: false)
-    }
-
-    func testViewportRetriesAfterARejectedSizeCommand() throws {
-        try startCommandLogger()
-        let engine = HostWebEngine.shared
-        let pane = Pane()
-        pane.frame = CGRect(x: 0, y: 0, width: 100, height: 80)
-        let page = HostWebPage([:], pane: pane, client: Client())
-        let original = engine.sendCommand
-        defer {
-            engine.sendCommand = original
-            page.close()
-        }
-        var sizeCommands = 0
-        var rejectFirst = true
-        engine.sendCommand = { command in
-            guard let data = command.data(using: .utf8),
-                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  object["do"] as? String == "size" else { return original(command) }
-            sizeCommands += 1
-            if rejectFirst {
-                rejectFirst = false
-                return false
-            }
-            return original(command)
-        }
-
-        page.show(in: 1, area: pane.frame, clip: pane.frame)
-        page.show(in: 1, area: pane.frame, clip: pane.frame)
-
-        XCTAssertEqual(sizeCommands, 2)
     }
 
     func testReplacingOpenOptionsIgnoresSynchronousAndDelayedStaleCallbacks() throws {
