@@ -30,14 +30,7 @@ pub(super) fn call(request: &Value) -> Result<String, String> {
         steps::expect_count(command, name, request.field("expected"), count)?;
         return Ok(String::new());
     }
-    let keys = request.field("keys").as_list().ok_or("missing keys")?;
-    let keys = keys
-        .iter()
-        .map(Value::as_str)
-        .collect::<Option<Vec<_>>>()
-        .ok_or("invalid key")?;
-    steps::validate(name, count, &keys, request.field("unary").is_truthy())?;
-    Ok(String::new())
+    Err("missing step operation".into())
 }
 
 use loom_runtime::session::{Input, packet};
@@ -124,6 +117,19 @@ fn target(command: &str, id: &str, fields: &[Input<'_>]) -> Option<Result<String
 
 pub(super) fn plan(bytes: &[u8]) -> Option<Result<String, String>> {
     packet::unpacked(bytes, 2_000_000, |value| {
+        if let Input::List(
+            [
+                Input::Bool(setup),
+                Input::Text(name),
+                Input::List(pos),
+                Input::Record(named),
+            ],
+        ) = value
+        {
+            let keys = named.iter().map(|(k, _)| *k).collect::<Vec<_>>();
+            let args = pos.iter().copied().map(scalar).collect::<Vec<_>>();
+            return Some(steps::identifier(name, &args, &keys, *setup).map(str::to_owned));
+        }
         if let Input::List(
             [
                 Input::Text("reveal"),

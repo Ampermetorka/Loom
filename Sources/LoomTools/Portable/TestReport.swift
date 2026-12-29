@@ -95,9 +95,7 @@ extension LoomTestReport {
                 var steps = test.steps[...]
                 if let first = steps.first, LoomScenario.testSetupCommands.contains(first.name) {
                     line = first.line
-                    let args = try FixtureArgs(first)
-                    scenario = try args.string(0)
-                    try args.validate(unary: true)
+                    scenario = try FixtureArgs(first).identifier(setup: true)
                     steps.removeFirst()
                 }
                 let screen = try open(scenarios.resolve(scenario))

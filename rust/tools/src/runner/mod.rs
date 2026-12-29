@@ -130,8 +130,8 @@ impl Prepared<'_> {
         {
             test.line = step.line;
             let args = commands::Args::read(step, &expression::Constant)?;
-            test.scenario = Some(args.string(0)?.into());
-            args.validate(true)?;
+            let keys = args.named.keys().map(String::as_str).collect::<Vec<_>>();
+            test.scenario = Some(steps::identifier(args.name, &args.pos, &keys, true)?.into());
             steps = &steps[1..];
         }
         let scenario = scenarios.resolve(test.scenario.as_deref().unwrap_or("default"))?;

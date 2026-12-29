@@ -14,7 +14,7 @@ use crate::{
     scenario::{Scenario, state_slot},
     theme_export,
 };
-use loom_compiler::{Builtin, Document, Instr, PropKey, Trust as Access, libraries::FunctionKind};
+use loom_compiler::{Document, Instr, PropKey, Trust as Access, libraries::FunctionKind};
 use loom_runtime::{
     binary::DecodeProfile,
     controls::{
@@ -1762,12 +1762,7 @@ impl Screen<'_> {
     fn resolve(&mut self, name: &str, args: &[Value]) -> Result<Value, String> {
         match name {
             "element" | "state" => {
-                if args.len() != 1 {
-                    return Err(format!("{name} expects 1 positional arguments"));
-                }
-                let id = args[0]
-                    .as_str()
-                    .ok_or_else(|| format!("{name} argument 1 must be a string"))?;
+                let id = super::steps::identifier(name, args, &[], false)?;
                 if name == "element" {
                     return self.element(id);
                 }
@@ -1777,23 +1772,13 @@ impl Screen<'_> {
                 )
             }
             "call" => {
-                let Some(function) = args
-                    .first()
-                    .and_then(Value::as_str)
-                    .filter(|_| args.len() <= 2)
-                else {
-                    return Err("call takes a function name and a list of arguments: call(\"statusText\", [[\"count\": 3]])".into());
-                };
-                let values = if args.len() == 1 {
-                    &[][..]
-                } else {
-                    args[1].as_list().ok_or_else(||format!("the arguments of call(\"{function}\", …) must be a list: call(\"{function}\", [first, second])"))?
-                };
-                self.invoke(function, values)
+                let function = super::steps::identifier(name, args, &[], false)?;
+                self.invoke(function, args.get(1).and_then(Value::as_list).unwrap_or_default())
             }
-            "imageSize" if self.function(name).is_none() => Builtin::ImageSize
-                .check_count(name, args.len())
-                .map(|()| Value::Null),
+            "imageSize" if self.function(name).is_none() => {
+                super::steps::identifier(name, args, &[], false)?;
+                Ok(Value::Null)
+            }
             _ => self.invoke(name, args),
         }
     }

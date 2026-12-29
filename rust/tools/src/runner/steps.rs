@@ -185,6 +185,38 @@ pub fn validate(name: &str, count: usize, keys: &[&str], unary: bool) -> Result<
 
 pub const BAD_MOVE: &str = "move takes a row id and its new index: move(\"row-id\", to: 2)";
 
+pub fn identifier<'a>(
+    name: &str,
+    args: &'a [Value],
+    keys: &[&str],
+    setup: bool,
+) -> Result<&'a str, String> {
+    let first = args.first().and_then(Value::as_str);
+    if !setup && name == "call" {
+        let Some(function) = first.filter(|_| args.len() <= 2) else {
+            return Err(r#"call takes a function name and a list of arguments: call("statusText", [["count": 3]])"#.into());
+        };
+        if args.get(1).is_some_and(|value| value.as_list().is_none()) {
+            return Err(format!(
+                r#"the arguments of call("{function}", …) must be a list: call("{function}", [first, second])"#
+            ));
+        }
+        return Ok(function);
+    }
+    if !setup && name == "imageSize" {
+        loom_compiler::Builtin::ImageSize.check_count(name, args.len())?;
+        return Ok(first.unwrap_or_default());
+    }
+    if !setup {
+        validate(name, args.len(), keys, true)?;
+    }
+    let id = first.ok_or_else(|| format!("{name} argument 1 must be a string"))?;
+    if setup {
+        validate(name, args.len(), keys, true)?;
+    }
+    Ok(id)
+}
+
 pub fn invocation(
     name: &str,
     count: usize,
@@ -502,5 +534,28 @@ mod tests {
         assert!(validate("scenario", 1, &[], true).is_ok());
         assert!(validate("fixture", 0, &[], true).is_err());
         assert!(validate("scenario", 1, &[], false).is_err());
+    }
+}
+
+#[cfg(test)]
+mod identifier_tests {
+    use super::*;
+
+    #[test]
+    fn setup_reads_the_name_first_but_state_checks_arity_first() {
+        let invalid = [Value::Null, Value::Null];
+        assert_eq!(identifier("fixture", &invalid, &[], true).unwrap_err(), "fixture argument 1 must be a string");
+        assert_eq!(identifier("state", &invalid, &[], false).unwrap_err(), "state expects 1 positional arguments");
+        assert!(identifier("scenario", &[Value::string("x")], &["extra"], true).is_err());
+    }
+
+    #[test]
+    fn call_accepts_a_name_and_an_optional_list_only() {
+        let name = Value::string("test");
+        assert_eq!(identifier("call", std::slice::from_ref(&name), &[], false), Ok("test"));
+        assert!(identifier("call", &[name.clone(), Value::Null], &[], false).unwrap_err().contains("must be a list"));
+        assert_eq!(identifier("call", &[name, Value::list(vec![])], &[], false), Ok("test"));
+        assert_eq!(identifier("imageSize", &[], &[], false).unwrap_err(), "imageSize takes one image name");
+        assert_eq!(identifier("imageSize", &[Value::Null], &[], false), Ok(""));
     }
 }

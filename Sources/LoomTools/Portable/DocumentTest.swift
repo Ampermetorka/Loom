@@ -139,15 +139,9 @@ struct FixtureArgs {
         self.init(step.name, positional, named: named)
     }
 
-    func validate(unary: Bool = false) throws {
-        _ = try LoomToolRequest.run("step", ["name": name, "count": positional.count, "keys": Array(named.keys), "unary": unary])
-    }
-
-    func string(_ index: Int) throws -> String {
-        guard positional.indices.contains(index), let value = positional[index].asString else {
-            throw LoomToolError("\(name) argument \(index + 1) must be a string")
-        }
-        return value
+    func identifier(setup: Bool = false) throws -> String {
+        let packet = LoomRustPacket(.list([.bool(setup), .string(name), .list(positional), .record(named)]))
+        return String(decoding: try LoomToolRequest.send(3, packet.bytes), as: UTF8.self)
     }
 
     struct Plan: Decodable {
@@ -395,24 +389,12 @@ extension LoomTestScreen {
     }
 
     private func resolve(_ name: String, _ values: [Value]) throws -> Value {
-        if name == "call" {
-            guard (1...2).contains(values.count), let function = values[0].asString else {
-                throw LoomToolError("call takes a function name and a list of arguments: call(\"statusText\", [[\"count\": 3]])")
-            }
-            guard values.count == 1 || values[1].asList != nil else {
-                throw LoomToolError("the arguments of call(\"\(function)\", …) must be a list: call(\"\(function)\", [first, second])")
-            }
-            return try call(function, values.count == 2 ? values[1].asList ?? [] : [])
-        }
-        if name == "imageSize", !functionNames.contains(name) {
-            guard values.count == 1 else { throw LoomToolError("imageSize takes one image name") }
-            return values[0].asString.map(runtime.imageSizeValue) ?? .null
-        }
-        guard name == "state" || name == "element" else { return try call(name, values) }
-        let args = FixtureArgs(name, values)
-        try args.validate(unary: true)
-        let id = try args.string(0)
+        if name == "imageSize", functionNames.contains(name) { return try call(name, values) }
+        guard ["call", "imageSize", "state", "element"].contains(name) else { return try call(name, values) }
+        let id = try FixtureArgs(name, values).identifier()
         switch name {
+        case "call": return try call(id, values.last?.asList ?? [])
+        case "imageSize": return values.first?.asString.map(runtime.imageSizeValue) ?? .null
         case "state":
             guard let value = runtime.value(of: id) else { throw LoomToolError("unknown state slot \(id)") }
             return value
