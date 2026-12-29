@@ -1210,6 +1210,7 @@ public final class LoomRustSession {
     package var gradientSpaces: (revision: (Int, Int), color: (String) -> ((CGFloat) -> LoomColor)?)?
     package private(set) var handle: LoomBridgeObject?
     package func setStructuralAnimation(_ seconds: Double) { _ = handle?.observe([.string("structuralAnimation"), .double(seconds)]) }
+    package func keepOffset(of scroll: Element) { _ = scroll.scrollInstance.map { handle?.observe([.string("keepOffset"), .int(Int(truncatingIfNeeded: $0))]) } }
     private var cancelWake: (() -> Void)?, due = Double.infinity
     package private(set) var clock = 0.0
     private var elapsed: Double { runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?.elapsed() ?? ProcessInfo.processInfo.systemUptime }

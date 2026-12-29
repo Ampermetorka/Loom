@@ -23,7 +23,11 @@ final class ReloadStateTests: XCTestCase {
         func element(_ id: String) throws -> Element { try XCTUnwrap(session.runtime.root.descendant(id: id), id) }
 
         func restore(_ state: LoomReloadState) {
-            if let row = state.rowOffset(in: session.runtime) { row.scroll.scrollOffset.y = row.offset }
+            for _ in 0..<4 {
+                guard let row = state.rowOffset(in: session.runtime) else { break }
+                row.scroll.scrollOffset.y = row.offset
+                layout()
+            }
             state.restoreScrolls(in: session.runtime) { $0.scrollPosition = $1 }
         }
     }
@@ -60,6 +64,7 @@ final class ReloadStateTests: XCTestCase {
         scrolls[1].scrollOffset.y = 70
         scrolls[2].scrollOffset.y = 90
         scrolls[3].scrollOffset.x = 120
+        page.layout()
         return LoomReloadState(page.session.runtime)
     }
 

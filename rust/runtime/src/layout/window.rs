@@ -541,7 +541,7 @@ impl PageLayout {
                 continue;
             }
             let Some((scroll, top)) = list_place(tree, rows) else { continue };
-            if except.iter().any(|p| p.scroll == scroll) {
+            if except.iter().any(|p| p.scroll == scroll) || self.free_scroll == Some(self.identity(scroll)) {
                 continue;
             }
             let Some(seen) = self.window(rows, viewport).filter(|w| w.length.is_finite()) else {

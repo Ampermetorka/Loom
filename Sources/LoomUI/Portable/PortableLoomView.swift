@@ -881,7 +881,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     func preparePreservedScrollOffset(_ scroll: Element) {
         releaseHeldPositionForNavigation(scroll)
-        surface.session.freeScroll = scroll
+        runtime.pageSession?.keepOffset(of: scroll)
     }
 
     public func updateIfPending() {

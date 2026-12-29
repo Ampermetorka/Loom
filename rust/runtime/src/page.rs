@@ -715,6 +715,10 @@ impl<'doc> Page<'doc> {
         self.layout.movers.updates.rigid_rows = holds;
     }
 
+    pub fn keep_offset(&mut self, scroll: InstanceId) {
+        self.layout.free_scroll = Some(scroll);
+    }
+
     pub fn set_structural_animation(&mut self, duration: f64) {
         self.layout.structural_animation = duration;
     }
@@ -923,6 +927,7 @@ impl<'doc> Page<'doc> {
         self.layout.frames_only = true;
         let result = self.session.show(&mut self.layout, host, size).and_then(|_| self.follow_added_tokens(host, size));
         self.layout.host_kept.clear();
+        self.layout.free_scroll = None;
         self.layout.frames_only = false;
         self.host_changed |= self.layout.stamp() != laid;
         if let Some((state, held)) = self.interaction.as_mut().zip(held) {

@@ -19,7 +19,6 @@ public final class LoomLayoutSession {
     public var hostRules = LoomHostRules()
     public var willMoveRows: (([Element]) -> Void)?
     private var listMoves = LoomNotedListMoves()
-    public weak var freeScroll: Element?
     public var followsLists = false, listsChanged = false
     private let visibleRowsOnly: Bool
     private var margins: LoomRowMargins
@@ -126,7 +125,6 @@ public final class LoomLayoutSession {
         let result = update(followsLists: followsLists)
         askedMotion = (result.animation, result.animationCurve)
         lastUpdate = LoomHostClock.now
-        freeScroll = nil
         if result.changesChildren { rowGeneration &+= 1 }
         let tracks = result.needsLayout && (asked != nil || structuralAnimation > 0)
         if tracks { engine.leftPlaces = [] }

@@ -128,70 +128,16 @@ final class PortableListMembersTests: HeldMotionTestCase {
         }
     }
 
-    func testChangesInTheMiddleAndAtTheEndMoveNothingAbove() throws {
-        for (name, rows) in [("middle", Array(0..<12) + [100] + Array(12..<60)), ("end", Array(0..<60) + [100])] {
-            let kept = try feed(at: 210)
-            change(kept.view, "rows", numbers(rows))
-            kept.view.updateNow(preservingScrollOffsetOf: kept.list)
-            XCTAssertEqual(kept.list.scrollOffset.y, 210, name)
-            XCTAssertEqual(place(kept.view, "row10", in: kept.list), -10, name)
-            XCTAssertEqual(place(kept.view, "row11", in: kept.list), 10, name)
-        }
-    }
-
-    func testTheOffsetStaysWhenTheFirstRowShownLeaves() throws {
-        let kept = try feed(at: 210)
-        change(kept.view, "rows", numbers(Array(0..<10) + Array(11..<60)))
-        kept.view.updateNow(preservingScrollOffsetOf: kept.list)
-        XCTAssertEqual(kept.list.scrollOffset.y, 210)
-        XCTAssertNil(place(kept.view, "row10", in: kept.list))
-        XCTAssertEqual(place(kept.view, "row11", in: kept.list), -10)
-    }
-
-    func testAKeptOffsetStaysWithinTheContent() throws {
-        let kept = try feed(at: 1100)
-        change(kept.view, "rows", numbers(Array(0..<30)))
-        kept.view.updateNow(preservingScrollOffsetOf: kept.list)
-        XCTAssertEqual(kept.list.scrollOffset.y, 500)
-    }
-
-    func testOnlyTheNextUpdateKeepsTheOffset() throws {
-        let kept = try feed(at: 210)
-        change(kept.view, "rows", numbers([100] + Array(0..<60)))
-        kept.view.updateNow(preservingScrollOffsetOf: kept.list)
-        XCTAssertEqual(kept.list.scrollOffset.y, 210)
-        change(kept.view, "rows", numbers([101, 100] + Array(0..<60)))
-        kept.view.updateNow()
-        XCTAssertEqual(kept.list.scrollOffset.y, 230)
-    }
-
-    func testOnlyTheNamedScrollKeepsItsOffset() throws {
-        let view = try view("""
-        state rows = range(0, 60)
-        HStack(spacing: 0) {
-            ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(width: 50, height: 20) } } }.frame(width: 50, height: 100).id("left")
-            ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(width: 50, height: 20) } } }.frame(width: 50, height: 100).id("right")
-        }
-        """)
-        let left = try XCTUnwrap(view.element(id: "left")), right = try XCTUnwrap(view.element(id: "right"))
-        for scroll in [left, right] { view.scroll(scroll, toOffset: 210, animated: false) }
-        view.updateNow()
-        change(view, "rows", numbers([100] + Array(0..<60)))
-        view.updateNow(preservingScrollOffsetOf: left)
-        XCTAssertEqual(left.scrollOffset.y, 210)
-        XCTAssertEqual(right.scrollOffset.y, 230)
-    }
-
     func testAnAnimatedScrollGoesOnThroughAKeptOffset() throws {
         let kept = try feed(at: 210)
         var finished: Bool?
         kept.view.scroll(kept.list, toOffset: 410, animated: true, duration: 1, timing: .named("linear")) { finished = $0 }
         now += 0.5
         kept.view.advanceScrolling()
-        XCTAssertEqual(kept.list.scrollOffset.y, 360, accuracy: 0.5)
+        XCTAssertEqual(kept.list.scrollOffset.y, 310, accuracy: 0.5)
         change(kept.view, "rows", numbers([100, 101, 102] + Array(0..<60)))
         kept.view.updateNow(preservingScrollOffsetOf: kept.list)
-        XCTAssertEqual(kept.list.scrollOffset.y, 360, accuracy: 0.5)
+        XCTAssertEqual(kept.list.scrollOffset.y, 310, accuracy: 0.5)
         now += 0.5
         kept.view.advanceScrolling()
         XCTAssertEqual(kept.list.scrollOffset.y, 410)

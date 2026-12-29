@@ -1696,6 +1696,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.hold_for_host(id, number(time)?).ok()?;
             w.byte(1)?;
         }
+        [Input::Text("keepOffset"), Input::Int(scroll)] => {
+            page.keep_offset(loom_runtime::identity::InstanceId(scroll as u64));
+            w.byte(1)?;
+        }
         [Input::Text("structuralAnimation"), duration] => {
             page.set_structural_animation(number(duration)?.max(0.));
             w.byte(1)?;
