@@ -3994,6 +3994,62 @@ extern "C" fn loom_confetti_samples(id: u64, output: *mut PaperSample, count: us
 use scene::emitter::{self, LoomEmitterInfo, LoomEmitterState};
 use loom_render::scene_pictures::EmitterInstance;
 
+use crate::terrain_particles::grass::{self, DustState, Field as GrassField};
+use loom_render::scene_pictures::GrassBlade;
+
+numbers!(GrassBlade);
+const _: () = assert!(size_of::<GrassBlade>() == 6 * size_of::<f32>());
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_grass_budget(trust: u8) -> usize {
+    guard(0, || emitter::trust(trust).detail_limits().grass)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_grass_field(
+    input: *const u8,
+    length: usize,
+    glyphs: *const u8,
+    count: usize,
+    budget: usize,
+) -> GrassField {
+    guard(GrassField::failed(), || {
+        lend(input, length, |bytes| {
+            lend(glyphs, count, |codes| {
+                bytes.zip(codes)
+                    .and_then(|(b, g)| grass::field(b, g, budget))
+                    .unwrap_or_else(GrassField::failed)
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_grass_blades(id: u64, output: *mut GrassBlade, count: usize) -> u32 {
+    guard(FAILED, || {
+        lend_written(output, count, |out| {
+            if out.is_some_and(|v| grass::blades(id, v)) { DONE } else { REFUSED }
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_dust_open() -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, grass::dust)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_dust_spawn(id: u64, point: LoomRigVector, color: u32, time: f64) -> DustState {
+    guard(DustState::default(), || grass::spawn(id, point, color, time))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_dust_cards(id: u64, time: f64, output: *mut GrassBlade, count: usize) -> usize {
+    guard(0, || {
+        lend_written(output, count, |out| out.map_or(0, |v| grass::cards(id, time, v)))
+    })
+}
+
 numbers!(EmitterInstance);
 const _: () = assert!(size_of::<EmitterInstance>() == 16 * size_of::<f32>());
 
