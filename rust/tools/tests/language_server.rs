@@ -376,6 +376,31 @@ fn diagnostics_use_the_same_text_as_the_imported_module() {
 }
 
 #[test]
+fn saving_an_incomplete_page_keeps_only_current_module_errors() {
+    let bad = "component Tile() { Text(missing) }";
+    let root = Folder::new(&[("parts.loom", bad)]);
+    let parts = root.uri("parts.loom");
+    let page = root.uri("page.loom");
+    let mut c = Client::new();
+    c.open(&page, "import \"./parts.loom\"\nTile()");
+    let issue = &c.issues()[&parts][0];
+    assert_eq!(issue.string("message"), Some("unknown name missing"));
+    c.change(&page, r#"{"text":"import \"./parts.loom\"\nTile("}"#);
+    c.tell("textDocument/didSave", &at(&page, 0, 0));
+    assert_eq!(&c.issues()[&parts][0], issue);
+
+    fs::write(
+        root.0.join("parts.loom"),
+        "component Tile() { Text(\"fixed\") }",
+    )
+    .unwrap();
+    c.tell("textDocument/didSave", &at(&page, 0, 0));
+    let issues = c.issues();
+    assert!(!issues[&page].is_empty());
+    assert!(issues[&parts].is_empty());
+}
+
+#[test]
 fn editing_a_module_excludes_stale_diagnostics_from_its_importers() {
     let bad = "component Tile() { Text(missing) }";
     let root = Folder::new(&[("parts.loom", bad)]);
@@ -1050,6 +1075,33 @@ fn closing_a_saved_profile_module_uses_the_file_on_disk() {
     fs::write(&file, saved).unwrap();
     c.tell("textDocument/didSave", &at(page, 0, 0));
     check(&mut c, 0);
+}
+
+#[test]
+fn a_watched_profile_module_drops_old_errors_when_its_callers_need_an_argument() {
+    let (profile, mut c) = profile_module();
+    let module = profile.uri("shared tile.loom");
+    let file = profile.0.join("shared tile.loom");
+    fs::write(&file, "component Tile() { Text(missing) }").unwrap();
+    let pages = ["untitled:one", "untitled:two"];
+    for page in pages {
+        c.open(page, "import p from \"notes:parts\"\np.Tile()");
+    }
+    let issue = &c.issues()[&module][0];
+    assert_eq!(issue.string("message"), Some("unknown name missing"));
+    assert_eq!(span(issue.field("range")), [0, 24, 0, 31]);
+
+    fs::write(&file, "// 🙂\r\ncomponent Tile(title) { Text(title) }").unwrap();
+    let watch = format!(r#"{{"changes":[{{"uri":{},"type":2}}]}}"#, quote(&module));
+    c.tell("workspace/didChangeWatchedFiles", &watch);
+    let issues = c.issues();
+    for page in pages {
+        assert_eq!(
+            issues[page][0].string("message"),
+            Some("missing argument title for Tile")
+        );
+    }
+    assert!(issues[&module].is_empty());
 }
 
 #[test]

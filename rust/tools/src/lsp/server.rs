@@ -106,6 +106,7 @@ fn capabilities() -> Value {
 
 use super::{
     completion::{self, Data},
+    diagnostics::{self, Found},
     entries::Library,
     index::{Index, Search},
     names::Names,
@@ -235,7 +236,7 @@ pub struct Server {
     pub exit: Option<u8>,
     docs: BTreeMap<String, Rc<Open>>,
     prelude: Option<(String, Rc<Open>)>,
-    reports: BTreeMap<String, BTreeMap<String, (Option<u64>, Vec<Value>)>>,
+    reports: BTreeMap<String, Found>,
     revisions: BTreeMap<String, u64>,
     revision: u64,
     outgoing: VecDeque<Value>,
@@ -396,7 +397,7 @@ impl Server {
         }
     }
 
-    fn prelude_report(&self, uri: &str) -> Option<super::diagnostics::Found> {
+    fn prelude_report(&self, uri: &str) -> Option<Found> {
         let (target, doc) = self.prelude.as_ref()?;
         if uri != target {
             return None;
@@ -407,7 +408,7 @@ impl Server {
             .map(|error| super::diagnostics::issue(&doc.text, error, true))
             .into_iter()
             .collect();
-        Some(BTreeMap::from([(target.clone(), issues)]))
+        Some(diagnostics::single(target.clone(), issues))
     }
 
     fn notify(&mut self, method: &str, params: &Value) {
@@ -422,6 +423,7 @@ impl Server {
             method,
             "textDocument/didSave" | "workspace/didChangeWatchedFiles"
         ) {
+            diagnostics::refresh_saved(&mut self.reports);
             self.prelude_dirty |= params
                 .field("textDocument")
                 .string("uri")
@@ -769,21 +771,17 @@ impl Server {
         object([("isIncomplete", Value::Bool(true)), ("items", items)])
     }
 
-    fn publish_report(&mut self, source: String, found: super::diagnostics::Found, stops: bool) {
-        let mut next: BTreeMap<_, _> = found
-            .into_iter()
-            .map(|(u, list)| {
-                let revision = self.revisions.get(&u).copied();
-                (u, (revision, list))
-            })
-            .collect();
+    fn publish_report(&mut self, source: String, mut next: Found, stops: bool) {
+        for (uri, report) in &mut next {
+            report.revision = self.revisions.get(uri).copied();
+        }
         let old = self.reports.remove(&source).unwrap_or_default();
         let touched: std::collections::BTreeSet<_> =
             next.keys().chain(old.keys()).cloned().collect();
         if stops {
-            for (u, (rev, list)) in old {
-                if rev == self.revisions.get(&u).copied() {
-                    next.entry(u).or_insert((rev, list));
+            for (u, report) in old {
+                if !report.issues.is_empty() && report.revision == self.revisions.get(&u).copied() {
+                    next.entry(u).or_insert(report);
                 }
             }
         }
@@ -800,10 +798,10 @@ impl Server {
                     .filter(|(key, _)| *key != &uri)
                     .map(|(_, r)| r),
             ) {
-                if let Some((revision, issues)) = report.get(&uri)
-                    && *revision == current
+                if let Some(found) = report.get(&uri)
+                    && found.revision == current
                 {
-                    for issue in issues {
+                    for issue in &found.issues {
                         let start = issue.field("range").field("start");
                         let key = (
                             start.integer("line"),
@@ -843,7 +841,7 @@ impl Server {
                 true,
                 reason,
             );
-            self.publish_report(uri.clone(), BTreeMap::from([(uri, vec![issue])]), false)
+            self.publish_report(uri.clone(), diagnostics::single(uri, vec![issue]), false)
         } else {
             let uri = self.dirty.pop_front()?;
             if let Some(found) = self.prelude_report(&uri) {
