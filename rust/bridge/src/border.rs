@@ -3345,11 +3345,6 @@ extern "C" fn loom_physics_interpolate(bytes: *const u8, count: usize, table: pr
     guard(protocol::FramePose::IDENTITY, || physics_field(bytes, count, |b| protocol::interpolate(b, table, id, alpha, camera::frame_rotation)))
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_physics_angular_mass(bytes: *const u8, count: usize, table: protocol::SnapshotTable, id: i32, x: f32, y: f32, z: f32) -> f32 {
-    guard(0., || physics_field(bytes, count, |b| protocol::angular_mass(b, table, id, [x, y, z])))
-}
-
 impl Number for protocol::FrameContact {}
 
 #[unsafe(no_mangle)]

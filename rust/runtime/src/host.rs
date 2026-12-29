@@ -172,6 +172,7 @@ pub(crate) fn library_answer(
 }
 
 pub enum SceneEvent {
+    JointBreak(String, f64),
     Collision(String, String, f64),
     Sensor(String, String),
     Arrive(String),

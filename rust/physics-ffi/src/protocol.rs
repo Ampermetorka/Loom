@@ -661,6 +661,7 @@ impl<'a> Reader<'a> {
         let damping_ratio = self.f32()?;
         let length = self.f32()?;
         Ok(JointDef {
+            ratio: 1.,
             joint_type,
             body_a,
             body_b,
@@ -1904,6 +1905,7 @@ impl Joint {
             _ => return None,
         };
         with_world(id, |world| world.create_joint(JointDef {
+            ratio: 1.,
             joint_type,
             body_a: self.a,
             body_b: self.b,

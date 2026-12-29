@@ -58,7 +58,6 @@ final class ScenePhysics {
     var hasBreakableBodies = false
     var notes: [(String, [Value])] = []
     var grabbed: P3Grab?
-    var couplings: [P3Coupling] = []
     static let maxCharacters = 16
     var characters: [Int32: LoomBridgeObject] = [:]
     var vehicles: [Int32: P3Vehicle] = [:]
@@ -188,7 +187,7 @@ final class ScenePhysics {
         followers = live.reduce(0) { $0 + ($1.follows ? 1 : 0) }
         staticTweens = live.reduce(0) { $0 + ($1.poseDirty ? 1 : 0) }
         stats.bodies = world.bodyCount + deformables.count
-        stats.joints = world.jointCount + couplings.count
+        stats.joints = world.jointCount
     }
 
     func docPose(_ n: Node3D) -> P3Transform {
@@ -324,11 +323,6 @@ final class ScenePhysics {
         if n.body >= 0 {
             characters[n.body] = nil
             vehicles[n.body] = nil
-            if !couplings.isEmpty {
-                let body = n.body
-                for c in couplings where c.target == body { owner(c.owner)?.jointsPending = true }
-                couplings.removeAll { $0.owner == body || $0.target == body }
-            }
             if !jointBodies.isEmpty {
                 var dropped: [(Int32, JointInfo)] = []
                 for (j, info) in jointBodies where info.owner !== n && (info.a == n.body || info.b == n.body) {
@@ -406,7 +400,6 @@ final class ScenePhysics {
         live.removeAll()
         owners.removeAll()
         jointBodies.removeAll()
-        couplings.removeAll()
         if ground >= 0 { world.destroyBody(ground); ground = -1 }
     }
 
@@ -420,7 +413,6 @@ final class ScenePhysics {
     func buildJoints(_ scene: Scene3DModel) {
         for n in live where n.jointsPending && n.body >= 0 {
             if n.jointsDirty {
-                if !couplings.isEmpty { couplings.removeAll { $0.owner == n.body } }
                 for j in n.joints { world.destroyJoint(j); jointBodies[j] = nil }
                 n.joints.removeAll()
                 n.jointsDirty = false
@@ -429,7 +421,6 @@ final class ScenePhysics {
             for j in n.joints {
                 if let slot = jointBodies[j]?.slot { existing.insert(slot) }
             }
-            for c in couplings where c.owner == n.body { existing.insert(c.slot) }
             n.jointsPending = false
             guard let list = n.jointSpec.asList else { continue }
             for (slot, spec) in list.prefix(16).enumerated() where !n.brokenJoints.contains(slot) && !existing.contains(slot) {
@@ -442,11 +433,8 @@ final class ScenePhysics {
                     }
                     target = t
                 }
-                if let kind = r["kind"]?.asString, kind == "gear" || kind == "pulley" {
-                    if let target { _ = makeCoupling(n, target, r, kind: kind, slot: slot) }
-                    continue
-                }
-                guard world.jointCount + couplings.count < limits.maxJoints else { break }
+                if target == nil, let kind = r["kind"]?.asString, kind == "gear" || kind == "pulley" { continue }
+                guard world.jointCount < limits.maxJoints else { break }
                 let b = target?.body ?? groundBody()
                 guard b >= 0 else { continue }
                 let bytes = LoomRustPacket(spec).bytes
@@ -461,7 +449,7 @@ final class ScenePhysics {
                 if joint >= 0 { n.joints.append(joint) }
             }
         }
-        stats.joints = world.jointCount + couplings.count
+        stats.joints = world.jointCount
     }
 
     // MARK: step
@@ -577,7 +565,6 @@ final class ScenePhysics {
             if followers > 0 { follow(Float(h)) }
             if !fields.isEmpty { applyFields() }
             if grabbed != nil { applyGrab() }
-            if !couplings.isEmpty { applyCouplings(Float(h)) }
             if !navAgents.isEmpty { stepNavAgents(Float(h)) }
             if !characters.isEmpty { stepCharacters(Float(h)) }
             if !vehicles.isEmpty { stepVehicles(Float(h)) }

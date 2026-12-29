@@ -1297,6 +1297,55 @@ fn suspension_uses_the_chassis_pose_and_releases_removed_wheels() {
 }
 
 #[test]
+fn page_drives_a_gear_and_pulley_and_reports_a_broken_link_once() {
+    use loom_runtime::host::SceneEvent;
+    use loom_scene_3d::GameAnswer;
+    let document = compile(
+        r#"state a = "driver"
+        state b = "driven"
+        state c = "left"
+        state d = "right"
+        Scene3D(gravity: [0, 0, 0]) {
+            Mesh(.sphere).size(0.5).position([-2, 2, 0]).body3d(.dynamic).joint3d(kind: .wheel, axis: [0, 1, 0], motor: 60, force: 15, hertz: 5).id("driver")
+            Mesh(.sphere).size(0.5).position([-1, 2, 0]).body3d(.dynamic).joint3d(kind: .hinge, axis: [0, 1, 0]).joint3d(to: "driver", kind: .gear, axis: [0, 1, 0], ratio: 2).id("driven")
+            Mesh(.sphere).size(0.4).position([1, 2, 0]).body3d(.dynamic, velocity: [0, -0.3, 0]).id("left")
+            Mesh(.sphere).size(0.4).position([3, 2, 0]).body3d(.dynamic).joint3d(to: "left", kind: .pulley, anchor: [1, 4, 0], pulleyAnchor: [3, 4, 0], ratio: 2).id("right")
+            Mesh(.sphere).position([5, 2, 0]).body3d(.static).id("pin")
+            Mesh(.sphere).position([7, 2, 0]).body3d(.dynamic, velocity: [0, -5, 0]).joint3d(to: "pin", kind: .pulley, breakImpulse: 0.0001).id("weight")
+        }.frame(width: 96, height: 96)"#,
+    );
+    let session = Session::open(
+        decode(&document, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    ).unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut scene = DocumentScene::new(Trust::App);
+    let mut breaks = 0;
+    for _ in 0..120 {
+        scene.frame_session(&session, 1, root, 1. / 60., [96.; 2], &mut NoPhysics, &mut Rest).unwrap();
+        for event in scene.take_events() {
+            if let SceneEvent::JointBreak(name, impulse) = event {
+                assert_eq!(name, "weight");
+                assert!(impulse >= 0.0001);
+                breaks += 1;
+            }
+        }
+    }
+    assert_eq!(breaks, 1);
+    let [a, b, c, d] = [0, 1, 2, 3].map(|i| {
+        let args = &session.state()[i..=i];
+        let Some(GameAnswer::Body(body)) = scene.world_query(session.values(), "g3d.body", args) else {
+            panic!("missing coupled body {i}");
+        };
+        body
+    });
+    assert!(a.spin[1].abs() > 0.5);
+    assert!((a.spin[1] + 2. * b.spin[1]).abs() <= 0.2);
+    assert!(c.position[1] < 1.8);
+    assert!((c.position[1] + 2. * d.position[1] - 6.).abs() <= 0.04);
+}
+
+#[test]
 fn joint_waits_for_its_named_body_and_releases_it_on_removal() {
     let document = compile(
         r#"state pinned = true

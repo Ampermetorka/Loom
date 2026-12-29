@@ -229,15 +229,28 @@ impl Record<'_> {
         let r = self;
         let kind = r.text("kind").unwrap_or("ball");
         let ty = match kind {
-            "gear" | "pulley" => return None,
             "hinge" | "revolute" | "motor" => JointType::Hinge,
             "wheel" => JointType::Wheel,
+            "gear" => JointType::Gear,
+            "pulley" => JointType::Pulley,
             "fixed" | "weld" => JointType::Fixed,
             "slider" | "prismatic" => JointType::Slider,
             "distance" | "spring" | "rope" | "mouse" => JointType::Distance,
             _ => JointType::Ball,
         };
         let mut d = JointDef::new(ty, -1, -1);
+        if ty.coupled() {
+            let target = r.text("to")?.to_owned();
+            if target.is_empty() { return None }
+            d.ratio = r.float("ratio", 1.).clamp(0.05, 20.);
+            d.world_axis = r.capped_vector("axis", 1.);
+            d.world_anchor = r.capped_vector("anchor", ext);
+            d.world_anchor_b = r.capped_vector("pulleyAnchor", ext);
+            return Some(Constraint {
+                target, key: None, def: d, measure_rope: false,
+                threshold: r.float("breakImpulse", 0.).clamp(0., 1e6),
+            });
+        }
         d.local_anchor_a = r.capped_vector("at", ext).unwrap_or_default();
         d.world_anchor_b = r.capped_vector("anchor", ext);
         let axis = r
@@ -306,6 +319,7 @@ impl Record<'_> {
             target: r.text("to").unwrap_or_default().to_owned(),
             key: None,
             def: d,
+            threshold: r.float("breakImpulse", 0.).clamp(0., 1e6),
             measure_rope: kind == "rope" && number("max").is_none(),
         })
     }
@@ -333,7 +347,7 @@ impl InstalledJoint {
         Some(Self {
             id: joint.install(world, a, b),
             sign,
-            break_impulse: record.float("breakImpulse", 0.).clamp(0., 1e6),
+            break_impulse: joint.threshold,
             angular,
         })
     }

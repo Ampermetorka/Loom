@@ -1966,6 +1966,9 @@ impl<'a> Session<'a> {
                     SceneEvent::Sensor(sensor, other) if session.has_handler("sensor3d") => {
                         session.step(&[Event::Handler("sensor3d", &[Input::Text(&sensor), Input::Text(&other)])])?;
                     }
+                    SceneEvent::JointBreak(id, force) if session.has_handler("physicsBreak3d") => {
+                        session.step(&[Event::Handler("physicsBreak3d", &[Input::Text(&id), Input::Text("joint"), Input::Double(force)])])?;
+                    }
                     SceneEvent::Arrive(id) if session.has_handler("arrive3d") => {
                         session.step(&[Event::Handler("arrive3d", &[Input::Text(&id)])])?;
                     }

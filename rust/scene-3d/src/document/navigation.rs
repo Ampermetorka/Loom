@@ -188,7 +188,7 @@ impl DocumentScene {
         use loom_runtime::host::SceneEvent;
         let reports = &mut self.driver.scene.bodies().reports;
         let settled = std::mem::take(&mut reports.settled);
-        if reports.collisions.is_empty() && reports.sensors.is_empty() && reports.arrivals.is_empty() {
+        if reports.collisions.is_empty() && reports.sensors.is_empty() && reports.arrivals.is_empty() && reports.broken.is_empty() {
             return if settled { vec![SceneEvent::Settled] } else { Vec::new() };
         }
         let mut reports = std::mem::take(reports);
@@ -202,6 +202,9 @@ impl DocumentScene {
         }
         for (a, b) in reports.sensors.drain(..) {
             events.push(SceneEvent::Sensor(self.name_of(&snapshot, a).into(), self.name_of(&snapshot, b).into()));
+        }
+        for (owner, amount) in reports.broken.drain(..) {
+            events.push(SceneEvent::JointBreak(self.name_of(&snapshot, owner).into(), f64::from(amount)));
         }
         for id in reports.arrivals.drain(..) {
             events.push(SceneEvent::Arrive(self.name_of(&snapshot, id).into()));

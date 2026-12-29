@@ -270,7 +270,7 @@ extension ScenePhysics {
             }
         }
         stats.bodies = world.bodyCount + deformables.count
-        stats.joints = world.jointCount + couplings.count
+        stats.joints = world.jointCount
     }
 
     func wakeDeformable(_ model: P3Deformable) {

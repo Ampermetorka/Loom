@@ -69,12 +69,8 @@ typedef struct {
 } LoomPhysicsTable;
 
 typedef struct { uint32_t start, count; } LoomPhysics3DEvents;
-typedef struct { size_t start, end, bytes; } LoomPhysics3DReportField;
-typedef struct { int32_t body, data; bool sensor; } LoomPhysics3DShapeInfo;
-typedef struct { float impulse, value; bool fallback; } LoomPhysics3DJointInfo;
 typedef struct { float x, y, z, i, j, k, w; } LoomPhysics3DPose;
 LoomPhysics3DPose loom_physics_interpolate(const uint8_t *bytes, size_t count, LoomPhysicsTable table, int32_t id, float alpha);
-float loom_physics_angular_mass(const uint8_t *bytes, size_t count, LoomPhysicsTable table, int32_t id, float x, float y, float z);
 typedef struct {
     int32_t shapeA, shapeB, bodyA, bodyB;
     float location[3], direction[3], speed, impulse;
@@ -137,7 +133,6 @@ typedef struct { int32_t id; float sign, breakImpulse; bool angular; } LoomInsta
 LoomInstalledJoint3D loom_scene_joint(uint64_t id, const uint8_t *spec, size_t count, int32_t a, int32_t b);
 int32_t loom_physics_joint(uint64_t id, LoomPhysics3DJoint joint);
 int32_t loom_physics_shape(uint64_t id, int32_t body, LoomPhysics3DCollider collider, const float *values, const int32_t *indices);
-                                    const float *values, size_t length, const int32_t *indices, size_t faces);
 LoomBridgeAnswer loom_physics_terrain(uint64_t id, int32_t body, LoomPhysics3DCollider collider, float step,
                                      const float *heights, size_t length, const LoomPhysics3DHeightRange *ranges, size_t count);
 void loom_physics_refit(uint64_t id, int32_t shape, const float *heights, size_t length, const LoomPhysics3DHeightEdit *changes, size_t count, size_t first);

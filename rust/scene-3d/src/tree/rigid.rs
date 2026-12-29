@@ -52,6 +52,7 @@ pub(crate) struct Reports {
     pub collisions: Vec<(Id, Id, f32)>,
     pub sensors: Vec<(Id, Id)>,
     pub arrivals: Vec<Id>,
+    pub broken: Vec<(Id, f32)>,
     pub settled: bool,
 }
 
@@ -491,7 +492,7 @@ impl Scene {
     pub fn step_physics(&mut self) {
         let bodies = &mut self.data.bodies;
         if let (Some(world), Some(clock)) = (&mut bodies.world, &bodies.clock) {
-            Bodies::step(world, &mut bodies.live, &mut bodies.reports, bodies.grab.as_ref(), &mut bodies.vehicles, clock.dt() as f32);
+            Bodies::step(world, &mut bodies.constraints, &mut bodies.live, &mut bodies.reports, bodies.grab.as_ref(), &mut bodies.vehicles, clock.dt() as f32);
             bodies.reports.collect(world, &bodies.live);
         }
     }
@@ -770,7 +771,7 @@ impl Bodies {
         Some((handle, character))
     }
 
-    fn step(world: &mut World, live: &mut [Live], reports: &mut Reports, grab: Option<&Grab>, vehicles: &mut std::collections::BTreeMap<i32, Vehicle>, dt: f32) {
+    fn step(world: &mut World, constraints: &mut constraints::Constraints, live: &mut [Live], reports: &mut Reports, grab: Option<&Grab>, vehicles: &mut std::collections::BTreeMap<i32, Vehicle>, dt: f32) {
         if let Some(grab) = grab { grab.apply(world); }
         for vehicle in vehicles.values_mut() {
             vehicle.step(world, dt)
@@ -781,6 +782,7 @@ impl Bodies {
             }
         }
         world.step(dt, 4);
+        constraints.check_breaks(world, reports);
     }
 
     pub(super) fn advance(&mut self, t: &mut Tables, trust: Trust, dt: f32, time: f32) {
@@ -891,7 +893,7 @@ impl Bodies {
         let clock = self.clock.get_or_insert_with(|| FixedClock::new(60, 4));
         if !stepped {
             for _ in 0..clock.advance(f64::from(dt)) {
-                Self::step(world, &mut self.live, &mut self.reports, self.grab.as_ref(), &mut self.vehicles, clock.dt() as f32);
+                Self::step(world, &mut self.constraints, &mut self.live, &mut self.reports, self.grab.as_ref(), &mut self.vehicles, clock.dt() as f32);
                 self.reports.collect(world, &self.live);
             }
         }

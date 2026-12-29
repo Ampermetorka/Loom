@@ -256,11 +256,6 @@ public final class P3World {
         queueBody(P3WireOp.applyLinearImpulse, body, impulse, point: point)
     }
 
-    public func inverseAngularMass(_ body: Int32, along axis: V3) -> Float {
-        if snapDirty || isStale(body) { ensureSnapshot() }
-        return loom_physics_angular_mass(snapBuf, snapLen, snapshot.bodies, body, axis.x, axis.y, axis.z)
-    }
-
     public func applyAngularImpulse(_ body: Int32, _ impulse: V3) {
         queueBody(P3WireOp.applyAngularImpulse, body, impulse)
     }
