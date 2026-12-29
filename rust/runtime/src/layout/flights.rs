@@ -265,17 +265,17 @@ impl PageLayout {
         self.flights.moving.iter().filter(|m| matches!(m.request.aim, Aim::Centered(_) | Aim::Minimal { .. }))
     }
 
-    pub fn reveal_flights(&self) -> impl Iterator<Item = (&str, Flight)> {
-        self.reveals().map(|m| (m.request.id.as_str(), m.flight))
+    pub fn reveal_flights(&self) -> impl Iterator<Item = (&str, &Flight)> {
+        self.reveals().map(|m| (m.request.id.as_str(), &m.flight))
     }
 
     pub(crate) fn reveal_goal(&self, scroll: InstanceId, shown: f64) -> Option<f64> {
         self.reveals().find(|m| m.scroll == scroll && m.flight.shown == shown).map(|m| m.flight.to)
     }
 
-    pub fn scroll_flight(&self, scroll: u32) -> Option<Flight> {
+    pub fn scroll_flight(&self, scroll: u32) -> Option<&Flight> {
         let id = self.identity(scroll);
-        self.flights.moving.iter().find(|m| m.scroll == id).map(|m| m.flight)
+        self.flights.moving.iter().find(|m| m.scroll == id).map(|m| &m.flight)
     }
 
     pub fn scroll_goal(&self, scroll: u32) -> Option<f64> {
@@ -738,7 +738,8 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 self.lay_out_around(page, target, true)?;
             }
             let Some(e) = page.live(target) else { continue };
-            let goal = self.goal(page, e)?;
+            let to_row = matches!(request.aim, Aim::Centered(_) | Aim::Minimal { .. });
+            let goal = self.goal(page, if to_row { page.nearest(e, false).unwrap_or(e) } else { e })?;
             let found = page.destination(request.aim, e, goal);
             let start = self.moment.now;
             let light = |page: &mut PageLayout, delay: f64| {
@@ -765,6 +766,18 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 self.stick(page, scroll, to.sticks_to_bottom);
                 continue;
             }
+            let running = page.flights.moving.iter().position(|m| to_row && m.scroll == scroll);
+            if let Some(at) = running
+                && goal.is_some_and(|goal| NavigationPlan::is_settled(goal, end))
+            {
+                let motion = &mut page.flights.moving[at];
+                if std::mem::take(&mut motion.flash) {
+                    page.signs.ask(&motion.request.id, crate::display::Sign::Dark);
+                }
+                light(page, 0.);
+                continue;
+            }
+            let mut running = running.map(|at| page.flights.moving[at].flight.clone()).filter(|flight| flight.shown == current);
             page.cancel_scroll(to.scroll);
             jumped(scroll);
             let (mut from, mut to_bottom) = (current, false);
@@ -802,7 +815,7 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 from = -plan.start(plan.far);
                 delayed = flash && plan.far;
                 light(page, if delayed { REVEAL_DURATION } else { 0. });
-                if matches!(request.aim, Aim::Centered(_) | Aim::Minimal { .. }) {
+                if to_row {
                     timing = if plan.far {
                         Curve::new(CurveKind::Bezier([0.5, 1.0 + 0.4 / 3.0, 1.0, 1.0]), REVEAL_DURATION, 0.)
                     } else {
@@ -813,15 +826,21 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 self.put(page, s, from);
                 self.stick(page, scroll, to.sticks_to_bottom);
                 self.lay_out(page)?;
+                running = running.filter(|_| !plan.far);
+                from = running.as_ref().map_or(from, |flight| flight.to);
             }
             let Some(s) = page.live(scroll) else { continue };
             let shown = position(&page.layout.tree, s);
+            let flight = Flight::new(from, end, shown, to_bottom, timing, self.moment.now);
             page.flights.moving.push(Motion {
                 flash: delayed,
                 scroll,
                 target,
                 request,
-                flight: Flight::new(from, end, shown, to_bottom, timing, self.moment.now),
+                flight: match running {
+                    Some(running) => flight.after(running),
+                    None => flight,
+                },
                 keyed: keyed.is_some(),
                 sticks_to_bottom: to.sticks_to_bottom,
             });

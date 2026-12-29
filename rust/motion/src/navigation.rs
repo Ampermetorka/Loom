@@ -107,7 +107,7 @@ impl NavigationPlan {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Flight {
     pub to: f64,
     pub shown: f64,
@@ -115,11 +115,19 @@ pub struct Flight {
     way: f64,
     curve: Curve,
     start: f64,
+    earlier: Vec<(f64, Curve, f64)>,
 }
 
 impl Flight {
     pub fn new(from: f64, to: f64, shown: f64, to_bottom: bool, curve: Curve, start: f64) -> Self {
-        Self { to, shown, to_bottom, way: from - to, curve, start }
+        Self { to, shown, to_bottom, way: from - to, curve, start, earlier: Vec::new() }
+    }
+
+    pub fn after(mut self, running: Self) -> Self {
+        self.earlier = running.earlier;
+        self.earlier.push((running.way, running.curve, running.start));
+        self.earlier.retain(|(_, curve, start)| start + curve.duration > self.start);
+        self
     }
 
     pub fn end(&self) -> f64 {
@@ -134,7 +142,8 @@ impl Flight {
 
     pub fn residual(&self, time: f64) -> f64 {
         if time >= self.end() { return 0.0; }
-        -self.way * (1.0 - self.curve.progress(time - self.start))
+        let left = |way: f64, curve: &Curve, start: f64| way * (1.0 - curve.progress(time - start));
+        -self.earlier.iter().fold(left(self.way, &self.curve, self.start), |sum, (way, curve, start)| sum + left(*way, curve, *start))
     }
 
     pub fn place(&self, time: f64) -> f64 {
@@ -160,6 +169,7 @@ impl Flight {
             self.way = if way.abs() > 0.01 { way } else { 0.0 };
             self.curve = Curve::new(CurveKind::Preset(Preset::EaseOut), self.end() - start, 0.0);
             self.start = start;
+            self.earlier.clear();
         }
         self.to = next;
     }
@@ -233,5 +243,26 @@ mod tests {
         assert_eq!((flight.to, flight.end()), (200.0, 1.35));
         assert!((flight.place(1.1) - half - 50.0).abs() < 1e-9);
         assert_eq!(flight.place(1.35), 200.0);
+    }
+
+    #[test]
+    fn a_flight_takes_along_the_unfinished_ones_until_it_bends() {
+        let step = |at: f64| Flight::new(at * 400.0, at * 400.0 + 40.0, at * 200.0, false, slide_curve(0.35), at);
+        let (first, second) = (step(0.0), step(0.1));
+        let mut both = second.clone().after(first.clone());
+        for time in [0.1, 0.2, 0.3] {
+            let left = first.residual(time) + second.residual(time);
+            assert!(left > 0.0 && (both.place(time) - (80.0 - left)).abs() < 1e-9);
+        }
+        assert_eq!((both.end(), both.place(both.end())), (second.end(), 80.0));
+        assert_eq!(step(0.35).after(first).earlier, []);
+        let mut held = step(0.0);
+        for at in 1..20 {
+            held = step(f64::from(at) * 0.1).after(held);
+            assert_eq!(held.earlier.len(), usize::min(at as usize, 3));
+        }
+        both.follow(both.shown, 1000.0, Some(200.0), 0.2);
+        assert_eq!((both.to, both.earlier.len()), (200.0, 0));
+        assert_eq!((both.place(0.2), both.place(both.end())), (both.shown, 200.0));
     }
 }

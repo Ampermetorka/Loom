@@ -370,7 +370,17 @@ impl PageLayout {
         }
     }
 
-    fn nearest(&self, e: u32, across: bool) -> Option<u32> {
+    fn place_in(&self, scroll: u32, e: u32) -> f64 {
+        let tree = &self.layout.tree;
+        let (mut y, mut host) = (self.projected_frame(e).y, tree.host(e));
+        while let Some(h) = host.filter(|&h| h != scroll) {
+            y += self.projected_frame(h).y - tree.offset(h).y;
+            host = tree.host(h);
+        }
+        y
+    }
+
+    pub(super) fn nearest(&self, e: u32, across: bool) -> Option<u32> {
         let tree = &self.layout.tree;
         let mut host = tree.host(e);
         while let Some(h) = host {
@@ -444,16 +454,16 @@ impl PageLayout {
             }
             Aim::Centered(_) | Aim::Minimal { .. } => {
                 let scroll = self.nearest(e, false)?;
-                let frame = self.reveal_frame(e);
+                let (height, row) = (self.reveal_frame(e).height, self.place_in(scroll, e));
                 let seen = self.seen(scroll);
                 let [top, bottom] = seen.insets;
                 let (viewport, content) = (seen.size.height, tree.content(scroll).height);
-                let row = frame.y - seen.viewport.y;
                 let (offset, animate) = match aim {
-                    Aim::Centered(scale) => (center(viewport, top, bottom, content, scale, row + seen.offset.y, frame.height), true),
+                    Aim::Centered(scale) => (center(viewport, top, bottom, content, scale, row, height), true),
                     Aim::Minimal { top: start, previous } => {
-                        if !settling && shows(row, frame.height, seen.offset.y, top, bottom, viewport) { return None; }
-                        minimal(row, frame.height, viewport, seen.offset.y, content, top, bottom, furthest(tree, scroll), start, previous)
+                        let rest = goal.unwrap_or(seen.offset.y);
+                        if !settling && shows(row - rest, height, rest, top, bottom, viewport) { return None; }
+                        minimal(row, height, viewport, 0., content, top, bottom, furthest(tree, scroll), start, previous)
                     }
                     _ => return None,
                 };

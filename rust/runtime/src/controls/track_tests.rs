@@ -119,7 +119,7 @@ fn flight_uses_remaining_time() {
         (130., 10., 30.),
         (130., -200., 0.),
     ] {
-        let mut f = start;
+        let mut f = start.clone();
         f.follow(offset, length - 100., None, 9.);
         assert_eq!([f.to, f.shown, f.place(10.)], [target, offset, target]);
         assert!(
@@ -132,7 +132,7 @@ fn flight_uses_remaining_time() {
             .abs()
                 <= 1e-9
         );
-        f = start;
+        f = start.clone();
         f.follow(offset, length - 100., None, 11.);
         assert_eq!(f.place(11.), target);
     }
