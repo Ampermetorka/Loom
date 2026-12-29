@@ -2786,21 +2786,20 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn pager_blocks_swipe_back(&mut self) -> Result<bool> {
-        use crate::layout::style::flag;
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = state.view.scene().ok_or(Error::PageFault)?;
-        let instances = self.session.instances();
-        let mut hidden = vec![false; instances.len()];
-        for (i, item) in instances.iter().enumerate() {
+        for (i, target) in scene.targets.iter().enumerate() {
+            if !target.scroll_policy.pager || target.control.disabled {
+                continue;
+            }
             let Some(e) = self.layout.element(i) else { continue };
-            let is_hidden = item.parent.is_some_and(|p| hidden[p as usize])
-                || !self.layout.layout.tree.is_live(e)
-                || self.layout.layout.tree.style(e).has(flag::HIDDEN);
-            hidden[i] = is_hidden;
-            if !is_hidden
-                && scene.targets.get(i).is_some_and(|t| t.scroll_policy.pager && !t.control.disabled)
-                && self.layout.layout.tree.selected_page(e) > 0
+            let tree = &mut self.layout.layout.tree;
+            if tree.is_live(e)
+                && tree.selected_page(e) > 0
+                && !tree.is_off_slide(e)
+                && !self.layout.is_left_out(e, true)
+                && self.layout.is_in_shown_rows(e, self.surface.viewport)
             {
                 return Ok(true);
             }
