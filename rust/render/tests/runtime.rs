@@ -11346,12 +11346,17 @@ ChartLegend(
         .unwrap();
     assert!(page.snapshot().unwrap().moves_on);
 
-    page.step_inputs(&[], &[], Surface { now: 1.045, ..base }, &mut Room, tap)
+    page.step_inputs(&[], &[], Surface { now: 1.2, ..base }, &mut Room, tap)
+        .unwrap();
+    assert_eq!(chip_x(&page), resting_x);
+    assert!(page.snapshot().unwrap().moves_on);
+
+    page.step_inputs(&[], &[], Surface { now: 1.245, ..base }, &mut Room, tap)
         .unwrap();
     assert!((chip_x(&page) - resting_x).abs() > 2.);
     assert!(page.snapshot().unwrap().moves_on);
 
-    page.step_inputs(&[], &[], Surface { now: 1.35, ..base }, &mut Room, tap)
+    page.step_inputs(&[], &[], Surface { now: 1.55, ..base }, &mut Room, tap)
         .unwrap();
     assert!((chip_x(&page) - resting_x).abs() < 1e-6);
     assert!(!page.snapshot().unwrap().moves_on);
