@@ -50,6 +50,18 @@ impl Output {
         });
     }
 
+    fn value(input: Input<'_>) -> Option<loom_compiler::Value> {
+        let mut budget = loom_compiler::json::BYTE_LIMIT;
+        super::fixture_value(input, 8, &mut budget)
+    }
+
+    fn section(&mut self, s: Section) {
+        for value in [&s.id, &s.title, &s.kind, &s.names, &s.keywords, &s.text] {
+            self.text(value);
+        }
+        self.0.extend(s.prior.to_le_bytes());
+    }
+
     fn run(&mut self, id: u64, input: Input<'_>) -> Option<()> {
         use Input::{Int, List, Text};
         match input {
@@ -78,8 +90,42 @@ impl Output {
                     out.list(section.body, Self::text);
                 })
             }
-            List([Text("secondary")]) => {
-                self.list(docs::lookup::SECONDARY.iter().copied(), Self::text)
+            List([Text("languagePages"), List(pages), List(names)]) => {
+                let names: std::collections::HashSet<_> = names
+                    .iter()
+                    .filter_map(|name| match name {
+                        Text(name) => Some(*name),
+                        _ => None,
+                    })
+                    .collect();
+                self.list(
+                    pages.iter().flat_map(|page| match page {
+                        List([Text(topic), Text(text)]) => {
+                            index_sources::language_page(topic, text, |name| {
+                                names.contains(name) || names.contains(format!(".{name}").as_str())
+                            })
+                        }
+                        _ => Vec::new(),
+                    }),
+                    Self::section,
+                );
+            }
+            List([Text("entryText"), entry, Int(limit)]) => self.text(&index_sources::entry_text(
+                &Self::value(*entry)?,
+                (*limit).try_into().ok()?,
+            )),
+            List([Text("catalog"), List(entries)]) => {
+                let items = entries
+                    .iter()
+                    .map(|entry| Some(index_sources::catalog_entry(&Self::value(*entry)?)))
+                    .collect::<Option<Vec<_>>>()?;
+                self.list(items, Self::section);
+            }
+            List([Text("library"), Text(kind), library]) => {
+                self.list(
+                    index_sources::library(&Self::value(*library)?, kind),
+                    Self::section,
+                );
             }
             List([Text("section"), Text(source), Text(query), Int(limit)]) => self.text(
                 &docs::section_with_limit(source, query, (*limit).try_into().ok()?)?,
@@ -195,12 +241,7 @@ impl Output {
                         (*limit).try_into().ok()?,
                         *prior,
                     ),
-                    |out, s| {
-                        for value in [&s.id, &s.title, &s.kind, &s.names, &s.keywords, &s.text] {
-                            out.text(value);
-                        }
-                        out.0.extend(s.prior.to_le_bytes());
-                    },
+                    Self::section,
                 );
             }
             List([Text("inspect")]) => self.inspect(&*find::<Index>(id)?),
