@@ -172,6 +172,62 @@ test "clock" {
 }
 
 #[test]
+fn file_sizes_and_relative_dates_follow_named_locales() {
+    let folder = folder("locale-file-relative");
+    for (locale, bytes, size, one_byte, past, future, one_past) in [
+        ("ru_RU", "1500", "1,5 кБ", "1 байт", "2 часа назад", "через 2 часа", "1 час назад"),
+        ("de_DE", "2500000", "2,5 MB", "1 Byte", "vor 2 Stunden", "in 2 Stunden", "vor 1 Stunde"),
+        ("fr_FR", "1500000", "1,5\u{a0}Mo", "1\u{a0}octet", "il y a 2 heures", "dans 2 heures", "il y a 1 heure"),
+        ("ja_JP", "1500", "1.5 kB", "1バイト", "2 時間前", "2 時間後", "1 時間前"),
+    ] {
+        let page = format!(
+            r#"import format
+VStack {{
+    Text(formatFileSize({bytes})).id("size")
+    Text(formatFileSize(1)).id("oneByte")
+    Text(relativeDate(1699992800, 1700000000)).id("past")
+    Text(relativeDate(1700007200, 1700000000)).id("future")
+    Text(relativeDate(1699996400, 1700000000)).id("onePast")
+}}
+"#
+        );
+        let test = format!(
+            r#"test "locale" {{
+    expect(element("size").text == "{size}")
+    expect(element("oneByte").text == "{one_byte}")
+    expect(element("past").text == "{past}")
+    expect(element("future").text == "{future}")
+    expect(element("onePast").text == "{one_past}")
+}}
+"#
+        );
+        let output = shown(&folder, &page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn file_sizes_and_relative_dates_refuse_an_unknown_locale() {
+    let folder = folder("locale-file-relative-refused");
+    let page = r#"import format
+VStack {
+    Text(formatFileSize(1500)).id("size")
+    Text(relativeDate(1699992800, 1700000000)).id("relative")
+}
+"#;
+    let test = r#"test "locale" {
+    expect(element("size").text == "1.5 kB")
+    expect(element("relative").text == "2 hours ago")
+}
+"#;
+    let output = shown(&folder, page, test, &[("LOOM_LOCALE", "de_CH")]);
+    assert!(output.starts_with("0 passed, 1 failed"), "{output}");
+    assert!(output.contains("Unsupported(\"locale formatter\")"), "{output}");
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn a_language_without_rules_is_refused_and_a_script_still_answers() {
     let folder = folder("refused-formats");
     let settings = [("LOOM_LOCALE", "de_CH"), ("LOOM_TIMEZONE", "UTC")];

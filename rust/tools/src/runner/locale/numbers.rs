@@ -247,14 +247,93 @@ pub(super) fn scaled(bytes: f64) -> (f64, usize) {
     (bytes / powers[index], index)
 }
 
-pub(super) fn file_size(count: f64, exponent: usize) -> String {
-    let number = Decimal::from(count).write(0, 1, "", "");
-    let unit = match exponent {
-        0 if count.round() == 0.0 || count.round() > 1.0 => "bytes",
-        0 => "byte",
-        _ => ["kB", "MB", "GB", "TB", "PB"][exponent.min(5) - 1],
+#[derive(Clone, Copy)]
+pub(super) enum FileSize {
+    English,
+    Russian,
+    German,
+    French,
+    Japanese,
+    Hungarian,
+    Korean,
+    Chinese,
+}
+
+impl FileSize {
+    pub(super) fn named(name: &str) -> Option<Self> {
+        let identifier = name
+            .strip_suffix(".UTF-8")
+            .or_else(|| name.strip_suffix(".utf8"))
+            .unwrap_or(name);
+        match identifier {
+            "ru" | "ru_RU" | "ru-RU" => Some(Self::Russian),
+            "de" | "de_DE" | "de-DE" => Some(Self::German),
+            "fr" | "fr_FR" | "fr-FR" | "fr_CA" | "fr-CA" => Some(Self::French),
+            "ja" | "ja_JP" | "ja-JP" => Some(Self::Japanese),
+            "hu" | "hu_HU" | "hu-HU" => Some(Self::Hungarian),
+            "ko" | "ko_KR" | "ko-KR" => Some(Self::Korean),
+            "zh" | "zh_CN" | "zh-CN" | "zh_Hans" | "zh-Hans" | "zh_Hans_CN"
+            | "zh-Hans-CN" => Some(Self::Chinese),
+            _ => English::named(identifier).map(|_| Self::English),
+        }
+    }
+
+    fn separators(self) -> NumberSeparators {
+        match self {
+            Self::Russian | Self::Hungarian => NumberSeparators::NONBREAKING_SPACE_GROUPING,
+            Self::German => NumberSeparators::DOT_GROUPING,
+            Self::French => NumberSeparators::NARROW_NONBREAKING_SPACE_GROUPING,
+            Self::English | Self::Japanese | Self::Korean | Self::Chinese => NumberSeparators::ENGLISH,
+        }
+    }
+
+    fn unit(self, exponent: usize, count: f64) -> &'static str {
+        if exponent == 0 {
+            return match self {
+                Self::Russian => {
+                    let count = count.round() as i64;
+                    if (11..=14).contains(&(count % 100)) {
+                        "байт"
+                    } else {
+                        match count % 10 {
+                            1 => "байт",
+                            2..=4 => "байта",
+                            _ => "байт",
+                        }
+                    }
+                }
+                Self::French => {
+                    if count.round() <= 1.0 { "octet" } else { "octets" }
+                }
+                Self::German => {
+                    "Byte"
+                }
+                Self::Japanese => "バイト",
+                Self::Hungarian => "bájt",
+                Self::Korean => "바이트",
+                Self::Chinese => "字节",
+                Self::English => {
+                    if count.round() == 1.0 { "byte" } else { "bytes" }
+                }
+            };
+        }
+        match self {
+            Self::Russian => ["кБ", "МБ", "ГБ", "ТБ", "ПБ"][exponent.min(5) - 1],
+            Self::French => ["ko", "Mo", "Go", "To", "Po"][exponent.min(5) - 1],
+            Self::Japanese => ["kB", "MB", "GB", "TB", "PB"][exponent.min(5) - 1],
+            _ => ["kB", "MB", "GB", "TB", "PB"][exponent.min(5) - 1],
+        }
+    }
+}
+
+pub(super) fn file_size(count: f64, exponent: usize, locale: FileSize) -> String {
+    let number = Decimal::from(count).write_separated(0, 1, "", "", locale.separators());
+    let separator = match (locale, exponent) {
+        (FileSize::French, _) => "\u{a0}",
+        (FileSize::Japanese, 0) => "",
+        _ => " ",
     };
-    format!("{number} {unit}")
+    format!("{number}{separator}{}", locale.unit(exponent, count))
 }
 
 pub(super) fn plural(count: i64, unit: &str) -> String {
