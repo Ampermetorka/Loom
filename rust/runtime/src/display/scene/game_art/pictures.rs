@@ -111,9 +111,11 @@ impl Pictures {
     ) -> Option<Arc<Mutex<Tiles>>> {
         if self.limit.is_some() { return None; }
         if let Some((previous, tiles, used)) = self.maps.get_mut(&id) {
-            if Arc::ptr_eq(previous, art) || previous == art {
+            if Arc::ptr_eq(previous, art) || previous.map == art.map && previous.atlases == art.atlases {
                 *used = turn;
+                previous.clone_from(art);
                 let mut map = tiles.lock().ok()?;
+                let options = loom_scene_2d::Options { category: map.options().category, mask: map.options().mask, ..options };
                 if *map.options() != options {
                     map.configure(options);
                 }

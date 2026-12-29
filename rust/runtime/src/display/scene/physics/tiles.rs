@@ -145,6 +145,9 @@ impl Simulations {
         if let Some(sim) = self.worlds.get_mut(&source.world) {
             let scale = sim.config.scale;
             let (category, mask) = source.material.sides.bits(&mut sim.names);
+            if (tiles.options().category, tiles.options().mask) != (category, mask) {
+                tiles.configure(Options { category, mask, ..tiles.options().clone() });
+            }
             sim.update_tiles(|space| {
                 space.shape.category = category;
                 space.shape.mask = mask;

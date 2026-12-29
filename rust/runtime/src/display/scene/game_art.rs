@@ -164,6 +164,7 @@ impl GameQueries {
         let options = Options {
             origin,
             scale: art.scale,
+            draw: art.draw.clone(),
             collide: art.material.collide,
             friction: art.material.friction,
             ..Default::default()
@@ -345,7 +346,7 @@ impl GameArt {
         };
         let turn = pen.into.turn;
         let cache = &mut pen.into.game_pictures;
-        let Some(tiles) = cache.active(id, turn).or_else(|| cache.tiles(id, self, Options { scale: self.scale, ..Default::default() }, turn)) else { return };
+        let Some(tiles) = cache.active(id, turn).or_else(|| cache.tiles(id, self, Options { scale: self.scale, draw: self.draw.clone(), ..Default::default() }, turn)) else { return };
         let Ok(tiles) = tiles.lock() else { return };
         let picture = Picture {
             map: tiles.map(),

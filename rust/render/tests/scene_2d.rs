@@ -628,6 +628,64 @@ VStack {
 }
 
 #[test]
+fn another_look_or_layer_of_a_map_keeps_the_edited_tiles() {
+    let bytes = compile(
+        r##"
+import p2d
+pixels art(palette: ["r": "#ff0000", "b": "#0000ff"], size: [2, 1], data: "rb")
+tilemap level(tileset: "art", tile: 1, legend: ["g": 0, "h": 1], collision: ["g": .solid], layers: ["ground": "gg", "hint": ".h"])
+state shown = ["ground"]
+state rough = 0.5
+state side = "wall"
+state answer = []
+on dig() { p2d.setTile(4, 4, 0, "ground") }
+on hint() { shown = ["ground", "hint"] }
+on slip() { rough = 0 }
+on move() { side = "door" }
+on read() {
+    let hit = p2d.raycast(-20, 6, 40, 6, ["door"])
+    answer = [p2d.tile(6, 6, "ground"), p2d.tile(18, 6, "ground"), hit?.x ?? -1]
+}
+Physics(bounds: false, layers: ["wall", "door"]) {
+    Tilemap("level", scale: 12, draw: shown, friction: rough, layer: side)
+    Rect().frame(width: 4, height: 4).offset(x: 16, y: -5).body(.dynamic)
+}.frame(width: 24, height: 12)
+"##,
+    );
+    let mut s = surface(24., 12.);
+    s.renders_frames = true;
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let (red, blue, none) = ([0, 0, 255, 255], [255, 0, 0, 255], [0; 4]);
+    for (name, colors, answer) in [
+        ("", [red, red], [1., 1., -1.]),
+        ("dig", [none, red], [0., 1., -1.]),
+        ("hint", [none, blue], [0., 1., -1.]),
+        ("slip", [none, blue], [0., 1., -1.]),
+        ("move", [none, blue], [0., 1., 12.]),
+    ] {
+        for handler in [name, "", "read"] {
+            s.now += 1. / 60.;
+            let event = [Event::Handler(handler, &[])];
+            page.step(if handler.is_empty() { &[] } else { &event }, &[], s, &mut Host).unwrap();
+        }
+        let reply = page.snapshot().unwrap();
+        let picture = &reply.display.drawing().unwrap().pixels[0];
+        let tile = picture.width as usize / 16;
+        let shown = [0, 1].map(|x| picture.bgra.as_chunks::<4>().0[x * tile]);
+        assert_eq!(shown, colors, "after {name}");
+        let values = reply.session.values();
+        let loom_runtime::model::Value::List(list) = reply.session.state()[3] else { panic!() };
+        let read: Vec<_> = values.list(list).unwrap().iter().map(|&v| values.double(v).unwrap()).collect();
+        assert_eq!(read, answer, "after {name}");
+    }
+    for _ in 0..180 {
+        s.now += 1. / 60.;
+        page.step(&[], &[], s, &mut Host).unwrap();
+    }
+    assert!(!page.step(&[], &[], s, &mut Host).unwrap().moves_on);
+}
+
+#[test]
 fn a_tile_body_stops_a_falling_box_and_names_its_trigger() {
     let bytes = compile(
         r##"
