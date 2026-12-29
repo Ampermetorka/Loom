@@ -103,7 +103,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             page = (handle, [])
         }
         #endif
-        rustPageTime = (time, clock.uptime())
+        (painter.time, rustPageTime) = (time, (time, clock.uptime()))
         if rustWheelMoves {
             rustWheelMoves = inputRustPage(page.handle, size, scale: scale, at: .zero, events: [[.int(23), .bool(hostBounces)], [.int(24), .bool(Self.endsScrollAtRest)], [.int(10)]]).consumed
             if let rustRollPoint {
@@ -121,9 +121,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         fallbackReason = nil
         drawsRustPage = true
         if parent == nil { closeStaleMenu() }
-        if frameRoot === self, let flights {
-            painter.time = time
-            flights.paint(on: canvas, in: self)
+        if frameRoot === self, flights != nil || painter.menu != nil || painter.closingMenu != nil {
+            flights?.paint(on: canvas, in: self)
+            painter.editMenus(on: canvas)
             if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         }
         rustPagePlace = page.children.isEmpty ? (page.handle, size, scale) : nil
