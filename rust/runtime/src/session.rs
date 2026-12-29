@@ -1717,7 +1717,7 @@ impl<'a> Session<'a> {
         let calls = turn.budget.take_calls();
         frame.written.clear();
         let settled = settle::Settled::new(&frame.arena, imported.0, imported.1);
-        Ok(Self::opened(document, trust, hosts, frame, spare, settled, next_identity, calls, live_sources))
+        Ok(Self::opened(document, trust, hosts, frame, spare, (settled, next_identity, calls), live_sources))
     }
 
     #[inline(never)]
@@ -1727,11 +1727,10 @@ impl<'a> Session<'a> {
         hosts: Hosts<'a>,
         frame: Box<FrameState>,
         spare: Tables,
-        settled: settle::Settled,
-        next_identity: u64,
-        calls: crate::vm::Calls,
+        opening: (settle::Settled, u64, crate::vm::Calls),
         live_sources: bool,
     ) -> Box<Self> {
+        let (settled, next_identity, calls) = opening;
         let facts = document.facts();
         let heard = facts.heard;
         let has_appearance = facts.has_appearance;
