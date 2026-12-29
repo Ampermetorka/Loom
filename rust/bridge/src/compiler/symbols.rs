@@ -136,6 +136,13 @@ pub(crate) fn query(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             let mut out = Output::default();
             if id == 0 {
                 match input {
+                    List([Text("headers"), Text(source)]) => {
+                        let headers = loom_compiler::language::component_headers(source, loom_text_tools::is_word_scalar);
+                        out.list(headers, |out, (name, parameters)| {
+                            out.text(name);
+                            out.list(parameters, Output::text);
+                        });
+                    }
                     List([Text("summary"), Text(text), Int(limit)]) => {
                         out.text(&entries::summary(text, (*limit).max(1) as usize));
                     }
