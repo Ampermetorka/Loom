@@ -95,7 +95,9 @@ final class HostWindow: LoomRenderWindow {
         }
         stopGlide()
         flung = p
-        fling.track(dx: dx, dy: dy, at: time, handled: handling())
+        let now = time
+        let handled = handling()
+        fling.track(dx: dx, dy: dy, at: now, handled: handled)
     }
 
     func lift() -> Bool {
