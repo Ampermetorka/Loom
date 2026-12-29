@@ -19,7 +19,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             return [.double(Double(size.width)), .double(Double(size.height)), .double(now), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(flags), .null, .int(resources)] + fields + extra
         }
     }
-    struct RowRules: Equatable { var fades = false, backdrop: String? }
+    struct RowRules: Equatable { var fades = false, suppressesMotion = false, backdrop: String? }
     private(set) var now = 0.0, hasRow = false, hasTab = false
     private var holdsTab = false { didSet { if holdsTab != oldValue { TabGroup.holdHand(holdsTab) } } }
     private let swipes: RowSwipes
@@ -513,7 +513,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     private func sendRowRules() {
-        _ = session?.request([.string("rowMoves"), .int(rowRules.fades ? 1 : 0), rowRules.backdrop.map { .string($0) } ?? .null])
+        _ = session?.request([.string("rowMoves"), .int((rowRules.fades ? 1 : 0) | (rowRules.suppressesMotion ? 2 : 0)), rowRules.backdrop.map { .string($0) } ?? .null])
         if rowRules.fades { _ = tick() }
     }
 
@@ -946,7 +946,7 @@ extension Screen {
         if runtime.hasGeometryBindings, session.awaitsRows { session.buildMoreRows() }
         hostedPage = held
         if !RustHostedPage.rustOnly, painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
-        held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
+        held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, suppressesMotion: session.hostRules.suppressesRowMotion, backdrop: session.hostRules.moveBackdrop)
         let flags = rustFlags | LoomView.buttonFeedbackFlags | 4096 | (parent?.painter.isStage == true && hostingView?.masksToBounds == false ? 524288 : 0) | (document.meta["tabGroup"] == nil ? 0 : (painter.glass.enabled && TabGroup.lensEnabled() ? 0 : 2048) | (stillsTabs == reducesMotion ? 0 : 131072)) | 16 | (painter.glass.keyWindow() ? 0 : 64) | (painter.isActive() ? 512 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
         let insets = hostingView?.hostScrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
         let step = { held.update(runtime, palette: self.theme, theme: self.themeIdentity, type: self.type, names: self.hostingView?.registeredTextNames, hostText: { self.rustHostText($0) }, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }

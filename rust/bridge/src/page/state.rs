@@ -549,13 +549,15 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.set_host_heights(row_heights(hints)?);
                     return Some(vec![1]);
                 }
-                [Input::Text("rowMoves"), fades, backdrop] => {
+                [Input::Text("rowMoves"), flags, backdrop] => {
                     let backdrop = match backdrop {
                         Input::Text(token) => Some(token),
                         Input::Null => None,
                         _ => return None,
                     };
-                    live.page.follow_row_moves(integer::<u8>(fades)? != 0, backdrop);
+                    let flags = integer::<u8>(flags)?;
+                    live.page.suppress_row_motion(flags & 2 != 0);
+                    live.page.follow_row_moves(flags & 1 != 0, backdrop);
                     return Some(vec![1]);
                 }
                 [Input::Text("swipes"), Input::List(rows)] => {

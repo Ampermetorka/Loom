@@ -680,6 +680,10 @@ impl<'doc> Page<'doc> {
         self.with_session(|session| session.project_changes(&rows))
     }
 
+    pub fn suppress_row_motion(&mut self, suppress: bool) {
+        self.layout.movers.updates.suppress_rows = suppress;
+    }
+
     pub fn set_structural_animation(&mut self, duration: f64) {
         self.layout.structural_animation = duration;
     }
