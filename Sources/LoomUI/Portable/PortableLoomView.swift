@@ -1190,8 +1190,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
     }
 
-    @discardableResult public func releaseNative(for element: Element) -> LoomHostView? {
-        guard let host = slots?.release(element) else { return nil }
+    @discardableResult public func releaseNative(for source: Element) -> LoomHostView? {
+        guard let slots else { return nil }
+        let element = slots.host(of: source) != nil ? source : pageSlot(source) ?? source
+        guard let host = slots.release(element) else { return nil }
         released = released.filter { $0.value.element != nil }
         released[ObjectIdentifier(element)] = Released(element: element, view: host.hostView)
         mounted.removeAll { $0 === element }
