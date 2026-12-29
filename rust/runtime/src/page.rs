@@ -3755,6 +3755,10 @@ impl<'doc> Page<'doc> {
         Some(&typing.editor.edit)
     }
 
+    pub fn types_secret(&self) -> bool {
+        self.focus().is_none_or(|field| access::is_secret(&self.session, field).unwrap_or(true))
+    }
+
     pub fn focus_spoken(&mut self, id: InstanceId, part: u32, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
         self.sync_controls()?;
         let Some(at) = self.layout.mounted_instance(id) else { return Ok(false) };
@@ -3850,7 +3854,7 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<crate::controls::typing::Outcome<'t>> {
-        use crate::controls::{field_display::FieldUpdate, input_keys::navigation, token_input, typing::{Keeper, Outcome, Report, Typed, Typing}};
+        use crate::controls::{field_display::FieldUpdate, input_keys::navigation, secret, token_input, typing::{Keeper, Outcome, Report, Typed, Typing}};
         self.catch_up(surface, host)?;
         self.sync_controls()?;
         self.interaction
@@ -3919,6 +3923,7 @@ impl<'doc> Page<'doc> {
         let identity = node.identity;
         let props = node.properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
         let (multiline, secure, limit) = typing_lines(&self.session, props);
+        let has_secret_name = access::has_secret_name(&self.session, instance)?;
         let binding = props.iter().find(|p| p.key == 37).and_then(|p| p.binding);
         let changes = props.iter().any(|p| p.key == 36 && p.action.is_some());
         let text = self.layout.content(&self.session, instance)?.0;
@@ -3929,6 +3934,7 @@ impl<'doc> Page<'doc> {
             }
             slot => slot.insert(Typing::field(identity, &text, multiline, limit, system, secure)),
         };
+        typing.secret = secure || has_secret_name;
         typing.editor.edit.multiline = multiline;
         typing.editor.edit.limit = limit;
         interaction.view.sync_field_allow(identity, &mut typing.editor.edit);
@@ -3973,13 +3979,14 @@ impl<'doc> Page<'doc> {
         let saved = saved.map(str::to_owned);
         let edit = typing.editor.edit.clone();
         let captured = interaction.controls.capture(&mut self.session);
-        let value = [Input::Text(saved.as_deref().unwrap_or_else(|| edit.text()))];
+        let report = saved.as_deref().filter(|_| has_secret_name).map(|typed| secret::Report::typed(&text, typed, edit.is_deleting()).fields());
+        let value = [report.as_ref().map_or_else(|| Input::Text(saved.as_deref().unwrap_or_else(|| edit.text())), |fields| Input::Record(fields))];
         let mut events = Vec::new();
         if let Some(typed) = saved.as_deref() {
             match binding {
                 Some(slot) => {
                     outcome.stored = Some((Keeper::Slot(slot.0), typed.to_string()));
-                    events.push(Event::Set(slot, value[0]));
+                    events.push(Event::Set(slot, Input::Text(typed)));
                 }
                 None => {
                     if let Some(name) = self.layout.keep_draft(&self.session, instance, typed)? {

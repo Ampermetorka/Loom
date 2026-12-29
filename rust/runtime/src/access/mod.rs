@@ -16,7 +16,7 @@ pub(crate) use actions::{holds, is_movable, list_and_row, moving, perform, turn,
 pub use actions::{OfferedAction, offered_actions, visit_actions};
 pub use allowed::{Allowed, allowed};
 pub use code_cells::{CodeCell, CodeCells, code_cells};
-pub(crate) use fields::is_secret;
+pub(crate) use fields::{has_secret_name, is_secret};
 pub use fields::{SpokenField, spoken_field};
 pub use links::{TextLink, text_links};
 pub(crate) use links::answers_pointer;

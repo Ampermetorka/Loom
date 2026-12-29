@@ -213,14 +213,14 @@ fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> 
     };
     match question {
         [] => {
-            let secure = live.page.typing()?.secure();
+            let secret = live.page.types_secret();
             let edit = live.page.field_edit()?;
-            let text = if secure { "" } else { edit.text() };
+            let text = if secret { "" } else { edit.text() };
             let marked = edit.marked().map_or([u32::MAX; 2], |marked| [marked.start as u32, marked.end as u32]);
             w.put(&identity.0.to_le_bytes())?;
             w.count(text.len())?;
             w.put(text.as_bytes())?;
-            w.u32(u32::from(secure))?;
+            w.u32(u32::from(secret))?;
             for number in [edit.anchor() as u32, edit.caret() as u32, marked[0], marked[1], edit.undo_depth() as u32] {
                 w.u32(number)?;
             }
@@ -2166,6 +2166,83 @@ mod tests {
         assert!(crate::free(id));
     }
 
+    fn told_of_field(id: u64) -> Vec<u8> {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        field(guard.as_mut().unwrap(), &[]).unwrap()[12..].to_vec()
+    }
+
+    fn held_text(id: u64) -> String {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        guard.as_mut().unwrap().page.typing().unwrap().editor.edit.text().to_owned()
+    }
+
+    #[test]
+    fn a_private_field_shown_in_clear_gives_its_text_to_no_other_program() {
+        use loom_runtime::controls::keyboard::COMMAND;
+        install_field_host();
+        for shown in ["", ".secure(false)"] {
+            let id = open(&format!("TextField(\"Word\"){shown}.secretField(\"word\")"));
+            let command = |code, letter| type_field(id, Typed::Key { code, letter: Some(letter), flags: COMMAND });
+            assert_eq!(type_field(id, Typed::Focus(Some(0), None)), 1);
+            assert_eq!(type_field(id, Typed::Text("river")), 1);
+            assert_eq!(told_of_field(id)[..16], [0, 0, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0, 5, 0, 0, 0], "{shown}");
+            assert_eq!([command(0, "a"), command(8, "c"), command(7, "x")], [1; 3], "{shown}");
+            assert_eq!(told_of_field(id)[..16], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0], "{shown}");
+            type_field(id, Typed::Marked { text: "sea", start: 3, end: 3 });
+            type_field(id, Typed::Replace { range: [0, 5], text: "sea", marked: Some([3, 3]) });
+            assert_eq!((held_text(id).as_str(), &told_of_field(id)[16..24]), ("river", &[255; 8][..]), "{shown}");
+            assert_eq!((type_field(id, Typed::Text("bed")), held_text(id).as_str()), (1, "bed"), "{shown}");
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn a_field_that_turns_private_while_it_is_typed_in_stops_giving_its_text() {
+        use loom_runtime::controls::keyboard::COMMAND;
+        install_field_host();
+        let id = open(r#"state name = ""
+            TextField("Word").secretField(name)"#);
+        let copy = || type_field(id, Typed::Key { code: 8, letter: Some("c"), flags: COMMAND });
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Text("river"));
+        type_field(id, Typed::Select([0, 5]));
+        assert_eq!((copy(), &told_of_field(id)[..13]), (3, &b"\x05\0\0\0river\0\0\0\0"[..]));
+        update_first_slot(id, Input::Text("word"));
+        assert_eq!((told_of_field(id)[..8].to_vec(), copy(), held_text(id).as_str()), (vec![0, 0, 0, 0, 1, 0, 0, 0], 1, "river"));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_private_field_tells_its_document_the_length_and_a_masked_one_the_text() {
+        use loom_runtime::controls::keyboard::COMMAND;
+        install_field_host();
+        let told = |field: &str| {
+            let id = open(&format!("state told = \"\"\n{field}"));
+            type_field(id, Typed::Focus(Some(0), None));
+            let inputs = [
+                Typed::Text("river"),
+                Typed::Text("🔑"),
+                Typed::Key { code: 51, letter: None, flags: 0 },
+                Typed::Key { code: 0, letter: Some("a"), flags: COMMAND },
+                Typed::Text("x"),
+                Typed::Paste("sea"),
+            ];
+            let told = inputs.map(|input| {
+                type_field(id, input);
+                crate::with_page_snapshot(id, |s| s.session.values().text(s.session.state()[0]).unwrap().to_string()).unwrap()
+            });
+            assert!(crate::free(id));
+            told
+        };
+        let private = r#".secretField("word").onChange { told = "\(newValue.kind) \(newValue.length)" }"#;
+        for shown in ["", ".secure(false)", ".secure()"] {
+            assert_eq!(told(&format!("TextField(\"Word\"){shown}{private}")), ["type 5", "type 7", "delete 5", "delete 5", "delete 1", "type 4"], "{shown}");
+        }
+        assert_eq!(told(r#"TextField("Word").secure().onChange { told = newValue }"#), ["river", "river🔑", "river", "river", "x", "xsea"]);
+    }
+
     fn act(id: u64, action: u32, values: &[f64]) -> bool {
         let mut packet = b"LPI1\x06".to_vec();
         packet.extend((values.len() as u32).to_le_bytes());
@@ -4033,6 +4110,25 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(send(&[Input::Int(13), Input::Text("code 7 0 8")]), [told("paste", "708"), "0 1 708".to_owned()].join(", "));
         assert_eq!((typed("1"), key(51, 0), key(126, 0), press(0), caret()), (String::new(), String::new(), String::new(), String::new(), Some((0., 0))));
         assert_eq!((asked(id, &[Input::Int(11), Input::Int(48), Input::Null, Input::Int(0)])[4], key(53, 0), caret()), (0, String::new(), None));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_private_code_field_tells_its_document_the_length_and_sends_no_code() {
+        let id = open(
+            "state told = \"\"
+            state sent = \"no\"
+            CodeField(count: 2).secretField(\"code\").frame(width: 200, height: 40).onChange { told = \"\\(newValue.kind) \\(newValue.length)\"; if newValue.code != nil { sent = newValue.code } }.onTap { sent = \"yes\" }",
+        );
+        let told = |input| {
+            type_field(id, input);
+            crate::with_page_snapshot(id, |s| [0, 1].map(|slot| s.session.values().text(s.session.state()[slot]).unwrap().to_string()).join(", ")).unwrap()
+        };
+        type_field(id, Typed::Focus(Some(0), None));
+        assert_eq!(told(Typed::Text("4")), "type 1, no");
+        let delete = Typed::Key { code: 51, letter: None, flags: 0 };
+        assert_eq!([delete; 2].map(&told), ["type 1, no", "delete 0, no"]);
+        assert_eq!(told(Typed::Paste("71")), "paste 2, yes");
         assert!(crate::free(id));
     }
 
