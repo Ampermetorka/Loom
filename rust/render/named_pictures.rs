@@ -580,7 +580,8 @@ impl NamedPictures {
         }
         if self.revision != Some(revision) {
             let last = self.frame;
-            self.close_symbols(|frame| frame == last);
+            let scrolling = !kept.is_empty() && self.symbols.len() < SYMBOL_LIMIT;
+            self.close_symbols(|frame| frame == last || scrolling && last.saturating_sub(frame) <= 2);
             self.release_pictures();
             std::mem::swap(&mut self.holds, &mut self.last_holds);
             self.holds.clear();
