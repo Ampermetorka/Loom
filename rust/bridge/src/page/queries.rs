@@ -161,6 +161,18 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         return Some(w.0);
     }
+    if let [Input::Text("scrollOffsets"), owner] = *request {
+        let id = match owner {
+            Input::Int(id) => loom_runtime::identity::InstanceId(id as u64),
+            Input::List(_) => row_ways::rows(&live.page, &[owner])?.pop()??,
+            _ => return None,
+        };
+        let (shown, goal) = live.page.scroll_offsets(id)?;
+        let mut w = Writer(Vec::new());
+        w.floats(&[shown.x, shown.y])?;
+        if let Some(y) = goal { w.floats(&[y])?; }
+        return Some(w.0);
+    }
     if let [Input::Text("scope"), args @ ..] = request {
         let snapshot = live.page.snapshot().ok()?;
         let revision = snapshot.revision;
@@ -3710,6 +3722,25 @@ fn scoped_rows_follow_the_presented_list_and_refuse_recycled_handles() {
     assert!(answer(id, guard.as_mut().unwrap(), &[Input::Text("motionRow"), Input::List(&stale), Input::Int(0), Input::Text("part"), Input::Null, Input::Double(0.)], &mut reason).is_none());
     assert!(matches!(reason, Reason::Stale));
     drop(guard);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn scroll_offsets_agree_before_and_after_the_host_knows_the_instance() {
+    use super::{Output, motion_tests, step, with_page_snapshot};
+    let id = motion_tests::test_page("ScrollView { Rect().frame(width: 420, height: 2400) }");
+    let (node, scroll, child) = with_page_snapshot(id, |s| {
+        let items = s.session.instances();
+        (items[0].node.0, items[0].identity.0, items[1].identity.0)
+    }).unwrap();
+    let path = [Input::Int(node.into()), Input::Int(0), Input::Null];
+    let read = |owner| query(id, &[Input::Text("scrollOffsets"), owner]);
+    assert_eq!(read(Input::List(&path)).unwrap(), [0; 16]);
+    assert_eq!(step(id, Some(&motion_tests::packet(None, Some(0))), Output::Advance).state, crate::DONE);
+    let shown = read(Input::List(&path)).unwrap();
+    assert_eq!(shown, [0_f64.to_le_bytes(), 23_f64.to_le_bytes()].concat());
+    assert_eq!(read(Input::Int(scroll as i64)), Some(shown));
+    assert!(read(Input::Int(child as i64)).is_none());
     assert!(crate::free(id));
 }
 

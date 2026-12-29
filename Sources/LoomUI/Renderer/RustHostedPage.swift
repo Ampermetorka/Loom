@@ -329,6 +329,20 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         }
     }
 
+    // Chat reads the resting and displayed positions together, sometimes between wheel events.
+    private var lastScroll: (link: ElementLink, model: CGPoint, offsets: (shown: CGPoint, goal: CGFloat?))?
+
+    func scrollOffsets(of element: Element) -> (shown: CGPoint, goal: CGFloat?)? {
+        guard element.kind.isScroll || element.kind == .tokenField, let runtime, session === runtime.pageSession,
+              LoomLazyAnchor.isAttached(element, in: runtime) else { return nil }
+        if let lastScroll, lastScroll.link.element === element, lastScroll.model == element.scrollOffset { return lastScroll.offsets }
+        let owner = element.scrollInstance.map { Value.int(Int(truncatingIfNeeded: $0)) } ?? path(element).map(Value.list)
+        guard let owner, var reply = observe([.string("scrollOffsets"), owner]), let x = reply.double(), let y = reply.double() else { return nil }
+        let offsets = (shown: CGPoint(x: x, y: y), goal: reply.double().map { CGFloat($0) })
+        lastScroll = (element.link, element.scrollOffset, offsets)
+        return offsets
+    }
+
     private var glideOwner: (id: Int, index: Int)?
     private var glideLink: (id: Int, link: ElementLink)?
 
@@ -398,6 +412,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func wake(_ layout: () -> Void) {
         defer { takeSwipes() }
+        lastScroll = nil
         listsMoved = false
         runtime?.restoreDeferredFlush()
         let needsPlaces = holdsLists
@@ -809,6 +824,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     @discardableResult
     func readMotion(turnedAt time: Double? = nil) -> Bool {
+        lastScroll = nil
         glideOwner = nil
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.readHostMotion(bytes) else { return false }
         pagerStepped = true

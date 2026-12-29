@@ -366,6 +366,15 @@ extension Screen: LoomViewSurface {
         guard glideOwner?.time != nil, let target = glideTarget, target.element === element else { return nil }
         return target.offset
     }
+
+    #if os(Linux) || os(Windows)
+    public func scrollOffsets(of element: Element) -> (shown: CGPoint, goal: CGFloat?)? {
+        guard drawsRustPage, let hostedPage, let offsets = hostedPage.scrollOffsets(of: element) else { return nil }
+        // After waking the host may have already placed a jump for the next frame.
+        return hostedPage.holdsLists || offsets.shown == element.scrollOffset ? offsets : nil
+    }
+    #endif
+
     public func skipNextAppearances() {
         painter.transitions.quiet = true
         #if LOOM_PORTABLE && !os(Android)

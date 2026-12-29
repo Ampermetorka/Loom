@@ -236,7 +236,7 @@ public final class Element {
         return s
     }
     public var contentSize: CGSize { get { scroll?.contentSize ?? CGSize.zero } set { scrollState.contentSize = newValue } }
-    var scrollInstance: UInt64? { get { scroll?.pageInstance } set { scrollState.pageInstance = newValue } }
+    package internal(set) var scrollInstance: UInt64? { get { scroll?.pageInstance } set { scrollState.pageInstance = newValue } }
     var headerPin: (index: Int, dy: CGFloat)? {
         get {
             if let state = scroll, let page = state.headerPage, let id = state.pageInstance,
