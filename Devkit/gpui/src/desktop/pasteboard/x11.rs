@@ -1,4 +1,4 @@
-use super::{Changes, Clipboard, Contents, FORMAT_LIMIT, PATIENCE, TRANSFER_TIME, fits_within, locked};
+use super::{Changes, Clipboard, Contents, FORMAT_LIMIT, PATIENCE, TRANSFER_TIME, locked};
 use crate::desktop::selection::{self, Answers, Owned};
 use std::{
     sync::{Arc, Mutex, mpsc},
@@ -47,6 +47,17 @@ fn read_within(bytes_after: u32, limit: usize, incr: Atom, take: impl FnOnce() -
     }
     let (kind, value) = take()?;
     (kind != incr && value.len() <= limit).then_some(value)
+}
+
+fn read_incr_chunk(
+    received_len: usize,
+    limit: usize,
+    incr: Atom,
+    probe: impl FnOnce() -> Option<u32>,
+    take: impl FnOnce() -> Option<(Atom, Vec<u8>)>,
+) -> Option<Vec<u8>> {
+    let remaining = limit.checked_sub(received_len)?;
+    read_within(probe()?, remaining, incr, take)
 }
 
 struct Desktop {
@@ -102,9 +113,11 @@ impl Peer {
             return None;
         }
         let take = || connection.get_property(true, self.window, property, AtomEnum::ANY, 0, u32::MAX / 4).ok()?.reply().ok();
-        let found = connection.get_property(false, self.window, property, AtomEnum::ANY, 0, 0).ok()?.reply().ok()?;
+        let probe = || connection.get_property(false, self.window, property, AtomEnum::ANY, 0, 0).ok()?.reply().ok();
+        let take_typed = || take().map(|reply| (reply.type_, reply.value));
+        let found = probe()?;
         if found.type_ != self.atoms.INCR {
-            return read_within(found.bytes_after, limit, self.atoms.INCR, || take().map(|reply| (reply.type_, reply.value)));
+            return read_within(found.bytes_after, limit, self.atoms.INCR, take_typed);
         }
         take()?;
         let mut received = Vec::new();
@@ -113,15 +126,12 @@ impl Peer {
                 Event::PropertyNotify(e) if e.atom == property && e.state == Property::NEW_VALUE => Some(()),
                 _ => None,
             })?;
-            let chunk = take()?.value;
+            let chunk = read_incr_chunk(received.len(), limit, self.atoms.INCR, || probe().map(|reply| reply.bytes_after), take_typed)?;
             if Instant::now() >= end {
                 return None;
             }
             if chunk.is_empty() {
                 return Some(received);
-            }
-            if !fits_within(received.len(), chunk.len(), limit) {
-                return None;
             }
             received.extend(chunk);
         }
@@ -278,7 +288,7 @@ pub fn connect(changes: Changes) -> Option<Box<dyn Clipboard>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Changes, PATIENCE, Peer, connect, read_within};
+    use super::{Changes, PATIENCE, Peer, connect, read_incr_chunk, read_within};
     use safer_ffi::prelude::char_p;
     use std::{
         env, fs,
@@ -379,6 +389,20 @@ mod tests {
         let (incr, string) = (10, 31);
         assert_eq!(read_within(4, 8, incr, || Some((incr, vec![4, 0, 0, 0]))), None);
         assert_eq!(read_within(4, 8, incr, || Some((string, vec![4, 0, 0, 0]))), Some(vec![4, 0, 0, 0]));
+    }
+
+    #[test]
+    fn incr_chunk_enforces_remaining_limit_and_rejects_incr_type() {
+        let (incr, string) = (10, 31);
+        assert_eq!(read_incr_chunk(4, 8, incr, || Some(5), || panic!("probe already exceeded remaining limit")), None);
+        assert_eq!(read_incr_chunk(9, 8, incr, || panic!("received already exceeded limit"), || panic!("must not take")), None);
+        assert_eq!(read_incr_chunk(4, 8, incr, || None, || panic!("probe failed")), None);
+        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), || None), None);
+        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), || Some((string, vec![1; 5]))), None);
+        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), || Some((incr, vec![4, 0, 0, 0]))), None);
+        assert_eq!(read_incr_chunk(8, 8, incr, || Some(0), || Some((incr, Vec::new()))), None);
+        assert_eq!(read_incr_chunk(8, 8, incr, || Some(0), || Some((string, Vec::new()))), Some(Vec::new()));
+        assert_eq!(read_incr_chunk(4, 8, incr, || Some(4), || Some((string, vec![7; 4]))), Some(vec![7; 4]));
     }
 
     #[test]
