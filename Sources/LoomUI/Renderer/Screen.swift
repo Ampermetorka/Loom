@@ -1511,8 +1511,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func child(_ p: CGPoint, stoppingAt blocks: (Element) -> Bool = { Screen.interactive($0) || Screen.draggable($0) }, under passed: [Screen] = []) -> Screen? {
-        guard !nested.isEmpty, barHits(at: p) == nil else { return nil }
-        return hit(p) { blocks($0) || self.screen(in: $0, takes: p, under: passed) }.flatMap { screen(of: $0.element) }
+        guard !nested.isEmpty, barHits(at: p) == nil, let found = hit(p, { blocks($0) || self.screen(in: $0, takes: p, under: passed) }), let inside = screen(of: found.element) else { return nil }
+        let letsThrough = nested[Painter.source(found.element)] === inside && inside.passesThroughNonInteractive && !screen(in: found.element, takes: p, under: passed)
+        return letsThrough ? nil : inside
     }
 
     private func screen(of e: Element) -> Screen? { nested[Painter.source(e)] ?? raised[Painter.source(e)]?.screen ?? lifted[Painter.source(e)] }
