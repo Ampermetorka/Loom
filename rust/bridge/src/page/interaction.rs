@@ -5446,6 +5446,61 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         reveals_focus_at(150, 120.);
     }
 
+    #[test]
+    fn tab_reveal_keeps_a_tall_target_inside_both_scroll_views() {
+        use Input::{Bool, Int, List, Null, Text};
+        let id = open(r#"ScrollView { VStack(spacing: 0) {
+            Rect().frame(height: 100)
+            ScrollView { VStack(spacing: 0) {
+                Rect().frame(height: 50)
+                TextField("Tall").frame(width: 120, height: 200)
+                TextField("Next").frame(width: 120, height: 180)
+            } }.contentInsets(top: 10, bottom: 10).frame(height: 100).fillWidth()
+            Rect().frame(height: 180)
+        } }.contentInsets(top: 10, bottom: 10).fillWidth().fillHeight()"#);
+        let tab = |forward, from| {
+            crate::page::queries::query(id, &[Text("tabStop"), Bool(forward), from]).unwrap()
+        };
+        let tall = tab(true, Null);
+        let last = tab(false, Null);
+        assert_eq!(tall.len(), 44);
+        let identity = |row: &[u8]| i64::from_le_bytes(row[12..20].try_into().unwrap());
+        assert_ne!(identity(&tall), identity(&last));
+        assert_eq!(tab(false, Int(identity(&last))), tall);
+        assert_eq!(tab(true, Null), tall);
+
+        let index = |at| u32::from_le_bytes(tall[at..at + 4].try_into().unwrap());
+        let distance = |at| f64::from_le_bytes(tall[at..at + 8].try_into().unwrap());
+        let (inner, outer) = (index(20), index(32));
+        assert_eq!((distance(24), distance(36)), (50., 110.));
+        let offsets = || crate::with_page_snapshot(id, |s| {
+            assert_eq!(s.layout.root(), outer);
+            (s.layout.layout.offset(inner).y, s.layout.layout.offset(outer).y)
+        }).unwrap();
+        assert_eq!(offsets(), (0., 0.));
+
+        let way = crate::with_page_snapshot(id, |s| {
+            let items = s.session.instances();
+            let mut step = Some(index(8));
+            let mut path = Vec::new();
+            while let Some(i) = step {
+                let item = &items[i as usize];
+                path.push([Int(item.node.0 as i64), Int(0), Null]);
+                step = item.parent;
+            }
+            path.into_iter().rev().flatten().collect::<Vec<_>>()
+        }).unwrap();
+        let surface = [200, 100, 0, 1, 1, 4, 1, 1].map(Int);
+        let mut packet = b"LPI1".to_vec();
+        packet.extend(written(&[List(&surface), List(&[]), List(&[Int(0); 3]), List(&[List(&[Int(19), List(&way)])])]));
+        let answer = dispatch(id, Some(&packet));
+        assert_eq!(answer.state, crate::DONE);
+        assert!(crate::free(answer.id));
+        assert_eq!(offsets(), (50., 110.));
+        assert_eq!(tab(true, Null).len(), 20);
+        assert!(crate::free(id));
+    }
+
     fn reveals_focus_at(height: i64, expected: f64) {
         use Input::{Int, List, Null};
         let id = open(&format!(r#"ScrollView {{ VStack(spacing: 0) {{

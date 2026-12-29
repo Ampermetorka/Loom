@@ -3890,9 +3890,7 @@ impl<'doc> Page<'doc> {
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let mut scene = state.view.scene().ok_or(Error::PageFault)?;
-        let mut steps = Vec::new();
-        scene.reveal_focus(at, |_, scroll, delta| steps.push((scroll, delta)));
-        Ok(steps)
+        Ok(scene.tab_reveal(at))
     }
 
     pub fn first_editor(&mut self, after: Option<u32>) -> Result<Option<u32>> {
