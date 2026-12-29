@@ -299,6 +299,7 @@ final class CompilerSymbolScanTests: XCTestCase {
         let typed = [
             ("", "width"), ("wid", "width"), ("width * ", "height"), ("width * hei", "height"), ("max(width, ", "height"), ("shop.cart.size(width, ", "height"),
             ("[width, hei", "height"), ("\"\\(wid", "width"), ("map(range(width), row => row * hei", "height"), ("width > 8 ? width : hei", "height"),
+            ("/* 🗺️ */ \"area: \\(hei", "height"),
         ]
         for header in ["func area(width, height) = ", "func area(width, height) =\n    ", "func area(width, height) -> [string: int]? = "] {
             for (code, parameter) in typed {
