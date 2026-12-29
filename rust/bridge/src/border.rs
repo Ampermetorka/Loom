@@ -3028,6 +3028,42 @@ extern "C" fn loom_ca_letters(handle: u64, page: u64, node: u32, ordinal: u32) -
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_page_scene_native(id: u64, enabled: bool) -> bool {
+    guard(false, || {
+        crate::page::with_page_snapshot(id, |s| loom_render::scene_pictures::metal::select(s.session, enabled)).unwrap_or(false)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_page_scene_frame(id: u64, identity: u64, previous: u64) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::bytes(|| {
+        crate::page::with_page_snapshot(id, |s| {
+            loom_render::scene_pictures::metal::read(s.session, identity, |draw| {
+                Some(if draw.generation() == previous { Vec::new() } else { draw.bytes().to_vec() })
+            })
+        })?
+    }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_page_scene_resource(id: u64, identity: u64, generation: u64, index: usize, slot: u32) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::bytes(|| {
+        crate::page::with_page_snapshot(id, |s| {
+            loom_render::scene_pictures::metal::read(s.session, identity, |draw| draw.resource(generation, index, slot))
+        })?
+    }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_page_model_pixels(id: u64, w: f32, h: f32, width: usize, height: usize, data: *const u8, length: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || lend(data, length, |payload| crate::bytes(|| {
+        crate::page::with_page_snapshot(id, |s| {
+            loom_render::scene_pictures::model_pixels(&s, [w, h], [width, height], payload?)
+        })?
+    })))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_page_scene_call(id: u64, data: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || lend_short(data, length, |b| crate::page::scene_call(id, b)))
 }
