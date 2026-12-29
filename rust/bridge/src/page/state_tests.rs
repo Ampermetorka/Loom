@@ -2492,3 +2492,53 @@ fn jump_to_row_keeps_visible_rows_on_one_track() {
     for distance in [540, 1200] { jump_in_list(false, distance, false); }
     jump_in_list(false, 600, true);
 }
+
+#[test]
+fn grouped_rows_share_the_viewport_ramp_under_their_moving_clip() {
+    use loom_runtime::{
+        binary::DecodeProfile,
+        display::{Effect, GradientSpace, Grid, Scene, Stage, Step},
+        document::decode,
+        layout::{box_model::Size, page::PageLayout, tree::Kind},
+        model::Trust,
+        session::Session,
+    };
+    let bytes = motion_tests::test_document(r#"
+        ScrollView {
+            VStack(spacing: 0) {
+                ZStack {
+                    VStack(spacing: 0) {
+                        for i in range(4) key i {
+                            Rect().gradient(space: "surface").frame(height: 57).fillWidth()
+                        }
+                    }.fillWidth()
+                }.frame(width: 380, height: 228).cornerRadius(18, curve: "path").clip()
+                Spacer().frame(height: 1800)
+            }.fillWidth()
+        }.fillHeight()
+    "#);
+    let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let mut layout = PageLayout::default();
+    let mut scene = Scene::default();
+    let size = Size { width: 420., height: 640. };
+    let ramp = vec![(0., [0.; 4]), (640., [1.; 4])];
+    layout.set_gradient_space("surface", Some(GradientSpace { offset: 0., ramp }));
+    layout.show(&mut session, &mut super::Measurements::default(), size).unwrap();
+    let scroll = layout.element(session.instances().iter().position(|item| item.kind == Kind::Scroll as u8).unwrap()).unwrap();
+    for y in 1..=60 {
+        assert!(layout.scroll_by(scroll, 1.));
+        layout.scene_at(Stage::at(y as f64), size, Grid::default(), &mut scene);
+        let clips = scene.commands.iter().filter_map(|cmd| match cmd.step {
+            Step::Group { effect: Effect::Clip(shell), .. } if shell.radii == [18.; 4] => Some(shell.frame.y),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(clips, [-f64::from(y)]);
+        let fills = scene.commands.iter().filter_map(|cmd| match cmd.step {
+            Step::Shade { shell, gradient } => Some((shell.frame.y, shell.frame.height, gradient)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let &[(0., 640., gradient)] = &fills[..] else { panic!("{fills:?}") };
+        let stops = scene.gradients[gradient as usize].stops.slice(&scene.stops).unwrap();
+        assert!(stops.iter().all(|&(at, rgba)| rgba.iter().all(|v| (v - at).abs() < 1e-6)));
+    }
+}

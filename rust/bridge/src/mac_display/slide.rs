@@ -24,6 +24,9 @@ impl Plan {
 }
 
 fn plan(tree: &Tree, s: &Snapshot<'_, '_>, scroll: u32, distance: f64, inside: &mut Map<u64, bool>) -> Option<Plan> {
+    if tree.viewport_effects {
+        return None;
+    }
     let element = s.layout.element(scroll as usize)?;
     let (pinned, range) = s.layout.slides_freely(s.session, element, s.display.surface()?.0)?;
     if distance < range[0] || distance > range[1] {

@@ -254,6 +254,7 @@ pub struct Scene {
     pub raised_switches: Vec<super::SwitchLook>,
     pub tab_parts: super::TabParts,
     pub gradients: Vec<SceneGradient>,
+    pub viewport_gradients: Vec<(u32, usize)>,
     pub stops: Vec<(f64, Rgba)>,
     pub pixels: Vec<Arc<Pixels>>,
     pub patterns: Vec<Pattern>,
@@ -777,6 +778,7 @@ impl Scene {
         self.matrices.clear();
         self.flat_matrices.clear();
         self.gradients.clear();
+        self.viewport_gradients.clear();
         self.stops.clear();
         self.pixels.clear();
         self.patterns.clear();
@@ -1948,6 +1950,10 @@ impl PageLayout {
 
     pub fn moves_blur(&self, element: u32) -> bool {
         self.movers.moves_blur(element)
+    }
+
+    pub fn has_scroll_path(&self, element: u32) -> bool {
+        self.effects.get(&element).is_some_and(|fx| fx.scroll_path().is_some())
     }
 
     pub fn has_path(&self, element: u32) -> bool {
@@ -3242,7 +3248,8 @@ impl Traversal<'_> {
         } else {
             pose
         };
-        if let Some(pose) = pose.or_else(|| (pen.native_cycle() && paint.groups_transform).then_some(Shift::NONE.t)) {
+        let keeps_transform = pen.native_cycle() && (paint.groups_transform || effects.is_some_and(|fx| fx.scroll_path().is_some()));
+        if let Some(pose) = pose.or_else(|| keeps_transform.then_some(Shift::NONE.t)) {
             match pose.inverse() {
                 Some(back) => {
                     clip = back.bounds(clip);
@@ -4312,7 +4319,45 @@ impl Traversal<'_> {
         true
     }
 
+    fn join_gradient(&self, first: usize, frame: Frame, into: &mut Scene) {
+        let Command { element, instance, .. } = into.commands[first];
+        let Some(space) = self.effects.get(&element).and_then(|fx| fx.spaced()) else { return };
+        let tree = &self.layout.tree;
+        if !std::iter::successors(tree.host(element), |&e| tree.host(e)).any(|e| tree.n(e).kind == Kind::Scroll) {
+            return;
+        }
+        let (_, samples, at) = space.binding();
+        let mut pen = Pen { element, instance, unseen: false, into };
+        let height = pen.screen()[1];
+        if at.is_some() || height <= 0. || frame.height <= 0. {
+            return;
+        }
+        let mut top = frame.y;
+        let mut spacing = height;
+        for part in &pen.into.commands[first..] {
+            let Step::Shade { shell, .. } = part.step else { return };
+            let area = shell.frame;
+            if area.x != frame.x || area.width != frame.width || area.height <= 0.
+                || (area.y - top).abs() > 1e-6 || shell.radii.iter().any(|&r| r > 0.01)
+                || self.effects.get(&part.element).and_then(|fx| fx.spaced()) != Some(space)
+            {
+                return;
+            }
+            top = area.y + area.height;
+            spacing = spacing.min(area.height / (samples - 1) as f64);
+        }
+        if (top - frame.y - frame.height).abs() > 1e-6 {
+            return;
+        }
+        let count = (height / spacing).ceil().clamp(1., 255.) as usize + 1;
+        let shell = Shell { frame: Frame { y: 0., height, ..frame }, radii: [0.; 4], smooth: false };
+        pen.into.cut_commands(first as u32);
+        pen.into.breaks += 1;
+        space.draw_viewport(&self.spaces, shell, count, &mut pen);
+    }
+
     fn show_children(&mut self, e: u32, kind: Kind, scope: &Scope<'_>, into: &mut Scene) {
+        let start = into.commands.len();
         let rows = scope.presenting() && kind == Kind::ForEach && self.layout.tree.is_lazy(e);
         let full;
         let scope = if rows && self.layout.tree.host_kind(e) == Some(Kind::List)
@@ -4415,6 +4460,15 @@ impl Traversal<'_> {
             for &child in views.as_slice() {
                 self.compose(child, &Scope { origin, ..*scope }, into);
             }
+        }
+        if kind == Kind::VStack && start < into.commands.len()
+            && matches!(into.commands[start].step, Step::Shade { .. })
+            && let Some(&at) = into.open.last()
+            && at as usize + 1 == start
+            && let Step::Group { effect: Effect::Clip(clip), .. } = into.commands[at as usize].step
+            && scope.transform() == Shift::NONE.t
+        {
+            self.join_gradient(start, clip.frame, into);
         }
     }
 

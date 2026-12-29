@@ -266,3 +266,108 @@ pub(crate) fn jump_rows(handle: u64, page: u64, scroll: u32) -> (HashMap<i64, u6
     }).collect();
     (rows, WRITTEN.take(), layers.len())
 }
+
+#[test]
+fn grouped_rows_stay_in_content_coordinates_while_a_heading_collapses() {
+    thread_local! { static CHANGES: std::cell::RefCell<Vec<(u32, u64, u32)>> = const { std::cell::RefCell::new(Vec::new()) }; }
+    extern "C" fn record(_: usize, event: u32, id: u64, _: u64, _: u32, s: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+        if matches!(event, 0 | 2 | 3 | 8 | 9) {
+            CHANGES.with_borrow_mut(|updates| updates.push((event, id, s.kind)));
+        }
+        true
+    }
+    let page = motion_tests::hosted(motion_tests::test_page(r##"
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ZStack(alignment: .topLeading) {
+                        VStack(spacing: 0) {
+                            for i in range(4) key i {
+                                Rect().gradient(space: "tint").cornerRadius(0.01, curve: "path").frame(height: 57).fillWidth()
+                            }
+                        }.fillWidth()
+                        VStack(spacing: 0) {
+                            for i in range(4) key i {
+                                Rect().fill("#ff0000").frame(width: 80, height: 18).margin(top: 19, bottom: 20)
+                            }
+                        }
+                    }.frame(width: 380, height: 228).cornerRadius(18, curve: "path").clip().margin(top: 140)
+                    Rect().fill("#112233").frame(height: 16).fillWidth()
+                    Spacer().frame(height: 1800)
+                }.fillWidth()
+            }.fillHeight()
+            Rect().fill("#445566").frame(width: 90, height: 22)
+                .offset(x: 125, y: 110).scrollPath(offset: 0, at: [0, 60], x: [125, 145], y: [110, 50], scale: [1, 0.8])
+        }.fillWidth().fillHeight()
+    "##));
+    let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
+    let id = open().id;
+    let mut packet = motion_tests::packet(None, Some(scroll));
+    let last = packet.len() - 8;
+    packet[last..].copy_from_slice(&1i64.to_le_bytes());
+    let mut heading = None;
+    for y in 1..=90 {
+        assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
+        present(id, page, 2., 0, record).unwrap();
+        let changes = CHANGES.take();
+        if y == 1 {
+            assert_eq!(changes.iter().filter(|&&(event, _, kind)| event == 0 && kind == 15).count(), 1);
+            heading = changes.iter().find(|&&(event, _, kind)| event == 2 && kind == 6).map(|&(_, id, _)| id);
+            continue;
+        }
+        let mut expected = vec![(8, 4), (8, 5)];
+        if y <= 60 {
+            expected.extend([(0, 6), (2, 6)]);
+        }
+        let mut actual = changes.iter().map(|&(event, id, kind)| {
+            if kind == 6 { assert_eq!(Some(id), heading); }
+            (event, kind)
+        }).collect::<Vec<_>>();
+        actual.sort();
+        expected.sort();
+        assert_eq!(actual, expected, "step {y}");
+    }
+    assert!(crate::free(id) && crate::free(page));
+}
+
+#[test]
+fn headings_travelling_together_share_their_raised_plane() {
+    thread_local! { static WRITES: std::cell::RefCell<Vec<(u32, u32, f64)>> = const { std::cell::RefCell::new(Vec::new()) }; }
+    extern "C" fn record(_: usize, event: u32, _: u64, _: u64, _: u32, s: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+        if matches!(event, 0 | 2 | 3 | 8 | 9) {
+            WRITES.with_borrow_mut(|updates| updates.push((event, s.kind, s.inner[1])));
+        }
+        true
+    }
+    let page = motion_tests::hosted(motion_tests::test_page(r##"
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                Rect().fill("#112233").frame(height: 2200).fillWidth()
+            }.fillHeight()
+            ZStack(alignment: .topLeading) {
+                Rect().fill("#445566").frame(width: 90, height: 22)
+                    .offset(y: 110).scrollPath(offset: 0, at: [0, 60], y: [110, 50])
+                Rect().fill("#778899").frame(width: 80, height: 18)
+                    .offset(y: 134).scrollPath(offset: 0, at: [0, 60], y: [134, 74])
+            }.fillWidth().fillHeight().aboveNatives()
+        }.fillWidth().fillHeight()
+    "##));
+    let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
+    let id = open().id;
+    present(id, page, 2., 0, record).unwrap();
+    WRITES.take();
+    let mut packet = motion_tests::packet(None, Some(scroll));
+    let last = packet.len() - 8;
+    for direction in [1i64, -1] {
+        packet[last..].copy_from_slice(&direction.to_le_bytes());
+        for step_no in 1..=60 {
+            assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
+            present(id, page, 2., 0, record).unwrap();
+            let offset = f64::from(if direction > 0 { step_no } else { 60 - step_no });
+            let mut changes = WRITES.take();
+            changes.sort_by_key(|change| change.0);
+            assert_eq!(changes, [(8, 4, offset), (9, 0, offset)]);
+        }
+    }
+    assert!(crate::free(id) && crate::free(page));
+}

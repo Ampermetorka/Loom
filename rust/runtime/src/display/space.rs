@@ -47,6 +47,14 @@ impl Spaced {
         (&self.name, self.samples, self.sample_at)
     }
 
+    pub(super) fn draw_viewport(&self, spaces: &GradientSpaces, shell: Shell, samples: usize, pen: &mut Pen<'_>) {
+        let gradient = pen.into.gradients.len() as u32;
+        Self { samples, ..self.clone() }.draw(spaces, shell, pen);
+        if pen.into.gradients.len() > gradient as usize {
+            pen.into.viewport_gradients.push((gradient, samples));
+        }
+    }
+
     pub(super) fn draw(&self, spaces: &GradientSpaces, shell: Shell, pen: &mut Pen<'_>) {
         let Some(space) = spaces.get(&*self.name) else {
             if pen.into.native_loops {

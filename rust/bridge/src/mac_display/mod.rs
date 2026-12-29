@@ -1072,6 +1072,7 @@ impl Presenter {
             height: size.height,
         };
         let mut tree = std::mem::take(&mut self.spare);
+        tree.viewport_effects = !scene.viewport_gradients.is_empty();
         let lift = scene.lifted.map(|_| ROOTS.len() + self.routes.len() * 2);
         for (index, id) in roots(self.routes.len()).chain(lift.map(|_| LIFT_ROOT)).enumerate() {
             let (key, before) = self.previous.root(index);
@@ -1494,6 +1495,7 @@ impl Presenter {
             } else {
                 (cmd.step, None)
             };
+            let mut viewport_fill = None;
             let mut gradient_clip = if let Some(clip) = picker_clip {
                 if clip.frame.width <= 0. || clip.frame.height <= 0. {
                     return Some(());
@@ -1805,6 +1807,13 @@ impl Presenter {
                         node.name = name.to_owned();
                         style.flags |= 2 | (u32::from(at.is_some()) << 2);
                         style.args[4] = samples as f64;
+                        if let Ok(at) = scene.viewport_gradients.binary_search_by_key(&gradient, |&(index, _)| index) {
+                            style.args[4] = scene.viewport_gradients[at].1 as f64;
+                            let mut holder = Style { kind: 5, ..Style::default() };
+                            holder.args[0] = 1.;
+                            holder.frame[..2].copy_from_slice(&tree.nodes.get(parent)?.1.style.frame[..2]);
+                            viewport_fill = Some((holder, String::new()));
+                        }
                         style.args[5] = at.unwrap_or_default();
                     }
                     style.args[..4].copy_from_slice(&[start[0], start[1], end[0], end[1]]);
@@ -2425,6 +2434,13 @@ impl Presenter {
                             }
                             let [x, y, ..] = style.frame;
                             style.args = local_transform(style.args, x, y);
+                            if s.layout.has_scroll_path(cmd.element) {
+                                tree.viewport_effects = true;
+                                if node.looped.is_none() && style.args[..4] == [1., 0., 0., 1.] {
+                                    style.shift.copy_from_slice(&style.args[4..]);
+                                    style.args[4..].fill(0.);
+                                }
+                            }
                         }
                         Effect::Shadow {
                             offset,
@@ -3185,6 +3201,7 @@ impl Presenter {
                     (panel, String::new())
                 })
                 .or(blend)
+                .or(viewport_fill)
             {
                 let (place, id) = reserve(node.identity, style.kind)?;
                 let mut children = tree.take_children();
