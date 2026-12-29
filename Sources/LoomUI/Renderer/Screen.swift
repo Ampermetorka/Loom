@@ -36,6 +36,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var rustDropPage: RustHostedPage?
     var rustDropContents: LoomDropContents?
     static var rustResourceOwner: Screen? { (placingRustPage ?? RenderWindows.current.screen)?.resourceOwner(loom_host_page_image_child()) }
+    static func requestImage(_ name: String, _ mode: String, _ width: Double, _ height: Double, _ scale: Double, _ current: UInt32, media: Bool) -> LoomPageImage {
+        guard let screen = Screen.rustResourceOwner else { return LoomPageImage() }
+        return screen.images.pageImage(name, mode: mode, size: CGSize(width: width, height: height), scale: scale,
+                                       current: Ink(rgba: current), painter: screen.painter, flights: screen.top.flights, media: media)
+    }
+
     private func resourceOwner(_ handle: UInt64) -> Screen? {
         if handle == 0 || hostedPage?.handle == handle { return self }
         return nested.values.lazy.compactMap { $0.resourceOwner(handle) }.first ?? raised.values.first { $0.presented != nil && $0.screen.hostedPage?.handle == handle }?.screen
@@ -61,9 +67,26 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         for child in nested.values { if let handle = child.hostedPage?.handle { child.reportReadyPictures(on: handle, owner: handle) } }
     }
 
+    var emojiOwners: [Int: Element] = [:]
+    var emojiItems: [InlineEmoji.Item] = []
+
+    private func visitPages(_ visit: (Screen) -> Void) {
+        visit(self)
+        for child in nested.values where child.drawsRustPage { child.visitPages(visit) }
+    }
+
+    private func beginPictures() {
+        images.beginFrame()
+        emojiOwners.removeAll(keepingCapacity: true)
+        guard hostingView?.images != nil, document.uses(.spans), let page = hostedPage else { return }
+        let texts = runtime.elements { $0.kind == .text && !$0.style.spans.isNull }
+        for owner in page.handles(texts.values.flatMap { $0 }) { emojiOwners[owner.id] = owner.element }
+    }
+
     private func place(_ page: DisplayPage, _ size: CGSize, scale: Double, time: Double, on canvas: Canvas, part: UInt32 = 0) -> Bool {
+        let previous = Screen.placingRustPage
         Screen.placingRustPage = self
-        defer { Screen.placingRustPage = nil }
+        defer { Screen.placingRustPage = previous }
         loom_host_page_begin_at(time)
         for (name, layer) in wordLayers {
             guard let ink = layer.contentsTint.flatMap(Ink.init) else { continue }
@@ -128,8 +151,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if rustWheelMoves { loom_host_redraw() }
         }
         _ = dressByState()
-        images.beginFrame()
-        defer { images.endFrame() }
+        visitPages { $0.beginPictures() }
+        defer { visitPages { $0.images.endFrame(); $0.hostingView?.didDrawEmoji() } }
         guard place(page, size, scale: scale, time: time, on: canvas) else { return false }
         (fallbackReason, drawsRustPage) = (nil, true)
         if parent == nil { closeStaleMenu() }

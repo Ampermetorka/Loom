@@ -928,6 +928,8 @@ impl<'a> Batch<'a> {
     }
 
     fn picture(&self, mut p: Picture, opacity: f64) -> Result<(), Error> {
+        #[cfg(feature = "capture")]
+        crate::desktop::window::painted_image(p.handle, p.image, opacity * f64::from(p.opacity));
         if self.depth != 0 {
             let scale = stage(|s| f64::from(s.scale));
             p.shape = p.shape.clipped(&self.clips[..self.depth], scale);

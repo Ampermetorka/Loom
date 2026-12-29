@@ -60,6 +60,8 @@ pub struct NativePage {
     reported: std::collections::HashSet<(u64, &'static str)>,
     report_revision: Option<(u64, u64, u64)>,
     paragraphs: resources::Paragraphs,
+    media: Vec<desktop_text::InlineMedia>,
+    media_changes: u64,
     empty_secret_host: bool,
     redacting: bool,
     attached: std::collections::HashSet<u64>,
@@ -435,6 +437,7 @@ impl NativePage {
             .wrapping_add(self.background_changes)
             .wrapping_add(self.tokens.generation)
             .wrapping_add(self.pictures.arrivals())
+            .wrapping_add(self.media_changes)
             .wrapping_add(self.tooltip.generation())
             .wrapping_add(self.edit_menus.generation())
             .wrapping_add(self.players.generation())
@@ -446,7 +449,13 @@ impl NativePage {
     }
 
     fn asks_again(&mut self) -> bool {
-        let arrived = self.pictures.has_arrived() || self.scenes.frames.needs_draw();
+        let mut updated = false;
+        for item in &self.media { updated |= item.changed(); }
+        if updated {
+            self.prepared = None;
+            self.media_changes = self.media_changes.wrapping_add(1);
+        }
+        let arrived = self.pictures.has_arrived() || self.scenes.frames.needs_draw() || updated;
         if arrived {
             self.resources.images.forget();
             self.resources.text.forget();
@@ -483,7 +492,8 @@ impl NativePage {
         if strict { self.tokens.time = snapshot.seconds; }
         let changed = self.resources.text.revision() != Some(snapshot.into());
         if changed {
-            let prepared_before = self.prepared.take();
+            let prepared_before = self.prepared.take().filter(|_| self.media.is_empty());
+            self.media.clear();
             let session_key = (snapshot.session_id, snapshot.session.revision());
             if self.unprotected == Some(session_key) {
                 if !snapshot.display.is_complete() {
@@ -605,7 +615,8 @@ impl NativePage {
                             Some(loom_render::page_text::host_text::HostTextEntry::Ready(layout)) => {
                                 let interleaved =
                                     desktop_text::shape_host_text(layout, &request, output, &mut self.blocks)?;
-                                if !interleaved
+                                let emoji = desktop_rows::host_media(&request, output, &mut self.media, |batch| self.pictures.prepare(batch, snapshot))?;
+                                if !interleaved && !emoji
                                     && let Some(cache_key) = cache_key
                                     && self.blocks.len() > blocks_before
                                 {
@@ -631,6 +642,7 @@ impl NativePage {
                             }
                         }
                     }
+                    let before = self.media.len();
                     match desktop_rows::shape(
                         &mut self.paragraphs,
                         &mut self.blocks,
@@ -640,6 +652,7 @@ impl NativePage {
                         field_lines,
                         search.as_ref(),
                         snapshot.layout.layout.scale,
+                        &mut self.media,
                         |batch| {
                             used_inline = true;
                             self.pictures.prepare(batch, snapshot)
@@ -653,7 +666,7 @@ impl NativePage {
                             Ok(())
                         },
                     ) {
-                        Ok((block, _)) if request.is_keyframed => self.blocks.push(block),
+                        Ok((block, _)) if request.is_keyframed || before < self.media.len() => self.blocks.push(block),
                         Ok((block, _)) if field_lines.is_none() && !used_inline && output.written_backgrounds().is_empty()
                             && output.written_spoilers().is_empty() && output.written_quotes().is_empty()
                             && snapshot.layout.text_path(layer.element).is_some() =>
@@ -1042,8 +1055,10 @@ impl DesktopPages {
             page.ready = None;
         }
         page.root.tokens.time = self.time;
+        page.root.pictures.time = self.time;
         for (_, _, child) in &mut page.children {
             child.tokens.time = self.time;
+            child.pictures.time = self.time;
         }
         Ok(page)
     }

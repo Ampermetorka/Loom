@@ -416,7 +416,84 @@ pub fn loom_host_page_part(part: u32, holds: u32) {
 }
 
 #[cfg(feature = "desktop")]
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LoomPaintedImage {
+    pub tag: u32,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub alpha: f64,
+}
+
+#[cfg(all(feature = "desktop", feature = "capture"))]
+#[derive(Default)]
+struct ImageWatch {
+    names: Vec<(String, u32, u32)>,
+    painted: Vec<LoomPaintedImage>,
+    visible: bool,
+}
+
+#[cfg(all(feature = "desktop", feature = "capture"))]
+thread_local! {
+    static IMAGE_WATCH: RefCell<Option<ImageWatch>> = const { RefCell::new(None) };
+}
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_watch_image(tag: u32, name: char_p::Ref<'_>) {
+    #[cfg(feature = "capture")]
+    IMAGE_WATCH.with_borrow_mut(|watch| {
+        if tag == 0 {
+            *watch = None;
+        } else {
+            watch.get_or_insert_default().names.push((name.to_str().to_owned(), tag, 0));
+        }
+    });
+}
+
+#[cfg(all(feature = "desktop", feature = "capture"))]
+pub(crate) fn resolved_image(name: &str, handle: u32) {
+    IMAGE_WATCH.with_borrow_mut(|watch| {
+        if let Some(watch) = watch
+            && let Some(entry) = watch.names.iter_mut().find(|(n, ..)| n == name)
+        {
+            entry.2 = handle;
+        }
+    });
+}
+
+#[cfg(all(feature = "desktop", feature = "capture"))]
+pub(crate) fn painted_image(handle: u32, frame: loom_render::Frame, alpha: f64) {
+    IMAGE_WATCH.with_borrow_mut(|watch| {
+        if handle != 0 && let Some(watch) = watch
+            && let Some(&(_, tag, _)) = watch.names.iter().find(|(_, _, id)| *id == handle)
+        {
+            let loom_render::Frame { x, y, width, height } = frame;
+            watch.painted.push(LoomPaintedImage { tag, x, y, width, height, alpha });
+        }
+    });
+}
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_painted_image(index: u32) -> LoomPaintedImage {
+    #[cfg(feature = "capture")]
+    if let Some(image) = IMAGE_WATCH.with_borrow(|watch| watch.as_ref().filter(|w| w.visible)?.painted.get(index as usize).copied()) {
+        return image;
+    }
+    LoomPaintedImage::default()
+}
+
+#[cfg(feature = "desktop")]
 fn note_rust_page_shield(guarded: bool) {
+    #[cfg(feature = "capture")]
+    IMAGE_WATCH.with_borrow_mut(|watch| {
+        if guarded { *watch = None; }
+        else if let Some(watch) = watch { watch.visible = true; }
+    });
     PENDING.with_borrow_mut(|p| {
         if guarded {
             p.rust_guarded = true;
@@ -426,23 +503,44 @@ fn note_rust_page_shield(guarded: bool) {
     });
 }
 
+#[cfg(all(feature = "desktop", feature = "capture"))]
+thread_local! { static PAGE_PACE: Cell<f64> = const { Cell::new(f64::INFINITY) }; }
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_page_pace() -> f64 {
+    #[cfg(feature = "capture")]
+    { PAGE_PACE.get() }
+    #[cfg(not(feature = "capture"))]
+    { f64::INFINITY }
+}
+
 #[cfg(feature = "desktop")]
 fn show_rust_page(
     handle: u64,
     draw: impl FnOnce(&mut stage::runtime_render::DesktopPages) -> Result<bool, stage::runtime_render::Error>,
 ) -> bool {
     text::ensure_system();
-    let shown = RUST_PAGE.with_borrow_mut(|page| {
-        let is_seen = draw(page).map_err(|error| page.failed(handle, error)).ok()?;
-        Some((page.is_guarded(), page.plays(), if is_seen { page.wait(handle, STAGED_AT.get()) } else { f64::INFINITY }))
+    #[cfg(feature = "capture")]
+    IMAGE_WATCH.with_borrow_mut(|watch| {
+        if let Some(watch) = watch { watch.visible = false; }
     });
+    let mut page = RUST_PAGE.take();
+    let _child = crate::desktop::media::named_pictures::ChildImages::enter(0);
+    let shown = draw(&mut page).map_err(|error| page.failed(handle, error)).ok().map(|is_seen| {
+        (page.is_guarded(), page.plays(), if is_seen { page.wait(handle, STAGED_AT.get()) } else { f64::INFINITY })
+    });
+    RUST_PAGE.set(page);
     let Some((guarded, plays, wait)) = shown else {
         note_rust_page_shield(true);
         return false;
     };
     note_rust_page_shield(guarded);
-    if plays { loom_host_pace(1. / 60.) }
-    if wait > 0. && wait <= SOON { loom_host_pace(wait + EARLY) } else { loom_host_wake(wait) }
+    let mut pace = if plays { 1. / 60. } else { f64::INFINITY };
+    if wait > 0. && wait <= SOON { pace = pace.min(wait + EARLY) } else { loom_host_wake(wait) }
+    if pace.is_finite() { loom_host_pace(pace) }
+    #[cfg(feature = "capture")]
+    PAGE_PACE.set(pace);
     true
 }
 

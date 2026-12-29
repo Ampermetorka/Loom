@@ -892,9 +892,7 @@ public final class DesktopStage: LoomWindowSystem {
     private struct Asked: Hashable {
         let source: ObjectIdentifier
         let name: String
-        let width: Int
-        let height: Int
-        let scale: Int
+        let width, height, scale: Int
         let mode: String
     }
 
@@ -904,8 +902,7 @@ public final class DesktopStage: LoomWindowSystem {
         let asked = Loaded.clock
         let identity: String
         let number: Int
-        private(set) var picture: Picture?
-        private(set) var lent: Picture?
+        private(set) var picture, lent: Picture?
         var shown: Picture? { picture ?? lent }
         private let scale: Double
         private var arrivals: LoomSourceImageState<LoomPixelImage>
@@ -914,7 +911,7 @@ public final class DesktopStage: LoomWindowSystem {
         private(set) var answered: Int?
         var turn = 0
         var isOwed: Bool { answered == nil && request != nil && Loaded.clock - asked < DesktopStage.picturePatience }
-        var isLate: Bool { isOwed || answered == turn }
+        var isLate: Bool { isOwed || answered == turn && shown != nil }
 
         init(_ source: LoomImageSource, name: String, size: CGSize, scale: CGFloat, identity: String, number: Int, lent: Loaded?) {
             (self.source, self.identity, self.number, self.lent, fade) = (source, identity, number, lent?.shown, lent?.fade)
@@ -1903,10 +1900,7 @@ public final class DesktopStage: LoomWindowSystem {
         let scale = window.backingScaleFactor
         let options = source.appliesTransforms(name) ? LoomImageOptions(contentMode: mode) : LoomImageOptions()
         let asked = Asked(source: ObjectIdentifier(source), name: name, width: Int(size.width.rounded()), height: Int(size.height.rounded()), scale: Int((scale * 100).rounded()), mode: options.contentMode)
-        if let known = loaded[asked], known.source === source {
-            known.turn = turn
-            return known
-        }
+        if let known = loaded[asked], known.source === source { known.turn = turn; return known }
         let identity = source.contentIdentity(name)
         func rank(_ other: (key: Asked, value: Loaded)) -> (Int, Int, Int, Int) {
             (other.key.name == name ? 1 : 0, -abs(other.key.width - asked.width) - abs(other.key.height - asked.height), other.key.mode == asked.mode ? 1 : 0, other.value.number)
