@@ -40,7 +40,7 @@ public struct LoomSwipeMotion {
     init() { driver = try? LoomBridgeObject(loom_swipe_open(0)) }
     package init(_ object: LoomBridgeObject) { driver = object }
     private var info: LoomSwipeInfo? { driver.map { loom_swipe_info($0.id) } }
-    private mutating func writing() -> UInt64 {
+    mutating func writing() -> UInt64 {
         if !isKnownUniquelyReferenced(&driver) { driver = try? LoomBridgeObject(loom_swipe_open(driver?.id ?? 0)) }
         return driver?.id ?? 0
     }

@@ -171,7 +171,6 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
     var surfaceInset: CGFloat = 0
     let size: CGSize
     let scale: CGFloat
-    var generation = 0
     var appliedOrigin: CGPoint = .zero
     weak var probeLayer: CALayer?
     var probeKey = ""
@@ -181,10 +180,8 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
     private(set) var appliedOffset: CGFloat?
     weak var view: LoomView?
     var timer: CFRunLoopTimer?
-    var timerGeneration = 0
     var timerFire: CFTimeInterval = .infinity
-    var idlePending = false
-    var idleDeadline: CFTimeInterval = 0
+    var idlePending: Bool { drawing.map { loom_swipe_waiting($0.id) } ?? false }
     private struct NativePlacement { weak var view: LoomHost?; var x: CGFloat }
     private var nativePlacements: [NativePlacement] = []
     private static let nativeAnimationKey = "loom.reveal.nativePosition"
@@ -331,26 +328,34 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
         }
     }
 
+    private func stage() -> LoomBridgeObject? {
+        if drawing == nil {
+            let stage = loom_swipe_stage(layout.placed?.id ?? 0)
+            drawing = try? LoomBridgeObject(stage)
+            updates = Array(repeating: LoomSwipeLayerUpdate(), count: stage.length)
+        }
+        return drawing
+    }
+
     func render(now: CFTimeInterval) {
         updateIcons(motion)
-        generation += 1
+        guard let id = stage()?.id else { return }
         run.rest = nil
-        idlePending = false
-        if motion.isAtRest {
-            renderNow(now)
-            return
-        }
-        if motion.state == .dragging {
+        let schedule = loom_swipe_render(id, motion.object?.id ?? 0, now, run.idleDelay)
+        if schedule.drag {
             applyCurrent()
-            awaitIdle(now)
-            return
+            let current = CACurrentMediaTime()
+            if timerFire > current, timerFire <= schedule.deadline { return }
+            arm(in: max(0, schedule.deadline - current))
+        } else if schedule.deferred {
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { [weak self] in
+                guard let self, self.drawing?.id == id, loom_swipe_current(id, schedule.generation) else { return }
+                self.renderNow(now)
+            }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
+        } else {
+            renderNow(now)
         }
-        let generation = self.generation
-        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { [weak self] in
-            guard let self = self, self.generation == generation else { return }
-            self.renderNow(now)
-        }
-        CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 
     private func updateIcons(_ motion: LoomSwipeMotion) {
@@ -360,23 +365,13 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
     }
 
     func settled(_ remaining: Double) {
-        idlePending = false
         guard remaining > 0 else {
             guard let view = view else { return }
             catchUp(to: max(CACurrentMediaTime(), time))
             view.restReveal(self)
             return
         }
-        timerGeneration = generation
         arm(in: remaining)
-    }
-
-    func awaitIdle(_ now: CFTimeInterval) {
-        idleDeadline = now + run.idleDelay
-        idlePending = true
-        let current = CACurrentMediaTime()
-        if timerFire > current, timerFire <= idleDeadline { return }
-        arm(in: max(0, idleDeadline - current))
     }
 
     func arm(in remaining: Double) {
@@ -394,30 +389,23 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
     func timerFired() {
         timer.map { CFRunLoopTimerSetNextFireDate($0, CFAbsoluteTimeGetCurrent() + 1_000_000) }
         timerFire = .infinity
-        if idlePending {
-            guard motion.state == .dragging, let view = view, view.isLiveReveal(self) else {
-                idlePending = false
-                return
-            }
-            let remaining = idleDeadline - CACurrentMediaTime()
-            if remaining > 0.0005 {
-                arm(in: remaining)
-                return
-            }
-            idlePending = false
-            renderNow(time)
-            return
+        guard let drawing, let view else { return }
+        let wake = loom_swipe_wake(drawing.id, motion.object?.id ?? 0, time, CACurrentMediaTime(), view.isLiveReveal(self))
+        if wake.draw {
+            renderNow(wake.time)
+        } else if wake.rest {
+            catchUp(to: wake.time)
+            view.restReveal(self)
+        } else if wake.time > 0 {
+            arm(in: wake.time)
         }
-        guard timerGeneration == generation, let view = view, view.isLiveReveal(self) else { return }
-        catchUp(to: max(CACurrentMediaTime(), time))
-        view.restReveal(self)
     }
 
     func invalidateTimer() {
         if let t = timer { CFRunLoopTimerInvalidate(t) }
         timer = nil
         timerFire = .infinity
-        idlePending = false
+        drawing = nil
     }
 
     deinit {
@@ -440,13 +428,7 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
     func renderNow(_ now: CFTimeInterval) { draw(at: now) }
 
     private func draw(at time: CFTimeInterval?) {
-        guard let row else { return }
-        if drawing == nil {
-            let stage = loom_swipe_stage(layout.placed?.id ?? 0)
-            drawing = try? LoomBridgeObject(stage)
-            updates = Array(repeating: LoomSwipeLayerUpdate(), count: stage.length)
-        }
-        guard let drawing else { return }
+        guard let row, let drawing = stage() else { return }
         attach()
         appliedOrigin = rowOrigin
         let now = time ?? 0
@@ -458,7 +440,7 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
             guard let rest = try? LoomBridgeObject(frame.rest) else { return }
             run.rest = LoomSwipeRun.Rest(motion: LoomSwipeMotion(rest), time: frame.end)
         }
-        let generation = self.generation
+        let id = drawing.id
         for i in 0..<frame.icons {
             let change = loom_swipe_icon_change(drawing.id, i)
             let delay = change.time - CACurrentMediaTime()
@@ -466,7 +448,7 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
                 buttons[change.button].setIconPlaying(change.playing)
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                    guard let self, self.generation == generation else { return }
+                    guard let self, self.drawing?.id == id, loom_swipe_current(id, frame.generation) else { return }
                     self.buttons[change.button].setIconPlaying(change.playing)
                 }
             }
@@ -680,7 +662,6 @@ extension LoomView {
         LoomLayerTransaction.begin(animated: false)
         s.detach()
         LoomLayerTransaction.commit()
-        s.generation += 1
         s.invalidateTimer()
         if revealSession === s { revealSession = nil }
         closingReveals.removeAll { $0 === s }

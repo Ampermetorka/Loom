@@ -5,8 +5,8 @@ use loom_motion::{
     swipe_scene::{Change, Part, Property, Scene},
 };
 use loom_runtime::controls::{
-    swipe::Run,
-    swipe_drawing::{Frame, SwipeDrawing},
+    swipe::{self, Run},
+    swipe_drawing::{Frame, Render, SwipeDrawing, Wake},
 };
 use std::sync::{Arc, Mutex};
 
@@ -67,6 +67,7 @@ struct Batch {
     updates: usize,
     keys: usize,
     icons: usize,
+    generation: u64,
 }
 
 impl Batch {
@@ -80,6 +81,7 @@ impl Batch {
             updates: 0,
             keys: 0,
             icons: 0,
+            generation: 0,
         }
     }
 }
@@ -198,6 +200,7 @@ impl Stage {
         self.keys.clear();
         self.icons.clear();
         let mut batch = Batch::empty();
+        batch.generation = self.drawing.generation();
         batch.offset = input.translation;
         let mut put = |change: Change<'_>| {
             if let Change::Animate(track) = change {
@@ -247,15 +250,70 @@ impl Stage {
     }
 }
 
+#[repr(C)]
+#[derive(Default)]
+struct Schedule {
+    deadline: f64,
+    generation: u64,
+    drag: bool,
+    deferred: bool,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Timer {
+    time: f64,
+    draw: bool,
+    rest: bool,
+}
+
+fn with_drawing<T>(
+    id: u64,
+    motion: u64,
+    call: impl FnOnce(&mut Stage, &SwipeMotion) -> T,
+) -> Option<T> {
+    let stage = find::<Mutex<Stage>>(id)?;
+    let motion = find::<Mutex<SwipeMotion>>(motion)?;
+    let active = motion.lock().ok()?;
+    let mut stage = stage.lock().ok()?;
+    Some(call(&mut stage, &active))
+}
+
 control_calls! {
+    fn loom_swipe_idle_delay(sampled:bool,interval:f64) -> f64 = 0., swipe::idle_delay(sampled.then_some(interval));
+    fn loom_swipe_advance_to(id:u64,from:f64,now:f64) -> () = (), {
+        if let Some(motion) = find::<Mutex<SwipeMotion>>(id)
+            && let Ok(mut motion) = motion.lock()
+        {
+            swipe::advance_to(&mut *motion, from, now);
+        }
+    };
+    fn loom_swipe_render(id:u64,motion:u64,now:f64,idle_delay:f64) -> Schedule = Schedule::default(), {
+        with_drawing(id, motion, |stage, active| match stage.drawing.request(active, now, idle_delay) {
+            Render::Now => Schedule::default(),
+            Render::Drag { deadline } => Schedule { deadline, drag: true, ..Schedule::default() },
+            Render::Deferred(generation) => Schedule { generation, deferred: true, ..Schedule::default() },
+        }).unwrap_or_default()
+    };
+    fn loom_swipe_current(id:u64,generation:u64) -> bool = false,
+        find::<Mutex<Stage>>(id).is_some_and(|s| s.lock().is_ok_and(|s| s.drawing.is_current(generation)));
+    fn loom_swipe_waiting(id:u64) -> bool = false,
+        find::<Mutex<Stage>>(id).is_some_and(|s| s.lock().is_ok_and(|s| s.drawing.waiting()));
+    fn loom_swipe_wake(id:u64,motion:u64,time:f64,now:f64,live:bool) -> Timer = Timer::default(), {
+        with_drawing(id, motion, |stage, active| match stage.drawing.wake_at(active.state(), time, now, live) {
+            Wake::Ignore => Timer::default(),
+            Wake::Draw(time) => Timer { time, draw: true, rest: false },
+            Wake::In(time) => Timer { time, ..Timer::default() },
+            Wake::Rest => Timer { time: now.max(time), draw: false, rest: true },
+        }).unwrap_or_default()
+    };
     fn loom_swipe_stage(layout:u64) -> LoomBridgeAnswer = FAILED_ANSWER, open(layout);
     fn loom_swipe_draw(id:u64,motion:u64,frame:Draw,icons:*const u8,buttons:usize,updates:*mut Update,length:usize) -> Batch = Batch::empty(), {
         if overlaps(icons, buttons, updates, length) { return Batch::empty() }
         lend(icons, buttons, |flags| lend_written(updates, length, |out| {
-            let stage = find::<Mutex<Stage>>(id)?;
-            let motion = find::<Mutex<SwipeMotion>>(motion)?;
-            let active = motion.lock().ok()?;
-            stage.lock().ok()?.draw(&active, frame, if buttons == 0 { &[] } else { flags? }, out?)
+            let flags = if buttons == 0 { &[] } else { flags? };
+            let out = out?;
+            with_drawing(id, motion, |stage, active| stage.draw(active, frame, flags, out))?
         })).unwrap_or_else(Batch::empty)
     };
     fn loom_swipe_keys(id:u64,output:*mut Key,count:usize) -> bool = false, {
@@ -327,7 +385,13 @@ fn swipe_batch_keeps_the_drag_and_transfers_the_compressed_animation() {
     assert_eq!(draw(true, &mut updates[..1]).rest, REFUSED_ANSWER);
     assert_eq!(draw(false, &mut updates).updates, 17);
     assert_eq!(draw(false, &mut updates).updates, 0);
+    let delay = loom_swipe_idle_delay(false, 0.);
+    assert_eq!(delay, 0.025);
+    let request = loom_swipe_render(stage.id, motion, 5., delay);
+    assert!(request.deferred && !request.drag);
+    assert!(loom_swipe_current(stage.id, request.generation));
     let batch = draw(true, &mut updates);
+    assert_eq!(batch.generation, request.generation);
     assert_eq!(batch.rest.state, crate::DONE);
     assert_eq!(batch.offset, -distance);
     assert_eq!(batch.end, 5. + batch.duration);
@@ -373,6 +437,28 @@ fn swipe_batch_keeps_the_drag_and_transfers_the_compressed_animation() {
             .iter()
             .any(|u| u.part == 0 && u.remove == 1)
     );
+    let wake = loom_swipe_wake(stage.id, motion, 5., batch.wake, true);
+    assert!(wake.rest && !wake.draw);
+    loom_swipe_advance_to(motion, 5., wake.time + 0.01);
+    let active = find::<Mutex<SwipeMotion>>(motion).unwrap();
+    assert!(active.lock().unwrap().is_at_rest());
+    active.lock().unwrap().begin(0.);
+    let stopped = loom_swipe_render(stage.id, motion, 5.9, delay);
+    assert!(!stopped.drag && !stopped.deferred);
+    active.lock().unwrap().change(300., 0., f64::MAX, false);
+    let drag = loom_swipe_render(stage.id, motion, 6., delay);
+    assert!(!loom_swipe_current(stage.id, batch.generation));
+    assert!(drag.drag && loom_swipe_waiting(stage.id));
+    assert_eq!(drag.deadline, 6. + delay);
+    let early = loom_swipe_wake(stage.id, motion, 6., 6.01, true);
+    assert!(!early.rest && !early.draw && early.time == drag.deadline - 6.01);
+    let idle = loom_swipe_wake(stage.id, motion, 6., drag.deadline, true);
+    assert!(idle.draw && !idle.rest && idle.time == 6.);
+    assert!(!loom_swipe_waiting(stage.id));
+    assert!(loom_swipe_render(stage.id, motion, 7., delay).drag);
+    let canceled = loom_swipe_wake(stage.id, motion, 7., 7.1, false);
+    assert!(!canceled.draw && !canceled.rest && canceled.time == 0.);
+    assert!(!loom_swipe_waiting(stage.id));
     for id in [motion, stage.id, batch.rest.id] {
         assert!(crate::free(id));
     }
