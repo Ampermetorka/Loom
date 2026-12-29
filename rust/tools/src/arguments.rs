@@ -285,3 +285,71 @@ impl Configured {
 }
 
 pub const OPTIONS: &[&str] = &["--repo", "--profile", "--prelude", "--library", "--trust"];
+pub fn launch(args: &[String], root: &Path, program: &str, flags: &[String]) -> Option<String> {
+    use crate::protocol::{encode, object};
+    use loom_compiler::Value;
+    let outcome = |status, stdout: &str, stderr: &str| {
+        Some(encode(&object([
+            ("exitCode", Value::Int(status)),
+            ("stdout", Value::string(stdout)),
+            ("stderr", Value::string(stderr)),
+        ])))
+    };
+    let usage = || help(program, flags, false);
+    let command = match args.get(1).map(String::as_str) {
+        Some("help" | "--help" | "-h") => return outcome(0, &usage(), ""),
+        None => return outcome(2, "", &usage()),
+        Some("export-profile") if args.get(2).is_none_or(|s| s.starts_with('-')) => {
+            return outcome(2, "", &usage());
+        }
+        Some(command) => command,
+    };
+    let option = match command {
+        "test" => "--test",
+        "shot" => "--shot",
+        "tree" => "--inspect, or --shot with --tree",
+        "query" => "--query",
+        "validate" => "--validate",
+        "run" => "--journal",
+        "profile" => "--profile",
+        "budget" => "--budget",
+        "record" => "--record",
+        "previews" => "--previews",
+        "task" | "bench" => "",
+        _ => return None,
+    };
+    if fs::metadata(root.join(command)).is_ok_and(|info| !info.is_dir()) {
+        return None;
+    }
+    let mut reason = format!("{program} {command} is only in the macOS {program}");
+    if !option.is_empty() {
+        reason.push_str(&format!(
+            ". On Linux and Windows use LoomDesktop {option} from Devkit/desktop"
+        ));
+    }
+    if args.iter().any(|arg| arg == "--json") {
+        let message = encode(&object([
+            ("error", Value::string(&reason)),
+            ("ok", Value::Bool(false)),
+        ]));
+        outcome(2, &format!("{message}\n"), "")
+    } else {
+        outcome(2, "", &format!("{reason}\n"))
+    }
+}
+
+pub fn help(program: &str, flags: &[String], developer: bool) -> String {
+    use loom_compiler::command;
+    let text = if developer {
+        command::HELP.trim_end_matches('\n')
+    } else {
+        command::USAGE
+    };
+    let options = flags
+        .iter()
+        .map(|s| format!("[{s}]"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    text.replace("loomc", program)
+        .replace("[--host-prelude]", &options)
+}

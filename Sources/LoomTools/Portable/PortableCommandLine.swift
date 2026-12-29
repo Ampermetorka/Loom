@@ -175,63 +175,35 @@ public struct LoomPortableCommandLine {
         }
     }
 
-    private static let macOnlyCommands: [String: String] = [
-        "test": "--test", "shot": "--shot", "tree": "--inspect, or --shot with --tree", "query": "--query", "validate": "--validate",
-        "run": "--journal", "profile": "--profile", "budget": "--budget", "record": "--record", "previews": "--previews",
-        "task": "", "bench": ""
-    ]
-
-    private static func isFile(_ url: URL) -> Bool {
-        var directory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: url.path, isDirectory: &directory) && !directory.boolValue
-    }
-
     public static func run(_ arguments: [String], host: LoomHostProfile = .current, command: String = "loomc", preludeFlags: [String] = ["--host-prelude"], currentDirectory: URL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)) -> Result {
-        guard arguments.count >= 2 else {
-            return Result(exitCode: 2, stderr: usage(command: command, preludeFlags: preludeFlags))
-        }
-        let subcommand = arguments[1]
-        if let option = macOnlyCommands[subcommand], !isFile(resolvePath(subcommand, relativeTo: currentDirectory)) {
-            let desktop = option.isEmpty ? "" : ". On Linux and Windows use LoomDesktop \(option) from Devkit/desktop"
-            return failureResult(LoomToolError("\(command) \(subcommand) is only in the macOS \(command)\(desktop)"), wantsJSON: arguments.contains("--json"), exitCode: 2)
-        }
-        let tail = Array(arguments.dropFirst(2))
         let wantsJSON = arguments.contains("--json")
-        if ["help", "--help", "-h"].contains(subcommand) {
-            return Result(exitCode: 0, stdout: usage(command: command, preludeFlags: preludeFlags))
-        }
+        let tail = Array(arguments.dropFirst(2))
+        let subcommand = arguments.dropFirst().first ?? ""
         do {
+            let launch = try LoomToolRequest.run("launch", ["command": command, "flags": preludeFlags, "arguments": arguments, "directory": currentDirectory.path])
+            if let result = try JSONDecoder().decode(Result?.self, from: launch) { return result }
             if let outcome = try runShared(subcommand, arguments: tail, host: host, command: command, preludeFlags: preludeFlags, currentDirectory: currentDirectory, usageOnBadNewArgs: !wantsJSON) {
                 return format(outcome, wantsJSON: wantsJSON)
             }
         } catch {
             return failureResult(error, wantsJSON: wantsJSON)
         }
-        switch subcommand {
-        case "tools", "tool":
+        if subcommand == "tools" || subcommand == "tool" {
             return runTool(subcommand, tail, host: host, command: command, preludeFlags: preludeFlags, currentDirectory: currentDirectory)
-        case "export-profile":
-            guard arguments.count >= 3, !arguments[2].hasPrefix("-") else {
-                return Result(exitCode: 2, stderr: usage(command: command, preludeFlags: preludeFlags))
+        }
+        do {
+            let selection = try applyProfileOptions(args: arguments, base: host, preludeFlags: preludeFlags, currentDirectory: currentDirectory)
+            if subcommand == "export-profile", let directory = tail.first {
+                return exportProfile(to: directory, profile: selection.profile, currentDirectory: currentDirectory)
             }
-            do {
-                let selection = try applyProfileOptions(args: arguments, base: host, preludeFlags: preludeFlags, currentDirectory: currentDirectory)
-                return exportProfile(to: arguments[2], profile: selection.profile, currentDirectory: currentDirectory)
-            } catch {
-                return Result(exitCode: 1, stderr: "\(error)\n")
-            }
-        default:
-            do {
-                let selection = try applyProfileOptions(args: arguments, base: host, preludeFlags: preludeFlags, currentDirectory: currentDirectory)
-                let previous = LoomHostProfile.current
-                LoomHostProfile.current = selection.profile
-                defer { LoomHostProfile.current = previous }
-                let root = option("--repo", in: arguments).map { resolvePath($0, relativeTo: currentDirectory) } ?? selection.profile.tooling.repositoryRoot(from: currentDirectory, levels: 8)
-                let theme = LoomDeveloperTools.themeVocabulary(root: root, profile: selection.profile)
-                return compileDocument(args: arguments, profile: selection.profile, usesPrelude: selection.usesPrelude, theme: theme, currentDirectory: currentDirectory)
-            } catch {
-                return Result(exitCode: 1, stderr: "\(error)\n")
-            }
+            let previous = LoomHostProfile.current
+            LoomHostProfile.current = selection.profile
+            defer { LoomHostProfile.current = previous }
+            let root = option("--repo", in: arguments).map { resolvePath($0, relativeTo: currentDirectory) } ?? selection.profile.tooling.repositoryRoot(from: currentDirectory, levels: 8)
+            let theme = LoomDeveloperTools.themeVocabulary(root: root, profile: selection.profile)
+            return compileDocument(args: arguments, profile: selection.profile, usesPrelude: selection.usesPrelude, theme: theme, currentDirectory: currentDirectory)
+        } catch {
+            return Result(exitCode: 1, stderr: "\(error)\n")
         }
     }
 

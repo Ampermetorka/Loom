@@ -481,21 +481,17 @@ mod hosted {
                     ("stderr", Value::string(&out.stderr)),
                 ])))
             }
-            "usage" => {
-                let text = if matches!(request.field("developer"), Value::Bool(true)) {
-                    command::HELP.trim_end_matches('\n')
-                } else {
-                    command::USAGE
-                };
-                let flags = words(request, "flags")?
-                    .iter()
-                    .map(|s| format!("[{s}]"))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                Ok(text
-                    .replace("loomc", field(request, "command")?)
-                    .replace("[--host-prelude]", &flags))
-            }
+            "usage" => Ok(loom_tools::arguments::help(
+                field(request, "command")?,
+                &words(request, "flags")?,
+                request.field("developer").is_truthy(),
+            )),
+            "launch" => Ok(loom_tools::arguments::launch(
+                &words(request, "arguments")?,
+                directory()?,
+                field(request, "command")?,
+                &words(request, "flags")?,
+            ).unwrap_or_else(|| "null".to_owned())),
             "scaffold" => {
                 let files = scaffold::create(
                     directory()?,
