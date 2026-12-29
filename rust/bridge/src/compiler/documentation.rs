@@ -277,7 +277,35 @@ impl Output {
                     out.0.extend(weight.to_le_bytes());
                 },
             ),
-            List([Text("rank"), Text(query), kinds, Int(limit)]) => {
+            List([Text("size"), Int(bytes)]) => self.text(&search::size(*bytes)),
+            List([Text("excerpt"), Text(text), List(words), Int(width)]) => {
+                let matched = words.iter().filter_map(|word| match word {
+                    Text(text) => Some(*text),
+                    _ => None,
+                }).collect();
+                self.text(&search::excerpt(text, &matched, (*width).try_into().ok()?));
+            }
+            List([Text("page"), Text(text), Text(id), Text(title), Int(part), Int(limit)]) => {
+                let (body, next) = search::page(text, id, title, (*part).try_into().ok()?, (*limit).try_into().ok()?);
+                self.text(&body);
+                self.count(next);
+            }
+            List([Text("contents"), Text(text), Text(title), Int(part), Int(limit)]) => {
+                let (body, next) = search::contents(text, title, (*part).try_into().ok()?, (*limit).try_into().ok()?);
+                self.text(&body);
+                self.count(next);
+            }
+            List([Text("preview"), Int(position), Int(used), Int(budget), Input::Bool(shown)]) => {
+                let index = find::<Index>(id)?;
+                let section = index.sections.get(usize::try_from(*position).ok()?)?;
+                if let Some((text, more)) = search::preview(section, (*used).try_into().ok()?, (*budget).try_into().ok()?, *shown) {
+                    self.text(&text);
+                    if more {
+                        self.text(&section.id);
+                    }
+                }
+            }
+            List([Text(command @ ("rank" | "search")), Text(query), kinds, Int(limit)]) => {
                 let index = find::<Index>(id)?;
                 let hits = index.rank_where(query, (*limit).try_into().ok()?, |kind| match kinds {
                     Input::Null => true,
@@ -286,6 +314,13 @@ impl Output {
                         .any(|n| matches!(n, Text(name) if *name == kind)),
                     _ => false,
                 });
+                if *command == "search" {
+                    let summary = search::summary(query, &hits)?;
+                    self.text(&summary.prefix);
+                    self.text(&summary.suffix);
+                    self.list(summary.previews, Self::count);
+                    return Some(());
+                }
                 self.list(hits, |out, hit| {
                     out.count(hit.position);
                     out.0.extend(hit.score.to_le_bytes());
