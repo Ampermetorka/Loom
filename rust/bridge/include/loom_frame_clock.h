@@ -157,6 +157,7 @@ LoomModalEnding loom_modal_cancel(uint64_t id);
 typedef struct { LoomModalSpring values[3]; } LoomModalSprings;
 LoomModalSprings loom_modal_springs(bool opening);
 
+#define LOOM_ROLL_DIGIT_LIMIT 32
 typedef struct { intptr_t start, end; } LoomRollRange;
 typedef struct { size_t byte, unit; intptr_t value, steps; } LoomRollDigit;
 typedef struct { size_t first, last; } LoomRollSpan;

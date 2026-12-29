@@ -309,6 +309,9 @@ fn roll_steps_of_later_digits_add_whole_turns() {
 
 #[test]
 fn roll_digits_stop_at_the_limit_inside_the_call() {
+    let header = include_str!("../../../include/loom_frame_clock.h");
+    let limit = format!("#define LOOM_ROLL_DIGIT_LIMIT {}", RollingDigit::LIMIT);
+    assert!(header.lines().any(|line| line == limit));
     let digits = |count: usize| {
         let text = "7".repeat(count);
         let mut output = vec![Digit::default(); count + 1];
@@ -316,4 +319,25 @@ fn roll_digits_stop_at_the_limit_inside_the_call() {
     };
     assert_eq!(digits(RollingDigit::LIMIT), RollingDigit::LIMIT);
     assert_eq!(digits(RollingDigit::LIMIT + 1), 0);
+}
+
+#[test]
+fn a_long_label_needs_only_one_slot_past_the_digit_limit() {
+    let mut text = "x".repeat(65_536);
+    text.push_str(&"7".repeat(RollingDigit::LIMIT));
+    let mut output = [Digit::default(); RollingDigit::LIMIT + 1];
+    let count = loom_roll_digits(
+        text.as_ptr(),
+        text.len(),
+        std::ptr::null(),
+        0,
+        0,
+        1,
+        output.as_mut_ptr(),
+        output.len(),
+    );
+    assert_eq!(count, RollingDigit::LIMIT);
+    assert_eq!(output[0].byte, 65_536);
+    assert_eq!(output[count].byte, text.len());
+    assert_eq!(output[count].unit, text.len());
 }

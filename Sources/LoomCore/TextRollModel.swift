@@ -93,7 +93,7 @@ public enum TextRollModel {
 
     public static func plan(in text: String, outside pictures: [Range<Int>] = [], outsideUnits: [Range<Int>] = [], turns: Int) -> Plan? {
         let ranges = (pictures + outsideUnits).map { LoomRollRange(start: $0.lowerBound, end: $0.upperBound) }
-        var output = Array(repeating: LoomRollDigit(), count: text.utf8.count + 1)
+        var output = Array(repeating: LoomRollDigit(), count: min(text.utf8.count, Int(LOOM_ROLL_DIGIT_LIMIT)) + 1)
         let count = loom_roll_digits(text, text.utf8.count, ranges, pictures.count, outsideUnits.count, turns, &output, output.count)
         let rows = output[...count]
         guard rows.count > 1 else { return nil }
