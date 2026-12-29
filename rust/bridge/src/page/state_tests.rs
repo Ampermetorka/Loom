@@ -3091,3 +3091,120 @@ fn pausing_a_frame_source_from_input_finishes_the_current_frame_without_delaying
     assert!(send(5, action(1)).unwrap() > resumed);
     assert!(crate::free(page));
 }
+
+#[test]
+fn what_is_inside_a_rigid_row_jumps_to_its_place_while_the_row_slides() {
+    use loom_runtime::display::{Op, Step};
+    let play = |action: &str, flags: usize| {
+        let page = motion_tests::test_page(r##"
+            meta structuralAnimation = 0.2
+            state rows = [0, 1, 2]
+            state badge = 0
+            ScrollView { List(spacing: 0) { for k in rows key k { HStack(spacing: 0) {
+                Rect().fill("#3366cc").frame(width: 100 - badge, height: 10)
+                Rect().fill("#cc3366").frame(width: 20, height: 10)
+                Rect().fill("#66cc33").frame(width: 30 + badge, height: 10).animation(duration: 0.2, curve: "linear")
+            }.frame(height: 40).fillWidth() } } }.frame(width: 300, height: 200)
+            on arrive() { rows = [2, 0, 1]; badge = 40 }
+            on animate() { withAnimation(0.2) { rows = [2, 0, 1]; badge = 40 } }
+        "##);
+        let first_row = |now| {
+            let surface = list(&[int(300), int(200), num(now), int(1), int(1), int(0), int(0), int(0)]);
+            ask(page, &[text("render"), surface, list(&[])]).unwrap();
+            super::with_painted_page(page, |s| {
+                let fills = s.display.drawing().unwrap().commands.iter().filter_map(|c| match c.step {
+                    Step::Fill { shell, .. } => Some(shell.frame),
+                    Step::Content(Op::Fill { frame, .. }) => Some(frame),
+                    _ => None,
+                });
+                fills.map(|f| [f.x, f.y, f.width]).collect::<Vec<_>>()
+            }).unwrap()
+        };
+        assert_eq!(ask(page, &[text("rowMoves"), int(flags), vec![0]]), Some(vec![1]));
+        first_row(1.);
+        ask(page, &[text("send"), int(1), list(&[int(1), text(action), list(&[])])]).unwrap();
+        let frames = [1.1, 1.2, 1.6].map(first_row);
+        assert!(crate::free(page));
+        frames
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+    for action in ["arrive", "animate"] {
+        let [free, rigid] = [0, 4].map(|flags| play(action, flags));
+        assert_eq!(free[2], rigid[2]);
+        let (end, free, rigid) = (&free[2], &free[1], &rigid[1]);
+        for row in (0..9).step_by(3) {
+            for at in row..row + 3 {
+                assert!(near(free[at][1], rigid[at][1]) && !near(rigid[at][1], end[at][1]), "{action} {at}");
+            }
+            assert!(!near(free[row][2], end[row][2]) && !near(free[row + 1][0], end[row + 1][0]));
+            assert_eq!((rigid[row][2], rigid[row + 1][0]), (end[row][2], end[row + 1][0]), "{action} {row}");
+            assert!(near(rigid[row + 2][2], 50.), "{action} {row}");
+        }
+    }
+}
+
+#[test]
+fn a_rigid_row_is_swiped_selected_added_and_moved_like_any_other() {
+    use loom_runtime::controls::{Point, actions::Tap, batch::{Input::Wheel, TimedInput}, wheel::Phase};
+    use loom_runtime::display::{Grid, Step};
+    use loom_runtime::layout::{box_model::Size, engine::TextAnswer, page::{TextHost, TextItem}};
+    use loom_runtime::page::Surface;
+    struct Host;
+    impl loom_runtime::access::AccessHost for Host {}
+    impl TextHost for Host {
+        fn image(&mut self, _: &str) -> Size { Size::default() }
+        fn text(&mut self, _: TextItem<'_>, _: f64) -> TextAnswer { TextAnswer { size: Size::default(), reusable: true } }
+    }
+    let play = |action: &str, flags: usize| -> Vec<Vec<Step>> {
+        let page = motion_tests::test_page(r##"
+            meta structuralAnimation = 0.2
+            state pinned = [0, 1]
+            state rest = [2, 3, 4]
+            state selected = 1
+            component Row(k) {
+                ZStack(alignment: .leading) {
+                    if k == selected { Rect().fill("#224466").fillWidth().fillHeight() }
+                    HStack(spacing: 0) {
+                        Rect().fill("#3366cc").frame(width: 100, height: 10)
+                        Rect().fill(k == selected ? "#ffffff" : "#66cc33").frame(width: 30, height: 10)
+                    }
+                }.frame(height: 40).fillWidth().transition("|fade/0.1/easeOut")
+                    .reveal(trailing: [["id": "del", "title": "Del", "color": "#ff0000"]]) { }
+            }
+            ScrollView { List(spacing: 0) {
+                for k in pinned key k { Row(k: k) }
+                for k in rest key k { Row(k: k) }
+            } }.frame(width: 300, height: 200)
+            on none() { selected = 1 }
+            on select() { selected = 0 }
+            on add() { rest = [9, 2, 3, 4] }
+            on remove() { rest = [2, 4] }
+            on move() { pinned = [1, 0]; rest = [4, 2, 3] }
+            on pin() { pinned = [3, 0, 1]; rest = [2, 4] }
+        "##);
+        assert_eq!(ask(page, &[text("rowMoves"), int(flags), vec![0]]), Some(vec![1]));
+        let frame = |now: f64, dx: f64| {
+            let surface = Surface { viewport: Size { width: 300., height: 200. }, now, grid: Grid { backing: 1., factor: 1. }, ..Default::default() };
+            let swipe = TimedInput { time: now, event: Wheel {
+                point: Point { x: 100., y: 100. }, dx, dy: 0., phase: Phase::Changed, momentum: Phase::None, precise: true, modifiers: 0, inverted: true,
+            } };
+            let swipe = if dx == 0. { &[] } else { std::slice::from_ref(&swipe) };
+            let handle = crate::find::<super::PageHandle>(page).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let shown = &mut guard.as_mut().unwrap().page;
+            shown.step_inputs(&[], swipe, surface, &mut Host, |_, _, _| Tap::default()).unwrap();
+            let snapshot = shown.snapshot().unwrap();
+            snapshot.display.drawing().unwrap().commands.iter().map(|c| c.step).collect::<Vec<_>>()
+        };
+        let still = frame(1., 0.);
+        let [.., swiped] = [1.02, 1.04, 1.06].map(|now| frame(now, -20.));
+        assert_ne!(still, swiped);
+        ask(page, &[text("send"), int(1), list(&[int(1), text(action), list(&[])])]).unwrap();
+        let frames = [1.1, 1.15, 1.2, 1.25, 1.6].map(|now| frame(now, 0.));
+        assert!(crate::free(page));
+        [still, swiped].into_iter().chain(frames).collect()
+    };
+    for action in ["none", "select", "add", "remove", "move", "pin"] {
+        assert_eq!(play(action, 4), play(action, 0), "{action}");
+    }
+}

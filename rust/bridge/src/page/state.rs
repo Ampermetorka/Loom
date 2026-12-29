@@ -580,6 +580,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     };
                     let flags = integer::<u8>(flags)?;
                     live.page.suppress_row_motion(flags & 2 != 0);
+                    live.page.hold_row_content(flags & 4 != 0);
                     live.page.follow_row_moves(flags & 1 != 0, backdrop);
                     return Some(vec![1]);
                 }

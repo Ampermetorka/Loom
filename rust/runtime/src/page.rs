@@ -689,6 +689,10 @@ impl<'doc> Page<'doc> {
         self.layout.movers.updates.suppress_rows = suppress;
     }
 
+    pub fn hold_row_content(&mut self, holds: bool) {
+        self.layout.movers.updates.rigid_rows = holds;
+    }
+
     pub fn set_structural_animation(&mut self, duration: f64) {
         self.layout.structural_animation = duration;
     }
