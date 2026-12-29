@@ -399,6 +399,46 @@ fn raw_inputs_use_locale_fields_for_numbers_dates_and_amounts() {
 }
 
 #[test]
+fn raw_currency_percent_sizes_and_days_use_fields_on_open_and_update() {
+    extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
+        if kind != host::LOCALE_FIELDS { return }
+        let fields = host::with_fast_request(request, |bytes| match bytes {
+            [56, 2, 0, 0, 0, 3, 7, ..] => vec![text("¥7")],
+            [56, 2, 0, 0, 0, 3, 9, ..] => vec![text("¥9")],
+            [58, 2, 0, 0, 0, ..] => vec![text("1 minute ago")],
+            [59, 1, 0, 0, 0, ..] => vec![num(1.5), int(1), text("1.5 kB")],
+            [67, 2, 0, 0, 0, ..] => vec![num(-32400.), num(54000.)],
+            [85, 3, 0, 0, 0, ..] => vec![text("50%")],
+            [86, 2, 0, 0, 0, ..] => vec![text("USD"), text("US Dollar")],
+            _ => vec![],
+        });
+        if let Some(fields) = fields {
+            host::answer(request, Some(&[b"LPI1".to_vec(), list(&fields)].concat()));
+        }
+    }
+    let document = motion_tests::test_document(r#"
+        state n = 7
+        VStack {
+            Rect().height(formatCurrency(n, "JPY") == "¥" + str(n) ? n : 0)
+            Rect().height(relativeDate(0, 60) == "1 minute ago" ? 11 : 0)
+            Rect().height(formatFileSize(1500) == "1.5 kB" ? 12 : 0)
+            Rect().height(dateDayRange(["seconds": 0], "Asia/Tokyo")[0].seconds == -32400 ? 13 : 0)
+            Rect().height(formatPercent(0.5, 0, "en_US") == "50%" ? 14 : 0)
+            Rect().height(currencyName("USD", "en_US") == "US Dollar" ? 15 : 0)
+        }
+    "#);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, locale));
+    assert_eq!(page.state, crate::DONE);
+    assert_eq!(heights(page.id), [7., 11., 12., 13., 14., 15.]);
+    let events = list(&[list(&[int(0), int(0), int(9)])]);
+    let packet = commands(&[events, list(&[])]);
+    assert_eq!(step(page.id, Some(&packet), Output::Advance).state, crate::DONE);
+    assert_eq!(heights(page.id), [9., 11., 12., 13., 14., 15.]);
+    assert!(crate::free(page.id));
+}
+
+#[test]
 fn raw_durations_and_local_times_survive_a_theme_change_without_host_builtins() {
     extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
         if kind != host::LOCALE_FIELDS { return }
