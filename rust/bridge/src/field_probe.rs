@@ -84,10 +84,39 @@ const EMPTY: Hit = Hit {
     at_glyph: false, available: false, parts: FAILED_ANSWER,
 };
 
+#[derive(Default)]
+struct Stops {
+    prefix: usize,
+    size: usize,
+    rtl: Option<bool>,
+    lines: std::collections::HashMap<usize, Option<CaretPlaces>>,
+}
+
+type Saved = std::sync::Mutex<Stops>;
+
 struct Block<'a> {
     shape: Shape,
     rows: &'a [Row],
+    stops: Option<&'a Saved>,
     text: FieldText<'a>,
+}
+
+impl Block<'_> {
+    fn measure(&self, line: usize) -> Option<CaretPlaces> {
+        if !self.shape.mixed { return None; }
+        self.text.caret_places(line, |byte| self.glyph_x(line, byte), |byte| {
+            let g = (self.shape.glyph)(self.shape.block, line as u32, byte as u32);
+            GlyphEdges { byte: g.byte as usize, left: g.left.into(), right: g.right.into(), count: g.count as usize, rtl: g.rtl }
+        })
+    }
+
+    fn places<T>(&self, line: usize, read: impl FnOnce(Option<&CaretPlaces>) -> T) -> T {
+        if let Some(mut stops) = self.stops.and_then(|s| s.try_lock().ok()) {
+            let saved = stops.lines.entry(line).or_insert_with(|| self.measure(line));
+            return read(saved.as_ref());
+        }
+        read(self.measure(line).as_ref())
+    }
 }
 
 impl ShapedField for Block<'_> {
@@ -102,16 +131,20 @@ impl ShapedField for Block<'_> {
     fn width(&self, line: usize, _: usize) -> f64 { self.rows[line].width }
 
     fn caret_places(&self, line: usize) -> Option<CaretPlaces> {
-        if !self.shape.mixed { return None; }
-        self.text.caret_places(line, |byte| self.glyph_x(line, byte), |byte| {
-            let g = (self.shape.glyph)(self.shape.block, line as u32, byte as u32);
-            GlyphEdges { byte: g.byte as usize, left: g.left.into(), right: g.right.into(), count: g.count as usize, rtl: g.rtl }
-        })
+        self.places(line, |places| places.cloned())
+    }
+
+    fn caret_x(&self, line: usize, unit: usize) -> Option<f64> {
+        self.places(line, |places| places?.place(unit).map(|p| p.x))
     }
 
     fn is_right_to_left(&self, line: usize) -> bool {
-        self.rows.get(line).is_some_and(|row| row.rtl)
-            || self.shape.mixed && self.rows.len() == 1 && self.text.is_right_to_left(line)
+        if self.rows.get(line).is_some_and(|row| row.rtl) { return true; }
+        if !self.shape.mixed || self.rows.len() != 1 { return false; }
+        if let Some(mut stops) = self.stops.and_then(|s| s.try_lock().ok()) {
+            return *stops.rtl.get_or_insert_with(|| self.text.is_right_to_left(line));
+        }
+        self.text.is_right_to_left(line)
     }
 
     fn extents(&self, line: usize, bytes: std::ops::Range<usize>, mut emit: impl FnMut(std::ops::RangeInclusive<f64>)) {
@@ -133,10 +166,15 @@ struct Query {
 }
 
 impl Query {
-    fn perform(self, edit: &TextEdit, prefix: &str, rows: &[Row]) -> Option<Hit> {
+    fn perform(self, edit: &TextEdit, prefix: &str, rows: &[Row], stops: Option<&Saved>) -> Option<Hit> {
         let Query { shape: s, kind, offset, step, point } = self;
         let lines = rows.iter().map(|r| Line { start: r.start, end: r.end, lead: r.lead, baseline: r.baseline }).collect::<Vec<_>>();
-        let block = Block { rows, shape: s, text: FieldText { edit, prefix, lines: &lines } };
+        if let Some(mut saved) = stops.and_then(|s| s.try_lock().ok())
+            && (saved.prefix != prefix.len() || saved.size != edit.text().len())
+        {
+            *saved = Stops { prefix: prefix.len(), size: edit.text().len(), ..Stops::default() };
+        }
+        let block = Block { rows, stops, shape: s, text: FieldText { edit, prefix, lines: &lines } };
         let rules = field_rules(None);
         let ends;
         let bytes = if s.secure {
@@ -208,14 +246,58 @@ impl Query {
     }
 }
 
+use super::super::{ShownRange, NO_RANGE};
+use loom_runtime::controls::{characters::WordMap, caret::location};
+
+fn with_text<T: Copy>(id: u64, text: *const u8, size: usize, missing: T, action: impl FnOnce(&TextEdit) -> Option<T>) -> T {
+    if id == 0 {
+        return code_text(text, size, missing, |text| action(&TextEdit::new(text, 0, false)).unwrap_or(missing));
+    }
+    find::<Editor>(id).and_then(|editor| action(&editor.lock().ok()?.edit)).unwrap_or(missing)
+}
+
+fn unit(edit: &TextEdit, cuts: &[usize], offset: usize, action: u32, forward: bool, windows: bool) -> Option<ShownRange> {
+    let rules = field_rules(None);
+    let mut words = WordMap::default();
+    let at = edit.snapped(offset);
+    if action <= 2 {
+        words.update(&rules, edit.text()).ok()?;
+    } else if action <= 5 {
+        words.update_with_breaks(&rules, edit.text(), |start, run| {
+            let lo = cuts.partition_point(|&cut| cut <= start);
+            let end = start + run.encode_utf16().count();
+            std::borrow::Cow::Owned(cuts[lo..].iter().take_while(|&&cut| cut < end).map(|&cut| cut - start).collect())
+        }).ok()?;
+    }
+    let point = |at| at..at;
+    let range = match action {
+        1 => words.word_at(at),
+        2 => point(words.move_word(at, forward)),
+        3 => words.dictionary_word(at),
+        4 => point(words.dictionary_step(edit, at, forward, windows)),
+        5 => words.double_click(at)?,
+        6 => point(edit.before(&rules, at).ok()?),
+        7 => point(edit.after(&rules, at).ok()?),
+        8 => point(edit.erased_before(&rules, at).ok()?),
+        9 => point(edit.grapheme_boundary(&rules, at, false).ok()?),
+        10 => point(edit.character_for_utf16(&rules, at, false).ok()?),
+        11 => point(edit.utf16_for_character(&rules, offset).ok()?),
+        _ => return None,
+    };
+    Some(ShownRange { start: range.start as isize, end: range.end as isize })
+}
+
 control_calls! {
-    fn loom_field_hit(id:u64, shape:Shape, rows:*const Row, count:usize, text:*const u8, size:usize, prefix:*const u8, head:usize, kind:u32, offset:usize, step:i64, x:f64, y:f64) -> Hit = EMPTY,
+    fn loom_field_location(text:*const u8, length:usize, old:*const u8, size:usize, start:usize, end:usize) -> usize = 0,
+        code_text(text, length, 0, |text| code_text(old, size, 0, |old| location(&field_rules(None), text, old, start..end).unwrap_or(0)));
+    fn loom_field_unit(id:u64, text:*const u8, size:usize, cuts:*const usize, count:usize, offset:usize, action:u32, forward:bool, windows:bool) -> ShownRange = NO_RANGE,
+        lend(cuts, count, |cuts| with_text(id, text, size, NO_RANGE, |edit| unit(edit, cuts.unwrap_or_default(), offset, action, forward, windows)));
+    fn loom_field_stops() -> LoomBridgeAnswer = FAILED_ANSWER, crate::keep(|_| 0, || Some(Saved::default()));
+    fn loom_field_hit(id:u64, stops:u64, shape:Shape, rows:*const Row, count:usize, text:*const u8, size:usize, prefix:*const u8, head:usize, kind:u32, offset:usize, step:i64, x:f64, y:f64) -> Hit = EMPTY,
         code_text(prefix, head, EMPTY, |prefix| lend(rows, count, |rows| {
             let Some(rows) = rows else { return EMPTY };
             let query = Query { shape, kind, offset, step, point: Point { x, y } };
-            if id == 0 {
-                return code_text(text, size, EMPTY, |text| query.perform(&TextEdit::new(text, 0, false), prefix, rows).unwrap_or(EMPTY));
-            }
-            find::<Editor>(id).and_then(|editor| query.perform(&editor.lock().ok()?.edit, prefix, rows)).unwrap_or(EMPTY)
+            let stops = (stops != 0).then(|| find::<Saved>(stops)).flatten();
+            with_text(id, text, size, EMPTY, |edit| query.perform(edit, prefix, rows, stops.as_deref()))
         }));
 }

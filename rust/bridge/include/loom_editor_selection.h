@@ -33,7 +33,8 @@ typedef struct {
     bool atGlyph, available;
     LoomBridgeAnswer parts;
 } LoomFieldHit;
-LoomFieldHit loom_field_hit(uint64_t id, LoomFieldShape shape, const LoomFieldHitLine *lines, size_t count, const uint8_t *text, size_t size,
+LoomBridgeAnswer loom_field_stops(void);
+LoomFieldHit loom_field_hit(uint64_t id, uint64_t stops, LoomFieldShape shape, const LoomFieldHitLine *lines, size_t count, const uint8_t *text, size_t size,
                             const uint8_t *prefix, size_t head, uint32_t kind, size_t offset, int64_t step, double x, double y);
 
 typedef struct {

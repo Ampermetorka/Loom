@@ -91,6 +91,17 @@ public final class Field {
     private let secretName: String
     var ownsInput: Bool { element?.style.secretField == secretName }
     private var contents: LoomFieldEditor
+    private weak var shaped: TextBlock?
+    private var stops: LoomBridgeObject?
+
+    func caretStops(_ block: TextBlock) -> LoomBridgeObject? {
+        if block !== shaped {
+            shaped = block
+            stops = block.isTwoWay ? try? LoomBridgeObject(loom_field_stops()) : nil
+        }
+        return stops
+    }
+
     var editor: LoomFieldEditor {
         get { contents }
         _modify {
@@ -276,6 +287,7 @@ struct FieldLayout {
     private let wraps: Bool
     private let mirrored: Bool
     let prefix: Int
+    private let stops: LoomBridgeObject?
     private let opening: String
     private let hasSuffix: Bool
     let showsHint: Bool
@@ -294,6 +306,7 @@ struct FieldLayout {
         mirrored = !multiline && (isSearch && !showsHint ? edit.marked?.lowerBound != 0 && LoomTextDirection.startsRightToLeft(edit.committedText)
             : e.rightToLeft && (e.kind == .searchField || e.kind == .tokenField || e.style.textAlign == .end))
         block = Field.block(e, type, width: plain.width, text: edit.text)
+        stops = field?.caretStops(block)
         search = e.kind == .searchField ? SearchLayout(e, block: block, images: type.images, focused: field != nil || texts.search(e) != nil, hasText: !edit.text.isEmpty) : nil
         area = search?.area ?? (e.kind == .tokenField ? type.tokens(e).area(e) : plain)
         overflow = multiline ? max(0, Double(block.size.height - area.height) + Field.margin * 2) : 0
@@ -353,8 +366,9 @@ struct FieldLayout {
             LoomFieldHitLine(start: block.start(i), end: block.end(i), lead: block.lead(i, width: Double(area.width), align: align),
                           baseline: block.baselines[i], width: block.widths[i], rtl: block.isRightToLeft(i))
         }
+        defer { withExtendedLifetime(stops) {} }
         return edit.withEditor { id, text in
-            loom_field_hit(id, shape, rows, rows.count, text, text.count, head, head.count, query.rawValue, max(0, offset), Int64(step), point.x, point.y)
+            loom_field_hit(id, stops?.id ?? 0, shape, rows, rows.count, text, text.count, head, head.count, query.rawValue, max(0, offset), Int64(step), point.x, point.y)
         }
     }
 

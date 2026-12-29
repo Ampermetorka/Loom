@@ -11430,7 +11430,7 @@ extern "C" fn loom_shown_holds(start: isize, length: isize, limit: isize) -> boo
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_shown_range(text: *const u8, count: usize, offset: isize, utf16: bool, paragraph: bool) -> ShownRange {
-    guard(NO_RANGE, || shown_string(text, count, |s| {
+    guard(NO_RANGE, || code_text(text, count, None, |s| {
         let range = if paragraph {
             shown_text::paragraph(s, offset.max(0) as usize, utf16)
         } else {
