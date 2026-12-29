@@ -33,6 +33,7 @@ pub(crate) mod clock;
 mod deliveries;
 mod scenarios;
 mod live;
+mod mockups;
 #[cfg(feature = "language-server")]
 use loom_tools::budget;
 #[cfg(feature = "language-server")]
@@ -121,6 +122,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
             match request.string("operation")? {
                 "profile" => scenarios::profile(&request),
                 "live" => live::call(&request),
+                "mockup" => mockups::call(&request),
                 "step" => fixtures::call(&request),
                 "contracts" => contracts::call(&request),
                 _ => return None,
