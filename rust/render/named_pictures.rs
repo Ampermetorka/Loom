@@ -96,22 +96,36 @@ pub fn loom_host_page_borrowed_picture(id: u32, scale: f64, template: bool, host
 mod hosted_frames;
 
 type Relation = extern "C" fn(char_p::Raw, char_p::Raw) -> u8;
-thread_local! { static RELATION: Cell<Option<Relation>> = const { Cell::new(None) }; }
+type SameContent = Rc<dyn Fn(&str, &str) -> Option<bool>>;
+thread_local! { static RELATION: RefCell<Option<SameContent>> = const { RefCell::new(None) }; }
 
 #[ffi_export]
 pub fn loom_host_page_image_relation(ask: Option<Relation>) {
-    RELATION.set(ask);
+    RELATION.set(ask.map(|ask| Rc::new(move |old: &str, new: &str| {
+        let old = char_p::Box::try_from(old.to_owned()).ok()?;
+        let new = char_p::Box::try_from(new.to_owned()).ok()?;
+        match ask(old.as_ref().into(), new.as_ref().into()) {
+            1 => Some(false),
+            2 => Some(true),
+            _ => None,
+        }
+    }) as SameContent));
 }
 
 fn same_content(old: &str, new: &str) -> Option<bool> {
-    let ask = RELATION.get()?;
-    let old = char_p::Box::try_from(old.to_owned()).ok()?;
-    let new = char_p::Box::try_from(new.to_owned()).ok()?;
-    match ask(old.as_ref().into(), new.as_ref().into()) {
-        1 => Some(false),
-        2 => Some(true),
-        _ => None,
-    }
+    RELATION.with_borrow(Clone::clone)?(old, new)
+}
+
+fn is_hosted(name: &str) -> bool {
+    same_content(name, name).is_some()
+}
+
+struct PageChange {
+    old: String,
+    next: String,
+    fades: bool,
+    epoch: u64,
+    seen: u64,
 }
 
 struct HostedFade {
@@ -380,6 +394,7 @@ pub struct NamedPictures {
     fades: HashMap<u32, LeavingPicture>,
     pub(crate) time: f64,
     changes: HashMap<u64, HostedFade>,
+    page_changes: HashMap<u64, PageChange>,
     is_asked: bool,
     arrivals: u64,
     firsts: first_pictures::FirstPictures,
@@ -627,8 +642,18 @@ impl NamedPictures {
             change
         } else {
             let Some((old, _, _)) = page.layout.image_fade(element) else { return ImageTransition::Page };
+            let answer = |fades| if fades { ImageTransition::Page } else { ImageTransition::Immediate };
+            let epoch = ASSET_EPOCH.get();
+            if let Some(known) = self.page_changes.get_mut(&key).filter(|known| known.old == old && known.next == name && known.epoch == epoch) {
+                known.seen = self.frame;
+                return answer(known.fades);
+            }
             match same_content(old, name) {
-                None => return ImageTransition::Page,
+                None => {
+                    let fades = !is_hosted(old) && !is_hosted(name);
+                    self.page_changes.insert(key, PageChange { old: old.to_owned(), next: name.to_owned(), fades, epoch, seen: self.frame });
+                    return answer(fades);
+                }
                 Some(true) => return ImageTransition::Immediate,
                 Some(false) => HostedFade {
                     old: old.to_owned(), next: name.to_owned(), start: None, seen: self.frame, time: self.time,
@@ -713,6 +738,7 @@ impl NamedPictures {
         self.revision = Some(revision);
         self.is_asked = false;
         self.changes.retain(|_, change| change.seen == self.frame);
+        self.page_changes.retain(|_, change| change.seen == self.frame);
         self.firsts.keep(self.frame, |identity| page.session.instances().iter().any(|instance| instance.identity == identity));
         Ok(())
     }
@@ -1109,6 +1135,68 @@ mod tests {
     fn a_page_may_outlive_the_pictures_of_its_thread() {
         thread_local! { static PAGE: std::cell::RefCell<NamedPictures> = std::cell::RefCell::default(); }
         std::thread::spawn(|| PAGE.with_borrow_mut(|page| page.session = loom_image_session())).join().unwrap();
+    }
+
+    #[test]
+    fn a_picture_of_the_app_takes_the_place_of_an_icon_or_of_nothing_at_once() {
+        use crate::desktop::runtime_render::DesktopMeasurer;
+        use loom_render::{list::{Layer, Trust}, runtime::{Page, PageEvent, PageSurface, SlotId, StateInput}};
+        let _guard = super::super::tests::exclusive();
+        let options = loom_compiler::Options {
+            trust: loom_compiler::Trust::App,
+            prelude: None,
+            libraries: &loom_compiler::libraries::Libraries::standard(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        let questions = Rc::new(Cell::new(0));
+        let asked = questions.clone();
+        let relation = move |old: &str, new: &str| {
+            asked.set(asked.get() + 1);
+            let is_from_app = |name| ["heart", "bell"].contains(&name);
+            (is_from_app(old) && is_from_app(new)).then_some(old == new)
+        };
+        let previous = RELATION.replace(Some(Rc::new(relation)));
+        let change = |from: &str, to: &str| {
+            let source = format!("state name = \"{from}\"\nImage(name).crossfade(0.4).frame(width: 40, height: 40)");
+            let bytes = loom_compiler::compile(&source, &options).unwrap().document.encoded().unwrap();
+            let surface = |now| PageSurface { viewport: Size { width: 40., height: 40. }, now, ..Default::default() };
+            let mut host = DesktopMeasurer::new(1.);
+            let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0.), &mut host).unwrap();
+            let (mut pictures, mut rows) = (NamedPictures::default(), PageImages::default());
+            let mut draw = |now, events: &[PageEvent<'_>]| {
+                let snapshot = page.step(events, &[], surface(now), &mut host).unwrap();
+                pictures.prepare(&mut rows, &snapshot).unwrap();
+                let list = rows.drawing(&snapshot.display.layers[0], (&snapshot).into()).unwrap();
+                let handles: Vec<_> = list.pictures.iter().map(|picture| picture.handle).collect();
+                (handles, list.layers.iter().any(|layer| matches!(layer, Layer::CrossFade { .. })))
+            };
+            let (old, _) = draw(0., &[]);
+            questions.set(0);
+            let frames = [draw(1., &[PageEvent::Set(SlotId(0), StateInput::Text(to))]), draw(1.1, &[]), draw(1.2, &[])];
+            let asked = questions.get();
+            let (new, _) = draw(2., &[]);
+            assert_eq!((old.len(), new.len()), (usize::from(!from.is_empty()), usize::from(!to.is_empty())));
+            (frames, old, new, asked)
+        };
+        for (from, to) in [("leaf", "star"), ("", "star"), ("leaf", "")] {
+            let (frames, old, new, asked) = change(from, to);
+            let mut both = [old, new].concat();
+            both.sort_unstable();
+            for (mut handles, is_fading) in frames.into_iter().skip(1) {
+                handles.sort_unstable();
+                assert_eq!((handles, is_fading), (both.clone(), true), "{from:?} to {to:?}");
+            }
+            assert!(asked <= 3, "{from:?} to {to:?} asked {asked} times");
+        }
+        for (from, to) in [("", "heart"), ("heart", ""), ("leaf", "heart"), ("heart", "leaf"), ("heart", "bell")] {
+            let (frames, _, new, asked) = change(from, to);
+            assert_eq!(frames, [1., 1.1, 1.2].map(|_| (new.clone(), false)), "{from:?} to {to:?}");
+            assert!(asked <= 3, "{from:?} to {to:?} asked {asked} times");
+        }
+        RELATION.set(previous);
     }
 
     #[test]
