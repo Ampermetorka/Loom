@@ -1249,7 +1249,13 @@ impl<'doc> Page<'doc> {
 
     fn advance_scrolls(&mut self, host: &mut impl TextHost, viewport: Size, moment: Moment) -> Result<bool> {
         self.session.dispatch_scrolls(&mut self.layout)?;
-        let moved = self.layout.move_scrolls(&mut self.session, host, viewport, moment)?;
+        let moved = self.layout.move_scrolls_with_jumps(&mut self.session, host, viewport, moment, |scroll| {
+            if let Some(interaction) = self.interaction.as_mut()
+                && interaction.controls.glide_owner() == Some(scroll)
+            {
+                interaction.controls.stop_glide();
+            }
+        })?;
         self.session.dispatch_scrolls(&mut self.layout)?;
         moved.strips.into_iter().for_each(|strip| self.slides.stop(strip));
         self.pager_turns.extend(moved.turns);
@@ -4422,9 +4428,6 @@ impl<'doc> Page<'doc> {
             }
             self.sync_controls()?;
             let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
-            if self.layout.take_jump() {
-                interaction.controls.stop_glide();
-            }
             for choice in &mut interaction.view.choices {
                 choice.scroll(|instance| {
                     let id = self.session.instances().get(instance as usize)?.identity;
