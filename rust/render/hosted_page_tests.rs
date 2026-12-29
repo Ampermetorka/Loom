@@ -6,7 +6,22 @@ use std::cell::RefCell;
 const APP: u32 = 2;
 const BACKGROUND: u32 = 0xefef_f3ff;
 const SIZE: [f64; 2] = [200., 200.];
-const HELD: i64 = 4096 | 16 | 262144;
+const RESTING: i64 = 4096 | 16;
+const HELD: i64 = RESTING | 262144;
+const SHARP: i64 = RESTING | 64;
+const RIGHT_TO_LEFT: i64 = 2;
+const REDUCED_MOTION: i64 = 4;
+
+#[path = "hosted_motion_tests.rs"]
+mod motion;
+#[path = "hosted_pointer_tests.rs"]
+mod pointer;
+#[path = "hosted_row_tests.rs"]
+mod rows;
+#[path = "hosted_time_tests.rs"]
+mod time;
+#[path = "hosted_transition_tests.rs"]
+mod transitions;
 
 fn int(n: i64) -> Vec<u8> {
     [&[3][..], &n.to_le_bytes()].concat()
@@ -26,6 +41,10 @@ fn text(s: &str) -> Vec<u8> {
 
 fn list(items: &[Vec<u8>]) -> Vec<u8> {
     [&[6][..], &(items.len() as u32).to_le_bytes(), &items.concat()].concat()
+}
+
+fn way(path: &[Option<i64>]) -> Vec<u8> {
+    list(&path.iter().map(|part| part.map_or(vec![0], int)).collect::<Vec<_>>())
 }
 
 fn read(answer: loom_bridge::LoomBridgeAnswer) -> Vec<u8> {
@@ -67,12 +86,14 @@ impl<'a> Reader<'a> {
 
     fn value(&mut self) -> String {
         match self.byte() {
-            0 => String::new(),
+            0 => "null".into(),
             1 => "false".into(),
             2 => "true".into(),
             3 => self.whole().to_string(),
             4 => self.number().to_string(),
             5 => self.text(),
+            6 => self.values().concat(),
+            7 => (0..self.count()).map(|_| [self.text(), self.value()].concat()).collect(),
             tag => panic!("value {tag}"),
         }
     }
@@ -94,6 +115,8 @@ extern "C" fn answer(_: u64, kind: u32, request: u64, length: usize) {
     let width = match question.value().as_str() {
         "Send" => 30.,
         "Above" => 37.,
+        "Ab" if cfg!(windows) => 17.,
+        "Two" => 25.,
         digits => 8. * digits.len() as f64,
     };
     let size = [b"LPI1".to_vec(), list(&[num(width), num(16.)])].concat();
@@ -107,9 +130,15 @@ thread_local! {
 struct Page {
     id: u64,
     size: [f64; 2],
+    scale: f64,
+    flags: i64,
     now: f64,
+    next: f64,
+    slides: Vec<Vec<u8>>,
+    left: Option<i64>,
     slots: Vec<String>,
     calls: Vec<String>,
+    changed: Vec<usize>,
     wake: f64,
     source: Option<(usize, i64, i64)>,
     around: Option<(Box<Page>, &'static str)>,
@@ -137,7 +166,22 @@ impl Page {
         let opened = loom_bridge::loom_page_open_hosted(bytes.as_ptr(), bytes.len(), APP, config.as_ptr(), config.len(), 1, Some(answer));
         assert_eq!((opened.state, opened.reason), (0, 0));
         let slots = document.state.iter().map(|slot| slot.name.to_string()).collect();
-        let mut page = Self { id: opened.id, size, now: 0., slots, calls: Vec::new(), wake: f64::INFINITY, source: None, around: None };
+        let mut page = Self {
+            id: opened.id,
+            size,
+            scale: 1.,
+            flags: HELD,
+            now: 0.,
+            next: 0.5,
+            slides: Vec::new(),
+            left: None,
+            slots,
+            calls: Vec::new(),
+            changed: Vec::new(),
+            wake: f64::INFINITY,
+            source: None,
+            around: None,
+        };
         page.send(&[int(2), int(0)]);
         page.request(&[text("projectChanges"), list(&[])]);
         page.request(&[text("resume")]);
@@ -147,7 +191,7 @@ impl Page {
     fn surface(&self) -> Vec<u8> {
         let field = list(&[num(8.), flag(false), flag(true)]);
         list(&[
-            num(self.size[0]), num(self.size[1]), num(self.now), num(1.), num(1.), int(HELD), vec![0], int(1),
+            num(self.size[0]), num(self.size[1]), num(self.now), num(self.scale), num(self.scale), int(self.flags), vec![0], int(1),
             vec![0], vec![0], list(&[]), field, vec![0],
         ])
     }
@@ -166,9 +210,7 @@ impl Page {
         let mut reader = Reader(reply);
         reader.count();
         self.wake = reader.number();
-        for _ in 0..reader.count() {
-            reader.count();
-        }
+        self.changed = (0..reader.count()).map(|_| reader.count()).collect();
         for _ in 0..reader.count() {
             match reader.byte() & 127 {
                 2 => assert!(!reader.text().is_empty() && reader.values().len() < 9),
@@ -188,9 +230,22 @@ impl Page {
         self.send(&[int(0), int(slot as i64), value]);
     }
 
+    fn observe(&mut self, command: &[Vec<u8>]) -> Vec<u8> {
+        let packet = [b"LPI1".to_vec(), list(command)].concat();
+        read(loom_bridge::loom_page_observe(self.id, packet.as_ptr(), packet.len()))
+    }
+
+    fn tick(&mut self) {
+        let clock = [&b"LPI0"[..], &self.now.to_le_bytes()].concat();
+        assert_eq!(loom_bridge::loom_page_advance(self.id, clock.as_ptr(), clock.len()).state, 0);
+    }
+
     fn point(&mut self, [x, y]: [f64; 2], event: &[Vec<u8>]) {
-        let place = list(&[num(x), num(y), int(0), flag(true)]);
-        let packet = [b"LPI1".to_vec(), list(&[self.surface(), list(&[]), place, list(&[list(event)])])].concat();
+        self.input(&[num(x), num(y), int(0), flag(true)], &[list(event)]);
+    }
+
+    fn input(&mut self, place: &[Vec<u8>], events: &[Vec<u8>]) {
+        let packet = [b"LPI1".to_vec(), list(&[self.surface(), list(&[]), list(place), list(events)])].concat();
         let reply = read(loom_bridge::loom_page_input(self.id, packet.as_ptr(), packet.len()));
         assert!(reply.starts_with(b"LPU1"));
         let (body, end) = reply.split_at(reply.len() - 4);
@@ -227,8 +282,7 @@ impl Page {
             self.source = Some((slot, generation, elapsed + 250));
         }
         self.request(&[text("render"), self.surface(), list(&[])]);
-        let wanted = [b"LPI1".to_vec(), list(&[text("loadMore")])].concat();
-        let wanted = read(loom_bridge::loom_page_observe(self.id, wanted.as_ptr(), wanted.len()));
+        let wanted = self.observe(&[text("loadMore")]);
         let mut wanted = Reader(&wanted);
         while !wanted.0.is_empty() {
             let id = wanted.text();
@@ -236,8 +290,18 @@ impl Page {
         }
     }
 
-    fn show(&mut self, now: f64) {
+    fn whole(&self) -> &Page {
+        self.around.as_ref().map_or(self, |(around, _)| around)
+    }
+
+    fn show(&mut self) {
+        let now = self.next;
         self.frame(now);
+        let slides = std::mem::take(&mut self.slides);
+        if !slides.is_empty() {
+            assert_eq!(self.observe(&[text("slideRows"), list(&slides)]), [1]);
+            self.tick();
+        }
         window::loom_host_page_begin_at(now);
         window::loom_host_scene_parts(false);
         window::loom_host_page_part(0, 0);
@@ -246,9 +310,9 @@ impl Page {
             let name = std::ffi::CString::new(format!("\u{1f}{}:{name}", around.id)).unwrap();
             assert!(window::loom_host_page_child(name.as_c_str().into(), self.id, BACKGROUND, false));
         }
-        let whole = self.around.as_ref().map_or(&*self, |(around, _)| around);
+        let whole = self.whole();
         let [width, height] = whole.size.map(|side| side as f32);
-        assert!(window::loom_host_page_place(whole.id, width, height, 1., 0., 0., 1., 1., false, BACKGROUND));
+        assert!(window::loom_host_page_place(whole.id, width, height, whole.scale as f32, 0., 0., 1., 1., false, BACKGROUND));
     }
 }
 
@@ -263,16 +327,18 @@ type Step = Box<dyn Fn(&mut Page)>;
 struct Show {
     page: Page,
     steps: Vec<Step>,
-    time: f64,
     calls: Vec<Vec<String>>,
 }
 
 fn play(page: Page, steps: Vec<Step>) -> (Vec<Vec<String>>, Vec<u8>) {
+    let (_, calls, picture) = film(page, steps);
+    (calls, picture)
+}
+
+fn film(page: Page, steps: Vec<Step>) -> (Page, Vec<Vec<String>>, Vec<u8>) {
     extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) {
         SHOWN.with_borrow_mut(|shown| {
-            let shown = shown.as_mut().unwrap();
-            shown.time += 0.5;
-            shown.page.show(shown.time);
+            shown.as_mut().unwrap().page.show();
         });
     }
     extern "C" fn step(index: u32) -> bool {
@@ -287,13 +353,35 @@ fn play(page: Page, steps: Vec<Step>) -> (Vec<Vec<String>>, Vec<u8>) {
     extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
     extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
     extern "C" fn key(_: u32, _: u32, _: u32) {}
-    SHOWN.set(Some(Show { page, steps, time: 0., calls: Vec::new() }));
+    let ([width, height], scale) = (page.whole().size.map(|side| side as f32), page.scale as f32);
+    SHOWN.set(Some(Show { page, steps, calls: Vec::new() }));
     let file = std::env::temp_dir().join(format!("loom-hosted-page-{}.png", std::process::id()));
     let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
-    assert!(window::loom_host_capture(path.as_c_str().into(), 200., 200., 1., frame, mouse, scroll, key, step));
+    assert!(window::loom_host_capture(path.as_c_str().into(), width, height, scale, frame, mouse, scroll, key, step));
     let picture = std::fs::read(&file).unwrap();
     std::fs::remove_file(file).unwrap();
-    (SHOWN.take().unwrap().calls, picture)
+    let Show { page, calls, .. } = SHOWN.take().unwrap();
+    (page, calls, picture)
+}
+
+fn pixels(picture: &[u8]) -> image::RgbaImage {
+    image::load_from_memory(picture).unwrap().to_rgba8()
+}
+
+fn apart(picture: &[u8], other: &[u8]) -> Vec<u8> {
+    let [picture, other] = [picture, other].map(pixels);
+    assert_eq!(picture.dimensions(), other.dimensions());
+    picture.iter().zip(other.iter()).map(|(a, b)| a.abs_diff(*b)).collect()
+}
+
+fn frames(name: &str) -> Vec<Vec<u8>> {
+    const FRAMES: &[u8] = include_bytes!("../../Devkit/desktop/Tests/LoomDesktopTests/CheckScreens/RustHostedPage.json.zst");
+    static TEXT: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| loom_wire_bytes::decode_zstandard(FRAMES, 32_972_922).unwrap());
+    let text = std::str::from_utf8(&TEXT).unwrap();
+    let from = text.find(&format!("\"{name}\":[")).unwrap();
+    let case = &text[from..];
+    let pictures = case[..case.find(']').unwrap()].split("\"picture\":\"").skip(1);
+    pictures.map(|picture| loom_wire_bytes::decode_base64(picture[..picture.find('"').unwrap()].as_bytes()).unwrap()).collect()
 }
 
 struct Recorded {
@@ -324,7 +412,7 @@ fn recorded(name: &str) -> Vec<Recorded> {
 }
 
 fn same(name: &str, picture: &[u8], expected: &[u8], letters: [u32; 4]) {
-    let [shown, known] = [picture, expected].map(|bytes| image::load_from_memory(bytes).unwrap().to_rgba8());
+    let [shown, known] = [picture, expected].map(pixels);
     assert_eq!(shown.dimensions(), known.dimensions(), "{name}");
     let [x, y, width, height] = letters;
     let allowed = if cfg!(target_os = "linux") { 1 } else { 255 };
@@ -337,7 +425,10 @@ fn same(name: &str, picture: &[u8], expected: &[u8], letters: [u32; 4]) {
 }
 
 fn act(act: impl Fn(&mut Page) + 'static) -> Step {
-    Box::new(act)
+    Box::new(move |page| {
+        act(page);
+        page.next += 0.5;
+    })
 }
 
 fn rest() -> Step {

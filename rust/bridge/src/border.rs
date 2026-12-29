@@ -3071,7 +3071,7 @@ pub extern "C" fn loom_page_input(id: u64, commands: *const u8, length: usize) -
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_point_out(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
+pub extern "C" fn loom_page_point_out(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(commands, length, |data| {
             crate::page::interaction::point_out(id, data)

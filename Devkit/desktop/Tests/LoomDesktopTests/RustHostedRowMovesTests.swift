@@ -11,14 +11,13 @@ final class RustHostedRowMovesTests: XCTestCase {
     private let source = """
     state rows = [1, 2, 3, 4]
     state head = 0
-    state round = 0
     ZStack(alignment: .topLeading) {
         VStack(alignment: .leading, spacing: 4) {
             Rect().frame(width: 10, height: head)
             for row in rows key row {
                 HStack(spacing: 6) {
                     ZStack { }.frame(width: 30, height: 20).background("#c0\\(row + 10)20").id("part-\\(row)")
-                    ZStack { }.frame(width: 60, height: 12).background("#10\\(row + 10)a0").cornerRadius(row == 3 ? round : 6)
+                    ZStack { }.frame(width: 60, height: 12).background("#10\\(row + 10)a0").cornerRadius(row == 3 ? 0 : 6)
                 }.padding(5).background(row % 2 == 0 ? "#50\\(row + 10)40" : "#00000000").opacity(row == 2 ? 0.6 : 1).id("row-\\(row)")
             }
         }
@@ -27,10 +26,9 @@ final class RustHostedRowMovesTests: XCTestCase {
 
     private let steps = ["slide", "wait 0.1", "wait 0.1", "again", "wait 0.1", "part", "wait 0.2", "wait 0.4", "cut", "wait 0.1", "wait 0.2", "wait 0.2", "leave", "wait 0.1", "wait 0.1", "back", "wait 0.1", "wait 0.5"]
 
-    private func picture(after count: Int, rust: Bool, scale: Double, rightToLeft: Bool, round: Int = 0) throws -> Data {
-        if !rust && RustHostedPage.rustOnly { return try reference.next(name).picture }
-        hold(RustHostedPage.isOn, rust) { RustHostedPage.isOn = $0 }
-        let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: ["round": .int(round)], rightToLeft: rightToLeft)
+    private func picture(after count: Int) throws -> Data {
+        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
+        let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
         screen.clock.uptime = { 0 }
         var time = 1.0, ghost: AnyObject?, frame = CGRect.zero
         func element(_ id: String) throws -> Element { try LoomDesktopTests.element(screen, id) }
@@ -62,84 +60,23 @@ final class RustHostedRowMovesTests: XCTestCase {
             default: break
             }
         }
-        return try captureData(size, scale, frame: { screen.frame(self.size, scale: $0, time: time) }, step: { at in
-            XCTAssertEqual(screen.drawsRustPage, rust, "\(at)")
+        return try captureData(size, 1, frame: { screen.frame(self.size, scale: $0, time: time) }, step: { at in
+            XCTAssertTrue(screen.drawsRustPage, "\(at)")
             guard at < count else { return false }
             do { try act(self.steps[at]) } catch { XCTFail("\(at) \(error)") }
             return true
         })
     }
 
-    func testOverlappingPartsOfAFadingRowDifferFromSwift() throws {
-        let source = """
-        ZStack(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) { ZStack { }.frame(width: 40, height: 20).background("#c00d20").offset(x: 10, y: 5) }.frame(width: 100, height: 30).background("#500d40").id("row")
-        }.fillWidth().fillHeight().background("#ffffff")
-        """
-        func colors(rust: Bool) throws -> (pictures: [Data], row: [UInt8], part: [UInt8]) {
-            hold(RustHostedPage.isOn, rust) { RustHostedPage.isOn = $0 }
-            let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
-            screen.clock.uptime = { 0 }
-            func draw(_ time: Double) throws -> Data {
-                if !rust && RustHostedPage.rustOnly { return try reference.next(name).picture }
-                let picture = try captureData(size, 1, frame: { screen.frame(self.size, scale: $0, time: time) })
-                XCTAssertEqual(screen.drawsRustPage, rust)
-                return picture
-            }
-            _ = try draw(1)
-            screen.moveRow(try element(screen, "row"), by: nil, fades: true, from: nil, duration: 0.4, curve: "linear")
-            let start = try draw(1), middle = try draw(1.12), end = try draw(1.5)
-            return ([start, end], try pixel(of: middle, 80, 15), try pixel(of: middle, 30, 15))
-        }
-        let swift = try colors(rust: false), rust = try colors(rust: true)
-        XCTAssertEqual(rust.pictures, swift.pictures)
-        XCTAssertNotEqual(swift.pictures[0], swift.pictures[1])
-        XCTAssertEqual(rust.row, swift.row)
-        let opacity = (255 - Double(rust.row[1])) / (255 - 13)
-        XCTAssertEqual(opacity, 0.45, accuracy: 0.05)
-        for (at, part) in [192.0, 13, 32].enumerated() {
-            let alone = part * opacity + 255 * (1 - opacity), over = part * opacity + Double(swift.row[at]) * (1 - opacity)
-            XCTAssertEqual(Double(rust.part[at]), alone, accuracy: 1.5, "\(at)")
-            XCTAssertEqual(Double(swift.part[at]), over, accuracy: 1.5, "\(at)")
+    func testMovedRowsAreDrawnAsInSwift() throws {
+        for (at, step) in steps.enumerated() {
+            let recorded = try reference.next(name).picture
+            XCTAssertEqual(try picture(after: at + 1), recorded, "\(at) \(step)")
         }
     }
 
     private func pixels(of picture: Data) throws -> [UInt8] {
         try capturedPixels(picture, byteCount: Int(size.width * size.height) * 4) { read in _ = try paintedData(CGSize(width: 10, height: 10)) { _ in read() } }
-    }
-
-    private func pixel(of picture: Data, _ x: Int, _ y: Int) throws -> [UInt8] {
-        let bgra = try pixels(of: picture)
-        return [2, 1, 0].map { bgra[(y * Int(size.width) + x) * 4 + $0] }
-    }
-
-    func testARoundCornerOfAFadingRowKeepsThePixelsOfTheRowAtRest() throws {
-        let leave = try XCTUnwrap(steps.firstIndex(of: "leave"))
-        func bytes(_ step: Int, _ rust: Bool) throws -> [UInt8] { try pixels(of: picture(after: step + 1, rust: rust, scale: 1, rightToLeft: false, round: 6)) }
-        XCTAssertEqual(try bytes(leave - 1, true), try bytes(leave - 1, false))
-        for step in [leave, leave + 1] {
-            let swift = try bytes(step, false), rust = try bytes(step, true)
-            let apart = zip(swift, rust).map { abs(Int($0) - Int($1)) }
-            XCTAssertLessThan(swift[(86 * Int(size.width) + 20) * 4 + 1], 200)
-            XCTAssertLessThanOrEqual(apart.max() ?? 0, 25)
-            XCTAssertLessThanOrEqual(apart.filter { $0 > 0 }.count, 120)
-        }
-    }
-
-    func testMovedRowsAreDrawnAsInSwift() throws {
-        for (rightToLeft, scale, calm) in [(false, 1.0, false), (true, 2.0, false), (false, 1.0, true)] {
-            LoomStandardLibrary.reduceMotionOverride = calm
-            defer { LoomStandardLibrary.reduceMotionOverride = nil }
-            var shown: Set<Data> = []
-            for (at, step) in steps.enumerated() {
-                let swift = try picture(after: at + 1, rust: false, scale: scale, rightToLeft: rightToLeft)
-                let rust = try picture(after: at + 1, rust: true, scale: scale, rightToLeft: rightToLeft)
-                if swift != rust { XCTFail("\(at) \(step), scale \(scale), calm \(calm)") }
-                shown.insert(swift)
-                if step == "leave" || at > 0 && steps[at - 1] == "leave", scale == 1 { XCTAssertLessThan(try pixel(of: swift, 20, 86)[1], 200, "the row that leaves is seen") }
-            }
-            XCTAssertGreaterThan(shown.count, 14)
-        }
     }
 
     private let scrolled = ["wheel", "wait 1", "wait 1", "wait 1", "slide", "wait 0.1", "wait 0.5", "leave", "wait 0.1", "wait 0.1", "wait 0.5", "gone", "wait 0.1", "wait 0.5", "twice", "wait 0.1", "wait 0.5", "leave and point", "wait 0.1", "wait 0.5"]
