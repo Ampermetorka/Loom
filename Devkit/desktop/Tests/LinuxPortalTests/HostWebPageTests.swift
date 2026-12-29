@@ -110,4 +110,171 @@ final class HostWebPageTests: XCTestCase {
         XCTAssertEqual(releasedHold, [])
         XCTAssertEqual(client.crashCount, 0)
     }
+
+    private static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("loom-host-webpage-\(UUID().uuidString)")
+    private static let logURL = folder.appendingPathComponent("commands.jsonl")
+    private static let helperURL = folder.appendingPathComponent("helper.py")
+    private static var helperStarted = false
+    private static var savedWake: (() -> Void)?
+
+    private static func drainMainQueue() {
+        if Thread.isMainThread {
+            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+        } else {
+            DispatchQueue.main.sync {}
+        }
+    }
+
+    override class func tearDown() {
+        if helperStarted {
+            HostWebEngine.shared.send("quit")
+            let deadline = Date(timeIntervalSinceNow: 2)
+            while HostWebEngine.shared.isRunning, Date() < deadline {
+                drainMainQueue()
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            helperStarted = false
+        }
+        if let wake = savedWake {
+            HostMainQueue.wake = wake
+            savedWake = nil
+        }
+        try? FileManager.default.removeItem(at: folder)
+        super.tearDown()
+    }
+
+    private func startCommandLogger() throws {
+        if Self.helperStarted { return }
+        try XCTSkipIf(HostWebEngine.shared.isRunning, "HostWebEngine is already running with another helper")
+        if Self.savedWake == nil {
+            Self.savedWake = HostMainQueue.wake
+            HostMainQueue.wake = {}
+        }
+        try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: Self.logURL.path, contents: nil)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let logLiteral = String(decoding: try encoder.encode(Self.logURL.path), as: UTF8.self)
+        let script = """
+        #!/usr/bin/env python3
+        import json, os, socket, struct
+
+        log_path = \(logLiteral)
+        sock = socket.fromfd(0, socket.AF_UNIX, socket.SOCK_STREAM)
+        ready = b'{"event":"ready"}'
+        sock.sendall(struct.pack('<IB', len(ready), 1) + ready)
+
+        def read_exact(count):
+            data = bytearray()
+            while len(data) < count:
+                chunk = sock.recv(count - len(data))
+                if not chunk:
+                    return None
+                data.extend(chunk)
+            return bytes(data)
+
+        while True:
+            head = read_exact(4)
+            if head is None:
+                break
+            length = struct.unpack('<I', head)[0]
+            body = read_exact(length)
+            if body is None:
+                break
+            if os.path.exists(log_path):
+                with open(log_path, 'ab') as out:
+                    out.write(body + b'\\n')
+            if json.loads(body.decode('utf-8')).get('do') == 'quit':
+                break
+        """
+        try Data(script.utf8).write(to: Self.helperURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Self.helperURL.path)
+        Self.helperStarted = HostWebEngine.shared.start(Self.helperURL.path)
+        if !Self.helperStarted, let wake = Self.savedWake {
+            HostMainQueue.wake = wake
+            Self.savedWake = nil
+        }
+        XCTAssertTrue(Self.helperStarted)
+    }
+
+    private func commands(for pageID: UInt32) -> [[String: Any]] {
+        guard let data = try? Data(contentsOf: Self.logURL), let text = String(data: data, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").compactMap { line in
+            guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any], object["page"] as? Int == Int(pageID) else { return nil }
+            return object
+        }
+    }
+
+    private func waitForCommands(pageID: UInt32, count: Int, file: StaticString = #filePath, line: UInt = #line) throws -> [[String: Any]] {
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while Date() < deadline {
+            let received = commands(for: pageID)
+            if received.count >= count { return received }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        let received = commands(for: pageID)
+        XCTFail("Expected \(count) commands for page \(pageID), got \(received.count): \(received)", file: file, line: line)
+        return received
+    }
+
+    func testUnfocusClearsHeldLeftButtonSoSubsequentMoveIsNotHeld() throws {
+        try startCommandLogger()
+        let page = HostWebPage([:], pane: nil, client: Client())
+        defer { page.close() }
+        page.mouse(1, at: CGPoint(x: 10, y: 20), button: 0, clicks: 1, modifiers: 0)
+        page.unfocus()
+        page.mouse(0, at: CGPoint(x: 30, y: 40), button: 0, clicks: 0, modifiers: 0)
+        let received = try waitForCommands(pageID: page.id, count: 4)
+        guard received.count >= 4 else { return }
+        XCTAssertEqual(received[1]["do"] as? String, "pointer")
+        XCTAssertEqual(received[1]["kind"] as? Int, 1)
+        XCTAssertEqual(received[1]["button"] as? Int, 1)
+        XCTAssertEqual(received[1]["held"] as? Bool, true)
+        XCTAssertEqual(received[2]["do"] as? String, "focus")
+        XCTAssertEqual(received[2]["value"] as? Bool, false)
+        XCTAssertEqual(received[3]["do"] as? String, "pointer")
+        XCTAssertEqual(received[3]["kind"] as? Int, 0)
+        XCTAssertEqual(received[3]["button"] as? Int, 1)
+        XCTAssertEqual(received[3]["held"] as? Bool, false)
+    }
+
+    func testUnfocusClearsHeldRightButtonAndResetsButtonOnMove() throws {
+        try startCommandLogger()
+        let page = HostWebPage([:], pane: nil, client: Client())
+        defer { page.close() }
+        page.mouse(1, at: CGPoint(x: 12, y: 24), button: 1, clicks: 1, modifiers: 0)
+        page.unfocus()
+        page.mouse(0, at: CGPoint(x: 32, y: 44), button: 0, clicks: 0, modifiers: 0)
+        let received = try waitForCommands(pageID: page.id, count: 4)
+        guard received.count >= 4 else { return }
+        XCTAssertEqual(received[1]["do"] as? String, "pointer")
+        XCTAssertEqual(received[1]["kind"] as? Int, 1)
+        XCTAssertEqual(received[1]["button"] as? Int, 3)
+        XCTAssertEqual(received[1]["held"] as? Bool, true)
+        XCTAssertEqual(received[2]["do"] as? String, "focus")
+        XCTAssertEqual(received[2]["value"] as? Bool, false)
+        XCTAssertEqual(received[3]["do"] as? String, "pointer")
+        XCTAssertEqual(received[3]["kind"] as? Int, 0)
+        XCTAssertEqual(received[3]["button"] as? Int, 1)
+        XCTAssertEqual(received[3]["held"] as? Bool, false)
+    }
+
+    func testMouseMoveStaysHeldUntilReleaseWithoutUnfocus() throws {
+        try startCommandLogger()
+        let page = HostWebPage([:], pane: nil, client: Client())
+        defer { page.close() }
+        page.mouse(1, at: CGPoint(x: 5, y: 6), button: 0, clicks: 1, modifiers: 0)
+        page.mouse(0, at: CGPoint(x: 15, y: 16), button: 0, clicks: 0, modifiers: 0)
+        page.mouse(2, at: CGPoint(x: 15, y: 16), button: 0, clicks: 1, modifiers: 0)
+        page.mouse(0, at: CGPoint(x: 25, y: 26), button: 0, clicks: 0, modifiers: 0)
+        let received = try waitForCommands(pageID: page.id, count: 5)
+        guard received.count >= 5 else { return }
+        XCTAssertEqual(received[1]["held"] as? Bool, true)
+        XCTAssertEqual(received[2]["kind"] as? Int, 0)
+        XCTAssertEqual(received[2]["held"] as? Bool, true)
+        XCTAssertEqual(received[3]["kind"] as? Int, 2)
+        XCTAssertEqual(received[3]["held"] as? Bool, true)
+        XCTAssertEqual(received[4]["kind"] as? Int, 0)
+        XCTAssertEqual(received[4]["held"] as? Bool, false)
+    }
 }

@@ -196,6 +196,7 @@ public final class HostWebPage: LinuxWebPage {
     public func unfocus() {
         loom_webkit_focus(id, nil)
         composed = ""
+        heldButton = nil
         send("focus", ["value": false])
     }
 
