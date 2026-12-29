@@ -770,6 +770,7 @@ impl<'doc> Page<'doc> {
             if same && state.offset.x == x && state.offset.y == y && (!pager ||
                 (state.pager_shown == shown as i32 && state.pager_keep == keep as i32 && state.pager_offset == offset
                     && state.reveal_from.to_bits() == reveal.to_bits() && state.pager_shift == 0.)) { continue }
+            self.host_changed = true;
             state.offset.x = x;
             state.offset.y = y;
             if pager {
