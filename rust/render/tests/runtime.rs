@@ -2937,7 +2937,7 @@ ScrollView {
     let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
     page.set_scene_only(true);
     let mut images = PageImages::default();
-    for (distance, visible) in [(100., 2..8), (20., 3..8), (-20., 2..8)] {
+    for (distance, visible) in [(0., 0..5), (100., 2..8), (20., 3..8), (-20., 2..8)] {
         let shown = page.step(&[], &[Scroll { instance: 0, distance }], surface, &mut Room).unwrap();
         let mut requests = Vec::new();
         images.prepare(&shown, Affine::IDENTITY, |request| {

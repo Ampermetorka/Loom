@@ -403,8 +403,11 @@ impl PageImages {
                 return Ok(());
             }
             let before = kept.before(command);
-            if command != u32::MAX && layer.clip != layer.frame
-                && !Edges::frame(layer.clip).intersect(Edges::frame(layer.frame)).positive()
+            let clip = if command == u32::MAX && parent == Affine::IDENTITY {
+                crate::Frame { width: snapshot.viewport.width, height: snapshot.viewport.height, ..Default::default() }
+            } else { layer.clip };
+            if clip != layer.frame
+                && !Edges::frame(clip).intersect(Edges::frame(layer.frame)).positive()
                 && layer_pose(snapshot.layout, layer) == Default::default()
             {
                 if before.is_some() { self.fresh.push(command); }
