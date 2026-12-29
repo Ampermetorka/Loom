@@ -1399,22 +1399,13 @@ impl<'a> Turn<'a, '_> {
                     self.cancel_timer(handle)?;
                 }
                 ActionOp::AwaitHost(ref call, ref site) => {
-                    self.suspend(
-                        std::slice::from_ref(call),
-                        false,
-                        false,
-                        site,
-                        locals,
-                        depth,
-                    )?;
-                    return Ok(ActionStep::Suspended);
+                    return self.suspend(std::slice::from_ref(call), false, false, site, locals);
                 }
                 ActionOp::AwaitGroup(race, branches, ref site) => {
                     let calls = branches
                         .slice(&self.doc.program.branches)
                         .ok_or(Error::InvalidReference)?;
-                    self.suspend(calls, true, race, site, locals, depth)?;
-                    return Ok(ActionStep::Suspended);
+                    return self.suspend(calls, true, race, site, locals);
                 }
                 ActionOp::Host(ref call) => {
                     match self.hosts.get(

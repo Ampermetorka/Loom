@@ -186,6 +186,16 @@ impl Pending {
     }
 }
 
+fn keep_local(locals: &mut Vec<Value>, index: Option<u8>, value: Value) {
+    let Some(index) = index.filter(|&index| index < 255).map(usize::from) else {
+        return;
+    };
+    if locals.len() <= index {
+        locals.resize(index + 1, Value::Null);
+    }
+    locals[index] = value;
+}
+
 impl Turn<'_, '_> {
     #[cfg(feature = "probe")]
     pub(super) fn next_clock_order(&mut self) -> Result<u64> {
@@ -198,7 +208,6 @@ impl Turn<'_, '_> {
         success: bool,
         value: Value,
         mut locals: Vec<Value>,
-        depth: usize,
     ) -> Result<()> {
         let (index, action) = if success {
             (site.result_local, site.resume)
@@ -206,19 +215,22 @@ impl Turn<'_, '_> {
             (site.error_local, site.on_error)
         };
         if let Some(action) = action {
-            if let Some(index) = index {
-                let i = index as usize;
-                if locals.len() <= i {
-                    locals.resize(i + 1, Value::Null);
-                }
-                locals[i] = value;
-            }
-            match self.action(action, &mut locals, depth + 1) {
+            keep_local(&mut locals, index, value);
+            match self.action(action, &mut locals, 1) {
                 Err(Error::Limit("action locals")) => return Ok(()),
                 result => result?,
             }
         }
         Ok(())
+    }
+
+    fn refuse(&mut self, site: &Continuation, reason: &str, locals: &mut Vec<Value>) -> Result<ActionStep> {
+        let Some(action) = site.on_error else {
+            return Ok(ActionStep::Suspended);
+        };
+        let reason = self.state.arena.string(reason.into())?;
+        keep_local(locals, site.error_local, reason);
+        Ok(ActionStep::Jump(action))
     }
 
     pub(super) fn suspend(
@@ -227,16 +239,14 @@ impl Turn<'_, '_> {
         group: bool,
         race: bool,
         site: &Continuation,
-        locals: &[Value],
-        depth: usize,
-    ) -> Result<()> {
+        locals: &mut Vec<Value>,
+    ) -> Result<ActionStep> {
         let mut calls = Vec::new();
         for branch in branches {
             calls.push((branch.function, self.arguments(branch.arguments, locals)?));
         }
         if self.trust != Trust::App && !self.capture_fits(locals, 1 << 20)? {
-            let error = self.state.arena.string("limit".into())?;
-            return self.resume(site, false, error, locals.to_vec(), depth);
+            return self.refuse(site, "limit", locals);
         }
         let default_timeout = self.state.pending.default_timeout.unwrap_or(60.0);
         let timeout = match site.timeout {
@@ -270,8 +280,7 @@ impl Turn<'_, '_> {
             fail = self.state.pending.admit(self.trust, branches.len()).err();
         }
         if let Some(message) = fail {
-            let value = self.state.arena.string(message.into())?;
-            return self.resume(site, false, value, locals.to_vec(), depth);
+            return self.refuse(site, message, locals);
         }
         let pending = &mut self.state.pending;
         let id = pending
@@ -298,7 +307,7 @@ impl Turn<'_, '_> {
                 deadline,
                 #[cfg(feature = "probe")]
                 clock_order,
-                captured: locals.to_vec(),
+                captured: locals.clone(),
                 replies: vec![None; calls.len()],
                 group,
                 race,
@@ -319,7 +328,7 @@ impl Turn<'_, '_> {
                 clock_order,
             });
         }
-        Ok(())
+        Ok(ActionStep::Suspended)
     }
 
     pub(super) fn complete(
@@ -370,7 +379,7 @@ impl Turn<'_, '_> {
             }
         }
         let previous = std::mem::replace(&mut self.exclusive, call.exclusive);
-        let result = self.resume(&call.site, success, value, call.captured, 0);
+        let result = self.resume(&call.site, success, value, call.captured);
         self.exclusive = previous;
         result
     }
@@ -434,7 +443,7 @@ impl Turn<'_, '_> {
             self.cancel_branches(id, &call);
             let error = self.state.arena.string("timeout".into())?;
             let previous = std::mem::replace(&mut self.exclusive, call.exclusive);
-            let result = self.resume(&call.site, false, error, call.captured, 0);
+            let result = self.resume(&call.site, false, error, call.captured);
             self.exclusive = previous;
             result?;
         }

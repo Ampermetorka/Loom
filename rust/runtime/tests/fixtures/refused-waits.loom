@@ -1,0 +1,17 @@
+import time
+
+state failed = 0
+state slept = 0
+state result = "waiting"
+
+Button("Start") {
+    for item in range(200) {
+        try {
+            await(timeout: item == 120 ? 5 : 0) time.sleep(1000)
+            slept += 1
+        } catch err {
+            failed += 1
+        }
+    }
+    result = "done"
+}
