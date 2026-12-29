@@ -138,6 +138,9 @@ fn around([x, y]: [f64; 2], [width, height]: [f64; 2]) -> Frame {
 
 impl Plan {
     fn new(size: [f64; 2], center: [f64; 2], duration: f64, flight: Option<Flight>) -> Option<Self> {
+        if !center.iter().all(|v| v.abs() <= f64::from(f32::MAX)) {
+            return None;
+        }
         (size[0] > 0. && size[1] > 0.).then(|| Self { frame: around(center, size), duration, flight })
     }
 
@@ -360,6 +363,11 @@ mod tests {
             }
         }
         let far = Frame { x: f64::MAX, y: 0., width: f64::MAX, height: 0. };
+        let overflow = Frame { width: f64::MAX, height: 10., ..far };
+        assert_eq!(Plan::play(overflow, &Options::default(), false), None);
+        assert_eq!(Plan::fly(START, overflow, &Options::default()), None);
+        let high = Frame { y: f64::MAX, ..TARGET };
+        assert_eq!(Plan::fly(START, high, &Options::default()), None);
         let plan = Plan::fly(far, TARGET, &Options::default()).unwrap();
         assert!(is_finite(plan.frame_at(0.)) && is_finite(plan.frame_at(0.1)));
     }
