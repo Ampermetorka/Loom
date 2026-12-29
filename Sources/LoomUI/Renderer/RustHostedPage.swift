@@ -477,8 +477,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         guard isAwake || gave else { return true }
         defer { (isAwake, rowCounts) = (false, [:]) }
         guard let surface = next ?? surface, let runtime, gave || !scrolls.isEmpty else { return true }
-        let requests = holdsLists ? [] : places(runtime).compactMap { element, place in
-            !turnsItself(element) && rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil
+        let requests = holdsLists ? [] : places(runtime).compactMap { element, place -> Value? in
+            guard !turnsItself(element), rowCounts[ObjectIdentifier(element)] ?? place.count == place.count, let request = place.request(deferred: false, holdsPull: true) else { return nil }
+            return place.offset != element.scrollOffset && scrollOffsets(of: element)?.shown == element.scrollOffset ? nil : request
         }
         if requests.isEmpty, !gave { return true }
         if !requests.isEmpty, restoring || (runtime.delegate as? Screen)?.painter.scrolled == nil { _ = observe([.string("restoreScroll")]) }
@@ -836,8 +837,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     @discardableResult
     func readMotion(turnedAt time: Double? = nil) -> Bool {
-        lastScroll = nil
-        glideOwner = nil
+        (lastScroll, glideOwner) = (nil, nil)
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.readHostMotion(bytes) else { return false }
         pagerStepped = true
         let moved = time == nil ? nil : zip(scrolls, motion.scrolls).first { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }
