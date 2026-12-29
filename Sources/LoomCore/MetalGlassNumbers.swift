@@ -38,9 +38,9 @@ enum MetalGlassNumber: Int, CaseIterable {
 }
 
 public struct MetalGlassNumbers: Hashable, ExpressibleByDictionaryLiteral {
-    private var values: [Double]
-    private var low: UInt64 = 0
-    private var high: UInt64 = 0
+    private(set) var values: [Double]
+    private(set) var low: UInt64 = 0
+    private(set) var high: UInt64 = 0
 
     public init(dictionaryLiteral elements: (String, Double)...) {
         values = [Double](repeating: 0, count: MetalGlassNumber.names.count)

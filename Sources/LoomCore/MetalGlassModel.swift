@@ -219,13 +219,14 @@ public struct MetalGlassScene: Hashable {
         return 2 * inputs.num(.shadowRadius) + (inputs.shadowOffset?.map(abs).max() ?? 0)
     }
 
+    fileprivate var frameBounds: LoomGlassFrame {
+        let frames = elements.count == 1 && elements[0].frame.count == 4 ? elements[0].frame : elements.flatMap { $0.frame.prefix(4) }
+        return loom_glass_union(frames, frames.count)
+    }
+
     public var unionFrame: [Double] {
-        var x0 = Double.infinity, y0 = Double.infinity, x1 = -Double.infinity, y1 = -Double.infinity
-        for e in elements {
-            x0 = min(x0, e.frame[0]); y0 = min(y0, e.frame[1])
-            x1 = max(x1, e.frame[0] + e.frame[2]); y1 = max(y1, e.frame[1] + e.frame[3])
-        }
-        return [x0, y0, x1 - x0, y1 - y0]
+        let r = frameBounds
+        return [r.x, r.y, r.width, r.height]
     }
 
     public func offset(by dx: Double, _ dy: Double, canvas size: [Double]) -> MetalGlassScene {
@@ -437,19 +438,12 @@ public struct MetalGlassCapture: Hashable {
     }
 
     public init(scene: MetalGlassScene) {
-        let u = scene.unionFrame
-        let m = scene.marginWidth
-        let s = scene.backdropScale * scene.scale
-        texelsPerPoint = s
         let snap = scene.renderOptions.captureSnap
-        let align: Double = snap.hasPrefix("down") ? (Double(snap.dropFirst(4)) ?? 1) : 1
-        func lo(_ v: Double) -> Double { snap == "none" ? v : (snap == "nearest" ? v.rounded() : (v / align).rounded(.down) * align) }
-        func hi(_ v: Double) -> Double { snap == "none" ? v.rounded(.up) : (snap == "nearest" ? v.rounded() : v.rounded(.up)) }
-        let x0 = lo((u[0] - m) * s), y0 = lo((u[1] - m) * s)
-        let x1 = hi((u[0] + u[2] + m) * s), y1 = hi((u[1] + u[3] + m) * s)
-        originPoints = [x0 / s, y0 / s]
-        width = max(1, Int((x1 - x0).rounded(.up)))
-        height = max(1, Int((y1 - y0).rounded(.up)))
+        self.init(loom_glass_capture(scene.frameBounds, scene.marginWidth, scene.backdropScale * scene.scale, snap, snap.utf8.count))
+    }
+
+    fileprivate init(_ capture: LoomGlassCapture) {
+        self.init(originPoints: [capture.origin.x, capture.origin.y], width: capture.width, height: capture.height, texelsPerPoint: capture.texels)
     }
 }
 
@@ -575,104 +569,59 @@ public enum MetalGlassRimPacker {
     }
 }
 
+private extension LoomGlassPixels {
+    var pair: [Int] { [x, y] }
+}
+
 public struct MetalGlassPyramidPlan: Equatable {
-    public var c: Double
-    public var cpx: Double
-    public var downsampleCapture: Bool
-    public var yUp: Bool
-    public var windowTexels: [Int]
-    public var capOrigin: [Int]
-    public var capSize: [Int]
-    public var l0Origin: [Int]
-    public var dst0: [Int]
-    public var noBaseMip: Bool
-    public var mips: Int
-    public var nTop: Int
-    public var radiusL0: Double
-    public var apron: Double
-    public var grid: Int
-    public var captureHalf: Bool
-    public var extent: [Double] = [0, 0]
+    private var raw: LoomGlassPyramid
 
-    public var skipsPyramid: Bool { radiusL0 <= 0 }
-    public var pyramidBounds: [Int] { extent.map { Int(ceil($0 / Double(grid) - 1e-6)) * grid } }
-    public static func lossyBounds(_ b: [Int]) -> Bool { b[0] % 16 == 0 && b[1] % 4 == 0 }
-    public var captureLossyByRule: Bool { !captureHalf && MetalGlassPyramidPlan.lossyBounds(capSize) }
-    public var pyramidLossyByRule: Bool { MetalGlassPyramidPlan.lossyBounds(noBaseMip ? pyramidBounds.map { $0 / 2 } : pyramidBounds) }
+    public static func == (a: Self, b: Self) -> Bool { loom_glass_pyramid_equal(a.raw, b.raw) }
 
-    public var texCoordBase: [Int] { [l0Origin[0] - capOrigin[0], l0Origin[1] - capOrigin[1]] }
-    public var capOriginCanvas: [Int] { yUp ? [capOrigin[0], windowTexels[1] - capOrigin[1] - capSize[1]] : capOrigin }
-    public var l0OriginCanvas: [Int] { yUp ? [l0Origin[0], windowTexels[1] - l0Origin[1] - dst0[1]] : l0Origin }
+    public var c: Double { get { raw.c } set { raw.c = newValue } }
+    public var cpx: Double { get { raw.cpx } set { raw.cpx = newValue } }
+    public var downsampleCapture: Bool { get { raw.downsampleCapture } set { raw.downsampleCapture = newValue } }
+    public var yUp: Bool { get { raw.yUp } set { raw.yUp = newValue } }
+    public var windowTexels: [Int] { get { [raw.windowTexels.0, raw.windowTexels.1] } set { raw.windowTexels = (newValue[0], newValue[1]) } }
+    public var capOrigin: [Int] { get { [raw.capOrigin.0, raw.capOrigin.1] } set { raw.capOrigin = (newValue[0], newValue[1]) } }
+    public var capSize: [Int] { get { [raw.capSize.0, raw.capSize.1] } set { raw.capSize = (newValue[0], newValue[1]) } }
+    public var l0Origin: [Int] { get { [raw.l0Origin.0, raw.l0Origin.1] } set { raw.l0Origin = (newValue[0], newValue[1]) } }
+    public var dst0: [Int] { get { [raw.dst0.0, raw.dst0.1] } set { raw.dst0 = (newValue[0], newValue[1]) } }
+    public var noBaseMip: Bool { get { raw.noBaseMip } set { raw.noBaseMip = newValue } }
+    public var mips: Int { get { raw.mips } set { raw.mips = newValue } }
+    public var nTop: Int { get { raw.nTop } set { raw.nTop = newValue } }
+    public var radiusL0: Double { get { raw.radiusL0 } set { raw.radiusL0 = newValue } }
+    public var apron: Double { get { raw.apron } set { raw.apron = newValue } }
+    public var grid: Int { get { raw.grid } set { raw.grid = newValue } }
+    public var captureHalf: Bool { get { raw.captureHalf } set { raw.captureHalf = newValue } }
+    public var extent: [Double] { get { [raw.extent.0, raw.extent.1] } set { raw.extent = (newValue[0], newValue[1]) } }
 
-    public var storedSize: [Int] { noBaseMip ? [dst0[0] / 2, dst0[1] / 2] : dst0 }
-
-    public var geometry: MetalGlassCapture {
-        if skipsPyramid {
-            return MetalGlassCapture(originPoints: [Double(capOriginCanvas[0]) / c, Double(capOriginCanvas[1]) / c],
-                                     width: capSize[0], height: capSize[1], texelsPerPoint: c)
-        }
-        return MetalGlassCapture(originPoints: [Double(l0OriginCanvas[0]) / c, Double(l0OriginCanvas[1]) / c],
-                                 width: storedSize[0], height: storedSize[1],
-                                 texelsPerPoint: noBaseMip ? c / 2 : c)
-    }
+    public var skipsPyramid: Bool { loom_glass_skips_pyramid(raw) }
+    public var pyramidBounds: [Int] { loom_glass_pyramid_bounds(raw).pair }
+    public var captureLossyByRule: Bool { loom_glass_capture_lossy_by_rule(raw) }
+    public var pyramidLossyByRule: Bool { loom_glass_pyramid_lossy_by_rule(raw) }
+    public var texCoordBase: [Int] { loom_glass_tex_coord_base(raw).pair }
+    public var capOriginCanvas: [Int] { loom_glass_cap_origin_canvas(raw).pair }
+    public var l0OriginCanvas: [Int] { loom_glass_l0_origin_canvas(raw).pair }
+    public var storedSize: [Int] { loom_glass_stored_size(raw).pair }
+    public var geometry: MetalGlassCapture { MetalGlassCapture(loom_glass_geometry(raw)) }
+    public static func lossyBounds(_ b: [Int]) -> Bool { loom_glass_lossy(b[0], b[1]) }
 
     public static func maxBlurRadiusPoints(_ i: MetalGlassInputs) -> Double {
-        var r = i.num(.blurRadius)
-        if i.num(.bleedOpacity) > 0 { r = max(r, 0.5 * i.num(.bleedBlurRadius)) }
-        if i.num(.shadowOpacity) * MetalGlassPacker.shadowVibrancyContribution(i) > 0 { r = max(r, 0.5 * i.num(.shadowBlurRadius)) }
-        let f = MetalGlassPacker.blurFillOpacities(i)
-        if f.lighten > 0 || f.darken > 0 || f.normal > 0 { r = max(r, i.num(.blurFillBlurRadius)) }
-        return max(0, r)
+        let n = i.numbers
+        return loom_glass_max_blur(n.values, n.values.count, n.low, n.high)
     }
 
     public init(scene: MetalGlassScene) {
-        let opts = scene.renderOptions
-        let i = scene.inputs
-        let c = scene.scale * scene.backdropScale
-        self.c = c
-        cpx = 1 / scene.backdropScale
-        downsampleCapture = cpx > 2 + 1e-9
-        let eps = 1e-6
-        yUp = opts.pyramidYUp
-        var u = scene.unionFrame
-        if opts.pyramidCoversStretch, let x = scene.shapeTransform, x.count == 4, x[2] > 0, x[3] > 0 { u = [x[0] + (u[0] - x[0]) * x[2], x[1] + (u[1] - x[1]) * x[3], u[2] * x[2], u[3] * x[3]] }
-        if yUp { u[1] = scene.canvas[1] - u[1] - u[3] }
-        let m = scene.marginWidth + opts.pyramidExtraOutset
-        func span(_ k: Int) -> (window: Int, low: Int, high: Int) {
-            let window = Int(floor(scene.canvas[k] * c + eps))
-            return (window, max(0, Int(ceil((u[k] - m - opts.pyramidReach) * c - eps))), min(window, Int(floor((u[k] + u[k + 2] + m + opts.pyramidReach) * c + eps))))
+        let opts = scene.renderOptions, n = scene.inputs.numbers
+        let shape = scene.shapeTransform.flatMap { v in
+            v.count == 4 ? LoomGlassFrame(x: v[0], y: v[1], width: v[2], height: v[3]) : nil
         }
-        let across = span(0), down = span(1)
-        windowTexels = [across.window, down.window]
-        capOrigin = [across.low, down.low]
-        capSize = [max(1, across.high - across.low), max(1, down.high - down.low)]
-        let interior = min(i.num(.blurOpacity0), i.num(.blurOpacity1), i.num(.blurOpacity2), i.num(.blurOpacity3))
-        let shadowVibrancy = i.num(.shadowOpacity) * MetalGlassPacker.shadowVibrancyContribution(i) > 0
-        noBaseMip = opts.pyramidNoBaseMip >= 0 ? opts.pyramidNoBaseMip == 1
-            : (!shadowVibrancy && i.num(.backdropClarity) <= 0 && 1.6 * c * i.num(.blurRadius) * interior >= 2)
-        switch opts.pyramidCaptureFormat {
-        case "8": captureHalf = false
-        case "16f": captureHalf = true
-        default: captureHalf = downsampleCapture && !noBaseMip && i.num(.maxHeadroom) < 9999
-        }
-        let radiusL0 = 1.6 * c * MetalGlassPyramidPlan.maxBlurRadiusPoints(i)
-        self.radiusL0 = radiusL0
-        let nTop = radiusL0 > 2 ? max(1, Int(ceil(log2(radiusL0) - 1e-9))) : 1
-        self.nTop = nTop
-        mips = max(1, nTop + 1 - (noBaseMip ? 1 : 0))
-        let grid = max(1, Int((min(pow(2, Double(nTop + 1)), 64) / pow(2, floor(log2(cpx) + 1e-9))).rounded()))
-        self.grid = grid
-        let apron = opts.pyramidApronK * radiusL0
-        self.apron = apron
-        let q = 64 * (noBaseMip ? 2 : 1)
-        func level(_ s: (window: Int, low: Int, high: Int)) -> (origin: Int, extent: Double, side: Int) {
-            let origin = Int(floor((Double(s.low) - apron) / Double(grid) + eps)) * grid
-            let extent = Double(s.high) + apron - Double(origin)
-            return (origin, extent, max(q, Int(ceil(extent / Double(q) - eps)) * q))
-        }
-        let x = level(across), y = level(down)
-        l0Origin = [x.origin, y.origin]
-        dst0 = [x.side, y.side]
-        extent = [x.extent, y.extent]
+        let request = LoomGlassPyramidRequest(frame: scene.frameBounds, shape: shape ?? LoomGlassFrame(),
+            canvas: LoomGlassPair(x: scene.canvas[0], y: scene.canvas[1]), scale: scene.scale, backdrop: scene.backdropScale,
+            margin: scene.marginWidth, apron: opts.pyramidApronK, reach: opts.pyramidReach, outset: opts.pyramidExtraOutset,
+            noBase: opts.pyramidNoBaseMip, yUp: opts.pyramidYUp, stretch: opts.pyramidCoversStretch)
+        let format = opts.pyramidCaptureFormat
+        raw = loom_glass_pyramid(request, format, format.utf8.count, n.values, n.values.count, n.low, n.high)
     }
 }
