@@ -3906,6 +3906,10 @@ fn hidden_words_that_the_app_has_laid_out_are_moving_dust() {
     }
     assert!(first != second);
     assert!(page.snapshot().unwrap().display.drawing().unwrap().next_wake().is_some());
+    page.set_host_texts(&[]);
+    surface.now = 3.;
+    let snapshot = page.step(&[], &[], surface, &mut measure).unwrap();
+    assert!(snapshot.display.drawing().is_none());
 }
 
 #[test]

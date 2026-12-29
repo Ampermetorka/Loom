@@ -996,11 +996,11 @@ impl<'doc> Page<'doc> {
         }
         let next: std::collections::HashSet<String> = names.iter().map(|name| (*name).to_owned()).collect();
         let old = std::mem::take(&mut self.layout.host_texts);
+        self.layout.host_text_layouts.retain_names(&next);
         let affected = self
             .layout
             .invalidate_host_texts(&self.session, |name| old.contains(name) != next.contains(name));
         self.layout.host_texts = next;
-        self.layout.host_text_layouts.retain_names(&self.layout.host_texts);
         self.resources += 1;
         self.host_changed = true;
         self.refresh_needed_host_texts();
