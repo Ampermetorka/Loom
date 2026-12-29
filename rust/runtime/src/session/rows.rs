@@ -219,7 +219,7 @@ impl Turn<'_, '_> {
         let among = if steady {
             edit.start as u32..edit.new_end as u32
         } else {
-            waiting = self.ids.waiting(parent, id);
+            waiting.reset();
             kept.clear();
             0..count
         };
