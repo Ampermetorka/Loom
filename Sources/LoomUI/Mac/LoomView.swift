@@ -64,8 +64,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     weak var rowPinSource: LoomView?
     var rowPinObserver: Int?, rowPinFollowers: [LoomRowPinFollower] = [], composer: LoomTransformComposer?, hitTransforms = false
     public var onEmit: ((String, [Value]) -> Void)?
-    public var suspendsPointerTransforms = false { didSet { if suspendsPointerTransforms != oldValue { renderer.pointerTransforms?.setSuspended(suspendsPointerTransforms) } } }
-    public var freezesPointerTransforms = false { didSet { if freezesPointerTransforms != oldValue { renderer.pointerTransforms?.setFrozen(freezesPointerTransforms) } } }
     var storedMetrics = LoomMetrics()
     public private(set) var metrics: LoomMetrics { get { storedMetrics } set { storedMetrics = newValue } }
     public var renderCounters: LoomRenderCounters { var c = renderer.counters; c.textRasterized = TextRasterizer.shared.rendered; return c }
@@ -2482,7 +2480,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func updateHover(_ p: CGPoint?, scrolled scroll: Element? = nil) {
-        renderer.pointerTransforms?.move(to: p)
         if scroll == nil { followRustHover(p) }
         let found = hoverTargets(at: p)
         if runtime.scrubHandlers { updateScrubHover(found.scrub, at: p) }
@@ -3715,7 +3712,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             frameClock?.windowWillChange()
             onWindowWillChange?(newWindow)
             hostedSubviewPress?.end(in: self)
-            renderer.pointerTransforms?.reset()
             cancelPressForReorder()
             releasePointerLock()
         }
@@ -3770,7 +3766,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         anchoredPopover?.close(.noneDelayed(0))
         onHostHide?()
         hostedSubviewPress?.end(in: self)
-        renderer.pointerTransforms?.reset()
         noteImageVisibility()
         plugin(LoomTabGroupPlugin.self)?.cancelSelection(animated: false)
         releasePointerLock()
