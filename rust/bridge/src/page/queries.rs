@@ -910,6 +910,18 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             } else { false };
             w.byte(takes.into())?;
         }
+        [Input::Text("keyboardStep"), Input::Bool(fields), Input::Bool(forward), from] => {
+            let current = identity(page, from).and_then(|id| instance(page, id));
+            let (stop, multiple) = if fields {
+                page.editor_stop(current, forward).ok()?
+            } else {
+                (page.tab_stop(current, forward).ok()?, false)
+            };
+            w.byte(multiple.into())?;
+            if let Some(at) = stop {
+                w.u64(page.snapshot().ok()?.session.instances().get(at as usize)?.identity.0)?;
+            }
+        }
         [Input::Text("tabStop"), direction, from] => {
             let current = focus_target(page, from).or_else(|| { *reason = Reason::Stale; None })?;
             let stop = match direction {
@@ -957,6 +969,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("firstEditor")] => {
             if let Some(at) = page.first_editor(None).ok()? {
                 w.u64(page.snapshot().ok()?.session.instances().get(at as usize)?.identity.0)?;
+            }
+        }
+        [Input::Text("entryCommand"), Input::Text(key), flags] => {
+            use loom_runtime::controls::key_entry::{Action, desktop_key};
+            if let Action::Command(action, shift) = desktop_key(key, integer(flags)?) {
+                w.string(action)?;
+                w.byte(shift.into())?;
             }
         }
         [Input::Text("fieldOrder")] => {
@@ -3835,6 +3854,30 @@ ZStack {{
             }
             assert!(crate::free(id));
         }
+    }
+
+    #[test]
+    fn field_navigation_wraps_and_skips_buttons_and_hidden_pages() {
+        let id = test_page(r#"state p = 0
+state q = ""
+VStack {
+    TextField("First", text: $q).frame(width: 120, height: 24).id("first")
+    Rect().frame(width: 40, height: 20).onTap { }
+    Pager(selection: $p) {
+        TextField("Second", text: $q).frame(width: 120, height: 24).id("second")
+        TextField("Hidden", text: $q).frame(width: 120, height: 24)
+    }
+}"#);
+        let fields = query(id, &[Input::Text("fieldOrder")]).unwrap();
+        assert!(fields.len() >= 16);
+        let first = i64::from_le_bytes(fields[..8].try_into().unwrap());
+        let step = |forward, from| query(id, &[Input::Text("keyboardStep"), Input::Bool(true), Input::Bool(forward), from]).unwrap();
+        let next = step(true, Input::Int(first));
+        assert_eq!(next[0], 1);
+        assert_eq!(next[1..], fields[8..16]);
+        assert_eq!(step(false, Input::Int(first)), next);
+        assert_eq!(step(true, Input::Null)[1..], fields[..8]);
+        assert!(crate::free(id));
     }
 
     #[test]

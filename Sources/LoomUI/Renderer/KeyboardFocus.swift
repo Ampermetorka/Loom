@@ -3,15 +3,12 @@ import Foundation
 import LoomCore
 
 extension Screen {
-    func tabStop(after current: Element? = nil, back: Bool = false) -> Element? {
-        #if LOOM_PORTABLE && !os(Android)
-        let previous = current.flatMap { hostedPage?.handles([$0]).first?.id }
-        guard var r = hostedPage?.observe([.string("tabStop"), .bool(!back), previous.map(Value.int) ?? .null]),
-              let item = r.integer(8), item != .max, r.count() != nil, let id = r.integer(8) else { return nil }
+    func tabStop(after current: Element? = nil, back: Bool = false, fieldsOnly: Bool = false) -> Element? {
+        var paths: [ObjectIdentifier: [Value]] = [:]
+        let previous = current.flatMap { runtime.pagePath(to: $0, &paths) }.map(Value.list) ?? .null
+        guard var r = runtime.request([.string("keyboardStep"), .bool(fieldsOnly), .bool(!back), previous], observing: true),
+              r.byte() != nil, let id = r.integer(8) else { return nil }
         return runtime.projectedElement(instance: id)
-        #else
-        return LoomFocusTraversal.next(in: tabFields(keeping: current), after: current, forward: !back)
-        #endif
     }
 
     var focusRing: (frame: CGRect, radius: CGFloat)? {

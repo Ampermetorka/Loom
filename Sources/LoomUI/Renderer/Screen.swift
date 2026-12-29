@@ -3041,7 +3041,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             let selected = KeyEntry(e).selected
             guard !selected.isEmpty, Self.copy(selected) else { return }
             if name == "x" { enter(e, KeyEntry.command("cut")) }
-        default: if let command = KeyEntry.command(name, modifiers: modifiers) { enter(e, command) }
+        default:
+            guard var reply = runtime.request([.string("entryCommand"), .string(Self.documented[name] ?? name), .int(Int(Self.flags(modifiers).rawValue))], observing: true),
+                  let action = reply.text(), let shift = reply.byte() else { return }
+            enter(e, KeyEntry.command(action, shift: shift != 0))
         }
     }
 
@@ -3054,38 +3057,22 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private static let imeKeys: [UInt32: String] = [101: "backspace", 102: "delete", 103: "left", 104: "right", 105: "home", 106: "end", 107: "tab", 108: "tab"]
 
-    private func imeAct(_ action: UInt32, _ e: Element) -> Bool {
-        switch action {
-        case 2, 3, 4, 6, 100:
-            entryKey("enter", e, modifiers: 0)
-            if action == 6 { focus(nil) }
-        case 5, 107: tab(back: false, fieldsOnly: true)
-        case 7, 108: tab(back: true, fieldsOnly: true)
-        case 109: focus(nil)
-        default:
-            guard let key = Self.imeKeys[action] else { return false }
-            entryKey(key, e, modifiers: 0)
-        }
-        onFieldSync?(painter.field, false)
-        return true
-    }
-
     func fieldIsVisible(_ e: Element?) -> Bool { e.map { LoomFocusTraversal.isVisible($0, in: runtime, forTab: false) } ?? false }
 
     func forEachVisibleField(pickers: Bool = false, _ body: (Element) -> Void) {
-        runtime.root.forEachInSubtree { e in
-            if Field.takes(e) || pickers && e.kind == .timePicker, fieldIsVisible(e) { body(e) }
+        guard var fields = runtime.request([.string("fieldOrder")], observing: true) else { return }
+        while let instance = fields.integer(8) {
+            if let e = runtime.projectedElement(instance: instance), pickers || e.kind != .timePicker, fieldIsVisible(e) { body(e) }
         }
     }
 
     static let tabKinds = Field.kinds.union([.timePicker])
 
-    func tabFields(keeping current: Element?) -> [Element] { LoomFocusTraversal.order(in: runtime, keeping: current) { _ in false } }
-
     var hasMultipleFields: Bool {
-        if tabFields(keeping: nil).count > 1 { return true }
+        func multiple() -> Bool { runtime.handle.map { loom_multiple_fields($0.id) } == true }
+        if multiple() { return true }
         session.realizeAllRows(containing: Self.tabKinds)
-        return tabFields(keeping: nil).count > 1
+        return multiple()
     }
 
     private func spot(_ e: Element, _ field: Field, _ p: CGPoint) -> FieldSpot {
@@ -3409,9 +3396,29 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func imePerformAction(_ action: UInt32, session: UInt64) -> Bool {
         guard let field = painter.field, let e = field.element, field.editor.sessionID == session else { return false }
-        if KeyEntry.holds(e) { return imeAct(action, e) }
         if takesCodeKeys(e, field), let key = Self.imeKeys[action] {
             codeKey(key, e, field, modifiers: action == 108 ? 1 : 0)
+            return true
+        }
+        let entry = KeyEntry.holds(e)
+        switch action {
+        case 5, 7, 107, 108:
+            tab(back: action == 7 || action == 108, fieldsOnly: true)
+            if entry { onFieldSync?(painter.field, false) }
+            return true
+        default: break
+        }
+        if entry {
+            switch action {
+            case 2, 3, 4, 6, 100:
+                entryKey("enter", e, modifiers: 0)
+                if action == 6 { focus(nil) }
+            case 109: focus(nil)
+            default:
+                guard let key = Self.imeKeys[action] else { return false }
+                entryKey(key, e, modifiers: 0)
+            }
+            onFieldSync?(painter.field, false)
             return true
         }
         let edit = field.edit, selection = edit.selection
@@ -3439,8 +3446,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             default: break
             }
             if action == 6 { focus(nil) } else { return finishImeEdit(field, LoomFieldEditResult()) }
-        case 5, 107: tab(back: false, fieldsOnly: true)
-        case 7, 108: tab(back: true, fieldsOnly: true)
         case 101:
             guard stepTokens(field, e, "backspace") || removes(e, before: edit) else { return erase(1, 0) }
             takeBoundText(field)
@@ -3979,14 +3984,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func tab(back: Bool, fieldsOnly: Bool = false) {
         session.realizeAllRows(containing: Self.tabKinds)
         let current = painter.field?.element ?? painter.timeEntry?.element ?? focused
-        let target: Element?
-        if fieldsOnly {
-            target = LoomFocusTraversal.next(in: tabFields(keeping: current), after: current, forward: !back)
-        } else {
-            if let current, current === tabStop(back: !back), handOverTab(back: back) { return }
-            target = tabStop(after: current, back: back)
-        }
-        guard let next = target else { return }
+        if !fieldsOnly, let current, current === tabStop(back: !back), handOverTab(back: back) { return }
+        guard let next = tabStop(after: current, back: back, fieldsOnly: fieldsOnly) else { return }
         focusControl(next)
         if !fieldsOnly, let field = painter.field, let e = field.element, !Field.takesKeys(e) { selectAllText(in: field) }
     }
