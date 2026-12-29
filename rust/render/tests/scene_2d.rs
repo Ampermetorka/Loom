@@ -961,7 +961,7 @@ import p2d
 pixels art(palette: ["r": "#ff0000", "b": "#0000ff"], size: [2,1], data: "rb")
 spritesheet hero(image: "art", frame: 1, clips: [
     "idle": ["frames": [0]],
-    "jump": ["frames": [1], "events": ["0": "air"]]
+    "jump": ["frames": [1], "fps": 0, "events": ["0": "air"]]
 ])
 state count = 0
 on spriteEvent(name, id, clip) { if name == "air" && id == "s" && clip == "jump" { count += 1 } }
