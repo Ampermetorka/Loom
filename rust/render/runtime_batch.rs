@@ -542,7 +542,7 @@ pub(super) fn draw(
                     }
                     Ok(())
                 };
-                let dust = |batch: &mut Batch<'_>, spoilers: &[super::Frame], opacity| {
+                let dust = |batch: &mut Batch<'_>, spoilers: &[super::Frame], color, opacity| {
                     super::desktop_dust::paint(batch, input.display, spoilers, exact.unwrap_or(Affine::IDENTITY), color, opacity)
                 };
                 let part = |batch: &mut Batch<'_>, part: &TextPart, opacity: f64| {
@@ -551,7 +551,7 @@ pub(super) fn draw(
                     marks(batch, backgrounds, false, opacity)?;
                     batch.text_lines(part.lines.slice(lines).ok_or(Error::Index)?, exact, opacity)?;
                     marks(batch, backgrounds, true, opacity)?;
-                    dust(batch, part.spoilers.slice(spoilers).ok_or(Error::Index)?, opacity * (1. - part.uncovered))
+                    dust(batch, part.spoilers.slice(spoilers).ok_or(Error::Index)?, part.dust.unwrap_or(color), opacity * (1. - part.uncovered))
                 };
                 let clipped = |batch: &mut Batch<'_>, look: &TextPart, draw: &dyn Fn(&mut Batch<'_>) -> Result<(), Error>| {
                     if look.clip.as_ref().is_some_and(is_empty) {
@@ -616,7 +616,7 @@ pub(super) fn draw(
                 painted?;
                 if change.parts.is_empty() {
                     let uncovered = resources.layout().map_or(0., |layout| layout.uncovered(layer.element));
-                    dust(batch, spoilers, opacity * (1. - uncovered))?;
+                    dust(batch, spoilers, color, opacity * (1. - uncovered))?;
                 }
                 batch.spend(images.len())?;
                 let icon_clip = resources.layout().and_then(|layout| {

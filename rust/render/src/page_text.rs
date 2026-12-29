@@ -379,6 +379,7 @@ pub struct TextPart {
     pub quotes: TableRange,
     pub backgrounds: TableRange,
     pub spoilers: TableRange,
+    pub dust: Option<Rgba>,
     pub band: Option<Frame>,
     pub clip: Option<Frame>,
     pub opacity: f64,

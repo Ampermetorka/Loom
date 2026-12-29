@@ -1095,7 +1095,10 @@ fn spoiler_line_limit(values: Values<'_>, props: &[EvaluatedProperty]) -> Result
     Ok(lines)
 }
 
-fn hidden_words(values: Values<'_>, props: &[EvaluatedProperty]) -> Result<u16> {
+fn hidden_words(values: Values<'_>, props: &[EvaluatedProperty], laid: &super::host_text::HostTextCache) -> Result<u16> {
+    if super::host_text::host_text_ref(props, values).is_some_and(|(name, generation)| laid.covers_words(name, generation)) {
+        return Ok(side::HIDDEN_WORDS);
+    }
     let flags = |v: Values<'_>, spans| -> Result<u16> {
         let spoiler = |item| v.truth(v.lookup(item, "spoiler")?);
         let object = |item| -> Result<bool> {
@@ -1400,13 +1403,16 @@ impl PageLayout {
             let Some(props) = item.properties.slice(properties) else {
                 continue;
             };
-            let Some((name, _)) = super::host_text::host_text_ref(props, values) else {
+            let Some((name, generation)) = super::host_text::host_text_ref(props, values) else {
                 continue;
             };
             if !matches(name) {
                 continue;
             }
             if let Some(e) = self.element(index) {
+                let words = if self.host_text_layouts.covers_words(name, generation) { side::HIDDEN_WORDS } else { 0 };
+                let side = &mut self.bound[e as usize].side;
+                *side = *side & !side::WORDS | words;
                 self.layout.tree.m(e).bits |= bit::TEXT_STALE;
                 self.layout.tree.invalidate(e);
                 if let Ok(instance) = u32::try_from(index) {
@@ -2521,7 +2527,7 @@ impl PageLayout {
         }
         if kind == Kind::Text {
             let words = if next.has_hidden_words {
-                hidden_words(session.values(), props)?
+                hidden_words(session.values(), props, &self.host_text_layouts)?
             } else {
                 0
             };

@@ -180,7 +180,7 @@ impl Painter<'_> {
                     && part.clip.is_none()
                     && part.turned.is_none()
                     && part.quotes.count == 0
-                    && part.spoilers.count == 0
+                    && (part.spoilers.count == 0 || part.dust.is_some())
             });
         if !parts.parts.is_empty() && !flat_parts {
             return Err(Unsupported("changing text"));
@@ -261,7 +261,7 @@ impl Painter<'_> {
             self.dust(
                 image,
                 entry.spoilers,
-                color,
+                parts.parts.iter().find_map(|part| part.dust).unwrap_or(color),
                 layer.opacity * (1. - shown),
                 clip,
                 remaining,

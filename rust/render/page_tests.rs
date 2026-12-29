@@ -3879,6 +3879,36 @@ fn a_selection_shows_in_a_text_that_moves_its_letters() {
 }
 
 #[test]
+fn hidden_words_that_the_app_has_laid_out_are_moving_dust() {
+    use loom_render::page_text::host_text::{HostTextEntry, HostTextLayout, HostTextStep};
+
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(140., 44., 1.).unwrap();
+    let mut surface = PageSurface { viewport: Size { width: 140., height: 44. }, now: 1., ..Default::default() };
+    let mut measure = DesktopMeasurer::new(1.);
+    let bytes = changing_note();
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    page.set_host_texts(&["note"]);
+    let cover = HostTextStep::Cover { rect: Frame { x: 0., y: 0., width: 120., height: 40. }, color: Some([1., 0., 0., 1.]) };
+    let layout = HostTextLayout { size: Size { width: 130., height: 40. }, baseline: None, lines: 1, steps: vec![cover] };
+    page.put_host_text_layouts(vec![("note".into(), 0, HostTextEntry::Ready(layout))]);
+    let mut native = NativePage::default();
+    let [first, second] = [2., 2.5].map(|now| {
+        surface.now = now;
+        let snapshot = page.step(&[], &[], surface, &mut measure).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap()
+    });
+    for image in [&first, &second] {
+        let red = image.pixels().filter(|pixel| pixel[0] > 40 && pixel[1] < 40 && pixel[2] < 40).count();
+        assert!((200..3600).contains(&red), "{red} of 4800");
+    }
+    assert!(first != second);
+    assert!(page.snapshot().unwrap().display.drawing().unwrap().next_wake().is_some());
+}
+
+#[test]
 fn a_changed_text_that_the_app_has_laid_out_moves_its_letters() {
     use loom_render::{
         page_text::host_text::{HostTextEntry, HostTextFont, HostTextLayout, HostTextPiece, HostTextStep},

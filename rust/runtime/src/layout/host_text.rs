@@ -43,6 +43,7 @@ pub struct HostTextPiece {
 #[derive(Clone, Debug, PartialEq)]
 pub enum HostTextStep {
     Fill { rect: Frame, color: Option<Rgba> },
+    Cover { rect: Frame, color: Option<Rgba> },
     Letters(HostTextPiece),
 }
 
@@ -83,10 +84,13 @@ impl HostTextLayout {
         {
             return false;
         }
+        if self.split_covers().1.iter().any(|step| !matches!(step, HostTextStep::Cover { .. })) {
+            return false;
+        }
         let mut total_text = 0usize;
         for step in &self.steps {
             match step {
-                HostTextStep::Fill { rect, color } => {
+                HostTextStep::Fill { rect, color } | HostTextStep::Cover { rect, color } => {
                     if !finite(rect.x)
                         || !finite(rect.y)
                         || !nonneg(rect.width)
@@ -126,11 +130,16 @@ impl HostTextLayout {
         true
     }
 
+    pub fn split_covers(&self) -> (&[HostTextStep], &[HostTextStep]) {
+        let shown = self.steps.iter().take_while(|step| !matches!(step, HostTextStep::Cover { .. })).count();
+        self.steps.split_at(shown)
+    }
+
     pub fn drawn_bounds(&self) -> Frame {
         let (mut min_x, mut min_y) = (0.0_f64, 0.0_f64);
         let (mut max_x, mut max_y) = (self.size.width, self.size.height);
         for step in &self.steps {
-            if let HostTextStep::Fill { rect, .. } = *step {
+            if let HostTextStep::Fill { rect, .. } | HostTextStep::Cover { rect, .. } = *step {
                 min_x = min_x.min(rect.x);
                 min_y = min_y.min(rect.y);
                 max_x = max_x.max(rect.x + rect.width);
@@ -194,6 +203,10 @@ impl HostTextCache {
             .iter()
             .find(|stored| stored.generation == generation)
             .map(|stored| &stored.entry)
+    }
+
+    pub fn covers_words(&self, name: &str, generation: i64) -> bool {
+        matches!(self.get(name, generation), Some(HostTextEntry::Ready(layout)) if !layout.split_covers().1.is_empty())
     }
 
     pub fn touch(&mut self, name: &str, generation: i64) -> bool {
@@ -432,5 +445,11 @@ mod tests {
             piece.text = "a".repeat(MAX_PIECE_BYTES + 1);
         }
         assert!(!bad.validate());
+
+        let mut covered = ok.clone();
+        covered.steps.push(HostTextStep::Cover { rect: Frame { x: 0., y: 0., width: 1., height: 1. }, color: None });
+        assert!(covered.validate());
+        covered.steps.reverse();
+        assert!(!covered.validate());
     }
 }

@@ -154,7 +154,7 @@ public final class HostedText {
         }
         let cover = spoilerInk.map(rgba) ?? [.null]
         for r in spoilers {
-            encoded.append(.list([.int(0), .double(Double(r.minX)), .double(Double(r.minY)), .double(Double(r.width)), .double(Double(r.height))] + cover))
+            encoded.append(.list([.int(2), .double(Double(r.minX)), .double(Double(r.minY)), .double(Double(r.width)), .double(Double(r.height))] + cover))
         }
         return .list([.string(id), .int(Int(truncatingIfNeeded: generation)), .int(0), .double(Double(size.width)), .double(Double(size.height)), baseline.map { .double(Double($0)) } ?? .null, .int(lines), .list(encoded)])
     }

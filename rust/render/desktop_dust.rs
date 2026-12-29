@@ -4,7 +4,7 @@ use loom_render::word_dust::{self, MAX_SPECKS, SIDE, area, specks, visible_words
 use loom_render::word_dust::{MAX_STREAMS, Random, twinkle};
 use loom_render::{
     geometry::{Affine, Edges},
-    runtime::{Display, Rgba, Speck, packed},
+    runtime::{Display, Rgba, Size, Speck, packed},
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -66,7 +66,9 @@ pub(super) fn paint(
     if words.is_empty() {
         return Ok(());
     }
-    let (size, _) = display.surface().ok_or(Error::Surface)?;
+    let (page, _) = display.surface().ok_or(Error::Surface)?;
+    let end = stage(|s| s.frame.viewport.bottom_right());
+    let size = Size { width: page.width.max(f64::from(end.x)), height: page.height.max(f64::from(end.y)) };
     let time = display.drawing().map_or(0., |scene| scene.dust_time());
     let is_identity = transform == Affine::IDENTITY;
     let (visible, total, rate) = visible_words(words, transform, size);
@@ -556,6 +558,18 @@ mod tests {
         let scene = super::super::super::end();
         super::super::super::swap(&mut local);
         (scene, cuts)
+    }
+
+    #[test]
+    fn words_of_a_page_inside_a_window_keep_their_dust_past_the_size_of_the_page() {
+        let display = make_display(200., 100.);
+        let word = [Frame { x: 90., y: 10., width: 80., height: 24. }];
+        let [own, moved] = [0., 180.].map(|tx| {
+            let place = Affine { tx, ..Affine::IDENTITY };
+            flatten(&run_on_stage(1., None, &[], |batch| paint(batch, &display, &word, place, [1.; 4], 1.)).0).len()
+        });
+        assert!(own > 0);
+        assert_eq!(moved, own);
     }
 
     #[test]

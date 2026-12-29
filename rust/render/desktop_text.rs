@@ -158,11 +158,12 @@ pub(super) fn shape_host_text(
     blocks: &mut Vec<resources::ShapedText>,
 ) -> Result<bool, Error> {
     let origin = place_host_text(layout, request, output);
+    let (steps, covers) = layout.split_covers();
     let default_color = packed(request.color, 1.);
     let mut seen_letters = false;
     let mut seen_post_fill = false;
-    let mut interleaved = false;
-    for step in &layout.steps {
+    let mut interleaved = !covers.is_empty();
+    for step in steps {
         match step {
             HostTextStep::Letters(_) => {
                 if seen_post_fill {
@@ -171,7 +172,7 @@ pub(super) fn shape_host_text(
                 }
                 seen_letters = true;
             }
-            HostTextStep::Fill { .. } => {
+            HostTextStep::Fill { .. } | HostTextStep::Cover { .. } => {
                 if seen_letters {
                     seen_post_fill = true;
                 }
@@ -232,6 +233,16 @@ pub(super) fn shape_host_text(
         blocks.push(block);
         Ok(())
     };
+    let emit_covers = |output: &mut TextOutput<'_>| -> Result<(), Error> {
+        let Some(HostTextStep::Cover { color, .. }) = covers.first() else { return Ok(()) };
+        let look = TextPart { dust: Some(color.unwrap_or(request.color)), opacity: 1., ..Default::default() };
+        output.part(look, |output| {
+            covers.iter().try_for_each(|step| match *step {
+                HostTextStep::Cover { rect, .. } => output.spoiler(Frame { x: origin[0] + rect.x, y: origin[1] + rect.y, ..rect }),
+                _ => Ok(()),
+            })
+        })
+    };
     let emit_selection = |output: &mut TextOutput<'_>| -> Result<(), Error> {
         if let Some(marked) = request.marked
             && !request.marked_rects.is_empty()
@@ -248,30 +259,34 @@ pub(super) fn shape_host_text(
     if !interleaved {
         emit_selection(output)?;
         let mut after_letters = false;
-        for step in &layout.steps {
+        for step in steps {
             match step {
                 HostTextStep::Fill { rect, color } => emit_fill(output, *rect, *color, after_letters)?,
                 HostTextStep::Letters(piece) => {
                     after_letters = true;
                     emit_piece(piece, output, blocks)?;
                 }
+                HostTextStep::Cover { .. } => {}
             }
         }
         return Ok(false);
     }
+    if steps.is_empty() {
+        output.part(TextPart { opacity: 1., ..Default::default() }, emit_selection)?;
+    }
     let mut i = 0;
-    while i < layout.steps.len() {
+    while i < steps.len() {
         let start = i;
-        while i < layout.steps.len() && matches!(layout.steps[i], HostTextStep::Fill { .. }) {
+        while i < steps.len() && matches!(steps[i], HostTextStep::Fill { .. }) {
             i += 1;
         }
         let letters_start = i;
-        while i < layout.steps.len() && matches!(layout.steps[i], HostTextStep::Letters(_)) {
+        while i < steps.len() && matches!(steps[i], HostTextStep::Letters(_)) {
             i += 1;
         }
         let letters_end = i;
-        let post_end = if i < layout.steps.len() && layout.steps[i..].iter().all(|s| matches!(s, HostTextStep::Fill { .. })) {
-            i = layout.steps.len();
+        let post_end = if i < steps.len() && steps[i..].iter().all(|s| matches!(s, HostTextStep::Fill { .. })) {
+            i = steps.len();
             i
         } else {
             letters_end
@@ -280,17 +295,17 @@ pub(super) fn shape_host_text(
             if start == 0 {
                 emit_selection(output)?;
             }
-            for step in &layout.steps[start..letters_start] {
+            for step in &steps[start..letters_start] {
                 if let HostTextStep::Fill { rect, color } = *step {
                     emit_fill(output, rect, color, false)?;
                 }
             }
-            for step in &layout.steps[letters_start..letters_end] {
+            for step in &steps[letters_start..letters_end] {
                 if let HostTextStep::Letters(piece) = step {
                     emit_piece(piece, output, blocks)?;
                 }
             }
-            for step in &layout.steps[letters_end..post_end] {
+            for step in &steps[letters_end..post_end] {
                 if let HostTextStep::Fill { rect, color } = *step {
                     emit_fill(output, rect, color, true)?;
                 }
@@ -298,6 +313,7 @@ pub(super) fn shape_host_text(
             Ok(())
         })?;
     }
+    emit_covers(output)?;
     Ok(true)
 }
 

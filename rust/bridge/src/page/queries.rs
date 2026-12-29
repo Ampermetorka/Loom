@@ -3503,7 +3503,7 @@ fn decode_host_text_batch(
                         let step = super::list(raw)?;
                         let tag: u8 = integer(*step.first()?)?;
                         match tag {
-                            0 if step.len() == 9 || (step.len() == 6 && matches!(step[5], Input::Null)) => {
+                            0 | 2 if step.len() == 9 || (step.len() == 6 && matches!(step[5], Input::Null)) => {
                                 let rect = Frame {
                                     x: number(step[1])?,
                                     y: number(step[2])?,
@@ -3515,7 +3515,7 @@ fn decode_host_text_batch(
                                 } else {
                                     None
                                 };
-                                steps.push(HostTextStep::Fill { rect, color });
+                                steps.push(if tag == 0 { HostTextStep::Fill { rect, color } } else { HostTextStep::Cover { rect, color } });
                             }
                             1 if step.len() == 11 => {
                                 let color = match step[8] {
@@ -5768,7 +5768,7 @@ fn host_text_layouts_round_trip_validate_replace_and_drop() {
         Input::Null, Input::Double(34.5), Input::Double(12.75),
     ];
     let cover_step = [
-        Input::Int(0), Input::Double(5.), Input::Double(1.), Input::Double(12.), Input::Double(10.), Input::Null,
+        Input::Int(2), Input::Double(5.), Input::Double(1.), Input::Double(12.), Input::Double(10.), Input::Null,
     ];
     let steps = [Input::List(&fill_step), Input::List(&letter_step_a), Input::List(&letter_step_b), Input::List(&cover_step)];
     let good_entry = [
@@ -5831,7 +5831,7 @@ fn host_text_layouts_round_trip_validate_replace_and_drop() {
     assert!(matches!(layout.steps[0], HostTextStep::Fill { rect, color } if rect.x == 1.25 && color == Some([0.25, 0.5, 0.75, 0.9])));
     assert!(matches!(&layout.steps[1], HostTextStep::Letters(p) if p.text == "12:34" && p.font.size == 11.5 && p.font.features == "tnum" && p.color == Some([0.1, 0.2, 0.3, 1.0])));
     assert!(matches!(&layout.steps[2], HostTextStep::Letters(p) if p.text == " ok" && p.color.is_none()));
-    assert!(matches!(layout.steps[3], HostTextStep::Fill { rect, color } if rect.x == 5. && color.is_none()));
+    assert!(matches!(layout.steps[3], HostTextStep::Cover { rect, color } if rect.x == 5. && color.is_none()));
 
     assert_eq!(
         query(id, &[Input::Text("dropHostTexts"), Input::List(&[Input::Text("msg/1")])]),
