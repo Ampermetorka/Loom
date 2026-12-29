@@ -38,10 +38,6 @@ final class ModalMotionTests: XCTestCase {
     func testRetargetPreservesAllFourVelocitiesAndSizeProgressUntilSettled() {
         let motion = ModalMotion(control: control, modal: modal, opening: true, springs: springs)
         let target = CGRect(x: -20, y: 90, width: 300, height: 180)
-        XCTAssertFalse(motion.canRetarget(to: modal))
-        XCTAssertFalse(motion.canRetarget(to: CGRect(x: 0, y: 0, width: 0.9, height: 1)))
-        XCTAssertFalse(motion.canRetarget(to: CGRect(x: 0, y: 0, width: 1, height: 0.9)))
-        XCTAssertTrue(motion.canRetarget(to: CGRect(x: 0, y: 0, width: 1, height: 1)))
         let time = motion.duration * 0.125
         XCTAssertEqual(motion.sample(at: 0.125).rect.width, 96.9512515198134, accuracy: 1e-9)
         XCTAssertEqual(motion.sample(at: 0.125).rect.height, 70.94645637620977, accuracy: 1e-9)

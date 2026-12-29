@@ -178,7 +178,6 @@ control_calls! {
 control_calls! {
     fn loom_modal_motion(control:Rect, modal:Rect, opening:bool, start:Rect, position:Spring, width:Spring, height:Spring) -> ModalMotion = ModalMotion::default(),
         ModalMotion::new(control, modal, opening, Some(start), [position, width, height]);
-    fn loom_modal_can_retarget(motion:ModalMotion, modal:Rect) -> bool = false, motion.can_retarget(modal);
     fn loom_modal_retarget(motion:ModalMotion, modal:Rect, elapsed:f64, position:Spring, width:Spring, height:Spring) -> ModalMotion = motion,
         motion.retargeted(modal, elapsed, [position, width, height]);
     fn loom_modal_sample(motion:ModalMotion, fraction:f64) -> Sample = Sample::default(), {

@@ -90,7 +90,6 @@ typedef struct {
 typedef struct { LoomControlRect rect; double fraction; } LoomModalSample;
 typedef struct { double duration; size_t count; } LoomModalPlayback;
 LoomModalMotion loom_modal_motion(LoomControlRect control, LoomControlRect modal, bool opening, LoomControlRect start, LoomModalSpring position, LoomModalSpring width, LoomModalSpring height);
-bool loom_modal_can_retarget(LoomModalMotion motion, LoomControlRect modal);
 LoomModalMotion loom_modal_retarget(LoomModalMotion motion, LoomControlRect modal, double elapsed, LoomModalSpring position, LoomModalSpring width, LoomModalSpring height);
 LoomModalSample loom_modal_sample(LoomModalMotion motion, double fraction);
 LoomModalPlayback loom_modal_playback(LoomModalMotion motion, double scale);

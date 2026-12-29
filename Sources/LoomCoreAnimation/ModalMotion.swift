@@ -22,10 +22,6 @@ extension LoomModalMotion {
 
     package var modal: CGRect { target.frame }
 
-    package func canRetarget(to modal: CGRect) -> Bool {
-        loom_modal_can_retarget(self, LoomControlRect(modal))
-    }
-
     package func retargeted(to modal: CGRect, at elapsed: Double, springs: Springs) -> ModalMotion {
         loom_modal_retarget(self, LoomControlRect(modal), elapsed, springs.position, springs.width, springs.height)
     }

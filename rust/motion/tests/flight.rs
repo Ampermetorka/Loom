@@ -42,7 +42,7 @@ fn channel(spring: Spring) -> Channel {
 }
 #[test]
 fn testUnderdampedChannelCarriesInitialVelocityAndSettlesAfterOvershoot() {
-    let c = channel(springs(true)[0]);
+    let c = channel(Spring::new(20.5, 0.82));
     assert_eq!(c.value(0.), 10.);
     assert_eq!(c.velocity(0.), -30.);
     close(c.value(0.1), 36.84034349331269, 1e-10);
@@ -92,7 +92,8 @@ fn testSizeFractionIncludesOnePointChangesAndClampsProgress() {
 }
 #[test]
 fn testRetargetPreservesAllFourVelocitiesAndSizeProgressUntilSettled() {
-    let m = ModalMotion::new(A, B, true, None, springs(true));
+    let preset = [Spring::new(20.5, 0.82), Spring::new(22., 0.74), Spring::new(19., 0.76)];
+    let m = ModalMotion::new(A, B, true, None, preset);
     let target = Rect::new(-20., 90., 300., 180.);
     assert!(!m.can_retarget(B));
     assert!(!m.can_retarget(Rect::new(0., 0., 0.9, 1.)));
@@ -104,6 +105,8 @@ fn testRetargetPreservesAllFourVelocitiesAndSizeProgressUntilSettled() {
     close(r.height(), 70.94645637620977, 1e-9);
     let next = m.retargeted(target, t, springs(true));
     for (a, b) in m.channels().iter().zip(next.channels()) {
+        close(b.from, a.value(t), 1e-10);
+        close(b.initial_velocity, a.velocity(t), 1e-10);
         close(b.value(0.), a.value(t), 1e-10);
         close(b.velocity(0.), a.velocity(t), 1e-10)
     }
