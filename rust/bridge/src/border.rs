@@ -9643,6 +9643,7 @@ control_calls! {
 mod callers;
 mod frame_clock;
 mod inline_media;
+mod ink;
 mod sections;
 use loom_render::text::letters;
 use crate::clock::ParsedCurve;

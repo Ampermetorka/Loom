@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod effects;
+pub(crate) mod ink;
 mod pack;
 
 use loom_pixels::{Clip, Image, Page};
