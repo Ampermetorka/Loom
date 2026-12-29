@@ -243,6 +243,7 @@ impl Sprite {
             track.time = now;
         }
         track.animator.speed = self.speed;
+        let prior_notes = pen.into.sprite_notes.len();
         let notes = std::cell::RefCell::new(&mut pen.into.sprite_notes);
         let notify = |index: i64, event: Option<&str>| {
             let Some(clip) = self.sheet.clips.get(index as usize) else {
@@ -287,15 +288,9 @@ impl Sprite {
             );
         }
         track.time = now;
-        if now.is_some()
-            && self.speed > 0.
-            && !track.animator.finished()
-            && self
-                .sheet
-                .clips
-                .get(track.animator.clip() as usize)
-                .is_some_and(SpriteClip::is_animated)
-        {
+        let playing = !track.animator.finished()
+            && self.sheet.clips.get(track.animator.clip() as usize).is_some_and(SpriteClip::is_animated);
+        if now.is_some() && self.speed > 0. && (playing || pen.into.sprite_notes.len() > prior_notes) {
             pen.into.wake = Some(pen.into.wake.map_or(FRAME, |w| w.min(FRAME)));
         }
         let source = self.sheet.source_rect(track.animator.frame(&self.sheet));

@@ -72,6 +72,7 @@ impl Simulations {
                 sim.config.seed,
                 sim.config.paused,
                 position,
+                if track.config.is_none() { sim.camera } else { None },
             );
             track.config = Some(view.clone());
             if track.pending > 0. {

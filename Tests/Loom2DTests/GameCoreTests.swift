@@ -178,24 +178,25 @@ final class GameCoreTests: Loom2DTestCase {
             Sprite("hero", clip: "run", speed: rate).id("s")
         }.frame(width: 100, height: 100)
         """)
-        func wantsTick() throws -> Bool {
+        func wantsTick(cachedFrames: Int) throws -> Bool {
             var reply = try XCTUnwrap(v.runtime.handle?.observe([.string("gamePictures")]))
-            XCTAssertEqual(reply.count(), 1)
+            XCTAssertEqual(reply.count(), cachedFrames)
             _ = try XCTUnwrap(reply.integer(8))
             _ = try XCTUnwrap(reply.byte())
             return try XCTUnwrap(reply.count()) > 0
         }
-        XCTAssertFalse(try wantsTick())
+        XCTAssertFalse(try wantsTick(cachedFrames: 1))
         p.tick(0.11)
         XCTAssertEqual(v.runtime.value(of: "frame"), .int(0))
         v.runtime.set("rate", .int(1))
         v.updateNow()
-        XCTAssertTrue(try wantsTick())
+        XCTAssertTrue(try wantsTick(cachedFrames: 1))
         p.tick(0.11)
+        p.tick(1 / 60)
         XCTAssertEqual(v.runtime.value(of: "frame"), .int(1))
         v.runtime.set("rate", .int(0))
         v.updateNow()
-        XCTAssertFalse(try wantsTick())
+        XCTAssertFalse(try wantsTick(cachedFrames: 2))
     }
 
     func testPauseAndTimeScale() throws {
@@ -416,6 +417,7 @@ final class GameCoreTests: Loom2DTestCase {
         XCTAssertEqual(v.runtime.value(of: "active"), .string("run"))
         XCTAssertGreaterThanOrEqual(v.runtime.value(of: "steps")?.asInt ?? 0, 4)
         p.perform("p2d.play", [.string("hero"), .string("jump")])
+        p.tick(1 / 60)
         XCTAssertEqual(v.runtime.value(of: "active"), .string("jump"))
     }
 
@@ -430,8 +432,9 @@ final class GameCoreTests: Loom2DTestCase {
             Sprite("hero", clip: "jump").id("s")
         }.frame(width: 100, height: 100)
         """
-        let (view, _) = try view(source.replacingOccurrences(of: #""jump": ["frames": [1]"#, with: #""jump": ["frames": [1], "events": ["0": "air"]"#))
+        let (view, plugin) = try view(source.replacingOccurrences(of: #""jump": ["frames": [1]"#, with: #""jump": ["frames": [1], "events": ["0": "air"]"#))
         XCTAssertEqual(try pictures(view), 1)
+        plugin.tick(1 / 60)
         XCTAssertEqual(view.runtime.value(of: "active"), .string("jump"))
     }
 
@@ -588,7 +591,7 @@ final class GameCoreTests: Loom2DTestCase {
                 view.updateNow()
                 if !paused {
                     var reply = try XCTUnwrap(view.runtime.handle?.observe([.string("gameRunning")]))
-                    XCTAssertEqual(reply.byte(), 1)
+                    XCTAssertEqual(reply.byte(), 1, "The camera must move from the previous center to \(shown)")
                     run(p, frames: 180, hz: 60)
                 }
                 XCTAssertEqual(try center().x, shown, accuracy: 0.6, "\(paused) \(x)")

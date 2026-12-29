@@ -113,11 +113,17 @@ impl View {
         seed: u64,
         paused: bool,
         position: Option<Point>,
+        previous: Option<[f64; 3]>,
     ) {
         let options = CameraOptions {
             target: &self.target,
             ..self.options.clone()
         };
+        if !paused && options.fixed && let Some([x, y, zoom]) = previous && zoom > 0. {
+            let at = [(size[0] * 0.5 - x) / zoom, (size[1] * 0.5 - y) / zoom];
+            let initial = CameraOptions { at: Some(at), ..options.clone() };
+            camera.configure(Some(initial), self.world, size, seed, true, position);
+        }
         camera.configure(Some(options), self.world, size, seed, paused, position);
     }
 
@@ -144,7 +150,7 @@ impl View {
             Some(view) => view,
             None => {
                 let mut camera = CameraState::default();
-                self.configure(&mut camera, size, 0, true, position);
+                self.configure(&mut camera, size, 0, true, position, None);
                 camera.show(1., size, position, grid.density())?
             }
         };

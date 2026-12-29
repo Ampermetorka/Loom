@@ -952,3 +952,35 @@ Physics(bounds: false) {
     assert_eq!((pic.width, pic.height), (8, 8));
     assert_eq!(&pic.bgra[..], &[0xe5, 0x88, 0x1e, 255].repeat(64));
 }
+
+#[test]
+fn a_static_sprite_delivers_its_first_frame_event_then_sleeps() {
+    let bytes = compile(
+        r##"
+import p2d
+pixels art(palette: ["r": "#ff0000", "b": "#0000ff"], size: [2,1], data: "rb")
+spritesheet hero(image: "art", frame: 1, clips: [
+    "idle": ["frames": [0]],
+    "jump": ["frames": [1], "events": ["0": "air"]]
+])
+state count = 0
+on spriteEvent(name, id, clip) { if name == "air" && id == "s" && clip == "jump" { count += 1 } }
+Physics(bounds: false) {
+    Sprite("hero", clip: "jump").id("s")
+}.frame(width: 100, height: 100)
+"##,
+    );
+    let mut s = surface(100., 100.);
+    s.app_active = true;
+    s.renders_frames = true;
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    for i in 0..3 {
+        s.now = i as f64 / 60.;
+        let r = page.step(&[], &[], s, &mut Host).unwrap();
+        assert_eq!(r.display.drawing().unwrap().next_wake().is_some(), i == 0);
+        assert_eq!(
+            r.session.values().integer(r.session.state()[0]),
+            Some(i.min(1))
+        );
+    }
+}
