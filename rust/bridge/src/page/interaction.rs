@@ -284,7 +284,7 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
                 && live.page.typing().is_some_and(|field| field.hold_selection(press, hit.index, &rows));
             if !moving {
                 let input = Typed::hit(hit, clicks, extends);
-                live.page.type_into(input, &rules, &rows, system, surface, &mut live.metrics).ok()?;
+                live.page.continue_edit(input, &rules, &rows, system, surface, &mut live.metrics, report).ok()?;
             }
         }
     }
@@ -1591,6 +1591,43 @@ mod tests {
         let mut guard = handle.lock().unwrap();
         let live = guard.as_mut().unwrap();
         type_into(live, input, live.surface).unwrap()[4]
+    }
+
+    #[test]
+    fn a_typed_field_reports_each_change_of_responder_once() {
+        let id = open(r#"
+            state log = ""
+            state note = ""
+            VStack {
+                TextField("A", text: $note).onFocus { if focused && responder && animated { log += "A"; emit("focus", focused) } else { log += "a" } }
+                TextField("B", text: $note).onFocus { if focused { log += "B" } else { log += "b" } }
+            }
+        "#);
+        {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let mut surface = live.surface;
+            surface.renders_frames = true;
+            perform(live, surface, &[], &[], Output::Advance).unwrap();
+        }
+        let steps = [(Some(0), "A"), (Some(0), "A"), (Some(1), "AaB"), (None, "AaBb")];
+        for (index, (field, expected)) in steps.into_iter().enumerate() {
+            type_field(id, Typed::Focus(field, None));
+            if index == 0 {
+                let handle = find::<PageHandle>(id).unwrap();
+                let mut guard = handle.lock().unwrap();
+                let live = guard.as_mut().unwrap();
+                let at = Typed::hit(Caret { index: 0, upstream: false }, 1, false);
+                let rules = Segmented { clusters: character_ends, words: |_| vec![] };
+                live.page.continue_edit(at, &rules, &Rows::default(), System::Linux, live.surface, &mut live.metrics, true).unwrap();
+                assert_eq!(live.page.snapshot().unwrap().session.effects().len(), 1);
+            }
+            crate::with_page_snapshot(id, |s| {
+                assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), expected);
+            }).unwrap();
+        }
+        assert!(crate::free(id));
     }
 
     #[test]

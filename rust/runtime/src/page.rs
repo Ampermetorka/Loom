@@ -3890,6 +3890,19 @@ impl<'doc> Page<'doc> {
         commit: bool,
     ) -> Result<crate::controls::typing::Outcome<'t>> {
         self.session.step(&[])?;
+        self.continue_edit(input, rules, rows, system, surface, host, commit)
+    }
+
+    pub fn continue_edit<'t>(
+        &mut self,
+        input: crate::controls::typing::Typed<'t>,
+        rules: &impl crate::controls::characters::Characters,
+        rows: &crate::controls::typing::Rows,
+        system: crate::controls::input_keys::System,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+        commit: bool,
+    ) -> Result<crate::controls::typing::Outcome<'t>> {
         let reports = self.reports_edits;
         self.reports_edits &= !commit;
         let result = Session::project_with(self, |page| &mut page.session, |page| {
