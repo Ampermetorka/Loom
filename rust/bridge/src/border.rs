@@ -4281,6 +4281,11 @@ extern "C" fn loom_pose_normals(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_pose_robot(binary: bool) -> LoomBridgeAnswer {
+    crate::bytes(|| Some(loom_gltf::robot(binary)))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_pose_demo(rig: bool) -> LoomBridgeAnswer {
     crate::bytes(|| Some(loom_render::scene_pictures::demo_model(rig)))
 }
