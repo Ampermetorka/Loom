@@ -896,7 +896,6 @@ extension Screen {
         if painter.isStage { return "stage" }
         if reorder != nil, hostedPage?.hasRow != true || painter.art != nil && document.nodes.contains(where: { $0.kind == .image }) { return "rows are dragged" }
         if painter.swipes.tracks, hostedPage?.shows(runtime, theme, themeIdentity) != true { return "scrolling" }
-        if frameRoot?.flights?.isIdle == false, frameRoot === self || document.hasFlightTargets || document.uses(.flightSource) { return "a view flies" }
         if !scrollActions.isIdle && !runtime.hasGeometryBindings || wheelRoll != nil || hostedPage == nil && (elasticEdge != nil || painter.scrolled.map { indicator($0.element) > 0 } == true) { return "scrolling" }
         if !slides.isEmpty || hostedPage == nil && painter.strips.contains(where: { $0.element?.revealAnimationFrom.isNaN == false }) { return "pages turn" }
         if !nested.isEmpty { return "child page" }

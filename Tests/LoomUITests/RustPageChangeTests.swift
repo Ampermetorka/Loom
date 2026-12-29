@@ -1817,7 +1817,11 @@ final class RustPageChangeTests: XCTestCase {
     func testAFlightIsMirroredWhileTheSwiftLayoutStillSleeps() throws {
         let (view, _) = try makeHostedView("Rect().frame(width: 40, height: 20).keyframes(opacity: [1, 0], duration: 0.3).id(\"flight\")", state: [:], size: CGSize(width: 100, height: 60))
         XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertTrue(view.rustDeferredLayout)
-        XCTAssertTrue(view.mirrorKeyframes(of: "flight", onto: CALayer()))
+        let layer = CALayer()
+        XCTAssertTrue(view.mirrorKeyframes(of: "flight", onto: layer))
+        let track = try XCTUnwrap(layer.animation(forKey: "loom.mirror.opacity") as? CAKeyframeAnimation)
+        XCTAssertEqual(track.values?.compactMap { ($0 as? NSNumber)?.doubleValue }, [1, 0])
+        XCTAssertEqual(track.duration, 0.3, accuracy: 0.000_001)
         XCTAssertTrue(view.rustDeferredLayout)
         XCTAssertNotNil(view.element(id: "flight"))
         XCTAssertFalse(view.rustDeferredLayout)

@@ -1234,9 +1234,14 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard let window = view.window, view.runtime.document.hasFlightTargets, let session = view.runtime.pageSession else { return false }
         var caught = false
         for record in LoomFlights.pending where record.window === window {
-            let targets = record.deliver(to: session, since: LoomTraceClock.uptime(), visible: view.projectedRect(fromView: view.visibleRect),
+            let result = record.deliver(to: session, since: LoomTraceClock.uptime(), visible: view.projectedRect(fromView: view.visibleRect),
                                          rect: { view.projectedRect(fromView: view.convert($0, from: nil)) }, point: { view.projectedPoint(fromView: view.convert($0, from: nil)) })
-            guard !targets.isEmpty, let overlay = LoomFlights.overlay(in: window) else { continue }
+            guard let result else { continue }
+            if case .pending = result { continue }
+            guard case let .landed(targets) = result, let overlay = LoomFlights.overlay(in: window) else {
+                LoomFlights.drop(record, animated: result.isExpired)
+                continue
+            }
             LoomFlights.take(record)?.removeFromSuperlayer()
             for (id, hold) in targets { LoomFlightLanding(record, in: view, overlay: overlay, identity: id, hold: hold) }
             caught = true

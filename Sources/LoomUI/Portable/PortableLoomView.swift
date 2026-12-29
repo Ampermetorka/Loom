@@ -601,7 +601,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         autoresizesSubviews = true
         adoptContextTextActions()
         _ = Self.installEffectsLibrary
-        if let layoutDirection { userInterfaceLayoutDirection = layoutDirection } else { registerLayoutDirection() }
+        if let layoutDirection { userInterfaceLayoutDirection = layoutDirection }
+        registerLayoutDirection()
         attachPlugins(for: document)
         rebuildSlots()
         surface.report(to: self)
@@ -1140,7 +1141,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     func childDocumentControl(of element: Element) -> LoomChildDocumentControl? { slots?.control(of: element) as? LoomChildDocumentControl }
 
-    public func nativeView(for element: Element) -> LoomHostView? { slots?.host(of: element)?.hostView }
+    public func nativeView(for element: Element) -> LoomHostView? {
+        guard let slots, element.kind == .media || nativeKinds.contains(element.kind) else { return nil }
+        return (slots.host(of: element) ?? pageSlot(element).flatMap(slots.host(of:)))?.hostView
+    }
     package func element(mounting view: LoomHostView) -> Element? {
         slots?.element(of: view) ?? (view as? LoomLayerView)?.hosted.hostedMount?.element ?? released.values.first { $0.view === view }?.element
     }
@@ -1151,7 +1155,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         return pageSlots.mounts[id]?.element
     }
     public func hostsContent(of element: Element) -> Bool {
-        func mounted(_ e: Element) -> Bool { nativeView(for: e) != nil || mountedLayer(e)?.isCurrent == true }
+        func mounted(_ e: Element) -> Bool { slots?.host(of: e)?.hostView != nil || mountedLayer(e)?.isCurrent == true }
         return mounted(element) || pageSlot(element).map(mounted) == true
     }
     private func mountedLayer(_ element: Element) -> LoomMountedLayer? {

@@ -3255,8 +3255,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return place(painter.layer(e, stableAnchor: center), of: e, stableAnchor: center)
     }
 
-    func surroundings(of e: Element) -> Affine { place(Affine(), of: e) }
-
     private func place(_ own: Affine, of e: Element, stableAnchor: CGPoint? = nil) -> Affine {
         var pose = own, child = e
         while let x = child.parent {
