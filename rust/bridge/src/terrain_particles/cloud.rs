@@ -27,7 +27,7 @@ impl GlyphList {
         }
     }
 
-    fn changes(alphabet: Alphabet, start: usize) -> Self {
+    pub(super) fn changes(alphabet: Alphabet, start: usize) -> Self {
         let additions = if alphabet.table.len() > start {
             bytes(|| {
                 Some(

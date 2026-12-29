@@ -4,7 +4,7 @@ import Foundation
 import LoomCore
 import LoomSIMD
 
-struct GlyphGPU {
+struct GlyphGPU: Hashable {
     var cellFillGrain = F4.zero
     var countSparseInk = F4.zero
     var codes = SIMD4<UInt32>(repeating: 0)
@@ -13,18 +13,9 @@ struct GlyphGPU {
 }
 
 struct GlyphMaterial3D: Hashable {
-    var glyphs: [UInt8]
-    var cell: SIMD2<Float>
-    var fill: Float
-    var grain: Float
-    var sparse: Float
-    var ink: Float
+    let gpu: GlyphGPU
     var water = false
     var ripples: [String] = []
-    var weight = 0
-    var inkFloor: Float = 0
-    var cutout: Float = 0
-    var live = LiveGlyphs3D()
     var variants: [Variant] = []
 
     struct Variant: Hashable {
@@ -32,135 +23,97 @@ struct GlyphMaterial3D: Hashable {
         var glyph: GlyphMaterial3D
     }
 
-    static let maxVariants = 32
+    static let maxPerScene = 128
+    static let maxRipples = 4
+    static let baseCell = SIMD2<Float>(0.105, 0.15)
 
     static func materialKey(_ name: String) -> String { ModelMaterial3D.key(name) }
 
-    static let weights = ["regular": 0, "bold": 1, "heavy": 2]
+    var cell: SIMD2<Float> { SIMD2(gpu.cellFillGrain.x, gpu.cellFillGrain.y) }
+    var fill: Float { gpu.cellFillGrain.z }
+    var cutout: Float { gpu.extra.x }
+    var glyphs: [UInt8] {
+        let c = gpu.codes
+        return (try? loom_particle_letters(.init(words: (c.x, c.y, c.z, c.w)), Int(gpu.countSparseInk.x)).bytes()) ?? []
+    }
+    var live: LiveGlyphs3D { LiveGlyphs3D(gpu: gpu.live) }
 
-    struct Alphabet {
-        let glyphs: String
-        let scale: Float
-        let fill: Float
-        let sparse: Float
+    private init(_ style: LoomGlyphStyle) {
+        let c = style.codes.words
+        gpu = GlyphGPU(cellFillGrain: style.cell.vector, countSparseInk: style.ink.vector,
+                       codes: SIMD4(c.0, c.1, c.2, c.3), extra: style.extra.vector, live: style.live.vector)
     }
 
-    static let maxGlyphs = 16
-    static let maxPerScene = 128
-    static let baseCell = SIMD2<Float>(0.105, 0.15)
-    static let alphabets: [String: Alphabet] = [
-        "stone": Alphabet(glyphs: "##ooo+++::", scale: 1, fill: 0.08, sparse: 0),
-        "foliage": Alphabet(glyphs: "//\\\\Y", scale: 1.35, fill: 0.045, sparse: 0.28),
-        "cloth": Alphabet(glyphs: "======+++", scale: 0.62, fill: 0.08, sparse: 0),
-        "metal": Alphabet(glyphs: "===##", scale: 0.62, fill: 0.08, sparse: 0),
-        "soil": Alphabet(glyphs: "..,,::'`-~", scale: 1, fill: 0.07, sparse: 0.3),
-        "wood": Alphabet(glyphs: "==-=-=|:", scale: 1, fill: 0.08, sparse: 0),
-        "skin": Alphabet(glyphs: "::..o", scale: 0.62, fill: 0.3, sparse: 0.15),
-    ]
+    private static let standard = GlyphMaterial3D(LoomRecord(), codes: .ascii, water: false)
 
-    static func printable(_ s: String) -> [UInt8] {
-        Array(s.utf8.filter { $0 >= 32 && $0 < 127 }.prefix(maxGlyphs))
+    private init(_ record: LoomRecord?, codes: GlyphCodes3D, water: Bool) {
+        if !water {
+            guard let record else {
+                self = Self.standard
+                return
+            }
+            if let last = codes.previous, last.source.sameStorage(as: record) {
+                self = last.material
+                return
+            }
+        }
+        let bytes = LoomRustPacket(.record(record ?? LoomRecord())).bytes
+        let result = loom_glyph_styles(bytes, bytes.count, codes.scalars, codes.scalars.count, codes.extended, water)
+        self.init(result.base)
+        codes.extend(result.changes)
+        if result.variants.id == 0 {
+            if !water, codes.extended, result.changes.dropped == 0, let record { codes.previous = (record, self) }
+            return
+        }
+        guard let handle = try? LoomBridgeObject(result.variants) else { return }
+        let count = result.variants.length
+        var variants = [LoomGlyphStyle](repeating: .init(), count: count)
+        guard handle.use({ loom_glyph_variants($0, &variants, count) }) == LOOM_BRIDGE_DONE else { return }
+        var cursor = 0
+        func children(_ record: LoomRecord?, _ end: Int) -> [Variant] {
+            guard case let .record(map)? = record?["alphabets"] else { return [] }
+            var items: [Variant] = []
+            while cursor < end {
+                let style = variants[cursor]
+                cursor += 1
+                let key = map.keys[style.key]
+                var child = GlyphMaterial3D(style)
+                if case let .record(fields)? = map[key] { child.variants = children(fields, style.end) }
+                items.append(Variant(key: Self.materialKey(key), glyph: child))
+            }
+            return items
+        }
+        self.variants = children(record, count)
     }
 
     init(_ record: LoomRecord?, codes: GlyphCodes3D = .ascii) {
-        let name = record?["alphabet"]?.asString ?? "stone"
-        let preset = Self.alphabets[name]
-        var glyphs = preset.map { Self.printable($0.glyphs) } ?? codes.codes(name)
-        if glyphs.isEmpty || !glyphs.contains(where: { $0 != 32 }) { glyphs = Self.printable(Self.alphabets["stone"]!.glyphs) }
-        self.glyphs = glyphs
-        let scale = Scene3DModel.float(record?["scale"], 1).clamped(0.05...20)
-        cell = Self.baseCell * (preset?.scale ?? 1) * scale
-        fill = Scene3DModel.float(record?["fill"], preset?.fill ?? 0.08).clamped(0...1)
-        grain = Scene3DModel.float(record?["grain"], 0.3).clamped(0...1)
-        sparse = preset?.sparse ?? 0
-        ink = Scene3DModel.float(record?["ink"], 1.35).clamped(0.5...4)
-        weight = Self.weights[record?["weight"]?.asString ?? "regular"] ?? 0
-        inkFloor = Scene3DModel.float(record?["inkFloor"], 0).clamped(0...1)
-        cutout = Scene3DModel.float(record?["cutout"], 0).clamped(0...1)
-        live = LiveGlyphs3D(record?["live"])
-        if let record, case let .record(map)? = record["alphabets"] {
-            var base: [String: Value] = [:]
-            for key in record.keys where key != "alphabets" && key != "case" { base[key] = record[key] }
-            let names = map.keys.sorted()
-            #if DEBUG
-            if names.count > Self.maxVariants {
-                print("Loom3D: .glyphs(alphabets:) uses at most \(Self.maxVariants) materials, got \(names.count); dropped: \(names.dropFirst(Self.maxVariants).joined(separator: ", "))")
-            }
-            #endif
-            for name in names.prefix(Self.maxVariants) {
-                var fields = base
-                if case let .record(over)? = map[name] {
-                    for key in over.keys { fields[key] = over[key] }
-                } else if let alphabet = map[name]?.asString {
-                    fields["alphabet"] = .string(alphabet)
-                } else {
-                    #if DEBUG
-                    print("Loom3D: .glyphs(alphabets:) entry \"\(name)\" is neither an alphabet nor a record; it uses the base alphabet")
-                    #endif
-                    continue
-                }
-                variants.append(Variant(key: Self.materialKey(name), glyph: GlyphMaterial3D(LoomRecord(fields), codes: codes)))
-            }
-        }
+        self.init(record, codes: codes, water: false)
+    }
+
+    init(water record: LoomRecord?, codes: GlyphCodes3D = .ascii) {
+        self.init(record, codes: codes, water: true)
+        water = true
+        ripples = (record?["ripples"]?.asList ?? []).compactMap { $0.asString }.filter { !$0.isEmpty }.prefix(Self.maxRipples).map { String($0.prefix(200)) }
     }
 
     func glyph(forMaterial key: String) -> GlyphMaterial3D? {
         variants.first { $0.key == key }?.glyph
     }
-
-    init(water record: LoomRecord?, codes: GlyphCodes3D = .ascii) {
-        self.init(record.map { r -> LoomRecord in
-            var fields: [String: Value] = [:]
-            for key in r.keys { fields[key] = r[key] }
-            if fields["alphabet"] == nil { fields["alphabet"] = .string("-") }
-            if fields["ink"] == nil { fields["ink"] = .double(1) }
-            return LoomRecord(fields)
-        } ?? LoomRecord(["alphabet": .string("-"), "ink": .double(1)]), codes: codes)
-        water = true
-        cell = SIMD2<Float>(0.18, 0.22) * Scene3DModel.float(record?["scale"], 1).clamped(0.05...20)
-        sparse = 0
-        ripples = (record?["ripples"]?.asList ?? []).compactMap { $0.asString }.filter { !$0.isEmpty }.prefix(Self.maxRipples).map { String($0.prefix(200)) }
-    }
-
-    static let maxRipples = 4
-
-    var gpu: GlyphGPU {
-        var codes = SIMD4<UInt32>(repeating: 0)
-        for (k, g) in glyphs.prefix(Self.maxGlyphs).enumerated() {
-            codes[k >> 2] |= UInt32(g) << UInt32((k & 3) * 8)
-        }
-        return GlyphGPU(cellFillGrain: F4(cell.x, cell.y, fill, grain), countSparseInk: F4(Float(glyphs.count), sparse, ink, Float(weight) + (water ? 4 : 0)), codes: codes, extra: F4(cutout, inkFloor, live.light, 0), live: live.gpu)
-    }
 }
 
 struct LiveGlyphs3D: Hashable {
-    var rate: Float = 0
-    var motion: Float = 0
-    var wind: Float = 0
-    var light: Float = 0
-
-    init() {}
-
-    init(_ value: Value?) {
-        guard let value, value != .null, value != .bool(false) else { return }
-        rate = 0.15
-        motion = 1
-        wind = 1
-        guard case let .record(r) = value else { return }
-        rate = Scene3DModel.float(r["rate"], rate).clamped(0...20)
-        motion = Scene3DModel.float(r["motion"], motion).clamped(0...20)
-        wind = Scene3DModel.float(r["wind"], wind).clamped(0...20)
-        light = Scene3DModel.float(r["light"], 0).clamped(0...20)
-    }
-
-    var enabled: Bool { rate > 0 || motion > 0 || wind > 0 || light > 0 }
-    var gpu: F4 { F4(rate, motion, wind, enabled ? 1 : 0) }
+    let gpu: F4
+    var rate: Float { gpu.x }
+    var motion: Float { gpu.y }
+    var wind: Float { gpu.z }
+    var enabled: Bool { gpu.w != 0 }
 }
 
 final class GlyphCodes3D {
     static let ascii = GlyphCodes3D(extended: false)
     static let firstExtended = 128
     let extended: Bool
+    fileprivate var previous: (source: LoomRecord, material: GlyphMaterial3D)?
     private(set) var scalars: [UInt32] = []
     private(set) var dropped = 0
 
@@ -168,7 +121,7 @@ final class GlyphCodes3D {
         self.extended = extended
     }
 
-    func codes(_ s: String, limit: Int = GlyphMaterial3D.maxGlyphs) -> [UInt8] {
+    func codes(_ s: String, limit: Int = 16) -> [UInt8] {
         let text = Array(String(s.unicodeScalars.prefix(LoomGlyphScalars.maxScanned)).utf8)
         return accept(loom_glyph_codes(text, text.count, scalars, scalars.count, extended, limit))
     }
@@ -208,15 +161,13 @@ final class GlyphGrass3D {
         let r: LoomRecord
         if case let .record(rec) = spec { r = rec } else { r = LoomRecord([:]) }
         push = (r["push"]?.asList ?? []).compactMap { $0.asString }.filter { !$0.isEmpty }.prefix(4).map { String($0.prefix(200)) }
-        live = LiveGlyphs3D(r["live"])
         var glyphs = codes.codes(r["glyphs"]?.asString ?? Self.defaultGlyphs).filter { $0 > 32 }
         if glyphs.isEmpty { glyphs = Array(Self.defaultGlyphs.utf8) }
-        var packed = SIMD4<UInt32>(repeating: 0)
-        for (k, g) in glyphs.prefix(16).enumerated() { packed[k >> 2] |= UInt32(g) << UInt32((k & 3) * 8) }
-        liveCodes = packed
+        liveCodes = ParticlesGPU.pack(glyphs)
         glyphCount = min(16, glyphs.count)
         let bytes = LoomRustPacket(spec).bytes
         let field = loom_grass_field(bytes, bytes.count, glyphs, glyphs.count, max(0, budget))
+        live = LiveGlyphs3D(gpu: field.live.vector)
         lo = field.lo.vector
         hi = field.hi.vector
         sway = field.sway

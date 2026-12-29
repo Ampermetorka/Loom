@@ -4904,6 +4904,35 @@ use loom_render::scene_pictures::GrassBlade;
 numbers!(GrassBlade);
 const _: () = assert!(size_of::<GrassBlade>() == 6 * size_of::<f32>());
 
+use scene::grass::{Style as GlyphStyle, Styles as GlyphStyles};
+
+numbers!(GlyphStyle);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_glyph_styles(
+    input: *const u8,
+    length: usize,
+    assigned: *const u32,
+    count: usize,
+    extended: bool,
+    water: bool,
+) -> GlyphStyles {
+    guard(GlyphStyles::default(), || {
+        lend(input, length, |bytes| {
+            lend(assigned, count, |table| {
+                bytes.zip(table)
+                    .and_then(|(b, t)| grass::styles(b, t, extended, water))
+                    .unwrap_or_default()
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_glyph_variants(id: u64, output: *mut GlyphStyle, count: usize) -> u32 {
+    fill(no_input(), 0, output, count, |_, out| grass::variants(id, out))
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_grass_budget(trust: u8) -> usize {
     guard(0, || emitter::trust(trust).detail_limits().grass)

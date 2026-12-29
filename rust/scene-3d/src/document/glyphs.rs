@@ -26,7 +26,25 @@ fn live(r: Record<'_>) -> LiveGlyphs {
 }
 
 pub(super) fn material(r: Record<'_>, table: &mut Vec<char>) -> GlyphMaterial {
-    let (alphabet, scale, fill, sparse) = match r.text("alphabet").unwrap_or("stone") {
+    let (alphabet, scale, fill, sparse) = preset(r.text("alphabet").unwrap_or("stone"));
+    let mut codes = particles::codes(alphabet, table);
+    if codes.is_empty() {
+        codes = b"##ooo+++::".to_vec();
+    }
+    let scale = scale * r.float("scale", 1.).clamp(0.05, 20.);
+    appearance(
+        r,
+        codes,
+        [0.105 * scale, 0.15 * scale],
+        fill,
+        sparse,
+        1.35,
+        false,
+    )
+}
+
+fn preset(name: &str) -> (&str, f32, f32, f32) {
+    match name {
         "stone" => ("##ooo+++::", 1., 0.08, 0.),
         "foliage" => (r"//\\Y", 1.35, 0.045, 0.28),
         "cloth" => ("======+++", 0.62, 0.08, 0.),
@@ -35,24 +53,132 @@ pub(super) fn material(r: Record<'_>, table: &mut Vec<char>) -> GlyphMaterial {
         "wood" => ("==-=-=|:", 1., 0.08, 0.),
         "skin" => ("::..o", 0.62, 0.3, 0.15),
         custom => (custom, 1., 0.08, 0.),
-    };
-    let mut codes = particles::codes(alphabet, table);
-    if codes.is_empty() {
-        codes = b"##ooo+++::".to_vec();
     }
-    let scale = scale * r.float("scale", 1.).clamp(0.05, 20.);
+}
+
+impl particles::Alphabet {
+    pub fn styles(
+        &mut self,
+        values: Values<'_>,
+        value: Value,
+        water: bool,
+    ) -> (GlyphMaterial, Vec<(usize, usize, GlyphMaterial)>) {
+        let r = Record::new(values, value);
+        let base = self.style(r, None, water, water);
+        let mut styles = Vec::new();
+        self.overrides(r, water, &mut styles);
+        (base, styles)
+    }
+
+    fn style(
+        &mut self,
+        r: Record<'_>,
+        named: Option<&str>,
+        water_defaults: bool,
+        water: bool,
+    ) -> GlyphMaterial {
+        let name = named.or_else(|| r.text("alphabet")).unwrap_or_else(|| {
+            if water_defaults && r.get("alphabet").is_none() {
+                "-"
+            } else {
+                "stone"
+            }
+        });
+        let (text, scale, fill, sparse) = preset(name);
+        let mut codes = self.text(text, 16);
+        if codes.iter().all(|c| *c == b' ') {
+            codes = GlyphMaterial::default().codes;
+        }
+        let size = r.float("scale", 1.).clamp(0.05, 20.);
+        let cell = if water {
+            [0.18 * size, 0.22 * size]
+        } else {
+            [0.105 * scale * size, 0.15 * scale * size]
+        };
+        let ink = if water_defaults && r.get("ink").is_none() {
+            1.
+        } else {
+            1.35
+        };
+        appearance(
+            r,
+            codes,
+            cell,
+            fill,
+            if water { 0. } else { sparse },
+            ink,
+            water,
+        )
+    }
+
+    fn overrides(
+        &mut self,
+        base: Record<'_>,
+        water: bool,
+        styles: &mut Vec<(usize, usize, GlyphMaterial)>,
+    ) {
+        let Some(Value::Record(id)) = base.get("alphabets") else {
+            return;
+        };
+        let Ok((_, fields)) = base.values.record(id) else {
+            return;
+        };
+        for (key, &field) in fields.iter().take(32).enumerate() {
+            match field {
+                Value::String(id) => {
+                    let name = base.values.string(id).ok();
+                    let style = self.style(base, name, water, false);
+                    styles.push((key, styles.len() + 1, style));
+                }
+                Value::Record(_) => {
+                    let overlay = Record::new(base.values, field);
+                    let mut keys = overlay.fields.0.to_vec();
+                    let mut vals = overlay.fields.1.to_vec();
+                    for (&name, &value) in base.fields.0.iter().zip(base.fields.1) {
+                        let Ok(text) = base.values.string(name) else {
+                            continue;
+                        };
+                        if !matches!(text, "alphabets" | "case") && overlay.get(text).is_none() {
+                            keys.push(name);
+                            vals.push(value);
+                        }
+                    }
+                    let merged = Record {
+                        values: base.values,
+                        fields: (&keys, &vals),
+                    };
+                    let i = styles.len();
+                    styles.push((key, i + 1, self.style(merged, None, water, false)));
+                    self.overrides(merged, water, styles);
+                    styles[i].1 = styles.len();
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn appearance(
+    r: Record<'_>,
+    codes: Vec<u8>,
+    cell: [f32; 2],
+    fill: f32,
+    sparse: f32,
+    ink: f32,
+    water: bool,
+) -> GlyphMaterial {
     GlyphMaterial {
         codes,
-        cell: [0.105 * scale, 0.15 * scale],
+        cell,
         sparse,
         fill: r.float("fill", fill).clamp(0., 1.),
         grain: r.float("grain", 0.3).clamp(0., 1.),
-        ink: r.float("ink", 1.35).clamp(0.5, 4.),
+        ink: r.float("ink", ink).clamp(0.5, 4.),
         ink_floor: r.float("inkFloor", 0.).clamp(0., 1.),
         cutout: r.float("cutout", 0.).clamp(0., 1.),
         weight: weight(r),
         live: live(r),
-        water: false,
+        water,
     }
 }
 
@@ -104,6 +230,7 @@ pub struct Meadow {
     pub radius: f32,
     pub sway: f32,
     pub weight: u8,
+    pub live: LiveGlyphs,
     pub blades: Vec<GrassBlade>,
 }
 
@@ -127,6 +254,7 @@ impl Meadow {
             radius: r.float("pushRadius", 1.).clamp(0.1, 10.),
             sway: r.float("sway", 1.).clamp(0., 4.),
             weight: weight(r),
+            live: live(r),
             blades: Vec::new(),
         };
         meadow.scatter(r, cap, glyphs, width, depth, height);
@@ -256,7 +384,7 @@ impl Grass {
             blades: meadow.blades,
             sway: meadow.sway,
             weight: meadow.weight,
-            live: live(spec),
+            live: meadow.live,
             receives: r.boolean("receiveShadow", true),
             ..GrassField::default()
         };

@@ -228,7 +228,24 @@ typedef struct {
     LoomRigVector lo, hi;
     float sway, radius;
     uint32_t weight;
+    LoomRigQuaternion live;
 } LoomGrassField;
+
+typedef struct {
+    LoomRigQuaternion cell, ink;
+    LoomPackedGlyphs codes;
+    LoomRigQuaternion extra, live;
+    size_t key, end;
+} LoomGlyphStyle;
+
+typedef struct {
+    LoomGlyphStyle base;
+    LoomGlyphList changes;
+    LoomBridgeAnswer variants;
+} LoomGlyphStyles;
+
+LoomGlyphStyles loom_glyph_styles(const uint8_t *input, size_t length, const uint32_t *assigned, size_t count, bool extended, bool water);
+uint32_t loom_glyph_variants(uint64_t id, LoomGlyphStyle *output, size_t count);
 
 typedef struct {
     size_t count;
