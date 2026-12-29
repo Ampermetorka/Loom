@@ -1761,9 +1761,12 @@ impl PageLayout {
         let mut shown = self.model(e, kind, &self.paints[e as usize], fx_ref.unwrap_or(Effects::empty()), own);
         let offset = shown.turn.offset;
         let moved = self.moving_with(e, kind, fx_ref, &mut shown, &stage);
-        if matches!(kind, Kind::Image | Kind::Media) && let Some(motion) = self.movers.motions.get_mut(&e) {
+        if matches!(kind, Kind::Image | Kind::Media) {
             let target = Frame { x: own.x + scope.origin[0] + offset[0], y: own.y + scope.origin[1] + offset[1], ..own };
-            if !moved.active || (own.width, own.height) == (shown.frame.width, shown.frame.height) || touches_margin(target, scope.clip, CULL_MARGIN) {
+            let visible = || self.path_shift(e).and_then(|path| path.around(None, target)).map_or(target, |pose| pose.bounds(target));
+            if (!moved.active || (own.width, own.height) == (shown.frame.width, shown.frame.height) || touches_margin(visible(), scope.clip, CULL_MARGIN))
+                && let Some(motion) = self.movers.motions.get_mut(&e)
+            {
                 motion.picture_size = [own.width, own.height];
             }
         }
