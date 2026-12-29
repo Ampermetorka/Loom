@@ -1716,6 +1716,23 @@ fn a_hosted_theme_replaces_the_palette_without_resizing_or_changing_dark_mode() 
 }
 
 #[test]
+fn flight_knows_only_targets_present_when_the_event_was_emitted() {
+    use loom_runtime::session::Input;
+    let page = motion_tests::test_page(r#"
+        state rows = [1]
+        VStack { for row in rows key row { Rect().frame(width: 10, height: 10).flightTarget("send") } }
+        on append() { emit("launchFlight", "send"); rows.append(2) }
+    "#);
+    let known = |name| super::queries::query(page, &[Input::Text("flightKnown"), Input::Text(name)]).unwrap();
+    let old = known("send");
+    assert_eq!(old.len(), 8);
+    ask(page, &[text("send"), num(2.), list(&[int(1), text("append"), list(&[])])]).unwrap();
+    assert_eq!(known("send"), old);
+    assert!(known("other").is_empty());
+    assert!(crate::free(page));
+}
+
+#[test]
 fn flight_catches_new_history_row_and_samples_its_entire_path() {
     use loom_runtime::{display::{Effect, Op, Step}, session::Input};
     let page = motion_tests::test_page(r##"

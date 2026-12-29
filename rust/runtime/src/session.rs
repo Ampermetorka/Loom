@@ -1438,7 +1438,7 @@ impl<'a> Turn<'a, '_> {
                     } else {
                         self.journal(Moment::Emitted { name: label, arguments: &args });
                         self.state.animation_ms = self.state.animation_ms.max(self.animation_ms);
-                        self.state.effects.push(Effect::Emit { name, args, direct: false });
+                        self.state.effects.push(Effect::Emit { name, args, direct: false, next_identity: self.ids.next() });
                     }
                 }
                 ActionOp::Toggle(id) => {
