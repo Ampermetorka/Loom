@@ -423,15 +423,38 @@ do {
         let folder = URL(fileURLWithPath: args[1])
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let gallery = folder.appendingPathComponent("gallery")
-        guard let demos = ProcessInfo.processInfo.environment["LOOM_DEMOS_DIR"] else {
+        guard let demos = ProcessInfo.processInfo.environment["LOOM_DEMOS_DIR"], !demos.isEmpty else {
             throw LoomToolError("generate needs the gallery pages: set LOOM_DEMOS_DIR to a checkout of TelegramMessenger/Loom-demo")
         }
         let engine = URL(fileURLWithPath: demos).appendingPathComponent("engine")
-        for id in try FileManager.default.contentsOfDirectory(atPath: engine.path) where id != "resources" {
-            let from = engine.appendingPathComponent(id), to = gallery.appendingPathComponent(id)
-            try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
-            for file in try FileManager.default.contentsOfDirectory(atPath: from.path) where file.hasSuffix(".loom") && !file.hasSuffix(".test.loom") && !file.hasSuffix(".mock.loom") {
-                try Data(contentsOf: from.appendingPathComponent(file)).write(to: to.appendingPathComponent(file == id + ".loom" ? "page.loom" : file))
+        let manager = FileManager.default
+        func entries(_ directory: URL) throws -> [String] {
+            let attributes = try manager.attributesOfItem(atPath: directory.path)
+            guard attributes[.type] as? FileAttributeType == .typeDirectory else {
+                throw LoomToolError("expected a gallery directory at \(directory.path)")
+            }
+            return try manager.contentsOfDirectory(atPath: directory.path).filter { !$0.hasPrefix(".") }
+        }
+        var total = 0
+        for id in try entries(engine) where id != "resources" {
+            let from = engine.appendingPathComponent(id)
+            let to = gallery.appendingPathComponent(id)
+            let files = try entries(from)
+            guard files.filter({ $0 == id + ".loom" || $0 == "page.loom" }).count == 1 else {
+                throw LoomToolError("expected one gallery page for \(id)")
+            }
+            try manager.createDirectory(at: to, withIntermediateDirectories: true)
+            for file in files where file.hasSuffix(".loom") && !file.hasSuffix(".test.loom") && !file.hasSuffix(".mock.loom") {
+                let source = from.appendingPathComponent(file)
+                let attributes = try manager.attributesOfItem(atPath: source.path)
+                guard attributes[.type] as? FileAttributeType == .typeRegular,
+                      let size = attributes[.size] as? NSNumber, size.intValue <= 2 * 1024 * 1024,
+                      size.intValue <= 64 * 1024 * 1024 - total else {
+                    throw LoomToolError("invalid gallery file at \(source.path)")
+                }
+                total += size.intValue
+                let name = file == id + ".loom" ? "page.loom" : file
+                try Data(contentsOf: source).write(to: to.appendingPathComponent(name), options: .atomic)
             }
         }
         for scene in Scenario.all {

@@ -501,7 +501,7 @@ final class Ascii3DTests: Loom3DTestCase {
         if let path = ProcessInfo.processInfo.environment["LOOM_ASCII_SOURCE"] {
             base = try String(contentsOfFile: path, encoding: .utf8)
         } else {
-            base = try galleryPage("ascii-farm")
+            base = try XCTUnwrap(GalleryFixtures.page("ascii-farm")).source
         }
         let width = Double(ProcessInfo.processInfo.environment["LOOM_ASCII_WIDTH"] ?? "") ?? 1100
         let variants: [(String, [(String, String)], Double)] = [

@@ -4,6 +4,7 @@ import Metal
 import LoomCompiler
 @testable import LoomCore
 import LoomUI
+@testable import LoomTools
 import XCTest
 
 class Loom3DTestCase: XCTestCase {
@@ -114,6 +115,12 @@ extension LoomScenePlugin {
     }
 }
 
-func galleryPage(_ id: String) throws -> String {
-    try String(contentsOfFile: #filePath.replacingOccurrences(of: "Loom3DTests/TestSupport.swift", with: "Fixtures/gallery/\(id)/page.loom"), encoding: .utf8)
+enum GalleryFixtures {
+    static let pages = LoomDemoCatalog.read(
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Fixtures")
+    ).engine
+
+    static func page(_ id: String) -> LoomGalleryPage? {
+        pages.first { $0.id == id }
+    }
 }

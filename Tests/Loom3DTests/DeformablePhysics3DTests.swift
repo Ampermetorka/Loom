@@ -16,7 +16,8 @@ final class DeformablePhysics3DTests: Headless3DTestCase {
     }
 
     func testGalleryMeshDeformsAndRaycastSupportsDragging() throws {
-        let view = try makeView(galleryPage("physics-soft-cloth-3d"))
+        let page = try XCTUnwrap(GalleryFixtures.page("physics-soft-cloth-3d"))
+        let view = try makeView(page.source)
         let plugin = try XCTUnwrap(view.plugin(LoomScenePlugin.self))
         let physics = try XCTUnwrap(plugin.physics)
         XCTAssertEqual(physics.deformables.count, 3)
@@ -38,7 +39,7 @@ final class DeformablePhysics3DTests: Headless3DTestCase {
             if i >= 20 { times.append(plugin.stats.lastFrameMs) }
         }
         times.sort()
-        print("physics2-bench physics-soft-cloth-3d median=\(times[times.count / 2]) ms p95=\(times[209]) ms")
+        print("physics2-bench \(page.id) median=\(times[times.count / 2]) ms p95=\(times[209]) ms")
         XCTAssertFalse(plugin.stats.paused)
     }
 

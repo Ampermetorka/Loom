@@ -97,7 +97,8 @@ final class Character3DTests: Headless3DTestCase {
     }
 
     func testGalleryCharacterPageRuns() throws {
-        let v = try loomView(galleryPage("physics-character-3d"), width: 600, height: 600, trust: .user)
+        let page = try XCTUnwrap(GalleryFixtures.page("physics-character-3d"))
+        let v = try loomView(page.source, width: 600, height: 600, trust: .user)
         v.startSources()
         v.updateNow()
         let p = try XCTUnwrap(v.plugin(LoomScenePlugin.self))

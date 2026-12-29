@@ -12,9 +12,9 @@ final class MessageFinderTests: XCTestCase {
     private func makeGame(fixtures: Bool = true, configure: (inout LoomEditorConfiguration) -> Void = { _ in }) throws -> (LoomView, LoomPhysicsPlugin) {
         _ = NSApplication.shared
         Loom2D.install()
-        let mask = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Fixtures/message-finder-mask.png")
-        let image = CGDataProvider(url: mask as CFURL).flatMap { CGImage(pngDataProviderSource: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent) }
-        let page = LoomGalleryPage(id: "game-message-finder", title: "Message Finder", summary: "", source: try galleryPage("game-message-finder"), images: [LoomGallery.messageFinderMaskName: try XCTUnwrap(image)])
+        let page = try XCTUnwrap(GalleryFixtures.page("game-message-finder"))
+        XCTAssertEqual(page.section, "Games")
+        XCTAssertNotNil(page.images[LoomGallery.messageFinderMaskName])
         let context = LoomUIContext(theme: .light, localize: { $0 })
         var config = LoomGallery.configuration(page, context: context, prelude: nil, completion: LoomCompletionData())
         if fixtures {

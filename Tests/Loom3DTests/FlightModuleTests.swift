@@ -120,7 +120,8 @@ final class FlightGalleryTests: XCTestCase {
         Loom3D.install()
         Loom3D.headless = true
         defer { Loom3D.headless = false }
-        let v = try loomView(galleryPage("g3d-flight"), width: 800, height: 600, trust: .user)
+        let page = try XCTUnwrap(GalleryFixtures.page("g3d-flight"))
+        let v = try loomView(page.source, width: 800, height: 600, trust: .user)
         v.startSources()
         v.updateNow()
         let p = try XCTUnwrap(v.plugin(LoomScenePlugin.self))

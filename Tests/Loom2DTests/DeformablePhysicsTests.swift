@@ -149,10 +149,12 @@ final class DeformablePhysicsTests: XCTestCase {
 
     func testGalleryPhysicsCompilesAndRecordsFrameCost() throws {
         Loom2D.install()
-        for id in ["physics-soft-bodies", "physics-ropes-cloth", "physics-fluids-particles", "physics-joint-playground", "physics-fields-buoyancy"] {
-            let view = try makeView(galleryPage(id))
+        let pages = GalleryFixtures.pages.filter { $0.section == "Loom2D" && $0.id.hasPrefix("physics-") }
+        XCTAssertEqual(pages.count, 5)
+        for page in pages {
+            let view = try makeView(page.source)
             let plugin = try XCTUnwrap(view.plugin(LoomPhysicsPlugin.self))
-            XCTAssertTrue(plugin.deformables.count + plugin.bodies.count > 0, id)
+            XCTAssertTrue(plugin.deformables.count + plugin.bodies.count > 0, page.id)
             var times: [Double] = []
             for i in 0..<240 {
                 if i % 45 == 0 { plugin.perform("p2d.wake", []) }
@@ -160,7 +162,7 @@ final class DeformablePhysicsTests: XCTestCase {
                 if i >= 20 { times.append(plugin.stats.lastFrameMs) }
             }
             times.sort()
-            print("physics2-bench \(id) median=\(times[times.count / 2]) ms p95=\(times[209]) ms")
+            print("physics2-bench \(page.id) median=\(times[times.count / 2]) ms p95=\(times[209]) ms")
         }
     }
 
