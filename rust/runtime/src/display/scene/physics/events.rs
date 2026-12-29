@@ -89,7 +89,7 @@ impl Pairs {
 }
 
 #[derive(Debug, PartialEq)]
-struct Note {
+pub(super) struct Note {
     name: &'static str,
     ids: Vec<Arc<str>>,
     number: Option<f64>,
@@ -152,7 +152,14 @@ fn note(list: &mut Vec<Note>, name: &'static str, ids: [Arc<str>; 2], number: Op
 }
 
 impl Simulation {
-    fn event_id(&self, body: i32) -> Arc<str> {
+    pub(super) fn report(&mut self, name: &'static str, ids: impl FnOnce(&Self) -> Vec<Arc<str>>, number: Option<f64>) {
+        if self.heard.has(name) && self.notes.len() < PER_FRAME {
+            let ids = ids(self);
+            self.notes.push(Note { name, ids, number });
+        }
+    }
+
+    pub(super) fn event_id(&self, body: i32) -> Arc<str> {
         let member = self.members.values().find(|m| m.id == body);
         member.and_then(|m| m.label.clone()).unwrap_or_else(|| "".into())
     }
@@ -264,6 +271,7 @@ impl Simulation {
                 }
             }
         }
+        notes.append(&mut self.notes);
         if heard("land") || heard("jump") {
             for controller in self.controllers.iter() {
                 if notes.len() >= PER_FRAME { break; }
@@ -408,7 +416,7 @@ pub(crate) fn advance(worlds: &Mutex<Simulations>, session: &mut Session<'_>, ti
         let ticks = heard.has("fixedTick").then_some(sim.tick_every);
         let interval = sim.tick_every as f64 / sim.clock.hz() as f64;
         let first = sim.clock.steps() - due;
-        let mut frame = Frame::default();
+        let mut frame = Frame { notes: std::mem::take(&mut sim.notes), ..Frame::default() };
         for step in first..first + due {
             if ticks.is_some_and(|every| step % every == 0) {
                 drop(sims);
@@ -422,6 +430,8 @@ pub(crate) fn advance(worlds: &Mutex<Simulations>, session: &mut Session<'_>, ti
         let host_tick = sims.host_tick && sims.primary == Some(id);
         if let Some(sim) = sims.worlds.get_mut(&id) {
             sim.step_softs(elapsed);
+            frame.notes.append(&mut sim.notes);
+            frame.notes.truncate(PER_FRAME);
             sim.show();
             if let Some(dt) = sim.close(time, trust, &mut frame, host_tick) {
                 sims.pending_tick = Some(dt);

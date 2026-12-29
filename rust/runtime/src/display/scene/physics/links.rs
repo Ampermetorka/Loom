@@ -310,6 +310,7 @@ impl Simulation {
                 if let Some(member) = self.members.values_mut().find(|m| m.id == owner) {
                     member.broken |= 1 << slot;
                 }
+                self.report("physicsBreak", |sim| vec![sim.event_id(owner), "joint".into()], Some(impulse.into()));
                 self.cut(at);
             }
         }

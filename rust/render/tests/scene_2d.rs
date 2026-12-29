@@ -162,6 +162,30 @@ fn surface(width: f64, height: f64) -> Surface {
     }
 }
 
+fn told(source: &str, plays: &[(f64, &str)]) -> Vec<String> {
+    let bytes = compile(&format!("import p2d\nstate told = []\n{source}"));
+    let mut s = surface(400., 300.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    page.step(&[], &[], s, &mut Host).unwrap();
+    for &(seconds, handler) in plays {
+        for _ in 0..(seconds * 60.).round() as usize {
+            s.now += 1. / 60.;
+            page.step(&[], &[], s, &mut Host).unwrap();
+        }
+        if !handler.is_empty() {
+            page.step(&[Event::Handler(handler, &[])], &[], s, &mut Host).unwrap();
+        }
+    }
+    let reply = page.snapshot().unwrap();
+    let values = reply.session.values();
+    let loom_runtime::model::Value::List(list) = reply.session.state()[0] else { panic!() };
+    let text = |&value: &loom_runtime::model::Value| {
+        let loom_runtime::model::Value::String(id) = value else { panic!() };
+        values.string(id).unwrap().to_owned()
+    };
+    values.list(list).unwrap().iter().map(text).collect()
+}
+
 #[test]
 fn page_chunks_show_normal_and_flipped_tiles_and_clip_the_edge() {
     let mut gids = [0_u32; 34];
@@ -737,6 +761,33 @@ Physics(maxBodies: 1) {
             )
             .unwrap()
     );
+}
+
+#[test]
+fn a_joint_that_breaks_tells_the_page_once_and_a_strong_one_is_silent() {
+    let source = r#"
+on physicsBreak(id, kind, amount) { told = told + ["\(id) \(kind) \(round(amount * 100000))"] }
+Physics {
+    Circle().frame(width: 20, height: 20).offset(x: 250, y: 100).body(.dynamic).joint(kind: .distance, anchor: [260, 60], breakImpulse: 100000).id("strong")
+    Circle().frame(width: 20, height: 20).offset(x: 350, y: 100).body(.dynamic).joint(kind: .distance, anchor: [360, 60], breakImpulse: 0.0001).id("weak")
+}.frame(width: 400, height: 300)
+"#;
+    assert_eq!(told(source, &[(2., "")]), ["weak joint 785"]);
+}
+
+#[test]
+fn a_cloth_that_tears_tells_the_page_how_many_edges_broke() {
+    let source = |tear: &str| {
+        format!(r#"
+on pull() {{ p2d.velocity("sail", 0, 4000) }}
+on physicsBreak(id, kind, amount) {{ told = told + ["\(id) \(kind) \(amount)"] }}
+Physics(gravity: [0, 0], bounds: false) {{
+    Rect().frame(width: 60, height: 60).offset(x: 100, y: 20).body(.cloth, pinned: true{tear}).id("sail")
+}}.frame(width: 400, height: 300)
+"#)
+    };
+    assert_eq!(told(&source(", tear: 1.2"), &[(0.1, "pull"), (1., "")]), ["sail edge 6"]);
+    assert!(told(&source(""), &[(0.1, "pull"), (1., "")]).is_empty());
 }
 
 #[test]
