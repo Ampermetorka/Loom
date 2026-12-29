@@ -152,7 +152,10 @@ impl PageLayout {
                     && -hold.offset >= super::rows::known(rows.heights[index], rows.resolved_estimate());
                 let target = clamped(origin + top - hold.offset, furthest(&self.layout.tree, scroll));
                 let by = target - position(&self.layout.tree, scroll);
-                if by.abs() > 0.01 { moved |= self.scroll_by(scroll, by); }
+                if by.abs() > 0.01 && self.scroll_by(scroll, by) {
+                    if hold.once { self.look_ahead(scroll, by, 0.); }
+                    moved = true;
+                }
                 if clipped { moved |= self.build_row_at(session, list, row)?.is_some(); }
             }
             if !moved { break; }

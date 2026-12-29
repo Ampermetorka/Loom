@@ -233,15 +233,36 @@ fn an_empty_hit_target_scrolls_with_the_badge_it_covers() {
     let mut packet = motion_tests::packet(None, Some(scroll));
     let last = packet.len() - 8;
     packet[last..].copy_from_slice(&1i64.to_le_bytes());
+    let mut content = Vec::new();
     for y in 1..=61 {
         assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
         present(id, page, 2., 0, record).unwrap();
         let writes = WRITES.take();
         if y == 1 {
             assert!(writes.iter().filter(|&&(event, _, kind)| event == 2 && kind == 6).count() >= 20, "{writes:?}");
+            content = slide::inside_layers(id, page, u32::MAX, scroll).unwrap();
+            assert_eq!(content.len(), 1);
         } else {
-            assert!(matches!(writes.as_slice(), [(8, _, 4)]), "step {y} {writes:?}");
+            assert_eq!(writes, [(8, content[0], 5)], "step {y}");
         }
     }
     assert!(crate::free(id) && crate::free(page));
+}
+
+pub(crate) fn jump_rows(handle: u64, page: u64, scroll: u32) -> (HashMap<i64, u64>, Vec<u64>, usize) {
+    thread_local! { static WRITTEN: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) }; }
+    extern "C" fn record(_: usize, event: u32, id: u64, _: u64, _: u32, _: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+        if matches!(event, 2 | 8 | 9) {
+            WRITTEN.with_borrow_mut(|ids| ids.push(id));
+        }
+        true
+    }
+    present(handle, page, 2., 0, record).unwrap();
+    let layers = slide::inside_layers(handle, page, u32::MAX, scroll).unwrap();
+    let state = crate::find::<Mutex<Presenter>>(handle).unwrap();
+    let state = state.lock().unwrap();
+    let rows = state.previous.nodes.iter().filter_map(|(id, n)| {
+        (n.style.frame[2..] == [300., 56.]).then_some((n.style.frame[1].round() as i64, *id))
+    }).collect();
+    (rows, WRITTEN.take(), layers.len())
 }

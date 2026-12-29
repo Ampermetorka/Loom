@@ -693,6 +693,7 @@ const VECTOR_BITMAP: u32 = 49;
 const HELD: u32 = 50;
 const CAPTURE: u32 = 51;
 const PIN_SCROLL: u32 = 52;
+const LIST_CONTENT: u32 = 1 << 22;
 const PROGRESS_FILL: u32 = 1 << 30;
 const PROTECTED: u32 = 1 << 31;
 const ROW_PIN: u16 = 292;
@@ -3272,6 +3273,17 @@ impl Presenter {
                 tree.add(fill_id, fill, fill_place);
             }
             if let Some(end) = end {
+                if node.style.kind == 4 && item.kind == Kind::Scroll as u8 && s.layout.groups_scrolled_rows(cmd.element) {
+                    let (site, content) = reserve(node.identity, LIST_CONTENT)?;
+                    let mut style = Style { kind: 5, flags: LIST_CONTENT, ..Style::default() };
+                    style.args[0] = 1.;
+                    let layer = Node { identity: node.identity, instance: node.instance, style, ..Node::default() };
+                    node.children.push(content);
+                    tree.add(id, node, place);
+                    groups.push((end, tree.nodes.len(), plane));
+                    tree.add(content, layer, site);
+                    return Some(());
+                }
                 groups.push((end, inside.unwrap_or(tree.nodes.len()), plane));
             }
             tree.add(id, node, place);

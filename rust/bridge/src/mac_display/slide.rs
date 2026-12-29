@@ -167,8 +167,14 @@ pub(super) fn inside_layers(handle: u64, page: u64, node: u32, ordinal: u32) -> 
                 true
             });
         }
+        let shared = is_scroll && pinned.is_empty() && state.routes.is_empty();
+        let track = if shared {
+            state.previous.nodes.iter().find_map(|(id, n)| {
+                (n.instance == ordinal && n.style.kind == 5 && n.style.flags == super::LIST_CONTENT).then_some(*id)
+            })
+        } else { None };
         Some(state.previous.topmost(|id, instance| {
-            !is_root(id)
+            track == Some(id) || !is_root(id)
                 && s.layout.element(instance as usize).is_some_and(|e| {
                     (!is_scroll && e == element || s.layout.is_inside(e, element))
                         && !pinned.iter().any(|&view| e == view || s.layout.is_inside(e, view))

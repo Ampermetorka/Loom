@@ -2428,3 +2428,67 @@ fn render_tracks_host_text_names_from_surface_field_13() {
     assert!(needed().is_empty());
     assert!(crate::free(page));
 }
+
+fn jump_in_list(down: bool, distance: usize, batch: bool) {
+    use crate::mac_display;
+    use loom_runtime::{layout::tree::Kind, session::Input};
+    let page = motion_tests::hosted(motion_tests::test_page(r##"
+        meta lazyMargin = 0.125
+        state entries = range(80)
+        ScrollView(anchor: .bottom) {
+            List(spacing: 0) {
+                for i in entries key i {
+                    ZStack(alignment: .topLeading) {
+                        Rect().fill("#aa7733").frame(width: 300, height: 56).cornerRadius(12)
+                        Rect().fill("#774411").frame(width: 60, height: 12).margin(top: 20)
+                    }.frame(height: 60).fillWidth()
+                }.rowHeight(60)
+            }
+        }.fillWidth().fillHeight()
+        on load() { entries = map(range(80), i => i + 1000) }
+    "##));
+    let scroll = super::with_page_snapshot(page, |s| s.session.instances().iter()
+        .position(|i| i.kind == Kind::Scroll as u8).unwrap()).unwrap();
+    let handle = mac_display::open().id;
+    let draw = |offset: usize| {
+        let current = super::with_page_snapshot(page, |s| s.layout.layout.offset(s.layout.element(scroll).unwrap()).y).unwrap();
+        let surface = list(&[420, 600, 1, 1, 2, 16, 1, 1].map(int));
+        ask(page, &[text("render"), surface, list(&[list(&[int(scroll), num(offset as f64 - current)])])]).unwrap();
+        mac_display::slide_tests::jump_rows(handle, page, scroll as u32)
+    };
+    draw(4200);
+    let end = if down { 4200 } else { 600 };
+    let start = if down { end - distance } else { end + distance };
+    if batch {
+        draw(2400);
+        ask(page, &[text("send"), num(1.), list(&[int(1), text("load"), list(&[])])]).unwrap();
+    }
+    let (old, _, _) = draw(start);
+    if !down {
+        super::queries::query(page, &[Input::Text("holdRow"), Input::Int(scroll as i64), Input::Int(if batch { 1015 } else { 15 }), Input::Double(300.), Input::Bool(true)]).unwrap();
+    }
+    let (new, writes, tracks) = draw(if down { end } else { start });
+    let travel = distance as i64 * if down { 1 } else { -1 };
+    for y in (0..600).step_by(60) {
+        let row = old[&y];
+        assert_eq!(new.get(&(y - travel)), Some(&row), "lost row {y} during jump of {distance} pt, {new:?}");
+        assert!(!writes.contains(&row));
+    }
+    for y in (0..600).step_by(60) {
+        assert!(new.contains_key(&y));
+    }
+    assert_eq!(tracks, 1);
+    assert!(crate::free(handle) && crate::free(page));
+}
+
+#[test]
+fn jump_to_end_keeps_visible_rows_on_one_track() {
+    for distance in [540, 1200] { jump_in_list(true, distance, false); }
+    jump_in_list(true, 600, true);
+}
+
+#[test]
+fn jump_to_row_keeps_visible_rows_on_one_track() {
+    for distance in [540, 1200] { jump_in_list(false, distance, false); }
+    jump_in_list(false, 600, true);
+}
