@@ -210,6 +210,7 @@ fn new_scene(session: &Session<'_>) -> Live {
         origin: [0.; 2],
         press: None,
         hover: String::new(),
+        opened: std::time::Instant::now(),
     }
 }
 

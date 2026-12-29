@@ -5,7 +5,7 @@ use loom_runtime::{
     session::Input,
     values::{Error, Result},
 };
-use loom_scene_3d::GameAnswer;
+use loom_scene_3d::{GameAnswer, GridAnswer};
 use std::sync::Mutex;
 
 pub(super) struct World(pub Mutex<Live>);
@@ -25,6 +25,7 @@ pub(super) struct Live {
     pub origin: [f64; 2],
     pub press: Option<[f64; 2]>,
     pub hover: String,
+    pub opened: std::time::Instant,
 }
 
 #[derive(Default)]
@@ -206,11 +207,20 @@ impl LibraryHost for World {
                 | "g3d.clips"
                 | "g3d.navNearest"
                 | "g3d.navPath"
+                | "g3d.path"
+                | "g3d.reachable"
+                | "g3d.nearestFree"
         ) {
             return Ok(());
         }
         let mut world = self.0.lock().map_err(|_| Error::PageFault)?;
-        match world.document.world_query(call.values(), name, args) {
+        let answer = if matches!(name, "g3d.path" | "g3d.reachable" | "g3d.nearestFree") {
+            let now = world.opened.elapsed().as_secs_f64();
+            world.document.grid_query(call.values(), name, args, now)
+        } else {
+            world.document.world_query(call.values(), name, args)
+        };
+        match answer {
             Some(GameAnswer::Vehicle {
                 speed,
                 wheels,
@@ -242,6 +252,13 @@ impl LibraryHost for World {
                 let items: Vec<_> = points.iter().map(|p| Input::List(p)).collect();
                 call.answer(Input::List(&items))
             }
+            Some(GameAnswer::Grid(GridAnswer::Path(path))) => {
+                let points: Vec<_> = path.into_iter().map(|p| p.map(Input::Double)).collect();
+                let items: Vec<_> = points.iter().map(|p| Input::List(p)).collect();
+                call.answer(Input::List(&items))
+            }
+            Some(GameAnswer::Grid(GridAnswer::Reachable(reachable))) => call.answer(Input::Bool(reachable)),
+            Some(GameAnswer::Grid(GridAnswer::NearestFree(point))) => call.answer(Input::List(&point.map(Input::Double))),
             Some(GameAnswer::Point(point)) => call.answer(Input::List(&point.map(Input::Double))),
             Some(GameAnswer::Time(time)) => call.answer(Input::Double(time)),
             Some(GameAnswer::Height(height)) => call.answer(Input::Double(height)),

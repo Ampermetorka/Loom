@@ -1061,6 +1061,69 @@ fn an_idle_parent_observes_child_frames_assets_replacement_and_removal() {
 }
 
 #[test]
+fn a_page_finds_a_way_over_its_grid_and_sees_the_furniture_move() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::{
+        page::{Page, Surface},
+        session::Event,
+    };
+    let document = drawing_document(
+        r#"
+import g3d
+state route = 0
+state start = []
+state reachable = false
+state closed = true
+state free = []
+state radius = 2
+state missing = false
+on ask() {
+    let path = g3d.path("grid", [1, 5], [9, 5]) ?? []
+    route = count(path)
+    start = path[0]
+    reachable = g3d.reachable("grid", [1, 5], [9, 5]) ?? false
+    closed = g3d.reachable("grid", [1, 5], [5, 5]) ?? true
+    free = g3d.nearestFree("grid", [5, 5]) ?? []
+    missing = g3d.path("other", [1, 5], [9, 5]) == nil
+}
+on move() { radius = 0.5 }
+Scene3D(shadows: false) {
+    NavGrid("grid", size: [10, 10], blocked: [[5, 5, radius]])
+}.frame(width: 64, height: 64)
+"#,
+    );
+    let surface = Surface {
+        viewport: Size { width: 64., height: 64. },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    let mut scenes = ScenePictures::default();
+    scenes.prepare_frame(&page.snapshot().unwrap(), 1., true).unwrap();
+    let mut ask = |events: &[Event<'_>], now| {
+        let frame = page.step(events, &[], Surface { now, ..surface }, &mut Lines).unwrap();
+        scenes.prepare_frame(&frame, 1., true).unwrap();
+        let (state, values) = (frame.session.state(), frame.session.values());
+        let numbers = |value| {
+            let loom_runtime::model::Value::List(id) = value else { panic!("{value:?}") };
+            values.list(id).unwrap().iter().map(|&n| values.double(n).unwrap()).collect::<Vec<_>>()
+        };
+        let free = numbers(state[4]);
+        let away = if free.is_empty() { -1. } else { (free[0] - 5.).hypot(free[1] - 5.) };
+        let route = values.double(state[0]).unwrap();
+        let flags = [2, 3, 6].map(|i| values.truth(state[i]).unwrap());
+        (route, numbers(state[1]), flags, away)
+    };
+    let (route, start, flags, away) = ask(&[Event::Handler("ask", &[])], 1.);
+    assert!(route > 2., "{route}");
+    assert_eq!((start, flags), (vec![1., 5.], [true, false, true]));
+    assert!(away > 1.9, "{away}");
+    ask(&[Event::Handler("move", &[])], 2.);
+    let (_, _, flags, near) = ask(&[Event::Handler("ask", &[])], 3.);
+    assert_eq!(flags, [true, false, true]);
+    assert!(near > 0.4 && near < 1.5, "{near}");
+}
+
+#[test]
 fn primary_scene_answers_world_queries_and_ticks_before_the_next_layout() {
     use loom_compiler::{Options, libraries::Libraries};
     use loom_render::scene_pictures::ScenePictures;

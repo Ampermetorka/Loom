@@ -118,23 +118,56 @@ fn shape(values: Values<'_>, value: Value) -> Option<NavShape> {
     )
 }
 
+struct Grid {
+    origin: Point,
+    size: Point,
+    cell: f32,
+    blocked: Vec<NavShape>,
+    open: Vec<NavShape>,
+    changed: bool,
+}
+
+impl Grid {
+    fn read(node: Record<'_>, limit: usize) -> Option<Self> {
+        let r = Record::new(node.values, node.get("navgrid")?);
+        let shapes = |name, cap| -> Vec<_> {
+            let items = r.list(name).unwrap_or_default().iter();
+            items.filter_map(|&v| shape(r.values, v)).take(cap).collect()
+        };
+        let blocked = shapes("blocked", limit);
+        let open = shapes("open", limit - blocked.len());
+        Some(Self {
+            origin: r.get("origin").and_then(|v| point(r.values, v)).unwrap_or([0.; 2]),
+            size: point(r.values, r.get("size")?)?,
+            cell: r.float("cell", 0.5).clamp(0.05, 10.),
+            blocked,
+            open,
+            changed: true,
+        })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct GridSources {
     names: Labels,
     tags: Labels,
     hover_blocked: std::collections::HashSet<u64>,
     pub grids: NavGrids,
-    prepared: HashMap<Id, usize>,
+    authored: HashMap<u64, Grid>,
 }
 impl GridSources {
     pub fn reset(&mut self) {
         self.names.clear();
         self.tags.clear();
         self.hover_blocked.clear();
-        self.prepared.clear();
+        self.authored.clear();
     }
-    pub fn track(&mut self, i: usize, key: u64, props: &[EvaluatedProperty], node: Record<'_>) {
-        self.prepared.retain(|_, index| *index != i);
+    pub fn track(&mut self, i: usize, key: u64, props: &[EvaluatedProperty], node: Record<'_>, shapes: usize) {
+        if let Some(grid) = Grid::read(node, shapes) {
+            self.authored.insert(key, grid);
+        } else {
+            self.authored.remove(&key);
+        }
         let label = if let Value::String(id) = property(props, 48) {
             node.values.string(id).ok()
         } else {
@@ -284,51 +317,35 @@ impl DocumentScene {
             return None;
         }
         let values = session.values();
-        if !matches!(name, "g3d.path" | "g3d.reachable" | "g3d.nearestFree") {
-            return self.world_query(values, name, args);
+        if matches!(name, "g3d.path" | "g3d.reachable" | "g3d.nearestFree") {
+            return self.grid_query(values, name, args, now);
         }
-        let n = |i| args.get(i).and_then(|&v| number(values, v));
+        self.world_query(values, name, args)
+    }
+
+    pub fn grid_query(
+        &mut self,
+        values: Values<'_>,
+        name: &str,
+        args: &[Value],
+        now: f64,
+    ) -> Option<GameAnswer> {
         let Value::String(label) = *args.first()? else {
             return None;
         };
         let limits = self.trust.navigation_limits();
-        if !self.grid_sources.grids.admit(limits, now) {
+        let GridSources { names, grids, authored, .. } = &mut self.grid_sources;
+        if !grids.admit(limits, now) {
             return None;
         }
-        let (i, _) = self.grid_sources.names.first(values.string(label).ok()?)?;
-        let instance = session.instances().get(i)?;
-        let id = self.driver.scene.authored(instance.identity.0)?;
-        if !self.grid_sources.prepared.contains_key(&id) || !self.grid_sources.grids.contains(id) {
-            let props = instance.properties.slice(session.properties())?;
-            let node = Record::new(values, property(props, key::NODE3D));
-            let r = Record::new(values, node.get("navgrid")?);
-            let origin = r
-                .get("origin")
-                .and_then(|v| point(values, v))
-                .unwrap_or([0.; 2]);
-            let size = point(values, r.get("size")?)?;
-            let cell = r.float("cell", 0.5).clamp(0.05, 10.);
-            let shapes = |name, cap| {
-                r.list(name)
-                    .unwrap_or_default()
-                    .iter()
-                    .filter_map(|&v| shape(values, v))
-                    .take(cap)
-                    .collect::<Vec<_>>()
-            };
-            let blocked = shapes("blocked", limits.shapes);
-            let open = shapes("open", limits.shapes - blocked.len());
-            if !self
-                .grid_sources
-                .grids
-                .configure(id, self.trust, origin, size, cell, &blocked, &open)
-            {
+        let (_, key) = names.first(values.string(label).ok()?)?;
+        let id = self.driver.scene.authored(key)?;
+        let grid = authored.get_mut(&key)?;
+        if grid.changed || !grids.contains(id) {
+            if !grids.configure(id, self.trust, grid.origin, grid.size, grid.cell, &grid.blocked, &grid.open) {
                 return None;
             }
-            self.grid_sources
-                .prepared
-                .retain(|id, _| self.grid_sources.grids.contains(*id));
-            self.grid_sources.prepared.insert(id, i);
+            grid.changed = false;
         }
         let p = |i| args.get(i).and_then(|&v| point(values, v));
         let (query, radius) = match name {
@@ -336,10 +353,8 @@ impl DocumentScene {
             "g3d.reachable" => (GridQuery::Reachable(p(1)?, p(2)?), 3),
             _ => (GridQuery::NearestFree(p(1)?), 2),
         };
-        self.grid_sources
-            .grids
-            .answer(id, limits, query, n(radius).unwrap_or(0.))
-            .map(GameAnswer::Grid)
+        let radius = args.get(radius).and_then(|&v| number(values, v)).unwrap_or(0.);
+        grids.answer(id, limits, query, radius).map(GameAnswer::Grid)
     }
 
     pub(super) fn resolve_body_targets(&mut self) {
