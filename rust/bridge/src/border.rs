@@ -13,7 +13,7 @@ use crate::{
     grid_path::{self, LoomGridPath, LoomGridQuestion},
     nav_grid::{self, LoomNavAnswer, LoomNavFrame, LoomNavSegment},
     physics_2d::{self, LoomPhysicsBody},
-    pixels, radial, raster, read, regex, shader, signatures, spelling, split, svg, text_tools, tile_gids,
+    pixels, radial, raster, read, regex, shader, shapes, signatures, spelling, split, svg, text_tools, tile_gids,
     tiled, wire_bytes,
 };
 use loom_physics_2d::Kernels;
@@ -3706,6 +3706,26 @@ pub extern "C" fn loom_physics_stateless_exec(
             },
         )
     })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_radial_glyph(kind: u32, diameter: f64, inner: f64, value: f64) -> shapes::LoomRadialShape {
+    guard(Default::default(), || shapes::glyph(kind, diameter, inner, value))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_radial_flow_path(input: *const f64, count: usize, output: *mut f64, length: usize) -> u32 {
+    fill(input, count, output, length, shapes::flow_path)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_blur_frames(width: f64, height: f64, shown: f64, edge: f64, top: bool) -> shapes::LoomBlurFrames {
+    guard(Default::default(), || shapes::blur_frames(width, height, shown, edge, top))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_blur_stops(input: *const f64, count: usize, output: *mut f64, length: usize) -> u32 {
+    fill(input, count, output, length, shapes::blur_stops)
 }
 
 #[unsafe(no_mangle)]
