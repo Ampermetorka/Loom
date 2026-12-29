@@ -2584,6 +2584,29 @@ fn projected_host_writes_compare_the_first_and_last_values_once() {
 }
 
 #[test]
+fn segments_first_measured_by_the_host_keep_their_hit_regions() {
+    let page = PointerPage::open(r#"
+        state show = false
+        state at = 0
+        ZStack {
+            if show {
+                Segments(titles: ["a", "b", "c"], selected: at, compact: true, fit: true)
+                    .onChange { at = newValue }.id("target")
+            }
+        }
+    "#);
+    ask(page.0, &[text("send"), int(1), list(&[int(0), int(0), vec![2]])]).unwrap();
+    let surface = list(&[480, 64, 1, 1, 1, 0, 0, 0].map(int));
+    let options = list(&[vec![1], vec![1], vec![1], int(250), int(16384), int(64), vec![1], list(&[])]);
+    ask(page.0, &[text("place"), surface.clone(), options, list(&[]), list(&[]), vec![1], int(0), vec![0]]).unwrap();
+    ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
+    let middle = page.center();
+    page.send(0, middle, &[int(1)]);
+    page.send(1, middle, &[vec![0], vec![1]]);
+    assert_eq!(ask(page.0, &[text("read"), int(1)]).unwrap(), int(1));
+}
+
+#[test]
 fn placing_host_frames_does_not_repeat_the_previous_action() {
     let page = motion_tests::test_page(r#"state active = false
 Rect().opacity(active ? 1 : 0.5)

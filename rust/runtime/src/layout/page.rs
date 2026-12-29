@@ -3151,7 +3151,7 @@ impl<H: TextHost> Measurer for PageMeasurer<'_, '_, H> {
         }
         if tree.n(e).kind != Kind::Segments { return None; }
         let titles = crate::display::SegmentTitles::read(self.session.values(), props).ok()?;
-        if self.frames_only {
+        if self.segment_widths.is_none() {
             let mut index = 0;
             return titles.measure(tree.style(e), max_width, |label, size| {
                 let width = self.host.segment_width(label, size)?;
