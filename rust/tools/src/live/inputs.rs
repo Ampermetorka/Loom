@@ -23,6 +23,10 @@ pub fn canonical(path: &Path) -> PathBuf {
     })
 }
 
+pub fn root_path(path: &Path) -> String {
+    path_text(&canonical(path))
+}
+
 pub fn read_source(root: &Path, path: &Path) -> Option<Vec<u8>> {
     let file = canonical(path);
     if !file.starts_with(root) || file == root {

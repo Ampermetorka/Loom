@@ -1,6 +1,6 @@
 use loom_compiler::{Record, Value, json, language::Fields};
 #[cfg(feature = "language-server")]
-use loom_tools::live::{LiveChange, LiveRules, Watch, inputs};
+use loom_tools::live::{Appearance, LiveChange, LiveRules, Watch, inputs};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 #[cfg(not(feature = "language-server"))]
@@ -19,8 +19,13 @@ mod poll;
 #[cfg(not(feature = "language-server"))]
 use poll::Watch;
 #[cfg(not(feature = "language-server"))]
+#[path = "../../../tools/src/live/appearance.rs"]
+mod appearance;
+#[cfg(not(feature = "language-server"))]
 #[path = "../../../tools/src/live/inputs.rs"]
 mod inputs;
+#[cfg(not(feature = "language-server"))]
+use appearance::Appearance;
 use inputs::{Inputs, Pending, Reload};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -28,6 +33,7 @@ use std::time::Duration;
 #[derive(Default)]
 struct Checkout {
     watch: Watch,
+    appearance: Appearance,
     inputs: Inputs,
     pending: Option<Pending>,
     paths: BTreeMap<String, String>,
@@ -61,6 +67,32 @@ fn list(strings: impl IntoIterator<Item = String>) -> Value {
     Value::list(strings.into_iter().map(|s| Value::string(&s)).collect())
 }
 
+fn edits(current: &mut Appearance, path: Option<&str>) -> Value {
+    if !current.refresh(path) {
+        return Value::Null;
+    }
+    let mut result = Record::empty();
+    if let Some(colors) = &current.colors {
+        let colors = colors.iter().filter_map(|(name, value)| {
+            Some((
+                name.as_str().into(),
+                Value::Int(Appearance::rgba(value)?.into()),
+            ))
+        });
+        result.set("colors", Value::Record(Record::from_pairs(colors)));
+    }
+    if let Some(fonts) = &current.fonts {
+        let fonts = fonts.iter().map(|(name, font)| {
+            let mut entry = Record::empty();
+            entry.set("size", Value::Double(font.size));
+            entry.set("weight", Value::string(&font.weight));
+            (name.as_str().into(), Value::Record(entry))
+        });
+        result.set("fonts", Value::Record(Record::from_pairs(fonts)));
+    }
+    Value::Record(result)
+}
+
 fn response(request: &Value) -> Option<Value> {
     let path = |key| request.string(key).map(str::to_owned);
     let rules = LiveRules {
@@ -74,6 +106,9 @@ fn response(request: &Value) -> Option<Value> {
     let mut guard = handle.lock().unwrap_or_else(PoisonError::into_inner);
     let checkout = &mut *guard;
     let index = || Some(rules.index_sources(Path::new(request.string("root")?)));
+    if action == "appearance" {
+        return Some(edits(&mut checkout.appearance, rules.theme_path.as_deref()));
+    }
     if action == "index" {
         checkout.paths = index()?;
         if matches!(request.field("poll"), Value::Bool(true)) {
@@ -182,6 +217,11 @@ fn response(request: &Value) -> Option<Value> {
 }
 
 pub(super) fn call(request: &Value) -> Result<String, String> {
+    if request.string("action") == Some("root") {
+        return Ok(inputs::root_path(Path::new(
+            request.string("root").ok_or("missing root")?,
+        )));
+    }
     let mut text = String::new();
     json::write_value(&response(request).ok_or("invalid live request")?, &mut text);
     Ok(text)

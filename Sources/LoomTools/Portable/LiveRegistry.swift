@@ -53,25 +53,25 @@ public final class LoomLiveRegistry {
     private var currentPrelude: String
     private let readStrings: () -> [String: [String: String]]?
     private var strings: [String: [String: String]] = [:]
-    private var appearance = Appearance()
+    private var colors: [String: LoomColor]?
+    private var fonts: [String: (CGFloat, String)]?
     private let appearanceId = ".appearance"
     private let preludeId = ".prelude"
     private let librariesId = ".libraries"
     private let mocksId = ".mocks"
     private let sourcePrefix = ".source:"
 
-    private struct Appearance: Decodable, Equatable {
-        var colors: [String: String]?
-        var fonts: [String: Font]?
+    private struct Appearance: Decodable {
+        let colors: [String: UInt32]?
+        let fonts: [String: Font]?
 
-        struct Font: Decodable, Equatable {
+        struct Font: Decodable {
             let size: CGFloat
             let weight: String
         }
     }
 
     private let tooling: LoomHostTooling
-    private var themeURL: URL? { tooling.themeOverridePath.map { root.appendingPathComponent($0) } }
     private let rules: LoomLiveRules
 
     public var prelude: String { locked { currentPrelude } }
@@ -130,7 +130,8 @@ public final class LoomLiveRegistry {
                 readStrings: @escaping () -> [String: [String: String]]? = { nil }, tooling: LoomHostTooling = LoomHostProfile.current.tooling,
                 debounce: TimeInterval = 0.15, longestDelay: TimeInterval = 1, checkoutCompiler: CheckoutCompiler? = nil) {
         self.checkoutCompiler = checkoutCompiler
-        self.root = Self.canonicalURL(root)
+        let bytes = try? LoomToolRequest.run("live", ["action": "root", "root": root.path])
+        self.root = bytes.map { URL(fileURLWithPath: String(decoding: $0, as: UTF8.self)) } ?? root.standardizedFileURL
         self.tooling = tooling
         self.bundledPrelude = prelude
         self.currentPrelude = prelude
@@ -205,46 +206,27 @@ public final class LoomLiveRegistry {
     public func localized(_ key: String, language: String) -> String? { locked { strings[language]?[key] } }
 
     public func theme(_ base: LoomTheme) -> LoomTheme {
-        let appearance = locked { self.appearance }
+        let (colors, fonts) = locked { (self.colors, self.fonts) }
         var theme = base
-        if let colors = appearance.colors {
-            let overrides = colors.compactMapValues { value -> LoomColor? in
-                let hex = value.dropFirst()
-                guard value.hasPrefix("#"), hex.count == 6 || hex.count == 8, let rgba = UInt32(hex, radix: 16) else { return nil }
-                return hex.count == 6 ? LoomTheme.rgb(rgba) : LoomTheme.rgb(rgba >> 8, CGFloat(rgba & 255) / 255)
-            }
-            theme.colors.merge(overrides) { _, edited in edited }
-        }
-        if let fonts = appearance.fonts {
-            theme.fontSizes.merge(fonts.mapValues { ($0.size, $0.weight) }) { _, edited in edited }
-        }
+        if let colors { theme.colors.merge(colors) { _, edited in edited } }
+        if let fonts { theme.fontSizes.merge(fonts) { _, edited in edited } }
         return theme
     }
 
     private func reloadAppearance() {
-        let next: Appearance?
-        if let themeURL, FileManager.default.fileExists(atPath: themeURL.path) {
-            next = (try? Data(contentsOf: themeURL)).flatMap { try? JSONDecoder().decode(Appearance.self, from: $0) }
-        } else {
-            next = Appearance()
-        }
+        let next = try? rules.read(Appearance?.self, "appearance", [:])
+        let nextColors = next?.colors?.mapValues { LoomTheme.rgb($0 >> 8, CGFloat($0 & 255) / 255) }
+        let nextFonts = next?.fonts?.mapValues { ($0.size, $0.weight) }
         let nextStrings = readStrings()
         lock.lock()
-        let changed = (next.map { appearance != $0 } ?? false) || (nextStrings.map { strings != $0 } ?? false)
-        if let next { appearance = next }
+        let changed = next != nil || (nextStrings.map { strings != $0 } ?? false)
+        if next != nil {
+            colors = nextColors
+            fonts = nextFonts
+        }
         if let nextStrings { strings = nextStrings }
         lock.unlock()
         if changed { revisions.notify(id: appearanceId) }
-    }
-
-    private static func canonicalURL(_ url: URL) -> URL {
-        #if os(Windows)
-        return url.standardizedFileURL.resolvingSymlinksInPath()
-        #else
-        guard let path = realpath(url.path, nil) else { return url.standardizedFileURL }
-        defer { free(path) }
-        return URL(fileURLWithPath: String(cString: path))
-        #endif
     }
 
     private func indexSources() {

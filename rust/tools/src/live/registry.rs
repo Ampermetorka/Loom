@@ -1,3 +1,4 @@
+use super::appearance::Appearance;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,72 +20,6 @@ const SOURCE_PREFIX: &str = ".source:";
 
 /// Language, then key, then text: `[String: [String: String]]`.
 pub type Strings = BTreeMap<String, BTreeMap<String, String>>;
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Font {
-    pub size: f64,
-    pub weight: String,
-}
-
-/// The theme file of a checkout: color and font overrides.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Appearance {
-    pub colors: Option<BTreeMap<String, String>>,
-    pub fonts: Option<BTreeMap<String, Font>>,
-}
-
-impl Appearance {
-    /// Reads the file as `JSONDecoder` does: a wrong type anywhere, or a missing font field, rejects it.
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        use loom_compiler::Value;
-        let Value::Record(root) = crate::json::read(bytes, usize::MAX, usize::MAX, false)? else {
-            return None;
-        };
-        let colors = match root.get("colors") {
-            None | Some(Value::Null) => None,
-            Some(Value::Record(record)) => {
-                let mut colors = BTreeMap::new();
-                for (key, value) in record.iter() {
-                    let Value::String(text) = value else {
-                        return None;
-                    };
-                    colors.insert(key.to_string(), text.to_string());
-                }
-                Some(colors)
-            }
-            Some(_) => return None,
-        };
-        let fonts = match root.get("fonts") {
-            None | Some(Value::Null) => None,
-            Some(Value::Record(record)) => {
-                let mut fonts = BTreeMap::new();
-                for (key, value) in record.iter() {
-                    let Value::Record(font) = value else {
-                        return None;
-                    };
-                    let size = match font.get("size")? {
-                        Value::Int(number) => *number as f64,
-                        Value::Double(number) => *number,
-                        _ => return None,
-                    };
-                    let Value::String(weight) = font.get("weight")? else {
-                        return None;
-                    };
-                    fonts.insert(
-                        key.to_string(),
-                        Font {
-                            size,
-                            weight: weight.to_string(),
-                        },
-                    );
-                }
-                Some(fonts)
-            }
-            Some(_) => return None,
-        };
-        Some(Self { colors, fonts })
-    }
-}
 
 /// `LoomModuleSource`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -390,28 +325,10 @@ impl<C: Compiler> LiveRegistry<C> {
         }
     }
 
-    fn theme_path(&self) -> Option<PathBuf> {
-        self.options
-            .theme_override_path
-            .as_ref()
-            .map(|path| PathBuf::from(join(&self.root, path)))
-    }
-
     fn reload_appearance(&mut self) {
-        let next = match self.theme_path().filter(|path| path.exists()) {
-            Some(path) => fs::read(path)
-                .ok()
-                .and_then(|bytes| Appearance::decode(&bytes)),
-            None => Some(Appearance::default()),
-        };
+        let edited = self.appearance.refresh(self.rules.theme_path.as_deref());
         let next_strings = (self.options.read_strings)();
-        let changed = next.as_ref().is_some_and(|next| self.appearance != *next)
-            || next_strings
-                .as_ref()
-                .is_some_and(|next| self.strings != *next);
-        if let Some(next) = next {
-            self.appearance = next;
-        }
+        let changed = edited || next_strings.as_ref().is_some_and(|next| self.strings != *next);
         if let Some(next) = next_strings {
             self.strings = next;
         }
