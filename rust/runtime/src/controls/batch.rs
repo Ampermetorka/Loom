@@ -2471,6 +2471,14 @@ impl Controls {
         self.wheel_router.axis
     }
 
+    pub(crate) fn wheel_targets(&mut self, scene: &Scene<'_>, point: Point, dx: f64, dy: f64) -> ([Option<u32>; 3], bool, bool) {
+        let tokens = self.tokens_under(scene, point, dx, dy).is_some();
+        let container = self.hit(scene, point, |_, t| t.scroll.is_some())
+            .map(|hit| hit.instance).filter(|&at| !scene.targets[at as usize].control.busy);
+        let handler = self.wheel_handler(scene, point).filter(|&at| !scene.targets[at as usize].control.busy);
+        ([container, handler, self.swallower(scene, point)], tokens, self.paging_blocked(scene, point))
+    }
+
     pub(crate) fn wheel_handler(&mut self, scene: &Scene<'_>, point: Point) -> Option<u32> {
         if scene
             .targets

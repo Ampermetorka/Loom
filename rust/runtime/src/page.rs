@@ -2812,6 +2812,10 @@ impl<'doc> Page<'doc> {
         self.after_slide(slide, |controls, scene, _| controls.swipe_hit(scene, point, row, false).map(|hit| hit.instance))
     }
 
+    pub fn wheel_targets(&mut self, point: Point, dx: f64, dy: f64) -> Result<([Option<u32>; 3], bool, bool)> {
+        self.after_slide(None, |controls, scene, _| controls.wheel_targets(scene, point, dx, dy))
+    }
+
     pub fn wheel_handler(&mut self, point: Point, slide: Option<Scroll>) -> Result<Option<u32>> {
         if !self.session.document().facts().has_wheel_handler {
             return Ok(None);
