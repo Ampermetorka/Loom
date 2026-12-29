@@ -1234,6 +1234,16 @@ impl DesktopPages {
         self.last().map_or(f64::INFINITY, |page| page.wait(handle, time))
     }
 
+    pub(crate) fn kept_picture(&self, handle: u64, index: usize) -> Option<(usize, usize, [u32; 3])> {
+        let (id, seen, page) = self.pages.get(self.last?)?;
+        if !cfg!(feature = "capture") || !seen || *id != handle || page.is_guarded() || page.root.public.is_some() { return None; }
+        loom_bridge::with_page_snapshot(handle, |snapshot| {
+            let protected = protection::inspect(&snapshot, true).ok()?;
+            if protected.guarded || protected.public.is_some() { return None; }
+            Some(page.presenter.rows[0].kept(index))
+        })?
+    }
+
     fn last(&self) -> Option<&DesktopPage> {
         self.last.map(|index| &self.pages[index].2)
     }

@@ -7,7 +7,7 @@ use crate::display::outline::{PathSource, Traces};
 use crate::display::theme::{Ink, Rgba};
 use crate::layout::page::PageLayout;
 use crate::layout::tree::{Kind, NIL, Tree, bit};
-use crate::model::Frame;
+use crate::model::{Frame, TableRange};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Place {
@@ -48,6 +48,8 @@ pub(super) struct SceneSeen {
     pub point_end: u32,
     pub mask_first: u32,
     pub mask_end: u32,
+    glass_first: u32,
+    glass_end: u32,
     pub loop_first: u32,
     pub loop_end: u32,
     pub turn_first: u32,
@@ -64,7 +66,7 @@ pub(super) struct SceneSeen {
 
 impl SceneSeen {
     fn empty(&self) -> bool {
-        self.cmd_first == self.cmd_end && self.loop_first == self.loop_end
+        self.cmd_first == self.cmd_end && self.glass_first == self.glass_end && self.loop_first == self.loop_end
             && self.turn_first == self.turn_end && self.swap_first == self.swap_end
             && self.nap_first == self.nap_end
     }
@@ -94,6 +96,7 @@ pub(super) struct WrittenScene {
     pub paths: Vec<PathSource>,
     pub traces: Traces,
     pub masks: Vec<MaskOperand>,
+    pub glass: Vec<(TableRange, crate::display::GlassStyle)>,
     pub loops: Vec<(usize, Loop, [f64; 2])>,
     pub turn_origins: Vec<(usize, [f64; 2])>,
     pub swaps: Vec<Swap>,
@@ -277,7 +280,9 @@ impl Scene {
             && mark_len(self.filters.len()) == mark.filters
             && mark_len(self.matrices.len()) == mark.matrices
             && mark_len(self.glass_groups.len()) == mark.glass_groups
-            && mark_len(self.glass.len()) == mark.glass
+            && self.glass.get(mark.glass as usize..).is_some_and(|added| added.iter().all(|(range, glass)| {
+                glass.baked && !glass.lens && range.start >= mark.cmd_first && range.start + range.count <= self.commands.len() as u32
+            }))
             && mark_len(self.tabs.len()) == mark.tabs
             && mark_len(self.raised_switches.len()) == mark.raised_switches
             && mark_len(self.pixels.len()) == mark.pixels
@@ -329,6 +334,8 @@ impl Scene {
             verb_end,
             point_first: mark.point_first,
             point_end,
+            glass_first: mark.glass,
+            glass_end: self.glass.len() as u32,
             mask_first: mark.mask_first,
             mask_end: self.masks.len() as u32,
             loop_first: mark.loops,
@@ -379,6 +386,7 @@ impl Scene {
             std::mem::swap(&mut self.paths, &mut self.last.paths);
             std::mem::swap(&mut self.traces, &mut self.last.traces);
             std::mem::swap(&mut self.masks, &mut self.last.masks);
+            std::mem::swap(&mut self.glass, &mut self.last.glass);
             std::mem::swap(&mut self.loops, &mut self.last.loops);
             std::mem::swap(&mut self.turn_origins, &mut self.last.turn_origins);
             std::mem::swap(&mut self.swaps.table, &mut self.last.swaps);
@@ -400,6 +408,11 @@ impl Scene {
 
     pub fn turn(&self) -> u64 {
         self.turn
+    }
+
+    pub fn masked_rows(&self) -> impl Iterator<Item = std::ops::Range<u32>> + '_ {
+        self.seen.iter().filter(|row| row.rows == 1 && row.mask_first < row.mask_end && row.cmd_first < row.cmd_end)
+            .map(|row| row.cmd_first..row.cmd_end)
     }
 
     pub fn kept_since(&self, turn: u64) -> &[KeptRange] {
@@ -479,6 +492,13 @@ pub(super) fn keep_scene_subtree(
     let (verb_base, point_base) = into.traces.lens();
     let mask_base = into.masks.len() as u32;
     let last = &into.last;
+    let glass_base = into.glass.len() as u32;
+    if seen.glass_first < seen.glass_end {
+        into.glass.extend(last.glass.get(seen.glass_first as usize..seen.glass_end as usize)?.iter().map(|&(mut range, glass)| {
+            range.start = range.start - seen.cmd_first + cmd_base;
+            (range, glass)
+        }));
+    }
     if seen.stop_first < seen.stop_end {
         into.stops.extend_from_slice(&last.stops[seen.stop_first as usize..seen.stop_end as usize]);
     }
@@ -639,6 +659,8 @@ pub(super) fn keep_scene_subtree(
         verb_end,
         point_first: point_base,
         point_end,
+        glass_first: glass_base,
+        glass_end: into.glass.len() as u32,
         mask_first: mask_base,
         mask_end: into.masks.len() as u32,
         loop_first: loop_base as u32,
