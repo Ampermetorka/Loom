@@ -15,15 +15,10 @@ public enum AsciiNodeStyle: UInt8, CaseIterable {
 }
 
 enum AsciiColor {
-    static func displayByte(_ value: Float) -> UInt8 { loom_ascii_3d_display(value) }
-
     static func byte(_ value: Float) -> UInt8 { loom_ascii_3d_byte(value) }
 
-    static func oklab(_ rgb: F3) -> F3 { lab(rgb, false) }
-    static func fromLinear(_ rgb: F3) -> F3 { lab(rgb, true) }
-
-    private static func lab(_ rgb: F3, _ linear: Bool) -> F3 {
-        let value = loom_ascii_3d_lab(rgb.x, rgb.y, rgb.z, linear)
+    static func oklab(_ rgb: F3) -> F3 {
+        let value = loom_ascii_3d_lab(rgb.x, rgb.y, rgb.z, false)
         return F3(value.l, value.a, value.b)
     }
 }

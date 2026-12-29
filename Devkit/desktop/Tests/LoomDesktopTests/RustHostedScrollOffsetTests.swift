@@ -6,9 +6,9 @@ import LoomNavigation
 @testable import LoomUI
 import XCTest
 
-final class RustHostedScrollOffsetTests: DesktopStageTestCase {
-    private let size = CGSize(width: 240, height: 120)
-    private let point = CGPoint(x: 180, y: 50)
+class HostedScrollTestCase: DesktopStageTestCase {
+    let size = CGSize(width: 240, height: 120)
+    let point = CGPoint(x: 180, y: 50)
 
     override func setUp() {
         super.setUp()
@@ -16,6 +16,32 @@ final class RustHostedScrollOffsetTests: DesktopStageTestCase {
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         hold(Screen.rollsWheel, false) { Screen.rollsWheel = $0 }
         hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
+    }
+
+    func compareScroll<T: Equatable>(_ source: String, update: Bool, _ read: (LoomView, Screen, Bool) throws -> [T]) throws -> [T] {
+        func answers(rust: Bool) throws -> [T] {
+            RustHostedPage.isOn = rust
+            let window = LoomViewWindow(size: size)
+            let view = LoomView(document: try LoomCompiler.compile(source), frame: window.root.bounds, trust: .app)
+            window.root.addSubview(view)
+            let screen = try XCTUnwrap(view.surface as? Screen)
+            screen.clock.uptime = { 0 }
+            if update { view.updateNow() }
+            screen.frame(size, scale: 1, time: 1)
+            XCTAssertEqual(screen.drawsRustPage, rust, screen.fallbackReason ?? "")
+            let result = try withExtendedLifetime(window) { try read(view, screen, rust) }
+            XCTAssertEqual(screen.drawsRustPage, rust, screen.fallbackReason ?? "")
+            return result
+        }
+        let rust = try answers(rust: true)
+        if !RustHostedPage.rustOnly { XCTAssertEqual(try answers(rust: false), rust) }
+        return rust
+    }
+}
+
+final class RustHostedScrollOffsetTests: HostedScrollTestCase {
+    override func setUp() {
+        super.setUp()
         hold(LoomPortableInput.shared.reducesMotion, false) { LoomPortableInput.shared.reducesMotion = $0 }
     }
 
@@ -34,34 +60,14 @@ final class RustHostedScrollOffsetTests: DesktopStageTestCase {
         }
     }
 
-    private func compare(_ source: String, _ read: (LoomView, Screen) throws -> [Offset]) throws -> [Offset] {
-        func answers(rust: Bool) throws -> [Offset] {
-            RustHostedPage.isOn = rust
-            let window = LoomViewWindow(size: size)
-            let view = LoomView(document: try LoomCompiler.compile(source), frame: window.root.bounds, trust: .app)
-            window.root.addSubview(view)
-            let screen = try XCTUnwrap(view.surface as? Screen)
-            screen.clock.uptime = { 0 }
-            view.updateNow()
-            screen.frame(size, scale: 1, time: 1)
-            XCTAssertEqual(screen.drawsRustPage, rust, screen.fallbackReason ?? "")
-            let result = try withExtendedLifetime(window) { try read(view, screen) }
-            XCTAssertEqual(screen.drawsRustPage, rust, screen.fallbackReason ?? "")
-            return result
-        }
-        let rust = try answers(rust: true)
-        if !RustHostedPage.rustOnly { XCTAssertEqual(try answers(rust: false), rust) }
-        return rust
-    }
-
     func testTheAppReadsTheRightListBetweenWheelEventsAndDuringMomentum() throws {
-        let offsets = try compare("""
+        let offsets: [Offset] = try compareScroll("""
         HStack(spacing: 0) {
             for i in [7, 42] key i {
                 ScrollView { Rect().frame(width: 120, height: 600) }.frame(width: 120, height: 120).id("list" + str(i))
             }
         }
-        """) { view, screen in
+        """, update: true) { view, screen, _ in
             let left = try XCTUnwrap(view.scrollElement(id: "list7")), right = try XCTUnwrap(view.scrollElement(id: "list42"))
             screen.scroll(point, dx: 0, dy: -25, precise: true)
             let model = right.scrollOffset
@@ -84,12 +90,12 @@ final class RustHostedScrollOffsetTests: DesktopStageTestCase {
     }
 
     func testTheAppReadsTheStripInsideAScrollingPage() throws {
-        let offsets = try compare("""
+        let offsets: [Offset] = try compareScroll("""
         ScrollView { VStack(spacing: 0) {
             ScrollView(.horizontal, wheel: "horizontal") { Rect().frame(width: 600, height: 80) }.id("strip").fillWidth().frame(height: 80)
             Rect().frame(width: 240, height: 600)
         } }.id("list").fillWidth().fillHeight()
-        """) { view, screen in
+        """, update: true) { view, screen, _ in
             let strip = try XCTUnwrap(view.element(id: "strip")), list = try XCTUnwrap(view.scrollElement(id: "list"))
             screen.scroll(point, dx: -48, dy: 0, precise: true)
             var result = [Offset(view, strip), Offset(view, list)]
@@ -105,11 +111,11 @@ final class RustHostedScrollOffsetTests: DesktopStageTestCase {
     }
 
     func testARevealReportsItsDestinationBeforeTheRowArrives() throws {
-        let offsets = try compare("""
+        let offsets: [Offset] = try compareScroll("""
         ScrollView { VStack(spacing: 0) {
             for i in range(20) key i { Rect().frame(width: 240, height: 40).id("row" + str(i)) }
         } }.id("list").fillWidth().fillHeight()
-        """) { view, screen in
+        """, update: true) { view, screen, _ in
             let list = try XCTUnwrap(view.scrollElement(id: "list"))
             let before = LoomHostMotion.now
             defer { LoomHostMotion.now = before }

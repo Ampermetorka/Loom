@@ -538,6 +538,5 @@ typedef struct {
 } LoomSwayState;
 LoomSwayState loom_sway_step(LoomSwayState state, float x, float z, float stiffness, float damping, float dt);
 LoomRigMatrix loom_sway_matrix(float x, float z);
-LoomRigQuaternion loom_rig_from_to(LoomRigVector from, LoomRigVector to);
 
 #endif

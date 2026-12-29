@@ -755,10 +755,6 @@ pub(crate) fn chains(id: u64, output: &mut [LoomRigChain]) -> bool {
     .is_some()
 }
 
-pub(crate) fn from_to(from: LoomRigVector, to: LoomRigVector) -> LoomRigQuaternion {
-    rig_math::from_to(from.into(), to.into()).into()
-}
-
 impl BoundRig {
     fn prepare(&mut self, frame: LoomRigFrame, animated: &[LoomRigPose]) -> Option<()> {
         if self.pending_hits.is_some() || animated.len() != self.rig.local_pose().len() {

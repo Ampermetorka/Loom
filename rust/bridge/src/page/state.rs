@@ -260,11 +260,6 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     changed_slots(&mut out, session, since)?;
                     return Some(out.0);
                 }
-                [Input::Text("carried")] => {
-                    let mut out = frame::Writer(Vec::new());
-                    changed_slots(&mut out, session, 1)?;
-                    return Some(out.0);
-                }
                 [Input::Text("changed"), index, Input::List(known)] => {
                     let mut out = frame::Writer(Vec::new());
                     for (slot, &known) in (integer(index)?..).zip(known.iter()) {

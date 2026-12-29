@@ -7,18 +7,7 @@ import LoomNavigation
 @testable import LoomUI
 import XCTest
 
-final class RustHostedAppScrollTests: DesktopStageTestCase {
-    private let size = CGSize(width: 240, height: 120)
-    private let point = CGPoint(x: 180, y: 50)
-
-    override func setUp() {
-        super.setUp()
-        hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
-        hold(Screen.rollsWheel, false) { Screen.rollsWheel = $0 }
-        hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
-    }
-
+final class RustHostedAppScrollTests: HostedScrollTestCase {
     private enum Answer: Equatable {
         case still, touched, gliding(CGFloat)
     }
@@ -34,15 +23,7 @@ final class RustHostedAppScrollTests: DesktopStageTestCase {
     }
 
     private func compare(_ source: String, starts: [String: CGFloat], _ run: (LoomView, Screen) throws -> [Answer]) throws -> [Answer] {
-        func answers(rust: Bool) throws -> [Answer] {
-            RustHostedPage.isOn = rust
-            let window = LoomViewWindow(size: size)
-            let view = LoomView(document: try LoomCompiler.compile(source), frame: window.root.bounds, trust: .app)
-            window.root.addSubview(view)
-            let screen = try XCTUnwrap(view.surface as? Screen)
-            screen.clock.uptime = { 0 }
-            screen.frame(size, scale: 1, time: 1)
-            XCTAssertEqual(screen.drawsRustPage, rust, screen.fallbackReason ?? "")
+        try compareScroll(source, update: false) { view, screen, rust in
             var expected = starts
             view.onGlidePath = { [weak view] element in
                 guard let view else { return XCTFail("lost the view") }
@@ -53,14 +34,10 @@ final class RustHostedAppScrollTests: DesktopStageTestCase {
                 XCTAssertEqual(view.animatedScrollOffset(of: element), offset)
                 XCTAssertTrue(view.scrollElement(id: element.style.id) === element)
             }
-            let result = try withExtendedLifetime(window) { try run(view, screen) }
+            let result = try run(view, screen)
             XCTAssertTrue(expected.isEmpty, "missing glides \(expected)")
-            XCTAssertEqual(screen.drawsRustPage, rust, screen.fallbackReason ?? "")
             return result
         }
-        let rust = try answers(rust: true)
-        if !RustHostedPage.rustOnly { XCTAssertEqual(try answers(rust: false), rust) }
-        return rust
     }
 
     func testTheAppFollowsTheShownOffsetAsRowsArriveDuringAGlide() throws {

@@ -143,10 +143,6 @@ enum RigMath {
         return length > 1e-8 && length.isFinite ? value / length : fallback
     }
 
-    static func fromTo(_ from: F3, _ to: F3) -> simd_quatf {
-        simd_quatf(vector: loom_rig_from_to(.init(from), .init(to)).vector)
-    }
-
     static func limited(_ value: simd_quatf, maxAngle: Float) -> simd_quatf {
         let angle = value.angle
         guard angle > maxAngle, angle > 1e-6 else { return value }

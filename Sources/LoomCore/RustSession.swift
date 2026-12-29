@@ -217,7 +217,7 @@ public final class LoomRustSession {
     package private(set) var pointerCensus: PointerCensus = []
     package var traceInput: ((String, String, [Value]) -> Void)?
     private var openingSlots: [Value]
-    private var suppliedSlots: Set<Int> = []
+    private var suppliedSlots: Set<String> = []
     package var pageSession: LoomRustSession? { handle == nil ? nil : self }
     package var rustOnly: Bool { LoomSwiftTrial.rustOnly && pageSession != nil }
     public var slots: [Value] { pageSession?.snapshot() ?? openingSlots }
@@ -1293,7 +1293,7 @@ public final class LoomRustSession {
         self.imageSizes = imageSizes
         self.spanTextLayout = spanTextLayout
         openingSlots = mode == .borrowed ? [] : document.state.map { initialState[$0.name] ?? $0.initial }
-        suppliedSlots = Set(initialState.keys.compactMap { document.slot(named: $0) })
+        suppliedSlots = Set(initialState.keys)
         guard mode != .borrowed else { return }
         (hoverHandlers, scrubHandlers, pressHandlers, dropTargets) = (scan.hover, scan.scrub, scan.press, scan.drops)
         (pinchHandlers, scrollHandlers, lookHandlers) = (scan.pinch, scan.scroll, scan.look)
@@ -1511,9 +1511,10 @@ public final class LoomRustSession {
         cursor = .list([.int(Int(truncatingIfNeeded: page)), .int(Int(truncatingIfNeeded: revision))])
         return slots.map { document.state[$0].name }
     }
-    package func carriedSlots() -> Set<Int>? {
-        var reader = request([.string("carried")])
-        guard let written = reader?.counts() else { return nil }
+    package func carriedSlots() -> Set<String>? {
+        guard let handle else { return nil }
+        var cursor = Value.list([.int(Int(truncatingIfNeeded: handle.id)), .int(1)])
+        guard let written = stateChanges(since: &cursor) else { return nil }
         return suppliedSlots.union(written)
     }
     package func snapshot() -> [Value] {

@@ -2386,11 +2386,6 @@ extern "C" fn loom_ascii_3d_byte(value: f32) -> u8 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_ascii_3d_display(linear: f32) -> u8 {
-    guard(0, || loom_ascii_3d::display_byte(linear))
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_glyph_levels(alpha: *const u8, count: usize, output: *mut u8, length: usize) -> u32 {
     fill(alpha, count, output, length, loom_raster_3d::Glyph::atlas)
 }
@@ -5832,17 +5827,6 @@ extern "C" fn loom_sway_step(
 #[unsafe(no_mangle)]
 extern "C" fn loom_sway_matrix(x: f32, z: f32) -> LoomRigMatrix {
     guard(LoomRigMatrix::default(), || SwayState::matrix(x, z).into())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_rig_from_to(from: LoomRigVector, to: LoomRigVector) -> LoomRigQuaternion {
-    guard(
-        LoomRigQuaternion {
-            w: 1.0,
-            ..LoomRigQuaternion::default()
-        },
-        || rig_3d::from_to(from, to),
-    )
 }
 
 #[cfg(test)]

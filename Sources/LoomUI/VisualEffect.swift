@@ -2,19 +2,6 @@ import LoomCore
 
 final class LoomMaterialLayer: LoomActionlessCALayer {}
 
-final class LoomGroupMask: LoomActionlessCALayer {
-    override init() {
-        super.init()
-        backgroundColor = CGColor(gray: 0, alpha: 1)
-    }
-
-    override init(layer: Any) {
-        super.init(layer: layer)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-}
-
 final class LoomGroupBand: LoomActionlessCALayer {}
 
 extension LoomGlassTemplates {
