@@ -868,6 +868,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
         if !keepsTimers { advanceTimers(to: time) }
         if hasFireTimer { supplyTimerWall() }
+        painter.presses.removeSettled(at: time)
         type.spoilers.time = time
         if rootScreen === self { flights?.step(at: time) }
         painter.flights = rootScreen.flights.flatMap { $0.isIdle ? nil : $0 }
@@ -1913,8 +1914,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var cancelled = false
         for child in nested.values where child.cancelReorder() { cancelled = true }
         if cancelTabSelection() { cancelled = true }
+        if rustHoldsRow, painter.reorder?.drag.isLanding != true { hostedPointer([[.int(7)]], at: .zero, modifiers: 0) }
         guard let reorder = painter.reorder, !reorder.drag.isLanding else { return cancelled }
-        if rustHoldsRow { hostedPointer([[.int(7)]], at: .zero, modifiers: 0) }
         painter.reorder = nil
         reorder.cancelHold?()
         guard reorder.drag.isActive else { return cancelled }
@@ -2025,7 +2026,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         guard parent != nil || CGRect(origin: .zero, size: size).contains(p) else { return }
         if button != 0, painter.reorder?.drag.phase == .dragging || painter.bar.isPressed || painter.tabs?.isHeld == true { return }
-        finishReorder()
+        if reorder != nil { finishReorder() }
         cancelGlass()
         if button == 0 {
             heldCursor = nil
@@ -2120,7 +2121,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if selects { return startPress(onText: true) }
         if control == nil, !selectingText, link(at: p) == nil {
             gestureMouseDown(p, time: clock.now)
-            pressRow(at: p)
+            if !drawsRustPage || rustHoldsRow { pressRow(at: p) }
         }
         guard let (e, local) = control ?? pressTarget(p, Self.interactive) else {
             if !keep, !selectingText, pressedLink == nil, let field = inputNear(p) {
