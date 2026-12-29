@@ -13,7 +13,7 @@ let portableOnly = ProcessInfo.processInfo.environment["LOOM_PORTABLE"] == "1"
 #else
 let portableOnly = true
 #endif
-let omitSwiftEngine = !onAndroid && !demoOnAndroid && (!portableOnly || Context.environment["LOOM_NO_SWIFT_ENGINE"] == "1")
+let omitSwiftEngine = !onAndroid && !demoOnAndroid
 let engineSettings: [SwiftSetting] = omitSwiftEngine ? [.define("LOOM_NO_SWIFT_ENGINE")] : []
 let programRust = Context.packageDirectory + "/../../rust/app"
 let rustLibrary = Context.environment["LOOM_RUST_LIBRARY"] ?? (FileManager.default.fileExists(atPath: programRust + "/Cargo.toml") ? programRust + "/build" : Context.packageDirectory + "/rust/target/release")
