@@ -1664,7 +1664,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func strip(at p: CGPoint) -> Element? {
-        hit(p) { $0.kind == .hscroll && !$0.isPager && $0.contentSize.width > $0.frame.width + 1 || painter.scrollsTitles($0) }?.element
+        hit(p) { $0.kind == .hscroll && !$0.isPager && $0.contentSize.width > $0.frame.width + 1 || scrollsTitles($0) }?.element
     }
 
     private func swipePoint(_ e: Element, _ p: CGPoint) -> CGPoint? {
@@ -2833,7 +2833,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var arguments: [Value] = []
         if e.style.menuPoint {
             let at = e.kind == .segments ? self.local(p, in: e) : nil
-            let segment = at.flatMap { LoomSegmentsGeometry.slot(at: $0.x, frames: painter.segmentFrames(of: e)) }
+            let segment = at.flatMap { LoomSegmentsGeometry.slot(at: $0.x, frames: segmentFrames(of: e)) }
             arguments = [.double(Double(local.x)), .double(Double(local.y)), .double(Double(p.x)), .double(Double(p.y)), .int(segment ?? -1)]
         }
         runtime.perform(action: action, on: e, arguments: arguments, directInput: true)

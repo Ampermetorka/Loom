@@ -290,6 +290,9 @@ extension Screen: LoomViewSurface {
 
     public func tokenRect(_ element: Element, token id: Int64) -> CGRect? {
         guard element.kind == .tokenField else { return nil }
+        #if os(Linux) || os(Windows)
+        if drawsRustPage { return hostedPage?.tokenRect(element, token: id) }
+        #endif
         let list = type.tokens(element), origin = list.origin(element)
         return list.tokens.first { Int64($0.id) == id && !list.removed.contains($0.part) }?.frame.offsetBy(dx: origin.x, dy: origin.y)
     }

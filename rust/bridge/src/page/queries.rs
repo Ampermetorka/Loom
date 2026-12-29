@@ -1181,6 +1181,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(1)?;
         }
         [Input::Text("editorWheel")] => w.floats(&[page.take_editor_wheel()?])?,
+        [Input::Text("tokenRect"), way, Input::Int(id), Input::List(removed)] => {
+            let field = row_ways::rows(page, &[way])?.pop()??;
+            let removed = removed.iter().copied().map(integer).collect::<Option<Vec<usize>>>()?;
+            if let Some(frame) = page.snapshot().ok()?.layout.token_rect(field, id, &removed) {
+                w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
+            }
+        }
         [Input::Text("tokenAt"), Input::Text(name), x, y] => {
             let s = page.snapshot().ok()?;
             let instance = unique(&s, name, None, reason)?;
@@ -1708,6 +1715,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if let Some(frame) = pill {
                 w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
             }
+        }
+        [Input::Text("scrollsTitles"), way] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            let limit = page.snapshot().ok()?.display.drawing()?.strip_limit(id)?;
+            w.byte((limit > 0.).into())?;
+        }
+        [Input::Text("segmentSlots"), way @ Input::List(_)] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            write_slots(&mut w, &page.strip_slots(id)?)?;
         }
         [Input::Text("segmentSlots"), Input::Text(id)] => {
             write_segments(page, page.named_instance(id)?, &mut w)?;
@@ -2995,6 +3011,10 @@ fn write_segments(page: &mut loom_runtime::page::Page<'_>, at: u32, w: &mut Writ
     let identity = page.snapshot().ok()?.session.instances().get(at as usize)?.identity;
     let slots = page.strip_slots(identity)?;
     w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
+    write_slots(w, &slots)
+}
+
+fn write_slots(w: &mut Writer, slots: &[Frame]) -> Option<()> {
     w.count(slots.len())?;
     for s in slots { w.floats(&[s.x, s.y, s.width, s.height])?; }
     Some(())

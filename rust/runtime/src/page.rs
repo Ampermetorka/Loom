@@ -4290,9 +4290,8 @@ impl<'doc> Page<'doc> {
             }
             for choice in &mut interaction.view.choices {
                 choice.scroll(|instance| {
-                    let element = self.layout.element(instance as usize).unwrap_or_default();
-                    let scene = self.display.drawing();
-                    scene.map_or(0., |s| s.segment_offset(&self.layout, element))
+                    let id = self.session.instances().get(instance as usize)?.identity;
+                    self.display.drawing()?.strip_scroll(id)
                 });
             }
             if inputs.iter().any(|input| matches!(input.event, crate::controls::batch::Input::Key(_))) {
