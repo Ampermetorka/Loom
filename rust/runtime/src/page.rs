@@ -1432,7 +1432,8 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn act_on_told(&mut self, nodes: Vec<AccessNode>, row: usize, action: AccessAction, now: f64, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
-        let tap = self.spoken_tap(&nodes[row], action).unwrap_or_default();
+        let Some(node) = nodes.get(row) else { return Ok(false) };
+        let tap = self.spoken_tap(node, action).unwrap_or_default();
         let kept = std::mem::replace(&mut self.access, nodes);
         let previous = std::mem::replace(&mut self.surface.now, now);
         let follows = self.accessibility_action(self.revision, row as u32, action, tap, host);
@@ -1446,7 +1447,7 @@ impl<'doc> Page<'doc> {
     fn spoken_tap(&mut self, node: &AccessNode, action: AccessAction) -> Option<Tap> {
         let view = &mut self.interaction.as_mut()?.view;
         let AccessAction::Menu(segment) = action else { return view.tap_at(node.instance, None) };
-        let owner = std::iter::successors(Some(node.instance), |&at| self.session.instances()[at as usize].parent)
+        let owner = std::iter::successors(Some(node.instance), |&at| self.session.instances().get(at as usize)?.parent)
             .find(|&at| view.targets().get(at as usize).is_some_and(|target| target.on_menu.is_some()))?;
         let Some(segment) = segment else { return view.tap_at(owner, None) };
         let slot = access::segments(&self.session, &self.layout, self.display.drawing(), node).ok()?.items.get(segment)?.frame?;
