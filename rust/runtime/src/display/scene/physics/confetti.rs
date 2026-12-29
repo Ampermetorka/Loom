@@ -173,7 +173,7 @@ impl Simulations {
                 tx: center[0],
                 ty: center[1],
             };
-            let radii = [if sample.shape == 0 { 1. } else { 0.12 }; 4];
+            let radii = [if sample.shape == 1 { 1. } else { 0. }; 4];
             let shell = Shell {
                 frame: Frame {
                     x: -1.,

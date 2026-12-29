@@ -1678,6 +1678,35 @@ Physics(gravity: [0,0], seed: 1, bounds: false) { Rect().frame(width: 1, height:
 }
 
 #[test]
+fn two_of_three_pieces_of_confetti_are_ribbons_and_the_rest_is_round() {
+    use loom_runtime::display::{Effect, Step};
+    let bytes = compile(
+        r#"
+import p2d
+on party() { p2d.burst(100, 100, 300) }
+Physics { Rect().frame(width: 1, height: 1) }.frame(width: 200, height: 200)
+"#,
+    );
+    let s = surface(200., 200.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let reply = page.step(&[Event::Handler("party", &[])], &[], s, &mut Host).unwrap();
+    let scene = reply.display.drawing().unwrap();
+    let mut round = 0;
+    let mut long = 0;
+    for pair in scene.commands.windows(2) {
+        let [Step::Group { effect: Effect::Transform(t), .. }, Step::Fill { shell, .. }] = [pair[0].step, pair[1].step] else { continue };
+        if shell.frame.width != 2. { continue }
+        round += usize::from(shell.radii == [1.; 4]);
+        if t.c.hypot(t.d) > t.a.hypot(t.b) {
+            long += 1;
+            assert_eq!(shell.radii, [0.; 4], "a piece longer than wide is a ribbon");
+        }
+    }
+    assert!(long > 60, "{long}");
+    assert!((70..130).contains(&round), "{round}");
+}
+
+#[test]
 fn an_untrusted_burst_flies_up_releases_its_draw_commands_and_stops() {
     use loom_runtime::display::{Effect, Step};
     struct Labels;
