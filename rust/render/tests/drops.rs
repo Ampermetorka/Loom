@@ -39,6 +39,7 @@ const SURFACE: Surface = Surface {
         height: 300.,
     },
     now: 0.,
+    indicator: None,
     reduces_motion: false,
     rests: false,
     reduces_transparency: false,
