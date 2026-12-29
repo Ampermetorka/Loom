@@ -4594,6 +4594,40 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn only_a_removed_row_of_a_list_gets_the_end_of_its_press() {
+        use Input::{Bool, Int, Null};
+        use loom_runtime::{model::{SlotId, Value}, session::Event};
+        for list in [true, false] {
+            let id = open(&format!(r#"state rows = 2
+                {} {{ for row in range(rows) key row {{
+                    Rect().frame(width: 100, height: 50).onPress {{ emit("press", row, pressed) }}
+                }} }}"#, if list { "List(spacing: 0)" } else { "VStack(spacing: 0)" }));
+            let press = [Int(0), Int(100), Int(75), Int(1)];
+            let release = [Int(1), Int(100), Int(75), Null, Bool(false)];
+            let heard = || crate::with_page_snapshot(id, |s| {
+                s.session.effects().iter().filter_map(|effect| match effect {
+                    loom_runtime::host::Effect::Emit { args, .. } => Some(args.clone()),
+                    _ => None,
+                }).collect::<Vec<_>>()
+            }).unwrap();
+            asked(id, &press);
+            assert_eq!(heard(), [[Value::Int(1), Value::Bool(true)]]);
+            {
+                let handle = find::<PageHandle>(id).unwrap();
+                let mut page = handle.lock().unwrap();
+                let live = page.as_mut().unwrap();
+                live.page.with_session(|s| s.step(&[Event::Set(SlotId(0), Int(1))])).unwrap();
+                perform(live, live.surface, &[], &[], Output::Advance).unwrap();
+            }
+            asked(id, &release);
+            assert_eq!(heard(), if list { vec![vec![Value::Int(1), Value::Bool(false)]] } else { Vec::new() });
+            asked(id, &release);
+            assert!(heard().is_empty());
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn a_menu_pick_can_only_anchor_its_own_occurrence_during_release() {
         use Input::{Bool, Int, Null, Text};
         let id = open(r#"VStack(spacing: 0) {

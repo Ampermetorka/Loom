@@ -44,6 +44,7 @@ impl FrameState {
         let Self {
             hovered,
             dragged,
+            pressed,
             views,
             local_plan,
             orders,
@@ -91,7 +92,7 @@ impl FrameState {
         for key in instances.iter_mut().filter_map(|instance| instance.row_key.as_mut()) {
             *key = sweep.value(*key);
         }
-        for view in views.iter_mut().chain(hovered.views()).chain(dragged.views()) {
+        for view in views.iter_mut().chain(hovered.views()).chain(dragged.views()).chain(pressed.views()) {
             sweep.values(&mut view.locals);
         }
         for order in orders.values_mut() {

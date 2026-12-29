@@ -93,6 +93,7 @@ enum Call {
     },
     Focus(SlotId, String),
     LeaveHovered,
+    LeavePressed,
     LeaveDragged(Range<usize>, bool),
     LeaveFocused,
     Write(SlotId, Input<'static>),
@@ -699,6 +700,7 @@ impl Actions {
                     }
                 }
                 Change::LeaveHovered => self.calls.push(Call::LeaveHovered),
+                Change::LeavePressed => self.calls.push(Call::LeavePressed),
                 Change::LeaveDragged(report) => {
                     let start = self.arguments.len();
                     self.arguments.extend(drag_arguments(report));
@@ -846,6 +848,7 @@ impl Actions {
                 },
                 Call::Focus(slot, value) => Event::Set(*slot, Input::Text(value)),
                 Call::LeaveHovered => Event::LeaveHovered,
+                Call::LeavePressed => Event::LeavePressed,
                 Call::LeaveDragged(arguments, ended) => Event::LeaveDragged { arguments: &self.arguments[arguments.clone()], ended: *ended },
                 Call::LeaveFocused => Event::LeaveFocused,
                 Call::Run { instance, property, arguments } if direct && matches!(*property, 35 | 36 | 68 | 200 | 234) => Event::UserActivation {

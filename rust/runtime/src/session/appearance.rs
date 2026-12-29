@@ -142,6 +142,24 @@ impl Session<'_> {
         self.frame.dragged.left.is_some()
     }
 
+    pub(crate) fn hold_pressed(&mut self, held: Option<(u32, Point)>) {
+        self.frame.pressed.now = held.and_then(|(at, local)| {
+            let item = self.instances().get(at as usize)?;
+            if !self.is_in_lazy_row(item) {
+                return None;
+            }
+            let leave = item.properties.slice(self.properties())?.iter().find(|p| p.key == 234)?.action?;
+            let mut locals = item.locals.slice(&self.frame.locals)?.to_vec();
+            locals.extend([Value::Bool(false), Value::Double(local.x), Value::Double(local.y)]);
+            Some(View { id: item.identity, leave: Some(leave), locals })
+        });
+    }
+
+    pub(crate) fn lose_pressed(&mut self) -> bool {
+        self.frame.pressed.left = self.frame.pressed.now.take();
+        self.frame.pressed.left.is_some()
+    }
+
     pub(crate) fn dispatch_scrolls(&mut self, layout: &mut PageLayout) -> Result<()> {
         if self.frame.effects.is_empty() {
             return Ok(());
