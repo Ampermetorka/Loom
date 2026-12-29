@@ -138,3 +138,20 @@ fn the_vertical_goal_survives_a_short_intermediate_line() {
         assert!(reset.is_none());
     });
 }
+
+#[test]
+fn wrapped_secret_edges_follow_the_original_utf16_offsets() {
+    let edit = TextEdit::new("👩‍👧a👩‍👧", 0, true);
+    let lines = [line(0, 6, 0), line(6, 9, 1)];
+    check(&edit, &lines, vec![], |layout| {
+        let secure = FieldLayout {
+            bytes: FieldBytes::Secure { grapheme_ends: &[5, 6, 11] },
+            edit: layout.edit, shape: layout.shape, lines: layout.lines,
+            placement: layout.placement, ascent: layout.ascent, descent: layout.descent,
+            hint_at_end: false, wraps: true, spot: None,
+        };
+        assert_eq!(secure.edge(0, true).offset, 6);
+        assert_eq!(secure.edge(11, false).offset, 6);
+        assert_eq!(secure.spot_at(&Rules, Point { x: 38., y: 10. }).unwrap().offset, 5);
+    });
+}

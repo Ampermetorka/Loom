@@ -89,6 +89,7 @@ struct Stops {
     prefix: usize,
     size: usize,
     rtl: Option<bool>,
+    measured: usize,
     lines: std::collections::HashMap<usize, Option<CaretPlaces>>,
 }
 
@@ -112,7 +113,11 @@ impl Block<'_> {
 
     fn places<T>(&self, line: usize, read: impl FnOnce(Option<&CaretPlaces>) -> T) -> T {
         if let Some(mut stops) = self.stops.and_then(|s| s.try_lock().ok()) {
-            let saved = stops.lines.entry(line).or_insert_with(|| self.measure(line));
+            let Stops { lines, measured, .. } = &mut *stops;
+            let saved = lines.entry(line).or_insert_with(|| {
+                *measured += 1;
+                self.measure(line)
+            });
             return read(saved.as_ref());
         }
         read(self.measure(line).as_ref())
@@ -219,6 +224,10 @@ impl Query {
                     view.pull(&mut layout.placement.clone(), s.multiline, point)
                 };
                 (hit.x, hit.y) = (view.scroll, view.shift);
+                return Some(hit);
+            }
+            12 => {
+                hit.offset = stops?.try_lock().ok()?.measured;
                 return Some(hit);
             }
             11 => {

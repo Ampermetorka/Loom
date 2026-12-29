@@ -349,7 +349,7 @@ struct FieldLayout {
         }
     }
 
-    private enum Query: UInt32 { case spot = 1, beside, edge, vertical, character, caret, reveal, direction, selection, pull, holds }
+    private enum Query: UInt32 { case spot = 1, beside, edge, vertical, character, caret, reveal, direction, selection, pull, holds, measured }
 
     private func probe(_ query: Query, _ offset: Int = 0, step: Int = 0, point: CGPoint = .zero, at place: FieldSpot? = nil, field: Field? = nil) -> LoomFieldHit {
         let focus = place ?? spot
@@ -384,6 +384,7 @@ struct FieldLayout {
         return hit.available
     }
 
+    var measuredLines: Int { probe(.measured).offset }
     func holdsSelection(at local: CGPoint) -> Bool { probe(.holds, point: local).available }
 
     func rects(_ range: Range<Int>) -> [CGRect] {

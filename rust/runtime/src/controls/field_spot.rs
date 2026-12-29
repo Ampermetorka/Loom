@@ -48,6 +48,10 @@ pub(super) fn adjacent_line(
     Some(next)
 }
 
+fn secure_unit(ends: &[usize], byte: usize) -> usize {
+    (byte / 3).min(ends.len()).checked_sub(1).map_or(0, |i| ends[i])
+}
+
 impl<S: ShapedField> FieldLayout<'_, S> {
     fn line_at(&self, y: f64) -> usize {
         let Some(last) = self.lines.len().checked_sub(1) else {
@@ -60,7 +64,7 @@ impl<S: ShapedField> FieldLayout<'_, S> {
     fn unit_at(&self, rules: &impl Characters, line: usize, byte: usize) -> Result<usize, FieldError> {
         let prefix = match self.bytes {
             FieldBytes::Secure { grapheme_ends } => {
-                return Ok((byte / 3).checked_sub(1).map_or(0, |last| grapheme_ends.get(last).copied().unwrap_or(self.edit.length())));
+                return Ok(secure_unit(grapheme_ends, byte));
             }
             FieldBytes::Plain { prefix } => prefix,
         };
@@ -124,10 +128,13 @@ impl<S: ShapedField> FieldLayout<'_, S> {
 
     pub fn edge(&self, offset: usize, end: bool) -> FieldSpot {
         let line = self.row_at(offset);
-        let index = match self.contents(line).filter(|_| self.lines.len() > 1) {
-            Some(bytes) => self.edit.utf16_for_byte(if end { bytes.end } else { bytes.start }),
-            None if end => self.edit.length(),
-            None => 0,
+        let index = if self.lines.len() <= 1 {
+            if end { self.edit.length() } else { 0 }
+        } else if let FieldBytes::Secure { grapheme_ends } = self.bytes {
+            let row = self.lines[line];
+            secure_unit(grapheme_ends, if end { row.end } else { row.start })
+        } else {
+            self.contents(line).map_or(offset, |bytes| self.edit.utf16_for_byte(if end { bytes.end } else { bytes.start }))
         };
         FieldSpot { offset: index, line, at_glyph: false }
     }
