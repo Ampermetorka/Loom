@@ -328,7 +328,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         let moved = mediaShift != shown
         if !mediaStale { if moved { mediaShift = shown; view.syncFields(resizeOnly: true) }; return true }
         mediaShift = shown
-        guard let page, let changed = media.update(page, view.rustSlotKinds, view.runtime.document, follows: { [view] in view.nativeControl(for: $0)?.followsAncestorOpacity == true }, remove: retireSlot) else { return false }
+        guard let page, let changed = media.update(page, view.rustSlotKinds, view.runtime.document, view.childDocuments, follows: { [view] in view.nativeControl(for: $0)?.followsAncestorOpacity == true }, remove: retireSlot) else { return false }
         view.pendingChildViews.bind(media)
         mediaStale = false
         if !changed { if moved { view.syncFields(resizeOnly: true) }; return true }

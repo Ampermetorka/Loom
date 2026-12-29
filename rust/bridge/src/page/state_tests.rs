@@ -122,6 +122,47 @@ fn render_measures_only_unbounded_proposal_axes() {
 }
 
 #[test]
+fn a_late_child_registration_remeasures_only_its_slots() {
+    thread_local! {
+        static HEIGHT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        static OFFERS: std::cell::RefCell<Vec<(u64, f64)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
+        if kind == host::MEDIA {
+            host::with_fast_request(request, |b| {
+                let id = u64::from_le_bytes(b[16..24].try_into().unwrap());
+                let height = f64::from_le_bytes(b[8..16].try_into().unwrap());
+                OFFERS.with_borrow_mut(|offers| offers.push((id, height)));
+            });
+            host::answer(request, Some(&[b"LPI1".to_vec(), list(&[int(60), int(HEIGHT.get())])].concat()));
+        }
+    }
+    let document = motion_tests::test_document(r#"ZStack { Media("card").frame(width: 60); Media("editor").frame(width: 60) }"#);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, measure));
+    assert_eq!(page.state, crate::DONE);
+    let place = || {
+        let surface = list(&[int(200), int(160), int(0), int(1), int(1), int(0), int(0), int(1)]);
+        let options = list(&[vec![1], vec![1], vec![1], int(250), int(16384), int(64), vec![1], list(&[])]);
+        ask(page.id, &[text("place"), surface, options, list(&[]), list(&[]), vec![1], int(0), vec![0]]).unwrap();
+        super::with_page_snapshot(page.id, |s| [1, 2].map(|at| s.layout.shifted_frame(s.layout.element(at).unwrap()).height)).unwrap()
+    };
+    assert_eq!(place(), [0., 0.]);
+    let child = super::with_page_snapshot(page.id, |s| s.session.instances()[1].identity.0).unwrap();
+    OFFERS.with_borrow_mut(Vec::clear);
+    for height in [30, 70, 0] {
+        HEIGHT.set(height);
+        let result = ask(page.id, &[text("mediaChanged"), list(&[text("card")])]);
+        assert_eq!(place(), [height as f64, 0.]);
+        assert_eq!(result, Some(vec![1]));
+        assert_eq!(OFFERS.with_borrow_mut(std::mem::take), [(child, 160.), (child, height as f64)]);
+        assert_eq!(place(), [height as f64, 0.]);
+        assert!(OFFERS.with_borrow(Vec::is_empty));
+    }
+    assert!(crate::free(page.id));
+}
+
+#[test]
 fn unbounded_render_uses_the_replacement_images_size() {
     thread_local! { static SIDE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
     extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {

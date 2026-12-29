@@ -2182,6 +2182,20 @@ impl<'doc> Page<'doc> {
         true
     }
 
+    pub fn invalidate_media_measurements(&mut self, matches: impl Fn(&Session<'_>, usize) -> bool) {
+        let mut changed = false;
+        for (at, item) in self.session.instances().iter().enumerate() {
+            if item.kind == Kind::Media as u8 && matches(&self.session, at) && let Some(e) = self.layout.element(at) {
+                self.layout.layout.tree.invalidate(e);
+                changed = true;
+            }
+        }
+        if changed {
+            self.layout.invalidate_layout();
+            self.host_changed = true;
+        }
+    }
+
     pub fn invalidate_text_measurements(&mut self, instances: &[u32]) {
         for &instance in instances {
             if let Some(e) = self.layout.element(instance as usize) && self.layout.layout.tree.n(e).kind == Kind::Text {

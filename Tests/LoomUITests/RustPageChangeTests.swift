@@ -1378,6 +1378,10 @@ final class RustPageChangeTests: XCTestCase {
             if mode { XCTAssertTrue(view.rustDeferredLayout) }
             view.publish("member", .string("history")); view.updateNow()
             XCTAssertTrue(child.superview === view && aux.superview === view)
+            view.childDocuments["detail"] = LoomChildDocument(document: child.runtime.document)
+            view.publish("member", .string("detail")); view.updateNow(); flush(view)
+            XCTAssertNil(child.superview)
+            XCTAssertTrue(view.childView(id: "detail")?.isDescendant(of: view) == true && aux.superview === view)
         }
     }
 
