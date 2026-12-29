@@ -9,6 +9,7 @@ package protocol LoomRustSessionHost: AnyObject {
     func answer(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]?
     func finishPageRows() -> Bool
     func captureMoves(_ event: [Value])
+    func actionStarts()
     func prepareTail(spans: [Value])
 }
 
@@ -1698,6 +1699,7 @@ public final class LoomRustSession {
         if ms > 0 { onAnimation?(Double(ms) / 1000) }
         schedule(deadline)
         runtime?.pageChanged(changed, animation: Double(ms) / 1000, previous: previous)
+        if activated, command.first != .string("send") { owner?.actionStarts() }
         for action in actions {
             guard accepts(pageID) else { return nil }
             action()

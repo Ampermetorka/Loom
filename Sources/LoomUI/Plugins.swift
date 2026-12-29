@@ -84,13 +84,6 @@ extension LoomView {
         syncNativesAfterPluginMove()
     }
 
-    public func pluginHasHostedViews(in root: Element) -> Bool {
-        let belongs: (Element) -> Bool = { LoomPluginHostPlan.belongs($0, to: root) { $0.parent } }
-        return renderer.controls.values.contains(where: belongs)
-            || hostedSprites.values.contains(where: belongs)
-            || renderer.scrolls.values.contains(where: belongs)
-    }
-
     public func takeTouchedPanels3D() -> [Element] {
         guard !renderer.touchedPanels.isEmpty else { return [] }
         defer { renderer.touchedPanels.removeAll() }

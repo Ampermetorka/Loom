@@ -106,6 +106,36 @@ final class PressGestureTests: LoomUITestCase {
         XCTAssertNil(plain.gestures.press)
     }
 
+    func testAnActionOfAPageKnowsItsElementAndTheReleaseThatMadeIt() throws {
+        let view = shown(try loomView("""
+        VStack {
+            Rect().frame(width: 80, height: 40).onTap { emit("press") }.tapOnPress().id("pressed")
+            Rect().frame(width: 80, height: 40).onTap { emit("open") }.id("row")
+        }
+        """, width: 80, height: 80, encoded: true))
+        XCTAssertEqual(view.rustPage?.isLive, true)
+        var actions: [(name: String, element: String?, event: NSEvent?)] = []
+        view.onEmit = { [unowned view] name, _ in actions.append((name, view.activeElement?.style.id, view.activationEvent)) }
+        for y in [20.0, 60] {
+            view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: 40, y: y)))
+            view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: 40, y: y)))
+        }
+        XCTAssertEqual(actions.map(\.name), ["press", "open"])
+        XCTAssertEqual(actions.map(\.element), ["pressed", "row"])
+        XCTAssertEqual(actions.last?.event?.type, .leftMouseUp)
+        XCTAssertNil(view.activationEvent)
+        view.activeElement = nil
+        view.focus(view.element(id: "row"))
+        view.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)))
+        XCTAssertEqual(actions.count, 3)
+        XCTAssertEqual(actions.last?.element, "row")
+        view.activeElement = nil
+        view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: 40, y: 60)))
+        view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: 40, y: 60)))
+        XCTAssertEqual(actions.count, 4)
+        XCTAssertEqual(actions.last?.element, "row")
+    }
+
     func testAnUnfinishedPressEndsWhenAnotherBeginsOrTheViewLeavesTheWindow() throws {
         let view = try makeView()
         let p = CGPoint(x: 130, y: 70)

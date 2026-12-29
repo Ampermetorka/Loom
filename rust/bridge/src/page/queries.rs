@@ -3205,8 +3205,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let at = resolve(page, node, name)?;
             write_lent_row(page, at, &mut w)?;
         }
-        [Input::Text("lentRow"), Input::Int(identity)] => {
-            let at = instance(page, identity)?;
+        [Input::Text("lentRow"), target @ (Input::Int(_) | Input::Bool(true))] => {
+            let at = match target {
+                Input::Int(identity) => instance(page, identity)?,
+                _ => page.snapshot().ok()?.layout.mounted_instance(page.activated()?)?,
+            };
             write_lent_row(page, at, &mut w)?;
         }
         [Input::Text("horizontalSwipe"), x, y] => {

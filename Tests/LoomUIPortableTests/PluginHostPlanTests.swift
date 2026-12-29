@@ -3,11 +3,6 @@ import Foundation
 import XCTest
 
 final class PluginHostPlanTests: XCTestCase {
-    private final class Node {
-        let parent: Node?
-        init(parent: Node? = nil) { self.parent = parent }
-    }
-
     func testKeyNameMapsNavigationEditingAndFallbackCharacters() {
         XCTAssertEqual(LoomPluginHostPlan.keyName(keyCode: 123, charactersIgnoringModifiers: "A"), "left")
         XCTAssertEqual(LoomPluginHostPlan.keyName(keyCode: 124, charactersIgnoringModifiers: nil), "right")
@@ -30,18 +25,6 @@ final class PluginHostPlanTests: XCTestCase {
 
         let mixed = [("first", 100), ("earlyA", 10), ("earlyB", 10), ("late", 200)]
         XCTAssertEqual(LoomPluginHostPlan.orderedByRenderOrder(mixed, order: \.1).map(\.0), ["earlyA", "earlyB", "first", "late"])
-    }
-
-    func testBelongsWalksAncestorChainByIdentity() {
-        let root = Node()
-        let child = Node(parent: root)
-        let leaf = Node(parent: child)
-        let other = Node()
-
-        XCTAssertTrue(LoomPluginHostPlan.belongs(root, to: root, parent: \.parent))
-        XCTAssertTrue(LoomPluginHostPlan.belongs(leaf, to: root, parent: \.parent))
-        XCTAssertFalse(LoomPluginHostPlan.belongs(root, to: child, parent: \.parent))
-        XCTAssertFalse(LoomPluginHostPlan.belongs(other, to: root, parent: \.parent))
     }
 
     func testPluginNeedsOptionSetCombinesFlags() {

@@ -5154,8 +5154,11 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         let held = anchor(Bool(true)).expect("the pressed sticker owns the popover");
         assert_eq!(anchor(Text("opening")).as_ref(), Some(&held));
         assert_eq!(f64::from_le_bytes(held[24..32].try_into().unwrap()), 50.);
+        let lent = |target| super::super::queries::query(id, &[Text("lentRow"), target]);
+        assert_eq!(lent(Bool(true)).expect("the pressed sticker is lent")[..8], held[8..16]);
         asked(id, &[Int(7)]);
         assert!(anchor(Text("opening")).is_none());
+        assert!(lent(Bool(true)).is_none());
         assert!(crate::free(id));
     }
 
@@ -5338,6 +5341,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_ne!(key(identity ^ 1, "return", false), crate::DONE);
         assert_eq!(key(identity, "up", false), crate::DONE);
         assert_eq!(key(identity, "return", false), crate::DONE);
+        assert_eq!(super::super::queries::query(id, &[Text("lentRow"), Bool(true)]).unwrap()[..8], identity.to_le_bytes());
         assert_eq!(key(identity, "return", true), crate::DONE);
         crate::with_page_snapshot(id, |snap| {
             assert_eq!(snap.session.values().text(snap.session.state()[0]).unwrap(), "xx");

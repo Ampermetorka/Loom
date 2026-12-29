@@ -2143,7 +2143,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return (frame, CGFloat(radius))
     }
     func keyIdentity(_ e: Element) -> Value? { (e === tabTarget ? tabFocus : mountKey(e)).map { .int(Int(truncatingIfNeeded: $0)) } }
+    func actionStarts() { view.activeElement = lendRow([.bool(true)]) ?? openingAnchor }
     func focusKey(_ name: String, repeats: Bool) {
+        flushPendingSync(); settleSlide()
         guard let id = view.focusHandle, let session = view.runtime.pageSession, session.handle === page,
               session.accept([.string("focusKey"), id, .string(name), .bool(repeats)]) != nil else { return }
         if name == "escape" { view.focus(nil) }
