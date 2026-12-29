@@ -147,6 +147,7 @@ public final class HostWebPage: LinuxWebPage {
         case "message" where keys.hears(values["body"] as? String ?? ""): break
         case "crashed": end()
         default:
+            if event == "started" { ended = false }
             if event == "history" { change(history: values) }
             self.event(event, values).map { client?.receive($0) }
         }
@@ -184,12 +185,17 @@ public final class HostWebPage: LinuxWebPage {
     }
 
     private func show(_ options: [HostWebOption], over area: CGRect?, deny: (() -> Void)? = nil, chosen: @escaping (Int?) -> Void) {
-        guard id != 0, !ending, let pane, pane.page === self else { return chosen(nil) }
+        guard id != 0, !ending, !ended, let pane, pane.page === self else { return chosen(nil) }
         invalidateOptions()
         let token = optionToken
         denyPaste = deny
         pane.withdrawOptions()
         guard optionToken == token else { return }
+        guard pane.page === self else {
+            denyPaste = nil
+            dismissOptions()
+            return chosen(nil)
+        }
         offering = true
         loom_webkit_hold(id, true)
         pane.offer(options, over: area) { [weak self, id, releaseHold] index in
@@ -198,7 +204,7 @@ public final class HostWebPage: LinuxWebPage {
             self.denyPaste = nil
             self.offering = false
             releaseHold(id)
-            chosen(index)
+            chosen(self.pane?.page === self ? index : nil)
         }
     }
 
@@ -268,9 +274,9 @@ public final class HostWebPage: LinuxWebPage {
         }
         (field, composed, fillsScreen, heldButton) = (nil, "", false, nil)
         withdrawOptions()
+        ending = false
         failAnswers()
         client?.receive(.crashed)
-        ending = false
     }
 
     public func close() {
@@ -320,7 +326,7 @@ public final class HostWebPage: LinuxWebPage {
     }
 
     private func ask(_ action: String, _ values: [String: Any], _ answer: @escaping (Result<Any?, PlatformWebScriptError>) -> Void) {
-        guard !ending else {
+        guard !ending, !ended else {
             answer(.failure(PlatformWebScriptError("The page didn't answer.")))
             return
         }

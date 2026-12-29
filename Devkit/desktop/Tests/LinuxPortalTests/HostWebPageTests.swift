@@ -428,6 +428,55 @@ final class HostWebPageTests: XCTestCase {
         XCTAssertEqual(closeReleasedHold, [])
     }
 
+    func testCrashCallbackCanCloseThePage() {
+        let client = Client()
+        let pane = Pane()
+        let page = HostWebPage([:], pane: pane, client: client)
+        defer { page.close() }
+        client.onCrashed = { page.close() }
+        page.end()
+        XCTAssertEqual(client.crashCount, 1)
+        XCTAssertEqual(page.id, 0)
+        XCTAssertNil(pane.page)
+    }
+
+    func testFailedAnswerCanCloseThePage() throws {
+        try startCommandLogger()
+        let pane = Pane()
+        let page = HostWebPage([:], pane: pane, client: Client())
+        defer { page.close() }
+        page.call("pending", arguments: [:], isolated: false) { _ in page.close() }
+        XCTAssertNotEqual(page.id, 0)
+        page.end()
+        XCTAssertEqual(page.id, 0)
+        XCTAssertNil(pane.page)
+    }
+
+    func testANewLoadCanEndAgain() {
+        let client = Client()
+        let page = HostWebPage([:], pane: nil, client: client)
+        defer { page.close() }
+        page.receive("crashed", [:])
+        page.receive("started", [:])
+        page.receive("crashed", [:])
+        page.end()
+        XCTAssertEqual(client.crashCount, 2)
+    }
+
+    func testAnOptionCannotOutliveThePaneOwner() throws {
+        let pane = Pane()
+        var reads = 0
+        let page = HostWebPage([:], pane: pane, client: Client(), pasteText: { reads += 1; return "example" })
+        defer { page.close() }
+        page.receive("paste", ["question": 1])
+        let choose = try XCTUnwrap(pane.activeCallback)
+        let replacement = HostWebPage([:], pane: pane, client: Client())
+        defer { replacement.close() }
+        choose(0)
+        XCTAssertEqual(reads, 0)
+        XCTAssertTrue(pane.page === replacement)
+    }
+
     func testEndDoesNotReenterWhileFailingAPendingAnswer() throws {
         try startCommandLogger()
         let client = Client()
