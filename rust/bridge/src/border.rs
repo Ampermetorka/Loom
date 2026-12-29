@@ -7790,6 +7790,16 @@ control_calls! {
 
 mod inline_media;
 use loom_render::text::letters;
+use crate::clock::ParsedCurve;
+
+control_calls! {
+    fn loom_curve_name(text:*const u8,count:usize,timing:bool) -> ParsedCurve = ParsedCurve::default(),
+        lend_optional(text, count, |bytes| ParsedCurve::name(bytes, timing));
+    fn loom_curve_value(data:*const u8,count:usize) -> ParsedCurve = ParsedCurve::default(),
+        lend_optional(data, count, ParsedCurve::value);
+    fn loom_curve_bezier(a:f64,b:f64,c:f64,d:f64) -> ParsedCurve = ParsedCurve::default(),
+        ParsedCurve::bezier([a, b, c, d]);
+}
 
 control_calls! {
     fn loom_letter_frame(x:f64,y:f64,lead:f64,baseline:f64,left:f64,right:f64,ascent:f64,descent:f64)
