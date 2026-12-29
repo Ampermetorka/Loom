@@ -1268,6 +1268,34 @@ Physics(continuous: true, bounds: false) {
 }
 
 #[test]
+fn a_soft_body_that_falls_through_a_sensor_enters_and_leaves_it_once() {
+    let source = r#"
+on physicsSensorEnter(sensor, visitor) { told = told + ["\(visitor) in \(sensor)"] }
+on physicsSensorExit(sensor, visitor) { told = told + ["\(visitor) out of \(sensor)"] }
+Physics(gravity: [0, 900]) {
+    Rect().frame(width: 80, height: 20).offset(x: 10, y: 120).body(.sensor).id("gate")
+    Rect().frame(width: 80, height: 20).offset(x: 310, y: 120).body(.sensor).id("far")
+    Circle().frame(width: 40, height: 40).offset(x: 30, y: 20).body(.soft).id("soft")
+}.frame(width: 400, height: 300)
+"#;
+    assert_eq!(told(source, &[(3., "")]), ["soft in gate", "soft out of gate"]);
+}
+
+#[test]
+fn a_cloth_that_tears_in_a_sensor_enters_it_first() {
+    let source = r#"
+on pull() { p2d.velocity("sail", 0, 4000) }
+on physicsBreak(id, kind, amount) { told = told + ["\(id) \(kind) \(amount)"] }
+on physicsSensorEnter(sensor, visitor) { told = told + ["\(visitor) in \(sensor)"] }
+Physics(gravity: [0, 0], bounds: false) {
+    Rect().frame(width: 80, height: 20).offset(x: 90, y: 90).body(.sensor).id("gate")
+    Rect().frame(width: 60, height: 60).offset(x: 100, y: 20).body(.cloth, pinned: true, tear: 1.2).id("sail")
+}.frame(width: 400, height: 300)
+"#;
+    assert_eq!(told(source, &[(0.1, "pull"), (1., "")]), ["sail in gate", "sail edge 6"]);
+}
+
+#[test]
 fn a_steered_pixel_sprite_walks_faces_the_target_and_returns_to_idle() {
     let bytes = compile(r##"
 import p2d
