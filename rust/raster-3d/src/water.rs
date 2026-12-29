@@ -149,3 +149,6 @@ impl GlyphTriangle<'_> {
         light.distance_fogged(view.eye, color, world)
     }
 }
+
+#[cfg(test)]
+mod tests;

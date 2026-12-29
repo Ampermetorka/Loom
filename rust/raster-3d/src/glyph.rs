@@ -454,6 +454,9 @@ impl<'a> GlyphTriangle<'a> {
 }
 
 #[cfg(test)]
+mod formula;
+
+#[cfg(test)]
 mod tests {
     use super::Glyph;
 

@@ -128,3 +128,87 @@ impl Material {
         Some(surface)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{DocumentScene, NoPhysics, Rest, Trust};
+    use loom_compiler::{Options, libraries::Libraries};
+    use loom_runtime::{binary::DecodeProfile, document::decode, session::Session};
+
+    fn image(map: &str) -> Image {
+        let libraries = Libraries::standard();
+        let options = Options {
+            trust: loom_compiler::Trust::App,
+            prelude: None,
+            libraries: &libraries,
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        let source = format!(
+            r##"Scene3D(linear: true) {{ Mesh(.plane).material(.gloss("#ffffff", texture: ["asset": "a", {map}])) }}"##
+        );
+        let bytes = loom_compiler::compile(&source, &options).unwrap().document.encoded().unwrap();
+        let document = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        let session = Session::open(document, loom_runtime::model::Trust::App).unwrap();
+        let root = DocumentScene::containers(&session, 0, None, 1)[0];
+        let mut scene = DocumentScene::new(Trust::App);
+        scene.frame_session(&session, 1, root, 0., [40.; 2], &mut NoPhysics, &mut Rest).unwrap();
+        scene.driver.picture.gloss.pop_first().unwrap().1.texture.unwrap()
+    }
+
+    fn slide(fields: &str) -> Option<Slide> {
+        image(&format!(r#""slide": {fields}"#)).slide
+    }
+
+    #[test]
+    fn a_picture_slides_by_itself() {
+        let near = |found: f32, expected: f32| assert!((found - expected).abs() <= 1e-5, "{found} is not {expected}");
+        let shine = slide(r#"["by": [-1.6, 0.8], "wait": 0.6, "span": 0.9, "every": 3, "power": 2]"#).unwrap();
+        assert_eq!(shine.offset(0.5), [0.; 2]);
+        near(shine.offset(1.05)[0], -1.2);
+        assert_eq!(shine.offset(2.9), [-1.6, 0.8]);
+        assert_eq!(shine.offset(3.1), [0.; 2]);
+        let sway = slide(r#"["by": [-1.6, 0.8], "span": 4, "back": true, "from": 2]"#).unwrap();
+        near(sway.offset(0.)[0], -0.8);
+        near(sway.offset(2.)[0], -1.6);
+        near(sway.offset(4.)[1], 0.4);
+    }
+
+    #[test]
+    fn a_slide_survives_hostile_values() {
+        let fields = r#"["by": "x", "wait": "nan", "span": 0, "every": "-inf", "power": 1000000000.0, "from": "inf"]"#;
+        let hostile = slide(fields).unwrap();
+        assert_eq!(hostile.offset(1e9), [0.; 2]);
+        assert_eq!([hostile.wait, hostile.span, hostile.every, hostile.from], [0., 0.01, 0., 0.]);
+        assert_eq!((hostile.power, hostile.back), (10., false));
+        assert!(slide(r#""left""#).is_none());
+    }
+
+    #[test]
+    fn a_picture_wraps_and_is_filtered_as_its_record_says() {
+        let pixels = [[255, 0, 0, 255], [0, 255, 0, 255]].repeat(2).concat();
+        let textures = HashMap::from([("a".to_owned(), Texture::sprite(2, 2, pixels).unwrap())]);
+        let sampler = |wrap: &str, filter: &str| {
+            let map = image(&format!(r#""wrap": "{wrap}", "filter": "{filter}""#)).bind(&textures, 0.).unwrap();
+            move |u: f32| map.texture.sample_lod([u, 0.5], 0., map.wrap, map.filter, false)
+        };
+        let (red, green, both) = ([1., 0., 0., 1.], [0., 1., 0., 1.], [0.5, 0.5, 0., 1.]);
+        for (wrap, colors) in [
+            ("clamp", [red, red, both, green, green]),
+            ("repeat", [red, both, both, both, red]),
+            ("mirror", [green, red, both, green, green]),
+            ("zero", [[0.; 4], [0.5, 0., 0., 0.5], both, [0., 0.5, 0., 0.5], [0.; 4]]),
+        ] {
+            let sample = sampler(wrap, "linear");
+            assert_eq!([-0.75, 0., 0.5, 1., 1.25].map(&sample), colors, "{wrap}");
+            for u in [f32::NAN, f32::INFINITY, -f32::MAX, f32::MAX] {
+                assert!(sample(u).into_iter().all(|v| v <= 1.), "{wrap} {u}");
+            }
+        }
+        let sharp = sampler("clamp", "nearest");
+        assert_eq!([sharp(0.49), sharp(0.51)], [red, green]);
+    }
+}

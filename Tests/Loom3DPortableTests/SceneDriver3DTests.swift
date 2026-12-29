@@ -736,18 +736,6 @@ final class SceneDriver3DTests: XCTestCase {
         }
     }
 
-    func testGlyphMasksFailClosedAndFilterFineDetailAtADistance() throws {
-        XCTAssertNil(RasterGlyph3D([255]))
-        let w = RasterGlyph3D.width, h = RasterGlyph3D.height
-        let mask = try XCTUnwrap(RasterGlyph3D((0..<(w * h)).map { $0.isMultiple(of: 2) ? 0 : 255 }))
-        XCTAssertEqual(mask.ink(.zero, .zero, .zero), 0)
-        XCTAssertEqual(mask.ink(SIMD2(1, 1), .zero, .zero), 1)
-        XCTAssertEqual(mask.ink(.zero, SIMD2(1, 0), SIMD2(0, 1)), 0.625, accuracy: 0.01)
-        XCTAssertEqual(mask.ink(.zero, .zero, SIMD2(0, 4 / Float(h))), 0)
-        XCTAssertEqual(mask.ink(SIMD2(.nan, 0), .zero, .zero), 0)
-        XCTAssertEqual(mask.ink(.zero, .zero, SIMD2(0, .infinity)), 0)
-    }
-
     func testLosingTheLastGlyphReleasesItsMasksAndStopsTheClock() throws {
         let stage = try Stage("state marked = true\n" + scene("""
         if marked { Mesh(.box).material(.glyphs("#ff0000", alphabet: "A", live: true)) }

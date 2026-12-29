@@ -214,19 +214,6 @@ final class SceneParticles3DTests: XCTestCase {
         }
     }
 
-    func testHugeParticlesStopAtTheOverdrawLimit() throws {
-        let stage = try Stage(scene("Particles3D(count: 100, area: 0.1, life: 60, size: 5)"))
-        stage.driver.scene.update()
-        var view = SceneView3D(), frame = RasterFrame3D()
-        view.eye = F3(0, 0, 10)
-        view.viewProj = M3D.ortho(halfWidth: 1, halfHeight: 1, near: 0.1, far: 100) * M3D.lookAt(eye: view.eye, target: .zero)
-        frame.begin(view, width: 2048, height: 2048)
-        let cards = RasterCards3D()
-        cards.begin(frame)
-        cards.addParticles(stage.driver.scene, view, frame, mask: Self.block)
-        XCTAssertEqual(cards.count, 32)
-    }
-
     func testTheAsciiPassSeesOnlyTheInkOfAParticle() throws {
         let stage = try Stage(scene(try placed(0, 0)))
         stage.driver.scene.update()

@@ -372,6 +372,21 @@ fn a_gloss_on_a_model_replaces_its_texture() {
 }
 
 #[test]
+fn the_back_of_a_double_sided_model_is_lit_from_its_own_side() {
+    let shown = |double_sided: bool, turn: usize| {
+        let nodes = format!(
+            r#"Light(.directional, intensity: 0.5, direction: [0, 0, -1]) Model("sign").rotation([0, {turn}, 0])"#
+        );
+        let payload = card([[255; 4]; 4], double_sided);
+        model_picture(&payload, ", shadows: false, linear: true", &nodes)(40, 40)
+    };
+    let front = shown(true, 0);
+    assert!(front[0] > 150);
+    assert_near(shown(true, 180), front, 1);
+    assert_eq!(shown(false, 180), [0; 4]);
+}
+
+#[test]
 fn a_material_and_a_color_on_a_model_change_every_piece() {
     let draw = |arguments: &str, look: &str| {
         let nodes = format!(r##"Light(.ambient, intensity: 0.5) Model("sign"){look}"##);

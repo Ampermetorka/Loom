@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
 use loom_raster_3d::{
-    Emitter, Error, Glyph, GrassBlade, GrassField, Panel, ParticleCard, Renderer, Scene, Texture, Water,
+    Emitter, Error, Glyph, GlyphMaterial, GrassBlade, GrassField, IDENTITY, Instance, LiveGlyphs, Mesh, Panel,
+    ParticleCard, Renderer, Scene, Surface, Texture, Vertex, Water,
 };
 
 fn mask() -> Glyph {
@@ -118,17 +119,85 @@ fn ripples_follow_the_source_and_rain_uses_the_wrapped_clock() {
     assert!(crest > 0.8);
     water.ripples[0][0] = 1.;
     assert!(water.waves(p, 0., 0., 0.) < 0.1);
-    assert!((water.waves([p[0] + 1., 0.], 0., 0., 0.) - crest).abs() < 0.001);
+    let moved = [p[0] + 1., 0.];
+    assert!((water.waves(moved, 0., 0., 0.) - crest).abs() < 0.001);
     water.ripples.clear();
-    water.rain = 1.;
-    let wet = |time| {
+    assert_eq!(water.waves(moved, 0., 0., 0.), 0.);
+    let scan = |water: &Water, time| {
         (0..512)
             .map(|i| water.waves([(i % 32) as f32 * 0.07, (i / 32) as f32 * 0.07], time, 0., 0.))
             .collect::<Vec<_>>()
     };
-    assert!(wet(0.).iter().any(|&value| value > 0.1));
-    assert_ne!(wet(0.), wet(0.25));
-    assert_eq!(wet(0.25), wet(4096.25));
+    assert_eq!(scan(&water, 0.), [0.; 512]);
+    water.rain = 1.;
+    let wet = scan(&water, 0.);
+    assert!(wet.iter().any(|&value| value > 0.1));
+    assert_eq!(scan(&water, 0.), wet);
+    assert_ne!(scan(&water, 0.25), wet);
+    assert_eq!(scan(&water, 0.25), scan(&water, 4096.25));
+}
+
+#[test]
+fn every_lane_reads_the_same_live_letters_and_weather() {
+    let mut scene = Scene::default();
+    scene.detail.letters = vec![None; 256];
+    for code in b"ABCD" {
+        let noise = |i: usize| ((i * i * usize::from(*code)) >> 5) as u8;
+        scene.detail.letters[usize::from(*code)] = Glyph::card(&(0..40 * 64).map(noise).collect::<Vec<_>>(), false);
+    }
+    scene.detail.glyphs = vec![GlyphMaterial {
+        codes: b"ABCD".to_vec(),
+        cell: [0.1, 0.15],
+        fill: 0.2,
+        grain: 0.6,
+        sparse: 0.3,
+        ink: 1.,
+        live: LiveGlyphs { rate: 3., wind: 2., ..LiveGlyphs::default() },
+        ..GlyphMaterial::default()
+    }];
+    let vertex = |position| Vertex { position, normal: [0., 0.6, 0.8], color: u32::MAX, uv: [0.; 2] };
+    let corners = [[-1., -1., 0.5], [1., -1., 0.4], [1., 1., 0.6], [-1., 1., 0.5]].map(vertex);
+    scene.instances.push(Instance {
+        mesh: Mesh::new(corners.to_vec(), vec![0, 1, 2, 0, 2, 3]).expect("square"),
+        transform: IDENTITY,
+        color: u32::MAX,
+        surface: Surface { glyph: Some(0), ..Surface::new(1, 0, 0) },
+    });
+    scene.view.eye = [0., 0., 3.];
+    let mut renderer = Renderer::default();
+    let mut shot = |scene: &Scene, lanes| {
+        renderer.set_lanes(lanes);
+        renderer.draw(scene, 96, 112).expect("letters").pixels.to_vec()
+    };
+    (scene.detail.time, scene.detail.frost, scene.detail.wetness) = (1.7, 0.4, 0.7);
+    let wet = shot(&scene, 1);
+    let colors: std::collections::HashSet<_> = wet.as_chunks::<4>().0.iter().collect();
+    assert!(colors.len() > 100, "{}", colors.len());
+    for lanes in [2, 6] {
+        assert!(shot(&scene, lanes) == wet, "{lanes} lanes");
+    }
+    (scene.detail.frost, scene.detail.wetness) = (0., 0.);
+    let dry = shot(&scene, 6);
+    assert!(shot(&scene, 1) == dry);
+    for (frost, wetness) in [(0.4, 0.), (0., 0.7)] {
+        (scene.detail.frost, scene.detail.wetness) = (frost, wetness);
+        let part = shot(&scene, 6);
+        assert!(part != dry && part != wet);
+    }
+    let sun = std::mem::take(&mut scene.view.light.sun);
+    let damp = shot(&scene, 6);
+    scene.detail.wetness = 0.;
+    assert!(shot(&scene, 6) != damp);
+    scene.view.light.sun = sun;
+    let live = LiveGlyphs::default();
+    for live in [LiveGlyphs { rate: 3., ..live }, LiveGlyphs { wind: 2., ..live }] {
+        scene.detail.glyphs[0].live = live;
+        let [before, after] = [1.7, 2.1].map(|time| {
+            scene.detail.time = time;
+            shot(&scene, 6)
+        });
+        assert!(before != after);
+    }
 }
 
 #[test]

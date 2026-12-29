@@ -390,3 +390,6 @@ impl Cards {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
