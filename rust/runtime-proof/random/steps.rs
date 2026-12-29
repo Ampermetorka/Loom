@@ -632,6 +632,7 @@ fn open_live<'a>(
         reduces_transparency: false,
         flat_glass: false,
         nests_glass: false,
+        overflows_viewport: false,
         button_feedback: Default::default(),
         inactive: false,
         app_active: false,

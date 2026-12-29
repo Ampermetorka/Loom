@@ -277,6 +277,7 @@ pub struct Scene {
     pub waves_leaving: Vec<super::LeavingWave>,
     timer_wall: Option<f64>,
     timer_wall_override: Option<f64>,
+    pub(crate) timer_roots: Option<Vec<InstanceId>>,
     pub(crate) timer_events: Vec<super::fire_timer::TimerEvent>,
     timers: Remembered<super::fire_timer::Motion>,
     meters: Remembered<super::radial::Motion>,
@@ -672,6 +673,7 @@ impl Scene {
 
     pub fn set_timer_wall(&mut self, wall: Option<f64>) {
         self.timer_wall_override = wall;
+        self.timer_roots = None;
         self.shown = None;
     }
 
@@ -1475,6 +1477,7 @@ impl PageLayout {
         }
         into.remember_living(self);
         let clip = Frame { x: 0.0, y: 0.0, width: viewport.width, height: viewport.height };
+        let clip = if self.overflows_viewport { widened_clip(clip, 32768.) } else { clip };
         if self.root() != NIL {
             self.reaches.resize(self.paints.len(), Reach::UNKNOWN);
             let transforms = !self.poses.is_empty() || !self.watched.is_empty()
@@ -5219,6 +5222,16 @@ impl PageLayout {
                 return sample.draw(frame, color, pen);
             }
             if kind == Kind::FireTimer && let Some(timer) = effects.timer().as_deref() {
+                if let Some(roots) = &pen.into.timer_roots {
+                    let tree = &self.layout.tree;
+                    let ancestors = std::iter::successors(Some(e), |at| {
+                        let parent = tree.nodes.get(*at as usize)?.parent;
+                        tree.nodes.get(parent as usize).map(|_| parent)
+                    });
+                    if !ancestors.take(MAX_DEPTH).any(|at| roots.contains(&self.identity(at))) {
+                        return;
+                    }
+                }
                 let wall = *pen
                     .into
                     .timer_wall

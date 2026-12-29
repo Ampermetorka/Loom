@@ -168,8 +168,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             runtime.root.forEachInSubtree { item in
                 guard item.kind == .media, reach(item).isVisible else { return }
                 let name = Painter.source(item)
-                guard let child = inLayers[name] ?? embedded?(name), nested[name] == nil,
-                      child.frameRoot !== frameRoot || child.frameNumber != frameNumber else { return }
+                guard let child = inLayers[name] ?? embedded?(name), nested[name] == nil, !child.isDrawn(with: frameRoot ?? self) else { return }
                 prepare(child, for: item)
                 (child.parent, child.hostElement) = (self, item)
                 let place = window(item), inner = Painter.inner(CGRect(origin: .zero, size: item.frame.size), item.style.padding)
@@ -188,6 +187,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 children.append(contentsOf: result.children)
                 children.append(("\u{1f}\(handle):\(name)", result.handle))
             }
+        }
+        for layer in raised.values where layer.presented != nil {
+            let child = layer.screen
+            guard child.beganNumber != frameNumber, child.permitsRustDisplay else { continue }
+            child.beganNumber = frameNumber
+            if !child.isDrawn(with: frameRoot ?? self) {
+                let roots = raised.values.compactMap { $0.screen === child ? $0.presented?.element : nil }
+                if child.hasFireTimer { child.supplyTimerWall([.list(child.hostedPage?.handles(roots).map { .int($0.id) } ?? [])]) }
+                guard child.updateHostedPage(child.size, scale: scale, time: time) == nil else { continue }
+            }
+            if let wake = child.hostedPage?.nextWake { child.painter.asksFrame(wake) }
         }
         if parent == nil && pinsLag { painter.again(0) }
         if Self.rustTypingScreen === self, let wake = hostedPage?.nextWake { RenderWindows.current.wake(after: wake) }
@@ -834,6 +844,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private lazy var hasFireTimer = document.nodes.contains { $0.kind == .fireTimer }
+    private func supplyTimerWall(_ roots: [Value] = []) {
+        runtime.pageSession?.dirty = true
+        _ = runtime.pageSession?.handle?.observe([.string("timerWall"), .double(painter.wall())] + roots)
+    }
     private func beginFrame(_ size: CGSize, scale: Double, time: Double, rootScreen: Screen, number: UInt64) {
         let resumingFrames = frameRoot !== rootScreen || number &- frameNumber > 1
         (frameRoot, frameNumber) = (rootScreen, number)
@@ -845,7 +859,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         drawing = true
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
         if !keepsTimers { advanceTimers(to: time) }
-        if hasFireTimer { _ = runtime.pageSession?.handle?.observe([.string("timerWall"), .double(painter.wall())]) }
+        if hasFireTimer { supplyTimerWall() }
         type.spoilers.time = time
         if rootScreen === self { flights?.step(at: time) }
         painter.flights = rootScreen.flights.flatMap { $0.isIdle ? nil : $0 }
@@ -1035,10 +1049,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if painter.flights == nil || rootScreen === self { finishPictures() }
         for screen in painter.flights != nil && rootScreen === self ? documents : [self] { screen.sendTimerEvents() }
         sendMediaEvents()
-        for layer in raised.values where layer.presented != nil {
-            layer.screen.sendTimerEvents()
-            layer.screen.sendMediaEvents()
-        }
+        for layer in raised.values where layer.presented != nil { layer.screen.sendTimerEvents(); layer.screen.sendMediaEvents() }
         for then in overlayEffects.takeFinished() { then() }
         loadMore.check(runtime) { _ = runtime.handle("loadMore", [.string($0)]) }
         if session.awaitsRows || parent == nil && pinsLag { painter.again(0) }
@@ -1088,9 +1099,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func sendTimerEvents() {
-        for (e, action, event) in painter.takeFireTimerEvents() {
-            runtime.perform(action: action, on: e, arguments: [.string(event.rawValue)])
-        }
+        let events = painter.fireTimerEvents
+        painter.fireTimerEvents = []
+        for (e, action, event) in events { runtime.perform(action: action, on: e, arguments: [.string(event.rawValue)]) }
     }
 
     private func finishPictures() {
@@ -2250,7 +2261,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if button == 0 {
             let tap = pressedChild == nil && gestures.drag?.finishes(at: p, threshold: pressSlop) != true && painter.menu == nil && !buttonPressCancelled && !clearing && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
             let tab = rustHoldsTab, picks = tap || tab || (rustHoldsRow && reorder?.drag.isActive == true) || painter.tabs?.isHeld == true || drag?.kind == .stepSlider || painter.pressed?.kind == .segments || picksChart
-            if hostedPointer(!rustHoldsRow && reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(1), .double(Double(p.x)), .double(Double(p.y)), .null, .bool(!picks), .int(selectingText ? 1 : clicks)]], at: p, modifiers: modifiers) || tab { return }
+            let local = pointerPress?.checksWindowHit == true ? painter.pressed.flatMap { windowPointerHit($0, at: p) } : nil
+            if hostedPointer(!rustHoldsRow && reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(1), .double(p.x), .double(p.y), local.map { .list([.double($0.x), .double($0.y)]) } ?? .null, .bool(!picks), .int(selectingText ? 1 : clicks)]], at: p, modifiers: modifiers) || tab { return }
         }
         wakeHostedPage()
         #if LOOM_PORTABLE && !os(Android)

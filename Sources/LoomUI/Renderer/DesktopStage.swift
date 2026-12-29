@@ -397,8 +397,7 @@ extension Screen: LoomViewSurface {
     }
     public func shownOpacity(of element: Element) -> Double {
         #if LOOM_PORTABLE && !os(Android)
-        let isInHost = painter.presentedElements?().contains { host in sequence(first: element, next: \.parent).contains { $0 === host } } == true
-        if drawsRustPage, !isInHost, let shown = hostedPage?.shownOpacity(of: element) { return shown }
+        if drawsRustPage || RustHostedPage.rustOnly, let shown = hostedPage?.shownOpacity(of: element) { return shown }
         #endif
         return painter.animations.shownOpacity(of: element) ?? Look.opacity(element)
     }

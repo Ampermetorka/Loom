@@ -235,8 +235,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.keep_view_size(size);
             w.byte(1)?;
         }
-        [Input::Text("timerWall"), wall] => {
-            page.set_timer_wall(Some(number(wall)?));
+        [Input::Text("timerWall"), wall, ref hosts @ ..] => {
+            let roots = match hosts {
+                [] => None,
+                [Input::List(ids)] => Some(ids.iter().map(|id| match *id {
+                    Input::Int(raw) => Some(loom_runtime::identity::InstanceId(raw as u64)),
+                    _ => None,
+                }).collect::<Option<Vec<_>>>()?),
+                _ => return None,
+            };
+            page.set_host_timer_wall(number(wall)?, roots);
             w.byte(1)?;
         }
         [Input::Text("revision")] => w.u64(page.snapshot().ok()?.revision)?,
@@ -1308,6 +1316,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("physicsPointer"), phase, x, y] => {
             let (event, id, fields) = page.physics_pointer(integer(phase)?, [number(x)?, number(y)?])?;
             super::write_physics_event(&mut w, event, &id, fields)?;
+        }
+        [Input::Text("movingOffset"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let layout = page.snapshot().ok()?.layout;
+            w.floats(&layout.moving_offset_delta(layout.element(at as usize)?))?;
         }
         [Input::Text("shownOpacity"), way, time] => {
             let id = row_ways::rows(page, &[way])?.pop()??;

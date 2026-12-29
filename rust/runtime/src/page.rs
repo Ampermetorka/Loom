@@ -54,6 +54,7 @@ pub struct Surface {
     pub reduces_transparency: bool,
     pub flat_glass: bool,
     pub nests_glass: bool,
+    pub overflows_viewport: bool,
     pub inactive: bool,
     pub app_active: bool,
     pub renders_frames: bool,
@@ -70,6 +71,7 @@ pub struct Surface {
 }
 
 pub struct HostPlacement {
+    pub curve: Option<loom_motion::Curve>,
     pub heights: Vec<(u32, Vec<f64>)>,
     pub holds_hidden_pages: bool,
     pub resize: bool,
@@ -735,13 +737,16 @@ impl<'doc> Page<'doc> {
     pub fn place_host_frames<H: TextHost>(&mut self, host: &mut H, surface: Surface, options: HostPlacement, previous: &[(u32, Option<u64>, [f64; 6], bool, bool)], kept: Vec<(u64, u32)>, opening: (bool, u8, Option<f64>)) -> Result<()> {
         self.validate_render(surface, &[], None)?;
         self.layout.host_heights = options.heights;
-        let windows = self.session.instances().iter().filter_map(|item| {
+        let mut windows = self.session.instances().iter().filter_map(|item| {
             let (count, range) = self.session.lazy_rows(item.identity)?;
             let host = self.layout.host_rows.iter().find(|rows| rows.node == item.node.0)?;
             let retained = self.session.retained_rows(item.identity).unwrap_or_default();
             (host.range.end <= count && (range != host.range || retained != host.retained))
                 .then(|| Event::RowsWith(item.identity, host.range.clone(), &host.retained))
         }).collect::<Vec<_>>();
+        if let Some(curve) = options.curve {
+            windows.extend([Event::Animate(curve), Event::Refresh]);
+        }
         let animation = self.session.pending_animation();
         self.session.step(&windows)?;
         self.session.keep_animation(animation);
@@ -1080,6 +1085,13 @@ impl<'doc> Page<'doc> {
 
     pub fn keep_view_size(&mut self, size: Size) {
         self.session.keep_view_size(size);
+    }
+
+    pub fn set_host_timer_wall(&mut self, wall: f64, roots: Option<Vec<crate::identity::InstanceId>>) {
+        self.set_timer_wall(Some(wall));
+        if let Some(scene) = self.display.drawing_mut() {
+            scene.timer_roots = roots;
+        }
     }
 
     pub fn set_timer_wall(&mut self, wall: Option<f64>) {
@@ -4435,6 +4447,7 @@ impl<'doc> Page<'doc> {
         self.layout.row_keep = surface.row_keep;
         self.layout.reduces_transparency = surface.reduces_transparency;
         self.layout.nests_glass = surface.nests_glass;
+        self.layout.overflows_viewport = surface.overflows_viewport;
         self.layout.button_feedback = surface.button_feedback;
         if surface.renders_frames && self.layout.native_loops {
             self.layout.set_native_loops(false);

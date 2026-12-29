@@ -754,15 +754,16 @@ impl<'a> Turn<'a, '_> {
         &mut self,
         opening: Option<&dyn crate::host::LibraryHost>,
         floor: u64,
+        user_action: bool,
         previous: Option<(&[Subscription], Option<Values<'_>>)>,
     ) -> Result<()> {
-        let mut delivered = self.subscribe(opening, floor, previous)?;
+        let mut delivered = self.subscribe(opening, floor, user_action, previous)?;
         for _ in 0..if previous.is_some() { 7 } else { 8 } {
             if !delivered {
                 break;
             }
             let prior = std::mem::take(&mut self.state.subscriptions);
-            delivered = self.subscribe(opening, floor, Some((&prior, None)))?;
+            delivered = self.subscribe(opening, floor, user_action, Some((&prior, None)))?;
         }
         Ok(())
     }
@@ -771,6 +772,7 @@ impl<'a> Turn<'a, '_> {
         &mut self,
         opening: Option<&dyn crate::host::LibraryHost>,
         floor: u64,
+        user_action: bool,
         previous: Option<(&[Subscription], Option<Values<'_>>)>,
     ) -> Result<bool> {
         let mut delivered = false;
@@ -820,6 +822,23 @@ impl<'a> Turn<'a, '_> {
                     self.state.arena.rewind(mark);
                 }
                 generation = s.generation;
+            }
+            if changed && user_action && args.get(2) == Some(&Value::Bool(false))
+                && let Some((old, values)) = prior
+                && old.args.get(2) == Some(&Value::Bool(true))
+                && self.doc.constants.string(self.doc.functions[call.function as usize]) == Some("time.frame")
+            {
+                let mut pending = old.clone();
+                if let Some(values) = values {
+                    for arg in &mut pending.args {
+                        *arg = values.transfer(*arg, &mut self.state.arena, 0)?;
+                    }
+                }
+                if let Err(at) = pending.reads.binary_search_by_key(&source.slot.0, |slot| slot.0) {
+                    pending.reads.insert(at, source.slot);
+                }
+                self.state.subscriptions.push(pending);
+                continue;
             }
             if changed {
                 let highest = |list: &[Subscription]| {
@@ -1676,7 +1695,7 @@ impl<'a> Session<'a> {
             budget: Budget::for_trust(trust),
         };
         if live_sources {
-            turn.sources(opening.as_deref(), 0, None)?;
+            turn.sources(opening.as_deref(), 0, false, None)?;
         }
         turn.build_page()?;
         turn.budget.check_time()?;
@@ -2797,6 +2816,7 @@ impl<'a> Session<'a> {
             turn.sources(
                 None,
                 self.source_floor,
+                events.iter().any(|event| matches!(event, Event::UserAction(..) | Event::UserActivation { .. })),
                 Some((&self.frame.subscriptions, prior)),
             )?;
         }

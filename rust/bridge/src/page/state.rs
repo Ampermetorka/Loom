@@ -436,11 +436,19 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     return Some(w.0);
                 }
                 [Input::Text("place"), settings, Input::List(options), Input::List(previous), Input::List(kept), Input::Bool(later), step, margin] => {
-                    let &[Input::Bool(holds_hidden_pages), Input::Bool(resize), Input::Bool(reflow), resize_margin, least, per_view, Input::Bool(fractional), Input::List(hints)] = options else { return None };
+                    let &[Input::Bool(holds_hidden_pages), Input::Bool(resize), Input::Bool(reflow), resize_margin, least, per_view, Input::Bool(fractional), Input::List(hints), ref motion @ ..] = options else { return None };
+                    let curve = match motion {
+                        [] | [Input::Null] => None,
+                        [event] => {
+                            let Event::Animate(curve) = super::event(*event, &mut std::iter::empty())? else { return None };
+                            Some(curve)
+                        }
+                        _ => return None,
+                    };
                     let heights = row_heights(hints)?;
                     let options = loom_runtime::page::HostPlacement {
                         heights,
-                        holds_hidden_pages, resize, reflow, fractional,
+                        holds_hidden_pages, resize, reflow, fractional, curve,
                         margin: number(resize_margin).filter(|n| n.is_finite() && *n >= 0.)?,
                         least_pass_limit: integer(least)?,
                         measures_per_view: integer::<usize>(per_view)?.min(64),

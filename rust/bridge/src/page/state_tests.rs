@@ -2572,3 +2572,44 @@ fn grouped_rows_share_the_viewport_ramp_under_their_moving_clip() {
         assert!(stops.iter().all(|&(at, rgba)| rgba.iter().all(|v| (v - at).abs() < 1e-6)));
     }
 }
+
+#[test]
+fn only_the_presented_subtree_runs_timers_while_the_document_is_hidden() {
+    use super::Input;
+    let page = PointerPage::open(r#"
+state deadline = 9999999999.0
+state first = ""
+state second = ""
+HStack {
+    VStack { FireTimer(deadline: deadline, timeout: 20).frame(width: 16, height: 16).onChange { first += newValue } }.id("target")
+    FireTimer(deadline: deadline, timeout: 20).frame(width: 16, height: 16).onChange { second += newValue }
+}
+"#);
+    let root = {
+        let handle = crate::find::<super::PageHandle>(page.0).unwrap();
+        let guard = handle.lock().unwrap();
+        let document = &guard.as_ref().unwrap().page;
+        let at = document.named_instance("target").unwrap();
+        document.snapshot().unwrap().session.instances()[at as usize].identity.0
+    };
+    let draw = |now: usize, wall: f64, hidden: bool| {
+        let ids = [Input::Int(root as i64)];
+        let mut request = vec![Input::Text("timerWall"), Input::Double(wall)];
+        if hidden { request.push(Input::List(&ids)); }
+        super::queries::query(page.0, &request).unwrap();
+        let surface = list(&[100, 80, now, 1, 1, 0, 0, 0].map(int));
+        ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
+    };
+    let read = |slot| ask(page.0, &[text("read"), int(slot)]).unwrap();
+    ask(page.0, &[text("send"), int(1), list(&[int(0), int(0), int(115)])]).unwrap();
+    draw(2, 100., false);
+    draw(3, 105.5, true);
+    assert_eq!(read(1), text("half"));
+    assert_eq!(read(2), text(""));
+    draw(4, 115.5, true);
+    assert_eq!(read(1), text("halftimeout"));
+    assert_eq!(read(2), text(""));
+    draw(5, 116., false);
+    assert_eq!(read(1), text("halftimeout"));
+    assert_eq!(read(2), text("halftimeout"));
+}

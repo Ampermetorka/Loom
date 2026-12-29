@@ -271,7 +271,7 @@ impl Turn<'_, '_> {
             self.target = None;
             if !self.state.subscriptions.is_empty() {
                 let subscriptions = std::mem::take(&mut self.state.subscriptions);
-                self.sources(None, 0, Some((&subscriptions, None)))?;
+                self.sources(None, 0, false, Some((&subscriptions, None)))?;
             }
             if self.trust == Trust::App && self.update_tree(written) {
                 break;

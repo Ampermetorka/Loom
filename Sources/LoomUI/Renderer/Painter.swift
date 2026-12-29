@@ -572,11 +572,6 @@ public final class Painter {
         if flights == nil { animations.end() }
     }
 
-    func takeFireTimerEvents() -> [(Element, Int32, FireTimerEvent)] {
-        defer { fireTimerEvents.removeAll(keepingCapacity: true) }
-        return fireTimerEvents
-    }
-
     func lift(_ e: Element, on canvas: Canvas, _ visible: Area, isStretched: Bool) {
         isGuarded = sequence(first: e, next: \.parent).contains { $0.style.preventsCapture }
         defer { isGuarded = false }
