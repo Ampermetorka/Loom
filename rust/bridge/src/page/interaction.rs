@@ -3501,6 +3501,80 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_row_held_past_the_edge_goes_on_scrolling_its_list() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+        use loom_runtime::layout::tree::Kind;
+        install_field_host();
+        let release = [Int(1), Double(20.), Double(20.), Null, Bool(false)];
+        let endings: [&[Input<'_>]; 3] = [&[Int(4), Text("escape"), Bool(false)], &[Int(7)], &release];
+        for (scroll, stack, vertical) in [("ScrollView", "VStack", true), ("ScrollView(.horizontal)", "HStack", false)] {
+            for ending in endings {
+                let id = hosted(&format!(r#"state log = ""
+                {scroll} {{ {stack}(spacing: 0) {{
+                    for n in range(20) key n {{ Rect().frame(width: 40, height: 40) }}.onMove {{ log = "\(from)>\(to)" }}
+                }} }}.frame(width: 160, height: 160)"#));
+                let now = std::cell::Cell::new(2.);
+                let draw = |seconds: f64| {
+                    now.set(now.get() + seconds);
+                    let surface = [Int(160), Int(160), Double(now.get()), Int(1), Int(1), Int(0), Null, Int(1)];
+                    requested(id, &[Text("render"), List(&surface), List(&[])]);
+                    surface
+                };
+                let hear = |event: &[Input<'_>]| hosted_input(id, &draw(0.01), 0., 0., &[List(event)]).unwrap();
+                let point = |main: f64| if vertical { [Double(20.), Double(main)] } else { [Double(main), Double(20.)] };
+                let drag = |main| {
+                    let [x, y] = point(main);
+                    hear(&[Int(6), x, y, Double(3.)])
+                };
+                let state = || {
+                    let handle = find::<PageHandle>(id).unwrap();
+                    let guard = handle.lock().unwrap();
+                    let page = &guard.as_ref().unwrap().page;
+                    let snapshot = page.snapshot().unwrap();
+                    let scrolls = [Kind::Scroll as u8, Kind::HScroll as u8];
+                    let list = snapshot.session.instances().iter().find(|item| scrolls.contains(&item.kind)).unwrap();
+                    let offset = page.scroll_offsets(list.identity).unwrap().0;
+                    let due = page.motion_schedule().1;
+                    (if vertical { offset.y } else { offset.x }, page.lifted_row_hole(), due <= now.get() + 0.0501)
+                };
+                let is_reordered = || crate::with_page_snapshot(id, |s| s.session.instances().iter().any(|item| s.session.display_order(item.identity).is_some())).unwrap();
+                let rest = |times: usize| {
+                    (0..times).for_each(|_| { draw(0.051); });
+                    state()
+                };
+                let [x, y] = point(20.);
+                hear(&[Int(0), x, y, Int(1)]);
+                drag(60.);
+                drag(170.);
+                assert_eq!(state(), (10., Some(4), true), "{stack}");
+                draw(0.02);
+                assert_eq!(state().0, 10., "a frame before its time");
+                assert_eq!(rest(1), (20., Some(4), true));
+                assert_eq!(rest(5), (70., Some(6), true));
+                drag(300.);
+                assert_eq!(state().0, 210.);
+                assert_eq!(rest(2).0, 258., "24 points at most");
+                drag(100.);
+                assert_eq!(rest(60), (258., Some(8), false), "back in the list");
+                drag(-5.);
+                assert_eq!(rest(1).0, 248.);
+                drag(170.);
+                assert_eq!(rest(1).1, Some(10));
+                assert!(is_reordered());
+                hear(ending);
+                assert_eq!(rest(60), (268., None, false));
+                let drops = ending.len() == release.len();
+                assert_eq!((is_reordered(), &*slot(id, 0)), (drops, if drops { "0>10" } else { "" }));
+                hear(&[Int(0), x, y, Int(1)]);
+                drag(60.);
+                drag(5_000.);
+                assert_eq!(rest(60), (640., Some(19), false), "the end of the list");
+                assert!(crate::free(id));
+            }
+        }
+    }
+
+    #[test]
     fn a_dragged_row_and_a_cleared_token_field_are_reported_apart() {
         use Input::{Int, Text};
         let id = open(r#"state added = false
