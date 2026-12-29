@@ -33,21 +33,16 @@ package enum FlatOp<Theme: FlatTheme> {
 
     var rect: CGRect {
         switch self {
-        case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .text(r, _, _, _, _), let .image(r, _, _, _, _, _), let .vector(r, _, _, _, _): return r
-        case let .translucent(r, _, _): return r
+        case let .fill(r, _, _, _), let .drawnFill(r, _, _), let .stroke(r, _, _, _), let .text(r, _, _, _, _), let .image(r, _, _, _, _, _), let .vector(r, _, _, _, _), let .translucent(r, _, _): return r
         }
     }
 
     static func usedWidth(_ ops: [FlatOp], size: CGSize) -> CGFloat {
-        var maxX: CGFloat = 0
-        for op in ops {
+        let maxX = ops.reduce(CGFloat.zero) { edge, op in
             switch op {
-            case let .text(r, box, _, inset, align):
-                maxX = max(maxX, align == .start ? r.minX + inset.leading + box.size.width + 2 : r.maxX)
-            case let .translucent(_, _, content):
-                maxX = max(maxX, usedWidth(content, size: size))
-            default:
-                maxX = max(maxX, op.rect.maxX)
+            case let .text(r, box, _, inset, .start): return max(edge, r.minX + inset.leading + box.size.width + 2)
+            case let .translucent(_, _, content): return max(edge, usedWidth(content, size: size))
+            default: return max(edge, op.rect.maxX)
             }
         }
         return min(size.width, ceil(maxX))
@@ -69,28 +64,26 @@ package struct FlatDrawing<Theme: FlatTheme> {
 
     mutating func append(_ op: Op) {
         let level = levels.level(of: op.rect)
-        if level == 0 {
-            ops.append(op)
-            return
-        }
+        guard level > 0 else { return ops.append(op) }
         while overlays.count < level { overlays.append([]) }
         overlays[level - 1].append(op)
     }
 
-    package mutating func paint(_ e: Element, _ s: ElementStyle, in r: CGRect, alpha: CGFloat, roundsImage: Bool, theme: Theme, grid: LoomInterfaceScale, shaper: Theme.Shaper?, skipBackground: Bool = false, surface: (color: LoomColor, radius: CGFloat)? = nil) {
+    package mutating func paint(_ e: Element, _ s: ElementStyle, in r: CGRect, alpha: CGFloat, roundsImage: Bool, theme: Theme, grid: LoomInterfaceScale, shaper: Theme.Shaper?, surface: (color: LoomColor, radius: CGFloat)? = nil) {
         if e.kind == .searchField, s.stripWheel { return }
         func color(_ c: LoomColor) -> LoomColor { alpha < 1 ? Theme.faded(c, by: alpha) : c }
         switch e.kind {
-        case .circle:
-            if !skipBackground, let c = theme.colorOrNil(s.background ?? s.foreground) { append(.fill(r, color(c), min(r.width, r.height) / 2, ellipse: r.width == r.height)) }
-        case .rect:
-            if !skipBackground, let c = theme.colorOrNil(s.background ?? s.foreground) { append(.fill(r, color(c), s.cornerRadius, ellipse: false)) }
+        case .circle, .rect:
+            if let c = theme.colorOrNil(s.background ?? s.foreground) {
+                let circle = e.kind == .circle
+                append(.fill(r, color(c), circle ? min(r.width, r.height) / 2 : s.cornerRadius, ellipse: circle && r.width == r.height))
+            }
         case .divider:
             let slot = r.inset(by: s.padding)
             let ink = grid.divider(slot, slot: slot.size, vertical: e.isInRow)
             append(.fill(ink, color(theme.color(s.foreground ?? s.background, default: "separator")), 0, ellipse: false))
         default:
-            if !skipBackground, let c = surface?.color ?? theme.colorOrNil(s.background) {
+            if let c = surface?.color ?? theme.colorOrNil(s.background) {
                 if let corners = Theme.drawnCorners(s) {
                     append(.drawnFill(r, color(c), corners))
                 } else {

@@ -2,7 +2,8 @@
 
 mod effects;
 pub(crate) mod cache;
-pub(crate) mod flat;
+#[cfg(test)]
+mod flat;
 pub(crate) mod ink;
 mod pack;
 
