@@ -34,7 +34,12 @@ public final class LoomSections {
         let source = LoomSectionSlotSource()
         view = LoomView(document: LoomPlans.sections, frame: frame, media: { element, _ in source.sections.flatMap { $0.pages.index(ofSlot: element.style.image).flatMap($0.host.slot) } }, trust: .app)
         source.sections = self
-        configureHost()
+        view.adoptLayer(true)
+        view.backgroundToken = "clear"
+        view.showOverflow()
+        view.autoresizesSubviews = false
+        view.acceptsFocus = false
+        configurePlatformHost()
         view.onFrameSizeChange = { [weak self] _, _ in self?.layoutPages() }
         view.onHostLayout = { [weak self] in self?.followLayoutDirection() }
         view.onWindowWillChange = { [weak self] _ in self?.windowWillChange() }
@@ -59,7 +64,7 @@ public final class LoomSections {
         guard laidOutRightToLeft != rightToLeft else { return }
         laidOutRightToLeft = rightToLeft
         paging.reset()
-        for i in pages.order { host.stop(i) }
+        pages.order.forEach(host.stop)
         settle(to: selectedIndex, animated: false)
     }
 
@@ -121,7 +126,8 @@ public final class LoomSections {
     private func attach(_ index: Int, parked: Bool = false) {
         guard !pages.isAttached(index) else { return }
         preparePage?(index)
-        host.prepare(index, in: parked ? bounds : pageFrame(index), alpha: LoomSectionsPlan.contentAlpha(isParked: parked))
+        host.contents[index]?.frame = parked ? bounds : pageFrame(index)
+        host.contents[index]?.alphaValue = LoomSectionsPlan.contentAlpha(isParked: parked)
         pages.attach(index, parked: parked)
         render()
     }
@@ -145,8 +151,8 @@ public final class LoomSections {
 
     private func catchSettle() {
         pages.catchSettle(at: host.settlingX(selectedIndex), rightToLeft: rightToLeft)
-        for i in pages.order { host.stop(i) }
-        for i in pages.distant { detach(i) }
+        pages.order.forEach(host.stop)
+        pages.distant.forEach(detach)
         layoutPages()
     }
 
@@ -161,22 +167,18 @@ public final class LoomSections {
         onPosition?(CGFloat(target), animated)
         guard animated else {
             layoutPages()
-            finishSettle()
+            pages.others.forEach(detach)
             return
         }
         let finish: (Bool) -> Void = { [weak self] _ in
             guard let self, self.pages.generation == current else { return }
-            self.finishSettle()
+            self.pages.others.forEach(self.detach)
         }
         LoomLayerTransaction.begin()
         if !host.hasContent(target) { LoomLayerTransaction.onCompletion { finish(true) } }
         for i in pages.order where i != target { host.move(i, to: pageFrame(i).origin) }
         host.move(target, to: pageFrame(target).origin, completion: finish)
         LoomLayerTransaction.commit()
-    }
-
-    private func finishSettle() {
-        for i in pages.others { detach(i) }
     }
 
     private func canBeginPaging(towards delta: CGFloat, at point: CGPoint) -> Bool {
@@ -216,15 +218,6 @@ public final class LoomSections {
         LoomLayerTransaction.still { layoutPages() }
         onPosition?(pages.position(width: width), false)
     }
-
-    private func configureHost() {
-        view.adoptLayer(true)
-        view.backgroundToken = "clear"
-        view.showOverflow()
-        view.autoresizesSubviews = false
-        view.acceptsFocus = false
-        configurePlatformHost()
-    }
 }
 
 extension LoomSections {
@@ -247,11 +240,6 @@ extension LoomSections {
             for mount in SectionPages.mounts(stack.map { mounted.contains(ObjectIdentifier($0)) }) {
                 view.addSubview(stack[mount.page], positioned: .below, relativeTo: stack[mount.above])
             }
-        }
-
-        func prepare(_ index: Int, in frame: CGRect, alpha: CGFloat) {
-            contents[index]?.frame = frame
-            contents[index]?.alphaValue = alpha
         }
 
         func show(_ index: Int, in frame: CGRect) {

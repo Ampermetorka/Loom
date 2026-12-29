@@ -10245,6 +10245,7 @@ mod ink;
 mod inspection;
 mod matrix;
 mod prelude;
+#[cfg(test)]
 mod sections;
 use loom_render::text::letters;
 use crate::clock::ParsedCurve;
