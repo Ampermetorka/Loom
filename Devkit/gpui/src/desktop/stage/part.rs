@@ -13,6 +13,7 @@ use std::{
 pub(super) enum Draw {
     Host(extern "C" fn(u32, f64) -> f64),
     Arc(Arc),
+    Picture(u32, crate::desktop::media::Draw, extern "C" fn(u32, f64) -> f64),
     #[cfg(feature = "desktop")]
     Scene(SceneStep),
     #[cfg(feature = "desktop")]
@@ -99,19 +100,39 @@ impl Stage {
     }
 
     pub(super) fn put_scene(&mut self, start: usize, handle: u64, index: usize, texture: u32, time: f64, wait: f64) {
-        if !self.can_play() || !crate::desktop::window::plays_scenes() { return; }
-        let Some(data) = crate::desktop::media::still(texture) else { return };
-        let Some((at, draw, clip)) = self.frame.items.iter().enumerate().skip(start).find_map(|(at, item)| {
-            if let Shape::Image(d) = &item.shape && std::sync::Arc::ptr_eq(&d.data, &data) && !item.clip.is_empty()
-                && !self.parts.drawn.iter().any(|part| part.items.contains(&at)) {
-                Some((at, d.clone(), item.clip))
-            } else { None }
-        }) else { return };
-        let step = SceneStep { handle, index, time, draw };
-        let position = self.parts.drawn.partition_point(|part| part.items.start < at);
-        self.add_part(Draw::Scene(step), clip, at..at + 1, wait);
-        self.parts.drawn[position..].rotate_right(1);
+        if crate::desktop::window::plays_scenes() {
+            self.play_image(start, texture, wait, |draw| Draw::Scene(SceneStep { handle, index, time, draw }));
+        }
     }
+}
+
+impl Stage {
+    fn play_image(&mut self, start: usize, texture: u32, wait: f64, step: impl FnOnce(crate::desktop::media::Draw) -> Draw) -> u32 {
+        if !self.can_play() || !(0. ..f64::INFINITY).contains(&wait) { return 0; }
+        let Some(data) = crate::desktop::media::still(texture) else { return 0 };
+        let mut hits = self.frame.items.iter().enumerate().skip(start).filter_map(|(at, item)| {
+            let Shape::Image(draw) = &item.shape else { return None };
+            (std::sync::Arc::ptr_eq(&draw.data, &data) && !item.clip.is_empty()).then_some((at, draw, item.clip))
+        });
+        let Some((at, draw, clip)) = hits.find(|(at, _, _)| !self.parts.drawn.iter().any(|part| part.items.contains(at))) else { return 0 };
+        let part = step(draw.clone());
+        if matches!(part, Draw::Picture(..)) && (draw.opacity != 1. || hits.next().is_some()
+            || layer::drawn(&self.frame.items[at]).is_some_and(|area| self.layers.reads_item(at, &area))) {
+            return 0;
+        }
+        let position = self.parts.drawn.partition_point(|part| part.items.start < at);
+        let id = self.add_part(part, clip, at..at + 1, wait);
+        self.parts.drawn[position..].rotate_right(1);
+        id
+    }
+}
+
+#[ffi_export]
+pub fn loom_part_image(texture: u32, wait: f64, update: extern "C" fn(u32, f64) -> f64) -> u32 {
+    if texture == 0 { return loom_part_end(wait, update); }
+    #[cfg(feature = "desktop")]
+    if !crate::desktop::window::can_play_image(texture) { return 0; }
+    stage(|s| s.play_image(0, texture, wait, |draw| Draw::Picture(texture, draw, update)))
 }
 
 #[cfg(all(feature = "capture", feature = "desktop"))]
@@ -254,6 +275,13 @@ impl Part {
         self.wait = match &self.draw {
             Draw::Host(draw) => draw(self.number, time - staged_at()),
             Draw::Arc(arc) => arc.play(time),
+            Draw::Picture(texture, image, update) => {
+                let wait = update(self.number, time - staged_at());
+                if let Some(data) = crate::desktop::media::still(*texture) {
+                    super::image(crate::desktop::media::Draw { data, ..image.clone() });
+                    wait
+                } else { -1. }
+            }
             #[cfg(feature = "desktop")]
             Draw::Blink(step) => {
                 let (item, wait) = step.sample(time - staged_at());

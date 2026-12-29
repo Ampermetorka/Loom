@@ -543,6 +543,11 @@ pub fn loom_host_page_pace() -> f64 {
 }
 
 #[cfg(feature = "desktop")]
+pub(super) fn can_play_image(id: u32) -> bool {
+    RUST_PAGE.with_borrow(|page| page.can_play_image(id))
+}
+
+#[cfg(feature = "desktop")]
 fn show_rust_page(
     handle: u64,
     draw: impl FnOnce(&mut stage::runtime_render::DesktopPages) -> Result<bool, stage::runtime_render::Error>,

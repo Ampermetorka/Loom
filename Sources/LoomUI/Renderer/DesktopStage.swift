@@ -1402,8 +1402,7 @@ public final class DesktopStage: LoomWindowSystem {
     public func arrange(in size: CGSize, scale: Double, time: Double) {
         defer { arranged = true }
         window.backingScaleFactor = CGFloat(scale)
-        host = RenderWindows.current
-        window.frameScreen = RenderWindows.current.frameScreen
+        (host, window.frameScreen) = (RenderWindows.current, RenderWindows.current.frameScreen)
         if !arranged { opened() }
         followPresses()
         followOcclusion()
@@ -1447,7 +1446,7 @@ public final class DesktopStage: LoomWindowSystem {
         for item in all where item.presented == nil { if let plane = item.raises, let view = item.document { raising[ObjectIdentifier(view), default: []].insert(plane) } }
         let lifting = Set(all.compactMap { item in item.lifts ? item.document.map(ObjectIdentifier.init) : nil })
         var drawn: [String: Picture] = [:]
-        painted = [:]
+        (painted, screen.painter.movingPictures) = ([:], [:])
         func paint(_ item: Placed) -> CGRect? {
             guard let shown = item.picture else { return nil }
             let id = item.id, picture = pictures[id]?.next(shown.image, item.fade) ?? Picture()
@@ -1460,9 +1459,8 @@ public final class DesktopStage: LoomWindowSystem {
         func show(_ view: LoomView, as id: String) -> Screen? {
             view.updateIfPending()
             guard view.paintsDocument, let surface = view.surface as? Screen else { return nil }
-            surface.passesThroughNonInteractive = view.passesThroughNonInteractive
             if surface.isReached == nil { surface.isReached = { [weak view] point in view?.isReached(at: point) != false } }
-            (surface.routesKeys, surface.routesShortcutKeys) = (view.routesKeys, view.routesShortcutKeys)
+            (surface.routesKeys, surface.routesShortcutKeys, surface.passesThroughNonInteractive) = (view.routesKeys, view.routesShortcutKeys, view.passesThroughNonInteractive)
             surface.isAccessibilityHidden = view.hidesElementsFromAccessibility || reachable.map { roots in !roots.contains { view.isDescendant(of: $0) } } == true
             if surface.viewSpeech == nil { surface.viewSpeech = { [weak view] in (view?.accessibilityRole(), view?.accessibilityLabel()) } }
             (surface.isSecret, surface.painter.below, surface.slid) = (view.isInSecureTextField, view.drawsBelow, Self.slid(view))
@@ -1489,23 +1487,24 @@ public final class DesktopStage: LoomWindowSystem {
                 surface.painter.layers = Dictionary(layers.map { (ObjectIdentifier($0.element), ($0.element, $0.parts.map { part($0, of: surface) })) }, uniquingKeysWith: { $1 })
             }
             order.append(view)
-            (view.surface as? Screen)?.handsOverFocus = { [weak self] screen, back in self?.handOverFocus(from: screen, back: back) == true }
+            surface.handsOverFocus = { [weak self] screen, back in self?.handOverFocus(from: screen, back: back) == true }
             return surface
+        }
+        func step(_ item: Placed) -> ((Double) -> Double?)? {
+            guard let layer = item.layer, layer.changesPicture, let picture = drawn[item.id], drawn[Self.leaving(item.id)] == nil,
+                  item.fade == nil, item.blend == nil, item.dust == nil, item.document == nil, item.cuts.isEmpty, item.clips.isEmpty else { return nil }
+            return { [weak layer] elapsed in
+                layer?.picture.map(picture.show)
+                return layer?.step(after: elapsed)
+            }
         }
         func part(_ item: Placed, of page: Screen) -> LayerPart {
             let frame = paint(item) ?? .zero, leaving = drawn[Self.leaving(item.id)], child = item.document.flatMap { show($0, as: item.id) }
             if let child { page.inLayers[item.id] = child }
             let ink = Ink(item.fill), ground = item.ground ?? item.frame
-            var part = LayerPart(picture: drawn[item.id]?.id, leaving: leaving?.id, arrival: leaving == nil ? 1 : item.fade?.progress ?? 1, fill: ink, tint: item.picture?.tint.flatMap(Ink.init), shape: item.clip, ground: (ink?.a ?? 0) > 0 && !ground.contains(item.clip) ? ground : nil,
+            return LayerPart(picture: drawn[item.id]?.id, leaving: leaving?.id, arrival: leaving == nil ? 1 : item.fade?.progress ?? 1, fill: ink, tint: item.picture?.tint.flatMap(Ink.init), shape: item.clip, ground: (ink?.a ?? 0) > 0 && !ground.contains(item.clip) ? ground : nil,
                              pictureFrame: frame.offsetBy(dx: item.frame.minX, dy: item.frame.minY), radii: Radii(item.shape), opacity: item.opacity, turn: item.turn, blend: item.blend.flatMap { Blend($0) }, dust: item.dust.map { $0.painted(in: item.frame) }, blink: item.host?.blink, cuts: item.cuts.map { ($0.frame, Radii(Double($0.radius))) } + item.clips.map { ($0.rect, Radii($0.corners, isSmooth: $0.isContinuous)) },
-                             document: child == nil ? nil : (item.id, CGRect(origin: item.frame.origin, size: item.ownSize), item.scale))
-            if let layer = item.layer, layer.changesPicture, let picture = drawn[item.id], leaving == nil, item.fade == nil, item.blend == nil, item.dust == nil, item.document == nil, item.cuts.isEmpty, item.clips.isEmpty {
-                part.step = { [weak layer] elapsed in
-                    layer?.picture.map(picture.show)
-                    return layer?.step(after: elapsed)
-                }
-            }
-            return part
+                             document: child == nil ? nil : (item.id, CGRect(origin: item.frame.origin, size: item.ownSize), item.scale), step: step(item))
         }
         func record(_ item: Placed) -> Value {
             func number(_ value: CGFloat) -> Value { .double(Double(value)) }
@@ -1517,10 +1516,8 @@ public final class DesktopStage: LoomWindowSystem {
                                 "maskHeight": number(mask.frame.height), "maskX": number(mask.frame.midX - size.width / 2), "maskY": number(mask.frame.midY - size.height / 2), "fade": fade.map(Value.list) ?? .null])
             }
             var hosts = false, raises = false, pictureFrame = paint(item) ?? .zero
-            if let picture = (item.pane as? PaintedPane)?.picture {
-                painted[id] = picture
-                pictureFrame = CGRect(origin: .zero, size: item.whole.size)
-            }
+            if LoomSwiftTrial.rustOnly, item.opacity == 1, let move = step(item), let picture = drawn[id] { screen.painter.movingPictures[picture.id] = move }
+            if let picture = (item.pane as? PaintedPane)?.picture { (painted[id], pictureFrame) = (picture, CGRect(origin: .zero, size: item.whole.size)) }
             let blink = item.host?.blink
             if item.dust != nil || blink != nil {
                 screen.wordLayers[id] = item.dust

@@ -111,6 +111,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
                                     Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground && part == 0 ? background.packed : 0) else { return decline("display or native resource unavailable", reported: true) }
         pageGuarded = loom_host_page_guarded() || (part != 0 && pageGuarded)
+        for (id, step) in painter.movingPictures where part == 0 && painter.refused(step, picture: id) != nil { _ = step(-1) }
         return true
     }
 

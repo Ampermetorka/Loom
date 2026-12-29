@@ -827,7 +827,7 @@ impl Presentation {
 pub(crate) struct DesktopPage {
     blinks: std::collections::HashMap<String, loom_render::runtime::HostedBlink>,
     dust: std::collections::HashMap<String, loom_render::word_dust::HostedDust>,
-    dust_changes: u64,
+    slot_changes: u64,
     dust_count: usize,
     root: NativePage,
     protected_history: bool,
@@ -915,6 +915,10 @@ impl DesktopPages {
         self.asked.dust.clear();
         self.words = 0;
         self.attached.clear();
+    }
+
+    pub(crate) fn can_play_image(&self, id: u32) -> bool {
+        self.last().is_some_and(|page| !page.is_guarded() && page.root.public.is_none() && !page.presenter.grouped_images.contains(&id))
     }
 
     pub(crate) fn frame(&mut self) {
@@ -1045,9 +1049,7 @@ impl DesktopPages {
         if page.dust != self.asked.dust || page.blinks != self.asked.blinks {
             std::mem::swap(&mut page.blinks, &mut self.asked.blinks);
             std::mem::swap(&mut page.dust, &mut self.asked.dust);
-            page.dust_changes = page.dust_changes.wrapping_add(1);
-            page.ready = None;
-            page.last = None;
+            page.invalidate_slots();
         }
         let asked = &self.asked;
         let mut changed = page.root.set_attached(&self.attached);
@@ -1069,10 +1071,7 @@ impl DesktopPages {
         for name in &asked.empty[..asked.empty_used] {
             if !page.child(name, 0, 0, false) { return Err(Error::Resource); }
         }
-        if changed {
-            page.last = None;
-            page.ready = None;
-        }
+        if changed { page.invalidate_slots(); }
         page.root.tokens.time = self.time;
         page.root.pictures.time = self.time;
         for (_, _, child) in &mut page.children {
@@ -1309,6 +1308,12 @@ impl DesktopPages {
 }
 
 impl DesktopPage {
+    fn invalidate_slots(&mut self) {
+        self.slot_changes = self.slot_changes.wrapping_add(1);
+        self.ready = None;
+        self.last = None;
+    }
+
     fn presented(&self, handle: u64) {
         let mark = |page: &NativePage, id| {
             if let Some(rev) = page.resources.text.revision() {
@@ -1355,7 +1360,7 @@ impl DesktopPage {
             self.children
                 .push((name.to_owned(), handle, NativePage::default()));
         } else if self.children[self.used].0 != name || self.children[self.used].1 != handle {
-            self.last = None;
+            self.invalidate_slots();
             self.children[self.used] = (name.to_owned(), handle, NativePage::default());
         }
         let child = &mut self.children[self.used].2;
@@ -1496,7 +1501,7 @@ impl DesktopPage {
             slots.sort_unstable();
             blinks.sort_unstable_by_key(|p| p.0);
             dust.sort_unstable_by_key(|p| p.0);
-            let generation = self.root.generation().wrapping_add(self.dust_changes);
+            let generation = self.root.generation().wrapping_add(self.slot_changes);
             let mut needed = active;
             for (index, &(parent, _)) in keys.iter().enumerate().rev() {
                 if parent != handle && self.children.iter().enumerate().skip(index + 1)

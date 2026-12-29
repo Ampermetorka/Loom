@@ -834,6 +834,7 @@ pub(super) fn drawing(
         nested.draw(list.commands, opacity)?;
     }
     batch.remaining = nested.remaining;
+    batch.grouped_images.get_mut().extend(nested.grouped_images.into_inner());
     batch.wholes.append(&mut nested.wholes);
     Ok(())
 }
