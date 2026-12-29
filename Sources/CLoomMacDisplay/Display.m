@@ -1202,6 +1202,10 @@ id LoomMacTextMedia(id ink, CGSize measured, BOOL smooth, LoomMacInlineBinding m
     return p;
 }
 
+id LoomMacKeptPaint(CALayer *layer) {
+    return [layer isKindOfClass:LoomDisplayLayer.class] ? ((LoomDisplayLayer *)layer)->_kept : nil;
+}
+
 id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, LoomMacLayerPaint paint) {
     LoomMacImagePaint *p = LoomMacPaintDeferred(-1, scale, gravity);
     p->_clips = clips;
