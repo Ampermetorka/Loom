@@ -345,7 +345,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     private var contextEnvironment: ContextEnvironment
     public private(set) var surface: LoomViewSurface
-    let gradientSpaces: LoomSurfaceGradientSpaces
+    package let gradientSpaces: LoomSurfaceGradientSpaces
     public var trust: LoomTrust {
         didSet {
             runtime.trust = trust
