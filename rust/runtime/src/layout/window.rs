@@ -911,7 +911,10 @@ impl PageLayout {
         self.show_rows(session, host, viewport)?;
         if self.frames_only { return Ok(()); }
         for _ in 0..PUBLISHING_ROUNDS {
-            if self.targets.is_empty() || !self.publish(session)? {
+            if self.targets.is_empty() {
+                break;
+            }
+            if !session.run_appearance_handlers(self)? && !self.publish(session)? {
                 break;
             }
             self.show_rows(session, host, viewport)?;
