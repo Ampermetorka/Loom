@@ -295,7 +295,7 @@ pub unsafe fn answer_into(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_bridge_read(id: u64, buffer: *mut u8, length: usize) -> bool {
+pub extern "C" fn loom_bridge_read(id: u64, buffer: *mut u8, length: usize) -> bool {
     guard(false, || {
         if crate::page::host::is_fast_id(id) {
             return crate::page::host::with_fast_request(id, |bytes| {
@@ -2953,7 +2953,7 @@ pub extern "C" fn loom_page_open(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_open_hosted(
+pub extern "C" fn loom_page_open_hosted(
     document: *const u8,
     length: usize,
     trust: u32,
@@ -2993,7 +2993,7 @@ extern "C" fn loom_expression_evaluate(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_answer(request: u64, answer: *const u8, length: usize) -> bool {
+pub extern "C" fn loom_page_answer(request: u64, answer: *const u8, length: usize) -> bool {
     guard(false, || {
         lend(answer, length, |bytes| {
             crate::page::host::answer(request, bytes)
@@ -3226,7 +3226,7 @@ extern "C" fn loom_page_accessibility_action(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_observe(id: u64, request: *const u8, length: usize) -> LoomBridgeAnswer {
+pub extern "C" fn loom_page_observe(id: u64, request: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(request, length, |data| crate::page::observe(id, data))
     })
@@ -3276,7 +3276,7 @@ extern "C" fn loom_page_refresh_environment(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_input(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
+pub extern "C" fn loom_page_input(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(commands, length, |data| {
             crate::page::interaction::dispatch(id, data)
