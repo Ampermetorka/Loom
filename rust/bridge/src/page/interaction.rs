@@ -908,7 +908,7 @@ fn edit_spoken(live: &mut super::LivePage, identity: loom_runtime::identity::Ins
     Some(())
 }
 
-fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_>], series: &mut Option<SpokenSeries>) -> Option<()> {
+fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_>], series: &mut Option<SpokenSeries>) -> Option<bool> {
     use loom_runtime::{access::{Allowed, Role, ToldRole}, identity::InstanceId, layout::tree::Kind, page::AccessAction as Act};
     let &[Input::Int(id), Input::Bool(sensitive), request, ref rest @ ..] = args else { return None };
     let identity = InstanceId(id as u64);
@@ -916,7 +916,9 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
     let asker = live.metrics.hosted.as_ref().map(|host| host.asker);
     let host = super::Spoken(sensitive, asker.as_ref());
     let mut offered = None;
-    let (nodes, row, action, now) = if mode == 15 || mode == 16 {
+    let mut moved = false;
+    let mut editable = false;
+    if mode == 15 || mode == 16 {
         if !rest.is_empty() || mode == 15 && part != 0 { return None; }
         let nodes = live.page.spoken_nodes(&host).ok()?;
         let row = nodes.iter().position(|node| node.instance == at && node.role != Role::ScrollBar)?;
@@ -940,7 +942,8 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
                 _ => return None,
             }
         };
-        (nodes, row, action, live.surface.now)
+        moved = matches!(action, Act::MoveBack | Act::MoveForward);
+        live.page.act_on_told(nodes, row, action, live.surface.now, &mut live.metrics).ok()?.then_some(())?;
     } else {
         let &[value, given, x, y, width, height, now] = rest else { return None };
         let (swipe, text) = match given {
@@ -960,6 +963,8 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
         let allowed = |right| item.is_enabled && item.allowed.has(right);
         let segment = kind == Kind::Segments && item.role == ToldRole::RadioButton;
         let requested = integer::<u32>(request)?;
+        editable = requested == 5;
+        let mut text_phase = None;
         if let Some(hit) = &item.text_action {
             let phase = match requested {
                 0 if allowed(Allowed::PRESS) => Some("tap"),
@@ -967,82 +972,106 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
                 6 => None,
                 _ => return None,
             };
-            if let Some(phase) = phase {
-                return live.page.perform_text_action(hit, phase, &mut live.metrics).ok()?.then_some(());
+            text_phase = phase.map(|phase| (hit, phase));
+        }
+        if let Some((hit, phase)) = text_phase {
+            drop(snapshot);
+            live.page.perform_text_action(hit, phase, &mut live.metrics).ok()?.then_some(())?;
+        } else {
+            let action = match requested {
+                0 if item.allowed.has(Allowed::PRESS) => {
+                    if segment { Some(Act::Segment(part)) }
+                    else if token { Some(Act::Token(rows.iter().filter(|r| r.role == ToldRole::Button).position(|r| r.part == part)?.try_into().ok()?)) }
+                    else if kind == Kind::SearchField {
+                        drop(snapshot);
+                        edit_spoken(live, identity, part, None, None)?;
+                        None
+                    } else { Some(Act::Press) }
+                }
+                1 if item.allowed.has(Allowed::MENU) => Some(Act::Menu(segment.then_some(part as usize))),
+                direction @ (2 | 3) if allowed(Allowed::ADJUST) => {
+                    if kind == Kind::TimePicker { Some(Act::StepField(part.checked_sub(1)?, direction == 2)) }
+                    else if direction == 2 { Some(Act::Increment) } else { Some(Act::Decrement) }
+                }
+                4 if allowed(Allowed::FOCUS) => {
+                    drop(snapshot);
+                    edit_spoken(live, identity, part, None, None)?;
+                    None
+                }
+                5 if allowed(Allowed::EDIT) => match (kind, item.role) {
+                    (_, ToldRole::ScrollBar) => Some(Act::ScrollTo(scalar(value)?)),
+                    (Kind::TimePicker, _) => Some(Act::SetField(part.checked_sub(1)?, scalar(value)?)),
+                    (Kind::Slider | Kind::StepSlider, _) => Some(Act::SetSlider(scalar(value)?)),
+                    _ if !item.secret => {
+                        drop(snapshot);
+                        edit_spoken(live, identity, part, Some(text), None)?;
+                        None
+                    }
+                    _ => return None,
+                },
+                6 if item.allowed.has(Allowed::REVEAL) => {
+                    let linked = part > 0 && !loom_runtime::access::text_links(snapshot.session, snapshot.layout, &nodes[row]).ok()?.is_empty();
+                    Some(Act::Reveal(if linked { Some(part - 1) } else { segment.then_some(part) }))
+                }
+                7 => {
+                    let n = scalar(value)?;
+                    if n < 0. || n.fract() != 0. || item.actions.get(n as usize).is_none_or(|(name, id)| name != text || id.as_deref() != swipe) { return None }
+                    let commands = super::command_list(&snapshot, at, false)?;
+                    let action = commands.get(n as usize)?.2;
+                    offered = Some(commands);
+                    Some(action)
+                }
+                8 if allowed(Allowed::FOCUS) && !item.secret => {
+                    let speech = field_speech(&snapshot, &nodes[row])?;
+                    let mut parts = text.split_whitespace();
+                    let mut position = || speech.runs.offset(loom_text_tools::Position {
+                        run: parts.next()?.parse().ok()?,
+                        character: parts.next()?.parse().ok()?,
+                    }).map(|(offset, _)| offset);
+                    let range = [position()?, position()?];
+                    if parts.next().is_some() { return None }
+                    drop(snapshot);
+                    edit_spoken(live, identity, part, None, Some(range))?;
+                    None
+                }
+                _ => return None,
+            };
+            if let Some(action) = action {
+                if item.link.is_some() { nodes[row].link.clone_from(&item.link); }
+                moved = matches!(action, Act::MoveBack | Act::MoveForward);
+                live.page.act_on_told(nodes, row, action, scalar(now)?, &mut live.metrics).ok()?.then_some(())?;
             }
         }
-        let action = match requested {
-            0 if item.allowed.has(Allowed::PRESS) => {
-                if segment { Act::Segment(part) }
-                else if token { Act::Token(rows.iter().filter(|r| r.role == ToldRole::Button).position(|r| r.part == part)?.try_into().ok()?) }
-                else if kind == Kind::SearchField { return edit_spoken(live, identity, part, None, None) }
-                else { Act::Press }
-            }
-            1 if item.allowed.has(Allowed::MENU) => Act::Menu(segment.then_some(part as usize)),
-            direction @ (2 | 3) if allowed(Allowed::ADJUST) => {
-                if kind == Kind::TimePicker { Act::StepField(part.checked_sub(1)?, direction == 2) }
-                else if direction == 2 { Act::Increment } else { Act::Decrement }
-            }
-            4 if allowed(Allowed::FOCUS) => return edit_spoken(live, identity, part, None, None),
-            5 if allowed(Allowed::EDIT) => match (kind, item.role) {
-                (_, ToldRole::ScrollBar) => Act::ScrollTo(scalar(value)?),
-                (Kind::TimePicker, _) => Act::SetField(part.checked_sub(1)?, scalar(value)?),
-                (Kind::Slider | Kind::StepSlider, _) => Act::SetSlider(scalar(value)?),
-                _ if !item.secret => return edit_spoken(live, identity, part, Some(text), None),
-                _ => return None,
-            },
-            6 if item.allowed.has(Allowed::REVEAL) => {
-                let linked = part > 0 && !loom_runtime::access::text_links(snapshot.session, snapshot.layout, &nodes[row]).ok()?.is_empty();
-                Act::Reveal(if linked { Some(part - 1) } else { segment.then_some(part) })
-            }
-            7 => {
-                let n = scalar(value)?;
-                if n < 0. || n.fract() != 0. || item.actions.get(n as usize).is_none_or(|(name, id)| name != text || id.as_deref() != swipe) { return None }
-                let commands = super::command_list(&snapshot, at, false)?;
-                let action = commands.get(n as usize)?.2;
-                offered = Some(commands);
-                action
-            }
-            8 if allowed(Allowed::FOCUS) && !item.secret => {
-                let speech = field_speech(&snapshot, &nodes[row])?;
-                let mut parts = text.split_whitespace();
-                let mut position = || speech.runs.offset(loom_text_tools::Position {
-                    run: parts.next()?.parse().ok()?,
-                    character: parts.next()?.parse().ok()?,
-                }).map(|(offset, _)| offset);
-                let range = [position()?, position()?];
-                if parts.next().is_some() { return None }
-                return edit_spoken(live, identity, part, None, Some(range));
-            }
-            _ => return None,
-        };
-        if item.link.is_some() { nodes[row].link.clone_from(&item.link); }
-        (nodes, row, action, scalar(now)?)
-    };
-    live.page.act_on_told(nodes, row, action, now, &mut live.metrics).ok()?.then_some(())?;
+    }
     let after = live.page.snapshot().ok()?;
-    if matches!(action, Act::MoveBack | Act::MoveForward)
-        || after.layout.mounted_instance(identity) != Some(at)
-        || offered.is_some_and(|commands| super::command_list(&after, at, mode == 15).as_ref() != Some(&commands))
-    {
+    let kept = !moved
+        && after.layout.mounted_instance(identity) == Some(at)
+        && offered.is_none_or(|commands| super::command_list(&after, at, mode == 15).as_ref() == Some(&commands));
+    if !kept {
         *series = None;
     }
-    Some(())
+    Some(kept && !editable)
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum SpokenSeries {
     Adjust(i64, u32),
-    Menu,
     Named(i64, u32),
     Commands(i64),
+    Unchanged,
 }
 
 impl SpokenSeries {
-    fn requested(mode: u32, part: u32, args: &[Input<'_>]) -> Option<Self> {
+    fn requested(live: &super::LivePage, mode: u32, part: u32, args: &[Input<'_>]) -> Option<Self> {
+        use loom_runtime::{identity::InstanceId, layout::tree::Kind};
         match (mode, args) {
-            (14, [Input::Int(id), _, Input::Int(2 | 3), ..]) => Some(Self::Adjust(*id, part)),
-            (14, [_, _, Input::Int(1), ..]) => Some(Self::Menu),
+            (14 | 16, [Input::Int(id), _, Input::Int(2 | 3), ..]) => {
+                let time = live.page.snapshot().ok().and_then(|snap| {
+                    let at = snap.layout.mounted_instance(InstanceId(*id as u64))?;
+                    Kind::from_code(snap.session.instances().get(at as usize)?.kind)
+                }) == Some(Kind::TimePicker);
+                Some(Self::Adjust(*id, if time { 0 } else { part }))
+            }
             (14, [Input::Int(id), _, Input::Int(7), ..]) => Some(Self::Named(*id, part)),
             (15, [Input::Int(id), ..]) => Some(Self::Commands(*id)),
             _ => None,
@@ -1053,6 +1082,7 @@ impl SpokenSeries {
 pub(super) struct SpokenStep {
     read: u64,
     reached: u64,
+    session: u64,
     series: SpokenSeries,
     sensitive: bool,
 }
@@ -1068,25 +1098,37 @@ pub(crate) fn accessibility_action(
     super::reply(id, |guard, reason| {
         let live = guard.as_mut()?;
         let current = live.page.revision().ok()?;
-        if current != revision && !matches!(action, 14 | 15) {
+        if current != revision && !matches!(action, 14..=16) {
             *reason = super::Reason::Stale;
             return None;
         }
         if matches!(action, 14..=16) {
             let before = live.page.snapshot().ok()?.session.revision();
-            let (series, sensitive) = packet(data?, |root| {
+            let (series, unchanged, sensitive) = packet(data?, |root| {
                 let args = list(root)?;
                 let [_, Input::Bool(sensitive), ..] = args else { return None };
-                let mut series = SpokenSeries::requested(action, row, args);
+                let mut series = SpokenSeries::requested(live, action, row, args);
                 let only_moved = action == 14 && live.told == Some((revision, before, *sensitive));
-                if revision != current && !only_moved && !live.spoken_step.as_ref().is_some_and(|step| {
-                    step.read == revision && step.reached == current && Some(step.series) == series && step.sensitive == *sensitive
-                }) {
-                    *reason = super::Reason::Stale;
+                let continued = if revision == current || only_moved {
+                    None
+                } else {
+                    match live.spoken_step.as_ref() {
+                        Some(step) if step.read == revision && step.session == before && step.sensitive == *sensitive
+                            && (step.series == SpokenSeries::Unchanged || step.reached == current && Some(step.series) == series) => Some(step.series),
+                        _ => {
+                            *reason = super::Reason::Stale;
+                            return None;
+                        }
+                    }
+                };
+                let Some(kept) = act_spoken(live, row, action, args, &mut series) else {
+                    if revision != current && !live.metrics.missing {
+                        *reason = super::Reason::Stale;
+                    }
                     return None;
-                }
-                act_spoken(live, row, action, args, &mut series)?;
-                Some((series, *sensitive))
+                };
+                let unchanged = kept && matches!(continued, None | Some(SpokenSeries::Unchanged));
+                Some((series, unchanged, *sensitive))
             })?;
             if live.metrics.missing { return None; }
             track_editor(live);
@@ -1095,12 +1137,12 @@ pub(crate) fn accessibility_action(
             super::selection::check(&mut live.selection, &snap, &live.metrics);
             let mut out = frame::Writer(super::state::outcome(snap.session, before, frame::Writer(Vec::new()))?);
             if action == 14 { out.string(unanswered.as_deref().unwrap_or_default())?; }
-            live.spoken_step = series.filter(|s| match s {
-                SpokenSeries::Menu => (0..snap.session.state().len()).all(|i| {
-                    snap.session.slot_revision(loom_runtime::model::SlotId(i as u32)).is_some_and(|rev| rev <= before)
-                }),
-                _ => true,
-            }).map(|series| SpokenStep { read: revision, reached: snap.revision, series, sensitive });
+            live.told = None;
+            let same_state = (0..snap.session.state().len()).all(|i| {
+                snap.session.slot_revision(loom_runtime::model::SlotId(i as u32)).is_some_and(|rev| rev <= before)
+            });
+            let next = if unchanged && same_state { Some(SpokenSeries::Unchanged) } else { series };
+            live.spoken_step = next.map(|series| SpokenStep { read: revision, reached: snap.revision, session: snap.session.revision(), series, sensitive });
             return Some(out.0);
         }
         let (action, tap) = packet(data?, |root| match (action, list(root)?) {
@@ -2825,6 +2867,274 @@ mod tests {
             Some(matches!(field[13], Text("new")) && matches!(field.get(16), Some(Bool(true))))
         });
         assert_eq!(focused, Some(true));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn spoken_unchanged_actions_continue_across_the_same_reading() {
+        use Input::{Bool, Int, Null, Text};
+        install_field_host();
+        let id = hosted(r#"
+            VStack(spacing: 0) {
+                Button("One").frame(width: 120, height: 30).onTap { emit("one") }
+                Button("Two").frame(width: 120, height: 30).onTap { emit("two") }
+                TextField("Inner").frame(width: 120, height: 30)
+            }
+        "#);
+        let rows = told(id, false).unwrap();
+        assert_eq!(rows.len(), 3);
+        let first = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let identity = |index: usize| -> i64 {
+            rows[index][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap()
+        };
+        let perform = |mode, index, req| {
+            let data = if mode == 14 {
+                written(&[Int(identity(index)), Bool(false), Int(req), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Int(0)])
+            } else {
+                written(&[Int(identity(index)), Bool(false), Int(req)])
+            };
+            accessibility_action(id, first, 0, mode, Some(&[b"LPI1", data.as_slice()].concat()))
+        };
+        for (mode, index, req, heard) in [
+            (14, 2, 4, None),
+            (14, 0, 0, Some(&b"one"[..])),
+            (14, 1, 0, Some(&b"two"[..])),
+            (14, 1, 6, None),
+            (16, 0, 0, Some(&b"one"[..])),
+            (16, 1, 0, Some(&b"two"[..])),
+        ] {
+            let answer = perform(mode, index, req);
+            assert_eq!(answer.state, crate::DONE, "mode={mode} index={index} req={req} reason={}", answer.reason);
+            let bytes = find::<Vec<u8>>(answer.id).unwrap();
+            if let Some(expected) = heard {
+                assert!(bytes.windows(expected.len()).any(|v| v == expected));
+            }
+            assert!(crate::free(answer.id));
+        }
+        assert!(crate::free(id));
+
+        let picker = hosted(r#"
+            state time = ["hours": 23, "minutes": 0]
+            TimePicker(time: time).frame(width: 120, height: 30).onChange { time = newValue }
+        "#);
+        let rows = told(picker, false).unwrap();
+        let rev = crate::with_page_snapshot(picker, |s| s.revision).unwrap();
+        let pid: i64 = rows[1][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+        let step = |part, direction| {
+            let data = written(&[Int(pid), Bool(false), Int(direction), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+            accessibility_action(picker, rev, part, 14, Some(&[b"LPI1", data.as_slice()].concat()))
+        };
+        for (part, direction) in [(1, 2), (2, 3)] {
+            let answer = step(part, direction);
+            assert_eq!(answer.state, crate::DONE, "part={part} dir={direction} reason={}", answer.reason);
+            assert!(crate::free(answer.id));
+        }
+        let after = slot(picker, 0);
+        assert!(after.contains("hours") && after.contains("0") && after.contains("59"), "{after}");
+        assert!(crate::free(picker));
+    }
+
+    #[test]
+    fn spoken_unchanged_actions_survive_redraw_and_motion_checks() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+        install_field_host();
+        let id = hosted(r#"
+            VStack(spacing: 0) {
+                Button("One").frame(width: 120, height: 30).onTap { emit("one") }
+                Button("Two").frame(width: 120, height: 30).onTap { emit("two") }
+                TextField("Inner").frame(width: 120, height: 30)
+            }
+        "#);
+        let rows = told(id, false).unwrap();
+        let first = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let identity = |index: usize| -> i64 {
+            rows[index][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap()
+        };
+        let perform = |index, req| {
+            let data = written(&[Int(identity(index)), Bool(false), Int(req), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+            accessibility_action(id, first, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()))
+        };
+        let focus = perform(2, 4);
+        assert_eq!(focus.state, crate::DONE);
+        assert!(crate::free(focus.id));
+        let motion = super::super::motion(id);
+        assert_eq!(motion.state, crate::DONE);
+        assert!(crate::free(motion.id));
+        assert!(super::super::queries::query(id, &[Text("editing")]).is_some());
+        let surface = [Int(200), Int(100), Double(0.1), Int(1), Int(1), Int(0), Null, Int(1)];
+        requested(id, &[Text("render"), List(&surface), List(&[])]);
+        let press = perform(0, 0);
+        assert_eq!(press.state, crate::DONE, "reason={}", press.reason);
+        let bytes = find::<Vec<u8>>(press.id).unwrap();
+        assert!(bytes.windows(3).any(|v| v == b"one"));
+        assert!(crate::free(press.id));
+        let motion = super::super::motion(id);
+        assert_eq!(motion.state, crate::DONE);
+        assert!(crate::free(motion.id));
+        let surface = [Int(200), Int(100), Double(0.2), Int(1), Int(1), Int(0), Null, Int(1)];
+        requested(id, &[Text("render"), List(&surface), List(&[])]);
+        let second = perform(1, 0);
+        assert_eq!(second.state, crate::DONE, "reason={}", second.reason);
+        let bytes = find::<Vec<u8>>(second.id).unwrap();
+        assert!(bytes.windows(3).any(|v| v == b"two"));
+        assert!(crate::free(second.id));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn spoken_actions_stop_when_a_row_is_replaced() {
+        use Input::{Bool, Int, List, Null, Text};
+        let id = hosted(r#"
+            state rows = [1, 2]
+            state count = 0
+            VStack(spacing: 0) {
+                Button("Ping").frame(width: 100, height: 20).onTap { emit("ping") }
+                for row in rows key row {
+                    Button("Row").frame(width: 100, height: 20).onTap {
+                        if row == 1 { rows = [3, 2] } else { count += row }
+                    }
+                }
+            }
+        "#);
+        let rows = told(id, false).unwrap();
+        assert_eq!(rows.len(), 3);
+        let first = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let identity = |index: usize| -> i64 {
+            rows[index][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap()
+        };
+        let press = |revision, index| {
+            let data = written(&[Int(identity(index)), Bool(false), Int(0), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+            accessibility_action(id, revision, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()))
+        };
+        let ok = press(first, 0);
+        assert_eq!(ok.state, crate::DONE);
+        assert!(crate::free(ok.id));
+        let replaced = press(first, 1);
+        assert_eq!(replaced.state, crate::DONE);
+        assert!(crate::free(replaced.id));
+        let stale = press(first, 2);
+        assert_eq!(stale.state, crate::REFUSED);
+        assert_eq!(stale.reason, super::super::Reason::Stale as u32);
+        assert_eq!(slot(id, 1), "0");
+
+        let second = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let ping = press(second, 0);
+        assert_eq!(ping.state, crate::DONE);
+        assert!(crate::free(ping.id));
+        requested(id, &[Text("send"), Int(1), List(&[Int(0), Int(0), List(&[Int(4), Int(2)])])]);
+        let after_send = press(second, 2);
+        assert_eq!(after_send.state, crate::REFUSED);
+        assert_eq!(after_send.reason, super::super::Reason::Stale as u32);
+        assert_eq!(slot(id, 1), "0");
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn spoken_actions_stop_when_an_element_disappears() {
+        use Input::{Bool, Int, List, Null, Text};
+        let id = hosted(r#"
+            state shown = true
+            state count = 0
+            VStack(spacing: 0) {
+                Button("Ping").frame(width: 100, height: 20).onTap { emit("ping") }
+                Button("Hide").frame(width: 100, height: 20).onTap { shown = false }
+                if shown {
+                    Button("Gone").frame(width: 100, height: 20).onTap { count += 1 }
+                }
+            }
+        "#);
+        let rows = told(id, false).unwrap();
+        assert_eq!(rows.len(), 3);
+        let first = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let identity = |index: usize| -> i64 {
+            rows[index][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap()
+        };
+        let press = |revision, index| {
+            let data = written(&[Int(identity(index)), Bool(false), Int(0), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+            accessibility_action(id, revision, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()))
+        };
+        let ok = press(first, 0);
+        assert_eq!(ok.state, crate::DONE);
+        assert!(crate::free(ok.id));
+        let hid = press(first, 1);
+        assert_eq!(hid.state, crate::DONE);
+        assert!(crate::free(hid.id));
+        let stale = press(first, 2);
+        assert_eq!(stale.state, crate::REFUSED);
+        assert_eq!(stale.reason, super::super::Reason::Stale as u32);
+        assert_eq!(slot(id, 1), "0");
+        assert!(crate::free(id));
+
+        let id = hosted(r#"
+            state shown = true
+            state count = 0
+            VStack(spacing: 0) {
+                Button("Ping").frame(width: 100, height: 20).onTap { emit("ping") }
+                if shown {
+                    Button("Gone").frame(width: 100, height: 20).onTap { count += 1 }
+                }
+            }
+        "#);
+        let rows = told(id, false).unwrap();
+        let first = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let identity = |index: usize| -> i64 {
+            rows[index][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap()
+        };
+        let press = |index| {
+            let data = written(&[Int(identity(index)), Bool(false), Int(0), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+            accessibility_action(id, first, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()))
+        };
+        let ok = press(0);
+        assert_eq!(ok.state, crate::DONE);
+        assert!(crate::free(ok.id));
+        requested(id, &[Text("send"), Int(1), List(&[Int(0), Int(0), Bool(false)])]);
+        let stale = press(1);
+        assert_eq!(stale.state, crate::REFUSED);
+        assert_eq!(stale.reason, super::super::Reason::Stale as u32);
+        assert_eq!(slot(id, 1), "0");
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn spoken_actions_stop_when_a_command_is_no_longer_offered() {
+        use Input::{Bool, Int, Null, Text};
+        let id = hosted(r#"
+            state count = 0
+            Slider(value: $count, min: 0, max: 5, step: 1).disabled(count > 0).accessibilityLabel("Level")
+        "#);
+        let rows = told(id, false).unwrap();
+        let first = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let identity: i64 = rows[0][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+        let adjust = || {
+            let data = written(&[Int(identity), Bool(false), Int(2), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+            accessibility_action(id, first, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()))
+        };
+        let ok = adjust();
+        assert_eq!(ok.state, crate::DONE);
+        assert!(crate::free(ok.id));
+        let stale = adjust();
+        assert_eq!(stale.state, crate::REFUSED);
+        assert_eq!(stale.reason, super::super::Reason::Stale as u32);
+        assert_eq!(slot(id, 0), "1");
+        assert!(crate::free(id));
+
+        let id = hosted(r#"
+            state names = ["Read", "Delete"]
+            Text("Message").accessibilityAction(names) { emit("message", names[action]); names = ["Delete"] }
+        "#);
+        let rows = told(id, false).unwrap();
+        let first = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let identity: i64 = rows[0][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+        let named = || {
+            let data = written(&[Int(identity), Bool(false), Int(7), Int(0), Text("Read"), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+            accessibility_action(id, first, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()))
+        };
+        let ok = named();
+        assert_eq!(ok.state, crate::DONE);
+        assert!(crate::free(ok.id));
+        let stale = named();
+        assert_eq!(stale.state, crate::REFUSED);
+        assert_eq!(stale.reason, super::super::Reason::Stale as u32);
         assert!(crate::free(id));
     }
 
