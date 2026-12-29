@@ -2393,6 +2393,7 @@ impl<'doc> Page<'doc> {
         {
             return Ok(Some(self.layout.frame_after(scroll, slide)));
         }
+        let slide = slide.filter(|&move_by| !self.layout.held_during_slide(scroll, move_by));
         self.sync_controls()?;
         Ok(self.interaction.as_ref().and_then(|state| state.view.slid_frame(instance, slide)))
     }

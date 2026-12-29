@@ -39,8 +39,7 @@ final class StickyHeaderTests: LoomUITestCase {
     }
 
     func scroll(_ view: LoomView, to y: CGFloat) {
-        let s = view.firstScroll()!
-        view.scroll(s, by: y - s.scrollOffset.y); project(view)
+        let s = view.firstScroll()!; view.scroll(s, by: y - s.scrollOffset.y); project(view)
     }
 
     private func raised(_ layer: CALayer) -> Bool { layer.superlayer?.sublayers?.last === layer }
@@ -124,7 +123,8 @@ final class StickyHeaderTests: LoomUITestCase {
         let element = try XCTUnwrap(view.runtime.lazyForEaches.first?.lazyRows?[row]), id = try XCTUnwrap(view.runtime.rowKey(of: element)?.asInt)
         return try ["h", "b"].map {
             let name = "\($0)\(id)", layer = view.attachmentLayers(id: name).first
-            let rect = try XCTUnwrap(layer.map { $0.convert($0.bounds, to: view.layer) } ?? view.rustPage?.rect(of: name, skipHidden: false))
+            let rect = try XCTUnwrap(view.rustPage?.rect(of: name, skipHidden: false))
+            if let layer { XCTAssertEqual(rect, layer.convert(layer.bounds, to: view.layer)) }
             return (rect.minY + view.firstScroll()!.scrollOffset.y, layer.map(raised) ?? false, layer)
         }
     }
