@@ -1,10 +1,12 @@
 #![forbid(unsafe_code)]
+mod support;
+
 use loom_tools::{json, protocol::Fields};
 use std::{fs, process::Command};
 
 #[test]
 fn localized_find_reads_bom_and_plain_screens_in_one_search() {
-    let root = std::env::temp_dir().join(format!("loom-find-bom-{}", std::process::id()));
+    let root = support::Folder::new();
     let loom = root.join("packages/Sample/Sources/Sample/Loom");
     let profile = root.join("profile");
     let strings = root.join("Telegram-Mac/en.lproj");
@@ -35,6 +37,5 @@ fn localized_find_reads_bom_and_plain_screens_in_one_search() {
     }
     fs::write(loom.join("bom.loom"), format!("\u{feff}\u{feff}{source}")).unwrap();
     let double = run();
-    fs::remove_dir_all(&root).unwrap();
     assert!(!double.status.success());
 }
