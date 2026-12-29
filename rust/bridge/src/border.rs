@@ -3290,6 +3290,59 @@ extern "C" fn loom_link_solve(world: u64, id: u64, step: f32) -> f32 {
     guard(0., || links_2d::solve(world, id, step).unwrap_or_default())
 }
 
+use crate::physics_2d::camera::{
+    self as camera_2d, Frame as CameraFrame2D, Motion as CameraMotion2D, Point as CameraPoint2D,
+    Profile as CameraProfile2D,
+};
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera2d_open(
+    previous: u64,
+    spec: *const u8,
+    count: usize,
+    width: f64,
+    height: f64,
+    frame: CameraFrame2D,
+    seed: u64,
+    paused: bool,
+) -> CameraProfile2D {
+    guard(CameraProfile2D::failed(), || {
+        lend(spec, count, |bytes| {
+            camera_2d::open(previous, bytes?, [width, height], frame, seed, paused)
+        }).unwrap_or_else(CameraProfile2D::failed)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera2d_step(id: u64, frame: CameraFrame2D, dt: f32) -> CameraMotion2D {
+    guard(CameraMotion2D::default(), || camera_2d::step(id, frame, dt))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera2d_resize(id: u64, frame: CameraFrame2D, paused: bool) -> CameraMotion2D {
+    guard(CameraMotion2D::default(), || camera_2d::resize(id, frame, paused))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera2d_shake(id: u64, amount: f32) -> CameraMotion2D {
+    guard(CameraMotion2D::default(), || camera_2d::shake(id, amount))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera2d_show(id: u64, frame: CameraFrame2D, alpha: f32, scale: f64) -> CameraPoint2D {
+    guard(CameraPoint2D::default(), || camera_2d::show(id, frame, alpha, scale))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera2d_size(width: f64, height: f64) -> CameraPoint2D {
+    guard(CameraPoint2D::default(), || camera_2d::size(width, height))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_camera2d_measure(id: u64, x: f64, y: f64, scale: f64) -> CameraPoint2D {
+    guard(CameraPoint2D::default(), || camera_2d::measure(id, [x, y], scale))
+}
+
 use crate::physics_2d::controller::{
     self, Opened as ControllerOpened, Input as ControllerInput, Record as ControllerRecord, Setup as ControllerSetup,
     State as ControllerState,
