@@ -106,16 +106,12 @@ LoomVoxelModelAnswer loom_3d_voxels(uint32_t sx, uint32_t sy, uint32_t sz, float
                                    const uint8_t *_Nonnull grid, size_t grid_count);
 
 typedef struct { double x, y, width, height; } LoomParticleArea;
-typedef struct { double x, y; } LoomParticlePoint;
 typedef struct { double birth_rate, lifetime, lifetime_range; } LoomParticleCellRates;
 typedef struct { double birth_rate, span; } LoomParticleRate;
-typedef struct { float birth_rate, span; } LoomParticleRateF32;
 typedef struct { double time, red, green, blue, alpha; } LoomParticleKeyframe;
 typedef struct { bool found, has_speed; LoomParticleKeyframe start, speed; } LoomParticleFade;
 
-uint64_t loom_particle_seed(const uint8_t *_Nonnull bytes, size_t count);
 LoomParticleArea loom_particle_area(double width, double height, double x, double y, double w, double h);
-LoomParticlePoint loom_particle_circle(double x, double y, double width, double angle, double fraction);
 double loom_particle_radians(double degrees);
 typedef struct { double rate; size_t count; float strength; } LoomSpriteEmitter;
 typedef struct { double rate; bool changed, reset; } LoomSpriteChange;
@@ -123,13 +119,9 @@ LoomSpriteEmitter loom_sprite_emitter(double rate, double life, size_t count, si
 LoomSpriteChange loom_sprite_change(bool playing, bool next, size_t count, double requested, bool archive, double rate);
 
 double loom_particle_duration(double value);
-double loom_particle_burst_duration(double value, double maximum);
 uint32_t loom_particle_clamp_cells(const LoomParticleCellRates *_Nonnull input, size_t count, double max_duration,
                                    bool has_max_life, double max_life, LoomParticleCellRates *_Nonnull output);
 double loom_particle_cell_rate_scale(const LoomParticleRate *_Nonnull input, size_t count, double limit);
-float loom_particle_cell_rate_scale_f32(const LoomParticleRateF32 *_Nonnull input, size_t count, float limit);
-uint32_t loom_particle_even_times(double *_Nonnull output, size_t count);
-uint32_t loom_particle_normalized_times(const double *_Nonnull input, size_t count, double *_Nonnull output);
 uint32_t loom_particle_keyframes(const LoomParticleKeyframe *_Nonnull input, size_t count, bool has_times,
                                  LoomParticleKeyframe *_Nonnull output);
 LoomParticleFade loom_particle_fade(const LoomParticleKeyframe *_Nonnull input, size_t count, double lifetime);

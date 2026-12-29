@@ -9,9 +9,19 @@ private func doubles(_ writer: inout CompareWriter, _ name: String, _ values: so
     try writer.words(name, values.flatMap { words($0.bitPattern) })
 }
 
+private func evenTimes(_ count: Int) -> [Double] { (0 ..< count).map { count == 1 ? 0 : Double($0) / Double(count - 1) } }
+
+private func normalizedTimes(_ given: [Double]) -> [Double] {
+    var latest = 0.0
+    return given.map { value in
+        if value.isFinite { latest = max(latest, min(value, 1)) }
+        return latest
+    }
+}
+
 private func writeTimes(_ writer: inout CompareWriter, _ name: String, _ times: [Double], _ queries: [Double]) throws {
-    try doubles(&writer, "\(name).even", LoomParticles.evenTimes(count: times.count))
-    let normalized = LoomParticles.normalizedTimes(times)
+    try doubles(&writer, "\(name).even", evenTimes(times.count))
+    let normalized = normalizedTimes(times)
     try doubles(&writer, "\(name).normalized", normalized)
     for (mode, input) in [("raw", times), ("normalized", normalized)] {
         let floatTimes = input.map { Float($0) }
@@ -58,11 +68,13 @@ private func writeCells(_ writer: inout CompareWriter, _ name: String, _ rawCell
     let cells = rawCells.map { LoomParticleCell($0, image: "") }
     func span(_ cell: LoomParticleCell) -> Double { cell.lifetime + cell.lifetimeRange }
     try doubles(&writer, "\(name).double", [LoomParticles.rateScale(cells, limit: 81.25, span: span)])
-    try writer.floats("\(name).float", [LoomParticles.rateScale(cells, limit: Float(81.25), span: span)])
+    try writer.floats("\(name).float", [LoomParticles.rateScale(live: cells.reduce(Float.zero) { $0 + Float($1.birthRate) * max(Float(span($1)), 0.01) }, limit: 81.25)])
     func values(_ cell: LoomParticleCell) -> [Double] { [cell.birthRate, cell.lifetime, cell.lifetimeRange] }
     let bounded = cells.map { cell in
         var cell = cell
-        cell.boundLife(to: maxLife)
+        let life = min(max(Float(cell.lifetime), 0), Float(maxLife))
+        cell.lifetime = Double(life)
+        cell.lifetimeRange = Double(min(max(Float(cell.lifetimeRange), 0), Float(maxLife) - life))
         return cell
     }
     try doubles(&writer, "\(name).bounded", bounded.flatMap(values))
@@ -74,7 +86,7 @@ private func writeCells(_ writer: inout CompareWriter, _ name: String, _ rawCell
 
 func writeRules(_ writer: inout CompareWriter, _ rng: inout CompareRNG) throws {
     for (index, id) in ["", "particle", "\0line\n", "Круг🐈", "é", "e\u{301}"].enumerated() {
-        try writer.words("seed.\(index)", words(LoomParticles.seed(of: id)))
+        try writer.words("seed.\(index)", words(id.utf8.reduce(0xcbf2_9ce4_8422_2325) { ($0 ^ UInt64($1)) &* 0x0000_0100_0000_01b3 }))
     }
     let edge: [Double] = [
         -.infinity, -.greatestFiniteMagnitude, -1.0, -0.0, 0.0, .leastNonzeroMagnitude,
@@ -88,7 +100,7 @@ func writeRules(_ writer: inout CompareWriter, _ rng: inout CompareRNG) throws {
         try doubles(&writer, "\(name).radians", [LoomParticleCell(["direction": raw], image: "").direction])
         let limits: [Double] = [-.infinity, -0.0, 0.01, 0.5, 2.0, .infinity, .nan]
         for (index, limit) in limits.enumerated() {
-            let burst = LoomParticles.burstDuration(["duration": raw], maxDuration: limit)
+            let burst = LoomParticles.duration(["duration": raw]).map { max(LoomParticles.minimumBurstDuration, min($0, limit)) }
             try doubles(&writer, "\(name).burst.\(index)", burst.map { [$0] } ?? [])
             if limit != -.infinity || value.isFinite && Float(value).isFinite {
                 try doubles(&writer, "\(name).rate.double.\(index)", [LoomParticles.rateScale(live: value, limit: limit)])
@@ -147,7 +159,7 @@ func writeRules(_ writer: inout CompareWriter, _ rng: inout CompareRNG) throws {
         let name = "area.random.\(index)"
         let area = LoomParticles.area(["x": .double(query), "y": .double(lifetime), "height": .double(-0.0)], in: size)
         try doubles(&writer, name, [area.center.x, area.center.y, area.size.width, area.size.height].map { Double($0) })
-        let circle = area.circle(angle: CGFloat(query * 3.0), fraction: CGFloat(lifetime))
-        try doubles(&writer, "\(name).circle", [Double(circle.x), Double(circle.y)])
+        let angle = CGFloat(query * 3.0), radius = area.size.width / 2 * CGFloat(lifetime)
+        try doubles(&writer, "\(name).circle", [Double(area.center.x + cos(angle) * radius), Double(area.center.y + sin(angle) * radius)])
     }
 }

@@ -257,10 +257,6 @@ fn normalizer() -> impl FnMut(f64) -> f64 {
     }
 }
 
-pub fn normalize_times(times: impl Iterator<Item = f64>) -> impl Iterator<Item = f64> {
-    times.map(normalizer())
-}
-
 pub fn normalized_times(times: &mut [f64]) {
     let mut normalize = normalizer();
     for time in times {
@@ -565,5 +561,170 @@ mod tests {
         );
         assert_eq!(fade(&frames[..1], lifetime), Some((frames[0], None)));
         assert_eq!(fade(&[], lifetime), None);
+    }
+
+    #[test]
+    fn seeds_preserve_the_utf8_spelling_of_an_id() {
+        assert_eq!(
+            ["", "rain", "\u{e9}", "e\u{301}"].map(|id| seed(id.as_bytes())),
+            [
+                0xcbf2_9ce4_8422_2325,
+                0x6dbd_fd1f_d1f5_0453,
+                0x0ac2_1707_b718_1e01,
+                0xc0c9_d418_ee80_2e1f
+            ]
+        );
+    }
+
+    fn rates(birth_rate: f64, lifetime: f64, lifetime_range: f64) -> CellRates {
+        CellRates {
+            birth_rate,
+            lifetime,
+            lifetime_range,
+        }
+    }
+
+    #[test]
+    fn cells_are_bounded_before_their_rates_are_scaled() {
+        let cells = [
+            rates(-8.0, -2.0, 3.0),
+            rates(12.0, 2.5, 3.0),
+            rates(4.0, 6.0, 3.0),
+            rates(1000.0, 6.0, 3.0),
+        ];
+        let mut steady = cells;
+        let steady = configure_cells(&mut steady, 8.0, 16.0, Some(3), Some(4.0), None, |cell| {
+            cell.lifetime + cell.lifetime_range
+        });
+        assert_eq!(
+            steady,
+            [
+                rates(0.0, 0.0, 3.0),
+                rates(3.0, 2.5, 1.5),
+                rates(1.0, 4.0, 0.0)
+            ]
+        );
+        let mut burst = cells;
+        let burst = configure_cells(&mut burst, 8.0, 4.0, Some(3), Some(4.0), Some(0.5), |_| {
+            panic!("a burst supplies its own span")
+        });
+        assert_eq!(
+            burst.iter().map(|cell| cell.birth_rate).collect::<Vec<_>>(),
+            [0.0, 6.0, 2.0]
+        );
+    }
+
+    #[test]
+    fn repeated_key_times_keep_the_boundary_on_the_earlier_segment() {
+        let at = |progress| segment(&[0.0, 0.25, 0.25, 0.75], progress);
+        assert_eq!(at(-1.0), Some((0, 0, 0.0)));
+        assert_eq!(at(0.25), Some((0, 1, 1.0)));
+        assert_eq!(at(0.5), Some((2, 3, 0.5)));
+        assert_eq!(at(0.75), Some((2, 3, 1.0)));
+        assert_eq!(at(1.0), Some((3, 3, 0.0)));
+        assert_eq!(
+            sample_segment(0, 0.0, |_| panic!("an empty sequence has no key times")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_duration_is_positive_and_finite_and_a_burst_has_a_shortest_and_a_longest_one() {
+        for value in [f64::NAN, f64::NEG_INFINITY, f64::INFINITY, 0.0] {
+            assert_eq!(duration(value), None);
+            assert_eq!(burst_duration(value, 2.0), None);
+        }
+        assert_eq!(duration(0.5), Some(0.5));
+        assert_eq!(burst_duration(0.001, 2.0), Some(0.02));
+        assert_eq!(burst_duration(4.0, 2.0), Some(2.0));
+    }
+
+    #[test]
+    fn placement_keeps_the_coordinate_limit() {
+        for large in [f64::MAX, f64::INFINITY] {
+            assert_eq!(coordinate(large), Some(1e7));
+            assert_eq!(coordinate(-large), Some(-1e7));
+            let placement = [Some(-large), Some(f64::NAN), Some(large), None];
+            assert_eq!(
+                Area::new([200.0, 100.0], placement),
+                Area {
+                    center: [-200.0 * 1e7, 50.0],
+                    size: [200.0 * 1e7, 100.0]
+                }
+            );
+        }
+        assert_eq!(coordinate(f64::NAN), None);
+        assert_eq!(radians(90.0), std::f64::consts::FRAC_PI_2);
+    }
+
+    #[test]
+    fn rates_shrink_together_when_too_many_particles_would_live() {
+        let cells = [rates(100.0, 2.0, 0.0), rates(50.0, 4.0, 0.0)];
+        assert_eq!(cell_rate_scale_f32(&cells, 100.0, |cell| cell.lifetime), 0.25);
+        assert_eq!(cell_rate_scale(&cells, 400.0, |cell| cell.lifetime), 1.0);
+        assert_eq!(cell_rate_scale(&cells, 100.0, |cell| cell.lifetime), 0.25);
+        assert!((cell_rate_scale(&cells, 30.0, |_| 0.5) - 0.4).abs() < 1e-12);
+        assert!((cell_rate_scale(&cells, 1.0, |_| 0.0) - 1.0 / 1.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_life_and_its_range_stay_within_the_longest_life() {
+        let mut cell = rates(10.0, 1.5, 4.0);
+        cell.bound_life(2.0);
+        assert_eq!((cell.lifetime, cell.lifetime_range), (1.5, 0.5));
+        cell = rates(10.0, 6.0, -1.0);
+        cell.bound_life(2.0);
+        assert_eq!((cell.lifetime, cell.lifetime_range), (2.0, 0.0));
+    }
+
+    fn key(time: f64, red: f64, blue: f64, alpha: f64) -> ColorKeyframe {
+        ColorKeyframe {
+            time,
+            rgba: [red, 0.0, blue, alpha],
+        }
+    }
+
+    #[test]
+    fn colour_keys_spread_evenly_unless_each_has_a_time() {
+        let times = |count, given: Option<&[f64]>| {
+            let mut keys = vec![key(0.0, 1.0, 0.0, 1.0); count];
+            prepare_keyframes(&mut keys, given)
+                .map(|()| keys.iter().map(|key| key.time).collect::<Vec<_>>())
+        };
+        assert_eq!(times(3, None), Ok(vec![0.0, 0.5, 1.0]));
+        assert_eq!(times(3, Some(&[0.0, 1.0])), Ok(vec![0.0, 0.5, 1.0]));
+        assert_eq!(times(3, Some(&[0.6, 0.2, 3.0])), Ok(vec![0.6, 0.6, 1.0]));
+        assert_eq!(times(3, Some(&[-1.0, f64::NAN, 0.4])), Ok(vec![0.0, 0.0, 0.4]));
+        assert_eq!(times(1, None), Ok(vec![0.0]));
+        assert_eq!(times(65, None), Err(Error::InvalidDimensions));
+        assert_eq!(times(0, None), Err(Error::InvalidDimensions));
+    }
+
+    #[test]
+    fn a_clear_key_takes_the_colour_of_the_nearest_visible_key() -> Result<(), Error> {
+        let clear = key(0.0, 0.0, 0.0, 0.0);
+        let mut keys = [clear, key(0.0, 1.0, 0.0, 1.0), clear, key(0.0, 0.0, 1.0, 1.0), clear];
+        prepare_keyframes(&mut keys, None)?;
+        assert_eq!(keys.map(|key| key.rgba[3]), [0.0, 1.0, 0.0, 1.0, 0.0]);
+        assert_eq!(keys.map(|key| key.rgba[0]), [1.0, 1.0, 1.0, 0.0, 0.0]);
+        assert_eq!(keys.map(|key| key.rgba[2]), [0.0, 0.0, 0.0, 1.0, 1.0]);
+        let mut hidden = [clear; 2];
+        prepare_keyframes(&mut hidden, None)?;
+        assert_eq!(hidden.map(|key| key.rgba[0]), [0.0, 0.0]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_straight_fade_starts_at_the_most_opaque_key() {
+        let keys = [key(0.0, 1.0, 0.0, 0.0), key(0.5, 1.0, 0.0, 0.6), key(1.0, 0.0, 0.0, 0.0)];
+        let Some((start, Some(speed))) = fade(&keys, 2.0) else { panic!() };
+        assert_eq!(start.time, 0.5);
+        assert!((speed.rgba[3] + 0.6).abs() < 1e-6);
+        assert!((speed.rgba[0] + 1.0).abs() < 1e-12);
+        let Some((start, Some(speed))) = fade(&[key(0.0, 0.0, 0.0, 0.0), key(1.0, 0.0, 1.0, 1.0)], 4.0) else { panic!() };
+        assert_eq!(start.time, 0.0);
+        assert!((speed.rgba[2] - 0.25).abs() < 1e-12);
+        assert!(matches!(fade(&keys[..1], 2.0), Some((_, None))));
+        assert_eq!(fade(&[], 2.0), None);
     }
 }

@@ -1,6 +1,6 @@
 use loom_terrain_particles::rules::{self, CellRates, ColorKeyframe, MOST_KEYFRAMES};
 
-pub(crate) use rules::{even_times, radians, seed};
+pub(crate) use rules::radians;
 
 #[repr(C)]
 #[derive(Default)]
@@ -37,10 +37,6 @@ pub(crate) fn duration(value: f64) -> f64 {
     rules::duration(value).unwrap_or(0.0)
 }
 
-pub(crate) fn burst_duration(value: f64, maximum: f64) -> f64 {
-    rules::burst_duration(value, maximum).unwrap_or(0.0)
-}
-
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct LoomParticleArea {
@@ -60,22 +56,6 @@ pub(crate) fn area(width: f64, height: f64, x: f64, y: f64, w: f64, h: f64) -> L
         width,
         height,
     }
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct LoomParticlePoint {
-    x: f64,
-    y: f64,
-}
-
-pub(crate) fn circle(x: f64, y: f64, width: f64, angle: f64, fraction: f64) -> LoomParticlePoint {
-    let area = rules::Area {
-        center: [x, y],
-        size: [width, 0.0],
-    };
-    let [x, y] = area.circle(angle, fraction);
-    LoomParticlePoint { x, y }
 }
 
 #[repr(C)]
@@ -140,33 +120,8 @@ pub(crate) struct LoomParticleRate {
     span: f64,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct LoomParticleRateF32 {
-    birth_rate: f32,
-    span: f32,
-}
-
 pub(crate) fn cell_rate_scale(cells: &[LoomParticleRate], limit: f64) -> f64 {
     rules::cell_rate_scale_from_spans(cells.iter().map(|cell| (cell.birth_rate, cell.span)), limit)
-}
-
-pub(crate) fn cell_rate_scale_f32(cells: &[LoomParticleRateF32], limit: f32) -> f32 {
-    rules::cell_rate_scale_from_spans_f32(
-        cells.iter().map(|cell| (cell.birth_rate, cell.span)),
-        limit,
-    )
-}
-
-pub(crate) fn normalized_times(input: &[f64], output: &mut [f64]) -> bool {
-    if input.len() != output.len() {
-        return false;
-    }
-    output
-        .iter_mut()
-        .zip(rules::normalize_times(input.iter().copied()))
-        .for_each(|(out, time)| *out = time);
-    true
 }
 
 #[repr(C)]

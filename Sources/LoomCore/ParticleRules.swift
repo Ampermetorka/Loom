@@ -5,7 +5,6 @@ import LoomBridge
 public enum LoomParticles {
     public static let mostKeyframes = 64
     public static let minimumBurstDuration = 0.02
-    private static let shortestLife = 0.01
 
     public enum Shape: Equatable {
         case point, line, rectangle, circle, rectangles
@@ -34,23 +33,10 @@ public enum LoomParticles {
 
     public static func isPlaying(_ value: Value) -> Bool { field(value, "playing")?.isTruthy ?? true }
 
-    public static func isAdditive(_ value: Value) -> Bool { field(value, "renderMode")?.text == "additive" }
-
     public static func duration(_ value: Value) -> Double? {
         guard let asked = field(value, "duration")?.asDouble else { return nil }
         let result = loom_particle_duration(asked)
         return result > 0 ? result : nil
-    }
-
-    public static func burstDuration(_ value: Value, maxDuration: Double) -> Double? {
-        guard let asked = field(value, "duration")?.asDouble else { return nil }
-        let result = loom_particle_burst_duration(asked, maxDuration)
-        return result > 0 ? result : nil
-    }
-
-    public static func seed(of id: String) -> UInt64 {
-        let bytes = Array(id.utf8)
-        return loom_particle_seed(bytes, bytes.count)
     }
 
     public struct Area: Equatable {
@@ -60,11 +46,6 @@ public enum LoomParticles {
         package init(center: CGPoint, size: CGSize) {
             self.center = center
             self.size = size
-        }
-
-        public func circle(angle: CGFloat, fraction: CGFloat) -> CGPoint {
-            let point = loom_particle_circle(Double(center.x), Double(center.y), Double(size.width), Double(angle), Double(fraction))
-            return CGPoint(x: point.x, y: point.y)
         }
     }
 
@@ -85,25 +66,11 @@ public enum LoomParticles {
         return cells
     }
 
-    private static func singlePrecision<T: BinaryFloatingPoint>(_ type: T.Type) -> Bool? {
-        if type == Double.self { return false }
-        if type == Float.self { return true }
-        if type == CGFloat.self { return CGFloat.significandBitCount == Float.significandBitCount }
-        return nil
-    }
-
     public static func rateScale<T: BinaryFloatingPoint>(live: T, limit: T) -> T { live > limit ? limit / live : 1 }
 
-    public static func rateScale<T: BinaryFloatingPoint>(_ cells: [LoomParticleCell], limit: T, span: (LoomParticleCell) -> Double) -> T {
-        guard let float = singlePrecision(T.self) else {
-            return rateScale(live: cells.reduce(T.zero) { $0 + T($1.birthRate) * max(T(span($1)), T(shortestLife)) }, limit: limit)
-        }
-        if float {
-            let rates = cells.map { LoomParticleRateF32(birth_rate: Float($0.birthRate), span: Float(span($0))) }
-            return T(loom_particle_cell_rate_scale_f32(rates, rates.count, Float(limit)))
-        }
+    public static func rateScale(_ cells: [LoomParticleCell], limit: Double, span: (LoomParticleCell) -> Double) -> Double {
         let rates = cells.map { LoomParticleRate(birth_rate: $0.birthRate, span: span($0)) }
-        return T(loom_particle_cell_rate_scale(rates, rates.count, Double(limit)))
+        return loom_particle_cell_rate_scale(rates, rates.count, limit)
     }
 
     public static func configuredCells(_ value: Value, image: String, maxDuration: Double, maxParticles: Double, cellLimit: Int? = nil, maxLife: Double? = nil, burst: Double?, span: (LoomParticleCell) -> Double) -> [LoomParticleCell] {
@@ -117,18 +84,6 @@ public enum LoomParticles {
         let rate = rateScale(list, limit: maxParticles) { burst ?? span($0) }
         if rate < 1 { for i in list.indices { list[i].birthRate *= rate } }
         return list
-    }
-
-    public static func evenTimes(count: Int) -> [Double] {
-        guard count > 0 else { return [] }
-        var output = [Double](repeating: 0, count: count)
-        return loom_particle_even_times(&output, count) == LOOM_BRIDGE_DONE ? output : []
-    }
-
-    public static func normalizedTimes(_ given: [Double]) -> [Double] {
-        guard !given.isEmpty else { return [] }
-        var output = [Double](repeating: 0, count: given.count)
-        return loom_particle_normalized_times(given, given.count, &output) == LOOM_BRIDGE_DONE ? output : []
     }
 
     public static func sampleSegment<T: BinaryFloatingPoint>(count: Int, at progress: T, time: (Int) -> T) -> (from: Int, to: Int, fraction: T)? {
@@ -240,11 +195,5 @@ public struct LoomParticleCell: Equatable {
             lifetime = newValue.lifetime
             lifetimeRange = newValue.lifetime_range
         }
-    }
-
-    package mutating func boundLife(to longest: Double) {
-        let life = min(max(Float(lifetime), 0), Float(longest))
-        lifetime = Double(life)
-        lifetimeRange = Double(min(max(Float(lifetimeRange), 0), Float(longest) - life))
     }
 }

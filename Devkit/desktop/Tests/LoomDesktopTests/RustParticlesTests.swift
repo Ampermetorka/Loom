@@ -6,7 +6,7 @@ import XCTest
 final class RustParticlesTests: RustPageTestCase {
     private enum Engine { case swift, page, pageWithState }
 
-    private func film(_ source: String, by engine: Engine, _ active: [Bool], drawnByRust: Bool = true, isPicture: Bool = false, _ steps: [Int: (Screen) -> Void] = [:]) throws -> TestPNG.Picture {
+    private func film(_ source: String, by engine: Engine, _ active: [Bool], isPicture: Bool = false, _ steps: [Int: (Screen) -> Void] = [:]) throws -> TestPNG.Picture {
         let (isWindowActive, capturing) = (Screen.isWindowActive, GlassHost.capturing)
         defer { (Screen.isWindowActive, GlassHost.capturing) = (isWindowActive, capturing) }
         var frame = 0
@@ -19,7 +19,7 @@ final class RustParticlesTests: RustPageTestCase {
                 steps[index]?(screen)
             }
         }, step: 0.05, prepare: { ($0.painter.isActive, $0.painter.glass.keyWindow) = (Screen.isWindowActive, { GlassHost.capturing || Screen.isWindowActive() }) }, staysInRust: false) { screen in
-            XCTAssertEqual(screen.drawsRustPage, engine != .swift && drawnByRust, "\(engine) \(source)")
+            XCTAssertEqual(screen.drawsRustPage, engine != .swift, "\(engine) \(source)")
         }
         return try XCTUnwrap(TestPNG.decode(data))
     }
@@ -66,18 +66,6 @@ final class RustParticlesTests: RustPageTestCase {
         let source = "Particles(playing: on, birthRate: 30, lifetime: 1, velocity: 40, emissionRange: 180, x: x).frame(width: 160, height: 140).id(\"dots\")"
         try compare(source, steps: [4: { $0.show(["on": .bool(false)]) }, 12: { $0.show(["on": .bool(true)]) }])
         try compare(source, steps: [6: { $0.show(["x": .double(0.8)]) }])
-    }
-
-    func testAPageWhoseParticlesRustCannotDrawIsDrawnBySwift() throws {
-        for (particles, after) in [("renderMode: \"additive\"", ""), ("engine: \"spritekit\"", ""), ("image: \"star\", spin: 90", ""), ("renderMode: \"additive\"", ".mask(\"shimmer\")")] {
-            let source = "Particles(birthRate: 30, velocity: 40, \(particles)).frame(width: 160, height: 140)\(after)"
-            for engine in [Engine.page, .pageWithState] {
-                _ = try film(source, by: engine, [true, true, true], drawnByRust: false)
-            }
-            var engines: [Bool] = []
-            _ = try play("state on = false\nZStack { if on { \(source) } }.fillWidth().fillHeight()", inRust: true, [{ _ in }, { $0.show(["on": .bool(true)]) }, { _ in }], staysInRust: false) { engines.append($0.drawsRustPage) }
-            XCTAssertEqual(engines, [true, true, false, false], source)
-        }
     }
 }
 #endif

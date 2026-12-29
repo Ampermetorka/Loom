@@ -4593,22 +4593,16 @@ extern "C" fn loom_particle_project(
 
 use scene::rules::{
     self, LoomParticleArea, LoomParticleCellRates, LoomParticleFade, LoomParticleKeyframe,
-    LoomParticlePoint, LoomParticleRate, LoomParticleRateF32,
+    LoomParticleRate,
 };
 
 const _: () = {
     assert!(size_of::<LoomParticleCellRates>() == 3 * size_of::<f64>());
     assert!(size_of::<LoomParticleKeyframe>() == 5 * size_of::<f64>());
     assert!(size_of::<LoomParticleRate>() == 2 * size_of::<f64>());
-    assert!(size_of::<LoomParticleRateF32>() == 2 * size_of::<f32>());
 };
 
-numbers!(LoomParticleCellRates LoomParticleKeyframe LoomParticleRate LoomParticleRateF32);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_seed(bytes: *const u8, count: usize) -> u64 {
-    guard(0, || lend(bytes, count, |data| data.map_or(0, rules::seed)))
-}
+numbers!(LoomParticleCellRates LoomParticleKeyframe LoomParticleRate);
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_particle_area(
@@ -4621,19 +4615,6 @@ extern "C" fn loom_particle_area(
 ) -> LoomParticleArea {
     guard(LoomParticleArea::default(), || {
         rules::area(width, height, x, y, w, h)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_circle(
-    x: f64,
-    y: f64,
-    width: f64,
-    angle: f64,
-    fraction: f64,
-) -> LoomParticlePoint {
-    guard(LoomParticlePoint::default(), || {
-        rules::circle(x, y, width, angle, fraction)
     })
 }
 
@@ -4655,11 +4636,6 @@ extern "C" fn loom_sprite_change(playing: bool, next: bool, count: usize, reques
 #[unsafe(no_mangle)]
 extern "C" fn loom_particle_duration(value: f64) -> f64 {
     guard(0.0, || rules::duration(value))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_burst_duration(value: f64, maximum: f64) -> f64 {
-    guard(0.0, || rules::burst_duration(value, maximum))
 }
 
 #[unsafe(no_mangle)]
@@ -4692,41 +4668,6 @@ extern "C" fn loom_particle_cell_rate_scale(
             rates.map_or(0.0, |rates| rules::cell_rate_scale(rates, limit))
         })
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_cell_rate_scale_f32(
-    input: *const LoomParticleRateF32,
-    count: usize,
-    limit: f32,
-) -> f32 {
-    guard(0.0, || {
-        lend(input, count, |rates| {
-            rates.map_or(0.0, |rates| rules::cell_rate_scale_f32(rates, limit))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_even_times(output: *mut f64, count: usize) -> u32 {
-    guard(FAILED, || {
-        lend_mut(output, count, |output| {
-            let Some(output) = output else {
-                return REFUSED;
-            };
-            rules::even_times(output);
-            DONE
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_normalized_times(
-    input: *const f64,
-    count: usize,
-    output: *mut f64,
-) -> u32 {
-    fill(input, count, output, count, rules::normalized_times)
 }
 
 #[unsafe(no_mangle)]
