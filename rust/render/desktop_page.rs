@@ -1072,7 +1072,7 @@ impl DesktopPages {
         for (i, (name, id, child)) in source.children[..source.used].iter().enumerate() {
             if source.active_children & (1 << i) == 0 || *id == handle { continue; }
             if child_key(name, handle).0 != handle { continue; }
-            if confirmed(*id, child).is_none() || !picture.child(name, *id, child.background) { return Err(Error::Resource); }
+            if confirmed(*id, child).is_none() || !picture.child(name, *id, child.background, child.media_only) { return Err(Error::Resource); }
             picture.children[picture.used - 1].2.redacting = true;
         }
         picture.place(handle, surface, placing, &[], Split::default())
