@@ -29,9 +29,10 @@ public enum TextEditorMenuPolicy {
     }
 
     public static func sortedReplacementIndices(ranges: [NSRange], inside target: NSRange) -> [Int] {
-        ranges.indices
-            .filter { NSIntersectionRange(ranges[$0], target).length == ranges[$0].length }
-            .sorted { ranges[$0].location > ranges[$1].location }
+        let pairs = ranges.flatMap { [$0.location, $0.length] }
+        var order = [UInt32](repeating: 0, count: ranges.count)
+        let count = loom_editor_replacement_order(pairs, ranges.count, target.location, target.length, &order)
+        return order.prefix(count).map(Int.init)
     }
 
     public static func adjustedSelection(initial: NSRange, scope: NSRange, applied: [LoomTextCheckingSession.AppliedSubstitution]) -> SelectionState {
