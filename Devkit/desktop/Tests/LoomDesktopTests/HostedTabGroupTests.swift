@@ -193,6 +193,18 @@ final class HostedTabGroupTests: LayerWindowTestCase {
         XCTAssertEqual(takeEvents(), ["preview0", "preview2", "drop2", "preview-1"])
     }
 
+    func testTheMarkerLandsOnAComputerThatHasRunForLong() throws {
+        (LoomTabGroup.now, LoomTabGroup.eventTime) = ({ [unowned self] in time + 5000 }, { [unowned self] in time + 5000 })
+        let hosted = try open()
+        press(item(0))
+        drag(item(3))
+        release(item(3))
+        XCTAssertEqual(takeEvents(), ["preview0", "preview3", "drop3", "preview-1"])
+        show(after: 1)
+        XCTAssertEqual(try marker(hosted), slot(3))
+        XCTAssertEqual(hosted.screen.hostedPage?.tabMarker()?.moves, false)
+    }
+
     func testTheReducedMotionOfTheAppMovesTheMarkerAtOnce() throws {
         LoomTabGroup.reduceMotion = { true }
         let hosted = try open()

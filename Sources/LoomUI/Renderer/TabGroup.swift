@@ -6,7 +6,7 @@ import LoomUI
 
 extension Screen {
     var stillsTabs: Bool { hostingView == nil ? reducesMotion : LoomTabGroup.reduceMotion() }
-    var tabEventTime: Double { hostingView == nil ? clock.now : LoomTabGroup.eventTime() }
+    var tabEventTime: Double { hostingView == nil ? clock.now : clock.now + LoomTabGroup.eventTime() - LoomTabGroup.now() }
 }
 #else
 extension Screen {
