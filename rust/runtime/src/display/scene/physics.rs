@@ -372,6 +372,7 @@ struct Simulation {
     shattered: Map<InstanceId, (Body, bool)>,
     drawn: bool,
     reset_pending: bool,
+    refused_at_limit: bool,
     joints: usize,
     joint_limit: usize,
     limit: usize,
@@ -579,6 +580,10 @@ impl Simulations {
             }
             sim.release();
             sim.release_letters();
+            if std::mem::take(&mut sim.refused_at_limit) && sim.has_space() {
+                self.changed = true;
+                moving = true;
+            }
             if sim.camera.is_none() { sim.tracking = None; }
             sim.shattered.retain(|_, (_, drawn)| std::mem::take(drawn));
             for m in sim.members.values_mut() {
@@ -719,6 +724,7 @@ impl Simulation {
             shattered: Map::default(),
             drawn: true,
             reset_pending: false,
+            refused_at_limit: false,
             joints: 0,
             joint_limit,
             limit: limit as usize,
@@ -766,9 +772,17 @@ impl Simulation {
         }
     }
 
+    fn has_space(&self) -> bool {
+        self.members.len() + self.letter_count() < self.config.limit.min(self.limit)
+    }
+
     fn add(&mut self, key: InstanceId, item: Item, position: V2, angle: f32) -> Option<i32> {
         let Item { body, links, label, circle, corner, size, layout, .. } = item;
-        if self.members.len() + self.letter_count() >= self.config.limit.min(self.limit) || !(size[0] > 0. && size[1] > 0.) {
+        if !(size[0] > 0. && size[1] > 0.) {
+            return None;
+        }
+        if !self.has_space() {
+            self.refused_at_limit = true;
             return None;
         }
         let s = self.config.scale;

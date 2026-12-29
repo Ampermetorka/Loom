@@ -695,3 +695,46 @@ Physics(gravity: [0, 0], bounds: false, world: [1000, 200], camera: .follow("her
     assert!(active);
     assert_eq!(run(&[], 180), ([800., 90.], false));
 }
+
+#[test]
+fn a_replacement_at_the_body_limit_gets_the_vacated_slot_on_the_next_draw() {
+    let bytes = compile(
+        r#"
+state items = [1]
+on replace() { items = [2] }
+Physics(maxBodies: 1) {
+    for i in items key i { Rect().frame(width: 20, height: 20).body(.dynamic).id("item\(i)") }
+}.frame(width: 300, height: 200)
+"#,
+    );
+    let s = surface(300., 200.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let old = page.step(&[], &[], s, &mut Host).unwrap();
+    assert_eq!(old.display.drawing().unwrap().physics_stats().unwrap().1, 2);
+    let replaced = page
+        .step(&[Event::Handler("replace", &[])], &[], s, &mut Host)
+        .unwrap();
+    assert!(
+        replaced
+            .session
+            .scene_call("p2d.body", &[Input::Text("item1")], false, |_, body| body
+                == loom_runtime::model::Value::Null)
+            .unwrap()
+    );
+    let reply = page.step(&[], &[], s, &mut Host).unwrap();
+    assert_eq!(
+        reply.display.drawing().unwrap().physics_stats().unwrap().1,
+        2
+    );
+    assert!(
+        reply
+            .session
+            .scene_call(
+                "p2d.body",
+                &[Input::Text("item2")],
+                false,
+                |_, body| matches!(body, loom_runtime::model::Value::Record(_))
+            )
+            .unwrap()
+    );
+}
