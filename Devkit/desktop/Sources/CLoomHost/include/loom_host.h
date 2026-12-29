@@ -773,7 +773,6 @@ bool loom_host_asks(void);
 bool loom_host_watch_main_queue(void);
 bool loom_host_main_queue_waits(void);
 #endif
-#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
 typedef struct { uint8_t *_Nonnull data; size_t length; } LoomClipboardBuffer;
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomClipboardBytes;
 typedef struct { const uint32_t *_Nonnull data; size_t length; } LoomClipboardFormats;
@@ -798,7 +797,6 @@ size_t loom_clipboard_file_path(LoomClipboardBytes address, LoomClipboardBuffer 
 static inline size_t loom_file_path(const uint8_t *_Nonnull address, size_t length, uint8_t *_Nonnull path, size_t count) {
     return count > 0 ? loom_clipboard_file_path((LoomClipboardBytes){address, length}, (LoomClipboardBuffer){path, count}) : 0;
 }
-#endif
 #ifdef _WIN32
 #include <stddef.h>
 void loom_host_run_main_queue(void);
