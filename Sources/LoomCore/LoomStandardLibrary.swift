@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 
 public enum LoomStandardLibrary {
@@ -547,7 +548,9 @@ public enum LoomStandardLibrary {
 
     private static func withoutEmoji(_ text: String) -> String {
         if text.utf8.allSatisfy({ $0 < 0x80 }) { return text }
-        return String(text.filter { !isOnlyEmoji($0) })
+        var bytes = Array(text.utf8)
+        let count = loom_text_without_emoji(&bytes, bytes.count)
+        return count == bytes.count ? text : String(decoding: bytes.prefix(count), as: UTF8.self)
     }
 
     static func resumes(_ args: [Value], _ call: LoomCall, restartIndex i: Int) -> Bool {
@@ -558,50 +561,6 @@ public enum LoomStandardLibrary {
     static func date(_ args: [Value]) -> Date? {
         guard let n = args.first?.asDouble, n.isFinite, abs(n) < 1e12 else { return nil }
         return Date(timeIntervalSince1970: n)
-    }
-
-    static func isOnlyEmoji(_ character: Character) -> Bool {
-        var needsVariationSelector = false
-        var takesSkinTone = false
-        var isJoined = false
-        for scalar in character.unicodeScalars {
-            if needsVariationSelector {
-                guard scalar.value == 0xFE0F || takesSkinTone && scalar.properties.isEmojiModifier else { return false }
-                needsVariationSelector = false
-                continue
-            }
-            takesSkinTone = scalar.properties.isEmojiModifierBase
-            if !isEmojiScalar(scalar) && mayBeEmojiScalar(scalar) {
-                needsVariationSelector = !isJoined
-            } else if !isEmojiScalar(scalar) && scalar.value != 0x200D {
-                return false
-            }
-            isJoined = scalar.value == 0x200D
-        }
-        return !needsVariationSelector
-    }
-
-    static func isEmojiScalar(_ scalar: Unicode.Scalar) -> Bool {
-        if scalar.properties.isEmoji && scalar.properties.isEmojiPresentation { return true }
-        switch scalar.value {
-        case 0x1F600...0x1F64F, 0x1F300...0x1F5FF, 0x1F680...0x1F6FF, 0x1F1E6...0x1F1FF, 0xE0020...0xE007F, 0xFE00...0xFE0F, 0x1F900...0x1F9FF, 0x1F018...0x1F0F5, 0x1F200...0x1F270, 9100...9300, 8400...8447, 0x1F004, 0x1F18E, 0x1F191...0x1F19A, 0x1F5E8, 0x1FA70...0x1FAFF, 0x1F382:
-            return true
-        case 0x2603, 0x265F, 0x267E, 0x2692, 0x26C4, 0x26C8, 0x26CE, 0x26CF, 0x26D1...0x26D3, 0x26E9, 0x26F0...0x26F9, 0x2705, 0x270A, 0x270B, 0x2728, 0x274E, 0x2753...0x2755, 0x274C, 0x2795...0x2797, 0x27B0, 0x27BF:
-            return true
-        default:
-            return false
-        }
-    }
-
-    static func mayBeEmojiScalar(_ scalar: Unicode.Scalar) -> Bool {
-        switch scalar.value {
-        case 0x2A, 0x23, 0x30...0x39, 0xA9, 0xAE, 0x2600...0x26FF, 0x2700...0x27BF, 0x1F100...0x1F1FF:
-            return true
-        case 0x203C, 0x2049, 0x2122, 0x2194...0x2199, 0x21A9, 0x21AA, 0x2139, 0x2328, 0x231A, 0x231B, 0x24C2, 0x25AA, 0x25AB, 0x25B6, 0x25FB...0x25FE, 0x25C0, 0x2934, 0x2935, 0x2B05...0x2B07, 0x2B1B...0x2B1E, 0x2B50, 0x2B55, 0x3030, 0x303D, 0x3297, 0x3299:
-            return true
-        default:
-            return false
-        }
     }
 
     static func implement(_ l: LoomLibraries) {

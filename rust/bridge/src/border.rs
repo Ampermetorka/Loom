@@ -10169,6 +10169,14 @@ control_calls! {
         if overlaps(matched,count,removed,len) { return 0; }
         lend_written(matched,count,|m|lend_written(removed,len,|r|crate::page::merge::retention(m?,r?))).unwrap_or_default()
     };
+    fn loom_text_without_emoji(text:*mut u8,length:usize) -> usize = length, {
+        lend_written(text, length, |bytes| {
+            let bytes = bytes?;
+            let result = loom_runtime::without_emoji(std::str::from_utf8(bytes).ok()?)?;
+            bytes[..result.len()].copy_from_slice(result.as_bytes());
+            Some(result.len())
+        }).unwrap_or(length)
+    };
     fn loom_list_patch_limit(old:usize,new:usize) -> usize = 0, crate::page::merge::patch_limit(old,new);
     fn loom_list_subsequence(input:*const isize,count:usize,output:*mut isize,capacity:usize) -> u32 = FAILED, fill(input,count,output,capacity,crate::page::merge::subsequence);
     fn loom_list_placements(removed:*const isize,count:usize,pairs:*const isize,length:usize,output:*mut isize,capacity:usize) -> u32 = FAILED, fill_from_two((removed,count),(pairs,length),(output,capacity),crate::page::merge::placements);
@@ -11751,6 +11759,18 @@ struct ShownRange {
 }
 
 const NO_RANGE: ShownRange = ShownRange { start: -1, end: -1 };
+
+#[test]
+fn standard_host_formatting_emoji_keeps_utf8_boundaries() {
+    for (input, expected) in [("A👩🏽‍⚕️Б", "AБ"), ("👍", ""), ("漢字", "漢字")] {
+        let mut bytes = input.as_bytes().to_vec();
+        let size = loom_text_without_emoji(bytes.as_mut_ptr(), bytes.len());
+        assert_eq!(&bytes[..size], expected.as_bytes());
+    }
+    let mut invalid = [0xff];
+    assert_eq!(loom_text_without_emoji(invalid.as_mut_ptr(), 1), 1);
+    assert_eq!(invalid, [0xff]);
+}
 
 fn shown_string<T>(text: *const u8, length: usize, work: impl FnOnce(&str) -> Option<T>) -> Option<T> {
     if length > 16 * 1024 * 1024 { return None; }
