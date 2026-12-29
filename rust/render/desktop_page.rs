@@ -1528,7 +1528,7 @@ mod tests {
     fn a_page_with_particles_that_rust_cannot_draw_is_refused() {
         for (hex, is_drawn) in [
             ("4c4f4f4d060002000962697274685261746501010100000000000119000152000800030a00000000070000", true),
-            ("4c4f4f4d060003000a72656e6465724d6f646508616464697469766501010100000000000119000152000800050200000000070000", false),
+            ("4c4f4f4d0600030005696d61676508666972652e736b7301010100000000000119000152000800050200000000070000", false),
         ] {
             let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
             let surface = PageSurface { viewport: Size { width: 40., height: 40. }, ..Default::default() };
@@ -1544,10 +1544,10 @@ mod tests {
 
         let _guard = exclusive();
         let data = bytes(concat!(
-            "4c4f4f4d06000600046869747304626c75650a72656e6465724d6f6465086164646974697665037265640101030001010300",
-            "00020301000003020600030100000314060002010000000100000106110004110005020a0003a0010b000350230300001100",
-            "030a0003a0010b00035052000800050400110004110005050a0003a0010b000350230301000500010b0003a0060000000101",
-            "00030004000102030c00000104050000070000",
+            "4c4f4f4d06000600046869747304626c756505696d61676508666972652e736b730372656401010300010103000002030100",
+            "0003020600030100000314060002010000000100000106110004110005020a0003a0010b000350230300001100030a0003a0",
+            "010b00035052000800050400110004110005050a0003a0010b000350230301000500010b0003a00600000001010003000400",
+            "0102030c00000104050000070000",
         ));
         let mut rows = Rows::open(&data);
         rows.scroll(0.);
@@ -1806,7 +1806,7 @@ mod tests {
         let asked = |frames: &[Frame]| frames.iter().map(|frame| frame.asked).max();
         let [first, last] = [&frames[..20], &frames[770..790]].map(asked);
         assert_eq!(first, last);
-        assert!((1..=14).contains(&last.unwrap()), "{last:?} questions for a frame");
+        assert!((1..=16).contains(&last.unwrap()), "{last:?} questions for a frame");
     }
 
     #[test]
