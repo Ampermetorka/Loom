@@ -7,7 +7,7 @@ final class PortableNavigationTests: XCTestCase {
     func testMovingAnExistingScreenAndReplacingAboveRoot() {
         final class Screen {}
         let root = Screen(), first = Screen(), last = Screen()
-        var stack = ScreenStack(root: root)
+        let stack = LoomNavigationController(root: root)
         XCTAssertNil(stack.pop())
         stack.insert(first, at: 1)
         stack.insert(last, at: 2)
