@@ -844,11 +844,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
         }
         [Input::Text("presentation"), owner, x, y] => {
-            let identity = match owner {
-                Input::Int(key) => key,
-                Input::List(_) => row_ways::rows(page, &[owner])?.pop()??.0 as i64,
-                _ => return None,
-            };
+            let identity = identity(page, owner)?;
             let at = instance(page, identity)?;
             let hit = page.presentation_hit(at, Point { x: number(x)?, y: number(y)? }).ok()??;
             w.put(&identity.to_le_bytes())?;
@@ -884,7 +880,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("gridEdit"), Input::Int(id), offset] => {
             page.capture_host_grid(loom_runtime::identity::InstanceId(id as u64), number(offset).filter(|n| n.is_finite())?);
         }
-        [Input::Text("moveDisplayRow"), Input::Int(id), from, to] => {
+        [Input::Text("moveDisplayRow"), list, from, to] => {
+            let id = identity(page, list)?;
             let at = instance(page, id)?;
             let (from, to) = (integer(from)?, integer(to)?);
             let list = loom_runtime::identity::InstanceId(id as u64);
@@ -2853,6 +2850,14 @@ pub(super) fn instance(page: &loom_runtime::page::Page<'_>, identity: i64) -> Op
     page.snapshot().ok()?.session.instances().iter().position(|item| item.identity.0 == identity as u64).map(|at| at as u32)
 }
 
+fn identity(page: &loom_runtime::page::Page<'_>, owner: Input<'_>) -> Option<i64> {
+    match owner {
+        Input::Int(key) => Some(key),
+        Input::List(_) => Some(row_ways::rows(page, &[owner])?.pop()??.0 as i64),
+        _ => None,
+    }
+}
+
 fn found_mark(mark: Input<'_>) -> Option<(Input<'_>, [f64; 4], Vec<Frame>)> {
     let Input::List(&[way, Input::List(color), Input::List(sides)]) = mark else { return None };
     let numbers = |list: &[Input<'_>]| list.iter().map(|&side| number(side).filter(|side| side.is_finite())).collect::<Option<Vec<_>>>();
@@ -4228,6 +4233,27 @@ fn keyboard_row_uses_the_key_and_preserves_the_previous_height() {
     assert_eq!(answer.len(), 12);
     assert_eq!(answer[..8], identity.to_le_bytes());
     assert_eq!(answer[8..], 0u32.to_le_bytes());
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_row_outside_a_lazy_list_moves_by_the_path_of_its_loop() {
+    let id = super::motion_tests::test_page(r#"
+        HStack(spacing: 0) {
+            for tab in ["a", "b", "c"] key tab { Rect().frame(width: 20, height: 20) }.onMove { emit("move", from, to) }
+        }
+    "#);
+    let nodes = super::with_page_snapshot(id, |s| s.session.instances()[..2].iter().map(|i| i64::from(i.node.0)).collect::<Vec<_>>()).unwrap();
+    let step = |at: usize| [Input::Int(nodes[at]), Input::Int(0), Input::Null];
+    let path = [step(0), step(1)].concat();
+    let order = || super::with_page_snapshot(id, |s| s.session.display_order(s.session.instances()[1].identity).map(<[u32]>::to_vec)).unwrap();
+    let moves = |list, from| query(id, &[Input::Text("moveDisplayRow"), Input::List(list), Input::Int(from), Input::Int(2)]);
+    assert_eq!(order(), None);
+    assert_eq!(moves(&path, 0), Some(vec![1]));
+    assert_eq!(order(), Some(vec![1, 2, 0]));
+    assert_eq!(moves(&path, 3), None);
+    assert_eq!(moves(&step(0), 0), None);
+    assert_eq!(order(), Some(vec![1, 2, 0]));
     assert!(crate::free(id));
 }
 
