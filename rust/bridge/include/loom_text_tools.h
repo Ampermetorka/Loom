@@ -186,7 +186,6 @@ intptr_t loom_label_row_of(const LoomLabelRow *_Nonnull rows, size_t count, intp
 typedef struct {
     bool hosted, isolated, selection, quotes, backgrounds, spoilers, shown, only, piece, strikes, underlined, images;
 } LoomTextPaint;
-size_t loom_text_steps(LoomTextPaint paint, uint32_t *_Nonnull steps, size_t capacity);
 
 #define LOOM_TEXT_SKIP 0u
 #define LOOM_TEXT_LINE 1u
@@ -201,7 +200,7 @@ typedef struct {
     bool drifts, truncated, recolor, native_inks;
 } LoomPaintLine;
 typedef struct { uint32_t mode; intptr_t index; bool save; } LoomLinePaint;
-LoomLinePaint loom_text_line_paint(LoomPaintLine line, const LoomPaintRange *_Nonnull colors, size_t count);
+size_t loom_text_paint(LoomTextPaint paint, uint32_t *_Nonnull steps, size_t capacity, const LoomPaintLine *_Nonnull lines, size_t count, const LoomPaintRange *_Nonnull colors, size_t inks, LoomLinePaint *_Nonnull ops);
 typedef struct { double x, y, width, height; } LoomPaintBounds;
 LoomPaintBounds loom_letter_frame(double x, double y, double lead, double baseline, double left, double right, double ascent, double descent);
 typedef struct { double x, y, a, b, c, d, tx, ty; } LoomLetterTurn;

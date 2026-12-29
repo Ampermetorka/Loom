@@ -1908,24 +1908,70 @@ use loom_render::text::paint;
 
 impl Number for paint::Range {}
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_text_steps(plan: paint::Paint, output: *mut u32, capacity: usize) -> usize {
-    guard(0, || lend_written(output, capacity, |out| {
-        let Some(out) = out else { return 0 };
-        let mut count = 0;
-        plan.walk(|step| {
-            if let Some(slot) = out.get_mut(count) { *slot = step as u32; }
-            count += 1;
-        });
-        if count <= capacity { count } else { 0 }
-    }))
-}
+impl Number for paint::Line {}
+impl Number for paint::LinePaint {}
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_text_line_paint(line: paint::Line, colors: *const paint::Range, count: usize) -> paint::LinePaint {
-    guard(Default::default(), || lend(colors, count, |ranges| {
-        ranges.map(|r| line.paint(r)).unwrap_or_default()
-    }))
+extern "C" fn loom_text_paint(
+    plan: paint::Paint, output: *mut u32, capacity: usize, lines: *const paint::Line, count: usize,
+    colors: *const paint::Range, inks: usize, ops: *mut paint::LinePaint,
+) -> usize {
+    guard(0, || {
+        let mixed = overlaps(lines, count, ops, count) || overlaps(colors, inks, ops, count)
+            || overlaps(lines, count, output, capacity) || overlaps(colors, inks, output, capacity)
+            || overlaps(ops.cast_const(), count, output, capacity);
+        if mixed { return 0 }
+        lend(lines, count, |lines| lend(colors, inks, |colors| lend_mut(ops, count, |ops| lend_mut(output, capacity, |out| {
+            let lines = if count == 0 { &[] } else { lines? };
+            let colors = if inks == 0 { &[] } else { colors? };
+            let out = out?;
+            let mut used = 0;
+            plan.walk(|step| {
+                if let Some(slot) = out.get_mut(used) { *slot = step as u32; }
+                used += 1;
+            });
+            if used > capacity { return None }
+            if count != 0 {
+                for (op, line) in ops?.iter_mut().zip(lines) { *op = line.paint(colors); }
+            }
+            Some(used)
+        })))).unwrap_or(0)
+    })
+}
+
+#[test]
+fn text_paint_plans_the_steps_and_every_line_in_one_call() {
+    let plan = paint::Paint { strikes: true, underlined: true, ..Default::default() };
+    let mut expected = Vec::new();
+    plan.walk(|step| expected.push(step as u32));
+    let line = |top: f64, drifts| paint::Line {
+        span: paint::Range { start: 0, length: 4 },
+        top,
+        bottom: top + 10.,
+        min_y: 0.,
+        max_y: 50.,
+        drifts,
+        ..Default::default()
+    };
+    let lines = [line(-20., false), line(5., false), line(5., true), line(60., false)];
+    let colors = [paint::Range { start: 0, length: 4 }];
+    let mut steps = [0; 12];
+    let mut ops = [paint::LinePaint { mode: paint::Mode::Split, index: 7, save: true }; 4];
+    let used = loom_text_paint(plan, steps.as_mut_ptr(), steps.len(), lines.as_ptr(), lines.len(), colors.as_ptr(), colors.len(), ops.as_mut_ptr());
+    assert_eq!(used, expected.len());
+    assert_eq!(&steps[..used], expected);
+    assert_eq!(ops, lines.map(|line| line.paint(&colors)));
+    assert_eq!((ops[0].mode, ops[3].mode), (paint::Mode::Skip, paint::Mode::Skip));
+    assert!(ops[1].save && !ops[2].save);
+    let used = loom_text_paint(plan, steps.as_mut_ptr(), steps.len(), lines.as_ptr(), lines.len(), std::ptr::null(), 0, ops.as_mut_ptr());
+    assert_eq!(used, expected.len());
+    assert_eq!(ops.map(|op| op.mode), [paint::Mode::Skip, paint::Mode::Line, paint::Mode::Runs, paint::Mode::Skip]);
+    let hosted = paint::Paint { hosted: true, ..Default::default() };
+    assert_eq!(loom_text_paint(hosted, steps.as_mut_ptr(), steps.len(), std::ptr::null(), 0, std::ptr::null(), 0, std::ptr::null_mut()), 4);
+    assert_eq!(loom_text_paint(plan, steps.as_mut_ptr(), 2, lines.as_ptr(), lines.len(), colors.as_ptr(), colors.len(), ops.as_mut_ptr()), 0);
+    assert_eq!(loom_text_paint(plan, steps.as_mut_ptr(), steps.len(), std::ptr::null(), 4, colors.as_ptr(), colors.len(), ops.as_mut_ptr()), 0);
+    assert_eq!(loom_text_paint(plan, steps.as_mut_ptr(), steps.len(), lines.as_ptr(), lines.len(), colors.as_ptr(), colors.len(), std::ptr::null_mut()), 0);
+    assert_eq!(loom_text_paint(plan, steps.as_mut_ptr(), steps.len(), ops.as_ptr().cast(), 1, colors.as_ptr(), colors.len(), ops.as_mut_ptr()), 0);
 }
 
 #[unsafe(no_mangle)]
