@@ -406,6 +406,9 @@ fn a_page_takes_the_theme_of_its_project() {
     fs::create_dir_all(page.0.join("tools/loom")).unwrap();
     fs::rename(page.0.join("look"), page.0.join("tools/loom/theme")).unwrap();
     assert_eq!([shown(&project), shown(&night)], expected);
+    let extremes = themes.replace("[15,", "[0.5,").replace("[16,", "[900,");
+    fs::write(page.0.join("tools/loom/theme/themes.json"), extremes).unwrap();
+    assert_eq!([shown(&project).0, shown(&night).0], [1., 200.]);
 }
 
 #[test]
