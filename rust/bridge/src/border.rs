@@ -10153,6 +10153,7 @@ mod portable_png;
 mod frame_clock;
 mod inline_media;
 mod display_link;
+mod image_cache;
 mod ink;
 mod inspection;
 mod matrix;
