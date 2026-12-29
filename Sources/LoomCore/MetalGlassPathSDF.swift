@@ -7,7 +7,7 @@ extension LoomGlassFieldRect {
         self.init(x: box[0], y: box[1], width: box[2], height: box[3])
     }
 
-    init(_ r: CGRect) {
+    package init(_ r: CGRect) {
         self.init(x: Double(r.origin.x), y: Double(r.origin.y), width: Double(r.size.width), height: Double(r.size.height))
     }
 
