@@ -417,6 +417,7 @@ final class GameCoreTests: Loom2DTestCase {
         XCTAssertEqual(v.runtime.value(of: "active"), .string("run"))
         XCTAssertGreaterThanOrEqual(v.runtime.value(of: "steps")?.asInt ?? 0, 4)
         p.perform("p2d.play", [.string("hero"), .string("jump")])
+        v.updateNow()
         p.tick(1 / 60)
         XCTAssertEqual(v.runtime.value(of: "active"), .string("jump"))
     }
