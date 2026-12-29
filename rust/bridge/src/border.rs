@@ -3368,6 +3368,47 @@ extern "C" fn loom_physics_outline(spec: Collider, width: f64, height: f64, scal
     guard(Outline::default(), || spec.outline([width, height], scale, circle, corner).unwrap_or_default())
 }
 
+use crate::physics_2d::budget::{self as budget_2d, Budget, BudgetInput, RunStats, Usage};
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_page_physics_budget(page: u64, enabled: bool, limits: Budget, input: BudgetInput) -> bool {
+    guard(false, || crate::page::physics_budget(page, enabled.then_some(limits), input).is_some())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_page_physics_run(page: u64, game: bool) -> RunStats {
+    guard(RunStats::default(), || {
+        crate::page::with_page_snapshot(page, |s| s.display.drawing()?.physics_run(game)).flatten().unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_page_physics_usage(page: u64) -> Usage {
+    guard(Usage::default(), || {
+        crate::page::with_page_snapshot(page, |s| s.display.drawing()?.physics_usage()).flatten().unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_2d_run_open() -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, budget_2d::open)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_2d_run_reset(id: u64) {
+    guard((), || { budget_2d::update(id, |r| r.reset()); })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_2d_run_begin(id: u64, input: BudgetInput, game: bool) -> RunStats {
+    guard(budget_2d::stopped(), || budget_2d::update(id, |r| { r.admit(input, game); }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_physics_2d_run_charge(id: u64, limits: Budget, game: bool, actions: u64, seconds: f64, steps: usize, ms: f64) -> RunStats {
+    guard(budget_2d::stopped(), || budget_2d::update(id, |r| { r.account(&limits, game, actions, seconds, steps, ms); }))
+}
+
 use crate::physics_2d::letters::{self as letters_2d, Placement as LetterPlacement, State as LetterState};
 
 impl Number for [f64; 4] {}

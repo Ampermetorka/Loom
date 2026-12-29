@@ -187,6 +187,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func prepareRustPage(_ size: CGSize, _ scale: Double, _ time: Double) -> DisplayPage? {
         painter.resetWake()
+        if document.uses(.physics, .game), !setPhysicsBudget() { return nil }
         if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }
         guard let handle = hostedPage?.handle else { _ = decline("hosted page lost"); return nil }
         if !type.secrets.isEmpty, document.uses(.transition) {
