@@ -12131,6 +12131,39 @@ control_calls! {
         lend(slots, count, |slots| segments::position(x, slots.unwrap_or_default()));
 }
 
+use crate::segments::state::{Picked, Record, Step, whole};
+
+control_calls! {
+    fn loom_segments_follow(state:Record,changed:bool,overlapping:bool,index:isize,has_index:bool,titles:isize,shown:isize) -> Step = state.rejected(),
+        state.follow(changed, overlapping, whole(index, has_index), titles, shown);
+    fn loom_segments_apply(state:Record,look:Look,labels:*const f64,count:usize,index:isize,has_index:bool,position:f64,has_position:bool,titles:isize,resets:bool,clears:bool) -> Step = state.rejected(),
+        lend(labels, count, |labels| state.apply(look, labels.unwrap_or_default(), whole(index, has_index), has_position.then_some(position), titles, resets, clears));
+    fn loom_segments_reveal(state:Record,look:Look,labels:*const f64,count:usize,position:f64) -> Step = state.rejected(),
+        lend(labels, count, |labels| state.reveal(look, labels.unwrap_or_default(), position));
+    fn loom_segments_scroll(state:Record,look:Look,labels:*const f64,count:usize,offset:f64) -> Step = state.rejected(),
+        lend(labels, count, |labels| state.scroll(look, labels.unwrap_or_default(), offset));
+    fn loom_segments_viewport(state:Record,look:Look,labels:*const f64,count:usize) -> Step = state.rejected(),
+        lend(labels, count, |labels| state.viewport(look, labels.unwrap_or_default()));
+    fn loom_segments_select(state:Record,look:Look,spring:f64,position:f64,animated:bool,now:f64,reduce_motion:bool) -> Step = state.rejected(),
+        state.select(look, spring, position, animated, now, reduce_motion);
+    fn loom_segments_press(state:Record,look:Look,labels:*const f64,count:usize,point:LoomVectorPoint,slots:*mut ControlRect,length:usize) -> Step = state.rejected(), {
+        if overlaps(labels, count, slots, length) { return state.rejected(); }
+        lend(labels, count, |labels| lend_written(slots, length, |slots| {
+            state.press(look, labels.unwrap_or_default(), point, slots.unwrap_or_default())
+        }))
+    };
+    fn loom_segments_lift(state:Record,permitted:bool) -> Step = state.rejected(), state.lift(permitted);
+    fn loom_segments_drag(state:Record,look:Look,labels:*const f64,count:usize,slots:*const ControlRect,length:usize,point:LoomVectorPoint) -> Step = state.rejected(),
+        lend(labels, count, |labels| lend(slots, length, |slots| {
+            state.drag(look, labels.unwrap_or_default(), slots.unwrap_or_default(), point)
+        }));
+    fn loom_segments_release(state:Record,look:Look,labels:*const f64,count:usize,slots:*const ControlRect,length:usize,point:LoomVectorPoint) -> Picked = state.unpicked(),
+        lend(labels, count, |labels| lend(slots, length, |slots| {
+            state.release(look, labels.unwrap_or_default(), slots.unwrap_or_default(), point)
+        }));
+    fn loom_segments_cancel(state:Record) -> Step = state.rejected(), state.cancel();
+}
+
 use crate::time_picker::{self, ClockFields, PickerEdit};
 use loom_runtime::controls::pickers;
 
