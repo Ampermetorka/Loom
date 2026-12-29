@@ -1584,7 +1584,7 @@ public final class DesktopStage: LoomWindowSystem {
     func follow(active: Bool) {
         defer { isActive = active }
         if active, let presenter = LoomPresentedWindow.presenter, !isActive || !presenter.hasKeyWindow { presenter.becameKey(window) }
-        if !active, isActive { screen.fieldWithKeyboard?.markedKeys.removeAll() }
+        if !active, isActive { screen.top.markedKeys.removeAll() }
         if active, !isActive, let pane = window.focusTarget as? PlacedPane, pane.isReachable { pane.takeFocus(step: 0) }
     }
 
@@ -2511,7 +2511,7 @@ extension Screen {
 
     var fieldWithKeyboard: Field? { painter.field ?? keyboardChild?.fieldWithKeyboard }
 
-    public func releaseFieldKey(_ name: String) { fieldWithKeyboard?.markedKeys.remove(name) }
+    public func releaseFieldKey(_ name: String) { top.markedKeys[name] = nil }
 
     func releaseKeyboard() {
         unfocus()

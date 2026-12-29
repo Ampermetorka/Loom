@@ -158,7 +158,8 @@ extension Screen {
 
     func rustKey(_ name: String, modifiers: UInt32, window: (() -> Bool)?) {
         let composing = Self.rustTypist === self && Self.composesInRust
-        if !composing, !takesFocusedKey(name), window?() == true { return }
+        let held = Self.rustTypist === self && top.keepsKey(name, modifiers: modifiers, session: Self.rustField.shown.session, marked: composing)
+        if !held, !takesFocusedKey(name), window?() == true { return }
         let flags = [(1, 17), (2, 18), (4, 19), (16, 20)].reduce(UInt32(0)) { modifiers & $1.0 != 0 ? $0 | 1 << $1.1 : $0 }
         if name == "tab" {
             if Self.rustTypist === self, Self.typesCode, sendRust([[.int(11), .string(name), .null, .int(Int(flags))]]) { return }
@@ -169,8 +170,8 @@ extension Screen {
             return _ = sendRust([[.int(15)]], followsTab: true)
         }
         if Self.rustTypist === self, Self.rustField.identity != nil {
-            let before = rustSelection
-            sendRust([[.int(11), .string(name), name.count == 1 ? .string(name) : .null, .int(Int(flags))]])
+            let before = rustSelection, hostBusy = name == "enter" && hosting.map { $0.parent.isBusy($0.element) } == true
+            sendRust([[.int(11), .string(name), name.count == 1 ? .string(name) : .null, .int(Int(flags) | (hostBusy ? 1 << 31 : 0))]])
             return offerRustSelection(unless: before)
         }
         if !takesFocusedKey(name) { return page(name, back: modifiers & 1 != 0, repeats: modifiers & 32 != 0) }

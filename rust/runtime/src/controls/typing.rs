@@ -601,9 +601,10 @@ impl Typing {
                     }
                     Some("return") => {
                         edit.unmark(rules)?;
-                        out.returned = !edit.multiline;
                         if edit.multiline && flags & (SHIFT | OPTION) != 0 && flags & COMMAND == 0 {
                             edit.replace(rules, "\n", EditKind::Typing)?;
+                        } else {
+                            out.returned = true;
                         }
                         self.editing.reset_selection();
                         return Ok(out);

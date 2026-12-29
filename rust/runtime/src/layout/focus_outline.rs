@@ -79,6 +79,21 @@ impl PageLayout {
         }
     }
 
+    pub(crate) fn follow_field_text(&mut self, typing: &mut Typing, rules: &impl crate::controls::characters::Characters) -> Result<()> {
+        let Some(FocusOutline::Field { active, .. }) = &mut self.outline else { return Ok(()) };
+        let edit = &typing.editor.edit;
+        let text = active.edit.text();
+        if typing.identity != active.identity || typing.secure() || edit.marked().is_some()
+            || std::ptr::eq(text, edit.text()) || text == edit.text() { return Ok(()) }
+        typing.follow(rules, text).map_err(|_| crate::values::Error::InvalidReference)?;
+        let edit = &typing.editor.edit;
+        if active.edit.selection() != edit.selection() {
+            active.edit.select(edit.anchor(), edit.caret());
+            self.redraw();
+        }
+        Ok(())
+    }
+
     pub(crate) fn takes_typing(&self) -> bool {
         self.outline.as_ref().is_some_and(|outline| !matches!(outline, FocusOutline::Ring { .. }))
     }

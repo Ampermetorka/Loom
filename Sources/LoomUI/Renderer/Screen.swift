@@ -4211,6 +4211,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return routesKeys && runtime.handle("key", [.string(name), Self.modifiers(modifiers), .bool(modifiers & 32 != 0)], directInput: modifiers & 32 == 0) && !passed
     }
 
+    var markedKeys: [String: UInt32] = [:]
+    func keepsKey(_ name: String, modifiers: UInt32, session: UInt32, marked: Bool) -> Bool {
+        if marked || modifiers & 32 == 0 { markedKeys[name] = marked ? session : nil }
+        return markedKeys[name] == session
+    }
+
     public func key(_ name: String, modifiers: UInt32, window: (() -> Bool)? = nil) {
         guard allowsKeys else { return }
         if runtime.pageSession == nil { wakeHostedPage() }
@@ -4240,7 +4246,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if asksRust, hostHasFocus || Self.rustTypist === self { return rustKey(name, modifiers: modifiers, window: window) }
         #endif
         func addsLine(_ e: Element?) -> Bool { name == "enter" && modifiers & 5 != 0 && !command && e.map(LoomFieldStep.takesLines) == true }
-        if let field = painter.field, let e = field.element, !field.keepsKey(name, modifiers: modifiers) {
+        if let field = painter.field, let e = field.element, !top.keepsKey(name, modifiers: modifiers, session: field.session, marked: field.edit.marked != nil) {
             if !addsLine(e), let key = FieldTexts.key(e), pressed?(key.name, name, field.edit.selection) == true { return }
             if let taken = documentTakes(name, typedInto: e, modifiers: modifiers, window: window) {
                 guard !taken, settleField(field) else { return }

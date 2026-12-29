@@ -3717,6 +3717,13 @@ impl<'doc> Page<'doc> {
         Ok(None)
     }
 
+    pub fn follow_field_text(&mut self, rules: &impl crate::controls::characters::Characters) -> Result<()> {
+        if let Some(typing) = self.interaction.as_mut().and_then(|state| state.typing.as_mut()) {
+            self.layout.follow_field_text(typing, rules)?;
+        }
+        Ok(())
+    }
+
     pub fn field_edit(&self) -> Option<&crate::controls::field::TextEdit> {
         let state = self.interaction.as_ref()?;
         let focused = state.controls.focused(self.session.instances())?;
@@ -3928,6 +3935,13 @@ impl<'doc> Page<'doc> {
         if !outcome.handled {
             return Ok(outcome);
         }
+        const HOST_BUSY: u32 = 1 << 31;
+        let submits = outcome.returned && node.kind == crate::layout::tree::Kind::TextField as u8
+            && props.iter().any(|p| p.key == 35 && p.action.is_some())
+            && !access::is_secret(&self.session, instance)?;
+        outcome.returned &= !multiline && !submits;
+        let submit = submits && !interaction.view.targets()[instance as usize].control.busy
+            && !matches!(input, Typed::Key { flags, .. } if flags & HOST_BUSY != 0);
         self.layout.field_hold = Some((identity, typing.drag.hold()));
         let saved = if secure {
             let current = typing.editor.edit.text();
@@ -3938,9 +3952,9 @@ impl<'doc> Page<'doc> {
         let saved = saved.map(str::to_owned);
         let edit = typing.editor.edit.clone();
         let captured = interaction.controls.capture(&mut self.session);
+        let value = [Input::Text(saved.as_deref().unwrap_or_else(|| edit.text()))];
+        let mut events = Vec::new();
         if let Some(typed) = saved.as_deref() {
-            let value = [crate::session::Input::Text(typed)];
-            let mut events = Vec::new();
             match binding {
                 Some(slot) => {
                     outcome.stored = Some((Keeper::Slot(slot.0), typed.to_string()));
@@ -3955,12 +3969,15 @@ impl<'doc> Page<'doc> {
             if changes {
                 events.push(Event::ActivateWith { instance, property: 36, arguments: &value });
             }
-            if !events.is_empty() {
-                self.session.step_with_more(&mut self.layout, &events)?;
-            }
-            if let Some(element) = self.layout.live(identity) {
-                self.layout.layout.tree.invalidate_from(element);
-            }
+        }
+        if submit {
+            events.push(Event::UserActivation { instance, property: 35, arguments: &value });
+        }
+        if !events.is_empty() {
+            self.session.step_with_more(&mut self.layout, &events)?;
+        }
+        if saved.is_some() && let Some(element) = self.layout.live(identity) {
+            self.layout.layout.tree.invalidate_from(element);
         }
         let update = FieldUpdate { identity, edit: &edit, key_window: !surface.inactive };
         self.present_with_field(surface, host, false, Some(update), Some(captured))?;
