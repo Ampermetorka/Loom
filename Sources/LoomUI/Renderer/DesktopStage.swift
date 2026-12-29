@@ -316,7 +316,7 @@ extension Screen: LoomViewSurface {
             background.map { canvas.fill(bounds, $0) }
             let look = painter.look(element)
             guard !look.hidden else { return }
-            if let redacted {
+            if let redacted = redacted ?? (element === runtime.root && drawsRustPage ? hostedPage?.handle : nil) {
                 shown = loom_host_page_public_picture(redacted, Float(size.width), Float(size.height), Float(scale), -Float(frame.minX), -Float(frame.minY))
                 return
             }

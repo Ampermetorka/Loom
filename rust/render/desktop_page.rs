@@ -1407,11 +1407,13 @@ impl DesktopPage {
                 && self.root.tooltip.is_current(&snapshot)
                 && self.root.edit_menus.is_current(&snapshot)
                 && !self.root.scenes.refining()
+                && !self.root.scenes.assets_changed()
                 && !self.root.tokens.moving
                 && self.root.players.waits(active)
                 && self.children.iter().enumerate().all(|(i, (_, id, page))| {
                     self.active_children & (1 << i) == 0
                         || (!page.scenes.refining()
+                            && !page.scenes.assets_changed()
                             && !page.tokens.moving
                             && !page.scenes.awaits()
                             && loom_bridge::with_page_snapshot(*id, |s| {

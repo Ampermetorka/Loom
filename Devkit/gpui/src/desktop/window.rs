@@ -509,6 +509,12 @@ pub fn loom_host_painted_image(index: u32) -> LoomPaintedImage {
 }
 
 #[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_page_guarded() -> bool {
+    RUST_PAGE.with_borrow(|pages| pages.is_guarded())
+}
+
+#[cfg(feature = "desktop")]
 fn note_rust_page_shield(guarded: bool) {
     #[cfg(feature = "capture")]
     IMAGE_WATCH.with_borrow_mut(|watch| {

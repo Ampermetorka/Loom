@@ -163,9 +163,6 @@ public final class LoomNativeSlotRegistry {
     func clipsToScrollViewport(_ element: Element) -> Bool { slots[ObjectIdentifier(element)]?.control?.clipsToScrollViewport == true }
 
     public func host(of element: Element) -> LoomHost? { slots[ObjectIdentifier(element)]?.host }
-    public func hosts(within container: Element) -> [LoomHost] {
-        owners.values.compactMap { LoomShakeMotion.isDescendant($0.element, of: container) ? $0.host : nil }
-    }
     func element(of host: LoomHost) -> Element? { owners[ObjectIdentifier(host)]?.element }
 
     func focusTarget(of element: Element) -> LoomFocusTarget? {

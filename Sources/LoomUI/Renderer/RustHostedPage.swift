@@ -751,11 +751,12 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         landing = []
         if !ways.isEmpty, observe([.string("landMotions"), .list(ways)]) == nil { return false }
         let signs = new.compactMap { pulse in pulse.row.element.map { Value.list([.int(0), .string($0.style.id), .double(pulse.start)]) } }
-        if !signs.isEmpty, let page {
-            let packet = LoomRustPacket(.list(signs)).bytes
-            guard page.use({ loom_page_point_out($0, packet, packet.count) }).state == LOOM_BRIDGE_DONE else { return false }
-        }
-        return tick()
+        return signs.isEmpty ? tick() : pointOut(signs)
+    }
+
+    func pointOut(_ signs: [Value]) -> Bool {
+        let packet = LoomRustPacket(.list(signs)).bytes
+        return page?.use { loom_page_point_out($0, packet, packet.count) }.state == LOOM_BRIDGE_DONE && tick()
     }
 
     func revealFocus(_ element: Element) {

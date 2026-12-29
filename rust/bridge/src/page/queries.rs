@@ -456,6 +456,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
+        [Input::Text("shakeOffset"), Input::Text(name)] => {
+            let at = page.named_instance(name)? as usize;
+            let s = page.snapshot().ok()?;
+            if loom_runtime::controls::field_capture::protected_ancestor(s.session, at) { return None; }
+            w.floats(&[s.layout.shake_offset(s.layout.element(at)?)?])?;
+        }
         [Input::Text("ringFraction"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
             let snapshot = page.snapshot().ok()?;

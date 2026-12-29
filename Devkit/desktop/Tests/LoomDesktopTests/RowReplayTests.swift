@@ -1003,8 +1003,7 @@ final class RowReplayTests: ScreenTestCase {
         """)
         let size = CGSize(width: 16, height: 32)
         func icon(reusing: Bool, replacing: Bool) throws -> Data {
-            let screen = try Screen(document: document, title: "", size: size, state: [:])
-            screen.runtime.trust = .app
+            let screen = try Screen(document: document, title: "", size: size, state: [:], trust: .app)
             screen.painter.reusesRows = reusing
             let id = loom_image_create()
             defer { loom_image_close(id) }
