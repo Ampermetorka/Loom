@@ -36,6 +36,10 @@ impl Art {
         let scene = s.display.drawing()?;
         let paint = loom_render::page_paint::PagePaint::new(s.session);
         let mut pictures = Vec::new();
+        let mut flips = scene.swaps().iter().filter(|swap| swap.motion.is_some_and(|motion| {
+            motion.movement == loom_render::drawing::SwapMove::Flip && motion.progress >= 0.5
+        })).peekable();
+        let mut flip_end = 0;
         let wanted = |kind| matches!(kind, Kind::Media | Kind::Image);
         paint.visit_controls(s.layout, scene, true, wanted, |index, kind, layer, t, opacity, hidden, projected| {
             if loom_runtime::controls::field_capture::protected_ancestor(s.session, layer.instance as usize) { return Ok(()) }
@@ -51,7 +55,10 @@ impl Art {
                 };
                 let (tx, ty) = t.apply(f.x, f.y);
                 let place = Affine { a: t.a, b: t.b, c: t.c, d: t.d, tx, ty };
-                pictures.push((index, Picture { name: name.as_ref().into(), place, size: [f.width, f.height], opacity, projected, hidden }));
+                while let Some(swap) = flips.next_if(|swap| swap.range.start as usize <= index) {
+                    flip_end = flip_end.max(swap.range.start as usize + swap.range.count as usize);
+                }
+                pictures.push((index, Picture { name: name.as_ref().into(), place, size: [f.width, f.height], opacity, projected: projected || index < flip_end, hidden }));
             }
             Ok(())
         }).ok()?;

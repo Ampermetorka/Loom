@@ -254,13 +254,12 @@ final class ChildSwapTests: DesktopTextTestCase {
     func testAFlippingCardIsDrawnWithDepth() throws {
         guard loom_glass_supported() else { return }
         let screen = try open("flip", new: "Image(\"new\")")
-        var deep = false
-        screen.painter.art = { _, canvas, _ in
-            deep = canvas.frame != nil
-            return true
+        func deep() throws -> Bool {
+            let images = try XCTUnwrap(screen.hostedPage?.presentedArt())
+            return images.last { $0.name == "new" }?.projected == true
         }
         turn(screen, to: 1, at: 1)
-        XCTAssertFalse(deep)
+        XCTAssertFalse(try deep())
         let view = ##"ZStack { if on { Rect().fill("#0000ff") } else { Rect().fill("#ff0000") } }.frame(width: 80, height: 40).contentTransition("flip")"##
         var width = 81
         for step in 1...3 {
@@ -268,9 +267,8 @@ final class ChildSwapTests: DesktopTextTestCase {
             let red = stride(from: 40 * face.width * 4, to: 41 * face.width * 4, by: 4).filter { face.rgba[$0] > face.rgba[$0 + 2] }.count
             XCTAssertTrue(red > 0 && red < width, "\(step) \(red)")
             width = red
-            deep = false
             screen.frame(size, scale: 1, time: 1.2 + Double(step) * 0.05)
-            XCTAssertTrue(deep, "\(step)")
+            XCTAssertTrue(try deep(), "\(step)")
         }
     }
 
