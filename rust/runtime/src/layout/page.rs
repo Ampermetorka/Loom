@@ -2370,7 +2370,8 @@ impl PageLayout {
                 let fade = last(props, &[127]);
                 if fade.is_some() {
                     let tint = next.paint.tint.shown().map(|ink| self.theme.rgba(ink));
-                    self.image_fades.update(e, session.values(), fade, last(props, &[IMAGE]), tint)?;
+                    let name = last(props, &[self.state_image(e).unwrap_or(IMAGE)]);
+                    self.image_fades.update(e, session.values(), fade, name, tint)?;
                     side |= side::IMAGE_FADE;
                 } else if side & side::IMAGE_FADE != 0 {
                     self.image_fades.forget(e);

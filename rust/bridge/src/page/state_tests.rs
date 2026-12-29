@@ -1206,6 +1206,117 @@ fn page_pointer_dispatches_only_the_hit_text_and_tracks_hover() {
     }
 }
 
+type Fade = (String, Option<[f64; 4]>, f32);
+
+fn draw_page(page: u64, now: f64) {
+    let surface = list(&[int(100), int(80), num(now), int(1), int(1), int(4096), vec![0], int(0)]);
+    ask(page, &[text("render"), surface, list(&[])]).unwrap();
+}
+
+fn image_fades(page: u64) -> (Vec<Fade>, bool) {
+    crate::with_page_snapshot(page, |shown| {
+        let elements = (0..shown.session.instances().len()).filter_map(|at| shown.layout.element(at));
+        let fades = elements.filter_map(|e| shown.layout.image_fade(e)).map(|(name, tint, progress)| (name.to_owned(), tint, progress));
+        (fades.collect(), shown.moves_on)
+    }).unwrap()
+}
+
+const RED: Option<[f64; 4]> = Some([1., 0., 0., 1.]);
+const BLUE: Option<[f64; 4]> = Some([0., 0., 1., 1.]);
+
+fn fading(old: &str, tint: Option<[f64; 4]>, progress: f32) -> (Vec<Fade>, bool) { (vec![(old.to_owned(), tint, progress)], true) }
+
+#[test]
+fn an_image_fades_into_its_look_under_the_pointer_and_back() {
+    let away = [-1., -1.];
+    let up = [vec![0], vec![1]];
+    let still = (Vec::new(), false);
+    for (look, [rest, hover, press]) in [
+        (r##".tint("#ff0000").hoverTint("#0000ff").pressTint("#00ff00")"##, [("dim", RED), ("dim", BLUE), ("dim", Some([0., 1., 0., 1.]))]),
+        (r##".tint("#ff0000").hoverImage("lit").pressImage("pushed")"##, [("dim", RED), ("lit", RED), ("pushed", RED)]),
+    ] {
+        let page = PointerPage::open(&format!(r#"
+            VStack {{ Image("dim"){look}.crossfade(0.2).frame(width: 80, height: 24) }}.onTap {{}}.id("target")
+        "#));
+        let at = page.center();
+        let expect = |now, fade: &(Vec<Fade>, bool)| {
+            draw_page(page.0, now);
+            assert_eq!(&image_fades(page.0), fade, "{look} at {now}");
+        };
+        expect(3., &still);
+        page.send_at(2, at, &up, 4.);
+        expect(4., &fading(rest.0, rest.1, 0.));
+        expect(4.125, &fading(rest.0, rest.1, 0.625));
+        page.send_at(2, away, &up, 4.125);
+        expect(4.125, &fading(hover.0, hover.1, 0.));
+        expect(4.25, &fading(hover.0, hover.1, 0.625));
+        expect(4.375, &still);
+        page.send_at(2, at, &up, 6.);
+        expect(6., &fading(rest.0, rest.1, 0.));
+        expect(6.25, &still);
+        page.send_at(0, at, &[int(1)], 7.);
+        expect(7., &fading(hover.0, hover.1, 0.));
+        expect(7.25, &still);
+        page.send_at(1, at, &up, 8.);
+        expect(8., &fading(press.0, press.1, 0.));
+        expect(8.25, &still);
+    }
+}
+
+#[test]
+fn an_image_without_a_fade_a_name_or_another_look_changes_at_once() {
+    for image in [
+        r##"Image("dim").tint(on ? "#0000ff" : "#ff0000").hoverTint("#0000ff")"##,
+        r##"Image("dim").tint(on ? "#0000ff" : "#ff0000").hoverTint("#0000ff").crossfade(0)"##,
+        r##"Image("dim").hoverImage(on ? "a" : "b")"##,
+        r##"Image("").tint(on ? "#0000ff" : "#ff0000").hoverTint("#0000ff").crossfade(0.2)"##,
+        r##"Image("dim").tint(on ? "#ff0000" : "red").tint("#ff0000").hoverTint("#ff0000").pressTint("#ff0000").crossfade(0.2)"##,
+    ] {
+        let page = PointerPage::open(&format!(r#"
+            state on = false
+            VStack {{ {image}.frame(width: 80, height: 24) }}.onTap {{ on = !on }}.id("target")
+        "#));
+        let at = page.center();
+        draw_page(page.0, 3.);
+        for (now, kind, extra) in [(4., 2, vec![vec![0], vec![1]]), (5., 0, vec![int(1)]), (6., 1, vec![vec![0], vec![1]])] {
+            page.send_at(kind, at, &extra, now);
+            draw_page(page.0, now);
+            assert_eq!(image_fades(page.0).0, [], "{image} at {now}");
+        }
+    }
+}
+
+#[test]
+fn a_theme_fades_only_the_drawn_images_whose_tint_it_changes() {
+    let opened = PointerPage::open(r##"
+        state on = false
+        on show() { on = true }
+        VStack { if on {
+        Image("themed").tint(.accent).crossfade(0.2).frame(width: 20, height: 20)
+        Image("plain").crossfade(0.2).frame(width: 20, height: 20)
+        Image("fixed").tint("#ff0000").crossfade(0.2).frame(width: 20, height: 20)
+        Image("sharp").tint(.accent).frame(width: 20, height: 20)
+        } }
+    "##);
+    let page = opened.0;
+    let wear = |color: Option<[f64; 4]>| {
+        let palette = [vec![7, 1, 0, 0, 0], text("accent")[1..].to_vec(), list(&color.unwrap().map(num))].concat();
+        ask(page, &[text("theme"), palette, vec![0]]).unwrap();
+    };
+    ask(page, &[text("send"), num(1.), list(&[int(1), text("show"), list(&[])])]).unwrap();
+    wear(RED);
+    draw_page(page, 1.);
+    assert_eq!(image_fades(page), (Vec::new(), false));
+    wear(RED);
+    draw_page(page, 2.);
+    assert_eq!(image_fades(page), (Vec::new(), false));
+    wear(BLUE);
+    draw_page(page, 3.);
+    assert_eq!(image_fades(page), fading("themed", RED, 0.));
+    draw_page(page, 3.25);
+    assert_eq!(image_fades(page), (Vec::new(), false));
+}
+
 #[test]
 fn the_host_schedules_holds_from_the_pointer_reply_as_in_swift() {
     let document = include_str!("../../../runtime/tests/fixtures/presses.txt").trim();
