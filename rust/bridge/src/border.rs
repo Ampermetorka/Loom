@@ -5228,6 +5228,26 @@ extern "C" fn loom_particle_fade(
     })
 }
 
+mod scene_frame;
+use scene_frame::{LoomSceneDraw, LoomSceneFrame};
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scene_frame(
+    source: *const u32,
+    length: usize,
+    draws: *mut LoomSceneDraw,
+    count: usize,
+) -> LoomSceneFrame {
+    guard(LoomSceneFrame::default(), || {
+        if overlaps(source, length, draws, count) {
+            return LoomSceneFrame::default();
+        }
+        lend(source, length, |words| {
+            lend_mut(draws, count, |out| scene_frame::plan(words?, out?))
+        }).unwrap_or_default()
+    })
+}
+
 use crate::pose::{
     self, LoomJointKey, LoomJointTrack, LoomPoseBounds, LoomPoseJoint,
     LoomPoseSample,

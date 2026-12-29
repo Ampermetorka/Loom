@@ -2381,56 +2381,43 @@ final class SceneRenderer {
 
     func drawNative(_ frame: [UInt32], resource: (UInt64, Int, UInt32) -> [UInt32]?, snapshot: MTLTexture? = nil) -> Bool {
         let first = 8 + Self.uniformBytes / 4
-        guard !releasedOffscreen, frame.count >= first, frame.count <= 1 << 26, frame[5] & ~127 == 0 else { return false }
-        let text = frame[5] & 1 != 0
+        guard !releasedOffscreen, (first...1 << 26).contains(frame.count), Int(frame[6]) <= frame.count / 28 else { return false }
+        let count = Int(frame[6]), joints = Int(frame[7])
+        var draws = [LoomSceneDraw](repeating: .init(), count: count)
+        let plan = loom_scene_frame(frame, frame.count, &draws, count)
         let size = SIMD2(Int(frame[2]), Int(frame[3]))
-        guard text || (msaaColor?.width == size.x && msaaColor?.height == size.y && msaaDepth != nil && msaaColor?.pixelFormat == pixelFormat),
-              (frame[5] & 2 != 0) == (pixelFormat == .bgra8Unorm_srgb) else { return false }
-        let count = Int(frame[6]), joints = Int(frame[7]), mapped = frame[5] & 4 != 0
-        let bones = first + count * 20, descriptors = bones + joints * 16
-        let maps = descriptors + count * 8, alpha = maps + (mapped ? count * 8 : 0)
-        let blends = frame[5] & 8 != 0, emission = frame[5] & 16 != 0
-        guard frame.count >= alpha, !blends || frame.count > alpha else { return false }
-        let glow = alpha + (blends ? 1 + Int(frame[alpha]) : 0)
-        let tilt = glow + (emission ? count * 8 : 0), shifted = frame[5] & 32 != 0
-        let gloss = tilt + (shifted ? 4 : 0), linear = frame[5] & 2 != 0
+        let text = plan.ascii, linear = plan.linear, table = plan.table
+        guard plan.valid, !plan.shifted || !layer.framebufferOnly, linear == (pixelFormat == .bgra8Unorm_srgb),
+              text || (msaaColor?.width == size.x && msaaColor?.height == size.y && msaaDepth != nil && msaaColor?.pixelFormat == pixelFormat) else { return false }
         let pipes = linear ? LinearPipelines3D.shared(metal.device) : nil
-        let table = gloss + (linear ? 40 * count : 0), letters = frame[5] & 64 != 0
-        guard !shifted || !layer.framebufferOnly, !linear || pipes != nil && !shifted && !letters,
-              text ? frame.count >= table + 37 && !letters && !linear && !shifted : letters ? frame.count >= table + 2 : frame.count == table else { return false }
+        guard !linear || pipes != nil else { return false }
         var characters: AsciiFrame?
         if text {
-            let header = Int(frame[table + 8]), sets = header & 255, rects = header >> 8 & 255, level = header >> 16
-            let start = table + 9 + 4 * (rects + 2 * sets)
-            guard sets <= 8, rects <= 32, (2...4).contains(level), start <= frame.count else { return false }
+            let rects = plan.rects, sets = plan.sets
             func vectors(_ offset: Int, _ count: Int) -> [F4] {
                 (offset..<(offset + count)).map { i in
                     let j = table + 9 + 4 * i
                     return F4(Float(bitPattern: frame[j]), Float(bitPattern: frame[j + 1]), Float(bitPattern: frame[j + 2]), Float(bitPattern: frame[j + 3]))
                 }
             }
-            let words = frame[start...]
+            let words = frame[plan.style...]
             if nativeStyle?.words.elementsEqual(words) != true {
                 let style = Array(words)
                 guard let config = Ascii3DConfig(settings: style) else { return false }
                 nativeStyle = (style, config)
             }
-            guard let config = nativeStyle?.config,
-                  frame[table..<(table + 6)].allSatisfy({ (1...16384).contains($0) }) else { return false }
+            guard let config = nativeStyle?.config else { return false }
             func pair(_ i: Int) -> SIMD2<Int> { SIMD2(Int(frame[table + i]), Int(frame[table + i + 1])) }
             let layout = AsciiGrid3D(cellPixels: pair(0), grid: pair(2), sceneSize: pair(4))
             characters = AsciiFrame(config: config, background: frame[4], fogColor: frame[table + 6], time: Float(bitPattern: frame[table + 7]), scale: 1,
-                                    fineRects: vectors(0, rects), fineLevel: level, sets: vectors(rects, sets), tints: vectors(rects + sets, sets))
+                                    fineRects: vectors(0, rects), fineLevel: plan.level, sets: vectors(rects, sets), tints: vectors(rects + sets, sets))
             guard prepareAscii(characters, target: size, textureCap: 0, layout: layout) != nil else { return false }
         }
         let cells = text ? ascii : nil
-        let entries = letters ? Int(frame[table]) : 0
         var glyphs: GlyphResources?, extra: MTLTexture?
         glyphsPending = false
-        if letters {
-            let scalars = table + 2 + entries * 20
-            guard (1...128).contains(entries), frame[table + 1] <= LoomGlyphScalars.maxPerScene,
-                  frame.count == scalars + Int(frame[table + 1]) else { return false }
+        if plan.glyphs {
+            let scalars = plan.scalars
             glyphs = metal.glyphResources(wait: snapshot != nil)
             let atlas = extraGlyphTexture(Array(frame[scalars...]), wait: snapshot != nil)
             glyphsPending = glyphs == nil && !metal.glyphsUnavailable || atlas.pending
@@ -2443,26 +2430,11 @@ final class SceneRenderer {
                 nativeGlyphs = (words, buffer)
             }
         }
-        func id(_ offset: Int) -> UInt64 { UInt64(frame[offset]) | UInt64(frame[offset + 1]) << 32 }
-        let generation = id(0)
+        let generation = plan.generation
         var visible: [UInt64: (vertices: MTLBuffer, indices: MTLBuffer)] = [:]
         var textures: [UInt64: MTLTexture] = [:]
-        func textureID(_ i: Int, _ slot: Int) -> UInt64 {
-            if slot == 3 { return emission ? id(glow + i * 8) : 0 }
-            if mapped { return id(maps + i * 8 + slot * 2) }
-            let mask: UInt32 = slot == 0 ? 16 : 1 << (23 + slot)
-            return frame[first + i * 20 + 17] & mask != 0 ? UInt64(1 + 3 * i + slot) : 0
-        }
-        var triangles = 0
-        for i in 0..<count {
-            let d = descriptors + i * 8, mesh = id(d)
-            let vertices = Int(frame[d + 3]), indices = Int(frame[d + 4])
-            let stride = Int(frame[d + 2]), mode = frame[d + 5] & 3
-            let instance = first + i * 20
-            guard stride == 20 || !text && stride == 64, mode != 3, stride == 64 || mode == 0,
-                  frame[instance + 17] & 3 != 3 || stride == 20 && Int((frame[instance + 17] >> 8) & 127) < entries,
-                  Int(frame[instance + 18]) + Int(frame[instance + 19]) <= joints,
-                  vertices > 0, indices > 0, indices % 3 == 0 else { return false }
+        for (i, draw) in draws.enumerated() {
+            let mesh = draw.mesh, vertices = draw.vertices, indices = draw.indices, stride = draw.stride
             if let cached = visible[mesh] ?? nativeMeshes[mesh] {
                 guard cached.vertices.length == vertices * stride, cached.indices.length == indices * 4 else { return false }
                 visible[mesh] = cached
@@ -2474,10 +2446,9 @@ final class SceneRenderer {
                 visible[mesh] = (vb, ib)
             }
             if stride == 64 {
-                for slot in 0..<(emission ? 4 : 3) {
-                    let key = textureID(i, slot)
+                for (slot, key) in [draw.color, draw.relief, draw.finish, draw.light].enumerated() {
                     if key == 0 || textures[key] != nil { continue }
-                    if mapped || slot == 3, let texture = nativeTextures[key] {
+                    if plan.mapped || slot == 3, let texture = nativeTextures[key] {
                         textures[key] = texture
                     } else {
                         guard let data = resource(generation, i, UInt32(slot + 2)), data.count >= 2 else { return false }
@@ -2489,22 +2460,19 @@ final class SceneRenderer {
                     }
                 }
             }
-            triangles += indices / 3
         }
         nativeMeshes = visible
-        nativeTextures = mapped || emission ? textures : [:]
-        let shadows = !linear && Float(bitPattern: frame[8 + 9 * 4 + 3]) > 0.5
+        nativeTextures = plan.mapped || plan.emission ? textures : [:]
+        let shadows = plan.shadow > 0
         if shadows {
-            let size = Float(bitPattern: frame[8 + 13 * 4 + 3])
-            guard size > 0, size <= 4096 else { return false }
-            ensureShadowMap(Int(size))
+            ensureShadowMap(plan.shadow)
             guard shadowMap != nil else { return false }
         }
         guard let target = nextTarget(snapshot), target.texture.width == size.x, target.texture.height == size.y,
               target.texture.pixelFormat == pixelFormat, target.texture.sampleCount == 1,
               let commands = metal.queue.makeCommandBuffer(), inFlight.wait(timeout: .now()) == .success else { return false }
         let uniforms = Array(frame[8..<(linear ? 8 + MemoryLayout<LinearUniforms3D>.stride / 4 : first)])
-        let matrices = Array(frame[bones..<descriptors])
+        let matrices = Array(frame[plan.bones..<plan.descriptors])
         let jointBuffer = matrices.count > 1024 ? metal.device.makeBuffer(bytes: matrices, length: matrices.count * 4, options: .storageModeShared) : nil
         var calls = 0
         func encode(_ pass: MTLRenderPassDescriptor, shadow: Bool) -> Bool {
@@ -2518,46 +2486,43 @@ final class SceneRenderer {
                 enc.setVertexBytes(matrices, length: matrices.count * 4, index: 3)
             }
             func draw(_ i: Int, count: Int, clear: Bool) -> Bool {
-                let d = descriptors + i * 8, flags = frame[d + 5], coverage = flags & 3
-                let g = visible[id(d)]!
-                let glyph = letters && frame[first + i * 20 + 17] & 3 == 3
-                let cull = flags & 12 == 4 && !(shadow && glyph)
+                let item = draws[i]
+                let g = visible[item.mesh]!
+                let cull = item.cull && !(shadow && item.glyph)
                 if let pipes {
-                    let offset = gloss + i * 40
+                    let offset = plan.gloss + i * 40
                     let material = Array(frame[offset..<(offset + 40)])
-                    enc.setRenderPipelineState(frame[d + 2] == 20 ? pipes.mesh : pipes.model)
+                    enc.setRenderPipelineState(item.stride == 20 ? pipes.mesh : pipes.model)
                     enc.setVertexBytes(material, length: MemoryLayout<GlossUniforms3D>.stride, index: 1)
                     enc.setFragmentBytes(material, length: MemoryLayout<GlossUniforms3D>.stride, index: 0)
-                    func map(_ slot: Int) -> LinearPipelines3D.Map? {
-                        guard let texture = textures[textureID(i, slot)], let sampler = metal.repeatSampler else { return nil }
+                    func map(_ key: UInt64) -> LinearPipelines3D.Map? {
+                        guard let texture = textures[key], let sampler = metal.repeatSampler else { return nil }
                         return (texture, sampler)
                     }
-                    pipes.bindMaps(enc, metal: metal, base: map(0), glow: map(3), relief: textures[textureID(i, 1)], finish: textures[textureID(i, 2)])
-                } else if glyph {
+                    pipes.bindMaps(enc, metal: metal, base: map(item.color), glow: map(item.light), relief: textures[item.relief], finish: textures[item.finish])
+                } else if item.glyph {
                     guard let pipeline = shadow ? glyphs?.shadowCutout : glyphs?.pipelines?.main else { return false }
                     enc.setRenderPipelineState(pipeline)
-                } else if frame[d + 2] == 20 {
+                } else if item.stride == 20 {
                     guard let pipeline = shadow ? metal.shadow : text ? metal.gbufferPipelines?.main : metal.main else { return false }
                     enc.setRenderPipelineState(pipeline)
                 } else {
                     let solid = shadow ? metal.modelShadow : metal.modelMain
                     let cut = shadow ? metal.modelShadowCutout : metal.modelCut
-                    guard let pipeline = clear ? metal.modelBlend : coverage == 0 ? solid : cut else { return false }
+                    guard let pipeline = clear ? metal.modelBlend : item.coverage == 0 ? solid : cut else { return false }
                     enc.setRenderPipelineState(pipeline)
-                    if !shadow || coverage != 0 {
-                        let threshold: Float = coverage == 1 ? Float(bitPattern: frame[d + 6]) - 0.001 : coverage == 2 && !clear ? 0.999 : -1
-                        let e = glow + i * 8
-                        let tint = emission ? F4(Float(bitPattern: frame[e + 2]), Float(bitPattern: frame[e + 3]), Float(bitPattern: frame[e + 4]), 0) : F4.zero
-                        let light = textures[textureID(i, 3)]
-                        let surface: [F4] = [tint, F4(threshold, clear ? 1 : 0, light == nil ? 0 : 1, Float(bitPattern: frame[d + 7]))]
+                    if !shadow || item.coverage != 0 {
+                        let tint = F4(item.red, item.green, item.blue, 0)
+                        let light = textures[item.light]
+                        let surface: [F4] = [tint, F4(clear ? -1 : item.threshold, clear ? 1 : 0, light == nil ? 0 : 1, item.normal)]
                         enc.setFragmentBytes(surface, length: MemoryLayout<ModelSurface3D>.stride, index: 4)
-                        enc.setFragmentTexture(textures[textureID(i, 0)] ?? metal.whiteTexture, index: 1)
-                        enc.setFragmentSamplerState(metal.modelSampler(mapped ? frame[maps + i * 8 + 6] : 0), index: 1)
+                        enc.setFragmentTexture(textures[item.color] ?? metal.whiteTexture, index: 1)
+                        enc.setFragmentSamplerState(metal.modelSampler(item.sampler), index: 1)
                         if !shadow {
                             enc.setFragmentTexture(light ?? metal.whiteTexture, index: 4)
-                            enc.setFragmentTexture(textures[textureID(i, 1)] ?? metal.whiteTexture, index: 5)
-                            enc.setFragmentTexture(textures[textureID(i, 2)] ?? metal.whiteTexture, index: 6)
-                            enc.setFragmentSamplerState(metal.modelSampler(emission ? frame[e + 5] : 0), index: 3)
+                            enc.setFragmentTexture(textures[item.relief] ?? metal.whiteTexture, index: 5)
+                            enc.setFragmentTexture(textures[item.finish] ?? metal.whiteTexture, index: 6)
+                            enc.setFragmentSamplerState(metal.modelSampler(item.light_sampler), index: 3)
                         }
                     }
                 }
@@ -2575,22 +2540,18 @@ final class SceneRenderer {
             }
             var i = 0
             while i < count {
-                let d = descriptors + i * 8
-                var end = i + 1
-                if !linear, !letters, frame[d + 2] == 20 {
-                    while end < count && (end - i + 1) * Self.instanceStride <= 4096 && id(descriptors + end * 8) == id(d) && frame[descriptors + end * 8 + 5] == frame[d + 5] { end += 1 }
-                }
-                guard draw(i, count: end - i, clear: false) else { return false }
-                i = end
+                let group = draws[i].group
+                guard draw(i, count: group, clear: false) else { return false }
+                i += group
             }
-            if !linear && !shadow && blends {
+            if !linear && !shadow && plan.blends {
                 guard let depth = metal.depthRead else { return false }
                 enc.setDepthStencilState(depth)
-                for index in frame[(alpha + 1)..<glow] {
-                    guard index < count, frame[descriptors + Int(index) * 8 + 5] & 3 == 2, draw(Int(index), count: 1, clear: true) else { return false }
+                for index in frame[(plan.alpha + 1)..<plan.glow] {
+                    guard draw(Int(index), count: 1, clear: true) else { return false }
                 }
             }
-            if !linear, !shadow, Float(bitPattern: frame[8 + 22 * 4 + 1]) > 0 {
+            if !shadow && plan.vignette {
                 calls += vignette(enc, pipeline: metal.vignette)
             }
             return true
@@ -2608,12 +2569,13 @@ final class SceneRenderer {
             calls += cells.encode(commands, target: target.texture, config: frame.config, background: frame.background, fogColor: frame.fogColor, time: frame.time,
                                   fineRects: frame.fineRects, fineLevel: frame.fineLevel, nodeSets: frame.sets, nodeTints: frame.tints)
         }
-        if shifted, let sampler = metal.linearSampler {
+        if plan.shifted, let sampler = metal.linearSampler {
+            let tilt = plan.tilt
             let effect = TiltShift3D(focus: Float(bitPattern: frame[tilt]), band: Float(bitPattern: frame[tilt + 1]), blur: Float(bitPattern: frame[tilt + 2]))
             let input = TiltShiftFrame(effect: effect, pixelsPerPoint: Float(bitPattern: frame[tilt + 3]))
             calls += tiltShiftPass.encode(commands, target: target.texture, frame: input, device: metal.device, sampler: sampler, wait: snapshot != nil)
         }
-        return finish(commands, target: target.drawable, calls: calls, instances: count, triangles: triangles)
+        return finish(commands, target: target.drawable, calls: calls, instances: count, triangles: plan.triangles)
     }
 
     func draw(_ scene: Scene3DModel, uniforms: inout Uniforms3D, planes: [F4], clear: MTLClearColor, shadows: Bool, triangleCap: Int, panels: [PanelDraw] = [], snapshot: MTLTexture? = nil, ascii asciiFrame: AsciiFrame? = nil, textureCap: Int = 0, tiltShift: TiltShiftFrame? = nil) -> Bool {

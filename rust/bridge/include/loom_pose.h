@@ -4,6 +4,58 @@
 #include "loom_terrain_particles.h"
 #include "loom_morph.h"
 
+typedef struct {
+    uint64_t mesh;
+    uint64_t color;
+    uint64_t relief;
+    uint64_t finish;
+    uint64_t light;
+    size_t vertices;
+    size_t indices;
+    size_t stride;
+    size_t group;
+    uint32_t coverage;
+    uint32_t sampler;
+    uint32_t light_sampler;
+    float red;
+    float green;
+    float blue;
+    float threshold;
+    float normal;
+    bool glyph;
+    bool cull;
+} LoomSceneDraw;
+
+typedef struct {
+    uint64_t generation;
+    size_t bones;
+    size_t descriptors;
+    size_t alpha;
+    size_t glow;
+    size_t tilt;
+    size_t gloss;
+    size_t table;
+    size_t sets;
+    size_t rects;
+    size_t level;
+    size_t style;
+    size_t entries;
+    size_t scalars;
+    size_t shadow;
+    size_t triangles;
+    bool ascii;
+    bool linear;
+    bool mapped;
+    bool blends;
+    bool emission;
+    bool shifted;
+    bool glyphs;
+    bool vignette;
+    bool valid;
+} LoomSceneFrame;
+LoomSceneFrame loom_scene_frame(const uint32_t *_Nonnull words, size_t length,
+                                LoomSceneDraw *_Nonnull draws, size_t count);
+
 typedef struct { float shift_x, shift_y, fov, ortho; } LoomSceneLens;
 typedef struct { LoomRigQuaternion planes[6]; } LoomViewPlanes;
 typedef struct {
