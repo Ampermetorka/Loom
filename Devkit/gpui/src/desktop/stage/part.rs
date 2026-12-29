@@ -18,6 +18,8 @@ pub(super) enum Draw {
     Scene(SceneStep),
     #[cfg(feature = "desktop")]
     Blink(BlinkStep),
+    #[cfg(feature = "desktop")]
+    Spin(super::soft::Spin),
 }
 
 #[cfg(feature = "desktop")]
@@ -81,20 +83,36 @@ impl Stage {
         }
     }
 
-    pub(super) fn put_blinks(&mut self, scene: &Scene, by: gpui::Point<Pixels>, outer: Bounds<Pixels>, opacity: f64) {
+    pub(super) fn put_spin(&mut self, at: usize, spin: super::soft::Spin) {
+        if let Some([item]) = self.frame.items.get(at..) && self.can_play() && self.groups.is_empty() {
+            self.add_part(Draw::Spin(spin), item.clip, at..at + 1, loom_render::drawing::Endless::EVERY);
+        }
+    }
+
+    pub(super) fn put_parts(&mut self, scene: &Scene, by: gpui::Point<Pixels>, outer: Bounds<Pixels>, opacity: f64) {
         let first = self.frame.items.len() - scene.items().len();
         for part in &scene.parts {
-            let Draw::Blink(step) = &part.draw else { continue };
-            let clip = (step.clip + by).intersect(&outer);
+            let clip = (part.clip + by).intersect(&outer);
             if clip.is_empty() { continue; }
+            let range = first + part.items.start..first + part.items.end;
+            let draw = match &part.draw {
+                Draw::Blink(step) => Draw::Blink(BlinkStep { clip, bounds: step.bounds + by, ..step.clone() }),
+                Draw::Spin(step) => {
+                    let placed = step.placed(by, clip);
+                    if !step.current() {
+                        let Some(now) = placed.item(self, staged_at()) else { ask(0.); continue };
+                        self.frame.items[range.start] = now;
+                    }
+                    Draw::Spin(placed)
+                }
+                _ => continue,
+            };
             if opacity != 1. || !self.can_play() {
                 ask(part.wait);
                 continue;
             }
-            let placed = BlinkStep { clip, bounds: step.bounds + by, ..step.clone() };
-            let range = first + part.items.start..first + part.items.end;
             let at = self.parts.drawn.partition_point(|p| p.items.start < range.start);
-            self.add_part(Draw::Blink(placed), clip, range, part.wait);
+            self.add_part(draw, clip, range, part.wait);
             self.parts.drawn[at..].rotate_right(1);
         }
     }
@@ -239,6 +257,14 @@ impl Stage {
     }
 
     pub(super) fn holds(&self, part: &Part, items: &[Item]) -> bool {
+        #[cfg(feature = "desktop")]
+        if let Draw::Spin(_) = part.draw {
+            let area = layer::whole_pixels(part.clip, self.scale);
+            return matches!(items, [Item { shape: Shape::Image(_) | Shape::Turned(_), .. }])
+                && (part.items.start == 0 || !items[0].covers_viewport(self.frame.viewport, self.scale))
+                && !self.layers.reads_item(part.items.start, &area) && part.has_room(area)
+                && !part.rounds.iter().any(|round| round.reaches(&area));
+        }
         items.iter().all(|item| {
             matches!(item.shape, Shape::Quad(..) | Shape::Path(..) | Shape::Image(_) | Shape::Specks(_))
                 && layer::drawn(item).is_none_or(|area| !self.layers.reads_item(part.items.start, &area) && part.has_room(layer::whole_pixels(area, self.scale)))
@@ -293,6 +319,12 @@ impl Part {
                 wait
             }
             #[cfg(feature = "desktop")]
+            Draw::Spin(step) => stage(|s| {
+                let Some(item) = step.item(s, time) else { return -1. };
+                s.frame.items.push(item);
+                loom_render::drawing::Endless::EVERY
+            }),
+            #[cfg(feature = "desktop")]
             Draw::Scene(step) => {
                 if let Some((draw, wait)) = step.next(time - staged_at()) {
                     super::image(draw);
@@ -317,6 +349,11 @@ impl Part {
 }
 
 impl Scene {
+    #[cfg(feature = "desktop")]
+    pub(super) fn spin_count(&self) -> usize {
+        self.parts.iter().filter(|part| matches!(part.draw, Draw::Spin(_))).count()
+    }
+
     fn of(frame: Frame) -> Self {
         let mut scene = Self::default();
         scene.frame = Some(Rc::new(frame));

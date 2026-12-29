@@ -277,6 +277,12 @@ impl Keyframes {
         self.options.repeat_count > 1.0 && !self.turns() && !self.is_partial && !self.has_flag(KF_KEEPS_AWAKE)
     }
 
+    pub(super) fn turns_picture(&self) -> bool {
+        matches!(&*self.numbers, [Numbers { channel: Channel::Rotation, values, .. }] if values.len() == 2 && values[0] != values[1])
+            && self.colors.is_empty() && self.gradients.is_none() && self.letters.is_none()
+            && self.options.repeat_count == f32::INFINITY && self.is_only_numbers() && self.plays_plainly()
+    }
+
     pub(super) fn loops_forever(&self) -> bool {
         !self.is_sampled && repeats_forever(self.options.repeat_count, 0.0)
     }
