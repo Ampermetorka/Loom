@@ -3978,8 +3978,9 @@ impl<'doc> Page<'doc> {
                         && let Some(element) = self.layout.element(instance as usize)
                         && let Some(scene) = self.display.drawing_mut()
                     {
-                        let frame = self.layout.layout.tree.n(element).frame;
-                        if let Some(rgb) = scene.touch_color(target.identity, frame, touch) {
+                        let own = self.layout.layout.tree.n(element).frame;
+                        let frame = self.layout.layer(element, own);
+                        if let Some(rgb) = scene.touch_color(target.identity, frame, touch.moved(own.x - frame.x, own.y - frame.y)) {
                             picked_values.push((instance, format!("#{rgb:06x}")));
                         }
                         redraws = true;

@@ -1161,6 +1161,24 @@ fn page_pointer_color_picker_tracks_the_part_and_reports_changes() {
 }
 
 #[test]
+fn page_pointer_color_picker_with_padding_takes_the_color_under_the_pointer() {
+    let seen = |picker: &str, x: f64| {
+        let page = PointerPage::open(&format!(r##"
+            state seen = []
+            ZStack(alignment: .topLeading) {{ ColorPicker(color: "#2481cc"){picker}.onChange {{ seen.append(newValue) }} }}
+        "##));
+        page.send(0, [x + 20., 20.], &[int(1)]);
+        page.send(6, [x + 40., 10.], &[int(3)]);
+        page.send(1, [x + 40., 10.], &[vec![0], vec![1]]);
+        ask(page.0, &[text("read"), int(0)]).unwrap()
+    };
+    let plain = seen(".frame(width: 60, height: 80)", 0.);
+    assert!(plain.windows(7).any(|bytes| bytes[0] == b'#'));
+    assert_eq!(seen(".frame(width: 100, height: 80).padding(leading: 40)", 40.), plain);
+    assert_eq!(seen(".frame(width: 100, height: 80).padding(trailing: 40)", 0.), plain);
+}
+
+#[test]
 fn page_pointer_color_picker_stops_when_temporarily_blocked() {
     let page = PointerPage::open(r##"
         state locked = false

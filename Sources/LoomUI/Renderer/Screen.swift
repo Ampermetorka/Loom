@@ -2107,7 +2107,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if Self.textKeepsPress, selectingText, painter.selection?.element !== e { return startPress(onText: true) }
         if e.kind == .colorPicker {
             gestures.drag = nil
-            guard !e.style.disabled, let at = self.local(p, in: e) else { return }
+            guard !drawsRustPage, !e.style.disabled, let at = self.local(p, in: e) else { return }
             drag = e
             return change(e, .string(ColorPicker.of(e).press(at, in: e.layerFrame.size)))
         }
