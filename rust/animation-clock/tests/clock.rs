@@ -791,3 +791,19 @@ fn only_moves_of_place_or_size_disturb_the_fold() {
         [Some(b"position"), Some(b"position.y"), Some(b"bounds.size.height"), Some(b"opacity"), Some(b"transform"), None];
     assert_eq!(paths.map(ResidualMotion::disturbs), [true, true, true, false, false, false]);
 }
+
+#[test]
+fn settling_duration_uses_core_animation_defaults_for_rejected_values() {
+    for (mass, stiffness, damping, seconds) in [
+        (0., 25., 6., 2.4891236889725197),
+        (-3., 25., 6., 2.4891236889725197),
+        (2., 0., 8., 3.583088163555722),
+        (2., -1., 8., 3.583088163555722),
+        (3., 1000., -1., 4.197278265093181),
+        (0., 0., -1., 1.4727003346780927),
+        (1., 100., 0., f32::MAX as f64),
+    ] {
+        let duration = Timing::settling_duration(mass, stiffness, damping);
+        assert!((duration / seconds - 1.).abs() < 1e-12, "{mass} {stiffness} {damping}: {duration}");
+    }
+}
