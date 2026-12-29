@@ -2522,6 +2522,29 @@ extern "C" fn loom_ascii_3d_grid(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_ascii_3d_fine(
+    cw: usize,
+    ch: usize,
+    cols: usize,
+    rows: usize,
+    w: usize,
+    h: usize,
+    rects: *const f32,
+    floats: usize,
+    output: *mut f32,
+    capacity: usize,
+) -> usize {
+    guard(0, || {
+        let mut count = 0;
+        let result = fill(rects, floats, output, capacity, |rects, output| {
+            count = ascii_3d::fine([cw, ch, cols, rows, w, h], rects, output).unwrap_or(0);
+            true
+        });
+        if result == DONE { count } else { 0 }
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_ascii_3d_sample(
     pixels: *const u8,
     size: usize,
