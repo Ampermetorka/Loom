@@ -558,6 +558,9 @@ typedef struct {
     bool leaving, moving;
     double x, y, scale, opacity, shake, wake;
 } LoomPresentedChip;
+void loom_host_scene_parts(bool plays);
+size_t loom_host_scene_count(uint64_t handle);
+double loom_host_scene_tick(uint64_t handle, size_t index, double elapsed);
 void loom_host_scene_draw_ms(double ms);
 typedef struct { size_t count, bytes, width, height; } LoomSceneFrame;
 LoomSceneFrame loom_host_page_scene(uint64_t handle, size_t index, LoomMaskBuffer pixels);

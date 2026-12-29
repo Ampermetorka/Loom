@@ -199,6 +199,10 @@ pub struct BodyState {
 }
 
 impl Snapshot<'_> {
+    pub fn has_bodies(&self) -> bool {
+        !self.data.bodies.live.is_empty()
+    }
+
     pub(crate) fn fixed_time(&self) -> f64 {
         let bodies = &self.data.bodies;
         bodies

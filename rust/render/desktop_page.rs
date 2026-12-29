@@ -931,10 +931,24 @@ impl DesktopPages {
         Ok(())
     }
 
+    pub(crate) fn step_scene(&mut self, handle: u64, index: usize, time: f64) -> Option<(u32, f64)> {
+        let page = &mut self.pages.iter_mut().find(|(id, seen, _)| *id == handle && *seen)?.2;
+        if page.is_guarded() || page.root.public.is_some() { return None; }
+        loom_bridge::with_page_snapshot(handle, |s| {
+            if page.root.resources.text.revision()? != (&s).into() { return None; }
+            let protection = protection::inspect(&s, true).ok()?;
+            if protection.guarded || protection.public.is_some() { return None; }
+            page.last = None;
+            page.root.scenes.step(&s, index, time)
+        })?
+    }
+
     pub(crate) fn place(&mut self, handle: u64, surface: Surface, placing: Placing) -> Result<bool, Error> {
         surface.validate()?;
         let clips = std::mem::take(&mut self.clips);
         let split = self.split;
+        let time = self.time;
+        let before = super::stage(|stage| stage.frame.items.len());
         let shown = self.page(handle).and_then(|page| {
             if split.part > 1 && !page.runs.1.has(split.part) {
                 return Ok(false);
@@ -947,7 +961,16 @@ impl DesktopPages {
             }
             page.turn(split.part);
             let seen = seen?;
-            if seen && page.pending.is_none() { page.presented(handle); }
+            if seen && page.pending.is_none() {
+                if !page.is_guarded() && page.root.public.is_none() && !page.root.scenes.frames.images().is_empty() {
+                    loom_bridge::with_page_snapshot(handle, |snapshot| {
+                        page.root.scenes.parts(&snapshot, |index, id, wait| {
+                            super::stage(|stage| stage.put_scene(before, handle, index, id, time, wait));
+                        });
+                    });
+                }
+                page.presented(handle);
+            }
             Ok(seen)
         });
         self.clips = clips;

@@ -91,6 +91,26 @@ impl DesktopScenes {
         self.generation
     }
 
+    pub(super) fn parts(&self, snapshot: &Snapshot<'_, '_>, mut add: impl FnMut(usize, u32, f64)) {
+        for (index, (texture, _)) in self.textures.iter().enumerate() {
+            if let Some(delay) = self.frames.independent(snapshot, index) && let Ok(id) = texture.handle() {
+                add(index, id, delay);
+            }
+        }
+    }
+
+    pub(super) fn step(&mut self, snapshot: &Snapshot<'_, '_>, index: usize, now: f64) -> Option<(u32, f64)> {
+        let wait = self.frames.step(snapshot, index, now)?;
+        let image = self.frames.images().get(index)?;
+        let (texture, shown) = self.textures.get_mut(index)?;
+        if !Arc::ptr_eq(shown, &image.pixels) {
+            texture.replace(image.width as u32, image.height as u32, &image.pixels).ok()?;
+            *shown = image.pixels.clone();
+            self.generation = self.generation.wrapping_add(1);
+        }
+        Some((texture.handle().ok()?, wait))
+    }
+
     pub fn refining(&self) -> bool {
         self.frames.refining()
     }

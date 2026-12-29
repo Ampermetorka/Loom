@@ -409,7 +409,46 @@ pub fn loom_host_page_draw(handle:u64, width:f32, height:f32, scale:f32) -> bool
 
 #[cfg(feature = "capture")]
 thread_local! {
+    static SCENE_PARTS: Cell<bool> = const { Cell::new(true) };
     pub(crate) static SCENE_DRAW_SECONDS: Cell<Option<f64>> = const { Cell::new(None) };
+}
+
+#[cfg(feature = "desktop")]
+pub(super) fn step_scene(handle: u64, index: usize, time: f64) -> Option<(u32, f64)> {
+    RUST_PAGE.with_borrow_mut(|pages| pages.step_scene(handle, index, time))
+}
+
+#[cfg(feature = "desktop")]
+pub(super) fn plays_scenes() -> bool {
+    #[cfg(feature = "capture")]
+    { SCENE_PARTS.get() }
+    #[cfg(not(feature = "capture"))]
+    { true }
+}
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_scene_parts(plays: bool) {
+    #[cfg(feature = "capture")]
+    SCENE_PARTS.set(plays);
+}
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_scene_count(handle: u64) -> usize {
+    #[cfg(feature = "capture")]
+    { stage::scene_count(handle) }
+    #[cfg(not(feature = "capture"))]
+    { 0 }
+}
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_scene_tick(handle: u64, index: usize, elapsed: f64) -> f64 {
+    #[cfg(feature = "capture")]
+    { stage::scene_tick(handle, index, elapsed).unwrap_or(-1.) }
+    #[cfg(not(feature = "capture"))]
+    { -1. }
 }
 
 #[cfg(feature = "desktop")]
