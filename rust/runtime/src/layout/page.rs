@@ -445,6 +445,7 @@ pub struct PageLayout {
     pub(crate) partings: crate::display::Partings,
     pub(crate) row_moves: crate::display::RowMoves,
     pub(crate) pinned: Vec<(u32, bool, Vec<super::window::PinnedRow>)>,
+    pub(super) hidden_pins: Vec<super::window::Pin>,
     pub structural_animation: f64,
     pub(crate) animates: bool,
     pub(crate) host_animates: bool,
@@ -649,6 +650,7 @@ impl Default for PageLayout {
             partings: Default::default(),
             row_moves: Default::default(),
             pinned: Vec::new(),
+            hidden_pins: Vec::new(),
             structural_animation: 0.0,
             animates: false,
             host_animates: false,
@@ -2652,12 +2654,6 @@ impl PageLayout {
             let edit = learned.and_then(|learned| learned.edit);
             let in_place = learned.is_some_and(|learned| learned.in_place);
             tree.rows_mut(e).follow(known, keys, count, edit, in_place, hint);
-            if self.layout.holds_hidden_pages && tree.rows(e).offsets_placed && tree.rows(e).offsets.is_empty()
-                && tree.is_off_slide(e) && let Some(list) = tree.host(e) && !tree.style(list).has(flag::GRID)
-            {
-                let spacing = super::style::or(tree.style(list).spacing, 0.);
-                tree.rows_mut(e).refill(spacing);
-            }
         } else {
             tree.rows_mut(e).elements.fill(NIL);
         }
