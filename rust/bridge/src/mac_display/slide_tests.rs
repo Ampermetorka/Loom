@@ -249,7 +249,7 @@ fn a_picture_and_its_centered_overlay_share_fractional_scroll_steps() {
                     }.frame(height: 144).fillWidth()
                 }.rowHeight(144)
             }
-        }.fillWidth().fillHeight()
+        }.scrollIndicators(false).fillWidth().fillHeight()
     "##);
     assert_shared_slide(crate::page::host::tests::hosted_document(&doc, 1), 1.125, 40);
 }
@@ -272,7 +272,7 @@ fn a_counter_bar_and_its_hit_area_scroll_with_the_post() {
                     }.frame(height: 144).fillWidth()
                 }.rowHeight(144)
             }
-        }.fillWidth().fillHeight()
+        }.scrollIndicators(false).fillWidth().fillHeight()
     "##);
     assert_shared_slide(crate::page::host::tests::hosted_document(&doc, 1), 1., 60);
     assert_shared_slide(crate::page::host::tests::hosted_document(&doc, 1), 1.125, 60);
