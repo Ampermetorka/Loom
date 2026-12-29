@@ -1999,7 +1999,7 @@ static void resizeLayer(CALayer *layer, CGSize size, CFTimeInterval duration, CA
     CGFloat height = size.height;
     CGRect start = layer.bounds;
     start.size = size;
-    if (anchored) start.origin.y += layer.bounds.size.height - height;
+    if (anchored && size.width == layer.bounds.size.width) start.origin.y += layer.bounds.size.height - height;
     CGPoint origin = layer.position;
     origin.x += (size.width - layer.bounds.size.width) * layer.anchorPoint.x;
     origin.y += (layer.bounds.size.height - height) * (1 - layer.anchorPoint.y);
@@ -3131,13 +3131,17 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             CABasicAnimation *resize = s->flags & resizeBottom ? (id)[getLayer(display->_layers, (uint64_t)s->radii[1]) animationForKey:@"bounds"] : nil;
             if (resize) {
                 if (dl && dl->_loops) playTimedLoops(display, dl, &dl->_loops, NULL, 0, 0, NULL);
-                if ([resize.fromValue rectValue].origin.y != [resize.toValue rectValue].origin.y) break;
-                CABasicAnimation *follow = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
+                if ([resize.fromValue rectValue].origin.y != [resize.toValue rectValue].origin.y) {
+                    [layer removeAnimationForKey:@"loom.resize.follow"];
+                    break;
+                }
+                CABasicAnimation *follow = [CABasicAnimation animationWithKeyPath:@"position.y"];
+                follow.additive = YES;
                 follow.fromValue = @([resize.fromValue rectValue].size.height - [resize.toValue rectValue].size.height);
                 follow.toValue = @0;
                 follow.duration = resize.duration;
                 follow.timingFunction = resize.timingFunction;
-                [layer addAnimation:follow forKey:follow.keyPath];
+                [layer addAnimation:follow forKey:@"loom.resize.follow"];
             } else if (dl) playTimedLoops(display, dl, &dl->_loops, bytes, length, 0, s->radii + 2);
             break;
         }
