@@ -16,6 +16,8 @@ fn uses_runtime(args: &[String]) -> bool {
                     | "run"
                     | "query"
                     | "profile"
+                    | "tree"
+                    | "validate"
                     | "budget"
                     | "bench"
             )
@@ -29,7 +31,10 @@ fn tools(args: &[String]) -> ExitCode {
 fn runtime(args: &[String]) -> io::Result<ExitCode> {
     let companion =
         env::current_exe()?.with_file_name(format!("loomc-runtime{}", env::consts::EXE_SUFFIX));
-    if matches!(args.first().map(String::as_str), Some("budget" | "run"))
+    if matches!(
+        args.first().map(String::as_str),
+        Some("budget" | "run" | "profile" | "tree" | "validate")
+    )
         && !loom_tools::driver::drives_file(args)
         && companion
             .symlink_metadata()
@@ -79,7 +84,9 @@ mod tests {
 
     #[test]
     fn source_and_runtime_commands() {
-        for command in ["drive", "bench", "shot", "previews", "run"] {
+        for command in [
+            "drive", "bench", "shot", "previews", "run", "profile", "tree", "validate",
+        ] {
             assert!(uses_runtime(&[command.into()]));
         }
         assert!(!uses_runtime(&["survey".into()]));
@@ -115,8 +122,6 @@ mod tests {
             "record",
             "task",
             "test",
-            "validate",
-            "tree",
         ] {
             let args = [command.into()];
             assert!(!uses_runtime(&args));
