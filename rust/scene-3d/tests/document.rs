@@ -1484,6 +1484,49 @@ fn scene_motion_queries_return_swept_hits_contacts_and_fixed_time() {
 }
 
 #[test]
+fn a_body_turns_to_the_orientation_the_page_asks_for() {
+    use loom_scene_3d::GameAnswer;
+    let document = compile(
+        r#"state cube = "cube"
+        state x = 0
+        state y = 0
+        state z = 0
+        state straight = [0, 0, 0, 1]
+        state side = [0, 5, 0, 5]
+        state nothing = [0, 0, 0, 0]
+        state short = [0, 1, 0]
+        Scene3D(gravity: [0, 0, 0]) {
+            Mesh(.box).size([3, 0.4, 0.4]).position([2, 1, 0]).rotation([0, 0, 90]).body3d(.dynamic).id("cube")
+        }.frame(width: 96, height: 96)"#,
+    );
+    let session = Session::open(
+        decode(&document, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut scene = DocumentScene::new(Trust::App);
+    let step = |scene: &mut DocumentScene| {
+        let frame = scene
+            .frame_session(&session, 1, root, 1. / 60., [96.; 2], &mut NoPhysics, &mut Rest)
+            .unwrap();
+        frame.picture.instances[0].transform.map(|row| row.map(|n| (n * 100.).round() / 100.))
+    };
+    let args = session.state();
+    let values = session.values();
+    let orient = |scene: &mut DocumentScene, turn: usize| scene.world_action(values, "g3d.orient", &[args[0], args[turn]]);
+    assert_eq!(step(&mut scene)[0], [0., 3., 0., 0.]);
+    assert!(scene.world_action(values, "g3d.place", &args[..4]));
+    assert!(orient(&mut scene, 4));
+    assert_eq!(step(&mut scene), [[3., 0., 0., 0.], [0., 0.4, 0., 0.], [0., 0., 0.4, 0.], [0., 0., 0., 1.]]);
+    assert!(orient(&mut scene, 5));
+    assert!(matches!(scene.world_query(values, "g3d.body", &args[..1]),
+        Some(GameAnswer::Body(b)) if (b.forward[0] + 1.).abs() < 1e-4 && b.position == [0.; 3]));
+    assert!(!orient(&mut scene, 6) && !orient(&mut scene, 7));
+    assert_eq!(step(&mut scene)[0], [0., 0., -3., 0.]);
+}
+
+#[test]
 fn compiled_follow_camera_constrains_its_target_to_reversed_bounds() {
     let bytes = compile(r#"
 Scene3D(camera: .follow("ball", offset: [0, 5, 7], bounds: [[8, 0, 8], [-8, 0, -8]])) {

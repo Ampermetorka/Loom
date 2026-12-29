@@ -557,6 +557,13 @@ impl Bodies {
         true
     }
 
+    pub(crate) fn orient(&mut self, key: u64, [x, y, z, w]: [f32; 4]) -> bool {
+        let (Some(world), Some(&handle)) = (self.world.as_mut(), self.handles.get(&key)) else { return false };
+        world.set_transform(handle, world.position(handle), Quat::new(x, y, z, w));
+        world.wake(handle);
+        true
+    }
+
     pub(crate) fn jump(&mut self, key: u64, speed: Option<f32>) -> bool {
         let Some(item) = self.live.iter_mut().find(|item| item.key == key) else { return false };
         let (Some(c), Some(settings), Some(world)) = (&mut item.character, item.spec.character, &mut self.world) else { return false };

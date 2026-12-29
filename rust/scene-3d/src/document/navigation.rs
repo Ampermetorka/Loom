@@ -43,6 +43,17 @@ fn number(values: Values<'_>, value: Value) -> Option<f32> {
         .map(|x| scalar(x, 0.))
 }
 
+fn rotation(values: Values<'_>, value: Value) -> Option<[f32; 4]> {
+    let Value::List(list) = value else { return None };
+    let parts = values.list(list).ok()?.get(..4)?;
+    let mut turn = [0.; 4];
+    for (part, &value) in turn.iter_mut().zip(parts) {
+        *part = values.double(value).map(|n| n as f32).filter(|n| n.is_finite())?;
+    }
+    let length = turn.iter().map(|n| n * n).sum::<f32>().sqrt();
+    (length > 1e-6 && length.is_finite()).then(|| turn.map(|n| n / length))
+}
+
 fn point(values: Values<'_>, value: Value) -> Option<Point> {
     let Value::List(r) = value else { return None };
     let l = values.list(r).ok()?;
@@ -371,6 +382,10 @@ impl DocumentScene {
                 let Some((_, key)) = self.grid_sources.names.first(id) else {
                     return false;
                 };
+                if name == "g3d.orient" {
+                    let Some(turn) = args.get(1).and_then(|&v| rotation(values, v)) else { return false };
+                    return self.driver.scene.bodies().orient(key, turn);
+                }
                 if name == "g3d.navigate" {
                     let Some(GameCommand::Navigate { target, speed, .. }) = GameCommand::read(name, args, values, |_| Some(0)) else { return false };
                     let driver = &mut self.driver;
