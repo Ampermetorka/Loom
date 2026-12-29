@@ -1029,7 +1029,6 @@ impl Controls {
                                 let Some((index, p)) = scene.slider_hit(hit) else {
                                     continue;
                                 };
-                                // The first click can arrive before any move. A double-click can reset a knob.
                                 if matches!(input.event, Input::ClickPress { clicks: 1, .. }) {
                                     self.move_scrub_hover(scene, t.scrub_hover.then_some((index, p)));
                                 }
