@@ -600,3 +600,25 @@ VStack {
         assert!(layout.measured() > 60);
     }
 }
+
+#[test]
+fn recalled_fill_width_reuses_only_unbroken_text() {
+    let bytes = compile(
+        r#"state value = "short"
+VStack { Text(value).frame(maxWidth: .infinity).id("label") }"#,
+    );
+    let mut layout = Layout::open(&bytes, Trust::App, Measure::Words, None);
+    for width in [160., 80., 160., 80., 160.] {
+        layout.place(width, 200.);
+    }
+    assert_eq!(layout.host.calls, 3);
+    layout.set(Input::Text("one two three four five six"));
+    layout.place(80., 200.);
+    let narrow = layout.named_frame("label");
+    layout.place(160., 200.);
+    assert!(layout.named_frame("label").height < narrow.height);
+    let before = layout.host.calls;
+    layout.place(80., 200.);
+    assert_eq!(layout.host.calls, before + 1);
+    assert_eq!(layout.named_frame("label"), narrow);
+}

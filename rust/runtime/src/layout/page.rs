@@ -3265,7 +3265,11 @@ impl<'a, H: TextHost> PageMeasurer<'a, '_, H> {
             return Ok(TextAnswer { size: layout.size, reusable: true });
         }
         let (instance, props) = self.properties(e);
-        let line_breaks = self.frames_only.then(|| tree.style(e).accepts_width_range(true) && tree.style(e).reuses_text_width());
+        let line_breaks = self.frames_only.then(|| {
+            let style = tree.style(e);
+            style.reuses_text_width()
+                && (style.accepts_width_range(true) || style.max_width == f64::INFINITY && tree.memo(e).is_some())
+        });
         if let Some(breaks) = line_breaks
             && let Some(size) = self.host.projected_leaf(self.session, instance, tree.n(e).frame, Some((max_width, breaks)), false)
         {
