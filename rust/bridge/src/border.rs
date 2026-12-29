@@ -9514,6 +9514,17 @@ extern "C" fn loom_scroll_anchor(name: *const u8, length: usize) -> u32 {
 }
 
 use crate::glass::lens as glass_lens;
+use loom_glass::lens_plan;
+
+control_calls! {
+    fn loom_lens_reading(frame:GlassRect,progress:f64,scale:f64) -> lens_plan::Input = Default::default(), lens_plan::input(frame, progress, scale);
+    fn loom_lens_visible(frame:GlassRect,amount:f64) -> bool = false, lens_plan::visible(frame, amount);
+    fn loom_lens_render_bounds(canvas:GlassRect,frame:GlassRect,outset:f64) -> GlassRect = Default::default(), lens_plan::render_bounds(canvas, frame, outset);
+    fn loom_lens_mask(canvas:GlassRect,frame:GlassRect) -> lens_plan::Mask = Default::default(), lens_plan::mask(canvas, frame);
+    fn loom_lens_advance(stage:lens_plan::Stage,present:bool,progress:f64) -> lens_plan::Stage = Default::default(), stage.advance(present.then_some(progress));
+    fn loom_lens_removal(stage:lens_plan::Stage,duration:f64,has_surface:bool) -> lens_plan::Removal = Default::default(), stage.removal(duration, has_surface);
+    fn loom_lens_removes(stage:lens_plan::Stage,generation:isize) -> bool = false, stage.removes(generation);
+}
 
 numbers!(glass_lens::Pill);
 

@@ -13,6 +13,7 @@ pub mod group;
 pub mod layout;
 pub mod lens;
 pub mod lens_motion;
+pub mod lens_plan;
 mod numbers;
 pub mod outline;
 mod overlays;
