@@ -721,6 +721,36 @@ Physics(gravity: [0, 0], bounds: false, world: [1000, 200], camera: .follow("her
 }
 
 #[test]
+fn a_world_wider_than_its_container_has_its_walls_at_its_own_edges() {
+    let place = |world: &str| {
+        let bytes = compile(&format!(
+            r#"
+import p2d
+state at = []
+on read() {{ let runner = p2d.body("runner"); let box = p2d.body("box"); at = [runner.x, runner.y, box.x, box.y] }}
+Physics(gravity: [0, 900]{world}) {{
+    Rectangle().frame(width: 20, height: 20).offset(x: 180, y: 40).body(.dynamic, velocity: [1500, 0], friction: 0).id("runner")
+    Rectangle().frame(width: 20, height: 20).offset(x: 80, y: 40).body(.dynamic).id("box")
+}}.frame(width: 400, height: 600)
+"#
+        ));
+        let mut s = surface(400., 600.);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+        for _ in 0..240 {
+            s.now += 1. / 60.;
+            page.step(&[], &[], s, &mut Host).unwrap();
+        }
+        let reply = page.step(&[Event::Handler("read", &[])], &[], s, &mut Host).unwrap();
+        let loom_runtime::model::Value::List(list) = reply.session.state()[0] else { panic!() };
+        let v = reply.session.values();
+        v.list(list).unwrap().iter().map(|&x| v.double(x).unwrap()).collect::<Vec<_>>()
+    };
+    assert_eq!(place(""), [262.7, 590., 90., 590.]);
+    assert_eq!(place(", world: [1000, 200]"), [914.1, 190., 90., 190.]);
+    assert_eq!(place(", world: [1000, 200], camera: .follow(\"box\")"), [914.1, 190., 90., 190.]);
+}
+
+#[test]
 fn a_replacement_at_the_body_limit_gets_the_vacated_slot_on_the_next_draw() {
     let bytes = compile(
         r#"
