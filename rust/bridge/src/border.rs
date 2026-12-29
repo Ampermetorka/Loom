@@ -8050,6 +8050,28 @@ extern "C" fn loom_picture_vector(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_picture_png(
+    rows: crate::picture::Rows,
+    rgba: bool,
+    pixels: *const u8,
+    length: usize,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(pixels, length, |data| {
+            crate::bytes(|| {
+                loom_wire_bytes::encode_png_rows(
+                    u32::try_from(rows.width).ok()?,
+                    u32::try_from(rows.height).ok()?,
+                    rows.stride,
+                    data?,
+                    rgba,
+                )
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_picture_bgra(
     width: usize,
     height: usize,
@@ -8425,6 +8447,125 @@ mod picture_tests {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_picture_host_frame(
+    frame: crate::picture_layer::Rect,
+    ax: f64,
+    ay: f64,
+    transform: crate::picture_layer::Transform,
+    dx: f64,
+    dy: f64,
+    played: crate::picture_layer::Rect,
+) -> crate::picture_layer::Rect {
+    loom_render::picture_layer::host::motion(frame.into(), [ax, ay], transform.into(), [dx, dy], played.into()).1.into()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_host_view(
+    own: crate::picture_layer::Rect,
+    frame: crate::picture_layer::Rect,
+    ax: f64,
+    ay: f64,
+    transform: crate::picture_layer::Transform,
+    transforms: bool,
+    played: crate::picture_layer::Rect,
+    pressed: crate::picture_layer::Rect,
+    slot: crate::picture_layer::Transform,
+    follows: bool,
+) -> crate::picture_layer::Rect {
+    loom_render::picture_layer::host::HostPose {
+        own: own.into(),
+        frame: frame.into(),
+        anchor: [ax, ay],
+        transform: transform.into(),
+        transforms,
+        played: played.into(),
+        pressed: pressed.into(),
+        slot: follows.then(|| slot.into()),
+    }.offset_and_scale().into()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_host_fit(kind: u32, w: f64, h: f64, width: f64, height: f64) -> crate::picture_layer::Rect {
+    loom_render::picture_layer::host::fitted(kind, [w, h], [width, height]).into()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_host_align(frame: crate::picture_layer::Rect, scale: f64) -> crate::picture_layer::Rect {
+    loom_render::picture_layer::host::whole(frame.into(), scale).into()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_host_scale(requested: f64, width: f64, height: f64) -> f64 {
+    loom_render::picture_layer::host::scale(requested, width, height).unwrap_or(0.)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_host_area(
+    host: u64,
+    read: crate::picture_layer::host::Read,
+    snapshot: bool,
+    visible: crate::picture_layer::Rect,
+    scale: f64,
+) -> crate::picture_layer::host::Area {
+    guard(Default::default(), || {
+        crate::picture_layer::host::area(host, read, snapshot, visible, scale)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_host_draw(
+    host: u64,
+    read: crate::picture_layer::host::Read,
+    draw: crate::picture_layer::host::Draw,
+    canvas: u64,
+    transform: crate::picture_layer::Transform,
+    opacity: f32,
+    capture: bool,
+    snapshot: bool,
+) -> bool {
+    guard(false, || {
+        crate::picture_layer::host::draw(host, read, draw, canvas, transform, opacity, capture, snapshot)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_tiles_open() -> LoomBridgeAnswer {
+    guard(REFUSED_ANSWER, crate::picture_layer::tiles::open)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_tiles_stale(id: u64) -> bool {
+    guard(false, || crate::picture_layer::tiles::with(id, |t| t.stale()))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_tiles_invalidate(id: u64, whole: bool, rect: crate::picture_layer::Rect) {
+    guard((), || crate::picture_layer::tiles::with(id, |t| t.invalidate((!whole).then(|| rect.into()))))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_tiles_prepare(id: u64, width: f64, height: f64, scale: f64, planned: bool, view: crate::picture_layer::Rect) {
+    guard((), || crate::picture_layer::tiles::with(id, |t| t.prepare([width, height], scale, planned.then(|| view.into()))))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_tiles_next(id: u64) -> crate::picture_layer::tiles::Tile {
+    guard(Default::default(), || crate::picture_layer::tiles::next(id))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_tiles_painted(id: u64, canvas: u64) {
+    guard((), || crate::picture_layer::tiles::painted(id, canvas))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_tiles_read(id: u64, key: u64, out: *mut u8, length: usize) -> u32 {
+    fill(no_input(), 0, out, length, |_, out| {
+        crate::picture_layer::tiles::with(id, |t| t.read(key, out))
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_picture_layer_open(frame: crate::picture_layer::Rect) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::picture_layer::open(frame))
 }
@@ -8445,16 +8586,15 @@ extern "C" fn loom_picture_layer_image(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_fill(
+extern "C" fn loom_picture_layer_border(
     id: u64,
     transform: crate::picture_layer::Transform,
     outer: crate::picture_layer::Corners,
-    hole: bool,
-    inner: crate::picture_layer::Corners,
+    width: f64,
     color: crate::picture_layer::Pixel,
 ) -> bool {
     guard(false, || {
-        crate::picture_layer::fill(id, transform, outer, hole, inner, color)
+        crate::picture_layer::border(id, transform, outer, width, color)
     })
 }
 
@@ -8578,42 +8718,33 @@ extern "C" fn loom_picture_layer_combine(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_ink_state(
-    id: u64,
-    operation: u32,
-    rect: crate::picture_layer::Rect,
-    color: crate::picture_layer::Pixel,
-) -> bool {
-    guard(false, || {
-        crate::picture_layer::ink_state(id, operation, rect, color)
-    })
+extern "C" fn loom_picture_layer_ink_state(id: u64, operation: u32, value: f64, color: crate::picture_layer::Pixel) -> bool {
+    guard(false, || crate::picture_layer::context::state(id, operation, value, color))
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_ink_bounds(id: u64) -> crate::picture_layer::Rect {
-    guard(crate::picture_layer::Rect::default(), || {
-        crate::picture_layer::ink_bounds(id)
-    })
+extern "C" fn loom_picture_layer_ink_transform(id: u64, transform: crate::picture_layer::Transform) -> bool {
+    guard(false, || crate::picture_layer::context::transform(id, transform))
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_ink_path(
+extern "C" fn loom_picture_layer_ink_bounds(id: u64) -> crate::picture_layer::context::Bounds {
+    guard(Default::default(), || crate::picture_layer::context::bounds(id))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_layer_ink_shape(
     id: u64,
     operation: u32,
-    transform: crate::picture_layer::Transform,
-    style: crate::picture_layer::PathStyle,
+    kind: u32,
+    frame: crate::picture_layer::Rect,
+    width: f64,
     numbers: *const f64,
     count: usize,
-    dash: *const f64,
-    length: usize,
 ) -> bool {
     guard(false, || {
         lend(readable_empty(numbers, count), count, |path| {
-            lend(readable_empty(dash, length), length, |dash| {
-                path.zip(dash).is_some_and(|(path, dash)| {
-                    crate::picture_layer::ink_path(id, operation, transform, style, path, dash)
-                })
-            })
+            path.is_some_and(|path| crate::picture_layer::context::shape(id, operation, kind, frame, width, path))
         })
     })
 }
@@ -8652,10 +8783,7 @@ extern "C" fn loom_picture_layer_ink_image(
     pixels: *const u8,
     length: usize,
     operation: u32,
-    bounds: crate::picture_layer::Rect,
     frame: crate::picture_layer::Rect,
-    inverse: crate::picture_layer::Transform,
-    unit: f64,
 ) -> bool {
     guard(false, || {
         lend(pixels, length, |bytes| {
@@ -8664,9 +8792,7 @@ extern "C" fn loom_picture_layer_ink_image(
                     loom_pixels::Image::new(data, rows.width, rows.height, rows.stride)
                 })
                 .is_some_and(|image| {
-                    crate::picture_layer::ink_image(
-                        id, image, operation, bounds, frame, inverse, unit,
-                    )
+                    crate::picture_layer::context::image(id, image, operation, frame)
                 })
         })
     })
