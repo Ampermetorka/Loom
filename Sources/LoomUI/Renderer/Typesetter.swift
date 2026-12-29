@@ -592,36 +592,33 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
     private(set) var blocks: [Key: TextBlock] = [:]
     var recorded: [TextBlock]?
     private struct PieceKey: Hashable {
-        let id: UInt32
-        let from, to: Int
+        let id: UInt32, from: Int, to: Int
     }
     private var pieces: [PieceKey: (piece: LoomTextPiece, stamp: Int)] = [:]
     private(set) var layouts: [Key: TextLayout] = [:]
     private(set) var splits: [Int: [Split]] = [:]
     private var olderSplits: [Int: [Split]] = [:]
-    private var starts: [Int: Split] = [:]
-    private var olderStarts: [Int: Split] = [:]
-    private var streamLayouts: [StreamLayoutKey: StreamLayout] = [:]
-    private var olderStreamLayouts: [StreamLayoutKey: StreamLayout] = [:]
-    private var nextSplitId = 0
-    private var splitLength = 0
+    private var starts: [Int: Split] = [:], olderStarts: [Int: Split] = [:]
+    private var streamLayouts: [StreamLayoutKey: StreamLayout] = [:], olderStreamLayouts: [StreamLayoutKey: StreamLayout] = [:]
+    private var nextSplitId = 0, splitLength = 0
     static let splitCapacity = 1 << 15
     private(set) var secrets: [String: String] = [:]
     struct SecretText {
         weak var element: Element?
         let name: String
     }
+    var privatePage: UInt64 = 0 { willSet { if privatePage != 0 && privatePage != newValue { loom_text_private_forget(privatePage) } } }
     private(set) var secretTexts: [ObjectIdentifier: SecretText] = [:]
     private var frame = 0
     private var surfaceSession = loom_image_session()
     private var waiting: [ObjectIdentifier: (element: Element, images: Set<String>)] = [:]
 
     public init(palette: Palette, images: Images) {
-        self.palette = palette
-        self.images = images
+        (self.palette, self.images) = (palette, images)
     }
 
     deinit {
+        if privatePage != 0 { loom_text_private_forget(privatePage) }
         for entry in pieces.values { loom_text_free(entry.piece.id) }
     }
 
@@ -665,21 +662,15 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
         let outdated = blocks.filter { $0.value.isOutdated }
         for key in outdated.keys { blocks[key] = nil }
         shaper = HostTextShaper()
-        layouts = [:]
-        splits = [:]
-        olderSplits = [:]
-        splitLength = 0
-        starts = [:]
-        olderStarts = [:]
-        streamLayouts = [:]
-        olderStreamLayouts = [:]
+        (layouts, splits, olderSplits, splitLength) = ([:], [:], [:], 0)
+        (starts, olderStarts, streamLayouts, olderStreamLayouts) = ([:], [:], [:], [:])
         return outdated.values.contains(where: \.isAnswer)
     }
 
     func setSecret(_ text: String?, for name: String) -> Bool {
         guard secrets[name] != text else { return false }
-        secrets[name] = text
-        generation += 1
+        if text == nil { privatePage = 0 }
+        (secrets[name], generation) = (text, generation + 1)
         return true
     }
 

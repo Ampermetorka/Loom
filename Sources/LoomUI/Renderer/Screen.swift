@@ -156,6 +156,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     #if LOOM_NO_SWIFT_ENGINE
+    private func bindPrivateText(_ time: Double) {
+        guard !type.secrets.isEmpty, let page = runtime.pageSession?.handle?.id else { return }
+        (type.privatePage, painter.time) = (page, time)
+        loom_text_private_begin(page, time)
+        for known in type.secretTexts.values {
+            guard let e = known.element, let block = e.textLayout as? TextBlock, block.secret else { continue }
+            loom_text_private_bind(page, UInt32(bitPattern: e.node), block.id, type.secret(e.style))
+        }
+        if loom_text_private_end_frame(page, parent == nil) { redraw() }
+    }
+
     private func prepareRustPage(_ size: CGSize, _ scale: Double, _ time: Double) -> DisplayPage? {
         painter.resetWake()
         if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }
@@ -206,9 +217,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         for layer in raised.values where layer.presented != nil {
             let child = layer.screen
-            guard child.beganNumber != frameNumber, child.permitsRustDisplay else { continue }
+            guard child.beganNumber != frameNumber else { continue }
             child.beganNumber = frameNumber
             if !child.isDrawn(with: frameRoot ?? self) {
+                if !child.permitsRustDisplay { child.bindPrivateText(time); continue }
                 let roots = raised.values.compactMap { $0.screen === child ? $0.presented?.element : nil }
                 if child.hasFireTimer { child.supplyTimerWall([.list(child.hostedPage?.handles(roots).map { .int($0.id) } ?? [])]) }
                 guard child.updateHostedPage(child.size, scale: scale, time: time) == nil else { continue }
@@ -902,6 +914,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             relayout()
             if !painter.awaitsParts { forgetOldSecrets() }
         }
+        if !type.secrets.isEmpty && hostedPage == nil { _ = updateHostedPage(size, scale: scale, time: time) }
+        bindPrivateText(time)
         #endif
     }
 

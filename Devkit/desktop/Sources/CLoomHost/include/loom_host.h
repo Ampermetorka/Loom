@@ -89,6 +89,13 @@ void loom_text_base(const char *_Nonnull family, float size, float weight, uint3
 void loom_text_line(uint32_t start, uint32_t end, bool truncated, uint32_t head, uint32_t tail);
 uint32_t loom_text_end(void);
 uint32_t loom_text_private_end(void);
+void loom_text_private_forget(uint64_t page);
+void loom_text_private_begin(uint64_t page, double time);
+void loom_text_private_bind(uint64_t page, uint32_t node, uint32_t block, const char *_Nonnull text);
+bool loom_text_private_end_frame(uint64_t page, bool root);
+uint32_t loom_text_private_block(uint64_t page, size_t index);
+bool loom_text_private_rolling(uint64_t page, uint32_t block, double time);
+bool loom_text_private_roll_matches(uint64_t page, uint32_t block, const char *_Nonnull expected);
 void loom_text_free(uint32_t id);
 bool loom_text_is_outdated(uint32_t id);
 float loom_text_ascent(uint32_t id);

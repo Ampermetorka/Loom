@@ -143,6 +143,7 @@ struct Shown {
     viewport: Size<Pixels>,
     scale: f32,
     scene: stage::Scene,
+    private_page: Option<u64>,
     steps: Option<Rc<stage::Steps>>,
     is_marked: bool,
     waits: bool,
@@ -189,7 +190,7 @@ pub fn is_title_asked() -> bool {
     PENDING.with_borrow(|p| p.title.is_some())
 }
 
-#[cfg(all(test, feature = "capture"))]
+#[cfg(feature = "capture")]
 pub fn is_shield_asked() -> bool {
     PENDING.with_borrow(|p| p.rust_guarded || p.shield == Some(true))
 }
@@ -277,7 +278,7 @@ fn hand_frame(window: &Window) {
     let id = panes::id_of(window).unwrap_or_else(panes::current);
     let Some(asked) = ASKED.with_borrow_mut(|asked| asked.take(id)) else { return };
     let Some(done) = PICTURE.get() else { return };
-    if asked.elapsed() >= PICTURE_LIFE {
+    if is_shield_asked() || shield::covers_frame() || asked.elapsed() >= PICTURE_LIFE {
         return no_picture(id);
     }
     match window.render_to_image() {
@@ -1221,10 +1222,14 @@ impl Render for Page {
                 let next = NEXT.take().filter(|n| window.is_visible() && matches(n));
                 let staged = next.or_else(|| {
                     stage::expect_single_frame();
+                    text::private::LIVE.set(None);
                     let scene = stage_frame(bounds, window, cx)?;
-                    let is_still = !window.is_a11y_active() && scene.is_still();
+                    let private_page = text::private::LIVE.take();
+                    #[cfg(feature = "capture")]
+                    let private_page = private_page.filter(|_| !CAPTURING.get());
+                    let is_still = private_page.is_none() && !window.is_a11y_active() && scene.is_still();
                     let steps = is_still.then(|| Rc::new(stage::Steps::new(&scene, scale, cx)));
-                    Some(Shown { window: handle, view: window.current_view(), bounds, viewport, scale, scene, steps, is_marked: stage::SHOWS_DAMAGE.get(), waits: false })
+                    Some(Shown { window: handle, view: window.current_view(), bounds, viewport, scale, scene, private_page, steps, is_marked: stage::SHOWS_DAMAGE.get(), waits: false })
                 });
                 let Some(shown) = staged else {
                     if !window.is_visible() {
@@ -1254,6 +1259,11 @@ impl Render for Page {
                 match stills {
                     Some((stills, steps)) => steps.paint(&scene, stills, window, cx),
                     None => scene.paint(window, cx),
+                }
+                if shield::secured() && let Some(page) = SHOWN.with_borrow(|s| {
+                    s.as_ref().filter(|s| s.window == window.window_handle() && s.view == window.current_view())?.private_page
+                }) {
+                    text::private::paint(page, window, cx);
                 }
                 if text::waits() {
                     SHOWN.with_borrow_mut(|shown| shown.iter_mut().for_each(|shown| shown.waits = true));
@@ -1766,7 +1776,7 @@ pub fn loom_host_on_frame_picture(done: extern "C" fn(u32, u32, u32, *const u8))
 #[ffi_export]
 pub fn loom_host_ask_frame_picture() -> bool {
     let id = panes::current();
-    if PICTURE.get().is_none() || !panes::is_open(id) {
+    if is_shield_asked() || shield::covers_frame() || PICTURE.get().is_none() || !panes::is_open(id) {
         return false;
     }
     ASKED.with_borrow_mut(|asked| asked.add(id, Instant::now()));
@@ -4124,6 +4134,8 @@ mod tests {
         cx.update_window(handle.into(), |_, window, cx| {
             window.refresh();
             let drawn = window.draw(cx);
+            assert!(shield::covers_frame());
+            assert!(!loom_host_ask_frame_picture());
             assert!(shield::tests::is_wanted());
             drawn.clear(cx);
         })

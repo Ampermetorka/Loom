@@ -3399,11 +3399,9 @@ final class DesktopStageTests: LayerWindowTestCase {
 
     private func texts(of view: LoomView, showing secret: String?, _ draw: () -> Void) throws -> [UInt32] {
         let screen = try XCTUnwrap(view.surface as? Screen)
-        screen.type.recorded = []
-        defer { screen.type.recorded = nil }
         view.setSecretText(secret, for: "code")
         draw()
-        return screen.type.recorded?.map(\.id) ?? []
+        return screen.privateBlocks
     }
 
     private func kept(_ texts: [UInt32]) -> Int { texts.filter { loom_text_ascent($0) > 0 }.count }
@@ -3417,7 +3415,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertFalse(isRolling(word, on: screen), order)
     }
 
-    private func isRolling(_ word: Element, on screen: Screen) -> Bool { screen.painter.look(word).changes?.roll?.isRunning(at: screen.painter.time) == true }
+    private func isRolling(_ word: Element, on screen: Screen) -> Bool { word.style.secretText.isEmpty ? screen.painter.look(word).changes?.roll?.isRunning(at: screen.painter.time) == true : screen.rolling(word, at: screen.painter.time) }
 
     func testASecretInAPresentedElementRollsBeforeItIsForgotten() throws {
         for order in [LoomHostView.Order.above, .below] {
