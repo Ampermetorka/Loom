@@ -193,7 +193,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if Self.rustTypingScreen === self, let wake = hostedPage?.nextWake { RenderWindows.current.wake(after: wake) }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         let moving = hostedPage?.isMoving == true
-        finishPointer(at: time, places: (runtime.changeCount, 0, nil, moving), drawsAgainSoon: moving)
+        finishPointer(at: time, places: (runtime.changeCount, hostedPage?.scrollGeneration ?? 0, nil, moving), drawsAgainSoon: moving)
         return (handle, children)
     }
     #endif

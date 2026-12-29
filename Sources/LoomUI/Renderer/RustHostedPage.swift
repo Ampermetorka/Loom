@@ -50,7 +50,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private weak var runtime: LoomRuntime?
     private(set) var reason: String?, isMoving = false, clearsTokens = false, deadline = Double.infinity
-    private(set) var listsMoved = false, scrolls: [LoomRustScroll] = [], surface: Surface?
+    private(set) var listsMoved = false, scrollGeneration = 0, scrolls: [LoomRustScroll] = [], surface: Surface?
     private var marked: [Value]?, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
     private(set) var raisedScrolls: [ObjectIdentifier] = []
     private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
@@ -849,7 +849,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)
         }
         clearsTokens = motion.flags & 64 != 0
-        if scrolls.map(\.offset) != motion.scrolls.map(\.offset) { (hasTurned, listsMoved, slotsMoved, concealsAgain) = (true, true, true, true) }
+        if scrolls.map(\.offset) != motion.scrolls.map(\.offset) { (scrollGeneration, hasTurned, listsMoved, slotsMoved, concealsAgain) = (scrollGeneration &+ 1, true, true, true, true) }
         (isMoving, isSwiping, needsHostTexts, deadline, scrolls) = (motion.flags & 1 != 0, motion.flags & 8 != 0, motion.needsHostTexts, motion.deadline, motion.scrolls)
         return true
     }
