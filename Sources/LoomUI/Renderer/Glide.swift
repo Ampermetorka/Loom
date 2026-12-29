@@ -243,7 +243,7 @@ extension Screen {
         let width = pager.pageWidth
         guard width > 0 else { return }
         let id = ObjectIdentifier(pager), offset = max(-width, min(width, pager.pagerOffset(showing: x)))
-        var swipe = pageSwipes[id] ?? PageSwipe(pager, width: width)
+        var swipe = pageSwipes.removeValue(forKey: id) ?? PageSwipe(pager, width: width)
         swipe.cancel()
         swipe.state.record(delta: Double(offset - pager.pagerOffset), at: clock.now)
         swipe.cancel = clock.schedule(scrollRouter.gestureTimeout) { [weak self] in self?.settlePage(id) }
