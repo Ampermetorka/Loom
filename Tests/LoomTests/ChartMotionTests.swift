@@ -106,11 +106,4 @@ final class ChartMotionTests: XCTestCase {
         motion.settle(pie: ChartMotion.PieHover(sliceCount: 2, slice: nil))
         XCTAssertEqual(motion.piePop, [0, 0])
     }
-
-    func testCollapsedRangeKeepsAPositiveSpan() {
-        var motion = settled(left: 4...4)
-        motion.aimScales(left: 5...5, right: nil)
-        motion.advance(by: 0.01, toward: full, pie: nil)
-        XCTAssertGreaterThan(motion.left.upperBound, motion.left.lowerBound)
-    }
 }

@@ -157,6 +157,7 @@ mod tests {
         let height = |above, letters: Vec<u32>| Legend { above, letters }.height(360.0);
         assert_eq!(height(0.0, letters(&["Only"])), 0.0);
         let many = letters(&["Joined", "Left", "Muted", "Unmuted", "Notifications"]);
+        assert_eq!(chips(&many, 360.0, |_, _| 40.0).0.len(), 5);
         assert!(height(0.0, many) >= 68.0);
         assert_eq!(height(CARD_HEIGHT, vec![6; 1]), 308.0);
         assert!(height(CARD_HEIGHT, vec![6; 4]) > 308.0);

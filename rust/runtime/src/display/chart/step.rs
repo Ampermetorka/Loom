@@ -254,6 +254,13 @@ fn number(value: f64, digits: usize, grouped: bool) -> String {
     result
 }
 
+fn tick_text(label: TickLabel, digits: usize, grouped: bool) -> String {
+    match label {
+        TickLabel::Text(text) => text,
+        TickLabel::Decimal { value, suffix } => number(value, digits, grouped) + suffix,
+    }
+}
+
 impl ChartSource<'_> {
     pub(super) fn option_value(&self, key: &str) -> Result<Option<Value>> {
         let mut base = self.options;
@@ -591,12 +598,7 @@ impl ChartSource<'_> {
         let mut push_ticks = |ticks: loom_charts::YTicks, is_right: bool| {
             let index = usize::from(is_right);
             for tick in ticks.ticks {
-                let label = match tick.label {
-                    TickLabel::Text(value) => value,
-                    TickLabel::Decimal { value, suffix } => {
-                        number(value, ticks.fraction_digits, ticks.groups_digits) + suffix
-                    }
-                };
+                let label = tick_text(tick.label, ticks.fraction_digits, ticks.groups_digits);
                 let y = local_plot.y + plot.height - tick.normalized_y * plot.height;
                 chart.vertical.push((
                     y,
@@ -877,7 +879,11 @@ impl ChartSource<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::number;
+    use super::{Frame, Sector, number, tick_text};
+    use loom_charts::{
+        ChartData, ChartKind, PieSlice, Series, Span, VerticalScale, pie_slices, vertical_scale,
+        vertical_ticks, y_range,
+    };
 
     #[test]
     fn a_slice_and_its_label_have_their_places() {
@@ -918,5 +924,235 @@ mod tests {
         assert_eq!(number(5000., 2, true), "5 000");
         assert_eq!(number(-1234567.5, 2, true), "-1 234 567.5");
         assert_eq!(number(5000., 2, false), "5000");
+    }
+
+    fn scale(lower: f64, upper: f64, height: f64) -> VerticalScale {
+        vertical_scale(Span::new(lower, upper), height, false)
+    }
+
+    fn labels(scale: VerticalScale, currency: &str, rate: Option<f64>) -> Vec<String> {
+        let ticks = vertical_ticks(scale, scale.range(), currency, rate);
+        let (digits, grouped) = (ticks.fraction_digits, ticks.groups_digits);
+        ticks
+            .ticks
+            .into_iter()
+            .map(|tick| tick_text(tick.label, digits, grouped))
+            .collect()
+    }
+
+    #[test]
+    fn narrow_ranges_keep_short_labels_distinct() {
+        for (lower, upper, height, expected) in [
+            (
+                1_000_000.,
+                1_001_000.,
+                350.,
+                &["1M", "1.0002M", "1.0004M", "1.0006M", "1.0008M"][..],
+            ),
+            (
+                1_000_000.,
+                1_001_000.,
+                300.,
+                &["1M", "1.00025M", "1.0005M", "1.00075M"],
+            ),
+            (
+                999_998.,
+                1_000_002.,
+                171.,
+                &["999.998K", "999.999K", "1M", "1.000001M"],
+            ),
+            (
+                -10_010.,
+                -10_000.,
+                350.,
+                &["-10.01K", "-10.008K", "-10.006K", "-10.004K", "-10.002K"],
+            ),
+        ] {
+            assert_eq!(labels(scale(lower, upper, height), "", None), expected);
+        }
+    }
+
+    #[test]
+    fn labels_that_are_already_distinct_stay_short() {
+        let scale = scale(123_450_000., 123_570_000., 350.);
+        let ticks = vertical_ticks(scale, scale.range(), "", None).ticks;
+        let values: Vec<_> = ticks.iter().map(|tick| tick.value).collect();
+        assert_eq!(
+            values,
+            [
+                123_450_000.,
+                123_475_000.,
+                123_500_000.,
+                123_525_000.,
+                123_550_000.
+            ]
+        );
+        let labels = labels(scale, "", None);
+        let distinct: std::collections::HashSet<_> = labels.iter().collect();
+        assert_eq!((labels.len(), distinct.len()), (5, 5), "{labels:?}");
+        assert_eq!(
+            labels.iter().map(String::len).max(),
+            Some("123.45M".len()),
+            "{labels:?}"
+        );
+    }
+
+    #[test]
+    fn labels_have_the_unit_of_their_axis() {
+        let percent = vertical_scale(Span::new(0., 100.), 175., true);
+        assert_eq!(labels(percent, "", None), ["0", "25", "50", "75", "100"]);
+        for (lower, upper, height, currency, expected) in [
+            (-25_000., 0., 175., "", &["-30K", "-20K", "-10K"][..]),
+            (-2_500_000., 0., 175., "", &["-3M", "-2M", "-1M"]),
+            (0., 25_000., 175., "", &["0", "10K", "20K"]),
+            (0., 2_500_000., 175., "", &["0", "1M", "2M"]),
+            (0., 5., 85., "", &["0", "2.5"]),
+            (0., 25_000., 175., "XTR", &["0", "10 000", "20 000"]),
+            (0., 5e9, 175., "TON", &["0", "2", "4"]),
+            (0., 3e9, 350., "TON", &["0", "0.5", "1", "1.5", "2", "2.5"]),
+            (0., 25e12, 175., "TON", &["0", "10000", "20000"]),
+        ] {
+            assert_eq!(
+                labels(scale(lower, upper, height), currency, None),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn converted_labels_are_dollars() {
+        for (upper, currency, rate, expected) in [
+            (5e9, "TON", 5.2, ["~$0.000", "~$10.4", "~$20.8"]),
+            (25_000., "XTR", 0.013, ["~$0.000", "~$130.0", "~$260.0"]),
+            (25., "XTR", 0.013, ["~$0.000", "~$0.130", "~$0.260"]),
+            (25_000., "", 0.5, ["~$0.000", "~$5000.0", "~$10000.0"]),
+        ] {
+            assert_eq!(
+                labels(scale(0., upper, 175.), currency, Some(rate)),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn sectors_keep_their_series_and_only_the_raised_one_moves() {
+        let mut left = vec![10.; 9];
+        left[4] = 90.;
+        let series = vec![
+            Series::new("Joined", vec![30.; 9]),
+            Series::new("Left", left),
+        ];
+        let data = ChartData::new((1..=9).map(f64::from).collect(), series);
+        let slices = pie_slices(&data, &[true, true], None, Span::new(0., 1.), None);
+        let area = Frame {
+            x: 16.,
+            y: 40.,
+            width: 300.,
+            height: 150.,
+        };
+        assert_eq!(
+            slices.iter().map(|slice| slice.series).collect::<Vec<_>>(),
+            [0, 1]
+        );
+        let sector = |slice, pop| Sector::new(area, slice, slices.len(), pop).unwrap();
+        let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+        for (&slice, pop) in slices.iter().zip([1., 0.]) {
+            let shown = sector(slice, pop);
+            let (start, end) = (slice.start_angle, slice.end_angle);
+            assert_eq!(
+                (shown.series, shown.angle),
+                (slice.series, (start + end) / 2.)
+            );
+            let points = &shown.path.points;
+            let center = points[0];
+            for (edge, angle) in [(points[1], start), (points[points.len() - 1], end)] {
+                let (sin, cos) = angle.sin_cos();
+                assert!(near(edge, [center[0] + 70. * cos, center[1] + 70. * sin]));
+            }
+            let away = (center[0] - 166.).hypot(center[1] - 115.);
+            assert!((away - 5. * pop).abs() < 1e-9, "{away}");
+        }
+        let label = |pop| sector(slices[0], pop).label.unwrap();
+        let ((text, size, still), (_, _, raised)) = (label(0.), label(1.));
+        assert_eq!((text.as_str(), size), ("61%", 11.));
+        assert!(((raised[0] - still[0]).hypot(raised[1] - still[1]) - 5.).abs() < 1e-9);
+        assert!(((still[0] - 166.).hypot(still[1] - 115.) - 35.).abs() < 1e-9);
+    }
+
+    fn square(side: f64) -> Frame {
+        Frame {
+            x: 0.,
+            y: 0.,
+            width: side,
+            height: side,
+        }
+    }
+
+    #[test]
+    fn a_whole_slice_is_labelled_and_a_thin_one_is_not() {
+        let data = ChartData::new(vec![0.], vec![Series::new("", vec![1.]); 2]);
+        let slices = pie_slices(&data, &[false, true], None, Span::new(0., 1.), None);
+        let whole = Sector::new(square(200.), slices[0], slices.len(), 0.).unwrap();
+        assert_eq!((slices.len(), whole.series), (1, 1));
+        assert_eq!(whole.label.unwrap().0, "100%");
+        let sliver = PieSlice {
+            sum: 1.,
+            fraction: 0.01,
+            end_angle: 0.06,
+            percent: 1,
+            ..PieSlice::default()
+        };
+        let thin = Sector::new(square(100.), sliver, 1, 0.).unwrap();
+        assert!(thin.label.is_none());
+    }
+
+    #[test]
+    fn a_pie_fills_the_shorter_side_and_leaves_room_for_the_raised_slice() {
+        let half = PieSlice {
+            fraction: 0.5,
+            end_angle: std::f64::consts::PI,
+            percent: 50,
+            ..PieSlice::default()
+        };
+        let area = Frame {
+            width: 400.,
+            ..square(300.)
+        };
+        let points = |pop| Sector::new(area, half, 2, pop).unwrap().path.points;
+        assert_eq!(points(0.)[..2], [[200., 150.], [340., 150.]]);
+        let [x, y] = points(1.)[0];
+        assert!((x - 200.).abs() < 1e-9 && (y - 160.).abs() < 1e-9);
+    }
+
+    fn flat_scale(row: [f64; 3], kind: ChartKind, visible: &[bool], height: f64) -> VerticalScale {
+        let series = visible
+            .iter()
+            .map(|_| Series::new("", row.to_vec()))
+            .collect();
+        let data = ChartData::new(vec![0., 1., 2.], series);
+        let (range, _) = y_range(&data, kind, visible, None, 0..3, false).unwrap();
+        vertical_scale(range, height, false)
+    }
+
+    #[test]
+    fn a_chart_without_positive_values_has_readable_labels() {
+        use ChartKind::{Area, Bars, Line, StackedArea, StackedBars, Step};
+        for row in [[0., 0., 0.], [-4., 0., -2.]] {
+            for kind in [Bars, StackedBars, StackedArea, Step] {
+                for visible in [[true, true], [true, false], [false, false]] {
+                    let scale = flat_scale(row, kind, &visible, 180.);
+                    assert_eq!(
+                        labels(scale, "", None),
+                        ["0", "0.25", "0.5", "0.75"],
+                        "{kind:?} {visible:?}"
+                    );
+                }
+            }
+        }
+        for kind in [Line, Area, Bars, StackedBars, StackedArea, Step] {
+            let scale = flat_scale([0., 0., 0.], kind, &[true], 175.);
+            assert_eq!(labels(scale, "TON", None), ["0"], "{kind:?}");
+            assert_eq!(labels(scale, "TON", Some(5.2)), ["~$0.000"], "{kind:?}");
+        }
     }
 }

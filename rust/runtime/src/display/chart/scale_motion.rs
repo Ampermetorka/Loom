@@ -350,4 +350,69 @@ mod tests {
         shown.advance(target, 0.);
         assert!(!shown.settle(target, false));
     }
+
+    #[test]
+    fn a_scale_without_a_span_keeps_a_small_one_on_its_way() {
+        let flat = |value| Shown {
+            left: Span::new(value, value),
+            right: None,
+        };
+        let mut shown = flat(4.);
+        shown.advance(flat(5.), 0.01);
+        assert!(shown.left.upper > shown.left.lower);
+    }
+
+    fn face(loads: bool) -> Face {
+        Face {
+            zoom: None,
+            placeholder: loads.then(Legend::default),
+        }
+    }
+
+    fn revealed(animated: bool) -> Transition {
+        let mut fade = Transition {
+            current: face(true),
+            leaving: None,
+            opening: false,
+            start: None,
+            progress: 0.,
+            animated,
+        };
+        fade.update(face(false), animated);
+        fade
+    }
+
+    fn progress(fade: &mut Transition, time: f64) -> Option<f64> {
+        fade.advance(Stage::at(time));
+        fade.leaving.is_some().then_some(fade.progress)
+    }
+
+    #[test]
+    fn a_fade_starts_with_its_first_frame_and_ends_once() {
+        let mut fade = revealed(true);
+        assert_eq!(progress(&mut fade, 40.), Some(0.));
+        let early = progress(&mut fade, 40.05).unwrap();
+        let late = progress(&mut fade, 40.11).unwrap();
+        assert!(early > 0.05 / 0.22 && late > early && late < 1.);
+        assert_eq!(progress(&mut fade, 40.23), None);
+        assert_eq!(progress(&mut fade, 41.), None);
+    }
+
+    #[test]
+    fn a_clock_that_runs_back_keeps_the_first_picture() {
+        let mut fade = revealed(true);
+        progress(&mut fade, 10.);
+        assert_eq!(progress(&mut fade, 9.), Some(0.));
+    }
+
+    #[test]
+    fn a_still_chart_and_reduced_motion_do_not_fade() {
+        assert_eq!(progress(&mut revealed(false), 0.), None);
+        let mut fade = revealed(true);
+        fade.advance(Stage {
+            reduces_motion: true,
+            ..Stage::at(0.)
+        });
+        assert!(fade.leaving.is_none());
+    }
 }
