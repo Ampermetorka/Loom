@@ -4196,16 +4196,6 @@ extern "C" fn loom_camera_look(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_camera_step(id: u64, target: LoomRigVector, velocity: LoomRigVector, dt: f32) -> LoomRigVector {
-    guard(LoomRigVector::default(), || {
-        project::update(id, |game| {
-            game.rig.step(target.into(), velocity.into(), dt);
-            game.rig.position().into()
-        }).unwrap_or_default()
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_scene_lens(lens: SceneLens, distance: f32, aspect: f32) -> LoomRigMatrix {
     guard(LoomRigMatrix::default(), || lens.lens(distance, aspect))
 }

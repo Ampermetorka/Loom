@@ -352,6 +352,10 @@ impl DocumentScene {
                     Some(GameCommand::Shake(amount)) => self.driver.camera.shake(amount),
                     _ => return false,
                 }
+                if let Some((projection, size)) = &mut self.driver.view {
+                    let snapshot = self.driver.scene.snapshot();
+                    *projection = self.driver.camera.preview(&snapshot, 0., None).project(size.map(|v| v as f32));
+                }
                 true
             }
             "g3d.gravity" => {

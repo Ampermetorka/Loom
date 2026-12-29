@@ -34,7 +34,6 @@ typedef struct {
 LoomCameraSettings loom_camera_configure(uint64_t id, const uint8_t *input, size_t count, uint64_t seed, bool active, bool reset);
 void loom_camera_command(uint64_t id, const uint8_t *input, size_t count, bool shake);
 LoomCameraLook loom_camera_look(uint64_t id, LoomRigVector eye, LoomRigVector target, float fov, LoomRigVector position, LoomRigVector velocity, bool found, bool moving, double dt, bool preview);
-LoomRigVector loom_camera_step(uint64_t id, LoomRigVector target, LoomRigVector velocity, float dt);
 LoomRigMatrix loom_scene_lens(LoomSceneLens lens, float distance, float aspect);
 LoomCameraView loom_scene_view(LoomSceneLens lens, LoomRigVector eye, LoomRigVector target, LoomRigVector up, float width, float height);
 float loom_scene_box_ray(LoomRigVector origin, LoomRigVector direction, LoomRigVector lo, LoomRigVector hi);

@@ -117,21 +117,30 @@ final class GameCore3DTests: Headless3DTestCase {
     }
 
     func testFollowCameraDeadZoneBoundsAndShake() throws {
+        let wasOn = LoomRustPage.isOn
+        LoomRustPage.isOn = false
+        defer { LoomRustPage.isOn = wasOn }
         let source = """
         import g3d
         Scene3D(camera: .follow("hero", offset: [0, 5, 5], smoothing: 0, deadZone: [2, 0, 2], bounds: [[-5, 0, -5], [5, 0, 5]])) {
             Mesh(.box).size([1, 1, 1]).position([0, 0, 0]).id("hero")
         }.frame(height: 300)
         """
-        let (_, p) = try make(source)
+        let (view, p) = try make(source)
+        defer { withExtendedLifetime(view) {} }
+        p.size = view.bounds.size
         p.tick(1 / 60)
         XCTAssertEqual(p.eye, F3(0, 5, 5))
-        p.game.rig.step(target: F3(0.5, 0, 0), velocity: .zero, dt: 1 / 60)
-        XCTAssertEqual(p.game.rig.position.x, 0, accuracy: 1e-5, "inside the dead zone")
-        p.game.rig.step(target: F3(3, 0, 0), velocity: .zero, dt: 1 / 60)
-        XCTAssertEqual(p.game.rig.position.x, 2, accuracy: 1e-5)
-        p.game.rig.step(target: F3(30, 0, 0), velocity: .zero, dt: 1 / 60)
-        XCTAssertEqual(p.game.rig.position.x, 5, accuracy: 1e-5, "clamped to bounds")
+        let hero = try XCTUnwrap(p.scene.node("hero"))
+        func track(_ x: Float) -> Float {
+            hero.world.columns.3.x = x
+            p.updateCamera(dt: 1 / 60)
+            return p.lookTarget.x
+        }
+        XCTAssertEqual(track(0.5), 0, accuracy: 1e-5, "inside the dead zone")
+        XCTAssertEqual(track(3), 2, accuracy: 1e-5)
+        XCTAssertEqual(track(30), 5, accuracy: 1e-5, "clamped to bounds")
+        hero.world.columns.3.x = 0
         for _ in 0..<60 { p.tick(1 / 60) }
         XCTAssertEqual(p.eye.x, 1, accuracy: 1e-4, "the dead zone keeps the camera 1 unit behind the target")
         let before = p.eye

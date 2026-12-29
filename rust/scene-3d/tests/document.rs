@@ -1331,6 +1331,37 @@ fn joint_waits_for_its_named_body_and_releases_it_on_removal() {
 }
 
 #[test]
+fn picks_after_a_camera_command_see_the_new_view_without_a_step() {
+    use loom_scene_3d::GameAnswer;
+    let bytes = compile(
+        r#"state eye = [20, 0, 10]
+        state target = [20, 0, 0]
+        state x = 48
+        state y = 48
+        Scene3D(camera: .perspective(fov: 45, position: [0, 0, 10], target: [0, 0, 0])) {
+            Mesh(.box).id("start")
+            Mesh(.box).position([20, 0, 0]).id("next")
+        }.frame(width: 96, height: 96)"#,
+    );
+    let session = Session::open(
+        decode(&bytes, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    ).unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut scene = DocumentScene::new(Trust::App);
+    scene.frame_session(&session, 1, root, 0., [96.; 2], &mut NoPhysics, &mut Rest).unwrap();
+    let args = session.state();
+    let pick = |scene: &mut DocumentScene| scene.world_query(session.values(), "g3d.pick", &args[2..]);
+    assert_eq!(pick(&mut scene), Some(GameAnswer::Node("start".into())));
+    assert!(scene.world_action(session.values(), "g3d.setCamera", &args[..2]));
+    for _ in 0..2 {
+        assert_eq!(pick(&mut scene), Some(GameAnswer::Node("next".into())));
+    }
+    assert!(scene.world_action(session.values(), "g3d.setCamera", &[]));
+    assert_eq!(pick(&mut scene), Some(GameAnswer::Node("start".into())));
+}
+
+#[test]
 fn scene_camera_and_ray_queries_use_live_shapes_and_declared_layers() {
     use loom_scene_3d::GameAnswer;
     let document = compile(

@@ -7,7 +7,6 @@ import LoomSIMD
 
 final class SceneCameraRig {
     private let state = try? LoomBridgeObject(loom_camera_rig())
-    private(set) var position = F3.zero
     private(set) var active = false
     private var needsVelocity = false
 
@@ -22,10 +21,6 @@ final class SceneCameraRig {
         let input = LoomRustPacket(.list(args)).bytes
         state?.use { loom_camera_command($0, input, input.count, shake) }
         active = true
-    }
-
-    func step(target: F3, velocity: F3, dt: Float) {
-        position = state?.use { loom_camera_step($0, .init(target), .init(velocity), dt).vector } ?? .zero
     }
 
     func look(_ camera: SceneCamera3D, node: Node3D?, physics: ScenePhysics?, dt: Double, preview: Bool) -> LoomCameraLook? {
