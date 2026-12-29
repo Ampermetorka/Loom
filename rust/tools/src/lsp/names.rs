@@ -12,6 +12,7 @@ pub enum Kind {
     State,
     Constant,
     Type,
+    TypeParameter,
     Enum,
     Resource,
     Handler,
@@ -28,6 +29,7 @@ impl Kind {
             Self::State | Self::Parameter | Self::Local => 13,
             Self::Constant => 14,
             Self::Type => 23,
+            Self::TypeParameter => 26,
             Self::Enum => 10,
             Self::Resource => 19,
             Self::Handler => 24,
@@ -78,6 +80,7 @@ pub struct Reference {
     pub owner: Option<String>,
     pub(super) qualification: Qualification,
     next: Option<&'static str>,
+    type_annotation: bool,
 }
 #[derive(Default)]
 pub struct Names {
@@ -138,6 +141,7 @@ struct Scan {
     blocks: Vec<(usize, usize)>,
     declared: HashSet<usize>,
     grammar: HashSet<usize>,
+    type_annotations: HashSet<usize>,
     components: HashSet<String>,
     libraries: HashSet<String>,
     fields: Vec<Range<usize>>,
@@ -164,6 +168,7 @@ impl Scan {
             blocks: vec![],
             declared: HashSet::new(),
             grammar: HashSet::new(),
+            type_annotations: HashSet::new(),
             components: HashSet::new(),
             libraries: HashSet::new(),
             fields: vec![],
@@ -455,6 +460,25 @@ impl Scan {
         }
         out
     }
+    fn type_annotation(&mut self, first: usize) {
+        let last = if self.symbol(first) == Some("[") {
+            let Some(close) = self.partners[first] else { return };
+            close
+        } else if self.word(first).is_some() {
+            if self.symbol(first + 1) == Some(".") && self.word(first + 2).is_some() {
+                first + 2
+            } else {
+                first
+            }
+        } else {
+            return;
+        };
+        for i in first..=last {
+            if self.word(i).is_some() {
+                self.type_annotations.insert(i);
+            }
+        }
+    }
     fn scoped(&mut self, indices: Vec<usize>, kind: Kind, start: usize, last: usize) {
         let scope = self.scope(start, last);
         for i in indices {
@@ -647,11 +671,21 @@ impl Scan {
                         continue;
                     }
                     let mut parameters = Vec::new();
+                    let mut generics = Vec::new();
                     let last = match kind {
                         Kind::Component | Kind::Function | Kind::Handler => {
                             let mut at = i + 2;
                             let limit = (self.pieces.len() - 1).min(i + 1024);
                             if self.symbol(at) == Some("<") {
+                                if kind == Kind::Function {
+                                    let found = self.row(at + 1);
+                                    if let Some(&end) = found.last()
+                                        && self.symbol(end + 1) == Some(">")
+                                        && self.symbol(end + 2) == Some("(")
+                                    {
+                                        generics = found;
+                                    }
+                                }
                                 while at < limit && self.symbol(at) != Some("(") {
                                     at += 1
                                 }
@@ -659,6 +693,9 @@ impl Scan {
                             if self.symbol(at) == Some("(") {
                                 parameters = self.arguments(at);
                                 at = self.close(at) + 1
+                            }
+                            if !generics.is_empty() && self.symbol(at) == Some("->") {
+                                self.type_annotation(at + 1);
                             }
                             if kind == Kind::Handler && self.symbol(at) != Some("{") {
                                 continue;
@@ -709,6 +746,19 @@ impl Scan {
                         start..start.max(self.pieces[last].range.end),
                         scope,
                     );
+                    if !generics.is_empty() {
+                        self.scoped(generics, Kind::TypeParameter, i + 2, last);
+                        for &parameter in &parameters {
+                            if self.symbol(parameter + 1) == Some(":") {
+                                self.type_annotation(parameter + 2);
+                            }
+                        }
+                    }
+                    if matches!(kind, Kind::State | Kind::Constant)
+                        && self.symbol(i + 2) == Some(":")
+                    {
+                        self.type_annotation(i + 3);
+                    }
                     for i in parameters {
                         self.scoped(vec![i], Kind::Parameter, self.ends[i], last)
                     }
@@ -742,7 +792,8 @@ impl Scan {
                 {
                     continue;
                 }
-                if self.symbol(i + 1) == Some(":")
+                if !self.type_annotations.contains(&i)
+                    && self.symbol(i + 1) == Some(":")
                     && (matches!(prev, Some("(" | "," | "{"))
                         || prev == Some("[") && !word.starts_with(char::is_uppercase))
                 {
@@ -766,6 +817,7 @@ impl Scan {
                 owner,
                 qualification: self.qualification(i),
                 next: self.symbol(i + 1),
+                type_annotation: self.type_annotations.contains(&i),
             });
         }
         self.names.declarations.sort_by_key(|d| d.range.start);
@@ -811,6 +863,7 @@ impl Names {
         let is_built_in = || features::find(features::Kind::Function, &r.name).is_some();
         let fits = |d: &Declaration| match d.kind {
             Kind::Handler => false,
+            Kind::TypeParameter => r.type_annotation,
             Kind::Import => r.next == Some("."),
             Kind::State | Kind::Constant => !is_call,
             Kind::Parameter | Kind::Local => !is_call || d.is_closure || !is_built_in(),
@@ -823,7 +876,7 @@ impl Names {
             } else {
                 is_function
             };
-            (is_behind, d.scope.len())
+            (r.type_annotation && d.kind != Kind::TypeParameter, is_behind, d.scope.len())
         };
         let mut best: Option<&Declaration> = None;
         for d in self

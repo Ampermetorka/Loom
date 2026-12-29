@@ -545,6 +545,58 @@ VStack { emit("save") }"#,
 }
 
 #[test]
+fn generic_types_navigate_without_capturing_values_or_other_functions() {
+    let source = "type T { count: int }\nfunc pick<T>(xs: [T]) -> T? {\n    let first: T? = xs.first()\n    return first\n}\nfunc other<T>(x: T) -> T = x\nfunc keep<T>(T: T) -> T = T\nstate outside: T = [count: 1]\nText(str(pick([1])))";
+    let mut c = Client::new();
+    let uri = "untitled:generic";
+    c.open(uri, source);
+    assert!(c.issues()[uri].is_empty());
+    let definition = |c: &mut Client, row, col| {
+        let reply = c.ask("textDocument/definition", &at(uri, row, col));
+        assert_eq!(reply.field("result").string("uri"), Some(uri), "{row}:{col}: {reply:?}");
+        span(reply.field("result").field("range"))
+    };
+    for (row, column) in [(1, 10), (1, 18), (1, 25), (2, 15)] {
+        assert_eq!(definition(&mut c, row, column), [1, 10, 1, 11]);
+    }
+    assert_eq!(
+        local_references(&mut c, uri, 1, 18, true),
+        [[1, 10, 1, 11], [1, 18, 1, 19], [1, 25, 1, 26], [2, 15, 2, 16]]
+    );
+    assert_eq!(
+        local_references(&mut c, uri, 1, 18, false),
+        [[1, 18, 1, 19], [1, 25, 1, 26], [2, 15, 2, 16]]
+    );
+    assert_eq!(definition(&mut c, 5, 17), [5, 11, 5, 12]);
+    assert_eq!(definition(&mut c, 6, 16), [6, 10, 6, 11]);
+    assert_eq!(definition(&mut c, 6, 26), [6, 13, 6, 14]);
+    assert_eq!(definition(&mut c, 7, 15), [0, 5, 0, 6]);
+}
+
+#[test]
+fn multiple_generic_parameters_keep_nested_type_ranges_after_edits() {
+    let source = "func group<A, B>(xs: [[A]], value: B) -> [[A]] = xs\nText(str(group([[1]], \"k\")))";
+    let mut c = Client::new();
+    let uri = "untitled:generic-pair";
+    c.open(uri, source);
+    assert!(c.issues()[uri].is_empty());
+    assert_eq!(
+        local_references(&mut c, uri, 0, 23, true),
+        [[0, 11, 0, 12], [0, 23, 0, 24], [0, 43, 0, 44]]
+    );
+    assert_eq!(
+        local_references(&mut c, uri, 0, 35, true),
+        [[0, 14, 0, 15], [0, 35, 0, 36]]
+    );
+    c.change(uri, &format!(r#"{{"text":{}}}"#, quote(&format!("\n{source}"))));
+    assert!(c.issues()[uri].is_empty());
+    assert_eq!(
+        local_references(&mut c, uri, 1, 23, false),
+        [[1, 23, 1, 24], [1, 43, 1, 44]]
+    );
+}
+
+#[test]
 fn module_aliases_open_the_module_and_only_count_uses_in_the_importer() {
     let root = Folder::new(&[
         (
