@@ -154,6 +154,19 @@ public final class LoomTestPage: LoomRule {
         if tree == nil { exceeded = "unable to read page" }
     }
 
+    @discardableResult public func step(by seconds: Double = 0, in size: CGSize? = nil, scale: CGFloat = 1) -> Bool {
+        guard let session = pageSession, seconds.isFinite, seconds >= 0 else { return false }
+        if session.windowClock == nil { session.schedule(.infinity) }
+        let now = session.clock + seconds
+        session.windowClock = ({ now }, { now })
+        guard session.deliver([.int(2), .int(0)]) != nil else { return false }
+        if let size, !session.render([.double(size.width), .double(size.height), .double(now), .int(1), .double(scale), .int(0), .null, .int(0)], []) { return false }
+        flush()
+        return tree != nil
+    }
+
+    public func frame(_ id: String) -> CGRect? { element(id)?.frame }
+
     public func showRows(_ rows: Range<Int>, in list: Element) {
         let window: Value = .list([.int(Int(list.node)), .int(rows.lowerBound), .int(rows.upperBound)])
         if pageSession?.accept([.string("projectChanges"), .list([window])]) != nil { flush() }
@@ -251,7 +264,8 @@ package final class LoomRustSession {
     package weak var owner: LoomRustSessionHost?
     package private(set) var handle: LoomBridgeObject?
     package func setStructuralAnimation(_ seconds: Double) { _ = handle?.observe([.string("structuralAnimation"), .double(seconds)]) }
-    private var cancelWake: (() -> Void)?, due = Double.infinity, clock = 0.0
+    private var cancelWake: (() -> Void)?, due = Double.infinity
+    fileprivate private(set) var clock = 0.0
     package var windowClock: (now: () -> Double, media: () -> Double)?
     private var timers: LoomActionTimers?
     var actionError: String? {
@@ -542,7 +556,7 @@ package final class LoomRustSession {
         let cancel = cancelWake
         (due, cancelWake) = (deadline, nil)
         cancel?()
-        guard deadline.isFinite else { return }
+        guard deadline.isFinite, page == nil || windowClock == nil else { return }
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.due == deadline else { return }
             self.clock = max(self.clock, deadline)
