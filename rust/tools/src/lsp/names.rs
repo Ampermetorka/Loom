@@ -64,10 +64,18 @@ pub struct Import {
     pub alias: Option<String>,
     pub range: Range<usize>,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Qualification {
+    Bare,
+    Field,
+    Call,
+    ViewOrType,
+}
 pub struct Reference {
     pub name: String,
     pub range: Range<usize>,
     pub owner: Option<String>,
+    pub(super) qualification: Qualification,
     next: Option<&'static str>,
 }
 #[derive(Default)]
@@ -376,6 +384,38 @@ impl Scan {
             self.declare(i, kind, self.pieces[i].range.clone(), Some(scope.clone()))
         }
     }
+    fn qualification(&self, i: usize) -> Qualification {
+        match self.symbol(i + 1) {
+            Some(".") if self.word(i + 2).is_some() => {}
+            Some("?.") if self.word(i + 2).is_some() => return Qualification::Field,
+            _ => return Qualification::Bare,
+        }
+        if self.symbol(i + 3) == Some("(") {
+            return Qualification::Call;
+        }
+        let first = if self.symbol(i + 3) == Some("]") {
+            self.partners[i + 3].unwrap_or(i)
+        } else {
+            i
+        };
+        let annotation = match self.symbol(first.wrapping_sub(1)) {
+            Some("->") => true,
+            Some(":") if first >= 2 => self.declared.contains(&self.pieces[first - 2].range.start),
+            _ => false,
+        };
+        let view = match self.symbol(i.wrapping_sub(1)) {
+            Some("{" | "}" | ")" | "]") => true,
+            None if i > 0 => {
+                self.word(i - 1).is_none() || self.symbol(i.wrapping_sub(2)) == Some(".")
+            }
+            _ => false,
+        };
+        if annotation || view {
+            Qualification::ViewOrType
+        } else {
+            Qualification::Field
+        }
+    }
     fn run(mut self) -> Names {
         self.pair();
         self.components = (1..self.pieces.len())
@@ -602,6 +642,7 @@ impl Scan {
                 name: word.into(),
                 range,
                 owner,
+                qualification: self.qualification(i),
                 next: self.symbol(i + 1),
             });
         }
@@ -626,11 +667,15 @@ impl Names {
             .iter()
             .find(|r| r.range.start <= offset && offset <= r.range.end)
     }
-    pub fn exported(&self, name: &str) -> Option<&Declaration> {
+    pub(super) fn named(&self, name: &str) -> impl Iterator<Item = &Declaration> {
         self.indices
-            .get(canonical(name).as_ref())?
-            .iter()
+            .get(canonical(name).as_ref())
+            .into_iter()
+            .flatten()
             .map(|&i| &self.declarations[i])
+    }
+    pub fn exported(&self, name: &str) -> Option<&Declaration> {
+        self.named(name)
             .find(|d| d.depth == 0 && !matches!(d.kind, Kind::Handler | Kind::Import))
     }
     pub fn resolve(&self, r: &Reference) -> Option<&Declaration> {

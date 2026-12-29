@@ -115,8 +115,11 @@ fn span(v: &Value) -> [i64; 4] {
     ]
 }
 fn at(u: &str, row: i64, col: i64) -> String {
+    position(u, row, col, true)
+}
+fn position(u: &str, row: i64, col: i64, include: bool) -> String {
     format!(
-        r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{row},"character":{col}}},"context":{{"includeDeclaration":true}}}}"#,
+        r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{row},"character":{col}}},"context":{{"includeDeclaration":{include}}}}}"#,
         quote(u)
     )
 }
@@ -402,6 +405,141 @@ fn editing_a_module_excludes_stale_diagnostics_from_its_importers() {
     assert!(published);
 }
 
+fn local_references(c: &mut Client, uri: &str, row: i64, col: i64, include: bool) -> Vec<[i64; 4]> {
+    let request = position(uri, row, col, include);
+    let response = c.ask("textDocument/references", &request);
+    response
+        .field("result")
+        .as_list()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            assert_eq!(r.string("uri"), Some(uri));
+            span(r.field("range"))
+        })
+        .collect()
+}
+
+#[test]
+fn module_aliases_open_the_module_and_only_count_uses_in_the_importer() {
+    let root = Folder::new(&[
+        (
+            "parts.loom",
+            "component Tile() { Text(\"Tile\") }\nlet caption = \"Hello\"",
+        ),
+        ("other.loom", "let parts = \"Other\""),
+        (
+            "second.loom",
+            "import parts from \"./parts.loom\"\nparts.Tile()",
+        ),
+    ]);
+    let mut c = Client::new();
+    let main = root.uri("one.loom");
+    let parts = root.uri("parts.loom");
+    c.open(&main, "import parts from \"./parts.loom\"\nimport \"./other.loom\"\nText(parts)\nparts.Tile()\nText(parts /* . */ .caption)");
+    assert!(c.issues()[&main].is_empty());
+    let uses = [[0, 7, 0, 12], [3, 0, 3, 5], [4, 5, 4, 10]];
+    for (row, col) in [(0, 8), (3, 1), (4, 6)] {
+        let reply = c.ask("textDocument/definition", &at(&main, row, col));
+        assert_eq!(reply.field("result").string("uri"), Some(parts.as_str()));
+        assert_eq!(span(reply.field("result").field("range")), [0; 4]);
+        assert_eq!(local_references(&mut c, &main, row, col, true), uses);
+        assert_eq!(local_references(&mut c, &main, row, col, false), uses[1..]);
+    }
+    let bare = c.ask("textDocument/definition", &at(&main, 2, 6));
+    assert_eq!(
+        bare.field("result").string("uri"),
+        Some(root.uri("other.loom").as_str())
+    );
+    let tile = c.ask("textDocument/definition", &at(&main, 3, 7));
+    assert_eq!(span(tile.field("result").field("range")), [0, 10, 0, 14]);
+}
+
+#[test]
+fn a_value_shadows_the_module_for_fields_but_not_qualified_calls() {
+    let root = Folder::new(&[(
+        "parts.loom",
+        "component Tile() { Text(\"Tile\") }\nlet caption = \"module\"\nfunc title() = \"title\"",
+    )]);
+    let mut c = Client::new();
+    let main = root.uri("main.loom");
+    c.open(&main, "import parts from \"./parts.loom\"\ncomponent Row(parts) {\nText(parts)\nText(parts.caption)\nparts.Tile()\nText(parts.title())\nparts.Tile\n}\nRow(parts: [\"caption\": \"local\"])\nText(parts.caption)");
+    assert!(c.issues()[&main].is_empty());
+    assert_eq!(
+        local_references(&mut c, &main, 0, 8, false),
+        [[4, 0, 4, 5], [5, 5, 5, 10], [6, 0, 6, 5], [9, 5, 9, 10]]
+    );
+    assert_eq!(
+        local_references(&mut c, &main, 3, 6, true),
+        [[1, 14, 1, 19], [2, 5, 2, 10], [3, 5, 3, 10]]
+    );
+    let import = r#"import parts from "./parts.loom""#;
+    let function = r#"func parts() = "value""#;
+    for (first, second) in [(import, function), (function, import)] {
+        let source = format!("{first}\n{second}\nText(parts.caption)\nText(parts())");
+        c.change(&main, &format!(r#"{{"text":{}}}"#, quote(&source)));
+        assert!(c.issues()[&main].is_empty());
+        assert_eq!(
+            local_references(&mut c, &main, 2, 6, false),
+            [[2, 5, 2, 10]]
+        );
+        assert_eq!(
+            local_references(&mut c, &main, 3, 6, false),
+            [[3, 5, 3, 10]]
+        );
+    }
+}
+
+#[test]
+fn a_module_type_and_a_local_field_can_share_the_same_qualifier() {
+    let root = Folder::new(&[(
+        "parts.loom",
+        "type Note { caption: string }\ncomponent Tile() { Text(\"tile\") }",
+    )]);
+    let mut c = Client::new();
+    let main = root.uri("main.loom");
+    c.open(
+        &main,
+        r#"import parts from "./parts.loom"
+state parts = ["Tile": "local"]
+let thing: parts.Note = ["caption": "hi"]
+func title(parts) { return
+parts.Tile }
+Text(text: parts.Tile)
+Text(title(parts))
+parts.Tile parts.Tile
+let things: [parts.Note] = [["caption": "item"]]"#,
+    );
+    assert!(c.issues()[&main].is_empty());
+    assert_eq!(
+        local_references(&mut c, &main, 0, 8, false),
+        [[2, 11, 2, 16], [7, 0, 7, 5], [7, 11, 7, 16], [8, 13, 8, 18]]
+    );
+    assert_eq!(
+        local_references(&mut c, &main, 3, 12, false),
+        [[4, 0, 4, 5]]
+    );
+    assert_eq!(
+        local_references(&mut c, &main, 1, 7, false),
+        [[5, 11, 5, 16], [6, 11, 6, 16]]
+    );
+}
+
+#[test]
+fn alias_references_keep_each_spelling_and_utf16_range() {
+    let root = Folder::new(&[("parts.loom", "component Tile() { Text(\"Tile\") }")]);
+    let mut c = Client::new();
+    let main = root.uri("main.loom");
+    c.open(
+        &main,
+        "import thé from \"./parts.loom\"\r\n/* 🙂 */ the\u{301}.Tile()\nText(\"thé.Tile\")",
+    );
+    assert_eq!(
+        local_references(&mut c, &main, 1, 10, true),
+        [[0, 7, 0, 10], [1, 9, 1, 13]]
+    );
+}
+
 #[test]
 fn cross_file_definitions_references_and_open_module_changes() {
     let root = Folder::new(&[
@@ -561,7 +699,7 @@ fn navigation_uses_the_profile_module_and_its_open_edits() {
     let one = root.uri("one.loom");
     let parts = profile.uri("shared tile.loom");
     c.open(&one, "import parts from \"notes:parts\"\nparts.Tile()");
-    for (row, col) in [(0, 21), (1, 8)] {
+    for (row, col) in [(0, 21), (1, 2), (1, 8)] {
         let result = c.ask("textDocument/definition", &at(&one, row, col));
         assert_eq!(result.field("result").string("uri"), Some(parts.as_str()));
     }

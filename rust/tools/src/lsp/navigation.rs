@@ -1,5 +1,5 @@
 use super::{
-    names::{Declaration, Kind, Reference},
+    names::{Declaration, Kind, Qualification, Reference},
     server::{Open, range},
     text::Text,
 };
@@ -270,9 +270,33 @@ impl<'a> Navigation<'a> {
                 .module(path, doc.path.as_deref())
                 .and_then(|m| Self::exported(m, &r.name));
         }
-        if let Some(d) = names.resolve(r)
-            && (d.kind != Kind::Import || d.range == r.range)
-        {
+        let local = names.resolve(r).and_then(|d| {
+            if d.range == r.range || names.imports.is_empty() {
+                return Some(d);
+            }
+            let ordinary = if d.kind == Kind::Import {
+                names.exported(&r.name)
+            } else {
+                Some(d)
+            };
+            if r.qualification == Qualification::Bare {
+                return ordinary;
+            }
+            let alias = names.named(&r.name).find(|d| d.kind == Kind::Import);
+            let Some(alias) = alias else { return ordinary };
+            if r.qualification != Qualification::Call
+                && let Some(value) = ordinary
+                && matches!(
+                    value.kind,
+                    Kind::State | Kind::Constant | Kind::Parameter | Kind::Local
+                )
+                && !(r.qualification == Qualification::ViewOrType && self.is_view_or_type(doc, r))
+            {
+                return Some(value);
+            }
+            Some(alias)
+        });
+        if let Some(d) = local {
             return Some((doc.clone(), d.clone()));
         }
         for i in names.imports.iter().filter(|i| i.alias.is_none()) {
@@ -292,6 +316,18 @@ impl<'a> Navigation<'a> {
             },
             &r.name,
         )
+    }
+    fn is_view_or_type(&self, doc: &Document, alias: &Reference) -> bool {
+        let refs = &doc.open.names().references;
+        let next = refs.partition_point(|r| r.range.start < alias.range.end);
+        refs.get(next)
+            .filter(|r| {
+                r.owner
+                    .as_deref()
+                    .is_some_and(|owner| equal(owner, &alias.name))
+            })
+            .and_then(|member| self.place(doc, member))
+            .is_some_and(|(_, d)| matches!(d.kind, Kind::Component | Kind::Type | Kind::Enum))
     }
     fn exported(doc: Document, name: &str) -> Option<(Document, Declaration)> {
         let d = doc.open.names().exported(name)?.clone();
@@ -361,7 +397,7 @@ impl<'a> Navigation<'a> {
             }
         };
         add(&target);
-        if d.depth == 0 {
+        if d.depth == 0 && d.kind != Kind::Import {
             let name = canonical(&d.name);
             let ascii = name.is_ascii();
             let literal = name
