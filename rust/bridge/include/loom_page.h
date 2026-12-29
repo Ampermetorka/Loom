@@ -36,6 +36,13 @@ bool loom_binary_action(uint16_t version, uint8_t tag);
 bool loom_binary_timer(uint8_t kind, bool keyed);
 size_t loom_document_property_count(void);
 size_t loom_document_matching(const uint16_t *_Nonnull fields, size_t count, const uint16_t *_Nonnull keys, size_t length, int32_t *_Nonnull output, size_t capacity);
+#define LOOM_HOST_DENIED ((uint8_t)255)
+#define LOOM_HOST_SENSITIVE ((uint8_t)254)
+double loom_host_blur_limit(uint8_t trust);
+LoomBridgeAnswer loom_host_reason(uint8_t code);
+bool loom_host_allows(uint8_t trust, uint8_t access);
+bool loom_host_restricted(uint8_t access);
+uint64_t loom_host_grants(uint8_t kind, uint8_t access, bool sensitive);
 bool loom_document_valid_name(const char *_Nonnull name, size_t count, size_t limit, bool dotted);
 int64_t loom_document_validate(const int32_t *_Nonnull input, size_t count, int32_t root, size_t limit);
 uint32_t loom_document_branches(const int32_t *_Nonnull input, size_t count, uint8_t *_Nonnull output, size_t capacity);
