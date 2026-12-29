@@ -107,6 +107,14 @@ enum ClockKey {
 
 impl ClockKey {
     fn read(values: Values<'_>, value: Value) -> Result<Self> {
+        if matches!(value, Value::List(_) | Value::Record(_)) {
+            let mut remaining = crate::values::STATE_BYTES;
+            values.charge_state(value, &mut remaining, 0)?;
+        }
+        Self::copy(values, value)
+    }
+
+    fn copy(values: Values<'_>, value: Value) -> Result<Self> {
         Ok(match value {
             Value::Null => Self::Null,
             Value::Bool(v) => Self::Bool(v),
@@ -115,11 +123,11 @@ impl ClockKey {
             Value::String(id) => Self::Text(values.string(id)?.into()),
             Value::List(range) => {
                 let items = values.list(range)?;
-                Self::List(items.iter().map(|&item| Self::read(values, item)).collect::<Result<_>>()?)
+                Self::List(items.iter().map(|&item| Self::copy(values, item)).collect::<Result<_>>()?)
             }
             Value::Record(id) => {
                 let (names, fields) = values.record(id)?;
-                let field = |(&name, &field)| Ok((values.string(name)?.into(), Self::read(values, field)?));
+                let field = |(&name, &field)| Ok((values.string(name)?.into(), Self::copy(values, field)?));
                 Self::Record(names.iter().zip(fields).map(field).collect::<Result<_>>()?)
             }
             Value::Spans(_) => Self::Other,
@@ -1538,6 +1546,25 @@ mod tests {
         let capped = scatter_grid(100., 100., 1., 100., true).unwrap();
         assert_eq!(capped, [10., 10., 10., 0.]);
         assert!(scatter_grid(0., 10., 2., 0., true).is_none());
+    }
+
+    #[test]
+    fn nested_clock_keys_follow_the_value_limits() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let mut key = Value::Int(1);
+        for _ in 0..crate::values::VALUE_DEPTH {
+            key = arena.list(&[key]).unwrap();
+        }
+        assert!(ClockKey::read(Values { constants: &constants, arena: &arena }, key).is_ok());
+        key = arena.list(&[key]).unwrap();
+        assert!(ClockKey::read(Values { constants: &constants, arena: &arena }, key).is_err());
+
+        let mut shared = Value::Int(1);
+        for _ in 0..4 {
+            shared = arena.list(&[shared; 32]).unwrap();
+        }
+        assert!(ClockKey::read(Values { constants: &constants, arena: &arena }, shared).is_err());
     }
 
     #[test]
