@@ -2005,14 +2005,12 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn named_instance(&self, name: &str) -> Option<u32> {
-        let element = self.layout.find(&self.session, name).ok()??;
-        self.layout.instance(element)
+        self.layout.find_instance(&self.session, name, None).ok()?
     }
 
     pub fn named_descendant(&self, name: &str, ancestor: u32) -> Option<u32> {
         let root = self.layout.element(ancestor as usize)?;
-        let element = self.layout.find_in(&self.session, name, Some(root)).ok()??;
-        self.layout.instance(element)
+        self.layout.find_instance(&self.session, name, Some(root)).ok()?
     }
 
     pub fn pin_scroll(&self) -> Option<&crate::display::PinScroll> {
