@@ -7776,6 +7776,18 @@ macro_rules! control_calls {
     };
 }
 
+use crate::shader::Grid;
+
+control_calls! {
+    fn loom_shader_grid(w:f64,h:f64,b:f64,limit:usize) -> Grid = Grid::default(),
+        Grid::new(w,h,b,limit);
+    fn loom_shader_scatter(w:f64,h:f64,b:f64,requested:f32,trusted:bool) -> Grid = Grid::default(),
+        Grid::new(w,h,b,loom_runtime::display::scatter_limit(requested, trusted));
+    fn loom_shader_valid_name(text:*const u8,count:usize) -> bool = false,
+        lend_optional(text, count, |bytes| bytes.and_then(|s| str::from_utf8(s).ok())
+            .is_some_and(loom_shader_program::Program::valid_name));
+}
+
 mod inline_media;
 use loom_render::text::letters;
 

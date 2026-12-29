@@ -44,7 +44,7 @@ public enum LoomShaderCode {
     public static let maxAppInstances = 16384
 
     public static func program(_ info: LoomShaderInfo) -> LoomShaderProgram? {
-        guard isIdentifier(info.name), let value = info.program, let program = try? LoomShaderProgram(value: value), program.kind.rawValue == info.kind else { return nil }
+        guard loom_shader_valid_name(info.name, info.name.utf8.count), let value = info.program, let program = try? LoomShaderProgram(value: value), program.kind.rawValue == info.kind else { return nil }
         return program
     }
 
@@ -54,12 +54,6 @@ public enum LoomShaderCode {
         checked.source = program.metalSource(name: info.name)
         guard !checked.source.isEmpty else { return nil }
         return checked
-    }
-
-    static func isIdentifier(_ name: String) -> Bool {
-        let b = Array(name.utf8)
-        guard let first = b.first, b.count <= 64, first == 95 || (first | 32) >= 97 && (first | 32) <= 122 else { return false }
-        return b.allSatisfy { $0 == 95 || ($0 | 32) >= 97 && ($0 | 32) <= 122 || $0 >= 48 && $0 <= 57 }
     }
 
     public static func shaders(in meta: LoomRecord) -> [LoomShaderInfo] {
@@ -100,31 +94,17 @@ public struct LoomScatterGrid: Equatable {
     public var count: Int { columns * rows }
     public var slot: [Float] { [Float(columns), Float(rows), Float(block), 0] }
 
-    public init?(width: Double, height: Double, block requested: Double, limit: Int) {
-        guard width.isFinite, height.isFinite, width > 0, height > 0, width <= 65536, height <= 65536, limit > 0 else { return nil }
-        let base = requested.isFinite && requested >= 1 ? min(requested, 4096) : 2
-        func dimensions(_ step: Double) -> (Int, Int) {
-            let side = base + step
-            return (max(1, Int((width / side).rounded(.up))), max(1, Int((height / side).rounded(.up))))
-        }
-        var step = 0.0
-        if dimensions(0).0 * dimensions(0).1 > limit {
-            var low = 0.0, high = max(width, height).rounded(.up)
-            while low < high {
-                let middle = ((low + high) / 2).rounded(.down)
-                let (x, y) = dimensions(middle)
-                if x * y > limit { low = middle + 1 } else { high = middle }
-            }
-            step = low
-        }
-        (columns, rows) = dimensions(step)
-        block = base + step
+    private init?(_ grid: LoomShaderGrid) {
+        guard grid.columns > 0 else { return nil }
+        (columns, rows, block) = (grid.columns, grid.rows, grid.block)
+    }
+
+    public init?(width: Double, height: Double, block: Double, limit: Int) {
+        self.init(loom_shader_grid(width, height, block, max(0, limit)))
     }
 
     public init?(name: String, width: Double, height: Double, block: Double, requestedLimit: Float, trusted: Bool) {
         guard LoomShaderCode.scattered.contains(name) else { return nil }
-        let most = trusted ? LoomShaderCode.maxAppScatterBlocks : LoomShaderCode.maxScatterBlocks
-        let asked = requestedLimit >= 1 && requestedLimit.isFinite ? Int(min(requestedLimit, Float(most))) : most
-        self.init(width: width, height: height, block: block, limit: asked)
+        self.init(loom_shader_scatter(width, height, block, requestedLimit, trusted))
     }
 }
