@@ -167,8 +167,8 @@ enum Ratio {
 }
 
 pub struct Tie {
-    owner: i32,
-    target: Option<i32>,
+    pub(super) owner: i32,
+    pub(super) target: Option<i32>,
     anchored: Option<u32>,
     pub follows: bool,
     slot: usize,
@@ -309,6 +309,10 @@ impl Simulation {
                 let (owner, slot) = (tie.owner, tie.slot);
                 if let Some(member) = self.members.values_mut().find(|m| m.id == owner) {
                     member.broken |= 1 << slot;
+                    if self.heard.has("physicsBreak") && self.pending.len() < 16 {
+                        let id = member.label.clone().unwrap_or_else(|| "".into());
+                        self.pending.push(super::events::Note::joint(id, impulse));
+                    }
                 }
                 self.report("physicsBreak", |sim| vec![sim.event_id(owner), "joint".into()], Some(impulse.into()));
                 self.cut(at);

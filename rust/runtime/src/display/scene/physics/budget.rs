@@ -380,7 +380,7 @@ impl Simulations {
             .worlds
             .values()
             .find(|s| s.members.contains_key(&id))
-            .or_else(|| self.worlds.get(&self.first.or(self.primary)?))?;
+            .or_else(|| self.worlds.get(&self.order[..self.drawn].first().copied().or(self.primary)?))?;
         Some((
             sim.clock.time(),
             !sim.blocked && !sim.config.paused && sim.config.time_scale > 0.,
@@ -393,7 +393,7 @@ impl Simulations {
             .iter()
             .find(|(_, s)| s.members.contains_key(&id))
             .map(|(&id, _)| id)
-            .or(self.first)
+            .or_else(|| self.order[..self.drawn].first().copied())
             .or(self.primary);
         if let Some(world) = world
             && let Some(room) = self.worlds.get_mut(&world).and_then(|s| s.room.as_mut())
@@ -482,7 +482,7 @@ impl Simulations {
             self.worlds.clear();
             self.order.clear();
             self.primary = None;
-            self.first = None;
+            self.drawn = 0;
             self.pending_tick = None;
             self.surface = limits.map(|limits| {
                 Box::new(Surface {

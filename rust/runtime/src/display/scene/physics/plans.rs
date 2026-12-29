@@ -217,3 +217,58 @@ impl Collider {
         Some(outline)
     }
 }
+
+#[derive(Debug)]
+pub struct BodyState {
+    pub world: crate::identity::InstanceId,
+    pub id: i32,
+    pub kind: loom_physics_2d::types::BodyType,
+    pub category: u32,
+    pub size: [f64; 2],
+    pub layout: [f64; 2],
+    pub start: [f32; 2],
+    pub position: [f32; 2],
+    pub velocity: [f32; 2],
+    pub angle: f32,
+    pub spin: f32,
+    pub scale: f32,
+    pub links: usize,
+    pub target: Option<i32>,
+    pub order: u64,
+}
+
+impl crate::display::Scene {
+    pub fn body_state(&self, key: crate::identity::InstanceId) -> Option<BodyState> {
+        self.simulations
+            .lock()
+            .ok()?
+            .worlds
+            .iter()
+            .find_map(|(&world, sim)| {
+                let member = sim.members.get(&key)?;
+                let id = member.id;
+                let pair = |p: V2| [p.x, p.y];
+                Some(BodyState {
+                    world,
+                    id,
+                    kind: sim.world.body_type(id),
+                    category: member.sides.0,
+                    size: member.size,
+                    layout: member.layout,
+                    start: pair(member.start),
+                    position: pair(sim.world.position(id)),
+                    velocity: pair(sim.world.linear_velocity(id)),
+                    angle: sim.world.angle(id),
+                    spin: sim.world.angular_velocity(id),
+                    scale: sim.config.scale,
+                    links: member.links.as_ref().map_or(0, |links| links.len()),
+                    target: sim
+                        .ties
+                        .iter()
+                        .find(|t| t.owner == id)
+                        .and_then(|t| t.target),
+                    order: member.order,
+                })
+            })
+    }
+}

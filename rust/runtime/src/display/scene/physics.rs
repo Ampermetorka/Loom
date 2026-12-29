@@ -1,4 +1,6 @@
 pub mod plans;
+#[cfg(test)]
+mod arguments;
 mod budget;
 mod commands;
 mod confetti;
@@ -263,10 +265,9 @@ pub(crate) struct Simulations {
     worlds: Map<InstanceId, Box<Simulation>>,
     order: Vec<InstanceId>,
     pub(super) changed: bool,
-    waiting: bool,
     updates: u64,
     last_read: Map<u32, (u64, f64)>,
-    first: Option<InstanceId>,
+    drawn: usize,
     primary: Option<InstanceId>,
     pub heard: events::Heard,
     host: events::Host,
@@ -307,6 +308,32 @@ impl super::Scene {
             let delta = sim.world.position(member.id) * sim.config.scale - member.start;
             (delta.x.is_finite() && delta.y.is_finite()).then_some([delta.x.into(), delta.y.into()])
         })
+    }
+
+    pub fn sound_point(&self, snapshot: &crate::page::Snapshot<'_, '_>, index: usize, center: [f64; 2]) -> Option<[f64; 2]> {
+        let sims = self.simulations.lock().ok()?;
+        if sims.worlds.is_empty() { return None; }
+        let instances = snapshot.session.instances();
+        let item = instances.get(index)?;
+        let mut parent = item.parent;
+        while let Some(at) = parent {
+            let ancestor = instances.get(at as usize)?;
+            if let Some(sim) = sims.worlds.get(&ancestor.identity) {
+                let [x, y] = snapshot.layout.element_origin(snapshot.layout.element(at as usize)?);
+                let [px, py] = if let Some(member) = sim.members.get(&item.identity) {
+                    let p = sim.world.position(member.id) * sim.config.scale;
+                    [f64::from(p.x), f64::from(p.y)]
+                } else if let Some(soft) = sim.softs.iter().find(|body| body.id == item.identity) {
+                    [center[0] - x + soft.shift[0], center[1] - y + soft.shift[1]]
+                } else {
+                    [center[0] - x, center[1] - y]
+                };
+                let [dx, dy, zoom] = sim.camera.unwrap_or([0., 0., 1.]);
+                return Some([x + dx + zoom * px, y + dy + zoom * py]);
+            }
+            parent = ancestor.parent;
+        }
+        None
     }
 
     pub fn take_physics_tick(&self) -> Option<f64> {
@@ -416,7 +443,7 @@ struct Simulation {
     last_tick: f64,
     drives: std::collections::BTreeMap<i32, movement::Drive>,
     facing_left: std::collections::BTreeMap<i32, bool>,
-    arrivals: Vec<Arc<str>>,
+    pending: Vec<events::Note>,
     grab: Option<grab::Grab>,
     confetti: confetti::Confetti,
     letters: Map<InstanceId, letters::Set>,
@@ -453,18 +480,36 @@ impl Simulations {
         trust: Trust,
         time: f64,
     ) {
-        if !time.is_finite() { return; }
-        if !self.has_place() && !self.worlds.contains_key(&id) {
-            self.waiting = true;
+        if !time.is_finite() {
             return;
         }
-        if let Some(surface) = &self.surface { surface.limits.apply(&mut config); }
+        if self.drawn >= self.container_limit() {
+            return;
+        }
+        if let Some(surface) = &self.surface {
+            surface.limits.apply(&mut config);
+        } else {
+            config.continuous = false;
+        }
         let size = [frame.width, frame.height];
         self.updates = self.updates.wrapping_add(1);
-        self.first.get_or_insert(id);
-        if !self.order.contains(&id) {
-            self.order.push(id);
+        if self.order.get(self.drawn) != Some(&id) {
+            if let Some(index) = self.order.iter().position(|&key| key == id) {
+                if index < self.drawn {
+                    return;
+                }
+                self.order[self.drawn..=index].rotate_right(1);
+            } else {
+                if self.order.len() >= self.container_limit()
+                    && let Some(last) = self.order.pop()
+                    && let Some(mut previous) = self.worlds.remove(&last)
+                {
+                    previous.release_maps();
+                }
+                self.order.insert(self.drawn, id);
+            }
         }
+        self.drawn += 1;
         let mut room = self.room(id, &config);
         let sim = self
             .worlds
@@ -624,7 +669,8 @@ impl Simulations {
 
     pub(super) fn finish(&mut self) -> bool {
         let mut moving = false;
-        self.primary = self.first.take();
+        self.order.truncate(std::mem::take(&mut self.drawn));
+        self.primary = self.order.first().copied();
         self.worlds.retain(|_, sim| {
             if !std::mem::take(&mut sim.drawn) {
                 sim.release_maps();
@@ -649,16 +695,11 @@ impl Simulations {
             moving |= active && sim.config.time_scale > 0.;
             true
         });
-        self.order.retain(|id| self.worlds.contains_key(id));
-        if std::mem::take(&mut self.waiting) && self.has_place() {
-            self.changed = true;
-            moving = true;
-        }
         moving
     }
 
-    fn has_place(&self) -> bool {
-        self.worlds.len() < self.surface.as_ref().map_or(16, |surface| surface.limits.containers.min(16))
+    fn container_limit(&self) -> usize {
+        self.surface.as_ref().map_or(16, |surface| surface.limits.containers.min(16))
     }
 }
 
@@ -820,7 +861,7 @@ impl Simulation {
             soft_alpha: 1.,
             drives: Default::default(),
             facing_left: Default::default(),
-            arrivals: Vec::new(),
+            pending: Vec::new(),
             grab: None,
             scroll: None,
             confetti: confetti::Confetti::new(trust, config.seed),
@@ -1034,26 +1075,28 @@ mod tests {
     #[test]
     fn watchdog_stays_paused_after_thirty_consecutive_slow_frames() {
         use std::time::Duration;
-        let mut worlds = Simulations::default();
-        sample(&mut worlds, config(), 0.);
-        assert!(worlds.finish());
-        let sim = worlds.worlds.get_mut(&WORLD).unwrap();
-        for _ in 0..29 {
-            sim.observe_work(Trust::Untrusted, Duration::from_millis(10));
+        for cost in [5, 10] {
+            let mut worlds = Simulations::default();
+            sample(&mut worlds, config(), 0.);
+            assert!(worlds.finish());
+            let sim = worlds.worlds.get_mut(&WORLD).unwrap();
+            for _ in 0..29 {
+                sim.observe_work(Trust::Untrusted, Duration::from_millis(cost));
+                assert!(sim.active());
+            }
+            sim.observe_work(Trust::Untrusted, Duration::from_millis(1));
             assert!(sim.active());
+            for _ in 0..29 {
+                sim.observe_work(Trust::Untrusted, Duration::from_millis(cost));
+                assert!(sim.active());
+            }
+            sim.observe_work(Trust::Untrusted, Duration::from_millis(cost));
+            assert!(!sim.active());
+            assert!(sim.blocked);
+            sim.world.wake(sim.members[&ITEM].id);
+            assert!(!sim.active());
+            assert!(sim.wind(0.2).is_none());
         }
-        sim.observe_work(Trust::Untrusted, Duration::from_millis(1));
-        assert!(sim.active());
-        for _ in 0..29 {
-            sim.observe_work(Trust::Untrusted, Duration::from_millis(10));
-            assert!(sim.active());
-        }
-        sim.observe_work(Trust::Untrusted, Duration::from_millis(10));
-        assert!(!sim.active());
-        assert!(sim.blocked);
-        sim.world.wake(sim.members[&ITEM].id);
-        assert!(!sim.active());
-        assert!(sim.wind(0.2).is_none());
     }
 
     #[test]

@@ -95,6 +95,16 @@ pub(super) struct Note {
     number: Option<f64>,
 }
 
+impl Note {
+    pub(super) fn arrival(id: Arc<str>) -> Self {
+        Self { name: "arrive", ids: vec![id], number: None }
+    }
+
+    pub(super) fn joint(id: Arc<str>, impulse: f32) -> Self {
+        Self { name: "physicsBreak", ids: vec![id, "joint".into()], number: Some(impulse.into()) }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Host {
     wanted: Heard,
@@ -292,9 +302,7 @@ impl Simulation {
     }
 
     fn close(&mut self, time: f64, trust: Trust, frame: &mut Frame, host_tick: bool) -> Option<f64> {
-        for label in self.arrivals.drain(..) {
-            frame.notes.push(Note { name: "arrive", ids: vec![label], number: None });
-        }
+        frame.notes.append(&mut self.pending);
         let mut own = |name, number| frame.notes.push(Note { name, ids: Vec::new(), number });
         let interval = match trust {
             Trust::App => 1. / 60.,

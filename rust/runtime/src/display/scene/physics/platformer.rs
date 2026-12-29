@@ -186,6 +186,77 @@ mod tests {
     use loom_physics_2d::types::BodyType;
 
     #[test]
+    fn controller_walks_on_the_ground_and_jumps() {
+        use loom_physics_2d::{admission::WorldDef, geometry::Geometry, types::BodyDef};
+        let mut world = World::new(WorldDef {
+            gravity: V2::new(0., 20.),
+            ..Default::default()
+        });
+        let mut place = |kind, y, half_width| {
+            let body = world.create_body(&BodyDef::new(kind, V2::new(0., y)));
+            world.add_shape(
+                body,
+                &Geometry::Box {
+                    half_width,
+                    half_height: 0.5,
+                    center: V2::ZERO,
+                    angle: 0.,
+                    radius: 0.,
+                },
+                &ShapeDef::default(),
+            );
+            body
+        };
+        place(BodyType::Static, 5., 100.);
+        let id = place(BodyType::Kinematic, 3.9, 0.5);
+        let mut hero = Controller::new(
+            BodyFilter {
+                id,
+                category: 1,
+                mask: u32::MAX,
+            },
+            [10.; 2],
+            10.,
+            pair(world.position(id)),
+            true,
+            |key| match key {
+                "speed" => Some(50.),
+                "jumpHeight" => Some(20.),
+                _ => None,
+            },
+        )
+        .unwrap();
+        let run = |hero: &mut Controller, world: &mut World, keys: &[&str], steps| {
+            let held = loom_scene_2d::held_input(&keys.iter().map(|k| k.to_string()).collect());
+            let mut space = Space {
+                gravity: world.def().gravity.y,
+                world: RefCell::new(world),
+            };
+            for _ in 0..steps {
+                hero.step(1. / 120., held, &mut space);
+                space.world.get_mut().step(1. / 120., 4);
+            }
+        };
+        run(&mut hero, &mut world, &[], 60);
+        assert!(hero.state.grounded);
+        run(&mut hero, &mut world, &["d"], 120);
+        assert!((world.position(id).x - 5.).abs() <= 0.5);
+        assert_eq!(hero.state.mode.name(), "run");
+        let floor = world.position(id).y;
+        run(&mut hero, &mut world, &["space"], 20);
+        assert!(world.position(id).y < floor - 0.5);
+        hero.keys = false;
+        let x = world.position(id).x;
+        run(&mut hero, &mut world, &[], 120);
+        run(&mut hero, &mut world, &["d"], 60);
+        let end = world.position(id);
+        assert!((end.x - x).abs() <= 0.6);
+        let shown = hero.record(pair(end), 10.);
+        assert!(shown.grounded);
+        assert_eq!(shown.facing, 1);
+    }
+
+    #[test]
     fn controller_reports_initial_state_then_falls_and_detaches() {
         use super::super::{Body, Config, Sides};
         let config = Config {
@@ -271,3 +342,6 @@ mod tests {
         assert_eq!(sims.controller(world, hero), None);
     }
 }
+
+#[cfg(test)]
+mod surfaces;

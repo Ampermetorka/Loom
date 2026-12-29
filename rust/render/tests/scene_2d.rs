@@ -1724,3 +1724,6 @@ Physics { Rect().frame(width: 1, height: 1) }.frame(width: 300, height: 300)
 
 #[path = "scene_2d/effects.rs"]
 mod effects;
+
+#[path = "scene_2d/host.rs"]
+mod host;
