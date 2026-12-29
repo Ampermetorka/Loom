@@ -32,6 +32,7 @@ pub(crate) mod clock;
 #[path = "../../tools/src/runner/deliveries.rs"]
 mod deliveries;
 mod scenarios;
+mod live;
 #[cfg(feature = "language-server")]
 use loom_tools::budget;
 #[cfg(feature = "language-server")]
@@ -119,6 +120,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
             let request = loom_compiler::json::read(input, 2_000_032, 12, true)?;
             match request.string("operation")? {
                 "profile" => scenarios::profile(&request),
+                "live" => live::call(&request),
                 "step" => fixtures::call(&request),
                 "contracts" => contracts::call(&request),
                 _ => return None,
