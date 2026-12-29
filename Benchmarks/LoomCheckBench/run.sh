@@ -3,6 +3,10 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cargo build --release --manifest-path "$root/rust/Cargo.toml" -p loom-cli >&2
 binary=${CARGO_TARGET_DIR:-$root/rust/target}/release/loomc
+case "$binary" in
+    /*) ;;
+    *) binary=$PWD/$binary ;;
+esac
 cd "$root"
 set -- Tests/Fixtures/demos/games/mossling.loom Sources/LoomLayoutPlans/Plans/ChromeLayout.loom \
     Sources/LoomCompiler/Docs/recipes/chat.recipe.loom Sources/LoomLayoutPlans/Plans/ModalLayout.loom \
