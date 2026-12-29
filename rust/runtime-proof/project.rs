@@ -398,7 +398,13 @@ fn tree(
 ) -> Result<()> {
     let node = page.layout.n(e);
     let index = page.instance(e).ok_or("missing instance")?;
-    let frame = node.frame;
+    let frame = if page.layout.style(e).has(flag::HIDDEN)
+        && page.layout.host(e).is_none_or(|parent| page.layout.n(parent).kind != Element::Fits)
+    {
+        Default::default()
+    } else {
+        node.frame
+    };
     let point = page.layout.offset(e);
     let content = page.layout.content(e);
     rows.push(row(path, "kind", format!("{:?}", node.kind).to_lowercase()));
