@@ -47,6 +47,13 @@ LoomClusterBreaks loom_cluster_prepare(LoomShapedCluster *_Nonnull clusters, siz
                                        const uint16_t *_Nonnull units, size_t length, intptr_t offset,
                                        const intptr_t *_Nonnull breaks, size_t total,
                                        const LoomBreakScalar *_Nonnull fallback, size_t scalars);
+typedef struct { intptr_t end, level, paragraph; } LoomBidiPart;
+typedef struct { size_t first, end; intptr_t length; bool checkTabs; } LoomLineRange;
+intptr_t loom_cluster_unchanged(const LoomBidiPart *_Nonnull parts, size_t count, const LoomBidiPart *_Nonnull earlier, size_t total);
+bool loom_cluster_rtl(const LoomBidiPart *_Nonnull parts, size_t count, intptr_t start);
+uint32_t loom_cluster_levels(const LoomBidiPart *_Nonnull parts, size_t count, const LoomShapedCluster *_Nonnull clusters, size_t total, size_t first, intptr_t *_Nonnull out, size_t length);
+size_t loom_cluster_index(const LoomShapedCluster *_Nonnull clusters, size_t count, intptr_t start);
+LoomLineRange loom_cluster_line(const LoomShapedCluster *_Nonnull clusters, size_t count, const LoomBidiPart *_Nonnull parts, size_t total, intptr_t length, intptr_t start, double width, bool wrap);
 LoomClusterFit loom_cluster_fit(const LoomShapedCluster *_Nonnull clusters, size_t count, size_t start,
                                 double width, bool rtl, bool wrap);
 size_t loom_cluster_retreat(const LoomShapedCluster *_Nonnull clusters, size_t count, size_t start, size_t end);

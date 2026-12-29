@@ -9670,7 +9670,7 @@ control_calls! {
 
 use loom_render::text::line_fit;
 
-numbers!(isize line_fit::Shaped line_fit::Scalar);
+numbers!(isize line_fit::Shaped line_fit::Scalar line_fit::Reading);
 
 control_calls! {
     fn loom_cluster_prepare(clusters:*mut line_fit::Shaped, count:usize, kept:usize,
@@ -9683,6 +9683,21 @@ control_calls! {
         });
         plan.unwrap_or_default()
     };
+    fn loom_cluster_unchanged(parts:*const line_fit::Reading,count:usize,earlier:*const line_fit::Reading,total:usize) -> isize = 0,
+        lend(parts, count, |a| lend(earlier, total, |b| a.zip(b).map_or(0, |(a,b)| line_fit::Reading::unchanged(a, b))));
+    fn loom_cluster_rtl(parts:*const line_fit::Reading,count:usize,start:isize) -> bool = false,
+        lend(parts, count, |parts| parts.is_some_and(|ps| line_fit::Reading::right_to_left(ps, start)));
+    fn loom_cluster_index(clusters:*const line_fit::Shaped,count:usize,start:isize) -> usize = 0,
+        lend(clusters, count, |cs| cs.map_or(0, |cs| line_fit::index_at(cs, start)));
+    fn loom_cluster_levels(parts:*const line_fit::Reading,count:usize,clusters:*const line_fit::Shaped,total:usize,first:usize,out:*mut isize,length:usize) -> u32 = FAILED,
+        fill_from_two((parts,count), (clusters,total), (out,length), |ps,cs,levels| {
+            cs.get(first..).and_then(|rest| rest.get(..length)).is_some_and(|range| line_fit::Reading::levels(ps, range, levels))
+        });
+    fn loom_cluster_line(clusters:*const line_fit::Shaped,count:usize,parts:*const line_fit::Reading,total:usize,length:isize,start:isize,width:f64,wrap:bool)
+        -> line_fit::LineRange = Default::default(),
+        lend(clusters, count, |cs| lend(parts, total, |ps| {
+            cs.zip(ps).map(|(cs,ps)| line_fit::line_range(cs, ps, length, start, width, wrap)).unwrap_or_default()
+        }));
     fn loom_cluster_fit(clusters:*const line_fit::Shaped, count:usize, start:usize, width:f64,
                         rtl:bool, wrap:bool) -> line_fit::Fit = Default::default(),
         lend(clusters, count, |cs| cs.map(|cs| line_fit::fit(cs, start, width, rtl, wrap)).unwrap_or_default());
