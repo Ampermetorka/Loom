@@ -487,7 +487,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         }
         let requests = holdsLists ? [] : places(runtime).compactMap { element, place -> Value? in
             guard !turnsItself(element), rowCounts[ObjectIdentifier(element)] ?? place.count == place.count, let request = place.request(deferred: false, holdsPull: true) else { return nil }
-            return place.offset != element.scrollOffset && scrollOffsets(of: element)?.shown == element.scrollOffset ? nil : request
+            return element.kind != .scroll && place.offset != element.scrollOffset && scrollOffsets(of: element)?.shown == element.scrollOffset ? nil : request
         }
         if requests.isEmpty, !gave, saved?.row == nil { return true }
         if !requests.isEmpty, restoring || (runtime.delegate as? Screen)?.painter.scrolled == nil { _ = observe([.string("restoreScroll")]) }
