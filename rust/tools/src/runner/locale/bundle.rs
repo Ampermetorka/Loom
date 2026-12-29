@@ -249,19 +249,22 @@ fn yearly(standard: i64, rule: &[i64]) -> Option<Yearly> {
     })
 }
 
-pub(super) fn read(file: &[u8], name: &str) -> Option<Rules> {
+pub(super) fn read(file: &[u8], name: &str) -> Option<Option<Rules>> {
     let bundle = Bundle::new(file)?;
     let root = word(bundle.root, 0)?;
     let names = bundle.items(bundle.named(root, "Names")?)?;
     let zones = bundle.items(bundle.named(root, "Zones")?)?;
-    let index = names
+    let Some(index) = names
         .iter()
-        .position(|&item| bundle.text(item).as_deref() == Some(name))?;
+        .position(|&item| bundle.text(item).as_deref() == Some(name))
+    else {
+        return Some(None);
+    };
     let mut zone = *zones.get(index)?;
     if let Some(target) = bundle.integer(zone) {
         zone = *zones.get(usize::try_from(target).ok()?)?;
     }
-    bundle.rules(root, zone)
+    bundle.rules(root, zone).map(Some)
 }
 
 #[cfg(any(windows, test))]
@@ -374,7 +377,7 @@ mod tests {
         let root = out.table(&[("Names", names), ("Rules", rules), ("Zones", zones)]);
         let mut file = file(root, &mut out);
         for name in ["Test/Zone", "Test/Same"] {
-            let rules = read(&file, name).unwrap();
+            let rules = read(&file, name).unwrap().unwrap();
             for (at, offset) in [
                 (99, 3_600),
                 (100, 7_200),
@@ -386,7 +389,7 @@ mod tests {
                 assert_eq!(rules.offset(at), offset, "{name} at {at}");
             }
         }
-        assert!(read(&file, "Test/Other").is_none());
+        assert!(matches!(read(&file, "Test/Other"), Some(None)));
         assert!(read(&file[..file.len() / 2], "Test/Zone").is_none());
         file[12] = 0;
         assert!(read(&file, "Test/Zone").is_none());
