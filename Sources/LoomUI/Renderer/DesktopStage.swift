@@ -273,7 +273,7 @@ extension Screen: LoomViewSurface {
         guard measuresText, let root = runtime.root else { return nil }
         if paintingWindow == nil { images.beginFrame() }
         defer { images.endFrame() }
-        return picture(of: root, in: CGRect(origin: .zero, size: hostingView?.frame.size ?? size), over: nil, scale: scale, cut: cut)
+        return picture(of: root, in: CGRect(origin: .zero, size: hostingView?.frame.size ?? size), over: nil, scale: scale, cut: cut).image
     }
 
     public func nextPicture(scale: CGFloat) -> LoomPixelImage? {
@@ -286,7 +286,7 @@ extension Screen: LoomViewSurface {
         }
     }
 
-    public func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { picture(of: element, in: element.frame, over: nil, scale: scale) }
+    public func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { picture(of: element, in: element.frame, over: nil, scale: scale).image }
 
     public func tokenRect(_ element: Element, token id: Int64) -> CGRect? {
         guard element.kind == .tokenField else { return nil }
@@ -297,20 +297,25 @@ extension Screen: LoomViewSurface {
         return list.tokens.first { Int64($0.id) == id && !list.removed.contains($0.part) }?.frame.offsetBy(dx: origin.x, dy: origin.y)
     }
 
-    public func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { leavingOutProtected { picture(of: element, in: frame, over: nil, scale: scale) } }
+    public func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { leavingOutProtected { picture(of: element, in: frame, over: nil, scale: scale).image } }
+    @_spi(LoomDesktop) public func presentedPicture() -> PictureSheet.Result {
+        guard let root = runtime.root else { return .failed }
+        return leavingOutProtected { picture(of: root, in: CGRect(origin: .zero, size: size), over: nil, scale: 1, presented: true) }
+    }
 
-    private func picture(of element: Element, in frame: CGRect, over background: Ink?, scale: CGFloat, cut: CGRect? = nil) -> LoomPixelImage? {
+    private func picture(of element: Element, in frame: CGRect, over background: Ink?, scale: CGFloat, cut: CGRect? = nil, presented: Bool = false) -> PictureSheet.Result {
         let redacted = painter.leavesOutProtected && element === runtime.root && drawsRustPage ? hostedPage?.handle : nil
-        wakeForPicture()
+        if presented && redacted == nil { return .failed }
+        if !presented { wakeForPicture() }
         guard redacted == nil ? canCapture(element) : cut == nil && hosting.map({ $0.parent.protects(around: $0.element) }) != true
-            && documents.allSatisfy({ $0.captureAllowed($0.runtime.root, subtree: true) != nil }) else { return nil }
+            && documents.allSatisfy({ $0.captureAllowed($0.runtime.root, subtree: true) != nil }) else { return .failed }
         let bounds = CGRect(origin: .zero, size: frame.size), painter = painter
         var area = Area(bounds)
         if let cut, shownDocuments.isEmpty, !needsSurroundings(element) {
             area = Area(CGRect(x: cut.minX / scale, y: cut.minY / scale, width: cut.width / scale, height: cut.height / scale))
         }
         var shown = true
-        let image = PictureSheet.image(frame.size, scale: scale, with: painter) { canvas in
+        let image = PictureSheet().draw(frame.size, scale: scale, with: painter) { canvas in
             if let cut { loom_panel_crop(Int32(cut.minX), Int32(cut.minY), UInt32(cut.width), UInt32(cut.height)) }
             var canvas = canvas
             background.map { canvas.fill(bounds, $0) }
@@ -323,7 +328,7 @@ extension Screen: LoomViewSurface {
             canvas.t = canvas.t.moved(-Double(frame.minX), -Double(frame.minY))
             betweenFrames(documentOnly: true) { painter.draw(element, look, canvas, area, raised: painter.isPresented(element)) }
         }
-        return shown ? image : nil
+        return shown ? image : .failed
     }
 
     public func completed(_ libraries: LoomLibraries) -> LoomLibraries { installed(in: clock.install(in: libraries, for: document)) }
@@ -488,7 +493,7 @@ extension Screen: LoomViewSurface {
 
     public func picture(in area: CGRect, scale: CGFloat) -> LoomPixelImage? {
         guard measuresText, let root = runtime.root else { return nil }
-        return leavingOutProtected { picture(of: root, in: area, over: hostingView.flatMap { Ink($0.shownColor) }, scale: scale) }
+        return leavingOutProtected { picture(of: root, in: area, over: hostingView.flatMap { Ink($0.shownColor) }, scale: scale).image }
     }
 
     public func pointerState(of element: Element) -> LoomPointerState? {

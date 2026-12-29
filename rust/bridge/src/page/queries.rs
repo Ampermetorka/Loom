@@ -909,7 +909,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let calls = std::mem::take(&mut live.swipe_calls);
             super::swipes::write(&mut w, page.snapshot().ok()?.session, rows, held, calls)?;
         }
-        [Input::Text("cleared")] => super::swipes::write_keys(&mut w, page.take_cleared_tokens().into_iter().map(super::swipes::cleared).collect())?,
+        [Input::Text("cleared")] => super::swipes::write_keys(&mut w, page.take_cleared_tokens().into_iter().map(super::swipes::without_argument).collect())?,
+        [Input::Text("drawingActivity")] => {
+            let s = page.snapshot().ok()?;
+            let active = s.session.instances().iter().enumerate().filter_map(|(i, item)| {
+                (s.layout.plays_keyframes(s.layout.element(i)?, s.seconds)
+                    && !loom_runtime::controls::field_capture::protected_ancestor(s.session, i))
+                    .then(|| super::swipes::without_argument((item.identity, item.node.0)))
+            });
+            super::swipes::write_keys(&mut w, active.collect())?;
+        }
         [Input::Text("activation")] => {
             if let Some((id, node)) = live.activation.take() {
                 w.put(&id.to_le_bytes())?;

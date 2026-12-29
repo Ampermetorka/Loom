@@ -76,6 +76,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func beginPictures() {
         images.beginFrame()
+        painter.watch?.begin(at: painter.time, playing: hostedPage?.takeCalls("drawingActivity") ?? [])
         emojiOwners.removeAll(keepingCapacity: true)
         guard hostingView?.images != nil, document.uses(.spans), let page = hostedPage else { return }
         let texts = runtime.elements { $0.kind == .text && !$0.style.spans.isNull }
@@ -154,7 +155,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         _ = dressByState()
         visitPages { $0.beginPictures() }
-        defer { visitPages { $0.images.endFrame(); $0.hostingView?.didDrawEmoji() } }
+        defer { visitPages { $0.images.endFrame(); $0.painter.watch?.end(); $0.hostingView?.didDrawEmoji() } }
         guard place(page, size, scale: scale, time: time, on: canvas) else { return false }
         (fallbackReason, drawsRustPage, awaitsFrame) = (nil, true, false)
         if parent == nil { closeStaleMenu() }

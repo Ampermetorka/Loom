@@ -1957,6 +1957,15 @@ impl PageLayout {
         (shadow, fill)
     }
 
+    pub fn plays_keyframes(&self, element: u32, time: f64) -> bool {
+        if self.pauses_loops(element) { return false; }
+        if let Some(track) = self.movers.motions.get(&element).and_then(|motion| motion.playing()) {
+            return !track.is_still() && !track.is_paused() && !track.is_past(time);
+        }
+        self.effects.get(&element).and_then(|fx| fx.motions.as_ref()?.keyframes.as_ref())
+            .is_some_and(|track| track.loops_forever() && !track.is_constant())
+    }
+
     pub fn ring_fraction(&self, scene: &Scene, element: u32) -> Option<f64> {
         Some(scene.rings.get(self.identity(element))?.fraction())
     }
