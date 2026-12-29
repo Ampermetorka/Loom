@@ -90,7 +90,7 @@ pub fn idle_delay(interval: Option<f64>) -> f64 {
     )
 }
 
-pub fn advance_to(motion: &mut impl Motion, mut reached: f64, now: f64) {
+fn advance_to(motion: &mut impl Motion, mut reached: f64, now: f64) {
     while now - reached > 0.000001 && !motion.at_rest() {
         let step = swift_min(1. / FRAME_RATE, now - reached);
         if reached + step <= reached {

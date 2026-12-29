@@ -1,3 +1,5 @@
+mod run;
+
 use crate::border::{Number, guard, lend, lend_written, overlaps};
 use crate::{FAILED_ANSWER, LoomBridgeAnswer, REFUSED_ANSWER, find, keep};
 use loom_motion::{
@@ -349,14 +351,6 @@ control_calls! {
             surface_follows,
         }
     };
-    fn loom_swipe_idle_delay(sampled:bool,interval:f64) -> f64 = 0., swipe::idle_delay(sampled.then_some(interval));
-    fn loom_swipe_advance_to(id:u64,from:f64,now:f64) -> () = (), {
-        if let Some(motion) = find::<Mutex<SwipeMotion>>(id)
-            && let Ok(mut motion) = motion.lock()
-        {
-            swipe::advance_to(&mut *motion, from, now);
-        }
-    };
     fn loom_swipe_render(id:u64,motion:u64,now:f64,idle_delay:f64) -> Schedule = Schedule::default(), {
         with_drawing(id, motion, |stage, active| match stage.drawing.request(active, now, idle_delay) {
             Render::Now => Schedule::default(),
@@ -490,7 +484,7 @@ fn swipe_batch_keeps_the_drag_and_transfers_the_compressed_animation() {
     assert_eq!(draw(true, &mut updates[..1]).rest, REFUSED_ANSWER);
     assert_eq!(draw(false, &mut updates).updates, 17);
     assert_eq!(draw(false, &mut updates).updates, 0);
-    let delay = loom_swipe_idle_delay(false, 0.);
+    let delay = swipe::idle_delay(None);
     assert_eq!(delay, 0.025);
     let request = loom_swipe_render(stage.id, motion, 5., delay);
     assert!(request.deferred && !request.drag);
@@ -544,7 +538,7 @@ fn swipe_batch_keeps_the_drag_and_transfers_the_compressed_animation() {
     );
     let wake = loom_swipe_wake(stage.id, motion, 5., batch.wake, true);
     assert!(wake.rest && !wake.draw);
-    loom_swipe_advance_to(motion, 5., wake.time + 0.01);
+    run::catch_up(motion, 5., wake.time + 0.01);
     let active = find::<Mutex<SwipeMotion>>(motion).unwrap();
     assert!(active.lock().unwrap().is_at_rest());
     active.lock().unwrap().begin(0.);

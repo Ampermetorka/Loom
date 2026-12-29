@@ -17,7 +17,7 @@ public struct LoomSwipeParameters {
         (self.sideInset, self.count, self.isDestructive, self.displayScale) = (sideInset, count, isDestructive, displayScale)
     }
 
-    fileprivate var config: LoomSwipeConfig {
+    var config: LoomSwipeConfig {
         .init(width: width, button_width: buttonWidth, spacing: spacing, edge: edgeInset, side: sideInset, count: count, destructive: isDestructive, scale: displayScale)
     }
 

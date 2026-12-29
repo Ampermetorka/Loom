@@ -21,7 +21,6 @@ public struct LoomSwipeRun {
     public static let frameRate = loom_swipe_clock().frame_rate
     public static let fillHold = loom_swipe_clock().fill_hold
     public static let updateTimeout = loom_swipe_clock().update_timeout
-    static let fillOverhang = 74.0
 
     public let direction: CGFloat
     public private(set) var motion: LoomSwipeMotion
@@ -42,66 +41,44 @@ public struct LoomSwipeRun {
 
     public var isFilling: Bool { motion.state == .filling }
 
-    public var idleDelay: Double {
-        let interval = samples.lastInterval
-        return loom_swipe_idle_delay(interval != nil, interval ?? 0)
+    public var idleDelay: Double { samples.history.idle }
+
+    private enum Action: UInt8 { case configure, advance, resume, begin, drag, lift, close, fill }
+
+    @discardableResult private mutating func step(_ action: Action, at now: Double, value: CGFloat = 0, velocity: CGFloat? = nil, sampled: Double = 0, flag: Bool = false, animated: Bool = false, config: LoomSwipeConfig = .init()) -> UInt8 {
+        let input = LoomSwipeStep(motion: motion.writing(), samples: samples.writing(), rest: rest?.motion.object?.id ?? 0,
+            rest_time: rest?.time ?? 0, time: time, now: now, direction: direction, value: value, velocity: velocity ?? 0, sampled: sampled,
+            supplied: velocity != nil, flag: flag, animated: animated, waiting: awaitsUpdate, action: action.rawValue)
+        let output = loom_swipe_step(input, config)
+        if output.clear_rest { rest = nil }
+        time = output.time
+        awaitsUpdate = output.waiting
+        return output.result
     }
 
     public mutating func configure(_ parameters: LoomSwipeParameters, animated: Bool) {
-        motion.configure(parameters)
-        let state = motion.state
-        guard state == .open || state == .settling(open: true) else { return }
-        motion.settle(to: parameters.openDistance, velocity: motion.body.velocity, animated: animated)
+        step(.configure, at: time, animated: animated, config: parameters.config)
     }
 
-    public mutating func catchUp(to now: Double) {
-        var reached = time
-        if let rest, now >= rest.time {
-            motion = rest.motion
-            reached = rest.time
-        }
-        rest = nil
-        if now > reached { loom_swipe_advance_to(motion.writing(), reached, now) }
-        time = now
-    }
+    public mutating func catchUp(to now: Double) { step(.advance, at: now) }
 
     public mutating func resume(toward direction: CGFloat, at now: Double) -> Resume {
-        guard !isFilling, !awaitsUpdate else { return .refused }
-        catchUp(to: now)
-        let moves = abs(motion.body.value) >= 0.1 || abs(motion.body.velocity) >= 5
-        return moves || (direction > 0) == (self.direction > 0) ? .continues : .ended
+        [Resume.refused, .ended, .continues][Int(step(.resume, at: now, value: direction))]
     }
 
-    public mutating func begin() {
-        motion.begin()
-        samples = LoomSwipeSamples()
-    }
+    public mutating func begin() { step(.begin, at: time) }
 
     public mutating func drag(to translation: CGFloat, velocity: CGFloat? = nil, sampledAt sampled: Double, now: Double, reduceMotion: Bool) -> Bool {
-        catchUp(to: now)
-        samples.add(translation, at: sampled)
-        let speed = velocity ?? samples.velocity(at: sampled), wasArmed = motion.isArmed
-        motion.change(translation: Double(translation * direction), velocity: Double(speed * direction), distanceFromCommitEdge: .greatestFiniteMagnitude, reduceMotion: reduceMotion)
-        return wasArmed != motion.isArmed
+        step(.drag, at: now, value: translation, velocity: velocity, sampled: sampled, flag: reduceMotion) != 0
     }
 
     public mutating func lift(at translation: CGFloat, velocity: CGFloat? = nil, sampledAt sampled: Double, now: Double, cancelled: Bool, animated: Bool) -> Bool {
-        catchUp(to: now)
-        let speed = velocity ?? samples.velocity(at: sampled)
-        samples = LoomSwipeSamples()
-        return motion.end(translation: Double(translation * direction), velocity: Double(speed * direction), cancelled: cancelled, animated: animated)
+        step(.lift, at: now, value: translation, velocity: velocity, sampled: sampled, flag: cancelled, animated: animated) != 0
     }
 
-    public mutating func close(at now: Double, animated: Bool) {
-        catchUp(to: now)
-        awaitsUpdate = false
-        motion.settle(to: 0, velocity: isFilling ? 0 : motion.body.velocity, animated: animated)
-    }
+    public mutating func close(at now: Double, animated: Bool) { step(.close, at: now, animated: animated) }
 
-    public mutating func fill(_ width: CGFloat, at now: Double, animated: Bool) {
-        catchUp(to: now)
-        motion.settle(to: Double(width) + Self.fillOverhang, velocity: motion.body.velocity, animated: animated, filling: true)
-    }
+    public mutating func fill(_ width: CGFloat, at now: Double, animated: Bool) { step(.fill, at: now, value: width, animated: animated) }
 
     public mutating func awaitUpdate() { awaitsUpdate = true }
 }

@@ -48,8 +48,22 @@ typedef struct {
 typedef struct { double deadline; uint64_t generation; bool drag, deferred; } LoomSwipeRender;
 typedef struct { double time; bool draw, rest; } LoomSwipeWake;
 
-double loom_swipe_idle_delay(bool sampled, double interval);
-void loom_swipe_advance_to(uint64_t motion, double from, double now);
+typedef struct { size_t count; double translation, interval, velocity, idle; } LoomSwipeHistory;
+typedef struct { double progress, translation, velocity; } LoomSwipeDrag;
+typedef struct {
+    uint64_t motion, samples, rest;
+    double rest_time, time, now, direction, value, velocity, sampled;
+    bool supplied, flag, animated, waiting;
+    uint8_t action;
+} LoomSwipeStep;
+typedef struct { double time; bool waiting, clear_rest; uint8_t result; } LoomSwipeOutcome;
+
+LoomSwipeOutcome loom_swipe_step(LoomSwipeStep step, LoomSwipeConfig parameters);
+LoomBridgeAnswer loom_swipe_samples(uint64_t source, const double *_Nullable values, size_t count);
+bool loom_swipe_samples_copy(uint64_t id, double *_Nonnull out, size_t count);
+void loom_swipe_samples_add(uint64_t id, double distance, double time);
+LoomSwipeHistory loom_swipe_history(uint64_t id, double time);
+LoomSwipeDrag loom_swipe_report(double distance, double speed, double width, bool rtl);
 LoomSwipeRender loom_swipe_render(uint64_t stage, uint64_t motion, double now, double idle_delay);
 LoomSwipeWake loom_swipe_wake(uint64_t stage, uint64_t motion, double time, double now, bool live);
 bool loom_swipe_current(uint64_t stage, uint64_t generation);
