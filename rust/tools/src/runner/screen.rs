@@ -516,6 +516,12 @@ impl Screen<'_> {
     }
 
     pub(super) fn layout(&mut self) -> Result<(), String> {
+        let known = self.runtime.effects().len();
+        let size = self.viewport.size;
+        self.runtime
+            .project(|session| session.publish_view_size(size))
+            .map_err(|e| error(self.doc, e))?;
+        self.collect_from(known)?;
         for _ in 0..32 {
             let revision = self.runtime.revision();
             let known = self.runtime.effects().len();
