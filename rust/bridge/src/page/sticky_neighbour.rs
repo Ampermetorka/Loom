@@ -469,3 +469,54 @@ fn arbitrary_offset_and_external_state_match_full_rebuild() {
     answers.check(&mut s, &doc, &items, &flag);
     answers.finish();
 }
+
+#[test]
+fn an_edit_checks_only_its_rows_when_a_header_also_reads_other_state() {
+    fn settings(shown: bool, label: &str) -> [(&'static str, Input<'_>); 2] {
+        [("shown", Input::Bool(shown)), ("label", Input::Text(label))]
+    }
+    for condition in [
+        "settings.shown && item.head",
+        "headed(item)",
+        "item.head && item.id != hidden[0]",
+    ] {
+        let doc = test_document(&format!(
+            r#"state items = []
+state settings = ["shown": true, "label": ""]
+state hidden = [-1]
+func headed(item) = settings.shown && item.head
+ScrollView {{ List {{ for item in items key item.id {{
+    if {condition} {{ Text(item.day + settings.label).sticky() }} else {{ Text(item.day) }}
+}}.rowHeight(settings.shown ? 40 : 20) }} }}"#
+        ));
+        let mut items: Vec<_> = (0..3000).map(|i| Cell::new(i, i % 100 == 0)).collect();
+        let mut s = Screen::open(&doc, &items, &[]);
+        let mut edit = |s: &mut Screen, items: &[Cell], op: ListOp<'_>, label: &str| {
+            let before = s.work();
+            assert!(s.0.page.with_session(|s| s.apply_list_ops(ITEMS, None, &[op])).unwrap());
+            s.set(SHOW, Input::Record(&settings(true, label)));
+            s.layout();
+            let work = s.work() - before;
+            assert!(work < 100, "{condition} {label} {work}");
+            assert_eq!(s.current(), Screen::open(&doc, items, &[]).current(), "{condition} {label}");
+        };
+        items.insert(150, Cell::new(3000, true));
+        edit(&mut s, &items, ListOp::Insert { at: 150, record: Input::Record(&items[150].fields()) }, "added");
+        items[201].head = false;
+        let at = index(&items, 200);
+        edit(&mut s, &items, ListOp::Patch { key: Input::Int(200), fields: &[("head", Input::Bool(false))], at: Some(at) }, "patched");
+        items.remove(150);
+        edit(&mut s, &items, ListOp::Remove { key: Input::Int(3000), at: Some(150) }, "removed");
+        let moved = items.remove(300);
+        items.insert(310, moved);
+        edit(&mut s, &items, ListOp::Move { key: Input::Int(300), from: Some(300), to: 310 }, "moved");
+        for (shown, hidden) in [(false, -1), (true, 400), (true, -1)] {
+            let settings = settings(shown, "moved");
+            let hidden = [Input::Int(hidden)];
+            let state = [(SHOW, Input::Record(&settings)), (FLAG, Input::List(&hidden))];
+            state.into_iter().for_each(|(slot, value)| s.set(slot, value));
+            s.layout();
+            assert_eq!(s.current(), Screen::open(&doc, &items, &state).current(), "{condition} {shown}");
+        }
+    }
+}
