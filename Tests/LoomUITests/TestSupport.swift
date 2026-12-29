@@ -145,6 +145,11 @@ class PagerSwipeTestCase: VisibleWindowTestCase {
     }
 }
 
+func adoptPlacedRows(_ view: LoomView) -> Bool {
+    view.rustPage?.flushPendingSync()
+    return view.runtime.pageSession?.adoptFrames(view.runtime, placed: true) == true
+}
+
 func set(_ view: LoomView, _ name: String, _ value: Value) {
     view.runtime.set(name, value)
     view.updateNow()
