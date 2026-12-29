@@ -225,9 +225,7 @@ public class LoomPhysicsSimulation {
         if config.continuous, live.paused != nil, stopFrames == nil, !config.paused { startIfNeeded() }
     }
     func spriteDrawing() -> P2GameDrawing? { nil }
-    func tilemapDrawing() -> P2GameDrawing? { nil }
     func showSprite(_ i: Int) {}
-    func showTilemap(_ i: Int) {}
     func loadAtlas(_ key: String, _ image: String, _ pixels: LoomPixelArt?) { game.arts[key] = pixels }
     @discardableResult func showCamera(_ view: P2CameraView?) -> Bool { true }
     func takesExtraBody(_ e: Element, spec: LoomRecord, parent: CGPoint, at origin: CGPoint, changed: inout Bool) -> Bool {
@@ -252,7 +250,6 @@ public class LoomPhysicsSimulation {
     func bodyPlaced(_ e: Element) {}
     func hideBrokenBody(_ e: Element) {}
     func willStart() { deformableTime = 0 }
-    func didStop() {}
     func stopExtras() { endAllPortableLetters() }
     func releaseExtras() {
         removeDeformables()
@@ -841,7 +838,6 @@ public class LoomPhysicsSimulation {
         stopFrames?()
         stopFrames = nil
         stats.running = false
-        didStop()
     }
 
     public func tick(_ dt: Double) {

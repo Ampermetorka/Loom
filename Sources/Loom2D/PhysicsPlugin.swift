@@ -49,7 +49,6 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
     weak var view: LoomView?
     private let layered: LoomGame2D
     override var game: LoomGame2D { layered }
-    var stopChunkFrames: (() -> Void)?
     var particleRenderer: P2ParticleRenderer?
     var movesHostedViews = false
     var focusObservers: [NSObjectProtocol] = []
@@ -76,7 +75,6 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
     }
 
     deinit {
-        stopChunkFrames?()
         focusObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
@@ -100,7 +98,6 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
 
     override func detachExtras() {
         if config.pauseAnimations { view?.loomPauseAnimationsWhenHidden(in: nil) }
-        endChunkFrames()
         for r in records { r.rope?.remove() }
         super.detachExtras()
     }
@@ -120,9 +117,7 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
     }
 
     override func spriteDrawing() -> P2GameDrawing? { LoomSpriteLayer() }
-    override func tilemapDrawing() -> P2GameDrawing? { LoomTilemapLayers() }
     override func showSprite(_ i: Int) { attachSpriteLayer(i) }
-    override func showTilemap(_ i: Int) { attachTilemapRoot(i) }
     override func loadAtlas(_ key: String, _ image: String, _ pixels: LoomPixelArt?) { readAtlas(key, image, pixels) }
     override func showCamera(_ view: P2CameraView?) -> Bool { moveContent(view) }
 
@@ -139,7 +134,6 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
         guard game.camera != nil else { return }
         LoomLayerTransaction.begin(animated: false)
         applyCamera(1)
-        cullTilemaps()
         LoomLayerTransaction.commit()
     }
 
@@ -163,18 +157,6 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
     }
 
     override func hideBrokenBody(_ e: Element) { (e.renderObject as? LoomPluginLayer)?.opacity = 0 }
-
-    override func willStart() {
-        super.willStart()
-        endChunkFrames()
-    }
-
-    override func didStop() { startChunkFramesIfNeeded() }
-
-    override func releaseExtras() {
-        super.releaseExtras()
-        endChunkFrames()
-    }
 
     override func pressPoint(_ p: CGPoint) -> CGPoint? {
         guard let view, let l = container?.renderObject as? LoomPluginLayer else { return nil }
@@ -261,13 +243,31 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
         return awake + deformables.filter { !$0.body.sleeping }.count
     }
 
+    public override func tick(_ dt: Double) {
+        if let view, view.presentsPageScenes {
+            view.advancePageScene(by: dt)
+        } else {
+            super.tick(dt)
+        }
+    }
+
+    private func pagePose(_ element: Element, in view: LoomView) -> LoomPluginTransform? {
+        var paths: [ObjectIdentifier: [Value]] = [:]
+        guard let way = view.runtime.pagePath(to: element, &paths),
+              var r = view.runtime.handle?.observe([.string("bodyPose"), .list(way)]),
+              let x = r.double(), let y = r.double(), let cosine = r.double(), let sine = r.double() else { return nil }
+        return Self.transform(x, y, cosine, sine)
+    }
+
     public func transform(for element: Element) -> LoomPluginTransform? {
+        if let view, view.presentsPageScenes { return pagePose(element, in: view) }
         if let t = transformHere(for: element) { return t }
         for case let w as LoomPhysicsPlugin in followers { if let t = w.transformHere(for: element) { return t } }
         return nil
     }
 
     public func hitTransform(for element: Element) -> LoomPluginTransform? {
+        if let view, view.presentsPageScenes { return pagePose(element, in: view) }
         if let t = hitTransformHere(for: element) { return t }
         for case let w as LoomPhysicsPlugin in followers { if let t = w.hitTransformHere(for: element) { return t } }
         return nil
@@ -295,10 +295,17 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
 
     @inline(__always) func transform(_ b: Body, alpha: Float) -> LoomPluginTransform {
         let pose = pose(b, alpha: alpha)
+        return Self.transform(pose.dx, pose.dy, pose.cos, pose.sin)
+    }
+
+    private static func transform(_ x: CGFloat, _ y: CGFloat, _ cosine: CGFloat, _ sine: CGFloat) -> LoomPluginTransform {
         var t = LoomPluginLayerPose.identity
-        t.m11 = pose.cos; t.m12 = pose.sin
-        t.m21 = -pose.sin; t.m22 = pose.cos
-        t.m41 = pose.dx; t.m42 = pose.dy
+        t.m11 = cosine
+        t.m12 = sine
+        t.m21 = -sine
+        t.m22 = cosine
+        t.m41 = x
+        t.m42 = y
         return t
     }
 

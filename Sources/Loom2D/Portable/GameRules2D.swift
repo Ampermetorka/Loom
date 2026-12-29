@@ -41,7 +41,6 @@ class LoomGameRules2D {
         var triggers: [String] = []
         var blocked: [UInt8]?
         var collisionCodes: LoomTileCodeTable?
-        var drawing: P2GameDrawing?
         var layout: P2TileLayout { P2TileLayout(map, origin: origin, scale: scale) }
         var columns: Int { layout.columns }
         var rows: Int { layout.rows }

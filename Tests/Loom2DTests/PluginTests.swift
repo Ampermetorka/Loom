@@ -53,6 +53,13 @@ final class PluginTests: Loom2DTestCase {
         v.updateNow()
         guard case let .record(body) = p.query("p2d.body", [.string("ball")]) else { return XCTFail("missing ball") }
         XCTAssertEqual(try XCTUnwrap(body["vx"]?.asDouble), 100, accuracy: 0.01)
+        let ball = try XCTUnwrap(v.element(id: "ball"))
+        let before = try XCTUnwrap(p.transform(for: ball))
+        for _ in 0..<6 { p.tick(1 / 60) }
+        let after = try XCTUnwrap(p.hitTransform(for: ball))
+        XCTAssertGreaterThan(after.m41, before.m41 + 5)
+        XCTAssertGreaterThan(v.runtime.value(of: "ticks")?.asInt ?? 0, 0)
+        XCTAssertTrue(p.bodies.isEmpty)
     }
 
     func testConfettiBurstLandsFadesAndReleasesItsLayer() throws {

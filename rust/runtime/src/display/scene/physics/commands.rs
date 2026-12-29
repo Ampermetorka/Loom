@@ -74,6 +74,16 @@ impl Simulation {
         let values = call.values();
         let s = self.config.scale;
         match name {
+            "p2d.camera" => {
+                let Some([x, y, zoom]) = self.camera else { return Ok(false) };
+                call.answer(Input::Record(&[
+                    ("x", Input::Double(-x / zoom)),
+                    ("y", Input::Double(-y / zoom)),
+                    ("w", Input::Double(self.size[0] / zoom)),
+                    ("h", Input::Double(self.size[1] / zoom)),
+                ]))?;
+                Ok(true)
+            }
             "p2d.time" => {
                 call.answer(Input::Double((self.clock.time() * 10_000.).round() / 10_000.))?;
                 Ok(true)

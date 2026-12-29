@@ -1871,7 +1871,7 @@ impl<'a> Session<'a> {
         } else if name.starts_with("p2d.") {
             let link = self.hosts.game_queries.as_ref().ok_or(Error::InvalidReference)?;
             let host = link.lock().map_err(|_| Error::PageFault)?;
-            if action { host.perform(name, &args, call.values()); } else { host.query(name, &args, &mut call)?; }
+            if action { host.perform(name, &args, call.values()); } else { host.query(name, &args, self.trust, &mut call)?; }
         } else {
             return Err(Error::InvalidReference);
         }

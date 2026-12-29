@@ -365,9 +365,14 @@ pub(crate) fn advance(worlds: &Mutex<Simulations>, session: &mut Session<'_>, ti
     for id in order {
         let mut sims = lock()?;
         let combined = sims.host.hearing(heard);
+        let host_tick = sims.host_tick && sims.primary == Some(id);
         let Some(sim) = sims.worlds.get_mut(&id) else { continue };
-        let Some((due, elapsed)) = sim.wind(time) else { continue };
         sim.heard = combined;
+        if !host_tick && !sim.started && !sim.was_awake && !sim.active() {
+            sim.time = time;
+            continue;
+        }
+        let Some((due, elapsed)) = sim.wind(time) else { continue };
         let ticks = heard.has("fixedTick").then_some(sim.tick_every);
         let interval = sim.tick_every as f64 / sim.clock.hz() as f64;
         let first = sim.clock.steps() - due;

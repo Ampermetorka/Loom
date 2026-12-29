@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use loom_scene_2d::{Options, Tiles};
 
 pub(super) mod pictures;
+mod queries;
 
 #[derive(Debug, PartialEq)]
 pub(in crate::display) struct GameArt {
@@ -64,6 +65,7 @@ fn tileset(f: &Fields<'_>) -> Option<Tileset> {
         tile_count: integer(f, "count")?,
         margin: integer(f, "margin")?,
         spacing: integer(f, "spacing")?,
+        tiles: queries::tiles(f)?,
         ..Tileset::default()
     })
 }
@@ -97,6 +99,7 @@ fn layer(f: &Fields<'_>) -> Option<TileLayer> {
 pub(crate) struct GameQueries {
     world: Option<(super::InstanceId, [f64; 2])>,
     maps: Vec<Arc<Mutex<Tiles>>>,
+    paths: Arc<Mutex<loom_scene_2d::Paths>>,
     heroes: Vec<(u32, loom_scene_2d::ControllerRecord)>,
     simulations: std::sync::Weak<std::sync::Mutex<super::physics::Simulations>>,
 }
@@ -143,12 +146,12 @@ impl GameQueries {
         }
     }
 
-    pub(crate) fn query(&self, name: &str, args: &[Value], call: &mut crate::host::LibraryCall<'_, '_>) -> crate::values::Result<()> {
+    pub(crate) fn query(&self, name: &str, args: &[Value], trust: crate::model::Trust, call: &mut crate::host::LibraryCall<'_, '_>) -> crate::values::Result<()> {
         use crate::session::Input;
         let values = call.values();
         if matches!(
             name,
-            "p2d.time" | "p2d.body" | "p2d.raycast" | "p2d.pointQuery" | "p2d.regionQuery" | "p2d.shapeCast" | "p2d.boxCast"
+            "p2d.time" | "p2d.camera" | "p2d.body" | "p2d.raycast" | "p2d.pointQuery" | "p2d.regionQuery" | "p2d.shapeCast" | "p2d.boxCast"
         ) {
             if let Some(sims) = self.simulations.upgrade()
                 && let Ok(mut sims) = sims.lock()
@@ -160,6 +163,12 @@ impl GameQueries {
         }
         if self.world.is_none() {
             return Ok(());
+        }
+        if name == "p2d.path" {
+            return self.path(args, trust, call);
+        }
+        if name == "p2d.objects" {
+            return self.map_objects(args, call);
         }
         if name == "p2d.controller" {
             let Some(Value::String(id)) = args.first() else { return call.answer(Input::Null) };
@@ -233,6 +242,7 @@ impl GameArt {
             height: integer(&fields, "h")?,
             tile_width: integer(&fields, "tw")?,
             tile_height: integer(&fields, "th")?,
+            objects: queries::objects(&fields)?,
             ..Tilemap::default()
         };
         Layout::new(&map, [0.; 2], scale)?;
@@ -308,6 +318,7 @@ impl GameArt {
         let mut batch = pictures::Batch {
             source: picture, map: id, tiles: &tiles, scale, transform, turn, capture,
             pictures: &mut pen.into.game_pictures, shown: Vec::new(), pending: Vec::new(),
+            eager: ((r - l + 1) * (b - t + 1)) as usize <= 2 * loom_scene_2d::CHUNK_DRAWS_PER_FRAME,
             limit: loom_scene_2d::CHUNK_DRAWS_PER_FRAME,
         };
         for y in t..=b {
@@ -376,6 +387,20 @@ mod tests {
     use super::*;
     use super::pictures::place;
     use crate::display::Scene;
+
+    #[test]
+    fn tile_crops_respect_the_layout_of_each_tileset() {
+        let mut tiles = Tileset { tile_width: 8, tile_height: 8, columns: 2, tile_count: 2, ..Default::default() };
+        let crop = |set: &Tileset| loom_scene_2d::unit_rect(set.source_rect(1), 16, 8);
+        assert_eq!(crop(&tiles), Some([0.5, 0., 0.5, 1.]));
+        tiles.tile_width = 4;
+        assert_eq!(crop(&tiles), Some([0.25, 0., 0.25, 1.]));
+        tiles.spacing = 12;
+        assert_eq!(crop(&tiles), None);
+        tiles.spacing = 0;
+        tiles.tile_count = 1;
+        assert_eq!(crop(&tiles), None);
+    }
 
     #[test]
     fn game_queries_follow_the_first_world_and_mask_flip_bits() {

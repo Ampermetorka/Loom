@@ -21,7 +21,6 @@ extension LoomPhysicsSimulation {
                 if game.tilemaps[i].spec != e.style.game || game.tilemaps[i].origin != o {
                     configureTilemap(i, r, origin: o)
                 }
-                showTilemap(i)
                 return true
             }
             removeTilemap(i)
@@ -31,7 +30,7 @@ extension LoomPhysicsSimulation {
             return false
         }
         let keys = parsed.map.tilesets.map { registerAtlas($0.image, pixels: parsed.pixels[$0.image]) }
-        var t = LoomGameRules2D.Tilemap(element: e, mapValue: r["map"] ?? .null, map: parsed.map, origin: o, atlasKeys: keys, drawing: tilemapDrawing())
+        var t = LoomGameRules2D.Tilemap(element: e, mapValue: r["map"] ?? .null, map: parsed.map, origin: o, atlasKeys: keys)
         let chunks = t.columns * t.rows
         t.bodies = Array(repeating: -1, count: chunks)
         t.dirty = Array(repeating: true, count: chunks)
@@ -40,7 +39,6 @@ extension LoomPhysicsSimulation {
         let i = game.tilemaps.count - 1
         game.tilemapIndex[key] = i
         configureTilemap(i, r, origin: o)
-        showTilemap(i)
         return true
     }
 
@@ -77,7 +75,6 @@ extension LoomPhysicsSimulation {
             world.destroyBody(b)
             game.tileBodies[b] = nil
         }
-        t.drawing?.remove()
         game.tilemaps.remove(at: i)
         for shifted in i..<game.tilemaps.count {
             for body in game.tilemaps[shifted].bodies where body >= 0 { game.tileBodies[body] = shifted }
@@ -159,7 +156,6 @@ extension LoomPhysicsSimulation {
             }
         }
         rebuildTileColliders(i)
-        showTilemap(i)
     }
 
     func path(from a: CGPoint, to b: CGPoint, diagonal: Bool) -> Value {

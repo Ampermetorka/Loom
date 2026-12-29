@@ -614,65 +614,6 @@ final class GameCoreTests: Loom2DTestCase {
         withExtendedLifetime(v) {}
     }
 
-    func testTileCropsRespectTheLayoutOfEachTileset() throws {
-        let (v, p) = try view(GameCoreTests.art + """
-        import p2d
-        Physics(bounds: false) {
-            Sprite("hero", clip: "idle").id("s")
-        }.frame(width: 100, height: 100)
-        """)
-        defer { withExtendedLifetime(v) {} }
-        let key = try XCTUnwrap(p.game.sprites.first?.atlas)
-        var tiles = LoomTileset(image: "heroArt", tileWidth: 8, tileHeight: 8, columns: 2, tileCount: 2)
-        let large = try XCTUnwrap(p.crop(key, tiles, 1))
-        XCTAssertEqual(large.width, 8)
-        XCTAssertTrue(p.crop(key, tiles, 1) === large)
-        tiles.tileWidth = 4
-        let small = try XCTUnwrap(p.crop(key, tiles, 1))
-        XCTAssertEqual(small.width, 4)
-        XCTAssertTrue(p.crop(key, tiles, 1) === small)
-        tiles.spacing = 12
-        XCTAssertNil(p.crop(key, tiles, 1))
-        tiles.spacing = 0
-        tiles.tileCount = 1
-        XCTAssertNil(p.crop(key, tiles, 1))
-    }
-
-    func testTilemapChunksDrawNormalAndVerticallyFlippedTiles() throws {
-        let gids = (["1"] + Array(repeating: "0", count: 32) + [String(LoomTilemap.flipVertical | 1)]).joined(separator: ",")
-        let source = """
-        import p2d
-        pixels bands(palette: ["r": "#ff0000", "b": "#0000ff"], size: [4, 4], data: "rrrr rrrr bbbb bbbb")
-        tilemap board(tiled: \"\"\"
-        {"width":17,"height":2,"tilewidth":4,"tileheight":4,"orientation":"orthogonal",
-         "tilesets":[{"firstgid":1,"image":"bands","imagewidth":4,"imageheight":4,"tilewidth":4,"tileheight":4,"columns":1,"tilecount":1}],
-         "layers":[{"type":"tilelayer","name":"ground","width":17,"height":2,"data":[\(gids)]}]}
-        \"\"\")
-        Physics(bounds: false) { Tilemap("board", collide: false) }.frame(width: 68, height: 8)
-        """
-        let (view, physics) = try view(source, size: CGSize(width: 68, height: 8))
-        let map = try XCTUnwrap(physics.game.tilemaps.first)
-        func bitmap(at index: Int) throws -> CGImage {
-            let contents = try XCTUnwrap(map.chunks[index]?.layer.contents)
-            return try XCTUnwrap(CFGetTypeID(contents as CFTypeRef) == CGImage.typeID ? contents as! CGImage : nil)
-        }
-        let first = try bitmap(at: 0)
-        let edge = try bitmap(at: 1)
-
-        func pixel(_ image: CGImage, x: Int, y: Int) throws -> [UInt8] {
-            let data = try XCTUnwrap(image.dataProvider?.data) as Data
-            let offset = y * image.bytesPerRow + x * 4
-            return Array(data[offset..<(offset + 4)])
-        }
-
-        XCTAssertEqual(try pixel(first, x: 1, y: 0), [255, 0, 0, 255])
-        XCTAssertEqual(try pixel(first, x: 1, y: 3), [0, 0, 255, 255])
-        XCTAssertEqual(try pixel(edge, x: 1, y: 4), [0, 0, 255, 255])
-        XCTAssertEqual(try pixel(edge, x: 1, y: 7), [255, 0, 0, 255])
-        XCTAssertEqual(try pixel(edge, x: 4, y: 7), [0, 0, 0, 0])
-        withExtendedLifetime(view) {}
-    }
-
     func testTileEditsRefreshPathsAcrossCollidingLayers() throws {
         let source = GameCoreTests.art + #"""
         import p2d
@@ -786,60 +727,6 @@ final class GameCoreTests: Loom2DTestCase {
         }
     }
 
-    func testStillWorldDrawsEveryVisibleTilemapChunkWithoutStepping() throws {
-        let rows = Array(repeating: String(repeating: "#", count: 80), count: 60).joined(separator: "\n")
-        for options in ["paused: true, bounds: false", "bounds: false"] {
-            let (view, physics) = try view("""
-            import p2d
-            \(GameCoreTests.art)
-            tilemap board(tileset: "tiles", tile: 8, legend: ["#": 0], data: \"\"\"
-            \(rows)
-            \"\"\")
-            Physics(\(options)) { Tilemap("board") }.frame(width: 640, height: 480)
-            """, size: CGSize(width: 640, height: 480))
-            func drawn() -> Int { physics.game.tilemaps[0].chunks.values.filter { $0.layer.contents != nil }.count }
-            XCTAssertEqual(physics.game.tilemaps[0].chunks.count, 20)
-            XCTAssertLessThan(drawn(), 20)
-            for frame in 1...3 {
-                let before = drawn()
-                view.frameClock?.deliver(Double(frame))
-                XCTAssertLessThanOrEqual(drawn() - before, LoomGame2D.chunkDrawsPerFrame)
-            }
-            XCTAssertEqual(drawn(), 20, options)
-            XCTAssertEqual(physics.stats.steps, 0)
-            XCTAssertEqual(view.frameClock?.subscriberCount, 0)
-        }
-    }
-
-    func testPausedWorldDrawsTheTilemapChunksUnderItsCamera() throws {
-        let rows = Array(repeating: String(repeating: "#", count: 80), count: 60).joined(separator: "\n")
-        let (_, physics) = try view("""
-        import p2d
-        \(GameCoreTests.art)
-        tilemap board(tileset: "tiles", tile: 8, legend: ["#": 0], data: \"\"\"
-        \(rows)
-        \"\"\")
-        Physics(paused: true, bounds: false, camera: .fixed(at: [600, 440])) { Tilemap("board") }.frame(width: 100, height: 100)
-        """, size: CGSize(width: 100, height: 100))
-        XCTAssertNotNil(physics.game.tilemaps[0].chunks[19]?.layer.contents)
-    }
-
-    func testChunkLayersKeepPixelArtSharpAndDoNotAnimate() throws {
-        let (_, physics) = try view("""
-        import p2d
-        \(GameCoreTests.art)
-        tilemap board(tileset: "tiles", tile: 8, legend: ["#": 0], data: "#")
-        Physics(paused: true, bounds: false) { Tilemap("board") }.frame(width: 100, height: 100)
-        """, size: CGSize(width: 100, height: 100))
-        let layer = try XCTUnwrap(physics.game.tilemaps[0].chunks[0]?.layer)
-        XCTAssertEqual(layer.magnificationFilter, .nearest)
-        XCTAssertEqual(layer.minificationFilter, .nearest)
-        XCTAssertEqual(layer.contentsGravity, .resize)
-        for key in ["contents", "position", "bounds", "onOrderIn", "onOrderOut"] {
-            XCTAssertTrue(layer.actions?[key] is NSNull, key)
-        }
-    }
-
     func testCompilerRejectsAssetValuesOutsideTheRuntimeLimits() throws {
         let art = "pixels t(palette: [\"a\": \"#ff0000\"], size: [2, 4], data: \"aa\\naa\\naa\\naa\")\n"
         func sheet(_ arguments: String) -> String {
@@ -868,29 +755,6 @@ final class GameCoreTests: Loom2DTestCase {
         assertMessage(map("layers: [\"a\": \"\(wide)\", \"b\": \"\(tall)\"]"), "cells over all layers")
         XCTAssertNoThrow(try LoomCompiler.compile(sheet("margin: 0, spacing: 1024, columns: 4096, clips: [\"idle\": [\"frames\": 65535]]")))
         XCTAssertNoThrow(try LoomCompiler.compile(map("layers: [\"a\": \"#\", \"b\": \"##\"]")))
-    }
-
-    func testUntrustedTilemapBudgetsAndNoPerFrameGrowth() throws {
-        let rows = (0..<64).map { y in String(repeating: y % 7 == 0 ? "#" : ".", count: 256) }.joined(separator: "\n")
-        let source = """
-        import p2d
-        pixels t(palette: ["a": "#ff0000"], size: [8, 8], data: "\(String(repeating: "aaaaaaaa\\n", count: 7))aaaaaaaa")
-        tilemap big(tileset: "t", tile: 8, legend: ["#": 0], collision: ["#": .solid], data: \"\"\"
-        \(rows)
-        \"\"\")
-        Physics(bounds: false, camera: .follow("hero", smoothing: 0)) {
-            Tilemap("big")
-            Rectangle().frame(width: 8, height: 8).offset(x: 4, y: 20).body(.kinematic).id("hero")
-        }.frame(width: 200, height: 100)
-        """
-        let (_, p) = try view(source, trust: .untrusted)
-        let i = p.body(named: "hero")!
-        for k in 0..<400 {
-            p.world.setTransform(p.bodies[i].id, position: V2(Float(k) * 5, 60) / p.config.scale, angle: 0)
-            p.tick(1 / 60)
-            XCTAssertLessThanOrEqual(p.game.tilemaps[0].chunks.values.filter { $0.layer.contents != nil }.count, 48)
-        }
-        XCTAssertGreaterThan(p.game.tilemaps[0].chunks.count, 0)
     }
 
     func testTilemapCollidersFollowAChangedPhysicsScale() throws {

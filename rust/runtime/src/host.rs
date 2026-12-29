@@ -513,10 +513,10 @@ impl<'a> Hosts<'a> {
         }
         if matches!(
             name,
-            "p2d.time" | "p2d.tile" | "p2d.controller" | "p2d.body" | "p2d.raycast" | "p2d.pointQuery" | "p2d.regionQuery" | "p2d.shapeCast" | "p2d.boxCast"
+            "p2d.camera" | "p2d.objects" | "p2d.path" | "p2d.time" | "p2d.tile" | "p2d.controller" | "p2d.body" | "p2d.raycast" | "p2d.pointQuery" | "p2d.regionQuery" | "p2d.shapeCast" | "p2d.boxCast"
         ) && let Some(link) = &self.game_queries {
             let mut call = LibraryCall::new(&doc.constants, arena);
-            link.lock().map_err(|_| Error::PageFault)?.query(name, args, &mut call)?;
+            link.lock().map_err(|_| Error::PageFault)?.query(name, args, trust, &mut call)?;
             if let Some(answer) = call.taken() {
                 return Ok(answer);
             }
