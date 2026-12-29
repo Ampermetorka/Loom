@@ -1210,6 +1210,10 @@ impl<'doc> Page<'doc> {
         self.show_rows_again();
     }
 
+    pub fn set_physics_budget(&mut self, limits: Option<crate::display::physics_plans::Budget>, input: crate::display::physics_plans::BudgetInput) {
+        self.host_changed |= self.display.set_physics_budget(limits, input);
+    }
+
     pub fn set_timer_wall(&mut self, wall: Option<f64>) {
         self.host_changed = true;
         self.display.set_timer_wall(wall);
