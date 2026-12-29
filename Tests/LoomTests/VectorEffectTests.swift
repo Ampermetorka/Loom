@@ -7,51 +7,6 @@ final class VectorEffectTests: XCTestCase {
         try XCTUnwrap(VectorEffectPixels(bgra: (0..<size * size).flatMap { inside($0 % size, $0 / size) ? color : [0, 0, 0, 0] }, width: size, height: size))
     }
 
-    private func alpha(_ p: VectorEffectPixels, _ x: Int, _ y: Int) -> Int { Int(p.bgra[(y * p.width + x) * 4 + 3]) }
-
-    func testABlurredEdgeFollowsTheGaussian() throws {
-        for deviation: Float in [0.7, 1.5, 3, 8] {
-            var p = try pixels(96, [0, 0, 255, 255]) { x, _ in x < 48 }
-            var effect = VectorEffect()
-            effect.blur = deviation / 2
-            p.apply(effect, at: CGAffineTransform(scaleX: 2, y: 2))
-            for x in 24..<72 {
-                let distance: Double = (Double(x) - 47.5) / (Double(deviation) * 2.0.squareRoot())
-                let exact = Float(127.5 * erfc(distance))
-                XCTAssertEqual(Float(alpha(p, x, 48)), exact, accuracy: 6, "\(deviation) \(x)")
-                XCTAssertEqual(p.bgra[(48 * 96 + x) * 4 + 2], p.bgra[(48 * 96 + x) * 4 + 3])
-            }
-        }
-    }
-
-    func testShadowsLieBelowAndInside() throws {
-        var effect = VectorEffect(), drop = VectorShadow(), inner = VectorShadow()
-        (drop.dx, drop.dy, drop.color) = (2, 3, 0x0000_ff80)
-        (inner.dx, inner.color, inner.isInner) = (1, 0x00ff_00ff, true)
-        effect.shadows = [drop, inner]
-        var p = try pixels(16, [0, 0, 255, 255]) { x, y in 4..<8 ~= x && 4..<8 ~= y }
-        p.apply(effect, at: CGAffineTransform(scaleX: 2, y: 1))
-        func at(_ x: Int, _ y: Int) -> [UInt8] { Array(p.bgra[(y * 16 + x) * 4..<(y * 16 + x) * 4 + 4]) }
-        XCTAssertEqual(at(4, 4), [0, 255, 0, 255])
-        XCTAssertEqual(at(7, 7), [0, 0, 255, 255])
-        XCTAssertEqual(at(11, 10), [128, 0, 0, 128])
-        XCTAssertEqual(at(12, 10), [0, 0, 0, 0])
-        XCTAssertEqual(at(8, 6), [0, 0, 0, 0])
-    }
-
-    func testACutOutShadowIsNotSeenThroughAClearShape() throws {
-        var effect = VectorEffect(), drop = VectorShadow()
-        (drop.dx, drop.isCutOut, drop.isSolid) = (1, true, true)
-        effect.shadows = [drop]
-        var p = try pixels(8, [0, 0, 64, 64]) { x, _ in 2..<5 ~= x }
-        p.apply(effect, at: .identity)
-        XCTAssertEqual((0..<8).map { alpha(p, $0, 4) }, [0, 0, 64, 64, 64, 255, 0, 0])
-        effect.drawsSource = false
-        p = try pixels(8, [0, 0, 64, 64]) { x, _ in 2..<5 ~= x }
-        p.apply(effect, at: .identity)
-        XCTAssertEqual((0..<8).map { alpha(p, $0, 4) }, [0, 0, 0, 0, 0, 255, 0, 0])
-    }
-
     func testTheBudgetCountsTheWorkOfEveryEffect() {
         var one = VectorEffect(), three = VectorEffect()
         one.blur = 1e4
@@ -137,6 +92,26 @@ final class VectorEffectTests: XCTestCase {
         XCTAssertEqual(VectorEffect.scale(of: CGAffineTransform(a: .nan, b: 0, c: 0, d: 1, tx: 0, ty: 0)), 0)
     }
 
+    func testApplyTransformsTheShadowAndKeepsPixelsOnFailure() throws {
+        let width = 9, height = 12
+        var image = [UInt8](repeating: 0, count: width * height * 4)
+        image[3] = 255
+        var p = try XCTUnwrap(VectorEffectPixels(bgra: image, width: width, height: height))
+        var effect = VectorEffect()
+        effect.drawsSource = false
+        effect.shadows = [shadow(1, 2, 0, 0x0000_ffff)]
+        let place = CGAffineTransform(a: 1, b: 2, c: 3, d: 4, tx: 5, ty: 6)
+        p.apply(effect, at: place)
+        let at = (10 * width + 7) * 4
+        var expected = [UInt8](repeating: 0, count: image.count)
+        expected[at] = 255
+        expected[at + 3] = 255
+        XCTAssertEqual(p.bgra, expected)
+        effect.blur = -1
+        p.apply(effect, at: place)
+        XCTAssertEqual(p.bgra, expected)
+    }
+
     func testExtremeValuesStayInside() throws {
         var effect = VectorEffect(), shadow = VectorShadow()
         (effect.blur, shadow.blur, shadow.dx, shadow.dy) = (1e4, 1e4, 9e5, -9e5)
@@ -147,6 +122,10 @@ final class VectorEffectTests: XCTestCase {
             XCTAssertEqual(p.bgra.count, 576)
         }
         XCTAssertNil(VectorEffectPixels(bgra: [], width: 0, height: 4))
+        XCTAssertNil(VectorEffectPixels(bgra: [], width: 4, height: 0))
+        let wide = [UInt8](repeating: 0, count: 16_385 * 4)
+        XCTAssertNil(VectorEffectPixels(bgra: wide, width: 16_385, height: 1))
+        XCTAssertNil(VectorEffectPixels(bgra: wide, width: 1, height: 16_385))
         XCTAssertNil(VectorEffectPixels(bgra: [0], width: 1, height: 1))
     }
 }

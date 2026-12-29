@@ -27,33 +27,12 @@ final class VectorTableTests: XCTestCase {
         XCTAssertEqual(table.scaling(named: "drawn"), .vector)
         XCTAssertEqual(table.scaling(named: "bitmap"), .raster)
         XCTAssertNil(table.scaling(named: "missing"))
-        var damaged = bytes
-        let flag = 4 + 4 + 1 + "bitmap".utf8.count
-        XCTAssertEqual(damaged[flag], LoomVectorTable.Scaling.raster.rawValue)
-        damaged[flag] = 7
-        XCTAssertThrowsError(try LoomVectorTable(bytes: damaged))
-    }
-
-    func testScalingIgnoresSvgTextInTheProlog() {
-        let prefixed = #"<?xml version="1.0"?> <!-- <svg data-loom-scaling="raster"> --> <svg data-loom-scaling="vector"></svg>"#
-        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: prefixed), .vector)
-        let raster = #"<?xml version="1.0"?> <!-- <svg data-loom-scaling="vector"> --> <svg data-loom-scaling="raster"></svg>"#
-        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: raster), .raster)
-        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: #"<!DOCTYPE svg><!-- <svg data-loom-scaling="raster"> --><svg></svg>"#), .vector)
     }
 
     func testScalingComesFromTheRootElement() {
         XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg width=\"4\" height=\"4\"></svg>"), .vector)
         XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling=\"raster\" width=\"4\"></svg>"), .raster)
-        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling='raster' width=\"4\"></svg>"), .raster)
-        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling = \"raster\" width=\"4\"></svg>"), .raster)
-        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg width='a \" b' data-loom-scaling='raster'></svg>"), .raster)
-        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling-extra=\"raster\"></svg>"), .vector)
-        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling=\"vector\"><g data-loom-scaling=\"raster\"/></svg>"), .vector)
-        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg width=\"4\"><g data-loom-scaling=\"raster\"/></svg>"), .vector)
         XCTAssertNil(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling=\"bitmap\"></svg>"))
-        XCTAssertNil(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling=\"raster></svg>"))
-        XCTAssertNil(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling = 'bitmap'></svg>"))
     }
 
     func testTableDecodesEachVectorOnce() throws {
@@ -62,40 +41,30 @@ final class VectorTableTests: XCTestCase {
         XCTAssertTrue(first === table.vector(named: "a"))
     }
 
-    func testEncodeRejectsBadAndDuplicateNames() throws {
-        let v = try vector("<rect width=\"4\" height=\"4\"/>")
-        XCTAssertThrowsError(try LoomVectorTable.encode([("a", v), ("a", v)]))
-        XCTAssertThrowsError(try LoomVectorTable.encode([("../a", v)]))
-        XCTAssertThrowsError(try LoomVectorTable.encode([("", v)]))
-        XCTAssertThrowsError(try LoomVectorTable.encode([(String(repeating: "x", count: 129), v)]))
-    }
-
-    func testDecodeRejectsDamagedTables() throws {
-        let v = try vector("<rect width=\"4\" height=\"4\"/>")
-        let good = try LoomVectorTable.encode([("a", v), ("b", v)])
-        XCTAssertThrowsError(try LoomVectorTable(bytes: Array("LVT0".utf8) + Array(good.dropFirst(4))))
-        XCTAssertThrowsError(try LoomVectorTable(bytes: Array(good.dropLast())))
-        XCTAssertThrowsError(try LoomVectorTable(bytes: good + [0]))
-        XCTAssertThrowsError(try LoomVectorTable(bytes: Array(good.prefix(6))))
-        var oversized = good
-        oversized[4] = 0xff
-        oversized[5] = 0xff
-        XCTAssertThrowsError(try LoomVectorTable(bytes: oversized))
-    }
-
     func testEncodeRefusalNamesTheFault() throws {
         let v = try vector("<rect width=\"4\" height=\"4\"/>")
-        for (names, text) in [(["a", "a"], "duplicate vector name a"), (["../a"], "bad vector name ../a")] {
-            XCTAssertThrowsError(try LoomVectorTable.encode(names.map { ($0, v) })) { XCTAssertEqual(($0 as? LoomVectorTable.FormatError)?.description, text) }
+        XCTAssertTrue(LoomVectorTable.isValidName("a"))
+        XCTAssertFalse(LoomVectorTable.isValidName("../a"))
+        XCTAssertThrowsError(try LoomVectorTable.encode([("../a", v)])) {
+            XCTAssertEqual(($0 as? LoomVectorTable.FormatError)?.description, "bad vector name ../a")
+        }
+        let entries = Array(repeating: LoomVectorTable.Entry(name: "a", vector: v), count: LoomVectorTable.maxEntries + 1)
+        XCTAssertThrowsError(try LoomVectorTable.encode(entries)) {
+            XCTAssertEqual(($0 as? LoomVectorTable.FormatError)?.description, "more than 16384 vectors")
         }
     }
 
     func testDamagedTableNamesTheFault() throws {
         let v = try vector("<rect width=\"4\" height=\"4\"/>")
         let good = try LoomVectorTable.encode([("a", v), ("b", v)])
-        for (bytes, text) in [(Array(good.dropLast()), "truncated vector b"), (good + [0], "trailing bytes")] {
-            XCTAssertThrowsError(try LoomVectorTable(bytes: bytes)) { XCTAssertEqual(($0 as? LoomVectorTable.FormatError)?.description, text) }
+        XCTAssertThrowsError(try LoomVectorTable(bytes: Array(good.dropLast()))) {
+            XCTAssertEqual(($0 as? LoomVectorTable.FormatError)?.description, "truncated vector b")
         }
+        XCTAssertThrowsError(try LoomVectorTable(bytes: [])) {
+            XCTAssertEqual(($0 as? LoomVectorTable.FormatError)?.description, "not a vector table")
+        }
+        let empty = try LoomVectorTable.encode([LoomVectorTable.Entry]())
+        XCTAssertEqual(try LoomVectorTable(bytes: empty).names, [])
     }
 
     func testCorruptVectorBodyDecodesToNil() throws {

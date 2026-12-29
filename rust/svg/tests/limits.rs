@@ -163,7 +163,9 @@ fn chains_of_clips() {
         (Limits::SKIN_ICON, 2),
     ] {
         for on_shape in [false, true] {
-            assert!(compile(&chain(most, on_shape), &limits).is_ok());
+            let picture = compile(&chain(most, on_shape), &limits).unwrap().vector;
+            let clips: Vec<_> = picture.nodes.iter().map(|node| node.clip).collect();
+            assert_eq!(clips, (0..most as i32).collect::<Vec<_>>());
             assert_eq!(
                 compile(&chain(most + 1, on_shape), &limits)
                     .err()

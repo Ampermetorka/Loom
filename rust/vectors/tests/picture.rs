@@ -101,6 +101,14 @@ fn a_table_finds_its_pictures_by_name() {
 #[test]
 fn scaling_comes_from_the_root_element() {
     for (text, scaling) in [
+        (r#"<svg width="4" height="4"></svg>"#, Some(Scaling::Vector)),
+        (r#"<svg data-loom-scaling="raster" width="4"></svg>"#, Some(Scaling::Raster)),
+        (r#"<svg data-loom-scaling='raster' width="4"></svg>"#, Some(Scaling::Raster)),
+        (r#"<svg data-loom-scaling = "raster" width="4"></svg>"#, Some(Scaling::Raster)),
+        (r#"<svg data-loom-scaling-extra="raster"></svg>"#, Some(Scaling::Vector)),
+        (r#"<svg data-loom-scaling="vector"><g data-loom-scaling="raster"/></svg>"#, Some(Scaling::Vector)),
+        (r#"<svg width="4"><g data-loom-scaling="raster"/></svg>"#, Some(Scaling::Vector)),
+        (r#"<svg data-loom-scaling = 'bitmap'></svg>"#, None),
         ("<svg data-loom-scaling = 'raster' width=\"4\"></svg>", Some(Scaling::Raster)),
         ("<svg width='a \" b' data-loom-scaling='raster'></svg>", Some(Scaling::Raster)),
         ("<!-- <svg data-loom-scaling=\"raster\"> --> <svg></svg>", Some(Scaling::Vector)),
@@ -193,5 +201,84 @@ fn table_index_handles_empty_max_and_damaged_inputs() {
             *byte = (state >> 56) as u8;
         }
         assert!(TableIndex::open(&random).is_err());
+    }
+}
+
+fn square_picture() -> Vec<u8> {
+    let encoded = concat!(
+        "000000a0410000a04100000000000000000000a0410000a04105000500010101040800",
+        "00000000000000000080400000000000008040000080400000000000008040000000",
+        "00000100000000803f0000050001000000ff0000803f00",
+    );
+    encoded
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn each_entry_keeps_its_scaling() {
+    let picture = square_picture();
+    let bytes = table::encode(&[
+        Entry { name: "drawn", scaling: Scaling::Vector, picture: &picture },
+        Entry { name: "bitmap", scaling: Scaling::Raster, picture: &picture },
+    ])
+    .unwrap();
+    let table = Table::open(bytes.clone(), Limits::APP).unwrap();
+    assert_eq!(table.scaling("drawn"), Some(Scaling::Vector));
+    assert_eq!(table.scaling("bitmap"), Some(Scaling::Raster));
+    assert_eq!(table.scaling("missing"), None);
+    let mut damaged = bytes;
+    let flag = 4 + 4 + 1 + "bitmap".len();
+    assert_eq!(damaged[flag], Scaling::Raster as u8);
+    damaged[flag] = 7;
+    assert!(Table::open(damaged, Limits::APP).is_err());
+}
+
+#[test]
+fn scaling_ignores_svg_text_in_the_prolog() {
+    for (source, expected) in [
+        (
+            r#"<?xml version="1.0"?> <!-- <svg data-loom-scaling="raster"> --> <svg data-loom-scaling="vector"></svg>"#,
+            Scaling::Vector,
+        ),
+        (
+            r#"<?xml version="1.0"?> <!-- <svg data-loom-scaling="vector"> --> <svg data-loom-scaling="raster"></svg>"#,
+            Scaling::Raster,
+        ),
+        (r#"<!DOCTYPE svg><!-- <svg data-loom-scaling="raster"> --><svg></svg>"#, Scaling::Vector),
+    ] {
+        assert_eq!(scaling_of_svg(source), Some(expected), "{source}");
+    }
+}
+
+#[test]
+fn invalid_names_are_refused() {
+    let picture = square_picture();
+    let entry = |name| Entry { name, scaling: Scaling::Vector, picture: &picture };
+    assert_eq!(table::encode(&[entry("a"), entry("a")]).unwrap_err(), "duplicate vector name a");
+    assert_eq!(table::encode(&[entry("../a")]).unwrap_err(), "bad vector name ../a");
+    let long = "x".repeat(129);
+    for name in ["", long.as_str()] {
+        assert!(table::encode(&[entry(name)]).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn damaged_tables_are_refused() {
+    let picture = square_picture();
+    let entry = |name| Entry { name, scaling: Scaling::Vector, picture: &picture };
+    let good = table::encode(&[entry("a"), entry("b")]).unwrap();
+    let mut oversized = good.clone();
+    oversized[4] = 0xff;
+    oversized[5] = 0xff;
+    for bytes in [[b"LVT0", &good[4..]].concat(), good[..6].to_vec(), oversized] {
+        assert!(Table::open(bytes, Limits::APP).is_err());
+    }
+    for (bytes, expected) in
+        [(good[..good.len() - 1].to_vec(), "truncated vector b"), ([good.as_slice(), &[0]].concat(), "trailing bytes")]
+    {
+        assert_eq!(Table::open(bytes, Limits::APP).err().unwrap(), expected);
     }
 }

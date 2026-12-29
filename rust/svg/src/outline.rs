@@ -367,6 +367,74 @@ impl Content {
 mod tests {
     use super::is_simple_line;
 
+    fn check_vertices(path: &str, skipping: &[usize], expected: &[(f64, f64, f64)]) {
+        let source = format!("<svg viewBox='0 0 32 32'><path d='M1 1L2 2'/><path d='{path}'/></svg>");
+        let output = crate::compile(&source, &crate::Limits::APP).unwrap();
+        assert!(output.warnings.is_empty(), "{:?}", output.warnings);
+        let picture = output.vector;
+        let node = picture.nodes.last().unwrap();
+        let vertices = picture.marker_vertices(node, &skipping.iter().copied().collect());
+        assert_eq!(vertices.len(), expected.len(), "{path}");
+        for (vertex, &(x, y, angle)) in vertices.iter().zip(expected) {
+            assert_eq!((vertex.x, vertex.y), (x, y), "{path}");
+            let degrees = vertex.angle * 180.0 / std::f64::consts::PI;
+            assert!((degrees - angle).abs() <= 1e-6, "{path}: {degrees} != {angle}");
+        }
+    }
+
+    #[test]
+    fn tangents_skip_coincident_control_points() {
+        check_vertices(
+            "M0 0Q0 10 10 10C10 10 10 20 20 20C20 30 30 30 30 30",
+            &[],
+            &[(0.0, 0.0, 90.0), (10.0, 10.0, 45.0), (20.0, 20.0, 45.0), (30.0, 30.0, 0.0)],
+        );
+    }
+
+    #[test]
+    fn closed_and_open_subpaths_keep_their_own_directions() {
+        check_vertices(
+            "M0 0H10V10ZV2M10 10l-2 2-2-2",
+            &[],
+            &[
+                (0.0, 0.0, -67.5),
+                (10.0, 0.0, 45.0),
+                (10.0, 10.0, 157.5),
+                (0.0, 0.0, -67.5),
+                (0.0, 0.0, 90.0),
+                (0.0, 2.0, 90.0),
+                (10.0, 10.0, 135.0),
+                (8.0, 12.0, 180.0),
+                (6.0, 10.0, -135.0),
+            ],
+        );
+    }
+
+    #[test]
+    fn zero_length_segments_borrow_directions() {
+        check_vertices(
+            "M2 0v0v2h0h0h-2h0M4 4M5 5h0",
+            &[],
+            &[
+                (2.0, 0.0, 90.0),
+                (2.0, 0.0, 90.0),
+                (2.0, 2.0, 90.0),
+                (2.0, 2.0, 135.0),
+                (2.0, 2.0, 180.0),
+                (0.0, 2.0, 180.0),
+                (0.0, 2.0, 180.0),
+                (4.0, 4.0, 0.0),
+                (5.0, 5.0, 0.0),
+                (5.0, 5.0, 0.0),
+            ],
+        );
+    }
+
+    #[test]
+    fn split_arc_keeps_only_its_outer_tangents() {
+        check_vertices("M0 5A5 5 0 0 1 10 5", &[3], &[(0.0, 5.0, -90.0), (10.0, 5.0, 90.0)]);
+    }
+
     #[test]
     fn disjoint_collinear_edges_remain_simple() {
         // U-shaped contour: M0 0 H10 V5 H20 V0 H30 V20 H0 Z

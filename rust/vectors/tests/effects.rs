@@ -103,3 +103,72 @@ fn extreme_values_and_wrong_sizes_stay_inside() {
         );
     }
 }
+
+#[test]
+fn a_blurred_edge_follows_the_gaussian() {
+    let source: Vec<u8> =
+        (0..96 * 96).flat_map(|index| if index % 96 < 48 { [0, 0, 255, 255] } else { [0; 4] }).collect();
+    for deviation in [0.7_f32, 1.5, 3.0, 8.0] {
+        let mut pixels = vec![0; source.len()];
+        let effect = VectorEffect { blur: deviation / 2.0, ..VectorEffect::default() };
+        assert!(apply(&source, &mut pixels, [96, 96], &effect, &scaled(2.0)));
+        for x in 24..72 {
+            let distance = (x as f64 - 47.5) / (f64::from(deviation) * 2.0_f64.sqrt());
+            let step = distance / 256.0;
+            let sum: f64 = (1..256)
+                .map(|index| {
+                    let sample = f64::from(index) * step;
+                    let weight = if index % 2 == 0 { 2.0 } else { 4.0 };
+                    weight * (-sample * sample).exp()
+                })
+                .sum();
+            let integral = step * (1.0 + sum + (-distance * distance).exp()) / 3.0;
+            let expected = (127.5 - 255.0 * integral / std::f64::consts::PI.sqrt()) as f32;
+            let pixel = &pixels[(48 * 96 + x) * 4..][..4];
+            assert!((f32::from(pixel[3]) - expected).abs() <= 6.0, "{deviation} {x}");
+            assert_eq!(pixel[2], pixel[3], "{deviation} {x}");
+        }
+    }
+}
+
+#[test]
+fn shadows_lie_below_and_inside() {
+    let source: Vec<u8> = (0..16 * 16)
+        .flat_map(|index| {
+            if (4..8).contains(&(index % 16)) && (4..8).contains(&(index / 16)) { [0, 0, 255, 255] } else { [0; 4] }
+        })
+        .collect();
+    let effect = VectorEffect {
+        shadows: vec![
+            shadow(2.0, 3.0, 0.0, 0x0000_ff80),
+            VectorShadow { is_inner: true, ..shadow(1.0, 0.0, 0.0, 0x00ff_00ff) },
+        ],
+        ..VectorEffect::default()
+    };
+    let mut pixels = vec![0; source.len()];
+    let place = Transform { a: 2.0, ..Transform::IDENTITY };
+    assert!(apply(&source, &mut pixels, [16, 16], &effect, &place));
+    for (x, y, expected) in [
+        (4, 4, [0, 255, 0, 255]),
+        (7, 7, [0, 0, 255, 255]),
+        (11, 10, [128, 0, 0, 128]),
+        (12, 10, [0; 4]),
+        (8, 6, [0; 4]),
+    ] {
+        assert_eq!(&pixels[(y * 16 + x) * 4..][..4], expected, "{x} {y}");
+    }
+}
+
+#[test]
+fn a_cut_out_shadow_leaves_clear_pixels() {
+    let source: Vec<u8> =
+        (0..8 * 8).flat_map(|index| if (2..5).contains(&(index % 8)) { [0, 0, 64, 64] } else { [0; 4] }).collect();
+    let shadow = VectorShadow { dx: 1.0, is_cut_out: true, is_solid: true, ..VectorShadow::default() };
+    for (draws_source, expected) in [(true, [0, 0, 64, 64, 64, 255, 0, 0]), (false, [0, 0, 0, 0, 0, 255, 0, 0])] {
+        let mut pixels = vec![0; source.len()];
+        let effect = VectorEffect { draws_source, shadows: vec![shadow], ..VectorEffect::default() };
+        assert!(apply(&source, &mut pixels, [8, 8], &effect, &Transform::IDENTITY));
+        let alpha: Vec<_> = (0..8).map(|x| pixels[(4 * 8 + x) * 4 + 3]).collect();
+        assert_eq!(alpha, expected, "{draws_source}");
+    }
+}
