@@ -642,3 +642,33 @@ fn only_the_alternative_that_fits_appears() {
     view.write(&[("skip", Input::Bool(true))]);
     assert_eq!(view.read("log"), "[first in, first out, second in]");
 }
+
+#[test]
+fn an_instant_scroll_puts_an_unbuilt_row_where_it_was_asked() {
+    use loom_runtime::layout::request::Anchor;
+    let source = |sticky| format!(r#"
+        ScrollView {{ List(spacing: 0) {{ for i in range(240) key i {{
+            if {sticky} && i % 9 == 0 {{ Rect().frame(height: 24).sticky(true) }}
+            Rect().frame(height: 20 + (i * 37 % 61) * (i % 5 == 0 ? 5 : 1)).id("r\(i)")
+        }} }} }}.fillWidth().fillHeight().id("s")
+    "#);
+    let nearest = Aim::Anchor(Anchor::Nearest, 0.);
+    for (sticky, from, to, aim, y) in [
+        (true, 0, 99, Aim::Reveal(8.), 8.),
+        (true, 120, 99, nearest, 0.),
+        (true, 0, 98, nearest, 253.),
+        (false, 0, 99, Aim::Reveal(8.), 8.),
+        (false, 0, 238, Aim::Reveal(8.), 179.),
+    ] {
+        let mut view = Pointer::sized(&source(sticky), 200., 300.);
+        for (row, aim) in [(from, Aim::Anchor(Anchor::Start, 0.)), (to, aim)] {
+            view.page.request_scroll(ScrollRequest { id: format!("r{row}"), aim, animated: false });
+            view.step(&[], &[]);
+        }
+        assert_eq!(view.drawn(&format!("r{to}")).y, y, "{sticky} {from} {to} {aim:?}");
+        if to == 238 {
+            let last = view.drawn("r239");
+            assert_eq!(last.y + last.height, 300.);
+        }
+    }
+}

@@ -1,6 +1,6 @@
 use super::box_model::Size;
 use super::page::{PageLayout, TextHost};
-use super::request::{Aim, Anchor, ScrollRequest};
+use super::request::{Aim, Anchor, Destination, ScrollRequest};
 use super::style::flag;
 use super::tree::{EMPTY_REVEAL, Kind, NIL};
 use super::window::{built_row, furthest, position, split};
@@ -583,6 +583,16 @@ impl PageLayout {
         }
     }
 
+    fn settled_aim(&self, aim: Aim, target: u32, to: Destination) -> Aim {
+        let offset = match aim {
+            Aim::Anchor(Anchor::Nearest, offset) => offset,
+            Aim::Reveal(gap) => -gap,
+            _ => return aim,
+        };
+        let mut edges = [Anchor::Start, Anchor::End].into_iter().map(|edge| Aim::Anchor(edge, offset));
+        edges.find(|&edge| self.destination(edge, target, None) == Some(to)).unwrap_or(aim)
+    }
+
     fn revised(&self, request: &ScrollRequest, target: u32, scroll: u32) -> Option<f64> {
         if matches!(request.aim, Aim::Offset(_) | Aim::By(_)) {
             return None;
@@ -761,6 +771,9 @@ impl<H: TextHost> Mover<'_, '_, H> {
             let mut timing = curve(up);
             let mut delayed = false;
             if !animates || up {
+                if !animates {
+                    request.aim = page.settled_aim(request.aim, e, to);
+                }
                 self.put(page, to.scroll, end);
                 self.settle(page, &request, target, scroll, !animates)?;
                 self.stick(page, scroll, to.sticks_to_bottom);
