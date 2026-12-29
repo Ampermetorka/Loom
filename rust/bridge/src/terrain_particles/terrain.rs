@@ -463,6 +463,8 @@ mod tests {
         );
         assert!(!make_heights(config, 512, 512, 0.75, &mut actual[1..]));
         assert!(!make_heights(config, u32::MAX, 512, 0.75, &mut actual));
+        let mut parallel = vec![0.0; 257 * 257];
+        assert!(!make_heights(config, 256, 256, f32::NAN, &mut parallel));
     }
 
     #[test]
