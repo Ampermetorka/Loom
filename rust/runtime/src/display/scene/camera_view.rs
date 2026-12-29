@@ -8,7 +8,7 @@ use loom_scene_2d::{CameraOptions, CameraState, Point, world_size};
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::display) struct View {
     world: Option<Point>,
-    target: String,
+    pub(super) target: String,
     options: CameraOptions<'static>,
 }
 
@@ -106,6 +106,21 @@ impl View {
         None
     }
 
+    pub(super) fn configure(
+        &self,
+        camera: &mut CameraState,
+        size: Point,
+        seed: u64,
+        paused: bool,
+        position: Option<Point>,
+    ) {
+        let options = CameraOptions {
+            target: &self.target,
+            ..self.options.clone()
+        };
+        camera.configure(Some(options), self.world, size, seed, paused, position);
+    }
+
     pub(super) fn transform(
         &self,
         page: &PageLayout,
@@ -115,13 +130,24 @@ impl View {
     ) -> Option<Affine> {
         let size = [frame.width, frame.height];
         let position = label(&self.target).and_then(|name| Self::target_point(page, root, name, 0));
-        let mut camera = CameraState::default();
-        let options = CameraOptions {
-            target: &self.target,
-            ..self.options.clone()
+        let id = page.identity(root);
+        let tracked = page
+            .game_queries
+            .as_ref()
+            .and_then(|link| link.lock().ok()?.simulations.upgrade())
+            .and_then(|sims| {
+                sims.lock()
+                    .ok()?
+                    .camera_view(id, self, size, position, grid.density())
+            });
+        let view = match tracked {
+            Some(view) => view,
+            None => {
+                let mut camera = CameraState::default();
+                self.configure(&mut camera, size, 0, true, position);
+                camera.show(1., size, position, grid.density())?
+            }
         };
-        camera.configure(Some(options), self.world, size, 0, true, position);
-        let view = camera.show(1., size, position, grid.density())?;
         let [x, y] = view.content_origin();
         let zoom = f64::from(view.zoom);
         Some(

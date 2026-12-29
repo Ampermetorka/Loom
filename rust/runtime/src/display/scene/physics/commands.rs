@@ -301,6 +301,10 @@ impl Simulation {
     }
 
     fn perform_here(&mut self, name: &str, args: &[Value], values: Values<'_>) {
+        if name == "p2d.cameraShake" {
+            self.shake_camera(num(values, args, 0).unwrap_or(0.5));
+            return;
+        }
         if matches!(name, "p2d.push" | "p2d.velocity" | "p2d.place")
             && let Some(id) = text(values, args, 0)
             && self.soft_named(id).is_some()
@@ -418,6 +422,7 @@ impl Simulation {
                 if let (Some(b), Some(x), Some(y)) =
                     (target, num(values, args, 1), num(values, args, 2))
                 {
+                    if self.camera.is_some() { self.started = true; }
                     let angle = num(values, args, 3).map(|deg| deg * PI / 180.);
                     self.world
                         .set_transform(b, V2::new(x, y) / s, angle.unwrap_or_else(|| self.world.angle(b)));

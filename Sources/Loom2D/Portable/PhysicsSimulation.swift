@@ -68,7 +68,7 @@ public class LoomPhysicsSimulation {
         world.def.enableSleep = true
         return world
     }()
-    private let rules: LoomGameRules2D
+    private lazy var rules = LoomGameRules2D()
     var game: LoomGameRules2D { rules }
     var config = Config(), configValue: Value = .null
     public internal(set) weak var container: Element?
@@ -146,14 +146,9 @@ public class LoomPhysicsSimulation {
     public internal(set) var stats = LoomPhysicsStats()
     public var onFrame: ((LoomPhysicsStats) -> Void)?
 
-    public convenience init(host: LoomPhysicsHost, document: Document, pointerTime: @escaping () -> Double) {
-        self.init(host: host, document: document, rules: LoomGameRules2D())
-        self.pointerTime = pointerTime
-    }
-
-    init(host: LoomPhysicsHost, document: Document, rules: LoomGameRules2D) {
+    public init(host: LoomPhysicsHost, document: Document, pointerTime: @escaping () -> Double) {
         self.host = host
-        self.rules = rules
+        self.pointerTime = pointerTime
         handlers = Set(document.handlers.map { $0.name })
         gameKeys = LoomGameKeys(document, hearsKeyUp: true)
         ticking = handlers.contains("tick")
@@ -168,8 +163,7 @@ public class LoomPhysicsSimulation {
     }
 
     func makeSecondary(_ host: LoomPhysicsHost) -> LoomPhysicsSimulation {
-        let made = LoomPhysicsSimulation(host: host, document: host.runtime.document, rules: LoomGameRules2D())
-        made.pointerTime = pointerTime
+        let made = LoomPhysicsSimulation(host: host, document: host.runtime.document, pointerTime: pointerTime)
         made.uptimeNanoseconds = uptimeNanoseconds
         return made
     }
@@ -225,7 +219,7 @@ public class LoomPhysicsSimulation {
     }
     func spriteDrawing() -> P2GameDrawing? { nil }
     func showSprite(_ i: Int) {}
-    func loadAtlas(_ key: String, _ image: String, _ pixels: LoomPixelArt?) { game.arts[key] = pixels }
+    func loadAtlas(_ key: String, _ pixels: LoomPixelArt?) { game.arts[key] = pixels }
     @discardableResult func showCamera(_ view: P2CameraView?) -> Bool { true }
     func takesExtraBody(_ e: Element, spec: LoomRecord, parent: CGPoint, at origin: CGPoint, changed: inout Bool) -> Bool {
         if P2BodyPlan.isLetters(e.style.body) {

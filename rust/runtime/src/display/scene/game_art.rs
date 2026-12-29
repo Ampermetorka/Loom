@@ -106,7 +106,7 @@ pub(crate) struct GameQueries {
     paths: Option<Arc<Mutex<loom_scene_2d::Paths>>>,
     pub(super) clips: super::sprite::Plays,
     heroes: Vec<(u32, loom_scene_2d::ControllerRecord)>,
-    simulations: std::sync::Weak<std::sync::Mutex<super::physics::Simulations>>,
+    pub(super) simulations: std::sync::Weak<std::sync::Mutex<super::physics::Simulations>>,
 }
 
 impl GameQueries {

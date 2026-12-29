@@ -381,30 +381,6 @@ final class GameCoreTests: Loom2DTestCase {
         XCTAssertEqual(p.game.sprites[0].shown, 1)
     }
 
-    func testSpriteReturnsAfterAMissingFrame() throws {
-        let (v, p) = try view(GameCoreTests.art + """
-        import p2d
-        Physics(bounds: false) {
-            Sprite("hero", clip: "run").id("s")
-        }.frame(width: 100, height: 100)
-        """)
-        defer { withExtendedLifetime(v) {} }
-        let sprite = try XCTUnwrap(p.game.sprites.first)
-        let atlas = try XCTUnwrap(p.game.atlases[sprite.atlas])
-        let first = try XCTUnwrap(atlas.cropping(to: CGRect(x: 0, y: 0, width: 8, height: 8)))
-        p.atlasLoaded(sprite.atlas, first)
-        XCTAssertNotNil(sprite.layer.contents)
-        p.stepSprites(0.11)
-        p.drawSprite(0)
-        XCTAssertNil(sprite.layer.contents)
-        p.stepSprites(0.11)
-        p.drawSprite(0)
-        XCTAssertNotNil(sprite.layer.contents)
-        XCTAssertEqual(sprite.layer.contentsRect.width, 1)
-        p.atlasLoaded(sprite.atlas, atlas)
-        XCTAssertEqual(sprite.layer.contentsRect.width, 0.5)
-    }
-
     func testExplicitClipAndSpriteEnd() throws {
         let source = GameCoreTests.art + """
         import p2d
@@ -476,31 +452,36 @@ final class GameCoreTests: Loom2DTestCase {
         Physics(gravity: [0, 0], bounds: false, world: [1000, 200], camera: .follow("hero", smoothing: 0, deadZone: [20, 20])) {
             Rectangle().frame(width: 10, height: 10).offset(x: 45, y: 45).body(.kinematic).id("hero")
             Rectangle().frame(width: 10, height: 10).offset(x: 595, y: 45).body(.static).id("far")
-        }.frame(width: 200, height: 100)
+        }.frame(width: 200, height: 100).id("world")
         """
-        let (_, p) = try view(source, size: CGSize(width: 200, height: 100))
+        let (v, p) = try view(source, size: CGSize(width: 200, height: 100))
+        func center() throws -> CGPoint {
+            let camera = try XCTUnwrap(p.query("p2d.camera", []).asRecord)
+            let x = try XCTUnwrap(camera["x"]?.asDouble) + 100
+            let y = try XCTUnwrap(camera["y"]?.asDouble) + 50
+            return CGPoint(x: x, y: y)
+        }
         run(p, frames: 2, hz: 60)
-        XCTAssertEqual(p.game.cameraShown, CGPoint(x: 100, y: 50))
-        let i = p.body(named: "hero")!
-        p.world.setTransform(p.bodies[i].id, position: V2(600, 150) / p.config.scale, angle: 0)
+        XCTAssertEqual(try center(), CGPoint(x: 100, y: 50))
+        place(p, "hero", 600, 150)
         run(p, frames: 3, hz: 60)
-        XCTAssertEqual(Double(p.game.cameraShown.x), 590, accuracy: 0.6)
-        XCTAssertEqual(Double(p.game.cameraShown.y), 140, accuracy: 0.6)
+        XCTAssertEqual(Double(try center().x), 590, accuracy: 0.6)
+        XCTAssertEqual(Double(try center().y), 140, accuracy: 0.6)
         let rect = p.query("p2d.camera", []).asRecord
         XCTAssertEqual(rect?["x"]?.asDouble ?? 0, 490, accuracy: 0.6)
         XCTAssertEqual(p.query("p2d.pointQuery", [.double(600), .double(50)]).asString, "far")
-        let t = try XCTUnwrap(p.contentTransform(for: p.container!))
+        let t = try XCTUnwrap(p.contentTransform(for: XCTUnwrap(v.element(id: "world"))))
         let mapped = CGPoint(x: 110, y: 0).applying(t)
         XCTAssertEqual(Double(mapped.x), 600, accuracy: 0.6)
-        p.world.setTransform(p.bodies[i].id, position: V2(990, 150) / p.config.scale, angle: 0)
+        place(p, "hero", 990, 150)
         run(p, frames: 3, hz: 60)
-        XCTAssertEqual(Double(p.game.cameraShown.x), 900, accuracy: 0.6)
-        let still = p.game.cameraShown
+        XCTAssertEqual(Double(try center().x), 900, accuracy: 0.6)
+        let still = try center()
         p.perform("p2d.cameraShake", [.double(1)])
         run(p, frames: 3, hz: 60)
-        XCTAssertNotEqual(p.game.cameraShown, still)
+        XCTAssertNotEqual(try center(), still)
         run(p, frames: 180, hz: 60)
-        XCTAssertEqual(Double(p.game.cameraShown.x), 900, accuracy: 0.6)
+        XCTAssertEqual(Double(try center().x), 900, accuracy: 0.6)
     }
 
     func testSpatialAudioPositionsAreSeenThroughTheCamera() throws {
@@ -818,7 +799,7 @@ final class GameCoreTests: Loom2DTestCase {
     }
 }
 
-private extension Value {
+extension Value {
     var asRecord: LoomRecord? {
         if case let .record(r) = self { return r }
         return nil

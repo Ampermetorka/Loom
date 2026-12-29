@@ -605,7 +605,8 @@ VStack {
 
 #[test]
 fn a_tile_body_stops_a_falling_box_and_names_its_trigger() {
-    let bytes = compile(r##"
+    let bytes = compile(
+        r##"
 import p2d
 pixels art(palette: ["r": "#ff0000", "b": "#0000ff"], size: [2, 1], data: "rb")
 tilemap board(tiled: """
@@ -626,17 +627,71 @@ Physics(gravity: [0, 100], scale: 10, hz: 60, bounds: false) {
     Rect().frame(width: 10, height: 10).offset(x: 55, y: 105).body(.dynamic).id("box")
     Rect().frame(width: 1, height: 1).offset(x: 4, y: 105).body(.dynamic).id("key")
 }.frame(width: 128, height: 356)
-"##);
+"##,
+    );
     let mut s = surface(128., 356.);
     let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
     for i in 1..=240 {
         s.now = f64::from(i) / 60.;
         page.step(&[], &[], s, &mut Host).unwrap();
     }
-    let reply = page.step(&[Event::Handler("read", &[])], &[], s, &mut Host).unwrap();
+    let reply = page
+        .step(&[Event::Handler("read", &[])], &[], s, &mut Host)
+        .unwrap();
     let v = reply.session.values();
     let slots = reply.session.state();
-    let loom_runtime::model::Value::String(door) = slots[0] else { panic!() };
+    let loom_runtime::model::Value::String(door) = slots[0] else {
+        panic!()
+    };
     assert_eq!(v.string(door).unwrap(), "door");
     assert!((v.double(slots[1]).unwrap() / 10. - 12.7).abs() <= 0.05);
+}
+
+#[test]
+fn the_camera_follows_the_body_through_its_dead_zone_then_stops_after_shake() {
+    let bytes = compile(
+        r#"
+import p2d
+state x = 0
+state y = 0
+on placeHero(at) { p2d.place("hero", at, 150, 0) }
+on shakeIt() { p2d.cameraShake(1) }
+on read() { x = p2d.camera().x; y = p2d.camera().y }
+Physics(gravity: [0, 0], bounds: false, world: [1000, 200], camera: .follow("hero", smoothing: 0, deadZone: [20, 20])) {
+    Rectangle().frame(width: 10, height: 10).offset(x: 45, y: 45).body(.kinematic).id("hero")
+    Rectangle().frame(width: 10, height: 10).offset(x: 595, y: 45).body(.static).id("far")
+}.frame(width: 200, height: 100)
+"#,
+    );
+    let mut s = surface(200., 100.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let mut run = |events: &[Event<'_>], frames: usize| {
+        page.step(events, &[], s, &mut Host).unwrap();
+        for _ in 0..frames {
+            s.now += 1. / 60.;
+            page.step(&[], &[], s, &mut Host).unwrap();
+        }
+        let reply = page
+            .step(&[Event::Handler("read", &[])], &[], s, &mut Host)
+            .unwrap();
+        let v = reply.session.values();
+        let slots = reply.session.state();
+        (
+            [v.double(slots[0]).unwrap(), v.double(slots[1]).unwrap()],
+            reply.moves_on,
+        )
+    };
+    assert_eq!(run(&[], 2).0, [0., 0.]);
+    assert_eq!(
+        run(&[Event::Handler("placeHero", &[Input::Int(600)])], 3).0,
+        [490., 90.]
+    );
+    assert_eq!(
+        run(&[Event::Handler("placeHero", &[Input::Int(990)])], 3).0,
+        [800., 90.]
+    );
+    let (offset, active) = run(&[Event::Handler("shakeIt", &[])], 3);
+    assert_ne!(offset, [800., 90.]);
+    assert!(active);
+    assert_eq!(run(&[], 180), ([800., 90.], false));
 }

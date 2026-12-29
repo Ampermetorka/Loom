@@ -5,6 +5,7 @@ mod grab;
 pub(crate) mod events;
 mod layers;
 mod tiles;
+mod camera;
 pub(super) use tiles::{MapSource, Material};
 pub(in crate::display) mod letters;
 mod movement;
@@ -356,6 +357,7 @@ impl super::Scene {
 struct Simulation {
     config: Config,
     camera: Option<[f64; 3]>,
+    tracking: Option<Box<camera::Tracking>>,
     size: [f64; 2],
     names: LayerNames,
     world: World,
@@ -577,6 +579,7 @@ impl Simulations {
             }
             sim.release();
             sim.release_letters();
+            if sim.camera.is_none() { sim.tracking = None; }
             sim.shattered.retain(|_, (_, drawn)| std::mem::take(drawn));
             for m in sim.members.values_mut() {
                 m.drawn = false;
@@ -599,6 +602,7 @@ impl Simulations {
 impl Simulation {
     fn active(&self) -> bool {
         !self.config.paused && (self.world.awake_body_count() > 0 || self.softs_move()
+            || self.tracking.as_ref().is_some_and(|t| t.state.moving() || t.reaim || t.pending > 0.)
             || self.heard.keeps_time() || self.held != Default::default()
             || self.controllers.iter().any(|c| c.input != Default::default() || c.state.velocity != [0.; 2]
                 || !c.state.grounded && self.world.def().gravity.y * c.gravity_scale != 0.)
@@ -622,6 +626,7 @@ impl Simulation {
         self.world.step(self.clock.dt() as f32, self.config.substeps);
         self.drive(true);
         self.break_ties();
+        self.step_camera();
     }
 
     fn show(&mut self) {
@@ -692,6 +697,7 @@ impl Simulation {
         }
         Self {
             camera: None,
+            tracking: None,
             names: LayerNames::declared(&config.layers),
             size,
             world,

@@ -26,7 +26,6 @@ extension LoomGameRules2D.Sprite {
 
 final class LoomGame2D: LoomGameRules2D {
     var atlases: [String: CGImage] = [:]
-    var loading: [String: LoomImageRequest] = [:]
 
     override var atlasArea: Int { atlases.values.reduce(0) { $0 + $1.width * $1.height } }
     override func holdsAtlas(_ key: String) -> Bool { atlases[key] != nil }
@@ -88,36 +87,6 @@ extension LoomPhysicsPlugin {
         picture.shown = frame
         picture.shownFlip = flip
         picture.shownAtlas = true
-    }
-
-    func readAtlas(_ key: String, _ image: String, _ pixels: LoomPixelArt?) {
-        guard game.atlases[key] == nil else { return }
-        if let pixels {
-            game.atlases[key] = LoomPhysicsPlugin.image(pixels)
-            return
-        }
-        guard game.loading[key] == nil, let source = view?.images else { return }
-        var delivered: CGImage?
-        var sync = true
-        let request = source.loadImage(image, size: .zero, scale: 1) { [weak self] img, _ in
-            guard let img else { return }
-            if sync {
-                delivered = img
-            } else {
-                self?.atlasLoaded(key, img)
-            }
-        }
-        sync = false
-        if let delivered { game.atlases[key] = delivered } else if let request { game.loading[key] = request }
-    }
-
-    func atlasLoaded(_ key: String, _ image: CGImage) {
-        game.loading[key] = nil
-        game.atlases[key] = image
-        for i in game.sprites.indices where game.sprites[i].atlas == key {
-            game.sprites[i].picture?.shownAtlas = false
-            drawSprite(i)
-        }
     }
 
     static func image(_ art: LoomPixelArt) -> CGImage? {

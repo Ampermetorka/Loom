@@ -229,6 +229,7 @@ fn standard(name: &str) -> Option<Resolved<'static>> {
         ("scroll.reveal", Kind::Action, 1, 3),
         ("p2d.setTile", Kind::Action, 3, 4),
         ("p2d.play", Kind::Action, 2, 3),
+        ("p2d.cameraShake", Kind::Action, 0, 1),
         ("p2d.push", Kind::Action, 3, 3),
         ("p2d.velocity", Kind::Action, 3, 3),
         ("p2d.spin", Kind::Action, 2, 2),
