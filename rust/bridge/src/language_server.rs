@@ -38,7 +38,7 @@ pub(crate) mod clock;
 #[path = "../../tools/src/runner/deliveries.rs"]
 mod deliveries;
 mod scenarios;
-mod live;
+pub(crate) mod live;
 mod mockups;
 mod manifest;
 #[cfg(not(feature = "language-server"))]

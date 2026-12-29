@@ -1,6 +1,8 @@
 import Foundation
+import LoomBridge
 
 struct LoomLiveRules {
+    let watch: LoomBridgeObject?
     let themePath: String?
     let preludePath: String?
     let librariesPath: String?
@@ -9,6 +11,7 @@ struct LoomLiveRules {
     func read<T: Decodable>(_ type: T.Type, _ action: String, _ fields: [String: Any]) throws -> T {
         var request = fields
         request["action"] = action
+        request["watch"] = watch?.id
         request["theme"] = themePath
         request["prelude"] = preludePath
         request["libraries"] = librariesPath
@@ -17,6 +20,7 @@ struct LoomLiveRules {
     }
 
     struct Effects: Decodable {
+        let rescan: Bool
         let reloadsPrelude: Bool
         let reloadsLibraries: Bool
         let reloadsAppearance: Bool

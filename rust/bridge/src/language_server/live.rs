@@ -1,6 +1,6 @@
 use loom_compiler::{Record, Value, json, language::Fields};
 #[cfg(feature = "language-server")]
-use loom_tools::live::{LiveChange, LiveRules};
+use loom_tools::live::{LiveChange, LiveRules, Watch};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 #[cfg(not(feature = "language-server"))]
@@ -12,6 +12,36 @@ mod paths;
 mod rules;
 #[cfg(not(feature = "language-server"))]
 use rules::{LiveChange, LiveRules};
+
+#[cfg(not(feature = "language-server"))]
+#[path = "../../../tools/src/live/poll.rs"]
+mod poll;
+#[cfg(not(feature = "language-server"))]
+use poll::Watch;
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+#[derive(Default)]
+struct Checkout {
+    watch: Watch,
+    paths: BTreeMap<String, String>,
+    batch: Option<LiveChange>,
+    debounce: Duration,
+    longest: Duration,
+}
+
+pub(crate) fn open(debounce: f64, longest: f64) -> crate::LoomBridgeAnswer {
+    crate::keep(
+        |_| 0,
+        || {
+            Some(Mutex::new(Checkout {
+                debounce: Duration::try_from_secs_f64(debounce).unwrap_or_default(),
+                longest: Duration::try_from_secs_f64(longest).unwrap_or_default(),
+                ..Default::default()
+            }))
+        },
+    )
+}
 
 fn index_value(index: &BTreeMap<String, String>) -> Value {
     Value::Record(Record::from_pairs(
@@ -34,9 +64,18 @@ fn response(request: &Value) -> Option<Value> {
         prelude_families_directory: path("families"),
     };
     let action = request.string("action")?;
+    let handle = crate::find::<Mutex<Checkout>>(request.integer("watch")?.try_into().ok()?)?;
+    let mut guard = handle.lock().unwrap_or_else(PoisonError::into_inner);
+    let checkout = &mut *guard;
     let index = || Some(rules.index_sources(Path::new(request.string("root")?)));
     if action == "index" {
-        return Some(index_value(&index()?));
+        checkout.paths = index()?;
+        if matches!(request.field("poll"), Value::Bool(true)) {
+            checkout
+                .watch
+                .configure(&rules, request.string("localization"));
+        }
+        return Some(index_value(&checkout.paths));
     }
     let names = |key| {
         request
@@ -46,38 +85,61 @@ fn response(request: &Value) -> Option<Value> {
             .map(|item| item.as_str().map(str::to_owned))
             .collect::<Option<BTreeSet<_>>>()
     };
-    let changes = names("changes")?;
-    if action == "watch" {
-        return Some(list(
-            changes.into_iter().filter(|file| rules.is_watched(file)),
+    let flag = |key| matches!(request.field(key), Value::Bool(true));
+    if matches!(action, "watch" | "poll") {
+        let now = Duration::from_nanos(request.integer("now")?.try_into().ok()?);
+        let changes =
+            if action == "poll" {
+                let mut ids = names("registered")?;
+                ids.extend(
+                    names("observed")?
+                        .iter()
+                        .filter_map(|id| id.strip_prefix(".source:").map(str::to_owned)),
+                );
+                let imports = names("imports")?;
+                checkout.watch.poll(ids.iter().filter_map(|id| {
+                    Some((checkout.paths.get(id)?.as_str(), imports.contains(id)))
+                }))
+            } else {
+                names("changes")?.into_iter().collect()
+            };
+        let due = checkout.watch.deliver(
+            &rules,
+            &changes,
+            flag("rescan"),
+            now,
+            checkout.debounce,
+            checkout.longest,
+        );
+        return Some(Value::Int(
+            due.map_or(0, |time| time.as_nanos().min(i64::MAX as u128) as i64),
         ));
     }
-    let flag = |key| matches!(request.field(key), Value::Bool(true));
-    let change = LiveChange::new(&changes, flag("rescan"), &rules);
     let mut result = Record::empty();
     if action == "effects" {
+        let (paths, rescan) = checkout.watch.take();
+        let change = LiveChange::new(&paths, rescan, &rules);
+        result.set("rescan", Value::Bool(rescan));
         result.set("reloadsPrelude", Value::Bool(change.reloads_prelude));
         result.set("reloadsLibraries", Value::Bool(change.reloads_libraries));
         result.set("reloadsAppearance", Value::Bool(change.reloads_appearance));
         result.set("reloadsMocks", Value::Bool(change.reloads_mocks));
+        checkout.batch = Some(change);
     } else if action == "plan" {
-        let old = request.field("index").as_record()?;
-        let paths = old
-            .iter()
-            .map(|(_, file)| file.as_str().map(str::to_owned))
-            .collect::<Option<_>>()?;
-        let next = if change.needs_index(&paths) {
+        let change = checkout.batch.take()?;
+        let old = if change.needs_index(&checkout.paths.values().cloned().collect()) {
             let files = index()?;
             result.set("index", index_value(&files));
-            Some(files)
+            Some(std::mem::replace(&mut checkout.paths, files))
         } else {
             None
         };
         let location = |id: &str| {
-            next.as_ref()
-                .and_then(|files| files.get(id))
+            checkout
+                .paths
+                .get(id)
+                .or_else(|| old.as_ref()?.get(id))
                 .cloned()
-                .or_else(|| old.get(id)?.as_str().map(str::to_owned))
         };
         let sources = change.source_ids(location);
         let dependents = names("imports")?

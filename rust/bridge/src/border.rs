@@ -9442,6 +9442,7 @@ fn code_text<R>(text: *const u8, length: usize, failed: R, work: impl FnOnce(&st
 use crate::language_server::clock as mock_clock;
 
 control_calls! {
+    fn loom_live_open(debounce:f64,longest:f64) -> LoomBridgeAnswer = FAILED_ANSWER, crate::language_server::live::open(debounce, longest);
     fn loom_mock_open() -> LoomBridgeAnswer = FAILED_ANSWER, mock_clock::open();
     fn loom_mock_schedule(id:u64,time:f64) -> u64 = 0, mock_clock::schedule(id, time);
     fn loom_mock_cancel(id:u64,token:u64) -> () = (), mock_clock::cancel(id, token);
