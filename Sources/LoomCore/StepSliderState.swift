@@ -17,8 +17,6 @@ public struct LoomStepSliderSettle: Equatable {
     package let from: CGFloat
     package let to: CGFloat
     package let begin: TimeInterval
-
-    package func position(at time: TimeInterval) -> CGFloat { loom_step_settled(from, to, begin, time) }
 }
 
 public struct LoomStepSliderState {
@@ -36,7 +34,7 @@ public struct LoomStepSliderState {
     public var tracking: Bool { state.pressed }
     public var lifted: Bool { state.lifted }
     package var dragPosition: CGFloat? { state.pressed ? state.position : nil }
-    public var target: CGFloat { loom_step_target(state) }
+    public var target: CGFloat { state.position }
     public var heldUntil: TimeInterval? { state.commits ? state.until : nil }
 
     public func lens(installed: Bool, reduceMotion: Bool, enabled: @autoclosure () -> Bool) -> LoomStepSliderMotion.Lens {

@@ -153,7 +153,7 @@ pub struct Pose {
 impl From<&StepSlider> for State {
     fn from(s: &StepSlider) -> Self {
         let settle = s.settle.unwrap_or(Settle { from: 0., to: 0., begin: 0. });
-        let (position, lifted) = s.press.unwrap_or_default();
+        let position = s.target();
         let (committed, until) = s.committed.unwrap_or_default();
         Self {
             current: s.current as isize,
@@ -168,7 +168,7 @@ impl From<&StepSlider> for State {
             until,
             settles: s.settle.is_some(),
             pressed: s.press.is_some(),
-            lifted,
+            lifted: s.lifted(),
             commits: s.committed.is_some(),
             reports: s.reported.is_some(),
             shown: s.shown,
@@ -276,10 +276,6 @@ impl State {
     }
 }
 
-pub fn settled(from: f64, to: f64, begin: f64, time: f64) -> f64 {
-    Settle { from, to, begin }.position(time)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +289,21 @@ mod tests {
     fn at(track: Track, index: usize) -> LoomVectorPoint {
         let area = track.press_area();
         LoomVectorPoint { x: track.geometry().center(index), y: area.y + area.height / 2. }
+    }
+
+    #[test]
+    fn the_thumb_target_follows_the_press_and_returns_to_the_selected_step() {
+        let t = track(4, &[]);
+        let initial = shown(2., 4);
+        assert_eq!(initial.position, 2.);
+        let pressed = initial.press(t, at(t, 1), true, false, 1.).state;
+        let dragged = pressed.drag(t, t.geometry().center_x(1.25)).state;
+        assert_eq!(dragged.position, 1.25);
+        assert_eq!(dragged.release(false, 1.1).state.position, 1.);
+        assert_eq!(dragged.cancel().state.position, 2.);
+        for state in [initial, pressed, dragged, dragged.cancel().state, dragged.release(false, 1.1).state] {
+            assert_eq!(state.position, state.slider().target());
+        }
     }
 
     #[test]
@@ -408,10 +419,12 @@ mod tests {
 
     #[test]
     fn a_settle_is_read_with_its_curve() {
-        assert_eq!(settled(1., 3., 10., 10.), 1.);
-        assert!((settled(1., 3., 10., 10.35) - 3.).abs() < 1e-9);
         let s = Settle { from: 1., to: 3., begin: 10. };
-        assert_eq!(settled(1., 3., 10., 10.1), s.position(10.1));
+        let state = State { settles: true, from: s.from, to: s.to, begin: s.begin, ..shown(3., 4) };
+        assert_eq!(state.slider().position(10.), 1.);
+        assert!((state.slider().position(10.35) - 3.).abs() < 1e-9);
+        assert_eq!(state.slider().position(10.1), s.position(10.1));
+        assert_eq!(state.position, 3.);
     }
 
     fn track(count: isize, markers: &[f64]) -> Track {

@@ -33,10 +33,8 @@ typedef struct { intptr_t current, hostCurrent, count, committed, reported; doub
 typedef struct { LoomStepState state; bool accepted, changes; double from; intptr_t index; } LoomStepChange;
 typedef struct { LoomControlRect start, frame; bool lifted; } LoomStepPose;
 
-double loom_step_target(LoomStepState state);
 double loom_step_place(LoomStepState state, double time);
 bool loom_step_settles(LoomStepState state, double time);
-double loom_step_settled(double from, double to, double begin, double time);
 int8_t loom_step_lens(LoomStepState state, bool installed, bool reduceMotion, bool enabled);
 LoomStepPose loom_step_pose(LoomStepState state, LoomStepTrack track, LoomControlRect previous, bool hasPrevious);
 LoomStepChange loom_step_show(LoomStepState state, double value, intptr_t count, bool changed, double time);

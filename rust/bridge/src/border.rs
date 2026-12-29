@@ -12306,10 +12306,8 @@ control_calls! {
     fn loom_step_lifted(rest:ControlRect) -> ControlRect = rest, Geometry::lifted(rest.into()).into();
     fn loom_step_press_area(track:Track) -> ControlRect = Default::default(), track.press_area();
     fn loom_step_rect(track:Track,index:isize) -> ControlRect = Default::default(), track.step_rect(index);
-    fn loom_step_target(state:State) -> f64 = 0., state.slider().target();
     fn loom_step_place(state:State,time:f64) -> f64 = 0., state.slider().position(time);
     fn loom_step_settles(state:State,time:f64) -> bool = false, state.slider().settle(time).is_some();
-    fn loom_step_settled(from:f64,to:f64,begin:f64,time:f64) -> f64 = to, step_slider::settled(from,to,begin,time);
     fn loom_step_lens(state:State,installed:bool,reduce_motion:bool,enabled:bool) -> i8 = 0, state.lens(installed,reduce_motion,enabled);
     fn loom_step_pose(state:State,track:Track,previous:ControlRect,has_previous:bool) -> step_slider::Pose = Default::default(),
         state.pose(track,has_previous.then_some(previous));
