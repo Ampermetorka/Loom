@@ -4930,3 +4930,28 @@ fn a_press_that_a_hosted_layer_misses_goes_to_the_view_below() {
         assert_eq!(state(), ["tt", "pdpppt"], "{source}");
     }
 }
+
+#[test]
+fn a_rejected_press_restores_the_hosted_hit_area() {
+    use loom_runtime::controls::Point;
+    let page = PointerPage::open(r#"
+        Rect().frame(width: 100, height: 80).takesFocus(false).onTap {}.id("target")
+    "#);
+    let [x, y] = page.center();
+    let handle = crate::find::<super::PageHandle>(page.0).unwrap();
+    let point = Point { x, y };
+    let identity = {
+        let mut guard = handle.lock().unwrap();
+        let page = &mut guard.as_mut().unwrap().page;
+        assert!(page.declines_focus_at(point).unwrap());
+        let at = page.named_instance("target").unwrap();
+        page.snapshot().unwrap().session.instances()[at as usize].identity.0
+    };
+    let event = list(&[int(0), num(x), num(y), int(1), list(&[int(identity as usize)])]);
+    let rejected = ask(page.0, &[
+        text("pointerDown"), event, num(x), num(y), int(0), vec![0], vec![2], int(3), int(0),
+    ]);
+    assert!(rejected.is_none());
+    let mut guard = handle.lock().unwrap();
+    assert!(guard.as_mut().unwrap().page.declines_focus_at(point).unwrap());
+}

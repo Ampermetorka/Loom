@@ -151,7 +151,8 @@ fn fit_surface(live: &mut LivePage, surface: &mut Surface, reason: &mut Reason) 
 pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
     reply(id, |guard, reason| {
         let live = guard.as_mut()?;
-        packet(data, |root| {
+        let mut restore_missed = false;
+        let result = packet(data, |root| {
             let request = list(root)?;
             let snap = live.page.snapshot().ok()?;
             let session = snap.session;
@@ -318,6 +319,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         }
                         _ => super::interaction::control(Input::List(parts))?,
                     };
+                    restore_missed = !missed.is_empty();
                     live.page.miss_layers(missed);
                     if live.page.checks_window() {
                         match &mut event {
@@ -343,7 +345,6 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         None => (PointerRoute::Page, None),
                     };
                     if route == PointerRoute::Platform && point.is_some() {
-                        live.page.miss_layers(Vec::new());
                         return None;
                     }
                     let glass = if let Control::ClickPress { point, .. } = event {
@@ -884,6 +885,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             }
 
             Some(reply)
-        })
+        });
+        if restore_missed && result.is_none() {
+            live.page.miss_layers(Vec::new());
+        }
+        result
     })
 }
