@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub(crate) mod geometry;
 pub(crate) mod lens;
 pub(crate) mod wave;
 
@@ -714,8 +715,6 @@ fn program(words: &[u64], pixels: &[u8]) -> Option<Vec<u8>> {
 pub(crate) fn build(words: Option<&[u64]>, pixels: Option<&[u8]>) -> LoomBridgeAnswer {
     bytes(|| program(words?, pixels?))
 }
-
-pub(crate) mod geometry;
 
 #[cfg(test)]
 mod tests;

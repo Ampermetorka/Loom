@@ -4615,6 +4615,25 @@ mod tests {
     }
 
     #[test]
+    fn a_glass_crest_requires_a_complete_bar_and_five_arcs() {
+        let model = loom_glass::wave::WaveModel::new(3, Some(7));
+        let values = model.parameters(400., &loom_glass::wave::WaveSpec::default());
+        let mut arcs = [GlassWaveArc::default(); 5];
+        let mut crest = |count, index, length| {
+            let area = GlassWaveArea { width: 400., center_x: 200., center_y: 50., rest: 35., amplitude: 20., disc: false };
+            loom_glass_wave_crest(values.as_ptr(), count, index, area, arcs.as_mut_ptr(), length)
+        };
+        assert_eq!(crest(81, 0, 5).opacity, 0.);
+        assert_eq!(crest(82, 3, 5).opacity, 0.);
+        assert_eq!(crest(82, 0, 4).opacity, 0.);
+        let ink = crest(82, 0, 5);
+        assert_eq!([ink.low, ink.high, ink.opacity], [0., 400., 0.35]);
+        assert!((arcs[0].start[0] - 17.5).abs() < 0.001);
+        assert!((arcs[4].end[0] - 382.5).abs() < 0.001);
+        assert!(arcs.windows(2).all(|pair| pair[0].end == pair[1].start));
+    }
+
+    #[test]
     fn each_wave_writes_only_its_whole_parameter_buffer() {
         let bar = loom_wave_bar(3, -1, true);
         let disc = loom_wave_disc(-1, true);
