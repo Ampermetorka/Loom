@@ -91,8 +91,8 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
         bubble.frame = frame.rect
         bubble.cornerRadius = frame.radius
         let corners = [frame.radii.bottomLeft, frame.radii.bottomRight, frame.radii.topLeft, frame.radii.topRight]
-        bubble.maskedCorners = (corners.min() ?? 0) * 2 < frame.radius ? request.controlCorners : .all
-        bubble.backgroundColor = request.background.flatMap { $0.copy(alpha: $0.alpha * frame.backgroundOpacity) } ?? .clear
+        bubble.maskedCorners = (corners.min() ?? 0) * 2 < CGFloat(frame.radius) ? request.controlCorners : .all
+        bubble.backgroundColor = request.background.flatMap { $0.copy(alpha: $0.alpha * CGFloat(frame.backgroundOpacity)) } ?? .clear
         let size = CGSize(width: frame.content.width, height: frame.content.height), scale = CGSize(width: frame.contentScale, height: frame.contentScale)
         lens.frame = CGRect(x: frame.contentPosition.x - size.width / 2, y: frame.contentPosition.y - size.height / 2, width: size.width, height: size.height)
         lens.pose = { LoomHostViewPose(opacity: nil, offset: .zero, scale: scale) }
@@ -103,7 +103,7 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
         if let layer = request.liveControl?.layer, let landingPlace, let offset = frame.landingOffset {
             layer.position = CGPoint(x: landingPlace.x + offset.x, y: landingPlace.y + offset.y)
         }
-        if let hostDim { request.host.backgroundColor = hostDim.copy(alpha: hostDim.alpha * frame.dimOpacity) ?? .clear }
+        if let hostDim { request.host.backgroundColor = hostDim.copy(alpha: hostDim.alpha * CGFloat(frame.dimOpacity)) ?? .clear }
     }
 
     private func draw(_ frame: ModalMorphFrame, _ corners: [CGFloat], in box: LoomView, shadow: CGFloat, line: CGFloat) {
