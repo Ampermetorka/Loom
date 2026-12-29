@@ -46,6 +46,7 @@ pub struct Pointer {
     page: u32,
     asked: Option<u32>,
     held: Option<u32>,
+    pushed: Pushed,
 }
 
 impl Pointer {
@@ -54,13 +55,20 @@ impl Pointer {
             self.page = page;
             self.asked = None;
         }
-        self.held.or(self.asked).unwrap_or(page)
+        self.current()
+    }
+
+    fn current(&self) -> u32 {
+        self.held.or(self.asked).unwrap_or(self.page)
     }
 }
 
 thread_local! {
     static POINTER: RefCell<Pointer> = RefCell::default();
-    static PUSHED: RefCell<Pushed> = RefCell::default();
+}
+
+pub fn reset() {
+    POINTER.take();
 }
 
 pub fn swap(kept: &mut Pointer) {
@@ -105,8 +113,14 @@ pub fn style(kind: u32) -> CursorStyle {
 }
 
 fn change(f: impl FnOnce(&mut Pointer)) {
-    POINTER.with_borrow_mut(f);
-    window::loom_host_redraw();
+    let changed = POINTER.with_borrow_mut(|pointer| {
+        let before = pointer.current();
+        f(pointer);
+        pointer.current() != before
+    });
+    if changed {
+        window::loom_host_redraw();
+    }
 }
 
 #[ffi_export]
@@ -137,17 +151,17 @@ fn apply(change: Change) {
 
 #[ffi_export]
 pub fn loom_cursor_set(kind: u32) {
-    apply(PUSHED.with_borrow_mut(|pushed| pushed.set(kind)));
+    apply(POINTER.with_borrow_mut(|p| p.pushed.set(kind)));
 }
 
 #[ffi_export]
 pub fn loom_cursor_push(kind: u32) {
-    apply(PUSHED.with_borrow_mut(|pushed| pushed.push(kind)));
+    apply(POINTER.with_borrow_mut(|p| p.pushed.push(kind)));
 }
 
 #[ffi_export]
 pub fn loom_cursor_pop() {
-    if let Some(change) = PUSHED.with_borrow_mut(Pushed::pop) {
+    if let Some(change) = POINTER.with_borrow_mut(|p| p.pushed.pop()) {
         apply(change);
     }
 }
@@ -161,6 +175,36 @@ pub fn loom_cursor_visible(visible: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recycled_surface_does_not_keep_the_previous_cursor() {
+        use crate::desktop::{media, surface};
+
+        let _guard = media::tests::exclusive();
+        surface::recycle();
+        loom_cursor_ask(1);
+        assert_eq!(show(0), 1);
+        surface::recycle();
+        assert_eq!(show(0), 0);
+        loom_cursor_push(2);
+        assert_eq!(show(0), 2);
+        surface::recycle();
+        assert_eq!(show(1), 1);
+        loom_cursor_set(3);
+        assert_eq!(show(0), 0);
+    }
+
+    #[test]
+    fn a_pop_in_another_pane_cannot_take_the_first_cursor() {
+        let mut other = Default::default();
+        loom_cursor_push(1);
+        swap(&mut other);
+        loom_cursor_pop();
+        swap(&mut other);
+        assert_eq!(show(0), 1);
+        loom_cursor_pop();
+        assert_eq!(show(0), 0);
+    }
 
     #[test]
     fn an_asked_cursor_lasts_until_the_page_shows_another() {
@@ -230,6 +274,6 @@ mod tests {
         loom_cursor_pop();
         assert_eq!(POINTER.with_borrow(|p| (p.asked, p.held)), (None, None));
         loom_cursor_pop();
-        assert_eq!(PUSHED.with_borrow(|pushed| pushed.0.len()), 0);
+        assert_eq!(POINTER.with_borrow(|p| p.pushed.0.len()), 0);
     }
 }

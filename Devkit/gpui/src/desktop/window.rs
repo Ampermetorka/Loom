@@ -2796,6 +2796,28 @@ pub(crate) mod tests {
     use gpui::TestAppContext;
 
     #[test]
+    fn repeated_cursor_requests_do_not_wake_the_page() {
+        use crate::desktop::pointer::{loom_cursor_ask, loom_cursor_hold, loom_cursor_release};
+
+        let _guard = media::tests::exclusive();
+        surface::recycle();
+        let asked = || PENDING.with_borrow_mut(|p| std::mem::take(&mut p.redraw));
+        loom_cursor_ask(1);
+        assert!(asked());
+        loom_cursor_ask(1);
+        assert!(!asked());
+        loom_cursor_hold(2);
+        assert!(asked());
+        loom_cursor_hold(2);
+        loom_cursor_ask(3);
+        assert!(!asked());
+        loom_cursor_release();
+        assert!(asked());
+        loom_cursor_release();
+        assert!(!asked());
+    }
+
+    #[test]
     fn a_bare_window_made_key_before_it_opens_takes_the_keyboard() {
         let frame = Bounds::new(gpui::point(px(40.), px(20.)), size(px(160.), px(90.)));
         let takes = |id| floating_options(id, WindowBounds::Windowed(frame), WindowKind::Normal).focus;
