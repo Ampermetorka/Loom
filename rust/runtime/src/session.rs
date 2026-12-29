@@ -968,7 +968,7 @@ impl<'a> Turn<'a, '_> {
         }
         let id = self.state.instances.len() as u32;
         let range = TableRange {
-            start: self.state.locals.len() as u32,
+            start: if locals.is_empty() { 0 } else { self.state.locals.len() as u32 },
             count: locals.len() as u32,
         };
         self.state.locals.extend_from_slice(locals);
@@ -1179,7 +1179,7 @@ impl<'a> Turn<'a, '_> {
             });
         }
         self.state.instances[id as usize].properties = TableRange {
-            start,
+            start: if props.is_empty() { 0 } else { start },
             count: props.len() as u32,
         };
         self.enter(former, &locals);

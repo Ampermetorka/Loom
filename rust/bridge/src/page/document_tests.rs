@@ -146,6 +146,48 @@ fn a_toggle_flips_its_binding_or_reports_the_new_value() {
 }
 
 #[test]
+fn a_page_goes_on_when_a_branch_before_its_last_view_is_replaced() {
+    let mut page = open(r#"
+        state on = true
+        VStack(alignment: .leading, spacing: 0) {
+            Rect().frame(width: 40, height: 40).onTap { on.toggle() }
+            if on { Rect().frame(width: 40, height: 40).opacity(0.5).id("on") } else { Rect().frame(width: 40, height: 40).id("off") }
+            Spacer()
+        }.frame(width: 200, height: 200, alignment: .topLeading)
+    "#);
+    for shown in ["off", "on", "off"] {
+        assert!(page.click(20., 20.));
+        assert_eq!(page.named_hits(20., 60.), [shown]);
+    }
+}
+
+#[test]
+fn a_button_works_after_a_branch_with_a_local_is_replaced() {
+    let mut page = open(r#"
+        state on = true
+        state taps = 0
+        VStack(spacing: 0) {
+            Rect().frame(width: 40, height: 40).onTap { on.toggle() }.id("switch")
+            if on {
+                let name = str(taps)
+                Text(name)
+            } else {
+                Text("Two")
+                Text("Three")
+            }
+            Rect().frame(width: 40, height: 40).onTap { taps += 1 }.id("count")
+        }
+    "#);
+    for taps in ["1", "2", "3"] {
+        for name in ["switch", "count"] {
+            let place = page.placed(name);
+            page.click(place.x + 20., place.y + 20.);
+        }
+        assert_eq!(page.state()[1], taps);
+    }
+}
+
+#[test]
 fn a_click_reports_its_point_in_the_element_and_the_document() {
     let mut page = open(r#"
         state points = ""
