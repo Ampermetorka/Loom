@@ -345,6 +345,7 @@ crate::border! {
     answer loom_cli_request = crate::language_server::request;
     answer loom_compiler_format = crate::compiler::format;
     answer loom_compiler_symbols = crate::compiler::symbols::scan;
+    answer loom_browser = crate::compiler::browser::browser;
     answer loom_completion_index = crate::compiler::completion::index;
     answer loom_symbol_query = crate::compiler::symbols::query;
     answer loom_doc_index = crate::compiler::documentation::index;

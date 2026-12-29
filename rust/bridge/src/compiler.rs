@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub(crate) mod browser;
 pub(crate) mod documentation;
 pub(crate) mod symbols;
 pub(crate) mod completion;

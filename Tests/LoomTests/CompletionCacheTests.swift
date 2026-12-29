@@ -3,6 +3,14 @@ import XCTest
 @testable import LoomCompiler
 
 final class CompletionCacheTests: XCTestCase {
+    func testShortSignaturesKeepTheComponentLabelsAndViewHints() {
+        let data = LoomCompletionData(prelude: "component ToggleRow(title: string, on: bool = false) { Text(title) }")
+        for (source, expected) in [("ToggleRow(", "ToggleRow(title: on:)"), ("Image(", "Image(\"name\")")] {
+            XCTAssertEqual(LoomCompletion.signature(source, cursor: source.utf16.count, data: data), expected)
+        }
+        XCTAssertNil(LoomCompletion.signature("Text(1) ", cursor: 8, data: data))
+    }
+
     func testChangingPermissionsAndHostVocabularyRefreshesCompletions() {
         let session = LoomCompletionSession()
         defer { withExtendedLifetime(session) {} }

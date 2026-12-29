@@ -23,6 +23,7 @@ struct EditorIndex {
     libraries: Libraries,
     prelude: Option<String>,
     keys: Vec<Search>,
+    signatures: BTreeMap<String, String>,
 }
 
 pub(crate) fn index(_: u64, input: &[u8]) -> LoomBridgeAnswer {
@@ -48,9 +49,18 @@ pub(crate) fn index(_: u64, input: &[u8]) -> LoomBridgeAnswer {
             let prelude = config.string("prelude").map(str::to_owned);
             let name = config.string("name").unwrap_or_default();
             let docs = config.string("docs").unwrap_or_default();
+            let mut signatures = BTreeMap::new();
             let bundled = include_str!("../../../tools/resources/entries.jsonl")
                 .lines()
-                .map(|line| json::parse(line).map(|v| Entry::bundled(&v)))
+                .map(|line| {
+                    json::parse(line).map(|v| {
+                        let entry = Entry::bundled(&v);
+                        if let Some(label) = v.string("shortSignature") {
+                            signatures.insert(entry.name.clone(), label.to_owned());
+                        }
+                        entry
+                    })
+                })
                 .collect::<Option<Vec<_>>>()?;
             let completions = Index::new(
                 name,
@@ -72,6 +82,7 @@ pub(crate) fn index(_: u64, input: &[u8]) -> LoomBridgeAnswer {
                 libraries,
                 prelude,
                 keys,
+                signatures,
             })
         },
     )
@@ -181,6 +192,36 @@ pub(super) fn query(
                     out.0.push(u8::from(item.retriggers));
                     out.entry(&item.doc);
                 });
+            }
+            "compact" => {
+                let call =
+                    loom_compiler::language::cursor::signature_call(data.units, data.cursor)?;
+                let name = call.callee;
+                let params = data
+                    .symbols
+                    .components
+                    .iter()
+                    .find(|c| loom_strings::equal(&c.name, &name))
+                    .map(|c| &c.parameters)
+                    .or_else(|| {
+                        data.index
+                            .components
+                            .iter()
+                            .find(|c| loom_strings::equal(&c.item.label, &name))
+                            .map(|c| &c.item.doc.parameters)
+                    });
+                if let Some(params) = params {
+                    let labels = params
+                        .iter()
+                        .map(|p| format!("{}:", p.name))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    out.text(&format!("{name}({labels})"));
+                } else if let Some(label) = index.signatures.get(&name) {
+                    out.text(label);
+                } else {
+                    out.text(&data.help(data.cursor)?.entry.signature);
+                }
             }
             "signature" => {
                 let help = data.help(data.cursor)?;

@@ -111,30 +111,9 @@ public enum LoomCompletion {
         return result.byte().flatMap(CursorContext.init(rawValue:)) ?? .code
     }
 
-    struct CallContext {
-        let callee: String, calleeStart: Int, isModifier: Bool
-        let argIndex: Int, activeLabel: String?
-    }
-
-    private static func call(_ source: String, _ cursor: Int, _ command: String) -> CallContext? {
-        var result = symbolQuery(command, [.string(source), .int(cursor)])
-        guard let name = result.text(), let start = result.count(), let modifier = result.byte(),
-              let index = result.count() else { return nil }
-        return CallContext(callee: name, calleeStart: start, isModifier: modifier != 0, argIndex: index, activeLabel: result.optionalText())
-    }
-}
-
-extension LoomCompletion {
     public static func signature(_ source: String, cursor: Int, data: LoomCompletionData) -> String? {
-        let ns = source as NSString
-        let cursor = max(0, min(cursor, ns.length))
-        guard let ctx = call(source, cursor, "signature") else { return nil }
-        let components = LoomSyntax.components(source) + (data.prelude.map { LoomSyntax.components($0) } ?? [])
-        if let c = components.first(where: { $0.name == ctx.callee }) {
-            return "\(c.name)(" + c.parameters.map { "\($0):" }.joined(separator: " ") + ")"
-        }
-        if let legacy = viewSignatures[ctx.callee] { return legacy }
-        return signatureHelp(source, cursor: cursor, data: data)?.signature
+        guard var request = EditorRequest("compact", source, cursor, data) else { return nil }
+        return request.reader.text()
     }
 
     public static func signatureHelp(_ source: String, cursor: Int, data: LoomCompletionData) -> LoomSignatureHelp? {
@@ -164,52 +143,6 @@ extension LoomCompletion {
         let moduleEntries = filter == .all ? browserModuleEntries(source, data: data) : []
         return index.browserSections(trust: data.trust, importedLibraries: symbols.importedLibraries, documentEntries: documentEntries, moduleEntries: moduleEntries, pluginExtensionPoints: data.pluginExtensionPoints, query: query, filter: filter, search: &search)
     }
-
-    static let viewSignatures: [String: String] = [
-        "VStack": "VStack(spacing: alignment: .leading|.center|.trailing) { … }",
-        "HStack": "HStack(spacing: alignment: .top|.center|.bottom) { … }",
-        "ZStack": "ZStack(alignment:) { … }",
-        "ScrollView": "ScrollView(.vertical|.horizontal, reveal: id) { … }",
-        "Pager": "Pager(selection: $page) { pages } .onPage { position, animated }",
-        "Text": "Text(\"string \\(expr)\") · Text { Span(\"a\").bold(); Span(\"b\").code() }",
-        "Span": "Span(\"text\").bold() .italic() .code() .monospaced() .color(.token, opacity:) .background(.token, opacity:) .strikethrough() .underline() .spoiler() .emoji(\"id\") .image(\"icon.x\") .link(\"url\")",
-        "Image": "Image(\"name\")",
-        "Toggle": "Toggle(isOn: $slot)",
-        "TextField": "TextField(\"placeholder\", text: $slot)",
-        "SearchField": "SearchField(\"placeholder\", text: $slot)",
-        "Slider": "Slider(value: $slot)",
-        "StepSlider": "StepSlider(value: index, steps: [])",
-        "Media": "Media(\"lottie:name\").frame(width: 120, height: 120)",
-        "Chart": "Chart(type: .line|.area|.stackedArea|.bars|.stackedBars|.percent|.step|.pie, series: [...], x: [...], range: $range, visible: $visible)",
-        "ChartPreview": "ChartPreview(type: .line, series: [...], x: [...], range: $range, visible: $visible)",
-        "ChartLegend": "ChartLegend(series: [...], visible: $visible)",
-        "Button": "Button(\"title\") { actions }",
-        "l10n": "l10n(\"Localization.Key\")",
-        "emit": "emit(\"event\", args…)",
-        "padding": ".padding(n) · .padding(h: v: top: leading: bottom: trailing:)",
-        "frame": ".frame(width: height: minWidth: minHeight: maxWidth: maxHeight:)",
-        "font": ".font(.style) · .font(size, .weight)",
-        "color": ".color(.token, opacity: 0…1) · .color(light: \"#…\", dark: \"#…\") · color(.token, opacity:)",
-        "background": ".background(.token, opacity: 0…1) · .background(light: dark:)",
-        "hsl": "hsl(hue°, saturation%, lightness%, alpha 0…1)",
-        "darker": "darker(colour, amount 0…1 = 0.15)",
-        "lighter": "lighter(colour, amount 0…1 = 0.15)",
-        "mix": "mix(colourA, colourB, amount of B 0…1 = 0.5)",
-        "cornerRadius": ".cornerRadius(n) · .cornerRadius(topLeading: topTrailing: bottomLeading: bottomTrailing:)",
-        "margin": ".margin(n) · .margin(h: v: top: leading: bottom: trailing:)",
-        "lineHeight": ".lineHeight(multiple) · .lineHeight(points:)",
-        "border": ".border(.token, width) · .border(.token, top: bottom: leading: trailing:) · .border(.token, width, dash: [on, off])",
-        "alignSelf": ".alignSelf(.leading|.center|.trailing|.top|.bottom)",
-        "animation": ".animation(seconds)",
-        "colorAnimation": ".colorAnimation(duration: s, curve: \"easeOut\", delay: d)",
-        "contentTransition": ".contentTransition(\"push\"|\"pushUp\"|\"pushNumeric\"|\"fade\"|\"textMorph\"|\"stream\")",
-        "placeholderLines": ".placeholderLines(0)",
-        "contentType": ".contentType(\"password\")",
-        "allow": ".allow(\"[0-9.,]\")",
-        "rich": ".rich([\"entities\": [], \"transforms\": true])",
-        "scale": ".scale(s) · .scale(x: sx, y: sy)",
-        "transition": ".transition(.fade|.pop|.slide)",
-    ]
 }
 
 extension LoomCompletionData {
