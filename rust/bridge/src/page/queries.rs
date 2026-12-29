@@ -1947,24 +1947,37 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.0[0] = u8::from(missing);
             w.0[1..5].copy_from_slice(&count.to_le_bytes());
         }
+        [Input::Text("restPager"), instance] => {
+            page.rest_pager(integer(instance)?)?;
+            w.byte(1)?;
+        }
         [Input::Text("keepPage"), instance, index] => {
             page.keep_page(integer(instance)?, integer(index)?)?;
             w.byte(1)?;
         }
-        [Input::Text("pagerLayout"), instance] => {
+        [Input::Text(mode @ ("pagerLayout" | "pagerState")), instance] => {
             use loom_runtime::layout::tree::bit;
+            let instance = integer::<u32>(instance)?;
             let snapshot = page.snapshot().ok()?;
             let layout = &snapshot.layout.layout;
             let tree = &layout.tree;
-            let e = snapshot.layout.element(integer(instance)?)?;
+            let e = snapshot.layout.element(instance as usize)?;
             if !tree.is_pager(e) || !tree.n(e).has(bit::LAID) { return None; }
             let pages = tree.n(e).laid;
             let state = tree.scroll(e)?;
-            w.count(layout.measure_count)?;
-            w.byte(direction(tree.n(e)))?;
+            if mode == "pagerLayout" {
+                w.count(layout.measure_count)?;
+                w.byte(direction(tree.n(e)))?;
+            }
             w.count(pages.len())?;
             w.count((state.pager_shown + 1) as usize)?;
             w.count((state.pager_keep + 1) as usize)?;
+            if mode == "pagerState" {
+                if let Some((x, ..)) = page.slide_motion(instance) {
+                    w.floats(&[x])?;
+                }
+                return Some(w.0);
+            }
             let frame = tree.n(e).frame;
             w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
             for i in 0..pages.len() {
@@ -3254,6 +3267,34 @@ Pager(selection: $p) {
             assert_eq!(page.wheel_hit(None, false, false, None).unwrap(), selected);
             assert_eq!(page.wheel_hit(None, true, false, None).unwrap(), None);
         }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn dragging_back_to_the_selected_page_does_not_start_a_release_slide() {
+        let doc = super::super::motion_tests::test_document(r#"state selected = 0
+Pager(selection: $selected) { Rect(); Rect() }.id("pager")"#);
+        let id = super::super::host::tests::hosted_document(&doc, 0);
+        let handle = find::<PageHandle>(id).unwrap();
+        let instance = handle.lock().unwrap().as_ref().unwrap().page.named_instance("pager").unwrap();
+        let step = |scrolls: &[loom_runtime::page::Scroll]| {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            super::super::perform(live, live.surface, &[], scrolls, super::super::Output::Advance).unwrap();
+            let snapshot = live.page.snapshot().unwrap();
+            let x = snapshot.layout.layout.tree.offset(snapshot.layout.element(instance as usize).unwrap()).x;
+            drop(guard);
+            let state = query(id, &[Input::Text("pagerState"), Input::Int(instance.into())]).unwrap();
+            let kept = i32::from_le_bytes(state[8..12].try_into().unwrap()) - 1;
+            let slide = state.get(12..20).map(|bytes| f64::from_le_bytes(bytes.try_into().unwrap()));
+            (x, kept, slide)
+        };
+        let drag = loom_runtime::page::Scroll { instance, distance: 120. };
+        assert_eq!(step(&[drag]), (120., 1, None));
+        assert_eq!(query(id, &[Input::Text("restPager"), Input::Int(instance.into())]), Some(vec![1]));
+        assert_eq!(step(&[]), (0., -1, None));
+        assert_eq!(step(&[drag]), (120., 1, None));
+        assert_eq!(step(&[loom_runtime::page::Scroll { instance, distance: -120. }]), (120., 1, Some(120.)));
         assert!(crate::free(id));
     }
 

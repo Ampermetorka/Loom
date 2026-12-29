@@ -781,7 +781,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     private func turnsItself(_ pager: Element) -> Bool { pager.isPager && (heldPagers[ObjectIdentifier(pager)] == true || pager.pagerOffset == 0 && pager.revealAnimationFrom.isNaN) }
 
-    func holdPager(_ id: ObjectIdentifier) { heldPagers[id] = nil; isAwake = true }
+    func holdPager(_ pager: Element, at x: CGFloat) {
+        heldPagers[ObjectIdentifier(pager)] = nil
+        guard x == pager.pagerRest, let index = handles([pager]).first?.index else { return }
+        if observe([.string("restPager"), .int(index)]) != nil { _ = tick() }
+    }
 
     func syncPagers(_ runtime: LoomRuntime) -> Bool {
         guard pagerStepped || !heldPagers.isEmpty else { return false }
@@ -791,11 +795,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             let id = ObjectIdentifier(pager)
             guard pager.pagerKeep >= 0 || pager.pagerOffset != 0 || !pager.revealAnimationFrom.isNaN || place.offset.x != pager.scrollOffset.x || heldPagers[id] != nil else { continue }
             let before = (pager.scrollOffset.x, pager.pagerKeep)
-            if var layout = observe([.string("pagerLayout"), .int(place.instance)]), layout.count() != nil, layout.byte() != nil, layout.count() == pager.pageCount, let selected = layout.count(), let kept = layout.count() {
-                pager.adoptPager(selected: selected - 1, keeping: kept - 1)
-            }
-            var slide = observe([.string("slidePosition"), .int(place.instance)])
-            let x = slide?.double().map { CGFloat($0) }
+            guard var state = observe([.string("pagerState"), .int(place.instance)]), state.count() == pager.pageCount, let selected = state.count(), let kept = state.count() else { continue }
+            pager.adoptPager(selected: selected - 1, keeping: kept - 1)
+            let x = state.double().map { CGFloat($0) }
             let next = pager.clampedScrollOffset(x ?? place.offset.x)
             (pager.scrollOffset.x, pager.pagerOffset, pager.revealAnimationFrom) = (next, pager.pagerOffset(showing: next), .nan)
             heldPagers[id] = x != nil ? true : pager.pagerKeep >= 0 ? false : nil
@@ -864,7 +866,7 @@ extension Screen {
         if painter.swipes.tracks, hostedPage?.shows(runtime, theme, themeIdentity) != true { return "scrolling" }
         if frameRoot?.flights?.isIdle == false, frameRoot === self || document.hasFlightTargets || document.uses(.flightSource) { return "a view flies" }
         if !scrollActions.isIdle && !runtime.hasGeometryBindings || wheelRoll != nil || hostedPage == nil && (elasticEdge != nil || painter.scrolled.map { indicator($0.element) > 0 } == true) { return "scrolling" }
-        if !pageSwipes.isEmpty || !slides.isEmpty || hostedPage == nil && painter.strips.contains(where: { $0.element?.revealAnimationFrom.isNaN == false }) { return "pages turn" }
+        if !slides.isEmpty || hostedPage == nil && painter.strips.contains(where: { $0.element?.revealAnimationFrom.isNaN == false }) { return "pages turn" }
         if !nested.isEmpty { return "child page" }
         if runtime.pageResourceLists == nil { return "prepared rows" }
         if embedded != nil || !inLayers.isEmpty || painter.art != nil, document.nodes.contains(where: { $0.kind == .media }) { return "embedded media" }

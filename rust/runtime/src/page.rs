@@ -2257,6 +2257,23 @@ impl<'doc> Page<'doc> {
         Ok((0, 0., 0.))
     }
 
+    pub fn rest_pager(&mut self, instance: u32) -> Option<()> {
+        let e = self.layout.element(instance as usize)?;
+        let tree = &mut self.layout.layout.tree;
+        if !tree.is_pager(e) || !tree.n(e).has(crate::layout::tree::bit::LAID) {
+            return None;
+        }
+        let rest = tree.pager_rest(e);
+        let state = tree.own_scroll(e);
+        state.offset.x = rest;
+        state.pager_offset = 0.;
+        state.reveal_from = f64::NAN;
+        self.slides.stop(self.layout.identity(e));
+        self.layout.redraw();
+        self.host_changed = true;
+        self.keep_page(instance, -1)
+    }
+
     pub fn keep_page(&mut self, instance: u32, index: i32) -> Option<()> {
         let e = self.layout.element(instance as usize)?;
         let tree = &mut self.layout.layout.tree;
