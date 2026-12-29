@@ -165,6 +165,9 @@ pub(crate) fn plan_move(id: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
 
 pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
     crate::bytes(|| {
+        if kind == 4 {
+            return live::input(input);
+        }
         if kind == 2 {
             return Some(manifest::read(input).unwrap_or_else(|message| {
                 let mut bytes = vec![1];

@@ -1,6 +1,6 @@
 use loom_compiler::{Record, Value, json, language::Fields};
 #[cfg(feature = "language-server")]
-use loom_tools::live::{LiveChange, LiveRules, Watch};
+use loom_tools::live::{LiveChange, LiveRules, Watch, inputs};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 #[cfg(not(feature = "language-server"))]
@@ -18,12 +18,18 @@ use rules::{LiveChange, LiveRules};
 mod poll;
 #[cfg(not(feature = "language-server"))]
 use poll::Watch;
+#[cfg(not(feature = "language-server"))]
+#[path = "../../../tools/src/live/inputs.rs"]
+mod inputs;
+use inputs::{Inputs, Pending, Reload};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 #[derive(Default)]
 struct Checkout {
     watch: Watch,
+    inputs: Inputs,
+    pending: Option<Pending>,
     paths: BTreeMap<String, String>,
     batch: Option<LiveChange>,
     debounce: Duration,
@@ -86,23 +92,29 @@ fn response(request: &Value) -> Option<Value> {
             .collect::<Option<BTreeSet<_>>>()
     };
     let flag = |key| matches!(request.field(key), Value::Bool(true));
+    if action == "compilations" {
+        return Some(Value::Int(
+            checkout.inputs.compilations(request.string("id")?) as i64,
+        ));
+    }
     if matches!(action, "watch" | "poll") {
         let now = Duration::from_nanos(request.integer("now")?.try_into().ok()?);
-        let changes =
-            if action == "poll" {
-                let mut ids = names("registered")?;
-                ids.extend(
-                    names("observed")?
-                        .iter()
-                        .filter_map(|id| id.strip_prefix(".source:").map(str::to_owned)),
-                );
-                let imports = names("imports")?;
-                checkout.watch.poll(ids.iter().filter_map(|id| {
-                    Some((checkout.paths.get(id)?.as_str(), imports.contains(id)))
-                }))
-            } else {
-                names("changes")?.into_iter().collect()
-            };
+        let changes = if action == "poll" {
+            let mut ids = names("registered")?;
+            ids.extend(
+                names("observed")?
+                    .iter()
+                    .filter_map(|id| id.strip_prefix(".source:").map(str::to_owned)),
+            );
+            checkout.watch.poll(ids.iter().filter_map(|id| {
+                Some((
+                    checkout.paths.get(id)?.as_str(),
+                    checkout.inputs.imports(id),
+                ))
+            }))
+        } else {
+            names("changes")?.into_iter().collect()
+        };
         let due = checkout.watch.deliver(
             &rules,
             &changes,
@@ -119,7 +131,6 @@ fn response(request: &Value) -> Option<Value> {
     if action == "effects" {
         let (paths, rescan) = checkout.watch.take();
         let change = LiveChange::new(&paths, rescan, &rules);
-        result.set("rescan", Value::Bool(rescan));
         result.set("reloadsPrelude", Value::Bool(change.reloads_prelude));
         result.set("reloadsLibraries", Value::Bool(change.reloads_libraries));
         result.set("reloadsAppearance", Value::Bool(change.reloads_appearance));
@@ -142,9 +153,11 @@ fn response(request: &Value) -> Option<Value> {
                 .cloned()
         };
         let sources = change.source_ids(location);
-        let dependents = names("imports")?
-            .into_iter()
+        let dependents = checkout
+            .inputs
+            .importing()
             .filter(|id| location(id).is_some_and(|path| change.touches_imports(&path)))
+            .cloned()
             .collect();
         let (compile, retry) = change.recompiles(
             &names("known")?,
@@ -152,7 +165,14 @@ fn response(request: &Value) -> Option<Value> {
             &dependents,
             flag("librariesChanged"),
         );
-        result.set("sources", list(sources));
+        let notifications = checkout.inputs.notifications(
+            Path::new(request.string("root")?),
+            &checkout.paths,
+            &change,
+            &sources,
+            names("observed")?,
+        );
+        result.set("notifications", list(notifications));
         result.set("compile", list(compile));
         result.set("retry", list(retry));
     } else {
@@ -165,4 +185,75 @@ pub(super) fn call(request: &Value) -> Result<String, String> {
     let mut text = String::new();
     json::write_value(&response(request).ok_or("invalid live request")?, &mut text);
     Ok(text)
+}
+
+pub(super) fn input(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut parts = bytes.splitn(2, |&b| b == 0);
+    let request = json::read(parts.next()?, 32, 2, true)?;
+    let payload = parts.next().unwrap_or_default();
+    let action = request.string("action")?;
+    let path = |key| request.string(key).map(Path::new);
+    if action == "source" {
+        return inputs::read_source(path("root")?, path("path")?);
+    }
+    let handle = crate::find::<Mutex<Checkout>>(request.integer("watch")?.try_into().ok()?)?;
+    let mut guard = handle.lock().unwrap_or_else(PoisonError::into_inner);
+    let checkout = &mut *guard;
+    let flag = |key| matches!(request.field(key), Value::Bool(true));
+    match action {
+        "prelude" => {
+            checkout.inputs.prelude = if flag("bundled") {
+                None
+            } else {
+                Some(std::str::from_utf8(payload).ok()?.into())
+            };
+        }
+        "prepare" => {
+            let id = request.string("id")?;
+            let reload = checkout.inputs.prepare(
+                path("root")?,
+                id,
+                checkout.paths.get(id).map(Path::new),
+                path("bundled"),
+                request.integer("revision")?.try_into().ok()?,
+                flag("retry"),
+            );
+            match reload {
+                Reload::Keep => return Some(Vec::new()),
+                Reload::Revert => return Some(vec![1]),
+                Reload::Prepare(mut pending) => {
+                    let mut response = vec![if pending.check_bundle.is_some() { 3 } else { 2 }];
+                    response.extend_from_slice(pending.source_id().as_bytes());
+                    response.push(0);
+                    response.extend_from_slice(std::mem::take(&mut pending.source).as_bytes());
+                    checkout.pending = Some(pending);
+                    return Some(response);
+                }
+            }
+        }
+        "module" => {
+            checkout
+                .pending
+                .as_mut()?
+                .modules()
+                .insert(request.string("path")?.to_owned(), payload.to_vec());
+        }
+        "bundle" => {
+            let mut pending = checkout.pending.take()?;
+            if flag("loaded") && pending.matches_bundle() {
+                checkout.inputs.finish(pending, false, false);
+                return Some(vec![1]);
+            }
+            checkout.inputs.compile(&mut pending);
+            checkout.pending = Some(pending);
+            return Some(vec![0]);
+        }
+        "finish" => {
+            checkout
+                .inputs
+                .finish(checkout.pending.take()?, flag("failed"), flag("transient"));
+        }
+        _ => return None,
+    }
+    Some(Vec::new())
 }
