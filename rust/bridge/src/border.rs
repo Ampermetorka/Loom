@@ -4,6 +4,8 @@ use crate::audio::{self, LoomAudioBounds, LoomAudioResult};
 use crate::mac_display::fits::{self, BitmapInfo, Placement};
 use crate::mixer::{self, LoomMixerPlacement, LoomMixerPoint};
 use crate::terrain_particles as scene;
+use crate::vectors::LoomVectorPoint;
+use loom_vectors::{geometry::Rect as LoomVectorRect, keyframe_mask::Planar as LoomVectorPlanar};
 use crate::{
     DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, REFUSED_ANSWER, ascii_3d, aseprite,
     asset_values::{self, LoomAssetLimits},
@@ -1019,6 +1021,66 @@ extern "C" fn loom_vector_plan(
             });
             result
         },
+    )
+}
+
+numbers!(LoomVectorPoint LoomVectorPlanar LoomVectorRect);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_vector_mask_frames(
+    rects: *const LoomVectorRect,
+    count: usize,
+    bounds: LoomVectorRect,
+    anchor: LoomVectorPoint,
+    matrices: *const LoomVectorPlanar,
+    matrix_count: usize,
+    origin: LoomVectorPoint,
+    output: *mut LoomVectorPoint,
+    length: usize,
+) -> u32 {
+    change(
+        (rects, count),
+        (matrices, matrix_count),
+        (no_input(), 0),
+        (output, length),
+        |rects, matrices, _, output| {
+            crate::vectors::mask_frames(rects, bounds, anchor, matrices, origin, output)
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_vector_mask_polygon(
+    rect: LoomVectorRect,
+    bounds: LoomVectorRect,
+    anchor: LoomVectorPoint,
+    matrix: LoomVectorPlanar,
+    output: *mut LoomVectorPoint,
+    length: usize,
+) -> usize {
+    guard(0, || {
+        lend_written(output, length, |output| {
+            output.map_or(0, |output| {
+                crate::vectors::mask_polygon(rect, bounds, anchor, matrix, output)
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_vector_pad_vertices(
+    points: *const LoomVectorPoint,
+    count: usize,
+    origin: LoomVectorPoint,
+    output: *mut LoomVectorPoint,
+    length: usize,
+) -> u32 {
+    change(
+        (points, count),
+        (no_input(), 0),
+        (no_input(), 0),
+        (output, length),
+        |points, _, _, output| crate::vectors::pad_vertices(points, origin, output),
     )
 }
 
