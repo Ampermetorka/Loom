@@ -8941,6 +8941,33 @@ fn chart_grid_lines_keep_their_place_in_the_chart_when_it_moves() {
 }
 
 #[test]
+fn a_chart_with_two_axes_keeps_its_grid_when_the_left_series_is_hidden() {
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::page::{Page, Surface};
+    let lines = |dual: bool, visible: &str| {
+        let bytes = compiled(&format!(r#"
+Chart(type: .line, series: [["id": "a", "values": [10, 40, 20]], ["id": "b", "values": [500, 1500, 3000]]],
+    x: [1704067200, 1704153600, 1704240000], visible: [{visible}], options: ["dualAxis": {dual}])
+"#));
+        let surface = Surface { viewport: Size { width: 240., height: 260. }, ..Surface::default() };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let snap = page.snapshot().unwrap();
+        let commands = &snap.display.drawing().unwrap().commands;
+        let chart = commands.iter().find_map(|c| c.chart(snap.session, snap.layout).unwrap()).unwrap();
+        let label = |_: &str, _, _| Ok(Label { block: 1, width: 10., height: 12., ascent: 9. });
+        let bounds = Frame { x: 0., y: 0., width: 240., height: 260. };
+        let drawing = StepFills::step_chart(&chart, &snap, bounds, label).unwrap().unwrap();
+        let grid = drawing.list().quads.iter().filter(|quad| quad.color == 0x182d3b1a);
+        grid.map(|quad| quad.shape.frame.y).collect::<Vec<_>>()
+    };
+    let both = lines(true, r#""a", "b""#);
+    assert_eq!(both.len(), 2);
+    assert_eq!(lines(true, r#""a""#), both);
+    assert_eq!(lines(true, r#""b""#), both);
+    assert!(!lines(false, r#""b""#).is_empty());
+}
+
+#[test]
 fn a_chart_scale_waits_one_frame_before_it_moves() {
     use loom_runtime::{page::{Page, Surface}, session::Event};
     let bytes = compiled(r#"

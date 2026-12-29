@@ -564,9 +564,10 @@ impl StepFills {
             width: area.width,
             height: pixel,
         };
+        let grid_is_right = chart.vertical.iter().all(|tick| tick.2);
         for &(y, _, right, _) in &chart.vertical {
             let y = (y * scale).ceil() / scale;
-            if !right && y < local.y + local.height - 2. && y >= local.y - pixel {
+            if right == grid_is_right && y < local.y + local.height - 2. && y >= local.y - pixel {
                 drawing.rect(strip(frame.y + y), grid, 0.);
             }
         }
