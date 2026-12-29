@@ -115,8 +115,7 @@ final class Scenes {
         gameKeys = LoomGameKeys(screen.document, hearsKeyUp: false)
     }
 
-    var hearsKeys: Bool { handlers.contains("key") && isShown }
-    private var isShown: Bool { images > 0 || screen.drawsRustPage && shown.contains { screen.fieldIsVisible($0.element) } }
+    var isShown: Bool { images > 0 || screen.drawsRustPage && shown.contains { screen.fieldIsVisible($0.element) } }
     var bufferBytes: Int { shown.reduce(0) { $0 + $1.driver.bufferBytes } }
     var images: Int { shown.count { $0.image != nil } }
     var first: SceneDriver3D? { shown.first?.driver }
@@ -267,17 +266,6 @@ final class Scenes {
             if result.endedGrab { loom_host_redraw() }
         }
         if updateHover() { loom_host_redraw() }
-    }
-
-    func pressKey(_ name: String, isRepeat: Bool) -> Bool {
-        isShown && gameKeys.press(name, name: name, isRepeat: isRepeat) { screen.offers("key", $0) }
-    }
-
-    @discardableResult
-    func releaseKey(_ name: String) -> Bool {
-        guard let released = gameKeys.release(name) else { return false }
-        for event in released.events { _ = screen.runtime.handle(event.name, event.arguments) }
-        return true
     }
 
     func hover(_ point: CGPoint?) -> Bool {

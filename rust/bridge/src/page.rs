@@ -59,7 +59,6 @@ struct LivePage {
     selection: Option<selection::Selection>,
     drag_revision: Option<u64>,
     editing: (Option<loom_runtime::identity::InstanceId>, u64),
-    scene_keys: [scene_keys::Keys; 2],
     scrolls: ScrollPlaces,
     moves: list_moves::Moves,
     swipe_calls: Vec<swipes::Call>,
@@ -1283,7 +1282,6 @@ fn configured(
                         audio: audio::Audio::default(),
                         selection: None,
                         drag_revision: None, editing: (None, 0),
-                        scene_keys: Default::default(),
                         scrolls: ScrollPlaces::default(),
                         moves: Default::default(),
                         media: Default::default(),
@@ -1476,7 +1474,6 @@ pub(crate) fn open_hosted(
                     audio: audio::Audio::default(),
                     selection: None,
                     drag_revision: None, editing: (None, 0),
-                    scene_keys: Default::default(),
                     scrolls: ScrollPlaces::default(),
                     moves: Default::default(),
                     swipe_calls: Vec::new(),
@@ -2287,11 +2284,7 @@ pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
     bytes(|| packet(data?, |request| {
         let [Input::Text(name), Input::List(args), Input::Bool(action)] = list(request)? else { return None };
         if matches!(*name, "p2d.keys" | "g3d.keys") {
-            let handle = find::<PageHandle>(id)?;
-            let mut guard = handle.try_lock().ok()?;
-            let live = guard.as_mut()?;
-            let keys = &mut live.scene_keys[usize::from(*name == "g3d.keys")];
-            return keys.command(live.page.snapshot().ok()?, name, args);
+            return with_page_snapshot(id, |page| scene_keys::command(page, name, args))?;
         }
         if *action && name.starts_with("audio.") {
             let handle = find::<PageHandle>(id)?;

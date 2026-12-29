@@ -289,6 +289,7 @@ pub(crate) struct Hosts<'a> {
     pub(super) element_limit: usize,
     pub(super) leased_lists: Vec<u32>,
     pub(crate) game_queries: Option<GameLink>,
+    pub(crate) scene_keys: std::sync::OnceLock<std::sync::Mutex<[crate::controls::held_keys::HeldKeys; 2]>>,
     scene: std::sync::OnceLock<std::sync::Mutex<SceneLink>>,
     functions: Vec<std::ops::Range<usize>>,
     overloads: Vec<Resolved<'a>>,
@@ -356,6 +357,7 @@ impl<'a> Hosts<'a> {
             functions,
             overloads,
             game_queries,
+            scene_keys: Default::default(),
             scene: Default::default(),
             environment: None,
         })
@@ -473,6 +475,12 @@ impl<'a> Hosts<'a> {
         #[cfg(feature = "probe")]
         if let Some(host) = self.environment.as_deref().and_then(|env| env.pure) {
             host.observe_call(name, Values { constants: &doc.constants, arena }, args)?;
+        }
+        if matches!(name, "p2d.keys" | "g3d.keys") && args.is_empty() {
+            let held = self.scene_keys.get_or_init(Default::default).lock().map_err(|_| Error::PageFault)?;
+            let names = held[usize::from(name == "g3d.keys")].names();
+            let keys: Vec<_> = names.iter().map(|name| Input::Text(name)).collect();
+            return Input::List(&keys).value(&doc.constants, arena);
         }
         if matches!(
             name,

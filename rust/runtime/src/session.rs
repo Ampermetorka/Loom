@@ -1776,6 +1776,10 @@ impl<'a> Session<'a> {
         self.hosts.game_queries.clone()
     }
 
+    pub fn scene_keys(&self) -> Option<std::sync::MutexGuard<'_, [crate::controls::held_keys::HeldKeys; 2]>> {
+        self.hosts.scene_keys.get_or_init(Default::default).lock().ok()
+    }
+
     pub fn bind_scene(&self, scene: std::sync::Weak<dyn crate::host::SceneHost>) -> Result<()> {
         self.hosts.bind_scene(scene)
     }
@@ -1802,7 +1806,7 @@ impl<'a> Session<'a> {
         Ok(answer(Values { constants, arena: &arena }, value))
     }
 
-    pub(crate) fn scene_moving(&self) -> bool {
+    pub fn scene_moving(&self) -> bool {
         self.hosts.scene().ok().flatten().is_some_and(|scene| {
             scene.wants_frame(self.has_handler("tick"), self.has_handler("fixedTick"))
         })

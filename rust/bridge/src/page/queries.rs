@@ -1185,6 +1185,17 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.floats(&page.snapshot().ok()?.display.drawing()?.body_pose(id)?)?;
         }
+        [Input::Text("gameRunning")] => {
+            let snapshot = page.snapshot().ok()?;
+            w.byte((snapshot.session.scene_moving() || snapshot.display.drawing()?.physics_stats()?.5).into())?;
+        }
+        [Input::Text("gameKey"), ref args @ ..] => {
+            let reply = super::scene_keys::named(page.snapshot().ok()?, args)?;
+            if reply.first() == Some(&1) && matches!(args, [_, Input::Int(flags)] if flags & i64::from(loom_runtime::controls::held_keys::REPEAT) == 0) {
+                page.show_rows_again();
+            }
+            return Some(reply);
+        }
         [Input::Text("physicsStats")] => {
             let (worlds, bodies, steps, updates, held, active) = page.snapshot().ok()?.display.drawing()?.physics_stats()?;
             w.count(worlds)?;
