@@ -2862,7 +2862,7 @@ impl<'doc> Page<'doc> {
     ) -> Result<Option<crate::controls::hit::Hit>> {
         self.sync_controls()?;
         let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
-        view.with_hit_poses(transforms, |scene| {
+        view.with_hit_poses(&self.layout, transforms, |scene| {
             Self::text_target(scene, point, |at, target| accepts(&self.session, at, target))
         }).ok_or(Error::PageFault)
     }
@@ -2907,7 +2907,7 @@ impl<'doc> Page<'doc> {
     pub fn transformed_hits_at(&mut self, point: Point, transforms: &[(u32, [f64; 9])]) -> Result<Vec<crate::controls::hit::Hit>> {
         self.sync_controls()?;
         let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
-        view.with_hit_poses(transforms, |scene| {
+        view.with_hit_poses(&self.layout, transforms, |scene| {
             let mut hits = Vec::new();
             crate::controls::hit::HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
                 hits.push(hit);

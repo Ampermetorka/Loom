@@ -23,9 +23,7 @@ extension Screen {
         stepEdge()
         guard var edge = elasticEdge, let e = edge.element, fieldIsVisible(e), edge.stretch.isPlaced(in: e),
               case let (along, across) = e.kind == .hscroll ? (dx, dy) : (dy, dx), edge.isHeld || abs(along) > abs(across) && !scrollRouter.isClaimed(at: clock.now) && hit(p, { $0 === e }) != nil else { return false }
-        scrollRouter.lockedAxis = ScrollAxis(e)
-        scrollRouter.ownerID = String(describing: ObjectIdentifier(e))
-        scrollRouter.lastEventTime = clock.now
+        scrollRouter.hold(ObjectIdentifier(e), along: ScrollAxis(e), at: clock.now)
         let start = e.scrollPosition, offset = edge.stretch.pull(from: start, by: CGFloat(along), along: track(e), scale: painter.scale)
         hold(edge, at: offset)
         if offset != start, e.overscroll == 0 { dropEdge() }
@@ -77,7 +75,7 @@ extension Screen {
         guard !edge.isHeld else { return }
         guard let offset = edge.stretch.settledOffset(of: e, at: clock.now) else { return dropEdge() }
         e.elasticOffsets = true
-        apply(ScrollStep(to: offset, of: e), to: e)
+        apply(offset, to: e)
         edge.stretch.place(in: e)
         elasticEdge = edge
         if edge.isHeld { dropEdge() }
@@ -88,7 +86,7 @@ extension Screen {
         var edge = held
         edge.cancel()
         e.elasticOffsets = true
-        if let offset { scrollLive(ScrollStep(to: offset, of: e), on: e, precise: true) }
+        if let offset { scrollLive(offset, on: e, precise: true) }
         edge.stretch.place(in: e)
         edge.cancel = clock.schedule(Self.endsScrollAtRest ? scrollRouter.gestureTimeout : ElasticEdge.longestHold) { [weak self] in _ = self?.releaseEdge() }
         elasticEdge = edge
@@ -102,16 +100,10 @@ extension Screen {
         guard let e = edge.element else { return }
         e.elasticOffsets = false
         guard e.overscroll != 0, edge.stretch.isPlaced(in: e) else { return }
-        apply(ScrollStep(to: e.clampedScrollOffset(e.scrollPosition), of: e), to: e)
+        apply(e.clampedScrollOffset(e.scrollPosition), to: e)
     }
 }
 
 extension ScrollAxis {
     init(_ e: Element) { self = e.kind == .hscroll ? .horizontal : .vertical }
-}
-
-extension ScrollStep {
-    init(to offset: CGFloat, of e: Element) {
-        self.init(targetID: "", axis: ScrollAxis(e), newOffset: Double(offset), consumed: Double(offset - e.scrollPosition))
-    }
 }
