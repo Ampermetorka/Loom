@@ -8538,6 +8538,9 @@ control_calls! {
     fn loom_mock_reset(id:u64,scripts:u8) -> () = (), mock_clock::reset(id, scripts != 0);
     fn loom_mock_report(id:u64,key:*const u8,length:usize) -> u8 = 0,
         code_text(key, length, 0, |key| u8::from(mock_clock::report(id, key)));
+    fn loom_mock_envelope(value:bool,reply:bool,replies:bool,publish:bool,error:bool) -> mock_clock::Envelope = Default::default(),
+        mock_clock::envelope(value, reply, replies, publish, error);
+    fn loom_mock_sleep(millis:f64) -> f64 = 0., mock_clock::sleep(millis);
     fn loom_mock_end(time:f64,millis:f64) -> f64 = f64::NAN, mock_clock::end(time, millis);
     fn loom_mock_live(id:u64) -> mock_clock::Due = Default::default(), mock_clock::live(id);
     fn loom_mock_next(id:u64,end:f64,delivered:usize) -> mock_clock::Due = Default::default(), mock_clock::next(id, end, delivered);
