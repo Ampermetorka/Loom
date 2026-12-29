@@ -66,7 +66,8 @@ public struct LoomPortableCommandLine {
             guard var payload = try JSONSerialization.jsonObject(with: report) as? [String: Any],
                   let ok = payload.removeValue(forKey: "ok") as? Bool else { throw LoomToolError("Invalid command report") }
             let text = payload.removeValue(forKey: "message") as? String ?? LoomPortableCommandLine.jsonString(payload["changes"] ?? payload)
-            self.init(ok: ok, message: text, payload: payload)
+            let code = (payload.removeValue(forKey: "exitCode") as? NSNumber)?.int32Value
+            self.init(ok: ok, message: text, payload: payload, exitCode: code, isStderr: code == 2)
         }
 
         package init(ok: Bool = true, message: String, payload: [String: Any], exitCode: Int32? = nil, plainOutput: String? = nil, isStderr: Bool = false) {
@@ -228,10 +229,9 @@ public struct LoomPortableCommandLine {
         arguments: [String],
         allowed: Set<String>? = nil,
         flags: Set<String> = [],
-        command: String,
-        usage: Bool = false
+        command: String
     ) throws -> ParsedArguments {
-        var fields: [String: Any] = ["command": subcommand, "program": command, "arguments": arguments, "flags": Array(flags), "usage": usage]
+        var fields: [String: Any] = ["command": subcommand, "program": command, "arguments": arguments, "flags": Array(flags)]
         fields["allowed"] = allowed.map(Array.init)
         return try JSONDecoder().decode(ParsedArguments.self, from: LoomToolRequest.run("arguments", fields))
     }
@@ -262,14 +262,11 @@ public struct LoomPortableCommandLine {
         usageOnBadNewArgs: Bool = false
     ) throws -> CommandOutcome? {
         guard sharedCommands.contains(subcommand) else { return nil }
-        let parsed = try parseSubcommand(subcommand, arguments: arguments, flags: subcommand == "docs" ? Set(preludeFlags) : [],
-                                          command: command, usage: usageOnBadNewArgs)
+        if subcommand == "new" || subcommand == "diff" {
+            return try CommandOutcome(report: LoomToolRequest.run(subcommand, ["directory": currentDirectory.path, "arguments": arguments, "program": command, "usage": usageOnBadNewArgs]))
+        }
+        let parsed = try parseSubcommand(subcommand, arguments: arguments, flags: subcommand == "docs" ? Set(preludeFlags) : [], command: command)
         switch subcommand {
-        case "new", "diff":
-            if parsed.usage {
-                return CommandOutcome(ok: false, message: "Usage: \(command) new <screen|component|plugin> [path] [--json]\n", payload: [:], exitCode: 2, isStderr: true)
-            }
-            return try CommandOutcome(report: LoomToolRequest.run(subcommand, ["directory": currentDirectory.path, "paths": parsed.positionals, "values": parsed.values]))
         case "check":
             let env = try resolveEnvironment(parsed, host: host, currentDirectory: currentDirectory)
             let path = try parsed.positionals.first.map { try LoomPortableCheck.resolveScreen($0, root: env.root, currentDirectory: currentDirectory) }

@@ -356,6 +356,33 @@ impl Configured {
 }
 
 pub const OPTIONS: &[&str] = &["--repo", "--profile", "--prelude", "--library", "--trust"];
+pub fn file_command(
+    root: &Path,
+    name: &str,
+    args: &[String],
+    program: &str,
+    show_usage: bool,
+) -> Result<String, String> {
+    use crate::protocol::{encode, object};
+    use loom_compiler::Value;
+    let (parsed, usage) = Arguments::for_host(name, args, program, &[], show_usage)?;
+    match name {
+        "new" if usage => Ok(encode(&object([
+            ("ok", Value::Bool(false)),
+            ("exitCode", Value::Int(2)),
+            ("message", Value::string(&format!("{}\n", crate::scaffold::usage(program)))),
+        ]))),
+        "new" => crate::scaffold::hosted(root, &parsed.words),
+        "diff" => crate::elements::hosted(
+            root,
+            &parsed.words,
+            parsed.values.get("--points").copied().unwrap_or("0"),
+            parsed.values.get("--color").copied().unwrap_or("0"),
+        ),
+        _ => Err(format!("unknown file command {name}")),
+    }
+}
+
 pub fn launch(args: &[String], root: &Path, program: &str, flags: &[String]) -> Option<String> {
     use crate::protocol::{encode, object};
     use loom_compiler::Value;
@@ -448,6 +475,30 @@ mod numeric_tests {
         assert_eq!(
             options.integer("--top").unwrap_err(),
             "--top takes a positive number"
+        );
+    }
+}
+
+#[cfg(test)]
+mod file_command_tests {
+    use super::*;
+    use loom_compiler::{json, language::Fields};
+
+    #[test]
+    fn usage_and_failures_keep_the_callers_program_name() {
+        let root = Path::new(".");
+        let command = |name, args: &[String], usage| file_command(root, name, args, "local", usage);
+        let usage = command("new", &[], true).unwrap();
+        let report = json::read(usage.as_bytes(), 128, 8, true).unwrap();
+        assert_eq!(report.integer("exitCode"), Some(2));
+        assert_eq!(report.string("message"), Some("Usage: local new <screen|component|plugin> [path] [--json]\n"));
+        assert_eq!(
+            command("new", &["--json".into()], false).unwrap_err(),
+            "wrong number of arguments for local new. Run local help."
+        );
+        assert_eq!(
+            command("diff", &["a".into()], true).unwrap_err(),
+            "wrong number of arguments for local diff. Run local help."
         );
     }
 }

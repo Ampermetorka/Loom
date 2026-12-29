@@ -460,16 +460,13 @@ mod hosted {
                     ("usage", Value::Bool(usage)),
                 ])))
             }
-            "new" => scaffold::hosted(directory()?, &words(request, "paths")?),
-            "diff" => {
-                let options = request.field("values");
-                loom_tools::elements::hosted(
-                    directory()?,
-                    &words(request, "paths")?,
-                    options.string("--points").unwrap_or("0"),
-                    options.string("--color").unwrap_or("0"),
-                )
-            }
+            command @ ("new" | "diff") => loom_tools::arguments::file_command(
+                directory()?,
+                command,
+                &words(request, "arguments")?,
+                field(request, "program")?,
+                request.field("usage").is_truthy(),
+            ),
             "find" => {
                 let paths = words(request, "sources")?;
                 loom_tools::find::hosted(

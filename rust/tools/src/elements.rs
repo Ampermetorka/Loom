@@ -228,7 +228,7 @@ pub fn diff_files(before: &Path, after: &Path, points: &str, color: &str) -> Res
     ))
 }
 
-pub fn hosted(root: &Path, paths: &[String], points: &str, color: &str) -> Result<String, String> {
+pub fn hosted(root: &Path, paths: &[&str], points: &str, color: &str) -> Result<String, String> {
     let [before, after] = paths else {
         return Err("expected two trees".into());
     };
