@@ -31,6 +31,17 @@ impl Session<'_> {
         }
         self.step(&events)
     }
+
+    pub fn finish_project_changes(&mut self) -> Result<()> {
+        let result = self.project_changes(&[]);
+        self.projects_changes = false;
+        result
+    }
+
+    pub fn cancel_project_changes(&mut self) {
+        self.projects_changes = false;
+        self.frame.deferred_changes = None;
+    }
 }
 
 pub(super) fn identical(values: Values<'_>, a: Value, b: Value, remaining: &mut usize) -> Option<bool> {
