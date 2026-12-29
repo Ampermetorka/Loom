@@ -7,7 +7,11 @@ struct CompilerReply: Decodable {
     struct Reference: Decodable { let key: String, line: Int }
     let strings: [Reference]?, imports: [String]?
     let blocks: [FixtureBlock]?, fixtureError: String?
-    let lexFailure: Diagnostic?, spanning: [[Int]]?, tokens: [EditorToken]?, comments: [[Int]]?, points: [[Int]]?, end: Int?, timer: Bool?
+    struct EditorToken: Decodable, Equatable {
+        let kind: String, value: String?, start: [Int], end: Int, contentLine: Int, interpolations: [[Int]]
+    }
+
+    let lexFailure: Diagnostic?, tokens: [EditorToken]?, end: Int?, timer: Bool?
     struct Diagnostic: Decodable {
         struct Edit: Decodable { let offset: Int, old: String, new: String }
         let message: String, line: Int, column: Int, file: String?, strict: Bool, module: Bool
