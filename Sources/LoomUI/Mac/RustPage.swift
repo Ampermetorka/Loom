@@ -305,8 +305,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     func forgetMediaSlots(keepingDetached: Bool = false) {
-        for slot in borrowedSlots { slot.restore() }
-        borrowedSlots.removeAll()
+        borrowedSlots.removeAll { slot in
+            if keepingDetached, fieldLayers[ObjectIdentifier(slot.element)] != nil { return false }
+            slot.restore()
+            return true
+        }
         if keepingDetached { return }
         for control in movedMedia.values { view.applyNativePose(.identity, to: control) }
         movedMedia.removeAll()

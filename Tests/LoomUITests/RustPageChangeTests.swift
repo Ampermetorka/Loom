@@ -18,6 +18,14 @@ extension LoomDocumentModalView.HostedControl: LoomHostedGlassGroup {
     public func layout(size: CGSize) { view.frame.size = size; container.contentView?.frame = view.bounds }
 }
 
+private final class SearchInput: EmptyControl {
+    var text = "", writes: [String] = []
+    let changed: (Value) -> Void
+    init(_ changed: @escaping (Value) -> Void) { self.changed = changed }
+    override func update(_ element: Element, theme: LoomTheme, animated: Bool) { if text != element.style.text { text = element.style.text; writes.append(text) } }
+    func type(_ letter: String) { text += letter; changed(.string(text)) }
+}
+
 final class RustPageChangeTests: XCTestCase {
     override func invokeTest() { withRustUI { super.invokeTest() } }
 
@@ -1153,6 +1161,43 @@ final class RustPageChangeTests: XCTestCase {
                 XCTAssertEqual(view.runtime.value(of: "name"), .string("abc"), step)
             }
         }
+    }
+
+    private func pageWithSearch(_ look: String) throws -> (view: LoomView, input: () -> SearchInput?, scroll: (String) -> Void) {
+        weak var input: SearchInput?
+        let context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, changed in
+            let made = SearchInput(changed)
+            input = made
+            return made
+        })
+        let (view, _) = try makeHostedView(Self.fixture("rust-page-search-scroll").replacingOccurrences(of: ".lineLimit(1)", with: look), state: [:], size: CGSize(width: 200, height: 160), native: context)
+        return (view, { input }, { [unowned self] in view.handle($0); view.updateNow(); flush(view); settle() })
+    }
+
+    func testLettersStayInAFieldWhenThePageScrolls() throws {
+        for look in [".lineLimit(1)", ".lineLimit(3)", ".secure(true)"] {
+            let (view, input, scroll) = try pageWithSearch(look)
+            for text in ["a", "ab", "abc"] {
+                try XCTUnwrap(input()).type(String(XCTUnwrap(text.last))); view.updateNow(); flush(view); settle()
+                scroll("find")
+                XCTAssertEqual(input()?.text, text, look); XCTAssertEqual(view.value(of: "query"), .string(text), look)
+            }
+            XCTAssertEqual(input()?.writes, [], look)
+        }
+    }
+
+    func testTextSetByThePageWinsOverLettersWhenThePageScrolls() throws {
+        for (event, text) in [("clear", ""), ("pick", "picked"), ("move", "a"), ("replace", "other")] { for isDrawn in [true, false] {
+            let step = "\(event), drawn \(isDrawn)"
+            let (view, input, scroll) = try pageWithSearch(".lineLimit(1)")
+            try XCTUnwrap(input()).type("a")
+            if isDrawn { view.updateNow(); flush(view); settle() }
+            scroll(event)
+            XCTAssertEqual(input()?.text, text, step)
+            try XCTUnwrap(input()).type("b"); view.updateNow(); flush(view); settle()
+            scroll("find")
+            XCTAssertEqual(input()?.text, text + "b", step)
+        } }
     }
 
     func testASearchOrTokenFieldThatAppearsLaterIsUsedWithTheMouse() throws {
