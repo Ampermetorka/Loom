@@ -418,9 +418,10 @@ impl StepFills {
         let mut drawing = Self::default();
         let (area, local) = (chart.plot, chart.local_plot);
         let secondary = packed(theme.token("secondary"), 1.);
-        let mut colors = Self::chart_colors(snapshot, &chart.colors);
+        let colors = Self::chart_colors(snapshot, &chart.colors);
+        let mut line_colors = colors.clone();
         if let Some(motion) = source.motion {
-            for (color, &weight) in colors.iter_mut().zip(&motion.weights) {
+            for (color, &weight) in line_colors.iter_mut().zip(&motion.weights) {
                 let alpha = (f64::from(*color & 255) * weight).round() as u32;
                 *color = *color & !255 | alpha.min(255);
             }
@@ -462,7 +463,8 @@ impl StepFills {
         }
         if let Some(alpha) = fill_alpha {
             for (index, points) in chart.strokes.iter().rev() {
-                let (Some(&color), [first, .., last]) = (colors.get(*index), points.as_slice())
+                let (Some(&color), [first, .., last]) =
+                    (line_colors.get(*index), points.as_slice())
                 else {
                     continue;
                 };
@@ -530,7 +532,7 @@ impl StepFills {
             drawing.chart_bars(area, &colors, chart.bars)?;
         }
         for (index, points) in chart.strokes {
-            if let Some(&color) = colors.get(index) {
+            if let Some(&color) = line_colors.get(index) {
                 drawing.chart_line(
                     area,
                     points.iter().map(|p| (p.x, p.y)),

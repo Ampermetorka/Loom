@@ -9020,6 +9020,112 @@ Chart(type: .{kind}, series: [["id": "visits", "values": high ? [10, 11, 13] : [
 }
 
 #[test]
+fn a_hidden_series_narrows_in_its_own_colour_and_only_a_line_fades() {
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::{page::{Page, Surface}, session::Event};
+    let bounds = Frame { x: 0., y: 0., width: 240., height: 260. };
+    let label = |text: &str, _, _| Ok(Label { block: 1, width: text.len() as f64 * 6., height: 12., ascent: 9. });
+    for kind in ["bars", "stackedBars", "stackedArea", "percent", "line", "area", "step"] {
+        let bytes = compiled(&format!(r##"
+state all = true
+on press() {{ all = !all }}
+Chart(type: .{kind}, series: [
+    ["id": "a", "color": "#ff0000", "values": [10, 40, 20]],
+    ["id": "b", "color": "#0000ff", "values": [5, 15, 30]]
+], x: [1704067200, 1704153600, 1704240000], visible: all ? ["a", "b"] : ["a"]).frame(width: 240, height: 260)
+"##));
+        let mut surface = Surface { viewport: Size { width: 240., height: 260. }, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let hidden = |page: &Page<'_>| {
+            let snap = page.snapshot().unwrap();
+            let commands = &snap.display.drawing().unwrap().commands;
+            let chart = commands.iter().find_map(|c| c.chart(snap.session, snap.layout).unwrap()).unwrap();
+            let drawing = StepFills::step_chart(&chart, &snap, bounds, label).unwrap().unwrap();
+            let list = drawing.list();
+            let (mut area, mut alphas) = (0., Vec::new());
+            for quad in list.quads.iter().filter(|quad| quad.color >> 8 == 0x0000ff) {
+                area += quad.shape.frame.width * quad.shape.frame.height;
+                alphas.push(quad.color & 255);
+            }
+            for path in list.paths.iter().filter(|path| path.gradient.is_none() && path.color >> 8 == 0x0000ff) {
+                let points = &list.coordinates[path.coordinates.start as usize..][..path.coordinates.count as usize];
+                let points: Vec<_> = points.chunks_exact(2).map(|p| [f64::from(p[0]), f64::from(p[1])]).collect();
+                let edges = points.iter().zip(points.iter().cycle().skip(1));
+                area += edges.map(|(a, b)| (a[0] * b[1] - b[0] * a[1]) / 2.).sum::<f64>().abs();
+                alphas.push(path.color & 255);
+            }
+            (area, alphas)
+        };
+        let (full, alphas) = hidden(&page);
+        assert!(!alphas.is_empty() && alphas.iter().all(|&alpha| alpha == 255), "{kind}: {alphas:?}");
+        surface.now = 5.;
+        page.step(&[Event::Handler("press", &[])], &[], surface, &mut Room).unwrap();
+        surface.now = 5.05;
+        page.step(&[], &[], surface, &mut Room).unwrap();
+        let (narrow, alphas) = hidden(&page);
+        assert!(!alphas.is_empty(), "{kind}");
+        if ["line", "area", "step"].contains(&kind) {
+            assert!(alphas.iter().all(|&alpha| alpha == 104), "{kind}: {alphas:?}");
+        } else {
+            assert!(narrow > 0. && narrow < full * 0.8, "{kind}: {narrow} of {full}");
+            assert!(alphas.iter().all(|&alpha| alpha == 255), "{kind}: {alphas:?}");
+        }
+        for _ in 0..40 {
+            surface.now += 0.05;
+            page.step(&[], &[], surface, &mut Room).unwrap();
+        }
+        let (gone, alphas) = hidden(&page);
+        assert!(gone < 1e-3 || alphas.iter().all(|&alpha| alpha == 0), "{kind}: {gone} {alphas:?}");
+        assert!(!page.motion_schedule().0, "{kind}");
+    }
+}
+
+#[test]
+fn a_returning_series_has_its_labels_and_dots_in_full_colour_at_once() {
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::{
+        controls::{Point, actions::Tap, batch::{Input, TimedInput}},
+        page::{Page, Surface}, session::Event,
+    };
+    let bytes = compiled(r##"
+state all = false
+on press() { all = !all }
+Chart(type: .line, series: [
+    ["id": "a", "color": "#ff0000", "values": [10, 40, 20]],
+    ["id": "b", "color": "#0000ff", "values": [500, 1500, 3000]]
+], x: [1704067200, 1704153600, 1704240000], visible: all ? ["a", "b"] : ["a"],
+    options: ["dualAxis": true]).frame(width: 240, height: 260)
+"##);
+    let mut surface = Surface { viewport: Size { width: 240., height: 260. }, now: 1., ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let point = Point { x: 120., y: 200. };
+    let hover = TimedInput { time: 1., event: Input::Hover { point, leave_local: None, content_changed: false } };
+    let tap = |_, _, _| Tap { local: point, window: point, modifiers: 0 };
+    page.step_inputs(&[], &[hover], surface, &mut Room, tap).unwrap();
+    let blue = |page: &Page<'_>| {
+        let snap = page.snapshot().unwrap();
+        let commands = &snap.display.drawing().unwrap().commands;
+        let chart = commands.iter().find_map(|c| c.chart(snap.session, snap.layout).unwrap()).unwrap();
+        let label = |text: &str, _, _| Ok(Label { block: 1, width: text.len() as f64 * 6., height: 12., ascent: 9. });
+        let bounds = Frame { x: 0., y: 0., width: 240., height: 260. };
+        let drawing = StepFills::step_chart(&chart, &snap, bounds, label).unwrap().unwrap();
+        let list = drawing.list();
+        let own = |colors: &mut dyn Iterator<Item = u32>| colors.filter(|c| c >> 8 == 0x0000ff).map(|c| c & 255).collect::<Vec<_>>();
+        [
+            own(&mut list.paths.iter().map(|path| path.color)),
+            own(&mut list.text.iter().filter_map(|line| line.tint)),
+            own(&mut list.quads.iter().filter(|quad| quad.border > 0.).map(|quad| quad.border_color)),
+        ]
+    };
+    assert_eq!(blue(&page), [vec![], vec![], vec![]]);
+    surface.now = 5.;
+    page.step(&[Event::Handler("press", &[])], &[], surface, &mut Room).unwrap();
+    surface.now = 5.05;
+    page.step(&[], &[], surface, &mut Room).unwrap();
+    assert_eq!(blue(&page), [vec![151], vec![255; 4], vec![255]]);
+}
+
+#[test]
 fn page_motion_arrivals_go_once_to_the_host_when_the_document_has_no_handler() {
     use loom_runtime::{page::{Page, Surface}, session::Input};
     let bytes = compiled(r#"
