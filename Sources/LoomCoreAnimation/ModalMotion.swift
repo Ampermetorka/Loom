@@ -14,16 +14,10 @@ package typealias ModalMotion = LoomModalMotion
 extension LoomModalMotion {
     package typealias Spring = LoomModalSpring
     package typealias Springs = (position: Spring, width: Spring, height: Spring)
-    package typealias Channel = LoomModalChannel
 
     package init(control: CGRect, modal: CGRect, opening: Bool, startingFrame: CGRect? = nil, springs: Springs) {
         self = loom_modal_motion(LoomControlRect(control), LoomControlRect(modal), opening, LoomControlRect(startingFrame ?? modal),
                                    springs.position, springs.width, springs.height)
-    }
-
-    package var channels: [Channel] {
-        let (x, y, width, height) = tracks
-        return [x, y, width, height]
     }
 
     package var modal: CGRect { target.frame }
@@ -48,22 +42,4 @@ extension LoomModalMotion {
         let sample = loom_modal_sample(self, fraction)
         return (sample.rect.frame, sample.fraction)
     }
-
-    package func sizeFraction(width: CGFloat, height: CGFloat) -> CGFloat {
-        loom_modal_size_fraction(self, width, height)
-    }
-
-    package static func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
-        loom_modal_smoothstep(edge0, edge1, x)
-    }
-}
-
-package extension LoomModalChannel {
-    init(from: CGFloat, to: CGFloat, spring: LoomModalSpring, tolerance: CGFloat, initialVelocity: CGFloat = 0) {
-        self.init(from: from, to: to, spring: spring, tolerance: tolerance, initial_velocity: initialVelocity)
-    }
-
-    func value(at time: Double) -> CGFloat { loom_modal_value(self, time) }
-    func velocity(at time: Double) -> CGFloat { loom_modal_velocity(self, time) }
-    var settlingTime: Double { loom_modal_settling(self) }
 }

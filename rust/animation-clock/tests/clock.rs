@@ -1,6 +1,6 @@
 use loom_animation_clock::{
-    Change, Completion, Easing, FrameClockRegistry, FramePacer, Frames, Keyframe, Kind, LayerId, LayerState, Output, Preset, Property, Reason,
-    ResidualMotion, Segment, StrokeKeyframes, Timeline, Timing, bezier, residual_spring,
+    Change, Completion, Curve, Easing, FrameClockRegistry, FramePacer, Frames, Key, Keyframe, Kind, LayerId, LayerState, Output, Preset, Property,
+    Reason, ResidualMotion, ScalarTrack, Segment, StrokeKeyframes, Timeline, Timing, Values, bezier, residual_spring,
 };
 use std::sync::Arc;
 
@@ -354,7 +354,6 @@ fn registry_finds_live_ids_across_gaps() {
 
 #[test]
 fn scalar_easing_matches_bisection_at_and_around_cell_boundaries() {
-    use loom_animation_clock::{Curve, ScalarTrack, Values};
     let step = 1.0 / (1 << 24) as f64;
     for (curve, x1) in [(Curve::EaseOut, 0.0), (Curve::EaseInOut, 0.42)] {
         let track = ScalarTrack::new(Values::Tween(0.0, 1.0), 1.0, curve, false);
@@ -806,4 +805,37 @@ fn settling_duration_uses_core_animation_defaults_for_rejected_values() {
         let duration = Timing::settling_duration(mass, stiffness, damping);
         assert!((duration / seconds - 1.).abs() < 1e-12, "{mass} {stiffness} {damping}: {duration}");
     }
+}
+
+#[test]
+fn delayed_copies_sample_the_same_repeating_track() {
+    let keys = vec![Key { at: 0., value: 0. }, Key { at: 0.5, value: 1. }, Key { at: 1., value: 0. }];
+    let track = ScalarTrack::new(Values::Keyframes(keys), 2., Curve::Linear, true);
+    assert_eq!(track.sample(2.25), Some(0.25));
+    assert_eq!(track.sample(0.75), Some(0.75));
+    assert_eq!(track.sample(-1.), Some(0.));
+    assert_eq!(track.sample(2.), Some(0.));
+}
+
+#[test]
+fn easing_and_invalid_tracks() {
+    let fade = ScalarTrack::new(Values::Tween(1., 0.), 1., Curve::EaseOut, false);
+    assert!((fade.sample(0.5).unwrap() - 0.31536).abs() <= 0.00001);
+    assert_eq!(fade.sample(3.), Some(0.));
+    let trim = ScalarTrack::new(Values::Tween(0., 1.), 2., Curve::EaseInOut, false);
+    assert!((trim.sample(1.).unwrap() - 0.5).abs() <= 0.000001);
+    assert_eq!(trim.sample(f64::NAN), None);
+    assert!(!ScalarTrack::new(Values::Tween(0., 1.), 0., Curve::Linear, false).is_valid());
+    let keys = vec![Key { at: 0., value: 0. }, Key { at: 0., value: 1. }, Key { at: 1., value: 1. }];
+    assert!(!ScalarTrack::new(Values::Keyframes(keys), 1., Curve::Linear, false).is_valid());
+}
+
+#[test]
+fn repeating_track_wraps_only_at_the_boundary() {
+    let duration = 0.1;
+    let track = ScalarTrack::new(Values::Tween(0., 1.), duration, Curve::Linear, true);
+    let boundary = 5. * duration;
+    assert!(track.sample(boundary.next_down()).unwrap() > 0.99);
+    assert_eq!(track.sample(boundary), Some(0.));
+    assert!(track.sample(boundary.next_up()).unwrap() < 0.01);
 }

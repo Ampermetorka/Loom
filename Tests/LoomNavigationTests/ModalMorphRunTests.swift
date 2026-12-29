@@ -58,11 +58,12 @@ final class ModalMorphRunTests: XCTestCase {
 
     func testAnAnimationReplacedByARetargetDoesNotFinishTheMorph() throws {
         var run = ModalMorphRun(opening: true, landsLive: false)
-        let first = run.play(motion())
+        let original = motion()
+        let first = run.play(original)
         let target = modal.insetBy(dx: 10, dy: 20)
         let next = try XCTUnwrap(run.retargeted(to: target, springs: springs) { 0.1 })
         XCTAssertEqual(next.modal, target)
-        XCTAssertEqual(next.sample(at: 0).rect.midX, motion().channels[0].value(at: 0.1), accuracy: 0.0001)
+        XCTAssertEqual(next.sample(at: 0).rect.midX, original.sample(at: 0.1 / original.duration).rect.midX, accuracy: 0.0001)
         let second = run.play(next)
         XCTAssertEqual(run.stopped(first), .outdated)
         XCTAssertEqual(run.stopped(second), .finishes)

@@ -60,7 +60,6 @@ double loom_clock_settling(double mass, double stiffness, double damping);
 double loom_clock_settling_duration(double mass, double stiffness, double damping);
 double loom_clock_bezier(double a, double b, double c, double d, double progress);
 double loom_clock_snap(double a, double b, double c, double d, double progress);
-double loom_clock_remaining(double omega, double damping, double velocity, double time);
 double loom_clock_residual(double mass, double stiffness, double damping, double velocity, double time);
 double loom_clock_spring_progress(double mass, double stiffness, double damping, double span, double duration, double time);
 typedef struct { double x, y, width, height; bool starts, moves, changesHeight, changesWidth; } LoomResidualShift;
@@ -68,7 +67,6 @@ LoomResidualShift loom_residual_motion(double fx, double fy, double tx, double t
 LoomResidualShift loom_residual_fold(LoomResidualShift motion, uint8_t side, double first, double second, double left);
 double loom_residual_elapsed(double begin, double now);
 bool loom_residual_disturbs(const uint8_t *path, size_t length);
-double loom_clock_phase(uint8_t curve, double elapsed, double duration, bool repeats);
 double loom_clock_preset(uint8_t preset, double duration, double time);
 
 typedef struct { intptr_t width, height; } LoomModalPixels;
@@ -104,12 +102,7 @@ bool loom_modal_can_retarget(LoomModalMotion motion, LoomControlRect modal);
 LoomModalMotion loom_modal_retarget(LoomModalMotion motion, LoomControlRect modal, double elapsed, LoomModalSpring position, LoomModalSpring width, LoomModalSpring height);
 LoomModalSample loom_modal_sample(LoomModalMotion motion, double fraction);
 LoomModalPlayback loom_modal_playback(LoomModalMotion motion, double scale);
-double loom_modal_size_fraction(LoomModalMotion motion, double width, double height);
-double loom_modal_value(LoomModalChannel channel, double time);
-double loom_modal_velocity(LoomModalChannel channel, double time);
-double loom_modal_settling(LoomModalChannel channel);
 double loom_modal_elapsed(double now, double begin, double scale);
-double loom_modal_smoothstep(double start, double end, double value);
 
 typedef struct { double width, height; } LoomModalSize;
 typedef struct { double x, y; } LoomModalPoint;

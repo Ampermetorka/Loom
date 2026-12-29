@@ -7,11 +7,11 @@ mod text_path;
 
 use super::{Number, guard, lend, lend_written};
 use loom_animation_clock::{
-    self as clock, Curve, FramePacer, Kind, Preset, RatePreference, ResidualMotion, Timing,
+    self as clock, FramePacer, Kind, Preset, RatePreference, ResidualMotion, Timing,
 };
 use loom_motion::{
     Rect,
-    modal::{self, Channel, ModalMotion, Spring},
+    modal::{self, ModalMotion, Spring},
 };
 
 impl Number for FramePacer {}
@@ -165,20 +165,10 @@ control_calls! {
         Timing::settling_duration(mass, stiffness, damping);
     fn loom_clock_bezier(a:f64, b:f64, c:f64, d:f64, progress:f64) -> f64 = 0., clock::bezier(a, b, c, d, progress);
     fn loom_clock_snap(a:f64, b:f64, c:f64, d:f64, progress:f64) -> f64 = 0., clock::snapping_bezier(a, b, c, d, progress);
-    fn loom_clock_remaining(omega:f64, damping:f64, velocity:f64, time:f64) -> f64 = 0.,
-        clock::remaining(omega, damping, velocity, time);
     fn loom_clock_residual(mass:f64, stiffness:f64, damping:f64, velocity:f64, time:f64) -> f64 = 0.,
         clock::residual_spring(mass, stiffness, damping, velocity, time);
     fn loom_clock_spring_progress(mass:f64, stiffness:f64, damping:f64, span:f64, duration:f64, time:f64) -> f64 = 0.,
         Timing::new(Kind::Spring { mass, stiffness, damping, spring_duration: span }, duration, 0.).progress(time);
-    fn loom_clock_phase(curve:u8, elapsed:f64, duration:f64, repeats:bool) -> f64 = 0., {
-        let curve = match curve {
-            1 => Curve::EaseOut,
-            2 => Curve::EaseInOut,
-            _ => Curve::Linear,
-        };
-        curve.phase(elapsed, duration, repeats)
-    };
     fn loom_clock_preset(preset:u8, duration:f64, time:f64) -> f64 = 0., {
         let kind = match preset {
             0 => Preset::Linear,
@@ -205,12 +195,7 @@ control_calls! {
         let (duration, count) = motion.playback(scale);
         Playback { duration, count }
     };
-    fn loom_modal_size_fraction(motion:ModalMotion, width:f64, height:f64) -> f64 = 0., motion.size_fraction(width, height);
-    fn loom_modal_value(channel:Channel, time:f64) -> f64 = 0., channel.value(time);
-    fn loom_modal_velocity(channel:Channel, time:f64) -> f64 = 0., channel.velocity(time);
-    fn loom_modal_settling(channel:Channel) -> f64 = 0., channel.settling_time();
     fn loom_modal_elapsed(now:f64, begin:f64, scale:f64) -> f64 = 0., modal::elapsed(now, begin, scale);
-    fn loom_modal_smoothstep(start:f64, end:f64, value:f64) -> f64 = 0., modal::smoothstep(start, end, value);
 }
 
 use loom_motion::{Point, Size, modal::{Corners, Landing, ModalMorphFrame, ModalMorphPlayer, ModalMorphStyle, Morph, PlayerConfig}};

@@ -1,5 +1,3 @@
-import CLoomBridge
-
 extension LoomScalarTrack {
     public var isValid: Bool {
         guard duration.isFinite, duration > 0 else { return false }
@@ -14,22 +12,6 @@ extension LoomScalarTrack {
                 previous = key.at
             }
             return true
-        }
-    }
-
-    public func sample(elapsed: Double) -> Double? {
-        guard elapsed.isFinite, isValid else { return nil }
-        let t = loom_clock_phase(curve == .linear ? 0 : curve == .easeOut ? 1 : 2, elapsed, duration, repeats)
-        switch values {
-        case let .tween(from, to):
-            return (1 - t) * from + t * to
-        case let .keyframes(keys):
-            for i in 1..<keys.count where keys[i].at >= t {
-                let a = keys[i - 1], b = keys[i]
-                let u = (t - a.at) / (b.at - a.at)
-                return (1 - u) * a.value + u * b.value
-            }
-            return keys.last?.value
         }
     }
 }

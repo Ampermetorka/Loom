@@ -11,17 +11,6 @@ final class ModalMotionTests: XCTestCase {
         .init(omega: 19, damping: 0.76)
     )
 
-    func testUnderdampedChannelCarriesInitialVelocityAndSettlesAfterOvershoot() {
-        let channel = ModalMotion.Channel(from: 10, to: 50, spring: springs.position, tolerance: 0.2, initialVelocity: -30)
-        XCTAssertEqual(channel.value(at: 0), 10)
-        XCTAssertEqual(channel.velocity(at: 0), -30)
-        XCTAssertEqual(channel.value(at: 0.1), 36.84034349331269, accuracy: 1e-10)
-        XCTAssertEqual(channel.velocity(at: 0.1), 251.16694161974942, accuracy: 1e-10)
-        XCTAssertEqual(channel.settlingTime, 43.0 / 120, accuracy: 1e-12)
-        XCTAssertGreaterThan(channel.value(at: 42.0 / 120), 50.2)
-        XCTAssertLessThan(channel.value(at: channel.settlingTime), 50.2)
-    }
-
     func testPlaybackCapsSlowMotionAndSnapsLastSampleToTarget() {
         let slow = ModalMotion.Spring(omega: 0.1, damping: 1)
         let motion = ModalMotion(control: control, modal: modal, opening: true, springs: (slow, springs.width, springs.height))
@@ -57,15 +46,22 @@ final class ModalMotionTests: XCTestCase {
         XCTAssertEqual(motion.sample(at: 0.125).rect.width, 96.9512515198134, accuracy: 1e-9)
         XCTAssertEqual(motion.sample(at: 0.125).rect.height, 70.94645637620977, accuracy: 1e-9)
         let next = motion.retargeted(to: target, at: time, springs: springs)
-        for (before, after) in zip(motion.channels, next.channels) {
-            XCTAssertEqual(after.value(at: 0), before.value(at: time), accuracy: 1e-10)
-            XCTAssertEqual(after.velocity(at: 0), before.velocity(at: time), accuracy: 1e-10)
-        }
+        let before = motion.sample(at: 0.125).rect
+        let after = next.sample(at: 0).rect
+        XCTAssertEqual(after.midX, before.midX, accuracy: 1e-10)
+        XCTAssertEqual(after.midY, before.midY, accuracy: 1e-10)
+        XCTAssertEqual(after.width, before.width, accuracy: 1e-10)
+        XCTAssertEqual(after.height, before.height, accuracy: 1e-10)
+        XCTAssertEqual(next.tracks.0.initial_velocity, 1676.526824254689, accuracy: 1e-10)
+        XCTAssertEqual(next.tracks.1.initial_velocity, 2069.9974054573204, accuracy: 1e-10)
+        XCTAssertEqual(next.tracks.2.initial_velocity, 1945.7736104042858, accuracy: 1e-10)
+        XCTAssertEqual(next.tracks.3.initial_velocity, 829.2159646109561, accuracy: 1e-10)
         XCTAssertEqual(next.sample(at: 0).sizeFraction, motion.sample(at: 0.125).sizeFraction, accuracy: 1e-10)
         XCTAssertEqual(next.sample(at: 1).rect, target)
         let settled = motion.retargeted(to: target, at: motion.duration, springs: springs)
         XCTAssertEqual(settled.sample(at: 0).rect, modal)
         XCTAssertEqual(settled.sample(at: 0).sizeFraction, 1)
-        XCTAssertTrue(settled.channels.allSatisfy { $0.velocity(at: 0) == 0 })
+        let (x, y, width, height) = settled.tracks
+        XCTAssertTrue([x, y, width, height].allSatisfy { $0.initial_velocity == 0 })
     }
 }
