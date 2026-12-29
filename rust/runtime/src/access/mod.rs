@@ -738,14 +738,14 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         Ok(())
     }
 
-    fn scrolling(&mut self, e: u32, parent: Option<u32>) -> Result<()> {
+    fn scrolling(&mut self, e: u32, parent: Option<u32>) -> Result<bool> {
         let tree = &self.page.layout.tree;
         if tree.is_pager(e) {
-            return Ok(());
+            return Ok(false);
         }
         let position = scroll_position(tree, e).0;
         if position.furthest <= 0. {
-            return Ok(());
+            return Ok(false);
         }
         if self.nodes.len() >= MAX_NODES {
             return Err(Error::Limit("access nodes"));
@@ -755,7 +755,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
             element: e,
             instance,
             parent,
-            role: Role::ScrollBar,
+            role: if self.drawn_controls { Role::ScrollBar } else { Role::ScrollArea },
             label: self.string(e, key::LABEL)?,
             value: None,
             number: Some(position.scrolled_percent()),
@@ -765,7 +765,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
             focused: false,
             link: None,
         });
-        Ok(())
+        Ok(true)
     }
 
     fn tokens(&mut self, e: u32, parent: Option<u32>) -> Result<()> {
@@ -858,11 +858,13 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         if self.drawn_controls && self.kind(e) == Kind::TokenField {
             self.tokens(e, parent)?;
         }
-        if self.drawn_controls && traits.role.is_empty() && matches!(self.kind(e), Kind::Scroll | Kind::HScroll) {
-            self.scrolling(e, parent)?;
-        }
+        let scrolls = traits.role.is_empty()
+            && matches!(self.kind(e), Kind::Scroll | Kind::HScroll)
+            && self.scrolling(e, parent)?;
         let mut parent = parent;
-        if let Some(role) = self.role(e, &mut traits)? {
+        if scrolls && !self.drawn_controls {
+            parent = Some(self.nodes.len() as u32 - 1);
+        } else if let Some(role) = self.role(e, &mut traits)? {
             if self.nodes.len() >= MAX_NODES {
                 return Err(Error::Limit("access nodes"));
             }

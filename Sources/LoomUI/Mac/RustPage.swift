@@ -871,7 +871,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         display.sceneModel = scene?.usesPageScene == true ? scene?.sceneModel : nil
         display.sceneChanged = { [weak self] in self?.resources += 1; self?.sync(.update) }
         let runtime = view.runtime, theme = view.appliedTheme
-        spokenItems.removeAll(); spokenScroll = nil; spokenRowName = ""
+        spokenItems.removeAll(); spokenRowName = ""
         let colors = LoomRustSession.colors(theme)
         let current = currentSurface(); surface = current
         guard let session = runtime.pageSession else { return false }
@@ -1639,15 +1639,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return window.convertToScreen(view.convert(r, to: nil))
     }
 
-    private var spokenScroll: LoomAccessibilityElement?
-    func scrollArea() -> LoomAccessibilityElement? {
-        let root: Element = view.runtime.root
-        guard root.isScrollArea, root.style.accessibilityRole.isEmpty, !view.runtime.lazyForEaches.isEmpty else { return nil }
-        let area = spokenScroll ?? LoomAccessibilityElement()
-        area.scrollArea = true; spokenScroll = area
-        return area.adopted(by: view, root, parent: view)
-    }
-
     private var spokenItems: [UInt64: Element] = [:]
     private func inputTarget(node: Int, index: Int, identity: UInt64, keeping previous: Element?) -> Element? {
         guard var reply = observe([.string("inputTarget"), .int(index), .int(Int(truncatingIfNeeded: identity))]) else { return nil }
@@ -1688,7 +1679,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             guard let node = reader.integer(4),
                   let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
                   let enabled = reader.byte(), let focused = reader.byte(), let linked = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
-            let placed = media.mounts[identity]?.element ?? drawn[identity << 8 | UInt64(LoomMacResource.media.rawValue)]?.elements.first ?? fieldOwner(identity)
+            let placed = media.mounts[identity]?.element ?? drawn[identity << 8 | UInt64(LoomMacResource.media.rawValue)]?.elements.first ?? fieldOwner(identity) ?? places.first { $0.instance == index }?.element
             guard let item = placed ?? inputTarget(node: Int(node), index: index, identity: identity, keeping: spokenItems[identity]) else { return nil }
             let needsBox = item.kind == .text && (item.style.onTextAction != nil || view.usesAccessibilityLinkFrames || LoomHostText.id(item.style.spans) != nil)
             let element = needsBox ? text(identity: identity) ?? item : item

@@ -3558,6 +3558,50 @@ ZStack {{
     }
 
     #[test]
+    fn a_scroll_that_moves_is_spoken_as_an_area_around_its_own_parts() {
+        use loom_runtime::access::Role;
+        let source = |width: u32, role: &str| format!(r#"ScrollView {{
+    VStack(spacing: 0) {{
+        ScrollView(.horizontal) {{
+            Rect().frame(width: {width}, height: 50).accessibilityLabel("Browse").onTap {{ }}
+        }}.frame(width: 200, height: 50).accessibility("Reactions", role: "{role}")
+        Rect().frame(width: 200, height: 2000)
+        Rect().frame(width: 200, height: 50).accessibilityLabel("Last").onTap {{ }}
+    }}
+}}"#);
+        let surface = SpokenSurface {
+            bounds: crate::scroll::ControlRect { width: 420., height: 1360., ..Default::default() },
+            slide: u32::MAX, shown: 0.,
+        };
+        let read = |width, role: &str| {
+            let id = test_page(&source(width, role));
+            let rows = {
+                let handle = find::<PageHandle>(id).unwrap();
+                let mut guard = handle.try_lock().unwrap();
+                guard.as_mut().unwrap().page.spoken_nodes(&Spoken(false, None)).unwrap()
+            };
+            let hits = [(20., 30.), (20., 600.)].map(|(x, y)| {
+                let answer = spoken_tree(id, false, surface, x, y, u64::MAX);
+                let data = crate::find::<Vec<u8>>(answer.id).unwrap();
+                assert!(crate::free(answer.id));
+                u32::from_le_bytes(data[4..8].try_into().unwrap())
+            });
+            assert!(crate::free(id));
+            (rows.into_iter().map(|n| (n.role, n.label, n.parent)).collect::<Vec<_>>(), hits)
+        };
+        let row = |role, label: &str, parent| (role, label.to_owned(), parent);
+        assert_eq!(read(400, ""), (vec![
+            row(Role::ScrollArea, "", None),
+            row(Role::ScrollArea, "Reactions", Some(0)),
+            row(Role::Button, "Browse", Some(1)),
+            row(Role::Button, "Last", Some(0)),
+        ], [2, 0]));
+        let still = vec![row(Role::ScrollArea, "", None), row(Role::Button, "Browse", Some(0)), row(Role::Button, "Last", Some(0))];
+        assert_eq!(read(100, ""), (still, [1, 0]));
+        assert_eq!(read(400, "groupWithChildren").0[1..3], [row(Role::Group, "Reactions", Some(0)), row(Role::Button, "Browse", Some(1))]);
+    }
+
+    #[test]
     fn only_an_unnamed_toggle_inherits_the_full_row_label() {
         for (label, expected) in [("", "Anna, Accept"), (r#".accessibilityLabel("Anna")"#, "Anna")] {
             let id = test_page(&format!(r#"state on = true
