@@ -79,6 +79,18 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(current["exports"], {"first", "second", "third", "fourth", "fifth"})
         self.assertEqual(current["selectors"], {"second.operation"})
 
+    def test_ffi_names_are_the_external_names(self):
+        self.source.write_text('''
+            #[ffi_export(rename = "first")] fn open_path() {}
+            #[safer_ffi::ffi_export(rename = "second")] fn open_bytes(ask: extern "C" fn()) {}
+        ''')
+        current = self.inventory()
+        self.assertEqual(current["exports"], {"first", "second"})
+        self.assertEqual(current["callbacks"], {"second.ask"})
+        self.source.write_text('#[unsafe(export_name = concat!("loom_", "go"))] fn internal() {}')
+        with self.assertRaisesRegex(ValueError, "unsupported export name"):
+            self.inventory()
+
     def test_callback_slots_are_independent(self):
         self.source.write_text('''
             type Ask = extern "C" fn(u32);

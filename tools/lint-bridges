@@ -77,9 +77,10 @@ def functions(text):
         attributes, end = group(text, attr.end() - 1)
         if not EXPORT.search(re.sub(r'"[^"]*"', "", attributes)):
             continue
-        name = re.search(r'\bexport_name\s*=\s*"([^"]+)"', attributes)
-        if "export_name" in attributes and not name:
-            raise ValueError("unsupported export_name " + attributes)
+        naming = r"export_name|rename" if "ffi_export" in attributes else "export_name"
+        name = re.search(rf'\b(?:{naming})\s*=\s*"([^"]+)"', attributes)
+        if not name and re.search(rf"\b(?:{naming})\s*=", attributes):
+            raise ValueError("unsupported export name " + attributes)
         item = re.compile(r"\b(fn|static|const(?!\s+(?:unsafe|extern|fn)\b)|struct|enum)\b\s+(?:r#)?(\$?\w+)").search(text, end)
         if not item:
             raise ValueError("missing exported item after " + attributes)
