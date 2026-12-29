@@ -1,5 +1,5 @@
 use super::deliveries::{self, Queue};
-pub(crate) use super::deliveries::{Envelope, Message, envelope, message, sleep};
+pub(crate) use super::deliveries::sleep;
 use std::sync::{Mutex, PoisonError};
 
 #[derive(Default)]
@@ -36,11 +36,10 @@ pub fn cancel(id: u64, token: u64) {
     access(id, |clock| clock.queue.cancel(token))
 }
 
-pub fn end(time: f64, millis: f64) -> f64 {
-    deliveries::end(time, millis).unwrap_or(f64::NAN)
-}
-
-pub fn next(id: u64, end: f64, delivered: usize) -> Due {
+pub fn next(id: u64, start: f64, millis: f64, delivered: usize) -> Due {
+    let Ok(end) = deliveries::end(start, millis) else {
+        return Due { token: 0, time: f64::NAN };
+    };
     access(id, |clock| {
         let queue = &mut clock.queue;
         let Some((time, _)) = queue.due(end) else {
@@ -107,4 +106,23 @@ pub fn empty(kind: &str) -> u8 {
         _ if kind.starts_with('{') => 6,
         _ => 0,
     }
+}
+
+use loom_compiler::{Record, Value, json};
+use loom_runtime::session::{Input, packet};
+
+pub fn bind(_: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
+    crate::bytes(|| {
+        packet::unpacked(input, 2_000_032, |input| {
+            let Input::List([Input::Bool(live), Input::Record(scripts)]) = input else {
+                return None;
+            };
+            let compiled = scripts
+                .iter()
+                .map(|(name, script)| ((*name).into(), deliveries::bind_script(*script, *live)));
+            let mut text = String::new();
+            json::write_value(&Value::Record(Record::from_pairs(compiled)), &mut text);
+            Some(text.into_bytes())
+        })?
+    })
 }

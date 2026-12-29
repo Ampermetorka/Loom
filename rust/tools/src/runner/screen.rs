@@ -1,6 +1,6 @@
 use super::{
     Prepared,
-    deliveries::{self, Queue},
+    deliveries::{self, Queue, Script},
     expression::Resolver,
     locale::Formats,
     mocks::Mocks,
@@ -95,28 +95,6 @@ fn slot(doc: &Document, name: &str) -> Result<SlotId, String> {
         .map(|i| SlotId(i as u32))
         .ok_or_else(|| format!("unknown state slot {name}"))
 }
-fn envelope(script: &Value) -> deliveries::Envelope {
-    deliveries::envelope(
-        script.contains("value"),
-        script.contains("reply"),
-        script.contains("replies"),
-        script.contains("publish"),
-        script.contains("error"),
-    )
-}
-
-fn milliseconds(v: &Value) -> f64 {
-    if !v.contains("delayMs") {
-        return 0.;
-    }
-    v.field("delayMs").as_double().unwrap_or(f64::NAN)
-}
-
-fn delay(v: &Value, name: &str) -> Result<f64, String> {
-    deliveries::delay(milliseconds(v))
-        .ok_or_else(|| format!("{name}: delayMs is out of range"))
-}
-
 fn records(value: &Value) -> impl Iterator<Item = &Value> {
     value
         .as_list()
@@ -759,23 +737,18 @@ impl Screen<'_> {
                         .retain(|p| !matches!(p.target,Target::Source(s,_) if s == slot));
                     if let Some(script) = script {
                         if self.journal.is_none() {
-                            let plan = envelope(script);
+                            let plan = script.envelope();
                             if plan.immediate {
                                 let value = if plan.whole { script } else { script.field("value") };
                                 immediate.push((slot, generation, value.clone()));
                             }
                         }
                         for publication in records(script.field("publish")) {
-                            let plan = deliveries::message("", true, publication.contains("value"), milliseconds(publication));
-                            if plan.bad_delay {
-                                return Err(format!("{name}: delayMs is out of range"));
+                            let plan = publication.reply(true, false);
+                            if let Some(issue) = plan.first_error() {
+                                return Err(format!("{name}: {issue}"));
                             }
-                            if !plan.valid {
-                                return Err(format!(
-                                    "{name}: publication requires a value and a valid delay"
-                                ));
-                            }
-                            self.pending.push(self.time + plan.millis, order, Pending {
+                            self.pending.push(self.time + plan.delay, order, Pending {
                                 target: Target::Source(slot, generation),
                                 value: publication.field("value").clone(),
                                 call: None,
@@ -798,7 +771,7 @@ impl Screen<'_> {
                         ),
                         None => (0., Value::Null, false),
                         Some(s) => {
-                            let plan = envelope(s);
+                            let plan = s.envelope();
                             let failed = s.contains("error");
                             let value = if failed {
                                 s.field("error")
@@ -807,7 +780,9 @@ impl Screen<'_> {
                             } else {
                                 s.field("value")
                             };
-                            let delay = if plan.delayed { delay(s, name)? } else { 0. };
+                            let delay = if plan.delayed {
+                                deliveries::delay(s.millis(false)).ok_or_else(|| format!("{name}: delayMs is out of range"))?
+                            } else { 0. };
                             (delay, value.clone(), failed)
                         }
                     };
@@ -823,20 +798,13 @@ impl Screen<'_> {
                         let call = call.map(|_| (name.to_owned(), Instant::now()));
                         let single = Some(s.field("reply")).filter(|v| v.as_record().is_some());
                         for reply in single.into_iter().chain(records(s.field("replies"))) {
-                            let handler = reply.string("handler").unwrap_or_default();
-                            let plan = deliveries::message(handler, false, false, milliseconds(reply));
-                            if plan.bad_delay {
-                                return Err(format!("{name}: delayMs is out of range"));
+                            let plan = reply.reply(false, false);
+                            if let Some(issue) = plan.first_error() {
+                                return Err(format!("{name}: {issue}"));
                             }
-                            if !plan.valid {
-                                return Err(format!("{name}: reply requires a handler and a valid delay"));
-                            }
-                            let handler = if plan.event {
-                                args.first().map(Value::text).unwrap_or_default()
-                            } else {
-                                handler.to_owned()
-                            };
-                            self.pending.push(self.time + plan.millis, order, Pending {
+                            let handler = plan.handler.map(str::to_owned)
+                                .unwrap_or_else(|| args.first().map(Value::text).unwrap_or_default());
+                            self.pending.push(self.time + plan.delay, order, Pending {
                                 target: Target::Handler(handler),
                                 value: reply.field("args").clone(),
                                 call: call.clone(),

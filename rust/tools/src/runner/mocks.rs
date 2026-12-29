@@ -18,27 +18,10 @@ use std::{
     time::Instant,
 };
 
-fn field<'a>(value: Input<'a>, name: &str) -> Option<Input<'a>> {
-    let Input::Record(entries) = value else {
-        return None;
-    };
-    entries
-        .iter()
-        .find_map(|&(key, v)| (key == name).then_some(v))
-}
+use super::deliveries::Script;
 
 fn answer(v: Input<'_>) -> Option<Input<'_>> {
-    if let Some(value) = field(v, "value") {
-        return Some(value);
-    }
-    let envelope = super::deliveries::envelope(
-        false,
-        field(v, "reply").is_some(),
-        field(v, "replies").is_some(),
-        field(v, "publish").is_some(),
-        false,
-    );
-    envelope.whole.then_some(v)
+    v.get("value").or_else(|| v.envelope().whole.then_some(v))
 }
 
 #[derive(Default)]
@@ -74,7 +57,7 @@ impl<'a> Mocks<'a> {
     }
     fn script(&self, name: &str, args: &[Value], trace: &mut Trace) -> Option<Input<'a>> {
         let script = self.scripts.get(name).copied()?;
-        if let Some(sequence) = field(script, "sequence") {
+        if let Some(sequence) = script.get("sequence") {
             let cursor = trace.cursors.entry(name.to_owned()).or_default();
             let items = match sequence {
                 Input::List(items) => items,
@@ -86,8 +69,8 @@ impl<'a> Mocks<'a> {
                 trace.failure.get_or_insert(message);
             }
             entry.copied()
-        } else if let Some(table @ Input::Record(_)) = field(script, "byArgument") {
-            field(table, &args.first().map(Value::text).unwrap_or_default())
+        } else if let Some(table @ Input::Record(_)) = script.get("byArgument") {
+            table.get(&args.first().map(Value::text).unwrap_or_default())
         } else {
             Some(script)
         }
