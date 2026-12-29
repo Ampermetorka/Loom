@@ -550,9 +550,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                                     let view = live.page.snapshot().ok()?.layout;
                                     let e = view.element(instance as usize)?;
                                     let current = view.layout.tree.scroll(e)?;
-                                    let before = live.scrolls.anchor_shifts.get(&view.identity(e)).copied().unwrap_or_default();
-                                    let shifted = current.anchor_shift - before;
-                                    number(delta)? + (number(start)? - current.offset.y) + shifted
+                                    let start = number(start)?;
+                                    let before = live.scrolls.anchors.get(&view.identity(e)).map_or(0., |anchor| {
+                                        if start == anchor.origin { anchor.placed.unwrap_or(anchor.shift) } else { anchor.shift }
+                                    });
+                                    number(delta)? + (start - current.offset.y) + (current.anchor_shift - before)
                                 }
                                 _ => return None,
                             };
