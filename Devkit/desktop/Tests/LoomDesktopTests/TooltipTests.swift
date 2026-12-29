@@ -11,7 +11,7 @@ final class TooltipTests: ScreenTestCase {
             Rect().frame(width: 200, height: 50).help("Second")
             Rect().frame(width: 200, height: 100)
         }
-        """)
+        """, held: true)
         screen.move(CGPoint(x: 20, y: 20), held: false)
         return screen
     }
@@ -124,7 +124,7 @@ final class TooltipTests: ScreenTestCase {
                 ScrollView { VStack(spacing: 0) { for i in range(20) key i { Rect().frame(width: 200, height: 40).id("row" + i).tooltip("" + i).hoverColor(.red) } } }.frame(width: 200, height: 120).id("list")
                 Rect().frame(width: 200, height: 100)
             } }.id("page")
-            """)
+            """, held: true)
             screen.move(CGPoint(x: 20, y: 30), held: false)
             pass(screen, 1.1)
             for (step, name, height) in [("rest", "0", 200), ("jump", jumped, 200), ("grow", grown, 240)] {
