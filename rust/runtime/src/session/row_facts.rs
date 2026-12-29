@@ -398,7 +398,7 @@ impl HeaderPlan {
         plan.roots = start..plan.links.len();
         plan.has_headed = any;
         if fast {
-            for value in [KEY, ROW_HEIGHT].into_iter().filter_map(|key| property(doc, list, key)) {
+            for value in [row_key(doc, list)?, property(doc, list, ROW_HEIGHT)].into_iter().flatten() {
                 plan.ties.add(doc, item_local, FastExpr::classify(doc, item_local, value))?;
             }
         }
@@ -539,6 +539,11 @@ impl HeaderPlan {
             }
         }
     }
+}
+
+fn row_key(doc: &Document<'_>, node: &Node) -> Result<Option<PropertyValue>> {
+    let props = node.properties.slice(&doc.tree.properties).ok_or(Error::InvalidReference)?;
+    Ok(props.iter().find(|p| p.key == KEY).map(|p| p.value))
 }
 
 fn property(doc: &Document<'_>, node: &Node, key: u16) -> Option<PropertyValue> {
@@ -1798,13 +1803,7 @@ impl Session<'_> {
         let item_local = Some(node.locals);
         let height = property(&self.document, &node, ROW_HEIGHT)
             .map(|v| FastExpr::classify(&self.document, item_local, v));
-        let key_prop = node
-            .properties
-            .slice(&self.document.tree.properties)
-            .ok_or(Error::InvalidReference)?
-            .iter()
-            .find(|p| p.key == KEY)
-            .map(|p| p.value);
+        let key_prop = row_key(&self.document, &node)?;
         let key_plan = match key_prop {
             Some(PropertyValue::Expression(expr)) => {
                 FastExpr::classify(&self.document, item_local, PropertyValue::Expression(expr))

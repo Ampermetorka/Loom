@@ -491,7 +491,7 @@ ScrollView {{ List {{ for item in items key item.id {{
         ));
         let mut items: Vec<_> = (0..3000).map(|i| Cell::new(i, i % 100 == 0)).collect();
         let mut s = Screen::open(&doc, &items, &[]);
-        let mut edit = |s: &mut Screen, items: &[Cell], op: ListOp<'_>, label: &str| {
+        let edit = |s: &mut Screen, items: &[Cell], op: ListOp<'_>, label: &str| {
             let before = s.work();
             assert!(s.0.page.with_session(|s| s.apply_list_ops(ITEMS, None, &[op])).unwrap());
             s.set(SHOW, Input::Record(&settings(true, label)));
