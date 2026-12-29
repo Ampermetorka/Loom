@@ -341,4 +341,37 @@ mod tests {
         entry.insert = Some("module.read(id: )".into());
         assert_eq!(library_call(&entry), None);
     }
+
+    #[test]
+    fn short_signatures_keep_the_component_labels_and_view_hints() {
+        let config = r#"{"libraries":[],"prelude":"component ToggleRow(title: string, on: bool = false) { Text(title) }","keys":[]}"#;
+        let idx = index(0, config.as_bytes()).id;
+        assert_ne!(idx, 0);
+        let compact = |source: &str, cursor: usize| -> Option<String> {
+            let doc = super::super::symbols::scan(0, source.as_bytes()).id;
+            assert_ne!(doc, 0);
+            let mut req = b"LPI1".to_vec();
+            req.push(6);
+            req.extend(7u32.to_le_bytes());
+            for n in [idx as i64, doc as i64, cursor as i64, 2i64] {
+                req.push(3);
+                req.extend(n.to_le_bytes());
+            }
+            req.push(0);
+            req.push(1);
+            req.push(5);
+            req.extend(7u32.to_le_bytes());
+            req.extend(b"compact");
+            let reply = query(&req, &|_, _| None)?;
+            let len = u32::from_le_bytes(reply[..4].try_into().ok()?) as usize;
+            Some(std::str::from_utf8(&reply[4..4 + len]).ok()?.to_owned())
+        };
+        for (source, expected) in [
+            ("ToggleRow(", "ToggleRow(title: on:)"),
+            ("Image(", "Image(\"name\")"),
+        ] {
+            assert_eq!(compact(source, source.encode_utf16().count()).as_deref(), Some(expected));
+        }
+        assert_eq!(compact("Text(1) ", 8), None);
+    }
 }
