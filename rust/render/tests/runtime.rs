@@ -5858,7 +5858,7 @@ LOOM_INSTANCE(spark) {
 """
 shader sparkPlace """
 LOOM_PLACE(sparkPlace) {
-    return float4x4(float4(4 + instance.index * 8, 4, 4, 0), float4(1), float4(0), float4(1 - instance.index, 0, 0, 0) + float4(instance.index * 0.5, 0, 0, 0));
+    return float4x4(float4(4 + instance.index * 8, 4, 4, 0), float4(1), float4(0), float4(1 - instance.index * 0.25, 0, 0, 0));
 }
 """
 "##;
@@ -5873,13 +5873,12 @@ LOOM_PLACE(sparkPlace) {
         let image = pictures.images().first().expect("a picture of the placed instances");
         let (width, height) = (24 * scale as usize, 8 * scale as usize);
         assert_eq!((image.width, image.height), (width, height));
-        let whole = [128, 64, 0, 255];
-        let half = [64, 32, 0, 128];
         for (at, pixel) in image.pixels.as_chunks::<4>().0.iter().enumerate() {
             let [x, y] = [at % width, at / width].map(|side| side / scale as usize);
             let expected = match x {
-                2..6 if (2..6).contains(&y) => whole,
-                10..14 if (2..6).contains(&y) => half,
+                2..6 if (2..6).contains(&y) => [128, 64, 0, 255],
+                10..14 if (2..6).contains(&y) => [96, 48, 0, 191],
+                18..22 if (2..6).contains(&y) => [64, 32, 0, 128],
                 _ => [0; 4],
             };
             assert_eq!(*pixel, expected, "({x}, {y}) at {scale}x");
