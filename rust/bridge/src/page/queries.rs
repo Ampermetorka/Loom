@@ -647,6 +647,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u32(next.try_into().ok()?)?;
             }
         }
+        [Input::Text("tabBoundary"), Input::Bool(back)] => {
+            let current = page.focused_identity();
+            let edge = page.tab_stop(None, back).ok()?;
+            let items = page.snapshot().ok()?.session.instances();
+            let boundary = edge.and_then(|at| items.get(at as usize)).is_some_and(|item| Some(item.identity) == current);
+            w.byte(boundary.into())?;
+        }
         [Input::Text("tabStop"), Input::Bool(forward), from] => {
             let current = focus_target(page, from).or_else(|| { *reason = Reason::Stale; None })?;
             if let Some(next) = page.tab_stop(current, forward).ok()? {

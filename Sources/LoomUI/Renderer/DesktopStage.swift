@@ -1591,7 +1591,7 @@ public final class DesktopStage: LoomWindowSystem {
         guard !screen.top.showsMenu, !order.contains(where: { ($0.surface as? Screen)?.showsMenu == true }) else { return false }
         let own = sequence(first: screen, next: \.parent).first { holder in order.contains { $0.surface === holder } } ?? screen
         guard walkOrder(keeping: own).count > 1 else { return false }
-        guard screen.painter.field?.element != nil else { return moveFocus(from: own, back: back) }
+        guard screen.painter.field?.element != nil || screen.isRustTyping else { return moveFocus(from: own, back: back) }
         own.releaseKeyboard()
         pendingHandOver = (own, back, 0)
         loom_host_redraw()
@@ -1601,10 +1601,7 @@ public final class DesktopStage: LoomWindowSystem {
     private func resumeHandOver() {
         guard var waiting = pendingHandOver else { return }
         waiting.turns += 1
-        guard waiting.turns >= 3 else {
-            pendingHandOver = waiting
-            return loom_host_redraw()
-        }
+        guard waiting.turns >= 3 else { pendingHandOver = waiting; return loom_host_redraw() }
         pendingHandOver = nil
         if !order.contains(where: { ($0.surface as? Screen)?.holdsKeyboard == true }) { _ = moveFocus(from: waiting.own, back: waiting.back) }
     }
@@ -2516,8 +2513,7 @@ extension Screen {
     }
 
     func takeKeyboard(back: Bool) -> Bool {
-        let stops = tabStops(keeping: nil)
-        guard let stop = back ? stops.last : stops.first else { return false }
+        guard let stop = back ? tabStops(keeping: nil).last : tabStops(keeping: nil).first else { return false }
         focusControl(stop)
         return true
     }

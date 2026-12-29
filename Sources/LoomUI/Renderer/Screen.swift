@@ -4361,12 +4361,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
     }
 
+    func handOverTab(back: Bool) -> Bool { sequence(first: self, next: \.parent).contains { $0.handsOverFocus?(self, back) == true } }
+
     private func tab(back: Bool, fieldsOnly: Bool = false) {
         session.realizeAllRows(containing: Self.tabKinds)
         let current = painter.field?.element ?? painter.timeEntry?.element ?? focused
         let stops = tabStops(keeping: current, fieldsOnly: fieldsOnly)
-        if !fieldsOnly, let current, let at = stops.firstIndex(where: { $0 === current }), at == (back ? 0 : stops.count - 1),
-           sequence(first: self, next: \.parent).contains { $0.handsOverFocus?(self, back) == true } { return }
+        if !fieldsOnly, let current, current === (back ? stops.first : stops.last), handOverTab(back: back) { return }
         guard let next = LoomFocusTraversal.next(in: stops, after: current, forward: !back) else { return }
         focusControl(next)
         if !fieldsOnly, let field = painter.field, let e = field.element, !Field.takesKeys(e) { selectAllText(in: field) }
