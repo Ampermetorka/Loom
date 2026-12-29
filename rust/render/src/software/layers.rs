@@ -2,7 +2,7 @@
 
 use super::{
     PaintError, Painter, bgra,
-    blur::{ChannelMode, Soft, composite_buffer, composite_soft},
+    blur::{BlurOptions, ChannelMode, Soft, composite_buffer, composite_soft},
     corners, glass::edges, integral, packed,
 };
 use crate::{
@@ -62,10 +62,8 @@ fn union_area(a: &Area, b: &Area) -> Area {
 fn project_pixels_into(
     src: &[[u8; 4]],
     dst: &mut [[u8; 4]],
-    [src_width, src_height]: [usize; 2],
-    [src_x0, src_y0]: [f64; 2],
-    dst_stride: usize,
-    [dst_x0, dst_y0]: [f64; 2],
+    src_frame: Frame,
+    dst_frame: Frame,
     back: [[f64; 3]; 3],
     (columns, rows): (std::ops::Range<usize>, std::ops::Range<usize>),
     workers: usize,
@@ -77,7 +75,9 @@ fn project_pixels_into(
         [-0.375, 0.125],
     ];
 
-    let far = [src_width as f64 * 256., src_height as f64 * 256.];
+    let (src_width, src_height) = (src_frame.width as usize, src_frame.height as usize);
+    let dst_stride = dst_frame.width as usize;
+    let far = [src_frame.width * 256., src_frame.height * 256.];
     let spread = |texel: [u8; 4]| -> u64 {
         let wide = u64::from(u32::from_le_bytes(texel));
         let wide = (wide | wide << 16) & 0x0000_ffff_0000_ffff;
@@ -90,9 +90,9 @@ fn project_pixels_into(
     let parts = dst[rows.start * dst_stride..rows.end * dst_stride].chunks_mut(count * dst_stride);
     loom_pixels::share(parts.enumerate(), workers, |(part, pixels)| {
         for (iy, row) in (rows.start + part * count..).zip(pixels.chunks_exact_mut(dst_stride)) {
-            let py = dst_y0 + iy as f64 + 0.5;
+            let py = dst_frame.y + iy as f64 + 0.5;
             for ix in columns.clone() {
-                let px = dst_x0 + ix as f64 + 0.5;
+                let px = dst_frame.x + ix as f64 + 0.5;
                 let mut sum = 0x0080_0080_0080_0080u64;
                 let mut hit = false;
                 for [ox, oy] in TAPS {
@@ -101,8 +101,8 @@ fn project_pixels_into(
                     if !(w > 0. && w.is_finite()) {
                         continue;
                     }
-                    let u = ((x * back[0][0] + y * back[1][0] + back[2][0]) / w - src_x0) * 256.;
-                    let v = ((x * back[0][1] + y * back[1][1] + back[2][1]) / w - src_y0) * 256.;
+                    let u = ((x * back[0][0] + y * back[1][0] + back[2][0]) / w - src_frame.x) * 256.;
+                    let v = ((x * back[0][1] + y * back[1][1] + back[2][1]) / w - src_frame.y) * 256.;
                     if !(u >= 0. && u <= far[0] && v >= 0. && v <= far[1]) {
                         continue;
                     }
@@ -137,7 +137,8 @@ fn project_pixels(
     (columns, rows): (std::ops::Range<usize>, std::ops::Range<usize>),
     workers: usize,
 ) {
-    project_pixels_into(src, dst, [width, height], [x0, y0], width, [x0, y0], back, (columns, rows), workers);
+    let frame = Frame { x: x0, y: y0, width: width as f64, height: height as f64 };
+    project_pixels_into(src, dst, frame, frame, back, (columns, rows), workers);
 }
 
 #[cfg(test)]
@@ -885,12 +886,10 @@ impl<'a> Painter<'a> {
                             return None;
                         }
                         let rect = Edges::frame(frame).device(self.scale, false);
-                        let reach = if shadow.blur > 0. {
-                            (f64::from(shadow.blur) * self.scale * 3.0).ceil() + 3.0
-                        } else {
-                            2.0
-                        };
-                        include(&mut bounds, rect, reach + pad as f64)?;
+                        if shadow.blur > 0. {
+                            return None;
+                        }
+                        include(&mut bounds, rect, 2. + pad as f64)?;
                     }
                 }
                 Command::Group { layer, children } => {
@@ -996,10 +995,8 @@ impl<'a> Painter<'a> {
             &whole_area,
             sigma,
             self.scale,
-            false,
             Some(&vis_area),
-            ChannelMode::Rgba,
-            1.0,
+            BlurOptions { interpolate: false, mode: ChannelMode::Rgba, alpha_scale: 1.0 },
             |_| (),
         )? {
             composite_soft(image, &soft, clip)?;
@@ -1172,10 +1169,8 @@ impl<'a> Painter<'a> {
                 &whole_area,
                 sigma,
                 self.scale,
-                true,
                 soft_limit.as_ref(),
-                mode,
-                a,
+                BlurOptions { interpolate: true, mode, alpha_scale: a },
                 |pixel| {
                     let alpha = pixel[3] * a;
                     *pixel = [b * alpha, g * alpha, r * alpha, alpha];
@@ -1559,10 +1554,8 @@ impl<'a> Painter<'a> {
         project_pixels_into(
             src,
             dst,
-            [src_width, src_height],
-            [src_area.columns.start as f64, src_area.rows.start as f64],
-            out_width,
-            [out_area.columns.start as f64, out_area.rows.start as f64],
+            area_frame(&src_area),
+            area_frame(&out_area),
             back,
             (0..out_width, 0..out_height),
             workers,
@@ -1629,6 +1622,41 @@ mod cut_tests {
         let area = Area { columns: 1_000_000_000..1_000_000_001, rows: 0..1 };
         cut_region(&mut image, &mut layer, &area, Cutout::DestinationOut);
         assert_eq!(image.bgra(), &[255, 255, 255, 255, 127, 127, 127, 127]);
+    }
+
+    #[test]
+    fn nested_shadow_keeps_the_canvas_kernel_at_fractional_scale() {
+        use crate::list::{DisplayList, Shadow, Surface};
+        let surface = Surface { width: 32., height: 32., scale: 1.75, effects: true };
+        let display = crate::runtime::Display::default();
+        let shadow = Shadow {
+            shape: BoxShape {
+                frame: Frame { x: 8., y: 8., width: 6.25, height: 6.25 },
+                radii: [0.; 4],
+                smooth: false,
+            },
+            offset: [0.; 2],
+            blur: 1.,
+            spread: 0.,
+            inset: false,
+            color: 0x000000ff,
+        };
+        let draw = |commands: &[Command]| {
+            let list = DisplayList {
+                commands,
+                layers: &[Layer::Blend { mode: 1, linear: false }, Layer::Transform(Affine::IDENTITY)],
+                shadows: &[shadow],
+                ..DisplayList::default()
+            };
+            crate::software::paint(surface, list, &display).unwrap()
+        };
+        let bounded = draw(&[Command::Group { layer: 0, children: 1 }, Command::Shadow(0)]);
+        let full = draw(&[
+            Command::Group { layer: 0, children: 2 },
+            Command::Group { layer: 1, children: 1 },
+            Command::Shadow(0),
+        ]);
+        assert!(bounded.bgra() == full.bgra());
     }
 
     #[test]

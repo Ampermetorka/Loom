@@ -9,6 +9,21 @@ pub(super) enum ChannelMode {
     Uniform,
 }
 
+pub(super) struct BlurOptions {
+    pub interpolate: bool,
+    pub mode: ChannelMode,
+    pub alpha_scale: f32,
+}
+
+struct Convolution<'a> {
+    h_cols: &'a Range<i64>,
+    out_cols: &'a Range<i64>,
+    drawn_rows: &'a Range<i64>,
+    out_rows: &'a Range<i64>,
+    across: &'a [f32],
+    down: &'a [f32],
+}
+
 pub(super) struct Soft {
     bgra: Vec<u8>,
     size: [usize; 2],
@@ -124,15 +139,11 @@ fn convolve_1ch_strip(mut strip: &mut [[f32; SINGLE_LANES]], length: usize, weig
 
 fn convolve_single_channel(
     layer: &PictureLayer,
-    h_cols: &Range<i64>,
-    out_cols: &Range<i64>,
-    drawn_rows: &Range<i64>,
-    out_rows: &Range<i64>,
-    across: &[f32],
-    down: &[f32],
+    pass: Convolution<'_>,
     mode: ChannelMode,
     alpha_scale: f32,
 ) -> Vec<u8> {
+    let Convolution { h_cols, out_cols, drawn_rows, out_rows, across, down } = pass;
     let layer_whole = layer.area();
     let layer_stride = (layer_whole.columns.end - layer_whole.columns.start) as usize * 4;
     let layer_bgra = layer.bgra();
@@ -356,14 +367,10 @@ fn convolve_single_channel(
 
 fn convolve_rgba(
     layer: &PictureLayer,
-    h_cols: &Range<i64>,
-    out_cols: &Range<i64>,
-    drawn_rows: &Range<i64>,
-    out_rows: &Range<i64>,
-    across: &[f32],
-    down: &[f32],
+    pass: Convolution<'_>,
     tint: impl Fn(&mut [f32; 4]),
 ) -> Vec<u8> {
+    let Convolution { h_cols, out_cols, drawn_rows, out_rows, across, down } = pass;
     let layer_whole = layer.area();
     let layer_stride = (layer_whole.columns.end - layer_whole.columns.start) as usize * 4;
     let layer_bgra = layer.bgra();
@@ -577,10 +584,8 @@ impl Soft {
             layer.area(),
             sigma,
             scale,
-            interpolate,
             None,
-            ChannelMode::Rgba,
-            1.0,
+            BlurOptions { interpolate, mode: ChannelMode::Rgba, alpha_scale: 1.0 },
             tint,
         )
     }
@@ -590,10 +595,8 @@ impl Soft {
         canvas_whole: &Area,
         sigma: f32,
         scale: f64,
-        interpolate: bool,
         limit: Option<&Area>,
-        mode: ChannelMode,
-        alpha_scale: f32,
+        options: BlurOptions,
         tint: impl Fn(&mut [f32; 4]),
     ) -> Result<Option<Self>, Error> {
         let used = layer.used();
@@ -608,9 +611,7 @@ impl Soft {
             limit,
             &across,
             &down,
-            interpolate,
-            mode,
-            alpha_scale,
+            options,
             tint,
         )
     }
@@ -621,15 +622,14 @@ impl Soft {
         limit: Option<&Area>,
         across: &[f32],
         down: &[f32],
-        interpolate: bool,
-        mode: ChannelMode,
-        alpha_scale: f32,
+        options: BlurOptions,
         tint: impl Fn(&mut [f32; 4]),
     ) -> Result<Option<Self>, Error> {
         let used = layer.used();
         if used.columns.is_empty() || used.rows.is_empty() {
             return Ok(None);
         }
+        let BlurOptions { interpolate, mode, alpha_scale } = options;
         let reach_x = (across.len() / 2) as i64;
         let reach_y = (down.len() / 2) as i64;
         let pad_x = reach_x + i64::from(interpolate);
@@ -659,28 +659,17 @@ impl Soft {
             ..out_cols
                 .end
                 .max(out_cols.end.saturating_add(reach_x).min(used.columns.end));
+        let pass = Convolution {
+            h_cols: &h_cols,
+            out_cols: &out_cols,
+            drawn_rows: &drawn_rows,
+            out_rows: &out_rows,
+            across,
+            down,
+        };
         let bgra = match mode {
-            ChannelMode::Rgba => convolve_rgba(
-                layer,
-                &h_cols,
-                &out_cols,
-                &drawn_rows,
-                &out_rows,
-                across,
-                down,
-                tint,
-            ),
-            ChannelMode::AlphaOnly | ChannelMode::Uniform => convolve_single_channel(
-                layer,
-                &h_cols,
-                &out_cols,
-                &drawn_rows,
-                &out_rows,
-                across,
-                down,
-                mode,
-                alpha_scale,
-            ),
+            ChannelMode::Rgba => convolve_rgba(layer, pass, tint),
+            ChannelMode::AlphaOnly | ChannelMode::Uniform => convolve_single_channel(layer, pass, mode, alpha_scale),
         };
         let width = (out_cols.end - out_cols.start) as usize;
         let height = (out_rows.end - out_rows.start) as usize;
@@ -1063,10 +1052,8 @@ mod tests {
                 full_layer.area(),
                 sigma,
                 scale,
-                interpolate,
                 Some(&limit_area),
-                mode,
-                alpha_scale,
+                BlurOptions { interpolate, mode, alpha_scale },
                 tint,
             )
             .unwrap();

@@ -4,7 +4,7 @@
 
 use super::{
     PaintError, Painter,
-    blur::{ChannelMode, Soft, axis_kernel, composite_soft},
+    blur::{BlurOptions, ChannelMode, Soft, axis_kernel, composite_soft},
     corners,
 };
 use crate::{
@@ -247,9 +247,7 @@ impl Painter<'_> {
             Some(&out_area),
             &across,
             &down,
-            false,
-            mode,
-            1.0,
+            BlurOptions { interpolate: false, mode, alpha_scale: 1.0 },
             |_| (),
         )? {
             composite_soft(image, &soft, clip)?;
