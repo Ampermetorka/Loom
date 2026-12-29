@@ -400,6 +400,14 @@ pub struct InstalledBody {
     pub extended: bool,
 }
 
+impl InstalledBody {
+    pub const NONE: Self = Self {
+        id: -1, category: 0, mask: 0, center: [0.; 3], half: [0.; 3],
+        gravity_scale: 0., break_impulse: 0., density: 0., friction: 0., restitution: 0.,
+        kind: 0, sensor: false, events: false, constant: false, extended: false,
+    };
+}
+
 impl BodySetup {
     pub fn hull_source(self, pieces: &[crate::BodyPiece]) -> Option<usize> {
         let mut valid = pieces.iter().enumerate().filter(|(_, piece)| piece.part(self.inverse).is_some());

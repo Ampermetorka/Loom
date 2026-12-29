@@ -3002,6 +3002,10 @@ pub struct ReportField {
     bytes: usize,
 }
 
+impl ReportField {
+    pub const EMPTY: Self = Self { start: 0, end: 0, bytes: 0 };
+}
+
 pub fn report_field(bytes: &[u8], cursor: usize) -> Result<ReportField, i32> {
     let mut r = Reader::new(bytes.get(cursor..).ok_or(LOOM_PHYSICS_ERR_PROTOCOL)?);
     let size = r.u32()? as usize;
@@ -3039,8 +3043,12 @@ pub struct ShapeInfo {
     sensor: bool,
 }
 
+impl ShapeInfo {
+    pub const NONE: Self = Self { body: -1, data: 0, sensor: false };
+}
+
 impl Default for ShapeInfo {
-    fn default() -> Self { Self { body: -1, data: 0, sensor: false } }
+    fn default() -> Self { Self::NONE }
 }
 
 #[inline]
@@ -3055,6 +3063,10 @@ pub struct JointInfo {
     impulse: f32,
     value: f32,
     fallback: bool,
+}
+
+impl JointInfo {
+    pub const EMPTY: Self = Self { impulse: 0., value: 0., fallback: false };
 }
 
 #[inline]
@@ -3074,8 +3086,12 @@ pub struct FramePose {
     pub i: f32, pub j: f32, pub k: f32, pub w: f32,
 }
 
+impl FramePose {
+    pub const IDENTITY: Self = Self { x: 0., y: 0., z: 0., i: 0., j: 0., k: 0., w: 1. };
+}
+
 impl Default for FramePose {
-    fn default() -> Self { Self { x: 0., y: 0., z: 0., i: 0., j: 0., k: 0., w: 1. } }
+    fn default() -> Self { Self::IDENTITY }
 }
 
 pub fn interpolate(bytes: &[u8], table: SnapshotTable, body: i32, alpha: f32, blend: fn(Quat, Quat, f32) -> Quat) -> Option<FramePose> {
@@ -5288,6 +5304,18 @@ mod frame_fields {
             assert_eq!(c.speed, if kind == 3 { 0. } else { event.speed });
             assert_eq!(c.awake, u32::from(kind == 3));
         }
+    }
+
+    #[test]
+    fn frame_query_fallbacks_have_no_body_or_motion() {
+        let field = ReportField::EMPTY;
+        assert_eq!((field.start, field.end, field.bytes), (0, 0, 0));
+        let shape = ShapeInfo::NONE;
+        assert_eq!((shape.body, shape.data, shape.sensor), (-1, 0, false));
+        let joint = JointInfo::EMPTY;
+        assert_eq!((joint.impulse, joint.value, joint.fallback), (0., 0., false));
+        let pose = FramePose::IDENTITY;
+        assert_eq!([pose.x, pose.y, pose.z, pose.i, pose.j, pose.k, pose.w], [0., 0., 0., 0., 0., 0., 1.]);
     }
 
     #[test]
