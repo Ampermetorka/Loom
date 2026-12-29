@@ -1870,6 +1870,11 @@ impl<'doc> Page<'doc> {
         self.layout.instance(e)
     }
 
+    pub fn keep_pressed_host(&mut self, id: Option<InstanceId>) {
+        let media = id.filter(|&id| self.layout.live(id).is_some_and(|e| self.layout.layout.tree.n(e).kind == crate::layout::tree::Kind::Media));
+        self.layout.keep_pressed_host(media);
+    }
+
     pub fn keep_spoken_row(&mut self, name: &str) {
         let name = if self.session.trust() == crate::model::Trust::App { name } else { "" };
         if self.layout.spoken_row != name {

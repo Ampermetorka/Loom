@@ -853,6 +853,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 pending.extend_from_slice(tree.children(element));
             }
         }
+        [Input::Text("keepPressedHost"), way] => {
+            let id = match way {
+                Input::Null => None,
+                _ => row_ways::rows(page, &[way])?.pop()?,
+            };
+            page.keep_pressed_host(id);
+            w.byte(1)?;
+        }
         [Input::Text("keepSpokenRow"), Input::Text(name)] => {
             page.keep_spoken_row(name);
             w.byte(1)?;

@@ -601,7 +601,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var hoveredChild: Screen?
     var hoveredHolders: [Screen] = []
     var childPointer = CGPoint.zero
-    weak var pressedChild: Screen?
+    weak var pressedChild: Screen? {
+        didSet {
+            guard oldValue !== pressedChild, !runtime.lazyForEaches.isEmpty, let page = runtime.pageSession?.handle else { return }
+            var paths: [ObjectIdentifier: [Value]] = [:]
+            _ = page.observe([.string("keepPressedHost"), pressedChild?.hostElement.flatMap { self.runtime.pagePath(to: $0, &paths) }.map(Value.list) ?? .null])
+        }
+    }
     private weak var secondaryChild: Screen?
     weak var draggedChild: Screen?
     var dropInput: ((CGPoint?, String?) -> Bool)?
@@ -1188,8 +1194,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func hosts(_ child: Screen) -> Bool {
-        guard let host = child.hostElement, fieldIsVisible(host) else { return false }
-        return embedded?(Painter.source(host)) === child
+        child.hostElement.map { fieldIsVisible($0) && embedded?(Painter.source($0)) === child } == true
     }
 
     public func isBusy(_ e: Element) -> Bool { runtime.hasBusy && e.isInBusySubtree || hosting.map { $0.parent.isBusy($0.element) } == true }
@@ -1538,13 +1543,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard let child = layer?.screen ?? lifted[source] ?? nested[source], !passed.contains(where: { $0 === child }) else { return false }
         if let presented = layer?.presented { return presented.isForeground && presented.takes(p) }
         let local = child.local(p), takes: Bool
-        if let layer {
-            takes = child.takesRaised(local, in: layer.plane)
-        } else if lifted[source] != nil {
-            takes = child.takesOverSunk(local)
-        } else {
-            takes = !child.ignoresPointer && (!child.passesThroughNonInteractive || child.hit(local, Self.interactive) != nil || child.child(local) != nil)
-        }
+        if let layer { takes = child.takesRaised(local, in: layer.plane) }
+        else if lifted[source] != nil { takes = child.takesOverSunk(local) }
+        else { takes = !child.ignoresPointer && (!child.passesThroughNonInteractive || child.hit(local, Self.interactive) != nil || child.child(local) != nil) }
         return takes && (child.isReached?(local) != false || passed.last.map(holders)?.contains { $0 === child } == true)
     }
 
@@ -1552,8 +1553,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var point = p
         if let parent, let hostElement {
             let origin = parent.window(hostElement).apply(.zero)
-            point.x += layoutOriginAtPaint.x - origin.x
-            point.y += layoutOriginAtPaint.y - origin.y
+            point = CGPoint(x: p.x + (layoutOriginAtPaint.x - origin.x), y: p.y + (layoutOriginAtPaint.y - origin.y))
         }
         return beforePress(placement.inverse?.apply(parent?.placement.apply(point) ?? point) ?? p)
     }
