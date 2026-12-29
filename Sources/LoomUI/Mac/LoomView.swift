@@ -3776,6 +3776,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         refreshAfterReveal {
             frameClock?.refresh()
             if effectBudget != nil, runtime.document.uses(.physics, .game) {
+                rustPage?.backingChanged()
                 syncRustPage(.update)
                 rustPage?.flushPendingSync()
             }

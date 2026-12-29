@@ -543,11 +543,9 @@ impl Simulations {
         angle: f32,
     ) -> Option<Transform> {
         let sim = self.worlds.get_mut(&world)?;
-        if sim.members.get(&id).is_some_and(|m| m.body != item.body || m.size != item.size) {
-            sim.remove(id);
-        }
         let start = position * sim.config.scale;
-        let Some(member) = sim.members.get_mut(&id) else {
+        let Some(member) = sim.members.get_mut(&id).filter(|m| m.body == item.body && m.size == item.size) else {
+            sim.remove(id);
             let index = sim.add(id, item, position, angle)?;
             return Some(sim.world.interpolated_transform(index, sim.shown_alpha));
         };
@@ -597,7 +595,7 @@ impl Simulations {
 
     pub(super) fn connect(&mut self, world: InstanceId, place: impl FnMut(u32) -> Option<V2>) {
         if let Some(sim) = self.worlds.get_mut(&world) {
-            sim.release();
+            sim.release(false);
             sim.tie(place);
         }
     }
@@ -618,7 +616,7 @@ impl Simulations {
                 sim.release_maps();
                 return false;
             }
-            sim.release();
+            sim.release(true);
             sim.release_letters();
             if std::mem::take(&mut sim.refused_at_limit) && sim.has_space() {
                 self.changed = true;
@@ -626,12 +624,6 @@ impl Simulations {
             }
             if sim.camera.is_none() { sim.tracking = None; }
             sim.shattered.retain(|_, (_, drawn)| std::mem::take(drawn));
-            for m in sim.members.values_mut() {
-                m.drawn = false;
-            }
-            for soft in &mut sim.softs {
-                soft.drawn = false;
-            }
             let mut active = sim.active();
             if active && let Some(surface) = &mut self.surface {
                 sim.blocked = !surface.admit(sim.config.continuous);
@@ -811,12 +803,23 @@ impl Simulation {
         }
     }
 
-    fn release(&mut self) {
-        let left: Vec<_> = self.members.iter().filter(|(_, m)| !m.drawn).map(|(&id, _)| id).collect();
+    fn release(&mut self, finished: bool) {
+        let mut left = Vec::new();
+        for (&id, member) in &mut self.members {
+            if !member.drawn {
+                left.push(id);
+            } else if finished {
+                member.drawn = false;
+            }
+        }
         for id in left {
             self.remove(id);
         }
-        self.softs.retain(|soft| soft.drawn);
+        self.softs.retain_mut(|soft| {
+            let keep = soft.drawn;
+            soft.drawn &= !finished;
+            keep
+        });
     }
 
     fn remove(&mut self, id: InstanceId) {

@@ -42,7 +42,14 @@ impl Heard {
     }
 
     pub(super) fn has(self, name: &str) -> bool {
-        NAMES.iter().position(|&n| n == name).is_some_and(|at| self.0 & 1 << at != 0)
+        let mut bits = self.0;
+        while bits != 0 {
+            if NAMES[bits.trailing_zeros() as usize] == name {
+                return true;
+            }
+            bits &= bits - 1;
+        }
+        false
     }
 
     pub(super) fn keeps_time(self) -> bool {
@@ -178,8 +185,9 @@ impl Simulation {
         let named = |ids: &[Arc<str>; 2]| ids.iter().any(|id| !id.is_empty());
         if heard("sensor") {
             for e in self.world.sensor_begin_events() {
+                if frame.sensors.len() == PER_FRAME { break; }
                 let ids = self.sensor_ids(e);
-                if frame.sensors.len() < PER_FRAME && named(&ids) {
+                if named(&ids) {
                     note(&mut frame.sensors, "sensor", ids, None);
                 }
             }
@@ -188,8 +196,9 @@ impl Simulation {
         let ids = |e: &ContactEvent| [self.event_id(e.body_a), self.event_id(e.body_b)];
         if heard("collide") {
             for e in self.world.contact_begin_events().iter().filter(reported) {
+                if frame.collisions.len() == PER_FRAME { break; }
                 let ids = ids(e);
-                if frame.collisions.len() < PER_FRAME && named(&ids) {
+                if named(&ids) {
                     note(&mut frame.collisions, "collide", ids, Some((e.speed * self.config.scale).into()));
                 }
             }
