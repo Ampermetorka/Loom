@@ -10,8 +10,10 @@ use loom_runtime::{
         page::{TextHost, TextItem},
         tree::Tree,
     },
-    model::{Frame, Trust},
+    model::{Frame, SlotId, Trust},
     page::{HostPlacement, Page, Surface},
+    session::{EvaluatedProperty, Event, Input, Session},
+    values::Values,
 };
 
 struct Fixed;
@@ -70,6 +72,10 @@ impl Layout {
     }
 
     fn place(&mut self, width: f64, height: f64, elastic: Option<(u32, f64)>) {
+        self.place_with(&mut Fixed, width, height, elastic);
+    }
+
+    fn place_with(&mut self, host: &mut impl TextHost, width: f64, height: f64, elastic: Option<(u32, f64)>) {
         let surface = Surface {
             viewport: Size { width, height },
             grid: Grid { factor: 1., backing: 2. },
@@ -91,9 +97,7 @@ impl Layout {
             least_pass_limit: 16_384,
             measures_per_view: 64,
         };
-        self.0
-            .place_host_frames(&mut Fixed, surface, options, previous.as_slice(), vec![], (false, 0, None))
-            .unwrap();
+        self.0.place_host_frames(host, surface, options, previous.as_slice(), vec![], (false, 0, None)).unwrap();
     }
 
     fn tree(&self) -> &Tree {
@@ -518,4 +522,350 @@ fn align_self_overrides_the_stack() {
     let time = root.frame("time");
     assert_eq!(time.x + time.width, 77.);
     assert_eq!(root.frame("msg").x, 0.);
+}
+
+struct Baseline;
+
+impl TextHost for Baseline {
+    fn text(&mut self, item: TextItem<'_>, _: f64) -> TextAnswer {
+        Self::measure(item.text, 10.)
+    }
+
+    fn styled_text(
+        &mut self,
+        item: TextItem<'_>,
+        _: f64,
+        values: Values<'_>,
+        props: &[EvaluatedProperty],
+    ) -> TextAnswer {
+        Self::measure(item.text, Self::font(values, props))
+    }
+
+    fn text_baseline(&mut self, session: &Session<'_>, instance: u32) -> Option<f64> {
+        let props = session.instances()[instance as usize].properties.slice(session.properties()).unwrap();
+        Some(Self::font(session.values(), props))
+    }
+
+    fn image(&mut self, _: &str) -> Size {
+        Size { width: 20., height: 20. }
+    }
+}
+
+impl Baseline {
+    fn measure(text: &str, font: f64) -> TextAnswer {
+        let size = Size { width: text.chars().count() as f64 * font / 2., height: font * 1.25 };
+        TextAnswer { size, reusable: true }
+    }
+
+    fn font(values: Values<'_>, props: &[EvaluatedProperty]) -> f64 {
+        props.iter().rev().find(|p| p.key == 25).and_then(|p| values.double(p.value)).unwrap_or(10.)
+    }
+}
+
+fn baseline(source: &str, width: f64, height: f64) -> Layout {
+    let mut root = unplaced(source);
+    root.place_with(&mut Baseline, width, height, None);
+    root
+}
+
+fn bottom(frame: Frame) -> f64 {
+    frame.y + frame.height
+}
+
+#[test]
+fn first_baseline_alignment() {
+    let root = baseline(
+        r#"HStack(spacing: 4, alignment: .firstBaseline) {
+    Text("12").font(size: 24).id("big")
+    Text("/ mo").font(size: 12).id("small")
+    Rect().frame(width: 8, height: 8).id("box")
+}.id("row")"#,
+        300.,
+        100.,
+    );
+    let big = root.frame("big");
+    let small = root.frame("small");
+    assert_eq!(big.y + 24., small.y + 12.);
+    assert_eq!(bottom(root.frame("box")), big.y + 24.);
+    let tree = root.tree();
+    let top = tree.children(root.find("row")).iter().map(|&child| tree.n(child).frame.y).reduce(f64::min);
+    assert_eq!(top, Some(0.));
+}
+
+#[test]
+fn baseline_ignores_a_child_with_its_own_alignment() {
+    let root = baseline(
+        r#"HStack(alignment: .firstBaseline) {
+    HStack(alignment: .firstBaseline) {
+        Rect().frame(width: 40, height: 40).alignSelf(.top)
+        Text("Ann").font(size: 14).id("name")
+    }.id("row")
+    Text("12:00").font(size: 10).id("time")
+}"#,
+        320.,
+        100.,
+    );
+    assert_eq!(root.frame("row").y, 0.);
+    assert_eq!(root.frame("name").y, 0.);
+    assert_eq!(root.frame("time").y, 4.);
+}
+
+#[test]
+fn nested_baseline_uses_the_width_allocated_to_a_growing_row() {
+    let mut root = unplaced(
+        r#"state width = 200
+HStack(spacing: 0, alignment: .firstBaseline) {
+    HStack(spacing: 0, alignment: .firstBaseline) {
+        HStack(spacing: 0, alignment: .firstBaseline) {
+            Text("A").font(size: 12).id("inner")
+            Rect().frame(width: "50%").aspect(1).id("marker")
+        }.frame(width: 40).grow(1).id("growing")
+    }.frame(width: width).id("middle")
+    Text("B").font(size: 12).id("outer")
+}"#,
+    );
+    for width in [200, 80, 120, 40, 250, 200] {
+        root.0.with_session(|s| s.step(&[Event::Set(SlotId(0), Input::Int(width))])).unwrap();
+        root.place_with(&mut Baseline, 320., 160., None);
+        let row = root.frame("growing");
+        let top = root.frame("middle").y + row.y;
+        assert_eq!(row.width, width as f64);
+        assert_eq!(root.frame("marker").height, width as f64 / 2.);
+        assert_eq!(top + root.frame("inner").y, root.frame("outer").y);
+    }
+}
+
+#[test]
+fn doubling_nested_flexible_rows_keeps_baseline_work_bounded() {
+    fn measurements(depth: usize) -> usize {
+        let mut row = r#"Text("A").font(size: 12)"#.to_owned();
+        for _ in 0..depth {
+            row = format!(
+                r#"HStack(spacing: 0, alignment: .firstBaseline) {{
+    {row}
+    Rect().frame(width: "50%").aspect(1)
+}}.frame(width: 40).grow(1)"#
+            );
+        }
+        let mut root = unplaced(&format!(
+            r#"HStack(spacing: 0, alignment: .firstBaseline) {{
+    {row}
+    Text("B").font(size: 12)
+}}"#
+        ));
+        for width in [320., 180., 320.] {
+            root.place_with(&mut Baseline, width, 160., None);
+        }
+        root.0.snapshot().unwrap().layout.layout.measure_count
+    }
+    let shallow = measurements(6);
+    assert!(measurements(12) <= 4 * shallow);
+}
+
+#[test]
+fn nested_baseline_keeps_the_height_fallback_for_missing_baselines() {
+    let root = baseline(
+        r#"HStack(alignment: .firstBaseline) {
+    HStack(alignment: .firstBaseline) {
+        Rect().frame(width: 8, height: 8)
+        Text("42").font(size: 24)
+    }.id("amount")
+    HStack(alignment: .firstBaseline) {
+        Text("USD").font(size: 12)
+        Rect().frame(width: 8, height: 32).id("marker")
+    }.id("status")
+    Text("per seat").font(size: 14).id("period")
+}"#,
+        320.,
+        100.,
+    );
+    let baseline = root.frame("period").y + 14.;
+    assert_eq!(bottom(root.frame("amount")), baseline);
+    assert_eq!(root.frame("status").y + bottom(root.frame("marker")), baseline);
+}
+
+#[test]
+fn baseline_through_a_vertical_stack() {
+    let root = baseline(
+        r#"HStack(spacing: 0, alignment: .firstBaseline) {
+    VStack(spacing: 0) { Text("A").font(size: 20).id("a"); Text("sub").font(size: 10) }.padding(top: 4)
+    Text("b").font(size: 10).id("b")
+}"#,
+        300.,
+        100.,
+    );
+    assert_eq!(root.frame("a").y + 20., root.frame("b").y + 10.);
+}
+
+#[test]
+fn nested_baseline_follows_the_first_childs_alignment() {
+    for container in ["HStack", "ZStack"] {
+        let root = baseline(
+            &format!(
+                r#"HStack(spacing: 0, alignment: .firstBaseline) {{
+    {container}(spacing: 0) {{
+        Text("A").font(size: 20).alignSelf(.top).id("a")
+        Rect().frame(width: 10, height: 60)
+    }}.id("inner")
+    Text("b").font(size: 10).id("b")
+}}"#
+            ),
+            300.,
+            100.,
+        );
+        assert_eq!(root.frame("a").y, 0., "{container}");
+        assert_eq!(root.frame("inner").y + 20., root.frame("b").y + 10., "{container}");
+    }
+}
+
+#[test]
+fn vertical_stack_baseline_follows_justification() {
+    for justify in ["center", "end", "start"] {
+        let root = baseline(
+            &format!(
+                r#"HStack(spacing: 0, alignment: .firstBaseline) {{
+    VStack(spacing: 0) {{ Text("A").font(size: 20).id("a") }}.justify(.{justify}).frame(height: 60).id("column")
+    Text("b").font(size: 10).id("b")
+}}"#
+            ),
+            300.,
+            100.,
+        );
+        assert_eq!(root.frame("column").y + root.frame("a").y + 20., root.frame("b").y + 10., "{justify}");
+    }
+}
+
+#[test]
+fn spanning_views_do_not_move_baseline_text() {
+    let row = r#"Text("12").font(size: 20).id("number")
+Divider().id("divider")
+Text("members").font(size: 10).id("label")
+Rect().frame(width: 3).fillHeight().id("bar")
+Rect().frame(width: 3).id("line")"#;
+    let nested = format!(
+        r#"HStack(alignment: .firstBaseline) {{
+    HStack(alignment: .firstBaseline) {{ Rect().frame(width: 3).fillHeight(); {row} }}.id("row")
+    Text("online").font(size: 20).id("outer")
+}}"#
+    );
+    let single = format!(r#"HStack(alignment: .firstBaseline) {{ {row} }}.id("row")"#);
+    for rows in [&single, &nested] {
+        let root = baseline(&format!("VStack(alignment: .leading) {{ {rows} }}"), 400., 100.);
+        assert_eq!(root.frame("row").height, 25., "{rows}");
+        assert_eq!(root.frame("number").y, 0., "{rows}");
+        assert_eq!(root.frame("label").y, 10., "{rows}");
+        for id in ["divider", "bar", "line"] {
+            assert_eq!(root.frame(id).y, 0., "{id} {rows}");
+            assert_eq!(root.frame(id).height, 25., "{id} {rows}");
+        }
+    }
+    let root = baseline(&format!("VStack {{ {nested} }}"), 400., 100.);
+    assert_eq!(root.frame("row").y, 0.);
+    assert_eq!(root.frame("outer").y, 0.);
+}
+
+fn dimensions(frame: Frame) -> (f64, f64) {
+    (frame.width, frame.height)
+}
+
+#[test]
+fn aspect_height_follows_limited_width() {
+    let root = Layout::new(
+        r#"VStack(spacing: 0) {
+    Rect().frame(width: "100%", maxWidth: 200).aspect(2).id("capped")
+    Rect().frame(width: 40, minWidth: 100).aspect(2).id("raised")
+}"#,
+        400.,
+        f64::INFINITY,
+    );
+    assert_eq!(dimensions(root.frame("capped")), (200., 100.));
+    assert_eq!(dimensions(root.frame("raised")), (100., 50.));
+}
+
+#[test]
+fn aspect_width_follows_limited_height() {
+    let root = Layout::new(
+        r#"HStack(spacing: 0) {
+    Rect().frame(height: "100%", maxHeight: 50).aspect(2).id("capped")
+    Rect().frame(height: 40, minHeight: 60).aspect(2).id("raised")
+}"#,
+        400.,
+        200.,
+    );
+    assert_eq!(dimensions(root.frame("capped")), (100., 50.));
+    assert_eq!(dimensions(root.frame("raised")), (120., 60.));
+}
+
+const LABEL: &str = r#"Text("aaaaaaaaaaaaaaaa").frame(minWidth: 140).id("label")"#;
+
+#[test]
+fn minimum_width_wraps_content_at_that_width() {
+    for parent in ["VStack(spacing: 0, alignment: .leading)", "ZStack", "ScrollView", "Wrap"] {
+        let root = Layout::new(&format!("{parent} {{ {LABEL} }}"), 70., 100.);
+        assert_eq!(dimensions(root.frame("label")), (140., 16.), "{parent}");
+    }
+    let value = r#"Text("bbbbbbbbbbbbbbbbbbbb")"#;
+    let pair = format!("{value}; {value}");
+    for siblings in ["Rect().frame(width: 100, height: 10)", value, &pair] {
+        let root = Layout::new(
+            &format!("HStack(spacing: 0, alignment: .top) {{ {LABEL}; {siblings} }}"),
+            200.,
+            f64::INFINITY,
+        );
+        assert_eq!(dimensions(root.frame("label")), (140., 16.), "{siblings}");
+    }
+}
+
+#[test]
+fn text_placed_below_its_minimum_width_keeps_all_lines() {
+    for source in [
+        format!("List {{ {LABEL} }}"),
+        format!("Grid(columns: 1) {{ {LABEL} }}"),
+        format!("ViewThatFits {{ {LABEL} }}"),
+        format!("VStack(alignment: .stretch) {{ {LABEL} }}"),
+        format!("VStack {{ {LABEL}.fillWidth() }}"),
+        format!("ZStack {{ {LABEL}.fillWidth() }}"),
+    ] {
+        let root = Layout::new(&source, 70., f64::INFINITY);
+        assert_eq!(dimensions(root.frame("label")), (70., 32.), "{source}");
+    }
+}
+
+#[test]
+fn shape_aspect_does_not_depend_on_offered_height() {
+    let root = Layout::new(
+        r#"VStack(spacing: 0) {
+    ZStack(alignment: .top) {
+        Rect().fillWidth().aspect(2).id("cover")
+        Rect().aspect(4).id("banner")
+    }.frame(height: 300)
+    HStack(spacing: 0) {
+        Rect().grow().aspect(2).id("preview")
+        Rect().frame(height: 150).grow()
+    }
+    VStack(spacing: 0) { Rect().grow().aspect(2).id("rest") }.frame(height: 40)
+    ZStack { Rect().fillWidth().fillHeight().aspect(2).id("filled") }.frame(height: 30)
+    LazyGrid(columns: 4, spacing: 0, cellHeight: 50) { Rect().aspect(1).id("cell") }
+}"#,
+        400.,
+        f64::INFINITY,
+    );
+    assert_eq!(root.frame("cover"), rect(0., 0., 400., 200.));
+    assert_eq!(root.frame("banner"), rect(0., 0., 400., 100.));
+    assert_eq!(root.frame("preview"), rect(0., 25., 200., 100.));
+    assert_eq!(dimensions(root.frame("rest")), (400., 40.));
+    assert_eq!(dimensions(root.frame("filled")), (400., 30.));
+    assert_eq!(dimensions(root.frame("cell")), (100., 50.));
+}
+
+#[test]
+fn fill_height_computes_width_from_aspect_ratio() {
+    let root = Layout::new(
+        r#"HStack(spacing: 0) {
+    Rect().fillHeight().aspect(2).id("wide")
+}.frame(width: 200, height: 60)"#,
+        200.,
+        60.,
+    );
+    assert_eq!(root.frame("wide"), rect(40., 0., 120., 60.));
 }

@@ -227,3 +227,112 @@ fn a_missing_prelude_type_is_reported_until_the_document_declares_it() {
         assert_eq!(root_text(&page), "a");
     }
 }
+
+#[test]
+fn imported_picker_actions_use_their_own_record_type() {
+    use loom_compiler::{ModuleSource, Options, libraries::Libraries};
+    use loom_runtime::session::Event;
+
+    let resolve = |path: &str, _: Option<&str>| {
+        let source = match path {
+            "./ui.loom" => {
+                r#"export type Pick { label: string }
+component Picker(selected) {
+    Button("pick") {
+        let next: Pick = ["label": "A"]
+        let all: [Pick] = [next]
+        selected = all[0].label
+    }.id("pick")
+}"#
+            }
+            "./mid.loom" => {
+                r#"import "./ui.loom"
+component Panel(selected) { Picker(selected: selected) }"#
+            }
+            _ => return Err(format!("unexpected import {path}")),
+        };
+        Ok(ModuleSource { id: path.into(), text: source.into() })
+    };
+    let options = Options {
+        trust: loom_compiler::Trust::App,
+        prelude: None,
+        libraries: &Libraries::standard(),
+        resolver: Some(&resolve),
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    for (header, call) in [
+        (r#"import ui from "./ui.loom""#, "ui.Picker(selected: $chosen)"),
+        (r#"import "./mid.loom""#, "Panel(selected: $chosen)"),
+        ("import ui from \"./ui.loom\"\ntype Pick { count: int }", "ui.Picker(selected: $chosen)"),
+    ] {
+        let source = format!("{header}\nstate chosen = \"\"\nVStack {{ {call} }}");
+        let compiled = loom_compiler::compile(&source, &options).unwrap();
+        let bytes = compiled.document.encoded().unwrap();
+        let mut page = Session::open_restricted(&bytes, Trust::Untrusted, &[], &[]).unwrap();
+        let pick =
+            page.instances()
+                .iter()
+                .position(|item| {
+                    item.properties.slice(page.properties()).unwrap().iter().any(|p| {
+                        p.key == PropKey::Id as u16 && page.values().text(p.value).unwrap() == "pick"
+                    })
+                })
+                .unwrap();
+        page.step(&[Event::Activate { instance: pick as u32, property: PropKey::OnTap as u16 }]).unwrap();
+        let chosen = page
+            .document()
+            .slots
+            .iter()
+            .position(|s| page.values().string(s.name).unwrap() == "chosen")
+            .unwrap();
+        let loom_runtime::model::Value::String(label) = page.state()[chosen] else { panic!("{header}") };
+        assert_eq!(page.values().string(label).unwrap(), "A", "{header}");
+    }
+}
+
+#[test]
+fn local_and_imported_screens_keep_their_origins_with_a_prepared_prelude() {
+    let prelude = Prelude::parse(
+        r#"component Screen { Text("default") }
+component FillScreen { Text("fill") }
+component Caption { Text("caption") }"#,
+    )
+    .unwrap();
+    let clear = "meta background = \"clear\"\n";
+    let local = r#"component Screen { Text("local") }"#;
+    let imported = r#"import parts from "./parts.loom""#;
+    let parts = r#"component Screen { Text("imported") }; component Panel { FillScreen() }"#;
+    let source = format!("{clear}{local}\n{imported}\nVStack {{ Screen(); parts.Screen(); Caption() }}");
+    let page = prepared(&source, Some(&prelude), Some(parts)).unwrap();
+    assert_eq!(child_texts(&page), ["local", "imported", "caption"]);
+    for body in
+        ["Screen()".to_owned(), format!("{local}\nFillScreen()"), format!("{imported}\nparts.Panel()")]
+    {
+        let error = prepared(&format!("{clear}{body}"), Some(&prelude), Some(parts)).err().unwrap();
+        assert!(error.message.contains("paints .background"), "{body}: {error}");
+    }
+    let original = prepared("Screen()", Some(&prelude), None).unwrap();
+    assert_eq!(root_text(&original), "default");
+}
+
+#[test]
+fn duplicate_components_fail_in_documents_and_modules_but_can_override_a_prelude() {
+    let components = r#"component Header { Text("First") }
+export component Header { Text("Second") }"#;
+    let error = prepared(&format!("{components}\nHeader()"), None, None).err().unwrap();
+    assert_eq!(error.message, "duplicate component Header");
+    assert_eq!((error.line, error.column), (2, 18));
+
+    let imported = r#"import parts from "./parts.loom"; parts.Header()"#;
+    let error = prepared(imported, None, Some(components)).err().unwrap();
+    assert!(error.message.contains("duplicate component Header"), "{error}");
+
+    let prelude = Prelude::parse(components).unwrap();
+    let page = prepared("Header()", Some(&prelude), None).unwrap();
+    assert_eq!(root_text(&page), "Second");
+    let local = r#"component Header { Text("Local") }; Header()"#;
+    let page = prepared(local, Some(&prelude), None).unwrap();
+    assert_eq!(root_text(&page), "Local");
+}
