@@ -44,7 +44,11 @@ impl Art {
                 _ => paint.media_slot(&layer)?.map(|slot| slot.source),
             };
             if let Some(name) = name {
-                let f = layer.frame;
+                let f = if kind == Kind::Media {
+                    loom_render::page_paint::PagePaint::media_geometry(s.layout, &layer)?.0
+                } else {
+                    layer.frame
+                };
                 let (tx, ty) = t.apply(f.x, f.y);
                 let place = Affine { a: t.a, b: t.b, c: t.c, d: t.d, tx, ty };
                 pictures.push((index, Picture { name: name.as_ref().into(), place, size: [f.width, f.height], opacity, projected, hidden }));
