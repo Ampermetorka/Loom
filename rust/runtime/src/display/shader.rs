@@ -100,7 +100,9 @@ enum ClockKey {
     Int(i64),
     Double(u64),
     Text(Arc<str>),
-    Other(u8),
+    List(Arc<[ClockKey]>),
+    Record(std::collections::BTreeMap<Arc<str>, ClockKey>),
+    Other,
 }
 
 impl ClockKey {
@@ -111,9 +113,16 @@ impl ClockKey {
             Value::Int(v) => Self::Int(v),
             Value::Double(v) => Self::Double(v.to_bits()),
             Value::String(id) => Self::Text(values.string(id)?.into()),
-            Value::List(_) => Self::Other(1),
-            Value::Record(_) => Self::Other(2),
-            _ => Self::Other(3),
+            Value::List(range) => {
+                let items = values.list(range)?;
+                Self::List(items.iter().map(|&item| Self::read(values, item)).collect::<Result<_>>()?)
+            }
+            Value::Record(id) => {
+                let (names, fields) = values.record(id)?;
+                let field = |(&name, &field)| Ok((values.string(name)?.into(), Self::read(values, field)?));
+                Self::Record(names.iter().zip(fields).map(field).collect::<Result<_>>()?)
+            }
+            Value::Spans(_) => Self::Other,
         })
     }
 }

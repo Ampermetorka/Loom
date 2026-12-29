@@ -5774,6 +5774,39 @@ LOOM_INSTANCE(glyphFill) {
 }
 
 #[test]
+fn a_shader_clock_speeds_up_when_a_value_inside_its_key_changes() {
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let played = |key: &str| {
+        let source = r##"
+state chat = 1
+state shade = 0
+MetalView("waves", shade, animated: true, clock: ["speed": 0.5, "boost": 1, "boostDuration": 1, "boostCurve": "linear", "key": KEY])
+    .frame(width: 10, height: 10)
+"##;
+        let bytes = compiled(&source.replace("KEY", key));
+        let start = Surface { viewport: Size { width: 10., height: 10. }, now: 10., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], start, &mut Room).unwrap();
+        let mut seconds = Vec::new();
+        for step in 1..=12 {
+            let events: &[Event<'_>] = match step {
+                3 => &[Event::Set(SlotId(1), Input::Int(1))],
+                6 => &[Event::Set(SlotId(0), Input::Int(2))],
+                _ => &[],
+            };
+            let shot = page.step(events, &[], Surface { now: 10. + f64::from(step) * 0.1, ..start }, &mut Room).unwrap();
+            seconds.push(shot.display.drawing().unwrap().shaders[0].seconds);
+        }
+        seconds
+    };
+    let number = played("chat");
+    assert!((number[4] - 0.25).abs() < 1e-5, "{number:?}");
+    assert!((number[7] - 0.49).abs() < 1e-5, "{number:?}");
+    for key in ["[\"chat\", chat]", "[\"id\": chat, \"kind\": \"chat\"]", "[[\"id\": [0, chat]]]"] {
+        assert_eq!(played(key), number, "{key}");
+    }
+}
+
+#[test]
 fn the_passes_after_instances_read_what_they_left_even_without_an_alpha() {
     use loom_render::scene_pictures::ScenePictures;
     use loom_runtime::page::{Page, Surface};
