@@ -1611,7 +1611,7 @@ final class DesktopStageTests: LayerWindowTestCase {
             XCTAssertTrue(navigation.controller === page, id)
         }
         try drag("toggle", 14, 0) { screen.painter.toggleDrag != nil }
-        try drag("a", 0, 60) { screen.reorder?.drag.isActive == true }
+        try drag("a", 0, 60) { screen.isReordering }
         XCTAssertEqual([page.document.runtime.value(of: "on"), page.document.runtime.value(of: "moves")], [.bool(false), .int(0)])
         try pressAndSettle("escape")
         XCTAssertTrue(navigation.controller === root)

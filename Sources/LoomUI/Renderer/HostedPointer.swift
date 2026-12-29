@@ -93,7 +93,7 @@ extension Screen {
         return parent.underPointer.prefix(place + 1).contains(where: \.aimsTooltip)
     }
 
-    var showsTooltip: Bool { !isTooltipTaken && painter.pressed == nil && gestures.drag?.active != true && painter.reorder?.drag.isActive != true && painter.textDrag?.isActive != true }
+    var showsTooltip: Bool { !isTooltipTaken && painter.pressed == nil && gestures.drag?.active != true && !isLiftingRow && painter.textDrag?.isActive != true }
 
     func aimTooltip(at p: CGPoint?) {
         let point = RenderWindows.isActive && showsTooltip ? p : nil
