@@ -451,11 +451,19 @@ pub struct DragReport {
     pub modifiers: u32,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DragShape {
+    pub threshold: Option<f64>,
+    pub width: f64,
+    pub rtl: bool,
+}
+
 pub struct DragGesture {
     pub instance: u32,
     pub start: Point,
     pub grab: Point,
     pub active: bool,
+    pub shape: DragShape,
     reported: bool,
     samples: DragSamples,
 }
@@ -471,6 +479,7 @@ impl DragGesture {
             start,
             grab,
             active: false,
+            shape: DragShape::default(),
             reported: false,
             samples,
         }
@@ -482,10 +491,10 @@ impl DragGesture {
         threshold: f64,
         ended: bool,
         time: f64,
-        width: f64,
-        rtl: bool,
         modifiers: u32,
     ) -> Option<DragReport> {
+        let DragShape { threshold: own, width, rtl } = self.shape;
+        let threshold = own.unwrap_or(threshold);
         let reaches = super::pointer::PressTravel::reaches(point, self.start, threshold);
         if ended {
             if !(self.active || threshold == 0. && reaches) {

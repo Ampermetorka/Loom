@@ -306,6 +306,10 @@ pub enum Event<'a> {
         property: u16,
     },
     LeaveHovered,
+    LeaveDragged {
+        arguments: &'a [Input<'a>],
+        ended: bool,
+    },
     LeaveFocused,
 }
 
@@ -342,6 +346,7 @@ struct FrameState {
     search_row: bool,
     search_state: Option<u64>,
     hovered: appearance::Hovered,
+    dragged: appearance::Hovered,
     focused: Option<appearance::View>,
     views: Vec<appearance::View>,
     local_plan: Option<locals::Plan>,
@@ -2656,6 +2661,7 @@ impl<'a> Session<'a> {
             list_nodes: self.frame.list_nodes.clone(),
             moved: self.frame.moved.clone(),
             hovered: self.frame.hovered.clone(),
+            dragged: self.frame.dragged.clone(),
             focused: self.frame.focused.clone(),
             views: self.frame.views.clone(),
             timers: self.frame.timers.clone(),
@@ -2701,6 +2707,7 @@ impl<'a> Session<'a> {
                 .push(view.transfer(self.values(), &mut next.arena)?);
         }
         next.hovered = self.frame.hovered.transfer(self.values(), &mut next.arena)?;
+        next.dragged = self.frame.dragged.transfer(self.values(), &mut next.arena)?;
         next.focused = self
             .frame
             .focused
@@ -2841,6 +2848,17 @@ impl<'a> Session<'a> {
                 Event::Reorder { .. } => (),
                 Event::LeaveHovered => {
                     if let Some(mut view) = turn.state.hovered.left.take() && let Some(action) = view.leave {
+                        turn.target = Some(view.id);
+                        turn.action(action, &mut view.locals, 0)?;
+                    }
+                }
+                Event::LeaveDragged { arguments, ended } => {
+                    let left = &mut turn.state.dragged.left;
+                    if let Some(mut view) = if ended { left.take() } else { left.clone() } && let Some(action) = view.leave {
+                        turn.budget.charge(arguments.len())?;
+                        for input in arguments {
+                            view.locals.push(input.value(&self.document.constants, &mut turn.state.arena)?);
+                        }
                         turn.target = Some(view.id);
                         turn.action(action, &mut view.locals, 0)?;
                     }

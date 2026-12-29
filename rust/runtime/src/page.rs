@@ -4551,7 +4551,7 @@ impl<'doc> Page<'doc> {
                 let mut press_point = interaction.controls.take_press_point();
                 let changes = interaction.controls.changes();
                 self.follows_pointer = changes.iter().any(|change| match change {
-                    Change::Drag { report, .. } => !report.ended,
+                    Change::Drag { report, .. } | Change::LeaveDragged(report) => !report.ended,
                     Change::Wheel { .. } => true,
                     _ => false,
                 });

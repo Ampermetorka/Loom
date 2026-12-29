@@ -489,6 +489,82 @@ fn a_drag_goes_on_when_its_offset_changes() {
     }
 }
 
+const DRAGGED_ROWS: &str = r#"
+    state rows = [0, 1, 2]
+    state seen = ""
+    LIST {
+        for row in rows key row {
+            Rect().frame(width: 100, height: 40).onDrag { seen = seen + "\(row)|\(dx)|\(dy)|\(began)|\(ended) " }MODIFIERS
+        }
+    }
+"#;
+
+fn dragged_rows(list: &str, modifiers: &str) -> Pointer {
+    Pointer::open(&DRAGGED_ROWS.replace("LIST", list).replace("MODIFIERS", modifiers))
+}
+
+fn rows(view: &mut Pointer, rows: &[i64]) {
+    view.set(0, Input::List(&rows.iter().map(|&row| Input::Int(row)).collect::<Vec<_>>()));
+}
+
+#[test]
+fn a_row_that_leaves_its_list_hears_the_rest_of_its_drag_and_one_end() {
+    for list in ["List(spacing: 0)", "ScrollView { LazyVStack(spacing: 0)"] {
+        let mut view = Pointer::open(&match list.strip_prefix("ScrollView { ") {
+            Some(inner) => DRAGGED_ROWS.replace("LIST", &format!("ScrollView {{ {inner}")).replace("MODIFIERS", "") + "}",
+            None => DRAGGED_ROWS.replace("LIST", list).replace("MODIFIERS", ""),
+        });
+        view.down(at(20., 60.));
+        view.drag(at(40., 60.));
+        rows(&mut view, &[0, 2]);
+        view.drag(at(60., 65.));
+        rows(&mut view, &[2]);
+        view.up(at(70., 65.));
+        view.up(at(70., 65.));
+        view.drag(at(80., 65.));
+        assert_eq!(view.state()[1], "1|20|0|true|false 1|40|5|false|false 1|50|5|false|true ", "{list}");
+        view.press(&[at(20., 20.), at(30., 20.)]);
+        assert!(view.state()[1].ends_with("true 2|10|0|true|false 2|10|0|false|true "), "{list}: {}", view.state()[1]);
+    }
+}
+
+#[test]
+fn a_removed_row_keeps_the_threshold_of_its_drag() {
+    let mut view = dragged_rows("List(spacing: 0)", ".dragThreshold(30)");
+    view.down(at(20., 60.));
+    rows(&mut view, &[0, 2]);
+    view.drag(at(40., 60.));
+    assert_eq!(view.state()[1], "");
+    view.up(at(40., 60.));
+    assert_eq!(view.state()[1], "");
+    view.down(at(20., 60.));
+    view.drag(at(60., 60.));
+    rows(&mut view, &[0]);
+    view.up(at(20., 60.));
+    assert_eq!(view.state()[1], "2|40|0|true|false 2|0|0|false|true ");
+}
+
+#[test]
+fn a_cancelled_drag_of_a_removed_row_stays_quiet() {
+    let mut view = dragged_rows("List(spacing: 0)", "");
+    view.down(at(20., 60.));
+    view.drag(at(40., 60.));
+    rows(&mut view, &[0, 2]);
+    view.send(&[Touch::CancelPress]);
+    view.up(at(60., 60.));
+    assert_eq!(view.state()[1], "1|20|0|true|false ");
+}
+
+#[test]
+fn a_removed_view_outside_a_list_hears_no_more_of_its_drag() {
+    let mut view = dragged_rows("VStack(spacing: 0)", "");
+    view.down(at(120., 200.));
+    view.drag(at(140., 200.));
+    rows(&mut view, &[0, 2]);
+    view.up(at(160., 200.));
+    assert_eq!(view.state()[1], "1|20|0|true|false ");
+}
+
 #[test]
 fn a_spacer_pushed_out_of_its_parent_by_a_text_takes_clicks_there() {
     let mut view = Pointer::open(fixture!("a-spacer-pushed-out-of-its-parent-by-a-text-takes-clicks-there"));
