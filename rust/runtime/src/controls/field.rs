@@ -224,7 +224,7 @@ impl TextEdit {
     }
     fn bytes(&self, units: Range<usize>) -> Range<usize> {
         let start = self.byte(units.start);
-        start..self.byte(units.end).max(start)
+        start..if units.end <= units.start { start } else { self.byte(units.end) }
     }
 
     pub fn selected(&self) -> &str {
@@ -493,12 +493,9 @@ impl TextEdit {
         let end = start + insert.encode_utf16().count();
         self.marked = Some(start..end);
         if let Some(relative) = selected {
-            self.state.anchor = self
-                .snapped(start.saturating_add(relative.start).min(end))
-                .max(start);
-            self.state.caret = self
-                .snapped(start.saturating_add(relative.end).min(end))
-                .max(self.anchor());
+            let anchor = start + position(&insert, relative.start).1;
+            self.state.anchor = anchor;
+            self.state.caret = if relative.end <= relative.start { anchor } else { start + position(&insert, relative.end).1 };
         } else {
             self.state.anchor = end;
             self.state.caret = end;
