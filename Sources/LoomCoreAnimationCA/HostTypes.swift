@@ -878,7 +878,7 @@ open class LoomSearchEditor: NSObject, NSTextViewDelegate, LoomSlotField {
 extension LoomHost {
     private var searchMotionKey: String { "loom.search.editor.slide" }
 
-    package func slideDocument(to frame: CGRect, curve: LoomCurve?) {
+    package func slideDocument(to frame: CGRect, curve: LoomCurve?, following source: CALayer?) {
         guard let clip = self as? NSClipView else { return }
         let previousX = clip.frame.minX
         clip.frame = frame
@@ -886,7 +886,17 @@ extension LoomHost {
         let renderedOffset = layer.presentation()?.transform.m41 ?? 0
         layer.removeAnimation(forKey: searchMotionKey)
         guard let curve else { return }
-        layer.add(curve.animation(keyPath: "transform.translation.x", from: previousX + renderedOffset - frame.minX, to: 0), forKey: searchMotionKey)
+        let path = "transform.translation.x"
+        let slide = curve.animation(keyPath: path, from: previousX + renderedOffset - frame.minX, to: 0)
+        var parent = source
+        while let current = parent {
+            if let track = current.animation(forKey: path), track.beginTime != 0 {
+                slide.beginTime = layer.convertTime(track.beginTime, from: current)
+                break
+            }
+            parent = current.superlayer
+        }
+        layer.add(slide, forKey: searchMotionKey)
     }
 }
 

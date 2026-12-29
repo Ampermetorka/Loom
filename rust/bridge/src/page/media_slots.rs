@@ -129,11 +129,13 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, presented: &[Input<'_>]) 
         let props = parent.properties.slice(session.properties())?;
         let (mut clips, mut corners, mut path, mut radius) = (false, Value::Null, Value::Null, 0.);
         let (mut opacity, mut scale) = (1., 1.);
+        let mut moves_in_host = false;
         for p in props {
             if found.host.is_some() && !matches!(p.key, 58 | 69 | 73 | 78 | 97 | 201 | 237 | 259) { continue }
             let number = || values.double(p.value);
             match p.key {
                 22 => opacity = number()?,
+                51 if i == at => moves_in_host = matches!(p.value, Value::String(id) if values.string(id).is_ok_and(|s| s.contains('|'))),
                 19 => radius = number().unwrap_or(0.),
                 109 => corners = p.value,
                 42 => clips = values.truth(p.value).ok()?,
@@ -203,7 +205,7 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, presented: &[Input<'_>]) 
                     if i == at { opacity = level; }
                 }
             }
-            if found.tracks.last() != Some(&(i as u32)) {
+            if !moves_in_host && found.tracks.last() != Some(&(i as u32)) {
                 let [dx, dy] = page.layout.moving_offset_delta(e);
                 found.shift[0] += dx;
                 found.shift[1] += dy;
@@ -752,6 +754,36 @@ fn a_hosted_matrix_anchors_at_the_parent_and_composes_inside_out() {
     let component = |index: usize| f64::from_le_bytes(packet[74 + index * 8..82 + index * 8].try_into().unwrap());
     assert_eq!((component(12), component(13)), (30., 14.));
     assert!(crate::free(id));
+}
+
+#[test]
+fn a_hosted_editor_gets_the_target_once_while_the_drawn_slot_follows_the_offset() {
+    use super::{Output, motion_tests::{hosted, packet, test_page}, queries, step};
+    for transition in ["", r#".transition("none|none")"#] {
+        let id = hosted(test_page(&format!(r#"state focused = false
+            ZStack(alignment: .topLeading) {{
+                Media("editor").frame(width: 219, height: 21).offset(x: focused ? 33 : 111, y: 7).id("editor")
+                    {transition}.animation(duration: focused ? 0.2 : 0, curve: "easeOut")
+            }}.fillWidth().fillHeight()"#)));
+        let position = || {
+            let slot = queries::query(id, &[Input::Text("mediaSlots")]).unwrap();
+            f64::from_le_bytes(slot[25..33].try_into().unwrap())
+        };
+        assert_eq!(position(), 111.);
+        assert_eq!(step(id, Some(&packet(Some(true), None)), Output::Advance).state, crate::DONE);
+        let mut previous = if transition.is_empty() { 111. } else { 33. };
+        assert_eq!(position(), previous);
+        for tick in 0..=25 {
+            let time = [b"LPI0".as_slice(), &(tick as f64 / 120.).to_le_bytes()].concat();
+            assert_eq!(step(id, Some(&time), Output::Advance).state, crate::DONE);
+            let x = position();
+            assert!((33.0..=previous).contains(&x), "tick {tick}: {previous} to {x}");
+            if transition.is_empty() && tick == 12 { assert!(x > 33. && x < 111.); }
+            previous = x;
+        }
+        assert_eq!(previous, 33.);
+        assert!(crate::free(id));
+    }
 }
 
 #[test]
