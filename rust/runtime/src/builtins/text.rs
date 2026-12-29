@@ -746,6 +746,56 @@ mod tests {
     use std::borrow::Cow;
 
     #[test]
+    fn search_does_not_split_characters() {
+        for (text, part, index) in [
+            ("👨\u{200D}👩\u{200D}👧", "👩", -1), ("👨\u{200D}👩\u{200D}👧 👩", "👩", 2), ("👩\u{200D}💻 dev", "💻", -1), ("👩\u{200D}💻 dev", "👩\u{200D}💻", 0),
+            ("🏳\u{FE0F}\u{200D}🌈", "🌈", -1), ("🇩🇪🇫🇷", "🇪🇫", -1), ("🇩🇪🇫🇷", "🇫🇷", 1), ("कि", "क", -1), ("कि क", "क", 2), ("cafe\u{301}", "\u{301}", -1),
+            ("a\r\nb", "\n", -1), ("a\r\nb", "\r", -1), ("a\r\nb", "\r\n", 1), ("a\r\nb\nc", "\n", 3), ("x\u{200D}yx", "x", 2),
+        ] {
+            assert_eq!(super::find(text, part, 0).unwrap(), index, "{text:?} / {part:?}");
+            assert_eq!(super::contains(text, part).unwrap(), index >= 0, "{text:?} / {part:?}");
+        }
+    }
+
+    #[test]
+    fn byte_search_checks_every_offset_and_repeated_prefixes() {
+        let text = "abcabcabd xyz";
+        for start in 0..=text.len() {
+            for end in start..=text.len() {
+                assert!(super::contains(text, &text[start..end]).unwrap());
+            }
+        }
+        for part in ["abd ", "abcabcabd xyz!", "zz", "abca bc", "xyz ", "d xy z", "ABC"] {
+            assert_eq!(super::contains(text, part).unwrap(), text.contains(part), "{part}");
+        }
+        assert!(super::contains("", "").unwrap());
+        assert!(!super::contains("", "a").unwrap());
+        for (text, part, expected) in [
+            ("a".repeat(2_000), "a".repeat(1_000) + "b", false),
+            ("a".repeat(2_000) + "b", "a".repeat(1_000) + "b", true),
+            ("ab".repeat(1_000) + "ac", "ab".repeat(400) + "ac", true),
+            ("ab".repeat(1_000) + "ad", "ab".repeat(400) + "ac", false),
+            ("a".repeat(1_200), "a".repeat(1_200), true),
+            ("a".repeat(1_200), "a".repeat(1_201), false),
+            ("aab".repeat(600), "aab".repeat(200) + "x", false),
+            ("a".repeat(500) + "b" + &"a".repeat(500), "a".repeat(400) + "b" + &"a".repeat(400), true),
+        ] {
+            assert_eq!(super::contains(&text, &part).unwrap(), expected);
+        }
+        let mut state = 0x5EED_CAFE_BABE_0003u64;
+        let mut next = |bound: usize| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (state >> 33) as usize % bound
+        };
+        let mut word = |base: usize, range: usize| (0..base + next(range)).map(|_| ['a', 'b'][next(2)]).collect::<String>();
+        for _ in 0..200 {
+            let text = word(50, 300);
+            let part = word(10, 60);
+            assert_eq!(super::contains(&text, &part).unwrap(), text.contains(&part));
+        }
+    }
+
+    #[test]
     fn search_matches_recorded_swift_character_offsets_and_membership() {
         let recorded = include_bytes!("../../tests/fixtures/swift-search.bin");
         let generator = |mut seed: u64| move |n: usize| {
@@ -877,6 +927,14 @@ mod tests {
             (values.text(result).unwrap(), result == source)
         };
 
+        for (text, expected) in [
+            ("  \nКот\t ", "Кот"), (" Кот", "Кот"), ("Кот ", "Кот"), ("Кот", "Кот"),
+            ("\u{A0}Кот\u{3000}", "Кот"), ("😀 ", "😀"), (" 😀", "😀"), (" 👩\u{200D}💻 ", "👩\u{200D}💻"),
+            (" \u{1F3FB}", ""), ("\u{1F3FB} ", "\u{1F3FB}"), (" \u{301}", ""), (" \u{301} ", ""),
+            (" \u{0903}x", "x"), ("x \u{0903}", "x"), ("\u{0600} ", "\u{0600} "), ("a\u{301} \u{301}b", "a\u{301} \u{301}b"),
+        ] {
+            assert_eq!(trim(text).0, expected, "{text:?}");
+        }
         assert_eq!(trim("\u{00A0}привет\u{3000}"), ("привет".into(), false));
         assert_eq!(trim(" \u{301}日本語\u{00A0}\u{301}"), ("日本語".into(), false));
         assert_eq!(trim(" \u{301}a\u{301} \u{301}"), ("a\u{301}".into(), false));

@@ -184,3 +184,19 @@ component Dot(on) {
     let sites: Vec<_> = result.warnings.iter().map(|w| (w.file.as_deref(), w.line, w.column)).collect();
     assert_eq!(sites, [(Some("prelude"), 3, 14), (Some("prelude/chat"), 2, 14), (Some("prelude/chat"), 2, 73)]);
 }
+
+#[test]
+fn format_builtins_reject_missing_and_extra_arguments() {
+    for expression in [
+        "dateParts()", r#"dateParts(1, "UTC", 3)"#, "shortTime(1)", r#"uses12HourClock("en", 1)"#,
+        "datePattern()", "formatPercent()", "currencyName()", "formatUnits(1)",
+        "formatUnits(1, 2, 3, 4, 5, 6, 7)", "formatDate()",
+    ] {
+        assert!(compile_page(&format!("Text(str({expression}))")).is_err(), "{expression}");
+    }
+}
+
+#[test]
+fn a_local_format_units_function_has_its_own_arity() {
+    compile_page("func formatUnits(a) = a\nText(str(formatUnits(1)))").unwrap();
+}

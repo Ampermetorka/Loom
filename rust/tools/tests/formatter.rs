@@ -269,6 +269,9 @@ fn indentation_preserves_repeated_multiline_strings_and_source_positions() {
     // bracket in a comment [
     Text("Value \(3 + 2)")
 }"####;
+    let compact_source = source.replace("\n\n", "\n").replace('\n', "\r\n");
+    let compact_expected = expected.replace("\n\n", "\n").replace('\n', "\r\n");
+    assert_eq!(format(&compact_source, "    ", 1).0, compact_expected);
     for ending in ["\n", "\r\n"] {
         let source = source.replace("\n", ending);
         let expected = expected.replace("\n", ending);

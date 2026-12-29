@@ -230,20 +230,6 @@ final class ListOpsCoreTests: XCTestCase {
         XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([5]), [5])
         XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([1, 2, 3, 4]), [1, 2, 3, 4])
         XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([4, 3, 2, 1]).count, 1)
-        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([2, 2, 2]).count, 1)
-
-        let input = [10, 9, 2, 5, 3, 7, 101, 18]
-        let lis = LoomListMerge.longestIncreasingSubsequence(input)
-        XCTAssertEqual(lis.count, 4)
-        for i in 1..<lis.count {
-            XCTAssertLessThan(lis[i - 1], lis[i])
-        }
-        var cursor = 0
-        for value in lis {
-            while cursor < input.count && input[cursor] != value { cursor += 1 }
-            XCTAssertLessThan(cursor, input.count)
-            cursor += 1
-        }
     }
 
     func testSingleDisplacementKeepsTheSameRowsAndBreaksTiesTowardLowerIndices() {

@@ -35,18 +35,6 @@ final class FlatJSONEncodingTests: XCTestCase {
         XCTAssertEqual(LoomJSON.decodeUTF8(Data(actual.utf8), maxBytes: 65_536, maxNodes: 8_192), .list(items))
     }
 
-    func testFlatScalarEncodingPreservesNodeAndByteLimits() throws {
-        let maximumNodes = [Value](repeating: .int(0), count: 8_191)
-        XCTAssertEqual(try export(maximumNodes)?.asString?.utf8.count, 16_383)
-        XCTAssertEqual(try export(maximumNodes + [.null]), .null)
-
-        var maximumBytes = [Value](repeating: .int(999_999_999_999_999), count: 4_000)
-        for index in 0..<1_535 { maximumBytes[index] = .int(9_999_999_999_999_999) }
-        XCTAssertEqual(try export(maximumBytes)?.asString?.utf8.count, 65_536)
-        maximumBytes[1_535] = .int(9_999_999_999_999_999)
-        XCTAssertEqual(try export(maximumBytes), .null)
-    }
-
     func testPlainStringsAndEscapedFallbackMatchFoundation() throws {
         let printable = String((UInt8(32)...126).filter { ![34, 47, 92].contains($0) }.map { Character(UnicodeScalar($0)) })
         let labels = Array(repeating: "row-42", count: 28) + [printable, ""]
@@ -59,14 +47,6 @@ final class FlatJSONEncodingTests: XCTestCase {
             XCTAssertEqual(bytes, try foundationBytes(reference + [suffix]))
             XCTAssertEqual(LoomJSON.decodeUTF8(bytes, maxBytes: 65_536, maxNodes: 8_192), .list(items))
         }
-    }
-
-    func testFlatStringsCountQuotesAndSeparatorsAtTheByteLimit() throws {
-        let empty = Array(repeating: Value.string(""), count: 31)
-        let text = String(repeating: "x", count: 65_536 - 97)
-        XCTAssertEqual(try export(empty + [.string(text)])?.asString?.utf8.count, 65_536)
-        XCTAssertEqual(try export(empty + [.string(text + "x")]), .null)
-        XCTAssertEqual(try export(empty + [.string(String(text.dropLast()) + "/")]), .null)
     }
 
     func testStringColumnsKeepAllEntriesAndCountTheRootNode() throws {
@@ -88,14 +68,5 @@ final class FlatJSONEncodingTests: XCTestCase {
         let actual = try XCTUnwrap(try export(mixed)?.asString)
         XCTAssertEqual(Data(actual.utf8), try foundationBytes(reference))
         XCTAssertEqual(try export(prefix + [.double(.infinity)]), .null)
-    }
-
-    func testFractionsKeepTheirShortestDecimalText() throws {
-        let numbers = [19.99, 0.1, -2.675, 1e-7, 0.30000000000000004]
-        let text = try XCTUnwrap(try export([.record(["price": .double(19.99)])] + numbers.map(Value.double))?.asString)
-        XCTAssertTrue(text.hasPrefix(#"[{"price":19.99},19.99,0.1,-2.675,"#), text)
-        XCTAssertEqual(text.dropFirst().dropLast().split(separator: ",").dropFirst().map { Double($0) }, numbers)
-        let tiny = try XCTUnwrap(try export([.double(1.5e-300)])?.asString)
-        XCTAssertEqual(Double(tiny.dropFirst().dropLast()), 1.5e-300)
     }
 }

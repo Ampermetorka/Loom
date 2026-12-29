@@ -273,27 +273,4 @@ final class DataParsingTests: XCTestCase {
         })
         XCTAssertEqual(LoomTestPage(document: document).root.style.text, "decoded")
     }
-
-    func testJSONRecordDecodingChecksEveryRowAfterBinaryRoundTrip() throws {
-        let source = """
-        type Item { id: int, title: string, note: string? }
-        type Page { rows: [Item] }
-        state rows = []
-        on receive(payload) {
-            let page = jsonDecode(payload, Page)
-            rows = page?.rows ?? []
-        }
-        Text(count(rows))
-        """
-        let runtime = LoomTestPage(document: try Document(data: LoomCompiler.compile(source).encoded()))
-        let first = #"{"title":"A","note":null,"id":1}"#
-        func check(_ last: String, _ count: Int) {
-            XCTAssertTrue(runtime.handle("receive", [.string(#"{"rows":[\#(first),\#(last)]}"#)]))
-            XCTAssertEqual(runtime.value(of: "rows")?.asList?.count, count, last)
-        }
-        check(#"{"id":2,"title":"B","note":"ok"}"#, 2)
-        check(#"{"id":2,"title":false,"note":"ok"}"#, 0)
-        check(#"{"title":"B","id":2}"#, 2)
-        check(#"{"id":2,"title":"B","other":"ok"}"#, 0)
-    }
 }

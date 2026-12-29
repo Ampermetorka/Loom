@@ -36,10 +36,4 @@ final class FormatDatePatternTests: XCTestCase {
         let expected = formatter.string(from: Date(timeIntervalSince1970: 1_797_435_130))
         XCTAssertEqual(try evaluate("formatDatePattern(1797435130, \"dd MMMM yyyy\", \"en\", \"UTC\", \"current\")"), .string(expected))
     }
-
-    func testBadArgumentsAreNil() throws {
-        XCTAssertEqual(try evaluate("formatDatePattern(1797435130, \"\")"), .null)
-        XCTAssertEqual(try evaluate("formatDatePattern(1797435130, \"dd MMMM\", \"en\", \"UTC\", \"lunar\")"), .null)
-        XCTAssertThrowsError(try LoomCompiler.compile("state o = formatDatePattern(1)\nVStack {}"))
-    }
 }

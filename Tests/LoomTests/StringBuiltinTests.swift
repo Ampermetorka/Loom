@@ -70,17 +70,6 @@ final class StringBuiltinTests: XCTestCase {
         return (0 ... text.count - part.count).contains { start in part.indices.allSatisfy { text[start + $0] == part[$0] } }
     }
 
-    func testContainsAndIndexOfAgreeOnWholeCharacters() {
-        for (text, part, index) in [
-            ("👨\u{200D}👩\u{200D}👧", "👩", -1), ("👨\u{200D}👩\u{200D}👧 👩", "👩", 2), ("👩\u{200D}💻 dev", "💻", -1), ("👩\u{200D}💻 dev", "👩\u{200D}💻", 0),
-            ("🏳\u{FE0F}\u{200D}🌈", "🌈", -1), ("🇩🇪🇫🇷", "🇪🇫", -1), ("🇩🇪🇫🇷", "🇫🇷", 1), ("कि", "क", -1), ("कि क", "क", 2), ("cafe\u{301}", "\u{301}", -1),
-            ("a\r\nb", "\n", -1), ("a\r\nb", "\r", -1), ("a\r\nb", "\r\n", 1), ("a\r\nb\nc", "\n", 3), ("x\u{200D}yx", "x", 2),
-        ] {
-            XCTAssertEqual(call(.indexOf, .string(text), .string(part)), .int(index), "\(text.debugDescription) \(part.debugDescription)")
-            XCTAssertEqual(call(.contains, .string(text), .string(part)), .bool(index >= 0), "\(text.debugDescription) \(part.debugDescription)")
-        }
-    }
-
     func testContainsFindsWholeCharacters() {
         let texts = Self.corpus + Self.randomTexts()
         let parts = Self.corpus + Array(Self.randomTexts().prefix(120))
@@ -97,49 +86,6 @@ final class StringBuiltinTests: XCTestCase {
         XCTAssertEqual(call(.contains, .int(12345), .string("234")), .bool(false))
         XCTAssertEqual(call(.contains, .string("12345"), .int(234)), .bool(true))
         XCTAssertEqual(call(.contains, .string("abc"), .null), .bool(true))
-    }
-
-    func testPlainByteSearchFindsEveryOffset() {
-        let text = "abcabcabd xyz"
-        for start in 0...text.utf8.count {
-            for end in start...text.utf8.count {
-                let part = String(decoding: Array(text.utf8)[start..<end], as: UTF8.self)
-                XCTAssertEqual(VM.call(.contains, [.string(text), .string(part)], nil), .bool(true), part)
-            }
-        }
-        for part in ["abd ", "abcabcabd xyz!", "zz", "abca bc", "xyz ", "d xy z", "ABC"] {
-            XCTAssertEqual(VM.call(.contains, [.string(text), .string(part)], nil), .bool(text.contains(part)), part)
-        }
-        XCTAssertEqual(VM.call(.contains, [.string(""), .string("")], nil), .bool(true))
-        XCTAssertEqual(VM.call(.contains, [.string(""), .string("a")], nil), .bool(false))
-    }
-
-    func testPlainByteSearchMatchesHitsAndMisses() {
-        let cases: [(String, String, Bool)] = [
-            (String(repeating: "a", count: 2_000), String(repeating: "a", count: 1_000) + "b", false),
-            (String(repeating: "a", count: 2_000) + "b", String(repeating: "a", count: 1_000) + "b", true),
-            (String(repeating: "ab", count: 1_000) + "ac", String(repeating: "ab", count: 400) + "ac", true),
-            (String(repeating: "ab", count: 1_000) + "ad", String(repeating: "ab", count: 400) + "ac", false),
-            (String(repeating: "a", count: 1_200), String(repeating: "a", count: 1_200), true),
-            (String(repeating: "a", count: 1_200), String(repeating: "a", count: 1_201), false),
-            (String(repeating: "aab", count: 600), String(repeating: "aab", count: 200) + "x", false),
-            (String(repeating: "a", count: 500) + "b" + String(repeating: "a", count: 500), String(repeating: "a", count: 400) + "b" + String(repeating: "a", count: 400), true),
-        ]
-        for (text, part, expected) in cases {
-            XCTAssertEqual(VM.call(.contains, [.string(text), .string(part)], nil), .bool(expected))
-        }
-        var state: UInt64 = 0x5EED_CAFE_BABE_0003
-        func next(_ bound: Int) -> Int {
-            state = state &* 6364136223846793005 &+ 1442695040888963407
-            return Int((state >> 33) % UInt64(bound))
-        }
-        let alphabet = ["a", "b"]
-        for _ in 0..<200 {
-            let text = (0..<(50 + next(300))).map { _ in alphabet[next(2)] }.joined()
-            let part = (0..<(10 + next(60))).map { _ in alphabet[next(2)] }.joined()
-            let expected = text.contains(part)
-            XCTAssertEqual(VM.call(.contains, [.string(text), .string(part)], nil), .bool(expected))
-        }
     }
 
     func testIdenticalComparesUTF8() {
@@ -174,17 +120,6 @@ final class StringBuiltinTests: XCTestCase {
         assertSame(call(.trim, .string("\u{200B}x\u{200B}")), .string("\u{200B}x\u{200B}"), "zero-width space")
         assertSame(call(.trim, .string(" \u{301}x \u{301}")), .string("x"), "whitespace clusters")
         assertSame(call(.trim, .int(7)), .string("7"), "int")
-    }
-
-    func testTrimCutsNonASCIIClustersAtTheEdges() {
-        for (text, expected) in [
-            ("  \nКот\t ", "Кот"), (" Кот", "Кот"), ("Кот ", "Кот"), ("Кот", "Кот"),
-            ("\u{A0}Кот\u{3000}", "Кот"), ("😀 ", "😀"), (" 😀", "😀"), (" 👩\u{200D}💻 ", "👩\u{200D}💻"),
-            (" \u{1F3FB}", ""), ("\u{1F3FB} ", "\u{1F3FB}"), (" \u{301}", ""), (" \u{301} ", ""),
-            (" \u{0903}x", "x"), ("x \u{0903}", "x"), ("\u{0600} ", "\u{0600} "), ("a\u{301} \u{301}b", "a\u{301} \u{301}b"),
-        ] {
-            assertSame(call(.trim, .string(text)), VM.string(expected), "trim \(text.debugDescription)")
-        }
     }
 
     func testLowercaseScanContinuesPastUnchangedScripts() {

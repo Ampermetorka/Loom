@@ -343,3 +343,31 @@ fn a_single_move_keeps_the_same_subsequence_as_the_general_plan() {
     assert_eq!(moved_forward(&[3, 0, 1]), None);
     assert_eq!(moved_forward(&[2, 0, 1, 1]), None);
 }
+
+#[test]
+fn increasing_subsequence_reports_unchanged_rows_and_equal_keys() {
+    for values in [&[][..], &[5], &[1, 2, 3, 4]] {
+        let mut output = vec![0; values.len() + 1];
+        assert!(subsequence(values, &mut output));
+        assert_eq!(output[0] as usize, values.len());
+    }
+    for values in [&[4, 3, 2, 1][..], &[2, 2, 2]] {
+        let mut output = vec![0; values.len() + 1];
+        assert!(subsequence(values, &mut output));
+        assert_eq!(output[0], 1);
+    }
+}
+
+#[test]
+fn increasing_subsequence_keeps_input_order() {
+    let values = [10, 9, 2, 5, 3, 7, 101, 18];
+    let mut output = [0; 9];
+    assert!(subsequence(&values, &mut output));
+    assert_eq!(output[0], 4);
+    let kept = &output[1..=4];
+    assert!(kept.windows(2).all(|pair| pair[0] < pair[1]));
+    let mut remaining = values.iter();
+    for value in kept {
+        assert!(remaining.any(|item| item == value));
+    }
+}

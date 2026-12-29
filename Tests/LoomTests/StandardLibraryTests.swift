@@ -16,8 +16,8 @@ final class StandardLibraryTests: XCTestCase {
         func localized(_ key: String) -> String { key }
     }
 
-    private func eval(_ expression: String, env: LoomEnvironment? = nil, functions: String = "") throws -> Value {
-        let doc = try LoomCompiler.compile("\(functions)\nstate out = nil\non run { out = \(expression) }\nText(\"\")")
+    private func eval(_ expression: String, env: LoomEnvironment? = nil) throws -> Value {
+        let doc = try LoomCompiler.compile("state out = nil\non run { out = \(expression) }\nText(\"\")")
         let runtime = LoomTestPage(document: doc, environment: env)
         _ = runtime.handle("run")
         return runtime.value(of: "out") ?? .null
@@ -62,77 +62,6 @@ final class StandardLibraryTests: XCTestCase {
         let pair = "color(light: \"#ffffff\", dark: \"#000000\")"
         XCTAssertEqual(ColorRef(try eval("color(light: \(pair), dark: .accent)")), .themed(.rgba(0xffffffff), .token("accent")))
         XCTAssertEqual(ColorRef(try eval("color(light: .accent, dark: \(pair))")), .themed(.token("accent"), .rgba(0x000000ff)))
-    }
-
-    func testCallLabelsPreserveOrdinaryArgumentsAndOrderColorChannels() throws {
-        XCTAssertEqual(try eval(#"substring("abcd", from: 1, to: 3,)"#), .string("bc"))
-        for name in ["color", "colour"] {
-            XCTAssertEqual(try eval("\(name)(dark: .white, light: .accent)"), .string("accent|white"))
-            XCTAssertEqual(try eval("\(name)(.accent, setAlpha: 0.5)"), .string("accent@=0.5"))
-        }
-    }
-
-    func testLogIsNaturalOrInABaseAndNilOutsideItsDomain() throws {
-        XCTAssertEqual(try eval("log(1)"), .double(0))
-        XCTAssertEqual(try eval("log(2.718281828459045)").asDouble ?? .nan, 1, accuracy: 1e-15)
-        XCTAssertEqual(try eval("log(25, 25) * 25").asDouble ?? .nan, 25, accuracy: 1e-12)
-        for delta in [1.0, 6, 59.5, 120, 300] {
-            XCTAssertEqual(try eval("log(\(delta), 25) * 25").asDouble ?? .nan, Foundation.log(delta) / Foundation.log(25) * 25, accuracy: 1e-12)
-        }
-        XCTAssertEqual(try eval("log(8, 2)").asDouble ?? .nan, 3, accuracy: 1e-15)
-        for invalid in ["log(0)", "log(-1)", "log(\"a\")", "log(nil)", "log(8, 1)", "log(8, 0)", "log(8, -2)", "log(8, \"a\")"] {
-            XCTAssertEqual(try eval(invalid), .null, invalid)
-        }
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(log()))"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(log(1, 2, 3)))"))
-        XCTAssertNoThrow(try LoomCompiler.compile("func log(x) = x\nText(str(log(1)))"))
-    }
-
-    func testLogInBaseTenAndTwoIsExactForWholePowers() throws {
-        XCTAssertEqual(try eval("log(1000, 10)"), .double(3))
-        XCTAssertEqual(try eval("floor(log(1000000, 10))"), .int(6))
-        XCTAssertEqual(try eval("ceil(log(536870912, 2))"), .int(29))
-    }
-
-    func testCompactMovesToTheNextUnitWhenRoundingReachesIt() throws {
-        for (number, expected) in [
-            ("12345", "12.3K"), ("999949", "999.9K"), ("999950", "1.0M"), ("-999999", "-1.0M"),
-            ("999949000", "999.9M"), ("999950000", "1.0B"), ("-999999999", "-1.0B"),
-        ] {
-            XCTAssertEqual(try eval("compact(\(number))"), .string(expected), number)
-        }
-    }
-
-    func testDarkerLighterAndMixDeriveColourValues() throws {
-        XCTAssertEqual(try eval("darker(\"#ff8000\", 0.5)"), .string("#804000ff"))
-        XCTAssertEqual(try eval("lighter(\"#804000\", 1)"), .string("#ff8000ff"))
-        XCTAssertEqual(try eval("lighter(\"#ff8000\", 1)"), .string("#ff8000ff"))
-        XCTAssertEqual(try eval("darker(.accent)"), .string("accent*0.85"))
-        XCTAssertEqual(try eval("lighter(.accent)"), .string("accent*1.15"))
-        XCTAssertEqual(try eval("darker(darker(.accent, 0.5), 0.5)"), .string("accent*0.25"))
-        XCTAssertEqual(try eval("darker(color(.accent, opacity: 0.5), 0.2)"), .string("accent*0.8@0.5"))
-        XCTAssertEqual(try eval("mix(\"#000000\", \"#ffffff\")"), .string("#808080ff"))
-        XCTAssertEqual(try eval("mix(\"#ff0000\", .clear, 0.25)"), .string("#ff0000bf"))
-        XCTAssertEqual(try eval("mix(.accent, .white, 0.3)"), .string("accent+white~0.3"))
-        XCTAssertEqual(try eval("mix(.accent, .white, 0)"), .string("accent"))
-        XCTAssertEqual(try eval("mix(.accent, .white, 2)"), .string("white"))
-        XCTAssertEqual(try eval("color(mix(.accent, .white, 0.3), opacity: 0.5)"), .string("accent@0.5+white@0.5~0.3"))
-        XCTAssertEqual(try eval("mix(color(light: \"#000000\", dark: \"#ffffff\"), .accent, 0.5)"), .string("#000000ff+accent~0.5|#ffffffff+accent~0.5"))
-        XCTAssertEqual(try eval("mix(mix(.accent, .white, 0.5), .red)"), .null)
-        for invalid in ["darker(1)", "darker(nil)", "darker(.accent, \"a\")", "mix(.accent, 3)", "mix(.accent, .white, nil)"] {
-            XCTAssertEqual(try eval(invalid), .null, invalid)
-        }
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(darker()))"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(lighter(.accent, 1, 2)))"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(mix(.accent)))"))
-        XCTAssertNoThrow(try LoomCompiler.compile("func mix(a, b) = a\nText(str(mix(1, 2)))"))
-        for name in ["darker", "lighter", "mix"] {
-            XCTAssertEqual(try eval("\(name)(3, 4) + 1", functions: "func \(name)(a, b) = a * b"), .int(13), name)
-            XCTAssertNoThrow(try LoomCompiler.compile("func \(name)(a, b) = a * b\nRect().frame(width: \(name)(3, 4) + 1)"), name)
-        }
-        let runtime = try testPage("state p = 0.5\nstate out = 0\non run {\n    let mix = p >= 1 ? 1 : p\n    out = mix * 4\n}\nRect().frame(width: out)")
-        _ = runtime.handle("run")
-        XCTAssertEqual(runtime.value(of: "out")?.asDouble, 2)
     }
 
     func testOklchConvertsSRGBBothWaysAndFitsChromaIntoTheGamut() throws {
@@ -359,15 +288,6 @@ final class StandardLibraryTests: XCTestCase {
         #endif
         XCTAssertEqual(try eval("formatDuration(-1)", env: en), .null)
         XCTAssertEqual(try eval("formatDuration(253402300800)", env: en), .null)
-    }
-
-    func testSHA256AndUUIDExactValues() throws {
-        XCTAssertEqual(try eval("sha256(\"\")"), .string("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"))
-        XCTAssertEqual(try eval("sha256(\"abc\")"), .string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))
-        XCTAssertEqual(try eval("uuid(\"abc\")"), .string("ba7816bf-8f01-8fea-8141-40de5dae2223"))
-        XCTAssertEqual(try eval("uuid(\"inbox:42\")"), try eval("uuid(\"inbox:42\")"))
-        XCTAssertEqual(try eval("sha256(123)"), .null)
-        XCTAssertEqual(try eval("uuid(123)"), .null)
     }
 
     func testDateParseFormatAndDayRange() throws {

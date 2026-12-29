@@ -1,0 +1,177 @@
+#![forbid(unsafe_code)]
+
+use loom_compiler::{Options, Value, compile, libraries::Libraries};
+use loom_runtime::{
+    model::Trust,
+    session::{Event, Session},
+};
+use loom_tools::runner::values::export;
+
+fn page(source: &str) -> Result<Vec<u8>, loom_compiler::CompileError> {
+    let options = Options {
+        trust: loom_compiler::Trust::App,
+        prelude: None,
+        libraries: &Libraries::standard(),
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    Ok(compile(source, &options)?.document.encoded().unwrap())
+}
+
+fn run(source: &str, slot: usize) -> Value {
+    let bytes = page(source).unwrap();
+    let mut session = Session::open_restricted(&bytes, Trust::Untrusted, &[], &[]).unwrap();
+    assert_eq!(session.trust(), Trust::Untrusted);
+    session.step(&[Event::Handler("run", &[])]).unwrap();
+    export(session.values(), session.state()[slot]).unwrap()
+}
+
+fn eval(expression: &str) -> Value {
+    run(
+        &format!("state out = nil\non run {{ out = {expression} }}\nText(\"\")"),
+        0,
+    )
+}
+
+#[test]
+fn argument_labels_order_colors_and_preserve_substring_arguments() {
+    assert_eq!(eval(r#"substring("abcd", from: 1, to: 3,)"#), Value::string("bc"));
+    for name in ["color", "colour"] {
+        assert_eq!(
+            eval(&format!("{name}(dark: .white, light: .accent)")),
+            Value::string("accent|white")
+        );
+        assert_eq!(
+            eval(&format!("{name}(.accent, setAlpha: 0.5)")),
+            Value::string("accent@=0.5")
+        );
+    }
+}
+
+#[test]
+fn logarithms_keep_their_domain_precision_and_arity() {
+    let near = |expr: &str, expected: f64, tolerance| {
+        let actual = eval(expr).as_double().unwrap();
+        assert!((actual - expected).abs() <= tolerance, "{expr}: {actual}");
+    };
+    assert_eq!(eval("log(1)"), Value::Double(0.0));
+    near("log(2.718281828459045)", 1.0, 1e-15);
+    near("log(25, 25) * 25", 25.0, 1e-12);
+    for (delta, expected) in [
+        (1.0, 0.0),
+        (6.0, 13.916034406992232),
+        (59.5, 31.734497809642033),
+        (120.0, 37.182948358827055),
+        (300.0, 44.29949138290964),
+    ] {
+        near(&format!("log({delta:?}, 25) * 25"), expected, 1e-12);
+    }
+    near("log(8, 2)", 3.0, 1e-15);
+    for expr in [
+        "log(0)",
+        "log(-1)",
+        r#"log("a")"#,
+        "log(nil)",
+        "log(8, 1)",
+        "log(8, 0)",
+        "log(8, -2)",
+        r#"log(8, "a")"#,
+    ] {
+        assert_eq!(eval(expr), Value::Null, "{expr}");
+    }
+    for expr in ["log()", "log(1, 2, 3)"] {
+        assert!(page(&format!("Text(str({expr}))")).is_err());
+    }
+    page("func log(x) = x\nText(str(log(1)))").unwrap();
+    assert_eq!(eval("log(1000, 10)"), Value::Double(3.0));
+    assert_eq!(eval("floor(log(1000000, 10))"), Value::Int(6));
+    assert_eq!(eval("ceil(log(536870912, 2))"), Value::Int(29));
+}
+
+#[test]
+fn compact_rounding_carries_into_the_next_unit() {
+    for (number, expected) in [
+        ("12345", "12.3K"),
+        ("999949", "999.9K"),
+        ("999950", "1.0M"),
+        ("-999999", "-1.0M"),
+        ("999949000", "999.9M"),
+        ("999950000", "1.0B"),
+        ("-999999999", "-1.0B"),
+    ] {
+        assert_eq!(eval(&format!("compact({number})")), Value::string(expected), "{number}");
+    }
+}
+
+#[test]
+fn derived_colors_keep_opacity_and_theme_sides() {
+    for (expr, expected) in [
+        ("darker(\"#ff8000\", 0.5)", "#804000ff"),
+        ("lighter(\"#804000\", 1)", "#ff8000ff"),
+        ("lighter(\"#ff8000\", 1)", "#ff8000ff"),
+        ("darker(.accent)", "accent*0.85"),
+        ("lighter(.accent)", "accent*1.15"),
+        ("darker(darker(.accent, 0.5), 0.5)", "accent*0.25"),
+        ("darker(color(.accent, opacity: 0.5), 0.2)", "accent*0.8@0.5"),
+        ("mix(\"#000000\", \"#ffffff\")", "#808080ff"),
+        ("mix(\"#ff0000\", .clear, 0.25)", "#ff0000bf"),
+        ("mix(.accent, .white, 0.3)", "accent+white~0.3"),
+        ("mix(.accent, .white, 0)", "accent"),
+        ("mix(.accent, .white, 2)", "white"),
+        (
+            "color(mix(.accent, .white, 0.3), opacity: 0.5)",
+            "accent@0.5+white@0.5~0.3",
+        ),
+        (
+            "mix(color(light: \"#000000\", dark: \"#ffffff\"), .accent, 0.5)",
+            "#000000ff+accent~0.5|#ffffffff+accent~0.5",
+        ),
+    ] {
+        assert_eq!(eval(expr), Value::string(expected), "{expr}");
+    }
+    for expr in [
+        "mix(mix(.accent, .white, 0.5), .red)",
+        "darker(1)",
+        "darker(nil)",
+        r#"darker(.accent, "a")"#,
+        "mix(.accent, 3)",
+        "mix(.accent, .white, nil)",
+    ] {
+        assert_eq!(eval(expr), Value::Null, "{expr}");
+    }
+    for expr in ["darker()", "lighter(.accent, 1, 2)", "mix(.accent)"] {
+        assert!(page(&format!("Text(str({expr}))")).is_err());
+    }
+    page("func mix(a, b) = a\nText(str(mix(1, 2)))").unwrap();
+    for name in ["darker", "lighter", "mix"] {
+        let function = format!("func {name}(a, b) = a * b");
+        let source = format!("{function}\nstate out = nil\non run {{ out = {name}(3, 4) + 1 }}\nText(\"\")");
+        assert_eq!(run(&source, 0), Value::Int(13));
+        page(&format!("{function}\nRect().frame(width: {name}(3, 4) + 1)")).unwrap();
+    }
+    let source = "state p = 0.5\nstate out = 0\non run {\n    let mix = p >= 1 ? 1 : p\n    out = mix * 4\n}\nRect().frame(width: out)";
+    assert_eq!(run(source, 1).as_double(), Some(2.0));
+}
+
+#[test]
+fn digest_and_uuid_values_are_exact() {
+    for (expr, expected) in [
+        (
+            "sha256(\"\")",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+        (
+            "sha256(\"abc\")",
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        ),
+        ("uuid(\"abc\")", "ba7816bf-8f01-8fea-8141-40de5dae2223"),
+    ] {
+        assert_eq!(eval(expr), Value::string(expected), "{expr}");
+    }
+    assert_eq!(eval(r#"uuid("inbox:42")"#), eval(r#"uuid("inbox:42")"#));
+    for expr in ["sha256(123)", "uuid(123)"] {
+        assert_eq!(eval(expr), Value::Null);
+    }
+}

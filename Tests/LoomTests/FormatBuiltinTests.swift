@@ -482,13 +482,6 @@ final class FormatBuiltinTests: XCTestCase {
         }
     }
 
-    func testCompilerChecksTheArgumentCountsOfTheNewBuiltins() {
-        for source in ["dateParts()", "dateParts(1, \"UTC\", 3)", "shortTime(1)", "uses12HourClock(\"en\", 1)", "datePattern()", "formatPercent()", "currencyName()", "formatUnits(1)", "formatUnits(1, 2, 3, 4, 5, 6, 7)", "formatDate()"] {
-            XCTAssertThrowsError(try LoomCompiler.compile("Text(str(\(source)))"), source)
-        }
-        XCTAssertNoThrow(try LoomCompiler.compile("func formatUnits(a) = a\nText(str(formatUnits(1)))"))
-    }
-
     func testFormatCompactNumberMatchesTelegramCounters() throws {
         let cases: [(Int64, String, String)] = [
             (-1_000_000, "-1M", "-1M"), (-15_300, "-15.3K", "-15,3K"), (-1234, "-1.2K", "-1,2K"), (-999, "-999", "-999"),
