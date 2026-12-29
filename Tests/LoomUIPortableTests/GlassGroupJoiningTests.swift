@@ -63,18 +63,30 @@ final class GlassGroupJoiningTests: XCTestCase {
     }
 
     func testTheSearchGivesUpAfterSixtyFourLevels() throws {
+        func page(_ levels: Int) -> String {
+            String(repeating: "ZStack { ", count: levels) + "ZStack {}.glass(radius: 8).id(\"a\")" + String(repeating: " }", count: levels)
+        }
         func reaches(_ levels: Int) throws -> Bool {
-            let chain = (0 ... levels + 1).map { Element(node: Int32($0), kind: .zstack) }
-            let root = chain[0], leaf = try XCTUnwrap(chain.last)
-            root.updateStyle { $0.glassGroup = 0 }
-            for (parent, child) in zip(chain, chain.dropFirst()) { child.attach(to: parent) }
-            var depth = 0, parent = leaf.parent
-            while let x = parent, x !== root { depth += 1; parent = x.parent }
+            let source = "ZStack { \(page(levels)) }.glassGroup(spacing: 0).id(\"group\")"
+            var depth = 0, parent = try element("a", in: source).parent
+            while let x = parent, x.style.id != "group" { depth += 1; parent = x.parent }
             XCTAssertEqual(depth, levels)
-            return LoomGlassGroupSearch.nearest(above: leaf) { $0 === root ? true : nil } != nil
+            return try group(above: "a", in: source) != nil
         }
         XCTAssertTrue(try reaches(63))
         XCTAssertFalse(try reaches(64))
+    }
+
+    func testTheDepthLimitOnAttachedElements() {
+        let chain = (0...65).map { Element(node: Int32($0), kind: .zstack) }
+        let root = chain[0]
+        root.updateStyle { $0.glassGroup = 0 }
+        for (parent, child) in zip(chain, chain.dropFirst()) {
+            child.attach(to: parent)
+        }
+        let match: (Element) -> Element? = { $0 === root ? root : nil }
+        XCTAssertTrue(LoomGlassGroupSearch.nearest(above: chain[64], group: match) === root)
+        XCTAssertNil(LoomGlassGroupSearch.nearest(above: chain[65], group: match))
     }
 
     func testClippedMaskedAndInteractiveGlassStaysAlone() throws {

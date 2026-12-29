@@ -82,11 +82,6 @@ struct LoomGlassSurroundings<Layer: LoomGlassNeighbor> where Layer.Related == La
     }
 
     private func holds(_ glass: Layer, in ancestor: Layer) -> Bool {
-        var current = glass.superlayer
-        while let layer = current {
-            if layer === ancestor { return true }
-            current = layer.superlayer
-        }
-        return false
+        sequence(first: glass, next: \.superlayer).dropFirst().contains { $0 === ancestor }
     }
 }
