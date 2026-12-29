@@ -65,8 +65,23 @@ final class GameCoreTests: Loom2DTestCase {
     }
 
     func position(_ p: LoomPhysicsPlugin, _ id: String) -> V2 {
-        let i = p.body(named: id)!
-        return p.world.position(p.bodies[i].id) * p.config.scale
+        let body = p.query("p2d.body", [.string(id)]).asRecord
+        guard let x = body?["x"]?.asDouble, let y = body?["y"]?.asDouble else {
+            XCTFail("Missing body \(id)")
+            return V2(.nan, .nan)
+        }
+        return V2(Float(x), Float(y))
+    }
+
+    func bodies(_ v: LoomView) throws -> Int {
+        var reply = try XCTUnwrap(v.runtime.handle?.observe([.string("physicsStats")]))
+        XCTAssertEqual(reply.count(), 1)
+        return try XCTUnwrap(reply.count())
+    }
+
+    func pictures(_ v: LoomView) throws -> Int {
+        var reply = try XCTUnwrap(v.runtime.handle?.observe([.string("gamePictures")]))
+        return try XCTUnwrap(reply.count())
     }
 
     func testGameDocumentCompilesWithTilemapSpritesAndController() throws {
@@ -75,25 +90,22 @@ final class GameCoreTests: Loom2DTestCase {
         state lands = 0
         on land(id, speed) { lands += 1 }
         Physics(gravity: [0, 900], bounds: false, layers: ["hero", "ground", "coin"], world: [320, 80]) {
-            Tilemap("level", scale: 1, layer: "ground")
+            Tilemap("level", scale: 1, layer: "ground").id("map")
             Sprite("hero").offset(x: 12, y: 20).body(.platformer, layer: "hero", collidesWith: ["ground", "coin"], speed: 80, jumpHeight: 20).id("hero")
         }.frame(width: 320, height: 80)
         """#
         let (v, p) = try view(source)
-        XCTAssertEqual(p.game.tilemaps.count, 1)
-        XCTAssertEqual(p.game.sprites.count, 1)
-        XCTAssertEqual(p.game.controllers.count, 1)
-        let t = p.game.tilemaps[0]
-        XCTAssertEqual(t.element?.frame.size, CGSize(width: 320, height: 80))
-        XCTAssertEqual(t.map.objects.count, 1)
-        XCTAssertEqual(t.map.objects[0].x, 8)
-        XCTAssertGreaterThan(t.bodies.filter { $0 >= 0 }.count, 0)
+        XCTAssertEqual(v.element(withId: "map")?.frame.size, CGSize(width: 320, height: 80))
+        let objects = try XCTUnwrap(p.query("p2d.objects", []).asList)
+        XCTAssertEqual(objects.count, 1)
+        XCTAssertEqual(objects.first?.asRecord?["x"]?.asDouble, 8)
+        XCTAssertEqual(try bodies(v), 4)
+        XCTAssertEqual(try pictures(v), 4)
         run(p, frames: 120, hz: 60)
-        let c = p.game.controllers[0]
-        XCTAssertTrue(c.state.grounded)
+        XCTAssertEqual(p.query("p2d.controller", [.string("hero")]).asRecord?["grounded"], .bool(true))
         XCTAssertEqual(Double(position(p, "hero").y), 64 - 4 - 0.5, accuracy: 0.6)
         XCTAssertEqual(v.runtime.value(of: "lands"), .int(1))
-        XCTAssertNotNil(p.game.sprites[0].layer.contents)
+        XCTAssertEqual(try pictures(v), 4)
     }
 
     func platformerSource(tickHz: Int = 60, extra: String = "") -> String {
@@ -105,7 +117,7 @@ final class GameCoreTests: Loom2DTestCase {
         on sensor(a, b) { if a == "spikes" { hits += 1 } }
         \(extra)
         Physics(gravity: [0, 900], bounds: false, tickHz: \(tickHz), layers: ["hero", "ground"], world: [320, 80]) {
-            Tilemap("level", scale: 1, layer: "ground")
+            Tilemap("level", scale: 1, layer: "ground").id("map")
             Rectangle().frame(width: 10, height: 10).offset(x: 100, y: 0).body(.dynamic).id("box")
             Sprite("hero").offset(x: 12, y: 20).body(.platformer, layer: "hero", collidesWith: ["ground"], speed: 80, jumpHeight: 20).id("hero")
         }.frame(width: 320, height: 80)
@@ -140,12 +152,8 @@ final class GameCoreTests: Loom2DTestCase {
     }
 
     func place(_ p: LoomPhysicsPlugin, _ id: String, _ x: Float, _ y: Float) {
-        let i = p.body(named: id)!
-        let q = V2(x, y) / p.config.scale
-        p.world.setTransform(p.bodies[i].id, position: q, angle: 0)
-        if let c = p.game.controllerIndex(p.bodies[i].id) {
-            p.game.controllers[c].velocity(0, 0, scale: p.config.scale, add: false)
-        }
+        p.perform("p2d.place", [.string(id), .double(Double(x)), .double(Double(y)), .int(0)])
+        p.perform("p2d.velocity", [.string(id), .int(0), .int(0)])
     }
 
     func testFrozenSpriteStopsRequestingTicksUntilSpeedChanges() throws {
@@ -280,9 +288,8 @@ final class GameCoreTests: Loom2DTestCase {
 
     func testTilemapCollidersOneWayTriggersAndSetTile() throws {
         let (v, p) = try view(platformerSource())
-        let t = p.game.tilemaps[0]
-        XCTAssertEqual(t.columns, 3)
-        XCTAssertEqual(t.rows, 1)
+        XCTAssertEqual(try pictures(v), 4)
+        XCTAssertEqual(try bodies(v), 5)
         XCTAssertEqual(p.query("p2d.tile", [.double(4), .double(68)]), .int(1))
         XCTAssertEqual(p.query("p2d.tile", [.double(4), .double(4)]), .int(0))
         XCTAssertEqual(p.query("p2d.raycast", [.double(84), .double(0), .double(84), .double(80)]).asRecord?["y"]?.asDouble ?? 0, 32, accuracy: 0.5)
@@ -313,13 +320,10 @@ final class GameCoreTests: Loom2DTestCase {
             Rectangle().frame(width: 4, height: 4).offset(x: 100, y: 0).body(.dynamic).id("box")
         }.frame(width: 24, height: 8)
         """#)
-        XCTAssertEqual(p.game.tilemaps.count, 3)
+        XCTAssertEqual(try bodies(v), 4)
         v.runtime.set("showFirst", .bool(false))
         v.updateNow()
-        XCTAssertEqual(p.game.tilemaps.count, 2)
-        for (i, tilemap) in p.game.tilemaps.enumerated() {
-            for body in tilemap.bodies where body >= 0 { XCTAssertEqual(p.game.tileBodies[body], i) }
-        }
+        XCTAssertEqual(try bodies(v), 3)
         place(p, "box", 12, 4)
         run(p, frames: 6, hz: 60)
         XCTAssertEqual(v.runtime.value(of: "touched"), .string("spikes;"))
@@ -344,7 +348,8 @@ final class GameCoreTests: Loom2DTestCase {
     }
 
     func testOneWayPlatformFromBelowAndDropThrough() throws {
-        let (_, p) = try view(platformerSource())
+        let (v, p) = try view(platformerSource())
+        defer { withExtendedLifetime(v) {} }
         place(p, "hero", 96, 52)
         run(p, frames: 60, hz: 60)
         XCTAssertEqual(Double(position(p, "hero").y), 72 - 4, accuracy: 1)
@@ -356,7 +361,7 @@ final class GameCoreTests: Loom2DTestCase {
         }
         XCTAssertLessThan(top, 32)
         XCTAssertEqual(Double(position(p, "hero").y), 32 - 4, accuracy: 1)
-        XCTAssertTrue(p.game.controllers[0].state.grounded)
+        XCTAssertEqual(p.query("p2d.controller", [.string("hero")]).asRecord?["grounded"], .bool(true))
         p.perform("p2d.input", [.string("hero"), .double(0), .bool(true), .bool(true)])
         run(p, frames: 40, hz: 60)
         XCTAssertGreaterThan(position(p, "hero").y, 40)
@@ -658,9 +663,10 @@ final class GameCoreTests: Loom2DTestCase {
     }
 
     func testPathOnTilemapAvoidsSolidTiles() throws {
-        let (_, p) = try view(platformerSource())
+        let (v, p) = try view(platformerSource())
+        defer { withExtendedLifetime(v) {} }
         let path = p.query("p2d.path", [.double(4), .double(4), .double(316), .double(52)]).asList ?? []
-        XCTAssertGreaterThan(path.count, 1)
+        guard path.count > 1 else { return XCTFail("Expected a route with at least two points") }
         let points = path.compactMap { $0.asList?.compactMap { $0.asDouble } }
         XCTAssertEqual(points.count, path.count)
         XCTAssertEqual(points.first, [4, 4])
@@ -703,8 +709,9 @@ final class GameCoreTests: Loom2DTestCase {
             Tilemap("world")
         }.frame(width: 32, height: 16)
         """
-        let (_, p) = try view(source)
-        XCTAssertEqual(p.game.tilemaps.count, 1)
+        let (v, p) = try view(source)
+        XCTAssertEqual(try pictures(v), 1)
+        defer { withExtendedLifetime(v) {} }
         XCTAssertEqual(p.query("p2d.tile", [.double(28), .double(4)]), .int(2))
         XCTAssertEqual(p.query("p2d.objects", [.string("exit")]).asList?.count, 1)
         XCTAssertEqual(p.query("p2d.raycast", [.double(4), .double(0), .double(4), .double(16)]).asRecord?["y"]?.asDouble ?? 0, 8, accuracy: 0.5)

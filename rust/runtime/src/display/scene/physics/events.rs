@@ -7,7 +7,7 @@ use loom_physics_2d::types::ContactEvent;
 use std::sync::{Arc, Mutex};
 
 const PER_FRAME: usize = 16;
-const NAMES: [&str; 14] = [
+const NAMES: [&str; 16] = [
     "fixedTick",
     "tick",
     "collide",
@@ -22,6 +22,8 @@ const NAMES: [&str; 14] = [
     "physicsSleep",
     "settle",
     "arrive",
+    "land",
+    "jump",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -154,13 +156,17 @@ impl Simulation {
     }
 
     fn sensor_ids(&self, e: &ContactEvent) -> [Arc<str>; 2] {
-        let ids = [self.event_id(e.body_a), self.event_id(e.body_b)];
-        if self.world.is_sensor(e.shape_a) {
-            ids
+        let (sensor, shape, other) = if self.world.is_sensor(e.shape_a) {
+            (e.body_a, e.shape_a, e.body_b)
         } else {
-            let [a, b] = ids;
-            [b, a]
-        }
+            (e.body_b, e.shape_b, e.body_a)
+        };
+        let trigger = self.world.shape_user_data(shape) as u32;
+        let id = self.maps.iter().find_map(|tiles| {
+            let map = tiles.lock().ok()?;
+            map.trigger(sensor, trigger).map(Arc::from)
+        });
+        [id.unwrap_or_else(|| self.event_id(sensor)), self.event_id(other)]
     }
 
     fn gather(&mut self, frame: &mut Frame) {
@@ -246,6 +252,22 @@ impl Simulation {
                 if self.heard.has(name) {
                     let id = m.label.clone().unwrap_or_else(|| "".into());
                     notes.push(Note { name, ids: vec![id], number: None });
+                }
+            }
+        }
+        if heard("land") || heard("jump") {
+            for controller in self.controllers.iter() {
+                if notes.len() >= PER_FRAME { break; }
+                let state = &controller.state;
+                if state.landed && heard("land") {
+                    notes.push(Note {
+                        name: "land",
+                        ids: vec![self.event_id(controller.filter.id)],
+                        number: Some((state.landing_speed * self.config.scale).round().into()),
+                    });
+                }
+                if state.jumped && heard("jump") {
+                    notes.push(Note { name: "jump", ids: vec![self.event_id(controller.filter.id)], number: None });
                 }
             }
         }

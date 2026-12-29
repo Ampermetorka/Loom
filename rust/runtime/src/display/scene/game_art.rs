@@ -1,3 +1,4 @@
+use super::physics::{MapSource, Material};
 use super::{Affine, Effect, Frame, Grid, Pen, Pixels, Shell, Step};
 use crate::display::effects::Fields;
 use crate::model::Value;
@@ -12,6 +13,7 @@ mod queries;
 #[derive(Debug, PartialEq)]
 pub(in crate::display) struct GameArt {
     map: Tilemap,
+    material: Material,
     atlases: Vec<Option<Atlas>>,
     scale: f32,
     draw: Option<std::collections::BTreeSet<String>>,
@@ -99,6 +101,8 @@ fn layer(f: &Fields<'_>) -> Option<TileLayer> {
 pub(crate) struct GameQueries {
     world: Option<(super::InstanceId, [f64; 2])>,
     maps: Vec<Arc<Mutex<Tiles>>>,
+    origins: Vec<(super::InstanceId, [f64; 2])>,
+    colliders: Vec<MapSource>,
     paths: Option<Arc<Mutex<loom_scene_2d::Paths>>>,
     pub(super) clips: super::sprite::Plays,
     heroes: Vec<(u32, loom_scene_2d::ControllerRecord)>,
@@ -106,11 +110,18 @@ pub(crate) struct GameQueries {
 }
 
 impl GameQueries {
+    pub(crate) fn needed(document: &crate::document::Document<'_>) -> bool {
+        use crate::display::effects::key;
+        document.tree.properties.iter().any(|p| matches!(p.key, key::GAME | key::PHYSICS))
+    }
+
     pub(super) fn clear(&mut self) {
         self.clips.begin();
         self.world = None;
         self.heroes.clear();
         self.maps.clear();
+        self.origins.clear();
+        self.colliders.clear();
     }
 
     pub(super) fn attach_physics(
@@ -118,10 +129,17 @@ impl GameQueries {
         simulations: &std::sync::Arc<std::sync::Mutex<super::physics::Simulations>>,
     ) {
         self.simulations = std::sync::Arc::downgrade(simulations);
+        if self.world.is_some() && let Ok(mut sims) = simulations.lock() {
+            sims.sync_maps(&self.colliders);
+        }
     }
 
     pub(super) fn begin(&mut self, id: super::InstanceId, frame: Frame) {
-        self.world.get_or_insert((id, [frame.x, frame.y]));
+        if self.world.is_none() {
+            self.world = Some((id, [frame.x, frame.y]));
+        } else if self.origins.len() < 15 {
+            self.origins.push((id, [frame.x, frame.y]));
+        }
     }
 
     pub(super) fn add(
@@ -134,12 +152,30 @@ impl GameQueries {
         pictures: &mut pictures::Pictures,
         turn: u64,
     ) {
-        let Some((world, [x, y])) = self.world else { return };
+        let Some((world, origin)) = self.world else { return };
+        let [x, y] = if world == id {
+            origin
+        } else if let Some((_, p)) = self.origins.iter().find(|(w, _)| *w == id) {
+            *p
+        } else {
+            return;
+        };
         let origin = [frame.x - x + offset[0], frame.y - y + offset[1]];
-        let options = Options { origin, scale: art.scale, ..Default::default() };
-        if world == id && let Some(tiles) = pictures.tiles(map, art, options, turn) {
-            self.paths.get_or_insert_with(Default::default);
-            self.maps.push(tiles);
+        let options = Options {
+            origin,
+            scale: art.scale,
+            collide: art.material.collide,
+            friction: art.material.friction,
+            ..Default::default()
+        };
+        if let Some(tiles) = pictures.tiles(map, art, options, turn) {
+            if world == id {
+                self.paths.get_or_insert_with(Default::default);
+                self.maps.push(tiles.clone());
+            }
+            if art.material.collide {
+                self.colliders.push(MapSource { world: id, tiles, material: art.material.clone() });
+            }
         }
     }
 
@@ -213,9 +249,14 @@ impl GameQueries {
                     [] => None,
                     _ => return,
                 };
-                for tiles in &self.maps {
-                    if let Ok(mut tiles) = tiles.lock() && tiles.tile([x, y], layer).is_some() {
-                        sims.changed |= tiles.edit([x, y], layer, gid);
+                for shared in &self.maps {
+                    if let Ok(mut tiles) = shared.lock() && tiles.tile([x, y], layer).is_some() {
+                        if tiles.edit([x, y], layer, gid) {
+                            sims.changed = true;
+                            if let Some(src) = self.colliders.iter().find(|s| Arc::ptr_eq(&s.tiles, shared)) {
+                                sims.edit_map(src, &mut tiles);
+                            }
+                        }
                         break;
                     }
                 }
@@ -285,7 +326,8 @@ impl GameArt {
             ),
             None => None,
         };
-        atlases.iter().any(Option::is_some).then_some(Self {
+        Some(Self {
+            material: Material::read(f)?,
             map,
             atlases,
             scale,
@@ -427,6 +469,7 @@ mod tests {
                 ..Default::default()
             },
             atlases: vec![],
+            material: Material::default(),
             scale: 2.,
             draw: None,
         });

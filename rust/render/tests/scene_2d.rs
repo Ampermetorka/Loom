@@ -480,3 +480,163 @@ Physics(bounds: false) {{ Tilemap("board").id("map") }}.frame(width: 100, height
     assert_eq!(texel(16, 0), [0; 4]);
     assert_eq!(texel(0, 2), [0; 4]);
 }
+
+#[test]
+fn tiles_collide_report_named_sensors_and_wake_a_sleeping_body_on_edit() {
+    let bytes = compile(
+        r##"
+import p2d
+pixels tiles(palette: ["g": "#00ff00", "w": "#ffffff"], size: [4, 2], data: "gwww gggg")
+tilemap level(tileset: "tiles", tile: 2, legend: ["#": 0, "^": 1], collision: ["#": .solid], triggers: ["^": "spikes"], markers: ["@": "spawn"], data: """
+....................
+@...................
+.........^..........
+########################################
+""")
+state contacts = 0
+state y = 0
+state ray = 0
+state tile = 0
+state markers = 0
+state path = []
+on sensor(a, b) { if a == "spikes" && b == "box" { contacts += 1 } }
+on read() {
+    y = p2d.body("box").y
+    ray = p2d.raycast(15, 0, 15, 90).y
+    tile = p2d.tile(95, 35)
+    markers = count(p2d.objects("spawn"))
+    path = p2d.path(5, 5, 150, 25)
+}
+on dig(x) { p2d.setTile(x, 35, 0) }
+VStack {
+    Physics(gravity: [0, 600], bounds: false) {
+        Tilemap("level", scale: 5).id("map")
+        Rect().frame(width: 8, height: 8).offset(x: 91, y: 0).body(.dynamic).id("box")
+    }.frame(width: 200, height: 100)
+}
+"##,
+    );
+    let mut s = surface(200., 100.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    for i in 1..=90 {
+        s.now = f64::from(i) / 60.;
+        page.step(&[], &[], s, &mut Host).unwrap();
+    }
+    let reply = page
+        .step(&[Event::Handler("read", &[])], &[], s, &mut Host)
+        .unwrap();
+    let v = reply.session.values();
+    let slots = reply.session.state();
+    assert_eq!(v.integer(slots[0]), Some(1));
+    assert!((v.double(slots[1]).unwrap() - 26.).abs() <= 0.6);
+    assert!((v.double(slots[2]).unwrap() - 30.).abs() <= 0.5);
+    assert_eq!(v.integer(slots[3]), Some(1));
+    assert_eq!(v.integer(slots[4]), Some(1));
+    assert!(matches!(slots[5], loom_runtime::model::Value::List(_)));
+    assert!(!reply.moves_on);
+    let (_, mut draws, _) = reply.display.drawing().unwrap().game_picture_stats();
+    for x in [85, 95, 105] {
+        let reply = page
+            .step(
+                &[Event::Handler("dig", &[Input::Int(x)])],
+                &[],
+                s,
+                &mut Host,
+            )
+            .unwrap();
+        let (_, next, _) = reply.display.drawing().unwrap().game_picture_stats();
+        assert_eq!(next, draws + 1);
+        draws = next;
+    }
+    for _ in 0..30 {
+        s.now += 1. / 60.;
+        page.step(&[], &[], s, &mut Host).unwrap();
+    }
+    let reply = page
+        .step(&[Event::Handler("read", &[])], &[], s, &mut Host)
+        .unwrap();
+    let v = reply.session.values();
+    let slots = reply.session.state();
+    assert_eq!(v.integer(slots[3]), Some(0));
+    assert!(v.double(slots[1]).unwrap() > 60.);
+}
+
+#[test]
+fn maps_release_their_bodies_and_picture_when_removed_or_replaced() {
+    let bytes = compile(
+        r##"
+pixels t(palette: ["r": "#ff0000"], size: [1, 1], data: "r")
+tilemap board(tileset: "t", tile: 1, legend: ["#": 0], collision: ["#": .solid], data: "#")
+state on = true
+state shown = true
+on toggleMap() { shown = !shown }
+on toggleWorld() { on = !on }
+VStack {
+    if on { Physics(bounds: false) { if shown { Tilemap("board").id("map") } }.frame(width: 100, height: 100) }
+    Physics(bounds: false) { Rect().frame(width: 1, height: 1) }.frame(width: 1, height: 1)
+}
+"##,
+    );
+    let s = surface(100., 100.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    let mut draws = 0;
+    for name in ["toggleMap", "toggleWorld"] {
+        let reply = page.step(&[], &[], s, &mut Host).unwrap();
+        let scene = reply.display.drawing().unwrap();
+        assert!(scene.physics_stats().unwrap().1 > 0);
+        assert!(scene.game_picture_stats().1 > draws);
+        draws = scene.game_picture_stats().1;
+        let reply = page
+            .step(&[Event::Handler(name, &[])], &[], s, &mut Host)
+            .unwrap();
+        let scene = reply.display.drawing().unwrap();
+        let stats = scene.physics_stats().unwrap();
+        assert_eq!(stats.0, if name == "toggleMap" { 2 } else { 1 });
+        assert_eq!(stats.1, 0);
+        assert_eq!(scene.game_picture_stats().0, 0);
+        page.step(&[Event::Handler(name, &[])], &[], s, &mut Host)
+            .unwrap();
+    }
+    let reply = page.step(&[], &[], s, &mut Host).unwrap();
+    let scene = reply.display.drawing().unwrap();
+    assert!(scene.physics_stats().unwrap().1 > 0);
+    assert!(scene.game_picture_stats().1 > draws);
+}
+
+#[test]
+fn a_tile_body_stops_a_falling_box_and_names_its_trigger() {
+    let bytes = compile(r##"
+import p2d
+pixels art(palette: ["r": "#ff0000", "b": "#0000ff"], size: [2, 1], data: "rb")
+tilemap board(tiled: """
+{"width":16,"height":16,"tilewidth":8,"tileheight":16,"orientation":"orthogonal",
+"tilesets":[{"firstgid":1,"image":"art","imagewidth":16,"imageheight":16,"tilewidth":8,"tileheight":16,"columns":2,"tilecount":2,
+ "tiles":[{"id":0,"type":"solid"},{"id":1,"properties":[{"name":"trigger","type":"string","value":"door"}]}]}],
+"layers":[{"type":"tilelayer","name":"floor","width":16,"height":3,"data":[
+2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}]}
+""")
+state door = ""
+state y = 0
+on sensor(a, b) { door = a }
+on read() { y = p2d.body("box").y }
+Physics(gravity: [0, 100], scale: 10, hz: 60, bounds: false) {
+    Tilemap("board").offset(x: 0, y: 100)
+    Rect().frame(width: 10, height: 10).offset(x: 55, y: 105).body(.dynamic).id("box")
+    Rect().frame(width: 1, height: 1).offset(x: 4, y: 105).body(.dynamic).id("key")
+}.frame(width: 128, height: 356)
+"##);
+    let mut s = surface(128., 356.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], s, &mut Host).unwrap();
+    for i in 1..=240 {
+        s.now = f64::from(i) / 60.;
+        page.step(&[], &[], s, &mut Host).unwrap();
+    }
+    let reply = page.step(&[Event::Handler("read", &[])], &[], s, &mut Host).unwrap();
+    let v = reply.session.values();
+    let slots = reply.session.state();
+    let loom_runtime::model::Value::String(door) = slots[0] else { panic!() };
+    assert_eq!(v.string(door).unwrap(), "door");
+    assert!((v.double(slots[1]).unwrap() / 10. - 12.7).abs() <= 0.05);
+}

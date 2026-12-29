@@ -4,6 +4,8 @@ mod confetti;
 mod grab;
 pub(crate) mod events;
 mod layers;
+mod tiles;
+pub(super) use tiles::{MapSource, Material};
 pub(in crate::display) mod letters;
 mod movement;
 pub(in crate::display) mod links;
@@ -357,6 +359,7 @@ struct Simulation {
     size: [f64; 2],
     names: LayerNames,
     world: World,
+    maps: Vec<Arc<std::sync::Mutex<loom_scene_2d::Tiles>>>,
     controllers: loom_scene_2d::Controllers,
     held: loom_game::PlatformerInput,
     clock: FixedClock,
@@ -437,6 +440,7 @@ impl Simulations {
             sim.time = time;
         }
         if sim.reset_pending || sim.config != config || sim.size != size || time < sim.time {
+            sim.release_maps();
             **sim = Simulation::new(config, size, trust, time);
         }
         sim.camera = None;
@@ -568,6 +572,7 @@ impl Simulations {
         self.primary = self.first.take();
         self.worlds.retain(|_, sim| {
             if !std::mem::take(&mut sim.drawn) {
+                sim.release_maps();
                 return false;
             }
             sim.release();
@@ -595,6 +600,8 @@ impl Simulation {
     fn active(&self) -> bool {
         !self.config.paused && (self.world.awake_body_count() > 0 || self.softs_move()
             || self.heard.keeps_time() || self.held != Default::default()
+            || self.controllers.iter().any(|c| c.input != Default::default() || c.state.velocity != [0.; 2]
+                || !c.state.grounded && self.world.def().gravity.y * c.gravity_scale != 0.)
             || !self.drives.is_empty() || self.confetti.active() || self.letters_active())
     }
 
@@ -688,6 +695,7 @@ impl Simulation {
             names: LayerNames::declared(&config.layers),
             size,
             world,
+            maps: Vec::new(),
             controllers: Default::default(),
             held: Default::default(),
             tick_every: FixedClock::ticks_every(

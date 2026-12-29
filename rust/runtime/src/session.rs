@@ -1858,7 +1858,7 @@ impl<'a> Session<'a> {
     }
 
     pub fn scene_call<T>(&self, name: &str, arguments: &[Input<'_>], action: bool, answer: impl FnOnce(Values<'_>, Value) -> T) -> Result<T> {
-        if arguments.len() > 16 || !self.document.functions.iter().any(|&id| self.document.constants.string(id) == Some(name)) {
+        if arguments.len() > 16 || !self.hosts.has_physics_call(name) && !self.document.functions.iter().any(|&id| self.document.constants.string(id) == Some(name)) {
             return Err(Error::InvalidReference);
         }
         let constants = &self.document.constants;

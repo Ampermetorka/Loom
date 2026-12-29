@@ -129,7 +129,6 @@ public class LoomPhysicsSimulation {
     var runGate = LoomUserActionGate(runsPerAction: 1)
     var portableLetterHosts: [ObjectIdentifier: PortableLetterHost] = [:], portableLetterSets: [PortableLetterSet] = []
     private var shownAlpha: Float = 1
-    private var tilemapSeen = Set<ObjectIdentifier>()
     weak var owner: LoomPhysicsSimulation?
     var followers: [LoomPhysicsSimulation] = []
     var lastAnswered = 0
@@ -316,7 +315,6 @@ public class LoomPhysicsSimulation {
     func beginSync() {
         deformableSeen.removeAll(keepingCapacity: true)
         portableLetterHosts.removeAll(keepingCapacity: true)
-        tilemapSeen.removeAll(keepingCapacity: true)
         guard usesGame, let host else { return }
         if owner == nil {
             syncSprites(host.runtime.root, skipping: Set(followers.compactMap { $0.assigned.map(ObjectIdentifier.init) }))
@@ -326,7 +324,6 @@ public class LoomPhysicsSimulation {
     }
 
     func finishElements() {
-        if !game.tilemaps.isEmpty { pruneTilemaps(tilemapSeen) }
         guard !deformables.isEmpty else { return }
         pruneDeformables()
         showDeformables(alpha: 1)
@@ -337,28 +334,8 @@ public class LoomPhysicsSimulation {
         if game.camera != nil { stepCamera(Float(h)) }
     }
 
-    func scaleChanged() {
-        for i in game.tilemaps.indices {
-            game.tilemaps[i].spec = .null
-            game.tilemaps[i].scale = 0
-        }
-    }
-
-    func tileOwner(_ body: Int32) -> String? {
-        guard let t = game.tileBodies[body], t < game.tilemaps.count else { return nil }
-        return game.tilemaps[t].element?.style.id ?? ""
-    }
-
-    func tileSensorID(_ shape: Int32, _ body: Int32) -> String? {
-        guard let i = game.tileBodies[body], i < game.tilemaps.count else { return nil }
-        let u = Int(world.shapeUserData(shape))
-        if u > 0, u <= game.tilemaps[i].triggers.count { return game.tilemaps[i].triggers[u - 1] }
-        return game.tilemaps[i].element?.style.id
-    }
-
     func containerLeft() {
         scrollOffsets.removeAll()
-        pruneTilemaps([])
         if !game.sprites.isEmpty { startIfNeeded() }
         guard world.bodyCount > 0 else { return }
         let gravity = world.gravity
@@ -557,7 +534,7 @@ public class LoomPhysicsSimulation {
             }
             let o = CGPoint(x: origin.x + frame.minX, y: origin.y + frame.minY)
             if usesGame, !child.style.hidden, child.style.body == .null, case let .record(g) = child.style.game, g["kind"]?.asString == "tilemap" {
-                if syncTilemap(child, origin: o) { tilemapSeen.insert(ObjectIdentifier(child)) }
+                if host?.effectBudget != nil { recordAdmissionFailure("Tilemap", "Tilemaps are not available under an effect budget") }
                 continue
             }
             if child.style.body != .null {
@@ -620,7 +597,6 @@ public class LoomPhysicsSimulation {
         rng = c.seed
         world.gravity = c.gravity / c.scale
         if rescale {
-            scaleChanged()
             rebuildAll()
         }
         for b in bodies where b.dynamic { world.wake(b.id) }
