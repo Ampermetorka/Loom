@@ -933,6 +933,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.floats(&[f.x, f.y, f.width, f.height, clip.x, clip.y, clip.width, clip.height])?;
             w.byte(row.is_some_and(|id| page.is_movable_row_for_identity(id).unwrap_or(false)).into())?;
         }
+        [Input::Text("textRoll"), Input::Int(identity)] => {
+            let s = page.snapshot().ok()?;
+            let at = s.layout.mounted_instance(loom_runtime::identity::InstanceId(identity as u64))?;
+            if loom_runtime::controls::field_capture::protected_ancestor(s.session, at as usize) { return None; }
+            let roll = s.layout.text_roll(s.layout.element(at as usize)?);
+            w.byte(roll.is_some().into())?;
+            if let Some(roll) = roll.filter(|roll| roll.at.is_some()) { w.floats(&[roll.progress])?; }
+        }
         [Input::Text("elementName"), Input::Int(identity)] => {
             let snapshot = page.snapshot().ok()?;
             let at = snapshot.layout.mounted_instance(loom_runtime::identity::InstanceId(identity as u64))?;
