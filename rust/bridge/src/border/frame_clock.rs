@@ -308,10 +308,10 @@ use modal::presentation;
 control_calls! {
     fn loom_modal_presentation(effect:bool,below:bool,redirects:bool,passive:bool,full:bool) -> presentation::Presentation = Default::default(),
         presentation::presentation(effect, below, redirects, passive, full);
-    fn loom_modal_placement(full:bool,below:bool,sheet:bool,anchored:bool) -> presentation::Placement = Default::default(),
-        presentation::placement(full, below, sheet, anchored);
-    fn loom_modal_events(bound:bool,overlay:bool,window:bool,passive:bool,redirects:bool,anchored:bool) -> presentation::Events = Default::default(),
-        presentation::events(bound, overlay, window, passive, redirects, anchored);
+    fn loom_modal_placement(full:bool,below:bool,sheet:bool) -> presentation::Placement = Default::default(),
+        presentation::placement(full, below, sheet);
+    fn loom_modal_events(bound:bool,overlay:bool,window:bool,passive:bool,redirects:bool) -> presentation::Events = Default::default(),
+        presentation::events(bound, overlay, window, passive, redirects);
     fn loom_modal_visibility(attached:bool,closing:bool,passive:bool,common:bool) -> presentation::Visibility = Default::default(),
         presentation::visibility(attached, closing, passive, common);
     fn loom_modal_source(started:bool,view:bool,region:bool) -> presentation::Source = Default::default(),

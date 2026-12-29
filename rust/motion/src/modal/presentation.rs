@@ -23,14 +23,12 @@ pub fn presentation(effect: bool, below: bool, redirects: bool, passive: bool, f
 pub struct Placement {
     pub full_screen: bool,
     pub reposition: bool,
-    pub refresh_anchor: bool,
 }
 
-pub fn placement(full: bool, below: bool, sheet: bool, anchored: bool) -> Placement {
+pub fn placement(full: bool, below: bool, sheet: bool) -> Placement {
     Placement {
         full_screen: full,
-        reposition: !full && !below && (sheet || anchored),
-        refresh_anchor: anchored,
+        reposition: !full && !below && sheet,
     }
 }
 
@@ -43,11 +41,11 @@ pub struct Events {
     pub monitor_presses: bool,
 }
 
-pub fn events(bound: bool, overlay: bool, window: bool, passive: bool, redirects: bool, anchored: bool) -> Events {
+pub fn events(bound: bool, overlay: bool, window: bool, passive: bool, redirects: bool) -> Events {
     let monitor_keys = !bound && !passive;
     Events {
         install_window_close_observer: !bound && !overlay && window,
-        try_window_escape_handler: monitor_keys && !redirects && !anchored && window,
+        try_window_escape_handler: monitor_keys && !redirects && window,
         monitor_keys,
         monitor_presses: monitor_keys && redirects,
     }

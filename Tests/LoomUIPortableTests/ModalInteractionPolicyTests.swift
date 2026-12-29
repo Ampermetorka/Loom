@@ -27,20 +27,18 @@ final class ModalInteractionPolicyTests: XCTestCase {
     }
 
     func testBranches() {
-        XCTAssertEqual(loom_modal_placement(true, false, false, false).reposition, false)
-        XCTAssertEqual(loom_modal_placement(true, false, false, false).fullScreen, true)
-        XCTAssertEqual(loom_modal_placement(false, false, true, false).reposition, true)
-        XCTAssertEqual(loom_modal_placement(false, false, true, false).fullScreen, false)
-        XCTAssertEqual(loom_modal_placement(false, true, true, true).reposition, false)
-        XCTAssertEqual(loom_modal_placement(false, true, true, true).fullScreen, false)
-        XCTAssertEqual(loom_modal_placement(false, false, false, false).reposition, false)
-        XCTAssertEqual(loom_modal_placement(false, false, false, false).fullScreen, false)
-        XCTAssertTrue(loom_modal_placement(false, false, false, true).refreshAnchor)
-        XCTAssertFalse(loom_modal_placement(false, false, false, false).refreshAnchor)
+        XCTAssertEqual(loom_modal_placement(true, false, false).reposition, false)
+        XCTAssertEqual(loom_modal_placement(true, false, false).fullScreen, true)
+        XCTAssertEqual(loom_modal_placement(false, false, true).reposition, true)
+        XCTAssertEqual(loom_modal_placement(false, false, true).fullScreen, false)
+        XCTAssertEqual(loom_modal_placement(false, true, true).reposition, false)
+        XCTAssertEqual(loom_modal_placement(false, true, true).fullScreen, false)
+        XCTAssertEqual(loom_modal_placement(false, false, false).reposition, false)
+        XCTAssertEqual(loom_modal_placement(false, false, false).fullScreen, false)
     }
 
     func testEventBindingEarlyExit() {
-        let bound = loom_modal_events(true, false, true, false, false, false)
+        let bound = loom_modal_events(true, false, true, false, false)
         XCTAssertFalse(bound.installWindowCloseObserver)
         XCTAssertFalse(bound.tryWindowEscapeHandler)
         XCTAssertFalse(bound.monitorKeys)
@@ -48,35 +46,29 @@ final class ModalInteractionPolicyTests: XCTestCase {
     }
 
     func testEventBindingBranches() {
-        let passive = loom_modal_events(false, true, true, true, false, false)
+        let passive = loom_modal_events(false, true, true, true, false)
         XCTAssertFalse(passive.installWindowCloseObserver)
         XCTAssertFalse(passive.tryWindowEscapeHandler)
         XCTAssertFalse(passive.monitorKeys)
         XCTAssertFalse(passive.monitorPresses)
-        let window = loom_modal_events(false, false, true, false, false, false)
+        let window = loom_modal_events(false, false, true, false, false)
         XCTAssertTrue(window.installWindowCloseObserver)
         XCTAssertTrue(window.tryWindowEscapeHandler)
         XCTAssertTrue(window.monitorKeys)
         XCTAssertEqual(window.monitorPresses, false)
-        let redirect = loom_modal_events(false, false, true, false, true, false)
+        let redirect = loom_modal_events(false, false, true, false, true)
         XCTAssertTrue(redirect.installWindowCloseObserver)
         XCTAssertFalse(redirect.tryWindowEscapeHandler)
         XCTAssertTrue(redirect.monitorKeys)
         XCTAssertEqual(redirect.monitorPresses, true)
-        let anchored = loom_modal_events(false, false, true, false, false, true)
-        XCTAssertFalse(anchored.tryWindowEscapeHandler)
-        XCTAssertTrue(anchored.monitorKeys)
-        XCTAssertEqual(anchored.monitorPresses, false)
-        let noWindow = loom_modal_events(false, false, false, false, false, false)
+        let noWindow = loom_modal_events(false, false, false, false, false)
         XCTAssertFalse(noWindow.installWindowCloseObserver)
         XCTAssertFalse(noWindow.tryWindowEscapeHandler)
         XCTAssertTrue(noWindow.monitorKeys)
         XCTAssertEqual(noWindow.monitorPresses, false)
     }
 
-    func testFooterAndCloseRules() {
-        XCTAssertEqual(ModalInteractionPolicy.footerHeight(contentBelow: false, isClosing: false, height: -2, sameAsContent: false, isSameOrDetached: true), 0)
-        XCTAssertNil(ModalInteractionPolicy.footerHeight(contentBelow: true, isClosing: false, height: 2, sameAsContent: false, isSameOrDetached: true))
+    func testCloseRules() {
         XCTAssertTrue(loom_modal_visibility(false, false, false, false).canClose)
         XCTAssertFalse(loom_modal_visibility(false, true, false, false).canClose)
         XCTAssertTrue(loom_modal_visibility(false, false, false, true).tryMorph)

@@ -197,7 +197,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     let paging = LoomViewPaging()
 
     var scrollInsets: (top: CGFloat, bottom: CGFloat)?
-    var footerInset: CGFloat = 0 { didSet { footerInsetDidChange(from: oldValue) } }
 
     private var scheduled = false
     private var pendingHostTextLayout: [ObjectIdentifier: Element] = [:]
@@ -1000,7 +999,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public var onWindowWillChange: ((NSWindow?) -> Void)?, onWindowChange: ((LoomWindowChange) -> Void)?
     var windowAttachment: UInt64 = 0
-    weak var anchoredPopover: LoomModalView?
     public var onHostLayout: (() -> Void)?, onHostHide: (() -> Void)?, onHostAppearanceChange: (() -> Void)?, onHostUnhide: (() -> Void)?
     public var onHostScrollWheel: ((NSEvent) -> Bool)?, onUnconsumedScrollWheel: ((NSEvent) -> Bool)?, onHostMagnify: ((NSEvent) -> Bool)?, onHostPointerMove: ((CGPoint?) -> Void)?
     public var onVisibleRectChange: ((CGRect) -> Void)? { didSet { observeVisibleRect() } }
@@ -1122,8 +1120,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func forgetTextWidths() { textSystem.forgetWidths(); textSystem.dropSizedBoxes(); forgetWarmRanges() }
-
-    public override func setFrameOrigin(_ newOrigin: NSPoint) { super.setFrameOrigin(newOrigin); anchoredPopover?.refreshAnchor(settled: false) }
 
     public override func setFrameSize(_ newSize: NSSize) {
         let previous = frame.size
@@ -1309,7 +1305,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !rustOwns, rustPage?.returnFields() == true { result.needsLayout = true }
         _ = applyScrollInsets()
         let t1 = CACurrentMediaTime(), size = bounds.size, contentFrame = CGRect(origin: .zero, size: size)
-        let contentResized = content.frame != contentFrame
         var removed = result.removed
         var listMoves = LoomNotedListMoves()
         if animatesEnteringListMoves || tracksListMoveRows { listMoves.note(result.lazyRowMoves, isDrawn: hasRowProjection) }
@@ -1373,7 +1368,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         committed = true
         if first, scheduled { scheduleFlush() }
         guard finishLazyRowRemovals(removed) else { return }
-        anchoredPopover?.refreshAnchor(settled: !contentResized)
         updating = wasUpdating
         syncRustPage(first ? .open : .update, swift: (t3 - t0) * 1000)
         traceFrame?(self)
@@ -3731,7 +3725,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             finishAllReveals(); endPaging(); stopWatchingPress()
             if holdsTab { cancelPressForReorder() }
             clearTextSelection(); updateLinkCursor(nil); updateTextActionHover(nil)
-            anchoredPopover?.close(.noneDelayed(0))
         } else if liveResize.isLeftOver(inLiveResize: inLiveResize, visibleResizeOnly: layoutEngine.visibleResizeOnly) {
             endLiveResizeState(relayout: true)
         }
@@ -3758,7 +3751,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func viewDidHide() {
         super.viewDidHide()
         if effectBudget != nil, runtime.document.uses(.physics, .game) { updatePhysicsBudget() }
-        anchoredPopover?.close(.noneDelayed(0))
         onHostHide?()
         hostedSubviewPress?.end(in: self)
         noteImageVisibility()
