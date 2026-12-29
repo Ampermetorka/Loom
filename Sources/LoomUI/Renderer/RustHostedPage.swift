@@ -56,7 +56,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], hasTurned = false, slotsMoved = false, drafts: [Value] = [], raised: [Set<Value>] = [], found: [Value] = [], followed: Double??
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private weak var runtime: LoomRuntime?
-    private(set) var reason: String?, isMoving = false, clearsTokens = false, deadline = Double.infinity
+    private(set) var isMoving = false, clearsTokens = false, deadline = Double.infinity
     private(set) var listsMoved = false, scrollGeneration = 0, scrolls: [LoomRustScroll] = [], surface: Surface?
     private var marked: [Value]?, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
     private(set) var raisedScrolls: [ObjectIdentifier] = []
@@ -109,11 +109,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         }
     }
 
-    static func wheelRefusal(_ document: Document) -> String? {
-        guard document.uses(.reveal, .onSwipe) else { return nil }
-        return !loomRustControls ? "swipe actions" : document.uses(.pager) ? "swipe actions on pages that turn" : nil
-    }
-
     private static func opening(_ runtime: LoomRuntime, _ palette: Palette, _ theme: Int) -> Opening {
         Opening(runtime: ObjectIdentifier(runtime), theme: theme, isDark: palette.isDark, locale: runtime.environment?.localized("Language.Name") ?? "", trust: runtime.trust)
     }
@@ -160,15 +155,12 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func giveHostTexts(_ fetch: (String) -> HostedText?) -> Bool {
         for _ in 0 ..< 8 where needsHostTexts {
-            guard var reader = observe([.string("neededHostTexts")]), let count = reader.count() else { return false }
-            if count == 0 { needsHostTexts = false; return true }
-            var batch: [Value] = []
-            batch.reserveCapacity(count)
-            for _ in 0 ..< count {
-                guard let name = reader.text(), let raw = reader.integer(8) else { return false }
-                let gen = Int64(bitPattern: raw)
-                batch.append(fetch(name)?.rustPacket(id: name, generation: gen) ?? .list([.string(name), .int(Int(truncatingIfNeeded: gen)), .int(2)]))
-            }
+            guard var reader = observe([.string("neededHostTexts")]),
+                  let batch: [Value] = reader.items(minimum: 12, { input in
+                      guard let name = input.text(), let raw = input.integer(8) else { return nil }
+                      return fetch(name)?.rustPacket(id: name, generation: Int64(bitPattern: raw)) ?? .list([.string(name), .int(Int(truncatingIfNeeded: raw)), .int(2)])
+                  }), reader.isAtEnd else { return false }
+            if batch.isEmpty { needsHostTexts = false; return true }
             guard observe([.string("hostTextLayouts"), .list(batch)]) != nil, tick() else { return false }
         }
         return true
@@ -493,11 +485,10 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     private func leaseRows(_ runtime: LoomRuntime) -> Bool { session?.leasePageRows(runtime.pageResourceLists ?? []) == true }
-    func retireRows() { session?.retirePageRows() }
 
     private func open(_ runtime: LoomRuntime, _ palette: Palette, _ surface: Surface, _ names: Value?) -> Bool {
         session?.stopPageRows()
-        (session, reason, self.surface) = (nil, nil, surface)
+        (session, self.surface) = (nil, surface)
         (pins, pinEntriesRead, pinTable) = ([:], nil, nil)
         (slides, ghosts, fades, hasTurned, drafts, raised, found, uncovered) = ([], [:], [], false, [], [], [], [:])
         (usesSwipes, isSwiping, held, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
@@ -510,7 +501,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if (runtime.delegate as? Screen)?.painter.reusesChildren == false { _ = runtime.pageSession?.handle?.observe([.string("listChildren"), .bool(false)]) }
         guard let active = runtime.pageSession, active.leasePageRows(runtime.pageResourceLists ?? []), active.render(surface.values(now, names), [], theme: (colors, .null)) else { return false }
         session = active
-        guard page != nil else { reason = reason ?? "open refused"; return false }
+        guard page != nil else { return false }
         if rowRules != RowRules() { sendRowRules() }
         return readMotion()
     }
@@ -815,7 +806,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         _ = readMotion(turnedAt: now); return true
     }
 
-    func observe(_ command: [Value]) -> LoomRustReader? { page?.observe(command) }
+    func observe(_ command: [Value]) -> LoomRustReader? { session?.request(command, observing: true) }
 
     private func turnsItself(_ pager: Element) -> Bool { pager.isPager && (heldPagers[ObjectIdentifier(pager)] == true || pager.pagerOffset == 0 && pager.revealAnimationFrom.isNaN) }
 
@@ -934,8 +925,9 @@ extension Screen {
         let flags = rustFlags | LoomView.buttonFeedbackFlags | 4096 | (parent?.painter.isStage == true && hostingView?.masksToBounds == false ? 262144 : 0) | (document.meta["tabGroup"] == nil ? 0 : (painter.glass.enabled && TabGroup.lensEnabled() ? 0 : 2048) | (stillsTabs == reducesMotion ? 0 : 131072)) | 16 | (painter.glass.keyWindow() ? 0 : 64) | (painter.isActive() ? 512 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
         let insets = hostingView?.hostScrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
         let step = { held.update(runtime, palette: self.theme, theme: self.themeIdentity, type: self.type, names: self.hostingView?.registeredTextNames, hostText: { self.rustHostText($0) }, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }
-        guard step() else { return held.reason ?? "page refused" }
-        guard held.giveGradientSpaces() else { return held.reason ?? "gradient spaces" }
+        func failure(_ operation: String) -> String { "prepare surface \(operation) \(runtime.pageSession?.failure as? LoomPageFailure ?? .unavailable)" }
+        guard step() else { return failure("render") }
+        guard held.giveGradientSpaces() else { return failure("gradient spaces") }
         session.engine.hostedSession = held.session
         held.retireArtworkSlots()
         if held.clearsTokens {
@@ -955,19 +947,18 @@ extension Screen {
             if held.holdsSwipes { _ = held.settle() }
             painter.swipes.playIcons()
         }
-        guard held.followPage(self) else { return held.reason ?? "scroll path of another page" }
+        guard held.followPage(self) else { return failure("scroll path of another page") }
         painter.rowMoves.removeSettled(at: time)
         if held.keyTarget != nil, runtime.changeCount != drawnPlaces.0 { held.followKeys() }
-        guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self), held.giveRaised(of: self) else { return held.reason ?? "moved rows" }
-        guard held.uncover(type.spoilers) else { return held.reason ?? "uncovered text" }
-        held.retireRows()
-        if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return held.reason ?? "pinned views" }
-        guard held.conceal(in: self, flights: painter.flights), held.giveHolds() else { return held.reason ?? "views that the app hides or holds" }
+        guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self), held.giveRaised(of: self),
+              held.uncover(type.spoilers) else { return failure("rows") }
+        held.session?.retirePageRows()
+        if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return failure("pinned views") }
+        guard held.conceal(in: self, flights: painter.flights), held.giveHolds() else { return failure("views that the app hides or holds") }
         painter.pulses.removeSettled(at: time)
-        guard held.followHost(painter.pulses) else { return held.reason ?? "motion of the app" }
-        guard held.giveGlassPresses(of: self) else { return held.reason ?? "glass pressed by the app" }
-        guard held.mark(painter.selection, painter.selectionInk(of:)) else { return held.reason ?? "marked text" }
-        guard held.giveHostTexts(rustHostText) else { return held.reason ?? "host text layouts" }
+        guard held.followHost(painter.pulses), held.giveGlassPresses(of: self) else { return failure("effects") }
+        guard held.mark(painter.selection, painter.selectionInk(of:)) else { return failure("marked text") }
+        guard held.giveHostTexts(rustHostText) else { return failure("host text layouts") }
         if runtime.pageSession == nil, wantedFocus != nil, hasKeyboard(), !Self.rustKeys { return "keyboard focus" }
         return nil
     }

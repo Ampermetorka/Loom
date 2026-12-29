@@ -47,9 +47,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var rustPageTime: (shown: Double, at: Double)?
     var rustPageNow: Double { rustPageTime.map { $0.shown + clock.uptime() - $0.at } ?? clock.now }
 
-    private var declined = false
     private func decline(_ reason: String, reported: Bool = false) -> Bool {
-        (rustDragWindow, declined) = (nil, true)
+        rustDragWindow = nil
         if !reported && fallbackReason != reason { loom_host_page_fallback(String(hostedPage?.handle ?? 0), reason) }
         fallbackReason = reason
         return false
@@ -98,7 +97,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
         defer { if parent == nil { RenderWindows.current.shield(!drawsRustPage || showsGuarded) } }
-        (drawsRustPage, rustPagePlace, rustPageTime, declined) = (false, nil, nil, false)
+        (drawsRustPage, rustPagePlace, rustPageTime) = (false, nil, nil)
         guard permitsRustDisplay else { return decline("protected surface") }
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return decline("canvas transform or blend") }
         #if LOOM_NO_SWIFT_ENGINE
@@ -318,7 +317,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     var needsSwiftLayout: Bool { scenes != nil || runtime.hasBusy || runtime.hasGeometryBindings || document.uses(.onChangeOf, .onAppear, .onDisappear, .sound, .audio) }
 
-    var usesRustWheel: Bool { Self.rustWheel && RustHostedPage.wheelRefusal(document) == nil }
+    var usesRustWheel: Bool { Self.rustWheel && (loomRustControls && !document.uses(.pager) || !document.uses(.reveal, .onSwipe)) }
 
     func wakeHostedPage(byWheel: Bool = false) {
         guard drawsRustPage, let hostedPage, !byWheel || rustPagePlace == nil || !usesRustWheel || runtime.scrollHandlers else { return }
@@ -934,7 +933,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.reducesMotion = reducesMotion
         #if LOOM_PORTABLE && !os(Android)
         if drawsRustPage { checkReorder() }
-        if RustHostedPage.rustOnly || RustHostedPage.isOn && hostedRefusal?.runtime != ObjectIdentifier(runtime), drawRustPage(size, scale: scale, time: time, canvas: canvas) || !declined || RustHostedPage.rustOnly && !painter.isStage {
+        if RustHostedPage.rustOnly || RustHostedPage.isOn && hostedRefusal?.runtime != ObjectIdentifier(runtime), drawRustPage(size, scale: scale, time: time, canvas: canvas) || RustHostedPage.rustOnly && !painter.isStage {
             guard drawsRustPage else { return }
             if runtime.hoverHandlers, hoveredChild == nil, let pointer, drawnPlaces.0 != runtime.changeCount { lookAfterRustScroll(pointer) }
             adjusted = nil

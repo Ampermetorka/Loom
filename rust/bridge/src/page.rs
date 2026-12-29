@@ -100,6 +100,10 @@ impl Reason {
 }
 
 fn reply(id: u64, work: impl FnOnce(&mut Option<Box<LivePage>>, &mut Reason) -> Option<Vec<u8>>) -> LoomBridgeAnswer {
+    answer(id, |guard, reason| work(guard, reason).map(|data| bytes(|| Some(data))))
+}
+
+fn answer(id: u64, work: impl FnOnce(&mut Option<Box<LivePage>>, &mut Reason) -> Option<LoomBridgeAnswer>) -> LoomBridgeAnswer {
     let Some(handle) = find::<PageHandle>(id) else { return Reason::Stale.refused() };
     let mut guard = match handle.try_lock() {
         Ok(guard) if guard.is_some() => guard,
@@ -108,7 +112,7 @@ fn reply(id: u64, work: impl FnOnce(&mut Option<Box<LivePage>>, &mut Reason) -> 
     };
     let mut reason = Reason::Invalid;
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut guard, &mut reason))) {
-        Ok(Some(data)) => bytes(|| Some(data)),
+        Ok(Some(answer)) => answer,
         Ok(None) => if guard.is_none() { Reason::Unavailable } else { reason }.refused(),
         Err(_) => crate::FAILED_ANSWER,
     }
@@ -2779,9 +2783,8 @@ pub(crate) fn announce(id: u64, text: &str) -> Option<()> {
 }
 
 pub(crate) fn frame(id: u64) -> LoomBridgeAnswer {
-    bytes(|| {
-        let page = find::<PageHandle>(id)?;
-        let mut guard = page.try_lock().ok()?;
+    reply(id, |guard, reason| {
+        *reason = Reason::Unavailable;
         let live = guard.as_mut()?;
         live.page.ensure_display().ok()?;
         frame::encode(live.page.snapshot().ok()?)
@@ -2789,7 +2792,7 @@ pub(crate) fn frame(id: u64) -> LoomBridgeAnswer {
 }
 
 pub(crate) fn refresh_environment(id: u64, config: Option<&[u8]>) -> LoomBridgeAnswer {
-    bytes(|| {
+    reply(id, |guard, reason| {
         let (surface, pause, mut metrics, library, env) = packet(config?, |root| {
             let [settings, metrics, replies @ ..] = list(root)? else {
                 return None;
@@ -2803,9 +2806,8 @@ pub(crate) fn refresh_environment(id: u64, config: Option<&[u8]>) -> LoomBridgeA
                 env,
             ))
         })?;
-        let handle = find::<PageHandle>(id)?;
-        let mut guard = handle.try_lock().ok()?;
         let live = guard.as_mut()?;
+        *reason = Reason::Unavailable;
         live.page.set_loop_pause(pause);
         let result = live.page.refresh_environment(env, surface, &mut metrics);
         if result.is_err() || metrics.missing {
@@ -2835,15 +2837,14 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
     {
         return state::request(id, data);
     }
-    let result = (|| {
+    answer(id, |guard, _| {
         let data = commands?;
-        let handle = find::<PageHandle>(id)?;
-        let mut guard = handle.try_lock().ok()?;
         let live = guard.as_mut()?;
         let result = if data.is_empty() && matches!(output, Output::Host) {
             frame::host(live.page.snapshot().ok()?).map(Some)
         } else if let Some(time) = data.strip_prefix(b"LPI0") {
             let now = f64::from_le_bytes(time.try_into().ok()?);
+            if !now.is_finite() { return None }
             let surface = Surface {
                 now,
                 ..live.surface
@@ -2929,20 +2930,15 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
             })?;
             result
         };
-        if result.is_none() {
-            *guard = None;
+        match result {
+            Some(None) => Some(LoomBridgeAnswer::empty(super::DONE)),
+            Some(Some(data)) => Some(bytes(|| Some(data))),
+            None => {
+                *guard = None;
+                None
+            }
         }
-        result
-    })();
-    match result {
-        Some(None) => LoomBridgeAnswer {
-            id: 0,
-            length: 0,
-            state: super::DONE,
-            reason: 0,
-        },
-        other => bytes(|| other.flatten()),
-    }
+    })
 }
 
 fn perform(

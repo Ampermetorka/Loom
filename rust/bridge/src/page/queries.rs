@@ -2382,14 +2382,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let f = page.unposed_frame(at).ok()?;
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
-        [Input::Text("frame"), Input::Text(name)] => {
-            let at = page.named_instance(name)?;
-            let f = page.control_frame(at).ok()?;
-            w.floats(&[f.x, f.y, f.width, f.height])?;
-        }
-        [Input::Text("drawnFrame"), Input::Text(name)] => {
-            let at = page.named_instance(name)?;
-            let f = page.scroll_frame(at, None).ok()??;
+        [Input::Text(op @ ("frame" | "drawnFrame")), Input::Text(name)] if !name.is_empty() => {
+            *reason = Reason::Unavailable;
+            let at = unique(&page.snapshot().ok()?, name, None, reason)?;
+            let f = if op == "frame" {
+                page.control_frame(at).ok()?
+            } else {
+                let frame = page.scroll_frame(at, None).ok()?;
+                *reason = Reason::Absent;
+                frame?
+            };
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
         [Input::Text("rect"), Input::Int(key), ref tail @ ..] => {
