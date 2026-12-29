@@ -1583,7 +1583,8 @@ impl DesktopPage {
         }
         loom_bridge::with_painted_page(handle, |snapshot| {
             let stamp = (surface, Revision::from(&snapshot));
-            if self.root.asks_at(stamp.1) {
+            let hides = self.presenter.hides;
+            if hides >> planes::BELOW & 1 == 0 && self.root.asks_at(stamp.1) {
                 self.last = None;
             }
             let active = snapshot
@@ -1619,7 +1620,6 @@ impl DesktopPage {
                 return Ok(());
             }
             self.last = None;
-            let hides = self.presenter.hides;
             let keys: Vec<_> = self.children.iter().map(|(name, _, _)| child_key(name, handle)).collect();
             let mut split = [0_u32; 64];
             let mut raised = Vec::new();
@@ -2467,6 +2467,37 @@ mod tests {
             [before.1, after.1]
         });
         assert_eq!(shown, [[[1, 0], [0, 0]], [[0, 0], [0, 1]]]);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_picture_that_comes_between_the_parts_of_a_page_is_drawn_in_the_next_frame() {
+        use crate::desktop::{stage, window::tests::open_page};
+        let _guard = exclusive();
+        let handle = open_page("4c4f4f4d0400040005526976657207236666303030300a746f704c656164696e670000000000031700031d0005010a0003500b00035000110004110005020a0003280b000328c9000200020003020005030a0003a0010b0003a0010200010200000700", 1., false, false);
+        let surface = Surface { width: 200., height: 100., scale: 1., effects: false };
+        let placing = Placing { x: 0., y: 0., zoom: 1., opacity: 1., is_flat: false, background: 0 };
+        let mut pages = DesktopPages::default();
+        let mut show = |arrives: Option<HostPicture>| {
+            pages.frame();
+            stage::begin(stage::rect(0., 0., 200., 100.), 1.);
+            for part in 0..3 {
+                if part == 1 && let Some(picture) = arrives { READY.set(picture); }
+                pages.begin_at(0.);
+                pages.split(Split { part, holds: 6 });
+                pages.place(handle, surface, placing).unwrap();
+            }
+            stage::end().items().iter().filter(|item| matches!(item.shape, Shape::Image(_))).count()
+        };
+        loom_host_page_image_source(Some(answer));
+        let before = show(None);
+        let decoded = resources::DecodedPicture::rgba(2, 2, &[128; 16]).unwrap();
+        let during = show(Some(HostPicture { id: decoded.handle().unwrap(), width: 40., height: 40., ..Default::default() }));
+        let after = [show(None), show(None)];
+        loom_host_page_image_source(None);
+        READY.take();
+        assert!(loom_bridge::loom_bridge_free(handle));
+        assert_eq!((before, during, after), (0, 0, [1; 2]));
     }
 
     struct Rows<'a> {
