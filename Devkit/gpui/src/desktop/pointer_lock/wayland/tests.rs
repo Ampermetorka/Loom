@@ -438,3 +438,228 @@ fn seat_and_pointer_release_ignore_stale_and_rebind() {
     assert!(sent_pos(&after_remove_v2, third_pointer.id().protocol_id(), wl_pointer::REQ_RELEASE_OPCODE).is_none());
     assert!(sent_pos(&after_remove_v2, third_seat.id().protocol_id(), wl_seat::REQ_RELEASE_OPCODE).is_none());
 }
+
+#[test]
+fn a_relock_destroys_previous_held_and_ignores_stale_events() {
+    let mut desktop = Desktop::start(Kind::Locks);
+    let _ = desktop.lock_requests();
+    let old_lock = desktop.lock;
+    let old_motion = desktop.motion;
+    assert!(is_held());
+
+    assert!(lock());
+    assert!(desktop.answers());
+    let relock_asked = desktop.take_requests();
+    let new_lock = relock_asked
+        .iter()
+        .rfind(|request| request.1 == zwp_pointer_constraints_v1::REQ_LOCK_POINTER_OPCODE && request.2.len() == 5)
+        .unwrap()
+        .2[0];
+    let new_motion = relock_asked
+        .iter()
+        .rfind(|request| request.1 == zwp_relative_pointer_manager_v1::REQ_GET_RELATIVE_POINTER_OPCODE && request.2.len() == 2)
+        .unwrap()
+        .2[0];
+    assert_ne!(new_lock, old_lock);
+    assert_ne!(new_motion, old_motion);
+    let old_lock_destroy = relock_asked
+        .iter()
+        .position(|request| *request == (old_lock, zwp_locked_pointer_v1::REQ_DESTROY_OPCODE, vec![]))
+        .expect("old lock destroyed on relock");
+    let old_motion_destroy = relock_asked
+        .iter()
+        .position(|request| *request == (old_motion, zwp_relative_pointer_v1::REQ_DESTROY_OPCODE, vec![]))
+        .expect("old motion destroyed on relock");
+    let new_lock_create = relock_asked
+        .iter()
+        .position(|request| request.1 == zwp_pointer_constraints_v1::REQ_LOCK_POINTER_OPCODE && request.2.first() == Some(&new_lock))
+        .unwrap();
+    let new_motion_create = relock_asked
+        .iter()
+        .position(|request| request.1 == zwp_relative_pointer_manager_v1::REQ_GET_RELATIVE_POINTER_OPCODE && request.2.first() == Some(&new_motion))
+        .unwrap();
+    assert!(old_lock_destroy < new_lock_create);
+    assert!(old_motion_destroy < new_motion_create);
+    desktop.lock = new_lock;
+    desktop.motion = new_motion;
+
+    let [dx, dy] = [90, -40].map(|way| (way * 256) as u32);
+    emit(&desktop.socket, old_motion, zwp_relative_pointer_v1::EVT_RELATIVE_MOTION_OPCODE, &[0, 0, dx, dy, 0, 0]);
+    emit(&desktop.socket, old_lock, zwp_locked_pointer_v1::EVT_UNLOCKED_OPCODE, &[]);
+    assert!(desktop.answers());
+    assert!(!has_news());
+    assert_eq!(with(|client| (client.state.is_locked, client.state.way)), Some((true, (0., 0.))));
+
+    desktop.push(4, -3);
+    assert_eq!(step(), (LoomPointerMove { dx: 8., dy: -6. }, true));
+
+    loom_pointer_unlock();
+    assert!(!is_held());
+    emit(&desktop.socket, new_lock, zwp_locked_pointer_v1::EVT_LOCKED_OPCODE, &[]);
+    emit(&desktop.socket, new_motion, zwp_relative_pointer_v1::EVT_RELATIVE_MOTION_OPCODE, &[0, 0, dx, dy, 0, 0]);
+    assert!(desktop.answers());
+    assert!(has_news());
+    assert_eq!(with(|client| (client.state.is_locked, client.state.way)), Some((false, (0., 0.))));
+}
+
+#[test]
+fn a_removed_seat_destroys_and_clears_held_before_releasing_pointer_and_seat() {
+    let mut desktop = Desktop::start(Kind::Locks);
+    let initial = desktop.lock_requests();
+    let seat_id = bound_id(&initial, desktop.registry, 1);
+    let pointer_id = initial
+        .iter()
+        .rfind(|(object, opcode, _)| *object == seat_id && *opcode == wl_seat::REQ_GET_POINTER_OPCODE)
+        .unwrap()
+        .2[0];
+    let old_lock = desktop.lock;
+    let old_motion = desktop.motion;
+    assert!(is_held());
+
+    emit(&desktop.socket, desktop.registry, wl_registry::EVT_GLOBAL_REMOVE_OPCODE, &[1]);
+    assert!(desktop.answers());
+    assert!(has_news());
+    assert!(!is_held());
+    assert_eq!(with(|client| client.state.is_locked), Some(false));
+    assert!(desktop.answers());
+    let asked = desktop.take_requests();
+    let lock_destroy = asked
+        .iter()
+        .position(|request| *request == (old_lock, zwp_locked_pointer_v1::REQ_DESTROY_OPCODE, vec![]))
+        .expect("lock destroyed on seat removal");
+    let motion_destroy = asked
+        .iter()
+        .position(|request| *request == (old_motion, zwp_relative_pointer_v1::REQ_DESTROY_OPCODE, vec![]))
+        .expect("motion destroyed on seat removal");
+    let pointer_release = asked
+        .iter()
+        .position(|(object, opcode, _)| *object == pointer_id && *opcode == wl_pointer::REQ_RELEASE_OPCODE)
+        .expect("pointer released on seat removal");
+    let seat_release = asked
+        .iter()
+        .position(|(object, opcode, _)| *object == seat_id && *opcode == wl_seat::REQ_RELEASE_OPCODE)
+        .expect("seat released on seat removal");
+    assert!(lock_destroy < pointer_release);
+    assert!(motion_destroy < pointer_release);
+    assert!(pointer_release < seat_release);
+}
+
+#[test]
+fn stale_lock_and_motion_events_are_ignored_and_pointer_capability_loss_clears_held() {
+    let (client, mut server) = UnixStream::pair().unwrap();
+    server.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    let connection = Connection::from_socket(client).unwrap();
+    let queue = connection.new_event_queue();
+    let handle = queue.handle();
+    let registry = connection.display().get_registry(&handle, ());
+    let page_queue = connection.new_event_queue::<Page>();
+    let page_handle = page_queue.handle();
+    let compositor: WlCompositor = connection.display().get_registry(&page_handle, ()).bind(0, 6, &page_handle, ());
+    let surface = compositor.create_surface(&page_handle, ());
+    let mut state = State::default();
+    let drain = |server: &mut UnixStream| -> Vec<Request> {
+        let _ = connection.flush();
+        std::iter::from_fn(|| receive(server)).collect()
+    };
+    let _ = drain(&mut server);
+    let registry_event = |state: &mut State, event| {
+        <State as Dispatch<WlRegistry, ()>>::event(state, &registry, event, &(), &connection, &handle);
+    };
+    let lock_event = |state: &mut State, lock: &ZwpLockedPointerV1, event| {
+        <State as Dispatch<ZwpLockedPointerV1, ()>>::event(state, lock, event, &(), &connection, &handle);
+    };
+    let motion_event = |state: &mut State, motion: &ZwpRelativePointerV1, dx, dy| {
+        <State as Dispatch<ZwpRelativePointerV1, ()>>::event(
+            state,
+            motion,
+            zwp_relative_pointer_v1::Event::RelativeMotion { utime_hi: 0, utime_lo: 0, dx, dy, dx_unaccel: dx, dy_unaccel: dy },
+            &(),
+            &connection,
+            &handle,
+        );
+    };
+
+    registry_event(&mut state, wl_registry::Event::Global { name: 1, interface: "wl_seat".into(), version: 7 });
+    registry_event(&mut state, wl_registry::Event::Global { name: 2, interface: "zwp_pointer_constraints_v1".into(), version: 1 });
+    registry_event(&mut state, wl_registry::Event::Global { name: 3, interface: "zwp_relative_pointer_manager_v1".into(), version: 1 });
+    let seat = state.seat.as_ref().unwrap().1.clone();
+    <State as Dispatch<WlSeat, ()>>::event(
+        &mut state,
+        &seat,
+        wl_seat::Event::Capabilities { capabilities: WEnum::Value(Capability::Pointer) },
+        &(),
+        &connection,
+        &handle,
+    );
+    let pointer = state.pointer.as_ref().unwrap().pointer.clone();
+    let constraints = state.constraints.as_ref().unwrap().1.clone();
+    let motions = state.motions.as_ref().unwrap().1.clone();
+    let _ = drain(&mut server);
+
+    let old_lock = constraints.lock_pointer(&surface, &pointer, None, Lifetime::Oneshot, &handle, ());
+    let old_motion = motions.get_relative_pointer(&pointer, &handle, ());
+    state.held = Some(Held { lock: old_lock.clone(), motion: old_motion.clone(), is_followed: false });
+    lock_event(&mut state, &old_lock, zwp_locked_pointer_v1::Event::Locked);
+    motion_event(&mut state, &old_motion, 3., 4.);
+    assert!(state.is_locked);
+    assert_eq!(state.way, (3., 4.));
+
+    <State as Dispatch<WlSeat, ()>>::event(
+        &mut state,
+        &seat,
+        wl_seat::Event::Capabilities { capabilities: WEnum::Value(Capability::empty()) },
+        &(),
+        &connection,
+        &handle,
+    );
+    let after_cap_drop = drain(&mut server);
+    assert!(state.held.is_none());
+    assert!(state.pointer.is_none());
+    assert!(!state.is_locked);
+    let lock_destroy = after_cap_drop
+        .iter()
+        .position(|request| *request == (old_lock.id().protocol_id(), zwp_locked_pointer_v1::REQ_DESTROY_OPCODE, vec![]))
+        .expect("old lock destroyed on capability loss");
+    let motion_destroy = after_cap_drop
+        .iter()
+        .position(|request| *request == (old_motion.id().protocol_id(), zwp_relative_pointer_v1::REQ_DESTROY_OPCODE, vec![]))
+        .expect("old motion destroyed on capability loss");
+    let ptr_release = after_cap_drop
+        .iter()
+        .position(|(target, op, _)| *target == pointer.id().protocol_id() && *op == wl_pointer::REQ_RELEASE_OPCODE)
+        .expect("pointer released on capability loss");
+    assert!(lock_destroy < ptr_release);
+    assert!(motion_destroy < ptr_release);
+
+    lock_event(&mut state, &old_lock, zwp_locked_pointer_v1::Event::Locked);
+    motion_event(&mut state, &old_motion, 9., 9.);
+    assert!(!state.is_locked);
+    assert_eq!(state.way, (3., 4.));
+
+    <State as Dispatch<WlSeat, ()>>::event(
+        &mut state,
+        &seat,
+        wl_seat::Event::Capabilities { capabilities: WEnum::Value(Capability::Pointer) },
+        &(),
+        &connection,
+        &handle,
+    );
+    let pointer = state.pointer.as_ref().unwrap().pointer.clone();
+    let new_lock = constraints.lock_pointer(&surface, &pointer, None, Lifetime::Oneshot, &handle, ());
+    let new_motion = motions.get_relative_pointer(&pointer, &handle, ());
+    state.held = Some(Held { lock: new_lock.clone(), motion: new_motion.clone(), is_followed: false });
+
+    lock_event(&mut state, &old_lock, zwp_locked_pointer_v1::Event::Locked);
+    assert!(!state.is_locked);
+    lock_event(&mut state, &new_lock, zwp_locked_pointer_v1::Event::Locked);
+    assert!(state.is_locked);
+    assert_eq!(state.way, (0., 0.));
+    motion_event(&mut state, &old_motion, 50., 50.);
+    assert_eq!(state.way, (0., 0.));
+    motion_event(&mut state, &new_motion, 2., -5.);
+    assert_eq!(state.way, (2., -5.));
+    lock_event(&mut state, &old_lock, zwp_locked_pointer_v1::Event::Unlocked);
+    assert!(state.is_locked);
+    lock_event(&mut state, &new_lock, zwp_locked_pointer_v1::Event::Unlocked);
+    assert!(!state.is_locked);
+}

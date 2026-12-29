@@ -38,7 +38,6 @@ struct Desk {
 struct Client {
     queue: EventQueue<State>,
     state: State,
-    held: Option<Held>,
 }
 
 struct Held {
@@ -58,6 +57,7 @@ struct State {
     motions: Option<(u32, ZwpRelativePointerManagerV1)>,
     seat: Option<(u32, WlSeat)>,
     pointer: Option<Pointer>,
+    held: Option<Held>,
     question: u32,
     answer: Option<u32>,
     is_locked: bool,
@@ -65,8 +65,16 @@ struct State {
 }
 
 impl State {
-    fn drop_pointer(&mut self) {
+    fn clear_held(&mut self) {
         self.is_locked = false;
+        if let Some(held) = self.held.take() {
+            held.lock.destroy();
+            held.motion.destroy();
+        }
+    }
+
+    fn drop_pointer(&mut self) {
+        self.clear_held();
         if let Some(Pointer { pointer, .. }) = self.pointer.take().filter(|p| p.pointer.version() >= wl_pointer::REQ_RELEASE_SINCE) {
             pointer.release();
         }
@@ -134,7 +142,10 @@ impl Dispatch<WlPointer, ()> for State {
 }
 
 impl Dispatch<ZwpLockedPointerV1, ()> for State {
-    fn event(state: &mut Self, _: &ZwpLockedPointerV1, event: zwp_locked_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(state: &mut Self, lock: &ZwpLockedPointerV1, event: zwp_locked_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if state.held.as_ref().map(|held| &held.lock) != Some(lock) {
+            return;
+        }
         match event {
             zwp_locked_pointer_v1::Event::Locked => (state.is_locked, state.way) = (true, (0., 0.)),
             zwp_locked_pointer_v1::Event::Unlocked => state.is_locked = false,
@@ -144,7 +155,10 @@ impl Dispatch<ZwpLockedPointerV1, ()> for State {
 }
 
 impl Dispatch<ZwpRelativePointerV1, ()> for State {
-    fn event(state: &mut Self, _: &ZwpRelativePointerV1, event: zwp_relative_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(state: &mut Self, motion: &ZwpRelativePointerV1, event: zwp_relative_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if state.held.as_ref().map(|held| &held.motion) != Some(motion) {
+            return;
+        }
         if let zwp_relative_pointer_v1::Event::RelativeMotion { dx, dy, .. } = event
             && state.is_locked
         {
@@ -166,7 +180,7 @@ impl Client {
     fn new(connection: &Connection, end: Instant) -> Self {
         let queue = connection.new_event_queue();
         connection.display().get_registry(&queue.handle(), ());
-        let mut client = Self { queue, state: State::default(), held: None };
+        let mut client = Self { queue, state: State::default() };
         for _ in 0..2 {
             client.sync(connection, end);
         }
@@ -181,6 +195,9 @@ impl Client {
     }
 
     fn lock(&mut self, connection: &Connection, surface: &WlSurface, end: Instant) -> Option<()> {
+        if self.state.held.is_some() {
+            self.unlock();
+        }
         self.sync(connection, end)?;
         let State { constraints: Some((_, constraints)), motions: Some((_, motions)), pointer: Some(Pointer { pointer, entered }), .. } = &self.state
         else {
@@ -188,11 +205,12 @@ impl Client {
         };
         entered.as_ref().filter(|(_, entered)| entered.id().protocol_id() == surface.id().protocol_id())?;
         let queue = self.queue.handle();
-        self.held = Some(Held {
+        let held = Held {
             lock: constraints.lock_pointer(surface, pointer, None, Lifetime::Oneshot, &queue, ()),
             motion: motions.get_relative_pointer(pointer, &queue, ()),
             is_followed: false,
-        });
+        };
+        self.state.held = Some(held);
         if self.sync(connection, end).is_none() || !self.state.is_locked {
             self.unlock();
             return None;
@@ -205,7 +223,7 @@ impl Client {
     }
 
     fn conceal(&mut self) {
-        if self.held.is_some()
+        if self.state.held.is_some()
             && let Some(Pointer { pointer, entered: Some((serial, _)) }) = &self.state.pointer
         {
             pointer.set_cursor(*serial, None, 0, 0);
@@ -214,10 +232,8 @@ impl Client {
     }
 
     fn unlock(&mut self) {
-        if let Some(held) = self.held.take() {
-            held.lock.destroy();
-            held.motion.destroy();
-            self.state.is_locked = false;
+        if self.state.held.is_some() {
+            self.state.clear_held();
             self.catch_up();
         }
     }
@@ -251,11 +267,11 @@ pub fn lock() -> bool {
 }
 
 pub fn is_held() -> bool {
-    with(|client| client.held.is_some()).unwrap_or_default()
+    with(|client| client.state.held.is_some()).unwrap_or_default()
 }
 
 pub fn starts_following() -> bool {
-    with(|client| client.held.as_mut().is_some_and(|held| !std::mem::replace(&mut held.is_followed, true))).unwrap_or_default()
+    with(|client| client.state.held.as_mut().is_some_and(|held| !std::mem::replace(&mut held.is_followed, true))).unwrap_or_default()
 }
 
 pub fn has_news() -> bool {
