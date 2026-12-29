@@ -8542,11 +8542,23 @@ control_calls! {
     fn loom_code_hex(text:*const u8,length:usize) -> code::palette::ColorValue = code::INVALID_COLOR,
         code_text(text, length, code::INVALID_COLOR, |text| code::palette::parse_hex(text).unwrap_or(code::INVALID_COLOR));
     fn loom_code_format_hex(r:f64,g:f64,b:f64,alpha:f64) -> LoomBridgeAnswer = FAILED_ANSWER, code::format_hex(r,g,b,alpha);
+    fn loom_code_lines(text:*const u8,length:usize,starts:*mut usize,count:usize) -> code::LineInfo = Default::default(),
+        if overlaps(text, length, starts, count) { Default::default() } else {
+            code_text(text, length, Default::default(), |s| lend_mut(starts, count, |a| code::line_starts(s, a.unwrap_or_default())))
+        };
+    fn loom_code_lines_edit(starts:*mut usize,count:usize,old:usize,range:code::Span,text:*const u8,length:usize,new:usize) -> code::LineInfo = Default::default(),
+        if overlaps(text, length, starts, count) { Default::default() } else {
+            code_text(text, length, Default::default(), |s| lend_written(starts, count, |a| code::line_edit(a.unwrap_or_default(), old, range, s, new)))
+        };
+    fn loom_code_lines_locate(starts:*const usize,count:usize,length:usize,offset:usize) -> usize = 1,
+        lend(starts, count, |a| loom_code_editor::LineOffsetIndex::locate(a.unwrap_or_default(), length, offset));
     fn loom_code_map_width() -> f64 = 0., loom_code_editor::DEFAULT_WIDTH;
     fn loom_code_map_info(text:*const u8,length:usize,width:f64) -> code::MapInfo = Default::default(),
         code_text(text, length, Default::default(), |text| code::map_info(text, width));
     fn loom_code_map_rows(text:*const u8,length:usize,width:f64,bars:*mut code::MapBar,count:usize) -> usize = 0,
-        code_text(text, length, 0, |text| lend_mut(bars, count, |rows| code::map_rows(text, width, rows.unwrap_or_default())));
+        if overlaps(text, length, bars, count) { Default::default() } else {
+            code_text(text, length, 0, |text| lend_mut(bars, count, |rows| code::map_rows(text, width, rows.unwrap_or_default())))
+        };
     fn loom_code_map_layout(lines:usize,width:f64,height:f64) -> code::MapLayout = Default::default(), code::MapLayout::new(lines, width, height);
     fn loom_code_map_diagnostic(layout:code::MapLayout,line:usize) -> code::Frame = Default::default(), layout.diagnostic(line);
     fn loom_code_map_slider(layout:code::MapLayout,height:f64,visible:code::Frame) -> code::Frame = Default::default(), layout.slider(height, visible);
