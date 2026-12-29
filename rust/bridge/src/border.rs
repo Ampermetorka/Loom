@@ -9729,3 +9729,28 @@ extern "C" fn loom_editor_selection(initial_start: usize, initial_length: usize,
         })
     })
 }
+
+use crate::counter_roll as roll;
+
+numbers!(roll::Part roll::Glyph roll::Action);
+
+control_calls! {
+    fn loom_counter_slide(old:f64, next:f64, widest:f64) -> f64 = 0.,
+        loom_motion::counter_roll::slide(old, next, widest).unwrap_or_default();
+    fn loom_counter_change(id:u64, parts:*const roll::Part, count:usize, text:*const u8, length:usize, split:usize, old:roll::Line, next:roll::Line, reversed:bool, time:f64) -> roll::State = roll::State::EMPTY,
+        lend(parts, count, |parts| lend(text, length, |bytes| {
+            roll::change(id, parts?, bytes?, split, old, next, reversed, time)
+        })).unwrap_or(roll::State::EMPTY);
+    fn loom_counter_glyphs(id:u64, time:f64, glyphs:*mut roll::Glyph, count:usize, text:*mut u8, length:usize) -> usize = 0, {
+        if overlaps(glyphs, count, text, length) { return 0; }
+        lend_written(glyphs, count, |output| lend_written(text, length, |bytes| {
+            Some(roll::glyphs(id, time, output?, bytes?))
+        })).unwrap_or_default()
+    };
+    fn loom_counter_plan(parts:*const roll::Part, count:usize, text:*const u8, length:usize, old:usize, leaving:usize, animated:bool, reversed:bool, steps:*mut roll::Action, capacity:usize) -> roll::Summary = roll::Summary::default(), {
+        if overlaps(parts, count, steps, capacity) || overlaps(text, length, steps, capacity) { return roll::Summary::default(); }
+        lend(parts, count, |parts| lend(text, length, |bytes| lend_mut(steps, capacity, |output| {
+            roll::plan(parts?, bytes?, old, leaving, animated, reversed, output?)
+        }))).unwrap_or_default()
+    };
+}
