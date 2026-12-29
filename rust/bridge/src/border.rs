@@ -9798,6 +9798,28 @@ control_calls! {
     fn loom_glass_blur_fill(lighten:f64,darken:f64,normal:f64) -> glass::uniforms::Fill = glass::uniforms::Fill::default(),
         glass::uniforms::blur_fill(lighten, darken, normal);
     fn loom_glass_shadow_vibrancy(opacity:f64,contribution:f64) -> f64 = 0., loom_glass::shadow_vibrancy(opacity, contribution);
+    fn loom_glass_half(x:f32) -> f32 = x, loom_glass::half_round(x);
+    fn loom_glass_variant(c:bool,r:bool,e:bool,out:*mut u8,length:usize) -> usize = 0, {
+        let name = loom_glass::Variant { c, r, e }.name();
+        lend_mut(out,length,|bytes| {
+            let Some(dest) = bytes.and_then(|b|b.get_mut(..name.len())) else {return 0};
+            dest.copy_from_slice(name.as_bytes());
+            name.len()
+        })
+    };
+    fn loom_glass_layout() -> LoomBridgeAnswer = FAILED_ANSWER, crate::bytes(|| {
+        use loom_glass::layout::{COUNT, FIELDS, MAX_ELEMENTS};
+        let mut data = Vec::with_capacity(2048);
+        for count in [COUNT, MAX_ELEMENTS, FIELDS.len()] {
+            data.extend(u32::try_from(count).ok()?.to_le_bytes());
+        }
+        for (name, offset) in FIELDS {
+            data.extend(u32::try_from(name.len()).ok()?.to_le_bytes());
+            data.extend_from_slice(name.as_bytes());
+            data.extend(u32::try_from(offset).ok()?.to_le_bytes());
+        }
+        Some(data)
+    });
     fn loom_glass_hdr_scale(maximum:f64,headroom:f64) -> f64 = 1., loom_glass::hdr_scale(maximum, headroom);
 }
 
