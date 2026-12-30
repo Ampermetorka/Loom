@@ -368,7 +368,7 @@ impl Reader<'_> {
     #[inline(always)]
     fn instruction(&mut self, at: &mut Cursor<'_>, keys: &mut Vec<StringId>, c: &Counts, jumps: &mut Jumps, slot: &mut Instruction) -> Result<()> {
         use Instruction::*;
-        let strings = self.constants.string_count();
+        let strings = self.constants.strings.len();
         match at.byte()? {
             0 => self.constant(at, |value| *slot = Push(value))?,
             1 => *slot = Slot(SlotId(at.index(c.slots)?)),
@@ -637,7 +637,7 @@ impl Reader<'_> {
         }
         let tag = at.byte()?;
         if tag <= 5 {
-            return at.scalar(tag, self.constants.string_count(), put);
+            return at.scalar(tag, self.constants.strings.len(), put);
         }
         put(self.apart(at, |r| r.nested(tag, 1))?);
         Ok(())
@@ -966,6 +966,17 @@ mod tests {
         let bytes = [b"LOOM\x0a\0\0\0", code].concat();
         let mut r = Reader::new(&bytes, DecodeProfile::Standard)?;
         r.program(&mut Counts { slots: 1, ..Counts::default() })
+    }
+
+    #[test]
+    fn a_formula_names_only_the_texts_of_its_page() {
+        let read = |code: &[u8]| {
+            let bytes = [b"LOOM\x0a\0\x01\0\0\x01\x01", code, &[0]].concat();
+            let mut r = Reader::new(&bytes, DecodeProfile::Standard).unwrap();
+            r.program(&mut Counts::default()).map(|p| p.instructions.len()).map_err(|e| (e.message, e.offset))
+        };
+        assert_eq!((read(&[3, 0]), read(&[3, 1])), (Ok(1), Err(("string index 1".into(), 13))));
+        assert_eq!((read(&[0, 5, 0]), read(&[0, 5, 1])), (Ok(1), Err(("string index 1".into(), 14))));
     }
 
     #[test]

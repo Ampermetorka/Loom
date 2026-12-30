@@ -22,6 +22,9 @@ impl std::error::Error for DecodeError {}
 pub type Result<T> = std::result::Result<T, DecodeError>;
 
 pub fn valid_name(name: &str, limit: usize, dotted: bool) -> bool {
+    if name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || dotted && byte == b'.') {
+        return (1..=limit).contains(&name.len()) && (!dotted || name.contains('.'));
+    }
     let is_word = |character: &str| match character {
         "_" => true,
         "." => dotted,
@@ -102,7 +105,7 @@ fn prefix_errors_use_the_start_of_the_file_or_the_end_of_the_version() {
 #[derive(Debug, Default)]
 pub struct Constants<'a> {
     pub(crate) vectors: Vec<loom_vectors::vector::Picture<'a>>,
-    strings: Vec<&'a str>,
+    pub(crate) strings: Vec<&'a str>,
     owned_strings: Option<(String, Vec<u32>)>,
     values: Vec<Value>,
     keys: Vec<StringId>,
@@ -370,7 +373,12 @@ impl Cursor<'_> {
                 self.position += 2;
                 Ok(u64::from(low & 127) | u64::from(high) << 7)
             }
-            _ => self.long_varint(),
+            _ => {
+                let mut apart = *self;
+                let value = apart.long_varint();
+                self.position = apart.position;
+                value
+            }
         }
     }
 
