@@ -29,6 +29,12 @@ impl Samples {
     }
 }
 
+impl PartialEq for Series {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && self.values() == other.values()
+    }
+}
+
 impl From<Arc<Samples>> for Series {
     fn from(samples: Arc<Samples>) -> Self {
         Self { name: String::new(), samples }
@@ -98,6 +104,12 @@ pub struct ChartData {
     step_interval: f64,
     ascending: bool,
     revision: u64,
+}
+
+impl PartialEq for ChartData {
+    fn eq(&self, other: &Self) -> bool {
+        self.x == other.x && self.series == other.series
+    }
 }
 
 impl ChartData {

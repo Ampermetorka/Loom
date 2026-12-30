@@ -39,16 +39,6 @@ final class ChartInteractionStateTests: XCTestCase {
         return state
     }
 
-    func testANewRangeMovesFromTheShownOneAndNewDataJumps() {
-        var state = ChartInteractionState()
-        show(&state, data(), range: [0, 0.5])
-        XCTAssertTrue(show(&state, data(), range: [0.5, 1]))
-        XCTAssertEqual(state.range, 0...0.5)
-        XCTAssertEqual(state.targetRange, 0.5...1)
-        show(&state, data(top: 90), range: [0.2, 0.7])
-        XCTAssertEqual(state.range, 0.2...0.7)
-    }
-
     func testADragStopsTheMotionOfTheRangeAndRedrawsOnlyThePlot() throws {
         var state = ChartInteractionState()
         XCTAssertFalse(try XCTUnwrap(state.select(0.1...0.6, dragging: true, reduceMotion: false)).dragPlot, "nothing is drawn yet")

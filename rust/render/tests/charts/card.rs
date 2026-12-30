@@ -517,6 +517,37 @@ fn a_drag_moves_the_range_until_it_ends() {
 }
 
 #[test]
+fn new_data_and_another_type_end_a_drag() {
+    let changes: [(fn(&mut Charts), bool); 4] = [
+        (|_| (), false),
+        (|charts| charts.set(FLAG, Input::Bool(true)), false),
+        (
+            |charts| rows(charts, ["a", "b"], [&[4., 5., 6.], &[3., 2., 1.]]),
+            true,
+        ),
+        (|charts| charts.set(KIND, Input::Text("bars")), true),
+    ];
+    let more = r#", range: [0.2, 0.6], title: flag ? "Views" : """#;
+    for (index, (change, ended)) in changes.into_iter().enumerate() {
+        let mut charts = card("line", "", more, "");
+        let stands = |charts: &Charts, wanted: [f64; 2]| {
+            let got = range(charts, 1);
+            let same = got.iter().zip(wanted).all(|(a, b)| near(*a, b));
+            assert!(same, "{index} {got:?} {wanted:?}");
+        };
+        charts.down(on(&charts, 1, 96.));
+        charts.drag(on(&charts, 1, 116.));
+        stands(&charts, [0.3, 0.7]);
+        change(&mut charts);
+        charts.drag(on(&charts, 1, 136.));
+        stands(&charts, if ended { [0.2, 0.6] } else { [0.4, 0.8] });
+        charts.down(on(&charts, 1, 116.));
+        charts.drag(on(&charts, 1, 136.));
+        stands(&charts, if ended { [0.3, 0.7] } else { [0.5, 0.9] });
+    }
+}
+
+#[test]
 fn a_double_click_shows_everything_and_begins_no_drag() {
     let mut charts = two_days("line", "[0.2, 0.6]", "");
     let point = on(&charts, 1, 96.);

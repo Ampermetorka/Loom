@@ -398,11 +398,7 @@ impl ChartSource<'_> {
         if selection.stage != ChartStage::Plot || full_data.is_empty() {
             return Ok(None);
         }
-        let effective_kind = if self.shows_pie() {
-            ChartKind::Pie
-        } else {
-            self.kind
-        };
+        let effective_kind = self.shown_kind();
         let (data, selected_pie) = self.pie_day(full_data);
         let format = resolved_x_format(
             XFormat::parse(self.option("xFormat")?.unwrap_or("")),

@@ -294,6 +294,41 @@ fn another_number_of_series_is_shown_at_once() {
 }
 
 #[test]
+fn a_new_range_slides_and_with_new_data_it_is_shown_at_once() {
+    let values = [9, 8, 7, 6].map(Input::Int);
+    let line = [("id", Input::Text("a")), ("values", Input::List(&values))];
+    let other = [("id", Input::Text("b")), ("values", Input::List(&values))];
+    let lines = [Input::Record(&line), Input::Record(&other)];
+    let half = [Input::Double(0.), Input::Double(0.5)];
+    for (data, shown) in [
+        (None, [0., 1.]),
+        (Some((2, Input::List(&lines))), [0., 0.5]),
+        (Some((2, Input::List(&lines[..1]))), [0., 0.5]),
+        (Some((6, Input::Text("step"))), [0., 0.5]),
+    ] {
+        let mut charts = moving("line", "");
+        let events = [Some((0, Input::List(&half))), data];
+        let events = events.into_iter().flatten();
+        let events: Vec<_> = events
+            .map(|(slot, value)| Event::Set(SlotId(slot), value))
+            .collect();
+        charts
+            .page
+            .step(&events, &[], charts.surface, &mut Room)
+            .unwrap();
+        let start = look(&charts);
+        assert_eq!((start.range, start.left), (shown, [0., 10.]), "{data:?}");
+        charts.wait(0.);
+        charts.wait(0.02);
+        assert_eq!(look(&charts).range == [0., 0.5], data.is_some());
+        assert_ne!(look(&charts).left, start.left);
+        let end = arrive(&mut charts);
+        assert_eq!(end.range, [0., 0.5]);
+        assert_ne!(end.left, start.left);
+    }
+}
+
+#[test]
 fn a_slice_keeps_its_place_and_another_number_of_slices_is_shown_at_once() {
     let part = 1. - (-0.36_f64).exp();
     let mut charts = moving("pie", "");

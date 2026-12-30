@@ -150,10 +150,7 @@ impl Chosen {
         let (data, looks, settings) = (source.data(SAMPLES)?, looks(source, values)?, source.settings()?);
         let ids = source.ids()?;
         let same_series = ids == self.ids;
-        let changed = source.kind != self.kind
-            || !same_series
-            || data.x() != self.data.x()
-            || data.series().iter().zip(self.data.series()).any(|(a, b)| a.values() != b.values());
+        let changed = source.kind != self.kind || !same_series || data != self.data;
         if changed {
             self.pie_zoom = None;
         }
@@ -170,8 +167,18 @@ impl Chosen {
 }
 
 enum Grip {
-    Strip(Drag),
-    Chip { index: usize, series: String, due: Option<f64>, soloed: bool },
+    Strip {
+        element: u32,
+        kind: ChartKind,
+        data: ChartData,
+        drag: Drag,
+    },
+    Chip {
+        index: usize,
+        series: String,
+        due: Option<f64>,
+        soloed: bool,
+    },
     Gap,
 }
 
@@ -207,6 +214,24 @@ impl Charts {
             self.previews.insert(element);
         } else if kind == Element::Chart {
             self.buttons.entry(element).or_default();
+        }
+        if let Some(Held {
+            grip:
+                Grip::Strip {
+                    element: strip,
+                    kind,
+                    data,
+                    ..
+                },
+            ..
+        }) = &self.held
+            && *strip == element
+        {
+            let same = ChartSource::read(values, props)
+                .and_then(|source| Ok(source.kind == *kind && source.data(SAMPLES)? == *data));
+            if !same.unwrap_or(false) {
+                self.held = None;
+            }
         }
         if let Some(chosen) = self.chosen.get_mut(&element) {
             let keeps = ChartSource::read(values, props).and_then(|source| chosen.follow(&source, values));
@@ -636,12 +661,20 @@ impl PageLayout {
         let snapped = next.map(|span| {
             pie_zoom.as_ref().map_or(span, |zoom| PieZoom::snap(span, zoom.window.len()))
         });
-        if let Some(drag) = drag {
+        if let Some(drag) = drag
+            && let Ok(data) = source.data(SAMPLES)
+        {
             let drag = match (drag, snapped) {
                 (Drag::Pan(_, anchor), Some(snapped)) => Drag::Pan(snapped, anchor),
                 (drag, _) => drag,
             };
-            self.charts.held = Some(Held { id, point, grip: Grip::Strip(drag) });
+            let grip = Grip::Strip {
+                element,
+                kind: source.kind,
+                data,
+                drag,
+            };
+            self.charts.held = Some(Held { id, point, grip });
         }
         match snapped {
             Some(next) if (next.lower - range.lower).abs() > 1e-5 || (next.upper - range.upper).abs() > 1e-5 => {
@@ -859,7 +892,7 @@ pub(super) fn route(
     });
     let mut dirty = false;
     match &mut held.grip {
-        Grip::Strip(drag) => {
+        Grip::Strip { drag, .. } => {
             if moved && let Some((instance, local)) = place {
                 dirty |= page.drag_strip(session, instance, *drag, local, changes)?;
             }

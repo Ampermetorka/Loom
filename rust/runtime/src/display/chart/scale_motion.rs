@@ -5,9 +5,11 @@ use crate::{
 use loom_charts::{ChartData, Span, VerticalScale, align_scales, vertical_scale};
 
 pub(super) struct Axes {
+    kind: ChartKind,
+    data: ChartData,
+    day: Option<usize>,
     range: Span,
     weights: Vec<f64>,
-    pie: Option<(ChartData, Option<usize>)>,
     left: Span,
     right: Option<Span>,
     visible: [bool; 2],
@@ -32,10 +34,13 @@ impl ChartSource<'_> {
             .map(|v| self.values.truth(v))
             .transpose()?
             .unwrap_or(true);
+        let (data, day) = self.pie_day(data);
         Ok(Some(Axes {
+            kind: self.shown_kind(),
+            data,
+            day,
             range: selection.range,
             weights: selection.visible.iter().copied().map(f64::from).collect(),
-            pie: self.shows_pie().then(|| self.pie_day(data)),
             left,
             right,
             visible,
@@ -229,8 +234,13 @@ impl StepScales {
         if let Ok(Some(axes)) = axes {
             if let Some(track) = self.tracks.get_mut(&element)
                 && track.last.is_some()
-                && track.view.weights.len() == axes.weights.len()
             {
+                if track.axes.kind != axes.kind || track.axes.data != axes.data {
+                    track.view.range = axes.range;
+                }
+                if track.view.weights.len() != axes.weights.len() {
+                    track.view.weights.clone_from(&axes.weights);
+                }
                 track.axes = axes;
             } else {
                 self.tracks.insert(element, Track { view: ChartMotion::new(&axes), axes, last: None, moving: false, waiting: false });
@@ -277,14 +287,34 @@ impl StepScales {
             };
             let frame = tree.n(element).frame;
             let picked = charts.hovered(element).and_then(|[x, y]| {
-                let (data, day) = axes.pie.as_ref()?;
+                if axes.kind != ChartKind::Pie {
+                    return None;
+                }
                 let width = (frame.width - 32.).max(1.);
-                let point = loom_charts::Point { x: x - 16., y: y - if axes.header { 40. } else { 12. } };
-                let center = loom_charts::Point { x: width * 0.5, y: height * 0.5 };
-                let slices = loom_charts::pie_slices(data, &[], Some(&track.view.weights), track.view.range, *day);
+                let point = loom_charts::Point {
+                    x: x - 16.,
+                    y: y - if axes.header { 40. } else { 12. },
+                };
+                let center = loom_charts::Point {
+                    x: width * 0.5,
+                    y: height * 0.5,
+                };
+                let slices = loom_charts::pie_slices(
+                    &axes.data,
+                    &[],
+                    Some(&track.view.weights),
+                    track.view.range,
+                    axes.day,
+                );
                 let index = loom_charts::hit_pie(point, center, width.min(height) * 0.5, &slices)?;
                 Some(slices[index].series)
             });
+            if track.view.pops.len() != axes.weights.len() {
+                let slices = 0..axes.weights.len();
+                track.view.pops = slices
+                    .map(|index| f64::from(Some(index) == picked))
+                    .collect();
+            }
             let mut next = target;
             let moved = std::mem::take(&mut track.moving);
             if let Some((h, time, mut shown)) = track.last {
@@ -329,9 +359,11 @@ mod tests {
     #[test]
     fn every_value_goes_the_same_part_of_its_way() {
         let axes = |upper: f64, second: f64| Axes {
+            kind: ChartKind::Line,
+            data: ChartData::new(Vec::new(), Vec::new()),
+            day: None,
             range: Span::new(0., upper),
             weights: vec![1., second],
-            pie: None,
             left: Span::new(0., 1.),
             right: None,
             visible: [true; 2],

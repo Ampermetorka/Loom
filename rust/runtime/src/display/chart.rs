@@ -224,6 +224,14 @@ impl ChartSource<'_> {
 
     pub fn shows_pie(&self) -> bool { self.kind == ChartKind::Pie || self.pie_zoom.is_some() }
 
+    pub(crate) fn shown_kind(&self) -> ChartKind {
+        if self.shows_pie() {
+            ChartKind::Pie
+        } else {
+            self.kind
+        }
+    }
+
     pub fn error_message(&self) -> Result<Option<&str>> {
         let mut base = self.options;
         for _ in 0..crate::values::VALUE_DEPTH {
