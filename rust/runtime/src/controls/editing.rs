@@ -55,6 +55,23 @@ enum Unit {
     Paragraph,
 }
 
+impl Unit {
+    fn erased_by(selector: &str) -> Option<(Self, bool)> {
+        Some(match selector {
+            "delete:" => (Self::Selection, false),
+            "deleteBackward:" | "deleteBackwardByDecomposingPreviousCharacter:" => (Self::Character, true),
+            "deleteForward:" => (Self::Character, false),
+            "deleteWordBackward:" => (Self::Word, true),
+            "deleteWordForward:" => (Self::Word, false),
+            "deleteToBeginningOfLine:" => (Self::Line, true),
+            "deleteToEndOfLine:" => (Self::Line, false),
+            "deleteToBeginningOfParagraph:" => (Self::Paragraph, true),
+            "deleteToEndOfParagraph:" => (Self::Paragraph, false),
+            _ => return None,
+        })
+    }
+}
+
 pub const FIELD_KEYS: &[(&CStr, &CStr)] = &[
     (c"moveUp:", c"up"),
     (c"moveDown:", c"down"),
@@ -171,8 +188,8 @@ pub struct Editing {
     pub secure: bool,
     pub clipboard: Clipboard,
     words: WordMap,
-    upstream: Option<usize>,
-    goal: Option<Point>,
+    pub upstream: Option<usize>,
+    pub goal: Option<Point>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -368,6 +385,61 @@ impl Editing {
         Ok(Caret { index, upstream: false })
     }
 
+    pub fn moved(
+        &mut self,
+        edit: &mut TextEdit,
+        rules: &impl Characters,
+        geometry: &impl TextGeometry,
+        motion: Motion,
+    ) -> Result<(), FieldError> {
+        let next = self.target(edit, rules, geometry, motion)?;
+        let anchor = if motion.extending { edit.anchor() } else { next.index };
+        edit.select(anchor, next.index);
+        self.upstream = next.upstream.then_some(edit.caret());
+        if motion.kind != MotionKind::Vertical {
+            self.goal = None;
+        }
+        Ok(())
+    }
+
+    pub fn erased(
+        &mut self,
+        edit: &TextEdit,
+        rules: &impl Characters,
+        geometry: &impl TextGeometry,
+        selector: &str,
+    ) -> Result<Option<Range<usize>>, FieldError> {
+        let Some((unit, backward)) = Unit::erased_by(selector) else {
+            return Ok(None);
+        };
+        let (at, secure) = (edit.caret(), self.secure);
+        if !edit.selection().is_empty() || unit == Unit::Selection {
+            return Ok(Some(edit.selection()));
+        }
+        let mut to = |name| {
+            let motion = Motion::new(name, false).ok_or(FieldError::InvalidRange)?;
+            self.target(edit, rules, geometry, motion)
+        };
+        let edge = match (unit, backward) {
+            (Unit::Selection, _) => at,
+            (Unit::Character, true) if secure => edit.before(rules, at)?,
+            (Unit::Character, true) => edit.erased_before(rules, at)?,
+            (Unit::Character, false) => to("Forward")?.index,
+            (Unit::Word, true) => to("WordBackward")?.index,
+            (Unit::Word, false) => to("WordForward")?.index,
+            (Unit::Line, true) => to("ToBeginningOfLine")?.index,
+            (Unit::Line, false) => to("ToEndOfLine")?.index,
+            (Unit::Paragraph, true) => to("ToBeginningOfParagraph")?.index,
+            (Unit::Paragraph, false) => to("ToEndOfParagraph")?.index,
+        };
+        let edge = if unit == Unit::Word && !self.mac && !secure {
+            self.words.deletion_edge(at, edge)
+        } else {
+            edge
+        };
+        Ok(Some(at.min(edge)..at.max(edge)))
+    }
+
     pub fn perform<C: Characters, G: TextGeometry>(
         &mut self,
         edit: &mut TextEdit,
@@ -379,13 +451,7 @@ impl Editing {
         let movement = selector.strip_prefix("move").filter(|s| s.starts_with("page")).unwrap_or(selector);
         if let Some(motion) = Motion::selector(movement) {
             edit.unmark(rules)?;
-            let next = self.target(edit, rules, ctx.geometry, motion)?;
-            let anchor = if motion.extending { edit.anchor() } else { next.index };
-            edit.select(anchor, next.index);
-            self.upstream = next.upstream.then_some(edit.caret());
-            if motion.kind != MotionKind::Vertical {
-                self.goal = None;
-            }
+            self.moved(edit, rules, ctx.geometry, motion)?;
             return Ok(Answer::Handled);
         }
         match selector {
@@ -446,18 +512,8 @@ impl Editing {
                 edit.replace(rules, if tab { "\t" } else { "\n" }, EditKind::Typing)?;
             }
             _ => {
-                let (unit, backward) = match selector {
-                    "delete:" => (Unit::Selection, false),
-                    "deleteBackward:" => (Unit::Character, true),
-                    "deleteBackwardByDecomposingPreviousCharacter:" => (Unit::Character, true),
-                    "deleteForward:" => (Unit::Character, false),
-                    "deleteWordBackward:" => (Unit::Word, true),
-                    "deleteWordForward:" => (Unit::Word, false),
-                    "deleteToBeginningOfLine:" => (Unit::Line, true),
-                    "deleteToEndOfLine:" => (Unit::Line, false),
-                    "deleteToBeginningOfParagraph:" => (Unit::Paragraph, true),
-                    "deleteToEndOfParagraph:" => (Unit::Paragraph, false),
-                    _ => return Ok(Answer::Pass),
+                let Some((unit, backward)) = Unit::erased_by(selector) else {
+                    return Ok(Answer::Pass);
                 };
                 let (kind, unused) = match unit {
                     Unit::Selection => (EditKind::Other, Answer::Pass),
@@ -473,35 +529,13 @@ impl Editing {
                     return Ok(Answer::Handled);
                 }
                 edit.unmark(rules)?;
-                let mut range = edit.selection();
+                let selected = !edit.selection().is_empty();
+                if !selected && unit == Unit::Selection {
+                    return Ok(if was_marked { Answer::Handled } else { unused });
+                }
+                let range = self.erased(edit, rules, ctx.geometry, selector)?.unwrap_or_default();
                 if range.is_empty() {
-                    let (at, secure) = (edit.caret(), self.secure);
-                    let mut to = |name| {
-                        let motion = Motion::new(name, false).ok_or(FieldError::InvalidRange)?;
-                        self.target(edit, rules, ctx.geometry, motion)
-                    };
-                    let edge = match (unit, backward) {
-                        (Unit::Selection, _) if was_marked => return Ok(Answer::Handled),
-                        (Unit::Selection, _) => return Ok(unused),
-                        (Unit::Character, true) if secure => edit.before(rules, at)?,
-                        (Unit::Character, true) => edit.erased_before(rules, at)?,
-                        (Unit::Character, false) => to("Forward")?.index,
-                        (Unit::Word, true) => to("WordBackward")?.index,
-                        (Unit::Word, false) => to("WordForward")?.index,
-                        (Unit::Line, true) => to("ToBeginningOfLine")?.index,
-                        (Unit::Line, false) => to("ToEndOfLine")?.index,
-                        (Unit::Paragraph, true) => to("ToBeginningOfParagraph")?.index,
-                        (Unit::Paragraph, false) => to("ToEndOfParagraph")?.index,
-                    };
-                    let edge = if unit == Unit::Word && !self.mac && !secure {
-                        self.words.deletion_edge(at, edge)
-                    } else {
-                        edge
-                    };
-                    if edge == at {
-                        return Ok(Answer::Handled);
-                    }
-                    range = at.min(edge)..at.max(edge);
+                    return Ok(Answer::Handled);
                 }
                 edit.replace_range(rules, Some(range), "", kind)?;
             }

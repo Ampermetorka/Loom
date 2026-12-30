@@ -72,21 +72,11 @@ enum TextEditorSample {
     }
 }
 
-extension TextEditorTypesetterLayout {
+extension TextEditorLines {
     convenience init(_ text: NSAttributedString, width: CGFloat, padding: CGFloat = 0) {
         self.init(width: width, padding: padding)
         setText(text)
     }
 
-    var lines: [TextEditorLine] {
-        var lines: [TextEditorLine] = []
-        var end = 0
-        while end < text.length {
-            lines.append(line(at: end))
-            end = NSMaxRange(lines[lines.count - 1].range)
-        }
-        return lines
-    }
-
-    var pieces: [String] { lines.map { (text.string as NSString).substring(with: $0.range) } }
+    var pieces: [String] { rows.map { characters.substring(with: $0.row) } }
 }

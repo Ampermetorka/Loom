@@ -2,113 +2,31 @@ import Foundation
 import LoomCore
 @testable import LoomUI
 
-final class GridTextLayout: TextEditorLayout {
+final class GridTextLayout: TextEditorLines {
     static let cell = CGSize(width: 10, height: 20)
 
-    var onEdit: ((NSRange, Int, Bool) -> Void)?
-    var width: CGFloat = 0
-    private let content = NSMutableAttributedString(string: "")
-    private var marks = TextEditorMarks<LoomTextCheckingSession.Mark>()
-    private(set) var underlines: [(range: NSRange, style: TextEditorUnderline)] = []
-
-    var text: NSAttributedString { content }
-
-    func replace(_ range: NSRange, with text: NSAttributedString) {
-        content.replaceExactly(in: range, with: text)
-        onEdit?(NSRange(location: range.location, length: text.length), text.length - range.length, true)
-    }
-
-    private var characters: NSString { content.string as NSString }
-    private var columns: Int { max(1, Int(width / Self.cell.width)) }
-
-    private var rows: [NSRange] {
-        let text = characters
-        var rows: [NSRange] = []
-        var start = 0
-        while start < text.length {
-            var end = start
-            while end < text.length, end - start < columns, text.character(at: end) != 10 { end = NSMaxRange(text.rangeOfComposedCharacterSequence(at: end)) }
-            if end < text.length, text.character(at: end) == 10 { end += 1 }
-            rows.append(NSRange(location: start, length: end - start))
+    override func given() -> TextEditorGiven? {
+        let cell = Self.cell, columns = max(1, Int(width / cell.width)), length = text.length
+        var lines: [TextEditorGiven.Line] = [], start = 0
+        while start < length {
+            var cells: [TextEditorGiven.Line.Cell] = [], end = start
+            while end < length, end - start < columns, characters.character(at: end) != 10 {
+                let letter = characters.rangeOfComposedCharacterSequence(at: end), x = CGFloat(end - start) * cell.width
+                cells.append(.init(range: letter, minX: x, maxX: x + CGFloat(letter.length) * cell.width, isRightToLeft: false))
+                end = NSMaxRange(letter)
+            }
+            let shown = CGFloat(end - start) * cell.width, rect = CGRect(x: 0, y: CGFloat(lines.count) * cell.height, width: width, height: cell.height)
+            if end < length, characters.character(at: end) == 10 {
+                cells.append(.init(range: NSRange(location: end, length: 1), minX: shown, maxX: max(shown, width), isRightToLeft: false))
+                end += 1
+            }
+            lines.append(.init(range: NSRange(location: start, length: end - start), rect: rect, used: CGRect(x: 0, y: rect.minY, width: shown, height: cell.height), baseline: 15, cells: cells))
             start = end
         }
-        return rows
+        let height = CGFloat(lines.count) * cell.height, widest = lines.map(\.used.width).max() ?? 0, opens = length == 0 || endsWithBreak
+        return TextEditorGiven(used: CGRect(x: 0, y: 0, width: widest, height: height + (opens ? cell.height : 0)),
+                               extra: opens ? CGRect(x: 0, y: height, width: width, height: cell.height) : .zero, lines: lines, heights: CGPoint(x: cell.height, y: cell.height))
     }
-
-    private func rect(ofRow row: Int) -> CGRect {
-        CGRect(x: 0, y: CGFloat(row) * Self.cell.height, width: width, height: Self.cell.height)
-    }
-
-    private func visible(_ row: NSRange) -> Int {
-        row.length > 0 && characters.character(at: NSMaxRange(row) - 1) == 10 ? row.length - 1 : row.length
-    }
-
-    private var endsWithNewline: Bool { content.length > 0 && characters.character(at: content.length - 1) == 10 }
-
-    private func row(of character: Int) -> (index: Int, range: NSRange) {
-        let rows = self.rows
-        let index = rows.firstIndex { NSLocationInRange(character, $0) } ?? rows.count - 1
-        return (index, rows[index])
-    }
-
-    var used: CGRect {
-        let rows = self.rows
-        let height = CGFloat(rows.count + (endsWithNewline ? 1 : 0)) * Self.cell.height
-        return CGRect(x: 0, y: 0, width: CGFloat(rows.map(visible).max() ?? 0) * Self.cell.width, height: height)
-    }
-
-    var lastEmptyLine: CGRect { endsWithNewline ? rect(ofRow: rows.count) : .zero }
-
-    func lineHeight(_ attributes: [NSAttributedString.Key: Any]) -> CGFloat { Self.cell.height }
-
-    func line(at character: Int) -> TextEditorLine {
-        let row = self.row(of: character)
-        let rect = self.rect(ofRow: row.index)
-        return TextEditorLine(range: row.range, rect: rect, used: CGRect(x: 0, y: rect.minY, width: CGFloat(visible(row.range)) * Self.cell.width, height: rect.height))
-    }
-
-    func segments(of range: NSRange) -> [TextEditorSegment] {
-        rows.enumerated().compactMap { index, row in
-            let piece = NSIntersectionRange(row, range)
-            guard piece.length > 0 else { return nil }
-            let line = rect(ofRow: index)
-            let start = CGFloat(piece.location - row.location) * Self.cell.width
-            let end = NSMaxRange(piece) - row.location > visible(row) ? width : CGFloat(NSMaxRange(piece) - row.location) * Self.cell.width
-            return TextEditorSegment(range: piece, line: line, bounds: CGRect(x: start, y: line.minY, width: end - start, height: line.height),
-                                     continues: NSMaxRange(range) > NSMaxRange(row))
-        }
-    }
-
-    func glyphOrigin(at character: Int) -> CGPoint {
-        CGPoint(x: CGFloat(character - row(of: character).range.location) * Self.cell.width, y: 15)
-    }
-
-    func trailingX(at character: Int) -> CGFloat { glyphOrigin(at: character).x + Self.cell.width }
-
-    func hit(_ point: CGPoint) -> (character: Int, fraction: CGFloat) {
-        let rows = self.rows
-        let row = rows[min(max(0, Int(point.y / Self.cell.height)), rows.count - 1)]
-        let column = max(0, point.x / Self.cell.width)
-        guard Int(column) < row.length else { return (NSMaxRange(row) - 1, 1) }
-        return (row.location + Int(column), column - CGFloat(Int(column)))
-    }
-
-    func bidiLine(_ range: NSRange, in line: TextEditorLine) -> LoomBidiLine? { nil }
-    func alignParagraphs(around range: NSRange, interfaceRightToLeft: Bool) {}
-
-    func word(at index: Int) -> NSRange {
-        let word = LoomTextEdit(content.string, multiline: true).word(at: index)
-        return NSRange(location: word.lowerBound, length: word.count)
-    }
-
-    func nextWord(from index: Int, forward: Bool) -> Int { LoomTextEdit(content.string, multiline: true).word(from: index, forward: forward) }
-
-    func underline(_ range: NSRange, _ underline: TextEditorUnderline) { underlines.append((range, underline)) }
-    func clearUnderlines() { underlines = [] }
-    func flag(_ range: NSRange, _ mark: LoomTextCheckingSession.Mark) { marks.set(mark, in: range) }
-    func clearFlags(in range: NSRange) { marks.clear(range) }
-    func flagState(at index: Int) -> (state: Int, range: NSRange)? { marks.run(at: index).map { ($0.value.rawValue, $0.range) } }
-    func flags() -> [(mark: LoomTextCheckingSession.Mark, range: NSRange)] { marks.runs.map { ($0.value, $0.range) } }
 }
 
 final class GridEditor: LoomTextEditor {
@@ -126,7 +44,7 @@ final class GridEditor: LoomTextEditor {
         super.init(grid, history: TextEditorUndoStack(), attributes: [:], substitutions: .init(quote: false, dash: false, correction: false, replacement: false))
         size.width = CGFloat(columns) * GridTextLayout.cell.width
         caretBlinkInterval = 0
-        grid.onEdit = { [weak self] range, delta, characters in self?.processEdit(range: range, delta: delta, characters: characters, attributes: false) }
+        grid.onEdit = { [weak self] range, delta, characters, _ in self?.processEdit(range: range, delta: delta, characters: characters, attributes: false) }
         layout()
         setFocused(true)
         setAttributedText(NSAttributedString(string: text))

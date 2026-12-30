@@ -43,7 +43,7 @@ final class PortableTextParagraphTests: XCTestCase {
     }
 
     func testATextIsMeasuredAsTheEditorLaysItOut() {
-        let string = "one two three four five six\nseven", editor = TextEditorTypesetterLayout(width: 80, padding: 5)
+        let string = "one two three four five six\nseven", editor = TextEditorLines(width: 80, padding: 5)
         editor.setText(NSAttributedString(string: string, attributes: [.font: font]))
         let laid = text(string).containerLayout(width: 80)
         XCTAssertEqual(laid.size, editor.used.size)

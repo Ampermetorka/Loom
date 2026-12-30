@@ -9,7 +9,7 @@ final class TextEditorSharedHostTests: XCTestCase {
         var events: [String] = []
         var invalidations: [CGRect?] = []
 
-        init(_ layout: TextEditorLayout) {
+        init(_ layout: TextEditorLines) {
             super.init(layout, history: TextEditorUndoStack(), attributes: [:], substitutions: .init(quote: false, dash: false, correction: false, replacement: false))
             caretBlinkInterval = 0
         }
@@ -22,7 +22,7 @@ final class TextEditorSharedHostTests: XCTestCase {
     }
 
     func testEndStopsBeforeTheWholeLineBreak() {
-        let editor = ProbeEditor(TextEditorTypesetterLayout(TextEditorSample.plain("a\r\nb\rc\nd\u{2028}e\u{2029}f\r"), width: 200))
+        let editor = ProbeEditor(TextEditorLines(TextEditorSample.plain("a\r\nb\rc\nd\u{2028}e\u{2029}f\r"), width: 200))
         for (start, end) in [(0, 1), (3, 4), (5, 6), (7, 8), (9, 10), (11, 12), (13, 13)] {
             editor.select(NSRange(start))
             XCTAssertTrue(editor.performAction("moveToEndOfLine:", sender: nil))
@@ -64,7 +64,7 @@ final class TextEditorSharedHostTests: XCTestCase {
     }
 
     func testSharedLayoutDefaultsAndExternalStorageObservation() {
-        let laid = TextEditorTypesetterLayout(width: 180, padding: 6)
+        let laid = TextEditorLines(width: 180, padding: 6)
         var edits: [(NSRange, Int, Bool, Bool)] = []
         laid.onEdit = { edits.append(($0, $1, $2, $3)) }
         laid.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "hi\nשלום")
@@ -75,12 +75,13 @@ final class TextEditorSharedHostTests: XCTestCase {
         XCTAssertFalse(laid.isRightToLeft(at: 0))
         XCTAssertTrue(laid.isRightToLeft(at: 3))
 
-        let rightAttrs = laid.aligned([:], toRight: true)
-        let emptyRight = laid.emptyLine(rightAttrs)
-        XCTAssertEqual(emptyRight.edge, .right)
-        XCTAssertEqual(emptyRight.padding, 6)
-        XCTAssertEqual(emptyRight.width, 180)
-        XCTAssertEqual(laid.emptyLine(laid.aligned(rightAttrs, toRight: false)).edge, .left)
+        let right = laid.aligned([:], toRight: true)
+        XCTAssertEqual(TextEditorParagraphStyle(right[.paragraphStyle]).alignment, .right)
+        laid.setText(NSAttributedString(string: ""))
+        laid.type(right, defaults: [:], caret: 2)
+        XCTAssertEqual(laid.caret(at: 0).minX, 172)
+        laid.type(laid.aligned(right, toRight: false), defaults: [:], caret: 2)
+        XCTAssertEqual(laid.caret(at: 0).minX, 6)
 
         let attachment = LoomTextInlineAttachment(identifier: "a", size: CGSize(width: 12, height: 14), baselineOffset: 2, text: "x")
         laid.replace(NSRange(location: 0, length: 0), with: NSAttributedString(string: "\u{FFFC}", attributes: [.attachment: attachment]))
@@ -93,7 +94,7 @@ final class TextEditorSharedHostTests: XCTestCase {
 
     func testSharedEditorHostLifecycleRefreshAndPaste() throws {
         let view = LoomView(document: try LoomCompiler.compile("Rect().fillWidth().fillHeight()"), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 160, height: 80), trust: .app)
-        let editor = ProbeEditor(TextEditorTypesetterLayout(width: 160))
+        let editor = ProbeEditor(TextEditorLines(width: 160))
         editor.attach(to: view)
         XCTAssertTrue(editor.view === view)
         XCTAssertEqual(editor.events, ["attach"])

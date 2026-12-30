@@ -16,15 +16,4 @@ final class WritingDirectionTests: XCTestCase {
         XCTAssertNil(LoomWritingDirection.paragraphContents("ab\n", at: 3))
         XCTAssertNil(LoomWritingDirection.paragraphContents("", at: 0))
     }
-
-    func testTheCaretOfAnEmptyLineStandsAtItsEdge() {
-        func x(_ edge: LoomEmptyLine.Edge, width: CGFloat = 100) -> CGFloat {
-            LoomEmptyLine(edge: edge, indent: 12, padding: 5, width: width).caretX(caretWidth: 2)
-        }
-        XCTAssertEqual(x(.left), 17)
-        XCTAssertEqual(x(.right), 93)
-        XCTAssertEqual(x(.center), 49)
-        XCTAssertEqual(x(.right, width: 0), 5)
-        XCTAssertEqual(x(.center, width: 0), 5)
-    }
 }

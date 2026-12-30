@@ -55,9 +55,8 @@ extension LoomTextKitEditor {
         guard let view else { return false }
         let range = choice(sender)?.range ?? (selection.length > 0 ? selection : wordRange(at: head))
         guard range.length > 0, NSMaxRange(range) <= length else { return false }
-        let line = lines.line(at: range.location).rect
-        let origin = lines.glyphOrigin(at: range.location)
-        let baseline = CGPoint(x: line.minX + origin.x + textInset.width, y: line.minY + origin.y + textOriginY)
+        guard let place = lines.places(range).segments.first else { return false }
+        let baseline = CGPoint(x: place.bounds.minX + textInset.width, y: place.baseline + textOriginY)
         view.showDefinition(for: textStorage.attributedSubstring(from: range), at: baseline)
         return true
     }

@@ -33,15 +33,6 @@ extension TextEditorParagraphStyle {
         style.alignment = toRight ? .right : .natural
         return style
     }
-
-    static func typesetting(_ value: Any?) -> Any? {
-        guard let source = value as? NSParagraphStyle else { return nil }
-        let style = NSMutableParagraphStyle()
-        style.baseWritingDirection = source.baseWritingDirection
-        style.tabStops = source.tabStops
-        style.defaultTabInterval = source.defaultTabInterval
-        return style
-    }
 }
 
 extension LoomTypesetter {

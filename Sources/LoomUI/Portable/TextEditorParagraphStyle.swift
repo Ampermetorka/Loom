@@ -2,7 +2,9 @@ import Foundation
 import LoomCore
 
 struct TextEditorParagraphStyle: Equatable {
-    var alignment = LoomEmptyLine.Edge?.none
+    enum Edge { case left, right, center }
+
+    var alignment = Edge?.none
     var isJustified = false
     var baseIsRightToLeft: Bool?
     var firstIndent: CGFloat = 0
@@ -14,13 +16,6 @@ struct TextEditorParagraphStyle: Equatable {
     var lineHeightMultiple: CGFloat = 0
     var minimumLineHeight: CGFloat = 0
     var maximumLineHeight: CGFloat = 0
-
-    var edge: LoomEmptyLine.Edge { alignment ?? (baseIsRightToLeft == true ? .right : .left) }
-
-    func height(_ body: CGFloat) -> CGFloat {
-        let scaled = max(minimumLineHeight, lineHeightMultiple > 0 ? body * lineHeightMultiple : body)
-        return maximumLineHeight > 0 ? min(maximumLineHeight, scaled) : scaled
-    }
 }
 
 protocol TextEditorInlineItem: AnyObject {
@@ -54,8 +49,6 @@ extension TextEditorParagraphStyle {
         style.isJustified = false
         return TextEditorParagraphValue(style)
     }
-
-    static func typesetting(_ value: Any?) -> Any? { nil }
 }
 
 extension LoomTypesetter {

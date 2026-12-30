@@ -262,6 +262,11 @@ final class LabelShaper: LoomTextShaper {
 
     func readingParts(of text: String) -> [LoomReadingPart] { shaper.readingParts(of: text) }
 
+    func face(of font: LoomFont) -> LoomShapedFace? {
+        let face = palette.face(FontSpec(font))
+        return LoomShapedFace(family: face.family, size: face.size, weight: face.weight, flags: (font.isItalic ? 1 : 0) | face.flags, features: LoomFontFeatures.tags(of: face.features) ?? "")
+    }
+
     func mask(of text: String, font: LoomFont, scale: CGFloat, x: CGFloat) -> LoomTextMask? {
         let face = palette.face(FontSpec(font))
         guard (0.5...8).contains(scale), face.size == Double(font.pointSize) else { return nil }

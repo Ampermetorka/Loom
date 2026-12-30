@@ -11,6 +11,10 @@ pub trait Characters {
         Cow::Borrowed(&[])
     }
 
+    fn breaks_at(&self, _start: usize, run: &str) -> Cow<'_, [usize]> {
+        self.dictionary_breaks(run)
+    }
+
     fn non_ascii(&self, text: &str) -> Option<Cow<'_, [Grapheme]>>;
 }
 
@@ -222,7 +226,7 @@ impl WordMap {
         rules: &impl Characters,
         text: &str,
     ) -> Result<(), FieldError> {
-        self.update_with_breaks(rules, text, |_, run| rules.dictionary_breaks(run))
+        self.update_with_breaks(rules, text, |start, run| rules.breaks_at(start, run))
     }
 
     pub fn update_with_breaks<'a>(

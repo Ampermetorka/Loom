@@ -57,24 +57,4 @@ bool loom_field_edit_equal(uint64_t a, uint64_t b, bool full);
 LoomBridgeAnswer loom_field_edit_committed(uint64_t id);
 LoomFieldOutput loom_field_edit(uint64_t id, LoomFieldInput request, const uint8_t *_Nullable text, size_t length, const uint8_t *_Nullable allow, size_t size, const size_t *_Nullable pairs, size_t count);
 
-#define LOOM_MOTION_CHARACTER 1u
-#define LOOM_MOTION_VERTICAL 2u
-#define LOOM_MOTION_WORD 3u
-#define LOOM_MOTION_LINE 4u
-#define LOOM_MOTION_PARAGRAPH 5u
-#define LOOM_MOTION_PARAGRAPH_STEP 6u
-#define LOOM_MOTION_PARAGRAPH_FORWARD 7u
-#define LOOM_MOTION_DOCUMENT 8u
-
-typedef struct { uint32_t kind; bool forward, visual, page, extending; } LoomEditorMotion;
-typedef struct { size_t origin; bool forward, collapse; } LoomEditorDirection;
-typedef struct { size_t index; bool upstream; } LoomEditorCaret;
-typedef struct { double x, y; } LoomEditorGoal;
-
-LoomEditorMotion loom_editor_motion(const char *_Nonnull selector, size_t length);
-LoomEditorDirection loom_editor_direction(size_t anchor, size_t head, bool positive, bool rtl, bool extending);
-LoomEditorCaret loom_editor_line_end(size_t limit, size_t trailing, size_t length);
-LoomEditorGoal loom_editor_vertical(double x, double y, double height, bool has_goal, double goal_x, double goal_y,
-                                    bool down, bool page, double used_height, double visible_height, double line_height);
-
 #endif

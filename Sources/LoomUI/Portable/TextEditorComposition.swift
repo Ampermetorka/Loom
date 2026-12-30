@@ -168,7 +168,6 @@ extension LoomTextEditor {
             }
             if let drop = dropCaretIndex { dropCaretIndex = follow(drop) }
             upstreamIndex = nil
-            pendingUpstream = false
             verticalGoal = nil
         }
         paintIsCurrent = false

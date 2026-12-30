@@ -37,11 +37,11 @@ extension LoomTextEditor {
     }
 
     private func dotRects(under range: NSRange) -> [LoomRect] {
-        lines.segments(of: range).flatMap {
+        lines.places(range).segments.flatMap {
             LoomTextCheckingSession.underlineDotRects(
                 lineMinY: Double($0.line.minY),
                 lineMaxY: Double($0.line.maxY),
-                baselineOffsetY: Double(lines.glyphOrigin(at: $0.range.location).y),
+                baselineOffsetY: Double($0.baseline - $0.line.minY),
                 boundsMinX: Double($0.bounds.minX),
                 boundsMaxX: Double($0.bounds.maxX),
                 insetX: Double(textInset.width),

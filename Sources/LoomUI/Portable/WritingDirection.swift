@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -32,26 +31,5 @@ public enum LoomWritingDirection {
         var start = 0, end = 0, contentsEnd = 0
         text.getParagraphStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: index, length: 0))
         return end > start ? NSRange(location: start, length: contentsEnd - start) : nil
-    }
-
-    static func edge(of selection: NSRange, right: Bool, rightToLeft: Bool) -> Int {
-        loom_editor_direction(selection.location, NSMaxRange(selection), right, rightToLeft, false).origin
-    }
-}
-
-struct LoomEmptyLine {
-    enum Edge { case left, right, center }
-
-    var edge: Edge
-    var indent: CGFloat
-    var padding: CGFloat
-    var width: CGFloat
-
-    func caretX(caretWidth: CGFloat) -> CGFloat {
-        switch edge {
-        case .left: return indent + padding
-        case .right: return max(padding, width - padding - caretWidth)
-        case .center: return max(padding, (width - caretWidth) / 2)
-        }
     }
 }

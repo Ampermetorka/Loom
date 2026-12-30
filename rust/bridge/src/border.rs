@@ -369,6 +369,16 @@ fn compiler_call(
 }
 
 crate::border! {
+    answer loom_editor_open = crate::text_editor::open;
+    answer loom_editor_lay = crate::text_editor::lay;
+    answer loom_editor_draw = crate::text_editor::draw;
+    answer loom_editor_move = crate::text_editor::moved;
+    answer loom_editor_delete = crate::text_editor::erased;
+    answer loom_editor_hit = crate::text_editor::hit;
+    answer loom_editor_frames = crate::text_editor::frames;
+}
+
+crate::border! {
     fill loom_code_colors = crate::code_editor::colors;
     fill loom_code_images = crate::code_editor::images;
     fill loom_cli_run = crate::language_server::run;
@@ -7368,36 +7378,6 @@ mod field_edit {
     }
 }
 
-mod editor_selection {
-    use super::{c_char, editing, guard, shown_string};
-    use loom_runtime::{controls::Point, model::Frame};
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct Goal {
-        x: f64,
-        y: f64,
-    }
-
-    control_calls! {
-        fn loom_editor_motion(selector: *const c_char, length: usize) -> editing::Motion = editing::Motion::default(),
-            shown_string(selector.cast(), length, editing::Motion::selector).unwrap_or_default();
-        fn loom_editor_direction(anchor: usize, head: usize, positive: bool, rtl: bool, extending: bool)
-            -> editing::Direction = editing::Direction::default(), editing::direction(anchor, head, positive, rtl, extending);
-        fn loom_editor_line_end(limit: usize, trailing: usize, length: usize) -> editing::Caret = editing::Caret::default(),
-            editing::line_end(limit, trailing, length);
-        fn loom_editor_vertical(x: f64, y: f64, height: f64, has_goal: bool, goal_x: f64, goal_y: f64,
-                                down: bool, page: bool, used_height: f64, visible_height: f64, line_height: f64)
-            -> Goal = Goal::default(), {
-                let caret = Frame { x, y, width: 0., height };
-                let goal = has_goal.then_some(Point { x: goal_x, y: goal_y });
-                let metrics = editing::PageMetrics { used_height, visible_height, line_height };
-                let (point, _) = editing::vertical_goal(caret, goal, down, page, metrics);
-                Goal { x: point.x, y: point.y }
-            };
-    }
-}
-
 mod token_renderer {
     use super::{ControlRect, Number, c_char, fill_from_two, guard, readable_empty, shown_string};
     use loom_runtime::controls::{token_input::{self, Label, PreviousPart}, tokens::Key};
@@ -7756,77 +7736,6 @@ control_calls! {
 }
 
 use crate::menu;
-mod selection_geometry {
-    use super::{ControlRect, guard, lend_written};
-    use loom_runtime::controls::{Point, selection_geometry::{self as geometry, Band, Caret}};
-
-    #[repr(C)]
-    struct EditorBand {
-        line: ControlRect,
-        dx: f64,
-        dy: f64,
-        continues: bool,
-        rtl: bool,
-    }
-
-    impl EditorBand {
-        fn band(self) -> Band {
-            Band {
-                line: self.line.into(),
-                origin: Point { x: self.dx, y: self.dy },
-                continues: self.continues,
-                rtl: self.rtl,
-            }
-        }
-    }
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct Pair {
-        first: ControlRect,
-        second: ControlRect,
-        paired: bool,
-    }
-
-    control_calls! {
-        fn loom_editor_band(band:EditorBand,bounds:ControlRect) -> Pair = Pair::default(), {
-            let (first, second) = band.band().single(bounds.into());
-            Pair { first: first.into(), second: second.unwrap_or_default().into(), paired: second.is_some() }
-        };
-        fn loom_editor_parts(band:EditorBand,parts:*mut ControlRect,count:usize) -> usize = 0,
-            lend_written(parts, count, |rows| rows.map_or(0, |rows| band.band().parts(rows)));
-        fn loom_editor_wrap_caret(line:ControlRect,width:f64,trailing:f64) -> ControlRect = ControlRect::default(),
-            Caret::Wrap(trailing).frame(line.into(), width).into();
-        fn loom_editor_bidi_caret(line:ControlRect,width:f64,primary:f64,secondary:f64,upstream:bool) -> ControlRect = ControlRect::default(),
-            Caret::Bidi { primary, secondary, upstream }.frame(line.into(), width).into();
-        fn loom_editor_line_caret(line:ControlRect,width:f64,x:f64,relative:bool) -> ControlRect = ControlRect::default(), {
-            let caret = if relative { Caret::Glyph(x) } else { Caret::Trailing(x) };
-            caret.frame(line.into(), width).into()
-        };
-        fn loom_editor_past_end(y:f64,bottom:f64,empty:ControlRect) -> bool = false,
-            geometry::past_end(y, bottom, empty.into());
-        fn loom_editor_snap(start:usize,length:usize,fraction:f64) -> usize = start,
-            geometry::snap(start, length, fraction);
-        fn loom_editor_upstream(x:f64,y:f64,caret_x:f64,caret_y:f64,other_x:f64,soft:bool) -> bool = false,
-            geometry::upstream(Point { x, y }, Point { x: caret_x, y: caret_y }, other_x, soft);
-    }
-    #[test]
-    fn mixed_boxes_reuse_the_input_buffer_and_preserve_the_tail() {
-        let line = ControlRect { x: 0., y: 8., width: 100., height: 20. };
-        let band = EditorBand { line, dx: 4., dy: -2., continues: true, rtl: false };
-        let mut parts = [
-            ControlRect { x: 55., width: 10., ..line },
-            ControlRect { x: 10., width: 20., ..line },
-            ControlRect { x: 10., width: 55., ..line },
-            ControlRect { x: 999., ..line },
-        ];
-        assert_eq!(loom_editor_parts(band, parts.as_mut_ptr(), 3), 2);
-        assert_eq!((parts[0].x, parts[0].y, parts[0].width, parts[0].height), (14., 6., 20., 20.));
-        assert_eq!((parts[1].x, parts[1].width), (59., 45.));
-        assert_eq!(parts[3].x, 999.);
-    }
-}
-
 mod text_checking {
     use super::{FAILED_ANSWER, LoomBridgeAnswer, guard, lend, lend_optional, lend_written, spelling};
     use loom_runtime::controls::text_checking::{self as checking, CORRECTION, DASH, DOT, QUOTE, REPLACEMENT, Span};

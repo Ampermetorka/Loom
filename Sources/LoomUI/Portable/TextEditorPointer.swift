@@ -48,8 +48,8 @@ extension LoomTextEditor {
             if composition != nil { _ = inputMethodTakes(event) }
             if let pending = pendingDrag {
                 pendingDrag = nil
-                pendingUpstream = hitIsUpstream(location(of: pending.event), pending.index)
-                moveHead(to: pending.index, extending: false)
+                let hit = hit(location(of: pending.event))
+                moveHead(to: pending.index, extending: false, upstream: hit.isUpstream && hit.index == pending.index)
             }
             LoomDragScroll.timer = nil
             dragOrigin = nil
@@ -60,12 +60,12 @@ extension LoomTextEditor {
     }
 
     private func beginSelecting(_ event: LoomInputEvent, at point: CGPoint) {
-        let index = self.index(at: point)
+        let hit = hit(point), index = hit.index
         let extending = event.eventModifiers.contains(.shift)
         switch event.clickCount {
         case 2:
             dragGranularity = .word
-            let word = wordRange(at: characterIndex(at: point))
+            let word = wordRange(at: hit.character)
             dragOrigin = word
             setSelection(word, user: true)
         case 3...:
@@ -81,17 +81,16 @@ extension LoomTextEditor {
                 return
             }
             dragOrigin = NSRange(location: extending ? anchor : index, length: 0)
-            if !extending { pendingUpstream = hitIsUpstream(point, index) }
-            moveHead(to: index, extending: extending)
+            moveHead(to: index, extending: extending, upstream: !extending && hit.isUpstream)
         }
     }
 
     private func extendSelection(from origin: NSRange, to point: CGPoint) {
-        let index = self.index(at: point)
+        let hit = hit(point), index = hit.index
         let target: NSRange
         switch dragGranularity {
         case .character: target = NSRange(location: index, length: 0)
-        case .word: target = wordRange(at: characterIndex(at: point))
+        case .word: target = wordRange(at: hit.character)
         case .paragraph: target = paragraphRange(at: index)
         }
         let start = min(origin.location, target.location)

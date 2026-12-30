@@ -38,12 +38,16 @@ extension LoomTypesetter {
         text.enumerate { fields, range in
             let current = LoomFont.attribute(fields[.font]) ?? font ?? .systemFont(ofSize: 12)
             font = current
-            var style = LoomClusterStyle(font: current, color: LoomColor.attribute(fields[LoomCoreTextBackend.colorKey]), kern: number(fields[.kern]),
-                                         strikethrough: number(fields[.strikethroughStyle]) != 0, underline: number(fields[.underlineStyle]) != 0)
+            var style = style(fields, color: LoomColor.attribute(fields[LoomCoreTextBackend.colorKey]), font: current)
             style.attachment = fields[spacerKey].map(number)
             runs.append(.init(source.substring(with: range), style: style))
         }
         return LoomClusterText(runs, shaper: LoomTextShapers.current)
+    }
+
+    static func style(_ fields: [NSAttributedString.Key: Any], color: LoomColor?, font: LoomFont?) -> LoomClusterStyle {
+        LoomClusterStyle(font: LoomFont.attribute(fields[.font]) ?? font ?? .systemFont(ofSize: 12), color: color, kern: number(fields[.kern]),
+                         strikethrough: number(fields[.strikethroughStyle]) != 0, underline: number(fields[.underlineStyle]) != 0)
     }
 
     private static func number(_ value: Any?) -> CGFloat {

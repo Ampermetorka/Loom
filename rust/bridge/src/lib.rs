@@ -42,6 +42,7 @@ mod shader;
 mod shader_chain;
 mod shapes;
 mod spelling;
+mod text_editor;
 mod text_morph;
 mod text_tools;
 mod wire_bytes;

@@ -38,9 +38,7 @@ open class LoomSearchFieldBase: LoomSearchEditor {
                          hidden: !editorOnly && field?.state != .focus)
         }
         bidi = { storage, range in
-            TextKitLayout.bidiLine(storage, range: range, full: range).map { line in
-                (line.rightToLeftBase, { line.step(from: line.caret($0).primary, right: $1, text: storage.string as NSString)?.index })
-            }
+            TextKitCaretLine(storage, range).map { line in (line.isRightToLeft, { line.neighbor(of: $0, right: $1) }) }
         }
         if !editorOnly { field?.applyStyle() }
     }

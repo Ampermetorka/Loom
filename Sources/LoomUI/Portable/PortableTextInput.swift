@@ -18,10 +18,10 @@ extension LoomTypesetter {
 
         public func containerLayout(width: CGFloat) -> (size: CGSize, lastLine: NSRange?) {
             let layout = laid(width)
-            return (layout.containerSize, label.length > 0 ? layout.line(at: label.length - 1).range : nil)
+            return (layout.containerSize, label.length > 0 ? layout.row(at: label.length - 1)?.row : nil)
         }
 
-        private func laid(_ width: CGFloat) -> TextEditorTypesetterLayout { TextEditorTypesetterLayout(label, width: width, padding: 5) }
+        private func laid(_ width: CGFloat) -> TextEditorLines { TextEditorLines(label, width: width, padding: 5) }
     }
 }
 

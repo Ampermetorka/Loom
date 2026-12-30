@@ -140,7 +140,7 @@ extension LoomTextEditor {
     private func lookUpRange(at point: CGPoint?) -> NSRange? {
         if selection.length > 0 { return selection }
         guard let point, length > 0 else { return nil }
-        let word = wordRange(at: characterIndex(at: point))
+        let word = wordRange(at: hit(point).character)
         guard word.length > 0 else { return nil }
         return TextEditorMenuPolicy.isValidLookUpWord(characters.substring(with: word)) ? word : nil
     }

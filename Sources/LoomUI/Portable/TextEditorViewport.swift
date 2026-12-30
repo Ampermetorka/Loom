@@ -68,7 +68,7 @@ extension LoomTextEditor {
         let begins = event.eventPhase.contains(.began) || event.eventPhase.contains(.mayBegin)
         let maximum = maximumScrollOffset
         if legacy {
-            let delta = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : lines.lineHeight(typingAttributes))
+            let delta = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : lines.typedHeight)
             let target = min(max(0, scrollOffset - delta), maximum)
             guard target != scrollOffset else { return false }
             scroll(to: target)

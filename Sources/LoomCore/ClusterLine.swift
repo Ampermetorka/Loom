@@ -27,6 +27,19 @@ public protocol LoomTextShaper: AnyObject {
     func lineBreaks(in text: String) -> [Int]?
     func readingParts(of text: String) -> [LoomReadingPart]
     func mask(of text: String, font: LoomFont, scale: CGFloat, x: CGFloat) -> LoomTextMask?
+    func face(of font: LoomFont) -> LoomShapedFace?
+}
+
+public struct LoomShapedFace {
+    public let family: String
+    public let size: Double
+    public let weight: Double
+    public let flags: UInt32
+    public let features: String
+
+    public init(family: String, size: Double, weight: Double, flags: UInt32, features: String) {
+        (self.family, self.size, self.weight, self.flags, self.features) = (family, size, weight, flags, features)
+    }
 }
 
 public struct LoomTextMask {
@@ -45,6 +58,7 @@ extension LoomTextShaper {
     public func lineBreaks(in text: String) -> [Int]? { nil }
     public func readingParts(of text: String) -> [LoomReadingPart] { LoomEstimatedTextShaper.readingParts(of: text) }
     public func mask(of text: String, font: LoomFont, scale: CGFloat, x: CGFloat) -> LoomTextMask? { nil }
+    public func face(of font: LoomFont) -> LoomShapedFace? { nil }
 }
 
 public struct LoomClusterStyle {
@@ -165,6 +179,28 @@ public final class LoomClusterLine: LoomLineGeometry {
         startsRightToLeft = measure.startsRightToLeft
         clusters = tabs ? measure.moved : indices.count == source.count ? source : Array(source[indices])
         (placed, logical, levels) = (measure.placed, measure.logical, measure.levels)
+        glyphs = placed.map {
+            Glyphs(range: NSRange(location: $0.location, length: $0.length), x: $0.x, advance: $0.advance, isRightToLeft: $0.isRightToLeft,
+                   isToken: $0.isToken, hasColor: $0.hasColor, style: styles[$0.style])
+        }
+    }
+
+    package init(_ letters: [LoomPlacedGlyph], range: NSRange, styles: [LoomClusterStyle]) {
+        var placed = letters, ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0, width: CGFloat = 0
+        for (order, index) in letters.indices.sorted(by: { letters[$0].location < letters[$1].location }).enumerated() { placed[index].logical = order }
+        for (index, letter) in placed.enumerated() {
+            let font = styles[letter.style].font
+            ascent = index == 0 ? font.ascender : max(ascent, font.ascender)
+            descent = index == 0 ? -font.descender : max(descent, -font.descender)
+            leading = index == 0 ? font.leading : max(leading, font.leading)
+            width = max(width, CGFloat(letter.x + letter.advance))
+        }
+        (self.placed, self.styles, characterRange, cut, clusters, levels) = (placed, styles, range, nil, [], [])
+        logical = placed.count
+        metrics = LoomLineMetrics(width: width, trailingWhitespace: 0, ascent: ascent, descent: descent, leading: leading)
+        containsRightToLeft = placed.contains(where: \.isRightToLeft)
+        startsRightToLeft = placed.first { $0.logical == 0 }?.isRightToLeft ?? false
+        readsRightToLeft = startsRightToLeft
         glyphs = placed.map {
             Glyphs(range: NSRange(location: $0.location, length: $0.length), x: $0.x, advance: $0.advance, isRightToLeft: $0.isRightToLeft,
                    isToken: $0.isToken, hasColor: $0.hasColor, style: styles[$0.style])

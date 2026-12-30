@@ -1,4 +1,5 @@
 use super::{Error, Face, Span, text, valid_face};
+use loom_render::text::{editor, line_fit::Reading};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::rc::Rc;
@@ -386,8 +387,59 @@ pub struct LoomParagraphResult {
     pub retained: bool,
 }
 
+fn plain(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains('\0') { text.replace('\0', " ").into() } else { text.into() }
+}
+
+fn editor_letters(text: &str, font: &editor::Font, kern: f64) -> Vec<editor::Letter> {
+    let started = text::loom_ink_begin();
+    if !font.features.is_empty() {
+        text::loom_text_features(font.flags >> 16, char_p::new(font.features.as_str()).as_ref());
+    }
+    let face = Face {
+        family: &font.face,
+        size: font.size as f32,
+        weight: font.weight as f32,
+        flags: font.flags,
+        color: 0,
+    };
+    let clusters = Paragraphs::split(text, |line| text::batch::shape(line, face, kern as f32));
+    if started {
+        text::loom_ink_end();
+    }
+    let letter = |cluster: &Cluster| editor::Letter {
+        start: cluster.start as usize,
+        length: cluster.length as usize,
+        advance: cluster.advance.into(),
+        color: cluster.color,
+    };
+    clusters.iter().map(letter).collect()
+}
+
+fn editor_breaks(text: &str) -> Vec<isize> {
+    let mut breaks = Vec::new();
+    text::batch::breaks(&plain(text), &mut breaks);
+    breaks.into_iter().map(|end| end as isize).collect()
+}
+
+fn editor_readings(text: &str) -> Vec<Reading> {
+    let mut levels = Vec::new();
+    text::batch::levels(&plain(text), &mut levels);
+    let reading = |part: &text::LoomTextLevel| Reading {
+        end: part.end as isize,
+        level: part.level.into(),
+        paragraph: part.paragraph.into(),
+    };
+    levels.iter().map(reading).collect()
+}
+
 #[ffi_export]
 pub fn loom_paragraphs_open() -> repr_c::Box<Opaque<HostParagraphs>> {
+    editor::HOST.get_or_init(|| editor::Host {
+        letters: editor_letters,
+        breaks: editor_breaks,
+        readings: editor_readings,
+    });
     Box::new(HostParagraphs::default()).into()
 }
 

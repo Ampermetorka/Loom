@@ -28,12 +28,12 @@ public class LoomTextEditor: NSObject {
 
     public private(set) weak var view: LoomView?
     public var keyHandler: ((LoomPlatformEvent) -> Bool)?
-    public var typingAttributes: [NSAttributedString.Key: Any]
-    public var defaultAttributes: [NSAttributedString.Key: Any]
+    public var typingAttributes: [NSAttributedString.Key: Any] { didSet { typeLines() } }
+    public var defaultAttributes: [NSAttributedString.Key: Any] { didSet { typeLines() } }
     public var textInset = CGSize.zero { didSet { layout() } }
     public var isEditable = true { didSet { restartBlink(); refresh() } }
     public var allowsRichPaste = false
-    public var caretWidth: CGFloat = 1 { didSet { refresh() } }
+    public var caretWidth: CGFloat = 1 { didSet { typeLines(); refresh() } }
     public var caretBlinkInterval: TimeInterval = 0.5 { didSet { restartBlink(); publishPaint() } }
 
     public var shouldChangeText: ((NSRange, NSAttributedString) -> Bool)?
@@ -69,7 +69,7 @@ public class LoomTextEditor: NSObject {
 
     public internal(set) var markedRange = NSRange(location: NSNotFound, length: 0)
 
-    let lines: TextEditorLayout
+    let lines: TextEditorLines
     let historyIdentity = NSObject()
     var historyOwner: UInt64 { UInt64(UInt(bitPattern: ObjectIdentifier(historyIdentity))) }
     let history: TextEditorHistory
@@ -102,7 +102,6 @@ public class LoomTextEditor: NSObject {
     var dropCaretIndex: Int?
     var pendingDrag: (event: LoomInputEvent, range: NSRange, index: Int)?
     var draggedRange: NSRange?
-    var pendingUpstream = false
     var textChecking = LoomTextCheckingSession()
     var ownedStorageEdits = 0
     var characterRevision = 0
@@ -113,7 +112,7 @@ public class LoomTextEditor: NSObject {
     var wheelGesture: WheelGesture?
     var bounceTimer: Timer?
 
-    init(_ lines: TextEditorLayout, history: TextEditorHistory, attributes: [NSAttributedString.Key: Any], substitutions: LoomTextCheckingSession.SubstitutionSettings) {
+    init(_ lines: TextEditorLines, history: TextEditorHistory, attributes: [NSAttributedString.Key: Any], substitutions: LoomTextCheckingSession.SubstitutionSettings) {
         self.lines = lines
         self.history = history
         defaultAttributes = attributes
@@ -124,7 +123,10 @@ public class LoomTextEditor: NSObject {
         isAutomaticTextReplacementEnabled = substitutions.replacement
         super.init()
         history.editor = self
+        typeLines()
     }
+
+    private func typeLines() { lines.type(typingAttributes, defaults: defaultAttributes, caret: caretWidth) }
 
     deinit {
         blinkTimer?.invalidate()
@@ -228,7 +230,7 @@ public class LoomTextEditor: NSObject {
 
     public var contentSize: CGSize {
         let used = lines.used
-        let height = max(used.maxY, lines.lineHeight(typingAttributes))
+        let height = max(used.maxY, lines.typedHeight)
         return CGSize(width: used.maxX + textInset.width * 2, height: ceil(height + textInset.height * 2))
     }
 
@@ -290,9 +292,9 @@ public class LoomTextEditor: NSObject {
     }
 
     public var accessibility: LoomEditorAccessibility {
-        let range = selection, lines = accessibilityLines()
+        let range = selection, turned = lines.rows.flatMap(\.turned), lines = accessibilityLines()
         return LoomEditorAccessibility(label: label, placeholder: nil, value: string, selection: range, selectedText: characters.substring(with: range), lines: lines,
-                                       caret: head, caretIsUpstream: caretIsUpstream, rightToLeft: rightToLeftRanges(in: lines))
+                                       caret: head, caretIsUpstream: caretIsUpstream, rightToLeft: turned)
     }
 
     public func setAccessibilityLabel(_ label: String?) {
@@ -319,9 +321,13 @@ public class LoomTextEditor: NSObject {
     }
 
     func performAction(_ name: String, sender: Any?) -> Bool {
-        if let movement = movement(for: name) {
+        if name.hasPrefix("move") || name.hasPrefix("page"), let pose = movement(for: name) {
+            guard composition != nil else {
+                move(to: pose)
+                return true
+            }
             unmark()
-            move(movement.target(self), extending: movement.extending, vertical: movement.vertical)
+            if let pose = movement(for: name) { move(to: pose) }
             return true
         }
         switch name {
@@ -368,15 +374,8 @@ public class LoomTextEditor: NSObject {
         var range = selection
         if range.length == 0 {
             guard !selectionOnly else { return wasMarked }
-            let caret = range.location, backward = name.hasPrefix("deleteBackward")
-            let target = backward ? horizontalTarget(forward: false) : movement(for: name.replacingOccurrences(of: "delete", with: "move"))?.target(self)
-            guard var edge = target, edge != caret else { return true }
-            if backward {
-                edge += LoomTextEdit.unitsKept(erasing: characters.substring(with: NSRange(location: edge, length: caret - edge)))
-            } else if name.hasPrefix("deleteWord"), lines is TextEditorTypesetterLayout {
-                edge = LoomFieldCaret.wordDeletionEdge(in: characters, from: caret, to: edge)
-            }
-            range = NSRange(location: min(edge, caret), length: abs(edge - caret))
+            guard let erased = lines.erased(name, from: pose), erased.length > 0 else { return true }
+            range = erased
         }
         let before = editState, empty = NSAttributedString(string: "")
         guard shouldChangeText?(range, empty) != false, isEditable, editState == before else { return true }
@@ -399,7 +398,6 @@ public class LoomTextEditor: NSObject {
         registerUndo(range: NSRange(location: range.location, length: text.length), text: replaced, selection: before)
         lastEditLocation = range.location + text.length
         upstreamIndex = nil
-        pendingUpstream = false
         if kind == .other, !groupsEdits { closeUndoGroup() }
         anchor = range.location + text.length
         head = anchor

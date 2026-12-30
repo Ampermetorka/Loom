@@ -1,0 +1,5966 @@
+round	latin	62
+type	👨‍👩‍👧 		1	0
+command	moveRight:		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+type	\n		1	0
+type	the 		1	0
+mark	ni	14 2	1	0
+command	moveToBeginningOfLine:		1	0
+type	quick		1	0
+mark	に	15 1	1	0
+mark			1	0
+command	moveToRightEndOfLine:		1	0
+type	👍🏽		1	0
+press	1 114.143 149.456 105.764 115.83		1	0
+type	天气很好，		1	0
+mark	n	30 1	1	0
+press	3 231.599 39.84		1	0
+type	quick		1	0
+command	moveToLeftEndOfLine:		1	0
+type	 		1	0
+type	é		1	0
+press	3 26.322 58.428 97.155 52.726		1	0
+mark	ni	10 2	1	0
+type	👨‍👩‍👧 		1	0
+type	我们		1	0
+command	cut:		1	0
+command	moveDownAndModifySelection:		1	0
+type	one, two 		1	0
+mark	に	30 1	1	0
+press	1 145.942 3.337 48.463 15.073		1	0
+type	well-known 		1	0
+type	the 		1	0
+type	Съешь 		1	0
+press	3 214.724 144.016		1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+type	\n		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveToLeftEndOfLine:		1	0
+mark	ni	51 2	1	0
+command	moveDownAndModifySelection:		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+command	moveToLeftEndOfLine:		1	0
+mark	n	54 1	1	0
+type	👍🏽		1	0
+command	deleteToEndOfLine:		1	0
+command	cut:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveUpAndModifySelection:		1	0
+mark			1	0
+type	quick		1	0
+command	deleteToEndOfLine:		1	0
+press	3 217.262 78.562		1	0
+press	1 69.393 96.564		1	0
+type	👨‍👩‍👧 		1	0
+select			1	0
+type	天气很好，		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveToBeginningOfLine:		1	0
+command	deleteForward:		1	0
+press	3 112.71 56.09		1	0
+press	1 40.445 96.616		1	0
+command	moveDown:		1	0
+attachment			1	0
+type	the 		1	0
+mark	に	51 1	1	0
+type	天气很好，		1	0
+type	the 		1	0
+command	deleteToEndOfLine:		1	0
+command	cut:		1	0
+command	moveToRightEndOfLine:		1	0
+type	é		1	0
+select			1	0
+type	the 		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveToBeginningOfLine:		1	0
+type	\n		1	0
+command	deleteForward:		1	0
+select			1	0
+command	moveUp:		1	0
+type	👨‍👩‍👧 		1	0
+select			1	0
+command	moveRight:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+mark	n	83 1	1	0
+type	Съешь 		1	0
+type	Съешь 		1	0
+command	moveDown:		1	0
+press	1 12.818 147.506		1	0
+type	one, two 		1	0
+mark	n	74 1	1	0
+press	3 220.244 164.728 115.987 161.957		1	1.957
+command	moveToEndOfDocument:		1	1.957
+press	1 198.234 162.829		1	1.957
+command	moveDownAndModifySelection:		1	1.957
+command	deleteToEndOfLine:		1	1.957
+command	moveParagraphForward:		1	1.957
+type	Съешь 		1	1.957
+press	3 38.377 165.831		1	1.957
+press	3 142.644 127.496 89.434 6.077		1	1.957
+type	天气很好，		1	0
+press	3 222.607 10.003 128.869 114.171		1	0
+press	3 26.264 11.214		1	0
+type	\n		1	0
+command	redo:		1	0
+command	moveToEndOfDocument:		1	0
+command	deleteToEndOfLine:		1	0
+command	moveRight:		1	0
+command	moveDown:		1	0
+type	 		1	0
+type	天气很好，		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToEndOfLine:		1	0
+type	 		1	0
+command	undo:		3	0
+command	moveLeftAndModifySelection:		3	0
+command	moveDownAndModifySelection:		3	0
+mark			3	0
+type	the 		1	0
+command	moveToRightEndOfLine:		1	0
+press	1 58.226 31.555		1	0
+type	👍🏽		1	0
+command	moveUp:		1	0
+select			1	0
+type	👍🏽		1	0
+type	👍🏽		1	0
+command	moveRight:		1	0
+type	ещё		1	0
+select			1	0
+command	moveToRightEndOfLine:		1	0
+type	\n		1	0
+type	well-known 		1	0
+type	我们		1	0
+command	deleteForward:		1	0
+type	👨‍👩‍👧 		1	0
+press	3 190.948 137.97		1	0
+type	👨‍👩‍👧 		1	0
+press	1 149.17 116.995		1	0
+type	the 		1	0
+mark	に	30 1	1	0
+command	moveToEndOfLine:		1	0
+command	moveRightAndModifySelection:		1	0
+type	👨‍👩‍👧 		1	0
+command	moveDown:		1	0
+type	one, two 		1	0
+command	cut:		1	0
+type	é		1	0
+press	1 235.74 156.902		1	0
+round	latin	112
+type	\n		1	0
+type	👨‍👩‍👧 		1	0
+press	3 0.983 69.983 118.81 96.358		1	0
+press	1 202.209 49.787		1	0
+mark	ni	10 2	1	0
+command	moveUpAndModifySelection:		1	0
+type	 		1	0
+select			1	0
+press	1 1.667 124.697 43.347 146.728		1	0
+type	quick		1	0
+type	the 		1	0
+command	moveLeft:		1	0
+type	👍🏽		1	0
+press	1 37.615 168.961		1	0
+command	deleteBackward:		1	0
+press	3 23.553 58.258 46.884 94.992		1	0
+type	ещё		1	0
+press	1 214.442 112.87		1	0
+command	moveUpAndModifySelection:		1	0
+command	cut:		1	0
+command	moveParagraphForward:		1	0
+command	moveRightAndModifySelection:		1	0
+type	quick		1	0
+command	insertNewline:		1	0
+command	deleteForward:		1	0
+command	moveUpAndModifySelection:		1	0
+command	redo:		1	0
+type	 		1	0
+command	deleteBackward:		1	0
+command	moveToEndOfDocument:		1	0
+type	ещё		1	0
+command	moveRightAndModifySelection:		1	0
+type	the 		1	0
+command	cut:		1	0
+type	 		1	0
+type	one, two 		1	0
+type	quick		1	0
+press	1 61.906 8.749 166.804 135.282		1	0
+type	the 		1	0
+type	👍🏽		1	0
+command	moveUpAndModifySelection:		1	0
+press	3 135.694 24.771		1	0
+type	Съешь 		1	0
+command	moveDown:		1	0
+command	undo:		3	0
+command	moveToLeftEndOfLine:		3	0
+command	moveToLeftEndOfLine:		3	0
+type	quick		1	0
+command	deleteToEndOfLine:		1	0
+type	quick		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	我们		1	0
+command	undo:		3	0
+command	moveToRightEndOfLine:		3	0
+command	undo:		3	0
+mark	に	5 1	3	0
+type	👍🏽		1	0
+type	well-known 		1	0
+type	我们		1	0
+command	moveDownAndModifySelection:		1	0
+command	moveToRightEndOfLine:		1	0
+command	cut:		1	0
+type	👍🏽		1	0
+press	1 202.773 91.797 55.65 118.062		1	0
+command	deleteToEndOfLine:		1	0
+type	我们		1	0
+command	deleteForward:		1	0
+type	one, two 		1	0
+command	moveToRightEndOfLine:		1	0
+type	ещё		1	0
+command	cut:		1	0
+command	cut:		1	0
+type	👍🏽		1	0
+command	redo:		1	0
+type	\n		1	0
+type	ещё		1	0
+mark	n	57 1	1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveUp:		1	0
+press	3 184.404 93.873 170.999 109.007		1	0
+command	moveDown:		1	0
+command	moveToBeginningOfLine:		1	0
+command	deleteBackward:		1	0
+select			1	0
+press	1 40.789 69.415 50.657 66.603		1	0
+command	moveParagraphForward:		1	0
+attachment			1	0
+select			1	0
+command	moveParagraphForward:		1	0
+mark			1	0
+mark			1	0
+type	👍🏽		1	0
+command	moveDown:		1	0
+select			1	0
+type	Съешь 		1	0
+command	cut:		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveRight:		1	0
+type	ещё		1	0
+command	undo:		3	0
+type	é		1	0
+command	deleteToEndOfLine:		1	0
+command	moveLeft:		1	0
+press	1 171.951 12.98		1	0
+attachment			1	0
+command	moveToEndOfLine:		1	0
+command	moveToBeginningOfLine:		1	0
+type	quick		1	0
+press	1 108.612 14.01 29.831 108.886		1	0
+command	moveDownAndModifySelection:		1	0
+command	deleteBackward:		1	0
+command	deleteBackward:		1	0
+command	redo:		1	0
+command	insertNewline:		1	0
+command	redo:		1	0
+command	moveRightAndModifySelection:		1	0
+attachment			1	0
+command	undo:		3	0
+press	3 101.798 5.299 60.531 160.138		3	0
+command	moveToEndOfDocument:		3	0
+type	👍🏽		1	0
+command	moveToEndOfLine:		1	0
+command	redo:		1	0
+command	deleteToEndOfLine:		1	0
+command	moveParagraphForward:		1	0
+command	moveParagraphForward:		1	0
+type	Съешь 		1	0
+command	moveUp:		1	0
+command	cut:		1	0
+command	moveRight:		1	0
+mark			1	0
+type	Съешь 		1	0
+command	moveToBeginningOfLine:		1	0
+command	deleteForward:		1	0
+command	moveToEndOfDocument:		1	0
+command	undo:		3	0
+type	quick		1	0
+type	我们		1	0
+type	ещё		1	0
+mark	n	20 1	1	0
+command	moveUpAndModifySelection:		1	0
+select			1	0
+mark			1	0
+command	moveDownAndModifySelection:		1	0
+type	👨‍👩‍👧 		1	0
+press	3 230.345 10.184 1.709 165.942		1	0
+command	moveDown:		1	0
+command	moveToEndOfDocument:		1	0
+round	latin	227
+type	the 		1	0
+type	\n		1	0
+type	天气很好，		1	0
+command	moveRightAndModifySelection:		1	0
+type	\n		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveToEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+type	👍🏽		1	0
+type	\n		1	0
+command	moveUpAndModifySelection:		1	0
+press	3 124.206 147.611		1	0
+command	moveUpAndModifySelection:		1	0
+type	我们		1	0
+type	one, two 		1	0
+type	ещё		1	0
+type	天气很好，		1	0
+mark	n	30 1	1	0
+attachment			1	0
+command	moveLeft:		1	0
+type	\n		1	0
+type	Съешь 		1	0
+press	1 10.678 70.842		1	0
+mark	に	39 1	1	0
+command	cut:		1	0
+type	 		1	0
+mark	ni	41 2	1	0
+type	 		1	0
+press	1 162.99 -4.352		1	0
+press	3 34.022 63.912		1	0
+command	moveParagraphForward:		1	0
+command	moveToBeginningOfLine:		1	0
+type	é		1	0
+type	the 		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveRight:		1	0
+type	👨‍👩‍👧 		1	0
+attachment			1	0
+command	moveDownAndModifySelection:		1	0
+press	3 4.168 7.242		1	0
+mark			1	0
+command	redo:		1	0
+press	1 219.715 37.324		1	0
+command	moveToLeftEndOfLine:		1	0
+press	1 21.849 31.032		1	0
+press	3 146.767 156.46 91.71 18.679		1	0
+command	moveToEndOfLine:		1	0
+press	3 142.117 39.649 124.874 22.659		1	0
+press	1 114.425 36.465 146.284 165.842		1	0
+type	👨‍👩‍👧 		1	0
+command	moveLeft:		1	0
+type	 		1	0
+type	Съешь 		1	0
+command	moveLeft:		1	0
+type	 		1	0
+command	moveRight:		1	0
+command	moveUpAndModifySelection:		1	0
+mark	ni	5 2	1	0
+command	undo:		3	0
+type	👍🏽		1	0
+type	é		1	0
+attachment			1	0
+mark			1	0
+command	undo:		3	0
+command	moveToLeftEndOfLine:		3	0
+type	\n		1	0
+press	1 168.379 165.887 62.301 52.956		1	0
+type	天气很好，		1	0
+type	Съешь 		1	0
+command	moveDown:		1	0
+select			1	0
+mark	n	22 1	1	0
+press	1 217.848 146.104 236.434 4.015		1	0
+mark	に	0 1	1	0
+type	quick		1	0
+command	redo:		1	0
+mark	に	5 1	1	0
+type	one, two 		1	0
+command	moveUpAndModifySelection:		1	0
+type	quick		1	0
+command	moveLeft:		1	0
+command	deleteForward:		1	0
+type	\n		1	0
+type	👍🏽		1	0
+type	我们		1	0
+mark	n	11 1	1	0
+type	天气很好，		1	0
+type	the 		1	0
+command	moveRight:		1	0
+type	 		1	0
+type	Съешь 		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveUp:		1	0
+mark	n	0 1	1	0
+command	moveDown:		1	0
+type	ещё		1	0
+press	3 121.3 55.903 217.956 164.707		1	0
+press	1 202.566 134.382		1	0
+select			1	0
+type	Съешь 		1	0
+command	redo:		1	0
+press	3 225.574 140.502		1	0
+type	我们		1	0
+press	3 144.443 -3.643 85.881 107.309		1	0
+type	quick		1	0
+select			1	0
+command	moveLeft:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	one, two 		1	0
+type	 		1	0
+command	cut:		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveRightAndModifySelection:		1	0
+press	3 239.784 64.472		1	0
+type	👍🏽		1	0
+type	well-known 		1	0
+command	moveRight:		1	0
+press	1 24.716 58.362		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToBeginningOfLine:		1	0
+command	deleteBackward:		1	0
+command	moveToRightEndOfLine:		1	0
+press	3 185.055 66.665 190.576 135.418		1	0
+command	moveRight:		1	0
+command	moveRight:		1	0
+command	moveRightAndModifySelection:		1	0
+command	insertNewline:		1	0
+press	3 61.727 66.608 50.441 44.199		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveParagraphForward:		1	0
+command	deleteToEndOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+mark			1	0
+type	👍🏽		1	0
+command	moveParagraphForward:		1	0
+press	3 74.358 91.368		1	0
+attachment			1	0
+command	moveToBeginningOfLine:		1	0
+command	deleteForward:		1	0
+select			1	0
+attachment			1	0
+command	insertNewline:		1	0
+type	👨‍👩‍👧 		1	0
+press	3 110.794 40.334 194.807 127.98		1	0
+command	moveToEndOfLine:		1	0
+mark			1	0
+command	redo:		1	0
+type	é		1	0
+round	latin	62
+type	👍🏽		1	0
+press	3 184.056 147.798		1	0
+command	deleteBackward:		1	0
+command	moveLeft:		1	0
+type	one, two 		1	0
+command	moveToBeginningOfLine:		1	0
+type	one, two 		1	0
+command	redo:		1	0
+command	moveParagraphForward:		1	0
+command	moveRight:		1	0
+command	moveUpAndModifySelection:		1	0
+type	ещё		1	0
+type	well-known 		1	0
+select			1	0
+command	moveLeft:		1	0
+command	moveParagraphForward:		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveDown:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	cut:		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveDown:		1	0
+type	 		1	0
+command	moveToLeftEndOfLine:		1	0
+command	undo:		3	0
+type	well-known 		1	0
+type	the 		1	0
+press	1 117.573 150.019 143.691 110.824		1	0
+type	天气很好，		1	0
+mark	ni	43 2	1	0
+select			1	0
+command	deleteBackward:		1	0
+type	é		1	0
+mark	n	24 1	1	0
+command	moveToRightEndOfLine:		1	0
+select			1	0
+press	1 175.447 112.503 224.993 22.959		1	0
+command	moveRight:		1	0
+select			1	0
+command	deleteBackward:		1	0
+select			1	0
+type	\n		1	0
+type	 		1	0
+type	\n		1	0
+command	undo:		3	0
+command	moveRight:		3	0
+type	the 		1	0
+type	我们		1	0
+type	Съешь 		1	0
+press	3 212.9 147.913		1	0
+type	天气很好，		1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+type	quick		1	0
+mark	に	10 1	1	0
+press	3 71.572 109.694		1	0
+mark	に	0 1	1	0
+mark	に	0 1	1	0
+type	天气很好，		1	0
+command	moveDown:		1	0
+command	moveUpAndModifySelection:		1	0
+select			1	0
+command	moveUp:		1	0
+type	quick		1	0
+command	moveRightAndModifySelection:		1	0
+type	quick		1	0
+type	Съешь 		1	0
+type	the 		1	0
+type	👍🏽		1	0
+select			1	0
+type	👍🏽		1	0
+mark	n	5 1	1	0
+type	👨‍👩‍👧 		1	0
+type	 		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveUp:		1	0
+press	1 128.848 60.3		1	0
+type	天气很好，		1	0
+mark	に	42 1	1	0
+type	well-known 		1	0
+type	 		1	0
+press	3 231.836 91.341 97.963 163.806		1	0
+command	moveParagraphForward:		1	0
+mark	n	54 1	1	0
+type	Съешь 		1	0
+command	moveDown:		1	0
+type	我们		1	0
+press	1 131.244 21.226		1	0
+command	moveToRightEndOfLine:		1	0
+select			1	0
+type	one, two 		1	0
+command	deleteBackward:		1	0
+type	Съешь 		1	0
+command	moveLeft:		1	0
+command	undo:		3	0
+type	 		1	0
+type	the 		1	0
+type	well-known 		1	0
+command	moveToEndOfDocument:		1	0
+type	Съешь 		1	0
+type	é		1	0
+attachment			1	0
+press	1 83.154 108.666 132.18 90.689		1	0
+mark	n	47 1	1	0
+command	moveParagraphForward:		1	0
+command	undo:		3	0
+command	moveRight:		3	0
+mark	ni	54 2	3	0
+mark	n	54 1	3	0
+press	1 105.301 52.166 53.417 156.921		1	0
+type	天气很好，		1	0
+press	1 -3.884 137.218		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveParagraphForward:		1	0
+type	\n		1	0
+type	天气很好，		1	0
+type	ещё		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveRightAndModifySelection:		1	0
+command	cut:		1	0
+command	moveRight:		1	0
+type	我们		1	0
+type	ещё		1	0
+attachment			1	0
+type	天气很好，		1	0
+type	\n		1	0
+command	moveDown:		1	0
+type	👨‍👩‍👧 		1	0
+type	ещё		1	0
+command	moveDown:		1	0
+press	1 14.981 150.299 34.896 163.545		1	3.545
+command	deleteBackward:		1	3.545
+mark			1	3.545
+mark	n	60 1	1	3.545
+command	moveRight:		1	3.545
+command	moveToLeftEndOfLine:		1	3.545
+type	ещё		1	3.545
+type	\n		1	3.545
+attachment			1	3.545
+press	1 37.722 163.594 194.345 2.519		1	3.545
+command	moveToEndOfLine:		1	3.545
+command	moveDown:		1	3.545
+command	moveUpAndModifySelection:		1	3.545
+command	moveUp:		1	3.545
+press	3 71.696 133.533 130.558 0.517		1	3.545
+command	moveDown:		1	3.545
+command	deleteToEndOfLine:		1	3.545
+mark	ni	69 2	1	3.545
+type	well-known 		1	3.545
+command	insertNewline:		1	3.545
+round	latin	112
+command	moveToRightEndOfLine:		0	0
+command	deleteForward:		0	0
+command	moveRight:		0	0
+press	1 114.54 80.945		0	0
+mark	ni	0 2	0	0
+press	3 225.777 148.108 49.975 17.008		1	0
+command	insertNewline:		1	0
+command	undo:		3	0
+command	moveToRightEndOfLine:		3	0
+type	👨‍👩‍👧 		1	0
+command	moveUpAndModifySelection:		1	0
+command	insertNewline:		1	0
+command	moveLeft:		1	0
+command	moveUpAndModifySelection:		1	0
+command	insertNewline:		1	0
+command	moveToEndOfDocument:		1	0
+command	moveDownAndModifySelection:		1	0
+command	cut:		1	0
+command	moveDownAndModifySelection:		1	0
+select			1	0
+command	moveDownAndModifySelection:		1	0
+press	3 181.138 52.002		1	0
+type	👨‍👩‍👧 		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveRight:		1	0
+command	undo:		3	0
+press	1 228.96 8.826 180.773 -1.874		3	0
+type	 		1	0
+press	3 109.239 75.415		1	0
+command	moveToRightEndOfLine:		1	0
+press	3 122.04 56.106 141.098 159.296		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveToRightEndOfLine:		1	0
+type	Съешь 		1	0
+type	ещё		1	0
+type	well-known 		1	0
+command	moveUpAndModifySelection:		1	0
+command	deleteBackward:		1	0
+type	 		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveRight:		1	0
+type	\n		1	0
+press	3 218.209 155.486 68.267 77.524		1	0
+press	1 152.65 39.697 151.006 92.23		1	0
+command	undo:		3	0
+command	cut:		3	0
+command	undo:		3	0
+command	moveLeft:		3	0
+select			3	0
+command	moveToEndOfLine:		3	0
+type	👨‍👩‍👧 		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveUp:		1	0
+type	 		1	0
+type	天气很好，		1	0
+command	undo:		3	0
+press	1 118.818 87.926		3	0
+type	the 		1	0
+command	cut:		1	0
+command	moveLeft:		1	0
+type	well-known 		1	0
+command	deleteToEndOfLine:		1	0
+mark	n	31 1	1	0
+type	Съешь 		1	0
+command	moveToBeginningOfLine:		1	0
+command	redo:		1	0
+command	deleteForward:		1	0
+type	one, two 		1	0
+type	天气很好，		1	0
+mark	n	45 1	1	0
+command	deleteToEndOfLine:		1	0
+press	3 72.655 116.979		1	0
+command	moveDown:		1	0
+type	well-known 		1	0
+select			1	0
+press	1 162.458 1.483 123.789 70.888		1	0
+command	moveLeftAndModifySelection:		1	0
+type	the 		1	0
+press	3 207.758 6.546 58.426 167.735		1	0
+command	redo:		1	0
+press	3 26.21 37.483 174.574 111.602		1	0
+command	redo:		1	0
+press	1 34.171 140.145 -4.624 -4.796		1	0
+select			1	0
+type	我们		1	0
+type	 		1	0
+command	deleteToEndOfLine:		1	0
+type	 		1	0
+type	👨‍👩‍👧 		1	0
+command	undo:		3	0
+command	moveToLeftEndOfLine:		3	0
+command	moveToEndOfLine:		3	0
+command	insertNewline:		1	0
+command	deleteBackward:		1	0
+type	👨‍👩‍👧 		1	0
+type	 		1	0
+type	天气很好，		1	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+type	天气很好，		1	0
+mark	n	27 1	1	0
+press	3 159.972 55.686		1	0
+type	👍🏽		1	0
+command	cut:		1	0
+command	moveToEndOfDocument:		1	0
+command	moveParagraphForward:		1	0
+press	1 116.62 91.1 10.259 19.015		1	0
+type	é		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	天气很好，		1	0
+type	one, two 		1	0
+command	undo:		3	0
+command	deleteToEndOfLine:		1	0
+type	 		1	0
+type	\n		1	0
+command	moveRight:		1	0
+command	moveToBeginningOfLine:		1	0
+press	1 1.138 105.095 74.571 169.426		1	0
+command	deleteBackward:		1	0
+type	one, two 		1	0
+type	\n		1	0
+type	天气很好，		1	0
+press	1 64.364 58.441		1	0
+command	moveToLeftEndOfLine:		1	0
+attachment			1	0
+type	\n		1	0
+type	well-known 		1	0
+type	well-known 		1	0
+command	undo:		3	0
+type	天气很好，		1	0
+type	我们		1	0
+command	moveUpAndModifySelection:		1	0
+type	\n		1	0
+press	3 237.295 108.853 201.256 124.351		1	0
+command	undo:		3	0
+command	moveLeftAndModifySelection:		3	0
+type	 		1	0
+press	3 7.823 7.025		1	0
+press	1 145.387 58.772 2.033 128.731		1	0
+press	3 234.657 59.251		1	0
+command	moveToRightEndOfLine:		1	0
+mark	n	18 1	1	0
+command	deleteBackward:		1	0
+command	cut:		1	0
+type	ещё		1	0
+command	deleteBackward:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveLeftAndModifySelection:		1	0
+command	deleteForward:		1	0
+round	latin	227
+command	cut:		0	0
+command	moveParagraphForward:		0	0
+command	moveDown:		0	0
+mark	n	0 1	0	0
+press	1 76.857 122.597 86.309 91.285		1	0
+type	ещё		1	0
+press	3 158.184 0.961 165.418 85.364		1	0
+type	Съешь 		1	0
+command	moveToRightEndOfLine:		1	0
+attachment			1	0
+type	天气很好，		1	0
+command	moveToBeginningOfLine:		1	0
+select			1	0
+command	moveLeft:		1	0
+round	latin	62
+command	moveDownAndModifySelection:		0	0
+type	the 		1	0
+mark	に	4 1	1	0
+type	👨‍👩‍👧 		1	0
+type	\n		1	0
+press	1 213.877 69.175 158.208 149.349		1	0
+mark	ni	14 2	1	0
+select			1	0
+command	moveUp:		1	0
+mark	n	2 1	1	0
+type	the 		1	0
+type	👨‍👩‍👧 		1	0
+type	well-known 		1	0
+select			1	0
+mark	に	38 1	1	0
+type	quick		1	0
+select			1	0
+type	天气很好，		1	0
+type	👨‍👩‍👧 		1	0
+press	1 94.132 82.132		1	0
+attachment			1	0
+mark	n	44 1	1	0
+command	moveLeft:		1	0
+command	moveDown:		1	0
+command	moveUp:		1	0
+type	我们		1	0
+command	moveLeft:		1	0
+press	1 217.012 -4.356 82.523 107.34		1	0
+command	insertNewline:		1	0
+mark	ni	1 2	1	0
+type	天气很好，		1	0
+type	one, two 		1	0
+command	moveDownAndModifySelection:		1	0
+press	1 151.829 68.744		1	0
+type	\n		1	0
+command	undo:		3	0
+mark			3	0
+command	moveRight:		3	0
+type	well-known 		1	0
+command	moveToRightEndOfLine:		1	0
+type	ещё		1	0
+mark	に	29 1	1	0
+command	redo:		1	0
+command	deleteToEndOfLine:		1	0
+command	moveToEndOfLine:		1	0
+command	moveToBeginningOfLine:		1	0
+select			1	0
+type	Съешь 		1	0
+type	👍🏽		1	0
+select			1	0
+type	👨‍👩‍👧 		1	0
+select			1	0
+command	moveUp:		1	0
+command	moveUp:		1	0
+type	 		1	0
+type	👨‍👩‍👧 		1	0
+command	deleteToEndOfLine:		1	0
+command	moveUpAndModifySelection:		1	0
+command	deleteToEndOfLine:		1	0
+press	1 4.839 71.617 20.247 62.547		1	0
+command	deleteForward:		1	0
+mark	ni	21 2	1	0
+attachment			1	0
+type	well-known 		1	0
+press	3 184.76 162.61 12.059 169.365		1	0
+press	1 234.446 151.976 188.855 157.191		1	0
+type	well-known 		1	0
+command	moveToRightEndOfLine:		1	0
+press	1 219.133 131.557		1	0
+command	moveToEndOfLine:		1	0
+command	moveDownAndModifySelection:		1	0
+command	deleteToEndOfLine:		1	0
+type	Съешь 		1	0
+command	moveToRightEndOfLine:		1	0
+type	👍🏽		1	0
+type	well-known 		1	0
+type	👨‍👩‍👧 		1	0
+command	moveParagraphForward:		1	0
+command	moveToRightEndOfLine:		1	0
+select			1	0
+type	quick		1	0
+command	deleteToEndOfLine:		1	0
+command	moveRightAndModifySelection:		1	0
+type	ещё		1	0
+type	quick		1	0
+type	well-known 		1	0
+command	deleteToEndOfLine:		1	0
+attachment			1	0
+command	moveRightAndModifySelection:		1	0
+type	👍🏽		1	0
+command	moveUpAndModifySelection:		1	0
+command	undo:		3	0
+type	\n		1	0
+command	moveRight:		1	0
+command	moveLeft:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	我们		1	0
+command	moveToLeftEndOfLine:		1	0
+mark	ni	39 2	1	0
+mark			1	0
+command	moveRightAndModifySelection:		1	0
+type	 		1	0
+press	3 168.747 115.542		1	0
+select			1	0
+select			1	0
+type	the 		1	0
+command	moveDownAndModifySelection:		1	0
+attachment			1	0
+type	👍🏽		1	0
+command	undo:		3	0
+type	é		1	0
+mark	n	68 1	1	0
+select			1	0
+command	moveToBeginningOfLine:		1	0
+type	one, two 		1	0
+command	deleteToEndOfLine:		1	0
+type	 		1	0
+press	1 113.996 77.271 49.38 68.531		1	0
+select			1	0
+command	moveUp:		1	0
+type	Съешь 		1	0
+type	天气很好，		1	0
+type	👍🏽		1	0
+command	moveToLeftEndOfLine:		1	0
+command	undo:		3	0
+command	deleteToEndOfLine:		1	0
+mark	に	9 1	1	0
+type	Съешь 		1	0
+press	1 211.051 84.374 180.558 47.137		1	0
+type	👍🏽		1	0
+type	é		1	0
+command	insertNewline:		1	0
+command	moveUpAndModifySelection:		1	0
+type	\n		1	0
+command	moveRight:		1	0
+type	👍🏽		1	0
+type	quick		1	0
+command	undo:		3	0
+type	👍🏽		1	0
+command	insertNewline:		1	0
+select			1	0
+command	moveRight:		1	0
+command	moveToBeginningOfLine:		1	0
+press	3 207.243 42.009 74.627 23.734		1	0
+command	moveParagraphForward:		1	0
+command	deleteToEndOfLine:		1	0
+command	moveLeft:		1	0
+type	well-known 		1	0
+type	我们		1	0
+type	quick		1	0
+round	latin	112
+command	moveToEndOfLine:		0	0
+type	👨‍👩‍👧 		1	0
+type	well-known 		1	0
+type	é		1	0
+mark	に	22 1	1	0
+command	cut:		1	0
+command	moveToEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+select			1	0
+type	quick		1	0
+command	moveToLeftEndOfLine:		1	0
+type	👍🏽		1	0
+mark			1	0
+command	moveDownAndModifySelection:		1	0
+type	👨‍👩‍👧 		1	0
+type	👨‍👩‍👧 		1	0
+mark	に	22 1	1	0
+type	Съешь 		1	0
+command	undo:		3	0
+type	quick		1	0
+command	redo:		1	0
+mark	に	27 1	1	0
+press	1 153.654 100.222 229.181 159.839		1	0
+type	👨‍👩‍👧 		1	0
+command	redo:		1	0
+mark			1	0
+type	天气很好，		1	0
+mark	に	48 1	1	0
+type	quick		1	0
+command	redo:		1	0
+press	1 189.588 169.302 177.464 61.629		1	0
+attachment			1	0
+command	moveRightAndModifySelection:		1	0
+command	moveUpAndModifySelection:		1	0
+type	well-known 		1	0
+command	moveRight:		1	0
+select			1	0
+mark	に	4 1	1	0
+press	1 175.505 8.246		1	0
+attachment			1	0
+type	天气很好，		1	0
+attachment			1	0
+command	undo:		3	0
+type	Съешь 		1	0
+command	undo:		3	0
+command	moveToBeginningOfLine:		3	0
+mark			3	0
+type	👍🏽		1	0
+command	redo:		1	0
+mark			1	0
+type	well-known 		1	0
+select			1	0
+command	moveLeft:		1	0
+command	insertNewline:		1	0
+type	我们		1	0
+command	moveLeftAndModifySelection:		1	0
+command	deleteBackward:		1	0
+type	👍🏽		1	0
+command	moveToEndOfLine:		1	0
+command	moveRight:		1	0
+round	latin	227
+command	undo:		0	0
+press	1 208.822 105.688		0	0
+press	3 13.387 30.993		0	0
+type	\n		1	0
+type	well-known 		1	0
+command	moveDown:		1	0
+command	moveUp:		1	0
+type	👍🏽		1	0
+press	3 90.692 139.458 123.608 69.667		1	0
+select			1	0
+command	undo:		3	0
+command	moveToEndOfLine:		3	0
+command	deleteToEndOfLine:		3	0
+command	moveLeftAndModifySelection:		3	0
+attachment			1	0
+mark			1	0
+press	1 232.07 64.288 203.357 43.847		1	0
+command	moveUp:		1	0
+command	deleteForward:		1	0
+command	undo:		3	0
+type	ещё		1	0
+command	deleteForward:		1	0
+command	undo:		3	0
+mark	ni	4 2	3	0
+command	moveDown:		1	0
+command	cut:		1	0
+type	👍🏽		1	0
+select			1	0
+type	well-known 		1	0
+command	moveToBeginningOfLine:		1	0
+type	我们		1	0
+command	moveParagraphForward:		1	0
+command	moveLeftAndModifySelection:		1	0
+type	é		1	0
+press	3 1.408 49.559		1	0
+command	moveToEndOfLine:		1	0
+command	moveRight:		1	0
+command	moveDownAndModifySelection:		1	0
+type	one, two 		1	0
+mark	に	41 1	1	0
+type	Съешь 		1	0
+command	moveToEndOfDocument:		1	0
+type	我们		1	0
+command	moveUp:		1	0
+command	deleteBackward:		1	0
+press	1 161.363 76.737 109.284 -0.926		1	0
+type	one, two 		1	0
+command	moveToEndOfDocument:		1	0
+command	cut:		1	0
+type	👍🏽		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+mark	に	0 1	1	0
+type	well-known 		1	0
+press	1 22.879 44.2 115.758 92.84		1	0
+command	moveToLeftEndOfLine:		1	0
+type	ещё		1	0
+mark	ni	3 2	1	0
+press	1 159.282 70.99		1	0
+type	👍🏽		1	0
+type	é		1	0
+type	\n		1	0
+command	moveUp:		1	0
+command	moveToEndOfLine:		1	0
+type	Съешь 		1	0
+command	moveToBeginningOfLine:		1	0
+type	Съешь 		1	0
+mark	n	39 1	1	0
+command	insertNewline:		1	0
+mark	n	40 1	1	0
+select			1	0
+command	moveDownAndModifySelection:		1	0
+type	天气很好，		1	0
+type	👍🏽		1	0
+type	well-known 		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveDown:		1	0
+type	one, two 		1	0
+command	moveParagraphForward:		1	0
+command	redo:		1	0
+command	redo:		1	0
+command	redo:		1	0
+type	👨‍👩‍👧 		1	0
+command	undo:		3	0
+command	cut:		3	0
+type	the 		1	0
+command	deleteBackward:		1	0
+press	3 91.939 119.408		1	0
+type	well-known 		1	0
+type	quick		1	0
+type	\n		1	0
+mark	n	69 1	1	0
+press	3 59.275 142.664 82.648 0.807		1	0
+type	👍🏽		1	0
+type	\n		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveToEndOfLine:		1	0
+type	quick		1	0
+type	天气很好，		1	0
+press	1 31.599 89.992 23.243 110.433		1	0
+command	undo:		3	0
+command	moveToEndOfDocument:		3	0
+press	1 215.127 115.614 199.567 133.005		3	0
+command	moveLeftAndModifySelection:		3	0
+command	undo:		3	0
+type	👨‍👩‍👧 		1	0
+mark	n	9 1	1	0
+type	well-known 		1	0
+command	moveToEndOfLine:		1	0
+press	1 35.13 86.007 95.441 138.919		1	0
+type	one, two 		1	0
+select			1	0
+press	3 42.263 148.423		1	0
+command	undo:		3	0
+type	Съешь 		1	0
+mark	に	26 1	1	0
+command	moveDown:		1	0
+press	1 239.013 79.886 187.251 99.354		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+command	moveDownAndModifySelection:		1	0
+command	deleteBackward:		1	0
+attachment			1	0
+type	ещё		1	0
+command	moveToLeftEndOfLine:		1	0
+type	\n		1	0
+type	ещё		1	0
+type	one, two 		1	0
+press	3 195.968 125.931		1	0
+command	undo:		3	0
+command	moveLeftAndModifySelection:		3	0
+command	moveUp:		3	0
+command	moveToLeftEndOfLine:		3	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+type	one, two 		1	0
+command	moveToEndOfDocument:		1	0
+type	我们		1	0
+command	redo:		1	0
+command	moveLeftAndModifySelection:		1	0
+type	one, two 		1	0
+type	我们		1	0
+command	moveUpAndModifySelection:		1	0
+type	👨‍👩‍👧 		1	0
+type	Съешь 		1	0
+command	moveRight:		1	0
+type	well-known 		1	0
+command	undo:		3	0
+command	moveUpAndModifySelection:		3	0
+command	moveToEndOfDocument:		3	0
+round	latin	62
+command	moveUpAndModifySelection:		0	0
+command	moveLeft:		0	0
+command	moveUpAndModifySelection:		0	0
+command	undo:		0	0
+select			0	0
+command	moveDown:		0	0
+command	deleteForward:		0	0
+command	moveToLeftEndOfLine:		0	0
+type	the 		1	0
+type	Съешь 		1	0
+mark	に	10 1	1	0
+command	moveToEndOfLine:		1	0
+type	quick		1	0
+select			1	0
+command	moveUpAndModifySelection:		1	0
+type	é		1	0
+press	3 171.865 69.033		1	0
+press	1 115.054 99.158 36.5 29.913		1	0
+type	quick		1	0
+command	moveLeft:		1	0
+command	deleteForward:		1	0
+type	👍🏽		1	0
+command	deleteForward:		1	0
+type	one, two 		1	0
+type	Съешь 		1	0
+type	one, two 		1	0
+command	moveToEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+type	ещё		1	0
+command	cut:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	quick		1	0
+type	天气很好，		1	0
+mark	n	51 1	1	0
+press	3 75.043 90.085 10.535 35.006		1	0
+press	1 68.007 15.767 147.041 140.671		1	0
+type	the 		1	0
+command	moveToEndOfLine:		1	0
+press	1 193.292 100.995		1	0
+type	é		1	0
+command	deleteToEndOfLine:		1	0
+type	well-known 		1	0
+command	moveUpAndModifySelection:		1	0
+command	deleteBackward:		1	0
+command	moveToEndOfDocument:		1	0
+command	undo:		3	0
+type	Съешь 		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveLeft:		1	0
+type	我们		1	0
+press	1 220.766 92.412 -0.504 151.628		1	0
+command	moveDownAndModifySelection:		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveRightAndModifySelection:		1	0
+type	the 		1	0
+type	é		1	0
+command	moveUp:		1	0
+command	moveUp:		1	0
+type	Съешь 		1	0
+press	1 132.172 89.842		1	0
+type	well-known 		1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+type	one, two 		1	0
+command	deleteToEndOfLine:		1	0
+mark			1	0
+press	3 40.435 88.513		1	0
+type	我们		1	0
+command	moveUpAndModifySelection:		1	0
+type	👍🏽		1	0
+command	deleteToEndOfLine:		1	0
+press	3 105.915 19.72 140.631 124.114		1	0
+type	👨‍👩‍👧 		1	0
+type	天气很好，		1	0
+type	one, two 		1	0
+attachment			1	0
+type	ещё		1	0
+command	cut:		1	0
+press	3 43.551 104.058 31.357 120.377		1	0
+press	3 136.919 109.725 173.336 162.417		1	0
+command	cut:		1	0
+press	1 60.372 143.077		1	0
+type	\n		1	0
+command	moveRight:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveDownAndModifySelection:		1	0
+command	deleteBackward:		1	0
+type	👍🏽		1	0
+type	well-known 		1	0
+select			1	0
+type	well-known 		1	0
+press	3 179.01 45.796		1	0
+type	Съешь 		1	0
+press	3 9.34 122.419 29.441 45.098		1	0
+command	moveDown:		1	0
+mark	に	6 1	1	0
+type	one, two 		1	0
+type	quick		1	0
+type	我们		1	0
+command	moveLeftAndModifySelection:		1	0
+mark	n	21 1	1	0
+type	well-known 		1	0
+type	 		1	0
+press	3 211.903 121.454		1	0
+type	 		1	0
+command	moveUp:		1	0
+press	3 235.583 62.664 145.98 -1.541		1	0
+select			1	0
+type	天气很好，		1	0
+command	moveToBeginningOfLine:		1	0
+type	👨‍👩‍👧 		1	0
+command	moveDown:		1	0
+command	redo:		1	0
+type	the 		1	0
+command	cut:		1	0
+command	moveParagraphForward:		1	0
+type	我们		1	0
+command	insertNewline:		1	0
+mark	ni	21 2	1	0
+command	moveParagraphForward:		1	0
+command	undo:		3	0
+type	👍🏽		1	0
+type	👍🏽		1	0
+press	1 85.048 58.561		1	0
+select			1	0
+type	天气很好，		1	0
+command	moveToBeginningOfLine:		1	0
+press	1 221.763 149.255		1	0
+command	undo:		3	0
+attachment			1	0
+select			1	0
+command	moveUp:		1	0
+press	3 61.893 83.032		1	0
+press	3 167.059 59.49		1	0
+command	undo:		3	0
+mark			1	0
+command	moveLeft:		1	0
+type	👍🏽		1	0
+type	👨‍👩‍👧 		1	0
+select			1	0
+command	cut:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveParagraphForward:		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+press	3 9.975 84.367		1	0
+select			1	0
+press	3 236.175 92.913		1	0
+attachment			1	0
+type	我们		1	0
+round	latin	112
+command	moveToBeginningOfLine:		0	0
+command	deleteForward:		0	0
+press	1 56.72 43.233 24.414 111.644		0	0
+type	我们		1	0
+command	moveToEndOfLine:		1	0
+command	cut:		1	0
+command	deleteToEndOfLine:		1	0
+type	👍🏽		1	0
+type	我们		1	0
+command	moveLeft:		1	0
+command	deleteForward:		1	0
+command	moveDownAndModifySelection:		1	0
+type	我们		1	0
+type	我们		1	0
+press	3 194.025 41.131 191.383 102.261		1	0
+command	moveRightAndModifySelection:		1	0
+command	deleteToEndOfLine:		1	0
+type	the 		1	0
+command	deleteToEndOfLine:		1	0
+mark	に	4 1	1	0
+command	moveToEndOfLine:		1	0
+command	moveDownAndModifySelection:		1	0
+command	moveDownAndModifySelection:		1	0
+command	cut:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	👨‍👩‍👧 		1	0
+type	one, two 		1	0
+command	moveUpAndModifySelection:		1	0
+type	 		1	0
+command	moveToLeftEndOfLine:		1	0
+type	天气很好，		1	0
+select			1	0
+type	ещё		1	0
+type	👍🏽		1	0
+command	moveToBeginningOfLine:		1	0
+select			1	0
+type	👨‍👩‍👧 		1	0
+mark			1	0
+command	moveUp:		1	0
+select			1	0
+type	 		1	0
+mark	に	6 1	1	0
+type	Съешь 		1	0
+type	well-known 		1	0
+command	cut:		1	0
+select			1	0
+type	the 		1	0
+command	moveUp:		1	0
+command	moveDownAndModifySelection:		1	0
+command	moveDownAndModifySelection:		1	0
+type	one, two 		1	0
+command	moveToBeginningOfLine:		1	0
+press	3 161.422 28.807 27.774 81.773		1	0
+type	well-known 		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveRightAndModifySelection:		1	0
+type	the 		1	0
+type	well-known 		1	0
+press	3 117.663 39.047		1	0
+select			1	0
+command	moveToBeginningOfLine:		1	0
+press	1 42.443 73.616 119.431 126.163		1	0
+attachment			1	0
+command	deleteToEndOfLine:		1	0
+press	1 171.315 -3.236		1	0
+command	moveParagraphForward:		1	0
+type	the 		1	0
+command	moveParagraphForward:		1	0
+command	moveDownAndModifySelection:		1	0
+command	undo:		3	0
+type	the 		1	0
+command	moveToEndOfLine:		1	0
+command	moveDown:		1	0
+type	我们		1	0
+type	quick		1	0
+type	ещё		1	0
+command	moveDown:		1	0
+press	3 28.812 111.665 141.533 81.362		1	0
+type	ещё		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveDown:		1	0
+command	moveToBeginningOfLine:		1	0
+type	the 		1	0
+type	quick		1	0
+command	undo:		3	0
+select			3	0
+command	moveLeftAndModifySelection:		3	0
+command	moveToEndOfLine:		3	0
+command	moveToRightEndOfLine:		3	0
+type	quick		1	0
+type	👍🏽		1	0
+command	moveToEndOfLine:		1	0
+command	deleteToEndOfLine:		1	0
+command	deleteForward:		1	0
+command	undo:		3	0
+type	Съешь 		1	0
+command	moveRight:		1	0
+command	undo:		3	0
+select			3	0
+type	Съешь 		1	0
+type	ещё		1	0
+type	ещё		1	0
+type	Съешь 		1	0
+command	cut:		1	0
+press	3 141.286 153.204 88.78 77.412		1	0
+type	Съешь 		1	0
+command	undo:		3	0
+type	 		1	0
+type	well-known 		1	0
+command	undo:		3	0
+type	👍🏽		1	0
+mark	n	4 1	1	0
+type	one, two 		1	0
+type	我们		1	0
+command	moveDown:		1	0
+command	moveRight:		1	0
+type	\n		1	0
+command	moveUpAndModifySelection:		1	0
+type	Съешь 		1	0
+command	moveParagraphForward:		1	0
+type	天气很好，		1	0
+press	3 12.567 50.294		1	0
+type	ещё		1	0
+command	redo:		1	0
+press	1 91.143 0.057 54.634 85.445		1	0
+type	 		1	0
+command	moveToEndOfLine:		1	0
+type	quick		1	0
+type	é		1	0
+mark	ni	8 2	1	0
+mark	n	8 1	1	0
+select			1	0
+type	one, two 		1	0
+command	insertNewline:		1	0
+command	moveDown:		1	0
+type	ещё		1	0
+command	moveRight:		1	0
+command	cut:		1	0
+command	insertNewline:		1	0
+type	ещё		1	0
+command	insertNewline:		1	0
+press	1 233.18 159.362		1	0
+command	redo:		1	0
+press	3 195.852 66.507 181.547 136.436		1	0
+type	well-known 		1	0
+type	👨‍👩‍👧 		1	0
+type	我们		1	0
+type	👨‍👩‍👧 		1	0
+type	我们		1	0
+select			1	0
+round	latin	227
+press	3 46.417 100.385		0	0
+press	1 112.81 48.692 106.235 148.547		0	0
+press	3 108.22 29.951		0	0
+command	moveToEndOfDocument:		0	0
+type	天气很好，		1	0
+type	Съешь 		1	0
+press	1 208.717 65.315 210.772 134.622		1	0
+command	moveRight:		1	0
+command	deleteToEndOfLine:		1	0
+type	👨‍👩‍👧 		1	0
+command	moveLeftAndModifySelection:		1	0
+type	one, two 		1	0
+command	undo:		3	0
+type	👨‍👩‍👧 		1	0
+type	quick		1	0
+attachment			1	0
+command	moveDown:		1	0
+select			1	0
+select			1	0
+command	moveDownAndModifySelection:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	é		1	0
+type	é		1	0
+command	moveUpAndModifySelection:		1	0
+press	1 194.76 160.062 44.521 35.946		1	0
+press	3 17.569 108.366		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveRight:		1	0
+type	quick		1	0
+command	deleteBackward:		1	0
+command	moveLeft:		1	0
+type	👨‍👩‍👧 		1	0
+command	deleteForward:		1	0
+select			1	0
+attachment			1	0
+command	moveUp:		1	0
+command	moveToRightEndOfLine:		1	0
+type	我们		1	0
+command	moveUp:		1	0
+type	👍🏽		1	0
+type	👍🏽		1	0
+command	moveDownAndModifySelection:		1	0
+press	3 81.984 126.34		1	0
+press	1 47.096 141.571		1	0
+type	one, two 		1	0
+type	the 		1	0
+type	one, two 		1	0
+type	天气很好，		1	0
+attachment			1	0
+type	天气很好，		1	0
+command	deleteForward:		1	0
+type	the 		1	0
+type	the 		1	0
+mark			1	0
+command	moveRight:		1	0
+type	👨‍👩‍👧 		1	0
+type	one, two 		1	0
+command	moveDown:		1	0
+select			1	0
+command	deleteBackward:		1	0
+command	deleteBackward:		1	0
+select			1	0
+type	well-known 		1	0
+type	Съешь 		1	0
+mark	ni	39 2	1	0
+press	1 117.482 -1.092 84.98 157.525		1	0
+command	moveToEndOfDocument:		1	0
+command	moveRightAndModifySelection:		1	0
+command	insertNewline:		1	0
+press	3 111.322 24.569		1	0
+command	moveLeftAndModifySelection:		1	0
+mark	ni	0 2	1	0
+type	我们		1	0
+command	moveParagraphForward:		1	0
+type	 		1	0
+type	天气很好，		1	0
+command	moveToEndOfLine:		1	0
+type	well-known 		1	0
+command	moveToEndOfDocument:		1	0
+type	\n		1	0
+type	ещё		1	0
+command	moveDown:		1	0
+type	\n		1	0
+attachment			1	0
+command	redo:		1	0
+command	moveRight:		1	0
+command	undo:		3	0
+select			3	0
+type	天气很好，		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToBeginningOfLine:		1	0
+press	3 82.397 166.664		1	0
+command	undo:		3	0
+command	moveToBeginningOfLine:		3	0
+type	the 		1	0
+command	moveRight:		1	0
+press	1 140.467 94.848 109.025 50.264		1	0
+type	天气很好，		1	0
+type	quick		1	0
+type	👨‍👩‍👧 		1	0
+mark	ni	47 2	1	0
+command	redo:		1	0
+type	é		1	0
+type	ещё		1	0
+command	moveToEndOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	undo:		3	0
+command	moveRight:		3	0
+command	moveDown:		3	0
+command	deleteToEndOfLine:		3	0
+type	é		1	0
+type	quick		1	0
+command	redo:		1	0
+type	👍🏽		1	0
+command	moveToLeftEndOfLine:		1	0
+type	one, two 		1	0
+command	moveToEndOfLine:		1	0
+command	undo:		3	0
+type	👍🏽		1	0
+command	deleteForward:		1	0
+command	moveUp:		1	0
+type	ещё		1	0
+type	\n		1	0
+mark	ni	10 2	1	0
+press	1 14.002 138.407 210.624 -0.305		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveToEndOfDocument:		1	0
+command	moveRight:		1	0
+press	1 136.62 51.912		1	0
+type	天气很好，		1	0
+command	moveLeftAndModifySelection:		1	0
+command	deleteBackward:		1	0
+command	moveToLeftEndOfLine:		1	0
+mark	n	31 1	1	0
+type	\n		1	0
+type	天气很好，		1	0
+press	3 177.511 58.717		1	0
+attachment			1	0
+command	moveToRightEndOfLine:		1	0
+select			1	0
+type	\n		1	0
+command	moveToEndOfDocument:		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	the 		1	0
+type	Съешь 		1	0
+command	moveUp:		1	0
+command	moveDownAndModifySelection:		1	0
+mark			1	0
+command	redo:		1	0
+round	latin aligned	62
+command	undo:		0	0
+command	cut:		0	0
+type	👍🏽		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveParagraphForward:		1	0
+command	moveToRightEndOfLine:		1	0
+command	redo:		1	0
+type	天气很好，		1	0
+command	moveDown:		1	0
+command	moveRightAndModifySelection:		1	0
+mark	に	9 1	1	0
+type	Съешь 		1	0
+command	moveRightAndModifySelection:		1	0
+attachment			1	0
+command	undo:		3	0
+type	well-known 		1	0
+type	天气很好，		1	0
+press	3 174.149 165.276		1	0
+command	moveDownAndModifySelection:		1	0
+type	👍🏽		1	0
+mark			1	0
+command	moveDown:		1	0
+type	我们		1	0
+command	redo:		1	0
+type	é		1	0
+command	deleteForward:		1	0
+type	Съешь 		1	0
+command	moveDownAndModifySelection:		1	0
+type	👍🏽		1	0
+type	👍🏽		1	0
+type	one, two 		1	0
+command	insertNewline:		1	0
+command	moveUp:		1	0
+command	moveDown:		1	0
+command	moveUpAndModifySelection:		1	0
+type	\n		1	0
+type	well-known 		1	0
+press	3 28.166 36.924		1	0
+type	\n		1	0
+type	 		1	0
+type	我们		1	0
+type	well-known 		1	0
+command	moveRight:		1	0
+command	moveDown:		1	0
+command	deleteToEndOfLine:		1	0
+type	well-known 		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	cut:		1	0
+type	Съешь 		1	0
+command	moveRight:		1	0
+mark	に	33 1	1	0
+mark	に	33 1	1	0
+type	\n		1	0
+command	deleteForward:		1	0
+press	3 183.833 1.338		1	0
+type	quick		1	0
+command	undo:		3	0
+press	1 54.243 116.772 65.252 117.81		3	0
+command	moveToRightEndOfLine:		3	0
+mark	に	38 1	3	0
+type	the 		1	0
+mark	に	42 1	1	0
+type	👨‍👩‍👧 		1	0
+type	é		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveToBeginningOfLine:		1	0
+select			1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	我们		1	0
+command	moveDown:		1	0
+press	3 139.835 119.863 31.987 34.626		1	0
+press	1 144.423 69.659		1	0
+command	moveParagraphForward:		1	0
+select			1	0
+type	quick		1	0
+type	one, two 		1	0
+mark	n	33 1	1	0
+type	é		1	0
+command	deleteBackward:		1	0
+command	deleteForward:		1	0
+type	well-known 		1	0
+command	moveToLeftEndOfLine:		1	0
+type	\n		1	0
+mark	ni	45 2	1	0
+type	我们		1	0
+command	moveRightAndModifySelection:		1	0
+mark	n	47 1	1	0
+type	the 		1	0
+press	1 220.629 103.874 89.664 74.77		1	0
+type	quick		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveDownAndModifySelection:		1	0
+type	quick		1	0
+command	moveLeft:		1	0
+type	one, two 		1	0
+command	moveLeft:		1	0
+command	undo:		3	0
+press	1 124.484 13.786		3	0
+type	👨‍👩‍👧 		1	0
+command	moveDownAndModifySelection:		1	0
+type	the 		1	0
+command	moveLeftAndModifySelection:		1	0
+select			1	0
+type	我们		1	0
+command	moveToBeginningOfLine:		1	0
+select			1	0
+command	moveParagraphForward:		1	0
+select			1	0
+type	\n		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveToEndOfLine:		1	0
+type	 		1	0
+type	é		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveRight:		1	0
+mark	ni	66 2	1	0
+press	3 65.464 16.969		1	0
+command	insertNewline:		1	0
+type	well-known 		1	0
+type	well-known 		1	0
+command	moveRight:		1	0
+command	moveLeft:		1	0
+type	é		1	0
+press	3 20.412 40.727		1	0
+press	1 69.92 114.897 10.19 94.314		1	0
+type	我们		1	0
+select			1	0
+type	 		1	0
+type	\n		1	0
+command	moveToBeginningOfLine:		1	0
+press	3 30.241 78.368 216.446 148.829		1	0
+mark	に	1 1	1	0
+type	quick		1	0
+command	moveDown:		1	0
+command	undo:		3	0
+select			3	0
+press	1 194.974 9.194		3	0
+command	moveParagraphForward:		3	0
+attachment			1	0
+command	moveToRightEndOfLine:		1	0
+command	undo:		3	0
+type	天气很好，		1	0
+type	one, two 		1	0
+select			1	0
+type	👨‍👩‍👧 		1	0
+type	 		1	0
+type	👨‍👩‍👧 		1	0
+round	latin aligned	112
+command	moveUpAndModifySelection:		0	0
+command	moveDownAndModifySelection:		0	0
+type	👨‍👩‍👧 		1	0
+press	3 61.353 125.638		1	0
+type	one, two 		1	0
+type	ещё		1	0
+mark	に	12 1	1	0
+type	one, two 		1	0
+command	moveRight:		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveToEndOfLine:		1	0
+command	moveUpAndModifySelection:		1	0
+type	 		1	0
+mark			1	0
+mark	n	1 1	1	0
+press	1 190.36 85.073 70.733 114.524		1	0
+type	我们		1	0
+command	insertNewline:		1	0
+mark	ni	9 2	1	0
+command	moveUpAndModifySelection:		1	0
+command	moveParagraphForward:		1	0
+type	\n		1	0
+type	👍🏽		1	0
+type	\n		1	0
+select			1	0
+command	moveLeft:		1	0
+type	👨‍👩‍👧 		1	0
+type	Съешь 		1	0
+type	well-known 		1	0
+command	redo:		1	0
+command	moveRight:		1	0
+type	我们		1	0
+command	deleteForward:		1	0
+command	moveLeftAndModifySelection:		1	0
+type	Съешь 		1	0
+command	redo:		1	0
+command	cut:		1	0
+type	é		1	0
+select			1	0
+command	moveRight:		1	0
+press	1 186.491 119.891 157.066 55.346		1	0
+attachment			1	0
+type	👍🏽		1	0
+mark	に	52 1	1	0
+type	ещё		1	0
+attachment			1	0
+command	deleteForward:		1	0
+type	\n		1	0
+command	moveToEndOfLine:		1	0
+command	deleteBackward:		1	0
+command	moveToBeginningOfLine:		1	0
+type	👨‍👩‍👧 		1	0
+mark	n	52 1	1	0
+command	undo:		3	0
+command	moveLeftAndModifySelection:		3	0
+command	moveLeft:		3	0
+type	quick		1	0
+command	moveToLeftEndOfLine:		1	0
+type	quick		1	0
+type	👍🏽		1	0
+command	redo:		1	0
+command	moveToEndOfLine:		1	0
+press	3 166.223 16.757		1	0
+type	well-known 		1	0
+command	deleteToEndOfLine:		1	0
+type	天气很好，		1	0
+type	👍🏽		1	0
+type	Съешь 		1	0
+type	ещё		1	0
+command	undo:		3	0
+type	\n		1	0
+press	1 18.039 40.11 177.683 54.652		1	0
+press	1 30.706 151.28 22.447 81.808		1	0
+mark	n	43 1	1	0
+select			1	0
+command	deleteBackward:		1	0
+command	moveLeft:		1	0
+type	well-known 		1	0
+command	moveToBeginningOfLine:		1	0
+mark	に	35 1	1	0
+attachment			1	0
+type	👍🏽		1	0
+mark	ni	41 2	1	0
+command	moveDownAndModifySelection:		1	0
+press	3 34.637 68.836		1	0
+type	天气很好，		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToBeginningOfLine:		1	0
+type	我们		1	0
+command	deleteBackward:		1	0
+command	deleteForward:		1	0
+command	cut:		1	0
+mark			1	0
+type	one, two 		1	0
+command	moveParagraphForward:		1	0
+type	one, two 		1	0
+press	3 154 50.14		1	0
+command	deleteBackward:		1	0
+press	3 177.303 12.526		1	0
+type	\n		1	0
+command	moveToBeginningOfLine:		1	0
+type	 		1	0
+type	👍🏽		1	0
+command	deleteBackward:		1	0
+type	👍🏽		1	0
+command	undo:		3	0
+attachment			1	0
+select			1	0
+type	👨‍👩‍👧 		1	0
+command	moveUpAndModifySelection:		1	0
+type	ещё		1	0
+command	insertNewline:		1	0
+type	the 		1	0
+type	👍🏽		1	0
+type	the 		1	0
+type	é		1	0
+press	1 0.951 168.987		1	0
+type	👨‍👩‍👧 		1	0
+press	1 45.321 39.993		1	0
+type	 		1	0
+select			1	0
+command	moveUp:		1	0
+press	1 195.513 18.129 107.438 44.737		1	0
+type	the 		1	0
+attachment			1	0
+select			1	0
+type	the 		1	0
+type	ещё		1	0
+type	well-known 		1	0
+command	moveDownAndModifySelection:		1	0
+press	1 176.36 59.845 159.023 149.269		1	0
+mark	n	25 1	1	0
+type	é		1	0
+command	moveUp:		1	0
+command	moveToEndOfDocument:		1	0
+command	moveUpAndModifySelection:		1	0
+type	 		1	0
+type	one, two 		1	0
+press	1 25.868 145.922 114.123 46.704		1	0
+command	undo:		3	0
+type	well-known 		1	0
+command	moveLeft:		1	0
+type	quick		1	0
+command	moveToEndOfLine:		1	0
+type	 		1	0
+type	well-known 		1	0
+select			1	0
+type	ещё		1	0
+command	moveRightAndModifySelection:		1	0
+type	\n		1	0
+round	latin aligned	227
+command	moveToBeginningOfLine:		0	0
+type	one, two 		1	0
+command	undo:		2	0
+select			2	0
+command	moveDownAndModifySelection:		2	0
+press	3 110.298 154.123 209.467 165.531		2	0
+select			2	0
+command	moveUp:		2	0
+press	1 78.48 50.397 98.137 81.492		2	0
+type	ещё		1	0
+command	deleteToEndOfLine:		1	0
+command	insertNewline:		1	0
+command	undo:		2	0
+type	 		1	0
+select			1	0
+command	moveUp:		1	0
+type	the 		1	0
+type	天气很好，		1	0
+mark	ni	9 2	1	0
+select			1	0
+type	one, two 		1	0
+type	the 		1	0
+type	one, two 		1	0
+press	1 215.832 103.955		1	0
+type	quick		1	0
+type	 		1	0
+press	3 133 153.052 239.312 103.42		1	0
+type	é		1	0
+command	moveDownAndModifySelection:		1	0
+press	1 86.196 35.539		1	0
+mark	ni	2 2	1	0
+type	\n		1	0
+command	moveUpAndModifySelection:		1	0
+select			1	0
+type	well-known 		1	0
+command	moveToEndOfDocument:		1	0
+attachment			1	0
+command	moveRightAndModifySelection:		1	0
+select			1	0
+command	deleteBackward:		1	0
+command	insertNewline:		1	0
+command	moveToRightEndOfLine:		1	0
+type	👍🏽		1	0
+mark	n	8 1	1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveLeftAndModifySelection:		1	0
+mark	に	3 1	1	0
+command	moveLeft:		1	0
+command	moveDown:		1	0
+type	quick		1	0
+command	moveLeft:		1	0
+mark	に	13 1	1	0
+type	é		1	0
+attachment			1	0
+command	moveDownAndModifySelection:		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveDownAndModifySelection:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveParagraphForward:		1	0
+mark			1	0
+type	well-known 		1	0
+press	1 237.311 144.914		1	0
+command	deleteToEndOfLine:		1	0
+select			1	0
+command	undo:		3	0
+type	ещё		1	0
+command	undo:		3	0
+select			3	0
+command	moveUpAndModifySelection:		3	0
+command	moveRightAndModifySelection:		3	0
+mark	n	1 1	3	0
+mark	n	1 1	3	0
+type	ещё		1	0
+mark	n	4 1	1	0
+type	quick		1	0
+command	moveRight:		1	0
+mark	に	10 1	1	0
+command	cut:		1	0
+type	👨‍👩‍👧 		1	0
+type	👍🏽		1	0
+command	moveLeft:		1	0
+command	moveParagraphForward:		1	0
+type	👍🏽		1	0
+command	moveParagraphForward:		1	0
+command	moveParagraphForward:		1	0
+type	one, two 		1	0
+press	3 0.602 112.593		1	0
+press	1 129.349 86.739		1	0
+command	moveRightAndModifySelection:		1	0
+type	\n		1	0
+type	ещё		1	0
+command	moveParagraphForward:		1	0
+type	one, two 		1	0
+select			1	0
+type	Съешь 		1	0
+command	moveRight:		1	0
+command	redo:		1	0
+command	cut:		1	0
+press	1 99.395 161.279 37.896 57.019		1	0
+type	\n		1	0
+command	moveUpAndModifySelection:		1	0
+select			1	0
+round	latin aligned	62
+command	undo:		0	0
+type	我们		1	0
+press	1 91.568 142.569 178.78 146.549		1	0
+command	undo:		2	0
+command	deleteToEndOfLine:		2	0
+mark			2	0
+command	deleteBackward:		2	0
+press	1 125.945 79.224 0.639 67.4		2	0
+press	1 41.334 36.82		2	0
+command	moveDown:		2	0
+command	deleteForward:		2	0
+attachment			1	0
+command	moveUp:		1	0
+press	3 179.811 91.558		1	0
+command	moveParagraphForward:		1	0
+command	moveToEndOfDocument:		1	0
+mark	ni	1 2	1	0
+type	quick		1	0
+command	redo:		1	0
+command	moveParagraphForward:		1	0
+type	one, two 		1	0
+press	1 47.399 95.107		1	0
+select			1	0
+command	undo:		3	0
+select			3	0
+command	moveParagraphForward:		3	0
+command	deleteBackward:		1	0
+type	天气很好，		1	0
+press	1 28.555 116.283 52.12 148.496		1	0
+command	moveRight:		1	0
+press	3 60.749 125.608 20.268 46.528		1	0
+command	moveRightAndModifySelection:		1	0
+type	我们		1	0
+command	redo:		1	0
+press	3 82.323 114.374		1	0
+type	天气很好，		1	0
+press	1 215.337 17.411 3.702 22.264		1	0
+type	👍🏽		1	0
+type	Съешь 		1	0
+command	moveLeft:		1	0
+type	one, two 		1	0
+type	Съешь 		1	0
+command	insertNewline:		1	0
+command	moveUp:		1	0
+type	Съешь 		1	0
+command	deleteToEndOfLine:		1	0
+type	well-known 		1	0
+type	quick		1	0
+type	我们		1	0
+press	3 65.263 130.493		1	0
+command	deleteBackward:		1	0
+command	cut:		1	0
+command	moveParagraphForward:		1	0
+command	moveUp:		1	0
+command	moveToEndOfLine:		1	0
+command	moveParagraphForward:		1	0
+attachment			1	0
+command	deleteBackward:		1	0
+type	the 		1	0
+mark			1	0
+press	1 92.761 143.663 122.817 33.052		1	0
+select			1	0
+type	quick		1	0
+mark			1	0
+type	 		1	0
+type	天气很好，		1	0
+command	deleteToEndOfLine:		1	0
+press	1 190.736 -0.52		1	0
+type	é		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveUp:		1	0
+press	1 126.668 150.835		1	0
+mark	ni	54 2	1	0
+command	moveDownAndModifySelection:		1	0
+type	天气很好，		1	0
+type	我们		1	0
+mark	ni	63 2	1	0
+select			1	0
+command	deleteToEndOfLine:		1	0
+command	undo:		3	0
+type	ещё		1	0
+press	3 192.608 90.717 63.413 26.35		1	0
+type	one, two 		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveToEndOfDocument:		1	0
+type	the 		1	0
+command	deleteToEndOfLine:		1	0
+type	\n		1	0
+type	👨‍👩‍👧 		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToEndOfDocument:		1	0
+command	moveDown:		1	0
+type	天气很好，		1	0
+type	我们		1	0
+press	1 76.881 56.849		1	0
+type	\n		1	0
+type	well-known 		1	0
+press	3 169.955 -4.651 88.602 67.053		1	0
+command	moveToBeginningOfLine:		1	0
+type	quick		1	0
+select			1	0
+command	moveToRightEndOfLine:		1	0
+type	ещё		1	0
+command	moveDownAndModifySelection:		1	0
+round	latin aligned	112
+command	moveLeftAndModifySelection:		0	0
+select			0	0
+type	 		1	0
+press	1 40.19 118.78 166.952 159.34		1	0
+type	我们		1	0
+command	deleteBackward:		1	0
+type	é		1	0
+command	moveUp:		1	0
+type	the 		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveToEndOfLine:		1	0
+type	👍🏽		1	0
+type	quick		1	0
+mark	n	17 1	1	0
+mark	ni	17 2	1	0
+command	moveParagraphForward:		1	0
+command	deleteForward:		1	0
+command	redo:		1	0
+type	👍🏽		1	0
+command	moveLeftAndModifySelection:		1	0
+mark	n	19 1	1	0
+command	insertNewline:		1	0
+type	quick		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveRight:		1	0
+command	moveLeftAndModifySelection:		1	0
+command	undo:		3	0
+type	\n		1	0
+command	moveRightAndModifySelection:		1	0
+command	deleteBackward:		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveRightAndModifySelection:		1	0
+type	我们		1	0
+type	👨‍👩‍👧 		1	0
+command	moveRight:		1	0
+command	undo:		3	0
+type	👍🏽		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveDownAndModifySelection:		1	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+command	deleteToEndOfLine:		1	0
+type	\n		1	0
+type	Съешь 		1	0
+mark	n	14 1	1	0
+type	well-known 		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveDown:		1	0
+command	moveToRightEndOfLine:		1	0
+command	undo:		3	0
+command	deleteBackward:		1	0
+command	insertNewline:		1	0
+select			1	0
+press	1 233.908 25.066		1	0
+command	moveToBeginningOfLine:		1	0
+command	cut:		1	0
+command	moveToEndOfDocument:		1	0
+command	moveUp:		1	0
+press	3 139.487 149.481		1	0
+mark	n	14 1	1	0
+mark			1	0
+type	the 		1	0
+type	我们		1	0
+mark	n	20 1	1	0
+type	天气很好，		1	0
+type	quick		1	0
+command	moveToEndOfDocument:		1	0
+command	moveDown:		1	0
+mark			1	0
+command	moveRight:		1	0
+type	天气很好，		1	0
+command	redo:		1	0
+type	天气很好，		1	0
+command	moveLeft:		1	0
+select			1	0
+press	3 73.342 126.825 142.011 31.03		1	0
+command	undo:		3	0
+type	 		1	0
+mark	n	36 1	1	0
+type	天气很好，		1	0
+type	 		1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+command	moveToBeginningOfLine:		1	0
+type	ещё		1	0
+command	deleteForward:		1	0
+type	我们		1	0
+command	moveToLeftEndOfLine:		1	0
+type	the 		1	0
+command	undo:		3	0
+command	moveLeftAndModifySelection:		3	0
+command	deleteToEndOfLine:		1	0
+type	👍🏽		1	0
+command	moveParagraphForward:		1	0
+press	1 140.193 134.043		1	0
+command	undo:		3	0
+type	\n		1	0
+type	Съешь 		1	0
+command	moveToEndOfDocument:		1	0
+type	one, two 		1	0
+command	deleteToEndOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	ещё		1	0
+command	moveToBeginningOfLine:		1	0
+select			1	0
+select			1	0
+type	\n		1	0
+command	undo:		3	0
+select			3	0
+command	moveToBeginningOfLine:		3	0
+press	3 18.925 78.418		3	0
+type	one, two 		1	0
+command	deleteToEndOfLine:		1	0
+command	moveUp:		1	0
+command	deleteBackward:		1	0
+select			1	0
+type	👍🏽		1	0
+command	moveDownAndModifySelection:		1	0
+type	quick		1	0
+type	ещё		1	0
+type	one, two 		1	0
+mark	に	64 1	1	0
+command	moveRightAndModifySelection:		1	0
+type	Съешь 		1	0
+command	moveToEndOfDocument:		1	0
+mark	n	71 1	1	0
+command	moveToBeginningOfLine:		1	0
+mark	n	64 1	1	0
+type	é		1	0
+type	ещё		1	0
+command	moveRight:		1	0
+command	moveLeft:		1	0
+press	1 45.484 113.523 37.062 78.119		1	0
+command	moveToEndOfLine:		1	0
+type	ещё		1	0
+command	moveLeftAndModifySelection:		1	0
+command	undo:		3	0
+type	 		1	0
+command	moveRightAndModifySelection:		1	0
+press	3 41.147 1.382		1	0
+type	👨‍👩‍👧 		1	0
+type	我们		1	0
+type	天气很好，		1	0
+type	\n		1	0
+press	3 121.009 104.584		1	0
+press	1 162.104 131.809 15.71 15.023		1	0
+type	👍🏽		1	0
+select			1	0
+type	one, two 		1	0
+mark	ni	9 2	1	0
+round	latin aligned	227
+command	moveUp:		0	0
+command	moveToLeftEndOfLine:		0	0
+type	quick		1	0
+type	é		1	0
+type	well-known 		1	0
+command	undo:		2	0
+command	deleteBackward:		2	0
+mark			2	0
+type	é		1	0
+type	我们		1	0
+press	3 98.669 66.653		1	0
+command	cut:		1	0
+mark	に	0 1	1	0
+type	\n		1	0
+mark	n	1 1	1	0
+command	moveUp:		1	0
+type	\n		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+type	👍🏽		1	0
+press	3 74.522 146.503		1	0
+type	the 		1	0
+command	deleteToEndOfLine:		1	0
+command	moveRightAndModifySelection:		1	0
+select			1	0
+mark	n	4 1	1	0
+select			1	0
+command	moveToLeftEndOfLine:		1	0
+mark	に	2 1	1	0
+type	天气很好，		1	0
+mark			1	0
+command	moveUp:		1	0
+press	3 223.372 58.392 157.198 137.043		1	0
+command	insertNewline:		1	0
+type	👨‍👩‍👧 		1	0
+type	👨‍👩‍👧 		1	0
+command	moveUp:		1	0
+command	moveToRightEndOfLine:		1	0
+mark	n	2 1	1	0
+command	moveRightAndModifySelection:		1	0
+command	moveToBeginningOfLine:		1	0
+press	1 90.094 53.289 19.524 147.791		1	0
+command	undo:		3	0
+type	well-known 		1	0
+type	Съешь 		1	0
+command	insertNewline:		1	0
+type	\n		1	0
+mark	ni	21 2	1	0
+type	Съешь 		1	0
+type	👍🏽		1	0
+type	one, two 		1	0
+command	moveRightAndModifySelection:		1	0
+type	é		1	0
+type	well-known 		1	0
+command	deleteBackward:		1	0
+command	moveLeftAndModifySelection:		1	0
+command	cut:		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	quick		1	0
+command	redo:		1	0
+type	 		1	0
+command	moveToEndOfLine:		1	0
+type	\n		1	0
+command	moveDown:		1	0
+type	well-known 		1	0
+command	deleteToEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+command	insertNewline:		1	0
+command	redo:		1	0
+type	one, two 		1	0
+command	moveDown:		1	0
+command	moveLeftAndModifySelection:		1	0
+attachment			1	0
+command	deleteBackward:		1	0
+type	one, two 		1	0
+command	moveToBeginningOfLine:		1	0
+press	1 129.06 -2.301 18.134 13.338		1	0
+select			1	0
+command	moveRight:		1	0
+type	\n		1	0
+type	我们		1	0
+command	moveUpAndModifySelection:		1	0
+type	Съешь 		1	0
+type	👨‍👩‍👧 		1	0
+select			1	0
+mark	n	5 1	1	0
+type	é		1	0
+type	é		1	0
+command	moveUpAndModifySelection:		1	0
+type	天气很好，		1	0
+command	moveDown:		1	0
+press	1 50.245 100.097		1	0
+type	ещё		1	0
+command	moveParagraphForward:		1	0
+command	undo:		3	0
+command	deleteBackward:		1	0
+command	moveToEndOfDocument:		1	0
+type	天气很好，		1	0
+type	 		1	0
+press	1 90.062 163.137 25.63 46.677		1	0
+press	3 116.981 116.697 51.147 20.598		1	0
+command	moveToEndOfDocument:		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveParagraphForward:		1	0
+type	 		1	0
+type	quick		1	0
+type	👨‍👩‍👧 		1	0
+type	well-known 		1	0
+type	👨‍👩‍👧 		1	0
+select			1	0
+type	👍🏽		1	0
+type	quick		1	0
+type	quick		1	0
+command	undo:		3	0
+command	cut:		1	0
+type	 		1	0
+type	well-known 		1	0
+press	3 101.928 153.573		1	0
+press	3 16.053 168.97 166.592 29.651		1	0
+type	 		1	0
+command	redo:		1	0
+select			1	0
+type	Съешь 		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveToEndOfDocument:		1	0
+command	moveParagraphForward:		1	0
+press	3 119.614 167.224		1	0
+type	the 		1	0
+select			1	0
+type	é		1	0
+press	3 205.285 59.492 83.428 66.898		1	0
+type	ещё		1	0
+attachment			1	0
+type	 		1	0
+type	👨‍👩‍👧 		1	0
+attachment			1	0
+type	👨‍👩‍👧 		1	0
+type	the 		1	0
+press	1 208.614 97.533		1	0
+command	redo:		1	0
+command	moveUpAndModifySelection:		1	0
+type	 		1	0
+type	é		1	0
+type	我们		1	0
+select			1	0
+type	天气很好，		1	0
+command	moveRight:		1	0
+command	insertNewline:		1	0
+command	moveToLeftEndOfLine:		1	0
+round	latin aligned	62
+press	1 202.553 109.152		0	0
+type	Съешь 		1	0
+mark	n	6 1	1	0
+command	moveLeft:		1	0
+command	moveToLeftEndOfLine:		1	0
+press	3 210.675 11.741		1	0
+command	moveLeft:		1	0
+select			1	0
+type	quick		1	0
+command	moveUpAndModifySelection:		1	0
+command	insertNewline:		1	0
+press	3 120.524 16.573		1	0
+type	Съешь 		1	0
+command	undo:		3	0
+type	 		1	0
+command	moveUpAndModifySelection:		1	0
+mark	n	0 1	1	0
+type	ещё		1	0
+press	3 13.14 147.684 48.52 96.874		1	0
+command	moveUpAndModifySelection:		1	0
+mark			1	0
+mark	に	0 1	1	0
+command	deleteForward:		1	0
+type	é		1	0
+command	moveToLeftEndOfLine:		1	0
+type	the 		1	0
+press	3 120.68 1.543 20.261 19.267		1	0
+type	\n		1	0
+press	1 28.944 20.642		1	0
+type	👍🏽		1	0
+press	3 39.373 85.311 195.364 130.979		1	0
+command	undo:		3	0
+type	Съешь 		1	0
+command	undo:		3	0
+command	moveToLeftEndOfLine:		3	0
+type	well-known 		1	0
+attachment			1	0
+command	insertNewline:		1	0
+press	3 138.408 41.899		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveRightAndModifySelection:		1	0
+command	redo:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	deleteForward:		1	0
+select			1	0
+mark	n	14 1	1	0
+command	cut:		1	0
+type	天气很好，		1	0
+mark	に	20 1	1	0
+press	3 209.926 59.666 167.946 46.848		1	0
+command	moveRight:		1	0
+type	 		1	0
+type	é		1	0
+command	moveToEndOfLine:		1	0
+command	moveParagraphForward:		1	0
+command	moveLeftAndModifySelection:		1	0
+type	👨‍👩‍👧 		1	0
+press	3 164.345 56.213 160.691 10.616		1	0
+press	3 0.53 101.47		1	0
+command	deleteForward:		1	0
+type	the 		1	0
+command	cut:		1	0
+mark			1	0
+press	3 238.362 153.575		1	0
+type	\n		1	0
+command	deleteToEndOfLine:		1	0
+command	moveLeft:		1	0
+mark	ni	14 2	1	0
+attachment			1	0
+press	3 64.426 100.677		1	0
+command	redo:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveLeftAndModifySelection:		1	0
+mark			1	0
+command	insertNewline:		1	0
+type	the 		1	0
+command	moveUp:		1	0
+type	天气很好，		1	0
+command	moveParagraphForward:		1	0
+select			1	0
+command	moveLeft:		1	0
+type	天气很好，		1	0
+command	cut:		1	0
+command	deleteBackward:		1	0
+command	moveLeft:		1	0
+command	moveUp:		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveUp:		1	0
+type	the 		1	0
+type	quick		1	0
+command	moveToEndOfDocument:		1	0
+command	moveParagraphForward:		1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+select			1	0
+type	👨‍👩‍👧 		1	0
+select			1	0
+command	moveUpAndModifySelection:		1	0
+type	é		1	0
+type	我们		1	0
+type	ещё		1	0
+type	\n		1	0
+press	3 72.004 140.891		1	0
+type	ещё		1	0
+command	moveDownAndModifySelection:		1	0
+type	the 		1	0
+command	moveToEndOfLine:		1	0
+press	3 127.828 127.049		1	0
+type	the 		1	0
+mark	n	48 1	1	0
+type	👍🏽		1	0
+command	redo:		1	0
+type	é		1	0
+command	moveDownAndModifySelection:		1	0
+command	moveRight:		1	0
+command	moveToEndOfDocument:		1	0
+mark	に	54 1	1	0
+type	one, two 		1	0
+command	moveToEndOfDocument:		1	0
+command	redo:		1	0
+type	well-known 		1	0
+type	\n		1	0
+press	1 153.647 98.334		1	0
+type	👍🏽		1	0
+type	the 		1	0
+mark			1	0
+press	1 161.636 163.661 176.976 26.166		1	0
+type	天气很好，		1	0
+type	quick		1	0
+select			1	0
+type	Съешь 		1	0
+type	one, two 		1	0
+command	moveRight:		1	0
+press	3 215.264 17.119 160.075 82.041		1	0
+mark	ni	0 2	1	0
+type	one, two 		1	0
+command	moveUpAndModifySelection:		1	0
+mark	n	0 1	1	0
+command	moveToEndOfLine:		1	0
+command	moveRight:		1	0
+attachment			1	0
+mark	ni	2 2	1	0
+command	moveDown:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveDownAndModifySelection:		1	0
+type	one, two 		1	0
+command	redo:		1	0
+press	1 107.02 63.613		1	0
+command	moveToLeftEndOfLine:		1	0
+round	latin aligned	112
+mark	に	0 1	0	0
+type	ещё		1	0
+command	moveToRightEndOfLine:		1	0
+command	redo:		1	0
+type	well-known 		1	0
+command	moveToEndOfLine:		1	0
+type	我们		1	0
+type	我们		1	0
+command	moveRight:		1	0
+command	moveRight:		1	0
+type	👨‍👩‍👧 		1	0
+mark	に	27 1	1	0
+mark	n	27 1	1	0
+type	 		1	0
+type	\n		1	0
+type	well-known 		1	0
+type	ещё		1	0
+command	deleteBackward:		1	0
+type	quick		1	0
+type	Съешь 		1	0
+command	undo:		3	0
+command	moveUpAndModifySelection:		3	0
+type	👍🏽		1	0
+type	ещё		1	0
+type	 		1	0
+select			1	0
+command	moveDownAndModifySelection:		1	0
+press	1 132.711 35.759		1	0
+command	deleteToEndOfLine:		1	0
+command	deleteForward:		1	0
+type	one, two 		1	0
+press	3 55.456 73.337 121.098 7.159		1	0
+select			1	0
+command	moveParagraphForward:		1	0
+command	deleteBackward:		1	0
+type	well-known 		1	0
+type	天气很好，		1	0
+command	moveDownAndModifySelection:		1	0
+select			1	0
+command	moveParagraphForward:		1	0
+type	👨‍👩‍👧 		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveToBeginningOfLine:		1	0
+press	3 79.788 19.061 181.306 164.718		1	0
+command	moveToEndOfLine:		1	0
+command	moveLeft:		1	0
+command	redo:		1	0
+command	deleteToEndOfLine:		1	0
+mark	ni	68 2	1	0
+select			1	0
+type	 		1	0
+press	3 207.954 64.784		1	0
+type	quick		1	0
+command	moveToRightEndOfLine:		1	0
+mark	ni	5 2	1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveUp:		1	0
+mark			1	0
+press	3 219.463 156.874		1	0
+command	deleteToEndOfLine:		1	0
+press	1 2.592 107.622		1	0
+type	 		1	0
+command	deleteToEndOfLine:		1	0
+type	天气很好，		1	0
+type	one, two 		1	0
+command	moveUp:		1	0
+select			1	0
+press	3 65.724 49.901		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveParagraphForward:		1	0
+attachment			1	0
+type	é		1	0
+command	moveParagraphForward:		1	0
+press	3 148.231 58.461		1	0
+command	undo:		3	0
+command	undo:		3	0
+type	👍🏽		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveToBeginningOfLine:		1	0
+type	one, two 		1	0
+type	👨‍👩‍👧 		1	0
+type	ещё		1	0
+press	1 161.967 33.786		1	0
+select			1	0
+mark	ni	10 2	1	0
+mark			1	0
+select			1	0
+command	cut:		1	0
+command	moveRightAndModifySelection:		1	0
+mark	n	20 1	1	0
+type	ещё		1	0
+command	deleteBackward:		1	0
+command	deleteBackward:		1	0
+type	我们		1	0
+mark	に	23 1	1	0
+press	3 90.818 20.625 127.651 18.732		1	0
+type	é		1	0
+command	moveRight:		1	0
+type	 		1	0
+command	moveLeft:		1	0
+type	我们		1	0
+command	moveUp:		1	0
+mark	ni	0 2	1	0
+command	moveToBeginningOfLine:		1	0
+press	1 80.876 8.291		1	0
+press	3 57.036 59.505		1	0
+command	moveLeft:		1	0
+type	quick		1	0
+type	Съешь 		1	0
+command	moveDown:		1	0
+command	moveToEndOfLine:		1	0
+press	1 89.752 151.067		1	0
+command	deleteBackward:		1	0
+press	3 141.389 14.735 145.353 113.744		1	0
+command	moveRight:		1	0
+select			1	0
+command	moveRightAndModifySelection:		1	0
+select			1	0
+command	moveToBeginningOfLine:		1	0
+command	moveUp:		1	0
+type	the 		1	0
+select			1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+command	moveRightAndModifySelection:		1	0
+mark	n	21 1	1	0
+press	3 233.221 82.848 199.017 16.804		1	0
+command	moveLeftAndModifySelection:		1	0
+type	 		1	0
+type	👍🏽		1	0
+command	moveToEndOfDocument:		1	0
+type	é		1	0
+select			1	0
+type	quick		1	0
+command	cut:		1	0
+command	undo:		3	0
+command	undo:		3	0
+type	é		1	0
+select			1	0
+mark			1	0
+type	Съешь 		1	0
+type	 		1	0
+type	one, two 		1	0
+press	3 209.49 161.211		1	0
+type	the 		1	0
+type	天气很好，		1	0
+command	moveUp:		1	0
+command	deleteForward:		1	0
+command	moveUp:		1	0
+round	latin aligned	227
+mark	ni	0 2	0	0
+type	one, two 		1	0
+press	1 204.2 147.154 126.337 135.596		1	0
+select			1	0
+command	moveLeft:		1	0
+type	 		1	0
+type	 		1	0
+type	我们		1	0
+command	moveUpAndModifySelection:		1	0
+command	redo:		1	0
+command	undo:		3	0
+command	moveLeft:		3	0
+command	moveUp:		3	0
+mark	n	0 1	3	0
+press	3 70.123 26.255 223.505 109.105		1	0
+type	ещё		1	0
+command	moveRightAndModifySelection:		1	0
+press	1 131.978 76.786 28.199 -1.066		1	0
+type	\n		1	0
+command	deleteBackward:		1	0
+type	well-known 		1	0
+command	moveRight:		1	0
+type	 		1	0
+type	👨‍👩‍👧 		1	0
+type	Съешь 		1	0
+command	moveLeft:		1	0
+command	undo:		3	0
+select			3	0
+type	well-known 		1	0
+press	3 142.599 77.765 189.383 89.097		1	0
+press	1 124.584 -2.934		1	0
+type	ещё		1	0
+type	 		1	0
+command	moveToBeginningOfLine:		1	0
+command	cut:		1	0
+type	天气很好，		1	0
+type	天气很好，		1	0
+type	 		1	0
+command	moveRight:		1	0
+type	 		1	0
+type	one, two 		1	0
+command	moveDownAndModifySelection:		1	0
+command	moveLeftAndModifySelection:		1	0
+attachment			1	0
+type	quick		1	0
+command	undo:		3	0
+command	insertNewline:		1	0
+command	deleteForward:		1	0
+type	é		1	0
+command	cut:		1	0
+command	moveRight:		1	0
+type	é		1	0
+command	moveLeftAndModifySelection:		1	0
+press	3 228.994 4.758		1	0
+type	the 		1	0
+press	3 108.356 120.425		1	0
+type	\n		1	0
+command	moveRight:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	ещё		1	0
+mark			1	0
+command	moveUp:		1	0
+command	moveDown:		1	0
+command	moveParagraphForward:		1	0
+attachment			1	0
+mark			1	0
+command	moveLeftAndModifySelection:		1	0
+type	\n		1	0
+type	👍🏽		1	0
+command	moveRight:		1	0
+select			1	0
+command	deleteToEndOfLine:		1	0
+command	moveLeftAndModifySelection:		1	0
+type	é		1	0
+command	insertNewline:		1	0
+press	3 53.341 48.034		1	0
+press	1 128.069 5.741		1	0
+type	the 		1	0
+type	the 		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveParagraphForward:		1	0
+mark			1	0
+command	undo:		3	0
+press	3 36.292 156.881		3	0
+command	moveToEndOfLine:		3	0
+type	Съешь 		1	0
+select			1	0
+type	é		1	0
+command	moveDown:		1	0
+command	moveParagraphForward:		1	0
+command	moveLeft:		1	0
+press	3 120.424 53.05 139.994 83.033		1	0
+command	deleteForward:		1	0
+press	1 180.543 7.655		1	0
+type	\n		1	0
+type	one, two 		1	0
+command	redo:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveLeftAndModifySelection:		1	0
+type	我们		1	0
+type	one, two 		1	0
+command	deleteBackward:		1	0
+type	👨‍👩‍👧 		1	0
+press	1 -4.03 28.621 218.06 11.534		1	0
+command	moveDownAndModifySelection:		1	0
+command	moveParagraphForward:		1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+type	天气很好，		1	0
+type	👍🏽		1	0
+press	1 110.409 18.11		1	0
+type	quick		1	0
+attachment			1	0
+command	moveDownAndModifySelection:		1	0
+type	Съешь 		1	0
+press	1 102.871 120.449		1	0
+command	deleteToEndOfLine:		1	0
+mark	に	34 1	1	0
+type	the 		1	0
+select			1	0
+command	moveParagraphForward:		1	0
+type	é		1	0
+command	cut:		1	0
+command	moveRight:		1	0
+select			1	0
+mark			1	0
+select			1	0
+command	deleteBackward:		1	0
+mark	n	7 1	1	0
+command	moveToLeftEndOfLine:		1	0
+type	\n		1	0
+press	1 63.309 67.894 239.428 44.526		1	0
+command	moveToEndOfDocument:		1	0
+press	1 36.224 37.785		1	0
+command	moveUpAndModifySelection:		1	0
+command	insertNewline:		1	0
+type	ещё		1	0
+type	👨‍👩‍👧 		1	0
+select			1	0
+press	1 56.27 24.197 181.527 123.392		1	0
+command	moveDown:		1	0
+command	deleteToEndOfLine:		1	0
+command	deleteBackward:		1	0
+mark	ni	16 2	1	0
+mark	に	16 1	1	0
+command	undo:		3	0
+type	 		1	0
+command	undo:		3	0
+command	deleteForward:		3	0
+round	latin aligned	62
+select			0	0
+select			0	0
+mark	ni	0 2	0	0
+command	moveParagraphForward:		1	0
+press	1 181.017 43.992 64.224 112.958		1	0
+type	👨‍👩‍👧 		1	0
+type	Съешь 		1	0
+type	我们		1	0
+command	moveToEndOfDocument:		1	0
+type	well-known 		1	0
+command	deleteToEndOfLine:		1	0
+command	moveDown:		1	0
+mark	n	30 1	1	0
+command	cut:		1	0
+attachment			1	0
+type	ещё		1	0
+command	cut:		1	0
+type	Съешь 		1	0
+command	moveRightAndModifySelection:		1	0
+command	undo:		3	0
+type	天气很好，		1	0
+command	moveUp:		1	0
+mark			1	0
+command	moveToEndOfDocument:		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveLeft:		1	0
+type	天气很好，		1	0
+mark	n	38 1	1	0
+command	undo:		3	0
+type	👨‍👩‍👧 		1	0
+type	👍🏽		1	0
+press	3 224.286 125.818 210.127 26.276		1	0
+select			1	0
+command	deleteBackward:		1	0
+type	我们		1	0
+type	quick		1	0
+press	1 66.217 152.385		1	0
+command	redo:		1	0
+command	deleteForward:		1	0
+command	deleteToEndOfLine:		1	0
+command	moveUpAndModifySelection:		1	0
+command	deleteToEndOfLine:		1	0
+type	é		1	0
+type	 		1	0
+command	deleteBackward:		1	0
+command	cut:		1	0
+mark	n	53 1	1	0
+command	moveParagraphForward:		1	0
+type	one, two 		1	0
+type	天气很好，		1	0
+type	one, two 		1	0
+command	deleteForward:		1	0
+command	deleteForward:		1	0
+type	ещё		1	0
+command	moveUpAndModifySelection:		1	0
+type	ещё		1	0
+type	the 		1	0
+press	1 231.421 125.875		1	0
+type	Съешь 		1	0
+type	👍🏽		1	0
+press	1 121.329 154.194		1	0
+type	天气很好，		1	0
+command	deleteBackward:		1	0
+type	well-known 		1	0
+type	\n		1	0
+press	3 129.71 141.795		1	0
+type	👍🏽		1	0
+type	Съешь 		1	0
+type	the 		1	0
+select			1	0
+type	👍🏽		1	0
+type	👍🏽		1	0
+command	moveToEndOfDocument:		1	0
+command	deleteForward:		1	0
+mark	n	41 1	1	0
+type	Съешь 		1	0
+select			1	0
+type	👨‍👩‍👧 		1	0
+command	deleteForward:		1	0
+type	我们		1	0
+type	我们		1	0
+command	moveLeftAndModifySelection:		1	0
+press	1 8.875 86.988		1	0
+type	👨‍👩‍👧 		1	0
+type	天气很好，		1	0
+attachment			1	0
+command	moveToEndOfDocument:		1	0
+type	\n		1	0
+select			1	0
+press	3 145.747 128.632		1	0
+type	ещё		1	0
+command	moveDown:		1	0
+command	moveToEndOfDocument:		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveRightAndModifySelection:		1	0
+select			1	0
+command	deleteForward:		1	0
+command	deleteToEndOfLine:		1	0
+type	well-known 		1	0
+type	天气很好，		1	0
+type	 		1	0
+mark	に	20 1	1	0
+type	我们		1	0
+command	undo:		3	0
+command	moveRight:		3	0
+command	deleteToEndOfLine:		3	0
+command	moveUpAndModifySelection:		3	0
+press	3 17.763 38.995		3	0
+command	cut:		1	0
+command	moveLeftAndModifySelection:		1	0
+select			1	0
+command	deleteBackward:		1	0
+type	ещё		1	0
+select			1	0
+command	moveParagraphForward:		1	0
+type	天气很好，		1	0
+type	one, two 		1	0
+type	é		1	0
+mark			1	0
+command	moveLeft:		1	0
+command	moveParagraphForward:		1	0
+type	the 		1	0
+command	redo:		1	0
+type	quick		1	0
+select			1	0
+command	cut:		1	0
+command	moveRight:		1	0
+type	我们		1	0
+type	 		1	0
+mark	n	28 1	1	0
+press	3 205.527 3.191 151.247 84.843		1	0
+mark	n	0 1	1	0
+press	3 -4.296 73.912		1	0
+mark			1	0
+command	moveDownAndModifySelection:		1	0
+command	moveUp:		1	0
+mark	に	0 1	1	0
+press	3 225.194 101.502 84.082 164.739		1	0
+type	\n		1	0
+type	我们		1	0
+type	é		1	0
+command	moveLeft:		1	0
+attachment			1	0
+mark	ni	4 2	1	0
+type	quick		1	0
+mark	に	9 1	1	0
+command	moveToBeginningOfLine:		1	0
+command	moveParagraphForward:		1	0
+command	moveDownAndModifySelection:		1	0
+command	moveRightAndModifySelection:		1	0
+round	latin aligned	112
+type	well-known 		1	0
+command	moveDownAndModifySelection:		1	0
+type	👍🏽		1	0
+type	quick		1	0
+select			1	0
+command	moveUpAndModifySelection:		1	0
+command	insertNewline:		1	0
+type	Съешь 		1	0
+command	moveToEndOfDocument:		1	0
+type	👨‍👩‍👧 		1	0
+command	moveRightAndModifySelection:		1	0
+mark	ni	29 2	1	0
+type	我们		1	0
+type	the 		1	0
+type	ещё		1	0
+command	moveToEndOfDocument:		1	0
+command	moveDown:		1	0
+type	one, two 		1	0
+press	1 10.038 -4.298		1	0
+type	Съешь 		1	0
+select			1	0
+command	cut:		1	0
+command	undo:		3	0
+command	undo:		3	0
+command	deleteToEndOfLine:		3	0
+command	moveUpAndModifySelection:		3	0
+command	deleteToEndOfLine:		3	0
+command	moveDownAndModifySelection:		3	0
+type	well-known 		1	0
+mark	ni	11 2	1	0
+select			1	0
+type	ещё		1	0
+type	👍🏽		1	0
+type	 		1	0
+command	moveDown:		1	0
+command	undo:		3	0
+type	👍🏽		1	0
+select			1	0
+type	\n		1	0
+command	moveParagraphForward:		1	0
+select			1	0
+command	undo:		3	0
+type	\n		1	0
+command	moveToRightEndOfLine:		1	0
+type	quick		1	0
+command	moveDown:		1	0
+command	undo:		3	0
+type	é		1	0
+type	ещё		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveRight:		1	0
+type	\n		1	0
+command	moveToRightEndOfLine:		1	0
+type	well-known 		1	0
+type	我们		1	0
+select			1	0
+press	1 194.931 3.351		1	0
+type	👨‍👩‍👧 		1	0
+command	moveToBeginningOfLine:		1	0
+select			1	0
+command	undo:		3	0
+command	moveUpAndModifySelection:		3	0
+command	redo:		1	0
+press	1 135.443 108.459 13.518 132.877		1	0
+command	moveUp:		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+command	deleteBackward:		1	0
+select			1	0
+type	quick		1	0
+command	deleteBackward:		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveToEndOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+type	quick		1	0
+command	moveLeft:		1	0
+command	moveRight:		1	0
+command	insertNewline:		1	0
+mark	ni	77 2	1	0
+command	moveLeft:		1	0
+command	deleteForward:		1	0
+type	👍🏽		1	0
+press	1 33.495 79.421		1	0
+command	moveParagraphForward:		1	0
+command	moveRight:		1	0
+command	deleteBackward:		1	0
+type	the 		1	0
+type	我们		1	0
+type	我们		1	0
+type	Съешь 		1	0
+type	one, two 		1	0
+command	moveToLeftEndOfLine:		1	0
+type	the 		1	0
+type	ещё		1	0
+select			1	0
+type	ещё		1	0
+command	deleteBackward:		1	0
+command	deleteForward:		1	0
+command	cut:		1	0
+type	é		1	0
+command	redo:		1	0
+command	moveRightAndModifySelection:		1	0
+attachment			1	0
+mark			1	0
+type	the 		1	0
+select			1	0
+command	moveDownAndModifySelection:		1	0
+command	moveUpAndModifySelection:		1	0
+type	\n		1	0
+command	undo:		3	0
+type	👨‍👩‍👧 		1	0
+command	moveDown:		1	0
+press	1 221.33 71.605 119.456 99.43		1	0
+type	 		1	0
+attachment			1	0
+command	moveRightAndModifySelection:		1	0
+command	moveToEndOfLine:		1	0
+type	\n		1	0
+command	deleteForward:		1	0
+command	undo:		3	0
+type	👨‍👩‍👧 		1	0
+type	one, two 		1	0
+command	deleteForward:		1	0
+press	3 15.911 154.358 231.048 75.828		1	0
+select			1	0
+command	moveDownAndModifySelection:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+type	天气很好，		1	0
+type	 		1	0
+type	👨‍👩‍👧 		1	0
+type	👍🏽		1	0
+press	1 192.978 160.01		1	0
+command	moveDown:		1	0
+type	我们		1	0
+command	undo:		3	0
+type	ещё		1	0
+mark			1	0
+type	the 		1	0
+command	deleteForward:		1	0
+type	👨‍👩‍👧 		1	0
+type	the 		1	0
+command	moveDown:		1	0
+select			1	0
+type	👍🏽		1	0
+command	moveDown:		1	0
+press	1 86.355 98.677 70.835 118.252		1	0
+round	latin aligned	227
+type	我们		1	0
+command	moveToEndOfLine:		1	0
+command	deleteToEndOfLine:		1	0
+type	quick		1	0
+command	moveParagraphForward:		1	0
+attachment			1	0
+type	well-known 		1	0
+command	moveToRightEndOfLine:		1	0
+type	 		1	0
+command	moveDown:		1	0
+command	undo:		3	0
+command	moveRight:		3	0
+attachment			1	0
+attachment			1	0
+command	moveRightAndModifySelection:		1	0
+press	3 186.846 118.053 31.052 143.461		1	0
+command	moveToRightEndOfLine:		1	0
+type	quick		1	0
+type	Съешь 		1	0
+mark	ni	32 2	1	0
+type	\n		1	0
+type	我们		1	0
+select			1	0
+type	é		1	0
+type	one, two 		1	0
+command	insertNewline:		1	0
+type	👨‍👩‍👧 		1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+command	redo:		1	0
+select			1	0
+press	3 91.955 27.597 -4.042 158.624		1	0
+type	well-known 		1	0
+type	quick		1	0
+command	moveDown:		1	0
+command	undo:		3	0
+command	moveToEndOfDocument:		3	0
+type	the 		1	0
+command	moveRightAndModifySelection:		1	0
+type	👍🏽		1	0
+command	moveToEndOfDocument:		1	0
+type	👨‍👩‍👧 		1	0
+command	moveToLeftEndOfLine:		1	0
+attachment			1	0
+select			1	0
+type	the 		1	0
+command	moveLeftAndModifySelection:		1	0
+type	ещё		1	0
+command	moveToLeftEndOfLine:		1	0
+press	3 195.043 30.19		1	0
+command	moveToEndOfDocument:		1	0
+press	3 218.654 69.038 61.8 43.588		1	0
+type	ещё		1	0
+mark			1	0
+type	👨‍👩‍👧 		1	0
+type	one, two 		1	0
+command	moveLeft:		1	0
+command	undo:		3	0
+type	Съешь 		1	0
+attachment			1	0
+press	1 128.662 8.255		1	0
+press	1 194.433 57.578		1	0
+command	moveLeft:		1	0
+command	undo:		3	0
+command	redo:		1	0
+command	insertNewline:		1	0
+type	天气很好，		1	0
+type	one, two 		1	0
+type	👨‍👩‍👧 		1	0
+command	moveToLeftEndOfLine:		1	0
+press	1 164.649 79.908 131.486 91.819		1	0
+command	undo:		3	0
+command	deleteForward:		1	0
+type	👍🏽		1	0
+command	moveToLeftEndOfLine:		1	0
+type	天气很好，		1	0
+command	cut:		1	0
+command	deleteBackward:		1	0
+command	moveToRightEndOfLine:		1	0
+type	ещё		1	0
+command	moveToRightEndOfLine:		1	0
+command	cut:		1	0
+command	moveLeft:		1	0
+type	 		1	0
+select			1	0
+type	\n		1	0
+type	ещё		1	0
+press	3 54.137 4.025		1	0
+command	moveParagraphForward:		1	0
+type	quick		1	0
+command	moveDown:		1	0
+press	3 20.569 12.403 151.831 6.588		1	0
+press	1 69.399 151.591		1	0
+type	\n		1	0
+command	moveToEndOfLine:		1	0
+command	moveUpAndModifySelection:		1	0
+command	moveDown:		1	0
+command	undo:		3	0
+mark	n	71 1	3	0
+type	\n		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+type	one, two 		1	0
+select			1	0
+type	👨‍👩‍👧 		1	0
+command	moveParagraphForward:		1	0
+type	ещё		1	0
+command	moveLeft:		1	0
+type	the 		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	undo:		3	0
+type	 		1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+type	天气很好，		1	0
+command	deleteBackward:		1	0
+command	moveParagraphForward:		1	0
+command	moveDownAndModifySelection:		1	0
+select			1	0
+select			1	0
+type	\n		1	0
+command	moveToEndOfDocument:		1	0
+type	我们		1	0
+type	ещё		1	0
+command	moveLeftAndModifySelection:		1	0
+type	我们		1	0
+command	deleteToEndOfLine:		1	0
+command	deleteBackward:		1	0
+command	moveToBeginningOfLine:		1	0
+type	Съешь 		1	0
+press	1 209.175 49.412		1	0
+type	quick		1	0
+type	天气很好，		1	0
+press	3 188.391 159.509 154.722 -2.494		1	0
+type	well-known 		1	0
+command	moveDown:		1	0
+command	moveLeftAndModifySelection:		1	0
+mark	ni	10 2	1	0
+attachment			1	0
+type	\n		1	0
+command	moveToEndOfLine:		1	0
+type	well-known 		1	0
+type	quick		1	0
+type	天气很好，		1	0
+command	moveUpAndModifySelection:		1	0
+select			1	0
+type	我们		1	0
+command	cut:		1	0
+type	the 		1	0
+round	bidi	62
+press	1 113.688 117.919		0	0
+command	moveToBeginningOfLine:		0	0
+command	moveParagraphForward:		0	0
+type	العربية 		1	0
+type	 abc		1	0
+command	insertNewline:		1	0
+type	 שלום		1	0
+type	 שלום		1	0
+type	 שלום		1	0
+type	עולם		1	0
+command	undo:		2	0
+type	עולם		1	0
+command	deleteForward:		1	0
+command	deleteForward:		1	0
+command	moveParagraphForward:		1	0
+command	moveToRightEndOfLine:		1	0
+type	مرحبا 		1	0
+type	(123) 		1	0
+type	123		1	0
+type	123		1	0
+type	\n		1	0
+type	עולם		1	0
+type	 abc		1	0
+command	undo:		3	0
+type	مرحبا 		1	0
+type	123		1	0
+command	deleteToEndOfLine:		1	0
+type	لا		1	0
+command	undo:		3	0
+command	cut:		3	0
+command	moveLeftAndModifySelection:		3	0
+command	undo:		3	0
+select			3	0
+command	insertNewline:		1	0
+type	עולם		1	0
+type	لا		1	0
+type	(123) 		1	0
+command	insertNewline:		1	0
+select			1	0
+type	لا		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToEndOfLine:		1	0
+command	cut:		1	0
+type	مرحبا 		1	0
+select			1	0
+type	(123) 		1	0
+type	مرحبا 		1	0
+type	 שלום		1	0
+command	cut:		1	0
+type	 שלום		1	0
+command	deleteToEndOfLine:		1	0
+type	 שלום		1	0
+command	moveToEndOfLine:		1	0
+type	(123) 		1	0
+select			1	0
+type	لا		1	0
+select			1	0
+command	undo:		3	0
+command	insertNewline:		1	0
+select			1	0
+round	bidi	112
+mark	に	0 1	0	0
+command	moveToBeginningOfLine:		1	0
+type	123		1	0
+command	insertNewline:		1	0
+select			1	0
+type	123		1	0
+mark	مر	4 2	1	0
+command	moveDownAndModifySelection:		1	0
+command	deleteBackward:		1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+type	123		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+mark			1	0
+command	deleteForward:		1	0
+command	moveParagraphForward:		1	0
+command	moveDown:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveRight:		1	0
+type	\n		1	0
+type	\n		1	0
+command	insertNewline:		1	0
+command	moveToEndOfLine:		1	0
+press	1 101.742 111.207		1	0
+press	3 134.242 62.468 8.237 120.539		1	0
+select			1	0
+command	moveUpAndModifySelection:		1	0
+type	123		1	0
+command	undo:		3	0
+command	moveParagraphForward:		3	0
+press	3 52.31 80.825 23.375 160.856		3	0
+press	3 139.811 33.197 95.082 3.814		3	0
+command	moveToRightEndOfLine:		3	0
+type	\n		1	0
+select			1	0
+command	moveParagraphForward:		1	0
+type	 שלום		1	0
+command	deleteForward:		1	0
+type	مرحبا 		1	0
+select			1	0
+type	 abc		1	0
+command	deleteForward:		1	0
+type	(123) 		1	0
+type	עולם		1	0
+type	مرحبا 		1	0
+type	مرحبا 		1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+type	مرحبا 		1	0
+command	deleteForward:		1	0
+command	moveToEndOfDocument:		1	0
+type	(123) 		1	0
+command	moveToEndOfLine:		1	0
+type	\n		1	0
+type	123		1	0
+type	123		1	0
+command	redo:		1	0
+type	עולם		1	0
+command	deleteForward:		1	0
+command	moveToEndOfLine:		1	0
+select			1	0
+command	deleteForward:		1	0
+command	undo:		3	0
+type	(123) 		1	0
+mark	に	61 1	1	0
+type	\n		1	0
+type	123		1	0
+type	(123) 		1	0
+mark	مر	71 2	1	0
+command	moveToEndOfLine:		1	0
+command	undo:		3	0
+type	 שלום		1	0
+type	العربية 		1	0
+type	\n		1	0
+mark	に	85 1	1	0
+type	123		1	0
+command	moveToEndOfLine:		1	0
+type	123		1	0
+command	moveToRightEndOfLine:		1	0
+type	 abc		1	0
+type	مرحبا 		1	0
+type	\n		1	0
+type	العربية 		1	0
+select			1	0
+type	 שלום		1	0
+type	123		1	0
+command	undo:		3	0
+command	insertNewline:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	עולם		1	0
+type	 abc		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToEndOfLine:		1	0
+type	لا		1	0
+command	moveToRightEndOfLine:		1	0
+type	123		1	0
+command	moveToEndOfLine:		1	0
+type	עולם		1	0
+command	moveToEndOfDocument:		1	0
+mark	に	119 1	1	0
+mark	ni	119 2	1	0
+command	undo:		3	0
+type	مرحبا 		1	0
+command	undo:		3	0
+type	لا		1	0
+type	123		1	0
+type	 abc		1	0
+type	\n		1	0
+select			1	0
+type	123		1	0
+type	لا		1	0
+type	\n		1	0
+type	مرحبا 		1	0
+type	 שלום		1	0
+command	insertNewline:		1	0
+command	moveToBeginningOfLine:		1	0
+type	(123) 		1	0
+command	deleteForward:		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+command	undo:		3	0
+type	 abc		1	0
+type	لا		1	0
+type	العربية 		1	0
+round	bidi	227
+select			0	0
+mark	に	0 1	0	0
+mark	に	0 1	0	0
+press	3 174.291 9.091 18.387 83.458		1	0
+type	(123) 		1	0
+type	(123) 		1	0
+command	insertNewline:		1	0
+command	moveToBeginningOfLine:		1	0
+type	لا		1	0
+type	\n		1	0
+select			1	0
+type	لا		1	0
+command	undo:		3	0
+command	moveToRightEndOfLine:		3	0
+command	redo:		1	0
+select			1	0
+type	العربية 		1	0
+command	deleteBackward:		1	0
+type	עולם		1	0
+command	insertNewline:		1	0
+type	 שלום		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+mark			1	0
+type	العربية 		1	0
+mark	に	27 1	1	0
+type	العربية 		1	0
+type	العربية 		1	0
+command	redo:		1	0
+command	moveToEndOfDocument:		1	0
+type	 abc		1	0
+mark	に	55 1	1	0
+type	123		1	0
+command	cut:		1	0
+type	123		1	0
+command	undo:		3	0
+type	 abc		1	0
+type	123		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToBeginningOfLine:		1	0
+mark	ni	51 2	1	0
+command	redo:		1	0
+command	insertNewline:		1	0
+type	لا		1	0
+command	insertNewline:		1	0
+type	لا		1	0
+command	undo:		3	0
+type	123		1	0
+command	insertNewline:		1	0
+mark	مر	57 2	1	0
+command	insertNewline:		1	0
+type	(123) 		1	0
+command	deleteToEndOfLine:		1	0
+command	cut:		1	0
+type	123		1	0
+type	 שלום		1	0
+type	مرحبا 		1	0
+type	123		1	0
+command	moveParagraphForward:		1	0
+command	moveToEndOfLine:		1	0
+mark	に	81 1	1	0
+command	moveToEndOfLine:		1	0
+mark	مر	82 2	1	0
+command	insertNewline:		1	0
+command	redo:		1	0
+command	moveParagraphForward:		1	0
+command	redo:		1	0
+mark	مر	83 2	1	0
+command	undo:		3	0
+type	 abc		1	0
+type	עולם		1	0
+mark			1	0
+command	undo:		3	0
+type	لا		1	0
+command	insertNewline:		1	0
+command	undo:		3	0
+type	لا		1	0
+type	 שלום		1	0
+select			1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToEndOfLine:		1	0
+type	עולם		1	0
+type	עולם		1	0
+command	insertNewline:		1	0
+command	undo:		3	0
+command	moveToEndOfLine:		3	0
+command	moveToLeftEndOfLine:		3	0
+type	123		1	0
+command	undo:		3	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+command	moveToBeginningOfLine:		1	0
+type	(123) 		1	0
+command	undo:		3	0
+type	\n		1	0
+mark			1	0
+type	لا		1	0
+command	moveToEndOfLine:		1	0
+mark	مر	18 2	1	0
+type	لا		1	0
+type	\n		1	0
+command	moveParagraphForward:		1	0
+type	(123) 		1	0
+type	(123) 		1	0
+type	 שלום		1	0
+type	لا		1	0
+command	moveToEndOfLine:		1	0
+command	moveToEndOfLine:		1	0
+command	redo:		1	0
+type	\n		1	0
+type	123		1	0
+command	moveToBeginningOfLine:		1	0
+command	insertNewline:		1	0
+command	deleteToEndOfLine:		1	0
+round	bidi	62
+command	insertNewline:		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveLeftAndModifySelection:		1	0
+select			1	0
+type	العربية 		1	0
+type	 שלום		1	0
+type	لا		1	0
+command	insertNewline:		1	0
+type	 abc		1	0
+type	(123) 		1	0
+command	moveToRightEndOfLine:		1	0
+type	123		1	0
+type	\n		1	0
+command	redo:		1	0
+command	insertNewline:		1	0
+type	مرحبا 		1	0
+type	 abc		1	0
+type	עולם		1	0
+select			1	0
+command	moveToRightEndOfLine:		1	0
+command	undo:		3	0
+command	moveToBeginningOfLine:		3	0
+type	العربية 		1	0
+command	deleteBackward:		1	0
+command	undo:		3	0
+command	deleteToEndOfLine:		3	0
+mark	に	39 1	3	0
+type	עולם		1	0
+type	 abc		1	0
+command	insertNewline:		1	0
+mark	مر	48 2	1	0
+mark			1	0
+type	مرحبا 		1	0
+select			1	0
+type	 abc		1	0
+command	undo:		3	0
+type	العربية 		1	0
+type	العربية 		1	0
+type	(123) 		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveParagraphForward:		1	0
+type	لا		1	0
+type	العربية 		1	0
+type	 abc		1	0
+type	123		1	0
+select			1	0
+command	moveToBeginningOfLine:		1	0
+type	لا		1	0
+type	123		1	0
+command	undo:		3	0
+type	123		1	0
+command	deleteForward:		1	0
+type	123		1	0
+type	العربية 		1	0
+type	123		1	0
+type	123		1	0
+command	insertNewline:		1	0
+type	 שלום		1	0
+command	undo:		3	0
+type	עולם		1	0
+command	undo:		3	0
+command	moveToRightEndOfLine:		3	0
+command	undo:		3	0
+command	undo:		3	0
+type	123		1	0
+type	עולם		1	0
+command	deleteBackward:		1	0
+command	deleteBackward:		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+command	moveToRightEndOfLine:		1	0
+type	 abc		1	0
+command	deleteForward:		1	0
+type	עולם		1	0
+command	insertNewline:		1	0
+select			1	0
+type	لا		1	0
+type	لا		1	0
+type	مرحبا 		1	0
+select			1	0
+type	لا		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	redo:		1	0
+type	123		1	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+type	لا		1	0
+type	עולם		1	0
+type	مرحبا 		1	0
+type	 abc		1	0
+type	\n		1	0
+mark	に	87 1	1	0
+type	עולם		1	0
+mark	مر	91 2	1	0
+type	مرحبا 		1	0
+type	עולם		1	0
+type	123		1	0
+type	 שלום		1	0
+command	undo:		3	0
+type	العربية 		1	0
+command	moveToRightEndOfLine:		1	0
+type	العربية 		1	0
+select			1	0
+type	\n		1	0
+command	deleteBackward:		1	0
+type	العربية 		1	0
+select			1	0
+command	moveToEndOfDocument:		1	0
+command	moveToEndOfLine:		1	0
+type	مرحبا 		1	0
+type	123		1	0
+command	moveToLeftEndOfLine:		1	0
+type	مرحبا 		1	0
+command	moveToLeftEndOfLine:		1	0
+type	123		1	0
+command	deleteBackward:		1	0
+round	bidi	112
+type	العربية 		1	0
+type	لا		1	0
+command	moveRight:		1	0
+type	مرحبا 		1	0
+type	 שלום		1	0
+command	deleteBackward:		1	0
+type	 שלום		1	0
+command	moveToEndOfLine:		1	0
+type	 שלום		1	0
+select			1	0
+type	لا		1	0
+type	العربية 		1	0
+mark	に	19 1	1	0
+type	עולם		1	0
+type	 abc		1	0
+command	undo:		3	0
+command	deleteToEndOfLine:		1	0
+command	moveToEndOfLine:		1	0
+type	123		1	0
+select			1	0
+command	insertNewline:		1	0
+type	 abc		1	0
+type	العربية 		1	0
+type	العربية 		1	0
+type	 abc		1	0
+type	العربية 		1	0
+command	undo:		3	0
+type	مرحبا 		1	0
+command	moveToEndOfDocument:		1	0
+type	لا		1	0
+command	moveParagraphForward:		1	0
+command	insertNewline:		1	0
+command	redo:		1	0
+select			1	0
+type	עולם		1	0
+command	moveParagraphForward:		1	0
+select			1	0
+type	العربية 		1	0
+type	 שלום		1	0
+mark			1	0
+type	\n		1	0
+mark	に	29 1	1	0
+mark	に	29 1	1	0
+command	deleteBackward:		1	0
+type	 שלום		1	0
+type	 abc		1	0
+command	undo:		3	0
+type	لا		1	0
+select			1	0
+select			1	0
+command	undo:		3	0
+type	لا		1	0
+type	\n		1	0
+type	\n		1	0
+type	مرحبا 		1	0
+type	 abc		1	0
+command	deleteForward:		1	0
+mark	ni	43 2	1	0
+type	العربية 		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToEndOfLine:		1	0
+type	 שלום		1	0
+type	(123) 		1	0
+type	 שלום		1	0
+type	لا		1	0
+select			1	0
+command	undo:		3	0
+type	\n		1	0
+type	العربية 		1	0
+type	 abc		1	0
+command	deleteToEndOfLine:		1	0
+type	עולם		1	0
+mark			1	0
+command	cut:		1	0
+select			1	0
+type	لا		1	0
+type	(123) 		1	0
+command	undo:		3	0
+command	undo:		3	0
+mark			3	0
+type	لا		1	0
+mark			1	0
+command	deleteToEndOfLine:		1	0
+command	undo:		3	0
+command	moveParagraphForward:		3	0
+mark			3	0
+type	مرحبا 		1	0
+mark	に	67 1	1	0
+type	(123) 		1	0
+type	العربية 		1	0
+command	deleteForward:		1	0
+type	لا		1	0
+command	undo:		3	0
+command	moveToEndOfDocument:		3	0
+command	moveToBeginningOfLine:		3	0
+type	123		1	0
+mark	ni	64 2	1	0
+select			1	0
+command	moveToBeginningOfLine:		1	0
+mark			1	0
+type	العربية 		1	0
+type	123		1	0
+command	deleteBackward:		1	0
+type	مرحبا 		1	0
+type	العربية 		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+command	insertNewline:		1	0
+command	redo:		1	0
+command	deleteForward:		1	0
+type	\n		1	0
+command	redo:		1	0
+type	\n		1	0
+mark	ni	19 2	1	0
+select			1	0
+type	(123) 		1	0
+command	moveToRightEndOfLine:		1	0
+type	 שלום		1	0
+command	moveToRightEndOfLine:		1	0
+round	bidi	227
+type	\n		1	0
+press	3 95.272 95.623 132.457 24.706		1	0
+type	لا		1	0
+type	 abc		1	0
+mark	مر	7 2	1	0
+type	 שלום		1	0
+mark			1	0
+type	עולם		1	0
+type	العربية 		1	0
+command	moveToRightEndOfLine:		1	0
+command	deleteToEndOfLine:		1	0
+mark	مر	1 2	1	0
+type	\n		1	0
+command	deleteForward:		1	0
+command	cut:		1	0
+mark	に	2 1	1	0
+command	moveLeftAndModifySelection:		1	0
+type	(123) 		1	0
+command	cut:		1	0
+command	moveLeftAndModifySelection:		1	0
+mark	に	7 1	1	0
+command	cut:		1	0
+type	 abc		1	0
+command	moveLeft:		1	0
+press	1 231.328 120.569 189.004 126.405		1	0
+type	עולם		1	0
+command	deleteBackward:		1	0
+command	redo:		1	0
+type	 שלום		1	0
+select			1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+mark			1	0
+command	moveToRightEndOfLine:		1	0
+type	العربية 		1	0
+type	لا		1	0
+type	(123) 		1	0
+type	123		1	0
+type	עולם		1	0
+command	undo:		3	0
+command	moveToBeginningOfLine:		3	0
+command	moveParagraphForward:		3	0
+command	deleteForward:		3	0
+command	moveParagraphForward:		3	0
+type	 שלום		1	0
+type	لا		1	0
+type	עולם		1	0
+command	insertNewline:		1	0
+command	moveParagraphForward:		1	0
+command	insertNewline:		1	0
+type	العربية 		1	0
+type	العربية 		1	0
+type	(123) 		1	0
+type	123		1	0
+type	עולם		1	0
+command	deleteForward:		1	0
+command	insertNewline:		1	0
+mark	ni	62 2	1	0
+type	العربية 		1	0
+mark			1	0
+type	 abc		1	0
+type	(123) 		1	0
+type	עולם		1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+mark	に	57 1	1	0
+type	لا		1	0
+command	moveToEndOfDocument:		1	0
+mark	مر	80 2	1	0
+type	 שלום		1	0
+type	 שלום		1	0
+mark			1	0
+type	עולם		1	0
+command	insertNewline:		1	0
+type	العربية 		1	0
+command	moveToLeftEndOfLine:		1	0
+type	مرحبا 		1	0
+command	insertNewline:		1	0
+command	deleteToEndOfLine:		1	0
+command	cut:		1	0
+command	cut:		1	0
+type	(123) 		1	0
+type	 שלום		1	0
+type	123		1	0
+type	 שלום		1	0
+command	deleteToEndOfLine:		1	0
+command	insertNewline:		1	0
+type	مرحبا 		1	0
+command	deleteForward:		1	0
+command	insertNewline:		1	0
+command	moveToRightEndOfLine:		1	0
+command	deleteForward:		1	0
+command	insertNewline:		1	0
+type	لا		1	0
+type	123		1	0
+type	123		1	0
+type	لا		1	0
+type	 abc		1	0
+command	moveToBeginningOfLine:		1	0
+type	لا		1	0
+type	لا		1	0
+command	redo:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	undo:		3	0
+type	مرحبا 		1	0
+command	redo:		1	0
+select			1	0
+type	(123) 		1	0
+command	insertNewline:		1	0
+type	العربية 		1	0
+command	moveToLeftEndOfLine:		1	0
+command	insertNewline:		1	0
+select			1	0
+mark	に	151 1	1	0
+round	bidi	62
+type	(123) 		1	0
+command	moveRightAndModifySelection:		1	0
+type	العربية 		1	0
+type	مرحبا 		1	0
+command	moveToRightEndOfLine:		1	0
+type	مرحبا 		1	0
+type	لا		1	0
+type	עולם		1	0
+command	moveToRightEndOfLine:		1	0
+command	redo:		1	0
+type	123		1	0
+type	العربية 		1	0
+type	עולם		1	0
+type	لا		1	0
+type	العربية 		1	0
+type	עולם		1	0
+type	\n		1	0
+type	123		1	0
+type	مرحبا 		1	0
+command	cut:		1	0
+type	(123) 		1	0
+type	123		1	0
+command	deleteToEndOfLine:		1	0
+command	deleteToEndOfLine:		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+type	(123) 		1	0
+mark	に	74 1	1	0
+command	redo:		1	0
+type	العربية 		1	0
+command	undo:		3	0
+command	redo:		1	0
+command	insertNewline:		1	0
+type	123		1	0
+type	العربية 		1	0
+command	insertNewline:		1	0
+type	 שלום		1	0
+command	redo:		1	0
+type	(123) 		1	0
+command	insertNewline:		1	0
+select			1	0
+command	insertNewline:		1	0
+type	\n		1	0
+type	(123) 		1	0
+type	لا		1	0
+mark			1	0
+type	(123) 		1	0
+type	123		1	0
+type	 שלום		1	0
+type	لا		1	0
+type	\n		1	0
+command	moveParagraphForward:		1	0
+command	moveToRightEndOfLine:		1	0
+type	(123) 		1	0
+command	moveToBeginningOfLine:		1	0
+type	لا		1	0
+select			1	0
+type	(123) 		1	0
+command	moveToRightEndOfLine:		1	0
+select			1	0
+type	 שלום		1	0
+command	undo:		3	0
+command	deleteToEndOfLine:		1	0
+type	 abc		1	0
+command	moveParagraphForward:		1	0
+type	العربية 		1	0
+select			1	0
+command	moveToBeginningOfLine:		1	0
+type	 abc		1	0
+type	 שלום		1	0
+command	redo:		1	0
+type	 abc		1	0
+type	\n		1	0
+command	insertNewline:		1	0
+type	123		1	0
+command	moveToRightEndOfLine:		1	0
+type	\n		1	0
+command	deleteForward:		1	0
+command	cut:		1	0
+type	العربية 		1	0
+mark	ni	30 2	1	0
+mark	ni	30 2	1	0
+command	undo:		3	0
+type	 שלום		1	0
+type	עולם		1	0
+command	deleteForward:		1	0
+mark			1	0
+command	undo:		3	0
+type	 שלום		1	0
+command	insertNewline:		1	0
+command	deleteBackward:		1	0
+type	 abc		1	0
+mark			1	0
+type	لا		1	0
+command	moveToEndOfLine:		1	0
+type	 abc		1	0
+command	undo:		3	0
+command	cut:		3	0
+type	مرحبا 		1	0
+mark	に	61 1	1	0
+type	עולם		1	0
+mark			1	0
+command	insertNewline:		1	0
+type	مرحبا 		1	0
+type	العربية 		1	0
+command	redo:		1	0
+type	العربية 		1	0
+select			1	0
+command	moveParagraphForward:		1	0
+type	لا		1	0
+type	עולם		1	0
+select			1	0
+type	\n		1	0
+command	moveToLeftEndOfLine:		1	0
+round	bidi	112
+type	لا		1	0
+command	moveDown:		1	0
+command	moveParagraphForward:		1	0
+type	مرحبا 		1	0
+type	العربية 		1	0
+command	moveToEndOfLine:		1	0
+command	insertNewline:		1	0
+type	(123) 		1	0
+command	moveToBeginningOfLine:		1	0
+mark	ni	17 2	1	0
+type	 שלום		1	0
+command	moveToBeginningOfLine:		1	0
+select			1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+command	cut:		1	0
+command	insertNewline:		1	0
+command	deleteBackward:		1	0
+type	لا		1	0
+type	 שלום		1	0
+command	undo:		3	0
+command	insertNewline:		1	0
+type	\n		1	0
+type	123		1	0
+type	 שלום		1	0
+select			1	0
+type	(123) 		1	0
+type	עולם		1	0
+type	\n		1	0
+command	redo:		1	0
+mark	に	46 1	1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+type	العربية 		1	0
+mark			1	0
+type	 abc		1	0
+mark			1	0
+command	undo:		3	0
+type	עולם		1	0
+command	undo:		3	0
+type	 abc		1	0
+type	 abc		1	0
+mark	ni	54 2	1	0
+type	\n		1	0
+command	undo:		3	0
+command	insertNewline:		1	0
+type	مرحبا 		1	0
+command	redo:		1	0
+type	 שלום		1	0
+type	 abc		1	0
+type	(123) 		1	0
+select			1	0
+command	moveToBeginningOfLine:		1	0
+command	undo:		3	0
+mark	مر	61 2	3	0
+type	لا		1	0
+select			1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+mark	ni	57 2	1	0
+command	moveToEndOfLine:		1	0
+command	deleteToEndOfLine:		1	0
+select			1	0
+type	123		1	0
+type	العربية 		1	0
+type	 שלום		1	0
+select			1	0
+command	deleteForward:		1	0
+command	insertNewline:		1	0
+type	 abc		1	0
+mark	مر	15 2	1	0
+type	123		1	0
+mark	に	18 1	1	0
+type	العربية 		1	0
+mark			1	0
+type	עולם		1	0
+type	123		1	0
+command	deleteBackward:		1	0
+type	لا		1	0
+type	العربية 		1	0
+type	123		1	0
+command	moveParagraphForward:		1	0
+command	cut:		1	0
+type	 שלום		1	0
+command	deleteBackward:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToEndOfDocument:		1	0
+type	العربية 		1	0
+type	123		1	0
+command	cut:		1	0
+type	עולם		1	0
+command	moveParagraphForward:		1	0
+type	123		1	0
+type	مرحبا 		1	0
+command	undo:		3	0
+type	123		1	0
+command	moveToBeginningOfLine:		1	0
+type	لا		1	0
+command	moveToRightEndOfLine:		1	0
+select			1	0
+type	العربية 		1	0
+select			1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+command	insertNewline:		1	0
+type	 abc		1	0
+command	undo:		3	0
+command	deleteForward:		1	0
+type	(123) 		1	0
+mark	ni	49 2	1	0
+round	bidi	227
+type	 abc		1	0
+type	 abc		1	0
+command	moveLeftAndModifySelection:		1	0
+type	لا		1	0
+command	moveParagraphForward:		1	0
+command	moveLeftAndModifySelection:		1	0
+type	עולם		1	0
+command	moveUpAndModifySelection:		1	0
+mark	مر	0 2	1	0
+select			1	0
+type	123		1	0
+type	123		1	0
+type	 שלום		1	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+type	 שלום		1	0
+type	123		1	0
+type	123		1	0
+type	123		1	0
+type	עולם		1	0
+command	insertNewline:		1	0
+type	مرحبا 		1	0
+type	\n		1	0
+mark	ni	40 2	1	0
+command	insertNewline:		1	0
+type	العربية 		1	0
+command	deleteBackward:		1	0
+command	deleteForward:		1	0
+command	undo:		3	0
+type	لا		1	0
+type	مرحبا 		1	0
+type	\n		1	0
+mark	ni	58 2	1	0
+type	مرحبا 		1	0
+mark			1	0
+type	עולם		1	0
+type	 שלום		1	0
+type	 abc		1	0
+type	עולם		1	0
+type	 שלום		1	0
+command	cut:		1	0
+mark	مر	86 2	1	0
+type	עולם		1	0
+select			1	0
+type	 שלום		1	0
+command	moveToEndOfLine:		1	0
+type	لا		1	0
+type	(123) 		1	0
+mark	مر	97 2	1	0
+mark	ni	97 2	1	0
+command	insertNewline:		1	0
+type	لا		1	0
+command	moveToRightEndOfLine:		1	0
+command	undo:		3	0
+command	moveToBeginningOfLine:		3	0
+type	\n		1	0
+command	deleteForward:		1	0
+command	redo:		1	0
+type	\n		1	0
+command	deleteBackward:		1	0
+command	cut:		1	0
+command	moveToEndOfDocument:		1	0
+type	(123) 		1	0
+type	\n		1	0
+type	لا		1	0
+type	 שלום		1	0
+mark			1	0
+select			1	0
+type	 שלום		1	0
+command	insertNewline:		1	0
+select			1	0
+type	 abc		1	0
+command	undo:		3	0
+type	\n		1	0
+command	cut:		1	0
+command	moveToBeginningOfLine:		1	0
+mark			1	0
+command	moveToEndOfLine:		1	0
+command	redo:		1	0
+type	(123) 		1	0
+type	\n		1	0
+type	\n		1	0
+select			1	0
+type	עולם		1	0
+type	العربية 		1	0
+command	deleteBackward:		1	0
+type	لا		1	0
+command	undo:		3	0
+select			3	0
+type	עולם		1	0
+command	moveParagraphForward:		1	0
+type	עולם		1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	עולם		1	0
+command	insertNewline:		1	0
+type	(123) 		1	0
+type	مرحبا 		1	0
+type	\n		1	0
+type	 abc		1	0
+type	مرحبا 		1	0
+type	لا		1	0
+select			1	0
+command	cut:		1	0
+type	 שלום		1	0
+type	\n		1	0
+type	العربية 		1	0
+round	bidi	62
+type	עולם		1	0
+type	עולם		1	0
+command	moveDown:		1	0
+type	العربية 		1	0
+command	deleteToEndOfLine:		1	0
+type	 שלום		1	0
+type	لا		1	0
+type	لا		1	0
+mark			1	0
+type	 שלום		1	0
+command	moveToEndOfLine:		1	0
+type	مرحبا 		1	0
+type	\n		1	0
+type	لا		1	0
+type	لا		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+type	עולם		1	0
+command	deleteForward:		1	0
+mark			1	0
+type	עולם		1	0
+type	עולם		1	0
+select			1	0
+select			1	0
+command	deleteToEndOfLine:		1	0
+command	insertNewline:		1	0
+select			1	0
+type	العربية 		1	0
+command	redo:		1	0
+select			1	0
+command	insertNewline:		1	0
+select			1	0
+type	لا		1	0
+type	עולם		1	0
+type	مرحبا 		1	0
+mark			1	0
+type	مرحبا 		1	0
+select			1	0
+mark	ni	26 2	1	0
+type	 abc		1	0
+mark	に	30 1	1	0
+command	deleteForward:		1	0
+type	 abc		1	0
+select			1	0
+select			1	0
+type	 abc		1	0
+command	moveToEndOfDocument:		1	0
+type	(123) 		1	0
+command	insertNewline:		1	0
+command	undo:		3	0
+command	deleteForward:		3	0
+type	 abc		1	0
+type	\n		1	0
+mark	مر	66 2	1	0
+type	مرحبا 		1	0
+mark	に	72 1	1	0
+type	(123) 		1	0
+type	مرحبا 		1	0
+type	مرحبا 		1	0
+command	undo:		3	0
+type	 abc		1	0
+type	עולם		1	0
+select			1	0
+select			1	0
+command	moveToLeftEndOfLine:		1	0
+type	 abc		1	0
+mark			1	0
+command	insertNewline:		1	0
+mark	مر	56 2	1	0
+type	لا		1	0
+type	(123) 		1	0
+select			1	0
+type	123		1	0
+command	insertNewline:		1	0
+command	deleteToEndOfLine:		1	0
+command	undo:		3	0
+type	العربية 		1	0
+select			1	0
+select			1	0
+mark	مر	91 2	1	0
+type	עולם		1	0
+type	עולם		1	0
+command	moveParagraphForward:		1	0
+type	123		1	0
+type	 abc		1	0
+type	لا		1	0
+command	moveToEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+mark	مر	113 2	1	0
+mark	ni	113 2	1	0
+mark			1	0
+select			1	0
+type	لا		1	0
+mark	ni	37 2	1	0
+command	deleteToEndOfLine:		1	0
+command	undo:		3	0
+type	لا		1	0
+command	moveToLeftEndOfLine:		1	0
+mark			1	0
+mark	に	44 1	1	0
+mark	ni	44 2	1	0
+mark	ni	44 2	1	0
+command	insertNewline:		1	0
+type	 abc		1	0
+type	עולם		1	0
+mark			1	0
+type	مرحبا 		1	0
+select			1	0
+type	مرحبا 		1	0
+type	العربية 		1	0
+type	\n		1	0
+command	deleteToEndOfLine:		1	0
+round	bidi	112
+command	moveDown:		0	0
+press	3 120.038 53.513 -4.236 152.44		0	0
+type	لا		1	0
+type	\n		1	0
+type	 abc		1	0
+command	deleteToEndOfLine:		1	0
+command	undo:		2	0
+command	redo:		1	0
+mark	مر	7 2	1	0
+type	لا		1	0
+type	123		1	0
+type	 abc		1	0
+mark	مر	16 2	1	0
+command	deleteBackward:		1	0
+type	(123) 		1	0
+mark	ni	23 2	1	0
+command	moveToLeftEndOfLine:		1	0
+type	 abc		1	0
+mark			1	0
+type	لا		1	0
+type	 שלום		1	0
+mark	ni	24 2	1	0
+mark	ni	24 2	1	0
+type	\n		1	0
+select			1	0
+command	deleteForward:		1	0
+select			1	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+type	العربية 		1	0
+command	moveParagraphForward:		1	0
+type	لا		1	0
+command	redo:		1	0
+command	insertNewline:		1	0
+command	cut:		1	0
+command	insertNewline:		1	0
+command	redo:		1	0
+type	123		1	0
+type	العربية 		1	0
+command	moveToEndOfDocument:		1	0
+type	123		1	0
+command	insertNewline:		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+type	(123) 		1	0
+select			1	0
+select			1	0
+type	\n		1	0
+select			1	0
+mark	に	17 1	1	0
+command	undo:		3	0
+type	עולם		1	0
+type	مرحبا 		1	0
+command	moveToEndOfLine:		1	0
+command	deleteBackward:		1	0
+type	123		1	0
+command	moveToEndOfLine:		1	0
+command	cut:		1	0
+type	 abc		1	0
+type	مرحبا 		1	0
+type	עולם		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+mark	مر	81 2	1	0
+mark	に	81 1	1	0
+command	deleteBackward:		1	0
+command	insertNewline:		1	0
+command	moveToLeftEndOfLine:		1	0
+mark			1	0
+type	 שלום		1	0
+type	עולם		1	0
+type	\n		1	0
+type	لا		1	0
+type	العربية 		1	0
+type	עולם		1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+type	 שלום		1	0
+mark	ni	86 2	1	0
+type	123		1	0
+type	 שלום		1	0
+type	 שלום		1	0
+type	 שלום		1	0
+type	 שלום		1	0
+type	العربية 		1	0
+command	moveToEndOfLine:		1	0
+command	cut:		1	0
+type	العربية 		1	0
+mark	مر	125 2	1	0
+type	 שלום		1	0
+command	moveToBeginningOfLine:		1	0
+type	עולם		1	0
+command	moveToEndOfDocument:		1	0
+type	 abc		1	0
+mark	مر	167 2	1	0
+command	undo:		3	0
+command	moveToEndOfDocument:		3	0
+command	insertNewline:		1	0
+command	deleteBackward:		1	0
+type	العربية 		1	0
+type	 abc		1	0
+select			1	0
+command	undo:		3	0
+command	insertNewline:		1	0
+mark	ni	168 2	1	0
+command	moveToEndOfDocument:		1	0
+type	עולם		1	0
+type	العربية 		1	0
+type	العربية 		1	0
+type	لا		1	0
+type	مرحبا 		1	0
+round	bidi	227
+command	insertNewline:		1	0
+command	undo:		2	0
+type	 abc		1	0
+press	1 164.426 2.988		1	0
+type	123		1	0
+command	moveLeftAndModifySelection:		1	0
+command	moveToEndOfDocument:		1	0
+command	moveRightAndModifySelection:		1	0
+command	moveRight:		1	0
+type	لا		1	0
+type	\n		1	0
+command	moveToRightEndOfLine:		1	0
+command	insertNewline:		1	0
+type	עולם		1	0
+type	 שלום		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+command	insertNewline:		1	0
+type	\n		1	0
+type	مرحبا 		1	0
+mark			1	0
+command	deleteBackward:		1	0
+type	123		1	0
+mark	に	30 1	1	0
+type	(123) 		1	0
+command	deleteForward:		1	0
+command	redo:		1	0
+type	مرحبا 		1	0
+type	مرحبا 		1	0
+type	123		1	0
+command	moveToRightEndOfLine:		1	0
+command	insertNewline:		1	0
+command	redo:		1	0
+type	 abc		1	0
+type	עולם		1	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+command	moveParagraphForward:		1	0
+type	\n		1	0
+type	 שלום		1	0
+mark			1	0
+type	\n		1	0
+type	עולם		1	0
+command	deleteBackward:		1	0
+command	deleteForward:		1	0
+select			1	0
+type	العربية 		1	0
+type	لا		1	0
+type	 abc		1	0
+mark			1	0
+type	 abc		1	0
+type	(123) 		1	0
+command	moveToEndOfDocument:		1	0
+command	deleteBackward:		1	0
+type	 abc		1	0
+type	العربية 		1	0
+command	deleteBackward:		1	0
+command	moveToEndOfLine:		1	0
+mark	に	96 1	1	0
+type	مرحبا 		1	0
+command	moveToBeginningOfLine:		1	0
+type	(123) 		1	0
+command	undo:		3	0
+type	 abc		1	0
+mark	ni	87 2	1	0
+type	 abc		1	0
+type	עולם		1	0
+type	 שלום		1	0
+type	עולם		1	0
+command	redo:		1	0
+type	العربية 		1	0
+type	123		1	0
+type	 שלום		1	0
+type	 abc		1	0
+type	(123) 		1	0
+command	moveToEndOfLine:		1	0
+type	 abc		1	0
+type	עולם		1	0
+command	deleteBackward:		1	0
+select			1	0
+type	עולם		1	0
+type	لا		1	0
+select			1	0
+type	 abc		1	0
+type	 שלום		1	0
+command	cut:		1	0
+type	العربية 		1	0
+type	(123) 		1	0
+command	insertNewline:		1	0
+type	 שלום		1	0
+type	مرحبا 		1	0
+command	undo:		3	0
+type	 abc		1	0
+command	deleteForward:		1	0
+type	 שלום		1	0
+command	cut:		1	0
+type	(123) 		1	0
+mark	ni	77 2	1	0
+type	\n		1	0
+type	مرحبا 		1	0
+mark	مر	84 2	1	0
+command	moveParagraphForward:		1	0
+command	deleteBackward:		1	0
+command	undo:		3	0
+mark	مر	95 2	3	0
+type	 שלום		1	0
+mark	مر	100 2	1	0
+type	لا		1	0
+command	moveToLeftEndOfLine:		1	0
+type	مرحبا 		1	0
+type	العربية 		1	0
+command	moveToEndOfLine:		1	0
+round	both	62
+type	 		1	0
+select			1	0
+command	insertNewline:		1	0
+mark	に	1 1	1	0
+type	لا		1	0
+type	(123) 		1	0
+command	moveToBeginningOfLine:		1	0
+type	 שלום		1	0
+command	moveParagraphForward:		1	0
+command	cut:		1	0
+command	moveToBeginningOfLine:		1	0
+type	العربية 		1	0
+mark			1	0
+type	لا		1	0
+type	\n		1	0
+command	cut:		1	0
+type	עולם		1	0
+type	لا		1	0
+mark			1	0
+type	العربية 		1	0
+type	 		1	0
+type	 שלום		1	0
+command	redo:		1	0
+type	مرحبا 		1	0
+mark	ni	48 2	1	0
+command	cut:		1	0
+type	the 		1	0
+select			1	0
+type	مرحبا 		1	0
+command	moveParagraphForward:		1	0
+command	moveToEndOfDocument:		1	0
+type	👨‍👩‍👧 		1	0
+type	\n		1	0
+type	עולם		1	0
+type	Съешь 		1	0
+type	עולם		1	0
+command	moveParagraphForward:		1	0
+select			1	0
+type	العربية 		1	0
+type	\n		1	0
+type	我们		1	0
+command	moveToBeginningOfLine:		1	0
+type	well-known 		1	0
+type	 		1	0
+type	well-known 		1	0
+command	moveToRightEndOfLine:		1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+mark	مر	31 2	1	0
+type	the 		1	0
+mark			1	0
+command	moveToEndOfDocument:		1	0
+mark	مر	112 2	1	0
+type	 		1	0
+select			1	0
+mark			1	0
+command	redo:		1	0
+type	\n		1	0
+command	insertNewline:		1	0
+command	moveToLeftEndOfLine:		1	0
+mark	に	31 1	1	0
+type	👨‍👩‍👧 		1	0
+type	(123) 		1	0
+command	insertNewline:		1	0
+type	123		1	0
+type	 abc		1	0
+select			1	0
+command	moveToLeftEndOfLine:		1	0
+mark	ni	47 2	1	0
+command	redo:		1	0
+type	(123) 		1	0
+type	עולם		1	0
+type	עולם		1	0
+command	undo:		3	0
+type	quick		1	0
+command	insertNewline:		1	0
+command	cut:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	undo:		3	0
+select			3	0
+type	我们		1	0
+mark	に	87 1	1	0
+command	moveToRightEndOfLine:		1	0
+type	لا		1	0
+type	👍🏽		1	0
+mark	ni	101 2	1	0
+type	quick		1	0
+command	undo:		3	0
+type	é		1	0
+mark	に	103 1	1	0
+type	the 		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+type	Съешь 		1	0
+command	moveToRightEndOfLine:		1	0
+type	 abc		1	0
+type	(123) 		1	0
+type	 שלום		1	0
+type	👍🏽		1	0
+command	moveToLeftEndOfLine:		1	0
+type	the 		1	0
+type	(123) 		1	0
+type	Съешь 		1	0
+command	undo:		3	0
+type	ещё		1	0
+command	moveToLeftEndOfLine:		1	0
+type	 		1	0
+type	👨‍👩‍👧 		1	0
+type	(123) 		1	0
+select			1	0
+command	moveParagraphForward:		1	0
+command	deleteToEndOfLine:		1	0
+type	quick		1	0
+mark	مر	190 2	1	0
+type	\n		1	0
+type	👨‍👩‍👧 		1	0
+command	moveToBeginningOfLine:		1	0
+type	עולם		1	0
+command	undo:		3	0
+mark	に	191 1	3	0
+command	moveToLeftEndOfLine:		1	0
+round	both	112
+type	 שלום		1	0
+command	deleteToEndOfLine:		1	0
+type	لا		1	0
+command	insertNewline:		1	0
+type	👨‍👩‍👧 		1	0
+mark	に	17 1	1	0
+command	insertNewline:		1	0
+type	(123) 		1	0
+type	(123) 		1	0
+type	لا		1	0
+mark	に	32 1	1	0
+type	我们		1	0
+type	(123) 		1	0
+type	123		1	0
+command	moveToLeftEndOfLine:		1	0
+type	 		1	0
+type	 		1	0
+type	well-known 		1	0
+command	moveToBeginningOfLine:		1	0
+type	Съешь 		1	0
+command	undo:		3	0
+select			3	0
+type	ещё		1	0
+command	redo:		1	0
+type	Съешь 		1	0
+select			1	0
+select			1	0
+mark	ni	8 2	1	0
+mark	مر	8 2	1	0
+command	moveToBeginningOfLine:		1	0
+mark	مر	8 2	1	0
+type	quick		1	0
+command	deleteForward:		1	0
+type	لا		1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveParagraphForward:		1	0
+mark	مر	17 2	1	0
+command	insertNewline:		1	0
+command	undo:		3	0
+select			3	0
+type	العربية 		1	0
+command	moveToBeginningOfLine:		1	0
+type	é		1	0
+command	deleteToEndOfLine:		1	0
+type	well-known 		1	0
+type	我们		1	0
+type	👨‍👩‍👧 		1	0
+command	redo:		1	0
+command	moveToBeginningOfLine:		1	0
+mark			1	0
+type	العربية 		1	0
+select			1	0
+command	cut:		1	0
+type	 שלום		1	0
+command	undo:		3	0
+command	insertNewline:		1	0
+type	123		1	0
+command	deleteToEndOfLine:		1	0
+type	我们		1	0
+type	\n		1	0
+command	deleteToEndOfLine:		1	0
+type	\n		1	0
+type	 abc		1	0
+type	العربية 		1	0
+command	moveToBeginningOfLine:		1	0
+select			1	0
+command	moveToRightEndOfLine:		1	0
+command	insertNewline:		1	0
+type	العربية 		1	0
+command	moveToEndOfLine:		1	0
+mark			1	0
+type	天气很好，		1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+command	deleteToEndOfLine:		1	0
+select			1	0
+command	insertNewline:		1	0
+type	Съешь 		1	0
+command	moveToLeftEndOfLine:		1	0
+command	deleteBackward:		1	0
+type	العربية 		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+type	\n		1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveParagraphForward:		1	0
+command	cut:		1	0
+command	deleteToEndOfLine:		1	0
+command	moveToBeginningOfLine:		1	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+type	quick		1	0
+command	moveToRightEndOfLine:		1	0
+command	insertNewline:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	é		1	0
+command	undo:		3	0
+type	العربية 		1	0
+mark	ni	84 2	1	0
+command	redo:		1	0
+command	deleteToEndOfLine:		1	0
+mark	ni	86 2	1	0
+type	👨‍👩‍👧 		1	0
+type	العربية 		1	0
+select			1	0
+mark			1	0
+select			1	0
+type	مرحبا 		1	0
+type	天气很好，		1	0
+command	moveParagraphForward:		1	0
+type	\n		1	0
+type	\n		1	0
+type	مرحبا 		1	0
+type	 שלום		1	0
+command	redo:		1	0
+type	 		1	0
+command	insertNewline:		1	0
+type	 abc		1	0
+round	both	227
+type	👍🏽		1	0
+command	moveToEndOfDocument:		1	0
+command	insertNewline:		1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+type	ещё		1	0
+mark			1	0
+command	moveToEndOfLine:		1	0
+command	deleteToEndOfLine:		1	0
+press	3 92.229 57.101 154.949 156.558		1	0
+select			1	0
+type	👍🏽		1	0
+type	Съешь 		1	0
+press	3 231.456 22.472		1	0
+command	undo:		3	0
+type	(123) 		1	0
+command	undo:		3	0
+type	quick		1	0
+type	ещё		1	0
+type	one, two 		1	0
+type	لا		1	0
+command	redo:		1	0
+type	one, two 		1	0
+command	insertNewline:		1	0
+select			1	0
+mark	مر	12 2	1	0
+command	moveToEndOfDocument:		1	0
+command	deleteBackward:		1	0
+command	moveLeft:		1	0
+type	quick		1	0
+command	deleteForward:		1	0
+command	moveToBeginningOfLine:		1	0
+type	the 		1	0
+type	 שלום		1	0
+type	مرحبا 		1	0
+type	مرحبا 		1	0
+command	moveToEndOfLine:		1	0
+command	redo:		1	0
+type	👨‍👩‍👧 		1	0
+command	deleteBackward:		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToEndOfLine:		1	0
+mark	مر	63 2	1	0
+type	العربية 		1	0
+type	\n		1	0
+mark	に	72 1	1	0
+command	deleteToEndOfLine:		1	0
+command	insertNewline:		1	0
+mark	ni	74 2	1	0
+command	redo:		1	0
+type	لا		1	0
+select			1	0
+type	مرحبا 		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToEndOfDocument:		1	0
+type	(123) 		1	0
+command	deleteForward:		1	0
+select			1	0
+command	insertNewline:		1	0
+command	cut:		1	0
+command	redo:		1	0
+command	moveToEndOfDocument:		1	0
+mark			1	0
+command	deleteBackward:		1	0
+type	我们		1	0
+command	insertNewline:		1	0
+type	(123) 		1	0
+command	cut:		1	0
+mark			1	0
+type	עולם		1	0
+command	redo:		1	0
+type	עולם		1	0
+command	deleteForward:		1	0
+type	 שלום		1	0
+type	 		1	0
+type	é		1	0
+type	quick		1	0
+type	123		1	0
+select			1	0
+command	moveToEndOfDocument:		1	0
+mark			1	0
+type	👨‍👩‍👧 		1	0
+type	 שלום		1	0
+select			1	0
+type	\n		1	0
+type	 abc		1	0
+command	undo:		3	0
+command	undo:		3	0
+type	123		1	0
+type	é		1	0
+mark			1	0
+command	moveToEndOfLine:		1	0
+command	moveParagraphForward:		1	0
+type	123		1	0
+type	ещё		1	0
+command	cut:		1	0
+command	moveToRightEndOfLine:		1	0
+type	我们		1	0
+type	é		1	0
+command	moveToEndOfDocument:		1	0
+command	insertNewline:		1	0
+select			1	0
+type	👨‍👩‍👧 		1	0
+type	123		1	0
+command	moveToRightEndOfLine:		1	0
+type	العربية 		1	0
+type	é		1	0
+command	redo:		1	0
+command	undo:		3	0
+type	ещё		1	0
+type	the 		1	0
+type	the 		1	0
+type	العربية 		1	0
+type	 שלום		1	0
+command	undo:		3	0
+type	👨‍👩‍👧 		1	0
+command	cut:		1	0
+type	123		1	0
+command	moveToBeginningOfLine:		1	0
+select			1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+round	both	62
+type	the 		1	0
+type	لا		1	0
+type	مرحبا 		1	0
+type	لا		1	0
+command	insertNewline:		1	0
+type	👨‍👩‍👧 		1	0
+command	deleteForward:		1	0
+type	天气很好，		1	0
+type	עולם		1	0
+mark	に	33 1	1	0
+type	👨‍👩‍👧 		1	0
+mark			1	0
+command	insertNewline:		1	0
+type	\n		1	0
+select			1	0
+command	moveToEndOfDocument:		1	0
+command	cut:		1	0
+type	👍🏽		1	0
+command	moveToEndOfDocument:		1	0
+type	é		1	0
+command	moveToLeftEndOfLine:		1	0
+type	ещё		1	0
+command	cut:		1	0
+command	redo:		1	0
+command	moveParagraphForward:		1	0
+select			1	0
+type	 abc		1	0
+type	עולם		1	0
+command	moveToEndOfLine:		1	0
+type	\n		1	0
+command	undo:		3	0
+type	 abc		1	0
+type	 שלום		1	0
+command	deleteForward:		1	0
+command	moveParagraphForward:		1	0
+command	deleteToEndOfLine:		1	0
+command	insertNewline:		1	0
+type	مرحبا 		1	0
+type	 abc		1	0
+type	 שלום		1	0
+type	well-known 		1	0
+select			1	0
+command	insertNewline:		1	0
+mark	ni	42 2	1	0
+command	moveToLeftEndOfLine:		1	0
+type	لا		1	0
+command	moveToEndOfLine:		1	0
+type	 שלום		1	0
+type	Съешь 		1	0
+command	undo:		3	0
+command	insertNewline:		1	0
+command	redo:		1	0
+type	العربية 		1	0
+command	deleteForward:		1	0
+type	עולם		1	0
+command	undo:		3	0
+command	cut:		3	0
+type	\n		1	0
+command	moveParagraphForward:		1	0
+type	العربية 		1	0
+command	moveToEndOfLine:		1	0
+type	مرحبا 		1	0
+command	undo:		3	0
+type	لا		1	0
+mark			1	0
+type	天气很好，		1	0
+type	(123) 		1	0
+type	👍🏽		1	0
+type	لا		1	0
+command	undo:		3	0
+type	123		1	0
+command	moveParagraphForward:		1	0
+type	123		1	0
+mark			1	0
+type	我们		1	0
+type	quick		1	0
+type	\n		1	0
+select			1	0
+type	עולם		1	0
+command	undo:		3	0
+command	insertNewline:		1	0
+select			1	0
+type	 		1	0
+type	well-known 		1	0
+mark	に	31 1	1	0
+type	é		1	0
+type	the 		1	0
+type	天气很好，		1	0
+type	👍🏽		1	0
+type	one, two 		1	0
+select			1	0
+mark	ni	112 2	1	0
+type	עולם		1	0
+type	עולם		1	0
+select			1	0
+type	123		1	0
+type	quick		1	0
+type	\n		1	0
+command	deleteBackward:		1	0
+mark	ni	64 2	1	0
+command	moveParagraphForward:		1	0
+command	cut:		1	0
+command	moveToEndOfDocument:		1	0
+command	redo:		1	0
+command	redo:		1	0
+type	 שלום		1	0
+select			1	0
+type	é		1	0
+select			1	0
+command	deleteForward:		1	0
+select			1	0
+command	moveToBeginningOfLine:		1	0
+mark	مر	46 2	1	0
+type	 abc		1	0
+command	deleteBackward:		1	0
+type	لا		1	0
+type	(123) 		1	0
+round	both	112
+command	moveRight:		0	0
+type	ещё		1	0
+command	moveUp:		1	0
+type	العربية 		1	0
+command	moveToEndOfLine:		1	0
+command	moveUp:		1	0
+command	moveDown:		1	0
+command	moveToLeftEndOfLine:		1	0
+mark	ni	11 2	1	0
+type	العربية 		1	0
+type	العربية 		1	0
+command	deleteForward:		1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+command	insertNewline:		1	0
+type	עולם		1	0
+type	我们		1	0
+command	deleteBackward:		1	0
+type	لا		1	0
+command	deleteForward:		1	0
+command	insertNewline:		1	0
+type	 		1	0
+type	天气很好，		1	0
+select			1	0
+type	👨‍👩‍👧 		1	0
+type	العربية 		1	0
+mark	مر	50 2	1	0
+command	deleteForward:		1	0
+type	é		1	0
+type	one, two 		1	0
+command	moveToEndOfDocument:		1	0
+type	 שלום		1	0
+select			1	0
+type	\n		1	0
+type	👍🏽		1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+command	moveToLeftEndOfLine:		1	0
+type	👍🏽		1	0
+type	 שלום		1	0
+type	ещё		1	0
+type	é		1	0
+type	(123) 		1	0
+command	moveToBeginningOfLine:		1	0
+type	(123) 		1	0
+type	the 		1	0
+command	moveToEndOfDocument:		1	0
+type	 שלום		1	0
+type	123		1	0
+type	123		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+command	deleteToEndOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+type	\n		1	0
+command	moveToRightEndOfLine:		1	0
+type	👨‍👩‍👧 		1	0
+select			1	0
+type	العربية 		1	0
+select			1	0
+command	deleteToEndOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+command	cut:		1	0
+type	well-known 		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+select			1	0
+mark			1	0
+type	Съешь 		1	0
+command	redo:		1	0
+command	deleteBackward:		1	0
+command	moveToRightEndOfLine:		1	0
+command	undo:		3	0
+command	deleteBackward:		1	0
+select			1	0
+command	moveParagraphForward:		1	0
+type	(123) 		1	0
+type	 		1	0
+type	ещё		1	0
+type	Съешь 		1	0
+select			1	0
+type	لا		1	0
+type	لا		1	0
+type	\n		1	0
+type	مرحبا 		1	0
+command	insertNewline:		1	0
+type	the 		1	0
+type	مرحبا 		1	0
+select			1	0
+mark	に	20 1	1	0
+type	\n		1	0
+mark	ni	21 2	1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+command	redo:		1	0
+command	undo:		3	0
+type	é		1	0
+command	undo:		3	0
+command	moveToEndOfLine:		3	0
+type	é		1	0
+command	insertNewline:		1	0
+type	(123) 		1	0
+type	👍🏽		1	0
+command	cut:		1	0
+mark	ni	44 2	1	0
+type	👍🏽		1	0
+type	 abc		1	0
+command	undo:		3	0
+type	Съешь 		1	0
+command	deleteForward:		1	0
+command	deleteBackward:		1	0
+command	deleteForward:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	我们		1	0
+command	moveParagraphForward:		1	0
+round	both	227
+command	deleteToEndOfLine:		0	0
+select			0	0
+type	quick		1	0
+type	العربية 		1	0
+type	مرحبا 		1	0
+type	one, two 		1	0
+command	redo:		1	0
+type	天气很好，		1	0
+select			1	0
+type	(123) 		1	0
+select			1	0
+type	the 		1	0
+type	العربية 		1	0
+type	the 		1	0
+select			1	0
+type	ещё		1	0
+command	moveToRightEndOfLine:		1	0
+type	مرحبا 		1	0
+type	one, two 		1	0
+command	deleteToEndOfLine:		1	0
+mark	に	53 1	1	0
+type	Съешь 		1	0
+type	עולם		1	0
+type	مرحبا 		1	0
+select			1	0
+type	我们		1	0
+mark	ni	51 2	1	0
+mark			1	0
+command	insertNewline:		1	0
+type	 		1	0
+select			1	0
+type	👨‍👩‍👧 		1	0
+command	insertNewline:		1	0
+command	moveToBeginningOfLine:		1	0
+select			1	0
+command	undo:		3	0
+command	cut:		1	0
+mark	مر	24 2	1	0
+command	redo:		1	0
+type	👍🏽		1	0
+type	👍🏽		1	0
+type	\n		1	0
+command	moveToLeftEndOfLine:		1	0
+mark	ni	35 2	1	0
+command	moveToBeginningOfLine:		1	0
+mark			1	0
+type	لا		1	0
+command	redo:		1	0
+command	deleteForward:		1	0
+type	\n		1	0
+type	é		1	0
+type	ещё		1	0
+select			1	0
+type	天气很好，		1	0
+select			1	0
+type	العربية 		1	0
+mark	に	12 1	1	0
+type	well-known 		1	0
+command	insertNewline:		1	0
+type	the 		1	0
+type	quick		1	0
+type	👨‍👩‍👧 		1	0
+type	(123) 		1	0
+command	cut:		1	0
+type	the 		1	0
+select			1	0
+select			1	0
+type	我们		1	0
+type	\n		1	0
+mark			1	0
+type	Съешь 		1	0
+type	 		1	0
+mark	に	117 1	1	0
+command	deleteForward:		1	0
+mark	ni	118 2	1	0
+command	insertNewline:		1	0
+command	undo:		3	0
+type	العربية 		1	0
+type	עולם		1	0
+type	é		1	0
+mark	に	132 1	1	0
+command	moveToEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+type	עולם		1	0
+type	the 		1	0
+type	👍🏽		1	0
+command	moveToRightEndOfLine:		1	0
+command	deleteToEndOfLine:		1	0
+command	moveToBeginningOfLine:		1	0
+type	 שלום		1	0
+select			1	0
+round	both	62
+command	moveParagraphForward:		0	0
+command	moveRight:		0	0
+mark	に	0 1	0	0
+command	moveToEndOfLine:		1	0
+command	moveToEndOfLine:		1	0
+command	moveRightAndModifySelection:		1	0
+type	quick		1	0
+command	moveToLeftEndOfLine:		1	0
+type	(123) 		1	0
+command	moveToEndOfLine:		1	0
+command	moveRightAndModifySelection:		1	0
+command	cut:		1	0
+type	\n		1	0
+type	é		1	0
+command	moveDown:		1	0
+select			1	0
+mark	ni	10 2	1	0
+command	insertNewline:		1	0
+type	 		1	0
+type	(123) 		1	0
+command	undo:		3	0
+type	我们		1	0
+command	moveRightAndModifySelection:		1	0
+command	deleteToEndOfLine:		1	0
+command	undo:		3	0
+mark			3	0
+command	cut:		3	0
+press	3 42.984 151.745 -3.341 116.609		3	0
+mark	に	11 1	3	0
+select			1	0
+command	moveUp:		1	0
+command	moveParagraphForward:		1	0
+mark			1	0
+press	3 41.397 25.71 120.996 153.544		1	0
+type	ещё		1	0
+type	 abc		1	0
+command	redo:		1	0
+type	لا		1	0
+command	moveToRightEndOfLine:		1	0
+type	Съешь 		1	0
+command	deleteBackward:		1	0
+type	well-known 		1	0
+type	quick		1	0
+type	مرحبا 		1	0
+mark	に	44 1	1	0
+command	insertNewline:		1	0
+type	👍🏽		1	0
+command	redo:		1	0
+command	deleteForward:		1	0
+command	moveParagraphForward:		1	0
+select			1	0
+command	deleteBackward:		1	0
+type	👍🏽		1	0
+mark	مر	4 2	1	0
+type	👍🏽		1	0
+type	ещё		1	0
+command	insertNewline:		1	0
+command	moveToRightEndOfLine:		1	0
+type	我们		1	0
+mark	ni	18 2	1	0
+command	moveToBeginningOfLine:		1	0
+command	deleteToEndOfLine:		1	0
+select			1	0
+type	quick		1	0
+select			1	0
+type	(123) 		1	0
+mark	مر	51 2	1	0
+type	123		1	0
+command	deleteToEndOfLine:		1	0
+type	é		1	0
+type	Съешь 		1	0
+mark	ni	62 2	1	0
+type	well-known 		1	0
+command	moveToLeftEndOfLine:		1	0
+command	deleteForward:		1	0
+type	\n		1	0
+type	(123) 		1	0
+command	insertNewline:		1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+type	the 		1	0
+type	Съешь 		1	0
+select			1	0
+type	 		1	0
+type	مرحبا 		1	0
+type	مرحبا 		1	0
+mark	ni	25 2	1	0
+type	👍🏽		1	0
+mark	ni	29 2	1	0
+type	 		1	0
+type	עולם		1	0
+command	undo:		3	0
+command	moveToRightEndOfLine:		3	0
+command	cut:		3	0
+command	moveToEndOfDocument:		3	0
+mark	مر	107 2	3	0
+command	deleteToEndOfLine:		1	0
+type	 שלום		1	0
+command	undo:		3	0
+mark	ni	109 2	3	0
+command	deleteToEndOfLine:		1	0
+type	one, two 		1	0
+type	 		1	0
+command	undo:		3	0
+type	one, two 		1	0
+command	deleteToEndOfLine:		1	0
+type	ещё		1	0
+mark			1	0
+command	moveToRightEndOfLine:		1	0
+select			1	0
+command	moveParagraphForward:		1	0
+type	我们		1	0
+type	ещё		1	0
+mark	مر	42 2	1	0
+command	insertNewline:		1	0
+command	moveToBeginningOfLine:		1	0
+command	insertNewline:		1	0
+type	مرحبا 		1	0
+command	insertNewline:		1	0
+type	quick		1	0
+command	deleteForward:		1	0
+type	quick		1	0
+type	ещё		1	0
+round	both	112
+command	moveLeft:		0	0
+command	deleteToEndOfLine:		0	0
+type	the 		1	0
+press	3 111.239 47.68 119.991 47.223		1	0
+command	moveToEndOfLine:		1	0
+type	天气很好，		1	0
+command	moveDown:		1	0
+type	one, two 		1	0
+press	1 48.428 72.563 150.25 99.084		1	0
+command	deleteToEndOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+command	undo:		3	0
+type	 שלום		1	0
+type	👍🏽		1	0
+command	redo:		1	0
+command	undo:		3	0
+command	undo:		3	0
+command	moveLeft:		3	0
+select			3	0
+command	moveRightAndModifySelection:		3	0
+type	\n		1	0
+type	 abc		1	0
+command	insertNewline:		1	0
+type	עולם		1	0
+command	moveToBeginningOfLine:		1	0
+type	لا		1	0
+type	\n		1	0
+select			1	0
+mark	مر	11 2	1	0
+command	cut:		1	0
+type	Съешь 		1	0
+command	deleteBackward:		1	0
+command	undo:		3	0
+type	(123) 		1	0
+command	deleteForward:		1	0
+type	 		1	0
+mark			1	0
+type	well-known 		1	0
+select			1	0
+type	 שלום		1	0
+command	insertNewline:		1	0
+type	👨‍👩‍👧 		1	0
+select			1	0
+mark	ni	46 2	1	0
+select			1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+command	insertNewline:		1	0
+command	moveToEndOfLine:		1	0
+command	moveParagraphForward:		1	0
+type	\n		1	0
+type	 abc		1	0
+command	moveToLeftEndOfLine:		1	0
+mark			1	0
+type	Съешь 		1	0
+type	مرحبا 		1	0
+type	👨‍👩‍👧 		1	0
+select			1	0
+command	deleteForward:		1	0
+select			1	0
+select			1	0
+mark			1	0
+command	deleteForward:		1	0
+select			1	0
+type	 		1	0
+type	the 		1	0
+type	 abc		1	0
+type	quick		1	0
+select			1	0
+type	مرحبا 		1	0
+command	cut:		1	0
+select			1	0
+type	\n		1	0
+command	moveToEndOfDocument:		1	0
+type	the 		1	0
+type	עולם		1	0
+type	لا		1	0
+command	moveToBeginningOfLine:		1	0
+mark			1	0
+type	 		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+command	moveToEndOfDocument:		1	0
+select			1	0
+command	moveToLeftEndOfLine:		1	0
+command	insertNewline:		1	0
+command	moveToRightEndOfLine:		1	0
+command	insertNewline:		1	0
+type	天气很好，		1	0
+type	 abc		1	0
+type	 abc		1	0
+select			1	0
+command	redo:		1	0
+command	deleteForward:		1	0
+type	the 		1	0
+command	deleteForward:		1	0
+command	moveToEndOfLine:		1	0
+type	one, two 		1	0
+mark			1	0
+type	مرحبا 		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	ещё		1	0
+command	moveToEndOfLine:		1	0
+type	é		1	0
+type	 		1	0
+command	deleteForward:		1	0
+command	moveToRightEndOfLine:		1	0
+type	123		1	0
+type	天气很好，		1	0
+type	עולם		1	0
+type	\n		1	0
+command	deleteForward:		1	0
+command	insertNewline:		1	0
+type	لا		1	0
+round	both	227
+command	deleteBackward:		0	0
+type	\n		1	0
+type	 		1	0
+mark	に	2 1	1	0
+command	moveToEndOfLine:		1	0
+press	3 119.208 67.456		1	0
+type	well-known 		1	0
+command	undo:		3	0
+command	deleteToEndOfLine:		1	0
+select			1	0
+command	moveLeft:		1	0
+command	moveToBeginningOfLine:		1	0
+type	 abc		1	0
+press	3 30.844 157.83 152.51 74.355		1	0
+type	\n		1	0
+press	3 57.784 136.499 234.377 -1.291		1	0
+type	لا		1	0
+type	👨‍👩‍👧 		1	0
+type	é		1	0
+type	ещё		1	0
+command	deleteToEndOfLine:		1	0
+mark	ni	16 2	1	0
+type	 שלום		1	0
+command	moveDown:		1	0
+command	moveToLeftEndOfLine:		1	0
+type	quick		1	0
+command	moveToBeginningOfLine:		1	0
+command	deleteToEndOfLine:		1	0
+command	moveDownAndModifySelection:		1	0
+type	é		1	0
+type	لا		1	0
+command	moveToEndOfLine:		1	0
+type	لا		1	0
+command	moveToEndOfLine:		1	0
+type	123		1	0
+command	undo:		3	0
+type	👨‍👩‍👧 		1	0
+type	👨‍👩‍👧 		1	0
+type	Съешь 		1	0
+type	العربية 		1	0
+type	👍🏽		1	0
+command	moveDown:		1	0
+type	我们		1	0
+command	deleteToEndOfLine:		1	0
+mark	مر	44 2	1	0
+command	deleteToEndOfLine:		1	0
+command	moveRightAndModifySelection:		1	0
+type	 abc		1	0
+command	moveToEndOfDocument:		1	0
+type	well-known 		1	0
+type	the 		1	0
+command	undo:		3	0
+type	 abc		1	0
+command	moveToBeginningOfLine:		1	0
+type	ещё		1	0
+command	moveToEndOfLine:		1	0
+command	moveToEndOfDocument:		1	0
+type	天气很好，		1	0
+command	insertNewline:		1	0
+type	123		1	0
+type	مرحبا 		1	0
+command	moveToRightEndOfLine:		1	0
+type	quick		1	0
+command	moveToBeginningOfLine:		1	0
+mark	مر	62 2	1	0
+type	Съешь 		1	0
+command	cut:		1	0
+command	deleteToEndOfLine:		1	0
+select			1	0
+select			1	0
+command	undo:		3	0
+command	undo:		3	0
+type	the 		1	0
+command	deleteForward:		1	0
+type	well-known 		1	0
+mark	に	77 1	1	0
+select			1	0
+type	 abc		1	0
+command	insertNewline:		1	0
+command	deleteBackward:		1	0
+type	(123) 		1	0
+type	well-known 		1	0
+command	deleteBackward:		1	0
+type	لا		1	0
+command	deleteForward:		1	0
+type	👍🏽		1	0
+command	moveToBeginningOfLine:		1	0
+command	deleteForward:		1	0
+type	العربية 		1	0
+type	é		1	0
+select			1	0
+type	天气很好，		1	0
+mark	ni	18 2	1	0
+round	both	62
+command	moveToLeftEndOfLine:		0	0
+type	لا		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+type	(123) 		1	0
+command	undo:		3	0
+command	moveParagraphForward:		3	0
+type	\n		1	0
+select			1	0
+command	moveToEndOfDocument:		1	0
+type	天气很好，		1	0
+mark	に	7 1	1	0
+select			1	0
+type	👍🏽		1	0
+type	\n		1	0
+command	moveToLeftEndOfLine:		1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+type	 שלום		1	0
+type	天气很好，		1	0
+command	cut:		1	0
+type	the 		1	0
+command	insertNewline:		1	0
+command	moveToEndOfLine:		1	0
+type	\n		1	0
+command	cut:		1	0
+command	insertNewline:		1	0
+type	עולם		1	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+type	(123) 		1	0
+select			1	0
+command	moveToEndOfLine:		1	0
+mark	ni	36 2	1	0
+mark	に	36 1	1	0
+command	undo:		3	0
+command	moveToBeginningOfLine:		3	0
+command	insertNewline:		1	0
+command	moveParagraphForward:		1	0
+command	moveToRightEndOfLine:		1	0
+command	redo:		1	0
+type	 abc		1	0
+mark			1	0
+select			1	0
+type	天气很好，		1	0
+type	ещё		1	0
+type	天气很好，		1	0
+mark			1	0
+command	deleteToEndOfLine:		1	0
+select			1	0
+mark	ni	42 2	1	0
+command	insertNewline:		1	0
+mark	に	43 1	1	0
+command	undo:		3	0
+command	deleteBackward:		1	0
+command	redo:		1	0
+select			1	0
+command	redo:		1	0
+round	both	112
+press	3 83.887 161.695		0	0
+command	moveToBeginningOfLine:		0	0
+command	undo:		0	0
+type	我们		1	0
+type	 abc		1	0
+type	我们		1	0
+command	cut:		1	0
+press	1 101.221 111.069		1	0
+press	1 72.773 61.751		1	0
+command	deleteBackward:		1	0
+command	deleteBackward:		1	0
+command	undo:		3	0
+press	3 163.15 122.103		3	0
+type	123		1	0
+type	العربية 		1	0
+command	undo:		3	0
+type	👍🏽		1	0
+type	\n		1	0
+command	deleteToEndOfLine:		1	0
+command	moveToBeginningOfLine:		1	0
+type	👨‍👩‍👧 		1	0
+command	insertNewline:		1	0
+mark	ni	15 2	1	0
+command	undo:		3	0
+type	עולם		1	0
+command	undo:		3	0
+type	لا		1	0
+type	the 		1	0
+command	moveToRightEndOfLine:		1	0
+type	\n		1	0
+type	עולם		1	0
+type	 abc		1	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+command	insertNewline:		1	0
+command	moveParagraphForward:		1	0
+command	moveToBeginningOfLine:		1	0
+type	天气很好，		1	0
+type	\n		1	0
+mark	に	33 1	1	0
+type	 שלום		1	0
+type	(123) 		1	0
+select			1	0
+command	undo:		3	0
+type	 שלום		1	0
+type	天气很好，		1	0
+select			1	0
+type	עולם		1	0
+type	quick		1	0
+type	ещё		1	0
+type	\n		1	0
+type	ещё		1	0
+select			1	0
+type	مرحبا 		1	0
+command	moveToEndOfLine:		1	0
+command	deleteForward:		1	0
+mark	ni	46 2	1	0
+select			1	0
+command	moveToBeginningOfLine:		1	0
+mark	ni	5 2	1	0
+type	 abc		1	0
+mark			1	0
+type	 abc		1	0
+type	é		1	0
+type	well-known 		1	0
+command	deleteBackward:		1	0
+type	(123) 		1	0
+command	insertNewline:		1	0
+type	Съешь 		1	0
+command	undo:		3	0
+type	\n		1	0
+command	insertNewline:		1	0
+command	moveToBeginningOfLine:		1	0
+type	لا		1	0
+select			1	0
+type	(123) 		1	0
+type	the 		1	0
+type	(123) 		1	0
+type	👨‍👩‍👧 		1	0
+mark	مر	106 2	1	0
+command	moveToEndOfDocument:		1	0
+type	well-known 		1	0
+select			1	0
+command	moveToRightEndOfLine:		1	0
+type	well-known 		1	0
+type	well-known 		1	0
+type	123		1	0
+command	cut:		1	0
+type	لا		1	0
+type	é		1	0
+command	moveToBeginningOfLine:		1	0
+command	moveToEndOfLine:		1	0
+command	cut:		1	0
+type	👨‍👩‍👧 		1	0
+mark	ni	88 2	1	0
+type	لا		1	0
+type	123		1	0
+type	العربية 		1	0
+mark	ni	101 2	1	0
+type	Съешь 		1	0
+command	moveToEndOfDocument:		1	0
+mark			1	0
+type	👍🏽		1	0
+select			1	0
+command	deleteToEndOfLine:		1	0
+command	moveToEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	undo:		3	0
+mark	ni	121 2	3	0
+command	insertNewline:		1	0
+type	مرحبا 		1	0
+type	עולם		1	0
+mark	に	132 1	1	0
+type	é		1	0
+type	我们		1	0
+command	moveToEndOfLine:		1	0
+type	the 		1	0
+type	עולם		1	0
+command	cut:		1	0
+command	moveToEndOfDocument:		1	0
+command	undo:		3	0
+select			3	0
+command	moveToEndOfLine:		3	0
+command	moveToEndOfLine:		3	0
+type	\n		1	0
+round	both	227
+press	3 102.891 131.069 64.897 153.242		0	0
+command	moveParagraphForward:		0	0
+type	well-known 		1	0
+type	 שלום		1	0
+type	one, two 		1	0
+command	deleteBackward:		1	0
+mark			1	0
+command	moveToLeftEndOfLine:		1	0
+command	moveToRightEndOfLine:		1	0
+command	cut:		1	0
+command	moveDown:		1	0
+type	我们		1	0
+type	العربية 		1	0
+command	moveDownAndModifySelection:		1	0
+command	moveToBeginningOfLine:		1	0
+command	undo:		3	0
+command	undo:		3	0
+command	moveRight:		3	0
+mark	ni	25 2	3	0
+command	insertNewline:		1	0
+command	undo:		3	0
+type	ещё		1	0
+command	moveParagraphForward:		1	0
+command	undo:		3	0
+select			3	0
+type	مرحبا 		1	0
+command	moveDown:		1	0
+type	one, two 		1	0
+type	\n		1	0
+select			1	0
+command	undo:		3	0
+type	مرحبا 		1	0
+type	(123) 		1	0
+type	well-known 		1	0
+type	é		1	0
+type	ещё		1	0
+type	well-known 		1	0
+command	moveParagraphForward:		1	0
+type	\n		1	0
+type	Съешь 		1	0
+type	Съешь 		1	0
+type	لا		1	0
+command	moveToEndOfDocument:		1	0
+command	insertNewline:		1	0
+command	deleteToEndOfLine:		1	0
+command	moveToLeftEndOfLine:		1	0
+command	undo:		3	0
+type	العربية 		1	0
+command	moveToEndOfDocument:		1	0
+command	moveToEndOfLine:		1	0
+type	(123) 		1	0
+type	👍🏽		1	0
+mark	مر	98 2	1	0
+command	insertNewline:		1	0
+command	moveParagraphForward:		1	0
+type	Съешь 		1	0
+type	لا		1	0
+type	我们		1	0
+type	مرحبا 		1	0
+type	العربية 		1	0
+command	redo:		1	0
+type	one, two 		1	0
+type	well-known 		1	0
+type	quick		1	0
+command	deleteToEndOfLine:		1	0
+mark	に	148 1	1	0
+type	 		1	0
+mark			1	0
+type	quick		1	0
+mark			1	0
+command	cut:		1	0
+type	one, two 		1	0
+mark	に	163 1	1	0
+type	لا		1	0
+type	Съешь 		1	0
+command	deleteBackward:		1	0
+type	\n		1	0
+type	العربية 		1	0
+type	👨‍👩‍👧 		1	0
+type	 abc		1	0
+type	\n		1	0
+select			1	0
+command	deleteBackward:		1	0
+type	 שלום		1	0
+type	العربية 		1	0
+mark	ni	40 2	1	0
+mark	مر	40 2	1	0
+type	123		1	0
+command	undo:		3	0
+type	(123) 		1	0
+select			1	0
+command	moveToRightEndOfLine:		1	0
+command	redo:		1	0
+type	 abc		1	0
+type	well-known 		1	0
+command	moveToLeftEndOfLine:		1	0
+type	the 		1	0
+select			1	0
+command	cut:		1	0
+type	لا		1	0
+command	deleteForward:		1	0
+command	moveToRightEndOfLine:		1	0
+type	123		1	0
+select			1	0
+command	insertNewline:		1	0
+type	(123) 		1	0
+command	redo:		1	0
+select			1	0
+type	 abc		1	0
+type	👨‍👩‍👧 		1	0
+mark	に	23 1	1	0
+command	redo:		1	0
+type	 		1	0
+mark	مر	25 2	1	0
+command	moveToEndOfLine:		1	0
+command	insertNewline:		1	0
+type	\n		1	0
+command	moveToEndOfDocument:		1	0
+type	é		1	0
+type	 שלום		1	0

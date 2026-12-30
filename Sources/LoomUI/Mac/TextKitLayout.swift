@@ -1,146 +1,148 @@
 import AppKit
 import LoomCore
 
-final class TextKitLayout: TextEditorLayout {
-    let storage = NSTextStorage()
-    let manager = NSLayoutManager()
+final class TextKitLayout: TextEditorLines {
+    private final class Manager: NSLayoutManager {
+        weak var lines: TextKitLayout?
+
+        override func processEditing(for textStorage: NSTextStorage, edited editMask: NSTextStorageEditActions, range newCharRange: NSRange, changeInLength delta: Int, invalidatedRange: NSRange) {
+            super.processEditing(for: textStorage, edited: editMask, range: newCharRange, changeInLength: delta, invalidatedRange: invalidatedRange)
+            lines?.follow(newCharRange, delta: delta, invalidated: invalidatedRange)
+        }
+
+        override func invalidateLayout(forCharacterRange range: NSRange, actualCharacterRange actual: NSRangePointer?) {
+            super.invalidateLayout(forCharacterRange: range, actualCharacterRange: actual)
+            lines?.forget(range)
+        }
+
+        override func textContainerChangedGeometry(_ container: NSTextContainer) {
+            super.textContainerChangedGeometry(container)
+            lines?.forgetAll()
+        }
+    }
+
+    let attributed: NSTextStorage
+    let manager: NSLayoutManager
     let container: NSTextContainer
+    private var changed: NSRange?
 
     init(_ container: NSTextContainer?) {
+        let manager = Manager(), storage = NSTextStorage()
         self.container = container ?? NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        (self.manager, attributed) = (manager, storage)
         if container == nil {
             self.container.lineFragmentPadding = 0
             self.container.widthTracksTextView = false
         }
+        super.init(storage: storage)
         manager.addTextContainer(self.container)
         storage.addLayoutManager(manager)
+        manager.lines = self
     }
 
-    var text: NSAttributedString { storage }
-    func replace(_ range: NSRange, with text: NSAttributedString) { storage.replaceCharacters(in: range, with: text) }
-    func setText(_ text: NSAttributedString) { storage.setAttributedString(text) }
+    private func follow(_ range: NSRange, delta: Int, invalidated: NSRange) {
+        noteEdit(NSRange(location: range.location, length: range.length - delta), length: range.length)
+        if let known = changed {
+            let end = NSMaxRange(known) > range.location ? max(range.location, NSMaxRange(known) + delta) : NSMaxRange(known)
+            changed = NSRange(min(known.location, end)..<end)
+        }
+        forget(NSUnionRange(range, invalidated))
+    }
 
-    var width: CGFloat {
+    private func forget(_ range: NSRange) {
+        changed = changed.map { NSUnionRange($0, range) } ?? range
+        invalidate()
+    }
+
+    private func forgetAll() { forget(whole) }
+
+    override func replace(_ range: NSRange, with text: NSAttributedString) { attributed.replaceCharacters(in: range, with: text) }
+    override func setText(_ text: NSAttributedString) { attributed.setAttributedString(text) }
+
+    override var width: CGFloat {
         get { container.size.width }
         set { container.size = CGSize(width: newValue, height: CGFloat.greatestFiniteMagnitude) }
     }
 
-    var linePadding: CGFloat { container.lineFragmentPadding }
-
-    var used: CGRect {
-        complete()
-        return manager.usedRect(for: container)
+    override var padding: CGFloat {
+        get { container.lineFragmentPadding }
+        set { container.lineFragmentPadding = newValue }
     }
 
-    var lastEmptyLine: CGRect {
-        complete()
-        return manager.extraLineFragmentRect
-    }
-
-    private func complete() { manager.ensureLayout(for: container) }
-
-    func lineHeight(_ attributes: [NSAttributedString.Key: Any]) -> CGFloat {
-        manager.defaultLineHeight(for: LoomFont.attribute(attributes[.font]) ?? LoomFont.systemFont(ofSize: LoomFont.systemFontSize))
-    }
-
-    private func glyphs(_ range: NSRange) -> NSRange { manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil) }
-    private func characters(_ glyphs: NSRange) -> NSRange { manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil) }
-
-    func line(at character: Int) -> TextEditorLine {
-        complete()
-        let glyph = manager.glyphIndexForCharacter(at: character)
-        var lineGlyphs = NSRange(location: 0, length: 0)
-        let rect = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &lineGlyphs)
-        return TextEditorLine(range: characters(lineGlyphs), rect: rect, used: manager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil))
-    }
-
-    func segments(of range: NSRange) -> [TextEditorSegment] {
-        complete()
-        let glyphs = self.glyphs(range)
-        let end = min(NSMaxRange(glyphs), manager.numberOfGlyphs)
-        var segments: [TextEditorSegment] = []
-        var glyph = glyphs.location
-        while glyph < end {
-            var lineGlyphs = NSRange(location: 0, length: 0)
-            let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &lineGlyphs)
-            guard lineGlyphs.length > 0 else { break }
-            let piece = NSIntersectionRange(lineGlyphs, glyphs)
-            segments.append(TextEditorSegment(range: characters(piece), line: line, bounds: manager.boundingRect(forGlyphRange: piece, in: container),
-                                              continues: NSMaxRange(glyphs) > NSMaxRange(lineGlyphs)))
-            glyph = NSMaxRange(lineGlyphs)
+    override func given() -> TextEditorGiven? {
+        manager.ensureLayout(for: container)
+        let fonts = typingFonts, all = whole
+        let heights = CGPoint(x: manager.defaultLineHeight(for: fonts.typed), y: manager.defaultLineHeight(for: fonts.plain))
+        var lines: [TextEditorGiven.Line] = []
+        if let changed, all.length > 0 {
+            let start = min(max(0, changed.location - 1), all.length), end = min(all.length, NSMaxRange(changed) + 1)
+            let paragraphs = characters.paragraphRange(for: NSRange(location: start, length: max(0, end - start)))
+            var glyph = manager.glyphIndexForCharacter(at: min(paragraphs.location, all.length - 1))
+            while glyph < manager.numberOfGlyphs {
+                var glyphs = NSRange(location: 0, length: 0)
+                let rect = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &glyphs)
+                let range = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+                guard glyphs.length > 0, range.location < NSMaxRange(paragraphs) else { break }
+                lines.append(line(range, glyphs, rect: rect, used: manager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)))
+                glyph = NSMaxRange(glyphs)
+            }
         }
-        return segments
+        changed = nil
+        return TextEditorGiven(used: manager.usedRect(for: container), extra: manager.extraLineFragmentRect, lines: lines, heights: heights)
     }
 
-    func glyphOrigin(at character: Int) -> CGPoint {
-        complete()
-        return manager.location(forGlyphAt: manager.glyphIndexForCharacter(at: character))
+    private func line(_ range: NSRange, _ glyphs: NSRange, rect: CGRect, used: CGRect) -> TextEditorGiven.Line {
+        var cells: [TextEditorGiven.Line.Cell] = []
+        for glyph in glyphs.location..<NSMaxRange(glyphs) {
+            let letters = manager.characterRange(forGlyphRange: NSRange(location: glyph, length: 1), actualGlyphRange: nil)
+            let box = manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+            if let last = cells.last, NSIntersectionRange(last.range, letters).length > 0 {
+                cells[cells.count - 1].range = NSUnionRange(last.range, letters)
+                cells[cells.count - 1].minX = min(last.minX, box.minX)
+                cells[cells.count - 1].maxX = max(last.maxX, box.maxX)
+            } else {
+                cells.append(.init(range: letters, minX: box.minX, maxX: box.maxX, isRightToLeft: false))
+            }
+        }
+        let opening = attributed.attribute(.attachment, at: range.location, effectiveRange: nil) as? TextEditorInlineItem
+        let baseline = manager.location(forGlyphAt: glyphs.location).y - (opening?.box.baselineOffset ?? 0)
+        var line = TextEditorGiven.Line(range: range, rect: rect, used: used, baseline: baseline, cells: cells)
+        line.turn(in: attributed, origin: used.minX)
+        return line
     }
 
-    func trailingX(at character: Int) -> CGFloat {
-        complete()
-        return manager.boundingRect(forGlyphRange: NSRange(location: manager.glyphIndexForCharacter(at: character), length: 1), in: container).maxX
+    override func alignParagraphs(around range: NSRange, interfaceRightToLeft: Bool) {
+        LoomWritingDirection.alignParagraphs(attributed, around: range, interfaceRightToLeft: interfaceRightToLeft)
     }
 
-    func frame(of range: NSRange) -> CGRect? {
-        let glyphs = self.glyphs(range)
-        return glyphs.length > 0 ? manager.boundingRect(forGlyphRange: glyphs, in: container) : nil
+    override func word(at index: Int) -> NSRange { attributed.doubleClick(at: index) }
+
+    override func words(around index: Int) -> TextEditorWords {
+        let length = storage.length
+        let start = index == 0 ? 0 : attributed.nextWord(from: index, forward: false), end = index == length ? length : attributed.nextWord(from: index, forward: true)
+        return .edges(NSRange(min(start, index)..<max(end, index)))
     }
 
-    func hit(_ point: CGPoint) -> (character: Int, fraction: CGFloat) {
-        complete()
-        var fraction: CGFloat = 0
-        let glyph = manager.glyphIndex(for: point, in: container, fractionOfDistanceThroughGlyph: &fraction)
-        return (manager.characterIndexForGlyph(at: glyph), fraction)
-    }
-
-    func bidiLine(_ range: NSRange, in line: TextEditorLine) -> LoomBidiLine? {
-        Self.bidiLine(storage, range: range, full: line.range, origin: line.used.minX)
-    }
-
-    static func bidiLine(_ textStorage: NSTextStorage, range: NSRange, full: NSRange, origin: CGFloat = 0) -> LoomBidiLine? {
-        guard range.length > 0, (textStorage.string as NSString).substring(with: range).unicodeScalars.contains(where: LoomTextDirection.belongsToRightToLeftScript) else { return nil }
-        let rightToLeft = LoomWritingDirection.paragraphIsRightToLeft(textStorage, at: range.location) ?? false
-        let content = NSMutableAttributedString(attributedString: textStorage.attributedSubstring(from: range))
-        let style = NSMutableParagraphStyle()
-        style.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
-        content.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: content.length))
-        let line = LoomTypesetter.line(content)
-        let runs = line.directionRuns.filter(\.isRightToLeft).map { NSRange(location: range.location + $0.range.location, length: $0.range.length) }
-        return LoomBidiLine(range: range, full: full, rightToLeftBase: rightToLeft, rightToLeftRuns: runs) { let x = origin + line.caret(at: $0 - range.location).primary; return (x, x) }
-    }
-
-    func alignParagraphs(around range: NSRange, interfaceRightToLeft: Bool) {
-        LoomWritingDirection.alignParagraphs(storage, around: range, interfaceRightToLeft: interfaceRightToLeft)
-    }
-
-    func word(at index: Int) -> NSRange { storage.doubleClick(at: index) }
-    func nextWord(from index: Int, forward: Bool) -> Int { storage.nextWord(from: index, forward: forward) }
-
-    func underline(_ range: NSRange, _ underline: TextEditorUnderline) {
+    override func underline(_ range: NSRange, _ underline: TextEditorUnderline) {
         let style: NSUnderlineStyle = underline == .clause ? .thick : .single
         manager.addTemporaryAttribute(.underlineStyle, value: style.rawValue, forCharacterRange: range)
     }
 
-    func clearUnderlines() {
-        manager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: NSRange(location: 0, length: storage.length))
-    }
+    override func clearUnderlines() { manager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: whole) }
 
-    func flag(_ range: NSRange, _ mark: LoomTextCheckingSession.Mark) {
+    override func flag(_ range: NSRange, _ mark: LoomTextCheckingSession.Mark) {
         manager.addTemporaryAttribute(.spellingState, value: mark.rawValue, forCharacterRange: range)
     }
 
-    func clearFlags(in range: NSRange) {
-        manager.removeTemporaryAttribute(.spellingState, forCharacterRange: range)
-    }
+    override func clearFlags(in range: NSRange) { manager.removeTemporaryAttribute(.spellingState, forCharacterRange: range) }
 
-    func flagState(at index: Int) -> (state: Int, range: NSRange)? {
+    override func flagState(at index: Int) -> (state: Int, range: NSRange)? {
         var range = NSRange(location: 0, length: 0)
         let value = manager.temporaryAttribute(.spellingState, atCharacterIndex: index, effectiveRange: &range) as? Int
         return value.map { ($0, range) }
     }
 
-    func flags() -> [(mark: LoomTextCheckingSession.Mark, range: NSRange)] {
+    override func flags() -> [(mark: LoomTextCheckingSession.Mark, range: NSRange)] {
         let length = storage.length
         var flags: [(mark: LoomTextCheckingSession.Mark, range: NSRange)] = []
         var index = 0
@@ -152,6 +154,54 @@ final class TextKitLayout: TextEditorLayout {
             index = max(index + 1, NSMaxRange(run))
         }
         return flags
+    }
+}
+
+private extension TextEditorGiven.Line {
+    mutating func turn(in storage: NSTextStorage, origin: CGFloat) {
+        let text = storage.string as NSString
+        var shown = range
+        while shown.length > 0, Unicode.Scalar(text.character(at: NSMaxRange(shown) - 1)).map(TextEditorLines.lineBreaks.contains) == true { shown.length -= 1 }
+        guard shown.length > 0, text.substring(with: shown).unicodeScalars.contains(where: LoomTextDirection.belongsToRightToLeftScript) else { return }
+        let content = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: shown)), style = NSMutableParagraphStyle()
+        style.baseWritingDirection = LoomWritingDirection.paragraphIsRightToLeft(storage, at: shown.location) == true ? .rightToLeft : .leftToRight
+        content.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: content.length))
+        let laid = LoomTypesetter.line(content)
+        turned = laid.directionRuns.filter(\.isRightToLeft).map { NSRange(location: shown.location + $0.range.location, length: $0.range.length) }
+        carets = (0...shown.length).map { (shown.location + $0, origin + laid.caret(at: $0).primary) }
+        for index in cells.indices { cells[index].isRightToLeft = turned.contains { NSLocationInRange(cells[index].range.location, $0) } }
+        cells.sort { ($0.minX, $0.maxX) < ($1.minX, $1.maxX) }
+    }
+}
+
+final class TextKitCaretLine: TextEditorLines {
+    private var line: TextEditorGiven.Line?
+    let isRightToLeft: Bool
+
+    init?(_ storage: NSTextStorage, _ range: NSRange) {
+        let shown = NSTextStorage(attributedString: storage.attributedSubstring(from: range))
+        var line = TextEditorGiven.Line(range: NSRange(location: 0, length: range.length), rect: .zero, used: .zero, baseline: 0, cells: [])
+        line.turn(in: shown, origin: 0)
+        guard !line.carets.isEmpty else { return nil }
+        let places = line.carets.map(\.x), end = places.max() ?? 0, turned = line.turned
+        line.rect = CGRect(x: 0, y: 0, width: end, height: 1)
+        line.used = line.rect
+        line.cells = (0..<range.length).map { index in
+            let edges = [places[index], places[min(index + 1, places.count - 1)]]
+            return .init(range: NSRange(location: index, length: 1), minX: edges.min() ?? 0, maxX: edges.max() ?? 0, isRightToLeft: turned.contains { NSLocationInRange(index, $0) })
+        }.sorted { $0.minX < $1.minX }
+        self.line = line
+        isRightToLeft = LoomWritingDirection.paragraphIsRightToLeft(shown, at: 0) ?? false
+        super.init(storage: shown)
+    }
+
+    override func given() -> TextEditorGiven? {
+        line.map { TextEditorGiven(used: $0.used, extra: .zero, lines: [$0], heights: CGPoint(x: 1, y: 1)) }
+    }
+
+    func neighbor(of index: Int, right: Bool) -> Int? {
+        guard let pose = moved(right ? "moveRight:" : "moveLeft:", from: TextEditorPose(anchor: index, head: index), height: 0), pose.head != index else { return nil }
+        return pose.head
     }
 }
 

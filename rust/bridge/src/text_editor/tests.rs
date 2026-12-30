@@ -1,0 +1,255 @@
+use super::*;
+use crate::{DONE, REFUSED, find, free};
+
+#[derive(Default)]
+struct Packet(Output);
+
+impl Packet {
+    fn counts(mut self, counts: &[usize]) -> Self {
+        for &count in counts {
+            self.0.count(count);
+        }
+        self
+    }
+
+    fn numbers(mut self, numbers: &[f64]) -> Self {
+        for &number in numbers {
+            self.0.number(number);
+        }
+        self
+    }
+
+    fn flags(mut self, flags: &[bool]) -> Self {
+        for &flag in flags {
+            self.0.flag(flag);
+        }
+        self
+    }
+
+    fn text(mut self, text: &str) -> Self {
+        self.0.count(text.len());
+        self.0.0.extend(text.as_bytes());
+        self
+    }
+}
+
+const FONT: [f64; 7] = [10. / 0.62, 400., 15., -5., 0., -2., 1.];
+
+fn state(range: Range<usize>, text: &str, width: f64) -> Packet {
+    let units: Vec<_> = text.encode_utf16().collect();
+    let mut packet = Packet::default().counts(&[range.start, range.end, units.len()]);
+    for unit in &units {
+        packet.0.0.extend(unit.to_le_bytes());
+    }
+    let mut packet = packet.counts(&[1]).text("").text("").text("").numbers(&FONT[..2]);
+    packet = packet.counts(&[0]).flags(&[true]).numbers(&FONT[2..]);
+    packet = packet.counts(&[1, 0]).numbers(&[0.]).flags(&[false; 3]).numbers(&[0.; 9]).flags(&[false]);
+    packet = if units.is_empty() { packet.counts(&[0]) } else { packet.counts(&[1, units.len(), 0]) };
+    packet.numbers(&[width, 0.]).flags(&[false]).counts(&[0]).flags(&[false])
+}
+
+fn typed(packet: Packet) -> Vec<u8> {
+    packet.counts(&[0, 0]).numbers(&[1.]).flags(&[false, false]).0.0
+}
+
+fn opened(text: &str, width: f64) -> u64 {
+    let id = open(0, &[]).id;
+    read(lay(id, &typed(state(0..0, text, width))));
+    id
+}
+
+fn read(answer: LoomBridgeAnswer) -> Vec<u8> {
+    assert_eq!(answer.state, DONE);
+    let bytes = find::<Vec<u8>>(answer.id).unwrap().to_vec();
+    assert!(free(answer.id));
+    bytes
+}
+
+fn text(id: u64) -> String {
+    with(id, |kept: &Kept| {
+        let editor = kept.lock().unwrap();
+        editor.layout.text().string(0..editor.layout.text().len())
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_change_answers_with_the_places_of_the_text() {
+    let id = opened("abcdef\n", 40.);
+    let bytes = read(lay(id, &typed(state(1..3, "X", 40.))));
+    assert_eq!(text(id), "aXdef\n");
+    let mut answer = Input(&bytes);
+    let used = answer.some(Input::frame).unwrap().unwrap();
+    assert_eq!((used.x, used.y, used.width, used.height), (0., 0., 40., 60.));
+    let empty = answer.frame().unwrap();
+    assert_eq!((empty.y, empty.height), (40., 20.));
+    assert_eq!(answer.number(), Some(20.));
+    assert_eq!(answer.list(|_| Some(())), Some(vec![]));
+    assert_eq!(answer.list(|_| Some(())), Some(vec![]));
+    assert_eq!(answer.end(()), Some(()));
+}
+
+#[test]
+fn a_text_with_rules_answers_with_the_room_of_each_line() {
+    let id = opened("", 40.);
+    let mut packet = state(0..0, "abcdefgh\n", 40.);
+    packet.0.0.pop();
+    packet = packet.flags(&[true]).counts(&[1, 0]).numbers(&[0., 40.]);
+    packet = packet.counts(&[1, 4]).numbers(&[20., 5., 35.]).counts(&[0, 0]);
+    let bytes = read(lay(id, &typed(packet)));
+    let mut answer = Input(&bytes);
+    answer.some(Input::frame).unwrap().unwrap();
+    answer.frame().unwrap();
+    answer.number().unwrap();
+    assert_eq!(answer.list(|_| Some(())), Some(vec![]));
+    let lines = answer.list(|answer| {
+        let at = answer.count()?;
+        let mut numbers = [0.; 5];
+        for number in &mut numbers {
+            *number = answer.number()?;
+        }
+        Some((at, numbers))
+    });
+    let plain = [0., 40., 20., 0., 40.];
+    assert_eq!(lines.unwrap(), [(0, plain), (4, [0., 40., 20., 5., 35.]), (9, plain)]);
+    assert_eq!(answer.end(()), Some(()));
+}
+
+#[test]
+fn a_broken_packet_changes_nothing() {
+    let id = opened("abc", 40.);
+    let whole = typed(state(0..3, "x", 40.));
+    for end in 0..whole.len() {
+        assert_eq!(lay(id, &whole[..end]).state, REFUSED, "{end}");
+    }
+    assert_eq!(lay(id, &[&whole[..], &[0]].concat()).state, REFUSED);
+    assert_eq!(lay(id, &typed(state(0..4, "x", 40.))).state, REFUSED);
+    assert_eq!(lay(id, &typed(state(0..3, "x", f64::NAN))).state, REFUSED);
+    assert_eq!(text(id), "abc");
+    assert_eq!(lay(0, &whole).state, REFUSED);
+    read(lay(id, &whole));
+    assert_eq!(text(id), "x");
+}
+
+#[test]
+fn a_key_moves_the_caret_or_names_what_it_erases() {
+    let id = opened("ab cd\nef", 200.);
+    let ask = |name: &str, anchor: usize, head: usize| {
+        Packet::default().text(name).counts(&[anchor, head]).flags(&[false; 3])
+    };
+    let motion = |name: &str, anchor, head| ask(name, anchor, head).flags(&[false]).numbers(&[100.]).flags(&[false]).counts(&[0]).0;
+    let move_of = |name: &str, anchor, head| {
+        let bytes = read(moved(id, &motion(name, anchor, head).0));
+        let mut answer = Input(&bytes);
+        let pose = answer.some(|answer| {
+            let place = (answer.count()?, answer.count()?, answer.flag()?);
+            answer.some(Input::point).map(|goal| (place, goal.is_some()))
+        });
+        answer.end(pose.unwrap()).unwrap()
+    };
+    let deletion_of = |name: &str, anchor, head| {
+        let bytes = read(erased(id, &ask(name, anchor, head).flags(&[false]).counts(&[0]).0.0));
+        let mut answer = Input(&bytes);
+        let range = answer.some(Input::range).unwrap();
+        answer.end(range).unwrap()
+    };
+    assert_eq!(move_of("moveRight:", 1, 1), Some(((2, 2, false), false)));
+    assert_eq!(move_of("moveDown:", 1, 1), Some(((7, 7, false), true)));
+    assert_eq!(move_of("moveToEndOfLineAndModifySelection:", 1, 1), Some(((1, 5, false), false)));
+    assert_eq!(deletion_of("deleteBackward:", 2, 2), Some(1..2));
+    assert_eq!(deletion_of("deleteToEndOfLine:", 1, 1), Some(1..5));
+    for other in ["deleteBackward:", "insertNewline:"] {
+        assert_eq!(move_of(other, 1, 1), None);
+    }
+    for other in ["moveRight:", "insertNewline:"] {
+        assert_eq!(deletion_of(other, 1, 1), None);
+    }
+    assert_eq!(moved(id, &motion("moveRight:", 9, 9).0).state, REFUSED);
+    assert_eq!(erased(id, &ask("deleteBackward:", 9, 9).flags(&[false]).counts(&[0]).0.0).state, REFUSED);
+}
+
+#[test]
+fn a_point_and_a_range_have_places() {
+    let id = opened("abcdefgh\nab", 40.);
+    let bytes = read(hit(id, &Packet::default().numbers(&[27., 25.]).0.0));
+    let mut answer = Input(&bytes);
+    let found: Vec<_> = (0..4).map(|_| answer.count().unwrap()).collect();
+    assert_eq!((found, answer.flag()), (vec![7, 6, 6, 7], Some(false)));
+    let bytes = read(frames(id, &Packet::default().counts(&[2, 10]).flags(&[false]).0.0));
+    let mut answer = Input(&bytes);
+    let caret = answer.frame().unwrap();
+    assert_eq!((caret.x, caret.y, caret.width, caret.height), (20., 0., 1., 20.));
+    assert_eq!(answer.flag(), Some(false));
+    assert_eq!(answer.frame().unwrap().width, 0.);
+    let lines = answer.list(|answer| {
+        let row = answer.range()?;
+        (answer.frame()?, answer.frame()?);
+        assert_eq!(answer.number()? % 20., 15.);
+        let part = answer.range()?;
+        let place = (answer.number()?, answer.number()?);
+        answer.list(Input::range)?;
+        Some((row, part, place))
+    });
+    assert_eq!(
+        lines.unwrap(),
+        [(0..4, 2..4, (20., 20.)), (4..9, 4..9, (0., 40.)), (9..11, 9..10, (0., 10.))]
+    );
+    let bands = answer.list(Input::frame).unwrap();
+    let bands: Vec<_> = bands.iter().map(|band| (band.x, band.y, band.width)).collect();
+    assert_eq!(bands, [(20., 0., 20.), (0., 20., 40.), (0., 40., 10.)]);
+    assert_eq!(answer.end(()), Some(()));
+    assert_eq!(frames(id, &Packet::default().counts(&[2, 12]).flags(&[false]).0.0).state, REFUSED);
+}
+
+#[test]
+fn a_drawing_has_the_letters_of_its_area() {
+    let id = opened("ab\ncd", 40.);
+    let mut packet = Packet::default().numbers(&[0., 20., 40., 20., 2.]).counts(&[1, 3, 4]);
+    packet = packet.flags(&[false]);
+    let bytes = read(draw(id, &packet.0.0));
+    let mut answer = Input(&bytes);
+    assert_eq!(answer.number(), Some(20.));
+    let pieces = answer.list(|answer| {
+        let (range, origin) = (answer.range()?, answer.point()?);
+        let glyphs = answer.list(|answer| {
+            let place = (answer.count()?, answer.count()?, answer.number()?, answer.number()?);
+            let flags = (answer.flag()?, answer.flag()?, answer.flag()?);
+            assert_eq!(flags, (false, false, false));
+            Some(place)
+        });
+        Some((range, (origin.x, origin.y), glyphs?))
+    });
+    assert_eq!(pieces.unwrap(), [(3..5, (0., 35.), vec![(3, 1, 0., 10.), (4, 1, 10., 10.)])]);
+    let fills = answer.list(|answer| Some((answer.count()?, answer.frame()?))).unwrap();
+    assert_eq!((fills[0].0, fills[0].1.x, fills[0].1.width), (3, 0., 10.));
+}
+
+#[test]
+fn lines_given_by_the_mac_are_used_as_they_are() {
+    let id = open(0, &[]).id;
+    let mut packet = state(0..0, "ab\u{5d0}\n", 90.).counts(&[0, 0]).numbers(&[1.]);
+    packet = packet.flags(&[true]).numbers(&[17., 18.]).flags(&[true]);
+    packet = packet.numbers(&[0., 0., 33., 36.]).numbers(&[0., 21., 90., 15.]).counts(&[1, 0, 4]);
+    packet = packet.numbers(&[0., 0., 90., 21., 5., 0., 33., 21., 16.]).counts(&[4]);
+    for (at, left, right, rtl) in [(0, 5., 12., false), (1, 12., 20., false), (2, 20., 33., true), (3, 33., 90., false)] {
+        packet = packet.counts(&[at, at + 1]).numbers(&[left, right]).flags(&[rtl]);
+    }
+    packet = packet.counts(&[4]);
+    for (at, x) in [(0, 5.), (1, 12.), (2, 33.), (3, 20.)] {
+        packet = packet.counts(&[at]).numbers(&[x]);
+    }
+    let bytes = read(lay(id, &packet.counts(&[1, 2, 3]).0.0));
+    let mut answer = Input(&bytes);
+    assert_eq!(answer.some(Input::frame).unwrap().unwrap().height, 36.);
+    assert_eq!(answer.frame().unwrap().y, 21.);
+    assert_eq!(answer.number(), Some(17.));
+    let caret = |at: usize| {
+        let bytes = read(frames(id, &Packet::default().counts(&[at, at]).flags(&[false]).0.0));
+        let frame = Input(&bytes).frame().unwrap();
+        (frame.x, frame.y, frame.height)
+    };
+    assert_eq!([caret(1), caret(2), caret(3)], [(12., 0., 21.), (33., 0., 21.), (20., 0., 21.)]);
+    assert_eq!(caret(4), (0., 21., 17.));
+    let bytes = read(hit(id, &Packet::default().numbers(&[22., 3.]).0.0));
+    assert_eq!(Input(&bytes).count(), Some(3));
+}

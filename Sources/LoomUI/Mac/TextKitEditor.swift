@@ -6,7 +6,7 @@ public final class LoomTextKitEditor: LoomTextEditor, LoomDocumentTextInput {
     private let textKit: TextKitLayout
     private let undoHistory: EditorUndoManager
 
-    public var textStorage: NSTextStorage { textKit.storage }
+    public var textStorage: NSTextStorage { textKit.attributed }
     public var layoutManager: NSLayoutManager { textKit.manager }
     public var textContainer: NSTextContainer { textKit.container }
     public var caretColor = NSColor.textColor { didSet { refresh() } }

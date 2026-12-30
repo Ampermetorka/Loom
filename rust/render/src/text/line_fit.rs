@@ -161,7 +161,10 @@ pub fn tab_space(x: f64, word: f64, rtl: bool) -> f64 {
 }
 
 pub fn resolve_tabs(clusters: &mut [Shaped], rtl: bool) {
-    let mut x = 0.;
+    resolve_tabs_from(clusters, rtl, 0.);
+}
+
+pub fn resolve_tabs_from(clusters: &mut [Shaped], rtl: bool, mut x: f64) {
     for i in 0..clusters.len() {
         if clusters[i].tab() {
             let word = if rtl {
