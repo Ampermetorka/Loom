@@ -1603,6 +1603,75 @@ mod tests {
         assert_eq!(frame.pixels[..], pixels);
     }
 
+    use loom_runtime::display::{ShaderTexture, TextureFilter, TextureSource, TextureWrap};
+
+    fn drawn_asset(filter: TextureFilter, ink: [f32; 4], records: &[[f32; 20]], sides: [usize; 2], texels: [u8; 8]) -> Vec<u8> {
+        let input = ShaderTexture { source: TextureSource::Asset("icon".into()), wrap: TextureWrap::Clamp, filter };
+        let mut arguments = [[0.; 4]; 8];
+        arguments[0] = ink;
+        let shader = SceneShader {
+            name: "atlas".into(), arguments, seconds: 0., moving: false, passes: Vec::new(),
+            blurs: Vec::new(), starts: Vec::new(), columns: 0, textures: [Some(input), None], instances: None, placed: None, glyph_atlas: None,
+        };
+        let packed = records.concat();
+        let quads: Vec<_> = (0..records.len()).filter_map(|i| Quad::record(&packed, i, false)).collect();
+        let pictures = FillPictures { shown: [FillPicture::new(2, 1, &texels, false), None], is_moving: false };
+        let size = [sides[0] as f64, sides[1] as f64];
+        let frame = DocumentFills::draw_instances(&shader, &[], None, &packed, &quads, sides, size, None, &pictures, true).unwrap();
+        frame.pixels.to_vec()
+    }
+
+    fn record(at: [f32; 4], angle: f32, opacity: f32, rect: [f32; 4]) -> [f32; 20] {
+        let mut record = [0.; 20];
+        record[..4].copy_from_slice(&at);
+        record[4..8].copy_from_slice(&[1., angle, opacity, 0.]);
+        record[8..12].copy_from_slice(&rect);
+        record
+    }
+
+    #[test]
+    fn textured_instances_are_tinted_and_blend_in_order() {
+        let texels = [128, 0, 0, 128, 0, 0, 255, 255];
+        let one = record([0.5, 0.5, 1., 1.], 0., 1., [0.5, 0., 0.5, 1.]);
+        let both = record([1., 0.5, 2., 1.], 0., 0.5, [0., 0., 0.5, 1.]);
+        let drawn = |ink, records: &[[f32; 20]]| drawn_asset(TextureFilter::Nearest, ink, records, [2, 1], texels);
+        assert_eq!(drawn([0.; 4], &[one, both]), [64, 0, 191, 255, 64, 0, 0, 64]);
+        assert_eq!(drawn([0., 1., 0., 0.5], &[both]), [0, 32, 0, 32, 0, 32, 0, 32]);
+    }
+
+    #[test]
+    fn a_textured_instance_filters_its_asset_and_clamps_at_the_edges() {
+        let texels = [255, 0, 0, 255, 0, 0, 255, 255];
+        let whole = record([0.5, 0.5, 1., 1.], 0., 1., [0., 0., 1., 1.]);
+        let drawn = |filter, ink, record| drawn_asset(filter, ink, &[record], [1, 1], texels);
+        assert_eq!(drawn(TextureFilter::Nearest, [0.; 4], whole), [0, 0, 255, 255]);
+        assert_eq!(drawn(TextureFilter::Linear, [0.; 4], whole), [128, 0, 128, 255]);
+        let half = record([0.5, 0.5, 1., 1.], 0., 0.5, [0., 0., 1., 1.]);
+        assert_eq!(drawn(TextureFilter::Linear, [0., 1., 0., 0.5], half), [0, 64, 0, 64]);
+        let lost = record([0.5, 0.5, 1., 1.], f32::NAN, 1., [0., 0., 1., 1.]);
+        assert_eq!(drawn(TextureFilter::Linear, [0.; 4], lost), [0; 4]);
+        let at = |x, y| drawn(TextureFilter::Linear, [0.; 4], record([0.5, 0.5, 1., 1.], 0., 1., [x, y, 0., 0.]));
+        assert_eq!(at(0.5, 0.), [128, 0, 128, 255]);
+        assert_eq!(at(-10., 5.), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_sample_at_a_nonfinite_place_is_clear_and_oversize_pictures_are_refused() {
+        let input = ShaderTexture { source: TextureSource::Asset("icon".into()), wrap: TextureWrap::Clamp, filter: TextureFilter::Linear };
+        let shader = SceneShader {
+            name: "atlas".into(), arguments: Default::default(), seconds: 0., moving: false, passes: Vec::new(),
+            blurs: Vec::new(), starts: Vec::new(), columns: 0, textures: [Some(input), None], instances: None, placed: None, glyph_atlas: None,
+        };
+        let pictures = FillPictures { shown: [FillPicture::new(1, 1, &[255; 4], false), None], is_moving: false };
+        for uv in [[f32::NAN, 0.], [0., f32::INFINITY]] {
+            assert_eq!(sampled(&shader, &pictures, None, Image::Input0, uv, Detail::Level(0.)), [0.; 4]);
+        }
+        assert_eq!(rgba(&[[1., 0., 0., 0.5]], false), [255, 0, 0, 128]);
+        assert_eq!(rgba(&[[1., 0., 0., 0.5]], true), [128, 0, 0, 128]);
+        assert!(!FillPicture::fits(usize::MAX, 1));
+        assert!(!FillPicture::fits(1024, 1025));
+    }
+
     #[test]
     fn draw_step_samples_previous_fill_image_at_fractional_scale() {
         use loom_shader_program::{Expr, Function, Program, Stmt, Type};
