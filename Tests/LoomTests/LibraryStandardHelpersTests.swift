@@ -78,7 +78,7 @@ final class LibraryStandardHelpersTests: XCTestCase {
         ]
         let answered = libs.libraries.values.flatMap(\.functions).filter(libs.isAnsweredByRust)
         XCTAssertGreaterThan(answered.count, 25)
-        for function in answered {
+        for function in answered where function.kind == .pure {
             XCTAssertFalse(libs.isUnimplemented(function.name), function.name)
             XCTAssertNotEqual(libs.callPure(function.name, arguments[function.name] ?? []), .null, function.name)
         }

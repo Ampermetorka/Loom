@@ -476,9 +476,11 @@ public final class LoomLibraries {
         return asyncFunctions[name].map { !isImplemented($0) } ?? false
     }
 
-    package func isImplemented(_ f: LoomFunction) -> Bool {
+    package func isImplemented(_ f: LoomFunction) -> Bool { hasBody(f) || isAnsweredByRust(f) }
+
+    private func hasBody(_ f: LoomFunction) -> Bool {
         switch f.kind {
-        case .pure: return pure[f.name] != nil || Self.answeredByRust.contains(f.name)
+        case .pure: return pure[f.name] != nil
         case .action: return actions[f.name] != nil
         case .source: return sources[f.name] != nil
         case .async: return asyncActions[f.name] != nil
@@ -516,13 +518,15 @@ public final class LoomLibraries {
         return [first]
     }
 
-    private static let answeredByRust = Set(standard.functions.values.filter { $0.kind == .pure && standard.pure[$0.name] == nil }.map(\.name))
+    private static let answeredByRust = standard.functions.filter { !standard.hasBody($0.value) }
 
-    func isAnsweredByRust(_ f: LoomFunction) -> Bool { f.kind == .pure && pure[f.name] == nil && Self.answeredByRust.contains(f.name) }
+    func isAnsweredByRust(_ f: LoomFunction) -> Bool { Self.answeredByRust[f.name]?.kind == f.kind && !hasBody(f) }
+
+    static func clock(_ name: String) -> LoomFunction? { answeredByRust[name].flatMap { $0.kind == .pure ? nil : $0 } }
 
     public func callPure(_ name: String, _ args: [Value]) -> Value {
         if let body = pure[name] { return body(args) }
-        return functions[name].map(isAnsweredByRust) == true ? VM.library(name, args) : .null
+        return function(name, kind: .pure).map(isAnsweredByRust) == true ? VM.library(name, args) : .null
     }
 
     public func callAction(_ name: String, _ args: [Value], _ call: LoomCall) { actions[name]?(args, call) }

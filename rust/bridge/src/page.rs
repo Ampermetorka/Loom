@@ -2445,6 +2445,7 @@ fn event<'a>(
             arguments: list(args)?,
         },
         &[Input::Int(10)] => Event::Refresh,
+        &[Input::Int(13)] => Event::WallChanged,
         &[Input::Int(11), duration, delay, name, shape] => Event::Animate(Curve::new(
             curve_kind(text(name)?, list(shape)?)?,
             number(duration).filter(|&duration| duration > 0.)?,

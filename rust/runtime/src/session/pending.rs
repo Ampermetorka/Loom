@@ -2,6 +2,8 @@ use super::*;
 use crate::document::{Continuation, HostCall};
 use std::collections::BTreeMap;
 
+const LONGEST_SLEEP_MS: f64 = 3_600_000.0;
+
 #[derive(Clone)]
 struct Await {
     site: Continuation,
@@ -9,6 +11,7 @@ struct Await {
     #[cfg(feature = "probe")]
     clock_order: u64,
     captured: Vec<Value>,
+    sleeps: Vec<(u8, f64)>,
     replies: Vec<Option<Value>>,
     group: bool,
     race: bool,
@@ -33,32 +36,34 @@ impl Await {
         #[cfg(not(feature = "probe"))]
         0
     }
+
+    fn sleeping(&self) -> impl Iterator<Item = (u8, f64)> + '_ {
+        let waits = |branch: u8| self.replies.get(branch as usize).is_some_and(Option::is_none);
+        self.sleeps.iter().copied().filter(move |&(branch, _)| waits(branch))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Due {
+    Timeout(u64),
+    Sleep(u64, u8),
+    Timer(u64),
+    Clock(usize),
 }
 
 pub(super) struct ClockDelivery {
-    id: u64,
+    due: Due,
     pub(super) time: f64,
     pub(super) order: u64,
-    timer: bool,
 }
 
 impl FrameState {
     pub(super) fn next_clock_delivery(&self) -> Option<ClockDelivery> {
         self.pending
             .next()
-            .map(|(id, time, order)| ClockDelivery {
-                id,
-                time,
-                order,
-                timer: false,
-            })
             .into_iter()
-            .chain(self.timers.next().map(|(id, time, order)| ClockDelivery {
-                id,
-                time,
-                order,
-                timer: true,
-            }))
+            .chain(self.timers.next().map(|(id, time, order)| ClockDelivery { due: Due::Timer(id), time, order }))
+            .chain(self.clocks.next().map(|(index, time)| ClockDelivery { due: Due::Clock(index), time, order: 0 }))
             .min_by(|a, b| a.time.total_cmp(&b.time).then(a.order.cmp(&b.order)))
     }
 }
@@ -69,6 +74,10 @@ impl Session<'_> {
             let owner = call.exclusive.as_ref().and_then(|key| key.2.as_deref()).unwrap_or("");
             (id, call.exclusive.is_some(), call.deadline.is_finite(), owner)
         })
+    }
+
+    pub fn sleeping_calls(&self) -> usize {
+        self.frame.pending.calls.values().map(|call| call.sleeping().count()).sum()
     }
 
     pub fn set_default_await_timeout(&mut self, seconds: f64) -> Result<()> {
@@ -120,12 +129,16 @@ impl Pending {
         Ok(())
     }
 
-    fn next(&self) -> Option<(u64, f64, u64)> {
-        self.calls
-            .iter()
-            .filter(|(_, c)| c.deadline.is_finite())
-            .min_by(|a, b| a.1.deadline.total_cmp(&b.1.deadline))
-            .map(|(&id, c)| (id, c.deadline, c.order()))
+    fn next(&self) -> Option<ClockDelivery> {
+        let timeouts = self.calls.iter().map(|(&id, call)| (Due::Timeout(id), call.deadline, call));
+        let sleeps = self.calls.iter().flat_map(|(&id, call)| {
+            call.sleeping().map(move |(branch, time)| (Due::Sleep(id, branch), time, call))
+        });
+        timeouts
+            .chain(sleeps)
+            .filter(|(_, time, _)| time.is_finite())
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(due, time, call)| ClockDelivery { due, time, order: call.order() })
     }
 
     #[cfg(feature = "probe")]
@@ -298,9 +311,18 @@ impl Turn<'_, '_> {
         if !deadline.is_finite() || deadline <= pending.now {
             return Err(Error::Limit("await deadline"));
         }
+        let now = pending.now;
         #[cfg(feature = "probe")]
         let clock_order = pending.issue_clock_order(self.hosts)?;
-        pending.calls.insert(
+        let mut sleeps = Vec::new();
+        for (branch, (function, args)) in calls.iter().enumerate() {
+            if self.hosts.get(*function, Kind::Async, args.len(), self.trust)?.standard {
+                let ms = args.first().and_then(|&ms| self.values().double(ms)).filter(|ms| ms.is_finite()).unwrap_or(0.0);
+                sleeps.push((branch as u8, self.hosts.deadline(now, ms.clamp(0.0, LONGEST_SLEEP_MS) / 1000.0)));
+            }
+        }
+        let asleep: Vec<_> = sleeps.iter().map(|sleep| sleep.0).collect();
+        self.state.pending.calls.insert(
             id,
             Await {
                 site: *site,
@@ -308,6 +330,7 @@ impl Turn<'_, '_> {
                 #[cfg(feature = "probe")]
                 clock_order,
                 captured: locals.clone(),
+                sleeps,
                 replies: vec![None; calls.len()],
                 group,
                 race,
@@ -315,6 +338,9 @@ impl Turn<'_, '_> {
             },
         );
         for (i, (function, args)) in calls.into_iter().enumerate() {
+            if asleep.contains(&(i as u8)) {
+                continue;
+            }
             #[cfg(feature = "probe")]
             let clock_order = self.next_clock_order()?;
             self.state.effects.push(Effect::Await {
@@ -393,7 +419,7 @@ impl Turn<'_, '_> {
 
     fn cancel_branches(&mut self, request: u64, call: &Await) {
         for (branch, reply) in call.replies.iter().enumerate() {
-            if reply.is_none() {
+            if reply.is_none() && !call.sleeps.iter().any(|sleep| sleep.0 == branch as u8) {
                 self.state.effects.push(Effect::CancelAwait {
                     request,
                     branch: branch as u8,
@@ -428,12 +454,22 @@ impl Turn<'_, '_> {
                 break;
             }
             self.charge_clock_delivery(&mut remaining)?;
-            self.state.pending.now = if window { time } else { delivery.time };
-            let id = delivery.id;
-            if delivery.timer {
-                self.fire_timer(id)?;
-                continue;
-            }
+            self.state.pending.now = if window { time } else { delivery.time.max(self.state.pending.now) };
+            let id = match delivery.due {
+                Due::Timeout(id) => id,
+                Due::Sleep(id, branch) => {
+                    self.complete(id, branch, Ok(Input::Bool(true)))?;
+                    continue;
+                }
+                Due::Timer(id) => {
+                    self.fire_timer(id)?;
+                    continue;
+                }
+                Due::Clock(index) => {
+                    self.fire_clock(index)?;
+                    continue;
+                }
+            };
             let call = self
                 .state
                 .pending

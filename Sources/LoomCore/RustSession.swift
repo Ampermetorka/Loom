@@ -309,7 +309,7 @@ public final class LoomRustSession {
     }
 
     public func cancelPendingAwaits() {
-        _ = request([.string("cancelAwaits")])
+        release([.string("cancelAwaits")])
         cancelPageCalls()
         #if DEBUG || LOOM_DIAGNOSTICS
         diagnostics?.actionDebugger?.reset()
@@ -324,7 +324,7 @@ public final class LoomRustSession {
             let name = document.state[slot].name
             let entry = subscriptions.indices.contains(index) ? subscriptions[index] : nil
             let args = entry?.cancel == nil && sourcesStarted ? source.args.map { evaluate($0, []) } : entry?.args ?? []
-            return (document.functions[function], name, args.map(redactor.value), redactor.slot(name, slotValue(slot)), entry?.cancel != nil)
+            return (document.functions[function], name, args.map(redactor.value), redactor.slot(name, slotValue(slot)), entry?.cancel != nil || sourcesStarted && runsInRust(source))
         }
     }
 
@@ -458,7 +458,7 @@ public final class LoomRustSession {
         cancelPendingAwaits()
     }
 
-    public func cancelScheduledActions() { _ = request([.string("cancel")]); timers?.cancelAll() }
+    public func cancelScheduledActions() { release([.string("cancel")]); timers?.cancelAll() }
 
     private var successor: LoomRustSession? {
         var next = replacement
@@ -1140,8 +1140,24 @@ public final class LoomRustSession {
     private var currentBindings: LoomLibraries.Bindings? { runtime?.bindings ?? page?.bindings }
     private var origin: AnyObject? { (runtime?.delegate as AnyObject?) ?? page?.origin }
     private var timerClock: ((LoomTimerKind, Double, @escaping () -> Void) -> (() -> Void)?)? { runtime?.actionTimerClock ?? page?.actionTimerClock }
-    public var pendingAwaitCount: Int { pageCalls.count }
-    public var activeSubscriptions: Int { subscriptions.reduce(0) { $0 + ($1?.cancel == nil ? 0 : 1) } }
+    private lazy var sleeps = document.functions.contains("time.sleep")
+    private lazy var readsWall = document.functions.contains("time.now")
+    private(set) var clockNotice: LoomAlignedClock?
+    private(set) var wallTimer: DispatchSourceTimer?
+    private var wallClocks = 0 {
+        didSet {
+            clockNotice = wallClocks == 0 ? nil : clockNotice ?? LoomAlignedClock { [weak self] in _ = self?.send([.int(13)]) }
+            followWall()
+        }
+    }
+    private var moment: Value { readsWall ? .list([.double(clock), .double(LoomStandardLibrary.wallTime?() ?? Date().timeIntervalSince1970)]) : .double(clock) }
+    private var sleepingCalls: Int {
+        guard sleeps, var reply = request([.string("sleeping")]) else { return 0 }
+        return reply.count() ?? 0
+    }
+    public var pendingAwaitCount: Int { pageCalls.count + sleepingCalls }
+    public var activeSubscriptions: Int { subscriptions.indices.reduce(0) { $0 + (subscriptions[$1]?.cancel != nil || runsInRust(document.sources[$1]) ? 1 : 0) } }
+    private func runsInRust(_ source: Source) -> Bool { currentBindings?.sources[Int(source.function)] == nil && LoomLibraries.clock(document.functions[Int(source.function)]) != nil }
     private var awaitingReply = false
     weak var text: TextMeasurer?
     var measuring: [Element]?
@@ -1164,7 +1180,8 @@ public final class LoomRustSession {
         return reply?.byte() == 1
     }
     package func keepOffset(of scroll: Element) { _ = scroll.scrollInstance.map { handle?.observe([.string("keepOffset"), .int(Int(truncatingIfNeeded: $0))]) } }
-    private var cancelWake: (() -> Void)?, due = Double.infinity
+    private var cancelWake: (() -> Void)?
+    private(set) var due = Double.infinity
     package private(set) var clock = 0.0
     private var elapsed: Double { runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?.elapsed() ?? ProcessInfo.processInfo.systemUptime }
     package var onAnimation: ((Double) -> Void)?
@@ -1201,8 +1218,10 @@ public final class LoomRustSession {
             #if DEBUG
             if declared.isEmpty, trust == .app, let stubs = libraries?.stubs?() { declared = stubs.functions(named: name) }
             #endif
-            return declared.filter { trust.allows($0.access) && libraries?.isAnsweredByRust($0) != true }.map { function in
-                Value.list([.string(name), .int(Int(function.kind.rawValue)), .int(Int(function.access.rawValue)), .int(function.arity.lowerBound), .int(function.arity.upperBound)])
+            declared.removeAll { !trust.allows($0.access) }
+            let refused = declared.isEmpty && trust != .app ? LoomLibraries.clock(name) : nil
+            return (refused.map { [$0] } ?? declared.filter { libraries?.isAnsweredByRust($0) != true }).map { function in
+                Value.list([.string(name), .int(Int(function.kind.rawValue)), .int(Int((refused == nil ? function.access : .app).rawValue)), .int(function.arity.lowerBound), .int(function.arity.upperBound)])
             }
         })
     }
@@ -1509,7 +1528,7 @@ public final class LoomRustSession {
         if timers == nil, windowClock == nil, owner == nil, timerClock != nil || runtime != nil && LoomActionTimers.scheduleFactory != nil {
             timers = LoomActionTimers(clock: timerClock)
         }
-        return accept([.string("send"), .double(clock), .list(event), .bool(timers != nil)], reply: reply)
+        return accept([.string("send"), moment, .list(event), .bool(timers != nil)], reply: reply)
     }
     package static func common(_ old: [Value], _ new: [Value]) -> (head: Int, tail: Int) {
         let most = min(old.count, new.count), head = (0 ..< most).first { old[$0] != new[$0] } ?? most
@@ -1597,19 +1616,58 @@ public final class LoomRustSession {
         let cancel = cancelWake
         (due, cancelWake) = (deadline, nil)
         cancel?()
+        defer { followWall() }
         guard deadline.isFinite, page == nil || windowClock == nil else { return }
-        let item = DispatchWorkItem { [weak self] in
+        let wake = { [weak self] in
             guard let self, self.due == deadline else { return }
             self.clock = max(self.clock, deadline)
             self.schedule(.infinity)
-            if self.send([.int(2), .int(0)]).isEmpty, let runtime = self.runtime, runtime.awaitsFlush { runtime.delegate?.loomRuntimeNeedsFlush(runtime) }
+            self.wake()
         }
-        if timers == nil, let cancel = timerClock?(.after, max(0, deadline - clock), item.perform) {
+        if timers == nil, let cancel = timerClock?(.after, max(0, deadline - clock), wake) {
             cancelWake = cancel
             if let runtime { runtime.delegate?.loomRuntimeWillScheduleActions(runtime) }
         } else {
-            cancelWake = item.cancel
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - elapsed), execute: item)
+            let timer = DispatchSource.makeTimerSource(queue: .main), wait = max(0, deadline - elapsed)
+            timer.setEventHandler(handler: wake)
+            timer.schedule(deadline: .now() + wait, leeway: Self.leeway(wait))
+            timer.resume()
+            cancelWake = timer.cancel
+        }
+    }
+
+    private static func leeway(_ wait: Double) -> DispatchTimeInterval { .milliseconds(Int(min(wait * 100, 50))) }
+
+    private func followWall() {
+        wallTimer?.cancel()
+        wallTimer = nil
+        guard wallClocks > 0, cancelWake != nil, LoomStandardLibrary.wallTime == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main), deadline = due, wait = max(0, deadline - elapsed)
+        timer.setEventHandler { [weak self] in
+            if let self, self.due == deadline, deadline - self.elapsed > 0.1 { self.wake() }
+        }
+        timer.schedule(wallDeadline: .now() + wait, leeway: Self.leeway(wait))
+        timer.resume()
+        wallTimer = timer
+    }
+
+    private func watchWall(_ args: [Value], _ call: LoomCall, emit: @escaping (Value) -> Void) -> () -> Void {
+        guard args.count < 2 || args[1].isTruthy else { return {} }
+        wallClocks += 1
+        return { [weak self] in self?.wallClocks -= 1 }
+    }
+
+    private func release(_ command: [Value]) {
+        var reply = request(command)
+        if let deadline = reply?.double(), deadline > -.infinity { schedule(deadline) }
+    }
+
+    private func wake() {
+        let changed = send([.int(2), .int(0)])
+        guard let runtime else { return }
+        if changed.isEmpty, runtime.awaitsFlush { runtime.delegate?.loomRuntimeNeedsFlush(runtime) }
+        for source in document.sources where changed.contains(Int(source.slot)) && runsInRust(source) {
+            runtime.traceInput?("source", document.state[Int(source.slot)].name, [read(Int(source.slot))])
         }
     }
 
@@ -1638,7 +1696,11 @@ public final class LoomRustSession {
                 guard let id = reader.integer(8), id <= Int.max, let timers else { return nil }
                 if kind == 6 { actions.append { timers.cancel(id) }; continue }
                 guard let type = reader.byte().flatMap(LoomTimerKind.init(rawValue:)), let seconds = reader.double(), (0...3600).contains(seconds) else { return nil }
-                actions.append { timers.host(id, type, seconds) { [weak self] in _ = self?.accept([.string("tick"), .int(Int(id))]) } }
+                actions.append { timers.host(id, type, seconds) { [weak self] in
+                    guard let self else { return }
+                    self.clock = max(self.clock, self.elapsed)
+                    _ = self.accept([.string("tick"), .int(Int(id)), self.moment])
+                } }
                 continue
             }
             var request: UInt64 = 0, branch = 0, slot = 0
@@ -1718,7 +1780,7 @@ extension LoomRustSession {
         generation &+= 1
         guard !subscriptions.isEmpty else { return }
         if suspending { suspended = subscriptions.map { $0?.args ?? [] } }
-        _ = request([.string("suspend")])
+        release([.string("suspend"), .bool(suspending)])
         let old = subscriptions
         subscriptions = []
         for entry in old { entry?.cancel?() }
@@ -1730,7 +1792,8 @@ extension LoomRustSession {
         stopSources(suspending: false, restart: true)
         guard next == generation, !document.sources.isEmpty else { return }
         subscriptions = Array(repeating: nil, count: document.sources.count)
-        _ = accept([.string("resume")])
+        clock = max(clock, elapsed)
+        _ = accept([.string("resume"), moment])
         if generation == next { suspended.removeAll() }
     }
 
@@ -1776,7 +1839,7 @@ extension LoomRustSession {
             let old = subscriptions[i], previous = old?.args ?? (suspended.indices.contains(i) ? suspended[i] : nil)
             subscriptions[i] = (request, args, nil)
             old?.cancel?()
-            guard live(i, request, pageID), let subscribe = currentBindings?.sources[Int(document.sources[i].function)] else { return }
+            guard live(i, request, pageID), let subscribe = currentBindings?.sources[Int(document.sources[i].function)] ?? (!runsInRust(document.sources[i]) ? nil : name == "time.now" ? watchWall : LoomStandardLibrary.frames) else { return }
             let slotName = document.state[slot].name
             let call = LoomCall(origin: origin, current: read(slot), previous: previous, trust: trust, listOps: { [weak self] field, ops in
                 guard Thread.isMainThread, let self, self.live(i, request, pageID), !ops.isEmpty else { return false }

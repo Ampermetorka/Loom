@@ -86,7 +86,7 @@ final class ShotTests: XCTestCase {
     func testTheClockOfAWindowRunsByItself() {
         Shot.begin(drivesTimers: true)
         Shot.end()
-        XCTAssertNil(LoomStandardLibrary.hostTime)
+        XCTAssertNil(LoomStandardLibrary.wallTime)
         let clock = Clock()
         clock.advance(to: 1)
         let before = Date().timeIntervalSince1970

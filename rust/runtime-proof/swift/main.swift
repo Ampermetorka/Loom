@@ -116,9 +116,7 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
         let now = { clock() }
         registry.implement("time.media") { _ in .double(now()) }
         LoomHostMotion.now = now
-        LoomStandardLibrary.hostTime = LoomHostTime(now: now, date: { 1_700_000_000 + now() }, wait: { _,_ in {} })
-        var identifier = 0
-        LoomStandardLibrary.hostTime?.timerIdentifier = { identifier += 1; return String(identifier) }
+        LoomStandardLibrary.wallTime = { 1_700_000_000 + now() }
         let start = DispatchTime.now().uptimeNanoseconds
         var document = try Document(data: data, limits: .bundled)
         let symbols = LoomDebugSymbols()

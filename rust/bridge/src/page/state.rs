@@ -200,6 +200,19 @@ fn fit_surface(live: &mut LivePage, surface: &mut Surface, reason: &mut Reason) 
     Some(())
 }
 
+fn moment(time: Input<'_>) -> Option<(f64, Option<f64>)> {
+    Some(match time {
+        Input::List(&[now, wall]) => (number(now)?, Some(number(wall)?)),
+        now => (number(now)?, None),
+    })
+}
+
+fn deadline(live: &LivePage) -> Option<Vec<u8>> {
+    let mut writer = frame::Writer(Vec::with_capacity(8));
+    writer.floats(&[live.page.snapshot().ok()?.session.next_deadline().unwrap_or(f64::INFINITY)])?;
+    Some(writer.0)
+}
+
 pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
     reply(id, |guard, reason| {
         let live = guard.as_mut()?;
@@ -746,11 +759,38 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.with_session(|s| s.replace_bindings(&bindings)).ok()?;
                     return Some(vec![1]);
                 }
-                [Input::Text("suspend")] => {
+                [Input::Text("suspend"), ref kept @ ..] => {
                     live.page.suspend_sources();
-                    return Some(vec![1]);
+                    let forgets = match kept {
+                        [] | [Input::Bool(true)] => false,
+                        [Input::Bool(false)] => true,
+                        _ => return None,
+                    };
+                    live.page
+                        .with_session(|s| {
+                            if forgets {
+                                s.forget_clocks();
+                            }
+                            Ok(())
+                        })
+                        .ok()?;
+                    return deadline(live);
                 }
-                [Input::Text("resume")] => live.page.with_session(|s| s.activate_sources()).ok()?,
+                [Input::Text("resume"), ref time @ ..] => {
+                    let time = match time {
+                        [] => None,
+                        &[time] => Some(moment(time)?),
+                        _ => return None,
+                    };
+                    live.page
+                        .with_session(|s| {
+                            if let Some((now, wall)) = time {
+                                s.set_clock(now, wall)?;
+                            }
+                            s.activate_sources()
+                        })
+                        .ok()?
+                }
                 [Input::Text("awaiting"), request, branch] => {
                     let waiting = session.awaiting(integer(request)?, integer(branch)?);
                     *reason = Reason::Stale;
@@ -780,6 +820,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     return Some(out.0);
                 }
+                [Input::Text("sleeping")] => {
+                    let mut out = frame::Writer(Vec::with_capacity(4));
+                    out.count(session.sleeping_calls())?;
+                    return Some(out.0);
+                }
                 [Input::Text("awaitTimeout"), seconds] => {
                     let seconds = number(seconds)?;
                     live.page.with_session(|s| s.set_default_await_timeout(seconds)).ok()?;
@@ -806,7 +851,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             Ok(())
                         })
                         .ok()?;
-                    return Some(vec![1]);
+                    return deadline(live);
                 }
                 [Input::Text("flight"), ref args @ ..] => flights::deliver(live, args, &mut flights)?,
                 [Input::Text("rule"), time, name, args, slot] => {
@@ -820,13 +865,19 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     writer.value(session.values(), *session.state().get(slot)?, 0)?;
                     return Some(writer.0);
                 }
-                [Input::Text("tick"), id] => {
+                [Input::Text("tick"), id, time] => {
+                    let (now, wall) = moment(time)?;
                     let event = Event::Timer(integer(id)?);
                     if !session.accepts_callback(&event) {
                         *reason = Reason::Stale;
                         return None;
                     }
-                    live.page.with_session(|s| s.step(&[event])).ok()?;
+                    live.page
+                        .with_session(|s| {
+                            s.set_clock(now, wall)?;
+                            s.step(&[event])
+                        })
+                        .ok()?;
                 }
                 [Input::Text("send"), time, input, ref options @ ..] => {
                     let (hosted, tracing) = match options {
@@ -835,7 +886,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         [Input::Bool(enabled), Input::Bool(trace)] => (*enabled, *trace),
                         _ => return None,
                     };
-                    let now = number(time)?;
+                    let (now, wall) = moment(time)?;
                     let (input, asked) = match list(input)? {
                         [event @ .., Input::Int(11), _, _, Input::Text(_), Input::List(_)] if !event.is_empty() => {
                             let (event, curve) = list(input)?.split_at(event.len());
@@ -932,6 +983,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     live.page
                         .with_session(|s| {
+                            s.set_wall(now, wall);
                             let was = written.and_then(|(slot, _)| s.slot_revision(slot));
                             let current = s.next_deadline().is_none_or(|due| due > now);
                             let stale = written.is_some_and(|(_, known)| known.is_some() && (known != was || !current));

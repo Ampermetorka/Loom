@@ -2,107 +2,16 @@ import XCTest
 @testable import LoomCore
 import LoomCompiler
 
-private final class ManualClock {
-    final class Entry {
-        let intervalMs: Double
-        let aligned: Bool
-        let fire: () -> Bool
-        var cancelled = false
-        init(intervalMs: Double, aligned: Bool, fire: @escaping () -> Bool) {
-            self.intervalMs = intervalMs
-            self.aligned = aligned
-            self.fire = fire
-        }
+extension LoomTestPage {
+    static func clock(_ source: String) throws -> LoomTestPage {
+        let page = LoomTestPage(document: try LoomCompiler.compile(source, libraries: .standard, trust: .untrusted), libraries: .standard, trust: .untrusted)
+        page.activateSources()
+        return page
     }
-
-    var entries: [Entry] = []
-
-    func make(_ intervalMs: Double, _ aligned: Bool, _ fire: @escaping () -> Bool) -> () -> Void {
-        let entry = Entry(intervalMs: intervalMs, aligned: aligned, fire: fire)
-        entries.append(entry)
-        return { entry.cancelled = true }
-    }
-
-    func tickUnaligned() {
-        for entry in entries where !entry.cancelled && !entry.aligned {
-            if !entry.fire() { entry.cancelled = true }
-        }
-    }
-}
-
-private final class HostClock {
-    var now = 0.0
-    var date = 1000.0
-    private var waits: [(due: Double, id: Int, work: () -> Void)] = []
-    private var made = 0
-
-    var time: LoomHostTime {
-        LoomHostTime(now: { self.now }, date: { self.date }, wait: { seconds, work in
-            self.made += 1
-            let id = self.made
-            self.waits.append((self.now + seconds, id, work))
-            return { self.waits.removeAll { $0.id == id } }
-        })
-    }
-    var next: Double? { waits.map(\.due).min() }
-
-    func advance(_ seconds: Double) {
-        now += seconds
-        date += seconds
-        let due = waits.filter { $0.due <= now }
-        waits.removeAll { $0.due <= now }
-        for wait in due { wait.work() }
-    }
+    var isWaiting: Bool { pageSession?.due.isFinite == true }
 }
 
 final class TimeSourceTests: XCTestCase {
-    func testATickOfTheHostKeepsItsPaceAndSkipsWhatWasMissed() {
-        let clock = HostClock()
-        var ticks = 0
-        let cancel = clock.time.clock(0.04, aligned: false) {
-            ticks += 1
-            return true
-        }
-        for _ in 0..<48 { clock.advance(1 / 60) }
-        XCTAssertEqual(ticks, 20)
-        clock.advance(10)
-        XCTAssertEqual(ticks, 21)
-        clock.advance(0.04)
-        XCTAssertEqual(ticks, 22)
-        cancel()
-        XCTAssertNil(clock.next)
-    }
-
-    func testATickOfTheHostStopsInItsOwnCallback() {
-        let clock = HostClock()
-        var ticks = 0
-        var cancel: () -> Void = {}
-        cancel = clock.time.clock(0.1, aligned: false) {
-            ticks += 1
-            cancel()
-            return true
-        }
-        clock.advance(0.1)
-        clock.advance(0.1)
-        XCTAssertEqual(ticks, 1)
-        XCTAssertNil(clock.next)
-    }
-
-    func testAnAlignedClockOfTheHostFiresAtMultiplesOfItsDate() throws {
-        let clock = HostClock()
-        clock.date = 1000.25
-        var dates: [Double] = []
-        let cancel = clock.time.clock(1, aligned: true) {
-            dates.append(clock.date)
-            return true
-        }
-        for _ in 0..<10 { clock.advance(0.25) }
-        XCTAssertEqual(dates, [1001, 1002])
-        XCTAssertEqual(try XCTUnwrap(clock.next) - clock.now, 0.25, accuracy: 0.001)
-        cancel()
-        XCTAssertNil(clock.next)
-    }
-
     func testMediaTimeUsesTheTraceClockInSeconds() throws {
         let before = Double(LoomTraceClock.uptimeNanoseconds()) / 1_000_000_000
         let now = try XCTUnwrap(LoomLibraries.standard.callPure("time.media", []).asDouble)
@@ -111,54 +20,190 @@ final class TimeSourceTests: XCTestCase {
     }
 
     func testTickCountsToItsLimitAndStops() throws {
-        let clock = ManualClock()
-        LoomStandardLibrary.clockFactory = clock.make
-        defer { LoomStandardLibrary.clockFactory = nil }
-        let source = "import time\nstate t = -1 from time.tick(10, 3)\nstate now = 0 from time.now(1000)\nText(\"\\(t)\")"
+        let source = "import time\nstate t = -1 from time.tick(10, 3)\nstate now = 0 from time.now(1000, false)\nText(\"\\(t)\")"
         let doc = try LoomCompiler.compile(source, libraries: .standard, trust: .untrusted)
         var runtime: LoomRustSession? = LoomRustSession(document: doc, libraries: .standard, trust: .untrusted)
         runtime!.activateSources()
         XCTAssertEqual(runtime!.value(of: "t"), .int(0))
+        XCTAssertTrue(runtime!.due.isFinite)
         let now = try XCTUnwrap(runtime!.value(of: "now")?.asDouble)
         XCTAssertEqual(now, Date().timeIntervalSince1970, accuracy: 2)
-        for _ in 0..<3 { clock.tickUnaligned() }
+        let end = Date(timeIntervalSinceNow: 10)
+        while runtime!.due.isFinite, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
         XCTAssertEqual(runtime!.value(of: "t"), .int(3))
-        XCTAssertTrue(clock.entries.filter { !$0.aligned }.allSatisfy(\.cancelled))
-        clock.tickUnaligned()
-        XCTAssertEqual(runtime!.value(of: "t"), .int(3))
+        XCTAssertEqual(runtime!.due, .infinity)
         weak let gone = runtime
         runtime = nil
         XCTAssertNil(gone)
-        XCTAssertTrue(clock.entries.allSatisfy(\.cancelled))
     }
 
-    func testVeryLongClockIntervalsDoNotTrap() {
-        for aligned in [false, true] { LoomStandardLibrary.clock(intervalMs: 100_000_000_000_000, aligned: aligned) { true }() }
-    }
-
-    func testClockFactoryReceivesClampedIntervals() {
-        let clock = ManualClock()
-        LoomStandardLibrary.clockFactory = clock.make
-        defer { LoomStandardLibrary.clockFactory = nil }
-        let cancel = LoomStandardLibrary.clock(intervalMs: 100_000_000_000_000, aligned: false) { true }
-        cancel()
-        XCTAssertEqual(clock.entries.first?.intervalMs, LoomStandardLibrary.maximumClockIntervalSeconds * 1000)
-    }
-
-    func testAlignedClockFiresWhenTheSystemClockChangesUntilCancelled() {
-        var fired = 0
-        let cancel = LoomStandardLibrary.clock(intervalMs: 3_600_000, aligned: true) {
-            fired += 1
-            return true
-        }
+    func testAlignedClockFiresWhenTheSystemClockChangesUntilCancelled() throws {
+        let page = try LoomTestPage.clock("import time\nstate now = 0 from time.now(3_600_000)\nstate changes = 0\non change(name) { if name == \"now\" { changes += 1 } }\nText(\"\\(now)\")")
+        XCTAssertTrue(page.isWaiting)
+        let start = try XCTUnwrap(page.value(of: "changes")?.asInt)
         NotificationCenter.default.post(name: LoomAlignedClock.clockDidChange, object: nil)
-        XCTAssertEqual(fired, 1)
-        cancel()
+        XCTAssertEqual(page.value(of: "changes"), .int(start + 1))
+        page.stopSources()
+        XCTAssertFalse(page.isWaiting)
         NotificationCenter.default.post(name: LoomAlignedClock.clockDidChange, object: nil)
-        XCTAssertEqual(fired, 1)
+        XCTAssertEqual(page.value(of: "changes"), .int(start + 1))
         #if canImport(Darwin)
         XCTAssertEqual(LoomAlignedClock.clockDidChange, .NSSystemClockDidChange)
         #endif
+    }
+
+    func testTheDateOfThePageIsTheOneOfTheHost() throws {
+        var date = 1000.25
+        LoomStandardLibrary.wallTime = { date }
+        defer { LoomStandardLibrary.wallTime = nil }
+        let page = try LoomTestPage.clock("import time\nstate now = 0 from time.now(1000)\nText(\"\\(now)\")")
+        XCTAssertEqual(page.value(of: "now"), .double(1000.25))
+        date = 1000.75
+        XCTAssertTrue(page.step(by: 0.5))
+        XCTAssertEqual(page.value(of: "now"), .double(1000.25))
+        date = 1001
+        XCTAssertTrue(page.step(by: 0.25))
+        XCTAssertEqual(page.value(of: "now"), .double(1001))
+        date = 2000.5
+        XCTAssertTrue(page.step(by: 0.001))
+        XCTAssertEqual(page.value(of: "now"), .double(2000.5), "the date moved on without the page")
+    }
+
+    func testThePageRunsItsClocksUnlessTheAppHasItsOwn() throws {
+        let libs = LoomLibraries.standard
+        let source = "import time\nstate t = 5 from time.tick(40)\nstate now = 0 from time.now(1000, false)\nstate ms = 0 from time.frame()\nstate out = \"\"\non go() { out = str(await time.sleep(0)) }\nText(\"\\(t)\")"
+        let document = try LoomCompiler.compile(source, libraries: libs, trust: .untrusted)
+        func open(_ libraries: LoomLibraries) -> LoomRustSession? {
+            let page = LoomHeadlessPage.open(document: document, libraries: libraries, trust: .untrusted)
+            page?.activateSources()
+            return page
+        }
+        let names = ["time.tick", "time.now", "time.frame", "time.sleep"]
+        for name in names {
+            XCTAssertTrue(libs.isAnsweredByRust(try XCTUnwrap(libs.function(name))), name)
+            XCTAssertFalse(libs.isUnimplemented(name), name)
+        }
+        for name in names.dropLast() {
+            XCTAssertNil(open(LoomDocumentScope().libraries(from: libs, grants: Set(names.filter { $0 != name }))), "\(name) is not granted")
+        }
+        let granted = try XCTUnwrap(open(LoomDocumentScope().libraries(from: libs, grants: Set(names))))
+        XCTAssertEqual(granted.value(of: "t"), .int(0))
+        XCTAssertEqual(granted.activeSubscriptions, 3)
+        granted.stopSources()
+
+        let own = LoomLibraries().merged(with: libs)
+        own.implementSource("time.tick") { _, _, emit in emit(.string("own")); return {} }
+        own.implementAsync("time.sleep") { _, call in call.reply(.string("own")) }
+        XCTAssertEqual(names.map { own.isAnsweredByRust(own.function($0)!) }, [false, true, true, false])
+        let page = try XCTUnwrap(open(own))
+        XCTAssertEqual(page.value(of: "t"), .string("own"))
+        XCTAssertTrue(page.handle("go"))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        XCTAssertEqual(page.value(of: "out"), .string("own"))
+        page.stopSources()
+    }
+
+    private func session(_ source: String) throws -> LoomRustSession {
+        let document = try LoomCompiler.compile("import time\n" + source, libraries: .standard, trust: .untrusted)
+        let session = LoomRustSession(document: document, libraries: .standard, trust: .untrusted)
+        session.activateSources()
+        return session
+    }
+
+    func testAFrameClockThatTheAppTakesOverWhileThePageIsHiddenIsGone() throws {
+        let page = try session("state ms = 0 from time.frame()\nText(\"\\(ms)\")")
+        XCTAssertEqual(page.value(of: "ms"), .int(0))
+        page.suspendSources()
+        let own = LoomLibraries().merged(with: .standard)
+        own.implementSource("time.frame") { _, _, emit in emit(.double(1.5)); return {} }
+        page.libraries = own
+        page.activateSources()
+        XCTAssertEqual(page.value(of: "ms"), .double(1.5))
+        page.stopSources()
+    }
+
+    func testAHiddenPageAndACancelledSleepWaitOnlyForWhatIsLeft() throws {
+        let sleeping = try session("state t = 0 from time.tick(100)\non go() { let _ = await time.sleep(5000) }\nText(\"\\(t)\")")
+        XCTAssertTrue(sleeping.handle("go"))
+        XCTAssertLessThan(sleeping.due - sleeping.clock, 0.2)
+        sleeping.suspendSources()
+        XCTAssertGreaterThan(sleeping.due - sleeping.clock, 4)
+        let clock = sleeping.clock
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        XCTAssertEqual(sleeping.clock, clock, "nothing wakes a hidden page for its tick")
+        sleeping.cancelPendingAwaits()
+        XCTAssertEqual(sleeping.due, .infinity)
+
+        let ticking = try session("state t = 0 from time.tick(5000)\non go() { let _ = await time.sleep(100) }\nText(\"\\(t)\")")
+        XCTAssertTrue(ticking.handle("go"))
+        XCTAssertLessThan(ticking.due - ticking.clock, 0.2)
+        ticking.cancelPendingAwaits()
+        XCTAssertGreaterThan(ticking.due - ticking.clock, 4)
+        ticking.stopSources()
+        XCTAssertEqual(ticking.due, .infinity)
+    }
+
+    func testOnlyARunningWallClockWatchesTheClockOfTheSystem() throws {
+        let page = try session("state on = false\nstate now = 0 from time.now(60000, on)\nstate t = 0 from time.tick(600000)\nText(\"\\(now) \\(t)\")")
+        func watches(_ expected: Bool, _ step: String) {
+            XCTAssertEqual(page.clockNotice != nil, expected, step)
+            XCTAssertEqual(page.wallTimer != nil, expected, step)
+        }
+        watches(false, "paused, and the tick has a deadline")
+        page.set("on", .bool(true))
+        _ = page.flush()
+        watches(true, "running")
+        page.set("on", .bool(false))
+        _ = page.flush()
+        watches(false, "paused again")
+        XCTAssertTrue(page.due.isFinite)
+        page.set("on", .bool(true))
+        _ = page.flush()
+        page.suspendSources()
+        watches(false, "hidden")
+        page.activateSources()
+        watches(true, "shown")
+        let own = LoomLibraries().merged(with: .standard)
+        own.implementSource("time.now") { _, _, emit in emit(.double(7)); return {} }
+        page.libraries = own
+        XCTAssertEqual(page.value(of: "now"), .double(7))
+        watches(false, "the app has its own")
+        page.stopSources()
+
+        let same = try session("state on = true\nstate now = 0 from time.now(600000, on)\nstate t = 0 from time.tick(100)\nText(\"\\(now) \\(t)\")")
+        let due = same.due
+        XCTAssertNotNil(same.wallTimer)
+        same.set("on", .bool(false))
+        XCTAssertEqual(same.due, due)
+        XCTAssertNil(same.wallTimer)
+        same.stopSources()
+    }
+
+    func testVeryLongClockIntervalsDoNotTrap() throws {
+        for call in ["time.tick(100000000000000)", "time.now(100000000000000)"] {
+            let page = try session("state t = 0 from \(call)\nText(\"\\(t)\")")
+            XCTAssertGreaterThan(page.due - page.clock, 7e9, call)
+            XCTAssertEqual(page.wallTimer != nil, call.hasPrefix("time.now"), call)
+            page.stopSources()
+            XCTAssertEqual(page.due, .infinity, call)
+        }
+    }
+
+    func testASleepIsAPendingAwaitUntilItsTime() throws {
+        let page = try LoomTestPage.clock("import time\nstate out = \"\"\non go() { out = str(await time.sleep(200)) }\nText(out)")
+        XCTAssertEqual(page.pendingAwaitCount, 0)
+        XCTAssertTrue(page.handle("go"))
+        XCTAssertEqual(page.pendingAwaitCount, 1)
+        XCTAssertTrue(page.isWaiting)
+        page.step(by: 0.19)
+        XCTAssertEqual(page.value(of: "out"), .string(""))
+        page.step(by: 0.02)
+        XCTAssertEqual(page.value(of: "out"), .string("true"))
+        XCTAssertEqual(page.pendingAwaitCount, 0)
+        XCTAssertTrue(page.handle("go"))
+        page.cancelPendingAwaits()
+        XCTAssertEqual(page.pendingAwaitCount, 0)
+        XCTAssertFalse(page.isWaiting)
     }
 }
 
@@ -250,39 +295,29 @@ final class SourceRestartTests: XCTestCase {
     }
 
     func testTickRestartsPausesAndResumes() throws {
-        let clock = ManualClock()
-        LoomStandardLibrary.clockFactory = clock.make
-        defer { LoomStandardLibrary.clockFactory = nil }
-        let doc = try LoomCompiler.compile("import time\nstate run = 0\nstate on = true\nstate t = 0 from time.tick(33, 0, run, on)\nText(\"\\(t)\")", libraries: .standard, trust: .untrusted)
-        let r = LoomRustSession(document: doc, libraries: .standard, trust: .untrusted)
-        r.activateSources()
-        for _ in 0..<3 { clock.tickUnaligned() }
-        _ = r.flush()
+        let r = try LoomTestPage.clock("import time\nstate run = 0\nstate on = true\nstate t = 0 from time.tick(33, 0, run, on)\nText(\"\\(t)\")")
+        for _ in 0..<3 { r.step(by: 0.034) }
         let ran = try XCTUnwrap(r.value(of: "t")?.asInt)
         XCTAssertGreaterThan(ran, 2)
         r.set("on", .bool(false))
-        _ = r.flush()
         let paused = try XCTUnwrap(r.value(of: "t")?.asInt)
         XCTAssertGreaterThanOrEqual(paused, ran)
-        XCTAssertTrue(clock.entries.allSatisfy(\.cancelled), "a paused tick has no timer")
-        clock.tickUnaligned()
-        _ = r.flush()
+        XCTAssertFalse(r.isWaiting, "a paused tick has no timer")
+        r.step(by: 0.034)
         XCTAssertEqual(r.value(of: "t"), .int(paused), "a paused tick has no timer")
         r.set("on", .bool(true))
-        _ = r.flush()
         XCTAssertEqual(r.value(of: "t"), .int(paused), "resuming continues from the current count")
-        clock.tickUnaligned()
-        _ = r.flush()
+        r.step(by: 0.034)
         XCTAssertGreaterThan(r.value(of: "t")?.asInt ?? 0, paused)
         r.set("run", .int(1))
-        _ = r.flush()
         XCTAssertEqual(r.value(of: "t"), .int(0), "a new restart value starts again from 0")
         r.set("on", .bool(false))
         r.set("run", .int(2))
-        _ = r.flush()
         XCTAssertEqual(r.value(of: "t"), .int(0))
+        r.set("on", .bool(true))
+        XCTAssertTrue(r.isWaiting)
         r.stopSources()
-        XCTAssertTrue(clock.entries.allSatisfy(\.cancelled))
+        XCTAssertFalse(r.isWaiting)
     }
 
     final class FrameHost: LoomRuntimeDelegate, LoomFrameDriver {
@@ -384,10 +419,7 @@ final class SourceRestartTests: XCTestCase {
     }
 
     func testTickSourceResumeAtIntMaxStopsWithoutOverflowing() throws {
-        let clock = ManualClock()
-        LoomStandardLibrary.clockFactory = clock.make
-        defer { LoomStandardLibrary.clockFactory = nil }
-        let doc = try LoomCompiler.compile("""
+        let r = try LoomTestPage.clock("""
         import time
         state on = true
         state t = 0 from time.tick(33, 0, 0, on)
@@ -395,26 +427,13 @@ final class SourceRestartTests: XCTestCase {
         on bumpNearMax() { t = parseInt("9223372036854775806"); on = false }
         on resume() { on = true }
         Text("\\(t)")
-        """, libraries: .standard, trust: .untrusted)
-        let r = LoomRustSession(document: doc, libraries: .standard, trust: .untrusted)
-        r.activateSources()
-        XCTAssertTrue(r.handle("bumpMax"))
-        _ = r.flush()
-        XCTAssertTrue(r.handle("resume"))
-        _ = r.flush()
-        clock.tickUnaligned()
-        _ = r.flush()
-        XCTAssertEqual(r.value(of: "t"), .int(Int.max))
-        XCTAssertTrue(clock.entries.allSatisfy(\.cancelled))
-
-        XCTAssertTrue(r.handle("bumpNearMax"))
-        _ = r.flush()
-        XCTAssertTrue(r.handle("resume"))
-        _ = r.flush()
-        clock.tickUnaligned()
-        _ = r.flush()
-        XCTAssertEqual(r.value(of: "t"), .int(Int.max))
-        XCTAssertTrue(clock.entries.allSatisfy(\.cancelled))
-        r.stopSources()
+        """)
+        for bump in ["bumpMax", "bumpNearMax"] {
+            XCTAssertTrue(r.handle(bump))
+            XCTAssertTrue(r.handle("resume"))
+            r.step(by: 0.034)
+            XCTAssertEqual(r.value(of: "t"), .int(Int.max), bump)
+            XCTAssertFalse(r.isWaiting, bump)
+        }
     }
 }

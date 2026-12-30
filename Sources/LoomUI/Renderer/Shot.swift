@@ -17,7 +17,7 @@ public enum Shot {
         birth = date - RenderWindows.ahead
         clock = Clock()
         clock.advance(to: RenderWindows.ahead)
-        LoomStandardLibrary.hostTime = drivesTimers ? LoomHostTime(now: { clock.now }, date: { wall }, wait: { clock.schedule($0, $1) }) : nil
+        LoomStandardLibrary.wallTime = drivesTimers ? { wall } : nil
     }
 
     public static func advance(to time: Double) {
@@ -25,7 +25,7 @@ public enum Shot {
     }
 
     public static func end() {
-        (start, LoomStandardLibrary.hostTime) = (nil, nil)
+        (start, LoomStandardLibrary.wallTime) = (nil, nil)
         clock = Clock()
     }
 }

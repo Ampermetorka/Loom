@@ -3,6 +3,7 @@ pub(crate) use appearance::LazyAnchor;
 mod overlays;
 mod view_size;
 mod changes;
+mod clocks;
 mod edits;
 pub mod expression;
 mod kept_elements;
@@ -238,6 +239,7 @@ pub enum Event<'a> {
     Animate(Curve),
     Clock(f64),
     WindowClock(f64),
+    WallChanged,
     Timer(u64),
     #[cfg(feature = "probe")]
     ClockLimited {
@@ -384,6 +386,7 @@ struct FrameState {
     asked_curve: Option<Curve>,
     pending: pending::Pending,
     timers: timers::Timers,
+    clocks: clocks::Clocks,
     records_handlers: bool,
     passed: bool,
     edit_positions: Option<Vec<usize>>,
@@ -855,6 +858,9 @@ impl<'a> Turn<'a, '_> {
             let mut reads = self.state.reads.clone();
             reads.sort_unstable_by_key(|s| s.0);
             reads.dedup();
+            let name =
+                self.doc.constants.string(self.doc.functions[call.function as usize]).ok_or(Error::InvalidReference)?;
+            let clock = binding.standard && clocks::is_clock(name);
             let mut generation = floor;
             let mut changed = true;
             if let Some((s, v)) = prior {
@@ -872,7 +878,7 @@ impl<'a> Turn<'a, '_> {
                         {
                             if user_action && index == 2 && old == Value::Bool(true) && new == Value::Bool(false)
                                 && s.args.get(3) == args.get(3)
-                                && self.doc.constants.string(self.doc.functions[call.function as usize]) == Some("time.frame")
+                                && name == "time.frame"
                             {
                                 args[index] = old;
                                 if let Err(at) = reads.binary_search_by_key(&source.slot.0, |slot| slot.0) {
@@ -903,26 +909,28 @@ impl<'a> Turn<'a, '_> {
                     .max(previous.map_or(floor, |(list, _)| highest(list)))
                     .checked_add(1)
                     .ok_or(Error::Limit("subscription generation"))?;
-                #[cfg(feature = "probe")]
-                let clock_order = self.next_clock_order()?;
-                self.state.effects.push(Effect::Subscribe {
-                    slot: source.slot,
-                    function: call.function,
-                    args: args.clone(),
-                    generation,
+                if !clock || name != "time.tick" {
                     #[cfg(feature = "probe")]
-                    clock_order,
-                });
+                    let clock_order = self.next_clock_order()?;
+                    self.state.effects.push(Effect::Subscribe {
+                        slot: source.slot,
+                        function: call.function,
+                        args: args.clone(),
+                        generation,
+                        #[cfg(feature = "probe")]
+                        clock_order,
+                    });
+                }
                 let before = self.state.written.len();
                 let env = self.hosts.environment.as_deref();
                 let source_host = env.and_then(|env| env.source_host);
                 let synchronous = env.is_some_and(|env| env.synchronous_sources);
-                let name = self
-                    .doc
-                    .constants
-                    .string(self.doc.functions[call.function as usize])
-                    .ok_or(Error::InvalidReference)?;
                 self.journal(Moment::Subscribed { slot: source.slot, name, arguments: &args });
+                if clock {
+                    self.start_clock(index, name, &args)?;
+                } else {
+                    self.state.clocks.release(index);
+                }
                 let initial = if let Some(host) = opening {
                     crate::host::library_answer(
                         host,
@@ -938,6 +946,8 @@ impl<'a> Turn<'a, '_> {
                     self.assign(source.slot, value)?;
                     self.notify_change(source.slot, before)?;
                     &[][..]
+                } else if clock {
+                    &[]
                 } else if let Some(host) = source_host {
                     if let Some(value) = host.initial(name, self.values(), &args)? {
                         self.deliver(source.slot, value)?;
@@ -2416,7 +2426,8 @@ impl<'a> Session<'a> {
         }
     }
     pub fn step(&mut self, events: &[Event<'_>]) -> Result<()> {
-        self.dispatch(events, &[])?;
+        let counted = self.count_frames(events);
+        self.dispatch(counted.as_deref().unwrap_or(events), &[])?;
         self.keep_overlays();
         Ok(())
     }
@@ -2454,6 +2465,7 @@ impl<'a> Session<'a> {
 
     pub fn suspend_sources(&mut self) -> Vec<(SlotId, u64)> {
         self.live_sources = false;
+        self.frame.clocks.suspend();
         let retired = self
             .document
             .sources
@@ -2505,11 +2517,15 @@ impl<'a> Session<'a> {
     }
 
     fn accepts_source(&self, slot: SlotId, generation: u64) -> bool {
+        self.source_index(slot, generation).is_some()
+    }
+
+    fn source_index(&self, slot: SlotId, generation: u64) -> Option<usize> {
         self.document
             .sources
             .iter()
             .zip(&self.frame.subscriptions)
-            .any(|(src, s)| src.slot == slot && s.generation == generation)
+            .position(|(src, s)| src.slot == slot && s.generation == generation)
     }
 
     fn dispatch(&mut self, events: &[Event<'_>], leaving: &[&appearance::View]) -> Result<()> {
@@ -2535,6 +2551,7 @@ impl<'a> Session<'a> {
                     false
                 }
             }
+            [Event::WallChanged] => !self.frame.clocks.follow_wall(),
             [Event::RowsWith(id, range, retained)] => self
                 .frame
                 .lists
@@ -2786,6 +2803,7 @@ impl<'a> Session<'a> {
             focused: self.frame.focused.clone(),
             views: self.frame.views.clone(),
             timers: self.frame.timers.clone(),
+            clocks: self.frame.clocks.clone(),
             pending: self.frame.pending.clone(),
             ..std::mem::take(&mut self.spare).frame()
         };
@@ -2850,6 +2868,7 @@ impl<'a> Session<'a> {
         next.list_nodes.clone_from(&self.frame.list_nodes);
         next.moved.clone_from(&self.frame.moved);
         next.timers = self.frame.timers.transfer(self.values(), &mut next.arena)?;
+        next.clocks = self.frame.clocks.clone();
         next.pending = self
             .frame
             .pending
@@ -3049,6 +3068,11 @@ impl<'a> Session<'a> {
                 }
                 Event::Clock(time) => turn.advance(time, None, None, false)?,
                 Event::WindowClock(time) => turn.advance(time, None, None, true)?,
+                Event::WallChanged => {
+                    let now = turn.state.pending.now;
+                    turn.state.clocks.strike(now);
+                    turn.advance(now, None, None, true)?;
+                }
                 Event::Timer(id) => {
                     if turn.state.timers.accepts(id) { turn.fire_timer(id)?; }
                 }

@@ -2,15 +2,6 @@ import LoomCompiler
 @testable import LoomCore
 import XCTest
 
-private final class Clocks {
-    var running = 0
-
-    func make(_ intervalMs: Double, _ aligned: Bool, _ fire: @escaping () -> Bool) -> () -> Void {
-        running += 1
-        return { self.running -= 1 }
-    }
-}
-
 final class IdleClockLintTests: XCTestCase {
     private func messages(_ source: String, _ libraries: LoomLibraries = .standard, trust: LoomTrust = .app) throws -> [String] {
         var found: [String] = []
@@ -19,9 +10,6 @@ final class IdleClockLintTests: XCTestCase {
     }
 
     private func running(_ source: String, _ libraries: LoomLibraries = .standard, after events: [(name: String, arguments: [Value])] = [], state name: String = "clock") throws -> (clocks: Int, value: Value?) {
-        let clocks = Clocks()
-        LoomStandardLibrary.clockFactory = clocks.make
-        defer { LoomStandardLibrary.clockFactory = nil }
         let document = try LoomCompiler.compile("import time\n" + source, libraries: libraries)
         let runtime = LoomTestPage(document: document, libraries: libraries, trust: .app)
         runtime.activateSources()
@@ -30,7 +18,7 @@ final class IdleClockLintTests: XCTestCase {
             XCTAssertTrue(runtime.handle(event.name, event.arguments))
             runtime.flush()
         }
-        return (clocks.running, runtime.value(of: name))
+        return (runtime.pageSession?.due.isFinite == true ? 1 : 0, runtime.value(of: name))
     }
 
     func testTheAdviceToPassAConditionStopsAndStartsTheClock() throws {

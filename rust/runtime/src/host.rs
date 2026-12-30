@@ -241,7 +241,7 @@ pub(crate) struct Resolved<'a> {
     min_arguments: u8,
     max_arguments: u8,
     pub(crate) replies: &'a [Reply<'a>],
-    standard: bool,
+    pub(crate) standard: bool,
 }
 
 fn without_a_scene(name: &str) -> Input<'static> {
@@ -291,6 +291,10 @@ fn standard(name: &str) -> Option<Resolved<'static>> {
         ("p2d.torque", Kind::Action, 2, 2),
         ("p2d.input", Kind::Action, 2, 4),
         ("time.cancelAwaits", Kind::Action, 0, 0),
+        ("time.sleep", Kind::Async, 1, 1),
+        ("time.tick", Kind::Source, 1, 4),
+        ("time.now", Kind::Source, 0, 2),
+        ("time.frame", Kind::Source, 0, 4),
         ("format.bytes", Kind::Pure, 1, 1),
         ("format.duration", Kind::Pure, 1, 1),
         ("format.number", Kind::Pure, 1, 1),

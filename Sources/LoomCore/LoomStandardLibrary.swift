@@ -39,32 +39,11 @@ public enum LoomStandardLibrary {
 
     public static var reduceMotion: Bool { reduceMotionOverride ?? reduceMotionSource?.current() ?? false }
 
-    static let minimumTickMs = 33.0
-    static var clockFactory: ((Double, Bool, @escaping () -> Bool) -> () -> Void)?
+    package static var wallTime: (() -> Double)?
 
-    package static var hostTime: LoomHostTime?
-
-    private static var wallTime: Double { hostTime?.date() ?? Date().timeIntervalSince1970 }
-
-    static let maximumClockIntervalSeconds = 9_000_000_000.0
-
-    static func clock(intervalMs: Double, aligned: Bool, fire: @escaping () -> Bool) -> () -> Void {
-        let milliseconds = max(minimumTickMs, intervalMs.isFinite ? intervalMs : 1000)
-        let interval = min(milliseconds / 1000, maximumClockIntervalSeconds)
-        if let clockFactory { return clockFactory(interval * 1000, aligned, fire) }
-        if let hostTime { return hostTime.clock(interval, aligned: aligned, fire: fire) }
-        let leeway = DispatchTimeInterval.milliseconds(Int(min(interval * 100, 50)))
-        if aligned { return LoomAlignedClock.start(interval: interval, leeway: leeway, fire: fire) }
-        let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.setEventHandler { if !fire() { timer.cancel() } }
-        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: leeway)
-        timer.resume()
-        return { timer.cancel() }
-    }
-
-    static func resumes(_ args: [Value], _ call: LoomCall, restartIndex i: Int) -> Bool {
-        guard let previous = call.previous else { return false }
-        return (i < previous.count ? previous[i] : .null) == (i < args.count ? args[i] : .null)
+    static func frames(_ args: [Value], _ call: LoomCall, emit: @escaping (Value) -> Void) -> () -> Void {
+        guard args.count < 3 || args[2].isTruthy, let driver = call.renderer as? LoomFrameDriver else { return {} }
+        return driver.loomFrames(maxFps: args.first?.asDouble ?? 0) { if $0 > 0 { emit(.double($0)) } }
     }
 
     static func implement(_ l: LoomLibraries) {
@@ -75,20 +54,6 @@ public enum LoomStandardLibrary {
             case .pure: l.implement(name) { _ in .null }
             case .source: l.implementSource(name) { _, _, _ in {} }
             case .async: break
-            }
-        }
-        l.implementSource("time.tick") { args, call, emit in
-            let limit = max(0, args.count > 1 ? (args[1].asInt ?? 0) : 0)
-            let running = args.count > 3 ? args[3].isTruthy : true
-            let resume = resumes(args, call, restartIndex: 2)
-            var count = resume ? max(0, call.current.asInt ?? 0) : 0
-            if !resume { emit(.int(0)) }
-            let cap = limit > 0 ? limit : Int.max
-            guard running, count < cap else { return {} }
-            return clock(intervalMs: args.first?.asDouble ?? 1000, aligned: false) {
-                count += 1
-                emit(.int(count))
-                return count < cap
             }
         }
         l.implementSource("theme.key") { _, call, emit in
@@ -129,42 +94,8 @@ public enum LoomStandardLibrary {
             emit(.bool(reduceMotion))
             return reduceMotionSource?.observe { emit(.bool(reduceMotion)) } ?? {}
         }
-        l.implementSource("time.now") { args, _, emit in
-            emit(.double(wallTime))
-            guard args.count < 2 || args[1].isTruthy else { return {} }
-            return clock(intervalMs: args.first?.asDouble ?? 1000, aligned: true) {
-                emit(.double(wallTime))
-                return true
-            }
-        }
         l.implementAction("time.cancelAwaits") { _, call in call.cancelPendingAwaits() }
         l.implement("time.media") { _ in .double(LoomTraceClock.uptime()) }
-        l.implementAsync("time.sleep") { args, call in
-            let raw = args.first?.asDouble ?? 0
-            let ms = raw.isFinite ? max(0, min(3_600_000, raw)) : 0
-            if ms <= 0 {
-                call.reply(.bool(true))
-                return
-            }
-            if let hostTime { return call.onCancel(hostTime.wait(ms / 1000) { call.reply(.bool(true)) }) }
-            let item = DispatchWorkItem { call.reply(.bool(true)) }
-            call.onCancel { item.cancel() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000.0, execute: item)
-        }
-        l.implementSource("time.frame") { args, call, emit in
-            let running = args.count > 2 ? args[2].isTruthy : true
-            let resume = resumes(args, call, restartIndex: 1)
-            var elapsed = resume ? max(0, call.current.asFiniteDouble ?? 0) : 0
-            if !resume { emit(.int(0)) }
-            let exact = args.count > 3 ? args[3].isTruthy : false
-            guard running, let driver = call.renderer as? LoomFrameDriver else { return {} }
-            return driver.loomFrames(maxFps: args.first?.asDouble ?? 0) { dt in
-                guard dt > 0 else { return }
-                elapsed += min(dt, 0.25) * 1000
-                let rounded = elapsed.rounded()
-                emit(exact ? .double(elapsed) : .int(rounded < Double(Int.max) ? Int(rounded) : Int.max))
-            }
-        }
         for name in LoomTextMeasure.standardQueryNames {
             l.implement(name) { LoomTextMeasure.query(name, $0) }
         }
