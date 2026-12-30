@@ -29,7 +29,6 @@ pub use stream::ReadHead;
 pub const SAMPLE_RATE: f64 = 48_000.0;
 pub const RAMP_FRAMES: usize = 256;
 pub const BLOCK_FRAMES: usize = 512;
-pub const SOUND_BYTES: usize = size_of::<sound::Slot>();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

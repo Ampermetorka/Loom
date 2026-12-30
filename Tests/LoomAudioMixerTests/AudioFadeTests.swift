@@ -160,11 +160,11 @@ final class AudioFadeTests: XCTestCase {
         player.stop()
         mixer.render(into: &short)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
-        XCTAssertGreaterThan(player.bufferBytes, 0)
+        XCTAssertNotNil(mixer.sweeping)
         mixer.render(into: &output)
         let end = Date(timeIntervalSinceNow: 5)
-        while player.bufferBytes > 0, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
-        XCTAssertEqual(player.bufferBytes, 0)
+        while mixer.sweeping != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        XCTAssertNil(mixer.sweeping)
         mixer.stop()
     }
 }

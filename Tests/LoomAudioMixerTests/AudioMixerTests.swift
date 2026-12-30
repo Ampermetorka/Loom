@@ -158,7 +158,7 @@ final class AudioMixerTests: XCTestCase {
         session.playMusic(clip, fade: 0)
         XCTAssertFalse(session.isPlaying("late"))
         XCTAssertFalse(session.isPlaying("song"))
-        XCTAssertEqual(session.streamBufferBytes, 0)
+        XCTAssertTrue(session.voices.isEmpty && session.decks.isEmpty)
         XCTAssertEqual(level(render(0.1).left), 0)
 
         let reopened = LoomAudioSession(engine: engine)

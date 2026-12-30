@@ -1,16 +1,15 @@
 #![forbid(unsafe_code)]
 
-use crate::{LAST, LoomBridgeAnswer, find, keep, with};
+use crate::{LoomBridgeAnswer, find, keep, with};
 use loom_audio_mixer::{
-    Clip, Control, Deck, Decks, Graph, Kind, Listener, Placement, Player, Renderer, SOUND_BYTES,
-    Volumes, synth,
+    Clip, Control, Deck, Decks, Graph, Kind, Listener, Placement, Player, Renderer, Volumes, synth,
 };
 use std::{
-    array,
+    array, iter,
     mem::take,
     sync::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
 };
 
@@ -155,8 +154,8 @@ pub struct LoomMixerPoint {
 
 #[derive(Default)]
 struct Place {
-    is_taken: AtomicBool,
-    stage: Mutex<Option<(u64, Renderer)>>,
+    mixer: AtomicU64,
+    stage: Mutex<Option<Renderer>>,
 }
 
 #[derive(Default)]
@@ -167,7 +166,7 @@ struct Row {
 
 struct Mixer {
     control: Mutex<Control>,
-    stage: u64,
+    place: &'static Place,
 }
 
 struct Sound {
@@ -181,7 +180,7 @@ struct Sound {
 static ROWS: Row = Row {
     places: [const {
         Place {
-            is_taken: AtomicBool::new(false),
+            mixer: AtomicU64::new(0),
             stage: Mutex::new(None),
         }
     }; Row::PLACES],
@@ -195,37 +194,45 @@ fn open<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Row {
     const PLACES: usize = 16;
 
-    fn place(&self, stage: u64) -> Option<&Place> {
-        let place = stage as u32 as usize;
-        let mut row = self;
-        for _ in 0..place / Self::PLACES {
-            row = row.next.get()?;
-        }
-        row.places.get(place % Self::PLACES)
+    fn place(&self, mixer: u64) -> Option<&Place> {
+        iter::successors(Some(self), |row| row.next.get().map(Box::as_ref))
+            .flat_map(|row| &row.places)
+            .find(|place| place.is_of(mixer))
     }
 
-    fn put(&self, renderer: Renderer) -> u64 {
-        let (mut row, mut number) = (self, (LAST.fetch_add(1, Ordering::Relaxed) + 1) << 32);
+    fn put(&self, renderer: Renderer) -> &Place {
+        let mut row = self;
         loop {
             for place in &row.places {
-                if !place.is_taken.swap(true, Ordering::AcqRel) {
-                    *open(&place.stage) = Some((number, renderer));
-                    return number;
+                if place.take() {
+                    *open(&place.stage) = Some(renderer);
+                    return place;
                 }
-                number += 1;
             }
             row = row.next.get_or_init(Box::default);
         }
     }
 }
 
+impl Place {
+    const TAKEN: u64 = u64::MAX;
+
+    fn take(&self) -> bool {
+        let (taken, failed) = (Ordering::AcqRel, Ordering::Relaxed);
+        let before = self.mixer.compare_exchange(0, Self::TAKEN, taken, failed);
+        before.is_ok()
+    }
+
+    fn is_of(&self, mixer: u64) -> bool {
+        mixer != Self::TAKEN && self.mixer.load(Ordering::Acquire) == mixer
+    }
+}
+
 impl Drop for Mixer {
     fn drop(&mut self) {
-        if let Some(place) = ROWS.place(self.stage) {
-            let stage = open(&place.stage).take();
-            place.is_taken.store(false, Ordering::Release);
-            drop(stage);
-        }
+        let stage = open(&self.place.stage).take();
+        self.place.mixer.store(0, Ordering::Release);
+        drop(stage);
     }
 }
 
@@ -246,20 +253,11 @@ impl Sound {
 }
 
 pub(crate) fn new() -> LoomBridgeAnswer {
-    keep(
-        |_| 0,
-        || {
-            let (control, renderer) = Control::new();
-            Some(Mixer {
-                control: Mutex::new(control),
-                stage: ROWS.put(renderer),
-            })
-        },
-    )
-}
-
-pub(crate) fn stage(mixer: u64) -> Option<u64> {
-    Some(find::<Mixer>(mixer)?.stage)
+    let (control, renderer) = Control::new();
+    let (control, place) = (Mutex::new(control), ROWS.put(renderer));
+    let answer = keep(|_| 0, || Some(Mixer { control, place }));
+    place.mixer.store(answer.id, Ordering::Release);
+    answer
 }
 
 pub(crate) fn add_graph(mixer: u64) -> Option<u64> {
@@ -329,18 +327,9 @@ pub(crate) fn load(mixer: u64, player: u64, clip: u64, loops: bool, offset: f64)
     Some(())
 }
 
-pub(crate) fn bytes(mixer: u64, player: u64) -> Option<usize> {
-    let mixer = find::<Mixer>(mixer)?;
-    let sounds = open(&mixer.control).sounds(Player::from(player));
-    Some(sounds * SOUND_BYTES)
-}
-
 pub(crate) fn sweep(mixer: u64, all: bool) -> Option<bool> {
     let mixer = find::<Mixer>(mixer)?;
-    if all
-        && let Some(place) = ROWS.place(mixer.stage)
-        && let Some((_, renderer)) = &mut *open(&place.stage)
-    {
+    if all && let Some(renderer) = &mut *open(&mixer.place.stage) {
         renderer.settle();
     }
     let mut control = open(&mixer.control);
@@ -348,9 +337,10 @@ pub(crate) fn sweep(mixer: u64, all: bool) -> Option<bool> {
     Some(control.has_endings())
 }
 
-pub(crate) fn render(stage: u64, output: Option<&mut [f32]>) -> Option<()> {
-    let mut held = ROWS.place(stage)?.stage.try_lock().ok()?;
-    let (_, renderer) = held.as_mut().filter(|(number, _)| *number == stage)?;
+pub(crate) fn render(mixer: u64, output: Option<&mut [f32]>) -> Option<()> {
+    let place = ROWS.place(mixer)?;
+    let mut held = place.stage.try_lock().ok()?;
+    let renderer = held.as_mut().filter(|_| place.is_of(mixer))?;
     renderer.render(output?);
     Some(())
 }
@@ -462,27 +452,31 @@ mod tests {
             .collect()
     }
 
-    fn heard(stage: u64, frames: usize) -> Vec<f32> {
+    fn heard(mixer: u64, frames: usize) -> Vec<f32> {
         let mut output = vec![0.0; frames * 2];
-        render(stage, Some(&mut output)).unwrap();
+        render(mixer, Some(&mut output)).unwrap();
         output
     }
 
-    fn playing(clip: u64) -> (u64, u64, u64) {
+    fn sounds(mixer: u64, player: u64) -> usize {
+        open(&find::<Mixer>(mixer).unwrap().control).sounds(Player::from(player))
+    }
+
+    fn playing(clip: u64) -> (u64, u64) {
         let mixer = made(new());
         let graph = add_graph(mixer).unwrap();
         send(mixer, ATTACH, graph, Some(&[])).unwrap();
         let player = add_player(mixer, graph, 1).unwrap();
         load(mixer, player, clip, true, 0.0).unwrap();
         send(mixer, PLAY, player, Some(&[])).unwrap();
-        (mixer, stage(mixer).unwrap(), player)
+        (mixer, player)
     }
 
     #[test]
     fn every_order_does_what_the_mixer_does() {
         let samples = wave(3_000);
         let sound = kept(&samples, 700);
-        let (mixer, stage, player) = playing(sound);
+        let (mixer, player) = playing(sound);
         let (mut control, mut renderer) = Control::new();
         let own_graph = control.add_graph();
         control.attach(own_graph);
@@ -549,7 +543,7 @@ mod tests {
             }
             let mut wanted = vec![0.0; 2_000];
             renderer.render(&mut wanted);
-            assert_eq!(heard(stage, 1_000), wanted, "order {order}");
+            assert_eq!(heard(mixer, 1_000), wanted, "order {order}");
             assert_eq!(
                 wanted.iter().any(|value| *value != 0.0),
                 order != DETACH && order != REMOVE,
@@ -562,7 +556,7 @@ mod tests {
     #[test]
     fn wrong_orders_are_refused() {
         let sound = kept(&wave(100), 100);
-        let (mixer, _, player) = playing(sound);
+        let (mixer, player) = playing(sound);
         for (order, values) in [
             (VOLUME, &[][..]),
             (PLAY, &[1.0]),
@@ -581,25 +575,27 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_ends_with_its_mixer_and_its_number_never_returns() {
+    fn a_sound_ends_with_its_mixer_and_its_number_never_returns() {
         let sound = kept(&wave(100), 100);
-        let mixers: Vec<_> = (0..Row::PLACES * 3).map(|_| playing(sound)).collect();
-        for (mixer, stage, _) in &mixers {
-            assert!(heard(*stage, 64).iter().any(|value| *value != 0.0));
+        let mixers: Vec<_> = (0..Row::PLACES * 3).map(|_| playing(sound).0).collect();
+        for mixer in &mixers {
+            assert!(heard(*mixer, 64).iter().any(|value| *value != 0.0));
             assert!(free(*mixer));
         }
-        let (next, stage, _) = playing(sound);
-        for (_, old, _) in &mixers {
-            assert_ne!(stage, *old);
-            assert_eq!(render(*old, Some(&mut [0.0; 64])), None);
+        let (next, _) = playing(sound);
+        for old in mixers {
+            assert_ne!(next, old);
+            assert_eq!(render(old, Some(&mut [0.0; 64])), None);
         }
-        assert_eq!(render(u64::MAX, Some(&mut [0.0; 64])), None);
+        for wrong in [0, sound, Place::TAKEN] {
+            assert_eq!(render(wrong, Some(&mut [0.0; 64])), None, "{wrong}");
+        }
         assert!(free(next) && free(sound));
     }
 
     #[test]
     fn a_clip_plays_only_when_it_is_whole() {
-        let (mixer, _, player) = playing(kept(&wave(100), 100));
+        let (mixer, player) = playing(kept(&wave(100), 100));
         let sound = made(clip(2, 48_000, 4));
         assert_eq!(add_samples(sound, Some(&[0.0; 9])), None);
         add_samples(sound, Some(&[1.0, 2.0, 3.0, 4.0, 5.0])).unwrap();
@@ -634,32 +630,32 @@ mod tests {
     #[test]
     fn sounds_are_counted_until_they_come_back() {
         let sound = kept(&wave(48_000), 9_000);
-        let (mixer, stage, player) = playing(sound);
-        assert_eq!(bytes(mixer, player), Some(SOUND_BYTES));
-        heard(stage, 480);
+        let (mixer, player) = playing(sound);
+        assert_eq!(sounds(mixer, player), 1);
+        heard(mixer, 480);
         assert_eq!(sweep(mixer, false), Some(false));
         send(mixer, STOP, player, Some(&[])).unwrap();
         assert_eq!(sweep(mixer, false), Some(true));
-        heard(stage, 100);
+        heard(mixer, 100);
         assert_eq!(sweep(mixer, false), Some(true));
-        assert_eq!(bytes(mixer, player), Some(SOUND_BYTES));
-        heard(stage, 480);
+        assert_eq!(sounds(mixer, player), 1);
+        heard(mixer, 480);
         assert_eq!(sweep(mixer, false), Some(false));
-        assert_eq!(bytes(mixer, player), Some(0));
+        assert_eq!(sounds(mixer, player), 0);
         load(mixer, player, sound, true, 0.0).unwrap();
         send(mixer, STOP, player, Some(&[])).unwrap();
         assert_eq!(sweep(mixer, true), Some(false));
-        assert_eq!(bytes(mixer, player), Some(0));
+        assert_eq!(sounds(mixer, player), 0);
     }
 
     #[test]
     fn a_mixer_may_end_while_its_sound_is_made() {
         let sound = kept(&wave(5_000), 5_000);
         for _ in 0..50 {
-            let (mixer, stage, player) = playing(sound);
+            let (mixer, player) = playing(sound);
             let sounds = thread::spawn(move || {
                 let mut output = [0.0; 960];
-                while render(stage, Some(&mut output)).is_some() {}
+                while render(mixer, Some(&mut output)).is_some() {}
             });
             for volume in 0..20u8 {
                 let level = f32::from(volume) / 20.0;

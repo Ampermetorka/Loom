@@ -13,7 +13,6 @@ protocol LoomAudioPlayer: AnyObject {
     var usesHRTF: Bool { get set }
     var isPlaying: Bool { get }
     var isAttached: Bool { get }
-    var bufferBytes: Int { get }
     func load(_ clip: LoomAudioClip, loop: Bool, from offset: Double)
     func play()
     func pause()

@@ -18,14 +18,10 @@ public final class LoomAudioMixer: LoomAudioDriver {
     private(set) var isRunning = false
     private(set) var rendered: [Float] = []
     private var device: LoomAudioDevice?
-    private var sweeping: (() -> Void)?
+    private(set) var sweeping: (() -> Void)?
     private let kept = try? LoomBridgeObject(loom_mixer_new())
-    private let stage: UInt64
 
-    init(offline: Bool) {
-        self.offline = offline
-        stage = loom_mixer_stage(kept?.id ?? 0)
-    }
+    init(offline: Bool) { self.offline = offline }
 
     deinit { sweeping?() }
 
@@ -70,7 +66,7 @@ public final class LoomAudioMixer: LoomAudioDriver {
     }
 
     public func render(into output: inout [Float]) {
-        _ = loom_mixer_render(stage, &output, output.count)
+        _ = loom_mixer_render(id, &output, output.count)
     }
 
     fileprivate func send(_ order: UInt32, _ target: UInt64 = 0, _ values: Float...) {
@@ -158,8 +154,6 @@ private final class LoomAudioMixerPlayer: LoomAudioPlayer {
         }
         id = loom_mixer_add_player(mixer.id, graph, number)
     }
-
-    var bufferBytes: Int { loom_mixer_bytes(mixer.id, id) }
 
     func load(_ clip: LoomAudioClip, loop: Bool, from offset: Double) {
         guard let next = clip.mixed() else { return stop() }

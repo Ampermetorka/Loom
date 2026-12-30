@@ -12,4 +12,5 @@ extension LoomAudioSession {
     var musicMixer: AVAudioMixerNode { nodes.musicMixer }
     var environment: AVAudioEnvironmentNode? { nodes.environment }
     var mainBus: AVAudioNodeBus { nodes.mainBus }
+    var streamBufferBytes: Int { (voices + decks).reduce(0) { $0 + ($1.player as! LoomAudioNodePlayer).bufferBytes } }
 }

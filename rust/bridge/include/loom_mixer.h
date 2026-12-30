@@ -46,13 +46,11 @@ typedef struct {
 } LoomMusicDecks;
 
 LoomBridgeAnswer loom_mixer_new(void);
-uint64_t loom_mixer_stage(uint64_t mixer);
-uint32_t loom_mixer_render(uint64_t stage, float *_Nonnull output, size_t length);
+uint32_t loom_mixer_render(uint64_t mixer, float *_Nonnull output, size_t length);
 uint64_t loom_mixer_add_graph(uint64_t mixer);
 uint64_t loom_mixer_add_player(uint64_t mixer, uint64_t graph, uint32_t kind);
 uint32_t loom_mixer_send(uint64_t mixer, uint32_t order, uint64_t target, const float *_Nonnull values, size_t count);
 uint32_t loom_mixer_load(uint64_t mixer, uint64_t player, uint64_t clip, uint32_t loops, double offset);
-size_t loom_mixer_bytes(uint64_t mixer, uint64_t player);
 bool loom_mixer_sweep(uint64_t mixer, uint32_t all);
 LoomBridgeAnswer loom_mixer_clip(uint32_t channels, uint32_t rate, size_t frames);
 uint32_t loom_mixer_clip_add(uint64_t clip, const float *_Nonnull samples, size_t count);

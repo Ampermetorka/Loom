@@ -99,10 +99,6 @@ public final class LoomAudioSession {
         for d in decks where d.active { d.player.service() }
     }
 
-    public var streamBufferBytes: Int {
-        (voices + decks).reduce(0) { $0 + $1.player.bufferBytes }
-    }
-
     deinit {
         if !closed { teardown() }
     }

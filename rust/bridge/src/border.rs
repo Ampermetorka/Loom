@@ -600,14 +600,9 @@ extern "C" fn loom_mixer_new() -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_mixer_stage(mixer: u64) -> u64 {
-    guard(0, || mixer::stage(mixer).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_render(stage: u64, output: *mut f32, length: usize) -> u32 {
+extern "C" fn loom_mixer_render(mixer: u64, output: *mut f32, length: usize) -> u32 {
     guard(FAILED, || {
-        lend_mut(output, length, |output| state(mixer::render(stage, output)))
+        lend_mut(output, length, |output| state(mixer::render(mixer, output)))
     })
 }
 
@@ -643,11 +638,6 @@ extern "C" fn loom_mixer_load(mixer: u64, player: u64, clip: u64, loops: u32, of
     guard(FAILED, || {
         state(mixer::load(mixer, player, clip, loops != 0, offset))
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_bytes(mixer: u64, player: u64) -> usize {
-    guard(0, || mixer::bytes(mixer, player).unwrap_or_default())
 }
 
 #[unsafe(no_mangle)]
