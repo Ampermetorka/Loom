@@ -968,6 +968,27 @@ impl<'a> Painter<'a> {
         Ok((content, whole))
     }
 
+    fn isolated_pair(
+        &self,
+        image: &PictureLayer,
+        children: &[Command],
+        split: u32,
+        second_fade: f32,
+    ) -> Result<(PictureLayer, PictureLayer, Edges), PaintError> {
+        let (a, b) = children.split_at((split as usize).min(children.len()));
+        let mut first = self.local_bounds(children, image.area(), 0)
+            .and_then(|area| PictureLayer::covering(area_frame(&area)).ok())
+            .unwrap_or_else(|| image.empty());
+        let whole = edges(first.area());
+        let behind = super::Behind { layer: image, place: Affine::IDENTITY, parent: self.behind };
+        let mut painter = self.under(&behind);
+        painter.draw(&mut first, a, whole)?;
+        let mut second = first.empty();
+        painter.fade = second_fade;
+        painter.draw(&mut second, b, whole)?;
+        Ok((first, second, whole))
+    }
+
     pub(super) fn isolated_bounded(
         &self,
         image: &PictureLayer,
@@ -1046,11 +1067,11 @@ impl<'a> Painter<'a> {
         children: &[Command],
         clip: Edges,
     ) -> Result<(), PaintError> {
-        let (body, stencil) = children.split_at((content as usize).min(children.len()));
         if children.is_empty() || !clip.positive() {
             return self.draw(image, children, Edges::default());
         }
-        let (mut shown, whole) = if self.shades.is_some() {
+        let (mut shown, mask, whole) = if self.shades.is_some() {
+            let (body, stencil) = children.split_at((content as usize).min(children.len()));
             let covered = clip.intersect(Edges::frame(bounds).device(self.scale, true));
             if !covered.positive() {
                 return Ok(());
@@ -1063,11 +1084,11 @@ impl<'a> Painter<'a> {
             };
             let mut shown = PictureLayer::covering(whole.points(1.))?;
             self.draw(&mut shown, body, whole)?;
-            (shown, whole)
+            let (mask, _) = Self { fade: 1., ..*self }.isolated(&shown, stencil)?;
+            (shown, mask, whole)
         } else {
-            self.isolated(image, body)?
+            self.isolated_pair(image, children, content, 1.)?
         };
-        let (mask, _) = Self { fade: 1., ..*self }.isolated(if self.shades.is_some() { &shown } else { image }, stencil)?;
         shown.keep_alpha(&mask)?;
         self.lay(image, shown, whole, clip)
     }
@@ -1120,18 +1141,14 @@ impl<'a> Painter<'a> {
         children: &[Command],
         clip: Edges,
     ) -> Result<(), PaintError> {
-        let (old, new) = children.split_at((before as usize).min(children.len()));
-        if progress == 0. {
-            return self.draw(image, old, clip);
-        }
-        if progress == 1. {
-            return self.draw(image, new, clip);
+        if progress == 0. || progress == 1. {
+            let (old, new) = children.split_at((before as usize).min(children.len()));
+            return self.draw(image, if progress == 0. { old } else { new }, clip);
         }
         if children.is_empty() || !clip.positive() {
             return self.draw(image, children, Edges::default());
         }
-        let (previous, whole) = self.isolated(image, old)?;
-        let (mut shown, _) = self.isolated(image, new)?;
+        let (previous, mut shown, whole) = self.isolated_pair(image, children, before, self.fade)?;
         shown.cross(&previous, progress)?;
         self.lay(image, shown, whole, clip)
     }

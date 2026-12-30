@@ -1404,6 +1404,43 @@ fn an_identity_transform_keeps_fractional_edges_on_the_original_background() {
 }
 
 #[test]
+fn two_pass_layers_match_a_full_surface_at_fractional_offsets() {
+    use loom_render::geometry::Affine;
+    let bounds = Frame { x: 0., y: 0., width: 64., height: 48. };
+    let quads = [
+        solid(0., 0., 64., 48., 0x162432ff),
+        solid(15.25, 9.5, 12.5, 18., 0xf1583690),
+        solid(21.75, 13.25, 17., 7.5, 0x6b38d5ce),
+    ];
+    let clip = Layer::Clip(Frame { x: 17.5, y: 4., width: 16.75, height: 21.25 });
+    for layer in [Layer::Mask { bounds, content: 1 }, Layer::CrossFade { before: 1, progress: 0.37 }] {
+        for scale in [1., 1.25, 2.] {
+            let surface = Surface { width: 64., height: 48., scale, effects: true };
+            let layers = [clip, layer, Layer::Transform(Affine::IDENTITY)];
+            let render = |full: bool| {
+                let extra = u32::from(full);
+                let commands = [
+                    Command::Quad(0),
+                    Command::Group { layer: 0, children: 3 + extra },
+                    Command::Group { layer: 1, children: 2 + extra },
+                    Command::Quad(1),
+                    Command::Quad(2),
+                    Command::Group { layer: 2, children: 0 },
+                ];
+                let list = DisplayList {
+                    commands: &commands[..5 + extra as usize],
+                    layers: &layers,
+                    quads: &quads,
+                    ..Default::default()
+                };
+                paint(surface, list, &Display::default()).unwrap()
+            };
+            assert_eq!(render(false).bgra(), render(true).bgra());
+        }
+    }
+}
+
+#[test]
 fn a_mask_keeps_the_body_where_its_stencil_is_drawn() {
     // The body fills the picture; the stencil is a half-clear box in a corner.
     let quads = [solid(0., 0., 8., 6., 0xff0000ff), solid(0., 0., 4., 3., 0x000000ff), solid(4., 3., 4., 3., 0x00000080)];
