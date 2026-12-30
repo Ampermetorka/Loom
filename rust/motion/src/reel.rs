@@ -20,7 +20,7 @@ pub(super) struct Playing {
     held: Held,
     clock: ClockId,
     piece: usize,
-    bytes: usize,
+    requested_step: usize,
     window: usize,
     is_settled: bool,
 }
@@ -44,21 +44,37 @@ pub struct Reel {
     pub events: Vec<MediaEvent>,
 }
 
-fn frames_in(ranges: &[&Held]) -> usize {
-    if let [one] = ranges {
-        return (one.last - one.first) / one.every + 1;
+impl Playing {
+    fn whole(&self) -> bool {
+        self.is_settled && self.piece == 0
     }
-    let mut marked = vec![0u64; ranges.iter().map(|held| held.last / 64 + 1).max().unwrap_or(0)];
-    for held in ranges {
-        for index in (held.first..=held.last).step_by(held.every) {
-            marked[index / 64] |= 1 << (index % 64);
+
+    fn requested_bytes(players: &[Playing]) -> u64 {
+        let Some(one) = players.first() else { return 0 };
+        let frame = &one.held.frame;
+        Self::frames(players, true) as u64 * u64::from(frame.width) * u64::from(frame.height) * 4
+    }
+
+    fn frames(players: &[Playing], requested: bool) -> usize {
+        let step = |p: &Playing| if requested { p.requested_step } else { p.held.every };
+        let mut ranges = players.iter().filter(|p| requested || p.whole());
+        let Some(one) = ranges.next() else { return 0 };
+        let last = ranges.clone().map(|p| p.held.last).max();
+        let Some(last) = last else { return (one.held.last - one.held.first) / step(one) + 1 };
+        if one.held.first == 0 && step(one) == 1 && one.held.last >= last { return one.held.last + 1; }
+        let mut marked = vec![0u64; one.held.last.max(last) / 64 + 1];
+        for p in std::iter::once(one).chain(ranges) {
+            for index in (p.held.first..=p.held.last).step_by(step(p)) {
+                marked[index / 64] |= 1 << (index % 64);
+            }
         }
+        marked.iter().map(|word| word.count_ones() as usize).sum()
     }
-    marked.iter().map(|word| word.count_ones() as usize).sum()
 }
 
 #[derive(Default)]
 pub(super) struct Budget {
+    requested: u64,
     whole: usize,
     windows: usize,
     streaming: usize,
@@ -67,27 +83,20 @@ pub(super) struct Budget {
 
 impl Budget {
     fn count(&mut self, players: &[Playing], add: bool) {
+        let Some(one) = players.first() else { return };
+        let requested = Playing::requested_bytes(players);
+        if add { self.requested += requested; } else { self.requested -= requested; }
         let adjust = |value: &mut usize, bytes| if add { *value += bytes } else { *value -= bytes };
-        let full = |p: &Playing| p.is_settled && p.piece == 0;
-        match players {
-            [] => return,
-            [one] if full(one) => adjust(&mut self.whole, one.bytes),
-            [one] => {
-                adjust(&mut self.windows, one.window);
-                adjust(&mut self.streaming, 1);
+        let frame = &one.held.frame;
+        adjust(&mut self.whole, Playing::frames(players, false) * frame.width as usize * frame.height as usize * 4);
+        for (i, one) in players.iter().enumerate() {
+            if one.whole() || players.iter().any(|p| p.whole() && p.held == one.held)
+                || players[..i].iter().any(|p| p.held == one.held && p.clock == one.clock)
+            {
+                continue;
             }
-            _ => {
-                let ranges: Vec<_> = players.iter().filter(|one| full(one)).map(|one| &one.held).collect();
-                let frame = &players[0].held.frame;
-                adjust(&mut self.whole, frames_in(&ranges) * frame.width as usize * frame.height as usize * 4);
-                for (i, one) in players.iter().enumerate() {
-                    if ranges.contains(&&one.held) || players[..i].iter().any(|p| p.held == one.held && p.clock == one.clock) {
-                        continue;
-                    }
-                    adjust(&mut self.windows, one.window);
-                    adjust(&mut self.streaming, 1);
-                }
-            }
+            adjust(&mut self.windows, one.window);
+            adjust(&mut self.streaming, 1);
         }
     }
 }
@@ -205,16 +214,15 @@ impl<P> FrameStore<P> {
             (pictures.tintable, pictures.total) = (info.tintable, info.frames);
             reel.tintable = info.tintable;
             pictures.loops |= source.repeats();
-            let mut every = info.rate.div_ceil(source.rate().map_or(SHOWN_RATE, |rate| rate.clamp(1, SHOWN_RATE))).max(1) as usize;
+            let requested_step = info.rate.div_ceil(source.rate().map_or(SHOWN_RATE, |rate| rate.clamp(1, SHOWN_RATE))).max(1) as usize;
             let holds = self.is_reduced && source.repeats();
             let plays = !holds && source.resting(range).is_none() && !source.has("paused") && last > first;
             let bytes = width as usize * 4 * height as usize;
-            if source.repeats() && info.frames <= super::CLIP_FRAMES && source.rate().is_none() && every == 1 && first == 0 && last + 1 == info.frames {
-                let demand = (info.frames * bytes).saturating_mul(self.elements.len().max(1));
-                if demand > WHOLE_BYTES && info.frames.div_ceil(2) * bytes <= WHOLE_BYTES {
-                    every = 2;
-                }
-            }
+            let short_loop = plays && source.repeats() && info.frames <= super::CLIP_FRAMES && source.rate().is_none()
+                && requested_step == 1 && first == 0 && last + 1 == info.frames;
+            let pressure = short_loop && self.budget.requested - Playing::requested_bytes(&pictures.players)
+                + (info.frames * bytes) as u64 > STORE_BYTES as u64;
+            let every = if pressure && info.frames.div_ceil(2) * bytes <= WHOLE_BYTES { 2 } else { requested_step };
             let length = (last - first) / every + 1;
             let step_seconds = every as f64 / f64::from(info.rate);
             let held = (STORE_BYTES / bytes).min(room);
@@ -246,7 +254,7 @@ impl<P> FrameStore<P> {
                 let stands = source.resting(range).unwrap_or(if is_done { end_frame(&source, range) } else { first + position * every });
                 (false, stands)
             };
-            let whole = || settled == Some(0) || pictures.players.iter().any(|one| one.is_settled && one.piece == 0 && one.held == mine);
+            let whole = || settled == Some(0) || pictures.players.iter().any(|one| one.whole() && one.held == mine);
             let (piece, spare) = if !moves || length <= room && total <= WHOLE_BYTES && whole() {
                 (0, 0)
             } else {
@@ -296,7 +304,7 @@ impl<P> FrameStore<P> {
                 let window = wanted_count.min(length) * bytes;
                 moving = true;
                 self.budget.count(&pictures.players, false);
-                pictures.players.push(Playing { at, held: mine, clock: id.clone(), piece, bytes: total, window, is_settled });
+                pictures.players.push(Playing { at, held: mine, clock: id.clone(), piece, requested_step, window, is_settled });
                 self.budget.count(&pictures.players, true);
             }
             if is_complete && is_shown && (source.resting(range).is_none() || pictures.frames.contains_key(&first)) {
@@ -413,6 +421,7 @@ impl<P> FrameStore<P> {
         self.leaving((owner, element));
         self.refused.remove(&(owner, element));
         self.unplay((owner, element));
+        self.clocks.remove(&ClockId::Own(owner, element));
         self.reels_changed |= self.elements.remove(&(owner, element)).is_some();
         if self.elements.is_empty() { self.sweep(); }
     }
@@ -582,6 +591,24 @@ mod tests {
         }
         assert!(available > 6000);
         assert_eq!(missing, 0);
+    }
+
+    #[test]
+    fn copies_cost_no_extra_frames_and_sixty_full_rate_loops_fit() {
+        let mut store: FrameStore<()> = FrameStore::default();
+        let names: Vec<_> = (0..80).map(|id| format!("frames:k{}:loop:tint", id % 60)).collect();
+        store.clock_at(1., true, false);
+        for _ in 0..32 {
+            for (at, name) in names.iter().enumerate() {
+                let reel = store.reel(0, at as u64, name, 68, 68, true, 1024);
+                if !reel.frames.is_empty() { assert_eq!(reel.step, 1. / 30.); }
+            }
+            for batch in drain(&mut store, 60) { give(&mut store, batch, 0); }
+        }
+        assert_eq!(store.budget.requested, 60 * 60 * 68 * 68 * 4);
+        for (at, name) in names.iter().enumerate() {
+            assert_eq!(store.reel(0, at as u64, name, 68, 68, true, 1024).step, 1. / 30.);
+        }
     }
 
     #[test]
