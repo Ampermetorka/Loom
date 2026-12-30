@@ -388,6 +388,7 @@ extension Screen: LoomViewSurface {
         slides[ObjectIdentifier(element)] = nil
         guard glideTarget?.element === element else { return }
         endGlide()
+        cancelRustScroll()
         endLiveScroll()
     }
 

@@ -593,6 +593,7 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
         &[Input::Int(23), Input::Bool(bounces)] => Control::HostBounces(bounces),
         &[Input::Int(25), x, y, delta, Input::Bool(vertical)] => Control::StretchEdge { point: point(x, y)?, delta: scalar(delta)?, vertical },
         &[Input::Int(24), Input::Bool(rests)] => Control::HostRests(rests),
+        &[Input::Int(27)] => Control::CancelScroll,
         &[Input::Int(22), x, y] => Control::LiftSpeed { velocity: point(x, y)? },
         &[Input::Int(14)] => Control::DropSwipe,
         &[Input::Int(13), Input::Bool(late), Input::Bool(trailing), Input::Bool(leading)] => Control::SwipeRules { late, refused: [trailing, leading] },
@@ -9674,5 +9675,72 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             assert_eq!(lit(id), "a");
             assert!(crate::free(id));
         }
+    }
+
+    #[test]
+    fn hosted_live_scroll_reports_and_ends_on_cancel_scroll_and_host_window_input_flag() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+
+        let source = r#"
+            state live = ""
+            state inputs = ""
+            state taps = 0
+            on liveScroll(phase, y, id) { live += phase + ":" + str(y) + "," }
+            on windowInput(kind, dx, dy, phase, precise, over, momentum) { inputs += kind + ":" + phase + "," }
+            ScrollView {
+                VStack(spacing: 0) {
+                    Rect().frame(width: 200, height: 100).onTap { taps += 1 }
+                    Rect().frame(width: 200, height: 900)
+                }
+            }.fillWidth().fillHeight().id("feed")
+        "#;
+        let send = |id: u64, surface: &[Input<'_>], x: f64, y: f64, events: &[Input<'_>]| {
+            let packet = [List(surface), List(&[]), List(&[Double(x), Double(y), Int(0), Bool(true)]), List(events)];
+            let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+            assert_eq!(answer.state, crate::DONE);
+            assert!(crate::free(answer.id));
+        };
+
+        let id = hosted(source);
+        let surface_at = |now: f64, flags: i64| {
+            [Int(200), Int(200), Double(now), Int(1), Int(1), Int(flags), Null, Int(1)]
+        };
+        let host_flags = 4096 | 16777216;
+        let s0 = surface_at(0., host_flags);
+        requested(id, &[Text("render"), List(&s0), List(&[])]);
+
+        send(id, &s0, 50., 50., &[List(&[Int(0), Double(50.), Double(50.), Int(1)])]);
+        send(id, &s0, 50., 50., &[List(&[Int(1), Double(50.), Double(50.), Null, Bool(false)])]);
+        assert_eq!(slot(id, 2), "1");
+        assert_eq!(slot(id, 1), "");
+
+        let wheel = [Int(3), Double(100.), Double(100.), Double(0.), Double(-1.), Int(0), Int(0), Bool(false), Int(0), Bool(false)];
+        send(id, &s0, 100., 100., &[List(&wheel)]);
+        assert_eq!(slot(id, 0), "began:0,changed:40,");
+        assert_eq!(slot(id, 1), "");
+
+        let s1 = surface_at(0.125, host_flags);
+        requested(id, &[Text("render"), List(&s1), List(&[])]);
+        assert_eq!(slot(id, 0), "began:0,changed:40,ended:40,");
+        assert_eq!(slot(id, 1), "");
+
+        let s2 = surface_at(0.5, host_flags);
+        let precise = [Int(3), Double(100.), Double(100.), Double(0.), Double(-20.), Int(0), Int(0), Bool(true), Int(0), Bool(false)];
+        send(id, &s2, 100., 100., &[List(&precise)]);
+        assert_eq!(slot(id, 0), "began:0,changed:40,ended:40,began:40,changed:60,");
+        send(id, &s2, 0., 0., &[List(&[Int(27)])]);
+        assert_eq!(slot(id, 0), "began:0,changed:40,ended:40,began:40,changed:60,ended:60,");
+        assert_eq!(slot(id, 1), "");
+        assert!(crate::free(id));
+
+        let standalone = hosted(source);
+        let a0 = surface_at(0., 4096);
+        requested(standalone, &[Text("render"), List(&a0), List(&[])]);
+        send(standalone, &a0, 50., 50., &[List(&[Int(0), Double(50.), Double(50.), Int(1)])]);
+        send(standalone, &a0, 100., 100., &[List(&precise)]);
+        send(standalone, &a0, 0., 0., &[List(&[Int(27)])]);
+        assert_eq!(slot(standalone, 1), "press:,scroll:began,scroll:cancelled,");
+        assert_eq!(slot(standalone, 0), "began:0,changed:20,ended:20,");
+        assert!(crate::free(standalone));
     }
 }

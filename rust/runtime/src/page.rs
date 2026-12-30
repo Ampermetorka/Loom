@@ -76,6 +76,7 @@ pub struct Surface {
     pub resources: u64,
     pub accessibility: bool,
     pub rests: bool,
+    pub host_window_input: bool,
 }
 
 pub struct HostPlacement {
@@ -1716,7 +1717,7 @@ impl<'doc> Page<'doc> {
             self.interaction.as_ref().and_then(|i| i.controls.bar_page_due()),
             self.interaction.as_ref().and_then(|i| i.typing.as_ref()?.drag.scrolls_at()),
             self.interaction.as_ref().and_then(|i| i.drops.due()),
-            self.document_events.due(),
+            self.document_events_due(),
             self.effects.due(),
         ]
         .into_iter()

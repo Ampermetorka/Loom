@@ -45,19 +45,6 @@ struct WindowScroll {
     rest_at: Option<f64>,
 }
 
-impl DocumentEvents {
-    pub(super) fn due(&self) -> Option<f64> {
-        match (
-            self.live_scroll.as_ref().map(|scroll| scroll.rest_at),
-            self.window_scroll.and_then(|scroll| scroll.rest_at),
-        ) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (Some(a), None) | (None, Some(a)) => Some(a),
-            (None, None) => None,
-        }
-    }
-}
-
 fn contains_point(viewport: Size, point: Point) -> bool {
     viewport.width > 0.
         && viewport.height > 0.
@@ -90,8 +77,33 @@ fn announces_window_input(event: Input<'_>) -> bool {
 }
 
 impl Page<'_> {
-    fn hears_window_input(&self) -> bool {
-        self.session.trust() == Trust::App && self.session.has_handler(WINDOW_INPUT_HANDLER)
+    pub(super) fn document_events_due(&self) -> Option<f64> {
+        let live_due = self.document_events.live_scroll.as_ref().map(|scroll| {
+            if self
+                .live_scroll_target(scroll.identity)
+                .is_some_and(|(_, offset, _)| offset != scroll.offset)
+            {
+                self.surface.now
+            } else {
+                scroll.rest_at
+            }
+        });
+        match (
+            live_due,
+            self.document_events
+                .window_scroll
+                .and_then(|scroll| scroll.rest_at),
+        ) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        }
+    }
+
+    fn hears_window_input(&self, surface: Surface) -> bool {
+        !surface.host_window_input
+            && self.session.trust() == Trust::App
+            && self.session.has_handler(WINDOW_INPUT_HANDLER)
     }
 
     fn hears_live_scroll(&self) -> bool {
@@ -197,7 +209,7 @@ impl Page<'_> {
             self.document_events.window_scroll_rests_override = Some(rests);
             return Ok(());
         }
-        if !self.hears_window_input() {
+        if !self.hears_window_input(surface) {
             self.document_events.window_scroll = None;
             return Ok(());
         }
@@ -385,7 +397,7 @@ impl Page<'_> {
                 self.document_events.window_scroll_rests_override = Some(rests);
             }
         }
-        if !self.hears_window_input() {
+        if !self.hears_window_input(surface) {
             self.document_events.window_scroll = None;
             return self.deliver_inputs(inputs, surface, host, tap);
         }
@@ -659,7 +671,7 @@ impl Page<'_> {
         }
         Session::project_with(self, |page| &mut page.session, |page| {
             if has_window_due {
-                if page.hears_window_input() {
+                if page.hears_window_input(surface) {
                     page.end_window_scroll(Phase::Ended, surface, host)?;
                 } else {
                     page.document_events.window_scroll = None;

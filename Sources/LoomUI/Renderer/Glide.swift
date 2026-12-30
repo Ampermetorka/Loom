@@ -67,6 +67,7 @@ extension Screen {
         endScrollGesture(.cancelled)
         scrollRouter.reset()
         endRustWheel(16)
+        cancelRustScroll()
         endGlide()
         endLiveScroll()
         painter.swipes.lift(cancelled: true)

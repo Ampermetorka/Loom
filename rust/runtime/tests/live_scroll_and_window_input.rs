@@ -605,3 +605,65 @@ fn live_scroll_elastic_pull_reports_negative_offset_and_ends_after_spring_back()
     assert!(final_y.abs() < 0.5);
     assert!(win.page.motion_schedule().1.is_infinite());
 }
+
+#[test]
+fn host_window_input_suppresses_runtime_window_input_without_affecting_live_scroll() {
+    let both = fixture("window_input_and_live_scroll");
+    let mut win = Window::open(&both, Trust::App, Size { width: 200., height: 200. }, false);
+    win.surface.host_window_input = true;
+
+    win.send(&[
+        Touch::ClickPress { point: at(50., 50.), clicks: 1 },
+        Touch::Release { point: at(50., 50.), window_local: None, cancelled: false },
+    ]);
+    win.send(&[Touch::ContextMenu { point: at(50., 50.), segments: None }]);
+    win.wheel_at(at(50., 50.), 0., -25., Phase::None, Phase::None, true);
+    win.surface.now = 0.05;
+    win.send(&[Touch::Hover { point: at(60., 50.), leave_local: None, content_changed: false }]);
+    win.surface.now = 0.25;
+    win.step_at(0.25, &[], &[]);
+    assert_eq!(
+        win.events,
+        vec![
+            "began 0 feed 0",
+            "changed 25 feed 0",
+            "ended 25 feed 0.25",
+        ]
+    );
+    assert!(win.page.motion_schedule().1.is_infinite());
+
+    win.events.clear();
+    win.surface.now = 1.0;
+    win.wheel_at(at(50., 50.), 0., -15., Phase::None, Phase::None, true);
+    win.send(&[Touch::CancelScroll]);
+    assert_eq!(
+        win.events,
+        vec![
+            "began 25 feed 1",
+            "changed 40 feed 1",
+            "ended 40 feed 1",
+        ]
+    );
+    assert!(win.page.motion_schedule().1.is_infinite());
+}
+
+#[test]
+fn live_scroll_offset_drift_arms_due_immediately() {
+    let basic = fixture("live_scroll_basic");
+    let mut win = Window::open(&basic, Trust::App, Size { width: 200., height: 200. }, false);
+    let instance = win.first_scroll_instance();
+
+    win.wheel_at(at(100., 100.), 0., -20., Phase::None, Phase::None, true);
+    assert_eq!(win.events, vec!["began 0 feed 0", "changed 20 feed 0"]);
+    assert!((win.page.motion_schedule().1 - 0.25).abs() < 1e-9);
+
+    win.send(&[Touch::ScrollBy { instance, distance: 100. }]);
+    assert!((win.page.motion_schedule().1 - 0.0).abs() < 1e-9);
+
+    win.step_at(0.125, &[], &[]);
+    assert_eq!(
+        win.events,
+        vec!["began 0 feed 0", "changed 20 feed 0", "changed 120 feed 0.125"]
+    );
+    assert!((win.page.motion_schedule().1 - 0.25).abs() < 1e-9);
+}
