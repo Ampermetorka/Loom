@@ -9,6 +9,18 @@ use loom_physics::world_types::{JointDef, JointType};
 #[derive(Default)]
 pub(super) struct Layers(Vec<String>);
 
+/// The bit of a named layer: a name is the layer it equals in either spelling of an accent, as Swift strings are, and a new name takes the next free bit.
+fn layer_bit(names: &mut Vec<String>, name: &str) -> Option<usize> {
+    let key = loom_model_payload::clip_key(name);
+    if let Some(i) = names.iter().position(|known| loom_model_payload::clip_key(known) == key) {
+        return Some(i);
+    }
+    (names.len() < 27).then(|| {
+        names.push(name.to_owned());
+        names.len() - 1
+    })
+}
+
 impl Layers {
     pub(super) fn configure(&mut self, r: Record<'_>) {
         if self.0.is_empty() {
@@ -37,11 +49,8 @@ impl Layers {
             let Ok(name) = values.string(*id) else {
                 continue;
             };
-            if let Some(i) = self.0.iter().position(|s| s == name) {
+            if let Some(i) = layer_bit(&mut self.0, name) {
                 mask |= 1 << i;
-            } else if self.0.len() < 27 {
-                mask |= 1 << self.0.len();
-                self.0.push(name.to_owned());
             }
         }
         Some(mask)
@@ -497,5 +506,32 @@ impl BodySetup {
             constant: def.linear_velocity != V3::ZERO || def.angular_velocity != V3::ZERO,
             extended: threshold > 0. || r.boolean("drag", false),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::layer_bit;
+
+    #[test]
+    fn a_layer_is_one_layer_in_either_spelling_of_an_accent() {
+        let mut names = vec!["joueur".to_owned(), "décor".to_owned()];
+        for (name, bit) in [
+            ("de\u{301}cor", 1),
+            ("décor", 1),
+            ("joueur", 0),
+            ("Décor", 2),
+            ("decor", 3),
+            ("pie\u{300}ge", 4),
+            ("piège", 4),
+            ("한글", 5),
+            ("\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}", 5),
+        ] {
+            assert_eq!(layer_bit(&mut names, name), Some(bit), "{name:?}");
+        }
+        assert_eq!(names, ["joueur", "décor", "Décor", "decor", "pie\u{300}ge", "한글"]);
+        let mut full: Vec<String> = (0..27).map(|i| format!("layer {i}")).collect();
+        assert_eq!(layer_bit(&mut full, "one more"), None);
+        assert_eq!(layer_bit(&mut full, "layer 26"), Some(26));
     }
 }
