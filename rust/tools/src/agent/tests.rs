@@ -46,7 +46,7 @@ impl Repo {
             ],
         )
         .unwrap();
-        let value = json::read(text.as_bytes(), 1 << 20, 64, false).unwrap();
+        let value = json::parse(&text).unwrap();
         assert_eq!(value.field("ok"), &Value::Bool(ok));
         value
     }
@@ -2306,6 +2306,290 @@ fn a_finding_is_one_line_whatever_line_break_its_message_quotes() {
     }
 }
 
+struct TestTextHost;
+
+impl loom_runtime::layout::page::TextHost for TestTextHost {
+    fn text(
+        &mut self,
+        item: loom_runtime::layout::page::TextItem<'_>,
+        _: f64,
+    ) -> loom_runtime::layout::engine::TextAnswer {
+        let chars = item.text.chars().count().max(1) as f64;
+        loom_runtime::layout::engine::TextAnswer {
+            size: loom_runtime::layout::box_model::Size {
+                width: chars * 8.,
+                height: 16.,
+            },
+            reusable: true,
+        }
+    }
+
+    fn image(&mut self, _: &str) -> loom_runtime::layout::box_model::Size {
+        loom_runtime::layout::box_model::Size::default()
+    }
+}
+
+struct TestBindings<'a> {
+    layout: &'a loom_render::runtime::PageLayout,
+    entries: Vec<(u32, [loom_render::list::TextLine; 1])>,
+}
+
+impl loom_render::runtime::Bindings for TestBindings<'_> {
+    fn layout(&self) -> Option<&loom_render::runtime::PageLayout> {
+        Some(self.layout)
+    }
+
+    fn text(
+        &self,
+        layer: &loom_render::runtime::DisplayLayer,
+        _: loom_render::Frame,
+        _: loom_render::runtime::Rgba,
+        _: loom_render::runtime::Align,
+    ) -> std::result::Result<&[loom_render::list::TextLine], loom_render::list::Error> {
+        if let Some((_, lines)) = self
+            .entries
+            .iter()
+            .find(|(element, _)| *element == layer.element)
+        {
+            Ok(lines)
+        } else {
+            Ok(&[])
+        }
+    }
+}
+
+struct TestGlyphs(Vec<(loom_render::Frame, loom_render::runtime::Rgba)>);
+
+impl loom_render::software::GlyphSource for TestGlyphs {
+    fn glyphs(
+        &self,
+        line: loom_render::list::TextLine,
+        scale: f32,
+        draw: &mut dyn FnMut(
+            loom_render::software::Glyph<'_>,
+        ) -> std::result::Result<(), loom_render::software::PaintError>,
+    ) -> std::result::Result<(), loom_render::software::PaintError> {
+        let Some(&(frame, color)) = self.0.get(line.block as usize) else {
+            return Ok(());
+        };
+        let x = (frame.x as f32 * scale).round() as i32;
+        let y = (frame.y as f32 * scale).round() as i32;
+        let width = ((frame.width as f32 * scale).round() as usize).max(1);
+        let height = ((frame.height as f32 * scale).round() as usize).max(1);
+        let coverage = vec![u8::MAX; width * height];
+        draw(
+            loom_render::software::GlyphMask {
+                origin: [x, y],
+                width,
+                coverage: &coverage,
+                rgba: color.map(|channel| channel as f32),
+            }
+            .into(),
+        )
+    }
+}
+
+fn host_paint(
+    surface: loom_render::list::Surface,
+    snapshot: crate::runner::shot::PageSnapshot<'_, '_>,
+) -> Result<loom_render::picture_layer::PictureLayer> {
+    let mut entries = Vec::new();
+    let mut blocks = Vec::new();
+    for (index, layer) in snapshot.display.layers.iter().enumerate() {
+        for op in snapshot.display.ops(index) {
+            if let loom_render::runtime::Op::Text { frame, color, .. } = *op {
+                let block = blocks.len() as u32;
+                blocks.push((frame, color));
+                entries.push((
+                    layer.element,
+                    [loom_render::list::TextLine {
+                        block,
+                        line: 0,
+                        x: frame.x as f32,
+                        baseline: frame.y as f32,
+                        scale: 1.,
+                        opacity: 1.,
+                        tint: None,
+                    }],
+                ));
+                break;
+            }
+        }
+    }
+    let bindings = TestBindings {
+        layout: snapshot.layout,
+        entries,
+    };
+    let glyphs = TestGlyphs(blocks);
+    let runtime = loom_render::runtime::RuntimeFrame {
+        display: snapshot.display,
+        resources: &bindings,
+    };
+    let viewport = loom_render::Frame {
+        width: f64::from(surface.width),
+        height: f64::from(surface.height),
+        ..loom_render::Frame::default()
+    };
+    let pixels = if let Some(scene) = snapshot.display.drawing() {
+        let drawing = loom_render::scene_drawing::SceneDrawing::new(
+            scene,
+            viewport,
+            &bindings,
+            snapshot.display,
+        )
+        .map_err(|error| format!("could not prepare screenshot: {error:?}"))?;
+        loom_render::software::paint_with_text(
+            surface,
+            drawing.list(),
+            drawing.frame(runtime),
+            &glyphs,
+        )
+    } else {
+        let count = snapshot.display.layers.len() as u32;
+        let commands = [loom_render::list::Command::Layers(loom_render::TableRange {
+            start: 0,
+            count,
+        })];
+        let list = loom_render::list::DisplayList {
+            commands: if count == 0 { &[] } else { &commands },
+            ..Default::default()
+        };
+        loom_render::software::paint_with_text(surface, list, runtime, &glyphs)
+    };
+    pixels.map_err(|error| format!("could not paint screenshot: {error:?}"))
+}
+
+fn decode_png_rgba(png: &[u8]) -> (u32, u32, Vec<u8>) {
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    let mut cursor = 8;
+    let mut width = 0;
+    let mut height = 0;
+    let mut idat = Vec::new();
+    while cursor + 12 <= png.len() {
+        let length = u32::from_be_bytes(png[cursor..cursor + 4].try_into().unwrap()) as usize;
+        let kind = &png[cursor + 4..cursor + 8];
+        let payload = &png[cursor + 8..cursor + 8 + length];
+        if kind == b"IHDR" {
+            width = u32::from_be_bytes(payload[0..4].try_into().unwrap());
+            height = u32::from_be_bytes(payload[4..8].try_into().unwrap());
+        } else if kind == b"IDAT" {
+            idat.extend_from_slice(payload);
+        }
+        cursor += 12 + length;
+    }
+    let stride = width as usize * 4;
+    let expected = (stride + 1) * height as usize;
+    let raw = loom_wire_bytes::inflate_zlib(&idat, expected).unwrap();
+    assert_eq!(raw.len(), expected);
+    let mut rgba = Vec::with_capacity(stride * height as usize);
+    for row in raw.chunks_exact(stride + 1) {
+        assert_eq!(row[0], 0);
+        rgba.extend_from_slice(&row[1..]);
+    }
+    (width, height, rgba)
+}
+
+impl Repo {
+    fn render_hosted(&self, args: &str) -> Value {
+        let (text, ok) = command_with_desktop(
+            "tool",
+            &[
+                "loom_render".into(),
+                args.into(),
+                "--repo".into(),
+                self.0.display().to_string(),
+                "--overrides".into(),
+                self.0.join("overrides").display().to_string(),
+                "--profile".into(),
+                self.0.display().to_string(),
+            ],
+            |_| Err("loom_previews requires the desktop-tools build of loom-tools".into()),
+            crate::runner::Fonts::Host(|_| Box::new(TestTextHost)),
+            Some(&host_paint),
+        )
+        .unwrap();
+        let value = json::read(text.as_bytes(), json::NODE_LIMIT, json::DEPTH_LIMIT, false).unwrap();
+        assert_eq!(value.field("ok"), &Value::Bool(ok));
+        value
+    }
+}
+
+#[test]
+fn render_draws_label_pixels_distinct_from_blank_view_through_host_renderer() {
+    let repo = Repo::new("render-label-pixels");
+    let plain_text = repo.tool(
+        "render",
+        r#"{"source":"Text(\"Hello\")","width":120,"height":40,"theme":"light"}"#,
+    );
+    assert_eq!(plain_text.field("ok"), &Value::Bool(false), "{plain_text:?}");
+    assert_eq!(
+        plain_text.string("error"),
+        Some("screenshot cannot draw text")
+    );
+
+    let blank = repo.render_hosted(
+        r#"{"source":"VStack {}","width":120,"height":40,"theme":"light"}"#,
+    );
+    let label = repo.render_hosted(
+        r#"{"source":"Text(\"Hello\")","width":120,"height":40,"theme":"light"}"#,
+    );
+    assert_eq!(blank.field("ok"), &Value::Bool(true), "{blank:?}");
+    assert_eq!(label.field("ok"), &Value::Bool(true), "{label:?}");
+
+    let decode_image = |reply: &Value| {
+        let encoded = reply
+            .field("images")
+            .as_list()
+            .unwrap()
+            .first()
+            .unwrap()
+            .string("base64")
+            .unwrap();
+        let png = loom_wire_bytes::decode_base64(encoded.as_bytes()).unwrap();
+        decode_png_rgba(&png)
+    };
+    let (blank_w, blank_h, blank_rgba) = decode_image(&blank);
+    let (label_w, label_h, label_rgba) = decode_image(&label);
+    assert_eq!((blank_w, blank_h), (240, 80));
+    assert_eq!((label_w, label_h), (240, 80));
+    assert!(blank_rgba.iter().all(|&byte| byte == 0));
+    let differing_pixels = blank_rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(label_rgba.as_chunks::<4>().0.iter())
+        .filter(|(a, b)| a != b && b[3] > 0)
+        .count();
+    assert!(differing_pixels > 0);
+
+    let used_desktop = std::cell::Cell::new(false);
+    let args = [
+        "tool".into(),
+        "loom_render".into(),
+        r#"{"source":"Text(\"Hello\")","width":60,"height":24}"#.into(),
+        "--repo".into(),
+        repo.0.display().to_string(),
+        "--overrides".into(),
+        repo.0.join("overrides").display().to_string(),
+        "--profile".into(),
+        repo.0.display().to_string(),
+    ];
+    let status = crate::driver::run_with_desktop(
+        &args,
+        |run| {
+            used_desktop.set(true);
+            run(
+                crate::runner::Fonts::Host(|_| Box::new(TestTextHost)),
+                Some(&host_paint),
+            )
+        },
+        |_| Err("unexpected shot".into()),
+        |_| Err("unexpected previews".into()),
+    );
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    assert!(used_desktop.get());
+}
+
 #[test]
 fn render_validates_host_themes_and_rejects_unknown_names() {
     let repo = Repo::new("render-themes");
@@ -2336,8 +2620,7 @@ fn render_validates_host_themes_and_rejects_unknown_names() {
         Some("unknown theme dark; themes: Day, Night")
     );
 
-    let matched = repo.tool(
-        "render",
+    let matched = repo.render_hosted(
         r#"{"source":"Text(\"Hi\").foreground(.accent)","width":40,"height":24,"theme":"night"}"#,
     );
     assert_eq!(matched.field("ok"), &Value::Bool(true), "{matched:?}");
@@ -2358,7 +2641,7 @@ fn render_records_app_actions_and_captures_state_events_and_notes() {
             Value::list(vec![object([("tap", Value::string("go"))])]),
         ),
     ]));
-    let result = repo.tool("render", &args);
+    let result = repo.render_hosted(&args);
     assert_eq!(result.field("ok"), &Value::Bool(true), "{result:?}");
     assert!(!result.contains("errors"), "{result:?}");
     assert_eq!(
@@ -2401,7 +2684,7 @@ fn render_redacts_secrets_in_events_and_state_and_handles_actions() {
             ]),
         ),
     ]));
-    let result = repo.tool("render", &args);
+    let result = repo.render_hosted(&args);
     assert_eq!(result.field("ok"), &Value::Bool(true), "{result:?}");
     let encoded = crate::protocol::encode(&result);
     assert!(!encoded.contains("hunter2"), "{encoded}");
@@ -2431,8 +2714,7 @@ fn render_redacts_secrets_in_events_and_state_and_handles_actions() {
     );
     assert!(!result.contains("skippedActions"), "{result:?}");
 
-    let edited = repo.tool(
-        "render",
+    let edited = repo.render_hosted(
         r#"{"id":"shop.home","edits":[{"old":"\"Tea\"","new":"\"Mint\""}],"width":120,"height":80}"#,
     );
     assert_eq!(edited.field("ok"), &Value::Bool(true), "{edited:?}");

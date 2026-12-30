@@ -942,7 +942,12 @@ impl Host {
         Ok(("light".to_owned(), None, false))
     }
 
-    fn render(&self, args: &Value) -> Result<Value> {
+    fn render(
+        &self,
+        args: &Value,
+        fonts: crate::runner::Fonts,
+        paint: Option<&crate::runner::shot::Paint<'_>>,
+    ) -> Result<Value> {
         let (id, source) = match (args.string("source"), args.string("id")) {
             (Some(_), Some(_)) => return Err("pass source or id, not both".into()),
             (Some(source), None) if !source.trim().is_empty() => (None, source.to_owned()),
@@ -1001,17 +1006,19 @@ impl Host {
                 .cloned()
                 .unwrap_or_else(|| PathBuf::from(format!("{name}.loom")))
         });
-        let rendered = crate::runner::shot::render_preview(
+        let rendered = crate::runner::shot::render_preview(crate::runner::shot::PreviewRequest {
             compiled,
-            file.as_deref(),
-            &self.config.env,
+            file: file.as_deref(),
+            env: &self.config.env,
             theme,
             is_dark,
-            width as f64,
-            height as f64,
+            width: width as f64,
+            height: height as f64,
             initial_state,
             actions,
-        )?;
+            fonts,
+            paint,
+        })?;
         if rendered.png.len() > 8 << 20 {
             return Err("Reduce the render size".into());
         }
@@ -1283,11 +1290,12 @@ impl Host {
     }
 }
 
-pub(crate) fn command_with_captures(
+pub(crate) fn command_with_desktop(
     cmd: &str,
     args: &[String],
     mut previews: impl FnMut(&[String]) -> Result<String>,
-    _shot: impl FnMut(&[String]) -> Result<String>,
+    fonts: crate::runner::Fonts,
+    paint: Option<&crate::runner::shot::Paint<'_>>,
 ) -> Result<(String, bool)> {
     let parsed = Arguments::parse(
         cmd,
@@ -1374,7 +1382,7 @@ pub(crate) fn command_with_captures(
         if name == "loom_previews" {
             host.previews(&args, &mut previews)
         } else if name == "loom_render" {
-            host.render(&args)
+            host.render(&args, fonts, paint)
         } else {
             host.dispatch(name, &args)
         }
@@ -1404,7 +1412,7 @@ pub fn command_with_preview(
     args: &[String],
     previews: impl FnMut(&[String]) -> Result<String>,
 ) -> Result<(String, bool)> {
-    command_with_captures(cmd, args, previews, crate::runner::shot::command)
+    command_with_desktop(cmd, args, previews, crate::runner::Fonts::Fixed, None)
 }
 
 #[cfg(test)]

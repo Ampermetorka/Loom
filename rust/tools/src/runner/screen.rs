@@ -713,7 +713,7 @@ impl Screen<'_> {
         let mut active = vec![false; count];
         let mut matches = Vec::new();
         for i in 0..count {
-            let parent_active = self.parent(i).map_or(true, |p| active[p]);
+            let parent_active = self.parent(i).is_none_or(|p| active[p]);
             let is_active = parent_active && self.viewport.active(i);
             active[i] = is_active;
             if !is_active || matches.len() >= 64 {

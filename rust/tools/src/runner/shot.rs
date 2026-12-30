@@ -281,31 +281,18 @@ pub(super) fn encode_picture(image: &PictureLayer) -> Option<Vec<u8>> {
     png::encode(width, height, image.bgra())
 }
 
-struct HeadlessGlyphs;
-
-impl loom_render::software::GlyphSource for HeadlessGlyphs {
-    fn glyphs(
-        &self,
-        _: loom_render::list::TextLine,
-        _: f32,
-        _: &mut dyn FnMut(loom_render::software::Glyph<'_>) -> Result<(), PaintError>,
-    ) -> Result<(), PaintError> {
-        Ok(())
-    }
-}
-
-struct HeadlessBindings;
-
-impl loom_render::runtime::Bindings for HeadlessBindings {
-    fn text(
-        &self,
-        _: &loom_render::runtime::DisplayLayer,
-        _: Frame,
-        _: loom_render::runtime::Rgba,
-        _: loom_render::runtime::Align,
-    ) -> Result<&[loom_render::list::TextLine], loom_render::list::Error> {
-        Ok(&[])
-    }
+pub(crate) struct PreviewRequest<'a> {
+    pub compiled: loom_compiler::Compiled,
+    pub file: Option<&'a Path>,
+    pub env: &'a Environment,
+    pub theme: Option<crate::theme_export::Decoded>,
+    pub is_dark: bool,
+    pub width: f64,
+    pub height: f64,
+    pub initial_state: std::collections::BTreeMap<String, Value>,
+    pub actions: &'a [Value],
+    pub fonts: super::Fonts,
+    pub paint: Option<&'a Paint<'a>>,
 }
 
 pub(crate) struct PreviewRender {
@@ -321,18 +308,20 @@ pub(crate) struct PreviewRender {
     pub render_ms: f64,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn render_preview(
-    compiled: loom_compiler::Compiled,
-    file: Option<&Path>,
-    env: &Environment,
-    theme: Option<crate::theme_export::Decoded>,
-    is_dark: bool,
-    width: f64,
-    height: f64,
-    initial_state: std::collections::BTreeMap<String, Value>,
-    actions: &[Value],
-) -> Result<PreviewRender, String> {
+pub(crate) fn render_preview(request: PreviewRequest<'_>) -> Result<PreviewRender, String> {
+    let PreviewRequest {
+        compiled,
+        file,
+        env,
+        theme,
+        is_dark,
+        width,
+        height,
+        initial_state,
+        actions,
+        fonts,
+        paint: host_paint,
+    } = request;
     let source_sites = sites(&compiled, |module| match (module, file) {
         (Some(path), Some(root)) => {
             let path = Path::new(path);
@@ -355,6 +344,7 @@ pub(crate) fn render_preview(
         env,
         compiled.document_functions,
     )?;
+    page.fonts = fonts;
     page.sites = source_sites;
     page.trust = loom_compiler::Trust::User;
     page.themes = match theme {
@@ -376,6 +366,7 @@ pub(crate) fn render_preview(
         }
     }
     let surface = super::screen::Surface {
+        scale: Some(HostedShot::BACKING),
         suspend_sources: true,
         record_app_actions: true,
         ..super::screen::Surface::default()
@@ -431,43 +422,41 @@ pub(crate) fn render_preview(
                 screen.skipped_actions.join(", ")
             ));
         }
-        let size = screen.viewport.size;
-        let frame = Frame {
-            width: size.width,
-            height: size.height,
-            ..Frame::default()
-        };
-        let paint_surface = Surface {
-            width: size.width as f32,
-            height: size.height as f32,
-            scale: 2.,
-            effects: true,
-        };
-        let grid = Grid {
-            backing: 2.,
-            ..Grid::default()
-        };
-        let mut scene = Scene::default();
-        screen.snapshot_scene(grid, &mut scene);
-        let drawing = SceneDrawing::new(&scene, frame, &(), &Display::default())
-            .map_err(|error| format!("could not prepare screenshot: {error:?}"))?;
-        let image = paint(paint_surface, drawing.list(), &drawing.content)
-            .or_else(|error| match error {
-                PaintError::Unsupported("text") => loom_render::software::paint_with_text(
-                    paint_surface,
-                    drawing.list(),
-                    loom_render::runtime::RuntimeFrame {
-                        display: &drawing.content,
-                        resources: &HeadlessBindings,
-                    },
-                    &HeadlessGlyphs,
-                ),
-                other => Err(other),
-            })
-            .map_err(|error| match error {
-                PaintError::Unsupported(feature) => format!("screenshot cannot draw {feature}"),
-                PaintError::Invalid(error) => format!("could not draw screenshot: {error:?}"),
+        let (layers, image) = if let Some(host_paint) = host_paint {
+            rasterize_screen(screen, HostedShot::BACKING, None, host_paint)?
+        } else {
+            let size = screen.viewport.size;
+            let frame = Frame {
+                width: size.width,
+                height: size.height,
+                ..Frame::default()
+            };
+            let paint_surface = Surface {
+                width: size.width as f32,
+                height: size.height as f32,
+                scale: HostedShot::BACKING as f32,
+                effects: true,
+            };
+            let grid = Grid {
+                backing: HostedShot::BACKING,
+                ..Grid::default()
+            };
+            let mut scene = Scene::default();
+            screen.snapshot_scene(grid, &mut scene);
+            let drawing = SceneDrawing::new(&scene, frame, &(), &Display::default())
+                .map_err(|error| format!("could not prepare screenshot: {error:?}"))?;
+            let image = paint(paint_surface, drawing.list(), &drawing.content).map_err(|error| {
+                match error {
+                    PaintError::Unsupported(feature) => {
+                        format!("screenshot cannot draw {feature}")
+                    }
+                    PaintError::Invalid(error) => format!("could not draw screenshot: {error:?}"),
+                }
             })?;
+            let mut display = Display::default();
+            screen.draw_at(grid, &mut display);
+            (display.layers.len(), image)
+        };
         let area = image.area();
         let img_w = area.columns.end - area.columns.start;
         let img_h = area.rows.end - area.rows.start;
@@ -478,9 +467,6 @@ pub(crate) fn render_preview(
         let height = u32::try_from(img_h).map_err(|_| "screenshot dimensions overflow")?;
         let png = png::encode(width, height, image.bgra())
             .ok_or_else(|| "could not encode screenshot PNG".to_owned())?;
-        let mut display = Display::default();
-        screen.draw_at(grid, &mut display);
-        let layers = display.layers.len();
         let rows = super::drive::inspected_rows(
             screen,
             &super::drive::Query {
