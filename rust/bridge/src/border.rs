@@ -9322,25 +9322,6 @@ control_calls! {
     fn loom_glass_segment_text(kind:u8, r:GlassRect, width:f64) -> GlassRect = r, segment_size(kind).label_text_box(r, width);
 }
 
-use crate::color_picker;
-
-control_calls! {
-    fn loom_picker_unpack(rgb:u32) -> color_picker::Color = Default::default(), color_picker::Color::unpack(rgb);
-    fn loom_picker_pack(color:color_picker::Color) -> u32 = 0, color.pack();
-    fn loom_picker_hex(rgb:u32) -> color_picker::Hex = Default::default(), color_picker::Hex { digits: pickers::hex(rgb) };
-    fn loom_picker_new() -> color_picker::Selection = color_picker::Selection::new(), color_picker::Selection::new();
-    fn loom_picker_show(state:color_picker::Selection,rgb:u32) -> color_picker::Selection = state, state.show(rgb);
-    fn loom_picker_press(state:color_picker::Selection,x:f64,y:f64,width:f64,height:f64,has_pointer:bool,pointer:ControlRect) -> color_picker::Selection = state, state.press(x,y,width,height,has_pointer.then_some(pointer));
-    fn loom_picker_drag(state:color_picker::Selection,x:f64,y:f64,width:f64,height:f64) -> color_picker::Selection = state, state.drag(x,y,width,height);
-    fn loom_picker_end(state:color_picker::Selection,cancel:bool) -> color_picker::Selection = state, state.end(cancel);
-    fn loom_picker_layout(width:f64,height:f64) -> color_picker::Layout = color_picker::Layout::default(), color_picker::Layout::new(width,height);
-    fn loom_picker_knob(layout:color_picker::Layout,color:color_picker::Color) -> ControlRect = ControlRect::default(), layout.geometry().knob(color.into()).into();
-    fn loom_picker_pointer(layout:color_picker::Layout,brightness:f64) -> ControlRect = ControlRect::default(), layout.geometry().pointer(brightness).into();
-    fn loom_picker_triangles(frame:ControlRect) -> color_picker::Triangles = color_picker::Triangles::default(), color_picker::triangles(frame);
-    fn loom_picker_on_bar(layout:color_picker::Layout,x:f64,y:f64,pointer:ControlRect) -> bool = false, layout.on_bar(x,y,pointer);
-    fn loom_picker_pick(layout:color_picker::Layout,bar:bool,x:f64,y:f64,color:color_picker::Color) -> color_picker::Color = color, layout.pick(bar,x,y,color);
-}
-
 use crate::scroll::{ControlRect, JumpPlan};
 use loom_motion::NavigationPlan;
 
@@ -11401,11 +11382,7 @@ control_calls! {
     fn loom_time_frames(size:LoomVectorPoint,colon:LoomVectorPoint,hours:LoomVectorPoint,minutes:LoomVectorPoint,seconds:LoomVectorPoint,has_seconds:bool) -> time_picker::Frames = Default::default(),
         time_picker::frames(size,colon,[hours,minutes,seconds],has_seconds);
     fn loom_time_contains(field:ControlRect,x:f64,y:f64) -> bool = false, time_picker::contains(field,x,y);
-    fn loom_time_setting(time:ClockFields,field:isize,value:i64) -> ClockFields = time, pickers::TimeValue::from(time).set(field as usize,value).into();
     fn loom_time_limit(field:isize) -> isize = 0, pickers::TimeValue::limit(field as usize) as isize;
-    fn loom_time_key(code:u16,shift:bool,busy:bool,enabled:bool) -> i8 = -4, time_picker::key(pickers::time_key(code,shift,busy,enabled));
-    fn loom_time_key_name(name:*const u8,count:usize,shift:bool,busy:bool,enabled:bool) -> i8 = -4,
-        shown_string(name,count,|s| Some(time_picker::key(pickers::time_key_name(s,shift,busy,enabled)))).unwrap_or(-4);
     fn loom_time_press(state:PickerEdit,code:u16,shift:bool,busy:bool,enabled:bool) -> time_picker::Press = state.ignored(),
         state.press(pickers::time_key(code,shift,busy,enabled));
     fn loom_time_press_name(state:PickerEdit,name:*const u8,count:usize,shift:bool,busy:bool,enabled:bool) -> time_picker::Press = state.ignored(),
@@ -11415,8 +11392,6 @@ control_calls! {
     fn loom_time_end(state:PickerEdit) -> PickerEdit = state.rejected(), state.update(|p| { p.end(); true });
     fn loom_time_select(state:PickerEdit,field:isize) -> PickerEdit = state.rejected(), state.update(|p| p.select(field as usize));
     fn loom_time_show(state:PickerEdit,time:ClockFields) -> PickerEdit = state.rejected(), state.update(|p| p.show(time.into()));
-    fn loom_time_apply(state:PickerEdit,time:ClockFields) -> PickerEdit = state.rejected(), state.update(|p| { p.apply(time.into()); true });
-    fn loom_time_neighbor(state:PickerEdit,right:bool) -> isize = 0, state.picker().neighbor(right) as isize;
     fn loom_time_tabs_out(state:PickerEdit,forward:bool) -> bool = false, state.picker().tabs_out(forward);
     fn loom_time_digit(state:PickerEdit,digit:u8,busy:bool,enabled:bool,commit:bool) -> PickerEdit = state.rejected(),
         state.edit(|p| if commit { p.type_digit(digit,busy,enabled).map(|t| (t,false)) } else { p.digit(digit,busy,enabled) });
