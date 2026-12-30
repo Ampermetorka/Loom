@@ -10171,7 +10171,6 @@ extern "C" fn loom_access_named(name: *const u8, length: usize) -> u8 {
 
 use crate::tab_lens as tab;
 
-numbers!(tab::Pixels);
 
 fn tab_times<T: Default>(values: *const f64, count: usize, work: impl FnOnce(&[f64]) -> T) -> T {
     if count == 0 {
@@ -10196,13 +10195,6 @@ control_calls! {
         tab_times(known, count, |targets| tab_times(links, length, |times| tab::sample(id, mode, time, input, clock, targets, times)));
     fn loom_tab_motion_centers(id:u64, center:f64, start:f64, progress:f64, time:f64, period:f64, has_period:bool) -> () = (),
         tab::with(id, |s| s.follow_centers(center, start, progress, time, has_period.then_some(period)));
-    fn loom_tab_lift() -> f64 = 0., loom_glass::tab_lens::TabLens::LIFT;
-    fn loom_tab_appearance(height:f64, optics:f64, progress:f64) -> tab::Appearance = Default::default(), tab::appearance(height, optics, progress);
-    fn loom_tab_pixels(input:ControlRect, scale:f64) -> tab::Pixels = Default::default(), tab::pixels(input, scale);
-    fn loom_tab_edges(input:ControlRect, scale:f64, area:tab::Pixels, out:*mut tab::Pixels, capacity:usize) -> usize = 0, {
-        if capacity != 4 { return 0; }
-        lend_written(out, capacity, |edges| edges.map_or(0, |slots| tab::edges(input, scale, area, slots)))
-    };
 }
 
 use crate::navigation::{self as nav, DragInput};
