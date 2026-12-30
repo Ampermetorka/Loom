@@ -3,7 +3,6 @@ import Foundation
 import LoomCore
 
 enum ElementMask {
-    static func isPath(_ e: Element) -> Bool { e.style.mask.fields?["path"]?.asString != nil }
     static func isAbsent(_ e: Element) -> Bool { e.style.mask.isNull || e.style.mask.asString?.isEmpty == true }
 }
 

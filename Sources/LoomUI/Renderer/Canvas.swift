@@ -83,14 +83,6 @@ public struct Canvas {
     private(set) var isInlineImage = false
     private(set) var inlineRGBA: UInt32 = 0
 
-    func forInlineImage(_ mark: Mark) -> Canvas {
-        var canvas = self
-        canvas.isInlineImage = true
-        canvas.inlineRGBA = mark.imageRGBA
-        canvas.alpha *= mark.shown
-        return canvas
-    }
-
     func moved(_ place: Affine) -> Canvas {
         var canvas = self
         canvas.t = place.then(t)
@@ -563,23 +555,6 @@ public struct Canvas {
         text(block, x: x, y: y, width: width, align: align, tint: tint, lines: lines)
         for strike in block.strikes {
             fill(strike.rect.offsetBy(dx: x + block.lead(strike.line, width: width, align: align), dy: y), tint ?? strike.ink)
-        }
-    }
-
-    func textPiece(_ piece: LoomTextPiece, of placed: Typesetter.Placed) {
-        let block = placed.block, tint = placed.content.tint
-        let ink = (tint ?? .clear).packed
-        for index in 0..<piece.count {
-            let pass = loom_text_pass(piece.id, index)
-            let line = Int(pass.line)
-            guard block.baselines.indices.contains(line) else { continue }
-            let p = t.apply(Double(placed.origin.x) + block.lead(line, width: placed.width, align: placed.align), Double(placed.origin.y) + block.baselines[line])
-            let left = ((p.x + Double(pass.left) * t.magnitude) * scale).rounded(), right = ((p.x + Double(pass.right) * t.magnitude) * scale).rounded()
-            let clipped = pass.left < pass.right
-            guard !clipped || left < right else { continue }
-            if clipped { loom_clip_push(Float((left + 0.25) / scale), Float(p.y) - 100_000, Float((right - left - 0.5) / scale), 200_000) }
-            loom_text_paint(piece.id, index, Float(p.x), Float(p.y), Float(t.magnitude), Float(alpha), tint != nil, ink)
-            if clipped { loom_clip_pop() }
         }
     }
 

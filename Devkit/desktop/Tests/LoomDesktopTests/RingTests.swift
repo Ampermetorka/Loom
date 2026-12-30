@@ -12,7 +12,7 @@ final class RingTests: XCTestCase {
             let stage = try PaintStage("ZStack { \(view) }.frame(width: 90, height: 80)")
             _ = stage.frame(0)
             let view = stage.session.layout(in: stage.size).children[0]
-            return stage.painter.turnsExactly(view, stage.painter.look(view), nil)
+            return stage.painter.turnsExactly(view, stage.painter.look(view))
         }
         for view in [line, "ZStack { \(line) }", "ZStack { ZStack { \(line)\n\(line).rotation(30) }\n\(line) }.replicate(count: 3, rotation: 30)", "ZStack { \(line)\nText(\"A\").hidden(true) }"] {
             XCTAssertTrue(try turns(view), view)

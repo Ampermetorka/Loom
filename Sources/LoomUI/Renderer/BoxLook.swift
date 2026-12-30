@@ -19,21 +19,17 @@ struct BoxShadow {
 enum BoxEdge {
     case line(Double, stroke: Double?, clipped: Bool, dash: [Double], phase: Double, trim: StrokeTrim?)
     case sides(Insets, clipped: Bool)
-    case moving([CGRect], clipped: Bool)
 
-    init?(_ e: Element, _ shown: Moving? = nil) {
+    init?(_ e: Element) {
         let s = e.style
         if s.borderSides.fields != nil {
-            self = shown?.sides.map { BoxEdge.moving($0, clipped: s.clip) } ?? .sides(Insets(borderSides: s.borderSides), clipped: s.clip)
+            self = .sides(Insets(borderSides: s.borderSides), clipped: s.clip)
             return
         }
-        let width = shown?.border ?? Double(s.borderWidth)
+        let width = Double(s.borderWidth)
         let strokeDash = LoomStrokeDash(s.dash)
         guard e.kind != .segments, width > 0, let dash = LoomStrokeDash.borderIntervals(strokeDash?.pattern ?? []) else { return nil }
-        let strokes = LoomBoxBorder.usesStroke(e)
-        let phase = strokeDash?.phase ?? 0
-        let trim = strokes ? shown?.pathStroke : nil
-        self = .line(width, stroke: nil, clipped: s.clip, dash: dash, phase: phase, trim: trim)
+        self = .line(width, stroke: nil, clipped: s.clip, dash: dash, phase: strokeDash?.phase ?? 0, trim: nil)
     }
 
     func paint(_ c: Canvas, _ bounds: CGRect, _ radii: Radii, _ ink: Ink) {
@@ -53,8 +49,6 @@ enum BoxEdge {
             inside(clipped) { canvas in
                 for rect in sides.fittedBorderRects(in: bounds.size) { canvas.fill(rect, ink) }
             }
-        case let .moving(rects, clipped):
-            inside(clipped) { $0.fill(rects.map { $0.intersection(bounds) }, ink) }
         }
     }
 }
