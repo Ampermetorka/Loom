@@ -3216,6 +3216,10 @@ impl CapturedInstances {
         self.ids[3]
     }
 
+    pub fn pressed(&self) -> Option<crate::identity::InstanceId> {
+        self.ids[5]
+    }
+
     pub fn focus(&self, instances: &[crate::session::Instance]) -> Option<u32> {
         let focus = self.focused()?;
         instances.iter().position(|instance| instance.identity == focus).map(|index| index as u32)
@@ -3227,6 +3231,11 @@ impl Controls {
         let [pressed, colored, content] = [self.press_look, self.hover_color, self.hover_content]
             .map(|index| instances.get(index? as usize).map(|instance| instance.identity));
         crate::layout::Pointed { pressed, colored, content }
+    }
+
+    pub fn pressed(&self, instances: &[crate::session::Instance]) -> Option<crate::identity::InstanceId> {
+        let index = self.press.as_ref()?.instance;
+        instances.get(index as usize).map(|instance| instance.identity)
     }
 
     pub fn focused(&self, instances: &[crate::session::Instance]) -> Option<crate::identity::InstanceId> {

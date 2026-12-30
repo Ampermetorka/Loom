@@ -3924,3 +3924,6 @@ fn segments_paint_a_translucent_background_once() {
 #[cfg(test)]
 #[path = "cover_tests.rs"]
 mod cover_tests;
+#[cfg(test)]
+#[path = "glass_rendering_tests.rs"]
+mod glass_rendering_tests;
