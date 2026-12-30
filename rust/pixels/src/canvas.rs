@@ -216,21 +216,21 @@ impl Canvas {
     }
 
     pub fn keep_alpha(&mut self, stencil: &Self) {
-        self.change(&self.used.clone(), |row, first, line| {
-            let stencil = stencil.line(row, &(first..first + line.len() as i64));
-            for (level, [_, _, _, alpha]) in line.iter_mut().zip(stencil) {
-                *level = faded(*level, f32::from(*alpha) / 255.0);
-            }
-        });
+        self.mask_alpha::<false>(stencil);
     }
 
     pub fn drop_alpha(&mut self, stencil: &Self) {
+        self.mask_alpha::<true>(stencil);
+    }
+
+    fn mask_alpha<const INVERT: bool>(&mut self, stencil: &Self) {
         self.change(&self.used.clone(), |row, first, line| {
             let stencil = stencil.line(row, &(first..first + line.len() as i64));
             for (level, [_, _, _, alpha]) in line.iter_mut().zip(stencil) {
-                let remain = 255 - u16::from(*alpha);
+                let alpha = u16::from(*alpha);
+                let amount = if INVERT { 255 - alpha } else { alpha };
                 for channel in level {
-                    *channel = ((u16::from(*channel) * remain + 127) / 255) as u8;
+                    *channel = ((u16::from(*channel) * amount + 127) / 255) as u8;
                 }
             }
         });
@@ -657,6 +657,25 @@ mod tests {
             if source[3] > 0.0 {
                 *pixel = over(source, *pixel);
             }
+        }
+    }
+
+    #[test]
+    fn alpha_stencils_match_fading_for_every_byte_pair() {
+        use super::{Canvas, faded};
+        let mut kept = Canvas::new(-3, 5, 256, 256).unwrap();
+        let mut stencil = kept.empty();
+        let source: Vec<_> = (0..=255u8).map(|n| [n, 255 - n, n / 2, n]).collect();
+        let mask: Vec<_> = (0..=255u8).flat_map(|a| [[0, 0, 0, a]; 256]).collect();
+        assert!(kept.replace_bytes(source.repeat(256).as_flattened()));
+        assert!(stencil.replace_bytes(mask.as_flattened()));
+        let mut dropped = kept.clone();
+        kept.keep_alpha(&stencil);
+        dropped.drop_alpha(&stencil);
+        for (index, [_, _, _, alpha]) in mask.into_iter().enumerate() {
+            let pixel = source[index % 256];
+            assert_eq!(kept.pixels[index], faded(pixel, f32::from(alpha) / 255.0));
+            assert_eq!(dropped.pixels[index], faded(pixel, f32::from(255 - alpha) / 255.0));
         }
     }
 
