@@ -5192,7 +5192,7 @@ fn a_chosen_token_is_drawn_in_the_shade_of_swift() {
         let scene = native.proof_scene(&snapshot).unwrap();
         capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
         let image = capture.expose().unwrap();
-        [12, 72].map(|x| image[(x, 8)].0)
+        [12, 72].map(|x| image[(x, 15)].0)
     };
     let theme = loom_render::runtime::Theme::standard(false);
     let [red, accent] = ["red", "accent"].map(|name| theme.token(name));

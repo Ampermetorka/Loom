@@ -1377,7 +1377,7 @@ impl<'a> Shaper<'a> {
 }
 
 fn never_joins(text: &str) -> bool {
-    text.ends_with(['\t', '\n', '\u{b}', '\u{c}', '\r', '\u{85}', '\u{2028}', '\u{2029}'])
+    text.ends_with([' ', '\t', '\n', '\u{b}', '\u{c}', '\r', '\u{85}', '\u{2028}', '\u{2029}'])
 }
 
 fn clusters_of(text: &str, advances: &[(usize, f32)], colored: impl FnOnce() -> Vec<usize>, clusters: &mut Vec<LoomTextCluster>) {
