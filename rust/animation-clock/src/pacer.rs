@@ -135,6 +135,8 @@ impl FramePacer {
     pub fn resume(&mut self, now: f64) {
         if now - self.last > STALE_HISTORY {
             self.forget();
+            self.recovery_count = 0;
+            self.recovery_warm = 0;
         }
         self.last = 0.0;
     }

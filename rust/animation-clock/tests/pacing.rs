@@ -253,6 +253,24 @@ fn recovery_after_idle_still_needs_light_frames() {
 }
 
 #[test]
+fn recovery_after_idle_counts_only_frames_from_the_new_session() {
+    for work in [0.002, 0.005] {
+        let mut sim = Sim::new();
+        sim.halve();
+        for _ in 0..29 {
+            assert!(!sim.frame(work));
+        }
+        sim.now += 30.0;
+        sim.pacer.resume(sim.now);
+        for _ in 0..29 {
+            assert!(!sim.frame(0.002));
+        }
+        assert!(sim.frame(0.002));
+        assert!(!sim.pacer.halved());
+    }
+}
+
+#[test]
 fn resume_forgets_the_gap_across_a_stop() {
     let mut sim = Sim::new();
     sim.run(0.5, |_| 0.002);
