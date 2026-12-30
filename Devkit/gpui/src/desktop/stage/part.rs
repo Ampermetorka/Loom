@@ -248,7 +248,7 @@ pub(super) struct Part {
     pub(super) items: Range<usize>,
     shown: Option<Scene>,
     wait: f64,
-    due: f64,
+    pub(super) due: f64,
     follows: bool,
 }
 
@@ -473,12 +473,13 @@ impl Scene {
     }
 
     pub fn next_look(&self) -> Option<f64> {
-        if self.scrolling() { Some(self.time) } else { self.next_part(true) }
+        if self.scrolling() || self.advancing() { Some(self.time) } else { self.next_part(true) }
     }
 
     pub fn step(&self, time: f64) -> Option<Self> {
         let mut scene = self.clone();
         scene.time = time;
+        scene.reuse_layers(self.time)?;
         if let Some(scroll) = &mut scene.scroll { scroll.advance(time)?; }
         scene.parts.iter_mut().filter(|part| part.due <= time && !self.is_behind(&part.items)).all(|part| part.play(time)).then_some(scene)
     }

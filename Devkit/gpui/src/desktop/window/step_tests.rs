@@ -437,6 +437,10 @@ impl Stand {
     }
 
     fn of(draw: extern "C" fn(f32, f32, f32, f64), scale: f32) -> Self {
+        Self::using(draw, scale, gpui_platform::current_headless_renderer)
+    }
+
+    fn using(draw: extern "C" fn(f32, f32, f32, f64), scale: f32, renderer: fn() -> gpui::Result<Option<Box<dyn gpui::PlatformHeadlessRenderer>>>) -> Self {
         forget();
         surface::recycle();
         TEXTS.take().into_values().for_each(|id| text::loom_text_free(id));
@@ -444,7 +448,7 @@ impl Stand {
         install_hooks(draw, mouse, scroll, key);
         let system = gpui_platform::current_text_system();
         text::install_platform(system.clone());
-        let cx = TestAppContext::builder().with_text_system(system).with_renderer_factory(gpui_platform::current_headless_renderer).build();
+        let cx = TestAppContext::builder().with_text_system(system).with_renderer_factory(renderer).build();
         let window: AnyWindowHandle = cx.open_headless_window(size(px(120.), px(90.)), screen).unwrap().into();
         cx.platform().window(window).unwrap().simulate_scale_factor_change(scale);
         let mut stand = Self { cx, window };
@@ -1746,7 +1750,7 @@ fn a_switch_marks_both_windows_at_once_then_what_changes_and_takes_every_mark_aw
     let turn = |on: bool| move || panes::loom_show_damage(on);
     let show = |parts: &[Part]| {
         PARTS.set(parts.to_vec());
-        panes::loom_host_redraw_window(1);
+        panes::redraw_window(1);
     };
     let (window, part) = (Some(([0, 0, 240, 180], RED)), Some(([56, 56, 68, 92], GREEN)));
     let marks = |shots: &[Vec<u8>; 2], other: usize| [marked(&shots[0], &plain[0], 240), marked(&shots[1], &plain[other], 240)];
@@ -3384,3 +3388,5 @@ fn a_line_beyond_the_scroll_clip_is_ready_before_it_appears() {
     assert!(shown == whole(&visible, 2.));
     assert_eq!(built, 0);
 }
+
+mod navigation_tests;

@@ -346,6 +346,10 @@ fn hand_frame(window: &Window) {
 fn hand_frame(_: &Window) {}
 
 fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prepared: Option<f64>) -> Option<(stage::Scene, Option<PublicFrame>)> {
+    stage_attempt(bounds, window, cx, prepared, false)
+}
+
+fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prepared: Option<f64>, retry: bool) -> Option<(stage::Scene, Option<PublicFrame>)> {
     STAGING.set(false);
     contact::flush();
     wheel::flush();
@@ -357,6 +361,7 @@ fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prepar
     let behind = covered(window);
     stage::begin(Bounds::new(bounds.origin, size(bounds.size.width, bounds.size.height + behind)), window.scale_factor());
     let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+    if retry { stage::navigation::reject(); }
     frame::set_content_inset_bottom(f32::from(behind));
     let is_first = SHOWN.with_borrow(|shown| shown.as_ref().is_none_or(|shown| shown.window != window.window_handle()));
     surface::set_visible(is_first || window.is_visible());
@@ -397,7 +402,10 @@ fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prepar
     #[cfg(not(feature = "desktop"))]
     let frame = (scene, None);
     let (mut scene, source) = frame;
-    if drawn { contact::flight::attach(&mut scene, staged_at()); }
+    if drawn && !retry && !SHOWN.with_borrow(|s| scene.hand_over(s.as_ref().map(|s| &s.scene), window.scale_factor())) {
+        return stage_attempt(bounds, window, cx, Some(staged_at()), true);
+    }
+    if drawn && !scene.handing_over() { contact::flight::attach(&mut scene, staged_at()); }
     drawn.then_some((scene, source))
 }
 
@@ -1020,7 +1028,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
     };
     let Some((scene, source)) = stage_frame(shown.bounds, window, cx, prepared) else { return };
     let private_scene = private_scene();
-    if private_scene != shown.private_scene {
+    if scene.handing_over() || shown.scene.handing_over() || private_scene != shown.private_scene {
         NEXT.set(Some(Shown { scene, source, private_scene, steps: None, waits: false, ..shown }));
         return window.refresh();
     }
@@ -1090,9 +1098,9 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
         return restage(window, cx);
     };
     let Some(scene) = stage::turn_parts(&shown.scene, time, cx, window) else { return restage(window, cx) };
-    let steps = shown.steps.clone().filter(|steps| !steps.is_whole()).unwrap_or_else(|| Rc::new(stage::Steps::new(&shown.scene, shown.scale, cx)));
+    let steps = (!scene.handing_over()).then(|| shown.steps.clone().filter(|steps| !steps.is_whole()).unwrap_or_else(|| Rc::new(stage::Steps::new(&shown.scene, shown.scale, cx))));
     cx.notify(shown.view);
-    NEXT.set(Some(Shown { scene, steps: Some(steps), ..shown }));
+    NEXT.set(Some(Shown { scene, steps, ..shown }));
 }
 
 fn await_turn(window: &mut Window, cx: &mut App) {
@@ -1564,6 +1572,15 @@ impl Render for Page {
                 }
                 match stills {
                     Some((stills, steps)) => steps.paint(&scene, stills, window, cx),
+                    None if scene.handing_over() => {
+                        scene.compose(window, cx);
+                        if !scene.advancing() {
+                            SHOWN.with_borrow_mut(|shown| {
+                                if let Some(s) = shown { s.scene.finish_navigation(); s.waits = true; }
+                            });
+                            loom_host_redraw();
+                        }
+                    }
                     None => scene.paint(window, cx),
                 }
                 if protected_surface() && let Some(page) = SHOWN.with_borrow(|s| {

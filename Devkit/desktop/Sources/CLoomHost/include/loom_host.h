@@ -666,7 +666,13 @@ static inline LoomSceneFrame loom_host_scene_frame(uint64_t handle, size_t index
 LoomPresentedChip loom_host_page_chip(uint64_t handle, uint32_t index);
 bool loom_host_page_draw(uint64_t handle, float width, float height, float scale);
 double loom_host_refresh(void);
-void loom_host_redraw_window(uint32_t id);
+typedef struct {
+    uint64_t clock, layer, view;
+    double time, target, left, top, width, height;
+    size_t first, end, views, tracks;
+    bool fades;
+} LoomPageTrack;
+bool loom_host_redraw_window(uint32_t id, LoomPageTrack track);
 void loom_show_damage(bool on);
 bool loom_host_active(void);
 bool loom_app_active(void);

@@ -119,6 +119,9 @@ public final class LoomNavigationController<Screen: AnyObject> {
                                         geometry: LoomStageGeometry, duration: TimeInterval, interactiveX: CGFloat?,
                                         updateHeaders: () -> Void, departed: @escaping () -> Void, arrived: @escaping () -> Void,
                                         cleanup: @escaping () -> Void) {
+        #if LOOM_PORTABLE
+        if outgoing?.view.stageView?.isSliding == true { LoomHostMotion.advance(to: LoomHostMotion.now()) }
+        #endif
         let turn = begin(screen)
         let commit = {
             self.show(turn)

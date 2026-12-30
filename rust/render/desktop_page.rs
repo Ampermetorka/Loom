@@ -1919,6 +1919,10 @@ impl DesktopPage {
         if turns {
             self.presenter.last = None;
         }
+        if super::stage(|s| s.navigation.active()) {
+            self.presenter.last = None;
+            self.last = None;
+        }
         if self.presenter.pose(pose, clips) || turns {
             self.last = None;
         }
@@ -1961,6 +1965,7 @@ impl DesktopPage {
                     curve: gpui::CornerCurve::Circular,
                 });
             }
+            for (at, _) in &mut stage.navigation.marks { *at += stage.frame.items.len(); }
             let mut arcs = scene.arcs().iter().peekable();
             for (at, item) in scene.items().iter().enumerate() {
                 let clip = (item.clip + by).intersect(&outer);

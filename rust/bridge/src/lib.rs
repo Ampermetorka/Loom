@@ -222,6 +222,7 @@ pub use picture::with_decoded_picture;
 
 mod picture_layer;
 mod clock;
+pub use clock::{FiniteTrack, continue_window_track, window_track};
 mod scroll;
 mod menu;
 mod menu_stack;

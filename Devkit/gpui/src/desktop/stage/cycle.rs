@@ -228,7 +228,7 @@ impl Scene {
     }
 
     pub fn is_still(&self) -> bool {
-        !self.scrolling() && self.next_thumb().is_none() && self.visible_cycles().next().is_none() && self.arcs().iter().all(|arc| self.is_behind(&(arc.item..arc.item + 1))) && !self.has_parts()
+        !self.handing_over() && !self.scrolling() && self.next_thumb().is_none() && self.visible_cycles().next().is_none() && self.arcs().iter().all(|arc| self.is_behind(&(arc.item..arc.item + 1))) && !self.has_parts()
     }
 
     pub fn next_turn(&self) -> Option<f64> {
@@ -236,7 +236,7 @@ impl Scene {
     }
 
     pub fn turns_by(&self, time: f64) -> bool {
-        self.scrolling() || self.next_thumb().is_some_and(|due| due <= time) || self.visible_cycles().any(|Cycling { cycle, .. }| cycle.turn(time) > cycle.turn(self.time))
+        self.advancing() || self.scrolling() || self.next_thumb().is_some_and(|due| due <= time) || self.visible_cycles().any(|Cycling { cycle, .. }| cycle.turn(time) > cycle.turn(self.time))
             || [true, false].into_iter().filter_map(|follows| self.next_part(follows)).any(|due| due <= time)
     }
 
