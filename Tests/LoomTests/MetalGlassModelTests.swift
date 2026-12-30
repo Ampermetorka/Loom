@@ -23,10 +23,11 @@ final class MetalGlassModelTests: XCTestCase {
         scene.inputs.colors["FaceColorMatrixFillColor"] = nil
         let capture = try XCTUnwrap(MetalGlassPlan(scene: scene, pad: 0)).pyramid.geometry
         let values = MetalGlassPacker.pack(scene: scene, capture: capture)
-        XCTAssertEqual(values[U.element_count], 16)
-        XCTAssertEqual(values[U.elements + 15 * U.elementStride], 51)
-        XCTAssertEqual(Array(values[U.elements + 2...U.elements + 3]), [2, 0.75])
-        XCTAssertEqual(Array(values[U["shape_xform"]..<U["backdrop_clarity"]]), [5, 6, 1, 1.125])
+        let elements = Int(LOOM_GLASS_U_ELEMENTS)
+        XCTAssertEqual(values[Int(LOOM_GLASS_U_ELEMENT_COUNT)], 16)
+        XCTAssertEqual(values[elements + 15 * Int(LOOM_GLASS_U_ELEMENT_STRIDE)], 51)
+        XCTAssertEqual(Array(values[elements + 2...elements + 3]), [2, 0.75])
+        XCTAssertEqual(Array(values[Int(LOOM_GLASS_U_SHAPE_XFORM)..<Int(LOOM_GLASS_U_BACKDROP_CLARITY)]), [5, 6, 1, 1.125])
         scene.elements.append(MetalGlassElement(frame: [], cornerRadius: 1))
         scene.rim?.matrix = []
         scene.inputs.colors["FaceColorMatrixFillColor"] = [0.5]

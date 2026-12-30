@@ -145,7 +145,7 @@ final class MetalGlassTests: XCTestCase {
         return try String(contentsOf: root.appendingPathComponent("Sources/LoomUI/Shaders/\(name).metal"), encoding: .utf8)
     }
 
-    func testTheUniformsAndTheBundleMatchTheMetalFiles() throws {
+    func testTheBundleMatchesTheMetalFiles() throws {
         for name in ["LoomMetalGlass", "LoomMetalGlassPyramid"] {
             if let bundled = LoomShaders.source(name) {
                 XCTAssertEqual(bundled, try Self.source(name))
@@ -153,9 +153,6 @@ final class MetalGlassTests: XCTestCase {
                 XCTAssertNotEqual(LoomMetalGlassPipelines.shared?.compiledAtRunTime, true)
             }
         }
-        let defines = try Self.source("LoomMetalGlass").split(separator: "\n").filter { $0.hasPrefix("#define U_") }.map(String.init)
-        let expected = MetalGlassUniforms.fields.map { "#define U_\($0.0) \($0.1)" }
-        XCTAssertEqual(defines, expected)
     }
 
     func testSwitchingToLegacyAndThenRemovingGlassDetachesUnusedLayers() throws {

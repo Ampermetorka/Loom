@@ -281,24 +281,8 @@ public struct MetalGlassRecipe: Equatable {
 }
 
 public enum MetalGlassUniforms {
-    private static let layout: (count: Int, maxElements: Int, fields: [(String, Int)]) = {
-        var input = LoomRustReader((try? loom_glass_layout().bytes()) ?? [])
-        guard let count = input.count(), let max = input.count(), let fields = input.items(minimum: 8, { row -> (String, Int)? in
-            guard let name = row.utf8(), let offset = row.count() else { return nil }
-            return (name, offset)
-        }) else { preconditionFailure() }
-        return (count, max, fields)
-    }()
-
-    public static let count = layout.count
-    public static let maxElements = layout.maxElements
-    public static let fields = layout.fields
-    private static let offsets = Dictionary(uniqueKeysWithValues: fields)
-    static subscript(field: String) -> Int { offsets[field]! }
-    public static let element_count = offsets["element_count"]!
-    public static let canvas_size = offsets["canvas_size"]!
-    public static let elements = offsets["elements"]!
-    public static let elementStride = offsets["element_stride"]!
+    public static let count = Int(LOOM_GLASS_UNIFORM_COUNT)
+    public static let maxElements = Int(LOOM_GLASS_MAX_ELEMENTS)
 }
 
 public struct MetalGlassCapture: Hashable {

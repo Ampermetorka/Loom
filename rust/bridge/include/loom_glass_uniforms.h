@@ -11,6 +11,15 @@
 #define LOOM_GLASS_SDF 5u
 #define LOOM_GLASS_FLAGS 6u
 
+#define LOOM_GLASS_UNIFORM_COUNT 333
+#define LOOM_GLASS_MAX_ELEMENTS 16
+#define LOOM_GLASS_U_ELEMENT_COUNT 130
+#define LOOM_GLASS_U_ELEMENTS 136
+#define LOOM_GLASS_U_ELEMENT_STRIDE 12
+#define LOOM_GLASS_U_SHAPE_XFORM 328
+#define LOOM_GLASS_U_BACKDROP_CLARITY 332
+
+
 uint32_t loom_glass_uniforms(uint32_t kind, const uint64_t *_Nonnull words, size_t count,
                              float *_Nonnull values, size_t length);
 typedef struct { intptr_t x, y; } LoomGlassPixels;
@@ -49,6 +58,5 @@ typedef struct {
 LoomGlassPlan loom_glass_plan(LoomGlassPlanRequest request, const double *_Nullable frames, size_t count, const double *_Nonnull numbers, size_t length, uint64_t low, uint64_t high, const char *_Nonnull format, size_t format_length);
 LoomGlassDerived loom_glass_geometry(LoomGlassPyramid plan);
 uint32_t loom_glass_recipe(const double *_Nonnull input, size_t count, double *_Nonnull values, size_t length);
-LoomBridgeAnswer loom_glass_layout(void);
 
 #endif

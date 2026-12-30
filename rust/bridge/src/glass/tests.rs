@@ -186,6 +186,28 @@ fn panel(plan: &Plan) -> Writer {
 }
 
 #[test]
+fn the_header_and_the_metal_file_name_the_uniform_places_of_the_crate() {
+    use loom_glass::layout::{COUNT, FIELDS, MAX_ELEMENTS};
+    let header = include_str!("../../include/loom_glass_uniforms.h");
+    let named = |name: &str, value: usize| {
+        let line = format!("#define LOOM_GLASS_{name} {value}");
+        assert!(header.lines().any(|found| found == line), "{line}");
+    };
+    named("UNIFORM_COUNT", COUNT);
+    named("MAX_ELEMENTS", MAX_ELEMENTS);
+    let places = ["element_count", "elements", "element_stride", "shape_xform", "backdrop_clarity"];
+    for name in places {
+        let (_, place) = FIELDS.iter().find(|field| field.0 == name).unwrap();
+        named(&format!("U_{}", name.to_uppercase()), *place);
+    }
+    assert_eq!(header.matches("#define LOOM_GLASS_U_").count(), places.len());
+    let metal = include_str!("../../../../Sources/LoomUI/Shaders/LoomMetalGlass.metal");
+    let defines: Vec<&str> = metal.lines().filter(|line| line.starts_with("#define U_")).collect();
+    let expected: Vec<String> = FIELDS.iter().map(|(name, place)| format!("#define U_{name} {place}")).collect();
+    assert_eq!(defines, expected);
+}
+
+#[test]
 fn a_plain_panel_gives_the_bytes_of_the_crate() {
     let plan = plan();
     let mut w = panel(&plan);

@@ -6538,19 +6538,6 @@ control_calls! {
         if length > glass::recipe::SCENE { REFUSED }
         else { fill(input, count, values, length, glass::recipe::write) }
     };
-    fn loom_glass_layout() -> LoomBridgeAnswer = FAILED_ANSWER, crate::bytes(|| {
-        use loom_glass::layout::{COUNT, FIELDS, MAX_ELEMENTS};
-        let mut data = Vec::with_capacity(2048);
-        for count in [COUNT, MAX_ELEMENTS, FIELDS.len()] {
-            data.extend(u32::try_from(count).ok()?.to_le_bytes());
-        }
-        for (name, offset) in FIELDS {
-            data.extend(u32::try_from(name.len()).ok()?.to_le_bytes());
-            data.extend_from_slice(name.as_bytes());
-            data.extend(u32::try_from(offset).ok()?.to_le_bytes());
-        }
-        Some(data)
-    });
 }
 
 control_calls! {
