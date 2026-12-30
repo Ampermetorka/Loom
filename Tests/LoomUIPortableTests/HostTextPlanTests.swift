@@ -123,7 +123,6 @@ final class HostTextTilesTests: XCTestCase {
         func image(of picture: LoomVectorPicture) -> LoomPixelImage? { nil }
         func image(of text: LoomHostTextLayout, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { nil }
         func image(of scene: LoomInkScene, width: Int, height: Int, space: LoomColorSpace?, over previous: LoomPixelImage?) -> LoomPixelImage? { nil }
-        func draw(_ scene: LoomInkScene, in context: LoomDrawingContext, dirtyRect: CGRect) -> Bool { false }
     }
 
     private final class Picture {

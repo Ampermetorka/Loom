@@ -32,12 +32,19 @@ final class LoomContextTexts {
         return picture
     }
 
-    static func picture(of layout: LoomHostTextLayout, scale: CGFloat) -> Picture? {
+    static func settled(_ point: CGPoint, scale: CGFloat) -> CGPoint {
+        CGPoint(x: ((point.x - margin) * scale).rounded() / scale + margin, y: ((point.y - margin) * scale).rounded() / scale + margin)
+    }
+
+    static func picture(of layout: LoomHostTextLayout, scale: CGFloat, within area: CGRect = .infinite) -> Picture? {
         guard let backend = LoomPictureBackends.current as? LoomContextPictureBackend, layout.size.width > 0 else { return nil }
         let margin = Self.margin
         let columns = ((layout.size.width + margin * 2) * scale).rounded(.up)
         let rows = ((layout.size.height + margin * 2) * scale).rounded(.up)
-        let frame = CGRect(x: -margin, y: -margin, width: columns / scale, height: rows / scale)
+        let left = max(0, ((area.minX + margin) * scale).rounded(.down) - 1), right = min(columns, ((area.maxX + margin) * scale).rounded(.up) + 1)
+        let top = max(0, ((area.minY + margin) * scale).rounded(.down) - 1), bottom = min(rows, ((area.maxY + margin) * scale).rounded(.up) + 1)
+        guard left < right, top < bottom else { return nil }
+        let frame = CGRect(x: left / scale - margin, y: top / scale - margin, width: (right - left) / scale, height: (bottom - top) / scale)
         return backend.image(of: layout, in: frame, scale: scale).map { ($0, frame) }
     }
 }

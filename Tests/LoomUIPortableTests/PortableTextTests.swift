@@ -238,7 +238,6 @@ final class PortableTextTests: XCTestCase {
             scenes.append(scene)
             return LoomPixelImage(width: width, height: height, bytesPerRow: width * 4, pixels: [UInt8](repeating: 0, count: width * height * 4))
         }
-        func draw(_ scene: LoomInkScene, in context: LoomDrawingContext, dirtyRect: CGRect) -> Bool { false }
     }
 
     func testInkAsksTheHostForPixels() throws {

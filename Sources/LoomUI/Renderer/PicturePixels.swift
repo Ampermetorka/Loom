@@ -75,8 +75,6 @@ extension PicturePixels: LoomInkBackend {
         element.children.forEach(releasePaint)
     }
 
-    func draw(_ scene: LoomInkScene, in context: LoomDrawingContext, dirtyRect: CGRect) -> Bool { false }
-
     private func draw(_ scene: LoomInkScene, size: CGSize, scale: Double, transform: Affine) -> PictureSheet.Result {
         guard let palette = try? Palette(scene.theme), let images = try? Images(icons: nil, media: nil) else { return .failed }
         images.wear(scene.theme)
