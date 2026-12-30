@@ -185,12 +185,21 @@ fn clock(rest: &mut &str) -> Option<i64> {
         1
     };
     let text = take(rest, |c| c.is_ascii_digit() || c == ':');
-    let mut total = 0;
-    let mut scale = 3_600;
-    for part in text.split(':') {
-        total += part.parse::<i64>().ok()? * scale;
-        scale /= 60;
+    let mut parts = text.split(':');
+    let hours = parts.next()?.parse::<i64>().ok()?;
+    if hours > 167 {
+        return None;
     }
+    let mut component = || match parts.next() {
+        Some(part) => part.parse::<i64>().ok().filter(|n| *n < 60),
+        None => Some(0),
+    };
+    let minutes = component()?;
+    let seconds = component()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let total = hours * 3_600 + minutes * 60 + seconds;
     Some(sign * total)
 }
 
@@ -204,7 +213,11 @@ fn switch(text: &str) -> Option<Switch> {
         let month = parts.next()??;
         let week = parts.next()??;
         let weekday = parts.next()??;
-        if !(1..=12).contains(&month) || !(1..=5).contains(&week) || !(0..=6).contains(&weekday) {
+        if parts.next().is_some()
+            || !(1..=12).contains(&month)
+            || !(1..=5).contains(&week)
+            || !(0..=6).contains(&weekday)
+        {
             return None;
         }
         match week {
@@ -220,9 +233,9 @@ fn switch(text: &str) -> Option<Switch> {
             },
         }
     } else if let Some(n) = day.strip_prefix('J') {
-        Day::Common(n.parse().ok()?)
+        Day::Common(n.parse::<i64>().ok().filter(|n| (1..=365).contains(n))?)
     } else {
-        Day::Ordinal(day.parse().ok()?)
+        Day::Ordinal(day.parse::<i64>().ok().filter(|n| (0..=365).contains(n))?)
     };
     Some(Switch { day, seconds })
 }
@@ -604,6 +617,23 @@ mod tests {
         }
         assert!(Rules::read(&file[..file.len() / 2]).is_none());
         assert!(Rules::read(b"TZif").is_none());
+    }
+
+    #[test]
+    fn yearly_rules_reject_out_of_range_fields_without_overflow() {
+        for text in [
+            "AAA9223372036854775807",
+            "AAA0BBB,J0,J365",
+            "AAA0BBB,J366,J365",
+            "AAA0BBB,366,0",
+            "AAA0BBB,M3.2.0.extra,M11.1.0",
+            "AAA0BBB,M3.2.0/168,M11.1.0",
+            "AAA0BBB,M3.2.0/2:60,M11.1.0",
+            "AAA0BBB,M3.2.0/2:0:0:0,M11.1.0",
+        ] {
+            assert!(Yearly::parse(text).is_none(), "{text}");
+        }
+        assert!(Yearly::parse("AAA0BBB,J1/-167:59:59,365/167:59:59").is_some());
     }
 
     #[test]
