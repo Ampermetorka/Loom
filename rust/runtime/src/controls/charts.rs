@@ -486,7 +486,7 @@ impl PageLayout {
                 };
                 let next = next.map(|page| PieZoom::paged_range(page, count)).filter(|&next| next != shown);
                 let Some(next) = next else { return Ok(None) };
-                let _ = self.choose_range(session, instance, next, &mut changes)?;
+                let _ = self.choose_range(session, instance, next, false, &mut changes)?;
                 return Ok(Some(ChartStep::Page));
             }
             Element::ChartPreview => {
@@ -494,7 +494,7 @@ impl PageLayout {
                 let minimum = source.settings()?.minimum;
                 let range = source.shown_range(minimum)?;
                 let Some(next) = spoken_period(range, minimum, index) else { return Ok(None) };
-                let _ = self.choose_range(session, instance, next, &mut changes)?;
+                let _ = self.choose_range(session, instance, next, false, &mut changes)?;
             }
             Element::ChartLegend => {
                 self.choose_series(session, instance, index, false, self.charts.now, &mut changes)?;
@@ -534,6 +534,7 @@ impl PageLayout {
         session: &Session<'_>,
         instance: u32,
         range: Span,
+        drags: bool,
         changes: &mut Vec<Change>,
     ) -> Result<bool> {
         let element = self.element(instance as usize).ok_or(Error::InvalidReference)?;
@@ -561,11 +562,12 @@ impl PageLayout {
         if let [Some(chart), _] = card(&self.layout.tree, element)
             && binding(properties(session, self.instance_of(chart))?, 209) == slot
         {
-            if self.charts.hovered.is_some_and(|(e, _)| e == chart) {
-                self.charts.hovered = None;
-            }
             self.choose(session, chart, |chosen| chosen.range.select(range))?;
-            self.step_scales.snap(chart);
+            if drags {
+                self.step_scales.snap(chart);
+            } else {
+                self.step_scales.jump(chart);
+            }
         }
         changes.push(Change::ChartRange { instance, range: [range.lower, range.upper] });
         Ok(true)
@@ -678,7 +680,7 @@ impl PageLayout {
         }
         match snapped {
             Some(next) if (next.lower - range.lower).abs() > 1e-5 || (next.upper - range.upper).abs() > 1e-5 => {
-                self.choose_range(session, instance, next, changes)
+                self.choose_range(session, instance, next, false, changes)
             }
             _ => Ok(false),
         }
@@ -703,7 +705,7 @@ impl PageLayout {
         };
         let next = pie_zoom.as_ref().map_or(next, |zoom| PieZoom::snap(next, zoom.window.len()));
         if (next.lower - range.lower).abs() > 1e-5 || (next.upper - range.upper).abs() > 1e-5 {
-            self.choose_range(session, instance, next, changes)
+            self.choose_range(session, instance, next, true, changes)
         } else {
             Ok(false)
         }

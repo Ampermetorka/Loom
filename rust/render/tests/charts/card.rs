@@ -557,6 +557,77 @@ fn a_double_click_shows_everything_and_begins_no_drag() {
     assert_eq!(ranges(&charts), [[0., 1.]; 2]);
 }
 
+fn scale(charts: &Charts) -> f64 {
+    charts.part(0, |source, _, _| source.axes().unwrap().0.upper)
+}
+
+fn first_days(given: &str) -> Charts {
+    let mut charts = ten_days("line", given, ", range: given", ", range: given");
+    charts.settle();
+    charts
+}
+
+#[test]
+fn a_press_on_the_strip_shows_its_range_at_once_and_the_scale_follows() {
+    let presses: [fn(&mut Charts); 4] = [
+        |charts| charts.down(on(charts, 1, 196.)),
+        |charts| {
+            let point = on(charts, 1, 60.);
+            charts.touch(Touch::ClickPress { point, clicks: 2 });
+        },
+        |charts| assert!(charts.act(Role::Slider, 1)),
+        |charts| assert!(charts.act(Role::Slider, 2)),
+    ];
+    for (index, press) in presses.into_iter().enumerate() {
+        let mut charts = first_days("[0, 0.4]");
+        let start = scale(&charts);
+        press(&mut charts);
+        assert_ne!(range(&charts, 0), [0., 0.4], "{index}");
+        assert_eq!(shown(&charts), range(&charts, 0), "{index}");
+        assert_eq!(scale(&charts), start, "{index}");
+        charts.wait(0.02);
+        charts.wait(0.02);
+        let next = scale(&charts);
+        charts.settle();
+        let end = scale(&charts);
+        assert!(start < next && next < end, "{index} {start} {next} {end}");
+    }
+}
+
+#[test]
+fn a_drag_of_the_strip_moves_the_range_and_the_scale_at_once() {
+    let mut charts = first_days("[0, 0.4]");
+    let start = scale(&charts);
+    charts.down(on(&charts, 1, 60.));
+    charts.drag(on(&charts, 1, 160.));
+    assert_eq!(shown(&charts), range(&charts, 0));
+    let end = scale(&charts);
+    assert!(end > start);
+    assert!(!moves(&charts));
+    charts.settle();
+    assert_eq!(scale(&charts), end);
+}
+
+#[test]
+fn a_spoken_step_names_the_day_that_lies_under_a_resting_pointer() {
+    let mut charts = first_days("[0, 1]");
+    let point = on(&charts, 0, 56.);
+    charts.hover(point.x, point.y);
+    let named = |charts: &Charts| {
+        charts.part(0, |source, _, frame| {
+            let chart = source.stroke_chart(frame, 1., false).unwrap()?;
+            Some(chart.overlay?.tooltip?.tooltip.rows[0].value.clone())
+        })
+    };
+    assert_eq!(named(&charts).unwrap(), "30");
+    assert!(charts.act(Role::Slider, 0));
+    assert_eq!(named(&charts).unwrap(), "40");
+    charts.settle();
+    assert_eq!(named(&charts).unwrap(), "40");
+    assert!(charts.act(Role::Slider, 2));
+    assert_eq!(named(&charts).unwrap(), "30");
+}
+
 #[test]
 fn a_click_beside_the_window_brings_it_there() {
     let mut charts = two_days("line", "[0.2, 0.4]", "");

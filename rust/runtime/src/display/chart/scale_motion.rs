@@ -267,6 +267,12 @@ impl StepScales {
         if let Some(track) = self.tracks.get_mut(&element) { track.last = None; }
     }
 
+    pub(crate) fn jump(&mut self, element: u32) {
+        if let Some(track) = self.tracks.get_mut(&element) {
+            track.view.range = track.axes.range;
+        }
+    }
+
     pub(crate) fn tick(&mut self, tree: &Tree, stage: Stage, charts: &Charts) -> bool {
         let mut changed = false;
         self.moving = false;

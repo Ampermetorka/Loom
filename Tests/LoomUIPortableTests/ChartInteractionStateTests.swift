@@ -39,25 +39,6 @@ final class ChartInteractionStateTests: XCTestCase {
         return state
     }
 
-    func testADragStopsTheMotionOfTheRangeAndRedrawsOnlyThePlot() throws {
-        var state = ChartInteractionState()
-        XCTAssertFalse(try XCTUnwrap(state.select(0.1...0.6, dragging: true, reduceMotion: false)).dragPlot, "nothing is drawn yet")
-        show(&state, data(), range: [0, 0.5])
-        XCTAssertNil(state.select(0...0.5, dragging: true, reduceMotion: false))
-        XCTAssertEqual(state.updateRange([0.5, 1], reduceMotion: false), true)
-        let drag = try XCTUnwrap(state.select(0.5...1, dragging: true, reduceMotion: false))
-        XCTAssertTrue(drag.dragPlot)
-        XCTAssertFalse(drag.animate)
-        XCTAssertEqual(state.range, 0.5...1)
-        let jump = try XCTUnwrap(state.select(0.2...0.4, dragging: false, reduceMotion: false))
-        XCTAssertFalse(jump.dragPlot)
-        XCTAssertTrue(jump.animate)
-        show(&state, data(), range: [0.5, 1])
-        XCTAssertEqual(state.targetRange, 0.2...0.4, "the document repeats its old range")
-        show(&state, data(), range: [0, 1])
-        XCTAssertEqual(state.targetRange, 0...1)
-    }
-
     func testAPieDayHasItsOwnRangeAndLeavesTheOverviewAlone() throws {
         var state = try percentWithOpenPie()
         XCTAssertEqual(state.type, .pie)
@@ -89,18 +70,6 @@ final class ChartInteractionStateTests: XCTestCase {
 
     private let plot = CGRect(x: 0, y: 0, width: 300, height: 200)
     private let centre = CGPoint(x: 150, y: 100)
-
-    func testANewRangeUnderARestingPointerNamesTheDayThatLiesThereNow() throws {
-        var state = ChartInteractionState()
-        show(&state, data(), .line)
-        _ = state.hover(at: centre, plotRect: plot, presentedRange: nil)
-        let before = try XCTUnwrap(state.pointer.index)
-        XCTAssertNotNil(state.select(0.5...0.9, dragging: false, reduceMotion: true))
-        finish(&state)
-        XCTAssertEqual(state.lookAgain(plotRect: plot, presentedRange: nil), .cartesian(redrawsBars: false))
-        XCTAssertGreaterThan(try XCTUnwrap(state.pointer.index), before)
-        XCTAssertNil(state.lookAgain(plotRect: plot, presentedRange: nil))
-    }
 
     func testOpeningAPieStopsTheRangeAndForgetsThePointer() throws {
         var state = ChartInteractionState()
