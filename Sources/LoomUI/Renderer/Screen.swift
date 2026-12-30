@@ -106,12 +106,16 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return decline("too many rounded corners") }
         let tip = parent == nil ? tooltip : nil
-        guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
+        if parent == nil { closeStaleMenu() }
+        if frameRoot === self { painter.editMenus(on: canvas) }
+        let edits = frameRoot === self ? painter.menuRows : (menus: [], rows: [], titles: [])
+        guard loom_host_page_place_with_menus(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
                                     Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground ? background.packed : 0,
                                     tip?.text ?? "", Double(tip?.at.x ?? 0), Double(tip?.at.y ?? 0),
                                     tip?.palette.ink(.token("tooltipText"), "text").packed ?? 0,
                                     tip?.palette.ink(.token("tooltip"), "background").packed ?? 0,
-                                    tip?.palette.ink(.token("tooltipBorder"), "separator").packed ?? 0) else { return decline("display or native resource unavailable", reported: true) }
+                                    tip?.palette.ink(.token("tooltipBorder"), "separator").packed ?? 0,
+                                    edits.menus, edits.menus.count, edits.rows, edits.rows.count, edits.titles, edits.titles.count) else { return decline("display or native resource unavailable", reported: true) }
         pageGuarded = loom_host_page_guarded()
         return true
     }
@@ -141,10 +145,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         defer { visitPages { $0.images.endFrame(); $0.painter.watch?.end(); $0.hostingView?.didDrawEmoji() } }
         guard place(page, size, scale: scale, time: time, on: canvas) else { return false }
         (fallbackReason, drawsRustPage, awaitsFrame) = (nil, true, false)
-        if parent == nil { closeStaleMenu() }
         if frameRoot === self, flights != nil || painter.menu != nil || painter.closingMenu != nil {
             flights?.placeStills(on: canvas, in: self)
-            painter.editMenus(on: canvas)
         }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         leafPage = page.children.isEmpty

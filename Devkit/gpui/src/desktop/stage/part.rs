@@ -18,6 +18,8 @@ pub(super) enum Draw {
     Inline(u64, Option<Rc<Frame>>),
     Parked(Rc<crate::desktop::media::ParkedStill>),
     #[cfg(feature = "desktop")]
+    EditMenu(Rc<std::cell::RefCell<super::runtime_render::HostedMenu>>),
+    #[cfg(feature = "desktop")]
     Scene(SceneStep),
     #[cfg(feature = "desktop")]
     Loop(crate::desktop::media::frame_pictures::ResidentLoop, crate::desktop::media::Draw),
@@ -207,6 +209,14 @@ impl Stage {
         }
     }
 
+    #[cfg(feature = "desktop")]
+    pub(super) fn keep_edit_menu(&mut self, start: usize, menu: super::runtime_render::HostedMenu, wait: f64) {
+        if self.can_play() && start < self.frame.items.len() {
+            let draw = Draw::EditMenu(Rc::new(std::cell::RefCell::new(menu)));
+            self.add_part(draw, self.frame.viewport, start..self.frame.items.len(), wait);
+        }
+    }
+
     pub(super) fn park(&mut self, still: crate::desktop::media::ParkedStill) {
         let start = self.frame.items.len();
         let (draw, wait, smooth) = still.sample(0.);
@@ -363,6 +373,10 @@ impl Stage {
     }
 
     pub(super) fn holds(&self, part: &Part, items: &[Item]) -> bool {
+        #[cfg(feature = "desktop")]
+        if matches!(part.draw, Draw::EditMenu(_)) {
+            return items.iter().all(|item| matches!(item.shape, Shape::Shadow(..) | Shape::Quad(..) | Shape::Text(..)));
+        }
         if matches!(part.draw, Draw::Arrival(..)) {
             return part.rounds.is_empty() && part.room.is_none() && part.above.is_empty()
                 && items.iter().all(|item| matches!(item.shape, Shape::Image(_) | Shape::Glass(_)));
@@ -438,6 +452,8 @@ impl Part {
             Draw::Replacement | Draw::Arrival(..) | Draw::Inline(..) | Draw::Host(_) => self.clip,
             Draw::Arc(arc) => arc.reach(stage)?,
             Draw::Parked(_) => self.clip,
+            #[cfg(feature = "desktop")]
+            Draw::EditMenu(_) => self.clip,
             #[cfg(feature = "desktop")]
             Draw::Loop(_, draw) => draw.bounds.intersect(&draw.image),
             #[cfg(feature = "desktop")]
@@ -537,6 +553,8 @@ impl Part {
             Draw::Inline(..) => unreachable!(),
             Draw::Host(draw) => draw(self.number, time - staged_at()),
             Draw::Arc(arc) => arc.play(time),
+            #[cfg(feature = "desktop")]
+            Draw::EditMenu(menu) => super::runtime_render::draw_edit_menu(&mut menu.borrow_mut(), time - staged_at()),
             Draw::Parked(still) => {
                 let (draw, wait, smooth) = still.sample(time - staged_at());
                 if let Some(draw) = draw {

@@ -124,6 +124,10 @@ pub struct EditMenu {
     keyboard: MenuKeyboard,
 }
 
+pub fn separator(frame: Frame) -> Frame {
+    Frame { x: frame.x + 5., y: frame.y - GAP / 2., width: frame.width - 10., height: 1. }
+}
+
 impl EditMenu {
     pub fn new(
         at: Point,
@@ -169,12 +173,7 @@ impl EditMenu {
     }
 
     pub fn separators(&self) -> impl Iterator<Item = Frame> + '_ {
-        self.rows.iter().skip(1).filter(|row| row.command.opens_group()).map(|row| Frame {
-            x: row.frame.x + 5.,
-            y: row.frame.y - GAP / 2.,
-            width: row.frame.width - 10.,
-            height: 1.,
-        })
+        self.rows.iter().skip(1).filter(|row| row.command.opens_group()).map(|row| separator(row.frame))
     }
 
     pub fn press(&mut self, rules: &impl MenuText, key: &str) -> Result<MenuAction<'static>, MenuTextUnavailable> {

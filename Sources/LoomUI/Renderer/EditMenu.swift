@@ -1,3 +1,4 @@
+import CLoomHost
 import Foundation
 import LoomCore
 import LoomGeometry
@@ -113,37 +114,29 @@ extension Painter {
     func editMenus(on canvas: Canvas) {
         closingMenu?.close(at: time)
         menu?.open(at: time)
-        let still = reducesMotion || PressFades.areInstant
-        if let closingMenu, !paint(closingMenu, still: still, on: canvas) { self.closingMenu = nil }
-        if let menu { paint(menu, still: still, on: canvas) }
-    }
-
-    @discardableResult
-    private func paint(_ menu: EditMenu, still: Bool, on canvas: Canvas) -> Bool {
-        guard let pose = menu.pose(at: time, still: still) else { return false }
-        var canvas = canvas
-        let x = Double(menu.anchor.x), y = Double(menu.anchor.y)
-        canvas.t = Affine.translation(-x, -y).then(.scale(pose.scale, pose.scale)).then(.translation(x, y)).then(canvas.t)
-        canvas.alpha *= pose.opacity
-        paint(menu, radius: pose.radius, on: canvas)
-        if pose.isMoving { again(1.0 / 60) }
-        return true
-    }
-
-    private func paint(_ menu: EditMenu, radius: Double, on canvas: Canvas) {
-        let type = menu.owner?.type ?? type, palette = type.palette, face = palette.face(.init())
-        canvas.shadow(menu.frame, radius: radius, dx: 0, dy: 4, blur: 14, Ink(0, 0, 0, 0.24))
-        canvas.fill(menu.frame, Radii(radius), palette.ink(.token("card"), "card").opaque(1), border: 0.5, borderInk: palette.ink(.token("separator"), "separator"))
-        for (command, title, frame) in menu.rows {
-            if command.opensGroup, command != menu.rows.first?.command {
-                canvas.fill(CGRect(x: frame.minX + 5, y: frame.minY - CGFloat(EditMenu.gap / 2), width: frame.width - 10, height: 1), palette.ink(.token("separator"), "separator"))
-            }
-            let selected = menu.selected == command
-            if selected { canvas.fill(frame, Radii(5), palette.ink(.token("accent"), "accent")) }
-            let ink = selected ? Ink(1, 1, 1) : palette.ink(.token("text"), "text").faded(menu.enabled.contains(command) ? 1 : 0.35)
-            let room = Double(frame.width) - EditMenu.side * 2, whole = type.line(title, face, ink), line = Double(whole.size.width) <= room ? whole : type.line(title, face, ink, width: room)
-            canvas.text(line, x: Double(frame.minX) + EditMenu.side, y: Double(frame.midY - line.size.height / 2), width: room, align: menu.rightToLeft ? .end : .start)
+        if let closingMenu {
+            if closingMenu.pose(at: time, still: reducesMotion || PressFades.areInstant) == nil { self.closingMenu = nil }
+            else if let closed = closingMenu.closed { again(max(0, closed + LoomMenuBubble.fadeDuration - time)) }
         }
+    }
+
+    var menuRows: (menus: [LoomHostEditMenu], rows: [LoomHostEditRow], titles: [UInt8]) {
+        var menus: [LoomHostEditMenu] = [], rows: [LoomHostEditRow] = [], titles: [UInt8] = []
+        for menu in [closingMenu, menu].compactMap({ $0 }) where menu.isReady {
+            let frame = menu.frame, palette = (menu.owner?.type ?? type).palette
+            let text = palette.ink(.token("text"), "text")
+            menus.append(LoomHostEditMenu(x: Double(frame.minX), y: Double(frame.minY), width: Double(frame.width), height: Double(frame.height),
+                anchor_x: Double(menu.anchor.x), anchor_y: Double(menu.anchor.y), opened: menu.opened ?? .nan, closed: menu.closed ?? .nan, now: time,
+                text: text.packed, disabled: text.faded(0.35).packed, card: palette.ink(.token("card"), "card").packed,
+                separator: palette.ink(.token("separator"), "separator").packed, accent: palette.ink(.token("accent"), "accent").packed,
+                count: menu.rows.count, rtl: menu.rightToLeft, still: reducesMotion || PressFades.areInstant))
+            for (command, title, frame) in menu.rows {
+                rows.append(LoomHostEditRow(x: Double(frame.minX), y: Double(frame.minY), width: Double(frame.width), height: Double(frame.height),
+                    length: title.utf8.count, enabled: menu.enabled.contains(command), selected: menu.selected == command, group: command.opensGroup))
+                titles += title.utf8
+            }
+        }
+        return (menus, rows, titles)
     }
 }
 

@@ -458,8 +458,7 @@ impl HostPage {
             1.,
             false,
             DAY_BG,
-            c"".into(), 0., 0., 0, 0, 0,
-        ));
+            c"".into(), 0., 0., 0, 0, 0, None));
     }
 }
 

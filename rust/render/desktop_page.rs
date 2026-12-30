@@ -24,7 +24,7 @@ pub(super) mod desktop_text;
 #[path = "desktop_text_cache.rs"]
 mod desktop_text_cache;
 #[path = "desktop_edit_menu.rs"]
-mod desktop_edit_menu;
+pub(super) mod desktop_edit_menu;
 #[path = "desktop_tooltip.rs"]
 pub(super) mod desktop_tooltip;
 #[path = "desktop_protection.rs"]
