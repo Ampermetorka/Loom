@@ -101,7 +101,6 @@ final class SceneRaster3D {
     @discardableResult
     func draw(_ scene: Scene3DModel, _ view: SceneView3D, width: Int, height: Int, panels: [PanelQuad3D] = [], sprites: [String: SceneSprite3D] = [:], points: SIMD2<Float>? = nil, sharpens: Bool = false) -> Bool {
         var view = view
-        if view.shadow != nil && !needsShadows(scene, panels, ambient: view.shadows.ambient, ascii: view.ascii) { view.shadow = nil }
         guard valid(width, height, view.ascii) else { return false }
         (frame.width, frame.height) = (width, height)
         let strength = view.vignette
@@ -186,23 +185,6 @@ final class SceneRaster3D {
             }
         }
         return true
-    }
-
-    private func needsShadows(_ scene: Scene3DModel, _ panels: [PanelQuad3D], ambient: Float, ascii: Bool) -> Bool {
-        var casts = ambient < 1 || panels.contains { $0.node.castShadow }, receives = panels.contains { $0.isLit && $0.node.receiveShadow }
-        if casts && receives { return true }
-        for n in scene.nodes where n.hasBounds && n.visible && n.shown {
-            if n.kind == .grass {
-                if n.receiveShadow, glyphProvider != nil { receives = true }
-            } else {
-                guard n.kind == .model || n.kind == .mesh || n.kind == .voxels else { continue }
-                if !ascii, n.material == RasterSurface3D.glyphs, glyphProvider == nil { continue }
-                if n.castShadow { casts = true }
-                if n.receiveShadow, n.material != RasterSurface3D.unlit { receives = true }
-            }
-            if casts && receives { return true }
-        }
-        return false
     }
 
     private func valid(_ width: Int, _ height: Int, _ ascii: Bool) -> Bool {

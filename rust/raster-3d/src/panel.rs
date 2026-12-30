@@ -226,7 +226,7 @@ impl Frame {
             let (x, y) = (scale(x, 0.5), scale(y, 0.5));
             let (left, right) = (sub(middle, x), add(middle, x));
             let corners = [sub(left, y), sub(right, y), add(right, y), add(left, y)];
-            if panel.casts && scene.view.light.projection.is_some() {
+            if panel.casts && self.light.projection.is_some() {
                 self.shadow.cast([corners[0], corners[1], corners[2]], false, None);
                 self.shadow.cast([corners[0], corners[2], corners[3]], false, None);
             }

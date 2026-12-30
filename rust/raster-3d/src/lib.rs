@@ -277,6 +277,19 @@ pub struct Scene {
     pub detail: Details,
 }
 
+impl Scene {
+    pub fn shadow(&self) -> Option<ShadowProjection> {
+        let light = &self.view.light;
+        let surfaces = || self.instances.iter().map(|i| &i.surface);
+        let Details { panels, grass, .. } = &self.detail;
+        let casts = light.shadow_ambient < 1. || surfaces().any(|s| s.casts) || panels.iter().any(|p| p.casts);
+        let receives = surfaces().any(|s| s.receives && s.kind != 0)
+            || panels.iter().any(|p| p.receives && p.lit)
+            || grass.iter().any(|field| field.receives);
+        light.projection.filter(|_| casts && receives)
+    }
+}
+
 #[derive(Debug)]
 pub struct Image<'a> {
     pub width: usize,

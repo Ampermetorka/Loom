@@ -181,8 +181,7 @@ impl Card {
         }
         let world = add(add(s.origin, scale(s.across, u)), scale(s.down, v));
         let base = scale(s.tint, 0.7 + (1. - v) * 0.4);
-        let shadow = view.light.projection.as_ref().map(|_| &frame.shadow);
-        let lit = view.light.color(view.eye, surface, base, 1., world, UP, shadow);
+        let lit = view.light.color(view.eye, surface, base, 1., world, UP, frame.shadow_map());
         Some((pack(view.light.fogged(view.eye, lit, world)), world))
     }
 }

@@ -464,7 +464,7 @@ impl Driver {
         let ascii = self.ascii.as_ref().filter(|_| picture.view.ascii).and_then(|style| {
             let target = self.raster_size?;
             let scale = (target[0] as f32 / size[0]).min(target[1] as f32 / size[1]);
-            let shadow = if picture.view.light.projection.is_some() { 4 << 20 } else { 0 };
+            let shadow = if picture.shadow().is_some() { 4 << 20 } else { 0 };
             let available = self.trust.limits().texture_bytes.checked_sub(shadow)?;
             let frame = target[0].checked_mul(target[1])?.checked_mul(4)?;
             let grid = if self.native_surface {

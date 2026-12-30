@@ -93,16 +93,6 @@ final class DirectionalShadow3DTests: XCTestCase {
         XCTAssertEqual(brightness(25), lit)
     }
 
-    func testAPlaneWithNoCastersNeedsNoDepthMap() throws {
-        let runtime = try stage("")
-        try draw(runtime)
-        XCTAssertLessThan(driver.bufferBytes, 4 << 20)
-        let image = driver.pixels
-        runtime.set("shadowsOn", .bool(false))
-        try draw(runtime)
-        XCTAssertEqual(driver.pixels, image)
-    }
-
     func testVisibleGeometryGetsTheTriangleBudgetBeforeOffscreenCasters() throws {
         driver.scene.limits.triangles = 12
         let runtime = LoomTestPage(document: try LoomCompiler.compile("""

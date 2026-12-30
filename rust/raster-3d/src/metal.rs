@@ -35,7 +35,7 @@ fn uniforms(scene: &Scene, bytes: &mut Vec<u8>) {
     let light = &view.light;
     let detail = &scene.detail;
     let phase = detail.phases;
-    let shadow = light.projection;
+    let shadow = scene.shadow();
     let points = light.points.len().min(4);
     let contacts = light.contacts.len().min(8);
     let ripples = detail.water.ripples.len().min(4);

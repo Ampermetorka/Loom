@@ -62,7 +62,7 @@ impl Frame {
         let size: [f32; 3] = std::array::from_fn(|i| dot(xyz(m[i]), xyz(m[i])).sqrt());
         let tint = object.color.to_le_bytes().map(|c| c as f32 / 255.);
         let bones = object.mesh.1.as_deref().unwrap_or_default();
-        let axes = (object.mesh.0.cards && object.surface.casts && view.light.projection.is_some())
+        let axes = (object.mesh.0.cards && object.surface.casts && self.light.projection.is_some())
             .then(|| crate::ShadowMap::card_axes(scale(view.light.towards_sun, -1.)));
         if axes.is_some() {
             self.casters.try_reserve(bindings.len()).map_err(|_| Error::Limit)?

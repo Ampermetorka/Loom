@@ -393,8 +393,9 @@ impl Frame {
 
     fn setup(&mut self, scene: &Scene, width: usize, height: usize) -> Result<bool, Error> {
         let view = &scene.view;
+        let projection = scene.shadow();
         let eligible = !scene.instances.is_empty()
-            && view.light.projection.is_none()
+            && projection.is_none()
             && !view.linear
             && scene.detail.panels.is_empty()
             && scene.detail.emitters.is_empty()
@@ -417,7 +418,7 @@ impl Frame {
         self.diffuse_only = !view.linear
             && !view.ascii
             && !view.light.fogs()
-            && view.light.projection.is_none()
+            && projection.is_none()
             && scene.detail.panels.is_empty()
             && scene.detail.emitters.is_empty()
             && scene.instances.iter().all(|i| {
@@ -467,7 +468,8 @@ impl Frame {
         self.eye = view.eye;
         self.linear = view.linear;
         self.light.prepare(&view.light);
-        if let Some(projection) = self.light.projection {
+        self.light.projection = projection;
+        if let Some(projection) = projection {
             self.shadow.begin(projection)?
         } else {
             self.shadow = ShadowMap::default()

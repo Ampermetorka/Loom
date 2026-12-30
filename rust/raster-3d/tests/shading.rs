@@ -1,6 +1,6 @@
 use loom_raster_3d::{
-    Clouds, Contact, Coverage, Gloss, Glyph, GlyphMaterial, IDENTITY, Instance, Mesh, PointLight, Renderer, Scene,
-    ShadowProjection, Surface, Texture, Vertex,
+    Clouds, Contact, Coverage, Gloss, Glyph, GlyphMaterial, GrassBlade, GrassField, IDENTITY, Instance, Mesh, Panel,
+    PointLight, Renderer, Scene, ShadowProjection, Surface, Texture, Vertex, metal,
 };
 
 const WIDTH: usize = 61;
@@ -213,4 +213,86 @@ fn glass_mixes_every_sample_of_an_edge_pixel() {
     scene.instances = vec![wall(a, -1., 1.), rectangle(-1., 0., 0.4, 0x8010_c0f0, glass)];
     let covered = renderer.draw(&scene, 5, 1).unwrap().pixels.as_chunks::<4>().0.to_vec();
     assert_eq!(covered, [pixels[0], pixels[0], half(pixels[0], a), a, a]);
+}
+
+#[test]
+fn a_shadow_map_is_made_only_where_a_shadow_can_be_seen() {
+    fn each(scene: &mut Scene, change: fn(&mut Surface)) {
+        scene.instances.iter_mut().for_each(|i| change(&mut i.surface));
+    }
+    fn panel(scene: &mut Scene, z: f32, casts: bool, lit: bool) {
+        let world = [[1. + z, 0., 0., 0.], [0., 1. + z, 0., 0.], [0., 0., -1., 0.], [0., 0., z, 1.]];
+        scene.detail.panels.push(Panel { world, casts, lit, ..Panel::new(texture(6, true)) });
+    }
+    fn grass(scene: &mut Scene, receives: bool) {
+        let blade = GrassBlade { root: [1., -0.5, 0.9], height: 1., color: 0xff20_c040, glyph: 65 };
+        scene.detail.masks = vec![Glyph::card(&[255; 40 * 64], false); 66];
+        scene.detail.grass.push(GrassField { blades: vec![blade], receives, ..GrassField::default() });
+    }
+    type Change = fn(&mut Scene);
+    let cases: [(&str, bool, Change); 13] = [
+        ("lit", true, |_| {}),
+        ("without light", false, |s| each(s, |v| v.kind = 0)),
+        ("nothing casts", false, |s| each(s, |v| v.casts = false)),
+        ("nothing receives", false, |s| each(s, |v| v.receives = false)),
+        ("one casts", true, |s| {
+            each(s, |v| v.casts = false);
+            s.instances[2].surface.casts = true;
+        }),
+        ("one receives", true, |s| {
+            each(s, |v| v.receives = false);
+            s.instances[2].surface.receives = true;
+        }),
+        ("less ambient light away from the sun", true, |s| {
+            each(s, |v| v.casts = false);
+            s.view.light.shadow_ambient = 0.5;
+            s.view.light.towards_sun = [-0.36, -0.8, 0.48];
+        }),
+        ("a panel casts", true, |s| {
+            each(s, |v| v.casts = false);
+            panel(s, 0., true, false);
+        }),
+        ("a panel does not cast", false, |s| {
+            each(s, |v| v.casts = false);
+            panel(s, 0.9, false, true);
+        }),
+        ("a panel receives", true, |s| {
+            each(s, |v| v.receives = false);
+            panel(s, 0.9, false, true);
+        }),
+        ("a panel without light", false, |s| {
+            each(s, |v| v.receives = false);
+            panel(s, 0.9, false, false);
+        }),
+        ("grass receives", true, |s| {
+            each(s, |v| v.receives = false);
+            grass(s, true);
+        }),
+        ("grass does not receive", false, |s| {
+            each(s, |v| v.receives = false);
+            grass(s, false);
+        }),
+    ];
+    for (name, is_needed, change) in cases {
+        let mut scene = overlapping(&Surface::new(1, 128, 0));
+        change(&mut scene);
+        let draw = |renderer: &mut Renderer, scene: &Scene| {
+            let pixels = renderer.draw(scene, WIDTH, HEIGHT).unwrap().pixels.to_vec();
+            (pixels, renderer.bytes() > 4 << 20)
+        };
+        let (plain, _) = draw(&mut Renderer::default(), &scene);
+        let mut matrix = IDENTITY;
+        matrix[2][0] = -1.;
+        scene.view.light.projection = Some(ShadowProjection { matrix, texel: 0.002, bias: 0.001 });
+        let mut renderer = Renderer::default();
+        let (shaded, has_map) = draw(&mut renderer, &scene);
+        assert_eq!((has_map, shaded != plain), (is_needed, is_needed), "{name}");
+        let mut journal = metal::Draw::default();
+        journal.encode(&scene, [WIDTH, HEIGHT], None).unwrap();
+        assert_eq!(journal.bytes()[188..192], f32::from(is_needed).to_le_bytes(), "{name}, Metal");
+        each(&mut scene, |v| v.kind = 0);
+        scene.detail.panels.clear();
+        scene.detail.grass.clear();
+        assert!(!draw(&mut renderer, &scene).1, "{name}");
+    }
 }
