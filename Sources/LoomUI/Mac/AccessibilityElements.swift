@@ -56,7 +56,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
     var textAction: (index: Int, id: String, label: String)? {
         didSet { if let textAction { link = (textAction.label, "", NSRange(location: NSNotFound, length: 0)) } }
     }
-    var hostLink: HostTextIdentity?, groupChildren: [Any]?, focusedChild: LoomAccessibilityElement?
+    var hostLink: HostTextIdentity?, groupChildren: [Any]?, spokenFocus = false
     var scrollArea = false
     private var rowProxyPolicyID: String?
     private weak var rowProxyModel: AnyObject?
@@ -91,11 +91,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
             return view.accessibilityElements[ObjectIdentifier(element)] === self ? rustInfo : nil
         }
         if let label = textAction?.label ?? link?.text { return LoomAccessibilityInfo(role: .link, label: label, enabled: !element.style.disabled) }
-        var info = view.accessibilityInfo(for: element, prefix: "")
-        if let row = accessibilityParent() as? LoomAccessibilityElement, row.focusedChild === self {
-            info.label = LoomSpokenView.inheritedLabel(info.label, isButton: info.role == .button, from: row.info?.label ?? "")
-        }
-        return info
+        return view.accessibilityInfo(for: element, prefix: "")
     }
 
     override func accessibilityRole() -> NSAccessibility.Role? {
@@ -164,9 +160,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
     override func accessibilityChildren() -> [Any]? {
         if scrollArea || isDetachedVisibleRowProxy { return groupChildren }
         guard !isVirtualRowProxy, mountedRowProxy != false, link == nil, let view, let element else { return nil }
-        if rustInfo == nil, !LoomAccessibilityRole.exposesChildren(named: element.style.accessibilityRole) {
-            return view.focusedChild(of: self).map { [$0] } ?? view.linkChildren(of: element, parent: self)
-        }
+        if rustInfo == nil, !LoomAccessibilityRole.exposesChildren(named: element.style.accessibilityRole) { return view.linkChildren(of: element, parent: self) }
         view.refreshAccessibilityGroupsIfNeeded()
         return view.accessibilityElements[ObjectIdentifier(element)] === self ? groupChildren : []
     }
@@ -348,15 +342,6 @@ extension LoomView {
         }
     }
 
-    func focusedChild(of row: LoomAccessibilityElement) -> LoomAccessibilityElement? {
-        guard let focused, let e = row.element, !row.isVirtualRowProxy, !row.scrollArea, row.groupChildren == nil, row.link == nil,
-              accessibilityRole(for: e) != .tabGroup, !FocusPlan.takesText(focused), nativeView(for: focused) == nil,
-              LoomFocusTraversal.speaks(focused, inside: e, readsSensitive: readsSensitive) else { row.focusedChild = nil; return nil }
-        if let held = row.focusedChild, held.element === focused { return held }
-        let ax = LoomAccessibilityElement().adopted(by: self, focused, parent: row)
-        row.focusedChild = ax; return ax
-    }
-
     func screenFrame(_ e: Element, clipped: Bool, includesOffscreen: Bool = false, relativeRect: CGRect? = nil) -> NSRect {
         guard let window = window else { return .zero }
         let elementFrame = rect(of: e); guard !elementFrame.isEmpty else { return .zero }
@@ -448,7 +433,7 @@ extension LoomView {
             } else { ax = accessibilityElements[id].flatMap { $0.element === element && $0.rustInfo != nil && !$0.hasRowProxyModel ? $0 : nil } ?? LoomAccessibilityElement() }
             let previous = ax.groupChildren ?? []
             if let old = ax.groupChildren?.compactMap({ $0 as? LoomSegmentAccessibilityItem }), !old.isEmpty { cachedTabs[id] = old }
-            (ax.rustInfo, ax.rustItem, ax.groupChildren) = (info, live ? item : nil, info.role == .tabGroup ? [] : nil)
+            (ax.rustInfo, ax.rustItem, ax.spokenFocus, ax.groupChildren) = (info, live ? item : nil, item.focused, info.role == .tabGroup ? [] : nil)
             let group = nodes.indices.contains(parent) ? nodes[parent] : nil, own = ownParts(of: element), native = own.isEmpty ? nativeView(for: element) : nil
             if element.kind == .segments, native == nil, let group, group.rustInfo?.role == .tabGroup {
                 group.groupChildren = (group.groupChildren ?? []) + makeTabs(tabs, of: element, item: item, owner: group)
@@ -523,8 +508,8 @@ extension LoomView {
         guard let f = focused else { return super.accessibilityFocusedUIElement }
         if let native = nativeView(for: f) { return native }
         if !usesAppKitAccessibility, activeHostedAccessibilityList == nil { refreshAccessibilityGroupsIfNeeded() }
-        let spoken = accessibilityElements.values.first { $0.rustItem?.focused == true }
-            ?? sequence(first: f, next: \.parent).lazy.compactMap { e in self.accessibilityElements[ObjectIdentifier(e)].flatMap { $0.element === e ? $0 : nil } }.first.map { focusedChild(of: $0) ?? $0 }
+        let spoken = accessibilityElements.values.first { $0.spokenFocus }
+            ?? sequence(first: f, next: \.parent).lazy.compactMap { e in self.accessibilityElements[ObjectIdentifier(e)].flatMap { $0.element === e ? $0 : nil } }.first
         return spoken ?? super.accessibilityFocusedUIElement
     }
 

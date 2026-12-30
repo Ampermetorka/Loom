@@ -2850,8 +2850,9 @@ extension LoomView {
         guard let page = runtime.pageSession?.handle else { return nil }
         var all: [Element] = [], held: [Int: Element] = [:]
         runtime.root.forEachInSubtree { all.append($0) }
-        for handle in runtime.handles(all, observe: page.observe) { held[handle.index] = handle.element }
-        return spokenRows(of: page, .init(bounds: .init(visibleRect), shown: 0, slide: .max), sensitive, at: point, focus: nil) { node, index, identity in
+        var focus: UInt64?
+        for handle in runtime.handles(all, observe: page.observe) { held[handle.index] = handle.element; if handle.element === focused { focus = UInt64(truncatingIfNeeded: handle.id) } }
+        return spokenRows(of: page, .init(bounds: .init(visibleRect), shown: 0, slide: .max), sensitive, at: point, focus: focus) { node, index, identity in
             held[index] ?? page.observe([.string("inputTarget"), .int(index), .int(Int(truncatingIfNeeded: identity))]).flatMap { found in
                 var reply = found
                 return readTarget(&reply, node: node)

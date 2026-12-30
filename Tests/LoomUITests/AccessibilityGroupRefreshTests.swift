@@ -359,6 +359,34 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "taps"), .int(1))
         XCTAssertTrue(view.accessibilityChildren()?.last as? LoomAccessibilityElement === children.last)
     }
+
+    func testTheFocusedViewInsideAClosedRowComesFromTheTree() throws {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        for presented in [true, false] {
+            let view = LoomView(document: try LoomCompiler.compile("""
+            state a = ""
+            VStack {
+                Rect().frame(width: 40, height: 40).particles(style: "spoiler", stationary: true, revealed: false)
+                Button { HStack { Text("Row"); Text("Note").focusable(true).id("note") } }
+                Button { HStack { Text("Typed"); TextField("Extra", text: $a).id("typed").frame(width: 80) } }
+            }
+            """), frame: frame, trust: .app)
+            if !presented { view.effectBudget = .plugin }
+            let window = makeWindow(view, frame: frame)
+            defer { window.close() }
+            view.updateNow()
+            XCTAssertEqual(view.rustPage?.isLive == true, presented)
+            for (id, label, row) in [("note", "Note", "Row"), ("typed", "Extra", "Typed")] {
+                view.focus(try XCTUnwrap(view.element(id: id)))
+                view.updateNow()
+                let focused = try XCTUnwrap(view.accessibilityFocusedUIElement as? LoomAccessibilityElement)
+                XCTAssertEqual(focused.accessibilityLabel(), label)
+                let parent = try XCTUnwrap(focused.accessibilityParent() as? LoomAccessibilityElement)
+                XCTAssertEqual(parent.accessibilityLabel(), row)
+                XCTAssertTrue(parent.accessibilityChildren()?.first as? LoomAccessibilityElement === focused)
+            }
+        }
+    }
 }
 
 private final class NativeField: LoomNativeTextInput {
