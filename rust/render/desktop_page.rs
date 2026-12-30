@@ -138,16 +138,39 @@ pub(super) fn family(weight: f32) -> &'static str {
 }
 
 impl NativePage {
-    fn can_refill(&self, handle: u64) -> bool {
+    fn can_refill(&self, handle: u64, bound: impl Fn(&str) -> Option<u64>) -> bool {
         use loom_render::Kind;
         if self.presentation.is_some() || !self.projections.is_empty() || self.redacting { return false; }
         loom_bridge::with_page_snapshot(handle, |s| {
-            self.resources.text.revision() == Some(Revision::from(&s)) ||
-                s.session.document().tree.nodes.iter().all(|node| matches!(Kind::from_code(node.kind), Some(
-                    Kind::VStack | Kind::HStack | Kind::ZStack | Kind::Text | Kind::Spacer | Kind::Divider |
-                    Kind::Scroll | Kind::List | Kind::Grid | Kind::Conditional | Kind::ForEach | Kind::Rect |
-                    Kind::Circle | Kind::Group | Kind::Wrap | Kind::Fits | Kind::Bind | Kind::HScroll | Kind::HList
-                )))
+            if self.resources.text.revision() == Some(Revision::from(&s)) { return true; }
+            let mut media = false;
+            for node in &s.session.document().tree.nodes {
+                match Kind::from_code(node.kind) {
+                    Some(Kind::VStack | Kind::HStack | Kind::ZStack | Kind::Text | Kind::Spacer | Kind::Divider |
+                        Kind::Scroll | Kind::List | Kind::Grid | Kind::Conditional | Kind::ForEach | Kind::Rect |
+                        Kind::Circle | Kind::Group | Kind::Wrap | Kind::Fits | Kind::Bind | Kind::HScroll | Kind::HList) => {}
+                    Some(Kind::Media) => media = true,
+                    _ => return false,
+                }
+            }
+            if !media { return true; }
+            if !self.attached.is_empty() { return false; }
+            let ready = self.pictures.retained_slots();
+            let paint = PagePaint::new(s.session);
+            paint.presented_media(s.layout, s.display).all(|entry| {
+                let Ok((layer, slot)) = entry else { return false; };
+                if slot.source.is_empty() { return true; }
+                let Ok((frame, size)) = PagePaint::media_geometry(s.layout, &layer) else { return false; };
+                if let Some(child) = bound(&slot.source) {
+                    return loom_bridge::with_page_snapshot(child, |page| {
+                        page.viewport.width == frame.width && page.viewport.height == frame.height
+                    }) == Some(true);
+                }
+                if frame.width == 0. || frame.height == 0. { return true; }
+                let mode = if slot.mode.is_empty() { "fill" } else { &slot.mode };
+                let current = packed(s.layout.theme.color(s.layout.paint(layer.element).foreground, "text"), 1.);
+                ready(&slot.source, mode, [size.width, size.height], s.layout.layout.scale, current)
+            })
         }) == Some(true)
     }
 
@@ -1679,9 +1702,13 @@ impl DesktopPages {
     pub(crate) fn refill(&mut self, surface: Surface, time: f64) -> Option<(u64, Placing)> {
         let (handle, prior, placing) = self.refill.take()?;
         let page = self.last()?;
+        let bound = |owner, name: &str| page.children.iter().find_map(|(key, id, child)| {
+            (!child.media_only && child_key(key, handle) == (owner, name)).then_some(*id)
+        });
         if surface != prior || page.is_guarded() || page.root.public.is_some() || page.ready.is_none()
             || !page.dust.is_empty() || !page.blinks.is_empty() || !self.asked.dust.is_empty() || !self.asked.blinks.is_empty()
-            || !page.root.can_refill(handle) || !page.children.iter().all(|(_, id, child)| child.can_refill(*id)) {
+            || !page.root.can_refill(handle, |name| bound(handle, name))
+            || !page.children.iter().all(|(_, id, child)| child.can_refill(*id, |name| bound(*id, name))) {
             return None;
         }
         self.attempts = 0;

@@ -441,6 +441,18 @@ impl NamedPictures {
         self.arrivals += 1;
     }
 
+    pub(crate) fn retained_slots(&self) -> impl Fn(&str, &str, [f64; 2], f64, u32) -> bool + '_ {
+        let epoch = ASSET_EPOCH.get();
+        let ready: HashSet<_> = self.asked.iter().filter_map(|(key, request)| {
+            let answer = request.answer;
+            (key.slot && !answer.is_hosted && !answer.is_lent && answer.ticket == 0
+                && answer.state() == PictureState::Ready && request.registration.get()?.epoch == epoch
+                && request.stamp == super::loom_image_stamp(answer.id))
+                .then_some((key.name.as_str(), key.mode.as_str(), key.size, key.scale, key.current))
+        }).collect();
+        move |name, mode, size, scale, current| ready.contains(&(name, mode, size.map(f64::to_bits), scale.to_bits(), current))
+    }
+
     pub fn begin_slots(&mut self) {
         self.finish_requests(false);
         for image in self.slot_images.drain(..) {
