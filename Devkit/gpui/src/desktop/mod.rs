@@ -196,3 +196,6 @@ pub fn surface_lifecycle() -> bool {
 pub use stage::runtime_render;
 #[cfg(all(test, feature = "capture"))]
 mod tooltip_modal_box_tests;
+#[cfg(all(test, feature = "capture"))]
+#[path = "../../../../rust/render/row_replay_tests.rs"]
+mod row_replay_tests;
