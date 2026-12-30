@@ -45,7 +45,7 @@ impl Pacing {
         let (last, asked) = (self.signal.replace(at), self.asked.take());
         let (Some(last), Some(asked)) = (last, asked) else { return false };
         let gap = at.saturating_duration_since(last);
-        let is_next = asked < last + gap * 2 / 5;
+        let is_next = asked < last + (gap * 2 / 5).min(self.interval);
         let is_other = gap.abs_diff(self.interval) > self.interval / 50;
         let is_change = !self.is_told && is_other && (is_next || gap < self.interval) && (SHORTEST_INTERVAL..=LONGEST_INTERVAL).contains(&gap);
         if is_change {

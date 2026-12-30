@@ -197,6 +197,17 @@ fn a_signal_asked_for_late_or_after_a_pause_does_not_slow_the_screen_down() {
 }
 
 #[test]
+fn a_request_after_a_missed_refresh_does_not_turn_three_ticks_into_one() {
+    let (mut pacing, start) = following(FAST);
+    assert!(pacing.ask(start + FAST + micros(700)));
+    let delayed = start + FAST * 3;
+    pacing.signal(delayed);
+    assert_eq!(pacing.show(delayed), Some(delayed));
+    assert_eq!(pacing.show(delayed + FAST), Some(delayed + FAST));
+    assert_eq!(pacing.interval(), FAST);
+}
+
+#[test]
 fn a_signal_is_asked_for_once_until_it_comes() {
     let (mut pacing, start) = following(FAST);
     assert!(pacing.ask(start));
