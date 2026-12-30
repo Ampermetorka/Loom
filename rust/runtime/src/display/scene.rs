@@ -2484,6 +2484,61 @@ impl PageLayout {
         origin
     }
 
+    pub fn seen_middle(
+        &self,
+        element: u32,
+        session: &crate::session::Session<'_>,
+        scene: Option<&Scene>,
+    ) -> Option<[f64; 2]> {
+        let tree = &self.layout.tree;
+        let identity = |e| {
+            session
+                .instances()
+                .get(self.instance_of(e) as usize)
+                .map(|instance| instance.identity)
+        };
+        let posed = |e, at: [f64; 2]| {
+            let frame = tree.n(e).frame;
+            let pose = match scene.and_then(|scene| scene.body_pose(identity(e)?)) {
+                Some([x, y, cos, sin]) => {
+                    let turn = Turn {
+                        offset: [x, y],
+                        angle: sin.atan2(cos).to_degrees(),
+                        ..self.turn(e)
+                    };
+                    Some(self.turned(e, turn, frame))
+                }
+                None => self.posed(e, frame),
+            };
+            pose.map_or(at, |pose| pose.applied(at))
+        };
+        let own = tree.nodes.get(element as usize)?.frame;
+        let mut at = posed(element, [own.x + own.width / 2., own.y + own.height / 2.]);
+        let mut e = tree.n(element).parent;
+        for _ in 0..MAX_DEPTH {
+            let Some(node) = tree.nodes.get(e as usize) else {
+                break;
+            };
+            if let Some([x, y, zoom]) = scene.and_then(|scene| scene.body_camera(identity(e)?)) {
+                at = [x + at[0] * zoom, y + at[1] * zoom];
+            }
+            if !node.kind.transparent() {
+                let offset = tree.offset(e);
+                at = posed(
+                    e,
+                    [
+                        node.frame.x + at[0] - offset.x,
+                        node.frame.y + at[1] - offset.y,
+                    ],
+                );
+            }
+            e = node.parent;
+        }
+        at.iter()
+            .all(|side| (*side as f32).is_finite())
+            .then_some(at)
+    }
+
     pub fn snapped_frame(&self, element: u32, frame: Frame, scale: f64) -> Option<Frame> {
         let tree = &self.layout.tree;
         let node = tree.nodes.get(element as usize)?;

@@ -28,6 +28,6 @@ on collide(a, b, speed) { audio.playOn(a, "builtin:hit", min(1, speed / 400)) }
   `audio.volume("master" | "music" | "effects", value)`, `audio.pause()`, `audio.resume()`, `audio.stopAll()`, `audio.preload([names])`. Queries: `audio.duration(name)`, `audio.playing(key)`, `audio.voices()`.
 - For a small host-provided clip, the first duration query reads the payload once. Later duration queries can reuse the decoded clip while it is cached.
 - Sounds: the built-in `builtin:blip`, `builtin:coin`, `builtin:jump`, `builtin:hit`, `builtin:laser`, `builtin:explosion`, `builtin:powerup`, `builtin:step`, `builtin:engine`, `builtin:hum`, `builtin:music1` and `builtin:music2`.
-  Any other name comes from the host: it registers clips with `LoomAudio.register(name:clip:)` or `LoomAudio.registerPayload(name:data:)`, or loads them on demand through `LoomAudio.soundLoader`.
+  Any other name comes from the host: from the sounds of the view or, in app documents, through `LoomAudio.soundLoader`.
 - Pause: sound pauses with `.audio(paused: true)`, `audio.pause()`, a paused `Physics` or `Scene3D`, and while the view is hidden, and resumes where it was.
 - Limits: 4 voices, volume at most 0.5, 8 emitters, built-in sounds only and no music in untrusted documents; 16 voices and 64 emitters in user documents; 32 voices and 256 emitters in app documents.

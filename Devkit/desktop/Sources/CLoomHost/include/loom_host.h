@@ -660,13 +660,6 @@ double loom_host_page_pace(void);
 void loom_host_link(double seconds);
 void loom_host_shield(bool wanted);
 typedef struct { const float *_Nonnull data; size_t length; } LoomAudioSamples;
-bool loom_audio_start(void (*_Nonnull fill)(uint32_t frames), void (*_Nonnull lost)(void));
-void loom_audio_pause(void);
-bool loom_audio_playing(void);
-void loom_audio_push(LoomAudioSamples samples);
-static inline void loom_audio_queue(const float *_Nonnull data, size_t length) {
-    if (length > 0) { loom_audio_push((LoomAudioSamples){data, length}); }
-}
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
 bool loom_assistive_screen_reader(void);
 bool loom_assistive_observe(void (*_Nonnull changed)(void));

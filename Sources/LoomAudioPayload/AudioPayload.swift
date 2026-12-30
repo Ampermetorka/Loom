@@ -188,13 +188,6 @@ public struct LoomAudioPayload: Equatable {
         return (samples, samples.reduce(UInt32(0)) { max($0, $1.bitPattern & 0x7fff_ffff) })
     }
 
-    public static func pcm(_ data: Data, limits: LoomAudioLimits) throws -> LoomAudioPCM {
-        let header = try readHeader(data, limits: limits)
-        try validateSamples(data, header.samples)
-        return LoomAudioPCM(data: data, sampleRate: header.rate, channels: header.channels, frames: header.frames,
-                            sampleStart: header.samples.lowerBound - data.startIndex)
-    }
-
     public static func validateEncoded(_ data: Data, limits: LoomAudioLimits) throws {
         let header = try readHeader(data, limits: limits)
         try validateSamples(data, header.samples)
@@ -262,40 +255,5 @@ public struct LoomAudioPayload: Equatable {
 
     private static func validSample(_ sample: Float) -> Bool {
         abs(sample) <= maxAmplitude
-    }
-}
-
-public struct LoomAudioPCM {
-    public let data: Data
-    public let sampleRate: Int
-    public let channels: Int
-    public let frames: Int
-    let sampleStart: Int
-
-    public var byteCount: Int { data.count }
-
-    public func read(channel: Int, from frame: Int, count: Int, into output: inout [Float], at offset: Int) {
-        guard channel >= 0, channel < channels, frame >= 0, count > 0, frame <= frames - count,
-              offset >= 0, offset <= output.count - count else { return }
-        let first = sampleStart + (channel * frames + frame) * 4
-        guard first >= 0, first + count * 4 <= data.count else { return }
-        if #available(macOS 10.14.4, *) {
-            let bytes = data.span.extracting(first..<(first + count * 4))
-            for index in 0..<count {
-                output[offset &+ index] = Self.clamped(LoomWireBytes.u32(bytes, at: index &* 4))
-            }
-            return
-        }
-        let base = data.startIndex + first
-        for index in 0..<count {
-            output[offset + index] = Self.clamped(LoomWireBytes.word(data, at: base + index * 4, as: UInt32.self))
-        }
-    }
-
-    @inline(__always)
-    static func clamped(_ bits: UInt32) -> Float {
-        let sample = Float(bitPattern: bits)
-        guard sample.isFinite else { return 0 }
-        return min(max(sample, -LoomAudioPayload.maxAmplitude), LoomAudioPayload.maxAmplitude)
     }
 }

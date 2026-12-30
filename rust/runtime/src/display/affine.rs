@@ -50,6 +50,13 @@ impl Affine {
         })
     }
 
+    pub fn applied(self, [x, y]: [f64; 2]) -> [f64; 2] {
+        [
+            self.a * x + self.c * y + self.tx,
+            self.b * x + self.d * y + self.ty,
+        ]
+    }
+
     pub fn bounds(self, frame: Frame) -> Frame {
         let place = |x: f64, y: f64| [self.a * x + self.c * y + self.tx, self.b * x + self.d * y + self.ty];
         let (right, bottom) = (frame.x + frame.width, frame.y + frame.height);

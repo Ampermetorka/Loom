@@ -1440,15 +1440,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
-        [Input::Text(kind @ ("audioEmitter" | "bodyDisplacement")), Input::Text(id)] => {
+        [Input::Text("bodyDisplacement"), Input::Text(id)] => {
             let at = page.named_instance(id)?;
             let snapshot = page.snapshot().ok()?;
             let item = snapshot.session.instances().get(at as usize)?;
-            if kind == "audioEmitter" {
-                w.string(live.audio.emitter_key(item.identity.0)?)?;
-            } else {
-                w.floats(&snapshot.display.drawing()?.body_displacement(item.identity)?)?;
-            }
+            w.floats(
+                &snapshot
+                    .display
+                    .drawing()?
+                    .body_displacement(item.identity)?,
+            )?;
         }
         [Input::Text("codeCells"), Input::Text(id), time] => {
             let at = page.named_instance(id)?;
@@ -1927,10 +1928,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("skipEntrances")] => {
             page.skip_next_entrances();
             w.byte(1)?;
-        }
-        [Input::Text("soundPlaces"), ref ways @ ..] => super::audio::places(page, ways, &mut w)?,
-        [Input::Text("physicsPaused")] => {
-            w.byte(super::audio::physics_paused(&page.snapshot().ok()?).into())?;
         }
         [Input::Text("bodyLayout"), Input::Text(name)] => {
             let at = page.named_instance(name)?;

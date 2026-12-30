@@ -26,6 +26,19 @@ pub(super) fn integer<T: TryFrom<i64>>(value: Input<'_>) -> Option<T> {
     }
 }
 
+pub(super) fn truth(value: Input<'_>) -> bool {
+    match value {
+        Input::Null => false,
+        Input::Bool(is_true) => is_true,
+        Input::Int(n) => n != 0,
+        Input::Double(n) => n != 0.,
+        Input::Text(text) => !text.is_empty(),
+        Input::List(items) => !items.is_empty(),
+        Input::Record(fields) => !fields.is_empty(),
+        Input::Rows(_) => true,
+    }
+}
+
 pub(super) fn text(value: Input<'_>) -> Option<&str> {
     match value {
         Input::Text(s) => Some(s),

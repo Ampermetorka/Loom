@@ -32,6 +32,7 @@ struct Player {
     pace: Option<Pace>,
     is_playing: bool,
     is_binaural: bool,
+    lane: Option<usize>,
     level: f32,
     pan: f32,
     position: [f32; 3],
@@ -117,6 +118,12 @@ impl Graph {
             },
             Kind::Spatial => {
                 let offset = difference(player.position, self.listener.position);
+                if player.lane.is_some() {
+                    return Aim {
+                        gains: [1.0 / self.falloff(length(offset)); 2],
+                        bearing: None,
+                    };
+                }
                 if !player.is_binaural {
                     return Aim {
                         gains: self.panned(offset),
@@ -189,6 +196,7 @@ impl Player {
             pace: None,
             is_playing: false,
             is_binaural: false,
+            lane: None,
             level: 1.0,
             pan: 0.0,
             position: [0.0; 3],
@@ -306,6 +314,10 @@ impl Stage {
             Command::Binaural(player, is_binaural) => {
                 let player = self.player(player);
                 (player.is_binaural, player.turn) = (is_binaural, 0);
+            }
+            Command::Lane(player, lane) => {
+                let player = self.player(player);
+                (player.lane, player.turn) = (lane, 0);
             }
             Command::Rate(player, pace) => {
                 let player = self.player(player);
@@ -474,6 +486,26 @@ impl Stage {
         }
     }
 
+    pub(crate) fn mix_lane(
+        &mut self,
+        lane: usize,
+        blocks: &mut Blocks,
+        output: &mut [f32],
+    ) -> bool {
+        let Blocks {
+            effects, voices, ..
+        } = blocks;
+        let count = output.len();
+        effects.clear(count);
+        let mut used = false;
+        for place in 0..self.attached.len() {
+            let graph = self.attached[place] as usize;
+            used |= self.mix_players(graph, (false, Some(lane)), effects, voices, count);
+        }
+        output.copy_from_slice(&effects.left[..count]);
+        used
+    }
+
     fn mix_graph(&mut self, graph: usize, blocks: &mut Blocks, count: usize) -> bool {
         let Blocks {
             mixed,
@@ -481,8 +513,10 @@ impl Stage {
             music,
             voices,
         } = blocks;
-        let has_effects = self.mix_players(graph, false, effects, voices, count);
-        let has_music = self.mix_players(graph, true, music, voices, count);
+        effects.clear(count);
+        music.clear(count);
+        let has_effects = self.mix_players(graph, (false, None), effects, voices, count);
+        let has_music = self.mix_players(graph, (true, None), music, voices, count);
         let graph = &mut self.graphs[graph];
         let mut gains = [&mut graph.master, &mut graph.effects, &mut graph.music];
         if !has_effects && !has_music && gains.iter().all(|gain| gain.is_finite()) {
@@ -502,19 +536,22 @@ impl Stage {
     fn mix_players(
         &mut self,
         graph: usize,
-        music: bool,
+        (music, lane): (bool, Option<usize>),
         block: &mut Block,
         voices: &mut Voices,
         count: usize,
     ) -> bool {
-        block.clear(count);
         let mut used = false;
         let graph = &self.graphs[graph];
+        let gain = lane.map_or(1.0, |_| graph.master.target() * graph.effects.target());
         let slots = &mut self.slots;
         let mut next = graph.lists[usize::from(music)].map(|(first, _)| first);
         while let Some(index) = next {
             let player = &mut self.players[index as usize];
             next = player.next;
+            if player.lane != lane {
+                continue;
+            }
             let mut ending = player.endings.map(|(first, _)| first);
             while let Some(slot) = ending {
                 ending = slots[slot as usize].next;
@@ -525,7 +562,8 @@ impl Stage {
                     player.aim = graph.aim(player);
                     player.turn = graph.turn;
                 }
-                used |= voices.mix(slots, slot, count, (&player.aim, player.level), block);
+                let level = player.level * gain;
+                used |= voices.mix(slots, slot, count, (&player.aim, level), block);
             }
         }
         voices.flush(slots, block);

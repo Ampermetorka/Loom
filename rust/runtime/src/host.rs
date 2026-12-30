@@ -253,6 +253,9 @@ pub trait LibraryHost: Send + Sync {
     fn standard(&self, _: &str, _: &[Value], _: &mut LibraryCall<'_, '_>) -> Result<()> {
         Ok(())
     }
+    fn perform(&self, _name: &str, _args: &[Value], _values: Values<'_>) -> bool {
+        false
+    }
     fn builtin(&self, _: u8, _: &[Value], _: &mut LibraryCall<'_, '_>) -> Result<()> {
         Ok(())
     }

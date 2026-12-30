@@ -1,4 +1,4 @@
-use crate::math::{PI, Vector, cross, divided, dot, least, length, most};
+use crate::math::{PI, Vector, cross, difference, divided, dot, least, length, most};
 use crate::{Listener, SAMPLE_RATE};
 
 const HEAD_RADIUS: f32 = 0.0875;
@@ -30,28 +30,43 @@ pub struct Bearing {
     pub gain: f32,
 }
 
+fn heading(offset: Vector) -> (Vector, f32) {
+    let reach = most(most(offset[0].abs(), offset[1].abs()), offset[2].abs());
+    let is_placed = offset.iter().all(|value| value.is_finite()) && reach > 0.0;
+    let scaled = if is_placed {
+        divided(offset, reach)
+    } else {
+        [0.0; 3]
+    };
+    let size = length(scaled);
+    let distance = if is_placed {
+        reach * size
+    } else if reach.is_infinite() {
+        f32::INFINITY
+    } else {
+        0.0
+    };
+    let heading = if distance > 1e-4 && is_placed {
+        divided(scaled, size)
+    } else {
+        [0.0; 3]
+    };
+    (heading, distance)
+}
+
+impl Listener {
+    pub fn direction(&self, point: [f32; 3]) -> [f32; 3] {
+        let (heading, _) = heading(difference(point, self.position));
+        let right = cross(self.forward, self.up);
+        let up = cross(right, self.forward);
+        let ahead = share(heading, self.forward);
+        [share(heading, right), share(heading, up), -ahead]
+    }
+}
+
 impl Bearing {
     pub fn new(offset: [f32; 3], listener: &Listener) -> Self {
-        let reach = most(most(offset[0].abs(), offset[1].abs()), offset[2].abs());
-        let is_placed = offset.iter().all(|value| value.is_finite()) && reach > 0.0;
-        let scaled = if is_placed {
-            divided(offset, reach)
-        } else {
-            [0.0; 3]
-        };
-        let size = length(scaled);
-        let distance = if is_placed {
-            reach * size
-        } else if reach.is_infinite() {
-            f32::INFINITY
-        } else {
-            0.0
-        };
-        let heading = if distance > 1e-4 && is_placed {
-            divided(scaled, size)
-        } else {
-            [0.0; 3]
-        };
+        let (heading, distance) = heading(offset);
         let side = share(heading, cross(listener.forward, listener.up));
         let ahead = share(heading, listener.forward);
         Self {

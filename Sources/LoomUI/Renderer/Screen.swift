@@ -341,7 +341,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         !nested.isEmpty || hoveredChild != nil || scenes != nil || document.uses(.physics, .tooltip, .selectable) || document.memoized("swiftHover") { document.nodes.contains { [.chartPreview, .chartLegend, .segments].contains($0.kind) } }
     }
 
-    var needsSwiftLayout: Bool { scenes != nil || runtime.hasBusy || runtime.hasGeometryBindings || document.uses(.onChangeOf, .onAppear, .onDisappear, .sound, .audio) }
+    var needsSwiftLayout: Bool { scenes != nil || runtime.hasBusy || runtime.hasGeometryBindings || document.uses(.onChangeOf, .onAppear, .onDisappear) }
 
     var usesRustWheel: Bool { loomRustControls && !document.uses(.pager) || !document.uses(.reveal, .onSwipe) }
 
@@ -749,7 +749,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var permitsPresentation: Bool { !painter.leavesOutProtected && permitsCapture }
     var permitsCapture: Bool { !isSecret && !isShielded && !isHeldFromCapture() && !holdsSecretInput && type.secrets.isEmpty && !holdsOldSecrets }
     private var secretInputs: [String: DesktopSecretInput] = [:], refreshingInputs = false
-    private(set) lazy var sound = LoomAudioPlugin.applies(to: document) ? LoomAudioPlugin(view: self) : nil
     #endif
     var resized: ((CGSize) -> Void)?
     var arranged: ((CGSize, Double, Double) -> Void)?

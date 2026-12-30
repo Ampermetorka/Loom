@@ -1,3 +1,4 @@
+import CLoomBridge
 import CLoomHost
 import Foundation
 import LoomCompiler
@@ -39,6 +40,16 @@ extension Screen {
 func node(_ screen: Screen, _ label: String) throws -> Access.Node { try XCTUnwrap(screen.accessNodes().first { $0.label == label }) }
 
 func slot(_ index: Int) -> CGRect { CGRect(x: 4 + 98 * index, y: 4, width: 98, height: 40) }
+
+func loudest(within seconds: Double) -> Float {
+    var loudest: Float = 0, block = [Float](repeating: 0, count: 960)
+    for _ in 0..<Int(seconds * 100) {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        _ = loom_mixer_render(0, &block, block.count)
+        loudest = max(loudest, block.max() ?? 0)
+    }
+    return loudest
+}
 
 func stageFrames(_ size: CGSize, _ count: Int = 1, step: Double) {
     for _ in 0..<count {

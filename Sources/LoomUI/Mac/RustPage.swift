@@ -45,13 +45,6 @@ extension LoomBridgeObject {
     }
 }
 
-package protocol LoomPageAudio: LoomPageScene {
-    var pageAudioAllowed: Bool { get }
-    func endPageAudio()
-    func receiveAudio(_ reader: inout LoomRustReader)
-    func receiveEffects(_ reader: inout LoomRustReader)
-}
-
 extension LoomRustReader {
     mutating func hostedLeaf(size: CGSize = .zero) -> Element? {
         var style = Style()
@@ -1016,7 +1009,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     }
 
     private func open() -> Bool {
-        if page != nil { pageAudio?.endPageAudio() }
         page = nil; view.pendingChildViews = .init(); mediaStale = true
         display.sceneModel = LoomPlugins.sceneModel?(view)
         display.sceneChanged = { [weak self] in self?.resources += 1; self?.sync(.update) }
@@ -2005,7 +1997,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         forgetMediaSlots()
         pinnedLayers.removeAll()
         placeFields(inRust: false)
-        pageAudio?.endPageAudio()
         moveLayers.removeAll(); capturedMoves = false
         page = nil; isLive = false; view.scrollIndex.live = nil; view.pageRow = nil; view.heldRowWheel = nil; view.dropRowIcons()
         root.removeFromSuperlayer(); display.lowerRoot.removeFromSuperlayer(); display.upperRoot.removeFromSuperlayer()
@@ -2769,7 +2760,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         let packet = LoomRustPacket(.list([.string(name), .list(args), .bool(action)]), compact: true)
         guard let bytes = LoomRustHandle.bytes(LoomRustSceneCall(page.id, packet.bytes, packet.bytes.count)) else { return .null }
         var reader = LoomRustReader(bytes)
-        if name.hasPrefix("audio."), let audio = pageAudio { audio.receiveEffects(&reader); return .bool(true) }
         if action { resources += 1; if !isTicking { sync(.update) } }
         return reader.value() ?? .null
     }
@@ -2789,7 +2779,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
 
     private var fixedScene = false, sceneTick = 0.0, pendingImages: Set<String> = []
     var sceneTime: Double { page.map { LoomRustSceneClock($0.id, false) } ?? 0 }
-    private var pageAudio: LoomPageAudio? { view.plugins.first(where: { $0 is LoomPageAudio }) as? LoomPageAudio }
     static func refreshSceneImages(_ names: Set<String>) {
         for page in LoomRustSession.pages where !page.pendingImages.isDisjoint(with: names) {
             page.pendingImages.subtract(names); page.display.sceneChanged?()
@@ -2802,11 +2791,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
             fixedScene = active && view.runtime.hasHandler("fixedTick")
             if fixedScene { _ = LoomRustSceneFixed(page.id, 0) }
             _ = readMotion()
-        }
-        if let page, let audio = pageAudio, audio.usesPageScene,
-           let bytes = LoomRustHandle.bytes(LoomRustAudio(page.id, 2)), !bytes.isEmpty,
-           let packet = bytes.first == 255 ? LoomRustHandle.bytes(LoomRustAudio(page.id, audio.pageAudioAllowed ? 1 : 0)) : bytes, !packet.isEmpty {
-            var reader = LoomRustReader(packet); audio.receiveAudio(&reader)
         }
         let frames = isMoving || deadline.isFinite && cleanup == nil
         if frames, stopFrames == nil { stopFrames = view.loomFrames(maxFps: view.runtime.document.meta["framesPerSecond"]?.asFiniteDouble ?? 60) { [weak self] _ in self?.tick() } }

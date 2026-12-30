@@ -1,884 +1,760 @@
-use super::{PageHandle, find, frame::Writer, row_ways};
+mod seat;
+#[cfg(test)]
+mod tests;
+
+use super::{
+    LivePage,
+    frame::Writer,
+    input::{list, packet, text, truth},
+};
+use loom_audio_mixer::{Listener, Pause, Place, Settings, Song, Sound, Volumes};
 use loom_runtime::{
+    layout::tree::Kind,
     model::{Trust, Value},
-    page::{Page, Snapshot},
-    session::EvaluatedProperty,
-    session::Input,
+    page::Snapshot,
+    session::{EvaluatedProperty, Input, Session},
     values::Values,
 };
-use std::collections::BTreeMap;
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, HashSet};
 
-const AUDIO: u16 = 221;
+pub(super) use seat::Seat;
+use seat::Source;
+
+const NAME: u16 = 48;
+const PHYSICS: u16 = 152;
 const SOUND: u16 = 220;
+const AUDIO: u16 = 221;
+const LONGEST_NAME: usize = 200;
+const MOST_LOOPS_OF_A_SOUND: usize = 16;
+const MOST_PRELOADED: usize = 32;
+const MOST_TRIGGER_BYTES: usize = 1 << 20;
+const QUIET_FADE: f64 = 0.05;
+const LONGEST_FADE: f64 = 10.;
+const SONG_FADE: f64 = 1.;
+const LONGEST_SONG_FADE: f64 = 30.;
 
 #[derive(Default)]
 pub(super) struct Audio {
+    has_sound: Option<bool>,
+    seen: Option<Seen>,
+    config: Config,
+    overrides: Volumes,
+    declared: String,
+    plays_declared: bool,
     emitters: BTreeMap<u64, Emitter>,
-    attached: BTreeMap<String, Attached>,
-    next: u64,
-    revision: Option<(u64, bool)>,
-    settings: Vec<u8>,
-    wants_loop: bool,
+    named: u64,
+    has_waiting: bool,
+    is_paused: bool,
+    listener: Option<usize>,
+    ear: [f32; 2],
 }
 
-struct Attached {
-    target: u64,
-    volume: f64,
-    pitch: f64,
-    position: Position,
+#[derive(Clone, Copy, PartialEq)]
+struct Seen {
+    revision: u64,
+    silences: u64,
+    given: u64,
+    has_scene: bool,
 }
 
 struct Emitter {
     key: String,
     name: String,
-    looping: bool,
     trigger: Vec<u8>,
-    volume: f64,
-    pitch: f64,
+    volume: f32,
+    pitch: f32,
     fade: f64,
-    position: Option<Position>,
+    is_looping: bool,
+    is_stopped: bool,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Position {
-    Flat([f64; 2]),
-    Space([f32; 3]),
+struct Rights {
+    voices: usize,
+    volume: f32,
+    emitters: usize,
+    has_music: bool,
 }
 
-fn write_position(w: &mut Writer, point: Option<Position>) -> Option<()> {
-    match point {
-        Some(Position::Space(xyz)) => {
-            w.byte(2)?;
-            w.floats(&xyz.map(f64::from))
-        }
-        Some(Position::Flat(xy)) => {
-            w.byte(1)?;
-            w.floats(&xy)
-        }
-        None => {
-            w.byte(0)?;
-            w.floats(&[0.; 2])
+struct Config {
+    volumes: Volumes,
+    voices: usize,
+    range: Option<f32>,
+    rolloff: f32,
+    is_binaural: bool,
+    is_paused: bool,
+    listener: String,
+    music: Option<String>,
+    loops_music: bool,
+    crossfade: f64,
+}
+
+struct Turn<'a> {
+    seat: &'a Seat,
+    snapshot: &'a Snapshot<'a, 'static>,
+    source: OnceCell<Option<Source>>,
+}
+
+#[derive(Clone, Copy)]
+struct Fields<'a> {
+    values: Values<'a>,
+    record: Value,
+}
+
+pub(super) fn sync(live: &mut LivePage) {
+    let LivePage {
+        audio,
+        page,
+        library,
+        ..
+    } = live;
+    let Some(seat) = library.sound().filter(|_| audio.has_sound != Some(false)) else {
+        return;
+    };
+    let Ok(snapshot) = page.snapshot() else {
+        return;
+    };
+    let uses = || uses_sound(snapshot.session);
+    if *audio.has_sound.get_or_insert_with(uses) && snapshot.layout.element(0).is_some() {
+        seat.show();
+        audio.hear(&Turn {
+            seat,
+            snapshot: &snapshot,
+            source: OnceCell::new(),
+        });
+        seat.call_card();
+    }
+}
+
+fn uses_sound(session: &Session<'_>) -> bool {
+    let document = session.document();
+    let names = document
+        .functions
+        .iter()
+        .filter_map(|&name| document.constants.string(name));
+    let mut properties = document.tree.properties.iter();
+    names.into_iter().any(|name| name.starts_with("audio."))
+        || properties.any(|property| matches!(property.key, SOUND | AUDIO))
+}
+
+fn finite(number: f64) -> Option<f32> {
+    Some(number as f32).filter(|number| number.is_finite())
+}
+
+fn number(value: Input<'_>) -> Option<f32> {
+    finite(super::input::number(value)?)
+}
+
+fn seconds(asked: Option<f32>, usual: f64, longest: f64) -> f64 {
+    asked.map_or(usual, f64::from).clamp(0., longest)
+}
+
+fn property(properties: &[EvaluatedProperty], key: u16) -> Value {
+    let mut properties = properties.iter().rev();
+    let found = properties.find(|property| property.key == key && property.action.is_none());
+    found.map_or(Value::Null, |property| property.value)
+}
+
+impl Rights {
+    fn of(trust: Trust) -> Self {
+        let (voices, volume, emitters, has_music) = match trust {
+            Trust::Untrusted => (4, 0.5, 8, false),
+            Trust::User => (16, 1., 64, true),
+            Trust::App => (32, 1., 256, true),
+        };
+        Self {
+            voices,
+            volume,
+            emitters,
+            has_music,
         }
     }
 }
 
-fn property(props: &[EvaluatedProperty], key: u16) -> Value {
-    props
-        .iter()
-        .rev()
-        .find(|p| p.key == key && p.action.is_none())
-        .map_or(Value::Null, |p| p.value)
-}
-
-fn field(values: Values<'_>, record: Value, name: &str) -> Option<Value> {
-    let Value::Record(id) = record else {
-        return None;
-    };
-    let (keys, fields) = values.record(id).ok()?;
-    let i = keys
-        .iter()
-        .position(|&key| values.string(key) == Ok(name))?;
-    fields.get(i).copied()
-}
-
-fn text<'a>(values: Values<'a>, value: Value) -> Option<&'a str> {
-    let Value::String(id) = value else {
-        return None;
-    };
-    values.string(id).ok()
-}
-
-pub(super) fn physics_paused(snapshot: &Snapshot<'_, '_>) -> bool {
-    if snapshot.display.drawing().is_some_and(|scene| scene.physics_paused()) {
-        return true;
+impl<'a> Fields<'a> {
+    fn get(self, name: &str) -> Option<Value> {
+        let Value::Record(id) = self.record else {
+            return None;
+        };
+        let (keys, fields) = self.values.record(id).ok()?;
+        let at = keys
+            .iter()
+            .position(|&key| self.values.string(key) == Ok(name))?;
+        fields.get(at).copied()
     }
-    let session = snapshot.session;
-    let values = session.values();
-    let config = session.instances().iter().find_map(|instance| {
-        let value = property(instance.properties.slice(session.properties())?, 152);
-        (value != Value::Null).then_some(value)
-    });
-    config.and_then(|v| field(values, v, "paused"))
-        .is_some_and(|v| values.truth(v) == Ok(true))
+
+    fn number(self, name: &str) -> Option<f32> {
+        finite(self.values.double(self.get(name)?)?)
+    }
+
+    fn flag(self, name: &str) -> Option<bool> {
+        self.values.truth(self.get(name)?).ok()
+    }
+
+    fn text(self, name: &str) -> &'a str {
+        match self.get(name) {
+            Some(Value::String(id)) => self.values.string(id).unwrap_or_default(),
+            _ => "",
+        }
+    }
 }
 
-fn point(snapshot: &Snapshot<'_, '_>, index: usize, offset: bool) -> Option<[f64; 3]> {
-    let e = snapshot.layout.element(index)?;
-    let [x, y] = snapshot.layout.element_origin(e);
-    let f = snapshot.layout.layout.tree.nodes.get(e as usize)?.frame;
-    let session = snapshot.session;
-    let props = session
-        .instances()
-        .get(index)?
-        .properties
-        .slice(session.properties())?;
-    let shift = |key| {
-        if offset {
-            session
-                .values()
-                .double(property(props, key))
-                .filter(|n| n.is_finite())
-                .unwrap_or(0.)
-        } else {
-            0.
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            volumes: Volumes::default(),
+            voices: 1,
+            range: None,
+            rolloff: 1.,
+            is_binaural: false,
+            is_paused: false,
+            listener: String::new(),
+            music: None,
+            loops_music: true,
+            crossfade: SONG_FADE,
         }
-    };
-    let [dx, dy] = if offset {
-        snapshot
-            .display
-            .drawing()
-            .and_then(|scene| scene.body_displacement(session.instances()[index].identity))
-            .unwrap_or_default()
-    } else {
-        [0.; 2]
-    };
-    let mut at = [
-        x + f.width / 2. + shift(44) + dx,
-        y + f.height / 2. + shift(45) + dy,
-    ];
-    if offset && let Some(scene) = snapshot.display.drawing() {
+    }
+}
+
+impl Config {
+    fn read(fields: Fields<'_>, trust: Trust) -> Self {
+        let volume = |name| fields.number(name).unwrap_or(1.).clamp(0., 1.);
+        let most = Rights::of(trust).voices as f32;
+        let usual = Self::default();
+        Self {
+            volumes: Volumes {
+                master: volume("volume"),
+                effects: volume("effectsVolume"),
+                music: volume("musicVolume"),
+            },
+            voices: fields.number("voices").unwrap_or(most).clamp(1., most) as usize,
+            range: fields.number("range").map(|range| range.max(0.)),
+            rolloff: fields
+                .number("rolloff")
+                .map_or(usual.rolloff, |rolloff| rolloff.clamp(0., 8.)),
+            is_binaural: fields.text("spatial") == "hrtf",
+            is_paused: fields.flag("paused").unwrap_or(usual.is_paused),
+            listener: fields.text("listener").to_owned(),
+            music: fields.get("music").map(|_| fields.text("music").to_owned()),
+            loops_music: fields.flag("loopMusic").unwrap_or(usual.loops_music),
+            crossfade: seconds(
+                fields.number("crossfade"),
+                usual.crossfade,
+                LONGEST_SONG_FADE,
+            ),
+        }
+    }
+
+    fn settings(&self, overrides: Volumes, range: f32, trust: Trust) -> Settings {
+        let (own, rights) = (self.volumes, Rights::of(trust));
+        Settings {
+            volumes: Volumes {
+                master: (own.master * overrides.master).min(rights.volume),
+                effects: own.effects * overrides.effects,
+                music: own.music * overrides.music,
+            },
+            voices: self.voices,
+            range,
+            rolloff: self.rolloff,
+            is_binaural: self.is_binaural,
+            allows_music: rights.has_music,
+        }
+    }
+}
+
+impl<'a> Turn<'a> {
+    fn source(&self) -> Option<&Source> {
+        let source = self.source.get_or_init(|| self.seat.source());
+        source.as_ref().filter(|source| source.is_allowed)
+    }
+
+    fn property(&self, index: usize, key: u16) -> Value {
+        let session = self.snapshot.session;
+        let instance = session.instances().get(index);
+        let properties =
+            instance.and_then(|instance| instance.properties.slice(session.properties()));
+        properties.map_or(Value::Null, |properties| property(properties, key))
+    }
+
+    fn fields(&self, record: Value) -> Fields<'a> {
+        Fields {
+            values: self.snapshot.session.values(),
+            record,
+        }
+    }
+
+    fn count(&self) -> usize {
+        self.snapshot.session.instances().len()
+    }
+
+    fn identity(&self, index: usize) -> Option<u64> {
+        Some(self.snapshot.session.instances().get(index)?.identity.0)
+    }
+
+    fn named(&self, name: &str) -> Option<usize> {
+        if name.is_empty() {
+            return None;
+        }
+        let values = self.snapshot.session.values();
+        (0..self.count()).find(|&index| match self.property(index, NAME) {
+            Value::String(id) => values.string(id) == Ok(name),
+            _ => false,
+        })
+    }
+
+    fn middle(&self, index: usize) -> Option<[f32; 2]> {
+        let Snapshot {
+            session,
+            layout,
+            display,
+            ..
+        } = self.snapshot;
+        let at = layout.seen_middle(layout.element(index)?, session, display.drawing())?;
+        Some(at.map(|side| side as f32))
+    }
+
+    fn place(&self, index: usize) -> Option<Place> {
+        let inside = self.snapshot.session.sound_position(self.identity(index)?);
+        inside
+            .map(Place::Space)
+            .or_else(|| self.middle(index).map(Place::Flat))
+    }
+
+    fn waits_for_its_scene(&self, index: usize) -> bool {
+        let session = self.snapshot.session;
         let instances = session.instances();
-        let up = |&i: &u32| instances.get(i as usize)?.parent;
-        let mut above = std::iter::successors(instances[index].parent, up);
-        if let Some((camera, world)) = above.find_map(|i| {
-            let camera = scene.body_camera(instances.get(i as usize)?.identity)?;
-            Some((camera, snapshot.layout.element(i as usize)?))
-        }) {
-            let corner = snapshot.layout.element_origin(world);
-            at = [0, 1].map(|i| corner[i] + camera[i] + (at[i] - corner[i]) * camera[2]);
+        let up = |&at: &usize| Some(instances.get(at)?.parent? as usize);
+        let mut above = std::iter::successors(Some(index), up).filter_map(|at| instances.get(at));
+        let scene = above.find(|instance| instance.kind == Kind::Scene3D as u8);
+        scene.is_some_and(|scene| session.mounted_scene(scene.identity.0).is_none())
+    }
+
+    fn point(&self, sides: &[Input<'_>]) -> Option<Place> {
+        let side = |at: usize| match sides.get(at) {
+            Some(&side @ (Input::Int(_) | Input::Double(_))) => number(side),
+            _ => Some(0.),
+        };
+        let [x, y, z] = [side(0)?, side(1)?, side(2)?];
+        let has_scene = self.snapshot.session.scene_listener().is_some();
+        match sides.len() {
+            0 | 1 => None,
+            2 => Some(Place::Flat([x, y])),
+            _ if has_scene => Some(Place::Space([x, y, z])),
+            _ => Some(Place::Flat([x, y])),
         }
     }
-    let result = [at[0], at[1], f.width.max(f.height)];
-    result
-        .iter()
-        .all(|&n| (n as f32).is_finite())
-        .then_some(result)
-}
 
-fn position(snapshot: &Snapshot<'_, '_>, index: usize) -> Option<Position> {
-    let id = snapshot.session.instances().get(index)?.identity.0;
-    snapshot
-        .session
-        .sound_position(id)
-        .map(Position::Space)
-        .or_else(|| point(snapshot, index, true).map(|[x, y, _]| Position::Flat([x, y])))
-}
+    fn physics_is_paused(&self) -> bool {
+        let mut worlds = (0..self.count()).map(|index| self.property(index, PHYSICS));
+        let world = worlds.find(|world| *world != Value::Null);
+        world
+            .and_then(|world| self.fields(world).flag("paused"))
+            .unwrap_or(false)
+    }
 
-pub(super) fn places(page: &Page<'_>, ways: &[Input<'_>], w: &mut Writer) -> Option<()> {
-    let rows = row_ways::rows(page, ways)?;
-    let session = page.snapshot().ok()?.session;
-    let (axes, is_paused) = session.scene_listener()?;
-    w.byte(is_paused.into())?;
-    for axis in axes {
-        w.floats(&axis.map(f64::from))?;
-    }
-    for row in rows {
-        let place = row.and_then(|row| session.sound_position(row.0));
-        w.byte(place.is_some().into())?;
-        w.floats(&place.unwrap_or_default().map(f64::from))?;
-    }
-    Some(())
-}
-
-fn target(snapshot: &Snapshot<'_, '_>, name: &str) -> Option<(u64, Position)> {
-    if name.is_empty() {
-        return None;
-    }
-    let session = snapshot.session;
-    for (i, instance) in session.instances().iter().enumerate() {
-        let props = instance.properties.slice(session.properties())?;
-        if text(session.values(), property(props, 48)) == Some(name) {
-            return Some((instance.identity.0, position(snapshot, i)?));
+    fn play(&self, sound: Sound) {
+        if let Some(source) = self.source() {
+            self.seat.play(sound, source);
         }
     }
-    None
-}
 
-fn limit(trust: Trust) -> usize {
-    match trust {
-        Trust::Untrusted => 8,
-        Trust::User => 64,
-        Trust::App => 256,
+    fn play_on(&self, index: usize, sound: Sound) {
+        let (target, place) = (self.identity(index), self.place(index));
+        self.play(Sound {
+            target,
+            place,
+            ..sound
+        });
     }
-}
 
-fn stop(w: &mut Writer, key: &str, fade: f64) -> Option<()> {
-    w.byte(0)?;
-    w.string(key)?;
-    w.floats(&[fade])
+    fn play_song(&self, song: Song) {
+        if let Some(source) = self.source() {
+            self.seat.play_song(song, source);
+        }
+    }
+
+    fn stop(&self, key: &str, fade: f64) {
+        self.seat.with(|session| session.stop(key, fade));
+    }
 }
 
 impl Audio {
-    pub(super) fn emitter_key(&self, id: u64) -> Option<&str> {
-        self.emitters.get(&id).map(|e| e.key.as_str())
+    fn hear(&mut self, turn: &Turn<'_>) {
+        let seen = Seen {
+            revision: turn.snapshot.revision,
+            silences: turn.seat.silences(),
+            given: turn.seat.given(),
+            has_scene: turn.snapshot.session.has_scene(),
+        };
+        let is_silenced = self
+            .seen
+            .is_some_and(|before| before.silences != seen.silences);
+        let late = turn.seat.take_late();
+        let is_new = (self.seen.replace(seen) != Some(seen)) | !late.is_empty();
+        if is_silenced {
+            self.declared.clear();
+            self.plays_declared = false;
+            for emitter in self.emitters.values_mut() {
+                emitter.is_looping = false;
+            }
+        }
+        let previous = is_new.then(|| self.configure(turn));
+        self.follow(turn);
+        for (action, args) in turn.seat.take_calls() {
+            packet(&args, |args| self.perform(turn, &action, list(args)?));
+        }
+        if let Some(previous) = previous {
+            self.play_declared(turn, &previous, &late);
+        }
+        for emitter in self.emitters.values_mut() {
+            emitter.is_looping &= emitter.is_stopped || !late.contains(&emitter.name);
+        }
+        if is_new || self.has_waiting {
+            self.play_emitters(turn);
+        }
+        for name in &late {
+            if turn.seat.with(|session| session.expects(name))
+                && let Some(source) = turn.source()
+            {
+                turn.seat.fetch(name, source);
+            }
+        }
     }
 
-    fn frame(&mut self, snapshot: Snapshot<'_, '_>, permission: Option<bool>) -> Option<Vec<u8>> {
-        let allowed = permission.unwrap_or_else(|| self.revision.is_some_and(|(_, old)| old));
-        let stamp = (snapshot.revision, allowed);
-        if self.revision == Some(stamp) {
-            return Some(if self.wants_loop && permission.is_none() {
-                vec![255]
-            } else {
-                Vec::new()
+    fn configure(&mut self, turn: &Turn<'_>) -> Config {
+        let Snapshot {
+            session,
+            layout,
+            display,
+            ..
+        } = turn.snapshot;
+        let configs = (0..turn.count()).map(|index| (index, turn.property(index, AUDIO)));
+        let found = configs
+            .into_iter()
+            .find(|(_, config)| *config != Value::Null);
+        let record = found.map_or(Value::Null, |(_, config)| config);
+        let trust = turn.seat.trust();
+        let config = Config::read(turn.fields(record), trust);
+        let own = found.and_then(|(index, _)| {
+            let frame = layout
+                .layout
+                .tree
+                .nodes
+                .get(layout.element(index)? as usize)?
+                .frame;
+            Some((turn.middle(index)?, [frame.width, frame.height]))
+        });
+        let surface = display
+            .surface()
+            .map_or([0.; 2], |(size, _)| [size.width, size.height]);
+        let whole = || (surface.map(|side| (side / 2.) as f32), surface);
+        let (ear, [width, height]) = own.unwrap_or_else(whole);
+        let has_scene = session.scene_listener().is_some();
+        let side = if has_scene {
+            0.
+        } else {
+            width.max(height) as f32
+        };
+        self.ear = ear;
+        self.listener = turn.named(&config.listener);
+        self.is_paused = config.is_paused || turn.physics_is_paused();
+        let settings = config.settings(self.overrides, config.range.unwrap_or(side), trust);
+        turn.seat.with(|session| session.update(settings));
+        std::mem::replace(&mut self.config, config)
+    }
+
+    fn follow(&self, turn: &Turn<'_>) {
+        let Snapshot {
+            session: page,
+            display,
+            ..
+        } = turn.snapshot;
+        let scene = page.scene_listener();
+        let is_still = display
+            .drawing()
+            .is_some_and(|drawing| drawing.physics_paused());
+        let is_paused = self.is_paused || is_still || scene.is_some_and(|(_, is_paused)| is_paused);
+        let own = self.listener.and_then(|index| turn.place(index));
+        turn.seat.with(|session| {
+            session.pause(Pause::Game, is_paused);
+            session.set_ear(match own {
+                Some(Place::Flat(at)) => at,
+                _ => self.ear,
             });
-        }
-        let mut serial = self.next;
-        let mut wants_loop = false;
-        let mut w = Writer(Vec::new());
-        let session = snapshot.session;
-        let values = session.values();
-        let instances = session.instances();
-        let props = |i: usize| instances.get(i)?.properties.slice(session.properties());
-        let limit = limit(session.trust());
-        let mut config = Value::Null;
-        let mut origin = [0.; 3];
-        if let Some((size, _)) = snapshot.display.surface() {
-            origin = [
-                size.width / 2.,
-                size.height / 2.,
-                size.width.max(size.height),
-            ];
-        }
-        for i in 0..instances.len() {
-            config = property(props(i)?, AUDIO);
-            if config != Value::Null {
-                origin = point(&snapshot, i, false).unwrap_or(origin);
-                break;
+            if let Some(([eye, forward, up], _)) = scene {
+                let position = match own {
+                    Some(Place::Space(at)) => at,
+                    _ => eye,
+                };
+                session.set_listener(Listener {
+                    position,
+                    forward,
+                    up,
+                });
             }
-        }
-        let mut camera = session.scene_listener();
-        if let Some(listener) = field(values, config, "listener")
-            .and_then(|v| text(values, v))
-            .filter(|s| !s.is_empty())
-        {
-            for i in 0..instances.len() {
-                if text(values, property(props(i)?, 48)) == Some(listener) {
-                    if let Some((axes, _)) = &mut camera
-                        && let Some(at) = session.sound_position(instances[i].identity.0)
-                    {
-                        axes[0] = at;
-                    } else if let Some([x, y, _]) = point(&snapshot, i, true) {
-                        origin[..2].copy_from_slice(&[x, y]);
-                    }
-                    break;
+            let targets: Vec<_> = session.targets().collect();
+            let count = if targets.is_empty() { 0 } else { turn.count() };
+            for index in 0..count {
+                if let Some(target) = turn
+                    .identity(index)
+                    .filter(|target| targets.contains(target))
+                    && let Some(place) = turn.place(index)
+                {
+                    session.follow(target, place);
                 }
             }
-        }
-        w.value(values, config, 0)?;
-        if camera.is_some() {
-            origin[2] = -1.;
-        }
-        w.floats(&origin)?;
-        let paused = camera.is_some_and(|(_, paused)| paused)
-            || physics_paused(&snapshot);
-        w.byte(paused.into())?;
-        if let Some((axes, _)) = camera {
-            for vector in axes {
-                w.floats(&vector.map(f64::from))?;
+        });
+    }
+
+    fn play_declared(&mut self, turn: &Turn<'_>, previous: &Config, late: &HashSet<String>) {
+        let config = &self.config;
+        let Some(music) = &config.music else {
+            return;
+        };
+        let is_changed = config.music != previous.music;
+        self.plays_declared |= is_changed;
+        let is_late = self.plays_declared && late.contains(music);
+        if is_late || is_changed && *music != self.declared {
+            self.declared.clone_from(music);
+            if music.is_empty() {
+                return turn
+                    .seat
+                    .with(|session| session.stop_song(config.crossfade));
             }
+            turn.play_song(Song {
+                name: music.clone(),
+                fade: config.crossfade,
+                volume: 1.,
+                loops: config.loops_music,
+            });
+        } else if config.loops_music != previous.loops_music && *music == self.declared {
+            turn.seat
+                .with(|session| session.set_song_loops(config.loops_music));
         }
-        let header = w.0.len();
-        let mut next = BTreeMap::new();
-        let mut trigger_bytes = 0usize;
-        for i in (1..instances.len()).chain(0..instances.len().min(1)) {
-            if next.len() >= limit {
-                break;
-            }
-            let record = property(props(i)?, SOUND);
-            if !matches!(record, Value::Record(_)) {
+    }
+
+    fn play_emitters(&mut self, turn: &Turn<'_>) {
+        let mut before = std::mem::take(&mut self.emitters);
+        let most = Rights::of(turn.seat.trust()).emitters;
+        let mut trigger_bytes = 0;
+        self.has_waiting = false;
+        for index in (1..turn.count()).chain(0..turn.count().min(1)) {
+            let record = turn.property(index, SOUND);
+            let (Value::Record(_), Some(id)) = (record, turn.identity(index)) else {
+                continue;
+            };
+            if turn.waits_for_its_scene(index) {
+                self.has_waiting = true;
                 continue;
             }
-            let field = |key| field(values, record, key);
-            let number = |key, default| {
-                field(key)
-                    .and_then(|v| values.double(v))
-                    .filter(|&n| (n as f32).is_finite())
-                    .unwrap_or(default)
-            };
-            let flag = |key, default| {
-                field(key)
-                    .and_then(|v| values.truth(v).ok())
-                    .unwrap_or(default)
-            };
-            let id = instances[i].identity.0;
-            let old = self.emitters.get(&id);
-            let key = if let Some(old) = old {
-                old.key.clone()
-            } else {
-                serial = serial.checked_add(1)?;
-                format!("~r{serial}")
-            };
-            let name = field("name")
-                .and_then(|v| text(values, v))
-                .filter(|s| s.len() <= 200)
-                .unwrap_or("");
+            let fields = turn.fields(record);
             let mut trigger = Writer(Vec::new());
-            let value = field("trigger");
-            trigger.value(values, value.unwrap_or(Value::Null), 0)?;
-            trigger_bytes = trigger_bytes.checked_add(trigger.0.len())?;
-            if trigger_bytes > 1 << 20 {
-                return None;
-            }
-            let playing = flag("playing", true) && !name.is_empty();
-            let repeat = playing && flag("loop", false);
-            let trigger_edge = playing
-                && !repeat
-                && old.map_or(value.is_none(), |o| {
-                    value.is_some() && o.trigger != trigger.0
-                });
-            if permission.is_none() && (repeat || trigger_edge) {
-                return Some(vec![255]);
-            }
-            wants_loop |= repeat;
-            let looping = allowed && repeat;
-            let fire = allowed && trigger_edge;
-            let volume = number("volume", 1.);
-            let pitch = number("pitch", 1.);
-            let fade = number("fade", 0.05).clamp(0., 10.);
-            let position = if flag("spatial", true) {
-                position(&snapshot, i)
-            } else {
-                None
-            };
-            let was = old.filter(|o| o.looping);
-            if was.is_some_and(|o| !looping || o.name != name) {
-                stop(&mut w, &key, if looping { 0. } else { fade })?;
-            }
-            if fire || looping && was.is_none_or(|o| o.name != name) {
-                w.byte(2)?;
-                w.string(if looping { &key } else { "" })?;
-                w.string(name)?;
-                w.floats(&[
-                    volume,
-                    pitch,
-                    number("pan", 0.),
-                    number("range", 0.).max(0.),
-                ])?;
-                w.byte(if looping {
-                    16
-                } else {
-                    number("voices", 4.).clamp(1., 16.) as u8
-                })?;
-                w.byte(field("pitch").is_some().into())?;
-                write_position(&mut w, position)?;
-            } else if looping
-                && was.is_some_and(|o| (o.volume, o.pitch, o.position) != (volume, pitch, position))
-            {
-                w.byte(1)?;
-                w.string(&key)?;
-                w.floats(&[volume, pitch])?;
-                write_position(&mut w, position)?;
-            }
-            next.insert(
-                id,
-                Emitter {
-                    key,
-                    name: name.to_owned(),
-                    looping,
-                    trigger: trigger.0,
-                    volume,
-                    pitch,
-                    fade,
-                    position,
-                },
+            let is_read = trigger.value(
+                fields.values,
+                fields.get("trigger").unwrap_or(Value::Null),
+                0,
             );
-        }
-        for (id, old) in &self.emitters {
-            if old.looping && !next.contains_key(id) {
-                stop(&mut w, &old.key, old.fade)?;
+            trigger_bytes += trigger.0.len();
+            if is_read.is_none()
+                || trigger_bytes > MOST_TRIGGER_BYTES
+                || self.emitters.len() == most
+            {
+                break;
             }
+            let emitter = self.play_emitter(turn, index, fields, trigger.0, before.remove(&id));
+            self.emitters.insert(id, emitter);
         }
-        if !self.attached.is_empty() {
-            let indices: BTreeMap<_, _> = instances
-                .iter()
-                .enumerate()
-                .map(|(i, instance)| (instance.identity.0, i))
-                .collect();
-            for (key, voice) in &mut self.attached {
-                if let Some(&i) = indices.get(&voice.target)
-                    && let Some(at) = position(&snapshot, i)
-                    && at != voice.position
-                {
-                    voice.position = at;
-                    voice.update(&mut w, key)?;
-                }
-            }
-            self.attached
-                .retain(|_, voice| indices.contains_key(&voice.target));
+        for gone in before.into_values().filter(|gone| gone.is_looping) {
+            turn.stop(&gone.key, gone.fade);
         }
-        self.next = serial;
-        self.wants_loop = wants_loop;
-        self.emitters = next;
-        let permission_changed = self.revision.is_none_or(|(_, old)| old != allowed);
-        self.revision = Some(stamp);
-        if !permission_changed && self.settings == w.0 {
-            return Some(Vec::new());
-        }
-        self.settings.clear();
-        if header <= 64 << 10 {
-            self.settings.extend_from_slice(&w.0[..header]);
-        }
-        Some(w.0)
     }
-}
 
-fn finite(item: &Input<'_>) -> Option<f64> {
-    match item {
-        Input::Int(n) => Some(*n as f64),
-        Input::Double(n) if (*n as f32).is_finite() => Some(*n),
-        _ => None,
-    }
-}
-
-impl Attached {
-    fn update(&self, w: &mut Writer, key: &str) -> Option<()> {
-        w.byte(1)?;
-        w.string(key)?;
-        w.floats(&[self.volume, self.pitch])?;
-        write_position(w, Some(self.position))
-    }
-}
-
-impl Audio {
-    pub(super) fn command(
+    fn play_emitter(
         &mut self,
-        s: &Snapshot<'_, '_>,
-        name: &str,
-        args: &[Input<'_>],
-    ) -> Option<Vec<u8>> {
-        let mut w = Writer(Vec::new());
-        let number = |index: usize, default| args.get(index).and_then(finite).unwrap_or(default);
-        let text = |index: usize| match args.get(index) {
-            Some(Input::Text(text)) => *text,
-            _ => "",
+        turn: &Turn<'_>,
+        index: usize,
+        fields: Fields<'_>,
+        trigger: Vec<u8>,
+        old: Option<Emitter>,
+    ) -> Emitter {
+        let name = Some(fields.text("name")).filter(|name| name.len() <= LONGEST_NAME);
+        let name = name.unwrap_or_default().to_owned();
+        let is_playing = fields.flag("playing").unwrap_or(true) && !name.is_empty();
+        let loops = fields.flag("loop").unwrap_or(false);
+        let is_fired = match &old {
+            Some(old) => fields.get("trigger").is_some() && old.trigger != trigger,
+            None => fields.get("trigger").is_none(),
         };
-        match name {
-            "audio.play" | "audio.playAt" => {
-                let point = if name == "audio.playAt" {
-                    let Some(Input::List(items)) = args.get(1) else {
-                        return Some(w.0);
-                    };
-                    if items.len() < 2 {
-                        return Some(w.0);
-                    }
-                    let coordinate = |i: usize| match items.get(i) {
-                        Some(Input::Double(v)) if !(*v as f32).is_finite() => None,
-                        item => Some(item.and_then(finite).unwrap_or(0.)),
-                    };
-                    let (Some(x), Some(y), Some(z)) = (coordinate(0), coordinate(1), coordinate(2))
-                    else {
-                        return Some(w.0);
-                    };
-                    Some(
-                        if items.len() >= 3 && s.session.scene_listener().is_some() {
-                            Position::Space([x as f32, y as f32, z as f32])
-                        } else {
-                            Position::Flat([x, y])
-                        },
-                    )
+        let looping = old.as_ref().filter(|old| old.is_looping);
+        let is_looping = is_playing && loops && (looping.is_some() || turn.source().is_some());
+        let key = old.as_ref().map(|old| old.key.clone()).unwrap_or_else(|| {
+            self.named += 1;
+            format!("~r{}", self.named)
+        });
+        let volume = fields.number("volume").unwrap_or(1.);
+        let pitch = fields.number("pitch").unwrap_or(1.);
+        let fade = seconds(fields.number("fade"), QUIET_FADE, LONGEST_FADE);
+        if looping.is_some() && !is_looping {
+            turn.stop(&key, fade);
+        }
+        let is_started = is_looping && looping.is_none_or(|old| old.name != name);
+        if is_started || is_playing && !loops && is_fired {
+            let voices = fields
+                .number("voices")
+                .unwrap_or(4.)
+                .clamp(1., MOST_LOOPS_OF_A_SOUND as f32);
+            let sound = Sound {
+                name: name.clone(),
+                key: if loops { key.clone() } else { String::new() },
+                volume,
+                pan: fields.number("pan").unwrap_or(0.),
+                pitch,
+                is_pitched: fields.get("pitch").is_some(),
+                loops,
+                limit: if loops {
+                    MOST_LOOPS_OF_A_SOUND
                 } else {
-                    None
-                };
-                let vol = number(if point.is_some() { 2 } else { 1 }, 1.);
-                let pan = if point.is_some() { 0. } else { number(2, 0.) };
-                let pitch = number(3, 1.);
-                w.byte(2)?;
-                w.string("")?;
-                w.string(text(0))?;
-                w.floats(&[vol, pitch, pan, 0.])?;
-                w.byte(4)?;
-                w.byte(((pitch - 1.).abs() > 0.001).into())?;
-                write_position(&mut w, point)?;
-            }
-            "audio.playOn" | "audio.start" => {
-                let looping = name == "audio.start";
-                let key = if looping { text(0) } else { "" };
-                if looping && (key.is_empty() || key.len() > 1024) {
-                    return Some(w.0);
-                }
-                let binding = target(s, text(if looping { 4 } else { 0 }));
-                if !looping && binding.is_none() {
-                    return Some(w.0);
-                }
-                let volume = number(2, 1.);
-                let pitch = number(3, 1.);
-                w.byte(2)?;
-                w.string(key)?;
-                w.string(text(1))?;
-                w.floats(&[volume, pitch, 0., 0.])?;
-                w.byte(if looping { 16 } else { 4 })?;
-                w.byte((looping || (pitch - 1.).abs() > 0.001).into())?;
-                write_position(&mut w, binding.map(|(_, at)| at))?;
-                if looping {
-                    self.attached.remove(key);
-                    if let Some((target, position)) = binding
-                        && self.attached.len() < limit(s.session.trust())
-                    {
-                        self.attached.insert(
-                            key.to_owned(),
-                            Attached {
-                                target,
-                                volume,
-                                pitch,
-                                position,
-                            },
-                        );
-                    }
-                }
-            }
-            "audio.set" => {
-                let voice = self.attached.get_mut(text(0))?;
-                voice.volume = number(1, voice.volume);
-                voice.pitch = number(2, voice.pitch);
-                voice.update(&mut w, text(0))?;
-            }
-            "audio.stop" => {
-                self.attached.remove(text(0));
-                stop(&mut w, text(0), number(1, 0.05).clamp(0., 10.))?;
-            }
-            "audio.preload" => {
-                if let Some(Input::List(items)) = args.first() {
-                    for item in items.iter().take(32) {
-                        if let Input::Text(name) = item {
-                            w.byte(3)?;
-                            w.string(name)?;
-                        }
-                    }
-                }
-            }
-            "audio.stopAll" | "audio.pause" | "audio.resume" => {
-                w.byte(match name {
-                    "audio.stopAll" => {
-                        self.attached.clear();
-                        4
-                    }
-                    "audio.pause" => 5,
-                    _ => 6,
-                })?;
-                w.string("")?;
-            }
-            _ => return None,
-        }
-        Some(w.0)
-    }
-}
-
-#[test]
-fn named_playback_tracks_the_same_instance_until_stopped() {
-    let id = super::motion_tests::test_page(r#"Rect().frame(width: 80, height: 80).id("hero")"#);
-    crate::with_page_snapshot(id, |s| {
-        let mut audio = Audio::default();
-        let clip = Input::Text("motor");
-        let hero = Input::Text("hero");
-        let key = Input::Text("drive");
-        assert!(
-            audio
-                .command(&s, "audio.playOn", &[Input::Text("missing"), clip])
-                .unwrap()
-                .is_empty()
-        );
-        assert_eq!(
-            audio.command(&s, "audio.playOn", &[hero, clip]).unwrap()[0],
-            2
-        );
-        assert!(audio.attached.is_empty());
-        let start = [key, clip, Input::Double(0.7), Input::Int(2), hero];
-        assert_eq!(audio.command(&s, "audio.start", &start).unwrap()[0], 2);
-        assert_eq!(
-            audio
-                .command(&s, "audio.set", &[key, Input::Int(1)])
-                .unwrap()[0],
-            1
-        );
-        assert_eq!(audio.attached["drive"].volume, 1.);
-        assert_eq!(audio.attached["drive"].pitch, 2.);
-        assert_eq!(audio.command(&s, "audio.stop", &[key]).unwrap()[0], 0);
-        assert!(audio.attached.is_empty());
-    })
-    .unwrap();
-    assert!(crate::free(id));
-}
-
-#[test]
-fn host_audio_actions_use_the_emitter_protocol_and_keep_asset_lookups_bounded() {
-    let id = super::motion_tests::test_page("Rect().frame(width: 80, height: 80)");
-    crate::with_page_snapshot(id, |s| {
-        let point = [Input::Int(5), Input::Double(4.)];
-        let data = Audio::default()
-            .command(
-                &s,
-                "audio.playAt",
-                &[
-                    Input::Text("clip"),
-                    Input::List(&point),
-                    Input::Double(0.75),
-                ],
-            )
-            .unwrap();
-        assert_eq!(data[0], 2);
-        assert_eq!(data[data.len() - 17], 1);
-        assert_eq!(&data[data.len() - 8..], &4f64.to_le_bytes());
-        assert!(data.windows(8).any(|v| v == 0.75f64.to_le_bytes()));
-        let names = [Input::Text("effect"); 100];
-        let items = Audio::default()
-            .command(&s, "audio.preload", &[Input::List(&names)])
-            .unwrap();
-        assert_eq!(items.windows(6).filter(|v| *v == b"effect").count(), 32);
-        let data = Audio::default()
-            .command(&s, "audio.stop", &[Input::Text("k"), Input::Int(22)])
-            .unwrap();
-        assert_eq!(&data[data.len() - 8..], &10f64.to_le_bytes());
-    })
-    .unwrap();
-    assert!(crate::free(id));
-}
-
-pub(crate) fn orders(id: u64, allowed: impl Into<Option<bool>>) -> crate::LoomBridgeAnswer {
-    crate::bytes(|| {
-        let handle = find::<PageHandle>(id)?;
-        let mut guard = handle.try_lock().ok()?;
-        let live = guard.as_mut()?;
-        live.audio.frame(live.page.snapshot().ok()?, allowed.into())
-    })
-}
-
-#[test]
-fn a_sound_is_heard_where_the_camera_shows_its_element() {
-    for zoom in [1., 2.] {
-        let id = super::motion_tests::test_page(&format!(
-            r#"
-import p2d
-VStack {{ Physics(bounds: false, camera: .fixed(at: [600, 50], zoom: {zoom})) {{
-    Rectangle().frame(width: 10, height: 10).offset(x: 595, y: 45).body(.static).id("bell")
-    Rectangle().frame(width: 10, height: 10).offset(x: 615, y: 65).id("lamp")
-    ZStack {{ Rectangle().frame(width: 10, height: 10).offset(x: 5, y: 0).id("deep") }}.frame(width: 10, height: 10)
-}}.frame(width: 200, height: 100).id("world") }}
-"#
-        ));
-        crate::with_page_snapshot(id, |s| {
-            let at = |name| match target(&s, name) {
-                Some((_, Position::Flat(at))) => at,
-                _ => panic!("no place for {name}"),
+                    voices as usize
+                },
+                range: fields.number("range").unwrap_or(0.).max(0.),
+                ..Sound::default()
             };
-            let world = at("world");
-            assert_eq!(at("bell"), world);
-            assert_eq!(at("lamp"), world.map(|side| side + 20. * zoom));
-            assert_eq!(at("deep"), [world[0] - 590. * zoom, world[1] - 45. * zoom]);
-            let play = [Input::Text("bell"), Input::Text("ring")];
-            let order = Audio::default().command(&s, "audio.playOn", &play).unwrap();
-            let end = [world[0].to_le_bytes(), world[1].to_le_bytes()].concat();
-            assert_eq!(order[order.len() - 16..], end);
-        })
-        .unwrap();
-        assert!(crate::free(id));
-    }
-}
-
-#[test]
-fn a_sibling_changing_size_does_not_resend_unchanged_audio_settings() {
-    use super::{Output, motion_tests};
-    let id = motion_tests::test_page(
-        r#"
-state show = true
-ZStack {
-    Rect().frame(width: 80, height: 80).audio(volume: 0.25)
-    if show { Rect().frame(width: 20, height: 20) }
-}
-"#,
-    );
-    let read = || {
-        let command = orders(id, true);
-        assert_eq!(command.state, crate::DONE);
-        assert!(crate::free(command.id));
-        command.length
-    };
-    assert!(read() > 0);
-    let result = super::step(
-        id,
-        Some(&motion_tests::packet(Some(false), None)),
-        Output::Advance,
-    );
-    assert_eq!(result.state, crate::DONE);
-    assert_eq!(read(), 0);
-    assert!(crate::free(id));
-}
-
-#[test]
-fn loops_stop_when_muted_or_removed_and_one_shots_only_play_on_trigger_edges() {
-    use super::{Output, motion_tests};
-    let page = motion_tests::test_page(
-        r#"
-state show = true
-VStack {
-    if show { Rect().frame(width: 18, height: 18).sound("loop", loop: true).id("motor") }
-    Rect().frame(width: 8, height: 8).sound("pop", trigger: show)
-}
-"#,
-    );
-    let read = |allowed| {
-        let result = orders(page, allowed);
-        assert_eq!(result.state, crate::DONE);
-        let data = find::<Vec<u8>>(result.id).unwrap();
-        assert!(crate::free(result.id));
-        data
-    };
-    let probe = || {
-        let result = orders(page, None);
-        assert_eq!(result.state, crate::DONE);
-        let data = find::<Vec<u8>>(result.id).unwrap();
-        assert!(crate::free(result.id));
-        data
-    };
-    assert_eq!(&**probe(), &[255]);
-    let first = read(true);
-    let emitter = || super::queries::query(page, &[Input::Text("audioEmitter"), Input::Text("motor")]);
-    let key = emitter().unwrap();
-    assert!(first.windows(key.len()).any(|bytes| bytes == key));
-    assert_eq!(&first[25..27], &[0, 2]);
-    assert!(first.windows(4).any(|b| b == b"loop"));
-    assert!(!first.windows(3).any(|b| b == b"pop"));
-    assert!(read(true).is_empty());
-    assert_eq!(&**probe(), &[255]);
-    assert_eq!(read(false)[26], 0);
-    assert_eq!(&**probe(), &[255]);
-    assert_eq!(read(true)[26], 2);
-    let changed = super::step(
-        page,
-        Some(&motion_tests::packet(Some(false), None)),
-        Output::Advance,
-    );
-    assert_eq!(changed.state, crate::DONE);
-    assert_eq!(&**probe(), &[255]);
-    let removed = read(true);
-    assert!(emitter().is_none());
-    assert!(removed.windows(3).any(|b| b == b"pop"));
-    assert_eq!(removed[removed.len() - 16], 0);
-    assert!(read(true).is_empty());
-    assert!(probe().is_empty());
-    assert!(crate::free(page));
-}
-
-#[test]
-fn a_sound_is_heard_where_the_camera_shows_its_body() {
-    for zoom in [1., 2.] {
-        let id = super::motion_tests::test_page(&format!(r#"
-VStack {{ Physics(bounds: false, camera: .fixed(at: [600, 50], zoom: {zoom})) {{
-    Rectangle().frame(width: 10, height: 10).offset(x: 595, y: 45).body(.static).id("bell")
-    Rectangle().frame(width: 10, height: 10).offset(x: 615, y: 65).id("lamp")
-}}.frame(width: 200, height: 100).id("room") }}
-"#));
-        crate::with_page_snapshot(id, |s| {
-            let (_, Position::Flat(origin)) = target(&s, "room").unwrap() else { panic!() };
-            for (source, offset) in [("bell", 0.), ("lamp", 20. * zoom)] {
-                let (_, Position::Flat(point)) = target(&s, source).unwrap() else { panic!() };
-                for i in 0..2 {
-                    assert!((point[i] - origin[i] - offset).abs() <= 0.6, "{source} {zoom} {point:?} {origin:?}");
-                }
+            if fields.flag("spatial").unwrap_or(true) {
+                turn.play_on(index, sound);
+            } else {
+                turn.play(sound);
             }
-        }).unwrap();
-        assert!(crate::free(id));
+        } else if is_looping
+            && looping.is_some_and(|old| (old.volume, old.pitch) != (volume, pitch))
+        {
+            turn.seat
+                .with(|session| session.set(&key, Some(volume), Some(pitch)));
+        }
+        Emitter {
+            key,
+            name,
+            trigger,
+            volume,
+            pitch,
+            fade,
+            is_looping,
+            is_stopped: is_looping && !is_started && looping.is_some_and(|old| old.is_stopped),
+        }
     }
-}
 
-#[cfg(test)]
-mod places_tests {
-    use super::{super::pointer_tests::{Host, Pointer}, *};
-    use loom_render::scene_pictures::ScenePictures;
-
-    type Point = [f64; 3];
-
-    struct Stage(Pointer, ScenePictures);
-
-    impl Stage {
-        fn open(source: &str) -> Self {
-            let mut stage = Self(Pointer::open(source), ScenePictures::default());
-            stage.draw();
-            stage
+    fn perform(&mut self, turn: &Turn<'_>, action: &str, args: &[Input<'_>]) -> Option<()> {
+        let is_always_heard =
+            matches!(action, "pause" | "resume" | "volume") || action.starts_with("stop");
+        if !is_always_heard {
+            turn.source()?;
         }
-
-        fn draw(&mut self) {
-            let snapshot = self.0.page.snapshot().unwrap();
-            self.1.prepare_frame(&snapshot, 1., true).unwrap();
-        }
-
-        fn run(&mut self, frames: u32) {
-            for _ in 0..frames {
-                self.0.surface.now += 1. / 60.;
-                self.0.page.step(&[], &[], self.0.surface, &mut Host).unwrap();
-                self.draw();
-            }
-        }
-
-        fn heard(&self, names: &[&str]) -> Option<(bool, [Point; 3], Vec<Option<Point>>)> {
-            let session = self.0.page.snapshot().ok()?.session;
-            let all = session.instances();
-            let way = |name: &&str| -> Vec<_> {
-                let found = all.iter().position(|item| {
-                    let props = item.properties.slice(session.properties()).unwrap();
-                    text(session.values(), property(props, 48)) == Some(name)
+        let number = |at: usize| number(*args.get(at)?);
+        let name = |at: usize| args.get(at).and_then(|&arg| text(arg)).unwrap_or_default();
+        let (volume, pitch) = (number(2).unwrap_or(1.), number(3).unwrap_or(1.));
+        let is_pitched = (pitch - 1.).abs() > 0.001;
+        let sound = Sound {
+            name: name(0).to_owned(),
+            volume,
+            pitch,
+            is_pitched,
+            ..Sound::default()
+        };
+        match action {
+            "play" => {
+                let (volume, pan) = (number(1).unwrap_or(1.), number(2).unwrap_or(0.));
+                turn.play(Sound {
+                    volume,
+                    pan,
+                    ..sound
                 });
-                let up = |&i: &usize| all[i].parent.map(|parent| parent as usize);
-                let mut steps: Vec<_> = std::iter::successors(Some(found.unwrap_or(0)), up).collect();
-                steps.reverse();
-                let step = |i: usize| [Input::Int(all[i].node.0.into()), Input::Int(0), Input::Null];
-                steps.into_iter().flat_map(step).collect()
-            };
-            let ways: Vec<_> = names.iter().map(way).collect();
-            let ways: Vec<_> = ways.iter().map(|way| Input::List(way)).collect();
-            let mut w = Writer(Vec::new());
-            places(&self.0.page, &ways, &mut w)?;
-            let point = |bytes: &[u8]| -> Point {
-                std::array::from_fn(|i| f64::from_le_bytes(bytes[i * 8..][..8].try_into().unwrap()))
-            };
-            let (head, rest) = w.0.split_at(73);
-            let places = rest.chunks(25).map(|at| (at[0] == 1).then(|| point(&at[1..])));
-            Some((head[0] == 1, std::array::from_fn(|i| point(&head[1 + i * 24..])), places.collect()))
+            }
+            "playAt" => {
+                let place = Some(turn.point(list(*args.get(1)?)?)?);
+                turn.play(Sound { place, ..sound });
+            }
+            "playOn" => turn.play_on(
+                turn.named(name(0))?,
+                Sound {
+                    name: name(1).to_owned(),
+                    ..sound
+                },
+            ),
+            "start" if !name(0).is_empty() => {
+                let sound = Sound {
+                    name: name(1).to_owned(),
+                    key: name(0).to_owned(),
+                    is_pitched: true,
+                    loops: true,
+                    limit: MOST_LOOPS_OF_A_SOUND,
+                    ..sound
+                };
+                match turn.named(name(4)) {
+                    Some(index) => turn.play_on(index, sound),
+                    None => turn.play(sound),
+                }
+            }
+            "stop" => {
+                for emitter in self.emitters.values_mut() {
+                    let is_called = [&emitter.key, &emitter.name]
+                        .iter()
+                        .any(|own| *own == name(0));
+                    emitter.is_stopped |= emitter.is_looping && is_called;
+                }
+                turn.stop(name(0), seconds(number(1), QUIET_FADE, LONGEST_FADE));
+            }
+            "set" => turn
+                .seat
+                .with(|session| session.set(name(0), number(1), number(2))),
+            "stopAll" => {
+                for emitter in self.emitters.values_mut() {
+                    emitter.is_stopped = emitter.is_looping;
+                }
+                turn.seat.with(|session| session.stop_all(QUIET_FADE));
+            }
+            "pause" | "resume" => turn
+                .seat
+                .with(|session| session.pause(Pause::User, action == "pause")),
+            "preload" => {
+                let source = turn.source()?;
+                let names = list(*args.first()?)?.iter().take(MOST_PRELOADED);
+                names
+                    .filter_map(|&name| text(name))
+                    .for_each(|name| turn.seat.fetch(name, source));
+            }
+            "music" => {
+                name(0).clone_into(&mut self.declared);
+                self.plays_declared = false;
+                turn.play_song(Song {
+                    name: name(0).to_owned(),
+                    fade: seconds(number(1), SONG_FADE, LONGEST_SONG_FADE),
+                    volume,
+                    loops: args.get(3).is_none_or(|&loops| truth(loops)),
+                });
+            }
+            "stopMusic" => {
+                self.declared.clear();
+                self.plays_declared = false;
+                let fade = seconds(number(0), SONG_FADE, LONGEST_SONG_FADE);
+                turn.seat.with(|session| session.stop_song(fade));
+            }
+            "volume" => {
+                let volume = number(1)?.clamp(0., 1.);
+                *match name(0) {
+                    "master" => &mut self.overrides.master,
+                    "effects" => &mut self.overrides.effects,
+                    "music" => &mut self.overrides.music,
+                    _ => return None,
+                } = volume;
+                turn.seat.with(|session| {
+                    let range = session.settings().range;
+                    session.update(
+                        self.config
+                            .settings(self.overrides, range, turn.seat.trust()),
+                    );
+                });
+            }
+            _ => {}
         }
-    }
-
-    #[test]
-    fn the_camera_is_the_ear() {
-        let stage = Stage::open(r##"
-Scene3D(camera: .follow("hero", offset: [0, 9, 0]), background: "#0000ff") {
-    Mesh(.box).position([2, 1, 0]).id("horn"); Mesh(.box).id("hero")
-}.frame(width: 100, height: 100)
-"##);
-        let (is_paused, ear, places) = stage.heard(&["horn", ""]).unwrap();
-        assert!(!is_paused);
-        assert_eq!(ear, [[0., 9., 0.], [0., -1., 0.], [0., 0., -1.]]);
-        assert_eq!(places, [Some([2., 1., 0.]), None]);
-    }
-
-    #[test]
-    fn a_paused_scene_pauses_its_sounds() {
-        let mut stage = Stage::open(r#"
-state paused = false
-Scene3D(paused: paused) { Mesh(.box).id("box") }
-"#);
-        for paused in [false, true, false] {
-            stage.0.set(0, Input::Bool(paused));
-            stage.draw();
-            assert_eq!(stage.heard(&[]).unwrap().0, paused);
-        }
-    }
-
-    #[test]
-    fn a_sound_moves_with_its_body() {
-        let mut stage = Stage::open(r#"
-Scene3D(camera: .perspective(position: [0, 0, 10], target: [0, 0, 0]), gravity: [0, -10, 0]) {
-    Mesh(.box).position([0, 3, 0]).body3d(.dynamic).id("horn")
-}.frame(width: 100, height: 100)
-"#);
-        assert_eq!(stage.heard(&["horn"]).unwrap().2, [Some([0., 3., 0.])]);
-        stage.run(30);
-        let place = stage.heard(&["horn"]).unwrap().2[0].unwrap();
-        assert!((1.6..2.).contains(&place[1]), "{place:?}");
-    }
-
-    #[test]
-    fn a_page_without_a_scene_has_no_places() {
-        let stage = Stage::open(r#"Rect().frame(width: 10, height: 10).id("horn")"#);
-        assert!(stage.heard(&["horn"]).is_none());
+        Some(())
     }
 }

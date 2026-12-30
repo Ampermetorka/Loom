@@ -187,7 +187,14 @@ fn answer_handle(handle: &PageHandle, work: impl FnOnce(&mut Option<Box<LivePage
         _ => return Reason::Unavailable.refused(),
     };
     let mut reason = Reason::Invalid;
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut guard, &mut reason))) {
+    let heard = std::panic::AssertUnwindSafe(|| {
+        let answer = work(&mut guard, &mut reason);
+        if let Some(live) = guard.as_mut() {
+            audio::sync(live);
+        }
+        answer
+    });
+    match std::panic::catch_unwind(heard) {
         Ok(Some(answer)) => answer,
         Ok(None) => if guard.is_none() { Reason::Unavailable } else { reason }.refused(),
         Err(_) => crate::FAILED_ANSWER,
@@ -265,7 +272,15 @@ impl LivePage {
 }
 
 pub fn page_presented(id: u64, revision: u64) -> bool {
-    find::<PageHandle>(id).and_then(|handle| handle.try_lock().ok()?.as_mut()?.present(revision, true)).is_some()
+    find::<PageHandle>(id)
+        .and_then(|handle| {
+            let mut guard = handle.try_lock().ok()?;
+            let live = guard.as_mut()?;
+            live.present(revision, true)?;
+            audio::sync(live);
+            Some(())
+        })
+        .is_some()
 }
 
 pub use pointer::{window_pointer, window_scroll};
@@ -1700,7 +1715,8 @@ pub(crate) fn open_with_facts(
                     return None;
                 };
                 let (backdrop, phase) = wallpaper(backdrop)?;
-                let library = std::sync::Arc::new(library::Library::hosted(asker, lookup));
+                let library =
+                    std::sync::Arc::new(library::Library::hosted(asker, lookup).with_sound(access));
                 library.set_fonts(fonts)?;
                 let mut metrics = Measurements {
                     hosted: Some(Hosted::new(asker, lookup)),
@@ -2634,12 +2650,6 @@ pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
         let [Input::Text(name), Input::List(args), Input::Bool(action)] = list(request)? else { return None };
         if matches!(*name, "p2d.keys" | "g3d.keys") {
             return with_page_snapshot(id, |page| scene_keys::command(page, name, args))?;
-        }
-        if *action && name.starts_with("audio.") {
-            let handle = find::<PageHandle>(id)?;
-            let mut guard = handle.try_lock().ok()?;
-            let live = guard.as_mut()?;
-            return live.audio.command(&live.page.snapshot().ok()?, name, args);
         }
         with_page_snapshot(id, |snapshot| {
             if !*action && *name == "p2d.events" {

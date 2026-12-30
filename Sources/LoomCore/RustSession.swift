@@ -50,6 +50,10 @@ package extension LoomBridgeObject {
     }
 }
 
+package protocol LoomStepFollower: AnyObject {
+    func willStep()
+}
+
 public class LoomRule {
     public let document: Document
     public var imageSizes: ((String) -> CGSize?)?
@@ -1123,6 +1127,7 @@ public final class LoomRustSession {
         return result
     }
 
+    package var stepFollower: LoomStepFollower?
     private struct Host { weak var session: LoomRustSession? }
     private static var hosts: [UInt64: Host] = [:], next: UInt64 = 0
     private static let lock = NSRecursiveLock()
@@ -1385,6 +1390,7 @@ public final class LoomRustSession {
                 if value == nil { value = LoomStandardLibrary.environmentQueries[name]?(args, environment) }
                 if value == nil, LoomTextMeasure.standardQueryNames.contains(name) { value = LoomTextMeasure.query(name, args, environment: environment) }
                 if value == nil, name == "time.media" { value = .double(session.windowClock?.media() ?? LoomTraceClock.uptime()) }
+                if value == nil { value = LoomStandardLibrary.scopedPluginQueries[name]?(args, runtime?.delegate) }
                 answer = value.map { LoomRustPacket($0).bytes }
             } else if name.hasPrefix("expression.f"), let index = Int32(name.dropFirst("expression.f".count)) {
                 answer = LoomRustPacket(environment?.host(index, args) ?? .null).bytes
@@ -1472,6 +1478,7 @@ public final class LoomRustSession {
         failure = nil
         do {
             if observing { return try LoomRustReader(handle.observation(command)) }
+            stepFollower?.willStep()
             let packet = [UInt8]("LPS1".utf8) + LoomRustPacket(.list(command), compact: true).bytes
             let call = command.first == .string("focusKey") || command.first?.asString?.hasPrefix("pointer") == true ? loom_page_input : loom_page_advance
             return try LoomRustReader(handle.use { call($0, packet, packet.count) }.bytes())

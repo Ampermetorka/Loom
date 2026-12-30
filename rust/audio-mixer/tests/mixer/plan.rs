@@ -234,8 +234,71 @@ fn every_built_in_sound_is_there_and_stays_in_range() {
         let clip = synth::make(name).unwrap();
         let sound = clip.channel(0);
         assert!(sound.iter().all(|value| value.abs() <= 1.0), "{name}");
-        assert!(sound.iter().any(|value| *value != 0.0), "{name}");
+        assert!(sound.iter().any(|value| value.abs() > 0.05), "{name}");
+        assert!(clip.frames() > 1_000, "{name}");
+        assert_eq!(sound, synth::make(name).unwrap().channel(0), "{name}");
     }
     assert!(synth::LOOPS.iter().all(|name| synth::NAMES.contains(name)));
     assert!(synth::make("nothing").is_none());
+}
+
+#[test]
+fn the_engine_is_two_saws_an_octave_apart_over_a_rumble() {
+    let saw = |frequency: f64, time: f64| {
+        let phase = 2.0 * std::f64::consts::PI * frequency * time;
+        let value = (1..=8).fold(0.0, |value, harmonic| {
+            let order = f64::from(harmonic);
+            value + (phase * order).sin() / order
+        });
+        -2.0 / std::f64::consts::PI * value
+    };
+    let clip = synth::make("engine").unwrap();
+    assert_eq!((clip.channels(), clip.frames()), (1, 96_000));
+    for (frame, sample) in clip.channel(0).iter().enumerate() {
+        let time = frame as f64 / 48_000.0;
+        let rumble = (2.0 * std::f64::consts::PI * 27.5 * time).sin();
+        let expected = (saw(55.0, time) * 0.5 + saw(110.0, time) * 0.25 + rumble * 0.3) * 0.45;
+        assert_eq!(sample.to_bits(), (expected as f32).to_bits(), "{frame}");
+    }
+}
+
+#[test]
+fn built_in_songs_keep_their_samples_where_a_note_ends() {
+    let frames = [11_999, 12_000, 12_001, 24_000, 24_001, 96_000, 96_001];
+    let songs = [
+        (
+            "music1",
+            [
+                0.05341665, 0.05131409, 0.0984013, 0.0407959, 0.01383862, 0.01318817, 0.02085208,
+            ],
+        ),
+        (
+            "music2",
+            [
+                0.03862915,
+                0.0437315,
+                0.01191466,
+                0.0407959,
+                0.01195571,
+                0.01318817,
+                0.02106835_f32,
+            ],
+        ),
+    ];
+    for (name, expected) in songs {
+        let clip = synth::make(name).unwrap();
+        assert_eq!(
+            (clip.channels(), clip.frames(), clip.rate()),
+            (2, 384_000, 48_000)
+        );
+        for (frame, peak) in frames.into_iter().zip(expected) {
+            let sample = clip.channel(0)[frame]
+                .abs()
+                .max(clip.channel(1)[frame].abs());
+            assert!(
+                (sample - peak).abs() < 0.000_001,
+                "{name} {frame}: {sample}"
+            );
+        }
+    }
 }

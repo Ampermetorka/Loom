@@ -37,6 +37,17 @@ impl Renderer {
         self.hand_back(has_endings);
     }
 
+    pub fn render_lane(&mut self, lane: usize, output: &mut [f32]) -> bool {
+        self.receive();
+        let mut is_heard = false;
+        for part in output.chunks_mut(BLOCK_FRAMES) {
+            is_heard |= self.stage.mix_lane(lane, &mut self.blocks, part);
+        }
+        let has_endings = self.stage.sweep(false);
+        self.hand_back(has_endings);
+        is_heard
+    }
+
     pub fn settle(&mut self) {
         self.receive();
         let has_endings = self.stage.sweep(true);

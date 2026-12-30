@@ -493,8 +493,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public let models: LoomModelAssetSource?
     public var sounds: LoomAudioAssetSource?
 
-    public var spatialAudioSources: [LoomSpatialAudioSource] { plugins.compactMap { $0 as? LoomSpatialAudioSource } }
-
     func discardDrawing(_ root: Element) {
         rustPage?.stop(); rustPage = nil
     }

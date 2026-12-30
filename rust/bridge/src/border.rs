@@ -2,7 +2,6 @@
 
 use crate::audio::{self, LoomAudioBounds, LoomAudioResult};
 use crate::mac_display::fits::{self, BitmapInfo, Placement};
-use crate::mixer::{self, LoomMixerPlacement, LoomMixerPoint, LoomMusicDecks};
 use crate::vectors::LoomVectorPoint;
 use loom_vectors::geometry::Rect as LoomVectorRect;
 use crate::{
@@ -510,125 +509,30 @@ fn state(done: Option<()>) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_mixer_new() -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, mixer::new)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_render(mixer: u64, output: *mut f32, length: usize) -> u32 {
-    guard(FAILED, || {
-        lend_mut(output, length, |output| state(mixer::render(mixer, output)))
+extern "C" fn loom_mixer_clip(ticket: u64, bytes: *const u8, count: usize) -> bool {
+    guard(false, || {
+        lend(bytes, count, |bytes| {
+            crate::sounds::deliver(ticket, bytes.unwrap_or_default())
+        })
     })
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_mixer_add_graph(mixer: u64) -> u64 {
-    guard(0, || mixer::add_graph(mixer).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_add_player(mixer: u64, graph: u64, kind: u32) -> u64 {
+extern "C" fn loom_mixer_sources(places: *mut f32, count: usize) -> usize {
     guard(0, || {
-        mixer::add_player(mixer, graph, kind).unwrap_or_default()
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_send(
-    mixer: u64,
-    order: u32,
-    target: u64,
-    values: *const f32,
-    count: usize,
-) -> u32 {
-    guard(FAILED, || {
-        lend(values, count, |values| {
-            state(mixer::send(mixer, order, target, values))
+        lend_mut(places, count, |places| {
+            crate::sounds::sources(places.unwrap_or_default())
         })
     })
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_mixer_load(mixer: u64, player: u64, clip: u64, loops: u32, offset: f64) -> u32 {
-    guard(FAILED, || {
-        state(mixer::load(mixer, player, clip, loops != 0, offset))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_sweep(mixer: u64, all: u32) -> bool {
-    guard(false, || mixer::sweep(mixer, all != 0).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_clip(channels: u32, rate: u32, frames: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || mixer::clip(channels, rate, frames))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_clip_add(clip: u64, samples: *const f32, count: usize) -> u32 {
-    guard(FAILED, || {
-        lend(samples, count, |samples| {
-            state(mixer::add_samples(clip, samples))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_clip_read(
-    clip: u64,
-    channel: u32,
-    start: usize,
-    samples: *mut f32,
-    count: usize,
-) -> u32 {
-    guard(FAILED, || {
+extern "C" fn loom_mixer_render(source: usize, samples: *mut f32, count: usize) -> bool {
+    guard(false, || {
         lend_mut(samples, count, |samples| {
-            state(mixer::read(clip, channel, start, samples))
+            samples.is_some_and(|samples| crate::sounds::render(source, samples))
         })
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_synth(name: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || lend(name, length, mixer::synth))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_music(
-    music: LoomMusicDecks,
-    order: u32,
-    flag: u32,
-    now: f64,
-    time: f64,
-    duration: f64,
-    volume: f32,
-) -> LoomMusicDecks {
-    guard(music, || {
-        mixer::music(music, order, flag, now, time, duration, volume)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_placement(
-    pan: f32,
-    offset: LoomMixerPoint,
-    range: f32,
-    rolloff: f32,
-) -> LoomMixerPlacement {
-    guard(LoomMixerPlacement::default(), || {
-        mixer::placement(pan, offset, range, rolloff)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mixer_point(
-    pan: f32,
-    position: LoomMixerPoint,
-    forward: LoomMixerPoint,
-    up: LoomMixerPoint,
-) -> LoomMixerPoint {
-    guard(position, || mixer::point(pan, position, forward, up))
 }
 
 #[unsafe(no_mangle)]
@@ -1533,8 +1437,8 @@ extern "C" fn loom_page_scene_clock(id: u64, tick: bool) -> f64 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_audio(id: u64, allowed: u8) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::page::audio::orders(id, match allowed { 2 => None, n => Some(n == 1) }))
+extern "C" fn loom_page_audio(session: u64, changed: bool, allowed: bool, visible: bool) -> bool {
+    guard(false, || crate::sounds::watch(session, changed, allowed, visible))
 }
 
 #[unsafe(no_mangle)]

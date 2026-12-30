@@ -1,7 +1,6 @@
 @testable import LoomDesktop
 @_spi(PixelProof) @_spi(LoomDesktop) @testable import LoomRenderer
 import CLoomHost
-import LoomAudio
 import LoomCompiler
 @testable import LoomCore
 import LoomNavigation
@@ -6907,25 +6906,20 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(view.runtime.value(of: "scale")?.asDouble, 1)
     }
 
-    func testTheRendererDrivesHostedPhysicsAndVolume() throws {
-        LoomAudio.install()
+    func testTheRendererDrivesHostedPhysics() throws {
         let view = try shownView("""
         import p2d
-        import audio
         state position = [0, 0] from p2d.position("ball", 0)
-        on go() { p2d.velocity("ball", 100, 0) audio.volume("master", 0.25) }
+        on go() { p2d.velocity("ball", 100, 0) }
         Physics(gravity: [0, 0]) {
             Circle().frame(width: 40, height: 40).offset(x: 20, y: 20).body(.dynamic).id("ball")
         }.frame(width: 320, height: 400)
         """, CGRect(x: 0, y: 0, width: 320, height: 400))
-        let screen = try XCTUnwrap(view.surface as? Screen)
         func x() -> Double? { view.runtime.value(of: "position")?.asList?.first?.asDouble }
         XCTAssertEqual(x(), 40)
         XCTAssertTrue(view.handle("go"))
         for _ in 0..<8 { draw(after: 1.0 / 60) }
         XCTAssertGreaterThan(try XCTUnwrap(x()), 40)
-        XCTAssertEqual(screen.sound?.session.settings.master, 0.25)
-        XCTAssertEqual(screen.sound?.session.activeVoices, 0)
     }
 
     func testAHostDecidesWhetherItsDocumentTakesKeys() throws {

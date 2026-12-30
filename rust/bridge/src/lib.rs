@@ -11,7 +11,9 @@ mod language_server;
 mod mac_display;
 pub mod scene_files;
 mod markdown;
-mod mixer;
+mod sounds;
+pub use loom_audio_mixer::{Card, Renderer};
+pub use sounds::{set_sound_card, sound_card_lost};
 mod page;
 pub use loom_runtime::{
     controls::{

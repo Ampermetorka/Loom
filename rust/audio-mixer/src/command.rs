@@ -37,6 +37,7 @@ pub(crate) enum Command {
     Pan(u32, f32),
     Position(u32, [f32; 3]),
     Binaural(u32, bool),
+    Lane(u32, Option<usize>),
     Rate(u32, Pace),
     Interrupt,
 }

@@ -1,6 +1,5 @@
 #if LOOM_PORTABLE
 import Foundation
-import LoomAudio
 import LoomAudioPayload
 import LoomRenderer
 import protocol LoomUI.LoomAudioAssetSource
@@ -103,7 +102,7 @@ final class SoundFiles: LoomAudioAssetSource {
         while let (path, names) = next() {
             var payload: Data?
             do {
-                var limits = LoomAudioLibrary.limits(for: .app)
+                var limits = LoomAudioLimits.standard
                 limits.maxPayloadBytes = min(limits.maxPayloadBytes, room)
                 let decoded = try LoomAudioPayload.decodeFile(Self.read(URL(fileURLWithPath: path), limit: limits.maxFileBytes), limits: limits).encoded()
                 payload = decoded
@@ -116,7 +115,7 @@ final class SoundFiles: LoomAudioAssetSource {
             waiting.subtract(names)
             let asked = names.flatMap { requests.removeValue(forKey: $0) ?? [] }
             lock.unlock()
-            if !asked.isEmpty { LoomAudioTimers.shared.main { for finish in asked { finish(payload) } } }
+            for finish in asked { finish(payload) }
         }
     }
 

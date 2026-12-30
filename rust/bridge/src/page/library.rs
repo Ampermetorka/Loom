@@ -8,7 +8,7 @@ use loom_render::page_font::{self, PageFont};
 use loom_runtime::{
     environment::{Answer, FactHost, FormatBatch, Query, asks_letters},
     host::{LibraryCall, LibraryHost, TextQueries},
-    model::Value,
+    model::{Trust, Value},
     session::Input,
     values::{Error, Result, Values},
 };
@@ -284,6 +284,7 @@ pub(super) struct Library {
     facts: loom_runtime::environment::SystemFacts,
     fonts: RwLock<Arc<PageFonts>>,
     measured: Arc<Mutex<MeasuredLetters>>,
+    sound: Option<std::sync::Arc<super::audio::Seat>>,
 }
 
 pub(super) fn input(w: &mut Writer, v: Input<'_>) -> Option<()> {
@@ -404,6 +405,22 @@ impl Library {
     pub(super) fn set_fonts(&self, fonts: Input<'_>) -> Option<()> {
         *self.fonts.write().ok()? = Arc::new(PageFonts::read(fonts)?);
         Some(())
+    }
+
+    pub(super) fn with_sound(self, trust: Trust) -> Self {
+        let sound = self
+            .asker
+            .map(|asker| std::sync::Arc::new(super::audio::Seat::new(asker, trust)));
+        Self { sound, ..self }
+    }
+
+    pub(super) fn with_sound_of(self, page: &Self) -> Self {
+        let sound = page.sound.clone();
+        Self { sound, ..self }
+    }
+
+    pub(super) fn sound(&self) -> Option<&super::audio::Seat> {
+        self.sound.as_deref()
     }
 
     fn ask(
@@ -570,7 +587,17 @@ impl LibraryHost for Library {
         Ok(())
     }
 
+    fn perform(&self, name: &str, args: &[Value], values: Values<'_>) -> bool {
+        self.sound
+            .as_ref()
+            .is_some_and(|seat| seat.perform(name, args, values))
+    }
+
     fn resolve(&self, name: &str, args: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()> {
+        if let Some(seat) = self.sound.as_ref().filter(|_| name.starts_with("audio.")) {
+            note(&self.row, Some(()));
+            return seat.answer(name, args, call);
+        }
         if self.asker.is_some() {
             if asks_letters(name) && let Some(&queries) = LETTERS.get() {
                 let fonts = self.fonts.read().map_err(|_| Error::PageFault)?.clone();

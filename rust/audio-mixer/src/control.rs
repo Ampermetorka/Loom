@@ -48,6 +48,7 @@ struct PlayerState {
     pan: Note,
     position: Note,
     binaural: Note,
+    lane: Note,
     rate: Note,
 }
 
@@ -132,6 +133,7 @@ impl PlayerState {
             pan: Note::default(),
             position: Note::default(),
             binaural: Note::default(),
+            lane: Note::default(),
             rate: Note::default(),
         }
     }
@@ -420,6 +422,11 @@ impl Control {
         {
             self.renew(player, |state| &mut state.binaural, command);
         }
+    }
+
+    pub(crate) fn set_lane(&mut self, player: Player, lane: Option<usize>) {
+        let command = Command::Lane(player.index, lane);
+        self.renew(player, |state| &mut state.lane, command);
     }
 
     pub fn set_rate(&mut self, player: Player, rate: f32) {

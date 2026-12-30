@@ -2550,8 +2550,32 @@ impl<'a> Session<'a> {
     }
     pub fn step(&mut self, events: &[Event<'_>]) -> Result<()> {
         self.dispatch(events, &[])?;
-        self.keep_overlays();
+        self.give_actions();
         Ok(())
+    }
+
+    pub(crate) fn give_actions(&mut self) {
+        self.keep_overlays();
+        if self.frame.effects.is_empty() {
+            return;
+        }
+        let environment = self.hosts.environment.as_ref();
+        let Some(host) = environment.and_then(|env| env.library_host.clone()) else {
+            return;
+        };
+        let mut effects = std::mem::take(&mut self.frame.effects);
+        effects.retain(|effect| {
+            let Effect::Action { function, args, .. } = effect else {
+                return true;
+            };
+            let name = self
+                .document
+                .functions
+                .get(*function as usize)
+                .and_then(|id| self.document.constants.string(*id));
+            !name.is_some_and(|name| host.perform(name, args, self.values()))
+        });
+        self.frame.effects = effects;
     }
 
     pub fn step_at(&mut self, now: f64, mut events: Vec<Event<'_>>, hosted: bool, tracing: bool, track_positions: bool) -> Result<Vec<usize>> {

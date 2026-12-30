@@ -18,7 +18,6 @@ LoomRustAnswer LoomRustSceneCall(uint64_t page, const uint8_t *data, size_t leng
 double LoomRustSceneFixed(uint64_t page, double now);
 LoomRustAnswer LoomRustScenePointer(uint64_t page, uint32_t phase, double x, double y);
 double LoomRustSceneClock(uint64_t page, bool tick);
-LoomRustAnswer LoomRustAudio(uint64_t page, uint8_t allowed);
 LoomRustAnswer LoomRustAdvance(uint64_t page, const uint8_t *commands, size_t length);
 
 NS_ASSUME_NONNULL_END

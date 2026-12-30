@@ -1,7 +1,7 @@
 pub(super) mod contact;
 mod wheel;
 
-use super::{access, carry, drag_out, drops, field, frame, frame_log::{self, Why}, glass, glide::{Momentum, TrackpadFling}, held_keys, media, panes, place, shield, stage, stay, surface, text, wheel_press, wm};
+use super::{access, audio, carry, drag_out, drops, field, frame, frame_log::{self, Why}, glass, glide::{Momentum, TrackpadFling}, held_keys, media, panes, place, shield, stage, stay, surface, text, wheel_press, wm};
 #[cfg(target_os = "linux")]
 use super::webkit;
 use gpui::{
@@ -2627,6 +2627,7 @@ pub fn loom_host_title(text: char_p::Ref<'_>) {
 #[ffi_export]
 pub fn loom_host_attend(work: extern "C" fn()) {
     ATTEND.set(Some(work));
+    loom_bridge::set_sound_card(audio::card);
     #[cfg(target_os = "windows")]
     prepare(|| gpui_platform::current_platform(false));
 }

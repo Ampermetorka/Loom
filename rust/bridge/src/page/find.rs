@@ -987,7 +987,8 @@ impl LivePage {
             self.find.kept.begin(basis);
         }
         let asker = self.metrics.hosted.as_ref()?.asker;
-        let library = std::sync::Arc::new(library::Library::hosted(asker, true));
+        let library = library::Library::hosted(asker, true).with_sound_of(&self.library);
+        let library = std::sync::Arc::new(library);
         let mut measures = super::Hosted::new(asker, true);
         let started = Instant::now();
         for (done, index) in range.enumerate() {

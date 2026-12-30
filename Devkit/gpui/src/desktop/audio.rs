@@ -2,7 +2,7 @@ use cpal::{
     FromSample, SampleFormat, SizedSample, Stream, StreamConfig, SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
-use safer_ffi::prelude::*;
+use loom_bridge::{Card, Renderer, sound_card_lost};
 use std::{
     collections::VecDeque,
     sync::{
@@ -22,9 +22,6 @@ const TAIL: usize = RATE as usize;
 const LOST: Duration = Duration::from_secs(2);
 const FOLLOW: Duration = Duration::from_secs(1);
 const LONGEST_RETRY: u64 = 8;
-
-type Fill = extern "C" fn(u32);
-type Lost = extern "C" fn();
 
 #[derive(Default)]
 struct Queue {
@@ -205,7 +202,12 @@ pub(super) fn play_until_done(mut fill: impl FnMut(&mut [f32]) -> bool) -> bool 
     true
 }
 
-fn feed(output: &Output, stream: &impl StreamTrait, fill: Fill, moved: impl Fn() -> bool) {
+fn feed(
+    output: &Output,
+    stream: &impl StreamTrait,
+    fill: &mut impl FnMut(),
+    moved: impl Fn() -> bool,
+) {
     let (mut paused, mut checked) = (false, Instant::now());
     loop {
         let mut queue = lock(&output.queue);
@@ -234,12 +236,16 @@ fn feed(output: &Output, stream: &impl StreamTrait, fill: Fill, moved: impl Fn()
             paused = !running;
         }
         if running && !full {
-            fill(BLOCK as u32);
+            fill();
         }
     }
 }
 
-fn follow<S: StreamTrait, M: Fn() -> bool>(output: &Output, fill: Fill, mut open: impl FnMut() -> Option<(S, M)>) {
+fn follow<S: StreamTrait, M: Fn() -> bool>(
+    output: &Output,
+    fill: &mut impl FnMut(),
+    mut open: impl FnMut() -> Option<(S, M)>,
+) {
     let mut played = false;
     loop {
         if let Some((stream, moved)) = open() {
@@ -260,54 +266,64 @@ fn follow<S: StreamTrait, M: Fn() -> bool>(output: &Output, fill: Fill, mut open
     }
 }
 
-fn play(output: &Arc<Output>, fill: Fill, lost: Lost) {
-    follow(output, fill, || open(output).map(|(device, stream)| (stream, move || moved(&device))));
+fn play(output: &Arc<Output>, renderer: &Mutex<Renderer>) {
+    let mut block = [0.; BLOCK * 2];
+    let mut fill = || {
+        lock(renderer).render(&mut block);
+        output.change(|queue| {
+            push_samples(queue, &block);
+        });
+    };
+    follow(output, &mut fill, || {
+        open(output).map(|(device, stream)| (stream, move || moved(&device)))
+    });
     let mut current = lock(&OUTPUT);
     if current.as_ref().is_some_and(|current| Arc::ptr_eq(current, output)) {
         *current = None;
         drop(current);
-        lost();
+        sound_card_lost();
     }
 }
 
-#[ffi_export]
-pub fn loom_audio_start(fill: Fill, lost: Lost) -> bool {
-    let mut current = lock(&OUTPUT);
-    if let Some(output) = current.as_ref() {
-        output.change(|queue| queue.running = true);
-        return true;
-    }
-    let output = Output::running();
-    let shared = output.clone();
-    let started = thread::Builder::new().name("loom-audio".into()).spawn(move || play(&shared, fill, lost)).is_ok();
-    if started {
-        *current = Some(output);
-    }
-    started
+struct WindowCard(Arc<Mutex<Renderer>>);
+
+pub(super) fn card(renderer: &Arc<Mutex<Renderer>>) -> Box<dyn Card> {
+    Box::new(WindowCard(renderer.clone()))
 }
 
-#[ffi_export]
-pub fn loom_audio_push(samples: c_slice::Ref<'_, f32>) {
-    if let Some(output) = lock(&OUTPUT).as_ref() {
-        output.change(|queue| {
-            push_samples(queue, &samples);
-        });
+impl Card for WindowCard {
+    fn start(&mut self) -> bool {
+        let mut current = lock(&OUTPUT);
+        if let Some(output) = current.as_ref() {
+            output.change(|queue| queue.running = true);
+            return true;
+        }
+        let output = Output::running();
+        let (shared, renderer) = (output.clone(), self.0.clone());
+        let started = thread::Builder::new()
+            .name("loom-audio".into())
+            .spawn(move || play(&shared, &renderer))
+            .is_ok();
+        if started {
+            *current = Some(output);
+        }
+        started
     }
-}
 
-#[ffi_export]
-pub fn loom_audio_pause() {
-    if let Some(output) = lock(&OUTPUT).as_ref() {
-        output.change(pause_queue);
+    fn pause(&mut self) {
+        if let Some(output) = lock(&OUTPUT).as_ref() {
+            output.change(pause_queue);
+        }
     }
-}
 
-#[ffi_export]
-pub fn loom_audio_playing() -> bool {
-    let current = lock(&OUTPUT);
-    let Some(output) = current.as_ref() else { return false };
-    let queue = lock(&output.queue);
-    queue.running && !queue.failed && queue.consumed.is_some_and(|at| at.elapsed() < STALLED)
+    fn is_rendering(&self) -> bool {
+        let current = lock(&OUTPUT);
+        let Some(output) = current.as_ref() else {
+            return false;
+        };
+        let queue = lock(&output.queue);
+        queue.running && !queue.failed && queue.consumed.is_some_and(|at| at.elapsed() < STALLED)
+    }
 }
 
 #[cfg(test)]
@@ -369,7 +385,7 @@ mod tests {
         }
     }
 
-    extern "C" fn silence(_: u32) {
+    fn silence() {
         thread::sleep(Duration::from_millis(10));
     }
 
@@ -380,7 +396,7 @@ mod tests {
         FAILURES.store(3, Ordering::Relaxed);
         let (player, mut turn) = (output.clone(), 0);
         thread::spawn(move || {
-            follow(&player, silence, || {
+            follow(&player, &mut silence, || {
                 turn += 1;
                 player.change(|queue| {
                     queue.consumed = Some(Instant::now());
@@ -405,7 +421,7 @@ mod tests {
             queue.samples.extend([0.; QUEUED * 2]);
             queue.consumed = Some(Instant::now());
         });
-        feed(&output, &Speaker, silence, || false);
+        feed(&output, &Speaker, &mut silence, || false);
         assert!(lock(&output.queue).failed);
     }
 
@@ -416,7 +432,7 @@ mod tests {
         let (done, finished) = mpsc::channel();
         let watched = output.clone();
         thread::spawn(move || {
-            feed(&watched, &Speaker, silence, || false);
+            feed(&watched, &Speaker, &mut silence, || false);
             let _ = done.send(());
         });
         assert_eq!(finished.recv_timeout(LOST + Duration::from_secs(2)), Ok(()));
@@ -433,7 +449,9 @@ mod tests {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (watched, stopping) = (output.clone(), stop.clone());
         thread::spawn(move || {
-            feed(&watched, &Speaker, silence, || stopping.load(Ordering::Relaxed));
+            feed(&watched, &Speaker, &mut silence, || {
+                stopping.load(Ordering::Relaxed)
+            });
             let _ = done.send(());
         });
         thread::sleep(LOST + Duration::from_millis(250));
@@ -466,7 +484,7 @@ mod tests {
     fn a_device_that_asks_while_the_queue_stays_full_is_kept() {
         let output = Output::running();
         let device = asked_slowly(&output, 2);
-        feed(&output, &Speaker, silence, || device.is_finished());
+        feed(&output, &Speaker, &mut silence, || device.is_finished());
         assert!(!lock(&output.queue).failed);
     }
 

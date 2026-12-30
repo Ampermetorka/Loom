@@ -1,5 +1,4 @@
 import Foundation
-import LoomCore
 
 public protocol LoomAudioAssetSource: AnyObject {
     var audioAssetScope: String { get }
@@ -11,24 +10,4 @@ public protocol LoomAudioAssetSource: AnyObject {
 extension LoomAudioAssetSource {
     public var audioAllowed: Bool { true }
     public func loadAudioPayload(named name: String, _ completion: @escaping (Data?) -> Void) { completion(audioPayloadData(named: name)) }
-}
-
-public struct LoomAudioListener: Equatable {
-    public var position: SIMD3<Float>
-    public var forward: SIMD3<Float>
-    public var up: SIMD3<Float>
-
-    public init(position: SIMD3<Float>, forward: SIMD3<Float>, up: SIMD3<Float>) {
-        self.position = position
-        self.forward = forward
-        self.up = up
-    }
-}
-
-public protocol LoomSpatialAudioSource: AnyObject {
-    var spatialIs3D: Bool { get }
-    var spatialPaused: Bool { get }
-    func spatialContains(_ element: Element) -> Bool
-    func spatialPosition(of element: Element) -> SIMD3<Float>?
-    func spatialListener() -> LoomAudioListener?
 }

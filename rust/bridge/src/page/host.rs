@@ -1012,7 +1012,7 @@ pub(crate) mod tests {
     static ASKED: AtomicUsize = AtomicUsize::new(0);
     static REFUSED: AtomicUsize = AtomicUsize::new(0);
 
-    extern "C" fn native(host: u64, kind: u32, request: u64, length: usize) {
+    pub(crate) extern "C" fn native(host: u64, kind: u32, request: u64, length: usize) {
         let question = crate::find::<Vec<u8>>(request).unwrap();
         assert_eq!(question.len(), length);
         if kind == REFUSAL {

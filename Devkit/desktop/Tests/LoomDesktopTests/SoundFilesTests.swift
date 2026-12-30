@@ -1,34 +1,11 @@
 import Foundation
-@testable import LoomAudio
+import LoomAudio
 @testable import LoomDesktop
 @testable import LoomRenderer
 import XCTest
 
 final class SoundFilesTests: XCTestCase {
-    private final class Device: LoomAudioDevice {
-        weak var mixer: LoomAudioMixer?
-        var isRendering = false
-
-        func start() -> Bool {
-            isRendering = true
-            return true
-        }
-
-        func pause() { isRendering = false }
-
-        func loudest(blocks: Int = 30) -> Float {
-            var loudest: Float = 0
-            for _ in 0..<blocks {
-                var block = [Float](repeating: 0, count: 960)
-                mixer?.render(into: &block)
-                loudest = max(loudest, block.max() ?? 0)
-            }
-            return loudest
-        }
-    }
-
     private let size = CGSize(width: 300, height: 100)
-    private let device = Device()
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private var messages: [String] = []
     private let lock = NSLock()
@@ -42,11 +19,6 @@ final class SoundFilesTests: XCTestCase {
     override func setUpWithError() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         LoomAudio.install()
-        LoomAudioMixer.makeDevice = { [device] mixer in
-            device.mixer = mixer
-            return device
-        }
-        LoomAudioEngine.shared = LoomAudioEngine(offline: false)
         Log.record = { [weak self] text in
             guard let self else { return }
             lock.lock()
@@ -58,7 +30,6 @@ final class SoundFilesTests: XCTestCase {
     override func tearDownWithError() throws {
         Log.record = nil
         Desktop.screen = nil
-        LoomAudioMixer.makeDevice = nil
         try FileManager.default.removeItem(at: folder)
     }
 
@@ -115,9 +86,9 @@ final class SoundFilesTests: XCTestCase {
         let screen = try show(buttons(["ding", "song", "bell"]))
         for name in ["ding", "song", "bell"] { XCTAssertNotNil(payload(screen.options?.sounds, name), name) }
         for index in 0..<3 {
-            XCTAssertEqual(device.loudest(), 0)
+            XCTAssertEqual(loudest(within: 0.1), 0)
             tap(screen, index)
-            XCTAssertGreaterThan(device.loudest(), 0.2, "\(index)")
+            XCTAssertGreaterThan(loudest(within: 0.4), 0.2, "\(index)")
         }
         XCTAssertEqual(said, [])
         XCTAssertTrue(try XCTUnwrap(screen.options?.sibling("screen")).sounds === screen.options?.sounds)
@@ -132,9 +103,9 @@ final class SoundFilesTests: XCTestCase {
         XCTAssertNotNil(payload(screen.options?.sounds, "good"))
         tap(screen, 0)
         tap(screen, 1)
-        XCTAssertEqual(device.loudest(), 0)
+        XCTAssertEqual(loudest(within: 0.4), 0)
         tap(screen, 2)
-        XCTAssertGreaterThan(device.loudest(), 0.2)
+        XCTAssertGreaterThan(loudest(within: 0.4), 0.2)
         XCTAssertEqual(said.count, 2)
         for name in ["cut", "gone"] { XCTAssertEqual(said.filter { $0.hasPrefix("no sound for \"\(name)\": ") && $0.contains(name + ".wav") }.count, 1, name) }
     }
@@ -146,7 +117,7 @@ final class SoundFilesTests: XCTestCase {
         for index in [0, 1, 0] { tap(screen, index) }
         XCTAssertEqual(said, ["no sound \"\(name)\""])
         tap(screen, 2)
-        XCTAssertGreaterThan(device.loudest(), 0.1)
+        XCTAssertGreaterThan(loudest(within: 0.4), 0.1)
     }
 
     func testAnotherFileOfTheSameNameDoesNotStopTheScreen() throws {
@@ -158,7 +129,7 @@ final class SoundFilesTests: XCTestCase {
             let screen = try show(buttons(["builtin:blip", "builtin:blip", "builtin:blip"]))
             XCTAssertNil(screen.options?.sounds, text)
             tap(screen, 0)
-            XCTAssertGreaterThan(device.loudest(), 0.1, text)
+            XCTAssertGreaterThan(loudest(within: 0.4), 0.1, text)
             XCTAssertLessThanOrEqual(said.count, 1, text)
             XCTAssertThrowsError(try Options([folder.appendingPathComponent("screen.loom").path, "--sounds", sounds.appendingPathComponent("sounds.json").path]), text)
         }
@@ -190,10 +161,9 @@ final class SoundFilesTests: XCTestCase {
     func testALoopStartsWhenItsFileIsDecodedAndNothingWaitsForIt() throws {
         try fixture("tone.m4a").write(to: folder.appendingPathComponent("tone.m4a"))
         let screen = try show("Rect().frame(width: 100, height: 100).sound(\"tone\", loop: true)", ["--sounds", folder.path])
-        XCTAssertEqual(screen.sound?.session.stats.plays, 0)
+        XCTAssertNil(screen.options?.sounds?.audioPayloadData(named: "tone"))
         XCTAssertNotNil(payload(screen.options?.sounds, "tone"))
-        XCTAssertEqual(screen.sound?.session.stats.plays, 1)
-        XCTAssertGreaterThan(device.loudest(), 0.2)
+        XCTAssertGreaterThan(loudest(within: 0.4), 0.2)
     }
 
     func testAFileThatWasFoundNamesOnlyFilesOfItsFolder() throws {
