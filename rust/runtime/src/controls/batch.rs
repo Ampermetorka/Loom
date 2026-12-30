@@ -2998,6 +2998,7 @@ impl Controls {
             self.wheel_owner = None;
             self.wheel_router.reset();
         }
+        let kept = pulls && self.wheel_owner.is_some();
         let mut target = self.wheel_owner.or_else(|| self.wheel_container(scene, point));
         self.wheel_chain.clear();
         if self.wheel_owner.is_none() && let Some(editor) = self.editor_wheel
@@ -3090,7 +3091,7 @@ impl Controls {
                 self.changes.push(Change::Consumed);
             }
         }
-        if self.wheel_owner.is_some() && left == 0. && self.changes.len() == before {
+        if self.wheel_owner.is_some() && (left == 0. || kept && axis == Axis::Horizontal) && self.changes.len() == before {
             self.changes.push(Change::Consumed);
         }
         if pulls {

@@ -427,6 +427,34 @@ fn a_passing_strip_gives_the_plain_wheel_to_the_page_at_its_end() {
 }
 
 #[test]
+fn a_sideways_gesture_stays_with_its_strip_past_the_end() {
+    for right_to_left in [false, true] {
+        let direction = if right_to_left { "right to left" } else { "left to right" };
+        let mut screen = WheelScreen::open(
+            r#"ScrollView(.horizontal, wheel: "pass") { Rect().frame(width: 130, height: 100) }.frame(width: 100, height: 100).id("strip")"#,
+            right_to_left,
+        );
+        let ahead = if right_to_left { 1. } else { -1. };
+        let mut turn = |screen: &mut WheelScreen, dx: f64, dy: f64, phase: Phase| {
+            screen.turn(POINT, dx * ahead, dy, true, phase, Phase::None, 0)
+        };
+        assert!(turn(&mut screen, 40., 1., Phase::Began), "{direction}");
+        assert_eq!(screen.leading_x("strip"), 30., "{direction}");
+        for (dx, dy) in [(20., 1.), (2., -5.), (0., -4.), (-0., 4.), (3., 3.)] {
+            assert!(turn(&mut screen, dx, dy, Phase::Changed), "({dx}, {dy}), {direction}");
+        }
+        assert_eq!(screen.leading_x("strip"), 30., "{direction}");
+        turn(&mut screen, 0., 0., Phase::Ended);
+        screen.screen.now += 1.;
+        assert!(!turn(&mut screen, 1., -20., Phase::Began), "a vertical gesture, {direction}");
+        assert!(!turn(&mut screen, 0., -20., Phase::Changed), "a vertical gesture, {direction}");
+        turn(&mut screen, 0., 0., Phase::Ended);
+        screen.screen.now += 1.;
+        assert!(!screen.scroll(POINT, 0., -20., false, 0), "a mouse wheel, {direction}");
+    }
+}
+
+#[test]
 fn a_view_moved_by_on_scroll_follows_the_fingers_in_spite_of_its_animation() {
     let point = at(50., 50.);
     let mut screen = WheelScreen::open(
