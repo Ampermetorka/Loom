@@ -4056,6 +4056,11 @@ impl<'doc> Page<'doc> {
     pub fn tab_visible(&mut self, at: u32) -> bool {
         self.sync_controls().is_ok()
             && self.interaction.as_ref().and_then(|state| state.view.targets().get(at as usize)).is_some_and(|target| !target.control.disabled)
+            && self.focus_visible(at)
+    }
+
+    fn focus_visible(&mut self, at: u32) -> bool {
+        self.interaction.as_ref().is_some_and(|state| state.view.is_visible_instance(at))
             && self.layout.element(at as usize).is_some_and(|e| !self.layout.is_out_of_sight(e))
     }
 
@@ -4080,6 +4085,9 @@ impl<'doc> Page<'doc> {
         }
         let place = |id| self.session.instances().iter().position(|item| item.identity == id).ok_or(Error::InvalidReference);
         let next = id.map(place).transpose()?.map(|at| at as u32);
+        if next.is_some_and(|at| !self.focus_visible(at)) {
+            return Ok(false);
+        }
         let controls = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.controls;
         if controls.focus == next {
             return Ok(false);
@@ -4922,13 +4930,13 @@ impl<'doc> Page<'doc> {
         let Some(state) = &mut self.interaction else { return Ok(()) };
         let removed = std::mem::take(&mut state.controls.focus_is_removed) && state.controls.focus.is_none();
         let closed = state.controls.focus.is_some_and(|instance| self.layout.closes_field(&state.view, instance));
-        let focused = state.controls.focus.and_then(|instance| self.layout.element(instance as usize));
+        let focused = state.controls.focus;
         if removed {
             state.actions.leave_focused();
         } else {
             self.session.discard_focused();
         }
-        let is_unseen = !is_held && focused.is_some_and(|e| self.layout.is_out_of_sight(e));
+        let is_unseen = !is_held && focused.is_some_and(|at| !self.focus_visible(at));
         if !removed && !closed && !is_unseen {
             return Ok(());
         }

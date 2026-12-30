@@ -2627,7 +2627,7 @@ impl ControlPage {
         }
     }
 
-    fn is_visible_instance(&self, instance: u32) -> bool {
+    pub(crate) fn is_visible_instance(&self, instance: u32) -> bool {
         let mut current = Some(instance);
         let mut steps = self.nodes.len();
         while let Some(index) = current {

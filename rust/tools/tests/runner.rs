@@ -711,11 +711,12 @@ fn keyboard_traverses_and_activates_buttons_before_page_handlers() {
         &path,
         r#"state chosen = ""
 state last = ""
+state opacity = 1
 on key(name, modifiers, repeated) { last = name }
 VStack {
     Button("One") { chosen = "one" }.id("one")
     Button("Two") { chosen = "two" }.id("two")
-}
+}.opacity(opacity)
 "#,
     )
     .unwrap();
@@ -726,12 +727,21 @@ test "next" { focus("one") key("tab") key("return") expect(chosen == "two") }
 test "previous" { focus("two") key("shift+tab") key("space") expect(chosen == "one") }
 test "navigation" { key("left") expect(last == "left") key("pageDown") expect(last == "pageDown") }
 test "escape" { focus("one") key("escape") key("space") expect(chosen == "") }
+test "a faded button gives Space back to the page" {
+    key("tab")
+    set(opacity: 0)
+    key("space")
+    expect(last == "space")
+    set(opacity: 1)
+    key("space")
+    expect(chosen == "")
+}
 "#,
     )
     .unwrap();
     let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
     fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(report.summary(), "5 passed, 0 failed");
+    assert_eq!(report.summary(), "6 passed, 0 failed", "{}", report.json());
 }
 
 #[test]
