@@ -84,6 +84,10 @@ impl ModelPlayer for Counted<Box<dyn ModelPlayer>> {
     fn skin(&self) -> Option<&Arc<[Matrix]>> {
         self.0.skin()
     }
+
+    fn joint(&mut self, name: &str) -> Option<[f32; 3]> {
+        self.0.joint(name)
+    }
 }
 
 #[test]

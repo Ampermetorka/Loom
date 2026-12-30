@@ -122,6 +122,13 @@ impl Driver {
         is_done
     }
 
+    pub(crate) fn joint(&mut self, key: u64, name: &str) -> Option<V> {
+        let track = self.playing.get_mut(&key).or_else(|| self.resting.get_mut(&key))?;
+        let joint = track.start(&self.resources)?.joint(name)?;
+        let snapshot = self.scene.snapshot();
+        snapshot.place(snapshot.authored(key)?, joint)
+    }
+
     pub(crate) fn retain_players(&mut self, keep: impl Fn(&u64) -> bool) {
         self.playing.retain(|k, _| keep(k));
         self.resting.retain(|k, _| keep(k));

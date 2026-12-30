@@ -440,12 +440,23 @@ impl Player {
     pub fn pose<'a>(&mut self, model: &Model, scratch: &'a mut Scratch) -> &'a [LocalPose] {
         scratch.fit(model);
         self.pose_weights(model, scratch);
+        self.place(model, scratch);
+        self.dirty = false;
+        &scratch.local
+    }
+
+    pub fn joints<'a>(&self, model: &Model, scratch: &'a mut Scratch) -> &'a [Mat4] {
+        scratch.fit(model);
+        self.place(model, scratch);
+        model.compose(&scratch.local, &mut scratch.global);
+        &scratch.global
+    }
+
+    fn place(&self, model: &Model, scratch: &mut Scratch) {
         self.base_pose(model, scratch);
         for blend in self.blends(model) {
             blend.apply(model, scratch);
         }
-        self.dirty = false;
-        &scratch.local
     }
 
     pub fn evaluate(&mut self, model: &Model, scratch: &mut Scratch, skin: &mut [Mat4]) {

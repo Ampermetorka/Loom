@@ -216,6 +216,7 @@ impl LibraryHost for World {
                 | "g3d.normal"
                 | "g3d.hit"
                 | "g3d.pick"
+                | "g3d.jointPosition"
                 | "g3d.joints"
                 | "g3d.tickBudget"
                 | "g3d.clips"

@@ -63,6 +63,7 @@ pub trait ModelPlayer: Send + Sync {
     fn moving(&self) -> bool;
     fn take_events(&mut self) -> Vec<(String, String)>;
     fn skin(&self) -> Option<&Arc<[Matrix]>>;
+    fn joint(&mut self, name: &str) -> Option<[f32; 3]>;
 }
 
 pub struct ModelResource {

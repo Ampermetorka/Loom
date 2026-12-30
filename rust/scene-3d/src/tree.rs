@@ -268,6 +268,12 @@ impl Snapshot<'_> {
     pub fn authored(&self, key: u64) -> Option<Id> {
         self.data.authored.get(&key).copied()
     }
+    pub fn place(&self, id: Id, local: V) -> Option<V> {
+        let i = self.data.resolve(id)?;
+        let size = self.data.nodes[i].size;
+        let local = point(std::array::from_fn(|axis| local[axis] * size[axis]));
+        Some(xyz(transform(self.data.placed[i].world, local)))
+    }
     pub fn model(&self, id: Id) -> Option<u32> {
         self.data
             .model_slots

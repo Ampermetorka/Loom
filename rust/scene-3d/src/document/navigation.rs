@@ -517,7 +517,15 @@ impl DocumentScene {
         }
         let n = |i| args.get(i).and_then(|&v| number(values, v));
         let pos = |i| Some([n(i)?, n(i + 1)?, n(i + 2)?]);
+        let text = |i: usize| match *args.get(i)? {
+            Value::String(id) => values.string(id).ok(),
+            _ => None,
+        };
         match name {
+            "g3d.jointPosition" => {
+                let (_, key) = self.grid_sources.names.first(text(0)?)?;
+                return self.driver.joint(key, text(1)?).map(rounded).map(GameAnswer::Point);
+            }
             "g3d.navNearest" => {
                 return self
                     .driver
@@ -534,10 +542,6 @@ impl DocumentScene {
             }
             _ => (),
         }
-        let text = |i: usize| match *args.get(i)? {
-            Value::String(id) => values.string(id).ok(),
-            _ => None,
-        };
         let snapshot = self.driver.scene.snapshot();
         let named = |i| snapshot.authored(self.grid_sources.names.first(text(i)?)?.1);
         let float = |i: usize| {

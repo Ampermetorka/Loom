@@ -384,4 +384,10 @@ impl ModelPlayer for Playback {
     fn take_events(&mut self) -> Vec<(String, String)> { std::mem::take(&mut self.events.pending) }
 
     fn skin(&self) -> Option<&Arc<[Mat4]>> { self.skin.as_ref() }
+
+    fn joint(&mut self, name: &str) -> Option<[f32; 3]> {
+        let joints = self.player.joints(&self.model, &mut self.scratch);
+        let [x, y, z, _] = joints.get(self.model.joint(name)?)?[3];
+        Some([x, y, z])
+    }
 }
