@@ -979,7 +979,7 @@ extension Screen {
         guard held.followHost(painter.pulses), held.giveGlassPresses(of: self) else { return failure("effects") }
         if let selection = painter.selection {
             if runtime.hasPendingChanges { _ = runtime.flush() }
-            if selection.element?.style.selectable != true || selection.element.map({ type.selectable($0).text.utf8.elementsEqual(selection.text.utf8) }) != true {
+            if !fieldIsVisible(selection.element) || selection.element?.style.selectable != true || selection.element.map({ type.selectable($0).text.utf8.elementsEqual(selection.text.utf8) }) != true {
                 painter.selection = nil
             }
         }
