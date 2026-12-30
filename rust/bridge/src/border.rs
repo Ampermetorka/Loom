@@ -1228,55 +1228,6 @@ extern "C" fn loom_charts_data(
 use charts::LoomChartRun;
 use loom_charts::{HitTest, Span};
 
-numbers!(LoomChartRun);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_runs(
-    x: *const f64,
-    length: usize,
-    first: usize,
-    end: usize,
-    lower: f64,
-    upper: f64,
-    columns: usize,
-    runs: *mut LoomChartRun,
-    capacity: usize,
-) -> usize {
-    guard(0, || {
-        let mut count = 0;
-        fill(x, length, runs, capacity, |x, out| {
-            count = charts::runs(x, first..end, lower, upper, columns, out);
-            true
-        });
-        count
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_samples(
-    y: *const f64,
-    length: usize,
-    runs: *const LoomChartRun,
-    count: usize,
-    endpoints: bool,
-    samples: *mut usize,
-    capacity: usize,
-) -> usize {
-    guard(0, || {
-        let mut written = 0;
-        fill_from_two(
-            (y, length),
-            (runs, count),
-            (samples, capacity),
-            |y, runs, out| {
-                written = charts::samples(y, runs, endpoints, out);
-                true
-            },
-        );
-        written
-    })
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_charts_limits(
     data: u64,
@@ -1291,71 +1242,6 @@ extern "C" fn loom_charts_limits(
 ) -> u32 {
     fill(weights, count, limits, length, |weights, limits| {
         charts::limits(data, kind, first, end, dual_axis, weights, limits)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_layout() -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, charts::layout)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_plot(
-    layout: u64,
-    data: u64,
-    frame: charts::LoomChartFrame,
-    weights: *const f64,
-    count: usize,
-    output: *mut f64,
-    length: usize,
-) -> u32 {
-    change(
-        (weights, count),
-        (no_input(), 0),
-        (no_input(), 0),
-        (output, length / size_of::<f64>()),
-        |weights, _, _, output| charts::plot(layout, data, frame, weights, output),
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_next(
-    layout: u64,
-    weights: *const f64,
-    count: usize,
-    output: *mut f64,
-    length: usize,
-) -> charts::LoomChartPoint {
-    guard(charts::LAST, || {
-        let mut following = None;
-        change(
-            (weights, count),
-            (no_input(), 0),
-            (no_input(), 0),
-            (output, length / size_of::<f64>()),
-            |weights, _, _, output| {
-                following = charts::next(layout, weights, output);
-                following.is_some()
-            },
-        );
-        following.unwrap_or(charts::LAST)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_buckets(
-    data: u64,
-    first: usize,
-    end: usize,
-    buckets: usize,
-    step: f64,
-    weights: *const f64,
-    count: usize,
-    numbers: *mut f64,
-    length: usize,
-) -> u32 {
-    fill(weights, count, numbers, length, |weights, numbers| {
-        charts::buckets(data, first..end, buckets, step, weights, numbers)
     })
 }
 
@@ -1408,24 +1294,6 @@ extern "C" fn loom_charts_scale(
 ) -> charts::LoomChartScale {
     guard(charts::LoomChartScale::default(), || {
         charts::scale(Span::new(lower, upper), height, percent)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_ticks(
-    x: *const f64,
-    length: usize,
-    axis: charts::LoomChartAxis,
-    ticks: *mut usize,
-    capacity: usize,
-) -> usize {
-    guard(0, || {
-        let mut count = None;
-        fill(x, length, ticks, capacity, |x, ticks| {
-            count = charts::ticks(x, axis, ticks);
-            count.is_some()
-        });
-        count.unwrap_or(0)
     })
 }
 
@@ -1522,7 +1390,7 @@ extern "C" fn loom_charts_slice_place(
     })
 }
 
-use charts::{LoomChartDrag, LoomChartPress, LoomChartSpan, LoomChartStrip};
+use charts::LoomChartSpan;
 use loom_charts::ValueTick;
 
 numbers!(ValueTick);
@@ -1538,15 +1406,6 @@ extern "C" fn loom_charts_value_ticks(
     guard(charts::LoomChartValueTicks::default(), || {
         lend_mut(ticks, capacity, |ticks| {
             ticks.map_or_else(Default::default, |ticks| charts::value_ticks(axis, ticks))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_x_format(x: *const f64, length: usize, format: u32, step: f64) -> u32 {
-    guard(1, || {
-        lend(x, length, |x| {
-            charts::shown_format(x.unwrap_or_default(), format, step)
         })
     })
 }
@@ -1587,33 +1446,6 @@ extern "C" fn loom_charts_page(index: i64, count: usize) -> LoomChartPoint {
 #[unsafe(no_mangle)]
 extern "C" fn loom_charts_page_at(center: f64, count: usize) -> usize {
     guard(0, || loom_charts::page_index(center, count))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_strip_hit(strip: LoomChartStrip, paged: bool) -> u32 {
-    guard(3, || strip.hit(paged))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_strip_press(
-    strip: LoomChartStrip,
-    clicks: usize,
-    paged: bool,
-) -> LoomChartPress {
-    guard(LoomChartPress::default(), || {
-        strip.press(clicks, paged).unwrap_or_default()
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_strip_drag(
-    strip: LoomChartStrip,
-    drag: LoomChartDrag,
-    least: f64,
-) -> LoomChartSpan {
-    guard(LoomChartSpan::default(), || {
-        strip.drag(drag, least).unwrap_or_default()
-    })
 }
 
 use charts::{LoomChartPoint, LoomPieCount, LoomPieFrame, LoomPieLabel, LoomPieTotal};
@@ -8460,7 +8292,6 @@ control_calls! {
     fn loom_surface_menu_step(id:u64,presented:bool,delta:f64) -> surface_menu::Status = Default::default(), surface_menu::step(id,presented,delta);
 }
 
-
 control_calls! {
     fn loom_shader_scatter(w:f64,h:f64,b:f64,requested:f32,trusted:bool) -> Grid = Grid::default(),
         Grid::new(w,h,b,loom_runtime::display::scatter_limit(requested, trusted));
@@ -9654,7 +9485,6 @@ mod selection_geometry {
         assert_eq!((parts[1].x, parts[1].width), (59., 45.));
         assert_eq!(parts[3].x, 999.);
     }
-
 }
 
 mod text_checking {
@@ -10171,7 +10001,6 @@ mod token_input {
         assert_eq!(remove(&mut output), 2);
         assert_eq!(output, [0, 1, 1]);
     }
-
 }
 
 use loom_runtime::controls::shown_text;

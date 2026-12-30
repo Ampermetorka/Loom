@@ -15,15 +15,11 @@ public struct ChartLegendChip: Equatable {
     }
 
     public struct Sheen: Equatable {
-        public static let stops: [(at: Double, alpha: Double)] = [(0, 0.24), (0.6, 0), (1, 0)]
-
         public let frame: CGRect
         public let cornerRadius: CGFloat
     }
 
     public static let fontSize: CGFloat = 14
-    public static let shakeOffsets: [Double] = [0, -5, 5, -3.5, 3.5, -1.5, 0]
-    public static let shakeDuration = 0.28
 
     public let title: String
     public let frame: CGRect

@@ -28,9 +28,6 @@ public struct ChartInteractionState {
         pieZoom != nil ? .pie : options.style == .glassFill && chartType == .line ? .area : chartType
     }
     public var range: ClosedRange<Double> { motion.range ?? targetRange }
-    public var viewport: ChartPlotViewport {
-        ChartPlotViewport(range: range, left: motion.left, right: motion.right, leftTicks: leftTicks, rightTicks: rightTicks)
-    }
     public var targetRange: ClosedRange<Double> { pieZoom?.range ?? selection.range }
     package var pieHover: ChartMotion.PieHover? {
         type == .pie ? ChartMotion.PieHover(sliceCount: pieSlices.count, slice: pointer.pieSlice) : nil
@@ -49,10 +46,6 @@ public struct ChartInteractionState {
             looksAgain = restsAt != nil
         }
         return change
-    }
-
-    public func matches(data: ChartData, type: ChartType, options: ChartOptions, range: Value, visible: Value) -> Bool {
-        data == self.data && type == chartType && options == self.options && range == configuredRange && visible == configuredVisible
     }
 
     public mutating func configure(_ change: ChartInteractiveModel, data nextData: ChartData, type nextType: ChartType, options nextOptions: ChartOptions,

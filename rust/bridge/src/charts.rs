@@ -2,33 +2,10 @@
 
 use crate::{LoomBridgeAnswer, find, keep};
 use loom_charts::{
-    ChartData, ChartKind, HitTest, Life, PieCount, PieLayout, PieSlice, PlotInput, PlotLayout,
-    Point, Samples, Sector, Series, Size, Span, Unit, ValueTick, VerticalScale, XFormat, XTicks,
-    cut_pie, decimate_bars, decimate_stacked, hit_angles, hit_test, range_title, resolved_x_format,
-    simulate,
-    strip::{self, Drag, Hit},
-    tracks, vertical_scale, weight_at, x_ticks, y_range,
+    ChartData, ChartKind, HitTest, Life, PieCount, PieLayout, PieSlice, Point, Samples, Sector,
+    Series, Size, Span, Unit, ValueTick, VerticalScale, XFormat, cut_pie, decimate_stacked,
+    hit_angles, hit_test, range_title, simulate, tracks, vertical_scale, weight_at, y_range,
 };
-use std::cell::RefCell;
-use std::sync::{Arc, Mutex, PoisonError};
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct LoomChartFrame {
-    pub(crate) width: f64,
-    pub(crate) height: f64,
-    pub(crate) scale: f64,
-    pub(crate) lower: f64,
-    pub(crate) upper: f64,
-    pub(crate) bottom: f64,
-    pub(crate) top: f64,
-    pub(crate) right_bottom: f64,
-    pub(crate) right_top: f64,
-    pub(crate) hovered: usize,
-    pub(crate) kind: u32,
-    pub(crate) highlights: bool,
-    pub(crate) preview: bool,
-}
 
 fn kind(number: u32) -> Option<ChartKind> {
     use ChartKind::*;
@@ -97,39 +74,6 @@ impl From<std::ops::Range<usize>> for LoomChartRun {
     }
 }
 
-pub(crate) fn runs(
-    x: &[f64],
-    window: std::ops::Range<usize>,
-    lower: f64,
-    upper: f64,
-    columns: usize,
-    output: &mut [LoomChartRun],
-) -> usize {
-    let mut count = 0;
-    loom_charts::column_runs(None, x, window, lower, upper, columns, |run| {
-        if let Some(out) = output.get_mut(count) {
-            *out = run.into();
-        }
-        count += 1;
-    });
-    count
-}
-
-pub(crate) fn samples(
-    y: &[f64],
-    runs: &[LoomChartRun],
-    endpoints: bool,
-    output: &mut [usize],
-) -> usize {
-    loom_charts::sample_runs(
-        None,
-        y,
-        runs.iter().map(|run| run.first..run.end),
-        endpoints,
-        output,
-    )
-}
-
 pub(crate) fn limits(
     data: u64,
     number: u32,
@@ -149,10 +93,6 @@ pub(crate) fn limits(
     })
 }
 
-pub(crate) fn layout() -> LoomBridgeAnswer {
-    keep(|_| 0, || Some(Mutex::new(Drawing::default())))
-}
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct LoomChartPoint {
@@ -161,144 +101,6 @@ pub(crate) struct LoomChartPoint {
 }
 
 pub(crate) const LAST: LoomChartPoint = LoomChartPoint { x: -1.0, y: 0.0 };
-
-fn following(layout: &PlotLayout) -> LoomChartPoint {
-    layout.next_shape().map_or(LAST, |next| LoomChartPoint {
-        x: next.series as f64,
-        y: next.count as f64,
-    })
-}
-
-fn add(layout: &mut PlotLayout, data: &ChartData, weights: &[f64], output: &mut [f64]) -> bool {
-    layout.write_points::<[f64; 2]>(data, weights, output.as_chunks_mut().0)
-        || layout.write_rects::<[f64; 4]>(data, weights, output.as_chunks_mut().0)
-}
-
-const LARGE: usize = 1 << 12;
-
-#[derive(Default)]
-struct Drawing {
-    layout: PlotLayout,
-    data: Option<Arc<ChartData>>,
-}
-
-thread_local! {
-    static SHARED: RefCell<Drawing> = RefCell::default();
-}
-
-fn draw(layout: u64, work: impl FnOnce(&mut Drawing) -> bool) -> bool {
-    if layout != 0 {
-        return find::<Mutex<Drawing>>(layout)
-            .is_some_and(|kept| work(&mut kept.lock().unwrap_or_else(PoisonError::into_inner)));
-    }
-    SHARED.with(|shared| {
-        shared
-            .try_borrow_mut()
-            .is_ok_and(|mut shared| work(&mut shared))
-    })
-}
-
-impl Drawing {
-    fn keep(&mut self, data: &Arc<ChartData>, shared: bool) {
-        if self.layout.next_shape().is_some() {
-            self.data = Some(data.clone());
-        } else if shared && data.len() > LARGE {
-            *self = Self::default();
-        }
-    }
-}
-
-pub(crate) fn plot(
-    layout: u64,
-    data: u64,
-    frame: LoomChartFrame,
-    weights: &[f64],
-    output: &mut [f64],
-) -> bool {
-    let (Some(data), Some(kind)) = (find::<ChartData>(data), kind(frame.kind)) else {
-        return false;
-    };
-    let input = PlotInput {
-        data: &data,
-        kind,
-        size: Size {
-            width: frame.width,
-            height: frame.height,
-        },
-        scale: frame.scale,
-        range: Span::new(frame.lower, frame.upper),
-        left: Span::new(frame.bottom, frame.top),
-        right: Some(Span::new(frame.right_bottom, frame.right_top)),
-        weights,
-        hovered: frame.highlights.then_some(frame.hovered),
-        preview: frame.preview,
-    };
-    draw(layout, |drawing| {
-        drawing.data = None;
-        let is_drawn = fill_sheet(&mut drawing.layout, &input, frame.highlights, output).is_some();
-        drawing.keep(&data, layout == 0);
-        is_drawn
-    })
-}
-
-fn fill_sheet(
-    layout: &mut PlotLayout,
-    input: &PlotInput,
-    only_hovered: bool,
-    output: &mut [f64],
-) -> Option<()> {
-    layout.begin(input, only_hovered).ok()?;
-    let unit = if input.kind.is_bar() { 4 } else { 2 };
-    let (first, mut rest) = output.split_at_mut_checked(unit)?;
-    let mut shapes = 0.0;
-    loop {
-        let next = following(layout);
-        let (head, room) = rest.split_at_mut_checked(unit)?;
-        head[..2].copy_from_slice(&[next.x, next.y]);
-        let length = next.y as usize * unit;
-        if next == LAST || room.len() < length + unit {
-            first[..2].copy_from_slice(&[shapes, f64::from(layout.stroke())]);
-            return Some(());
-        }
-        let (shape, left) = room.split_at_mut(length);
-        add(layout, input.data, input.weights, shape).then_some(())?;
-        shapes += 1.0;
-        rest = left;
-    }
-}
-
-pub(crate) fn next(layout: u64, weights: &[f64], output: &mut [f64]) -> Option<LoomChartPoint> {
-    let mut next = LAST;
-    let is_drawn = draw(layout, |drawing| {
-        let Some(data) = drawing.data.take() else {
-            return false;
-        };
-        let is_drawn = add(&mut drawing.layout, &data, weights, output);
-        next = following(&drawing.layout);
-        drawing.keep(&data, layout == 0);
-        is_drawn
-    });
-    is_drawn.then_some(next)
-}
-
-pub(crate) fn buckets(
-    data: u64,
-    window: std::ops::Range<usize>,
-    buckets: usize,
-    step: f64,
-    weights: &[f64],
-    output: &mut [f64],
-) -> bool {
-    let bars = || decimate_bars(&*find::<ChartData>(data)?, weights, window, buckets, step).ok();
-    bars().is_some_and(|bars| {
-        let numbers = bars.iter().flat_map(|bar| {
-            [bar.x, bar.width, bar.index as f64]
-                .into_iter()
-                .chain(bar.values.iter().copied())
-        });
-        write(output, &numbers.collect::<Vec<_>>())
-    })
-}
 
 pub(crate) fn bands(
     data: u64,
@@ -369,38 +171,6 @@ pub(crate) fn scale(range: Span, height: f64, percent: bool) -> LoomChartScale {
         intervals: scale.intervals,
         fraction_digits: scale.fraction_digits,
     }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct LoomChartAxis {
-    width: f64,
-    inset: f64,
-    step: f64,
-    lower: f64,
-    upper: f64,
-    kind: u32,
-    daily: bool,
-}
-
-pub(crate) fn ticks(x: &[f64], axis: LoomChartAxis, output: &mut [usize]) -> Option<usize> {
-    let plan = XTicks {
-        plot_width: axis.width,
-        side_inset: axis.inset,
-        format: if axis.daily {
-            XFormat::Day
-        } else {
-            XFormat::Hour
-        },
-        step_interval: axis.step,
-        range: Span::new(axis.lower, axis.upper),
-        kind: kind(axis.kind)?,
-    };
-    Some(x_ticks(x, plan, |place, index| {
-        if let Some(out) = output.get_mut(place) {
-            *out = index;
-        }
-    }))
 }
 
 pub(crate) fn hit(x: &[f64], test: HitTest) -> LoomChartPoint {
@@ -508,14 +278,6 @@ fn format(number: u32) -> XFormat {
         .unwrap_or(XFormat::Auto)
 }
 
-pub(crate) fn shown_format(x: &[f64], number: u32, step: f64) -> u32 {
-    let shown = resolved_x_format(format(number), x, step);
-    FORMATS
-        .iter()
-        .position(|format| *format == shown)
-        .unwrap_or(1) as u32
-}
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct LoomChartSpan {
@@ -547,104 +309,6 @@ pub(crate) fn title(
         .map_or_else(LoomChartSpan::default, |title| {
             Span::new(title.from, title.to).into()
         })
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct LoomChartStrip {
-    x: f64,
-    left: f64,
-    width: f64,
-    lower: f64,
-    upper: f64,
-    pages: usize,
-    snaps: bool,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct LoomChartDrag {
-    grip: u32,
-    lower: f64,
-    upper: f64,
-    anchor: f64,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct LoomChartPress {
-    drag: LoomChartDrag,
-    range: LoomChartSpan,
-    known: bool,
-}
-
-impl From<Drag> for LoomChartDrag {
-    fn from(drag: Drag) -> Self {
-        let (grip, lower, upper, anchor) = match drag {
-            Drag::Lower(offset) => (1, 0.0, 0.0, offset),
-            Drag::Upper(offset) => (2, 0.0, 0.0, offset),
-            Drag::Pan(range, anchor) => (3, range.lower, range.upper, anchor),
-        };
-        Self {
-            grip,
-            lower,
-            upper,
-            anchor,
-        }
-    }
-}
-
-impl LoomChartStrip {
-    fn range(&self) -> Span {
-        Span::new(self.lower, self.upper)
-    }
-
-    fn snapped(&self, range: Span) -> Span {
-        if self.snaps {
-            strip::snapped(range, self.pages)
-        } else {
-            range
-        }
-    }
-
-    pub(crate) fn hit(&self, paged: bool) -> u32 {
-        match strip::hit(self.x, self.left, self.width, self.range(), paged) {
-            Hit::Lower => 0,
-            Hit::Upper => 1,
-            Hit::Pan => 2,
-            Hit::Recenter => 3,
-        }
-    }
-
-    pub(crate) fn press(&self, clicks: usize, paged: bool) -> Option<LoomChartPress> {
-        let clicks = clicks.min(2) as u32;
-        let (drag, next) =
-            strip::begin(self.x, self.left, self.width, self.range(), clicks, paged)?;
-        let (drag, next) = match (drag, next) {
-            (Some(Drag::Pan(_, anchor)), Some(next)) => {
-                let next = self.snapped(next);
-                (Some(Drag::Pan(next, anchor)), Some(next))
-            }
-            kept => kept,
-        };
-        Some(LoomChartPress {
-            drag: drag.map_or_else(Default::default, Into::into),
-            range: next.map_or_else(Default::default, Into::into),
-            known: true,
-        })
-    }
-
-    pub(crate) fn drag(&self, drag: LoomChartDrag, least: f64) -> Option<LoomChartSpan> {
-        let drag = match drag.grip {
-            1 => Drag::Lower(drag.anchor),
-            2 => Drag::Upper(drag.anchor),
-            3 => Drag::Pan(Span::new(drag.lower, drag.upper), drag.anchor),
-            _ => return None,
-        };
-        let next = drag.next(self.x, self.left, self.width, self.range(), least)?;
-        let next = self.snapped(next);
-        strip::is_changed(self.range(), next).then(|| next.into())
-    }
 }
 
 #[repr(C)]
@@ -756,8 +420,7 @@ pub(crate) fn pie_lives(output: &mut [Life]) -> bool {
 mod tests {
     use super::*;
     use crate::{DONE, REFUSED, free};
-    use loom_charts::{Rect, SeriesPath, Shape};
-    use std::thread::scope;
+    use std::sync::Arc;
 
     fn keep_data(x: &[f64], rows: &[Vec<f64>]) -> u64 {
         let ids: Vec<u64> = rows.iter().map(|row| series(Some(row)).id).collect();
@@ -790,46 +453,6 @@ mod tests {
             .map(|values| Series::new("", values.clone()))
             .collect();
         ChartData::new(x.to_vec(), series)
-    }
-
-    fn frame(kind: u32, hovered: Option<usize>, preview: bool) -> LoomChartFrame {
-        LoomChartFrame {
-            width: 40.0,
-            height: 100.0,
-            scale: 2.0,
-            lower: 0.1,
-            upper: 0.9,
-            bottom: 0.0,
-            top: 150.0,
-            right_bottom: -10.0,
-            right_top: 60.0,
-            hovered: hovered.unwrap_or(0),
-            kind,
-            highlights: hovered.is_some(),
-            preview,
-        }
-    }
-
-    #[test]
-    fn ticks_say_how_many_there_are_when_they_do_not_fit() {
-        let x: Vec<f64> = (0..200).map(f64::from).collect();
-        let axis = LoomChartAxis {
-            width: 5000.0,
-            inset: 0.0,
-            step: 1.0,
-            lower: 0.0,
-            upper: 1.0,
-            kind: 0,
-            daily: true,
-        };
-        let mut all = [0; 200];
-        let count = ticks(&x, axis, &mut all).unwrap();
-        assert!(count > 64);
-        let mut few = [0; 64];
-        assert_eq!(ticks(&x, axis, &mut few), Some(count));
-        assert_eq!(few, all[..64]);
-        assert_eq!(ticks(&[], axis, &mut few), Some(0));
-        assert_eq!(ticks(&x, LoomChartAxis { kind: 8, ..axis }, &mut few), None);
     }
 
     #[test]
@@ -919,174 +542,6 @@ mod tests {
             ));
         }
         assert!(free(id));
-    }
-
-    fn expected(data: &ChartData, number: u32, hovered: Option<usize>, preview: bool) -> Vec<f64> {
-        let input = PlotInput {
-            data,
-            kind: kind(number).unwrap(),
-            size: Size {
-                width: 40.0,
-                height: 100.0,
-            },
-            scale: 2.0,
-            range: Span::new(0.1, 0.9),
-            left: Span::new(0.0, 150.0),
-            right: Some(Span::new(-10.0, 60.0)),
-            weights: &[1.0, 0.0, 0.5],
-            hovered,
-            preview,
-        };
-        let is_bar = input.kind.is_bar();
-        let mut numbers = vec![0.0; if is_bar { 4 } else { 2 }];
-        let add = |path: SeriesPath| {
-            numbers[0] += 1.0;
-            let points: Vec<f64> = match path.shape {
-                Shape::Line { points, stroke, .. } => {
-                    numbers[1] = f64::from(stroke);
-                    points.iter().flat_map(|point| [point.x, point.y]).collect()
-                }
-                Shape::Band { points } => {
-                    points.iter().flat_map(|point| [point.x, point.y]).collect()
-                }
-                Shape::Bars { rects, highlight } => {
-                    let shown = if hovered.is_some() {
-                        highlight.as_slice()
-                    } else {
-                        rects
-                    };
-                    let sides = |rect: &Rect| [rect.x, rect.y, rect.width, rect.height];
-                    shown.iter().flat_map(sides).collect()
-                }
-            };
-            let unit = if is_bar { 4 } else { 2 };
-            numbers.extend([path.series as f64, (points.len() / unit) as f64]);
-            numbers.resize(numbers.len() + unit - 2, 0.0);
-            numbers.extend(points);
-        };
-        PlotLayout::default().paths(&input, add).unwrap();
-        numbers
-    }
-
-    fn drawn(
-        layout: u64,
-        data: u64,
-        frame: LoomChartFrame,
-        weights: &[f64],
-        length: usize,
-    ) -> Option<Vec<f64>> {
-        let unit = if kind(frame.kind)?.is_bar() { 4 } else { 2 };
-        let mut sheet = vec![0.0; length];
-        plot(layout, data, frame, weights, &mut sheet).then_some(())?;
-        let head = |series: f64, count: f64| {
-            let mut head = vec![series, count];
-            head.resize(unit, 0.0);
-            head
-        };
-        let mut place = unit;
-        for _ in 0..sheet[0] as usize {
-            place += (1 + sheet[place + 1] as usize) * unit;
-        }
-        let mut pending = LoomChartPoint {
-            x: sheet[place],
-            y: sheet[place + 1],
-        };
-        let mut numbers = sheet[..place].to_vec();
-        while pending != LAST {
-            let mut shape = vec![0.0; pending.y as usize * unit];
-            assert_eq!(
-                next(layout, weights, &mut vec![0.0; shape.len() + unit]),
-                None
-            );
-            let following = next(layout, weights, &mut shape).unwrap();
-            numbers[0] += 1.0;
-            numbers.extend(head(pending.x, pending.y));
-            numbers.extend(shape);
-            pending = following;
-        }
-        assert_eq!(next(layout, weights, &mut []), None);
-        Some(numbers)
-    }
-
-    #[test]
-    fn a_plot_is_the_same_as_in_the_crate_on_two_threads_at_once() {
-        for count in [2, 9, 900] {
-            let (x, series) = noise(count, 3);
-            let (id, data) = (keep_data(&x, &series), crate_data(&x, &series));
-            scope(|scope| {
-                for _ in 0..2 {
-                    scope.spawn(|| {
-                        let sheet = layout().id;
-                        for (number, preview) in
-                            (0..7).flat_map(|number| [(number, false), (number, true)])
-                        {
-                            let is_bar = kind(number).unwrap().is_bar();
-                            let unit = if is_bar { 4 } else { 2 };
-                            let places = [None, Some(count / 2), Some(count - 1), Some(usize::MAX)];
-                            for hovered in places.into_iter().take(if is_bar { 4 } else { 1 }) {
-                                let expected = expected(&data, number, hovered, preview);
-                                let draw = |layout, length| {
-                                    let frame = frame(number, hovered, preview);
-                                    drawn(layout, id, frame, &[1.0, 0.0, 0.5], length)
-                                };
-                                let whole = expected.len() + unit;
-                                for length in [whole, whole + 6] {
-                                    assert_eq!(draw(0, length).as_ref(), Some(&expected));
-                                    assert_eq!(draw(sheet, length).as_ref(), Some(&expected));
-                                }
-                                for length in [2 * unit, whole - unit, whole / 2] {
-                                    let length = length.max(2 * unit);
-                                    assert_eq!(draw(sheet, length).as_ref(), Some(&expected));
-                                    assert_eq!(draw(0, length).as_ref(), Some(&expected));
-                                }
-                                assert_eq!(draw(0, 2 * unit - 1), None);
-                                assert_eq!(draw(sheet, 2 * unit - 1), None);
-                            }
-                        }
-                        assert!(free(sheet));
-                    });
-                }
-            });
-            let sheet = layout().id;
-            let draw = |layout, number, weights: &[f64]| {
-                drawn(layout, id, frame(number, None, false), weights, 8)
-            };
-            assert!(draw(sheet, 3, &[1.0; 3]).is_some());
-            assert_eq!(draw(sheet, 8, &[1.0; 3]), None);
-            assert_eq!(draw(sheet, 0, &[1.0]), None);
-            assert_eq!(draw(sheet, 3, &[1.0]), None);
-            assert_eq!(draw(id, 3, &[1.0; 3]), None);
-            let mut head = [0.0; 8];
-            assert!(plot(sheet, id, frame(3, None, false), &[1.0; 3], &mut head));
-            let pending = head[5] as usize * 4;
-            assert_eq!(next(sheet, &[1.0; 2], &mut [0.0; 4]), None);
-            assert!(free(id));
-            assert!(next(sheet, &[1.0; 3], &mut vec![0.0; pending]).is_some());
-            assert_eq!(draw(sheet, 3, &[1.0; 3]), None);
-            assert_eq!(next(sheet, &[1.0; 3], &mut [0.0; 4]), None);
-            assert!(free(sheet));
-        }
-    }
-
-    #[test]
-    fn buckets_stand_in_rows() {
-        let (x, series) = noise(40, 2);
-        let id = keep_data(&x, &series);
-        let ask = |window: std::ops::Range<usize>, length| {
-            let mut numbers = vec![0.0; length];
-            buckets(id, window, 10, 1.0, &[0.5], &mut numbers).then_some(numbers)
-        };
-        let expected = decimate_bars(&crate_data(&x, &series), &[0.5], 3..40, 10, 1.0).unwrap();
-        let numbers = ask(3..40, 50).unwrap();
-        assert_eq!(expected.len(), 10);
-        for (row, bar) in numbers.chunks(5).zip(&expected) {
-            assert_eq!(row[..3], [bar.x, bar.width, bar.index as f64]);
-            assert_eq!(row[3..], bar.values);
-        }
-        assert_eq!(ask(3..40, 49), None);
-        assert_eq!(ask(5..5, 0), Some(vec![]));
-        assert!(free(id));
-        assert_eq!(ask(3..40, 50), None);
     }
 
     #[test]
