@@ -2302,8 +2302,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
             step(at.x.into(), at.y.into(), 0., 0.);
         }
         let source = if is_finger { contact::Source::Drag } else { contact::Source::Wheel };
-        if e.touch_phase == gpui::TouchPhase::Moved && e.modifiers == Modifiers::default()
-            && !matches!(e.delta, ScrollDelta::Pages(_))
+        if normalized.precise && e.touch_phase == gpui::TouchPhase::Moved && e.modifiers == Modifiers::default()
             && contact::shift(e.position, normalized.dx, normalized.dy, source, window, cx)
         {
             SCROLL_MODIFIERS.set(0);
