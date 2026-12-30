@@ -74,6 +74,7 @@ fn items_read_records_with_defaults() {
     );
     assert_eq!(pie.items[0].look.particle.as_deref(), Some("dot"));
     assert!(read(Null).items.is_empty());
+    assert_eq!(read(Null).width, 1.);
 }
 
 const FRAME: Frame = Frame {
@@ -390,5 +391,27 @@ fn a_still_chart_shows_the_slices_of_a_new_model_at_once() {
     let (sectors, moving) = motion.sample(&next, INKS, FRAME, Some(points[0]), None, true);
     assert_eq!(motion.hovered.as_deref(), Some("a"));
     assert_eq!(radii(&sectors), [91., 86., 86., 86.]);
+    assert!(!moving);
+}
+
+#[test]
+fn after_a_click_the_pie_waits_for_the_pointer_to_move() {
+    let (mut motion, pie, points) = settled();
+    sample(&mut motion, &pie, 4., Some(points[0]));
+    sample(&mut motion, &pie, 5., Some(points[0]));
+    assert_eq!(motion.click(&pie, FRAME, point(0., 0.), 5.), None);
+    assert_eq!(motion.click(&pie, FRAME, points[0], 5.).as_deref(), Some("a"));
+    sample(&mut motion, &pie, 5., Some(points[0]));
+    assert_eq!(motion.hovered.as_deref(), Some("a"));
+    let moved = [points[0][0] + 1., points[0][1]];
+    sample(&mut motion, &pie, 7., Some(moved));
+    assert!(motion.follows());
+}
+
+#[test]
+fn a_still_chart_ends_the_hover_at_once() {
+    let (mut motion, pie, points) = settled();
+    let (sectors, moving) = motion.sample(&pie, INKS, FRAME, Some(points[0]), None, true);
+    assert_eq!(radii(&sectors), [91., 86., 86.]);
     assert!(!moving);
 }

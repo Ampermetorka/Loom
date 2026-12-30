@@ -199,3 +199,14 @@ fn a_particle_is_where_its_key_frames_put_it() {
     close(track.at(time + 0.5).1, track.at(0.5).1, 0.001);
     close(track.at(-0.5).1, track.at(time - 0.5).1, 0.001);
 }
+
+#[test]
+fn a_hover_time_outside_the_motion_keeps_to_its_first_or_last_frame() {
+    let mut hover = Hover::default();
+    hover.retarget(vec!["a".into(), "b".into()], Some("a"), 10.);
+    let last = hover.frames() - 1;
+    assert!(last > 0);
+    for (time, frame) in [(1e20, last), (-1e20, 0), (f64::INFINITY, last), (f64::NEG_INFINITY, 0), (f64::NAN, 0)] {
+        assert_eq!(hover.frame(time), frame, "{time}");
+    }
+}

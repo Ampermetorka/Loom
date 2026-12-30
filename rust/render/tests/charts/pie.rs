@@ -117,6 +117,21 @@ fn a_slice_of_a_day_moves_out_at_once_without_motion() {
 }
 
 #[test]
+fn a_closed_pie_takes_its_raised_slice_along() {
+    let mut charts = chart(HALF, "");
+    charts.surface.reduces_motion = true;
+    charts.click(DAY_FIVE);
+    charts.hover(MIDDLE.x, MIDDLE.y);
+    charts.wait(0.);
+    assert_eq!(motion(&charts).1, [0., 1.]);
+    close(&mut charts);
+    charts.click(DAY_FIVE);
+    charts.touch(Touch::Leave);
+    charts.settle();
+    assert_eq!(motion(&charts).1, [0., 0.]);
+}
+
+#[test]
 fn a_pie_that_opens_or_closes_under_a_resting_pointer_names_what_lies_there() {
     let mut charts = chart(HALF, "");
     charts.hover(MIDDLE.x, MIDDLE.y);

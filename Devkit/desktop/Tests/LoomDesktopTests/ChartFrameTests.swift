@@ -8,7 +8,16 @@ final class ChartFrameTests: ScreenTestCase {
     override var size: CGSize { CGSize(width: 321, height: 201) }
 
     private func label(_ text: String, _ face: Face, width: Double = .infinity) throws -> CGSize {
-        ChartAxisLabelLayout(textSize: try typesetter().line(text, face, Ink(0, 0, 0), width: width).size, hasIcon: false).size
+        let size = try typesetter().line(text, face, Ink(0, 0, 0), width: width).size
+        return CGSize(width: ceil(size.width + 2), height: ceil(size.height + 2))
+    }
+
+    private func centred(_ label: CGSize, in area: CGSize) -> CGRect {
+        CGRect(origin: CGPoint(x: floor((area.width - label.width) * 0.5), y: floor((area.height - label.height) * 0.5)), size: label)
+    }
+
+    private func chips(_ widths: [CGFloat]) -> [CGRect] {
+        widths.reduce(into: []) { $0.append(CGRect(x: $0.last.map { $0.maxX + 8 } ?? 16, y: 0, width: ceil($1 + 40), height: 30)) }
     }
 
     private func face(_ size: Double, _ weight: String) -> Face { Face(family: Palette.system, size: size, weight: Palette.weight(weight)) }
@@ -33,40 +42,36 @@ final class ChartFrameTests: ScreenTestCase {
     }
 
     func testAnErrorIsDrawnOnWholePointsInTheMiddle() throws {
-        let bounds = CGRect(origin: .zero, size: size), look = ".font(size: 13).color(\"secondary\")"
-        let short = ChartErrorLayout.labelFrame(in: bounds, size: try label("No data", face(13, "regular"))).offsetBy(dx: 0, dy: 1)
+        let look = ".font(size: 13).color(\"secondary\")"
+        let short = centred(try label("No data", face(13, "regular")), in: size).offsetBy(dx: 0, dy: 1)
         try assertDrawn("Chart(type: .line, series: [], x: [], loading: true, error: \"No data\")", as: text("No data", look, in: short), in: short)
         let words = "The numbers of this channel cannot be shown before it has one more subscriber"
-        let long = ChartErrorLayout.labelFrame(in: bounds, size: try label(words, face(13, "regular"), width: 287)).offsetBy(dx: 0, dy: 1)
+        let long = centred(try label(words, face(13, "regular"), width: 287), in: size).offsetBy(dx: 0, dy: 1)
         try assertDrawn("Chart(type: .line, series: [], x: [], error: \"\(words)\")", as: text(words, look + ".lineLimit(1).frame(width: 287, alignment: .leading)", in: long), in: long)
     }
 
     func testATitleIsDrawnOnWholePointsInTheMiddle() throws {
         for title in ["Growth", "Growth of the channel"] {
-            let frame = ChartHeaderLayout.titleFrame(width: size.width, size: try label(title, face(14, "bold")))
+            let frame = centred(try label(title, face(14, "bold")), in: CGSize(width: size.width, height: 40)).offsetBy(dx: 0, dy: -1)
             try assertDrawn("Chart(type: .line, series: [[\"id\": \"a\", \"name\": \"A\", \"values\": [1.0, 2.0]]], x: [1.0, 2.0], visible: [], title: \"\(title)\")", as: text(title, ".font(size: 14, weight: .bold)", in: frame), in: frame)
         }
     }
 
     func testTheZoomLabelIsDrawnInsideItsButton() throws {
-        let title = ChartHeaderLayout(options: ChartOptions()).zoomLabel, frames = ChartHeaderLayout.zoomFrames(size: try label(title, face(12, "semibold")))
-        let frame = frames.label.offsetBy(dx: frames.button.minX, dy: frames.button.minY)
+        let title = "‹ Zoom Out", size = try label(title, face(12, "semibold"))
+        let frame = CGRect(origin: CGPoint(x: 22, y: 7 + floor((26 - size.height) * 0.5)), size: size)
         try assertDrawn("Chart(type: .line, series: [[\"id\": \"a\", \"name\": \"A\", \"values\": [1.0, 2.0]]], x: [1.0, 2.0], visible: [], title: \" \", style: \"classic\", zoomable: true, zoomed: true)",
                         as: text(title, ".font(size: 12, weight: .semibold).color(\"accent\")", in: frame), in: frame)
     }
 
     func testTheNamesOfTheSeriesAreDrawnInsideTheirChips() throws {
-        let chip = face(Double(ChartLegendChip.fontSize), "medium")
-        let type = try typesetter(), series = ["Joined", "Left"].map { ChartSeries(id: $0, name: $0, color: nil, darkColor: nil, values: []) }
-        let chips = ChartLegendChip.all(for: series, visible: [true, false], width: size.width, glass: false, dark: false) {
-            type.line($0, chip, Ink(0, 0, 0)).size.width
-        }
-        XCTAssertEqual(chips.map(\.isFilled), [true, false])
-        for drawn in chips {
-            let frame = drawn.labelFrame(size: try label(drawn.title, chip)).offsetBy(dx: drawn.frame.minX, dy: drawn.frame.minY)
-            let ground = "Rect().fill(\"#34C759\").frame(width: \(drawn.frame.width), height: 30).offset(x: \(drawn.frame.minX), y: 0)"
+        let chip = face(14, "medium"), type = try typesetter()
+        let frames = chips(["Joined", "Left"].map { type.line($0, chip, Ink(0, 0, 0)).size.width })
+        for (drawn, look) in zip(frames, [(title: "✓ Joined", isFilled: true), (title: "Left", isFilled: false)]) {
+            let frame = centred(try label(look.title, chip), in: drawn.size).offsetBy(dx: drawn.minX, dy: drawn.minY)
+            let ground = "Rect().fill(\"#34C759\").frame(width: \(drawn.width), height: 30).offset(x: \(drawn.minX), y: 0)"
             try assertDrawn("ChartLegend(series: [[\"id\": \"a\", \"name\": \"Joined\", \"color\": \"#34C759\"], [\"id\": \"b\", \"name\": \"Left\", \"color\": \"#34C759\"]], visible: [\"a\"], style: \"classic\")",
-                            as: (drawn.isFilled ? ground + "\n" : "") + text(drawn.title, ".font(size: 14, weight: .medium).color(\"\(drawn.isFilled ? "#FFFFFF" : "#34C759")\")", in: frame), in: frame)
+                            as: (look.isFilled ? ground + "\n" : "") + text(look.title, ".font(size: 14, weight: .medium).color(\"\(look.isFilled ? "#FFFFFF" : "#34C759")\")", in: frame), in: frame)
         }
     }
 

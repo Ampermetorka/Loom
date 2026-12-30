@@ -166,3 +166,30 @@ mod detail_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod fixed_tests {
+    use super::fixed;
+
+    #[test]
+    fn fixed_point_takes_ties_to_the_even_digit_and_keeps_the_sign() {
+        for (value, digits, text) in [(0.0, 0, "0"), (-0.0, 2, "-0.00"), (0.5, 0, "0"), (-0.5, 0, "-0"), (1.5, 0, "2"), (-2.5, 0, "-2"), (0.05, 1, "0.1"), (0.25, 1, "0.2"), (0.125, 2, "0.12"), (0.375, 2, "0.38"), (0.0625, 3, "0.062"), (0.0005, 3, "0.001"), (0.05078125, 7, "0.0507812"), (9.5, 0, "10"), (9.95, 1, "9.9"), (9.96875, 4, "9.9688"), (99.995, 2, "100.00"), (999.9995, 3, "1000.000"), (0.00048828125, 10, "0.0004882812"), (1e-09, 10, "0.0000000010"), (4503599627370495.5, 0, "4503599627370496"), (-4503599627370495.5, 0, "-4503599627370496"), (4503599627370496.0, 1, "4503599627370496.0"), (9007199254740992.0, 0, "9007199254740992"), (1e+22, 0, "10000000000000000000000"), (-0.04, 1, "-0.0"), (7.007, 3, "7.007")] {
+            assert_eq!(fixed(value, digits), text, "{value} with {digits} digits");
+        }
+    }
+
+    #[test]
+    fn fixed_point_writes_the_ends_of_the_range() {
+        for digits in 0..=10 {
+            let zeros = format!("{:.digits$}", 0.0);
+            for tiny in [f64::from_bits(1), f64::MIN_POSITIVE] {
+                assert_eq!(fixed(tiny, digits), zeros);
+                assert_eq!(fixed(-tiny, digits), format!("-{zeros}"));
+            }
+        }
+        let largest = fixed(f64::MAX, 2);
+        assert_eq!((largest.len(), &largest[..20], &largest[largest.len() - 6..]), (312, "17976931348623157081", "368.00"));
+        assert_eq!(fixed(-f64::MAX, 2), format!("-{largest}"));
+        assert_eq!([f64::INFINITY, f64::NEG_INFINITY, f64::NAN].map(|value| fixed(value, 2)), ["inf", "-inf", "nan"]);
+    }
+}

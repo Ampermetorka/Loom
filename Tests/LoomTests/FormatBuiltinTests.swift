@@ -447,8 +447,11 @@ final class FormatBuiltinTests: XCTestCase {
             return [1_704_067_200.0, 1_719_792_000, now].flatMap { seconds in
                 let clocks = ["format.time", "format.dateTime"].map { LoomLibraries.standard.callPure($0, [.double(seconds)]).asString ?? "" }
                 let pattern = (try? eval("formatDatePattern(\(Int(seconds)), \"HH:mm\", \"en_US\", \"Asia/Tokyo\", \"current\")"))?.asString ?? ""
-                return clocks + [pattern] + [ChartMath.formatXLabel(seconds, format: .hour), ChartMath.formatXLabel(seconds, format: .auto),
-                                 ChartMath.formatDetailDate(seconds), ChartMath.formatDayTitle(seconds)]
+                let local = LoomLocaleFormatters.formatPattern(Date(timeIntervalSince1970: seconds), pattern: "HH:mm", locale: Locale(identifier: "en_US"), timeZone: LoomEnvironmentDefaults.timeZone, currentCalendar: false)
+                let labels = ["MMMd", "medium", "full"].map { look in
+                    LoomFormatters.dateLabel(.formatDate, value: seconds, args: ValueBuffer([.double(seconds), .string(look)]), locale: Locale(identifier: "en_US"), timeZone: LoomEnvironmentDefaults.timeZone).asString ?? ""
+                }
+                return clocks + [pattern, local] + labels
             }
         }
         for (former, current) in [("Asia/Calcutta", "Asia/Kolkata"), ("US/Pacific", "America/Los_Angeles"), ("Europe/Kiev", "Europe/Kyiv")] {

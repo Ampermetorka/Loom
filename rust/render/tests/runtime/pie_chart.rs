@@ -154,3 +154,68 @@ fn tiny_text_is_cut_and_never_smaller_than_one_point() {
         });
     }
 }
+
+#[test]
+fn the_characters_of_a_total_follow_each_other_and_a_space_is_narrow() {
+    labels(&[1], "1.7 GB", 2500., 2500., |pie, frame| {
+        let mut calibrated = HashSet::new();
+        let mut total_cells = None;
+        StepFills::rolling_pie(
+            pie,
+            frame,
+            |glyph, _, _, _, _| {
+                let width = match glyph {
+                    digit if digit.bytes().all(|b| b.is_ascii_digit()) && calibrated.insert(digit.to_string()) => 9.,
+                    "1" => 5.,
+                    "." => 3.,
+                    " " => 7.,
+                    "G" => 10.,
+                    _ => 8.,
+                };
+                Ok(Label { block: 1, width, height: 20., ascent: 15. })
+            },
+            |total| {
+                total_cells = Some((total.size, total.width, total.cells.to_vec()));
+                Ok(None)
+            },
+        )
+        .unwrap();
+        let cells = vec![[0., 5.], [5., 3.], [8., 8.], [16., 4.], [20., 10.], [30., 8.]];
+        assert_eq!(total_cells, Some((15., 43., cells)));
+    });
+}
+
+#[test]
+fn an_empty_total_has_no_text() {
+    labels(&[1], "", 300., 200., |pie, frame| {
+        StepFills::rolling_pie(
+            pie,
+            frame,
+            |_, _, _, _, _| Ok(Label { block: 1, width: 8., height: 14., ascent: 11. }),
+            |_| panic!("an empty total was fitted"),
+        )
+        .unwrap();
+    });
+}
+
+#[test]
+fn the_font_of_a_total_shrinks_until_the_text_fits() {
+    labels(&[1], "aaaaaaaaaa", 312.5, 312.5, |pie, frame| {
+        assert_eq!(pie.layout.total_limit(), 125.);
+        let mut fitted = None;
+        StepFills::rolling_pie(
+            pie,
+            frame,
+            |glyph, size, _, _, _| {
+                let width = if glyph == "a" { f64::from(size) } else { 0. };
+                Ok(Label { block: 1, width, height: size.into(), ascent: size.into() })
+            },
+            |total| {
+                fitted = Some((total.size, total.width));
+                Ok(None)
+            },
+        )
+        .unwrap();
+        assert_eq!(fitted, Some((12., 120.)));
+    });
+}

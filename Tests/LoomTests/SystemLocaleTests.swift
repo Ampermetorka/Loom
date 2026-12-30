@@ -98,17 +98,15 @@ final class SystemLocaleTests: XCTestCase {
         for (name, text) in ["ru_RU": "1\u{A0}234\u{A0}567", "de_DE": "1.234.567", "hi_IN": "12,34,567", "fa_IR": "۱٬۲۳۴٬۵۶۷"] {
             XCTAssertEqual(LoomStandardLibrary.groupingFormatter(locale: Locale(identifier: name)).string(from: 1_234_567), text, name)
         }
-        let ticks = ["ru_RU": "0,5", "en_US": "0.5"].map { name, text in
-            (text, ChartFormatters.withTickFormatter(isTON: false, fractionDigits: 1, locale: Locale(identifier: name)) { $0.string(from: 0.5) })
-        }
-        for (expected, text) in ticks { XCTAssertEqual(text, expected) }
     }
 
     func testChartDatesUseTheNamesAndTheOrderOfTheLocale() {
         for (name, day) in ["en_US": "Jul 1", "en_GB": "1 Jul", "de_DE": "1. Juli", "fr_FR": "1 juil.", "ru_RU": "1 июля", "ja_JP": "7月1日"] {
-            let formatter = ChartFormatters.makeDateFormatter(template: "MMMd", locale: Locale(identifier: name))
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            XCTAssertEqual(formatter.string(from: Date(timeIntervalSince1970: 1_719_817_500)), day, name)
+            let text = LoomLocaleFormatters.formatTemplate(Date(timeIntervalSince1970: 1_719_817_500), template: "MMMd", locale: Locale(identifier: name), timeZone: TimeZone(secondsFromGMT: 0)!)
+            XCTAssertEqual(text, day, name)
+        }
+        for (name, point) in ["ru_RU": ",", "en_US": "."] {
+            XCTAssertEqual(LoomLocaleFormatters.numberSeparators(locale: Locale(identifier: name)).decimal, point, name)
         }
     }
 

@@ -22,17 +22,6 @@ final class NumericBoundsHardeningTests: XCTestCase {
         XCTAssertNil(LoomWallpaperLayout.canvas(.list([.double(.nan), .double(100)]), screen: CGSize(width: 100, height: 100)))
     }
 
-    func testPieChartHoverFrameClampsExtremeAndNonFiniteTimes() {
-        var hover = PieChartHover()
-        hover.retarget(["a", "b"], selected: "a", at: 10)
-        XCTAssertGreaterThan(hover.frames, 1)
-        XCTAssertEqual(hover.frame(at: 1e20), hover.frames - 1)
-        XCTAssertEqual(hover.frame(at: -1e20), 0)
-        XCTAssertEqual(hover.frame(at: .infinity), hover.frames - 1)
-        XCTAssertEqual(hover.frame(at: -.infinity), 0)
-        XCTAssertEqual(hover.frame(at: .nan), 0)
-    }
-
     func testPointerTransformColorIndexClampsExtremeValues() {
         var motion = LoomPointerTransformState()
         let spec = LoomPointerTransformSpec(value: .record(["raw": .bool(true)]))

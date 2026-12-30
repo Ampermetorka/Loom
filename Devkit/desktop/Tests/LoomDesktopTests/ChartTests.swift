@@ -62,9 +62,9 @@ final class ChartTests: DesktopTextTestCase {
 
     private func chipFrame(_ index: Int) throws -> CGRect {
         let type = try Typesetter(palette: Palette(file: nil, name: "Day"), images: Images(icons: nil, media: nil))
-        let face = Face(family: Palette.system, size: Double(ChartLegendChip.fontSize), weight: Palette.weight("medium"))
-        let chips = ChartLegendLayout.frames(width: size.width, titles: ["Joined", "Left"]) { type.line($0, face, Ink(0, 0, 0)).size.width }
-        return chips.frames[index].offsetBy(dx: 0, dy: 298)
+        let face = Face(family: Palette.system, size: 14, weight: Palette.weight("medium"))
+        let widths = ["Joined", "Left"].map { ceil(type.line($0, face, Ink(0, 0, 0)).size.width + 40) }
+        return CGRect(x: 16 + widths.prefix(index).reduce(0) { $0 + $1 + 8 }, y: 298, width: widths[index], height: 30)
     }
 
     private func chip(_ index: Int) throws -> CGPoint {

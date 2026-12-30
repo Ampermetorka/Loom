@@ -1607,6 +1607,7 @@ ZStack { PieChart(items, text: "1.2 GB").borderColor(.background).lineWidth(1).c
         assert_eq!(scene.arts.len(), 1);
         assert_eq!(scene.arts[0].as_ref(), "star");
         assert_eq!(labels.particles.len(), 1);
+        let [x, y] = labels.bubbles[0].origin;
         let fills = StepFills::pie(
             labels,
             Frame { x: 0., y: 0., width: 300., height: 200. },
@@ -1620,6 +1621,9 @@ ZStack { PieChart(items, text: "1.2 GB").borderColor(.background).lineWidth(1).c
         )
         .unwrap();
         assert_eq!(fills.list().quads.len(), 1);
+        let plate = fills.list().quads[0].shape.frame;
+        assert_eq!((plate.width, plate.height), (6. * 7. + 16., 15. + 10.));
+        assert_eq!((plate.x, plate.y), (x - plate.width / 2., y - plate.height / 2.));
     }
     page.step_inputs(
         &[],

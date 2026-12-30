@@ -86,7 +86,7 @@ final class AccessibilityActionsTests: XCTestCase {
     func testAChartLegendTogglesItsSeries() throws {
         let host = try host("ChartLegend(series: [])"), view = try host.element()
         XCTAssertTrue(host.chartSteps(for: view).isEmpty)
-        host.shown = .chartLegend(["Joined", "Left"].map { ChartSeries(id: $0, name: $0, color: nil, darkColor: nil, values: []) }, visible: [false, true])
+        host.shown = .chartLegend(["Joined", "Left"].map { ChartSeries(id: $0, name: $0) }, visible: [false, true])
         XCTAssertEqual(host.chartSteps(for: view).map(\.name), ["Joined", "Left"])
         XCTAssertEqual(host.chartSteps(for: view).map(\.step), [.series(0), .series(1)])
         XCTAssertTrue(host.chartSteps(for: try self.host("Chart(type: .line, series: [])").element()).isEmpty)
