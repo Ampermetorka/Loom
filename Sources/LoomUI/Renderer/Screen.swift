@@ -2008,7 +2008,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let liftedRow = isLiftingRow
         if drawsRustPage { painter.scrollPaths?.follow(self) }
         if button == 0 {
-            let tap = pressedChild == nil && gestures.drag?.finishes(at: p, threshold: pressSlop) != true && painter.menu == nil && !buttonPressCancelled && !clearing && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
+            let tap = pressedChild == nil && gestures.drag?.finishes(at: p, threshold: pressSlop) != true && painter.menu == nil && !buttonPressCancelled && (!clearing || painter.pressed.map(pageClears) == true) && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
             let tab = rustHoldsTab, picks = tap || tab || (rustHoldsRow && liftedRow) || painter.pressed?.kind == .stepSlider || painter.pressed?.kind == .segments || picksChart
             let local = pointerPress?.checksWindowHit == true ? painter.pressed.flatMap { windowPointerHit($0, at: p) } : nil
             if hostedPointer(!rustHoldsRow && reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(1), .double(p.x), .double(p.y), local.map { .list([.double($0.x), .double($0.y)]) } ?? .null, .bool(!picks), .int(selectingText || swipePress ? 1 : clicks)]], at: p, modifiers: modifiers) || tab { return }
@@ -2088,7 +2088,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if gestureMouseUp(p, time: clock.now, modifiers: Self.pointerModifiers(modifiers)) || buttonPressCancelled { return }
         if clearing {
             clearing = false
-            if let (e, local) = hit(p, Self.interactive), e === pressed, clears(e, at: local) { cancelSearch(e) }
+            if let (e, local) = hit(p, Self.interactive), e === pressed, !pageClears(e), clears(e, at: local) { cancelSearch(e) }
             return
         }
         let tapsText = clicks == 1 && painter.selection?.range.isEmpty != false
@@ -2798,17 +2798,21 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         inside(p, of: e).map { FieldLayout(e, type, field: field, texts: painter.texts).character(under: $0) } ?? 0
     }
 
+    /// The page decides what the cross of a search that it types into does.
+    private func pageClears(_ e: Element) -> Bool {
+        #if LOOM_PORTABLE
+        return drawsRustPage && e.kind == .searchField && typesInPage(e)
+        #else
+        return false
+        #endif
+    }
+
     func clears(_ e: Element, at local: CGPoint) -> Bool {
         let field = painter.field.flatMap { $0.element === e ? $0 : nil } ?? pageSearch(e)
         return e.kind == .searchField && FieldLayout(e, type, field: field, texts: painter.texts).search?.cancels(at: local, scale: painter.scale) == true
     }
 
     private func cancelSearch(_ e: Element) {
-        #if LOOM_PORTABLE
-        if let shown = typedField, rustFieldElement === e {
-            return shown.text.isEmpty ? leaveRust() : edit(0, session: shown.session, range: 0..<shown.text.utf16.count, text: "", selected: nil)
-        }
-        #endif
         guard let field = painter.field, field.element === e else {
             let field = Field(e, texts: painter.texts, session: 0, since: clock.now)
             if field.edit.text.isEmpty, painter.texts.search(e) != nil {

@@ -284,6 +284,9 @@ impl PageLayout {
         if left.is_none() && self.open_searches.is_empty() {
             return Ok(());
         }
+        if self.emptied_search == focused {
+            self.emptied_search = None;
+        }
         let mut open = Vec::new();
         for id in self.open_searches.iter().copied().chain(left.filter(|id| !self.open_searches.contains(id))) {
             if let Some(e) = self.live(id)
@@ -291,7 +294,7 @@ impl PageLayout {
                 && self.layout.tree.n(e).kind == Element::SearchField
                 && !self.is_hidden(e)
                 && let Some(instance) = self.instance(e)
-                && !self.content(session, instance)?.0.is_empty()
+                && (self.emptied_search == Some(id) || !self.content(session, instance)?.0.is_empty())
             {
                 open.push(id);
             }

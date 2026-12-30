@@ -4782,6 +4782,47 @@ impl<'doc> Page<'doc> {
         result
     }
 
+    /// Empties a search that the person left, or closes it when it is empty; the keyboard stays where it is.
+    fn cancel_left_search<'t>(&mut self, identity: InstanceId, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<crate::controls::typing::Outcome<'t>> {
+        use crate::controls::typing::{Keeper, Outcome};
+        let mut outcome = Outcome { handled: true, ..Outcome::default() };
+        let Some(instance) = self.layout.mounted_instance(identity) else { return Ok(outcome) };
+        let node = self.session.instances().get(instance as usize).ok_or(Error::InvalidReference)?;
+        let props = node.properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
+        let binding = props.iter().find(|p| p.key == 37).and_then(|p| p.binding);
+        let changes = props.iter().any(|p| p.key == 36 && p.action.is_some());
+        let was_open = self.layout.search_is_open(instance, identity);
+        self.layout.emptied_search = None;
+        if !self.layout.content(&self.session, instance)?.0.is_empty() {
+            let name = self.layout.keep_draft(&self.session, instance, "")?;
+            let value = [Input::Text("")];
+            let mut events = Vec::new();
+            match binding {
+                Some(slot) => {
+                    outcome.stored = Some((Keeper::Slot(slot.0), String::new()));
+                    events.push(Event::Set(slot, Input::Text("")));
+                }
+                None => outcome.stored = name.map(|name| (Keeper::Name(name), String::new())),
+            }
+            if changes {
+                events.push(Event::UserActivation { instance, property: 36, arguments: &value });
+            }
+            self.layout.emptied_search = was_open.then_some(identity);
+            if !events.is_empty() {
+                self.session.step_with_more(&mut self.layout, &events)?;
+            }
+        }
+        if let Some(state) = &mut self.interaction && state.typing.as_ref().is_some_and(|typing| typing.identity == identity) {
+            state.typing = None;
+        }
+        if let Some(element) = self.layout.live(identity) {
+            self.layout.layout.tree.invalidate_from(element);
+        }
+        self.layout.redraw();
+        self.present_with_field(surface, host, false, None, None)?;
+        Ok(outcome)
+    }
+
     fn type_in<'t>(
         &mut self,
         input: crate::controls::typing::Typed<'t>,
@@ -4804,6 +4845,9 @@ impl<'doc> Page<'doc> {
                 self.layout.tokens.pressed = None;
             }
             return result;
+        }
+        if let Typed::CancelSearch(identity) = input {
+            return self.cancel_left_search(identity, surface, host);
         }
         if matches!(input, Typed::Key { code, .. } if navigation(code) == Some("escape"))
             && self.cancel_escape_step(surface, host)?

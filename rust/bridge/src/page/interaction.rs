@@ -472,12 +472,10 @@ fn follow_press(live: &mut super::LivePage, event: &Control<'_>, surface: Surfac
             let identity = live.pressed_search.take()?;
             if cancelled { return None; }
             let (_instance, clear) = live.page.search_clear_release(identity, point, surface.grid.factor).ok()??;
+            if live.page.focused_identity() != Some(identity) {
+                return type_into(live, Typed::CancelSearch(identity), surface);
+            }
             if clear {
-                if live.page.focused_identity() != Some(identity) {
-                    let place = live.page.search_field_place(identity).ok()??;
-                    type_into(live, Typed::Focus(Some(place), None), surface)?;
-                    if live.page.focused_identity() != Some(identity) { return None; }
-                }
                 let end = live.page.field_edit()?.length();
                 return type_into(live, Typed::Replace { range: [0, end], text: "", marked: None }, surface);
             }
@@ -2260,7 +2258,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn search_clear_click_empties_unfocused_query_then_ends_search() {
+    fn the_cross_of_a_search_without_the_keyboard_empties_it_and_takes_none() {
         let id = open(r#"state query = "cat" SearchField("Search", text: $query).frame(width: 300, height: 30)"#);
         let point = Point { x: 183., y: 50. };
         for click in 0..2 {
@@ -2273,10 +2271,49 @@ pub(super) mod tests {
             drop(guard);
             crate::with_page_snapshot(id, |s| {
                 assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "");
-                assert_eq!(s.layout.focused_field().is_some(), click == 0, "click {click}");
+                assert!(s.layout.focused_field().is_none(), "click {click}");
             }).unwrap();
         }
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn the_cross_of_a_search_that_was_left_empties_it_and_then_closes_it() {
+        use Input::{Bool, Int, List, Null, Text};
+
+        for loading in ["", ".loading(true)"] {
+            install_field_host();
+            let id = test_page(&format!(r#"
+                state query = "cat"
+                state log = ""
+                VStack(spacing: 0) {{
+                    SearchField("Search", text: $query).id("find").frame(width: 200, height: 30){loading}
+                        .onFocus {{ log = "\(log)\(focused) \(responder), " }}
+                        .onChange {{ log = "\(log)\(newValue)!, " }}
+                    Spacer()
+                }}.frame(width: 200, height: 100)
+            "#));
+            let surface = [Int(200), Int(100), Int(0), Int(1), Int(1), Int(8), Null, Int(1)];
+            let send = |x: i64, event: &[Input<'_>]| { hosted_input(id, &surface, x as f64, 15., &[List(event)]).unwrap(); };
+            let click = |x: i64| {
+                send(x, &[Int(0), Int(x), Int(15), Int(1)]);
+                send(x, &[Int(1), Int(x), Int(15), Null, Bool(false)]);
+            };
+            let mut seen = 0;
+            let mut heard = || crate::with_page_snapshot(id, |s| {
+                let text = |at: usize| s.session.values().text(s.session.state()[at]).unwrap().to_owned();
+                let log = text(1);
+                (text(0), log[std::mem::replace(&mut seen, log.len())..].to_owned(), s.layout.focused_field().is_some())
+            }).unwrap();
+            send(0, &[Int(16), Text("find"), Int(0)]);
+            send(0, &[Int(16), Int(-1)]);
+            assert_eq!(heard(), ("cat".into(), "true true, true false, ".into(), false), "{loading}");
+            click(183);
+            assert_eq!(heard(), (String::new(), "!, ".into(), false), "{loading}");
+            click(183);
+            assert_eq!(heard(), (String::new(), "false false, ".into(), false), "{loading}");
+            assert!(crate::free(id));
+        }
     }
 
     #[test]

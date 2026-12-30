@@ -271,6 +271,8 @@ pub enum Typed<'a> {
     Place { caret: Caret, extends: bool },
     Drop { point: Point, offset: Option<usize>, flags: u32 },
     Land { point: Point, offset: Option<usize>, text: &'a str },
+    /// The cross or the spinner of a search that doesn't have the keyboard.
+    CancelSearch(InstanceId),
 }
 
 impl Typed<'_> {
@@ -491,7 +493,7 @@ impl Typing {
             }
         }
         let keeps_view = match input {
-            Typed::Focus(..) | Typed::Find(..) | Typed::Drag(_) | Typed::Caret { .. } | Typed::Reach(_) | Typed::Place { .. } => true,
+            Typed::Focus(..) | Typed::Find(..) | Typed::CancelSearch(_) | Typed::Drag(_) | Typed::Caret { .. } | Typed::Reach(_) | Typed::Place { .. } => true,
             Typed::Key { code, letter, flags } => matches!(editor_command(system, code, letter, flags), None | Some("copy:")),
             Typed::Text(_) | Typed::Paste(_) | Typed::Marked { .. } | Typed::Replace { .. } | Typed::Select(_) | Typed::Unmark | Typed::Drop { .. } | Typed::Land { .. } => false,
         };
@@ -546,7 +548,7 @@ impl Typing {
                 self.editing.reset_selection();
             }
             Typed::Unmark => self.editor.edit.unmark(rules)?,
-            Typed::Focus(..) | Typed::Find(..) => {
+            Typed::Focus(..) | Typed::Find(..) | Typed::CancelSearch(_) => {
                 self.drag.release();
                 self.editor.edit.unmark(rules)?;
             }

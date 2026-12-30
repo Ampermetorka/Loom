@@ -353,7 +353,6 @@ final class SearchFieldTests: ScreenTestCase {
     }
 
     func testClearAfterBlurEmptiesThenClosesWithoutTakingTheKeyboard() throws {
-        typeInSwift()
         let screen = try open(Self.bound("cat", ".onFocus { emit(\"focus\", focused, responder) }"))
         click(screen, text)
         screen.unfocus()
@@ -364,28 +363,6 @@ final class SearchFieldTests: ScreenTestCase {
         XCTAssertEqual(value(screen), "query ")
         click(screen, button)
         XCTAssertEqual(events.last, "focus false false")
-        XCTAssertFalse(screen.editing)
-    }
-
-    func testLoadingSearchKeepsTheSpinnerAndItsHitAreaAfterBlur() throws {
-        typeInSwift()
-        let screen = try open(Self.bound("cat", ".id(\"search\").loading(true)"))
-        let e = try XCTUnwrap(screen.input("search"))
-        func search() throws -> SearchLayout {
-            try XCTUnwrap(FieldLayout(e, screen.type, field: nil, texts: screen.painter.texts).search)
-        }
-        XCTAssertNil(try search().spinner)
-        click(screen, text)
-        screen.unfocus()
-        screen.frame(size, scale: 1, time: 0)
-        XCTAssertNotNil(try search().spinner)
-        XCTAssertNil(try search().clear(scale: 1))
-        XCTAssertFalse(try search().cancels(at: CGPoint(x: 271, y: 4), scale: 1))
-        click(screen, button)
-        XCTAssertEqual(value(screen), "query ")
-        XCTAssertNotNil(try search().spinner)
-        click(screen, button)
-        XCTAssertNil(try search().spinner)
         XCTAssertFalse(screen.editing)
     }
 
