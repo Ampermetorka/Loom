@@ -2131,6 +2131,10 @@ impl ControlPage {
         Ok(controls.changes())
     }
 
+    pub(crate) fn nodes(&self) -> &[HitNode] {
+        &self.nodes
+    }
+
     pub(crate) fn targets(&self) -> &[Target] {
         &self.targets
     }

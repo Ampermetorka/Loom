@@ -1,4 +1,4 @@
-use super::{batch::Target, hit::HitNode};
+use super::{Point, batch::Target, hit::HitNode, reorder::Autoscroll};
 use crate::{
     identity::InstanceId,
     model::{Frame, Trust, Value},
@@ -242,14 +242,64 @@ impl DropChange {
     }
 }
 
+pub fn scrollable_ancestor(
+    nodes: &[HitNode],
+    targets: &[Target],
+    from: u32,
+) -> Option<InstanceId> {
+    let mut next = nodes
+        .get(from as usize)?
+        .parent
+        .filter(|&parent| parent < from);
+    while let Some(index) = next {
+        let (Some(node), Some(target)) = (nodes.get(index as usize), targets.get(index as usize))
+        else {
+            break;
+        };
+        if target.scroll.is_some_and(|scroll| scroll.furthest > 0.0) {
+            return Some(target.identity);
+        }
+        next = node.parent.filter(|&parent| parent < index);
+    }
+    None
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PendingDropScroll {
+    pub list: InstanceId,
+    pub step: f64,
+    pub point: Point,
+    pub contents: DropContents,
+    pub due: f64,
+}
+
 #[derive(Debug, Default)]
 pub struct DropTargets {
     held: Vec<InstanceId>,
+    list: Option<InstanceId>,
+    is_scrolling: bool,
+    pending: Option<PendingDropScroll>,
 }
 
 impl DropTargets {
     pub fn is_empty(&self) -> bool {
         self.held.is_empty()
+    }
+
+    pub fn list(&self) -> Option<InstanceId> {
+        self.list
+    }
+
+    pub fn due(&self) -> Option<f64> {
+        self.pending.as_ref().map(|pending| pending.due)
+    }
+
+    pub fn is_due(&self, now: f64) -> bool {
+        self.pending.as_ref().is_some_and(|pending| now >= pending.due)
+    }
+
+    pub fn is_scrolling(&self) -> bool {
+        self.is_scrolling
     }
 
     pub fn change(&self, chain: &[InstanceId], instances: &[Instance]) -> DropChange {
@@ -270,6 +320,91 @@ impl DropTargets {
 
     pub fn hold(&mut self, chain: Vec<InstanceId>) {
         self.held = chain;
+    }
+
+    pub fn scroll(
+        &mut self,
+        nodes: &[HitNode],
+        targets: &[Target],
+        instances: &[Instance],
+        point: Point,
+        contents: &DropContents,
+        now: f64,
+        frame: impl FnOnce(u32) -> Option<Frame>,
+    ) {
+        if !now.is_finite() {
+            self.pause();
+            return;
+        }
+        let place = |id: InstanceId| {
+            let at = instances
+                .iter()
+                .position(|instance| instance.identity == id)?;
+            u32::try_from(at).ok()
+        };
+        if let Some(over) = self.held.iter().rev().copied().find_map(place) {
+            self.list = scrollable_ancestor(nodes, targets, over);
+        }
+        let Some(list) = self.list else {
+            self.pause();
+            return;
+        };
+        let Some(index) = place(list) else {
+            self.pause();
+            return;
+        };
+        let Some(target) = targets.get(index as usize) else {
+            self.pause();
+            return;
+        };
+        let Some(scroll) = target.scroll else {
+            self.pause();
+            return;
+        };
+        let Some(bounds) = frame(index) else {
+            self.pause();
+            return;
+        };
+        let step = Autoscroll::step(scroll, target.insets, target.scroller_insets, point, bounds);
+        if step.abs() <= 1e-6 {
+            self.pause();
+            return;
+        }
+        if let Some(pending) = &mut self.pending {
+            pending.list = list;
+            pending.step = step;
+            pending.point = point;
+            pending.contents = contents.clone();
+            return;
+        }
+        let delay = if self.is_scrolling {
+            Autoscroll::INTERVAL
+        } else {
+            Autoscroll::PATIENCE
+        };
+        self.pending = Some(PendingDropScroll {
+            list,
+            step,
+            point,
+            contents: contents.clone(),
+            due: now + delay,
+        });
+    }
+
+    pub fn take_due(&mut self, now: f64) -> Option<PendingDropScroll> {
+        let pending = self.pending.take_if(|pending| now >= pending.due)?;
+        self.is_scrolling = true;
+        Some(pending)
+    }
+
+    pub fn pause(&mut self) {
+        self.is_scrolling = false;
+        self.pending = None;
+    }
+
+    pub fn rest(&mut self) {
+        self.pause();
+        self.list = None;
     }
 }
 

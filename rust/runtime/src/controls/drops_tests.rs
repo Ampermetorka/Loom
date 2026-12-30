@@ -214,3 +214,60 @@ fn only_shown_enabled_drop_targets_need_the_shield() {
     nodes[INNER as usize].hidden = true;
     assert_eq!(shielded(&nodes, true), [OUTER as usize, TEXT as usize]);
 }
+
+#[test]
+fn drop_scroll_resolves_nearest_scrollable_ancestor_and_follows_patience_and_interval() {
+    use super::{
+        Point,
+        drops::scrollable_ancestor,
+        reorder::Autoscroll,
+        scroll::ScrollPosition,
+    };
+    let (nodes, mut targets, instances) = page();
+    targets[OUTER as usize].scroll = Some(ScrollPosition {
+        value: 100.,
+        furthest: 500.,
+        viewport: 300.,
+        page_length: 276.,
+        horizontal: false,
+        sticks_to_bottom: false,
+    });
+    targets[INNER as usize].scroll = Some(ScrollPosition {
+        value: 0.,
+        furthest: 0.,
+        viewport: 100.,
+        page_length: 76.,
+        horizontal: false,
+        sticks_to_bottom: false,
+    });
+    assert_eq!(scrollable_ancestor(&nodes, &targets, LEAF), Some(id(OUTER)));
+    assert_eq!(scrollable_ancestor(&nodes, &targets, OUTER), None);
+    let mut held = DropTargets::default();
+    let files = DropContents::new(vec!["/a".into()], false, None, String::new());
+    let area = frame(0., 0., 400., 300.);
+    held.hold(ids(&[OUTER, INNER, LEAF]));
+    held.scroll(&nodes, &targets, &instances, Point { x: 50., y: 280. }, &files, 1.0, |_| Some(area));
+    assert_eq!(held.list(), Some(id(OUTER)));
+    assert_eq!(held.due(), Some(1.0 + Autoscroll::PATIENCE));
+    assert!(!held.is_scrolling());
+    held.scroll(&nodes, &targets, &instances, Point { x: 50., y: 290. }, &files, 1.1, |_| Some(area));
+    assert_eq!(held.due(), Some(1.0 + Autoscroll::PATIENCE));
+    assert_eq!(held.take_due(1.29), None);
+    let first = held.take_due(1.3).unwrap();
+    assert_eq!((first.list, first.step.round(), first.point), (id(OUTER), 18., Point { x: 50., y: 290. }));
+    assert!(held.is_scrolling());
+    assert_eq!(held.due(), None);
+    held.scroll(&nodes, &targets, &instances, Point { x: 50., y: 290. }, &files, 1.3, |_| Some(area));
+    assert_eq!(held.due(), Some(1.3 + Autoscroll::INTERVAL));
+    held.scroll(&nodes, &targets, &instances, Point { x: 50., y: 150. }, &files, 1.32, |_| Some(area));
+    assert_eq!(held.due(), None);
+    assert!(!held.is_scrolling());
+    assert_eq!(held.list(), Some(id(OUTER)));
+    held.hold(Vec::new());
+    held.scroll(&nodes, &targets, &instances, Point { x: 50., y: 20. }, &files, 2.0, |_| Some(area));
+    assert_eq!(held.list(), Some(id(OUTER)));
+    assert_eq!(held.due(), Some(2.0 + Autoscroll::PATIENCE));
+    held.rest();
+    assert_eq!((held.list(), held.due(), held.is_scrolling()), (None, None, false));
+}
+

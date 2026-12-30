@@ -267,3 +267,94 @@ fn finger_chooses_control_first() {
     t.control = Some((Kind::TextField, false));
     assert_eq!(t.reach(), Reach::Scroll);
 }
+
+#[test]
+fn autoscroll_pulls_only_near_an_edge_and_only_where_it_can_go_on() {
+    let frame = Frame {
+        x: 0.,
+        y: 0.,
+        width: 400.,
+        height: 300.,
+    };
+    let steps = |value: f64| -> Vec<f64> {
+        let scroll = ScrollPosition {
+            value,
+            furthest: 1760.,
+            viewport: 300.,
+            page_length: 216.,
+            horizontal: false,
+            sticks_to_bottom: false,
+        };
+        [-1., 30., 60., 90., 100., 200., 260., 280., 299., 301.]
+            .into_iter()
+            .map(|y| Autoscroll::step(scroll, [60., 0.], [0., 0.], p(50., y), frame).round())
+            .collect()
+    };
+    assert_eq!(steps(500.), [0., -24., -24., -6., 0., 0., 0., 12., 23., 0.]);
+    assert_eq!(steps(0.), [0., 0., 0., 0., 0., 0., 0., 12., 23., 0.]);
+    assert_eq!(steps(1760.), [0., -24., -24., -6., 0., 0., 0., 0., 0., 0.]);
+    let scroll = ScrollPosition {
+        value: 500.,
+        furthest: 1760.,
+        viewport: 300.,
+        page_length: 216.,
+        horizontal: false,
+        sticks_to_bottom: false,
+    };
+    assert_eq!(Autoscroll::step(scroll, [60., 0.], [0., 0.], p(401., 280.), frame), 0.);
+    assert_eq!(Autoscroll::step(scroll, [60., 0.], [0., 0.], p(400., 280.), frame), 0.);
+    assert_eq!(Autoscroll::step(scroll, [60., 0.], [0., 0.], p(50., 300.), frame), 0.);
+}
+
+#[test]
+fn autoscroll_respects_scroller_insets_narrow_zones_and_horizontal_axis() {
+    let vertical = ScrollPosition {
+        value: 100.,
+        furthest: 500.,
+        viewport: 300.,
+        page_length: 200.,
+        horizontal: false,
+        sticks_to_bottom: false,
+    };
+    let frame = Frame {
+        x: 10.,
+        y: 20.,
+        width: 400.,
+        height: 300.,
+    };
+    assert_eq!(
+        Autoscroll::step(vertical, [20., 10.], [80., 30.], p(50., 130.), frame).round(),
+        -6.
+    );
+    assert_eq!(
+        Autoscroll::step(vertical, [20., 10.], [80., 30.], p(50., 140.), frame),
+        0.
+    );
+    assert_eq!(
+        Autoscroll::step(vertical, [20., 10.], [80., 30.], p(50., 250.), frame),
+        0.
+    );
+    assert_eq!(
+        Autoscroll::step(vertical, [20., 10.], [80., 30.], p(50., 270.), frame).round(),
+        12.
+    );
+    let horizontal = ScrollPosition {
+        value: 5.,
+        furthest: 500.,
+        viewport: 80.,
+        page_length: 80.,
+        horizontal: true,
+        sticks_to_bottom: false,
+    };
+    let narrow = Frame {
+        x: 0.,
+        y: 0.,
+        width: 80.,
+        height: 200.,
+    };
+    assert_eq!(Autoscroll::distance(20., 0., 80., Autoscroll::EDGE), 0.);
+    assert_eq!(Autoscroll::distance(10., 0., 80., Autoscroll::EDGE), -10.);
+    assert_eq!(Autoscroll::step(horizontal, [0.; 2], [0.; 2], p(10., 50.), narrow), -5.);
+    assert_eq!(Autoscroll::step(horizontal, [0.; 2], [0.; 2], p(70., 50.), narrow), 6.);
+}
+

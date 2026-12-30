@@ -1479,6 +1479,7 @@ impl<'doc> Page<'doc> {
             self.interaction.as_ref().and_then(|i| i.controls.step_wake(self.surface.now)).map(|wait| self.surface.now + wait),
             self.interaction.as_ref().and_then(|i| i.controls.bar_page_due()),
             self.interaction.as_ref().and_then(|i| i.typing.as_ref()?.drag.scrolls_at()),
+            self.interaction.as_ref().and_then(|i| i.drops.due()),
             self.effects.due(),
         ]
         .into_iter()
@@ -1659,6 +1660,11 @@ impl<'doc> Page<'doc> {
         } else {
             let all: Vec<_> = events.iter().cloned().chain(thens.iter().map(|then| Event::Handler(then, &[]))).collect();
             self.step_events(&all, scrolls, surface, host, false)
+        };
+        let result = if surface.layout_only {
+            result
+        } else {
+            result.and_then(|()| self.time_drop_scroll(surface, host))
         };
         self.layout.draws_frame = false;
         let result = result.and_then(|()| self.look_again(surface, host));
@@ -3930,15 +3936,97 @@ impl<'doc> Page<'doc> {
     ) -> Result<bool> {
         self.catch_up(surface, host)?;
         if contents.kinds.is_empty() {
+            if let Some(state) = &mut self.interaction {
+                state.drops.rest();
+            }
             return Ok(false);
         }
-        if self.move_drag(Some(point), contents, surface, host)? {
-            self.move_drag(Some(point), contents, surface, host)?;
-        }
+        self.drag_over_live(point, contents, surface, host)?;
         Ok(self
             .interaction
             .as_ref()
             .is_some_and(|state| !state.drops.is_empty()))
+    }
+
+    fn drag_over_live(
+        &mut self,
+        point: Point,
+        contents: &DropContents,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<()> {
+        if self.move_drag(Some(point), contents, surface, host)? {
+            self.move_drag(Some(point), contents, surface, host)?;
+        }
+        self.scroll_drag(point, contents, surface)
+    }
+
+    fn scroll_drag(
+        &mut self,
+        point: Point,
+        contents: &DropContents,
+        surface: Surface,
+    ) -> Result<()> {
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let instances = self.session.instances();
+        let view = &state.view;
+        state.drops.scroll(
+            view.nodes(),
+            view.targets(),
+            instances,
+            point,
+            contents,
+            surface.now,
+            |instance| view.drawn_frame(instance),
+        );
+        Ok(())
+    }
+
+    fn time_drop_scroll(
+        &mut self,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<()> {
+        if !self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state.drops.is_due(surface.now))
+        {
+            return Ok(());
+        }
+        self.safely(|page| {
+            let Some(pending) = page
+                .interaction
+                .as_mut()
+                .and_then(|state| state.drops.take_due(surface.now))
+            else {
+                return Ok(());
+            };
+            let moved = if let Some(e) = page.layout.live(pending.list) {
+                page.layout.cancel_scroll(e);
+                page.slides.stop(pending.list);
+                let moved = page.layout.follow_scroll(e, pending.step);
+                if moved
+                    && page.layout.layout.tree.n(e).kind == Kind::Scroll
+                    && let Some(state) = &mut page.interaction
+                {
+                    state.controls.bars.scrolled = Some((pending.list, surface.now));
+                }
+                moved
+            } else {
+                false
+            };
+            if moved {
+                let captured = page
+                    .interaction
+                    .as_ref()
+                    .map(|state| state.controls.capture(&mut page.session));
+                page.present_with_field(surface, host, false, None, captured)?;
+                page.leave_unseen_focus(host)?;
+            }
+            page.drag_over_live(pending.point, &pending.contents, surface, host)
+        })
     }
 
     pub fn drag_left(
@@ -3947,6 +4035,9 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<()> {
+        if let Some(state) = &mut self.interaction {
+            state.drops.rest();
+        }
         self.catch_up(surface, host)?;
         self.move_drag(None, contents, surface, host)?;
         Ok(())
@@ -3959,6 +4050,9 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<bool> {
+        if let Some(state) = &mut self.interaction {
+            state.drops.rest();
+        }
         self.catch_up(surface, host)?;
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;

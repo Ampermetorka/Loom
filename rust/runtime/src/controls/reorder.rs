@@ -1,7 +1,66 @@
-use super::{Point, swift_max};
+use super::{Point, scroll::ScrollPosition, swift_max, swift_min};
 use crate::layout::tree::Kind;
 use crate::model::Frame;
 use std::ops::RangeInclusive;
+
+fn span(start: f64, size: f64) -> (f64, f64) {
+    if size < 0.0 {
+        (start + size, start)
+    } else {
+        (start, start + size)
+    }
+}
+
+pub struct Autoscroll;
+
+impl Autoscroll {
+    pub const INTERVAL: f64 = 0.05;
+    pub const PATIENCE: f64 = 0.3;
+    pub const EDGE: f64 = 40.0;
+    pub const LONGEST_STEP: f64 = 24.0;
+
+    pub fn distance(point: f64, start: f64, end: f64, edge: f64) -> f64 {
+        let zone = swift_min(edge, swift_max(0.0, (end - start) / 4.0));
+        if point < start + zone {
+            point - start - zone
+        } else {
+            swift_max(0.0, point - end + zone)
+        }
+    }
+
+    pub fn step_past(distance: f64) -> f64 {
+        swift_min(Self::LONGEST_STEP, swift_max(-Self::LONGEST_STEP, distance))
+    }
+
+    pub fn step(
+        scroll: ScrollPosition,
+        content_insets: [f64; 2],
+        scroller_insets: [f64; 2],
+        point: Point,
+        frame: Frame,
+    ) -> f64 {
+        let (min_x, max_x) = span(frame.x, frame.width);
+        let (min_y, max_y) = span(frame.y, frame.height);
+        if !(min_x < max_x
+            && min_y < max_y
+            && point.x >= min_x
+            && point.x < max_x
+            && point.y >= min_y
+            && point.y < max_y)
+        {
+            return 0.0;
+        }
+        let past = if scroll.horizontal {
+            Self::distance(point.x, min_x, max_x, Self::EDGE)
+        } else {
+            let top = swift_max(content_insets[0], scroller_insets[0]);
+            let bottom = swift_max(content_insets[1], scroller_insets[1]);
+            Self::distance(point.y, min_y + top, max_y - bottom, Self::EDGE)
+        };
+        scroll.clamp(scroll.value + Self::step_past(past * Self::LONGEST_STEP / Self::EDGE))
+            - scroll.value
+    }
+}
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Mode {
@@ -20,20 +79,12 @@ impl Mode {
         } else {
             (frame.y, frame.height)
         };
-        if size < 0. {
-            (start + size, start)
-        } else {
-            (start, start + size)
-        }
+        span(start, size)
     }
     pub fn autoscroll(self, p: Point, frame: Frame) -> f64 {
         let main = self.main(p);
         let (start, end) = self.bounds(frame);
-        if main < start {
-            main - start
-        } else {
-            swift_max(0., main - end)
-        }
+        Autoscroll::distance(main, start, end, 0.0)
     }
     pub fn target(
         self,

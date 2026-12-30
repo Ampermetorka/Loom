@@ -298,7 +298,7 @@ impl Page<'_> {
         Ok(())
     }
 
-    fn safely(&mut self, act: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+    pub(super) fn safely(&mut self, act: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let result = catch_unwind(AssertUnwindSafe(|| act(self))).unwrap_or(Err(Error::PageFault));
         self.settle(&result);
         result
