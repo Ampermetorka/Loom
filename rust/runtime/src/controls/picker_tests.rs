@@ -195,6 +195,35 @@ fn type_text_replaces_appends_and_obeys_busy_and_enabled() {
     }
     assert_eq!(s.focused, Some(1));
 }
+
+#[test]
+fn whole_number_mapping_matches_swift_for_non_decimal_digits() {
+    for (code, digit) in [
+        (0x1369, 1),   // Ethiopic digit one
+        (0x17f0, 0),   // Khmer symbol zero
+        (0x2168, 9),   // Roman numeral nine
+        (0x4e5d, 9),   // CJK nine
+        (0x1010f, 9),  // Aegean number nine
+        (0x10e60, 1),  // Rumi digit one
+        (0x1d2c9, 9),  // Kaktovik numeral nine
+        (0x1f10a, 9),  // digit nine comma
+    ] {
+        let ch = char::from_u32(code).unwrap();
+        assert_eq!(whole_number_digit(ch), Some(digit), "U+{code:04X}");
+    }
+}
+
+#[test]
+fn type_text_accepts_whole_number_characters() {
+    for (text, digit) in [("²", 2), ("⓵", 1), ("➀", 1), ("⑴", 1), ("❶", 1), ("⒈", 1)] {
+        let mut s = edit(time(9, 5, None), 0);
+        assert_eq!(
+            s.type_text(text, false, true, &FixtureCharacters),
+            Ok(Some(time(digit, 5, None))),
+            "{text}"
+        );
+    }
+}
 #[test]
 fn accessible_edits_obey_busy_and_enabled() {
     let mut s = TimePicker::default();

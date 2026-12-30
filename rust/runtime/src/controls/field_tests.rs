@@ -52,6 +52,7 @@ impl Characters for FixtureCharacters {
                 "界",
                 "国",
                 "𝟚",
+                "²",
                 "۳",
                 "４",
                 "１",
@@ -103,6 +104,11 @@ impl Characters for FixtureCharacters {
                         | '٫'
                         | '٤'
                         | '۵'
+                        | '⓵'
+                        | '➀'
+                        | '⑴'
+                        | '❶'
+                        | '⒈'
                         | '\u{85}'
                         | '\u{2028}'
                         | '\u{2029}'
