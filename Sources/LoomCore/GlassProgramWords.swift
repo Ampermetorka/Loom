@@ -302,16 +302,6 @@ struct GlassProgramWords {
         optional(p.stretch) { $0.size($1) }
     }
 
-    mutating func mask(_ mask: GlassProgramMask?) {
-        optional(mask) {
-            if $1.width <= 0 || $1.height <= 0 || $1.coverage.count != $1.width * $1.height { $0.isSound = false }
-            $0.rect($1.rect)
-            $0.integer($1.width)
-            $0.integer($1.height)
-            $0.pixels += $1.coverage
-        }
-    }
-
     mutating func canvas(_ canvas: CGSize, scale: Double, gamma: Double) {
         size(canvas)
         number(scale)

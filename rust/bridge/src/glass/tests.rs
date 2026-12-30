@@ -348,124 +348,6 @@ fn a_lens_needs_no_frame_and_gives_the_bytes_of_the_crate() {
 }
 
 #[test]
-fn every_layer_of_tabs_gives_the_bytes_of_the_crate() {
-    let size = Size::new(80.0, 40.0);
-    let tabs = Tabs {
-        tabs: TabLens::new(RECT, size, 0.5, 0.5),
-        dark: false,
-        canvas: CANVAS,
-        scale: 2.0,
-    };
-    let bar = Rect::new(40.0, 30.0, 320.0, 60.0);
-    let plan = tabs.plan(bar, 2.2).unwrap();
-    for layer in 0..5 {
-        let mut w = command(None, 4);
-        w.rect(RECT);
-        w.numbers(&[80.0, 40.0, 0.5, 0.5]);
-        w.ints(&[0]);
-        w.numbers(&[400.0, 300.0, 2.0]);
-        w.numbers(&[2.2]);
-        w.ints(&[layer]);
-        match layer {
-            0 => w.numbers(&[0.5]),
-            3 => w.ints(&[1]),
-            _ => {}
-        }
-        w.ints(&[1]);
-        w.plan(&plan);
-        let mut builder = Builder::new(Frame::window(plan.root_pixels));
-        let mut bytes = Vec::new();
-        let result = encode_result(
-            &mut builder,
-            Frame::window(plan.root_pixels),
-            |b| match layer {
-                0 => b.tab_highlight(&tabs, 0.5, 2.2),
-                1 => b.tab_backdrop(&tabs, &plan),
-                2 => b.tab_glass(&tabs, &plan),
-                3 => b.tab_content(&tabs, 1, &plan),
-                _ => b.tab_edge(&tabs, &plan),
-            },
-            &mut bytes,
-        );
-        let out = program(&w.0, &[]).unwrap();
-        if result == EncodeResult::Encoded {
-            assert_eq!(out[1..], bytes[..], "layer {layer}");
-        } else {
-            assert_eq!(out.len(), 1, "layer {layer}");
-        }
-    }
-}
-
-#[test]
-fn a_tab_ink_a_light_and_a_masked_vibrant_give_the_bytes_of_the_crate() {
-    let matrix = loom_glass::tab_ink::highlight(false);
-    let press = Press {
-        state: PressState {
-            glow_opacity: 0.5,
-            active: true,
-            ..PressState::REST
-        },
-        frame: RECT,
-        radius: 20.0,
-        dark: false,
-        highlight: None,
-        origin: None,
-        stretch: None,
-    };
-    let pressed = |w: &mut Writer| {
-        let s = &press.state;
-        w.numbers(&[s.scale, 0.0, 0.0, 90.0, 90.0, s.glow_limit]);
-        w.ints(&[0]);
-        w.numbers(&[0.5, 0.0]);
-        w.ints(&[1]);
-        w.rect(RECT);
-        w.numbers(&[20.0]);
-        w.ints(&[0, 0, 0, 0]);
-    };
-    let canvas = |w: &mut Writer| w.numbers(&[400.0, 300.0, 2.0, 2.2]);
-    let frame = [800, 600];
-
-    let mut w = command(Some(frame), 5);
-    w.numbers(&matrix);
-    w.rect(RECT);
-    w.ints(&[1]);
-    pressed(&mut w);
-    canvas(&mut w);
-    let expected = direct(frame, |b| {
-        b.tab_ink(matrix, RECT, Some(&press), CANVAS, 2.0, 2.2)
-    });
-    assert_eq!(program(&w.0, &[]).unwrap(), expected);
-
-    let mut w = command(Some(frame), 2);
-    pressed(&mut w);
-    canvas(&mut w);
-    let expected = direct(frame, |b| b.light(&press, CANVAS, 2.0, 2.2));
-    assert_eq!(program(&w.0, &[]).unwrap(), expected);
-
-    let mut w = command(Some(frame), 1);
-    w.numbers(&matrix);
-    w.numbers(&[0.0, 1.0]);
-    w.ints(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    w.ints(&[1]);
-    w.rect(RECT);
-    w.ints(&[4, 2]);
-    canvas(&mut w);
-    let coverage: Vec<u8> = (0..8).collect();
-    let mask = Mask {
-        coverage: coverage.clone(),
-        width: 4,
-        height: 2,
-        rect: RECT,
-    };
-    let vibrant = Vibrant {
-        clamp: 0.0,
-        ..Vibrant::new(matrix)
-    };
-    let expected = direct(frame, |b| b.vibrant(vibrant, Some(mask), CANVAS, 2.0, 2.2));
-    assert_eq!(program(&w.0, &coverage).unwrap(), expected);
-}
-
-#[test]
 fn what_is_drawn_before_the_rim_stands_inside_the_glass() {
     let plan = plan();
     let mut w = panel(&plan);
@@ -495,27 +377,49 @@ fn what_is_drawn_before_the_rim_stands_inside_the_glass() {
 }
 
 #[test]
-fn every_flag_of_a_vibrant_command_reaches_the_builder() {
-    let frame = [800, 600];
+fn every_flag_of_a_press_highlight_reaches_the_builder() {
+    let plan = plan();
     let matrix: [f64; 20] = std::array::from_fn(|i| f64::from(u8::from(i % 6 == 0)));
+    let mut state = PressState::REST;
+    (state.glow_opacity, state.active) = (0.5, true);
     for set in 0..4 {
-        let mut w = command(Some(frame), 1);
+        let mut w = panel(&plan);
+        w.ints(&[0, 0, 0, 0, 1]);
+        w.numbers(&[state.scale, 0.0, 0.0, 90.0, 90.0, state.glow_limit]);
+        w.ints(&[0]);
+        w.numbers(&[0.5, 0.0]);
+        w.ints(&[1]);
+        w.rect(RECT);
+        w.numbers(&[20.0]);
+        w.ints(&[0, 1]);
         w.numbers(&matrix);
         w.numbers(&[0.0, 1.0]);
         w.ints(&[0, 0, 0, 0, 0, 0]);
         w.ints(&std::array::from_fn::<i64, 4, _>(|at| i64::from(at == set)));
-        w.ints(&[0, 0]);
-        w.numbers(&[400.0, 300.0, 2.0, 2.2]);
-        let vibrant = Vibrant {
-            clamp: 0.0,
-            offscreen8: set == 0,
-            glow: set == 1,
-            direct: set == 2,
-            floors: set == 3,
-            ..Vibrant::new(matrix)
-        };
-        let expected = direct(frame, |b| b.vibrant(vibrant, None, CANVAS, 2.0, 2.2));
-        assert_eq!(program(&w.0, &[]).unwrap(), expected, "flag {set}");
+        w.ints(&[0, 0, 0]);
+        w.ints(&[7, 0, 0, 0]);
+        let mut glass = Glass::new(plan.clone());
+        glass.press.push(Press {
+            state,
+            frame: RECT,
+            radius: 20.0,
+            dark: false,
+            highlight: Some(Vibrant {
+                clamp: 0.0,
+                offscreen8: set == 0,
+                glow: set == 1,
+                direct: set == 2,
+                floors: set == 3,
+                ..Vibrant::new(matrix)
+            }),
+            origin: None,
+            stretch: None,
+        });
+        assert_eq!(
+            program(&w.0, &[]).unwrap(),
+            expected(&glass, Frame::window(plan.root_pixels)),
+            "flag {set}"
+        );
     }
 }
 

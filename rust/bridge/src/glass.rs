@@ -8,7 +8,7 @@ use crate::{LoomBridgeAnswer, bytes};
 use loom_glass::{
     CaptureFormat, Element, Foreground, Inputs, Number, Options, Point, Rect, Rgba, Rim, Scene,
     ShapeTransform, Size, Snap, Tint,
-    builder::{Builder, ContentPixels, Frame, Glass, Mask, Member, Outline, Parts, Press, Shape},
+    builder::{Builder, ContentPixels, Frame, Glass, Member, Outline, Parts, Press, Shape},
     drawing::{EncodeResult, encode_result},
     plan::Plan,
     press::PressState,
@@ -16,8 +16,6 @@ use loom_glass::{
     rect_ops,
     sdf::Step,
     segmented::{LensDraw, lens_plan},
-    tab_lens::TabLens,
-    tabs::Tabs,
     warmup,
 };
 
@@ -26,31 +24,13 @@ pub(crate) mod recipe;
 pub(crate) mod uniforms;
 
 const GLASS: u64 = 0;
-const VIBRANT: u64 = 1;
-const LIGHT: u64 = 2;
 const LENS: u64 = 3;
-const TABS: u64 = 4;
-const TAB_INK: u64 = 5;
 const WARM_UP: u64 = 7;
 const MAX_SIDE: i64 = 8192;
 const MAX_PIXELS: i64 = 16_777_216;
 const MAX_FRAME: i64 = 65_536;
 const MAX_ITEMS: usize = 16;
 const MAX_COMMANDS: usize = 64;
-
-enum Layer {
-    Highlight(f64),
-    Backdrop,
-    Glass,
-    Content(usize),
-    Edge,
-}
-
-struct Ink {
-    matrix: [f64; 20],
-    area: Rect,
-    press: Option<Press>,
-}
 
 #[derive(Clone, Copy)]
 struct Canvas {
@@ -61,11 +41,7 @@ struct Canvas {
 
 enum Command {
     Glass(Box<Glass>, Vec<Command>),
-    Vibrant(Box<Vibrant>, Option<Mask>, Canvas),
-    Light(Box<Press>, Canvas),
     Lens(LensDraw, Option<Box<Plan>>),
-    Tabs(Tabs, Layer, Option<Box<Plan>>, f64),
-    Ink(Box<Ink>, Canvas),
     WarmUp,
     Offscreen,
 }
@@ -74,12 +50,8 @@ impl Command {
     fn plan(&self) -> Option<&Plan> {
         match self {
             Self::Glass(glass, _) => Some(&glass.plan),
-            Self::Lens(_, plan) | Self::Tabs(_, _, plan, _) => plan.as_deref(),
-            Self::Vibrant(..)
-            | Self::Light(..)
-            | Self::Ink(..)
-            | Self::WarmUp
-            | Self::Offscreen => None,
+            Self::Lens(_, plan) => plan.as_deref(),
+            Self::WarmUp | Self::Offscreen => None,
         }
     }
 
@@ -90,29 +62,7 @@ impl Command {
                 glass,
                 Some(&|builder| before.iter().all(|command| command.run(builder))),
             ),
-            Self::Vibrant(vibrant, mask, c) => {
-                builder.vibrant((**vibrant).clone(), mask.clone(), c.size, c.scale, c.gamma)
-            }
-            Self::Light(press, c) => builder.light(press, c.size, c.scale, c.gamma),
             Self::Lens(draw, plan) => plan.as_ref().is_some_and(|plan| builder.lens(*draw, plan)),
-            Self::Tabs(tabs, Layer::Highlight(opacity), _, gamma) => {
-                builder.tab_highlight(tabs, *opacity, *gamma)
-            }
-            Self::Tabs(tabs, layer, plan, _) => plan.as_ref().is_some_and(|plan| match layer {
-                Layer::Highlight(_) => false,
-                Layer::Backdrop => builder.tab_backdrop(tabs, plan),
-                Layer::Glass => builder.tab_glass(tabs, plan),
-                Layer::Content(bend) => builder.tab_content(tabs, *bend, plan),
-                Layer::Edge => builder.tab_edge(tabs, plan),
-            }),
-            Self::Ink(ink, c) => builder.tab_ink(
-                ink.matrix,
-                ink.area,
-                ink.press.as_ref(),
-                c.size,
-                c.scale,
-                c.gamma,
-            ),
             Self::WarmUp => {
                 warmup::build(builder);
                 true
@@ -540,24 +490,6 @@ impl<'a> Words<'a> {
         })
     }
 
-    fn mask(&mut self) -> Option<Mask> {
-        let rect = self.rect()?;
-        let [width, height] = self.sides()?;
-        let length = usize::try_from(width * height).ok()?;
-        let (coverage, rest) = self.pixels.split_at_checked(length)?;
-        self.pixels = rest;
-        Some(Mask {
-            coverage: coverage.to_vec(),
-            width,
-            height,
-            rect,
-        })
-    }
-
-    fn label(&mut self) -> Option<Option<Mask>> {
-        self.optional(Self::mask)
-    }
-
     fn lens(&mut self) -> Option<Command> {
         let draw = LensDraw {
             rect: self.rect()?,
@@ -582,38 +514,6 @@ impl<'a> Words<'a> {
         Some(Command::Lens(draw, plan.map(Box::new)))
     }
 
-    fn tabs(&mut self) -> Option<Command> {
-        let rect = self.rect()?;
-        let size = self.size()?;
-        let [optics, progress] = self.numbers()?;
-        let tabs = Tabs {
-            tabs: TabLens::new(rect, size, optics, progress),
-            dark: self.flag()?,
-            canvas: self.size()?,
-            scale: self.number()?,
-        };
-        let gamma = self.number()?;
-        let layer = match self.next()? {
-            0 => Layer::Highlight(self.number()?),
-            1 => Layer::Backdrop,
-            2 => Layer::Glass,
-            3 => Layer::Content(usize::try_from(self.next()?).ok()?),
-            4 => Layer::Edge,
-            _ => return None,
-        };
-        let plan = self.optional(Self::plan)?.map(Box::new);
-        Some(Command::Tabs(tabs, layer, plan, gamma))
-    }
-
-    fn ink(&mut self) -> Option<Command> {
-        let ink = Ink {
-            matrix: self.numbers()?,
-            area: self.rect()?,
-            press: self.optional(Self::press)?,
-        };
-        Some(Command::Ink(Box::new(ink), self.canvas()?))
-    }
-
     fn command(&mut self, is_nested: bool) -> Option<Command> {
         match self.next()? {
             GLASS if !is_nested => {
@@ -623,18 +523,7 @@ impl<'a> Words<'a> {
                     .collect::<Option<_>>()?;
                 Some(Command::Glass(Box::new(glass), before))
             }
-            VIBRANT => {
-                let vibrant = Box::new(self.vibrant()?);
-                let mask = self.label()?;
-                Some(Command::Vibrant(vibrant, mask, self.canvas()?))
-            }
-            LIGHT => {
-                let press = Box::new(self.press()?);
-                Some(Command::Light(press, self.canvas()?))
-            }
             LENS => self.lens(),
-            TABS => self.tabs(),
-            TAB_INK => self.ink(),
             WARM_UP => Some(Command::WarmUp),
             _ => None,
         }

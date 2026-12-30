@@ -16,20 +16,6 @@ public struct GlassProgramFrame: Equatable, Sendable {
     public static func window(_ pixels: [Int]) -> GlassProgramFrame { GlassProgramFrame(originPixels: [0, 0], size: pixels) }
 }
 
-public struct GlassProgramMask {
-    public var coverage: [UInt8]
-    public var width: Int
-    public var height: Int
-    public var rect: CGRect
-
-    public init(coverage: [UInt8], width: Int, height: Int, rect: CGRect) {
-        self.coverage = coverage
-        self.width = width
-        self.height = height
-        self.rect = rect
-    }
-}
-
 public struct GlassProgramContent {
     public var rgba: [UInt8]
     public var width: Int
@@ -227,15 +213,6 @@ public final class GlassProgramBuilder {
         depth -= 1
         words.closeList(outer)
         return settle()
-    }
-
-    @discardableResult
-    public func vibrant(_ v: MetalGlassVibrant, mask: GlassProgramMask? = nil, canvas: CGSize, scale: Double, gamma: Double) -> Bool {
-        command(1) {
-            $0.vibrant(v)
-            $0.mask(mask)
-            $0.canvas(canvas, scale: scale, gamma: gamma)
-        }
     }
 
     @discardableResult
