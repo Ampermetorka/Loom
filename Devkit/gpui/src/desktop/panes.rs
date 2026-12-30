@@ -755,7 +755,7 @@ mod tests {
     }
 
     fn image(id: u32, tint: u32, side: f32) {
-        media::loom_image_paint(id, 0., 0., 0., side, side, 0., 0., side, side, 0., 0., 0., 0., tint, 1., 1.);
+        media::loom_image_paint(id, 0., 0., 0., side, side, 0., 0., side, side, 0., 0., 0., 0., tint, 1., 1., None);
     }
 
     fn pattern(id: u32) {

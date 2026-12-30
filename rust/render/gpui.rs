@@ -1041,6 +1041,7 @@ impl<'a> Batch<'a> {
                 (f64::from(p.opacity) * opacity) as f32
             },
             p.grows,
+            None,
         );
         super::loom_smooth_corners(false);
         scene_batch::note(&p, drawn || unseen);

@@ -15,6 +15,7 @@ pub(super) enum Draw {
     Arc(Arc),
     Inline(u64, Option<Rc<Frame>>),
     Picture(u32, crate::desktop::media::Draw, extern "C" fn(u32, f64) -> f64),
+    Parked(Rc<crate::desktop::media::ParkedStill>),
     #[cfg(feature = "desktop")]
     Scene(SceneStep),
     #[cfg(feature = "desktop")]
@@ -204,6 +205,20 @@ impl Stage {
         }
     }
 
+    pub(super) fn park(&mut self, still: crate::desktop::media::ParkedStill) {
+        let start = self.frame.items.len();
+        let (draw, wait, smooth) = still.sample(0.);
+        if let Some(draw) = draw {
+            if smooth { self.curve = gpui::CornerCurve::Continuous; }
+            self.push(Some(draw.bounds), Shape::Image(draw));
+        }
+        if !wait.is_finite() { return; }
+        if let Some([item]) = self.frame.items.get(start..) && self.can_play() {
+            self.add_part(Draw::Parked(Rc::new(still)), item.clip, start..start + 1, wait);
+            #[cfg(feature = "capture")]
+            crate::desktop::window::image_pace(wait);
+        }
+    }
     fn play_image(&mut self, start: usize, texture: u32, wait: f64, step: impl FnOnce(crate::desktop::media::Draw) -> Draw) -> u32 {
         if !self.can_play() || !(0. ..f64::INFINITY).contains(&wait) { return 0; }
         let Some(data) = crate::desktop::media::still(texture) else { return 0 };
@@ -382,6 +397,7 @@ impl Part {
             Draw::Host(_) | Draw::Inline(..) => self.clip,
             Draw::Arc(arc) => arc.reach(stage)?,
             Draw::Picture(_, draw, _) => draw.bounds.intersect(&draw.image),
+            Draw::Parked(_) => self.clip,
             #[cfg(feature = "desktop")]
             Draw::Loop(_, draw) => draw.bounds.intersect(&draw.image),
             #[cfg(feature = "desktop")]
@@ -461,6 +477,14 @@ impl Part {
             Draw::Inline(..) => unreachable!(),
             Draw::Host(draw) => draw(self.number, time - staged_at()),
             Draw::Arc(arc) => arc.play(time),
+            Draw::Parked(still) => {
+                let (draw, wait, smooth) = still.sample(time - staged_at());
+                if let Some(draw) = draw {
+                    super::loom_smooth_corners(smooth);
+                    super::image(draw);
+                }
+                wait
+            }
             Draw::Picture(texture, image, update) => {
                 let wait = update(self.number, time - staged_at());
                 if let Some(data) = crate::desktop::media::still(*texture) {

@@ -144,7 +144,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         (fallbackReason, drawsRustPage, awaitsFrame) = (nil, true, false)
         if parent == nil { closeStaleMenu() }
         if frameRoot === self, flights != nil || painter.menu != nil || painter.closingMenu != nil {
-            flights?.paint(on: canvas, in: self)
+            flights?.placeStills(on: canvas, in: self)
             painter.editMenus(on: canvas)
         }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
@@ -1019,7 +1019,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         self.flights = flights
         painter.flightsPaint = { [unowned self] canvas in
             guard frameRoot === self else { return }
-            flights.paint(on: canvas, in: self)
+            flights.placeStills(on: canvas, in: self)
             for screen in documents where screen.painter.flights != nil {
                 screen.painter.animations.end()
             }

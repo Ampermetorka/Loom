@@ -176,7 +176,7 @@ fn show(part: &Part, time: f64) {
     match *part {
         Part::Block([x, y, w, h], radius, color) => loom_quad(x, y, w, h, radius, radius, radius, radius, color, 0., 0),
         Part::Rounded([x, y, w, h]) => {
-            DRAWN.set(loom_image_paint(PICTURE.get(), 0., x, y, w, h, x, y, w, h, 3., 3., 3., 3., 0, 1., 1.));
+            DRAWN.set(loom_image_paint(PICTURE.get(), 0., x, y, w, h, x, y, w, h, 3., 3., 3., 3., 0, 1., 1., None));
         }
         Part::Glass(side) => assert!(loom_glass(shift_program(side, 0.).as_slice().into())),
         Part::Frost([x, y, w, h], radius, opacity) => {
@@ -247,7 +247,7 @@ fn show(part: &Part, time: f64) {
         Part::BlurOpen => loom_blur_begin(),
         Part::BlurClose(sigma) => assert!(loom_blur_end(sigma)),
         Part::ClipOpen([x, y, w, h]) => loom_clip_push(x, y, w, h),
-        Part::Picture(id, [x, y, w, h]) => assert!(media::loom_image_paint(id, 0., x, y, w, h, x, y, w, h, 0., 0., 0., 0., 0, 1., 1.)),
+        Part::Picture(id, [x, y, w, h]) => assert!(media::loom_image_paint(id, 0., x, y, w, h, x, y, w, h, 0., 0., 0., 0., 0, 1., 1., None)),
         Part::ClipClose => loom_clip_pop(),
         Part::Text(words, [x, y, scale], opacity, ink) => loom_text_paint(text_of(words), 0, x, y, scale, opacity, ink > 0, ink),
         Part::Moving(x, y) => moving(x, y, time),

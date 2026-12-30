@@ -1168,6 +1168,10 @@ impl DesktopPages {
         self.split = split;
     }
 
+    pub(crate) fn image_clips(&self) -> Vec<RoundedRect> {
+        self.clips.clone()
+    }
+
     pub(crate) fn clip(&mut self, clip: RoundedRect) -> bool {
         let fits = self.clips.len() < super::MAX_GROUP_DEPTH && clip.rect.positive();
         if fits {

@@ -6,9 +6,9 @@ use loom_motion::{Curve, CurveKind, modal};
 pub struct DropLook {
     duration: f64,
     fade: f64,
-    span: f64,
-    opacity: f64,
-    scale: f64,
+    pub span: f64,
+    pub opacity: f64,
+    pub scale: f64,
     zoom: bool,
 }
 pub fn drop_look(scale: f64, duration: f64, fade: f64, spring: bool, elapsed: f64) -> DropLook {

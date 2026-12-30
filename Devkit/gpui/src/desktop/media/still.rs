@@ -216,7 +216,7 @@ mod tests {
         let id = loom_image_from((&PIXELS[..]).into(), 2);
         assert_eq!((loom_image_state(id), loom_image_width(id), loom_image_height(id)), (1, 2, 2));
         assert_eq!(read(id, 16).unwrap(), PIXELS);
-        assert!(loom_image_paint(id, 3., 0., 0., 2., 2., 0., 0., 2., 2., 0., 0., 0., 0., 0, 1., 1.));
+        assert!(loom_image_paint(id, 3., 0., 0., 2., 2., 0., 0., 2., 2., 0., 0., 0., 0., 0, 1., 1., None));
         assert_eq!(read(id, 16).unwrap(), PIXELS);
         reset();
         stage::reset();

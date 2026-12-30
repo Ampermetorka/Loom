@@ -324,7 +324,7 @@ enum DesktopDocumentTests {
                         let picRect = layout.topDownPicture(index), id = index < imageIDs.count ? imageIDs[index] : 0
                         if id != 0 {
                             _ = loom_image_paint(id, 0, Float(picRect.minX), Float(picRect.minY), Float(picRect.width), Float(picRect.height),
-                                                 Float(picRect.minX), Float(picRect.minY), Float(picRect.width), Float(picRect.height), 0, 0, 0, 0, 0, 1, 1)
+                                                 Float(picRect.minX), Float(picRect.minY), Float(picRect.width), Float(picRect.height), 0, 0, 0, 0, 0, 1, 1, nil)
                         }
                     }
                 } catch { sheetError = error }

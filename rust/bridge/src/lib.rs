@@ -252,6 +252,7 @@ mod menu_stack;
 mod surface_menu;
 mod find_text;
 mod flight;
+pub use flight::drop_look;
 mod access;
 mod navigation;
 mod glass;
