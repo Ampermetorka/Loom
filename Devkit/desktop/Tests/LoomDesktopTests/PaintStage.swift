@@ -36,6 +36,8 @@ class PaintStage {
         return (opacity, blur)
     }
 
+    var hasTransitions: Bool? { screen.hostedPage.map { $0.observe([.string("transitioning")])?.firstFlag == true } }
+
     var leavingCount: Int? {
         guard var answer = screen.hostedPage?.observe([.string("transitionState")]), answer.byte() != nil else { return nil }
         return answer.count()

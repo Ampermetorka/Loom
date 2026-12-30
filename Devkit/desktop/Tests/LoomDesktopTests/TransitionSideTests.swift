@@ -239,7 +239,7 @@ final class TransitionSideTests: XCTestCase {
                 stage.draw(time)
                 XCTAssertEqual(stage.soft, [], transition)
             }
-            XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, false)
+            XCTAssertEqual(stage.hasTransitions, false)
             stage.draw(3, on: false)
             stage.draw(3.1)
             XCTAssertEqual(stage.soft, [], transition)

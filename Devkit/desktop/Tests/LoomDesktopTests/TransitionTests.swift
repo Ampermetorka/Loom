@@ -344,13 +344,13 @@ final class TransitionTests: ScreenTestCase {
     func testNothingIsArrangedWhileNothingLeaves() throws {
         let stage = try Stage(column)
         stage.draw(0)
-        XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, false)
+        XCTAssertEqual(stage.hasTransitions, false)
         XCTAssertEqual(stage.leavingCount, 0)
         stage.draw(1, on: false)
-        XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, true)
+        XCTAssertEqual(stage.hasTransitions, true)
         XCTAssertEqual(stage.leavingCount, 1)
         stage.draw(3)
-        XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, false)
+        XCTAssertEqual(stage.hasTransitions, false)
         XCTAssertEqual(stage.leavingCount, 0)
     }
 
@@ -500,7 +500,7 @@ final class TransitionTests: ScreenTestCase {
             XCTAssertEqual(stage.draw(0), [Drawn(name: "a", alpha: 1, rect: full)])
             try XCTUnwrap(stage.session.runtime.root.children.first).dirty = []
             XCTAssertEqual(stage.draw(1, on: true, animated: 1), [Drawn(name: "a", alpha: 1, rect: full)])
-            XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, false)
+            XCTAssertEqual(stage.hasTransitions, false)
         }
     }
 
@@ -528,7 +528,7 @@ final class TransitionTests: ScreenTestCase {
         stage.session.runtime.set("rows", .list(([0, 99] + Array(2..<10)).map(Value.int)))
         stage.screen.skipNextAppearances()
         XCTAssertEqual(stage.draw(1).filter { $0.name == "1" || $0.alpha != 1 }, [])
-        XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, false)
+        XCTAssertEqual(stage.hasTransitions, false)
     }
 
     func testOnlyTheShownAlternativeFadesOut() throws {
