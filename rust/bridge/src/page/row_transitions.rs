@@ -121,6 +121,93 @@ fn marks(pictures: &[Picture]) -> Vec<Picture> {
 }
 
 #[test]
+fn a_lifted_exit_restores_its_own_scale() {
+    lifted_exit(true);
+}
+
+#[test]
+fn a_lifted_exit_preserves_its_composited_photo() {
+    lifted_exit(false);
+}
+
+fn lifted_exit(scaled: bool) {
+    let parent = if scaled { ".scale(0.5)" } else { "" };
+    let raised = if scaled { r#"Image("raised").frame(width: 40, height: 40).zIndex(1)"# } else { "" };
+    let mut stage = Stage::open(&format!(r#"
+        state on = true
+        ZStack(alignment: .topLeading) {{
+            if on {{
+                ZStack(alignment: .topLeading) {{
+                    ZStack(alignment: .topLeading) {{
+                        Image("text").frame(width: 40, height: 40).id("text").transition("|fade/1/linear+blur8+lift")
+                    }}.padding(leading: 10, top: 20)
+                    Image("photo").frame(width: 40, height: 40).id("photo")
+                }}{parent}.transition("|fade/0.2/linear").id("block")
+            }}
+            Image("next").frame(width: 40, height: 40).id("next")
+            {raised}
+        }}.fillWidth().fillHeight()
+    "#));
+    stage.size = [100.; 2];
+    let before = stage.drawn(0., &[]);
+    assert_eq!(&names(&before)[..3], ["text", "photo", "next"]);
+    stage.drawn(1., &[("on", Bool(false))]);
+    let early = stage.drawn(1.1, &[]);
+    let later = stage.drawn(1.5, &[]);
+    if scaled {
+        assert_eq!(names(&later), ["next", "text", "raised"]);
+        let first = before[0].frame;
+        let lifted = later[1].frame;
+        near(first.width, 20.);
+        near(lifted.width, 40.);
+        near(lifted.height, 40.);
+        near(lifted.x + 20., first.x + 10.);
+        near(lifted.y + 20., first.y + 10.);
+    } else {
+        assert_eq!(names(&early), ["photo", "next", "text"]);
+        assert_eq!(early[0], half_shown(&before[1..2])[0]);
+        assert_eq!(early[1], before[2]);
+        near(early[2].alpha, 0.9);
+        assert_eq!(early[2].frame, before[0].frame);
+        assert_eq!(names(&later), ["next", "text"]);
+        assert_eq!(later[1], half_shown(&before[..1])[0]);
+    }
+    let end = stage.drawn(2.1, &[]);
+    assert_eq!(names(&end), names(&before[2..]));
+    assert_eq!(stage.wake(), None);
+}
+
+#[test]
+fn a_lifted_exit_keeps_the_scale_of_a_surviving_ancestor() {
+    let mut stage = Stage::open(r#"
+        state on = true
+        ZStack(alignment: .topLeading) {
+            if on {
+                ZStack(alignment: .topLeading) {
+                    Image("text").frame(width: 40, height: 40).transition("|fade/1/linear+blur8+lift")
+                    Image("photo").frame(width: 40, height: 40)
+                }.scale(0.5).transition("|fade/0.2/linear")
+            }
+            Image("next").frame(width: 40, height: 40)
+        }.fillWidth().fillHeight().scale(0.5).transition("|fade/1/linear")
+    "#);
+    stage.size = [100.; 2];
+    let before = stage.drawn(0., &[]);
+    let first = before[0].frame;
+    near(first.width, 10.);
+    stage.drawn(1., &[("on", Bool(false))]);
+    let later = stage.drawn(1.5, &[]);
+    assert_eq!(names(&later), ["next", "text"]);
+    let lifted = later[1].frame;
+    near(lifted.width, 20.);
+    near(lifted.height, 20.);
+    near(lifted.x + 10., first.x + 5.);
+    near(lifted.y + 10., first.y + 5.);
+    assert_eq!(stage.drawn(2.1, &[]), before[2..]);
+    assert_eq!(stage.wake(), None);
+}
+
+#[test]
 fn a_content_transition_container_takes_no_exit() {
     let mut stage = Stage::ready(r#"
         state on = true

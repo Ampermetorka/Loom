@@ -1393,7 +1393,7 @@ fn sliced<Draw: FnMut(&mut Batch<'_>, Range<usize>) -> Result<(), Error>>(
         for (range, element) in &source.matched {
             matched.push((items(range)?, *element));
         }
-        for view in source.lifted.iter().map(|&at| &scene.exits.sources[at]) {
+        for view in source.lifted.iter().map(|lift| &scene.exits.sources[lift.index]) {
             let span = batch.marks.lifted.iter().rev().find(|(_, id)| *id == view.id).map(|(span, _)| span.clone());
             matched.extend(span.filter(|span| start <= span.start && span.end <= end).map(|span| (span, view.element)));
         }

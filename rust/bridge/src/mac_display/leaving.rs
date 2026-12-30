@@ -298,7 +298,7 @@ impl Tree {
             let Some(back) = space(&spaces, |range| range.start < source.start && source.end <= range.end).inverse() else { continue };
             self.exits.push((source.id, start, end, back));
             self.entered.extend(source.entered.map(|pose| (source.id, pose)));
-            let lifted = source.lifted.iter().map(|&at| &scene.exits.sources[at]).map(|view| (view.start..view.end, view.element));
+            let lifted = source.lifted.iter().map(|lift| &scene.exits.sources[lift.index]).map(|view| (view.start..view.end, view.element));
             for (range, element) in source.matched.iter().cloned().chain(lifted) {
                 let (Some(&start), Some(&end)) = (marks.get(range.start), marks.get(range.end)) else { continue };
                 let nodes = self.nodes[start as usize..end as usize].iter();

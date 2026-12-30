@@ -127,7 +127,7 @@ impl Art {
                 let group = pictures[start..end].iter().map(|(index, picture)| {
                     let matched = source.matched.iter().find(|(range, _)| range.contains(index));
                     let child = matched.map(|(_, child)| *child).or_else(|| {
-                        source.lifted.iter().map(|&at| &scene.exits.sources[at])
+                        source.lifted.iter().map(|lift| &scene.exits.sources[lift.index])
                             .find(|view| (view.start..view.end).contains(index)).map(|view| view.element)
                     });
                     (picture.clone(), child)
