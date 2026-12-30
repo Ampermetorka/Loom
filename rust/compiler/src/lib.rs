@@ -197,3 +197,6 @@ pub fn contract_with_resources(
 ) -> Result<contract::Contract, CompileError> {
     codegen::contract(source, options, Some(resources))
 }
+
+#[cfg(test)]
+mod date_compile_tests;
