@@ -4709,6 +4709,89 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), paused: true) {
 }
 
 #[test]
+fn a_material_updates_both_inputs_but_only_asks_for_an_asset_in_the_app() {
+    use loom_render::scene_pictures::{FillPicture, ScenePictures, ShownTexture};
+    use loom_runtime::page::{Page, Surface};
+    let bytes = compiled(r##"
+shader glaze """
+LOOM_MATERIAL(glaze) {
+    return half4(inputs.sample0(float2(0.5, 0.5)).r, inputs.sample1(float2(0.5, 0.5)).g, 0, 1);
+}
+"""
+Scene3D(camera: ["position": [0, 0, 3], "target": [0, 0, 0]]) {
+    Mesh(.box).size([9, 9, 1]).material(.shader("glaze", textures: [
+        ["width": 1, "height": 1, "values": [1]],
+        ["asset": "paint", "filter": "trilinear"]
+    ]))
+}.frame(width: 20, height: 20)
+"##);
+    let surface = Surface { viewport: Size { width: 20., height: 20. }, ..Surface::default() };
+    for trust in [Trust::App, Trust::User] {
+        let page = Page::open_bytes(&bytes, trust, &[], &[], surface, &mut Room).unwrap();
+        let snap = page.snapshot().unwrap();
+        let mut pictures = ScenePictures::default();
+        for green in [0, 255, 0] {
+            pictures.await_sprite();
+            let mut asked = 0;
+            pictures.prepare_with_sprites(&snap, 1., true, |_, _| Ok(None), |_| None, |texture| {
+                assert_eq!(texture.id, "paint");
+                assert_eq!(texture.asset, Some([20., 20.]));
+                assert!(texture.is_reduced);
+                asked += 1;
+                let picture = FillPicture::new(1, 1, &[0, green, 0, 255], true);
+                Ok(Some(ShownTexture { picture, ..Default::default() }))
+            }).unwrap();
+            assert_eq!(asked, usize::from(trust == Trust::App));
+            let image = &pictures.images()[0];
+            let at = (10 * image.width + 10) * 4;
+            let expected = if trust == Trust::App { green } else { 0 };
+            assert_eq!(&image.pixels[at..at + 4], &[255, expected, 0, 255], "{trust:?}");
+        }
+    }
+}
+
+#[test]
+fn a_rebuilt_material_drops_a_picture_that_has_become_hidden() {
+    use loom_render::scene_pictures::{FillPicture, ScenePictures, ShownTexture};
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let bytes = compiled(r##"
+state hidden = false
+shader glaze """
+LOOM_MATERIAL(glaze) { return half4(inputs.sample0(float2(0.5, 0.5)).rgb, 1); }
+"""
+HStack(spacing: 0) {
+    ZStack {
+        Rect().fill("#00FF00").frame(width: 20, height: 20).id("art").hidden(hidden)
+    }.frame(width: 20, height: 20)
+    Scene3D(camera: ["position": [0, 0, 3], "target": [0, 0, 0]]) {
+        Mesh(.box).size([9, 9, 1]).material(.shader("glaze", textures: [["element": "art"]]))
+    }.frame(width: 20, height: 20)
+}.frame(width: 40, height: 20)
+"##);
+    let surface = Surface { viewport: Size { width: 40., height: 20. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let mut pictures = ScenePictures::default();
+    let green = FillPicture::new(1, 1, &[0, 255, 0, 255], false).unwrap();
+    let mut draw = |page: &Page<'_>| {
+        let snap = page.snapshot().unwrap();
+        pictures.prepare_with_sprites(&snap, 1., true, |_, _| Ok(None), |_| None, |texture| {
+            let source = loom_render::runtime::texture_source(&snap, texture.consumer, texture.id);
+            Ok(source.map(|_| ShownTexture { picture: Some(green.clone()), ..Default::default() }))
+        }).unwrap();
+        let image = &pictures.images()[0];
+        let at = (10 * image.width + 10) * 4;
+        <[u8; 4]>::try_from(&image.pixels[at..at + 4]).unwrap()
+    };
+    assert_eq!(draw(&page), [0, 255, 0, 255]);
+    let first = page.revision().unwrap();
+    for hidden in [true, false, true] {
+        page.step(&[Event::Set(SlotId(0), Input::Bool(hidden))], &[], surface, &mut Room).unwrap();
+    }
+    assert!(page.revision().unwrap() > first + 1);
+    assert_eq!(draw(&page), [0, 0, 0, 255]);
+}
+
+#[test]
 fn glossy_mesh_binds_a_named_texture_only_in_a_trusted_scene() {
     use loom_render::scene_pictures::{PanelTexture, ScenePictures};
     use loom_runtime::page::{Page, Surface};

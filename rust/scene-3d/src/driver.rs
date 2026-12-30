@@ -281,6 +281,16 @@ impl Driver {
             is_commanded: false,
         }
     }
+    pub fn material_textures(&mut self) -> impl Iterator<Item = (
+        &[Option<loom_runtime::display::ShaderTexture>; 2],
+        &mut Option<crate::FillPictures>,
+    )> {
+        self.materials.values_mut().filter_map(|program| {
+            let inputs = program.inputs.as_mut()?;
+            Some((&inputs.textures, &mut inputs.pictures))
+        })
+    }
+
     pub fn texture(&mut self, name: &str, texture: Option<&loom_raster_3d::Texture>) {
         self.picture.texture(name, texture)
     }

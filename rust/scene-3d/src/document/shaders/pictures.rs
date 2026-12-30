@@ -210,7 +210,7 @@ pub(super) fn sample_layer(image: &FillImage, at: [f32; 2], size: [f32; 2]) -> C
     color
 }
 
-pub(super) fn sample(texture: Option<&ShaderTexture>, picture: Option<&FillPicture>, uv: [f32; 2], detail: Detail) -> Color {
+pub(crate) fn sample(texture: Option<&ShaderTexture>, picture: Option<&FillPicture>, uv: [f32; 2], detail: Detail) -> Color {
     let Some(texture) = texture.filter(|_| uv.iter().all(|v| v.is_finite())) else { return [0.; 4] };
     match &texture.source {
         TextureSource::Numbers { width, height, values } if *width > 0 && *height > 0 => {

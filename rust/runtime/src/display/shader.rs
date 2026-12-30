@@ -996,7 +996,7 @@ fn read_instances(
     Ok(Some(Arc::from(out)))
 }
 
-fn read_textures(
+pub fn read_textures(
     values: Values<'_>,
     value: Value,
     trusted: bool,

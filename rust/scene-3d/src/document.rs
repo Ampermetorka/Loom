@@ -854,7 +854,7 @@ impl DocumentScene {
                     .or_else(|| r.text("material"))
                     .unwrap_or("lambert");
                 if kind == "shader" {
-                    if let Some(program) = material::MaterialProgram::read(mat, &mut self.programs)
+                    if let Some(program) = material::MaterialProgram::read(mat, &mut self.programs, self.trust)
                     {
                         self.driver.materials.insert(element.key, program);
                     }

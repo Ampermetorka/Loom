@@ -336,7 +336,7 @@ impl ScenePictures {
     }
 
     fn named_pictures(
-        &mut self,
+        awaits: &mut bool,
         consumer: u32,
         textures: &[Option<ShaderTexture>; 2],
         size: [f64; 2],
@@ -356,7 +356,7 @@ impl ScenePictures {
             if let Some(found) = named_texture(NamedTexture { consumer, id, is_reduced, asset })? {
                 *shown = found.picture;
                 pictures.is_moving |= found.is_moving;
-                self.awaits |= found.is_awaited;
+                *awaits |= found.is_awaited;
                 shows_element |= asset.is_none();
             }
         }
@@ -517,7 +517,7 @@ impl ScenePictures {
                     let inputs = if program.textures.iter().any(Option::is_some) {
                         let magnitude = turns.scale(scene, snapshot.layout, window, scale);
                         let size = [shell.frame.width, shell.frame.height];
-                        let (pictures, _) = self.named_pictures(cmd.element, &program.textures, size, magnitude, &mut named_texture)?;
+                        let (pictures, _) = Self::named_pictures(&mut self.awaits, cmd.element, &program.textures, size, magnitude, &mut named_texture)?;
                         Some(std::array::from_fn(|i| {
                             crate::shader_texture::Texture::from_input(program.textures[i].as_ref()?, pictures.shown[i].as_ref())
                         }))
@@ -550,7 +550,7 @@ impl ScenePictures {
                         .as_ref()
                         .and_then(|spec| self.atlas(spec, scale));
                     let element = snapshot.session.instances().get(cmd.instance as usize).map(|v| v.identity);
-                    let (mut pictures, shows_element) = self.named_pictures(cmd.element, &program.textures, size, magnitude, &mut named_texture)?;
+                    let (mut pictures, shows_element) = Self::named_pictures(&mut self.awaits, cmd.element, &program.textures, size, magnitude, &mut named_texture)?;
                     if shows_element && self.fills.changes(element, program, size, magnitude, &pictures) {
                         pictures.is_moving = true;
                     }
@@ -717,7 +717,20 @@ impl ScenePictures {
                         has_other_sprites = true;
                     }
                 }
-                let independent = index >= composed_until && panels.is_empty() && state.sprites.is_empty() && state.models == 0 && world.fixed.is_none() && !world.host_ticks;
+                let mut has_material_inputs = false;
+                let mut material_changed = false;
+                for (textures, current) in world.document.driver.material_textures() {
+                    has_material_inputs = true;
+                    let (pictures, _) = Self::named_pictures(
+                        &mut self.awaits, cmd.element, textures, [frame.width, frame.height], magnitude, &mut named_texture,
+                    )?;
+                    self.sharpens |= pictures.is_moving;
+                    material_changed |= current.as_ref().is_none_or(|old| old.shown != pictures.shown);
+                    *current = Some(pictures);
+                }
+                let independent = !has_material_inputs && index >= composed_until
+                    && panels.is_empty() && state.sprites.is_empty() && state.models == 0
+                    && world.fixed.is_none() && !world.host_ticks;
                 if !panels.is_empty() {
                     let mut pictures = Vec::with_capacity(panels.len());
                     for (id, element, scale) in panels {
@@ -742,7 +755,7 @@ impl ScenePictures {
                 let lively = drawn.lively;
                 state.alone = independent && !drawn.snapshot.has_bodies() && !drawn.picture.view.ascii && !drawn.reads_time &&
                     !["tick", "fixedTick", "animationEvent", "hover3d", "contact3d", "collision3d"].iter().any(|h| snapshot.session.has_handler(h));
-                let is_same = is_same && (elapsed == 0. || !lively);
+                let is_same = is_same && !material_changed && (elapsed == 0. || !lively);
                 if native {
                     let picture = drawn.picture;
                     let motion = picture.view.clouds_moving && picture.view.light.clouds.is_some()

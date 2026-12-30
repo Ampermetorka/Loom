@@ -1,6 +1,8 @@
 use super::*;
 use loom_raster_3d::{MaterialPoint, MaterialShader};
-use loom_shader_program::{Input, Kind, Machine};
+use loom_runtime::display::{ShaderTexture, read_textures};
+use loom_shader_program::{Image, Input, Kind, Machine};
+use shaders::pictures::{FillPictures, sample};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 impl DocumentScene {
@@ -40,12 +42,19 @@ impl<const N: usize> Machines<N> {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct Inputs {
+    pub textures: [Option<ShaderTexture>; 2],
+    pub pictures: Option<FillPictures>,
+}
+
 pub(crate) struct MaterialProgram {
+    pub inputs: Option<Box<Inputs>>,
     executor: Arc<Executor>,
     args: [V4; 8],
 }
 impl MaterialProgram {
-    pub(super) fn read(r: Record<'_>, programs: &mut shaders::Programs) -> Option<Self> {
+    pub(super) fn read(r: Record<'_>, programs: &mut shaders::Programs, trust: Trust) -> Option<Self> {
         let name = r.text("_0").or_else(|| r.text("name"))?;
         let executor = if let Some(executor) = programs.materials.get(name) {
             executor.clone()
@@ -60,7 +69,15 @@ impl MaterialProgram {
             programs.materials.insert(name.to_owned(), executor.clone());
             executor
         };
+        let inputs = r.get("textures").and_then(|value| {
+            let (textures, _, _) = read_textures(r.values, value, trust == Trust::App).ok()?;
+            textures.iter().any(Option::is_some).then(|| Box::new(Inputs {
+                textures,
+                pictures: None,
+            }))
+        });
         Some(Self {
+            inputs,
             executor,
             args: shaders::arguments(r),
         })
@@ -81,6 +98,7 @@ impl MaterialProgram {
         let local_eye = local_camera(model, eye);
         Some(Arc::new(BoundMaterial {
             executor: self.executor.clone(),
+            inputs: self.inputs.clone(),
             light: [
                 x,
                 y,
@@ -114,6 +132,7 @@ fn local_camera(model: Matrix, eye: V) -> V {
 }
 
 struct BoundMaterial {
+    inputs: Option<Box<Inputs>>,
     executor: Arc<Executor>,
     light: V4,
     viewport: [f32; 2],
@@ -170,7 +189,18 @@ impl BoundMaterial {
             Input::SurfaceLocalView,
             &lanes(&points, |p| unit(sub(self.local_eye, p.local))),
         );
-        machine.run(u32::MAX)
+        let Some(inputs) = &self.inputs else {
+            return machine.run(u32::MAX);
+        };
+        machine.run_with(u32::MAX, &mut |image, uv, detail| {
+            let index = match image {
+                Image::Input0 => 0,
+                Image::Input1 => 1,
+                _ => return [0.; 4],
+            };
+            let picture = inputs.pictures.as_ref().and_then(|pictures| pictures.shown[index].as_ref());
+            sample(inputs.textures[index].as_ref(), picture, uv, detail)
+        })
     }
 }
 fn lanes<const N: usize, const M: usize>(
@@ -231,6 +261,7 @@ fn bound(source: &str, name: &str) -> BoundMaterial {
     let program = loom_compiler::shader::compile(source, name).unwrap_or_else(|e| panic!("{e:?}"));
     let machine = Machine::<1>::new(&program).unwrap();
     BoundMaterial {
+        inputs: None,
         executor: Arc::new(Executor {
             cost: machine.cost(),
             single: Machines::new(machine),

@@ -1103,7 +1103,7 @@ ZStack {
     }
 
     #[cfg(feature = "capture")]
-    fn sampled_element(reader: &str, child: Option<bool>) -> [[u8; 4]; 2] {
+    fn sampled_element(reader: &str, child: Option<bool>, hidden: bool) -> [[u8; 4]; 2] {
         use super::super::{DesktopPages, Placing, Surface};
         use crate::desktop::{stage, window::tests::page_config};
         use loom_compiler::{Options, Trust as CompileTrust, libraries::Libraries};
@@ -1118,7 +1118,11 @@ ZStack {
                 Rect().fill("#0000FF").frame(width: 10, height: 20).id("blue")
             }"##
         };
+        let hide = if hidden { ".hidden(true)" } else { "" };
         let source = format!(r##"
+shader glaze """
+LOOM_MATERIAL(glaze) {{ return half4(inputs.sample0(float2(0.75, 0.5)).rgb, 1); }}
+"""
 shader tint """
 LOOM_COLOR_EFFECT(tint) {{ return half4(inputs.sample0(position / u.size)) * color.a; }}
 """
@@ -1127,7 +1131,7 @@ LOOM_LAYER_EFFECT(over) {{ return half4(inputs.sample0(position / u.size)) * lay
 """
 HStack(spacing: 0) {{
     ZStack {{
-        {art}.frame(width: 20, height: 20).id("art")
+        {art}.frame(width: 20, height: 20).id("art"){hide}
     }}.frame(width: 20, height: 20).opacity({opacity})
     {reader}
 }}.frame(width: 40, height: 20).background("#000000")
@@ -1182,7 +1186,7 @@ HStack(spacing: 0) {{
         let expected = [[255, 0, 0, 255], [0, 0, 255, 255]];
         for effect in [r#"colorEffect("tint""#, r#"layerEffect("over""#] {
             let reader = format!(r##"Rect().fill("#FFFFFF").frame(width: 20, height: 20).{effect}, textures: [["element": "art"]])"##);
-            assert_eq!(sampled_element(&reader, None), expected, "{effect}");
+            assert_eq!(sampled_element(&reader, None, false), expected, "{effect}");
         }
     }
 
@@ -1193,7 +1197,7 @@ HStack(spacing: 0) {{
             Rect().fill("#FFFFFF").frame(width: 10, height: 20).layerEffect("over", textures: [["element": "blue"]])
             Rect().fill("#FFFFFF").frame(width: 10, height: 20).layerEffect("over", textures: [["element": "red"]])
         }"##;
-        assert_eq!(sampled_element(reader, None), [[0, 0, 255, 255], [255, 0, 0, 255]]);
+        assert_eq!(sampled_element(reader, None, false), [[0, 0, 255, 255], [255, 0, 0, 255]]);
     }
 
     #[cfg(feature = "capture")]
@@ -1201,9 +1205,28 @@ HStack(spacing: 0) {{
     fn effects_do_not_sample_a_protected_child() {
         for effect in [r#"colorEffect("tint""#, r#"layerEffect("over""#] {
             let reader = format!(r##"Rect().fill("#FFFFFF").frame(width: 20, height: 20).{effect}, textures: [["element": "art"]])"##);
-            assert_eq!(sampled_element(&reader, Some(true)), [[0, 0, 0, 255]; 2], "{effect}");
-            assert_eq!(sampled_element(&reader, Some(false)), [[0, 255, 0, 255]; 2], "{effect}");
+            assert_eq!(sampled_element(&reader, Some(true), false), [[0, 0, 0, 255]; 2], "{effect}");
+            assert_eq!(sampled_element(&reader, Some(false), false), [[0, 255, 0, 255]; 2], "{effect}");
         }
+    }
+
+    #[cfg(feature = "capture")]
+    const MATERIAL: &str = r#"Scene3D(camera: ["position": [0, 0, 3], "target": [0, 0, 0]]) {
+        Mesh(.box).size([9, 9, 1]).material(.shader("glaze", textures: [["element": "art", "wrap": "zero"]]))
+    }.frame(width: 20, height: 20)"#;
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn element_input_reaches_the_material_of_a_scene() {
+        assert_eq!(sampled_element(MATERIAL, None, false), [[0, 0, 255, 255]; 2]);
+        assert_eq!(sampled_element(MATERIAL, None, true), [[0, 0, 0, 255]; 2]);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_material_cannot_sample_a_protected_child() {
+        assert_eq!(sampled_element(MATERIAL, Some(true), false), [[0, 0, 0, 255]; 2]);
+        assert_eq!(sampled_element(MATERIAL, Some(false), false), [[0, 255, 0, 255]; 2]);
     }
 
     #[cfg(feature = "capture")]
