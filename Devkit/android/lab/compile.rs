@@ -42,10 +42,11 @@ fn install(lab: &Path, out: &Path, desktop: &Path) -> io::Result<()> {
         let mut source = source.replace(entry, &timed);
         if env::var_os("CARGO_FEATURE_PORTABLE").is_some() {
             let run = "    HOOKS.set(Some(Hooks { frame, input: Some(Input { mouse, scroll, key }) }));";
-            let place = "    show_rust_page(handle, |page| page.place(handle, surface,";
-            assert!(source.contains(run) && source.contains(place));
+            let place = "    frame_log::count(frame_log::Work::Placed);";
+            assert!(source.contains(run));
+            assert_eq!(source.matches(place).count(), 1);
             source = source.replacen(run, &format!("    if super::runtime_render::lab::android::portable::register(frame, STEP.get()) {{ return true; }}\n{run}"),1)
-              .replace(place, &format!("    use super::runtime_render::lab::android;\n    let _record = android::measure(android::RECORD);\n    let x = x + android::portable::offset();\n{place}"));
+              .replace(place, &format!("{place}\n    use super::runtime_render::lab::android;\n    let _record = android::measure(android::RECORD);\n    let x = x + android::portable::offset();"));
         }
         fs::write(window, source)?;
     }
