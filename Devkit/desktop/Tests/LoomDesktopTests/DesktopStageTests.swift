@@ -1212,7 +1212,7 @@ final class DesktopStageTests: LayerWindowTestCase {
             settle()
             let view = try XCTUnwrap(menu?.levels.first?.content)
             XCTAssertTrue(stage.screen.nestedScreens.contains { $0 === view.surface })
-            XCTAssertEqual((stage.screen.runtime.value(of: "views")?.asList ?? []).compactMap { $0.fields?["scaleX"]?.asDouble }.min() ?? 0, scale, accuracy: 0.01)
+            XCTAssertEqual(Double(view.superview?.shownScale.width ?? 0), scale, accuracy: 0.01)
             let row = view.convert(view.rect(of: try XCTUnwrap(view.element(id: "menu.1"))), to: nil)
             for (kind, button) in [(1, 0), (0, 1)] as [(UInt32, UInt32)] { mouse(kind, Float(row.midX), Float(row.midY), button, 1, 0) }
             XCTAssertNil((view.surface as? Screen)?.painter.leftPress, "a press that stays on its row")

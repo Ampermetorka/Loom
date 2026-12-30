@@ -2455,7 +2455,7 @@ public final class DesktopStage: LoomWindowSystem {
             pointed = window.root.hitTest(p).map { hit in sequence(first: hit, next: \.superview).first { $0 is LoomView || $0 is LoomPresentationHost } ?? hit }
         }
         guard !isCovered, let pointed else { return p }
-        return sequence(first: pointed, next: \.superview).filter { $0.shownScale != CGSize(width: 1, height: 1) }.reduce(p) { p, view in
+        return sequence(first: pointed, next: \.superview).filter { view in view.shownScale != CGSize(width: 1, height: 1) && !tracks.contains { $0.view == UInt64(UInt(bitPattern: ObjectIdentifier(view))) && [5, 7, 8].contains($0.property) } }.reduce(p) { p, view in
             let at = view.convert(p, from: nil), shown = view.shownFrame, scaled = CGPoint(x: shown.minX + at.x * view.shownScale.width, y: shown.minY + at.y * view.shownScale.height)
             return view.superview?.convert(view.centerTurn?.apply(scaled, around: CGPoint(x: shown.midX, y: shown.midY)) ?? scaled, to: nil) ?? p
         }
