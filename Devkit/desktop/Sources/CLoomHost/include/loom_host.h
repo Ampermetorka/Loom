@@ -396,8 +396,6 @@ static inline bool loom_panel_copy(uint32_t id, void *_Nonnull data, size_t leng
     return length > 0 && loom_panel_read(id, (LoomMaskBuffer){(uint8_t *)data, length});
 }
 void loom_panel_close(uint32_t id);
-void loom_reveal_begin(void);
-bool loom_reveal_end(float w, float h, float radius, bool inverted, float a, float b, float c, float d, float x, float y);
 bool loom_pixels_paint(LoomPixels bgra, uint32_t width, float x, float y, float w, float h, float ix, float iy, float iw, float ih, float tl, float tr, float br, float bl, float opacity);
 static inline bool loom_pixels_draw(const uint8_t *_Nonnull data, size_t length, uint32_t width, float x, float y, float w, float h, float ix, float iy, float iw, float ih, float tl, float tr, float br, float bl, float opacity) {
     return length > 0 && loom_pixels_paint((LoomPixels){data, length}, width, x, y, w, h, ix, iy, iw, ih, tl, tr, br, bl, opacity);

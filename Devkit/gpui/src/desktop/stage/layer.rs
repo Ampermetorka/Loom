@@ -1221,7 +1221,7 @@ mod tests {
 mod shots {
     use super::*;
     use super::super::{STAGE, loom_blend, loom_clip_pop, loom_clip_push, loom_group_begin, loom_group_end, loom_group_next, loom_path_begin, loom_path_close, loom_path_fill, loom_path_line, loom_path_move, loom_quad, loom_smooth_corners, loom_text_paint};
-    use super::super::soft::{loom_reveal_begin, loom_reveal_end, loom_turn_begin, loom_turn_end};
+    use super::super::soft::{reveal_begin, reveal_end, loom_turn_begin, loom_turn_end};
     use crate::desktop::{blend::capture::{near, quad, shot, shot_at}, glass::loom_glass, text::{loom_text_begin, loom_text_end, loom_text_line, loom_text_span}};
     use std::cell::Cell;
 
@@ -1415,10 +1415,9 @@ mod shots {
         }
         fn mask(w: f32, h: f32, radius: f32, smooth: bool) {
             quad(0., 0., 80., 0xffffffff);
-            loom_reveal_begin();
+            reveal_begin();
             quad(0., 0., 80., 0x000000ff);
-            loom_smooth_corners(smooth);
-            assert!(loom_reveal_end(w, h, radius, false, 1., 0., 0., 1., 10., 10.));
+            assert!(reveal_end([w, h], radius, smooth, false, [1., 0., 0., 1., 10., 10.]));
         }
         let shots = [
             (shot("smooth", 80., || view(60., 60., 16.)), shot("masked", 80., || mask(60., 60., 16., true)), shot("round", 80., || mask(60., 60., 16., false))),
