@@ -5317,6 +5317,31 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_tap_that_changes_the_page_opens_a_popover_at_another_named_view() {
+        use Input::{Bool, Double, Int, Null, Text};
+        let id = open(r#"state taps = 0
+        VStack(spacing: 0) {
+            Rect().frame(width: 200, height: 50).id("badge")
+            Rect().frame(width: 200, height: 50).id("change").onTap { taps = taps + 1; emit("pick", "badge") }
+            Rect().frame(width: 200, height: 10 + taps)
+        }"#);
+        let revision = || crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let shown = revision();
+        assert!(super::super::page_presented(id, shown));
+        let anchor = |name, scope| super::super::queries::query(id, &[Text("popoverAnchor"), Text(name), Null, Double(0.), scope]);
+        let badge = anchor("badge", Null).unwrap();
+        asked(id, &[Int(0), Int(100), Int(75), Int(1)]);
+        asked(id, &[Int(1), Int(100), Int(75), Null, Bool(false)]);
+        assert_ne!(revision(), shown);
+        assert_eq!(anchor("badge", Text("opening")).as_ref(), Some(&badge));
+        assert!(anchor("badge", Bool(true)).is_none());
+        assert!(anchor("badge", Null).is_none());
+        asked(id, &[Int(7)]);
+        assert!(anchor("badge", Text("opening")).is_none());
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_menu_pick_anchors_the_named_row_around_the_pressed_button() {
         use Input::{Bool, Int, Null, Text};
         let id = open(r#"VStack(spacing: 0) {
