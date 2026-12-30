@@ -18,14 +18,13 @@ final class HiddenFieldRecordTests: DesktopTextTestCase {
 
     private func whatIsPrinted(_ body: () throws -> Void) throws -> String {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        XCTAssertTrue(FileManager.default.createFile(atPath: file.path, contents: nil))
+        let stream = try XCTUnwrap(fopen(file.path, "w"))
         defer { try? FileManager.default.removeItem(at: file) }
-        let handle = try FileHandle(forWritingTo: file)
         fflush(nil)
         let kept = [dup(1), dup(2)]
-        dup2(handle.fileDescriptor, 1)
-        dup2(handle.fileDescriptor, 2)
-        defer { try? handle.close() }
+        dup2(fileno(stream), 1)
+        dup2(fileno(stream), 2)
+        defer { fclose(stream) }
         do {
             defer {
                 fflush(nil)
