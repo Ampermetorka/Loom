@@ -1416,7 +1416,7 @@ public final class DesktopStage: LoomWindowSystem {
         pageClock = input.reducesMotion || !screen.drawsRustPage ? 0 : LoomHostMotion.pageClock
         tracks.removeAll(keepingCapacity: true)
         collect(window.root, at: .zero, clip: viewport, opacity: 1, into: &placed)
-        let carries = !tracks.isEmpty && !placed.indices.contains(where: { index in
+        let carries = pageClock != 0 && !tracks.isEmpty && !placed.indices.contains(where: { index in
             guard let pane = placed[index].pane, (pane as? PaintedPane)?.picture == nil else { return false }
             return tracks.contains { $0.end > index && ($0.first <= index || placed[$0.first..<$0.end].contains { $0.host?.coversPanes == true }) }
         }) && tracks.allSatisfy { track in
@@ -1470,7 +1470,7 @@ public final class DesktopStage: LoomWindowSystem {
             let layers = inPlace[ObjectIdentifier(view)] ?? []
             for (element, _, parts) in layers {
                 let name = Painter.source(element), key = id + ".layer." + name
-                if let part = parts.first, let child = part.document, part.fills(element.frame.size) { surface.inLayers[name] = show(child, as: part.id); continue }
+                if let part = parts.first, let child = part.document, parts.count == 1, part.fills(element.frame.size) { surface.inLayers[name] = show(child, as: part.id); continue }
                 guard let slot = before[key] ?? (try? Screen(document: screen.runtime.document, title: "", size: element.frame.size, state: [:])) else { continue }
                 if before[key] == nil { (slot.embedded, slot.paintsBackground, slot.passesThroughNonInteractive) = (screen.embedded, false, true) }
                 slot.images.host = screen.images.host
@@ -1819,6 +1819,7 @@ public final class DesktopStage: LoomWindowSystem {
     private func putInPlace(_ document: LoomView) -> Set<ObjectIdentifier> {
         guard document.paintsDocument, document.surface is Screen else { return [] }
         if let known = inPlace[ObjectIdentifier(document)] { return Set(known.map(\.view)) }
+        let outside = tracks.count
         var standing: [(element: Element, view: ObjectIdentifier, parts: [Placed])] = []
         for (element, view, visible) in document.hostedLayersInPlace where !view.isHidden && view.shownMask == nil && !Self.isSunk(view) {
             let placed: [Placed] = view.parts(in: visible) { collect(view.hosted, at: .zero, clip: visible, opacity: 1, into: &$0) }
@@ -1827,6 +1828,7 @@ public final class DesktopStage: LoomWindowSystem {
             guard placed.allSatisfy({ $0.appendInPlace(to: &parts) }) else { continue }
             standing.append((element, ObjectIdentifier(view), parts))
         }
+        if tracks.count > outside { pageClock = 0 }
         inPlace[ObjectIdentifier(document)] = standing
         return Set(standing.map(\.view))
     }

@@ -691,9 +691,19 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, p
         found.shift[1] += offset.y;
     }
     let path_scale = found.path_scale.filter(|_| !has_projection).unwrap_or(1.);
-    let keeps_bounds = media && !found.unsupported && !found.moves && !has_projection && cube.is_none() && path_scale >= 0.;
-    let scale = if keeps_bounds { path_scale * found.media_scale.unwrap_or(1.) } else { path_scale };
-    found.unsupported |= found.media_scale.is_some() && !keeps_bounds && !has_projection;
+    let keeps_bounds = media
+        && !found.unsupported
+        && (controls || !found.moves)
+        && !has_projection
+        && cube.is_none()
+        && path_scale >= 0.;
+    let scale = if keeps_bounds {
+        path_scale * found.media_scale.unwrap_or(1.)
+    } else {
+        path_scale
+    };
+    found.unsupported |=
+        found.media_scale.is_some() && (!keeps_bounds || found.moves) && !has_projection;
     frame.x += found.shift[0] + pad.leading * scale;
     frame.y += found.shift[1] + pad.top * scale;
     frame.width = (frame.width - pad.horizontal() * scale).max(0.);
@@ -1108,6 +1118,47 @@ fn a_media_scale_composes_with_the_parent_scroll_path() {
     let number = |i: usize| f64::from_le_bytes(flat[i..i + 8].try_into().unwrap());
     assert_eq!([25, 33, 41, 49].map(number), [0., 20., 5., 10.]);
     assert!(crate::free(id));
+}
+
+#[test]
+fn a_scaled_media_layer_keeps_its_drawing_bounds_under_keyframes() {
+    use super::{
+        Output,
+        motion_tests::{packet, test_page},
+        queries, step,
+    };
+    for keys in [
+        "",
+        ".keyframes(scale: [1, 1], times: [0, 1], duration: 1)",
+        ".keyframes(x: [6, 6], times: [0, 1], duration: 1)",
+    ] {
+        let id = test_page(&format!(
+            r#"ZStack(alignment: .topLeading) {{
+            ZStack {{ ZStack {{ Media("code").frame(width: 40, height: 24) }}{keys} }}.frame(width: 40, height: 24).scale(0.5).offset(x: 20, y: 10)
+        }}.fillWidth().fillHeight()"#
+        ));
+        assert_eq!(
+            step(id, Some(&packet(None, None)), Output::Advance).state,
+            crate::DONE
+        );
+        let kinds = [Input::Int(Kind::Media as i64)];
+        let bytes = queries::query(
+            id,
+            &[
+                Input::Text("mediaSlots"),
+                Input::List(&kinds),
+                Input::Int(0),
+                Input::Bool(true),
+            ],
+        )
+        .unwrap();
+        let slot = &bytes[24..];
+        let number = |i: usize| f64::from_le_bytes(slot[i..i + 8].try_into().unwrap());
+        assert_eq!([21, 29, 37, 45].map(number), [20., 10., 40., 24.], "{keys}");
+        assert_eq!(slot[61] & 132, 128, "{keys}");
+        assert_eq!([70, 78].map(number), [1., 0.5], "{keys}");
+        assert!(crate::free(id));
+    }
 }
 
 #[test]
