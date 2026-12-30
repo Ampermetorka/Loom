@@ -91,6 +91,33 @@ fn list_and_mockup_follow_the_folder() {
 }
 
 #[test]
+fn a_folder_offers_the_same_names_as_swift() {
+    let root = scratch("names");
+    let folder = MockupFolder::checkout(&root);
+    let long = "a".repeat(128);
+    let too_long = "a".repeat(129);
+    let offered = ["Gamma", long.as_str(), "x-1_2.v1", "e\u{301}", "漢字"];
+    let refused = ["Beta.LOOM", too_long.as_str(), "👩\u{200d}👩\u{200d}👧", "bad name"];
+    for name in offered.iter().chain(&refused) {
+        fs::write(folder.directory().join(format!("{name}.loom")), "").unwrap();
+    }
+    fs::rename(folder.directory().join("Beta.LOOM.loom"), folder.directory().join("Beta.LOOM")).unwrap();
+    let names: Vec<String> = folder.list().into_iter().map(|m| m.name).collect();
+    assert_eq!(names, offered);
+    for name in offered {
+        assert_eq!(folder.mockup(name).unwrap().source, folder.directory().join(format!("{name}.loom")));
+    }
+    for name in refused.iter().chain(&["Beta", "Beta.LOOM.loom", "Gamma.loom", ""]) {
+        assert_eq!(folder.mockup(name), None, "{name}");
+    }
+    assert!(is_valid_name("a."));
+    assert!(is_valid_name("Ⅷ"));
+    assert_eq!(Presentation::resolve(Some("modal "), &Record::empty()), Presentation::Page);
+    let accented = record(&[("presentation", Value::String("modal\u{301}".into()))]);
+    assert_eq!(Presentation::resolve(None, &accented), Presentation::Page);
+}
+
+#[test]
 fn image_names_are_owned_by_the_mockup_prefix() {
     let root = scratch("images");
     let folder = MockupFolder::checkout(&root);

@@ -544,4 +544,101 @@ mod registry {
         registry.run_due(Duration::from_millis(1000));
         assert_eq!(registry.compilations("home"), 2);
     }
+
+    #[test]
+    fn observers_hear_only_what_really_changed() {
+        let root = checkout();
+        let home = screen(&root, "home");
+        fs::write(&home, "one").unwrap();
+        let base = root.canonicalize().unwrap();
+        for folder in ["Resources", "ru.lproj"] {
+            fs::create_dir_all(base.join(folder)).unwrap();
+        }
+        let read = |name: &'static str| {
+            let path = base.join(name);
+            move || fs::read_to_string(&path).ok()
+        };
+        let (prelude, libraries, strings) = (
+            read("Resources/prelude.loom"),
+            read("libraries.json"),
+            read("ru.lproj/Localizable.strings"),
+        );
+        let options = Options {
+            prelude_path: Some("Resources/prelude.loom".into()),
+            libraries: b"standard".to_vec(),
+            libraries_path: Some("libraries.json".into()),
+            theme_override_path: Some("theme.json".into()),
+            read_prelude: Box::new(prelude),
+            read_libraries: Box::new(move || libraries().map(String::into_bytes)),
+            read_strings: Box::new(move || {
+                let table = strings()?
+                    .lines()
+                    .filter_map(|line| line.split_once('='))
+                    .map(|(key, value)| (key.into(), value.into()))
+                    .collect();
+                Some([("ru".to_string(), table)].into())
+            }),
+            ..Options::default()
+        };
+        let mut registry = LiveRegistry::new(&root, options, Script::default());
+        registry.register("home", &root.join("bundle.loom"));
+        let heard = Rc::new(RefCell::new([0; 4]));
+        let _observers = [".appearance", ".mocks", ".libraries", ".prelude"]
+            .iter()
+            .enumerate()
+            .map(|(at, id)| {
+                let heard = heard.clone();
+                registry
+                    .revisions
+                    .subscribe(id, move || heard.borrow_mut()[at] += 1)
+            })
+            .collect::<Vec<_>>();
+        let mut step = |name: &str, text: Option<&str>, expected: [u32; 4], compilations: u64| {
+            let path = base.join(name);
+            match text {
+                Some(text) => fs::write(&path, text).unwrap(),
+                None => fs::remove_file(&path).unwrap(),
+            }
+            deliver(&mut registry, &[path.to_string_lossy().into_owned()], false);
+            assert_eq!(
+                (*heard.borrow(), registry.compilations("home")),
+                (expected, compilations),
+                "{name}: {text:?}"
+            );
+            (
+                registry.declarations_changed(),
+                registry.localized("k1", "ru").map(str::to_string),
+            )
+        };
+        step(
+            "theme.json",
+            Some(r##"{"colors": {"a": "#fff"}}"##),
+            [1, 0, 0, 0],
+            1,
+        );
+        step(
+            "theme.json",
+            Some(r##"{"colors": {"a": "#fff"}, "extra": [1, 2]}"##),
+            [1, 0, 0, 0],
+            1,
+        );
+        step("theme.json", Some("{"), [1, 0, 0, 0], 1);
+        step("theme.json", None, [2, 0, 0, 0], 1);
+        let strings = "ru.lproj/Localizable.strings";
+        assert_eq!(
+            step(strings, Some("k1=два\n"), [3, 0, 0, 0], 1),
+            (false, Some("два".into()))
+        );
+        step(strings, Some("k1=два\n"), [3, 0, 0, 0], 1);
+        let mock = "packages/App/Sources/App/home.mock.json";
+        step(mock, Some("{}"), [3, 1, 0, 0], 1);
+        step(mock, None, [3, 2, 0, 0], 1);
+        assert!(step("libraries.json", Some("x1"), [3, 2, 1, 0], 2).0);
+        step("libraries.json", Some("x1"), [3, 2, 1, 0], 2);
+        assert!(!step("libraries.json", Some("standard"), [3, 2, 2, 0], 3).0);
+        let prelude = "Resources/prelude.loom";
+        step(prelude, Some("// p1"), [3, 2, 2, 1], 4);
+        step(prelude, Some("// p1"), [3, 2, 2, 1], 4);
+        step(prelude, None, [3, 2, 2, 2], 5);
+    }
 }

@@ -115,15 +115,14 @@ impl Replay<'_> {
     }
 }
 
-fn differences(recorded: &str, stops: bool) -> (usize, usize, usize) {
-    let (mut steps, mut wrong, mut jumped) = (0, 0, 0);
+fn replayed(recorded: &str) -> (usize, usize) {
+    let (mut steps, mut jumped) = (0, 0);
     let jumps = JUMPS_FROM_THE_SHOWN_ROWS.lines();
     let jumps: Vec<_> = jumps.map(|line| line.split_once(" or from the shown rows ").unwrap()).collect();
     for recorded in recorded.split("page 4c4f").skip(1) {
         let mut lines = recorded.lines();
         let page = bytes(&format!("4c4f{}", lines.next().unwrap()));
         let mut replay = None;
-        let mut lost = false;
         for line in lines {
             if let Some(mirrored) = line.strip_prefix("open ") {
                 let document = decode(&page, DecodeProfile::Bundled).unwrap();
@@ -134,10 +133,6 @@ fn differences(recorded: &str, stops: bool) -> (usize, usize, usize) {
                 page.layout.right_to_left = mirrored == "true";
                 session.show(&mut page, &mut Cells, VIEWPORT).unwrap();
                 replay = Some(Replay { page, session, turns: 0 });
-                lost = false;
-                continue;
-            }
-            if lost {
                 continue;
             }
             let replay = replay.as_mut().unwrap();
@@ -149,27 +144,13 @@ fn differences(recorded: &str, stops: bool) -> (usize, usize, usize) {
             acts.split(';').filter(|a| !a.is_empty()).for_each(|a| replay.act(a));
             let answer = replay.frame(time.parse().unwrap());
             steps += 1;
-            if answer != expected {
-                assert!(!stops, "step {steps}: {step}\n rust  {answer}\n expected {expected}");
-                println!("step {steps}: {step}\n rust  {answer}\n expected {expected}");
-                wrong += 1;
-                lost = true;
-            }
+            assert_eq!(answer, expected, "step {steps}: {step}");
         }
     }
-    (steps, wrong, jumped)
+    (steps, jumped)
 }
 
 #[test]
 fn a_page_goes_where_swift_goes_for_the_same_requests() {
-    let (steps, _, jumped) = differences(SWIFT, true);
-    assert_eq!((steps, jumped), (810, 11));
-}
-
-#[test]
-#[ignore = "takes a recording of the Swift reference"]
-fn a_recording_is_the_same() {
-    let path = std::env::var("LOOM_SCROLLS").unwrap();
-    let (steps, wrong, _) = differences(&std::fs::read_to_string(path).unwrap(), false);
-    println!("{steps} steps, {wrong} runs differ");
+    assert_eq!(replayed(SWIFT), (810, 11));
 }

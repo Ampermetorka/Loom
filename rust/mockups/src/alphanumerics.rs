@@ -1,4 +1,4 @@
-// Generated on the Mac by tools/proof/mockups/alphanumerics.swift from CharacterSet.alphanumerics; the proof compares every scalar.
+// Generated on the Mac by tools/proof/mockups/alphanumerics.swift from CharacterSet.alphanumerics.
 pub(crate) const RANGES: &[(u32, u32)] = &[
     (0x30, 0x39),
     (0x41, 0x5a),
