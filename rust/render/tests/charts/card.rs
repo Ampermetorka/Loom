@@ -398,11 +398,11 @@ fn a_range_of_the_page_during_a_pie_waits_for_its_end() {
     assert!(day[0].is_some());
     give(&mut charts, [0.25, 0.75]);
     assert_eq!(pies(&charts), day);
-    charts.settle();
     close(&mut charts);
     charts.wait(0.);
     assert_eq!([shown(&charts), range(&charts, 1)], [[0.25, 0.75]; 2]);
-    charts.settle();
+    charts.wait(0.02);
+    assert_eq!(shown(&charts), [0.25, 0.75]);
     charts.set(GIVEN, Input::Null);
     charts.wait(0.);
     assert_eq!(
@@ -411,6 +411,34 @@ fn a_range_of_the_page_during_a_pie_waits_for_its_end() {
     );
     assert!(moves(&charts));
     assert_eq!(range(&charts, 1), [0., 1.]);
+}
+
+#[test]
+fn a_day_of_a_pie_leaves_the_range_of_the_page_alone() {
+    let mut charts = ten_days(
+        "percent",
+        "[0.2, 0.8]",
+        ", zoomToPie: true, range: given",
+        ", range: given",
+    );
+    charts.click(on(&charts, 0, 116.));
+    charts.wait(0.);
+    let day = pies(&charts);
+    assert_eq!(day[0].map(|day| day.0), Some(7));
+    give(&mut charts, [0.1, 0.9]);
+    charts.wait(0.);
+    assert_eq!(pies(&charts), day);
+    charts.click(on(&charts, 1, 20.));
+    let first = pies(&charts);
+    assert_eq!(first[0], first[1]);
+    assert_eq!(first[0].unwrap().1[0], 0.);
+    assert_ne!(first, day);
+    close(&mut charts);
+    charts.wait(0.);
+    assert_eq!(pies(&charts), [None; 2]);
+    assert_eq!([shown(&charts), range(&charts, 1)], [[0.1, 0.9]; 2]);
+    charts.wait(0.02);
+    assert_eq!(shown(&charts), [0.1, 0.9]);
 }
 
 #[test]
@@ -892,7 +920,6 @@ fn options_and_a_range_keep_the_pie_and_a_new_type_closes_it() {
     assert_eq!(pies(&charts), day);
     charts.set(FLAG, Input::Bool(true));
     assert_eq!(pies(&charts), day);
-    charts.settle();
     charts.set(KIND, Input::Text("line"));
     charts.wait(0.);
     assert_eq!(pies(&charts), [None; 2]);

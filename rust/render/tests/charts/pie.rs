@@ -154,6 +154,26 @@ fn a_pie_that_opens_over_a_moving_range_names_a_slice_and_returns_to_the_end_of_
     assert_eq!(motion(&charts).0, [0., 0.5]);
 }
 
+#[test]
+fn a_pie_ends_the_motion_of_the_range() {
+    let mut charts = chart(HALF, "");
+    choose(&mut charts, 0., 1.);
+    charts.settle();
+    let upper = moving(&mut charts, [0., 0.5])[1];
+    assert!(upper > 0.5 && upper < 1.);
+    charts.click(MIDDLE);
+    assert!(is_open(&charts));
+    charts.wait(0.);
+    let day = motion(&charts).0;
+    charts.wait(0.02);
+    assert_eq!(motion(&charts).0, day);
+    close(&mut charts);
+    charts.wait(0.);
+    assert_eq!(motion(&charts).0, [0., 0.5]);
+    charts.wait(0.02);
+    assert_eq!(motion(&charts).0, [0., 0.5]);
+}
+
 fn moving(charts: &mut Charts, range: [f64; 2]) -> [f64; 2] {
     choose(charts, range[0], range[1]);
     charts.wait(0.);

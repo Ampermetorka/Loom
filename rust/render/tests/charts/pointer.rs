@@ -257,7 +257,7 @@ fn the_button_back_takes_clicks_six_points_around_it() {
     assert_eq!(button, frame(12., 7., 75., 26.));
     for (x, y, taken) in [
         (6., 1., true),
-        (90.5, 38.5, true),
+        (92.5, 38.5, true),
         (5.5, 20., false),
         (93., 20., false),
     ] {

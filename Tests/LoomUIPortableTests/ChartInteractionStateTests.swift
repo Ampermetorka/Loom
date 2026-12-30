@@ -25,10 +25,6 @@ final class ChartInteractionStateTests: XCTestCase {
         return moves
     }
 
-    private func finish(_ state: inout ChartInteractionState) {
-        for _ in 0..<200 { state.motion.advance(by: 0.05, toward: state.targetRange, pie: state.pieHover) }
-    }
-
     private func percentWithOpenPie() throws -> ChartInteractionState {
         var state = ChartInteractionState()
         show(&state, data(), .percent, options { $0.zoomToPie = true }, range: [0.2, 0.8])
@@ -37,64 +33,6 @@ final class ChartInteractionStateTests: XCTestCase {
         }
         state.showPie(zoom)
         return state
-    }
-
-    func testAPieDayHasItsOwnRangeAndLeavesTheOverviewAlone() throws {
-        var state = try percentWithOpenPie()
-        XCTAssertEqual(state.type, .pie)
-        XCTAssertTrue(state.isZoomed)
-        let day = try XCTUnwrap(state.pieZoom?.selectedIndex)
-        XCTAssertNil(state.updateRange([0.1, 0.9], reduceMotion: false))
-        let paged = try XCTUnwrap(state.select(ChartMath.pagedRange(index: 0, count: 7), dragging: true, reduceMotion: false))
-        XCTAssertTrue(paged.clearHover)
-        XCTAssertFalse(paged.dragPlot)
-        XCTAssertNotEqual(state.pieZoom?.selectedIndex, day)
-        state.showPie(nil)
-        XCTAssertEqual(state.type, .percent)
-        XCTAssertFalse(state.isZoomed)
-        XCTAssertEqual(state.range, 0.1...0.9)
-    }
-
-    func testOnlyNewDataOrANewTypeClosesThePie() throws {
-        var state = try percentWithOpenPie()
-        let zoomToPie = state.options
-        show(&state, data(), .percent, zoomToPie, range: [0.3, 0.6])
-        XCTAssertNotNil(state.pieZoom)
-        XCTAssertFalse(state.prepare(data: data(), type: .percent, options: ChartOptions(), reduceMotion: false).changedData)
-        XCTAssertNotNil(state.pieZoom)
-        XCTAssertTrue(state.prepare(data: data(), type: .line, options: zoomToPie, reduceMotion: false).changedData)
-        XCTAssertNil(state.pieZoom)
-        XCTAssertEqual(state.chartType, .percent, "the old chart stays until the hover is gone")
-        XCTAssertEqual(state.range, 0.3...0.6)
-    }
-
-    private let plot = CGRect(x: 0, y: 0, width: 300, height: 200)
-    private let centre = CGPoint(x: 150, y: 100)
-
-    func testOpeningAPieStopsTheRangeAndForgetsThePointer() throws {
-        var state = ChartInteractionState()
-        let plot = CGRect(x: 0, y: 0, width: 300, height: 200)
-        show(&state, data(), .percent)
-        XCTAssertEqual(state.hover(at: CGPoint(x: 150, y: 100), plotRect: plot, presentedRange: nil), .cartesian(redrawsBars: false))
-        XCTAssertNotNil(state.pointer.index)
-        XCTAssertEqual(state.updateRange([0, 0.5], reduceMotion: false), true)
-        state.showPie(ChartPieZoom(around: 3, in: state.data))
-        XCTAssertNil(state.pointer.index)
-        XCTAssertNil(state.motion.range)
-        XCTAssertFalse(state.clearHover())
-    }
-
-    func testClosingAPieLeavesARangeThatStillMovesAlone() throws {
-        var state = ChartInteractionState()
-        show(&state, data(), .percent)
-        XCTAssertEqual(state.updateRange([0, 0.5], reduceMotion: false), true)
-        state.showPie(ChartPieZoom(around: 3, in: state.data))
-        XCTAssertNil(state.motion.range)
-        state.motion.startRange(from: 0.2...0.7)
-        let moving = try XCTUnwrap(state.motion.range)
-        state.showPie(nil)
-        XCTAssertEqual(state.motion.range, moving)
-        XCTAssertNil(state.pieZoom)
     }
 
     func testAPieThatIsGoneTakesItsPoppedSliceAlong() throws {

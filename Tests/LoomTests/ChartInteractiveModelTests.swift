@@ -3,16 +3,6 @@ import Foundation
 import XCTest
 
 final class ChartInteractiveModelTests: XCTestCase {
-    func testExternalRangeDuringPieZoomUpdatesUnderlyingSelectionOnly() {
-        var configured = Value.null, selection = ChartRangeSelection()
-        XCTAssertFalse(ChartInteractiveModel.updateRange([0.25, 0.75], configured: &configured, previous: 0...1,
-                                                        selection: &selection, options: ChartOptions(), pie: true))
-        XCTAssertEqual(selection.range, 0.25...0.75)
-        XCTAssertTrue(ChartInteractiveModel.updateRange(.null, configured: &configured, previous: 0.25...0.75,
-                                                       selection: &selection, options: ChartOptions(), pie: false))
-        XCTAssertEqual(selection.range, 0...1)
-    }
-
     func testVisibilityAndMotionOnReconfigure() {
         let data = ChartData(x: [1], series: ["a", "b"].map { ChartSeries(id: $0, name: $0, color: nil, darkColor: nil, values: [1]) })
         var ids: [String]?
