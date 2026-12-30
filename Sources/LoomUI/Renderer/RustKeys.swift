@@ -159,11 +159,11 @@ extension Screen {
                 shake(item.whole)
                 if beep { Self.beep() }
             case let .input(found, silent):
-                let secret = Field.secret(found)
-                if secret && !silent && !found.style.disabled { painter.shakes.begin(found, at: clock.now) }
+                let localSecret = Field.secret(found) && rustFieldElement !== found
+                if localSecret && !silent && !found.style.disabled { painter.shakes.begin(found, at: clock.now) }
                 else { shake(false) }
                 guard !silent else { continue }
-                if !found.style.disabled, secret || painter.field?.element === found { _ = focus(found, selectAll: true) }
+                if !found.style.disabled, localSecret || painter.field?.element === found { _ = focus(found, selectAll: true) }
                 else if rustFieldElement === found, let id = Self.rustField.identity?.asList?[1] { findRustField(id, 1) }
                 Self.beep()
             }

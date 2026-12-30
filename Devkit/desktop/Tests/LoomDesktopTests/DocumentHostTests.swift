@@ -26,10 +26,7 @@ final class DocumentHostTests: ScreenTestCase {
     }
 
     func testAHostUpdatesTheMountedDocumentAndReportsTheCurrentViewport() throws {
-        let screen = try open("""
-        state title = "Before"
-        VStack { Text(title).id("title") }
-        """)
+        let screen = try open("state title = \"Before\"\nVStack { Text(title).id(\"title\") }")
         let host: any LoomDocumentHost = screen
         XCTAssertEqual(host.bounds.size, screen.initialSize)
         host.runtime.set("title", .string("After"))
@@ -41,16 +38,13 @@ final class DocumentHostTests: ScreenTestCase {
     }
 
     func testASourceCanReadItsOwnDocumentWhenTheScreenOpens() throws {
-        let library = LoomLibrary(name: "signup", summary: "", functions: [
-            LoomFunction("preview", [], kind: .source, access: .public, summary: "")
-        ])
+        let preview = LoomFunction("preview", [], kind: .source, access: .public, summary: "")
+        let library = LoomLibrary(name: "signup", summary: "", functions: [preview])
         let libraries = LoomLibraries([library])
         var starts = 0
         libraries.implementSource("signup.preview") { _, call, update in
             starts += 1
-            if starts == 1, let host = call.origin as? any LoomDocumentHost {
-                update(host.runtime.value(of: "photo") ?? .null)
-            }
+            if starts == 1, let host = call.origin as? any LoomDocumentHost { update(host.runtime.value(of: "photo") ?? .null) }
             return {}
         }
         let document = try LoomCompiler.compile("""
@@ -109,9 +103,7 @@ final class DocumentHostTests: ScreenTestCase {
         let stage = try DesktopStage(window, title: "Fields")
         let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: window.root.bounds, trust: .app)
         window.root.addSubview(view)
-        let draw = {
-            for _ in 0 ..< 3 { stage.draw(in: window.root.frame.size) }
-        }
+        func draw() { for _ in 0 ..< 3 { stage.draw(in: window.root.frame.size) } }
         draw()
         return (stage, view, draw)
     }
@@ -156,6 +148,14 @@ final class DocumentHostTests: ScreenTestCase {
         XCTAssertTrue(view.secretField("password") === late)
         XCTAssertTrue(late.isAttached)
         XCTAssertEqual(late.text, "")
+        let page = try XCTUnwrap(view.surface as? Screen)
+        XCTAssertTrue(page.findRustField(.string("entry"), 0))
+        for attempt in ["first", "retry"] {
+            if attempt == "retry" { view.shake(id: "entry"); draw() }
+            page.type(attempt)
+            page.key("enter", modifiers: 0)
+            XCTAssertTrue(page.hostedPage?.secretText("password") == attempt && submissions.last == attempt)
+        }
     }
 
     func testTheHostOpensFillsAndClosesTheSearchOfADocument() throws {
