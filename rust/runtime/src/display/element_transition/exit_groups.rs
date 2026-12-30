@@ -1913,6 +1913,10 @@ impl ExitGroups {
         if self.sources.len() >= LIMIT || matches!(node.kind, Kind::Media) {
             return None;
         }
+        let parent = page.layout.tree.host(element);
+        if parent.is_some_and(|host| page.swaps_children(host)) {
+            return None;
+        }
         let id = page.identity(element).0;
         if self.active.iter().any(|entry| entry.is_front && entry.exit.id() == id) && !page.watches_leaving(element) {
             return None;
@@ -1920,7 +1924,7 @@ impl ExitGroups {
         let instance = page.instance(element)? as usize;
         let index = self.sources.len();
         let departure = self.memory.departure(page, element, instance, index)?;
-        let parent = page.layout.tree.host(element).map(|e| (e, page.identity(e).0));
+        let parent = parent.map(|e| (e, page.identity(e).0));
         let parent_origin = parent.map_or([0.; 2], |(parent, _)| self.origin(page, parent));
         let shown_pose = page.movers.shown_pose(element);
         let arriving = page.matching.arriving_frame(element);

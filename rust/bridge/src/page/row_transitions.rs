@@ -121,6 +121,20 @@ fn marks(pictures: &[Picture]) -> Vec<Picture> {
 }
 
 #[test]
+fn a_content_transition_container_takes_no_exit() {
+    let mut stage = Stage::ready(r#"
+        state on = true
+        ZStack { if on { Image("a").frame(width: 40, height: 40).transition("|fade/1/linear") } }
+            .contentTransition("fade").fillWidth().fillHeight().id("container")
+    "#);
+    assert_eq!(names(&stage.art()), ["a"]);
+    stage.draw(1., &[("on", Bool(false))]);
+    assert_eq!((stage.art(), stage.transitioning()), (vec![], false));
+    assert_eq!(query(stage.id, &[Text("swappingChildren"), Text("container")]).unwrap(), [1]);
+    assert_eq!((stage.drawn(1.5, &[]), stage.wake()), (vec![], None));
+}
+
+#[test]
 fn a_leaving_view_stays_in_place_while_its_siblings_slide() {
     let mut stage = Stage::ready(r#"
         state on = true
