@@ -361,7 +361,7 @@ mod tests {
         stage::{
             STAGE, begin, end, expect_single_frame, image, pattern,
             layer::{loom_fade_begin, loom_fade_end, loom_mix_end, loom_round_begin, loom_round_end},
-            loom_blend, loom_clip_pop, loom_clip_push, loom_group_begin, loom_group_end, loom_group_next, loom_path_again, loom_path_begin, loom_path_close, loom_path_cycle, loom_path_fill, loom_path_kept, loom_path_line, loom_path_move, loom_path_name, loom_path_stroke, loom_quad, loom_shadow, rect,
+            loom_blend, loom_clip_pop, loom_clip_push, loom_group_begin, loom_group_end, loom_group_next, loom_path_again, loom_path_begin, loom_path_close, path_cycle_at, loom_path_fill, path_kept, loom_path_line, loom_path_move, loom_path_name, loom_path_stroke, loom_quad, loom_shadow, rect,
             part::{loom_part_begin, loom_part_end},
             replay::{LoomStretch, loom_record_begin, loom_record_end, loom_replay, loom_replay_number},
             reset, soft::{loom_turn_begin, loom_turn_end},
@@ -971,7 +971,7 @@ mod tests {
             loom_path_begin();
             loom_path_move(10., 10.);
             loom_path_line(30., 30.);
-            assert!(loom_path_cycle([0xff0000ff, 0x0000ffff].as_slice().into(), 0., 0.04));
+            assert!(path_cycle_at(&[0xff0000ff, 0x0000ffff], 0., 0.04));
             loom_path_stroke(0xff0000ff, 3., 1, 1);
         };
         let in_round = || {
@@ -1148,7 +1148,7 @@ mod tests {
                     loom_path_begin();
                     loom_path_name(7);
                     corners(0.);
-                    assert_eq!(loom_path_kept(), 7);
+                    assert_eq!(path_kept(), 7);
                 } else {
                     assert!(loom_path_again(7, 0x00ff00ff));
                 }

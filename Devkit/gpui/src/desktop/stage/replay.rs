@@ -810,7 +810,7 @@ mod tests {
 
     #[test]
     fn a_long_path_is_kept_as_long_as_its_row_is_replayed() {
-        use crate::desktop::stage::{loom_path_again, loom_path_kept};
+        use crate::desktop::stage::{loom_path_again, path_kept};
 
         reset();
         let next = |record: &mut dyn FnMut()| {
@@ -840,7 +840,7 @@ mod tests {
             assert!(row_at.whole);
             assert_eq!(kept, 1);
         }
-        assert_eq!(next(&mut || assert!(loom_path_again(loom_path_kept(), 0xff0000ff))), 1);
+        assert_eq!(next(&mut || assert!(loom_path_again(path_kept(), 0xff0000ff))), 1);
         assert_eq!(next(&mut || {}), 0);
         reset();
     }

@@ -480,10 +480,6 @@ pub extern "C" fn loom_path_close() {
 #[unsafe(no_mangle)]
 pub extern "C" fn loom_path_name(_: u64) {}
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_path_kept() -> u64 {
-    0
-}
-#[unsafe(no_mangle)]
 pub extern "C" fn loom_path_again(_: u64, _: u32) -> bool {
     false
 }
