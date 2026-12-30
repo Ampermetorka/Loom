@@ -51,6 +51,38 @@ fn argument_labels_order_colors_and_preserve_substring_arguments() {
 }
 
 #[test]
+fn color_none_matches_dynamic_transparency() {
+    let mut differences = Vec::new();
+    for (input, call, expected) in [
+        (r#""none""#, "color(token)", Value::string("#00000000")),
+        (r#""none""#, "color(token, opacity: 0.5)", Value::string("#00000000")),
+        (r#""none""#, "color(token, setAlpha: 0.3)", Value::string("#00000000@=0.3")),
+        (r#""none""#, "color(light: token, dark: .accent)", Value::string("#00000000|accent")),
+        (r#""none""#, "color(light: .accent, dark: token)", Value::string("accent|#00000000")),
+        (r#""clear""#, "color(token)", Value::string("#00000000")),
+        (r#""clear""#, "color(token, opacity: 0.5)", Value::string("#00000000")),
+        (r#""clear""#, "color(token, setAlpha: 0.3)", Value::string("#00000000@=0.3")),
+        (r#""accent""#, "color(token)", Value::string("accent")),
+        (r##""#zzzzzz""##, "color(token)", Value::Null),
+        (r#""""#, "color(token)", Value::Null),
+        ("nil", "color(token)", Value::Null),
+    ] {
+        let literal = call.replace("token", input);
+        let source = format!("state out = {literal}\nstate token = {input}\non run {{ out = {call} }}\nText(\"\")");
+        let bytes = page(&source).unwrap();
+        let mut session = Session::open_restricted(&bytes, Trust::Untrusted, &[], &[]).unwrap();
+        let folded = export(session.values(), session.state()[0]).unwrap();
+        session.step(&[Event::Handler("run", &[])]).unwrap();
+        let dynamic = export(session.values(), session.state()[0]).unwrap();
+        assert_eq!(dynamic, expected, "dynamic: {literal}");
+        if folded != expected {
+            differences.push(format!("{literal}: folded {folded:?}; dynamic {dynamic:?}"));
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+#[test]
 fn logarithms_keep_their_domain_precision_and_arity() {
     let near = |expr: &str, expected: f64, tolerance| {
         let actual = eval(expr).as_double().unwrap();

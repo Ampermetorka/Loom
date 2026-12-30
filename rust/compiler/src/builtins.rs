@@ -585,11 +585,10 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
 }
 
 fn color(args: &[Value]) -> Value {
-    let parse = |s: &str| if s == "clear" { Some(ColorRef::Rgba(0)) } else { ColorRef::parse(s) };
-    let Some(mut c) = args.first().and_then(Value::as_str).and_then(parse) else { return Value::Null };
+    let Some(mut c) = args.first().and_then(color_operand) else { return Value::Null };
     let mut rest = &args[1..];
-    if let Some(Value::String(second)) = rest.first() {
-        let Some(dark) = parse(second) else { return Value::Null };
+    if let Some(second @ Value::String(_)) = rest.first() {
+        let Some(dark) = color_operand(second) else { return Value::Null };
         let light = if let ColorRef::Themed(l, _) = c { *l } else { c };
         let dark = if let ColorRef::Themed(_, d) = dark { *d } else { dark };
         c = ColorRef::Themed(Box::new(light), Box::new(dark));
