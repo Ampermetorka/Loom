@@ -45,8 +45,6 @@ extension Element {
             for prop in props {
                 switch (prop.key, prop.value) {
                 case let (.binding, .binding(slot)): s.binding = slot
-                case let (.chartRange, .binding(slot)): s.chartRangeBinding = slot
-                case let (.chartVisible, .binding(slot)): s.chartVisibleBinding = slot
                 case let (key, .action(action)): s.action(key, action)
                 default: break
                 }
@@ -251,21 +249,16 @@ extension Style {
         case .onPage: self.onPage = action
         case .onDrop: self.onDrop = action
         case .onDropHover: self.onDropHover = action
-        case .onAccessibilityAction: self.onAccessibilityAction = action
         case .onAccessibilityPress: self.onAccessibilityPress = action
-        case .onAccessibilityAdjust: self.onAccessibilityAdjust = action
         case .onDoubleTap: self.onDoubleTap = action
         case .onMagnify: self.onMagnify = action
         case .onRotate: self.onRotate = action
         case .onPress: self.onPress = action
         case .onScroll: self.onScroll = action
         case .onLook: self.onLook = action
-        case .onZoom: self.onZoom = action
-        case .onZoomOut: self.onZoomOut = action
         case .onAppear: self.onAppear = action
-        case .onFlight: self.onFlight = action
         case .onDisappear: self.onDisappear = action
-        case .onChangeOf: break
+        case .onAccessibilityAction, .onAccessibilityAdjust, .onZoom, .onZoomOut, .onFlight, .onChangeOf: break
         default: self.onTap = action
         }
     }

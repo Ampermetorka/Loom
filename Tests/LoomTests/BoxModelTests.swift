@@ -42,9 +42,10 @@ final class BoxModelTests: XCTestCase {
                 runtime.set("compact", .bool(compact))
                 _ = runtime.flush()
                 let fresh = try XCTUnwrap(LoomHeadlessPage.open(document: document, initialState: ["compact": .bool(compact)], trust: .untrusted))
-                let updated = find(runtime.root, "title").style, expected = find(fresh.root, "title").style
-                XCTAssertEqual(updated.padding, expected.padding, "\(chain) compact \(compact)")
-                XCTAssertEqual(updated.margin, expected.margin, "\(chain) compact \(compact)")
+                for page in [runtime, fresh] { LoomHostLayout(measurer: FixedMeasurer()).placePage(page, in: CGSize(width: 200, height: 200)) }
+                let updated = find(runtime.root, "title"), expected = find(fresh.root, "title")
+                XCTAssertEqual(updated.style.padding, expected.style.padding, "\(chain) compact \(compact)")
+                XCTAssertEqual(updated.frame, expected.frame, "\(chain) compact \(compact)")
             }
         }
     }
@@ -179,8 +180,6 @@ final class BoxModelTests: XCTestCase {
         let source = "VStack(spacing: 6) { HStack { Text(\"a\"); Spacer(); Text(\"bb\") }.padding(8); Rect().frame(height: 10) }"
         let root = try layout(source, CGSize(width: 200, height: CGFloat.infinity))
         XCTAssertEqual(root.frame.height, 48)
-        XCTAssertNil(root.storedStyle.margin)
         XCTAssertNil(root.storedStyle.widthPercent)
-        XCTAssertNil(root.storedStyle.heightPercent)
     }
 }

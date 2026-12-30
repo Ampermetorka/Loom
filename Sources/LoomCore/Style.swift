@@ -350,11 +350,9 @@ struct Rare: StylePart {
     var scaleY: CGFloat = 1
     var rotation: CGFloat = 0
     var id: String = ""
-    var pixelCenter: Bool = false
     var fractionalFrame: Bool = false
     var layoutDirection: UInt8 = 0
     var flipsForRightToLeft: Bool = false
-    var ceilShares: Bool = false
     var aboveNatives: Bool = false
     var aboveNativesInScroll: Bool = false
     var belowNatives: Bool = false
@@ -366,11 +364,9 @@ struct Rare: StylePart {
     var longPressDelay: Double? = nil
     var onAppear: Int32? = nil
     var onDisappear: Int32? = nil
-    var flightSource: String = ""
     var flightTarget: Value = .null
     var rowPin: Value = .null
     var scrollPath: Value = .null
-    var onFlight: Int32? = nil
     var embedState: Value = .null
     var symbol: Value = .null
     var skipsTab: Bool = false
@@ -384,7 +380,6 @@ struct Rare: StylePart {
     var windowPointerPress: Bool = false
     var caretColor: ColorRef? = nil
     var morphRadius: Value = .null
-    var alignsOverflow: Bool = false
     var stripWheel: Bool = false
     var stripPassesWheel: Bool = false
     var blocksPaging: Bool = false
@@ -467,7 +462,6 @@ struct RareText: StylePart {
     var legacyStrike: Bool = false
     var selectable: Bool = false
     var selectWhole: Bool = false
-    var justify: String = ""
     var secure: Bool = false
     var limit: Int = 0
     var secretField: String = ""
@@ -487,8 +481,6 @@ struct RareText: StylePart {
     var crossfadesHosted: Bool = false
     var counter: String = ""
     var counterCount: String? = nil
-    var counterKerned: Bool = false
-    var counterReversed: Bool = false
     var roll: Value = .null
     var alongPath: Value = .null
     var truncation: UInt8 = 0
@@ -509,27 +501,13 @@ struct RareControl: StylePart {
     var onMove: Int32? = nil
     var steps: Value = .null
     var markers: Value = .null
-    var progress: Double? = nil
-    var progressUpdateID: Int? = nil
-    var finishRingFadeOnUpdate: Bool = false
     var pager: Bool = false
     var elastic: LoomElastic? = nil
-    var position: Double? = nil
     var lineWidth: CGFloat? = nil
-    var twist: Bool = true
-    var clockwise: Bool = true
     var vertical: Bool = false
-    var cancelIcon: String = ""
-    var iconOffset: CGPoint = .zero
-    var inset: CGFloat = 0
-    var cutout: Bool = false
-    var badge: CGRect? = nil
-    var animated: Bool = true
-    var force: Bool = false
     var loading: Bool = false
     var step: Double? = nil
     var reveal: Value = .null
-    var loadMore: Value = .null
     var scrollBinding: Int32? = nil
     var geometryBinding: Int32? = nil
     var menuPoint: Bool = false
@@ -539,10 +517,6 @@ struct RareControl: StylePart {
     var checkmark: String = ""
     var offTint: ColorRef? = nil
     var disabledTint: ColorRef? = nil
-    var blobs: Value = .null
-    var minCellWidth: CGFloat = 0
-    var cellHeight: CGFloat = 0
-    var glassWave: Value = .null
     var glassGroup: CGFloat = -1
     var linear: Value = .null
     var playback: Value = .null
@@ -555,15 +529,7 @@ struct RareControl: StylePart {
 
 struct RareChart: StylePart {
     var chartType: String = "line"
-    var series: Value = .null
-    var axisX: Value = .null
-    var chartRange: Value = .null
-    var chartVisible: Value = .null
     var chartOptions: Value = .null
-    var chartRangeBinding: Int32? = nil
-    var chartVisibleBinding: Int32? = nil
-    var onZoom: Int32? = nil
-    var onZoomOut: Int32? = nil
     static let defaults = RareChart()
 }
 
@@ -574,10 +540,7 @@ struct RareAccess: StylePart {
     var accessibilityHelp: String = ""
     var accessibilitySelected: Bool? = nil
     var accessibilityAction: String = ""
-    var accessibilityActions: [String] = []
-    var onAccessibilityAction: Int32? = nil
     var onAccessibilityPress: Int32? = nil
-    var onAccessibilityAdjust: Int32? = nil
     var accessibilityUnclippedFrame = false
     static let defaults = RareAccess()
 }
@@ -630,12 +593,8 @@ struct RareInteract: StylePart {
 
 struct RareLayout: StylePart {
     var aspect: CGFloat? = nil
-    var priority: CGFloat = 0
-    var minWidth: CGFloat? = nil
     var minHeight: CGFloat? = nil
-    var margin: Insets? = nil
     var widthPercent: CGFloat? = nil
-    var heightPercent: CGFloat? = nil
     var corners: Value = .null
     var borderSides: Value = .null
     var alignSelf: Value = .null
@@ -919,8 +878,7 @@ struct RareLayout: StylePart {
         case .padding, .paddingH, .paddingV, .paddingTop, .paddingBottom, .paddingLeading, .paddingTrailing:
             padding = Style.edges(key, v, padding)
         case .width: (width, self.widthPercent) = Style.extent(v)
-        case .height: (height, self.heightPercent) = Style.extent(v)
-        case .minWidth: self.minWidth = Style.length(v)
+        case .height: height = Style.extent(v).0
         case .maxWidth: maxWidth = Style.length(v)
         case .minHeight: self.minHeight = Style.length(v)
         case .maxHeight: maxHeight = Style.length(v)
@@ -945,8 +903,6 @@ struct RareLayout: StylePart {
         case .maxValue: self.maxValue = Style.scalar(key, v)
         case .placeholder: self.placeholder = v.text
         case .columns: self.columns = Style.count(key, v)
-        case .minCellWidth: self.minCellWidth = Style.scalar(key, v)
-        case .cellHeight: self.cellHeight = Style.scalar(key, v)
         case .hidden: hidden = v.isTruthy
         case .clip: clip = v.isTruthy
         case .animation:
@@ -968,8 +924,6 @@ struct RareLayout: StylePart {
             fx.v.textTransitionFlags = choice(key, name)
         case .placeholderLines: self.placeholderLines = Style.count(key, v)
         case .rich: self.rich = v
-        case .blobs: self.blobs = v
-        case .glassWave: self.glassWave = v
         case .glassGroup: self.glassGroup = v == .null || v == .bool(false) ? -1 : Style.scalar(key, v)
         case .linear: self.linear = v
         case .playback: self.playback = v
@@ -993,7 +947,6 @@ struct RareLayout: StylePart {
         case .selectable:
             self.selectable = v.isTruthy
             self.selectWhole = choice(key, v.asString ?? "") != 0
-        case .priority: self.priority = Style.scalar(key, v)
         case .disabled: disabled = v.isTruthy
         case .pressColor: self.pressColor = ColorRef(v)
         case .tapOnPress: self.tapOnPress = v.isTruthy
@@ -1002,7 +955,6 @@ struct RareLayout: StylePart {
         case .hoverColor: self.hoverColor = ColorRef(v)
         case .ripple: self.ripple = ColorRef(v)
         case .pressOpacity: self.pressOpacity = Style.scalar(key, v)
-        case .justify: self.justify = v.text
         case .markdown:
             let options: LoomRecord?, custom: Value?, enabled: Bool
             switch v {
@@ -1062,52 +1014,15 @@ struct RareLayout: StylePart {
         case .overlapping: self.overlapping = v.isTruthy
         case .fit: self.fit = v.isTruthy
         case .glassSize: self.glassSize = v.asString ?? ""
-        case .progress:
-            if case let .record(options) = v, let value = options["value"]?.asDouble {
-                let control = ownControl()
-                control.v.progress = value
-                control.v.progressUpdateID = options["updateID"]?.asInt
-                control.v.finishRingFadeOnUpdate = options["finishFadeOnUpdate"] == .bool(true)
-            } else {
-                let value = v.asDouble
-                if value != nil || rare?.v.control != nil {
-                    let control = ownControl()
-                    control.v.progress = value
-                    control.v.progressUpdateID = nil
-                    control.v.finishRingFadeOnUpdate = false
-                }
-            }
         case .pager: self.pager = v.isTruthy
         case .elastic: elastic = LoomElastic(v)
-        case .position: self.position = v.asFiniteDouble
         case .lineWidth: self.lineWidth = v.asCoordinate
         case .knob: self.knob = Style.dimension(Style.scalar(key, v))
         case .origin: self.origin = Style.finite(v).map { Double($0) }
         case .step: self.step = Style.number(v)
-        case .accessibilityAction:
-            if let names = v.asList {
-                self.accessibilityActions = names.map { $0.text }
-                self.accessibilityAction = self.accessibilityActions.first ?? ""
-            } else {
-                if !self.accessibilityActions.isEmpty { self.accessibilityActions = [] }
-                self.accessibilityAction = v.text
-            }
-        case .twist: self.twist = v.isTruthy
-        case .clockwise: self.clockwise = v.isTruthy
+        case .accessibilityAction: self.accessibilityAction = v.asList.map { $0.first?.text ?? "" } ?? v.text
         case .vertical: self.vertical = v.isTruthy
-        case .cancelIcon: self.cancelIcon = v.asString ?? ""
-        case .iconOffset:
-            let l = v.asList ?? []
-            self.iconOffset = CGPoint(x: l.first?.asCoordinate ?? 0, y: l.dropFirst().first?.asCoordinate ?? 0)
-        case .inset: self.inset = v.asCoordinate ?? 0
-        case .cutout: self.cutout = v.isTruthy
-        case .animated: self.animated = v.isTruthy
-        case .force: self.force = v.isTruthy
         case .loading: self.loading = v.isTruthy
-        case .badge:
-            let l = (v.asList ?? []).map { $0.asCoordinate ?? 0 }
-            self.badge = l.count == 4 ? CGRect(x: l[0], y: l[1], width: l[2], height: l[3]) : nil
-        case .ceilShares: self.ceilShares = v.isTruthy
         case .aboveNatives:
             let flags: UInt8
             if case let .record(r) = v { flags = loom_style_layers(r["value"]?.isTruthy ?? true, r["inScroll"]?.isTruthy ?? false) }
@@ -1148,7 +1063,6 @@ struct RareLayout: StylePart {
             let holds = loom_style_toggle(key.rawValue, v.isNull, v.isTruthy)
             if holds || self.holdsFirst { self.holdsFirst = holds }
         case .hitShape: self.roundHit = choice(key, v.asString ?? "") != 0
-        case .alignsOverflow: self.alignsOverflow = v.isTruthy
         case .stripWheel:
             self.stripWheel = v.isTruthy
             self.stripPassesWheel = choice(key, v.asString ?? "") != 0
@@ -1160,10 +1074,6 @@ struct RareLayout: StylePart {
         case .menuPoint: self.menuPoint = v.isTruthy
         case .tapPoint: self.tapPoint = v.isTruthy
         case .hoverPoint: self.hoverPoint = v.isTruthy
-        case .pixelCenter: self.pixelCenter = v.isTruthy
-        case .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing:
-            let next = Style.edges(key, v, self.margin ?? Insets())
-            self.margin = next == Insets() ? nil : next
         case .corners: self.corners = v
         case .borderSides: self.borderSides = v
         case .contentInsets: self.contentInsets = v
@@ -1193,8 +1103,6 @@ struct RareLayout: StylePart {
         case .counter:
             if case let .string(mode) = v { self.counter = mode } else { self.counter = v.isTruthy ? "numeric" : "" }
         case .counterCount: self.counterCount = v == .null ? nil : (v.asString ?? v.asInt.map { String($0) })
-        case .counterKerned: self.counterKerned = v.isTruthy
-        case .counterReversed: self.counterReversed = v.isTruthy
         case .roll: self.roll = v
         case .alongPath: self.alongPath = v
         case .shader: self.shader = v
@@ -1209,7 +1117,6 @@ struct RareLayout: StylePart {
         case .audio: self.audio = v
         case .snapshotSource: self.snapshotSource = v
         case .reveal: self.reveal = v
-        case .loadMore: self.loadMore = v
         case .firstLineIndent: self.firstLineIndent = Style.scalar(key, v)
         case .kerning: self.kerning = Style.scalar(key, v)
         case .glyphRange: self.glyphRange = v
@@ -1238,13 +1145,9 @@ struct RareLayout: StylePart {
         case .contentType: self.contentType = v.text
         case .dropKinds: self.dropKinds = DropKinds.parse(v)
         case .chartType: self.chartType = v.text
-        case .series: self.series = v
-        case .axisX: self.axisX = v
-        case .chartRange: self.chartRange = v
-        case .chartVisible: self.chartVisible = v
         case .chartOptions: self.chartOptions = v
         case .onAppear, .onDisappear, .onFlight, .rowSpacing: break
-        case .flightSource: self.flightSource = v.text
+        case .minWidth, .minCellWidth, .cellHeight, .blobs, .glassWave, .priority, .justify, .position, .twist, .clockwise, .cancelIcon, .inset, .cutout, .animated, .force, .ceilShares, .alignsOverflow, .pixelCenter, .counterKerned, .counterReversed, .loadMore, .series, .axisX, .chartRange, .chartVisible, .flightSource, .progress, .iconOffset, .badge, .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing: break
         case .flightTarget: self.flightTarget = v
         case .rowPin: self.rowPin = v
         case .scrollPath: self.scrollPath = v

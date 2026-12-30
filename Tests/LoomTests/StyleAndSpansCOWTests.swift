@@ -37,7 +37,7 @@ final class StyleAndSpansCOWTests: XCTestCase {
         XCTAssertEqual(style.accessibilityLabel, "")
         XCTAssertEqual(style.zIndex, 0)
         XCTAssertEqual(style.pressScale, 1)
-        XCTAssertEqual(style.priority, 0)
+        XCTAssertNil(style.aspect)
         XCTAssertEqual(style.blur, 0)
 
         style.borderWidth = 2
@@ -65,7 +65,7 @@ final class StyleAndSpansCOWTests: XCTestCase {
 
         style.chartType = "bar"
         let chart = ObjectIdentifier(try XCTUnwrap(style.rare?.v.control?.v.chart))
-        style.onZoom = 7
+        style.chartOptions = .int(7)
         XCTAssertEqual(style.rare.map(ObjectIdentifier.init), rare)
         XCTAssertEqual(style.rare?.v.control.map(ObjectIdentifier.init), control)
         XCTAssertEqual(style.rare?.v.control?.v.chart.map(ObjectIdentifier.init), chart)
@@ -88,9 +88,9 @@ final class StyleAndSpansCOWTests: XCTestCase {
         XCTAssertEqual(style.rare.map(ObjectIdentifier.init), rare)
         XCTAssertEqual(style.rare?.v.interact.map(ObjectIdentifier.init), interact)
 
-        style.priority = 2
+        style.aspect = 2
         let layout = ObjectIdentifier(try XCTUnwrap(style.rare?.v.layout))
-        style.minWidth = 44
+        style.minHeight = 44
         XCTAssertEqual(style.rare.map(ObjectIdentifier.init), rare)
         XCTAssertEqual(style.rare?.v.layout.map(ObjectIdentifier.init), layout)
 
@@ -103,15 +103,15 @@ final class StyleAndSpansCOWTests: XCTestCase {
         XCTAssertEqual(style.minValue, 10)
         XCTAssertEqual(style.maxValue, 50)
         XCTAssertEqual(style.chartType, "bar")
-        XCTAssertEqual(style.onZoom, 7)
+        XCTAssertEqual(style.chartOptions, .int(7))
         XCTAssertEqual(style.accessibilityLabel, "label")
         XCTAssertEqual(style.accessibilityHelp, "help")
         XCTAssertEqual(style.zIndex, 3)
         XCTAssertEqual(style.transition, "fade")
         XCTAssertEqual(style.pressScale, 0.95)
         XCTAssertEqual(style.tooltip, "tip")
-        XCTAssertEqual(style.priority, 2)
-        XCTAssertEqual(style.minWidth, 44)
+        XCTAssertEqual(style.aspect, 2)
+        XCTAssertEqual(style.minHeight, 44)
         XCTAssertTrue(style.hasSurface)
         XCTAssertTrue(style.hasNonShapeEffects)
         XCTAssertTrue(style.needsLayer)
@@ -127,7 +127,7 @@ final class StyleAndSpansCOWTests: XCTestCase {
         original.accessibilityLabel = "origLabel"
         original.zIndex = 1
         original.tooltip = "origTip"
-        original.priority = 1
+        original.aspect = 1
 
         var copy = original
         XCTAssertEqual(copy, original)
@@ -153,7 +153,7 @@ final class StyleAndSpansCOWTests: XCTestCase {
         copy.accessibilityLabel = "copyLabel"
         copy.zIndex = 9
         copy.tooltip = "copyTip"
-        copy.priority = 4
+        copy.aspect = 4
         copy.borderWidth = 3
 
         XCTAssertEqual(original.borderWidth, 1)
@@ -164,10 +164,10 @@ final class StyleAndSpansCOWTests: XCTestCase {
         XCTAssertEqual(original.accessibilityLabel, "origLabel")
         XCTAssertEqual(original.zIndex, 1)
         XCTAssertEqual(original.tooltip, "origTip")
-        XCTAssertEqual(original.priority, 1)
+        XCTAssertEqual(original.aspect, 1)
 
         var rebuilt = Style()
-        rebuilt.priority = 4
+        rebuilt.aspect = 4
         rebuilt.tooltip = "copyTip"
         rebuilt.zIndex = 9
         rebuilt.accessibilityLabel = "copyLabel"

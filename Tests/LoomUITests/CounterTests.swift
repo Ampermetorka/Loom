@@ -36,7 +36,7 @@ final class CounterTests: LoomUITestCase {
         rt.root.forEachDescendant { if $0.kind == .text { texts.append($0) } }
         XCTAssertEqual(texts.map { $0.style.counter.isEmpty }, [false, false])
         XCTAssertEqual(texts[1].style.counterCount, "1")
-        XCTAssertTrue(texts[1].style.counterReversed)
+        XCTAssertTrue(doc.nodes.contains { $0.props.contains { $0.key == .counterReversed } })
         XCTAssertThrowsError(try LoomCompiler.compile("Text(\"a\").counter(\"rolling\")"))
     }
 
