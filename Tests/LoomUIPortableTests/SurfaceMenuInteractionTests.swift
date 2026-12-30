@@ -10,10 +10,14 @@ final class SurfaceMenuInteractionTests: XCTestCase {
         var live = LoomSurfaceMenu(source: CGRect(x: 314, y: 278, width: 54, height: 54), destination: CGRect(x: 118, y: 278, width: 250, height: 230),
                                    destinationRadius: 32, rowCount: 5, settings: settings)
         live.open()
+        let initialWidth = live.frame.morph.shape.size.width
         var sample = live
         sample.advance(by: 0.4)
         XCTAssertFalse(live.isAtRest)
         XCTAssertNotEqual(sample.frame.morph.shape.size.width, live.frame.morph.shape.size.width)
+        live.advance(by: 0)
+        XCTAssertEqual(live.time, 0)
+        XCTAssertEqual(live.frame.morph.shape.size.width, initialWidth)
         sample.dismiss()
         XCTAssertFalse(sample.isPresented)
         XCTAssertTrue(live.isPresented)

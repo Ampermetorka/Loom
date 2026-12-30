@@ -24,31 +24,27 @@ public struct LoomSurfaceMenu: Sendable {
     }
 
     private var object: LoomBridgeObject?
-    private var status = LoomMenuMotionStatus(time: 0, presented: false, atRest: true)
+    private var status: LoomMenuMotionStatus
     public let morph: Morph
     public var isPresented: Bool { status.presented }
     public var time: Double { status.time }
     public var isAtRest: Bool { status.atRest }
-    public var frame: LoomMenuMotionMenuFrame { read(loom_surface_menu_frame) }
+    public var frame: LoomMenuMotionMenuFrame { status.frame }
 
     public init(source: CGRect, destination: CGRect, destinationRadius: Double, rowCount: Int, reducesMotion: Bool = false,
                 settings: LoomSurfaceMenuSettings = LoomSurfaceMenuSettings()) {
         let inset = settings.rowInset ?? CGSize(width: CGFloat.nan, height: CGFloat.nan)
-        let initial = loom_surface_menu(.init(source), .init(destination), destinationRadius, rowCount, reducesMotion,
-                                        settings.rowHeight ?? .nan, .init(width: inset.width, height: inset.height))
-        object = try? LoomBridgeObject(initial.object)
-        morph = Morph(settings: .init(lensBlurRadius: initial.lensBlurRadius))
-    }
-
-    private func read<T>(_ action: (UInt64) -> T) -> T {
-        withExtendedLifetime(object) { action(object?.id ?? 0) }
+        status = loom_surface_menu(.init(source), .init(destination), destinationRadius, rowCount, reducesMotion,
+                                   settings.rowHeight ?? .nan, .init(width: inset.width, height: inset.height))
+        object = try? LoomBridgeObject(status.object)
+        morph = Morph(settings: .init(lensBlurRadius: status.lensBlurRadius))
     }
 
     private mutating func update(presented: Bool, delta: Double = 0) {
-        if !isKnownUniquelyReferenced(&object) {
-            object = try? LoomBridgeObject(read(loom_surface_menu_copy))
-        }
-        status = read { loom_surface_menu_step($0, presented, delta) }
+        let copy = !isKnownUniquelyReferenced(&object)
+        guard let next = object?.use({ loom_surface_menu_step($0, presented, delta, copy) }) else { return }
+        if copy { object = try? LoomBridgeObject(next.object) }
+        status = next
     }
 
     public mutating func open() { update(presented: true) }

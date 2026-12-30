@@ -6967,15 +6967,13 @@ control_calls! {
 }
 
 use crate::shader::Grid;
-use loom_motion::surface;
 use crate::surface_menu;
 
 control_calls! {
-    fn loom_surface_menu(source:loom_motion::Rect,destination:loom_motion::Rect,radius:f64,count:isize,reduced:bool,height:f64,inset:loom_motion::Size) -> surface_menu::Initial = surface_menu::Initial::FAILED,
+    fn loom_surface_menu(source:loom_motion::Rect,destination:loom_motion::Rect,radius:f64,count:isize,reduced:bool,height:f64,inset:loom_motion::Size) -> surface_menu::Status = surface_menu::Status::failed(),
         surface_menu::create(source,destination,radius,count,reduced,height,inset);
-    fn loom_surface_menu_copy(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, surface_menu::store(surface_menu::access(id, |m| *m));
-    fn loom_surface_menu_frame(id:u64) -> surface::MenuFrame = Default::default(), surface_menu::access(id, |m| m.frame());
-    fn loom_surface_menu_step(id:u64,presented:bool,delta:f64) -> surface_menu::Status = Default::default(), surface_menu::step(id,presented,delta);
+    fn loom_surface_menu_step(id:u64,presented:bool,delta:f64,copy:bool) -> surface_menu::Status = surface_menu::Status::failed(),
+        surface_menu::step(id,presented,delta,copy);
 }
 
 control_calls! {

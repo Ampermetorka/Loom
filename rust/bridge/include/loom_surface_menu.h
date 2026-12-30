@@ -33,16 +33,12 @@ typedef struct {
 } LoomMenuMotionMenuFrame;
 typedef struct {
     LoomBridgeAnswer object;
-    double lensBlurRadius;
-} LoomMenuMotionInitial;
-typedef struct {
-    double time;
+    LoomMenuMotionMenuFrame frame;
+    double lensBlurRadius, time;
     bool presented, atRest;
 } LoomMenuMotionStatus;
 
-LoomMenuMotionInitial loom_surface_menu(LoomMenuMotionRect source, LoomMenuMotionRect destination, double radius, intptr_t count, bool reduced, double height, LoomMenuMotionSize inset);
-LoomBridgeAnswer loom_surface_menu_copy(uint64_t id);
-LoomMenuMotionStatus loom_surface_menu_step(uint64_t id, bool presented, double delta);
-LoomMenuMotionMenuFrame loom_surface_menu_frame(uint64_t id);
+LoomMenuMotionStatus loom_surface_menu(LoomMenuMotionRect source, LoomMenuMotionRect destination, double radius, intptr_t count, bool reduced, double height, LoomMenuMotionSize inset);
+LoomMenuMotionStatus loom_surface_menu_step(uint64_t id, bool presented, double delta, bool copy);
 
 #endif
