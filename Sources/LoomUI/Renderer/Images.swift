@@ -210,7 +210,7 @@ public final class Images {
         }
         guard let payload = source.payload, !payload.data.isEmpty, payload.data.count <= loom_image_lottie_limit() else { awaitingData.insert(id); return nil }
         if let known = registeredImages[id], known.revision == payload.revision, known.image.id == 0 || loom_image_lottie_exists(known.image) {
-            return known.image.id == 0 ? nil : known
+            return known.image.id == 0 ? nil : (known.image, known.revision)
         }
         closeRegisteredImage(id)
         let image = loom_image_load_lottie(Array(payload.data), payload.data.count)
