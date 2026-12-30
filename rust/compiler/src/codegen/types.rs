@@ -26,6 +26,7 @@ impl Codegen<'_> {
             || (!self.prelude_types_only && !self.file.types.is_empty())
             || !self.file.state_types.is_empty()
             || !self.file.function_types.is_empty()
+            || self.modules.as_ref().is_some_and(|m| !m.constant_types.is_empty())
     }
 
     pub(super) fn infers_types(&self) -> bool {
@@ -330,7 +331,8 @@ impl Codegen<'_> {
                     if name == TypeCompletion::MARKER && let LoomType::Named(ty) = expected
                         && let Some(decl) = self.file.types.get(ty)
                     {
-                        let fields = decl.bare_cases().map(|c| (c.clone(), ty.clone())).collect();
+                        let shown = crate::syntax::display_name(ty);
+                        let fields = decl.bare_cases().map(|c| (c.clone(), shown.to_owned())).collect();
                         return Err(TypeCompletion::report(fields, true));
                     }
                     if !cases.contains(name) {
@@ -445,11 +447,14 @@ impl Codegen<'_> {
     }
 
     fn module_constant_type(&self, name: &str, scope: &Scope, depth: usize) -> Option<LoomType> {
+        let modules = self.modules.as_ref()?;
+        let key = modules.symbol(name, scope.module());
+        if let Some(ty) = modules.constant_types.get(&key) {
+            return Some(ty.clone());
+        }
         if !self.infers_types() {
             return None;
         }
-        let modules = self.modules.as_ref()?;
-        let key = modules.symbol(name, scope.module());
         let (expression, _) = modules.constant(&key)?;
         let origin = Scope::root(modules.origin(&key));
         Some(self.type_of(expression, &origin, depth + 1))
@@ -535,6 +540,7 @@ impl Codegen<'_> {
                 if let Ast::Ident(prefix, _) = &**base
                     && scope.lookup_local(prefix).is_none()
                     && scope.lookup_param(prefix).is_none()
+                    && (scope.module() != 0 || !self.slots.contains_key(prefix))
                     && let Some(ty) = self.module_constant_type(&format!("{prefix}.{field}"), scope, depth)
                 {
                     return ty;
@@ -875,8 +881,9 @@ impl Codegen<'_> {
             && let Some(TypeShape::Enumeration(cases)) = self.file.types.get(&name).map(|t| &t.shape)
         {
             if field == TypeCompletion::MARKER {
-                let mut fields: Vec<_> = cases.iter().map(|c| (c.clone(), name.clone())).collect();
-                fields.push(("allCases".into(), format!("[{name}]")));
+                let shown = crate::syntax::display_name(&name);
+                let mut fields: Vec<_> = cases.iter().map(|c| (c.clone(), shown.to_owned())).collect();
+                fields.push(("allCases".into(), format!("[{shown}]")));
                 return Err(TypeCompletion::report(fields, true));
             }
             if !cases.contains(field) {

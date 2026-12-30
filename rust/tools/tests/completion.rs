@@ -1023,3 +1023,167 @@ fn annotation_only_builtin_date_completes_and_hovers_without_type_or_enum_text()
     }
 }
 
+#[test]
+fn module_typed_constants_and_enums_complete_and_hover_without_mangled_names() {
+    let models = concat!(
+        "enum Filter { all, active }\n",
+        "type Config { title: string, current: Filter, filters: [Filter], opt: Filter? }\n",
+        "let cfg: Config = [\"title\": \"Hi\", \"current\": .active, \"filters\": [.all], \"opt\": nil]\n",
+        "let mode: Filter = .active\n",
+    );
+    let environment = Environment {
+        modules: [("app:models".to_owned(), models.to_owned())].into(),
+        ..Environment::default()
+    };
+    let mut client = Client(Server::new(environment, Host::default()));
+    client.ask("initialize", "{}");
+
+    for source in [
+        "import \"app:models\"\nText(cfg.‸)",
+        "import M from \"app:models\"\nText(M.cfg.‸)",
+    ] {
+        let list = client.at_mark("completion", source);
+        let mut pairs: Vec<_> = list
+            .field("items")
+            .as_list()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                (
+                    item.string("label").unwrap().to_owned(),
+                    item.string("detail").unwrap().to_owned(),
+                )
+            })
+            .collect();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            [
+                ("current".to_owned(), "Filter".to_owned()),
+                ("filters".to_owned(), "[Filter]".to_owned()),
+                ("opt".to_owned(), "Filter?".to_owned()),
+                ("title".to_owned(), "string".to_owned()),
+            ],
+            "{source}"
+        );
+    }
+
+    for (source, expected) in [
+        (
+            "import \"app:models\"\nText(cfg.ti‸tle)",
+            "title: string *field · Record Field*",
+        ),
+        (
+            "import M from \"app:models\"\nText(M.cfg.ti‸tle)",
+            "title: string *field · Record Field*",
+        ),
+        (
+            "import \"app:models\"\nText(cfg.cur‸rent)",
+            "current: Filter *field · Record Field*",
+        ),
+        (
+            "import M from \"app:models\"\nText(M.cfg.cur‸rent)",
+            "current: Filter *field · Record Field*",
+        ),
+    ] {
+        assert_eq!(client.hover(source), expected, "{source}");
+        let full = client
+            .at_mark("hover", source)
+            .field("contents")
+            .string("value")
+            .unwrap()
+            .to_owned();
+        assert!(!full.contains('@'), "{source}: {full}");
+    }
+
+    for source in [
+        "import \"app:models\"\nText(mode == .‸ ? \"a\" : \"b\")",
+        "import M from \"app:models\"\nText(M.mode == .‸ ? \"a\" : \"b\")",
+        "import \"app:models\"\nText(cfg.current == .‸ ? \"a\" : \"b\")",
+        "import M from \"app:models\"\nText(M.cfg.current == .‸ ? \"a\" : \"b\")",
+    ] {
+        let list = client.at_mark("completion", source);
+        let items = list.field("items").as_list().unwrap();
+        let mut pairs: Vec<_> = items
+            .iter()
+            .map(|item| {
+                (
+                    item.string("label").unwrap().to_owned(),
+                    item.string("detail").unwrap().to_owned(),
+                )
+            })
+            .collect();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            [
+                ("active".to_owned(), "Filter".to_owned()),
+                ("all".to_owned(), "Filter".to_owned()),
+            ],
+            "{source}"
+        );
+        for item in items {
+            let resolved = client.ask("completionItem/resolve", &encode(item));
+            let text = resolved.field("documentation").string("value").unwrap();
+            assert!(!text.contains('@'), "{source}: {text}");
+            assert!(text.contains("of Filter."), "{source}: {text}");
+        }
+    }
+
+    for source in [
+        "import \"app:models\"\nText(Filter.‸)",
+        "import M from \"app:models\"\nText(M.Filter.‸)",
+    ] {
+        let list = client.at_mark("completion", source);
+        let items = list.field("items").as_list().unwrap();
+        let mut pairs: Vec<_> = items
+            .iter()
+            .map(|item| {
+                (
+                    item.string("label").unwrap().to_owned(),
+                    item.string("detail").unwrap().to_owned(),
+                )
+            })
+            .collect();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            [
+                ("active".to_owned(), "Filter".to_owned()),
+                ("all".to_owned(), "Filter".to_owned()),
+                ("allCases".to_owned(), "[Filter]".to_owned()),
+            ],
+            "{source}"
+        );
+        for item in items {
+            let resolved = client.ask("completionItem/resolve", &encode(item));
+            let text = resolved.field("documentation").string("value").unwrap();
+            assert!(!text.contains('@'), "{source}: {text}");
+            if item.string("label") == Some("allCases") {
+                assert!(text.contains("Case allCases of [Filter]."), "{source}: {text}");
+            } else {
+                assert!(text.contains("of Filter."), "{source}: {text}");
+            }
+        }
+    }
+
+    for (source, snippet) in [
+        ("import \"app:models\"\nText(Filter.ac‸tive)", "Case active of Filter."),
+        ("import M from \"app:models\"\nText(M.Filter.ac‸tive)", "Case active of Filter."),
+        ("import \"app:models\"\nText(Filter.all‸Cases)", "Case allCases of [Filter]."),
+        ("import M from \"app:models\"\nText(M.Filter.all‸Cases)", "Case allCases of [Filter]."),
+        ("import \"app:models\"\nText(mode == .ac‸tive ? \"a\" : \"b\")", "Case active of Filter."),
+        ("import M from \"app:models\"\nText(M.mode == .ac‸tive ? \"a\" : \"b\")", "Case active of Filter."),
+    ] {
+        let full = client
+            .at_mark("hover", source)
+            .field("contents")
+            .string("value")
+            .unwrap()
+            .to_owned();
+        assert!(!full.contains('@'), "{source}: {full}");
+        assert!(full.contains(snippet), "{source}: {full}");
+    }
+}
+
+

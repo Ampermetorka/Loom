@@ -200,3 +200,116 @@ fn format_builtins_reject_missing_and_extra_arguments() {
 fn a_local_format_units_function_has_its_own_arity() {
     compile_page("func formatUnits(a) = a\nText(str(formatUnits(1)))").unwrap();
 }
+
+#[test]
+fn typed_module_constants_enforce_types_and_complete_members() {
+    let models = concat!(
+        "enum Filter { all, active }\n",
+        "type Config { title: string, filter: Filter, filters: [Filter], opt: Filter? }\n",
+        "let cfg: Config = [\"title\": \"Hi\", \"filter\": .active, \"filters\": [.all], \"opt\": nil]\n",
+        "let mode: Filter = .active\n",
+    );
+    let prelude_constants = concat!(
+        "let pcfg: PreludeConfig = [\"label\": \"Ok\"]\n",
+        "let pmode: PreludeMode = .ready\n",
+    );
+    let prelude = loom_compiler::Prelude::parse(concat!(
+        "type PreludeConfig { label: string }\n",
+        "enum PreludeMode { idle, ready }\n",
+    ))
+    .unwrap();
+    let resolver = |path: &str, _: Option<&str>| {
+        let text = match path {
+            "./models.loom" => models,
+            "./pconst.loom" => prelude_constants,
+            _ => return Err(format!("missing {path}")),
+        };
+        Ok(ModuleSource { id: path.to_owned(), text: text.to_owned() })
+    };
+    let run = |source: &str, with_prelude: bool| {
+        let options = Options {
+            trust: Trust::App,
+            prelude: with_prelude.then_some(&prelude),
+            libraries: &Libraries::standard(),
+            resolver: Some(&resolver),
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        compile(source, &options).map(|_| ()).map_err(|e| e.to_string())
+    };
+    for source in [
+        "import \"./models.loom\"\nText(cfg.title)",
+        "import \"./models.loom\"\nText(mode == .active ? \"a\" : \"b\")",
+        "import M from \"./models.loom\"\nText(M.cfg.title)",
+        "import M from \"./models.loom\"\nText(M.mode == .active ? \"a\" : \"b\")",
+    ] {
+        run(source, false).unwrap();
+    }
+    for (source, expected) in [
+        ("import \"./models.loom\"\nText(cfg.missing)", "unknown field missing on Config"),
+        ("import M from \"./models.loom\"\nText(M.cfg.missing)", "unknown field missing on Config"),
+        ("import \"./models.loom\"\nText(mode == .missing ? \"a\" : \"b\")", "unknown case missing on Filter"),
+        ("import M from \"./models.loom\"\nText(M.mode == .missing ? \"a\" : \"b\")", "unknown case missing on Filter"),
+        ("import \"./models.loom\"\nText(cfg.filter == .missing ? \"a\" : \"b\")", "unknown case missing on Filter"),
+        ("import M from \"./models.loom\"\nText(M.cfg.filter == .missing ? \"a\" : \"b\")", "unknown case missing on Filter"),
+    ] {
+        assert!(run(source, false).unwrap_err().ends_with(expected), "{source}");
+    }
+    for (source, expected) in [
+        ("import \"./pconst.loom\"\nText(pcfg.missing)", "unknown field missing on PreludeConfig"),
+        ("import P from \"./pconst.loom\"\nText(P.pcfg.missing)", "unknown field missing on PreludeConfig"),
+        ("import \"./pconst.loom\"\nText(pmode == .missing ? \"a\" : \"b\")", "unknown case missing on PreludeMode"),
+        ("import P from \"./pconst.loom\"\nText(P.pmode == .missing ? \"a\" : \"b\")", "unknown case missing on PreludeMode"),
+    ] {
+        assert!(run(source, true).unwrap_err().ends_with(expected), "{source}");
+    }
+    let expected_fields = r#"TypeCompletion(fields: [("filter", "Filter"), ("filters", "[Filter]"), ("opt", "Filter?"), ("title", "string")], isEnum: false)"#;
+    assert_eq!(run("import \"./models.loom\"\nText(cfg.@loomCompleteMember)", false).unwrap_err(), expected_fields);
+    assert_eq!(run("import M from \"./models.loom\"\nText(M.cfg.@loomCompleteMember)", false).unwrap_err(), expected_fields);
+    let expected_prelude = r#"TypeCompletion(fields: [("label", "string")], isEnum: false)"#;
+    assert_eq!(run("import \"./pconst.loom\"\nText(pcfg.@loomCompleteMember)", true).unwrap_err(), expected_prelude);
+    assert_eq!(run("import P from \"./pconst.loom\"\nText(P.pcfg.@loomCompleteMember)", true).unwrap_err(), expected_prelude);
+}
+
+#[test]
+fn member_completion_strips_module_mangling_from_enum_names() {
+    let models = concat!(
+        "enum Filter { all, active }\n",
+        "type Config { filter: Filter }\n",
+        "let cfg: Config = [\"filter\": .active]\n",
+        "let mode: Filter = .active\n",
+    );
+    let resolver = |path: &str, _: Option<&str>| Ok(ModuleSource { id: path.to_owned(), text: models.to_owned() });
+    let run = |source: &str| {
+        let options = Options {
+            trust: Trust::App,
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: Some(&resolver),
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        compile(source, &options).err().unwrap().to_string()
+    };
+    let bare = r#"TypeCompletion(fields: [("all", "Filter"), ("active", "Filter")], isEnum: true)"#;
+    for source in [
+        "import \"./models.loom\"\nText(mode == .@loomCompleteMember ? \"a\" : \"b\")",
+        "import M from \"./models.loom\"\nText(M.mode == .@loomCompleteMember ? \"a\" : \"b\")",
+        "import \"./models.loom\"\nText(cfg.filter == .@loomCompleteMember ? \"a\" : \"b\")",
+        "import M from \"./models.loom\"\nText(M.cfg.filter == .@loomCompleteMember ? \"a\" : \"b\")",
+        "import \"./models.loom\"\nstate c: Config = [\"filter\": .active]\nText(c.filter == .@loomCompleteMember ? \"a\" : \"b\")",
+        "import M from \"./models.loom\"\nstate c: M.Config = [\"filter\": .active]\nText(c.filter == .@loomCompleteMember ? \"a\" : \"b\")",
+    ] {
+        assert_eq!(run(source), bare, "{source}");
+    }
+    let qualified = r#"TypeCompletion(fields: [("active", "Filter"), ("all", "Filter"), ("allCases", "[Filter]")], isEnum: true)"#;
+    for source in [
+        "import \"./models.loom\"\nText(Filter.@loomCompleteMember)",
+        "import M from \"./models.loom\"\nText(M.Filter.@loomCompleteMember)",
+    ] {
+        assert_eq!(run(source), qualified, "{source}");
+    }
+}
+
