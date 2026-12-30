@@ -10296,9 +10296,7 @@ control_calls! {
 use crate::editor_history::{self, State as HistoryState};
 
 control_calls! {
-    fn loom_history_limit() -> usize = 0, loom_runtime::controls::history::LIMIT;
-    fn loom_history_owner() -> u64 = 0, editor_history::owner();
-    fn loom_history_new() -> u64 = 0, editor_history::new();
+    fn loom_history_new(limit:usize) -> u64 = 0, editor_history::new(limit);
     fn loom_history_continues(kind:u8,prior:u8,end:isize,start:usize,length:usize,empty:bool) -> bool = false,
         editor_history::continues(kind,prior,end,start,length,empty);
     fn loom_history_group(id:u64,begin:bool) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.group(begin));

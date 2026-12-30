@@ -19,14 +19,14 @@ protocol TextEditorHistory: AnyObject {
 }
 
 final class TextEditorUndoStack: TextEditorHistory {
-    static let limit = loom_history_limit()
+    static let limit = 100
 
     var closesPendingGroup: (() -> Void)?
     var hasPendingGroup: (() -> Bool)?
     var allowsChanges: (() -> Bool)?
     var didApply: (() -> Void)?
 
-    private let id = loom_history_new()
+    private let id = loom_history_new(limit)
     private var state = LoomHistoryState()
     private var actions: [UInt64: () -> Void] = [:]
     private var next: UInt64 = 0

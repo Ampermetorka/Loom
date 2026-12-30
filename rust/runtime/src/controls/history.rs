@@ -7,7 +7,6 @@ pub enum Phase {
     Undoing,
     Redoing,
 }
-pub const LIMIT: usize = 100;
 
 pub struct Change<T> {
     pub editor: Option<u64>,
@@ -63,9 +62,10 @@ pub struct History<T> {
     active: Vec<Change<T>>,
     phase: Phase,
     grouping: usize,
+    limit: usize,
 }
-impl<T> Default for History<T> {
-    fn default() -> Self {
+impl<T> History<T> {
+    pub fn new(limit: usize) -> Self {
         Self {
             past: Steps::default(),
             future: Steps::default(),
@@ -73,10 +73,9 @@ impl<T> Default for History<T> {
             active: Vec::new(),
             phase: Phase::Editing,
             grouping: 0,
+            limit,
         }
     }
-}
-impl<T> History<T> {
     pub fn phase(&self) -> Phase {
         self.phase
     }
@@ -118,7 +117,7 @@ impl<T> History<T> {
             self.future.push(&mut self.open)
         } else {
             self.past.push(&mut self.open);
-            if self.past.counts.len() > LIMIT
+            if self.past.counts.len() > self.limit
                 && let Some(n) = self.past.counts.pop_front()
             {
                 self.past.actions.drain(..n);
@@ -184,19 +183,22 @@ mod tests {
     use super::*;
     #[test]
     fn limited_steps() {
-        let mut history = History::default();
-        for i in 0..LIMIT + 5 {
-            history.add(Some(0), i)
+        for limit in [1, 100] {
+            let mut history = History::new(limit);
+            for i in 0..limit + 5 {
+                history.add(Some(0), i)
+            }
+            let (mut value, mut steps) = (0, 0);
+            while history.can_undo(true, false) {
+                history.apply(Phase::Undoing, true, |_| {}, |_, item| value = item.value);
+                steps += 1;
+            }
+            assert_eq!((value, steps), (5, limit));
         }
-        let mut value = 0;
-        while history.can_undo(true, false) {
-            history.apply(Phase::Undoing, true, |_| {}, |_, item| value = item.value);
-        }
-        assert_eq!(value, 5);
     }
     #[test]
     fn history_can_be_locked_and_reports_applied_steps() {
-        let mut h = History::default();
+        let mut h = History::new(100);
         assert!(h.can_undo(true, true));
         assert!(!h.apply(Phase::Undoing, false, |_| panic!(), |_, _| panic!()));
         assert!(h.apply(
@@ -215,7 +217,7 @@ mod tests {
     }
     #[test]
     fn groups_preserve_hosted_and_other_editors() {
-        let mut h = History::default();
+        let mut h = History::new(100);
         h.begin();
         h.add(Some(0), 1);
         h.add(Some(1), 2);

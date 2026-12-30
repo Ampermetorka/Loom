@@ -215,9 +215,7 @@ typedef struct {
     size_t level;
     bool applying, undo, redo;
 } LoomHistoryState;
-size_t loom_history_limit(void);
-uint64_t loom_history_owner(void);
-uint64_t loom_history_new(void);
+uint64_t loom_history_new(size_t limit);
 bool loom_history_continues(uint8_t kind, uint8_t prior, intptr_t end, size_t start, size_t length, bool empty);
 LoomHistoryState loom_history_group(uint64_t id, bool begin);
 LoomHistoryState loom_history_add(uint64_t id, uint64_t owner, uint64_t action);

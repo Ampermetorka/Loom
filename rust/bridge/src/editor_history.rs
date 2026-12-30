@@ -3,15 +3,7 @@ use loom_runtime::controls::{
     field::EditKind,
     history::{History, Phase},
 };
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicU64, Ordering},
-};
-
-pub fn owner() -> u64 {
-    static LAST: AtomicU64 = AtomicU64::new(0);
-    LAST.fetch_add(1, Ordering::Relaxed) + 1
-}
+use std::sync::{Arc, Mutex};
 
 pub fn continues(kind: u8, prior: u8, end: isize, start: usize, length: usize, empty: bool) -> bool {
     let decode = |key| match key {
@@ -40,7 +32,6 @@ impl Drop for Callback {
     }
 }
 
-#[derive(Default)]
 pub struct Stack {
     history: History<Callback>,
     discarded: Arc<Mutex<Vec<u64>>>,
@@ -57,8 +48,12 @@ pub struct State {
     redo: bool,
 }
 
-pub fn new() -> u64 {
-    keep(|_| 0, || Some(Mutex::new(Stack::default()))).id
+pub fn new(limit: usize) -> u64 {
+    let stack = Stack {
+        history: History::new(limit),
+        discarded: Arc::default(),
+    };
+    keep(|_| 0, || Some(Mutex::new(stack))).id
 }
 
 pub fn update(id: u64, change: impl FnOnce(&mut Stack) -> u64) -> State {
@@ -125,14 +120,11 @@ impl Stack {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_runtime::controls::history::LIMIT;
 
     #[test]
     fn host_callbacks_can_add_inverse_steps() {
-        let id = new();
-        let first = owner();
-        let second = owner();
-        assert_ne!(first, second);
+        let id = new(100);
+        let (first, second) = (0x6000_0000_1000, 0x6000_0000_2000);
         update(id, |s| s.group(true));
         update(id, |s| s.add(first, 1));
         update(id, |s| s.add(second, 2));
@@ -156,9 +148,9 @@ mod tests {
 
     #[test]
     fn expired_callbacks_are_returned_once() {
-        let id = new();
-        for n in 1..=LIMIT {
-            assert_eq!(update(id, |s| s.add(0, n as u64)).discarded, 0);
+        let id = new(100);
+        for n in 1..=100 {
+            assert_eq!(update(id, |s| s.add(0, n)).discarded, 0);
         }
         assert_eq!(update(id, |s| s.add(0, 101)).discarded, 1);
         assert_eq!(update(id, |s| s.start(true)).action, 101);
