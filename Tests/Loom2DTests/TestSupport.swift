@@ -47,19 +47,6 @@ extension LoomPhysicsPlugin {
     func sample(_ id: String, _ key: String) -> Double {
         query("p2d.body", [.string(id)]).asRecord?[key]?.asDouble ?? .nan
     }
-
-    func checkPositions(_ count: Int, file: StaticString = #filePath, line: UInt = #line) {
-        var found = 0
-        for i in 0..<count {
-            let body = query("p2d.body", [.string("r\(i)")])
-            if body == .null { continue }
-            found += 1
-            for key in ["x", "y"] {
-                XCTAssertEqual(body.asRecord?[key]?.asDouble?.isFinite, true, file: file, line: line)
-            }
-        }
-        XCTAssertEqual(found, usage.bodies, file: file, line: line)
-    }
 }
 
 extension LoomView {
