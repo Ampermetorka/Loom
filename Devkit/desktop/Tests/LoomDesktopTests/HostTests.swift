@@ -298,9 +298,10 @@ final class HostTests: ScreenTestCase {
         if !page { typeInSwift() }
         var session: UInt64?
         screen.onFieldSync = { field, _ in session = field?.editor.sessionID }
-        XCTAssertTrue(screen.focus(on: "input"))
         screen.frame(size, scale: 1, time: 0)
-        return try XCTUnwrap(session ?? screen.typing.map { UInt64($0.session) })
+        XCTAssertTrue(screen.focus(on: "input"))
+        if page { screen.frame(size, scale: 1, time: 0) }
+        return try XCTUnwrap(page ? screen.typing.map { UInt64($0.session) } : session)
     }
 
     func testBoundTextChangeRunsOnceForEachDraftAndCommit() throws {
