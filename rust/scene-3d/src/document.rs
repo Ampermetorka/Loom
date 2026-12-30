@@ -36,6 +36,10 @@ impl EmitterSpec {
     }
 }
 
+fn kept(name: &str) -> String {
+    loom_runtime::letters::characters(name).take(200).collect()
+}
+
 #[derive(Clone, Copy)]
 struct Record<'a> {
     values: Values<'a>,
@@ -78,7 +82,7 @@ impl<'a> Record<'a> {
             Value::String(id) => self.values.string(id).ok(),
             _ => None,
         });
-        texts.filter(|text| !text.is_empty()).take(limit).map(|text| text.chars().take(200).collect()).collect()
+        texts.filter(|text| !text.is_empty()).take(limit).map(kept).collect()
     }
     fn number(self, value: Option<Value>, fallback: f32) -> f32 {
         value
@@ -510,7 +514,7 @@ impl DocumentScene {
     }
     fn part_id(&mut self, name: &str, part: &str) -> Result<u32, loom_raster_3d::Error> {
         let whole = self.model_id(name)?;
-        let key = (whole, part.chars().take(200).collect::<String>());
+        let key = (whole, kept(part));
         if let Some(id) = self.model_parts.get(&key) {
             return Ok(*id);
         }
@@ -1392,5 +1396,34 @@ impl GameCamera {
             offset: camera.vector("offset", [0., 7., 7.]),
             smoothing: self.rig.smoothing,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kept;
+
+    #[test]
+    fn a_name_keeps_its_first_200_characters() {
+        for whole in [
+            format!("cafe\u{301}-{}", "e\u{301}".repeat(150)),
+            "\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}".repeat(40),
+            "\u{e1c}\u{e49}\u{e32}".repeat(70),
+            "\u{1f1eb}\u{1f1f7}".repeat(101),
+            "x".repeat(200),
+            "bo\u{302}is".to_owned(),
+        ] {
+            assert_eq!(kept(&whole), whole);
+        }
+        for (name, scalars, bytes) in [
+            (format!("{}e\u{301}tail", "x".repeat(199)), 201, 202),
+            (format!("{}\u{1f44d}\u{1f3fd}tail", "x".repeat(198)), 201, 207),
+            ("\u{e9}".repeat(201), 200, 400),
+            ("x".repeat(201), 200, 200),
+        ] {
+            let cut = kept(&name);
+            assert_eq!((cut.chars().count(), cut.len()), (scalars, bytes));
+            assert!(name.starts_with(&cut));
+        }
     }
 }
