@@ -703,20 +703,17 @@ fn describe(builder: &mut A11ySubtreeBuilder) {
     });
 }
 
-fn perform((id, part): (u64, u32), code: u32, value: f64, text: &str) {
+fn perform((id, part): (u64, u32), code: u32, value: f64, text: &str, finish: impl FnOnce()) {
     #[cfg(target_os = "linux")]
-    super::pasteboard::begin_action();
-    let Some(perform) = PERFORM.get() else {
-        return;
-    };
-    if text.is_empty() {
-        perform(id, part, code, value, char_p::Ref::from(c"").into());
-        return;
+    let _paste = super::pasteboard::PasteAction::begin();
+    if let Some(perform) = PERFORM.get() {
+        if text.is_empty() {
+            perform(id, part, code, value, char_p::Ref::from(c"").into());
+        } else if let Some(text) = super::field::sanitized_c_box(text) {
+            perform(id, part, code, value, text.as_ref().into());
+        }
     }
-    let Some(text) = super::field::sanitized_c_box(text) else {
-        return;
-    };
-    perform(id, part, code, value, text.as_ref().into());
+    finish();
 }
 
 fn listen(window: &mut Window) {
@@ -740,16 +737,14 @@ fn listen(window: &mut Window) {
                         }
                         _ => (f64::NAN, ""),
                     };
-                    perform(key, code, value, text);
-                    settle(window, cx);
+                    perform(key, code, value, text, || settle(window, cx));
                 });
             }
         }
         for &StandIn { id, key, code, value } in &tree.stand_ins {
             window.on_a11y_action(id, AccessibleAction::Click, move |_, window, cx| {
                 panes::enter(window);
-                perform(key, code, value, "");
-                settle(window, cx);
+                perform(key, code, value, "", || settle(window, cx));
             });
         }
     });
@@ -1507,9 +1502,9 @@ mod tests {
         CALLS.with_borrow_mut(Vec::clear);
         #[cfg(target_os = "linux")]
         crate::desktop::pasteboard::BEGUN.take();
-        perform((1, 2), 3, 0., "");
-        perform((4, 5), 6, 0., "plain");
-        perform((7, 8), 9, 0., "a\0b");
+        perform((1, 2), 3, 0., "", || {});
+        perform((4, 5), 6, 0., "plain", || {});
+        perform((7, 8), 9, 0., "a\0b", || {});
         PERFORM.set(previous);
         assert_eq!(CALLS.take(), vec![(1, 2, 3), (4, 5, 6), (7, 8, 9)]);
         #[cfg(target_os = "linux")]

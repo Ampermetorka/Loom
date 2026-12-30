@@ -1895,9 +1895,7 @@ impl Render for Screen {
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
                 panes::enter(window);
                 #[cfg(target_os = "linux")]
-                if !event.is_held {
-                    super::pasteboard::begin_action();
-                }
+                let _paste = super::pasteboard::PasteAction::key(&event.keystroke.key, event.is_held);
                 let stopped = stop_fling(true);
                 if drag_out::ends_with(&event.keystroke.key) || wheel_press::stop() && event.keystroke.key == "escape" {
                     if stopped {
@@ -1948,6 +1946,8 @@ impl Render for Screen {
             }))
             .on_key_up(cx.listener(|_, event: &KeyUpEvent, window, cx| {
                 panes::enter(window);
+                #[cfg(target_os = "linux")]
+                super::pasteboard::PasteAction::release_key(&event.keystroke.key);
                 if held_keys::release(&event.keystroke.key) {
                     settle(window, cx);
                 }
@@ -2138,7 +2138,7 @@ fn listen(window: &mut Window) {
         if phase.bubble() && !drag_out::replaying() {
             panes::enter(window);
             #[cfg(target_os = "linux")]
-            super::pasteboard::begin_action();
+            let _paste = super::pasteboard::PasteAction::mouse(button(e.button), false);
             contact::finish();
             stop_fling(true);
             if wheel_press::stop() {
@@ -2179,6 +2179,8 @@ fn listen(window: &mut Window) {
             wheel_press::released(e.button);
         }
         if phase.bubble() && (!cx.has_active_drag() || carries_text) {
+            #[cfg(target_os = "linux")]
+            let _paste = super::pasteboard::PasteAction::mouse(button(e.button), true);
             if e.button == MouseButton::Left
                 && (frame::release(e.position, window, cx)
                     || carry::released(e.position, window, cx))
@@ -3666,6 +3668,7 @@ pub(crate) mod tests {
         };
         for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
             assert_eq!(dispatched(gpui::PlatformInput::MouseDown(MouseDownEvent { button, position, click_count: 1, ..Default::default() })), 1);
+            assert_eq!(dispatched(gpui::PlatformInput::MouseUp(MouseUpEvent { button, position, click_count: 1, ..Default::default() })), 0);
         }
         assert_eq!(dispatched(gpui::PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() })), 0);
         assert_eq!(dispatched(gpui::PlatformInput::Scroll(ScrollEvent { position, ..Default::default() })), 0);

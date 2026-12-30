@@ -17,7 +17,7 @@ mod x11;
 #[cfg(target_os = "linux")]
 use linux::{Changes, FORMAT_LIMIT, PATIENCE, TRANSFER_TIME, clipboard, receive, send};
 #[cfg(target_os = "linux")]
-pub(super) use linux::{begin_action, png};
+pub(super) use linux::{Action as PasteAction, png};
 #[cfg(all(test, target_os = "linux"))]
 pub(super) use linux::BEGUN;
 #[cfg(target_os = "linux")]
