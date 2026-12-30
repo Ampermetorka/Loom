@@ -301,6 +301,13 @@ fn the_first_game_option_in_order_is_named() {
 }
 
 #[test]
+fn expression_physics_options_cannot_bypass_limits() {
+    let mut document = one(Node::new(NodeKind::Zstack, vec![Prop::new(PropKey::Physics, PropValue::Expr(0))], vec![]));
+    document.exprs = vec![Expr::new(vec![Instr::Push(Value::Int(100_000))])];
+    starts("plugin", &document, "Add-on Physics option dynamic must be a literal value");
+}
+
+#[test]
 fn a_sheet_without_a_wrapper_is_read() {
     let sheet = |w| {
         let pixels = record(&[("w", Value::Int(w)), ("h", Value::Int(1))]);

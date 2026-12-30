@@ -53,6 +53,11 @@ fn is_continuous<'a>(page: &'a Page<'a>, node: &Node) -> bool {
     }
 }
 
+fn dynamic_physics_option(page: &Page, node: &Node) -> Option<String> {
+    let PropertyValue::Expression(expr) = page.prop(node, PropKey::Physics)? else { return None };
+    page.built_keys(expr).is_none().then(|| "dynamic".to_owned())
+}
+
 fn physics(page: &Page) -> Verdict {
     let found: Vec<_> = containers(page).collect();
     if found.is_empty() {
@@ -73,6 +78,11 @@ fn physics(page: &Page) -> Verdict {
     let mut any_continuous = false;
     for (index, node) in found {
         let refused = |reason: String| Err(Refusal::at(Place::Node(index), reason));
+        if let Some(key) = dynamic_physics_option(page, node) {
+            return refused(format!(
+                "Add-on Physics option {key} must be a literal value; dynamic options are not allowed"
+            ));
+        }
         let continuous = is_continuous(page, node);
         if let Some(fields) = options(page, node) {
             if fields.get("continuous").is_some_and(|flag| !matches!(flag, Value::Bool(_))) {
