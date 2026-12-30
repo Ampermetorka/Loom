@@ -2131,9 +2131,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
                 _ => return None,
             };
-            let mut turn = page.wheel_targets(point, number(dx)?, number(dy)?, paging).ok()?;
+            let (dx, dy) = (number(dx)?, number(dy)?);
+            let mut turn = page.wheel_targets(point, dx, dy, paging).ok()?;
             let room = super::interaction::field_room(page);
-            turn.tokens |= page.wheel_is_over_field(room, point).ok()?;
+            turn.tokens |= wheel_turns_field(dx, dy) && page.wheel_is_over_field(room, point).ok()?;
             let snapshot = page.snapshot().ok()?;
             let items = snapshot.session.instances();
             for target in turn.targets {
@@ -3290,6 +3291,22 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         _ => return None,
     }
     Some(w.0)
+}
+
+fn wheel_turns_field(dx: f64, dy: f64) -> bool {
+    dy != 0. && dy.abs() >= dx.abs()
+}
+
+#[cfg(test)]
+mod wheel_tests {
+    use super::wheel_turns_field;
+
+    #[test]
+    fn field_wheel_requires_a_vertical_dominant_delta() {
+        for (dx, dy, expected) in [(0., 1., true), (1., 1., true), (-1., 1., true), (2., 1., false), (0., -1., true), (1., 0., false), (0., 0., false)] {
+            assert_eq!(wheel_turns_field(dx, dy), expected, "{dx}, {dy}");
+        }
+    }
 }
 
 fn inspect(page: &mut loom_runtime::page::Page<'_>, root: Option<u32>, skip: usize, limit: usize, details: bool, w: &mut Writer) -> Option<()> {
