@@ -16,7 +16,7 @@ final class PagerStageTests: XCTestCase {
         var whileLayingOut: () -> Void = {}
         var whileScrolling: () -> Void = {}
         let paging = LoomViewPaging()
-        var revealedElement: Element?
+        var openRowHasEdge = false
         var glide: CGFloat?
 
         init(_ source: String, rightToLeft: Bool = false) throws {
@@ -231,8 +231,7 @@ final class PagerStageTests: XCTestCase {
     func testOnlyAnOpenRowWithAnEdgeKeepsThePager() throws {
         for (edge, turns) in [("", 1), (", edge: 40", 0)] {
             let stage = try stage()
-            let rows = LoomTestPage(document: try LoomCompiler.compile("Rect().reveal(trailing: [[\"id\": \"pin\", \"title\": \"Pin\"]]\(edge)) {}"))
-            stage.revealedElement = rows.root
+            stage.openRowHasEdge = !edge.isEmpty
             swipe(stage, [-30, -50])
             XCTAssertEqual(stage.runtime.value(of: "page"), .int(turns), edge)
         }

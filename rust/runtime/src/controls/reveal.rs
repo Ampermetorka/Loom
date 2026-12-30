@@ -143,8 +143,8 @@ impl Offer {
                 "drag" => offer.drag = values.truth(value)?,
                 "trailingInset" => offer.trailing_inset = values.double(value).unwrap_or(0.).max(0.),
                 "surface" => offer.surface.color = value,
-                "surfaceInset" => offer.surface.inset = values.double(value).unwrap_or(3.),
-                "surfaceRadius" => offer.surface.radius = values.double(value).unwrap_or(14.),
+                "surfaceInset" => offer.surface.inset = values.double(value).filter(|v| v.is_finite()).unwrap_or(3.),
+                "surfaceRadius" => offer.surface.radius = values.double(value).filter(|v| v.is_finite()).unwrap_or(14.),
                 _ => (),
             }
         }
@@ -228,6 +228,8 @@ pub struct Snapshot<'a> {
 
 impl<'a> Snapshot<'a> {
     pub fn pills(&self) -> bool { self.offer.pills }
+
+    pub fn has_edge(&self) -> bool { self.offer.edge.is_some() }
 
     pub fn trailing_inset(&self) -> f64 { self.offer.trailing_inset }
 
@@ -465,6 +467,8 @@ pub struct Gesture {
     pub direction: f64,
     pub translation: f64,
     pub time: f64,
+    /// When the host saw the finger here, on its own clock. Only the speed of the swipe is taken from it.
+    pub sampled: f64,
 }
 
 impl Gesture {
@@ -563,6 +567,8 @@ pub struct Row<M> {
     pub(crate) highlighted: Option<usize>,
     close_deadline: Option<f64>,
     animated_close: bool,
+    /// Whether a drag took the row across the point from which a lift runs its first action.
+    pub(crate) clicked: bool,
     pub options: Vec<Item>,
     pub run: Run<M>,
     pub delivered: bool,
@@ -580,6 +586,7 @@ impl<M: Motion> Row<M> {
             highlighted: None,
             close_deadline: None,
             animated_close: false,
+            clicked: false,
             buttons: Buttons {
                 active: true,
                 count,
@@ -634,13 +641,13 @@ impl<M: Motion> Row<M> {
         match gesture.phase {
             Phase::Began => {
                 self.begin();
-                self.run.samples.add(0., gesture.time);
+                self.run.samples.add(0., gesture.sampled);
             }
             Phase::Changed if self.buttons.tracking => {
-                self.run.drag(
+                self.clicked |= self.run.drag(
                     gesture.translation,
                     None,
-                    gesture.time,
+                    gesture.sampled,
                     gesture.time,
                     reduce_motion,
                 );
@@ -650,7 +657,7 @@ impl<M: Motion> Row<M> {
                 return self.run.lift(
                     gesture.translation,
                     None,
-                    gesture.time,
+                    gesture.sampled,
                     gesture.time,
                     gesture.phase == Phase::Cancelled,
                     !reduce_motion,
@@ -720,6 +727,10 @@ impl<M: Motion> Row<M> {
         if self.close_deadline.is_some_and(|time| now >= time) {
             self.close(now, self.animated_close);
         }
+    }
+
+    pub(crate) fn deadline(&self) -> Option<f64> {
+        self.close_deadline
     }
 
     pub(crate) fn moving(&self) -> bool {

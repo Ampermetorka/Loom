@@ -500,6 +500,9 @@ pub struct PageLayout {
     pub wave_seed: Option<i64>,
     pub(crate) movers: Movers,
     pub(crate) row_flights: Vec<crate::display::RowFlight>,
+    /// Whether the last frame drew a row swiped.
+    pub(crate) drew_swipe: bool,
+    pub(crate) hosts_row_wheel: bool,
     pub row_took_click: bool,
     pub(crate) row_drag: Option<Box<crate::page::row_drag::RowDrag>>,
     pub(crate) given_rows: Option<Vec<crate::controls::reveal::RowState>>,
@@ -720,6 +723,8 @@ impl Default for PageLayout {
             wave_seed: None,
             movers: Movers::default(),
             row_flights: Vec::new(),
+            drew_swipe: false,
+            hosts_row_wheel: false,
             row_took_click: false,
             row_drag: None,
             given_rows: None,

@@ -356,9 +356,9 @@ final class LayoutDirectionTests: LoomUITestCase {
             "leading": .list([.record(LoomRecord(["id": .string("pin")]))]),
             "trailing": .list([.record(LoomRecord(["id": .string("archive")])), .record(LoomRecord(["id": .string("delete")]))]),
         ]))
-        XCTAssertEqual(lists.options(direction: 1, rightToLeft: false, theme: .light).map(\.id), ["pin"])
-        XCTAssertEqual(lists.options(direction: -1, rightToLeft: true, theme: .light).map(\.id), ["pin"])
-        XCTAssertEqual(lists.options(direction: 1, rightToLeft: true, theme: .light).map(\.id), ["delete", "archive"])
+        XCTAssertEqual(lists.options(direction: 1, rightToLeft: false).map(\.id), ["pin"])
+        XCTAssertEqual(lists.options(direction: -1, rightToLeft: true).map(\.id), ["pin"])
+        XCTAssertEqual(lists.options(direction: 1, rightToLeft: true).map(\.id), ["delete", "archive"])
     }
 
     func testPlainLeftToRightLayoutLeavesDirectionBitsClear() throws {

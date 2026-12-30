@@ -374,7 +374,7 @@ impl PageLayout {
 
     pub(crate) fn needs_entrance_frames(&self) -> bool {
         self.entrances.active.keys().any(|&e| self.entrances.interval(e).is_none())
-            || self.matching.needs_frames() || self.row_flights.iter().any(|r| r.moving())
+            || self.matching.needs_frames() || self.row_flights.iter().any(|r| r.needs_frames())
     }
 
     fn fade_moved_rows(&mut self, time: f64) {

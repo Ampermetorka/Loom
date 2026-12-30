@@ -2,6 +2,7 @@ use super::{
     Point,
     batch::{Change, Input, Scene, TimedInput},
     hit::HitWalk,
+    row_wheel::RowStep,
     swipe::{self, Effect, Press},
 };
 use crate::{layout::page::PageLayout, model::Frame, session::Session, values::Result};
@@ -54,6 +55,9 @@ pub(super) fn route(
             point, cancelled, ..
         } => (Press::Up, (!cancelled).then_some(point)),
         Input::CancelPress => (Press::Up, None),
+        Input::StepRow(RowStep::Close) => return Ok((true, page.close_open_row(input.time, !reduces))),
+        Input::CloseRows { drops: true, .. } => return Ok((true, page.drop_rows())),
+        Input::CloseRows { animated, .. } => return Ok((true, page.close_open_row(input.time, animated && !reduces))),
         _ => return Ok((false, false)),
     };
     let point = point.filter(|&p| press != Press::Down || scene.bar_at(walk, p).is_none());
@@ -82,6 +86,7 @@ pub(super) fn route(
             let width = 0.0..size.width;
             (0.0..size.height).contains(&p.y) && (width.contains(&p.x) || width.contains(&(p.x - offset)))
         });
+        row.run.catch_up(input.time.max(row.run.time));
         let option = local.and_then(|p| hit(layout, &row.run.motion, p));
         if matches!(input.event, Input::PressHandlerBegin { .. }) {
             let mut buttons = row.buttons;

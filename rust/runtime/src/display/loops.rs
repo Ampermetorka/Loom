@@ -64,6 +64,11 @@ impl Loop {
         Self { movement: Arc::new(Movement::Finite(part, tracks)), lag: 0. }
     }
 
+    /// Whether the rows are written out already, and not sampled from keys on the way.
+    pub fn is_finite(&self) -> bool {
+        matches!(&*self.movement, Movement::Finite(..))
+    }
+
     pub fn is_entrance(&self) -> bool {
         matches!(&*self.movement, Movement::Finite(_, tracks) if tracks.entrance)
     }

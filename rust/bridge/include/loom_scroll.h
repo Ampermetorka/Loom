@@ -8,15 +8,6 @@ typedef struct { double x, y, rawX, rawY, time; uint64_t phase, momentum; int64_
 typedef struct { double origin, velocity, by; bool place; } LoomWheelStep;
 typedef struct { double x, y, offset, limit; uint64_t phase, momentum; bool precise, replayed, present, rendered, horizontal, passes, rtl, pager; } LoomTurnInput;
 typedef struct { bool target, keep, clear, hold, release, reset; } LoomTurnStep;
-typedef struct { uint8_t kind; double translation; bool skip; } LoomRevealState;
-typedef struct { LoomRevealState state; uint64_t phase, momentum; double dx, dy; bool horizontal, inverted, pointed; } LoomRevealInput;
-typedef struct {
-    LoomRevealState state;
-    double translation, direction, check;
-    bool hit, close_first, replace, close, keep, hold, replay, update, end, cancel, claim, used;
-} LoomRevealDecision;
-LoomRevealDecision loom_reveal_probe(LoomRevealInput event);
-LoomRevealDecision loom_reveal_turn(LoomRevealInput event, bool present, bool rtl, bool same, bool active, bool open);
 typedef struct { double width, button_width, spacing, edge, side; size_t count; bool destructive; double scale; } LoomSwipeConfig;
 typedef struct { uint8_t state; bool armed, rest, open, expanded; size_t count; } LoomSwipeInfo;
 typedef struct { double value, velocity, target, response, damping; } LoomSwipeSpringReading;

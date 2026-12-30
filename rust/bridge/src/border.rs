@@ -1493,11 +1493,6 @@ extern "C" fn loom_ca_route(handle: u64, page: u64, index: u32, node: u32, ordin
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_ca_hold(handle: u64, identity: u64, holds: bool) -> u64 {
-    guard(0, || crate::mac_display::hold(handle, identity, holds).unwrap_or(0))
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_ca_letters(handle: u64, page: u64, node: u32, ordinal: u32) -> u64 {
     guard(0, || crate::mac_display::letters(handle, page, node, ordinal).unwrap_or(0))
 }
@@ -6708,10 +6703,6 @@ control_calls! {
     fn loom_segment_turn(page:u64,x:f64,y:f64,slide:crate::page::Slide,phase:u64,momentum:u64,dx:f64,dy:f64,shift:bool,continuing:bool) -> crate::page::SegmentStep = Default::default(), crate::page::turn_segments(page,x,y,slide,phase,momentum,dx,dy,shift,continuing).unwrap_or_default();
 }
 
-control_calls! {
-    fn loom_reveal_probe(event:scroll::RevealInput) -> scroll::RevealDecision = Default::default(), scroll::probe_reveal(event);
-    fn loom_reveal_turn(event:scroll::RevealInput,present:bool,rtl:bool,same:bool,active:bool,open:bool) -> scroll::RevealDecision = Default::default(), scroll::reveal_turn(event,present,rtl,same,active,open);
-}
 
 control_calls! {
     fn loom_paging_open(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::paging_open(id);

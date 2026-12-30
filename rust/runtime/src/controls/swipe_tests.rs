@@ -7,7 +7,7 @@ use crate::{
     values::{Arena, Values},
 };
 use Effect::*;
-use Input::{Bool, List, Record, Text};
+use Input::{Bool, Double, List, Record, Text};
 use Press::*;
 
 fn offer(
@@ -129,6 +129,17 @@ fn a_clear_color_of_an_option_is_none() {
         let option = Record(&[("id", Text("pin")), ("color", name), ("iconColor", name), ("textColor", name)]);
         let plain = Item { id: "pin".into(), title: "pin".into(), ..Item::default() };
         assert_eq!(items(Record(&[("leading", List(&[option]))]), 1., false), [plain]);
+    }
+}
+
+#[test]
+fn sizes_of_the_surface_that_are_not_finite_are_ignored() {
+    for size in [f64::NAN, f64::INFINITY] {
+        let row = Record(&[("surfaceInset", Double(size)), ("surfaceRadius", Double(size)), ("trailingInset", Double(f64::NAN))]);
+        offer(row, false, true, |o, _| {
+            let offer = o.unwrap();
+            assert_eq!([offer.surface.inset, offer.surface.radius, offer.trailing_inset], [3., 14., 0.]);
+        });
     }
 }
 

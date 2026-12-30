@@ -36,7 +36,7 @@ use places::Change;
 use tree::{Place, Tree};
 use crate::{LoomBridgeAnswer, find, keep, with_page_snapshot};
 use loom_render::page_paint::PagePaint;
-use loom_runtime::display::{Affine, AlphaFilter, Effect, Grid, Loop, LoopPart, MaskKind, MaskOperand, Mixing, Op, Outline, Scene, Shell, Step};
+use loom_runtime::display::{Affine, AlphaFilter, Effect, Grid, Loop, LoopPart, MaskKind, MaskOperand, Mixing, Op, Outline, RowLabel, Scene, Shell, Step};
 use loom_runtime::hashing::{Map, Set};
 use loom_runtime::layout::tree::Kind;
 use loom_runtime::model::{Frame, Value};
@@ -234,7 +234,7 @@ impl Node {
     }
 
     fn append_loop_rows(&self, track: &Loop, part: LoopPart, rows: &mut Vec<[f64; 7]>) {
-        if part != LoopPart::Mask {
+        if part != LoopPart::Mask || track.is_finite() {
             track.append_rows(part, rows);
             return;
         }
@@ -300,6 +300,7 @@ struct Presenter {
     counts: tree::Ordinals,
     routes: Vec<u64>,
     flight_origins: Vec<(u64, f64)>,
+    #[cfg(test)]
     held: Vec<u64>,
     first_child: Map<(usize, u32), (usize, u64)>,
     by_place: Map<tree::Key, usize>,
@@ -500,6 +501,76 @@ fn wallpaper_axis(
     first[0] = 0.;
     last[0] = 1.;
     Some(axis)
+}
+
+const PICTURE: u32 = 10;
+
+/// A button of a swiped row: its title as a line the host draws itself, its icon as a picture found by name.
+fn row_label(node: &mut Node, label: &RowLabel, frame: Frame, scale: f64, resources: u64) {
+    const INSET: f64 = 1.;
+    let opacity = label.opacity.clamp(0., 1.);
+    node.name = label.text.as_ref().into();
+    let style = &mut node.style;
+    if let Some(size) = label.size {
+        style.kind = 9;
+        style.color = label.color;
+        style.color[3] *= opacity;
+        style.args = [size.into(), font_weight("medium", 0.), 0., INSET, INSET, scale];
+        style.rect(Frame { x: frame.x - INSET, y: frame.y - INSET, width: frame.width + 2. * INSET, height: frame.height + 2. * INSET });
+    } else if label.text.starts_with("swipe:") {
+        // A layer that the host keeps under this name; no element of the page stands behind it.
+        style.kind = PICTURE;
+        style.flags = 64;
+        style.args[0] = opacity;
+        style.rect(frame);
+        node.instance = u32::MAX;
+        node.resource = resources;
+    } else {
+        style.kind = particles::IMAGE;
+        style.flags = 2;
+        style.color[3] = opacity;
+        style.rect(frame);
+        node.resource = resources;
+    }
+}
+
+#[test]
+fn a_row_icon_is_a_picture_found_by_name() {
+    let label = RowLabel { text: "star".into(), size: None, color: [1.; 4], opacity: 0.5, flipped: false };
+    let mut node = Node::default();
+    row_label(&mut node, &label, Frame { x: 1., y: 2., width: 20., height: 20. }, 2., 7);
+    assert_eq!((node.style.kind, node.style.color[3], node.resource, node.name.as_str()), (particles::IMAGE, 0.5, 7, "star"));
+}
+
+/// The paths of the tracks that the painted layers play.
+#[cfg(test)]
+pub(crate) fn painted_tracks(page: u64) -> Vec<u32> {
+    let mut presenter = Presenter::default();
+    let tree = with_page_snapshot(page, |s| presenter.collect(s, 2., &mut None)).flatten().expect("a painted page");
+    let mut paths = Vec::new();
+    for (_, node) in &tree.nodes {
+        if let Some((track, part)) = node.looped.as_deref() {
+            let mut rows = Vec::new();
+            node.append_loop_rows(track, *part, &mut rows);
+            paths.extend(rows.iter().filter(|row| row[0] == 7.).map(|row| row[1] as u32));
+        }
+    }
+    paths
+}
+
+/// The sideways shifts of the groups that the page paints moved.
+#[cfg(test)]
+pub(crate) fn painted_shifts(page: u64) -> Vec<f64> {
+    let mut presenter = Presenter::default();
+    let tree = with_page_snapshot(page, |s| presenter.collect(s, 2., &mut None)).flatten().expect("a painted page");
+    tree.nodes.iter().filter(|(_, node)| node.style.kind == 6 && node.style.args[4] != 0.).map(|(_, node)| node.style.args[4]).collect()
+}
+
+#[cfg(test)]
+pub(crate) fn painted_names(page: u64) -> Vec<(u32, String)> {
+    let mut presenter = Presenter::default();
+    let tree = with_page_snapshot(page, |s| presenter.collect(s, 2., &mut None)).flatten().expect("a painted page");
+    tree.nodes.iter().filter(|(_, node)| !node.name.is_empty()).map(|(_, node)| (node.style.kind, node.name.clone())).collect()
 }
 
 fn font_weight(name: &str, fallback: f64) -> f64 {
@@ -1181,8 +1252,9 @@ impl Presenter {
                 }
             }
         }
-        let mut held = self.held.clone();
-        held.extend(shader_sources(&s, scene));
+        let held: Vec<_> = shader_sources(&s, scene).collect();
+        #[cfg(test)]
+        let held = [self.held.as_slice(), &held].concat();
         let has_pins = self.keys.pins || !held.is_empty();
         let lifted = crate::page::lifted(&s);
         let has_planes = self.keys.planes || !lifted.is_empty();
@@ -1611,7 +1683,8 @@ impl Presenter {
                 _ => None,
             };
             match paint {
-                Step::Letters { .. } | Step::RowLabel { .. } => return Some(()),
+                Step::Letters { .. } => return Some(()),
+                Step::RowLabel { label, frame } => row_label(&mut node, scene.row_labels.get(label as usize)?, frame, scale, s.resources),
                 Step::Control { kind: Kind::Particles, .. } if s.layout.draws_particles(cmd.element) => return Some(()),
                 Step::Dust { specks, frame, opacity } => {
                     if !particles::dust(&mut node, frame, scale, opacity, specks.slice(&scene.specks)?, &mut dust_budget) {
@@ -3646,7 +3719,8 @@ pub(crate) fn route(handle: u64, page: u64, index: usize, element: Option<(u32, 
     Some(())
 }
 
-pub(crate) fn hold(handle: u64, identity: u64, holds: bool) -> Option<u64> {
+#[cfg(test)]
+fn hold(handle: u64, identity: u64, holds: bool) -> Option<u64> {
     let state = find::<Mutex<Presenter>>(handle)?;
     let mut state = state.try_lock().ok()?;
     if state.held.contains(&identity) != holds {

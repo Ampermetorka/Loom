@@ -79,6 +79,8 @@ pub struct Run<M = SwipeMotion> {
     pub rest: Option<(M, f64)>,
     pub awaits_update: bool,
     pub samples: SwipeSamples,
+    /// Counts what alters the course of the motion, unlike time passing.
+    pub changes: u64,
 }
 
 pub fn idle_delay(interval: Option<f64>) -> f64 {
@@ -111,6 +113,7 @@ impl<M: Motion> Run<M> {
             rest: None,
             awaits_update: false,
             samples: SwipeSamples::default(),
+            changes: 0,
         }
     }
 
@@ -119,6 +122,7 @@ impl<M: Motion> Run<M> {
     }
 
     pub fn configure(&mut self, params: M::Parameters, animated: bool) {
+        self.changes += 1;
         let distance = self.motion.configure(params);
         if self.motion.open_or_opening() {
             self.motion
@@ -159,6 +163,7 @@ impl<M: Motion> Run<M> {
     }
 
     pub fn begin(&mut self) {
+        self.changes += 1;
         Self::begin_gesture(&mut self.motion, &mut self.samples);
     }
 
@@ -175,6 +180,7 @@ impl<M: Motion> Run<M> {
         now: f64,
         reduce_motion: bool,
     ) -> bool {
+        self.changes += 1;
         self.catch_up(now);
         self.samples.add(translation, sampled);
         let speed = velocity.unwrap_or_else(|| self.samples.velocity(sampled));
@@ -197,6 +203,7 @@ impl<M: Motion> Run<M> {
         cancelled: bool,
         animated: bool,
     ) -> bool {
+        self.changes += 1;
         self.catch_up(now);
         let speed = velocity.unwrap_or_else(|| self.samples.velocity(sampled));
         self.samples.clear();
@@ -209,6 +216,7 @@ impl<M: Motion> Run<M> {
     }
 
     pub fn close(&mut self, now: f64, animated: bool) {
+        self.changes += 1;
         self.catch_up(now);
         self.awaits_update = false;
         let speed = if self.motion.filling() {
@@ -220,6 +228,7 @@ impl<M: Motion> Run<M> {
     }
 
     pub fn fill(&mut self, width: f64, now: f64, animated: bool) {
+        self.changes += 1;
         self.catch_up(now);
         self.motion
             .settle(width + 74., self.motion.body().1, animated, true);

@@ -1182,6 +1182,55 @@ impl<'doc> Page<'doc> {
         self.host_changed = true;
     }
 
+    pub fn wheel_rows(
+        &mut self,
+        event: crate::controls::row_wheel::RowWheelEvent,
+        slide: Option<Scroll>,
+    ) -> Result<crate::controls::row_wheel::RowWheelAnswer> {
+        if !self.session.document().facts().has_reveal {
+            return Ok(crate::controls::row_wheel::RowWheelAnswer { rests: true, ..Default::default() });
+        }
+        self.layout.hosts_row_wheel = true;
+        let rows: Vec<_> = self.layout.swiped_rows().collect();
+        let is_open = self.layout.wants_open_row();
+        self.after_slide(slide, |controls, scene, _| controls.wheel_rows(scene, event, &rows, is_open))
+    }
+
+    pub fn take_row_steps(&mut self) -> Vec<crate::controls::row_wheel::RowStep> {
+        self.interaction.as_mut().map_or_else(Vec::new, |state| state.controls.take_row_steps())
+    }
+
+    pub fn drop_row_wheel(&mut self) {
+        if let Some(state) = &mut self.interaction {
+            state.controls.drop_row_wheel();
+        }
+    }
+
+    pub fn open_row(&mut self) -> Option<(crate::display::OpenRow, String)> {
+        let row = self.layout.open_row()?;
+        Some((row, self.layout.id(&self.session, row.element())))
+    }
+
+    pub fn lies_on_open_row(&mut self, point: Point, slide: Option<Scroll>) -> Result<bool> {
+        let row = self.layout.active_row().and_then(|(element, size)| Some((self.layout.instance(element)?, size)));
+        let Some((instance, size)) = row else { return Ok(false) };
+        self.after_slide(slide, |controls, scene, _| controls.lies_on_row(scene, instance, size, point))
+    }
+
+    pub fn settling_rows(&self) -> Vec<crate::display::RowSettling> {
+        self.layout.settling_rows()
+    }
+
+    pub fn buttons_without_icons(&self) -> Vec<crate::display::RowButton> {
+        self.layout.buttons_without_icons()
+    }
+
+    pub fn give_row_icons(&mut self, icons: Vec<Option<crate::controls::reveal::RowIcon>>, host: &mut impl TextHost) -> Result<bool> {
+        let changed = self.layout.give_row_icons(icons, &self.session, host)?;
+        self.host_changed |= changed;
+        Ok(changed)
+    }
+
     pub fn held_swipe(&self) -> Option<crate::controls::swipe::Held> {
         self.interaction.as_ref()?.controls.held_swipe()
     }

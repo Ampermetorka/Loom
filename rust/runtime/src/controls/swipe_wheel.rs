@@ -40,6 +40,9 @@ impl<H> WheelState<H> {
     pub fn tracking(&self) -> bool {
         matches!(self, Self::Tracking { .. })
     }
+    pub fn is_idle(&self) -> bool {
+        matches!(self, Self::Idle)
+    }
     pub fn hold(&mut self, event: H) {
         *self = Self::Waiting(event);
     }

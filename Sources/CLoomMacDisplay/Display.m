@@ -15,7 +15,6 @@ extern bool loom_ca_inside(uint64_t,uint64_t,uint32_t,uint32_t,uintptr_t,Sink) _
 extern bool loom_ca_raise_in_scrolls(uint64_t,bool) __attribute__((weak_import));
 extern bool loom_ca_route(uint64_t,uint64_t,uint32_t,uint32_t,uint32_t) __attribute__((weak_import));
 extern uint64_t loom_ca_last(uint64_t,uint64_t,uint32_t) __attribute__((weak_import));
-extern uint64_t loom_ca_hold(uint64_t,uint64_t,bool) __attribute__((weak_import));
 extern uint64_t loom_ca_letters(uint64_t,uint64_t,uint32_t,uint32_t) __attribute__((weak_import));
 extern bool loom_bridge_free(uint64_t) __attribute__((weak_import));
 
@@ -1927,10 +1926,6 @@ static void finishPooledLayers(LoomMacDisplay *display) {
     return [_pinned objectForKey:@((uint64_t)node << 32 | ordinal)];
 }
 
-- (CALayer *)holdRow:(uint64_t)identity isHeld:(BOOL)isHeld {
-    return _handle && loom_ca_hold ? getLayer(_layers, loom_ca_hold(_handle,identity,isHeld)) : nil;
-}
-
 - (CALayer *)lettersOnPage:(uint64_t)page node:(uint32_t)node ordinal:(uint32_t)ordinal {
     if (!_handle || !loom_ca_letters) return nil;
     return getLayer(_layers, loom_ca_letters(_handle,page,node,ordinal));
@@ -2261,7 +2256,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             NSString *name = nil;
             if (!prepared) {
                 name = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
-                content = !mask && display.resourceLayer ? display.resourceLayer(resource,identity,instance,name,frame) : nil;
+                content = resource == LoomMacResourcePicture && instance == UINT32_MAX && [name hasPrefix:@"swipe:"] && display.resourceLayer
+                    ? display.resourceLayer(resource,identity,instance,name,frame) : nil;
                 if (!content && (mask || s->kind == LoomMacResourcePicture) && display.decodedPicture) {
                     content = decodedLayer(display.decodedPicture(name),mask ? display->_presentingPage : 0,(uint32_t)s->args[0],s->args[1]);
                 }

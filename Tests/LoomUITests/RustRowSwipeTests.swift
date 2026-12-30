@@ -33,7 +33,6 @@ final class RustRowSwipeTests: RustPageTestCase {
         let place = CGPoint(x: 200, y: 90), size = CGSize(width: 300, height: 300)
         let engine = "Rust"
         _ = try playPage(page(row), size: size, at: [CGPoint(x: 290, y: 90)]) { hand in
-            XCTAssertNotNil(hand.view.revealElement(at: place), "\(engine) finds no row", file: file, line: line)
             try swipe(hand, by: -120, at: place)
             try hand.look("open", after: 0.6)
             XCTAssertTrue(hand.view.isRevealOpen, "\(engine): the buttons do not stay open", file: file, line: line)

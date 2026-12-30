@@ -1170,6 +1170,35 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let calls = std::mem::take(&mut live.swipe_calls);
             super::swipes::write(&mut w, page.snapshot().ok()?.session, rows, held, calls)?;
         }
+        [Input::Text("rowWheel"), ref event @ .., scroll, distance] => {
+            let slide = super::interaction::slide(scroll, distance)?;
+            w.byte(super::swipes::wheel(page, event, slide)?)?;
+        }
+        [Input::Text("onOpenRow"), x, y, scroll, distance] => {
+            let slide = super::interaction::slide(scroll, distance)?.map(|(instance, distance)| loom_runtime::page::Scroll { instance, distance });
+            let point = loom_runtime::controls::Point { x: number(x)?, y: number(y)? };
+            w.byte(page.lies_on_open_row(point, slide).ok()?.into())?;
+        }
+        [Input::Text("rowSettles")] => {
+            let rows = page.settling_rows();
+            let snapshot = page.snapshot().ok()?;
+            super::swipes::write_settles(&mut w, snapshot, rows)?;
+        }
+        [Input::Text("openRow")] | [Input::Text("openRow"), Input::Bool(_)] => {
+            if let Some((row, name)) = page.open_row() {
+                w.byte(1 | u8::from(row.is_active) << 1 | u8::from(row.is_open) << 2 | u8::from(row.is_tracked) << 3 | u8::from(row.clicks) << 4 | u8::from(row.has_edge) << 5)?;
+                w.string(&name)?;
+                if matches!(request.get(1), Some(Input::Bool(true))) {
+                    for button in page.buttons_without_icons() {
+                        w.string(&button.id)?;
+                        w.floats(&button.color)?;
+                        w.floats(&[button.icon_side])?;
+                    }
+                }
+            } else {
+                w.byte(0)?;
+            }
+        }
         [Input::Text("cleared")] => super::swipes::write_keys(&mut w, page.take_cleared_tokens().into_iter().map(super::swipes::without_argument).collect())?,
         [Input::Text("effectCount")] => {
             let snapshot = page.snapshot().ok()?;

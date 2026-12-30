@@ -1,4 +1,7 @@
-use super::{Affine, Rgba, Shell};
+use super::{
+    Affine, Loop, LoopPart, Rgba, Shell,
+    row_settle::{Settle, Shape},
+};
 use crate::{
     controls::{
         reveal::{Choice, Gesture, Item, Paint, Row, RowIcon, RowState, Snapshot, Update},
@@ -12,7 +15,7 @@ use crate::{
     values::Result,
 };
 use loom_motion::{
-    ButtonLabel, Size, SwipeIcon, SwipeLayout, SwipeMetrics, SwipeMotion, SwipeState,
+    ButtonFrame, ButtonLabel, Size, SwipeIcon, SwipeLayout, SwipeMetrics, SwipeMotion, SwipeState,
 };
 use std::sync::Arc;
 
@@ -25,6 +28,72 @@ pub struct RowLabel {
     pub flipped: bool,
 }
 
+/// The row that a swipe holds open, or the last one that still closes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpenRow {
+    element: u32,
+    pub is_active: bool,
+    pub is_open: bool,
+    pub is_tracked: bool,
+    /// Whether the drag has crossed the point from which a lift runs the first action, since it was asked last.
+    pub clicks: bool,
+    /// Whether the row starts a swipe only near its sides, so that a pager around it stays where it is.
+    pub has_edge: bool,
+}
+
+impl OpenRow {
+    pub(crate) fn element(self) -> u32 {
+        self.element
+    }
+}
+
+pub(super) struct Settling {
+    pub slide: Option<Loop>,
+    pub surface: Option<(Shell, Rgba, f64, Option<Loop>)>,
+}
+
+pub(super) struct MovingButton<'a> {
+    pub index: usize,
+    pub clip: Frame,
+    pub cut: Option<Loop>,
+    pub opacity: f64,
+    pub fade: Option<Loop>,
+    pub slide: Option<Loop>,
+    pub pivot: [f64; 2],
+    pub scale: Option<Loop>,
+    pub shell: Shell,
+    pub color: Rgba,
+    pub fill: Option<Loop>,
+    pub turn: Affine,
+    pub title_opacity: f64,
+    pub title_fade: Option<Loop>,
+    pub labels: [Option<(&'a RowLabel, Frame)>; 2],
+    pub label_slides: [Option<Loop>; 2],
+}
+
+fn press_fade(on: bool) -> f64 {
+    if on { 0.08 } else { 0.18 }
+}
+
+fn pressed([red, green, blue, alpha]: Rgba) -> Rgba {
+    [red * 0.9, green * 0.9, blue * 0.9, alpha]
+}
+
+/// A row on its way to rest: how far it still is from there, frame by frame.
+pub struct RowSettling {
+    pub element: u32,
+    pub start: f64,
+    pub duration: f64,
+    pub offsets: Vec<f64>,
+}
+
+/// A button that the host may give an icon of its own.
+pub struct RowButton {
+    pub id: String,
+    pub color: Rgba,
+    pub icon_side: f64,
+}
+
 struct Look {
     color: Rgba,
     title: RowLabel,
@@ -32,6 +101,7 @@ struct Look {
 }
 
 pub(super) struct ShownButton<'a> {
+    pub index: usize,
     pub clip: Frame,
     pub shell: Shell,
     pub color: Rgba,
@@ -57,6 +127,15 @@ pub(crate) struct RowFlight {
     revision: u64,
     theme: u64,
     active: bool,
+    hosted: bool,
+    settle: Option<Settle>,
+    drag_idle: Option<(u64, f64)>,
+    /// Whether the host has been asked for icons of its own, so it is asked once per set of buttons.
+    icons_given: bool,
+    has_edge: bool,
+    lit_button: Option<usize>,
+    /// The button whose press shade fades in or out, the way it goes, and since when.
+    fade: Option<(usize, bool, f64)>,
 }
 
 impl RowFlight {
@@ -73,7 +152,151 @@ impl RowFlight {
         self.row.moving()
     }
     pub fn offset(&self) -> f64 {
-        self.layout.header(&self.row.run.motion).offset
+        match &self.settle {
+            Some(settle) => settle.rest().offset,
+            None => self.layout.header(&self.row.run.motion).offset,
+        }
+    }
+
+    fn plan(&mut self, now: f64, hosted: bool, reduces: bool) {
+        self.hosted = hosted;
+        if hosted && self.row.highlighted != self.lit_button {
+            let on = self.row.highlighted.is_some();
+            self.fade = self.row.highlighted.or(self.lit_button).filter(|_| !reduces).map(|i| (i, on, now));
+            self.lit_button = self.row.highlighted;
+        }
+        self.fade = self.fade.filter(|&(_, on, since)| now < since + press_fade(on));
+        let run = &mut self.row.run;
+        let dragging = hosted && run.motion.state() == SwipeState::Dragging && !run.motion.is_at_rest();
+        if dragging {
+            if self.drag_idle.is_none_or(|(changes, _)| changes != run.changes) {
+                self.drag_idle = Some((run.changes, now + run.idle_delay()));
+            }
+        } else {
+            self.drag_idle = None;
+        }
+        if hosted && self.settle.as_ref().is_some_and(|settle| settle.is_current(run.changes, now)) {
+            return;
+        }
+        let settles = hosted && !run.motion.is_at_rest() && self.drag_idle.is_none_or(|(_, due)| now >= due);
+        self.settle = settles.then(|| {
+            let start = if dragging { run.time } else { now };
+            let (settle, rest) = Settle::plan(&self.layout, &run.motion, run.changes, start);
+            run.rest = Some((rest, settle.end()));
+            settle
+        });
+    }
+
+    pub(super) fn needs_frames(&self) -> bool {
+        self.row.moving() && !self.hosted
+    }
+
+    fn deadline(&self) -> Option<f64> {
+        let motion = self.settle.as_ref().map(Settle::end).or_else(|| self.drag_idle.map(|(_, due)| due));
+        self.row.deadline().into_iter().chain(motion).reduce(f64::min)
+    }
+
+    /// The row's content and surface while the host plays their way to rest.
+    pub(super) fn settling(&self, frame: Frame, opacity: f64) -> Option<Settling> {
+        let settle = self.settle.as_ref()?;
+        let end = settle.rest().offset;
+        let surface = self.surface.filter(|_| settle.ever(|shape| shape.surface > 0.)).and_then(|(color, inset, radius)| {
+            let (shell, color) = self.surface_shell(frame, end, color, inset, radius)?;
+            let fade = settle.play(LoopPart::Fade, |t| t.add(0, 255., |shape| [shape.surface * opacity]));
+            Some((shell, color, settle.rest().surface * opacity, fade))
+        });
+        let slide = settle.play(LoopPart::Turn, |t| t.add(5, 1., |shape| [shape.offset - end]));
+        Some(Settling { slide, surface })
+    }
+
+    fn surface_shell(&self, frame: Frame, offset: f64, color: Rgba, inset: f64, radius: f64) -> Option<(Shell, Rgba)> {
+        let (width, height) = (self.layout.size.width - 2. * inset, self.layout.size.height - 2. * inset);
+        if width <= 0. || height <= 0. {
+            return None;
+        }
+        let radius = radius.min(width * 0.5).min(height * 0.5).max(0.);
+        let frame = Frame { x: frame.x + offset + inset, y: frame.y + inset, width, height };
+        Some((Shell { frame, radii: [radius; 4], smooth: false }, color))
+    }
+
+    fn label_frames(&self, b: &ButtonFrame) -> [Frame; 2] {
+        let icon = Frame { x: b.icon.min_x() + b.background.min_x(), y: b.icon.min_y() + b.background.min_y(), ..framed(b.icon) };
+        [icon, framed(b.title)]
+    }
+
+    fn lit(&self, i: usize) -> Rgba {
+        let color = self.looks[i].color;
+        if self.row.highlighted == Some(i) && self.fade.is_none_or(|(at, ..)| at != i) { pressed(color) } else { color }
+    }
+
+    /// The press shade of a button while it fades: its color, where it ends and the way there.
+    pub(super) fn shade(&self, i: usize) -> Option<(Rgba, f64, Loop)> {
+        let (_, on, since) = self.fade.filter(|&(at, ..)| at == i)?;
+        let (from, to) = if on { (0., 1.) } else { (1., 0.) };
+        let mut tracks = super::finite::Tracks::default();
+        let curve = loom_motion::Curve::named("easeOut", press_fade(on), 0.);
+        tracks.scalar(0, since, press_fade(on), 255., |time| from + (to - from) * curve.progress(time));
+        Some((pressed(self.looks[i].color), to, tracks.play(LoopPart::Fade)))
+    }
+
+    /// The buttons as they rest, each with the tracks that take it there.
+    pub(super) fn moving_buttons(&self, frame: Frame, opacity: f64, mut put: impl FnMut(MovingButton<'_>)) {
+        let Some(settle) = &self.settle else { return };
+        let (leading, width) = (self.layout.direction > 0., self.layout.size.width);
+        let height = self.layout.size.height;
+        let strip = move |shape: &Shape| {
+            let distance = shape.distance.max(0.);
+            [frame.x + if leading { 0. } else { width - distance }, frame.y, distance, height]
+        };
+        let [x, y, w, h] = strip(settle.rest());
+        let clip = Frame { x, y, width: w, height: h };
+        let cut = settle.cut(strip);
+        for i in drawing_order(self.layout.direction, self.layout.buttons.len()) {
+            if !settle.ever(|shape| shape.distance > 0. && shape.buttons[i].opacity > 0.) {
+                continue;
+            }
+            let b = settle.rest().buttons[i];
+            let left = |shape: &Shape| strip(shape)[0] + shape.buttons[i].slot.min_x();
+            let start = left(settle.rest());
+            let turn = Affine::moved(start, frame.y);
+            let background = turn.bounds(framed(b.background));
+            let radius = |shape: &Shape| {
+                let b = &shape.buttons[i];
+                b.radius.min(b.background.width() * 0.5).min(b.background.height() * 0.5)
+            };
+            let fill = settle.play(LoopPart::Fill, |t| {
+                t.add(19, 1., |shape| [shape.buttons[i].background.width(), shape.buttons[i].background.height()]);
+                t.add(18, 1., |shape| [radius(shape)]);
+                t.add(5, 1., |shape| [shape.buttons[i].background.min_x() - b.background.min_x()]);
+                t.add(6, 1., |shape| [shape.buttons[i].background.min_y() - b.background.min_y()]);
+            });
+            let ends = self.label_frames(&b);
+            let placed = [0, 1].map(|at| {
+                settle.play(LoopPart::Turn, |t| {
+                    t.add(5, 1., |shape| [self.label_frames(&shape.buttons[i])[at].x - ends[at].x]);
+                    t.add(6, 1., |shape| [self.label_frames(&shape.buttons[i])[at].y - ends[at].y]);
+                })
+            });
+            let look = &self.looks[i];
+            put(MovingButton {
+                index: i,
+                clip,
+                cut: cut.clone(),
+                opacity: b.opacity * opacity,
+                fade: settle.play(LoopPart::Fade, |t| t.add(0, 255., |shape| [shape.buttons[i].opacity * opacity])),
+                slide: settle.play(LoopPart::Turn, |t| t.add(5, 1., |shape| [left(shape) - start])),
+                pivot: [start + b.slot.width() * 0.5, frame.y + b.slot.height() * 0.5],
+                scale: settle.play(LoopPart::Turn, |t| t.add(1, 100., |shape| [shape.buttons[i].scale])),
+                shell: Shell { frame: background, radii: [radius(settle.rest()); 4], smooth: false },
+                color: self.lit(i),
+                fill,
+                turn,
+                title_opacity: b.title_opacity,
+                title_fade: settle.play(LoopPart::Fade, |t| t.add(0, 255., |shape| [shape.buttons[i].title_opacity])),
+                labels: [look.icon.as_ref().map(|label| (label, ends[0])), Some((&look.title, ends[1]))],
+                label_slides: placed,
+            });
+        }
     }
 
     fn configure(&mut self, reduces: bool) {
@@ -87,14 +310,8 @@ impl RowFlight {
     pub(super) fn surface(&self, frame: Frame) -> Option<(Shell, Rgba)> {
         let header = self.layout.header(&self.row.run.motion);
         let (mut color, inset, radius) = self.surface.filter(|_| header.surface_opacity > 0.)?;
-        let (width, height) = (self.layout.size.width - 2. * inset, self.layout.size.height - 2. * inset);
-        if width <= 0. || height <= 0. {
-            return None;
-        }
         color[3] *= header.surface_opacity;
-        let radius = radius.min(width * 0.5).min(height * 0.5).max(0.);
-        let frame = Frame { x: frame.x + header.offset + inset, y: frame.y + inset, width, height };
-        Some((Shell { frame, radii: [radius; 4], smooth: false }, color))
+        self.surface_shell(frame, header.offset, color, inset, radius)
     }
 
     pub(super) fn buttons(&self, frame: Frame, mut put: impl FnMut(ShownButton<'_>)) {
@@ -121,22 +338,14 @@ impl RowFlight {
                 .then(Affine::moved(x + clip.x + b.slot.min_x(), y + frame.y));
             let shape = transform.bounds(framed(b.background));
             let look = &self.looks[i];
-            let mut color = look.color;
-            if self.row.highlighted == Some(i) {
-                for component in &mut color[..3] {
-                    *component *= 0.9;
-                }
-            }
+            let mut color = self.lit(i);
             color[3] *= b.opacity;
             let radius = (b.radius * b.scale)
                 .min(shape.width * 0.5)
                 .min(shape.height * 0.5);
-            let icon = Frame {
-                x: b.icon.min_x() + b.background.min_x(),
-                y: b.icon.min_y() + b.background.min_y(),
-                ..framed(b.icon)
-            };
+            let [icon, title] = self.label_frames(&b);
             put(ShownButton {
+                index: i,
                 clip,
                 shell: Shell {
                     frame: shape,
@@ -147,7 +356,7 @@ impl RowFlight {
                 turn: transform,
                 labels: [
                     look.icon.as_ref().map(|label| (label, icon, b.opacity)),
-                    Some((&look.title, framed(b.title), b.opacity * b.title_opacity)),
+                    Some((&look.title, title, b.opacity * b.title_opacity)),
                 ],
             });
         }
@@ -356,6 +565,13 @@ impl PageLayout {
             revision: session.revision(),
             theme: self.theme.generation(),
             active: true,
+            hosted: false,
+            settle: None,
+            drag_idle: None,
+            icons_given: false,
+            has_edge: snapshot.has_edge(),
+            lit_button: None,
+            fade: None,
         }))
     }
 
@@ -397,6 +613,7 @@ impl PageLayout {
                 Some(at) => {
                     let mut flight = shown.swap_remove(at);
                     flight.needs_icons = false;
+                    flight.settle = None;
                     if flight.icons != icons
                         && let Some(snapshot) = Snapshot::at(session, instance as u32, state.rtl)?
                     {
@@ -417,6 +634,7 @@ impl PageLayout {
                         direction: state.direction,
                         translation: 0.,
                         time: state.time,
+                        sampled: state.time,
                     };
                     match gesture.options(session)? {
                         Some(snapshot) => self.new_row(element, gesture, icons, &snapshot, session, host)?
@@ -516,6 +734,38 @@ impl PageLayout {
         true
     }
 
+    pub(crate) fn close_open_row(&mut self, now: f64, animated: bool) -> bool {
+        let Some(flight) = self.row_flights.iter_mut().find(|r| r.active && !r.row.run.motion.filling()) else {
+            return false;
+        };
+        flight.row.close(now, animated);
+        true
+    }
+
+    pub(crate) fn drop_rows(&mut self) -> bool {
+        let shows = !self.row_flights.is_empty();
+        self.row_flights.clear();
+        shows
+    }
+
+    pub(crate) fn wants_open_row(&self) -> bool {
+        self.row_flights.iter().any(|r| r.active && r.row.run.motion.wants_open())
+    }
+
+    pub(crate) fn active_row(&self) -> Option<(u32, Size)> {
+        self.row_flights.iter().find(|r| r.active).map(|r| (r.element, r.size))
+    }
+
+    pub(crate) fn open_row(&mut self) -> Option<OpenRow> {
+        let is_active = self.row_flights.iter().any(|r| r.active);
+        let at = self.row_flights.iter().rposition(|r| r.active || !is_active)?;
+        let flight = &mut self.row_flights[at];
+        let clicks = std::mem::take(&mut flight.row.clicked);
+        let is_tracked = is_active && flight.row.buttons.tracking;
+        let (element, has_edge) = (flight.element, flight.has_edge);
+        Some(OpenRow { element, is_active, is_open: self.wants_open_row(), is_tracked, clicks, has_edge })
+    }
+
     pub(crate) fn follow_rows(
         &mut self,
         session: &Session<'_>,
@@ -578,6 +828,8 @@ impl PageLayout {
                 let room = flight.layout.size;
                 flight.icons.clear();
                 flight.needs_icons = true;
+                flight.icons_given = false;
+                flight.has_edge = snapshot.has_edge();
                 flight.layout =
                     row_layout(host, &flight.row.options, &[], &snapshot, instance, room, direction);
                 flight.looks = self.row_looks(&flight.row.options, &[], &flight.layout);
@@ -592,9 +844,91 @@ impl PageLayout {
         Ok(true)
     }
 
+    pub(super) fn plan_rows(&mut self, now: f64, hosted: bool, reduces: bool) {
+        for row in &mut self.row_flights {
+            row.plan(now, hosted, reduces);
+        }
+    }
+
+    /// How far a swiped row stands from its place, for what the host draws inside it.
+    pub fn row_offset(&self, element: u32) -> f64 {
+        self.row_flight(element).map_or(0., RowFlight::offset)
+    }
+
+    pub fn settling_rows(&self) -> Vec<RowSettling> {
+        self.row_flights.iter().filter_map(|row| {
+            let (start, duration, offsets) = row.settle.as_ref()?.offsets();
+            Some(RowSettling { element: row.element, start, duration, offsets })
+        }).collect()
+    }
+
+    /// The buttons of the open row, the first time they are shown.
+    pub fn buttons_without_icons(&self) -> Vec<RowButton> {
+        let Some(row) = self.row_flights.iter().find(|r| r.active && !r.icons_given) else {
+            return Vec::new();
+        };
+        // The height of a line of the titles is all that the side of an icon depends on besides the row.
+        let icon_side = SwipeMetrics::new(row.layout.size.height, true, 0.8, 14.).icon_side;
+        row.row.options.iter().zip(&row.looks).map(|(item, look)| RowButton { id: item.id.clone(), color: look.color, icon_side }).collect()
+    }
+
+    /// Lays the open row out again around the host's icons, `None` for a button that keeps its own.
+    pub(crate) fn give_row_icons(&mut self, icons: Vec<Option<RowIcon>>, session: &Session<'_>, host: &mut impl TextHost) -> Result<bool> {
+        let Some(at) = self.row_flights.iter().position(|r| r.active) else {
+            return Ok(false);
+        };
+        let mut flight = self.row_flights.swap_remove(at);
+        flight.icons_given = true;
+        let fits = icons.iter().any(Option::is_some) && icons.len() == flight.row.options.len();
+        let instance = self.instance(flight.element);
+        let snapshot = match instance {
+            Some(instance) if fits => Snapshot::at(session, instance, flight.rtl)?.map(|snapshot| (instance, snapshot)),
+            _ => None,
+        };
+        let relaid = snapshot.is_some();
+        if let Some((instance, snapshot)) = snapshot {
+            let (room, direction) = (flight.layout.size, flight.layout.direction);
+            flight.layout = row_layout(host, &flight.row.options, &icons, &snapshot, instance, room, direction);
+            flight.looks = self.row_looks(&flight.row.options, &icons, &flight.layout);
+            flight.icons = icons;
+            flight.settle = None;
+            let layout = &flight.layout;
+            flight.row.configure(|destructive| layout.parameters(destructive), false);
+            let element = flight.element;
+            self.row_flights.insert(at, flight);
+            self.repaint(element);
+        } else {
+            self.row_flights.insert(at, flight);
+        }
+        Ok(relaid)
+    }
+
+    pub(super) fn row_timing(&self, now: f64) -> (Option<f64>, Option<f64>) {
+        let (mut frames, mut cleanup) = (None, None);
+        for row in &self.row_flights {
+            if row.hosted {
+                cleanup = cleanup.into_iter().chain(row.deadline()).reduce(f64::min);
+            } else {
+                let wait = if row.needs_frames() { Some(super::FRAME) } else { row.deadline().map(|due| (due - now).max(0.)) };
+                frames = frames.into_iter().chain(wait).reduce(f64::min);
+            }
+        }
+        (frames, cleanup)
+    }
+
+    /// Whether the last swiped row left since the last frame. It may be gone at once, without a frame
+    /// on its way back, as under Reduce Motion, and then this frame has to draw it in its place.
+    pub(super) fn swipes_left(&mut self) -> bool {
+        std::mem::replace(&mut self.drew_swipe, !self.row_flights.is_empty()) && self.row_flights.is_empty()
+    }
+
     pub(crate) fn tick_rows(&mut self, now: f64) {
         self.row_flights.retain_mut(|r| {
-            r.row.tick(now);
+            let pending = r.drag_idle.is_some() && r.settle.is_none();
+            let playing = r.settle.as_ref().is_some_and(|settle| settle.is_current(r.row.run.changes, now));
+            if !pending && !playing || r.row.deadline().is_some_and(|deadline| now >= deadline) {
+                r.row.tick(now);
+            }
             r.row.run.motion.state() != SwipeState::Closed
         });
     }
@@ -669,7 +1003,7 @@ mod tests {
                 if let Some((phase, translation)) = phase {
                     let (instance, identity) = row.unwrap();
                     let gesture =
-                        Gesture { instance, identity, rtl: false, phase, direction: -1.0, translation, time };
+                        Gesture { instance, identity, rtl: false, phase, direction: -1.0, translation, time, sampled: time };
                     page.track_row(gesture, session, &mut Lines, false, false).unwrap();
                 }
                 session.show(page, &mut Lines, viewport).unwrap();

@@ -243,7 +243,8 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
             }
             let moved = if moves_in_host || found.tracks.last() == Some(&(i as u32)) { [0.; 2] } else { page.layout.moving_offset_delta(e) };
             let flown = if controls && !moves_in_host { page.layout.matched_offset_delta(e) } else { [0.; 2] };
-            for [dx, dy] in [moved, flown] {
+            let swiped = [page.layout.row_offset(e), 0.];
+            for [dx, dy] in [moved, flown, swiped] {
                 found.shift[0] += dx;
                 found.shift[1] += dy;
             }

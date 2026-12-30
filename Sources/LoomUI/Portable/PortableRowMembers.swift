@@ -34,7 +34,10 @@ public extension LoomView {
         set { surface.allowsSwipe = newValue }
     }
 
-    internal var revealedElement: Element? { surface.swipedRow?.element }
+    var openRowHasEdge: Bool {
+        guard case let .record(options)? = surface.swipedRow?.element?.style.reveal else { return false }
+        return options["edge"] != nil
+    }
     var isRevealOpen: Bool { surface.swipedRow?.isOpen == true }
     var isTrackingReveal: Bool { surface.swipedRow?.isTracked == true }
 
