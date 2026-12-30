@@ -159,6 +159,7 @@ pub struct Program {
     pub operations: Vec<ActionOp>,
     pub arguments: Vec<ExprId>,
     pub branches: Vec<HostCall>,
+    pub(crate) never_asks_sizes: bool,
     pub(crate) expr_plans: std::sync::OnceLock<Vec<crate::vm::ExprPlan>>,
     pub(crate) parts: std::sync::OnceLock<crate::session::parts::KnownParts>,
     pub(crate) facts: std::sync::OnceLock<DocumentFacts>,
@@ -396,6 +397,7 @@ impl Reader<'_> {
                 if op > 112 || self.version < instruction_version(9, op) {
                     return Err(at.error("bad builtin"));
                 }
+                self.asks_sizes |= op == crate::vm::IMAGE_SIZE;
                 *slot = Call(op, at.byte()?);
             }
             10 => *slot = Concat(at.uint(4096)?),
@@ -609,6 +611,7 @@ impl Reader<'_> {
                 .min(self.instructions_left),
         );
         self.expressions(&mut p, c)?;
+        p.never_asks_sizes = !self.asks_sizes;
         Ok(p)
     }
 

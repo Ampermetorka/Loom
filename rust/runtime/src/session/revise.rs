@@ -206,7 +206,9 @@ impl Turn<'_, '_> {
         if self.is_watched_change(revision) {
             return Ok(false);
         }
-        self.ask_again(revision)?;
+        if !self.doc.program.never_asks_sizes {
+            self.ask_again(revision)?;
+        }
         revision.due.sort_unstable();
         revision.due.dedup();
         self.revise_all(revision, 0..self.state.instances.len() as u32, &Moved::default())
@@ -339,6 +341,9 @@ impl Turn<'_, '_> {
         }
         if due.start < due.end && revision.due[due.start].1 == property {
             return Ok(Some(revision.due[due.start].2));
+        }
+        if moved.locals == 0 {
+            return Ok(None);
         }
         let first = revision.elements.reads(self.doc, node)?.first;
         let affected = revision.elements.properties[first + offset].locals & moved.locals;
@@ -877,6 +882,28 @@ mod tests {
     use crate::document::decode;
     use crate::values::Arena;
 
+    fn bytes(page: &str) -> Vec<u8> {
+        let hex = page.trim();
+        (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_change_looks_at_every_formula_only_where_a_picture_size_is_asked() {
+        let looked_at = |page: &str, change: &str| {
+            let bytes = bytes(page);
+            let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+            session.step(&[Event::Handler(change, &[Input::Int(1)])]).unwrap();
+            session.plans.elements.borrow().properties.len()
+        };
+        let plain = include_str!("../../tests/fixtures/narrow-updates.txt");
+        assert_eq!((looked_at(plain, "keys"), looked_at(plain, "pair")), (0, 2));
+        let asking = include_str!("../../tests/fixtures/kept-properties.txt");
+        assert_eq!(looked_at(asking, "second"), 232);
+    }
+
     #[test]
     fn outside_window_identical_handles_ranges_retained_and_distinct_handles() {
         let constants = Constants::from_strings(vec!["id", "text"]);
@@ -931,11 +958,7 @@ mod tests {
 
     #[test]
     fn revised_list_preserves_and_invalidates_patched_range_for_row_edits() {
-        let hex = include_str!("../../tests/fixtures/kept-rows.txt").trim();
-        let bytes: Vec<_> = (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-            .collect();
+        let bytes = bytes(include_str!("../../tests/fixtures/kept-rows.txt"));
         let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
         let list_ids: Vec<InstanceId> = session.frame.lists.keys().copied().collect();
         let list_id = list_ids[0];

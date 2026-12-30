@@ -282,6 +282,7 @@ pub(crate) struct Reader<'a> {
     pub(crate) pending_ops: Vec<crate::document::ActionOp>,
     pub(crate) values_left: usize,
     pub(crate) instructions_left: usize,
+    pub(crate) asks_sizes: bool,
 }
 
 impl<'a> std::ops::Deref for Reader<'a> {
@@ -489,6 +490,7 @@ impl<'a> Reader<'a> {
             pending_ops: Vec::new(),
             values_left: 1 << 20,
             instructions_left: 1 << 20,
+            asks_sizes: false,
         };
         if input.len() > limits.bytes || input.len() > u32::MAX as usize {
             return Err(r.error("too large"));
@@ -765,6 +767,7 @@ mod tests {
             pending_ops: Vec::new(),
             values_left: 1 << 20,
             instructions_left: 1 << 20,
+            asks_sizes: false,
         }
     }
 
