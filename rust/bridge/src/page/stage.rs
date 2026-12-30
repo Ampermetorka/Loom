@@ -311,3 +311,22 @@ fn an_update_without_a_curve_eases_out() {
         within(eased(progress), value, 1e-12);
     }
 }
+
+fn shader_fill_wakes(modifier: &str) -> bool {
+    let mut stage = Stage::open(&format!(r#"ZStack {{ MetalView("blob", "red", [7], animated: true).frame(width: 60, height: 60){modifier} }}.frame(width: 200, height: 200)"#));
+    stage.draw(0., &[]);
+    !query(stage.id, &[Input::Text("nextWake")]).unwrap().is_empty()
+}
+
+#[test]
+fn shader_fill_outside_the_window_is_idle() {
+    assert!(shader_fill_wakes(""));
+    assert!(shader_fill_wakes(".offset(x: 120)"));
+    assert!(shader_fill_wakes(".offset(x: 135).blur(8)"));
+    assert!(!shader_fill_wakes(".offset(x: 135)"));
+}
+
+#[test]
+fn shader_fill_scaled_to_zero_is_idle() {
+    assert!(!shader_fill_wakes(".scale(0)"));
+}
