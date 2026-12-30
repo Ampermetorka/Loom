@@ -53,14 +53,14 @@ public final class Clock {
         return entry
     }
 
-    func join(at time: Double) {
-        if advancedAt == nil { startedAt = time - advanced; entries.forEach { $0.due += startedAt } }
-    }
-
-    func advance(to time: Double, resumingFrames: Bool = false, with root: Clock? = nil, holdsTimers: Bool = false) {
+    func advance(to time: Double, resumingFrames: Bool = false, with root: Clock? = nil, holdsTimers: Bool = false, joining: Bool = false) {
         let time = max(advanced, time)
         if resumingFrames { frames.pause(for: time - advanced) }
-        if let root, root !== self { join(at: time) } else if advancedAt == nil, !holdsTimers { startedAt = time - advanced }
+        if advancedAt == nil {
+            let joins = joining || (root ?? self) !== self
+            if joins || !holdsTimers { startedAt = time - advanced }
+            if joins { entries.forEach { $0.due += startedAt } }
+        }
         (advanced, advancedAt) = (time, uptime())
         origin = (root ?? self).mediaOffset
         let due = entries.filter { $0.due <= advanced }.sorted { ($0.due, $0.order) < ($1.due, $1.order) }

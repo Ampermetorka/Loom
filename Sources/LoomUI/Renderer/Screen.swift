@@ -1210,8 +1210,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func fitList(in room: CGSize, inset: CGFloat, scale: Double, time: Double) -> (root: Element, list: Element?) {
         if !shown {
-            clock.join(at: time)
-            clock.advance(to: time, resumingFrames: true)
+            clock.advance(to: time, resumingFrames: true, joining: true)
             if !keepsTimers { advanceTimers(to: time) }
         }
         takeUpdates()

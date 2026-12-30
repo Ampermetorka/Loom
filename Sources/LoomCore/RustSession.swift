@@ -1539,7 +1539,8 @@ public final class LoomRustSession {
         if event.first == .int(0), event.count >= 3, case let .list(rows) = event[2], runtime?.trust == .app, Thread.isMainThread { owner?.prepareTail(spans: rows) }
         if event.first == .int(7) { owner?.captureMoves(event) }
         beforeRowChange?()
-        clock = max(clock, { event.first != .int(2) && $0 == due ? due.nextDown : $0 }(elapsed))
+        let eventTime = elapsed
+        clock = max(clock, event.first != .int(2) && eventTime == due ? due.nextDown : eventTime)
         if timers == nil, windowClock == nil, owner == nil, timerClock != nil || runtime != nil && LoomActionTimers.scheduleFactory != nil {
             timers = LoomActionTimers(clock: timerClock)
         }
