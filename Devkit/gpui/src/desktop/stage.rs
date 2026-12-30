@@ -1132,10 +1132,11 @@ fn visible_tail(all: &[Item], viewport: Bounds<Pixels>, scale: f32) -> &[Item] {
             _ => {}
         }
     }
-    match all {
-        [background, next, ..] if next.covers(background) => &all[1..],
-        items => items,
+    let mut visible = all;
+    while let [background, next, ..] = visible && next.covers(background) {
+        visible = &visible[1..];
     }
+    visible
 }
 
 thread_local! {
@@ -3438,6 +3439,21 @@ mod speck_tests {
         assert_eq!(pixels(batch), shown);
         assert_ne!(pixels(|| {}), shown);
         assert_eq!(faded(&batch), faded(&single));
+    }
+
+    #[test]
+    fn a_stack_of_matching_fills_keeps_the_last_opaque_one() {
+        let _guard = media::tests::exclusive();
+        let viewport = rect(0., 0., 100., 80.);
+        for (last, width, count) in [(0x14273cff, 90., 1), (0x14273c80, 90., 2), (0x14273cff, 89., 2)] {
+            reset();
+            begin(viewport, 1.);
+            for (w, color) in [(90., 0xffffffff), (90., 0x203040ff), (width, last)] {
+                loom_quad(0., 0., w, 80., 0., 0., 0., 0., color, 0., 0);
+            }
+            let scene = end();
+            assert_eq!(visible_tail(scene.items(), viewport, 1.).len(), count);
+        }
     }
 
     #[test]
