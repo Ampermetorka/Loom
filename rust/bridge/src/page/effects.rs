@@ -48,6 +48,7 @@ mod tests {
             state missed = 0
             state sides = [1, 1, 1, 1, 1]
             state digits = "11111111111111111111111111111111111111111111111111111111111111111"
+            state veiled = false
             VStack {{
                 Rect().frame(width: 40, height: 20).id("seat")
                 Rect().frame(width: 10, height: 10).id("start")
@@ -96,6 +97,14 @@ mod tests {
                 effects.fly("frames:a:once", "start", "seat", ["then": "finished", "scale": "inf"])
             }}
             on huge() {{ effects.play("frames:a:once", "seat", ["then": "finished", "size": 100000, "duration": 100000]) }}
+            on veil() {{ veiled = true }}
+            on aim() {{
+                effects.play("frames:a:once", "own", ["then": "finished", "size": 8])
+                effects.play("frames:a:once", "inside", ["then": "finished", "size": 8])
+                effects.fly("frames:a:once", "start", "own", ["then": "finished"])
+                effects.fly("frames:a:once", "own", "seat", ["then": "finished"])
+                effects.fly("frames:a:once", "inside", "seat", ["then": "finished"])
+            }}
             on finished() {{ done = done + 1 }}
             on missed() {{ missed = missed + 1 }}
         "##));
@@ -285,6 +294,19 @@ mod tests {
         assert_eq!(seen.running.len(), 1);
         assert_eq!((seen.running[0].2, seen.due), ([x + width / 2. - MAX_SIDE / 2., y + height / 2. - MAX_SIDE / 2., MAX_SIDE, MAX_SIDE], 2. + MAX_DURATION));
         assert_eq!((at(id, 2. + MAX_DURATION, None, false).running.len(), effect_count()), (0, 0));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn an_effect_at_or_from_a_hidden_element_draws_nothing_and_still_calls_then() {
+        let id = page_with(r#"Rect().frame(width: 30, height: 10).hidden(veiled).id("own")
+            VStack { Rect().frame(width: 30, height: 10).id("inside") }.hidden(veiled)"#);
+        assert_eq!(at(id, 1., Some("aim"), false).running.len(), 5);
+        assert_eq!(at(id, 9., None, false).counts, [5, 0]);
+        at(id, 10., Some("veil"), false);
+        let seen = at(id, 11., Some("aim"), false);
+        assert_eq!((seen.running.len(), seen.moves, effect_count()), (0, true, 0));
+        assert_eq!(at(id, 11.1, None, false).counts, [10, 0]);
         assert!(crate::free(id));
     }
 

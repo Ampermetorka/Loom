@@ -2143,6 +2143,7 @@ impl<'doc> Page<'doc> {
                     budget.charge(1 + self.session.instances().len() + id.len()).ok()?;
                     let at = self.named_instance(id).filter(|_| !id.is_empty())?;
                     let laid = self.layout.laid_instance(&self.session, at)?;
+                    self.layout.element(laid as usize).filter(|&element| !self.layout.is_hidden(element))?;
                     self.inspected_frame(laid).ok()
                 }
                 effects::Place::Rect(rect) => Some(*rect),
