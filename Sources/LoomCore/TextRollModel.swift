@@ -106,11 +106,6 @@ public enum TextRollModel {
         return Plan(digits: digits, still: still)
     }
 
-    public static func visibleSteps(at progress: Double, steps: Int) -> ClosedRange<Int> {
-        let shown = loom_roll_visible(steps, progress)
-        return shown.first...shown.last
-    }
-
     public static func sampleCount(duration: Double) -> Int { loom_roll_samples(duration) }
 
     public static func progressSamples(duration: Double, curve: LoomTiming) -> [Double] {

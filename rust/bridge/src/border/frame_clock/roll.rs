@@ -22,13 +22,6 @@ struct Digit {
 
 impl Number for Digit {}
 
-#[derive(Default)]
-#[repr(C)]
-struct Visible {
-    first: usize,
-    last: usize,
-}
-
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
 struct Pose {
@@ -178,10 +171,6 @@ control_calls! {
             let room = text.len().min(RollingDigit::LIMIT) + 1;
             plan(text, bytes, units, turns, out?.get_mut(..room)?)
         }))).unwrap_or_default()
-    };
-    fn loom_roll_visible(steps:usize,progress:f64) -> Visible = Visible::default(), {
-        let (first, last) = RollingDigit::visible(steps, progress);
-        Visible { first, last }
     };
     fn loom_roll_samples(duration:f64) -> usize = 2, RollingDigit::samples(duration);
     fn loom_roll_progress(a:f64,b:f64,c:f64,d:f64,values:*mut f64,count:usize) -> () = (), {

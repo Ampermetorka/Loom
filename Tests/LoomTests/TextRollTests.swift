@@ -35,7 +35,6 @@ final class TextRollTests: XCTestCase {
         XCTAssertEqual(plan.digits.map { [$0.digit.value, $0.digit.unit, $0.steps] }, [[2, 4, 2], [3, 5, 13]])
         XCTAssertEqual(plan.still.map(\.units), [0..<4, 6..<7])
         XCTAssertNil(TextRollModel.plan(in: "1\u{fe0f}\u{20e3}", turns: 1))
-        XCTAssertEqual(TextRollModel.visibleSteps(at: 0.5, steps: 5), 2...3)
         XCTAssertEqual(TextRollModel.progressSamples(duration: 0.5, curve: .named("linear")).first, 0)
         XCTAssertEqual(TextRollModel.progressSamples(duration: 0.5, curve: .named("linear")).last, 1)
         var playback = TextRollPlayback()

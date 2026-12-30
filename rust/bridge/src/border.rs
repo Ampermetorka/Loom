@@ -5016,8 +5016,6 @@ control_calls! {
             use loom_render::inline::Band;
             Band { origin: [x, y], ascent, descent }.placement(left, right, emoji, fixed.then_some(height), font_height)
         };
-    fn loom_inline_pixels(frame:paint::Bounds,scale:f64)
-        -> paint::Bounds = paint::Bounds::default(), frame.on_pixels(scale);
 }
 
 use loom_runtime::controls::{editing, input_keys};
@@ -5759,7 +5757,6 @@ mod token_input {
             };
             action(tokens::step(key, enabled, start..start.saturating_add(length), selected.try_into().ok(), count, removes))
         };
-        fn loom_token_after_removing(index:usize,count:usize) -> TokenAction = TokenAction::default(), action((tokens::after_removing(index, count), true));
         fn loom_token_advance(x:f64,y:f64,item:f64,next:f64,more:bool,width:f64) -> Position = Position::default(), {
             let end = tokens::advance(Point { x, y }, item, more.then_some(next), width);
             Position { x: end.x, y: end.y, height: tokens::content_height(end) }

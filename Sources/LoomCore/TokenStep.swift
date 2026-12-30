@@ -23,8 +23,4 @@ public struct LoomTokenStep: Equatable, Sendable {
         action = Self.decode(value)
         handled = value.handled
     }
-
-    public static func afterRemoving(_ index: Int, count: Int) -> Action {
-        decode(loom_token_after_removing(index, count))
-    }
 }

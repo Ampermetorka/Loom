@@ -126,4 +126,17 @@ mod tests {
         assert_eq!((coming.scale, coming.opacity), (0.65, 0.5));
         assert_eq!(shown(1.2), []);
     }
+
+    #[test]
+    fn visible_steps_clamp_to_the_turn_bounds_and_non_finite_values() {
+        assert_eq!(RollingDigit::visible(5, 0.5), (2, 3));
+        assert_eq!(RollingDigit::visible(5, 0.0), (0, 0));
+        assert_eq!(RollingDigit::visible(5, 1.0), (5, 5));
+        assert_eq!(RollingDigit::visible(5, -1.0), (0, 0));
+        assert_eq!(RollingDigit::visible(5, 2.0), (5, 5));
+        assert_eq!(RollingDigit::visible(0, 0.5), (0, 0));
+        assert_eq!(RollingDigit::visible(5, f64::NAN), (0, 0));
+        assert_eq!(RollingDigit::visible(5, f64::INFINITY), (5, 5));
+        assert_eq!(RollingDigit::visible(5, f64::NEG_INFINITY), (0, 0));
+    }
 }
