@@ -294,13 +294,13 @@ final class HostTests: ScreenTestCase {
         XCTAssertEqual(screen.background, Ink(rgb: 0xffffff))
     }
 
-    private func focus(_ screen: Screen) throws -> UInt64 {
-        typeInSwift()
+    private func focus(_ screen: Screen, page: Bool = false) throws -> UInt64 {
+        if !page { typeInSwift() }
         var session: UInt64?
         screen.onFieldSync = { field, _ in session = field?.editor.sessionID }
-        screen.frame(size, scale: 1, time: 0)
         XCTAssertTrue(screen.focus(on: "input"))
-        return try XCTUnwrap(session)
+        screen.frame(size, scale: 1, time: 0)
+        return try XCTUnwrap(session ?? screen.typing.map { UInt64($0.session) })
     }
 
     func testBoundTextChangeRunsOnceForEachDraftAndCommit() throws {
@@ -310,14 +310,11 @@ final class HostTests: ScreenTestCase {
         """)
         var edits: [[String]] = []
         screen.hear { _, args in edits.append(args.map(\.text)) }
-        screen.frame(size, scale: 1, time: 0)
-        XCTAssertTrue(screen.focus(on: "input"))
-        screen.frame(size, scale: 1, time: 0)
-        let session = try XCTUnwrap(screen.typing).session
-        screen.edit(1, session: session, range: nil, text: "に", selected: nil)
+        let session = try focus(screen, page: true)
+        screen.edit(1, session: UInt32(session), range: nil, text: "に", selected: nil)
         XCTAssertEqual(edits, [["に", "に"]])
-        screen.edit(0, session: session, range: nil, text: "日", selected: nil)
-        screen.edit(0, session: session, range: nil, text: "本", selected: nil)
+        screen.edit(0, session: UInt32(session), range: nil, text: "日", selected: nil)
+        screen.edit(0, session: UInt32(session), range: nil, text: "本", selected: nil)
         XCTAssertEqual(edits, [["に", "に"], ["日", "日"], ["日本", "日本"]])
         screen.change(0) { XCTAssertEqual($0.userActions, 3) }
     }

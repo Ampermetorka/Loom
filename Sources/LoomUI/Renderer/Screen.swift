@@ -477,6 +477,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var drawsRustPage: Bool { false }
     private var raisedScrolls: ArraySlice<ObjectIdentifier> { [] }
     var isRustTyping: Bool { false }
+    func pageClears(_ e: Element) -> Bool { false }
     var rustFieldElement: Element? { nil }
     var activeEditor: RenderedField? { nil }
     var hasMarkedInput: Bool { painter.field?.edit.marked != nil }
@@ -2788,15 +2789,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func character(_ e: Element, _ field: Field, under p: CGPoint) -> Int {
         inside(p, of: e).map { FieldLayout(e, type, field: field, texts: painter.texts).character(under: $0) } ?? 0
-    }
-
-    /// The page decides what the cross of a search that it types into does.
-    private func pageClears(_ e: Element) -> Bool {
-        #if LOOM_PORTABLE
-        return drawsRustPage && e.kind == .searchField && typesInPage(e)
-        #else
-        return false
-        #endif
     }
 
     func clears(_ e: Element, at local: CGPoint) -> Bool {

@@ -2317,6 +2317,50 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn the_cross_of_one_left_search_does_not_close_another() {
+        use Input::{Bool, Int, List, Null, Text};
+
+        install_field_host();
+        let id = test_page(r#"
+            state first = "cat"
+            state second = "dog"
+            state log = ""
+            VStack(spacing: 0) {
+                SearchField("First", text: $first).id("a").frame(width: 200, height: 30)
+                    .onFocus { log = "\(log)a \(focused), " }
+                SearchField("Second", text: $second).id("b").frame(width: 200, height: 30)
+                    .onFocus { log = "\(log)b \(focused), " }
+                Spacer()
+            }.frame(width: 200, height: 100)
+        "#);
+        let surface = [Int(200), Int(100), Int(0), Int(1), Int(1), Int(8), Null, Int(1)];
+        let send = |y: i64, event: &[Input<'_>]| { hosted_input(id, &surface, 183., y as f64, &[List(event)]).unwrap(); };
+        let click = |y: i64| {
+            send(y, &[Int(0), Int(183), Int(y), Int(1)]);
+            send(y, &[Int(1), Int(183), Int(y), Null, Bool(false)]);
+        };
+        let mut seen = 0;
+        let mut heard = || crate::with_page_snapshot(id, |s| {
+            let text = |at: usize| s.session.values().text(s.session.state()[at]).unwrap().to_owned();
+            let log = text(2);
+            (text(0), text(1), log[std::mem::replace(&mut seen, log.len())..].to_owned())
+        }).unwrap();
+        send(0, &[Int(16), Text("a"), Int(0)]);
+        send(0, &[Int(16), Text("b"), Int(0)]);
+        send(0, &[Int(16), Int(-1)]);
+        assert_eq!(heard(), ("cat".into(), "dog".into(), "a true, a true, b true, b true, ".into()));
+        click(15);
+        assert_eq!(heard(), (String::new(), "dog".into(), String::new()));
+        click(45);
+        assert_eq!(heard(), (String::new(), String::new(), String::new()));
+        click(15);
+        assert_eq!(heard(), (String::new(), String::new(), "a false, ".into()));
+        click(45);
+        assert_eq!(heard(), (String::new(), String::new(), "b false, ".into()));
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_search_field_inside_margins_clears_under_its_button() {
         let id = open(r#"state query = "cat" ZStack(alignment: .topLeading) { HStack(spacing: 0) { ZStack { SearchField("Search", text: $query).frame(width: 100, height: 30) }.frame(width: 100, height: 30).margin(leading: 60) }.margin(top: 40) }.frame(width: 200, height: 100)"#);
         let point = Point { x: 143., y: 55. };

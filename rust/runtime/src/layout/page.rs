@@ -475,8 +475,8 @@ pub struct PageLayout {
     pub(crate) outline: Option<super::focus_outline::FocusOutline>,
     pub(crate) field_hold: Option<(InstanceId, FieldHold)>,
     pub(super) open_searches: Vec<InstanceId>,
-    /// The open search that its cross emptied: it stays open until the cross is pressed again.
-    pub(crate) emptied_search: Option<InstanceId>,
+    /// The open searches that their crosses emptied: each stays open until its cross is pressed again.
+    pub(crate) emptied_searches: Vec<InstanceId>,
     pub(crate) search_turns: Vec<(InstanceId, f64)>,
     pub(super) misspelled: Vec<super::Misspelled>,
     pub(super) outlined: (f64, u64, u64),
@@ -698,7 +698,7 @@ impl Default for PageLayout {
             outline: None,
             field_hold: None,
             open_searches: Vec::new(),
-            emptied_search: None,
+            emptied_searches: Vec::new(),
             search_turns: Vec::new(),
             misspelled: Vec::new(),
             outlined: (0., 0, 0),

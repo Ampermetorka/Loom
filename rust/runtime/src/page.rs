@@ -4792,7 +4792,7 @@ impl<'doc> Page<'doc> {
         let binding = props.iter().find(|p| p.key == 37).and_then(|p| p.binding);
         let changes = props.iter().any(|p| p.key == 36 && p.action.is_some());
         let was_open = self.layout.search_is_open(instance, identity);
-        self.layout.emptied_search = None;
+        self.layout.emptied_searches.retain(|&id| id != identity);
         if !self.layout.content(&self.session, instance)?.0.is_empty() {
             let name = self.layout.keep_draft(&self.session, instance, "")?;
             let value = [Input::Text("")];
@@ -4807,7 +4807,9 @@ impl<'doc> Page<'doc> {
             if changes {
                 events.push(Event::UserActivation { instance, property: 36, arguments: &value });
             }
-            self.layout.emptied_search = was_open.then_some(identity);
+            if was_open {
+                self.layout.emptied_searches.push(identity);
+            }
             if !events.is_empty() {
                 self.session.step_with_more(&mut self.layout, &events)?;
             }

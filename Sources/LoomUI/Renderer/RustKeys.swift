@@ -95,6 +95,8 @@ extension Screen {
         openInput(e) && pressRustField(p, clicks: clicks, modifiers: modifiers) && rustFieldElement === e
     }
 
+    func pageClears(_ e: Element) -> Bool { drawsRustPage && e.kind == .searchField && typesInPage(e) }
+
     func pageSearch(_ e: Element) -> Field? {
         guard e.kind == .searchField, rustFieldElement === e, let shown = spelledField else { return nil }
         let field = Field(e, texts: painter.texts, session: 0, since: clock.now)

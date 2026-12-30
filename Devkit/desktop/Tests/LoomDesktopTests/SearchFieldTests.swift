@@ -366,6 +366,27 @@ final class SearchFieldTests: ScreenTestCase {
         XCTAssertFalse(screen.editing)
     }
 
+    func testLoadingSearchKeepsTheSpinnerAndItsHitAreaAfterBlur() throws {
+        let screen = try open(Self.bound("cat", ".id(\"search\").loading(true)"))
+        let e = try XCTUnwrap(screen.input("search"))
+        func shows() -> Bool? { screen.search(in: e)?.isOpen }
+        XCTAssertEqual(shows(), false)
+        click(screen, text)
+        screen.unfocus()
+        screen.frame(size, scale: 1, time: 0)
+        XCTAssertEqual(shows(), true)
+        click(screen, CGPoint(x: 271, y: 4))
+        XCTAssertEqual(value(screen), "query cat")
+        screen.unfocus()
+        click(screen, button)
+        XCTAssertEqual(value(screen), "query ")
+        XCTAssertEqual(shows(), true)
+        XCTAssertFalse(screen.editing)
+        click(screen, button)
+        XCTAssertEqual(shows(), false)
+        XCTAssertFalse(screen.editing)
+    }
+
     func testClickingTheSpinnerCancelsTheSearch() throws {
         let screen = try open(Self.bound("cat", ".loading(true)"))
         click(screen, text)
