@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 use loom_runtime::binary::DecodeProfile;
 use loom_runtime::display::{
-    BackdropFilter, Command, Effect, Fade, GradientShape, GradientSpace, Grid, HostWallpaper, Scene, Shell, Stage, Step,
+    BackdropFilter, Command, Effect, Fade, GradientShape, GradientSpace, Grid, HostWallpaper, Scene, SceneShader, Shell,
+    Stage, Step,
 };
 use loom_runtime::document::decode;
 use loom_runtime::layout::box_model::Size;
@@ -198,6 +199,27 @@ fn a_page_follows_the_host_when_it_reduces_transparency() {
     let (again, third) = blurs(live.step(&[], &[], surface(0.0, false), &mut Cells).unwrap());
     assert_eq!((clear, reduced, again), (1, 0, 1));
     assert!(first < second && second < third);
+}
+
+#[test]
+fn a_shimmer_repeats_from_the_same_clock_and_a_static_one_rests() {
+    let moving = |time| SceneShader::shimmer(1.5, false, 100.0, time);
+    assert_eq!(moving(1.0), (0.0, 0.0));
+    assert_eq!(moving(2.5), (0.0, 0.0));
+    let (middle, wait) = moving(1.75);
+    assert_eq!(wait, 0.0);
+    assert!((middle - 68.4642).abs() <= 0.001);
+    for time in [4.75, 0.25] {
+        let (distance, wait) = moving(time);
+        assert_eq!(wait, 0.0);
+        assert!((distance - middle).abs() <= 1e-6);
+    }
+
+    let still = |time| SceneShader::shimmer(0.5, true, 100.0, time);
+    assert_eq!(still(1.0), (0.0, 0.0));
+    assert_eq!(still(1.5), (0.0, 1.5));
+    assert_eq!(still(2.75), (0.0, 0.25));
+    assert_eq!(still(3.0), (0.0, 0.0));
 }
 
 #[test]
