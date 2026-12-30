@@ -168,7 +168,6 @@ public final class Painter {
     private(set) var turn = 0
     private(set) var contentSteps = 0
     let glass = GlassRenderer()
-    var swells: [ObjectIdentifier: PressGlass] = [:]
     var externalGlassPresses: [ObjectIdentifier: ExternalGlassPress] = [:]
     var externalGlassPressTime = 0.0
     var flatPanels = 0

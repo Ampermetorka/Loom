@@ -1485,7 +1485,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if bodyPointer(held ? .drag : .up, p) { return requestHostFrame(215) }
         if !held { cancelGlass() }
-        if held { dragGlass(p) }
+        if held { dragToggle(p) }
         #if LOOM_PORTABLE
         if held { dragRustEntry(p, modifiers: modifiers) }
         #endif
