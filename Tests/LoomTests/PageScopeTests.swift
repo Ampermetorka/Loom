@@ -18,6 +18,26 @@ final class PageScopeTests: XCTestCase {
         XCTAssertEqual(saved, [try XCTUnwrap(page.value(of: "n"))])
     }
 
+    func testRejectedInputDoesNotPublishPanelPlacement() throws {
+        let runtime = LoomTestPage(document: try LoomCompiler.compile("Scene3D(camera: .perspective) { Panel3D(.texture, width: 2) { Rect() } }"), trust: .app)
+        let page = try XCTUnwrap(runtime.pageSession)
+        let panel = try XCTUnwrap(runtime.root.children.first)
+        let id = try XCTUnwrap(page.projectedInstance(of: panel))
+        let original = panel.style.transform
+        func bytes(_ value: UInt64) -> [UInt8] {
+            stride(from: 0, to: 64, by: 8).map { UInt8(truncatingIfNeeded: value >> $0) }
+        }
+        let matrix = [1.0, 0, 0, 1, 700, 400].flatMap { bytes($0.bitPattern) }
+        for count: UInt8 in [2, 1] {
+            var packet = Array("LPU1".utf8) + [count, 0, 0, 0] + bytes(id) + [6, 0, 0, 0] + matrix
+            if count == 1 { packet.append(3) }
+            packet += [4, 0, 0, 128]
+            XCTAssertFalse(page.acceptInput(&packet, events: []))
+            XCTAssertEqual(panel.style.transform, original)
+            XCTAssertEqual(page.failure as? LoomPageFailure, .invalid)
+        }
+    }
+
     func testMalformedEffectsDoNotPublishChanges() throws {
         let runtime = LoomTestPage(document: try LoomCompiler.compile("state n = 0\nRect()"), trust: .app)
         let page = try XCTUnwrap(runtime.pageSession)

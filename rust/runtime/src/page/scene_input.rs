@@ -21,6 +21,7 @@ enum Press {
 pub(super) struct ScenePointer {
     press: Press,
     over: Option<Point>,
+    centers: Vec<(u64, [f64; 6])>,
 }
 
 impl ScenePointer {
@@ -122,30 +123,38 @@ impl Page<'_> {
         Ok(events)
     }
 
-    pub fn panel_pose(&mut self, id: InstanceId) -> Option<[f64; 6]> {
-        let at = self.layout.mounted_instance(id)?;
-        self.sync_controls().ok()?;
-        let state = self.interaction.as_mut()?;
-        let view = state.view.scene()?;
-        let node = view.tree.nodes.get(at as usize)?;
-        if node.panel.is_none() || node.hidden {
-            return None;
+    pub fn panel_placements(
+        &mut self,
+        wheel: &mut Vec<(u64, [f64; 6])>,
+    ) -> Result<Vec<(u64, [f64; 6])>> {
+        if !self.session.has_visible_scene() {
+            self.scenes.centers.clear();
+            wheel.clear();
+            return Ok(Vec::new());
         }
-        let pose = view.tree.poses.get(node.pose? as usize)?;
-        let frame = node.frame;
-        let local = state.controls.pointer.and_then(|point| {
-            state
-                .controls
-                .walk
-                .local_point(&view.tree, view.root, at, point)
-        });
-        let center = local.map_or(pose.center, |p| Point {
-            x: frame.x + p.x,
-            y: frame.y + p.y,
-        });
-        let t = pose.tangent(center)?;
-        let t = crate::display::Affine::moved(frame.x, frame.y).then(t);
-        Some([t.a, t.b, t.c, t.d, t.tx, t.ty])
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let view = state.view.scene().ok_or(Error::PageFault)?;
+        let centers: Vec<_> = view
+            .tree
+            .panels
+            .iter()
+            .filter_map(|&(at, _)| view.tree.panel_placement(at, None))
+            .collect();
+        let mut updates = std::mem::take(wheel);
+        if centers != self.scenes.centers {
+            let previous: std::collections::HashMap<_, _> =
+                self.scenes.centers.iter().copied().collect();
+            for &(id, matrix) in &centers {
+                if previous.get(&id) != Some(&matrix)
+                    && !updates.iter().any(|&(other, _)| other == id)
+                {
+                    updates.push((id, matrix));
+                }
+            }
+            self.scenes.centers = centers;
+        }
+        Ok(updates)
     }
 
     fn scene_point(&self, at: u32, local: Point) -> Option<[f64; 2]> {

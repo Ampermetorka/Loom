@@ -1734,10 +1734,27 @@ public final class LoomRustSession {
 
     package func acceptInput(_ bytes: inout [UInt8], events: [[Value]]) -> Bool {
         var tail = LoomRustReader(bytes, start: bytes.count - 4)
-        guard let end = tail.count(), end >= 4, end <= bytes.count - 4 else { failure = LoomPageFailure.invalid; return false }
+        let footer = tail.count() ?? 0
+        let end = footer & 0x7fff_ffff
+        guard bytes.starts(with: "LPU1".utf8), end >= 4, end <= bytes.count - 4 else { failure = LoomPageFailure.invalid; return false }
         var result = LoomRustReader(bytes, start: end, count: bytes.count - 4)
-        guard result.isAtEnd || deliver(&result, nil, [.string("input"), .list(events.first ?? [])], nil) != nil else { return false }
+        guard Self.acceptReport(&result, session: self, panels: footer != end, events: events) else { return false }
         bytes.removeLast(bytes.count - end)
+        return true
+    }
+
+    static func acceptReport(_ reader: inout LoomRustReader, session: LoomRustSession? = nil, panels: Bool, events: [[Value]]? = nil) -> Bool {
+        guard let page = session ?? reader.integer(8).flatMap({ id in lock.withLock { hosts[id]?.session } }) else { return false }
+        guard let placements: [(UInt64, Value)] = panels ? reader.items(minimum: 60, { record in
+            guard let id = record.integer(8), var values = record.slice(52),
+                  let matrix = values.items(minimum: 8, { $0.double() }),
+                  matrix.count == 6, matrix.allSatisfy(\.isFinite) else { return nil }
+            return (id, .list(matrix.map(Value.double)))
+        }) : [] else { page.failure = LoomPageFailure.invalid; return false }
+        if !reader.isAtEnd {
+            guard let events, page.deliver(&reader, nil, [.string("input"), .list(events.first ?? [])], nil) != nil else { return false }
+        }
+        for (id, matrix) in placements { page.instances[id]?.updateStyle { $0.transform = matrix } }
         return true
     }
 

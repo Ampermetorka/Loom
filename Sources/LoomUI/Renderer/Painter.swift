@@ -283,16 +283,7 @@ public final class Painter {
         Affine().inside(e, bodies).then(window(e, bodies, paths))
     }
 
-    func pose(_ e: Element) -> Affine {
-        if !e.style.panel3d.isNull, let runtime = followed?.runtime {
-            var known: [ObjectIdentifier: [Value]] = [:]
-            if let path = runtime.pagePath(to: e, &known), var pose = runtime.request([.string("bodyPose"), .list(path)], observing: true),
-               let a = pose.double(), let b = pose.double(), let c = pose.double(), let d = pose.double(), let x = pose.double(), let y = pose.double() {
-                return Affine(a: a, b: b, c: c, d: d, tx: x, ty: y)
-            }
-        }
-        return shifted(e, Self.pose(e, bodies), in: e.frame)
-    }
+    func pose(_ e: Element) -> Affine { shifted(e, Self.pose(e, bodies), in: e.frame) }
 
     func layer(_ e: Element) -> Affine {
         let frame = e.layerFrame

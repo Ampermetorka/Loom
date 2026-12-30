@@ -170,6 +170,8 @@ enum Visit {
 pub struct HitWalk {
     stack: Vec<Visit>,
     ancestors: Vec<u32>,
+    pub(crate) panel_point: Option<Point>,
+    pub(crate) panel_hits: Vec<Hit>,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -201,6 +203,25 @@ pub struct HitTree<'a> {
     pub row_edges: &'a [RowEdge],
     pub panels: &'a [(u32, crate::host::ScenePanel)],
     pub content_poses: &'a [Affine],
+}
+
+impl HitTree<'_> {
+    pub(crate) fn panel_placement(&self, at: u32, local: Option<Point>) -> Option<(u64, [f64; 6])> {
+        let node = self.nodes.get(at as usize)?;
+        let panel = &self.panels.get(node.panel? as usize)?.1;
+        let pose = self.poses.get(node.pose? as usize)?;
+        let f = node.frame;
+        let point = local.map_or(pose.center, |p| Point {
+            x: f.x + p.x,
+            y: f.y + p.y,
+        });
+        let x = f.x + f.width / 2.;
+        let y = f.y + f.height / 2.;
+        let t = crate::display::Affine::moved(x, y)
+            .then(pose.tangent(point)?)
+            .then(crate::display::Affine::moved(-x, -y));
+        Some((panel.identity, [t.a, t.b, t.c, t.d, t.tx, t.ty]))
+    }
 }
 
 impl crate::host::ScenePanel {
@@ -463,6 +484,10 @@ impl HitWalk {
         point: Point,
         mut accepts: impl FnMut(Hit) -> bool,
     ) -> Option<Hit> {
+        let panels = self.panel_point == Some(point);
+        if panels {
+            self.panel_point = None;
+        }
         self.stack.clear();
         self.stack.push(Visit::Enter(
             Hit {
@@ -572,6 +597,12 @@ impl HitWalk {
                         }
                         waiting.push((depth.unwrap_or(f64::INFINITY), hit, careful));
                         continue;
+                    }
+                    if panels {
+                        self.panel_hits.push(Hit {
+                            point: local,
+                            ..hit
+                        });
                     }
                 }
                 if !inside && !(careful && node.escapes_frame) {

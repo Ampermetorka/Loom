@@ -1143,7 +1143,10 @@ impl ControlPage {
                 {
                     return Ok(None);
                 }
-                if tree.is_lazy(cur) && tree.children(cur).len() > 8 || moves_content(page, cur) {
+                if n.kind == Element::Scene3D
+                    || tree.is_lazy(cur) && tree.children(cur).len() > 8
+                    || moves_content(page, cur)
+                {
                     return Ok(None);
                 }
                 let props = item.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;

@@ -630,6 +630,10 @@ pub enum Change {
         ended: bool,
         cancelled: bool,
     },
+    PanelPlacement {
+        identity: u64,
+        transform: [f64; 6],
+    },
     SearchHoverAgain,
     HoverColor(Option<u32>),
     HoverContent(Option<u32>),
@@ -750,7 +754,7 @@ pub struct Controls {
     holds_shift: bool,
     keeps_page: bool,
     repeats_key: bool,
-    pub(crate) pointer: Option<Point>,
+    pointer: Option<Point>,
     pub(crate) keys_scroll: KeysScroll,
     pub(super) changes: Vec<Change>,
     live_scrolls: Vec<LiveScrollStep>,
@@ -1085,6 +1089,20 @@ impl Controls {
         mut intercept: impl FnMut(StepHook<'_, '_>) -> bool,
     ) -> &[Change] {
         self.changes.clear();
+        self.walk.panel_hits.clear();
+        if !scene.tree.panels.is_empty() {
+            self.walk.panel_point = events.iter().rev().find_map(|input| match input.event {
+                Input::ClickPress { point, .. }
+                | Input::Release { point, .. }
+                | Input::Hover { point, .. }
+                | Input::MovePress { point, .. }
+                | Input::DragBegin { point, .. }
+                | Input::DragMove { point, .. }
+                | Input::DragEnd { point, .. }
+                | Input::Wheel { point, .. } => Some(point),
+                _ => None,
+            });
+        }
         self.live_scrolls.clear();
         self.live_scroll_cancelled = false;
         self.pager_step = None;
@@ -2310,6 +2328,19 @@ impl Controls {
             }
         }
         self.follow_bar(scene, Input::ReportSteps);
+        if let Some(point) = self.walk.panel_point {
+            self.walk.first(&scene.tree, scene.root, point, |_| false);
+        }
+        for hit in self.walk.panel_hits.drain(..) {
+            if let Some((identity, transform)) =
+                scene.tree.panel_placement(hit.instance, Some(hit.point))
+            {
+                self.changes.push(Change::PanelPlacement {
+                    identity,
+                    transform,
+                });
+            }
+        }
         &self.changes
     }
 

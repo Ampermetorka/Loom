@@ -808,6 +808,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 }
             }
             let mut looks = Vec::new();
+            let mut panels = Vec::new();
             let mut consumed = false;
             let mut changed = false;
             live.page.set_keeps_hovered(true);
@@ -851,7 +852,15 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     live.key_calls = changes.iter().filter(|_| by_key).filter_map(|change| super::swipes::key_call(snap.session, change)).collect();
                     live.swipe_calls.extend(changes.iter().filter_map(|change| super::swipes::call(snap.session, change)));
                 }
+                panels.clear();
                 looks.extend(changes.iter().filter_map(|change| match *change {
+                    Change::PanelPlacement {
+                        identity,
+                        transform,
+                    } => {
+                        panels.push((identity, transform));
+                        None
+                    }
                     Change::Focus(i) => Some((0, i)),
                     Change::PressLook(i) => Some((1, i)),
                     Change::HoverColor(i) => Some((2, i)),
@@ -932,11 +941,20 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             }
             if looks_changed { track_editor(live); }
             if report {
-                let end = w.0.len();
+                let mut end = w.0.len();
+                if !panels.is_empty() {
+                    end |= 1 << 31;
+                    w.placements(&panels)?;
+                }
                 if changed {
                     w = frame::Writer(super::state::outcome(live, before, w)?);
                 }
                 w.count(end)?;
+            } else if events
+                .iter()
+                .any(|input| matches!(input.event, Control::Wheel { .. }))
+            {
+                live.scrolls.wheel_panels = panels;
             }
             Some(w.0)
         })

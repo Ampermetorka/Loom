@@ -17,6 +17,10 @@ package struct LoomRustScroll {
         var scrolls: [LoomRustScroll] = [], needsHostTexts = false, hasLiftedRow = false
         while !reader.isAtEnd {
             guard let instance = reader.count() else { return nil }
+            if instance == UInt32.max - 3 {
+                guard LoomRustSession.acceptReport(&reader, panels: true) else { return nil }
+                break
+            }
             if instance == UInt32.max - 1 { needsHostTexts = true; continue }
             if instance == UInt32.max - 4 { hasLiftedRow = true; continue }
             if instance == UInt32.max - 2 {

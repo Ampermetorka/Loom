@@ -746,6 +746,7 @@ impl Actions {
                 | Change::PressLook(_)
                 | Change::HoverContent(_)
                 | Change::HoverColor(_)
+                | Change::PanelPlacement { .. }
                 | Change::SearchHoverAgain
                 | Change::Consumed => (),
             }

@@ -88,6 +88,7 @@ struct ScrollAnchor {
 
 #[derive(Default)]
 struct ScrollPlaces {
+    wheel_panels: Vec<(u64, [f64; 6])>,
     anchors: HashMap<InstanceId, ScrollAnchor>,
     rows: HashMap<InstanceId, (f64, Vec<f64>)>,
     row_generation: u64,
@@ -2396,6 +2397,17 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
         live.scrolls.row_generation = snapshot.layout.row_generation;
         live.scrolls.revision = revision;
         live.scrolls.range = range;
+        if let Some(host) = live.metrics.hosted.as_ref().map(|h| h.asker.host) {
+            let updates = live
+                .page
+                .panel_placements(&mut live.scrolls.wheel_panels)
+                .ok()?;
+            if !updates.is_empty() {
+                w.u32(u32::MAX - 3)?;
+                w.u64(host)?;
+                w.placements(&updates)?;
+            }
+        }
         Some(w.0)
     })
 }

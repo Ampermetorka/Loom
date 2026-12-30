@@ -553,3 +553,268 @@ ZStack(alignment: .topLeading) {
     scene.hover([320., 220.]);
     assert_eq!(scene.state("seen"), "[tool][][barn][][tool]");
 }
+
+#[test]
+fn pointer_changes_carry_the_panel_transform_once() {
+    use loom_runtime::controls::{
+        actions::Tap,
+        batch::{Change, Input as Touch, TimedInput},
+        wheel::Phase,
+    };
+    let mut scene = panel_scene(
+        r#"
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10])) {
+    Panel3D(.texture, width: 2) {
+        Button("Press") { }.frame(width: 60, height: 60)
+    }.frame(width: 100, height: 100).position([0.4, 0, 0]).id("card")
+}.frame(width: 400, height: 300)
+"#,
+    );
+    let screen = &mut scene.screen;
+    let card = screen.page.named_instance("card").unwrap() as usize;
+    let shown = screen.page.snapshot().unwrap();
+    let expected = shown.session.instances()[card].identity.0;
+    scene
+        .pictures
+        .prepare_panels(&shown, 1., true, |_, _| {
+            Ok(Some(
+                loom_raster_3d::Texture::new(100, 100, vec![255; 40000]).unwrap(),
+            ))
+        })
+        .unwrap();
+    let point = at(230., 150.);
+    for event in [
+        Touch::Hover {
+            point,
+            leave_local: None,
+            content_changed: false,
+        },
+        Touch::ClickPress { point, clicks: 1 },
+        Touch::MovePress {
+            point,
+            threshold: 3.,
+        },
+        Touch::Release {
+            point,
+            window_local: None,
+            cancelled: false,
+        },
+        Touch::Wheel {
+            point,
+            dx: 0.,
+            dy: 1.,
+            phase: Phase::None,
+            momentum: Phase::None,
+            precise: true,
+            modifiers: 0,
+            inverted: false,
+        },
+        Touch::Hover {
+            point: at(1., 1.),
+            leave_local: None,
+            content_changed: false,
+        },
+    ] {
+        let (_, changes) = screen
+            .page
+            .step_inputs(
+                &[],
+                &[TimedInput { time: 0., event }],
+                screen.surface,
+                &mut Host,
+                |_, _, _| Tap::default(),
+            )
+            .unwrap();
+        let mut places = changes.iter().filter_map(|change| match change {
+            Change::PanelPlacement {
+                identity,
+                transform,
+            } => Some((*identity, *transform)),
+            _ => None,
+        });
+        if !matches!(event, Touch::Hover { point: p, .. } if p != point) {
+            let (id, matrix) = places
+                .next()
+                .unwrap_or_else(|| panic!("{event:?} {changes:?}"));
+            assert_eq!(id, expected);
+            for (value, want) in matrix.into_iter().zip([1.5, 0., 0., 1.5, 180., 100.]) {
+                assert!((value - want).abs() < 1e-4, "{event:?} {matrix:?}");
+            }
+        }
+        assert!(places.next().is_none(), "{event:?}");
+    }
+}
+
+#[test]
+fn the_first_wheel_hit_finds_the_front_panel() {
+    let source = r#"
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10])) {
+    Panel3D(.texture, width: 2) {
+        ScrollView { Rect().frame(width: 100, height: 400) }.frame(width: 100, height: 100).id("front")
+    }.frame(width: 100, height: 100).position([0, 0, 1])
+    Panel3D(.texture, width: 2) {
+        ScrollView { Rect().frame(width: 100, height: 400) }.frame(width: 100, height: 100).id("back")
+    }.frame(width: 100, height: 100).position([0, 0, 0])
+}.frame(width: 100, height: 100)
+"#;
+    let results = [(100., 100.), (400., 300.)].map(|(width, height)| {
+        let mut screen = Screen::open(source, surface(width, height));
+        screen.frame();
+        let mut pictures = ScenePictures::default();
+        pictures
+            .prepare_frame(&screen.page.snapshot().unwrap(), 1., true)
+            .unwrap();
+        let center = at(width / 2., height / 2.);
+        let hit = screen
+            .page
+            .wheel_hit(Some(center), false, true, None)
+            .unwrap();
+        (hit, screen.page.named_instance("front").unwrap())
+    });
+    assert_eq!(results.map(|(hit, _)| hit), results.map(|(_, id)| Some(id)));
+}
+
+fn framed_panels(source: &str) -> Scene {
+    let mut scene = Scene {
+        screen: Screen::open(source, surface(200., 200.)),
+        pictures: ScenePictures::default(),
+    };
+    scene.show();
+    scene
+}
+
+#[test]
+fn the_first_frame_and_tab_position_a_panel_before_any_hit() {
+    let mut scene = framed_panels(
+        r#"
+state x = 0.6
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10])) {
+    Panel3D(.texture, width: 2) {
+        Button("Focus") { }.frame(width: 40, height: 40).id("focus")
+    }.frame(width: 100, height: 100).position([x, 0, 0])
+}.frame(width: 200, height: 200)
+"#,
+    );
+    let page = &mut scene.screen.page;
+    let first = page.panel_placements(&mut vec![]).unwrap();
+    let &[(id, matrix)] = first.as_slice() else {
+        panic!("{first:?}");
+    };
+    assert!((matrix[4] + 50. - 130.).abs() < 1e-5);
+    assert!((matrix[5] + 50. - 100.).abs() < 1e-5);
+    assert_eq!(
+        page.tab_stop(None, true).unwrap(),
+        page.named_instance("focus")
+    );
+    scene.show();
+    assert!(
+        scene
+            .screen
+            .page
+            .panel_placements(&mut vec![])
+            .unwrap()
+            .is_empty()
+    );
+    scene.set("x", Input::Double(-0.6));
+    let moved = scene.screen.page.panel_placements(&mut vec![]).unwrap();
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].0, id);
+    assert!((moved[0].1[4] + 50. - 70.).abs() < 1e-5);
+}
+
+#[test]
+fn moving_another_panel_preserves_the_hover_and_wheel_projections() {
+    use loom_runtime::controls::{
+        actions::Tap,
+        batch::{Change, Input as Touch, TimedInput},
+    };
+    let mut scene = framed_panels(
+        r#"
+state x = -2.0
+Scene3D(camera: .perspective(fov: 50, position: [2, 2, 5], target: [0, 0, 0])) {
+    Panel3D(.texture, width: 2) {
+        Button("Focus") { }.frame(width: 40, height: 40).id("focus")
+    }.frame(width: 100, height: 100).rotation([0, 30, 0]).id("card")
+    Panel3D(.texture, width: 0.5) {
+        Rect()
+    }.frame(width: 50, height: 50).position([x, 0, 0])
+}.frame(width: 200, height: 200)
+"#,
+    );
+    let page = &mut scene.screen.page;
+    let first = page.panel_placements(&mut vec![]).unwrap();
+    assert_eq!(first.len(), 2);
+    let card = page.named_instance("card").unwrap() as usize;
+    let id = page.session().instances()[card].identity.0;
+    let focus = page.named_instance("focus").unwrap();
+    let point = at(112., 112.);
+    let local = page
+        .hits_at(point)
+        .unwrap()
+        .into_iter()
+        .find(|hit| hit.instance == focus)
+        .unwrap()
+        .point;
+    let event = Touch::Hover {
+        point,
+        leave_local: None,
+        content_changed: false,
+    };
+    let (_, changes) = page
+        .step_inputs(
+            &[],
+            &[TimedInput { time: 0., event }],
+            scene.screen.surface,
+            &mut Host,
+            |_, _, _| Tap::default(),
+        )
+        .unwrap();
+    let hover = changes
+        .iter()
+        .find_map(|change| match change {
+            Change::PanelPlacement {
+                identity,
+                transform,
+            } if *identity == id => Some(*transform),
+            _ => None,
+        })
+        .unwrap();
+    let [a, b, c, d, tx, ty] = hover;
+    let (x, y) = (local.x - 20., local.y - 20.);
+    assert!((50. + a * x + c * y + tx - point.x).abs() < 1e-4);
+    assert!((50. + b * x + d * y + ty - point.y).abs() < 1e-4);
+    scene.show();
+    assert!(
+        scene
+            .screen
+            .page
+            .panel_placements(&mut vec![])
+            .unwrap()
+            .is_empty()
+    );
+    scene.set("x", Input::Double(-1.6));
+    let changed = scene.screen.page.panel_placements(&mut vec![]).unwrap();
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    assert_ne!(changed[0].0, id);
+    let mut wheel = vec![(id, hover)];
+    scene.set("x", Input::Double(-2.));
+    let updates = scene.screen.page.panel_placements(&mut wheel).unwrap();
+    assert!(wheel.is_empty());
+    assert_eq!(
+        updates,
+        [(id, hover), *first.iter().find(|p| p.0 != id).unwrap()]
+    );
+    scene.set("x", Input::Double(-1.6));
+    let other = changed[0].0;
+    let mut wheel = vec![(other, hover)];
+    let updates = scene.screen.page.panel_placements(&mut wheel).unwrap();
+    assert_eq!(updates, [(other, hover)]);
+    assert!(
+        scene
+            .screen
+            .page
+            .panel_placements(&mut wheel)
+            .unwrap()
+            .is_empty()
+    );
+}

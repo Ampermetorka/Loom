@@ -3336,17 +3336,20 @@ impl<'doc> Page<'doc> {
         {
             return Ok(found);
         }
-        self.after_slide(slide, |_, scene, _| {
+        self.after_slide(slide, |controls, scene, _| {
             let matches = |index: usize, elastic: bool| {
                 let target = &scene.targets[index];
                 let policy = &target.scroll_policy;
                 scene.visible_scroll(index as u32).is_some_and(|s| s.horizontal == horizontal && !(horizontal && policy.pager)
                     && if elastic { policy.elastic_start || policy.elastic_end } else { s.furthest > 0. })
             };
-            let mut walk = crate::controls::hit::HitWalk::default();
             for elastic in [false, true] {
-                if elastic && !bounce { break; }
-                if let Some(hit) = walk.first(&scene.tree, scene.root, point, |hit| matches(hit.instance as usize, elastic)) {
+                if elastic && !bounce {
+                    break;
+                }
+                if let Some(hit) = controls.walk.first(&scene.tree, scene.root, point, |hit| {
+                    matches(hit.instance as usize, elastic)
+                }) {
                     return Some(hit.instance);
                 }
             }

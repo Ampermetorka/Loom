@@ -50,6 +50,15 @@ impl Writer {
         }
         Some(())
     }
+    pub(super) fn placements(&mut self, panels: &[(u64, [f64; 6])]) -> Option<()> {
+        self.count(panels.len())?;
+        for (id, matrix) in panels {
+            self.u64(*id)?;
+            self.count(matrix.len())?;
+            self.floats(matrix)?;
+        }
+        Some(())
+    }
     fn rect(&mut self, r: Frame) -> Option<()> {
         self.floats(&[r.x, r.y, r.width, r.height])
     }
