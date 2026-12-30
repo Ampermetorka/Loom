@@ -83,10 +83,15 @@ impl Scene {
         if window::needs_single_surface() || super::SHOWS_DAMAGE.get()
             || !hole.is_contained_within(&window.content_mask().bounds)
             || !plan.crop.is_contained_within(&Bounds::new(Point::default(), plan.size))
-            || !window.paint_system_layer(plan, |window| {
-                self.paint_shifted(scroll, band.items.clone(), origin, content, letters, window, cx);
-            })
         {
+            return self.paint_shifted(scroll, scroll.range(), shift, band.viewport, letters, window, cx);
+        }
+        if !window.paint_system_layer(plan, |window| {
+            self.paint_shifted(scroll, band.items.clone(), origin, content, letters, window, cx);
+        }) {
+            if window.root::<window::Screen>().flatten().is_some() {
+                window::SYSTEM_LAYERS.set(false);
+            }
             return self.paint_shifted(scroll, scroll.range(), shift, band.viewport, letters, window, cx);
         }
         for strip in hidden::around(band.viewport, hole) {

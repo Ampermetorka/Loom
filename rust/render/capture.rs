@@ -212,6 +212,7 @@ impl Capture {
 
     #[cfg(test)]
     pub(super) fn system_layers(&mut self, enabled: bool) {
+        crate::desktop::window::SYSTEM_LAYERS.set(enabled);
         self.context.platform().window(self.handle.unwrap()).unwrap().simulate_system_layers(enabled);
     }
 

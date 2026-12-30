@@ -124,6 +124,7 @@ thread_local! {
     static RUST_PAGE: RefCell<stage::runtime_render::DesktopPages> = RefCell::default();
     static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
     static NEXT: RefCell<Option<Shown>> = const { RefCell::new(None) };
+    pub(super) static SYSTEM_LAYERS: Cell<bool> = const { Cell::new(false) };
     static STAGING: Cell<bool> = const { Cell::new(false) };
     static BATCHED: Cell<bool> = const { Cell::new(false) };
     static GENERATION: Cell<u64> = const { Cell::new(0) };
@@ -201,6 +202,7 @@ pub struct Kept {
     active: bool,
     shown: Option<Shown>,
     next: Option<Shown>,
+    system_layers: bool,
     staging: bool,
     batched: bool,
     generation: u64,
@@ -274,6 +276,7 @@ pub fn swap(kept: &mut Kept) {
     RUST_PAGE.with_borrow_mut(|v| swap(v, &mut kept.rust_page));
     SHOWN.with_borrow_mut(|v| swap(v, &mut kept.shown));
     NEXT.with_borrow_mut(|v| swap(v, &mut kept.next));
+    kept.system_layers = SYSTEM_LAYERS.replace(kept.system_layers);
     frame_log::swap(&mut kept.log);
     kept.modifiers = SCROLL_MODIFIERS.replace(kept.modifiers);
     kept.glide_generation = GLIDE_GENERATION.replace(kept.glide_generation);
@@ -1465,6 +1468,7 @@ pub fn forget() {
     GENERATION.set(GENERATION.get() + 1);
     SHOWN.set(None);
     NEXT.set(None);
+    SYSTEM_LAYERS.set(false);
     STAGING.set(false);
     BATCHED.set(false);
     REFRESH.set(0.);
@@ -1741,7 +1745,6 @@ pub fn settle(window: &mut Window, cx: &mut App) {
 pub struct Screen {
     pane: u32,
     page: gpui::Entity<Page>,
-    system_layers: bool,
     _visibility: Subscription,
     _activation: Subscription,
     _bounds: Subscription,
@@ -1987,6 +1990,7 @@ impl Render for Page {
 impl Render for Screen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         panes::enter(window);
+        let layered = SYSTEM_LAYERS.get() && NEXT.with_borrow(|next| next.as_ref().is_none_or(|shown| shown.scene.has_system_layer()));
         drops::accept(div())
             .size_full()
             .pb(covered(window))
@@ -2054,7 +2058,7 @@ impl Render for Screen {
             }))
             .child(
                 access::Described(field::track(div().size_full()).child(
-                    if self.system_layers && NEXT.with_borrow(|next| next.as_ref().is_some_and(|shown| shown.scene.has_system_layer())) {
+                    if layered {
                         self.page.clone().into_element()
                     } else {
                         self.page.clone().cached(StyleRefinement::default().size_full())
@@ -2635,10 +2639,11 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
     })
     .detach();
     #[cfg(target_os = "android")]
-    let system_layers = gpui_platform::system_layer_mode().is_some();
+    let system_layers = gpui_platform::system_layer_mode() == Some(true);
     #[cfg(not(target_os = "android"))]
     let system_layers = gpui::system_layers_enabled();
-    Screen { pane, page: cx.new(|_| Page), system_layers, _visibility: visibility, _activation: activation, _bounds: bounds }
+    SYSTEM_LAYERS.set(system_layers);
+    Screen { pane, page: cx.new(|_| Page), _visibility: visibility, _activation: activation, _bounds: bounds }
 }
 
 fn signals() -> futures::channel::mpsc::UnboundedReceiver<()> {

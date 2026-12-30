@@ -504,6 +504,10 @@ impl Scene {
     pub(super) fn paint_scroll(&self, scroll: &Scroll, range: Range<usize>, letters: &mut text::Letters, window: &mut Window, cx: &mut App) {
         let scale = f64::from(window.scale_factor());
         let by = scroll.translation(window.scale_factor());
+        if let Some(layer) = &scroll.layer && crate::desktop::window::SYSTEM_LAYERS.get()
+            && range == scroll.range() && self.frame.as_ref().is_some_and(|frame| frame.scale == window.scale_factor()) {
+            return self.paint_layer_plan(scroll, layer, by, letters, window, cx);
+        }
         let mut start = range.start;
         let mut parts = self.parts_in(&range).peekable();
         let mut paint = |moving: Range<usize>, by| {

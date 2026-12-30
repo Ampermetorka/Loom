@@ -531,7 +531,7 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
     }).unwrap();
     cx.platform().window(handle).unwrap().simulate_system_layers(true);
     cx.update_window(handle, |_, window, cx| {
-        window.root::<super::Screen>().flatten().unwrap().update(cx, |screen, _| screen.system_layers = true);
+        super::SYSTEM_LAYERS.set(true);
         window.refresh();
         for (index, (scene, _, expected)) in airborne.iter().enumerate() {
             NEXT.set(Some(Shown { scene: scene.clone(), ..last.clone() }));
@@ -553,6 +553,18 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         let mut pixels = window.render_to_image().unwrap().into_bytes();
         for pixel in pixels.chunks_exact_mut(4) { pixel.swap(0, 2); }
         assert!(pixels == airborne.last().unwrap().2);
+        let mut first = None;
+        for (scene, _, expected) in &airborne {
+            NEXT.set(Some(Shown { scene: scene.clone(), ..last.clone() }));
+            cx.notify(last.view);
+            window.draw(cx).clear(cx);
+            let counts = (super::PAGE_LAYOUTS.get(), super::text::TEXT_PAINTS.get());
+            assert_eq!(counts, *first.get_or_insert(counts));
+            assert!(window.rendered_scene().system_layers.is_empty());
+            let mut pixels = window.render_to_image().unwrap().into_bytes();
+            for pixel in pixels.chunks_exact_mut(4) { pixel.swap(0, 2); }
+            assert!(pixels == *expected);
+        }
     }).unwrap();
     crate::desktop::idle::loom_input_observe(ignored);
     super::LIFT.set(None);
