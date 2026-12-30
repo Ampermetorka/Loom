@@ -1,9 +1,13 @@
-use super::speaker::{Frames, Speaker};
+use super::{
+    audio::lock,
+    kept_sounds::{Decoded, Kept, decoded, known},
+    speaker::{Frames, Speaker},
+};
 use safer_ffi::prelude::*;
 use std::{
     collections::HashMap,
     sync::{
-        Arc, LazyLock,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicU32, Ordering},
         mpsc::{Receiver, Sender, channel},
     },
@@ -29,6 +33,8 @@ enum Step {
 }
 
 static LAST: AtomicU32 = AtomicU32::new(0);
+static KEPT: Mutex<Kept<Decoded>> = Mutex::new(Kept::new());
+static DECODING: Mutex<()> = Mutex::new(());
 static SPEAKER: LazyLock<Arc<Speaker>> = LazyLock::new(Speaker::new);
 static STEPS: LazyLock<Option<Sender<(u32, Step)>>> = LazyLock::new(|| {
     let (send, receive) = channel();
@@ -116,32 +122,46 @@ pub fn loom_sound_beep() {
     let _ = MessageBeep(co::MBP::OK);
 }
 
-#[ffi_export]
-pub fn loom_sound_open(volume: f32) -> u32 {
-    let id = LAST.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1);
-    if SPEAKER.reserve(id, volume) { id } else { 0 }
-}
-
-#[ffi_export]
-pub fn loom_sound_holds(id: u32) -> bool {
-    SPEAKER.holds(id)
-}
-
-#[ffi_export]
-pub fn loom_sound_start(id: u32, bytes: c_slice::Ref<'_, u8>) {
-    let bytes = bytes.to_vec();
-    SPEAKER.hand_over(id, |volume| {
-        LazyLock::force(&STEPS);
-        send(id, Step::Play(bytes, volume));
-    });
-}
-
-#[ffi_export]
-pub fn loom_sound_start_samples(id: u32, samples: c_slice::Ref<'_, f32>, channels: u32, rate: u32, repeats: i32) {
-    match frames(&samples, channels as usize) {
-        Some(frames) if RATES.contains(&rate) => SPEAKER.start(id, frames, rate, repeats),
-        _ => _ = SPEAKER.stop(id),
+fn begin(id: u32, bytes: Vec<u8>, sound: Decoded, repeats: i32) {
+    if let Some(sound) = sound.sound {
+        match (frames(&sound.samples, sound.channels as usize), u32::try_from(sound.rate)) {
+            (Some(frames), Ok(rate)) if RATES.contains(&rate) => SPEAKER.start(id, frames, rate, repeats),
+            _ => _ = SPEAKER.stop(id),
+        }
+    } else if repeats != 0 {
+        SPEAKER.stop(id);
+    } else {
+        SPEAKER.hand_over(id, |volume| {
+            LazyLock::force(&STEPS);
+            send(id, Step::Play(bytes, volume));
+        });
     }
+}
+
+#[ffi_export]
+pub fn loom_sound_start(bytes: c_slice::Ref<'_, u8>, volume: f32, repeats: i32) -> u32 {
+    let id = LAST.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1);
+    if bytes.is_empty() || !SPEAKER.reserve(id, volume) {
+        return 0;
+    }
+    let (bytes, repeating) = (bytes.to_vec(), repeats != 0);
+    if let Some(sound) = known(&bytes, repeating, &KEPT) {
+        begin(id, bytes, sound, repeats);
+        return id;
+    }
+    let started = thread::Builder::new().name("loom-sound".into()).spawn(move || {
+        let decoding = lock(&DECODING);
+        if SPEAKER.holds(id) {
+            let sound = decoded(&bytes, repeating, &KEPT);
+            drop(decoding);
+            begin(id, bytes, sound, repeats);
+        }
+    });
+    if started.is_err() {
+        SPEAKER.stop(id);
+        return 0;
+    }
+    id
 }
 
 #[ffi_export]
@@ -186,24 +206,46 @@ mod tests {
         }
     }
 
-    #[test]
-    fn samples_that_cannot_be_played_give_the_voice_back() {
-        for (samples, channels, rate) in [(&[][..], 1, 48_000), (&[0.1; 2], 3, 48_000), (&[0.1; 2], 1, 0), (&[0.1; 2], 1, u32::MAX)] {
-            let id = loom_sound_open(1.);
-            assert_ne!(id, 0);
-            loom_sound_start_samples(id, samples.into(), channels, rate, 0);
-            assert!(!SPEAKER.stop(id));
+    fn held_until(id: u32, done: impl Fn() -> bool) -> bool {
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        while !done() && std::time::Instant::now() < end {
+            thread::sleep(Duration::from_millis(5));
         }
+        SPEAKER.holds(id)
     }
 
     #[test]
-    fn the_first_file_starts_the_worker() {
-        let id = loom_sound_open(0.);
-        assert!(loom_sound_holds(id));
-        loom_sound_start(id, b"not a sound"[..].into());
-        assert!(!loom_sound_holds(id));
-        assert!(LazyLock::get(&STEPS).is_some());
+    fn a_file_that_is_not_decoded_here_goes_to_windows_unless_it_repeats() {
+        assert_eq!(loom_sound_start([].as_slice().into(), 0., 0), 0);
+        let id = loom_sound_start(b"not a sound"[..].into(), 0., -1);
+        assert_ne!(id, 0);
+        assert!(!held_until(id, || !SPEAKER.holds(id)));
+        assert!(LazyLock::get(&STEPS).is_none());
+        let id = loom_sound_start(b"not a sound"[..].into(), 0., 0);
+        assert!(!held_until(id, || LazyLock::get(&STEPS).is_some()));
         loom_sound_stop(id);
+    }
+
+    #[test]
+    fn a_sound_stopped_before_its_turn_is_not_decoded() {
+        let decoding = lock(&DECODING);
+        let [stopped, played] = [b"stopped", b"played!"].map(|file| (file, loom_sound_start(file[..].into(), 0., -1)));
+        loom_sound_stop(stopped.1);
+        drop(decoding);
+        assert!(!held_until(played.1, || !SPEAKER.holds(played.1)));
+        assert_eq!([stopped.0, played.0].map(|file| known(file, true, &KEPT).is_some()), [false, true]);
+    }
+
+    #[test]
+    #[ignore = "needs an audio device"]
+    fn a_long_file_goes_to_windows_and_a_short_one_does_not() {
+        for (seconds, here) in [(5, true), (11, false)] {
+            let id = loom_sound_start(silence(24_000 * seconds)[..].into(), 0., 0);
+            thread::sleep(Duration::from_millis(500));
+            assert_eq!(SPEAKER.holds(id), here);
+            loom_sound_stop(id);
+            assert!(!SPEAKER.holds(id));
+        }
     }
 
     #[test]

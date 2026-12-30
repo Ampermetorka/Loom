@@ -1,92 +1,26 @@
 import CLoomHost
 import Foundation
-import LoomAudioPayload
+import HostInput
 import PlatformLinux
 import PlatformServices
 
 final class HostSounds: LinuxSoundHost {
-    private static let names = ["Glass": "complete"]
-    private let folders: [URL]
+    private let folders: String
 
-    init(folders: [URL] = HostSounds.themeFolders()) {
-        self.folders = folders
-    }
-
-    static func themeFolders(environment: [String: String] = ProcessInfo.processInfo.environment, home: String = NSHomeDirectory()) -> [URL] {
-        HostFiles.dataFolders(environment, home: home).map {
-            URL(fileURLWithPath: $0).appendingPathComponent("sounds/freedesktop/stereo")
-        }
-    }
+    init(folders: [String] = HostFiles.dataFolders()) { self.folders = folders.joined(separator: "\n") }
 
     func isAudible(_ output: PlatformSoundOutput) -> Bool { loom_sound_audible() }
-
     func bell() { makeSound(named: "bell")?.play() }
-
     func playSystemSound(fileURL: URL) -> Bool { makeSound(fileURL: fileURL, byReference: true)?.play() ?? false }
+    func makeSound(named name: String) -> LinuxSoundPlayback? { HostSound(HostFiles.answer(loom_sound_open(name, folders))) }
+    func makeSound(fileURL: URL, byReference: Bool) -> LinuxSoundPlayback? { HostSound(Self.read(fileURL)) }
+    func makeRepeatingSound(fileURL: URL, repeats: Int) -> LinuxSoundPlayback? { HostSound(Self.read(fileURL), repeats: Int32(clamping: repeats)) }
+    func makeSound(data: Data) -> LinuxSoundPlayback? { HostSound([UInt8](data)) }
 
-    func makeSound(named name: String) -> LinuxSoundPlayback? {
-        file(named: Self.names[name] ?? name).flatMap { makeSound(fileURL: $0, byReference: true) }
-    }
-
-    func makeSound(fileURL: URL, byReference: Bool) -> LinuxSoundPlayback? { Self.read(fileURL, forPlayback: true).flatMap(makeSound(data:)) }
-
-    /// Plays the file again `repeats` more times, as often as the Mac and Windows do; a negative number goes on until the sound is stopped.
-    func makeRepeatingSound(fileURL: URL, repeats: Int) -> LinuxSoundPlayback? {
-        Self.read(fileURL, forPlayback: true).flatMap { $0.isEmpty ? nil : HostSound($0, repeats: Int32(clamping: repeats)) }
-    }
-
-    static func read(_ fileURL: URL, forPlayback: Bool = false) -> Data? {
+    private static func read(_ fileURL: URL) -> [UInt8] {
         guard let values = try? fileURL.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true,
-              let size = values.fileSize, size <= LinuxFeedback.defaultMaxSoundDataBytes else { return nil }
-        if !forPlayback { return try? Data(contentsOf: fileURL) }
-        guard size > 0, let file = try? FileHandle(forReadingFrom: fileURL) else { return nil }
-        defer { try? file.close() }
-        guard let data = try? file.read(upToCount: size), data.count == size,
-              (try? file.seekToEnd()) == UInt64(size) else { return nil }
-        return data
-    }
-
-    func makeSound(data: Data) -> LinuxSoundPlayback? {
-        guard !data.isEmpty, data.count <= LinuxFeedback.defaultMaxSoundDataBytes else { return nil }
-        return HostSound(data)
-    }
-
-    static func decode(_ data: Data) throws -> LoomAudioPayload {
-        try LoomAudioPayload.decodeFile(data, limits: LoomAudioLimits(maxFileBytes: LinuxFeedback.defaultMaxSoundDataBytes, maxSeconds: 180, maxPayloadBytes: 180 * 48000 * 8 + LoomAudioPayload.headerSize, maxSampleRate: 192_000))
-    }
-
-    static func wave(_ sound: LoomAudioPayload, wholeNumbers: Bool = false) -> [UInt8] {
-        func number(_ value: Int, _ width: Int) -> [UInt8] { (0..<width).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
-        let width = wholeNumbers ? 2 : 4, frame = sound.channels * width, length = sound.frames * frame
-        var wave = Array("RIFF".utf8) + number(length + 36, 4) + Array("WAVEfmt ".utf8) + number(16, 4) + number(wholeNumbers ? 1 : 3, 2) + number(sound.channels, 2)
-        wave += number(sound.sampleRate, 4) + number(sound.sampleRate * frame, 4) + number(frame, 2) + number(width * 8, 2) + Array("data".utf8) + number(length, 4)
-        wave.reserveCapacity(wave.count + length)
-        for index in 0..<sound.frames {
-            for channel in 0..<sound.channels {
-                let sample = sound.samples[channel * sound.frames + index]
-                let clamped = sample.isNaN ? 0 : max(-1, min(1, sample))
-                let bits = wholeNumbers ? UInt32(truncatingIfNeeded: Int32(exactly: (clamped * 32767).rounded()) ?? 0) : sample.bitPattern
-                for byte in 0..<width { wave.append(UInt8(truncatingIfNeeded: bits >> (byte * 8))) }
-            }
-        }
-        return wave
-    }
-
-    func file(named name: String) -> URL? {
-        guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/") else { return nil }
-        var parts = name.split(separator: "-", omittingEmptySubsequences: false)
-        while !parts.isEmpty {
-            let name = parts.joined(separator: "-")
-            for folder in folders {
-                for type in ["disabled", "oga", "ogg", "wav"] {
-                    let file = folder.appendingPathComponent(name + "." + type)
-                    guard FileManager.default.fileExists(atPath: file.path) else { continue }
-                    return type == "disabled" ? nil : file
-                }
-            }
-            parts.removeLast()
-        }
-        return nil
+              let size = values.fileSize, size <= LinuxFeedback.defaultMaxSoundDataBytes, let data = try? Data(contentsOf: fileURL) else { return [] }
+        return [UInt8](data)
     }
 }
 
@@ -96,83 +30,40 @@ extension HostSounds: LinuxCursorHost {
 }
 
 final class HostSound: LinuxSoundPlayback {
-    struct Calls {
-        var open: (Float) -> UInt32 = loom_sound_open
-        var start: (UInt32, [UInt8], Int32) -> Void = { id, bytes, repeats in
-            loom_start_bytes(id, bytes, bytes.count, repeats)
-        }
-        var setVolume: (UInt32, Float) -> Void = loom_sound_volume
-        var stop: (UInt32) -> Void = loom_sound_stop
-        var copyBytes: (Data) -> [UInt8] = { [UInt8]($0) }
-        var dispatch: (@escaping @Sendable () -> Void) -> Void = { work in
-            DispatchQueue.global(qos: .userInitiated).async(execute: work)
-        }
-    }
-
-    private let data: Data
+    private let file: [UInt8]
     private let repeats: Int32
-    private let calls: Calls
     private let lock = NSLock()
     private var id: UInt32 = 0
-    private var generation: UInt64 = 0
     private var level: Float = 1
     var volume: Float {
         get { lock.withLock { level } }
         set {
-            let current = lock.withLock {
+            lock.withLock {
                 level = newValue
-                return id
-            }
-            if current != 0 {
-                calls.setVolume(current, newValue)
+                if id != 0 { loom_sound_volume(id, newValue) }
             }
         }
     }
 
-    init(_ data: Data, repeats: Int32 = 0, calls: Calls = Calls()) {
-        self.data = data
-        self.repeats = repeats
-        self.calls = calls
-    }
-
-    private func cancel() -> (stopped: Bool, volume: Float, turn: UInt64) {
-        let (previous, volume, turn) = lock.withLock {
-            let current = id
-            id = 0
-            generation &+= 1
-            return (current, level, generation)
-        }
-        if previous != 0 {
-            calls.stop(previous)
-        }
-        return (previous != 0, volume, turn)
+    init?(_ file: [UInt8], repeats: Int32 = 0) {
+        guard !file.isEmpty, file.count <= LinuxFeedback.defaultMaxSoundDataBytes else { return nil }
+        (self.file, self.repeats) = (file, repeats)
     }
 
     func play() -> Bool {
-        let (_, volume, turn) = cancel()
-        let opened = calls.open(volume)
-        guard opened != 0 else { return false }
-        let state = lock.withLock { () -> (installed: Bool, volume: Float) in
-            guard generation == turn else { return (false, volume) }
-            id = opened
-            return (true, level)
+        lock.withLock {
+            if id != 0 { loom_sound_stop(id) }
+            id = loom_start_sound(file, file.count, level, repeats)
+            return id != 0
         }
-        guard state.installed else {
-            calls.stop(opened)
-            return false
-        }
-        if state.volume.bitPattern != volume.bitPattern {
-            calls.setVolume(opened, state.volume)
-        }
-        calls.dispatch { [self, data, opened, repeats] in
-            guard lock.withLock({ self.id == opened }) else { return }
-            let bytes = calls.copyBytes(data)
-            guard lock.withLock({ self.id == opened }) else { return }
-            calls.start(opened, bytes, repeats)
-        }
-        return true
     }
 
     @discardableResult
-    func stop() -> Bool { cancel().stopped }
+    func stop() -> Bool {
+        lock.withLock {
+            defer { id = 0 }
+            if id != 0 { loom_sound_stop(id) }
+            return id != 0
+        }
+    }
 }

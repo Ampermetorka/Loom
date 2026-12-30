@@ -1,7 +1,6 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import CLoomHost
 import Foundation
-import LoomAudioPayload
 import PlatformServices
 import PlatformWindows
 
@@ -44,33 +43,22 @@ extension HostSounds: WindowsCursorHost {
 }
 
 final class HostSound: WindowsSoundPlayback {
-    private let data: Data
+    private let file: [UInt8]
     private let repeats: Int32
     private var id: UInt32 = 0
-    var isDecodedHere: Bool { loom_sound_holds(id) }
     var volume: Float = 1 {
         didSet { loom_sound_volume(id, volume) }
     }
 
     init(_ data: Data, repeats: Int32 = 0) {
-        self.data = data
+        file = [UInt8](data)
         self.repeats = repeats
     }
 
     func play() -> Bool {
         loom_sound_stop(id)
-        id = loom_sound_open(volume)
-        guard id != 0 else { return false }
-        DecodedSounds.shared.load(data, repeating: repeats != 0, isWanted: { [id] in loom_sound_holds(id) }) { [data, repeats, id] sound in
-            if let sound {
-                loom_start_samples(id, sound.samples, sound.samples.count, UInt32(sound.channels), UInt32(sound.sampleRate), repeats)
-            } else if repeats != 0 {
-                loom_sound_stop(id)
-            } else {
-                loom_start_bytes(id, [UInt8](data), data.count)
-            }
-        }
-        return true
+        id = loom_start_sound(file, file.count, volume, repeats)
+        return id != 0
     }
 
     func stop() -> Bool {

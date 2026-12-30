@@ -9,7 +9,6 @@ public final class HostNotificationBus: DesktopNotificationBus {
     private static var buses: [UInt32: HostNotificationBus] = [:]
 
     private let connection: UInt32
-    private let tones = NotificationTones()
     private let replies = HostReplies<LoomNotificationEvent>()
     private let observers = HostEventObservers<DesktopNotificationSignal>()
 
@@ -40,11 +39,7 @@ public final class HostNotificationBus: DesktopNotificationBus {
     }
 
     public func notify(_ call: DesktopNotificationCall, replaces: UInt32, reply: @escaping (UInt32?) -> Void) {
-        var soundFile: String?
-        if case let .string(path) = call.hints["sound-file"] {
-            soundFile = tones.playableFile(path)
-        }
-        ask({ reply($0.shown == 0 ? nil : $0.shown) }) { send(call, id: $0, replaces: replaces, soundFile: soundFile) }
+        ask({ reply($0.shown == 0 ? nil : $0.shown) }) { send(call, id: $0, replaces: replaces) }
     }
 
     public func close(id: UInt32) { loom_notifications_close(connection, id) }
@@ -54,7 +49,7 @@ public final class HostNotificationBus: DesktopNotificationBus {
         if !send(id) { replies.answer(id, LoomNotificationEvent()) }
     }
 
-    private func send(_ call: DesktopNotificationCall, id: UInt32, replaces: UInt32, soundFile: String?) -> Bool {
+    private func send(_ call: DesktopNotificationCall, id: UInt32, replaces: UInt32) -> Bool {
         let entry = HostLauncher.applicationID()
         var remaining = call.hints.makeIterator()
         func post(_ actions: [LoomNotificationAction], _ hints: [LoomNotificationHint]) -> Bool {
@@ -71,8 +66,7 @@ public final class HostNotificationBus: DesktopNotificationBus {
                     switch hint {
                     case let .flag(on):
                         return post(actions, hints + [LoomNotificationHint(name: key, text: nil, flag: on)])
-                    case let .string(value):
-                        let text = name == "sound-file" ? soundFile ?? "" : value
+                    case let .string(text):
                         return text.withCString { post(actions, hints + [LoomNotificationHint(name: key, text: $0, flag: false)]) }
                     }
                 }

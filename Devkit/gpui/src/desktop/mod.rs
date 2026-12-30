@@ -59,6 +59,8 @@ mod group;
 mod held_keys;
 mod idle;
 mod image_cache;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod kept_sounds;
 #[cfg(target_os = "linux")]
 mod keyboard;
 #[cfg(target_os = "linux")]
@@ -141,6 +143,8 @@ mod shortcuts;
 mod silhouette;
 #[cfg(target_os = "linux")]
 mod sound_player;
+#[cfg(target_os = "linux")]
+mod sound_theme;
 #[cfg(target_os = "windows")]
 mod sound_rate;
 #[cfg(target_os = "windows")]

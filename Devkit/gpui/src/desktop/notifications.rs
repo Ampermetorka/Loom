@@ -1,4 +1,4 @@
-use super::{activation::{self, Alerts}, bus::{self, BUS}};
+use super::{activation::{self, Alerts}, bus::{self, BUS}, sound_theme::notification_file};
 use LoomNotificationEventKind as Kind;
 use safer_ffi::prelude::*;
 use std::{
@@ -393,14 +393,16 @@ pub struct LoomNotificationHint<'a> {
     flag: bool,
 }
 
-fn notification_hints<'a>(entry: &'a str, hints: &[LoomNotificationHint<'a>]) -> Option<HashMap<&'a str, Value<'a>>> {
+fn notification_hints<'a>(entry: &'a str, hints: &[LoomNotificationHint<'a>], sound_file: impl Fn(&str) -> Option<String>) -> Option<HashMap<&'a str, Value<'a>>> {
     let mut values = HashMap::with_capacity(hints.len() + 1);
     for hint in hints {
         let name = hint.name.to_str();
         let (key, value) = match (hint.text, hint.flag) {
             (None, flag) => (name, Value::from(flag)),
             (Some(_), true) => return None,
-            (Some(text), false) if name == "sound-file" && text.to_str().is_empty() => ("sound-name", Value::from("message-new-instant")),
+            (Some(text), false) if name == "sound-file" => {
+                sound_file(text.to_str()).map_or(("sound-name", Value::from("message-new-instant")), |file| (name, Value::from(file)))
+            }
             (Some(text), false) => (name, Value::from(text.to_str())),
         };
         values.insert(key, value);
@@ -414,7 +416,7 @@ pub fn loom_notifications_send(
     connection: u32, id: u32, replaces: u32, summary: char_p::Ref<'_>, body: char_p::Ref<'_>, entry: char_p::Ref<'_>,
     actions: c_slice::Ref<'_, LoomNotificationAction<'_>>, hints: c_slice::Ref<'_, LoomNotificationHint<'_>>,
 ) -> bool {
-    let Some(hints) = notification_hints(entry.to_str(), &hints) else { return false };
+    let Some(hints) = notification_hints(entry.to_str(), &hints, |file| notification_file(file, entry.to_str())) else { return false };
     let actions: Vec<_> = actions.iter().flat_map(|action| [action.key.to_str(), action.title.to_str()]).collect();
     notifications(connection, |n| {
         let arguments = ("Telegram", replaces, "telegram", summary.to_str(), body.to_str(), actions, hints, -1i32);
@@ -711,10 +713,11 @@ mod tests {
     #[test]
     fn only_an_unplayable_file_uses_the_default_sound() {
         let file = |text| LoomNotificationHint { name: c"sound-file".into(), text: Some(text), flag: false };
-        let hints = notification_hints("app", &[file(c"/path".into())]).unwrap();
-        assert_eq!(hints["sound-file"], Value::from("/path"));
+        let playable = |path: &str| (path == "/path").then(|| "/copy".to_owned());
+        let hints = notification_hints("app", &[file(c"/path".into())], playable).unwrap();
+        assert_eq!(hints["sound-file"], Value::from("/copy"));
         assert!(!hints.contains_key("sound-name"));
-        let hints = notification_hints("app", &[file(c"".into())]).unwrap();
+        let hints = notification_hints("app", &[file(c"/other".into())], playable).unwrap();
         assert_eq!(hints["sound-name"], Value::from("message-new-instant"));
         assert!(!hints.contains_key("sound-file"));
     }

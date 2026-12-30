@@ -72,8 +72,8 @@ if Context.environment["LOOM_PLATFORM_SERVICES"] != nil || FileManager.default.f
     package.dependencies.append(.package(name: "PlatformServices", path: services))
     #if os(Windows)
     package.dependencies.append(.package(name: "PlatformIsolation", path: URL(fileURLWithPath: services + "/../PlatformIsolation").standardized.path))
-    package.targets.first { $0.name == "WindowsClipboard" }?.dependencies += [.product(name: "IsolatedProcess", package: "PlatformIsolation"), .product(name: "LoomAudioPayload", package: "Loom"), .product(name: "LoomCore", package: "Loom")]
-    package.targets.first { $0.name == "WindowsClipboardTests" }?.dependencies += ["HostInput", .product(name: "LoomAudioPayload", package: "Loom"), .product(name: "LoomCore", package: "Loom")]
+    package.targets.first { $0.name == "WindowsClipboard" }?.dependencies += [.product(name: "IsolatedProcess", package: "PlatformIsolation"), .product(name: "LoomCore", package: "Loom")]
+    package.targets.first { $0.name == "WindowsClipboardTests" }?.dependencies += ["HostInput", .product(name: "LoomCore", package: "Loom")]
     #endif
     package.targets += [
         .target(name: "HostInput", dependencies: [cHost, .product(name: "LoomCore", package: "Loom")]),
@@ -88,10 +88,9 @@ if Context.environment["LOOM_PLATFORM_SERVICES"] != nil || FileManager.default.f
     }
     #if os(Linux)
     let linux: [Target.Dependency] = [cHost, "HostInput", .product(name: "PlatformServices", package: "PlatformServices"), .product(name: "PlatformLinux", package: "PlatformServices"), .product(name: "PlatformWindows", package: "PlatformServices")]
-    let sounds: [Target.Dependency] = [.product(name: "LoomAudioPayload", package: "Loom")]
     package.targets += [
-        .target(name: "LinuxPortal", dependencies: linux + sounds),
-        .testTarget(name: "LinuxPortalTests", dependencies: linux + sounds + ["LinuxPortal"], linkerSettings: hostLink),
+        .target(name: "LinuxPortal", dependencies: linux),
+        .testTarget(name: "LinuxPortalTests", dependencies: linux + ["LinuxPortal"], linkerSettings: hostLink),
     ]
     package.targets.first { $0.name == "LoomDesktop" }?.dependencies.append(.target(name: "LinuxPortal", condition: .when(platforms: [.linux])))
     package.products.append(.library(name: "LinuxPortal", targets: ["LinuxPortal"]))

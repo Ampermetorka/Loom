@@ -747,6 +747,10 @@ static inline bool loom_movie_still(const uint8_t *_Nonnull planes, size_t count
 }
 typedef struct { const uint8_t *_Nonnull ptr; size_t len; } LoomSoundBytes;
 bool loom_sound_audible(void);
+uint32_t loom_sound_start(LoomSoundBytes bytes, float volume, int32_t repeats);
+static inline uint32_t loom_start_sound(const uint8_t *_Nonnull data, size_t length, float volume, int32_t repeats) {
+    return loom_sound_start((LoomSoundBytes){data, length}, volume, repeats);
+}
 void loom_sound_volume(uint32_t id, float volume);
 void loom_sound_stop(uint32_t id);
 bool loom_shortcuts_start(uint32_t id, void (*_Nonnull key)(uint32_t id, uint32_t key, uint32_t scan_code, uint32_t flags),
@@ -754,29 +758,14 @@ bool loom_shortcuts_start(uint32_t id, void (*_Nonnull key)(uint32_t id, uint32_
 void loom_shortcuts_stop(uint32_t id);
 uint32_t loom_shortcuts_scan_code(uint32_t key);
 bool loom_shortcuts_key_down(uint32_t key);
-#ifdef _WIN32
-uint32_t loom_sound_open(float volume);
-bool loom_sound_holds(uint32_t id);
-void loom_sound_start(uint32_t id, LoomSoundBytes bytes);
-void loom_sound_start_samples(uint32_t id, LoomAudioSamples samples, uint32_t channels, uint32_t rate, int32_t repeats);
-static inline void loom_start_bytes(uint32_t id, const uint8_t *_Nonnull data, size_t length) {
-    loom_sound_start(id, (LoomSoundBytes){data, length});
-}
-static inline void loom_start_samples(uint32_t id, const float *_Nonnull data, size_t length, uint32_t channels, uint32_t rate, int32_t repeats) {
-    loom_sound_start_samples(id, (LoomAudioSamples){data, length}, channels, rate, repeats);
-}
-#else
+#ifndef _WIN32
 int32_t loom_microphone_open(uint32_t id, int32_t number, void (*_Nonnull changed)(uint32_t id));
 ptrdiff_t loom_microphone_read(uint32_t id, LoomMaskBuffer samples);
 static inline ptrdiff_t loom_microphone_copy(uint32_t id, uint8_t *_Nonnull data, size_t length) {
     return length > 0 ? loom_microphone_read(id, (LoomMaskBuffer){data, length}) : 0;
 }
 void loom_microphone_close(uint32_t id);
-uint32_t loom_sound_open(float volume);
-void loom_sound_start(uint32_t id, LoomSoundBytes bytes, int32_t repeats);
-static inline void loom_start_bytes(uint32_t id, const uint8_t *_Nonnull data, size_t length, int32_t repeats) {
-    loom_sound_start(id, (LoomSoundBytes){data, length}, repeats);
-}
+size_t loom_sound_open(const char *_Nonnull name, const char *_Nonnull data_folders);
 #endif
 #endif
 
