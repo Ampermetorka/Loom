@@ -1,3 +1,5 @@
+pub(crate) mod attachment;
+pub(crate) mod ground;
 pub(crate) mod rigid;
 pub(crate) mod sway;
 pub use rigid::BodyState;
@@ -213,6 +215,7 @@ struct Tween {
 #[derive(Default)]
 struct Tables {
     bodies: rigid::Bodies,
+    attachments: attachment::Attachments,
     driven: std::collections::HashMap<Id, Matrix>,
     broken: std::collections::HashMap<Id, rigid::Spec>,
     physics_awake: bool,
@@ -225,6 +228,7 @@ struct Tables {
     model_slots: Vec<Option<u32>>,
     model_bounds: std::collections::HashMap<u32, Bounds>,
     model_changes: Vec<(Id, Bounds)>,
+    posed: Vec<(u64, Bounds)>,
     surfaces: Vec<Option<Surface>>,
     links: Vec<Link>,
     nodes: Vec<Node>,
@@ -295,6 +299,9 @@ impl Snapshot<'_> {
             .get(self.data.resolve(id)?)
             .copied()
             .flatten()
+    }
+    pub(crate) fn sized(&self, id: Id) -> Option<Matrix> {
+        self.data.resolve(id).map(|i| self.data.sized(i))
     }
     pub fn parent(&self, id: Id) -> Option<Id> {
         let i = self.data.links[self.data.resolve(id)?].parent;
@@ -407,6 +414,9 @@ impl Scene {
     pub(crate) fn lands(&mut self) -> &mut std::collections::HashMap<u64, crate::terrain::Land> {
         &mut self.data.lands
     }
+    pub(crate) fn attachments(&mut self) -> &mut attachment::Attachments {
+        &mut self.data.attachments
+    }
     pub(crate) fn emitters(&self) -> impl Iterator<Item = &Emitter> {
         self.data.emitters.iter().map(|(_, emitter)| emitter)
     }
@@ -451,6 +461,9 @@ impl Scene {
     }
     pub fn authored(&self, key: u64) -> Option<Id> {
         self.data.authored.get(&key).copied()
+    }
+    pub(crate) fn pose(&mut self, key: u64, bounds: Bounds) {
+        self.data.posed.push((key, bounds));
     }
     pub fn new(trust: Trust) -> Self {
         Self {
@@ -497,7 +510,9 @@ impl Scene {
         let d = &mut self.data;
         d.added.clear();
         d.removed.clear();
-        d.changed.clear();
+        for i in d.changed.drain(..) {
+            d.links[i].marked = false;
+        }
         let mut rejected = 0;
         for &cmd in commands {
             if d.command(cmd, time, self.limits.nodes).is_none() {
@@ -515,20 +530,27 @@ impl Scene {
         }
         d.model_changes.clear();
         poses.evaluate(dt, &d.models, &mut d.model_changes);
-        for j in 0..d.model_changes.len() {
-            let (id, bounds) = d.model_changes[j];
-            if let Some(i) = d.resolve(id) {
-                d.nodes[i].shape = Some(bounds);
-                d.queue(i)
-            }
+        for (key, bounds) in d.posed.drain(..) {
+            d.model_changes.extend(d.authored.get(&key).map(|&id| (id, bounds)));
         }
+        let changes = std::mem::take(&mut d.model_changes);
+        d.reshape(&changes);
+        d.model_changes = changes;
         d.advance(time);
         d.update(time as f32);
+        d.attach(time as f32, poses);
         if d.bodies.present() || !d.broken.is_empty() {
             let mut bodies = std::mem::take(&mut d.bodies);
             bodies.advance(d, self.trust, dt, time as f32);
             d.bodies = bodies;
         }
+        let mut settled = std::mem::take(&mut d.model_changes);
+        settled.clear();
+        poses.settle(&d.snapshot(rejected), &mut settled);
+        d.reshape(&settled);
+        d.model_changes = settled;
+        d.update(time as f32);
+        d.attach(time as f32, poses);
         if !d.navigation_faces.is_empty() {
             d.navigation_dirty |= d.changed.iter().any(|i| d.navigation_faces.contains_key(i));
         }
@@ -580,6 +602,21 @@ impl Tables {
             self.links[i].queued = true;
             self.roots.push(i)
         }
+    }
+    fn reshape(&mut self, changes: &[(Id, Bounds)]) {
+        for &(id, bounds) in changes {
+            if let Some(i) = self.resolve(id) {
+                self.nodes[i].shape = Some(bounds);
+                self.queue(i)
+            }
+        }
+    }
+    fn sized(&self, i: usize) -> Matrix {
+        let mut world = self.placed[i].world;
+        for (column, size) in world.iter_mut().zip(self.nodes[i].size) {
+            *column = scale(*column, size);
+        }
+        world
     }
     fn group(&mut self, mut i: usize) {
         while i != NONE && self.nodes[i].shape.is_none() && !self.links[i].aggregate {
@@ -943,7 +980,7 @@ impl Tables {
                 let tilt = self.tilt(k);
                 let l = &mut self.links[k];
                 l.queued = false;
-                l.marked = true;
+                let is_marked = std::mem::replace(&mut l.marked, true);
                 let p = l.parent;
                 let mut child = l.first;
                 let n = self.nodes[k];
@@ -958,13 +995,8 @@ impl Tables {
                     local
                 });
                 let id = Id { index: k as u32, generation: l.generation };
-                let world = if let Some(world) = self.driven.get(&id) {
-                    *world
-                } else if p == NONE {
-                    local
-                } else {
-                    multiply(self.placed[p].world, local)
-                };
+                let driven = self.driven.get(&id).copied();
+                let world = driven.unwrap_or_else(|| self.stood(k, local));
                 let shown = n.visible && (p == NONE || self.placed[p].shown);
                 let whole = !self.broken.contains_key(&id);
                 let out = &mut self.placed[k];
@@ -978,7 +1010,9 @@ impl Tables {
                     out.instance = m;
                     b.placed(m)
                 });
-                self.changed.push(k);
+                if !is_marked {
+                    self.changed.push(k);
+                }
                 self.group(p);
                 while child != NONE {
                     self.stack.push(child);
@@ -1019,9 +1053,6 @@ impl Tables {
                 self.changed.push(i);
                 self.links[i].marked = true;
             }
-        }
-        for &i in &self.changed {
-            self.links[i].marked = false;
         }
     }
 }

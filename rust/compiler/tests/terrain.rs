@@ -71,6 +71,15 @@ fn rig_chains_keep_their_order_and_respect_the_model_limit() {
     let page = |count| format!("Scene3D {{ Model(\"rig.glb\"){} }}", chain.repeat(count));
     assert!(compile(&page(8), &options).is_ok());
     assert_eq!(compile(&page(10), &options).err().unwrap().message, "at most 8 .springBones chains per model, got 10");
-    let missing = compile("Scene3D { Model(\"rig.glb\").lookAt(joints: [\"head\"]) }", &options).err().unwrap();
-    assert_eq!(missing.to_string(), r#"1:28: .lookAt(target: [x, y, z] or "id") needs a target"#);
+    for (rig, message) in [
+        (r#".lookAt(joints: ["head"])"#, r#".lookAt(target: [x, y, z] or "id") needs a target"#),
+        (".footIK(weight: 1)", r#".footIK(["foot_L", "foot_R"]) needs the foot joints"#),
+        (".springBones(stiffness: 1)", r#".springBones(["joint_1", "joint_2", …]) needs a joint chain"#),
+        (r#".locomotion(run: "jog")"#, r#".locomotion(walk: "clip") needs a walk clip"#),
+    ] {
+        let missing = compile(&format!("Scene3D {{ Model(\"rig.glb\"){rig} }}"), &options).err().unwrap();
+        assert_eq!(missing.to_string(), format!("1:28: {message}"));
+    }
+    let unknown = compile("Scene3D { Model(\"rig.glb\").footIK([\"a\"], speed: 1) }", &options).err().unwrap();
+    assert!(unknown.message.starts_with("unknown .footIK argument speed"), "{}", unknown.message);
 }

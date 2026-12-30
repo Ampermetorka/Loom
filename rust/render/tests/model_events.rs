@@ -16,6 +16,11 @@ fn a_page_hears_the_markers_that_a_clip_passes() {
         heard(walk, 18, &[]),
         "footstep_left hero walk, footstep_right hero walk, "
     );
+    let led = r#".move([0, 0, 1]).locomotion(walk: "walk").id("hero")"#;
+    assert_eq!(
+        heard(led, 19, &[]),
+        "footstep_left hero walk, footstep_right hero walk, "
+    );
     let marked = r#".play("walk").events(["walk": [[0.3, "late"], [0.28, "early"], ["time": 0, "name": "start"]], "run": [[0, "other"]]])"#;
     assert_eq!(heard(marked, 5, &[]), "start  walk, footstep_left  walk, ");
     assert_eq!(

@@ -340,11 +340,17 @@ fn page_model_clips_move_the_joint_palette_and_rest_at_zero_speed() {
     let model = ModelLibrary::default()
         .asset("hero", None, Some(&data), SceneTrust::App)
         .unwrap();
-    for speed in [0, 1] {
+    let scarf = r#".speed(0).springBones(["scarf_1", "scarf_2", "scarf_3"], wind: [9, 0, 0])"#;
+    for (pose, pieces, is_moving) in [
+        (".speed(0)", 4, false),
+        (".speed(1)", 4, true),
+        (scarf, 4, true),
+        (r#".part("head").speed(1)"#, 1, true),
+    ] {
         let bytes = compiled(&format!(
             r#"
             Scene3D(camera: .perspective(fov: 35, position: [0, 1, 5], target: [0, 1, 0]), shadows: false) {{
-                Model("hero").play("walk").speed({speed})
+                Model("hero").play("walk"){pose}
             }}.frame(width: 120, height: 120)
         "#
         ));
@@ -366,7 +372,7 @@ fn page_model_clips_move_the_joint_palette_and_rest_at_zero_speed() {
         let n = word(&first, 24) as usize;
         let j = word(&first, 28) as usize;
         assert!(n > 0 && j > 0);
-        assert_eq!(n, 4);
+        assert_eq!(n, pieces, "{pose}");
         assert_eq!(j, 26);
         for i in 0..n {
             assert_eq!(word(&first, 1056 + i * 80 + 72), 0);
@@ -388,11 +394,15 @@ fn page_model_clips_move_the_joint_palette_and_rest_at_zero_speed() {
         }
         let snap = page.snapshot().unwrap();
         let next = frame(snap.session, id).unwrap();
-        if speed == 0 {
-            assert_eq!(&first[..8], &next[..8]);
+        if is_moving {
+            assert_ne!(&first[..8], &next[..8], "{pose}");
+            assert_ne!(
+                &first[start..start + j * 64],
+                &next[start..start + j * 64],
+                "{pose}"
+            );
         } else {
-            assert_ne!(&first[..8], &next[..8]);
-            assert_ne!(&first[start..start + j * 64], &next[start..start + j * 64]);
+            assert_eq!(&first[..8], &next[..8]);
         }
         assert_eq!(pictures.raster_bytes(), 0);
         assert!(pictures.images().is_empty());

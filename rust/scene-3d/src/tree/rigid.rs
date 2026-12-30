@@ -623,9 +623,7 @@ impl Tables {
     fn standing(&self, i: usize) -> Placed {
         let mut placed = self.placed[i];
         if self.links[i].queued {
-            let local = self.nodes[i].pose.matrix();
-            let parent = self.links[i].parent;
-            placed.world = if parent == NONE { local } else { multiply(self.placed[parent].world, local) };
+            placed.world = self.stood(i, self.nodes[i].pose.matrix());
         }
         placed
     }
@@ -852,7 +850,8 @@ impl Bodies {
             }
             let d_node = t.nodes[d];
             let d_world = if t.links[d].queued {
-                multiply(parent_world, d_node.pose.matrix())
+                let base = t.attachments.bases.get(&t.id(d));
+                multiply(*base.unwrap_or(&parent_world), d_node.pose.matrix())
             } else {
                 t.placed[d].world
             };
@@ -1128,23 +1127,7 @@ impl Bodies {
         }
         self.reports.settled |= was_awake && !t.physics_awake;
         if !t.roots.is_empty() {
-            let before = t.changed.len();
             t.update(time);
-            for &i in &t.changed[..before] {
-                t.links[i].marked = true;
-            }
-            let mut n = before;
-            for i in before..t.changed.len() {
-                let index = t.changed[i];
-                if !t.links[index].marked {
-                    t.changed[n] = index;
-                    n += 1;
-                }
-            }
-            t.changed.truncate(n);
-            for &i in &t.changed[..before] {
-                t.links[i].marked = false;
-            }
         }
     }
 }

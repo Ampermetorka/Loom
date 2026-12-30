@@ -1,9 +1,11 @@
 use super::*;
 use loom_model_payload::{Error, Limits as PayloadLimits, Model};
-use loom_terrain_particles::skeleton::Skeleton;
+use loom_terrain_particles::{rig::LocalPose, skeleton::Skeleton};
 use std::collections::HashMap;
 pub trait ModelPoses {
     fn evaluate(&mut self, dt: f32, models: &[(Id, u32)], changes: &mut Vec<(Id, Bounds)>);
+    fn settle(&mut self, _scene: &Snapshot<'_>, _changes: &mut Vec<(Id, Bounds)>) {}
+    fn joint(&mut self, _key: u64, _model: u32, _name: &str) -> Option<Matrix> { None }
 }
 #[derive(Default)]
 pub struct Rest;
@@ -16,6 +18,7 @@ pub struct ModelAsset<'a> {
     pub materials: Vec<ModelMaterial<'a>>,
     pub textures: Vec<(usize, usize, &'a [u8])>,
     skeleton: Skeleton,
+    rest: Vec<Matrix>,
     by_name: HashMap<std::borrow::Cow<'a, str>, usize>,
     pub meshes: Vec<Submesh<'a>>,
     pub bounds: Option<Bounds>,
@@ -98,6 +101,16 @@ impl<'a> ModelAsset<'a> {
             parents.push(usize::try_from(joint.parent).ok());
         }
         let skeleton = Skeleton::new(&parents).map_err(|_| Error::Malformed)?;
+        let local: Vec<_> = payload.joints().iter().map(|joint| {
+            let t = joint.transform.rows::<26>()[0].map(f32::from_le_bytes);
+            LocalPose {
+                translation: [t[0], t[1], t[2]],
+                rotation: [t[3], t[4], t[5], t[6]],
+                scale: [t[7], t[8], t[9]],
+            }
+        }).collect();
+        let mut rest = vec![[[0.; 4]; 4]; local.len()];
+        skeleton.compose(0..local.len(), &local, &mut rest);
         let mut clip_names = payload.clips().iter().map(|c| c.name).collect::<Vec<_>>();
         let joint_clips: std::collections::HashSet<_> = clip_names.iter().copied().collect();
         clip_names.extend(
@@ -111,6 +124,7 @@ impl<'a> ModelAsset<'a> {
             clip_names,
             joint_names: payload.joints().iter().map(|j| j.name).collect(),
             skeleton,
+            rest,
             by_name,
             textures,
             materials,
@@ -407,20 +421,20 @@ pub struct Part {
     pub bounds: Bounds,
 }
 impl ModelAsset<'_> {
-    pub fn take_rig(&mut self) -> Result<ModelAsset<'static>, Error> {
-        let empty = Skeleton::new(&[]).map_err(|_| Error::Malformed)?;
-        Ok(ModelAsset {
-            skeleton: std::mem::replace(&mut self.skeleton, empty),
-            by_name: std::mem::take(&mut self.by_name).into_iter()
-                .map(|(key, id)| (std::borrow::Cow::Owned(key.into_owned()), id)).collect(),
+    pub fn outline(&self) -> ModelAsset<'static> {
+        ModelAsset {
+            skeleton: self.skeleton.clone(),
+            rest: self.rest.clone(),
+            by_name: self.by_name.iter()
+                .map(|(key, id)| (std::borrow::Cow::Owned(key.clone().into_owned()), *id)).collect(),
             bounds: self.bounds,
             clip_names: vec![],
             joint_names: vec![],
             materials: vec![],
             textures: vec![],
-            meshes: vec![],
+            meshes: self.meshes.iter().filter(|m| !m.indices.is_empty()).map(Submesh::outline).collect(),
             triangles: 0,
-        })
+        }
     }
 
     pub fn skeleton(&self) -> &Skeleton {
@@ -431,6 +445,10 @@ impl ModelAsset<'_> {
         let order = self.skeleton.order();
         order.get(joint)?;
         Some(&order[self.skeleton.subtree(joint)])
+    }
+
+    pub fn rest(&self, joint: usize) -> Option<Matrix> {
+        self.rest.get(joint).copied()
     }
 
     pub fn joint(&self, name: &str) -> Option<usize> {
@@ -477,6 +495,24 @@ impl ModelAsset<'_> {
     }
 }
 impl Submesh<'_> {
+    fn outline(&self) -> Submesh<'static> {
+        Submesh {
+            offsets: self.offsets.clone(),
+            parts: self.parts.clone(),
+            name: "",
+            positions: vec![],
+            normals: vec![],
+            indices: vec![],
+            material: self.material,
+            bounds: self.bounds,
+            uv: vec![],
+            colors: &[],
+            cards: vec![],
+            weights: vec![],
+            joints: &[],
+        }
+    }
+
     pub fn rank_bounds(&self) -> &[Option<Bounds>] {
         &self.parts
     }

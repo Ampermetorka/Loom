@@ -1,4 +1,5 @@
 use super::*;
+pub use loom_terrain_particles::rig::{GroundHit, GroundQuery};
 use std::{
     collections::{HashMap, VecDeque},
     sync::Arc,
@@ -21,6 +22,16 @@ impl ModelBuilder for Rest {
     }
 }
 
+pub struct NodeFrame {
+    pub position: V,
+    pub instance: Matrix,
+    pub is_still: bool,
+    pub dt: f32,
+    pub time: f32,
+    pub wind: V,
+    pub look_target: Option<V>,
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Play {
     pub clip: String,
@@ -33,6 +44,10 @@ pub struct Play {
     pub rate: Option<f32>,
     pub time: Option<f32>,
     pub stopped: bool,
+}
+
+impl Play {
+    pub fn pace(&self) -> Option<f32> { self.speed.or(self.rate) }
 }
 
 pub enum ModelCommand<'a> {
@@ -59,11 +74,14 @@ pub struct ClipLayer {
 pub trait ModelPlayer: Send + Sync {
     fn configure(&mut self, spec: &Play);
     fn command(&mut self, command: ModelCommand<'_>) -> bool;
+    fn hold(&mut self, rig: Option<&RigSpec>);
     fn advance(&mut self, dt: f32) -> Option<Bounds>;
+    fn settle(&mut self, node: &NodeFrame, ground: &mut dyn FnMut(GroundQuery) -> Option<GroundHit>) -> Option<Bounds>;
     fn moving(&self) -> bool;
+    fn settling(&self) -> bool;
     fn take_events(&mut self) -> Vec<(String, String)>;
     fn skin(&self) -> Option<&Arc<[Matrix]>>;
-    fn joint(&mut self, name: &str) -> Option<[f32; 3]>;
+    fn joint(&mut self, joint: usize) -> Option<Matrix>;
 }
 
 pub struct ModelResource {
@@ -76,11 +94,41 @@ pub struct ModelResource {
     pub(crate) parts: Vec<loom_raster_3d::Instance>,
     pub(crate) names: Vec<String>,
     pub(crate) materials: Vec<Option<String>>,
+    pub(crate) is_part: bool,
+    pub(crate) outline: Arc<ModelAsset<'static>>,
     cost: usize,
     pub(crate) trust: Trust,
 }
 impl ModelResource {
     pub fn byte_cost(&self) -> usize { self.cost }
+
+    pub(crate) fn part(&self, name: &str) -> Arc<Self> {
+        let part = self.outline.part(name).filter(|part| !part.pieces.is_empty());
+        let mut result = Self {
+            animation: self.animation.clone(),
+            weighted: vec![],
+            bounds: part.as_ref().map(|part| part.bounds),
+            clip_bounds: part.as_ref().map(|part| part.bounds),
+            clips: self.clips.clone(),
+            joints: self.joints.clone(),
+            parts: vec![],
+            names: vec![],
+            materials: vec![],
+            is_part: true,
+            outline: self.outline.clone(),
+            cost: self.cost,
+            trust: self.trust,
+        };
+        for (i, range) in part.into_iter().flat_map(|part| part.pieces) {
+            let whole = &self.parts[i];
+            let Ok(mesh) = whole.mesh.part(range) else { continue };
+            result.parts.push(loom_raster_3d::Instance { mesh, ..whole.clone() });
+            result.names.push(self.names[i].clone());
+            result.materials.push(self.materials[i].clone());
+            result.weighted.push(self.weighted[i]);
+        }
+        Arc::new(result)
+    }
 
     pub fn prepare(
         asset: ModelAsset<'_>,
@@ -107,6 +155,7 @@ impl ModelResource {
         let drawn = asset.meshes.iter().filter(|m| !m.indices.is_empty());
         let materials = drawn.map(|m| key(m.material)).collect::<Vec<_>>();
         let weighted = asset.meshes.iter().filter(|part| !part.indices.is_empty()).map(|part| !part.joints.is_empty()).collect();
+        let outline = Arc::new(asset.outline());
         let parts = asset.into_instances(trust)?;
         let vertices = parts
             .iter()
@@ -133,6 +182,8 @@ impl ModelResource {
             parts,
             names,
             materials,
+            is_part: false,
+            outline,
             cost,
             trust,
         }))

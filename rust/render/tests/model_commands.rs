@@ -3,7 +3,10 @@
 mod model_page;
 
 use loom_runtime::session::{Event, Input};
-use loom_scene_3d::{AnimationSource, Bounds, Matrix, ModelCommand, ModelPlayer, Play};
+use loom_scene_3d::{
+    AnimationSource, Bounds, GroundHit, GroundQuery, Matrix, ModelCommand, ModelPlayer, NodeFrame,
+    Play, RigSpec,
+};
 use model_page::{hero, played, played_by};
 use std::sync::{
     Arc,
@@ -68,13 +71,29 @@ impl ModelPlayer for Counted<Box<dyn ModelPlayer>> {
         self.0.command(command)
     }
 
+    fn hold(&mut self, rig: Option<&RigSpec>) {
+        self.0.hold(rig);
+    }
+
     fn advance(&mut self, dt: f32) -> Option<Bounds> {
         self.1.fetch_add(1, Ordering::Relaxed);
         self.0.advance(dt)
     }
 
+    fn settle(
+        &mut self,
+        node: &NodeFrame,
+        ground: &mut dyn FnMut(GroundQuery) -> Option<GroundHit>,
+    ) -> Option<Bounds> {
+        self.0.settle(node, ground)
+    }
+
     fn moving(&self) -> bool {
         self.0.moving()
+    }
+
+    fn settling(&self) -> bool {
+        self.0.settling()
     }
 
     fn take_events(&mut self) -> Vec<(String, String)> {
@@ -85,8 +104,8 @@ impl ModelPlayer for Counted<Box<dyn ModelPlayer>> {
         self.0.skin()
     }
 
-    fn joint(&mut self, name: &str) -> Option<[f32; 3]> {
-        self.0.joint(name)
+    fn joint(&mut self, joint: usize) -> Option<Matrix> {
+        self.0.joint(joint)
     }
 }
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::tree::rigid::Note;
+use crate::tree::{attachment::Attachment, rigid::Note};
 use loom_game::{NavShape, Point};
 
 #[derive(Debug, PartialEq)]
@@ -238,6 +238,20 @@ impl Labels {
             .map(|(&i, &key)| (i, key))
     }
 }
+impl Record<'_> {
+    pub(super) fn attachment(self) -> Option<Attachment> {
+        let value = self.get("attach")?;
+        let r = Record::new(self.values, value);
+        let named = |s: &&str| !s.is_empty();
+        let joint = self.text("attach").or_else(|| r.text("joint")).or_else(|| r.text("_0")).filter(named);
+        let to = r.text("to").filter(named);
+        (joint.is_some() || to.is_some()).then(|| Attachment {
+            to: to.map(str::to_owned),
+            joint: joint.map(str::to_owned),
+            target: None,
+        })
+    }
+}
 impl DocumentScene {
     pub(super) fn name_of(&self, snapshot: &Snapshot<'_>, mut id: Id) -> &str {
         loop {
@@ -400,7 +414,7 @@ impl DocumentScene {
         grids.answer(id, limits, query, radius).map(GameAnswer::Grid)
     }
 
-    pub(super) fn resolve_body_targets(&mut self) {
+    pub(super) fn resolve_targets(&mut self) {
         for c in self
             .driver
             .scene
@@ -418,6 +432,10 @@ impl DocumentScene {
                 .names
                 .first(&spec.name)
                 .map(|(_, key)| key);
+        }
+        self.driver.aim(|name| self.grid_sources.names.first(name).map(|(_, key)| key));
+        for spec in self.driver.scene.attachments().specs.values_mut() {
+            spec.target = spec.to.as_ref().and_then(|to| self.grid_sources.names.first(to)).map(|(_, key)| key);
         }
     }
     pub fn world_action(&mut self, values: Values<'_>, name: &str, args: &[Value]) -> bool {

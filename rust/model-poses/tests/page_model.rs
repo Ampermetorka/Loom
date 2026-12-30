@@ -1,0 +1,541 @@
+#![forbid(unsafe_code)]
+
+mod page;
+
+use loom_model_payload::{Limits, decode};
+use loom_runtime::{
+    model::SlotId,
+    session::{Event, Input, Session},
+};
+use loom_scene_3d::{DocumentScene, GameAnswer, ModelAsset, NoPhysics, Rest, Snapshot, Trust};
+use page::{on_page, resource};
+use std::collections::HashSet;
+
+type Point = [f32; 3];
+
+const DOWN: Point = [0.0, -1.0, 0.0];
+const BOXES: [(&str, u32, Point, u32); 4] = [
+    ("entry.a", 0, [-2.0, 0.5, 0.0], 0),
+    ("entry.b", 0, [0.0, 0.5, 0.0], 1),
+    ("entry.c", 0, [2.0, 0.5, 0.0], 0),
+    ("entry.c.top", 3, [2.0, 1.5, 0.0], 1),
+];
+
+struct Track {
+    joint: u32,
+    translations: Vec<f32>,
+    scales: Vec<f32>,
+}
+
+fn words(out: &mut Vec<u8>, values: impl IntoIterator<Item = u32>) {
+    out.extend(values.into_iter().flat_map(u32::to_le_bytes));
+}
+
+fn floats(out: &mut Vec<u8>, values: &[f32]) {
+    words(out, values.iter().map(|v| v.to_bits()));
+}
+
+fn name(out: &mut Vec<u8>, name: &str) {
+    words(out, [name.len() as u32]);
+    out.extend(name.bytes());
+}
+
+fn cube(center: Point) -> (Vec<f32>, Vec<u32>) {
+    let mut positions = Vec::new();
+    let mut indices = Vec::new();
+    for face in 0..6 {
+        let (axis, sign) = (face / 2, if face % 2 == 0 { 0.5 } else { -0.5 });
+        let base = (positions.len() / 3) as u32;
+        for (u, v) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+            let mut corner = [0.0; 3];
+            corner[axis] = sign;
+            corner[(axis + 1) % 3] = u;
+            corner[(axis + 2) % 3] = v;
+            positions.extend((0..3).map(|i| center[i] + corner[i]));
+        }
+        indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
+    }
+    (positions, indices)
+}
+
+fn boxes(clip: &[Track]) -> Vec<u8> {
+    let mut out = Vec::new();
+    words(
+        &mut out,
+        [0x334d_4754, 2, 0, 0, 2, 6, u32::from(!clip.is_empty()), 0],
+    );
+    for mesh in 0..2 {
+        let mut positions = Vec::new();
+        let mut indices = Vec::new();
+        let mut joints = Vec::new();
+        for (i, (_, _, center, _)) in BOXES.iter().enumerate().rev().filter(|(_, b)| b.3 == mesh) {
+            let base = (positions.len() / 3) as u32;
+            let (corners, faces) = cube(*center);
+            joints.extend([i as u16 + 1, 0, 0, 0].repeat(corners.len() / 3));
+            positions.extend(corners);
+            indices.extend(faces.iter().map(|i| base + i));
+        }
+        let count = positions.len() / 3;
+        words(
+            &mut out,
+            [count as u32, (indices.len() / 3) as u32, 4 | 8, u32::MAX],
+        );
+        name(&mut out, ["body.skin", "wear.top"][mesh as usize]);
+        floats(&mut out, &positions);
+        out.extend(joints.iter().flat_map(|j| j.to_le_bytes()));
+        floats(&mut out, &[1.0, 0.0, 0.0, 0.0].repeat(count));
+        words(&mut out, indices);
+    }
+    let joints = [("root", u32::MAX, 0.0)]
+        .into_iter()
+        .chain(BOXES.map(|b| (b.0, b.1, 0.0)))
+        .chain([("hand", 2, 1.0)]);
+    for (label, parent, height) in joints {
+        name(&mut out, label);
+        words(&mut out, [parent]);
+        floats(
+            &mut out,
+            &[0.0, height, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+        );
+        floats(
+            &mut out,
+            &std::array::from_fn::<_, 16, _>(|i| f32::from(i % 5 == 0)),
+        );
+    }
+    if !clip.is_empty() {
+        name(&mut out, "lift");
+        floats(&mut out, &[1.0]);
+        words(&mut out, [clip.len() as u32, 0]);
+        for track in clip {
+            let flags = u32::from(!track.translations.is_empty())
+                | u32::from(!track.scales.is_empty()) << 2;
+            words(&mut out, [track.joint, 2, flags]);
+            floats(&mut out, &[0.0, 1.0]);
+            floats(&mut out, &track.translations);
+            floats(&mut out, &track.scales);
+        }
+    }
+    out
+}
+
+fn lift() -> Vec<u8> {
+    boxes(&[
+        Track {
+            joint: 2,
+            translations: vec![0.0, 0.0, 0.0, 0.0, 3.0, 0.0],
+            scales: vec![],
+        },
+        Track {
+            joint: 1,
+            translations: vec![],
+            scales: vec![1.0, 1.0, 1.0, 0.0, 0.0, 0.0],
+        },
+    ])
+}
+
+struct Shown {
+    lively: bool,
+    triangles: usize,
+    meshes: usize,
+    top: Vec<Option<f32>>,
+}
+
+fn show(scene: &mut DocumentScene, session: &Session<'_>, dt: f64, columns: &[f32]) -> Shown {
+    let root = DocumentScene::containers(session, 0, None, 1)[0];
+    let frame = scene
+        .frame_session(
+            session,
+            1,
+            root,
+            dt,
+            [320.0, 200.0],
+            &mut NoPhysics,
+            &mut Rest,
+        )
+        .unwrap();
+    Shown {
+        lively: frame.lively,
+        triangles: frame
+            .picture
+            .instances
+            .iter()
+            .map(|i| i.mesh.indices().len() / 3)
+            .sum(),
+        meshes: frame
+            .picture
+            .instances
+            .iter()
+            .map(|i| i.mesh.vertices().as_ptr())
+            .collect::<HashSet<_>>()
+            .len(),
+        top: columns
+            .iter()
+            .map(|&x| height(&frame.snapshot, x))
+            .collect(),
+    }
+}
+
+fn height(snapshot: &Snapshot<'_>, x: f32) -> Option<f32> {
+    snapshot
+        .pick([x, 10.0, 0.0], DOWN, |_| true)
+        .map(|(_, point)| point[1])
+}
+
+#[test]
+fn parts_are_contiguous_index_ranges_of_their_subtree() {
+    let bytes = boxes(&[]);
+    let payload = decode(&bytes, Limits::STANDARD).unwrap();
+    let asset = ModelAsset::prepare(&payload, Trust::App).unwrap();
+    for (sub, mesh) in asset.meshes.iter().zip(payload.meshes()) {
+        let triangles = |indices: &[u32]| {
+            let mut all: Vec<_> = indices.as_chunks::<3>().0.to_vec();
+            all.sort_unstable();
+            all
+        };
+        let original: Vec<_> = mesh.indices.integers().collect();
+        assert_eq!(
+            triangles(&sub.indices),
+            triangles(&original),
+            "grouping only reorders whole triangles"
+        );
+    }
+    let part = |name| asset.part(name).unwrap();
+    let meshes = |name| {
+        part(name)
+            .pieces
+            .iter()
+            .map(|piece| piece.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(part("entry.a").triangles, 12);
+    assert_eq!(meshes("entry.a"), [0]);
+    assert_eq!(part("entry.a").bounds.lo, [-2.5, 0.0, -0.5]);
+    assert_eq!(part("entry.a").bounds.hi, [-1.5, 1.0, 0.5]);
+    assert_eq!(meshes("entry.b"), [1]);
+    assert_eq!(
+        part("entry.c").triangles,
+        24,
+        "a part includes the children of its node"
+    );
+    assert_eq!(meshes("entry.c"), [0, 1]);
+    assert_eq!(part("entry.c").bounds.hi[1], 2.0);
+    assert_eq!(part("root").triangles, 48);
+    assert!(asset.part("entry.z").is_none());
+    for (mesh, range) in ["entry.a", "entry.b", "entry.c"]
+        .into_iter()
+        .flat_map(|name| part(name).pieces)
+    {
+        assert_eq!(range.start % 3, 0);
+        assert!(range.end <= asset.meshes[mesh].indices.len());
+    }
+}
+
+#[test]
+fn a_part_draws_and_picks_only_itself() {
+    let columns = [-2.0, -0.51, -0.49, 0.49, 0.51, 2.0];
+    let model = resource(&boxes(&[]));
+    for (nodes, triangles, top) in [
+        (r#"Model("boxes")"#, 48, [Some(2.0); 6]),
+        (
+            r#"Model("boxes").part("entry.b")"#,
+            12,
+            [None, None, Some(1.0), Some(1.0), None, None],
+        ),
+        (
+            r#"Model("boxes").part("entry.c")"#,
+            24,
+            [None, None, None, None, None, Some(2.0)],
+        ),
+        (r#"Model("boxes").part("entry.missing")"#, 0, [None; 6]),
+        (
+            r#"Model("boxes").part("entry.c").meshes(hide: ["wear.top"])"#,
+            12,
+            [None, None, None, None, None, Some(2.0)],
+        ),
+    ] {
+        on_page("", nodes, |scene, session| {
+            assert_eq!(
+                show(scene, session, 0.0, &columns).triangles,
+                0,
+                "{nodes}: the model has not arrived"
+            );
+            scene.model_resource("boxes", Some(model.clone())).unwrap();
+            let shown = show(scene, session, 0.0, &columns);
+            assert_eq!(shown.triangles, triangles, "{nodes}");
+            assert_eq!(shown.top, top, "{nodes}");
+        });
+    }
+}
+
+#[test]
+fn a_changed_part_takes_the_place_of_the_old_one() {
+    let nodes = r#"for i in range(6) key i { Model("boxes").part(i % 2 == shown ? "entry.a" : "entry.c").position([0, 0, i * -3]) }"#;
+    on_page("state shown = 0", nodes, |scene, session| {
+        scene
+            .model_resource("boxes", Some(resource(&boxes(&[]))))
+            .unwrap();
+        let shown = show(scene, session, 0.0, &[-2.0, 2.0]);
+        assert_eq!(
+            (shown.triangles, shown.top),
+            (3 * 12 + 3 * 24, vec![Some(1.0), None])
+        );
+        assert_eq!(
+            shown.meshes, 3,
+            "models with the same part share its pieces"
+        );
+        for (value, top) in [(1, [None, Some(2.0)]), (0, [Some(1.0), None])] {
+            session
+                .step(&[Event::Set(SlotId(0), Input::Int(value))])
+                .unwrap();
+            let shown = show(scene, session, 0.0, &[-2.0, 2.0]);
+            assert_eq!(
+                (shown.triangles, shown.top),
+                (3 * 12 + 3 * 24, top.to_vec())
+            );
+        }
+        session
+            .step(&[Event::Set(SlotId(0), Input::Int(2))])
+            .unwrap();
+        let shown = show(scene, session, 0.0, &[-2.0, 2.0]);
+        assert_eq!(
+            (shown.triangles, shown.top),
+            (6 * 24, vec![None, Some(2.0)])
+        );
+        scene.model_resource("boxes", None).unwrap();
+        assert_eq!(show(scene, session, 0.0, &[]).triangles, 0);
+    });
+}
+
+#[test]
+fn an_animated_model_is_picked_where_it_is_drawn() {
+    let play = r#"Model("boxes").play("lift", loop: false, time: 1).speed(0)"#;
+    let model = resource(&lift());
+    let padded = model.clip_bounds.unwrap().hi;
+    assert!(
+        padded[0] > 3.0 && padded[2] > 2.0,
+        "culling covers every pose"
+    );
+    on_page("", play, |scene, session| {
+        scene.model_resource("boxes", Some(model.clone())).unwrap();
+        let shown = show(scene, session, 0.0, &[-2.0, 0.0, 3.0]);
+        assert_eq!(
+            shown.top,
+            [None, Some(4.0), None],
+            "the padding for other poses can't be picked"
+        );
+    });
+    on_page(
+        "",
+        &format!(r#"{play}.part("entry.c")"#),
+        |scene, session| {
+            scene.model_resource("boxes", Some(model.clone())).unwrap();
+            let shown = show(scene, session, 0.0, &[0.0, 2.0]);
+            assert_eq!((shown.triangles, shown.top), (24, vec![None, Some(2.0)]));
+        },
+    );
+}
+
+#[test]
+fn a_model_that_is_already_loaded_moves_from_the_first_frame() {
+    let model = resource(&lift());
+    for is_loaded in [false, true] {
+        on_page(
+            "",
+            r#"Model("boxes").play("lift", time: 0.5)"#,
+            |scene, session| {
+                if !is_loaded {
+                    assert!(!show(scene, session, 0.0, &[]).lively);
+                }
+                scene.model_resource("boxes", Some(model.clone())).unwrap();
+                let first = show(scene, session, 0.0, &[0.0]);
+                assert!(first.lively, "the page has to ask for the next frame");
+                assert_eq!(first.top, [Some(2.5)], "the first picture has the pose");
+            },
+        );
+    }
+}
+
+fn tops(state: &str, nodes: &str, columns: &[f32]) -> Vec<Option<f32>> {
+    let mut top = vec![];
+    on_page(state, nodes, |scene, session| {
+        scene
+            .model_resource("boxes", Some(resource(&lift())))
+            .unwrap();
+        top = show(scene, session, 0.0, columns).top;
+    });
+    top.into_iter()
+        .map(|y| y.map(|y| (y * 100.0).round() / 100.0))
+        .collect()
+}
+
+#[test]
+fn a_node_follows_the_joint_it_is_attached_to() {
+    let sword = "Mesh(.box).size(0.2).position([0, 0.5, 0])";
+    let model = r#"Model("boxes")"#;
+    let still = r#".part("entry.c").id("hero").position([1, 0, 0]).size(2)"#;
+    let lifted = format!(r#"{still}.play("lift", loop: false, time: 1).speed(0)"#);
+    let to = r#"attach(to: "hero", joint: "hand")"#;
+    for (hero, top) in [(still, 3.2), (&lifted, 9.2)] {
+        for nodes in [
+            format!(r#"{model} {{ {sword}.attach("hand") }}{hero}"#),
+            format!(
+                r#"{model} {{ Group {{ {sword}.attach("hand") }}.position([0, 9, 0]) }}{hero}"#
+            ),
+            format!(r#"{model} {{ Group {{ {sword} }}.attach("hand") }}{hero}"#),
+            format!("{model}{hero}\n{sword}.{to}"),
+            format!("Group {{ {sword}.{to} }}.position([0, 9, 0])\n{model}{hero}"),
+        ] {
+            assert_eq!(tops("", &nodes, &[1.0]), [Some(top)], "{nodes}");
+        }
+    }
+}
+
+#[test]
+fn a_node_follows_the_node_it_is_attached_to() {
+    for (nodes, top) in [
+        (
+            r#"Mesh(.box).attach(to: "base")
+            Group { }.id("base").position([1, 3, 0])"#,
+            Some(3.5),
+        ),
+        (
+            r#"Mesh(.box).attach(to: "second")
+            Group { }.id("second").position([0, 1, 0]).attach(to: "base")
+            Group { }.id("base").position([1, 3, 0])"#,
+            Some(4.5),
+        ),
+        (
+            r#"Mesh(.box).position([1, 1, 0]).attach(to: "missing")"#,
+            Some(1.5),
+        ),
+        (
+            r#"Mesh(.box).position([1, 1, 0]).attach("hand")"#,
+            Some(1.5),
+        ),
+        (
+            r#"Mesh(.box).position([1, 1, 0]).attach(to: "hero", joint: "missing")
+            Model("boxes").part("entry.a").id("hero").position([0, 5, 0])"#,
+            Some(1.5),
+        ),
+        (
+            r#"Mesh(.box).id("a").position([1, 1, 0]).attach(to: "b")
+            Group { }.id("b").position([0, 5, 0]).attach(to: "a")"#,
+            Some(1.5),
+        ),
+        (
+            r#"Group { Mesh(.box).id("inner") }.position([1, 1, 0]).attach(to: "inner")"#,
+            Some(1.5),
+        ),
+    ] {
+        assert_eq!(tops("", nodes, &[1.0]), [top], "{nodes}");
+    }
+}
+
+#[test]
+fn an_attachment_can_change_and_end() {
+    let nodes = r#"Group { }.id("low").position([0, 1, 0])
+        Group { }.id("high").position([0, 4, 0])
+        Mesh(.box).attach(to: to)
+        if to == "low" { Mesh(.box).position([3, 0, 0]).attach(to: "low") }"#;
+    on_page(r#"state to = "low""#, nodes, |scene, session| {
+        for (to, top) in [
+            ("low", [Some(1.5), Some(1.5)]),
+            ("high", [Some(4.5), None]),
+            ("", [Some(0.5), None]),
+        ] {
+            session
+                .step(&[Event::Set(SlotId(0), Input::Text(to))])
+                .unwrap();
+            assert_eq!(show(scene, session, 0.0, &[0.0, 3.0]).top, top, "{to}");
+        }
+    });
+}
+
+#[test]
+fn a_page_is_told_a_joint_of_a_model_that_is_not_drawn_yet() {
+    let state = r#"state id = "hero"
+        state joint = "hand""#;
+    let nodes = r#"Model("boxes").play("lift", time: 0.5).speed(0).id("hero")"#;
+    for (clip, height) in [(boxes(&[]), 1.0), (lift(), 2.5)] {
+        on_page(state, nodes, |scene, session| {
+            show(scene, session, 0.0, &[]);
+            scene
+                .model_resource("boxes", Some(resource(&clip)))
+                .unwrap();
+            let args = &session.state()[..2];
+            let told = scene.world_query(session.values(), "g3d.jointPosition", args);
+            assert_eq!(told, Some(GameAnswer::Point([0.0, height, 0.0])));
+        });
+    }
+}
+
+#[test]
+fn another_part_goes_on_in_the_clip() {
+    let nodes = r#"Model("boxes").part(part).id("hero").play("lift", loop: false)
+        Mesh(.box).size(0.2).attach(to: "hero", joint: "hand")"#;
+    on_page(r#"state part = "entry.b""#, nodes, |scene, session| {
+        scene
+            .model_resource("boxes", Some(resource(&lift())))
+            .unwrap();
+        let mut top = None;
+        for _ in 0..5 {
+            top = show(scene, session, 0.1, &[0.0]).top[0];
+        }
+        assert!((top.unwrap() - 2.6).abs() < 1e-3, "{top:?}");
+        for part in ["entry.c", "entry.b"] {
+            session
+                .step(&[Event::Set(SlotId(0), Input::Text(part))])
+                .unwrap();
+            assert_eq!(show(scene, session, 0.0, &[0.0]).top[0], top, "{part}");
+        }
+    });
+}
+
+#[test]
+fn a_body_takes_the_place_it_is_attached_to() {
+    let nodes = r#"Group { }.id("shelf").position([0, 2, 0])
+        Mesh(.box).size([4, 0.2, 4]).attach(to: "shelf").body3d(.static)
+        Mesh(.sphere).size(1).position([0, 4, 0]).body3d(.dynamic)"#;
+    on_page("", nodes, |scene, session| {
+        let mut top = None;
+        for _ in 0..120 {
+            top = show(scene, session, 1.0 / 60.0, &[0.0]).top[0];
+        }
+        let top = top.unwrap();
+        assert!(
+            (top - 3.1).abs() < 0.05,
+            "the ball lies on the shelf: {top}"
+        );
+    });
+
+    let nodes = r#"Group { }.id("shelf").position([0, 2, 0])
+        Mesh(.box).attach(to: "shelf").body3d(.dynamic, mass: mass)"#;
+    on_page("state mass = 1", nodes, |scene, session| {
+        for _ in 0..20 {
+            show(scene, session, 1.0 / 60.0, &[]);
+        }
+        session
+            .step(&[Event::Set(SlotId(0), Input::Int(2))])
+            .unwrap();
+        let top = show(scene, session, 0.0, &[0.0]).top[0].unwrap();
+        assert!(
+            (top - 2.5).abs() < 0.05,
+            "a new body starts on the shelf: {top}"
+        );
+    });
+}
+
+#[test]
+fn a_model_that_was_a_part_is_picked_in_its_pose_on_pause() {
+    let nodes = r#"Model("boxes").part(part).play("lift", loop: false, time: 1).speed(0)"#;
+    on_page(r#"state part = "entry.c""#, nodes, |scene, session| {
+        scene
+            .model_resource("boxes", Some(resource(&lift())))
+            .unwrap();
+        assert_eq!(show(scene, session, 0.0, &[0.0]).top, [None]);
+        session
+            .step(&[Event::Set(SlotId(0), Input::Text(""))])
+            .unwrap();
+        assert_eq!(show(scene, session, 0.0, &[0.0]).top, [Some(4.0)]);
+    });
+}

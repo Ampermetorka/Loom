@@ -3,6 +3,7 @@
 mod blend;
 mod bones;
 mod bounds;
+mod character;
 mod clip;
 mod markers;
 mod model;

@@ -19,6 +19,22 @@ impl Mesh {
         let cards = bindings.iter().any(|b| b.card != [0; 2]);
         Ok(Self(Arc::new(MeshData { id: crate::metal::next_resource(), bounds: Default::default(), vertices, indices, model: Some(bindings), cards, flat_color: None }), None))
     }
+    pub fn part(&self, range: std::ops::Range<usize>) -> Result<Self, Error> {
+        let whole = &*self.0;
+        let mut places = vec![None; whole.vertices.len()];
+        let mut kept = Vec::new();
+        let indices = whole.indices.get(range).ok_or(Error::InvalidMesh)?.iter().map(|&i| {
+            *places[i as usize].get_or_insert_with(|| {
+                kept.push(i as usize);
+                kept.len() as u32 - 1
+            })
+        }).collect();
+        let vertices = kept.iter().map(|&i| whole.vertices[i]).collect();
+        match &whole.model {
+            Some(bindings) => Self::model(vertices, indices, kept.iter().map(|&i| bindings[i]).collect()),
+            None => Self::new(vertices, indices),
+        }
+    }
     pub fn posed(&self, pose: Arc<[Matrix]>) -> Result<Self, Error> {
         if pose.len() > 256 || self.0.model.is_none() {
             return Err(Error::InvalidMesh);

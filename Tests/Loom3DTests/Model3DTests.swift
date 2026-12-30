@@ -295,53 +295,6 @@ final class Model3DTests: Loom3DTestCase {
         XCTAssertEqual(plugin.scene.node("rig")?.animPlayer?.time ?? -1, 0.5, accuracy: 1e-4)
     }
 
-    func testJointAttachmentForChildMeshPanel3DAndSiblingNode() throws {
-        Loom3D.headless = true
-        defer { Loom3D.headless = false }
-
-        let src = """
-        Scene3D(camera: .perspective(fov: 50, position: [0, 2, 6], target: [0, 1, 0])) {
-            Model("hero.usdz") {
-                Mesh(.box).size([0.1, 0.5, 0.1]).position([0, 0.2, 0]).attach("rightHand").id("sword")
-                Panel3D(width: 1.4) {
-                    Text("Hero")
-                }.position([0, 0.3, 0]).attach("head").id("badge")
-            }.position([2, 0, 0]).play("jump", loop: false).id("hero")
-            Mesh(.sphere).size(0.2).attach(to: "hero", joint: "rightHand").id("orb")
-        }.frame(width: 300, height: 300)
-        """
-        let view = try loomView(src, width: 300, height: 300)
-        view.updateNow()
-        let plugin = try XCTUnwrap(view.plugin(LoomScenePlugin.self))
-
-        let hero = try XCTUnwrap(plugin.scene.node("hero"))
-        let sword = try XCTUnwrap(plugin.scene.node("sword"))
-        let badge = try XCTUnwrap(plugin.scene.node("badge"))
-        let orb = try XCTUnwrap(plugin.scene.node("orb"))
-
-        let hand0 = try XCTUnwrap(hero.jointWorldPosition(named: "rightHand"))
-        let head0 = try XCTUnwrap(hero.jointWorldPosition(named: "head"))
-        XCTAssertEqual(orb.worldPosition.x, hand0.x, accuracy: 1e-3)
-        XCTAssertEqual(orb.worldPosition.y, hand0.y, accuracy: 1e-3)
-        XCTAssertEqual(badge.worldPosition.y, head0.y + 0.3, accuracy: 1e-3)
-
-        for _ in 0 ..< 4 {
-            plugin.tick(0.09)
-        }
-        let handMid = try XCTUnwrap(hero.jointWorldPosition(named: "rightHand"))
-        let headMid = try XCTUnwrap(hero.jointWorldPosition(named: "head"))
-        let headMatrix = try XCTUnwrap(hero.jointWorldMatrix(named: "head"))
-        let expectedBadge = headMatrix * SIMD4<Float>(0, 0.3, 0, 1)
-        XCTAssertGreaterThan(headMid.y, head0.y + 0.4)
-        XCTAssertEqual(orb.worldPosition.x, handMid.x, accuracy: 1e-3)
-        XCTAssertEqual(orb.worldPosition.y, handMid.y, accuracy: 1e-3)
-        XCTAssertEqual(orb.worldPosition.z, handMid.z, accuracy: 1e-3)
-        XCTAssertEqual(badge.worldPosition.x, expectedBadge.x, accuracy: 1e-3)
-        XCTAssertEqual(badge.worldPosition.y, expectedBadge.y, accuracy: 1e-3)
-        XCTAssertEqual(badge.worldPosition.z, expectedBadge.z, accuracy: 1e-3)
-        XCTAssertGreaterThan(sword.worldPosition.y, hand0.y + 0.5)
-    }
-
     func testQueriesUseTheCallingViewAndUserViewsCannotReadBundledModels() throws {
         Loom3D.headless = true
         defer { Loom3D.headless = false }

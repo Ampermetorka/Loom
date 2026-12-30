@@ -6,6 +6,8 @@ pub type GlyphMask = fn(char, [usize; 2], bool) -> Option<Vec<u8>>;
 struct Playback {
     asset: u32,
     spec: Play,
+    rig: Option<RigSpec>,
+    look_at: Option<u64>,
     player: Option<Box<dyn ModelPlayer>>,
 }
 
@@ -14,28 +16,68 @@ impl Playback {
         if self.player.is_none() {
             let mut player = resources.get(&self.asset)?.animation.clone()?.player();
             player.configure(&self.spec);
+            player.hold(self.rig.as_ref());
             self.player = Some(player);
         }
         self.player.as_mut()
     }
 }
 
-struct Posing<'a, P> {
-    external: &'a mut P,
-    changes: &'a [(Id, Bounds)],
+impl ModelResource {
+    fn joint(&self, track: Option<&mut Playback>, name: &str) -> Option<Matrix> {
+        let joint = self.outline.joint(name)?;
+        let player = track.and_then(|track| track.player.as_mut());
+        player.and_then(|player| player.joint(joint)).or_else(|| self.outline.rest(joint))
+    }
 }
 
-impl<P: ModelPoses> ModelPoses for Posing<'_, P> {
+struct Players<'a, P> {
+    poses: &'a mut P,
+    playing: &'a mut std::collections::HashMap<u64, Playback>,
+    resources: &'a std::collections::HashMap<u32, std::sync::Arc<ModelResource>>,
+    is_still: bool,
+    dt: f32,
+    time: f32,
+    wind: V,
+}
+
+impl<P: ModelPoses> ModelPoses for Players<'_, P> {
     fn evaluate(&mut self, dt: f32, models: &[(Id, u32)], changes: &mut Vec<(Id, Bounds)>) {
-        self.external.evaluate(dt, models, changes);
-        changes.extend_from_slice(self.changes);
+        self.poses.evaluate(dt, models, changes);
+    }
+
+    fn settle(&mut self, scene: &Snapshot<'_>, changes: &mut Vec<(Id, Bounds)>) {
+        self.poses.settle(scene, changes);
+        for (&key, track) in self.playing.iter_mut() {
+            let Some(walker) = scene.authored(key) else { continue };
+            let (Some(rig), Some(player)) = (&track.rig, &mut track.player) else { continue };
+            let Some(placed) = scene.get(walker).filter(|placed| placed.shown) else { continue };
+            let point = rig.look.as_ref().and_then(|look| look.point);
+            let seen = || scene.get(scene.authored(track.look_at?)?).map(|placed| xyz(placed.world[3]));
+            let frame = NodeFrame {
+                position: xyz(placed.world[3]),
+                instance: scene.sized(walker).unwrap_or(placed.world),
+                is_still: self.is_still,
+                dt: self.dt,
+                time: self.time,
+                wind: self.wind,
+                look_target: point.or_else(seen),
+            };
+            let grounds = tree::ground::Grounds { snapshot: scene, walker };
+            let is_part = self.resources.get(&track.asset).is_some_and(|r| r.is_part);
+            let bounds = player.settle(&frame, &mut |query| grounds.hit(query));
+            changes.extend(bounds.filter(|_| !is_part).map(|bounds| (walker, bounds)));
+        }
+    }
+
+    fn joint(&mut self, key: u64, model: u32, name: &str) -> Option<Matrix> {
+        self.resources.get(&model)?.joint(self.playing.get_mut(&key), name)
     }
 }
 
 pub struct Driver {
     playing: std::collections::HashMap<u64, Playback>,
     resting: std::collections::HashMap<u64, Playback>,
-    pose_changes: Vec<(Id, Bounds)>,
     pub scene: Scene,
     pub(crate) ascii: Option<AsciiStyle>,
     pub(crate) ascii_nodes: std::collections::HashMap<u64, document::AsciiNode>,
@@ -97,21 +139,37 @@ pub struct AsciiFrame<'a> {
 }
 
 impl Driver {
-    pub(crate) fn play(&mut self, key: u64, request: Option<(u32, Play)>) {
-        let Some((asset, spec)) = request else {
+    pub(crate) fn aim(&mut self, find: impl Fn(&str) -> Option<u64>) {
+        for track in self.playing.values_mut() {
+            let look = track.rig.as_ref().and_then(|rig| rig.look.as_ref());
+            track.look_at = look.and_then(|look| find(look.node.as_ref()?));
+        }
+    }
+
+    pub(crate) fn play(&mut self, key: u64, request: Option<(u32, Play, Option<RigSpec>)>) {
+        let Some((asset, spec, rig)) = request else {
             self.resting.remove(&key);
             if self.playing.remove(&key).is_some() { self.picture.changed_material.push(key); }
             return;
         };
-        if let Some(current) = self.playing.get_mut(&key).filter(|p| p.asset == asset) {
+        let animation = |asset| self.resources.get(&asset)?.animation.as_ref();
+        let is_same_model = |old| old == asset || animation(old).zip(animation(asset)).is_some_and(|(a, b)| std::sync::Arc::ptr_eq(a, b));
+        if let Some(current) = self.playing.get_mut(&key).filter(|p| is_same_model(p.asset)) {
+            let is_held = current.asset == asset && current.rig == rig;
+            current.asset = asset;
             if current.spec != spec {
                 current.spec = spec;
                 if let Some(player) = &mut current.player { player.configure(&current.spec); }
             }
+            if !is_held {
+                current.rig = rig;
+                if let Some(player) = &mut current.player { player.hold(current.rig.as_ref()); }
+            }
         } else {
-            let (from, into) = if spec.clip.is_empty() && spec.layers.is_empty() { (&mut self.playing, &mut self.resting) } else { (&mut self.resting, &mut self.playing) };
+            let is_resting = spec.clip.is_empty() && spec.layers.is_empty() && rig.is_none();
+            let (from, into) = if is_resting { (&mut self.playing, &mut self.resting) } else { (&mut self.resting, &mut self.playing) };
             from.remove(&key);
-            into.insert(key, Playback { asset, spec, player: None });
+            into.insert(key, Playback { asset, spec, rig, look_at: None, player: None });
         }
     }
 
@@ -126,7 +184,8 @@ impl Driver {
 
     pub(crate) fn joint(&mut self, key: u64, name: &str) -> Option<V> {
         let track = self.playing.get_mut(&key).or_else(|| self.resting.get_mut(&key))?;
-        let joint = track.start(&self.resources)?.joint(name)?;
+        track.start(&self.resources);
+        let joint = xyz(self.resources.get(&track.asset)?.joint(Some(track), name)?[3]);
         let snapshot = self.scene.snapshot();
         snapshot.place(snapshot.authored(key)?, joint)
     }
@@ -153,7 +212,6 @@ impl Driver {
         Self {
             playing: Default::default(),
             resting: Default::default(),
-            pose_changes: Vec::new(),
             deformables: Default::default(),
             materials: Default::default(),
             sprites: Default::default(),
@@ -323,20 +381,26 @@ impl Driver {
             self.is_stirred = self.scene.sway(self.time as f32, step as f32, &air);
         }
         self.is_stirred |= !commands.is_empty() && !self.scene.sways().is_empty();
-        self.pose_changes.clear();
-        let mut animating = false;
         for (&key, track) in &mut self.playing {
-            let Some(id) = self.scene.authored(key) else { continue };
-            if let Some(player) = track.start(&self.resources) {
-                if let Some(bounds) = player.advance(step as f32) {
-                    self.pose_changes.push((id, bounds));
-                }
-                animating |= player.moving();
-            }
+            let is_part = self.resources.get(&track.asset).is_some_and(|r| r.is_part);
+            let bounds = track.start(&self.resources).and_then(|player| player.advance(step as f32));
+            if let Some(bounds) = bounds.filter(|_| !is_part) { self.scene.pose(key, bounds); }
         }
-        let mut poses = Posing { external: poses, changes: &self.pose_changes };
         self.scene.redraw_lands(&mut self.picture);
+        let mut poses = Players {
+            poses,
+            playing: &mut self.playing,
+            resources: &self.resources,
+            is_still: step == 0. && commands.is_empty(),
+            dt: step as f32,
+            time: self.time as f32,
+            wind: self.wind,
+        };
         let snapshot = self.scene.evaluate(self.time, step as f32, commands, physics, &mut poses);
+        let animating = self.playing.iter().any(|(&key, track)| {
+            let is_shown = || snapshot.get(snapshot.authored(key)?).map(|placed| placed.shown);
+            track.player.as_ref().is_some_and(|player| player.moving() || player.settling() && is_shown() == Some(true))
+        });
         let c = self.config.effective(60.);
         if let Some((key, offset, smoothing)) = self.follow_instance {
             let id = key.and_then(|k| snapshot.authored(k)).unwrap_or(Id {

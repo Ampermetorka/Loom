@@ -2,7 +2,6 @@ import LoomModelPayload
 
 public enum DemoRig3D {
     public static let walkSpeed: Float = 1.2
-    public static let ankleHeight: Float = 0.08
 
     public static func payload() -> ModelPreviewPayload { .demo(rig: true) }
 

@@ -226,6 +226,10 @@ impl Player {
         self.crossfade.is_some()
     }
 
+    pub(crate) fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.dirty
     }

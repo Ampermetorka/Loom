@@ -7,11 +7,11 @@ const SPRING_STEP: f32 = 1.0 / 120.0;
 const MAX_SPRING_STEPS: usize = 8;
 const MAX_LOCOMOTION_DT: f32 = 1.0;
 const MAX_JOINTS: usize = u16::MAX as usize;
-const MAX_FEET: usize = 4;
-const MAX_CHAINS: usize = 8;
-const MAX_CHAIN_JOINTS: usize = 12;
-const MAX_LOOK_JOINTS: usize = 4;
-const MAX_EYES: usize = 2;
+pub const MAX_FEET: usize = 4;
+pub const MAX_CHAINS: usize = 8;
+pub const MAX_CHAIN_JOINTS: usize = 12;
+pub const MAX_LOOK_JOINTS: usize = 4;
+pub const MAX_EYES: usize = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct LocalPose {
@@ -111,7 +111,7 @@ impl Pose {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Locomotion {
     pub walk_speed: f32,
     pub run_speed: f32,
@@ -362,7 +362,7 @@ impl LocomotionState {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FootIk {
     pub weight: f32,
     pub max_step: f32,
@@ -383,7 +383,7 @@ impl Default for FootIk {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LookAt {
     pub weight: f32,
     pub limits: [f32; 2],
@@ -400,7 +400,7 @@ impl Default for LookAt {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring {
     pub stiffness: f32,
     pub damping: f32,

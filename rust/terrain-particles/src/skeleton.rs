@@ -3,7 +3,7 @@ use crate::rig::LocalPose;
 use crate::rig_math::{Mat4, compose, multiply};
 use std::ops::Range;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Skeleton {
     parent: Vec<Option<usize>>,
     order: Vec<usize>,

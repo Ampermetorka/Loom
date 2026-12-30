@@ -1,15 +1,16 @@
 use crate::{Layer, Player, Scratch};
-use loom_scene_3d::{AnimationSource, AssetError, ClipLayer, ModelBuilder, ModelCommand, ModelPlayer, ModelResource, Play, Rest};
+use loom_scene_3d::{AnimationSource, AssetError, ClipLayer, ModelBuilder, ModelCommand, ModelPlayer, ModelResource, NodeFrame, Play, Rest, RigSpec};
 use std::sync::Arc;
 use crate::bones::{Bones, BoundPart, Reaches};
 use crate::bounds::{Bounds, Ext, high, magnitude};
+use crate::character::Character;
 use crate::clip::{Clip, MorphTrack};
 use crate::markers::ClipEvents;
 use crate::morph::{Layout, Morph, Reach};
 use crate::{Mode, Sample};
 use loom_model_payload::{self as payload, Error, clip_key};
 use loom_scene_3d::{ModelAsset, Submesh, Trust};
-use loom_terrain_particles::rig::LocalPose;
+use loom_terrain_particles::rig::{GroundHit, GroundQuery, LocalPose};
 use loom_terrain_particles::rig_math::{Mat4, Vec3, dot, sub, translation};
 use loom_terrain_particles::skeleton::Skeleton;
 use std::collections::{HashMap, HashSet};
@@ -245,10 +246,10 @@ impl<'a> Model<'a> {
         Some(())
     }
 
-    pub fn split(self) -> Result<(ModelAsset<'a>, Model<'static>), Error> {
-        let Self { mut asset, morphs, clips, clip_names, bones, layout, bind_bounds, bounds } = self;
+    pub fn split(self) -> (ModelAsset<'a>, Model<'static>) {
+        let Self { asset, morphs, clips, clip_names, bones, layout, bind_bounds, bounds } = self;
         let rig = Model {
-            asset: asset.take_rig()?,
+            asset: asset.outline(),
             morphs,
             clips,
             clip_names,
@@ -257,7 +258,7 @@ impl<'a> Model<'a> {
             bind_bounds,
             bounds,
         };
-        Ok((asset, rig))
+        (asset, rig)
     }
 
     pub fn compose(&self, local: &[LocalPose], global: &mut [Mat4]) {
@@ -361,11 +362,10 @@ impl SkinBounds {
 
 impl ModelBuilder for Model<'static> {
     fn build(payload: &payload::Model<'_>, trust: Trust) -> Result<Arc<ModelResource>, AssetError> {
-        if payload.clips().is_empty() || payload.joints().is_empty() || payload.joints().len() > 256 || !payload.morph_clips().is_empty() {
+        if payload.joints().is_empty() || payload.joints().len() > 256 || !payload.morph_clips().is_empty() {
             return Rest::build(payload, trust);
         }
-        let (asset, rig) =
-            Model::new(payload, trust).and_then(Model::split).map_err(AssetError::Payload)?;
+        let (asset, rig) = Model::new(payload, trust).map_err(AssetError::Payload)?.split();
         let mut resource = ModelResource::prepare(asset, trust).map_err(AssetError::Raster)?;
         let unique = Arc::get_mut(&mut resource).ok_or(AssetError::Missing)?;
         unique.clip_bounds = Some(rig.bounds());
@@ -381,6 +381,7 @@ struct Playback {
     skin: Option<Arc<[Mat4]>>,
     spec: Option<Play>,
     events: ClipEvents,
+    character: Option<Character>,
 }
 
 impl AnimationSource for Model<'static> {
@@ -392,6 +393,7 @@ impl AnimationSource for Model<'static> {
             skin: None,
             spec: None,
             events: ClipEvents::default(),
+            character: None,
         })
     }
 }
@@ -448,21 +450,49 @@ impl ModelPlayer for Playback {
         let model = &*self.model;
         let span = self.player.advance(model, dt);
         self.events.pass(model, &self.player, false, span);
-        if !self.player.is_dirty() { return None; }
+        if self.character.is_some() || !self.player.is_dirty() { return None; }
         let skin = self.skin.get_or_insert_with(|| vec![[[0.; 4]; 4]; model.bind().len()].into());
         self.player.evaluate(model, &mut self.scratch, Arc::make_mut(skin));
         model.posed_bounds(skin, |_| false)
     }
 
+    fn hold(&mut self, rig: Option<&RigSpec>) {
+        let model = &*self.model;
+        match (rig, &mut self.character) {
+            (Some(rig), Some(character)) => character.change(model, rig),
+            (Some(rig), character) => *character = Character::new(model, rig),
+            (None, character) => if let Some(character) = character.take() {
+                character.release(model, &mut self.player, self.spec.as_ref());
+            }
+        }
+        self.player.mark_dirty();
+    }
+
+    fn settle(&mut self, node: &NodeFrame, ground: &mut dyn FnMut(GroundQuery) -> Option<GroundHit>) -> Option<Bounds> {
+        let character = self.character.as_mut()?;
+        if node.is_still && !self.player.is_dirty() { return None; }
+        let model = &*self.model;
+        if character.walk(model, &mut self.player, self.spec.as_ref(), node) { self.events.start(model, &self.player); }
+        let rig = character.pose(self.player.pose(model, &mut self.scratch), node, ground);
+        let skin = self.skin.get_or_insert_with(|| vec![[[0.; 4]; 4]; model.bind().len()].into());
+        model.skin(rig.global_pose(), Arc::make_mut(skin));
+        model.posed_bounds(skin, |_| false)
+    }
+
     fn moving(&self) -> bool { self.player.is_active(&*self.model) }
+
+    fn settling(&self) -> bool { self.character.as_ref().is_some_and(|character| character.rig().active()) }
 
     fn take_events(&mut self) -> Vec<(String, String)> { std::mem::take(&mut self.events.pending) }
 
     fn skin(&self) -> Option<&Arc<[Mat4]>> { self.skin.as_ref() }
 
-    fn joint(&mut self, name: &str) -> Option<[f32; 3]> {
-        let joints = self.player.joints(&self.model, &mut self.scratch);
-        let [x, y, z, _] = joints.get(self.model.joint(name)?)?[3];
-        Some([x, y, z])
+    fn joint(&mut self, joint: usize) -> Option<Mat4> {
+        let global = match self.character.as_ref().and_then(Character::joints) {
+            Some(global) => global,
+            None if self.player.is_dirty() => self.player.joints(&self.model, &mut self.scratch),
+            None => self.scratch.global(),
+        };
+        global.get(joint).copied()
     }
 }

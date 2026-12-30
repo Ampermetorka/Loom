@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod dust;
+mod rig;
+pub use rig::{Bones, Feet, Look, RigSpec, Stride};
 pub use dust::Dust;
 pub use document::glyphs::Meadow;
 pub use document::particles::{Alphabet, ParticleSettings, particle_budget};

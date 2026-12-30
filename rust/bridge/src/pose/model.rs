@@ -100,7 +100,7 @@ fn bytes(payload: &Payload<'_>, meshes: &[Submesh<'_>], model: &Model<'_>) -> us
 
 fn read(file: &[u8], limits: Limits) -> Result<(Model<'static>, Parts), Error> {
     let payload = decode(file, limits)?;
-    let (asset, model) = Model::new(&payload, Trust::App)?.split()?;
+    let (asset, model) = Model::new(&payload, Trust::App)?.split();
     let clips = named_clips(&payload);
     let mut out = Parts::default();
     for count in [
