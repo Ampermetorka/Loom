@@ -255,6 +255,7 @@ pub struct Presenter {
     reads_below: bool,
     awaits: bool,
     turns: bool,
+    wake: Option<f64>,
     exits: exit_groups::Groups,
     swaps: swap_groups::Groups,
     samples: resources::Samples,
@@ -440,6 +441,7 @@ impl Presenter {
         let (sources, swapped, is_refused) = (batch.sources, batch.swapped, batch.is_refused.get());
         let window_tracks = batch.window_tracks;
         let turns = stage(|s| s.take_turns(is_refused));
+        self.wake = batch.wake.get();
         self.reads_below = stage(|s| s.layers.reads_below());
         media::runtime_samples::swap(&mut self.samples);
         *rows = batch.kept.map(scene_batch::KeptWalk::finish).unwrap_or_default();
@@ -656,6 +658,7 @@ struct Batch<'a> {
     turn: std::cell::Cell<Option<Turn>>,
     arc: std::cell::Cell<Option<(loom_render::drawing::Endless, [f64; 2])>>,
     is_refused: std::cell::Cell<bool>,
+    wake: std::cell::Cell<Option<f64>>,
     window_tracks: Option<usize>,
     recovery: Option<Recovery>,
     hosted_depth: usize,
@@ -724,6 +727,7 @@ impl<'a> Batch<'a> {
             turn: Default::default(),
             arc: Default::default(),
             is_refused: Default::default(),
+            wake: Default::default(),
             window_tracks: Some(0),
             recovery: None,
             hosted_depth: 0,
@@ -739,6 +743,11 @@ impl<'a> Batch<'a> {
             clips: [RoundedRect::default(); MAX_GROUP_DEPTH],
             depth: 0,
         }
+    }
+
+    fn ask(&self, wait: f64) {
+        let wake = loom_render::drawing::next_frame(crate::desktop::window::staged_at(), wait);
+        self.wake.set(Some(self.wake.get().map_or(wake, |first| first.min(wake))));
     }
 
     fn submit(&mut self) -> Result<(), Error> {

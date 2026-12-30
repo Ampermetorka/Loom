@@ -44,6 +44,10 @@ pub(super) const UNSEEN: f64 = 0.001;
 const EARLY: f64 = 0.004;
 const CULL_MARGIN: f64 = 60.0;
 
+pub fn next_frame(shown_at: f64, wake: f64) -> f64 {
+    shown_at + if wake > FRAME { wake } else { wake.min(FRAME - EARLY) }
+}
+
 fn widened_clip(frame: Frame, margin: f64) -> Frame {
     Frame {
         x: frame.x - margin,
@@ -557,7 +561,7 @@ impl Scene {
     }
 
     pub(crate) fn next(&self, shown_at: f64, turns: bool) -> Option<f64> {
-        if turns { self.wake } else { self.next_wake() }.map(|wake| shown_at + if wake > FRAME { wake } else { wake.min(FRAME - EARLY) })
+        if turns { self.wake } else { self.next_wake() }.map(|wake| next_frame(shown_at, wake))
             .into_iter().chain(self.cleanup).reduce(f64::min)
     }
 

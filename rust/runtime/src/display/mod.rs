@@ -173,7 +173,7 @@ pub use paint::{Paint, Pose};
 pub(crate) use scene::game_art::GameQueries;
 pub use scene::game_art::images::{MapImages, TileImage};
 pub use scene::{
-    Command, Effect, GradientShape, PictureTurn, Scene, SceneGradient, Shell, Step, Stroke,
+    Command, Effect, GradientShape, PictureTurn, Scene, SceneGradient, Shell, Step, Stroke, next_frame,
 };
 pub(crate) use scene::EffectTable;
 pub use shader::{

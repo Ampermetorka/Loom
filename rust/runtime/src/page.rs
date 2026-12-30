@@ -1699,7 +1699,7 @@ impl<'doc> Page<'doc> {
             || self.layout.is_moving()
             || self.navigation.is_moving()
             || self.layout.awaits_rows()
-            || wake.is_none() && self.layout.needs_entrance_frames()
+            || scene.and_then(|s| s.next_wake()).is_none() && self.layout.needs_entrance_frames()
             || self.layout.asks_for_more()
             || self.layout.answers.is_due
             || self.layout.signs.is_due()

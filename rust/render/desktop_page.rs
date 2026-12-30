@@ -2378,10 +2378,12 @@ impl DesktopPage {
     pub(crate) fn wait(&self, handle: u64, time: f64) -> f64 {
         let children = self.children.iter().enumerate();
         let shown = children.filter(|(slot, _)| self.active_children.has(*slot));
-        let turns = self.presenter.turns && self.others.iter().all(|(other, _)| other.turns || other.hides == 0);
+        let parts = std::iter::once(&self.presenter).chain(self.others.iter().map(|(other, _)| other).filter(|other| other.hides != 0));
+        let turns = parts.clone().all(|part| part.turns);
         std::iter::once(handle)
             .chain(shown.map(|(_, child)| child.1))
             .map(|page| loom_bridge::page_wait(page, time, turns).unwrap_or(0.))
+            .chain(parts.filter_map(|part| part.wake).map(|wake| (wake - time).max(0.)))
             .fold(f64::INFINITY, f64::min)
     }
 

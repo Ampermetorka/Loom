@@ -2985,7 +2985,7 @@ impl Painter<'_> {
                     let separate = canvas.alpha == 1. && !canvas.mixing && canvas.t.straight()
                         && (batch.depth == 0 || !batch.keeps_wholes) && batch.blend.is_none();
                     if !separate || !stage(|s| s.put_fade(start, clock)) {
-                        batch.is_refused.set(true);
+                        batch.ask(clock.sample(crate::desktop::window::staged_at()).1);
                     }
                 }
                 if let Some(start) = start && turning {

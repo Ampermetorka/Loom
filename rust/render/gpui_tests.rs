@@ -1661,3 +1661,14 @@ fn the_windowless_large_tinted_picture_agrees_with_the_native_window() {
         }
     }
 }
+
+#[test]
+fn the_earliest_of_the_frames_that_the_steps_ask_for_counts() {
+    use crate::desktop::window::staged_at;
+    let batch = Batch::new(DisplayList::default(), false);
+    assert_eq!(batch.wake.get(), None);
+    for (wait, first) in [(f64::INFINITY, f64::INFINITY), (0.5, 0.5), (0.1, 0.1), (0.3, 0.1)] {
+        batch.ask(wait);
+        assert_eq!(batch.wake.get(), Some(staged_at() + first));
+    }
+}

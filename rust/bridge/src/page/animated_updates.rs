@@ -35,6 +35,39 @@ fn turning(view: &str) -> Stage {
     Stage::open(&format!("{TURNS}{view}"))
 }
 
+fn entering_below(height: u32) -> Stage {
+    let mut stage = turning(&format!(r##"VStack {{ Spinner() ScrollView {{ VStack(spacing: 0) {{
+        Rect().fill("#00ff00").frame(width: 60, height: {height})
+        if on {{ Rect().fill("#ff0000").frame(width: 20, height: 20) }}
+    }} }}.scrollIndicators(false).frame(width: 100, height: 100) }}.frame(width: 200, height: 200)"##));
+    stage.draw(0., &[]);
+    stage.turn();
+    stage
+}
+
+#[test]
+fn a_view_that_enters_out_of_sight_leaves_a_spinner_to_the_window() {
+    let mut stage = entering_below(240);
+    for time in [0., 0.3, 0.7] {
+        assert_eq!(stage.draw(time, &[]), None, "{time}");
+        assert!(stage.page(|live| live.page.snapshot().unwrap().layout.has_entrances()), "{time}");
+        assert!(!stage.page(|live| live.page.host_motion_schedule().0), "{time}");
+        assert_eq!(crate::page_wait(stage.id, time, true), Some(f64::INFINITY), "{time}");
+    }
+}
+
+#[test]
+fn a_view_that_enters_in_sight_beside_a_spinner_gets_its_frames() {
+    let mut stage = entering_below(40);
+    for time in [0., 0.3, 0.7] {
+        assert!(stage.draw(time, &[]).is_some(), "{time}");
+        assert!(stage.page(|live| live.page.host_motion_schedule().0), "{time}");
+        assert_eq!(crate::page_wait(stage.id, time, true), Some(0.), "{time}");
+    }
+    assert_eq!(stage.draw(1.2, &[]), None);
+    assert_eq!(crate::page_wait(stage.id, 1.2, true), Some(f64::INFINITY));
+}
+
 #[test]
 fn a_recycled_row_starts_with_its_own_look() {
     let mut stage = Stage::ready(r##"

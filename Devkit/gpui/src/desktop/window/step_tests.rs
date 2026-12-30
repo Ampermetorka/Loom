@@ -3705,6 +3705,37 @@ fn the_scroll_thumb_fades_then_stops_without_advancing_the_page() {
 }
 
 #[test]
+fn a_spinner_turns_alone_while_a_scroll_thumb_in_a_rounded_clip_waits_to_fade() {
+    let _guard = exclusive();
+    let document = r##"ZStack(alignment: .topLeading) {
+        VStack(spacing: 0) {
+            ScrollView { Rect().fill("#333639").frame(width: 60, height: 600) }.frame(width: 60, height: 80)
+        }.cornerRadius(16).clip()
+        Spinner().color("#ffffff").frame(width: 40, height: 40).offset(x: 70)
+    }.fillWidth().fillHeight()"##;
+    for scale in [1., 2.] {
+        let [(turned, frames), (whole, reference)] = [false, true].map(|refuses| {
+            REFUSES.set(refuses);
+            let mut stand = PageStand::new(Page { open: open_words, document, ..PAGE }, scale);
+            SCROLL.set(20);
+            stand.0.repaint();
+            let shown = [10.2, 10.4, 10.6, 10.8, 11.05, 11.1, 11.15, 11.2, 11.25, 11.4, 11.6, 11.8].map(|time| {
+                let before = STAGED.get();
+                stand.0.pass(time);
+                (stand.0.pixels(), STAGED.get() - before)
+            });
+            REFUSES.set(false);
+            let (pixels, frames): (Vec<_>, Vec<_>) = shown.into_iter().unzip();
+            (pixels, frames)
+        });
+        assert!(turned.windows(2).all(|pair| pair[0] != pair[1]));
+        assert!(turned == whole);
+        assert_eq!(reference, [1; 12]);
+        assert_eq!(frames, [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0]);
+    }
+}
+
+#[test]
 fn an_opaque_card_over_the_emitter_stops_particle_turns_until_it_leaves() {
     thread_local! { static CARD: Cell<f32> = const { Cell::new(0.) }; }
     extern "C" fn frame(w: f32, h: f32, scale: f32, time: f64) {
