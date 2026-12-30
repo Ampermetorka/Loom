@@ -811,11 +811,16 @@ impl<H: TextHost> Mover<'_, '_, H> {
             let mut delayed = false;
             let mut before = None;
             if !animates || up {
+                let asked = request.aim;
                 if !animates {
-                    request.aim = page.settled_aim(request.aim, e, to);
+                    request.aim = page.settled_aim(asked, e, to);
                 }
                 self.put(page, to.scroll, end);
                 self.settle(page, &request, target, scroll, !animates)?;
+                if request.aim != asked {
+                    request.aim = asked;
+                    self.settle(page, &request, target, scroll, true)?;
+                }
                 self.stick(page, scroll, to.sticks_to_bottom);
                 page.note_reveal(request.aim, scroll);
                 let Some(s) = page.live(scroll).filter(|_| animates) else {

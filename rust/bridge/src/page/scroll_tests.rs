@@ -672,3 +672,30 @@ fn an_instant_scroll_puts_an_unbuilt_row_where_it_was_asked() {
         }
     }
 }
+
+#[test]
+fn an_instant_scroll_shows_the_whole_row_under_a_header_that_shrinks() {
+    use loom_runtime::layout::request::Anchor;
+    let source = |header| format!(r#"
+        state y = 0
+        VStack(spacing: 0) {{
+            Rect().frame(height: {header}).fillWidth()
+            ScrollView(offset: $y) {{ List(spacing: 0) {{ for i in range(60) key i {{
+                Rect().frame(height: 40).fillWidth().id("r\(i)")
+            }} }} }}.grow().id("s")
+        }}.fillWidth().fillHeight()
+    "#);
+    let nearest = Aim::Anchor(Anchor::Nearest, 0.);
+    for header in ["200 - 144 * clamp(y / 140, 0, 1)", "120 - clamp(y, 0, 60)", "200 - 100 * clamp(y / 50, 0, 1)", "120"] {
+        for aim in [nearest, Aim::Reveal(0.)] {
+            let mut view = Pointer::sized(&source(header), 400., 480.);
+            for row in (1..20).chain((0..19).rev()) {
+                view.page.request_scroll(ScrollRequest { id: format!("r{row}"), aim, animated: false });
+                view.step(&[], &[]);
+                view.step(&[], &[]);
+                let (row, list) = (view.drawn(&format!("r{row}")), view.drawn("s"));
+                assert!(row.y >= list.y - 0.5 && row.y + row.height <= list.y + list.height + 0.5, "{header} {aim:?}: {row:?} in {list:?}");
+            }
+        }
+    }
+}
