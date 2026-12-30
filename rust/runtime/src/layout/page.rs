@@ -2648,7 +2648,15 @@ impl PageLayout {
         if kind == Kind::Text {
             if next.effects.is_some() || had_effects {
                 self.text_paths.update(e, next.effects.as_ref().and_then(|fx| fx.text_path()));
-                self.text_rolls.update(e, next.effects.as_ref().and_then(|fx| fx.text_roll()));
+                let roll = next.effects.as_ref().and_then(|fx| fx.text_roll());
+                let text = if roll.is_none() {
+                    None
+                } else if let Some(Value::String(id)) = last(props, &[TEXT, BINDING, SPANS]) {
+                    Some(fingerprint_str(session.values().string(id)?))
+                } else {
+                    Some(fingerprint_str(&content(session.values(), kind, props)?.0))
+                };
+                self.text_rolls.update(e, roll, text);
             }
             if self.uncovered_texts.holds(e) {
                 let hides = side & side::HIDDEN_WORDS != 0;

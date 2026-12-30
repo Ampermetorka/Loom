@@ -3018,6 +3018,50 @@ ZStack { Text("Along the edge").font(size: 14).frame(width: 140, height: 100).al
 }
 
 #[test]
+fn a_text_roll_stops_when_its_text_changes_but_not_for_tint() {
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let bytes = drawing_document(r##"
+state value = "128"
+state tint = "#ff0000"
+VStack(alignment: .leading) { Text(value).color(tint).roll(at: 10, duration: 1) }.padding(20)
+"##);
+    let surface = Surface { viewport: Size { width: 320., height: 160. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    let mut frame = |now, events: &[Event<'_>]| {
+        page.step(events, &[], Surface { now, ..surface }, &mut Lines).unwrap();
+        page.motion_schedule()
+    };
+    assert!(frame(10., &[]).0);
+    assert!(frame(10.2, &[Event::Set(SlotId(1), Input::Text("#00ff00"))]).0);
+    assert_eq!(frame(10.4, &[Event::Set(SlotId(0), Input::Text("129"))]), (false, f64::INFINITY));
+    assert_eq!(frame(10.5, &[]), (false, f64::INFINITY));
+}
+
+#[test]
+fn a_text_roll_keeps_moving_for_a_span_tint_and_restarts_at_a_new_time() {
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let bytes = drawing_document(r##"
+state value = "128"
+state tint = "#ff0000"
+state start = 10.0
+VStack(alignment: .leading) { Text(spans: [["text": value, "color": tint]]).roll(at: start, duration: 1) }.padding(20)
+"##);
+    let surface = Surface { viewport: Size { width: 320., height: 160. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    let mut frame = |now, events: &[Event<'_>]| {
+        page.step(events, &[], Surface { now, ..surface }, &mut Lines).unwrap();
+        page.motion_schedule()
+    };
+    assert!(frame(10., &[]).0);
+    assert!(frame(10.2, &[Event::Set(SlotId(1), Input::Text("#00ff00"))]).0);
+    assert_eq!(frame(10.4, &[Event::Set(SlotId(0), Input::Text("129"))]), (false, f64::INFINITY));
+    assert_eq!(frame(10.5, &[]), (false, f64::INFINITY));
+    assert!(frame(11., &[Event::Set(SlotId(2), Input::Double(11.))]).0);
+    assert!(frame(11.5, &[]).0);
+    assert_eq!(frame(12., &[]), (false, f64::INFINITY));
+}
+
+#[test]
 fn changing_a_scaled_label_shapes_the_destination_text_before_the_move() {
     use loom_render::page_text::PageText;
     use loom_runtime::{

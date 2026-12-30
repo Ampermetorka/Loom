@@ -100,6 +100,7 @@ struct Run {
 #[derive(Default)]
 struct Track {
     spec: Option<Spec>,
+    text: Option<u64>,
     played: f64,
     run: Option<Run>,
     shown: Option<TextRoll>,
@@ -142,10 +143,13 @@ pub(crate) struct TextRolls {
 }
 
 impl TextRolls {
-    pub(crate) fn update(&mut self, element: u32, spec: Option<&Spec>) {
+    pub(crate) fn update(&mut self, element: u32, spec: Option<&Spec>, text: Option<u64>) {
         if spec.is_some() {
             let track = self.tracks.entry(element).or_default();
-            if track.spec.as_ref() != spec { track.native = false; }
+            let replaced = track.text.is_some() && track.text != text;
+            track.text = text;
+            if replaced { track.run = None; }
+            if replaced || track.spec.as_ref() != spec { track.native = false; }
             track.spec = spec.cloned();
         } else if !self.tracks.is_empty() && let Some(track) = self.tracks.get_mut(&element) {
             track.spec = None;
@@ -232,7 +236,7 @@ mod tests {
     fn a_roll_waits_for_its_delay_and_plays_each_start_once() {
         let mut rolls = TextRolls::default();
         let mut shown = |spec: Option<Spec>, now: f64, media_offset: f64| {
-            rolls.update(3, spec.as_ref());
+            rolls.update(3, spec.as_ref(), None);
             let changed = rolls.tick(Stage { media_offset, ..Stage::at(now) }, &ViewClocks::default(), &Tree::default());
             (rolls.tracks[&3].shown.map(|roll| (roll.at, roll.progress)), changed, rolls.moving)
         };
@@ -265,7 +269,7 @@ mod tests {
     fn a_roll_goes_on_from_where_its_clock_is_moved_to() {
         let mut rolls = TextRolls::default();
         for element in [3, 4] {
-            rolls.update(element, Some(&spec(10., 0., false)));
+            rolls.update(element, Some(&spec(10., 0., false)), None);
         }
         let mut progress = |now: f64, by: f64| {
             rolls.move_on(by, |element| element == 3);
