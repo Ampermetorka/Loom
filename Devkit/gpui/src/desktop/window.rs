@@ -1193,7 +1193,8 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
             refresh_cursor(window, cx);
         }
         scene.reuse_overlay_layers(&shown.scene);
-        SHOWN.set(Some(Shown { scene, source, ..shown }));
+        let steps = shown.steps.filter(|_| scene.len() == shown.scene.len());
+        SHOWN.set(Some(Shown { scene, source, steps, ..shown }));
         surface::unchanged();
         frame_log::shown(None);
         settle(window, cx);

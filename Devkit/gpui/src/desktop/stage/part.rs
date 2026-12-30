@@ -1027,6 +1027,18 @@ impl Scene {
         (due || self.visible_cycles().next().is_some()) && self.same_cycle_colors(previous.time)
     }
 
+    pub(super) fn same_blink(&self, other: &Self, end: usize) -> bool {
+        let ([a], [b]) = (self.parts.as_slice(), other.parts.as_slice()) else { return false };
+        let blink = |part: &Part| matches!(part.draw, Draw::Quad(TimedQuad { clock: QuadClock::Blink(_), .. }));
+        if !blink(a) || !blink(b) || a.items.start != b.items.start || b.items.end > end { return false; }
+        let caret = self.look(a).0;
+        matches!(caret, [] | [Item { shape: Shape::Quad(_, _, super::Fill::Solid(_), ..), .. }])
+            && caret == other.look(b).0
+            && self.items()[..a.items.start] == other.items()[..b.items.start]
+            && self.items()[a.items.end..] == other.items()[b.items.end..end]
+            && self.stops() == other.stops()
+    }
+
     pub(super) fn parts_alike(&self, other: &Self) -> bool {
         self.parts.len() == other.parts.len() && self.parts.iter().zip(&other.parts).all(|(a, b)| a.items == b.items && self.look(a) == other.look(b))
     }
@@ -1165,4 +1177,34 @@ fn a_scroll_samples_a_caret_at_its_transition_before_the_idle_wakeup() {
         scene = scene.step(start + after).unwrap();
         assert_eq!(!scene.look(&scene.parts[0]).0.is_empty(), visible);
     }
+}
+
+#[test]
+fn restarting_a_visible_caret_beside_a_gradient_only_changes_its_deadline() {
+    use super::{begin, end, loom_gradient, loom_gradient_stop, loom_quad, rect};
+    use loom_render::runtime::HostedBlink;
+
+    let _guard = crate::desktop::media::tests::exclusive();
+    let start = staged_at();
+    let arrange = |ink, elapsed| {
+        begin(rect(0., 0., 100., 60.), 1.);
+        loom_gradient(45.);
+        loom_gradient_stop(0., ink);
+        loom_gradient_stop(1., 0x4080c0ff);
+        loom_quad(0., 0., 40., 60., 0., 0., 0., 0., 0, 0., 0);
+        loom_quad(70., 10., 2., 20., 0., 0., 0., 0., 0x00ffffff, 0., 0);
+        stage(|s| s.put_blink(1, HostedBlink { color: 0x00ffffff, elapsed, interval: 0.5 }));
+        loom_quad(80., 0., 8., 20., 0., 0., 0., 0., 0xffcc00ff, 0., 0);
+        end()
+    };
+    let color = 0x102030ff;
+    let mut scene = arrange(color, 0.);
+    let mut changes = 0;
+    for tick in 1..=6 {
+        scene = scene.step(start + 0.5 * f64::from(tick) + 0.02).unwrap();
+        changes += usize::from(!arrange(color, 0.).looks_like(&scene));
+        assert!(arrange(color, 0.5 * f64::from(tick)).looks_like(&scene));
+        assert!(!arrange(0x801020ff, 0.).looks_like(&scene));
+    }
+    assert_eq!(changes, 3);
 }

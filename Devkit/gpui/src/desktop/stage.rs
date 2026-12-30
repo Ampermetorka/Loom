@@ -636,13 +636,14 @@ pub fn turn_parts(source: &Scene, time: f64, cx: &mut gpui::App, window: &mut Wi
 
 impl Scene {
     pub fn looks_like(&self, other: &Self) -> bool {
-        !self.handing_over() && !other.handing_over() && self.scroll_alike(other)
-            && self.cycles_alike(other)
-            && self.parts_alike(other)
-            && match (&self.frame, &other.frame) {
-                (Some(a), Some(b)) if Rc::ptr_eq(a, b) => true,
-                _ => self.items_alike(other) && self.stops() == other.stops(),
-            }
+        if self.handing_over() || other.handing_over() || !self.scroll_alike(other) || !self.cycles_alike(other) { return false; }
+        if !self.parts_alike(other) {
+            return self.scroll.is_none() && self.frame.as_ref().is_none_or(|f| f.cycles.is_empty()) && self.same_blink(other, other.items().len());
+        }
+        match (&self.frame, &other.frame) {
+            (Some(a), Some(b)) if Rc::ptr_eq(a, b) => true,
+            _ => self.items_alike(other) && self.stops() == other.stops(),
+        }
     }
 
     pub(super) fn cursor_differs(&self, other: &Self) -> bool {
