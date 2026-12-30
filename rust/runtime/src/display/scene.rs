@@ -2154,6 +2154,7 @@ impl PageLayout {
         if let Some(again) = moved.wake
             && wake.is_none_or(|old| again < old)
             && !(moved.only_repeats && self.quiet_repeat(e, kind, own, scope))
+            && !(kind == Kind::Spacer && is_free && self.quiet_spacer(e, own, scope))
         {
             *wake = Some(again);
         }
@@ -2200,6 +2201,18 @@ impl PageLayout {
     fn keeps_opacity_layer(&self, e: u32, kind: Kind) -> bool {
         self.native_loops && kind == Kind::Rect && self.layout.tree.n(e).name != NIL
             && self.paints[e as usize].opacity == 0. && self.layout.tree.n(e).kids.count == 0
+    }
+
+    fn quiet_spacer(&self, e: u32, own: Frame, scope: &Scope) -> bool {
+        if own.width != 0. || own.height != 0. || self.layout.tree.n(e).kids.count != 0 {
+            return false;
+        }
+        let Some(fx) = self.effects.get(&e) else { return false };
+        let Some(motion) = self.movers.motions.get(&e) else { return false };
+        let Some(keys) = motion.playing().map(|track| &track.source) else { return false };
+        fx.only_motions() && !motion.lent && !motion.has_running_tracks()
+            && keys.is_only_numbers() && keys.plays_plainly() && !keys.animates_size() && !keys.paints()
+            && !self.movers.clocks.above(&self.layout.tree, e) && self.stands_free(e, Some(fx), own, scope)
     }
 
     fn quiet_repeat(&self, e: u32, kind: Kind, own: Frame, scope: &Scope) -> bool {
