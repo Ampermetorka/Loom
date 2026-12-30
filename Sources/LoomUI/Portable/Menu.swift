@@ -112,6 +112,7 @@ public final class LoomMenuPresenter {
     private let entries: [LoomMenuEntry]
     private let makeContent: (Value) -> LoomView
     private(set) var levels: [Level] = []
+    private var mountingLevels = 0
     private var host: LoomMenuWindow?
     private var topPanelShown = false
     private weak var parentWindow: LoomHostWindow?
@@ -256,6 +257,8 @@ public final class LoomMenuPresenter {
             if name != "menuPick", name != "menuOpen" { if self.onEvent?(name, args) == true { self.closeAll() }; return }
             if let index = args.first?.asInt { self.activate(level, row: index, byMouse: name == "menuPick") }
         }
+        mountingLevels += 1
+        defer { mountingLevels -= 1 }
         let step = hand(entries, at: levels.count, parentRow: parentRow, from: mouse)
         onLevel?(content, source)
         return (level, step)
@@ -394,7 +397,12 @@ public final class LoomMenuPresenter {
             }
         }
         apply(step)
-        apply(step, to: step.action == 3 ? active : level, dismissing: false)
+        let immediate = step.action == 7 && step.reveals && mountingLevels == 0
+            && level.entries.indices.contains(step.selected) && level.entries[step.selected].hasSubmenu
+        if immediate, let id = level.content.firstScroll()?.scrollInstance {
+            _ = level.content.runtime.request([.string("scrollFlight"), .int(Int(truncatingIfNeeded: id)), .bool(false)], observing: true)
+        }
+        apply(step, to: step.action == 3 ? active : level, dismissing: false, animated: !immediate)
         switch step.action {
         case 0: return false
         case 2: closeAll()

@@ -27,7 +27,7 @@ class DocumentMenuCase: DocumentsCase {
     var menu: DocumentMenu? { Desktop.window.menu.flatMap { $0.isShown ? $0 : nil } }
     var levels: [LoomMenuPresenter.Level] { menu?.presenter.levels ?? [] }
 
-    func open(_ source: String, rightToLeft: Bool = false) throws {
+    func open(_ source: String, rightToLeft: Bool = false, showingMenu: Bool = false) throws {
         try write("page", "import ui\n" + source)
         var options = ["--prelude", folder.appendingPathComponent("prelude.loom").path]
         if rightToLeft {
@@ -42,6 +42,7 @@ class DocumentMenuCase: DocumentsCase {
             return true
         }
         draw()
+        if showingMenu { openMenu() }
     }
 
     func page(_ items: String) -> String {
@@ -102,8 +103,7 @@ class DocumentMenuCase: DocumentsCase {
 
 final class DocumentMenuTests: DocumentMenuCase {
     func testARightClickOpensTheMenuAndAPickRunsItsHandler() throws {
-        try open(page(actions))
-        openMenu()
+        try open(page(actions), showingMenu: true)
         XCTAssertEqual(titles(), ["Reply", "", "Info", "Pin", "Mute", "Delete"])
         XCTAssertEqual(try box().minX, spot.x + 2, accuracy: 0.5)
         XCTAssertEqual(try box().minY, spot.y, accuracy: 0.5)
@@ -120,8 +120,7 @@ final class DocumentMenuTests: DocumentMenuCase {
     }
 
     func testAClickOutsideOnlyClosesTheMenu() throws {
-        try open(page(actions))
-        openMenu()
+        try open(page(actions), showingMenu: true)
         XCTAssertEqual(delivered(), ["opened"])
         click(try middle(0, 3))
         click(CGPoint(x: 440, y: 380))
@@ -152,8 +151,7 @@ final class DocumentMenuTests: DocumentMenuCase {
         let wasDark = SystemTheme.isDark
         SystemTheme.isDark = false
         defer { SystemTheme.isDark = wasDark }
-        try open(page(actions))
-        openMenu()
+        try open(page(actions), showingMenu: true)
         try keys("down", "down", "right")
         XCTAssertEqual(levels.count, 2)
         for dark in [true, false] {
@@ -178,8 +176,7 @@ final class DocumentMenuTests: DocumentMenuCase {
     }
 
     func testRestingOnARowOpensItsSubmenuAndLeavingClosesIt() throws {
-        try open(page(actions))
-        openMenu()
+        try open(page(actions), showingMenu: true)
         move(to: try middle(0, 4))
         XCTAssertEqual(levels.count, 1)
         rest(0.25)
@@ -245,18 +242,11 @@ final class DocumentMenuTests: DocumentMenuCase {
     }
 
     func testTheKeyboardWalksTheMenuAndItsSubmenu() throws {
-        try open(page(actions))
-        openMenu()
-        try keys("down")
-        XCTAssertEqual(selected(), [0])
-        try keys("down")
-        XCTAssertEqual(selected(), [4])
-        try keys("right")
-        XCTAssertEqual(selected(), [4, 0])
-        try keys("left")
-        XCTAssertEqual(selected(), [4])
-        try keys("up", "up")
-        XCTAssertEqual(selected(), [5])
+        try open(page(actions), showingMenu: true)
+        for (key, rows) in [("down", [0]), ("down", [4]), ("right", [4, 0]), ("left", [4]), ("up", [0]), ("up", [5])] as [(String, [Int?])] {
+            try keys(key)
+            XCTAssertEqual(selected(), rows, key)
+        }
         try keys("down", "down", "enter", "down", "enter")
         XCTAssertEqual(delivered(), ["opened", "pick 1440", "closed"])
         openMenu()
@@ -265,11 +255,19 @@ final class DocumentMenuTests: DocumentMenuCase {
         try keys("escape")
         XCTAssertNil(menu)
         XCTAssertEqual(delivered().suffix(2), ["opened", "closed"])
+        size = CGSize(width: 900, height: 200)
+        let rows = #""Open in New Window", ["separator": true], "Pin", "Mute", "Mark as Unread", "Preview", ["separator": true], "Archive", ["title": "Add to folder…", "items": ["Work"]]"#
+        for tail in [#"["separator": true], "Clear History", "Delete Chat""#, #""Leave Channel""#] {
+            try open(page("[\(rows), \(tail)]"), showingMenu: true)
+            try keys("down", "down", "down", "down", "down", "down", "down", "right")
+            XCTAssertEqual(selected(), [8, 0])
+            XCTAssertEqual(titles(1), ["Work"])
+            XCTAssertTrue(try box().insetBy(dx: -1, dy: -1).contains(try place(0, "menu.8")))
+        }
     }
 
     func testLettersSelectARowAndShortcutsPickOne() throws {
-        try open(page("[\"Copy\", \"Copy Link\", [\"title\": \"Send\", \"id\": \"send\", \"key\": \"⌘S\"], [\"title\": \"Reply\", \"id\": \"reply\", \"key\": \"⌘R\", \"enabled\": false]]"))
-        openMenu()
+        try open(page("[\"Copy\", \"Copy Link\", [\"title\": \"Send\", \"id\": \"send\", \"key\": \"⌘S\"], [\"title\": \"Reply\", \"id\": \"reply\", \"key\": \"⌘R\", \"enabled\": false]]"), showingMenu: true)
         for letter in ["c", "o", "p", "y"] { type(letter) }
         XCTAssertEqual(selected(), [0])
         type(" ")
@@ -390,8 +388,7 @@ final class DocumentMenuTests: DocumentMenuCase {
     func testRowsWithoutAnIDSeparatorsAndEmptyParts() throws {
         try open(page("""
         [["separator": true], ["title": "More", "id": nil, "items": ["Inner"]], ["separator": true], ["separator": true], ["title": "Empty", "omitEmpty": true, "items": []], ["title": "Film", "media": "video"], ["title": "Last", "id": nil, "enabled": nil, "picks": nil], ["title": "Stays", "picks": false], ["separator": true]]
-        """))
-        openMenu()
+        """), showingMenu: true)
         XCTAssertEqual(titles(), ["More", "", "Last", "Stays"])
         click(try middle(0, 3))
         XCTAssertNotNil(menu)
@@ -406,8 +403,7 @@ final class DocumentMenuTests: DocumentMenuCase {
         defer { Screen.isWindowActive = active }
         var isActive = true
         Screen.isWindowActive = { isActive }
-        try open(page("[\"One\"]"))
-        openMenu()
+        try open(page("[\"One\"]"), showingMenu: true)
         XCTAssertNotNil(menu)
         isActive = false
         draw()
@@ -504,8 +500,7 @@ final class DocumentMenuRowsTests: DocumentMenuCase {
         on picked(id) { emit("pick", id) }
         on slid(id, v, final) { rate = v; emit("slide", id, round(v * 100), final); ui.menuUpdate(rows(v)) }
         Rect().fillWidth().fillHeight().onMenu { ui.menu("picked", rows(rate), "", ["slide": "slid"]) }
-        """)
-        openMenu()
+        """, showingMenu: true)
         try keys("down")
         XCTAssertEqual(selected(), [3], "a slider and a text take no selection")
         let track = try place(0, "menu.slider.0"), y = track.midY
@@ -561,8 +556,7 @@ final class DocumentMenuRowsTests: DocumentMenuCase {
         on hovered(id) { emit("hover", id) }
         on picked(id) { }
         Rect().fillWidth().fillHeight().onMenu { ui.menu("picked", [["title": "Note", "id": "note", "hover": true], ["title": "Silent", "id": "silent"]], "hovered") }
-        """)
-        openMenu()
+        """, showingMenu: true)
         move(to: try middle(0, 0))
         rest(0.2)
         move(to: try middle(0, 1))
@@ -622,8 +616,7 @@ final class DocumentMenuRowsTests: DocumentMenuCase {
         on picked(id) { emit("pick", id) }
         on loadMore(target) { emit("more", target ?? "root"); if rows == 40 { rows = 60; ui.menuUpdate(list(60)) } }
         Rect().fillWidth().fillHeight().onMenu { ui.menu("picked", list(rows), "", ["more": "loadMore"]) }
-        """)
-        openMenu()
+        """, showingMenu: true)
         let inside = CGPoint(x: try box().midX, y: try box().midY)
         scroll(Float(inside.x), Float(inside.y), 0, -40, true)
         draw()
@@ -637,16 +630,14 @@ final class DocumentMenuRowsTests: DocumentMenuCase {
 
     func testTitlesDetailsBadgesAndSpans() throws {
         let long = "This is a deliberately long menu item title that exceeds thirty characters"
-        try open(page("[[\"title\": \"\(long)\", \"id\": \"a\"]]"))
-        openMenu()
+        try open(page("[[\"title\": \"\(long)\", \"id\": \"a\"]]"), showingMenu: true)
         let short = try box().width
         XCTAssertEqual(texts(), [String(long.prefix(27)) + "..."])
         try open(page("""
         [["title": "\(long)", "id": "full", "full": true], ["title": "Broken", "slider": ["min": 2, "max": 1]], ["title": "Account", "id": "sub", "subtitle": "Secondary info"],
          ["title": "Loading", "accessory": ["spinner": true, "width": 16, "height": 16]], ["title": "Unread", "accessory": ["text": "3"]], ["title": "\(long) \(long)", "wrap": 200],
          ["id": "rich", "spans": [["text": "Bold", "weight": "bold", "color": "accent"], ["text": " item"]]]]
-        """))
-        openMenu()
+        """), showingMenu: true)
         XCTAssertEqual(titles(), [long, "Account", "Loading", "Unread", long + " " + long, "Bold item"])
         XCTAssertGreaterThan(try box().width, short)
         XCTAssertLessThanOrEqual(try box().maxX, size.width)
