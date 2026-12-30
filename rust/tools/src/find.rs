@@ -449,6 +449,12 @@ mod tests {
         }
     }
     #[test]
+    fn ranking_uses_characters_instead_of_unicode_scalars() {
+        let strings = [("a👩‍👧".to_owned(), "emoji".to_owned()), ("abc".to_owned(), "text".to_owned())]
+            .into_iter().collect();
+        assert_eq!(matching("a", &strings, 1), [("a👩‍👧", "emoji")]);
+    }
+    #[test]
     fn rank_length_key_and_unicode_matches() {
         let table = |pairs: &[(&str, &str)]| {
             pairs

@@ -1,4 +1,4 @@
-use loom_strings::{canonical, order};
+use loom_strings::{canonical, characters, order};
 use std::collections::HashMap;
 
 pub fn matching<'a>(
@@ -45,7 +45,7 @@ pub fn matching<'a>(
         }
         matches.push((
             rank,
-            canonical(name).chars().count(),
+            characters(name).count(),
             name.as_str(),
             text.as_str(),
         ))
