@@ -186,7 +186,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     static var isOn = true
     private final class OpeningText {
         let key: TextKey, theme: Int
-        var metrics: [CGFloat: (CGSize, Bool?)] = [:]
+        var metrics: [CGFloat: (CGSize, Bool?, CGFloat?)] = [:]
         private(set) var boxes: [TextBox] = []
         var raster: (size: CGSize, scale: CGFloat, color: LoomColor, gravity: CALayerContentsGravity, image: LoomPixelImage)?
         init(_ key: TextKey, _ theme: Int) { self.key = key; self.theme = theme }
@@ -595,34 +595,31 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             }
             results.reserveCapacity(count); jobs.reserveCapacity(count)
             for _ in 0 ..< count {
-                guard let wc = request.byte().map(Int.init), let ideal = request.byte() else { return nil }
-                var ws: [CGFloat] = []
-                if wc > 0 { ws.reserveCapacity(wc); for _ in 0 ..< wc { guard let w = request.double() else { return nil }; ws.append(w.isFinite ? max(0, CGFloat(w).rounded(.down)) : .greatestFiniteMagnitude) } }
-                guard let len = request.count(), var sub = request.slice(len) else { return nil }
-                var style = Style(), key: TextKey?
-                if let leaf = sub.readLeaf(into: &style), !style.hasCounter {
-                    let k = ts.key(style, font: leaf.font, foreground: leaf.foreground)
-                    if !mainOnly || (k.host == nil && LoomHostText.id(k.spans) == nil) { key = k }
-                }
+                guard let wc = request.byte(), wc <= 1, let ideal = request.byte() else { return nil }
+                let width = wc == 1 ? request.double().map { $0.isFinite ? max(0, CGFloat($0).rounded(.down)) : .greatestFiniteMagnitude } : nil
+                guard wc == 0 || width != nil, let len = request.count(), var sub = request.slice(len) else { return nil }
+                var style = Style()
+                var key = sub.readLeaf(into: &style).flatMap { style.hasCounter ? nil : ts.key(style, font: $0.font, foreground: $0.foreground) }
+                if mainOnly, let k = key, k.host != nil || LoomHostText.id(k.spans) != nil { key = nil }
                 let entry = isLive ? nil : key.flatMap(openingText)
                 if ideal != 0 { results.append((key, entry, .greatestFiniteMagnitude)) }
-                for w in ws { results.append((key, entry, w)) }
-                if let key, entry == nil || (ideal != 0 && entry?.metrics[.greatestFiniteMagnitude] == nil) || ws.contains(where: { entry?.metrics[$0] == nil }) {
-                    if ideal == 0 && !ws.isEmpty { exact.insert(jobs.count) }; jobs.append((key, ws))
-                }
+                if let width { results.append((key, entry, width)) }
+                guard let key, entry == nil || (ideal != 0 && entry?.metrics[.greatestFiniteMagnitude] == nil) || width.map({ entry?.metrics[$0] == nil }) == true else { continue }
+                if ideal == 0 && width != nil { exact.insert(jobs.count) }
+                jobs.append((key, width.map { [$0] } ?? []))
             }
             if !jobs.isEmpty { ts.prepare(jobs, exact: exact) }
-            var out: [UInt8] = []; out.reserveCapacity(results.count * 17)
+            var out: [UInt8] = []; out.reserveCapacity(results.count * 25)
             for (key, entry, width) in results {
                 var metric = entry?.metrics[width]
                 if metric == nil, let key, let box = ts.cachedBox(key, width: width) {
-                    metric = (box.size, ts.textBrokeLines(box))
+                    metric = (box.size, ts.textBrokeLines(box), box.origins.first?.y)
                     if let entry, entry.metrics.count < 4 { entry.metrics[width] = metric }
                 }
-                let w = Double(metric?.0.width ?? -1).bitPattern, h = Double(metric?.0.height ?? -1).bitPattern
-                for s in stride(from: 0, to: 64, by: 8) { out.append(UInt8(truncatingIfNeeded: w &>> s)) }
-                for s in stride(from: 0, to: 64, by: 8) { out.append(UInt8(truncatingIfNeeded: h &>> s)) }
-                let b = metric?.1; out.append(b == true ? 2 : b == false ? 1 : 0)
+                for value in [metric?.0.width ?? -1, metric?.0.height ?? -1, metric?.2 ?? -1] {
+                    for shift in stride(from: 0, to: 64, by: 8) { out.append(UInt8(truncatingIfNeeded: Double(value).bitPattern &>> shift)) }
+                }
+                out.append(metric?.1 == true ? 2 : metric?.1 == false ? 1 : 0)
             }
             return out
         default: return nil

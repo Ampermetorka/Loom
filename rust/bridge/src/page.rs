@@ -468,15 +468,17 @@ impl TextSample {
 struct TextCache {
     first: TextSample,
     extra: Vec<TextSample>,
+    ideal_baseline: Option<f64>,
     next_evict: u8,
 }
 
 impl TextCache {
     #[inline]
-    fn new(sample: TextSample) -> Self {
+    fn new(sample: TextSample, baseline: Option<f64>) -> Self {
         Self {
             first: sample,
             extra: Vec::new(),
+            ideal_baseline: baseline.filter(|_| sample.is_ideal()),
             next_evict: 0,
         }
     }
@@ -507,7 +509,10 @@ impl TextCache {
         None
     }
 
-    fn put(&mut self, sample: TextSample) {
+    fn put(&mut self, sample: TextSample, baseline: Option<f64>) {
+        if sample.raw_width == f64::INFINITY || self.ideal_baseline.is_none() && sample.is_ideal() {
+            self.ideal_baseline = baseline;
+        }
         if self.extra.len() < 4 {
             self.extra.push(sample);
         } else {
@@ -609,7 +614,7 @@ impl Hosted {
         self.asker.ask_with(kind, &mut self.scratch, input::size)
     }
 
-    fn text_sizes(&mut self) -> Option<([f64; 2], Option<bool>)> {
+    fn text_sizes(&mut self) -> Option<([f64; 2], Option<bool>, Option<f64>)> {
         self.asker.ask_with(host::TEXT, &mut self.scratch, input::text_size)
     }
 
@@ -690,7 +695,7 @@ impl Hosted {
                 reusable: false,
             });
         }
-        let ([w, h], broke) = if line_breaks != Some(false) { self.text_sizes()? } else { self.asker.ask_with(host::TEXT_SIZE, &mut self.scratch, input::text_size)? };
+        let ([w, h], broke, baseline) = if line_breaks != Some(false) { self.text_sizes()? } else { self.asker.ask_with(host::TEXT_SIZE, &mut self.scratch, input::text_size)? };
         let answer = TextAnswer {
             size: Size { width: w, height: h },
             reusable: true,
@@ -702,11 +707,11 @@ impl Hosted {
             broke,
         };
         if let Some(cache) = self.texts.get_mut(&self.scratch[8..]) {
-            cache.put(sample);
+            cache.put(sample, baseline);
         } else {
             let key: Box<[u8]> = self.scratch[8..].into();
             self.charge(key.len());
-            self.texts.insert(key, TextCache::new(sample));
+            self.texts.insert(key, TextCache::new(sample, baseline));
         }
         if key_width.is_finite()
             && broke == Some(true)
@@ -810,16 +815,24 @@ impl Hosted {
             req[0..4].copy_from_slice(&count_u32.to_le_bytes());
             let asker = self.asker;
             let replied = asker.ask_with(host::TEXT_BATCH, &mut req, |reply| {
-                if reply.len() != expected_results * 17 {
-                    return Some(());
-                }
+                let stride = match reply.len() {
+                    n if n == expected_results * 25 => 25,
+                    n if n == expected_results * 17 => 17,
+                    _ => return Some(()),
+                };
                 let mut at = 0usize;
                 let mut take_one =
                     |hosted: &mut Self, node: u32, line_limit: i64, req_w: f64, elem: &[u8]| {
                         let w = f64::from_le_bytes(reply[at..at + 8].try_into().unwrap());
                         let h = f64::from_le_bytes(reply[at + 8..at + 16].try_into().unwrap());
-                        let tag = reply[at + 16];
-                        at += 17;
+                        let tag = reply[at + stride - 1];
+                        let baseline = if stride == 25 {
+                            let value = f64::from_le_bytes(reply[at + 16..at + 24].try_into().unwrap());
+                            (0.0..=1e7).contains(&value).then_some(value)
+                        } else {
+                            None
+                        };
+                        at += stride;
                         if !(0.0..=1e7).contains(&w) || !(0.0..=1e7).contains(&h) || tag > 2 {
                             return;
                         }
@@ -842,11 +855,11 @@ impl Hosted {
                         hosted.scratch.extend_from_slice(&line_limit.to_le_bytes());
                         hosted.scratch.extend_from_slice(elem);
                         if let Some(cache) = hosted.texts.get_mut(hosted.scratch.as_slice()) {
-                            cache.put(sample);
+                            cache.put(sample, baseline);
                         } else {
                             let key: Box<[u8]> = hosted.scratch.as_slice().into();
                             hosted.charge(key.len());
-                            hosted.texts.insert(key, TextCache::new(sample));
+                            hosted.texts.insert(key, TextCache::new(sample, baseline));
                         }
                         if req_w.is_finite() && broke == Some(true) && node != u32::MAX {
                             hosted.note_wrapped_width(node, req_w);
@@ -889,7 +902,7 @@ impl Hosted {
         {
             return Some(known.size);
         }
-        let ([width, height], broke) = self.text_sizes()?;
+        let ([width, height], broke, baseline) = self.text_sizes()?;
         let size = Size { width, height };
         let sample = TextSample {
             raw_width: f64::INFINITY,
@@ -901,11 +914,11 @@ impl Hosted {
             broke,
         };
         if let Some(cache) = self.texts.get_mut(&self.scratch[8..]) {
-            cache.put(sample);
+            cache.put(sample, baseline);
         } else {
             let key: Box<[u8]> = self.scratch[8..].into();
             self.charge(key.len());
-            self.texts.insert(key, TextCache::new(sample));
+            self.texts.insert(key, TextCache::new(sample, baseline));
         }
         Some(size)
     }
@@ -1123,7 +1136,7 @@ impl TextHost for Measurements {
         for value in [frame.x, frame.y, frame.width, frame.height, width] {
             host.scratch.extend_from_slice(&value.to_le_bytes());
         }
-        let ([w, h], broke) = host.asker.ask_with(host::PROJECTED_LEAF, &mut host.scratch, input::text_size)?;
+        let ([w, h], broke, _) = host.asker.ask_with(host::PROJECTED_LEAF, &mut host.scratch, input::text_size)?;
         if text.is_some() { host.last_broke = Some((item.identity, broke)); }
         Some(Size { width: w, height: h })
     }
@@ -1283,7 +1296,20 @@ impl TextHost for Measurements {
     }
 
     fn text_baseline(&mut self, session: &Session<'_>, instance: u32) -> Option<f64> {
-        Some(self.hosted.as_mut()?.control_metric(host::BASELINE, instance, 0.0, session)?.height)
+        let host = self.hosted.as_mut()?;
+        let item = session.instances().get(instance as usize)?;
+        let limit = item.properties.slice(session.properties())?.iter().rev()
+            .find(|p| p.key == 27 && p.action.is_none())
+            .and_then(|p| session.values().integer(p.value))
+            .unwrap_or(0);
+        host.reset_scratch();
+        host.scratch.extend_from_slice(&limit.to_le_bytes());
+        host::append_text_measure(session, instance, &mut host.scratch)?;
+        if let Some(baseline) = host.texts.get(host.scratch.as_slice()).and_then(|cache| cache.ideal_baseline)
+        {
+            return Some(baseline);
+        }
+        Some(host.control_metric(host::BASELINE, instance, 0.0, session)?.height)
     }
 
     fn field_baseline(&mut self, session: &Session<'_>, instance: u32, height: f64) -> Option<f64> {
@@ -4069,13 +4095,65 @@ VStack {
         let margin = 24.0 * 352.0 / 370.0;
         for width in [42.0, 49.0] {
             let answer = TextAnswer { size: Size { width, height: 17.0 }, reusable: true };
-            let cache = TextCache::new(TextSample { raw_width: f64::INFINITY, floored_width: f64::INFINITY, answer, broke: Some(false) });
+            let cache = TextCache::new(TextSample { raw_width: f64::INFINITY, floored_width: f64::INFINITY, answer, broke: Some(false) }, None);
             let offered = (width + margin) - margin;
             assert!(offered < width);
             assert_eq!(floored_text_width(offered), width);
             assert!(cache.find(offered, floored_text_width(offered)).is_some());
         }
         assert_eq!([41.0, 41.5, 41.999].map(floored_text_width), [41.0; 3]);
+    }
+
+    #[test]
+    fn text_baselines_reuse_only_the_ideal_measurement_of_the_same_text() {
+        extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
+            let mut bytes = b"LPI1\x06\x04\0\0\0".to_vec();
+            for number in [60.0f64, 18.0] {
+                bytes.push(4);
+                bytes.extend(number.to_le_bytes());
+            }
+            bytes.extend([1, 4]);
+            bytes.extend(13.5f64.to_le_bytes());
+            match kind {
+                host::TEXT => { host::answer(request, Some(&bytes)); }
+                host::TEXT_BATCH => {
+                    let mut batch = Vec::new();
+                    for value in [60.0f64, 18.0, 13.5] {
+                        batch.extend(value.to_le_bytes());
+                    }
+                    batch.push(1);
+                    host::answer(request, Some(&batch));
+                }
+                _ => {}
+            }
+        }
+        let bytes = motion_tests::test_document(r#"VStack { Text("first") Text("second") Text("third") }"#);
+        let surface = surface(Input::List(&[64,32,0,1,1,0,0,0].map(Input::Int))).unwrap();
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Measurements::default()).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let session = snapshot.session;
+        let mut texts = session.instances().iter().enumerate()
+            .filter(|(_, item)| item.kind == loom_runtime::layout::tree::Kind::Text as u8)
+            .map(|(i, _)| i as u32);
+        let first = texts.next().unwrap();
+        let second = texts.next().unwrap();
+        let third = texts.next().unwrap();
+        let mut metrics = Measurements { hosted: Some(Hosted::new(host::Asker::new(0, measure), false)), ..Default::default() };
+        let narrow = TextItem { instance: first, line_limit: 0, text: "first" };
+        metrics.hosted.as_mut().unwrap().text(&narrow, 20., session, None).unwrap();
+        assert_eq!(metrics.text_baseline(session, first), None);
+        let wide = TextItem { instance: third, line_limit: 0, text: "third" };
+        metrics.hosted.as_mut().unwrap().text(&wide, 80., session, None).unwrap();
+        assert_eq!(metrics.text_baseline(session, third), Some(13.5));
+        metrics.hosted.as_mut().unwrap().text(&narrow, f64::INFINITY, session, None).unwrap();
+        assert_eq!(metrics.text_baseline(session, first), Some(13.5));
+        for width in [15., 12., 9., 7., 4.] {
+            metrics.hosted.as_mut().unwrap().text(&narrow, width, session, None).unwrap();
+        }
+        assert_eq!(metrics.text_baseline(session, first), Some(13.5));
+        assert_eq!(metrics.text_baseline(session, second), None);
+        metrics.prepare_texts(&[TextPrep { instance: second, line_limit: 0, width: f64::INFINITY, exact: true }], session);
+        assert_eq!(metrics.text_baseline(session, second), Some(13.5));
     }
 
     #[test]
@@ -4089,7 +4167,7 @@ VStack {
             floored_width: floored_text_width(120.4),
             answer: single,
             broke: Some(false),
-        });
+        }, None);
         let hit = |got: Option<(TextAnswer, Option<bool>)>| {
             got.map(|(a, b)| (a.size.width, a.size.height, a.reusable, b))
         };
@@ -4110,7 +4188,7 @@ VStack {
                     reusable: true,
                 },
                 broke: Some(true),
-            });
+            }, None);
         }
         assert_eq!(cache.extra.len(), 4);
     }
