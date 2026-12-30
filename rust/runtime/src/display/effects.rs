@@ -1281,34 +1281,30 @@ impl Effects {
         if !tree.properties.iter().any(|p| p.key == key::BLEND) {
             return Vec::new();
         }
-        let mut parents = vec![Vec::new(); tree.nodes.len()];
+        let mut reached = Vec::with_capacity(tree.nodes.len());
+        reached.push((None, document.root.0 as usize));
+        let mut read = 0;
+        while let Some(&(_, id)) = reached.get(read) {
+            let children = tree.nodes[id].children.slice(&tree.children).unwrap_or_default();
+            reached.extend(children.iter().map(|child| (Some(id), child.0 as usize)));
+            read += 1;
+        }
         let mut paths = vec![crate::document::BlendPath::default(); tree.nodes.len()];
-        let mut pending = Vec::new();
-        for (i, node) in tree.nodes.iter().enumerate() {
+        for (parent, id) in reached.into_iter().rev() {
+            let (node, path) = (&tree.nodes[id], &mut paths[id]);
+            let mut cuts = path.holds_cut && Kind::from_code(node.kind).is_some_and(Kind::transparent);
             for p in node.properties.slice(&tree.properties).unwrap_or_default().iter().filter(|p| p.key == key::BLEND) {
-                let cuts = match p.value {
+                path.blends = true;
+                cuts |= match p.value {
                     PropertyValue::Constant(Value::String(id)) => matches!(document.constants.string(id).and_then(mixing),
                         Some(Mixing::Copy | Mixing::SourceOut | Mixing::DestinationOut)),
                     PropertyValue::Constant(_) => false,
                     _ => true,
                 };
-                paths[i].blends = true;
-                pending.push((i, cuts));
             }
-            for child in node.children.slice(&tree.children).unwrap_or_default() {
-                if let Some(list) = parents.get_mut(child.0 as usize) {
-                    list.push(i);
-                }
-            }
-        }
-        while let Some((child, cuts)) = pending.pop() {
-            for &parent in &parents[child] {
-                let path = &mut paths[parent];
-                if !path.blends || cuts && !path.holds_cut {
-                    path.blends = true;
-                    path.holds_cut |= cuts;
-                    pending.push((parent, cuts && Kind::from_code(tree.nodes[parent].kind).is_some_and(Kind::transparent)));
-                }
+            if path.blends && let Some(parent) = parent {
+                paths[parent].blends = true;
+                paths[parent].holds_cut |= cuts;
             }
         }
         paths
@@ -1956,6 +1952,46 @@ impl Effects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_block_knows_what_blends_inside_it_in_any_order_of_the_blocks() {
+        let [nothing, multiply, copy, source_out, destination_out] = [0, 1, 2, 3, 4].map(|text| [86, 0, 5, text]);
+        let told = |blocks: &[(Kind, &[u8], &[u8])], root: usize| {
+            let mut bytes = b"LOOM\x01\0\x05\0\x08multiply\x04copy\x09sourceOut\x0edestinationOut\0\0\x01\x01\0\0\0".to_vec();
+            bytes.push(blocks.len() as u8);
+            for (kind, blend, children) in blocks {
+                bytes.extend([*kind as u8, 0, u8::from(!blend.is_empty())]);
+                bytes.extend(*blend);
+                bytes.push(children.len() as u8);
+                bytes.extend(*children);
+            }
+            bytes.push(root as u8);
+            let document = crate::document::decode(&bytes, crate::binary::DecodeProfile::Standard).unwrap();
+            Effects::blend_paths(&document).iter().map(|path| (path.blends, path.holds_cut)).collect::<Vec<_>>()
+        };
+        for (blend, cuts) in [
+            (&nothing[..], false), (&multiply, false), (&[86, 0, 3, 2], false), (&copy, true), (&source_out, true), (&destination_out, true), (&[86, 1, 0], true),
+        ] {
+            for (middle, passes) in [(Kind::Group, true), (Kind::Conditional, true), (Kind::HStack, false)] {
+                let parents_first: [(Kind, &[u8], &[u8]); 7] = [
+                    (Kind::ZStack, &[], &[4, 1, 6]), (middle, &[], &[2]), (middle, &[], &[3]), (Kind::Rect, blend, &[]),
+                    (Kind::Group, &[], &[5]), (Kind::Rect, &multiply, &[]), (Kind::Rect, &[], &[]),
+                ];
+                let expected = [(true, cuts && passes), (true, cuts && passes), (true, cuts), (true, false), (true, false), (true, false), (false, false)];
+                assert_eq!(told(&parents_first, 0), expected, "{blend:?} {middle:?}");
+                let turned = parents_first.map(|(kind, blend, children)| (kind, blend, children.iter().map(|child| 6 - child).collect::<Vec<_>>()));
+                let children_first: Vec<_> = turned.iter().rev().map(|(kind, blend, children)| (*kind, *blend, &children[..])).collect();
+                let mut told = told(&children_first, 6);
+                told.reverse();
+                assert_eq!(told, expected, "{blend:?} {middle:?}");
+            }
+        }
+        let own_blend: [(Kind, &[u8], &[u8]); 3] = [(Kind::Group, &multiply, &[1]), (Kind::Group, &multiply, &[2]), (Kind::Rect, &copy, &[])];
+        assert_eq!(told(&own_blend, 0), [(true, true), (true, true), (true, false)]);
+        let claimed_from_outside: [(Kind, &[u8], &[u8]); 3] = [(Kind::Rect, &copy, &[]), (Kind::ZStack, &[], &[0]), (Kind::ZStack, &[], &[0])];
+        assert_eq!(told(&claimed_from_outside, 1)[..2], [(true, false), (true, true)]);
+        assert!(told(&[(Kind::ZStack, &[], &[1]), (Kind::Rect, &[], &[])], 0).is_empty());
+    }
 
     #[test]
     fn shader_trust_limits_distinguish_app_user_and_untrusted() {
