@@ -2748,6 +2748,8 @@ pub fn loom_host_run(
         super::monitors::watch(cx);
         #[cfg(target_os = "linux")]
         super::keyboard::watch(cx);
+        #[cfg(target_os = "linux")]
+        webkit::watch(cx);
         #[cfg(target_os = "windows")]
         super::layouts::watch(cx);
         super::idle::watch(cx);
