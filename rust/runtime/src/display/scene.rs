@@ -287,19 +287,29 @@ impl PictureTurn {
         self.placed(|channel, _| self.track.value(channel, progress))
     }
 
+    pub fn opacity(&self, time: f64) -> f64 {
+        let value = self.track.progress(time - self.clock).and_then(|progress| self.track.value(super::keyframes::Channel::Opacity, progress));
+        value.map_or(1., |value| value.clamp(0., 1.))
+    }
+
     pub fn ends(&self) -> Option<[Affine; 2]> {
-        Some([self.placed(|_, values| values.first().copied())?, self.placed(|_, values| values.last().copied())?])
+        let end = |of: fn(f64, f64) -> f64| self.placed(|_, values| values.iter().copied().reduce(of));
+        Some([end(f64::min)?, end(f64::max)?])
     }
 
     fn placed(&self, value: impl Fn(super::keyframes::Channel, &[f64]) -> Option<f64>) -> Option<Affine> {
         use super::keyframes::Channel;
-        let (channel, values, _) = self.track.source.tracks().next()?;
-        let (value, mut turn) = (value(channel, values)?, self.turn);
-        match channel {
-            Channel::Rotation => turn.angle = value,
-            Channel::ScaleX => turn.scale[0] = value,
-            Channel::ScaleY => turn.scale[1] = value,
-            _ => return None,
+        let mut turn = self.turn;
+        for (channel, values, _) in self.track.source.tracks() {
+            let value = value(channel, values)?;
+            match channel {
+                Channel::Rotation => turn.angle = value,
+                Channel::Scale => turn.scale = [value; 2],
+                Channel::ScaleX => turn.scale[0] = value,
+                Channel::ScaleY => turn.scale[1] = value,
+                Channel::Opacity => {}
+                _ => return None,
+            }
         }
         Some(turn.around(self.pivot))
     }
@@ -930,6 +940,14 @@ impl Scene {
     pub fn picture_turn(&self, command: usize) -> Option<PictureTurn> {
         let at = self.picture_turns.binary_search_by_key(&command, |entry| entry.0).ok()?;
         Some(PictureTurn { clock: self.clock, composed: self.composed + self.clock, ..self.picture_turns[at].1.clone() })
+    }
+
+    pub fn faded_leaf(&self, range: std::ops::Range<usize>) -> Option<f64> {
+        match self.commands.get(range)? {
+            [Command { step: Step::Content(Op::Picture { .. }) | Step::Fill { .. }, .. }] => Some(1.),
+            [Command { step: Step::Group { effect: Effect::Opacity(by), .. }, .. }, Command { step: Step::Fill { .. }, .. }] => Some(*by),
+            _ => None,
+        }
     }
 
     pub fn picture_turn_commands(&self) -> impl ExactSizeIterator<Item = usize> + '_ {
@@ -3247,7 +3265,7 @@ impl Traversal<'_> {
             }
             return;
         }
-        if leaf && matches!(kind, Kind::Image | Kind::Rect) && has_effects && !is_alone && !self.native_loops && !self.paints[e as usize].insets
+        if leaf && matches!(kind, Kind::Image | Kind::Rect | Kind::Circle) && has_effects && !is_alone && !self.native_loops && !self.paints[e as usize].insets
             && self.effects.get(&e).and_then(|fx| fx.motions.as_ref()).is_some_and(|motion| {
                 motion.scrub.is_none() && motion.keyframes.as_ref().is_some_and(|keys| keys.plays_in_window(kind))
             })
@@ -3257,10 +3275,10 @@ impl Traversal<'_> {
             let start = into.commands.len();
             self.compose_layer_slow(e, scope, false, true, PreMoved::Known(shown), into);
             if let Some(wait) = wake {
-                if wait == FRAME && let Some(shown) = shown && (kind == Kind::Rect || shown.turn.scale == [1.; 2])
+                if let Some(shown) = shown && (kind != Kind::Image || shown.turn.scale == [1.; 2])
                     && let Some(stage) = scope.stage()
-                    && let [Command { step: Step::Group { effect: Effect::Transform(pose), .. }, .. },
-                        Command { step: Step::Content(Op::Picture { .. }) | Step::Fill { .. }, .. }] = &into.commands[start..]
+                    && let Some(Command { step: Step::Group { effect: Effect::Transform(pose), .. }, .. }) = into.commands.get(start)
+                    && let Some(opacity) = into.faded_leaf(start + 1..into.commands.len())
                     && self.movers.lag == 0. && self.movers.tail == 0. && !self.movers.clocks.above(&self.layout.tree, e)
                     && let Some(motion) = self.movers.motions.get(&e).filter(|m| !m.has_running_tracks())
                     && let Some(track) = motion.playing().filter(|t| !t.is_paused() && t.source.plays_in_window(kind))
@@ -3268,7 +3286,7 @@ impl Traversal<'_> {
                     let [x, y] = into.turn_origin(start);
                     let pivot = self.pivot(e, Frame { x, y, ..shown.frame });
                     let key = PictureTurn { composed: stage.time, track: track.clone(), turn: shown.turn, pivot, clock: 0. };
-                    if key.sample(stage.time) == Some(*pose) {
+                    if key.sample(stage.time) == Some(*pose) && key.opacity(stage.time) == opacity {
                         into.picture_turns.push((start, key));
                         into.turns_at = Some(into.turns_at.map_or(wait, |at| at.min(wait)));
                         into.breaks += 1;
