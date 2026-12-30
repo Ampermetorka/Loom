@@ -20,7 +20,7 @@ extension Screen {
         guard let fieldID = answer.integer(8) else { return }
         let identity = Value.list([page, fieldID, lease].map { .int(Int(truncatingIfNeeded: $0)) })
         (Self.typesTime, Self.typesEntry, Self.typesCode) = (size == 12, size == 44, size == 48)
-        let changed = identity != Self.rustField.identity, session = Self.rustField.shown.session - (changed ? 1 : 0)
+        let changed = identity != Self.rustField.identity, session = changed ? Self.nextSession() : Self.rustField.shown.session
         defer { if changed && Self.rustField.identity == identity { top.releaseKeys(); hostFocus?(rustFieldElement) } }
         if Self.typesTime || Self.typesEntry || Self.typesCode {
             let frame = answer.rect().map(placement.bounds) ?? .zero, caret = Self.typesCode ? UInt32(answer.count() ?? 0) : 0
