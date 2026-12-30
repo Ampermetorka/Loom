@@ -11,7 +11,6 @@ typedef struct {
 typedef struct { size_t from, to; double fraction, value; } LoomSamplingPart;
 
 LoomSamplingClock loom_sampling_clock(double start, double duration, double offset, float repeats, bool reverse, double phase);
-double loom_sampling_end(LoomSamplingClock clock);
 double loom_sampling_elapsed(LoomSamplingClock clock, double now);
 double loom_sampling_progress(LoomSamplingClock clock, double now);
 double loom_sampling_wait(LoomSamplingClock clock, double progress, double now);

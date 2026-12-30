@@ -92,7 +92,6 @@ public struct LoomKeyframeClock {
         clock = loom_sampling_clock(start, k.duration, k.offset, k.repeatCount, k.autoreverse, phase)
     }
 
-    package var end: Double { loom_sampling_end(clock) }
     public func elapsed(at now: Double) -> Double { loom_sampling_elapsed(clock, now) }
     public func progress(at now: Double) -> Double? { loom_sampling_progress(clock, now).sampled }
     public func wait(for progress: Double, at now: Double) -> Double? { loom_sampling_wait(clock, progress, now).sampled }

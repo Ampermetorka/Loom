@@ -52,7 +52,6 @@ control_calls! {
             };
             KeyframeClock::new(&options, phase, 0., |_| start)
         };
-    fn loom_sampling_end(clock:KeyframeClock) -> f64 = 0., clock.end();
     fn loom_sampling_elapsed(clock:KeyframeClock,now:f64) -> f64 = 0., clock.elapsed(now);
     fn loom_sampling_progress(clock:KeyframeClock,now:f64) -> f64 = f64::NAN, clock.progress(now).unwrap_or(f64::NAN);
     fn loom_sampling_wait(clock:KeyframeClock,progress:f64,now:f64) -> f64 = f64::NAN, clock.wait(progress, now).unwrap_or(f64::NAN);

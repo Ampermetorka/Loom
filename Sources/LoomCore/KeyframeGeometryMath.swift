@@ -9,10 +9,6 @@ extension LoomVectorPlanar {
 }
 
 public enum LoomKeyframeGeometryMath {
-    package static func foldsOffset(_ k: LoomKeyframes, _ track: String) -> Bool {
-        loom_sampling_property(track, track.utf8.count, k.values[track]?.count ?? -1, k.lists["matrix"]?.count ?? -1) == 0
-    }
-
     public static func maskRects(_ k: LoomKeyframes) -> [CGRect]? {
         guard let frames = k.lists["maskRect"], frames.count >= 2 else { return nil }
         return frames.map { frame in
