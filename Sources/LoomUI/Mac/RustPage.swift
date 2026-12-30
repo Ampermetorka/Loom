@@ -420,6 +420,17 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         element.adoptSlot(element.frame, under: nil)
         view.retiredSlots.append(element)
     }
+    func overlayHost() -> LoomMediaScrollContainer? {
+        guard view.mediaFollowsScroll || view.hostedViewsFollowScroll,
+              let place = places.first(where: { p in
+                  guard p.element?.kind == .scroll else { return false }
+                  return view.hostsPageMedia ? places.count == 1 || p.row != nil : mediaScrolls.values.contains { $0.first == p.instance }
+              }), let scroll = place.element, let frame = shownFrame(of: scroll), let origin = rowContent(scroll) else { return nil }
+        let host = view.mediaContainer(scroll: scroll), document = CGRect(origin: origin, size: place.content).offsetBy(dx: -frame.minX, dy: -frame.minY)
+        if host.frame != frame { host.frame = frame }
+        if host.document.frame != document { host.document.frame = document }
+        return host
+    }
     private func placeMediaSlots() -> Bool {
         guard view.rustMediaSlots || !media.mounts.isEmpty else { return true }
         defer { view.followCubes(media) }
@@ -441,6 +452,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             if slot.flags & 2 != 0, mediaScrolls[id]?.isEmpty == true || display.raisesInScrolls { mediaRaised.insert(id) }
             if slot.pin != 0 { mediaPins[id] = slot.pin }
         }
+        if view.mediaScrollOverlay != nil { view.installMediaScrollOverlay() }
         let previousOrder = mediaOrder
         mediaOrder = media.order { (drawn[$0 << 8 | UInt64(LoomMacResource.control.rawValue)]?.layer as? FieldLayer)?.owner }
         mediaHosts.removeAll(keepingCapacity: true)
@@ -1229,6 +1241,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private func placeHostedLayers() {
+        if view.mediaScrollOverlay != nil { view.installMediaScrollOverlay() }
         if !view.renderer.metalGlass.isEmpty {
             for item in drawn.values { (item.layer as? LoomLayer).map(view.renderer.followPageGlass) }
         }

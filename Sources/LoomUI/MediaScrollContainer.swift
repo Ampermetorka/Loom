@@ -7,17 +7,14 @@ extension LoomView {
         }) else { return nil }
         let id = ObjectIdentifier(x)
         if let settled = mediaContainers.settled(id, in: placed) { return (settled, s.content) }
-        let container = mediaContainer(scroll: x, layer: s)
-        if placed.insert(id).inserted {
-            container.place(frame: mediaContainerFrame(x), content: s.content)
-            applyContainerScale(container, scroll: x)
-            clipMediaContainer(container, scroll: s)
-        }
+        placed.insert(id)
+        let container = mediaContainer(scroll: x)
+        container.place(frame: mediaContainerFrame(x), content: s.content)
+        applyContainerScale(container, scroll: x)
+        clipMediaContainer(container, scroll: s)
         return (container, s.content)
     }
-}
 
-extension LoomView {
     func clipMediaContainer(_ container: LoomMediaScrollContainer, scroll: CALayer) {
         guard let containerLayer = container.layer else { return }
         let space = containerLayer.superlayer == nil ? scroll : containerLayer
@@ -26,20 +23,22 @@ extension LoomView {
         }))
     }
 
-    func mediaContainer(scroll x: Element, layer s: ScrollLayer) -> LoomMediaScrollContainer {
+    func mediaContainer(scroll x: Element) -> LoomMediaScrollContainer {
         let (container, isNew) = mediaContainers.open(ObjectIdentifier(x)) { LoomMediaScrollContainer(frame: .zero) }
         if isNew {
             addSubview(container)
-            installMediaScrollOverlay(in: container)
+            if !rustDeferredLayout { installMediaScrollOverlay(in: container) }
         }
         return container
     }
 
     func installMediaScrollOverlay(in container: LoomMediaScrollContainer? = nil) {
-        guard let overlay = mediaScrollOverlay, let container = mediaContainers.overlayHost(opened: container) else { return }
-        container.document.overlay = overlay
-        if overlay.superview !== container.document {
-            container.document.addSubview(overlay)
-        }
+        guard let overlay = mediaScrollOverlay else { return }
+        let host = rustDeferredLayout ? rustPage?.overlayHost() : mediaContainers.overlayHost(opened: container)
+        guard let document = host?.document else { overlay.removeFromSuperview(); return }
+        guard overlay.superview !== document else { return }
+        document.overlay = overlay
+        document.addSubview(overlay)
+        raiseAboveNatives()
     }
 }

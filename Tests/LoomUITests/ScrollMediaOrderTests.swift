@@ -43,8 +43,7 @@ final class ScrollMediaOrderTests: LoomUITestCase {
         view.liftsContentOverMedia = lifts
         if hosts {
             view.media = { [weak self] e, _ in
-                let control = EmptyControl()
-                control.view.wantsLayer = true
+                let control = EmptyControl(layerBacked: true)
                 control.view.layer?.backgroundColor = CGColor(red: 0, green: 0, blue: 1, alpha: 1)
                 self?.media[e.style.image] = control
                 return control
@@ -56,10 +55,7 @@ final class ScrollMediaOrderTests: LoomUITestCase {
         return view
     }
 
-    private func update(_ view: LoomView) {
-        view.updateNow()
-        CATransaction.flush()
-    }
+    private func update(_ view: LoomView) { view.updateNow(); CATransaction.flush() }
 
     private func set(_ view: LoomView, _ name: String, _ value: Value) {
         view.runtime.set(name, value)
@@ -331,6 +327,27 @@ final class ScrollMediaOrderTests: LoomUITestCase {
         let photo = view.rect(of: try XCTUnwrap(view.element(id: "m3")))
         XCTAssertTrue(try isOver(view, "pill3"))
         XCTAssertTrue(hit(view, CGPoint(x: photo.minX + 10, y: photo.minY + 10)) === media["photo:3"]?.view)
+    }
+
+    func testMediaOverlayCoversTheLiftedPillAndFollowsItsRow() throws {
+        let view = try makeView(Self.rows(Self.pill), rows: Array(1...6)), overlay = EmptyControl(layerBacked: true).view
+        overlay.frame = CGRect(x: 0, y: 0, width: 300, height: 2000)
+        overlay.layer?.backgroundColor = CGColor(red: 0, green: 1, blue: 0, alpha: 1)
+        view.mediaScrollOverlay = overlay
+        let pill = try XCTUnwrap(view.element(id: "pill5"))
+        let start = overlay.convert(CGPoint.zero, to: view).y
+        for delta in [0, 10] {
+            if delta != 0 { view.scroll(try XCTUnwrap(view.firstScroll()), by: -10) }
+            CATransaction.flush()
+            let rect = view.rect(of: pill), point = CGPoint(x: rect.midX, y: rect.midY)
+            let image = try picture(of: XCTUnwrap(view.layer), view.bounds, scale: 1, bytesPerRow: 1200)
+            XCTAssertGreaterThan(image[Int(point.y) * 1200 + Int(point.x) * 4 + 1], 200)
+            XCTAssertTrue(hit(view, point) === overlay)
+            XCTAssertEqual(abs(overlay.convert(CGPoint.zero, to: view).y - start), CGFloat(delta), accuracy: 0.5)
+        }
+        view.mediaScrollOverlay = nil
+        XCTAssertNil(overlay.superview)
+        XCTAssertTrue(try isOver(view, "pill5"))
     }
 
     func testMediaAddedLaterStaysBelowTheLiftedContent() throws {

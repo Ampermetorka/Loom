@@ -3,9 +3,9 @@ import LoomCore
 
 final class LoomRaisedAnchor {
     weak var element: Element?
-    weak var source: CALayer?, space: CALayer?
+    weak var source: CALayer?
     var offset = CGPoint.zero, origin = CGPoint.zero, clip = CGRect.zero
-    var fade: Double = 0, inScroll = false
+    var fade: Double = 0
     let layer = CALayer()
 
     init(_ e: Element) {
@@ -34,39 +34,21 @@ protocol LoomRaisedLayerHost: LoomEffectHost {
 }
 
 extension LoomRaisedLayerHost {
-    static func raisedScrollBounds(_ content: CALayer) -> CGRect {
-        guard let viewport = content.superlayer else { return content.bounds }
-        return LoomMediaScrollGeometry.raisedBounds(documentBounds: content.bounds, containerBounds: viewport.bounds)
-    }
-
     private static func frame(of element: Element, in space: CALayer) -> CGRect? {
         guard let layer = element.renderObject as? CALayer, LoomLayerOrder.reaches(layer, space) else { return nil }
         return layer.convert(layer.bounds, to: space)
     }
 
     func placeRaised(_ a: LoomRaisedAnchor, transaction open: inout Bool) -> Bool {
-        guard let e = a.element, let source = a.source else { return false }
-        let space: CALayer
-        if a.inScroll {
-            guard let s = a.space else { return false }
-            space = s
-        } else {
-            space = root
-        }
-        guard LoomLayerOrder.reaches(source, space) else { return false }
-        let area = a.inScroll ? Self.raisedScrollBounds(space) : space.bounds
-        let placement = LoomRaisedPlacement(of: e, at: space.convert(a.offset, from: source), area: area,
-                                            limit: space.bounds, inScroll: a.inScroll) { Self.frame(of: $0, in: space) }
+        guard let e = a.element, let source = a.source, LoomLayerOrder.reaches(source, root) else { return false }
+        let placement = LoomRaisedPlacement(of: e, at: root.convert(a.offset, from: source), area: root.bounds,
+                                            limit: root.bounds, inScroll: false) { Self.frame(of: $0, in: root) }
         (a.origin, a.clip) = (placement.origin, placement.visible)
         let bounds = placement.bounds, position = placement.clip.origin, radius = placement.cornerRadius, maskFrame = placement.maskFrame
-        let l = a.layer
-        let masks = placement.clipped || a.inScroll || raisedClipsToRoot
-        if l.masksToBounds != masks {
-            openPlacement(&open)
-            l.masksToBounds = masks
-        }
-        guard l.bounds != bounds || l.position != position || l.cornerRadius != radius || l.mask?.frame != maskFrame else { return true }
+        let l = a.layer, masks = placement.clipped || raisedClipsToRoot
+        guard l.masksToBounds != masks || l.bounds != bounds || l.position != position || l.cornerRadius != radius || l.mask?.frame != maskFrame else { return true }
         openPlacement(&open)
+        if l.masksToBounds != masks { l.masksToBounds = masks }
         if l.bounds != bounds { l.bounds = bounds }
         if l.position != position { l.position = position }
         if l.cornerRadius != radius { l.cornerRadius = radius }
@@ -112,14 +94,10 @@ extension LoomRaisedLayerHost {
 
     func raisedFrame(_ l: CALayer, frame: CGRect) -> CGRect? {
         var x: CALayer? = l
-        while let y = x {
-            if y === root { return nil }
-            for a in raised.values where a.layer === y {
-                let r = l.convert(frame, to: a.layer).offsetBy(dx: a.origin.x, dy: a.origin.y)
-                guard a.inScroll else { return r }
-                return a.space?.convert(r, to: root)
+        while let y = x, y !== root {
+            if let a = raised.values.first(where: { $0.layer === y }) ?? lowered.values.first(where: { $0.layer === y }) {
+                return l.convert(frame, to: y).offsetBy(dx: a.origin.x, dy: a.origin.y)
             }
-            if let a = lowered.values.first(where: { $0.layer === y }) { return l.convert(frame, to: a.layer).offsetBy(dx: a.origin.x, dy: a.origin.y) }
             x = y.superlayer
         }
         return nil
@@ -143,20 +121,14 @@ extension LoomView {
         v.owner = self
         if rustPage?.isLive == true { v.content.opacity = 0 }
         v.fit(bounds)
-        if below {
-            belowView = v
-            addSubview(v, positioned: .below, relativeTo: nil)
-        } else {
-            raisedView = v
-            addSubview(v)
-        }
+        if below { belowView = v } else { raisedView = v }
+        addSubview(v, positioned: below ? .below : .above, relativeTo: nil)
         return v
     }
 
     func syncRaisedView(animation: Double, below: Bool = false) {
         renderer.syncRaised(animation: animation, below: below)
-        guard let view = below ? belowView : raisedView else { return }
-        if prunePlane(below: below, delay: animation) { return }
+        guard let view = below ? belowView : raisedView, !prunePlane(below: below, delay: animation) else { return }
         view.fit(bounds)
         if !below { raiseAboveNatives() }
     }
@@ -166,16 +138,13 @@ extension LoomView {
         guard let view = below ? belowView : raisedView else { return false }
         let used = below ? !renderer.lowered.isEmpty : !renderer.raised.isEmpty || rustPage?.hasUpperPlane == true
         switch LoomRaisedPrune(used: used, empty: view.subviews.isEmpty && view.content.sublayers?.isEmpty != false, delay: delay, tries: tries) {
-        case .keep:
-            return false
+        case .keep: return false
         case .remove:
             view.removeFromSuperview()
             if below { belowView = nil } else { raisedView = nil }
             return true
         case let .retry(wait, tries):
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-                self?.prunePlane(below: below, delay: LoomRaisedPrune.retryDelay, tries: tries)
-            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.prunePlane(below: below, delay: LoomRaisedPrune.retryDelay, tries: tries) }
             return false
         }
     }
@@ -183,7 +152,9 @@ extension LoomView {
     func raiseAboveNatives() {
         guard let v = raisedView, v.superview === self else { return }
         let lift = rustPage?.liftHost ?? reorder?.lift?.host ?? dropShield.flatMap { $0.superview === self ? $0 : nil }
-        restack(v, below: lift)
+        let overlay = rustDeferredLayout ? mediaScrollOverlay?.superview?.superview as? LoomMediaScrollContainer : nil
+        if let overlay { restack(overlay, below: lift) }
+        restack(v, below: overlay ?? lift)
     }
 
     func raisedParent(for e: Element) -> LoomRaisedView? {
