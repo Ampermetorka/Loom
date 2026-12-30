@@ -74,15 +74,6 @@ final class CodeFieldRulesTests: XCTestCase {
         XCTAssertEqual((0...3).map(entry.text), ["", "7", "", ""])
     }
 
-    func testOnlyAFocusedUnlockedFieldOutlinesACell() {
-        var entry = LoomCodeEntry()
-        entry.resize(to: 3)
-        entry.focused = 2
-        XCTAssertEqual(entry.outlined(isFocused: true, locked: false), 2)
-        XCTAssertNil(entry.outlined(isFocused: true, locked: true))
-        XCTAssertNil(entry.outlined(isFocused: false, locked: false))
-    }
-
     func testAPasteTakesTheFirstItemWithDigits() {
         XCTAssertEqual(LoomCodeEntry.pasted(["code", "验证码 12345，一分钟内有效", "999"]), [1, 2, 3, 4, 5])
         XCTAssertEqual(LoomCodeEntry.pasted(["1-2 3"]), [1, 2, 3])

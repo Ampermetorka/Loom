@@ -103,7 +103,13 @@ const DATE: f64 = 123.5;
 fn record_diff_and_screen_id() {
     let mut record = OverrideRecord::new(
         "home",
-        None,
+        Some(Base {
+            flavour: "test".into(),
+            build: "7".into(),
+            revision: 42,
+            abi: "a".repeat(64),
+            screen: "home".into(),
+        }),
         "a",
         "b",
         "edit",

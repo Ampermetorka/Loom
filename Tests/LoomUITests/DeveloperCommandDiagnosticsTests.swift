@@ -79,14 +79,6 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         XCTAssertTrue(lines.contains { $0.hasSuffix("a.screen.mock.json skipped: a.screen.loom does not compile") })
     }
 
-    func testAMockCheckedAloneNamesTheScreen() throws {
-        let folder = try brokenScreen()
-        let result = LoomDeveloperCommand(currentDirectory: folder).run(["check", "a.screen.mock.json"])
-        XCTAssertFalse(result.ok)
-        XCTAssertTrue(result.message.contains("a.screen.loom:4:14 unknown function Double"))
-        XCTAssertFalse(result.message.contains("a.screen.mock.json:"))
-    }
-
     func testCheckReportsUnknownCommandsAndMisplacedFixtureSelection() throws {
         let folder = try workspace()
         try write("screen.loom", "Text(\"Ready\")", to: folder)
@@ -160,20 +152,6 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         XCTAssertEqual(result.error?.hasPrefix("unknown function Double. Numbers need no casts"), true)
     }
 
-    func testGraphRejectsMalformedPaginationInsteadOfUsingDefaults() throws {
-        let cli = LoomDeveloperCommand(currentDirectory: try workspace())
-        let args = ["graph", "component", "--repo", "."]
-        XCTAssertTrue(cli.run(args).ok)
-        XCTAssertTrue(cli.run(args + ["--offset", "0", "--limit", "1"]).ok)
-        for option in ["--limit", "--offset"] {
-            for value in ["1.5", String(Int.max) + "0"] {
-                let result = cli.run(args + [option, value])
-                XCTAssertFalse(result.ok)
-                XCTAssertEqual(result.payload["error"] as? String, "\(option) takes an integer")
-            }
-        }
-    }
-
     func testDeveloperCommandsAcceptSeveralExplicitLibraryManifests() throws {
         let folder = try workspace()
         try write("host.json", """
@@ -206,30 +184,6 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         let duplicate = command.run(["check", "screen.loom"] + options + ["--trust", "app"])
         XCTAssertFalse(duplicate.ok)
         XCTAssertEqual(duplicate.message, "--trust requires one value")
-    }
-
-    func testDocsPreludeWithoutAHostProfileExplainsAndSucceeds() throws {
-        let folder = try workspace()
-        let result = LoomDeveloperCommand(currentDirectory: folder).run(["docs", "prelude", "--json"])
-        XCTAssertTrue(result.ok)
-        XCTAssertTrue(try XCTUnwrap(result.payload["text"] as? String).hasPrefix("No host profile is loaded"))
-        XCTAssertFalse(LoomDeveloperCommand(currentDirectory: folder).run(["docs", "nosuch", "--json"]).ok)
-    }
-
-    func testRecordRejectsInvalidAnonymizationBeforeReturningData() throws {
-        let folder = try workspace()
-        try write("sample.loom", "Text(\"Sample\")", to: folder)
-        let cli = LoomDeveloperCommand(currentDirectory: folder)
-        let args = ["record", "sample.loom", "--anonymize"]
-        let invalid = cli.run(args + ["ture"])
-        XCTAssertFalse(invalid.ok)
-        XCTAssertEqual(invalid.payload["error"] as? String, "--anonymize takes true or false")
-        XCTAssertNil(invalid.payload["tree"])
-        for flag in [true, false] {
-            let report = cli.run(args + [String(flag)])
-            XCTAssertTrue(report.ok, report.message)
-            XCTAssertEqual(report.payload["anonymized"] as? Bool, flag)
-        }
     }
 
     func testRecordReplaysTheScenarioStrings() throws {

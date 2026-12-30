@@ -169,7 +169,6 @@ public final class TextSystem: TextMeasurer {
     private var measuring: (key: TextKey, width: CGFloat)?
     private var preparingTail: (key: TextKey, width: CGFloat, job: DispatchWorkItem)?
     private var liveResizing = false
-    private var learned: [Int32: [CGFloat]] = [:]
     private var layoutCount = 0
     public private(set) var mainLayouts = 0
     public private(set) var hits = 0
@@ -249,7 +248,6 @@ public final class TextSystem: TextMeasurer {
         cacheSpanUnits = 0
         imageSizes.removeAll(keepingCapacity: true)
         generation += 1
-        learned.removeAll()
     }
 
     var currentGeneration: Int { lock.withLock { generation } }
@@ -260,10 +258,6 @@ public final class TextSystem: TextMeasurer {
             if active { generation += 1 }
         }
     }
-
-    func learnedWidths(_ node: Int32) -> [CGFloat] { learned[node] ?? [] }
-
-    func forgetWidths() { learned.removeAll() }
 
     private func cachedBoxes<T>(_ key: TextKey, _ read: ([TextBox]) -> T) -> T {
         lock.withLock { read(boxCache.find(key).map { boxCache.entries[Int($0)].boxes } ?? []) }
@@ -296,18 +290,6 @@ public final class TextSystem: TextMeasurer {
                 }
             }
         }
-    }
-
-    func learnWrappedWidth(_ node: Int32, _ key: TextKey, _ width: CGFloat) {
-        if !lock.withLock({ liveResizing }), cached(key, width: width)?.wrapped == true { learn(node, width) }
-    }
-
-    func learn(_ node: Int32, _ width: CGFloat) {
-        var widths = learned[node] ?? []
-        guard !widths.contains(width) else { return }
-        widths.append(width)
-        if widths.count > 3 { widths.removeFirst() }
-        learned[node] = widths
     }
 
     private var secretTexts: [String: String] = [:]

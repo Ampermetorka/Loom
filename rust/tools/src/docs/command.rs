@@ -213,6 +213,37 @@ component Badge(label = "(new)", total = 3) { Text(label) }"#;
     }
 
     #[test]
+    fn cli_guide_looks_in_the_telegram_and_engine_layouts() {
+        let root = std::env::temp_dir().join(format!("loom-cli-guide-{}", std::process::id()));
+        let directory = root.to_str().unwrap();
+        let docs = |args: &[&str]| {
+            run(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>())
+                .map(|result| crate::json::parse(&result).unwrap())
+        };
+        let has_cli_topic = |result: Value| {
+            result.field("topics").as_list().unwrap().iter().any(|topic| topic.as_str() == Some("cli"))
+        };
+        fs::create_dir_all(root.join("docs/loom/tools")).unwrap();
+        fs::write(root.join("docs/loom/tools/cli.md"), "# App CLI Docs\n").unwrap();
+        assert!(docs(&["cli", "--repo", directory, "--json"]).is_err());
+        assert!(!has_cli_topic(docs(&["--repo", directory, "--json"]).unwrap()));
+        fs::write(root.join("profile.json"), r#"{"name":"Telegram","libraries":[]}"#).unwrap();
+        let telegram = |topic: &[&str]| {
+            docs(&[topic, &["--repo", directory, "--profile", directory, "--json"]].concat())
+        };
+        assert_eq!(telegram(&["cli"]).unwrap().string("text"), Some("# App CLI Docs\n"));
+        assert!(has_cli_topic(telegram(&[]).unwrap()));
+        fs::create_dir_all(root.join("docs/tools")).unwrap();
+        fs::write(root.join("docs/tools/cli.md"), "# Engine CLI Docs\n").unwrap();
+        assert_eq!(telegram(&["cli"]).unwrap().string("text"), Some("# App CLI Docs\n"));
+        fs::remove_file(root.join("docs/loom/tools/cli.md")).unwrap();
+        assert_eq!(telegram(&["cli"]).unwrap().string("text"), Some("# Engine CLI Docs\n"));
+        assert_eq!(docs(&["cli", "--repo", directory, "--json"]).unwrap().string("text"), Some("# Engine CLI Docs\n"));
+        assert!(has_cli_topic(docs(&["--repo", directory, "--json"]).unwrap()));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn a_grep_counts_the_words_it_misses_in_the_pages_of_a_host() {
         let page = "## Sample\nZzfixture zzfixture\nZZFIXTURE";
         let missed = asked("grep ZZfixture zzmissing zzfixture", "example", page).unwrap();

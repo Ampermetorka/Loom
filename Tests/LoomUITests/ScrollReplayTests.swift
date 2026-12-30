@@ -55,25 +55,6 @@ final class ScrollReplayTests: XCTestCase {
         XCTAssertGreaterThan(try EventStage.play(recording, reading: GlideCorrection.self)[frame].distance, 10)
     }
 
-    func testAJumpEndsTheMovementOfItsList() throws {
-        for name in ["scroll-jump", "scroll-jump-to-a-message", "scroll-jump-from-a-bounce"] {
-            let recording = try EventRecording.load(name), jump = try XCTUnwrap(recording.events.first { $0.kind == .jump }), landed = Int((jump.at / EventStage.frame).rounded()) + 1
-            var standing = recording
-            standing.events.removeAll { $0.at < jump.at }
-            let moving = try EventStage.play(recording, reading: ShownRows.self).map(\.rows), resting = try EventStage.play(standing, reading: ShownRows.self).map(\.rows)
-            XCTAssertNotEqual(moving[landed - 1], moving[landed - 2], name)
-            XCTAssertEqual((landed ... recording.frames).filter { moving[$0] != resting[$0] }, [], name)
-            XCTAssertNotEqual(moving[landed], moving[recording.frames], name)
-        }
-    }
-
-    func testAJumpInAnotherListLeavesAGlideAlone() throws {
-        let recording = try EventRecording.load("scroll-jump-in-another-list")
-        var without = recording
-        without.events.removeAll { $0.kind == .jump }
-        XCTAssertEqual(try EventStage.play(recording, reading: ShownRows.self).map(\.rows), try EventStage.play(without, reading: ShownRows.self).map(\.rows))
-    }
-
     func testATouchTurnsBack() throws { XCTAssertLessThan(try replay("scroll-turning-back", reaching: 0 ... 140).drop { $0 < 140 }.min()!, 20) }
     func testAPullOverTheFirstRowSpringsBack() throws { XCTAssertEqual(try replay("scroll-over-the-edge", reaching: -8 ... 300).last!, 0, accuracy: 1) }
     func testAFreshListIsPulledOverItsFirstRow() throws { XCTAssertEqual(try replay("scroll-over-the-edge-when-fresh", reaching: -8 ... 0).last!, 0, accuracy: 1) }

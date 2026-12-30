@@ -125,16 +125,6 @@ final class CodeFieldTests: XCTestCase {
         w.close()
     }
 
-    func testLastCellMovesToTheFirstEmptyCell() throws {
-        let (w, view) = try make(count: 4)
-        let f = try field(view)
-        f.focus(3)
-        digit(9, f)
-        XCTAssertEqual(f.focusedCell, 0)
-        XCTAssertEqual(submits(view), [])
-        w.close()
-    }
-
     func testDeleteClearsAndMovesLeft() throws {
         let (w, view) = try make(count: 4, code: "123")
         let f = try field(view)

@@ -148,6 +148,9 @@ fn shown(track: &GlideSamples, time: f64) -> f64 {
 #[test]
 fn a_stretched_release_toward_the_far_edge_starts_at_the_teleported_position() {
     let plan = display_plan(3., -10., 900., 100., 3., 120.);
+    assert!(plan.finish > 3.);
+    assert_eq!(plan.rest, 100.);
+    assert_eq!(offset(&plan, 3.), 90.);
     let track = sampled(&plan, 3., plan.finish);
     assert_eq!(track.offsets.first(), Some(&90.));
     assert!(free(plan.plan.id));

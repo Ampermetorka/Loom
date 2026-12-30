@@ -287,10 +287,16 @@ fn refuses_sensitive_and_secret_screens_and_bad_options() {
             .starts_with("Recording requires")
     );
     let file = page("options", PAGE, "{}");
-    assert_eq!(
-        run(&file, &["--anonymize", "maybe"]).unwrap_err(),
-        "--anonymize takes true or false"
-    );
+    for invalid in ["maybe", "ture"] {
+        assert_eq!(
+            run(&file, &["--anonymize", invalid]).unwrap_err(),
+            "--anonymize takes true or false"
+        );
+    }
+    for flag in [false, true] {
+        let answer = run(&file, &["--anonymize", &flag.to_string()]).unwrap();
+        assert_eq!(answer.field("anonymized"), &Value::Bool(flag));
+    }
     assert_eq!(
         run(&file, &["--step", "x"]).unwrap_err(),
         "--step takes an integer"

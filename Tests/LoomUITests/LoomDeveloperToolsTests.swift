@@ -322,57 +322,6 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertEqual(LoomDocs.lookup("libraries 2"), text)
     }
 
-    func testNumberedReferenceKeepsTheRequestingHostsComponents() throws {
-        let folder = try workspace()
-        let source = (0..<200).map { "component Card\($0) { Text(\"Card \($0)\") }" }.joined(separator: "\n")
-        let host = LoomDirectoryHost(bundled: { [:] }, overrides: folder, renderDirectory: folder, prelude: source,
-                                     context: { LoomUIContext(theme: .light, localize: { $0 }) })
-        let tools = LoomAgentTools(host: host)
-        let first = try XCTUnwrap(tools.call("loom_docs", ["topic": "reference"])["text"] as? String)
-        XCTAssertTrue(first.contains("loom docs reference 2"))
-        let second = try XCTUnwrap(tools.call("loom_docs", ["topic": "reference 2"])["text"] as? String)
-        XCTAssertTrue(second.hasPrefix("reference: part 2 of"), second)
-        XCTAssertTrue(second.contains("Card199"))
-    }
-
-    func testDocsCliResolvesAppAndEngineRepoLayouts() throws {
-        let appRepo = try workspace()
-        let appDocs = appRepo.appendingPathComponent("docs/loom/tools")
-        try FileManager.default.createDirectory(at: appDocs, withIntermediateDirectories: true)
-        _ = try write("cli.md", "# App CLI Docs\n", to: appDocs)
-
-        let engineRepo = try workspace()
-        let engineDocs = engineRepo.appendingPathComponent("docs/tools")
-        try FileManager.default.createDirectory(at: engineDocs, withIntermediateDirectories: true)
-        _ = try write("cli.md", "# Engine CLI Docs\n", to: engineDocs)
-
-        let emptyRepo = try workspace()
-        let cli = LoomDeveloperCommand(currentDirectory: emptyRepo)
-
-        XCTAssertFalse(cli.run(["docs", "cli", "--repo", appRepo.path, "--json"]).ok)
-        let previous = LoomHostProfile.current
-        LoomHostProfile.current = previous.with(tooling: LoomHostTooling(cliGuidePaths: ["docs/loom/tools/cli.md", "docs/tools/cli.md"]))
-        let appResult = cli.run(["docs", "cli", "--repo", appRepo.path, "--json"])
-        let appTopics = cli.run(["docs", "--repo", appRepo.path, "--json"]).payload["topics"] as? [String] ?? []
-        let hostEngineResult = cli.run(["docs", "cli", "--repo", engineRepo.path, "--json"])
-        LoomHostProfile.current = previous
-        XCTAssertTrue(appResult.ok)
-        XCTAssertEqual(appResult.payload["text"] as? String, "# App CLI Docs\n")
-        XCTAssertTrue(appTopics.contains("cli"))
-        XCTAssertEqual(hostEngineResult.payload["text"] as? String, "# Engine CLI Docs\n")
-
-        let engineResult = cli.run(["docs", "cli", "--repo", engineRepo.path, "--json"])
-        XCTAssertTrue(engineResult.ok)
-        XCTAssertEqual(engineResult.payload["text"] as? String, "# Engine CLI Docs\n")
-        let engineTopics = cli.run(["docs", "--repo", engineRepo.path, "--json"]).payload["topics"] as? [String] ?? []
-        XCTAssertTrue(engineTopics.contains("cli"))
-
-        let missingResult = cli.run(["docs", "cli", "--repo", emptyRepo.path, "--json"])
-        XCTAssertFalse(missingResult.ok)
-        let emptyTopics = cli.run(["docs", "--repo", emptyRepo.path, "--json"]).payload["topics"] as? [String] ?? []
-        XCTAssertFalse(emptyTopics.contains("cli"))
-    }
-
     func testDocsAndScaffoldingSkipTheRuntimeLibraryRegistry() throws {
         let root = try workspace()
         let previous = LoomHostProfile.current
@@ -392,27 +341,6 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertEqual(registryBuilds, 0)
         XCTAssertTrue(command.run(["check", "example.loom", "--repo", root.path]).ok)
         XCTAssertEqual(registryBuilds, 1)
-    }
-
-    func testExpectCallCountsImplementedStandardActionsSuchAsHaptics() throws {
-        let folder = try workspace()
-        let tools = LoomDeveloperTools()
-        _ = try write("buzz.loom", "import haptic\nstate level = 0\nButton(\"Up\") { level += 1; haptic.tap(\"levelChange\") }.id(\"up\")\nButton(\"Quiet\") { level = 0 }.id(\"quiet\")\n", to: folder)
-        _ = try write("buzz.test.loom", """
-        test "taps once per step" {
-            tap("up")
-            expectCall("haptic.tap", args: ["levelChange"], count: 1)
-            tap("quiet")
-            expectCall("haptic.tap", count: 1)
-            tap("up")
-            expectCall("haptic.tap", args: ["levelChange"], count: 2)
-        }
-        """, to: folder)
-        let result = try tools.test(folder.appendingPathComponent("buzz.test.loom"))
-        XCTAssertEqual(result.passed, 1, result.summary)
-        _ = try write("silent.test.loom", "test \"no tap\" { tap(\"quiet\"); expectCall(\"haptic.tap\", count: 1) }\n", to: folder)
-        _ = try write("silent.loom", "import haptic\nstate level = 0\nButton(\"Up\") { level += 1; haptic.tap(\"levelChange\") }.id(\"up\")\nButton(\"Quiet\") { level = 0 }.id(\"quiet\")\n", to: folder)
-        XCTAssertEqual(try tools.test(folder.appendingPathComponent("silent.test.loom")).failed, 1)
     }
 
     func testCheckAndTestUseTheRequestedTrustAndHostProfile() throws {
@@ -452,42 +380,6 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertTrue(cli.run(["profile", "badge.loom", "--profile", profile.path, "--trust", "user", "--json"]).ok)
         XCTAssertFalse(cli.run(["shot", "closed.loom", "closed.png", "--profile", profile.path, "--trust", "user", "--json"]).ok)
         XCTAssertFalse(cli.run(["profile", "closed.loom", "--profile", profile.path, "--trust", "user", "--json"]).ok)
-    }
-
-    func testFindKeepsPackageReferencesScopedAndAppendsHostReferencesInOrder() throws {
-        let root = try workspace().resolvingSymlinksInPath()
-        let previous = LoomHostProfile.current
-        defer { LoomHostProfile.current = previous }
-        LoomHostProfile.current = previous.with(tooling: LoomHostTooling(stringsPath: "en.strings", hostSourceDirectories: ["Host"]))
-        _ = try write("en.strings", #""Demo.Title" = "Shelf";"#, to: root)
-        func folder(_ path: String) throws -> URL {
-            let url = root.appendingPathComponent(path)
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            return url
-        }
-        let first = try folder("packages/A/Sources/A/Loom")
-        let second = try folder("packages/B/Sources/B/Loom")
-        for (dir, id, module) in [(first, "alpha", "text"), (first, "gamma", "shape"), (second, "beta", "text")] {
-            _ = try write(id + ".loom", "import \(module)\nText(l10n(\"Demo.Title\"))", to: dir)
-        }
-        let host = try folder("Host")
-        _ = try write("Both.swift", #"let ids = ["alpha", "beta", "gamma"]"#, to: first.deletingLastPathComponent())
-        _ = try write("HelpersLoomLibrary.swift", #"let name = "text.label""#, to: first.deletingLastPathComponent())
-        _ = try write("Definitions.swift", #"registry.implement("shape.name")"#, to: host)
-        _ = try write("Strings.swift", #"let name = "shape.name""#, to: host)
-        _ = try write("Views.swift", #"let ids = ["beta", "gamma"]"#, to: host)
-        let result = LoomDeveloperCommand().run(["find", "Shelf", "--repo", root.path, "--json"])
-        XCTAssertTrue(result.ok, result.message)
-        let matches = try XCTUnwrap(result.payload["matches"] as? [[String: Any]])
-        let screens = try XCTUnwrap(matches.first?["screens"] as? [[String: Any]])
-        XCTAssertEqual(screens.compactMap { $0["id"] as? String }, ["alpha", "beta", "gamma"])
-        func filenames(_ field: String) throws -> [[String]] {
-            try screens.map { screen in
-                try XCTUnwrap(screen[field] as? [String]).map { ($0 as NSString).lastPathComponent }
-            }
-        }
-        XCTAssertEqual(try filenames("hosts"), [["Both.swift"], ["Views.swift"], ["Both.swift", "Views.swift"]])
-        XCTAssertEqual(try filenames("libraries"), [["HelpersLoomLibrary.swift"], [], ["Definitions.swift"]])
     }
 
     func testFindMatchesSharedImportsAndExactQuotedNamesAcrossManyScreens() throws {

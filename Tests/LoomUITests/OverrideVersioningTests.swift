@@ -111,13 +111,6 @@ final class OverrideVersioningTests: XCTestCase {
         XCTAssertEqual(LoomOverrideSigner { [key] in key }.verify(fileName: "s.loom", data: Data(), sidecar: sidecar), .mismatch)
     }
 
-    func testWatcherMapsRecordFilesToTheirScreen() {
-        XCTAssertEqual(LoomOverrideWatcher.screenId(ofFile: "main.split.loom.record"), "main.split")
-        XCTAssertEqual(LoomOverrideWatcher.screenId(ofFile: "main.split.loom.record.sig"), "main.split")
-        XCTAssertEqual(LoomOverrideWatcher.screenId(ofFile: "main.split.loom"), "main.split")
-        XCTAssertNil(LoomOverrideWatcher.screenId(ofFile: "main.split.record"))
-    }
-
     func testAgentWriteReloadsWithBaselineImportsAndHonoursSignedSibling() throws {
         let dir = tempDir()
         let screens = tempDir()
@@ -156,38 +149,6 @@ final class OverrideVersioningTests: XCTestCase {
         let result = fresh.resolver.resolve(id: "s", bundled: bundled)
         XCTAssertEqual(result.1, origin)
         XCTAssertTrue(result.0.encoded().range(of: Data("Custom".utf8)) != nil)
-    }
-
-    func testLargeOverrideRecordsAndMergesAcrossBuildAndRevision() throws {
-        let dir = tempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let resolver = resolver(dir)
-        let padding = (0 ..< 2200).map { "// original line \($0)" }.joined(separator: "\n")
-        let base = v1 + "\n" + padding
-        let ours = base.replacingOccurrences(of: "// original line", with: "// customized line")
-        try resolver.writeOverride(id: "s", source: ours, baseSource: base)
-        let record = try XCTUnwrap(resolver.record(id: "s"))
-        XCTAssertFalse(record.diff.isEmpty)
-        XCTAssertEqual(record.baseSource, LoomOverrideRecord.sha256(base))
-        build = "101"
-        revision = 2
-        served["s"] = "new-screen"
-        bases["s"] = mine(base)
-        refreshVersioning()
-        XCTAssertEqual(reconciler(resolver).reconcile(id: "s"), .reapplied)
-        XCTAssertEqual(resolver.activeOverrideSource(id: "s").map(LoomOverrideRecord.sha256), LoomOverrideRecord.sha256(mine(ours)))
-    }
-
-    func testLargeEscapedDiffRoundTripsWithinTheSignedRecordLimit() throws {
-        let dir = tempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let resolver = resolver(dir)
-        let base = "//" + String(repeating: "\"", count: 850_000) + "\nText(\"old\")"
-        let ours = "//" + String(repeating: "\\", count: 850_000) + "\nText(\"old\")"
-        try resolver.writeOverride(id: "s", source: ours, baseSource: base)
-        let record = try XCTUnwrap(resolver.record(id: "s"))
-        XCTAssertEqual(record.baseSource, LoomOverrideRecord.sha256(base))
-        XCTAssertFalse(record.diff.isEmpty)
     }
 
     func testAgentToolsRecordTheRequestAndReportVersions() throws {

@@ -16,7 +16,8 @@ const ROWS: &str = r##"[
 {"kind":"text","id":"label","depth":2,"frame":[75,24,40,16],"text":"Send","visible":true},
 {"kind":"text","id":"terms","depth":0,"text":"Terms and Conditions"},
 {"kind":"text","id":"sum","depth":0,"text":"a=b, 5 > 3"},
-{"kind":"text","id":"street","depth":0,"text":"Stra\u00dfe caf\u00e9"}
+{"kind":"text","id":"street","depth":0,"text":"Stra\u00dfe caf\u00e9"},
+{"kind":"button","id":"and","depth":0,"text":"Terms"}
 ]"##;
 
 fn rows() -> Vec<Value> {
@@ -50,6 +51,8 @@ fn selectors_read_geometry_ancestry_style_and_state() {
         ("text~\"5 > 3\" and kind=text", &["sum"]),
         ("text~STRASSE", &["street"]),
         ("text~\"CAFE\u{301}\"", &["street"]),
+        ("text~Terms and kind!=text", &["and"]),
+        ("text=\"Terms\" and kind=button", &["and"]),
         ("text~cafe", &[]),
         ("text~\"\"", &[]),
     ] {

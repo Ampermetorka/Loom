@@ -339,6 +339,10 @@ mod tests {
         ] {
             assert_eq!(entry(code, None).advance(i), (focus, submit));
         }
+        let mut four_cells = entry("", Some(3));
+        four_cells.resize(4).unwrap();
+        assert!(four_cells.set(Some(9), 3));
+        assert_eq!(four_cells.advance(3), (Some(0), false));
     }
     #[test]
     fn arrows_wrap_and_submit_only_to_the_right() {

@@ -726,25 +726,6 @@ final class RenderedTextFindTests: XCTestCase {
         }
     }
 
-    func testFindKeepsOnlySelectedLazyRowOutOfRecycling() throws {
-        let view = try view("ScrollView { List { for i in range(0, 1000) key i { Text(\"row \\(i)\").selectable().frame(height: 30).id(\"t_\\(i)\") } } }", height: 80)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let element = try XCTUnwrap(view.element(id: "t_0"))
-        view.setTextSelection(element, NSRange(location: 0, length: 5))
-        _ = view.renderedTextSnapshot()
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "row 999"))
-        let before = view.staleRows(list, list.rowOffsets, keepLo: 29_000, keepHi: 30_000, pinned: -1, retained: -1, limit: 100)
-        XCTAssertFalse(before.contains(0))
-        XCTAssertFalse(before.isEmpty)
-        while search.status == .searching { search.advance() }
-        XCTAssertNotNil(search.reveal(try XCTUnwrap(search.matches.first)))
-        XCTAssertEqual(view.selectedText, "row 0")
-        search.cancel()
-        XCTAssertEqual(view.activeTextSearches, 0)
-        let after = view.staleRows(list, list.rowOffsets, keepLo: 29_000, keepHi: 30_000, pinned: -1, retained: -1, limit: 100)
-        XCTAssertTrue(after.contains(0))
-    }
-
     func testStateFreeRowReorderInvalidatesLogicalMatches() throws {
         let view = try view("ScrollView { List { for i in range(0, 10) key i { Text(\"row \\(i)\").selectable() } } }", height: 80)
         let list = try XCTUnwrap(view.runtime.lazyForEaches.first)

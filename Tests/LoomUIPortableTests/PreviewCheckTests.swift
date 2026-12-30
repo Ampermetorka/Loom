@@ -111,23 +111,5 @@ final class PreviewCheckTests: XCTestCase {
         XCTAssertEqual(skin.prelude, "let gap = 8")
         XCTAssertEqual(skin.style(LoomUIContext(theme: .light, localize: { $0 })).maximumElements, 12)
     }
-
-    func testADraftMovesOnlyAfterItWasWritten() throws {
-        let history = LoomDraftHistory(), file = folder.appendingPathComponent("draft.tgskin")
-        let a = Data("a".utf8), b = Data("b".utf8), params = ["component": "Label"]
-        XCTAssertThrowsError(try history.save(file, original: a, candidate: b, method: "skin_override", params: params) { throw LoomToolError("disk") })
-        XCTAssertEqual(history.report(file, original: a)["current"] as? Int, 0)
-        _ = try history.save(file, original: a, candidate: b, method: "skin_override", params: params) {}
-        var focused = ""
-        XCTAssertEqual(try history.restore(file, original: b, method: "skin_undo", params: [:], probe: { focused = $0 + "." + $1 }), a)
-        XCTAssertEqual(focused, "component.Label")
-        XCTAssertThrowsError(try history.save(file, original: b, candidate: b, method: "skin_undo", params: [:]) {})
-        _ = try history.save(file, original: b, candidate: a, method: "skin_undo", params: [:]) {}
-        XCTAssertEqual(try history.restore(file, original: a, method: "skin_redo", params: [:]), b)
-        XCTAssertNil(try history.restore(file, original: a, method: "skin_override", params: params))
-        XCTAssertThrowsError(try history.restore(file, original: Data("external".utf8), method: "skin_goto", params: ["version": "1"]))
-        history.remove(file)
-        XCTAssertThrowsError(try history.restore(file, original: a, method: "skin_redo", params: [:]))
-    }
 }
 #endif

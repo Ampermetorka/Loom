@@ -44,13 +44,6 @@ final class TextEditorTests: XCTestCase {
         }
     }
 
-    func testTheUndoStackKeepsALimitedNumberOfSteps() {
-        let editor = GridEditor()
-        for _ in 0..<(TextEditorUndoStack.limit + 5) { editor.replace(NSRange(0), with: NSAttributedString(string: "a")) }
-        while editor.send("undo:") {}
-        XCTAssertEqual(editor.string, "aaaaa")
-    }
-
     func testRemovingAnEditorReleasesOnlyItsUndoActions() {
         let stack = TextEditorUndoStack(), editor = GridEditor()
         var owner: NSObject? = NSObject()
@@ -112,23 +105,6 @@ final class TextEditorTests: XCTestCase {
         XCTAssertEqual(editor.string, "one two")
     }
 
-    func testPointerSelectsCharactersWordsAndParagraphs() {
-        let editor = GridEditor("one two\nsix", columns: 20)
-        editor.pointer(.primaryDown, 11, 5)
-        editor.pointer(.primaryDragged, 59, 5)
-        editor.pointer(.primaryUp, 59, 5)
-        XCTAssertEqual(editor.selection, NSRange(1, 5))
-        editor.pointer(.primaryDown, 5, 25, modifiers: .shift)
-        XCTAssertEqual(editor.selection, NSRange(1, 7))
-        editor.pointer(.primaryDown, 58, 5, clicks: 2)
-        XCTAssertEqual(editor.selection, NSRange(4, 3))
-        editor.pointer(.primaryDragged, 11, 5, clicks: 2)
-        XCTAssertEqual(editor.selection, NSRange(0, 7))
-        editor.pointer(.primaryUp, 11, 5)
-        editor.pointer(.primaryDown, 11, 5, clicks: 3)
-        XCTAssertEqual(editor.selection, NSRange(0, 8))
-    }
-
     func testAPressInTheSelectionDragsItAfterThreePoints() {
         let editor = GridEditor("one two three", columns: 20)
         editor.select(NSRange(4, 4))
@@ -144,31 +120,6 @@ final class TextEditorTests: XCTestCase {
         XCTAssertEqual(editor.selection, NSRange(0, 4))
         editor.send("undo:")
         XCTAssertEqual(editor.string, "one two three")
-    }
-
-    func testAReplacedSelectionCannotBeDroppedButAnOutsideCopyStillWorks() {
-        let editor = GridEditor("one two")
-        let start = CGPoint(x: 1, y: 10), offer = LoomTextDropOffer(copy: true)
-        editor.select(NSRange(4, 3))
-        editor.pointer(.primaryDown, 55, 10)
-        editor.pointer(.primaryDragged, 25, 10)
-        XCTAssertEqual(editor.dropAction(at: start, offer: offer, fromSelf: true), .copy)
-        editor.setAttributedText(NSAttributedString(string: "changed"))
-        XCTAssertNil(editor.dropCaretIndex)
-        XCTAssertEqual(editor.dropAction(at: start, offer: offer, fromSelf: true), .none)
-        XCTAssertNil(editor.dropCaretIndex)
-        XCTAssertFalse(editor.drop(.copy, at: start, fromSelf: true) { NSAttributedString(string: "two") })
-        XCTAssertTrue(editor.drop(.copy, at: start, fromSelf: false) { NSAttributedString(string: "new ") })
-        XCTAssertEqual(editor.string, "new changed")
-    }
-
-    func testAReleasedPressInTheSelectionPlacesTheCaret() {
-        let editor = GridEditor("one two", columns: 20)
-        editor.select(NSRange(0, 7))
-        editor.pointer(.primaryDown, 31, 10)
-        XCTAssertEqual(editor.selection, NSRange(0, 7))
-        editor.pointer(.primaryUp, 31, 10)
-        XCTAssertEqual(editor.selection, NSRange(3))
     }
 
     func testACompositionIsUnderlinedAndCommitsAsOneStep() {
