@@ -797,8 +797,28 @@ impl<P> FrameStore<P> {
 
     pub fn shares_loop(&self, owner: u64, element: u64) -> bool {
         let Some(item) = self.elements.get(&(owner, element)) else { return false };
-        matches!(item.clock, ClockId::Shared(_))
-            && self.elements.values().all(|other| other.frame != item.frame || other.clock == item.clock)
+        if matches!(item.clock, ClockId::Shared(_)) {
+            return self.elements.values().all(|other| other.frame != item.frame || other.clock == item.clock);
+        }
+        let Some((frame, _)) = &item.picture else { return false };
+        if frame != &item.frame || !self.pictures.get(frame).is_some_and(|p| !p.failed && p.asked.is_none() && p.frames.len() == p.total) {
+            return false;
+        }
+        let timing = |element: &Element| {
+            let clock = self.clocks.get(&element.clock)?;
+            let clip = clock.clip?;
+            Some((clock.at, &clock.clock, clip.end, clip.step))
+        };
+        let Some(playing) = timing(item) else { return false };
+        let mut copies = 0;
+        for (&(page, _), other) in &self.elements {
+            if other.picture != item.picture { continue; }
+            if page != owner || other.frame != *frame || !matches!(other.clock, ClockId::Own(..)) || timing(other) != Some(playing) {
+                return false;
+            }
+            copies += 1;
+        }
+        copies > 1
     }
 
     pub fn loop_frame(&self, owner: u64, element: u64, now: f64) -> Option<(&P, f64)> {
@@ -1093,6 +1113,7 @@ mod tests {
         assert_eq!(host.store.retained_request(host.waiting[0].0), None);
         assert!(host.answer());
         host.see(1., &[(1, once), (2, once)]);
+        assert!(!host.store.shares_loop(0, 1));
         assert!(host.store.retain_clip(0, 1));
         let Some(FrameAsk::Frames { request, .. }) = host.store.take_ask() else { panic!() };
         assert_eq!(host.store.retained_request(request), None);
@@ -1234,6 +1255,31 @@ mod tests {
         host.see(0.11, &[(1, LOOP), (2, "frames:a:still")]);
         assert!(!host.store.shares_loop(0, 1));
         assert!(!host.store.shares_loop(0, 2));
+    }
+
+    #[test]
+    fn copies_of_a_decoded_clip_can_only_move_together_on_the_same_schedule() {
+        let name = "frames:a:once:count=2:end=first:rate=30:tint";
+        for (other, start, shared) in [
+            (name, 1., true),
+            (name, 1.001, false),
+            (name, 0.999, false),
+            ("frames:a:once:count=2:end=first:play=9", 1., false),
+            ("frames:a:once:count=2:end=first:rate=5", 1., false),
+            ("frames:a:once:count=2", 1., false),
+            ("frames:a:once:end=first", 1., false),
+            ("frames:a:still", 1., false),
+            ("frames:a:loop", 1., false),
+        ] {
+            let mut host = Host::started(2, 10, name);
+            host.see(0., &[(1, name)]);
+            assert!(host.answer());
+            host.see(1., &[(1, name)]);
+            assert!(!host.store.shares_loop(0, 1));
+            assert_eq!(host.see(start, &[(1, name), (2, other)]), [Some(0), Some(0)]);
+            assert_eq!(host.store.shares_loop(0, 1), shared, "{other} at {start}");
+            assert_eq!(host.store.shares_loop(0, 2), shared, "{other} at {start}");
+        }
     }
 
     #[test]

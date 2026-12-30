@@ -3346,6 +3346,36 @@ fn a_still_copy_does_not_join_an_emoji_loop() {
 }
 
 #[test]
+fn two_badges_that_start_and_stop_together_keep_the_host_asleep() {
+    for background in ["#ffffff", "#101820"] {
+        let list = format!(r#"VStack(spacing: 0) {{
+            Media("frames:k:once:count=2:end=first:rate=30:tint").frame(width: 16, height: 16)
+            Media("frames:k:once:count=2:end=first:rate=30:tint").frame(width: 16, height: 16)
+        }}.fillWidth().fillHeight().background("{background}")"#);
+        let mut reference = Vec::new();
+        play_hosted(&list, |stand| {
+            for tick in [1, 10, 19, 28, 37, 50] {
+                TEST_TIME.set(Some(10. + f64::from(tick) / 90.));
+                stand.repaint();
+                reference.push(stand.pixels());
+            }
+        });
+        assert!(reference[0] != reference[1] && reference[0] == reference[4]);
+        play_hosted(&list, |stand| {
+            let start = stand.painted();
+            let mut samples = reference.iter();
+            for tick in 1..=90 {
+                play_tick(stand, 10. + f64::from(tick) / 90.);
+                if matches!(tick, 1 | 10 | 19 | 28 | 37 | 50) {
+                    assert!(samples.next().unwrap() == &stand.pixels(), "tick {tick}");
+                }
+            }
+            assert_eq!(stand.painted(), (start.0, start.1 + 4));
+        });
+    }
+}
+
+#[test]
 fn two_copies_of_one_emoji_share_the_picture_clock() {
     play_hosted(r##"ScrollView { VStack(spacing: 0, alignment: .leading) {
         Media("frames:k:loop").frame(width: 16, height: 16)

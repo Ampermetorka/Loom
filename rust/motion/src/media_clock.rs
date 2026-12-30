@@ -134,7 +134,7 @@ struct Run {
     times: usize,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MediaClock {
     run: Option<Run>,
     loaded: Option<String>,
