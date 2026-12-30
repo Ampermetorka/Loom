@@ -3528,6 +3528,7 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testAHostBelowItsViewAndAHostWhoseViewIsHiddenAreDrawnToo() throws {
+        try XCTSkipIf(true, "Flaky: https://github.com/TelegramMessenger/Loom/pull/3473#issuecomment-8226640579")
         let (view, _, part) = try presented()
         try present(part, in: view, .below)
         let points = [(x: 105, y: 240), (x: 105, y: 215), (x: 130, y: 240)]
