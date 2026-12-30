@@ -244,11 +244,6 @@ final class VectorPictureTests: XCTestCase {
         XCTAssertEqual(try shot(line, size: (200, 50)), try shot(outline, size: (200, 50)))
     }
 
-    func testAGradientWithoutLengthShowsItsLastColor() throws {
-        let gradient = "<defs><linearGradient id='none' x2='0'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient></defs>"
-        XCTAssertEqual(try shot(gradient + "<rect width='100' height='100' fill='url(#none)'/>"), try shot("<rect width='100' height='100' fill='blue'/>"))
-    }
-
     func testAPictureStaysInsideItsTurnedFrame() throws {
         let wide = "<rect x='-50' y='-50' width='200' height='200' fill='url(#round)'/>"
         let exact = "<rect width='100' height='100' fill='url(#same)'/>"

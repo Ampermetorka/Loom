@@ -156,16 +156,6 @@ final class ImageShotTests: XCTestCase {
         XCTAssertNotEqual(mask, try shot("Image(\"stencil\").tint(\"#ff0000\").contentMode(\"stretch\").frame(width: 40, height: 40)"))
     }
 
-    func testATransparentTintHidesABitmap() throws {
-        func drawn(_ modifier: String) throws -> Data { try shot("Image(\"photo\")\(modifier).frame(width: 40, height: 40)") }
-        let empty = try drawn(".hidden(true)")
-        XCTAssertNotEqual(try drawn(""), empty)
-        for blur in ["", ".blur(4)"] {
-            XCTAssertNotEqual(try drawn(".tint(.red)" + blur), empty, blur)
-            XCTAssertEqual(try drawn(".tint(.red, opacity: 0)" + blur), empty, blur)
-        }
-    }
-
     func testABitmapParticleSpinsAroundItsCentre() throws {
         defer { Desktop.ahead = 0 }
         func particle(_ spin: Int) throws -> Data {

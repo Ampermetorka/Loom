@@ -471,6 +471,41 @@ mod tests {
     }
 
     #[cfg(feature = "capture")]
+    fn page_pixels(source: &str, side: f32) -> Vec<[u8; 4]> {
+        use crate::desktop::window::{loom_host_page_element_picture, tests::page_config};
+        let page = picture_page(source, &page_config(1., 0, &[]));
+        loom_panel_begin(side, side);
+        assert!(loom_host_page_element_picture(page, 0, side, side, 1., 0., 0., false));
+        let drawn = pixels(1, loom_panel_end(1, 1.)).unwrap();
+        loom_panel_close(1);
+        assert!(loom_bridge::loom_bridge_free(page));
+        drawn
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_ring_inside_fifteen_masks_keeps_its_hole() {
+        let _guard = exclusive();
+        reset();
+        let shot = |path: &str, depth| {
+            let mut view = format!(
+                r#"ZStack {{ Rect().fill("red") Rect().fill("blue").frame(width: 30, height: 80) }}.frame(width: 80, height: 80).mask(path: {path})"#
+            );
+            for _ in 0..depth {
+                view = format!(r#"ZStack {{ {view} }}.frame(width: 80, height: 80).mask(path: "M0 0 H80 V80 H0 Z")"#);
+            }
+            page_pixels(&format!("ZStack {{ {view} }}.frame(width: 100, height: 100)"), 100.)
+        };
+        let outline = r#""M10 40 H70", outline: [20, 8], fillRule: "evenOdd""#;
+        let bands = r#""M10 30 H70 V36 H10 Z M10 44 H70 V50 H10 Z""#;
+        let nested = shot(outline, 15);
+        assert_eq!(nested, shot(bands, 15));
+        assert_eq!(nested, shot(outline, 0));
+        assert!(nested.iter().any(|pixel| pixel[3] > 0));
+        reset();
+    }
+
+    #[cfg(feature = "capture")]
     #[test]
     fn a_hosted_dust_picture_keeps_the_word_and_omits_protected_ink() {
         use crate::desktop::{stage::runtime_render::{DesktopPages, Placing}, window::tests::page_config};

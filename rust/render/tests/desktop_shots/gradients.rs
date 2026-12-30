@@ -139,6 +139,28 @@ fn invalid_gradient_counts_leave_the_model_alone() {
 }
 
 #[test]
+fn a_zero_length_svg_linear_gradient_is_the_last_stop() {
+    let painted = |body: &str| stack(&format!(r#"Svg("""<svg viewBox="0 0 100 100">{body}</svg>""").frame(width: 100, height: 100)"#));
+    let gradient = r#"<defs><linearGradient id="none" x2="0"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs>"#;
+    let filled = r#"<rect width="100" height="100" fill="blue"/>"#;
+    assert_eq!(painted(&format!(r#"{gradient}<rect width="100" height="100" fill="url(#none)"/>"#)), painted(filled));
+    assert_ne!(painted(filled), painted(""));
+}
+
+#[test]
+fn an_image_with_zero_tint_opacity_matches_a_hidden_image_even_when_blurred() {
+    let painted = |suffix: &str| {
+        Screen::open(&format!(r#"Image("photo"){suffix}.frame(width: 40, height: 40)"#), surface(40., 40.)).picture()
+    };
+    let hidden = painted(".hidden(true)");
+    assert_ne!(painted(""), hidden);
+    for blur in ["", ".blur(4)"] {
+        assert_ne!(painted(&format!(".tint(.red){blur}")), hidden, "{blur}");
+        assert_eq!(painted(&format!(".tint(.red, opacity: 0){blur}")), hidden, "{blur}");
+    }
+}
+
+#[test]
 fn a_diagonal_band_of_light_is_drawn() {
     let nothing = gradient(r#"fill("clear")"#);
     assert_ne!(gradient(r##"gradient(colors: ["#ff000000", "#ff0000", "#ff000000"], start: [0, 0], end: [1, 1])"##), nothing);
