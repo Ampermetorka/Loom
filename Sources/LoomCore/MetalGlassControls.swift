@@ -236,45 +236,26 @@ public enum MetalGlassSegmentSize: String, CaseIterable, Sendable {
         default: return nil
         }
     }
-
-    fileprivate var kind: UInt8 { switch self { case .extraLarge: 1; case .large: 2; case .regular: 3 } }
-    private static let metricsByKind = [loom_glass_segment_metrics(1), loom_glass_segment_metrics(2), loom_glass_segment_metrics(3)]
-    private var metrics: LoomSegmentMetrics { Self.metricsByKind[Int(kind) - 1] }
-    public var height: Double { metrics.height }
-    public var pillInset: Double { metrics.inset }
-    public var pillGap: Double { metrics.gap }
-    public var pillHeight: Double { metrics.pillHeight }
 }
 
 public struct MetalGlassSegmentedLayout: Equatable, Sendable {
     public var size: MetalGlassSegmentSize
-    public var labels: [String]
-    public var textWidths: [Double]
     public var advances: [Double]
-    public var pillFrames: [CGRect]
     public var controlSize: CGSize
 
     public static let fontSize = 13.0
 
-    public init(labels: [String], advances: [Double], size: MetalGlassSegmentSize) {
+    public init(advances: [Double], size: MetalGlassSegmentSize) {
         self.size = size
-        self.labels = labels
         self.advances = advances
-        textWidths = []
-        pillFrames = []
-        textWidths.reserveCapacity(advances.count)
-        pillFrames.reserveCapacity(advances.count)
-        var x = size.pillInset
-        for advance in advances {
-            let pill = loom_glass_segment_pill(size.kind, x, advance)
-            textWidths.append(pill.textWidth)
-            pillFrames.append(pill.frame.rect)
-            x = pill.next
-        }
-        controlSize = CGSize(width: loom_glass_segment_width(size.kind, x, advances.isEmpty), height: size.height)
+        controlSize = Self.controlSize(name: size.rawValue, advances: advances)
     }
 
-    public var count: Int { labels.count }
+    public static func controlSize(name: String, advances: [Double]) -> CGSize {
+        let bytes = Array(name.utf8)
+        let size = loom_glass_segment_control(bytes, bytes.count, advances, advances.count)
+        return CGSize(width: size.width, height: size.height)
+    }
 }
 
 public enum MetalGlassSegmentedLens {

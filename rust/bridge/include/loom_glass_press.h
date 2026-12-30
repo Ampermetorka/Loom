@@ -57,14 +57,7 @@ typedef struct { double scaleX, scaleY, tx, ty; } LoomGlassTouchStretch;
 
 LoomGlassTouchStretch loom_glass_touch_stretch(double width, double height, double x, double y, double lift);
 
-typedef struct { LoomPressRect frame; double textWidth, next; } LoomSegmentPill;
-typedef struct {
-    double height, inset, padding, gap, pillHeight, liftX, liftY, displacement;
-} LoomSegmentMetrics;
-
 uint8_t loom_glass_segment_name(const uint8_t *_Nonnull bytes, size_t count);
-LoomSegmentMetrics loom_glass_segment_metrics(uint8_t kind);
-LoomSegmentPill loom_glass_segment_pill(uint8_t kind, double x, double advance);
-double loom_glass_segment_width(uint8_t kind, double next, bool empty);
+LoomPressSize loom_glass_segment_control(const uint8_t *_Nonnull name, size_t length, const double *_Nullable advances, size_t count);
 
 #endif

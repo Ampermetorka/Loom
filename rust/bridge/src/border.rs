@@ -7803,7 +7803,7 @@ mod glass_touch {
 use loom_glass::{
     Point as GlassPoint, Rect as GlassRect, Size as GlassSize,
     press::{Press as GlassPress, PressDisplay, PressMotion, PressState, PressTiming},
-    segments::{SegmentPill, SegmentSize},
+    segments::{SegmentSize, SegmentedLayout},
 };
 
 control_calls! {
@@ -7834,51 +7834,25 @@ control_calls! {
     fn loom_glass_lens_source(r:GlassRect, scale:f64) -> GlassSize = GlassSize::default(), GlassPress::lens_source_size(r, scale);
 }
 
-#[derive(Default)]
-#[repr(C)]
-struct SegmentMetrics {
-    height: f64,
-    inset: f64,
-    padding: f64,
-    gap: f64,
-    pill_height: f64,
-    lift_x: f64,
-    lift_y: f64,
-    displacement: f64,
-}
-
-fn segment_size(kind: u8) -> SegmentSize {
-    match kind {
-        1 => SegmentSize::ExtraLarge,
-        2 => SegmentSize::Large,
-        _ => SegmentSize::Regular,
-    }
+fn segment_named(bytes: &[u8]) -> Option<SegmentSize> {
+    std::str::from_utf8(bytes).ok().and_then(SegmentSize::from_name)
 }
 
 control_calls! {
     fn loom_glass_segment_name(bytes:*const u8, count:usize) -> u8 = 0, lend(bytes, count, |text| {
-        match text.and_then(|b| std::str::from_utf8(b).ok()).and_then(SegmentSize::from_name) {
+        match text.and_then(segment_named) {
             Some(SegmentSize::ExtraLarge) => 1,
             Some(SegmentSize::Large) => 2,
             Some(SegmentSize::Regular) => 3,
             None => 0,
         }
     });
-    fn loom_glass_segment_metrics(kind:u8) -> SegmentMetrics = SegmentMetrics::default(), {
-        let size = segment_size(kind);
-        SegmentMetrics {
-            height: size.height(),
-            inset: size.pill_inset(),
-            padding: size.label_padding(),
-            gap: size.pill_gap(),
-            pill_height: size.pill_height(),
-            lift_x: size.lift_outset_x(),
-            lift_y: size.lift_outset_y(),
-            displacement: size.displacement_height(),
+    fn loom_glass_segment_control(name:*const u8, length:usize, advances:*const f64, count:usize) -> GlassSize = GlassSize::default(), lend(name, length, |name| lend_optional(advances, count, |advances| {
+        match (name.and_then(segment_named), advances) {
+            (Some(size), Some(advances)) => SegmentedLayout::new(advances, size).control_size,
+            _ => GlassSize::default(),
         }
-    };
-    fn loom_glass_segment_pill(kind:u8, x:f64, advance:f64) -> SegmentPill = SegmentPill::default(), segment_size(kind).pill(x, advance);
-    fn loom_glass_segment_width(kind:u8, next:f64, empty:bool) -> f64 = 0.0, segment_size(kind).control_width(next, empty);
+    }));
 }
 
 use crate::scroll::{ControlRect, JumpPlan};

@@ -230,9 +230,9 @@ private func groupGlass() throws -> GlassProgramGlass {
 
 private func segmentedInput(lifted: Bool, p: Double, stretch: CGSize = CGSize(width: 1, height: 1), dark: Bool = false,
                             flex: Double = 1.04) -> (GlassProgramSegmented, [GlassProgramMask?]) {
-    let layout = MetalGlassSegmentedLayout(labels: ["Day", "Week", "Month"], advances: [23.5, 41, 30.25], size: .large)
+    let layout = MetalGlassSegmentedLayout(advances: [23.5, 41, 30.25], size: .large)
     let origin = CGPoint(x: 40.5, y: 30)
-    let rect = layout.pillFrames[1].insetBy(dx: -6 * p, dy: -4 * p)
+    let rect = CGRect(x: 44.5, y: 2, width: 55, height: 24).insetBy(dx: -6 * p, dy: -4 * p)
     var press = MetalGlassPress.State(scale: lifted ? flex : 1, glowCenter: CGPoint(x: rect.midX, y: rect.midY), glowSize: 96,
                                       glowOpacity: lifted ? 0.4 : 0, bigGlowOpacity: lifted ? 0.3 : 0, active: lifted)
     press.glowBaseSize = 90
@@ -688,7 +688,7 @@ extension GlassProgramTests {
         XCTAssertEqual(cases.count, 4)
         for c in cases {
             let id = c["id"] as? String ?? ""
-            let layout = MetalGlassSegmentedLayout(labels: ["Day", "Week", "Month"], advances: numbers(c["advances"]), size: .large)
+            let layout = MetalGlassSegmentedLayout(advances: numbers(c["advances"]), size: .large)
             let origin = numbers(c["origin"]), canvas = numbers(c["canvas"]), scale = number(c["scale"])
             let r = numbers(c["rect"]), stretch = numbers(c["stretch"])
             let rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3])

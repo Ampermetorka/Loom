@@ -158,8 +158,7 @@ impl SegmentedLayout {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct SegmentPill {
     pub frame: Rect,
     pub text_width: f64,
