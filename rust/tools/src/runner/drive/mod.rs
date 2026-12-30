@@ -310,7 +310,14 @@ fn redact_value(secrets: &[String], value: Value) -> Value {
         Value::Record(fields) => Value::Record(Record::from_pairs(
             fields
                 .iter()
-                .map(|(name, item)| (name.clone(), redact_value(secrets, item.clone()))),
+                .map(|(name, item)| {
+                    let name = if hides(secrets, name) {
+                        "<redacted>".into()
+                    } else {
+                        name.clone()
+                    };
+                    (name, redact_value(secrets, item.clone()))
+                }),
         )),
         value => value,
     }
@@ -884,6 +891,7 @@ mod tests {
     fn redact_value_scrubs_lists_and_records_recursively() {
         let secrets = vec!["hunter2".to_owned(), "a\u{0301}b".to_owned()];
         let input = Value::Record(Record::from_pairs([
+            ("token hunter2".into(), Value::string("safe")),
             ("safe".into(), Value::string("visible")),
             ("exact".into(), Value::string("a\u{0301}b")),
             ("short_inside".into(), Value::string("keep a\u{0301}b here")),
@@ -900,6 +908,7 @@ mod tests {
             ),
         ]));
         let redacted = redact_value(&secrets, input);
+        assert!(!crate::protocol::printed(&redacted).contains("hunter2"));
         let record = redacted.as_record().unwrap();
         assert_eq!(record.get("safe").and_then(Value::as_str), Some("visible"));
         assert_eq!(

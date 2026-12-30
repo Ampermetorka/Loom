@@ -64,6 +64,24 @@ struct Entry {
 
 struct Redactor(Vec<String>);
 
+#[cfg(test)]
+mod redaction_tests {
+    use super::*;
+
+    #[test]
+    fn redacts_secrets_in_nested_record_keys() {
+        let value = Value::Record(Record::from_pairs([(
+            "items".into(),
+            Value::list(vec![Value::Record(Record::from_pairs([(
+                "token hunter2".into(),
+                Value::string("safe"),
+            )]))]),
+        )]));
+        let result = Redactor(vec!["hunter2".into()]).value(value);
+        assert!(!printed(&result).contains("hunter2"));
+    }
+}
+
 impl Redactor {
     fn hides(&self, text: &str) -> bool {
         !text.is_empty()
@@ -82,11 +100,16 @@ impl Redactor {
             Value::List(items) => {
                 Value::list(items.iter().map(|item| self.value(item.clone())).collect())
             }
-            Value::Record(fields) => Value::Record(Record::from_pairs(
-                fields
-                    .iter()
-                    .map(|(name, item)| (name.clone(), self.value(item.clone()))),
-            )),
+            Value::Record(fields) => {
+                Value::Record(Record::from_pairs(fields.iter().map(|(name, item)| {
+                    let name = if self.hides(name) {
+                        HIDDEN.into()
+                    } else {
+                        name.clone()
+                    };
+                    (name, self.value(item.clone()))
+                })))
+            }
             value => value,
         }
     }
