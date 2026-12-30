@@ -2,6 +2,7 @@ use super::{
     Batch, Canvas, DisplayList, Draw, Error, Painter, Picture, Shell, host::soft, list, placement,
     shape,
 };
+use loom_render::scene_drawing::SceneDrawing;
 
 #[path = "shader_blob.rs"]
 mod shader_blob;
@@ -10,6 +11,7 @@ enum Source {
     Document(u32),
     Raster(u32),
     Blob,
+    Instances(SceneDrawing),
 }
 
 fn raster(
@@ -107,7 +109,10 @@ impl Painter<'_> {
             .ok_or(Error::Index)?;
         let source = match self.frame.resources.scene_picture(instance) {
             Some(handle) => Source::Document(handle),
-            None if program.instances.is_some() => return Ok(()),
+            None if program.instances.is_some() => {
+                let text = self.frame.resources.shader_text(instance).unwrap_or_default();
+                Source::Instances(SceneDrawing::instances(program, shell, text))
+            }
             None => match &*program.name {
                 "gradient" => Source::Raster(0),
                 "aurora" => Source::Raster(1),
@@ -119,6 +124,7 @@ impl Painter<'_> {
         let paint = |batch: &mut Batch<'_>, shell: Shell, alpha: f64| {
             let handle = match source {
                 Source::Document(handle) => handle,
+                Source::Instances(ref drawing) => return list(batch, canvas, drawing.list(), alpha),
                 Source::Raster(kind) => {
                     raster(batch, Canvas { alpha, ..canvas }, shell, program, kind);
                     return Ok(());

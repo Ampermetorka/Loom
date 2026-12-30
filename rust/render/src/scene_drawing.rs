@@ -2,7 +2,7 @@ use crate::list::*;
 use crate::runtime::{Display, DisplayLayer, Op, PageLayout, RuntimeFrame, packed};
 use crate::{Frame, TableRange, geometry::Edges, mask_strips};
 use loom_runtime::display::{
-    BackdropFilter, Cover, Effect, GradientShape, MaskKind, Mixing, Scene, Shell, Step,
+    BackdropFilter, Cover, Effect, GradientShape, MaskKind, Mixing, Scene, SceneShader, Shell, Step,
 };
 use loom_runtime::layout::tree::{Kind, bit};
 
@@ -999,109 +999,8 @@ impl SceneDrawing {
                             inner.push(Command::Picture(index));
                         }
                         None if program.instances.is_some() => {
-                            if &*program.name == "quad"
-                                && let Some(instances) = program.instances.as_deref()
-                            {
-                                let arg = program.arguments[0];
-                                let ink = if arg[3] > 0. {
-                                    arg.map(f64::from)
-                                } else {
-                                    [1., 1., 1., 1.]
-                                };
-                                let mut quads = Vec::new();
-                                for instance in instances {
-                                    let v = instance.values;
-                                    let scale = f64::from(v[4]);
-                                    let opacity = f64::from(v[6]).clamp(0., 1.);
-                                    if opacity <= 0.
-                                        || scale == 0.
-                                        || !v[..7].iter().all(|c| c.is_finite() && f64::from(*c).abs() <= 1_000_000.)
-                                    {
-                                        continue;
-                                    }
-                                    let width = (f64::from(v[2]) * scale).abs();
-                                    let height = (f64::from(v[3]) * scale).abs();
-                                    if !width.is_finite()
-                                        || !height.is_finite()
-                                        || width <= 0.
-                                        || height <= 0.
-                                        || width.max(height) > 10_000_000.
-                                    {
-                                        continue;
-                                    }
-                                    let cx = inner_shell.frame.x + f64::from(v[0]);
-                                    let cy = inner_shell.frame.y + f64::from(v[1]);
-                                    let color = packed(ink, opacity);
-                                    let angle = f64::from(v[5]);
-                                    if angle == 0. {
-                                        quads.push(drawing.quad(Quad {
-                                            shape: BoxShape {
-                                                frame: Frame {
-                                                    x: cx - width / 2.,
-                                                    y: cy - height / 2.,
-                                                    width,
-                                                    height,
-                                                },
-                                                radii: [0.; 4],
-                                                smooth: false,
-                                            },
-                                            color,
-                                            ..Default::default()
-                                        }));
-                                    } else {
-                                        let (s, c) = angle.to_radians().sin_cos();
-                                        let transform = crate::geometry::Affine {
-                                            a: c,
-                                            b: s,
-                                            c: -s,
-                                            d: c,
-                                            tx: cx,
-                                            ty: cy,
-                                        };
-                                        let layer = drawing.layers.len() as u32;
-                                        drawing.layers.push(Layer::Transform(transform));
-                                        quads.push(Command::Group { layer, children: 1 });
-                                        quads.push(drawing.quad(Quad {
-                                            shape: BoxShape {
-                                                frame: Frame {
-                                                    x: -width / 2.,
-                                                    y: -height / 2.,
-                                                    width,
-                                                    height,
-                                                },
-                                                radii: [0.; 4],
-                                                smooth: false,
-                                            },
-                                            color,
-                                            ..Default::default()
-                                        }));
-                                    }
-                                }
-                                if !quads.is_empty() {
-                                    let clip_layer = drawing.layers.len() as u32;
-                                    drawing.layers.push(clip(inner_shell));
-                                    inner.push(Command::Group {
-                                        layer: clip_layer,
-                                        children: quads.len() as u32,
-                                    });
-                                    inner.extend(quads);
-                                }
-                            } else if &*program.name == "atlas"
-                                && let Some(lines) = resources.shader_text(item.instance)
-                                && !lines.is_empty()
-                            {
-                                let clip_layer = drawing.layers.len() as u32;
-                                drawing.layers.push(clip(inner_shell));
-                                inner.push(Command::Group {
-                                    layer: clip_layer,
-                                    children: lines.len() as u32,
-                                });
-                                for &line in lines {
-                                    let index = drawing.text.len() as u32;
-                                    drawing.text.push(line);
-                                    inner.push(Command::Text(index));
-                                }
-                            }
+                            let text = resources.shader_text(item.instance).unwrap_or_default();
+                            inner = drawing.draw_instances(program, inner_shell, text);
                         }
                         None => {
                             if let Some(kind) = crate::shader_fills::BuiltinFill::from_name(&program.name) {
@@ -2063,6 +1962,117 @@ impl SceneDrawing {
         self.whole_quads.resize(self.quads.len(), self.is_whole);
         self.whole_layers.resize(self.layers.len(), self.is_whole);
         self.is_whole = next;
+    }
+
+    pub fn instances(program: &SceneShader, shell: Shell, lines: &[TextLine]) -> Self {
+        let mut drawing = Self::default();
+        drawing.commands = drawing.draw_instances(program, shell, lines);
+        drawing
+    }
+
+    fn draw_instances(&mut self, program: &SceneShader, shell: Shell, lines: &[TextLine]) -> Vec<Command> {
+        let mut commands = Vec::new();
+        if &*program.name == "quad"
+            && let Some(instances) = program.instances.as_deref()
+        {
+            let arg = program.arguments[0];
+            let ink = if arg[3] > 0. {
+                arg.map(f64::from)
+            } else {
+                [1., 1., 1., 1.]
+            };
+            let mut quads = Vec::new();
+            for instance in instances {
+                let v = instance.values;
+                let scale = f64::from(v[4]);
+                let opacity = f64::from(v[6]).clamp(0., 1.);
+                if opacity <= 0.
+                    || scale == 0.
+                    || !v[..7].iter().all(|c| c.is_finite() && f64::from(*c).abs() <= 1_000_000.)
+                {
+                    continue;
+                }
+                let width = (f64::from(v[2]) * scale).abs();
+                let height = (f64::from(v[3]) * scale).abs();
+                if !width.is_finite()
+                    || !height.is_finite()
+                    || width <= 0.
+                    || height <= 0.
+                    || width.max(height) > 10_000_000.
+                {
+                    continue;
+                }
+                let cx = shell.frame.x + f64::from(v[0]);
+                let cy = shell.frame.y + f64::from(v[1]);
+                let color = packed(ink, opacity);
+                let angle = f64::from(v[5]);
+                if angle == 0. {
+                    quads.push(self.quad(Quad {
+                        shape: BoxShape {
+                            frame: Frame {
+                                x: cx - width / 2.,
+                                y: cy - height / 2.,
+                                width,
+                                height,
+                            },
+                            radii: [0.; 4],
+                            smooth: false,
+                        },
+                        color,
+                        ..Default::default()
+                    }));
+                } else {
+                    let (s, c) = angle.to_radians().sin_cos();
+                    let transform = crate::geometry::Affine {
+                        a: c,
+                        b: s,
+                        c: -s,
+                        d: c,
+                        tx: cx,
+                        ty: cy,
+                    };
+                    let layer = self.layers.len() as u32;
+                    self.layers.push(Layer::Transform(transform));
+                    quads.push(Command::Group { layer, children: 1 });
+                    quads.push(self.quad(Quad {
+                        shape: BoxShape {
+                            frame: Frame {
+                                x: -width / 2.,
+                                y: -height / 2.,
+                                width,
+                                height,
+                            },
+                            radii: [0.; 4],
+                            smooth: false,
+                        },
+                        color,
+                        ..Default::default()
+                    }));
+                }
+            }
+            if !quads.is_empty() {
+                let clip_layer = self.layers.len() as u32;
+                self.layers.push(clip(shell));
+                commands.push(Command::Group {
+                    layer: clip_layer,
+                    children: quads.len() as u32,
+                });
+                commands.extend(quads);
+            }
+        } else if &*program.name == "atlas" && !lines.is_empty() {
+            let clip_layer = self.layers.len() as u32;
+            self.layers.push(clip(shell));
+            commands.push(Command::Group {
+                layer: clip_layer,
+                children: lines.len() as u32,
+            });
+            for &line in lines {
+                let index = self.text.len() as u32;
+                self.text.push(line);
+                commands.push(Command::Text(index));
+            }
+        }
+        commands
     }
 
     fn quad(&mut self, quad: Quad) -> Command {

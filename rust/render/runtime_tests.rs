@@ -1952,6 +1952,21 @@ fn built_in_shader_fills_draw_without_a_document_picture() {
     scene.shaders[0].name = "meshGradient".into();
     scene.shaders[0].instances = Some([].into());
     assert!(paint(&scene).items().is_empty());
+    let bar = |x, opacity| loom_render::drawing::ShaderInstance {
+        key: None,
+        values: [x, 9., 4., 6., 1., 0., opacity, 0., 0., 0., 0.],
+        cell: 0,
+        glyph: None,
+    };
+    scene.shaders[0].instances = Some([bar(6., 1.), bar(14., 1.), bar(10., 0.)].into());
+    assert!(paint(&scene).items().is_empty());
+    scene.shaders[0].name = "quad".into();
+    let built = paint(&scene);
+    let bars: Vec<_> = built.items().iter().map(|item| match &item.shape {
+        Shape::Quad(bounds, ..) => *bounds,
+        _ => panic!(),
+    }).collect();
+    assert_eq!(bars, [rect(10., 14., 4., 6.), rect(18., 14., 4., 6.)]);
 }
 
 #[test]
