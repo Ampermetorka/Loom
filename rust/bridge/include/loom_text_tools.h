@@ -75,10 +75,16 @@ typedef struct {
 } LoomPlacedGlyph;
 typedef struct { double width, trailing; intptr_t kept; bool containsRTL, startsRTL, ordered, readsRTL; } LoomLabelMetrics;
 typedef struct { LoomLabelMetrics line; size_t first, count; intptr_t length; size_t end; bool reshape; } LoomLabelLine;
+typedef struct {
+    intptr_t start;
+    double width;
+    intptr_t count, covered;
+    size_t limit;
+    bool wraps, exact, reshaped;
+} LoomLineQuestion;
 LoomLabelLine loom_label_line(const LoomShapedCluster *_Nonnull clusters, size_t count,
-                              const LoomShapedCluster *_Nullable shaped, size_t shapes, intptr_t shapedLength,
-                              const LoomBidiPart *_Nonnull parts, size_t readings, intptr_t length, intptr_t start,
-                              double width, bool wrap, intptr_t taken, size_t limit,
+                              const LoomShapedCluster *_Nullable shaped, size_t shapes,
+                              const LoomBidiPart *_Nonnull parts, size_t readings, intptr_t length, LoomLineQuestion question,
                               intptr_t *_Nullable levels, size_t directions,
                               LoomShapedCluster *_Nullable moved, size_t copies,
                               LoomPlacedGlyph *_Nullable placed, size_t places);

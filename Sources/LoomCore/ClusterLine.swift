@@ -148,8 +148,8 @@ public final class LoomClusterLine: LoomLineGeometry {
             var levels = [Int](repeating: 0, count: readings.isEmpty ? 0 : room)
             var moved = tabs ? Array(clusters.prefix(room)) : []
             var placed = [LoomPlacedGlyph](repeating: LoomPlacedGlyph(), count: draws ? room : 0)
-            let found = loom_label_line(clusters, clusters.count, nil, 0, -1, readings, readings.count, NSMaxRange(range), range.location, 0, false,
-                                        range.length, 0, &levels, levels.count, &moved, moved.count, &placed, placed.count)
+            let found = loom_label_line(clusters, clusters.count, nil, 0, readings, readings.count, NSMaxRange(range), LoomLineQuestion(start: range.location, width: 0, count: range.length, covered: 0, limit: 0, wraps: false, exact: true, reshaped: false),
+                                        &levels, levels.count, &moved, moved.count, &placed, placed.count)
             LoomClusterLine.trim(&levels, to: found.count)
             LoomClusterLine.trim(&moved, to: found.count)
             LoomClusterLine.trim(&placed, to: found.count)
@@ -420,13 +420,13 @@ public struct LoomClusterBreaker {
     }
 
     private func breakLine(at start: Int, width: CGFloat, wraps: Bool) -> LoomLabelLine {
-        var shaped: [LoomClusterLine.Cluster] = [], covered = -1, limit = clusters.count
+        var question = LoomLineQuestion(start: start, width: width, count: 0, covered: 0, limit: 0, wraps: wraps, exact: false, reshaped: false)
+        var shaped: [LoomClusterLine.Cluster] = []
         while true {
-            let found = loom_label_line(clusters, clusters.count, shaped, shaped.count, covered, parts, parts.count, length, start, width, wraps,
-                                        -1, limit, nil, 0, nil, 0, nil, 0)
+            let found = loom_label_line(clusters, clusters.count, shaped, shaped.count, parts, parts.count, length, question, nil, 0, nil, 0, nil, 0)
             guard found.reshape else { return found }
             shaped = text.clusters(in: NSRange(location: start, length: found.length), source: source)
-            (covered, limit) = (found.length, found.end)
+            (question.reshaped, question.covered, question.limit) = (true, found.length, found.end)
         }
     }
 

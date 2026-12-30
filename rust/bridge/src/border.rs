@@ -5253,27 +5253,28 @@ control_calls! {
 
 control_calls! {
     fn loom_label_line(clusters:*const line_fit::Shaped, count:usize, shaped:*const line_fit::Shaped, shapes:usize,
-                       shaped_length:isize, parts:*const line_fit::Reading, readings:usize, length:isize, start:isize,
-                       width:f64, wrap:bool, taken:isize, limit:usize, levels:*mut isize, directions:usize,
-                       moved:*mut line_fit::Shaped, copies:usize, placed:*mut Placed, places:usize)
+                       parts:*const line_fit::Reading, readings:usize, length:isize, question:line_geometry::Question,
+                       levels:*mut isize, directions:usize, moved:*mut line_fit::Shaped, copies:usize,
+                       placed:*mut Placed, places:usize)
         -> Found = Found { line: Laid { kept: -1, ..Default::default() }, ..Default::default() }, {
         let apart = apart(&[span(clusters, count), span(shaped, shapes), span(parts, readings)],
                           &[span(levels, directions), span(moved, copies), span(placed, places)]);
         lend(parts, readings, |ps| {
             let ps = ps.unwrap_or_default();
-            let reads_rtl = line_fit::Reading::right_to_left(ps, start);
-            let refused = Found { line: Laid { kept: -1, reads_rtl, ..Default::default() }, ..Default::default() };
-            if !apart { return refused; }
+            let refused = || {
+                let reads_rtl = line_fit::Reading::right_to_left(ps, question.start);
+                Found { line: Laid { kept: -1, reads_rtl, ..Default::default() }, ..Default::default() }
+            };
+            if !apart { return refused(); }
             lend(clusters, count, |cs| lend(shaped, shapes, |fresh| lend_written(levels, directions, |levels| {
                 lend_written(moved, copies, |moved| lend_written(placed, places, |placed| {
                     let levels = levels.or_else(|| (directions == 0).then(Default::default))?;
                     let moved = moved.or_else(|| (copies == 0).then(Default::default))?;
                     let placed = placed.or_else(|| (places == 0).then(Default::default))?;
-                    let text = line_geometry::Paragraph { clusters: cs?, parts: ps, length, shaped: fresh.unwrap_or_default(), shaped_length };
-                    let asked = line_geometry::Asked { start, width, wrap, taken, limit };
-                    Some(line_geometry::found(text, asked, levels, moved, placed))
+                    let text = line_geometry::Paragraph { clusters: cs?, parts: ps, length, shaped: fresh.unwrap_or_default() };
+                    Some(line_geometry::found(text, question, levels, moved, placed))
                 }))
-            }))).unwrap_or(refused)
+            }))).unwrap_or_else(refused)
         })
     };
     fn loom_label_stack(stack:label_stack::Stack, alignment:u8, height:f64, spacing:f64, lift:f64)
@@ -5352,8 +5353,9 @@ control_calls! {
 fn exact_line(clusters: *const line_fit::Shaped, count: usize, location: isize, length: isize, parts: *const line_fit::Reading,
            readings: usize, levels: *mut isize, directions: usize, moved: *mut line_fit::Shaped, copies: usize,
            placed: *mut Placed, places: usize) -> Found {
-    loom_label_line(clusters, count, std::ptr::null(), 0, -1, parts, readings, location.saturating_add(length), location, 0.,
-                    false, length, 0, levels, directions, moved, copies, placed, places)
+    let question = line_geometry::Question { start: location, count: length, exact: true, ..Default::default() };
+    loom_label_line(clusters, count, std::ptr::null(), 0, parts, readings, location.saturating_add(length), question,
+                    levels, directions, moved, copies, placed, places)
 }
 
 #[cfg(test)]
@@ -5506,6 +5508,7 @@ control_calls! {
 
 #[cfg(test)]
 mod cluster_tests {
+    use loom_render::text::line_geometry;
     use super::*;
     use std::ptr::null;
 
@@ -5524,8 +5527,9 @@ mod cluster_tests {
 
     fn read(clusters: *const line_fit::Shaped, total: usize, location: isize, length: isize, parts: &[line_fit::Reading],
             levels: *mut isize, directions: usize) -> Laid {
-        loom_label_line(clusters, total, std::ptr::null(), 0, -1, parts.as_ptr(), parts.len(), location + length, location, 0., false,
-                        length, 0, levels, directions, std::ptr::null_mut(), 0, std::ptr::null_mut(), 0).line
+        let question = line_geometry::Question { start: location, count: length, exact: true, ..Default::default() };
+        loom_label_line(clusters, total, std::ptr::null(), 0, parts.as_ptr(), parts.len(), location + length, question,
+                        levels, directions, std::ptr::null_mut(), 0, std::ptr::null_mut(), 0).line
     }
 
     #[test]
@@ -5578,8 +5582,11 @@ mod cluster_tests {
         let ends = [1];
         assert_eq!(loom_cluster_widths(cs.as_ptr(), 1, 0, null(), 1, 7.).upper, 0.);
         assert_eq!(loom_cluster_widths(cs.as_ptr(), 1, 0, ends.as_ptr(), 1, 7.).lower, 7.);
-        let line = |limit| loom_label_line(cs.as_ptr(), 1, null(), 0, -1, NonNull::dangling().as_ptr(), 0, 1, 0, 100., true, -1, limit,
-                                           std::ptr::null_mut(), 0, std::ptr::null_mut(), 0, std::ptr::null_mut(), 0).end;
+        let line = |limit| {
+            let question = line_geometry::Question { width: 100., wraps: true, reshaped: true, limit, ..Default::default() };
+            loom_label_line(cs.as_ptr(), 1, null(), 0, NonNull::dangling().as_ptr(), 0, 1, question,
+                            std::ptr::null_mut(), 0, std::ptr::null_mut(), 0, std::ptr::null_mut(), 0).end
+        };
         assert_eq!((line(usize::MAX), line(0)), (1, 0));
     }
 }
