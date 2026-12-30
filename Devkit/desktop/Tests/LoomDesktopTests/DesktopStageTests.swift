@@ -172,11 +172,12 @@ final class DesktopStageTests: LayerWindowTestCase {
             let (stage, view, slot, film) = try showFilm(next)
             let page = try XCTUnwrap(view.surface as? Screen)
             XCTAssertTrue(page.drawsRustPage)
-            (host.redraws, film.placements) = (0, 0)
+            (host.redraws, film.placements, slot.images.host) = (0, 0, nil)
             for _ in 0..<100 { view.mountMedia(collecting: true) }
             XCTAssertEqual(film.placements, 0)
             stage.draw(in: view.bounds.size, at: 1)
             XCTAssertTrue(page.inLayers.values.first === slot)
+            XCTAssertNil(slot.images.host)
             XCTAssertEqual(host.redraws, 0)
             film.placements = 0
             view.runtime.set("more", .bool(true))
