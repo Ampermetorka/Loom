@@ -167,9 +167,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard !type.secrets.isEmpty, let page = runtime.handle?.id else { return }
         (type.privatePage, painter.time) = (page, time)
         loom_text_private_begin(page, time)
-        for known in type.secretTexts.values {
-            guard let e = known.element, let block = e.textLayout as? TextBlock, block.secret else { continue }
-            loom_text_private_bind(page, UInt32(bitPattern: e.node), block.id, type.secret(e.style))
+        for (id, _, e) in type.secretTexts.values.compactMap(\.element).flatMap({ hostedPage?.handles([$0]) ?? [] }) {
+            if let block = e.textLayout as? TextBlock, block.secret { loom_text_private_bind(page, UInt64(truncatingIfNeeded: id), block.id, type.secret(e.style)) }
         }
         if loom_text_private_end_frame(page, parent == nil) { redraw() }
     }

@@ -96,15 +96,16 @@ impl Track {
 }
 
 #[ffi_export]
-pub fn loom_text_private_bind(page: u64, node: u32, block: u32, value: char_p::Ref<'_>) {
+pub fn loom_text_private_bind(page: u64, instance: u64, block: u32, value: char_p::Ref<'_>) {
     let text = value.to_str();
     if text.is_empty() || text.len() > 4800 {
         return;
     }
     loom_bridge::with_page_snapshot(page, |snapshot| {
-        let mut matches = snapshot.session.instances().iter().enumerate().filter(|(_, i)| i.node.0 == node);
-        let Some((index, item)) = matches.next() else { return };
-        if matches.next().is_some() || item.kind != loom_render::Kind::Text as u8 {
+        let instances = snapshot.session.instances();
+        let Some(index) = instances.iter().position(|i| i.identity.0 == instance) else { return };
+        let item = &instances[index];
+        if item.kind != loom_render::Kind::Text as u8 {
             return;
         }
         let Some(props) = item.properties.slice(snapshot.session.properties()) else {
@@ -119,7 +120,6 @@ pub fn loom_text_private_bind(page: u64, node: u32, block: u32, value: char_p::R
         if !layout.layout.tree.is_live(element) || layout.is_hidden(element) {
             return;
         }
-        let id = item.identity.0;
         let area = layout.text_frame_in_page(element);
         let rolling = layout.text_roll(element);
         STATE.with_borrow_mut(|s| {
@@ -127,7 +127,7 @@ pub fn loom_text_private_bind(page: u64, node: u32, block: u32, value: char_p::R
             let Storage::Private(base) = &source.source else { return };
             let [line] = &source.lines[..] else { return };
             let Some(mut frame) = s.private.remove(&page) else { return };
-            let mut held = frame.last.remove(&id).unwrap_or_default();
+            let mut held = frame.last.remove(&instance).unwrap_or_default();
             let mut pieces = std::mem::take(&mut held.pieces);
             let time = frame.time;
             if has(131) {
@@ -226,7 +226,7 @@ pub fn loom_text_private_bind(page: u64, node: u32, block: u32, value: char_p::R
                     }
                 }
             }
-            frame.current.insert(id, held);
+            frame.current.insert(instance, held);
             s.private.insert(page, frame);
         });
     });

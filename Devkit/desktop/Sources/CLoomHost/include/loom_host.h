@@ -107,7 +107,7 @@ uint32_t loom_text_end(void);
 uint32_t loom_text_private_end(void);
 void loom_text_private_forget(uint64_t page);
 void loom_text_private_begin(uint64_t page, double time);
-void loom_text_private_bind(uint64_t page, uint32_t node, uint32_t block, const char *_Nonnull text);
+void loom_text_private_bind(uint64_t page, uint64_t instance, uint32_t block, const char *_Nonnull text);
 bool loom_text_private_end_frame(uint64_t page, bool root);
 uint32_t loom_text_private_block(uint64_t page, size_t index);
 bool loom_text_private_rolling(uint64_t page, uint32_t block, double time);

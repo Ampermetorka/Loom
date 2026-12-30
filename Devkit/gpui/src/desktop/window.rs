@@ -3467,6 +3467,49 @@ pub(crate) mod tests {
         page.id
     }
 
+    fn text_instances(page: u64) -> Vec<u64> {
+        loom_bridge::with_page_snapshot(page, |s| {
+            s.session.instances().iter().filter(|i| i.kind == loom_render::Kind::Text as u8).map(|i| i.identity.0).collect()
+        }).unwrap()
+    }
+
+    fn private_line(text: &std::ffi::CStr) -> u32 {
+        text::loom_text_begin();
+        text::loom_text_span(text.into(), c".SystemUIFont".into(), 24., 400., 0, 0xff, 0., 0.);
+        text::loom_text_line(0, u32::MAX, false, 0, 0);
+        text::loom_text_private_end()
+    }
+
+    #[test]
+    fn every_row_of_a_list_paints_its_own_private_text() {
+        use gpui::AppContext;
+        use text::private::*;
+        let _guard = media::tests::exclusive();
+        let mut cx = capture_context();
+        const WORDS: &str = "4c4f4f4d0400020005776f72642e000000020102000400050102000901010600000303000200000500f40101001000022700060303000302030428010001000000010100030001010200000700";
+        let sizes: Vec<_> = [3, 5, 7].into_iter().flat_map(|row| [(row, 200., 64., 16.), (row, 64., 64., 16.)]).collect();
+        let page = measured_page(WORDS, 1., 0, &sizes);
+        cx.open_headless_window(size(px(200.), px(100.)), |window, cx| {
+            text::install(window.text_system().clone());
+            cx.new(|_| gpui::Empty)
+        }).unwrap();
+        let rows = text_instances(page);
+        assert_eq!(rows.len(), 3);
+        loom_text_private_begin(page, 0.);
+        let blocks: Vec<_> = rows.iter().zip([c"abandon", c"ability", c"able"]).map(|(&row, word)| {
+            let block = private_line(word);
+            loom_text_private_bind(page, row, block, word.into());
+            block
+        }).collect();
+        loom_text_private_end_frame(page, false);
+        let drawn: Vec<_> = (0..4).map(|at| loom_text_private_block(page, at)).collect();
+        loom_text_private_forget(page);
+        assert!(blocks.iter().all(|&block| block != 0));
+        assert_eq!(drawn, [&blocks[..], &[0]].concat());
+        for block in blocks { text::loom_text_free(block); }
+        assert!(loom_bridge::loom_bridge_free(page));
+    }
+
     #[test]
     fn a_private_counter_paints_its_rolling_digits_and_forgets_them() {
         use gpui::{AppContext, Styled};
@@ -3490,16 +3533,11 @@ pub(crate) mod tests {
                 text::install(window.text_system().clone());
                 cx.new(|_| Counter(page))
             }).unwrap();
-            let node = loom_bridge::with_page_snapshot(page, |s| {
-                s.session.instances().iter().find(|i| i.kind == loom_render::Kind::Text as u8).unwrap().node.0
-            }).unwrap();
+            let counter = text_instances(page)[0];
             let bind = |time, text: &'static std::ffi::CStr| {
-                text::loom_text_begin();
-                text::loom_text_span(text.into(), c".SystemUIFont".into(), 24., 400., 0, 0xff, 0., 0.);
-                text::loom_text_line(0, u32::MAX, false, 0, 0);
-                let block = text::loom_text_private_end();
+                let block = private_line(text);
                 loom_text_private_begin(page, time);
-                loom_text_private_bind(page, node, block, text.into());
+                loom_text_private_bind(page, counter, block, text.into());
                 assert_eq!(loom_text_private_end_frame(page, false), time >= 1.);
                 block
             };
