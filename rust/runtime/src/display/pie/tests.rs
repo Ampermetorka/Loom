@@ -403,9 +403,25 @@ fn after_a_click_the_pie_waits_for_the_pointer_to_move() {
     assert_eq!(motion.click(&pie, FRAME, points[0], 5.).as_deref(), Some("a"));
     sample(&mut motion, &pie, 5., Some(points[0]));
     assert_eq!(motion.hovered.as_deref(), Some("a"));
+    assert!(!motion.follows());
+    assert!(motion.bubble.is_none());
+    assert_eq!(motion.leaving.as_ref().unwrap().opacity(5.), 1.);
+
+    let mut reordered = photos();
+    Arc::get_mut(&mut reordered).unwrap().items.reverse();
+    let (sectors, _) = motion.sample(&reordered, INKS, FRAME, Some(points[0]), None, true);
+    assert_eq!(motion.hovered.as_deref(), Some("a"));
+    assert_eq!(radii(&sectors), [86., 86., 91.]);
+    assert!(motion.bubble.is_none());
+
     let moved = [points[0][0] + 1., points[0][1]];
-    sample(&mut motion, &pie, 7., Some(moved));
+    motion.sample(&reordered, INKS, FRAME, Some(moved), None, true);
     assert!(motion.follows());
+    assert_eq!(motion.hovered.as_deref(), Some("b"));
+    motion.sample(&reordered, INKS, FRAME, Some(points[2]), None, true);
+    assert_eq!(motion.click(&reordered, FRAME, points[2], 8.).as_deref(), Some("a"));
+    sample(&mut motion, &reordered, 9., None);
+    assert!(motion.hovered.is_none());
 }
 
 #[test]

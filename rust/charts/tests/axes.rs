@@ -179,3 +179,34 @@ fn the_first_bucket_has_a_middle_and_a_shared_edge_belongs_to_the_left_one() {
     let line = HitTest { step_interval: 10.0, ..pointer(0.2) };
     assert_eq!(hit_test(&UNEVEN, line).map(|hit| hit.index), Some(1));
 }
+
+#[test]
+fn a_pointer_over_a_chart_without_points_hits_nothing() {
+    let test = pointer(0.6);
+    assert!(hit_test(&[], test).is_none());
+    let hit = hit_test(&[4., 5., 6.], test).unwrap();
+    assert_eq!((hit.index, hit.normalized_x), (1, 0.5));
+}
+
+#[test]
+fn limits_have_a_second_axis_only_when_the_chart_has_one() {
+    let chart = data(&[1., 2.], &[&[3., 5.], &[-7., 2.]]);
+    let limits = |kind, window, dual| y_range(&chart, kind, &[], Some(&[1., 1.]), window, dual).unwrap();
+    assert_eq!(limits(ChartKind::Line, 0..2, true), (Span::new(3., 5.), Some(Span::new(-7., 2.))));
+    assert_eq!(limits(ChartKind::Line, 0..2, false), (Span::new(-7., 5.), None));
+    assert_eq!(limits(ChartKind::Line, 2..2, true), (WHOLE, Some(WHOLE)));
+    assert_eq!(limits(ChartKind::Percent, 0..usize::MAX, true), (Span::new(0., 100.), None));
+}
+
+#[test]
+fn limits_skip_missing_numbers_and_reach_the_last_one() {
+    let chart = data(&[0., 1., 2., 3., 4.], &[&[4., 1., 2., f64::NAN, 9.]]);
+    let limits = |window| y_range(&chart, ChartKind::Line, &[], Some(&[1.]), window, false).unwrap().0;
+    for window in [0..5, 1..5, 1..usize::MAX] {
+        assert_eq!(limits(window), Span::new(1., 9.));
+    }
+    assert_eq!(limits(0..2), Span::new(1., 4.));
+    for (first, end) in [(3, 4), (2, 2), (1, 0), (5, 9)] {
+        assert_eq!(limits(first..end), WHOLE);
+    }
+}

@@ -85,3 +85,53 @@ fn replay(file: &str) {
         assert_eq!(short(rust), nan_spelling(swift), "{case}\n{rust}");
     }
 }
+
+#[test]
+fn fixed_point_matches_swift_for_limits_ties_and_random_numbers() {
+    let tie = 0.00048828125_f64;
+    let limits = [
+        0., 0.5, 1.5, 2.5, 0.05, 0.25, 0.125, 0.375, 0.0625, 0.0005, 0.05078125, 9.5, 9.95, 9.96875,
+        99.995, 999.9995, tie, tie.next_down(), tie.next_up(), 1e-9, f64::from_bits(1), f64::MIN_POSITIVE,
+        4_503_599_627_370_495.5, 4_503_599_627_370_496., 9_007_199_254_740_992., 1e22, f64::MAX, f64::INFINITY,
+        f64::NAN,
+    ];
+    let mut values: Vec<_> = limits.into_iter().flat_map(|x| [x, -x]).collect();
+    let mut bits = 1_u64;
+    for _ in 0..4_000 {
+        bits = bits.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        let mixed = bits ^ (bits >> 29);
+        let sign = (mixed & 1) << 63;
+        let exponent = ((mixed >> 57) + 1023 - 72) << 52;
+        let fraction = (mixed & 0xffff_ffff) << 20;
+        values.extend([
+            f64::from_bits(mixed),
+            ((mixed as i64) >> 44) as f64 / 16.,
+            ((mixed as i64) >> 40) as f64 / 1000.,
+            f64::from_bits(sign | exponent | fraction),
+        ]);
+    }
+    let swift = [
+        "c71d496bb6606d0f", "ccd2c0c6c2c52114", "6539568a721aa8d6", "bf886ff3edd50d00",
+        "2f7afed37f3b4dda", "ea63147b81720a26", "d8e507740a26bc69", "35ca9f7d52bbde42",
+        "3da0bc22be17c19f", "51baf7d55510315d", "4309cc1f87db3d56",
+    ];
+    for (digits, expected) in swift.into_iter().enumerate() {
+        let mut text = String::new();
+        for &value in &values {
+            let result = loom_charts::fixed(value, digits);
+            if value.is_nan() {
+                let spelling = if value.is_sign_positive() {
+                    "nan"
+                } else if value.to_bits() == (-f64::NAN).to_bits() {
+                    nan_spelling("-nan -nan(ind) nan")
+                } else {
+                    nan_spelling("-nan -nan nan")
+                };
+                assert_eq!(result, spelling);
+            } else {
+                writeln!(text, "{result}").unwrap();
+            }
+        }
+        assert_eq!(short(&text), expected, "{digits} decimal places");
+    }
+}

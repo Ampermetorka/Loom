@@ -147,3 +147,21 @@ fn a_thin_slice_has_no_label_and_an_empty_circle_keeps_a_font_size() {
     let empty = PieCircle { center: Point::default(), radius: 0.0, reach: 0.0 };
     assert_eq!(empty.place(sector(1.0, 0.0), 1.0, 1, 0.0).font_size, 1.0);
 }
+
+#[test]
+fn slices_need_room_for_every_series_and_take_missing_weights_as_one() {
+    use loom_charts::{cut_pie, weight_at};
+
+    let chart = data(&[0., 1., 2.], &[&[1., 2., 3.], &[6.]]);
+    let mut out = [PieSlice::default(); 2];
+    let slices = |selected, weights: &[f64], output: &mut [PieSlice]| {
+        cut_pie(&chart, |index| weight_at(weights, index), WHOLE, selected, output)
+    };
+    assert_eq!(slices(None, &[], &mut out[..1]), 0);
+    assert_eq!(slices(None, &[], &mut out), 2);
+    assert_eq!((out[0].sum, out[1].percent), (6., 50));
+    assert_eq!(slices(None, &[0.5], &mut out), 2);
+    assert_eq!((out[0].sum, out[1].percent), (3., 67));
+    assert_eq!(slices(Some(2), &[1.], &mut out), 1);
+    assert_eq!((out[0].sum, out[0].percent), (3., 100));
+}
