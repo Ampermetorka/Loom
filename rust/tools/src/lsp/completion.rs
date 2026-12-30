@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     Builtin, EachOp, Options, Prelude, Token, TokenKind, Trust, TypeCompletion,
-    codegen::{TEXT_ALIGNMENTS, WEIGHTS},
+    codegen::{BLEND_MODES, CURSORS, FONT_DESIGNS, TEXT_ALIGNMENTS, TRUNCATIONS, WEIGHTS},
     libraries::Libraries,
 };
 use loom_strings::{canonical, equal};
@@ -101,50 +101,6 @@ const NODES_3D: &[&str] = &[
     "Panel3D",
 ];
 
-const CURSORS: &[&str] = &[
-    "arrow",
-    "pointingHand",
-    "iBeam",
-    "iBeamVertical",
-    "crosshair",
-    "openHand",
-    "closedHand",
-    "resizeLeftRight",
-    "resizeUpDown",
-    "resizeLeft",
-    "resizeRight",
-    "resizeUp",
-    "resizeDown",
-    "operationNotAllowed",
-    "dragCopy",
-    "dragLink",
-    "contextualMenu",
-];
-const BLEND_MODES: &[&str] = &[
-    "multiply",
-    "screen",
-    "overlay",
-    "darken",
-    "lighten",
-    "colorDodge",
-    "colorBurn",
-    "softLight",
-    "hardLight",
-    "difference",
-    "exclusion",
-    "hue",
-    "saturation",
-    "color",
-    "luminosity",
-    "linearBurn",
-    "linearDodge",
-    "plusL",
-    "subtract",
-    "divide",
-    "sourceOut",
-    "destinationOut",
-    "copy",
-];
 const SPRINGS: &[&str] = &["spring", "bouncy", "smooth", "snappy", "interactive"];
 const TIMINGS: &[&str] = &["easeIn", "easeOut", "easeInOut", "linear"];
 const CONTENT_TRANSITIONS: &[&str] = &[
@@ -208,10 +164,7 @@ fn modifier_values(name: &str, label: Option<&str>) -> Option<(Vec<&'static str>
             let (lighter, regular) = WEIGHTS.split_at(3);
             ([regular, lighter].concat(), "font weight")
         }
-        ("fontDesign", _) | ("font", Some("design")) => (
-            vec!["default", "rounded", "serif", "monospaced", "app"],
-            "font design",
-        ),
+        ("fontDesign", _) | ("font", Some("design")) => (FONT_DESIGNS.to_vec(), "font design"),
         ("animation" | "colorAnimation", None | Some("curve" | "value")) => {
             ([SPRINGS, TIMINGS].concat(), "animation curve")
         }
@@ -220,10 +173,7 @@ fn modifier_values(name: &str, label: Option<&str>) -> Option<(Vec<&'static str>
         ("contentTransition", _) => (CONTENT_TRANSITIONS.to_vec(), "content transition"),
         ("cursor", _) => (CURSORS.to_vec(), "cursor"),
         ("markdown", _) => (vec!["rich", "links", "medium"], "markdown mode"),
-        ("truncation" | "lineBreak", _) => (
-            vec!["tail", "middle", "head", "balance", "clip"],
-            "truncation",
-        ),
+        ("truncation" | "lineBreak", _) => (TRUNCATIONS.to_vec(), "truncation"),
         ("blend", None) => (BLEND_MODES.to_vec(), "blend mode"),
         ("mask", None | Some("shape")) => (
             vec!["circle", "capsule", "shimmer", "thinking", "pending"],

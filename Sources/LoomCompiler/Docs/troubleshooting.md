@@ -33,7 +33,7 @@ Messages from `loomc` and surprises at run time, each with its cause and fix. Re
 | `unknown mocked library function` | The mock file scripts a library `loomc` doesn't declare | Pass the host's `--profile <dir>` or a `--library <manifest.json>` |
 | An unknown colour token, font style or malformed hex colour | A strict lint: an error in `loomc check` | Use a name from the `theme` topic; the message lists the nearest ones |
 | A warning about `contentTransition("textMorph")` on a view that is not a `Text` | On a title-form `Button` the modifier lands on the button | Put it on the `Text` inside a label-form `Button` |
-| `.keyframes doesn't know the curve "easeInEaseOut"` (also a weight or a text alignment) | A misspelled or foreign name, which silently plays or shows the default | Use the name in the message; values that come from a variable or a parameter aren't checked |
+| `.keyframes doesn't know the curve "easeInEaseOut"` (also a weight, text alignment, cursor, blend mode, truncation or font design) | A misspelled or foreign name, which silently plays or shows the default | Use the name in the message; values that come from a variable or a parameter aren't checked |
 | `regexMatches can't read this pattern and always returns nil` | The pattern uses syntax that Loom doesn't have | The message names the reason and the character; the `stdlib` topic lists what a pattern may contain |
 | `time.tick keeps waking the app …` (also `time.now`) | A clock runs while the screen is open, but nothing on the screen reads its state | The replacement in the message (the `state` topic, A clock nothing reads) |
 | A warning about `.frame(...)` followed by `.padding(...)` | Padding on a fixed axis is inside the frame | Use `margin` for space outside |

@@ -26,7 +26,7 @@ mod shaders;
 mod timeline_end;
 mod types;
 mod value_lint;
-pub(crate) use value_lint::{ALIGNMENTS as TEXT_ALIGNMENTS, WEIGHTS};
+pub(crate) use value_lint::{ALIGNMENTS as TEXT_ALIGNMENTS, BLEND_MODES, CURSORS, FONT_DESIGNS, TRUNCATIONS, WEIGHTS};
 mod vector;
 mod views;
 
