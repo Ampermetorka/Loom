@@ -858,10 +858,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let all = session.instances();
             let mut keep = vec![false; all.len()];
             let mut lists = false;
-            let mut drops = false;
+            let drops = session.document().tree.properties.iter().any(|p| matches!(p.key, 184 | 185));
             for (at, item) in all.iter().enumerate() {
                 if item.kind == 30 && item.properties.slice(session.properties())?.iter().any(|p| p.key == 192 && session.values().truth(p.value).unwrap_or(true)) { return None }
-                drops |= item.properties.slice(session.properties())?.iter().any(|p| matches!(p.key, 184 | 185) && p.action.is_some());
                 let lazy = item.kind == 16 && session.lazy_rows(item.identity).is_some();
                 if !lazy && !matches!(item.kind, 12 | 30) { continue }
                 lists |= lazy;
@@ -5356,6 +5355,18 @@ fn drop_registration_tracks_mounted_handlers() {
         assert_eq!(query(id, &[Input::Text("takesDrops")]).unwrap(), [u8::from(show)]);
     }
     assert!(crate::free(id));
+}
+
+#[test]
+fn a_list_that_opens_empty_tells_that_its_rows_take_drops() {
+    for (row, takes) in [("Rect().onDrop { }", 1), ("Rect().onDropHover { }", 1), ("Rect()", 0)] {
+        let id = super::motion_tests::test_page(&format!(
+            "state rows = []\nScrollView {{ List {{ for item in rows key item {{ {row}.frame(height: 40) }} }} }}"
+        ));
+        assert_eq!(query(id, &[Input::Text("platformNodes"), Input::Bool(false)]).unwrap()[0], takes, "{row}");
+        assert_eq!(query(id, &[Input::Text("takesDrops")]).unwrap(), [0]);
+        assert!(crate::free(id));
+    }
 }
 
 #[test]
