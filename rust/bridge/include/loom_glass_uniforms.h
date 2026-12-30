@@ -48,7 +48,6 @@ typedef struct {
 } LoomGlassPlan;
 LoomGlassPlan loom_glass_plan(LoomGlassPlanRequest request, const double *_Nullable frames, size_t count, const double *_Nonnull numbers, size_t length, uint64_t low, uint64_t high, const char *_Nonnull format, size_t format_length);
 LoomGlassDerived loom_glass_geometry(LoomGlassPyramid plan);
-LoomBridgeAnswer loom_glass_model(const uint64_t *_Nonnull words, size_t count, const uint8_t *_Nonnull pixels, size_t length);
 uint32_t loom_glass_recipe(const double *_Nonnull input, size_t count, double *_Nonnull values, size_t length);
 LoomBridgeAnswer loom_glass_layout(void);
 

@@ -646,10 +646,65 @@ impl<'a> Writer<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bound, Content, Program, Target};
+    use super::{Action, Binding, Blend, Bound, Content, Entry, Program, Shader, Target};
     use crate::builder::{Builder, Frame, Glass};
     use crate::plan::Plan;
     use crate::{Recipe, Rect, Size};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn uniforms_and_storage_are_written_in_order_with_their_lengths() {
+        let values = [1.0, -0.0, f32::INFINITY, f32::NEG_INFINITY, f32::NAN, 2.5];
+        let padded = [1.0, -0.0, 1e30, -1e30, f32::NAN, 2.5, 0.0, 0.0];
+        let mut program = Program {
+            bounds: [0.0, 0.0, 1.0, 1.0],
+            ..Program::default()
+        };
+        let step = program.step(
+            Shader::Body,
+            Entry::GlassFrag,
+            Target::Frame,
+            Action::Draw {
+                blend: Blend::Replace,
+                first: 0,
+                count: 3,
+                area: Some([0.0, 0.0, 1.0, 1.0]),
+            },
+            &[Binding::Uniform(&padded), Binding::Storage(&values)],
+        );
+        program.steps.push(step);
+        let encoded = program.encoded().expect("a program of one step");
+        let expected: Vec<u8> = [5, 8]
+            .into_iter()
+            .chain(padded.map(f32::to_bits))
+            .chain([6, 6])
+            .chain(values.map(f32::to_bits))
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        assert!(encoded.ends_with(&expected));
+        assert_eq!(encoded.len() as i64, program.byte_count());
+    }
+
+    #[test]
+    fn the_shader_table_names_every_shader_and_entry() {
+        let table = include_str!("../../../Devkit/gpui/src/glass/table.txt");
+        let (mut shaders, mut entries) = (BTreeSet::new(), BTreeSet::new());
+        for row in table
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        {
+            let cells: Vec<&str> = row.split_whitespace().collect();
+            let shader = Shader::read(cells[0].parse().unwrap()).expect("a known shader");
+            let entry = Entry::read(cells[1].parse().unwrap()).expect("a known entry");
+            assert_eq!(cells[4], entry.name());
+            shaders.insert(shader as u32);
+            entries.insert(entry as u32);
+        }
+        let all_shaders = (1..).map_while(|tag| Shader::read(tag).map(|shader| shader as u32));
+        let all_entries = (1..).map_while(|tag| Entry::read(tag).map(|entry| entry as u32));
+        assert!(shaders.into_iter().eq(all_shaders));
+        assert!(entries.into_iter().eq(all_entries));
+    }
 
     #[test]
     fn encoder_rejects_out_of_bounds_programs() {

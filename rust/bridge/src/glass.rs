@@ -21,7 +21,6 @@ use loom_glass::{
     warmup,
 };
 
-pub(crate) mod code;
 pub(crate) mod plan;
 pub(crate) mod recipe;
 pub(crate) mod uniforms;

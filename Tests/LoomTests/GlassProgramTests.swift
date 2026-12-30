@@ -83,15 +83,12 @@ private struct Reader {
         }
         let steps = try r.list(stepCount) { try $0.step() }
         XCTAssertEqual(r.at, bytes.count)
-        return GlassProgram(bounds: bounds, textures: textures, images: images, steps: steps)
+        return GlassProgram(bounds: bounds, textures: textures, images: images, steps: steps, bytes: bytes)
     }
 }
 
 func checkedGlassProgram(_ encoded: [UInt8]?, file: StaticString = #filePath, line: UInt = #line) throws -> GlassProgram {
-    let bytes = try XCTUnwrap(encoded, file: file, line: line)
-    let program = try Reader.program(bytes)
-    XCTAssertEqual(try XCTUnwrap(program.encoded()), bytes, file: file, line: line)
-    return program
+    try Reader.program(try XCTUnwrap(encoded, file: file, line: line))
 }
 
 private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -99,6 +96,17 @@ private let repository = URL(fileURLWithPath: #filePath).deletingLastPathCompone
 private func fixture(_ name: String) throws -> [[String: Any]] {
     let url = repository.appendingPathComponent("Tests/Fixtures/glass-program-\(name).json")
     return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
+}
+
+private func shaderTable() throws -> [[String]] {
+    let text = try String(contentsOf: repository.appendingPathComponent("Devkit/gpui/src/glass/table.txt"), encoding: .utf8)
+    return text.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }.map { $0.split(separator: " ").map(String.init) }
+}
+
+private let entryNames = Dictionary(((try? shaderTable()) ?? []).compactMap { row in UInt32(row[1]).map { ($0, row[4]) } }, uniquingKeysWith: { first, _ in first })
+
+private extension GlassProgramEntry {
+    var name: String { entryNames[rawValue] ?? "" }
 }
 
 private func numbers(_ v: Any?) -> [Double] { (v as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.doubleValue } }
@@ -323,45 +331,38 @@ final class GlassProgramTests: XCTestCase {
 
     func testTheWarmUpProgramIsValid() throws {
         let program = try checkedGlassProgram(GlassProgramWarmup.encoded())
-        let bytes = try XCTUnwrap(program.encoded())
-        XCTAssertEqual(try Reader.program(bytes), program)
         if let folder = ProcessInfo.processInfo.environment["GLASS_PROGRAM_DUMP"] {
-            try Data(bytes).write(to: URL(fileURLWithPath: folder).appendingPathComponent("warm-up.bin"))
+            try Data(program.bytes).write(to: URL(fileURLWithPath: folder).appendingPathComponent("warm-up.bin"))
         }
     }
 
-    func testBytesRoundTripThroughADecoder() throws {
+    func testSampleProgramsDecodeWithDistinctImages() throws {
         for (name, program) in try samples() {
-            let bytes = try XCTUnwrap(program.encoded(), name)
-            XCTAssertEqual(bytes.count, program.byteCount, name)
-            XCTAssertEqual(try Reader.program(bytes), program, name)
             XCTAssertEqual(Set(program.images.map(\.id)).count, program.images.count, name)
         }
         if let folder = ProcessInfo.processInfo.environment["GLASS_PROGRAM_DUMP"] {
             for (name, program) in try samples() {
-                try Data(try XCTUnwrap(program.encoded())).write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".bin"))
+                try Data(program.bytes).write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".bin"))
             }
         }
     }
 
     func testBuildingTwiceGivesTheSameBytes() throws {
-        for (a, b) in zip(try samples(), try samples()) { XCTAssertEqual(a.1.encoded(), b.1.encoded(), a.0) }
+        for (a, b) in zip(try samples(), try samples()) { XCTAssertEqual(a.1.bytes, b.1.bytes, a.0) }
     }
 
     func testTheShaderTableMatchesTheSharedTextFile() throws {
-        let text = try String(contentsOf: repository.appendingPathComponent("Devkit/gpui/src/glass/table.txt"), encoding: .utf8)
-        let rows = text.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }.map { $0.split(separator: " ").map(String.init) }
+        let rows = try shaderTable()
         XCTAssertEqual(Set(rows.compactMap { UInt32($0[0]) }), Set(GlassProgramShader.allCases.map(\.rawValue)))
         XCTAssertEqual(Set(rows.compactMap { UInt32($0[1]) }), Set(GlassProgramEntry.allCases.map(\.rawValue)))
         for row in rows {
-            let entry = try XCTUnwrap(UInt32(row[1]).flatMap(GlassProgramEntry.init(rawValue:)))
-            XCTAssertEqual(row[4], entry.name)
+            XCTAssertNotNil(UInt32(row[1]).flatMap(GlassProgramEntry.init(rawValue:)))
             XCTAssertNotNil(UInt32(row[0]).flatMap(GlassProgramShader.init(rawValue:)))
             var source = ""
             for file in row[5].split(separator: "+") {
                 source += try String(contentsOf: repository.appendingPathComponent("Devkit/gpui/src/glass/\(file)"), encoding: .utf8)
             }
-            XCTAssertTrue(source.contains("fn \(entry.name)("), entry.name)
+            XCTAssertTrue(source.contains("fn \(row[4])("), row[4])
         }
         for (name, program) in try samples() {
             let inner = program.images.flatMap { image -> [GlassProgramStep] in
@@ -376,14 +377,7 @@ final class GlassProgramTests: XCTestCase {
         }
     }
 
-    func testProgramBridgeLimitsAndEmptyBuilder() throws {
-        let good = try build(GlassProgramGlass(plan: try capsule()))
-        var excessTextures = good
-        excessTextures.textures += [GlassProgramTexture](repeating: good.textures[0], count: 64)
-        XCTAssertNil(excessTextures.encoded())
-        var excessSteps = good
-        excessSteps.steps += [GlassProgramStep](repeating: good.steps[0], count: 256)
-        XCTAssertNil(excessSteps.encoded())
+    func testAnEmptyBuilderHasNoProgram() {
         XCTAssertNil(GlassProgramBuilder(frame: GlassProgramFrame(originPixels: [0, 0], size: [10, 10])).encoded())
     }
 
@@ -397,11 +391,10 @@ final class GlassProgramTests: XCTestCase {
         }
         let sharp = try build(glass)
         glass.outlineBlur = 0.1
-        XCTAssertEqual(try build(glass).encoded(), sharp.encoded())
+        XCTAssertEqual(try build(glass).bytes, sharp.bytes)
         glass.outlineBlur = 8
         let soft = try build(glass)
         XCTAssertEqual(passes(soft).filter { $0 != .borderCS }, [.unionCS, .unionCS, .softenCS, .softenCS, .normalsCS])
-        XCTAssertNotNil(soft.encoded())
         let member = [(rect: CGRect(x: 0, y: 0, width: 40, height: 30), shape: CGSize(width: 20, height: 10))]
         let soften = { (blur: Double) in MetalGlassFieldUnion(member, rect: CGRect(x: 0, y: 0, width: 50, height: 40), smoothness: 4, clamp: 8, scale: 2, blur: blur)?.soften }
         XCTAssertEqual(soften(8)?.parameters(horizontal: false), [0, 1, 16, 3, 16])
@@ -425,8 +418,7 @@ final class GlassProgramTests: XCTestCase {
             let steps: [MetalGlassPathSDF.Step] = [.move([box[0], box[1]]), .line([box[0] + 40, box[1]]), .line([box[0] + Double(k), box[1] + 30]), .close]
             return .path(GlassProgramOutline(steps: steps, box: box, rect: box))
         }
-        let program = try build(GlassProgramGlass(plan: base, shape: .group(members, rect: [10, 10, 220, 165], smoothness: 16, clamp: 20)))
-        XCTAssertNotNil(program.encoded())
+        _ = try build(GlassProgramGlass(plan: base, shape: .group(members, rect: [10, 10, 220, 165], smoothness: 16, clamp: 20)))
     }
 
     func testACropAndAWholeWindowDifferOnlyByTheOrigin() throws {
