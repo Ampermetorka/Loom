@@ -143,7 +143,7 @@ fn slice(source: &Units, range: Range<usize>) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-fn read_type(tokens: &[Token], from: usize, source: &Units) -> (Option<String>, usize) {
+pub(super) fn read_type(tokens: &[Token], from: usize, source: &Units) -> (Option<String>, usize) {
     let mut at = from;
     let Some(first) = tokens.get(at).map(start) else {
         return (None, at);
@@ -824,7 +824,7 @@ impl Symbols {
                 return Scope::Source;
             }
             let is_type =
-                |c: char| c.is_alphanumeric() || matches!(c, '_' | ':' | ' ' | '[' | ']' | '?');
+                |c: char| c.is_alphanumeric() || matches!(c, '_' | ':' | ' ' | '[' | ']' | '?' | '.');
             if !line.contains('=')
                 && line
                     .rfind(':')

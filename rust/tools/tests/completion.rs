@@ -1186,4 +1186,178 @@ fn module_typed_constants_and_enums_complete_and_hover_without_mangled_names() {
     }
 }
 
+#[test]
+fn module_types_enums_and_action_functions_complete_hover_and_show_signature_help() {
+    let module = concat!(
+        "type Account { handle: string, active: bool }\n",
+        "enum Filter { all, unread, named(string) }\n",
+        "component Badge(label: string) { Text(label) }\n",
+        "func formatTag(prefix: string, name: string) -> string = prefix + name\n",
+        "func notify(message: string, urgent: bool) { emit(\"notify\", message, urgent) }\n",
+        "async func refresh(id: int, force: bool) -> Account { return [\"handle\": str(id), \"active\": force] }\n",
+        "let defaultLimit: int = 20\n",
+    );
+    let environment = Environment {
+        modules: [("app:kit".to_owned(), module.to_owned())].into(),
+        ..Environment::default()
+    };
+    let mut client = Client(Server::new(environment, Host::default()));
+    client.ask("initialize", "{}");
 
+    for (source, expected) in [
+        ("import \"app:kit\"\nstate account: Acc‸", "Account"),
+        ("import \"app:kit\"\nstate filter: Fil‸", "Filter"),
+        ("import M from \"app:kit\"\nstate account: M.‸", "Account Filter"),
+        ("import M from \"app:kit\"\nstate account: M.Acc‸", "Account"),
+        ("import M from \"app:kit\"\nstate filter: M.Fil‸", "Filter"),
+        ("import M from \"app:kit\"\nfunc pick(f: M.Fi‸) -> M.Account = f", "Filter"),
+        ("import M from \"app:kit\"\nstate account: M‸", "M. number"),
+        ("import \"app:kit\"\non load() { await ref‸ }", "refresh(id: , force: )"),
+        ("import M from \"app:kit\"\non load() { await M.‸ }", "refresh(id: , force: )"),
+        ("import M from \"app:kit\"\non load() { await M.ref‸ }", "refresh(id: , force: )"),
+        ("import M from \"app:kit\"\non load() { await M‸ }", "M.refresh(id: , force: )"),
+        ("import \"app:kit\"\non load() { not‸ }", "notify(message: , urgent: )"),
+        ("import \"app:kit\"\non load() { defau‸ }", "defaultLimit"),
+        ("import \"app:kit\"\nText(Acc‸)", "Account"),
+        ("import \"app:kit\"\nText(Fil‸)", "Filter filter() filterEq() formatFileSize()"),
+        ("import M from \"app:kit\"\nText(M.Acc‸)", "Account"),
+        ("import M from \"app:kit\"\nText(M.Fil‸)", "Filter"),
+        ("import M from \"app:kit\"\non load() { M.not‸ }", "notify(message: , urgent: )"),
+        ("import M from \"app:kit\"\non load() { M.ref‸ }", "refresh(id: , force: )"),
+    ] {
+        assert_eq!(client.inserted(source), expected, "{source}");
+    }
+
+    assert!(!client.inserted("import \"app:kit\"\nText(not‸)").contains("notify"));
+    assert!(!client.inserted("import \"app:kit\"\nText(ref‸)").contains("refresh"));
+    assert!(!client.inserted("import \"app:kit\"\non load() { ref‸ }").contains("refresh"));
+    assert!(!client.inserted("import M from \"app:kit\"\nText(M.not‸)").contains("notify"));
+    assert!(!client.inserted("import M from \"app:kit\"\nText(M.ref‸)").contains("refresh"));
+    assert!(!client.inserted("import M from \"app:kit\"\non load() { M.Bad‸ }").contains("Badge"));
+    assert!(!client.inserted("import M from \"app:kit\"\non load() { await M.not‸ }").contains("notify"));
+
+    for (source, expected) in [
+        (
+            "import \"app:kit\"\nstate account: Acc‸ount = [:]",
+            "type Account { active: bool, handle: string } *type · Module · app:kit*",
+        ),
+        (
+            "import \"app:kit\"\nstate filter: Fil‸ter = .all",
+            "enum Filter { all, unread, named(string) } *type · Module · app:kit*",
+        ),
+        (
+            "import \"app:kit\"\non load() { not‸ify(\"hi\", true) }",
+            "notify(message: string, urgent: bool) *action · Module · app:kit*",
+        ),
+        (
+            "import \"app:kit\"\non load() { await ref‸resh(1, false) }",
+            "refresh(id: int, force: bool) -> Account *async · Module · app:kit*",
+        ),
+        (
+            "import M from \"app:kit\"\nstate account: M.Acc‸ount = [:]",
+            "type M.Account { active: bool, handle: string } *type · Module · app:kit*",
+        ),
+        (
+            "import M from \"app:kit\"\nstate filter: M.Fil‸ter = .all",
+            "enum M.Filter { all, unread, named(string) } *type · Module · app:kit*",
+        ),
+        (
+            "import M from \"app:kit\"\non load() { M.not‸ify(\"hi\", true) }",
+            "M.notify(message: string, urgent: bool) *action · Module · app:kit*",
+        ),
+        (
+            "import M from \"app:kit\"\non load() { await M.ref‸resh(1, false) }",
+            "M.refresh(id: int, force: bool) -> Account *async · Module · app:kit*",
+        ),
+    ] {
+        assert_eq!(client.hover(source), expected, "{source}");
+    }
+
+    for (source, expected) in [
+        (
+            "import \"app:kit\"\non load() { notify(\"hi\", ‸true) }",
+            "notify(message: string, urgent: bool) #1",
+        ),
+        (
+            "import \"app:kit\"\non load() { await refresh(1, ‸false) }",
+            "refresh(id: int, force: bool) -> Account #1",
+        ),
+        (
+            "import M from \"app:kit\"\non load() { M.notify(\"hi\", ‸true) }",
+            "M.notify(message: string, urgent: bool) #1",
+        ),
+        (
+            "import M from \"app:kit\"\non load() { await M.refresh(1, ‸false) }",
+            "M.refresh(id: int, force: bool) -> Account #1",
+        ),
+    ] {
+        assert_eq!(client.help(source), expected, "{source}");
+    }
+}
+
+#[test]
+fn prelude_types_enums_functions_and_constants_complete_hover_and_show_signature_help() {
+    let prelude = concat!(
+        "type Account { handle: string, verified: bool }\n",
+        "enum Filter { all, unread, named(string) }\n",
+        "func formatBadge(count: int, compact: bool) -> string {\n",
+        "    let hiddenInsideFunc = \"secret\"\n",
+        "    return compact ? str(count) : hiddenInsideFunc\n",
+        "}\n",
+        "let defaultSpacing: int = 12\n",
+        "component Banner(title: string) {\n",
+        "    let hiddenInsideComponent = 1\n",
+        "    Text(title)\n",
+        "}\n",
+    );
+    let mut client = Client::new(Host {
+        name: "Notebook".into(),
+        prelude: Some(prelude.into()),
+        prelude_docs: "| Name | Use |\n|---|---|\n| `Account` | User account record. |\n| `formatBadge` | Formats a badge count. |".into(),
+        ..Host::default()
+    });
+
+    for (source, expected) in [
+        ("state account: Acc‸", "Account"),
+        ("state filter: Fil‸", "Filter"),
+        ("func pick(a: Acc‸) -> Filter = .all", "Account"),
+        ("func pick(a: Account) -> Fil‸", "Filter"),
+        ("Text(Acc‸)", "Account"),
+        ("Text(Fil‸)", "Filter filter() filterEq() formatFileSize()"),
+        ("Text(formatB‸)", "formatBadge()"),
+        ("Text(str(defaultSp‸))", "defaultSpacing"),
+        ("on load() { let x = formatB‸ }", "formatBadge()"),
+        ("on load() { let x = defaultSp‸ }", "defaultSpacing"),
+        ("on load() { let x = Fil‸ }", "Filter filter() filterEq() formatFileSize()"),
+    ] {
+        assert_eq!(client.inserted(source), expected, "{source}");
+    }
+
+    assert!(!client.inserted("Text(hiddenIn‸)").contains("hiddenInside"));
+
+    for (source, expected) in [
+        (
+            "state account: Acc‸ount = [:]",
+            "type Account { handle: string, verified: bool } *type · Prelude*",
+        ),
+        (
+            "state filter: Fil‸ter = .all",
+            "enum Filter { all, unread, named(string) } *type · Prelude*",
+        ),
+        (
+            "Text(formatB‸adge(3, true))",
+            "func formatBadge(count: int, compact: bool) -> string *pure · Prelude*",
+        ),
+        (
+            "Text(str(defaultSp‸acing))",
+            "let defaultSpacing: int *value · Prelude*",
+        ),
+    ] {
+        assert_eq!(client.hover(source), expected, "{source}");
+    }
+
+    assert_eq!(
+        client.help("Text(formatBadge(3, ‸true))"),
+        "func formatBadge(count: int, compact: bool) -> string #1"
+    );
+}

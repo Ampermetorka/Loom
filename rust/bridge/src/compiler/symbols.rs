@@ -121,7 +121,9 @@ pub(crate) fn query(id: u64, input: &[u8]) -> LoomBridgeAnswer {
                     List([Text("prelude"), Text(source), Text(host), Text(docs)]) => {
                         let units = Units::new(source);
                         out.list(
-                            entries::prelude_locations(source, host, docs),
+                            entries::prelude_locations(source, host, docs)
+                                .into_iter()
+                                .filter(|(entry, _)| entry.kind == "component"),
                             |out, (entry, range)| {
                                 out.text(&entry.name);
                                 out.text(&entry.signature);

@@ -2135,3 +2135,204 @@ fn screen_diagnostics_resolve_relative_svg_and_sprite_files() {
         Some("Svg file missing.svg not found")
     );
 }
+
+#[test]
+fn relative_module_types_enums_and_actions_work_in_lsp_requests() {
+    let module = concat!(
+        "type Account { handle: string, active: bool }\n",
+        "enum Filter { all, unread }\n",
+        "func notify(message: string, urgent: bool) { emit(\"notify\", message, urgent) }\n",
+        "async func refresh(id: int, force: bool) -> Account { return [\"handle\": str(id), \"active\": force] }\n",
+    );
+    let root = Folder::new(&[("kit.loom", module)]);
+    let mut c = Client::new();
+    let direct = root.uri("direct.loom");
+    let aliased = root.uri("aliased.loom");
+
+    c.open(
+        &direct,
+        concat!(
+            "import \"./kit.loom\"\n",
+            "state account: Acc\n",
+            "state filter: Filter = .all\n",
+            "on load() {\n",
+            "    notify(\"hi\", true)\n",
+            "    await refresh(1, false)\n",
+            "}\n",
+            "Text(\"ok\")\n",
+        ),
+    );
+    let type_items = c
+        .ask("textDocument/completion", &at(&direct, 1, 18))
+        .field("result")
+        .field("items")
+        .as_list()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item.string("label").map(str::to_owned))
+        .collect::<Vec<_>>();
+    assert_eq!(type_items, ["Account"]);
+
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(&direct, 2, 16))),
+        "enum Filter { all, unread }"
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(&direct, 4, 6))),
+        "notify(message: string, urgent: bool)"
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(&direct, 5, 12))),
+        "refresh(id: int, force: bool) -> Account"
+    );
+    let notify_help = c.ask("textDocument/signatureHelp", &at(&direct, 4, 17));
+    assert_eq!(
+        notify_help.field("result").field("signatures").as_list().unwrap()[0].string("label"),
+        Some("notify(message: string, urgent: bool)")
+    );
+    assert_eq!(notify_help.field("result").integer("activeParameter"), Some(1));
+    let refresh_help = c.ask("textDocument/signatureHelp", &at(&direct, 5, 21));
+    assert_eq!(
+        refresh_help.field("result").field("signatures").as_list().unwrap()[0].string("label"),
+        Some("refresh(id: int, force: bool) -> Account")
+    );
+    assert_eq!(refresh_help.field("result").integer("activeParameter"), Some(1));
+
+    c.open(
+        &aliased,
+        concat!(
+            "import M from \"./kit.loom\"\n",
+            "state account: M.Account = [:]\n",
+            "state filter: M.Filter = .all\n",
+            "on load() {\n",
+            "    M.notify(\"hi\", true)\n",
+            "    await M.refresh(1, false)\n",
+            "}\n",
+            "Text(\"ok\")\n",
+        ),
+    );
+    let member_types = c
+        .ask("textDocument/completion", &at(&aliased, 1, 17))
+        .field("result")
+        .field("items")
+        .as_list()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item.string("label").map(str::to_owned))
+        .collect::<Vec<_>>();
+    assert_eq!(member_types, ["Account", "Filter"]);
+
+    let await_members = c
+        .ask("textDocument/completion", &at(&aliased, 5, 12))
+        .field("result")
+        .field("items")
+        .as_list()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item.string("label").map(str::to_owned))
+        .collect::<Vec<_>>();
+    assert_eq!(await_members, ["refresh"]);
+
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(&aliased, 1, 20))),
+        "type M.Account { active: bool, handle: string }"
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(&aliased, 2, 18))),
+        "enum M.Filter { all, unread }"
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(&aliased, 4, 8))),
+        "M.notify(message: string, urgent: bool)"
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(&aliased, 5, 14))),
+        "M.refresh(id: int, force: bool) -> Account"
+    );
+    let aliased_help = c.ask("textDocument/signatureHelp", &at(&aliased, 5, 23));
+    assert_eq!(
+        aliased_help.field("result").field("signatures").as_list().unwrap()[0].string("label"),
+        Some("M.refresh(id: int, force: bool) -> Account")
+    );
+    assert_eq!(aliased_help.field("result").integer("activeParameter"), Some(1));
+}
+
+#[test]
+fn open_prelude_types_enums_functions_and_constants_drive_editor_help() {
+    let prelude = concat!(
+        "type Account { handle: string }\n",
+        "enum Filter { all, unread }\n",
+        "func badge(count: int, label: string) -> string = label + str(count)\n",
+        "let defaultGap: int = 8\n",
+    );
+    let (dir, mut c) = with_prelude(prelude);
+    let prelude_uri = dir.uri("host views.loom");
+    let page = "untitled:page";
+    c.open(
+        page,
+        concat!(
+            "state account: Account = [\"handle\": \"ada\"]\n",
+            "state filter: Filter = .all\n",
+            "Text(badge(defaultGap, account.handle))\n",
+        ),
+    );
+    let type_labels = c
+        .ask("textDocument/completion", &at(page, 0, 18))
+        .field("result")
+        .field("items")
+        .as_list()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item.string("label").map(str::to_owned))
+        .collect::<Vec<_>>();
+    assert!(type_labels.contains(&"Account".to_owned()), "{type_labels:?}");
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(page, 0, 17))),
+        "type Account { handle: string }"
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(page, 1, 16))),
+        "enum Filter { all, unread }"
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(page, 2, 7))),
+        "func badge(count: int, label: string) -> string"
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(page, 2, 14))),
+        "let defaultGap: int"
+    );
+    let help = c.ask("textDocument/signatureHelp", &at(page, 2, 24));
+    assert_eq!(
+        help.field("result").field("signatures").as_list().unwrap()[0].string("label"),
+        Some("func badge(count: int, label: string) -> string")
+    );
+    assert_eq!(help.field("result").integer("activeParameter"), Some(1));
+
+    c.open(
+        &prelude_uri,
+        concat!(
+            "type Account { handle: string, active: bool }\n",
+            "enum Filter { all, unread, muted }\n",
+            "func badge(count: int, title: string) -> string = title + str(count)\n",
+            "let defaultGap: double = 12.0\n",
+        ),
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(page, 0, 17))),
+        "type Account { handle: string, active: bool }"
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(page, 1, 16))),
+        "enum Filter { all, unread, muted }"
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(page, 2, 7))),
+        "func badge(count: int, title: string) -> string"
+    );
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &at(page, 2, 14))),
+        "let defaultGap: double"
+    );
+}
+
