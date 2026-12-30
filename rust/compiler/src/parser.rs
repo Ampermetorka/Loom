@@ -34,7 +34,7 @@ pub fn parse(source: &str) -> Result<FileAst> {
     Parser::new(tokens, false).file(false)
 }
 
-pub(crate) fn document(source: &str, lints: bool, record_spans: bool) -> Result<(FileAst, Vec<CompileError>, usize)> {
+pub(crate) fn document(source: &str, lints: bool, record_spans: bool) -> Result<(FileAst, Vec<CompileError>, usize, bool)> {
     let mut lexer = Lexer::new(source, 0, 1);
     lexer.collect_warnings = lints;
     let tokens = lexer.read_tokens(true)?;
@@ -58,7 +58,7 @@ pub(crate) fn document(source: &str, lints: bool, record_spans: bool) -> Result<
         }
     }
     warnings.append(&mut parser.warnings);
-    Ok((result?, warnings, parser.tokens.len()))
+    Ok((result?, warnings, parser.tokens.len(), parser.completing))
 }
 
 pub fn syntax_errors(source: &str, in_prelude: bool) -> Vec<CompileError> {
@@ -96,6 +96,7 @@ pub struct Parser {
     environment_slots: Vec<(String, Location)>,
     return_chain_too_long: bool,
     rereads: bool,
+    completing: bool,
     pub(crate) found_unclosed_brace: bool,
     collect_warnings: bool,
     warnings: Vec<CompileError>,
@@ -158,6 +159,7 @@ impl Parser {
             environment_slots: Vec::new(),
             return_chain_too_long: false,
             rereads: false,
+            completing: false,
             found_unclosed_brace: false,
             collect_warnings: false,
             warnings: Vec::new(),
@@ -1605,6 +1607,7 @@ impl Parser {
                             field_location,
                         ));
                     }
+                    self.completing |= f == crate::TypeCompletion::MARKER;
                     e = match e {
                         Expr::Ident(name, l)
                             if name == "env" && matches!(f.as_str(), "rtl" | "reduceMotion" | "reduceTransparency") =>
@@ -1621,7 +1624,9 @@ impl Parser {
             } else if self.is_symbol("?.") {
                 self.next();
                 let field_location = self.loc();
-                e = Expr::Field(Box::new(e), self.ident()?, Some(field_location));
+                let field = self.ident()?;
+                self.completing |= field == crate::TypeCompletion::MARKER;
+                e = Expr::Field(Box::new(e), field, Some(field_location));
             } else if self.is_symbol("[") {
                 self.next();
                 let i = self.expr()?;
@@ -1795,6 +1800,7 @@ impl Parser {
         self.next();
         let name = self.ident()?;
         if !self.is_symbol("(") {
+            self.completing |= name == crate::TypeCompletion::MARKER;
             return Ok(Expr::EnumCase(crate::syntax::CaseName { name, loc }));
         }
         self.next();
@@ -1969,6 +1975,7 @@ impl Parser {
                 sub.depth = self.depth;
                 sub.environment_slots = self.environment_slots.clone();
                 parts.push(sub.expr()?);
+                self.completing |= sub.completing;
                 if !sub.at_eof() {
                     return Err(sub.error("bad interpolation"));
                 }

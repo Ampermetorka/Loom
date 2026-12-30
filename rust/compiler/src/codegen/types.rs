@@ -35,7 +35,7 @@ impl Codegen<'_> {
     }
 
     pub(super) fn enriches_locals(&self) -> bool {
-        self.infers_types() || self.completing
+        self.notes.is_some() || self.completing
     }
 
     pub(super) fn note_event(&mut self, name: &str, args: &[Ast], scope: &Scope, loc: Location) {

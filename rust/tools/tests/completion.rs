@@ -1899,4 +1899,3 @@ fn loop_on_change_and_event_parameters_complete_and_hover() {
     assert!(client.inserted("Rect().onDrag { beg‸ }").contains("began"));
     assert!(client.inserted("Rect().onDrop { paste‸ }").contains("pasteboard"));
 }
-

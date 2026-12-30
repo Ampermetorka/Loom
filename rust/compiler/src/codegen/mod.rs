@@ -52,7 +52,7 @@ use modules::PRELUDE_MODULE;
 pub(crate) type Result<T> = std::result::Result<T, CompileError>;
 
 pub(crate) fn loads_only_modules(source: &str, resolver: Resolver, id: Option<&str>) -> Result<bool> {
-    let (file, _, _) = crate::parser::document(source, false, false)?;
+    let (file, ..) = crate::parser::document(source, false, false)?;
     if !file.game_assets.is_empty() {
         return Ok(false);
     }
@@ -676,7 +676,6 @@ pub(crate) fn compile<'a>(
     };
     let scans = performance_checks && options.lints && !source.as_bytes().contains(&1);
     let (mut codegen, original) = codegen(source, options, options.lints, scans, source_map.is_some(), families)?;
-    codegen.completing = source.contains(crate::TypeCompletion::MARKER);
     codegen.retain_expressions = source_map.is_some() || check.is_some();
     if let Some(scan) = check {
         scan();
@@ -761,7 +760,7 @@ fn codegen<'a>(
     if trust != crate::Trust::App && source.len() > 1 << 20 {
         return Err(CompileError::new("source is larger than 1 MiB", 1, 1));
     }
-    let (mut file, warnings, tokens) = crate::parser::document(source, lints, record_spans)?;
+    let (mut file, warnings, tokens, completing) = crate::parser::document(source, lints, record_spans)?;
     let original = (scans && (pixels || prelude.is_some() || !file.module_imports.is_empty())).then(|| file.clone());
     let source_is_module = modules::is_module(&file);
     let mut pixel_lets = HashMap::new();
@@ -844,6 +843,7 @@ fn codegen<'a>(
     codegen.prelude = selection;
     codegen.prelude_types_only = prelude_types_only;
     codegen.pixels = pixels;
+    codegen.completing = completing;
     codegen.scale_slot = codegen.file.state.len() as i32;
     codegen.pixel_lets = pixel_lets;
     Ok((codegen, original))

@@ -352,6 +352,7 @@ fn loop_and_event_locals_complete_members_and_feed_contract_without_extra_compil
         format!("{header}Button(\"Go\") {{ for item in await fetch() {{ let t = item.@loomCompleteMember }} }}"),
         "import M from \"./models.loom\"\nButton(\"Go\") { for item in M.items { let t = item.@loomCompleteMember } }".to_owned(),
         format!("{header}Text(\"x\").onChange(of: picked) {{ let t = newValue.@loomCompleteMember }}"),
+        format!(r#"{header}Text("x").onChange(of: picked) {{ let t = "\(newValue.@loomCompleteMember)" }}"#),
         format!("{header}Text(\"x\").onChange(of: picked) {{ let t = oldValue.@loomCompleteMember }}"),
         "import M from \"./models.loom\"\nText(\"x\").onChange(of: M.current) { let t = newValue.@loomCompleteMember }".to_owned(),
         "import M from \"./models.loom\"\nText(\"x\").onChange(of: M.current) { let t = oldValue.@loomCompleteMember }".to_owned(),
@@ -439,7 +440,12 @@ fn loop_and_event_locals_complete_members_and_feed_contract_without_extra_compil
     assert_eq!(event_types("tap"), ["double", "double", "[string]"]);
     assert_eq!(event_types("menu"), ["double", "double", "int"]);
 
+    let pixel_options = Options { pixels: true, ..options };
+    compile("state pos: int = 0\nRect().onDrag { pos = dx }", &pixel_options).unwrap();
+
     for valid_swift_source in [
+        "// @loomCompleteMember\nstate pos: int = 0\nRect().onDrag { pos = dx }",
+        "let label = \"@loomCompleteMember\"\nstate pos: int = 0\nRect().onDrag { pos = dx }",
         "state pos: int = 0\nRect().onDrag { pos = dx }",
         "type Item { id: string }\nstate selected: Item? = nil\nstate current: Item = [\"id\": \"a\"]\nText(\"\").onChange(of: selected) { if newValue != nil { current = newValue } }",
         "state label: string = \"\"\nVStack { for row, i in [\"a\"] { Button(row) { label = i } } }",
@@ -454,5 +460,3 @@ fn loop_and_event_locals_complete_members_and_feed_contract_without_extra_compil
             .ends_with("unknown field missing on Item")
     );
 }
-
-

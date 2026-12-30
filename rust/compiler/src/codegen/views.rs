@@ -555,7 +555,7 @@ impl Codegen<'_> {
         if self.checks_types() || self.infers_types() {
             inner.set_type(item, self.type_of(items, scope, 0).iterated().cloned());
         }
-        if self.enriches_locals()
+        if (self.infers_types() || self.completing)
             && let Some(index) = index
         {
             inner.set_type(index, Some(LoomType::Named("int".into())));
