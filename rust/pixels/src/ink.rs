@@ -1,5 +1,5 @@
 use crate::canvas::{Area, Canvas, over_levels};
-use crate::grid::{Image, Level, Spot, mixed};
+use crate::grid::{Image, Level, Spot, color, mixed};
 use crate::layers::{Look, Mixed, Picture};
 use crate::number::{least, most};
 use crate::outline::{Element, Pen, Point, chorded, dashed, outline_placed, polylines, stroke_buffer};
@@ -124,17 +124,28 @@ impl Ink {
             return self.narrow(None);
         }
         let scale = [mask.width as f64 / edge.size[0], mask.height as f64 / edge.size[1]];
+        let spot = |at: f64, count: usize| Spot::new(most(-1e9, least(1e9, at)), count, false);
+        let rows = |at: f64| {
+            let y = spot((corner[1] - at) * scale[1], mask.height);
+            (mask.row(y.first), mask.row(y.second), y.blend)
+        };
         let mut runs = Runs::new(area.rows.start);
         for row in area.rows.clone() {
-            for column in area.columns.clone() {
+            let [outer, inner] = edge.reach(inverse, row, &area.columns);
+            let level = edge.coverage(inverse.center(inner.start, row));
+            let fixed = (inverse.b == 0.0).then(|| rows(inverse.center(0, row)[1]));
+            for column in outer {
                 let point = inverse.center(column, row);
-                let inside = edge.coverage(point);
+                let inside = if inner.contains(&column) { level } else { edge.coverage(point) };
                 if inside > 0.0 {
-                    let spot = |at: f64, count: usize| Spot::new(most(-1e9, least(1e9, at)), count, false);
                     let x = spot((point[0] - corner[0]) * scale[0], mask.width);
-                    let y = spot((corner[1] - point[1]) * scale[1], mask.height);
-                    let shade = mixed(mask.row(y.first), mask.row(y.second), &x, y.blend);
-                    runs.add(column, column + 1, inside * shade[3]);
+                    let (upper, lower, down) = fixed.unwrap_or_else(|| rows(point[1]));
+                    let alpha = if x.blend == 0.0 && down == 0.0 {
+                        color(upper[x.first])[3]
+                    } else {
+                        mixed(upper, lower, &x, down)[3]
+                    };
+                    runs.add(column, column + 1, inside * alpha);
                 }
             }
             runs.end_row();
@@ -251,4 +262,43 @@ impl Ink {
 
 fn around([left, top, right, bottom]: [f64; 4]) -> Area {
     Area { columns: whole(left, right), rows: whole(top, bottom) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipped_masks_match_individual_samples_at_the_edges_and_inside() {
+        let bytes: Vec<_> = (0..11 * 72).map(|i| (i * 37 + i / 5) as u8).collect();
+        let mask = Image::new(&bytes, 17, 11, 72).unwrap();
+        let canvas = Canvas::new(-4, -3, 25, 19).unwrap();
+        let area = canvas.whole();
+        let upright = Place { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. };
+        for inverse in [
+            upright,
+            Place { a: 0.75, d: -0.5, tx: 1.25, ty: 9.1, ..upright },
+            Place { a: -1., c: 0.2, tx: 16.5, ..upright },
+            Place { b: 0.3, c: -0.3, ty: -1.2, ..upright },
+        ] {
+            for (radius, continuous) in [(0., false), (3.7, false), (2., true)] {
+                let edge =
+                    Round { middle: [8.5, 5.5], size: [17., 11.], radius, corners: [true; 4], unit: 1., continuous };
+                let mut ink = Ink::new(canvas.empty(), area);
+                ink.clip_mask(&mask, [-4., -3., 21., 16.], [0., 11.], &edge, &inverse);
+                let mut expected = Runs::new(area.rows.start);
+                for row in area.rows.clone() {
+                    for col in area.columns.clone() {
+                        let point = inverse.center(col, row);
+                        let x = Spot::new(point[0], mask.width, false);
+                        let y = Spot::new(11. - point[1], mask.height, false);
+                        let alpha = mixed(mask.row(y.first), mask.row(y.second), &x, y.blend)[3];
+                        expected.add(col, col + 1, edge.coverage(point) * alpha);
+                    }
+                    expected.end_row();
+                }
+                assert_eq!(ink.state.cover, Some(expected));
+            }
+        }
+    }
 }
