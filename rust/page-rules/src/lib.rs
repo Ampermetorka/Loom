@@ -2,6 +2,7 @@
 
 mod effects;
 mod libraries;
+mod overlay;
 mod page;
 mod particles;
 mod views;
@@ -23,6 +24,11 @@ pub fn check(set: &str, bytes: &[u8]) -> Option<Refusal> {
         "pluginBackground" => |page| {
             Profile::Background.views(page)?;
             Profile::Background.surfaces(page)
+        },
+        "overlay" => |page| {
+            Profile::Overlay.views(page)?;
+            Profile::Overlay.surfaces(page)?;
+            overlay::check(page)
         },
         _ => return Some(Refusal::page(format!("unknown rule set {set}"))),
     };
