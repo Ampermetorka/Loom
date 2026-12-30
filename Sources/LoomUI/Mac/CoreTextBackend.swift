@@ -468,47 +468,26 @@ extension TextBox {
         return .some(first)
     }
 
-    func forEachFindGlyph(revealed: Bool, color: CGColor, budget: inout Int, _ visit: (LoomFindGlyph) -> Void) {
-        func spend(_ count: Int) -> Bool {
-            budget = max(-1, loom_find_balance(budget, count))
-            return budget >= 0
-        }
+    func ink(at place: CGPoint, revealed: Bool, color: CGColor) -> Value {
         func runs(of line: CTLine) -> [CTRun] { (CTLineGetGlyphRuns(line) as? [CTRun] ?? []).filter { CTRunGetGlyphCount($0) > 0 } }
-        var samples: [LoomFindInk] = [], groups: [LoomFindRun] = []
-        if let source = truncationSource {
-            guard spend(CTLineGetGlyphCount(source)) else { return }
-            for run in runs(of: source) {
-                let starts = run.stringIndices
-                groups.append(.init(count: starts.count, upper: NSMaxRange(run.characterRange), line: -1, x: 0, y: 0, ascent: 0, descent: 0))
-                samples += starts.map { .init(start: $0, x: 0, y: 0, advance: 0) }
-            }
+        func head(_ run: CTRun, _ line: Int, _ sides: [CGFloat]) -> [Value] { [.int(NSMaxRange(run.characterRange)), .int(line)] + sides.map { .double($0) } }
+        var drawn: [Value] = []
+        for run in truncationSource.map(runs(of:)) ?? [] {
+            drawn.append(.list(head(run, -1, [0, 0, 0, 0]) + run.stringIndices.flatMap { [.int($0), .double(0), .double(0), .double(0)] as [Value] }))
         }
-        let excluded = emojis.map(\.range) + images.map(\.range) + (revealed ? [] : spoilers)
-        defer {
-            if !samples.isEmpty {
-                let hidden = excluded.map { LoomShownRange(start: $0.location, end: NSMaxRange($0)) }, text = Array((string as String).utf16)
-                var glyphs = Array(repeating: LoomFindGlyph(), count: samples.count)
-                let count = loom_find_ink(text, text.count, hidden, hidden.count, groups, groups.count, samples, samples.count, &glyphs, samples.count)
-                glyphs.prefix(count).forEach(visit)
-            }
-        }
-        for (lineIndex, line) in lines.enumerated() {
-            guard origins.indices.contains(lineIndex) else { continue }
+        for (index, line) in lines.enumerated() where origins.indices.contains(index) {
             for run in runs(of: line) {
-                let count = CTRunGetGlyphCount(run)
-                guard spend(count) else { return }
-                let attributes = CTRunGetAttributes(run) as NSDictionary
-                guard attributes[LoomCoreTextBackend.truncationTokenKey.rawValue as NSString] == nil, (runInk(attributes) ?? color).alpha > 0 else { continue }
-                let starts = run.stringIndices
-                var positions = [CGPoint](repeating: .zero, count: count), advances = [CGSize](repeating: .zero, count: count)
+                let count = CTRunGetGlyphCount(run), attributes = CTRunGetAttributes(run) as NSDictionary
+                guard attributes[LoomCoreTextBackend.truncationTokenKey.rawValue as NSString] == nil, (runInk(attributes) ?? color).alpha > 0 else { drawn.append(.int(count)); continue }
+                var positions = [CGPoint](repeating: .zero, count: count), advances = [CGSize](repeating: .zero, count: count), ascent: CGFloat = 0, descent: CGFloat = 0
                 CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
                 CTRunGetAdvances(run, CFRange(location: 0, length: count), &advances)
-                var ascent: CGFloat = 0, descent: CGFloat = 0
                 CTRunGetTypographicBounds(run, CFRange(location: 0, length: count), &ascent, &descent, nil)
-                let origin = origins[lineIndex]
-                groups.append(.init(count: starts.count, upper: NSMaxRange(run.characterRange), line: lineIndex, x: origin.x, y: origin.y, ascent: ascent, descent: descent))
-                for (i, start) in starts.enumerated() { samples.append(.init(start: start, x: positions[i].x, y: positions[i].y, advance: advances[i].width)) }
+                let sides = [origins[index].x + place.x, origins[index].y + place.y, ascent, descent]
+                drawn.append(.list(head(run, index, sides) + run.stringIndices.enumerated().flatMap { [.int($1), .double(positions[$0].x), .double(positions[$0].y), .double(advances[$0].width)] as [Value] }))
             }
         }
+        let hidden = emojis.map(\.range) + images.map(\.range) + (revealed ? [] : spoilers)
+        return .list([.string(string as String), .bool(revealed), .list(hidden.flatMap { [.int($0.location), .int(NSMaxRange($0))] }), .list(drawn)])
     }
 }

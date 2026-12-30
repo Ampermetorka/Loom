@@ -214,8 +214,8 @@ impl PageLayout {
         (!changes).then_some(shift)
     }
 
-    pub fn found_origin(&self, e: u32) -> [f64; 2] {
-        let mut origin = self.frame_in_page(e);
+    pub fn found_origin(&self, e: u32, whole: bool) -> [f64; 2] {
+        let mut origin = if whole { self.frame_in_page(e) } else { self.text_frame_in_page(e) };
         let mut current = Some(e);
         while let Some(a) = current {
             let [x, y] = self.found_move(a, None).unwrap_or_default();

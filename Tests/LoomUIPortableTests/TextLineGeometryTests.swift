@@ -33,13 +33,12 @@ final class TextLineGeometryTests: XCTestCase {
         return TextLineGeometry(lines: lines, origins: lines.indices.map { CGPoint(x: 0, y: 15 + CGFloat($0) * 20) }, lineHeight: 15, string: text as NSString)
     }
 
-    func testDraggingAcrossLinesSelectsBetweenThePoints() {
-        let geometry = geometry("abcdefg", breaks: [4, 3])
-        let range = geometry.selectedRange(start: CGPoint(x: 11, y: 15), current: CGPoint(x: 21, y: 35))
+    func testDraggingAcrossLinesSelectsBetweenThePoints() throws {
+        let geometry = geometry("abcdefg", breaks: [4, 3]), page = try pageForSelection()
+        let range = try XCTUnwrap(geometry.selectedRange(start: CGPoint(x: 11, y: 15), current: CGPoint(x: 21, y: 35), page: page))
         XCTAssertEqual(range, NSRange(location: 1, length: 5))
-        XCTAssertEqual(geometry.selectedRange(start: CGPoint(x: 21, y: 35), current: CGPoint(x: 11, y: 15)), range)
-        let words = geometry.selectedRange(start: CGPoint(x: 11, y: 15), current: CGPoint(x: 21, y: 35), word: { _ in NSRange(location: 0, length: 7) })
-        XCTAssertEqual(words, NSRange(location: 0, length: 7))
+        XCTAssertEqual(geometry.selectedRange(start: CGPoint(x: 21, y: 35), current: CGPoint(x: 11, y: 15), page: page), range)
+        XCTAssertEqual(geometry.selectedRange(start: CGPoint(x: 11, y: 15), current: CGPoint(x: 21, y: 35), byWord: true, page: page), NSRange(location: 0, length: 7))
         let rects = geometry.selectionRects(range)
         XCTAssertEqual(rects.map(\.minX), [10, 0])
         XCTAssertEqual(rects.map(\.width), [30, 20])
@@ -47,10 +46,10 @@ final class TextLineGeometryTests: XCTestCase {
         XCTAssertEqual(geometry.selectionRects(range, maxY: 10).count, 1)
     }
 
-    func testDraggingByWordSelectsTheWordsUnderBothPoints() {
-        func drag(_ start: CGFloat, _ current: CGFloat, in text: String = "one two three", breaks: [Int]? = nil) -> NSRange {
-            geometry(text, breaks: breaks ?? [text.utf16.count]).selectedRange(start: CGPoint(x: start, y: 15), current: CGPoint(x: current, y: 15),
-                                                         word: { LoomShownTextSelection.word(in: text as NSString, atUTF16: $0) ?? NSRange(location: $0, length: 1) })
+    func testDraggingByWordSelectsTheWordsUnderBothPoints() throws {
+        let page = try pageForSelection()
+        func drag(_ start: CGFloat, _ current: CGFloat, in text: String = "one two three", breaks: [Int]? = nil) -> NSRange? {
+            geometry(text, breaks: breaks ?? [text.utf16.count]).selectedRange(start: CGPoint(x: start, y: 15), current: CGPoint(x: current, y: 15), byWord: true, page: page)
         }
         XCTAssertEqual(drag(28, 62), NSRange(location: 0, length: 7))
         XCTAssertEqual(drag(1, 68), NSRange(location: 0, length: 7))

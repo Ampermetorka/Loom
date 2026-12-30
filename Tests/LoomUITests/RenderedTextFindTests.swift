@@ -7,9 +7,10 @@ import LoomCore
 
 extension LoomView {
     func rects(for match: LoomRenderedTextMatch) -> [CGRect] {
-        guard let mark = foundMarks([match])?.first, let shown = renderedTextState?.highlights.texts[mark.text].layer, let root = layer, let clip = findClip(in: shown, viewport: true) else { return [] }
+        guard let mark = foundMarks([match])?.first, let shown = renderedTextState?.highlights.texts[mark.text].layer, let root = layer else { return [] }
         let from = shown.presentation() ?? shown, to = root.presentation() ?? root
-        return mark.normal.map { $0.intersection(clip) }.filter { !$0.isEmpty }.map { from.convert($0, to: to).intersection(bounds) }.filter { !$0.isEmpty }
+        let clips = sequence(first: shown, next: { $0 === root ? nil : $0.superlayer }).filter { $0.masksToBounds }.map { ($0.presentation() ?? $0).convert($0.bounds, to: to) }
+        return mark.normal.map { rect in clips.reduce(from.convert(rect, to: to).intersection(bounds)) { $0.intersection($1) } }.filter { !$0.isEmpty }
     }
 }
 
@@ -921,11 +922,11 @@ final class RenderedTextFindTests: XCTestCase {
             }
             view.updateNow()
             let loud = isLoud, projection = LoomTextFindProjection(localize: { key, _ in loud ? key.uppercased() : key }), query = random.pick(queries)
-            let found = Found(try finished(view, query, projection)), kept = view.textFindRows
+            let found = Found(try finished(view, query, projection)), kept = view.renderedTextState?.rows
             view.onRenderedTextInvalidated = nil
             XCTAssertEqual(found, Found(try finished(view, query, projection)), "step \(step), \(query)")
             view.onRenderedTextInvalidated = {}
-            view.textFindRows = kept
+            view.renderedTextState?.rows = kept
         }
     }
 

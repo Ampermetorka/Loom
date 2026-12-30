@@ -69,11 +69,12 @@ final class CaptionGeometryTests: XCTestCase {
         let expected = try XCTUnwrap(box.selectionRects(range).first)
         let start = CGPoint(x: 12, y: 7)
         let end = CGPoint(x: 75, y: 7)
-        let existingDrag = box.selectedRange(start: start, current: end, byWord: false)
+        let page = try pageForSelection()
+        let existingDrag = box.selectedRange(start: start, current: end, byWord: false, page: page)
         let bounds = CGRect(origin: .zero, size: prepared.size)
         box.hostDecoration = LoomHostTextDecoration(bounds: bounds) { _, _, glyphs in glyphs() }
         XCTAssertEqual(box.selectionRects(range), [expected])
-        XCTAssertEqual(box.selectedRange(start: start, current: end, byWord: false), existingDrag)
+        XCTAssertEqual(box.selectedRange(start: start, current: end, byWord: false, page: page), existingDrag)
         let leading = CGPoint(x: 2, y: 7)
         XCTAssertTrue(box.isOutsideText(leading, line: 0, nativeParagraph: true))
         let geometry = LoomHostTextDecoration.SelectionGeometry(paintX: { line, point in
@@ -86,7 +87,7 @@ final class CaptionGeometryTests: XCTestCase {
         box.hostDecoration = LoomHostTextDecoration(bounds: bounds, selectionGeometry: geometry) { _, _, glyphs in glyphs() }
         XCTAssertEqual(box.selectionRects(range), [expected.offsetBy(dx: 19, dy: 0)])
         XCTAssertFalse(box.isOutsideText(leading, line: 0, nativeParagraph: true))
-        XCTAssertNotEqual(box.selectedRange(start: start, current: end, byWord: false), existingDrag)
+        XCTAssertNotEqual(box.selectedRange(start: start, current: end, byWord: false, page: page), existingDrag)
     }
 
     private func rightToLeftBox(_ value: String) -> TextBox {
@@ -105,17 +106,19 @@ final class CaptionGeometryTests: XCTestCase {
         let key = TextKey(text: "abc אבג def", font: FontSpec(), lineLimit: 1, align: .start, strike: false, underline: false)
         let selection = NSRange(location: 3, length: 2)
         for box in [TextSystem(theme: .light).box(for: key), rightToLeftBox("אבג abc דהו")] {
-            var glyphs: [LoomFindGlyph] = []
-            var budget = 100
-            box.forEachFindGlyph(revealed: true, color: CGColor(gray: 0, alpha: 1), budget: &budget) { glyph in
-                if glyph.rect.width > 0 { glyphs.append(glyph) }
+            guard case let .list(ink) = box.ink(at: .zero, revealed: true, color: CGColor(gray: 0, alpha: 1)), case let .list(runs) = ink[3] else { return XCTFail("no letters") }
+            let glyphs = runs.flatMap { run -> [(range: NSRange, middle: CGFloat)] in
+                guard case let .list(run) = run else { return [] }
+                return stride(from: 6, to: run.count, by: 4).filter { run[$0 + 3].asDouble != 0 }.map {
+                    (NSRange(location: run[$0].asInt!, length: 1), CGFloat(run[2].asDouble! + run[$0 + 1].asDouble! + run[$0 + 3].asDouble! / 2))
+                }
             }
             XCTAssertEqual(glyphs.filter { NSIntersectionRange($0.range, selection).length > 0 }.count, 2)
             for tiles in [false, true] {
                 let rects = box.selectionRects(selection, overTiles: tiles)
                 XCTAssertEqual(rects.count, 2)
                 for glyph in glyphs {
-                    let covered = rects.contains { $0.minX <= glyph.rect.midX && glyph.rect.midX < $0.maxX }
+                    let covered = rects.contains { $0.minX <= glyph.middle && glyph.middle < $0.maxX }
                     XCTAssertEqual(covered, NSIntersectionRange(glyph.range, selection).length > 0)
                 }
                 XCTAssertEqual(box.selectionRects(NSRange(location: 0, length: box.string.length), overTiles: tiles).count, 1)
@@ -219,13 +222,13 @@ final class CaptionGeometryTests: XCTestCase {
             return CGPoint(x: x + offsets[line], y: layout.origins[line].y - 5)
         }
         let start = point(0, 2)
-        let end = point(2, 15)
+        let end = point(2, 15), page = try pageForSelection()
         let expected = box.string.range(of: "pha\nBravo\nGam")
-        XCTAssertEqual(box.selectedRange(start: start, current: end, byWord: false), expected)
-        XCTAssertEqual(visited, [0, 1, 2])
+        XCTAssertEqual(box.selectedRange(start: start, current: end, byWord: false, page: page), expected)
+        XCTAssertEqual(visited, [0, 2])
         visited.removeAll()
-        XCTAssertEqual(box.selectedRange(start: end, current: start, byWord: false), expected)
-        XCTAssertEqual(visited, [2, 1, 0])
+        XCTAssertEqual(box.selectedRange(start: end, current: start, byWord: false, page: page), expected)
+        XCTAssertEqual(visited, [2, 0])
     }
 
     func testOverlappingLinesPreferTheFirstHitBeforeTheClosestBaseline() throws {

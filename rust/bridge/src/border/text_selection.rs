@@ -1,4 +1,5 @@
 use super::*;
+use loom_render::{Frame, selection_shape};
 use std::ops::Range;
 
 const BYTES: bool = false;
@@ -141,23 +142,15 @@ fn the_corner_of_a_selection_is_a_quarter_of_its_line() {
     assert_eq!([20., 3., 0., f64::NAN].map(|height| loom_selection_radius(height)), [5., 0.75, 0., 0.]);
 }
 
-fn groups(rects: [ControlRect; 2]) -> Vec<Vec<ControlRect>> {
-    let mut marks = [find_text::Mark::default(); 4];
-    let count = loom_selection_marks(0, rects.as_ptr(), rects.len(), 2., 0., marks.as_mut_ptr(), marks.len());
-    let mut groups: Vec<Vec<ControlRect>> = Vec::new();
-    for mark in &marks[..count] {
-        if mark.kind == 1 {
-            groups.push(Vec::new());
-        }
-        groups.last_mut().unwrap().push(mark.rect);
-    }
-    groups
+fn groups(rects: [Frame; 2]) -> Vec<Vec<Frame>> {
+    let marks = selection_shape::groups(&rects, selection_shape::LINE_WIDTH);
+    marks.chunk_by(|_, next| next.kind != 1).map(|group| group.iter().map(|mark| mark.rect).collect()).collect()
 }
 
 #[test]
 fn overlapping_rows_share_one_group_and_separated_rows_do_not() {
-    let first = ControlRect { x: 0., y: 0., width: 100., height: 10. };
-    let next = |y| ControlRect { x: 10., y, width: 50., height: 10. };
+    let first = Frame { x: 0., y: 0., width: 100., height: 10. };
+    let next = |y| Frame { x: 10., y, width: 50., height: 10. };
     let joined = groups([first, next(8.)]);
     assert_eq!(joined.len(), 1);
     let edges: Vec<_> = joined[0].iter().map(|r| [r.y, r.y + r.height]).collect();

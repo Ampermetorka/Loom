@@ -27,6 +27,7 @@ struct LoomFindHighlightStore {
     var hasScrolled: Bool { scrolls.contains { $0.element?.scrollOffset != $0.offset } }
     private(set) var hasOldHighlights = false
     mutating func clear() { highlight?([]); highlight = nil; hasOldHighlights = false }
+    func element(_ text: Int) -> Element? { texts.indices.contains(text) ? texts[text]?.element : nil }
     mutating func invalidate() { (scrolls, texts) = ([], []); hasOldHighlights = highlight != nil }
 }
 
@@ -34,6 +35,7 @@ extension LoomRenderedTextState { var hasScrolled: Bool { highlights.hasScrolled
 
 extension LoomView {
     static var typesetsElements: Bool { true }
+    var findRevealScale: CGFloat { layoutEngine.scale }
 
     private var standalonePage: (LoomRustSession, [Value])? {
         guard let page = runtime.pageSession, !runtime.rustOnly, layoutEngine.hostedSession == nil else { return nil }
@@ -59,8 +61,8 @@ extension LoomView {
         })])
     }
 
-    func readShownTexts(_ state: LoomRenderedTextState, _ page: LoomBridgeObject, limit: Int) -> [Value]? {
-        guard var reply = page.observe([.string("findTexts"), .list(interactionHidden.map { .string($0) })]) else { return nil }
+    func readShownTexts(_ state: LoomRenderedTextState, _ page: LoomBridgeObject) -> [Value]? {
+        guard var reply = page.observe([.string("findTexts"), .list(interactionHidden.map { .string($0) }), .bool(true)]) else { return nil }
         runtime.root.forEachInSubtree { if $0.kind.isScroll { state.highlights.scrolls.append(.init(element: $0, offset: $0.scrollOffset)) } }
         var glyphs: [Value] = []
         while let id = reply.integer(8) {
@@ -73,23 +75,16 @@ extension LoomView {
 
     func hasOpenedSpoiler(_ element: Element) -> Bool { surface.revealsText(of: element) }
 
-    func showFoundRow(_ target: inout LoomRustReader, of list: Element) -> Bool {
-        guard target.count() != nil, let at = target.count(), let y = target.double(), let owner = sequence(first: list, next: { $0.parent }).first(where: { $0.kind == .scroll }) else { return false }
-        if let (page, settings) = standalonePage, !page.render(settings, [.list([.int(at), .double(y - owner.scrollOffset.y)])]) { return false }
-        scroll(owner, toOffset: y, animated: false)
-        updateNow()
-        return true
-    }
-
-    func reveal(_ match: LoomRenderedTextMatch) -> Bool {
-        guard let state = renderedTextState, let texts = state.texts, match.segmentID.generation == state.generation, let marks = foundMarks([match]), let text = marks.first?.text, let element = state.highlights.texts[text]?.element,
-              var answer = texts.page.observe([.string("findReveal"), .int(texts.generation), .list(match.place), .double(layoutEngine.scale)]) else { return false }
-        var scrolls = sequence(first: element, next: { $0.parent }).filter(\.kind.isScroll).makeIterator()
-        while !answer.isAtEnd {
-            guard answer.count() != nil, let across = answer.byte(), let target = answer.double(), let owner = scrolls.next(), owner.kind == (across == 0 ? .scroll : .hscroll) else { return false }
-            if across == 0 { scroll(owner, toOffset: target, animated: false) } else { scroll(owner, byX: target) }
+    func showFound(_ steps: inout LoomRustReader, from element: Element?) -> Bool {
+        var hasMoved = false, scrolls = sequence(first: element, next: { $0?.parent }).lazy.compactMap { $0 }.filter(\.kind.isScroll).makeIterator()
+        while !steps.isAtEnd {
+            guard let at = steps.count(), let across = steps.byte(), let target = steps.double(), let owner = scrolls.next(), owner.kind == (across == 0 ? .scroll : .hscroll) else { return false }
+            if across != 0 { scroll(owner, byX: target); continue }
+            if let (page, settings) = standalonePage, !page.render(settings, [.list([.int(at), .double(target - owner.scrollOffset.y)])]) { return false }
+            scroll(owner, toOffset: target, animated: false)
+            hasMoved = true
         }
-        updateIfPending()
+        if hasMoved { updateNow() } else { updateIfPending() }
         return true
     }
 

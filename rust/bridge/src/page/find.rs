@@ -56,7 +56,8 @@ struct Leaf {
     instance: u32,
     identity: InstanceId,
     spot: Option<Spot>,
-    clip: Option<Frame>,
+    is_whole: bool,
+    clip: Frame,
 }
 
 struct Segment {
@@ -252,43 +253,93 @@ struct Reading {
     is_open: bool,
 }
 
-fn reading(answer: Input<'_>, clip: Option<Frame>, room: usize) -> Option<Reading> {
+fn reading(answer: Input<'_>, clip: Frame, room: usize) -> Option<Reading> {
     let mut reading = Reading { pieces: Vec::new(), cost: 0, omitted: 0, is_open: false };
-    let &[string, Input::Bool(is_open), glyphs] = (match answer {
+    let (string, is_open, glyphs) = match answer {
         Input::Int(omitted) => {
             reading.omitted = u8::try_from(omitted).ok()?;
             return Some(reading);
         }
-        answer => list(answer)?,
-    }) else {
-        return None;
+        answer => match list(answer)? {
+            &[string, Input::Bool(is_open), Input::List(glyphs)] => (string, is_open, Letters::Placed(glyphs)),
+            &[string, Input::Bool(is_open), Input::List(hidden), Input::List(runs)] => (string, is_open, Letters::Drawn(hidden, runs)),
+            _ => return None,
+        },
     };
     reading.is_open = is_open;
     let units: Vec<u16> = text(string)?.encode_utf16().collect();
-    let glyphs = list(glyphs)?;
-    let count = glyphs.len() / 7;
-    if count > room {
+    let (glyphs, cost) = match glyphs {
+        Letters::Placed(glyphs) => (placed(glyphs, room)?, glyphs.len() / 7),
+        Letters::Drawn(hidden, runs) => drawn(hidden, runs, room)?,
+    };
+    if cost > room {
         reading.omitted = LIMIT;
     }
-    reading.cost = count.min(room);
-    let mut seen = Vec::with_capacity(reading.cost);
-    for glyph in glyphs.chunks_exact(7).take(room) {
+    reading.cost = cost.min(room);
+    let seen = glyphs.into_iter().filter(|glyph| {
+        let Frame { x, y, width, height } = glyph.frame;
+        let is_drawn = [x, y, width, height].iter().all(|n| n.is_finite()) && height > 0.;
+        is_drawn && !glyph.units.is_empty() && units.get(glyph.units.clone()).is_some_and(|units| !units.contains(&0xfffc))
+    });
+    reading.pieces = pieces(&units, seen.filter_map(|glyph| cut(glyph, clip)).collect());
+    Some(reading)
+}
+
+enum Letters<'a> {
+    Placed(&'a [Input<'a>]),
+    Drawn(&'a [Input<'a>], &'a [Input<'a>]),
+}
+
+fn placed(glyphs: &[Input<'_>], room: usize) -> Option<Vec<Glyph>> {
+    let read = |glyph: &[Input<'_>]| {
         let &[start, length, x, y, width, height, line] = glyph else { return None };
         let (start, length): (usize, usize) = (integer(start)?, integer(length)?);
-        let span = start..start.checked_add(length)?;
         let frame = Frame { x: number(x)?, y: number(y)?, width: number(width)?, height: number(height)? };
-        let is_drawn = [frame.x, frame.y, frame.width, frame.height].iter().all(|n| n.is_finite()) && frame.height > 0.;
-        if span.is_empty() || !is_drawn || units.get(span.clone()).is_none_or(|units| units.contains(&0xfffc)) {
+        Some(Glyph { units: start..start.checked_add(length)?, frame, line: integer(line)? })
+    };
+    glyphs.chunks_exact(7).take(room).map(read).collect()
+}
+
+fn drawn(hidden: &[Input<'_>], runs: &[Input<'_>], room: usize) -> Option<(Vec<Glyph>, usize)> {
+    let pair = |range: &[Input<'_>]| Some(integer::<usize>(range[0])?..integer::<usize>(range[1])?);
+    let hidden = hidden.chunks_exact(2).map(pair).collect::<Option<Vec<_>>>()?;
+    let mut original = std::collections::BTreeMap::new();
+    let (mut glyphs, mut cost) = (Vec::new(), 0);
+    for &run in runs {
+        if let Input::Int(count) = run {
+            cost += usize::try_from(count).ok()?;
+            if cost > room {
+                break;
+            }
             continue;
         }
-        let glyph = Glyph { units: span, frame, line: integer(line)? };
-        seen.extend(match clip {
-            Some(clip) => cut(glyph, clip),
-            None => Some(glyph),
-        });
+        let (&[upper, line, x, y, ascent, descent], letters) = list(run)?.split_first_chunk::<6>()?;
+        cost += letters.len() / 4;
+        if cost > room {
+            break;
+        }
+        let (upper, line): (usize, i64) = (integer(upper)?, integer(line)?);
+        let [x, y, ascent, descent] = [number(x)?, number(y)?, number(ascent)?, number(descent)?];
+        let letters = letters.chunks_exact(4).map(|letter| Some((usize::try_from(integer::<i64>(letter[0])?).ok(), number(letter[1])?, number(letter[2])?, number(letter[3])?)));
+        let letters = letters.collect::<Option<Vec<_>>>()?;
+        let mut ends: Vec<_> = letters.iter().filter_map(|letter| letter.0).chain([upper]).collect();
+        ends.sort_unstable();
+        ends.dedup();
+        if line < 0 {
+            original.extend(ends.windows(2).map(|pair| (pair[0], pair[1])));
+            continue;
+        }
+        for (start, left, rise, advance) in letters {
+            let Some(start) = start else { continue };
+            let Some(&end) = original.get(&start).or_else(|| ends.get(ends.partition_point(|&end| end <= start))) else { continue };
+            if hidden.iter().any(|range| range.start < end && range.end > start) {
+                continue;
+            }
+            let frame = Frame { x: x + left.min(left + advance), y: y - rise - ascent, width: advance.abs(), height: ascent + descent };
+            glyphs.push(Glyph { units: start..end, frame, line });
+        }
     }
-    reading.pieces = pieces(&units, seen);
-    Some(reading)
+    Some((glyphs, cost))
 }
 
 fn shown_pieces(text: &str, covered: &[Range<u32>]) -> Vec<Piece> {
@@ -396,7 +447,7 @@ fn leaves(session: &Session<'_>, layout: &PageLayout, first: u32, whole: bool, h
         match layout.text_document_clip(element, whole) {
             (0, ..) => continue,
             (2, _, clip) if !is_covered => {
-                walk.leaves.push(Leaf { instance: at as u32, identity: item.identity, spot: None, clip: Some(clip) });
+                walk.leaves.push(Leaf { instance: at as u32, identity: item.identity, spot: None, is_whole: whole, clip });
             }
             _ => walk.omitted |= UNSUPPORTED,
         }
@@ -486,6 +537,21 @@ fn is_readable(session: &Session<'_>) -> bool {
         crate::find_text::supports(item.kind, is_on(PAGER), has(10), has(11))
             && !UNREAD.into_iter().any(is_on)
     })
+}
+
+fn sized(w: &mut Writer, write: impl FnOnce(&mut Writer) -> Option<()>) -> Option<()> {
+    let start = w.0.len();
+    w.u32(0)?;
+    write(w)?;
+    let length = u32::try_from(w.0.len() - start - 4).ok()?;
+    w.0[start..start + 4].copy_from_slice(&length.to_le_bytes());
+    Some(())
+}
+
+fn write_leaf(w: &mut Writer, layout: &PageLayout, element: u32, write: impl FnOnce(&mut Writer) -> Option<()>) -> Option<()> {
+    let frame = layout.text_frame_in_page(element);
+    w.floats(&[frame.width, frame.height])?;
+    sized(w, write)
 }
 
 fn rectangles(w: &mut Writer, rects: &[Frame]) -> Option<()> {
@@ -775,8 +841,7 @@ impl Search {
 impl LivePage {
     pub(super) fn find(&mut self, name: &str, args: &[Input<'_>]) -> Option<Option<Vec<u8>>> {
         Some(match (name, args) {
-            ("findTexts", &[Input::List(hidden)]) => self.find_texts(hidden),
-            ("findTexts", &[Input::List(names), omitted]) => self.find_named_texts(names, omitted),
+            ("findTexts", &[Input::List(hidden), Input::Bool(has_trees)]) => self.find_texts(hidden, has_trees),
             ("findGlyphs", &[Input::Null, limit, Input::List(answers)]) => self.find.read(integer(limit).unwrap_or(0), answers),
             ("findOrder", &[id]) => self.find.order(id),
             ("findStep", &[id, from, to, Input::Bool(forward)]) => self.find.step(id, from, to, forward),
@@ -797,36 +862,30 @@ impl LivePage {
         })
     }
 
-    fn find_texts(&mut self, hidden: &[Input<'_>]) -> Option<Vec<u8>> {
+    fn find_texts(&mut self, hidden: &[Input<'_>], has_trees: bool) -> Option<Vec<u8>> {
         let hidden = hidden.iter().map(|&name| text(name)).collect::<Option<Vec<_>>>()?;
         let snapshot = self.page.snapshot().ok()?;
         let session = snapshot.session;
-        let mut walk = leaves(session, snapshot.layout, 0, true, &hidden)?;
+        let mut walk = leaves(session, snapshot.layout, 0, has_trees, &hidden)?;
         let mut w = Writer(Vec::new());
         for leaf in &walk.leaves {
-            w.u64(leaf.identity.0)?;
+            if has_trees {
+                w.u64(leaf.identity.0)?;
+                continue;
+            }
+            let element = snapshot.layout.element(leaf.instance as usize)?;
+            w.u32(session.instances()[leaf.instance as usize].node.0)?;
+            w.u32(crate::mac_display::name(session.instances(), leaf.instance as usize))?;
+            w.byte(snapshot.layout.is_uncovered(element).into())?;
+            write_leaf(&mut w, snapshot.layout, element, |w| {
+                let mut look = Vec::new();
+                super::host::element_into(&snapshot, leaf.instance, &mut look)?;
+                w.put(&look)
+            })?;
         }
         name_rows(&snapshot, &self.find.searches, &mut walk.leaves)?;
         self.find.begin(walk);
         Some(w.0)
-    }
-
-    fn find_named_texts(&mut self, names: &[Input<'_>], omitted: Input<'_>) -> Option<Vec<u8>> {
-        let snapshot = self.page.snapshot().ok()?;
-        let items = snapshot.session.instances();
-        let mut known: HashMap<_, u32> = HashMap::new();
-        for (at, item) in items.iter().enumerate().filter(|(_, item)| item.kind == Kind::Text as u8) {
-            known.insert((item.node.0, crate::mac_display::name(items, at)), at as u32);
-        }
-        let leaves = names.chunks(2).map(|name| {
-            let &[node, ordinal] = name else { return None };
-            let instance = *known.get(&(integer(node)?, integer(ordinal)?))?;
-            Some(Leaf { instance, identity: items[instance as usize].identity, spot: None, clip: None })
-        });
-        let mut walk = Walk { leaves: leaves.collect::<Option<_>>()?, omitted: integer(omitted)? };
-        name_rows(&snapshot, &self.find.searches, &mut walk.leaves)?;
-        self.find.begin(walk);
-        Some(Vec::new())
     }
 
     fn find_open(&mut self, node: Input<'_>, query: &str, basis: Input<'_>, has_trees: bool, kept: Option<Input<'_>>, open: &[Input<'_>]) -> Option<Vec<u8>> {
@@ -983,7 +1042,6 @@ impl LivePage {
         let at = self.find_holds(id)?;
         let row: u32 = integer(row)?;
         let mut w = Writer(Vec::new());
-        w.u32(row)?;
         queries::write_row_target(&self.page.snapshot().ok()?, self.find.searches[at].node, row, &mut w)?;
         Some(w.0)
     }
@@ -993,17 +1051,17 @@ impl LivePage {
         let search = &self.find.searches[at];
         let row = search.found.get(search.position(index)?)?.row;
         let mut w = Writer(Vec::new());
-        w.u32(row)?;
         queries::write_row_target(&self.page.snapshot().ok()?, search.node, row, &mut w)?;
         Some(w.0)
     }
 
     fn find_reveal(&mut self, generation: Input<'_>, place: &[Input<'_>], scale: Input<'_>) -> Option<Vec<u8>> {
         let (index, units) = self.find.segment(generation, place)?;
-        let leaf = &self.find.texts.leaves[self.find.texts.segments[index].text];
+        let text = self.find.texts.segments[index].text;
+        let leaf = &self.find.texts.leaves[text];
         let snapshot = self.page.snapshot().ok()?;
         let at = snapshot.layout.mounted_instance(leaf.identity)? as usize;
-        let origin = snapshot.layout.found_origin(snapshot.layout.element(at)?);
+        let origin = snapshot.layout.found_origin(snapshot.layout.element(at)?, leaf.is_whole);
         let rects = self.find.rects(index, &units);
         let first = *rects.first()?;
         let span = rects.iter().fold(first, |sum, rect| {
@@ -1013,6 +1071,7 @@ impl LivePage {
         });
         let placed = |rect: Frame| Frame { x: rect.x + origin[0], y: rect.y + origin[1], ..rect };
         let mut w = Writer(Vec::new());
+        w.count(text)?;
         for (scroll, across, target) in snapshot.layout.reveal_text(at, placed(first), placed(span), number(scale)?)? {
             w.u32(scroll)?;
             w.byte(across.into())?;

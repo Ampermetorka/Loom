@@ -1,4 +1,4 @@
-use crate::find_text::{Mark, marks};
+use crate::find_text::{Mark, block_corners};
 use crate::scroll::ControlRect;
 use loom_pixels::Page;
 
@@ -36,7 +36,7 @@ pub(super) fn paint(page: &Page, parameters: &[f64], pixels: &mut [u8]) -> Optio
         return None;
     }
     let rects: Vec<_> = lines.iter().map(|&[x, y, width, height]| ControlRect { x, y, width, height }).collect();
-    let corners = marks(3, &rects, outer, inner);
+    let corners = block_corners(&rects, outer, inner);
     let mut coverage = vec![0.; page.width];
     for y in 0..page.height {
         coverage.fill(0.);

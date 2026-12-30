@@ -1,16 +1,10 @@
 #if LOOM_PORTABLE
-import CLoomBridge
 import Foundation
 import LoomCore
 import LoomGeometry
 
 public struct LoomShapePath: Equatable {
-    public enum Element: Equatable {
-        case move(CGPoint)
-        case line(CGPoint)
-        case curve(CGPoint, CGPoint, CGPoint)
-        case close
-    }
+    public typealias Element = LoomSelectionShape.Step
 
     public internal(set) var elements: [Element] = [] { didSet { rounded = nil } }
     var rounded: Rounded?
@@ -33,27 +27,7 @@ public struct LoomShapePath: Equatable {
 }
 
 public extension LoomSelectionShape {
-    static func path(_ rects: [CGRect], radius: CGFloat) -> LoomShapePath {
-        var path = LoomShapePath()
-        guard (1...1_048_576).contains(rects.count) else { return path }
-        let lines = rects.map(LoomControlRect.init)
-        var steps = Array(repeating: LoomInkPathStep(), count: min(lines.count * 10, 4096))
-        let count = loom_ink_selection(lines, lines.count, radius, &steps, steps.count)
-        if count > steps.count {
-            steps = Array(repeating: LoomInkPathStep(), count: count)
-            guard loom_ink_selection(lines, lines.count, radius, &steps, count) == count else { return path }
-        }
-        path.elements = steps.prefix(count).map { step in
-            let point = CGPoint(x: step.x, y: step.y)
-            switch step.kind {
-            case 0: return .move(point)
-            case 1: return .line(point)
-            case 2: return .curve(CGPoint(x: step.ax, y: step.ay), CGPoint(x: step.bx, y: step.by), point)
-            default: return .close
-            }
-        }
-        return path
-    }
+    static func path(_ rects: [CGRect], radius: CGFloat) -> LoomShapePath { LoomShapePath(elements: steps(rects, radius: radius)) }
 
     static func svg(_ path: LoomShapePath, offset: CGPoint = .zero) -> String {
         path.elements.map { element in

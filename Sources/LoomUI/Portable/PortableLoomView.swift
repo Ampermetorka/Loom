@@ -566,10 +566,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var dragThreshold = LoomPressTravel.dragThreshold { didSet { surface.dragThreshold = dragThreshold } }
     public internal(set) var playbackActive = true
     var renderedTextState: LoomRenderedTextState?
-    var textFindRows: LoomLazyTextFindRows?
     var activeTextSearches = 0
     var textVisibilityGeneration: UInt64 = 0
-    public var onRenderedTextInvalidated: (() -> Void)? { didSet { if onRenderedTextInvalidated == nil { textFindRows = nil } } }
+    public var onRenderedTextInvalidated: (() -> Void)? { didSet { if onRenderedTextInvalidated == nil { renderedTextState?.rows = nil } } }
     var eventPassed = false
     var pendingReveal: LoomPendingReveal? {
         didSet {

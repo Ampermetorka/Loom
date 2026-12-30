@@ -1,4 +1,5 @@
 import Foundation
+import LoomBridge
 import LoomCompiler
 import LoomGeometry
 import XCTest
@@ -213,4 +214,8 @@ extension XCTestCase {
         if let seconds { DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { turned.fulfill() } } else { DispatchQueue.main.async { turned.fulfill() } }
         wait(for: [turned], timeout: 10)
     }
+}
+
+func pageForSelection() throws -> LoomBridgeObject {
+    try XCTUnwrap(LoomHeadlessPage.start(document: LoomCompiler.compile("Text(\"\")"), trust: .app)?.pageSession?.handle)
 }

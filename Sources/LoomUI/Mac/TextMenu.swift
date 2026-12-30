@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -12,15 +11,15 @@ extension LoomView {
     func contextMenuElement(at point: CGPoint) -> Element? {
         guard let found = hitTextInteraction(at: point, matching: { $0.opensMenu || (self.textMenu != nil && self.textMenuKind($0) != nil) },
                                              whenOccluded: \.opensMenu)?.0 else { return nil }
-        if loom_text_menu_yields(found.opensMenu, found.style.yieldsToControls), controlAbove(found, at: point, scrollOnly: false) { return nil }
+        if found.opensMenu, found.style.yieldsToControls, controlAbove(found, at: point, scrollOnly: false) { return nil }
         return found
     }
 
     func preservesResponderForSelectionOnlyMenu(at point: CGPoint, passiveOnly: Bool = false) -> Bool {
         guard let selectionOnlyTextMenu, let element = contextMenuElement(at: point), element.style.onMenu == nil else { return false }
         if passiveOnly {
-            let direct = hit(runtime.root, point, { $0 === element || isInteractive($0) })?.0 === element
-            guard loom_text_menu_passive(element.kind == .text, element.style.selectable, element.style.disabled, direct) else { return false }
+            guard element.kind == .text, !element.style.selectable, !element.style.disabled,
+                  hit(runtime.root, point, { $0 === element || isInteractive($0) })?.0 === element else { return false }
         }
         return selectionOnlyTextMenu(element)
     }
@@ -28,7 +27,7 @@ extension LoomView {
     func openTextMenu(_ e: Element, event: LoomPlatformEvent, at p: CGPoint) -> Bool {
         guard textMenu != nil, textSelectionPermitted, let kind = textMenuKind(e), let box = textBox(e) else { return false }
         let local = textPoint(e, box, root: p)
-        guard loom_selection_hit(local.x, local.y, box.size.width, box.size.height) else { return false }
+        guard box.covers(local) else { return false }
         let link = box.linkHit(at: local).map { (target: $0.target, range: $0.range, header: $0.header) }
         return openTextMenu(e, kind, box.copied, link: link, event: event) { box.wordRange(at: local, nativeParagraph: $0) }
     }

@@ -100,11 +100,9 @@ final class CoreTextBackendTests: XCTestCase {
 
     func testReadersOfAStreamedTextSeeTheSamePlacesAsInAFreshLayout() throws {
         func reads(_ box: TextBox) throws -> [(name: String, result: String)] {
-            let length = box.string.length, lines = Array(box.lines.indices)
+            let length = box.string.length, lines = Array(box.lines.indices), page = try pageForSelection()
             let ranges = stride(from: 0, to: length, by: 29).map { NSRange(location: $0, length: min(37, length - $0)) }
             let points = lines.flatMap { line in stride(from: CGFloat(-7), to: box.width + 20, by: 53).map { CGPoint(x: $0, y: box.origins[line].y - 4) } }
-            var budget = Int.max, found: [String] = []
-            box.forEachFindGlyph(revealed: true, color: CGColor(gray: 0, alpha: 1), budget: &budget) { found.append("\($0)") }
             let words = LoomRichText(string: box.string as String, runs: ranges.map { range in
                 var run = LoomRun(location: range.location, length: min(11, range.length))
                 run.color = range.location % 2 == 0 ? .token("accent") : .token("text")
@@ -115,7 +113,7 @@ final class CoreTextBackendTests: XCTestCase {
                 ("lines", "\(lines.map(box.lineRange))"),
                 ("hits", "\(points.map { box.findCharacterIndex($0) }) \(points.map { box.findCharacterIndex($0, underPoint: true) })"),
                 ("words", "\(points.map { box.wordRange(at: $0) })"),
-                ("drags", "\(zip(points, points.dropFirst(9)).map { box.selectedRange(start: $0, current: $1, byWord: true) })"),
+                ("drags", "\(zip(points, points.dropFirst(9)).map { box.selectedRange(start: $0, current: $1, byWord: true, page: page) })"),
                 ("links", "\(points.map { box.linkHit(at: $0) })"),
                 ("selection", "\(ranges.map { box.selectionRects($0) })"),
                 ("spoilers", "\(box.spoilerRects())"),
@@ -123,7 +121,7 @@ final class CoreTextBackendTests: XCTestCase {
                 ("embedded", "\(box.embeddedRects(ranges))"),
                 ("reveal", "\(lines.map { box.revealLine($0) }) \(lines.map { line in ranges.map { box.revealWidth(line, shown: $0).width } })"),
                 ("copies", "\(ranges.map { box.attributed($0) })"),
-                ("find", "\(found)"),
+                ("find", "\(box.ink(at: .zero, revealed: true, color: CGColor(gray: 0, alpha: 1)))"),
                 ("path", "\(TextPathLetters.pens(box).sorted { ($0.key.line, $0.key.location) < ($1.key.line, $1.key.location) })"),
                 ("morph", "\(box.lines.map(\.characterRange))"),
                 ("widths", "\(stride(from: box.width, to: box.width + 60, by: 1).map(box.serves))"),

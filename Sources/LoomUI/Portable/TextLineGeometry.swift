@@ -1,5 +1,5 @@
-import CLoomBridge
 import Foundation
+import LoomBridge
 import LoomCore
 
 struct TextLineGeometry<Line: LoomLineGeometry> {
@@ -54,29 +54,20 @@ struct TextLineGeometry<Line: LoomLineGeometry> {
         return x >= min(start, end) && x < max(start, end) ? previous : index
     }
 
-    func selectedRange(start: CGPoint, current: CGPoint, dragX: ((Int) -> CGFloat)? = nil, word: ((Int) -> NSRange)? = nil) -> NSRange {
-        let selected = NSRange(location: NSNotFound, length: 0)
-        guard !lines.isEmpty else { return selected }
-        let anchor = (line: line(near: start), point: start)
-        let cursor = (line: line(near: current), point: current)
-        if let word, string.length > 0 {
-            let words = [anchor, cursor].map { end -> NSRange in
-                let range = lines[end.line].characterRange
-                let index = character(under: end.point.x - (dragX?(end.line) ?? origins[end.line].x), in: lines[end.line])
-                return word(loom_selection_word(index, range.location, NSMaxRange(range), string.length))
-            }
-            let r = loom_selection_union(words[0].location, NSMaxRange(words[0]), words[1].location, NSMaxRange(words[1]))
-            return NSRange(location: r.start, length: r.end - r.start)
+    func selectedRange(start: CGPoint, current: CGPoint, dragX: ((Int) -> CGFloat)? = nil, byWord: Bool = false, whole: Bool = false,
+                       press: [CGPoint] = [], page: LoomBridgeObject?) -> NSRange? {
+        let points = lines.isEmpty ? [] : [start, current], rows = points.map(line(near:))
+        let ends = zip(points, rows).flatMap { point, i -> [Value] in
+            let x = point.x - (dragX?(i) ?? origins[i].x)
+            return [.int(i), .int(byWord ? character(under: x, in: lines[i]) : lines[i].character(at: CGPoint(x: x, y: point.y)))]
         }
-        func hit(_ i: Int, _ point: CGPoint) -> Int { lines[i].character(at: CGPoint(x: point.x - (dragX?(i) ?? origins[i].x), y: point.y)) }
-        let a = hit(anchor.line, start), b = hit(cursor.line, current)
-        var part = LoomShownRange(start: NSNotFound, end: NSNotFound)
-        for i in min(anchor.line, cursor.line)...max(anchor.line, cursor.line) {
-            let range = lines[i].characterRange
-            part = loom_selection_piece(part, i, range.location, NSMaxRange(range), anchor.line, a, cursor.line, b)
-            guard part.start >= 0 else { return selected }
-        }
-        return NSRange(location: part.start, length: part.end - part.start)
+        let reached = rows.isEmpty ? [] : lines[min(rows[0], rows[1])...max(rows[0], rows[1])].map(\.characterRange)
+        guard var answer = page?.observe([
+            .string("textDrag"), .list(press.flatMap { [.double($0.x), .double($0.y)] }), byWord ? .string(string as String) : .null, .bool(whole),
+            .list(ends), .list(reached.map { .list([.int($0.location), .int(NSMaxRange($0))]) }),
+        ]), let state = answer.byte(), state != 0 else { return nil }
+        guard let location = answer.count(), let length = answer.count() else { return NSRange(location: NSNotFound, length: 0) }
+        return NSRange(location: location, length: length)
     }
 
     func selectionRects(_ selection: NSRange, maxY: CGFloat? = nil, overTiles: Bool = false, stopsAfterSelection: Bool = true,

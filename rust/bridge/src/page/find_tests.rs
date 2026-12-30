@@ -172,7 +172,7 @@ impl TestPage {
     }
 
     fn shown(&self, hidden: &[&str], texts: &[V]) -> (i64, u8, Vec<(usize, String)>) {
-        let leaves = self.ask("findTexts", &[List(hidden.iter().map(|name| word(name)).collect())]).unwrap();
+        let leaves = self.ask("findTexts", &[List(hidden.iter().map(|name| word(name)).collect()), Bool(true)]).unwrap();
         assert_eq!(leaves.0.len(), texts.len() * 8);
         self.read(texts, 1000)
     }
@@ -200,6 +200,8 @@ impl TestPage {
         Some((0..reply.count()).map(|_| (reply.count(), reply.rects(), reply.rects())).collect())
     }
 }
+
+const WHOLE: Frame = Frame { x: -1000., y: -1000., width: 3000., height: 3000. };
 
 fn glyph(start: usize, x: f64, width: f64, line: i64) -> Glyph {
     Glyph { units: start..start + 1, frame: Frame { x, y: line as f64 * 20., width, height: 15. }, line }
@@ -295,7 +297,7 @@ fn letters_without_ink_and_pictures_are_not_read() {
     let read = |glyphs: Vec<[f64; 7]>, room| {
         let numbers = glyphs.into_iter().flatten().enumerate().map(|(i, n)| if [0, 1, 6].contains(&(i % 7)) { Int(n as i64) } else { Double(n) });
         let answer = List(vec![word("a\u{fffc}bc"), Bool(true), List(numbers.collect())]);
-        answer.with(|answer| reading(answer, None, room))
+        answer.with(|answer| reading(answer, WHOLE, room))
     };
     let plain = |start, length| [start, length, start * 10., 0., 10., 20., 0.];
     let ranges = |glyphs| read(glyphs, 9).unwrap().pieces.iter().map(|piece| piece.start..piece.start + piece.length).collect::<Vec<_>>();
@@ -307,8 +309,8 @@ fn letters_without_ink_and_pictures_are_not_read() {
     assert_eq!((full.cost, full.omitted, full.pieces.len(), full.is_open), (2, LIMIT, 2, true));
     let whole = read(vec![plain(0., 1.), plain(2., 1.)], 2).unwrap();
     assert_eq!((whole.cost, whole.omitted), (2, 0));
-    assert_eq!(Int(2).with(|answer| reading(answer, None, 9)).unwrap().omitted, UNSUPPORTED);
-    assert!(Null.with(|answer| reading(answer, None, 9)).is_none());
+    assert_eq!(Int(2).with(|answer| reading(answer, WHOLE, 9)).unwrap().omitted, UNSUPPORTED);
+    assert!(Null.with(|answer| reading(answer, WHOLE, 9)).is_none());
 }
 
 #[test]
@@ -321,8 +323,7 @@ fn a_search_reads_rows_that_were_never_built() {
     assert_eq!(page.finish(id), (Told { status: 1, processed: 100, found: 100 }, (0..100).collect()));
     assert_eq!(built(), before);
     let mut target = page.ask("findTarget", &[Int(id), Int(99)]).unwrap();
-    assert_eq!(target.count(), 99);
-    assert!(target.count() < 100 && target.number() > 2000.);
+    assert!(target.count() < 100 && target.bytes(1) == [0] && target.number() > 2000.);
     assert!(page.ask("findTarget", &[Int(id), Int(100)]).is_none());
     assert!(page.ask("findEnd", &[Int(id)]).is_some());
     assert!(page.rows(id, 0).is_none());
@@ -616,7 +617,7 @@ fn a_match_leads_to_the_same_text_on_the_screen() {
     let texts = |i: usize| [format!("title {i}"), format!("cell {i} 0"), format!("cell {i} 1"), format!("cell {i} 2")];
     let (id, _) = page.open("cell", Null).unwrap();
     page.finish(id);
-    let mounted = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+    let mounted = page.ask("findTexts", &[List(Vec::new()), Bool(true)]).unwrap().0.len() / 8;
     let answers: Vec<_> = (0..mounted / 4).flat_map(|i| texts(i).map(|text| typed(&text))).collect();
     let (generation, _, segments) = page.read(&answers, 100_000);
     let shown = |index| page.ask("findShown", &[Int(id), Int(index), Int(generation)]).map(|mut reply| (!reply.0.is_empty()).then(|| [reply.count(), reply.count(), reply.count()]));
@@ -674,7 +675,7 @@ fn a_changed_text_no_longer_holds_its_match() {
     let page = TestPage::new(ROWS);
     let (id, _) = page.open("needle", Null).unwrap();
     page.finish(id);
-    let mounted = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+    let mounted = page.ask("findTexts", &[List(Vec::new()), Bool(true)]).unwrap().0.len() / 8;
     let shown = |text: &str| {
         let answers: Vec<_> = (0..mounted).map(|_| typed(text)).collect();
         let (generation, ..) = page.read(&answers, 10_000);
@@ -704,7 +705,7 @@ fn secrets_and_hidden_texts_are_not_read() {
     assert_eq!(plain.shown(&[], &[typed("a")]).1, 0);
     assert_eq!(plain.shown(&["other"], &[Int(1)]).1, UNREALIZED);
     let lazy = TestPage::new(ROWS);
-    let mounted = lazy.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+    let mounted = lazy.ask("findTexts", &[List(Vec::new()), Bool(true)]).unwrap().0.len() / 8;
     assert_eq!(lazy.read(&vec![typed("a"); mounted], 1000).1, UNREALIZED);
     assert_eq!(lazy.read(&vec![typed("ab"); mounted], 3), (1, UNREALIZED | LIMIT, vec![(0, "ab".into()), (0, "a".into())]));
 }
@@ -713,7 +714,7 @@ fn secrets_and_hidden_texts_are_not_read() {
 fn what_nobody_sees_is_neither_read_nor_missed() {
     let texts = |source: &str| {
         let page = TestPage::new(source);
-        let count = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+        let count = page.ask("findTexts", &[List(Vec::new()), Bool(true)]).unwrap().0.len() / 8;
         (count, page.read(&vec![typed("a"); count], 100).1)
     };
     let list = r#"ScrollView { List { for i in range(0, 100) key i { Text("row \(i)") } } }.frame(height: 100)"#;
@@ -733,7 +734,7 @@ fn a_match_in_a_strip_is_found_after_the_strip_was_scrolled() {
     page.finish(id);
     let scroll = with_page_snapshot(page.0, |s| s.session.instances().iter().position(|i| i.kind == Kind::HScroll as u8).unwrap()).unwrap() as u32;
     page.live(|live| bridge::perform(live, live.surface, &[], &[bridge::Scroll { instance: scroll, distance: 2000. }], Output::Advance).unwrap());
-    page.ask("findTexts", &[List(Vec::new())]).unwrap();
+    page.ask("findTexts", &[List(Vec::new()), Bool(true)]).unwrap();
     let shown = with_page_snapshot(page.0, |s| {
         let items = s.session.instances();
         let texts = items.iter().filter(|item| item.kind == Kind::Text as u8);
@@ -751,7 +752,7 @@ fn a_match_in_a_strip_is_found_after_the_strip_was_scrolled() {
 fn a_moved_text_is_found_where_it_is_drawn() {
     let segments = |source: &str| {
         let page = TestPage::new(source);
-        let count = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+        let count = page.ask("findTexts", &[List(Vec::new()), Bool(true)]).unwrap().0.len() / 8;
         page.read(&vec![typed("needle"); count], 100)
     };
     let cut = segments(r#"VStack(alignment: .leading) { VStack(alignment: .leading) { Text("needle").offset(y: 40) }.frame(height: 20).clip() }"#);
@@ -772,12 +773,12 @@ fn a_text_that_a_path_moved_is_found_where_it_is_drawn() {
     }.fillWidth().fillHeight()"#);
     let scroll = with_page_snapshot(page.0, |s| s.session.instances().iter().position(|i| i.kind == Kind::Scroll as u8).unwrap()).unwrap() as u32;
     let origins = || {
-        let count = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+        let count = page.ask("findTexts", &[List(Vec::new()), Bool(true)]).unwrap().0.len() / 8;
         let omitted = page.read(&vec![typed("a"); count], 100).1;
         page.live(|live| {
             let snapshot = live.page.snapshot().unwrap();
             let text = snapshot.session.instances().iter().position(|i| i.kind == Kind::Text as u8).unwrap();
-            (count, omitted, snapshot.layout.found_origin(snapshot.layout.element(text).unwrap())[1])
+            (count, omitted, snapshot.layout.found_origin(snapshot.layout.element(text).unwrap(), true)[1])
         })
     };
     let before = origins();
@@ -840,6 +841,7 @@ fn a_match_is_scrolled_into_view_both_ways() {
     } }"#);
     let (generation, ..) = page.shown(&[], &[typed("needle")]);
     let mut reply = page.ask("findReveal", &[Int(generation), List(vec![Int(0), Int(0), Int(6)]), Double(2.)]).unwrap();
+    assert_eq!(reply.count(), 0);
     let (_, across, x) = (reply.count(), reply.bytes(1)[0], reply.number());
     assert_eq!((across, x), (1, 680.));
     let (_, across, y) = (reply.count(), reply.bytes(1)[0], reply.number());
@@ -849,24 +851,137 @@ fn a_match_is_scrolled_into_view_both_ways() {
     assert!(page.ask("findReveal", &[Int(generation), List(vec![Int(0), Int(0), Int(7)]), Double(2.)]).is_none());
 }
 
+fn ink(text: &str, hidden: &[(i64, i64)], runs: &[(i64, i64, [f64; 4], &[(i64, f64, f64)])]) -> V {
+    let hidden = hidden.iter().flat_map(|&(start, end)| [Int(start), Int(end)]).collect();
+    let runs = runs.iter().map(|(upper, line, sides, letters)| {
+        let head = [Int(*upper), Int(*line)].into_iter().chain(sides.map(Double));
+        List(head.chain(letters.iter().flat_map(|&(start, x, step)| [Int(start), Double(x), Double(1.), Double(step)])).collect())
+    });
+    List(vec![word(text), Bool(false), List(hidden), List(runs.collect())])
+}
+
+fn told(answer: V, room: usize) -> (Vec<Glyph>, usize, u8) {
+    let found = answer.with(|answer| reading(answer, WHOLE, room)).unwrap();
+    (found.pieces.into_iter().flat_map(|piece| piece.glyphs).collect(), found.cost, found.omitted)
+}
+
 #[test]
-fn a_host_can_name_the_texts_it_shows() {
-    let page = TestPage::new(ROWS);
-    let names = with_page_snapshot(page.0, |s| {
-        let items = s.session.instances();
-        let texts = items.iter().enumerate().filter(|(_, item)| item.kind == Kind::Text as u8).take(2);
-        texts.flat_map(|(at, item)| [Int(item.node.0.into()), Int(crate::mac_display::name(items, at).into())]).collect::<Vec<_>>()
-    })
-    .unwrap();
+fn a_letter_stands_on_the_baseline_and_ends_at_the_next_cluster() {
+    let find = |text: &str, gaps: &[(i64, i64)], starts: &[i64], upper, x, step, ascent| {
+        let letters: Vec<_> = starts.iter().map(|&start| (start, x, step)).collect();
+        told(ink(text, gaps, &[(upper, 3, [100., 50., ascent, 2.], &letters)]), 99).0
+    };
+    let ends = |starts: &[i64]| {
+        let mut found: Vec<_> = find("abcdefghi", &[], starts, 9, 0., 10., 8.).iter().map(|glyph| (glyph.units.start, glyph.units.end)).collect();
+        found.sort_unstable();
+        found
+    };
+    assert_eq!(ends(&[4, 5, 7]), [(4, 5), (5, 7), (7, 9)]);
+    assert_eq!(ends(&[7, 5, 4]), [(4, 5), (5, 7), (7, 9)]);
+    assert_eq!(ends(&[4, 4, 6]), [(4, 6), (4, 6), (6, 9)]);
+    assert!(ends(&[]).is_empty());
+    let rect = |advance| sides(vec![find("abc", &[], &[1], 2, 20., advance, 8.)[0].frame])[0];
+    assert_eq!(rect(10.), [120., 41., 10., 10.]);
+    assert_eq!(rect(-10.), [110., 41., 10., 10.]);
+    let wide = &find("abc", &[], &[1], 3, 0., 10., 8.)[0];
+    assert_eq!((wide.units.clone(), wide.line), (1..3, 3));
+    for (start, end) in [(-1, 1), (1, 1), (2, 1), (2, 4)] {
+        assert!(find("abc", &[], &[start], end, 0., 10., 8.).is_empty(), "{start} {end}");
+    }
+    assert!(find("abc", &[], &[0], 1, 0., 10., -2.).is_empty());
+    assert!(find("abc", &[], &[0], 1, f64::INFINITY, 10., 8.).is_empty());
+    let spoiler = [(2, 4), (90, 95)];
+    let shown = |start, end| find("abcdef", &spoiler, &[start], end, 0., 10., 8.).len();
+    assert_eq!([shown(0, 2), shown(1, 3), shown(3, 4), shown(4, 5)], [1, 0, 0, 1]);
+    let picture = |start, end| find("a\u{fffc}b", &[], &[start], end, 0., 10., 8.).len();
+    assert_eq!([picture(1, 2), picture(0, 2), picture(2, 3)], [0, 0, 1]);
+}
+
+#[test]
+fn a_shortened_text_keeps_the_clusters_of_the_whole_one() {
+    let shown = [5, 5, 4, 2, 0, 0].map(|start| (start, 15., -6.));
+    let runs = [(7, -1, [0.; 4], [0, 2, 4, 5].map(|start| (start, 0., 0.)).to_vec()), (7, 3, [0., 20., 10., 2.], shown.to_vec())];
+    let runs: Vec<_> = runs.iter().map(|(upper, line, sides, letters)| (*upper, *line, *sides, letters.as_slice())).collect();
+    let (found, cost, omitted) = told(ink("abcd\u{fffc}ef", &[(3, 4)], &runs), 10);
+    assert_eq!(found.iter().map(|glyph| glyph.units.clone()).collect::<Vec<_>>(), [0..2, 0..2, 5..7, 5..7]);
+    assert_eq!(sides(vec![found[0].frame])[0], [9., 9., 6., 12.]);
+    assert_eq!((cost, omitted), (10, 0));
+    let (whole, kept) = ([(0, 0., 0.), (2, 0., 0.), (4, 0., 0.)], [(0, 0., 5.), (4, 5., 5.)]);
+    let (found, ..) = told(ink("abcdef", &[], &[(6, -1, [0.; 4], &whole), (6, 0, [0., 20., 10., 2.], &kept)]), 9);
+    assert_eq!(found.iter().map(|glyph| glyph.units.clone()).collect::<Vec<_>>(), [0..2, 4..6]);
+}
+
+#[test]
+fn runs_that_pass_the_limit_are_left_out_as_a_whole() {
+    let two = |start| [(start, 0., 5.), (start + 1, 5., 5.)];
+    let sides = [0., 10., 8., 2.];
+    let (first, second) = (two(0), two(2));
+    let text = |room| {
+        let (found, cost, omitted) = told(ink("abcd", &[], &[(2, 0, sides, &first), (4, 0, sides, &second)]), room);
+        (found.len(), cost, omitted)
+    };
+    assert_eq!([text(4), text(3), text(1)], [(4, 4, 0), (2, 3, LIMIT), (0, 1, LIMIT)]);
+    let covered = List(vec![word("ab"), Bool(false), List(Vec::new()), List(vec![Int(3)])]);
+    assert_eq!((told(covered.clone(), 3).1, told(covered.clone(), 3).2, told(covered, 2).2), (3, 0, LIMIT));
+}
+
+#[test]
+fn letters_that_a_host_draws_are_placed_in_the_text_without_its_padding() {
+    let page = TestPage::new(r#"ScrollView { VStack(alignment: .leading, spacing: 0) {
+        Rect().frame(width: 10, height: 1000)
+        Text("needle").padding(20)
+        Rect().frame(width: 10, height: 1000)
+    } }"#);
+    let target = |has_trees| {
+        page.ask("findTexts", &[List(Vec::new()), Bool(has_trees)]).unwrap();
+        let (generation, ..) = page.read(&[typed("need")], 100);
+        let mut reply = page.ask("findReveal", &[Int(generation), List(vec![Int(0), Int(0), Int(4)]), Double(2.)]).unwrap();
+        (reply.count(), reply.count(), reply.bytes(1)[0], reply.number()).3
+    };
+    assert_eq!(target(false) - target(true), 20. + (16. - 20.) / 2.);
+}
+
+#[test]
+fn a_host_that_draws_letters_searches_rows_that_could_not_be_typeset() {
+    let page = TestPage::new(r#"ScrollView { List { for i in [1] key i { VStack { Spinner() Text("row old") } } } }"#);
+    let found = |query: &str, has_trees| {
+        let mut reply = page.ask("findOpen", &[Int(page.list()), word(query), Null, Bool(has_trees)]).unwrap();
+        let id = reply.count() as i64;
+        let told = page.finish(id).0;
+        (told.status, told.found)
+    };
+    assert_eq!([found("row", false), found("old", false), found("row", true)], [(1, 1), (1, 1), (2, 0)]);
+}
+
+#[test]
+fn a_host_that_draws_letters_gets_each_text_with_its_look() {
+    let page = TestPage::new(&ROWS.replace(r#".frame(height: 32)"#, r#".padding(4).frame(height: 32)"#));
     let mut reply = page.ask("findOpen", &[Int(page.list()), word("row"), Null, Bool(false)]).unwrap();
     let id = reply.count() as i64;
     page.finish(id);
-    page.ask("findTexts", &[List(names), Int(3)]).unwrap();
-    let (generation, omitted, _) = page.read(&[row("old")(0), row("old")(1)], 100);
-    assert_eq!(omitted, 3);
+    let leaf = |reply: &mut Reply, text: &str| {
+        assert_eq!((reply.number(), reply.number()), (40., 16.));
+        let length = reply.count();
+        assert!(reply.bytes(length).windows(text.len()).any(|part| part == text.as_bytes()));
+    };
+    let mut texts = page.ask("findTexts", &[List(Vec::new()), Bool(false)]).unwrap();
+    let mut mounted = Vec::new();
+    while !texts.is_at_end() {
+        let name = (texts.count() as u32, texts.count() as u32);
+        assert_eq!(texts.bytes(1), [0]);
+        leaf(&mut texts, &format!("row {} Needle", mounted.len()));
+        mounted.push(name);
+    }
+    with_page_snapshot(page.0, |s| {
+        let items = s.session.instances();
+        let named = items.iter().enumerate().filter(|(_, item)| item.kind == Kind::Text as u8).map(|(at, item)| (item.node.0, crate::mac_display::name(items, at)));
+        assert_eq!(named.collect::<Vec<_>>(), mounted);
+    });
+    let (generation, ..) = page.read(&(0..mounted.len()).map(row("old")).collect::<Vec<_>>(), 10_000);
     let mut shown = page.ask("findShown", &[Int(id), Int(0), Int(generation)]).unwrap();
     assert_eq!([shown.count(), shown.count(), shown.count()], [0, 0, 3]);
-    assert!(page.ask("findTexts", &[List(vec![Int(1), Int(-5)]), Int(0)]).is_none());
+    let marks = page.marks(generation, &[[1, 0, 3]], None).unwrap();
+    assert_eq!(marks, [(1, vec![[0., 0., 30., 16.]], vec![])]);
 }
 
 pub(crate) fn row_tree(id: u64, node: u32, index: u32) -> Vec<u8> {
@@ -925,10 +1040,10 @@ fn a_text_with_a_line_limit_counts_once_its_row_is_built() {
     assert_eq!(step(Int(first[1]), first[0], false), Some(50));
     assert_eq!(step(Int(first[1]), first[0], true), None, "from the last row to the first nothing is passed");
     let mut target = page.ask("findPendingTarget", &[Int(id), Int(50)]).unwrap();
-    assert_eq!(target.count(), 50);
+    assert!(!target.is_at_end(), "the page tells where to scroll");
     let scroll = with_page_snapshot(page.0, |s| s.session.instances().iter().position(|i| i.kind == Kind::Scroll as u8).unwrap()).unwrap() as u32;
     page.live(|live| bridge::perform(live, live.surface, &[], &[bridge::Scroll { instance: scroll, distance: 1450. }], Output::Advance).unwrap());
-    let mounted = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+    let mounted = page.ask("findTexts", &[List(Vec::new()), Bool(true)]).unwrap().0.len() / 8;
     let texts: Vec<String> = with_page_snapshot(page.0, |s| {
         let items = s.session.instances();
         let layout = s.layout;

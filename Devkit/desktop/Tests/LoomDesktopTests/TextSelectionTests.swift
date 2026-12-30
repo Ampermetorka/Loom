@@ -131,24 +131,24 @@ final class TextSelectionTests: DesktopTextTestCase {
         }
     }
 
-    func testSelectionShapeSegmentsCoverAllLineLayouts() {
-        let single = LoomSelectionShapeModel.segments([CGRect(x: 10, y: 10, width: 80, height: 20)], radius: 5)
-        XCTAssertEqual(single.filter { if case .arc = $0 { return true }; return false }.count, 4)
+    func testSelectionShapeStepsCoverAllLineLayouts() {
+        let single = LoomSelectionShapeModel.steps([CGRect(x: 10, y: 10, width: 80, height: 20)], radius: 5)
+        XCTAssertEqual(single.filter { if case .curve = $0 { return true }; return false }.count, 4)
 
-        let multi = LoomSelectionShapeModel.segments([
+        let multi = LoomSelectionShapeModel.steps([
             CGRect(x: 10, y: 10, width: 120, height: 20),
             CGRect(x: 10, y: 34, width: 60, height: 20),
         ], radius: 5)
         XCTAssertEqual(multi.filter { if case .close = $0 { return true }; return false }.count, 1)
-        XCTAssertEqual(multi.filter { if case .arc = $0 { return true }; return false }.count, 6)
+        XCTAssertEqual(multi.filter { if case .curve = $0 { return true }; return false }.count, 6)
 
-        let apart = LoomSelectionShapeModel.segments([
+        let apart = LoomSelectionShapeModel.steps([
             CGRect(x: 10, y: 10, width: 80, height: 20),
             CGRect(x: 10, y: 60, width: 80, height: 20),
         ], radius: 5)
         XCTAssertEqual(apart.filter { if case .close = $0 { return true }; return false }.count, 2)
 
-        let rtl = LoomSelectionShapeModel.segments([
+        let rtl = LoomSelectionShapeModel.steps([
             CGRect(x: 40, y: 10, width: 100, height: 20),
             CGRect(x: 80, y: 34, width: 60, height: 20),
         ], radius: 5)

@@ -29,15 +29,9 @@ public enum LoomShownTextSelection {
         range(text, offset, utf16: false, paragraph: true) ?? 0..<0
     }
 
-    public static func holds(_ range: NSRange, length: Int) -> Bool {
-        loom_shown_holds(range.location, range.length, length)
-    }
-
     public static func copy(in string: NSString, utf16 range: NSRange) -> String? {
-        let length = string.length
-        guard holds(range, length: length) else { return nil }
-        let end = range.location + range.length
-        return copied(string as String, range.location..<end, utf16: true)
+        guard (0...string.length).contains(range.location), (0...string.length - range.location).contains(range.length) else { return nil }
+        return copied(string as String, range.location..<range.location + range.length, utf16: true)
     }
 
     public static func copy(in text: String, utf8 range: Range<Int>) -> String? {

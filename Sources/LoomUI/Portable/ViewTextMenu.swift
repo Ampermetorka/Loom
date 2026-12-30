@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -33,82 +32,73 @@ struct LoomCopiedText {
 
 extension TextKey {
     func selectedSpans(_ range: NSRange, of string: NSString) -> LoomRichText? {
-        guard loom_selection_spans(host != nil, spans.isNull) else { return nil }
+        guard host == nil, !spans.isNull else { return nil }
         let rich = TextSystem.spanText(spans, markdown: markdown, boldInk: boldInk, linkWeight: linkWeight)
-        guard loom_selection_matches(Array(rich.string.utf8), rich.string.utf8.count, Array((string as String).utf8), (string as String).utf8.count) else { return nil }
-        return rich.slice(range)
+        return rich.string.utf8.elementsEqual((string as String).utf8) ? rich.slice(range) : nil
     }
 }
 
 extension LoomView {
     public var selectedTextRange: NSRange? {
-        guard let range = activeTextSelection?.range, loom_selection_selected(textSelectionPermitted, range.length, true) else { return nil }
-        return range
+        activeTextSelection.flatMap { textSelectionPermitted && $0.range.length > 0 ? $0.range : nil }
     }
 
     public var selectedText: String? { selectedPart.flatMap { LoomShownTextSelection.copy(in: $0.text.string, utf16: $0.range) } }
     public var selectedSpans: LoomRichText? { selectedPart.flatMap { $0.text.spans($0.range) } }
     public var selectedAttributedText: NSAttributedString? { selectedPart.flatMap { attributedText(in: $0.range, of: $0.element, $0.text) } }
-    public func hasTextSelection(in element: Element) -> Bool {
-        loom_selection_selected(textSelectionPermitted, activeTextSelection?.range.length ?? 0, activeTextSelection?.element === element)
-    }
+    public func hasTextSelection(in element: Element) -> Bool { selectedTextRange != nil && activeTextSelection?.element === element }
 
     func adoptTextActions(_ context: LoomUIContext?) {
         (textMenu, copyText, copyAttributedText) = (context?.textMenu, context?.copyText, context?.copyAttributedText)
     }
 
     func copySelectedText() -> Bool {
-        let action = loom_selection_copy(textSelectionPermitted, hostedTextSelection != nil)
-        guard action != 0 else { return false }
-        if let hostedTextSelection, action == 1 { hostedTextSelection.copy(); return true }
-        guard let text = selectedText else { return false }; return takesCopy(text, selectedAttributedText)
+        guard textSelectionPermitted else { return false }
+        if let hostedTextSelection { hostedTextSelection.copy(); return true }
+        return selectedText.map { takesCopy($0, selectedAttributedText) } ?? false
     }
 
     func takesCopy(_ text: String, _ attributed: @autoclosure () -> NSAttributedString?) -> Bool {
-        let job = loom_selection_copier(0, copyAttributedText != nil, copyText != nil)
-        if job == 1, let copier = copyAttributedText, let attributed = attributed(), copier(attributed) { return true }
-        if job == 0 || (job == 1 && loom_selection_copier(1, false, copyText != nil) != 2) { return false }
+        if let copyAttributedText, let attributed = attributed(), copyAttributedText(attributed) { return true }
         return copyText?(text) == true
     }
 
     func openTextMenu(_ e: Element, _ kind: LoomTextMenuKind, _ text: LoomCopiedText, link: (target: String, range: NSRange?, header: String?)?, event: LoomPlatformEvent,
                       word: (_ nativeSelection: Bool) -> NSRange?) -> Bool {
         guard let present = textMenu, textSelectionPermitted else { return false }
-        let selectionOnly = selectionOnlyTextMenu?(e) == true
-        let mode = loom_text_menu_present(nativeParagraphText != nil, selectionOnly, e.style.disabled)
-        guard mode != 0 else { return false }
-        let nativeSelection = mode == 2
-        let selected = hasTextSelection(in: e) ? selectedTextRange : nil
-        guard let selection = LoomTextMenuSelection(kind: kind, string: text.string, selected: selected, hasLink: link != nil, linkRange: link?.range, linkHeader: link?.header,
-                                                    selectionOnly: selectionOnly, nativeSelection: nativeSelection, word: { word(nativeSelection) }) else { return false }
-        if let range = selection.range, loom_text_menu_select(e.style.selectable, selected == range) { setTextSelection(e, range) }
-        let attributed = selection.attributedRange.flatMap { attributedText(in: $0, of: e, text) }
+        let selectionOnly = selectionOnlyTextMenu?(e) == true, isParagraph = nativeParagraphText != nil
+        func value(_ range: NSRange?) -> Value { range.map { .list([.int($0.location), .int($0.length)]) } ?? .null }
+        guard var menu = runtime.pageSession?.handle?.observe([
+            .string("textMenu"), .string(text.string as String), .bool(kind == .anywhere), value(hasTextSelection(in: e) ? selectedTextRange : nil),
+            link.map { .list([value($0.range), $0.header.map(Value.string) ?? .null]) } ?? .null, value(word(isParagraph || selectionOnly)),
+            .bool(selectionOnly), .bool(isParagraph), .bool(e.style.disabled), .bool(e.style.selectable),
+        ]), let copied = menu.counts(), let styled = menu.counts(), let flags = menu.byte(), let part = menu.text(), let name = menu.text() else { return false }
+        func range(_ ends: [Int]) -> NSRange? { ends.count == 2 ? NSRange(location: ends[0], length: ends[1]) : nil }
+        let selection = range(copied)
+        if flags & 1 != 0, let selection { setTextSelection(e, selection) }
+        let attributed = range(styled).flatMap { attributedText(in: $0, of: e, text) }
         menuEvent = event; defer { menuEvent = nil }
-        present(self, LoomTextMenu(event: event, text: selection.text, link: link?.target, attributedText: attributed, linkValue: link.map { linkValue($0.target, in: e) },
-                                   linkText: selection.linkText, selectionRange: selection.range, selectionOnly: selectionOnly, spans: selection.range.flatMap(text.spans)))
+        present(self, LoomTextMenu(event: event, text: part, link: link?.target, attributedText: attributed, linkValue: link.map { linkValue($0.target, in: e) },
+                                   linkText: flags & 2 != 0 ? name : nil, selectionRange: selection, selectionOnly: selectionOnly, spans: selection.flatMap(text.spans)))
         return true
     }
 
     private func linkValue(_ target: String, in e: Element) -> Any {
         if let value = runtime.libraries?.linkValue?(target) { return value }
-        return loom_selection_links(false, e.style.spans == .null) == 2 ? LoomMarkdownLink(target: target) : target
+        return e.style.spans == .null ? LoomMarkdownLink(target: target) : target
     }
 
     private func attributedText(in range: NSRange, of e: Element, _ text: LoomCopiedText) -> NSAttributedString? {
         func part(of source: NSAttributedString) -> NSAttributedString? {
-            guard loom_selection_attributed(range.location, range.length, source.length) else { return nil }
-            return source.attributedSubstring(from: range)
+            range.length > 0 && LoomTextSelectionRules.holds(range, length: source.length) ? source.attributedSubstring(from: range) : nil
         }
-        let original = originalTextForCopy?(e), shown = text.string as String
-        let same = original.map { loom_selection_matches(Array($0.string.utf8), $0.string.utf8.count, Array(shown.utf8), shown.utf8.count) } ?? false
-        let choice = loom_selection_source(text.isHosted, nativeParagraphText != nil, original != nil, same)
-        if let original, choice == 1 { return part(of: original) }
-        if let source = nativeParagraphText, choice == 2, text.string.isEqual(to: source.string) { return part(of: source.bridged) }
+        if let original = originalTextForCopy?(e), original.string.utf8.elementsEqual((text.string as String).utf8) { return part(of: original) }
+        if text.isHosted, let source = nativeParagraphText, text.string.isEqual(to: source.string) { return part(of: source.bridged) }
         return resolvingLinks(text.attributed(range), in: e)
     }
 
     private func resolvingLinks(_ text: NSAttributedString?, in e: Element) -> NSAttributedString? {
-        guard let text, loom_selection_links(runtime.libraries?.linkValue != nil, e.style.spans == .null) != 0 else { return text }
+        guard let text, runtime.libraries?.linkValue != nil || e.style.spans == .null else { return text }
         let out = NSMutableAttributedString(attributedString: text)
         text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             guard let target = value as? String else { return }

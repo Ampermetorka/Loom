@@ -1161,18 +1161,12 @@ public final class LoomRustSession {
     weak var text: TextMeasurer?
     var measuring: [Element]?
     var measuringLeaf = false
-    private var projection: (environment: LoomEnvironment, text: TextMeasurer?)?
+    private var projection: (environment: LoomFindEnvironment, text: TextMeasurer?)?
     package func searchRows(_ request: [Value], environment: LoomFindEnvironment, text: TextMeasurer?) -> LoomRustReader? {
         guard projection == nil else { return nil }
         projection = (environment, text)
         defer { projection = nil }
         return handle?.observe(request)
-    }
-    package func searchRow(_ list: Element, _ index: Int, width: CGFloat?, limit: Int, environment: LoomEnvironment, text: TextMeasurer?, leaves: Bool = false) -> LoomRustReader? {
-        guard projection == nil else { return nil }
-        projection = (environment, text)
-        defer { projection = nil }
-        return handle?.observe([.string(leaves ? "findRow" : "findRowTree"), .int(Int(list.node)), .int(index), width.map { .double($0) } ?? .null, .int(limit)])
     }
     private let thread = ObjectIdentifier(Thread.current)
     private weak var rule: LoomRule?
@@ -1430,7 +1424,7 @@ public final class LoomRustSession {
             answer = session.owner?.answer(kind, reader) ?? session.text?.pageMeasurement(kind, reader)
             session.measuringMedia = nil
         }
-        if (session?.projection?.environment as? LoomFindEnvironment)?.takeRefusal() == true { return }
+        if session?.projection?.environment.takeRefusal() == true { return }
         if let answer { _ = loom_page_answer(request, answer, answer.count) }
     }
     package private(set) var failure: Error? {

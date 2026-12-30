@@ -5,8 +5,13 @@ import Foundation
 extension LoomSelectionShape {
     public static func path(_ rects: [CGRect], radius: CGFloat) -> CGPath {
         let path = CGMutablePath()
-        for group in groups(rects) {
-            append(outline(group), outerRadius: radius, innerRadius: radius, to: path)
+        for step in steps(rects, radius: radius) {
+            switch step {
+            case let .move(point): path.move(to: point)
+            case let .line(point): path.addLine(to: point)
+            case let .curve(first, second, end): path.addCurve(to: end, control1: first, control2: second)
+            case .close: path.closeSubpath()
+            }
         }
         return path
     }
@@ -42,17 +47,6 @@ extension LoomSelectionShape {
         }
         context.endTransparencyLayer()
         context.restoreGState()
-    }
-
-    static func append(_ points: [CGPoint], outerRadius: CGFloat, innerRadius: CGFloat, to path: CGMutablePath) {
-        for segment in LoomSelectionShapeModel.segments(points, outerRadius: outerRadius, innerRadius: innerRadius) {
-            switch segment {
-            case let .move(point): path.move(to: point)
-            case let .line(point): path.addLine(to: point)
-            case let .arc(corner, next, radius): path.addArc(tangent1End: corner, tangent2End: next, radius: radius)
-            case .close: path.closeSubpath()
-            }
-        }
     }
 
     public static func svg(_ path: CGPath, offset: CGPoint = .zero) -> String {

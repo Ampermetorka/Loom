@@ -53,7 +53,10 @@ public final class LoomLazyTextSearch {
         (self.view, self.list, self.page, self.id, self.facts, self.projection, totalRows) = (view, list, page, id, facts, projection, count)
         if query.isEmpty { status = .complete }
         (retainsSelection, view.activeTextSearches) = (true, view.activeTextSearches + 1)
-        if keeps, view.textFindRows == nil { view.textFindRows = LoomLazyTextFindRows(page) }
+        guard keeps else { return }
+        let state = view.renderedTextState ?? LoomRenderedTextState()
+        view.renderedTextState = state
+        if state.rows == nil { state.rows = LoomLazyTextFindRows(page) }
     }
 
     deinit {
@@ -139,7 +142,7 @@ public final class LoomLazyTextSearch {
             let at = current.flatMap { all.firstIndex(of: $0) }
             let next = all[at.map { ($0 + (forward ? 1 : all.count - 1)) % all.count } ?? (forward ? 0 : all.count - 1)]
             guard var reply = ask("findStep", at == nil ? .null : .int(current?.id ?? 0), .int(next.id), .bool(forward)), let row = reply.count(), row != built,
-                  var target = ask("findPendingTarget", .int(row)), view.showFoundRow(&target, of: list) else { return next }
+                  var target = ask("findPendingTarget", .int(row)), view.showFound(&target, from: list) else { return next }
             built = row
             _ = view.renderedTextSnapshot()
         }
@@ -150,7 +153,7 @@ public final class LoomLazyTextSearch {
     public func reveal(_ match: LoomLazyTextMatch) -> LoomRenderedTextMatch? {
         precondition(Thread.isMainThread)
         guard validate(), matches.contains(match), let view, let list, var target = ask("findTarget", .int(match.id)),
-              view.showFoundRow(&target, of: list), let shown = renderedMatch(match, in: view.renderedTextSnapshot()), view.reveal(shown) else { return nil }
+              view.showFound(&target, from: list), let shown = renderedMatch(match, in: view.renderedTextSnapshot()), view.reveal(shown) else { return nil }
         return renderedMatch(match, in: view.renderedTextSnapshot())
     }
 

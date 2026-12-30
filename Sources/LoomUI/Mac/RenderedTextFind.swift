@@ -1,61 +1,58 @@
-import CLoomBridge
 import LoomBridge
 import LoomCore
 import LoomCoreAnimationCA
 
-struct LoomRenderedTextEntry {
-    weak var element: Element?, layer: CALayer?, box: TextBox?
-    let sourceRange: NSRange, glyphs: LoomFindGlyphGroup, flatGeneration: Int?, revealed: Bool
-    var rust = false, searchPath: [Int]? = nil
-    var text: NSString? { box?.string }
-}
+struct LoomShownLetters { weak var layer: CALayer? }
 
 struct LoomFindHighlightStore {
-    var overlays: [CAShapeLayer] = [], texts: [LoomRenderedTextEntry] = []
+    var overlays: [CAShapeLayer] = [], texts: [LoomShownLetters] = []
     let hasOldHighlights = false
     mutating func clear() { overlays.forEach { $0.removeFromSuperlayer() }; overlays.removeAll() }
+    func element(_ text: Int) -> Element? { nil }
     mutating func invalidate() { clear(); texts = [] }
 }
 
 extension LoomRenderedTextState { var overlays: [CAShapeLayer] { highlights.overlays } }
 
-private extension LoomFindGlyph {
-    func numbers(at origin: CGPoint = .zero) -> [Value] {
-        [.int(range.location), .int(range.length), .double(rect.minX + origin.x), .double(rect.minY + origin.y), .double(rect.width), .double(rect.height), .int(line)]
-    }
-}
-
 extension LoomView {
     static var typesetsElements: Bool { false }
     var findRevealScale: CGFloat { themeScale }
 
-    func pageToFind() -> LoomBridgeObject? { rustPage?.isLive == true ? runtime.pageSession?.handle : nil }
+    func pageToFind() -> LoomBridgeObject? {
+        guard let rustPage, rustPage.isLive else { return nil }
+        rustPage.flushPendingSync()
+        return runtime.pageSession?.handle
+    }
     func searchMeasurer(_ projection: LoomTextFindProjection) -> TextMeasurer? { textSystem }
     func invalidateRenderedText() { accessibilityGroupContext = nil; dropRenderedText() }
 
-    func readShownTexts(_ state: LoomRenderedTextState, _ page: LoomBridgeObject, limit: Int) -> [Value]? {
-        guard let rustPage, rustPage.isLive else { return nil }
-        let seen = LoomRenderedTextState()
-        let codes: [LoomRenderedTextSnapshot.Omission: Int] = [.unrealizedContent: 1, .unsupportedContent: 2, .limitExceeded: 4, .pendingUpdate: 8]
-        var budget = limit, texts: [(entry: LoomRenderedTextEntry, glyphs: [Value])] = []
-        let omitted = rustPage.findText(seen, &budget).omissions.reduce(0) { $0 | (codes[$1] ?? 0) }
-        for entry in seen.entries {
-            let glyphs = entry.glyphs.glyphs.flatMap { $0.numbers() }
-            if let last = texts.last?.entry, last.searchPath == entry.searchPath, last.layer === entry.layer { texts[texts.count - 1].glyphs += glyphs } else { texts.append((entry, glyphs)) }
+    private func ink(_ leaf: inout LoomRustReader, size: CGSize, revealed: Bool) -> Value? {
+        var style = Style()
+        guard let text = leaf.readLeaf(into: &style) else { return nil }
+        let key = textSystem.key(style, font: text.font, foreground: text.foreground)
+        guard !key.secret else { return .int(0) }
+        guard key.host == nil else { return .int(2) }
+        guard let box = textSystem.cachedBox(key, width: size.width) else { return .int(1) }
+        let origin = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: size), inset: Insets(), align: style.pageTextFlow.align)
+        return box.ink(at: origin, revealed: revealed, color: theme.color(text.foreground, default: "text"))
+    }
+
+    func readShownTexts(_ state: LoomRenderedTextState, _ page: LoomBridgeObject) -> [Value]? {
+        guard var reply = page.observe([.string("findTexts"), .list(interactionHidden.map { .string($0) }), .bool(false)]) else { return nil }
+        var texts: [Value] = []
+        while !reply.isAtEnd {
+            guard let node = reply.integer(4), let ordinal = reply.integer(4), let open = reply.byte(), let size = reply.size(), let length = reply.count(), var leaf = reply.slice(length) else { return nil }
+            let layer = rustPage?.letters(Int(node), Int(ordinal))
+            guard let text = ink(&leaf, size: layer?.bounds.size ?? size, revealed: open != 0) else { return nil }
+            state.highlights.texts.append(LoomShownLetters(layer: layer))
+            texts.append(text)
         }
-        guard page.observe([.string("findTexts"), .list(texts.flatMap { $0.entry.searchPath ?? [] }.map { .int($0) }), .int(omitted)]) != nil else { return nil }
-        state.highlights.texts = texts.map(\.entry)
-        return texts.map { .list([.string($0.entry.text.map { $0 as String } ?? ""), .bool($0.entry.revealed), .list($0.glyphs)]) }
+        return texts
     }
 
     func hasOpenedSpoiler(_ element: Element) -> Bool { (element.renderObject as? TextLayer)?.revealed == true }
 
-    func showFoundRow(_ target: inout LoomRustReader, of list: Element) -> Bool { target.count().map { rustPage?.showRow(list, $0) == true } ?? false }
-
-    func reveal(_ match: LoomRenderedTextMatch) -> Bool {
-        guard let state = renderedTextState, let mark = foundMarks([match])?.first, let page = rustPage, page.isLive else { return false }
-        return page.revealText(state.highlights.texts[mark.text], mark.normal)
-    }
+    func showFound(_ steps: inout LoomRustReader, from element: Element?) -> Bool { rustPage?.showText(&steps) == true }
 
     func showFoundMarks(_ marks: [(text: Int, normal: [CGRect], selected: [CGRect])], in state: LoomRenderedTextState, color: CGColor, selectedColor: CGColor) -> Bool {
         guard layer != nil else { return false }
@@ -69,24 +66,5 @@ extension LoomView {
             }
         }
         return true
-    }
-
-    func findClip(in source: CALayer, viewport: Bool, scrolls: Set<ObjectIdentifier>? = nil) -> CGRect? {
-        Self.findClip(in: source, root: layer, viewport: viewport, scrolls: scrolls ?? (rustPage?.isLive == true ? rustPage?.scrollClipLayers() ?? [] : []))
-    }
-    private static func findClip(in source: CALayer, root: CALayer?, viewport: Bool, scrolls: Set<ObjectIdentifier> = []) -> CGRect? {
-        guard let root else { return nil }
-        let bounds = (source as? TextLayer).map { $0.bounds.insetBy(dx: -$0.rasterOutset.width, dy: -$0.rasterOutset.height) } ?? source.bounds
-        let layers = sequence(first: source, next: \.superlayer).lazy.map { ancestor -> FindClipLayer in
-            let shader = (ancestor as? LoomLayer)?.shader != nil, filters = (ancestor as? LoomLayer)?.hasFilters == true
-            let affine = CATransform3DIsAffine(ancestor.transform), identity = CATransform3DIsIdentity(ancestor.sublayerTransform)
-            let isPlain = loom_find_plane(ancestor.isHidden, Double(ancestor.opacity), ancestor.mask != nil, shader, filters, affine, identity)
-            return FindClipLayer(isRoot: ancestor === root, isPlain: isPlain, clips: ancestor.masksToBounds, scrolls: ancestor is ScrollLayer || scrolls.contains(ObjectIdentifier(ancestor)), cornerRadius: ancestor.cornerRadius) {
-                let from = viewport ? (ancestor.presentation() ?? ancestor) : ancestor, to = viewport ? (source.presentation() ?? source) : source
-                return FindClipLayer.Placement(zero: from.convert(CGPoint.zero, to: to), x: from.convert(CGPoint(x: 1, y: 0), to: to),
-                                               y: from.convert(CGPoint(x: 0, y: 1), to: to), bounds: from.convert(ancestor.bounds, to: to))
-            }
-        }
-        return FindClip.rect(bounds, through: layers, viewport: viewport)
     }
 }

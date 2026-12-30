@@ -1,4 +1,5 @@
 import Foundation
+import LoomBridge
 import LoomCore
 
 extension TextBox {
@@ -65,10 +66,8 @@ extension TextBox {
         geometry.character(at: point, constrainsLeadingEdge: nativeParagraph ? constrainsLeadingEdge : nil, underPoint: underPoint, allowsEnd: allowsEnd)
     }
 
-    func selectedRange(start: CGPoint, current: CGPoint, byWord: Bool) -> NSRange {
-        geometry.selectedRange(start: start, current: current, dragX: selectionGeometry?.dragX, word: byWord ? {
-            LoomShownTextSelection.word(in: self.string, atUTF16: $0) ?? NSRange(location: $0, length: 0)
-        } : nil)
+    func selectedRange(start: CGPoint, current: CGPoint, byWord: Bool, whole: Bool = false, press: [CGPoint] = [], page: LoomBridgeObject?) -> NSRange? {
+        geometry.selectedRange(start: start, current: current, dragX: selectionGeometry?.dragX, byWord: byWord, whole: whole, press: press, page: page)
     }
 
     func wordRange(at point: CGPoint, nativeParagraph: Bool = false) -> NSRange? {

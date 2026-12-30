@@ -3,21 +3,11 @@ import LoomBridge
 import LoomCore
 
 final class LoomRenderedTextState {
-    #if LOOM_PORTABLE
     private(set) var generation = UUID()
-    #else
-    var registry = FindRegistry<LoomRenderedTextEntry>()
-    var generation: UUID { registry.generation }
-    var entries: [LoomRenderedTextEntry] { registry.entries }
-    #endif
+    var rows: LoomLazyTextFindRows?
     var texts: (page: LoomBridgeObject, generation: Int)?, highlights = LoomFindHighlightStore(), isNotifying = false
     func invalidate() {
-        #if LOOM_PORTABLE
-        generation = UUID()
-        #else
-        registry.invalidate()
-        #endif
-        texts = nil
+        (generation, texts) = (UUID(), nil)
         highlights.invalidate()
     }
 }
@@ -30,14 +20,13 @@ extension LoomView {
         func empty(_ omissions: Set<LoomRenderedTextSnapshot.Omission>) -> LoomRenderedTextSnapshot { .init(generation: state.generation, segments: [], omissions: omissions) }
         guard !hasPendingUpdate, let page = pageToFind() else { return empty([.pendingUpdate]) }
         guard !isHiddenOrHasHiddenAncestor else { return empty([]) }
-        let limit = max(0, maximumGlyphs)
-        guard let glyphs = readShownTexts(state, page, limit: limit), var reply = page.observe([.string("findGlyphs"), .null, .int(limit), .list(glyphs)]),
+        guard let glyphs = readShownTexts(state, page), var reply = page.observe([.string("findGlyphs"), .null, .int(max(0, maximumGlyphs)), .list(glyphs)]),
               let generation = reply.count(), let omitted = reply.byte(), let count = reply.count() else { return empty([.pendingUpdate]) }
         let segments = (0..<count).compactMap { index -> LoomRenderedTextSegment? in
             guard let start = reply.count(), let text = reply.text() else { return nil }
             return .init(id: LoomRenderedTextID(generation: state.generation, index: index), text: text, sourceRange: NSRange(location: start, length: text.utf16.count))
         }
-        let kinds: [(UInt8, LoomRenderedTextSnapshot.Omission)] = [(1, .unrealizedContent), (2, .unsupportedContent), (4, .limitExceeded), (8, .pendingUpdate)]
+        let kinds: [(UInt8, LoomRenderedTextSnapshot.Omission)] = [(1, .unrealizedContent), (2, .unsupportedContent), (4, .limitExceeded)]
         state.texts = (page, generation)
         return LoomRenderedTextSnapshot(generation: state.generation, segments: segments, omissions: Set(kinds.filter { omitted & $0.0 != 0 }.map(\.1)), texts: state.texts)
     }
@@ -62,6 +51,11 @@ extension LoomView {
               let count = reply.count() else { return nil }
         func rects() -> [CGRect] { (0..<(reply.count() ?? 0)).compactMap { _ in reply.rect() } }
         return (0..<count).compactMap { _ in reply.count().map { (text: $0, normal: rects(), selected: rects()) } }
+    }
+    func reveal(_ match: LoomRenderedTextMatch) -> Bool {
+        guard !hasPendingUpdate, !isHiddenOrHasHiddenAncestor, let state = renderedTextState, let texts = state.texts, match.segmentID.generation == state.generation,
+              var steps = texts.page.observe([.string("findReveal"), .int(texts.generation), .list(match.place), .double(findRevealScale)]), let text = steps.count() else { return false }
+        return showFound(&steps, from: state.highlights.element(text))
     }
     func projectionTheme(images: ((String) -> LoomPixelImage?)?) -> LoomTheme {
         var projection = theme
