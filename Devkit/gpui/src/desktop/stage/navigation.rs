@@ -261,8 +261,9 @@ pub(in crate::desktop) fn mark(mask: u16) {
     stage(|s| s.navigation.marks.push((s.frame.items.len(), mask)));
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Span {
+    patch: Option<Bounds<ScaledPixels>>,
     items: Range<usize>,
     tracks: u16,
     fixed: Vec<(gpui::ContentMask<gpui::Pixels>, gpui::CornerCurve, gpui::PaintQuad)>,
@@ -461,13 +462,13 @@ impl Scene {
                     for (at, item) in (first..end).zip(items) {
                         depth = cycle::depth_after(std::slice::from_ref(item), depth);
                         if depth == 0 && matches!(item.shape, Shape::Backdrop(_) | Shape::Glass(_)) {
-                            if first < at { spans.push(Span { items: first..at, tracks, fixed: Vec::new() }); }
-                            spans.push(Span { items: at..at+1, tracks, fixed: Vec::new() });
+                            if first < at { spans.push(Span { items: first..at, tracks, ..Default::default() }); }
+                            spans.push(Span { items: at..at+1, tracks, ..Default::default() });
                             first = at + 1;
                         }
                     }
                 }
-                if first < end { spans.push(Span { items: first..end, tracks, fixed }); }
+                if first < end { spans.push(Span { items: first..end, tracks, fixed, ..Default::default() }); }
             }
             (first, tracks) = (end, next);
         }
@@ -505,6 +506,20 @@ impl Scene {
         });
         let opaque = page.is_some();
         let viewport = centers(page.unwrap_or(screen));
+        let held = previous.and_then(|scene| scene.navigation.as_ref()).map_or(0, |n| n.bytes());
+        if !opaque && finger.is_none() && !self.parts.is_empty() && draft.tracks.iter().all(|t| t.spec.property == 0) {
+            let textures = spans.iter().filter(|span| span.fixed.is_empty() && !matches!(self.items()[span.items.start].shape,
+                Shape::Glass(_) | Shape::Backdrop(_))).count();
+            let mut room = LIMIT.saturating_sub(held + bytes(draft.size, textures).unwrap_or(LIMIT));
+            for i in (0..spans.len()).rev() {
+                if room == 0 { break; }
+                let span = &mut spans[i];
+                if span.tracks == 0 || !self.items()[span.items.start].covers_viewport(centers(screen), scale) { continue; }
+                let Some(patch) = self.page_patch(span, scale, screen, &mut room) else { continue };
+                span.items.end = patch.items.start;
+                spans.insert(i + 1, patch);
+            }
+        }
         let front_cover = if let [_, front] = spans.as_slice()
             && front.fixed.is_empty() && !self.has_animation_in(&front.items)
             && let [background, rest @ ..] = &self.items()[front.items.clone()]
@@ -560,7 +575,9 @@ impl Scene {
                 layers.push(Layer::Dim(color.a));
                 continue;
             }
-            let area = if i == 0 && span.tracks == 0 {
+            let area = if let Some(area) = span.patch {
+                area
+            } else if i == 0 && span.tracks == 0 {
                 page.unwrap_or(screen)
             } else if span.tracks == 0 || self.has_animation_in(&span.items) {
                 screen
@@ -589,10 +606,29 @@ impl Scene {
                 layers.push(Layer::Texture(texture(size), area));
             }
         }
-        if previous.and_then(|scene| scene.navigation.as_ref()).is_some_and(|old| old.bytes() + fresh > LIMIT) { return false; }
+        if held + fresh > LIMIT { return false; }
         for track in &plan.tracks { track.publish(); }
         self.navigation = Some(Rc::new(Navigation { finger, plan: Arc::new(plan), layers, changed, direct: Default::default() }));
         true
+    }
+
+    fn page_patch(&self, span: &Span, scale: f32, screen: Bounds<ScaledPixels>, room: &mut u64) -> Option<Span> {
+        if !self.cycles_in(&span.items).is_empty() { return None; }
+        let mut area = None;
+        let mut start = span.items.end;
+        for part in self.parts.iter().rev() {
+            if !span.items.contains(&part.items.start) { continue; }
+            if part.items.end != start || part.items.is_empty() { return None; }
+            let reach = part.overlay_area()?;
+            area = Some(area.map_or(reach, |bounds: Bounds<gpui::Pixels>| bounds.union(&reach)));
+            start = part.items.start;
+        }
+        let bounds = group::area(area?.dilate(gpui::px(2.)), scale)?.intersect(&screen);
+        let pixels = |area: Bounds<ScaledPixels>| area.size.width.as_f32() * area.size.height.as_f32();
+        if bounds.is_empty() || start == span.items.start || pixels(bounds) * 2. > pixels(screen) { return None; }
+        let size = [bounds.size.width, bounds.size.height].map(|side| side.as_f32() as u32);
+        *room = room.checked_sub(bytes(size, 1)?)?;
+        Some(Span { items: start..span.items.end, tracks: span.tracks, patch: Some(bounds), ..Default::default() })
     }
 
     fn has_animation_in(&self, items: &Range<usize>) -> bool {
@@ -665,7 +701,12 @@ impl Scene {
             group::begin_frame();
             if !plan.opaque || navigation.changed[0] != 0 { group::erase(plan.size, window); }
             for &i in &navigation.changed {
-                self.paint_items(plan.spans[i].items.clone(), &mut letters, window, cx);
+                let span = &plan.spans[i];
+                if let Some(area) = span.patch && let Layer::Texture(image, bounds) = &navigation.layers[i - 1] {
+                    let offset = [bounds.left().as_f32(), bounds.top().as_f32()];
+                    window.paint_backdrop_effect(Rc::new(group::page_effect(image.clone(), offset, 1., area, true)));
+                }
+                self.paint_items(span.items.clone(), &mut letters, window, cx);
                 if let Layer::Texture(image, area) = &navigation.layers[i] { group::capture(image.clone(), *area, window); }
             }
         }
@@ -692,6 +733,11 @@ impl Scene {
         if n.bytes() + changed.iter().map(|&i| layers[i].bytes()).sum::<u64>() > LIMIT { return None; }
         self.navigation = Some(Rc::new(Navigation { finger: n.finger, plan: n.plan.clone(), layers, changed, direct: Default::default() }));
         Some(())
+    }
+
+    #[cfg(test)]
+    pub(in crate::desktop) fn captured_bytes(&self) -> u64 {
+        self.navigation.as_ref().map_or(0, |n| n.changed.iter().map(|&i| n.layers[i].bytes()).sum())
     }
 
     #[cfg(test)]
@@ -836,6 +882,11 @@ impl Navigation {
 }
 
 #[cfg(test)]
+pub(in crate::desktop) fn first_page() {
+    stage(|s| s.navigation.marks.push((0, 1)));
+}
+
+#[cfg(test)]
 pub(in crate::desktop) fn test_track(spec: LoomPageTrack, from: f64, to: f64, duration: f64) -> bool {
     use loom_animation_clock::{Kind, Preset, Timing};
     test_timing(spec, from, to, Timing::new(Kind::Timing(Preset::Linear), duration, 0.))
@@ -884,7 +935,7 @@ mod navigation_tests {
     #[test]
     fn showing_the_items_directly_does_not_publish_an_empty_texture() {
         let size = [120, 90];
-        let plan = Plan { tracks: vec![], spans: vec![Span { items: 0..1, tracks: 0, fixed: vec![] }], opaque: false, front_cover: None, size, scale: 1., end: 1. };
+        let plan = Plan { tracks: vec![], spans: vec![Span { items: 0..1, ..Default::default() }], opaque: false, front_cover: None, size, scale: 1., end: 1. };
         let layers = vec![Layer::Texture(texture(size), group::full(size))];
         let mut scene = Scene::default();
         scene.navigation = Some(Rc::new(Navigation {
