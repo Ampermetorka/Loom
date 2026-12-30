@@ -224,10 +224,58 @@ fn is_hidden(nodes: &[HitNode], id: u32) -> bool {
         .any(|at| nodes.get(at as usize).is_none_or(|node| node.hidden || node.invisible))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemovedPointer {
+    Drag,
+    Press,
+}
+
+#[derive(Clone, Copy, Default)]
+struct OriginGeometry {
+    origin: Point,
+    width: f64,
+    rtl: bool,
+    mirrored: bool,
+}
+
+impl OriginGeometry {
+    fn raw_local(self, point: Point) -> Point {
+        Point {
+            x: point.x - self.origin.x,
+            y: point.y - self.origin.y,
+        }
+    }
+
+    fn logical_local(self, point: Point) -> Point {
+        let mut local = self.raw_local(point);
+        if self.rtl && !self.mirrored {
+            local.x = self.width - local.x;
+        }
+        local
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct OriginState {
+    geom: OriginGeometry,
+    can_pinch: [bool; 2],
+}
+
+impl OriginState {
+    fn accepts(self, kind: Pinch) -> bool {
+        self.can_pinch[kind as usize]
+    }
+
+    fn monitors_pinches(self) -> bool {
+        self.can_pinch[0] || self.can_pinch[1]
+    }
+}
+
 #[derive(Default, Clone, Copy)]
 struct PinchTarget {
     resolved: bool,
     instance: Option<u32>,
+    removed: Option<(RemovedPointer, OriginGeometry)>,
 }
 
 #[derive(Default)]
@@ -554,8 +602,17 @@ pub enum Change {
         local: Option<Point>,
     },
     LeaveHovered,
-    LeavePressed,
+    LeavePressed(Point),
     LeaveDragged(DragReport),
+    LeavePinch {
+        kind: Pinch,
+        source: RemovedPointer,
+        amount: f64,
+        local: Point,
+        began: bool,
+        ended: bool,
+        cancelled: bool,
+    },
     SearchHoverAgain,
     HoverColor(Option<u32>),
     HoverContent(Option<u32>),
@@ -654,8 +711,12 @@ pub struct Controls {
     pinches: [PinchTarget; 2],
     drag: Option<DragGesture>,
     removed_drag: Option<DragGesture>,
+    drag_anchor: Option<crate::session::LazyAnchor>,
+    drag_origin: Option<OriginState>,
     press_handler: Option<(u32, Point, Point)>,
-    press_is_removed: bool,
+    removed_press_handler: Option<(Point, Point)>,
+    press_anchor: Option<crate::session::LazyAnchor>,
+    press_origin: Option<OriginState>,
     finger: FingerDrag,
     pub focus: Option<u32>,
     pub(crate) focus_is_removed: bool,
@@ -720,6 +781,28 @@ impl Scene<'_> {
             return DragShape::default();
         };
         DragShape { threshold: target.drag_threshold, width: node.frame.width, rtl: target.rtl }
+    }
+
+    fn origin_state(&self, instance: u32, point: Point, local: Point) -> OriginState {
+        let (Some(target), Some(node)) = (self.targets.get(instance as usize), self.tree.nodes.get(instance as usize)) else {
+            return OriginState::default();
+        };
+        let active = !target.control.disabled && !target.control.busy;
+        OriginState {
+            geom: OriginGeometry {
+                origin: Point {
+                    x: point.x - local.x,
+                    y: point.y - local.y,
+                },
+                width: node.frame.width,
+                rtl: target.rtl,
+                mirrored: target.mirrored_coordinates,
+            },
+            can_pinch: [
+                active && target.on_magnify.is_some(),
+                active && target.on_rotate.is_some(),
+            ],
+        }
     }
 
     fn slider_hit(&self, hit: Hit) -> Option<(usize, Point)> {
@@ -835,6 +918,8 @@ impl Controls {
     pub(crate) fn forget_drag(&mut self) {
         self.drag = None;
         self.removed_drag = None;
+        self.drag_anchor = None;
+        self.drag_origin = None;
     }
 
     pub(crate) fn holds_link(&self) -> bool {
@@ -1075,7 +1160,7 @@ impl Controls {
                                 let Some((toggle, at)) = switch else { continue };
                                 let below = scene.targets[toggle as usize];
                                 if toggle != hit.instance {
-                                    self.drag = None;
+                                    self.forget_drag();
                                 }
                                 let shown = below.chosen.unwrap_or(below.toggled);
                                 let drag = super::widgets::ToggleDrag::new(at, shown, below.toggled);
@@ -1157,6 +1242,8 @@ impl Controls {
                 Input::MovePress { point, threshold } => {
                     let effects = self.effects();
                     if let Some((_, last, _)) = &mut self.press_handler {
+                        *last = point;
+                    } else if let Some((last, _)) = &mut self.removed_press_handler {
                         *last = point;
                     }
                     if let Some(id) = self.press.as_ref().map(|p| p.instance)
@@ -1421,6 +1508,8 @@ impl Controls {
                     {
                         let mut drag = DragGesture::new(hit.instance, point, hit.point, Some(input.time));
                         drag.shape = scene.drag_shape(hit.instance);
+                        drag.origin_shape = drag.shape;
+                        self.drag_origin = Some(scene.origin_state(hit.instance, point, hit.point));
                         self.drag = Some(drag);
                     }
                 }
@@ -1440,6 +1529,16 @@ impl Controls {
                         && let Some(action) = t.on_drag
                         && let Some(report) = {
                             drag.shape = scene.drag_shape(drag.instance);
+                            if self
+                                .drag_anchor
+                                .as_ref()
+                                .is_none_or(|anchor| t.identity == anchor.origin)
+                            {
+                                drag.origin_shape = drag.shape;
+                                if let Some(local) = self.walk.local_point(&scene.tree, scene.root, drag.instance, point) {
+                                    self.drag_origin = Some(scene.origin_state(drag.instance, point, local));
+                                }
+                            }
                             drag.sample(point, threshold, ended, input.time, modifiers)
                         }
                     {
@@ -1467,7 +1566,7 @@ impl Controls {
                 }
                 Input::HostPress { keeps_focus: keep } => keeps_focus = keep,
                 Input::PressHandlerBegin { point, replacing } => {
-                    if self.press_handler.is_some() && !replacing {
+                    if (self.press_handler.is_some() || self.removed_press_handler.is_some()) && !replacing {
                         continue;
                     }
                     if replacing {
@@ -1483,6 +1582,9 @@ impl Controls {
                         let local =
                             self.walk
                                 .press_point(scene, hit.instance, point, Some(hit.point));
+                        self.removed_press_handler = None;
+                        self.press_anchor = None;
+                        self.press_origin = Some(scene.origin_state(hit.instance, point, local));
                         self.press_handler = Some((hit.instance, point, local));
                         self.changes.push(Change::PressHandler {
                             instance: hit.instance,
@@ -1980,13 +2082,15 @@ impl Controls {
                         }
                     }
                     if self.drag.as_ref().is_some_and(|d| d.instance == id) {
-                        self.drag = None;
+                        self.forget_drag();
                     }
                     if self
                         .press_handler
                         .is_some_and(|(instance, ..)| instance == id)
                     {
                         self.press_handler = None;
+                        self.press_anchor = None;
+                        self.press_origin = None;
                     }
                     if self
                         .press
@@ -2041,12 +2145,59 @@ impl Controls {
         })
     }
 
+    fn removed_monitors_pinches(&self) -> bool {
+        self.removed_drag.is_some()
+            && self.drag_origin.is_some_and(OriginState::monitors_pinches)
+            || self.removed_press_handler.is_some()
+                && self.press_origin.is_some_and(OriginState::monitors_pinches)
+    }
+
+    fn active_pinch_target(
+        &self,
+        scene: &Scene<'_>,
+        kind: Pinch,
+    ) -> (Option<u32>, Option<(RemovedPointer, OriginGeometry)>) {
+        if let Some(drag) = &self.drag {
+            if scene
+                .targets
+                .get(drag.instance as usize)
+                .is_some_and(|t| !t.control.disabled && !t.control.busy && kind.action(t).is_some())
+            {
+                return (Some(drag.instance), None);
+            }
+        } else if self.removed_drag.is_some()
+            && let Some(origin) = self.drag_origin
+            && origin.accepts(kind)
+        {
+            return (None, Some((RemovedPointer::Drag, origin.geom)));
+        }
+        if let Some((instance, ..)) = self.press_handler {
+            if scene
+                .targets
+                .get(instance as usize)
+                .is_some_and(|t| !t.control.disabled && !t.control.busy && kind.action(t).is_some())
+            {
+                return (Some(instance), None);
+            }
+        } else if self.removed_press_handler.is_some()
+            && let Some(origin) = self.press_origin
+            && origin.accepts(kind)
+        {
+            return (None, Some((RemovedPointer::Press, origin.geom)));
+        }
+        (None, None)
+    }
+
     pub fn monitors_pinches(&self, scene: &Scene<'_>, in_window: bool) -> bool {
         in_window
-            && (self.pinches.iter().any(|p| p.instance.is_some())
+            && (self
+                .pinches
+                .iter()
+                .any(|p| p.instance.is_some() || p.removed.is_some())
                 || self
                     .active_pointer(scene, |t| t.on_magnify.is_some() || t.on_rotate.is_some())
-                    .is_some())
+                    .is_some()
+                || self.removed_monitors_pinches())
     }
 
     pub(crate) fn pinch_handler(&mut self, scene: &Scene<'_>, kind: Pinch, point: Point) -> Option<u32> {
@@ -2059,6 +2210,7 @@ impl Controls {
 
     fn pinch(&mut self, scene: &Scene<'_>, kind: Pinch, point: Point, phase: Phase, amount: f64) {
         if !self.pinches.iter().any(|p| p.resolved)
+            && !self.removed_monitors_pinches()
             && !scene
                 .targets
                 .iter()
@@ -2069,13 +2221,18 @@ impl Controls {
         self.pinch_point = point;
         let index = kind as usize;
         let ended = matches!(phase, Phase::Ended | Phase::Cancelled);
-        if phase == Phase::Began || phase == Phase::None && !self.pinches[index].resolved {
-            let instance = self
-                .active_pointer(scene, |t| kind.action(t).is_some())
-                .or_else(|| self.pinch_handler(scene, kind, point));
+        let began = phase == Phase::Began || phase == Phase::None && !self.pinches[index].resolved;
+        if began {
+            let (live, removed) = self.active_pinch_target(scene, kind);
+            let instance = if removed.is_none() {
+                live.or_else(|| self.pinch_handler(scene, kind, point))
+            } else {
+                None
+            };
             self.pinches[index] = PinchTarget {
                 resolved: true,
                 instance,
+                removed,
             };
         }
         let target = self.pinches[index];
@@ -2093,6 +2250,16 @@ impl Controls {
                 action,
                 amount,
                 local,
+                ended,
+                cancelled: phase == Phase::Cancelled,
+            });
+        } else if let Some((source, geom)) = target.removed {
+            self.changes.push(Change::LeavePinch {
+                kind,
+                source,
+                amount,
+                local: geom.logical_local(point),
+                began,
                 ended,
                 cancelled: phase == Phase::Cancelled,
             });
@@ -2377,7 +2544,7 @@ impl Controls {
             state: PointerPress::new(control, point, false),
             due: None,
         });
-        self.drag = None;
+        self.forget_drag();
         self.bars.shown = Some(scene.targets[instance as usize].identity);
         self.move_scroll(scene, instance, s);
         self.hover(scene, point, None, false, true, time);
@@ -2432,9 +2599,14 @@ impl Controls {
     }
 
     fn end_press_handler(&mut self, scene: &Scene<'_>, point: Option<Point>) {
+        self.press_anchor = None;
+        let press_origin = self.press_origin.take();
         let Some((instance, last, _)) = self.press_handler.take() else {
-            if std::mem::take(&mut self.press_is_removed) {
-                self.changes.push(Change::LeavePressed);
+            if let Some((last, fallback_local)) = self.removed_press_handler.take() {
+                let local = press_origin.map_or(fallback_local, |origin| {
+                    origin.geom.raw_local(point.unwrap_or(last))
+                });
+                self.changes.push(Change::LeavePressed(local));
             }
             return;
         };
@@ -3228,6 +3400,8 @@ impl Controls {
 #[derive(Default)]
 pub struct CapturedInstances {
     ids: [Option<crate::identity::InstanceId>; 18],
+    drag_anchor: Option<crate::session::LazyAnchor>,
+    press_anchor: Option<crate::session::LazyAnchor>,
 }
 
 impl CapturedInstances {
@@ -3242,6 +3416,10 @@ impl CapturedInstances {
 
     pub fn pressed(&self) -> Option<crate::identity::InstanceId> {
         self.ids[5]
+    }
+
+    pub(crate) fn kept_gestures(&self) -> [Option<crate::identity::InstanceId>; 4] {
+        [self.ids[6], self.ids[7], self.ids[10], self.ids[11]]
     }
 
     pub fn focus(&self, instances: &[crate::session::Instance]) -> Option<u32> {
@@ -3262,37 +3440,145 @@ impl Controls {
         instances.get(index as usize).map(|instance| instance.identity)
     }
 
+    pub(crate) fn kept_gestures(&self, instances: &[crate::session::Instance]) -> [Option<crate::identity::InstanceId>; 4] {
+        [
+            self.drag.as_ref().map(|d| d.instance),
+            self.press_handler.map(|p| p.0),
+            self.pinches[0].instance,
+            self.pinches[1].instance,
+        ]
+        .map(|index| instances.get(index? as usize).map(|instance| instance.identity))
+    }
+
     pub fn focused(&self, instances: &[crate::session::Instance]) -> Option<crate::identity::InstanceId> {
         instances.get(self.focus? as usize).map(|instance| instance.identity)
     }
 
     pub(crate) fn tracks_instances(&self) -> bool {
-        self.press.is_some() || self.press_handler.is_some() || self.drag.is_some() || self.removed_drag.is_some()
-            || self.focus.is_some() || self.hover.is_some() || self.hover_color.is_some()
-            || self.hover_content.is_some() || self.pinches.iter().any(|p| p.instance.is_some())
+        self.press.is_some()
+            || self.press_handler.is_some()
+            || self.removed_press_handler.is_some()
+            || self.drag.is_some()
+            || self.removed_drag.is_some()
+            || self.focus.is_some()
+            || self.hover.is_some()
+            || self.hover_color.is_some()
+            || self.hover_content.is_some()
+            || self.pinches.iter().any(|p| p.instance.is_some())
     }
 
     pub fn capture(&self, session: &mut crate::session::Session<'_>) -> CapturedInstances {
         if self.keeps_hovered {
             session.hold_hovered(self.hover, self.hover_point);
         }
-        if self.removed_drag.is_none() && !self.changes.iter().any(|change| matches!(change, Change::LeaveDragged(_))) {
-            session.hold_dragged(self.drag.as_ref().map(|drag| drag.instance));
+        if self.removed_drag.is_none()
+            && !self.changes.iter().any(|change| matches!(change, Change::LeaveDragged(_)))
+        {
+            session.hold_dragged(
+                self.drag.as_ref().map(|drag| drag.instance),
+                self.drag_anchor.as_ref().map(|anchor| anchor.origin),
+            );
         }
-        session.hold_pressed(self.press_handler.map(|(instance, _, local)| (instance, local)));
+        if self.removed_press_handler.is_none()
+            && !self.changes.iter().any(|change| matches!(change, Change::LeavePressed(_)))
+        {
+            session.hold_pressed(
+                self.press_handler.map(|(instance, ..)| instance),
+                self.press_anchor.as_ref().map(|anchor| anchor.origin),
+            );
+        }
+        for (index, kind) in [Pinch::Magnify, Pinch::Rotate].into_iter().enumerate() {
+            if self.pinches[index].removed.is_none()
+                && !self
+                    .changes
+                    .iter()
+                    .any(|change| matches!(change, Change::LeavePinch { kind: k, .. } if *k == kind))
+            {
+                session.clear_pinched(index);
+            }
+        }
         session.hold_focused(self.focus);
-        self.capture_instances(session.instances())
+        let mut captured = self.capture_instances(session.instances());
+        if self.drag_anchor.is_none()
+            && let Some(drag) = &self.drag
+        {
+            captured.drag_anchor = session.lazy_anchor(drag.instance);
+        }
+        if self.press_anchor.is_none()
+            && let Some((instance, ..)) = self.press_handler
+        {
+            captured.press_anchor = session.lazy_anchor(instance);
+        }
+        captured
     }
 
-    pub(crate) fn rebind(&mut self, captured: CapturedInstances, session: &mut crate::session::Session<'_>) {
+    pub(crate) fn rebind(&mut self, mut captured: CapturedInstances, session: &mut crate::session::Session<'_>) {
         let (hovered, dragged) = (self.hover.is_some(), self.drag.is_some());
         let pressed = self.press_handler.is_some();
+        let drag_anchor = captured.drag_anchor.take();
+        let press_anchor = captured.press_anchor.take();
         self.rebind_instances(captured, session.instances());
-        if pressed && self.press_handler.is_none() {
-            self.press_is_removed = session.lose_pressed();
+        if (self.drag.is_some() || self.removed_drag.is_some()) && self.drag_anchor.is_none() {
+            self.drag_anchor = drag_anchor;
         }
-        if dragged && self.drag.is_none() && !session.lose_dragged() {
+        if (self.press_handler.is_some() || self.removed_press_handler.is_some())
+            && self.press_anchor.is_none()
+        {
+            self.press_anchor = press_anchor;
+        }
+        if let Some(anchor) = &self.drag_anchor {
+            let current = self.drag.as_ref().map(|drag| drag.instance);
+            if let Some(id) = session.resolve_lazy_anchor(current, anchor) {
+                if let Some(drag) = &mut self.drag {
+                    drag.instance = id;
+                } else if let Some(mut drag) = self.removed_drag.take() {
+                    drag.instance = id;
+                    self.drag = Some(drag);
+                    session.reattach_dragged();
+                }
+            } else {
+                let lost = if let Some(mut drag) = self.drag.take() {
+                    drag.shape = drag.origin_shape;
+                    self.removed_drag = Some(drag);
+                    true
+                } else {
+                    dragged
+                };
+                if lost && !session.lose_dragged() {
+                    self.removed_drag = None;
+                    self.drag_anchor = None;
+                    self.drag_origin = None;
+                }
+            }
+        } else if dragged && self.drag.is_none() && !session.lose_dragged() {
             self.removed_drag = None;
+            self.drag_origin = None;
+        }
+        if let Some(anchor) = &self.press_anchor {
+            let current = self.press_handler.map(|(instance, ..)| instance);
+            if let Some(id) = session.resolve_lazy_anchor(current, anchor) {
+                if let Some(handler) = &mut self.press_handler {
+                    handler.0 = id;
+                } else if let Some((point, local)) = self.removed_press_handler.take() {
+                    self.press_handler = Some((id, point, local));
+                    session.reattach_pressed();
+                }
+            } else {
+                let lost = if let Some((_, point, local)) = self.press_handler.take() {
+                    self.removed_press_handler = Some((point, local));
+                    true
+                } else {
+                    pressed
+                };
+                if lost && !session.lose_pressed() {
+                    self.removed_press_handler = None;
+                    self.press_anchor = None;
+                    self.press_origin = None;
+                }
+            }
+        } else if pressed && self.press_handler.is_none() && !session.lose_pressed() {
+            self.removed_press_handler = None;
+            self.press_origin = None;
         }
         if let Some(Press { instance, tracking: Tracking::Titles(titles), .. }) = &mut self.press {
             let steps = session.instances().get(*instance as usize)
@@ -3352,6 +3638,8 @@ impl Controls {
                 id.and_then(|i| instances.get(i as usize))
                     .map(|i| i.identity)
             }),
+            drag_anchor: None,
+            press_anchor: None,
         }
     }
 
@@ -3445,13 +3733,15 @@ impl Controls {
         }
         if let Some((d, id)) = self.drag.as_mut().zip(drag) {
             d.instance = id;
-        } else if let Some(drag) = self.drag.take() {
+        } else if let Some(mut drag) = self.drag.take() {
+            drag.shape = drag.origin_shape;
             self.removed_drag = Some(drag);
         }
-        self.press_handler = self
-            .press_handler
-            .zip(handler)
-            .map(|((_, point, local), id)| (id, point, local));
+        if let Some(((_, point, local), id)) = self.press_handler.zip(handler) {
+            self.press_handler = Some((id, point, local));
+        } else if let Some((_, point, local)) = self.press_handler.take() {
+            self.removed_press_handler = Some((point, local));
+        }
         self.scroll.rebind(scroll, momentum);
         self.dynamics.rebind(instances);
     }

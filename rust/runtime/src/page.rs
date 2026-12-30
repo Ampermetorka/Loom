@@ -5110,15 +5110,17 @@ impl<'doc> Page<'doc> {
             reduces_motion: surface.reduces_motion,
         };
         self.slides.step(&mut self.layout, moment);
-        let (focused, pressed) = match (&captured, &self.interaction) {
-            (Some(captured), _) => (captured.focused(), captured.pressed()),
+        let (focused, pressed, gestures) = match (&captured, &self.interaction) {
+            (Some(captured), _) => (captured.focused(), captured.pressed(), captured.kept_gestures()),
             (None, state) => (
                 state.as_ref().and_then(|state| state.controls.focused(self.session.instances())),
                 state.as_ref().and_then(|state| state.controls.pressed(self.session.instances())),
+                state.as_ref().map_or([None; 4], |state| state.controls.kept_gestures(self.session.instances())),
             ),
         };
         self.layout.keep_focused(focused);
         self.layout.keep_pressed(pressed);
+        self.layout.keep_gestures(gestures);
         self.layout.build_more_rows();
         self.session
             .show(&mut self.layout, host, surface.viewport)?;

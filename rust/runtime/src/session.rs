@@ -1,4 +1,5 @@
 mod appearance;
+pub(crate) use appearance::LazyAnchor;
 mod overlays;
 mod view_size;
 mod changes;
@@ -306,9 +307,18 @@ pub enum Event<'a> {
         property: u16,
     },
     LeaveHovered,
-    LeavePressed,
+    LeavePressed {
+        local: crate::controls::Point,
+    },
     LeaveDragged {
         arguments: &'a [Input<'a>],
+        ended: bool,
+    },
+    LeavePinch {
+        kind: crate::controls::batch::Pinch,
+        source: crate::controls::batch::RemovedPointer,
+        arguments: &'a [Input<'a>],
+        began: bool,
         ended: bool,
     },
     LeaveFocused,
@@ -349,6 +359,7 @@ struct FrameState {
     hovered: appearance::Hovered,
     dragged: appearance::Hovered,
     pressed: appearance::Hovered,
+    pinched: [Option<appearance::View>; 2],
     focused: Option<appearance::View>,
     views: Vec<appearance::View>,
     local_plan: Option<locals::Plan>,
@@ -2672,6 +2683,7 @@ impl<'a> Session<'a> {
             hovered: self.frame.hovered.clone(),
             dragged: self.frame.dragged.clone(),
             pressed: self.frame.pressed.clone(),
+            pinched: self.frame.pinched.clone(),
             focused: self.frame.focused.clone(),
             views: self.frame.views.clone(),
             timers: self.frame.timers.clone(),
@@ -2719,6 +2731,16 @@ impl<'a> Session<'a> {
         next.hovered = self.frame.hovered.transfer(self.values(), &mut next.arena)?;
         next.dragged = self.frame.dragged.transfer(self.values(), &mut next.arena)?;
         next.pressed = self.frame.pressed.transfer(self.values(), &mut next.arena)?;
+        next.pinched = [
+            self.frame.pinched[0]
+                .as_ref()
+                .map(|view| view.transfer(self.values(), &mut next.arena))
+                .transpose()?,
+            self.frame.pinched[1]
+                .as_ref()
+                .map(|view| view.transfer(self.values(), &mut next.arena))
+                .transpose()?,
+        ];
         next.focused = self
             .frame
             .focused
@@ -2857,16 +2879,61 @@ impl<'a> Session<'a> {
                     turn.state.asked_curve = Some(curve);
                 }
                 Event::Reorder { .. } => (),
-                Event::LeaveHovered | Event::LeavePressed => {
-                    let held = if matches!(event, Event::LeavePressed) { &mut turn.state.pressed } else { &mut turn.state.hovered };
-                    if let Some(mut view) = held.left.take() && let Some(action) = view.leave {
+                Event::LeaveHovered => {
+                    if let Some(mut view) = turn.state.hovered.left.take()
+                        && let Some(action) = view.leave
+                    {
+                        turn.target = Some(view.id);
+                        turn.action(action, &mut view.locals, 0)?;
+                    }
+                }
+                Event::LeavePressed { local } => {
+                    if let Some(mut view) = turn.state.pressed.left.take()
+                        && let Some(action) = view.leave
+                    {
+                        view.locals.extend([
+                            Value::Bool(false),
+                            Value::Double(local.x),
+                            Value::Double(local.y),
+                        ]);
                         turn.target = Some(view.id);
                         turn.action(action, &mut view.locals, 0)?;
                     }
                 }
                 Event::LeaveDragged { arguments, ended } => {
                     let left = &mut turn.state.dragged.left;
-                    if let Some(mut view) = if ended { left.take() } else { left.clone() } && let Some(action) = view.leave {
+                    if let Some(mut view) = if ended { left.take() } else { left.clone() }
+                        && let Some(action) = view.leave
+                    {
+                        turn.budget.charge(arguments.len())?;
+                        for input in arguments {
+                            view.locals.push(input.value(&self.document.constants, &mut turn.state.arena)?);
+                        }
+                        turn.target = Some(view.id);
+                        turn.action(action, &mut view.locals, 0)?;
+                    }
+                }
+                Event::LeavePinch {
+                    kind,
+                    source,
+                    arguments,
+                    began,
+                    ended,
+                } => {
+                    let slot = &mut turn.state.pinched[kind as usize];
+                    if began || slot.is_none() {
+                        let held = match source {
+                            crate::controls::batch::RemovedPointer::Drag => &turn.state.dragged.left,
+                            crate::controls::batch::RemovedPointer::Press => &turn.state.pressed.left,
+                        };
+                        *slot = held.clone();
+                    }
+                    if let Some(mut view) = if ended { slot.take() } else { slot.clone() }
+                        && let Some(action) = match kind {
+                            crate::controls::batch::Pinch::Magnify => view.magnify,
+                            crate::controls::batch::Pinch::Rotate => view.rotate,
+                        }
+                    {
                         turn.budget.charge(arguments.len())?;
                         for input in arguments {
                             view.locals.push(input.value(&self.document.constants, &mut turn.state.arena)?);

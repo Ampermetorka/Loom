@@ -361,3 +361,95 @@ fn a_right_to_left_view_reports_logical_directions() {
     let got = screen.drag(&[at(10., 10.), at(30., 15.)], 0);
     assert_eq!(got.first().map(String::as_str), Some("drag -20 5 190 10 true"));
 }
+
+fn set_versioned_items(screen: &mut DragScreen, keys: std::ops::Range<i64>, version: i64) {
+    let fields: Vec<[(&'static str, Input<'static>); 2]> = keys
+        .map(|id| [("id", Input::Int(id)), ("version", Input::Int(version))])
+        .collect();
+    let list: Vec<Input<'_>> = fields.iter().map(|entry| Input::Record(entry)).collect();
+    screen.screen.set("items", Input::List(&list));
+    screen.frame(0.);
+}
+
+#[test]
+fn a_drag_and_a_press_follow_the_key_of_their_row() {
+    let press = at(100., 20.);
+    let next = at(120., 20.);
+    let end = at(140., 20.);
+    for (keys, version) in [(0..200, 1), (100..200, 0)] {
+        let mut screen = DragScreen::open(
+            r#"
+            state items = map(range(0, 200), i => ["id": i, "version": 0])
+            ScrollView { List(spacing: 0) { for item in items key item.id { VStack { Rect().frame(width: 200, height: 40)
+                .onPress { emit("press", item.id, item.version, pressed) }.onDrag { emit("drag", item.id, item.version, dx, ended) }.onMagnify { emit("pinch", item.id, item.version) } } } } }
+            "#,
+            false,
+        );
+        screen.events();
+        screen.down(press, 0);
+        screen.move_held(next, 0);
+        set_versioned_items(&mut screen, 0..0, 0);
+        set_versioned_items(&mut screen, keys, 1);
+        screen.pinch(next, 0., Phase::Began);
+        screen.move_held(end, 0);
+        screen.up(end, 0);
+        assert_eq!(
+            screen.events(),
+            [
+                "press 0 0 true".to_string(),
+                "drag 0 0 20 false".to_string(),
+                format!("pinch 0 {version}"),
+                format!("drag 0 {version} 40 false"),
+                format!("press 0 {version} false"),
+                format!("drag 0 {version} 40 true"),
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_drag_ends_in_its_first_view_when_the_whole_list_is_gone() {
+    let mut screen = DragScreen::open(
+        r#"
+        state shown = true
+        state items = [["id": 0, "version": 0]]
+        VStack { if shown { List(spacing: 0) { for item in items key item.id {
+            Rect().frame(width: 200, height: 40).onDrag { emit("drag", item.version, ended) }
+        } } } }
+        "#,
+        false,
+    );
+    screen.events();
+    screen.down(at(100., 100.), 0);
+    screen.move_held(at(120., 100.), 0);
+    set_versioned_items(&mut screen, 0..0, 0);
+    set_versioned_items(&mut screen, 0..1, 1);
+    screen.move_held(at(130., 100.), 0);
+    screen.screen.set("shown", Input::Bool(false));
+    screen.frame(0.);
+    screen.up(at(130., 100.), 0);
+    assert_eq!(screen.events(), ["drag 0 false", "drag 1 false", "drag 0 true"]);
+}
+
+#[test]
+fn a_recreated_row_is_kept_when_the_list_scrolls() {
+    let mut screen = DragScreen::open(
+        r#"
+        state items = map(range(0, 200), i => ["id": i, "version": 0])
+        ScrollView { List(spacing: 0) { for item in items key item.id { Rect().frame(width: 200, height: 40)
+            .onPress { emit("press", item.id, item.version, pressed) }.onDrag { emit("drag", item.id, item.version, ended) } } } }
+        "#,
+        false,
+    );
+    let start = at(100., 20.);
+    let next = at(120., 20.);
+    screen.down(start, 0);
+    screen.move_held(next, 0);
+    set_versioned_items(&mut screen, 0..0, 0);
+    set_versioned_items(&mut screen, 0..200, 1);
+    screen.events();
+    screen.scroll(next, 0., -4000., true);
+    screen.frame(1.);
+    screen.up(next, 0);
+    assert_eq!(screen.events(), ["press 0 1 false", "drag 0 1 true"]);
+}

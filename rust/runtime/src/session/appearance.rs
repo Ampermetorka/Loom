@@ -7,10 +7,21 @@ use crate::layout::{
 };
 use std::collections::HashSet;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LazyAnchor {
+    pub(crate) list: InstanceId,
+    pub(crate) key: Vec<u8>,
+    pub(crate) path: Vec<u32>,
+    pub(crate) node: NodeId,
+    pub(crate) origin: InstanceId,
+}
+
 #[derive(Clone)]
 pub(super) struct View {
     pub id: InstanceId,
     pub leave: Option<ActionId>,
+    pub magnify: Option<ActionId>,
+    pub rotate: Option<ActionId>,
     pub locals: Vec<Value>,
 }
 
@@ -19,6 +30,8 @@ impl View {
         Ok(Self {
             id: self.id,
             leave: self.leave,
+            magnify: self.magnify,
+            rotate: self.rotate,
             locals: self
                 .locals
                 .iter()
@@ -86,7 +99,7 @@ impl Session<'_> {
                 let action = props.iter().find(|p| p.key == 204)?.action?;
                 let mut locals = item.locals.slice(&self.frame.locals)?.to_vec();
                 locals.extend([Value::Bool(false), Value::Bool(false), Value::Bool(true)]);
-                Some(View { id: item.identity, leave: Some(action), locals })
+                Some(View { id: item.identity, leave: Some(action), magnify: None, rotate: None, locals })
             });
         }
     }
@@ -105,7 +118,7 @@ impl Session<'_> {
             if props.iter().any(|p| p.key == 289 && p.value == Value::Bool(true)) {
                 locals.extend([Value::Double(last.x), Value::Double(last.y)]);
             }
-            Some(View { id: item.identity, leave, locals })
+            Some(View { id: item.identity, leave, magnify: None, rotate: None, locals })
         });
     }
 
@@ -113,18 +126,46 @@ impl Session<'_> {
         self.frame.hovered.left = self.frame.hovered.now.take();
     }
 
-    pub(crate) fn hold_dragged(&mut self, instance: Option<u32>) {
+    fn lazy_view(&self, at: u32, key: u16) -> Option<View> {
+        let item = self.instances().get(at as usize)?;
+        if !self.is_in_lazy_row(item) {
+            return None;
+        }
+        let props = item.properties.slice(self.properties())?;
+        let leave = props.iter().rev().find(|p| p.key == key)?.action?;
+        let magnify = props.iter().rev().find(|p| p.key == 232).and_then(|p| p.action);
+        let rotate = props.iter().rev().find(|p| p.key == 233).and_then(|p| p.action);
+        Some(View {
+            id: item.identity,
+            leave: Some(leave),
+            magnify,
+            rotate,
+            locals: item.locals.slice(&self.frame.locals)?.to_vec(),
+        })
+    }
+
+    pub(crate) fn hold_dragged(&mut self, instance: Option<u32>, origin: Option<InstanceId>) {
+        let Some(at) = instance else {
+            self.frame.dragged = Hovered::default();
+            return;
+        };
+        if let Some(origin) = origin
+            && self.instances().get(at as usize).is_some_and(|item| item.identity != origin)
+            && self.frame.dragged.now.as_ref().is_some_and(|view| view.id == origin)
+        {
+            self.frame.dragged.left = None;
+            return;
+        }
         self.frame.dragged = Hovered {
-            now: instance.and_then(|at| {
-                let item = self.instances().get(at as usize)?;
-                if !self.is_in_lazy_row(item) {
-                    return None;
-                }
-                let leave = item.properties.slice(self.properties())?.iter().find(|p| p.key == 74)?.action;
-                Some(View { id: item.identity, leave, locals: item.locals.slice(&self.frame.locals)?.to_vec() })
-            }),
+            now: self.lazy_view(at, 74),
             left: None,
         };
+    }
+
+    pub(crate) fn reattach_dragged(&mut self) {
+        if let Some(view) = self.frame.dragged.left.take() {
+            self.frame.dragged.now = Some(view);
+        }
     }
 
     fn is_in_lazy_row<'s>(&'s self, mut item: &'s Instance) -> bool {
@@ -142,22 +183,132 @@ impl Session<'_> {
         self.frame.dragged.left.is_some()
     }
 
-    pub(crate) fn hold_pressed(&mut self, held: Option<(u32, Point)>) {
-        self.frame.pressed.now = held.and_then(|(at, local)| {
-            let item = self.instances().get(at as usize)?;
-            if !self.is_in_lazy_row(item) {
-                return None;
-            }
-            let leave = item.properties.slice(self.properties())?.iter().find(|p| p.key == 234)?.action?;
-            let mut locals = item.locals.slice(&self.frame.locals)?.to_vec();
-            locals.extend([Value::Bool(false), Value::Double(local.x), Value::Double(local.y)]);
-            Some(View { id: item.identity, leave: Some(leave), locals })
-        });
+    pub(crate) fn hold_pressed(&mut self, instance: Option<u32>, origin: Option<InstanceId>) {
+        let Some(at) = instance else {
+            self.frame.pressed = Hovered::default();
+            return;
+        };
+        if let Some(origin) = origin
+            && self.instances().get(at as usize).is_some_and(|item| item.identity != origin)
+            && self.frame.pressed.now.as_ref().is_some_and(|view| view.id == origin)
+        {
+            self.frame.pressed.left = None;
+            return;
+        }
+        self.frame.pressed = Hovered {
+            now: self.lazy_view(at, 234),
+            left: None,
+        };
+    }
+
+    pub(crate) fn reattach_pressed(&mut self) {
+        if let Some(view) = self.frame.pressed.left.take() {
+            self.frame.pressed.now = Some(view);
+        }
     }
 
     pub(crate) fn lose_pressed(&mut self) -> bool {
         self.frame.pressed.left = self.frame.pressed.now.take();
         self.frame.pressed.left.is_some()
+    }
+
+    pub(crate) fn clear_pinched(&mut self, kind: usize) {
+        if let Some(slot) = self.frame.pinched.get_mut(kind) {
+            *slot = None;
+        }
+    }
+
+    pub(crate) fn lazy_anchor(&self, instance: u32) -> Option<LazyAnchor> {
+        let instances = self.instances();
+        let target = instances.get(instance as usize)?;
+        let node = target.node;
+        let origin = target.identity;
+        let mut path = Vec::new();
+        let mut current = instance;
+        while let Some(parent) = instances.get(current as usize)?.parent {
+            let parent_item = instances.get(parent as usize)?;
+            if self.frame.lists.contains_key(&parent_item.identity) {
+                let key = instances[current as usize].row_key.filter(|&k| k != Value::Null)?;
+                let encoded = crate::identity::encoded(self.values(), &[key]).ok()?;
+                path.reverse();
+                return Some(LazyAnchor {
+                    list: parent_item.identity,
+                    key: encoded,
+                    path,
+                    node,
+                    origin,
+                });
+            }
+            let mut child_index = 0u32;
+            for sibling in &instances[parent as usize + 1..current as usize] {
+                if sibling.parent == Some(parent) {
+                    child_index += 1;
+                }
+            }
+            path.push(child_index);
+            current = parent;
+        }
+        None
+    }
+
+    fn row_key_above(&self, mut current: u32) -> Option<Vec<u8>> {
+        let instances = self.instances();
+        while let Some(parent) = instances.get(current as usize)?.parent {
+            let parent_item = instances.get(parent as usize)?;
+            if self.frame.lists.contains_key(&parent_item.identity) {
+                let key = instances[current as usize].row_key.filter(|&k| k != Value::Null)?;
+                return crate::identity::encoded(self.values(), &[key]).ok();
+            }
+            current = parent;
+        }
+        None
+    }
+
+    pub(crate) fn resolve_lazy_anchor(&self, current: Option<u32>, anchor: &LazyAnchor) -> Option<u32> {
+        let instances = self.instances();
+        if let Some(at) = current
+            && self.row_key_above(at).as_deref() == Some(anchor.key.as_slice())
+        {
+            return Some(at);
+        }
+        let list = self.frame.lists.get(&anchor.list)?;
+        let list_index = list.instance;
+        if instances.get(list_index as usize)?.identity != anchor.list {
+            return None;
+        }
+        let mut row = None;
+        for (offset, item) in instances[list_index as usize + 1..].iter().enumerate() {
+            if item.parent.is_none_or(|p| p < list_index) {
+                break;
+            }
+            if item.parent == Some(list_index)
+                && let Some(key) = item.row_key
+                && key != Value::Null
+                && crate::identity::encoded(self.values(), &[key]).ok().as_deref() == Some(anchor.key.as_slice())
+            {
+                row = Some(list_index + 1 + offset as u32);
+                break;
+            }
+        }
+        let mut candidate = row?;
+        for &child_index in &anchor.path {
+            let mut seen = 0u32;
+            let mut next = None;
+            for (offset, item) in instances[candidate as usize + 1..].iter().enumerate() {
+                if item.parent.is_none_or(|p| p < candidate) {
+                    break;
+                }
+                if item.parent == Some(candidate) {
+                    if seen == child_index {
+                        next = Some(candidate + 1 + offset as u32);
+                        break;
+                    }
+                    seen += 1;
+                }
+            }
+            candidate = next?;
+        }
+        (instances.get(candidate as usize)?.node == anchor.node).then_some(candidate)
     }
 
     pub(crate) fn dispatch_scrolls(&mut self, layout: &mut PageLayout) -> Result<()> {
@@ -321,6 +472,8 @@ impl Session<'_> {
             views.push(View {
                 id: item.identity,
                 leave,
+                magnify: None,
+                rotate: None,
                 locals,
             });
         }

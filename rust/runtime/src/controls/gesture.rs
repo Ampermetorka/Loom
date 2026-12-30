@@ -481,6 +481,7 @@ pub struct DragGesture {
     pub grab: Point,
     pub active: bool,
     pub shape: DragShape,
+    pub origin_shape: DragShape,
     reported: bool,
     samples: DragSamples,
 }
@@ -497,6 +498,7 @@ impl DragGesture {
             grab,
             active: false,
             shape: DragShape::default(),
+            origin_shape: DragShape::default(),
             reported: false,
             samples,
         }

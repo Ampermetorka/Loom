@@ -93,8 +93,15 @@ enum Call {
     },
     Focus(SlotId, String),
     LeaveHovered,
-    LeavePressed,
+    LeavePressed(Point),
     LeaveDragged(Range<usize>, bool),
+    LeavePinch {
+        kind: Pinch,
+        source: super::batch::RemovedPointer,
+        arguments: Range<usize>,
+        began: bool,
+        ended: bool,
+    },
     LeaveFocused,
     Write(SlotId, Input<'static>),
     WriteList(SlotId, usize),
@@ -700,11 +707,36 @@ impl Actions {
                     }
                 }
                 Change::LeaveHovered => self.calls.push(Call::LeaveHovered),
-                Change::LeavePressed => self.calls.push(Call::LeavePressed),
+                Change::LeavePressed(local) => self.calls.push(Call::LeavePressed(local)),
                 Change::LeaveDragged(report) => {
                     let start = self.arguments.len();
                     self.arguments.extend(drag_arguments(report));
                     self.calls.push(Call::LeaveDragged(start..self.arguments.len(), report.ended));
+                }
+                Change::LeavePinch {
+                    kind,
+                    source,
+                    amount,
+                    local,
+                    began,
+                    ended,
+                    cancelled,
+                } => {
+                    let start = self.arguments.len();
+                    self.arguments.extend([
+                        Double(amount),
+                        Bool(ended),
+                        Double(local.x),
+                        Double(local.y),
+                        Bool(cancelled),
+                    ]);
+                    self.calls.push(Call::LeavePinch {
+                        kind,
+                        source,
+                        arguments: start..self.arguments.len(),
+                        began,
+                        ended,
+                    });
                 }
                 Change::RowSwipe(_)
                 | Change::ChooseToken { .. }
@@ -848,8 +880,21 @@ impl Actions {
                 },
                 Call::Focus(slot, value) => Event::Set(*slot, Input::Text(value)),
                 Call::LeaveHovered => Event::LeaveHovered,
-                Call::LeavePressed => Event::LeavePressed,
+                Call::LeavePressed(local) => Event::LeavePressed { local: *local },
                 Call::LeaveDragged(arguments, ended) => Event::LeaveDragged { arguments: &self.arguments[arguments.clone()], ended: *ended },
+                Call::LeavePinch {
+                    kind,
+                    source,
+                    arguments,
+                    began,
+                    ended,
+                } => Event::LeavePinch {
+                    kind: *kind,
+                    source: *source,
+                    arguments: &self.arguments[arguments.clone()],
+                    began: *began,
+                    ended: *ended,
+                },
                 Call::LeaveFocused => Event::LeaveFocused,
                 Call::Run { instance, property, arguments } if direct && matches!(*property, 35 | 36 | 68 | 200 | 234) => Event::UserActivation {
                     instance: *instance,
