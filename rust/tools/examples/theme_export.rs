@@ -44,7 +44,7 @@ fn dump(raw: &Record) -> String {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let bytes = fs::read(&args[1]).expect("cases file");
-    let cases = json::read(&bytes, 1 << 20, 64, false).expect("valid cases");
+    let cases = json::read_exact(&bytes, 1 << 20, 64, false).expect("valid cases");
     let out_root = Path::new(&args[2]);
     let mut report = String::new();
     for case in cases.as_list().expect("case list") {

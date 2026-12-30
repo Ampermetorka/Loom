@@ -17,9 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 THEME_SWIFT = ROOT / "Sources/LoomTools/Portable/ThemeExport.swift"
 STYLE_SWIFT = ROOT / "Sources/LoomCore/Style.swift"
-# Shared reader turns integer-valued numbers into Int (so -0.0 and 1e+17 lose their Foundation form),
-# and the shared key sorter does not place non-ASCII keys as Foundation does on Linux.
-KNOWN_GAPS = {"gap_numbers", "gap_non_ascii_key_order", "gap_non_ascii_image_name"}
+# The shared key sorter (`loom_strings::key_order`) intentionally places non-ASCII keys after ASCII
+# in UTF-8 byte order (per stdlib.md / #7363), whereas Swift ThemeExport uses Foundation's ICU `.sortedKeys`.
+KNOWN_GAPS = {"gap_non_ascii_key_order", "gap_non_ascii_image_name"}
 # On macOS Foundation stores a non-ASCII image name decomposed (NFD); Rust writes the name as given (NFC).
 
 DRIVER = r'''

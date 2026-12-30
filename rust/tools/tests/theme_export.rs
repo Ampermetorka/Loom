@@ -238,3 +238,134 @@ fn export_preserves_neighbors_even_when_an_image_cannot_be_replaced() {
     assert_eq!(fs::read_dir(directory).unwrap().count(), 4);
     assert_eq!(fs::read_dir(images).unwrap().count(), 4);
 }
+
+#[test]
+fn export_preserves_negative_zero_and_large_exponents_from_exact_json() {
+    let fixture = Fixture::new();
+    let directory = &fixture.0;
+    let payload = json::read_exact(
+        br#"{"colors":{},"fonts":{"z":[-0.0,"light"],"v":[1e+17,"x"],"w":[100.0,"regular"],"u":[1e15,"thin"]},"isDark":false}"#,
+        64,
+        16,
+        false,
+    )
+    .and_then(|v| v.as_record().cloned())
+    .expect("valid payload");
+    let decoded = decode(&payload).expect("decodes");
+    let fonts = decoded.fonts.as_ref().expect("fonts");
+    assert_eq!(fonts["z"].0.to_bits(), (-0.0f64).to_bits());
+    assert_eq!(fonts["v"].0, 1e17);
+    assert_eq!(fonts["w"].0, 100.0);
+    assert_eq!(fonts["u"].0, 1e15);
+
+    export(&[("numbers".to_string(), payload)], directory, &[], None);
+    let expected = concat!(
+        "{\n",
+        "  \"numbers\" : {\n",
+        "    \"colors\" : {\n",
+        "\n",
+        "    },\n",
+        "    \"fonts\" : {\n",
+        "      \"u\" : [\n",
+        "        1000000000000000,\n",
+        "        \"thin\"\n",
+        "      ],\n",
+        "      \"v\" : [\n",
+        "        1e+17,\n",
+        "        \"x\"\n",
+        "      ],\n",
+        "      \"w\" : [\n",
+        "        100,\n",
+        "        \"regular\"\n",
+        "      ],\n",
+        "      \"z\" : [\n",
+        "        -0,\n",
+        "        \"light\"\n",
+        "      ]\n",
+        "    },\n",
+        "    \"isDark\" : false\n",
+        "  },\n",
+        "  \"order\" : [\n",
+        "    \"numbers\"\n",
+        "  ]\n",
+        "}",
+    );
+    assert_eq!(
+        fs::read_to_string(directory.join("themes.json")).unwrap(),
+        expected
+    );
+
+    let direct = exported(
+        &[],
+        &[
+            ("z", -0.0, "light"),
+            ("v", 1e17, "x"),
+            ("w", 100.0, "regular"),
+            ("u", 1e15, "thin"),
+        ],
+        false,
+    );
+    let direct_fixture = Fixture::new();
+    export(
+        &[("numbers".to_string(), direct)],
+        &direct_fixture.0,
+        &[],
+        None,
+    );
+    assert_eq!(
+        fs::read_to_string(direct_fixture.0.join("themes.json")).unwrap(),
+        expected
+    );
+
+    let loaded = loom_tools::theme_export::themes(directory);
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].0, "numbers");
+    let loaded_fonts = loaded[0].1.fonts.as_ref().expect("loaded fonts");
+    assert_eq!(loaded_fonts["z"].0, 1.0);
+    assert_eq!(loaded_fonts["v"].0, 200.0);
+    assert_eq!(loaded_fonts["w"].0, 100.0);
+}
+
+#[test]
+fn export_orders_non_ascii_theme_keys_after_ascii_in_utf8_byte_order() {
+    let fixture = Fixture::new();
+    let directory = &fixture.0;
+    let themes = vec![
+        ("\u{e9}/\u{fc}".to_string(), exported(&[], &[], false)),
+        ("tab".to_string(), exported(&[], &[], false)),
+    ];
+    export(&themes, directory, &[], None);
+    let expected = concat!(
+        "{\n",
+        "  \"order\" : [\n",
+        "    \"\u{e9}\\/\u{fc}\",\n",
+        "    \"tab\"\n",
+        "  ],\n",
+        "  \"tab\" : {\n",
+        "    \"colors\" : {\n",
+        "\n",
+        "    },\n",
+        "    \"fonts\" : {\n",
+        "\n",
+        "    },\n",
+        "    \"isDark\" : false\n",
+        "  },\n",
+        "  \"\u{e9}\\/\u{fc}\" : {\n",
+        "    \"colors\" : {\n",
+        "\n",
+        "    },\n",
+        "    \"fonts\" : {\n",
+        "\n",
+        "    },\n",
+        "    \"isDark\" : false\n",
+        "  }\n",
+        "}",
+    );
+    assert_eq!(
+        fs::read_to_string(directory.join("themes.json")).unwrap(),
+        expected
+    );
+    let loaded = loom_tools::theme_export::themes(directory);
+    let names: Vec<&str> = loaded.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["\u{e9}/\u{fc}", "tab"]);
+}
