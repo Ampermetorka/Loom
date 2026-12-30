@@ -1,13 +1,6 @@
 state tokens = nil
 state plan = nil
 
-on sheet(w, h, width, height, position) {
-    let cw = min(w, width)
-    let ch = min(h, height)
-    let y = position == "bottom" ? h - ch : position == "top" ? 0 : round((h - ch) / 2)
-    plan = ["body": [round((w - cw) / 2), y, cw, ch]]
-}
-
 on popover(w, h, width, height, x, y, aw, ah, preferred, gap) {
     let vertical = preferred == "above" || preferred == "below"
     let backward = preferred == "above" || preferred == "left"

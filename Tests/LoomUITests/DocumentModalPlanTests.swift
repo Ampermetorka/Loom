@@ -15,15 +15,6 @@ final class DocumentModalPlanTests: XCTestCase {
         (record[field]?.asList ?? []).compactMap { if case let .record(entry) = $0 { return entry } else { return nil } }
     }
 
-    func testResizeClampsAndSkipsAnimationWhileMorphing() {
-        let open = plan("modalResize", [.double(340), .double(300), .bool(true), .bool(false)])
-        XCTAssertEqual(open.frame("size"), CGRect(x: 0, y: 0, width: 340, height: 300))
-        XCTAssertEqual(open["animate"], .bool(true))
-        let morphing = plan("modalResize", [.double(-10), .double(0), .bool(true), .bool(true)])
-        XCTAssertEqual(morphing.frame("size"), CGRect(x: 0, y: 0, width: 2, height: 2))
-        XCTAssertEqual(morphing["animate"], .bool(false))
-    }
-
     func testSheetMotionKeepsFullScreenFillsSeparateFromLiftedAndScaledSheets() {
         let lifted = plan("enterSheet", [.string("bottom"), .bool(false), .bool(true), .bool(false), .null, rect([20, 40, 300, 180]),
             style(["startAlpha": 0.1, "dismiss": 0.25, "lift": 100, "liftTime": 0.2])])

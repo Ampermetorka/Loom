@@ -245,13 +245,15 @@ impl From<Option<modal::Finish>> for Ending {
     }
 }
 
-use modal::{order, presentation};
+use modal::{order, presentation, resize};
 
 control_calls! {
-    fn loom_modal_presentation(effect:bool,below:bool,redirects:bool,passive:bool,full:bool,sheet:bool) -> presentation::Presentation = Default::default(),
-        presentation::presentation(effect, below, redirects, passive, full, sheet);
-    fn loom_modal_source(started:bool,view:bool,region:bool) -> presentation::Source = Default::default(),
-        presentation::source(started, view, region);
+    fn loom_modal_presentation(effect:bool,below:bool,redirects:bool,passive:bool,full:bool,sheet:bool,entrance:presentation::Entrance) -> presentation::Presentation = Default::default(),
+        presentation::presentation(effect, below, redirects, passive, full, sheet, entrance);
+    fn loom_modal_flight(started:bool,view:bool,region:bool,live:bool) -> presentation::Flight = Default::default(),
+        presentation::flight(started, view, region, live);
+    fn loom_modal_resize(size:Size, animated:bool, opening:bool, place:resize::Place) -> resize::Resize = Default::default(),
+        resize::resize(size, animated, opening, place);
     fn loom_modal_order(members:*mut order::Member, count:usize, changing:isize, closing:bool) -> order::Order = order::Order::NONE,
         super::lend_written(members, count, |members| members.map_or(order::Order::NONE, |members| order::order(members, changing, closing)));
     fn loom_modal_overlay(overlays:*const order::Overlay, count:usize, request:order::Request) -> order::Choice = order::Choice::NONE,
@@ -337,17 +339,18 @@ control_calls! {
 
 #[derive(Default)]
 #[repr(C)]
-struct Pixels {
+struct Capture {
+    screen: Rect,
     width: isize,
     height: isize,
 }
 
 control_calls! {
-    fn loom_modal_screen_rect(rect:Rect,known:bool,height:f64) -> Rect = Rect::ZERO,
-        modal::cg_screen_rect(rect, known.then_some(height));
-    fn loom_modal_pixels(width:f64,height:f64,scale:f64) -> Pixels = Pixels::default(),
-        modal::snapshot_pixel_size(loom_motion::Size { width, height }, scale)
-            .map(|(width, height)| Pixels { width: width as isize, height: height as isize }).unwrap_or_default();
+    fn loom_modal_capture(rect:Rect,known:bool,height:f64,scale:f64) -> Capture = Capture::default(), {
+        let screen = modal::cg_screen_rect(rect, known.then_some(height));
+        let (width, height) = modal::snapshot_pixel_size(rect.size, scale).unwrap_or_default();
+        Capture { screen, width: width as isize, height: height as isize }
+    };
     fn loom_modal_blank(pixels:*const u8,count:usize,width:isize,height:isize,stride:isize,threshold:u8) -> bool = false,
         width > 0 && height > 0 && stride > 0 && super::lend(pixels, count, |input| input.is_some_and(|data|
             modal::is_mostly_blank(data, width as usize, height as usize, stride as usize, threshold)));

@@ -13,9 +13,20 @@ pub struct Presentation {
     pub monitors_keys: bool,
     pub monitors_presses: bool,
     pub binds_escape: bool,
+    pub morphs: bool,
+    pub grows: bool,
 }
 
-pub fn presentation(effect: bool, below: bool, redirects: bool, passive: bool, full: bool, sheet: bool) -> Presentation {
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Entrance {
+    pub animated: bool,
+    pub rises: bool,
+    pub reduced: bool,
+}
+
+pub fn presentation(effect: bool, below: bool, redirects: bool, passive: bool, full: bool, sheet: bool, entrance: Entrance) -> Presentation {
+    let morphs = entrance.animated && !full && (!below || passive);
     let redirects_mouse = redirects && !passive;
     Presentation {
         visual_effect: effect && !passive,
@@ -30,23 +41,31 @@ pub fn presentation(effect: bool, below: bool, redirects: bool, passive: bool, f
         monitors_keys: !passive,
         monitors_presses: redirects_mouse,
         binds_escape: !passive && !redirects,
+        morphs,
+        grows: morphs && entrance.rises && !entrance.reduced,
     }
 }
 
 #[repr(C)]
 #[derive(Default)]
-pub struct Source {
+pub struct Flight {
     pub select_region: bool,
     pub restore_container: bool,
     pub hold_view: bool,
     pub hold_region: bool,
+    pub resumes: bool,
+    pub dim: f64,
+    pub fade: f64,
 }
 
-pub fn source(started: bool, view: bool, region: bool) -> Source {
-    Source {
+pub fn flight(started: bool, view: bool, region: bool, live: bool) -> Flight {
+    Flight {
         select_region: !view && region,
         restore_container: !started,
         hold_view: started && view,
         hold_region: started && !view && region,
+        resumes: live,
+        dim: if live { 0. } else { 0.4 },
+        fade: if live { 0. } else { 0.15 },
     }
 }

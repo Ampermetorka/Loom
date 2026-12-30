@@ -1,5 +1,6 @@
 pub mod order;
 pub mod presentation;
+pub mod resize;
 
 use crate::curve::{settle, spring_remaining, spring_response};
 use crate::number::{max, min};

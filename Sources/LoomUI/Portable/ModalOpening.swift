@@ -22,9 +22,3 @@ struct ModalMorphStart<Source, Snapshot> {
         }
     }
 }
-
-enum ModalOpening {
-    static func growsFromSnapshot(rises: Bool, animated: Bool, fullScreen: Bool, contentBelow: Bool, reducesMotion: @autoclosure () -> Bool) -> Bool {
-        rises && animated && !fullScreen && !contentBelow && !reducesMotion()
-    }
-}

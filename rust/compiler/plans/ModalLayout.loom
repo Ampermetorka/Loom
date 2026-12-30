@@ -104,8 +104,4 @@ on exitSheet(source, target, style) {
     plan = ["body": transformLayer(source, target, true, style.dismiss)]
 }
 
-on modalResize(w, h, animated, morphing) {
-    plan = ["size": [0, 0, max(2, w), max(2, h)], "animate": animated && !morphing]
-}
-
 Spacer()

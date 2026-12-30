@@ -31,10 +31,10 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
     public let contentView: LoomPlatformView
     let contentControl: LoomViewSlot
     public var isOverlay = false
-    private var input = loom_modal_presentation(false, false, false, false, false, false)
+    private var input = loom_modal_presentation(false, false, false, false, false, false, LoomModalEntrance())
     public var redirectsMouse: Bool {
         get { input.redirectsMouse }
-        set { input = loom_modal_presentation(false, false, newValue, false, false, false) }
+        set { input = loom_modal_presentation(false, false, newValue, false, false, false, LoomModalEntrance()) }
     }
     var isPassivePreview = false
     public var isMorphing = false

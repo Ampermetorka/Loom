@@ -6,11 +6,11 @@ public enum LoomModalMorphGeometry {
     public static let blankAlphaThreshold: UInt8 = 8
 
     public static func cgScreenRect(nsRect: CGRect, primaryScreenHeight: CGFloat?) -> CGRect {
-        loom_modal_screen_rect(.init(nsRect), primaryScreenHeight != nil, primaryScreenHeight ?? 0).tokenRect
+        loom_modal_capture(.init(nsRect), primaryScreenHeight != nil, primaryScreenHeight ?? 0, 1).screen.tokenRect
     }
 
     public static func snapshotPixelSize(boundsSize: CGSize, scale: CGFloat) -> (width: Int, height: Int)? {
-        let size = loom_modal_pixels(boundsSize.width, boundsSize.height, scale)
+        let size = loom_modal_capture(.init(x: 0, y: 0, width: boundsSize.width, height: boundsSize.height), false, 0, scale)
         return size.width == 0 ? nil : (size.width, size.height)
     }
 

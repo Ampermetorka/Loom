@@ -363,8 +363,8 @@ public final class LoomDocumentModal: NSObject {
 
     public func resize(to size: CGSize, animated: Bool = true, values extra: [String: Value] = [:]) {
         guard let content else { return }
-        let resize = Resize(to: size, animated: animated, morphOpening: morph?.isOpening == true)
-        contentSize = resize.size
+        let resize = loom_modal_resize(.init(width: size.width, height: size.height), animated, morph?.isOpening == true, .init())
+        contentSize = CGSize(width: resize.content.width, height: resize.content.height)
         apply(Self.resizeValues(extra, size: contentSize), animate: resize.animates, resizing: true)
         content.modalDidResize(contentSize, animated: resize.animates)
     }
@@ -546,7 +546,7 @@ public final class LoomDocumentModal: NSObject {
                 self?.morph = nil
             })
         morph = Self.host.morph(request)
-        if loom_modal_source(morph != nil, false, false).restoreContainer {
+        if loom_modal_flight(morph != nil, false, false, false).restoreContainer {
             restoreContainer(rootView.containerHost)
         }
     }
@@ -599,7 +599,7 @@ public final class LoomDocumentModal: NSObject {
         applySize(plan.layoutName("initial"), rootView.bounds.size)
         layerMotion = plan["layer"]?.asDouble
         let morphSourceView = plan["source"] == .bool(true) ? stage.morphCandidate() : nil
-        let sourceRegion = loom_modal_source(false, morphSourceView != nil, plan["region"] == .bool(true)).selectRegion ? stage.morphRegionCandidate() : nil
+        let sourceRegion = loom_modal_flight(false, morphSourceView != nil, plan["region"] == .bool(true), false).selectRegion ? stage.morphRegionCandidate() : nil
         let morphStaticSource = plan["snapshot"] == .bool(true) ? morphSnapshot ?? Self.host.snapshot() : nil
         rootView.onParentResize = { [weak self] size in self?.applySize(plan.layoutName("resize"), size) }
 
@@ -645,7 +645,7 @@ public final class LoomDocumentModal: NSObject {
             hasAppeared = true
             updateCover()
         }
-        let hold = loom_modal_source(morph != nil, morphSourceView != nil, sourceRegion?.onHold != nil)
+        let hold = loom_modal_flight(morph != nil, morphSourceView != nil, sourceRegion?.onHold != nil, false)
         if hold.holdView, let morphSourceView {
             releaseHold = stage.hold(morphSourceView)
         } else if hold.holdRegion, let onHold = sourceRegion?.onHold {

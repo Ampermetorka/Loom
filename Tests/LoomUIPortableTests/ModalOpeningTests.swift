@@ -59,12 +59,4 @@ final class ModalOpeningTests: XCTestCase {
         XCTAssertEqual(pictured.snapshot, 2)
         XCTAssertEqual(menu.asked, ["current", "owner", "pending"])
     }
-
-    func testOnlyARisingAnimatedSheetGrowsFromAPicture() {
-        for bits in 0 ..< 32 {
-            func bit(_ index: Int) -> Bool { bits & (1 << index) != 0 }
-            let grows = ModalOpening.growsFromSnapshot(rises: bit(0), animated: bit(1), fullScreen: bit(2), contentBelow: bit(3), reducesMotion: bit(4))
-            XCTAssertEqual(grows, bits == 0b00011)
-        }
-    }
 }
