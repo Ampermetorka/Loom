@@ -1567,7 +1567,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             } else if !nativeExits.isEmpty {
                 nativeExits[id] = nil
             }
-            if created, !control.followsAncestorMotion, let layer = control.view.layer { followedTargets.apply(LoomFollowedAnimations(), to: layer, ownsFilters: layer is LoomLayer) }
+            if created, !control.followsAncestorMotion, let layer = control.view.layer { followedTargets.release(layer) }
             let entrance = LoomHostedEntrance(isCommitted: committed, isSuppressed: nativeAppearSuppressed, isQuiet: renderer.quietAppears, holdsStill: holdsStill)
             if let motion, entrance.plays(created: created, wasAdopted: adoptedNativeIds.contains(id), isShown: container == nil || LoomView.drawsAppear(e), wasLive: lastLiveNatives.contains(id),
                                           isShared: natives.contains(where: { $0.key != id && $0.value.view === control.view })) {
@@ -2188,7 +2188,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let view = control.view
         if let layer = view.layer {
             LoomLayerTransaction.begin(animated: false)
-            followedTargets.release(layer, ownsFilters: layer is LoomLayer)
+            followedTargets.release(layer)
             layer.removeAnimation(forKey: LoomView.pressFollowKey)
             if layer.mask?.name == LoomNativeFollow.clipMaskName { layer.mask = nil }
             LoomLayerTransaction.commit()

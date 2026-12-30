@@ -324,7 +324,7 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
         if modelHasMask { animatedImageMask?.follow(anim, forKey: key) }
         guard owner != nil, canHaveNativeDescendants else { return }
         if let hub = followHub, hub.tracksStamps {
-            noteFollowable(LoomNativeFollow.role(of: anim, forKey: key), forKey: key)
+            noteFollowable(anim, forKey: key)
         }
     }
 
@@ -334,7 +334,7 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
         let followed = forgetFollowable(forKey: key)
         super.removeAnimation(forKey: key)
         animatedImageMask?.removeAnimation(forKey: key)
-        if followed { followHub?.note(self, move: LoomNativeFollow.moveKeys.contains(key)) }
+        if followed { followHub?.note(self) }
     }
 
     override func removeAllAnimations() {
