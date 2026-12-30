@@ -570,3 +570,23 @@ fn a_slider_without_the_options_keeps_its_knob() {
         assert!(open(slider).linear().is_none(), "{slider}");
     }
 }
+
+#[test]
+fn a_playing_bar_follows_its_clock_into_another_buffered_range() {
+    let mut screen = open(&bar(r#"["ranges": [[0, 0.3], [0.4, 0.8]], "preview": 0.5]"#, r#".playback(["duration": 100])"#));
+    for (time, range, preview) in [(10., Some(0.), true), (35., None, true), (45., Some(80.), true), (60., Some(80.), false), (90., None, false)] {
+        assert_eq!(screen.width_at(time), 2. * time);
+        let shown = screen.bar();
+        assert_eq!(shown.ranges.first().map(|frame| frame.x), range, "time {time}");
+        assert_eq!(shown.ranges.len(), usize::from(range.is_some()), "time {time}");
+        assert_eq!(shown.preview.is_some(), preview, "time {time}");
+    }
+}
+
+#[test]
+fn a_playing_bar_paints_the_buffered_range_at_the_media_time() {
+    let mut screen = open(&bar(r##"["ranges": [[0, 0.3], [0.4, 0.8]], "preview": 0.5, "fetchingColor": "#0000ff", "previewColor": "#ffffff"]"##, r##".playback(["duration": 100]).tint("#ff0000").background("#00ff00")"##));
+    assert_eq!(screen.width_at(45.), 90.);
+    let picture = screen.picture();
+    assert_eq!(picture.pixels[38 * picture.width + 120], [255, 0, 0, 255]);
+}

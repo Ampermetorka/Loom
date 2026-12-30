@@ -231,12 +231,27 @@ impl Bar {
         };
         let visible = !pen.unseen;
         let view = animation.as_ref().map(|a| a.view);
-        let motion = animation.map(|a| {
+        let mut motion = animation.map(|a| {
             let state = pen.bar(a.view);
             (a, state)
         });
         let scrubbed = motion.as_ref().and_then(|(_, state)| state.scrubbed);
-        let fraction = scrubbed.unwrap_or(fraction);
+        let played = if scrubbed.is_none()
+            && let Some(playback) = self.playback
+            && let Some((animation, state)) = motion.as_mut()
+        {
+            let _ = state.run.apply(
+                &playback,
+                animation.media,
+                0.,
+                Rect::default(),
+                state.run.is_running(animation.media),
+            );
+            Some(state.run.fraction(animation.media))
+        } else {
+            None
+        };
+        let fraction = scrubbed.or(played).unwrap_or(fraction);
         let layout =
             |f: Frame| geometry.parts(fraction, &Rect::new(0., 0., f.width, f.height), scale, None);
         let mut parts = layout(frame);
@@ -252,15 +267,8 @@ impl Bar {
             state.wait = None;
             if scrubbed.is_some() {
                 state.shown = Some(parts);
-            } else if let Some(playback) = self.playback {
-                let _ = state.run.apply(
-                    &playback,
-                    animation.media,
-                    0.,
-                    Rect::default(),
-                    state.run.is_running(animation.media),
-                );
-                parts = parts.played(state.run.fraction(animation.media));
+            } else if let Some(played) = played {
+                parts = parts.played(played);
                 let center = parts.container.min_x() + parts.progress.width();
                 parts.progress.size.width = (parts.progress.width() * scale).floor() / scale;
                 knob = spot(frame, &parts, Some(center));
