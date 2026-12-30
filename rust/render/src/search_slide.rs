@@ -12,10 +12,6 @@ pub struct Slide {
 }
 
 impl Slide {
-    pub fn resumed(target: Option<f64>, focused: bool, from: f64, start: f64) -> Self {
-        Self { target, focused, from, start, drawn: false }
-    }
-
     pub fn offset(&mut self, x: f64, focused: bool, still: bool, time: f64) -> f64 {
         match self.target {
             Some(target) if focused != self.focused && !still => {
@@ -68,13 +64,19 @@ mod tests {
     #[test]
     fn a_slide_starts_where_the_icon_was_and_turns_back_midway() {
         let mut slide = Slide::default();
-        assert_eq!(slide.offset(60., false, false, 1.), 0.);
-        assert_eq!(slide.offset(10., true, false, 2.), 50.);
+        assert_eq!(slide.offset(110., false, false, 0.), 0.);
+        assert_eq!(slide.target, Some(110.));
+        assert_eq!(slide.offset(90., false, false, 1.), 0.);
+        assert_eq!(slide.target, Some(90.));
+        assert_eq!(slide.offset(10., true, false, 2.), 80.);
+        assert_eq!((slide.target, slide.from, slide.start, slide.focused), (Some(10.), 80., 2., true));
         let middle = slide.offset(10., true, false, 2.1);
-        assert!(middle > 0. && middle < 25., "{middle}");
-        assert_eq!(slide.offset(60., false, false, 2.1), 10. + middle - 60.);
-        assert_eq!(slide.offset(60., false, false, 2.3), 0.);
+        assert!(middle > 1. && middle < 40., "{middle}");
+        assert_eq!(slide.offset(90., false, false, 2.1), middle - 80.);
+        assert_eq!(slide.start, 2.1);
+        assert_eq!(slide.offset(90., false, false, 2.3), 0.);
         assert_eq!(slide.offset(10., true, true, 3.), 0.);
+        assert_eq!((slide.target, slide.from, slide.focused), (Some(10.), 0., true));
         slide.offset(60., false, false, 4.);
         assert_eq!(slide.offset(70., false, false, 4.1), 0.);
     }

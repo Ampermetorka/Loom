@@ -99,6 +99,9 @@ pub struct Outlines {
 
 impl Outlines {
     pub fn new(shape: [f32; 4], stack: [f32; 4], time: f32, size: [f64; 2], radii: [f64; 4]) -> Self {
+        if !time.is_finite() || !size[0].is_finite() || !size[1].is_finite() {
+            return Self { samples: Vec::new(), layers: 0, size, radii };
+        }
         let detail = if radii == [0.; 4] { 7. } else { 28. };
         let samples = lengths(shape, stack, detail * size[0].max(size[1]).sqrt(), time);
         let layers = (0..4).take_while(|&depth| samples.iter().any(|sample| sample[depth] > 0.)).count();
@@ -199,5 +202,112 @@ mod tests {
         assert!((point[0] - (5. + 5. / 2f64.sqrt())).abs() < 1e-12);
         assert_eq!(point[0], point[1]);
         assert_eq!(hold([3., 3.], [10., 10.], [5.; 4]), [3., 3.]);
+    }
+
+    fn trace_all(shape: [f32; 4], stack: [f32; 4], time: f32, size: [f64; 2], radii: [f64; 4]) -> Vec<Vec<[f64; 2]>> {
+        let outlines = Outlines::new(shape, stack, time, size, radii);
+        let mut layers = vec![vec![[0.; 2]; outlines.vertices()]; outlines.layers()];
+        outlines.trace(|layer, vertex, point| layers[layer][vertex] = point);
+        layers
+    }
+
+    fn reach(points: &[[f64; 2]], side: f64) -> Vec<f64> {
+        points.iter().map(|p| (p[0] - side / 2.).hypot(p[1] - side / 2.)).collect()
+    }
+
+    #[test]
+    fn blob_stays_inside_rounded_corners() {
+        let full = trace_all([7., 12., 0.7, 0.05], [1., 0., 0., 0.], 0., [100., 100.], [50.; 4]);
+        for length in reach(&full[0], 100.) {
+            assert!((length - 50.).abs() < 1e-6);
+        }
+        for (corner, right, down) in [(0, false, false), (1, true, false), (2, true, true), (3, false, true)] {
+            let mut radii = [0.; 4];
+            radii[corner] = 20.;
+            let raw = trace_all([7., 12., 0.7, 0.05], [1., 0., 0., 0.], 0., [100., 100.], radii);
+            let points: Vec<_> = raw[0]
+                .iter()
+                .map(|p| [if right { p[0] } else { 100. - p[0] }, if down { p[1] } else { 100. - p[1] }])
+                .collect();
+            let cut: Vec<_> = points.iter().filter(|p| p[0] > 80. && p[1] > 80.).collect();
+            assert!(cut.len() > 8);
+            for point in cut {
+                assert!(((point[0] - 80.).hypot(point[1] - 80.) - 20.).abs() < 1e-6);
+            }
+            let closest = points.iter().filter(|p| p[0] < 50. && p[1] < 50.).map(|p| p[0] + p[1]).reduce(f64::min).unwrap();
+            assert!(closest < 5.);
+        }
+    }
+
+    #[test]
+    fn wave_outside_first_layer_is_covered() {
+        let shape = [0., 12., 0.25, 0.8];
+        let first = reach(&trace_all(shape, [1., 0.01, 1., 0.], 0.35, [200., 200.], [0.; 4])[0], 200.);
+        let both: Vec<_> = trace_all(shape, [2., 0.01, 1., 0.], 0.35, [200., 200.], [0.; 4])
+            .iter()
+            .map(|layer| reach(layer, 200.))
+            .collect();
+        assert_eq!(both.len(), 2);
+        let max_gap = both[0].iter().zip(&first).map(|(a, b)| a - b).reduce(f64::max).unwrap();
+        assert!(max_gap > 9.);
+        assert!(both[0].iter().zip(&first).all(|(a, b)| *a >= *b - 1e-6));
+        assert!(both[0].iter().zip(&both[1]).all(|(a, b)| a >= b));
+    }
+
+    #[test]
+    fn negative_radius_covers_nothing() {
+        assert!(trace_all([0., 3., 0.01, 2.], [1., 0., 0., 0.], 0.8, [200., 200.], [0.; 4]).is_empty());
+        let layer = &trace_all([0., 3., 0.01, 2.], [1., 0., 0., 0.], 0.7, [200., 200.], [0.; 4])[0];
+        assert!(layer.contains(&[100., 100.]));
+    }
+
+    #[test]
+    fn blob_passes_through_its_knots() {
+        let points = &trace_all([7., 3., 0.4, 1e-9], [0.; 4], 0., [200., 100.], [0.; 4])[0];
+        assert_eq!(points.len() % 3, 0);
+        for knot in 0..3 {
+            let point = points[points.len() / 3 * knot];
+            let angle = std::f64::consts::TAU * knot as f64 / 3.;
+            assert!((point[0] - (100. + 80. * angle.cos())).abs() < 0.001);
+            assert!((point[1] - (50. - 40. * angle.sin())).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn blob_waves_within_its_reach() {
+        let at_13 = trace_all([7., 0., 0., 0.], [0.; 4], 1.3, [100., 100.], [0.; 4]);
+        let radii = reach(&at_13[0], 100.);
+        let span = radii.iter().copied().reduce(f64::max).unwrap() - radii.iter().copied().reduce(f64::min).unwrap();
+        assert!(span > 0.1);
+        assert!(radii.iter().all(|r| (r - 45.).abs() < 1.5));
+        assert_eq!(at_13, trace_all([7., 0., 0., 0.], [0.; 4], 1.3, [100., 100.], [0.; 4]));
+        assert_ne!(at_13, trace_all([7., 0., 0., 0.], [0.; 4], 2.6, [100., 100.], [0.; 4]));
+    }
+
+    #[test]
+    fn blob_layers_add_up_to_coverage_and_respect_limits() {
+        let whole = 0.8 * 128. / 255.;
+        let alpha = layer_alpha(0.5);
+        let mut shown = 0.;
+        let mut uncovered = 1.;
+        for layer in 0..layer_count(3.) {
+            shown += opacity(layer, alpha, whole) * (1. - shown);
+            uncovered /= 2.;
+            assert!((shown - whole * (1. - uncovered)).abs() < 1e-6);
+        }
+        assert_eq!(layer_count(1e9), 4);
+        assert_eq!(
+            trace_all([1e6; 4], [1e6, 0.4, 1e6, 0.], 0., [1e9, 1e9], [50.; 4])
+                .iter()
+                .map(Vec::len)
+                .collect::<Vec<_>>(),
+            vec![512, 512, 512]
+        );
+        assert!(trace_all([1e6; 4], [1e6, 0.4, 1e6, 0.], f32::INFINITY, [100., 100.], [0.; 4]).is_empty());
+        assert_eq!(
+            trace_all([0., -5., 0., 0.], [0.; 4], 0., [0., 0.], [0.; 4])[0].len(),
+            48
+        );
+        assert_eq!(opacity(1, layer_alpha(1e9), 1.), 0.);
     }
 }

@@ -1,8 +1,5 @@
-import CLoomBridge
-import CLoomHost
 import Foundation
 import LoomCore
-import LoomCoreAnimation
 
 public struct SearchLayout {
     static let textPadding: CGFloat = 5
@@ -49,30 +46,6 @@ public struct SearchLayout {
 
     private func placed(_ rect: CGRect) -> CGRect {
         mirrored ? CGRect(x: frames.size.width - rect.maxX, y: rect.minY, width: rect.width, height: rect.height) : rect
-    }
-}
-
-final class SearchSlide {
-    private var slide = LoomSearchSlide()
-    var pause = LoomPausedLoop()
-
-    static func of(_ e: Element) -> SearchSlide { e.drawn(by: SearchSlide()) }
-
-    func offset(to x: Double, focused: Bool, still: Bool, at time: Double) -> Double {
-        slide = loom_search_slide(slide, x, focused, still, time)
-        return slide.offset
-    }
-}
-
-enum SearchIcon {
-    case image(String, Ink?)
-    case glyph(LoomSearchFieldIcon, Ink)
-
-    func tinted(_ color: Ink) -> SearchIcon {
-        switch self {
-        case let .image(name, _): return .image(name, color)
-        case let .glyph(icon, _): return .glyph(icon, color)
-        }
     }
 }
 

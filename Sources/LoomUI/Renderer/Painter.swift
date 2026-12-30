@@ -80,7 +80,6 @@ public final class Painter {
 
     var dustLimit: Int?
     private(set) var particleOverlays: [ObjectIdentifier: ParticleOverlay] = [:]
-    var effectClocks: [ObjectIdentifier: EffectClock] = [:]
     var themePattern: (image: LoomPixelImage, picture: OwnedDerivedImage, turn: Int)?
     private(set) var screen = CGSize.zero
     var below: CGFloat = 0
