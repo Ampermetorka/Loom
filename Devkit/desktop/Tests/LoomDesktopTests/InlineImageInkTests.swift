@@ -22,7 +22,7 @@ final class InlineImageInkTests: ScreenTestCase {
         }
         loom_host_page_image_source { name, mode, width, height, scale, color in
             let name = String(cString: name), mode = String(cString: mode)
-            return InlineImageInkTests.source?(name, mode, Ink(rgba: color)) ?? Screen.requestImage(name, mode, width, height, scale, color, media: false)
+            return InlineImageInkTests.source?(name, mode, Ink(rgba: color)) ?? Images.requestImage(name, mode, width, height, scale, color, media: false)
         }
         return id
     }

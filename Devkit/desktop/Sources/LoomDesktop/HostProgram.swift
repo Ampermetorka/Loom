@@ -3,7 +3,7 @@ import CLoomHost
 import Foundation
 import LoomCore
 import LoomNavigation
-import LoomRenderer
+@_spi(LoomDesktop) import LoomRenderer
 import LoomUI
 #if LOOM_PLATFORM_SERVICES && os(Linux)
 import LinuxPortal
@@ -197,10 +197,10 @@ public final class LoomHostPictures {
     }
 
     private var typing: Screen? {
-        window.root.subviews.lazy.compactMap { ($0 as? LoomView)?.surface as? Screen }.first { $0.painter.field != nil }
+        window.root.subviews.lazy.compactMap { ($0 as? LoomView)?.surface as? Screen }.first { $0.editorSession != nil }
     }
 
-    var keyboardSession: UInt32 { typing?.painter.field?.session ?? host.session }
+    var keyboardSession: UInt32 { typing?.editorSession ?? host.session }
 
     private func onItsThread() {
         precondition(Thread.current === thread, "LoomHostPictures is used on the thread that made it")
@@ -246,13 +246,9 @@ public final class LoomHostPictures {
         for character in text {
             let typed = String(character)
             if letterOffered(0, typed) { continue }
-            let session = keyboardSession
-            if let screen = typing {
-                screen.edit(0, session: session, range: nil, text: typed, selected: nil)
-            } else {
-                if Desktop.stage?.takesText(0, session: session, text: typed) == true { continue }
-                Desktop.screen?.edit(0, session: session, range: nil, text: typed, selected: nil)
-            }
+            let screen = typing, session = screen?.editorSession ?? host.session
+            if Desktop.stage?.takesText(0, session: session, text: typed) == true { continue }
+            (screen ?? Desktop.screen)?.edit(0, session: session, range: nil, text: typed, selected: nil)
         }
     }
 }

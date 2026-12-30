@@ -20,7 +20,6 @@ struct RaisedLayer {
         let element: Element
         let origin: CGPoint
         let isForeground: Bool
-        let parts: Painter.RaisedParts
         let takes: (CGPoint) -> Bool
     }
 

@@ -3,7 +3,6 @@ import LoomCore
 
 final class CodeDigits {
     private var link: ElementLink
-    private var cells = LoomCodeDigitCells()
     var entry = LoomCodeEntry()
 
     init(_ e: Element) { link = e.link }
@@ -11,19 +10,12 @@ final class CodeDigits {
     func follow(_ e: Element, text: String, caret: Int?) {
         if link !== e.link {
             link = e.link
-            cells.reset()
             entry = LoomCodeEntry()
         }
         entry.resize(to: Field.limit(e))
         entry.show(text)
         entry.focused = caret.map(entry.cell)
     }
-
-    func show(at time: Double) { cells.show(entry, at: time) }
-
-    func digits(in cell: Int, at time: Double) -> [LoomCodeDigitCells.Digit] { cells.digits(in: cell, at: time) }
-
-    func isMoving(at time: Double) -> Bool { cells.isMoving(at: time) }
 }
 
 extension Painter {
@@ -31,29 +23,5 @@ extension Painter {
         let digits = look(e).digits ?? CodeDigits(e), edit = field?.element === e ? field?.edit : nil
         digits.follow(e, text: edit?.text ?? texts.text(e), caret: edit?.selection.lowerBound)
         return digits
-    }
-
-    func code(_ e: Element, _ canvas: Canvas) {
-        let digits = digits(e), outlined = digits.entry.outlined(isFocused: field?.element === e, locked: e.style.disabled)
-        let cells = LoomCodeCells(count: digits.entry.digits.count, in: e.frame.size)
-        digits.show(at: time)
-        if digits.isMoving(at: time) { again(1.0 / 60) }
-        let face = Face(family: Palette.monospaced, size: 24, weight: Palette.weight("medium"))
-        let ink = palette.ink(.token(e.style.disabled ? "secondary" : "text"), "text")
-        var corners = Radii(10)
-        corners.isSmooth = true
-        for index in 0..<cells.count {
-            let c = shaken(e, cell: index, canvas), cell = cells.frame(index)
-            c.fill(cell, corners, palette.ink(.token("surface"), "surface"), border: index == outlined ? 1 : 0, borderInk: palette.ink(.token("accent"), "accent"))
-            for digit in digits.digits(in: index, at: time) where digit.pose.opacity > 0 {
-                let block = type.line(String(digit.text), face, ink), pose = digit.pose
-                let frame = LoomCodeDigitMotion(size: block.size).frame.offsetBy(dx: cell.minX, dy: cell.minY)
-                var c = c
-                c.alpha *= pose.opacity
-                c.t = Affine.translation(Double(-frame.midX), Double(-frame.midY)).then(.scale(pose.scale, pose.scale))
-                    .then(.translation(Double(frame.midX), Double(frame.midY) + pose.rise)).then(c.t)
-                c.text(block, x: Double(frame.minX), y: Double(frame.minY), width: Double(frame.width), align: .start)
-            }
-        }
     }
 }

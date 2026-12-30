@@ -701,8 +701,6 @@ final class Animations {
         var kept: (rest: Rest, look: KeptLook)?
         var stamp: UInt32?
         var lent = false
-        var lands = false
-        var shownOpacity: Double?
         var arrival: Int?
         var center: Track<CGPoint>, size: Track<CGSize>, opacity: Track<Double>, turn: Track<Turn>
         var radii: Track<Radii>, fill: Track<Tone>, border: Track<Double>, edge: Track<Tone>, blur: Track<Double>
@@ -937,14 +935,7 @@ final class Animations {
         let time = clock(e, at: time), center = motion.center.value(at: time), size = motion.size.value(at: time)
         return CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2) - motion.origin
     }
-    func blurs(_ e: Element) -> Bool { found(e)?.blur.running == true }
     func slides(_ e: Element) -> Bool { found(e)?.center.running == true }
-
-    func land(_ e: Element) {
-        left[ObjectIdentifier(e)] = nil
-        guard let motion = motions[ObjectIdentifier(e)] else { return }
-        (motion.lands, motion.rest) = (true, nil)
-    }
 
     func forget(_ e: Element) {
         if motions.removeValue(forKey: ObjectIdentifier(e))?.paint == paint { painted -= 1 }
@@ -1018,16 +1009,6 @@ final class Animations {
         return true
     }
 
-    func play(_ e: Element, opacity: Double) {
-        guard let motion = found(e) else { return }
-        if lag == 0 { motion.shownOpacity = opacity }
-    }
-
-    func shownOpacity(of e: Element) -> Double? {
-        guard let motion = motion(of: e), motion.paint == paint else { return nil }
-        return motion.shownOpacity
-    }
-
     func canSleepWhenCulled(_ e: Element) -> Bool {
         guard let motion = found(e), !motion.running, motion.settling == nil else { return false }
         return motion.frames?.onlyOpacityAndRectMask == true
@@ -1058,7 +1039,6 @@ final class Animations {
             painted -= 1
             return
         }
-        if lag == 0 { motion.shownOpacity = nil }
         guard timed.isEmpty, tail == 0 else { return }
         let played = motion.frames.map { $0.isPlayed(at: time) } ?? (e.style.keyframes == nil)
         motion.rest = played && !motion.running && motion.settling == nil ? rest : nil
@@ -1110,9 +1090,8 @@ final class Animations {
             return (Moving(output), playing || motion.settling != nil || running)
         }
         let first = known.motion == nil ? model() : nil
-        guard let motion = known.motion ?? first.flatMap({ left(e, $0) }), !motion.lands else {
+        guard let motion = known.motion ?? first.flatMap({ left(e, $0) }) else {
             let look = first ?? model(), made = track(e, look)
-            if known.motion?.lands == true { made.stamp = rest.stamp }
             return present(made, look, running: made.running)
         }
         keep(motion)

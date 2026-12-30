@@ -111,7 +111,7 @@ struct EditMenu {
 }
 
 extension Painter {
-    func editMenus(on canvas: Canvas) {
+    func editMenus() {
         closingMenu?.close(at: time)
         menu?.open(at: time)
         if let closingMenu {

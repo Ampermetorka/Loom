@@ -196,8 +196,7 @@ impl Answers {
     fn press(
         &mut self,
         next: Option<(u32, Style)>,
-        point: Option<[f64; 2]>,
-        size: Option<[f64; 2]>,
+        ripple: Option<([f64; 2], [f64; 2])>,
         time: f64,
         still: bool,
         scales: bool,
@@ -205,12 +204,8 @@ impl Answers {
         let held = next.filter(|_| scales);
         self.hold(held.and_then(|(e, style)| Some((e, style.pressed_scale()?))), time, still);
         self.end_ripple(time);
-        if let Some((e, style)) = held {
-            if style.takes_ripple()
-                && let (Some(center), Some(size)) = (point, size)
-            {
-                self.begin_ripple(e, center, size, style.ripple, time);
-            }
+        if let (Some((e, style)), Some((center, size))) = (held, ripple) {
+            self.begin_ripple(e, center, size, style.ripple, time);
         }
         self.release_fades(next.map(|(e, _)| e), time, false);
         (self.press, self.is_due) = (next, true);
@@ -425,11 +420,15 @@ impl PageLayout {
     ) -> Result<()> {
         if self.answers.press.map(|held| held.0) != e || point.is_some() {
             let next = e.map(|e| Ok((e, self.answer_style(session, e)?))).transpose()?;
-            let size = e.map(|e| {
-                let frame = self.layout.tree.n(e).frame;
-                [frame.width, frame.height]
-            });
-            self.answers.press(next, point, size, time, still, scales);
+            let ripple = match (&next, point) {
+                (Some((e, style)), Some([x, y])) if scales && style.takes_ripple() => {
+                    let own = self.layout.tree.n(*e).frame;
+                    let frame = self.layer(*e, own);
+                    Some(([x + (own.x - frame.x), y + (own.y - frame.y)], [frame.width, frame.height]))
+                }
+                _ => None,
+            };
+            self.answers.press(next, ripple, time, still, scales);
         }
         Ok(())
     }

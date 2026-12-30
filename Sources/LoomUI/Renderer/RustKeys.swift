@@ -174,7 +174,7 @@ extension Screen {
     var rustCodeInput: (element: Element, field: RenderedField)? { Self.typesCode ? rustFieldElement.map { ($0, Self.rustField.shown) } : nil }
 
     var activeEditor: RenderedField? { isRustTyping && Self.rustField.identity != nil && !Self.rustField.shown.isSecret ? Self.rustField.shown : nil }
-    var editorSession: UInt32? { Self.rustTypist === self && Self.rustField.identity != nil ? Self.rustField.shown.session : painter.field?.session }
+    @_spi(LoomDesktop) public var editorSession: UInt32? { Self.rustTypist === self && Self.rustField.identity != nil ? Self.rustField.shown.session : painter.field?.session }
     var rustFieldElement: Element? { Self.rustTypingScreen === self ? Self.rustField.identity.flatMap(runtime.editingField) : nil }
 
     func leaveRust() {

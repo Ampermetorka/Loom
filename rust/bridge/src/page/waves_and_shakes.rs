@@ -107,6 +107,70 @@ fn sized(source: &str, size: [f64; 2]) -> Stage {
     stage
 }
 
+fn request_focus_pulse(stage: &Stage, start: f64) {
+    let data = packet(b"LPI1", &[List(&[Int(0), Text("row"), Double(start)])]);
+    assert_eq!(interaction::point_out(stage.id, Some(&data)).state, crate::DONE);
+}
+
+fn center_alpha(stage: &Stage) -> f64 {
+    use loom_render::{list::Surface, scene_drawing::SceneDrawing, software};
+    stage.page(|live| {
+        let snapshot = live.page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let frame = Frame { width: 40., height: 40., ..Frame::default() };
+        let drawing = SceneDrawing::new(scene, frame, &(), snapshot.display).unwrap();
+        let surface = Surface { width: 40., height: 40., scale: 1., effects: true };
+        let image = software::paint(surface, drawing.list(), &drawing.content).unwrap();
+        f64::from(image.bgra()[(20 * 40 + 20) * 4 + 3]) / 255.
+    })
+}
+
+#[test]
+fn a_focus_pulse_draws_the_spring_and_stops_waking() {
+    let mut stage = sized(r##"Rect().fill("#000000").frame(width: 40, height: 40).opacity(0).id("row")"##, [40., 40.]);
+    request_focus_pulse(&stage, 2.);
+    for (elapsed, share) in [(-1., 0.), (0., 0.), (0.05, 0.23223), (0.1, 0.54478), (0.25, 0.94203), (0.5, 1.),
+                             (0.75, 0.94203), (0.9, 0.54478), (0.95, 0.23223), (1., 0.), (5., 0.)] {
+        let wake = stage.draw(2. + elapsed, &[]);
+        within(center_alpha(&stage), 0.5 * share, 0.005);
+        if elapsed == 0.25 {
+            within(wake.unwrap(), 1. / 60., 0.0001);
+        }
+        if elapsed >= 1. {
+            assert_eq!(wake, None);
+        }
+    }
+}
+
+#[test]
+fn a_restarted_focus_pulse_begins_at_the_displayed_opacity() {
+    let mut stage = sized(r##"Rect().fill("#000000").frame(width: 40, height: 40).id("row")"##, [40., 40.]);
+    assert_eq!(center_alpha(&stage), 1.);
+    request_focus_pulse(&stage, 1.);
+    stage.draw(1.25, &[]);
+    let shown = center_alpha(&stage);
+    within(shown, 0.53, 0.03);
+    request_focus_pulse(&stage, 1.25);
+    stage.draw(1.25, &[]);
+    assert_eq!(center_alpha(&stage), shown);
+}
+
+#[test]
+fn removing_a_row_with_a_focus_pulse_stops_its_wake_and_pixels() {
+    let mut stage = sized(r##"
+state shown = true
+VStack {
+    if shown { Rect().fill("#000000").frame(width: 40, height: 40).opacity(0).id("row") }
+}
+"##, [40., 40.]);
+    request_focus_pulse(&stage, 1. - 0.25);
+    assert!(stage.draw(1., &[]).is_some());
+    assert!(center_alpha(&stage) > 0.);
+    assert_eq!(stage.draw(1.1, &[("shown", Bool(false))]), None);
+    assert_eq!(center_alpha(&stage), 0.);
+    assert_eq!(stage.draw(2.1, &[]), None);
+}
+
 fn face(modifiers: &str) -> Stage {
     sized(&format!(r#"
         state off = false
@@ -140,6 +204,22 @@ fn a_press_grows_a_circle_to_the_farthest_corner() {
         assert_eq!(stage.draw(time, &[]), None);
         assert_eq!(stage.only_wave(), Wave { frame: FACE, radii: [12.; 4], opacity: 1. });
     }
+}
+
+#[test]
+fn a_press_starts_the_ripple_in_the_padded_views_own_frame() {
+    let mut stage = sized(r#"
+ZStack(alignment: .topLeading) {
+    Rect().frame(width: 260, height: 400).onTap { emit("back") }
+    Image("").frame(width: 80, height: 40).padding(leading: 40).ripple(.accent).onTap {}
+}
+"#, [260., 400.]);
+    stage.hold(0., [70., 10.]);
+    stage.draw(0.065, &[]);
+    let wave = stage.only_wave();
+    within(wave.frame.x + wave.radius() - 40., 30., 0.001);
+    within(wave.frame.y + wave.radius(), 10., 0.001);
+    within(wave.radius() / 0.4010968955188086, 30_f64.hypot(30.), 0.001);
 }
 
 #[test]

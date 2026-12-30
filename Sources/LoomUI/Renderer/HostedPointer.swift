@@ -130,7 +130,6 @@ extension Screen {
         }
         painter.presses.track(inside: false, at: clock.now)
         painter.leftPress = painter.pressed
-        painter.ripples.end(at: clock.now)
     }
 
     func hoverAfterScroll(_ p: CGPoint) {

@@ -215,6 +215,86 @@ fn rounded_pixels_keep_their_parent_opacity_and_do_not_clip_the_next_item() {
 }
 
 #[test]
+fn a_ripple_circle_stays_inside_its_rounded_shell() {
+    use std::f64::consts::PI;
+
+    const SCALE: usize = 8;
+    let frame = Frame { x: 10., y: 20., width: 100., height: 40. };
+    let clip = Shell { frame, radii: [12.; 4], smooth: false };
+    let bounds = rect(0., 120., 70.);
+    let draw_circle = |x: f64, y: f64, r: f64| {
+        draw(
+            bounds,
+            SCALE as f32,
+            Pixels { width: 1, height: 1, bgra: vec![0; 4] },
+            &[
+                Step::Group { effect: Effect::Clip(clip), end: 2 },
+                Step::Fill {
+                    shell: Shell {
+                        frame: Frame { x: x - r, y: y - r, width: 2. * r, height: 2. * r },
+                        radii: [r; 4],
+                        smooth: false,
+                    },
+                    color: [1.; 4],
+                },
+            ],
+        ).unwrap()
+    };
+    let area = |image: &PictureLayer| {
+        image.bgra().as_chunks::<4>().0.iter().map(|pixel| f64::from(pixel[3])).sum::<f64>()
+            / (255 * SCALE * SCALE) as f64
+    };
+    let corners = 4000. - (4. - PI) * 144.;
+    for (x, y, r, expected) in [
+        (60., 40., 10., PI * 100.),
+        (60., 40., 200., corners),
+        (110., 40., 8., PI * 32.),
+        (200., 200., 50., 0.),
+    ] {
+        let measured = area(&draw_circle(x, y, r));
+        assert!((measured - expected).abs() <= 4., "({x}, {y}, {r}): {measured} versus {expected}");
+    }
+    let corner = draw_circle(10., 20., 30.);
+    for (i, pixel) in corner.bgra().as_chunks::<4>().0.iter().enumerate() {
+        if pixel[3] == 0 { continue; }
+        let x = (i % (120 * SCALE)) as f64 / SCALE as f64;
+        let y = (i / (120 * SCALE)) as f64 / SCALE as f64;
+        assert!((10.0..110.0).contains(&x) && (20.0..60.0).contains(&y));
+        if x < 22. && y < 32. {
+            assert!((x - 22.).hypot(y - 32.) <= 12. + 2_f64.sqrt() / SCALE as f64);
+        }
+    }
+}
+
+#[test]
+fn a_large_ripple_is_a_single_finite_quad() {
+    let bounds = rect(0., 120., 70.);
+    let scene = |radius: f64| {
+        let mut scene = Scene::default();
+        scene.commands.push(Command {
+            element: 0,
+            instance: 0,
+            step: Step::Fill {
+                shell: Shell {
+                    frame: Frame { x: -radius, y: -radius, width: 2. * radius, height: 2. * radius },
+                    radii: [radius; 4],
+                    smooth: false,
+                },
+                color: [1.; 4],
+            },
+        });
+        SceneDrawing::new(&scene, bounds, &(), &Display::default())
+    };
+    let large = scene(1e20).unwrap();
+    let [quad] = large.list().quads else { panic!("expected a single quad") };
+    let Frame { x, y, width, height } = quad.shape.frame;
+    assert!([x, y, width, height].into_iter().all(f64::is_finite));
+    assert!(quad.shape.radii.into_iter().all(f32::is_finite));
+    assert_eq!(large.list().commands.len(), 1);
+    assert!(matches!(scene(f64::INFINITY), Err(Error::Geometry)));
+}
+
+#[test]
 fn scene_pixels_validate_the_index_frame_rows_and_byte_limit() {
     let bounds = rect(0., 1., 1.);
     let render = |picture, frame, width, height, size| {

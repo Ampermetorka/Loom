@@ -28,16 +28,6 @@ struct Shakes {
     }
 }
 
-extension Painter {
-    func shaken(_ e: Element, cell: Int? = nil, _ canvas: Canvas) -> Canvas {
-        guard !shakes.isEmpty, let offset = shakes.offset(e, cell: cell, at: time) else { return canvas }
-        var c = canvas
-        c.t = c.t.moved(offset, 0)
-        again(1.0 / 60)
-        return c
-    }
-}
-
 extension Screen {
     public func wantShake(_ id: String, whole: Bool, silent: Bool) {
         wantedShakes.removeAll { $0.id == id }

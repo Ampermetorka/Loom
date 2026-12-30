@@ -102,7 +102,7 @@ final class ScreenPictureSet {
     }
 
     func entry(screen: Screen, variant: Variant, data: String, rows: Int, frame: Int) throws -> Entry {
-        guard screen.painter.palette.isDark == variant.dark, screen.rightToLeft == variant.rtl, screen.size == variant.size else {
+        guard screen.type.palette.isDark == variant.dark, screen.rightToLeft == variant.rtl, screen.size == variant.size else {
             throw Failure("picture did not get the requested theme, direction or size")
         }
         let image = path(variant, data: data)

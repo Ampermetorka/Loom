@@ -176,6 +176,29 @@ final class DocumentPictureTests: DesktopStageTestCase {
         XCTAssertEqual(pixel(image, 50, 30), [0, 0, 0, 0])
     }
 
+    func testAStandalonePictureUsesItsThemeFontAndNamedImage() throws {
+        let size = CGSize(width: 100, height: 44)
+        let ink = try ink("""
+        ZStack(alignment: .topLeading) {
+            Text("MM").font(.headline).color("#ff0000")
+            Image("stamp").frame(width: 8, height: 8).offset(x: 85, y: 8)
+        }.frame(width: 100, height: 44)
+        """, size)
+        let stamp = try XCTUnwrap(LoomPixelImage.made(width: 1, height: 1, bytesPerRow: 4, pixels: [255, 0, 0, 255]))
+        func letters(_ points: CGFloat) throws -> Int {
+            var theme = LoomTheme.light
+            theme.fontSizes["headline"] = (points, "regular")
+            theme.images = { $0 == "stamp" ? stamp : nil }
+            ink.prepare(state: [:], size: size, theme: theme, fonts: [:])
+            let image = try XCTUnwrap(ink.renderedImage(scale: 1))
+            XCTAssertEqual(pixel(image, 88, 12), [255, 0, 0, 255])
+            return stride(from: 2, to: image.pixels.count, by: 4).filter { image.pixels[$0] > 128 }.count
+        }
+        let small = try letters(12), large = try letters(28)
+        XCTAssertGreaterThan(small, 0)
+        XCTAssertGreaterThan(large, small * 2)
+    }
+
     func testALargePictureKeepsWhatIsDrawnWithACuttingBlend() throws {
         let line = "for i in [1] { Path(\"M0 5L40 5\").contentMode(\"original\").border(\"#ff0000\", width: 4).frame(width: 40, height: 20).blend(\"copy\") }"
         for scale in [1, 100] {

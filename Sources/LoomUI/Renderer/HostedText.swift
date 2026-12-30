@@ -213,44 +213,6 @@ extension HostedText {
     }
 }
 
-extension Painter {
-    func draw(_ text: HostedText, _ e: Element, _ look: Look, _ c: Canvas, at origin: CGPoint, _ visible: Area) {
-        let ink = palette.ink(e.effectiveForeground, "text")
-        func paint(_ text: HostedText) -> (Canvas) -> Void { { self.draw(text, at: origin, ink: ink, $0, tiles: self.tiles(of: text, look, at: origin, ink: ink, c, visible)) } }
-        guard let (old, since) = text.before, time < since + Spoilers.duration else { return paint(text)(c) }
-        cross(.fade, max(0, time - since) / Spoilers.duration, by: .zero, on: c, from: paint(old), to: paint(text))
-        again(1.0 / 60)
-    }
-
-    private func tiles(of text: HostedText, _ look: Look, at origin: CGPoint, ink: Ink, _ c: Canvas, _ visible: Area) -> [HostedText.Tile]? {
-        if look.tiles?.text !== text { look.tiles = text.tiles.map { (text, $0) } }
-        guard let draw = look.tiles?.draw, let back = c.t.inverse else { return nil }
-        var place = origin
-        if c.t.isStraight {
-            let corner = c.t.apply(origin)
-            place = back.apply(CGPoint(x: (corner.x * c.scale).rounded() / c.scale, y: (corner.y * c.scale).rounded() / c.scale))
-        }
-        let tiles = draw(back.bounds(visible.rect).offsetBy(dx: -place.x, dy: -place.y), c.scale, ink)
-        return tiles?.map { ($0.picture, $0.frame.offsetBy(dx: place.x, dy: place.y)) }
-    }
-
-    func drawEmoji(of text: HostedText.Placed, _ e: Element, _ c: Canvas) {
-        let items = text.hosted.emoji
-        for (item, picture) in zip(items, emoji(items, of: e, at: text.origin, tint: text.hosted.emojiInk)) where !item.spoiler {
-            draw(picture, named: item.id, of: e, c, item.rect.offsetBy(dx: text.origin.x, dy: text.origin.y))
-        }
-    }
-
-    func draw(_ text: HostedText, at origin: CGPoint, ink base: Ink, _ c: Canvas, tiles: [HostedText.Tile]? = nil) {
-        if let tiles {
-            for tile in tiles { _ = c.image(tile.picture.id, tile.frame, picture: tile.frame, Radii(), time: 0, tint: nil) }
-        } else {
-            text.draw(on: c, at: origin, type: type, current: base)
-        }
-        cover(text.spoilers.map { $0.offsetBy(dx: origin.x, dy: origin.y) }, c, text.spoilerInk ?? base)
-    }
-}
-
 #if LOOM_PORTABLE
 @_spi(LoomDesktop) import LoomUI
 

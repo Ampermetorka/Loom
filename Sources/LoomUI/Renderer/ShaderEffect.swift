@@ -177,8 +177,6 @@ final class EffectClock {
 }
 
 extension Painter {
-    func shownEffectFrames(_ e: Element) -> Int { effectClock(e, starts: false)?.frames ?? 0 }
-
     fileprivate func effectClock(_ e: Element, starts: Bool) -> EffectClock? {
         let id = ObjectIdentifier(e)
         if let known = effectClocks[id], known.owner === e { return known }

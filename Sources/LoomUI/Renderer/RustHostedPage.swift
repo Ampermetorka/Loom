@@ -48,8 +48,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     func followKeys() { keyTarget = target([.string("keyboardFocus")]) }
     private(set) var frameRevision: UInt64?
     var isAwake = true, framesCurrent = false, wheelFrames = false
-    private var landing: [ElementLink] = [], skipsEntrances = false, pulsed: [(row: ElementLink, start: Double)] = []
+    private var landing: [ElementLink] = [], skipsEntrances = false
     private var concealed: [ElementLink] = [], hasAirborne = false, concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
+    private var hostPress: ElementLink?
     private var heldPagers: [ObjectIdentifier: Bool] = [:], pagerStepped = false
     private var pinTable: (scroll: Int, table: (LoomPinRows, [CGFloat]))?
     private var pins: [UInt64: Element] = [:], pinEntriesRead: [LoomRowPinEntry]?
@@ -708,7 +709,12 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return reply?.rect()
     }
 
-    func hold(_ e: Element?) { holds.append((e?.link, clock.now)) }
+    func hold(_ element: Element, pressed: Bool) -> Bool {
+        guard pressed || hostPress?.element === element else { return false }
+        hostPress = pressed ? element.link : nil
+        holds.append((hostPress, clock.now))
+        return true
+    }
 
     func giveHolds() -> Bool {
         guard !holds.isEmpty else { return true }
@@ -734,17 +740,22 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return changes == 0 || tick()
     }
 
-    func followHost(_ pulses: Pulses) -> Bool {
+    func followHost(_ screen: Screen) -> Bool {
         skipsEntrances = false
-        let running = pulses.running, new = running.filter { pulse in !pulsed.contains { $0.row === pulse.row && $0.start == pulse.start } }
-        pulsed = running
-        guard !landing.isEmpty || !new.isEmpty else { return true }
+        guard !landing.isEmpty || !screen.focusPulses.isEmpty else { return true }
         var known: [ObjectIdentifier: [Value]] = [:]
         let ways = landing.compactMap { $0.element.flatMap { runtime.pagePath(to: $0, &known) }.map(Value.list) }
         landing = []
         if !ways.isEmpty, observe([.string("landMotions"), .list(ways)]) == nil { return false }
-        let signs = new.compactMap { pulse in pulse.row.element.map { Value.list([.int(0), .string($0.style.id), .double(pulse.start)]) } }
-        return signs.isEmpty ? tick() : pointOut(signs)
+        guard !screen.focusPulses.isEmpty else { return tick() }
+        let pulses = screen.focusPulses
+        screen.focusPulses = []
+        let signs = pulses.compactMap { pulse in pulse.target.element.map { Value.list([.int(0), .string($0.style.id), .double(pulse.start)]) } }
+        if signs.isEmpty { return tick() }
+        if pointOut(signs) { return true }
+        let pending = pulses.filter { pulse in !screen.focusPulses.contains { $0.target === pulse.target } }
+        screen.focusPulses += pending
+        return false
     }
 
     func pointOut(_ signs: [Value]) -> Bool {
@@ -885,6 +896,13 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 }
 
 extension Screen {
+    public func pulse(_ element: Element, since: TimeInterval) {
+        let target = element.link
+        focusPulses.removeAll { $0.target === target }
+        focusPulses.append((target, clock.now - LoomHostClock.now + since))
+        requestHostFrame(184)
+    }
+
     public func revealRow(_ id: String, scale: CGFloat, animated: Bool, flash: Bool) -> Bool {
         if hostedPage == nil, let view = hostingView, updateHostedPage(view.bounds.size, scale: scale, time: clock.now) != nil { return false }
         guard let page = hostedPage, page.settle(), var reply = page.observe([.string("revealRow"), .string(id), .double(scale), .bool(animated), .bool(flash)]),
@@ -953,8 +971,7 @@ extension Screen {
             guard pins.update(self, on: held, again: { held.collectingPins = true; return step() }) else { return failure("pinned views") }
         }
         guard held.conceal(in: self, flights: painter.flights), held.giveHolds() else { return failure("views that the app hides or holds") }
-        painter.pulses.removeSettled(at: time)
-        guard held.followHost(painter.pulses), held.giveGlassPresses(of: self) else { return failure("effects") }
+        guard held.followHost(self), held.giveGlassPresses(of: self) else { return failure("effects") }
         if let selection = painter.selection {
             if runtime.hasPendingChanges { _ = runtime.flush() }
             if !fieldIsVisible(selection.element) || selection.element?.style.selectable != true || selection.element.map({ type.selectable($0).text.utf8.elementsEqual(selection.text.utf8) }) != true {

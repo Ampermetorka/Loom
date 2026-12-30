@@ -8,7 +8,7 @@ extension Screen {
     private func isReadable(_ sensitive: Bool) -> Bool { !(isOutsideAccess && !hidesHostedViews || isWithheld(sensitive)) }
 
     #if LOOM_PORTABLE
-    func finishRustPage(at time: Double, on canvas: Canvas) {
+    func finishRustPage(at time: Double) {
         answerRustWishes()
         if LoomSwiftTrial.rustOnly, Self.rustTypist == nil { publish() } else { publishRustField() }
         if parent == nil { (GlassHost.size, GlassHost.scale) = (size, scale) }

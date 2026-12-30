@@ -1,6 +1,6 @@
 #if LOOM_CAPTURE
 @testable import LoomDesktop
-@testable import LoomRenderer
+@_spi(LoomDesktop) @testable import LoomRenderer
 import LoomCompiler
 import LoomCore
 import LoomUI

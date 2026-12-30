@@ -46,12 +46,8 @@ final class CodeFieldTests: DesktopTextTestCase {
     private func cells(_ screen: Screen, _ field: Element) -> String {
         time += 1
         screen.frame(size, scale: 1, time: time)
-        if screen.drawsRustPage {
-            guard var cells = screen.hostedPage?.observe([.string("codeCells"), .string(field.style.id), .double(time + 1)]) else { return "" }
-            return (0..<4).map { _ in cells.byte().map { $0 == .max ? "_" : String($0) } ?? "" }.joined()
-        }
-        guard let digits = (field.renderObject as? Look)?.digits else { return "" }
-        return (0..<4).map { cell in digits.digits(in: cell, at: time + 1).filter { $0.pose.opacity == 1 }.map { String($0.text) }.first ?? "_" }.joined()
+        guard screen.drawsRustPage, var cells = screen.hostedPage?.observe([.string("codeCells"), .string(field.style.id), .double(time + 1)]) else { return "" }
+        return (0..<4).map { _ in cells.byte().map { $0 == .max ? "_" : String($0) } ?? "" }.joined()
     }
 
     private func focused(_ screen: Screen, _ field: Element) -> Int? {

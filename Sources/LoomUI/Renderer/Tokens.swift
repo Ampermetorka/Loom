@@ -1,5 +1,4 @@
 import CLoomBridge
-import CLoomHost
 import Foundation
 import LoomCore
 import LoomUI
@@ -16,14 +15,6 @@ final class TokenList {
     }
 
     let link: ElementLink
-    var markers: Value?
-    var drawing: OpaquePointer?
-    var image = LoomPageImage()
-
-    deinit {
-        if let drawing { loom_tokens_close(drawing) }
-        if image.ticket != 0 { loom_image_close_derived(LoomDerivedImage(id: image.id, ticket: image.ticket)) }
-    }
 
     typealias Hit = LoomTokenHit<Token>
 
@@ -31,10 +22,8 @@ final class TokenList {
     fileprivate let strip: LoomChipStrip
     var input: CGRect { strip.input.tokenRect }
     var height: CGFloat { strip.height }
-    var query = ""
-    var typed: String?
     var removed: Set<UInt32> = []
-    func presented() { (typed, removed) = (nil, []) }
+    func presented() { removed.removeAll() }
     private let source: Value
     let width: CGFloat
     private let mirrored: Bool
@@ -42,8 +31,6 @@ final class TokenList {
     init(_ e: Element, _ type: Typesetter, width: CGFloat, after old: TokenList?) {
         link = e.link
         source = e.style.steps
-        drawing = old?.drawing
-        old?.drawing = nil
         self.width = width
         let mirrored = e.rightToLeft
         self.mirrored = mirrored
@@ -110,58 +97,13 @@ final class TokenList {
 
 extension Typesetter {
     func tokens(_ e: Element, width: CGFloat) -> TokenList {
-        let old = e.textLayout as? TokenList, text = e.style.text
-        if let old, old.suits(e, width: width) { old.query = text; return old }
+        let old = e.textLayout as? TokenList
+        if let old, old.suits(e, width: width) { return old }
         let shown = (e.renderObject as? Look)?.fieldContent as? TokenList
         let made = TokenList(e, self, width: width, after: old ?? (shown?.link === e.link ? shown : nil))
-        made.query = text
         e.textLayout = made
-        if !LoomSwiftTrial.rustOnly, let old, made.strip.added { grown.append((e, (old.typed ?? old.query) == text, old.overflow(e))) }
         return made
     }
 
     func tokens(_ e: Element) -> TokenList { tokens(e, width: max(0, e.frame.width - e.style.padding.horizontal)) }
-}
-
-extension Painter {
-    func tokens(_ e: Element, _ look: Look, _ c: Canvas, _ bounds: CGRect, input: (Canvas) -> Void) {
-        let list = type.tokens(e), s = e.style
-        list.presented()
-        e.contentSize = CGSize(width: bounds.width, height: list.height + s.padding.vertical)
-        if e.scrollOffset.y > e.maxScrollOffset { e.scrollOffset.y = e.maxScrollOffset }
-        if !s.stripWheel { c.fill(bounds, Radii(10).clamped(bounds.size), palette.ink(.token("surface"), "surface")) }
-        let origin = list.origin(e)
-        look.fieldContent = list
-        if list.drawing == nil { list.drawing = loom_tokens_open() }
-        let accent = palette.ink(.token("accent"), "accent"), red = palette.ink(.token("red"), "red"), text = palette.ink(.token("accentText"), "accentText")
-        let chosen = palette.colors["accentSelect"] ?? accent.shaded(0.85), chosenRed = Ink(red.r + 0.1, red.g + 0.1, red.b + 0.1, red.a)
-        let clear = LoomSearchFieldIcons<SearchIcon>.clearImage(themeImage: searchImage, glyph: .glyph(.clear, text)).tinted(text.faded(0.7))
-        c.clipping(bounds, Radii()) { clipped in
-            guard let drawing = list.drawing else { return input(clipped) }
-            if list.markers != s.markers {
-                let failed = Set((s.markers.asList ?? []).compactMap(\.asInt))
-                let chips = list.tokens.map { token in
-                    let label = token.label, lead = label.lead(0, width: label.size.width, align: .start)
-                    return LoomChip(id: Int64(token.id), part: token.part, block: label.id, x: token.frame.minX, y: token.frame.minY, width: token.frame.width,
-                                    label: token.text.x - token.frame.minX + lead, baseline: token.text.y - token.frame.minY + (label.baselines.first ?? 0),
-                                    clear: token.clear.minX - token.frame.minX, failed: failed.contains(token.id))
-                }
-                loom_tokens_set(drawing, chips, chips.count, list.width, time, reducesMotion)
-                list.markers = s.markers
-            }
-            if case let .image(name, _) = clear, list.image.id == 0 {
-                list.image = images.pageImage(name, mode: "fit", size: CGSize(width: 13, height: 13), scale: scale, current: text, painter: self)
-            }
-            for clip in clipped.clips {
-                let r = clip.rect, k = clip.radii
-                loom_tokens_clip(drawing, r.minX, r.minY, r.maxX, r.maxY, k.tl, k.tr, k.br, k.bl, k.isSmooth)
-            }
-            let colors = LoomChipColors(accent: accent.packed, selected: chosen.packed, red: red.packed, selected_red: chosenRed.packed, text: text.packed, clear: text.faded(0.7).packed)
-            let t = clipped.t
-            if t.zoom == nil { loom_tokens_basis(drawing, t.a, t.b, t.c, t.d) }
-            if loom_tokens_paint(drawing, t.tx, t.ty, bounds.width, bounds.height, origin.x, origin.y,
-                                 t.zoom ?? 1, clipped.alpha, time, reducesMotion, 0, colors, list.image.id) { again(1.0 / 60) }
-            input(clipped)
-        }
-    }
 }

@@ -82,13 +82,11 @@ extension PicturePixels: LoomInkBackend {
         guard let session = scene.session, let handle = session.handle?.id, let palette = try? Palette(scene.theme),
               let images = try? Images(icons: nil, media: nil) else { return .failed }
         images.wear(scene.theme)
+        images.inkPalette = palette
         let borrowsFonts = loom_ink_begin()
         defer { if borrowsFonts { loom_ink_end() } }
-        let painter = Painter(type: Typesetter(palette: palette, images: images), images: images, document: scene.document)
-        painter.isFixture = true
-        painter.scale = CGFloat(scale)
         let thread = Thread.current.threadDictionary, previous = thread[Images.inkKey]
-        thread[Images.inkKey] = painter
+        thread[Images.inkKey] = images
         defer { thread[Images.inkKey] = previous }
         if !scene.labels.isEmpty {
             var pending = scene.labels, labels: [Value] = []
@@ -105,7 +103,7 @@ extension PicturePixels: LoomInkBackend {
             }
         }
         var shown = false
-        let image = PictureSheet().draw(region.size, scale: scale, with: painter) { _ in
+        let image = PictureSheet().draw(region.size, scale: scale) { _ in
             shown = loom_host_page_public_picture(handle, Float(scene.frame.width), Float(scene.frame.height), Float(min(scale, 64)), -Float(region.minX), -Float(region.minY))
         }
         return shown ? image : .failed

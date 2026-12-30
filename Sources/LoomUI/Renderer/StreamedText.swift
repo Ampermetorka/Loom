@@ -40,20 +40,3 @@ public struct StreamedText {
         }
     }
 }
-
-extension Painter {
-    public func draw(_ stream: StreamedText, _ placed: Typesetter.Placed, _ e: Element, _ frame: CGRect, _ c: Canvas) {
-        if let old = stream.old {
-            let opacity = stream.outgoing(at: time), c = c.moved(Double(old.origin.x - frame.minX), Double(old.origin.y - frame.minY), opacity: opacity)
-            if opacity > 0 { c.clipped(to: c.t.area(old.suffix)) { draw(old.placed, e, $0) } }
-        }
-        guard c.t.isStraight else { return draw(placed, e, c) }
-        for strip in stream.strips(at: time, on: c) where !strip.area.isEmpty {
-            c.clipped(to: strip.area) { clipped in
-                var inner = clipped
-                inner.alpha *= strip.alpha
-                draw(placed, e, inner)
-            }
-        }
-    }
-}

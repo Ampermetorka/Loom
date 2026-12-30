@@ -540,25 +540,6 @@ void loom_access_character(uint8_t bytes, bool starts_word, float x, float width
 void loom_access_selection(uint32_t anchor_run, uint32_t anchor_character, uint32_t run, uint32_t character);
 void loom_host_redraw(uint32_t reason);
 void loom_host_drawing(void);
-typedef struct LoomTokens LoomTokens;
-typedef struct {
-    int64_t id;
-    uint32_t part, block;
-    double x, y, width, label, baseline, clear;
-    bool failed;
-} LoomChip;
-typedef struct { const LoomChip *_Nonnull data; size_t length; } LoomChips;
-typedef struct { uint32_t accent, selected, red, selected_red, text, clear; } LoomChipColors;
-LoomTokens *_Nullable loom_tokens_open(void);
-void loom_tokens_close(LoomTokens *_Nonnull field);
-void loom_tokens_update(LoomTokens *_Nonnull field, LoomChips chips, double width, double time, bool reduced);
-static inline void loom_tokens_set(LoomTokens *_Nonnull field, const LoomChip *_Nonnull chips, size_t count, double width, double time, bool reduced) {
-    loom_tokens_update(field, (LoomChips){chips, count}, width, time, reduced);
-}
-void loom_tokens_clip(LoomTokens *_Nonnull field, double left, double top, double right, double bottom,
-                      double tl, double tr, double br, double bl, bool smooth);
-bool loom_tokens_paint(LoomTokens *_Nonnull field, double x, double y, double width, double height, double left, double top,
-                       double zoom, double opacity, double time, bool reduced, uint32_t selected, LoomChipColors colors, uint32_t icon);
 void loom_host_page_fallback(const char *_Nonnull page, const char *_Nonnull reason);
 typedef struct LoomImageSamples LoomImageSamples;
 LoomImageSamples *_Nullable loom_samples_open(void);

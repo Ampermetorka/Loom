@@ -167,15 +167,6 @@ final class PaddedViewTests: XCTestCase {
         }
     }
 
-    func testARippleStartsUnderThePointerInsideTheView() throws {
-        let screen = try open("Image(\"\").frame(width: 80, height: 40).padding(leading: 40).ripple(.accent).onTap {}"), point = CGPoint(x: 70, y: 10)
-        screen.down(point, button: 0, clicks: 1, modifiers: 0)
-        let pressed = try XCTUnwrap(screen.hit(point) { $0.kind == .image }?.element)
-        let wave = try XCTUnwrap(screen.painter.ripples.current(pressed).first)
-        XCTAssertEqual(wave.center, CGPoint(x: 30, y: 10))
-        XCTAssertEqual(wave.reach, hypot(30, 30), accuracy: 0.001)
-    }
-
     func testAPaddedColorPickerTakesTheColorUnderThePointer() throws {
         func colors(_ modifier: String, _ x: Double) throws -> [String] {
             let screen = try open("ColorPicker(color: \"#2481cc\")\(modifier).onChange { emit(\"color\", newValue) }")

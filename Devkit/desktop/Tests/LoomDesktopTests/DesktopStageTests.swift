@@ -1,5 +1,5 @@
 @testable import LoomDesktop
-@_spi(PixelProof) @testable import LoomRenderer
+@_spi(PixelProof) @_spi(LoomDesktop) @testable import LoomRenderer
 import CLoomHost
 import LoomAudio
 import LoomCompiler
@@ -7399,58 +7399,19 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(taps(from: 91, to: 92), [.int(2), .int(1), .bool(false)])
     }
 
-    private func pulsing(_ source: String) throws -> (view: LoomView, painter: Painter) {
-        let view = try shownView(source, CGRect(x: 0, y: 0, width: 40, height: 40))
-        let screen = try XCTUnwrap(view.surface as? Screen), since = LoomHostClock.now - 0.25
-        view.pulseFocus(id: "row", since: since)
-        let pulse = try XCTUnwrap(screen.painter.pulses[try XCTUnwrap(view.element(id: "row"))])
-        XCTAssertEqual(screen.clock.now - pulse.start, LoomHostClock.now - since, accuracy: 0.2)
-        return (view, screen.painter)
-    }
-
-    func testAFocusPulseIsDrawnLikeTheSpringOfTheMacAndEnds() throws {
-        let (view, painter) = try pulsing("Rect().fill(\"#000000\").frame(width: 40, height: 40).opacity(0).id(\"row\")")
-        let row = try XCTUnwrap(view.element(id: "row")), start = try XCTUnwrap(painter.pulses[row]).start
-        func alpha(at passed: Double) throws -> Double {
-            painter.time = start + passed
-            return Double(try XCTUnwrap(view.snapshotImage(scale: 1)).pixels[20 * 40 * 4 + 20 * 4 + 3]) / 255
-        }
-        for (passed, share) in [(-1, 0), (0, 0), (0.05, 0.23223), (0.1, 0.54478), (0.25, 0.94203), (0.5, 1), (0.75, 0.94203), (0.9, 0.54478), (0.95, 0.23223), (1, 0)] {
-            XCTAssertEqual(try alpha(at: passed), 0.5 * share, accuracy: 0.005, "\(passed)")
-        }
+    func testAClosedPulsingViewAsksForNoFrames() throws {
+        let view = try shownView("Rect().fill(.accent).frame(width: 40, height: 40).opacity(0).id(\"row\")", CGRect(x: 0, y: 0, width: 40, height: 40))
         let screen = try XCTUnwrap(view.surface as? Screen)
-        var wake: Double? { screen.drawsRustPage ? screen.hostedPage?.nextWake : painter.wake }
+        let since = LoomHostClock.now - 0.25
+        view.pulseFocus(id: "row", since: since)
+        let start = try XCTUnwrap(screen.focusPulses.first?.start)
+        XCTAssertEqual(screen.clock.now - start, LoomHostClock.now - since, accuracy: 0.2)
         draw()
-        XCTAssertEqual(try XCTUnwrap(wake), 1.0 / 60, accuracy: 0.0001)
-        draw(after: 1)
-        XCTAssertTrue(painter.pulses.isEmpty)
-        XCTAssertNil(wake)
-        XCTAssertEqual(try alpha(at: 5), 0)
-    }
-
-    func testAFocusPulseThatIsStartedAgainGoesOnFromWhatIsShown() throws {
-        let (view, painter) = try pulsing("Rect().frame(width: 40, height: 40).id(\"row\")")
-        let row = try XCTUnwrap(view.element(id: "row"))
-        XCTAssertEqual(painter.pulses[row]?.from, 1)
-        view.pulseFocus(id: "row", since: LoomHostClock.now)
-        XCTAssertEqual(try XCTUnwrap(painter.pulses[row]).from, 0.53, accuracy: 0.03)
-    }
-
-    func testAFocusPulseOfARemovedRowOrViewAsksForNoFrames() throws {
-        let source = "state shown = true\nVStack { if shown { Rect().fill(.accent).frame(width: 40, height: 40).opacity(0).id(\"row\") } }"
-        let (view, painter) = try pulsing(source)
-        view.runtime.set("shown", .bool(false))
-        view.updateNow()
+        XCTAssertTrue(screen.focusPulses.isEmpty)
+        XCTAssertNotNil(screen.hostedPage?.nextWake(includingParts: true))
+        view.removeFromSuperview()
         draw()
-        XCTAssertNil(painter.wake)
-        draw(after: 1)
-        XCTAssertTrue(painter.pulses.isEmpty)
-
-        let removed = try pulsing(source).view
-        draw()
-        removed.removeFromSuperview()
-        draw()
-        XCTAssertNil(stage.screen.painter.wake)
+        XCTAssertNil(stage.screen.hostedPage?.nextWake(includingParts: true))
         XCTAssertTrue(stage.embeddedScreens.isEmpty)
     }
 
