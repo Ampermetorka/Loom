@@ -208,6 +208,56 @@ fn the_scrubber_stays_inside_the_bar_except_while_it_plays() {
 }
 
 #[test]
+fn the_scrubber_follows_the_image_name_including_an_empty_one() {
+    use loom_render::{geometry::Affine, page_images::{ImageAsset, PageImages}};
+
+    let mut screen = open_in(&bar(r#"["scrubber": icon]"#, ""), r#"state icon = "dot""#, surface(200., 40.));
+    let mut images = PageImages::default();
+    for icon in ["dot", "next", "", "missing", "dot"] {
+        screen.set("icon", Input::Text(icon));
+        screen.settle();
+        let page = screen.page.snapshot().unwrap();
+        let mut names = Vec::new();
+        images.prepare(&page, Affine::IDENTITY, |request| {
+            names.push(request.name.to_string());
+            let asset = ImageAsset { handle: 1, size: DOT, tint: request.tint_rgba, time: 0., grows: 1., viewport: None };
+            Ok((request.name != "missing").then_some(asset))
+        }).unwrap();
+        let mut pictures = images.placed_pictures().flatten();
+        if icon.is_empty() {
+            assert!(names.is_empty());
+        } else {
+            assert_eq!(names, [icon]);
+            if icon != "missing" {
+                assert_eq!(pictures.next().unwrap().shape.frame, at(44., 14., 12., 12.));
+            }
+        }
+        assert!(pictures.next().is_none());
+    }
+}
+
+#[test]
+fn changing_the_paint_alone_updates_all_four_parts_of_the_bar() {
+    let options = r#"["fetching": 0.9, "preview": 0.6, "fetchingColor": fetched, "previewColor": preview]"#;
+    let state = r##"state ink = "#ff0000"
+        state track = "#00ff00"
+        state fetched = "#0000ff"
+        state preview = "#ffffff""##;
+    let mut screen = open_in(&bar(options, ".tint(ink).background(track)"), state, surface(200., 40.));
+    let colors = |screen: &Screen| screen.fills().into_iter().map(|(_, color)| color).collect::<Vec<_>>();
+    let red = [1., 0., 0., 1.];
+    let green = [0., 1., 0., 1.];
+    let blue = [0., 0., 1., 1.];
+    let white = [1.; 4];
+    assert_eq!(colors(&screen), [green, blue, white, red]);
+    screen.set("track", Input::Text("#ff0000"));
+    screen.set("fetched", Input::Text("#00ff00"));
+    screen.set("preview", Input::Text("#0000ff"));
+    screen.set("ink", Input::Text("#ffffff"));
+    assert_eq!(colors(&screen), [red, green, blue, white]);
+}
+
+#[test]
 fn right_to_left_the_bar_is_mirrored() {
     let colored = bar(r#"["align": "center"]"#, ".tint(.red).background(.blue)");
     let mut screen = open_in(&colored, "", Surface { right_to_left: true, ..surface(200., 40.) });
@@ -256,6 +306,49 @@ fn playback_follows_the_media_clock_speed_and_seek_and_stops_at_its_end() {
     assert_eq!(screen.width_at(600.), 50.);
     screen.set("clock", Null);
     assert_eq!(screen.width_at(601.), 50.);
+}
+
+#[test]
+fn resizing_a_bar_without_a_begin_keeps_its_clock_even_after_it_finishes() {
+    let source = r#"
+        state progress = 0
+        Slider(progress, lineWidth: 4).linear([:]).playback(["duration": 30])
+            .fillWidth().frame(height: 20).id("bar")"#;
+    let mut screen = Screen::open(source, surface(200., 20.));
+    assert_eq!(screen.width_at(0.), 0.);
+    assert_eq!(screen.width_at(6.), 40.);
+    screen.surface.viewport.width = 300.;
+    assert_eq!(screen.width_at(10.), 100.);
+    assert!(screen.wait().is_some());
+    for (time, value) in [(31., 0.9), (32., 1.)] {
+        screen.set_at(time, "progress", Input::Double(value));
+        assert_eq!(screen.width_at(time), 300.);
+        assert_eq!(screen.wait(), None);
+    }
+}
+
+#[test]
+fn a_playing_bar_updates_the_ranges_and_preview_when_its_value_changes() {
+    let mut screen = open(&bar(r#"["ranges": [[0, 0.3]], "preview": 0.5]"#, r#".playback(["duration": 100])"#));
+    for (time, ranges, preview) in [(10., 1, true), (20., 1, true), (40., 0, true), (45., 0, true), (60., 0, false)] {
+        screen.set_at(time, "at", Input::Double(time / 100.));
+        assert_eq!(screen.width_at(time), time * 2.);
+        let shown = screen.bar();
+        assert_eq!(shown.ranges.len(), ranges);
+        assert_eq!(shown.preview.is_some(), preview);
+    }
+}
+
+#[test]
+fn a_paused_bar_keeps_its_offset_when_it_comes_back_on_screen() {
+    let mut screen = scrolled(r#"
+        Slider(0.8, lineWidth: 4).linear([:]).playback(["duration": 1000, "offset": 100, "speed": 0])
+            .frame(width: 200, height: 40).id("bar")"#);
+    for (time, offset) in [(1., 60.), (10., 100.), (90., 60.)] {
+        screen.scroll_to(offset);
+        assert_eq!(screen.width_at(time), 20.);
+        assert_eq!(screen.wait(), None);
+    }
 }
 
 #[test]

@@ -2853,13 +2853,6 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
     }
 }
 
-final class BarLayer: LoomLayer {
-    let track = CALayer()
-    let fill = CALayer()
-    let knob = CALayer()
-    private(set) var linear: LoomLinearBar?
-}
-
 enum SpinnerLayer {
     private static var frameCache = LoomSpinnerFrames<CGImage>()
     static func purgeFrames() {

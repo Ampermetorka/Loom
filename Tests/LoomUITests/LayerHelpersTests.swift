@@ -31,15 +31,12 @@ final class LayerHelpersTests: XCTestCase {
     }
 
     func testQuietAndActionlessLayerDelegatesSuppressImplicitActions() throws {
-        let layers: [CALayer] = [LoomLensLayers.plain(), LoomLinearBar.plain()]
+        let layer = LoomLensLayers.plain()
         if let blur = LoomVariableBlur(radius: 12) {
             try assertSuppressesActions(blur.layer.delegate)
         }
-
-        for layer in layers {
-            try assertSuppressesActions(layer.delegate)
-            XCTAssertTrue(layer.delegate === LoomActionlessDelegate.shared)
-        }
+        try assertSuppressesActions(layer.delegate)
+        XCTAssertTrue(layer.delegate === LoomActionlessDelegate.shared)
     }
 
     func testALensFrameSetAtOnceEqualsItsTwoSeparateUpdates() {

@@ -21,93 +21,57 @@ final class ProgressTests: XCTestCase {
         }
         XCTAssertEqual(LoomLinearOptions.playback(.record(["duration": .int(10), "seek": .double(2.9)]))?.seek, 2)
     }
+}
 
-    func testLinearPlaybackResumesWhenTheViewReturnsToAWindow() throws {
-        let v = try view("""
-        ZStack { Slider(0.1, min: 0, max: 1, lineWidth: 4).linear(["round": true]).playback(["duration": 1000, "offset": 100]).frame(width: 200, height: 20).id("s") }
-        """)
-        let bar = try XCTUnwrap((v.element(id: "s")?.renderObject as? BarLayer)?.linear)
-        let progress = try XCTUnwrap(bar.container.sublayers?.last)
-        XCTAssertNotNil(progress.animation(forKey: LoomLinearBar.widthKey))
-        progress.removeAllAnimations()
-        let window = makeWindow(v)
-        let a = try XCTUnwrap(progress.animation(forKey: LoomLinearBar.widthKey) as? CABasicAnimation)
-        XCTAssertEqual(a.timeOffset, 100)
-        XCTAssertGreaterThan(a.beginTime, 0)
-        window.contentView = nil
-        window.close()
-    }
-
-    func testLinearPlaybackWithoutABeginKeepsItsStartWhenTheWidthChanges() throws {
-        let bar = LoomLinearBar()
-        var time: CFTimeInterval = 1000
-        bar.now = { time }
-        bar.motion(playback: .record(["duration": .double(30)]), fraction: 0, lineWidth: 4, bounds: CGRect(x: 0, y: 0, width: 200, height: 20), scale: 1, curve: nil)
-        time += 10
-        bar.layout(bounds: CGRect(x: 0, y: 0, width: 300, height: 20), scale: 1)
-        let progress = try XCTUnwrap(bar.container.sublayers?.last)
-        let a = try XCTUnwrap(progress.animation(forKey: LoomLinearBar.widthKey) as? CABasicAnimation)
-        XCTAssertEqual(a.beginTime, 1000)
-    }
-
-    func testLinearPlaybackWithoutABeginDoesNotRunAgainAfterItsEnd() throws {
-        let bar = LoomLinearBar()
-        var time: CFTimeInterval = 1000
-        bar.now = { time }
-        let bounds = CGRect(x: 0, y: 0, width: 200, height: 20)
-        for (elapsed, fraction) in [(0, 0), (31, 0.9), (32, 1)] as [(CFTimeInterval, CGFloat)] {
-            time = 1000 + elapsed
-            bar.motion(playback: .record(["duration": .double(30)]), fraction: fraction, lineWidth: 4, bounds: bounds, scale: 1, curve: nil)
-        }
-        let progress = try XCTUnwrap(bar.container.sublayers?.last)
-        XCTAssertNil(progress.animation(forKey: LoomLinearBar.widthKey))
-        XCTAssertFalse(bar.isPlaying)
-    }
-
-    func testALinearBarGlidesWithACurveAndStopsWithoutOne() throws {
-        let bar = LoomLinearBar(), curve = LoomCurve(kind: .timing("linear"), duration: 0.3, delay: 0)
-        let progress = try XCTUnwrap(bar.container.sublayers?.last)
-        func move(_ fraction: CGFloat, _ curve: LoomCurve?, playback: Value = .null) -> CABasicAnimation? {
-            bar.motion(playback: playback, fraction: fraction, lineWidth: 4, bounds: CGRect(x: 0, y: 0, width: 200, height: 20), scale: 1, curve: curve)
-            return progress.animation(forKey: LoomLinearBar.widthKey) as? CABasicAnimation
-        }
-        XCTAssertNil(move(0.2, curve))
-        let glide = try XCTUnwrap(move(0.8, curve))
-        XCTAssertEqual(glide.keyPath, "bounds.size.width")
-        XCTAssertEqual(glide.fromValue as? Double, 40)
-        XCTAssertEqual(glide.toValue as? Double, 160)
-        XCTAssertEqual(glide.duration, 0.3)
-        XCTAssertNil(move(0.5, nil))
-        XCTAssertEqual(progress.bounds.width, 100)
-        XCTAssertNil(move(0.5, curve))
-        XCTAssertEqual(move(0.5, curve, playback: .record(["duration": .double(30)]))?.toValue as? Double, 200)
-        XCTAssertEqual(progress.bounds.width, 200)
-    }
-
-    func testTheScrubberOfALinearBarSlidesInAFifthOfASecond() throws {
-        let context = try XCTUnwrap(CGContext(data: nil, width: 12, height: 6, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        let picture = try XCTUnwrap(context.makeImage()), host = LoomLayer(), bar = LoomLinearBar()
-        bar.attach(to: host)
-        let scrubber = try XCTUnwrap(host.sublayers?.last)
-        func move(_ fraction: CGFloat, _ curve: LoomCurve?) -> CABasicAnimation? {
-            var style = Style()
-            style.linear = .record(["scrubber": .string("dot")])
-            bar.configure(style, theme: .light, fraction: fraction, lineWidth: 4, bounds: CGRect(x: 0, y: 0, width: 200, height: 20), scale: 1, curve: curve, images: { _ in picture })
-            return scrubber.animation(forKey: LoomLinearBar.positionKey) as? CABasicAnimation
-        }
-        XCTAssertNil(move(0.2, nil))
-        XCTAssertEqual(scrubber.frame, CGRect(x: 34, y: 7, width: 12, height: 6))
-        let slide = try XCTUnwrap(move(0.8, .spring(response: 0.5, bounce: 0)))
-        XCTAssertEqual((slide.fromValue as? NSValue)?.pointValue, CGPoint(x: 34, y: 7))
-        XCTAssertEqual((slide.toValue as? NSValue)?.pointValue, CGPoint(x: 154, y: 7))
-        XCTAssertEqual(slide.duration, 0.2)
-        XCTAssertEqual(slide.timingFunction, CAMediaTimingFunction(name: .linear))
-        XCTAssertNil(move(0.2, nil))
-    }
+func linearBarState(_ view: LoomView, id: String) throws -> (progress: CGFloat, wait: Double) {
+    let page = try XCTUnwrap(view.rustPage)
+    page.flushPendingSync()
+    var bar = try XCTUnwrap(page.observe([.string("linearBar"), .string(id)]))
+    let wait = try XCTUnwrap(bar.double())
+    XCTAssertEqual(bar.byte(), 0)
+    XCTAssertEqual(bar.byte(), 0)
+    XCTAssertEqual(bar.count(), 0)
+    let track = try XCTUnwrap(bar.rect()), fill = try XCTUnwrap(bar.rect())
+    return (fill.width / track.width, wait)
 }
 
 #if DEBUG && os(macOS)
 final class RustPageProgressTests: RustPageTestCase {
+    func testLinearPlaybackResumesWhenTheViewReturnsToAWindow() throws {
+        _ = try playPage("""
+        VStack(spacing: 0) {
+            Slider(0.8, lineWidth: 4).linear([:]).playback(["duration": 100, "offset": 10]).frame(width: 200, height: 20).id("playing")
+            Slider(0.8, lineWidth: 4).linear([:]).playback(["duration": 100, "offset": 10, "speed": 0]).frame(width: 200, height: 20).id("paused")
+        }
+        """, size: CGSize(width: 200, height: 40)) { hand in
+            func checkPaused() throws {
+                let paused = try linearBarState(hand.view, id: "paused")
+                XCTAssertEqual(paused.progress, 0.1, accuracy: 0.001)
+                XCTAssertEqual(paused.wait, -1)
+            }
+            let window = try XCTUnwrap(hand.view.window)
+            let before = try linearBarState(hand.view, id: "playing")
+            XCTAssertEqual(before.progress, 0.1, accuracy: 0.03)
+            XCTAssertGreaterThan(before.wait, 0)
+            try checkPaused()
+            window.contentView = nil
+            hand.showFrame()
+            window.contentView = hand.view
+            hand.showFrame()
+            let back = try linearBarState(hand.view, id: "playing")
+            XCTAssertGreaterThanOrEqual(back.progress, before.progress)
+            XCTAssertGreaterThan(back.wait, 0)
+            let deadline = Date().addingTimeInterval(3)
+            var progress = back.progress
+            while progress == back.progress && Date() < deadline {
+                hand.showFrame()
+                progress = try linearBarState(hand.view, id: "playing").progress
+            }
+            XCTAssertGreaterThan(progress, back.progress)
+            try checkPaused()
+        }
+    }
+
     private let rings = """
     state p = 0.1
     ScrollView {

@@ -7,6 +7,7 @@ use loom_runtime::{
     display::{Grid, Step},
     model::{Frame, Value},
     page::Surface,
+    session::Input,
 };
 
 fn shot(parts: &str) -> Picture {
@@ -51,15 +52,47 @@ fn a_click_on_a_padded_slider_follows_its_track() {
     }
 }
 
+#[test]
+fn a_click_follows_a_rotated_track_with_padding_on_one_side() {
+    let source = r##"state v = 50.0
+        VStack { Slider(value: $v, min: 0, max: 100).tint("#ff0000").background("#0000ff").padding(leading: 40).frame(width: 240).rotation(90).margin(120) }"##;
+    let mut screen = Screen::open(source, surface(400., 500.));
+    let track = frames(&screen)[0];
+    let x = track.x + track.width / 2.;
+    let y = track.y + track.height / 2. - 50.;
+    let picture = screen.picture();
+    assert_eq!(picture.pixels[y as usize * picture.width + x as usize], [0, 0, 255, 255]);
+    screen.click(x, y);
+    let Value::Double(value) = screen.value("v") else { panic!("{:?}", screen.value("v")) };
+    assert!(near(value, 25., 0.5), "{value}");
+}
+
 fn frame(x: f64, y: f64, width: f64, height: f64) -> Frame {
     Frame { x, y, width, height }
+}
+
+fn frames(screen: &Screen) -> Vec<Frame> {
+    screen.fills().into_iter().map(|(shell, _)| shell.frame).collect()
 }
 
 fn drawn(control: &str, width: f64, height: f64, scale: f64) -> Vec<Frame> {
     let grid = Grid { factor: 1., backing: scale };
     let source = format!("VStack(spacing: 0) {{ {control}.frame(width: {width:?}, height: {height:?}) }}");
-    let screen = Screen::open(&source, Surface { grid, ..surface(width, height) });
-    screen.fills().into_iter().map(|(shell, _)| shell.frame).collect()
+    frames(&Screen::open(&source, Surface { grid, ..surface(width, height) }))
+}
+
+#[test]
+fn padding_insets_the_slider_and_progress_bar() {
+    let source = r#"state v = 50.0
+        VStack(spacing: 0) {
+            Slider(value: $v, min: 0, max: 100).padding(10).frame(width: 220)
+            Progress(0.5).padding(10).frame(width: 220)
+        }"#;
+    let screen = Screen::open(source, surface(220., 68.));
+    assert_eq!(frames(&screen), [
+        frame(10., 19., 200., 4.), frame(10., 19., 100., 4.), frame(99., 10., 22., 22.),
+        frame(10., 52., 200., 6.), frame(10., 52., 100., 6.),
+    ]);
 }
 
 #[test]
@@ -76,11 +109,49 @@ fn a_progress_bar_is_as_tall_as_the_view_and_has_no_knob() {
 }
 
 #[test]
+fn a_progress_bar_replacing_a_slider_drops_the_knob() {
+    let source = r#"state slider = true
+        state bar = false
+        state v = 0.5
+        VStack(spacing: 10) {
+            if slider { Slider(v).frame(width: 200, height: 20).id("s") }
+            if bar { ProgressBar(value: 0.5).frame(width: 200, height: 4).id("p") }
+        }"#;
+    let mut screen = Screen::open(source, surface(200., 20.));
+    assert_eq!(frames(&screen)[2], frame(90., 0., 20., 20.));
+    screen.set("slider", Input::Bool(false));
+    assert!(screen.page.named_instance("s").is_none());
+    screen.set("bar", Input::Bool(true));
+    assert_eq!(frames(&screen), [frame(0., 8., 200., 4.), frame(0., 8., 100., 4.)]);
+}
+
+#[test]
 fn a_track_slider_ends_on_a_pixel() {
     for (scale, y, width) in [(1., 8., 33.), (2., 8.5, 33.5), (3., 8. + 1. / 3., 33. + 1. / 3.)] {
         let shown = drawn("Slider(0.335, lineWidth: 3)", 100., 20., scale);
         let expected = [frame(0., y, 100., 3.), frame(0., y, width, 3.), frame(width - 10., 0., 20., 20.)];
         assert_eq!(shown[..3], expected, "{scale}");
+    }
+}
+
+#[test]
+fn a_track_slider_resnaps_the_fill_and_knob_when_the_scale_changes() {
+    let source = r#"state v = 0.37
+        VStack { Slider(v, lineWidth: 3).frame(height: 20).fillWidth() }.padding(h: 20)"#;
+    let mut screen = Screen::open(source, surface(401., 20.));
+    for (scale, y, width) in [(2., 8.5, 133.5), (1., 8., 133.)] {
+        screen.surface.grid.backing = scale;
+        screen.frame();
+        assert_eq!(frames(&screen), [
+            frame(20., y, 361., 3.), frame(20., y, width, 3.),
+            frame(10. + width, 0., 20., 20.), frame(11. + width, 1., 18., 18.),
+        ]);
+        assert_eq!(screen.fills()[0].0.radii, [1.5; 4]);
+    }
+    for (value, x) in [(0., 20.), (0.01, 20.), (1., 361.)] {
+        screen.set("v", Input::Double(value));
+        let shapes = frames(&screen);
+        assert_eq!(shapes[shapes.len() - 2].x, x);
     }
 }
 
@@ -94,7 +165,89 @@ fn a_small_knob_moves_between_the_ends_of_its_track() {
     }
     assert_eq!(shown(0.25, ".origin(0.5)")[3], frame(45.75, 3., 17., 17.));
     assert_eq!(shown(0.5, ""), [frame(8.5, 11., 183., 2.), frame(8.5, 11., 91.5, 2.), frame(91.5, 3., 17., 17.)]);
+    assert_eq!(drawn("Slider(25, min: 0, max: 100, knob: 17)", 117., 26., 1.), [
+        frame(8.5, 12., 100., 2.), frame(8.5, 12., 25., 2.), frame(25., 4., 17., 17.),
+    ]);
     assert_eq!(drawn("Slider(1.0, knob: 30)", 20., 20., 1.)[0].width, 1.);
+}
+
+#[test]
+fn turning_a_slider_vertical_removes_the_origin_tick() {
+    let source = r#"state up = false
+        state v = 0.8
+        VStack { Slider(value: $v, knob: 12, origin: 0.5, vertical: up).frame(width: 30, height: 100) }"#;
+    let mut screen = Screen::open(source, surface(30., 100.));
+    assert_eq!(frames(&screen)[2], frame(13., 44., 4., 12.));
+    screen.set("up", Input::Bool(true));
+    assert_eq!(frames(&screen), [frame(13., 15., 4., 70.), frame(13., 29., 4., 56.), frame(0., 14., 30., 30.)]);
+}
+
+fn bipolar() -> Screen {
+    let source = r##"state v = 50
+        Slider(v, min: -100, max: 100, knob: 17, origin: 0).tint("#0000ff").background("#00ff00")
+            .onChange { v = round(newValue); emit("set", v) }
+            .onScrub { if phase != "hover" { emit("scrub", phase) } }
+            .frame(width: 217, height: 26)"##;
+    Screen::open(source, surface(217., 26.))
+}
+
+#[test]
+fn the_tick_and_fill_share_the_tint_on_both_sides_of_the_origin() {
+    let mut screen = bipolar();
+    for (value, x, width, knob) in [(50., 108.5, 50., 150.), (-100., 8.5, 100., 0.)] {
+        screen.set("v", Input::Double(value));
+        assert_eq!(frames(&screen), [
+            frame(8.5, 12., 200., 2.), frame(x, 12., width, 2.),
+            frame(106.5, 7., 4., 12.), frame(knob, 4., 17., 17.),
+        ]);
+        let blue = [0., 0., 1., 1.];
+        let fills = screen.fills();
+        let colors: Vec<_> = fills.iter().map(|(_, color)| *color).collect();
+        assert_eq!(colors, [[0., 1., 0., 1.], blue, blue, [1.; 4]]);
+        let commands = &screen.page.snapshot().unwrap().display.drawing().unwrap().commands;
+        let shadow = commands.iter().find_map(|command| match command.step {
+            Step::Shadow { shell, offset, radius, color } => Some((shell, offset, radius, color)),
+            _ => None,
+        });
+        assert_eq!(shadow, Some((fills[3].0, [0., 0.5], 0.75, [0., 0., 0., 0.5])));
+    }
+}
+
+#[test]
+fn the_knob_drags_across_the_origin_and_a_double_click_resets_it() {
+    let mut screen = bipolar();
+    screen.down(8.5, 13.);
+    assert_eq!(screen.take(), ["scrub start", "set -100"]);
+    screen.drag_to(158.5, 13.);
+    assert_eq!(screen.take(), ["set 50"]);
+    screen.drag_to(400., 13.);
+    assert_eq!(screen.take(), ["set 100"]);
+    screen.up(400., 13.);
+    assert_eq!(screen.take(), ["set 100", "scrub end"]);
+    screen.click_again(30., 13., 2);
+    assert_eq!(screen.take(), ["set 0"]);
+}
+
+#[test]
+fn a_slider_returns_to_its_plain_appearance() {
+    let plain = "Slider(0.5).frame(width: 117, height: 22)";
+    let knob = "state k = 17\nSlider(0.5, knob: k, origin: 0.5).frame(width: 117, height: 22)";
+    let line = r#"state linear = true
+        state v = 0.5
+        VStack {
+            if linear { Slider(0.5, lineWidth: 3).frame(height: 20).fillWidth() }
+            else { Slider(value: $v).fillWidth() }
+        }"#;
+    let area = surface(117., 22.);
+    let expected = Screen::open(plain, area).picture();
+    for (source, key, value) in [(knob, "k", Input::Null), (line, "linear", Input::Bool(false))] {
+        let mut screen = Screen::open(source, area);
+        assert_eq!(screen.fills().len(), 4);
+        assert_ne!(screen.picture(), expected);
+        screen.set(key, value);
+        assert_eq!(screen.fills().len(), 3);
+        assert_eq!(screen.picture(), expected);
+    }
 }
 
 #[test]

@@ -23,7 +23,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var fractionalLayerFrameIDs: Set<String> = []
     var fractionalFrames = false
     var colorPickersCount = 0, timePickersCount = 0, codeFieldsCount = 0, keyEntriesCount = 0
-    var hasVerticalSlider = false
     var space = LoomRasterSpace.of(nil)
     var createMargin: CGFloat = 200, keepMargin: CGFloat = 520
     var liveLayers = 0, createdLayers = 0
@@ -31,14 +30,7 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var counters = LoomRenderCounters()
     func didDrawLiveText() { counters.liveTextDrawn &+= 1 }
     static var skipsStableHostedPlayback = true
-    private(set) lazy var revivableLayers = NSHashTable<CALayer>.weakObjects()
     let gradientSpaces = LoomGradientSpaces<CAGradientLayer>()
-
-    func reviveAnimations() {
-        for layer in revivableLayers.allObjects {
-            (layer as? BarLayer)?.linear?.revive()
-        }
-    }
     var windowInactive = false
     var animation: Double = 0
     var flushCurve: LoomCurve?

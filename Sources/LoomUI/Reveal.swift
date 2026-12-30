@@ -26,17 +26,6 @@ extension LoomView {
         return rustPage?.reveal(id, nil, "", animated, flash) == true
     }
 
-    func anchorDuringScale(_ row: Element, at center: CGFloat) {
-        guard let scroll = LoomRevealFlashGeometry.scrollAncestor(row) else { return }
-        let frame = absoluteFrame(row)
-        let viewport = absoluteFrame(scroll)
-        scroll.scrollOffset.y = LoomRevealRuntimePlan.anchoredScrollOffset(
-            frameMidY: frame.midY, viewportMinY: viewport.minY, viewportMaxY: viewport.maxY, frameHeight: frame.height,
-            insetTop: scroll.contentInsetTop, insetBottom: scroll.contentInsetBottom, currentOffset: scroll.scrollOffset.y,
-            center: center, scale: renderer.scale, maxScrollOffset: scroll.maxScrollOffset
-        )
-    }
-
     func revealMinimally(id: String, edge: LoomRevealEdge, previous: String?) {
         updateNow()
         _ = rustPage?.reveal(id, edge, previous ?? "", true, false)

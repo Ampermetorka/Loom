@@ -4,57 +4,6 @@ import LoomGeometry
 import LoomCoreAnimation
 import QuartzCore
 
-public final class LoomLinearLayer: CALayer {
-    private var layoutState = LoomLinearLayerState()
-
-    public static func plain(delegate: CALayerDelegate) -> LoomLinearLayer {
-        let layer = LoomLinearLayer()
-        layer.anchorPoint = .zero
-        layer.delegate = delegate
-        return layer
-    }
-
-    public static func track(delegate: CALayerDelegate) -> LoomLinearLayer {
-        let layer = plain(delegate: delegate)
-        layer.edgeAntialiasingMask = []
-        layer.masksToBounds = true
-        layer.isOpaque = true
-        layer.loomContinuousCorners = true
-        return layer
-    }
-
-    public static func time() -> Double { CACurrentMediaTime() }
-
-    public override func setNeedsLayout() {}
-
-    public func place(_ frame: CGRect) {
-        let changes = layoutState.place(frame)
-        if changes.position { position = frame.origin }
-        if changes.bounds { bounds = CGRect(origin: .zero, size: frame.size) }
-    }
-
-    public func round(_ radius: CGFloat) {
-        if layoutState.round(radius) { cornerRadius = radius }
-    }
-
-    public func show(_ image: CGImage, scale: CGFloat) {
-        contents = image
-        contentsScale = scale
-        bounds = LoomLinearLayerState.imageBounds(width: image.width, height: image.height, scale: scale)
-        layoutState.didShowImage(size: bounds.size)
-    }
-
-    public func play(_ keyPath: String, from: Any, to: Any, duration: Double, begin: Double?, offset: Double, speed: Float, key: String) {
-        let animation = CABasicAnimation(keyPath, from: from, to: to, seconds: duration)
-        animation.fillMode = .both
-        animation.speed = speed
-        animation.timeOffset = offset
-        animation.isAdditive = false
-        if let begin { animation.beginTime = begin }
-        add(animation, forKey: key)
-    }
-}
-
 open class LoomActionlessCALayer: CALayer {
     open override func action(forKey event: String) -> CAAction? { NSNull() }
 }

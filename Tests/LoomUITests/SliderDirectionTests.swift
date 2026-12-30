@@ -41,20 +41,6 @@ final class SliderDirectionTests: StepSliderTestCase {
         """
     }
 
-    func testAKnobSliderTurnedVerticalDropsItsOriginTick() throws {
-        let view = try view("""
-        state up = false
-        state v = 0.8
-        VStack { Slider(value: $v, knob: 12, origin: 0.5, vertical: up).frame(width: 30, height: 100).id("s") }
-        """, rtl: false)
-        let layer = try XCTUnwrap(view.element(id: "s")?.renderObject as? BarLayer)
-        let tick = CGSize(width: 4, height: 12)
-        XCTAssertTrue((layer.sublayers ?? []).contains { $0.bounds.size == tick })
-        view.runtime.set("up", .bool(true))
-        view.updateNow()
-        XCTAssertFalse((layer.sublayers ?? []).contains { $0.bounds.size == tick })
-    }
-
     func testAPlainSliderFillsFromTheRightAndAClickMapsFromTheRight() throws {
         let view = try view(sliders(""), rtl: true)
         let e = try XCTUnwrap(view.element(id: "s"))
@@ -71,26 +57,6 @@ final class SliderDirectionTests: StepSliderTestCase {
         let knob = try view(sliders(", knob: 17"), rtl: true)
         try click(knob, "s", x: 8.5 + 183 * 0.25)
         XCTAssertEqual(double(knob, "v"), 75, accuracy: 1)
-    }
-
-    func testAProgressBarReusingASliderLayerHasNoKnob() throws {
-        let view = try view("""
-        state slider = true
-        state bar = false
-        state v = 0.5
-        VStack(spacing: 10) {
-            if slider { Slider(v).frame(width: 200, height: 20).id("s") }
-            if bar { ProgressBar(value: 0.5).frame(width: 200, height: 4).id("p") }
-        }
-        """, rtl: false)
-        let used = try XCTUnwrap(view.element(id: "s")?.renderObject as? BarLayer)
-        view.runtime.set("slider", .bool(false))
-        view.updateNow()
-        view.runtime.set("bar", .bool(true))
-        view.updateNow()
-        let layer = try XCTUnwrap(view.element(id: "p")?.renderObject as? BarLayer)
-        XCTAssertTrue(layer === used)
-        XCTAssertNil(layer.knob.superlayer)
     }
 
     func testArrowKeysMoveTheKnobTheWayTheyPoint() throws {
@@ -166,23 +132,14 @@ final class ControlPaddingTests: StepSliderTestCase {
     func testPaddingInsetsWhatAControlDrawsInsteadOfStretchingIt() throws {
         let view = try view("""
         state on = true
-        state v = 50.0
         VStack(alignment: .center) {
             Toggle(isOn: $on).padding(10).id("toggle")
-            Slider(value: $v, min: 0, max: 100).padding(10).frame(width: 220).id("slider")
-            Progress(0.5).padding(10).frame(width: 220).id("progress")
             ColorPicker(color: "#2481cc").padding(10).frame(width: 220).id("color")
         }
         """)
         let toggle = try XCTUnwrap(view.element(id: "toggle"))
         XCTAssertEqual(toggle.frame.size, CGSize(width: 64, height: 44))
         XCTAssertEqual((toggle.renderObject as? CALayer)?.bounds.size, CGSize(width: 44, height: 24))
-        let slider = try XCTUnwrap(view.element(id: "slider")?.renderObject as? BarLayer)
-        XCTAssertEqual(slider.knob.frame, CGRect(x: 89, y: 0, width: 22, height: 22))
-        XCTAssertEqual(slider.track.frame.width, 200)
-        let progress = try XCTUnwrap(view.element(id: "progress")?.renderObject as? BarLayer)
-        XCTAssertEqual(progress.track.frame, CGRect(x: 0, y: 0, width: 200, height: 6))
-        XCTAssertEqual(progress.fill.frame, CGRect(x: 0, y: 0, width: 100, height: 6))
         XCTAssertEqual((view.element(id: "color")?.renderObject as? CALayer)?.bounds.size, CGSize(width: 200, height: 122))
     }
 
@@ -199,16 +156,6 @@ final class ControlPaddingTests: StepSliderTestCase {
                 XCTAssertEqual(value(view), 25, accuracy: 0.5, "\(arguments) rtl \(rtl)")
             }
         }
-    }
-
-    func testARotatedSliderWithPaddingOnOneSideTakesClicksOnItsTrack() throws {
-        let view = try view("""
-        state v = 50.0
-        VStack { Slider(value: $v, min: 0, max: 100).padding(leading: 40).frame(width: 240).rotation(90).margin(120).id("slider") }
-        """)
-        let slider = try XCTUnwrap(view.element(id: "slider")?.renderObject as? BarLayer)
-        try click(view, slider.convert(CGPoint(x: 50, y: slider.bounds.midY), to: view.layer))
-        XCTAssertEqual(value(view), 25, accuracy: 0.5)
     }
 
     func testAMirroredSliderLeavesClicksBesideItsFrameToTheNextView() throws {
