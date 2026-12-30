@@ -202,6 +202,50 @@ final class RevealGlideStageTests: DesktopStageTestCase {
         XCTAssertNil(try XCTUnwrap(screen?.hostedPage).nextWake)
     }
 
+    func testAViewThatNeverDrewLandsItsScrollOnce() throws {
+        let later = LoomHostMotion.later
+        defer { LoomHostMotion.later = later }
+        var alarms = 0, answers: [Bool] = []
+        LoomHostMotion.later = { alarms += 1; later($0, $1) }
+        hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
+        let unseen = LoomView(document: try LoomCompiler.compile(Self.list), frame: CGRect(x: 0, y: 0, width: 240, height: 120), trust: .app)
+        unseen.updateNow()
+        let list = try XCTUnwrap(unseen.firstScroll())
+        unseen.scroll(list, toOffset: 300, animated: true, duration: 0.2) { answers.append($0) }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.1))
+        XCTAssertEqual(list.scrollOffset.y, 300)
+        XCTAssertEqual(answers, [true])
+        XCTAssertEqual(alarms, 1)
+        XCTAssertNil(unseen.scrollFlight(of: list))
+    }
+
+    func testTheAlarmOfOneListLeavesTheNewerJumpOfAnotherAlone() throws {
+        let (later, now) = (LoomHostMotion.later, LoomHostMotion.now)
+        defer { (LoomHostMotion.later, LoomHostMotion.now) = (later, now) }
+        var host = 10.0, alarms: [(at: Double, ring: () -> Void)] = [], answers: [String] = []
+        LoomHostMotion.now = { host }
+        LoomHostMotion.later = { alarms.append((host + $0, $1)) }
+        hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
+        let part = "ScrollView { Rect().frame(width: 240, height: 2400) }.frame(width: 240, height: 120)"
+        let source = #"VStack(spacing: 0) { \#(part).id("first") \#(part).id("second") }"#
+        let unseen = LoomView(document: try LoomCompiler.compile(source), frame: CGRect(x: 0, y: 0, width: 240, height: 240), trust: .app)
+        unseen.updateNow()
+        let lists = try ["first", "second"].map { try XCTUnwrap(unseen.element(id: $0)) }
+        unseen.scroll(lists[0], toOffset: 300, animated: true, duration: 0.4) { answers.append("first \($0)") }
+        host += 0.39
+        unseen.scroll(lists[1], toOffset: 300, animated: true, duration: 0.3) { answers.append("second \($0)") }
+        for (ended, second) in [(["first true"], 180.0), (["first true", "second true"], 300)] {
+            let alarm = alarms.removeFirst()
+            host = alarm.at
+            alarm.ring()
+            unseen.advanceScrolling()
+            XCTAssertEqual(answers, ended)
+            XCTAssertEqual(lists.map { Double($0.scrollOffset.y) }, [300, second])
+            XCTAssertEqual(lists.map { unseen.scrollFlight(of: $0) != nil }, [false, ended.count == 1])
+        }
+        XCTAssertTrue(alarms.isEmpty)
+    }
+
     func testAJumpOfTheHostAndARevealStartWhereRustLeftTheListAsInSwift() throws {
         let kept = Screen.rollsWheel
         defer { Screen.rollsWheel = kept }
@@ -220,6 +264,7 @@ final class RevealGlideStageTests: DesktopStageTestCase {
             ("back to the start", [[wheel(-200), to(0, false), rest, wheel(-10), rest]]),
             ("far", [[wheel(-200), to(900, false), rest, wheel(-10), rest]]),
             ("animated", [[wheel(-200), to(260, true)], rests, [wheel(-10), rest]]),
+            ("animated", [[wheel(-200), { view, _, list in view.scroll(list, toOffset: 260, animated: true); view.updateNow() }], rests, [wheel(-10), rest]]),
             ("animated, gliding", [glides, [to(500, true)], rests, [wheel(-10), rest]]),
             ("near row", [[wheel(-200), reveal(8)], rests, [wheel(-10), rest]]),
             ("near row, lit", [[wheel(-200), reveal(8, flash: true)], rests, rests, rests, rests, rests, [wheel(-10), rest]]),

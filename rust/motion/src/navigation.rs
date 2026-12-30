@@ -136,6 +136,10 @@ impl Flight {
 
     pub fn start(&self) -> f64 { self.start }
 
+    pub fn begin(&mut self, now: f64) {
+        if self.start == 0.0 { self.start = now }
+    }
+
     pub fn start_by(&mut self, now: f64) { self.start = self.start.min(now); }
 
     pub fn curve(&self) -> Curve { self.curve }

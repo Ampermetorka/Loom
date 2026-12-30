@@ -6868,7 +6868,7 @@ control_calls! {
 
 control_calls! {
     fn loom_scroll_displayed(old:f64,residual:f64,start:f64,duration:f64,now:f64) -> scroll::LiveFlight = scroll::LiveFlight::default(), scroll::displayed(old,residual,start,duration,now);
-    fn loom_scroll_jump_displacement(ticket:navigation::Ticket,current:f64,limit:f64,now:f64) -> navigation::Frame = navigation::Frame::default(), navigation::displacement(ticket,current,limit,now);
+    fn loom_scroll_jump_displacement(ticket:navigation::Ticket,current:f64,limit:f64) -> navigation::Frame = navigation::Frame::default(), navigation::displacement(ticket,current,limit);
 }
 
 #[unsafe(no_mangle)]

@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -78,6 +79,7 @@ extension LoomView {
             guard let place = row.place(in: scroll, of: source), runtime === source, heldRows[id] == row else { return }
             if row.index != place.index { heldRows[id]?.index = place.index }
             guard let target = place.target else { return }
+            if let entry = scrollReplies.entry(scroll) { _ = loom_scroll_install(entry.ticket, scroll.scrollOffset.y, target, scroll.maxScrollOffset, 1, runtime.pageTime) }
             setAnchoredOffset(scroll, target)
             moved = true
         }

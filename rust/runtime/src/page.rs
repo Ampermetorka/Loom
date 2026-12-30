@@ -856,6 +856,10 @@ impl<'doc> Page<'doc> {
         self.told_offsets = offsets;
     }
 
+    pub fn was_told(&self, owner: InstanceId, y: f64) -> bool {
+        self.scroll_landing(owner).is_some() && self.told_offsets.iter().any(|told| told.0 == owner && (told.1[1] - y).abs() < 1e-6)
+    }
+
     pub fn place_host_frames<H: TextHost>(&mut self, host: &mut H, surface: Surface, options: HostPlacement, previous: &[(u32, Option<u64>, [f64; 6], bool, bool)], kept: Vec<(u64, u32)>, opening: (bool, u8, Option<f64>)) -> Result<()> {
         self.validate_render(surface, &[], None)?;
         let laid = self.layout.stamp();
@@ -919,7 +923,7 @@ impl<'doc> Page<'doc> {
                 (state.pager_shown == shown as i32 && state.pager_keep == keep as i32 && state.pager_offset == offset
                     && state.reveal_from.to_bits() == reveal.to_bits() && state.pager_shift == 0.)) { continue }
             self.host_changed = true;
-            let from = state.offset.x;
+            let (from, from_y) = (state.offset.x, state.offset.y);
             state.offset.x = x;
             state.offset.y = y;
             if pager && from != x && state.pager_shown == shown as i32 && state.pager_keep == keep as i32
@@ -935,6 +939,9 @@ impl<'doc> Page<'doc> {
             }
             if !approaching_bottom {
                 tree.invalidate_from(e);
+            }
+            if from_y != y {
+                self.navigation.stop_placed(self.layout.identity(e));
             }
         }
         if unbounded {
@@ -953,7 +960,10 @@ impl<'doc> Page<'doc> {
         }
         self.layout.entrances.clear_edits();
         self.layout.frames_only = true;
-        let result = self.session.show(&mut self.layout, host, size).and_then(|_| self.follow_added_tokens(host, size));
+        let draws = self.display.drawing().is_none();
+        let result = self.session.show(&mut self.layout, host, size)
+            .and_then(|_| self.follow_added_tokens(host, size))
+            .and_then(|_| self.navigation.step(&mut self.layout, &mut self.session, host, size, surface.now, draws));
         self.layout.host_kept.clear();
         self.layout.free_scroll = None;
         self.layout.frames_only = false;
@@ -1346,10 +1356,12 @@ impl<'doc> Page<'doc> {
                 interaction.controls.stop_glide();
             }
         })?;
+        self.navigation.begin(moment.now);
+        self.navigation.step(&mut self.layout, &mut self.session, host, viewport, moment.now, true)?;
         self.session.dispatch_scrolls(&mut self.layout)?;
         moved.strips.into_iter().for_each(|strip| self.slides.stop(strip));
         self.pager_turns.extend(moved.turns);
-        Ok((moved.moves_on, jumped))
+        Ok((moved.moves_on || self.navigation.is_moving(), jumped))
     }
 
     pub fn scroll_by_key(&mut self, id: InstanceId, step: f64, glides: bool) -> Option<()> {
@@ -1374,6 +1386,14 @@ impl<'doc> Page<'doc> {
 
     pub fn moved_by_reveal(&self, scroll: InstanceId) -> bool {
         self.layout.moved_by_reveal(scroll)
+    }
+
+    pub fn take_landed_scrolls(&mut self) -> Vec<(u64, bool)> {
+        self.navigation.take_landed()
+    }
+
+    pub fn scroll_landing(&self, id: InstanceId) -> Option<(f64, f64)> {
+        self.navigation.flight(id).map(|flight| (flight.to, flight.end()))
     }
 
     pub fn scroll_offsets(&self, id: InstanceId) -> Option<(crate::layout::tree::Point, Option<f64>)> {
@@ -1455,7 +1475,7 @@ impl<'doc> Page<'doc> {
         scale: f64,
         now: f64,
     ) -> navigation::Frame {
-        self.navigation.place(
+        let frame = self.navigation.place(
             ticket,
             &self.layout,
             &mut self.session,
@@ -1464,7 +1484,15 @@ impl<'doc> Page<'doc> {
             limit,
             scale,
             now,
-        )
+        );
+        let owner = InstanceId(ticket.owner);
+        if let Some(scroll) = self.layout.live(owner).filter(|_| frame.active && self.navigation.flight(owner).is_some()) {
+            let shown = self.layout.layout.tree.offset(scroll);
+            self.host_changed |= self.layout.scroll_by(scroll, frame.offset - shown.y);
+            self.told_offsets.retain(|told| told.0 != owner);
+            self.told_offsets.push((owner, [shown.x, frame.offset]));
+        }
+        frame
     }
 
     pub fn advance_navigation(
@@ -1472,10 +1500,9 @@ impl<'doc> Page<'doc> {
         ticket: navigation::Ticket,
         current: f64,
         limit: f64,
-        now: f64,
     ) -> navigation::Frame {
         self.navigation
-            .advance(ticket, &self.layout, &mut self.session, current, limit, now)
+            .advance(ticket, &self.layout, &mut self.session, current, limit)
     }
 
     pub fn request_scroll(&mut self, request: crate::layout::request::ScrollRequest) {
@@ -1574,6 +1601,7 @@ impl<'doc> Page<'doc> {
             || self.layout.content_moving()
             || self.slides.moving()
             || self.layout.is_moving()
+            || self.navigation.is_moving()
             || self.layout.awaits_rows()
             || wake.is_none() && self.layout.needs_entrance_frames()
             || self.layout.asks_for_more()
@@ -5470,6 +5498,7 @@ impl<'doc> Page<'doc> {
             })
             || self.slides.moving() && self.surface.now != surface.now
             || self.layout.is_moving()
+            || self.navigation.is_moving()
             || self.layout.awaits_rows()
             || self.layout.answers.is_due
             || self.layout.signs.is_due()
@@ -5485,6 +5514,9 @@ impl<'doc> Page<'doc> {
                 .layout
                 .element(scroll.instance as usize)
                 .ok_or(Error::InvalidReference)?;
+            if scroll.distance.abs() > 1e-6 {
+                self.navigation.stop_placed(self.layout.identity(e));
+            }
             self.layout.cancel_scroll(e);
             let mut distance = scroll.distance;
             if self.slides.moving()

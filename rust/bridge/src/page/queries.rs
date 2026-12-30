@@ -375,7 +375,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         let (shown, goal) = live.page.scroll_offsets(id)?;
         let mut w = Writer(Vec::new());
         w.floats(&[shown.x, shown.y])?;
-        if let Some(y) = goal { w.floats(&[y])?; }
+        if let Some((goal, end)) = live.page.scroll_landing(id) {
+            w.floats(&[goal, end])?;
+        } else if let Some(y) = goal {
+            w.floats(&[y])?;
+        }
         return Some(w.0);
     }
     if let [Input::Text("scope"), args @ ..] = request {

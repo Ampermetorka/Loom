@@ -135,9 +135,20 @@ pub(super) fn outcome(live: &mut LivePage, before: u64, mut out: frame::Writer) 
     out.u32(session.animation_ms())?;
     out.floats(&[session.next_deadline().unwrap_or(f64::INFINITY)])?;
     changed_slots(&mut out, session, before)?;
+    let at = out.0.len();
     match answered {
         Some(effects) => out.put(&effects)?,
         None => frame::effects(&mut out, session, true)?,
+    }
+    let landed = live.page.take_landed_scrolls();
+    if !landed.is_empty() {
+        let count = u32::from_le_bytes(out.0[at..at + 4].try_into().ok()?) + landed.len() as u32;
+        out.0[at..at + 4].copy_from_slice(&count.to_le_bytes());
+        for (number, lands) in landed {
+            out.byte(9)?;
+            out.u64(number)?;
+            out.byte(lands.into())?;
+        }
     }
     Some(out.0)
 }
@@ -675,6 +686,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                                     let e = view.element(instance as usize)?;
                                     let current = view.layout.tree.scroll(e)?;
                                     let start = number(start)?;
+                                    if start == current.offset.y && live.page.was_told(view.identity(e), start + number(delta)?) {
+                                        return Some(Scroll { instance, distance: 0. });
+                                    }
                                     let before = live.scrolls.anchors.get(&view.identity(e)).map_or(0., |anchor| {
                                         if start == anchor.origin { anchor.placed.unwrap_or(anchor.shift) } else { anchor.shift }
                                     });

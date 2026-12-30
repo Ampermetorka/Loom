@@ -794,7 +794,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
         if heldRows.first != nil || !heldRows.lists.isEmpty { surface.wakeForReading() }
         applyScrollInsets()
-        let paused = scrolling.pause()
         rebaseHeldRows()
         let started = LoomHostClock.now, measured = layoutEngine.measureCount
         surface.session.hostRules = hostRules
@@ -806,7 +805,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         settleLayout()
         heldRows.finishUpdate()
         insetScrollers()
-        scrolling.resume(paused, now: LoomHostMotion.now())
+        scrollReplies.finish(landed: false)
         let laidOut = LoomHostClock.now
         metrics.lastFlush = (flushed - started) * 1000
         metrics.lastLayout = (laidOut - flushed) * 1000

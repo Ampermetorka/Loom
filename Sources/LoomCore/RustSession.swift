@@ -1186,6 +1186,7 @@ public final class LoomRustSession {
     private var elapsed: Double { runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?.elapsed() ?? ProcessInfo.processInfo.systemUptime }
     package var onAnimation: ((Double) -> Void)?
     package var windowClock: (now: () -> Double, media: () -> Double, elapsed: () -> Double)?
+    package weak var scrollReplies: LoomScrollReplies?
     private var timers: LoomActionTimers?
     var actionError: String? {
         switch failure as? LoomPageFailure {
@@ -1688,7 +1689,7 @@ public final class LoomRustSession {
         var actions: [() -> Void] = []
         var activated = false, ranAction = false
         for _ in 0 ..< effects {
-            guard let tag = reader.byte(), tag <= 8 || tag == 128 || tag == 130 || tag == 131 else { return nil }
+            guard let tag = reader.byte(), tag <= 9 || tag == 128 || tag == 130 || tag == 131 else { return nil }
             let kind = tag & 127
             activated = activated || tag >= 128
             ranAction = ranAction || kind == 2
@@ -1701,6 +1702,13 @@ public final class LoomRustSession {
                     self.clock = max(self.clock, self.elapsed)
                     _ = self.accept([.string("tick"), .int(Int(id)), self.moment])
                 } }
+                continue
+            }
+            if kind == 9 {
+                guard let number = reader.integer(8), let landed = reader.byte() else { return nil }
+                actions.append {
+                    if self.scrollReplies?.end(number, on: self.handle?.id, landed: landed != 0) == true, let runtime = self.runtime { runtime.delegate?.loomRuntimeNeedsFlush(runtime) }
+                }
                 continue
             }
             var request: UInt64 = 0, branch = 0, slot = 0

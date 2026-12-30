@@ -1,12 +1,18 @@
-use super::page::PageLayout;
+use super::{
+    box_model::Size,
+    page::{PageLayout, TextHost},
+    window::{furthest, position},
+};
 use crate::{
     identity::InstanceId,
     model::Value,
     session::{Input, Session},
-    values::Arena,
+    values::{Arena, Result},
 };
 use loom_motion::{Curve, CurveKind, Flight, Jump, NavigationPlan, clamped};
 use std::collections::HashMap;
+
+const SETTLING_ROUNDS: usize = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -75,6 +81,7 @@ struct Navigation {
 pub(crate) struct Navigations {
     next: u64,
     moving: HashMap<u64, Navigation>,
+    landed: Vec<(u64, bool)>,
 }
 
 pub(crate) struct Row {
@@ -118,7 +125,72 @@ impl Row {
 
 impl Navigations {
     pub(crate) fn cancel(&mut self, owner: InstanceId) {
-        self.moving.remove(&owner.0);
+        self.end(owner.0, false);
+    }
+
+    pub(crate) fn stop_placed(&mut self, owner: InstanceId) {
+        if self.moving.get(&owner.0).is_some_and(Navigation::is_drawn) {
+            self.end(owner.0, false);
+        }
+    }
+
+    fn end(&mut self, owner: u64, landed: bool) {
+        if let Some(motion) = self.moving.remove(&owner)
+            && motion.is_drawn()
+        {
+            self.landed.push((motion.ticket.number, landed));
+        }
+    }
+
+    pub(crate) fn take_landed(&mut self) -> Vec<(u64, bool)> {
+        std::mem::take(&mut self.landed)
+    }
+
+    pub(crate) fn begin(&mut self, now: f64) {
+        for motion in self.moving.values_mut().filter(|motion| motion.is_drawn()) {
+            motion
+                .flight
+                .iter_mut()
+                .for_each(|flight| flight.begin(now));
+        }
+    }
+
+    pub(crate) fn is_moving(&self) -> bool {
+        self.moving.values().any(Navigation::is_drawn)
+    }
+
+    pub(crate) fn flight(&self, owner: InstanceId) -> Option<&Flight> {
+        self.moving
+            .get(&owner.0)
+            .filter(|motion| motion.is_drawn())?
+            .flight
+            .as_ref()
+    }
+
+    pub(crate) fn step<H: TextHost>(
+        &mut self,
+        layout: &mut PageLayout,
+        session: &mut Session<'_>,
+        host: &mut H,
+        viewport: Size,
+        now: f64,
+        draws: bool,
+    ) -> Result<()> {
+        let mut owners: Vec<_> = (self.moving.iter())
+            .filter(|(_, motion)| motion.is_drawn())
+            .map(|(&owner, _)| owner)
+            .collect();
+        owners.sort_unstable();
+        for owner in owners {
+            let Some(motion) = self.moving.get_mut(&owner) else {
+                continue;
+            };
+            let landed = motion.step(layout, session, host, viewport, now, draws)?;
+            if let Some(landed) = landed {
+                self.end(owner, landed);
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn request(&mut self, mut order: Order, row: Option<Box<Row>>) -> Decision {
@@ -151,7 +223,10 @@ impl Navigations {
             && let Some(previous) = self.moving.get(&order.owner)
             && let Some(flight) = &previous.flight
             && previous.row.as_ref().map(|r| r.hint) == row.as_ref().map(|r| r.hint)
-            && flight.to == target
+            && (flight.to == target
+                || flight.goes_to_bottom()
+                    && answer.bottom
+                    && NavigationPlan::is_settled(flight.to, order.limit))
             && (if order.layer { flight.to } else { flight.shown }) == old
         {
             answer.join = true;
@@ -215,27 +290,19 @@ impl Navigations {
         session: &mut Session<'_>,
         current: f64,
         limit: f64,
-        now: f64,
     ) -> Frame {
         self.update(ticket, |motion| {
-            if let Some(row) = &mut motion.row
-                && (motion.order.layer
-                    || motion
-                        .flight
-                        .as_ref()
-                        .is_some_and(|flight| now >= flight.end()))
-            {
-                let Some(target) = row.target(layout, session, &motion.order, limit) else {
-                    return Frame::default();
-                };
-                motion.order.target = target;
-                if let Some(flight) = &mut motion.flight {
-                    flight.to = target;
-                }
+            if motion.flight.is_none() {
+                return Frame::default();
             }
-            let mut frame = motion.advance(current, limit, now);
-            frame.bottom = NavigationPlan::is_settled(frame.offset, limit);
-            frame
+            let target = match &mut motion.row {
+                Some(row) => row.target(layout, session, &motion.order, limit),
+                None => Some(motion.order.target),
+            };
+            Frame {
+                landed: target.is_some_and(|target| NavigationPlan::is_settled(current, target)),
+                ..Default::default()
+            }
         })
     }
 
@@ -249,7 +316,7 @@ impl Navigations {
         };
         let result = body(motion);
         if !result.active {
-            self.moving.remove(&ticket.owner);
+            self.end(ticket.owner, false);
         }
         result
     }
@@ -275,6 +342,62 @@ impl Order {
 }
 
 impl Navigation {
+    fn is_drawn(&self) -> bool {
+        !self.order.layer && self.flight.is_some()
+    }
+
+    fn follow(
+        &mut self,
+        layout: &PageLayout,
+        session: &mut Session<'_>,
+        now: f64,
+    ) -> Option<(u32, f64, &mut Flight)> {
+        let scroll = layout.live(InstanceId(self.order.owner))?;
+        let tree = &layout.layout.tree;
+        let limit = furthest(tree, scroll);
+        let aim = match &mut self.row {
+            Some(row) => Some(row.target(layout, session, &self.order, limit)?),
+            None => None,
+        };
+        let flight = self.flight.as_mut()?;
+        flight.follow(position(tree, scroll), limit, aim, now);
+        Some((scroll, limit, flight))
+    }
+
+    fn step<H: TextHost>(
+        &mut self,
+        layout: &mut PageLayout,
+        session: &mut Session<'_>,
+        host: &mut H,
+        viewport: Size,
+        now: f64,
+        draws: bool,
+    ) -> Result<Option<bool>> {
+        let mut ends = false;
+        for _ in 0..=SETTLING_ROUNDS {
+            let Some((scroll, limit, flight)) = self.follow(layout, session, now) else {
+                return Ok(Some(false));
+            };
+            ends = now >= flight.end();
+            let next = clamped(flight.place(now), limit);
+            if !draws && !ends || next == flight.shown {
+                break;
+            }
+            layout.scroll_by(scroll, next - flight.shown);
+            flight.shown = position(&layout.layout.tree, scroll);
+            session.show(layout, host, viewport)?;
+            if !ends {
+                self.follow(layout, session, now);
+                break;
+            }
+        }
+        let to_end = self.row.is_some() || self.flight.as_ref().is_some_and(Flight::goes_to_bottom);
+        Ok(self.flight.as_ref().filter(|_| ends).map(|flight| {
+            let target = if to_end { flight.to } else { self.order.target };
+            NavigationPlan::is_settled(flight.shown, target)
+        }))
+    }
+
     fn place(
         &mut self,
         before: f64,
@@ -291,6 +414,7 @@ impl Navigation {
             if before != flight.shown {
                 return Frame::default();
             }
+            flight.start_by(now);
             flight.follow(placed, limit, aim, now);
             return Self::frame(flight, now);
         }
@@ -326,37 +450,6 @@ impl Navigation {
             delay: (flight.end() - now).max(0.) + 0.05,
             active: true,
             ..Default::default()
-        }
-    }
-
-    fn advance(&mut self, current: f64, limit: f64, now: f64) -> Frame {
-        let Some(flight) = &mut self.flight else {
-            return Frame::default();
-        };
-        if !current.is_finite() {
-            return Frame::default();
-        }
-        if self.order.layer {
-            return Frame {
-                landed: NavigationPlan::is_settled(current, self.order.target),
-                ..Default::default()
-            };
-        }
-        if current != flight.shown {
-            return Frame::default();
-        }
-        flight.shown = clamped(flight.place(now), limit);
-        if now >= flight.end() {
-            return Frame {
-                apply: true,
-                offset: flight.shown,
-                landed: NavigationPlan::is_settled(flight.shown, self.order.target),
-                ..Default::default()
-            };
-        }
-        Frame {
-            apply: true,
-            ..Self::frame(flight, now)
         }
     }
 }

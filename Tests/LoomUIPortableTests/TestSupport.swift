@@ -97,6 +97,13 @@ class HeldMotionTestCase: XCTestCase {
         super.tearDown()
     }
 
+    func drawFrame(_ view: LoomView, after interval: Double = 0) {
+        now += interval
+        view.runtime.windowClock = ({ [unowned self] in now }, { [unowned self] in now }, { [unowned self] in now })
+        view.updateNow()
+        view.advanceScrolling()
+    }
+
     func pass(_ seconds: Double, steps: Int? = nil) {
         let count = max(1, steps ?? motionSteps)
         for _ in 0 ..< count {

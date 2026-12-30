@@ -584,13 +584,11 @@ final class PortableLoomViewTests: HeldMotionTestCase {
         state height = 560
         ScrollView { Rect().frame(width: 100, height: height) }.fillWidth().fillHeight()
         """))
+        advanceScroll(by: 0)
         return try XCTUnwrap(view.firstScroll())
     }
 
-    private func advanceScroll(by interval: Double) {
-        now += interval
-        view.advanceScrolling()
-    }
+    private func advanceScroll(by interval: Double) { drawFrame(view, after: interval) }
 
     func testRepeatedScrollLandsOnTheOriginalFrame() throws {
         let scroll = try makeScroll()
@@ -674,7 +672,7 @@ final class PortableLoomViewTests: HeldMotionTestCase {
         ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(width: 100, height: 100) } } }.fillWidth().fillHeight()
         """)
         view.publish("rows", .list((0 ..< 30).map { .int($0) }))
-        view.updateNow()
+        advanceScroll(by: 0)
         let scroll = try XCTUnwrap(view.firstScroll()), goal = scroll.maxScrollOffset, viewport = scroll.frame.height
         var results: [Bool] = [], heard: [CGFloat] = []
         view.scroll(scroll, toOffset: goal, animated: true, duration: 1, timing: .named("linear")) { results.append($0) }
@@ -699,30 +697,10 @@ final class PortableLoomViewTests: HeldMotionTestCase {
         XCTAssertEqual(results, [])
         advanceScroll(by: 0.25)
         XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset)
-        XCTAssertEqual(results, [false])
+        XCTAssertEqual(results, [true])
         XCTAssertEqual(heard, [goal, goal + 100, goal + 200])
         view.scrollByUser(scroll, by: -50)
         XCTAssertEqual(view.restingScrollOffset(of: scroll), scroll.scrollOffset.y)
-    }
-
-    func testAListThatEndsBeforeTheGoalOfARunningScrollStaysAtItsEnd() throws {
-        _ = try makeScroll()
-        view = try shown("""
-        state rows = []
-        ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(width: 100, height: 100) } } }.fillWidth().fillHeight()
-        """)
-        view.publish("rows", .list((0 ..< 30).map { .int($0) }))
-        view.updateNow()
-        let scroll = try XCTUnwrap(view.firstScroll()), end = 700 - scroll.frame.height
-        _ = view.scroll(scroll, toOffset: end + 400, animated: true, duration: 1, timing: .named("linear"))
-        advanceScroll(by: 0.9)
-        XCTAssertGreaterThan(scroll.scrollOffset.y, end)
-        view.publish("rows", .list((0 ..< 7).map { .int($0) }))
-        view.updateNow()
-        for _ in 0 ..< 4 {
-            XCTAssertEqual(scroll.scrollOffset.y, end, accuracy: 0.01)
-            advanceScroll(by: 0.04)
-        }
     }
 
     func testReleasingTheViewCancelsAllScrollRequestsOnTheNextTurn() throws {

@@ -31,13 +31,13 @@ extension LoomView {
         let frame = loom_scroll_install(ticket, old, e.scrollPosition, e.maxScrollOffset, renderer.scale, 0)
         guard frame.active else { completion?(frame.landed); return }
         if frame.displacement != 0 { page.installJump(e, frame.displacement, duration, explicitTiming) }
-        finishScroll(scrollReplies.listen(e, ticket, frame, completion), after: duration)
+        finishScroll(scrollReplies.listen(e, ticket, completion), after: duration)
     }
 
     private func finishScroll(_ entry: LoomScrollReplies.Entry, after interval: Double) {
         scheduleScrollCompletion(interval) { [weak self, weak entry] in
             guard let self, let entry, runtime.handle?.id == entry.ticket.page, let reply = scrollReplies.take(entry.ticket) else { return }
-            let frame = loom_scroll_jump_displacement(reply.ticket, Double(reply.scroll?.scrollPosition ?? .nan), Double(reply.scroll?.maxScrollOffset ?? 0), reply.frame.end)
+            let frame = loom_scroll_jump_displacement(reply.ticket, Double(reply.scroll?.scrollPosition ?? .nan), Double(reply.scroll?.maxScrollOffset ?? 0))
             reply.finish(frame.landed)
         }
     }

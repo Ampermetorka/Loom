@@ -120,7 +120,7 @@ typedef struct { LoomScrollTicket ticket, replaced; double target, moveBy; bool 
 typedef struct { double offset, goal, displacement, end, delay; bool active, landed, apply, bottom; } LoomScrollFrame;
 LoomScrollDecision loom_scroll_decision(LoomScrollOrder order, const uint8_t *_Nonnull key, size_t count);
 LoomScrollFrame loom_scroll_install(LoomScrollTicket ticket, double before, double placed, double limit, double scale, double now);
-LoomScrollFrame loom_scroll_jump_displacement(LoomScrollTicket ticket, double current, double limit, double now);
+LoomScrollFrame loom_scroll_jump_displacement(LoomScrollTicket ticket, double current, double limit);
 intptr_t loom_scroll_rate(intptr_t rate, bool present);
 typedef struct { double limit, fraction; bool accessible; } LoomScrollArea;
 LoomScrollArea loom_scroll_area(LoomScrollViewport view, bool scroll, bool pager);
