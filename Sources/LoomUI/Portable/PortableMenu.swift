@@ -231,7 +231,9 @@ public final class LoomMenuWindow: NSObject, LoomHostWindow {
         guard let topPanel else { return }
         let growth = LoomTopPanelGrowth(menu: menu, frame: frame, cursor: cursor, bounds: topPanel.bounds, anchorPoint: CGPoint(x: 0.5, y: 0.5), flipped: true)
         topPanel.appear()
-        topPanel.layer?.play(for: LoomTopPanelGrowth.seconds, holds: false) {
+        let (mass, stiffness, damping) = LoomTopPanelGrowth.spring
+        let duration = LoomAnimationTiming.settlingDuration(mass: mass, stiffness: stiffness, damping: damping)
+        topPanel.layer?.play(for: LoomTopPanelGrowth.seconds, holds: false, spring: .spring(mass: mass, stiffness: stiffness, damping: damping, springDuration: duration)) {
             let shown = growth.transform(at: $0)
             return LoomLayerKeyframes.Pose(offset: CGPoint(x: shown.m41, y: shown.m42), scale: CGSize(width: shown.m11, height: shown.m22))
         }

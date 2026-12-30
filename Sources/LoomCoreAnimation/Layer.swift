@@ -12,9 +12,7 @@ public struct LoomLayerState: Equatable {
     public var opacity: Double
 
     public init(positionX: Double = 0, positionY: Double = 0, opacity: Double = 1) {
-        self.positionX = positionX
-        self.positionY = positionY
-        self.opacity = opacity
+        (self.positionX, self.positionY, self.opacity) = (positionX, positionY, opacity)
     }
 
     public subscript(property: LoomAnimationProperty) -> Double {
@@ -52,9 +50,7 @@ public final class LoomAnimationLayer {
         if !initial.positionX.isFinite { initial.positionX = 0 }
         if !initial.positionY.isFinite { initial.positionY = 0 }
         initial.opacity = state.opacity.isFinite ? LoomAnimationProperty.opacity.constrained(state.opacity) : 1
-        self.timeline = timeline
-        model = initial
-        presentation = initial
+        (self.timeline, model, presentation) = (timeline, initial, initial)
     }
 
     deinit { if let place { timeline?.forget(place) } }
@@ -67,6 +63,7 @@ public struct LoomAnimationUpdate {
 }
 
 public struct LoomAnimationKeyframe {
+    package init(_ time: Double, _ value: Double) { (self.time, self.value) = (time, value) }
     public let time: Double
     public let value: Double
 }

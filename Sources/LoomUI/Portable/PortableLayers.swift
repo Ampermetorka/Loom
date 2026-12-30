@@ -170,12 +170,9 @@ open class SimpleLayer: LoomHostLayer {
 
     public func presentation() -> SimpleLayer? {
         let shown = SimpleLayer(layer: self)
-        shown.affineTransform = .identity
-        shown.opacity = Float(shownOpacity)
-        shown.frame = shownFrame
-        shown.bounds.origin = playedBounds?.origin ?? bounds.origin
-        shown.cornerRadius = shownCornerRadius
-        shown.backgroundColor = shownBackground
+        (shown.affineTransform, shown.opacity) = (.identity, Float(shownOpacity))
+        (shown.frame, shown.bounds.origin) = (shownFrame, playedBounds?.origin ?? bounds.origin)
+        (shown.cornerRadius, shown.backgroundColor) = (shownCornerRadius, shownBackground)
         return shown
     }
 
@@ -327,6 +324,7 @@ open class SimpleLayer: LoomHostLayer {
 
     public func apply(_ curve: LoomCurve, keyPath: String, from: Any? = nil, to: Any, key: String? = nil, removeOnCompletion: Bool = true, additive: Bool = false, completion: ((Bool) -> Void)? = nil) {
         let name = key ?? keyPath
+        if from == nil, let runs, runs.isTracked { _ = runs.advance(to: LoomHostMotion.now()) }
         guard let end = LoomRunValue(to), let start = from.map(LoomRunValue.init) ?? shownValue(at: keyPath) ?? end else {
             completion?(false)
             return
@@ -334,7 +332,7 @@ open class SimpleLayer: LoomHostLayer {
         stopOwnMotion(forKey: name)
         var run = LoomLayerRun(curve, keyPath, from: start, to: end, at: LoomHostMotion.now())
         (run.additive, run.removes, run.fillsAfter, run.completion) = (additive, removeOnCompletion, !removeOnCompletion, completion)
-        LoomLayerRuns.of(self).add(run, forKey: name)
+        LoomLayerRuns.of(self).add(run, forKey: name, curve: curve)
     }
 
     private func shownValue(at text: String) -> LoomRunValue? {
@@ -415,10 +413,7 @@ open class SimpleLayer: LoomHostLayer {
         insert(layer, at: others.firstIndex { $0 === sibling } ?? others.count, sibling.map(Spot.below) ?? .top)
     }
 
-    public func animationKeys() -> [String]? {
-        guard let keys = runs?.keys, !keys.isEmpty else { return nil }
-        return keys
-    }
+    public func animationKeys() -> [String]? { (runs?.keys).flatMap { $0.isEmpty ? nil : $0 } }
 
     public func replaceSublayer(_ old: SimpleLayer, with new: SimpleLayer) {
         guard old !== new, old.superlayer === self, !sequence(first: self, next: \.superlayer).contains(where: { $0 === new }) else { return }
@@ -483,7 +478,7 @@ open class SimpleLayer: LoomHostLayer {
     func changed() { bump(); redraw() }
 
     func redraw() {
-        if isInHierarchy { LoomHostMotion.requestFrame(in: movesIn, reason: 73) } else { masked?.redraw() }
+        if isInHierarchy { LoomHostMotion.requestFrame(in: movesIn, reason: 73) } else if masked?.keyframes?.isTracked != true { masked?.redraw() }
     }
 
     private func playRuns(depth: Int = 0) {

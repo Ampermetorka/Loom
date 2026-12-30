@@ -678,6 +678,8 @@ typedef struct {
     uint8_t property;
     double extent, distance, speed, depth, active_x, previous_x;
     bool active, full, rtl, inverted;
+    double shapeX, shapeY, shapeWidth, shapeHeight, strokeWidth;
+    uint32_t stroke;
 } LoomPageTrack;
 bool loom_host_redraw_window(uint32_t id, LoomPageTrack track, uint32_t reason);
 void loom_show_damage(bool on);

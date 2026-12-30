@@ -211,7 +211,7 @@ fn finish(token: Option<u64>, finished: bool, out: &mut Output) {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct FiniteTrack {
     pub start: f64,
     pub end: f64,
@@ -219,13 +219,19 @@ pub struct FiniteTrack {
     pub to: f64,
     property: Property,
     timing: Playback,
+    frames: Option<Arc<Frames>>,
 }
 
 impl FiniteTrack {
+    pub fn has_keyframes(&self) -> bool { self.frames.is_some() }
+
     pub fn value(&self, time: f64) -> f64 {
         if time >= self.end { return self.to; }
         let fraction = self.timing.progress(time - self.start);
-        let value = self.from * (1. - fraction) + self.to * fraction;
+        let value = match &self.frames {
+            Some(frames) => interpolate(frames, &mut 0, (self.from, self.to), fraction),
+            None => self.from * (1. - fraction) + self.to * fraction,
+        };
         if value.is_finite() { self.property.constrained(value) } else { self.from }
     }
 }
@@ -234,7 +240,8 @@ impl Timeline {
     pub fn finite_track(&self, layer: LayerId, property: Property) -> Option<FiniteTrack> {
         let index = self.resolve(layer)?;
         let track = self.tracks.iter().find(|t| t.layer as usize == index && t.property == property)?;
-        track.frames.is_none().then_some(FiniteTrack {
+        Some(FiniteTrack {
+            frames: track.frames.clone(),
             start: track.start, end: track.end, from: track.from, to: track.to, property, timing: track.timing,
         })
     }

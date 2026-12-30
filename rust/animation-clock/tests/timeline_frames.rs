@@ -242,3 +242,25 @@ fn malformed_segment_counts_cannot_displace_the_active_track() {
     assert_eq!(results[3..], [Completion { token: 1, finished: true }]);
     assert_eq!(results.len(), 4);
 }
+
+#[test]
+fn a_retained_curve_follows_the_same_keyframes_in_either_direction() {
+    let mut timeline = Timeline::new();
+    let mut out = Output::default();
+    let layer = timeline.make_layer(at(0.35, 16., 1.));
+    let change = framed(
+        set(layer, Property::PositionX, 1., Some(linear(0.4, 0.1)), None),
+        &[(0.25, 0.8), (0.75, 1.02)],
+        vec![Segment::Hold, cube(), Segment::Linear],
+    );
+    timeline.commit(4., &[change], &mut out);
+    let curve = timeline.finite_track(layer, Property::PositionX).unwrap();
+    let samples: Vec<_> = (0..=60).map(|tick| {
+        let time = 4. + f64::from(tick) * 0.01;
+        timeline.advance(time, &mut out);
+        (time, shown(&timeline, layer).position_x)
+    }).collect();
+    for (time, value) in samples.into_iter().rev() {
+        assert!(near(value, curve.value(time)), "{time}: {value} != {}", curve.value(time));
+    }
+}

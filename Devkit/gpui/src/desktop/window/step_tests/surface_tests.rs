@@ -289,3 +289,83 @@ fn a_drag_can_outlive_the_entrance_and_settle_without_host_frames() {
     }
     assert_eq!(retained(), (0, 0));
 }
+
+#[test]
+fn scale_rounding_and_an_independent_width_use_the_same_clock() {
+    extern "C" fn surface(w: f32, h: f32, _: f32, time: f64) {
+        for (i, (property, from, to, first)) in [(6, 0., 20., 1), (5, 0.5, 1., 1), (4, 16., 72., 2)].into_iter().enumerate() {
+            let track = LoomPageTrack { time, property, first, end: first + 1, view: first as u64, layer: i as u64,
+                base: if property == 4 { 12. } else { 0. }, shape_x: 20., shape_y: 8., shape_width: 80., shape_height: 48.,
+                width: w.into(), height: h.into(), views: 3, tracks: 3, ..Default::default() };
+            if !navigation::test_track(track, from, to, 1.) { return; }
+        }
+        loom_quad(0., 0., w, h, 0., 0., 0., 0., 0xffffffff, 0., 0);
+        for row in 0..4 { block(2., 2. + 8. * row as f32, 6., 6., 0xffffffff); }
+        navigation::mark(3);
+        loom_quad(20., 8., 80., 48., 0., 0., 0., 0., 0x00ff00ff, 0., 0);
+        navigation::mark(4);
+        loom_quad(12., 65., 72., 15., 0., 0., 0., 0., 0x00ff00ff, 0., 0);
+    }
+    let _guard = exclusive();
+    let mut stand = stand_for(surface, 2.);
+    let before = stand.painted();
+    let paints = painted_items();
+    assert_eq!(retained().1, 3);
+    for tick in 0..=20 {
+        let t = f64::from(tick) / 20.;
+        if tick > 0 { advance(&mut stand, 10. + t); }
+        assert_eq!(stand.painted().0, before.0);
+        assert_eq!(painted_items(), paints);
+        let pixels = stand.pixels();
+        let half = (0.5 + 0.5 * t) * 80.;
+        for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+            let x = (index % 240) as f64 + 0.5;
+            let y = (index / 240) as f64 + 0.5;
+            let radius = 40. * t * (0.5 + 0.5 * t);
+            let dx = (x - 120.).abs() - half + radius;
+            let dy = (y - 64.).abs() - half * 0.6 + radius;
+            let d = dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - radius;
+            if d.abs() < 1. { continue; }
+            let green = d < 0. || (24.0..56. + 112. * t).contains(&x) && (130.0..160.).contains(&y);
+            assert_eq!(pixel, if green { &[0,255,0,255] } else { &[255;4] }, "{tick} {x} {y}");
+        }
+    }
+}
+
+#[test]
+fn an_image_opens_from_a_clipped_thumbnail_and_keeps_each_axis() {
+    extern "C" fn two_sizes(w: f32, h: f32, _: f32, time: f64) {
+        for (i, (property, from, to)) in [(12, 4., 0.), (11, 8., 0.), (10, 12., 0.), (9, 4., 0.), (8, 0.5, 1.),
+            (7, 0.25, 1.), (1, 18., 0.), (0, -24., 0.)].into_iter().enumerate() {
+            let track = LoomPageTrack { time, property, first: 1, end: 2, view: 1, layer: i as u64,
+                shape_x: 20., shape_y: 16., shape_width: 80., shape_height: 48.,
+                width: w.into(), height: h.into(), views: 2, tracks: 8, ..Default::default() };
+            if !navigation::test_track(track, from, to, 1.) { return; }
+        }
+        loom_quad(0., 0., w, h, 0., 0., 0., 0., 0xffffffff, 0., 0);
+        navigation::mark(255);
+        loom_quad(20., 16., 80., 48., 0., 0., 0., 0., 0x00ff00ff, 0., 0);
+    }
+    let _guard = exclusive();
+    let mut stand = stand_for(two_sizes, 2.);
+    let before = (stand.painted().0, painted_items());
+    assert_eq!(retained().1, 1);
+    for tick in 0..=20 {
+        let t = f64::from(tick) / 20.;
+        if tick > 0 { advance(&mut stand, 10. + t); }
+        assert_eq!((stand.painted().0, painted_items()), before);
+        let k = 1. - t;
+        let (cx, cy) = (120. - 48. * k, 80. + 36. * k);
+        let (sx, sy) = (1. - 0.75 * k, 1. - 0.5 * k);
+        let left = cx - (80. - 8. * k) * sx;
+        let right = cx + (80. - 16. * k) * sx;
+        let top = cy - (48. - 24. * k) * sy;
+        let bottom = cy + (48. - 8. * k) * sy;
+        for (i, pixel) in stand.pixels().chunks_exact(4).enumerate() {
+            let (x, y) = ((i % 240) as f64 + 0.5, (i / 240) as f64 + 0.5);
+            if [x-left, x-right, y-top, y-bottom].iter().any(|v| v.abs() < 1.) { continue; }
+            let inside = (left..right).contains(&x) && (top..bottom).contains(&y);
+            assert_eq!(pixel, if inside { &[0,255,0,255] } else { &[255;4] }, "{tick} {x} {y}");
+        }
+    }
+}

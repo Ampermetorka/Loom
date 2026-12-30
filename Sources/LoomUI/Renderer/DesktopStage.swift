@@ -1450,7 +1450,10 @@ public final class DesktopStage: LoomWindowSystem {
         pageClock = input.reducesMotion || !screen.drawsRustPage ? 0 : LoomHostMotion.pageClock
         tracks.removeAll(keepingCapacity: true)
         collect(window.root, at: .zero, clip: viewport, opacity: 1, into: &placed)
-        let carries = !tracks.isEmpty && !placed.contains(where: { $0.pane != nil }) && tracks.allSatisfy { track in
+        let carries = !tracks.isEmpty && !placed.indices.contains(where: { index in
+            guard let pane = placed[index].pane, (pane as? PaintedPane)?.picture == nil else { return false }
+            return tracks.contains { $0.end > index && ($0.first <= index || placed[$0.first..<$0.end].contains { $0.host?.coversPanes == true }) }
+        }) && tracks.allSatisfy { track in
             var request = track
             (request.views, request.tracks) = (placed.count, tracks.count)
             return loom_host_redraw_window(RenderWindows.current.id, request, 0)
@@ -1710,15 +1713,25 @@ public final class DesktopStage: LoomWindowSystem {
 
     private static func scaled(_ rect: CGRect, _ scale: CGSize) -> CGRect { rect.isNull ? rect : CGRect(x: rect.minX * scale.width, y: rect.minY * scale.height, width: rect.width * scale.width, height: rect.height * scale.height) }
 
+    private func motion(_ layer: UInt64, _ property: UInt8, on id: ObjectIdentifier, frame: CGRect, clip: CGRect, range: Range<Int>) -> LoomPageTrack {
+        var track = LoomPageTrack()
+        (track.clock, track.layer, track.view, track.time, track.property) = (pageClock, layer, UInt64(UInt(bitPattern: id)), LoomHostMotion.latest, property)
+        (track.left, track.top, track.width, track.height, track.first, track.end) = (clip.minX, clip.minY, clip.width, clip.height, range.lowerBound, range.upperBound)
+        (track.shapeX, track.shapeY, track.shapeWidth, track.shapeHeight) = (frame.minX, frame.minY, frame.width, frame.height)
+        return track
+    }
+
     private func collect(_ view: LoomHostView, at origin: CGPoint, scale outer: CGSize = CGSize(width: 1, height: 1), clip: CGRect, rounding: Rounding = Rounding(), opacity: Double, into placed: inout [Placed]) {
         let eligible = pageClock != 0 && outer == CGSize(width: 1, height: 1) && !view.isHidden
         let id = ObjectIdentifier(view), drag = eligible && view.superview is LoomNavigationStage && screen.scrollingByTouch && !LoomHostMotion.isRunning ? (view.superview as? LoomNavigationStage)?.drag : nil
         let finger = drag?.active == id || drag?.previous == id
-        let offer = eligible && view.hasMotion && view.pose?() == nil
-            && (!view.isGrowing || view.masksToBounds && view.shownCornerRadius == 0 && view.playedFrame.width == view.frame.width && !(view is LoomView))
-        let (slide, fade, height, change) = offer ? view.windowTracks : (nil, nil, nil, 0)
-        var shown = offer ? view.frame : view.shownFrame
-        if change > 0 { shown.size.height += change }
+        let curves = eligible ? (view.backing as? SimpleLayer)?.windowFrames ?? [] : []
+        let offer = eligible && view.hasMotion && (!curves.isEmpty || view.pose?() == nil)
+            && (!view.isGrowing || view.masksToBounds && view.shownCornerRadius == 0 && !(view is LoomView))
+        let (slide, fade, growth, change) = offer ? view.windowTracks : (nil, nil, nil, .zero)
+        var shown = offer || !curves.isEmpty ? view.frame : view.shownFrame
+        shown.size.width += max(change.width, 0)
+        shown.size.height += max(change.height, 0)
         let offset = slide == nil ? .zero : view.slid ?? .zero
         if offset.x != 0 { shown.origin.x = min(max(shown.minX, clip.minX - origin.x), max(clip.minX, clip.maxX - shown.width) - origin.x) }
         if offset.y != 0 { shown.origin.y = min(max(shown.minY, clip.minY - origin.y), max(clip.minY, clip.maxY - shown.height) - origin.y) }
@@ -1726,9 +1739,7 @@ public final class DesktopStage: LoomWindowSystem {
         let frame = Self.scaled(shown, outer).offsetBy(dx: origin.x, dy: origin.y), first = placed.count
         defer {
             func add(_ layer: UInt64, _ property: UInt8, _ target: Double = 0, _ base: Double = 0) {
-                var track = LoomPageTrack()
-                (track.clock, track.layer, track.view, track.time, track.property) = (pageClock, layer, UInt64(UInt(bitPattern: id)), LoomHostMotion.latest, property)
-                (track.left, track.top, track.width, track.height, track.first, track.end) = (clip.minX, clip.minY, clip.width, clip.height, first, placed.count)
+                var track = motion(layer, property, on: id, frame: frame, clip: clip, range: first..<placed.count)
                 (track.target, track.base, track.gripLeft) = (target, base, frame.minX)
                 if property == 0 { track.speed = view.sectionSpeed ?? 0 }
                 if property == 1, let modal = view.superview as? LoomModalView, modal.containerView === view, modal.style.sheet == .bottom { track.gripWidth = frame.width }
@@ -1741,19 +1752,21 @@ public final class DesktopStage: LoomWindowSystem {
                 tracks.append(track)
             }
             if finger { add(0, 0) }
-            if let height { add(height, 3, view.frame.height, frame.minY) }
+            for (layer, property) in curves.sorted(by: { $0.1 > $1.1 }) { add(layer, property) }
+            if let growth, change.height != 0 { add(growth, 3, view.frame.height, frame.minY) }
+            if let growth, change.width != 0 { add(growth, 4, view.frame.width, frame.minX) }
             if let slide, offset.x != 0 { add(slide, 0, view.frame.minX, shown.minX) }
             if let slide, offset.y != 0 { add(slide, 1, origin.y + view.frame.minY, frame.minY) }
             if let fade { add(fade, 2) }
         }
-        let opacity = opacity * (fade != nil || drag?.active == id ? 1 : view.isAppearing ? max(view.shownOpacity, 0.0019) : view.shownOpacity)
-        let grown = view.shownScale, scale = CGSize(width: outer.width * grown.width, height: outer.height * grown.height)
+        let opacity = opacity * (fade != nil || curves.contains(where: { $0.1 == 2 }) || drag?.active == id ? 1 : view.isAppearing ? max(view.shownOpacity, 0.0019) : view.shownOpacity)
+        let grown = curves.isEmpty ? view.shownScale : CGSize(width: 1, height: 1), scale = CGSize(width: outer.width * grown.width, height: outer.height * grown.height)
         guard !view.isHidden, opacity > 0 else { return }
         let content = view.shownContent.map { Self.scaled($0, scale).offsetBy(dx: frame.minX, dy: frame.minY) }, whole = content ?? frame, ground = content == nil ? nil : frame
-        defer { if let mask = view.shownMask { Self.cover(from: first, of: &placed, with: mask, on: view, at: frame.origin, scale: scale) } }
+        defer { if !curves.contains(where: { $0.1 >= 9 }), let mask = view.shownMask { Self.cover(from: first, of: &placed, with: mask, on: view, at: frame.origin, scale: scale) } }
         let document = view as? LoomView, below = document?.drawsBelow ?? 0, clip = clip.lowered(by: below)
         if document == nil { view.layoutIfNeeded() }
-        let cornerRadius = view.shownCornerRadius, clips = view.masksToBounds
+        let cornerRadius = curves.contains(where: { $0.1 == 6 }) ? 0 : view.shownCornerRadius, clips = view.masksToBounds
         let shape = cornerRadius > 0 ? Rounding(rect: frame, radius: cornerRadius * min(scale.width, scale.height), corners: view.maskedCorners) : rounding
         let rounding = clips ? shape : rounding
         defer { if clips, cornerRadius > 0 { Self.round(&placed[first...], by: Cut(shape)) } }
@@ -2038,11 +2051,18 @@ public final class DesktopStage: LoomWindowSystem {
             placed.append(Placed(id: Self.id(layer), fill: .clear, document: nil, picture: picture, frame: frame, clip: shown, radius: 0, opacity: opacity, blend: blend))
             return
         }
-        let frame = Self.scaled(layer.shownFrame, outer).offsetBy(dx: origin.x, dy: origin.y), opacity = opacity * layer.shownOpacity
+        let motionTracks = pageClock != 0 && outer == CGSize(width: 1, height: 1) && mask == nil && blend == nil ? layer.windowRuns : []
+        let frame = Self.scaled(motionTracks.isEmpty ? layer.shownFrame : layer.frame, outer).offsetBy(dx: origin.x, dy: origin.y)
+        let opacity = opacity * (motionTracks.contains { $0.1 == 2 } ? 1 : layer.shownOpacity)
         guard !layer.isHidden, opacity > 1.0 / 510 else { return }
-        let scale = CGSize(width: outer.width * layer.shownScale.width, height: outer.height * layer.shownScale.height), dust = (layer as? LoomDustLayer).flatMap { $0.words.isEmpty ? nil : $0 }, picture = dust != nil ? nil : layer.paintedPicture.map { (image: $0.image, frame: Self.scaled($0.frame, scale), tint: $0.tint) }
+        let scale = motionTracks.isEmpty ? CGSize(width: outer.width * layer.shownScale.width, height: outer.height * layer.shownScale.height) : outer, dust = (layer as? LoomDustLayer).flatMap { $0.words.isEmpty ? nil : $0 }, picture = dust != nil ? nil : layer.paintedPicture.map { (image: $0.image, frame: Self.scaled($0.frame, scale), tint: $0.tint) }
         let first = placed.count
-        defer { if let mask { Self.cover(from: first, of: &placed, with: mask, on: layer, at: frame.origin, scale: scale) } }
+        defer {
+            if let mask { Self.cover(from: first, of: &placed, with: mask, on: layer, at: frame.origin, scale: scale) }
+            for (id, kind) in motionTracks.sorted(by: { $0.1 > $1.1 }) {
+                tracks.append(motion(id, kind, on: ObjectIdentifier(layer), frame: frame, clip: clip, range: first..<placed.count))
+            }
+        }
         let cutsInside = layer.masksToBounds || layer.maskCorners != nil, own = frame.intersection(clip)
         let shapes = layer.cutCorners.map { cuts + [Cut(rect: frame, corners: $0, scale: min(scale.width, scale.height))] } ?? cuts
         let shown = cutsInside || picture.map { CGRect(origin: .zero, size: frame.size).insetBy(dx: -0.01, dy: -0.01).contains($0.frame) } != false ? own : clip
@@ -2067,6 +2087,12 @@ public final class DesktopStage: LoomWindowSystem {
         if let cut = layer.shownCut { Self.cover(from: inside, of: &placed, with: cut, on: layer, isCut: true, at: frame.origin, scale: scale) }
         if !own.isNull, own.width > 0, own.height > 0, let border = layer.paintedBorder {
             let ring = (image: border.image, frame: Self.scaled(border.frame, scale), tint: LoomColor?.none)
+            if pageClock != 0, outer == CGSize(width: 1, height: 1), let (id, kind) = layer.windowFrames.first, kind == 6,
+               let color = layer.borderColor.flatMap(Ink.init) {
+                var track = motion(id, kind, on: ObjectIdentifier(layer), frame: frame, clip: clip, range: placed.count..<(placed.count + 1))
+                (track.strokeWidth, track.stroke) = (layer.borderWidth, color.packed)
+                tracks.append(track)
+            }
             placed.append(Placed(id: Self.id(layer) + "-border", fill: .clear, document: nil, picture: ring, frame: frame, clip: own, radius: 0, opacity: opacity, turn: layer.shownTurn))
         }
     }
