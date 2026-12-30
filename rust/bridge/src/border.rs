@@ -8711,7 +8711,6 @@ use loom_motion::menu as placement;
 control_calls! {
     fn loom_menu_fit(at:f64,length:f64,limit:f64,margin:f64) -> f64 = at, placement::fit(at,length,limit,margin);
     fn loom_menu_place(place:placement::Place) -> placement::Placed = placement::Placed::default(), place.placed();
-    fn loom_menu_origin(anchor:ControlRect,bounds:ControlRect,position:ControlRect,flipped:bool) -> ControlRect = anchor, placement::appearance_origin(anchor.menu_point(),bounds.menu_rect(),position.menu_point(),flipped).into();
 }
 
 control_calls! {
@@ -8725,33 +8724,6 @@ control_calls! {
 
 control_calls! {
     fn loom_access_press(disabled:bool,text:bool,link:bool,handler:bool,single:bool,field:bool,toggle:bool) -> u8 = 0, access::press(disabled,text,link,handler,single,field,toggle);
-}
-
-numbers!(menu::Bubble menu::Reveal);
-
-control_calls! {
-    fn loom_bubble_duration() -> f64 = 0.2, menu::bubble_duration();
-    fn loom_bubble_frames(scale:f64,radius:f64,width:f64,height:f64,frames:*mut menu::Bubble,room:usize) -> usize = 0,
-        lend_mut(frames, room, |frames| menu::bubble_frames(scale, radius, width, height, frames.unwrap_or_default()));
-    fn loom_menu_reveal(x:f64,y:f64,shape:ControlRect,seconds:f64,samples:*const f64,length:usize,band:f64,frames:*mut menu::Reveal,room:usize) -> usize = 0,
-        {
-            if overlaps(samples, length, frames, room) {
-                return 0;
-            }
-            lend(samples, length, |samples| lend_mut(frames, room, |frames| {
-                menu::reveal_frames(x, y, shape, seconds, samples.unwrap_or_default(), band, frames.unwrap_or_default())
-            }))
-        };
-}
-
-#[test]
-fn menu_reveal_requires_separate_buffers() {
-    let mut output = [menu::Reveal::default(); 2];
-    let frames = output.as_mut_ptr();
-    let shape = ControlRect { x: 0., y: 0., width: 80., height: 60. };
-    let samples = [1.; 8];
-    assert_eq!(loom_menu_reveal(0., 0., shape, 0.25, samples.as_ptr(), 8, 0., frames, 2), 2);
-    assert_eq!(loom_menu_reveal(0., 0., shape, 0.25, frames.cast(), 8, 0., frames, 2), 0);
 }
 
 #[unsafe(no_mangle)]
@@ -8912,7 +8884,6 @@ control_calls! {
 
 control_calls! {
     fn loom_menu_pose(opened:f64,closed:f64,time:f64,still:bool,radius:f64,width:f64,height:f64) -> menu::Bubble = menu::Bubble::default(), menu::pose(opened,closed,time,still,radius,width,height);
-    fn loom_panel_look(wants_glass:bool,veil:bool,glass:bool,dark:bool,hosts:bool,raster:bool) -> menu::Panel = menu::Panel::default(), menu::panel(wants_glass,veil,glass,dark,hosts,raster);
 }
 
 numbers!(find_text::Mark);
@@ -8957,7 +8928,6 @@ extern "C" fn loom_menu_purify(rows:*const u8,count:usize,kept:*mut u8)->bool {
     guard(false, || !overlaps(rows,count,kept,count) && menu_rows(rows,count,false,|bits| lend_mut(kept,count,|out|out.is_some_and(|out|menu::purify(bits,out)))))
 }
 control_calls! {
-    fn loom_menu_main(took:bool,active:bool,same:bool,visible:bool,previous:menu::Window,key:menu::Window) -> u8 = 0, menu::restore(took,active,same,visible,previous,key);
     fn loom_menu_title(length:usize,remove:bool) -> usize = 0, if remove && length>loom_runtime::controls::menu::TITLE_LIMIT {loom_runtime::controls::menu::TITLE_LIMIT} else {0};
     fn loom_menu_return(down:bool,key:u16) -> bool = false, down && matches!(key,36|76);
     fn loom_menu_command(first:u32,length:usize,key:u16,command:bool) -> u8 = 0, menu::command(first,length,key,command);
@@ -9231,11 +9201,6 @@ control_calls! {
 #[unsafe(no_mangle)]
 extern "C" fn loom_menu_segment(x:f64,frames:*const ControlRect,count:usize)->isize {
     guard(-1, || if count > 65_536 { -1 } else { lend(frames, count, |f| f.map_or(-1, |f| menu::segment_slot(x, f))) })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_reveal_valid(values:*const f64,count:usize,band:f64)->bool {
-    guard(false, || count <= 480 && lend(values, count, |v| v.is_some_and(|v| menu::reveal_valid(v, band))))
 }
 
 #[unsafe(no_mangle)]
