@@ -693,17 +693,26 @@ pub(crate) fn compile<'a>(
         *steps = codegen.work.get().saturating_add(codegen.expansions);
     }
     codegen.spend(0, None)?;
-    let document = result.map_err(|mut e| {
-        if codegen.source_is_module && e.line == 0 && e.message == "no views" && e.file.is_none() {
-            codegen.warnings.truncate(before_codegen);
-            e.module_warnings = Some(std::mem::take(&mut codegen.warnings).into_boxed_slice());
+    let document = match result {
+        Ok(document) => {
+            if scans {
+                let found = scans::warnings(original.as_ref().unwrap_or(&codegen.file), source, &codegen);
+                codegen.warnings.extend(found);
+            }
+            document
         }
-        codegen.placed(e)
-    })?;
-    if scans {
-        let found = scans::warnings(original.as_ref().unwrap_or(&codegen.file), source, &codegen);
-        codegen.warnings.extend(found);
-    }
+        Err(mut e) => {
+            if codegen.source_is_module && e.line == 0 && e.message == "no views" && e.file.is_none() {
+                codegen.warnings.truncate(before_codegen);
+                if scans {
+                    let found = scans::warnings(original.as_ref().unwrap_or(&codegen.file), source, &codegen);
+                    codegen.warnings.extend(found);
+                }
+                e.module_warnings = Some(std::mem::take(&mut codegen.warnings).into_boxed_slice());
+            }
+            return Err(codegen.placed(e));
+        }
+    };
     let mut document_functions = BTreeMap::new();
     let mut symbols = None;
     if let Some(sites) = codegen.view_sites.take().filter(|_| codegen.retain_expressions) {

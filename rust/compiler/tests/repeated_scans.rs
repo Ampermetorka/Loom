@@ -160,3 +160,30 @@ fn imported_modules_are_not_reviewed() {
     let body = "import \"./rows.loom\"\nScrollView { Rows(all: items)\nList { for row in items key row.id { Text(str(total(items))) } } }";
     assert!(warnings(body, true, Some(&resolve)).is_empty());
 }
+
+#[test]
+fn repeated_scan_warning_is_kept_for_a_viewless_module() {
+    let libraries = Libraries::standard();
+    let resolve = |_: &str, _: Option<&str>| Ok(ModuleSource {
+        id: "/modules/rows.loom".into(),
+        text: "component Rows(items) { for row in items key row.id { Text(str(sum(items, x => x.size))) } }".into(),
+    });
+    let options = Options {
+        trust: Trust::App,
+        prelude: None,
+        libraries: &libraries,
+        resolver: Some(&resolve),
+        source_id: None,
+        lints: true,
+        pixels: false,
+    };
+    let found = compile_with_performance_checks(
+        "import \"./rows.loom\"\nstate items = []\nVStack { Rows(items: items) }",
+        &options,
+    )
+    .unwrap()
+    .warnings;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].file.as_deref(), Some("/modules/rows.loom"));
+    assert_eq!(found[0].line, 1);
+}
