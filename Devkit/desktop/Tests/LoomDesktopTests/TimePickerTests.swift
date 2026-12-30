@@ -22,9 +22,20 @@ final class TimePickerTests: XCTestCase {
         draw(screen)
         screen.focusControl(try picker(screen))
         screen.key("tab", modifiers: 0)
-        XCTAssertEqual(screen.painter.timeEntry?.index, 1)
+        XCTAssertEqual(screen.accessNodes().first(where: \.focused)?.part, 2)
         screen.key("tab", modifiers: 0)
-        XCTAssertEqual(screen.painter.timeEntry?.index, 0)
+        XCTAssertEqual(screen.accessNodes().first(where: \.focused)?.part, 1)
+    }
+
+    func testAScreenReaderFocusesEitherPart() throws {
+        let screen = try singlePicker()
+        draw(screen)
+        for part: UInt32 in [2, 1, 2] {
+            let node = try XCTUnwrap(screen.accessNodes().first { $0.part == part })
+            screen.perform(node, .focus, value: .nan, text: "")
+            draw(screen)
+            XCTAssertEqual(screen.accessNodes().first(where: \.focused)?.part, part)
+        }
     }
 
     func testAPickerThatTakesNoFocusLeavesTheKeyboardToTheOuterField() throws {

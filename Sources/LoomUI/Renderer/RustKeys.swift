@@ -52,7 +52,7 @@ extension Screen {
         return answer.count()
     }
 
-    var asksRust: Bool { drawsRustPage && Self.rustKeys && hostedPage != nil && painter.field == nil && painter.timeEntry == nil && hostFocusTarget == nil }
+    var asksRust: Bool { drawsRustPage && Self.rustKeys && hostedPage != nil && painter.field == nil && hostFocusTarget == nil }
 
     @discardableResult
     func findRustField(_ target: Value, _ found: Int, reveals: Bool = true) -> Bool {
@@ -68,7 +68,7 @@ extension Screen {
 
     static var typesInPage = ProcessInfo.processInfo.environment["TG_PAGE_FIELDS"] != "0"
 
-    func typesInPage(_ e: Element) -> Bool { Self.typesInPage && [.textField, .searchField].contains(e.kind) && !Field.secret(e) }
+    func typesInPage(_ e: Element) -> Bool { [.timePicker, .keyEntry].contains(e.kind) || Self.typesInPage && [.textField, .searchField].contains(e.kind) && !Field.secret(e) }
 
     private static weak var wantedInput: Element?
     private static var wantedInputLook = (selectAll: false, reveals: true)
@@ -202,7 +202,7 @@ extension Screen {
         Self.pressesRustField = false
         guard enabled, Self.rustKeys, top.painter.menu == nil, parent != nil || CGRect(origin: .zero, size: size).contains(p), barHits(at: p) == nil, !hostKeepsFocus(at: p), child(p) == nil else { return false }
         takeRustKeys(except: self)
-        guard drawsRustPage, hostedPage != nil, painter.field == nil, painter.timeEntry == nil else { return false }
+        guard drawsRustPage, hostedPage != nil, painter.field == nil else { return false }
         Self.rustTypingScreen = self
         Self.pressesRustField = sendRust([[.int(16), .null, .double(Double(p.x)), .double(Double(p.y)), .int(clicks), .bool(modifiers & 1 != 0)]])
         if Self.pressesRustField { (wantedFocus, leavesRust) = (nil, false) }
@@ -270,7 +270,8 @@ extension Screen {
         if kind == 1, top.painter.menu != nil {
             let shown = Self.rustField.shown, isSame = range.map { $0.upperBound <= shown.text.utf16.count && (shown.text as NSString).substring(with: NSRange($0)) == text } == true
             if !isSame { top.painter.menu = nil } else if selected == nil, let range {
-                selected = max(0, Int(shown.anchor) - range.lowerBound)..<max(0, Int(shown.caret) - range.lowerBound)
+                let ends = [shown.anchor, shown.caret].map { max(0, Int($0) - range.lowerBound) }
+                selected = min(ends[0], ends[1])..<max(ends[0], ends[1])
             }
         }
         switch kind {

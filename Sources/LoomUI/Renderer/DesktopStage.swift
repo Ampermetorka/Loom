@@ -137,7 +137,7 @@ extension Screen: LoomViewSurface {
         if drawsRustPage { return hostedPage?.handles([element]).first.map { findRustField(.int($0.id), selectAll ? 1 : 0) } == true }
         return focus(element, selectAll: selectAll)
     }
-    public func leaveInput(_ element: Element) { if rustFieldElement === element || painter.field?.element === element || painter.timeEntry?.element === element { unfocus() } }
+    public func leaveInput(_ element: Element) { if rustFieldElement === element || painter.field?.element === element { unfocus() } }
 
     public func releasePointerLock() { PointerLock.end(on: self) }
     public var holdsPointer: Bool { PointerLock.holds(self) }
@@ -2608,7 +2608,7 @@ extension Screen {
     }
 
     var keyboardChild: Screen? {
-        guard painter.field == nil, painter.timeEntry == nil, focused == nil else { return nil }
+        guard painter.field == nil, focused == nil else { return nil }
         return keyScreen?() ?? nested.values.first(where: \.holdsKeyboard) ?? hoveredChild
     }
 

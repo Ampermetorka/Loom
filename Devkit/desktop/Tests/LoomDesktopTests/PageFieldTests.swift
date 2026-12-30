@@ -24,7 +24,6 @@ final class PageFieldTests: DesktopTextTestCase {
 
     private func typing(_ screen: Screen, _ id: String, line: UInt = #line) throws -> TypedField {
         XCTAssertNil(screen.painter.field, line: line)
-        XCTAssertNil(screen.painter.timeEntry, line: line)
         XCTAssertEqual(screen.rustFieldElement?.style.id, id, line: line)
         return try XCTUnwrap(screen.typing, line: line)
     }
@@ -197,5 +196,22 @@ final class PageFieldTests: DesktopTextTestCase {
             XCTAssertEqual(try typing(screen, "note").edit.text, "one two three", options)
             XCTAssertEqual(screen.runtime.value(of: "other")?.text, "abc def", options)
         }
+    }
+
+    func testASelectionMadeBackwardsIsMarkedByAnInputMethodUnderTheMenu() throws {
+        let screen = try open("VStack { TextField(\"Name\").id(\"name\").frame(width: 300, height: 30) }")
+        XCTAssertTrue(screen.focus(on: "name"))
+        screen.frame(size, scale: 1, time: 0)
+        screen.type("hello")
+        for _ in 0..<3 { screen.key("left", modifiers: 1) }
+        screen.frame(size, scale: 1, time: 0)
+        let field = try XCTUnwrap(screen.typing)
+        XCTAssertGreaterThan(field.edit.anchor, field.edit.caret)
+        let caret = try XCTUnwrap(screen.caret(field.session, 3..<3))
+        screen.click(CGPoint(x: caret.midX, y: caret.midY), button: 1)
+        screen.frame(size, scale: 1, time: 0)
+        XCTAssertNotNil(screen.openMenu)
+        screen.edit(1, session: field.session, range: 0..<5, text: "hello", selected: nil)
+        XCTAssertEqual(field.edit.selection, 2..<5)
     }
 }

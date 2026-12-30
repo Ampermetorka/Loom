@@ -178,7 +178,6 @@ public final class Painter {
     }
     var dusts: [String: LayerPart] = [:]
     var artworks: [String: UInt32] = [:]
-    var timeEntry: TimeEntry?
     var stepThumbs: [ObjectIdentifier: StepThumb] = [:]
     var toggleDrag: LoomToggleDrag.Session?
     var toggleChoices: [ObjectIdentifier: LoomToggleChoice] = [:]

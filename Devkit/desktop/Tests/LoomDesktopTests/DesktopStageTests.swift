@@ -333,7 +333,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         let (stage, view, _) = try slotted("TimePicker(time: [\"hours\": 9, \"minutes\": 5]).frame(width: 90, height: 30).id(\"time\")")
         drawFrames(of: stage)
         XCTAssertTrue(view.surface.focusInput(try XCTUnwrap(view.element(id: "time")), selectAll: false))
-        XCTAssertNotNil((view.surface as? Screen)?.painter.timeEntry)
+        XCTAssertEqual((view.surface as? Screen)?.isRustTyping, true)
     }
 
     func testASlotFollowsAScrollAndWhatTheDocumentDerivesFromIt() throws {

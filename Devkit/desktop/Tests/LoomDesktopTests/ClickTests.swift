@@ -111,7 +111,7 @@ final class ClickTests: ScreenTestCase {
         events = []
         down(screen, p)
         up(screen, p)
-        return (events, screen.painter.field != nil || screen.painter.timeEntry != nil || screen.isRustTyping)
+        return (events, screen.painter.field != nil || screen.isRustTyping)
     }
 
     func testOtherViewsLeaveThePressToTheControlUnderThem() throws {

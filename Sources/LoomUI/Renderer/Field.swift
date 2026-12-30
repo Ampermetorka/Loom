@@ -138,14 +138,14 @@ public final class Field {
         self.texts = texts
         self.since = since
         let draft = texts.search(element)
-        synced = draft?.binding.text ?? (KeyEntry.holds(element) ? "" : texts.text(element))
+        synced = draft?.binding.text ?? texts.text(element)
         contents = LoomFieldEditor(text: draft?.text ?? synced, multiline: LoomFieldStep.takesLines(element), limit: Self.limit(element), sessionID: UInt64(session))
         editor.edit.allow = element.style.allow
     }
 
     static let kinds: Set<NodeKind> = [.textField, .searchField, .tokenField, .codeField, .keyEntry]
     static func takes(_ e: Element) -> Bool { kinds.contains(e.kind) }
-    static func takesKeys(_ e: Element) -> Bool { KeyEntry.holds(e) || e.kind == .codeField }
+    static func takesKeys(_ e: Element) -> Bool { e.kind == .keyEntry || e.kind == .codeField }
     static func opens(_ e: Element) -> Bool { !e.style.disabled || takesKeys(e) }
     static func secret(_ e: Element) -> Bool { e.style.secure || !e.style.secretField.isEmpty }
     static func limit(_ e: Element) -> Int { e.kind == .codeField ? max(1, e.style.columns) : max(0, e.style.limit) }
@@ -220,7 +220,7 @@ public final class Field {
     public var session: UInt32 { UInt32(truncatingIfNeeded: editor.sessionID) }
 
     func sync() -> Bool {
-        guard let element, !KeyEntry.holds(element) else { return false }
+        guard let element else { return false }
         edit.limit = Self.limit(element)
         edit.multiline = LoomFieldStep.takesLines(element)
         edit.allow = element.style.allow

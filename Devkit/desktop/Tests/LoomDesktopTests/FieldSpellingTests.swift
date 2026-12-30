@@ -50,6 +50,28 @@ final class FieldSpellingTests: DesktopTextTestCase {
         return try XCTUnwrap(screen.openMenu)
     }
 
+    func testASecretFieldWithSeveralLinesIsNotChecked() throws {
+        var asked = 0
+        Screen.speller = try checker { asked += 1 }
+        let screen: Screen = try open("TextField(\"Message\").id(\"name\").lineLimit(5).secure().frame(width: 400, height: 90)")
+        XCTAssertTrue(screen.focus(on: "name"))
+        for letter in "wrold " { screen.type(String(letter)) }
+        draw(screen)
+        XCTAssertEqual(screen.text("name"), "wrold ")
+        XCTAssertEqual(asked, 0)
+        XCTAssertTrue(screen.painter.spelled.isEmpty)
+    }
+
+    func testAQuietFrameDoesNotAskThePageWhatItShows() throws {
+        let (screen, field) = try open()
+        screen.paste(String(repeating: "hello wrold ", count: 5_000))
+        for _ in 0..<12 { draw(screen) }
+        let spelled = try XCTUnwrap(field.spelled), asked = spelled.queries
+        XCTAssertTrue(spelled.spelling.isPending)
+        for _ in 0..<12 { draw(screen) }
+        XCTAssertEqual(spelled.queries, asked)
+    }
+
     func testAWordIsMarkedWhenTheCaretLeavesIt() throws {
         let (screen, field) = try open()
         type("hello wrold", screen, field)
@@ -101,6 +123,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
         XCTAssertEqual(field.spelling.marks.filter { $0.overlaps(seen) }, all, step, line: line)
         XCTAssertGreaterThan(all.count, most, step, line: line)
         XCTAssertLessThan(seen.count, 2_000, step, line: line)
+        XCTAssertGreaterThan(screen.painter.wake ?? .infinity, 0.1, step, line: line)
     }
 
     func testOnlyTheVisibleLinesOfALongTextAreChecked() throws {
@@ -115,7 +138,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
                 draw(screen)
                 try assertVisibleWordsAreChecked(screen, field, "scroll to \(share)")
             }
-            XCTAssertLessThan(field.spelling.marks.count, 1_500)
+            XCTAssertLessThan(field.spelling.marks.count, 1_000)
             XCTAssertTrue(field.spelling.isPending)
         }
     }
@@ -162,7 +185,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
         screen.paste(String(repeating: "hello wrold ", count: 5_000))
         for _ in 0..<3 { draw(screen) }
         XCTAssertFalse(field.spelling.waits(in: try XCTUnwrap(field.spelled).seen))
-        XCTAssertGreaterThan(screen.painter.wake ?? 1, 0.1)
+        XCTAssertGreaterThan(screen.painter.wake ?? .infinity, 0.1)
         XCTAssertEqual(field.spelling.marks, [])
     }
 

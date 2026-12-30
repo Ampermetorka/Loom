@@ -120,6 +120,10 @@ final class SpelledField {
     fileprivate(set) var typed = FieldSpelling.Typed(text: "", selection: 0..<0)
     fileprivate(set) var seen = 0..<0
     fileprivate(set) var isLeft = false
+    /// The page is asked what it shows until the answer stays, and again when it or the field changes, not on every frame.
+    fileprivate var shownAt: UInt64?
+    fileprivate var isSettled = false
+    fileprivate(set) var queries = 0
 
     init(_ element: Element) { self.element = element }
 }
@@ -140,11 +144,15 @@ extension Screen {
         }
         guard let (e, shown) = editor else { return nil }
         let known = painter.spelled.first { $0.element === e }, selection = Int(min(shown.anchor, shown.caret))..<Int(max(shown.anchor, shown.caret))
-        if let known, !known.isLeft, !known.spelling.isPending, known.typed.selection == selection, known.typed.isMarked == (shown.marked != nil), known.typed.text == shown.text { return known }
+        let revision = hostedPage?.frameRevision
+        let isSame = known.map { !$0.isLeft && $0.shownAt == revision && $0.typed.selection == selection && $0.typed.isMarked == (shown.marked != nil) && $0.typed.text == shown.text } == true
+        if isSame, let known, known.isSettled, !known.spelling.waits(in: known.seen) { return known }
         guard let (seen, isTyping) = seenSpelling() else { return nil }
         let field = known ?? SpelledField(e)
         if known == nil { painter.spelled.append(field) }
-        (field.isLeft, field.seen) = (false, seen)
+        field.isSettled = isSame && field.seen == seen
+        (field.isLeft, field.seen, field.shownAt) = (false, seen, revision)
+        field.queries += 1
         field.typed = .init(text: shown.text, selection: selection, isMarked: shown.marked != nil, isTyping: isTyping)
         return field
     }
