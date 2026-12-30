@@ -2022,12 +2022,12 @@ pub fn live_event(
     offset: f64,
     previous: f64,
 ) -> u8 {
-    if !vertical || !follows {
+    if !vertical {
         return 0;
     }
     match phase {
-        1 => 1,
-        2 if current && previous != offset => 2,
+        1 if follows => 1,
+        2 if follows && current && previous != offset => 2,
         3 if current => 3,
         _ => 0,
     }
@@ -2044,6 +2044,16 @@ fn live_events_follow_only_the_claimed_vertical_list() {
     assert_eq!(event(3, true, 21.), 3);
     assert_eq!(live_event(1, false, true, true, 0., 0.), 0);
     assert_eq!(live_event(1, true, false, true, 0., 0.), 0);
+}
+
+#[test]
+fn the_current_scroll_ends_even_after_the_last_observer_leaves() {
+    let removed = |phase, current| live_event(phase, true, false, current, 21., 20.);
+    assert_eq!(removed(1, false), 0);
+    assert_eq!(removed(2, true), 0);
+    assert_eq!(removed(3, false), 0);
+    assert_eq!(removed(3, true), 3);
+    assert_eq!(live_event(3, false, false, true, 21., 20.), 0);
 }
 
 use loom_runtime::{
