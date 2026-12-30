@@ -1954,8 +1954,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             }
             if isLive, view.runtime.hasLazyRowResources { view.runtime.pageSession?.retirePageRows() }
             if isLive, view.rustDeferredLayout {
-                if view.rustNativeBlocker == nil, !placeMediaSlots() { view.rustNativeBlocker = "native.mediaFrame" }
-                if let blocker = view.rustNativeBlocker { view.wakeSwiftLayout(reason: blocker) }
+                if let blocker = view.rustNativeBlocker ?? (placeMediaSlots() ? nil : "native.mediaFrame") { view.wakeSwiftLayout(reason: blocker) }
             }
             let deferred = isLive && view.rustDeferredLayout
             if deferred, !view.keyframeMirrors.isEmpty, !view.runtime.hasPendingChanges { view.syncKeyframeMirrors(resolve: keyframes(of:)) }
