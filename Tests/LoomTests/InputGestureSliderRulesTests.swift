@@ -55,23 +55,6 @@ final class InputGestureSliderRulesTests: XCTestCase {
         XCTAssertNil(target.follow(in: runtime))
     }
 
-    func testVerticalSliderLayoutMatchesTrackKnobAndFillGeometry() {
-        let slider = LoomVerticalSlider(size: CGSize(width: 28, height: 120), padding: Insets(top: 10, leading: 4, bottom: 10, trailing: 4))
-        let half = slider.layout(fraction: 0.5, lineWidth: nil, scale: 2)
-        XCTAssertEqual(half.lineWidth, 4)
-        XCTAssertEqual(half.track, CGRect(x: 12, y: 20, width: 4, height: 80))
-        XCTAssertEqual(half.knob, CGRect(x: 4, y: 50, width: 20, height: 20))
-        XCTAssertEqual(half.fill, CGRect(x: 12, y: 60, width: 4, height: 40))
-
-        let full = slider.layout(fraction: 1, lineWidth: 6, scale: 2)
-        XCTAssertEqual(full.lineWidth, 6)
-        XCTAssertEqual(full.track, CGRect(x: 11, y: 20, width: 6, height: 80))
-        XCTAssertEqual(full.fill, CGRect(x: 11, y: 20, width: 6, height: 80))
-
-        let empty = slider.layout(fraction: 0, lineWidth: 4, scale: 2)
-        XCTAssertEqual(empty.fill.height, 0)
-    }
-
     func testCaptureHintRulesEnforceMinimumWidthAndVisibilitySchedule() {
         XCTAssertFalse(LoomCaptureHintPlan.canShow(text: nil, width: 200))
         XCTAssertFalse(LoomCaptureHintPlan.canShow(text: "", width: 200))

@@ -106,6 +106,11 @@ fn the_knob_of_a_plain_slider_stays_inside_the_view() {
 #[test]
 fn a_progress_bar_is_as_tall_as_the_view_and_has_no_knob() {
     assert_eq!(drawn("ProgressBar(0.25)", 200., 6., 1.), [frame(0., 0., 200., 6.), frame(0., 0., 50., 6.)]);
+    let bar = r##"ProgressBar(0.5, lineWidth: 3).foreground("#aabbcc")"##;
+    assert_eq!(
+        drawn(bar, 200., 6., 1.),
+        [frame(0., 0., 200., 6.), frame(0., 0., 100., 6.)]
+    );
 }
 
 #[test]
@@ -168,6 +173,16 @@ fn a_small_knob_moves_between_the_ends_of_its_track() {
     assert_eq!(drawn("Slider(25, min: 0, max: 100, knob: 17)", 117., 26., 1.), [
         frame(8.5, 12., 100., 2.), frame(8.5, 12., 25., 2.), frame(25., 4., 17., 17.),
     ]);
+    let slider = "Slider(25, min: 0, max: 100, origin: 50, knob: 17)";
+    assert_eq!(
+        drawn(slider, 117., 26., 1.),
+        [
+            frame(8.5, 12., 100., 2.),
+            frame(33.5, 12., 25., 2.),
+            frame(56.5, 7., 4., 12.),
+            frame(25., 4., 17., 17.),
+        ]
+    );
     assert_eq!(drawn("Slider(1.0, knob: 30)", 20., 20., 1.)[0].width, 1.);
 }
 
@@ -292,11 +307,22 @@ fn the_form_follows_the_options_of_the_slider() {
 #[test]
 fn a_vertical_slider_takes_its_ring_from_the_value() {
     let hex = |rgb: u32| [16, 8, 0].map(|shift| f64::from(rgb >> shift & 255) / 255.);
-    for (value, ring) in [(0, 0x445566), (50, 0x778899)] {
+    for (value, ring) in [(0, 0x445566), (25, 0x778899), (50, 0x778899)] {
         let source = format!(
-            r##"VStack {{ Slider({value}, min: 0, max: 100, vertical: true).tint("#112233").offTint("#445566").borderColor("#778899").foreground("#aabbcc").frame(width: 20, height: 100) }}"##
+            r##"VStack {{ Slider({value}, min: 0, max: 100, origin: 50, vertical: true).tint("#112233").offTint("#445566").borderColor("#778899").foreground("#aabbcc").frame(width: 20, height: 100) }}"##
         );
         let screen = Screen::open(&source, surface(20., 100.));
+        if value == 25 {
+            assert_eq!(
+                frames(&screen),
+                [
+                    frame(8., 10., 4., 80.),
+                    frame(8., 70., 4., 20.),
+                    frame(0., 60., 20., 20.),
+                ]
+            );
+            assert_eq!(screen.fills()[1].1[..3], hex(0x112233));
+        }
         let shown = screen.page.snapshot().unwrap();
         let mut rings = shown.display.drawing().unwrap().commands.iter().filter_map(|command| match &command.step {
             Step::Border { stroke, .. } => Some(stroke.color),

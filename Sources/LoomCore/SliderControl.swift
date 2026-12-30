@@ -1,72 +1,5 @@
 import Foundation
 
-public struct LoomVerticalSlider: Equatable {
-    public struct Layout: Equatable {
-        public let track: CGRect
-        public let fill: CGRect
-        public let knob: CGRect
-        public let lineWidth: CGFloat
-    }
-
-    public let content: CGRect
-    public let top: CGFloat
-    public let length: CGFloat
-
-    public init(size: CGSize, padding: Insets) {
-        content = CGRect(x: padding.leading, y: padding.top, width: max(0, size.width - padding.horizontal), height: max(0, size.height - padding.vertical))
-        top = content.minY + content.width / 2
-        length = max(0, content.height - content.width)
-    }
-
-    public init?(_ element: Element, size: CGSize? = nil) {
-        guard element.kind == .slider, element.style.vertical else { return nil }
-        self.init(size: size ?? element.frame.size, padding: element.style.padding)
-    }
-
-    public func knob(at fraction: CGFloat, scale: CGFloat) -> CGRect {
-        let side = content.width, device = max(1, scale)
-        return CGRect(x: LoomLinearGeometry.floor(content.midX - side / 2, scale), y: ((top - side / 2 + (1 - fraction) * length) * device).rounded() / device, width: side, height: side)
-    }
-
-    public func layout(fraction: CGFloat, lineWidth: CGFloat? = nil, scale: CGFloat) -> Layout {
-        let width = lineWidth ?? 4
-        let knob = knob(at: fraction, scale: scale)
-        let x = LoomLinearGeometry.floor(content.midX - width / 2, scale)
-        let track = CGRect(x: x, y: top, width: width, height: length)
-        return Layout(track: track, fill: CGRect(x: x, y: knob.midY, width: width, height: max(0, track.maxY - knob.midY)), knob: knob, lineWidth: width)
-    }
-
-    public func nudged(_ fraction: Double, by points: CGFloat) -> Double? {
-        length > 0 && points != 0 ? max(0, min(1, fraction + Double(points / length))) : nil
-    }
-
-    public func clicked(at y: CGFloat, step: Double?, span: Double) -> Double? {
-        guard length > 0 else { return nil }
-        var fromTop = Double((y - top) / length)
-        if let step, step > 0, span > 0 {
-            let unit = step / span
-            fromTop = (fromTop / unit).rounded() * unit
-        }
-        return max(0, min(1, 1 - fromTop))
-    }
-
-    public func fraction(atY y: CGFloat, fallbackHeight: CGFloat) -> CGFloat {
-        length > 0 ? (top + length - y) / length : 1 - y / max(1, fallbackHeight)
-    }
-
-    public func clickedValue(at y: CGFloat, style: ElementStyle) -> Double? {
-        let span = style.maxValue - style.minValue
-        return clicked(at: y, step: style.step, span: span).map { style.minValue + $0 * span }
-    }
-
-    public func nudgedValue(from current: Double, by points: CGFloat, style: ElementStyle) -> Double? {
-        let span = style.maxValue - style.minValue
-        guard span > 0, let f = nudged((current - style.minValue) / span, by: points) else { return nil }
-        let next = style.minValue + f * span
-        return next == current ? nil : next
-    }
-}
-
 public enum LoomSliderStep {
     public static func increment(for style: ElementStyle) -> Double {
         style.step.flatMap { $0 > 0 ? $0 : nil } ?? (style.maxValue - style.minValue) / 20
@@ -149,10 +82,17 @@ public enum LoomSeekBar {
         let fraction: CGFloat
         if isLinear(e) {
             fraction = geometry(e).fraction(atX: local.x, bounds: CGRect(origin: .zero, size: size), scale: scale)
-        } else if let slider = LoomVerticalSlider(e, size: size) {
-            fraction = slider.fraction(atY: local.y, fallbackHeight: size.height)
+        } else if e.kind == .slider, e.style.vertical {
+            let padding = e.style.padding
+            let width = max(0, size.width - padding.horizontal)
+            let height = max(0, size.height - padding.vertical)
+            let top = padding.top + width / 2
+            let length = max(0, height - width)
+            fraction = length > 0 ? (top + length - local.y) / length : 1 - local.y / max(1, size.height)
         } else {
-            fraction = LoomSliderLayout.fraction(atX: local.x, width: trackWidth ?? size.width, knob: hasKnob(e) ? e.style.knob : nil)
+            let width = trackWidth ?? size.width
+            let inset = hasKnob(e) ? (e.style.knob ?? 0) / 2 : 0
+            fraction = (local.x - inset) / max(1, width - 2 * inset)
         }
         return max(0, min(1, Double(fraction)))
     }

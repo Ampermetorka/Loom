@@ -17,39 +17,6 @@ final class SliderControlTests: XCTestCase {
         return found
     }
 
-    func testVerticalSliderGeometryNudgeClickAndFraction() throws {
-        let slider = LoomVerticalSlider(size: CGSize(width: 30, height: 100), padding: Insets(top: 11, leading: 6, bottom: 11, trailing: 6))
-        XCTAssertEqual(slider.content, CGRect(x: 6, y: 11, width: 18, height: 78))
-        XCTAssertEqual(slider.top, 20)
-        XCTAssertEqual(slider.length, 60)
-        XCTAssertEqual(slider.knob(at: 0, scale: 2), CGRect(x: 6, y: 71, width: 18, height: 18))
-        XCTAssertEqual(slider.knob(at: 0.5, scale: 2), CGRect(x: 6, y: 41, width: 18, height: 18))
-        XCTAssertEqual(slider.knob(at: 1, scale: 2), CGRect(x: 6, y: 11, width: 18, height: 18))
-        XCTAssertNil(slider.nudged(0.5, by: 0))
-        XCTAssertEqual(slider.nudged(0.5, by: 15) ?? -1, 0.75, accuracy: 1e-9)
-        XCTAssertEqual(slider.nudged(0.5, by: 999) ?? -1, 1, accuracy: 1e-9)
-        XCTAssertEqual(slider.nudged(0.5, by: -999) ?? -1, 0, accuracy: 1e-9)
-        XCTAssertEqual(slider.clicked(at: 20, step: 4, span: 10) ?? -1, 1, accuracy: 1e-9)
-        XCTAssertEqual(slider.clicked(at: 64, step: 4, span: 10) ?? -1, 0.2, accuracy: 1e-9)
-        XCTAssertEqual(slider.clicked(at: 200, step: 1, span: 10) ?? -1, 0, accuracy: 1e-9)
-        XCTAssertEqual(slider.clicked(at: 35, step: nil, span: 10) ?? -1, 0.75, accuracy: 1e-9)
-        XCTAssertEqual(slider.fraction(atY: 35, fallbackHeight: 100), 0.75, accuracy: 1e-9)
-
-        let collapsed = LoomVerticalSlider(size: CGSize(width: 20, height: 10), padding: Insets())
-        XCTAssertEqual(collapsed.length, 0)
-        XCTAssertNil(collapsed.nudged(0.5, by: 5))
-        XCTAssertNil(collapsed.clicked(at: 5, step: 1, span: 10))
-        XCTAssertEqual(collapsed.fraction(atY: 2.5, fallbackHeight: 10), 0.75, accuracy: 1e-9)
-
-        let runtime = try compile("VStack { Slider(0.5); Slider(50, min: 0, max: 100, step: 40, vertical: true) }")
-        let sliders = elements(in: runtime.root, .slider)
-        XCTAssertNil(LoomVerticalSlider(sliders[0]))
-        XCTAssertNotNil(LoomVerticalSlider(sliders[1], size: CGSize(width: 24, height: 80)))
-        XCTAssertEqual(slider.clickedValue(at: 64, style: sliders[1].style) ?? -1, 20, accuracy: 1e-9)
-        XCTAssertEqual(slider.nudgedValue(from: 50, by: 15, style: sliders[1].style) ?? -1, 75, accuracy: 1e-9)
-        XCTAssertNil(slider.nudgedValue(from: 100, by: 15, style: sliders[1].style))
-    }
-
     func testSliderStepFollowsCurrentValueAndAllowsMaxBetweenSteps() throws {
         let runtime = try compile("""
         VStack {
@@ -141,6 +108,18 @@ final class SliderControlTests: XCTestCase {
         XCTAssertEqual(LoomSeekBar.trackFraction(s[1], at: CGPoint(x: 58, y: 0), in: box), 0.25, accuracy: 1e-12)
         XCTAssertEqual(LoomSeekBar.trackFraction(s[3], at: CGPoint(x: 58, y: 0), in: box), 0.25, accuracy: 1e-12)
         XCTAssertEqual(LoomSeekBar.trackFraction(s[5], at: CGPoint(x: 12, y: 20), in: CGSize(width: 20, height: 80)), 50.0 / 60.0, accuracy: 1e-12)
+        XCTAssertEqual(LoomSeekBar.trackFraction(s[0], at: CGPoint(x: 0.5, y: 0), in: .zero), 0.5)
+        XCTAssertEqual(LoomSeekBar.trackFraction(s[1], at: CGPoint(x: 8, y: 0), in: box), 0)
+        XCTAssertEqual(LoomSeekBar.trackFraction(s[1], at: CGPoint(x: 208, y: 0), in: box), 1)
+        XCTAssertEqual(LoomSeekBar.trackFraction(s[1], at: CGPoint(x: 58, y: 0), in: box, trackWidth: 116), 0.5)
+        XCTAssertEqual(LoomSeekBar.trackFraction(s[5], at: CGPoint(x: 0, y: 2.5), in: CGSize(width: 20, height: 10)), 0.75)
+
+        let padded = try compile("Slider(0.5, vertical: true).padding(h: 6, v: 11)")
+        let slider = try XCTUnwrap(padded.root)
+        let size = CGSize(width: 30, height: 100)
+        XCTAssertEqual(LoomSeekBar.trackFraction(slider, at: CGPoint(x: 0, y: 35), in: size), 0.75)
+        XCTAssertEqual(LoomSeekBar.trackFraction(slider, at: .zero, in: size), 1)
+        XCTAssertEqual(LoomSeekBar.trackFraction(slider, at: CGPoint(x: 0, y: 100), in: size), 0)
     }
 
     func testSeekDragTracksControlWidthSeparatelyFromTheValue() throws {
