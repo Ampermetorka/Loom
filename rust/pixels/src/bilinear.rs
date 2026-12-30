@@ -208,8 +208,10 @@ impl Bilinear {
             let pixels = &top[first..][..target.len()];
             if pixels.iter().all(|pixel| pixel[3] == 255) {
                 target.copy_from_slice(pixels);
-                return;
+            } else {
+                crate::blocks::put_over(target, pixels, 0);
             }
+            return;
         }
         let [above, below] = &mut lines.0;
         if below.row == Some(cells[0]) {
@@ -286,6 +288,39 @@ mod tests {
             assert_eq!(actual, expected);
         }
         assert_eq!(reads.get(), 7);
+        assert!(lines.0.iter().all(|line| line.colors.is_empty()));
+    }
+
+    #[test]
+    fn aligned_translucent_rows_match_filtering_without_reading_the_next_row() {
+        let plan = Bilinear::new(-2..257, 0..256, [263, 257], [1., 1.], [4., 0.]);
+        let source: Vec<[u8; 4]> = (0..263)
+            .map(|x| {
+                let a = x as u8;
+                [a / 2, a, a / 3, a]
+            })
+            .collect();
+        let reads = std::cell::Cell::new(0);
+        let mut lines = Lines::default();
+        for row in 0..256 {
+            let b = row as u8;
+            let mut actual = [[b, 0, b / 2, b]; 259];
+            let mut expected = actual;
+            plan.paint(&mut Lines::default(), row, |_| &source, &mut expected, 1., Some(&[255; 259]));
+            plan.paint(
+                &mut lines,
+                row,
+                |_| {
+                    reads.set(reads.get() + 1);
+                    &source
+                },
+                &mut actual,
+                1.,
+                None,
+            );
+            assert_eq!(actual, expected);
+        }
+        assert_eq!(reads.get(), 256);
         assert!(lines.0.iter().all(|line| line.colors.is_empty()));
     }
 
