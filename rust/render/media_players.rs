@@ -30,7 +30,7 @@ pub struct MediaPlayers {
     now: f64,
     is_active: bool,
     moves: bool,
-    loops: Vec<(u32, frame_pictures::ResidentLoop)>,
+    loops: Vec<(u32, frame_pictures::ResidentLoop, bool)>,
     retained: bool,
     generation: u64,
     owner: u64,
@@ -105,7 +105,7 @@ impl MediaPlayers {
         }
     }
 
-    pub fn frame_picture(&mut self, element: u64, instance: u32, name: &str, [width, height]: [u32; 2], emits: bool) -> HostPicture {
+    pub fn frame_picture(&mut self, element: u64, instance: u32, name: &str, [width, height]: [u32; 2], emits: bool, in_view: bool) -> HostPicture {
         if self.owner == 0 {
             self.owner = frame_pictures::owner();
             frame_pictures::begin(self.owner, self.is_active || self.never_key);
@@ -120,7 +120,7 @@ impl MediaPlayers {
         self.shown.insert(element);
         if shown.moves && (emits || !shown.identical_frames) {
             if !emits && image.id != 0 {
-                self.loops.push((image.id, frame_pictures::ResidentLoop::new(self.owner, element)));
+                self.loops.push((image.id, frame_pictures::ResidentLoop::new(self.owner, element), in_view));
             } else {
                 self.moves = true;
             }
@@ -130,7 +130,7 @@ impl MediaPlayers {
 
     pub fn effect_picture(&mut self, number: u64, name: &str, size: [u32; 2]) -> (HostPicture, bool, bool) {
         let before = self.events.len();
-        let image = self.frame_picture(number, 0, name, size, true);
+        let image = self.frame_picture(number, 0, name, size, true, true);
         let (mut has_ended, mut has_failed) = (false, false);
         for (_, event) in self.events.drain(before..) {
             has_ended |= matches!(event, MediaEvent::Ended { .. });
@@ -205,9 +205,10 @@ impl MediaPlayers {
         self.generation
     }
 
-    pub(crate) fn retain_loops(&mut self, mut play: impl FnMut(u32, frame_pictures::ResidentLoop, f64) -> bool) {
-        self.retained = !self.moves && self.loops.iter().all(|&(id, cycle)| {
-            cycle.sample(0.).is_some_and(|(current, wait)| current == id && play(id, cycle, wait))
+    pub(crate) fn retain_loops(&mut self, is_staged: impl Fn(u32) -> bool, mut play: impl FnMut(u32, frame_pictures::ResidentLoop, f64) -> bool) {
+        self.retained = !self.moves && self.loops.iter().all(|&(id, cycle, in_view)| {
+            !in_view && !is_staged(id)
+                || cycle.sample(0.).is_some_and(|(current, wait)| current == id && play(id, cycle, wait))
         });
     }
 

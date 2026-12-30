@@ -207,6 +207,19 @@ impl Stage {
         self.play_image(start, texture, wait, |draw| Draw::Loop(cycle, draw)) != 0
     }
 
+    pub(super) fn holds_picture(&self, start: usize, texture: u32) -> bool {
+        let Some(picture) = crate::desktop::media::still(texture) else { return true };
+        self.frame.items.iter().skip(start).any(|item| {
+            let mut shape = &item.shape;
+            while let Shape::Masked(inner, _) = shape { shape = inner; }
+            match shape {
+                Shape::Image(draw) => draw.data.id == picture.id,
+                Shape::Row(row, _) => row.pictures.contains(&picture.id),
+                _ => false,
+            }
+        })
+    }
+
     pub(super) fn put_scene(&mut self, start: usize, handle: u64, index: usize, texture: u32, time: f64, wait: f64) {
         if crate::desktop::window::plays_scenes() {
             self.play_image(start, texture, wait, |draw| Draw::Scene(SceneStep { handle, index, time, draw }));

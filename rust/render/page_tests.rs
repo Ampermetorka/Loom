@@ -6731,7 +6731,7 @@ fn taken_ask() -> (u32, u64, Vec<u8>) {
 
 fn shown_frames(players: &mut resources::MediaPlayers, is_shown: bool) -> u32 {
     players.begin(0., true, [7].into_iter());
-    let image = is_shown.then(|| players.frame_picture(7, 0, "frames:k:loop", [2, 2], false));
+    let image = is_shown.then(|| players.frame_picture(7, 0, "frames:k:loop", [2, 2], false, true));
     players.finish_frames();
     image.map_or(0, |image| image.id)
 }
@@ -6764,7 +6764,7 @@ fn identical_loop_frames_only_keep_pace_when_the_player_emits_events() {
     let mut players = resources::MediaPlayers::default();
     let mut show = |name, emits| {
         players.begin(0., true, [7].into_iter());
-        let id = players.frame_picture(7, 0, name, [2, 2], emits).id;
+        let id = players.frame_picture(7, 0, name, [2, 2], emits, true).id;
         players.finish_frames();
         (id, players.moves(), players.waits(true))
     };
@@ -6844,7 +6844,7 @@ fn a_frames_picture_takes_a_tint_only_when_its_source_says_so() {
         let mut players = resources::MediaPlayers::default();
         let mut show = |players: &mut resources::MediaPlayers| {
             players.begin(0., true, [7].into_iter());
-            let image = players.frame_picture(7, 0, &name, [2, 2], false);
+            let image = players.frame_picture(7, 0, &name, [2, 2], false, true);
             players.finish_frames();
             image
         };

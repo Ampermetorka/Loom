@@ -295,7 +295,10 @@ impl NativePage {
             let keyed = slot.source.starts_with("frames:");
             let image = if keyed {
                 let pixels = |side: f64| (side * f64::from(scale)).round().max(1.) as u32;
-                players.frame_picture(element, layer.instance, &slot.source, [pixels(requested.width), pixels(requested.height)], emits)
+                let place = media.transform.bounds(frame);
+                let in_view = media.opacity > 0. && place.x < snapshot.viewport.width && place.x + place.width > 0.
+                    && place.y < snapshot.viewport.height && place.y + place.height > 0.;
+                players.frame_picture(element, layer.instance, &slot.source, [pixels(requested.width), pixels(requested.height)], emits, in_view)
             } else {
                 pictures.slot(&slot.source, mode, requested.width, requested.height, scale, snapshot.seconds, current)
             };
@@ -499,7 +502,7 @@ impl NativePage {
                 if visible {
                     let element = identity.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ *count;
                     let pixels = |side: f64| (side * f64::from(scale)).round().max(1.) as u32;
-                    let image = players.frame_picture(element, 0, &reel.name, [pixels(reel.frame.width), pixels(reel.frame.height)], false);
+                    let image = players.frame_picture(element, 0, &reel.name, [pixels(reel.frame.width), pixels(reel.frame.height)], false, true);
                     handle = image.id;
                     let tinted = loom_render::motion::MediaSource::read(&reel.name).is_some_and(|source| source.has("tint"));
                     tint = (image.id != 0 && tinted && !image.is_inked()).then_some(reel.ink);
@@ -1494,10 +1497,13 @@ impl DesktopPages {
                     });
                 }
                 if !page.is_guarded() && page.root.public.is_none() && split.holds == 0 && split.part == 0 {
-                    page.root.players.retain_loops(|id, cycle, wait| {
-                        !page.presenter.grouped_images.contains(&id)
-                            && super::stage(|stage| stage.put_loop(before, id, cycle, wait))
-                    });
+                    let grouped = &page.presenter.grouped_images;
+                    let is_staged = |id| grouped.contains(&id) || super::stage(|stage| stage.holds_picture(before, id));
+                    let mut play = |id, cycle, wait| !grouped.contains(&id) && super::stage(|stage| stage.put_loop(before, id, cycle, wait));
+                    page.root.players.retain_loops(is_staged, &mut play);
+                    for (i, (_, _, child)) in page.children.iter_mut().enumerate() {
+                        if page.active_children.has(i) && child.public.is_none() { child.players.retain_loops(is_staged, &mut play); }
+                    }
                 }
                 page.presented(handle);
                 super::stage(|stage| {
