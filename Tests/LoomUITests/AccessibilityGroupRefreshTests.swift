@@ -231,6 +231,33 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         XCTAssertEqual(all(view.accessibilityChildren() ?? []).map { $0.accessibilityLabel() ?? "" }, spoken)
     }
 
+    func testARowTheHostDoesNotOfferIsLeftOutAndASearchFieldStandsAsItsOwnParts() throws {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state name = ""
+        VStack {
+            Text("Above")
+            Button("Row") {}.id("late")
+            SearchField("Search", text: $name).id("find")
+        }
+        """), frame: frame, trust: .app)
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        let model = NSObject()
+        var includes = false
+        view.usesAccessibilityRowProxy = { $0.style.id == "late" }
+        view.accessibilityRowProxyPolicy = { ("late", includes, model) }
+        view.updateNow()
+        func told() -> [Any] { view.accessibilityChildren() ?? [] }
+        func labels(_ items: [Any]) -> [String] { items.compactMap { ($0 as? LoomAccessibilityElement)?.accessibilityLabel() } }
+        XCTAssertEqual(labels(told()), ["Above"])
+        includes = true
+        XCTAssertEqual(labels(told()), ["Above", "Row"])
+        let native = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "find"))))
+        XCTAssertGreaterThan(told().count, 2)
+        XCTAssertFalse(told().contains { $0 as AnyObject === native })
+    }
+
     func testARowThatCannotBeResolvedIsTheOnlyOneLeftOut() throws {
         let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
         let view = LoomView(document: try LoomCompiler.compile("""
