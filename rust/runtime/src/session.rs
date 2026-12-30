@@ -703,7 +703,11 @@ impl<'a> Turn<'a, '_> {
             reads: &mut self.state.reads,
             stack: &mut self.state.stack,
         }
-        .eval_slow(expr, locals)?;
+        .eval_slow(expr, locals)
+        .or_else(|error| match error {
+            Error::Limit("instruction limit") if self.trust == Trust::App => Ok(Value::Null),
+            error => Err(error),
+        })?;
         self.state
             .arena
             .reclaim_since(&self.doc.constants, mark, value)
