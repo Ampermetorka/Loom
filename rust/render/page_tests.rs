@@ -1025,6 +1025,42 @@ fn asked_sizes(check: impl Fn(&dyn Fn(&str, &str, Option<u32>, f64, i64) -> (f64
 const WIDE: f64 = f64::INFINITY;
 const SPANS: &str = "spans";
 
+fn text_sizes(hex: &str) -> Vec<[f64; 2]> {
+    let bytes = kept_page(hex);
+    let mut sizes = Vec::new();
+    with_glyphs(|_| {
+        let mut host = DesktopMeasurer::new(1.);
+        let surface = PageSurface { viewport: Size { width: 400., height: 2000. }, ..Default::default() };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let nodes = &page.snapshot().unwrap().layout.layout.tree.nodes;
+        let texts = nodes.iter().filter(|node| node.kind == loom_render::Kind::Text);
+        sizes = texts.map(|node| [node.frame.width, node.frame.height]).collect();
+    });
+    sizes
+}
+
+#[test]
+fn a_text_that_shows_nothing_has_a_line_without_width() {
+    let sizes = text_sizes(concat!(
+        "4c4f4f4d0400160003e385a403e2808b03e281a003efbbbf03e2808e06e2808be2808b06e385a4e385a40561e2808b620261",
+        "6206efbbbf416e6e03416e6e09ed959ce385a4eab5ad06ed959ceab5ad12f09f91a8e2808df09f91a9e2808df09f91a706e2",
+        "9da4efb88f0731efb88fe283a309e18480e185a1e186a806e1859fe185a106e18480e185a00365cc81076c656164696e6700",
+        "0000000015030002000005011900032800030002000005021900032800030002000005031900032800030002000005041900",
+        "0328000300020000050519000328000300020000050619000328000300020000050719000328000300020000050819000328",
+        "000300020000050919000328000300020000050a19000328000300020000050b19000328000300020000050c190003280003",
+        "00020000050d19000328000300020000050e19000328000300020000050f1900032800030002000005101900032800030002",
+        "0000051119000328000300020000051219000328000300020000051319000328000300020000051419000328000000010200",
+        "051514000102030405060708090a0b0c0d0e0f101112131400000700",
+    ));
+    let (hidden, shown) = sizes.split_at(7);
+    assert!(hidden.iter().all(|size| size[0] == 0. && size[1] == shown[1][1]), "{hidden:?}");
+    for (text, same) in [(0, 1), (2, 3), (4, 5)] {
+        assert_eq!(shown[text], shown[same]);
+    }
+    assert_eq!(shown.len(), 13);
+    assert!(shown.iter().all(|size| size[0] > 0.), "{shown:?}");
+}
+
 #[test]
 fn a_letter_wider_than_its_row_is_measured_whole() {
     asked_sizes(|size| {
