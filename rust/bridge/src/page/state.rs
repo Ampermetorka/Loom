@@ -1152,6 +1152,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         live.page.invalidate_host_layout();
                     }
                     if has_new_fonts {
+                        if let Some(hosted) = &mut live.metrics.hosted { hosted.context = None; }
                         live.page.fonts_changed();
                     }
                     let action = matches!(command, Event::Action(..) | Event::ActionFor(..) | Event::UserAction(..));

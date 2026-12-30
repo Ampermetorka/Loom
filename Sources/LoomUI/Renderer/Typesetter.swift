@@ -85,31 +85,14 @@ final class TextLayout {
         let flowed: [LoomClusterBreaker.Measurer.Line]
         var origins: [CGPoint], size: CGSize, breakWidth = width
         indent = LoomFirstLineIndent(CGFloat(key.indent), in: width, fromRight: key.indentsFromRight)
-        let streamKey = key.quotes.isEmpty && key.indent == 0 && limit == Int.max && key.truncation != .balance && !key.editing && !key.secret && key.spans.count > 1
-            ? Typesetter.StreamLayoutKey(start: key.spans[0].hashValue, width: key.width, face: face, lineHeight: key.lineHeight, truncation: key.truncation, natural: key.natural)
-            : nil
         if key.quotes.isEmpty {
             var flow = LoomTextFlow<LoomClusterBreaker.Measurer.Line>(grid: grid, width: width, indent: indent)
-            if let streamKey, split.grewFrom != 0, let previous = type.streamLayout(for: streamKey),
-               previous.splitId == split.grewFrom, previous.grid == grid, previous.lines.count >= 3 {
-                let safe = breaker.unchangedBreakLength
-                var kept = 0
-                while kept + 1 < previous.lines.count, NSMaxRange(previous.lines[kept + 1].characterRange) <= safe {
-                    kept += 1
-                }
-                if kept > 0 {
-                    flow.reuse(previous.lines[..<kept], widths: previous.widths, next: previous.lines[kept].characterRange.location)
-                }
-            }
             breakWidth = key.truncation == .balance && limit == .max ? measurer.balancedWidth(width) : width
             flow.wrap(measurer, breakWidth: breakWidth, limit: limit, clips: key.truncation == .clip) { start, count, room in
                 let fitted = last(start, count, room)
                 return (fitted.line, fitted.source)
             }
             (flowed, origins, size, truncated) = (flow.lines, flow.origins, flow.size, flow.truncated)
-            if let streamKey, !truncated, flowed.count >= 3 {
-                type.keepStreamLayout(Typesetter.StreamLayout(splitId: split.id, grid: grid, lines: flowed, widths: flow.widths), for: streamKey)
-            }
             boxes = []
         } else {
             let layout = TextQuoteLayout(measurer, length: text.length, width: width, limit: limit, quotes: key.quotes.map { ($0.range, $0.quote) },
@@ -480,38 +463,17 @@ public final class Typesetter: LoomHostLinkMeasurer {
     }
 
     final class Split {
-        let id: Int
-        let grewFrom: Int
         let spans: [Span]
         let text: LoomClusterText
         let breaker: LoomClusterBreaker
 
-        fileprivate init(_ spans: [Span], _ shaper: HostTextShaper, id: Int, growing earlier: Split?) {
-            self.id = id
+        fileprivate init(_ spans: [Span], _ shaper: HostTextShaper) {
             self.spans = spans
             text = LoomClusterText(spans.map { span in
                 .init(span.text, style: shaper.style(span.face, italic: span.flags & 1 != 0, kern: span.kern, attachment: span.attachment, gap: span.gap))
             }, shaper: shaper)
-            let built = text.breaker(growing: earlier?.breaker)
-            breaker = built
-            grewFrom = built.unchangedBreakLength > 0 ? (earlier?.id ?? 0) : 0
+            breaker = text.breaker()
         }
-    }
-
-    fileprivate struct StreamLayoutKey: Hashable {
-        let start: Int
-        let width: Double
-        let face: Face
-        let lineHeight: Double?
-        let truncation: Truncation
-        let natural: Bool
-    }
-
-    fileprivate struct StreamLayout {
-        let splitId: Int
-        let grid: LoomLineGrid
-        let lines: [LoomClusterBreaker.Measurer.Line]
-        let widths: [CGFloat]
     }
 
     weak var patternOwner: Screen?
@@ -546,9 +508,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
     private(set) var layouts: [Key: TextLayout] = [:]
     private(set) var splits: [Int: [Split]] = [:]
     private var olderSplits: [Int: [Split]] = [:]
-    private var starts: [Int: Split] = [:], olderStarts: [Int: Split] = [:]
-    private var streamLayouts: [StreamLayoutKey: StreamLayout] = [:], olderStreamLayouts: [StreamLayoutKey: StreamLayout] = [:]
-    private var nextSplitId = 0, splitLength = 0
+    private var splitLength = 0
     static let splitCapacity = 1 << 15
     private(set) var secrets: [String: String] = [:]
     struct SecretText {
@@ -594,8 +554,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
         guard frame % 8 == 0 else { return }
         if !secretTexts.isEmpty { secretTexts = secretTexts.filter { $0.value.element != nil } }
         (olderSplits, splits, splitLength) = (splits, [:], 0)
-        (olderStarts, starts) = (starts, [:])
-        (olderStreamLayouts, streamLayouts) = (streamLayouts, [:])
         for (key, block) in blocks where block.stamp + (block.lines > 24 ? 8 : 128) <= frame { blocks[key] = nil }
         for (key, layout) in layouts where layout.stamp + (layout.bounds.count > 24 ? 8 : 32) <= frame { layouts[key] = nil }
     }
@@ -613,7 +571,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
         blocks = blocks.filter { !$0.value.isOutdated }
         shaper = HostTextShaper()
         (layouts, splits, olderSplits, splitLength) = ([:], [:], [:], 0)
-        (starts, olderStarts, streamLayouts, olderStreamLayouts) = ([:], [:], [:], [:])
         return false
     }
 
@@ -655,27 +612,13 @@ public final class Typesetter: LoomHostLinkMeasurer {
         return made
     }
 
-    fileprivate func streamLayout(for key: StreamLayoutKey) -> StreamLayout? { streamLayouts[key] ?? olderStreamLayouts[key] }
-
-    fileprivate func keepStreamLayout(_ layout: StreamLayout, for key: StreamLayoutKey) { streamLayouts[key] = layout }
-
     fileprivate func split(_ spans: [Span], keeps: Bool = true) -> Split {
         let mark = keeps ? spans.hashValue : 0
         if keeps, let made = splits[mark]?.first(where: { $0.spans == spans }) { return made }
-        let start = keeps && spans.count > 1 ? spans[0].hashValue : nil
-        let earlier = start.flatMap { starts[$0] ?? olderStarts[$0] }
-        let made: Split
-        if keeps, let known = olderSplits[mark]?.first(where: { $0.spans == spans }) {
-            made = known
-        } else {
-            nextSplitId &+= 1
-            if nextSplitId == 0 { nextSplitId = 1 }
-            made = Split(spans, shaper, id: nextSplitId, growing: earlier)
-        }
+        let made = (keeps ? olderSplits[mark]?.first { $0.spans == spans } : nil) ?? Split(spans, shaper)
         guard keeps, splitLength + made.text.length <= Self.splitCapacity else { return made }
         splitLength += made.text.length
         splits[mark, default: []].append(made)
-        if let start { starts[start] = made }
         return made
     }
 

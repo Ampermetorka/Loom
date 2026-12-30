@@ -1,0 +1,221 @@
+use super::{letters::fonts, *};
+#[cfg(target_os = "linux")]
+use crate::desktop::text::tests as engine;
+use std::{mem, sync::Mutex};
+
+const PAGE: [f64; 2] = [400., 900.];
+const TEXTS: [u32; 6] = [0, 8, 10, 14, 22, 23];
+
+static ASKED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+extern "C" fn changed() {}
+
+extern "C" fn app(page: u64, kind: u32, request: u64, length: usize) {
+    ASKED.lock().unwrap().push(kind);
+    answer(page, kind, request, length);
+}
+
+fn opened(source: &str, fonts: Vec<u8>) -> Page {
+    crate::desktop::fonts::loom_host_on_fonts(changed);
+    ASKED.lock().unwrap().clear();
+    let mut page = Page::hosted(source, PAGE, &[], fonts, app);
+    let options = [flag(true), flag(true), flag(true), int(250), int(16384), int(64), flag(true), list(&[])];
+    page.request(&[text("place"), page.surface(), list(&options), list(&[]), list(&[]), flag(false), int(0), vec![0]]);
+    page.frame(0.5);
+    page
+}
+
+fn asked_texts() -> usize {
+    let asked = mem::take(&mut *ASKED.lock().unwrap());
+    asked.iter().filter(|kind| TEXTS.contains(kind)).count()
+}
+
+fn places(page: &Page) -> Vec<[f64; 4]> {
+    loom_bridge::with_page_snapshot(page.id, |shown| {
+        let items = shown.session.instances().iter().enumerate();
+        items
+            .filter(|(_, item)| item.kind == loom_render::Kind::Text as u8)
+            .map(|(index, _)| {
+                let frame = shown.layout.shifted_frame(shown.layout.element(index).unwrap());
+                [frame.x, frame.y, frame.width, frame.height]
+            })
+            .collect()
+    })
+    .unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_page_places_its_texts_where_the_app_measured_them() {
+    const RECORDED: &str = include_str!("recorded_texts.txt");
+    let _guard = exclusive();
+    engine::install_bundled();
+    let page = opened(include_str!("recorded_texts.loom"), vec![0]);
+    let found = places(&page);
+    let rows = found.chunks(2).map(|row| {
+        let [[_, top, ..], [_, y, w, h]] = [row[0], row[1]].map(|frame| frame.map(f64::trunc));
+        format!("{w} {h} {}", y - top)
+    });
+    let rows = rows.collect::<Vec<_>>();
+    let known = RECORDED.lines().flat_map(|line| line.split(", ")).collect::<Vec<_>>();
+    assert_eq!(rows.len(), 360);
+    assert_eq!(known.len(), rows.len());
+    for (index, (row, known)) in rows.iter().zip(known).enumerate() {
+        assert_eq!(row, known, "row {index}");
+    }
+    assert_eq!(asked_texts(), 0);
+}
+
+#[test]
+fn a_page_asks_its_app_only_for_the_texts_that_rust_does_not_lay_out() {
+    let _guard = exclusive();
+    let open = |content: &str| {
+        let page = opened(&format!("VStack {{ {content} }}"), vec![0]);
+        assert!(!places(&page).is_empty());
+        asked_texts()
+    };
+    for content in [
+        r#"Text("Plain words").font(.title)"#,
+        r#"Text("**Bold** and `code`").markdown()"#,
+        r#"Text(spans: [["text": "a link", "link": "x"], ["text": "quoted", "quote": ["id": "q"]], ["text": "hidden", "spoiler": true]])"#,
+        r#"HStack(alignment: .firstBaseline) { Text("Small") Text("Large").font(size: 30) }"#,
+        r#"for i in range(80) key i { Text("Row \(i)") }"#,
+    ] {
+        assert_eq!(open(content), 0, "{content}");
+    }
+    for content in [
+        r#"Text("").secretText("word")"#,
+        r#"Text(spans: [["text": "x", "image": "photo"], ["text": " and words"]])"#,
+    ] {
+        assert!(open(content) > 0, "{content}");
+    }
+}
+
+#[test]
+fn texts_are_measured_again_when_the_fonts_or_the_scale_of_their_page_change() {
+    let _guard = exclusive();
+    let source = r#"VStack(alignment: .leading) {
+        Text("A title of the page").font(.label)
+        Text("A title of the page").font(size: 21, weight: .bold)
+        Text("A title of the page").font(size: 40, weight: .bold)
+    }"#;
+    let mut page = opened(source, fonts(21., "Own"));
+    let sizes = |page: &Page| places(page).iter().map(|[_, _, width, height]| [*width, *height]).collect::<Vec<_>>();
+    let first = sizes(&page);
+    assert_eq!(first[0], first[1]);
+    assert_ne!(first[1], first[2]);
+    for (now, size, same) in [(1., 40., 2), (1.5, 21., 1)] {
+        letters::wear(&mut page, fonts(size, "Own"));
+        page.frame(now);
+        let found = sizes(&page);
+        assert_eq!(found[1..], first[1..]);
+        assert_eq!(found[0], found[same], "{size}");
+    }
+    page.scale = 2.;
+    page.frame(2.);
+    letters::wear(&mut page, fonts(40., "Own"));
+    page.frame(2.5);
+    let found = sizes(&page);
+    assert_eq!(found[0], found[2]);
+    assert_eq!(asked_texts(), 0);
+}
+
+#[cfg(target_os = "linux")]
+struct Random(u64);
+
+#[cfg(target_os = "linux")]
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut value = self.0;
+        value = (value ^ value >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ value >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+        value ^ value >> 31
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        (u128::from(self.next()) * bound as u128 >> 64) as usize
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn streamed(source: &str, steps: &[[(&str, Vec<u8>); 3]]) {
+    let _guard = exclusive();
+    let show = |page: &mut Page, step: usize| {
+        for (name, value) in &steps[step] {
+            page.send(&[int(0), int(page.slot(name)), value.clone()]);
+        }
+        page.frame(1. + step as f64);
+        places(page)
+    };
+    let fresh = (0..steps.len()).map(|step| {
+        engine::install_bundled();
+        show(&mut opened(source, vec![0]), step)
+    });
+    let fresh = fresh.collect::<Vec<_>>();
+    engine::install_bundled();
+    let mut page = opened(source, vec![0]);
+    for (step, fresh) in fresh.iter().enumerate() {
+        assert!(fresh[0][3] > 0.);
+        assert_eq!(&show(&mut page, step), fresh, "step {step}");
+    }
+    assert_eq!(asked_texts(), 0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_streamed_text_is_placed_like_a_new_one_at_every_step() {
+    let letters = [
+        "a", "word ", " ", "1", "-", "\u{301}", "\r", "\n", "\u{1f468}", "\u{200d}", "\u{1f469}", "\u{1f1fa}", "\u{1f1e6}", "\u{1100}", "\u{1161}",
+        "\u{5e9}\u{5dc}", "\u{644}", "\u{663}", "\u{65e5}", "ffi", "AV",
+    ];
+    let (mut random, mut spans) = (Random(11), Vec::<(String, bool, bool, f64)>::new());
+    let steps = (0..400).map(|step| {
+        if spans.is_empty() || random.below(6) == 0 {
+            let is_bold = random.next() >> 17 & 1 != 0;
+            spans.push((String::new(), is_bold, random.next() as u32 >> 31 != 0, if step % 7 == 0 { 0.5 } else { 0. }));
+        }
+        spans.last_mut().unwrap().0 += letters[random.below(letters.len())];
+        if step % 90 == 89 {
+            spans.drain(..spans.len() / 2);
+        }
+        let runs = spans.iter().map(|(words, bold, italic, kern)| list(&[text(words), flag(*bold), flag(*italic), num(*kern)]));
+        [
+            ("runs", list(&runs.collect::<Vec<_>>())),
+            ("room", int(if step % 50 == 0 { 90 } else { 160 })),
+            ("limit", int(if step % 11 == 0 { 2 } else { 100 })),
+        ]
+    });
+    streamed(
+        r#"state runs = []
+        state room = 160
+        state limit = 100
+        HStack {
+            Text(spans: map(runs, r => ["text": r[0], "weight": r[1] ? "bold" : "regular", "italic": r[2], "kern": r[3]])).font(size: 14).lineLimit(limit)
+        }.frame(width: room)"#,
+        &steps.collect::<Vec<_>>(),
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_streamed_text_of_many_scripts_and_styles_is_placed_like_a_new_one() {
+    let chunks = [
+        "Alpha beta gamma delta ", "привет мир длинный текст ", "مرحبا بالعالم عندما نلتقي ", "日本語のテキスト確認 ",
+        "🎉👍🏽 streaming token ", "code_identifier_value ", "highlighted phrase words ",
+    ];
+    let steps = (1..=36).map(|count| {
+        let runs = (0..count).map(|step| list(&[text(chunks[step % 7]), int(step as i64 % 7)]));
+        [("runs", list(&runs.collect::<Vec<_>>())), ("room", int(356)), ("limit", int(100))]
+    });
+    streamed(
+        r#"let styles = [["weight": "regular"], ["weight": "semibold"], ["italic": true], ["code": true], ["link": "https://example.com"], ["strike": true], ["background": "accent@0.15"]]
+        state runs = []
+        state room = 356
+        state limit = 100
+        HStack {
+            Text(spans: map(runs, r => [...styles[r[1]], "text": r[0]])).font(size: 14).lineLimit(limit).markdown(.rich)
+        }.frame(width: room)"#,
+        &steps.collect::<Vec<_>>(),
+    );
+}

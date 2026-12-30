@@ -406,6 +406,10 @@ fn property<'a>(session: &Session<'a>, instance: u32, key: u16) -> Option<loom_r
 const SECRET: u16 = 244;
 const ID: u16 = 48;
 
+pub(super) fn is_secret(session: &Session<'_>, instance: u32) -> bool {
+    property(session, instance, SECRET).is_some()
+}
+
 struct Walk {
     leaves: Vec<Leaf>,
     omitted: u8,
@@ -437,7 +441,7 @@ fn leaves(session: &Session<'_>, layout: &PageLayout, first: u32, whole: bool, h
         if tree.is_lazy(element) && tree.children(element).len() < tree.rows(element).count() {
             walk.omitted |= UNREALIZED;
         }
-        if item.kind != Kind::Text as u8 || property(session, at as u32, SECRET).is_some() {
+        if item.kind != Kind::Text as u8 || is_secret(session, at as u32) {
             continue;
         }
         if walk.leaves.len() == MOST_TEXTS {
@@ -992,7 +996,7 @@ impl LivePage {
         let asker = self.metrics.hosted.as_ref()?.asker;
         let library = library::Library::hosted(asker, true).with_sound_of(&self.library);
         let library = std::sync::Arc::new(library);
-        let mut measures = super::Hosted::new(asker, true);
+        let mut measures = super::Hosted { library: Some(self.library.clone()), ..super::Hosted::new(asker, true) };
         let started = Instant::now();
         for (done, index) in range.enumerate() {
             if done > 0 && started.elapsed() >= BATCH {

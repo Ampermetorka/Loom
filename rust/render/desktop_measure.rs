@@ -1,15 +1,17 @@
-use super::{desktop_rows, face, resources};
+use super::{desktop_rows::{self, Flow}, face, resources};
 use loom_render::{
-    Frame,
+    Frame, Kind,
     page_font::PageFont,
     page_text::{FieldLines, TextPlace, TextRequest, requested, requested_with_font},
     runtime::{Align, Size, Theme},
     text::{
         AccessHost, DrawsSymbol, EvaluatedProperty, ImageItem, InstanceId, Session, ShownText, TextAnswer, TextHost,
-        TextItem, TextLink, TextPress, TextQueries, TextSpot, TextStyles, Value, Values,
+        TextItem, TextLink, TextPress, TextQueries, TextSpot, TextStyles, Value, Values, content,
     },
 };
-use std::collections::HashMap;
+use crate::desktop::text::{loom_ink_begin, loom_ink_end};
+use loom_bridge::PageText;
+use std::{cell::RefCell, collections::HashMap};
 
 const KEPT: usize = 1 << 16;
 const PLAIN: f64 = 13.;
@@ -29,6 +31,45 @@ pub struct DesktopMeasurer {
 }
 
 impl AccessHost for DesktopMeasurer {}
+
+thread_local! {
+    static PAGES: RefCell<(resources::Paragraphs, Theme)> = RefCell::new((Default::default(), Theme::standard(false)));
+}
+
+pub(super) fn page_text(instance: u32, width: f64, session: &Session<'_>) -> Option<PageText> {
+    let item = session.instances().get(instance as usize)?;
+    let props = item.properties.slice(session.properties())?;
+    if item.kind != Kind::Text as u8 {
+        return None;
+    }
+    let (text, spans) = content(session.values(), Kind::Text, props).ok()?;
+    let is_owner = loom_ink_begin();
+    let measured = PAGES.with(|pages| {
+        let (paragraphs, theme) = &mut *pages.try_borrow_mut().ok()?;
+        requested(session, instance, props, text, spans, place(width), |request| {
+            let unknown = |_: &str, _: &str| Err(super::Error::Resource);
+            let laid = desktop_rows::lay(paragraphs, Flow::Drawn, &request, theme, None, |_| Err(super::Error::Resource), unknown);
+            let laid = laid.ok()?;
+            let (size, shape) = sized(&laid, &request.text, width)?;
+            Some(PageText { size, broke: shape.broke.filter(|_| laid.indent.width() == 0.), baseline: shape.baseline })
+        })
+        .ok()?
+    });
+    if is_owner {
+        loom_ink_end();
+    }
+    measured
+}
+
+fn sized(laid: &desktop_rows::Laid<'_>, text: &str, width: f64) -> Option<(Size, Shape)> {
+    let size = laid.measured(&mut Vec::new(), width).ok()?.answer(true).size;
+    let cut = laid.rows.last().is_some_and(|row| {
+        let end = (row.bytes.start + row.bytes.count) as usize;
+        row.cut.is_some() || text.get(end..).is_some_and(|rest| !rest.is_empty() && rest != "\n")
+    });
+    let broke = (!text.is_empty()).then_some(cut || laid.rows.len() > 1);
+    Some((size, Shape { broke, baseline: laid.grid.baseline(0) }))
+}
 
 impl DesktopMeasurer {
     pub fn new(scale: f64) -> Self {
@@ -72,7 +113,7 @@ impl DesktopMeasurer {
         } = self;
         desktop_rows::lay(
             paragraphs,
-            desktop_rows::Flow::Drawn,
+            Flow::Drawn,
             request,
             theme,
             field,
@@ -96,21 +137,7 @@ impl DesktopMeasurer {
                 baseline: laid.grid.baseline(0),
             }));
         }
-        let mut widths = Vec::new();
-        let size = laid.measured(&mut widths, width).ok()?.answer(true).size;
-        let cut = laid.rows.last().is_some_and(|row| {
-            let end = (row.bytes.start + row.bytes.count) as usize;
-            row.cut.is_some()
-                || request
-                    .text
-                    .get(end..)
-                    .is_some_and(|rest| !rest.is_empty() && rest != "\n")
-        });
-        let shape = Shape {
-            broke: (!request.text.is_empty()).then_some(cut || laid.rows.len() > 1),
-            baseline: laid.grid.baseline(0),
-        };
-        Some((size, shape))
+        sized(&laid, &request.text, width)
     }
 
     fn face<T>(

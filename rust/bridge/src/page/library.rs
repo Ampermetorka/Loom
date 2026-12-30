@@ -8,8 +8,9 @@ use loom_render::page_font::{self, PageFont};
 use loom_runtime::{
     environment::{Answer, FactHost, FormatBatch, Query, asks_letters},
     host::{LibraryCall, LibraryHost, TextQueries},
+    layout::box_model::Size,
     model::{Trust, Value},
-    session::Input,
+    session::{Input, Session},
     values::{Error, Result, Values},
 };
 use std::{
@@ -21,6 +22,7 @@ use std::{
 };
 
 static LETTERS: OnceLock<TextQueries> = OnceLock::new();
+static TEXTS: OnceLock<PageTexts> = OnceLock::new();
 static ARRIVED: RwLock<ArrivedLetters> = RwLock::new(ArrivedLetters {
     letters: VecDeque::new(),
     count: 0,
@@ -212,6 +214,22 @@ impl PageFonts {
 
 pub fn set_text_queries(queries: TextQueries) {
     let _ = LETTERS.set(queries);
+}
+
+pub struct PageText {
+    pub size: Size,
+    pub broke: Option<bool>,
+    pub baseline: f64,
+}
+
+pub type PageTexts = fn(u32, f64, &Session<'_>) -> Option<PageText>;
+
+pub fn set_page_texts(texts: PageTexts) {
+    let _ = TEXTS.set(texts);
+}
+
+pub(super) fn page_texts() -> Option<PageTexts> {
+    TEXTS.get().copied()
 }
 
 struct ArrivedLetters {

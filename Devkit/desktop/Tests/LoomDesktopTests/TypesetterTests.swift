@@ -454,29 +454,6 @@ final class TypesetterTests: TypesetterTestCase {
         XCTAssertFalse(type.splits.values.first?.first === first)
     }
 
-    func testAStreamedTextLooksLikeANewOneAtEveryStep() throws {
-        let bold = Face(family: Palette.system, size: 14, weight: 700)
-        let letters = ["a", "word ", " ", "1", "-", "\u{301}", "\r", "\n", "\u{1F468}", "\u{200D}", "\u{1F469}", "\u{1F1FA}", "\u{1F1E6}", "\u{1100}", "\u{1161}",
-                       "\u{5E9}\u{5DC}", "\u{644}", "\u{663}", "\u{65E5}", "ffi", "AV"]
-        var random = SplitMix(state: 11), spans: [Span] = []
-        for step in 0..<400 {
-            if spans.isEmpty || Int.random(in: 0..<6, using: &random) == 0 {
-                spans.append(Span(text: "", face: Bool.random(using: &random) ? face : bold, flags: UInt32.random(in: 0..<2, using: &random),
-                                  ink: Ink(Double(step % 2), 0, 0), gap: step % 5 == 0 ? 3 : 0, kern: step % 7 == 0 ? 0.5 : 0))
-            }
-            spans[spans.count - 1].text += letters.randomElement(using: &random)!
-            if step % 90 == 89 { spans.removeFirst(spans.count / 2) }
-            if step % 3 == 0 { type.sweep() }
-            let key = Typesetter.Key(spans: spans, width: step % 50 == 0 ? 90 : 160, limit: step % 11 == 0 ? 2 : 0)
-            let made = type.block(key), new = try Typesetter(palette: type.palette, images: type.images).block(key)
-            XCTAssertEqual(made.size, new.size, "\(step)")
-            XCTAssertEqual(made.truncated, new.truncated, "\(step)")
-            XCTAssertEqual(made.widths, new.widths, "\(step)")
-            XCTAssertEqual(made.baselines, new.baselines, "\(step)")
-            XCTAssertEqual((0..<made.lines).map { made.start($0)..<made.end($0) }, (0..<new.lines).map { new.start($0)..<new.end($0) }, "\(step)")
-        }
-    }
-
     func testAStreamedTextDoesNotShapeItsOldRunsAgain() {
         let bold = Face(family: Palette.system, size: 14, weight: 700), old = "The part that is there"
         func stream(_ end: String) { _ = type.block(.init(spans: [Span(text: old, face: face), Span(text: end, face: bold)], width: 200)) }
@@ -638,41 +615,5 @@ final class TypesetterTests: TypesetterTestCase {
             XCTAssertEqual(made.ellipsisAt, expected.ellipsisAt, "\(index)")
         }
         XCTAssertGreaterThan(shared, 300)
-    }
-
-    func testStreamedMultilingualRichSpansReuseLinesAndMatchFreshTypesetter() throws {
-        let chunks = [
-            "Alpha beta gamma delta ",
-            "привет мир длинный текст ",
-            "مرحبا بالعالم عندما نلتقي ",
-            "日本語のテキスト確認 ",
-            "🎉👍🏽 streaming token ",
-            "code_identifier_value ",
-            "highlighted phrase words "
-        ]
-        var items: [Value] = []
-        for step in 0..<36 {
-            var fields: [String: Value] = ["text": .string(chunks[step % chunks.count])]
-            switch step % 7 {
-            case 1: fields["weight"] = .string("semibold")
-            case 2: fields["italic"] = .bool(true)
-            case 3: fields["code"] = .bool(true)
-            case 4: fields["link"] = .string("https://example.com")
-            case 5: fields["strike"] = .bool(true)
-            case 6: fields["background"] = .string("accent@0.15")
-            default: break
-            }
-            items.append(.record(LoomRecord(fields)))
-            let rich = LoomSpans.parse(.list(items), markdown: "rich", boldInk: nil), font = FontSpec(size: 14)
-            func laid(_ type: Typesetter) -> TextBlock {
-                let content = type.content(rich, font, Ink(0, 0, 0), 0, kern: 0, link: nil, shown: 1)
-                return type.block(.init(spans: content.spans, quotes: content.quotes, width: 356, base: type.palette.face(font)))
-            }
-            let actual = laid(type), expected = laid(Typesetter(palette: type.palette, images: type.images))
-            XCTAssertEqual(actual.size, expected.size, "step \(step)")
-            XCTAssertEqual(actual.widths, expected.widths, "step \(step)")
-            XCTAssertEqual(actual.baselines, expected.baselines, "step \(step)")
-            XCTAssertEqual((0..<actual.lines).map { actual.start($0)..<actual.end($0) }, (0..<expected.lines).map { expected.start($0)..<expected.end($0) }, "step \(step)")
-        }
     }
 }

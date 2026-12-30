@@ -1,0 +1,29 @@
+VStack(spacing: 0, alignment: .leading) {
+    for room in [100, 190, 360] key room {
+        for words in [
+            "The quick brown fox jumps over the lazy dog, then rests by the river until evening.",
+            "Съешь же ещё этих мягких французских булок, да выпей чаю на берегу реки.",
+            "Family 👨‍👩‍👧‍👦 flags 🇫🇷🇯🇵 skin 👍🏽 and 😀😀😀😀😀😀😀😀😀😀",
+            "Cafe\u0301 nai\u0308ve a\u0323\u0307\u0301 e\u0301\u0301\u0301 done",
+            "Name\tPrice\tCount\nApple\t1.50\t12\n\tindented",
+            "Donaudampfschifffahrtselektrizitaetenhauptbetriebswerk https://example.com/a/path/without/any/spaces?query=1234567890",
+            "",
+            "First\n\nThird line is longer than the others\n",
+            "Words with trailing spaces      ",
+            "well-known state-of-the-art co\u00adop\u00aderation non\u00a0breaking\u00a0space em—dash",
+            "zero\u200bwidth\u200bspaces\u200bbetween\u200bwords\u200bof\u200btext",
+            "office affluent waffle fjord AVATAR To. Wa, Ty"
+        ] key words {
+            HStack(spacing: 0, alignment: .firstBaseline) { Text("A").font(size: 40) Text(words) }.frame(width: room, height: 300)
+            HStack(spacing: 0, alignment: .firstBaseline) { Text("A").font(size: 40) Text(words).font(size: 17, weight: .semibold) }.frame(width: room, height: 300)
+            HStack(spacing: 0, alignment: .firstBaseline) { Text("A").font(size: 40) Text(words).lineLimit(2) }.frame(width: room, height: 300)
+            HStack(spacing: 0, alignment: .firstBaseline) { Text("A").font(size: 40) Text(words).lineBreak(.middle) }.frame(width: room, height: 300)
+            HStack(spacing: 0, alignment: .firstBaseline) { Text("A").font(size: 40) Text(words).lineBreak(.head).lineLimit(2) }.frame(width: room, height: 300)
+            HStack(spacing: 0, alignment: .firstBaseline) { Text("A").font(size: 40) Text(words).lineBreak(.clip).lineLimit(2) }.frame(width: room, height: 300)
+            HStack(spacing: 0, alignment: .firstBaseline) { Text("A").font(size: 40) Text(words).lineBreak(.balance) }.frame(width: room, height: 300)
+            HStack(spacing: 0, alignment: .firstBaseline) { Text("A").font(size: 40) Text(words).firstLineIndent(24) }.frame(width: room, height: 300)
+            HStack(spacing: 0, alignment: .firstBaseline) { Text("A").font(size: 40) Text(words).kerning(1.5) }.frame(width: room, height: 300)
+            HStack(spacing: 0, alignment: .firstBaseline) { Text("A").font(size: 40) Text(words).lineHeight(1.5).textAlign(.center) }.frame(width: room, height: 300)
+        }
+    }
+}

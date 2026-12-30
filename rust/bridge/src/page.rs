@@ -42,7 +42,8 @@ pub(crate) mod interaction;
 pub use interaction::{TypingHost, set_typing_host};
 pub(crate) mod library;
 pub use library::{
-    PageFonts, PageStyle, letters_arrived, letters_measured, page_fonts, set_text_queries,
+    PageFonts, PageStyle, PageText, PageTexts, letters_arrived, letters_measured, page_fonts,
+    set_page_texts, set_text_queries,
 };
 mod list_moves;
 mod measurements;
@@ -627,6 +628,7 @@ struct Hosted {
     #[cfg(feature = "language-server")]
     opening_profile: Vec<u8>,
     asker: host::Asker,
+    library: Option<std::sync::Arc<library::Library>>,
     raw_inputs: bool,
     context: Option<(u64, Grid, bool, bool, FieldHost)>,
     bytes: usize,
@@ -650,6 +652,7 @@ impl Hosted {
             #[cfg(feature = "language-server")]
             opening_profile: Vec::new(),
             asker,
+            library: None,
             raw_inputs,
             context: None,
             bytes: 0,
@@ -695,6 +698,21 @@ impl Hosted {
 
     fn text_sizes(&mut self) -> Option<([f64; 2], Option<bool>, Option<f64>)> {
         self.asker.ask_with(host::TEXT, &mut self.scratch, input::text_size)
+    }
+
+    fn measures_texts(&self) -> bool {
+        self.library.is_some() && library::page_texts().is_some()
+    }
+
+    fn measures(&self, instance: u32, session: &Session<'_>) -> bool {
+        self.measures_texts() && !find::is_secret(session, instance)
+    }
+
+    fn own_text(&self, instance: u32, width: f64, session: &Session<'_>) -> Option<([f64; 2], Option<bool>, Option<f64>)> {
+        if !self.measures(instance, session) { return None; }
+        let _fonts = self.library.as_ref()?.lend_fonts();
+        let text = library::page_texts()?(instance, width, session)?;
+        Some(([text.size.width, text.size.height], text.broke, Some(text.baseline)))
     }
 
     fn charge(&mut self, size: usize) {
@@ -774,7 +792,13 @@ impl Hosted {
                 reusable: false,
             });
         }
-        let ([w, h], broke, baseline) = if line_breaks != Some(false) { self.text_sizes()? } else { self.asker.ask_with(host::TEXT_SIZE, &mut self.scratch, input::text_size)? };
+        let ([w, h], broke, baseline) = if let Some(known) = self.own_text(item.instance, key_width, session) {
+            known
+        } else if line_breaks != Some(false) {
+            self.text_sizes()?
+        } else {
+            self.asker.ask_with(host::TEXT_SIZE, &mut self.scratch, input::text_size)?
+        };
         let answer = TextAnswer {
             size: Size { width: w, height: h },
             reusable: true,
@@ -1201,6 +1225,7 @@ impl TextHost for Measurements {
     fn projected_leaf(&mut self, session: &Session<'_>, instance: u32, frame: loom_runtime::model::Frame, text: Option<(f64, bool)>, placed: bool) -> Option<Size> {
         let host = self.hosted.as_mut()?;
         let item = session.instances().get(instance as usize)?;
+        if text.is_some() && host.measures(instance, session) { return None; }
         host.reset_scratch();
         host.scratch.extend_from_slice(&instance.to_le_bytes());
         host.scratch.extend_from_slice(&item.node.0.to_le_bytes());
@@ -1352,7 +1377,7 @@ impl TextHost for Measurements {
     }
 
     fn wants_prepare_texts(&self) -> bool {
-        self.hosted.as_ref().is_some_and(|h| h.batch_supported)
+        self.hosted.as_ref().is_some_and(|h| h.batch_supported && !h.measures_texts())
     }
 
     fn prepare_texts(&mut self, items: &[TextPrep], session: &Session<'_>) {
@@ -1387,6 +1412,9 @@ impl TextHost for Measurements {
         if let Some(baseline) = host.texts.get(host.scratch.as_slice()).and_then(|cache| cache.ideal_baseline)
         {
             return Some(baseline);
+        }
+        if let Some((_, _, baseline)) = host.own_text(instance, f64::INFINITY, session) {
+            return baseline;
         }
         Some(host.control_metric(host::BASELINE, instance, 0.0, session)?.height)
     }
@@ -1726,7 +1754,7 @@ pub(crate) fn open_with_facts(
                     std::sync::Arc::new(library::Library::hosted(asker, lookup).with_sound(access));
                 library.set_fonts(fonts)?;
                 let mut metrics = Measurements {
-                    hosted: Some(Hosted::new(asker, lookup)),
+                    hosted: Some(Hosted { library: Some(library.clone()), ..Hosted::new(asker, lookup) }),
                     ..Default::default()
                 };
                 let request = move |kind, slot: SlotId, start, count, req: &mut Vec<u8>, buf: &mut Vec<u8>| {

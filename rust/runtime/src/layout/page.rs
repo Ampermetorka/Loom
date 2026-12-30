@@ -1265,7 +1265,7 @@ fn watched(
     })
 }
 
-fn content(values: Values<'_>, kind: Kind, props: &[EvaluatedProperty]) -> Result<(String, Value)> {
+pub fn content(values: Values<'_>, kind: Kind, props: &[EvaluatedProperty]) -> Result<(String, Value)> {
     let mut text = String::new();
     let spans = content_into(values, kind, props, &mut text)?;
     Ok((text, spans))

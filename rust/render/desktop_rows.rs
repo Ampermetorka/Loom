@@ -650,7 +650,7 @@ pub(super) struct Laid<'a> {
     pub block: resources::ShapedText,
     pub rows: Vec<Row>,
     pub grid: loom_render::text::LineGrid,
-    indent: loom_render::text::FirstLineIndent,
+    pub(super) indent: loom_render::text::FirstLineIndent,
     pub font: Face<'a>,
     end: u32,
     fixed: Option<f64>,

@@ -40,7 +40,7 @@ fn record(fields: &[(&str, Vec<u8>)]) -> Vec<u8> {
     [&[7][..], &count, &fields.concat()].concat()
 }
 
-fn fonts(size: f64, family: &str) -> Vec<u8> {
+pub(super) fn fonts(size: f64, family: &str) -> Vec<u8> {
     let plain = [
         ("label", size, 700., "", false, ""),
         ("story", 13., 400., "", false, ""),
@@ -71,7 +71,7 @@ fn opened(document: &str, fonts: Vec<u8>) -> Page {
     Page::hosted(document, SIZE, &[], fonts, app)
 }
 
-fn wear(page: &mut Page, fonts: Vec<u8>) {
+pub(super) fn wear(page: &mut Page, fonts: Vec<u8>) {
     page.request(&[text("send"), vec![0], list(&[int(10), fonts]), flag(false)]);
 }
 

@@ -29,6 +29,8 @@ mod pointer;
 mod rows;
 #[path = "hosted_still_tests.rs"]
 mod stills;
+#[path = "hosted_text_tests.rs"]
+mod texts;
 #[path = "hosted_time_tests.rs"]
 mod time;
 #[path = "hosted_transition_tests.rs"]

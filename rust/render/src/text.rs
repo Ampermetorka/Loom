@@ -177,6 +177,6 @@ pub use loom_runtime::{
 pub use loom_runtime::display::FoundMark;
 pub use loom_runtime::layout::{
     engine::TextAnswer,
-    page::{ImageItem, ShownLetter, ShownText, TextHost, TextItem, TextPress, TextSpot, plain_text, span_text},
+    page::{ImageItem, ShownLetter, ShownText, TextHost, TextItem, TextPress, TextSpot, content, plain_text, span_text},
     text::{FirstLineIndent, LineGrid},
 };
