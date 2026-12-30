@@ -606,10 +606,11 @@ impl Data<'_> {
             if let Some((enum_name, cases)) = named_entry(&symbols.enums, root)
                 && !symbols.has_value(root, dot)
             {
-                let mut items: Vec<_> = cases.iter().map(|c| enum_case(enum_name, c)).collect();
-                if !cases.iter().any(|c| c == "allCases") {
-                    items.push(enum_all_cases(enum_name));
-                }
+                let items = cases
+                    .iter()
+                    .filter(|case| *case != "allCases")
+                    .map(|case| enum_case(enum_name, case))
+                    .chain(std::iter::once(enum_all_cases(enum_name)));
                 return rank_items(items, partial);
             }
             if let Some(ty) = symbols.variable_type(root, dot)
@@ -1680,11 +1681,11 @@ impl Data<'_> {
                 if let Some((enum_name, cases)) = named_entry(&symbols.enums, root)
                     && !symbols.has_value(root, dot)
                 {
-                    if let Some(case) = cases.iter().find(|c| equal(c, word)) {
-                        return Some((range, enum_case(enum_name, case).doc));
-                    }
                     if word == "allCases" {
                         return Some((range, enum_all_cases(enum_name).doc));
+                    }
+                    if let Some(case) = cases.iter().find(|c| equal(c, word)) {
+                        return Some((range, enum_case(enum_name, case).doc));
                     }
                 }
                 if let Some(ty) = symbols.variable_type(root, range.start)
@@ -1771,7 +1772,7 @@ fn enum_all_cases(name: &str) -> Item {
             "field",
             format!("Enum · {name}"),
             format!("{name}.allCases: {ty}"),
-            format!("All cases of enum {name}."),
+            format!("Cases of enum {name} without payloads, in declaration order."),
         )
     };
     Item::new(entry, "field", "allCases").detailed(&ty)

@@ -271,6 +271,7 @@ struct Scan<'a> {
     tokens: &'a [Token],
     source: &'a Units,
     open: Vec<(Frame, Option<usize>)>,
+    ends: HashMap<usize, usize>,
     bodies: HashSet<usize>,
     components: OnceCell<HashSet<&'a str>>,
 }
@@ -512,6 +513,7 @@ impl Symbols {
             tokens,
             source,
             open: Vec::new(),
+            ends: HashMap::new(),
             bodies: HashSet::new(),
             components: OnceCell::new(),
         };
@@ -546,6 +548,7 @@ impl Symbols {
                 TokenKind::Symbol("}") => {
                     if let Some((mut frame, _)) = scan.open.pop() {
                         frame.range.end = end(&tokens[i]);
+                        scan.ends.insert(frame.range.start, frame.range.end);
                         if let Some((item, ty)) = loop_items.remove(&frame.range.start)
                             && let Some(scope) = scan.row_height(i + 1)
                         {
@@ -600,13 +603,8 @@ impl Symbols {
             }
             i += 1;
         }
-        let ends: HashMap<usize, usize> = self
-            .frames
-            .iter()
-            .map(|f| (f.range.start, f.range.end))
-            .collect();
         for local in &mut self.locals {
-            if let Some(&end) = ends.get(&local.scope.start) {
+            if let Some(&end) = scan.ends.get(&local.scope.start) {
                 local.scope.end = end
             }
         }
@@ -801,7 +799,7 @@ impl Symbols {
                     l.scope.start <= offset
                         && offset <= l.scope.end
                         && l.range.start <= offset
-                        && !self.frames.iter().any(|f| f.range.start == l.scope.start)
+                        && !scan.ends.contains_key(&l.scope.start)
                         && equal(&l.name, name)
                 }) {
                     return local.ty.as_deref();

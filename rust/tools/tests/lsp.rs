@@ -399,4 +399,3 @@ fn lsp_completion_and_hover_handle_foreach_locals_unicode_and_enum_all_cases() {
         hover(&replies[6])
     );
 }
-

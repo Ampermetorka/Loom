@@ -1611,6 +1611,25 @@ fn local_enum_all_cases_completes_and_hovers() {
 }
 
 #[test]
+fn qualified_all_cases_is_a_list_even_when_a_case_has_that_name() {
+    let mut client = Client::new(Host::default());
+    let source = "enum Tab { allCases, unread }\n";
+    let reply = client.at_mark("completion", &format!("{source}Text(Tab.allC‸)"));
+    let items = reply.field("items").as_list().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].string("label"), Some("allCases"));
+    assert_eq!(items[0].string("detail"), Some("[Tab]"));
+    assert_eq!(
+        client.hover(&format!("{source}Text(Tab.all‸Cases)")),
+        "Tab.allCases: [Tab] *field · Enum · Tab*"
+    );
+    assert_eq!(
+        client.inserted(&format!("{source}state tab: Tab = .‸")),
+        "allCases unread"
+    );
+}
+
+#[test]
 fn uppercase_module_alias_record_field_hover_beats_stdlib_and_modifiers() {
     let models = concat!(
         "type Config { filter: string, padding: int }\n",
@@ -1631,6 +1650,3 @@ fn uppercase_module_alias_record_field_hover_beats_stdlib_and_modifiers() {
         "padding: int *field · Record Field*"
     );
 }
-
-
-
