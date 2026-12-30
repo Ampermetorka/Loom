@@ -3,6 +3,7 @@
 mod page;
 
 use loom_runtime::{
+    host::SceneEvent,
     model::{SlotId, Value},
     session::{Event, Input, Session},
 };
@@ -697,4 +698,78 @@ fn a_model_keeps_eight_chains() {
         length(sub(blown, hang(""))) > 0.03,
         "the eighth chain moves too"
     );
+}
+
+#[test]
+fn a_foot_that_lands_is_told_and_leaves_a_puff() {
+    let walk = |feet: &str| {
+        let nodes = format!(
+            r#"{FLOOR}
+            Model("rig.glb").position([x, 0, 0]).locomotion(walk: "walk").footIK(["foot_L", "foot_R"]{feet}).id("hero")"#
+        );
+        act("state x = 0.0", &nodes, &["foot_L", "foot_R"], |actor| {
+            let (mut steps, mut puffs, mut shown) = (vec![], vec![], 0);
+            for i in 1..=150 {
+                actor.set(Input::Double(f64::from(i) * 0.02));
+                let feet = actor.places(FRAME);
+                for event in actor.scene.take_events() {
+                    if let SceneEvent::Animation(name, id, foot) = event
+                        && name == "footstep"
+                    {
+                        steps.push(format!("{id} {foot}"));
+                    }
+                }
+                let frame = actor.frame(0.0);
+                let fields = &frame.picture.detail.grass;
+                assert!(fields.iter().all(|field| field.is_dust));
+                let blades: Vec<_> = fields.iter().flat_map(|field| &field.blades).collect();
+                if blades.len() > shown {
+                    let from = blades[blades.len() - 6].root;
+                    let far = |foot: &Point| (foot[0] - from[0]).hypot(foot[2] - from[2]);
+                    puffs.push(far(&feet[0]).min(far(&feet[1])));
+                    assert!(blades.iter().all(|blade| blade.color == 0xff8a_b4c9));
+                }
+                shown = blades.len();
+            }
+            (steps, puffs)
+        })
+    };
+    let (steps, puffs) = walk("");
+    assert!(steps.len() > 3 && puffs.is_empty());
+    assert!(
+        steps
+            .iter()
+            .all(|step| ["hero foot_L", "hero foot_R"].contains(&&**step)),
+        "{steps:?}"
+    );
+    assert!(steps.windows(2).all(|pair| pair[0] != pair[1]));
+    let (told, puffs) = walk(r##", events: false, dust: "#c9b48a""##);
+    assert!(told.is_empty());
+    assert_eq!(puffs.len(), steps.len());
+    assert!(puffs.iter().all(|&far| far < 0.1), "{puffs:?}");
+}
+
+#[test]
+fn dust_settles_after_its_body_is_gone() {
+    let nodes = format!(
+        r##"{FLOOR}
+        if x < 9 {{
+            Model("rig.glb").position([x, 0, 0]).locomotion(walk: "walk").footIK(["foot_L", "foot_R"], dust: "#fff")
+        }}"##
+    );
+    on_page("state x = 0.0", &nodes, |scene, session| {
+        let rig = resource(&demo_model(true));
+        scene.model_resource("rig.glb", Some(rig)).unwrap();
+        let mut actor = Actor { scene, session };
+        let mut look = |x: f64| {
+            actor.set(Input::Double(x));
+            let frame = actor.frame(FRAME);
+            (frame.picture.detail.grass.len(), frame.lively)
+        };
+        let raised = (1..150).find(|&i| look(f64::from(i) * 0.02).0 > 0);
+        assert!(raised.is_some());
+        assert_eq!(look(9.0), (1, true));
+        let settled = (0..60).map(|_| look(9.0)).last();
+        assert_eq!(settled, Some((0, false)));
+    });
 }

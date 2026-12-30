@@ -79,6 +79,7 @@ pub trait ModelPlayer: Send + Sync {
     fn settle(&mut self, node: &NodeFrame, ground: &mut dyn FnMut(GroundQuery) -> Option<GroundHit>) -> Option<Bounds>;
     fn moving(&self) -> bool;
     fn settling(&self) -> bool;
+    fn landings(&self) -> Vec<(usize, V)>;
     fn take_events(&mut self) -> Vec<(String, String)>;
     fn skin(&self) -> Option<&Arc<[Matrix]>>;
     fn joint(&mut self, joint: usize) -> Option<Matrix>;

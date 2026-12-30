@@ -430,6 +430,7 @@ impl Input<'_> {
                     light: 0.,
                 },
                 blades,
+                is_dust: false,
             });
         }
         for _ in 0..self.count(d.limits.particles * 4)? {

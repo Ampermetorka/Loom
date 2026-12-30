@@ -55,23 +55,21 @@ impl Dust {
         (self.particles.len(), end)
     }
 
-    pub fn cards(&self, time: f64, out: &mut [GrassBlade]) -> usize {
-        let mut n = 0;
-        for p in &self.particles {
+    pub fn cards(&self, time: f64) -> impl Iterator<Item = GrassBlade> {
+        self.particles.iter().filter_map(move |p| {
             let t = (time - p.born) as f32;
             if !(t >= 0. && t < p.life) {
-                continue;
+                return None;
             }
             let k = t / p.life;
             let height = p.size * (1. - k * k);
             if height <= 0.015 {
-                continue;
+                return None;
             }
-            let Some(card) = out.get_mut(n) else { break };
             let spread = (1. - (-3. * t).exp()) / 3.;
             let [x, y, z] = p.origin;
             let [vx, vy, vz] = p.velocity;
-            *card = GrassBlade {
+            Some(GrassBlade {
                 root: [
                     x + vx * spread,
                     y.max(y + (vy * t - 0.9 * t * t)) - height * 0.3,
@@ -80,34 +78,27 @@ impl Dust {
                 height,
                 color: p.color,
                 glyph: p.glyph,
-            };
-            n += 1;
-        }
-        n
+            })
+        })
     }
 }
 
 #[test]
 fn footsteps_expire_and_only_the_latest_sixty_four_remain() {
     let mut dust = Dust::default();
-    let mut cards = [GrassBlade {
-        root: [0.; 3],
-        height: 0.,
-        color: 0,
-        glyph: 0,
-    }; Dust::CAPACITY];
-    assert_eq!(dust.cards(0., &mut cards), 0);
+    assert_eq!(dust.cards(0.).count(), 0);
     let mut end = 0.;
     for i in 0..65 {
         (_, end) = dust.spawn([0.; 3], i, 1.);
     }
-    assert_eq!(dust.cards(0., &mut cards), 0);
-    assert_eq!(dust.cards(1., &mut cards), Dust::CAPACITY);
+    assert_eq!(dust.cards(0.).count(), 0);
+    let cards: Vec<_> = dust.cards(1.).collect();
+    assert_eq!(cards.len(), Dust::CAPACITY);
     assert!(
         cards
             .iter()
             .all(|c| c.color > 0 && c.height < 0.25 && Dust::GLYPHS.contains(&(c.glyph as u8)))
     );
     assert_eq!(cards.iter().filter(|c| c.color == 64).count(), 6);
-    assert_eq!(dust.cards(end, &mut cards), 0);
+    assert_eq!(dust.cards(end).count(), 0);
 }

@@ -239,6 +239,7 @@ struct Tables {
     physics: Vec<(Id, Pose)>,
     roots: Vec<usize>,
     changed: Vec<usize>,
+    carried: Vec<Id>,
     groups: Vec<usize>,
     stack: Vec<usize>,
     panels: Vec<(Id, PanelStyle)>,
@@ -510,13 +511,18 @@ impl Scene {
         let d = &mut self.data;
         d.added.clear();
         d.removed.clear();
-        for i in d.changed.drain(..) {
-            d.links[i].marked = false;
-        }
+        d.forget_changed();
         let mut rejected = 0;
         for &cmd in commands {
             if d.command(cmd, time, self.limits.nodes).is_none() {
                 rejected += 1;
+            }
+        }
+        for id in std::mem::take(&mut d.carried) {
+            if let Some(i) = d.resolve(id)
+                && !std::mem::replace(&mut d.links[i].marked, true)
+            {
+                d.changed.push(i);
             }
         }
         d.physics.clear();
@@ -538,7 +544,7 @@ impl Scene {
         d.model_changes = changes;
         d.advance(time);
         d.update(time as f32);
-        d.attach(time as f32, poses);
+        d.attach(time as f32, |key, model, name| poses.joint(key, model, name));
         if d.bodies.present() || !d.broken.is_empty() {
             let mut bodies = std::mem::take(&mut d.bodies);
             bodies.advance(d, self.trust, dt, time as f32);
@@ -550,7 +556,7 @@ impl Scene {
         d.reshape(&settled);
         d.model_changes = settled;
         d.update(time as f32);
-        d.attach(time as f32, poses);
+        d.attach(time as f32, |key, model, name| poses.joint(key, model, name));
         if !d.navigation_faces.is_empty() {
             d.navigation_dirty |= d.changed.iter().any(|i| d.navigation_faces.contains_key(i));
         }
@@ -595,6 +601,11 @@ impl Tables {
         match id {
             Some(h) => self.resolve(h),
             None => Some(NONE),
+        }
+    }
+    fn forget_changed(&mut self) {
+        for i in self.changed.drain(..) {
+            self.links[i].marked = false;
         }
     }
     fn queue(&mut self, i: usize) {

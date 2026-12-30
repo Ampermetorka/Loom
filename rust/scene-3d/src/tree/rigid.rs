@@ -9,7 +9,7 @@ use loom_physics::{
     fields::{Field, acceleration},
     heightfield::HeightSamples,
     limits::Limits as BodyLimits,
-    math::{M3, Quat, Transform, V3, inv_rotate, rotate},
+    math::{M3, Quat, Transform, V3, inv_rotate, quat_axis_angle, rotate},
     shapes::Geometry,
     world::World,
     world_types::{BodyDef, BodyType, QueryShape, ShapeDef, WorldDef},
@@ -53,7 +53,14 @@ struct Live {
     driven: bool,
     awake: bool,
     base: Transform,
-    ground: Option<(Arc<RwLock<HeightSamples>>, Matrix, Vec<i32>)>,
+    place: Matrix,
+    ground: Option<(Arc<RwLock<HeightSamples>>, Vec<i32>)>,
+}
+
+impl Live {
+    fn follows(&self) -> bool {
+        self.spec.body.body_type == BodyType::Kinematic && !self.driven
+    }
 }
 
 pub(crate) const HANDLERS: [&str; 7] = [
@@ -627,6 +634,11 @@ impl Tables {
         }
         placed
     }
+
+    fn footing(&self, i: usize) -> Matrix {
+        let is_land = self.keys[i].is_some_and(|key| self.lands.contains_key(&key));
+        if is_land { self.standing(i).world } else { self.resting(i) }
+    }
 }
 
 impl Bodies {
@@ -920,6 +932,19 @@ impl Bodies {
         }
     }
 
+    fn follow(world: &mut World, live: &[Live], t: &Tables, dt: f32) {
+        for item in live.iter().filter(|item| item.follows()) {
+            let Some(i) = t.resolve(item.id) else { continue };
+            let place = t.standing(i).world;
+            let now = world.transform(item.handle);
+            let way = V3::from_array(xyz(place[3])) - now.p;
+            let turn = quat_axis_angle(rotation(place) * now.q.conjugate());
+            let turn = if turn.len() > 1e-6 { turn } else { V3::ZERO };
+            world.set_linear_velocity(item.handle, way * (1. / dt));
+            world.set_angular_velocity(item.handle, turn * (1. / dt));
+        }
+    }
+
     fn step(world: &mut World, constraints: &mut constraints::Constraints, live: &mut [Live], reports: &mut Reports, grab: Option<&Grab>, vehicles: &mut std::collections::BTreeMap<i32, Vehicle>, dt: f32) {
         if let Some(grab) = grab { grab.apply(world); }
         for vehicle in vehicles.values_mut() {
@@ -937,6 +962,7 @@ impl Bodies {
     fn run(&mut self, t: &mut Tables) {
         let (Some(world), Some(clock)) = (self.world.as_deref_mut(), &self.clock) else { return };
         Self::push_fields(world, &self.live, &self.fields);
+        Self::follow(world, &self.live, t, clock.dt() as f32);
         Self::step(world, &mut self.constraints, &mut self.live, &mut self.reports, self.grab.as_ref(), &mut self.vehicles, clock.dt() as f32);
         self.reports.collect(world, &self.live);
         let fragile: HashMap<_, _> = self.live.iter().filter(|b| b.spec.breaks > 0.).map(|b| (b.handle, b.spec.breaks)).collect();
@@ -1001,19 +1027,21 @@ impl Bodies {
         self.old_wheels
             .extend(self.vehicles.values().flat_map(Vehicle::ids));
         self.live.retain_mut(|item| {
-            let land = t.lands.get(&item.key).and_then(|land| Some((land, t.standing(t.resolve(item.id)?).world)));
+            let at = t.resolve(item.id).filter(|_| item.spec.body.body_type == BodyType::Static);
+            let place = at.map_or(item.place, |i| t.footing(i));
             let sizes = |m: Matrix| [0, 1, 2].map(|i| length(xyz(m[i])));
-            let kept = match (&mut item.ground, land) {
+            let kept = match (&item.ground, t.lands.get(&item.key)) {
                 (None, None) => true,
-                (Some((samples, old, _)), Some((land, new))) if Arc::ptr_eq(samples, &land.samples) && sizes(*old) == sizes(new) => {
-                    if *old != new {
-                        world.set_transform(item.handle, V3::from_array(xyz(new[3])), rotation(new));
-                        *old = new;
-                    }
-                    true
+                (Some((samples, _)), Some(land)) => {
+                    Arc::ptr_eq(samples, &land.samples) && sizes(item.place) == sizes(place)
                 }
                 _ => false,
             };
+            if let Some(i) = at && kept && item.place != place {
+                let now = t.standing(i).world;
+                world.set_transform(item.handle, V3::from_array(xyz(now[3])), rotation(now));
+                item.place = place;
+            }
             if kept
                 && self.specs.get(&item.key) == Some(&item.spec)
                 && t.resolve(item.id).is_some_and(|i| t.placed[i].shown || item.spec.shape.is_sensor)
@@ -1066,7 +1094,8 @@ impl Bodies {
                         .insert(handle, Vehicle::new(key, handle, spec));
                 }
                 self.live.push(Live {
-                    ground: t.lands.get(&key).map(|land| (land.samples.clone(), placed.world, shapes)),
+                    ground: t.lands.get(&key).map(|land| (land.samples.clone(), shapes)),
+                    place: t.footing(i),
                     base: world.transform(handle),
                     id: t.id(i),
                     key,

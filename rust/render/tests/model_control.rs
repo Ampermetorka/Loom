@@ -355,6 +355,61 @@ fn joint_coordinates_follow_a_hidden_model() {
 }
 
 #[test]
+fn seeking_while_paused_moves_an_attachment_without_replaying_skipped_markers() {
+    let nodes = r#"Model("hero.glb").events(["jump": [[0, "ready"]]]).id("hero")
+    Mesh(.sphere).size(0.1).attach(to: "hero", joint: "rightHand").id("orb")
+    Mesh(.sphere).size(0.1).position([1, 0, 0]).attach(to: "orb").id("ring")"#;
+    let mut stage = ControlStage::open(&scene_markup(nodes), 96., true);
+    let places = |stage: &ControlStage| {
+        ["orb", "ring"].map(|id| stage.ask("g3d.position", &[Input::Text(id)]).numbers())
+    };
+    stage.set("frozen", Input::Bool(true));
+    stage.handle("jump", &[]);
+    assert!(stage.draw());
+    assert!(!stage.wants_clock());
+    let standing = stage.pixels();
+    stage.advance(0.1);
+    stage.handle("freeze", &[]);
+    stage.handle("seek", &[Input::Double(0.375)]);
+    let hand = stage.joint("rightHand", "hero").numbers();
+    assert!(hand[1] > 2.);
+    let ring = vec![hand[0] + 1., hand[1], hand[2]];
+    let moved = [hand, ring];
+    assert_eq!(places(&stage), moved);
+    assert!(stage.draw());
+    assert_eq!(places(&stage), moved);
+    assert_ne!(stage.pixels(), standing);
+    stage.set("frozen", Input::Bool(false));
+    stage.handle("rate", &[Input::Int(1)]);
+    stage.draw();
+    assert!(!stage.wants_clock());
+    assert_eq!(stage.events(), [["ready", "hero", "jump"]]);
+}
+
+#[test]
+fn a_query_after_a_command_in_a_paused_scene_sees_the_attached_model_move() {
+    let nodes = r#"Model("hero.glb").id("hero")
+    Model("hero.glb").attach(to: "hero", joint: "rightHand").id("rider")
+    Mesh(.sphere).size(0.1).attach(to: "hero", joint: "rightHand").id("orb")"#;
+    let mut stage = ControlStage::open(&scene_markup(nodes), 96., false);
+    stage.set("frozen", Input::Bool(true));
+    assert!(stage.draw());
+    let places = |stage: &ControlStage| {
+        let orb = stage.ask("g3d.position", &[Input::Text("orb")]);
+        [stage.joint("hips", "rider"), orb].map(|place| place.numbers())
+    };
+    let resting = places(&stage);
+    stage.handle("jump", &[]);
+    stage.handle("seek", &[Input::Double(0.375)]);
+    let moved = places(&stage);
+    assert!(moved[0] != resting[0] && moved[1] != resting[1]);
+    assert!(stage.draw());
+    assert_eq!(places(&stage), moved);
+    assert!(!stage.wants_clock());
+    assert!(!stage.draw());
+}
+
+#[test]
 fn stopping_one_player_leaves_the_other_on_the_same_scene_clock() {
     let mut stage = ControlStage::open(
         &scene_markup(

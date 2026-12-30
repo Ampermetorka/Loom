@@ -483,6 +483,10 @@ impl ModelPlayer for Playback {
 
     fn settling(&self) -> bool { self.character.as_ref().is_some_and(|character| character.rig().active()) }
 
+    fn landings(&self) -> Vec<(usize, [f32; 3])> {
+        self.character.iter().flat_map(|character| character.rig().landings()).collect()
+    }
+
     fn take_events(&mut self) -> Vec<(String, String)> { std::mem::take(&mut self.events.pending) }
 
     fn skin(&self) -> Option<&Arc<[Mat4]>> { self.skin.as_ref() }

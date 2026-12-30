@@ -1,6 +1,7 @@
 use super::*;
 use crate::tree::sway::Air;
-use loom_raster_3d::Light;
+use loom_raster_3d::{GrassField, Light};
+use std::collections::BTreeMap;
 pub type GlyphMask = fn(char, [usize; 2], bool) -> Option<Vec<u8>>;
 
 struct Playback {
@@ -8,6 +9,7 @@ struct Playback {
     spec: Play,
     rig: Option<RigSpec>,
     look_at: Option<u64>,
+    steps: Vec<String>,
     player: Option<Box<dyn ModelPlayer>>,
 }
 
@@ -33,11 +35,12 @@ impl ModelResource {
 
 struct Players<'a, P> {
     poses: &'a mut P,
-    playing: &'a mut std::collections::HashMap<u64, Playback>,
+    playing: &'a mut BTreeMap<u64, Playback>,
     resources: &'a std::collections::HashMap<u32, std::sync::Arc<ModelResource>>,
     is_still: bool,
+    dust: &'a mut Dust,
     dt: f32,
-    time: f32,
+    time: f64,
     wind: V,
 }
 
@@ -59,14 +62,23 @@ impl<P: ModelPoses> ModelPoses for Players<'_, P> {
                 instance: scene.sized(walker).unwrap_or(placed.world),
                 is_still: self.is_still,
                 dt: self.dt,
-                time: self.time,
+                time: self.time as f32,
                 wind: self.wind,
                 look_target: point.or_else(seen),
             };
             let grounds = tree::ground::Grounds { snapshot: scene, walker };
-            let is_part = self.resources.get(&track.asset).is_some_and(|r| r.is_part);
+            let resource = self.resources.get(&track.asset);
             let bounds = player.settle(&frame, &mut |query| grounds.hit(query));
+            let is_part = resource.is_some_and(|r| r.is_part);
             changes.extend(bounds.filter(|_| !is_part).map(|bounds| (walker, bounds)));
+            let (Some(feet), Some(resource)) = (&rig.feet, resource) else { continue };
+            if self.dt == 0. {
+                continue;
+            }
+            for (joint, place) in player.landings() {
+                if let Some(color) = feet.dust { self.dust.spawn(place, color, self.time); }
+                if feet.events { track.steps.push(resource.joints[joint].clone()); }
+            }
         }
     }
 
@@ -76,8 +88,8 @@ impl<P: ModelPoses> ModelPoses for Players<'_, P> {
 }
 
 pub struct Driver {
-    playing: std::collections::HashMap<u64, Playback>,
-    resting: std::collections::HashMap<u64, Playback>,
+    playing: BTreeMap<u64, Playback>,
+    resting: BTreeMap<u64, Playback>,
     pub scene: Scene,
     pub(crate) ascii: Option<AsciiStyle>,
     pub(crate) ascii_nodes: std::collections::HashMap<u64, document::AsciiNode>,
@@ -88,6 +100,7 @@ pub struct Driver {
     pub glyph_mask: Option<GlyphMask>,
     pub(crate) glyphs: Vec<char>,
     pub(crate) grass: document::glyphs::Grass,
+    dust: Dust,
     pub(crate) waters: document::glyphs::Waters,
     pub(crate) masked: Vec<char>,
     pub raster_size: Option<[usize; 2]>,
@@ -116,6 +129,7 @@ pub struct Driver {
     last_tick: f64,
     limit: f64,
     is_stirred: bool,
+    is_commanded: bool,
 }
 pub struct Frame<'a> {
     pub snapshot: Snapshot<'a>,
@@ -168,7 +182,7 @@ impl Driver {
             let is_resting = spec.clip.is_empty() && spec.layers.is_empty() && rig.is_none();
             let (from, into) = if is_resting { (&mut self.playing, &mut self.resting) } else { (&mut self.resting, &mut self.playing) };
             from.remove(&key);
-            into.insert(key, Playback { asset, spec, rig, look_at: None, player: None });
+            into.insert(key, Playback { asset, spec, rig, look_at: None, steps: vec![], player: None });
         }
     }
 
@@ -177,8 +191,17 @@ impl Driver {
         let tracks = if is_resting { &mut self.resting } else { &mut self.playing };
         let player = tracks.get_mut(&key).and_then(|track| track.start(&self.resources));
         let is_done = player.is_some_and(|player| player.command(command));
+        self.is_commanded |= is_done;
         if is_resting && is_done { self.playing.extend(self.resting.remove_entry(&key)); }
         is_done
+    }
+
+    pub(crate) fn catch_up(&mut self) {
+        if !std::mem::take(&mut self.is_commanded) { return; }
+        let (playing, resources) = (&mut self.playing, &self.resources);
+        self.scene.carry(self.time as f32, |key, model, name| {
+            resources.get(&model)?.joint(playing.get_mut(&key), name)
+        });
     }
 
     pub(crate) fn joint(&mut self, key: u64, name: &str) -> Option<V> {
@@ -199,7 +222,8 @@ impl Driver {
         let mut events = Vec::new();
         for (&key, track) in &mut self.playing {
             let (Some(id), Some(player)) = (snapshot.authored(key), &mut track.player) else { continue };
-            events.extend(player.take_events().into_iter().map(|(name, clip)| (id, name, clip)));
+            let steps = track.steps.drain(..).map(|foot| ("footstep".into(), foot));
+            events.extend(player.take_events().into_iter().chain(steps).map(|(name, clip)| (id, name, clip)));
         }
         events.sort_by_key(|event| event.0.index);
         events.truncate(16);
@@ -221,6 +245,7 @@ impl Driver {
             glyph_mask: None,
             glyphs: Vec::new(),
             grass: Default::default(),
+            dust: Default::default(),
             waters: Default::default(),
             masked: Vec::new(),
             raster_size: None,
@@ -249,6 +274,7 @@ impl Driver {
             last_tick: 0.,
             limit: trust.limits().ticks as f64,
             is_stirred: false,
+            is_commanded: false,
         }
     }
     pub fn texture(&mut self, name: &str, texture: Option<&loom_raster_3d::Texture>) {
@@ -384,14 +410,16 @@ impl Driver {
             let bounds = track.start(&self.resources).and_then(|player| player.advance(step as f32));
             if let Some(bounds) = bounds.filter(|_| !is_part) { self.scene.pose(key, bounds); }
         }
+        self.is_commanded = false;
         self.scene.redraw_lands(&mut self.picture);
         let mut poses = Players {
             poses,
             playing: &mut self.playing,
             resources: &self.resources,
             is_still: step == 0. && commands.is_empty(),
+            dust: &mut self.dust,
             dt: step as f32,
-            time: self.time as f32,
+            time: self.time,
             wind: self.wind,
         };
         let snapshot = self.scene.evaluate(self.time, step as f32, commands, physics, &mut poses);
@@ -478,6 +506,11 @@ impl Driver {
             None
         };
         self.grass.draw(&snapshot, &mut picture.detail);
+        let puffs: Vec<_> = self.dust.cards(self.time).collect();
+        let is_dusty = !puffs.is_empty();
+        if is_dusty {
+            picture.detail.grass.push(GrassField { blades: puffs, sway: 0., receives: false, is_dust: true, ..GrassField::default() });
+        }
         if !self.materials.is_empty() {
             let viewport = self
                 .raster_size
@@ -520,6 +553,7 @@ impl Driver {
             || ascii_moves
             || deforming
             || particles_active
+            || is_dusty
             || snapshot.moving
             || snapshot.tweening
             || !self.camera.settled

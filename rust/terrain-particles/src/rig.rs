@@ -867,6 +867,10 @@ impl Rig {
     pub fn legs(&self) -> impl ExactSizeIterator<Item = &LegState> {
         self.legs.iter().map(|leg| &leg.state)
     }
+    pub fn landings(&self) -> impl Iterator<Item = (usize, Vec3)> {
+        let legs = self.legs.iter().filter(|_| self.locomotion.moving());
+        legs.filter_map(|leg| Some((leg.foot, leg.state.landed?)))
+    }
     pub fn leg_details(&self) -> impl ExactSizeIterator<Item = LegDetails> + '_ {
         self.legs.iter().map(|leg| LegDetails {
             ankle: leg.ankle,

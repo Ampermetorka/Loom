@@ -7,7 +7,7 @@ use loom_runtime::{
     model::SlotId,
     session::{Event, Input, Session},
 };
-use loom_scene_3d::{DocumentScene, GameAnswer, ModelAsset, NoPhysics, Rest, Snapshot, Trust};
+use loom_scene_3d::{BodyState, DocumentScene, GameAnswer, ModelAsset, NoPhysics, Rest, Snapshot, Trust};
 use page::{on_page, resource};
 use std::collections::HashSet;
 
@@ -138,6 +138,8 @@ struct Shown {
     triangles: usize,
     meshes: usize,
     top: Vec<Option<f32>>,
+    places: Vec<Point>,
+    changed: Vec<usize>,
 }
 
 fn show(scene: &mut DocumentScene, session: &Session<'_>, dt: f64, columns: &[f32]) -> Shown {
@@ -172,6 +174,17 @@ fn show(scene: &mut DocumentScene, session: &Session<'_>, dt: f64, columns: &[f3
             .iter()
             .map(|&x| height(&frame.snapshot, x))
             .collect(),
+        places: frame
+            .picture
+            .instances
+            .iter()
+            .map(|i| std::array::from_fn(|axis| i.transform[3][axis]))
+            .collect(),
+        changed: {
+            let mut changed = frame.snapshot.changed.to_vec();
+            changed.sort_unstable();
+            changed
+        },
     }
 }
 
@@ -526,6 +539,67 @@ fn a_body_takes_the_place_it_is_attached_to() {
 }
 
 #[test]
+fn a_body_that_nothing_pushes_moves_with_its_joint() {
+    for kind in [".static", ".kinematic"] {
+        let nodes = format!(
+            r#"Model("boxes").play("lift", loop: false).speed(0.5).id("hero")
+            Mesh(.box).size([4, 0.2, 4]).position([5, 0, 0]).attach(to: "hero", joint: "hand").body3d({kind})
+            Mesh(.sphere).size(1).position([5, 1.6, 0]).body3d(.dynamic)"#
+        );
+        on_page("", &nodes, |scene, session| {
+            scene.model_resource("boxes", Some(resource(&lift()))).unwrap();
+            let mut top = None;
+            for _ in 0..180 {
+                top = show(scene, session, 1.0 / 60.0, &[5.0]).top[0];
+            }
+            let top = top.unwrap();
+            assert!((top - 5.1).abs() < 0.05, "{kind}: the ball rode up on the hand: {top}");
+        });
+    }
+}
+
+#[test]
+fn a_moving_body_turns_with_the_group_that_holds_it() {
+    let nodes = r#"Group { Mesh(.box).size([4, 0.2, 1]).body3d(.kinematic) }.rotation([0, turn, 0])
+        Mesh(.sphere).size(1).position([1.5, 0.6, 0]).body3d(.dynamic)"#;
+    on_page("state turn = 0", nodes, |scene, session| {
+        for _ in 0..30 {
+            show(scene, session, 1.0 / 60.0, &[]);
+        }
+        let ball = |shown: Shown| shown.places[1][1];
+        let rested = ball(show(scene, session, 1.0 / 60.0, &[]));
+        assert!((rested - 0.6).abs() < 0.05, "{rested}");
+        session.step(&[Event::Set(SlotId(0), Input::Int(90))]).unwrap();
+        for _ in 0..60 {
+            show(scene, session, 1.0 / 60.0, &[]);
+        }
+        let fallen = ball(show(scene, session, 1.0 / 60.0, &[]));
+        assert!(fallen < -1.0, "the plate turned away from under the ball: {fallen}");
+    });
+}
+
+#[test]
+fn a_body_that_the_page_places_stays_there_while_its_node_rests() {
+    let state = r#"state id = "floor"
+        state x = 0
+        state y = 3
+        state z = 0"#;
+    let nodes = r#"Mesh(.box).size([4, 0.2, 4]).body3d(.static).id("floor")
+        Mesh(.sphere).size(1).position([0, 5, 0]).body3d(.dynamic)"#;
+    on_page(state, nodes, |scene, session| {
+        show(scene, session, 1.0 / 60.0, &[]);
+        let state = session.state().to_vec();
+        assert!(scene.world_action(session.values(), "g3d.place", &state[..4]));
+        let mut top = None;
+        for _ in 0..180 {
+            top = show(scene, session, 1.0 / 60.0, &[0.0]).top[0];
+        }
+        let top = top.unwrap();
+        assert!((top - 4.1).abs() < 0.05, "the ball lies where the floor was placed: {top}");
+    });
+}
+
+#[test]
 fn a_model_that_was_a_part_is_picked_in_its_pose_on_pause() {
     let nodes = r#"Model("boxes").part(part).play("lift", loop: false, time: 1).speed(0)"#;
     on_page(r#"state part = "entry.c""#, nodes, |scene, session| {
@@ -537,5 +611,156 @@ fn a_model_that_was_a_part_is_picked_in_its_pose_on_pause() {
             .step(&[Event::Set(SlotId(0), Input::Text(""))])
             .unwrap();
         assert_eq!(show(scene, session, 0.0, &[0.0]).top, [Some(4.0)]);
+    });
+}
+
+#[test]
+fn a_ball_on_a_plate_that_has_turned_falls_asleep() {
+    let nodes = r#"Group { Mesh(.box).size([4, 0.2, 4]).body3d(.kinematic) }.rotation([0, turn, 0])
+        Mesh(.sphere).size(1).position([0, 0.6, 0]).body3d(.dynamic)"#;
+    for turn in [29, 120] {
+        on_page("state turn = 0", nodes, |scene, session| {
+            show(scene, session, 1.0 / 60.0, &[]);
+            session
+                .step(&[Event::Set(SlotId(0), Input::Int(turn))])
+                .unwrap();
+            let last = (0..180)
+                .map(|_| show(scene, session, 1.0 / 60.0, &[]).lively)
+                .last();
+            assert_eq!(last, Some(false), "{turn}");
+        });
+    }
+}
+
+fn body(scene: &mut DocumentScene, session: &Session<'_>) -> BodyState {
+    match scene.world_query(session.values(), "g3d.body", &session.state()[..1]) {
+        Some(GameAnswer::Body(body)) => body,
+        _ => panic!("the page has no such body"),
+    }
+}
+
+#[test]
+fn a_body_that_sways_in_the_wind_lets_its_neighbour_sleep() {
+    let plate = "Mesh(.box).size([4, 0.2, 4]).body3d(.static)";
+    for plate in [
+        format!("{plate}.sway(wind: true)"),
+        format!("Group {{ {plate} }}.sway(wind: true)"),
+        format!("Group {{ {plate} }}.move([0, 0.1, 0])"),
+    ] {
+        let nodes = format!(
+            r#"{plate}
+            Mesh(.sphere).size(1).position([0, 0.6, 0]).body3d(.dynamic).id("ball")"#
+        );
+        on_page(r#"state id = "ball""#, &nodes, |scene, session| {
+            for _ in 0..180 {
+                show(scene, session, 1.0 / 60.0, &[]);
+            }
+            assert!(!body(scene, session).awake, "{plate}");
+        });
+    }
+}
+
+#[test]
+fn a_moving_terrain_takes_its_body_along_and_a_static_mesh_does_not() {
+    for (node, moved) in [
+        ("Terrain(size: [4, 4], height: .flat(1)).body3d()", 0.1),
+        ("Mesh(.box).body3d(.static)", 0.0),
+    ] {
+        let nodes = format!(
+            r#"if on {{ Group {{ {node}.move([1, 0, 0]).id("floor") }}.position([0, up, 0]) }}"#
+        );
+        let state = r#"state id = "floor"
+            state on = false
+            state up = 0"#;
+        on_page(state, &nodes, |scene, session| {
+            show(scene, session, 0.1, &[]);
+            session
+                .step(&[Event::Set(SlotId(1), Input::Bool(true))])
+                .unwrap();
+            show(scene, session, 0.0, &[]);
+            let start = body(scene, session).position[0];
+            assert!((start - 0.1).abs() < 1e-3, "{node} starts where it is drawn: {start}");
+            show(scene, session, 0.1, &[]);
+            let end = body(scene, session).position[0];
+            assert!((end - start - moved).abs() < 1e-3, "{node}: {start} {end}");
+            session.step(&[Event::Set(SlotId(2), Input::Int(2))]).unwrap();
+            show(scene, session, 0.1, &[]);
+            let lifted = body(scene, session).position;
+            assert!((lifted[0] - 0.3).abs() < 1e-3 && lifted[1] > 1.9, "{node}: {lifted:?}");
+        });
+    }
+}
+
+#[test]
+fn a_question_after_a_command_changes_neither_the_next_frame_nor_a_turning_body() {
+    let state = r#"state id = "blade"
+        state low = "hero"
+        state early = 0.2
+        state high = "hero"
+        state late = 0.7"#;
+    let nodes = r#"Group {
+            Model("boxes").play("lift").speed(0).id("hero")
+            Mesh(.box).size([4, 0.2, 4]).position([9, 0, 0])
+            Group { Mesh(.box).attach(to: "hero", joint: "hand").spin([0, 90, 0]).body3d(.kinematic).id("blade") }
+        }"#;
+    let [quiet, asked] = [false, true].map(|asks| {
+        let mut seen = None;
+        on_page(state, nodes, |scene, session| {
+            scene
+                .model_resource("boxes", Some(resource(&lift())))
+                .unwrap();
+            show(scene, session, 0.0, &[]);
+            let state = session.state().to_vec();
+            let command = |scene: &mut DocumentScene, frame: usize| {
+                let time = &state[1 + frame % 2 * 2..][..2];
+                assert!(scene.world_action(session.values(), "g3d.setTime", time));
+                if asks {
+                    scene.world_query(session.values(), "g3d.position", &state[..1]);
+                }
+            };
+            for frame in 0..30 {
+                command(scene, frame);
+                show(scene, session, 1.0 / 60.0, &[]);
+            }
+            command(scene, 30);
+            if asks {
+                scene.driver.scene.step_physics();
+                let spin = body(scene, session).spin[1];
+                assert!(spin.abs() < 0.1, "the blade keeps its turn: {spin}");
+            }
+            seen = Some(show(scene, session, 0.0, &[]).changed);
+        });
+        seen.unwrap()
+    });
+    assert_eq!(asked, quiet);
+}
+
+#[test]
+fn a_box_that_broke_before_a_question_is_not_drawn_after_it() {
+    let state = r#"state id = "hero"
+        state time = 0.5
+        state orb = "orb""#;
+    let nodes = r#"Model("boxes").play("lift").speed(0).id("hero")
+        Mesh(.box).size(0.5).attach(to: "hero", joint: "hand").id("orb")
+        Mesh(.box).size([4, 0.2, 4]).position([5, 0, 0]).body3d(.static)
+        Mesh(.sphere).size(1).position([5, 0.7, 0]).body3d(.breakable, breakImpulse: 0.01)"#;
+    on_page(state, nodes, |scene, session| {
+        scene
+            .model_resource("boxes", Some(resource(&lift())))
+            .unwrap();
+        let ball = |shown: &Shown| {
+            shown
+                .places
+                .iter()
+                .any(|place| place[0] == 5.0 && place[1] > 0.3)
+        };
+        assert!(ball(&show(scene, session, 0.0, &[])));
+        let state = session.state().to_vec();
+        for _ in 0..30 {
+            scene.driver.scene.step_physics();
+        }
+        assert!(scene.world_action(session.values(), "g3d.setTime", &state[..2]));
+        scene.world_query(session.values(), "g3d.position", &state[2..]);
+        assert!(!ball(&show(scene, session, 0.0, &[])));
     });
 }

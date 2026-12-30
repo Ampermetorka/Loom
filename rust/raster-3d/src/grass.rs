@@ -56,6 +56,7 @@ pub struct GrassField {
     pub ascii_style: u8,
     pub ascii_set: u8,
     pub live: LiveGlyphs,
+    pub is_dust: bool,
 }
 
 impl Default for GrassField {
@@ -70,6 +71,7 @@ impl Default for GrassField {
             ascii_style: 0,
             ascii_set: 0,
             live: LiveGlyphs::default(),
+            is_dust: false,
         }
     }
 }
@@ -235,23 +237,18 @@ fn rgb(c: u32) -> [f32; 3] {
 impl Cards {
     pub(crate) fn grass(&mut self, detail: &Details, view: &View, size: [usize; 2]) -> Result<(), Error> {
         let mut remaining = detail.limits.grass.min(250_000);
-        let mut fields = 0;
+        let mut fields = Vec::new();
         for field in &detail.grass {
             if field.blades.len() <= remaining {
-                fields += 1;
+                fields.push(field);
                 remaining -= field.blades.len();
             }
         }
+        fields.sort_by_key(|field| !field.is_dust);
         let mut available = (size[0] * size[1] * 16).max(65_536);
-        remaining = detail.limits.grass.min(250_000);
         let phases = &detail.phases;
-        for field in &detail.grass {
-            if field.blades.len() > remaining {
-                continue;
-            }
-            remaining -= field.blades.len();
-            let budget = available / fields;
-            fields -= 1;
+        for (i, field) in fields.iter().enumerate() {
+            let budget = available / (fields.len() - i);
             let mut area = budget;
             let step = coprime_step(field.blades.len());
             let mut index = 0;

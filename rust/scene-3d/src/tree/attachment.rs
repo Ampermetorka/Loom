@@ -18,11 +18,36 @@ struct Anchor {
     place: Option<Matrix>,
 }
 
+impl Scene {
+    pub(crate) fn carry(&mut self, time: f32, joint: impl FnMut(u64, u32, &str) -> Option<Matrix>) {
+        let d = &mut self.data;
+        d.forget_changed();
+        d.attach(time, joint);
+        for j in 0..d.changed.len() {
+            d.carried.push(d.id(d.changed[j]));
+        }
+    }
+}
+
 impl Tables {
     pub(super) fn stood(&self, i: usize, local: Matrix) -> Matrix {
         let parent = self.placed.get(self.links[i].parent).map(|p| p.world);
         let base = self.attachments.bases.get(&self.id(i)).copied().or(parent);
         base.map_or(local, |base| multiply(base, local))
+    }
+
+    pub(super) fn resting(&self, mut i: usize) -> Matrix {
+        let mut place = self.nodes[i].pose.matrix();
+        loop {
+            if let Some(&base) = self.attachments.bases.get(&self.id(i)) {
+                return multiply(base, place);
+            }
+            i = self.links[i].parent;
+            if i == NONE {
+                return place;
+            }
+            place = multiply(self.nodes[i].pose.matrix(), place);
+        }
     }
 
     fn model_of(&self, i: usize) -> Option<u32> {
@@ -34,13 +59,13 @@ impl Tables {
         std::iter::successors(parent(i), |&i| parent(i)).find(|&i| self.model_of(i).is_some())
     }
 
-    fn anchor(&self, i: usize, spec: &Attachment, poses: &mut impl ModelPoses) -> Option<Anchor> {
+    fn anchor(&self, i: usize, spec: &Attachment, joint: &mut impl FnMut(u64, u32, &str) -> Option<Matrix>) -> Option<Anchor> {
         let target = match &spec.to {
             Some(_) => self.resolve(*self.authored.get(&spec.target?)?)?,
             None => self.model_above(i)?,
         };
         let place = match &spec.joint {
-            Some(joint) => Some(poses.joint(self.keys[target]?, self.model_of(target)?, joint)?),
+            Some(name) => Some(joint(self.keys[target]?, self.model_of(target)?, name)?),
             None => None,
         };
         Some(Anchor { target, place })
@@ -59,7 +84,7 @@ impl Tables {
         (depth <= self.links.len()).then_some(depth)
     }
 
-    pub(super) fn attach(&mut self, time: f32, poses: &mut impl ModelPoses) {
+    pub(super) fn attach(&mut self, time: f32, mut joint: impl FnMut(u64, u32, &str) -> Option<Matrix>) {
         if self.attachments.specs.is_empty() && self.attachments.bases.is_empty() {
             return;
         }
@@ -69,7 +94,7 @@ impl Tables {
             .iter()
             .filter_map(|(key, spec)| {
                 let i = self.resolve(*self.authored.get(key)?)?;
-                Some((i, self.anchor(i, spec, poses)?))
+                Some((i, self.anchor(i, spec, &mut joint)?))
             })
             .collect();
         let mut order: Vec<_> = anchors

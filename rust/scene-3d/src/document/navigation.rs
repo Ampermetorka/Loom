@@ -550,6 +550,7 @@ impl DocumentScene {
                 .scene
                 .update_navigation(&mut self.driver.navigation);
         }
+        self.driver.catch_up();
         let n = |i| args.get(i).and_then(|&v| number(values, v));
         let pos = |i| Some([n(i)?, n(i + 1)?, n(i + 2)?]);
         let text = |i: usize| match *args.get(i)? {

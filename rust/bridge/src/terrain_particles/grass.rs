@@ -170,5 +170,11 @@ pub fn spawn(id: u64, point: LoomRigVector, color: u32, time: f64) -> DustState 
 }
 
 pub fn cards(id: u64, time: f64, out: &mut [GrassBlade]) -> usize {
-    with::<Mutex<Dust>, _>(id, |d| d.lock().map_or(0, |dust| dust.cards(time, out))).unwrap_or(0)
+    with::<Mutex<Dust>, _>(id, |d| {
+        let dust = d.lock().ok()?;
+        let shown = out.iter_mut().zip(dust.cards(time));
+        Some(shown.map(|(out, card)| *out = card).count())
+    })
+    .flatten()
+    .unwrap_or_default()
 }

@@ -96,6 +96,10 @@ impl ModelPlayer for Counted<Box<dyn ModelPlayer>> {
         self.0.settling()
     }
 
+    fn landings(&self) -> Vec<(usize, [f32; 3])> {
+        self.0.landings()
+    }
+
     fn take_events(&mut self) -> Vec<(String, String)> {
         self.0.take_events()
     }

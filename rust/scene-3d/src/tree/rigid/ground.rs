@@ -11,7 +11,7 @@ impl Scene {
         }
         let bodies = &mut self.data.bodies;
         let ground = bodies.live.iter().find(|item| item.key == key).and_then(|item| item.ground.as_ref());
-        if let (Some(world), Some((_, _, shapes))) = (&mut bodies.world, ground) {
+        if let (Some(world), Some((_, shapes))) = (&mut bodies.world, ground) {
             for shape in changed.iter().filter_map(|&chunk| shapes.get(chunk)) {
                 world.refit_heightfield(*shape);
             }

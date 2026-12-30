@@ -475,5 +475,18 @@ fn grass_budget_is_shared_across_visible_fields() {
     let shown = renderer.draw(&scene, 96, 96).expect("budget freed");
     assert!(shown.pixels[center + 1] > 0);
     assert!(renderer.animates_grass());
+
+    let blade = |x, z, color| GrassBlade { root: [x, -1., z], height: 2., color, glyph: u32::from(b'b') };
+    let field = |blades| GrassField { blades, ..GrassField::default() };
+    let spot = |i: u32| blade((i % 30) as f32 * 0.13 - 1.9, i as f32 * 0.01, 0xff00_0000 | i << 8 | (255 - i));
+    let meadow = field((0..200).map(spot).collect());
+    scene.detail.grass = vec![meadow.clone()];
+    let alone = renderer.draw(&scene, 96, 96).expect("a full meadow").pixels.to_vec();
+    for is_dust in [false, true] {
+        let small = GrassField { is_dust, ..field(vec![blade(50., 0., 0)]) };
+        scene.detail.grass = vec![meadow.clone(), small];
+        let beside = renderer.draw(&scene, 96, 96).expect("a blade beside it");
+        assert_eq!(beside.pixels == alone, is_dust, "only dust leaves a meadow what it does not draw");
+    }
 }
 
