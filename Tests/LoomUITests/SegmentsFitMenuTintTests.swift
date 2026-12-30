@@ -92,8 +92,7 @@ final class SegmentsFitMenuTintTests: XCTestCase {
         Segments(titles: titles, binding: $filter).id("s")
         """)
         let element = try XCTUnwrap(view.element(id: "s"))
-        let actions = view.segmentActions(for: element)
-        let outgoing = try XCTUnwrap(actions.last?.handler)
+        let outgoing = try XCTUnwrap(spokenActions(view, element).last?.handler)
         view.runtime.set("titles", .list([.string("All"), .string("Missed")]))
         view.updateNow()
         XCTAssertFalse(outgoing())
@@ -101,7 +100,7 @@ final class SegmentsFitMenuTintTests: XCTestCase {
         view.runtime.set("titles", .list([.string("All"), .string("Missed"), .string("Incoming")]))
         view.updateNow()
         XCTAssertFalse(outgoing())
-        XCTAssertTrue(view.segmentActions(for: element).last?.handler() ?? false)
+        XCTAssertEqual(spokenActions(view, element).last?.handler?(), true)
         XCTAssertEqual(view.runtime.value(of: "filter")?.asInt, 2)
     }
 

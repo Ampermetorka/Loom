@@ -250,21 +250,4 @@ extension LoomView {
             renderer.slideAdditively(gap, from: old.origin, to: frame.origin, curve: r.slideCurve)
         }
     }
-
-    func reorderActions(for e: Element) -> (group: Element, actions: [ReorderMove.Action])? {
-        guard reorder == nil, let (fe, group) = e.reorderableRow, let index = fe.reorderIndex(of: group), let range = moveRange(fe, around: index) else { return nil }
-        let horizontal = group.layoutChildren.first?.layoutParent?.rowLineIsHorizontal ?? false
-        let actions = ReorderMove.actions(from: index, in: range, horizontal: horizontal) { runtime.environment?.localized($0) }
-        return (group, actions)
-    }
-
-    func accessibilityMove(_ group: Element, by offset: Int) -> Bool {
-        guard reorder == nil, let fe = group.parent, fe.kind == .forEach, fe.style.onMove != nil, let from = fe.reorderIndex(of: group) else { return false }
-        guard let range = moveRange(fe, around: from), let to = ReorderMove.destination(from: from, by: offset, in: range),
-              runtime.moveRow(fe, from: from, to: to) else { return false }
-        updateForReorder(animation: 0, curve: nil)
-        runtime.performMove(fe, from: from, to: to)
-        postLayoutChange()
-        return true
-    }
 }

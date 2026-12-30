@@ -559,3 +559,33 @@ func codeEditor(_ source: String) throws -> (editor: LoomCodeEditorView, code: L
 func pageForSelection() throws -> LoomBridgeObject {
     try XCTUnwrap(LoomHeadlessPage.start(document: LoomCompiler.compile("Text(\"\")"), trust: .app)?.pageSession?.handle)
 }
+
+extension XCTestCase {
+    func spokenElement(_ view: LoomView, where matches: (Element) -> Bool) -> LoomAccessibilityElement? {
+        if view.window == nil {
+            let window = makeWindow(view, frame: view.frame)
+            addTeardownBlock { window.close() }
+        }
+        view.updateNow()
+        func find(_ items: [Any]) -> LoomAccessibilityElement? {
+            for case let item as LoomAccessibilityElement in items {
+                if item.element.map(matches) == true { return item }
+                if let found = find(item.accessibilityChildren() ?? []) { return found }
+            }
+            return nil
+        }
+        return find(view.accessibilityChildren() ?? [])
+    }
+
+    func isSameRow(_ a: Element, _ b: Element) -> Bool {
+        a === b || a.node == b.node && a.locals == b.locals
+    }
+
+    func spokenElement(_ view: LoomView, of element: Element) -> LoomAccessibilityElement? {
+        spokenElement(view) { isSameRow($0, element) }
+    }
+
+    func spokenActions(_ view: LoomView, _ element: Element) -> [NSAccessibilityCustomAction] {
+        spokenElement(view, of: element)?.accessibilityCustomActions() ?? []
+    }
+}

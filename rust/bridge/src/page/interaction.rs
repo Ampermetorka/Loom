@@ -1232,7 +1232,9 @@ pub(crate) fn accessibility_action(
                 let [_, Input::Bool(sensitive), ..] = args else { return None };
                 let mut series = SpokenSeries::requested(live, action, row, args);
                 let only_moved = action == 14 && live.told == Some((revision, before, *sensitive));
-                let continued = if revision == current || only_moved {
+                let changed = [live.told, live.spoken_acts.as_ref().map(|acts| acts.0)].into_iter().flatten()
+                    .any(|(read, session, _)| read == revision && session != before);
+                let continued = if revision == current && !changed || only_moved {
                     None
                 } else {
                     match live.spoken_step.as_ref() {
@@ -3988,6 +3990,126 @@ pub(super) mod tests {
             Some(matches!(field[13], Text("new")) && matches!(field.get(16), Some(Bool(true))))
         });
         assert_eq!(focused, Some(true));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_spoken_row_refuses_a_press_and_a_command_from_before_a_change() {
+        use Input::{Bool, Int, Text};
+        let id = hosted(r#"state count = 0
+            state heard = 0
+            VStack(spacing: 0) {
+                Button("Add") { count = count + 1 }.frame(width: 120, height: 30)
+                Button("Row") { heard = heard + 1 }.accessibilityAction([count == 0 ? "Old" : "New"]) { heard = heard + 1 }.frame(width: 120, height: 30)
+                Text("\(count)")
+            }"#);
+        let rows = told(id, false).unwrap();
+        let first = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let perform = |revision, label, mode, req| {
+            let row = rows.iter().find(|row| row[12] == format!("{:?}", Text(label))).unwrap();
+            let identity: i64 = row[0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+            let data = written(&[Int(identity), Bool(false), Int(req)]);
+            let answer = accessibility_action(id, revision, 0, mode, Some(&[b"LPI1", data.as_slice()].concat()));
+            if answer.state == crate::DONE { assert!(crate::free(answer.id)); }
+            answer.reason
+        };
+        assert_eq!(perform(first, "Add", 16, 0), 0);
+        let stale = super::super::Reason::Stale as u32;
+        assert_eq!(perform(first, "Row", 16, 0), stale);
+        assert_eq!(perform(first, "Row", 15, 0), stale);
+        assert_eq!(slot(id, 1), "0");
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_spoken_row_of_a_page_without_frames_refuses_a_command_from_before_a_change() {
+        use Input::{Bool, Int, Text};
+        let source = r#"state name = "Old"
+            state heard = 0
+            VStack {
+                Rect().frame(width: 120, height: 30).accessibilityLabel("Row").accessibilityAction([name]) { heard = heard + 1 }
+                Rect().frame(width: 40, height: 40).particles(style: "spoiler", stationary: true, revealed: false)
+            }"#;
+        let id = crate::page::host::tests::hosted_surface(&test_document(source), 1, 8192);
+        let perform = || {
+            let rows = told(id, false).unwrap();
+            let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+            let identity: i64 = rows[0][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+            move || {
+                let data = written(&[Int(identity), Bool(false), Int(0)]);
+                let answer = accessibility_action(id, revision, 0, 15, Some(&[b"LPI1", data.as_slice()].concat()));
+                if answer.state == crate::DONE { assert!(crate::free(answer.id)); }
+                answer.reason
+            }
+        };
+        let before = perform();
+        requested(id, &[Text("send"), Input::Double(1.), Input::List(&[Int(0), Int(0), Text("New")])]);
+        assert_eq!(before(), super::super::Reason::Stale as u32);
+        assert_eq!(slot(id, 1), "0");
+        assert_eq!(perform()(), 0);
+        assert_eq!(slot(id, 1), "1");
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn several_actions_from_one_reading_adjust_and_run_commands() {
+        use Input::{Bool, Int};
+        let id = hosted(r#"state v = 0.5
+            state heard = 0
+            VStack(spacing: 0) {
+                Slider(value: $v, step: 0.1).frame(width: 120, height: 30)
+                Rect().frame(width: 120, height: 30).accessibilityLabel("Row").accessibilityAction(["Ping"]) { heard = heard + 1 }
+            }"#);
+        let rows = told(id, false).unwrap();
+        let first = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let perform = |index: usize, mode, req| {
+            let identity: i64 = rows[index][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+            let data = written(&[Int(identity), Bool(false), Int(req)]);
+            let answer = accessibility_action(id, first, 0, mode, Some(&[b"LPI1", data.as_slice()].concat()));
+            assert_eq!(answer.state, crate::DONE, "index={index} mode={mode} req={req} reason={}", answer.reason);
+            assert!(crate::free(answer.id));
+        };
+        perform(0, 16, 2);
+        perform(0, 16, 2);
+        assert!(slot(id, 0).starts_with("0.7"), "{}", slot(id, 0));
+        assert!(crate::free(id));
+
+        let id = hosted(r#"state heard = 0
+            Rect().frame(width: 120, height: 30).accessibilityLabel("Row").accessibilityAction(["Ping"]) { heard = heard + 1 }"#);
+        let rows = told(id, false).unwrap();
+        let first = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let identity: i64 = rows[0][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+        for _ in 0..2 {
+            let data = written(&[Int(identity), Bool(false), Int(0)]);
+            let answer = accessibility_action(id, first, 0, 15, Some(&[b"LPI1", data.as_slice()].concat()));
+            assert_eq!(answer.state, crate::DONE, "reason={}", answer.reason);
+            assert!(crate::free(answer.id));
+        }
+        assert_eq!(slot(id, 0), "2");
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_spoken_row_refuses_a_protected_or_disabled_view() {
+        use Input::{Bool, Int, Text};
+        let id = hosted(r#"state heard = 0
+            VStack(spacing: 0) {
+                Button("Card") { heard = heard + 1 }.accessibility(role: "sensitive").accessibilityAction(["Show"]) { heard = heard + 1 }.frame(width: 120, height: 20)
+                Button("Off") { heard = heard + 1 }.accessibilityAction(["Show"]) { heard = heard + 1 }.disabled(true).frame(width: 120, height: 20)
+                Button("Busy") { heard = heard + 1 }.busy(true).frame(width: 120, height: 20)
+            }"#);
+        let rows = told(id, true).unwrap();
+        let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        for (label, sensitive) in [("Card", false), ("Off", false), ("Busy", false)] {
+            let row = rows.iter().find(|row| row[12] == format!("{:?}", Text(label))).unwrap();
+            let identity: i64 = row[0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+            for (mode, req) in [(16, 0), (16, 2), (15, 0)] {
+                let data = written(&[Int(identity), Bool(sensitive), Int(req)]);
+                let answer = accessibility_action(id, revision, 0, mode, Some(&[b"LPI1", data.as_slice()].concat()));
+                assert_ne!(answer.state, crate::DONE, "{label} mode={mode} req={req}");
+            }
+        }
+        assert_eq!(slot(id, 0), "0");
         assert!(crate::free(id));
     }
 

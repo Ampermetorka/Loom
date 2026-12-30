@@ -32,13 +32,13 @@ final class StepSliderTests: StepSliderTestCase {
         let info = view.accessibilityInfo(for: e, prefix: "")
         XCTAssertEqual(info.label, "1 hour \u{2013} 1 week")
         XCTAssertEqual(info.value, .text("1 day"))
-        XCTAssertTrue(view.step(e, up: true))
+        XCTAssertEqual(spokenElement(view, of: e)?.accessibilityPerformIncrement(), true)
         view.updateNow()
         XCTAssertEqual(view.runtime.value(of: "v"), .int(2))
         let updated = try XCTUnwrap(view.element(id: "slider"))
         XCTAssertEqual(view.accessibilityInfo(for: updated, prefix: "").value, .text("1 week"))
-        XCTAssertFalse(view.step(updated, up: true))
-        XCTAssertTrue(view.step(updated, up: false))
+        XCTAssertEqual(spokenElement(view, of: updated)?.accessibilityPerformIncrement(), false)
+        XCTAssertEqual(spokenElement(view, of: updated)?.accessibilityPerformDecrement(), true)
         view.updateNow()
         XCTAssertEqual(view.runtime.value(of: "v"), .int(1))
     }
@@ -76,7 +76,7 @@ final class StepSliderTests: StepSliderTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))
         XCTAssertEqual(view.runtime.value(of: "changes"), .int(0))
         XCTAssertEqual(view.runtime.value(of: "v"), .int(0))
-        XCTAssertFalse(view.step(e, up: true))
+        XCTAssertEqual(spokenElement(view, of: e)?.accessibilityPerformIncrement(), false)
     }
 
     func testOutOfRangeHostValuesClampToTheSteps() {

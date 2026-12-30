@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+use std::sync::Arc;
+
 use loom_runtime::{
     access::{AccessHost, OfferedAction, Role, offered_actions},
     controls::{
@@ -6,6 +8,7 @@ use loom_runtime::{
         actions::Tap,
         batch::{Input as Touch, TimedInput},
     },
+    environment::{Environment, Translations},
     layout::{
         box_model::Size,
         engine::TextAnswer,
@@ -49,11 +52,16 @@ struct Charts {
 
 impl Charts {
     fn open(source: &str) -> Self {
+        Self::open_in(source, &[])
+    }
+
+    fn open_in(source: &str, names: &[(&str, &str)]) -> Self {
         let hex = source.trim_end();
         let data: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
         let viewport = Size { width: 400., height: 340. };
         let surface = Surface { viewport, accessibility: true, ..Surface::default() };
-        let page = Page::open_owned(&data, Trust::App, &[], &[], surface, &mut Host).unwrap();
+        let environment = Environment::default().with_translations(Arc::new(Translations::new(names.iter().copied()).unwrap()));
+        let page = Page::open_owned_with_environment(&data, Trust::App, &[], &[], environment, surface, &mut Host).unwrap();
         Self { page, surface }
     }
 
@@ -133,6 +141,24 @@ fn the_range_is_made_shorter_longer_and_whole() {
     assert!(!charts.act(Role::Slider, 3));
     charts.set(RANGE, Input::List(&[Input::Double(0.5), Input::Double(0.5)]));
     assert_eq!(charts.said(Role::Slider), "Chart range: 50%–60%");
+}
+
+#[test]
+fn a_zoomed_pie_is_stepped_by_pages_in_the_readers_language() {
+    let mut charts = Charts::open_in(BOUND, &[("VoiceOver.Common.Next", "Weiter")]);
+    charts.set(OPTIONS, Input::Record(&[("zoomToPie", Input::Bool(true))]));
+    charts.set(KIND, Input::Text("percent"));
+    assert_eq!(charts.offered(Role::Slider), PERIODS);
+    let input = TimedInput { time: 0., event: Touch::ClickPress { point: Point { x: 200., y: 100. }, clicks: 1 } };
+    let release = TimedInput { time: 0., event: Touch::Release { point: Point { x: 200., y: 100. }, window_local: None, cancelled: false } };
+    charts.page.step_inputs(&[], &[input, release], charts.surface, &mut Host, |_, _, _| Tap::default()).unwrap();
+    assert_eq!(charts.offered(Role::Slider), ["Previous", "Weiter"]);
+    let shown = charts.said(Role::Slider);
+    assert!(charts.act(Role::Slider, 1));
+    assert_ne!(charts.said(Role::Slider), shown);
+    assert!(charts.act(Role::Slider, 0));
+    assert_eq!(charts.said(Role::Slider), shown);
+    assert!(!charts.act(Role::Slider, 2));
 }
 
 #[test]

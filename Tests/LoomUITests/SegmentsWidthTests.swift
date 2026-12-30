@@ -151,7 +151,9 @@ final class SegmentsWidthTests: XCTestCase {
             Segments(titles: ["All", "Missed", "Out"], selected: \(value)).onChange { picks = picks + "\\(newValue)" }.onTap { picks = picks + "." }.id("tabs")
             """, width: 300, height: 120)
             let segments = try XCTUnwrap(view.element(id: "tabs"))
-            XCTAssertTrue(view.segmentActions(for: segments)[index].handler())
+            let actions = spokenActions(view, segments)
+            XCTAssertEqual(actions.count, 3)
+            XCTAssertEqual(actions.dropFirst(index).first?.handler?(), true)
             XCTAssertTrue(view.automationSelect(segments, index: index))
             XCTAssertEqual(view.runtime.value(of: "picks"), .string(picks), "\(value)")
         }

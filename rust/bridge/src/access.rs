@@ -28,38 +28,6 @@ pub fn role(kind: u8, t: Traits) -> u8 {
     }
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub struct Actions {
-    press: bool,
-    adjust: bool,
-    pub edit: bool,
-}
-pub fn actions(
-    kind: u8,
-    disabled: bool,
-    interactive: bool,
-    slider: bool,
-    press: bool,
-    link: bool,
-    adjust: bool,
-) -> Actions {
-    let edit = match Kind::from_code(kind) {
-        Some(Kind::Slider) => !disabled && slider,
-        Some(Kind::StepSlider) => interactive,
-        _ => false,
-    };
-    Actions {
-        press: if press || link {
-            !disabled
-        } else {
-            interactive
-        },
-        adjust: edit || adjust && !disabled,
-        edit,
-    }
-}
-
 pub fn distance(start: f64, end: f64, low: f64, high: f64) -> f64 {
     if start < low {
         start - low

@@ -6341,7 +6341,6 @@ use loom_runtime::access::Role;
 control_calls! {
     fn loom_access_role(kind:u8,traits:access::Traits) -> u8 = 255, access::role(kind,traits);
     fn loom_access_text(actions:bool,parent:bool,press:bool,links:bool,single:bool) -> u8 = 255, Role::text(actions,parent,press,links,single).map_or(255,|r|r as u8);
-    fn loom_access_actions(kind:u8,disabled:bool,interactive:bool,slider:bool,press:bool,link:bool,adjust:bool) -> access::Actions = access::Actions::default(), access::actions(kind,disabled,interactive,slider,press,link,adjust);
     fn loom_access_distance(start:f64,end:f64,low:f64,high:f64) -> f64 = f64::NAN, access::distance(start,end,low,high);
 }
 
@@ -6554,8 +6553,6 @@ use loom_runtime::access as spoken;
 control_calls! {
     fn loom_access_chevron(point:u32) -> bool = false, char::from_u32(point).is_some_and(spoken::is_chevron);
     fn loom_access_shown_frame(clipped:bool,offscreen:bool,trusted:bool,visible:bool) -> u8 = 0, if trusted && !clipped && (offscreen || visible) {1} else if visible {2} else {0};
-    fn loom_access_allowed(disabled:bool,hidden:bool,handler:bool,offered:bool) -> bool = false, !disabled && !hidden && handler && offered;
-    fn loom_access_slider(kind:u8,disabled:bool,interactive:bool) -> bool = false, access::actions(kind,disabled,false,interactive,false,false,false).edit;
 }
 
 #[unsafe(no_mangle)]
@@ -6681,10 +6678,6 @@ extern "C" fn loom_access_tree(id: u64, sensitive: bool, surface: crate::page::S
 
 control_calls! {
     fn loom_access_bounds(item:crate::page::SpokenPlace,surface:crate::page::SpokenSurface,clipped:bool) -> ControlRect = ControlRect::default(), crate::page::spoken_bounds(item,surface,clipped).unwrap_or_default();
-}
-
-control_calls! {
-    fn loom_access_press(disabled:bool,text:bool,link:bool,handler:bool,single:bool,field:bool,toggle:bool) -> u8 = 0, access::press(disabled,text,link,handler,single,field,toggle);
 }
 
 #[unsafe(no_mangle)]

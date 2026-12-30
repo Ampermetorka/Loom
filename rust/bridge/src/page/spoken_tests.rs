@@ -655,3 +655,124 @@ VStack {
     assert_eq!(after[send].press, 0);
     assert!(crate::free(id));
 }
+
+fn rights(view: &str, trust: Trust) -> (u8, bool) {
+    let mut screen = open(&around(view), trust);
+    let Some(node) = node(&mut screen, &Spoken(false, None, None)) else { return (0, false) };
+    let shown = screen.page.snapshot().unwrap();
+    let (press, flags) = super::spoken_rights(&shown, node.instance, node.focused, node.link.is_some()).unwrap();
+    (press, flags & super::SPOKEN_ADJUSTS != 0)
+}
+
+fn commands(screen: &mut Pointer) -> Vec<(String, loom_runtime::page::AccessAction)> {
+    let Some(node) = node(screen, &Spoken(false, None, None)) else { return Vec::new() };
+    let shown = screen.page.snapshot().unwrap();
+    let listed = super::command_list(&shown, node.instance, true).unwrap();
+    listed.into_iter().map(|(_, name, action, _)| (name, action)).collect()
+}
+
+fn names(screen: &mut Pointer) -> Vec<String> {
+    commands(screen).into_iter().map(|(name, _)| name).collect()
+}
+
+fn performed(screen: &mut Pointer, action: loom_runtime::page::AccessAction) -> bool {
+    let view = screen.page.named_instance("view").unwrap();
+    let shown = screen.page.snapshot().unwrap();
+    let row = shown.access.iter().position(|node| node.instance == view).unwrap() as u32;
+    let revision = shown.revision;
+    screen.page.accessibility_action(revision, row, action, Default::default(), &mut Host).unwrap()
+}
+
+#[test]
+fn a_press_is_offered_by_controls_links_and_press_actions() {
+    for (view, trusted, others) in [
+        ("Rect()", false, false),
+        ("Rect().onTap { }", true, true),
+        (r#"Button("Go") { }.disabled(true)"#, false, false),
+        (r#"Text("[Terms](terms)").markdown()"#, true, true),
+        (r#"Text("Read [Terms](terms)").markdown()"#, false, false),
+        (r#"Text("[Terms](terms)").markdown().disabled(true)"#, false, false),
+        ("Rect().onAccessibilityPress { }", true, false),
+        ("Rect().onAccessibilityPress { }.disabled(true)", false, false),
+        ("Rect().onTap { }.onAccessibilityPress { }.disabled(true)", false, true),
+        ("Rect().onTap { }.busy(true)", false, false),
+    ] {
+        assert_eq!(rights(view, Trust::App).0 != 0, trusted, "{view}");
+        assert_eq!(rights(view, Trust::User).0 != 0, others, "{view}");
+    }
+    assert_eq!(rights("Rect().onAccessibilityPress { }", Trust::Untrusted).0, 0);
+}
+
+#[test]
+fn only_sliders_that_write_their_value_and_adjustable_views_are_adjusted() {
+    let adjustable = "Rect().accessibilityAdjustable(increment: { v = 1 }, decrement: { v = 0 })";
+    for (view, adjusts) in [
+        ("Slider(v)".to_owned(), false),
+        ("Slider(value: $v)".to_owned(), true),
+        ("Slider(v).onChange { v = newValue }".to_owned(), true),
+        ("Slider(value: $v).disabled(true)".to_owned(), false),
+        ("Slider(value: $v).onTap { }.disabled(true)".to_owned(), false),
+        (r#"StepSlider(value: pick, steps: ["S", "M"])"#.to_owned(), false),
+        (r#"StepSlider(value: pick, steps: ["S", "M"]).onChange { pick = newValue }"#.to_owned(), true),
+        ("Rect()".to_owned(), false),
+        ("Toggle($on)".to_owned(), false),
+        (adjustable.to_owned(), true),
+        (format!("{adjustable}.disabled(true)"), false),
+    ] {
+        assert_eq!(rights(&view, Trust::App).1, adjusts, "{view}");
+    }
+}
+
+#[test]
+fn a_stepped_slider_offers_up_and_down_only_while_it_writes_its_value() {
+    for (view, wanted) in [
+        ("Slider(value: $v, step: 0.1)", &["Up", "Down"][..]),
+        ("Slider(value: $v, step: 0.1).disabled(true)", &[]),
+        ("Slider(v, step: 0.1)", &[]),
+    ] {
+        assert_eq!(names(&mut open(&around(view), Trust::App)), wanted, "{view}");
+    }
+}
+
+#[test]
+fn named_actions_keep_their_index_and_leave_out_empty_names() {
+    use loom_runtime::page::AccessAction::Named;
+    const PICK: u32 = 2;
+    let view = r#"Rect().accessibilityAction([on ? "" : "Install", name]) { chosen = "\(action)" }.disabled(pick == 2).hidden(pick == 3).accessibilityLabel("Row")"#;
+    let mut screen = open(&around(view), Trust::App);
+    assert_eq!(commands(&mut screen), [("Ann".to_owned(), Named(1))]);
+    assert!(!performed(&mut screen, Named(0)));
+    assert!(!performed(&mut screen, Named(2)));
+    assert!(performed(&mut screen, Named(1)));
+    screen.set(ON, Input::Bool(false));
+    assert_eq!(names(&mut screen), ["Install", "Ann"]);
+    for pick in [2, 3] {
+        screen.set(PICK, Input::Int(pick));
+        assert!(names(&mut screen).is_empty(), "{pick}");
+    }
+    screen.set(PICK, Input::Int(1));
+    screen.set(NAME, Input::Text("Bob"));
+    assert_eq!(names(&mut screen), ["Install", "Bob"]);
+    for (view, wanted) in [
+        (r#"Rect().accessibilityLabel("Row").accessibilityAction("Reset") { }"#, &["Reset"][..]),
+        (r#"Rect().accessibilityLabel("Row")"#, &[]),
+        (r#"Rect().accessibilityLabel("Row").accessibilityAction("") { }"#, &[]),
+    ] {
+        assert_eq!(names(&mut open(&around(view), Trust::App)), wanted, "{view}");
+    }
+}
+
+#[test]
+fn charts_offer_the_periods_of_a_preview_and_the_series_of_a_legend() {
+    let periods = &["Shorter Period", "Longer Period", "Reset Range"][..];
+    for (view, wanted) in [
+        ("ChartPreview(type: .line, series: [])".to_owned(), periods),
+        ("ChartPreview(type: .line, series: []).disabled(!on)".to_owned(), periods),
+        ("ChartPreview(type: .line, series: []).disabled(on)".to_owned(), &[]),
+        (format!("ChartLegend({SERIES})"), &["Joined", "Left"]),
+        ("ChartLegend(series: [])".to_owned(), &[]),
+        ("Chart(type: .line, series: [])".to_owned(), &[]),
+    ] {
+        assert_eq!(names(&mut open(&around(&view), Trust::App)), wanted, "{view}");
+    }
+}

@@ -15,11 +15,6 @@ public struct LoomNamedAction: Equatable {
         }
     }
 
-    public func isOffered(by e: Element) -> Bool {
-        let names = Self.names(of: e)
-        return loom_access_allowed(e.style.disabled, e.style.hidden, e.style.onAccessibilityAction == action, names.indices.contains(index) && names[index] == name)
-    }
-
     private static func names(of e: Element) -> [String] {
         let names = e.style.accessibilityActions
         return names.isEmpty ? [e.style.accessibilityAction] : names
@@ -27,12 +22,7 @@ public struct LoomNamedAction: Equatable {
 }
 
 public extension Element {
-    var takesSliderSteps: Bool { loom_access_slider(kind.rawValue, style.disabled, isInteractive) }
     func accessibilityPressAction(trust: LoomTrust) -> Int32? { trust == .app ? style.onAccessibilityPress : nil }
-    func takesAccessibilityActions(interactive: Bool, trust: LoomTrust, link: Bool, hasAdjustables: Bool) -> (press: Bool, adjust: Bool, edit: Bool) {
-        let a = loom_access_actions(kind.rawValue, style.disabled, interactive, isInteractive, accessibilityPressAction(trust: trust) != nil, link, hasAdjustables && style.onAccessibilityAdjust != nil)
-        return (a.press, a.adjust, a.edit)
-    }
 }
 
 public enum LoomSwipeAction {

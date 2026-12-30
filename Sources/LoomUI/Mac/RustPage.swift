@@ -1775,11 +1775,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     }
 
     private var spokenSurface: LoomSpokenSurface { .init(bounds: .init(view.visibleRect), shown: shown, slide: slid.map(UInt32.init) ?? .max) }
-    func ownsSpoken(_ item: LoomSpokenItem) -> Bool { isLive && item.page == page?.id && (!item.sensitive || view.readsSensitive) }
-    func isCurrent(_ item: LoomSpokenItem) -> Bool {
-        guard item.page == page?.id, var reply = observe([.string("revision")]) else { return false }
-        return reply.integer(8) == item.revision
-    }
+    func ownsSpoken(_ item: LoomSpokenItem) -> Bool { isLive && view.ownsSpoken(item) }
     func spokenRect(_ item: LoomSpokenItem, clipped: Bool) -> CGRect? {
         guard ownsSpoken(item) else { return nil }
         let r = loom_access_bounds(item.place, spokenSurface, clipped)

@@ -16,19 +16,19 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
             .id("updates")
         """, width: 400, height: 280, trust: .app)
         let updates = try XCTUnwrap(view.element(id: "updates"))
-        let check = try XCTUnwrap(view.customActions(for: updates).first)
-        XCTAssertEqual(view.customActions(for: updates).map(\.name), ["Check"])
-        XCTAssertEqual(check.handler(), true)
+        let check = try XCTUnwrap(spokenActions(view, updates).first?.handler)
+        XCTAssertEqual(spokenActions(view, updates).map(\.name), ["Check"])
+        XCTAssertEqual(check(), true)
         XCTAssertEqual(view.runtime.value(of: "lastAction"), .int(1))
 
         view.runtime.set("canInstall", .bool(true))
         view.runtime.set("canCheck", .bool(false))
         view.updateNow()
-        XCTAssertEqual(check.handler(), false)
+        XCTAssertEqual(check(), false)
         XCTAssertEqual(view.runtime.value(of: "lastAction"), .int(1))
-        let install = try XCTUnwrap(view.customActions(for: updates).first)
-        XCTAssertEqual(view.customActions(for: updates).map(\.name), ["Install"])
-        XCTAssertEqual(install.handler(), true)
+        let install = try XCTUnwrap(spokenActions(view, updates).first?.handler)
+        XCTAssertEqual(spokenActions(view, updates).map(\.name), ["Install"])
+        XCTAssertEqual(install(), true)
         XCTAssertEqual(view.runtime.value(of: "lastAction"), .int(0))
     }
 
@@ -258,6 +258,86 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         XCTAssertFalse(told().contains { $0 as AnyObject === native })
     }
 
+    func testAPressAndAnAdjustAreOfferedByControlsLinksAndTrustedActions() throws {
+        func offered(_ source: String, trust: LoomTrust) throws -> (press: Bool, adjust: Bool) {
+            let view = try rendered("""
+            state v = 0.5
+            state pick = 1
+            state on = false
+            VStack { \(source).id("view") }
+            """, width: 320, height: 480, trust: trust)
+            let target = try XCTUnwrap(view.element(id: "view"))
+            guard let spoken = spokenElement(view, of: target) else { return (false, false) }
+            return (spoken.isAccessibilitySelectorAllowed(#selector(LoomAccessibilityElement.accessibilityPerformPress)),
+                    spoken.isAccessibilitySelectorAllowed(#selector(LoomAccessibilityElement.accessibilityPerformIncrement)))
+        }
+        for (source, trusted, others) in [
+            ("Rect()", false, false), ("Rect().onTap { on = true }", true, true), (#"Button("Go") { }.disabled(true)"#, false, false),
+            (#"Text("[Terms](terms)").markdown()"#, true, true), (#"Text("Read [Terms](terms)").markdown()"#, false, false),
+            (#"Text("[Terms](terms)").markdown().disabled(true)"#, false, false),
+            ("Rect().onAccessibilityPress { on = true }", true, false), ("Rect().onAccessibilityPress { on = true }.disabled(true)", false, false),
+            ("Rect().onTap { on = true }.onAccessibilityPress { on = true }.disabled(true)", false, true),
+        ] {
+            XCTAssertEqual(try offered(source, trust: .app).press, trusted, source)
+            XCTAssertEqual(try offered(source, trust: .user).press, others, source)
+        }
+        let adjustable = "Rect().accessibilityAdjustable(increment: { v = 1 }, decrement: { v = 0 })"
+        for (source, adjusts) in [
+            ("Slider(v)", false), ("Slider(value: $v)", true), ("Slider(v).onChange { v = newValue }", true), ("Slider(value: $v).disabled(true)", false),
+            ("Slider(value: $v).onTap { }.disabled(true)", false), (#"StepSlider(value: pick, steps: ["S", "M"])"#, false),
+            (#"StepSlider(value: pick, steps: ["S", "M"]).onChange { pick = newValue }"#, true), ("Rect()", false), ("Toggle($on)", false),
+            (adjustable, true), (adjustable + ".disabled(true)", false),
+        ] {
+            XCTAssertEqual(try offered(source, trust: .app).adjust, adjusts, source)
+        }
+    }
+
+    func testAPageThatIsNotLiveKeepsItsRightsAndActions() throws {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 400)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state count = 0
+        state v = 0.5
+        state name = "Old"
+        VStack {
+            Button("Add") { count = count + 1 }.id("add")
+            Slider(value: $v, step: 0.1).id("slider")
+            Button("Row") { }.accessibilityAction([name]) { count = count + 10 }.id("row")
+            Button("Card") { count = count + 100 }.accessibility(role: "sensitive")
+            Button("Off") { count = count + 1000 }.disabled(true).id("off")
+            Rect().frame(width: 40, height: 40).particles(style: "spoiler", stationary: true, revealed: false)
+        }
+        """), frame: frame, trust: .app)
+        view.effectBudget = .plugin
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        view.updateNow()
+        XCTAssertNotEqual(view.rustPage?.isLive, true)
+        func spoken(_ id: String) throws -> LoomAccessibilityElement {
+            let target = try XCTUnwrap(view.element(id: id))
+            return try XCTUnwrap(spokenElement(view, of: target))
+        }
+        XCTAssertFalse((view.accessibilityChildren() ?? []).contains { ($0 as? LoomAccessibilityElement)?.accessibilityLabel() == "Card" })
+        XCTAssertFalse(try spoken("off").accessibilityPerformPress())
+        let add = try spoken("add")
+        XCTAssertTrue(add.accessibilityPerformPress())
+        XCTAssertEqual(view.runtime.value(of: "count"), .int(1))
+        XCTAssertTrue(add.accessibilityPerformPress())
+        XCTAssertEqual(view.runtime.value(of: "count"), .int(2))
+
+        let slider = try spoken("slider")
+        XCTAssertTrue(slider.accessibilityPerformIncrement())
+        XCTAssertTrue(slider.accessibilityPerformIncrement())
+        XCTAssertEqual(view.runtime.value(of: "v")?.asDouble ?? 0, 0.7, accuracy: 1e-9)
+        XCTAssertEqual(try spoken("slider").accessibilityCustomActions()?.map(\.name), ["Up", "Down"])
+
+        let old = try XCTUnwrap(spoken("row").accessibilityCustomActions()?.first?.handler)
+        view.runtime.set("name", .string("New"))
+        view.updateNow()
+        XCTAssertFalse(old())
+        XCTAssertFalse(add.accessibilityPerformPress())
+        XCTAssertEqual(view.runtime.value(of: "count"), .int(2))
+    }
+
     func testARowThatCannotBeResolvedIsTheOnlyOneLeftOut() throws {
         let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
         let view = LoomView(document: try LoomCompiler.compile("""
@@ -362,7 +442,7 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         view.updateNow()
         func children() -> [LoomAccessibilityElement] { (view.accessibilityChildren() ?? []).compactMap { $0 as? LoomAccessibilityElement } }
         XCTAssertEqual(children().map { $0.accessibilityLabel() }, ["Open", "Title"])
-        let open = try XCTUnwrap(children().first), press = #selector(NSAccessibilityElement.accessibilityPerformPress)
+        let open = try XCTUnwrap(children().first), press = #selector(LoomAccessibilityElement.accessibilityPerformPress)
         XCTAssertTrue(open.isAccessibilitySelectorAllowed(press))
         XCTAssertTrue(loom_bridge_free(try XCTUnwrap(view.runtime.pageSession?.handle).id))
         XCTAssertNil(view.spokenTree(at: nil, sensitive: false))

@@ -15,32 +15,18 @@ final class AccessibilityActionTests: XCTestCase {
         XCTAssertEqual(named.map(\.name), ["Ann"])
         let ann = try XCTUnwrap(named.first)
         XCTAssertEqual(ann.index, 1)
-        XCTAssertTrue(ann.isOffered(by: view))
-        XCTAssertFalse(LoomNamedAction(name: "Ann", index: 0, action: ann.action).isOffered(by: view))
-        XCTAssertFalse(LoomNamedAction(name: "Ann", index: 2, action: ann.action).isOffered(by: view))
-        XCTAssertFalse(LoomNamedAction(name: "Ann", index: 1, action: ann.action + 1).isOffered(by: view))
         runtime.set("on", .bool(false))
         runtime.flush()
         XCTAssertEqual(LoomNamedAction.offered(by: view).map(\.name), ["Install", "Ann"])
-        XCTAssertTrue(ann.isOffered(by: view))
         runtime.set("pick", .int(2))
         runtime.flush()
         XCTAssertEqual(LoomNamedAction.offered(by: view), [])
-        XCTAssertFalse(ann.isOffered(by: view))
-        runtime.set("pick", .int(3))
-        runtime.flush()
-        XCTAssertFalse(ann.isOffered(by: view))
-        runtime.set("pick", .int(1))
-        runtime.set("name", .string("Bob"))
-        runtime.flush()
-        XCTAssertFalse(ann.isOffered(by: view))
     }
 
     func testASingleNameIsOneAction() throws {
         let view = try root("Rect().accessibilityAction(\"Reset\") { }")
         let reset = try XCTUnwrap(LoomNamedAction.offered(by: view).first)
         XCTAssertEqual(reset, LoomNamedAction(name: "Reset", index: 0, action: try XCTUnwrap(view.style.onAccessibilityAction)))
-        XCTAssertTrue(reset.isOffered(by: view))
         XCTAssertEqual(LoomNamedAction.offered(by: try root("Rect()")), [])
         XCTAssertEqual(LoomNamedAction.offered(by: try root("Rect().accessibilityAction(\"\") { }")), [])
     }
@@ -128,59 +114,10 @@ final class AccessibilityActionTests: XCTestCase {
         XCTAssertNil(LoomSwipeAction.action(for: "delete", of: disabled))
     }
 
-    func testPressRuleNeedsInteractionUnlessATrustedActionOrLinkIsOffered() throws {
-        func actions(_ source: String, interactive: Bool? = nil, trust: LoomTrust = .app, link: Bool = false) throws -> (press: Bool, adjust: Bool, edit: Bool) {
-            let e = try root(source)
-            return e.takesAccessibilityActions(interactive: interactive ?? e.isInteractive, trust: trust, link: link, hasAdjustables: false)
-        }
-        XCTAssertFalse(try actions("Rect()").press)
-        XCTAssertTrue(try actions("Rect().onTap { }").press)
-        let press = try actions("Rect().onAccessibilityPress { }", interactive: false)
-        XCTAssertTrue(press.press)
-        XCTAssertFalse(try actions("Rect().onAccessibilityPress { }", interactive: false, trust: .user).press)
-        XCTAssertFalse(try actions("Rect().onAccessibilityPress { }", interactive: false, trust: .untrusted).press)
-        XCTAssertFalse(try actions("Rect().onAccessibilityPress { }.disabled(true)", interactive: true).press)
-        XCTAssertTrue(try actions("Rect().onTap { }.onAccessibilityPress { }.disabled(true)", trust: .user).press)
+    func testOnlyATrustedDocumentHasAPressAction() throws {
         let action = try root("Rect().onAccessibilityPress { }")
         XCTAssertNotNil(action.accessibilityPressAction(trust: .app))
         XCTAssertNil(action.accessibilityPressAction(trust: .user))
         XCTAssertNil(action.accessibilityPressAction(trust: .untrusted))
-        XCTAssertTrue(try actions("Text(\"[Terms](terms)\").markdown()", interactive: false, trust: .user, link: true).press)
-        XCTAssertFalse(try actions("Text(\"[Terms](terms)\").markdown()", interactive: false).press)
-        XCTAssertFalse(try actions("Text(\"[Terms](terms)\").markdown().disabled(true)", interactive: true, link: true).press)
-    }
-
-    func testAdjustRuleCoversSlidersStepsAndAccessibilityAdjustable() throws {
-        func actions(_ source: String, interactive: Bool? = nil, hasAdjustables: Bool = false) throws -> (press: Bool, adjust: Bool, edit: Bool) {
-            let e = try root(source)
-            return e.takesAccessibilityActions(interactive: interactive ?? e.isInteractive, trust: .app, link: false, hasAdjustables: hasAdjustables)
-        }
-        XCTAssertTrue(try root("state v = 0.5\nSlider(value: $v)").takesSliderSteps)
-        let slider = try actions("state v = 0.5\nSlider(value: $v)")
-        XCTAssertTrue(slider.adjust)
-        XCTAssertTrue(slider.edit)
-        XCTAssertFalse(try root("state v = 0.5\nSlider(value: $v).disabled(true)").takesSliderSteps)
-        let disabledSlider = try actions("state v = 0.5\nSlider(value: $v).disabled(true)", hasAdjustables: true)
-        XCTAssertFalse(disabledSlider.adjust)
-        XCTAssertFalse(disabledSlider.edit)
-        XCTAssertFalse(try root("state v = 0.5\nSlider(v)").takesSliderSteps)
-        let readOnlySlider = try actions("state v = 0.5\nSlider(v)", hasAdjustables: true)
-        XCTAssertFalse(readOnlySlider.adjust)
-        XCTAssertFalse(readOnlySlider.edit)
-        let steps = try actions("state pick = 1\nStepSlider(value: pick, steps: [\"S\", \"M\"])")
-        XCTAssertFalse(try root("state pick = 1\nStepSlider(value: pick, steps: [\"S\", \"M\"])").takesSliderSteps)
-        XCTAssertFalse(steps.adjust)
-        XCTAssertFalse(steps.edit)
-        let changingSteps = try actions("state pick = 1\nStepSlider(value: pick, steps: [\"S\", \"M\"]).onChange { pick = newValue }")
-        XCTAssertTrue(changingSteps.adjust)
-        XCTAssertTrue(changingSteps.edit)
-        let adjustableSource = "state on = false\nRect().accessibilityAdjustable(increment: { on = true }, decrement: { on = false })"
-        XCTAssertFalse(try actions(adjustableSource).adjust)
-        let adjustable = try actions(adjustableSource, hasAdjustables: true)
-        XCTAssertTrue(adjustable.adjust)
-        XCTAssertFalse(adjustable.edit)
-        let disabledAdjustable = try actions(adjustableSource + ".disabled(true)", interactive: false, hasAdjustables: true)
-        XCTAssertFalse(disabledAdjustable.adjust)
-        XCTAssertFalse(disabledAdjustable.edit)
     }
 }
