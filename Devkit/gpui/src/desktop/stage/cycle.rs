@@ -1735,13 +1735,11 @@ mod diff_tests {
                 }
                 if masked {
                     let x = x + 6.;
-                    soft::loom_reveal_begin();
+                    soft::reveal_begin();
                     loom_shadow(
                         x, y, 2., 2., 0., 0., 0., 0., 0., 0., 1., 0., true, 0x203040ff,
                     );
-                    assert!(soft::loom_reveal_end(
-                        2., 2., 0., false, 1., 0., 0., 1., x, y
-                    ));
+                    assert!(soft::reveal_end([2., 2.], 0., false, false, [1., 0., 0., 1., x, y]));
                 } else {
                     emit(Elem::Quad([x + 6., y, 2., 2.], 0., 0x203040ff));
                 }

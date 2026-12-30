@@ -489,7 +489,7 @@ mod tests {
 
     #[test]
     fn turned_text_a_picture_and_a_mask_move_with_the_page() {
-        use crate::desktop::stage::{image, loom_shadow, soft::{loom_reveal_begin, loom_reveal_end, loom_turn_begin, loom_turn_clip, loom_turn_end}};
+        use crate::desktop::stage::{image, loom_shadow, soft::{reveal_begin, reveal_end, loom_turn_begin, loom_turn_clip, loom_turn_end}};
 
         let _guard = exclusive();
         reset();
@@ -507,9 +507,9 @@ mod tests {
             assert!(loom_turn_begin());
             image(Draw::whole(rect(10., 10., 40., 30.), crate::desktop::media::tests::dummy_image(4, 3)));
             assert!(loom_turn_end(0., 1., -1., 0., 100., 0., 0.5));
-            loom_reveal_begin();
+            reveal_begin();
             loom_shadow(0., 60., 40., 40., 0., 0., 0., 0., 0., 0., 3., 0., true, 0x000000ff);
-            assert!(loom_reveal_end(20., 20., 8., false, 1., 0., 0., 1., 10., 70.));
+            assert!(reveal_end([20., 20.], 8., false, false, [1., 0., 0., 1., 10., 70.]));
         });
         set_window_effects(false);
         text::reset();

@@ -2744,23 +2744,22 @@ pub fn loom_blur_end(sigma: f32) -> bool {
     painted
 }
 
-#[ffi_export]
-pub fn loom_reveal_begin() {
+pub(crate) fn reveal_begin() {
     begin_layer(false);
 }
 
-#[ffi_export]
-pub fn loom_reveal_end(w: f32, h: f32, radius: f32, inverted: bool, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) -> bool {
+pub(crate) fn reveal_end(size: [f32; 2], radius: f32, smooth: bool, inverted: bool, matrix: [f32; 6]) -> bool {
     stage(|s| {
-        let curve = std::mem::take(&mut s.curve);
+        s.curve = CornerCurve::Circular;
         let Some(Capture { start, outer: None }) = s.layers.open.last() else { return false };
         let start = *start;
         s.layers.open.pop();
         if start == s.frame.items.len() {
             return true;
         }
-        let reveal = Reveal { size: [w, h], radius, curve, inverted, matrix: [a, b, c, d, x, y] };
-        if w > 0. && h > 0. && [w, h, radius, a, b, c, d, x, y].into_iter().all(f32::is_finite) {
+        if size.into_iter().all(|v| v > 0. && v.is_finite()) && radius.is_finite() && matrix.into_iter().all(f32::is_finite) {
+            let curve = if smooth { CornerCurve::Continuous } else { CornerCurve::Circular };
+            let reveal = Reveal { size, radius, curve, inverted, matrix };
             if !paint_layer(s, start, Effect::Reveal(reveal)) {
                 unmix(s, start);
                 reveal.fallback(s, start);
@@ -2979,9 +2978,9 @@ mod tests {
         reset();
         let frame = |x: f32, shift: f32, inverted: bool| {
             start();
-            loom_reveal_begin();
+            reveal_begin();
             square(x, 100.);
-            assert!(loom_reveal_end(20., 20., 10., inverted, 1., 0., 0., 1., x + shift, 110.));
+            assert!(reveal_end([20., 20.], 10., false, inverted, [1., 0., 0., 1., x + shift, 110.]));
             images().pop().unwrap().1
         };
         let normal = frame(40., 10., false);
@@ -3023,19 +3022,17 @@ mod tests {
         reset();
         let corner = |smooth: bool| {
             start();
-            loom_reveal_begin();
+            reveal_begin();
             square(0., 0.);
-            if smooth {
-                loom_smooth_corners(true);
-            }
-            assert!(loom_reveal_end(40., 40., 12., false, 1., 0., 0., 1., 0., 0.));
+            loom_smooth_corners(!smooth);
+            assert!(reveal_end([40., 40.], 12., smooth, false, [1., 0., 0., 1., 0., 0.]));
             images().pop().unwrap().1.as_bytes(0).unwrap().as_chunks::<4>().0.iter().map(|p| p[3] as u32).sum::<u32>()
         };
         let [round, smooth] = [false, true].map(corner);
         assert!(smooth < round, "{smooth} {round}");
-        loom_reveal_begin();
+        reveal_begin();
         loom_smooth_corners(true);
-        assert!(loom_reveal_end(40., 40., 12., false, 1., 0., 0., 1., 0., 0.));
+        assert!(reveal_end([40., 40.], 12., true, false, [1., 0., 0., 1., 0., 0.]));
         square(0., 0.);
         STAGE.with_borrow(|s| assert_eq!(s.frame.items.last().unwrap().curve, CornerCurve::Circular));
         reset();
@@ -3046,11 +3043,11 @@ mod tests {
         let _guard = exclusive();
         reset();
         start();
-        loom_reveal_begin();
-        loom_reveal_begin();
+        reveal_begin();
+        reveal_begin();
         loom_shadow(0., 0., 40., 40., 0., 0., 0., 0., 0., 0., 3., 0., true, 0x000000ff);
-        assert!(loom_reveal_end(20., 20., 10., true, 1., 0., 0., 1., 10., 10.));
-        assert!(loom_reveal_end(30., 40., 0., false, 1., 0., 0., 1., 0., 0.));
+        assert!(reveal_end([20., 20.], 10., false, true, [1., 0., 0., 1., 10., 10.]));
+        assert!(reveal_end([30., 40.], 0., false, false, [1., 0., 0., 1., 0., 0.]));
         STAGE.with_borrow(|s| {
             assert_eq!(s.frame.items.len(), 1);
             let Shape::Masked(shape, bands) = &s.frame.items[0].shape else { panic!() };
@@ -3081,15 +3078,15 @@ mod tests {
         let _guard = exclusive();
         reset();
         start();
-        loom_reveal_begin();
+        reveal_begin();
         square(0., 0.);
-        assert!(loom_reveal_end(20., 10., 0., false, 0., 1., -1., 0., 20., 10.));
+        assert!(reveal_end([20., 10.], 0., false, false, [0., 1., -1., 0., 20., 10.]));
         let image = images().pop().unwrap().1;
         assert_eq!(at(&image, 0.375, 0.625)[3], 255);
         assert_eq!(at(&image, 0.625, 0.375)[3], 0);
-        loom_reveal_begin();
+        reveal_begin();
         square(40., 40.);
-        assert!(!loom_reveal_end(20., 10., f32::NAN, false, 1., 0., 0., 1., 0., 0.));
+        assert!(!reveal_end([20., 10.], f32::NAN, false, false, [1., 0., 0., 1., 0., 0.]));
         assert_eq!(count(), 1);
         reset();
     }
@@ -4866,7 +4863,7 @@ mod shots {
 
 #[cfg(all(test, feature = "capture"))]
 mod mixing {
-    use super::{loom_reveal_begin, loom_reveal_end};
+    use super::{reveal_begin, reveal_end};
     use super::super::{layer::{loom_fade_begin, loom_fade_end, loom_mix_end}, loom_blend, loom_gradient, loom_gradient_stop, loom_quad};
     use crate::desktop::blend::{MODES, capture::{quad, shot}};
 
@@ -4921,9 +4918,9 @@ mod mixing {
     }
 
     fn in_a_picture(scene: fn()) {
-        loom_reveal_begin();
+        reveal_begin();
         scene();
-        assert!(loom_reveal_end(320., 320., 0., false, 1., 0., 0., 1., 0., 0.));
+        assert!(reveal_end([320., 320.], 0., false, false, [1., 0., 0., 1., 0., 0.]));
     }
 
     fn furthest(shader: &image::RgbaImage, processor: &image::RgbaImage) -> (u8, u32, u32) {
@@ -4962,11 +4959,11 @@ mod mixing {
         for (mode, side, is_mixed) in [(1, 1400., true), (1, 1500., false), (14, 500., true), (14, 520., false)] {
             reset();
             begin(rect(0., 0., 2000., 2000.), 1.);
-            loom_reveal_begin();
+            reveal_begin();
             quad(0., 0., side, 0x3366ccff);
             loom_blend(mode, false);
             quad(0., 0., side, 0xe0a040ff);
-            assert!(loom_reveal_end(2000., 2000., 0., false, 1., 0., 0., 1., 0., 0.));
+            assert!(reveal_end([2000., 2000.], 0., false, false, [1., 0., 0., 1., 0., 0.]));
             let pictures = super::super::STAGE.with_borrow(|s| s.frame.items.iter().filter(|item| matches!(item.shape, super::Shape::Image(_))).count());
             assert_eq!(pictures == 1, is_mixed, "{mode} {side}");
         }

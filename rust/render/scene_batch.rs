@@ -2030,15 +2030,13 @@ impl Painter<'_> {
         let t = canvas.t;
         let (x, y) = t.apply(frame.x, frame.y);
         let (sources, wholes, marks) = (batch.sources.len(), batch.wholes.len(), batch.marks.count());
-        host::soft::loom_reveal_begin();
+        host::soft::reveal_begin();
         let drawn = self.opened(batch, owner, body, canvas);
         super::exit_groups::preserve(&mut batch.sources[sources..]);
         batch.wholes.truncate(wholes);
-        host::loom_smooth_corners(smooth);
-        let [w, h, radius, a, b, c, d, x, y] = [frame.width, frame.height, radius, t.a, t.b, t.c, t.d, x, y].map(|v| v as f32);
-        host::soft::loom_reveal_end(w, h, radius, mask.inverted, a, b, c, d, x, y);
+        let matrix = [t.a, t.b, t.c, t.d, x, y].map(|v| v as f32);
+        host::soft::reveal_end([frame.width as f32, frame.height as f32], radius as f32, smooth, mask.inverted, matrix);
         batch.marks.drop_layer(marks);
-        host::loom_smooth_corners(false);
         drawn
     }
 
