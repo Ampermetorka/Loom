@@ -95,7 +95,7 @@ final class NavigationResumeTests: XCTestCase {
         view.runtime.set("ids", .list((0..<401).map { .int($0) }))
         view.updateNow()
         XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset, accuracy: 0.5)
-        XCTAssertEqual(CACurrentMediaTime() + (try XCTUnwrap(view.scrollFlight(of: scroll))).remaining, end, accuracy: 0.01)
+        XCTAssertEqual(CACurrentMediaTime() + (try XCTUnwrap(view.scrollFlight(of: scroll))).remaining, end, accuracy: 0.001)
         XCTAssertEqual(view.visualScrollOffset(of: scroll).y, before, accuracy: 10)
     }
 
@@ -127,7 +127,7 @@ final class NavigationResumeTests: XCTestCase {
             tick += 1
             update(view, tick)
             if let flight = view.scrollFlight(of: scroll) {
-                XCTAssertLessThanOrEqual(CACurrentMediaTime() + flight.remaining, end + 0.01, "update \(tick) moved the end of the scroll")
+                XCTAssertLessThanOrEqual(CACurrentMediaTime() + flight.remaining, end + 0.001, "update \(tick) moved the end of the scroll")
             }
         }
         XCTAssertGreaterThan(tick, 5)
