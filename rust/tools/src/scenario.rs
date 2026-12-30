@@ -22,10 +22,37 @@ pub fn profile_change<'a>(mut slots: impl Iterator<Item = (&'a str, &'a Value)>)
             Value::Bool(value) => Value::Bool(!value),
             Value::String(text) => Value::string(&format!("{text} …")),
             Value::Int(value) => Value::Int(value.checked_add(1)?),
+            Value::Double(value) if value.is_finite() => {
+                let next = value + 1.0;
+                let next = if next.is_finite() && next != *value {
+                    next
+                } else {
+                    value / 2.0
+                };
+                Value::Double(next)
+            }
             _ => return None,
         };
         Some((name.to_owned(), changed))
     })
+}
+
+#[cfg(test)]
+mod profile_change_tests {
+    use super::*;
+
+    #[test]
+    fn profiling_changes_finite_double_state() {
+        for value in [0.0, 0.5, -1.0, f64::MAX, -f64::MAX] {
+            let original = Value::Double(value);
+            let (name, changed) = profile_change([("amount", &original)].into_iter()).unwrap();
+            let Value::Double(changed) = changed else { panic!("expected double") };
+            assert_eq!(name, "amount");
+            assert!(changed.is_finite() && changed != value);
+        }
+        let invalid = Value::Double(f64::NAN);
+        assert!(profile_change([("invalid", &invalid)].into_iter()).is_none());
+    }
 }
 
 pub fn profile_scroll(at_end: bool) -> [f64; 8] {
