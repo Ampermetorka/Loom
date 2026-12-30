@@ -20,15 +20,15 @@ fn key(name: &str) -> String {
     }
 }
 
+fn kept<'a>(patterns: impl Iterator<Item = &'a str>) -> Vec<String> {
+    patterns.filter(|pattern| !pattern.is_empty()).take(MOST_PATTERNS).map(key).collect()
+}
+
 impl MeshFilter {
     pub(super) fn read(spec: Record<'_>) -> Option<Self> {
         let patterns = |name| match spec.list(name) {
-            Some(list) => list.iter()
-                .filter_map(|v| if let Value::String(id) = *v { spec.values.string(id).ok() } else { None })
-                .take(MOST_PATTERNS)
-                .map(key)
-                .collect(),
-            None => spec.text(name).map(key).into_iter().collect::<Vec<_>>(),
+            Some(list) => kept(list.iter().filter_map(|v| if let Value::String(id) = *v { spec.values.string(id).ok() } else { None })),
+            None => kept(spec.text(name).into_iter()),
         };
         let filter = Self { hide: patterns("hide"), show: patterns("show") };
         (!filter.hide.is_empty() || !filter.show.is_empty()).then_some(filter)
@@ -44,6 +44,26 @@ impl MeshFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_empty_pattern_is_dropped_and_hides_no_mesh_without_a_name() {
+        for (hide, show, mesh, hidden) in [
+            (&[""][..], &[][..], "", false),
+            (&["", "Hood"], &[], "", false),
+            (&["", "Hood"], &[], "hood", true),
+            (&["*"], &[""], "", true),
+            (&["*"], &["", "Hood"], "Hood", false),
+            (&["*"], &[], "", true),
+            (&[".*"], &[], "", true),
+            (&["Hood"], &[], "", false),
+        ] {
+            let filter = MeshFilter { hide: kept(hide.iter().copied()), show: kept(show.iter().copied()) };
+            assert_eq!(filter.hides(mesh), hidden, "hide {hide:?} show {show:?} mesh {mesh:?}");
+        }
+        assert_eq!(kept(["", "Hood", ""].into_iter()), ["hood"]);
+        let many = std::iter::repeat_n("", 64).chain(["Hood"]);
+        assert_eq!(kept(many), ["hood"]);
+    }
 
     #[test]
     fn a_mesh_is_hidden_by_its_name_in_either_spelling_of_an_accent() {
