@@ -144,29 +144,4 @@ final class GlyphAtlasTests: XCTestCase {
     private func spec(_ glyphs: String, size: Double = 34, outline: Bool = true) throws -> LoomGlyphAtlasSpec {
         try XCTUnwrap(LoomGlyphAtlasSpec(["glyphs": .string(glyphs), "size": .double(size), "weight": "bold", "design": "rounded", "outline": .bool(outline)]))
     }
-
-    func testAnAtlasIsMadeOnceAndTheMemoryIsBounded() throws {
-        let screen = try shot(amount("7")).screen
-        let shaper = screen.type.shaper, palette = screen.type.palette
-        let small = try spec("0123456789"), large = try spec("ABCDEFGHIJ")
-        func pixels(_ spec: LoomGlyphAtlasSpec) throws -> Int {
-            let atlas = try XCTUnwrap(GlyphAtlases().atlas(spec, face: palette.face(spec.font), scale: 2, shaper: shaper, turn: 1))
-            return atlas.pixels
-        }
-        let room = try max(pixels(small), pixels(large))
-        let atlases = GlyphAtlases(mostPixels: room)
-        func atlas(_ spec: LoomGlyphAtlasSpec, _ turn: Int) -> GlyphAtlas? { atlases.atlas(spec, face: palette.face(spec.font), scale: 2, shaper: shaper, turn: turn) }
-        let first = try XCTUnwrap(atlas(small, 1))
-        for turn in 2...5 {
-            XCTAssertEqual(atlas(small, turn), first)
-            XCTAssertNil(atlas(large, turn))
-        }
-        XCTAssertEqual(atlases.made, 1)
-        XCTAssertNil(atlas(large, 6))
-        XCTAssertNotNil(atlas(large, 7))
-        XCTAssertEqual(atlases.made, 2)
-        XCTAssertLessThanOrEqual(atlases.pixels, room)
-        for turn in 8..<200 { _ = atlas(try spec("5", size: Double(turn)), turn) }
-        XCTAssertLessThanOrEqual(atlases.pixels, room)
-    }
 }

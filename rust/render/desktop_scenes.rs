@@ -776,7 +776,6 @@ fn atlas_face(spec: &ShaderGlyphAtlas, color: u32) -> Face<'static> {
 }
 
 struct Glyph {
-    index: usize,
     name: Arc<str>,
     ink: Option<InkMask>,
 }
@@ -784,14 +783,6 @@ struct Glyph {
 pub(crate) struct DesktopAtlasPlan(Plan<Glyph>);
 
 impl DesktopAtlasPlan {
-    pub(crate) fn pixels(&self) -> usize {
-        self.0.width() * self.0.height()
-    }
-
-    pub(crate) fn indices(&self) -> impl Iterator<Item = usize> + '_ {
-        self.0.entries.iter().map(|e| e.value.index)
-    }
-
     pub(crate) fn render(self) -> GlyphAtlas {
         let plan = self.0;
         let (width, height) = (plan.width(), plan.height());
@@ -812,20 +803,9 @@ impl DesktopAtlasPlan {
     }
 }
 
-pub(crate) fn plan_atlas(
-    glyphs: &[Arc<str>],
-    outline: bool,
-    raw_scale: f64,
-    face: Face<'_>,
-    ascent: f64,
-    descent: f64,
-) -> Option<DesktopAtlasPlan> {
-    make_atlas(glyphs, outline, raw_scale, face, Some([ascent, descent]))
-}
-
 fn glyph_atlas(spec: &ShaderGlyphAtlas, raw_scale: f64) -> Option<GlyphAtlas> {
     let face = atlas_face(spec, u32::MAX);
-    make_atlas(&spec.glyphs, spec.outline, raw_scale, face, None).map(DesktopAtlasPlan::render)
+    make_atlas(&spec.glyphs, spec.outline, raw_scale, face).map(DesktopAtlasPlan::render)
 }
 
 fn make_atlas(
@@ -833,18 +813,17 @@ fn make_atlas(
     outline: bool,
     raw_scale: f64,
     face: Face<'_>,
-    host_metrics: Option<[f64; 2]>,
 ) -> Option<DesktopAtlasPlan> {
     use crate::desktop::text;
     let scale = glyph_atlas::scale(raw_scale)?;
-    let [ascent, descent] = host_metrics.unwrap_or_else(|| {
-        if outline { return [0., 0.] }
+    let [ascent, descent] = if outline {
+        [0., 0.]
+    } else {
         let metrics = text::batch::metrics(face);
         [f64::from(metrics.ascent), f64::from(metrics.descent)]
-    });
-    let measured = glyphs.iter().enumerate().map(|(index, name)| {
-        let source = if host_metrics.is_some() && name.as_ref() == "\n" { " " } else { name.as_ref() };
-        let clusters = text::batch::shape(source, face, 0.);
+    };
+    let measured = glyphs.iter().map(|name| {
+        let clusters = text::batch::shape(name.as_ref(), face, 0.);
         let advance = clusters.iter().map(|c| f64::from(c.advance)).sum();
         let ink = if clusters.is_empty() || clusters.iter().any(|c| c.color) {
             None
@@ -855,7 +834,7 @@ fn make_atlas(
             let [x, y, w, h] = mask.bounds;
             if outline { mask.bounds } else { [x, -(y + h), w, h] }
         });
-        (Glyph { index, name: name.clone(), ink }, Measurement { ink: bounds, advance, ascent, descent })
+        (Glyph { name: name.clone(), ink }, Measurement { ink: bounds, advance, ascent, descent })
     });
     Plan::new(scale, outline, measured).map(DesktopAtlasPlan)
 }
