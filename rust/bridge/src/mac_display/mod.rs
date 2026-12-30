@@ -3006,6 +3006,20 @@ impl Presenter {
                     style.args = [f64::from(image.width), f64::from(image.height), 0., 0., frame.width, frame.height];
                     node.pixels = Some(image);
                 }
+                Step::Control { kind: Kind::CodeField, frame } if labels.is_some() => {
+                    let frame = snap_frame(frame);
+                    node.children = steps::code_field(
+                        scene, &s, cmd, frame, node.identity, labels.as_deref_mut()?, scale, &mut tree, &mut reserve,
+                    )?;
+                    let mut field = Node { identity: node.identity, instance: cmd.instance, resource: s.resources, ..Node::default() };
+                    field.style.control(frame, Kind::CodeField as u8);
+                    field.style.args[5] = scale;
+                    field.look = self.looks.of(&s, cmd.element, cmd.instance);
+                    node.children.extend(tree.add_parts([Some(field)], &mut reserve)?);
+                    style.kind = 5;
+                    style.rect(canvas);
+                    style.args[0] = 1.;
+                }
                 Step::Control { kind, frame } => {
                     let error = kind == Kind::Chart && cmd.chart(s.session, s.layout).ok().flatten()
                         .is_some_and(|chart| matches!(chart.error_message(), Ok(Some(_))));
@@ -3794,6 +3808,40 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
     state.stamp = Some(stamp);
     crate::page_presented(page, stamp.1);
     Some(changed.into())
+}
+
+#[cfg(test)]
+pub(crate) struct Shown {
+    pub(crate) kind: u32,
+    pub(crate) frame: [f64; 4],
+    pub(crate) color: [f64; 4],
+    pub(crate) args: [f64; 6],
+    pub(crate) text: String,
+    pub(crate) label: Vec<u8>,
+    pub(crate) rows: Vec<[f64; 7]>,
+    pub(crate) parts: Vec<Shown>,
+}
+
+#[cfg(test)]
+pub(crate) fn shown(page: u64, scale: f64, instance: u32) -> Vec<Shown> {
+    fn part(tree: &Tree, labels: &crate::page::ControlResources<'_>, id: u64) -> Shown {
+        let node = &tree.nodes.iter().find(|(at, _)| *at == id).unwrap().1;
+        Shown {
+            kind: node.style.kind,
+            frame: node.style.frame,
+            color: node.style.color,
+            args: node.style.args,
+            text: node.name.clone(),
+            rows: node.looped.as_ref().map_or_else(Vec::new, |looped| node.loop_rows(&looped.0, looped.1)),
+            label: labels.label(node.resource_instance).unwrap_or_default().to_vec(),
+            parts: node.children.iter().map(|&id| part(tree, labels, id)).collect(),
+        }
+    }
+    crate::page::with_display(page, |s, labels| {
+        let tree = Presenter::default().collect_frame(s, scale, &mut None, Some(&mut *labels)).unwrap();
+        let field = tree.nodes.iter().find(|(_, node)| node.instance == instance && node.style.kind == 5).unwrap();
+        part(&tree, labels, field.0).parts
+    }).unwrap()
 }
 
 #[test]

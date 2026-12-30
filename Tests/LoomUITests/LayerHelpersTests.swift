@@ -31,17 +31,11 @@ final class LayerHelpersTests: XCTestCase {
     }
 
     func testQuietAndActionlessLayerDelegatesSuppressImplicitActions() throws {
-        var layers: [CALayer] = [LoomLensLayers.plain(), LoomLinearBar.plain()]
+        let layers: [CALayer] = [LoomLensLayers.plain(), LoomLinearBar.plain()]
         if let blur = LoomVariableBlur(radius: 12) {
             try assertSuppressesActions(blur.layer.delegate)
         }
 
-        let view = try rendered("""
-        state code = ""
-        CodeField(count: 4, code: $code).frame(width: 204, height: 40).id("c")
-        """, width: 240, height: 60)
-        let field = try XCTUnwrap(view.element(id: "c")?.renderObject as? CodeFieldLayer)
-        layers.append(try XCTUnwrap(field.cellLayers.first))
         for layer in layers {
             try assertSuppressesActions(layer.delegate)
             XCTAssertTrue(layer.delegate === LoomActionlessDelegate.shared)

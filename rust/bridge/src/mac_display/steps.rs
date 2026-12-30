@@ -6,9 +6,10 @@ use loom_render::{
     page_images::PageImages,
     step_fills::{Label, StepFills},
 };
+use loom_motion::{CodeDigitMotion, Point, transforms::PixelPivot};
 use loom_runtime::{
-    controls::step_slider,
-    display::{Pixels, Scene, pie_particle_places},
+    controls::{code_entry::CodeCells, step_slider},
+    display::{Loop, LoopPart, Pixels, Scene, pie_particle_places},
     hashing::Map,
     layout::tree::Kind,
     model::{Frame, Value},
@@ -453,7 +454,7 @@ fn place_label(
     frame: Frame,
     scale: f64,
 ) -> Option<()> {
-    node.resource_instance = labels.store(title, font, weight, design, color)?;
+    node.resource_instance = labels.store(title, font, weight, design, color, scale == 1. && design == Some("monospaced"))?;
     node.identity |= (u64::from(index) + 1) << 40;
     node.name = title.to_owned();
     node.style.kind = 9;
@@ -467,6 +468,63 @@ fn place_label(
     };
     node.style.args = [f64::from(font), weight, 1., 0., 0., scale];
     Some(())
+}
+
+pub(super) fn code_field(
+    scene: &Scene,
+    page: &Snapshot<'_, '_>,
+    cmd: &loom_runtime::display::Command,
+    frame: Frame,
+    identity: u64,
+    labels: &mut ControlResources<'_>,
+    scale: f64,
+    tree: &mut Tree,
+    reserve: &mut impl FnMut(u64, u32) -> Option<(Place, u64)>,
+) -> Option<Vec<u64>> {
+    const WEIGHT: Option<&str> = Some("medium");
+    const DESIGN: Option<&str> = Some("monospaced");
+    let Some(sample) = scene.code_field(cmd.instance) else { return Some(Vec::new()) };
+    let theme = &page.layout.theme;
+    let ink = loom_render::runtime::packed(theme.token(if sample.disabled { "secondary" } else { "text" }), 1.);
+    let mut cells = Vec::with_capacity(usize::from(sample.count));
+    let play = |track: &Loop| Some(Box::new((track.clone(), LoopPart::Turn)));
+    for (at, cell) in CodeCells::new(frame, sample.count).frames().enumerate() {
+        let mut digits = Vec::new();
+        for item in sample.digits.iter().filter(|digit| digit.cell == at) {
+            let mut size = labels.measure("0", 24., WEIGHT, DESIGN)?;
+            size.width = size.width.ceil();
+            let [x, y, width, height] = CodeDigitMotion::frame(size.width, size.height);
+            let place = Frame { x: cell.x + x, y: cell.y + y, width, height };
+            let node = Node { identity, instance: cmd.instance, resource: page.resources, ..Node::default() };
+            let mut text = node.clone();
+            let title = item.digit.to_string();
+            let index = at as u32 * 8 + u32::from(item.turn % 8);
+            place_label(&mut text, labels, index, &title, 24., WEIGHT, DESIGN, ink, place, scale)?;
+            let mut pose = Node { identity: text.identity, ..node };
+            pose.children = tree.add_parts([Some(text)], reserve)?;
+            let pivot = PixelPivot::new(loom_motion::Size { width, height }, scale, Point { x: 0., y: 0. }).point;
+            pose.style = Style { kind: 6, flags: 64, color: [0., 0., 0., item.pose.opacity], ..Style::default() };
+            pose.style.rect(Frame { x: place.x + pivot.x, y: place.y + pivot.y, ..place });
+            pose.style.args = [item.pose.scale, 0., 0., item.pose.scale, 0., item.pose.rise];
+            pose.looped = item.track.as_ref().and_then(play);
+            digits.push(Some(pose));
+        }
+        let children = tree.add_parts(digits, reserve)?;
+        let mut node = Node { identity: identity | (at as u64 + 1) << 40, instance: cmd.instance, children, ..Node::default() };
+        node.style = Style { kind: 4, flags: 1 | 2, color: theme.token("surface"), radii: [10.; 4], ..Style::default() };
+        node.style.rect(cell);
+        if sample.outlined == Some(at) {
+            node.style.args[0] = 1.;
+            node.style.args[1..5].copy_from_slice(&theme.token("accent"));
+        }
+        let mut shaken = Node { identity: node.identity, instance: cmd.instance, ..Node::default() };
+        shaken.children = tree.add_parts([Some(node)], reserve)?;
+        shaken.style = Style { kind: 6, args: [1., 0., 0., 1., 0., 0.], ..Style::default() };
+        shaken.style.rect(cell);
+        shaken.looped = sample.shakes.iter().find(|shake| shake.0 == at).and_then(|shake| play(&shake.1));
+        cells.push(Some(shaken));
+    }
+    tree.add_parts(cells, reserve)
 }
 
 pub(super) fn segments(

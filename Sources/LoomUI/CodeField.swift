@@ -4,8 +4,6 @@ import LoomCore
 extension LoomView {
     public var focusesCodeField: Bool { focusedKeyField is CodeFieldLayer }
 
-    var codeFieldNames: LoomCodeFieldNames { LoomCodeFieldNames { runtime.environment?.localized($0) } }
-
     func codeField(at p: CGPoint) -> (CodeFieldLayer, Int)? {
         guard renderer.codeFieldsCount > 0, let e = uncoveredControl(.codeField, at: p), let layer = e.renderObject as? CodeFieldLayer else { return nil }
         guard let index = layer.cell(at: layer.convert(p, from: content)) else { return nil }
@@ -20,34 +18,11 @@ extension LoomView {
     }
 }
 
-final class CodeFieldLayer: LoomPageKeyField, LoomInkedField {
-    struct Style: Equatable {
-        var text: CGColor
-        var locked: CGColor
-        var fill: CGColor
-        var accent: CGColor
-
-        init(_ theme: LoomTheme) {
-            text = theme.color(nil, default: "text")
-            locked = theme.color(nil, default: "secondary")
-            fill = theme.color(nil, default: "surface")
-            accent = theme.color(nil, default: "accent")
-        }
-    }
-
-    weak var inkPlace: CALayer? { didSet { gatherInk() } }
-    var inkLayers: [CALayer] { cells.map(\.layer) }
+final class CodeFieldLayer: LoomPageKeyField {
     let responder = LoomCodeFieldResponder()
-    private(set) var palette = Style(.light)
-    private(set) var label = ""
     private weak var secret: LoomSecretField?
-
-    private(set) var digits: [Int?] = []
-    private(set) var focusedCell: Int?
-    private var lastShake = 0.0, holdsFocus = false
-    private(set) var locked = false
-    private(set) var cells: [LoomCodeCell] = []
-    private var axCells: [LoomCodeCellElement] = []
+    private var spokenCells: [LoomCodeCellElement] = []
+    private var spokenFocus: Int?
     private(set) lazy var accessibilityGroup = LoomCodeFieldAccessibility(self)
 
     override init() {
@@ -59,146 +34,55 @@ final class CodeFieldLayer: LoomPageKeyField, LoomInkedField {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var contentsScale: CGFloat {
-        didSet { if contentsScale != oldValue { restyle() } }
-    }
-
     override var keyResponder: LoomKeyFieldResponder { responder }
     var acceptsFocus: Bool { true }
+    var locked: Bool { owner?.style.disabled == true }
+    var digits: [Int?] { state.digits }
+    var focusedCell: Int? { state.focused }
     var code: String { digits.compactMap { $0 }.map(String.init).joined() }
-    var names: LoomCodeFieldNames { view?.codeFieldNames ?? LoomCodeFieldNames { _ in nil } }
-    private var places: LoomCodeCells { LoomCodeCells(count: cells.count, in: bounds.size) }
-    private var scale: CGFloat { max(1, contentsScale) }
+    private var state: (digits: [Int?], focused: Int?) { owner.flatMap { view?.rustPage?.code(of: $0) } ?? ([], nil) }
+    var places: LoomCodeCells { LoomCodeCells(count: max(1, owner?.style.columns ?? 1), in: bounds.size) }
 
     override func reset() {
         super.reset()
         secret?.detach(self)
-        secret = nil
-        forget()
-        LoomLayerTransaction.still { cells.forEach { $0.layer.removeFromSuperlayer() } }
-        (cells, digits, focusedCell, axCells) = ([], [], nil, [])
-        locked = false
-        label = ""
+        (secret, spokenCells, spokenFocus) = (nil, [], nil)
+        if let owner, let page = view?.rustPage, let id = page.identity(of: owner) { _ = page.observe([.string("forgetCode"), id]) }
     }
 
     override func configure(_ e: Element, theme: LoomTheme) {
-        let palette = Style(theme)
-        if palette != self.palette {
-            self.palette = palette
-            restyle()
-        }
-        label = e.style.accessibilityLabel
-        if keepsNoCode, !code.isEmpty { forget() }
-        let animated = !digits.isEmpty
-        LoomLayerTransaction.still {
-            if digits.isEmpty { rebuild(max(1, e.style.columns)) }
-            if e.style.disabled != locked {
-                locked = e.style.disabled
-                restyle()
-            }
-            refresh(animated: animated)
-        }
-        let name = e.style.secretField
-        if !name.isEmpty, let view {
-            let field = view.secretField(name)
-            if field !== secret || !field.isAttached(self) {
-                secret = field
-                field.attach(self)
-            }
-        }
+        guard !e.style.secretField.isEmpty, let field = view?.secretField(e.style.secretField), field !== secret || !field.isAttached(self) else { return }
+        secret = field
+        field.attach(self)
     }
-
-    private var keepsNoCode: Bool { owner?.style.secretField.isEmpty == true && owner?.style.binding == nil }
-
-    private func forget() {
-        if let owner, let id = view?.rustPage?.identity(of: owner) { _ = view?.rustPage?.observe([.string("forgetCode"), id]) }
-    }
-
-    private func refresh(animated: Bool, speaks: Bool = false) {
-        guard let owner, let state = view?.rustPage?.code(of: owner) else { return }
-        if state.digits.count != digits.count { rebuild(state.digits.count) }
-        let last = focusedCell
-        focusedCell = holdsFocus ? state.focused : nil
-        for (i, digit) in state.digits.enumerated() where digits[i] != digit {
-            digits[i] = digit
-            cells[i].show(digit, color: digitColor, scale: scale, animated: animated)
-        }
-        restyle()
-        if speaks, let cell = focusedCell, cell != last { axCells[cell].announceFocus() }
-        if let cell = state.shaken, state.start != lastShake {
-            lastShake = state.start
-            shake(cell)
-        }
-    }
-
-    private func rebuild(_ count: Int) {
-        while cells.count > count { cells.removeLast().layer.removeFromSuperlayer() }
-        while cells.count < count {
-            let cell = LoomCodeCell()
-            ink.addSublayer(cell.layer)
-            cells.append(cell)
-        }
-        digits = Array(digits.prefix(count)) + Array(repeating: nil, count: max(0, count - digits.count))
-        axCells = (0..<count).map { LoomCodeCellElement(self, index: $0) }
-        restyle()
-        layoutCells()
-        setNeedsLayout()
-    }
-
-    private func restyle() {
-        let outlined = locked ? nil : focusedCell
-        LoomLayerTransaction.still {
-            for (i, cell) in cells.enumerated() {
-                cell.paint(digits[i], fill: palette.fill, border: outlined == i ? palette.accent : .clear, color: digitColor, scale: scale)
-            }
-        }
-    }
-
-    private var digitColor: CGColor { locked ? palette.locked : palette.text }
 
     func cellFrame(_ i: Int) -> CGRect { places.frame(i) }
 
-    override func layoutSublayers() {
-        super.layoutSublayers()
-        gatherInk()
-        layoutCells()
-    }
-
-    private func layoutCells() {
-        LoomLayerTransaction.still {
-            let places = self.places
-            for (i, cell) in cells.enumerated() { cell.place(in: places.frame(i), scale: scale) }
-        }
-    }
-
-    func cell(at point: CGPoint) -> Int? {
-        places.index(at: point)
-    }
+    func cell(at point: CGPoint) -> Int? { places.index(at: point) }
 
     func focus(_ index: Int) {
-        guard cells.indices.contains(index), responder.acceptsFirstResponder, isFocused || view?.window?.makeFirstResponder(responder) == true else { return }
+        guard 0..<places.count ~= index, responder.acceptsFirstResponder, isFocused || view?.window?.makeFirstResponder(responder) == true else { return }
         if focusedCell != index { type([.int(18), .int(index), .int(index + 1)]) }
     }
 
-    override func becameFocused() -> Bool {
-        holdsFocus = true
-        return super.becameFocused()
+    override func tookFocus() {
+        spokenFocus = focusedCell
+        view?.rustPage?.drawAgain()
     }
-
-    override func tookFocus() { refresh(animated: true) }
 
     override func resignedFocus() {
         super.resignedFocus()
-        holdsFocus = false
-        focusedCell = nil
-        restyle()
+        spokenFocus = nil
+        view?.rustPage?.drawAgain()
     }
 
     override func answered(_ reply: LoomRustReader) {
         var reply = reply
         guard let flags = reply.byte() else { return }
-        refresh(animated: true, speaks: true)
-        if keepsNoCode, let view, !view.editedKeyFields.contains(where: { $0 === self }) { view.editedKeyFields.append(self) }
+        view?.rustPage?.drawAgain()
+        let last = spokenFocus
+        spokenFocus = focusedCell
+        if let cell = spokenFocus, cell != last { accessibilityCells[cell].announceFocus() }
         if flags & 64 != 0 { LoomView.beep() }
         guard flags & 32 != 0, let reports = reply.count() else { return }
         for _ in 0..<reports {
@@ -224,36 +108,28 @@ final class CodeFieldLayer: LoomPageKeyField, LoomInkedField {
         if digits.contains(nil) { focusAndShakeEmpty() } else { submit(code) }
     }
 
-    func shake(_ index: Int) { LoomView.addShake(to: cells[index].layer) }
-
     func focusAndShakeEmpty() {
-        guard let empty = digits.firstIndex(of: nil), let owner, let id = view?.rustPage?.identity(of: owner) else { return }
-        guard isFocused || responder.acceptsFirstResponder && view?.window?.makeFirstResponder(responder) == true else { return shake(empty) }
-        type([.int(16), id, .int(2)])
+        guard digits.contains(nil), let owner, let page = view?.rustPage, let id = page.identity(of: owner) else { return }
+        let shake: [Value] = [.int(16), id, .int(2)]
+        if isFocused || responder.acceptsFirstResponder && view?.window?.makeFirstResponder(responder) == true { return type(shake) }
+        page.type(shake)
+        page.type([.int(16), .int(-1)])
+        page.drawAgain()
     }
 
     func setSecretText(_ text: String) {
-        guard let name = owner?.style.secretField else { return }
-        _ = view?.rustPage?.observe([.string("secretField"), .string(name), .string(text)])
-        refresh(animated: true)
+        guard let name = owner?.style.secretField, let page = view?.rustPage else { return }
+        if page.observe([.string("secretField"), .string(name), .string(text)])?.firstFlag == true { page.drawAgain() }
     }
 
     func insert(_ values: [Int]) {
-        guard values.count == digits.count, !locked else { return }
+        guard values.count == places.count, !locked else { return }
         if !isFocused { focus(0) }
         type([.int(13), .string(values.map(String.init).joined())])
     }
 
-    func isCellFocused(_ index: Int) -> Bool { isFocused && focusedCell == index }
-
-    func screenFrame(_ index: Int) -> CGRect {
-        guard index < cells.count, let view else { return .zero }
-        return view.screenRect(cellFrame(index), in: self)
+    var accessibilityCells: [LoomCodeCellElement] {
+        if spokenCells.count != places.count { spokenCells = (0..<places.count).map { LoomCodeCellElement(self, index: $0) } }
+        return spokenCells
     }
-
-    func cellValue(_ index: Int) -> String { digits.indices.contains(index) ? digits[index].map(String.init) ?? "" : "" }
-
-    func cellName(_ index: Int) -> String { names.cell(index, of: digits.count) }
-
-    var accessibilityCells: [LoomCodeCellElement] { axCells }
 }

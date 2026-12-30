@@ -941,7 +941,7 @@ pub(super) fn panel(session: &Session<'_>, instance: u32) -> Option<Vec<u8>> {
     Some(w.0)
 }
 
-pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, design: Option<&str>, color: Option<u32>, bytes: &mut Vec<u8>) -> Option<()> {
+pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, design: Option<&str>, color: Option<u32>, smooth: bool, bytes: &mut Vec<u8>) -> Option<()> {
     let mut w = Writer(std::mem::take(bytes));
     let result = (|| -> Option<()> {
         w.byte(3)?;
@@ -950,7 +950,7 @@ pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, design:
             Some((0u16, title)), weight.map(|name| (26, name)), design.map(|name| (172, name)),
             centered.then_some((28, "center")),
         ];
-        w.count(1 + fields.iter().flatten().count() + 2 * usize::from(color.is_some()))?;
+        w.count(1 + fields.iter().flatten().count() + 2 * usize::from(color.is_some()) + usize::from(smooth))?;
         if let Some(tint) = color {
             w.put(&27u16.to_le_bytes())?;
             w.byte(3)?;
@@ -963,6 +963,10 @@ pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, design:
             w.put(&key.to_le_bytes())?;
             w.byte(5)?;
             w.string(text)?;
+        }
+        if smooth {
+            w.put(&145u16.to_le_bytes())?;
+            w.byte(2)?;
         }
         w.put(&25u16.to_le_bytes())?;
         w.byte(4)?;

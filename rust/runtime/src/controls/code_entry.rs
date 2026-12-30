@@ -316,6 +316,13 @@ mod tests {
         assert_eq!(e.code(), "2");
     }
     #[test]
+    fn only_a_focused_unlocked_field_is_outlined() {
+        let entry = entry("12", Some(2));
+        let shown = [(true, false), (true, true), (false, false)].map(|(focused, locked)| entry.outlined(focused, locked));
+        assert_eq!(shown, [Some(2), None, None]);
+    }
+
+    #[test]
     fn rests_on_first_empty_cell() {
         assert_eq!(entry("12", None).resting_focus(), 2);
         assert_eq!(entry("12345", None).resting_focus(), 4);

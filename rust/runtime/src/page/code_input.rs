@@ -24,7 +24,6 @@ const TAB: u16 = 48;
 pub struct CodeState {
     pub cells: Vec<Option<u8>>,
     pub focused: Option<usize>,
-    pub shaken: Option<(usize, f64)>,
 }
 
 impl Page<'_> {
@@ -44,7 +43,7 @@ impl Page<'_> {
             crate::access::code_entry(&self.session, &self.layout, instance, element)?
         };
         let focused = entry.focused.filter(|_| is_focused);
-        Ok(Some(CodeState { cells: entry.cells().to_vec(), focused, shaken: self.layout.signs.shaken_cell(element) }))
+        Ok(Some(CodeState { cells: entry.cells().to_vec(), focused }))
     }
 
     pub fn forget_code(&mut self, id: crate::identity::InstanceId) -> bool {
@@ -53,6 +52,17 @@ impl Page<'_> {
             self.layout.forget_code(id);
         }
         is_code
+    }
+
+    pub fn forget_loose_codes(&mut self, surface: Surface) {
+        let shown = Some((self.session.revision(), Surface { now: 0., ..surface }));
+        if std::mem::replace(&mut self.codes_shown, shown) == shown || !self.host_holds_focus() {
+            return;
+        }
+        let is_loose = |at: u32| !self.is_bound(at) && self.secret_name(at as usize).is_none();
+        let typed = self.layout.codes.iter().filter(|code| !code.entry.code().is_empty()).map(|code| code.identity);
+        let loose: Vec<_> = typed.filter(|&id| self.layout.mounted_instance(id).is_some_and(is_loose)).collect();
+        loose.into_iter().for_each(|id| self.layout.forget_code(id));
     }
 
     pub fn take_code_cells(&mut self, id: crate::identity::InstanceId, cells: &[Option<u8>]) -> Result<()> {

@@ -3,15 +3,17 @@ use crate::controls::{
     code_entry::{CodeEntry, TypedCode},
     field::Grapheme,
 };
-use super::motion::FRAME;
-use loom_motion::{CodeDigitCells, CodeDigitPose};
+use super::{Loop, LoopPart, finite::Tracks, motion::FRAME};
+use loom_motion::{CodeDigitCells, CodeDigitPlay, CodeDigitPose};
 use std::borrow::Cow;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CodeFieldDigit {
     pub cell: usize,
     pub digit: u8,
+    pub turn: u8,
     pub pose: CodeDigitPose,
+    pub track: Option<Loop>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -21,6 +23,7 @@ pub struct CodeFieldSample {
     pub disabled: bool,
     pub digits: Vec<CodeFieldDigit>,
     pub shifts: Vec<(usize, f64)>,
+    pub shakes: Vec<(usize, Loop)>,
 }
 
 impl CodeFieldSample {
@@ -64,6 +67,17 @@ fn a_code_shows_the_decimal_digits_of_every_script() {
     }
 }
 
+fn track(play: CodeDigitPlay) -> Loop {
+    let mut tracks = Tracks::default();
+    let mut add = |path, size, part: fn(CodeDigitPose) -> f64| tracks.scalar(path, play.start, CodeDigitPlay::DURATION, size, |elapsed| part(play.pose(elapsed)));
+    add(0, 255., |pose| pose.opacity);
+    add(1, 40., |pose| pose.scale);
+    if play.pose(0.).rise != 0. {
+        add(6, 2., |pose| pose.rise);
+    }
+    tracks.play(LoopPart::Turn)
+}
+
 impl CodeDigits {
     pub(crate) fn update(
         &mut self,
@@ -75,6 +89,7 @@ impl CodeDigits {
         focused: bool,
         disabled: bool,
         draws_frame: bool,
+        native: bool,
         time: f64,
     ) -> Option<f64> {
         self.instance = instance;
@@ -92,13 +107,28 @@ impl CodeDigits {
         self.sample.outlined = self.entry.outlined(focused, disabled);
         self.sample.disabled = disabled;
         self.sample.digits.clear();
+        if native {
+            for cell in 0..usize::from(count) {
+                let shown = self.cells.plays(cell).filter(|play| !play.is_leaving() || play.is_playing(time));
+                self.sample.digits.extend(shown.map(|play| CodeFieldDigit {
+                    cell,
+                    digit: play.digit,
+                    turn: play.turn,
+                    pose: play.pose(CodeDigitPlay::DURATION),
+                    track: play.is_playing(time).then(|| track(play)),
+                }));
+            }
+            return waits.then_some(0.);
+        }
         for cell in 0..usize::from(count) {
             for digit in self.cells.digits(cell, time) {
                 if digit.pose.opacity > 0.0 {
                     self.sample.digits.push(CodeFieldDigit {
                         cell,
                         digit: digit.digit,
+                        turn: 0,
                         pose: digit.pose,
+                        track: None,
                     });
                 }
             }

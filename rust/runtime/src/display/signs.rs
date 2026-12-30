@@ -33,6 +33,16 @@ fn shake(elapsed: f64) -> f64 {
     SHAKE_DISTANCE * if phase < 1.0 { phase * 2.0 - 1.0 } else { 3.0 - phase * 2.0 }
 }
 
+fn shake_track(start: f64) -> super::Loop {
+    let steps = (SHAKE_DURATION / SHAKE_STEP).round() as u32;
+    let mut rows = vec![[7., 5., f64::from(steps + 1), start, SHAKE_DURATION, 0., 1.]];
+    rows.extend((0..=steps).map(|step| {
+        let side = if step % 2 == 0 { -SHAKE_DISTANCE } else { SHAKE_DISTANCE };
+        [8., f64::from(step) / f64::from(steps), side, 0., 0., 1., 1.]
+    }));
+    super::finite::Tracks { rows, end: start + SHAKE_DURATION, entrance: false }.play(super::LoopPart::Turn)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sign {
     Pulse { start: f64 },
@@ -84,8 +94,9 @@ impl Signs {
         cells.filter_map(|&(_, cell, start)| Some((cell?, shake(self.now - start))))
     }
 
-    pub fn shaken_cell(&self, e: u32) -> Option<(usize, f64)> {
-        self.shakes.iter().rev().find_map(|&(at, cell, start)| (at == e).then_some(cell?).map(|cell| (cell, start)))
+    pub(super) fn cell_shakes(&self, e: u32) -> impl Iterator<Item = (usize, super::Loop)> + '_ {
+        let cells = self.shakes.iter().filter(move |shake| shake.0 == e && self.now < shake.2 + SHAKE_DURATION);
+        cells.filter_map(|&(_, cell, start)| Some((cell?, shake_track(start))))
     }
 
     pub fn is_due(&self) -> bool {

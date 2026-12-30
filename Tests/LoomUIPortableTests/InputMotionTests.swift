@@ -30,25 +30,7 @@ final class InputMotionTests: XCTestCase {
     }
 
     func testADigitIsCenteredInItsCellAndRisesIntoPlace() {
-        let motion = LoomCodeDigitMotion(size: CGSize(width: 15, height: 31), scale: 2)
-        XCTAssertEqual(motion.frame, CGRect(x: 13, y: 7, width: 15, height: 31))
-        XCTAssertEqual(motion.start, CGPoint(x: 13, y: 12))
-    }
-
-    func testADigitGrowsAroundAWholePixelOfItsScreen() {
-        let size = CGSize(width: 15, height: 31)
-        for (scale, pivot) in [(1, CGPoint(x: 7, y: 15)), (2, CGPoint(x: 7.5, y: 15.5))] as [(CGFloat, CGPoint)] {
-            let motion = LoomCodeDigitMotion(size: size, scale: scale)
-            for transform in [motion.small, motion.full, motion.gone] { assertEqual(apply(transform, pivot), pivot) }
-            XCTAssertEqual(motion.small.m11, 0.1)
-            XCTAssertEqual(motion.gone.m22, 0.01)
-            XCTAssertTrue(motion.full.isIdentity)
-        }
-    }
-
-    func testTheDigitSpringSettlesWithTheFade() {
-        XCTAssertEqual(LoomCodeDigitMotion.springSpeed(settling: 1), 5)
-        XCTAssertEqual(LoomCodeDigitMotion.springSpeed(settling: 0.2), 1)
-        XCTAssertEqual(LoomCodeDigitMotion.ease.duration, LoomCodeDigitMotion.spring.duration)
+        XCTAssertEqual(LoomCodeDigitMotion(size: CGSize(width: 15, height: 31)).frame, CGRect(x: 13, y: 7, width: 15, height: 31))
+        XCTAssertEqual(LoomCodeDigitMotion.entering(at: 0).rise, 5)
     }
 }

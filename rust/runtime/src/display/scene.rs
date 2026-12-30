@@ -5961,13 +5961,24 @@ impl PageLayout {
                 .unwrap_or("");
             let caret = active.map(|(_, caret)| caret);
             let now = self.movers.time.unwrap_or(0.);
+            let native = pen.into.native_loops && self.movers.time.is_some();
             let digits = pen.into.code_digits.of(self.view(e));
-            let wake = digits.update(pen.instance, typed, count, text, caret, active.is_some(), disabled, self.draws_frame, now);
+            let wake = digits.update(pen.instance, typed, count, text, caret, active.is_some(), disabled, self.draws_frame, native, now);
             digits.sample.shifts.clear();
-            digits.sample.shifts.extend(self.signs.cell_shifts(e));
+            digits.sample.shakes.clear();
+            if native {
+                digits.sample.shakes.extend(self.signs.cell_shakes(e));
+            } else {
+                digits.sample.shifts.extend(self.signs.cell_shifts(e));
+            }
             let wake = wake.or((!digits.sample.shifts.is_empty()).then_some(FRAME));
             let (outlined, shifts) = (digits.sample.outlined, digits.sample.shifts.clone());
+            let tracks = digits.sample.digits.iter().filter_map(|digit| digit.track.as_ref()).chain(digits.sample.shakes.iter().map(|shake| &shake.1));
+            let end = tracks.filter_map(super::Loop::cleanup).reduce(f64::min);
             pen.into.breaks += 1;
+            if let Some(end) = end {
+                pen.finish_at(end);
+            }
             if let Some(wake) = wake {
                 pen.again(wake);
             }

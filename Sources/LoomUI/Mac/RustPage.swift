@@ -1617,7 +1617,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private(set) var needsSwiftPins = false
     private var pinsChanged = false
 
-    func observe(_ command: [Value]) -> LoomRustReader? { page?.observe(command) }
+    private(set) var questions = 0
+    func observe(_ command: [Value]) -> LoomRustReader? { questions += 1; return page?.observe(command) }
 
     func slidePins(_ command: [Value], _ state: LoomRowPinState) -> Bool {
         guard view.rustDeferredLayout, !isWorking, !needsSwiftPins, !pagePins.isEmpty else { return false }
@@ -2224,12 +2225,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func keyIdentity(_ e: Element) -> Value? { (e === tabTarget ? tabFocus : mountKey(e)).map { .int(Int(truncatingIfNeeded: $0)) } }
     func actionStarts() { view.activeElement = lendRow([.bool(true)]) ?? openingAnchor }
     func identity(of e: Element) -> Value? { inputLayer(e)?.editor?.asList?.last }
-    func code(of e: Element) -> (digits: [Int?], focused: Int?, shaken: Int?, start: Double)? {
+    func code(of e: Element) -> (digits: [Int?], focused: Int?)? {
         guard let id = identity(of: e), var reply = observe([.string("codeField"), id]), let count = reply.count() else { return nil }
-        func cell(_ byte: UInt8) -> Int? { byte == .max ? nil : Int(byte) }
-        let cells = (0..<count + 2).compactMap { _ in reply.byte() }
-        guard cells.count == count + 2, let start = reply.double() else { return nil }
-        return (cells.prefix(count).map(cell), cell(cells[count]), cell(cells[count + 1]), start)
+        let cells = (0...count).compactMap { _ in reply.byte() }.map { $0 == .max ? nil : Int($0) }
+        return cells.count > count ? (Array(cells.prefix(count)), cells[count]) : nil
     }
     func editor(of e: Element) -> Value? {
         guard let page, let id = identity(of: e), var reply = observe([.string("editing")]), let lease = reply.integer(8), reply.count() != nil,
@@ -2237,6 +2236,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return .list([.int(Int(truncatingIfNeeded: page.id)), id, .int(Int(truncatingIfNeeded: lease))])
     }
     func holds(_ editor: Value) -> Bool { observe([.string("editing"), editor, .string("owner")]) != nil }
+    func drawAgain() { whenIdle { [weak self] in self?.surface = nil; self?.sync(.update) } }
     func whenIdle(_ body: @escaping () -> Void) { if isWorking { afterWork.append(body) } else { body() } }
     func leave(_ editor: Value) { whenIdle { self.type([.int(16), .int(-1)], in: editor, settles: false) } }
     @discardableResult func type(_ event: [Value], in editor: Value? = nil, settles: Bool = true) -> LoomRustReader? {
