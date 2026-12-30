@@ -2964,6 +2964,33 @@ fn a_path_keeps_its_numbers_inside_their_limits() {
 }
 
 #[test]
+fn text_along_a_path_wakes_only_when_the_path_can_reach_the_window() {
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let surface = Surface { viewport: Size { width: 200., height: 160. }, ..Surface::default() };
+    let bytes = drawing_document(r#"
+state left = 900
+ZStack { Text("Along the edge").font(size: 14).frame(width: 140, height: 100).alongPath(radius: 20, speed: 40, rect: [left, 0, 80, 80]) }.frame(width: 200, height: 160)
+"#);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    let mut show = |now, changes: &[Event<'_>]| {
+        page.step(changes, &[], Surface { now, ..surface }, &mut Lines).unwrap();
+        page.motion_schedule().0
+    };
+    assert!(!show(1., &[]));
+    assert!(show(2., &[Event::Set(SlotId(0), Input::Int(0))]));
+    assert!(show(2.5, &[]));
+    assert!(!show(3., &[Event::Set(SlotId(0), Input::Int(900))]));
+    let bytes = drawing_document(r#"ZStack { Text("Along the edge").font(size: 14).frame(width: 140, height: 100).alongPath(radius: 20, speed: 40, rect: [900, 0, 80, 80]) }.frame(width: 200, height: 160)"#);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    page.step(&[], &[], Surface { now: 1., ..surface }, &mut Lines).unwrap();
+    assert!(!page.motion_schedule().0);
+    let bytes = drawing_document(r#"ZStack { Text("Along the edge").font(size: 14).frame(width: 140, height: 100).alongPath(radius: 20, speed: 40, rect: [900, 0, 80, 80]) }.frame(width: 200, height: 160).offset(x: -900)"#);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    page.step(&[], &[], Surface { now: 1., ..surface }, &mut Lines).unwrap();
+    assert!(page.motion_schedule().0);
+}
+
+#[test]
 fn changing_a_scaled_label_shapes_the_destination_text_before_the_move() {
     use loom_render::page_text::PageText;
     use loom_runtime::{

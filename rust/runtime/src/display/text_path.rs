@@ -1,5 +1,5 @@
 use super::{Stage, effects::Fields, view_clock::ViewClocks};
-use crate::{hashing::Map, layout::{page::PageLayout, tree::Tree}, values::Result};
+use crate::{hashing::Map, layout::{box_model::Size, page::PageLayout, tree::Tree}, values::Result};
 use loom_vectors::{geometry::Rect, text_path::{Place, RoundedPath}};
 
 const FAR: f64 = 1e6;
@@ -54,6 +54,7 @@ struct Track {
     path: TextPath,
     last: Option<f64>,
     travelled: f64,
+    visible: bool,
 }
 
 #[derive(Default)]
@@ -71,7 +72,7 @@ impl TextPaths {
             return;
         };
         if self.tracks.get(&element).is_none_or(|track| track.path != *path) {
-            self.tracks.insert(element, Track { path: path.clone(), last: None, travelled: 0. });
+            self.tracks.insert(element, Track { path: path.clone(), last: None, travelled: 0., visible: true });
         }
     }
 
@@ -101,12 +102,45 @@ impl TextPaths {
     }
 
     pub(super) fn stir(&mut self, clocks: &ViewClocks, tree: &Tree) {
-        let moves = |(&e, track): (&u32, &Track)| track.last.is_some() && track.path.speed > 0. && !clocks.stands(tree, e);
+        let moves = |(&e, track): (&u32, &Track)| track.visible && track.last.is_some() && track.path.speed > 0. && !clocks.stands(tree, e);
         self.moving = self.tracks.iter().any(moves);
     }
 }
 
 impl PageLayout {
+    pub(super) fn tick_text_paths(&mut self, stage: Stage, viewport: Size) -> bool {
+        if self.text_paths.tracks.is_empty() {
+            self.text_paths.moving = false;
+            return false;
+        }
+        let mut paths = std::mem::take(&mut self.text_paths);
+        for (&element, track) in &mut paths.tracks {
+            track.visible = self.path_reaches_window(element, &track.path, viewport);
+        }
+        let changed = paths.tick(stage, &self.movers.clocks, &self.layout.tree);
+        self.text_paths = paths;
+        changed
+    }
+
+    fn path_reaches_window(&self, element: u32, path: &TextPath, viewport: Size) -> bool {
+        let Some([x, y, width, height]) = path.rect else { return true };
+        let tree = &self.layout.tree;
+        let mut current = Some(element);
+        while let Some(e) = current {
+            if self.posed(e, tree.n(e).frame).is_some()
+                || self.effects.get(&e).is_some_and(|fx| fx.matrix().is_some() || fx.tilt().is_some() || fx.replicas().is_some())
+            {
+                return true;
+            }
+            current = tree.host(e);
+        }
+        let frame = self.frame_after(element, None);
+        let reach = frame.width / 2. + frame.height * 2. + path.inset.abs();
+        let (left, top) = (frame.x + x, frame.y + y);
+        left - reach <= viewport.width && top - reach <= viewport.height
+            && left + width + reach >= 0. && top + height + reach >= 0.
+    }
+
     pub fn text_path(&self, element: u32) -> Option<(&TextPath, f64)> {
         self.text_paths.tracks.get(&element).map(|track| (&track.path, track.travelled))
     }

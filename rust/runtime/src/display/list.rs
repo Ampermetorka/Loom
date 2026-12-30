@@ -629,7 +629,7 @@ impl PageLayout {
         let ticks = self.text_morphs.tick(stage)
             | self.uncovered_texts.tick(stage)
             | self.counters.tick(stage)
-            | self.text_paths.tick(stage, &self.movers.clocks, &self.layout.tree)
+            | self.tick_text_paths(stage, viewport)
             | self.text_rolls.tick(stage, &self.movers.clocks, &self.layout.tree)
             | self.image_fades.tick(stage)
             | self.step_scales.tick(&self.layout.tree, stage, &self.charts)
