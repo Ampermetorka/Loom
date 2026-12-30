@@ -409,15 +409,19 @@ impl PageLayout {
             if by == [0.0; 2] {
                 continue;
             }
+            let slides = is_animated && tree.n(scroll).kind != Kind::HScroll;
+            let at_bottom = slides && tree.sticks_to_bottom(scroll);
             let pinned = self.pinned.iter().find(|pinned| pinned.0 == scroll);
-            let drift = pinned.and_then(|(_, _, rows)| self.drift(scroll, rows));
+            let (drift, keeps_rows) = pinned.map_or((None, false), |(_, _, rows)| self.drift(scroll, rows, at_bottom.then_some(by[1])));
             if !is_animated && (drift.is_none() || pinned.is_some_and(|pin| pin.1)) {
                 continue;
             }
-            let held = if !is_animated || tree.n(scroll).kind == Kind::HScroll {
+            let held = if !slides {
                 by[1]
+            } else if at_bottom && (!keeps_rows || self.movers.updates.slides.contains_key(&scroll)) {
+                0.0
             } else {
-                if tree.sticks_to_bottom(scroll) { 0.0 } else { drift.unwrap_or(by[1]) }
+                drift.unwrap_or(by[1])
             };
             let slid = by[1] - held;
             let slid = [0.0, if slid.abs() < 0.01 { 0.0 } else { slid }];

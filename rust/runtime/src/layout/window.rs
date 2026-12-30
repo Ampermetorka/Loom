@@ -499,9 +499,17 @@ impl PageLayout {
         }
     }
 
-    pub(crate) fn drift(&self, scroll: u32, rows: &[PinnedRow]) -> Option<f64> {
-        let shifts = rows.iter().filter_map(|row| self.row_top(row, scroll).map(|top| top - row.y));
-        shifts.min_by(|a, b| a.abs().total_cmp(&b.abs()))
+    pub(crate) fn drift(&self, scroll: u32, rows: &[PinnedRow], expected: Option<f64>) -> (Option<f64>, bool) {
+        let mut keeps_rows = expected.is_some() && !rows.is_empty();
+        let shifts = rows.iter().filter_map(|row| {
+            let shift = self.row_top(row, scroll).map(|top| top - row.y);
+            if keeps_rows {
+                keeps_rows = shift.zip(expected).is_some_and(|(shift, expected)| (shift - expected).abs() < 0.01);
+            }
+            shift
+        });
+        let drift = shifts.min_by(|a, b| a.abs().total_cmp(&b.abs()));
+        (drift, keeps_rows)
     }
 
     fn row_top(&self, pin: &PinnedRow, scroll: u32) -> Option<f64> {
