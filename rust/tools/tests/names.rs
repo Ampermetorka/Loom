@@ -144,6 +144,11 @@ fn names_lead_to_visible_declarations() {
         &["1:11 row", "2:5 row", "2:16 row", "2:33 row"],
     );
     check(
+        "state row = 33\nList { for row in [1] key row { Text(str(row)) }.onMove(hold: row > 0) { emit(\"reorder\", row) }.rowHeight(ro‸w) }",
+        Some("1:11 row"),
+        &["1:11 row", "1:26 row", "1:41 row", "1:106 row"],
+    );
+    check(
         "VStack { ForEach row in [1] { Text(row‸) } }",
         Some("0:17 row"),
         &["0:17 row", "0:35 row"],

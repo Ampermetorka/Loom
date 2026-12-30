@@ -151,6 +151,31 @@ pub fn length(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
+pub fn row_height<'a>(
+    mut at: usize,
+    token: impl Fn(usize) -> Option<&'a TokenKind>,
+    close: impl Fn(usize) -> usize,
+) -> Option<(usize, usize)> {
+    while matches!(token(at), Some(TokenKind::Symbol("."))) {
+        let TokenKind::Ident(name) = token(at + 1)? else {
+            break;
+        };
+        at += 2;
+        if name == "rowHeight" && matches!(token(at), Some(TokenKind::Symbol("("))) {
+            return Some((at, close(at)));
+        }
+        if name != "onMove" {
+            break;
+        }
+        for open in ["(", "{"] {
+            if matches!(token(at), Some(TokenKind::Symbol(s)) if *s == open) {
+                at = close(at) + 1;
+            }
+        }
+    }
+    None
+}
+
 pub trait Tokens {
     fn ident(&self, index: usize) -> Option<&str>;
     fn symbol(&self, index: usize) -> Option<&'static str>;

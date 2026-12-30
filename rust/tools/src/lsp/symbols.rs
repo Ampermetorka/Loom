@@ -403,6 +403,24 @@ impl Scan<'_> {
         (scope.unwrap_or(Scope::View), vec![])
     }
 
+    fn row_height(&self, after: usize) -> Option<Range<usize>> {
+        let tokens = self.tokens;
+        let close = |open: usize| {
+            let mut depth = 0;
+            for i in open + 1..tokens.len() {
+                match tokens.symbol(i) {
+                    Some("(" | "{" | "[") => depth += 1,
+                    Some(")" | "}" | "]") if depth == 0 => return i,
+                    Some(")" | "}" | "]") => depth -= 1,
+                    _ => {}
+                }
+            }
+            tokens.len()
+        };
+        let (open, end_at) = units::row_height(after, |i| tokens.get(i).map(|t| &t.kind), close)?;
+        Some(start(&tokens[open])..tokens.get(end_at).map_or(self.source.len(), start))
+    }
+
     fn starts_key(&self, at: usize) -> bool {
         matches!(self.tokens.ident(at), Some("key" | "id"))
             && matches!(
@@ -484,6 +502,7 @@ impl Symbols {
     }
 
     fn scan(&mut self, tokens: &[Token], source: &Units) {
+        let mut loop_items = HashMap::new();
         let mut scan = Scan {
             tokens,
             source,
@@ -522,6 +541,11 @@ impl Symbols {
                 TokenKind::Symbol("}") => {
                     if let Some((mut frame, _)) = scan.open.pop() {
                         frame.range.end = end(&tokens[i]);
+                        if let Some((item, ty)) = loop_items.remove(&frame.range.start)
+                            && let Some(scope) = scan.row_height(i + 1)
+                        {
+                            self.bind(tokens, item, ty, scope)
+                        }
                         self.frames.push(frame)
                     }
                     i += 1;
@@ -557,7 +581,11 @@ impl Symbols {
                     i += 2;
                     continue;
                 }
-                (Some("for" | "ForEach"), Some(_)) => self.repeat(&scan, i),
+                (Some("for" | "ForEach"), Some(_)) => {
+                    if let Some((body, ty)) = self.repeat(&scan, i) {
+                        loop_items.insert(body, (i + 1, ty));
+                    }
+                }
                 _ => {}
             }
             i += 1;
@@ -747,7 +775,7 @@ impl Symbols {
         }
     }
 
-    fn repeat(&mut self, scan: &Scan<'_>, i: usize) {
+    fn repeat(&mut self, scan: &Scan<'_>, i: usize) -> Option<(usize, Option<String>)> {
         let (tokens, whole) = (scan.tokens, scan.source.len());
         let mut at = i + 2;
         let has_index = tokens.is_symbol(at, ",") && tokens.ident(at + 1).is_some();
@@ -779,6 +807,7 @@ impl Symbols {
                 self.bind(tokens, i + 3, Some("int".into()), from..to)
             }
         }
+        Some((body?, element))
     }
 
     pub fn scope(&self, offset: usize, source: &Units) -> Scope {

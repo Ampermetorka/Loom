@@ -632,6 +632,30 @@ fn local_completion_and_hover_use_the_same_binding() {
             "func grid(n) = n\nVStack { let grid = n => n + 1; Text(gr‸id(1)) }",
             "let grid",
         ),
+        (
+            "state grid = 1\nList { for grid in [2] { Text(str(grid)) }.rowHeight(max(1, gr‸id)) }",
+            "let grid",
+        ),
+        (
+            "type Row { height: int }\nstate rows: [Row] = []\nList { for grid in rows key grid.height { Text(str(grid.height)) }.onMove(hold: true) { emit(\"move\", from, to) }.rowHeight(gr‸id.height) }",
+            "let grid: Row",
+        ),
+        (
+            "state grid = 1\nList { for row, grid in [2] { Text(str(grid)) }.rowHeight(gr‸id) }",
+            "state grid",
+        ),
+        (
+            "state grid = 1\nList { for row in [2] { let grid = row; Text(str(grid)) }.rowHeight(gr‸id) }",
+            "state grid",
+        ),
+        (
+            "state grid = 1\nList { for grid in [2] { Text(str(grid)) }.rowHeight(grid).onMove { emit(\"move\", gr‸id) } }",
+            "state grid",
+        ),
+        (
+            "state grid = 1\nList { for grid in [2] { Text(str(grid)) }.onMove { emit(\"move\", gr‸id) }.rowHeight(grid) }",
+            "state grid",
+        ),
     ] {
         let list = client.at_mark("completion", source);
         let mut matches = list

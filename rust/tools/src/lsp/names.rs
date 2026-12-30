@@ -88,6 +88,7 @@ pub struct Names {
     pub imports: Vec<Import>,
     pub references: Vec<Reference>,
     indices: HashMap<String, Vec<usize>>,
+    excluded_moves: HashMap<usize, Range<usize>>,
 }
 struct Piece {
     kind: TokenKind,
@@ -331,23 +332,21 @@ impl Scan {
     fn is_awaited(&self, i: usize) -> bool {
         self.word(self.partners[i - 1].unwrap_or(i).wrapping_sub(1)) == Some("await")
     }
-    fn loop_end(&self, close: usize) -> usize {
-        let mut last = close;
-        let mut at = close + 1;
-        while self.symbol(at) == Some(".")
-            && let Some(name) = self.word(at + 1)
-        {
-            at += 2;
-            for open in ["(", "{"] {
-                if self.symbol(at) == Some(open) {
-                    at = self.close(at) + 1
-                }
-            }
-            if name == "rowHeight" {
-                last = at - 1
-            }
+    fn loop_end(&mut self, item: usize, close: usize) -> usize {
+        let Some((open, end)) = super::units::row_height(
+            close + 1,
+            |i| self.pieces.get(i).map(|p| &p.kind),
+            |i| self.close(i),
+        ) else {
+            return close;
+        };
+        if self.word(close + 2) == Some("onMove") {
+            self.names.excluded_moves.insert(
+                self.pieces[item].range.start,
+                self.pieces[close].range.end..self.pieces[open].range.start,
+            );
         }
-        last
+        end
     }
     fn block_head(&self, open: usize) -> Option<usize> {
         let head = open.checked_sub(1)?;
@@ -651,7 +650,8 @@ impl Scan {
                         }
                         self.grammar.insert(start);
                         let close = self.close(open);
-                        self.scoped(vec![*item], Kind::Local, start, self.loop_end(close));
+                        let end = self.loop_end(*item, close);
+                        self.scoped(vec![*item], Kind::Local, start, end);
                         self.scoped(index.to_vec(), Kind::Local, start, close)
                     }
                 }
@@ -920,6 +920,11 @@ impl Names {
             if !fits(d)
                 || !d.scope.contains(&r.range.start)
                 || d.depth != 0 && d.range.start > r.range.start
+                || d.kind == Kind::Local
+                    && self
+                        .excluded_moves
+                        .get(&d.range.start)
+                        .is_some_and(|s| s.contains(&r.range.start))
             {
                 continue;
             }
