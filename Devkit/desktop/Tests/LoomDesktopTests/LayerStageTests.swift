@@ -717,7 +717,7 @@ final class LayerStageTests: LayerWindowTestCase {
         parent.shownIn = host; parent.addSublayer(layer)
         var asks = 0
         hold(LoomHostMotion.onNeedsFrame, { asks += 1 }) { LoomHostMotion.onNeedsFrame = $0 }
-        for _ in 0...100 { host.alphaValue = 1; layer.contents = image }
+        for _ in 0...100 { (host.alphaValue, layer.backgroundColor, layer.borderColor, layer.contentsTint, layer.contents) = (1, nil, .black, nil, image) }
         XCTAssertEqual(asks, 1)
         (parent.isHidden, layer.contents) = (true, try tile([0, 0, 255, 255]))
         XCTAssertEqual(asks, 2)

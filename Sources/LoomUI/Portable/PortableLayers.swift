@@ -70,7 +70,7 @@ open class SimpleLayer: LoomHostLayer {
     open var cornerRadius: CGFloat = 0 { didSet { if cornerRadius != oldValue { changed() } } }
     open var maskedCorners = CACornerMask.all { didSet { if maskedCorners != oldValue { changed() } } }
     open var masksToBounds = false { didSet { if masksToBounds != oldValue { changed() } } }
-    open var backgroundColor: LoomColor? { didSet { changed() } }
+    open var backgroundColor: LoomColor? { didSet { if backgroundColor != oldValue { changed() } } }
     open var contents: Any? {
         didSet {
             if runs == nil, let picture, picture === oldValue as AnyObject? { return }
@@ -105,7 +105,7 @@ open class SimpleLayer: LoomHostLayer {
     public var contentsFade: LoomContentsFade? { runs?.pose.arrival }
     open var contentsGravity = LoomLayerGravity.resize { didSet { if contentsGravity != oldValue { changed() } } }
     open var contentsScale: CGFloat = SimpleLayer.screenScale { didSet { if contentsScale != oldValue { changed() } } }
-    public var contentsTint: LoomColor? { didSet { changed() } }
+    public var contentsTint: LoomColor? { didSet { if contentsTint != oldValue { changed() } } }
     open var mask: SimpleLayer? {
         didSet {
             guard mask !== oldValue else { return }
@@ -117,7 +117,7 @@ open class SimpleLayer: LoomHostLayer {
     }
     private weak var masked: SimpleLayer?
     public var borderWidth: CGFloat = 0 { didSet { if borderWidth != oldValue { changed() } } }
-    public var borderColor: LoomColor? = .black { didSet { changed() } }
+    public var borderColor: LoomColor? = .black { didSet { if borderColor != oldValue { changed() } } }
     public var magnificationFilter = LoomLayerFilter.linear { didSet { if magnificationFilter != oldValue { filterChanged() } } }
     public var minificationFilter = LoomLayerFilter.linear { didSet { if minificationFilter != oldValue { filterChanged() } } }
     public var isGeometryFlipped = false { didSet { if isGeometryFlipped != oldValue { changed() } } }
