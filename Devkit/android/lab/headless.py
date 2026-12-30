@@ -123,6 +123,6 @@ s = original(bridge / "page.rs")
 put(bridge / "page.rs", measure_page(s) + (lab / "targets.rs").read_text())
 manifest = gpui / "Cargo.toml"
 s = original(manifest).replace('"gpui/test-support",', '"gpui/test-support", "gpui/frame-stages",')
-s = s.replace('features = ["event", "fs"]', 'features = ["event", "fs", "time"]').replace("[dependencies]\n", '[dependencies]\nserde_json = "1"\n')
+s = s.replace('features = ["event", "fs"]', 'features = ["event", "fs", "time"]').replace("[dependencies]\n", '[dependencies]\nanyhow = "1"\nserde_json = "1"\n')
 mac = """[target.'cfg(target_os = "macos")'.dependencies]"""
 put(manifest, s + mac + '\nrustix = { version = "1", features = ["time"], optional = true }\nlog = { version = "0.4", optional = true }\n')
