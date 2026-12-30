@@ -7,10 +7,8 @@ enum LoomPipelinePolicy {
     }
 
     static func textPreparationPlan(alreadyStarted: Bool, document: Document) -> Bool? {
-        guard !alreadyStarted, document.nodes.contains(where: { $0.kind == .text }) else { return nil }
-        return document.nodes.contains { node in
-            node.kind == .text && node.props.contains { $0.key == .fontWeight || $0.key == .font }
-        }
+        guard !alreadyStarted, document.has(.text) else { return nil }
+        return document.hasStyledText
     }
 
     static func shouldUpdateScale(current: CGFloat, next: CGFloat) -> Bool { current != next }

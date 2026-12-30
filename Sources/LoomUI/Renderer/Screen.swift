@@ -241,7 +241,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if !child.isDrawn(with: frameRoot ?? self) {
                 if !child.permitsPresentation { child.bindPrivateText(time); continue }
                 let roots = raised.values.compactMap { $0.screen === child ? $0.presented?.element : nil }
-                child.presentsMedia = child.document.nodes.contains { $0.kind == .media }
+                child.presentsMedia = child.document.has(.media)
                 if child.hasFireTimer || child.presentsMedia { child.supplyTimerWall([.list(child.hostedPage?.handles(roots).map { .int($0.id) } ?? [])]) }
                 guard child.updateHostedPage(child.size, scale: scale, time: time) == nil else { continue }
                 if child.presentsMedia, let id = child.hostedPage?.handle { children.append(("\u{1f}\(handle):\(name)", id, 0, true)) }
@@ -338,7 +338,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var usesWheelFrames: Bool { drawsRustPage && hostedPage?.wheelFrames == true }
 
     private var hearsSwiftPointer: Bool {
-        !nested.isEmpty || hoveredChild != nil || scenes != nil || document.uses(.physics, .tooltip, .selectable) || document.memoized("swiftHover") { document.nodes.contains { [.chartPreview, .chartLegend, .segments].contains($0.kind) } }
+        !nested.isEmpty || hoveredChild != nil || scenes != nil || document.uses(.physics, .tooltip, .selectable) || [.chartPreview, .chartLegend, .segments].contains { document.has($0) }
     }
 
     var needsSwiftLayout: Bool { scenes != nil || runtime.hasBusy || runtime.hasGeometryBindings || document.uses(.onChangeOf, .onAppear, .onDisappear) }
@@ -941,7 +941,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private var presentsMedia = false
-    private lazy var hasFireTimer = document.nodes.contains { $0.kind == .fireTimer }
+    private lazy var hasFireTimer = document.has(.fireTimer)
     private func supplyTimerWall(_ roots: [Value] = []) {
         runtime.dirty = true
         _ = runtime.handle?.observe([.string("timerWall"), .double(painter.wall())] + roots)

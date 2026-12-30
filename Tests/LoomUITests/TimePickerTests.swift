@@ -382,7 +382,7 @@ final class TimePickerTests: XCTestCase {
 
     func testTheHostPassesTabAndArrowsToTheFocusedFieldOnly() throws {
         let (w, view) = try make()
-        XCTAssertTrue(view.runtime.document.hasKeyFields)
+        XCTAssertTrue(view.runtime.document.has(.timePicker))
         XCTAssertFalse(view.keyFieldTakes(48))
         XCTAssertTrue(view.focusField(id: "t"))
         XCTAssertEqual([48, 123, 124, 36, 53, 18, 125].map { view.keyFieldTakes($0) }, [true, true, true, false, false, false, false])

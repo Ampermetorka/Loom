@@ -46,7 +46,6 @@ final class ViewAppearanceTests: XCTestCase {
             view.updateNow()
             XCTAssertNil(view.activeLazyAppearances)
         }
-        XCTAssertEqual(plain.usedPropScans, 1)
 
         let watched = try LoomCompiler.compile("state log = []\nVStack { Text(\"a\").onAppear { log = log + [\"in\"] }.id(\"a\") }")
         for _ in 0..<2 {
@@ -55,6 +54,5 @@ final class ViewAppearanceTests: XCTestCase {
             XCTAssertNotNil(view.activeLazyAppearances)
             XCTAssertEqual((view.runtime.value(of: "log")?.asList ?? []).map { $0.text }, ["in"])
         }
-        XCTAssertEqual(watched.usedPropScans, 1)
     }
 }

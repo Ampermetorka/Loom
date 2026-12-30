@@ -580,6 +580,7 @@ private struct DocumentTables {
         let used = word()
         if used != .max { facts.uses = (0..<Int(used)).map { _ in (count(), UInt8(truncatingIfNeeded: word())) } }
         facts.kinds = UInt64(word()) | UInt64(word()) << 32
+        facts.properties = (0..<Int(LOOM_PROPERTY_WORDS)).map { _ in word() }
         return Document(title: title, state: state, linked: expressions, actions: actions, nodes: nodes, root: root, functions: functions,
                         handlers: handlers, sources: sources, meta: meta, vectors: vectors, bundledBytes: limits.retainsBinary && bytes.count <= 1 << 20 ? bytes : nil, nodeFacts: facts)
     }

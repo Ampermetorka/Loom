@@ -42,9 +42,8 @@ final class UsedModifiersTests: XCTestCase {
         XCTAssertFalse(document.uses())
     }
 
-    func testViewsOfOneDocumentShareOneWalk() throws {
+    func testViewsOfOneDocumentGetTheSameAnswers() throws {
         let document = try LoomCompiler.compile(Self.source)
-        XCTAssertEqual(document.usedPropScans, 0)
         let copy = document
         for _ in 0..<3 {
             XCTAssertFalse(document.hasRowPins)
@@ -53,17 +52,13 @@ final class UsedModifiersTests: XCTestCase {
             XCTAssertEqual(document.containerTransitionNodes.filter { $0 }.count, 1)
             XCTAssertTrue(copy.uses(.sticky))
         }
-        XCTAssertEqual(document.usedPropScans, 1)
-        XCTAssertEqual(copy.usedPropScans, 1)
     }
 
     func testAppearanceHandlersComeFromTheSharedWalk() throws {
         for (modifier, expected) in [("onAppear { n = 1 }", true), ("onDisappear { n = 1 }", true), ("onTap { n = 1 }", false)] {
             let document = try LoomCompiler.compile("state n = 0\nVStack { Text(\"a\").\(modifier) }")
             for _ in 0..<3 { XCTAssertEqual(document.hasAppearanceHandlers, expected, modifier) }
-            XCTAssertEqual(document.usedPropScans, 1, modifier)
             XCTAssertFalse(document.hasRowPins)
-            XCTAssertEqual(document.usedPropScans, 1, modifier)
         }
     }
 
@@ -81,7 +76,6 @@ final class UsedModifiersTests: XCTestCase {
         XCTAssertFalse(old.uses(.blend))
         XCTAssertEqual(old.contentTransitionNodes.filter { $0 }.count, 2)
         let decoded = try Document(data: edited.encoded())
-        XCTAssertEqual(decoded.usedPropScans, 0)
         XCTAssertEqual(walkedKeys(decoded), Set(PropKey.allCases.filter { decoded.uses($0) }))
     }
 
@@ -111,7 +105,6 @@ final class UsedModifiersTests: XCTestCase {
                 if !right { lock.lock(); wrong += 1; lock.unlock() }
             }
             XCTAssertEqual(wrong, 0)
-            XCTAssertEqual(document.usedPropScans, 1)
         }
     }
 

@@ -118,6 +118,26 @@ fn every_counted_modifier_has_the_answer_of_a_walk_over_the_nodes() {
 }
 
 #[test]
+fn a_document_says_which_properties_it_sets_and_which_text_has_its_own_font() {
+    use super::node_facts::STYLED_TEXT;
+    let marked = |source: &str| {
+        let document = compiled(source);
+        let bytes = document.encoded().unwrap();
+        let decoded = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        let words = super::tables::tail(&decoded);
+        let set: BTreeSet<u16> = (0..(words.len() - 2) as u16 * 32)
+            .filter(|&key| words[2 + usize::from(key / 32)] & 1 << (key % 32) != 0)
+            .collect();
+        let walked: BTreeSet<u16> =
+            document.nodes.iter().flat_map(|node| node.props.iter().map(|prop| prop.key as u16)).collect();
+        assert_eq!(set, walked, "{source}");
+        super::node_facts::nodes(&decoded).iter().filter(|&&facts| facts & STYLED_TEXT != 0).count()
+    };
+    assert_eq!(marked("VStack { Text(\"a\") Image(\"b\").font(.title).onTap { } }"), 0);
+    assert_eq!(marked("VStack { Text(\"a\").font(.title) Text(\"b\").fontWeight(.bold) Text(\"c\") }"), 2);
+}
+
+#[test]
 fn a_secure_field_marks_the_slot_it_writes() {
     let document = compiled(concat!(
         "state password = \"\"\nstate name = \"\"\nstate hidden = true\n",

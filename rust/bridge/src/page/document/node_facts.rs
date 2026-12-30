@@ -21,6 +21,7 @@ pub(crate) const HOLDS_SCROLLS: u32 = 1 << 9;
 pub(crate) const ROWS_SIZED: u32 = 1 << 10;
 pub(crate) const ROW_KEY_IS_LOCAL: u32 = 1 << 11;
 pub(crate) const LIVE_SCROLL_STYLE: u32 = 1 << 12;
+pub(crate) const STYLED_TEXT: u32 = 1 << 13;
 
 /// What the properties of one node say, before the kind of the node is looked at.
 const APPEARS: u32 = 1 << 16;
@@ -28,6 +29,7 @@ const TIP: u32 = 1 << 17;
 const CONTENT: u32 = 1 << 18;
 const CHANGING: u32 = 1 << 19;
 const SCROLLS: u32 = 1 << 20;
+const FONT: u32 = 1 << 21;
 
 /// Looked up by the property key: a document is decoded on every first use, so each node is read once.
 static BY_KEY: [u32; 512] = {
@@ -47,6 +49,8 @@ static BY_KEY: [u32; 512] = {
     facts[PropKey::BeginTime as usize] = TIMED;
     facts[PropKey::Cube as usize] = CUBE;
     facts[PropKey::PointerTransform as usize] = TILTS;
+    facts[PropKey::Font as usize] = FONT;
+    facts[PropKey::FontWeight as usize] = FONT;
     facts
 };
 
@@ -122,6 +126,9 @@ pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
             marked |= found | shape;
             let mut facts = shape
                 | found & (ANIMATES | MATCHES_GEOMETRY | TIMED | CUBE | TILTS | APPEARS | TIP);
+            if found & FONT != 0 && Kind::from_code(node.kind) == Some(Kind::Text) {
+                facts |= STYLED_TEXT;
+            }
             if found & (CONTENT | CHANGING) != 0 {
                 facts |= match Kind::from_code(node.kind) {
                     Some(Kind::Text | Kind::Image) if found & CHANGING != 0 => CHANGES_CONTENT,

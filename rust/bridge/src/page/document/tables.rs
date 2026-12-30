@@ -394,11 +394,21 @@ pub(crate) fn validate(input: &[u8], limits: ReadLimits, mut vectors: VectorLimi
     out.finish(end)
 }
 
-/// One bit for each kind that a node has, as two words.
-pub(super) fn tail(doc: &Document<'_>) -> [u32; 2] {
+/// The kinds that the nodes have, one bit each in two words, and then the properties that they set.
+pub(super) fn tail(doc: &Document<'_>) -> [u32; 2 + PROPERTY_WORDS] {
+    let mut words = [0; 2 + PROPERTY_WORDS];
     let kinds = doc.tree.nodes.iter().fold(0u64, |kinds, node| kinds | 1 << node.kind);
-    [kinds as u32, (kinds >> 32) as u32]
+    (words[0], words[1]) = (kinds as u32, (kinds >> 32) as u32);
+    for property in &doc.tree.properties {
+        if let Some(word) = words[2..].get_mut(usize::from(property.key) / 32) {
+            *word |= 1 << (property.key % 32);
+        }
+    }
+    words
 }
+
+/// Words that hold one bit for each property key.
+const PROPERTY_WORDS: usize = 16;
 
 #[cfg(test)]
 mod tests {
@@ -449,11 +459,11 @@ mod tests {
         assert_eq!(&table[..9], &[1, 8, 0, 0, 0, 0, 0, 0, 3]);
         assert_eq!(&table[9..16], &[5, 1, 10, 3, 0xffff_fffd, u32::MAX, 0]);
         assert_eq!(&table[16..19], &[5, 1 << 31, 0]);
-        assert_eq!(&table[19..], &[7 << 8, 0, 1 << 31 | 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0]);
+        assert_eq!(&table[19..], &[7 << 8, 0, 1 << 31 | 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0, 1 << 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         input.swap(33, 34);
         assert_eq!(
             &result(read(&input))[19..],
-            &[7 << 8, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0]
+            &[7 << 8, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0, 1 << 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         );
     }
 }

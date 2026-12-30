@@ -59,7 +59,6 @@ public enum NodeKind: UInt8, CaseIterable {
     private static let kinds = (UInt8.min...UInt8.max).map(loom_style_kind_flags)
     var traits: UInt16 { Self.kinds[Int(rawValue)] }
     var hasCursor: Bool { traits & 4096 != 0 }
-    var isKeyField: Bool { traits & 256 != 0 }
     var mirrorsControl: Bool { traits & 128 != 0 }
     public var isTransparent: Bool { traits & 1 != 0 }
     public var isFieldInput: Bool { traits & 2 != 0 }
@@ -705,17 +704,9 @@ final class LoomDocumentFacts {
     }
 
     private var tooltips = Cached<Set<Int32>?>()
-    private var used = Cached<[Bool]>()
 
     func tooltipNodes(_ find: () -> Set<Int32>?) -> Set<Int32>? { lock.withLock { tooltips.get(find) } }
-    func uses(_ keys: [PropKey], _ find: () -> [Bool]) -> Bool {
-        lock.withLock {
-            let bits = used.value ?? used.get(find)
-            return keys.contains { bits[Int($0.rawValue)] }
-        }
-    }
     var tooltipScans: Int { lock.withLock { tooltips.scans } }
-    var usedPropScans: Int { lock.withLock { used.scans } }
 
     private var memos: [String: Any] = [:]
 
@@ -739,6 +730,7 @@ struct LoomNodeFacts {
     let secrets: Set<Int>
     var uses: [(Int, UInt8)]? = nil
     var kinds: UInt64 = 0
+    var properties: [UInt32] = []
 }
 
 struct LoomNodeFactsBox: Hashable {
@@ -836,16 +828,13 @@ public struct Document: Hashable {
     public func memoized<T>(_ key: String, _ make: () -> T) -> T { facts.facts.memo(key, make) }
 
     public func uses(_ keys: PropKey...) -> Bool {
-        facts.facts.uses(keys) {
-            var used = [Bool](repeating: false, count: PropKey.flags.count)
-            for node in nodes { for prop in node.props { used[Int(prop.key.rawValue)] = true } }
-            return used
-        }
+        let set = nodeFacts.properties
+        return keys.contains { Int($0.rawValue / 32) < set.count && set[Int($0.rawValue / 32)] & 1 << ($0.rawValue % 32) != 0 }
     }
 
-    package func has(_ kind: NodeKind) -> Bool { nodeFacts.kinds & 1 << kind.rawValue != 0 }
+    package var hasStyledText: Bool { nodeFacts.flags.contains { $0 & UInt32(LOOM_NODE_STYLED_TEXT) != 0 } }
 
-    package var usedPropScans: Int { facts.facts.usedPropScans }
+    package func has(_ kind: NodeKind) -> Bool { nodeFacts.kinds & 1 << kind.rawValue != 0 }
 
     var nodeFacts: LoomNodeFacts {
         decoded.facts ?? memoized("nodeFacts") {
@@ -895,8 +884,6 @@ public struct Document: Hashable {
 }
 
 extension Document {
-    public var hasKeyFields: Bool { nodes.contains { $0.kind.isKeyField } }
-
     var functionUses: [(String, LoomFunction.Kind?)]? {
         nodeFacts.uses?.map { (functions[$0.0], LoomFunction.Kind(rawValue: $0.1)) }
     }
