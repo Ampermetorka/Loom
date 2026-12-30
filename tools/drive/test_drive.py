@@ -26,6 +26,14 @@ class DriverTests(unittest.TestCase):
         malicious = dict(output[0], role="button\nOther", text="one\u2028two")
         self.assertEqual(len(drive.describe(malicious).splitlines()), 1)
 
+    def test_incomplete_steps_report_only_the_format_error(self):
+        steps = '[{"type":["code","581937"]}'
+        error = subprocess.run([sys.executable, "-B", drive.__file__, "page.loom", "--steps", steps],
+                               capture_output=True, text=True)
+        self.assertEqual(error.returncode, 2)
+        self.assertIn("--steps", error.stderr)
+        self.assertNotIn("581937", error.stderr)
+
     def test_ambiguous_target(self):
         row = dict(id="save", visible=True, path="@0")
         with self.assertRaisesRegex(ValueError, "ambiguous"):
@@ -204,9 +212,29 @@ class DesktopTests(unittest.TestCase):
         if error:
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(error, result.stderr)
+            return result.stderr
         else:
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
+
+    def test_typing_into_a_secure_code_field(self):
+        page = '''
+state pin = ""
+state show = true
+VStack {
+    if show { CodeField(count: 6, code: $pin).secure(true).id("pin") }
+    Text("Copy " + pin).id("echo")
+    Button("Done") { show = false }.id("done")
+}
+'''
+        report = self.run_page(page, dict(type=["pin", "58"]), dict(type=["pin", "1937"]), dict(press="done"))
+        self.assertEqual([step["action"] for step in report["steps"]], ["type", "type", "press"])
+        self.assertNotIn("Copy 58", json.dumps(report))
+        self.assertNotIn("581937", json.dumps(report))
+
+    def test_type_errors_identify_the_step_and_omit_the_input(self):
+        error = self.run_page('Text("Ready")', dict(type=["absent", "581937"]), error="step 1")
+        self.assertNotIn("581937", error)
 
     def test_mock(self):
         report = self.run_page('''

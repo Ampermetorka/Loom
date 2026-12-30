@@ -253,11 +253,11 @@ impl Screen<'_> {
         if kind == NodeKind::CodeField as u8 {
             return self.type_code(i, input, secret);
         }
-        if kind == NodeKind::KeyEntry as u8 {
-            return self.type_key_entry(i, input);
-        }
         if secret {
             return self.type_secret_text(i, input);
+        }
+        if kind == NodeKind::KeyEntry as u8 {
+            return self.type_key_entry(i, input);
         }
         let mut text = self.text(i);
         text.push_str(input);
@@ -525,7 +525,10 @@ impl Screen<'_> {
                     .is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()));
                 steps::typing(id, kind, secret, self.flag(i, PropKey::Disabled))?;
                 plan.check_target()?;
-                if !self.type_into(i, kind, secret, plan.text)? {
+                let typed = self.with_input_privacy(i, plan.text, |screen| {
+                    screen.type_into(i, kind, secret, plan.text)
+                })?;
+                if !typed {
                     return Err(format!(
                         "cannot type into #{id}: it has no text: $binding or onChange, or its secret field is not on screen"
                     ));

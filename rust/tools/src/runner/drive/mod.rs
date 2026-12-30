@@ -247,90 +247,6 @@ pub(super) fn bounds(screen: &Screen<'_>) -> Frame {
     }
 }
 
-fn secrets(screen: &Screen<'_>) -> Vec<String> {
-    let mut slots = super::profile::secret_slots(screen.doc);
-    for i in 0..screen.runtime.instances().len() {
-        if screen.flag(i, PropKey::Secure)
-            && let Some(slot) = screen
-                .prop(i, PropKey::Binding)
-                .or_else(|| screen.prop(i, PropKey::Text))
-                .and_then(|p| p.binding)
-                .map(|s| s.0 as usize)
-            && slot < screen.doc.state.len()
-        {
-            slots.insert(slot);
-        }
-    }
-    for node in &screen.doc.nodes {
-        if node.kind == NodeKind::TextField
-            && node.props.iter().any(|p| {
-                p.key == PropKey::Secure
-                    && !matches!(&p.value, loom_compiler::PropValue::Constant(v) if !v.is_truthy())
-            })
-            && let Some(slot) = node.props.iter().rev().find_map(|p| match (p.key, &p.value) {
-                (PropKey::Text, loom_compiler::PropValue::Binding(slot)) => Some(*slot as usize),
-                _ => None,
-            })
-            && slot < screen.doc.state.len()
-        {
-            slots.insert(slot);
-        }
-    }
-    slots
-        .into_iter()
-        .filter_map(|slot| {
-            let loom_runtime::model::Value::String(id) = screen.runtime.state().get(slot)? else {
-                return None;
-            };
-            let s = screen.runtime.values().string(*id).ok()?;
-            (!s.is_empty()).then(|| s.to_owned())
-        })
-        .collect()
-}
-pub(super) fn hides(secrets: &[String], text: &str) -> bool {
-    !text.is_empty()
-        && secrets.iter().any(|secret| {
-            text == secret
-                || (text.contains(secret.as_str())
-                    && loom_strings::characters(secret).nth(2).is_some())
-        })
-}
-pub(super) fn redact_value(secrets: &[String], value: Value) -> Value {
-    if secrets.is_empty() {
-        return value;
-    }
-    match value {
-        Value::String(text) if hides(secrets, &text) => Value::string("<redacted>"),
-        Value::List(items) => Value::list(
-            items
-                .iter()
-                .map(|item| redact_value(secrets, item.clone()))
-                .collect(),
-        ),
-        Value::Record(fields) => {
-            let mut next = 0;
-            Value::Record(Record::from_pairs(fields.iter().map(|(name, item)| {
-                let name = if hides(secrets, name) {
-                    loop {
-                        next += 1;
-                        let label = if next == 1 {
-                            "<redacted>".to_owned()
-                        } else {
-                            format!("<redacted {next}>")
-                        };
-                        if fields.get(&label).is_none() {
-                            break label.into();
-                        }
-                    }
-                } else {
-                    name.clone()
-                };
-                (name, redact_value(secrets, item.clone()))
-            })))
-        }
-        value => value,
-    }
-}
 fn rows(screen: &mut Screen<'_>) -> Result<Vec<Row>, String> {
     let query = Query {
         limit: 5000,
@@ -371,8 +287,8 @@ pub(super) fn inspected_rows(
     query: &Query<'_>,
 ) -> Result<Vec<Row>, String> {
     let drawn = screen.drawn()?;
-    let secrets = secrets(screen);
-    let redact = |s: &str| hides(&secrets, s);
+    let secrets = screen.redactor();
+    let redact = |s: &str| secrets.hides(s);
     let mut result = Vec::<Row>::new();
     let nodes = screen.runtime.instances();
     let mut tree = Vec::<Place>::with_capacity(nodes.len().min(query.limit));
@@ -469,7 +385,7 @@ pub(super) fn inspected_rows(
         }
         for (name, key) in [("id", PropKey::Id), ("role", PropKey::AccessibilityRole)] {
             let v = string(screen, i, key);
-            if !v.is_empty() {
+            if !v.is_empty() && !redact(&v) {
                 fields.set(name, Value::string(&v))
             }
         }
@@ -510,7 +426,7 @@ pub(super) fn inspected_rows(
                     v => v,
                 };
                 if value.as_str().is_none_or(|s| !redact(s)) {
-                    fields.set("value", redact_value(&secrets, value))
+                    fields.set("value", secrets.value(value))
                 }
             }
         }
@@ -904,7 +820,11 @@ mod tests {
             ("first hidden".into(), Value::Int(3)),
             ("second hidden".into(), Value::Int(4)),
         ]));
-        let output = redact_value(&["hidden".into()], input);
+        let output = crate::runner::run::Redactor {
+            secrets: vec!["hidden".into()],
+            ..Default::default()
+        }
+        .value(input);
         let fields = output.as_record().unwrap();
         assert_eq!(fields.len(), 4);
         assert_eq!(fields.get("<redacted>"), Some(&Value::Int(1)));
@@ -934,7 +854,11 @@ mod tests {
                 ]),
             ),
         ]));
-        let redacted = redact_value(&secrets, input);
+        let redacted = crate::runner::run::Redactor {
+            secrets,
+            ..Default::default()
+        }
+        .value(input);
         assert!(!crate::protocol::printed(&redacted).contains("hunter2"));
         let record = redacted.as_record().unwrap();
         assert_eq!(record.get("safe").and_then(Value::as_str), Some("visible"));

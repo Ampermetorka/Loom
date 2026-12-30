@@ -171,13 +171,13 @@ pub(crate) fn secrets(mut input: &[i32], flags: &mut [u8]) -> bool {
         let Some(length) = usize::try_from(*count).ok().and_then(|n| n.checked_mul(3)) else { return false };
         let Some((props, rest)) = rest.split_at_checked(length) else { return false };
         input = rest;
-        if kind != Kind::TextField {
+        if !matches!(kind, Kind::TextField | Kind::CodeField | Kind::TokenField | Kind::KeyEntry) {
             continue;
         }
         let mut slot = None;
         let mut secure = false;
         for p in props.chunks_exact(3) {
-            if p[0] == PropKey::Binding as i32 && p[1] == 1 {
+            if [PropKey::Binding as i32, PropKey::Text as i32].contains(&p[0]) && p[1] == 1 {
                 slot = usize::try_from(p[2]).ok();
             }
             if p[0] == PropKey::Secure as i32 {
@@ -463,6 +463,18 @@ pub(crate) fn function_uses(_: u64, source: &[u8]) -> LoomBridgeAnswer {
         }
         Some(writer.0)
     })
+}
+
+#[test]
+fn secure_inputs_keep_their_bound_slots_after_removal() {
+    for kind in [Kind::CodeField, Kind::TokenField, Kind::KeyEntry] {
+        for key in [PropKey::Binding, PropKey::Text] {
+            let props = [kind as i32, 2, key as i32, 1, 0, PropKey::Secure as i32, 0, 1];
+            let mut flags = [0];
+            assert!(secrets(&props, &mut flags));
+            assert_eq!(flags, [1]);
+        }
+    }
 }
 
 #[test]

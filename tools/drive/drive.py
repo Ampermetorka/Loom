@@ -36,6 +36,13 @@ def decode(value):
     return json.loads(value, parse_constant=lambda n: int(n))
 
 
+def json_argument(value):
+    try:
+        return decode(value)
+    except (ValueError, RecursionError):
+        raise argparse.ArgumentTypeError("expected JSON") from None
+
+
 def controls(rows):
     parents = []
     for row in rows:
@@ -255,7 +262,8 @@ def drive(command, setup, steps, frames=False, focus=None, motion=None, replay=N
                     if motion:
                         trace = measure(session, start, motion, index == len(steps)-1)
                 except ValueError as error:
-                    raise ValueError(f"step {index + 1} {quote(step)} failed, {error}") from error
+                    action = "type" if isinstance(step, dict) and "type" in step else quote(step)
+                    raise ValueError(f"step {index + 1} {action} failed, {error}") from error
                 after = list(summary(session.rows, frames))
                 remaining = collections.Counter(r["id"] for r in current) - collections.Counter(r["id"] for r in after)
                 before = collections.Counter(map(quote, current))
@@ -346,10 +354,10 @@ def main(argv=None, host=None, root=None):
     else:
         parser.add_argument("--prelude", type=Path)
 
-    parser.add_argument("--state", type=decode, default={})
-    parser.add_argument("--data", type=decode, default={}, help="JSON mock library responses by function name")
-    parser.add_argument("--strings", type=decode, default={})
-    parser.add_argument("--steps", type=decode, default=[],
+    parser.add_argument("--state", type=json_argument, default={})
+    parser.add_argument("--data", type=json_argument, default={}, help="JSON mock library responses by function name")
+    parser.add_argument("--strings", type=json_argument, default={})
+    parser.add_argument("--steps", type=json_argument, default=[],
                         help='JSON steps, e.g. [{"type":["name","Sam"]},{"press":"save"}]. '
                         'Use press, type, choose, toggle, focus, menu, scrollTo, drag, key, back, waitFor or advance.')
     parser.add_argument("--size", help="WIDTHxHEIGHT in points")
@@ -360,7 +368,7 @@ def main(argv=None, host=None, root=None):
     parser.add_argument("--duration", type=int, default=1000, help="virtual ms to sample, 100 to 2000")
     parser.add_argument("--strip", help="save five replayed frames of the last action in a new SVG")
     parser.add_argument("--still", action="append", default=[], help="id expected to stay still, repeatable")
-    parser.add_argument("--interrupt", type=decode, default={}, help="step to interrupt the last movement")
+    parser.add_argument("--interrupt", type=json_argument, default={}, help="step to interrupt the last movement")
     parser.add_argument("--interrupt-at", type=int, default=0, help="virtual ms before interruption, default halfway")
     parser.add_argument("--check", action="store_true", help="run with generated data and report rows that jump, "
                         "pictures that flash and drawing for nothing")

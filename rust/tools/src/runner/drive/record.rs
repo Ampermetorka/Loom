@@ -365,11 +365,7 @@ fn validate_screen(document: &loom_compiler::Document, seconds: i64) -> Result<(
 
 fn has_live_secret(screen: &Screen<'_>) -> bool {
     (0..screen.runtime.instances().len()).any(|i| {
-        screen.flag(i, PropKey::Secure)
-            && screen
-                .prop(i, PropKey::Binding)
-                .and_then(|p| p.binding)
-                .is_some_and(|s| (s.0 as usize) < screen.doc.state.len())
+        screen.flag(i, PropKey::Secure) || !super::string(screen, i, PropKey::SecretField).is_empty()
     })
 }
 

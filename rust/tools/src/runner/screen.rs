@@ -44,7 +44,7 @@ use loom_runtime::{
     session::{EvaluatedProperty, Event, Input, Session},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     rc::Rc,
     sync::{
         Arc,
@@ -210,6 +210,7 @@ pub(super) struct Screen<'a> {
     pub opened: std::time::Instant,
     observer: Option<Observer>,
     pub styles: Option<&'a TextStyles>,
+    private_edits: BTreeSet<usize>,
     pub(super) secret_values: std::collections::HashMap<InstanceId, String>,
 }
 
@@ -427,6 +428,7 @@ impl Screen<'_> {
                 opened: std::time::Instant::now(),
                 observer: p.observer.clone(),
                 styles,
+                private_edits: BTreeSet::new(),
                 secret_values: std::collections::HashMap::new(),
             };
             match surface.rows {
@@ -643,12 +645,61 @@ impl Screen<'_> {
         journal.fault(message);
         Ok(())
     }
-    fn hide_secrets(&self, journal: &Log) {
-        let secure = |i: &usize| self.flag(*i, PropKey::Secure);
-        let bound = |i| Some(self.prop(i, PropKey::Binding)?.binding?.0 as usize);
-        let shown = (0..self.runtime.instances().len()).filter(secure);
-        let fixed = super::profile::secret_slots(self.doc);
-        journal.hide(shown.filter_map(bound).chain(fixed))
+    fn secret_slots(&self) -> BTreeSet<usize> {
+        let mut slots = super::profile::secret_slots(self.doc);
+        slots.extend(&self.private_edits);
+        for i in 0..self.runtime.instances().len() {
+            if self.flag(i, PropKey::Secure)
+                && let Some(slot) = [PropKey::Binding, PropKey::Text]
+                    .iter()
+                    .find_map(|&key| self.prop(i, key)?.binding)
+            {
+                slots.insert(slot.0 as usize);
+            }
+        }
+        slots
+    }
+    pub(super) fn redactor(&self) -> super::run::Redactor {
+        super::run::Redactor {
+            typed: !self.private_edits.is_empty(),
+            ..super::run::Redactor::from_slots(
+                self.runtime.values(),
+                self.runtime.state(),
+                self.secret_slots().into_iter(),
+            )
+        }
+    }
+    pub(super) fn with_input_privacy<T>(
+        &mut self,
+        i: usize,
+        input: &str,
+        edit: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if input.is_empty() || !self.flag(i, PropKey::Secure) {
+            return edit(self);
+        }
+        let code = self.runtime.instances()[i].kind == loom_compiler::NodeKind::CodeField as u8;
+        let before = self.runtime.state().to_vec();
+        if let Some(log) = &self.journal {
+            log.editing(true);
+        }
+        let result = edit(self);
+        let values = self.runtime.values();
+        for (slot, (old, new)) in before.iter().zip(self.runtime.state()).enumerate() {
+            if old != new
+                && let loom_runtime::model::Value::String(id) = new
+                && let Ok(text) = values.string(*id)
+                && !text.is_empty()
+                && (code || text.contains(input) || input.contains(text))
+            {
+                self.private_edits.insert(slot);
+            }
+        }
+        if let Some(log) = &self.journal {
+            log.editing(false);
+            log.hide(self.secret_slots().into_iter());
+        }
+        result
     }
     fn collect(&mut self) -> Result<(), String> {
         self.collect_from(0)
@@ -657,7 +708,7 @@ impl Screen<'_> {
         let mut immediate = Vec::new();
         for _ in 0..10000 {
             if let Some(journal) = &self.journal {
-                self.hide_secrets(journal)
+                journal.hide(self.secret_slots().into_iter())
             }
             self.collect_effects(known, &mut immediate)?;
             known = 0;

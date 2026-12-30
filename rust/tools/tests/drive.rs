@@ -1244,3 +1244,36 @@ VStack(spacing: 8) {
         }
     }
 }
+
+#[test]
+fn typing_reports_only_actions_and_targets_after_a_field_disappears_or_fails() {
+    let dir = support::Folder::new();
+    let file = dir.join("typing.loom");
+    fs::write(&file, r#"state pin = ""
+state show = true
+VStack {
+    if show { CodeField(count: 6, code: $pin).secure(true).id("pin") }
+    Text("Copy " + pin).id("echo")
+    Button("Done") { show = false }.id("done")
+    CodeField(count: 6).secretField("locked").disabled(true).id("locked")
+}"#).unwrap();
+    for steps in [
+        r#"[{"type":["pin","58"]},{"type":["pin","1937"]},{"press":"done"}]"#,
+        r#"[{"type":["locked","581937"]}]"#,
+        r#"[{"type":["absent","581937"]}]"#,
+    ] {
+        for json in [false, true] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_loom-tools"));
+            command.arg("drive").arg(&file).args(["--steps", steps]);
+            if json {
+                command.arg("--json");
+            }
+            let output = command.output().unwrap();
+            assert_eq!(output.status.success(), steps.contains("done"));
+            for bytes in [output.stdout, output.stderr] {
+                let message = String::from_utf8_lossy(&bytes);
+                assert!(!message.contains("581937") && !message.contains("Copy 58"));
+            }
+        }
+    }
+}

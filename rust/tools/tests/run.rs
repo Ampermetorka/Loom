@@ -435,3 +435,38 @@ fn run_loads_sidecar_libraries_json() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn journal_keeps_typing_private_for_bindings_and_change_handlers() {
+    let root = std::env::temp_dir().join(format!("loom-run-typing-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let page = root.join("typing.loom");
+    let journal = root.join("journal.json");
+    fs::write(&page, r#"state pin = ""
+state amount = ""
+state token = ""
+state visible = true
+VStack {
+    if visible {
+        CodeField(count: 6, code: $pin).secure(true).id("pin")
+        TokenField("To", text: $token, tokens: []).secure(true).id("query")
+        KeyEntry(text: amount, selection: [0,0]).secure(true).onChange { amount += newValue.text }.id("entry")
+        CodeField(count: 6).secretField("code").onChange { emit("length", newValue.length) }.id("code")
+    }
+    Button("Done") { visible = false }.id("done")
+    Button("Read") { emit("read", pin, token, amount) }.id("read")
+}"#).unwrap();
+    fs::write(root.join("typing.mock.json"), r#"{"scenarios":{"input":{"actions":[
+        {"type":["pin","581937"]},{"type":["query","TestWord"]},{"type":["entry","659287"]},
+        {"type":["code","473176"]},{"tap":"done"},{"tap":"read"}]}}}"#).unwrap();
+    command(&[
+        page.display().to_string(), "--scenario".into(), "input".into(),
+        "--journal".into(), journal.display().to_string(),
+    ], Fonts::Fixed).unwrap();
+    let text = fs::read_to_string(journal).unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert!(text.contains("read") && text.contains("length") && text.contains("<redacted>"));
+    for value in ["581937", "TestWord", "659287", "473176"] {
+        assert!(!text.contains(value));
+    }
+}

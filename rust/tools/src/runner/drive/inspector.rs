@@ -13,6 +13,7 @@ use crate::{
     arguments::{Arguments, OPTIONS},
     files,
     inspector::{Command, Error, Incoming, Server},
+    protocol::Fields,
     runner::Fonts,
     scenario::Scenario,
 };
@@ -1215,7 +1216,10 @@ fn found(screen: &mut Screen<'_>, id: Option<&str>, text: Option<&str>) -> Resul
         let visible = row.fields.as_record().is_some_and(|r| {
             r.get("visible").is_some_and(Value::is_truthy)
         });
-        visible && !secure(screen, row) && screen.text(row.index).contains(text)
+        visible
+            && !secure(screen, row)
+            && row.fields.string("text") != Some("<redacted>")
+            && screen.text(row.index).contains(text)
     }))
 }
 

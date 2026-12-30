@@ -265,9 +265,14 @@ fn run_at_scale(
                         .cloned()
                         .collect::<Vec<_>>();
                     session.effects.clear();
-                    let action = session
-                        .act(step)
-                        .map_err(|e| format!("step {n} {} failed, {e}", json(step)))?;
+                    let action = session.act(step).map_err(|e| {
+                        let action = if step.as_record().is_some_and(|r| r.get("type").is_some()) {
+                            "type".into()
+                        } else {
+                            json(step)
+                        };
+                        format!("step {n} {action} failed, {e}")
+                    })?;
                     findings.extend(
                         super::validation::all(session.screen, &session.rows)
                             .into_iter()

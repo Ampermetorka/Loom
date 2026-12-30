@@ -62,7 +62,7 @@ public struct LoomRedactor {
 
     public func text(_ s: String) -> String {
         guard !s.isEmpty, !secrets.isEmpty else { return s }
-        for secret in secrets where s == secret || (secret.count >= 3 && s.contains(secret)) {
+        for secret in secrets where s == secret || ((secret.count >= 3 || secret.allSatisfy(\.isNumber)) && s.contains(secret)) {
             return LoomRustSession.redacted
         }
         return s

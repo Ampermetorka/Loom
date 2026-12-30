@@ -103,7 +103,12 @@ pub(super) fn secret_slots(document: &Document) -> BTreeSet<usize> {
     document
         .nodes
         .iter()
-        .filter(|node| node.kind == NodeKind::TextField)
+        .filter(|node| {
+            matches!(
+                node.kind,
+                NodeKind::TextField | NodeKind::CodeField | NodeKind::TokenField | NodeKind::KeyEntry
+            )
+        })
         .filter(|node| {
             node.props.iter().any(|prop| {
                 prop.key == PropKey::Secure
@@ -115,7 +120,9 @@ pub(super) fn secret_slots(document: &Document) -> BTreeSet<usize> {
                 .iter()
                 .rev()
                 .find_map(|prop| match (prop.key, &prop.value) {
-                    (PropKey::Binding, PropValue::Binding(slot)) => Some(*slot as usize),
+                    (PropKey::Binding | PropKey::Text, PropValue::Binding(slot)) => {
+                        Some(*slot as usize)
+                    }
                     _ => None,
                 })
         })
