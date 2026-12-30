@@ -75,9 +75,9 @@ impl Page {
     }
 
     fn pulse(&mut self, name: &str) {
-        let sign = [b"LPI1".to_vec(), list(&[list(&[int(0), text(name), num(self.now)])])].concat();
-        assert_eq!(loom_bridge::loom_page_point_out(self.id, sign.as_ptr(), sign.len()).state, 0);
-        self.tick();
+        let signs = list(&[list(&[int(0), text(name), num(self.now)])]);
+        let tick = [b"LPI1".to_vec(), list(&[num(self.now), signs])].concat();
+        assert_eq!(loom_bridge::loom_page_advance(self.id, tick.as_ptr(), tick.len()).state, 0);
     }
 }
 

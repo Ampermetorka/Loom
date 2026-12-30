@@ -2081,9 +2081,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let (changed, moving) = page.pointer_transform(action);
             w.byte(u8::from(changed) | (u8::from(moving) << 1))?;
         }
-        [Input::Text("shownOpacity"), way, time] => {
+        [Input::Text("shownOpacity"), way] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
-            w.put(&page.shown_opacity(id, number(time)?)?.to_le_bytes())?;
+            w.put(&page.shown_opacity(id)?.to_le_bytes())?;
         }
         [Input::Text("shownShaderFrames"), way] => {
             let id = row_ways::rows(page, &[way])?.pop()??;

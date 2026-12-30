@@ -68,8 +68,7 @@ impl Stage {
     }
 
     fn shake(&self, name: &str, whole: bool) {
-        let answer = interaction::point_out(self.id, Some(&packet(b"LPI1", &[List(&[Int(1), Text(name), Bool(whole)])])));
-        assert_eq!(answer.state, crate::DONE);
+        self.page(|live| interaction::point_out(live, &[List(&[Int(1), Text(name), Bool(whole)])]).unwrap());
     }
 
     fn shifts(&self) -> Vec<(String, f64)> {
@@ -108,8 +107,7 @@ fn sized(source: &str, size: [f64; 2]) -> Stage {
 }
 
 fn request_focus_pulse(stage: &Stage, start: f64) {
-    let data = packet(b"LPI1", &[List(&[Int(0), Text("row"), Double(start)])]);
-    assert_eq!(interaction::point_out(stage.id, Some(&data)).state, crate::DONE);
+    stage.page(|live| interaction::point_out(live, &[List(&[Int(0), Text("row"), Double(start)])]).unwrap());
 }
 
 fn center_alpha(stage: &Stage) -> f64 {

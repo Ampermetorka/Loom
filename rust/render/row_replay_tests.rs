@@ -694,8 +694,9 @@ impl HostPage {
     }
 
     fn point_out(&mut self, kind: i64, name: &str) -> bool {
-        let packet = [b"LPI1".to_vec(), list(&[list(&[int(kind), text(name), num(self.now)])])].concat();
-        let ok = loom_bridge::loom_page_point_out(self.id, packet.as_ptr(), packet.len()).state == 0;
+        let signs = list(&[list(&[int(kind), text(name), num(self.now)])]);
+        let packet = [b"LPI1".to_vec(), list(&[num(self.now), signs])].concat();
+        let ok = loom_bridge::loom_page_advance(self.id, packet.as_ptr(), packet.len()).state == 0;
         if ok {
             self.needs_render = true;
         }

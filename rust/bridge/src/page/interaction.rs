@@ -924,21 +924,10 @@ fn sign(v: Input<'_>) -> Option<(&str, Sign)> {
     })
 }
 
-pub(crate) fn point_out(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer {
-    let asked = (|| {
-        let handle = find::<PageHandle>(id)?;
-        let mut guard = handle.try_lock().ok()?;
-        let live = guard.as_mut()?;
-        packet(data?, |root| {
-            let rows = list(root)?;
-            if rows.is_empty() || rows.len() > 32 {
-                return None;
-            }
-            let signs = rows.iter().map(|&row| sign(row)).collect::<Option<Vec<_>>>()?;
-            signs.into_iter().try_for_each(|(name, sign)| live.page.point_out(name, sign)).ok()
-        })
-    })();
-    super::LoomBridgeAnswer::empty(if asked.is_some() { crate::DONE } else { crate::REFUSED })
+pub(super) fn point_out(live: &mut super::LivePage, rows: &[Input<'_>]) -> Option<()> {
+    if rows.is_empty() || rows.len() > 32 { return None; }
+    let signs = rows.iter().map(|&row| sign(row)).collect::<Option<Vec<_>>>()?;
+    signs.into_iter().try_for_each(|(name, sign)| live.page.point_out(name, sign)).ok()
 }
 
 pub(super) fn focus_key(live: &mut super::LivePage, identity: i64, key: &str, repeats: bool) -> Option<()> {

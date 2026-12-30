@@ -651,7 +651,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     func shownOpacity(of e: Element, indicator: Bool = false) -> Double? {
-        var answer = path(e).flatMap { observe(indicator ? [.string("shownIndicator"), .list($0)] : [.string("shownOpacity"), .list($0), .double(clock.now)]) }
+        var answer = path(e).flatMap { observe([.string(indicator ? "shownIndicator" : "shownOpacity"), .list($0)]) }
         return answer?.double()
     }
 
@@ -733,16 +733,10 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         let pulses = screen.focusPulses
         screen.focusPulses = []
         let signs = pulses.compactMap { pulse in pulse.target.element.map { Value.list([.int(0), .string($0.style.id), .double(pulse.start)]) } }
-        if signs.isEmpty { return tick() }
-        if pointOut(signs) { return true }
+        if tick(signs) { return true }
         let pending = pulses.filter { pulse in !screen.focusPulses.contains { $0.target === pulse.target } }
         screen.focusPulses += pending
         return false
-    }
-
-    func pointOut(_ signs: [Value]) -> Bool {
-        let packet = LoomRustPacket(.list(signs)).bytes
-        return page?.use { loom_page_point_out($0, packet, packet.count) }.state == LOOM_BRIDGE_DONE && tick()
     }
 
     func revealFocus(_ element: Element) {
@@ -807,8 +801,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return row?.count()
     }
 
-    func tick() -> Bool {
-        let packet = Array("LPI0".utf8) + (0..<8).map { UInt8(truncatingIfNeeded: now.bitPattern >> (8 * $0)) }
+    func tick(_ signs: [Value] = []) -> Bool {
+        let packet = signs.isEmpty ? Array("LPI0".utf8) + (0..<8).map { UInt8(truncatingIfNeeded: now.bitPattern >> (8 * $0)) }
+                                   : LoomRustPacket(.list([.double(now), .list(signs)])).bytes
         return page?.use { loom_page_advance($0, packet, packet.count) }.state == LOOM_BRIDGE_DONE && readMotion()
     }
 

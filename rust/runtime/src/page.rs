@@ -2762,8 +2762,8 @@ impl<'doc> Page<'doc> {
         flags
     }
 
-    pub fn shown_opacity(&self, id: crate::identity::InstanceId, time: f64) -> Option<f64> {
-        self.layout.shown_opacity(id, time)
+    pub fn shown_opacity(&self, id: crate::identity::InstanceId) -> Option<f64> {
+        self.layout.shown_opacity(id, self.surface.now)
     }
 
     pub fn shown_shader_frames(&self, id: crate::identity::InstanceId) -> u64 {

@@ -1372,15 +1372,6 @@ pub extern "C" fn loom_page_input(id: u64, commands: *const u8, length: usize) -
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_page_point_out(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(commands, length, |data| {
-            crate::page::interaction::point_out(id, data)
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn loom_page_advance(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(commands, length, |data| {
@@ -2628,8 +2619,9 @@ mod page_tests {
         assert_eq!(page.state, DONE);
         let text = |s: &str| [&[5], &(s.len() as u32).to_le_bytes()[..], s.as_bytes()].concat();
         let ask = |signs: &[Vec<u8>]| {
-            let data = packed(signs);
-            let answer = loom_page_point_out(page.id, data.as_ptr(), data.len());
+            let time = [&[4][..], &0.5f64.to_le_bytes()].concat();
+            let data = packed(&[time, list(signs)]);
+            let answer = loom_page_advance(page.id, data.as_ptr(), data.len());
             assert_eq!((answer.id, answer.length), (0, 0));
             answer.state
         };
@@ -2668,7 +2660,7 @@ mod page_tests {
             list(&[int(3), gone()]),
         ];
         assert_eq!(ask(&signs), DONE);
-        assert_eq!(shown(), (true, false, 0));
+        assert_eq!(shown(), (false, true, 1));
         advance(0.5);
         assert_eq!(shown(), (false, true, 1));
         advance(1.);

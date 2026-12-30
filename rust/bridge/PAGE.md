@@ -65,7 +65,7 @@ Optional points are [x, y] or null. LPU1 is followed by a byte indicating an exp
 
 Only the comparison host in src/border/page_tests/selection.rs supplies glyphs on request 10. A host that declines it keeps the original LPU1 layout. Desktop windows do not consume this extension. LPT1 is present while a selection exists, including a caret. It contains a copy string, u32 instance, two u32 UTF-16 offsets (start inclusive, end exclusive), the selected string and a u32 rectangle count. Each rectangle is four binary64 values (x, y, width, height) in element-local points. Strings have a u32 UTF-8 byte count. The copy string is empty except on Control+C or Command+C. Shift, Control and Command use bits 17, 18 and 20.
 
-loom_page_point_out draws the eye to an element. It takes an LPI1 list of 1 to 32 rows. Names are the ids of elements, and an unknown name is ignored. Starts are in the seconds of surface.now.
+loom_page_advance can draw attention to an element in the same clock step. Pass an LPI1 pair [now, signs], where now is a finite time in seconds and signs is a list of 1 to 32 rows. The page validates all rows before starting any effect. Names are the ids of elements, and an unknown name is ignored. Starts are in the seconds of surface.now.
 
 | Sign | Fields in order |
 |---|---|

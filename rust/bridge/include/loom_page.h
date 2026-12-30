@@ -143,7 +143,6 @@ LoomBridgeAnswer loom_page_accessibility_action(uint64_t id, uint64_t revision, 
 LoomBridgeAnswer loom_page_told(uint64_t id, bool sensitive, double x, double y, double width, double height, const uint32_t *_Nullable recited, size_t count);
 LoomBridgeAnswer loom_page_observe(uint64_t id, const uint8_t *_Nonnull request, size_t length);
 LoomBridgeAnswer loom_page_input(uint64_t id, const uint8_t *_Nonnull commands, size_t length);
-LoomBridgeAnswer loom_page_point_out(uint64_t id, const uint8_t *_Nonnull commands, size_t length);
 LoomBridgeAnswer loom_page_advance(uint64_t id, const uint8_t *_Nonnull commands, size_t length);
 
 #endif

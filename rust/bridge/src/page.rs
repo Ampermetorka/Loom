@@ -3440,7 +3440,14 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
             tick(live, now, output)
         } else {
             let result = packet(data, |root| {
-                let [settings, metrics, events, scrolls, extra @ ..] = list(root)? else {
+                let fields = list(root)?;
+                if let &[time, Input::List(signs)] = fields {
+                    let now = number(time)?;
+                    if !matches!(output, Output::Advance) || !now.is_finite() { return None; }
+                    interaction::point_out(live, signs)?;
+                    return Some(tick(live, now, output));
+                }
+                let [settings, metrics, events, scrolls, extra @ ..] = fields else {
                     return None;
                 };
                 let replies = library::Replies::read(extra)?;
