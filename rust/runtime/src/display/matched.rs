@@ -243,7 +243,12 @@ impl Matches {
         self.sampled.get(&e).copied()
     }
 
-    pub fn sample(&mut self, e: u32, origin: [f64; 2], slack: [f64; 2], lean: [f64; 2], own: Frame, curve: Option<Curve>) -> bool {
+    #[cfg(test)]
+    fn sample(&mut self, e: u32, origin: [f64; 2], slack: [f64; 2], lean: [f64; 2], own: Frame, curve: Option<Curve>) -> bool {
+        self.sample_layer(e, origin, slack, lean, [own, own], curve)
+    }
+
+    pub(super) fn sample_layer(&mut self, e: u32, origin: [f64; 2], slack: [f64; 2], lean: [f64; 2], [own, layer]: [Frame; 2], curve: Option<Curve>) -> bool {
         let frame = Frame { x: origin[0] + own.x, y: origin[1] + own.y, ..own };
         let Some((_, _, now)) = self.clock else {
             return false;
@@ -264,10 +269,10 @@ impl Matches {
             }
             let r = old.frame;
             let from = Frame {
-                x: r.origin.x - lean[0],
-                y: r.origin.y - lean[1],
-                width: r.size.width,
-                height: r.size.height,
+                x: r.origin.x - lean[0] - (layer.x - own.x),
+                y: r.origin.y - lean[1] - (layer.y - own.y),
+                width: r.size.width + (own.width - layer.width),
+                height: r.size.height + (own.height - layer.height),
             };
             let painted = Frame { x: frame.x + slack[0], y: frame.y + slack[1], ..frame };
             if painted != from || radii.is_some() {

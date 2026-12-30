@@ -799,7 +799,7 @@ impl PageLayout {
                 let moves = self.effects.get(&e).and_then(|fx| fx.motions.as_ref()).and_then(|m| m.moves());
                 let curve = moves.or_else(|| self.movers.updates.coming().map(|update| self.limits.curve(update.curve)));
                 let slack = self.scroll_slack(e, grid);
-                if self.matching.sample(e, origin, slack, lean, own, curve) {
+                if self.matching.sample_layer(e, origin, slack, lean, [own, self.layer(e, own)], curve) {
                     self.entrances.arrived(e);
                     entrance = None;
                 }
