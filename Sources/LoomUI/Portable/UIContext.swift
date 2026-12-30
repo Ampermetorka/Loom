@@ -32,6 +32,7 @@ public struct LoomUIContext {
     public var maximumElements = LoomRuntimeLimits.elements
     public var virtualizesLists = true
     public var libraries: LoomLibraries = .standard
+    public var pageRules: String?
     public var format: ((String, [Value]) -> String?)?
     public var profiler: LoomProfiler?
     public var copyText: LoomTextCopier?

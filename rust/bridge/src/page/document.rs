@@ -6,8 +6,10 @@ use loom_compiler::Builtin;
 use std::collections::HashMap;
 use loom_runtime::{
     binary::DecodeProfile,
-    document::{Document, Instruction, decode},
+    document::decode,
 };
+#[cfg(test)]
+use loom_runtime::document::{Document, Instruction};
 #[cfg(test)]
 use loom_runtime::model::{ExprId, PropertyValue};
 
@@ -271,57 +273,9 @@ pub(crate) fn lists(_: u64, source: &[u8]) -> LoomBridgeAnswer {
 }
 
 pub(crate) fn function_uses(_: u64, source: &[u8]) -> LoomBridgeAnswer {
-    use loom_runtime::document::ActionOp;
     bytes(|| {
         let doc = decode(source, DecodeProfile::Bundled).ok()?;
-        let program = &doc.program;
-        let mut seen = vec![0u8; doc.functions.len()];
-        let mut order = Vec::new();
-        let mut visit = |id: u32, kind: u8| {
-            let bits = seen.get_mut(id as usize)?;
-            if *bits & (1 << kind) == 0 {
-                *bits |= 1 << kind;
-                order.push((id, kind));
-            }
-            Some(())
-        };
-        for instruction in &program.instructions {
-            if let Instruction::Host(id, _) = instruction {
-                visit(*id, 0)?;
-            }
-        }
-        for source in &doc.sources {
-            visit(source.call.function, 2)?;
-        }
-        let ops = |range: loom_runtime::model::TableRange| range.slice(&program.operations);
-        let mut pending = Vec::new();
-        for action in &program.actions {
-            pending.extend(ops(action.ops)?.iter().rev());
-            while let Some(op) = pending.pop() {
-                match op {
-                    ActionOp::Host(call) => visit(call.function, 1)?,
-                    ActionOp::AwaitHost(call, _) => visit(call.function, 3)?,
-                    ActionOp::AwaitGroup(_, branches, _) => {
-                        for call in branches.slice(&program.branches)? {
-                            visit(call.function, 3)?;
-                        }
-                    }
-                    ActionOp::Animate(_, body) | ActionOp::Timer(_, _, _, _, body) => {
-                        pending.extend(ops(*body)?.iter().rev());
-                    }
-                    ActionOp::If(_, yes, no) => {
-                        pending.extend(ops(*no)?.iter().rev());
-                        pending.extend(ops(*yes)?.iter().rev());
-                    }
-                    _ => {}
-                }
-            }
-        }
-        for (i, mask) in seen.into_iter().enumerate() {
-            if mask == 0 {
-                order.push((i as u32, u8::MAX));
-            }
-        }
+        let order = loom_runtime::document::function_uses(&doc)?;
         let mut writer = Writer(Vec::new());
         writer.count(order.len())?;
         for (id, kind) in order {

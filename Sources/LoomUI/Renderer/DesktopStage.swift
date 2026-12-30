@@ -104,6 +104,7 @@ extension Screen: LoomViewSurface {
         try self.init(document: request.document, title: request.document.title, size: .zero, state: request.state, rightToLeft: LoomNavigationStage.rightToLeft,
                       palette: Palette(request.context.theme), libraries: request.context.libraries, trust: request.trust, fallback: request.environment)
         maximumElements = request.context.maximumElements
+        pageRules = request.context.pageRules
         painter.nativeControls = request.context.nativeControls
         (startsSourcesOnOpen, paintsBackground, keepsTheme) = (false, false, true)
         painter.spaceInks = { element, gradient, top, height in

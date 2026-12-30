@@ -186,10 +186,6 @@ public final class LoomNavMesh {
         heap.reserve(count + 16)
     }
 
-    var scratchCapacities: [Int] {
-        [heap.capacity, chain.capacity, portalLefts.capacity, portalRights.capacity, visitState.capacity]
-    }
-
     @inline(__always)
     static func orient(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>) -> Float {
         (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z)

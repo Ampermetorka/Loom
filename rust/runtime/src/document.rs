@@ -768,6 +768,64 @@ fn validate_tree(tree: &NodeTable, root: NodeId, limit: usize) -> Result<()> {
     })
 }
 
+pub fn has_async_actions(document: &Document) -> bool {
+    let program = &document.program;
+    program.actions.iter().any(|action| action.exclusive)
+        || program.operations.iter().any(|op| matches!(op, ActionOp::AwaitHost(..) | ActionOp::Jump(..) | ActionOp::AwaitGroup(..)))
+}
+
+pub fn function_uses(document: &Document) -> Option<Vec<(u32, u8)>> {
+    let program = &document.program;
+    let mut seen = vec![0u8; document.functions.len()];
+    let mut order = Vec::new();
+    let mut visit = |id: u32, kind: u8| {
+        let bits = seen.get_mut(id as usize)?;
+        if *bits & (1 << kind) == 0 {
+            *bits |= 1 << kind;
+            order.push((id, kind));
+        }
+        Some(())
+    };
+    for instruction in &program.instructions {
+        if let Instruction::Host(id, _) = instruction {
+            visit(*id, 0)?;
+        }
+    }
+    for source in &document.sources {
+        visit(source.call.function, 2)?;
+    }
+    let ops = |range: TableRange| range.slice(&program.operations);
+    let mut pending = Vec::new();
+    for action in &program.actions {
+        pending.extend(ops(action.ops)?.iter().rev());
+        while let Some(op) = pending.pop() {
+            match op {
+                ActionOp::Host(call) => visit(call.function, 1)?,
+                ActionOp::AwaitHost(call, _) => visit(call.function, 3)?,
+                ActionOp::AwaitGroup(_, branches, _) => {
+                    for branch in branches.slice(&program.branches)? {
+                        visit(branch.function, 3)?;
+                    }
+                }
+                ActionOp::Animate(_, body) | ActionOp::Timer(_, _, _, _, body) => {
+                    pending.extend(ops(*body)?.iter().rev());
+                }
+                ActionOp::If(_, yes, no) => {
+                    pending.extend(ops(*no)?.iter().rev());
+                    pending.extend(ops(*yes)?.iter().rev());
+                }
+                _ => {}
+            }
+        }
+    }
+    for (i, mask) in seen.into_iter().enumerate() {
+        if mask == 0 {
+            order.push((i as u32, u8::MAX));
+        }
+    }
+    Some(order)
+}
+
 impl<'a> Document<'a> {
     pub fn vectors(&self) -> &[Picture<'a>] {
         &self.constants.vectors

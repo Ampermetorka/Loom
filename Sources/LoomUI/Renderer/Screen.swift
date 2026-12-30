@@ -530,6 +530,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public var rightToLeft: Bool { openedSession?.engine.rightToLeft ?? opensRightToLeft }
     public let trust: LoomTrust
     var maximumElements = LoomRuntimeLimits.elements
+    var pageRules: String?
     @_spi(LoomDesktop) public var pageTime: Double? { runtime.clock }
     @_spi(LoomDesktop) public func observePageAnimations(_ receive: @escaping (Double) -> Void) { runtime.onAnimation = receive }
     public let clock: Clock
@@ -874,7 +875,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let state = rightToLeft ? state.merging(["env.rtl": .bool(true)]) { $1 } : state
         func makeSession() -> LoomLayoutSession {
             LoomLayoutSession(document: document, state: SystemDisplay.settings.seeded(state, for: document), measurer: type, environment: environment, libraries: probe?.libraries(installed) ?? installed, trust: trust, maximumElements: maximumElements, visibleRowsOnly: true,
-                              profiler: probe?.profiler, windowClock: ({ clock.now }, { clock.media }, { clock.elapsed }), imageSizes: { images.size($0) })
+                              profiler: probe?.profiler, windowClock: ({ clock.now }, { clock.media }, { clock.elapsed }), imageSizes: { images.size($0) }, pageRules: pageRules)
         }
         let made = probe?.diagnostics.map { $0.withRecording(makeSession) } ?? makeSession()
         (made.engine.rightToLeft, made.hostRules.buildsRowsAheadLater) = (rightToLeft, probe == nil)

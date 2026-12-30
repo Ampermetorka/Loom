@@ -113,11 +113,12 @@ pub struct LoomBridgeAnswer {
 pub struct LoomPageOpening {
     pub answer: LoomBridgeAnswer,
     pub facts: u32,
+    pub refusal: LoomBridgeAnswer,
 }
 
 impl LoomPageOpening {
     const fn without_page(answer: LoomBridgeAnswer) -> Self {
-        Self { answer, facts: 0 }
+        Self { answer, facts: 0, refusal: LoomBridgeAnswer::empty(DONE) }
     }
 }
 

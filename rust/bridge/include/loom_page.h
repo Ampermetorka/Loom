@@ -136,7 +136,7 @@ enum {
     LOOM_FACT_HEARS_LOOK = 1u << 19,
 };
 /* The page, and what its document uses: the bits above. */
-typedef struct { LoomBridgeAnswer answer; uint32_t facts; } LoomPageOpening;
+typedef struct { LoomBridgeAnswer answer; uint32_t facts; LoomBridgeAnswer refusal; } LoomPageOpening;
 LoomPageOpening loom_page_open_hosted(const uint8_t *_Nonnull document, size_t length, uint32_t trust, const uint8_t *_Nonnull config, size_t config_length, uint64_t host, LoomPageAsk _Nonnull ask);
 bool loom_page_answer(uint64_t request, const uint8_t *_Nonnull answer, size_t length);
 LoomBridgeAnswer loom_page_element(uint64_t id, uint32_t instance);

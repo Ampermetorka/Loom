@@ -156,12 +156,6 @@ extension LoomDocs {
         grep(text, limit: 0, maxHits: 0, miss: .only) ?? ""
     }
 
-    static func headingLevel(_ line: String) -> Int? {
-        let hashes = line.prefix { $0 == "#" }.count
-        guard (1...4).contains(hashes), line.dropFirst(hashes).first == " " else { return nil }
-        return hashes
-    }
-
     static func clip(_ text: String, _ limit: Int) -> String {
         guard limit > 0 else { return "" }
         guard text.utf8.count > limit else { return text }

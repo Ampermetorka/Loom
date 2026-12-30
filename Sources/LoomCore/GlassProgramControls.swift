@@ -37,13 +37,6 @@ public struct MetalGlassVibrant {
         self.floors = floors
     }
 
-    public static func cloneNeedsOffscreen(_ box: CGRect, lens: CGRect, radius: Double) -> Bool {
-        guard box.intersects(lens) else { return false }
-        let inset = CGFloat(cloneClipInset * radius)
-        let inner = lens.insetBy(dx: inset, dy: inset)
-        return box.minX < inner.minX || box.minY < inner.minY || box.maxX > inner.maxX || box.maxY > inner.maxY
-    }
-
     public static func offset(_ o: Double) -> [Double] { [1, 0, 0, 0, o, 0, 1, 0, 0, o, 0, 0, 1, 0, o, 0, 0, 0, 1, 0] }
 
     public static func layerOpacity(_ o: Double) -> Double {

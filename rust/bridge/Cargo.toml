@@ -20,6 +20,7 @@ loom-charts = { path = "../charts" }
 loom-audio-mixer = { path = "../audio-mixer" }
 loom-audio-payload = { path = "../audio-payload" }
 loom-model-poses = { path = "../model-poses" }
+loom-page-rules = { path = "../page-rules" }
 loom-motion = { path = "../motion" }
 loom-game = { path = "../game" }
 loom-ascii-3d = { path = "../ascii-3d" }

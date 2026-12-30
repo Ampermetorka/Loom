@@ -88,10 +88,6 @@ public struct LoomSwipeMotion {
         _ = loom_swipe_command(writing(), 3, target, velocity, 0, animated, filling)
     }
 
-    public mutating func snapToTargets() {
-        _ = loom_swipe_command(writing(), 4, 0, 0, 0, false, false)
-    }
-
     public mutating func advance(by dt: Double) {
         _ = loom_swipe_command(writing(), 5, dt, 0, 0, false, false)
     }

@@ -18,6 +18,8 @@ pub(crate) mod flights;
 mod state;
 mod text_hit;
 #[cfg(test)]
+mod rules_tests;
+#[cfg(test)]
 mod app_tests;
 #[cfg(test)]
 mod code_tests;
@@ -1569,6 +1571,7 @@ pub(crate) fn open_with_facts(
         None
     };
     let mut reason = None;
+    let mut broken = None;
     let facts = std::cell::Cell::new(0);
     let answer = keep(
         |_| 0,
@@ -1596,6 +1599,14 @@ pub(crate) fn open_with_facts(
                     [mode @ .., Input::Text("elementLimit"), limit] => (mode, Some(integer::<usize>(*limit)?)),
                     _ => (mode, None),
                 };
+                let (mode, rules) = match mode {
+                    [mode @ .., Input::Text("rules"), Input::Text(set)] => (mode, Some(*set)),
+                    _ => (mode, None),
+                };
+                broken = rules.and_then(|set| loom_page_rules::check(set, document)).map(|found| found.reason);
+                if broken.is_some() {
+                    return None;
+                }
                 let (deferred, lookup, draws_pins, host_animates) = match mode {
                     [] => (false, false, false, false),
                     [Input::Bool(true)] => (true, false, false, false),
@@ -1700,6 +1711,10 @@ pub(crate) fn open_with_facts(
                 Some(page.map(|page| LivePage::boxed(page, surface, metrics, library)))
             });
             match opened {
+                None if broken.is_some() => {
+                    reason = Some(Reason::Invalid);
+                    None
+                }
                 None => {
                     reason = Some(Reason::Invalid);
                     refuse("the opening packet is malformed".into())
@@ -1724,7 +1739,11 @@ pub(crate) fn open_with_facts(
             }
         },
     );
-    LoomPageOpening { answer: reason.map_or(answer, Reason::refused), facts: facts.get() }
+    let refusal = match broken {
+        Some(text) => bytes(|| Some(text.into_bytes())),
+        None => LoomBridgeAnswer::empty(crate::DONE),
+    };
+    LoomPageOpening { answer: reason.map_or(answer, Reason::refused), facts: facts.get(), refusal }
 }
 
 pub(crate) struct ControlResources<'a> {
