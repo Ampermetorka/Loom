@@ -1316,9 +1316,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let structural = change.isStructural, animation = change.duration
         let crossfades = animation > 0 && tracksListMoveRows && reorder == nil ? listMoves.crossfades(in: runtime, whenSeenThroughout: crossfadesListMoves) : []
         retireListMoveNatives(crossfades)
-        let liftsMoves = animation > 0 && !crossfadesListMoves && listMoveBackdrop != nil && !result.lazyRowMoves.isEmpty
-        let groupsControls = liftsMoves || !natives.isEmpty
-        if !natives.isEmpty { LoomLayerTransaction.joinRunLoopCommit() }
+        let groupsControls = !natives.isEmpty
+        if groupsControls { LoomLayerTransaction.joinRunLoopCommit() }
         if groupsControls { LoomLayerTransaction.begin() }
         renderer.slideCurve = holdsStill ? nil : curve
         renderer.resizeRoot(contentFrame)
@@ -1336,7 +1335,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         clearFocusOutsideSelection()
         if animation > 0 {
             if tracksListMoveRows { fadeInListMoves(crossfades, duration: animation) }
-            if !crossfadesListMoves, !fadesOffscreenListMoves { animateEnteringListMoves(listMoves.entrances(in: runtime), duration: animation) }
+            else { animateEnteringListMoves(listMoves.entrances(in: runtime), duration: animation) }
         }
         if inactivePaused { syncInactivePause() }
         if groupsControls { LoomLayerTransaction.commit() }
@@ -2122,12 +2121,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         case .beep:
             LoomView.beep()
         case let .element(e, beep):
-            if let field = e.renderObject as? CodeFieldLayer {
-                field.view = self
-                LoomView.addShake(to: field)
-            } else {
-                ((e.renderObject as? CALayer).map { [$0] } ?? attachmentLayers(id: id)).forEach(LoomView.addShake)
-            }
+            (e.renderObject as? CodeFieldLayer)?.view = self
+            ((e.renderObject as? CALayer).map { [$0] } ?? attachmentLayers(id: id)).forEach(LoomView.addShake)
             if beep { LoomView.beep() }
         case let .codeFieldEmptyCell(e):
             if let field = e.renderObject as? CodeFieldLayer {
@@ -2147,17 +2142,20 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func shakeWhole(id: String) {
         if scheduled { update(force: false) }
-        guard let root = element(id: id) ?? runtime.root, case let .whole(container, beep) = LoomShakeMotion.wholePlan(id: id, in: root) else {
-            LoomView.beep()
-            return
-        }
-        let shown = attachmentLayers(id: id), area = rect(of: container)
+        defer { LoomView.beep() }
+        guard let container = element(id: id) else { return }
+        let shown = showsRustRows ? attachmentLayers(id: id) : LoomLayerOrder.topLayers(container)
         shown.forEach(LoomView.addShake)
-        for native in natives.values.map(\.view) where area.contains(convert(CGPoint(x: native.bounds.midX, y: native.bounds.midY), from: native)) {
-            native.wantsLayer = true
-            if let layer = native.layer, !shown.contains(where: { layer.isDescendant(of: $0) }) { LoomView.addShake(to: layer) }
+        var hosted = Set<ObjectIdentifier>()
+        rustPage?.visitMedia(in: .string(id)) { hosted.insert(ObjectIdentifier($0)) }
+        for (key, control) in natives {
+            guard let e = controlElements[key] else { continue }
+            let anchor = rustPage?.inputLayer(e)
+            guard hosted.contains(key) || LoomShakeMotion.isDescendant(e, of: container)
+                || anchor.map({ field in shown.contains { LoomLayerOrder.reaches(field, $0) } }) == true else { continue }
+            if control.view.layer == nil { control.view.wantsLayer = true }
+            if let layer = control.view.layer, !shown.contains(where: { LoomLayerOrder.reaches(layer, $0) }) { LoomView.addShake(to: layer) }
         }
-        if beep { LoomView.beep() }
     }
 
     static func addShake(to layer: CALayer) {

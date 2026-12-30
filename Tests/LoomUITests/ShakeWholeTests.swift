@@ -23,7 +23,7 @@ private final class ShakeInput: LoomNativeTextInput {
 final class ShakeWholeTests: LoomUITestCase {
     private var inputs: [String: ShakeInput] = [:]
 
-    private func makeView() throws -> (LoomView, NSWindow) {
+    private func makeView() throws -> LoomView {
         let doc = try LoomCompiler.compile("""
         state a = "125"
         state b = ""
@@ -49,17 +49,14 @@ final class ShakeWholeTests: LoomUITestCase {
             self?.inputs[element.style.placeholder] = input
             return input
         }
-        let window = makeWindow(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
         let view = LoomView(document: doc, context: context, frame: NSRect(x: 0, y: 0, width: 300, height: 200))
         view.wantsLayer = true
-        window.contentView = view
-        view.updateNow()
-        return (view, window)
+        return shown(view)
     }
 
     func testTheContainerAndTheNativeViewsInsideItShakeTogetherAndNothingElse() throws {
-        let (view, window) = try makeView()
-        defer { window.close() }
+        let view = try makeView()
+        let window = try XCTUnwrap(view.window)
         let inside = try XCTUnwrap(inputs["amount"])
         let outside = try XCTUnwrap(inputs["other"])
         let card = try XCTUnwrap(view.rustPage?.layers(id: "card").first)
@@ -74,21 +71,23 @@ final class ShakeWholeTests: LoomUITestCase {
             XCTAssertEqual((shake.toValue as? NSValue)?.pointValue.x, layer.position.x + 3)
         }
         XCTAssertNil(outside.field.layer?.animation(forKey: "position"), "a native view outside the container stays put")
+        outside.field.frame = inside.field.frame
+        view.shakeWhole(id: "card")
+        XCTAssertNil(outside.field.layer?.animation(forKey: "position"), "overlap does not make the field a child")
         XCTAssertEqual(inside.shakes, 0, "the field isn't shaken on its own: no select-all")
         XCTAssertFalse(window.firstResponder === inside.field, "the focus doesn't move")
     }
 
     func testAContainerWithoutItsOwnLayerShakesItsChildrensLayers() throws {
-        let (view, window) = try makeView()
-        defer { window.close() }
+        let view = try makeView()
+        XCTAssertNil(view.element(id: "bare")?.renderObject as? CALayer)
         view.shakeWhole(id: "bare")
         XCTAssertEqual(["card", "dot"].map { view.attachmentLayers(id: $0).first?.animation(forKey: "position") != nil }, [false, true])
         XCTAssertNil(inputs["amount"]?.field.layer?.animation(forKey: "position"))
     }
 
     func testRowsOfAListAndViewsThatCameLaterShake() throws {
-        let (view, window) = try makeView()
-        defer { window.close() }
+        let view = try makeView()
         view.runtime.set("b", .string("1"))
         view.updateNow()
         for id in ["late", "row_1"] {
@@ -98,8 +97,7 @@ final class ShakeWholeTests: LoomUITestCase {
     }
 
     func testAnUnknownIdOnlyBeeps() throws {
-        let (view, window) = try makeView()
-        defer { window.close() }
+        let view = try makeView()
         view.shakeWhole(id: "missing")
         XCTAssertNil(inputs["amount"]?.field.layer?.animation(forKey: "position"))
     }

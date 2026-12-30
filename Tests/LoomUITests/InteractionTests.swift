@@ -804,7 +804,7 @@ final class InteractionTests: LoomUITestCase {
             parent.addSubview(view)
             view.updateNow()
             let source = { [weak view] in view?.interactionView(id: "row") }
-            let hidden = { [["row"], ["neighbor"]].map { $0.flatMap(view.attachmentLayers).map(\.isHidden) } }
+            let hidden = { ["row", "neighbor"].map { view.attachmentLayers(id: $0).map(\.isHidden) } }
             XCTAssertEqual(hidden(), [[false, false], [false, false]])
             XCTAssertEqual(source()?.layer?.cornerRadius, 20)
             let initialFrame = try XCTUnwrap(source()?.frame)
