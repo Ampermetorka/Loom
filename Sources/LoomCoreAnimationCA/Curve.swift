@@ -63,10 +63,6 @@ public extension LoomTiming {
 }
 
 package enum LoomCellAnimations {
-    package static func move(_ key: String, from: Any?, curve: LoomCurve) -> CAAnimation {
-        curve.animation(keyPath: key, from: from)
-    }
-
     package static func reuse(_ animation: CABasicAnimation, from: Any?) -> CAAnimation {
         animation.fromValue = from
         return animation

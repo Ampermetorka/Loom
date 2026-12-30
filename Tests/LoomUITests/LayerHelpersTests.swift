@@ -92,21 +92,21 @@ final class LayerHelpersTests: XCTestCase {
         let first = NSValue(point: CGPoint(x: 1, y: 2))
         let next = NSValue(point: CGPoint(x: 3, y: 4))
         let move = try XCTUnwrap(
-            LoomSharedMove.position.animation(from: first, curve: curve) as? CABasicAnimation)
+            LoomSharedMove.additivePosition.animation(from: first, curve: curve) as? CABasicAnimation)
         layer.add(move, forKey: "position")
-        XCTAssertTrue(LoomSharedMove.position.animation(from: next, curve: curve) === move)
+        XCTAssertTrue(LoomSharedMove.additivePosition.animation(from: next, curve: curve) === move)
         XCTAssertEqual(move.fromValue as? NSValue, next)
         XCTAssertEqual(
             (layer.animation(forKey: "position") as? CABasicAnimation)?.fromValue as? NSValue, first
         )
         let spring = LoomCurve.spring(response: 0.4, bounce: 0.2)
         XCTAssertTrue(
-            LoomSharedMove.position.animation(from: next, curve: spring) is CASpringAnimation)
+            LoomSharedMove.additivePosition.animation(from: next, curve: spring) is CASpringAnimation)
         var delayed = curve
         delayed.delay = 0.1
-        let group = LoomSharedMove.position.animation(from: first, curve: delayed)
+        let group = LoomSharedMove.additivePosition.animation(from: first, curve: delayed)
         XCTAssertTrue(group is CAAnimationGroup)
-        XCTAssertFalse(group === LoomSharedMove.position.animation(from: next, curve: delayed))
+        XCTAssertFalse(group === LoomSharedMove.additivePosition.animation(from: next, curve: delayed))
     }
 
     func testANewPictureFadesInForAFifthOfASecond() throws {

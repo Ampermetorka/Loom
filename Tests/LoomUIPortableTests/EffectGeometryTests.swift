@@ -5,15 +5,6 @@ import LoomGeometry
 import XCTest
 
 final class EffectGeometryTests: XCTestCase {
-    func testDrawnBoxContentsRectInsetsByOnePixelOnEachEdge() {
-        let rect = LoomEffectGeometry.drawnBoxContentsRect(size: CGSize(width: 20, height: 10), scale: 2)
-        XCTAssertEqual(rect.origin.x, 1.0 / 42.0, accuracy: 1e-6)
-        XCTAssertEqual(rect.origin.y, 1.0 / 22.0, accuracy: 1e-6)
-        XCTAssertEqual(rect.width, 40.0 / 42.0, accuracy: 1e-6)
-        XCTAssertEqual(rect.height, 20.0 / 22.0, accuracy: 1e-6)
-        XCTAssertEqual(LoomEffectGeometry.drawnBoxContentsRect(size: .zero, scale: 2), CGRect(x: 0, y: 0, width: 1, height: 1))
-    }
-
     func testFitCentersAndScalesAspectRatioAndHandlesDegenerateBoxes() {
         let fitted = LoomEffectGeometry.fit(CGRect(x: 10, y: 20, width: 40, height: 20), in: CGRect(x: 0, y: 0, width: 80, height: 80))
         XCTAssertEqual(fitted.a, 2, accuracy: 1e-6)
@@ -61,14 +52,5 @@ final class EffectGeometryTests: XCTestCase {
             CGRect(x: 0, y: 30, width: 2, height: 0),
         ])
         XCTAssertEqual(Insets(borderSides: .null).borderRects(in: CGSize(width: 50, height: 40)), [])
-    }
-
-    func testBoundsKeyPaths() {
-        XCTAssertTrue(LoomEffectGeometry.isBoundsKeyPath("bounds"))
-        XCTAssertTrue(LoomEffectGeometry.isBoundsKeyPath("bounds.size"))
-        XCTAssertTrue(LoomEffectGeometry.isBoundsKeyPath("bounds.size.width"))
-        XCTAssertFalse(LoomEffectGeometry.isBoundsKeyPath("position"))
-        XCTAssertFalse(LoomEffectGeometry.isBoundsKeyPath("bounds.origin.x"))
-        XCTAssertFalse(LoomEffectGeometry.isBoundsKeyPath(nil))
     }
 }

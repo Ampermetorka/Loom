@@ -17,15 +17,6 @@ final class PortableNumericBoundsTests: XCTestCase {
         XCTAssertTrue(slowRate.isFinite && slowRate > 0 && slowRate <= 120)
     }
 
-    func testPixelStepTrackRejectsExtremeAndNonFiniteRangesWithoutTrapping() {
-        XCTAssertNil(LoomPixelStepTrack(from: 0, to: 1e20, scale: 2, controls: (0, 0, 1, 1)))
-        XCTAssertNil(LoomPixelStepTrack(from: -1e20, to: 1e20, scale: 1, controls: (0, 0, 1, 1)))
-        XCTAssertNil(LoomPixelStepTrack(from: .nan, to: 10, scale: 2, controls: (0, 0, 1, 1)))
-        XCTAssertNil(LoomPixelStepTrack(from: 0, to: .infinity, scale: 2, controls: (0, 0, 1, 1)))
-        XCTAssertNil(LoomPixelStepTrack(from: 0, to: 10, scale: .infinity, controls: (0, 0, 1, 1)))
-        XCTAssertNotNil(LoomPixelStepTrack(from: 0, to: 4, scale: 2, controls: (0, 0, 1, 1)))
-    }
-
     func testShaderTrailClampsExtremeMotionWithoutTrapping() {
         var trail = LoomShaderTrail(.record([:]))!
         trail.moveX = 1e20

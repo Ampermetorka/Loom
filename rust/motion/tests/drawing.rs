@@ -37,6 +37,13 @@ fn testAMoveWithoutAStepHasNoTrack() {
     }
     assert!(PixelStepTrack::new(0., 4096., 1., || LINE).is_some());
 }
+#[test]
+fn testPixelStepTrackRejectsExtremeAndNonFiniteRangesWithoutTrapping() {
+    for (from, to, scale) in [(0., 1e20, 2.), (-1e20, 1e20, 1.), (f64::NAN, 10., 2.), (0., f64::INFINITY, 2.), (0., 10., f64::INFINITY)] {
+        assert!(PixelStepTrack::new(from, to, scale, || panic!()).is_none());
+    }
+    assert!(PixelStepTrack::new(0., 4., 2., || LINE).is_some());
+}
 
 fn place(i: f64) -> MatchedPlace {
     MatchedPlace { frame: Rect::new(i, i, i, i), corner: i, retiring: Some(i as u64) }

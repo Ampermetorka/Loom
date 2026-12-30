@@ -1,7 +1,6 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
 import LoomCompiler
-import LoomGeometry
 import XCTest
 
 final class ScrollBendTests: ScreenTestCase {
@@ -46,8 +45,7 @@ final class ScrollBendTests: ScreenTestCase {
         let bent = try shot(".bendsBottom()")
         XCTAssertNotEqual(flat, bent)
         XCTAssertEqual(bent, try shot(".bendsBottom()"))
-        let layout = LoomScrollBendLayout(size: CGSize(width: width, height: 72))
-        let band = Int(layout.clipFrame.maxY) ..< 72
+        let band = 51 ..< 72
         XCTAssertEqual(try shot("", cover: band), try shot(".bendsBottom()", cover: band))
         XCTAssertNotEqual(try shot("", cover: band), try shot("", cover: band, empty: true))
     }

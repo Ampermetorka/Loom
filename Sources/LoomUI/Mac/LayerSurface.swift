@@ -2,17 +2,7 @@ import Foundation
 import LoomCore
 import LoomCoreAnimationCA
 
-final class LoomReplicatorLayer: CAReplicatorLayer {
-    override func action(forKey event: String) -> CAAction? { NSNull() }
-}
-
-final class LoomTransformLayer: CATransformLayer {
-    override func action(forKey event: String) -> CAAction? { NSNull() }
-}
-
 final class LoomSurface {
-    var replicator: LoomReplicatorLayer?
-    var scene: LoomTransformLayer?
     var emitter: LoomEmitterLayer?
     var glass: LoomGlass?
     var hostedGlass: LoomHostedGlassSlot?
@@ -23,7 +13,6 @@ final class LoomSurface {
     var displacement: LoomBackdropDisplacement?
     var morphology: LoomAlphaMorphology?
     var hostChanged = false
-    var childHost: CALayer? { replicator ?? scene }
 }
 
 extension LoomLayer {
@@ -62,6 +51,6 @@ enum LoomLayerOrder {
     }
 
     static func isUnderlay(_ l: CALayer) -> Bool {
-        l is LoomGradientLayer || l is LoomWallpaperLayer || l is LoomPathLayer || l is LoomBoxFillLayer || l is LoomGlassLayer || l is LoomGlassHostLayer || l is LoomBakedGlassLayer || l is LoomMaterialLayer || l is LoomGroupBand || l is LoomRippleLayer || (l.superlayer as? LoomLayer)?.surface?.hostedGlass?.layer === l
+        l is LoomGradientLayer || l is LoomWallpaperLayer || l is LoomPathLayer || l is LoomGlassLayer || l is LoomGlassHostLayer || l is LoomBakedGlassLayer || l is LoomMaterialLayer || l is LoomGroupBand || l is LoomRippleLayer || (l.superlayer as? LoomLayer)?.surface?.hostedGlass?.layer === l
     }
 }

@@ -8115,6 +8115,33 @@ ZStack(alignment: .topLeading) {
 }
 
 #[test]
+fn a_huge_count_of_copies_stops_at_the_limit_of_the_page() {
+    use loom_runtime::display::{Effect, Step};
+    use loom_runtime::page::{Page, Surface};
+    for (count, trust, expected) in [
+        ("5000", Trust::Untrusted, Some(64)),
+        ("5000", Trust::App, Some(1000)),
+        ("1000000", Trust::Untrusted, Some(64)),
+        ("4", Trust::Untrusted, Some(4)),
+        ("0", Trust::Untrusted, None),
+        ("null", Trust::Untrusted, None),
+    ] {
+        let bytes = compiled(&format!(
+            r##"ZStack {{ Rect().frame(width: 6, height: 6).fill("#ff0000") }}.frame(width: 60, height: 60).replicate(count: {count}, rotation: 30, opacity: -0.0005)"##
+        ));
+        let surface = Surface { viewport: Size { width: 60., height: 60. }, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, trust, &[], &[], surface, &mut Room).unwrap();
+        let snap = page.snapshot().unwrap();
+        let drawing = snap.display.drawing().expect("drawing");
+        let copies = drawing.commands.iter().find_map(|command| match command.step {
+            Step::Group { effect: Effect::Replicate { copies, .. }, .. } => Some(copies.count),
+            _ => None,
+        });
+        assert_eq!(copies, expected, "{count}");
+    }
+}
+
+#[test]
 fn copies_of_a_held_loop_keep_their_delays_and_ask_for_no_frame() {
     use loom_runtime::display::Step;
     use loom_runtime::page::{Page, Surface};

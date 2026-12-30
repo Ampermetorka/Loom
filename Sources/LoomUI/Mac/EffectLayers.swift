@@ -7,66 +7,6 @@ class LoomShapeLayer: LoomActionlessShape {}
 
 final class LoomPathLayer: LoomShapeLayer {}
 
-final class LoomSlicedImageMask: LoomActionlessCALayer {
-    private(set) var previousOwnerFlip: Bool?
-
-    func setOwnerFlip(_ enabled: Bool, on owner: LoomLayer) {
-        if enabled {
-            guard previousOwnerFlip == nil else { return }
-            previousOwnerFlip = owner.isGeometryFlipped
-            if !owner.isGeometryFlipped { owner.isGeometryFlipped = true }
-            for key in owner.animationKeys() ?? [] {
-                if let animation = owner.animation(forKey: key) { follow(animation, forKey: key) }
-            }
-        } else if let previousOwnerFlip {
-            self.previousOwnerFlip = nil
-            if owner.isGeometryFlipped != previousOwnerFlip { owner.isGeometryFlipped = previousOwnerFlip }
-            removeAllAnimations()
-        }
-    }
-
-    func follow(_ animation: CAAnimation, forKey key: String) {
-        if let bounds = Self.boundsAnimation(animation) {
-            add(bounds, forKey: key)
-        } else if self.animation(forKey: key) != nil {
-            removeAnimation(forKey: key)
-        }
-    }
-
-    private static func boundsAnimation(_ animation: CAAnimation) -> CAAnimation? {
-        if let group = animation as? CAAnimationGroup {
-            let bounds = group.animations?.compactMap(boundsAnimation) ?? []
-            guard !bounds.isEmpty else { return nil }
-            let copy = group.copy() as! CAAnimationGroup
-            copy.animations = bounds
-            copy.delegate = nil
-            return copy
-        }
-        guard LoomEffectGeometry.isBoundsKeyPath((animation as? CAPropertyAnimation)?.keyPath) else { return nil }
-        let copy = animation.copy() as! CAAnimation
-        copy.delegate = nil
-        return copy
-    }
-}
-
-final class LoomBoxFillLayer: LoomShapeLayer {}
-
-final class LoomBorderLayer: LoomShapeLayer {}
-
-struct LoomDrawnBox: Hashable {
-    static let cache = LoomImageCache<LoomDrawnBox>(byteLimit: 2 << 20, countLimit: 256)
-
-    var color: CGColor
-    var radii: LoomCornerRadii
-    var size: CGSize
-    var scale: CGFloat
-    var space: CGColorSpace
-
-    var contentsRect: CGRect {
-        LoomEffectGeometry.drawnBoxContentsRect(size: size, scale: scale)
-    }
-}
-
 public enum LoomEffects {
     public static func shapeLayer(scale: CGFloat) -> CAShapeLayer {
         let layer = LoomPathLayer()

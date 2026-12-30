@@ -129,7 +129,6 @@ final class FrameCommitTests: XCTestCase {
         autoreleasepool { owner.retireMask() }
         CATransaction.flush()
         XCTAssertNil(owner.mask)
-        XCTAssertFalse(owner.modelHasMask)
         XCTAssertNotNil(mask)
         LoomFrameCommit.endFrames()
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
@@ -141,7 +140,6 @@ final class FrameCommitTests: XCTestCase {
         first.mask = mask
         second.mask = mask
         first.retireMask()
-        XCTAssertFalse(first.modelHasMask)
         XCTAssertTrue(second.mask === mask)
     }
 

@@ -287,25 +287,6 @@ final class EffectMotionTests: LoomUITestCase {
         XCTAssertEqual(gradient.frame, CGRect(x: 0, y: 0, width: 140, height: 80))
     }
 
-    func testABoxWithUnequalCornersAnimatesItsFillAndBorder() throws {
-        let view = try render("""
-        Rect().fill(on ? "#ff0000" : "#0000ff").border(on ? "#00ff00" : "#000000", 2).cornerRadius(topLeading: 16, bottomTrailing: 6).frame(width: on ? 140 : 40, height: 40)
-        """)
-        let box = try layer(view)
-        let fill = try XCTUnwrap(box.sublayers?.first { $0 is LoomBoxFillLayer } as? LoomBoxFillLayer)
-        let border = try XCTUnwrap(box.sublayers?.first { $0 is LoomBorderLayer } as? LoomBorderLayer)
-        turn(view)
-        for shape in [fill, border] as [CAShapeLayer] {
-            let growth = try XCTUnwrap(shape.animation(forKey: "path") as? CABasicAnimation, "\(type(of: shape)) follows the size")
-            XCTAssertLessThanOrEqual(try width(growth.fromValue), 40)
-            XCTAssertGreaterThan(try width(shape.path), 130)
-        }
-        let colour = try XCTUnwrap(fill.animation(forKey: "fillColor") as? CABasicAnimation, "the fill changes its colour smoothly")
-        XCTAssertEqual((colour.fromValue as! CGColor).components, [0, 0, 1, 1])
-        let edge = try XCTUnwrap(border.animation(forKey: "strokeColor") as? CABasicAnimation, "the border changes its colour smoothly")
-        XCTAssertEqual((edge.fromValue as! CGColor).components, [0, 0, 0, 1])
-    }
-
     func testACornerClipGrowsTogetherWithItsView() throws {
         let view = try render("ZStack { Rect().fill(\"red\").frame(width: 160, height: 40) }.cornerRadius(topLeading: 16, topTrailing: 6).clip().frame(width: on ? 140 : 60, height: 40)")
         let clip = try XCTUnwrap(try layer(view).mask as? LoomPathLayer)
@@ -316,25 +297,9 @@ final class EffectMotionTests: LoomUITestCase {
         XCTAssertEqual(try width(clip.path), 140)
     }
 
-    func testAnInterruptedBoxWithUnequalCornersTurnsAroundWhereItIs() throws {
-        let view = try render("Rect().fill(\"red\").cornerRadius(18).cornerRadius(bottomLeading: 4).frame(width: on ? 140 : 40, height: 40)", onScreen: true)
-        let fill = try XCTUnwrap(try layer(view).sublayers?.first { $0 is LoomBoxFillLayer } as? LoomBoxFillLayer)
-        let clock = try XCTUnwrap(view.layer)
-        clock.speed = 0
-        clock.timeOffset = 1
-        turn(view)
-        CATransaction.flush()
-        clock.timeOffset = 1.5
-        CATransaction.flush()
-        turn(view, on: false)
-        let back = try XCTUnwrap(fill.animation(forKey: "path") as? CABasicAnimation)
-        XCTAssertEqual(try width(back.fromValue), 90, accuracy: 0.5)
-    }
-
     func testABoxKeepsItsFillWhenItsCornersBecomeEqual() throws {
         let view = try render("Rect().fill(\"#0000ff\").border(\"#000000\", 2).cornerRadius(18).cornerRadius(bottomLeading: on ? 18 : 4).frame(width: 80, height: 40)")
         let box = try layer(view)
-        XCTAssertNotNil(box.sublayers?.first { $0 is LoomBoxFillLayer })
         turn(view)
         XCTAssertTrue(box.sublayers?.isEmpty ?? true)
         XCTAssertEqual(box.backgroundColor?.components, [0, 0, 1, 1])
@@ -344,24 +309,6 @@ final class EffectMotionTests: LoomUITestCase {
         }
         XCTAssertNil(box.animation(forKey: "cornerRadius"), "the corners start from square ones")
         XCTAssertNil(box.animation(forKey: "borderWidth"), "the border grows from nothing")
-    }
-
-    func testABoxKeepsItsOutlineWhenItsCornersBecomeUnequal() throws {
-        let view = try render("Rect().fill(on ? \"#ff0000\" : \"#0000ff\").border(\"#000000\", 2).cornerRadius(18).cornerRadius(bottomLeading: on ? 4 : 18).frame(width: on ? 140 : 60, height: 40)", onScreen: true)
-        let box = try layer(view)
-        XCTAssertNotNil(box.presentation())
-        turn(view)
-        XCTAssertNil(box.animation(forKey: "backgroundColor"), "the old background shows behind the new corners")
-        XCTAssertNil(box.animation(forKey: "borderWidth"), "the old border shows behind the new one")
-        let fill = try XCTUnwrap(box.sublayers?.first { $0 is LoomBoxFillLayer } as? LoomBoxFillLayer)
-        let border = try XCTUnwrap(box.sublayers?.first { $0 is LoomBorderLayer } as? LoomBorderLayer)
-        for (shape, width) in [(fill, 60), (border, 58)] as [(CAShapeLayer, CGFloat)] {
-            let growth = try XCTUnwrap(shape.animation(forKey: "path") as? CABasicAnimation, "\(type(of: shape)) starts from the old outline")
-            let start = growth.fromValue as! CGPath
-            XCTAssertEqual(start.boundingBoxOfPath.width, width, accuracy: 0.01)
-            XCTAssertFalse(start.contains(CGPoint(x: 3, y: 37)), "the old corner is round")
-        }
-        XCTAssertEqual(((fill.animation(forKey: "fillColor") as? CABasicAnimation)?.fromValue as! CGColor?)?.components, [0, 0, 1, 1])
     }
 
     func testAShapeMaskGrowsTogetherWithItsView() throws {

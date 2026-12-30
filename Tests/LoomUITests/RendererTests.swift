@@ -518,42 +518,6 @@ final class DrawnTextBoxTests: XCTestCase {
         }
     }
 
-    func testDrawnBoxKeepsItsCornersWhenItsColourArrivesOrChangesLater() throws {
-        let rect = """
-        state fill = ""
-        VStack(spacing: 4) {
-            Rect().background(fill).cornerRadius(topLeading: 4, topTrailing: 4, curve: "drawn").frame(width: 8, height: 8).id("shape")
-        }
-        """
-        let box = """
-        state fill = ""
-        VStack(spacing: 4) {
-            HStack(spacing: 0) { Spacer() }.frame(width: 10, height: 10).background(fill).cornerRadius(5, curve: "drawn").id("shape")
-        }
-        """
-        for source in [rect, box] {
-            let view = try rendered(source, width: 100, height: 100, encoded: true)
-            func check(_ red: CGFloat, file: StaticString = #filePath, line: UInt = #line) throws {
-                let layer = try XCTUnwrap(view.element(id: "shape")?.renderObject as? LoomLayer, file: file, line: line)
-                XCTAssertNil(layer.backgroundColor, "the fill lives in the drawn bitmap, not a square layer colour", file: file, line: line)
-                XCTAssertEqual(layer.cornerRadius, 0, file: file, line: line)
-                let drawn = try XCTUnwrap(layer.drawnBox, file: file, line: line)
-                XCTAssertEqual(drawn.color.components?.first ?? -1, red, accuracy: 0.01, file: file, line: line)
-                let image = layer.contents.map { $0 as! CGImage }
-                let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(image, file: file, line: line))
-                let inset = Int(drawn.contentsRect.minX * CGFloat(rep.pixelsWide))
-                XCTAssertEqual(try XCTUnwrap(rep.colorAt(x: inset, y: inset), file: file, line: line).alphaComponent, 0, accuracy: 0.01, "the top leading corner stays cut", file: file, line: line)
-            }
-            set(view, "fill", .string("#ff0000"))
-            try check(1)
-            set(view, "fill", .string("#000000"))
-            try check(0)
-            set(view, "fill", .string(""))
-            let layer = try XCTUnwrap(view.element(id: "shape")?.renderObject as? LoomLayer)
-            XCTAssertNil(layer.contents, "no colour draws nothing")
-            XCTAssertNil(layer.backgroundColor)
-        }
-    }
     func testAPlateAppearingInALazyRowGoesUnderTheRowsContent() throws {
         let view = try rendered("""
         state selected = ""

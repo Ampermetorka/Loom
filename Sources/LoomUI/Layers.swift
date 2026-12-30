@@ -51,7 +51,6 @@ extension CALayer {
 
 class LoomMotionLayer: CALayer {
     static let residualFoldLimit = 2
-    static var glassMotionRecording: (layer: ObjectIdentifier, clock: () -> CFTimeInterval)?
     final private(set) var appliedGravity: CALayerContentsGravity?
     private var knownGravity: LoomGravity?
     final private(set) var modelHasBackgroundFilters = false
@@ -196,13 +195,8 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     final var themeBits: ThemeBits = []
     final var animating = false
     final var geometryOnly = false
-    final var animatesFromModel = false
     final var surface: LoomSurface?
-    final private(set) var hasCurve = false
-    final var curve: LoomCurve? { didSet { hasCurve = curve != nil } }
-    final private(set) var hasColorCurve = false
-    final var colorCurve: LoomCurve? { didSet { hasColorCurve = colorCurve != nil } }
-    final var pixelSteps = false
+    final var curve: LoomCurve?
     final var isDisplacementMap = false {
         didSet {
             name = isDisplacementMap ? LoomBackdropDisplacement.mapName : nil
@@ -212,18 +206,7 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     final var inactivePauseMark: UInt32 = 0
     var rasterSpace = LoomRasterSpace.sRGB
     var groupBackground: CGColor?
-    var drawnBox: LoomDrawnBox?
     var hosted: LoomHostedLayer?
-    final private(set) var modelHasCompositingFilter = false
-
-    override var compositingFilter: Any? {
-        get { super.compositingFilter }
-        set {
-            super.compositingFilter = newValue
-            modelHasCompositingFilter = newValue != nil
-        }
-    }
-
     var hostedKey: String?
     var hostedPlaying = false
     var hostedShown = false
@@ -236,37 +219,14 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     var hostedScrollID: ObjectIdentifier?
     var playingHostIndex: Int?
     static var geometryGeneration = 0
-    static let animBitPosition: UInt8 = 1 << 0
-    static let animBitBounds: UInt8 = 1 << 1
-    static let animBitBoundsSize: UInt8 = 1 << 2
-    static let animBitBoundsOrigin: UInt8 = 1 << 3
-    static let animBitTransform: UInt8 = 1 << 4
-    static let animBitCornerRadius: UInt8 = 1 << 5
-    static let animBitOther: UInt8 = 1 << 6
-    final var trackedAnimBits: UInt8 = 0
     final var absorbedBackground = false
-
-    @inline(__always)
-    static func animBit(forKey key: String) -> UInt8 {
-        switch key {
-        case "position": return animBitPosition
-        case "bounds": return animBitBounds
-        case "bounds.size": return animBitBoundsSize
-        case "bounds.origin": return animBitBoundsOrigin
-        case "transform": return animBitTransform
-        case "cornerRadius": return animBitCornerRadius
-        default: return 0
-        }
-    }
 
     var hasEffectSublayers = false
     var hasRipples = false
     var mayMove = false
     var hasFilters = false
     var pressTransform: CATransform3D?
-    private(set) var modelOpacity: Float = 1
     private(set) var modelCornerRadius: CGFloat = 0
-    private(set) var modelHasMask = false
     private(set) var modelCornerContinuous = false
     private(set) var modelMaskedCorners: CACornerMask = LoomCornerRadii.all
 
@@ -282,60 +242,11 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
         maskedCorners = mask
     }
 
-    override var mask: CALayer? {
-        get { super.mask }
-        set {
-            if let old = animatedImageMask, old !== newValue { old.setOwnerFlip(false, on: self) }
-            super.mask = newValue
-            modelHasMask = newValue != nil
-        }
-    }
-
     final func renderWithoutMask(in context: CGContext) {
         let mask = super.mask
         super.mask = nil
         render(in: context)
         super.mask = mask
-    }
-
-    final var slicedImageMask: LoomSlicedImageMask? {
-        modelHasMask ? super.mask as? LoomSlicedImageMask : nil
-    }
-
-    final var animatedImageMask: LoomSlicedImageMask? {
-        guard let mask = slicedImageMask, mask.previousOwnerFlip != nil else { return nil }
-        return mask
-    }
-
-    override func added(_ anim: CAAnimation, forKey key: String?) {
-        guard let key else {
-            trackedAnimBits |= LoomLayer.animBitOther
-            return
-        }
-        let bit = LoomLayer.animBit(forKey: key)
-        trackedAnimBits |= bit != 0 ? bit : LoomLayer.animBitOther
-        if modelHasMask { animatedImageMask?.follow(anim, forKey: key) }
-    }
-
-    override func removeAnimation(forKey key: String) {
-        let bit = LoomLayer.animBit(forKey: key)
-        if bit != 0 { trackedAnimBits &= ~bit }
-        super.removeAnimation(forKey: key)
-        animatedImageMask?.removeAnimation(forKey: key)
-    }
-
-    override func removeAllAnimations() {
-        trackedAnimBits = 0
-        super.removeAllAnimations()
-        animatedImageMask?.removeAllAnimations()
-    }
-
-    override var opacity: Float {
-        get { super.opacity }
-        set {
-            super.opacity = newValue
-            modelOpacity = newValue
-        }
     }
 
     override var cornerRadius: CGFloat {
@@ -362,16 +273,11 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     }
 
     override func action(forKey event: String) -> CAAction? {
-        guard animating else { return NSNull() }
-        if let c = colorCurve, LoomLayer.colorKeys.contains(event) { return curvedAction(forKey: event, curve: c) }
-        guard let curve = curve else { return NSNull() }
-        if geometryOnly && event != "position" && event != "bounds" { return NSNull() }
-        if pixelSteps, event == "transform" || event == "position", let action = pixelStepAction(forKey: event, curve: curve) { return action }
-        return curvedAction(forKey: event, curve: curve)
+        NSNull()
     }
 
     var shader: LoomShaderState?
-    var contentHost: CALayer { shader?.source ?? surface?.childHost ?? self }
+    var contentHost: CALayer { shader?.source ?? self }
 
     func configure(_ e: Element, theme: LoomTheme) {}
     func layoutContent() {}
@@ -2878,28 +2784,8 @@ final class ScrollLayer: LoomLayer {
             hideIndicator()
         }
     }
-    private var bend: LoomScrollBend?
-    var bendsBottom = false {
-        didSet {
-            guard bendsBottom != oldValue else { return }
-            LoomLayerTransaction.begin(animated: false)
-            defer { LoomLayerTransaction.commit() }
-            if bendsBottom, let bend = LoomScrollBend(portal: LoomLensRuntime.portalType) {
-                self.bend = bend
-                insertSublayer(bend.clip, below: indicator)
-                insertSublayer(bend.edge, below: indicator)
-                bend.viewport.addSublayer(content)
-            } else if let bend {
-                insertSublayer(content, below: indicator)
-                bend.remove()
-                self.bend = nil
-            }
-        }
-    }
-
     static func holding(_ content: CALayer) -> ScrollLayer? {
-        let parent = content.superlayer
-        let scroll = parent as? ScrollLayer ?? parent?.superlayer?.superlayer as? ScrollLayer
+        let scroll = content.superlayer as? ScrollLayer
         return scroll?.content === content ? scroll : nil
     }
 

@@ -146,22 +146,6 @@ final class SurfaceTests: XCTestCase {
         XCTAssertEqual(loads, 1)
     }
 
-    func testReplicatorHostsTheChildrenAndCapsTheCount() throws {
-        let (view, window) = try render("""
-        state on = true
-        ZStack { Circle().frame(width: 6, height: 6).fill("red").offset(y: -20).id("dot") }.frame(width: 60, height: 60).replicate(count: on ? 5000 : 0, rotation: 30, delay: 0.1, opacity: -0.05).id("ring")
-        """, trust: .untrusted)
-        let ring = try layer(view, "ring")
-        let r = try XCTUnwrap(ring.surface?.replicator)
-        XCTAssertEqual(r.instanceCount, LoomLimits.of(.untrusted).replicas)
-        XCTAssertEqual(r.instanceDelay, 0.1, accuracy: 0.0001)
-        XCTAssertTrue(try layer(view, "dot").superlayer === r)
-        view.runtime.set("on", .bool(false))
-        view.updateNow()
-        XCTAssertEqual(r.instanceCount, 1)
-        _ = window
-    }
-
     func testHugeNumbersFromADocumentAreClamped() throws {
         let (view, window) = try render("""
         state many = pow(10, 30)
@@ -170,36 +154,17 @@ final class SurfaceTests: XCTestCase {
             Text("abc").keyframes(reveal: [0, many], duration: 1).id("text")
         }
         """, trust: .untrusted)
-        XCTAssertEqual(try layer(view, "ring").surface?.replicator?.instanceCount, LoomLimits.of(.untrusted).replicas)
         view.runtime.set("many", .double(-1e30))
         view.updateNow()
-        XCTAssertEqual(try layer(view, "ring").surface?.replicator?.instanceCount, 1)
         _ = window
     }
 
-    func testReplicatorRemovalRehostsChildren() throws {
-        let (view, window) = try render("""
-        state on = true
-        ZStack { Rect().frame(width: 6, height: 6).fill("red").id("dot") }.frame(width: 60, height: 60).replicate(on ? 4 : null).id("ring")
-        """)
-        let ring = try layer(view, "ring")
-        let r = try XCTUnwrap(ring.surface?.replicator)
-        view.runtime.set("on", .bool(false))
-        view.updateNow()
-        XCTAssertNil(r.superlayer)
-        XCTAssertFalse(try layer(view, "dot").superlayer is CAReplicatorLayer)
-        XCTAssertNotNil(try layer(view, "dot").superlayer)
-        _ = window
-    }
-
-    func testScene3DUsesATransformLayerWithPerspective() throws {
+    func testScene3DSetsItsPerspective() throws {
         let (view, window) = try render("""
         Scene3D(perspective: 400) { Rect().frame(width: 50, height: 50).fill("red").rotation3D(40, axis: "y", perspective: 0).id("card") }.frame(width: 100, height: 100).id("scene")
         """)
         let scene = try layer(view, "scene")
-        let host = try XCTUnwrap(scene.surface?.scene)
         XCTAssertEqual(scene.sublayerTransform.m34, -1.0 / 400, accuracy: 1e-9)
-        XCTAssertTrue(try layer(view, "card").superlayer === host)
         _ = window
     }
 

@@ -779,6 +779,96 @@ fn a_pill_changes_its_corners_during_the_whole_animation() {
 }
 
 #[test]
+fn a_late_fill_keeps_the_corners_of_the_box() {
+    for (shape, corners, expected) in [
+        ("Rect().frame(width: 8, height: 8)", "topLeading: 4, topTrailing: 4", [0., 0., 4., 4.]),
+        ("HStack(spacing: 0) { Spacer() }.frame(width: 10, height: 10)", "5", [5.; 4]),
+    ] {
+        let mut stage = Stage::open(&format!(r##"state paint = 0
+            {shape}.background(paint == 0 ? "" : (paint == 1 ? "#ff0000" : "#0000ff")).cornerRadius({corners}, curve: "drawn").id("box")"##));
+        stage.draw(0., &[]);
+        for (paint, color) in [(1, [1., 0., 0., 1.]), (2, [0., 0., 1., 1.]), (0, [0.; 4])] {
+            stage.draw(stage.time + 1., &[("paint", Int(paint))]);
+            assert_eq!(stage.look("box").fill, color);
+            let mut corners = shown(&stage).radii;
+            corners.sort_by(f64::total_cmp);
+            assert_eq!(corners, expected);
+        }
+    }
+}
+
+#[test]
+fn removing_replication_keeps_the_child_in_the_drawing() {
+    use loom_runtime::display::{Effect, Step};
+    let mut stage = Stage::open(r##"state on = true
+        ZStack { Rect().frame(width: 6, height: 6).fill("#ff0000").id("dot") }.frame(width: 60, height: 60).replicate(on ? 4 : null)"##);
+    for on in [true, false] {
+        stage.draw(if on { 0. } else { 1. }, &[("on", Bool(on))]);
+        stage.page(|live| {
+            let snapshot = live.page.snapshot().unwrap();
+            let scene = snapshot.display.drawing().unwrap();
+            assert_eq!(scene.commands.iter().any(|c| matches!(c.step, Step::Group { effect: Effect::Replicate { .. }, .. })), on);
+            assert!(scene.commands.iter().any(|c| matches!(c.step, Step::Fill { color, .. } if color == [1., 0., 0., 1.])));
+        });
+    }
+}
+
+#[test]
+fn a_box_with_unequal_corners_turns_around_where_it_is() {
+    let mut stage = Stage::open(r##"state on = false
+        ZStack(alignment: .topLeading) {
+            Rect().fill(on ? "#ff0000" : "#0000ff").border(on ? "#00ff00" : "#000000", 2).cornerRadius(topLeading: 16, bottomTrailing: 6)
+                .frame(width: on ? 140 : 40, height: 40).animation(duration: 1, curve: "linear").id("box")
+        }.fillWidth().fillHeight()"##);
+    stage.draw(0., &[]);
+    let radii = shown(&stage).radii;
+    let mut sorted = radii;
+    sorted.sort_by(f64::total_cmp);
+    assert_eq!(sorted, [0., 0., 6., 16.]);
+    stage.draw(1., &[("on", Bool(true))]);
+    assert_eq!(shown(&stage).frame.width, 40.);
+    assert_eq!(stage.look("box").fill, [0., 0., 1., 1.]);
+    stage.draw(1.5, &[]);
+    assert_eq!(shown(&stage).frame.width, 90.);
+    assert_eq!(stage.look("box").fill, [0.5, 0., 0.5, 1.]);
+    stage.page(|live| {
+        let snapshot = live.page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let border = scene.commands.iter().find_map(|command| match command.step {
+            loom_runtime::display::Step::Border { stroke, .. } => Some(stroke.color),
+            _ => None,
+        });
+        assert_eq!(border, Some([0., 0.5, 0., 1.]));
+    });
+    stage.draw(1.5, &[("on", Bool(false))]);
+    assert_eq!(shown(&stage).frame.width, 90.);
+    stage.draw(2., &[]);
+    within(shown(&stage).frame.width, 65., 1e-9);
+    assert_eq!(shown(&stage).radii, radii);
+    stage.draw(2.6, &[]);
+    assert_eq!(shown(&stage).frame.width, 40.);
+}
+
+#[test]
+fn a_corner_that_becomes_unequal_starts_from_the_old_outline() {
+    let mut stage = Stage::open(r##"state on = false
+        ZStack { Rect().fill(on ? "#ff0000" : "#0000ff").border("#000000", 2).cornerRadius(18).cornerRadius(bottomLeading: on ? 4 : 18)
+            .frame(width: on ? 140 : 60, height: 40).animation(duration: 1, curve: "linear").id("box") }.fillWidth().fillHeight()"##);
+    stage.draw(0., &[]);
+    stage.draw(1., &[("on", Bool(true))]);
+    assert_eq!(shown(&stage).radii, [18.; 4]);
+    assert_eq!(shown(&stage).frame.width, 60.);
+    assert_eq!(shown(&stage).border, 2.);
+    assert_eq!(stage.look("box").fill, [0., 0., 1., 1.]);
+    for (time, corner) in [(1.5, 11.), (2., 4.)] {
+        stage.draw(time, &[]);
+        let mut radii = shown(&stage).radii;
+        radii.sort_by(f64::total_cmp);
+        assert_eq!(radii, [corner, 18., 18., 18.]);
+    }
+}
+
+#[test]
 fn new_and_returning_views_start_in_place() {
     let mut stage = box_with("state on = false\nstate gone = false", r#".opacity(on ? 1 : 0.5).hidden(gone).animation(duration: 1, curve: "linear")"#);
     stage.draw(0., &[]);
