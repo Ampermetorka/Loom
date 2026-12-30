@@ -357,6 +357,7 @@ impl Shown {
             ("handle", handle.as_ref().map_or(Input::Null, |frame| Input::List(frame))),
             ("backdrop", backdrop.as_ref().map_or(Input::Null, |backdrop| Input::Record(backdrop))),
             ("trailing", dock.as_ref().map_or(Input::Null, |frame| Input::List(frame))),
+            ("trailingCorner", Input::Double(drawing.dock_corner)),
             ("moves", Input::Bool(drawing.moves)),
         ];
         work([Event::Set(slot, Input::Record(&view))].into_iter().chain(step).collect())

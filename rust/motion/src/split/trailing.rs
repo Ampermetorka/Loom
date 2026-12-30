@@ -357,6 +357,7 @@ impl Split {
                 (x, self.tokens.dim * self.dock.backdrop_opacity)
             }),
             dock: self.dock.slot,
+            dock_corner: self.tokens.corner,
             moves: self.runs,
         };
         if self.drawing.as_ref() == Some(&next) {

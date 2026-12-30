@@ -64,7 +64,6 @@ public final class LoomSplit {
             guard layoutTokens != oldValue else { return }
             let tokens = Array(layoutTokens), names = tokens.map { Array($0.key.utf8) }
             split.use { loom_split_tokens($0, Array(names.joined()), names.reduce(0) { $0 + $1.count }, names.map(\.count), tokens.map { Double($0.value) }, tokens.count) }
-            host.roundTrailing(look().corner)
             needsLayout = true
         }
     }
@@ -90,7 +89,8 @@ public final class LoomSplit {
         self.split = split
         view = LoomView(document: LoomPlans.split, frame: frameRect, media: { [weak host] element, _ in host?.split?.slot(element.style.image) }, trust: .app)
         host.split = self
-        configureHost(corner: look().corner)
+        _ = look()
+        configureHost()
         view.onHostLayout = { [weak self] in
             guard let self, !self.isRendering else { return }
             if self.laidOutForFrame {
@@ -460,7 +460,7 @@ extension LoomSplit {
 
     var window: LoomPlatformWindow? { view.window }
 
-    private func configureHost(corner: CGFloat) {
+    private func configureHost() {
         view.adoptLayer(true)
         view.backgroundToken = "clear"
         view.showOverflow()
@@ -469,8 +469,6 @@ extension LoomSplit {
         view.acceptsFocus = false
         view.nativesFollowPaintOrder = true
         host.trailingContainer.adoptLayer(true)
-        host.roundTrailing(corner)
-        host.trailingContainer.smoothCorners()
         host.trailingContainer.autoresizingMask = [.minXMargin, .height]
         configurePlatformHost()
     }

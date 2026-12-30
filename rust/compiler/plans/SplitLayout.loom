@@ -1,6 +1,6 @@
 meta framesPerSecond = 0
 state wallpaper = nil
-state view = ["panes": [], "handle": nil, "backdrop": nil, "trailing": nil, "moves": false]
+state view = ["panes": [], "handle": nil, "backdrop": nil, "trailing": nil, "trailingCorner": 0, "moves": false]
 
 on step { emit("step") }
 
@@ -23,6 +23,6 @@ ZStack(alignment: .topLeading) {
     }
     if view.trailing != nil {
         Media("trailing").frame(width: view.trailing[2], height: view.trailing[3]).offset(x: view.trailing[0], y: view.trailing[1])
-            .accessibility(role: "none").aboveNatives().id("trailing")
+            .cornerRadius(view.trailingCorner, curve: "continuous").accessibility(role: "none").aboveNatives().id("trailing")
     }
 }.fillWidth().fillHeight().layoutDirection(.leftToRight)

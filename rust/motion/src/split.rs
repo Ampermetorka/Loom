@@ -153,6 +153,7 @@ pub struct Drawing {
     pub handle: Option<Rect>,
     pub backdrop: Option<(f64, f64)>,
     pub dock: Option<Rect>,
+    pub dock_corner: f64,
     pub moves: bool,
 }
 

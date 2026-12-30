@@ -272,7 +272,7 @@ final class SplitHostTests: XCTestCase {
             split.layout()
             XCTAssertEqual(split.view.runtime.value(of: "view"), .record([
                 "panes": .list([("pane:1", 0, 100), ("pane:3", -2, 1000)].map { .record(["slot": .string($0), "z": .int($1), "frame": .list([0, 0, $2, 300].map(Value.double))]) }),
-                "handle": .null, "backdrop": .null, "trailing": shows ? .list([700, 0, 300, 300].map(Value.double)) : .null, "moves": .bool(false)]))
+                "handle": .null, "backdrop": .null, "trailing": shows ? .list([700, 0, 300, 300].map(Value.double)) : .null, "trailingCorner": .double(20), "moves": .bool(false)]))
         }
     }
 

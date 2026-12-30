@@ -487,7 +487,6 @@ extension LoomSplit.Host {
     static var reducesMotion: Bool { LoomAccessibilityDisplay.reduceMotion() }
 
     static func isShowing(_ window: NSWindow) -> Bool { window.occlusionState.contains(.visible) }
-    func roundTrailing(_ radius: CGFloat) { trailingContainer.layer?.cornerRadius = radius }
 }
 
 extension LoomSplit {

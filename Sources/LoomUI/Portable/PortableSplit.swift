@@ -18,7 +18,6 @@ extension LoomSplit.Host {
 
     static func isShowing(_ window: LoomViewWindow) -> Bool { window.isVisible && window.isOccluded != true }
 
-    func roundTrailing(_ radius: CGFloat) { trailingContainer.cornerRadius = radius }
 }
 
 extension LoomSplit {
