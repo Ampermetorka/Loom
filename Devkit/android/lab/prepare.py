@@ -53,12 +53,23 @@ for crate in ["host", "platform"]:
                            ".and_then(|()| crate::desktop::run_lab())")
         if path.name == "lib.rs" and crate == "platform":
             text += '\npub fn lab_dark() -> bool { activity::loom_android_dark() }\npub fn lab_environment() -> Option<String> { activity::text(jni::jni_str!("labEnvironment")) }\n'
+            text += 'pub use pacing::lab_vsync_age;\n'
+        if path.name == "pacing.rs" and crate == "platform":
+            text = replace(text, "self.shown = Some(refresh);",
+                           "AGE.set(self.refresh(now).map(|at| now.saturating_duration_since(at))); self.shown = Some(refresh);")
+            text += """
+thread_local! {
+    static AGE: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+pub fn lab_vsync_age() -> Option<Duration> { AGE.get() }
+"""
         if path.name == "activity.rs":
             text = replace(text, "fn text(name:", "pub(crate) fn text(name:")
         write(work / crate / "src" / path.name, text)
     manifest = (src / "Cargo.toml").read_text()
     manifest = re.sub(r"(?m)^(gpui|gpui_renderer_wgpu) = .+$", lambda m: f'{m[1]} = {{ path = "{crates / m[1]}", default-features = false }}', manifest)
     if crate == "host":
+        manifest = replace(manifest, 'rustix = { version = "1", features = ["fs"] }', 'rustix = { version = "1", features = ["fs", "time"] }')
         manifest += f"""
 [dependencies.gpui_bench_metrics]
 path = "{crates}/bench_metrics"

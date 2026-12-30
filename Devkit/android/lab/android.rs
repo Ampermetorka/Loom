@@ -17,24 +17,49 @@ static ALLOCATOR: CountingAllocator = CountingAllocator::new(std::alloc::System)
 pub const LAYOUT: usize = 0;
 pub const RECORD: usize = 1;
 pub const PREPARE: usize = 2;
-const SUBMIT: usize = 3;
+const QUEUE: usize = 3;
 const SWIFT: usize = 4;
 const FRAME: usize = 5;
-const STAGES: [&str; 6] = ["layout", "record", "prepare", "submit", "swift", "other"];
+const ACQUIRE: usize = 6;
+const PRESENT: usize = 7;
+const ENCODE: usize = 8;
+const STAGING: usize = 9;
+const FINISH: usize = 10;
+const POLL: usize = 11;
+const RENDER: usize = 12;
+const STAGES: [&str; 13] = [
+    "layout", "record", "prepare_other", "queue", "swift", "other", "acquire", "present",
+    "encode", "staging", "finish", "poll", "render_other",
+];
+type Stages = [f64; STAGES.len()];
+
+#[derive(Default)]
+struct Sample {
+    wall: Stages,
+    cpu: Stages,
+    vsync_age: Option<Duration>,
+}
+
+fn thread_time() -> Duration {
+    use rustix::time::{ClockId, clock_gettime};
+    let t = clock_gettime(ClockId::ThreadCPUTime);
+    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+}
 
 #[derive(Default)]
 struct Meter {
     start: Option<Instant>,
-    last: Option<Instant>,
+    last: Option<(Instant, Duration)>,
     stack: Vec<usize>,
     presented: bool,
     callbacks: usize,
     layouts: usize,
     records: usize,
-    pending: [f64; 6],
-    times: Vec<[f64; 6]>,
+    pending: Sample,
+    times: Vec<Sample>,
     first: Option<f64>,
     last_present: f64,
+    backend: Option<String>,
     allocations: u64,
 }
 
@@ -62,18 +87,28 @@ impl Meter {
             stack: Vec::with_capacity(16),
             ..Default::default()
         };
-        gpu::start();
+        gpu::start(|part| {
+            METER.with_borrow_mut(|meter| match part {
+                Some(gpu::Part::Encode) => meter.enter(ENCODE),
+                Some(gpu::Part::Staging) => meter.enter(STAGING),
+                Some(gpu::Part::Finish) => meter.enter(FINISH),
+                Some(gpu::Part::Poll) => meter.enter(POLL),
+                None => meter.leave(),
+            });
+        });
         self.allocations = allocations();
         self.start = Some(Instant::now());
     }
 
     fn tick(&mut self, time: Instant) {
+        let cpu = thread_time();
+        let before = self.last.replace((time, cpu));
         if let Some(&current) = self.stack.last()
-            && let Some(last) = self.last
+            && let Some((last, previous)) = before
         {
-            self.pending[current] += milliseconds(time - last);
+            self.pending.wall[current] += milliseconds(time - last);
+            self.pending.cpu[current] += milliseconds(cpu.saturating_sub(previous));
         }
-        self.last = Some(time);
     }
 
     fn enter(&mut self, stage: usize) {
@@ -85,7 +120,10 @@ impl Meter {
         match stage {
             LAYOUT => self.layouts += 1,
             RECORD => self.records += 1,
-            FRAME => self.callbacks += 1,
+            FRAME => {
+                self.callbacks += 1;
+                self.pending.vsync_age = gpui_platform::lab_vsync_age();
+            }
             _ => {}
         }
     }
@@ -101,22 +139,37 @@ impl Meter {
         }
     }
 
+    fn metrics(&self, values: fn(&Sample) -> &Stages) -> Value {
+        let rows = self.times.iter().map(values);
+        let combined = |indices: &[usize]| {
+            percentiles(rows.clone().map(|row| indices.iter().map(|&i| row[i]).sum()).collect())
+        };
+        let mut ms = json!({});
+        for (i, name) in STAGES.iter().enumerate() {
+            ms[*name] = combined(&[i]);
+        }
+        ms["submit"] = combined(&[ACQUIRE, FINISH, QUEUE, PRESENT]);
+        ms["prepare"] = combined(&[PREPARE, RENDER, STAGING, POLL, ENCODE]);
+        ms["render"] = combined(&[RENDER, STAGING, POLL, ENCODE, ACQUIRE, FINISH, QUEUE, PRESENT]);
+        ms["main"] = percentiles(rows.clone().map(|row| row.iter().sum()).collect());
+        ms["main_less_acquire"] = percentiles(rows.map(|row| row.iter().sum::<f64>() - row[ACQUIRE]).collect());
+        ms
+    }
+
     fn finish(&mut self, hz: f64, idle: bool) -> Value {
         let elapsed = milliseconds(self.start.take().unwrap().elapsed());
         let allocated = allocations().saturating_sub(self.allocations);
         let ([draws, passes, uploads], times) = gpu::finish();
         let count = self.times.len();
         let expected = (self.last_present * hz / 1000.).round() as usize;
-        let mut ms = json!({});
-        for (i, name) in STAGES.iter().enumerate() {
-            ms[*name] = percentiles(self.times.iter().map(|row| row[i]).collect());
-        }
-        ms["main"] = percentiles(self.times.iter().map(|row| row.iter().sum()).collect());
+        let mut ms = self.metrics(|sample| &sample.wall);
+        let cpu = self.metrics(|sample| &sample.cpu);
+        ms["vsync_age"] = percentiles(self.times.iter().filter_map(|sample| sample.vsync_age.map(milliseconds)).collect());
         ms["gpu"] = percentiles(times.clone());
         json!({
             "presented": count, "missed": if idle { 0 } else { expected.saturating_sub(count) },
             "refresh_hz": hz, "first_frame_ms": self.first, "elapsed_ms": elapsed,
-            "ms": ms, "gpu_samples": times.len(),
+            "backend": self.backend, "ms": ms, "cpu_ms": cpu, "gpu_samples": times.len(),
             "counts": {"callbacks": self.callbacks, "layouts": self.layouts, "records": self.records,
                        "uploads_bytes": uploads, "draws": draws, "passes": passes, "allocations": allocated}
         })
@@ -132,11 +185,17 @@ fn observe(event: FrameStageEvent<'_>) {
     METER.with_borrow_mut(|meter| match event {
         FrameStageEvent::Entered(stage) => meter.enter(match stage {
             FrameStage::Frame => FRAME,
-            FrameStage::Acquire | FrameStage::Submit | FrameStage::Present => SUBMIT,
+            FrameStage::Acquire => ACQUIRE,
+            FrameStage::Submit => QUEUE,
+            FrameStage::Present => PRESENT,
+            FrameStage::Encode => RENDER,
             _ => PREPARE,
         }),
         FrameStageEvent::Left => meter.leave(),
-        FrameStageEvent::Presented { .. } => meter.presented = true,
+        FrameStageEvent::Presented { api, mode } => {
+            meter.presented = true;
+            meter.backend.get_or_insert_with(|| format!("{api}/{mode:?}"));
+        }
     });
 }
 
@@ -153,6 +212,7 @@ pub fn measure(stage: usize) -> Timing {
     Timing
 }
 
+static MID_CLOCK: std::sync::Mutex<Vec<Option<u64>>> = std::sync::Mutex::new(Vec::new());
 static ALARM: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default, PartialEq)]
@@ -187,9 +247,15 @@ fn cpu() -> Vec<Option<u64>> {
 
 impl Run {
     fn after(&mut self, phase: Phase, seconds: f64) {
+        let sample = (phase == Phase::Measuring).then_some(self.seconds * 0.5);
         self.phase = phase;
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs_f64(seconds));
+            let start = Instant::now();
+            if let Some(midpoint) = sample {
+                std::thread::sleep(Duration::from_secs_f64(midpoint));
+                *MID_CLOCK.lock().unwrap() = cpu();
+            }
+            std::thread::sleep(Duration::from_secs_f64(seconds).saturating_sub(start.elapsed()));
             ALARM.store(true, Ordering::Release);
             window::loom_host_signal();
         });
@@ -222,6 +288,7 @@ impl Run {
                 stats["thermal_headroom"] = json!(self.thermal.map(|(_, value)| value));
                 stats["thermal_age_ms"] = json!(self.thermal.map(|(time, _)| milliseconds(time.elapsed())));
                 stats["cpu_khz"] = json!(cpu());
+                stats["mid_cpu_khz"] = json!(*MID_CLOCK.lock().unwrap());
                 LAB.with_borrow(|lab| {
                     if let Some(layer) = lab.layers.first() {
                         stats["viewport"] = json!([
@@ -308,7 +375,7 @@ pub fn run_lab() -> anyhow::Result<()> {
     RUN.set(Run {
         files,
         queue,
-        result: json!({"variant": "rust", "scenes": {}}),
+        result: json!({"variant": option_env!("LAB_VARIANT").unwrap_or("rust"), "scenes": {}}),
         ..Default::default()
     });
     LAB.with_borrow_mut(|lab| lab.reset(name, gpui_platform::lab_dark()));
