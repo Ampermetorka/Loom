@@ -592,11 +592,16 @@ pub(crate) fn answer(request: u64, bytes: Option<&[u8]>) -> bool {
 }
 
 pub(crate) fn append_element(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
+    append_rows(page, instance, None, None, false, Rows::Element, bytes)
+}
+
+/// The record from which a host builds the element itself.
+pub(super) fn append_target(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
     append_slot(page, instance, None, bytes)
 }
 
 pub(super) fn append_slot(page: &Session<'_>, instance: u32, restriction: Option<Value>, bytes: &mut Vec<u8>) -> Option<()> {
-    append_rows(page, instance, None, restriction.map(|role| (69, role)), false, Rows::Element, bytes)
+    append_rows(page, instance, None, restriction.map(|role| (69, role)), false, Rows::Target, bytes)
 }
 
 pub(super) fn append_press(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
@@ -778,7 +783,8 @@ pub(crate) fn counter_text(page: &Snapshot<'_, '_>, instance: u32, text: &str, p
     Some(bytes)
 }
 
-enum Rows { Element, Press, Counter, Inspection }
+/// `Target` is an element with the actions and slots that a host connects to it.
+enum Rows { Element, Target, Press, Counter, Inspection }
 
 pub(super) fn append_inspected(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
     append_rows(page, instance, None, None, false, Rows::Inspection, bytes)
@@ -841,6 +847,19 @@ fn append_rows(
                         count = count.checked_add(1)?;
                         w.put(&p.key.to_le_bytes())?;
                         w.value(page.values(), p.value, 0)?;
+                    }
+                }
+                if matches!(rows, Rows::Target | Rows::Inspection) {
+                    for p in slice {
+                        // Keys of properties end far below these two bits.
+                        let (bit, wire) = match (p.action, p.binding) {
+                            (Some(action), _) => (0x8000, action.0),
+                            (None, Some(slot)) if matches!(p.key, 37 | 209 | 210) => (0x4000, slot.0),
+                            _ => continue,
+                        };
+                        count = count.checked_add(1)?;
+                        w.put(&(p.key | bit).to_le_bytes())?;
+                        w.value(page.values(), Value::Int(wire.into()), 0)?;
                     }
                 }
                 if page.is_protected(item.identity) {

@@ -415,10 +415,17 @@ package struct LoomRustReader {
     }
 
     mutating func properties() -> [(PropKey, Value)]? {
-        items(minimum: 3) { reader in
-            guard let code = reader.integer(2), let key = PropKey(rawValue: UInt16(code)), let value = reader.value() else { return nil }
-            return (key, value)
+        guard let all: [(Int, Value)] = items(minimum: 3, { reader in
+            guard let code = reader.integer(2), let value = reader.value() else { return nil }
+            return (Int(code), value)
+        }) else { return nil }
+        var result: [(PropKey, Value)] = []
+        // The two high bits mark an action or a slot of an element, which only `target` connects.
+        for (code, value) in all where code < 0x4000 {
+            guard let key = PropKey(rawValue: UInt16(code)) else { return nil }
+            result.append((key, value))
         }
+        return result
     }
     package mutating func rows() -> [LoomElementRow]? {
         var rows: [LoomElementRow] = []

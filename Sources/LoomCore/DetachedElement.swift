@@ -280,11 +280,11 @@ extension Style {
 
 extension LoomRustReader {
     package mutating func target(_ document: Document, _ node: Int, _ previous: Element?, _ inspecting: Bool, locals given: [Value]? = nil, recycling: ((Int, NodeKind) -> Element?)? = nil) -> Element? {
-        var style = Style()
-        guard document.nodes.indices.contains(node), let locals = given ?? values(),
-              let leaf = readLeaf(into: &style, keepsRounding: true, inspecting: inspecting, vectors: document.vectors) else { return nil }
+        var style = Style(), wires: [Prop] = []
+        guard let locals = given ?? values(),
+              let leaf = readLeaf(into: &style, keepsRounding: true, inspecting: inspecting, vectors: document.vectors, wire: { wires.append($0) }) else { return nil }
         let old = previous.flatMap { $0.node == node && $0.kind == leaf.kind ? $0 : nil } ?? recycling?(node, leaf.kind)
-        return Element.hostedTarget(old, node: Int32(node), props: document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
+        return Element.hostedTarget(old, node: Int32(node), props: wires, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
     }
 
     package mutating func readTree(_ document: Document, reusing prior: [Element?] = [], includesFrames: Bool = true, keepingChildren: Bool = false, recycling: ((Int, NodeKind) -> Element?)? = nil, visit: ((Element) -> Void)? = nil, pose: ((Element) -> Void)? = nil) -> Element? {
@@ -321,10 +321,15 @@ extension LoomRustReader {
         return elements.first
     }
 
-    package mutating func readLeaf(into style: inout Style, keeping kept: LoomRustSpans? = nil, keepsRounding: Bool = false, inspecting: Bool = false, vectors: [LoomVector] = []) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
+    package mutating func readLeaf(into style: inout Style, keeping kept: LoomRustSpans? = nil, keepsRounding: Bool = false, inspecting: Bool = false, vectors: [LoomVector] = [], wire: ((Prop) -> Void)? = nil) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
         guard let kind = byte().flatMap(NodeKind.init(rawValue:)), let own = count() else { return nil }
         for _ in 0 ..< own {
             guard let code = integer(2) else { return nil }
+            if code >= 0x4000 {
+                guard let slot = value()?.asInt, let key = PropKey(rawValue: UInt16(code & 0x3fff)) else { return nil }
+                wire?(Prop(key, code >= 0x8000 ? .action(Int32(slot)) : .binding(Int32(slot))))
+                continue
+            }
             guard let key = PropKey(rawValue: UInt16(code)), inspecting || kind == .searchField || kind == .textField || !Element.isBoxKey(key) || (keepsRounding && key == .cornerRadius) || (kind == .media && (key == .mask || key == .scaleX || key == .scaleY)) || (kind == .radialProgress && key == .background) else {
                 guard skipValue() else { return nil }; continue
             }

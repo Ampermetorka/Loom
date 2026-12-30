@@ -64,13 +64,6 @@ final class ScrollPauseTests: XCTestCase {
         XCTAssertEqual(strip.scrollOffset.x, 0)
     }
 
-    func testOnlyBranchesWithAScrollAreaAreSearched() throws {
-        let page = try Page()
-        let nodes = [Node(kind: .vstack, children: [1, 4]), Node(kind: .conditional, children: [2]), Node(kind: .group, children: [3]), Node(kind: .hscroll, children: [5]),
-                     Node(kind: .hstack, children: [5, 5]), Node(kind: .text), Node(kind: .vstack, children: [99])]
-        XCTAssertEqual(type(of: page.session.runtime).branches(nodes, holding: \.isScroll), [true, true, true, false, false, false, true])
-    }
-
     func testTheScrollAreasOfAPageAreFoundWithoutItsOtherRows() throws {
         let runtime = try XCTUnwrap(LoomHeadlessPage.open(document: LoomCompiler.compile("""
         component Strip(n) { VStack { Text(n) if n % 2 == 0 { ScrollView(.horizontal) { Text(n) } } else { Text("none") } } }

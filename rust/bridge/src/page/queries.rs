@@ -301,7 +301,7 @@ fn row_details(page: &mut loom_runtime::page::Page<'_>, at: u32, slide: Option<l
         w.put(&name.key.to_le_bytes())?;
         return w.value(snapshot.session.values(), name.value, 0);
     }
-    host::append_element(snapshot.session, target, &mut w.0)
+    host::append_target(snapshot.session, target, &mut w.0)
 }
 
 fn slide(scroll: Input<'_>, distance: Input<'_>) -> Option<Option<loom_runtime::page::Scroll>> {
@@ -994,10 +994,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(drops.into())?;
             w.count(keep.iter().filter(|&&kept| kept).count())?;
             let mut nodes = std::collections::HashSet::new();
-            for (_, item) in all.iter().enumerate().filter(|(at, _)| keep[*at]) {
+            for (at, item) in all.iter().enumerate().filter(|(at, _)| keep[*at]) {
                 if !nodes.insert(item.node) { return None }
                 w.u64(item.identity.0)?;
                 w.u32(item.node.0)?;
+                w.byte(item.kind)?;
+                // What an action of a list is given besides the two places of a moved row.
+                if item.kind == 16 { write_locals(session, at as u32, &mut w, None, std::iter::empty())?; }
                 w.u32(item.parent.map_or(u32::MAX, |parent| all[parent as usize].node.0))?;
                 let mut props = item.properties.slice(session.properties())?.iter().filter(|p| {
                     matches!(item.kind, 12 | 30 | 13 | 33) && p.action.is_none() && p.binding.is_none()
@@ -2192,7 +2195,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let at = hit?.instance;
                 let session = page.snapshot().ok()?.session;
                 w.u32(crate::mac_display::name(session.instances(), at as usize))?;
-                host::append_element(session, at, &mut w.0)?;
+                host::append_target(session, at, &mut w.0)?;
             }
         }
         [Input::Text("finger"), x, y, Input::Bool(in_scroll)] => {
@@ -3105,7 +3108,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("style"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
             let snapshot = page.snapshot().ok()?;
-            host::append_element(snapshot.session, at, &mut w.0)?;
+            host::append_target(snapshot.session, at, &mut w.0)?;
         }
         [Input::Text("keyframes"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
@@ -3344,7 +3347,7 @@ fn write_hit_frame(page: &loom_runtime::page::Page<'_>, hit: loom_runtime::contr
 }
 
 pub(super) fn write_row_tree(session: &super::Session<'_>, layout: &loom_runtime::layout::page::PageLayout, at: u32, w: &mut Writer) -> Option<()> {
-    write_tree(session, Some(layout), at, w, &[], None, host::append_element)
+    write_tree(session, Some(layout), at, w, &[], None, host::append_target)
 }
 
 fn write_tree(
@@ -3390,7 +3393,7 @@ fn write_tree(
 
 pub(super) fn write_target(session: &loom_runtime::session::Session<'_>, at: u32, w: &mut Writer) -> Option<()> {
     write_locals(session, at, w, None, std::iter::empty())?;
-    host::append_element(session, at, &mut w.0)
+    host::append_target(session, at, &mut w.0)
 }
 
 fn write_locals<'a>(

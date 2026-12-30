@@ -740,6 +740,7 @@ final class LoomDocumentFacts {
 struct LoomNodeFacts {
     let flags: [UInt32]
     let secrets: Set<Int>
+    var uses: [(Int, UInt8)]? = nil
 }
 
 struct LoomNodeFactsBox: Hashable {
@@ -781,18 +782,18 @@ public struct Document: Hashable {
     public var title: String { didSet { facts = LoomDocumentFactsBox() } }
     public var state: [StateSlot] { didSet { slotIndex = LoomSlotIndex(state); decoded = LoomNodeFactsBox(); facts = LoomDocumentFactsBox() } }
     private var slotIndex: LoomSlotIndex
-    public var exprs: [Expr] { didSet { facts = LoomDocumentFactsBox() } }
+    public var exprs: [Expr] { didSet { decoded = LoomNodeFactsBox(); facts = LoomDocumentFactsBox() } }
     public var actions: [Action] {
-        didSet { hasAsyncActions = actions.contains(where: \.isAsync); facts = LoomDocumentFactsBox() }
+        didSet { hasAsyncActions = actions.contains(where: \.isAsync); decoded = LoomNodeFactsBox(); facts = LoomDocumentFactsBox() }
     }
     private(set) var hasAsyncActions: Bool
     public var nodes: [Node] { didSet { decoded = LoomNodeFactsBox(); facts = LoomDocumentFactsBox() } }
     public var root: Int32 { didSet { decoded = LoomNodeFactsBox(); facts = LoomDocumentFactsBox() } }
     private var facts: LoomDocumentFactsBox
     private var decoded: LoomNodeFactsBox
-    public var functions: [String] { didSet { facts = LoomDocumentFactsBox() } }
+    public var functions: [String] { didSet { decoded = LoomNodeFactsBox(); facts = LoomDocumentFactsBox() } }
     public var handlers: [Handler] { didSet { facts = LoomDocumentFactsBox() } }
-    public var sources: [Source] { didSet { facts = LoomDocumentFactsBox() } }
+    public var sources: [Source] { didSet { decoded = LoomNodeFactsBox(); facts = LoomDocumentFactsBox() } }
     public var meta: LoomRecord { didSet { facts = LoomDocumentFactsBox() } }
     public var vectors: [LoomVector] { didSet { facts = LoomDocumentFactsBox() } }
     private var symbolSlot = LoomDebugSymbolSlot()
@@ -876,10 +877,14 @@ public struct Document: Hashable {
 
     public var usesFractionalFrames: Bool { meta["pixelSnap"] != nil }
 
-    package func handlesAppearance(under list: Int32) -> Bool {
+    func word(ofNode node: Int32) -> UInt32 {
         let flags = nodeFacts.flags
-        return flags.indices.contains(Int(list)) && flags[Int(list)] & UInt32(LOOM_NODE_HOLDS_APPEARANCE) != 0
+        return flags.indices.contains(Int(node)) ? flags[Int(node)] : 0
     }
+
+    func node(_ node: Int32, is fact: Int) -> Bool { word(ofNode: node) & UInt32(fact) != 0 }
+
+    package func handlesAppearance(under list: Int32) -> Bool { node(list, is: LOOM_NODE_HOLDS_APPEARANCE) }
 
     public func slot(named name: String) -> Int? {
         if let names = slotIndex.names { return names[name] }
@@ -893,18 +898,7 @@ extension Document {
     public var hasKeyFields: Bool { nodes.contains { $0.kind.isKeyField } }
 
     var functionUses: [(String, LoomFunction.Kind?)]? {
-        memoized("functionUses") {
-            let input = Array(encoded())
-            guard let bytes = try? loom_document_function_uses(0, input, input.count).bytes() else { return nil }
-            var reader = LoomRustReader(bytes)
-            let uses: [(String, LoomFunction.Kind?)]? = reader.items(minimum: 5) { r in
-                guard let i = r.count(), functions.indices.contains(i), let raw = r.byte() else { return nil }
-                let kind = LoomFunction.Kind(rawValue: raw)
-                guard raw == .max || kind != nil else { return nil }
-                return (functions[i], kind)
-            }
-            return reader.isAtEnd ? uses : nil
-        }
+        nodeFacts.uses?.map { (functions[$0.0], LoomFunction.Kind(rawValue: $0.1)) }
     }
 
 }

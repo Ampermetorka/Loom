@@ -22,7 +22,8 @@ typedef struct {
 LoomBinaryLimits loom_binary_limits(void);
 LoomBinaryRead loom_binary_prefix(const uint8_t *_Nonnull bytes, size_t length, LoomReadLimits limits);
 LoomBinaryRead loom_document_validate(const uint8_t *_Nonnull bytes, size_t length, LoomReadLimits limits, LoomVectorLimits vectors);
-/* One word for each node, after the tables of `loom_document_validate`; then one word for each state slot. */
+/* One word for each node, after the tables of `loom_document_validate`; then one word for each state slot, then the calls of functions:
+ * their number (or all bits set) and, for each, the function and how it is called. */
 enum {
     LOOM_NODE_HOLDS_TOOLTIP = 1u << 0,
     LOOM_NODE_HOLDS_APPEARANCE = 1u << 1,
@@ -33,6 +34,10 @@ enum {
     LOOM_NODE_TIMED = 1u << 6,
     LOOM_NODE_CUBE = 1u << 7,
     LOOM_NODE_TILTS = 1u << 8,
+    LOOM_NODE_HOLDS_SCROLLS = 1u << 9,
+    LOOM_NODE_ROWS_SIZED = 1u << 10,
+    LOOM_NODE_ROW_KEY_IS_LOCAL = 1u << 11,
+    LOOM_NODE_LIVE_SCROLL_STYLE = 1u << 12,
 };
 typedef struct { uint32_t instructions, actions; uint8_t builtin, each, high; } LoomBinaryUses;
 typedef struct { size_t take, pad; } LoomHandlerArguments;
@@ -103,7 +108,6 @@ uint16_t loom_style_kind_flags(uint8_t id);
 uint8_t loom_style_property_flags(uint16_t id);
 uint8_t loom_style_anchor(const char *_Nonnull name, size_t length, bool rtl);
 LoomBridgeAnswer loom_property_aliases(uint64_t reserved, const uint8_t *_Nonnull input, size_t length);
-LoomBridgeAnswer loom_document_function_uses(uint64_t reserved, const uint8_t *_Nonnull document, size_t length);
 LoomBridgeAnswer loom_expression_evaluate(const uint8_t *_Nonnull program, size_t program_length, uint32_t expression, bool app, const uint8_t *_Nonnull input, size_t length, LoomPageAsk _Nonnull ask);
 enum {
     LOOM_FACT_WATCHES_CHANGES = 1u << 0,

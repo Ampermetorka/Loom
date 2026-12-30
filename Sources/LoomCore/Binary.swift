@@ -576,7 +576,9 @@ private struct DocumentTables {
             vectors.append(result.vector)
             offset = result.end
         }
-        let facts = LoomNodeFacts(flags: nodes.map { _ in word() }, secrets: Set(state.indices.filter { _ in word() != 0 }))
+        var facts = LoomNodeFacts(flags: nodes.map { _ in word() }, secrets: Set(state.indices.filter { _ in word() != 0 }))
+        let used = word()
+        if used != .max { facts.uses = (0..<Int(used)).map { _ in (count(), UInt8(truncatingIfNeeded: word())) } }
         return Document(title: title, state: state, linked: expressions, actions: actions, nodes: nodes, root: root, functions: functions,
                         handlers: handlers, sources: sources, meta: meta, vectors: vectors, bundledBytes: limits.retainsBinary && bytes.count <= 1 << 20 ? bytes : nil, nodeFacts: facts)
     }

@@ -179,3 +179,35 @@ fn a_modifier_of_appearance_marks_the_page_and_a_tap_does_not() {
         );
     }
 }
+
+#[test]
+fn nodes_tell_what_lists_and_scroll_areas_need_from_a_host() {
+    use super::node_facts::{HOLDS_SCROLLS, LIVE_SCROLL_STYLE, ROW_KEY_IS_LOCAL, ROWS_SIZED};
+    let flags = |source: &str| {
+        let document = compiled(source);
+        let bytes = document.encoded().unwrap();
+        super::node_facts::nodes(&decode(&bytes, DecodeProfile::Bundled).unwrap())
+            .into_iter()
+            .zip(document.nodes.iter().map(|node| node.kind))
+            .collect::<Vec<_>>()
+    };
+    let areas = flags("VStack { HStack { Text(\"a\") } Group { if true { ScrollView(.horizontal) { Text(\"b\") } } } }");
+    for (facts, kind) in &areas {
+        let holds = matches!(kind, NodeKind::Vstack | NodeKind::Group | NodeKind::Conditional);
+        assert_eq!(facts & HOLDS_SCROLLS != 0, holds, "{kind:?}");
+        assert_eq!(facts & LIVE_SCROLL_STYLE, 0);
+    }
+    let list = |source: &str| {
+        flags(source)
+            .into_iter()
+            .find(|(_, kind)| *kind == NodeKind::ForEach)
+            .map(|(facts, _)| facts & (ROWS_SIZED | ROW_KEY_IS_LOCAL))
+    };
+    let items = "state items = [1]\nstate base = 2\non go { base = 3 }\n";
+    assert_eq!(list(&format!("{items}VStack {{ for i in items key i {{ Text(i) }} }}")), Some(ROW_KEY_IS_LOCAL));
+    assert_eq!(list(&format!("{items}VStack {{ for i in items key i + base {{ Text(i) }} }}")), Some(0));
+    assert_eq!(
+        list(&format!("{items}ScrollView {{ LazyVStack {{ for i in items key i {{ Text(i) }}.rowHeight(20) }} }}")),
+        Some(ROWS_SIZED | ROW_KEY_IS_LOCAL)
+    );
+}

@@ -3,7 +3,7 @@
 
 use loom_compiler::PropKey;
 use loom_runtime::{
-    document::Document,
+    document::{Document, Instruction},
     layout::tree::Kind,
     model::{Node, Property, PropertyValue},
 };
@@ -17,12 +17,17 @@ pub(crate) const MATCHES_GEOMETRY: u32 = 1 << 5;
 pub(crate) const TIMED: u32 = 1 << 6;
 pub(crate) const CUBE: u32 = 1 << 7;
 pub(crate) const TILTS: u32 = 1 << 8;
+pub(crate) const HOLDS_SCROLLS: u32 = 1 << 9;
+pub(crate) const ROWS_SIZED: u32 = 1 << 10;
+pub(crate) const ROW_KEY_IS_LOCAL: u32 = 1 << 11;
+pub(crate) const LIVE_SCROLL_STYLE: u32 = 1 << 12;
 
 /// What the properties of one node say, before the kind of the node is looked at.
 const APPEARS: u32 = 1 << 16;
 const TIP: u32 = 1 << 17;
 const CONTENT: u32 = 1 << 18;
 const CHANGING: u32 = 1 << 19;
+const SCROLLS: u32 = 1 << 20;
 
 /// Looked up by the property key: a document is decoded on every first use, so each node is read once.
 static BY_KEY: [u32; 512] = {
@@ -59,8 +64,48 @@ fn children<'a>(document: &'a Document<'_>, node: usize) -> impl Iterator<Item =
     edges.iter().map(|child| child.0 as usize)
 }
 
+/// What the list or scroll area of a node needs from the host.
+fn rows_and_scrolling(document: &Document<'_>, node: &Node) -> u32 {
+    let property = |key: PropKey| {
+        properties(document, node).iter().find(|p| p.key == key as u16).map(|p| p.value)
+    };
+    let live = |key| matches!(property(key), Some(PropertyValue::Expression(_)));
+    match Kind::from_code(node.kind) {
+        Some(Kind::ForEach) => {
+            let sized = if property(PropKey::RowHeight).is_some() { ROWS_SIZED } else { 0 };
+            let local = match property(PropKey::Key) {
+                None | Some(PropertyValue::Constant(_)) => true,
+                Some(PropertyValue::Expression(expr)) => document
+                    .program
+                    .expressions
+                    .get(expr.0 as usize)
+                    .and_then(|range| range.slice(&document.program.instructions))
+                    .is_some_and(|code| {
+                        code.iter().all(|instruction| match instruction {
+                            Instruction::Local(slot) => *slot == node.locals,
+                            Instruction::Slot(_)
+                            | Instruction::Call(..)
+                            | Instruction::Host(..)
+                            | Instruction::Apply(..)
+                            | Instruction::Each(..) => false,
+                            _ => true,
+                        })
+                    }),
+                _ => false,
+            };
+            sized | if local { ROW_KEY_IS_LOCAL } else { 0 }
+        }
+        Some(Kind::Scroll) => {
+            let styles = [PropKey::ScrollIndicators, PropKey::ContentInsets, PropKey::ScrollerInsets];
+            SCROLLS | if styles.into_iter().any(live) { LIVE_SCROLL_STYLE } else { 0 }
+        }
+        Some(Kind::HScroll | Kind::TokenField) => SCROLLS,
+        _ => 0,
+    }
+}
+
 /// One word of bits for each node. `HOLDS_TOOLTIP` marks a node and every node above it, `HOLDS_APPEARANCE`
-/// only the nodes above.
+/// and `HOLDS_SCROLLS` only the nodes above.
 pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
     let mut marked = 0;
     let mut facts: Vec<u32> = document
@@ -73,9 +118,10 @@ pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
                 .fold(0, |found, property| {
                     found | BY_KEY.get(usize::from(property.key)).copied().unwrap_or(0)
                 });
-            marked |= found;
-            let mut facts =
-                found & (ANIMATES | MATCHES_GEOMETRY | TIMED | CUBE | TILTS | APPEARS | TIP);
+            let shape = rows_and_scrolling(document, node);
+            marked |= found | shape;
+            let mut facts = shape
+                | found & (ANIMATES | MATCHES_GEOMETRY | TIMED | CUBE | TILTS | APPEARS | TIP);
             if found & (CONTENT | CHANGING) != 0 {
                 facts |= match Kind::from_code(node.kind) {
                     Some(Kind::Text | Kind::Image) if found & CHANGING != 0 => CHANGES_CONTENT,
@@ -95,11 +141,11 @@ pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
             facts
         })
         .collect();
-    if marked & (APPEARS | TIP) != 0 {
+    if marked & (APPEARS | TIP | SCROLLS) != 0 {
         mark_above(document, &mut facts);
     }
     for fact in &mut facts {
-        *fact &= !(APPEARS | TIP);
+        *fact &= !(APPEARS | TIP | SCROLLS);
     }
     facts
 }
@@ -131,6 +177,15 @@ fn mark_above(document: &Document<'_>, facts: &mut [u32]) {
                 above(at).filter(|&parent| facts[parent] & HOLDS_APPEARANCE == 0)
             {
                 facts[parent] |= HOLDS_APPEARANCE;
+                at = parent;
+            }
+        }
+        if facts[i] & SCROLLS != 0 {
+            let mut at = i;
+            while let Some(parent) =
+                above(at).filter(|&parent| facts[parent] & HOLDS_SCROLLS == 0)
+            {
+                facts[parent] |= HOLDS_SCROLLS;
                 at = parent;
             }
         }

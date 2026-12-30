@@ -54,10 +54,7 @@ package struct LoomRustPlace {
         let lists = deferred ? [] : scroll.row.map { row in runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? []
         (self.element, rows, count) = (element, lists.count == 1 ? lists[0] : nil, lists.first?.rowCount ?? 0)
         (instance, offset, lead, row, content, size) = (scroll.instance, scroll.offset, scroll.lead, scroll.row, scroll.content, scroll.size)
-        guard element.kind == .scroll, runtime.document.nodes.indices.contains(Int(scroll.node)), runtime.document.nodes[Int(scroll.node)].props.contains(where: {
-            if case .expr = $0.value { return Self.scrollStyle.contains($0.key) }
-            return false
-        }), let page = runtime.pageSession?.handle, let bytes = try? page.use({ loom_page_element($0, UInt32(scroll.instance)) }).bytes() else { return }
+        guard element.kind == .scroll, runtime.document.node(scroll.node, is: LOOM_NODE_LIVE_SCROLL_STYLE), let page = runtime.pageSession?.handle, let bytes = try? page.use({ loom_page_element($0, UInt32(scroll.instance)) }).bytes() else { return }
         var reader = LoomRustReader(bytes)
         guard reader.byte() == NodeKind.scroll.rawValue, let props = reader.properties() else { return }
         element.updateStyle { style in for (key, value) in props where Self.scrollStyle.contains(key) { style.apply(key, value) } }
@@ -97,30 +94,17 @@ package struct LoomRustPlace {
 }
 
 extension LoomRustSession {
-    package static func branches(_ nodes: [Node], holding isWanted: (NodeKind) -> Bool) -> [Bool] {
-        var known = [Bool?](repeating: nil, count: nodes.count)
-        func holds(_ index: Int32) -> Bool {
-            guard nodes.indices.contains(Int(index)) else { return true }
-            if let known = known[Int(index)] { return known }
-            let found = nodes[Int(index)].children.reduce(false) { holds($1) || nodes.indices.contains(Int($1)) && isWanted(nodes[Int($1)].kind) || $0 }
-            known[Int(index)] = found
-            return found
-        }
-        return nodes.indices.map { holds(Int32($0)) }
-    }
-
-    package func elements(_ isWanted: (Element) -> Bool, branches: [Bool] = []) -> [Int32: [Element]] {
+    package func elements(_ isWanted: (Element) -> Bool, pruned: Bool = false) -> [Int32: [Element]] {
         var result: [Int32: [Element]] = [:]
         func visit(_ e: Element) {
             if isWanted(e) { result[e.node, default: []].append(e) }
-            if !branches.indices.contains(Int(e.node)) || branches[Int(e.node)] { e.children.forEach(visit) }
+            if !pruned || document.node(e.node, is: LOOM_NODE_HOLDS_SCROLLS) { e.children.forEach(visit) }
         }
         visit(root)
         return result
     }
 
     package func scrollElements(andTokenFields tokens: Bool = false) -> [Int32: [Element]] {
-        let isWanted = { (kind: NodeKind) in kind.isScroll || tokens && kind == .tokenField }
-        return elements({ isWanted($0.kind) }, branches: document.memoized(tokens ? "scroll and token branches" : "scroll branches") { Self.branches(document.nodes, holding: isWanted) })
+        elements({ $0.kind.isScroll || tokens && $0.kind == .tokenField }, pruned: true)
     }
 }

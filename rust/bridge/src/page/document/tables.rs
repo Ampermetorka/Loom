@@ -380,6 +380,16 @@ pub(crate) fn validate(input: &[u8], limits: ReadLimits, mut vectors: VectorLimi
     for secret in super::node_facts::secrets(&doc) {
         out.word(secret.into());
     }
+    // The functions that the program calls, and how, for the check of an untrusted document.
+    match loom_runtime::document::function_uses(&doc) {
+        Some(uses) => {
+            out.word(uses.len() as u32);
+            for (function, kind) in uses {
+                out.words([function, kind.into()]);
+            }
+        }
+        None => out.word(u32::MAX),
+    }
     out.finish(end)
 }
 
@@ -432,11 +442,11 @@ mod tests {
         assert_eq!(&table[..9], &[1, 8, 0, 0, 0, 0, 0, 0, 3]);
         assert_eq!(&table[9..16], &[5, 1, 10, 3, 0xffff_fffd, u32::MAX, 0]);
         assert_eq!(&table[16..19], &[5, 1 << 31, 0]);
-        assert_eq!(&table[19..], &[7 << 8, 0, 1 << 31 | 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(&table[19..], &[7 << 8, 0, 1 << 31 | 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         input.swap(33, 34);
         assert_eq!(
             &result(read(&input))[19..],
-            &[7 << 8, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0]
+            &[7 << 8, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         );
     }
 }

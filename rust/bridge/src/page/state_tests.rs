@@ -5514,3 +5514,22 @@ fn pictures_wait_for_spoiler_media_to_be_revealed() {
     assert_eq!(can("shown", true), Some(vec![1]));
     assert!(crate::free(id));
 }
+
+/// A moved row's action reads the two places after the values in scope at its list.
+#[test]
+fn a_list_has_the_values_in_scope_at_its_node_as_its_locals() {
+    let host = PointerPage::open(
+        "state moved = 0\n\
+         component Rows(a, b) { VStack { for i in range(2) key i { Text(i + a + b) }.onMove { moved = from + to } } }\n\
+         VStack { for outer in range(2) key outer { Rows(outer, 1) } }",
+    );
+    let handle = crate::find::<super::PageHandle>(host.0).unwrap();
+    let live = handle.lock().unwrap();
+    let session = live.as_ref().unwrap().page.session();
+    let lists: Vec<_> = session.instances().iter().enumerate().filter(|(_, item)| item.kind == 16).collect();
+    assert_eq!(lists.len(), 3);
+    for (at, item) in lists {
+        let node = session.document().tree.nodes[item.node.0 as usize];
+        assert_eq!(session.instance_locals(at as u32).unwrap().len(), usize::from(node.locals));
+    }
+}

@@ -272,20 +272,6 @@ pub(crate) fn lists(_: u64, source: &[u8]) -> LoomBridgeAnswer {
     })
 }
 
-pub(crate) fn function_uses(_: u64, source: &[u8]) -> LoomBridgeAnswer {
-    bytes(|| {
-        let doc = decode(source, DecodeProfile::Bundled).ok()?;
-        let order = loom_runtime::document::function_uses(&doc)?;
-        let mut writer = Writer(Vec::new());
-        writer.count(order.len())?;
-        for (id, kind) in order {
-            writer.u32(id)?;
-            writer.byte(kind)?;
-        }
-        Some(writer.0)
-    })
-}
-
 mod node_facts;
 pub(crate) mod tables;
 
