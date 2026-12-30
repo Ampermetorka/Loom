@@ -31,7 +31,6 @@ final class PointerLockTests: ScreenTestCase {
         PointerLock.current?.release()
         PointerLock.capture = .system
         PointerLock.hint = "Press Esc to exit"
-        PointerLock.scale = 1
         Desktop.screen = nil
     }
 
@@ -51,11 +50,11 @@ final class PointerLockTests: ScreenTestCase {
     }
     """
 
-    private func open(_ source: String) throws -> Screen {
+    private func open(_ source: String, scale: Float = 1) throws -> Screen {
         let screen = try make(source)
         screen.painter.isActive = { true }
         Desktop.screen = screen
-        draw(0)
+        draw(0, scale: scale)
         return screen
     }
 
@@ -288,5 +287,19 @@ final class PointerLockTests: ScreenTestCase {
         XCTAssertNil(wake(2.9))
         PointerLock.current?.release()
         XCTAssertNil(wake(1))
+    }
+
+    func testTwoScreensWithDifferentScaleUseTheScaleOfTheLockedScreen() throws {
+        let hi = HostWindow(id: 7), lo = HostWindow(id: 8)
+        try hi.perform { _ = try open(game, scale: 2) }
+        try lo.perform { _ = try open(game, scale: 1) }
+        try hi.perform {
+            click(50, 50)
+            XCTAssertEqual(take(), ["look 0 0 true"])
+            mouse.moves = [CGSize(width: 20, height: -6)]
+            LoomDesktop.mouse(0, 100, 100, 0, 1, 0)
+            try press("escape")
+            XCTAssertEqual(take(), ["look 10 -3 false", "key escape"])
+        }
     }
 }

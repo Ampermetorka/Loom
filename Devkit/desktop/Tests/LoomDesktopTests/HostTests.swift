@@ -1228,4 +1228,28 @@ final class HostTests: ScreenTestCase {
         XCTAssertEqual(try XCTUnwrap(pictures["fit"]).minX, 41.25, accuracy: 0.25)
         XCTAssertEqual(try XCTUnwrap(pictures["next"]).minX, try XCTUnwrap(pictures["fit"]).maxX, accuracy: 1)
     }
+
+    func testADragThatLeavesTheWindowAndReturnsDropsCleanly() throws {
+        let screen = try open("Rect().fillWidth().fillHeight().onDropHover { emit(\"over\", hovering) }.onDrop { emit(\"drop\", files) }")
+        XCTAssertTrue(screen.drawsRustPage)
+        screen.files = ["/tmp/a"]
+        XCTAssertEqual(seen { screen.dragFiles(to: point) }, ["over true"])
+        XCTAssertEqual(seen { screen.dragFiles(to: nil) }, ["over false"])
+        XCTAssertEqual(screen.files, [])
+        screen.files = ["/tmp/b"]
+        XCTAssertEqual(seen { screen.dragFiles(to: point) }, ["over true"])
+        XCTAssertEqual(seen { XCTAssertTrue(screen.dropFiles(at: point)) }, ["drop [/tmp/b]", "over false"])
+        XCTAssertEqual(screen.files, [])
+    }
+
+    func testAFileDroppedOntoAScrolledListHitsTheScrolledRow() throws {
+        let screen = try open("ScrollView { VStack(spacing: 0) { for i in [0, 1, 2, 3] key i { Rect().frame(width: 200, height: 100).onDropHover { emit(\"over\", i, hovering) }.onDrop { emit(\"drop\", i, files) } } } }.frame(width: 200, height: 100)")
+        XCTAssertTrue(screen.drawsRustPage)
+        _ = screen.scroll(CGPoint(x: 100, y: 50), dx: 0, dy: -100, precise: true)
+        screen.frame(size, scale: 1, time: 1)
+        screen.files = ["/tmp/c"]
+        XCTAssertEqual(seen { screen.dragFiles(to: CGPoint(x: 100, y: 50)) }, ["over 1 true"])
+        XCTAssertEqual(seen { XCTAssertTrue(screen.dropFiles(at: CGPoint(x: 100, y: 50))) }, ["drop 1 [/tmp/c]", "over 1 false"])
+        XCTAssertEqual(screen.files, [])
+    }
 }

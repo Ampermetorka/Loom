@@ -17,7 +17,6 @@ public struct PointerCapture {
 public final class PointerLock {
     static var capture = RenderWindows.current.pointer
     static var hint: String? = "Press Esc to exit"
-    static var scale = 1.0
     public private(set) static var current: PointerLock?
 
     public static var active: PointerLock? {
@@ -33,12 +32,14 @@ public final class PointerLock {
     private weak var element: Element?
     private let place: CGPoint
     private let startedAt: Double
+    private var scale: Double
     private var spot: CGPoint?
     private var awaitsRelease = true
     private var travel = LoomPointerLockPolicy.Travel()
 
     private init(_ element: Element, on screen: Screen, at place: CGPoint, time: Double) {
         (self.element, self.screen, self.place, startedAt) = (element, screen, place, time)
+        scale = Double(screen.painter.scale)
         root = Array(sequence(first: screen, next: \.parent)).last
     }
 
@@ -62,7 +63,7 @@ public final class PointerLock {
 
     private func report(locked: Bool) {
         guard let (screen, element) = target else { return }
-        screen.look(element, travel.take().arguments(locked: locked, scale: Self.scale))
+        screen.look(element, travel.take().arguments(locked: locked, scale: scale))
     }
 
     private func collect() -> Bool {
@@ -81,9 +82,8 @@ public final class PointerLock {
     }
 
     public static func frame(scale: Double) {
-        guard current == nil || current?.window === RenderWindows.current else { return }
-        Self.scale = scale
         guard let look = active else { return }
+        look.scale = scale
         guard look.collect() else { return look.release() }
         if !look.travel.isEmpty { look.report(locked: true) }
     }

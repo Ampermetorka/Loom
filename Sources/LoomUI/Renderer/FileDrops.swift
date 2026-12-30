@@ -48,18 +48,6 @@ extension Screen {
         return plan.kinds & contents.kinds != 0 && plan.area(in: CGRect(origin: .zero, size: size))?.contains(p) == true
     }
 
-    private func raisedShield(at p: CGPoint, contents: LoomDropContents) -> Screen? {
-        guard !raised.isEmpty else { return nil }
-        var found: Screen?
-        _ = hit(p) { e in
-            guard e.kind == .media, let layer = raised[Painter.source(e)], layer.presented == nil,
-                  layer.screen.shieldsDrops(at: layer.screen.local(p), contents: contents) else { return false }
-            found = layer.screen
-            return true
-        }
-        return found
-    }
-
     private func acceptsFieldText(at p: CGPoint, contents: LoomDropContents) -> Bool {
         guard Self.isPlainText(contents), isReached?(p) != false, let (e, _) = fieldDrop(at: p) else { return false }
         return !LoomDropTargets.accepts(e, kinds: contents.kinds)
@@ -98,14 +86,14 @@ extension Screen {
             dropChild(at: p, contents: contents) != nil
     }
 
-    private func dropChild(at p: CGPoint, contents: LoomDropContents) -> Screen? {
-        guard !nested.isEmpty, !shieldsDrops(at: p, contents: contents) else { return nil }
+    private func dropChild(at p: CGPoint, contents: LoomDropContents, raisedOnly: Bool = false) -> Screen? {
+        guard raisedOnly ? !raised.isEmpty : !nested.isEmpty && !shieldsDrops(at: p, contents: contents) else { return nil }
         var found: Screen?
         _ = hit(p) { e in
             guard e.kind == .media else { return false }
             let id = Painter.source(e)
             found = raised[id].flatMap { $0.presented == nil && $0.screen.shieldsDrops(at: $0.screen.local(p), contents: contents) ? $0.screen : nil }
-                ?? nested[id].flatMap { $0.takesDrops(at: $0.local(p), contents: contents) ? $0 : nil }
+            if found == nil, !raisedOnly, let child = nested[id], child.takesDrops(at: child.local(p), contents: contents) { found = child }
             return found != nil
         }
         return found
@@ -135,42 +123,23 @@ extension Screen {
 
 #if LOOM_PORTABLE
     private func leaveRustDrop() {
-        if let contents = rustDropContents, let page = rustDropPage {
-            _ = page.drop(contents, phase: "leave", at: .zero)
-        }
+        if let contents = rustDropContents { _ = rustDropPage?.drop(contents, phase: "leave", at: .zero) }
         (rustDropPage, rustDropContents) = (nil, nil)
-    }
-
-    /// Portable Rust pages receive drops before the Swift document routing,
-    /// matching the native host's pageDrop precedence.
-    private func routeRustDrop(_ contents: LoomDropContents, at point: CGPoint?, phase: String) -> Bool? {
-        guard drawsRustPage, let page = hostedPage, page.takesDrops() else {
-            leaveRustDrop()
-            return nil
-        }
-        guard let point else {
-            leaveRustDrop()
-            return nil
-        }
-        if rustDropPage !== page || rustDropContents != contents { leaveRustDrop() }
-        rustDropPage = page
-        rustDropContents = contents
-        return page.drop(contents, phase: phase, at: point)
     }
 #endif
 
     public func dragFiles(to p: CGPoint?) {
         if p != nil { fillBoard() }
         let contents = drops.contents
-        let shielded = p.map { shieldsDrops(at: $0, contents: contents) || raisedShield(at: $0, contents: contents) != nil } ?? false
+        let shielded = p.map { shieldsDrops(at: $0, contents: contents) || dropChild(at: $0, contents: contents, raisedOnly: true) != nil } ?? false
 #if LOOM_PORTABLE
-        if shielded { leaveRustDrop() }
-        if !shielded, let handled = routeRustDrop(contents, at: p, phase: "over") {
-            if p == nil { letGoOfFiles() }
-            _ = handled
-            loom_host_redraw()
-            return
+        if let p, !shielded, drawsRustPage, let page = hostedPage, page.takesDrops() {
+            if rustDropPage !== page || rustDropContents != contents { leaveRustDrop() }
+            (rustDropPage, rustDropContents) = (page, contents)
+            _ = page.drop(contents, phase: "over", at: p)
+            return loom_host_redraw()
         }
+        leaveRustDrop()
 #endif
         let takesEditor = !shielded && Self.isPlainText(contents) && (p.map { dropInput?($0, nil) == true } ?? false)
         if !takesEditor { _ = dropInput?(nil, nil) }
@@ -193,26 +162,19 @@ extension Screen {
     @discardableResult
     public func dropFiles(at p: CGPoint) -> Bool {
         dragFiles(to: p)
+        defer { dragFiles(to: nil) }
         let contents = drops.contents
-        let shielded = shieldsDrops(at: p, contents: contents) || raisedShield(at: p, contents: contents) != nil
 #if LOOM_PORTABLE
-        if !shielded, let handled = routeRustDrop(contents, at: p, phase: "land") {
-            leaveRustDrop()
-            if handled { loom_host_redraw() }
-            return handled
-        }
+        if let page = rustDropPage { return page.drop(contents, phase: "land", at: p) }
 #endif
-        var dropped = false
-        if !shielded, Self.isPlainText(contents), dropInput?(p, contents.text) == true {
-            dropped = true
-        } else if let under = draggedChild {
-            dropped = under.dropFiles(at: under.local(p))
+        let shielded = shieldsDrops(at: p, contents: contents) || dropChild(at: p, contents: contents, raisedOnly: true) != nil
+        if !shielded, Self.isPlainText(contents), dropInput?(p, contents.text) == true { return true }
+        if let under = draggedChild {
+            if under.dropFiles(at: under.local(p)) { return true }
         } else if !shielded, acceptsFieldText(at: p, contents: contents), aimExternalField(at: p, scrolls: false), let target = painter.fieldDrop {
             clearExternalFieldDrop()
-            dropped = dropText(contents.text, into: target)
+            if dropText(contents.text, into: target) { return true }
         }
-        if !dropped { dropped = drops.drop(on: hit(p, drops.lands)?.element, in: runtime) }
-        dragFiles(to: nil)
-        return dropped
+        return drops.drop(on: hit(p, drops.lands)?.element, in: runtime)
     }
 }
