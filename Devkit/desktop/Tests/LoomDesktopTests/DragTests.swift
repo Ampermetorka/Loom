@@ -104,14 +104,10 @@ final class DragTests: ScreenTestCase {
                 .offset(x: pos).animation(duration: 1, curve: "linear").onDrag { pos = ended ? 0 : dx }
         }.fillWidth().fillHeight()
         """)
-        var left: CGFloat?
-        screen.draw { _, canvas, rect in
-            left = canvas.t.bounds(rect).minX
-            return true
-        }
         func shown(_ time: Double) throws -> CGFloat {
             screen.frame(size, scale: 1, time: time)
-            return try XCTUnwrap(left)
+            let face = try XCTUnwrap(screen.hostedPage?.presentedArt()?.first { $0.name == "face" })
+            return face.place.bounds(CGRect(origin: .zero, size: face.size)).minX
         }
         screen.down(CGPoint(x: 20, y: 20), button: 0, clicks: 1, modifiers: 0)
         screen.move(CGPoint(x: 80, y: 20), held: true)

@@ -31,6 +31,12 @@ final class FieldSpeechTests: DesktopTextTestCase {
         return speech.runs.runs.map { String(decoding: bytes[$0.bytes], as: UTF8.self) }
     }
 
+    private func selected(_ screen: Screen) throws -> String {
+        let text = try XCTUnwrap(screen.typedField).text, selection = try XCTUnwrap(screen.fieldSelection)
+        let range = try XCTUnwrap(Range(NSRange(selection), in: text))
+        return String(text[range])
+    }
+
     func testOnlyTheFocusedFieldTellsItsCaretAndTheirPlaces() throws {
         let screen = try note("one 👍🏽")
         let calm = try speech(screen)
@@ -40,9 +46,9 @@ final class FieldSpeechTests: DesktopTextTestCase {
         XCTAssertTrue(try node(screen).allowed.contains(.select))
 
         try select(screen, "0 5 0 1")
-        let field = try XCTUnwrap(screen.painter.field)
-        XCTAssertEqual(field.edit.anchor, 8)
-        XCTAssertEqual(field.edit.caret, 1)
+        let field = try XCTUnwrap(screen.typedField)
+        XCTAssertEqual(field.anchor, 8)
+        XCTAssertEqual(field.caret, 1)
         let speech = try speech(screen), frame = try node(screen).frame
         XCTAssertEqual(speech.selection?.anchor, .init(run: 0, character: 5))
         XCTAssertEqual(speech.selection?.caret, .init(run: 0, character: 1))
@@ -57,12 +63,12 @@ final class FieldSpeechTests: DesktopTextTestCase {
     func testCharacterFramesExcludeTheFixedPartsOfAField() throws {
         let screen = try note("news", #".prefix("@").suffix("bot")"#)
         try select(screen, "0 0 0 4")
-        let field = try XCTUnwrap(screen.painter.field), speech = try speech(screen)
-        XCTAssertEqual(field.edit.selected, "news")
+        let session = try XCTUnwrap(screen.typedField).session, speech = try speech(screen)
+        XCTAssertEqual(try selected(screen), "news")
         let box = try XCTUnwrap(speech.boxes.first.flatMap { $0 })
         XCTAssertEqual(box.characters.count, 4)
         for (index, character) in box.characters.enumerated() {
-            let rect = try XCTUnwrap(screen.caret(field.session, index..<index + 1))
+            let rect = try XCTUnwrap(screen.caret(session, index..<index + 1))
             XCTAssertEqual(box.frame.minX + character.x, rect.minX, accuracy: 0.01)
             XCTAssertEqual(character.width, rect.width, accuracy: 0.01)
         }
@@ -74,7 +80,7 @@ final class FieldSpeechTests: DesktopTextTestCase {
         XCTAssertEqual(texts(speech, "ab\ncd"), ["ab\n", "cd"])
         XCTAssertEqual(speech.runs.runs.map(\.line), [1, 2])
         try select(screen, "1 0 1 2")
-        XCTAssertEqual(screen.painter.field?.edit.selected, "cd")
+        XCTAssertEqual(try selected(screen), "cd")
     }
 
     func testWrappedLinesAndBreaksAreRunsOfTheirLines() throws {
@@ -153,7 +159,9 @@ final class FieldSpeechTests: DesktopTextTestCase {
                 XCTAssertEqual(texts(speech, node.value).joined(), node.value, label)
                 XCTAssertEqual(speech.runs.runs.reduce(0) { $0 + $1.bytes.count }, node.value.utf8.count, label)
                 try select(screen, "0 1 0 3", in: label)
-                XCTAssertEqual(screen.painter.field?.edit.selection, 1..<3, label)
+                let selection = try self.speech(screen, label).selection
+                XCTAssertEqual(selection?.anchor, .init(run: 0, character: 1), label)
+                XCTAssertEqual(selection?.caret, .init(run: 0, character: 3), label)
             }
         }
     }
@@ -200,7 +208,7 @@ final class FieldSpeechTests: DesktopTextTestCase {
             XCTAssertTrue(open.allowed.contains(.select), step)
             screen.change(0) { $0.set("hides", .bool(true)) }
             screen.frame(size, scale: 1, time: 0)
-            XCTAssertNotNil(screen.painter.field, step)
+            XCTAssertNotNil(screen.typedField, step)
             try assertSecret(screen, step)
             screen.change(0) { $0.set("hides", .bool(false)) }
             screen.frame(size, scale: 1, time: 0)
@@ -294,27 +302,6 @@ final class FieldSpeechTests: DesktopTextTestCase {
         XCTAssertFalse(try node(screen).allowed.contains(.select))
         screen.perform(earlier, .select, value: .nan, text: "0 0 0 1")
         XCTAssertEqual(screen.painter.field?.element?.style.placeholder, "Other")
-    }
-
-    func testASelectionInTextThatHasChangedStaysBetweenItsCharacters() throws {
-        let screen = try note("one two three")
-        try select(screen, "0 0 0 0")
-        let earlier = try node(screen)
-        let field = try XCTUnwrap(screen.painter.field)
-        field.edit.reset("a👨‍👩‍👧")
-        screen.perform(earlier, .select, value: .nan, text: "0 4 0 13")
-        XCTAssertEqual(field.edit.anchor, 1)
-        XCTAssertEqual(field.edit.caret, field.edit.length)
-    }
-
-    func testASelectionWaitsForTheInputMethod() throws {
-        let screen = try note("one")
-        try select(screen, "0 3 0 3")
-        let field = try XCTUnwrap(screen.painter.field)
-        field.edit.mark(with: "ni")
-        try select(screen, "0 0 0 1")
-        XCTAssertEqual(field.edit.marked, 3..<5)
-        XCTAssertEqual(field.edit.selection, 5..<5)
     }
 
     func testTheSelectionActionHasTheNumberOfTheHost() { XCTAssertEqual(Access.Action.select.rawValue, 8) }

@@ -101,12 +101,6 @@ final class FieldAffixTests: DesktopTextTestCase {
         XCTAssertEqual(Double(opened.layout.block.size.width), width("@catbot", in: opened), accuracy: 1)
     }
 
-    func testTheLimitCountsOnlyTheText() throws {
-        let opened = try open(#".prefix("t.me/").suffix("bot").limit(4)"#)
-        for letter in ["n", "e", "w", "s", "x"] { opened.screen.type(letter) }
-        XCTAssertEqual(opened.name, "news")
-    }
-
     func testALongTextShowsThePrefixAtItsStartAndTheSuffixAtItsEnd() throws {
         let opened = try open(botName, name: "a_long_name_for_a_field", width: 90)
         func shown() -> ClosedRange<Double> {

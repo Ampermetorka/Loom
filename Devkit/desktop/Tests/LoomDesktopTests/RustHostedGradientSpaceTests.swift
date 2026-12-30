@@ -24,8 +24,7 @@ final class RustHostedGradientSpaceTests: DesktopStageTestCase {
         return .loomSRGB(red: y / 160, green: y < 35 ? 0 : 1, blue: 0.5, alpha: 1)
     }
 
-    private func shots(_ body: String, _ steps: [Step], rust: Bool) throws -> [Shot] {
-        RustHostedPage.isOn = rust
+    private func shots(_ body: String, _ steps: [Step]) throws -> [Shot] {
         let document = try LoomCompiler.compile("""
         state taller = false
         ZStack(alignment: .topLeading) { \(body) }.fillWidth().fillHeight().background("#ffffff")
@@ -37,7 +36,7 @@ final class RustHostedGradientSpaceTests: DesktopStageTestCase {
             samples = []
             step(view)
             let picture = try captureData(size, 1, frame: { screen.frame(self.size, scale: $0, time: Double(index + 1)) })
-            XCTAssertEqual(screen.drawsRustPage, rust, screen.fallbackReason ?? "")
+            XCTAssertTrue(screen.drawsRustPage, screen.fallbackReason ?? "")
             let pixels = try capturedPixels(picture, byteCount: Int(size.width * size.height) * 4) { read in
                 _ = try paintedData(CGSize(width: 10, height: 10)) { _ in read() }
             }
@@ -45,19 +44,8 @@ final class RustHostedGradientSpaceTests: DesktopStageTestCase {
         }
     }
 
-    private func compare(_ body: String, _ steps: [Step], width: Int? = nil, line: UInt = #line) throws -> [Shot] {
-        let swift = try shots(body, steps, rust: false), rust = try shots(body, steps, rust: true)
-        for (index, pair) in zip(swift, rust).enumerated() {
-            XCTAssertEqual(pair.0.samples, pair.1.samples, "samples at step \(index)", line: line)
-            let across = Int(size.width), shown = width ?? across
-            let most = zip(pair.0.pixels, pair.1.pixels).enumerated().map { $0.offset / 4 % across < shown ? abs(Int($0.element.0) - Int($0.element.1)) : 0 }.max() ?? 255
-            XCTAssertLessThanOrEqual(most, 3, "picture at step \(index)", line: line)
-        }
-        return swift
-    }
-
     func testTheCardAndItsButtonFollowOneSpaceUntilTheAppRemovesIt() throws {
-        let pictures = try compare("""
+        let pictures = try shots("""
         VStack(spacing: 0) {
             Rect().fill("#222222").frame(width: 80, height: 12)
             Rect().fill("#ff0000").gradient(space: "card", samples: 4).frame(width: 80, height: 30)
@@ -80,7 +68,7 @@ final class RustHostedGradientSpaceTests: DesktopStageTestCase {
     }
 
     func testRowsResampleWhenLaidOutAndOnlyTheReplacedSpaceChangesColor() throws {
-        let pictures = try compare("""
+        let pictures = try shots("""
         VStack(spacing: 0) {
             Rect().gradient(space: "first", samples: 3).frame(width: 80, height: taller ? 40 : 20)
             Rect().gradient(space: "second", samples: 2).frame(width: 80, height: 24).offset(y: 3)
@@ -119,7 +107,7 @@ final class RustHostedGradientSpaceTests: DesktopStageTestCase {
     }
 
     func testTheRowCarriesItsColorsUntilTheAppMovesTheSpace() throws {
-        let pictures = try compare("""
+        let pictures = try shots("""
         ScrollView {
             VStack(spacing: 0) {
                 Rect().fill("clear").frame(width: 80, height: 24)
@@ -134,7 +122,7 @@ final class RustHostedGradientSpaceTests: DesktopStageTestCase {
                 view.scroll(list, by: 12)
             },
             { $0.setGradientSpaceOffset("row", 32) }
-        ], width: 90)
+        ])
         XCTAssertEqual(pictures[0].samples, [26, 42, 58])
         XCTAssertEqual(pictures[1].samples, [])
         XCTAssertEqual(pictures[2].samples, [44, 60, 76])

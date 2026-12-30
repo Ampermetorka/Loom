@@ -348,7 +348,7 @@ final class RustHostedPageTests: XCTestCase {
         return (0 ..< shown.rgba.count).lazy.filter { $0 / 4 % shown.width < 290 }.map { shown.rgba[$0] }
     }
 
-    private func compareScrolling(_ acts: [Act], stacks: [String] = ["LazyVStack(spacing: 3)", "VStack(spacing: 3)"], pictures: [Int], held least: Int, special: String = "", foot: String = "", height: String = "24 + (i % 5) * 7", jumps: Bool = false, movesBar: Bool = false, rolls: Bool = false, look: String = "", line: UInt = #line) throws {
+    private func compareScrolling(_ acts: [Act], against control: [Act]? = nil, stacks: [String] = ["LazyVStack(spacing: 3)", "VStack(spacing: 3)"], pictures: [Int], held least: Int, special: String = "", foot: String = "", height: String = "24 + (i % 5) * 7", jumps: Bool = false, movesBar: Bool = false, rolls: Bool = false, look: String = "", line: UInt = #line) throws {
         for rows in stacks {
             let row = ##"Text("Row \(i) \(last == i ? "on" : "")").padding(6).frame(width: 280, height: "## + height + ##").background(last == i ? "#ff8800" : "#dde4ff").onTap { last = i; log = log + "\(i)," }"## + look
             let source = """
@@ -365,49 +365,47 @@ final class RustHostedPageTests: XCTestCase {
                 \(foot)
             }
             """
-            try compareRun(source, acts, names: ["log"], state: ["rows": .list((100..<300).map(Value.int))], rows: rows, pictures: pictures, held: least, jumps: jumps, movesBar: movesBar, rolls: rolls, line: line)
+            try compareRun(source, acts, against: control, names: ["log"], state: ["rows": .list((100..<300).map(Value.int))], rows: rows, pictures: pictures, held: least, jumps: jumps, movesBar: movesBar, rolls: rolls, line: line)
         }
     }
 
     private typealias Played = (picture: Data, offsets: [Double], values: [Value?])
 
-    private func playLists(_ source: String, _ acts: [Act], _ names: [String], _ state: [String: Value], steps: Int, held least: Int?, rolls: Bool = false, libraries: LoomLibraries = .standard, line: UInt, start: (Screen) throws -> Void = { _ in }) throws -> (rust: Played, swift: Played) {
-        func play(rust: Bool) throws -> Played {
-            if !rust && RustHostedPage.rustOnly {
-                let frame = try reference.next(name), offsets = try XCTUnwrap(frame.offsets), values = try frame.decodedValues()
-                XCTAssertEqual(offsets.count, steps, line: line)
-                XCTAssertEqual(values.count, names.count, line: line)
-                return (frame.picture, offsets, values)
-            }
-            RustHostedPage.isOn = rust
+    private func playLists(_ source: String, _ acts: [Act], against control: [Act]?, _ names: [String], _ state: [String: Value], steps: Int, held least: Int?, rolls: Bool = false, libraries: LoomLibraries = .standard, line: UInt, start: (Screen) throws -> Void = { _ in }) throws -> (actual: Played, expected: Played) {
+        func play(_ replay: [Act]) throws -> Played {
             let screen = try Screen(document: LoomCompiler.compile(source, libraries: libraries), title: "", size: listSize, state: state, libraries: libraries)
             try start(screen)
             var offsets: [Double] = [], held = 0
             let picture = try film(screen, listSize, 1, steps: steps) { step in
                 offsets.append(Double(screen.hostedPage?.scrollOffset?.y ?? screen.runtime.root.firstScrollDescendant?.scrollOffset.y ?? -1))
                 held += screen.drawsRustPage ? 1 : 0
-                acts[step](screen)
-                if rust, step == 1, names.contains("sum") { XCTAssertTrue(screen.glideOwner?.kind == .page, line: line) }
+                replay[step](screen)
+                if step == 1, names.contains("sum") { XCTAssertTrue(screen.glideOwner?.kind == .page, line: line) }
                 if rolls { screen.rollWheel() }
             }
-            if rust { XCTAssertGreaterThanOrEqual(held, steps == acts.count ? least ?? (steps / 3 + 1) : least == nil ? 2 : 1, line: line) } else { XCTAssertEqual(held, 0, line: line) }
+            XCTAssertGreaterThanOrEqual(held, steps == replay.count ? least ?? (steps / 3 + 1) : least == nil ? 2 : 1, line: line)
             return (picture, offsets, names.map { screen.runtime.value(of: $0) })
         }
-        return try (play(rust: true), play(rust: false))
+        let actual = try play(acts)
+        if let control { return (actual, try play(control)) }
+        let frame = try reference.next(name), offsets = try XCTUnwrap(frame.offsets), values = try frame.decodedValues()
+        XCTAssertEqual(offsets.count, steps, line: line)
+        XCTAssertEqual(values.count, names.count, line: line)
+        return (actual, (frame.picture, offsets, values))
     }
 
-    private func compareRun(_ source: String, _ acts: [Act], names: [String], state: [String: Value] = [:], rows: String = "", pictures: [Int] = [3, 4, 5, 9, 12, 20, 30, 47, 50, 51, 52, 53, 54, 56, 60, 70], held least: Int? = nil, jumps: Bool = false, movesBar: Bool = false, rolls: Bool = false, libraries: LoomLibraries = .standard, line: UInt = #line, start: (Screen) throws -> Void = { _ in }) throws {
+    private func compareRun(_ source: String, _ acts: [Act], against control: [Act]? = nil, names: [String], state: [String: Value] = [:], rows: String = "", pictures: [Int] = [3, 4, 5, 9, 12, 20, 30, 47, 50, 51, 52, 53, 54, 56, 60, 70], held least: Int? = nil, jumps: Bool = false, movesBar: Bool = false, rolls: Bool = false, libraries: LoomLibraries = .standard, line: UInt = #line, start: (Screen) throws -> Void = { _ in }) throws {
         hold(Screen.rollsWheel, rolls) { Screen.rollsWheel = $0 }
         for steps in pictures.filter({ $0 <= acts.count }) + [acts.count] {
-            let (rust, swift) = try playLists(source, acts, names, state, steps: steps, held: least, rolls: rolls, libraries: libraries, line: line, start: start)
-            XCTAssertEqual(rust.values, swift.values, "\(rows) \(steps)", line: line)
-            if !jumps, !names.contains("page"), !movesBar || !rows.hasPrefix("Lazy") { for (step, pair) in zip(rust.offsets, swift.offsets).enumerated() { XCTAssertEqual(pair.0, pair.1, accuracy: 0.01, "\(rows) \(steps) step \(step)", line: line) } }
-            if names.contains("y"), let y = swift.values[0]?.asDouble, y > 0, rust.picture != swift.picture {
-                let a = try XCTUnwrap(TestPNG.decode(rust.picture)), b = try XCTUnwrap(TestPNG.decode(swift.picture))
+            let (rust, expected) = try playLists(source, acts, against: control, names, state, steps: steps, held: least, rolls: rolls, libraries: libraries, line: line, start: start)
+            XCTAssertEqual(rust.values, expected.values, "\(rows) \(steps)", line: line)
+            if !jumps, !names.contains("page"), !movesBar || !rows.hasPrefix("Lazy") { for (step, pair) in zip(rust.offsets, expected.offsets).enumerated() { XCTAssertEqual(pair.0, pair.1, accuracy: 0.01, "\(rows) \(steps) step \(step)", line: line) } }
+            if names.contains("y"), let y = expected.values[0]?.asDouble, y > 0, rust.picture != expected.picture {
+                let a = try XCTUnwrap(TestPNG.decode(rust.picture)), b = try XCTUnwrap(TestPNG.decode(expected.picture))
                 XCTAssertEqual(a.rgba.count, b.rgba.count)
                 XCTAssertTrue(a.rgba.dropFirst(80 * 300 * 4).elementsEqual(b.rgba.dropFirst(80 * 300 * 4)))
                 XCTAssertLessThanOrEqual(zip(a.rgba, b.rgba).map { abs(Int($0) - Int($1)) }.max() ?? 255, 1, "\(steps)", line: line)
-            } else if !jumps { XCTAssertTrue(try rust.picture == swift.picture || movesBar && beside(rust.picture) == beside(swift.picture), "\(rows) \(steps)", line: line) }
+            } else if !jumps { XCTAssertTrue(try rust.picture == expected.picture || movesBar && beside(rust.picture) == beside(expected.picture), "\(rows) \(steps)", line: line) }
         }
     }
 
@@ -606,16 +604,21 @@ final class RustHostedPageTests: XCTestCase {
     func testANotchOfTheWheelRollsAListInRustAsInSwift() throws {
         func notch(_ count: Double) -> Act { wheel(-120 * count, false) }
         func stopped(_ act: @escaping Act) -> Act { { $0.stopWheel(); act($0) } }
-        let read: Act = { $0.wakeForReading() }
         let runs: [[Act]] = [
             joined([notch(1)], rests(24), [press(200), release(200), rest]),
             joined([notch(2), rest, notch(1), rest, notch(1)], rests(24), [notch(3), rest, rest, notch(-1)], rests(24), [press(260), release(260), rest]),
             joined([notch(-1), rest, notch(100)], rests(24), [notch(2)], rests(24), [notch(-1)], rests(24)),
-            joined([notch(2)], Array(repeating: read, count: 24), [rest]),
             joined([notch(3)], rests(5), [stopped(press(200)), release(200)], rests(5), [notch(1)], rests(5), [stopped(wheel(-30)), wheel(-20)], rests(5)),
             joined([notch(3)], rests(5), [stopped { $0.key("pagedown", modifiers: 0) }], rests(120), [notch(1)], rests(5), [stopped { $0.cancelScroll() }], rests(5)),
         ]
         for acts in runs { try compareScrolling(acts, stacks: ["VStack(spacing: 3)"], pictures: [2, 4, 7, 9].filter { $0 < acts.count }, held: 20, movesBar: true, rolls: true) }
+    }
+
+    func testReadingDoesNotInterruptAWheelNotch() throws {
+        let start = [wheel(-240, false)], read: Act = { $0.wakeForReading() }
+        let end: Act = { XCTAssertEqual($0.hostedPage?.scrollOffset?.y ?? 0, 240, accuracy: 0.01) }
+        try compareScrolling(start + Array(repeating: read, count: 24) + [end], against: start + rests(24) + [end],
+                             stacks: ["VStack(spacing: 3)"], pictures: [2, 4, 7, 9], held: 20, movesBar: true, rolls: true)
     }
 
     func testRustReportsRowsThatComeAndGoWithoutScrollingTheSwiftList() throws {

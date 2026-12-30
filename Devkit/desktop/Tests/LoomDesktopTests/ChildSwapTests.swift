@@ -56,19 +56,22 @@ final class ChildSwapTests: DesktopTextTestCase {
         let screen = try open("pushFromRight", old: "Spacer()")
         screen.runtime.invalidateAllLayout()
         screen.frame(size, scale: 1, time: 1)
-        XCTAssertNil(try children(screen).old)
+        XCTAssertFalse(try picture(screen).departing)
     }
 
     func testASwapStartsOnlyFromChildrenOfTheFrameBefore() throws {
-        let screen = try open("fade", new: "Rect().fill(\"#00000000\")"), swapped = try children(screen)
+        let screen = try open("fade", new: "Rect().fill(\"#00000000\")")
         turn(screen, to: 1, at: 1)
-        weak var first = try XCTUnwrap(swapped.old?.picture)
+        XCTAssertTrue(try picture(screen, remember: true).departing)
         turn(screen, to: 0, at: 1.05)
-        XCTAssertNil(first)
-        let old = try XCTUnwrap(swapped.old)
-        XCTAssertFalse(loom_image_visible(old.picture.id))
-        XCTAssertTrue(old.swap.isRunning(at: 1.22))
-        XCTAssertFalse(old.swap.isRunning(at: 1.24))
+        let old = try picture(screen)
+        XCTAssertTrue(old.departing)
+        XCTAssertFalse(old.alive)
+        XCTAssertFalse(old.visible)
+        for (time, running) in [(1.22, true), (1.24, false)] {
+            screen.frame(size, scale: 1, time: time)
+            XCTAssertEqual(screen.hostedPage?.observe([.string("swappingChildren"), .string("host")])?.firstFlag, running, "\(time)")
+        }
     }
 
     func testTheSwapUsesTheLastMediaFrameWithoutAskingAgain() throws {

@@ -1001,21 +1001,16 @@ final class HostTests: ScreenTestCase {
         let screen = try make("""
         ScrollView { VStack { TextField("First"); Rect().frame(height: 300); TextField("Last") } }
         """)
-        var focused: Element?
-        screen.onFieldSync = { field, _ in focused = field?.element }
-        func offset() -> CGFloat? {
-            var node = focused?.parent
-            while let e = node, e.kind != .scroll { node = e.parent }
-            return node?.scrollOffset.y
-        }
         screen.frame(size, scale: 1, time: 0)
         screen.key("tab", modifiers: 0)
         screen.key("tab", modifiers: 0)
         screen.frame(size, scale: 1, time: 0)
-        XCTAssertGreaterThan(try XCTUnwrap(offset()), 200)
+        XCTAssertGreaterThan(try XCTUnwrap(screen.hostedPage?.scrollOffset?.y), 200)
+        let last = try XCTUnwrap(screen.rustFieldElement)
         screen.key("tab", modifiers: 1)
         screen.frame(size, scale: 1, time: 0)
-        XCTAssertEqual(offset(), 0)
+        XCTAssertEqual(screen.hostedPage?.scrollOffset?.y, 0)
+        XCTAssertFalse(try XCTUnwrap(screen.rustFieldElement) === last)
     }
 
     func testASecretFieldGivesItsTextOnlyToTheHost() throws {
