@@ -4,18 +4,18 @@ import LoomCore
 
 extension Screen {
     public func segmentFrames(of e: Element) -> [CGRect] {
-        #if LOOM_PORTABLE && !canImport(CoreText)
+        #if LOOM_PORTABLE
         if drawsRustPage { return hostedPage?.segmentFrames(of: e) ?? [] }
         #endif
-        return painter.segmentFrames(of: e)
+        return []
     }
 
     public func scrollsTitles(_ e: Element) -> Bool {
         guard e.kind == .segments else { return false }
-        #if LOOM_PORTABLE && !canImport(CoreText)
+        #if LOOM_PORTABLE
         if drawsRustPage { return hostedPage?.scrollsTitles(e) == true }
         #endif
-        return painter.scrollsTitles(e)
+        return false
     }
 
     func pressGlass(_ e: Element, _ p: CGPoint) {
@@ -66,10 +66,6 @@ extension Screen {
         releaseOutsideGlass()
         endGlassPull(at: p, animated: true)
         return releaseToggle(p, modifiers: modifiers)
-    }
-
-    func releasePoint(_ p: CGPoint, on e: Element) -> CGPoint? {
-        fieldIsVisible(e) && !e.style.disabled && !isBusy(e) ? local(p, in: e) : nil
     }
 
     func cancelGlass() {

@@ -198,7 +198,6 @@ public final class Painter {
     let hasCharts: Bool
     let stateContent: Bool
     public var fades = PressFades()
-    var segmentStrips: [ObjectIdentifier: SegmentStrip] = [:]
     var scrolled: (element: Element, at: Double)?
     let bar = ScrollBar()
     private(set) var strips: [ElementLink] = []

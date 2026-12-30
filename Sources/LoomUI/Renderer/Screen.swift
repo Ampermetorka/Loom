@@ -1513,7 +1513,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if bodyPointer(held ? .drag : .up, p) { return requestHostFrame(215) }
         if !held { cancelGlass() }
         if held { dragGlass(p) }
-        if held, pointerPress?.isHeld != true, let e = painter.pressed, e.kind == .segments, let local = local(p, in: e) { painter.dragTitles(e, to: local) }
         #if LOOM_PORTABLE
         if held { dragRustEntry(p, modifiers: modifiers) }
         #endif
@@ -2015,7 +2014,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if e.kind == .slider || e.kind == .stepSlider || e.kind == .chartPreview { return }
         pointerPress = LoomPointerPress(on: e, from: p, checksWindowHit: checksWindowPointer(e))
         if e.kind == .chartLegend { return }
-        if e.kind == .segments, !e.style.disabled, let at = self.local(p, in: e) { painter.holdTitles(e, at: at) }
         if LoomPointerPress.takesHold(e) {
             if !selectingText, pressedLink == nil {
                 painter.presses.begin(e, at: clock.now, reducesMotion: reducesMotion, allowed: allowsPressScaling, on: pressedHost)
@@ -2149,10 +2147,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return keepsFocus || painter.field !== editor || rustFieldElement !== typed ? () : choose(hit.token.part, of: e)
         }
         guard let e = pressed, !Field.takes(e), e.kind != .slider, e.kind != .stepSlider, e.kind != .chartPreview else { return }
-        if e.kind == .segments {
-            guard let picked = painter.releaseTitles(e, at: releasePoint(p, on: e)), ended?.activatesOnPress != true, !drawsRustPage else { return }
-            return pick(e, picked)
-        }
         if dragged, e.kind != .toggle || e.style.disabled, e.kind != .chartLegend { return }
         guard !drawsRustPage, ended?.activatesOnPress != true, LoomPointerPress.canActivate(e, isBusy: isBusy(e)),
               let local = ended?.checksWindowHit == true ? windowPointerHit(e, at: p) : pressedHit(e, at: p) else { return }
@@ -2297,7 +2291,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         menuPoint = p
         let s = e.style
         if e.kind == .segments {
-            if let at = self.local(p, in: e), let index = painter.segment(of: e, at: at) { pick(e, index) }
+            if let at = self.local(p, in: e), let index = LoomSegmentsGeometry.slot(at: at.x, frames: segmentFrames(of: e)) { pick(e, index) }
             return
         }
         if !s.disabled, [.chartLegend, .chart, .pieChart].contains(e.kind) { return }

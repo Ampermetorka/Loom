@@ -8,7 +8,6 @@ extension Painter {
         grouped = []
         flatPanels = 0
         swells = swells.filter { $0.value.element != nil }
-        segmentStrips = segmentStrips.filter { $0.value.element != nil }
     }
 
     func glassFill(_ e: Element, _ look: GlassLook, _ c: Canvas, _ resting: Affine, _ bounds: CGRect, _ radii: Radii, _ shown: Moving?, _ ink: Ink?, gradient: Gradient?) -> (() -> Void)? {
@@ -203,8 +202,6 @@ extension Painter {
         guard lensed, let drawn = passes.first else { return nil }
         return glass.captureContent(drawn, id: ObjectIdentifier(container), spacing: Double(container.style.glassGroup), zoom: zoom, opacity: c.alpha)
     }
-
-    public func segmentFrames(of e: Element) -> [CGRect] { segmentsLayout(e).slots }
 
     func drawsLens(_ lens: (glass: ThumbLens.Look, thumb: Double, moves: Bool), of e: Element, _ c: Canvas, at frame: CGRect) -> Bool {
         if lens.moves { again(Painter.glassFrame) }

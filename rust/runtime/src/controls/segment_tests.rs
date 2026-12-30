@@ -927,3 +927,137 @@ fn the_first_icon_starts_after_the_title() {
     };
     assert_eq!(style.icon_frame(0, 40., p(80., 18.), 2.).x, 42.);
 }
+
+fn strip(width: f64, style: Style, labels: &[f64]) -> Layout {
+    let mut layout = Layout::default();
+    layout.set(
+        Style {
+            size: p(width, 40.),
+            ..style
+        },
+        labels,
+    );
+    layout
+}
+
+fn widths(layout: &Layout) -> Vec<f64> {
+    layout.slots(0.).map(|slot| slot.width).collect()
+}
+
+#[test]
+fn separate_slots_share_the_width() {
+    let layout = strip(306., Style::default(), &[20., 30., 40.]);
+    assert_eq!(widths(&layout), [100., 100., 100.]);
+}
+
+#[test]
+fn overlapping_slots_step_back_by_the_overlap() {
+    let style = Style {
+        overlapping: true,
+        ..Default::default()
+    };
+    let layout = strip(306., style, &[20., 30.]);
+    let slots: Vec<_> = layout.slots(5.).collect();
+    assert_eq!(slots.len(), 2);
+    assert_eq!(
+        (slots[0].x, slots[0].width, slots[1].x, slots[1].width),
+        (0., 44., 36., 54.)
+    );
+    assert_eq!((slots[0].y, slots[0].height), (0., 40.));
+    assert_eq!(layout.maximum, 0.);
+}
+
+#[test]
+fn a_custom_strip_uses_its_own_sizes() {
+    let style = Style {
+        custom: Some(Compact {
+            height: 28.,
+            minimum: 50.,
+            inset: 8.,
+            selection: 2.,
+            spring: 0.,
+            font: 0.,
+            rtl: false,
+        }),
+        ..Default::default()
+    };
+    let layout = strip(200., style, &[10.5, 60.]);
+    assert_eq!(widths(&layout), [50., 76.]);
+    assert_eq!(layout.style.height(), 28.);
+    let slots = [frame(0., 3., 50., 34.), frame(50., 3., 76., 34.)];
+    assert_eq!(layout.hit(60., &slots), Some(1));
+    assert_eq!(layout.hit(200., &slots), None);
+}
+
+#[test]
+fn no_titles_give_no_hit_and_no_press() {
+    assert_eq!(strip(100., Style::default(), &[]).hit(10., &[]), None);
+    assert!(!Segments::default().press(p(50., 20.)));
+}
+
+#[test]
+fn slot_widths_follow_a_filled_glass_strip() {
+    let shown = |labels: &[f64]| widths(&strip(300., Style::default(), labels));
+    assert_eq!(shown(&[62., 62., 67.]), [98., 97., 99.]);
+    assert_eq!(shown(&[168., 8., 28.]), [198., 38., 58.]);
+    assert_eq!(shown(&[118., 8., 28.]), [150., 72., 72.]);
+    assert_eq!(shown(&[118., 68., 28.]), [150., 100., 60.]);
+    assert_eq!(shown(&[]), [0.; 0]);
+    let mut s = Segments {
+        layout: strip(300., Style::default(), &[58., 58., 58.]),
+        ..Default::default()
+    };
+    assert_eq!(widths(&s.layout), [98., 98., 98.]);
+    let slots = [
+        frame(3., 3., 98., 34.),
+        frame(101., 3., 98., 34.),
+        frame(199., 3., 98., 34.),
+    ];
+    assert_eq!(selection_in(&slots, 1.5), Some(frame(150., 3., 98., 34.)));
+    assert_eq!(s.layout.slots(0.).collect::<Vec<_>>(), slots);
+    assert!(s.press(p(150., 20.)));
+    assert_eq!(s.drag(p(101., 20.)), Selection(0.5, false));
+    assert_eq!(s.drag(p(400., 20.)), Selection(2., false));
+    assert_eq!(s.release(p(400., 20.)).0.map(|pick| pick.index), Some(2));
+}
+
+#[test]
+fn the_scroll_limit_follows_the_layout() {
+    let wide = [200.; 3];
+    let mut s = state(false, 100., 40.);
+    let narrow = s.layout.style;
+    let roomy = Style {
+        size: p(306., 40.),
+        ..narrow
+    };
+    s.layout.set(narrow, &wide);
+    let limit = s.fit_viewport();
+    assert!(limit > 0.);
+    s.layout.set(roomy, &wide);
+    assert_eq!(s.fit_viewport(), limit - 206.);
+    s.layout.set(roomy, &[20., 30., 40.]);
+    assert_eq!(s.fit_viewport(), 0.);
+    s.layout.set(narrow, &wide);
+    assert_eq!(s.fit_viewport(), limit);
+    s.layout.set(narrow, &[]);
+    assert_eq!(s.fit_viewport(), 0.);
+}
+
+#[test]
+fn a_restart_without_a_selection_lays_the_strip_out_again() {
+    let mut s = state(true, 306., 40.);
+    s.follow(Some(1), true, None, 3);
+    assert!(s.press(p(150., 20.)));
+    assert_eq!(s.follow(Some(2), true, None, 3), (true, Relayout));
+    assert!(!s.tracking());
+    assert_eq!(s.cancel(), Change::None);
+}
+
+#[test]
+fn a_spring_is_remembered_until_it_settles() {
+    let mut s = regular();
+    assert_eq!(s.select(1., true, 10., false).transition, Transition::Spring(0.4));
+    assert_eq!((s.settles_at, s.position), (10.4, Some(1.)));
+    assert_eq!(s.select(2., false, 10.1, false).transition, Transition::Immediate);
+    assert_eq!(s.position, Some(2.));
+}

@@ -28,12 +28,25 @@ final class SegmentsTests: ScreenTestCase {
             screen.scroll(CGPoint(x: 280, y: 50), dx: -20, dy: 0, precise: true)
             screen.frame(size, scale: 1, time: Double(step) / 60)
         }
-        XCTAssertEqual(screen.painter.strip(segments).offset, 0)
+        XCTAssertEqual(screen.segmentFrames(of: segments).first?.minX, 3)
         screen.frame(size, scale: 1, time: 5)
         XCTAssertEqual(screen.runtime.value(of: "page"), .int(1))
-        XCTAssertTrue(screen.painter.scrollsTitles(segments))
+        XCTAssertTrue(screen.scrollsTitles(segments))
+        let rest = screen.segmentFrames(of: segments)
+        XCTAssertEqual(rest.first?.minX, 3)
         screen.scroll(CGPoint(x: 280, y: 50), dx: -20, dy: 0, precise: true)
-        XCTAssertEqual(screen.painter.strip(segments).offset, 20)
+        screen.frame(size, scale: 1, time: 5.1)
+        XCTAssertEqual(screen.segmentFrames(of: segments), rest.map { $0.offsetBy(dx: -20, dy: 0) })
+    }
+
+    func testAScreenReaderRevealScrollsAStripToItsTitle() throws {
+        let size = CGSize(width: 300, height: 60)
+        let (screen, segments) = try open("state folder = 0\nZStack { \(Self.folders) }", size)
+        XCTAssertGreaterThan(try XCTUnwrap(screen.segmentFrames(of: segments).last).maxX, 300)
+        let last = try XCTUnwrap(screen.accessNodes().first { $0.role == .radioButton && $0.part == 5 })
+        screen.perform(last, .reveal, value: 0, text: "")
+        screen.frame(size, scale: 1, time: 1)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(screen.segmentFrames(of: segments).last).maxX, 300)
     }
 
     private func effects() {
