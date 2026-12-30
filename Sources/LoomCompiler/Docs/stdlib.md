@@ -177,7 +177,7 @@ the check. The result has type `Ticket?`. Use `value?.field` and `??` to supply
 fallbacks.
 Field chaining returns `nil` when its receiver is `nil`.
 
-The text is the one that Foundation's `JSONSerialization` writes with sorted keys, with the shortest form of each fraction. The output limit is 65,536 UTF-8 bytes and the value budget is 8,192 values, including the list.
+The text is the one that Foundation's `JSONSerialization` writes with sorted keys, with the shortest form of each fraction. In keys, letters outside ASCII come after all others, in the order of their bytes. The output limit is 65,536 UTF-8 bytes and the value budget is 8,192 values, including the list.
 
 `dateParse(text)` returns `date?`. It accepts seconds with up to three fractional digits in the form
 `2026-11-24T12:00:00Z` or `2026-11-24T16:00:00+04:00`. A `date` carries a

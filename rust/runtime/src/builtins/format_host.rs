@@ -81,7 +81,6 @@ pub(crate) fn finish(
         _ => Err(Error::InvalidReference),
     };
     match (op, facts) {
-        (63, orders) => super::json::with_orders(c, arena, first, orders),
         (13 | 61, _) => localized(c, arena, op, args, facts),
         (106, [value @ Bool(_)]) => Ok(*value),
         (107, [Double(w), Double(h)]) => {
@@ -223,9 +222,6 @@ pub(crate) fn finish(
                 return arena.string(s);
             }
             Ok(Null)
-        }
-        (65, [Double(seconds), Int(day)]) => {
-            locale::historical_instant(c, arena, first, *seconds, *day)
         }
         (67, [Double(start), Double(end)]) => {
             if !start.is_finite() || !end.is_finite() || start > end {

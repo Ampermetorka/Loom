@@ -166,3 +166,55 @@ fn bidi_isolates_separate_adjacent_links() {
         check_links(&format!("👍🏽 {a}{opener}{b}\u{2069}{c}"), &[(5, a), (27, b), (49, c)]);
     }
 }
+
+#[test]
+fn links_keep_their_units_between_a_bracket_and_a_full_stop() {
+    let links = [
+        "bücher.de/docs",
+        "bu\u{308}cher.de/docs",
+        "a\u{323}\u{302}.sales@example.com",
+        "jet.li+e\u{301}@example.com",
+        "सीता@example.com",
+        "john#tag@example.com",
+        "नमस्ते२घर.com/docs",
+        "abc𝟙def.com",
+        "bar٢\u{301}.com",
+        "mailto:user@مثال١٢.com?subject=x",
+        "MAILTO:a@x.com,b+news@y.org,jose\u{301}%23tag@z.net?cc=c@x.com,d@y.org&subject=Hi%20all",
+        "https://example.com/page",
+        "https://localhost",
+    ];
+    for link in links {
+        check_links(&format!("👋 ({link})."), &[(4, link)]);
+    }
+    assert_eq!(found("slack://bu\u{308}cher.de https://["), [""; 0]);
+}
+
+#[test]
+fn a_sentence_mark_ends_a_link_only_at_its_end() {
+    for mark in "\u{61F}\u{60C}\u{61B}\u{6D4}\u{964}\u{965}\u{1362}\u{1363}\u{17D4}\u{5C3}\u{104B}\u{F0D}".chars() {
+        for link in ["https://example.com/page", "https://example.com", "example.com/page", "person@example.com"] {
+            check_links(&format!("👋 ({link}{mark}{mark}!)."), &[(4, link)]);
+        }
+        for link in [format!("example.com/a{mark}b"), format!("mailto:person@example.com?subject=a{mark}b")] {
+            check_links(&link, &[(0, &link)]);
+        }
+        assert_eq!(found(&format!("https://{mark}{mark}!. tg://{mark}")), [""; 0]);
+        let wallet = units(&format!("tc://?domain=Alice.ton{mark}"));
+        assert!(has_complete_tail(&wallet, 0..wallet.len()));
+    }
+}
+
+#[test]
+fn a_domain_ends_with_a_zone_that_exists() {
+    let zones = "ae ai ar at au be bg bid biz bo br bs ca cc ch cl club cm cn co com cx cz de dk edu ee es eu fi fm \
+        fr gdn gl google gov gr hk hn hr hu id ie il in info io ir is it jo jp kr la lc li link lk loan lt \
+        lu lv ly ma me ms mx my net nl no nz online org ph pk pl pn pt pw ro rs ru sa se sg si site sk so \
+        social st tech th tm tn to tr tt tv tw ua uk us uy va vip vn wang win xin xyz za рф рус укр भारत \
+        ભારત ਭਾਰਤ ไทย امارات السعودية مليسيا مصر";
+    for zone in zones.split_whitespace().chain(["COM", "Net", "oRG"]) {
+        assert_eq!(found(&format!("see site.{zone} now")), [format!("site.{zone}")]);
+        assert_eq!(found(&format!("see site.{zone}qq now")), [""; 0], "{zone}");
+    }
+    assert_eq!(found("site.RU site.Google site.internationalcom"), [""; 0]);
+}

@@ -13,8 +13,7 @@ size_t loom_span_plan(intptr_t length, const LoomSpanFields *_Nonnull marks, siz
 
 size_t loom_text_without_emoji(uint8_t *_Nonnull text, size_t length);
 intptr_t loom_text_glyph_count(const uint8_t *_Nonnull text, size_t length);
-size_t loom_text_link_batch(const uint16_t *_Nonnull text, size_t length, size_t start, void *_Nonnull answer, size_t count);
-bool loom_text_has_complete_link_tail(const uint16_t *_Nonnull text, size_t length, size_t start, size_t end);
+size_t loom_text_link_batch(const uint8_t *_Nullable text, size_t length, uint32_t kinds, const uint32_t *_Nullable system, size_t known, uint32_t *_Nonnull answer, size_t count);
 
 typedef struct { bool copy, move, generic; } LoomDropOffer;
 typedef struct { bool copy, move, remove; } LoomDragOffer;
@@ -256,12 +255,6 @@ intptr_t loom_text_morph_slices(const uint16_t *_Nonnull units, size_t count, co
 LoomTextMorphTiming loom_text_morph_tracks(const uint16_t *_Nonnull units, size_t count, const LoomTextMorphLetter *_Nonnull letters, size_t letter_count, const double *_Nonnull kept, size_t kept_count,
                                            LoomTextMorphChange change, LoomTextMorphTrack *_Nonnull output, size_t capacity);
 
-typedef struct {
-    int64_t offset, length;
-    size_t replacement_start, replacement_end;
-} LoomTextEditMark;
-// replacement_end < replacement_start means there is no replacement.
-LoomBridgeAnswer loom_text_edits(const uint8_t *_Nullable text, size_t length, const LoomTextEditMark *_Nullable marks, size_t count, const uint8_t *_Nullable replacements, size_t replacement_count);
 LoomBridgeAnswer loom_field_text_runs(const uint8_t *_Nullable text, size_t length, const int64_t *_Nullable starts, size_t count, const int64_t *_Nullable backwards, size_t backwards_count);
 
 typedef struct { size_t start, end; bool updateTyping; } LoomEditorSelection;

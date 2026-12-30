@@ -1421,8 +1421,6 @@ extern "C" fn loom_text_morph_tracks(
     })
 }
 
-impl Number for text_tools::LoomTextEditMark {}
-
 fn lend_optional<T: Number, R>(
     data: *const T,
     length: usize,
@@ -1433,28 +1431,6 @@ fn lend_optional<T: Number, R>(
     } else {
         lend(data, length, work)
     }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_text_edits(
-    text: *const u8,
-    length: usize,
-    marks: *const text_tools::LoomTextEditMark,
-    count: usize,
-    replacements: *const u8,
-    replacement_count: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        crate::bytes(|| {
-            lend_optional(text, length, |text| {
-                lend_optional(marks, count, |marks| {
-                    lend_optional(replacements, replacement_count, |replacements| {
-                        text_tools::edits(text?, marks?, replacements?)
-                    })
-                })
-            })
-        })
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -1488,35 +1464,27 @@ extern "C" fn loom_text_glyph_count(text: *const u8, length: usize) -> isize {
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_text_link_batch(
-    text: *const u16,
+    text: *const u8,
     length: usize,
-    start: usize,
+    kinds: u32,
+    system: *const u32,
+    known: usize,
     answer: *mut u32,
     count: usize,
 ) -> usize {
     guard(0, || {
-        if overlaps(text, length, answer, count) {
+        if overlaps(text, length, answer, count) || overlaps(system, known, answer, count) {
             return 0;
         }
         lend(text, length, |text| {
-            lend_mut(answer, count, |answer| match (text, answer) {
-                (Some(text), Some(answer)) => text_tools::link_batch(text, start, answer),
-                _ => 0,
+            let Some(text) = text else { return 0 };
+            lend(system, known, |system| {
+                lend_mut(answer, count, |answer| {
+                    answer.map_or(0, |answer| {
+                        text_tools::link_batch(text, kinds, system, answer)
+                    })
+                })
             })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_text_has_complete_link_tail(
-    text: *const u16,
-    length: usize,
-    start: usize,
-    end: usize,
-) -> bool {
-    guard(false, || {
-        lend(text, length, |text| {
-            text.is_some_and(|text| loom_text_tools::has_complete_tail(text, start..end))
         })
     })
 }

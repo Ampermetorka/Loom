@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use loom_runtime::controls::text_drop;
+use loom_text_tools::LinkKinds;
 
 pub fn dragged(start: isize, count: usize) -> Option<std::ops::Range<usize>> {
     let start = usize::try_from(start).ok()?;
@@ -14,39 +15,38 @@ pub fn follow_drag(start: usize, count: usize, location: usize, length: usize, d
     isize::try_from(next.start).ok()
 }
 
-fn write_links(
-    text: &[u16],
-    start: usize,
-    count: &mut u32,
-    ends: &mut [u32],
-    limit: usize,
+pub(crate) fn link_batch(
+    text: &[u8],
+    kinds: u32,
+    system: Option<&[u32]>,
+    answer: &mut [u32],
 ) -> usize {
-    let mut places = ends.as_chunks_mut::<2>().0.iter_mut();
-    *count = 0;
-    start
-        + loom_text_tools::link_batch(&text[start..], limit, |link| {
-            if let Some(place) = places.next() {
-                *place = [(start + link.start) as u32, (start + link.end) as u32];
-            }
-            *count += 1;
-        })
-}
-
-pub(crate) fn link_batch(text: &[u16], start: usize, answer: &mut [u32]) -> usize {
-    let Some((count, ends)) = answer.split_first_mut() else {
+    let has = |bit| kinds & bit != 0;
+    let kinds = LinkKinds {
+        mentions: has(1),
+        hashtags: has(2),
+        commands: has(4),
+        has_dots_in_mentions: has(8),
+    };
+    if !loom_text_tools::may_hold_links(text, kinds) {
+        return 0;
+    }
+    if answer.is_empty() {
+        return text.len();
+    }
+    let Ok(text) = std::str::from_utf8(text) else {
         return 0;
     };
-    if u32::try_from(text.len()).is_err() || start > text.len() {
-        return 0;
+    let system = system.map(|ends| {
+        let ranges = ends.as_chunks::<2>().0.iter();
+        ranges.map(|&[start, end]| start as usize..end as usize).collect()
+    });
+    let found = loom_text_tools::text_links(text, system, kinds);
+    let places = answer.as_chunks_mut::<2>().0;
+    for (place, link) in places.iter_mut().zip(&found) {
+        *place = [link.start as u32, link.end as u32];
     }
-    if start == text.len() {
-        *count = 0;
-        return start;
-    }
-    if ends.len() < 2 {
-        return 0;
-    }
-    write_links(text, start, count, ends, ends.len() / 2)
+    2 * found.len().min(places.len())
 }
 
 #[repr(C)]
@@ -257,62 +257,9 @@ pub(crate) fn piece_clip(
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct LoomTextEditMark {
-    offset: i64,
-    length: i64,
-    replacement_start: usize,
-    replacement_end: usize,
-}
-
 fn number(output: &mut Vec<u8>, value: usize) -> Option<()> {
     output.extend(u32::try_from(value).ok()?.to_le_bytes());
     Some(())
-}
-
-pub(crate) fn edits(
-    text: &[u8],
-    marks: &[LoomTextEditMark],
-    replacements: &[u8],
-) -> Option<Vec<u8>> {
-    use loom_text_tools::{TextEdits, TextMark};
-    if text.len() > TextEdits::MAX_BYTES || marks.len() > TextEdits::MAX_MARKS {
-        return None;
-    }
-    let text = std::str::from_utf8(text).ok()?;
-    let replacements = std::str::from_utf8(replacements).ok()?;
-    let marks = marks
-        .iter()
-        .map(|mark| {
-            let replacement = if mark.replacement_end < mark.replacement_start {
-                None
-            } else {
-                Some(replacements.get(mark.replacement_start..mark.replacement_end)?)
-            };
-            Some(TextMark {
-                offset: mark.offset,
-                length: mark.length,
-                replacement,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let edits = TextEdits::new(text, &marks)?;
-    let mut output = Vec::with_capacity(4 * (1 + edits.units.len() + 2 * edits.ranges.len()));
-    number(&mut output, edits.units.len())?;
-    for unit in edits.units {
-        number(&mut output, unit.into())?;
-    }
-    for range in edits.ranges {
-        match range {
-            Some(range) => {
-                number(&mut output, range.start)?;
-                number(&mut output, range.end)?;
-            }
-            None => output.extend([255; 8]),
-        }
-    }
-    Some(output)
 }
 
 pub(crate) fn field_runs(
@@ -487,40 +434,29 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_finishes_the_word_and_keeps_absolute_offsets() {
-        let text: Vec<_> = "(a.de)(b.de) c.de".encode_utf16().collect();
-        let mut one = [0; 3];
-        let end = link_batch(&text, 0, &mut one);
-        assert_eq!((end, one), (12, [2, 1, 5]));
-        let mut both = [0; 5];
-        assert_eq!(link_batch(&text[..end], 0, &mut both), end);
-        assert_eq!(both, [2, 1, 5, 7, 11]);
-        assert_eq!(link_batch(&text, end, &mut one), text.len());
-        assert_eq!(one, [1, 13, 17]);
-    }
-
-    #[test]
-    fn a_batch_at_the_text_end_keeps_the_terminal_offset() {
-        let text: Vec<_> = "word".encode_utf16().collect();
-        let mut answer = [u32::MAX; 3];
-        assert_eq!(link_batch(&text, text.len(), &mut answer), text.len());
-        assert_eq!(answer[0], 0);
-    }
-
-    #[test]
-    fn the_number_of_links_comes_first_and_the_links_that_fit() {
-        let text: Vec<u16> = "a.de (b.de) c.de".encode_utf16().collect();
-        for (room, expected) in [
-            (1, vec![3]),
-            (4, vec![3, 0, 4, 0]),
-            (7, vec![3, 0, 4, 6, 10, 12, 16]),
-            (9, vec![3, 0, 4, 6, 10, 12, 16, 0, 0]),
-        ] {
-            let mut answer = vec![0; room];
-            let (count, ends) = answer.split_first_mut().unwrap();
-            assert_eq!(write_links(&text, 0, count, ends, usize::MAX), text.len());
-            assert_eq!(answer, expected);
+    fn a_batch_without_room_says_how_much_the_links_may_need() {
+        assert_eq!(link_batch(b"no links", 1, None, &mut []), 0);
+        for (text, links) in [("@a", 1), ("@a@b@c@d", 4), ("a.de (b.de) @kate", 3)] {
+            let mut answer = vec![0; link_batch(text.as_bytes(), 1, None, &mut [])];
+            assert_eq!(link_batch(text.as_bytes(), 1, None, &mut answer), 2 * links);
         }
-        assert_eq!(link_batch(&text, 0, &mut []), 0);
+    }
+
+    #[test]
+    fn a_batch_writes_the_links_that_fit() {
+        for (room, expected) in [(3, vec![0, 4, 0]), (7, vec![0, 4, 6, 10, 12, 17, 0])] {
+            let mut answer = vec![0; room];
+            let count = link_batch(b"a.de (b.de) @kate", 1, None, &mut answer);
+            assert_eq!((count, answer), (room / 2 * 2, expected));
+        }
+    }
+
+    #[test]
+    fn a_page_that_asks_the_system_brings_its_links_back() {
+        let mut answer = [0; 4];
+        assert_eq!(link_batch(b"a.de b.de @kate", 1, Some(&[5, 9]), &mut answer), 4);
+        assert_eq!(answer, [5, 9, 10, 15]);
+        assert_eq!(link_batch(b"a.de", 0, Some(&[2, 99, 3, 1]), &mut answer), 0);
+        assert_eq!(link_batch(b"a.de", 0, Some(&[]), &mut answer), 0);
     }
 }

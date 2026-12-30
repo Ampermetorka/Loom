@@ -38,14 +38,20 @@ fn days(year: i64) -> i64 {
     let y = year - 1;
     (year - 1970) * 365 + y / 4 - y / 100 + y / 400 - 477
 }
+fn julian_days(year: i64) -> i64 {
+    (year - 1) * 365 + (year - 1).div_euclid(4) - 719_164
+}
+fn julian_shape(year: i64) -> i64 {
+    if year % 4 == 0 { 4 } else { 1 }
+}
 fn month_days(year: i64, month: usize) -> i64 {
     OFFSETS[month - 1]
         + i64::from(month > 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0))
 }
-fn parse(s: &str, historical: Option<(f64, i64)>) -> Result<Option<f64>> {
+fn parse(s: &str) -> Option<f64> {
     let b = s.as_bytes();
     if !(20..=29).contains(&b.len()) || [b[4], b[7], b[10], b[13], b[16]] != *b"--T::" {
-        return Ok(None);
+        return None;
     }
     fn digits(b: &[u8]) -> Option<i64> {
         b.iter().try_fold(0i64, |n, &d| {
@@ -60,7 +66,7 @@ fn parse(s: &str, historical: Option<(f64, i64)>) -> Result<Option<f64>> {
         digits(&b[14..16]),
         digits(&b[17..19]),
     ) else {
-        return Ok(None);
+        return None;
     };
     if y < 1
         || !(1..=12).contains(&m)
@@ -69,14 +75,14 @@ fn parse(s: &str, historical: Option<(f64, i64)>) -> Result<Option<f64>> {
         || min >= 60
         || sec >= 60
     {
-        return Ok(None);
+        return None;
     }
     let mut zone = &b[19..];
     let mut fraction = 0.0;
     if zone[0] == b'.' {
         let count = zone[1..].iter().take_while(|c| c.is_ascii_digit()).count();
         if !(1..=3).contains(&count) {
-            return Ok(None);
+            return None;
         }
         fraction =
             digits(&zone[1..=count]).unwrap_or_default() as f64 / [10.0, 100.0, 1000.0][count - 1];
@@ -86,61 +92,29 @@ fn parse(s: &str, historical: Option<(f64, i64)>) -> Result<Option<f64>> {
         0
     } else {
         if zone.len() != 6 || !matches!(zone[0], b'+' | b'-') || zone[3] != b':' {
-            return Ok(None);
+            return None;
         }
         let (Some(h), Some(m)) = (digits(&zone[1..3]), digits(&zone[4..6])) else {
-            return Ok(None);
+            return None;
         };
         if h >= 24 || m >= 60 {
-            return Ok(None);
+            return None;
         }
         (h * 3600 + m * 60) * if zone[0] == b'-' { -1 } else { 1 }
     };
-    let seconds = if y <= 1582 {
-        let (seconds, observed_day) =
-            historical.ok_or(Error::Unsupported("Foundation historical calendar"))?;
-        if !seconds.is_finite() || seconds.fract() != 0.0 || !(1..=31).contains(&observed_day) {
-            return Err(Error::InvalidReference);
-        }
-        if (y == 1582 || day > 28) && observed_day != day {
-            return Ok(None);
-        }
-        seconds
-    } else {
-        let m = m as usize;
-        if day > month_days(y, m + 1) - month_days(y, m) {
-            return Ok(None);
-        }
-        ((days(y) + month_days(y, m) + day - 1) * 86400 + h * 3600 + min * 60 + sec) as f64
-    };
+    let m = m as usize;
+    let is_julian = (y, m, day) < (1582, 10, 5);
+    let shape = if is_julian { julian_shape(y) } else { y };
+    if (1582, 10, 5) <= (y, m, day) && (y, m, day) < (1582, 10, 15)
+        || day > month_days(shape, m + 1) - month_days(shape, m)
+    {
+        return None;
+    }
+    let start = if is_julian { julian_days(y) } else { days(y) };
+    let seconds =
+        ((start + month_days(shape, m) + day - 1) * 86400 + h * 3600 + min * 60 + sec) as f64;
     let value = ((seconds - EPOCH) + (fraction - offset as f64)) + EPOCH;
-    Ok((FIRST..=LAST).contains(&value).then_some(value))
-}
-
-fn instant(c: &Constants<'_>, arena: &mut Arena, seconds: Option<f64>) -> Result<Value> {
-    match seconds {
-        Some(seconds) => record(c, arena, &[("seconds", Double(seconds))]),
-        None => Ok(Null),
-    }
-}
-
-pub(super) fn historical_instant(
-    c: &Constants<'_>,
-    arena: &mut Arena,
-    input: Value,
-    seconds: f64,
-    day: i64,
-) -> Result<Value> {
-    let String(id) = input else {
-        return Ok(Null);
-    };
-    let source = Values {
-        constants: c,
-        arena,
-    }
-    .string(id)?;
-    let parsed = parse(source, Some((seconds, day)))?;
-    instant(c, arena, parsed)
+    (FIRST..=LAST).contains(&value).then_some(value)
 }
 
 pub(crate) fn date_parts(
@@ -160,7 +134,7 @@ pub(crate) fn date_parts(
         if year > 1582 {
             days(year)
         } else {
-            (year - 1) * 365 + (year - 1).div_euclid(4) - 719_164
+            julian_days(year)
         }
     };
     let mut year = 1970 + (day as f64 / 365.2425).floor() as i64;
@@ -171,7 +145,7 @@ pub(crate) fn date_parts(
     }
     let ordinal = day - start(year) + 1;
     let (shape, date) = if day < -141_427 {
-        (if year % 4 == 0 { 4 } else { 1 }, ordinal)
+        (julian_shape(year), ordinal)
     } else {
         (year, day - days(year) + 1)
     };
@@ -324,8 +298,10 @@ pub(super) fn call(
             let Some(source) = string(0)? else {
                 return Ok(Null);
             };
-            let seconds = parse(source, None)?;
-            return instant(constants, arena, seconds);
+            return match parse(source) {
+                Some(seconds) => record(constants, arena, &[("seconds", Double(seconds))]),
+                None => Ok(Null),
+            };
         }
         66 | 67 => {
             let Record(id) = a(0) else { return Ok(Null) };

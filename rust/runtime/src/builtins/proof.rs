@@ -903,7 +903,7 @@ fn swift_reference() {
     compare(include_str!("reference.tsv"), native);
     compare(include_str!("sorting.tsv"), "");
     compare(include_str!("formatting.tsv"), "");
-    compare(include_str!("historical.tsv"), "");
+    compare(include_str!("dates.tsv"), "");
     let (helpers, library) = if cfg!(target_os = "linux") {
         (
             include_str!("helpers-linux.tsv"),

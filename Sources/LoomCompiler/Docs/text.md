@@ -108,7 +108,6 @@ Text(spans: textRuns("When: D • Details", [
 - A zero-length replacement mark inserts text between its neighbours. An empty replacement deletes its range. A style that intersects replaced text covers the whole replacement. Links and selections use the displayed text.
 - Edits apply in source order, breaking ties in list order. An insertion comes before a replacement that starts at the same offset. An edit starting inside an earlier edit is skipped. A boundary inside a surrogate pair moves to its start.
 - If the text needs more than 512 runs, the last run keeps all remaining text. Only marks covering that entire run apply to it, so a short link cannot extend into unrelated text. A spoiler covering any part of the combined run hides it all.
-- Swift hosts can pass the same marks to `LoomTextEdits(text, marks: [(range: NSRange, replacement: String?)])`. Pass nil for a style. The result has `text` and one optional output range per input mark in `ranges`. Skip nil entries for invalid, conflicting or empty results. The initializer returns nil if the text or mark count exceeds the VM limits.
 
 ### Search highlight
 

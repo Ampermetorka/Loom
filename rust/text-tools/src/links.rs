@@ -38,24 +38,12 @@ const fn sorted<const N: usize>(names: [&str; N]) -> [u64; N] {
 
 pub fn links(text: &[u16]) -> Vec<Range<usize>> {
     let mut found = Vec::new();
-    link_batch(text, usize::MAX, |link| found.push(link));
-    found
-}
-
-pub fn link_batch(text: &[u16], limit: usize, mut found: impl FnMut(Range<usize>)) -> usize {
-    let mut count = 0;
     for word in words_with_a_mark(text) {
         if text[word.clone()].iter().any(|&unit| unit >= 0x80 || is(unit, LETTER | SIGN)) {
-            scan(&text[..word.end], word.start, &mut |link| {
-                found(link);
-                count += 1;
-            });
-            if count >= limit {
-                return word.end;
-            }
+            scan(&text[..word.end], word.start, &mut |link| found.push(link));
         }
     }
-    text.len()
+    found
 }
 
 fn words_with_a_mark(text: &[u16]) -> impl Iterator<Item = Range<usize>> {

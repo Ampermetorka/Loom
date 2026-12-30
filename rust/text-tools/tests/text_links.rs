@@ -1,0 +1,119 @@
+use loom_text_tools::{LinkKinds, may_hold_links, text_links};
+use std::ops::Range;
+
+const NONE: LinkKinds = LinkKinds { mentions: false, hashtags: false, commands: false, has_dots_in_mentions: false };
+const TAGS: LinkKinds = LinkKinds { mentions: true, hashtags: true, commands: true, ..NONE };
+
+fn found(text: &str, kinds: LinkKinds) -> Vec<Range<usize>> {
+    if may_hold_links(text.as_bytes(), kinds) { text_links(text, None, kinds) } else { Vec::new() }
+}
+
+fn cut(text: &str, links: &[Range<usize>]) -> Vec<String> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    links.iter().map(|link| String::from_utf16(&units[link.clone()]).unwrap()).collect()
+}
+
+fn check(kinds: LinkKinds, text: &str, expected: &[&str]) {
+    assert_eq!(cut(text, &found(text, kinds)), expected, "{text}");
+}
+
+#[test]
+fn the_links_are_those_that_swift_found() {
+    for line in include_str!("text-links.txt").lines().skip(1) {
+        let [kinds, expected, text] = line.splitn(3, '|').collect::<Vec<_>>()[..] else { panic!("{line}") };
+        let kinds: u8 = kinds.parse().unwrap();
+        let has = |bit| kinds & bit != 0;
+        let kinds = LinkKinds { mentions: has(1), hashtags: has(2), commands: has(4), has_dots_in_mentions: has(8) };
+        let found: Vec<_> = found(text, kinds).iter().map(|link| format!("{}-{}", link.start, link.end)).collect();
+        assert_eq!(found.join(" "), expected, "{text}");
+    }
+}
+
+#[test]
+fn ton_domains_start_and_end_at_the_edge_of_a_word() {
+    check(NONE, "🌍 MyWallet.ToN, a.b-c.ton. --wallet.ton", &["MyWallet.ToN", "a.b-c.ton", "wallet.ton"]);
+    check(NONE, "éab.ton яab.ton ab.tonя _ab.ton", &[]);
+    check(NONE, "é-ab.ton x.tonx a.ton-b a.ton.tonx", &["-ab.ton", "a.ton", "a.ton"]);
+    check(NONE, "\u{301}ab.ton e\u{301}ab.ton ab.ton\u{301}", &["ab.ton"]);
+}
+
+#[test]
+fn a_ton_connect_link_keeps_the_domains_in_its_query() {
+    let links =
+        ["before.ton", "tc://?domain=Alice.ton&endpoint=localhost:8080", "tG://?domain=Bob.ToN&v=2", "after.ton"];
+    let text = format!("🌍 {}", links.join(" "));
+    let mut found = found(&text, NONE);
+    found.sort_by_key(|link| link.start);
+    assert_eq!(cut(&text, &found), links);
+    check(NONE, "tc://?id=a)b", &["tc://?id=a)b"]);
+    check(NONE, "tc://?id=abc after.ton", &["after.ton", "tc://?id=abc"]);
+    check(NONE, "Wallet: tc://?domain=Alice?!) atc://?id tc://?)", &["tc://?domain=Alice"]);
+    for separator in ["，", "。", "<", "\"", "«", ")(", "]["] {
+        check(NONE, &format!("tc://?domain=Alice.ton{separator}other.ton"), &["Alice.ton", "other.ton"]);
+    }
+}
+
+#[test]
+fn addresses_come_before_the_names_and_tags_inside_them() {
+    let text = "https://t.me/alice/#tag and @bob #swift /start and https://example.com/@carol";
+    check(TAGS, text, &["https://t.me/alice/#tag", "https://example.com/@carol", "@bob", "#swift", "/start"]);
+    check(
+        TAGS,
+        "john@example.com john#tag@example.com #swift",
+        &["john@example.com", "john#tag@example.com", "#swift"],
+    );
+}
+
+#[test]
+fn names_tags_and_commands_end_with_their_letters() {
+    let text = "😊 #𠮷野家 #東京𠮷! /𠮷 #cafe\u{301}😄 @alice𠮷";
+    check(TAGS, text, &["#𠮷野家", "#東京𠮷", "/𠮷", "#cafe\u{301}", "@alice"]);
+    check(TAGS, "Press #️⃣ or 5️⃣ #葛\u{e0100}城 #\u{301}a", &["#葛\u{e0100}城"]);
+    check(TAGS, "@1kate @kate.x @a #a_b#c /go@bot_x a/b /", &["@kate", "@a", "#a_b", "#c", "/go@bot_x"]);
+    check(LinkKinds { has_dots_in_mentions: true, ..TAGS }, "@kate.x, @kate", &["@kate.x", "@kate"]);
+    check(LinkKinds { mentions: true, ..NONE }, "#tag /start @kate", &["@kate"]);
+    check(LinkKinds { hashtags: true, ..NONE }, "#tag /start @kate", &["#tag"]);
+    check(LinkKinds { commands: true, ..NONE }, "#tag /start @kate", &["/start"]);
+}
+
+#[test]
+fn a_tag_takes_the_letters_and_numbers_of_every_script() {
+    for letter in "ªµ²¼Ⅳ①٣नქ中한ﾝ𝒳𠮷".chars() {
+        check(TAGS, &format!("#a{letter}b"), &[&format!("#a{letter}b")]);
+    }
+    for sign in "·×÷€‿→😀\u{200d}’".chars() {
+        check(TAGS, &format!("#a{sign}b"), &["#a"]);
+    }
+}
+
+#[test]
+fn most_texts_end_at_the_first_look() {
+    for text in ["", "one. Two, 3.5", "Wiki: a/b", "100 tons, 12345", "@kate #tag"] {
+        assert!(!may_hold_links(text.as_bytes(), NONE), "{text}");
+    }
+    for text in ["http://localhost/x", "a.de", ":) tg://settings", "+7 900 1234567"] {
+        assert!(may_hold_links(text.as_bytes(), NONE), "{text}");
+    }
+    for text in ["@kate", "#tag", "/start"] {
+        assert!(may_hold_links(text.as_bytes(), TAGS), "{text}");
+    }
+}
+
+#[test]
+fn links_that_the_system_found_come_first_and_never_overlap() {
+    let text = "+7 900 123-45-67 a.ton";
+    assert_eq!(text_links(text, Some(vec![0..16]), NONE), [0..16, 17..22]);
+    assert_eq!(text_links(text, Some(vec![0..20, 4..6, 30..31]), NONE), [0..20]);
+    assert_eq!(text_links("tc://?a.ton b.de", Some(vec![0..3]), NONE), [0..3, 6..11]);
+}
+
+#[test]
+fn hostile_texts_end() {
+    let addresses = ["a.ton", "a.ton tc://?a ", "a.", "tc://?", "tc://?a)", "-.ton-", "x.tonx"];
+    let others = ["\u{301}", ".ton\u{301}", "@a", "#", "/ /"];
+    for part in addresses.into_iter().chain(others) {
+        let text = part.repeat(100_000);
+        let count = text.encode_utf16().count();
+        assert!(found(&text, TAGS).iter().all(|link| link.start < link.end && link.end <= count), "{part}");
+    }
+}

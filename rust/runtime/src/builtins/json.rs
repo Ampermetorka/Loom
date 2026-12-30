@@ -2,60 +2,10 @@ use crate::binary::Constants;
 use crate::model::Value;
 use crate::values::{Arena, Error, Result, Values};
 use loom_strings::key_order;
-use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
 
 const LIMIT: usize = 65_536;
-type Orders<'a> = HashMap<Vec<&'a str>, Vec<usize>>;
-
-fn orders<'a>(v: Values<'a>, facts: &[Value]) -> Result<Orders<'a>> {
-    use Value::*;
-    if facts.len() > 1000 {
-        return Err(Error::Limit("JSON key orders"));
-    }
-    let mut orders = HashMap::new();
-    let mut keys_left = 8192usize;
-    let mut bytes_left = LIMIT;
-    for &value in facts {
-        let List(pair) = value else {
-            return Err(Error::InvalidReference);
-        };
-        let &[List(names), List(indices)] = v.list(pair)? else {
-            return Err(Error::InvalidReference);
-        };
-        let (names, indices) = (v.list(names)?, v.list(indices)?);
-        if names.len() < 2 || names.len() != indices.len() {
-            return Err(Error::InvalidReference);
-        }
-        keys_left = keys_left
-            .checked_sub(names.len())
-            .ok_or(Error::Limit("JSON keys"))?;
-        let mut used = vec![false; names.len()];
-        let mut keys = Vec::with_capacity(names.len());
-        let mut order = Vec::with_capacity(names.len());
-        for (&key, &position) in names.iter().zip(indices) {
-            let (String(id), Int(index)) = (key, position) else {
-                return Err(Error::InvalidReference);
-            };
-            let key = v.string(id)?;
-            bytes_left = bytes_left
-                .checked_sub(key.len())
-                .ok_or(Error::Limit("JSON keys"))?;
-            let i = usize::try_from(index).map_err(|_| Error::InvalidReference)?;
-            if i >= used.len() || used[i] {
-                return Err(Error::InvalidReference);
-            }
-            used[i] = true;
-            keys.push(key);
-            order.push(i);
-        }
-        if orders.insert(keys, order).is_some() {
-            return Err(Error::InvalidReference);
-        }
-    }
-    Ok(orders)
-}
 
 const RECENT_SCHEMAS: usize = 4;
 
@@ -66,8 +16,6 @@ struct Writer<'a> {
     output: String,
     remaining: usize,
     nodes: usize,
-    slack: usize,
-    system: bool,
 }
 impl<'a> Writer<'a> {
     fn push(&mut self, text: &str) -> bool {
@@ -93,17 +41,7 @@ impl<'a> Writer<'a> {
                 '\u{c}' => "\\f",
                 '\r' => "\\r",
                 '\0'..='\u{1f}' => "",
-                _ => {
-                    if cfg!(target_vendor = "apple")
-                        && matches!(
-                            ch,
-                            '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}' | '\u{fffd}'
-                        )
-                    {
-                        self.system = true
-                    }
-                    continue;
-                }
+                _ => continue,
             };
             if !self.push(&text[from..i]) {
                 return false;
@@ -122,13 +60,9 @@ impl<'a> Writer<'a> {
         }
         self.push(&text[from..]) && self.push("\"")
     }
-    fn places(&mut self) -> Option<Rc<[usize]>> {
+    fn places(&mut self) -> Rc<[usize]> {
         if let Some((_, places)) = self.recent.iter().find(|(names, _)| names == &self.names) {
-            return Some(places.clone());
-        }
-        let is_printable = |key: &&str| key.bytes().all(|b| matches!(b, b' '..=b'~'));
-        if !self.names.iter().all(is_printable) {
-            return None;
+            return places.clone();
         }
         let mut places: Vec<usize> = (0..self.names.len()).collect();
         places.sort_by(|&a, &b| key_order(self.names[a], self.names[b]));
@@ -139,15 +73,9 @@ impl<'a> Writer<'a> {
             self.recent[self.next_recent] = (self.names.clone(), places.clone());
             self.next_recent = (self.next_recent + 1) % RECENT_SCHEMAS;
         }
-        Some(places)
+        places
     }
-    fn value(
-        &mut self,
-        v: Values<'a>,
-        value: Value,
-        depth: usize,
-        orders: &Orders<'_>,
-    ) -> Result<bool> {
+    fn value(&mut self, v: Values<'a>, value: Value, depth: usize) -> Result<bool> {
         use Value::*;
         if self.remaining == 0 || self.nodes == 0 {
             return Ok(false);
@@ -162,12 +90,11 @@ impl<'a> Writer<'a> {
                 if !d.is_finite() {
                     return Ok(false);
                 }
-                if cfg!(target_vendor = "apple") {
-                    if d.trunc() != d || d.abs() >= 1e17 {
-                        self.slack += 24
-                    } else if d.abs() >= 9_007_199_254_740_992.0 {
-                        return Ok(self.push(&(d as i64).to_string()));
-                    }
+                if cfg!(target_vendor = "apple")
+                    && d.trunc() == d
+                    && (9_007_199_254_740_992.0..1e17).contains(&d.abs())
+                {
+                    return Ok(self.push(&(d as i64).to_string()));
                 }
                 let number = crate::number::description(d);
                 self.push(number.strip_suffix(".0").unwrap_or(&number))
@@ -186,7 +113,7 @@ impl<'a> Writer<'a> {
                     return Ok(false);
                 }
                 for (i, &item) in items.iter().enumerate() {
-                    if (i != 0 && !self.push(",")) || !self.value(v, item, depth - 1, orders)? {
+                    if (i != 0 && !self.push(",")) || !self.value(v, item, depth - 1)? {
                         return Ok(false);
                     }
                 }
@@ -213,26 +140,15 @@ impl<'a> Writer<'a> {
                         self.names.push(v.string(id)?);
                     }
                 }
-                let recent;
-                let order = if is_ordered {
-                    None
-                } else if let Some(places) = self.places() {
-                    recent = places;
-                    Some(&*recent)
-                } else if orders.is_empty() {
-                    self.system = true;
-                    None
-                } else {
-                    Some(&**orders.get(&self.names).ok_or(Error::InvalidReference)?)
-                };
+                let order = (!is_ordered).then(|| self.places());
                 for i in 0..keys.len() {
-                    let index = order.map_or(i, |order| order[i]);
+                    let index = order.as_ref().map_or(i, |order| order[i]);
                     let (key, item) = (keys[index], items[index]);
                     let s = v.string(key)?;
                     if (i != 0 && !self.push(","))
                         || !self.quoted(s)
                         || !self.push(":")
-                        || !self.value(v, item, depth - 1, orders)?
+                        || !self.value(v, item, depth - 1)?
                     {
                         return Ok(false);
                     }
@@ -244,21 +160,6 @@ impl<'a> Writer<'a> {
     }
 }
 pub(super) fn encode(c: &Constants<'_>, a: &mut Arena, value: Value) -> Result<Value> {
-    with_orders(c, a, value, &[])
-}
-pub(super) fn with_orders(
-    c: &Constants<'_>,
-    a: &mut Arena,
-    value: Value,
-    facts: &[Value],
-) -> Result<Value> {
-    let orders = orders(
-        Values {
-            constants: c,
-            arena: a,
-        },
-        facts,
-    )?;
     let mut w = Writer {
         names: Vec::new(),
         recent: Vec::new(),
@@ -266,27 +167,16 @@ pub(super) fn with_orders(
         output: String::new(),
         remaining: LIMIT,
         nodes: 8192,
-        slack: 0,
-        system: false,
     };
-    if !w.value(
-        Values {
-            constants: c,
-            arena: a,
-        },
-        value,
-        24,
-        &orders,
-    )? {
-        if w.slack > 0 && w.output.len() + 24 >= LIMIT {
-            return Err(Error::Unsupported("Foundation JSON representation"));
-        }
-        return Ok(Value::Null);
+    let v = Values {
+        constants: c,
+        arena: a,
+    };
+    if w.value(v, value, 24)? {
+        a.string(w.output)
+    } else {
+        Ok(Value::Null)
     }
-    if w.system || w.output.len() + w.slack > LIMIT {
-        return Err(Error::Unsupported("Foundation JSON representation"));
-    }
-    a.string(w.output)
 }
 
 #[test]
@@ -363,64 +253,99 @@ fn whole_numbers_are_written_as_foundation_does() {
         "[9007199254740992,-9007199254740992,99999999999999984,1e+17,-0]"
     );
     let long = a.list(&[Value::Double(1e23); 3000]).unwrap();
-    assert!(matches!(
-        encode(&c, &mut a, long),
-        Err(Error::Unsupported(_))
-    ));
-}
-
-#[test]
-fn json_orders_require_a_bounded_permutation_of_the_requested_shape() {
-    use Value::*;
-    let c = Constants::default();
-    let mut a = Arena::default();
-    let x = a.string("é10".into()).unwrap();
-    let y = a.string("é2".into()).unwrap();
-    let (String(first), String(second)) = (x, y) else {
-        panic!()
-    };
-    let record = a.record(&c, &[first, second], &[Int(7), Int(8)]).unwrap();
-    let names = a.list(&[x, y]).unwrap();
-    for indices in [
-        vec![Int(0)],
-        vec![Int(1), Int(1)],
-        vec![Int(-1), Int(0)],
-        vec![Int(2), Int(0)],
-        vec![Int(0), Bool(true)],
-    ] {
-        let order = a.list(&indices).unwrap();
-        let pair = a.list(&[names, order]).unwrap();
-        let before = a.used_bytes();
-        assert_eq!(
-            with_orders(&c, &mut a, record, &[pair]),
-            Err(Error::InvalidReference)
-        );
-        assert_eq!(before, a.used_bytes());
-    }
-    let order = a.list(&[Int(1), Int(0)]).unwrap();
-    let pair = a.list(&[names, order]).unwrap();
-    assert_eq!(
-        with_orders(&c, &mut a, record, &[pair, pair]),
-        Err(Error::InvalidReference)
-    );
-    assert_eq!(
-        with_orders(&c, &mut a, record, &[pair; 1001]),
-        Err(Error::Limit("JSON key orders"))
-    );
-    let wrong = a.list(&[y, x]).unwrap();
-    let swapped = a.list(&[wrong, order]).unwrap();
-    assert_eq!(
-        with_orders(&c, &mut a, record, &[swapped]),
-        Err(Error::InvalidReference)
-    );
-    let values = a.list(&[record; 3]).unwrap();
-    let reply = with_orders(&c, &mut a, values, &[pair]).unwrap();
+    let text = encode(&c, &mut a, long).unwrap();
     let v = Values {
         constants: &c,
         arena: &a,
     };
     assert_eq!(
-        v.text(reply).unwrap(),
-        r#"[{"é2":8,"é10":7},{"é2":8,"é10":7},{"é2":8,"é10":7}]"#
+        v.text(text).unwrap(),
+        format!("[{}]", ["1e+23"; 3000].join(","))
     );
+}
+
+#[test]
+fn json_stops_at_the_depth_the_nodes_and_the_bytes_that_the_reader_takes() {
+    let c = Constants::default();
+    let mut a = Arena::default();
+    let key = match a.push_text("k").unwrap() {
+        Value::String(id) => id,
+        _ => panic!(),
+    };
+    let (mut list, mut record) = (Value::Int(1), Value::Int(1));
+    for depth in 1..=25 {
+        list = a.list(&[list]).unwrap();
+        record = a.record(&c, &[key], &[record]).unwrap();
+        for value in [list, record] {
+            assert_eq!(
+                encode(&c, &mut a, value).unwrap() == Value::Null,
+                depth > 24,
+                "{depth}"
+            );
+        }
+    }
+    let empty = a.list(&[]).unwrap();
+    for (count, is_long) in [(8_191, false), (8_192, true)] {
+        let lists = a.list(&vec![empty; count]).unwrap();
+        assert_eq!(encode(&c, &mut a, lists).unwrap() == Value::Null, is_long);
+    }
+    for (text, is_long) in [
+        ("é".repeat(32_767), false),
+        ("é".repeat(32_768), true),
+        ("/".repeat(32_767), false),
+        ("/".repeat(32_767) + "a", true),
+    ] {
+        let value = a.string(text).unwrap();
+        assert_eq!(encode(&c, &mut a, value).unwrap() == Value::Null, is_long);
+    }
+    for number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(encode(&c, &mut a, Value::Double(number)), Ok(Value::Null));
+    }
+}
+
+#[test]
+fn only_the_first_32_characters_quotes_and_slashes_are_escaped() {
+    let c = Constants::default();
+    let mut a = Arena::default();
+    let source: String = ('\0'..='\u{20ff}')
+        .chain("\u{feff}\u{fffd}\u{fffe}\u{1f986}\u{10ffff}".chars())
+        .collect();
+    let value = a.string(source.clone()).unwrap();
+    let text = encode(&c, &mut a, value).unwrap();
+    let v = Values {
+        constants: &c,
+        arena: &a,
+    };
+    let start = r#""\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f"#;
+    let rest = source[32..]
+        .replace('\\', r"\\")
+        .replace('"', r#"\""#)
+        .replace('/', r"\/");
+    assert_eq!(v.text(text).unwrap(), format!("{start}{rest}\""));
+}
+
+#[test]
+fn letters_outside_ascii_come_after_the_others_in_the_order_of_their_bytes() {
+    let c = Constants::default();
+    let mut a = Arena::default();
+    let names = [
+        "Z", "a2", "a10", "e\u{301}", "z", "É", "ß", "Ключ", "ключ", "中",
+    ];
+    let mut sorted = names;
+    sorted.sort_unstable();
+    let keys = sorted.map(|name| match a.push_text(name).unwrap() {
+        Value::String(id) => id,
+        _ => panic!(),
+    });
+    let record = a.record(&c, &keys, &[Value::Null; 10]).unwrap();
+    let text = encode(&c, &mut a, record).unwrap();
+    let v = Values {
+        constants: &c,
+        arena: &a,
+    };
+    let shown = [
+        "a2", "a10", "e\u{301}", "z", "Z", "É", "ß", "Ключ", "ключ", "中",
+    ]
+    .map(|name| format!("\"{name}\":null"));
+    assert_eq!(v.text(text).unwrap(), format!("{{{}}}", shown.join(",")));
 }

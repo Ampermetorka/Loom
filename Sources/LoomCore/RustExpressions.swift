@@ -55,14 +55,10 @@ struct RustExpressions {
             guard let name = reader.text(), name.hasPrefix("expression.f"), let index = Int32(name.dropFirst("expression.f".count)),
                   let args = reader.values(), reader.isAtEnd else { return }
             reply = LoomRustPacket(env?.host(index, args) ?? .null).bytes
-        case 3, 16:
-            guard let code = reader.byte(), let fn = Builtin(rawValue: code), let args = reader.values(), reader.isAtEnd else { return }
-            if kind == 16 {
-                guard let fields = LoomLocaleFormatters.nativeFields(fn, arguments: args, environment: env) else { return }
-                reply = LoomRustPacket(.list(fields)).bytes
-            } else {
-                reply = LoomRustPacket(VM.hostValue(fn, ValueBuffer(args), env)).bytes
-            }
+        case 16:
+            guard let code = reader.byte(), let fn = Builtin(rawValue: code), let args = reader.values(), reader.isAtEnd,
+                  let fields = LoomLocaleFormatters.nativeFields(fn, arguments: args, environment: env) else { return }
+            reply = LoomRustPacket(.list(fields)).bytes
         case 12:
             guard let env else { return }
             reply = Array(env.localized(String(decoding: bytes, as: UTF8.self)).utf8)

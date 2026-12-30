@@ -117,4 +117,10 @@ final class MarkdownLabelTests: XCTestCase {
             XCTAssertNil(style.markdownInk)
         }
     }
+
+    func testRichMarkdownKeepsEveryScript() throws {
+        let rich = LoomRichMarkdown.parse("**Привет** 👍🏽 [今日 `é`](https://example.org/страница) e\u{301} *שלום*")
+        XCTAssertEqual(Array(rich.string.utf8), Array("Привет 👍🏽 今日 é e\u{301} שלום".utf8))
+        XCTAssertEqual(rich.links.map(\.target), ["https://example.org/страница"])
+    }
 }

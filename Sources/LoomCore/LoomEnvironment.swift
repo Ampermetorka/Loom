@@ -54,16 +54,4 @@ extension VM {
         func number(_ x: CGFloat) -> Value { x.rounded() == x && x < 1e9 ? .int(Int(x)) : .double(Double(x)) }
         return .list([number(size.width), number(size.height)])
     }
-
-    static func hostValue(_ fn: Builtin, _ args: ValueBuffer, _ env: LoomEnvironment?) -> Value {
-        let first = args.first ?? .null
-        switch fn {
-        case .jsonEncode:
-            return LoomJSON.encode(first).map(Value.string) ?? .null
-        case .dateParse:
-            return first.asString.map(LoomDate.parse) ?? .null
-        case .keyLabel: return first.asString.map { VM.string(LoomKeyNames.label($0)) } ?? .null
-        default: return .null
-        }
-    }
 }

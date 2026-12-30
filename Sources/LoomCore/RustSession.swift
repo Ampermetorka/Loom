@@ -294,14 +294,6 @@ public final class LoomRustSession {
         document.functions.firstIndex(of: name).map { bindings?.pure[$0]?(args) ?? .null }
     }
 
-    package func answer(builtin code: UInt8, _ args: [Value]) -> Value? {
-        guard let fn = Builtin(rawValue: code) else { return nil }
-        if fn == .imageSize, let name = args.first?.asString, !name.isEmpty, let size = imageSizes?(name) {
-            return VM.imageSizeValue(size)
-        }
-        return VM.hostValue(fn, ValueBuffer(args), environment)
-    }
-
     public private(set) lazy var readsImageSizes: Bool = document.exprs.contains { expr in
         expr.code.contains { if case .call(.imageSize, _) = $0 { return true } else { return false } }
     }
@@ -1361,11 +1353,6 @@ public final class LoomRustSession {
                 if value == nil, name == "time.media" { value = .double(session.windowClock?.media() ?? LoomTraceClock.uptime()) }
                 answer = value.map { LoomRustPacket($0).bytes }
             }
-        case 3:
-            guard let runtime, let code = reader.byte(), let args = reader.values(), reader.isAtEnd else { return }
-            if LoomSwiftTrial.rustOnly, runtime.trust == .app {
-                runtime.document.refused("vm.builtin.\(code)", "answer(builtin:_:)", ""); answer = LoomRustPacket(.null).bytes
-            } else { answer = runtime.answer(builtin: code, args).map { LoomRustPacket($0).bytes } }
         case 4:
             let message = String(decoding: bytes, as: UTF8.self)
             if let owner = session.owner { owner.reason = message } else { NSLog("Loom page session %@", message) }

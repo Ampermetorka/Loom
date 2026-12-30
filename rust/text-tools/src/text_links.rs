@@ -1,0 +1,186 @@
+use crate::links::{has_complete_tail, links};
+use crate::unicode::{is_combining, is_general_mark, is_word, is_word_scalar};
+use std::ops::Range;
+
+#[derive(Clone, Copy, Default)]
+pub struct LinkKinds {
+    pub mentions: bool,
+    pub hashtags: bool,
+    pub commands: bool,
+    pub has_dots_in_mentions: bool,
+}
+
+struct Found {
+    is_taken: Vec<bool>,
+    links: Vec<Range<usize>>,
+}
+
+impl Found {
+    fn is_free(&self, link: &Range<usize>) -> bool {
+        self.is_taken.get(link.clone()).is_some_and(|places| !places.contains(&true))
+    }
+
+    fn add(&mut self, link: Range<usize>) {
+        if self.is_free(&link) {
+            self.is_taken[link.clone()].fill(true);
+            self.links.push(link);
+        }
+    }
+}
+
+pub fn text_links(text: &str, system: Option<Vec<Range<usize>>>, kinds: LinkKinds) -> Vec<Range<usize>> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut found = Found { is_taken: vec![false; units.len()], links: Vec::new() };
+    system.unwrap_or_else(|| links(&units)).into_iter().for_each(|link| found.add(link));
+    let mut place = Units::new(text);
+    let wallets: Vec<_> = wallet_links(text).into_iter().map(|link| place.range(link)).collect();
+    let is_whole = |link: &&Range<usize>| found.is_free(link) && has_complete_tail(&units, (*link).clone());
+    let mut whole = wallets.iter().filter(is_whole).collect::<Vec<_>>().into_iter().peekable();
+    let mut place = Units::new(text);
+    for domain in ton_domains(text).map(|domain| place.range(domain)) {
+        while whole.next_if(|link| link.end < domain.end).is_some() {}
+        if whole.peek().is_none_or(|link| link.start > domain.start) {
+            found.add(domain);
+        }
+    }
+    wallets.into_iter().for_each(|link| found.add(link));
+    let mut place = Units::new(text);
+    each_tag(text, kinds, |tag| found.add(place.range(tag)));
+    found.links
+}
+
+pub fn may_hold_links(text: &[u8], kinds: LinkKinds) -> bool {
+    let (mut digits, mut slashes, mut is_after_dot, mut last) = (0, 0, false, 0);
+    for &byte in text {
+        if byte > b'@' {
+            if last == b'.' && is_after_dot {
+                return true;
+            }
+            is_after_dot = false;
+            last = byte;
+            continue;
+        }
+        if kinds.mentions && byte == b'@' || kinds.hashtags && byte == b'#' {
+            return true;
+        }
+        if byte.is_ascii_digit() {
+            digits += 1;
+            if digits >= 6 {
+                return true;
+            }
+            slashes = 0;
+            is_after_dot = false;
+        } else if byte == b' ' {
+            digits = 0;
+        }
+        match byte {
+            b':' => slashes = 1,
+            b'/' if kinds.commands || slashes == 2 => return true,
+            b'/' => slashes = if slashes == 1 { 2 } else { 0 },
+            b'.' => is_after_dot = !is_after_dot && last != b' ',
+            _ if byte != b' ' && last == b'.' && is_after_dot => return true,
+            _ => is_after_dot = false,
+        }
+        last = byte;
+    }
+    false
+}
+
+struct Units<'a> {
+    text: &'a str,
+    byte: usize,
+    count: usize,
+}
+
+impl<'a> Units<'a> {
+    fn new(text: &'a str) -> Self {
+        Self { text, byte: 0, count: 0 }
+    }
+
+    fn at(&mut self, byte: usize) -> usize {
+        self.count += self.text[self.byte..byte].encode_utf16().count();
+        self.byte = byte;
+        self.count
+    }
+
+    fn range(&mut self, bytes: Range<usize>) -> Range<usize> {
+        self.at(bytes.start)..self.at(bytes.end)
+    }
+}
+
+fn is_word_boundary(text: &str, at: usize) -> bool {
+    let next = text[at..].chars().next();
+    let before = text[..at].chars().rev().find(|&letter| !is_combining(letter));
+    !next.is_some_and(is_combining) && next.is_some_and(is_word_scalar) != before.is_some_and(is_word_scalar)
+}
+
+fn wallet_links(text: &str) -> Vec<Range<usize>> {
+    let mut found: Vec<Range<usize>> = Vec::new();
+    for (mark, sign) in text.match_indices("://?") {
+        let Some(start) = mark.checked_sub(2).filter(|&start| found.last().is_none_or(|link| link.end <= start)) else {
+            continue;
+        };
+        let is_scheme = matches!(text.as_bytes()[start..mark], [b't' | b'T', b'g' | b'G' | b'c' | b'C']);
+        if !is_scheme || !is_word_boundary(text, start) {
+            continue;
+        }
+        let query = text[mark + sign.len()..].split(char::is_whitespace).next().unwrap_or_default();
+        let query = query.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '"', '\'', '>']);
+        if !query.is_empty() {
+            found.push(start..mark + sign.len() + query.len());
+        }
+    }
+    found
+}
+
+fn ton_domains(text: &str) -> impl Iterator<Item = Range<usize>> {
+    let bytes = text.as_bytes();
+    let is_inside = |&byte: &u8| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-');
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        while from < bytes.len() {
+            let start = from + bytes[from..].iter().position(is_inside)?;
+            let end = start + bytes[start..].iter().take_while(|byte| is_inside(byte)).count();
+            from = end;
+            let zone = (start + 5..=end)
+                .rev()
+                .find(|&at| bytes[at - 4..at].eq_ignore_ascii_case(b".ton") && is_word_boundary(text, at));
+            let domain =
+                zone.and_then(|zone| (start..zone - 4).find(|&at| is_word_boundary(text, at)).map(|at| at..zone));
+            if domain.is_some() {
+                return domain;
+            }
+        }
+        None
+    })
+}
+
+fn each_tag(text: &str, kinds: LinkKinds, mut found: impl FnMut(Range<usize>)) {
+    let (mut at, mut last) = (0, ' ');
+    while let Some(letter) = text[at..].chars().next() {
+        let name = &text[at + letter.len_utf8()..];
+        let end = match letter {
+            '@' if kinds.mentions => {
+                name.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || kinds.has_dots_in_mentions && c == '.'))
+            }
+            '#' if kinds.hashtags && name.starts_with(is_general_mark) => Some(0),
+            '#' if kinds.hashtags => name.find(|c| c != '_' && !is_word(c)),
+            '/' if kinds.commands && matches!(last, '\0' | ' ' | '\n' | '\t') => {
+                name.find(|c| !matches!(c, '@' | '_') && !is_word(c))
+            }
+            _ => {
+                last = letter;
+                at += letter.len_utf8();
+                continue;
+            }
+        };
+        let (start, count) = (at, end.unwrap_or(name.len()));
+        at += 1 + count;
+        if count > 0 && !(letter == '@' && name.starts_with(|c: char| c.is_ascii_digit())) {
+            found(start..at);
+        }
+        let closing = text[at..].chars().next().filter(|_| letter == '/');
+        at += closing.map_or(0, char::len_utf8);
+        last = closing.unwrap_or(letter);
+    }
+}
