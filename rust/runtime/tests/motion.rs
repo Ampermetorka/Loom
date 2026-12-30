@@ -202,7 +202,7 @@ fn moving_values_are_the_same_as_in_swift() {
     assert!(replay(include_str!("fixtures/motion-parts.txt")) > 700);
     assert!(replay(include_str!("fixtures/motion-updates.txt")) > 1200);
     assert_eq!(replay(&reference::read(include_bytes!("fixtures/view-clock.zlib"))), 15 * 10);
-    assert_eq!(replay(include_str!("fixtures/view-timing.txt")), 20 * 11);
+    assert_eq!(replay(&reference::read(include_bytes!("fixtures/view-timing.zlib"))), 20 * 11);
     if let Ok(path) = std::env::var("MOTION") {
         println!("{} values", replay(&std::fs::read_to_string(path).unwrap()));
     }
@@ -951,3 +951,42 @@ fn a_view_at_rest_is_drawn_as_the_model_and_not_as_a_frame_of_its_keyframes() {
         assert_eq!(scene.wake.is_none(), rests, "{time}");
     }
 }
+
+#[test]
+fn speed_zero_keeps_running_while_paused() {
+    let text = reference::read(include_bytes!("fixtures/view-timing.zlib"));
+    let data = bytes(text.lines().next().unwrap().strip_prefix("page ").unwrap());
+    let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let (mut page, mut scene) = (PageLayout::default(), Scene::default());
+    let draw = |page: &mut PageLayout, scene: &mut Scene, session: &mut Session<'_>, time: f64, calls: &[(&str, i64)]| {
+        let inputs: Vec<_> = calls.iter().map(|&(_, value)| [Input::Int(value)]).collect();
+        let events: Vec<_> = calls.iter().zip(&inputs).map(|(&(name, _), input)| Event::Handler(name, input)).collect();
+        if !events.is_empty() {
+            session.step(&events).unwrap();
+        }
+        page.show(session, &mut Cells, VIEWPORT).unwrap();
+        page.scene_at(Stage::at(time), VIEWPORT, Grid::default(), scene);
+    };
+    draw(&mut page, &mut scene, &mut session, 1.0, &[]);
+    draw(&mut page, &mut scene, &mut session, 1.5, &[("turn", 1), ("start", 1)]);
+    draw(&mut page, &mut scene, &mut session, 2.0, &[("run", 0)]);
+    let mut elements = BTreeMap::new();
+    visit(&page, &session, page.root(), &mut elements);
+    let frozen: Vec<_> = ["paced", "inside", "shifted", "late"]
+        .into_iter()
+        .map(|id| {
+            let (shown, runs) = page.shown(elements[id], &Stage::at(2.0));
+            assert!(runs, "{id}");
+            shown.turn.offset[0]
+        })
+        .collect();
+    for time in [2.5, 4.0] {
+        draw(&mut page, &mut scene, &mut session, time, &[]);
+        for (index, id) in ["paced", "inside", "shifted", "late"].into_iter().enumerate() {
+            let (shown, runs) = page.shown(elements[id], &Stage::at(time));
+            assert!(runs, "{id} at {time}");
+            assert!((shown.turn.offset[0] - frozen[index]).abs() < 1e-9, "{id} at {time}");
+        }
+    }
+}
+

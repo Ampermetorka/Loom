@@ -2078,7 +2078,7 @@ impl PageLayout {
         let mut shown = model;
         let moved = self.moving_with(e, kind, effects.as_deref(), &mut shown, stage);
         if moved.active {
-            (shown, moved.wake.is_some())
+            (shown, moved.running)
         } else {
             (model, false)
         }
