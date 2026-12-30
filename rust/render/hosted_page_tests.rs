@@ -1,7 +1,8 @@
-use super::media::tests::exclusive;
+use super::{DesktopMeasurer, media::tests::exclusive};
 use crate::desktop::window;
-use loom_compiler::{Options, Trust, Value, json, libraries::Libraries};
-use std::cell::RefCell;
+use loom_compiler::{Options, Trust, Value, json, libraries::{Libraries, Library}};
+use loom_render::text::{TextHost, TextItem};
+use std::cell::{Cell, RefCell};
 
 const APP: u32 = 2;
 const BACKGROUND: u32 = 0xefef_f3ff;
@@ -12,12 +13,20 @@ const SHARP: i64 = RESTING | 64;
 const RIGHT_TO_LEFT: i64 = 2;
 const REDUCED_MOTION: i64 = 4;
 
+#[path = "hosted_editing_tests.rs"]
+mod editing;
+#[path = "hosted_list_tests.rs"]
+mod lists;
+#[path = "hosted_look_tests.rs"]
+mod looks;
 #[path = "hosted_motion_tests.rs"]
 mod motion;
 #[path = "hosted_pointer_tests.rs"]
 mod pointer;
 #[path = "hosted_row_tests.rs"]
 mod rows;
+#[path = "hosted_still_tests.rs"]
+mod stills;
 #[path = "hosted_time_tests.rs"]
 mod time;
 #[path = "hosted_transition_tests.rs"]
@@ -93,7 +102,11 @@ impl<'a> Reader<'a> {
             4 => self.number().to_string(),
             5 => self.text(),
             6 => self.values().concat(),
-            7 => (0..self.count()).map(|_| [self.text(), self.value()].concat()).collect(),
+            7 => {
+                let mut fields = (0..self.count()).map(|_| format!("{}={}", self.text(), self.value())).collect::<Vec<_>>();
+                fields.sort();
+                fields.join(" ")
+            }
             tag => panic!("value {tag}"),
         }
     }
@@ -105,25 +118,49 @@ impl<'a> Reader<'a> {
 
 extern "C" fn answer(_: u64, kind: u32, request: u64, length: usize) {
     const TEXT: [u32; 2] = [0, 22];
-    if !TEXT.contains(&kind) {
-        return;
+    const PICTURE: u32 = 1;
+    const FUNCTION: u32 = 2;
+    const FIELD: u32 = 6;
+    let reply = |value: Vec<u8>| {
+        let packet = [b"LPI1".to_vec(), value].concat();
+        assert!(loom_bridge::loom_page_answer(request, packet.as_ptr(), packet.len()));
+    };
+    match kind {
+        PICTURE => return reply(list(&[num(24.), num(24.)])),
+        FUNCTION => return reply(int(ROOM.get())),
+        FIELD => (),
+        kind if TEXT.contains(&kind) => (),
+        _ => return,
     }
     let mut question = vec![0; length];
     assert!(loom_bridge::loom_bridge_read(request, question.as_mut_ptr(), length));
+    if kind == FIELD {
+        let room = Reader(&question).number();
+        let height = match room {
+            90. => 72.,
+            98. => 57.,
+            300. => 108.,
+            _ => 42.,
+        };
+        return reply(list(&[num(room), num(height)]));
+    }
     let mut question = Reader(&question);
     question.take(23);
-    let width = match question.value().as_str() {
+    let width = match question.value().trim_end() {
+        "Press me" => 55.,
         "Send" => 30.,
         "Above" => 37.,
         "Ab" if cfg!(windows) => 17.,
         "Two" => 25.,
-        digits => 8. * digits.len() as f64,
+        digits if digits.bytes().all(|byte| byte.is_ascii_digit()) => 8. * digits.len() as f64,
+        text => MEASURER.with_borrow_mut(|host| host.text(TextItem { text, line_limit: 0, instance: 0 }, 0.).size.width),
     };
-    let size = [b"LPI1".to_vec(), list(&[num(width), num(16.)])].concat();
-    assert!(loom_bridge::loom_page_answer(request, size.as_ptr(), size.len()));
+    reply(list(&[num(width), num(16.)]));
 }
 
 thread_local! {
+    static ROOM: Cell<i64> = const { Cell::new(0) };
+    static MEASURER: RefCell<DesktopMeasurer> = RefCell::new(DesktopMeasurer::new(1.));
     static SHOWN: RefCell<Option<Show>> = const { RefCell::new(None) };
 }
 
@@ -138,18 +175,26 @@ struct Page {
     left: Option<i64>,
     slots: Vec<String>,
     calls: Vec<String>,
+    heard: Vec<String>,
     changed: Vec<usize>,
     wake: f64,
     source: Option<(usize, i64, i64)>,
     around: Option<(Box<Page>, &'static str)>,
+    wheel: lists::Rolling,
 }
 
 impl Page {
     fn open(source: &str, size: [f64; 2]) -> Self {
+        Self::start(source, size, &[])
+    }
+
+    fn start(source: &str, size: [f64; 2], values: &[(&str, Vec<u8>)]) -> Self {
+        let mut libraries = Libraries::standard();
+        libraries.declare(Library::from_json(r#"{"name": "app", "functions": [{"name": "room", "access": "app"}]}"#).unwrap());
         let options = Options {
             trust: Trust::App,
             prelude: None,
-            libraries: &Libraries::standard(),
+            libraries: &libraries,
             resolver: None,
             source_id: None,
             lints: false,
@@ -158,9 +203,20 @@ impl Page {
         let document = loom_compiler::compile(source, &options).unwrap().document;
         let bytes = document.encoded().unwrap();
         let surface = list(&[int(0), int(0), int(0), int(1), int(1), int(0), vec![0], int(0)]);
-        let sources = document.functions.iter().map(|name| list(&[text(name), int(2), int(0), int(0), int(4)]));
-        let bindings = list(&sources.collect::<Vec<_>>());
-        let state = list(&document.sources.iter().map(|source| list(&[int(source.slot.into()), int(0)])).collect::<Vec<_>>());
+        let functions = document.functions.iter().map(|name| {
+            let kinds = match name.split_once('.').unwrap().0 {
+                "app" => [0, 2, 0, 0],
+                "scroll" => [1, 0, 1, 4],
+                _ => [2, 0, 0, 4],
+            };
+            list(&[&[text(name)][..], &kinds.map(int)].concat())
+        });
+        let bindings = list(&functions.collect::<Vec<_>>());
+        let sources = document.sources.iter().map(|source| list(&[int(source.slot.into()), int(0)]));
+        let given = document.state.iter().zip(0..).flat_map(|(slot, at)| {
+            values.iter().filter(move |(name, _)| *name == &*slot.name).map(move |(_, value)| list(&[int(at), value.clone()]))
+        });
+        let state = list(&sources.chain(given).collect::<Vec<_>>());
         let record = vec![7, 0, 0, 0, 0];
         let config = [b"LPI1".to_vec(), list(&[surface, bindings, state, record, vec![0], flag(true), text("drawsPins")])].concat();
         let opened = loom_bridge::loom_page_open_hosted(bytes.as_ptr(), bytes.len(), APP, config.as_ptr(), config.len(), 1, Some(answer));
@@ -177,10 +233,12 @@ impl Page {
             left: None,
             slots,
             calls: Vec::new(),
+            heard: Vec::new(),
             changed: Vec::new(),
             wake: f64::INFINITY,
             source: None,
             around: None,
+            wheel: Default::default(),
         };
         page.send(&[int(2), int(0)]);
         page.request(&[text("projectChanges"), list(&[])]);
@@ -191,7 +249,7 @@ impl Page {
     fn surface(&self) -> Vec<u8> {
         let field = list(&[num(8.), flag(false), flag(true)]);
         list(&[
-            num(self.size[0]), num(self.size[1]), num(self.now), num(self.scale), num(self.scale), int(self.flags), vec![0], int(1),
+            num(self.size[0]), num(self.size[1]), num(self.now), num(1.), num(self.scale), int(self.flags), vec![0], int(1),
             vec![0], vec![0], list(&[]), field, vec![0],
         ])
     }
@@ -214,7 +272,11 @@ impl Page {
         for _ in 0..reader.count() {
             match reader.byte() & 127 {
                 2 => assert!(!reader.text().is_empty() && reader.values().len() < 9),
-                3 => self.calls.push([vec![reader.text()], reader.values()].concat().join(" ")),
+                3 => {
+                    let call = [vec![reader.text()], reader.values()].concat().join(" ");
+                    self.heard.push(call.clone());
+                    self.calls.push(call);
+                }
                 4 => {
                     self.source = Some((reader.count(), reader.whole(), 0));
                     reader.text();
@@ -225,9 +287,18 @@ impl Page {
         }
     }
 
+    fn slot(&self, name: &str) -> i64 {
+        self.slots.iter().position(|slot| slot == name).unwrap() as i64
+    }
+
+    fn value(&self, name: &str) -> Vec<u8> {
+        let packet = [b"LPS1LPI1".to_vec(), list(&[text("read"), int(self.slot(name))])].concat();
+        read(loom_bridge::loom_page_advance(self.id, packet.as_ptr(), packet.len()))
+    }
+
     fn set(&mut self, name: &str, value: Vec<u8>) {
-        let slot = self.slots.iter().position(|slot| slot == name).unwrap();
-        self.send(&[int(0), int(slot as i64), value]);
+        let slot = self.slot(name);
+        self.send(&[int(0), int(slot), value]);
     }
 
     fn observe(&mut self, command: &[Vec<u8>]) -> Vec<u8> {
@@ -245,6 +316,10 @@ impl Page {
     }
 
     fn input(&mut self, place: &[Vec<u8>], events: &[Vec<u8>]) {
+        self.reply(place, events);
+    }
+
+    fn reply(&mut self, place: &[Vec<u8>], events: &[Vec<u8>]) -> Vec<u8> {
         let packet = [b"LPI1".to_vec(), list(&[self.surface(), list(&[]), list(place), list(events)])].concat();
         let reply = read(loom_bridge::loom_page_input(self.id, packet.as_ptr(), packet.len()));
         assert!(reply.starts_with(b"LPU1"));
@@ -253,6 +328,7 @@ impl Page {
         if end < body.len() {
             self.take(&body[end..]);
         }
+        reply
     }
 
     fn down(&mut self, at: [f64; 2]) {
@@ -282,6 +358,7 @@ impl Page {
             self.source = Some((slot, generation, elapsed + 250));
         }
         self.request(&[text("render"), self.surface(), list(&[])]);
+        self.settle_wheel();
         let wanted = self.observe(&[text("loadMore")]);
         let mut wanted = Reader(&wanted);
         while !wanted.0.is_empty() {
@@ -297,6 +374,7 @@ impl Page {
     fn show(&mut self) {
         let now = self.next;
         self.frame(now);
+        self.follow_pointer();
         let slides = std::mem::take(&mut self.slides);
         if !slides.is_empty() {
             assert_eq!(self.observe(&[text("slideRows"), list(&slides)]), [1]);
@@ -353,7 +431,8 @@ fn film(page: Page, steps: Vec<Step>) -> (Page, Vec<Vec<String>>, Vec<u8>) {
     extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
     extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
     extern "C" fn key(_: u32, _: u32, _: u32) {}
-    let ([width, height], scale) = (page.whole().size.map(|side| side as f32), page.scale as f32);
+    let whole = page.whole();
+    let ([width, height], scale) = (whole.size.map(|side| side as f32), whole.scale as f32);
     SHOWN.set(Some(Show { page, steps, calls: Vec::new() }));
     let file = std::env::temp_dir().join(format!("loom-hosted-page-{}.png", std::process::id()));
     let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
