@@ -200,7 +200,6 @@ typedef struct { uint32_t mode; intptr_t index; bool save; } LoomLinePaint;
 size_t loom_text_steps(LoomTextPaint paint, uint32_t *_Nonnull steps, size_t capacity, const LoomPaintLine *_Nonnull lines, size_t count, const LoomPaintRange *_Nonnull colors, size_t inks, LoomLinePaint *_Nonnull ops);
 typedef struct { double x, y, width, height; } LoomPaintBounds;
 LoomPaintBounds loom_inline_band(double left, double right, double ascent, double descent, double x, double y, bool emoji, double height, bool fixed, double font_height);
-LoomPaintBounds loom_inline_picture(LoomPaintBounds frame, double width, double height);
 LoomPaintBounds loom_inline_pixels(LoomPaintBounds frame, double scale);
 LoomPaintBounds loom_text_image_place(LoomPaintBounds frame, size_t width, size_t height, double image_scale, double scale, bool shown, bool only, bool spoiler);
 

@@ -11,10 +11,6 @@ public enum LoomInlineMediaFrame {
         loom_inline_band(left, right, ascent, descent, 0, 0, true, 0, false, 0).cgFrame
     }
 
-    public static func picture(_ size: CGSize, in frame: CGRect) -> CGRect {
-        loom_inline_picture(.init(frame), size.width, size.height).cgFrame
-    }
-
     public static func onPixels(_ rect: CGRect, scale: CGFloat) -> CGRect {
         loom_inline_pixels(.init(rect), scale).cgFrame
     }

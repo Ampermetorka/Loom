@@ -9066,8 +9066,6 @@ control_calls! {
             use loom_render::inline::Band;
             Band { origin: [x, y], ascent, descent }.placement(left, right, emoji, fixed.then_some(height), font_height)
         };
-    fn loom_inline_picture(frame:paint::Bounds,width:f64,height:f64)
-        -> paint::Bounds = paint::Bounds::default(), frame.inline_picture(width, height);
     fn loom_inline_pixels(frame:paint::Bounds,scale:f64)
         -> paint::Bounds = paint::Bounds::default(), frame.on_pixels(scale);
 }

@@ -182,12 +182,15 @@ fn ordered_marks_match_a_full_scan_across_gaps() {
 #[test]
 fn inline_images_share_the_swift_frame_and_pixel_alignment() {
     let band = Band { origin: [0., 0.], ascent: 12.6, descent: 3.1 };
-    let cell = band.placement(10.3, 29.6, true, None, 15.7);
-    assert_eq!([cell.x, cell.y, cell.width, cell.height], [9., -15., 24., 20.]);
-    let picture = cell.inline_picture(15.5, 11.);
-    for (scale, x, y) in [(1., 13., -10.), (1.5, 38. / 3., -10.), (2., 13., -9.5)] {
-        let placed = picture.on_pixels(scale);
-        assert_eq!([placed.x, placed.y, placed.width, placed.height], [x, y, 15.5, 11.]);
+    for font_height in [0., 15.7] {
+        let cell = band.placement(10.3, 29.6, true, None, font_height);
+        assert_eq!([cell.x, cell.y, cell.width, cell.height], [9., -15., 24., 20.]);
+        let picture = cell.inline_picture(15.5, 11.);
+        assert_eq!([picture.x, picture.y, picture.width, picture.height], [13.25, -9.5, 15.5, 11.]);
+        for (scale, x, y) in [(1., 13., -10.), (1.5, 38. / 3., -10.), (2., 13., -9.5)] {
+            let placed = picture.on_pixels(scale);
+            assert_eq!([placed.x, placed.y, placed.width, placed.height], [x, y, 15.5, 11.]);
+        }
     }
 }
 
