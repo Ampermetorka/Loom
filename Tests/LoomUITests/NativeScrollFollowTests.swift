@@ -59,7 +59,7 @@ final class NativeScrollFollowTests: VisibleWindowTestCase {
         window.contentView = view
         view.setScrollInsets(top: inset, bottom: 0)
         view.updateNow()
-        view.layerScrollMotion.glide.now = { [unowned self] in self.clock }
+        view.layerScrollMotion.now = { [unowned self] in self.clock }
         let scroll = try XCTUnwrap(view.element(id: "list"))
         let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
         return Scene(view: view, window: window, scroll: scroll, layer: layer)
@@ -208,7 +208,7 @@ final class NativeScrollFollowTests: VisibleWindowTestCase {
     private func settle(_ s: Scene, _ m: inout Measure, frames: Int = 400) {
         for _ in 0..<frames {
             tick(s, &m)
-            if !s.view.layerScrollMotion.glide.owned { break }
+            if !(s.view.layerScrollMotion.gliding != nil) { break }
         }
         for _ in 0..<30 { tick(s, &m) }
         m.restDrift = sample(s, at: clock).drift
@@ -289,9 +289,9 @@ final class NativeScrollFollowTests: VisibleWindowTestCase {
             s.view.scroll(s.scroll, toOffset: 1500, animated: false)
             var m = Measure()
             try flick(s, speed: speed, &m)
-            XCTAssertTrue(s.view.layerScrollMotion.glide.owned)
+            XCTAssertTrue((s.view.layerScrollMotion.gliding != nil))
             settle(s, &m)
-            XCTAssertFalse(s.view.layerScrollMotion.glide.owned)
+            XCTAssertFalse((s.view.layerScrollMotion.gliding != nil))
             check("fling \(Int(speed))", m)
             s.window.close()
         }
@@ -306,7 +306,7 @@ final class NativeScrollFollowTests: VisibleWindowTestCase {
         for _ in 0..<20 { tick(s, &m) }
         clock += 0.002
         try send(s, 0, momentum: 3)
-        XCTAssertFalse(s.view.layerScrollMotion.glide.owned)
+        XCTAssertFalse((s.view.layerScrollMotion.gliding != nil))
         settle(s, &m)
         check("momentum end", m)
         s.window.close()
@@ -320,7 +320,7 @@ final class NativeScrollFollowTests: VisibleWindowTestCase {
         for _ in 0..<25 { tick(s, &m) }
         clock += 0.002
         try send(s, 0, phase: 128)
-        XCTAssertFalse(s.view.layerScrollMotion.glide.owned)
+        XCTAssertFalse((s.view.layerScrollMotion.gliding != nil))
         for _ in 0..<5 { tick(s, &m) }
         try send(s, 0, phase: 8)
         settle(s, &m)

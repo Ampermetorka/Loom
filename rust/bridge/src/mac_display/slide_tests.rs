@@ -460,6 +460,16 @@ pub(crate) fn raised(page: u64, scale: f64) -> (Vec<u32>, usize) {
     (found, count)
 }
 
+pub(crate) fn presented(page: u64) -> u64 {
+    let id = open();
+    assert!(present(id.id, page, 2., 0, accept).is_some());
+    id.id
+}
+
+pub(crate) fn slides(handle: u64, page: u64, scroll: u32, distance: f64) -> Option<bool> {
+    slide::slide(handle, page, scroll, distance, 2., 0, accept)
+}
+
 #[test]
 fn a_frame_that_only_scrolled_is_slid_by_the_page() {
     use super::{SlideMove, SlideTurn, turn};

@@ -94,7 +94,7 @@ extension LoomView {
     var screenRate: Int? { window?.screen?.loomMaximumFramesPerSecond }
     public var displayRate: Int? { screenRate }
 
-    public func isGliding(_ e: Element) -> Bool { rustScrollSurface && layerScroll?.glide.element === e && layerScroll?.glide.owned == true }
+    public func isGliding(_ e: Element) -> Bool { rustScrollSurface && layerScroll?.gliding === e }
 
     public func animatedScrollOffset(of e: Element) -> CGFloat? {
         rustScrollSurface ? rustPage?.jump(e).map { CGFloat($0.value) } : nil

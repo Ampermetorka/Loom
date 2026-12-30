@@ -21,11 +21,11 @@ final class GlideCoverTests: XCTestCase {
 
         let scroll = try XCTUnwrap(view.scrollElement(id: "scroll")), motion = view.layerScrollMotion
         var clock = CACurrentMediaTime()
-        motion.glide.now = { clock }
-        XCTAssertTrue(motion.startPhysicsGlide(scroll, velocity: 6000))
+        motion.now = { clock }
+        XCTAssertTrue(try startGlide(view, scroll, velocity: 6000))
         XCTAssertGreaterThan(hosted.visibleRect.maxY, 400)
         var glided = 0
-        while motion.glide.owned, glided < 2000 {
+        while (motion.gliding != nil), glided < 2000 {
             XCTAssertLessThanOrEqual(hosted.visibleRect.minY, max(0, scroll.scrollOffset.y))
             XCTAssertGreaterThanOrEqual(hosted.visibleRect.maxY, min(3000, scroll.scrollOffset.y + 300))
             clock += 1.0 / 120

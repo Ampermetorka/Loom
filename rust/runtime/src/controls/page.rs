@@ -516,7 +516,7 @@ pub fn elastic_edges(name: &str) -> (bool, bool) {
     }
 }
 
-fn elastic_policy(values: Values<'_>, value: Value) -> Result<(bool, bool)> {
+pub(crate) fn elastic_policy(values: Values<'_>, value: Value) -> Result<(bool, bool)> {
     Ok(match value {
         Value::Bool(yes) => (yes, yes),
         Value::String(id) => elastic_edges(values.string(id)?),

@@ -4,6 +4,7 @@ use loom_runtime::{
     page::Surface,
     controls::{
         input_keys::{System, code},
+        native_scroll::{self, Clock, Wheel},
         field_drag::FieldRoom,
         key_entry::Action,
         typing::{Caret, Found, Keeper, Press, Report, Rows, Segmented, Typed},
@@ -17,6 +18,7 @@ use loom_runtime::{
     model::Frame,
     session::Input,
 };
+use loom_motion::{Phase as GesturePhase, ScrollEvent};
 use std::sync::OnceLock;
 
 const SYSTEM: System = if cfg!(windows) { System::Windows } else { System::Linux };
@@ -571,6 +573,117 @@ pub(super) fn missed_layers(ids: &[Input<'_>]) -> Option<Vec<loom_runtime::ident
     }).collect()
 }
 
+fn native_scroll_record(record: &[u8]) -> Option<native_scroll::Input> {
+    fn take<const N: usize>(record: &mut &[u8]) -> Option<[u8; N]> {
+        let (head, rest) = record.split_first_chunk()?;
+        *record = rest;
+        Some(*head)
+    }
+    fn number(record: &mut &[u8]) -> Option<f64> {
+        Some(f64::from_le_bytes(take(record)?)).filter(|n| n.is_finite())
+    }
+    fn word(record: &mut &[u8]) -> Option<Option<u32>> {
+        let word = u32::from_le_bytes(take(record)?);
+        Some((word != u32::MAX).then_some(word))
+    }
+    const WHEEL: u8 = 3;
+    const FRAME: u8 = 10;
+    let mut left = record;
+    let [kind, flags] = take(&mut left)?;
+    let allowed = match kind {
+        WHEEL => 63,
+        FRAME => 48,
+        _ => return None,
+    };
+    if flags & !allowed != 0 {
+        return None;
+    }
+    let slid = word(&mut left)?;
+    let [now, frame_target, frame_period, rate_divisor, scale, distance] = [(); 6].map(|()| number(&mut left));
+    let mut clock = Clock {
+        now: now?,
+        frame_target: frame_target?,
+        frame_period: frame_period?,
+        rate_divisor: rate_divisor?,
+        replays: flags & 16 != 0,
+        screen_rate: None,
+    };
+    let (scale, distance) = (scale?, distance?);
+    let wheel = if kind == WHEEL {
+        let [phase, momentum] = take(&mut left)?;
+        let count = u32::from_le_bytes(take(&mut left)?);
+        let forced = word(&mut left)?;
+        let [x, y, dx, dy, raw_x, raw_y, time, applied, rate] = [(); 9].map(|()| number(&mut left));
+        let mut event = ScrollEvent::new([dx?, dy?], time?, GesturePhase(phase.into()));
+        event.unaccelerated = [raw_x?, raw_y?];
+        event.momentum_phase = GesturePhase(momentum.into());
+        event.scroll_count = count.into();
+        clock.screen_rate = Some(rate?).filter(|&rate| rate >= 0.);
+        Some(Wheel {
+            point: Point { x: x?, y: y? },
+            event,
+            precise: flags & 1 != 0,
+            can_defer: flags & 2 != 0,
+            holds: flags & 4 != 0,
+            bounces: flags & 8 != 0,
+            forced,
+            applied: applied?,
+        })
+    } else {
+        None
+    };
+    left.is_empty().then_some(native_scroll::Input {
+        clock,
+        scale,
+        slide: slid.map(|slid| (slid, distance)),
+        heard: flags & 32 != 0,
+        wheel,
+    })
+}
+
+fn native_scroll_answer(consumed: bool, report: &native_scroll::Report) -> Option<Vec<u8>> {
+    let course = match report.course {
+        Some(native_scroll::Course::Drag { .. }) => 2,
+        Some(native_scroll::Course::Glide { .. }) => 4,
+        None => 0,
+    };
+    let flags = u8::from(report.framing)
+        | course
+        | u8::from(report.finished) << 3
+        | u8::from(report.acquired) << 4
+        | u8::from(report.same_course) << 5;
+    let mut w = frame::Writer(Vec::with_capacity(160));
+    w.byte(u8::from(consumed))?;
+    w.byte(flags)?;
+    w.floats(&[report.due])?;
+    w.u32(report.touched.unwrap_or(u32::MAX))?;
+    w.u32(u32::try_from(report.events.len()).ok()?)?;
+    for &(scroll, started, gesture) in &report.events {
+        w.u32(scroll)?;
+        w.byte(u8::from(started) | u8::from(gesture) << 1)?;
+    }
+    w.u32(u32::try_from(report.moved.len()).ok()?)?;
+    for &(scroll, offset, user) in &report.moved {
+        w.u32(scroll)?;
+        w.floats(&[offset])?;
+        w.byte(u8::from(user))?;
+    }
+    if !report.same_course {
+        match &report.course {
+            Some(native_scroll::Course::Drag { scroll, values }) => {
+                w.u32(*scroll)?;
+                w.floats(values)?;
+            }
+            Some(native_scroll::Course::Glide { scroll, values }) => {
+                w.u32(*scroll)?;
+                w.floats(values)?;
+            }
+            None => {}
+        }
+    }
+    Some(w.0)
+}
+
 pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
     Some(match list(v)? {
         &[Input::Int(0), x, y, clicks] | &[Input::Int(0), x, y, clicks, Input::Bool(_)] => Control::ClickPress {
@@ -707,6 +820,19 @@ pub(super) fn focus_key(live: &mut super::LivePage, identity: i64, key: &str, re
 pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer {
     if let Some(command) = data.and_then(|bytes| bytes.strip_prefix(b"LPS1")) {
         return super::state::request(id, command);
+    }
+    if let Some(record) = data.and_then(|bytes| bytes.strip_prefix(b"LPN1")) {
+        return super::answer(id, |guard, _| {
+            let input = native_scroll_record(record)?;
+            let page = &mut guard.as_mut()?.page;
+            let consumed = page.native_scroll(&input).ok()??;
+            let report = page.native_report()?;
+            if consumed && report.quiet {
+                return Some(super::LoomBridgeAnswer::empty(crate::DONE));
+            }
+            let data = native_scroll_answer(consumed, &report)?;
+            Some(super::bytes(|| Some(data)))
+        });
     }
     super::reply(id, |guard, reason| {
         packet(data?, |root| {
@@ -1413,7 +1539,7 @@ pub(super) mod tests {
     use crate::page::{Output, accessibility, motion_tests::{test_document, test_page}, perform};
     use loom_runtime::access::Role;
 
-    fn written(values: &[Input<'_>]) -> Vec<u8> {
+    pub(crate) fn written(values: &[Input<'_>]) -> Vec<u8> {
         let mut bytes = vec![6];
         bytes.extend((values.len() as u32).to_le_bytes());
         for value in values {

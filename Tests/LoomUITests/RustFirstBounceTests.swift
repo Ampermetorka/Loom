@@ -13,7 +13,7 @@ final class RustFirstBounceTests: XCTestCase {
 
     private func pull(_ stage: EventStage, _ scroll: Element, by distance: CGFloat, atEnd: Bool = false) {
         let edge = atEnd ? scroll.maxScrollOffset : 0
-        stage.view.layerScrollMotion.place(scroll, edge + distance)
+        placeScroll(stage.view, scroll, edge + distance)
         stage.show()
         XCTAssertEqual(scroll.overscroll, distance)
     }
@@ -66,7 +66,7 @@ final class RustFirstBounceTests: XCTestCase {
         try withList(rows: 300) { stage, scroll, place in
             pull(stage, scroll, by: -40)
             for offset in [10, 300, 25] as [CGFloat] {
-                stage.view.layerScrollMotion.place(scroll, offset)
+                placeScroll(stage.view, scroll, offset)
                 stage.show()
                 let row = try XCTUnwrap(stage.view.rustPage?.firstVisibleRow())
                 let above = (0 ..< row.index).reduce(CGFloat(0)) { $0 + CGFloat(30 + $1 % 7 * 5) }

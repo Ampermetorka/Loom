@@ -73,21 +73,6 @@ fn a_bouncing_edge_carries_a_bridge_glide_over_and_back() {
 }
 
 #[test]
-fn a_moved_bridge_glide_keeps_its_course() {
-    let first = plan(3000., 100_000., false);
-    let moved = translate(first.plan.id, 300., 100_300.);
-    assert_eq!(moved.finish, first.finish);
-    assert_eq!(moved.rest, first.rest + 300.);
-    let times: Vec<f64> = moments(&first, 120.).collect();
-    assert!(times.len() > 10);
-    for time in times {
-        assert_eq!(offset(&moved, time), offset(&first, time) + 300.);
-    }
-    free(first.plan.id);
-    free(moved.plan.id);
-}
-
-#[test]
 fn a_bridge_glide_with_broken_numbers_ends() {
     for broken in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let still = plan(broken, 100_000., false);

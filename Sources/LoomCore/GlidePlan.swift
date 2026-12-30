@@ -31,21 +31,8 @@ package struct LoomGlidePlan {
         bounceTime = result.bounce.isNaN ? nil : result.bounce
     }
 
-    package func translated(by moved: CGFloat, maxY newMaxY: CGFloat) -> LoomGlidePlan {
-        guard let result = rust?.use({ loom_glide_translate($0, moved, newMaxY) }), result.plan.state == LOOM_BRIDGE_DONE else { return self }
-        return LoomGlidePlan(anchorTime, result)
-    }
-
-    package func momentumEndSampleTime(at time: TimeInterval) -> TimeInterval {
-        rust?.use { loom_glide_momentum_end($0, time) } ?? time
-    }
-
     package func speed(at t: TimeInterval) -> CGFloat {
         rust?.use { loom_glide_speed($0, t) } ?? 0
-    }
-
-    package func tick(at t: Double, current: CGFloat, limit: CGFloat, prepare: Bool) -> LoomGlideTick? {
-        rust?.use { loom_glide_tick($0, t, current, limit, prepare) }
     }
 
     package func offset(at t: TimeInterval) -> CGFloat {

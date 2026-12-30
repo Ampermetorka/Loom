@@ -245,7 +245,7 @@ final class RippleTests: LoomUITestCase {
         var rows: Set<String> = []
         for step in 0..<12 {
             view.scrollWheel(with: wheel(dy: -160, phase: step == 0 ? 1 : 2), at: point)
-            view.layerScrollMotion.flush()
+            view.layerScrollMotion.tick(0)
             view.updateNow()
             let range = try XCTUnwrap(view.rustPage?.visibleRows(in: scroll)?.range)
             guard let row = range.map({ "row-\($0)" }).first(where: { $0 != "row-1" && view.rustPage?.layers(id: $0).contains(pressed) == true }) else { continue }

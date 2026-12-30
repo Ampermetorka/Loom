@@ -225,10 +225,34 @@ func send(_ type: NSEvent.EventType, to view: LoomView, _ p: CGPoint, clicks: In
     }
 }
 
+func startGlide(_ view: LoomView, _ scroll: Element, velocity: CGFloat) throws -> Bool {
+    let frame = 1.0 / 120, previous = view.layerScrollMotion.now, from = scroll.scrollPosition
+    var clock = CACurrentMediaTime() - 12 * frame
+    view.layerScrollMotion.now = { clock }
+    defer { view.layerScrollMotion.now = previous }
+    for phase in [128, 1] + Array(repeating: 2, count: 9) + [4] as [Int64] {
+        let dy = phase == 1 || phase == 2 ? -velocity * CGFloat(frame) : 0
+        if phase == 4 { placeScroll(view, scroll, from) }
+        _ = view.layerScrollMotion.wheel(try event(dy, phase: phase, at: clock), at: CGPoint(x: 100, y: 100), scrolling: scroll)
+        view.layerScrollMotion.tick(frame)
+        clock += frame
+    }
+    return view.isGliding(scroll)
+}
+
+func placeScroll(_ view: LoomView, _ e: Element, _ y: CGFloat) {
+    if y < 0 || y > e.maxScrollOffset { e.elasticOffsets = true }
+    view.releaseHeldPositionForNavigation(e)
+    e.settleScroll(at: y)
+    view.scrollMotionStep = true
+    view.applyScroll(e)
+    view.scrollMotionStep = false
+}
+
 func fling(_ view: LoomView, step: CGFloat) throws {
     let frame = 1.0 / 120
     var clock = CACurrentMediaTime()
-    view.layerScrollMotion.glide.now = { clock }
+    view.layerScrollMotion.now = { clock }
     func send(_ dy: CGFloat, _ phase: Int64) throws {
         view.scrollWheel(with: try event(dy, phase: phase, at: clock), at: CGPoint(x: 100, y: 100))
         view.layerScrollMotion.tick(frame)
@@ -593,5 +617,26 @@ extension XCTestCase {
 
     func spokenActions(_ view: LoomView, _ element: Element) -> [NSAccessibilityCustomAction] {
         spokenElement(view, of: element)?.accessibilityCustomActions() ?? []
+    }
+}
+
+extension LoomView {
+    func stopGlide() {
+        if let e = layerScrollMotion.moving { releaseHeldPositionForNavigation(e) }
+    }
+}
+
+extension LoomLayerScrollMotion {
+    var glidePlan: LoomGlidePlan? {
+        guard case let .glide(plan)? = course?.path else { return nil }
+        return plan
+    }
+
+    var releaseVelocity: Double? {
+        switch course?.path {
+        case let .drag(_, velocity): return Double(velocity)
+        case let .glide(plan): return plan.initialVelocity
+        case nil: return nil
+        }
     }
 }

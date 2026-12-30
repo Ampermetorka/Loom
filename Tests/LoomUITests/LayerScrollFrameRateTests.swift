@@ -200,7 +200,7 @@ final class LayerScrollFrameRateTests: LoomUITestCase {
         let (view, e) = try makeView(visible: true)
         let motion = view.layerScrollMotion
         var clock = 1000.0
-        motion.glide.now = { clock }
+        motion.now = { clock }
         XCTAssertTrue(motion.wheel(try continuousWheel(phase: 1), at: .zero, scrolling: e))
         XCTAssertTrue(motion.wheel(try continuousWheel(phase: 2, y: 60), at: .zero, scrolling: e))
         motion.tick(1.0 / 120)

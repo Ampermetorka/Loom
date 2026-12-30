@@ -385,7 +385,9 @@ final class HostedRowMotionTests: LoomUITestCase {
             let scroll = try XCTUnwrap(view.runtime.root)
             XCTAssertEqual(scroll.kind, .scroll)
             func pull(_ distance: CGFloat, _ text: String) throws {
-                view.layerScrollMotion.place(scroll, -distance, force: true)
+                scroll.elasticOffsets = true
+                scroll.settleScroll(at: -distance)
+                view.applyScroll(scroll)
                 view.updateNow()
                 CATransaction.flush()
                 XCTAssertEqual(try compare(view, at: 20, "\(own) \(text)", count: 1).first?.frame.midY ?? 0, 25 + distance, accuracy: 0.5, text)

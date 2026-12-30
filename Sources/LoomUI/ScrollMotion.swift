@@ -11,7 +11,7 @@ extension LoomView {
         let decision = runtime.scrollOrder(e, from: old, presented: flight.map { CGFloat($0.value) } ?? old, to: target, animated: animated && rustPage?.isLive == true,
                                            duration: duration, timing: explicitTiming, row: position?.row, layer: true)
         guard decision.accepted, !decision.ignore else { completion?(decision.accepted); return }
-        releaseHeldPositionForNavigation(e); layerScroll?.reset(e)
+        releaseHeldPositionForNavigation(e)
         let ticket = decision.ticket
         if decision.join {
             scrollReplies.join(ticket, completion)

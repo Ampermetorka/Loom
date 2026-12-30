@@ -112,7 +112,7 @@ final class WheelGuardTests: PagerSwipeTestCase {
         view.scrollWheel(with: wheel(dy: dy, phase: WheelGuardTests.began, ms: 0), at: p)
         for i in 1...4 { view.scrollWheel(with: wheel(dy: dy, phase: WheelGuardTests.changed, ms: UInt64(16 * i)), at: p) }
         view.scrollWheel(with: wheel(phase: WheelGuardTests.ended, ms: 100), at: p)
-        view.layerScrollMotion.flush()
+        view.layerScrollMotion.tick(0)
         WheelGuardTests.clock += 10_000_000_000
     }
 

@@ -34,6 +34,8 @@ mod document_tests;
 mod sticky_neighbour;
 #[cfg(test)]
 mod list_change_tests;
+#[cfg(test)]
+mod native_scroll_tests;
 pub(crate) mod host;
 mod input;
 pub(crate) mod interaction;

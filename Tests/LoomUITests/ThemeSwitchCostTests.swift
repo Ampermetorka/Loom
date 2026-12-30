@@ -370,13 +370,13 @@ final class ThemeSwitchCostTests: LoomUITestCase {
 
     func testAForcedColourSwitchDoesNotStopAScroll() throws {
         let view = try makeView(.light, height: 200)
-        var clock = 100.0
-        view.layerScrollMotion.glide.now = { clock }
         let scroll = try XCTUnwrap(view.firstScroll())
-        XCTAssertTrue(view.layerScrollMotion.startPhysicsGlide(scroll, velocity: 1200))
+        try fling(view, step: -10)
+        var clock = try XCTUnwrap(view.layerScrollMotion.now)()
+        view.layerScrollMotion.now = { clock }
         let offset = scroll.scrollOffset.y
         view.performPresentationUpdate { view.theme = .dark }
-        XCTAssertTrue(view.layerScrollMotion.glide.owned)
+        XCTAssertTrue((view.layerScrollMotion.gliding != nil))
         for _ in 0..<6 {
             clock += 1.0 / 120
             view.layerScrollMotion.tick(1.0 / 120)

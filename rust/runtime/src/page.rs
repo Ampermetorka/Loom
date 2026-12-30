@@ -2,6 +2,7 @@ use crate::{
     access::{self, AccessHost, AccessNode},
     binary::DecodeProfile,
     controls::{
+        native_scroll::{self, NativeScroll, Turn as NativeTurn},
         Point,
         field_drag::FieldRoom,
         field_style::FieldHost,
@@ -294,6 +295,7 @@ pub struct Page<'doc> {
     routes_keys: bool,
     routes_shortcut_keys: bool,
     scenes: scene_input::ScenePointer,
+    native: Option<Box<NativeScroll>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -683,6 +685,7 @@ impl<'doc> Page<'doc> {
             routes_shortcut_keys: true,
             scenes: Default::default(),
             effects: Default::default(),
+            native: None,
         }))
     }
 
@@ -1370,6 +1373,12 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn hold_row(&mut self, instance: Option<u32>, key: Option<crate::session::Input<'_>>, offset: f64, once: bool) -> Result<()> {
+        if key.is_none()
+            && let Some(instance) = instance
+            && let Some(state) = &mut self.native
+        {
+            NativeTurn { state, layout: &mut self.layout, session: &self.session, slide: None }.host_takes(instance);
+        }
         self.host_changed |= self.layout.hold_row(&self.session, instance, key, offset, once)?;
         Ok(())
     }
@@ -1614,7 +1623,45 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn request_scroll_after(&mut self, request: crate::layout::request::ScrollRequest, previous: Option<&str>) {
+        if self.native.is_some()
+            && let Some(preview) = self.scroll_moved_by(&request)
+            && let Some(state) = &mut self.native
+        {
+            NativeTurn { state, layout: &mut self.layout, session: &self.session, slide: None }
+                .yield_to(preview.instance, preview.edge);
+        }
         self.layout.scroll_after(request, previous);
+    }
+
+    pub fn native_scroll(&mut self, input: &native_scroll::Input) -> Result<Option<bool>> {
+        if !self.layout.native_loops || self.failed {
+            return Ok(None);
+        }
+        let state = self.native.get_or_insert_default();
+        let mut turn = NativeTurn { state, layout: &mut self.layout, session: &self.session, slide: None };
+        turn.begin(input);
+        let Some(wheel) = &input.wheel else {
+            turn.frame();
+            return Ok(Some(false));
+        };
+        let policy = turn.policy(wheel);
+        if turn.absorb_momentum(&policy, &wheel.event) {
+            return Ok(Some(true));
+        }
+        let looks = wheel.forced.is_none() && (!policy.gesture || policy.touch_down || !turn.latched());
+        let hit = if looks {
+            let slide = input.slide.map(|(instance, distance)| Scroll { instance, distance });
+            self.wheel_hit(Some(wheel.point), false, policy.gesture && wheel.bounces, slide)?
+        } else {
+            None
+        };
+        let Some(state) = &mut self.native else { return Ok(None) };
+        let mut turn = NativeTurn { state, layout: &mut self.layout, session: &self.session, slide: input.slide };
+        Ok(Some(turn.wheel(wheel, &policy, hit)))
+    }
+
+    pub fn native_report(&mut self) -> Option<native_scroll::Report> {
+        self.native.as_mut().map(|state| state.report(&self.layout))
     }
 
     pub fn point_out(&mut self, name: &str, sign: Sign) -> Result<()> {
@@ -5742,6 +5789,10 @@ impl<'doc> Page<'doc> {
                 distance += target - self.layout.layout.tree.offset(e).x;
             }
             let moved = self.layout.follow_scroll(e, distance);
+            if let Some(native) = &mut self.native {
+                let tree = &self.layout.layout.tree;
+                native.followed(self.layout.identity(e), tree.offset(e).y, tree.max_offset(e));
+            }
             changed |= moved;
             let restoring = self.layout.layout.holds_hidden_pages;
             if moved && shows_bar && !restoring && self.layout.layout.tree.n(e).kind == crate::layout::tree::Kind::Scroll {

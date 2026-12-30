@@ -9,9 +9,6 @@ import LoomCore
 public enum LoomScrollElasticity { case automatic, none }
 
 public enum LoomLayerScrolling {
-    static let liveEndDelay: Double = 0.05
-    static let logsMomentum = ProcessInfo.processInfo.environment["LOOM_MOMENTUM_LOG"] == "1"
-
     @_spi(LoomTools) public static func wheelDistance(_ event: LoomInputEvent, strip: Element? = nil) -> CGFloat {
         loom_wheel_distance(event.scrollingDeltaX, event.scrollingDeltaY, event.hasPreciseScrollingDeltas, strip != nil,
                             Double(strip?.scrollPosition ?? 0), Double(strip?.furthestScrollOffset ?? 0), strip?.style.stripWheel ?? false,
@@ -35,19 +32,5 @@ enum LoomScrollCourse {
         case let .drag(from, velocity): return loom_course_time(0, from, velocity, top, bottom, clipHeight, now)
         case let .glide(plan): return plan.stay(top, bottom, clipHeight, now) ?? .infinity
         }
-    }
-}
-
-final class LoomLayerGlide {
-    weak var element: Element?
-    var owned = false, settingModel = false, plan: LoomGlidePlan?
-    var lastModel: CGFloat = 0, lastMaxY: CGFloat = 0
-    var now: (() -> TimeInterval)?
-
-    var wantsFrame: Bool { owned }
-
-    func release() {
-        (owned, plan) = (false, nil)
-        LoomTraceClock.glideActive = false
     }
 }

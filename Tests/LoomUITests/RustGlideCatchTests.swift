@@ -25,14 +25,16 @@ final class RustGlideCatchTests: XCTestCase {
         try withList { stage, view, scroll in
             var corrections = 0
             for _ in 0 ..< 60 where corrections < 5 {
-                XCTAssertTrue(view.layerScrollMotion.startPhysicsGlide(scroll, velocity: -3000))
+                try fling(view, step: 25)
                 for _ in 0 ..< 40 {
-                    step(stage)
-                    let glide = view.layerScrollMotion.glide
-                    guard glide.owned else { break }
-                    guard abs(scroll.scrollOffset.y - glide.lastModel) > 2 else { continue }
+                    stage.clock += EventStage.frame
+                    view.stepGlideReplay(EventStage.frame)
+                    let model = scroll.scrollOffset.y
+                    stage.show()
+                    guard view.isGliding(scroll) else { break }
+                    guard abs(scroll.scrollOffset.y - model) > 2 else { continue }
                     let before = scroll.scrollOffset.y, row = try XCTUnwrap(view.rustPage?.firstVisibleRow())
-                    view.layerScrollMotion.stopGlide(touching: true, reason: "test")
+                    view.scrollWheel(with: try event(0, phase: 128, at: CACurrentMediaTime()), at: CGPoint(x: 100, y: 100))
                     stage.show()
                     XCTAssertEqual(scroll.scrollOffset.y, before, accuracy: 0.01)
                     let after = try XCTUnwrap(view.rustPage?.firstVisibleRow())

@@ -1695,6 +1695,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         return display.layers(page: page.id, node: .max, ordinal: UInt32(place.instance))
     }
     var hasJumps: Bool { !jumps.isEmpty }
+    var handle: LoomRustHandle? { isWorking ? nil : page }
+    var scrollSlide: (scroll: Int?, distance: Double) { (slid, Double(shown)) }
+    func scrollElement(_ instance: Int) -> Element? { places.first { $0.instance == instance }?.element }
+    func instance(of e: Element) -> Int? { places.first { $0.element === e }?.instance }
     func jumpLayer(_ e: Element) -> CALayer? { jumps[ObjectIdentifier(e)]?.layers.first }
     func jump(_ e: Element, stop: Bool = false) -> LoomLiveFlight? {
         let id = ObjectIdentifier(e)
@@ -2649,6 +2653,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     func holdPosition(_ position: LoomView.LoomScrollPosition?, _ scroll: Element?, _ update: Bool, _ once: Bool) {
         let instance = scroll.flatMap { e in places.first { $0.element === e }?.instance }; guard scroll == nil || instance != nil else { return }
         let args = position.map { [$0.key, Value.double($0.offset), .bool(once)] } ?? []
+        if position == nil, let scroll { view.layerScroll?.release(scroll) }
         guard view.runtime.pageSession?.request([.string("holdRow"), instance.map(Value.int) ?? .null] + args) != nil, position != nil else { return }
         scrollingToRow = true
         if update { sync(.scroll); flushPendingSync() }

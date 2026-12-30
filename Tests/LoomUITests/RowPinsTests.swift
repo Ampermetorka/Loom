@@ -69,7 +69,7 @@ final class RowPinsTests: LoomUITestCase {
         try fling(list, step: 24)
         let bar = try XCTUnwrap(list.scrollBar(of: scroll))
         var clock = list.layerScrollMotion.glideTime
-        list.layerScrollMotion.glide.now = { clock }
+        list.layerScrollMotion.now = { clock }
         func glide(_ steps: Int) -> Set<CGFloat> {
             Set((0..<steps).map { _ in
                 clock += 1.0 / 120
@@ -83,7 +83,7 @@ final class RowPinsTests: LoomUITestCase {
         list.publish("rows", .list((-100 ..< 200).map { .int($0) }))
         list.updateNow()
         XCTAssertGreaterThan(glide(20).count, 10)
-        list.layerScrollMotion.stopGlide(touching: true)
+        list.releaseHeldPositionForNavigation(list.firstScroll())
         XCTAssertEqual(glide(2).count, 1)
     }
 

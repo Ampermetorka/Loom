@@ -163,7 +163,7 @@ final class ScrollGestureTests: LoomUITestCase {
         XCTAssertFalse(view.gestures.scroll.isResolved)
         view.scrollWheel(with: try gesture(0, phase: 1), at: CGPoint(x: 100, y: 100))
         view.scrollWheel(with: try gesture(-40), at: CGPoint(x: 100, y: 100))
-        view.layerScrollMotion.flush()
+        view.layerScrollMotion.tick(0)
         XCTAssertNotEqual(view.firstScroll()?.scrollOffset.y ?? 0, 0)
     }
 

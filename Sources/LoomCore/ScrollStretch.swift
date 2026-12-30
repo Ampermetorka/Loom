@@ -24,10 +24,6 @@ public struct LoomScrollStretch {
         public func held(_ offset: CGFloat) -> CGFloat {
             loom_stretch_held(edges, offset)
         }
-
-        package func glide(at time: Double, from offset: CGFloat, velocity: CGFloat, scale: CGFloat, frames: (phase: TimeInterval, period: TimeInterval)? = nil) -> LoomGlidePlan {
-            LoomGlidePlan(at: time, from: offset, velocity: velocity, maxY: furthest, clipHeight: length, bounceTop: start, bounceBottom: end, scale: scale, frames: frames)
-        }
     }
 
     private var rust: LoomBridgeObject?

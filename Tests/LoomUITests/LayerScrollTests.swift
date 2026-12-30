@@ -27,7 +27,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
         view.hostedViewsFollowScroll = true
         window.contentView = view
         view.updateNow()
-        view.layerScrollMotion.glide.now = { [unowned self] in self.clock }
+        view.layerScrollMotion.now = { [unowned self] in self.clock }
         return (view, window)
     }
 
@@ -37,7 +37,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
 
     private func wheel(_ view: LoomView, _ event: NSEvent, at p: CGPoint) {
         view.scrollWheel(with: event, at: p)
-        view.layerScrollMotion.flush()
+        view.layerScrollMotion.tick(0)
         view.rustPage?.flushPendingSync()
     }
 
@@ -141,7 +141,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
         XCTAssertEqual(events, [true])
         wheel(view, try gesture(0, phase: 4), at: p)
         XCTAssertEqual(scheduled.count, 1)
-        XCTAssertEqual(scheduled[0].0, LoomLayerScrolling.liveEndDelay)
+        XCTAssertEqual(scheduled[0].0, 0.05, accuracy: 1e-6)
         wheel(view, try gesture(-30, phase: 0, momentum: 1), at: p)
         XCTAssertFalse(scheduled[0].1.isCancelled, "system momentum does not extend the live scroll")
         scheduled[0].1.perform()
@@ -150,7 +150,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
         wheel(view, try gesture(-20), at: p)
         wheel(view, try gesture(0, phase: 4), at: p)
         XCTAssertEqual(scheduled.count, 2)
-        XCTAssertEqual(scheduled[1].0, LoomLayerScrolling.liveEndDelay)
+        XCTAssertEqual(scheduled[1].0, 0.05, accuracy: 1e-6)
         XCTAssertFalse(scheduled[1].1.isCancelled)
         scheduled[1].1.perform()
         XCTAssertEqual(events, [true, false, true, false], "a gesture without momentum ends shortly after the fingers lift")

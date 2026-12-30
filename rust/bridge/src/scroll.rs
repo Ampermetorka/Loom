@@ -1,8 +1,6 @@
 use crate::{LoomBridgeAnswer, REFUSED_ANSWER, find, keep, with};
-use loom_motion::{
-    AxisMode, Edges, GestureVelocity, GlideFrames, GlidePlan, GlideSamples, Phase, RubberBand,
-    ScrollEvent, TrackpadGesture,
-};
+use loom_motion::{Edges, GlideFrames, GlidePlan, GlideSamples};
+pub use loom_runtime::controls::native_scroll::release_bounce;
 use loom_runtime::controls::{
     paging::{self, Paging},
     Point,
@@ -25,115 +23,6 @@ impl From<ScrollEdges> for Edges {
     fn from(e: ScrollEdges) -> Self {
         stretch::edges(e.limit, e.length, e.top, e.bottom, false, true)
     }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct WheelSample {
-    x: f64,
-    y: f64,
-    raw_x: f64,
-    raw_y: f64,
-    time: f64,
-    phase: u64,
-    momentum: u64,
-    count: i64,
-}
-
-impl From<WheelSample> for ScrollEvent {
-    fn from(s: WheelSample) -> Self {
-        Self {
-            accelerated: [s.x, s.y],
-            unaccelerated: [s.raw_x, s.raw_y],
-            timestamp: s.time,
-            phase: Phase(s.phase),
-            momentum_phase: Phase(s.momentum),
-            scroll_count: s.count,
-        }
-    }
-}
-
-#[repr(C)]
-pub struct WheelStep {
-    pub origin: f64,
-    pub velocity: f64,
-    pub by: f64,
-    pub place: bool,
-}
-
-impl WheelStep {
-    pub fn stationary(origin: f64) -> Self {
-        Self {
-            origin,
-            velocity: 0.,
-            by: 0.,
-            place: false,
-        }
-    }
-}
-
-type Gesture = Mutex<TrackpadGesture>;
-
-pub fn trackpad(edges: ScrollEdges, origin: f64, scale: f64, e: WheelSample) -> LoomBridgeAnswer {
-    let monitor = GestureVelocity::new([e.raw_x, e.raw_y], e.time, AxisMode::PerEvent);
-    let mut band = RubberBand::new(Edges::from(edges).geometry(), origin);
-    band.points_per_pixel = 1. / scale.max(1.);
-    keep(
-        |_| 0,
-        || Some(Gesture::new(TrackpadGesture::new(monitor, band))),
-    )
-}
-
-pub fn observe<T: Default>(id: u64, read: impl FnOnce(&TrackpadGesture) -> T) -> T {
-    find::<Gesture>(id)
-        .and_then(|handle| handle.lock().ok().map(|gesture| read(&gesture)))
-        .unwrap_or_default()
-}
-
-pub fn receive(id: u64, event: WheelSample, momentum: bool) {
-    if let Some(handle) = find::<Gesture>(id)
-        && let Ok(mut gesture) = handle.lock()
-    {
-        if momentum {
-            gesture.observe_momentum(&event.into())
-        } else {
-            gesture.receive(&event.into())
-        }
-    }
-}
-
-pub fn step(id: u64, edges: ScrollEdges, origin: f64, lift: bool) -> Option<WheelStep> {
-    let handle = find::<Gesture>(id)?;
-    let mut gesture = handle.lock().ok()?;
-    let track = Edges::from(edges);
-    gesture.geometry = track.geometry();
-    if (gesture.origin() - origin).abs() > 1e-6 {
-        gesture.move_origin(origin);
-    }
-    let (position, velocity) = if lift {
-        gesture.lift()
-    } else {
-        let tick = gesture.synchronize();
-        (tick.origin, tick.release_velocity)
-    };
-    let held = stretch::held(track, position);
-    if held != position {
-        gesture.move_origin(held);
-    }
-    Some(WheelStep {
-        origin: held,
-        velocity,
-        by: held - origin,
-        place: stretch::stretches(track, origin) || stretch::stretches(track, held),
-    })
-}
-
-pub fn freezes(id: u64, shown: f64) -> bool {
-    find::<Gesture>(id).is_some_and(|handle| {
-        handle
-            .lock()
-            .is_ok_and(|g| g.momentum_end_freezes_glide(shown))
-    })
 }
 
 pub fn distance(
@@ -212,11 +101,6 @@ pub fn glide(
         scale,
         Some(GlideFrames::new(phase, period)),
     ))
-}
-
-pub fn translate(id: u64, delta: f64, limit: f64) -> GlideResult {
-    with::<GlidePlan, _>(id, |plan| plan.translated(delta, limit))
-        .map_or(GlideResult::MISSING, GlideResult::new)
 }
 
 #[cfg(test)]
@@ -444,15 +328,6 @@ pub fn snapshot(id: u64) -> StretchPlan {
     }
 }
 
-pub fn frame(target: f64, now: f64, period: f64) -> f64 {
-    let step = if period > 0. { period } else { 1. / 60. };
-    if target < now {
-        target + ((now - target) / step).ceil() * step
-    } else {
-        target
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,59 +356,15 @@ mod tests {
         top: true,
         bottom: true,
     };
-    fn wheel(delta: f64, time: f64, phase: Phase) -> WheelSample {
-        WheelSample {
-            x: 0.,
-            y: delta,
-            raw_x: 0.,
-            raw_y: delta,
-            time,
-            phase: phase.0,
-            momentum: 0,
-            count: 0,
-        }
-    }
-
     #[test]
-    fn coalesced_gesture_lift_and_rebased_glide() {
-        let id = trackpad(TRACK, 100., 2., wheel(-5., 1., Phase::BEGAN)).id;
-        receive(id, wheel(-11., 1.01, Phase::CHANGED), false);
-        let moved = step(id, TRACK, 100., false).unwrap();
-        assert!(moved.origin > 100.);
-        receive(id, wheel(0., 1.02, Phase::ENDED), false);
-        let released = step(id, TRACK, moved.origin, true).unwrap();
-        assert!(released.velocity > 0.);
-        assert!(free(id));
-        assert!(step(id, TRACK, 100., true).is_none());
-        let glide = glide(
-            1.02,
-            released.origin,
-            released.velocity,
-            TRACK,
-            2.,
-            1.,
-            1. / 120.,
-        );
-        assert!(glide.finish > 1.02 && glide.rest > released.origin);
-        let next = translate(glide.plan.id, 30., 2030.);
-        assert!((next.rest - glide.rest - 30.).abs() < 0.001);
-        let keys = samples(next.plan.id, 1.02, next.finish);
+    fn a_glide_sample_track_ends_at_its_rest() {
+        let glide = glide(1.02, 120., 500., TRACK, 2., 1., 1. / 120.);
+        assert!(glide.finish > 1.02 && glide.rest > 120.);
+        let keys = samples(glide.plan.id, 1.02, glide.finish);
         let frames = find::<GlideSamples>(keys.id).unwrap();
         assert_eq!(frames.times.len(), keys.length);
-        assert_eq!(frames.offsets.last(), Some(&next.rest));
-        assert!(free(keys.id) && free(glide.plan.id) && free(next.plan.id));
-    }
-
-    #[test]
-    fn gesture_rubber_bands_only_on_elastic_edges() {
-        for top in [true, false] {
-            let edges = ScrollEdges { top, ..TRACK };
-            let id = trackpad(edges, 0., 2., wheel(40., 0., Phase::BEGAN)).id;
-            let held = step(id, edges, 0., false).unwrap();
-            assert_eq!(held.origin < 0., top);
-            assert!(held.origin > -40.);
-            assert!(free(id));
-        }
+        assert_eq!(frames.offsets.last(), Some(&glide.rest));
+        assert!(free(keys.id) && free(glide.plan.id));
     }
 
     #[test]
@@ -570,105 +401,6 @@ mod tests {
         let strip = Seen { offset: Point { x: 200., y: 20. }, ..view };
         assert_eq!(request::element_offset(row, strip, true, true, Anchor::Start, 5.), Some(85.));
         assert_eq!(request::element_offset(row, strip, true, false, Anchor::Start, 5.), Some(265.));
-    }
-}
-
-#[cfg(test)]
-#[path = "../../motion/tests/common/mod.rs"]
-mod recordings;
-
-#[cfg(test)]
-mod trackpad_tests {
-    use super::recordings::{Json, assert_bits};
-    use super::*;
-    use crate::free;
-
-    fn sample(delta: [f64; 2], time: f64, phase: u64) -> WheelSample {
-        WheelSample {
-            x: delta[0],
-            y: delta[1],
-            raw_x: delta[0] + 0.,
-            raw_y: delta[1] + 0.,
-            time,
-            phase,
-            momentum: 0,
-            count: 0,
-        }
-    }
-
-    fn origin(pad: u64) -> f64 {
-        observe(pad, |gesture| gesture.origin())
-    }
-
-    fn stretched(pad: u64) -> bool {
-        observe(pad, |gesture| gesture.is_stretched())
-    }
-
-    #[test]
-    fn live_trackpad_matches_appkit_through_lift() {
-        let fixture = Json::fixture("appkit-gesture.json");
-        let cases = fixture.get("trackpadPipeline").get("cases").list();
-        assert!(!cases.is_empty());
-        for case in cases {
-            let (id, setup) = (case.get("id").text(), case.get("setup"));
-            let frame = setup.get("documentFrame").numbers();
-            let height = setup.get("clippingSize").pair()[1];
-            assert_eq!(frame[1], 0.);
-            let track = ScrollEdges {
-                limit: frame[3] - height,
-                length: height,
-                top: true,
-                bottom: true,
-            };
-            let mut shown = setup.get("startOrigin").pair()[1];
-            let first = sample(setup.get("initDelta").pair(), setup.get("initTimestamp").number(), 0);
-            let pad = trackpad(track, shown, 2., first).id;
-            let ticks = case.get("ticks").list();
-            for (index, expected) in ticks.iter().enumerate() {
-                let event = (
-                    expected.find("eventScrollingDelta"),
-                    expected.find("eventTimestamp"),
-                    expected.find("eventPhase"),
-                );
-                if let (Some(delta), Some(time), Some(phase)) = event {
-                    receive(pad, sample(delta.pair(), time.number(), phase.number() as u64), false);
-                }
-                let tick = step(pad, track, shown, index == ticks.len() - 1).unwrap();
-                let place = format!("{id} tick {index}");
-                let recorded = expected.get("canonicalOrigin").pair()[1];
-                assert_bits(tick.origin, recorded, &place);
-                assert_bits(tick.by, recorded - shown, &place);
-                assert_bits(tick.velocity, expected.get("sharedVelocity").pair()[1], &place);
-                assert_eq!(stretched(pad), expected.get("isStretched").flag(), "{place}");
-                shown = tick.origin;
-            }
-            let momentum = case.get("momentum");
-            assert_bits(origin(pad), momentum.get("initialOrigin").pair()[1], id);
-            let release = observe(pad, |gesture| gesture.release_velocity());
-            assert_bits(release, momentum.get("initialVelocity").pair()[1], id);
-            assert!(free(pad));
-        }
-    }
-
-    #[test]
-    fn momentum_end_judges_stretch_at_the_shown_origin() {
-        let track = ScrollEdges {
-            limit: 1600.,
-            length: 400.,
-            top: true,
-            bottom: true,
-        };
-        let pad = trackpad(track, 1590., 2., sample([0., 0.], 100., 0)).id;
-        step(pad, track, 1590., false).unwrap();
-        for (delta, time) in [(-30., 100.01), (-4., 100.02)] {
-            receive(pad, sample([0., delta], time, Phase::CHANGED.0), false);
-            step(pad, track, origin(pad), false).unwrap();
-        }
-        assert_eq!(origin(pad), 1624.);
-        assert!(!stretched(pad));
-        let origins = [origin(pad), 1600.5, 1600.25, 1500., -3.];
-        assert_eq!(origins.map(|shown| freezes(pad, shown)), [false, false, true, true, false]);
-        assert!(free(pad));
     }
 }
 
@@ -849,91 +581,6 @@ impl Viewport {
     }
 }
 
-#[repr(C)]
-pub struct GlideTick {
-    offset: f64,
-    done: bool,
-    elastic: bool,
-    position: bool,
-}
-
-impl GlideTick {
-    pub fn at(plan: &GlidePlan, time: f64, current: f64, limit: f64, prepare: bool) -> Self {
-        let done = time >= plan.finish();
-        let offset = if done { plan.rest() } else { plan.offset(time) };
-        Self::new(offset, done, current, limit, prepare && !done)
-    }
-    pub fn new(offset: f64, done: bool, current: f64, limit: f64, prepare: bool) -> Self {
-        let elastic = offset < 0. || offset > limit;
-        Self {
-            offset,
-            done,
-            elastic,
-            position: prepare || current != offset || elastic,
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct WheelPolicy {
-    clear_touch: bool,
-    momentum: bool,
-    momentum_ended: bool,
-    gesture: bool,
-    deferred: bool,
-    lifted: bool,
-    touch_down: bool,
-    may_begin: bool,
-    began: bool,
-    defer_start: bool,
-    defer_change: bool,
-}
-
-impl WheelPolicy {
-    pub fn event(phase: u64, momentum: u64, precise: bool, can_defer: bool, hold: bool) -> Self {
-        let contains = |flags: u64, mask: Phase| flags & mask.0 != 0;
-        let ended = |flags| contains(flags, Phase::ENDED) || contains(flags, Phase::CANCELLED);
-        let may_begin = contains(phase, Phase::MAY_BEGIN);
-        let began = contains(phase, Phase::BEGAN);
-        let phase = Phase(phase);
-        let defer_start = phase == Phase::BEGAN && can_defer && hold;
-        let defer_change = phase == Phase::CHANGED && can_defer;
-        Self {
-            clear_touch: phase == Phase::NONE && momentum == 0,
-            momentum: phase == Phase::NONE && momentum != 0,
-            momentum_ended: ended(momentum),
-            gesture: precise && phase != Phase::NONE,
-            deferred: defer_change
-                || (can_defer && phase == Phase::NONE)
-                || (precise && defer_start),
-            lifted: ended(phase.0),
-            touch_down: may_begin || began,
-            may_begin,
-            began,
-            defer_start,
-            defer_change,
-        }
-    }
-}
-
-pub fn steps_directly(period: f64, divisor: f64, elapsed: f64) -> bool {
-    let native = if period > 0. {
-        period / divisor.max(1.)
-    } else {
-        1. / 120.
-    };
-    elapsed >= native * 0.75
-}
-
-pub fn wheel_queue(queued: f64, dy: f64, offset: f64, limit: f64) -> f64 {
-    let start = loom_motion::clamped(offset, limit);
-    queued.max(-start).min(limit - start) + dy
-}
-
-pub fn reversed(queued: f64, dy: f64) -> bool {
-    (queued < 0. && dy > 0.) || (queued > 0. && dy < 0.)
-}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -1210,100 +857,7 @@ mod wheel_route_tests {
     }
 }
 
-#[derive(Default)]
-#[repr(C)]
-pub struct WheelMotion {
-    reset: bool,
-    defer: bool,
-    acquire: bool,
-    release: bool,
-    prime: bool,
-    mark: bool,
-    frames: bool,
-}
-impl WheelPolicy {
-    pub fn motion(
-        self,
-        same: bool,
-        ended: bool,
-        direct: bool,
-        can_defer: bool,
-        holds: bool,
-        tracking: bool,
-        gliding: bool,
-        primed: bool,
-    ) -> WheelMotion {
-        let reset = self.may_begin || self.began || !same || ended;
-        let defer = !self.may_begin && (self.defer_start || self.defer_change && !direct);
-        let tracking = if self.may_begin {
-            can_defer && holds
-        } else {
-            (self.began || tracking) && (!self.lifted || defer)
-        };
-        WheelMotion {
-            reset,
-            defer,
-            acquire: self.touch_down && !self.lifted,
-            release: !defer && !self.may_begin && self.lifted,
-            prime: self.may_begin && tracking,
-            mark: !self.may_begin && !defer && tracking && !primed,
-            frames: defer || can_defer && (tracking || !self.may_begin && gliding),
-        }
-    }
-}
-
-#[derive(Default)]
-#[repr(C)]
-pub struct WheelMove {
-    start: f64,
-    settle: bool,
-    report: bool,
-}
-pub fn wheel_move(value: f64, limit: f64, delta: f64) -> WheelMove {
-    let start = loom_motion::clamped(value, limit);
-    WheelMove {
-        start,
-        settle: value != start,
-        report: loom_motion::clamped(start + delta, limit) != start,
-    }
-}
-pub fn release_bounce(value: f64, limit: f64, velocity: f64) -> f64 {
-    let held = loom_motion::clamped(value, limit);
-    if value != held {
-        held
-    } else if velocity != 0. {
-        f64::INFINITY
-    } else {
-        f64::NAN
-    }
-}
 pub use loom_runtime::controls::stretch::bounce_speed;
-
-#[cfg(test)]
-mod wheel_action_tests {
-    use super::*;
-    #[test]
-    fn touch_defers_until_frames_and_releases_on_lift() {
-        let motion = |phase: Phase, direct| {
-            WheelPolicy::event(phase.0, 0, true, true, true)
-                .motion(true, false, direct, true, true, true, false, true)
-        };
-        let down = motion(Phase::BEGAN, false);
-        assert!(down.reset && down.defer && down.frames && down.acquire);
-        assert!(!motion(Phase::CHANGED, true).defer);
-        let up = motion(Phase::ENDED, false);
-        assert!(up.release && !up.reset && !up.defer);
-    }
-    #[test]
-    fn wheel_at_an_edge_recovers_before_requesting_the_next_delta() {
-        let step = wheel_move(-15., 80., -1.);
-        assert_eq!(step.start, 0.);
-        assert!(step.settle && !step.report);
-        assert!(wheel_move(-15., 80., 1.).report);
-        assert_eq!(release_bounce(108., 80., 0.), 80.);
-        assert!(release_bounce(60., 80., 0.).is_nan());
-    }
-}
 
 #[cfg(test)]
 use loom_runtime::layout::page::PageLayout;
@@ -1545,31 +1099,6 @@ mod slide_tests {
 
 #[repr(C)]
 #[derive(Default)]
-pub struct Batch {
-    amount: f64,
-    flush: bool,
-    wait: bool,
-    step: bool,
-}
-pub fn batch(queued: f64, same: bool, dy: f64, deferred: bool, offset: f64, limit: f64) -> Batch {
-    let flush = !deferred || !same;
-    let amount = if flush {
-        dy
-    } else if reversed(queued, dy) {
-        wheel_queue(queued, dy, offset, limit)
-    } else {
-        queued + dy
-    };
-    Batch {
-        amount,
-        flush,
-        wait: deferred,
-        step: !deferred && dy != 0.,
-    }
-}
-
-#[repr(C)]
-#[derive(Default)]
 pub struct KnobPress {
     grab: f64,
     offset: f64,
@@ -1599,36 +1128,6 @@ impl Knob {
     }
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub struct Activity {
-    pub notify: bool,
-    pub schedule: bool,
-    pub delay: f64,
-}
-pub fn activity(phase: u8, live: bool, handles: bool, same: bool, rest: f64) -> Activity {
-    match phase {
-        0 if handles && !live => Activity {
-            notify: !same,
-            schedule: true,
-            delay: rest,
-        },
-        1 => Activity {
-            notify: !live,
-            ..Default::default()
-        },
-        2 => Activity {
-            notify: live,
-            ..Default::default()
-        },
-        3 if live => Activity {
-            schedule: true,
-            delay: 0.05,
-            ..Default::default()
-        },
-        _ => Activity::default(),
-    }
-}
 #[cfg(test)]
 mod batch_tests {
     use super::*;
@@ -1722,99 +1221,6 @@ mod batch_tests {
         let jump = knob.down(200., 10., 2., true, 180.);
         assert!(jump.holds && jump.scroll && !jump.animate);
         assert_eq!(jump.offset, knob.drag(190., jump.grab, 2.));
-    }
-    #[test]
-    fn coalescing_keeps_the_reversed_distance_at_edges() {
-        let turn = batch(38., true, -8., true, 92., 100.);
-        assert_eq!(turn.amount, 0.);
-        assert!(turn.wait && !turn.flush && !turn.step);
-        assert_eq!(batch(20., true, 4., true, 90., 100.).amount, 24.);
-        assert!(batch(5., false, 0., true, 0., 5.).flush);
-        assert!(batch(0., false, 9., false, 0., 5.).step);
-    }
-    #[test]
-    fn only_the_first_wheel_event_reports_the_start() {
-        assert!(activity(0, false, true, false, 0.2).notify);
-        let next = activity(0, false, true, true, 0.2);
-        assert!(!next.notify && next.schedule && next.delay == 0.2);
-        assert!(!activity(0, true, true, false, 0.2).schedule);
-        assert!(!activity(1, true, true, false, 0.).notify);
-        assert!(activity(2, true, true, false, 0.).notify);
-        assert!(!activity(3, false, true, false, 0.).schedule);
-    }
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct Drift {
-    moved: f64,
-    translate: bool,
-}
-pub fn drift(
-    owned: bool,
-    same: bool,
-    setting: bool,
-    current: f64,
-    previous: f64,
-    delta: f64,
-    explicit: bool,
-    limit: f64,
-    last_limit: f64,
-) -> Drift {
-    let moved = if explicit { delta } else { current - previous };
-    let translate = owned && same && !setting && (moved.abs() > 1e-6 || limit != last_limit);
-    Drift {
-        moved,
-        translate,
-    }
-}
-pub fn sample_glide(current: f64, last: f64, track: f64, tracked: bool, limit: f64) -> GlideTick {
-    let offset = if tracked {
-        track + (current - last)
-    } else {
-        current
-    };
-    GlideTick::new(offset, false, current, limit, false)
-}
-pub fn settle_after_stop(offset: f64, limit: f64, touch: bool) -> f64 {
-    if touch {
-        f64::NAN
-    } else {
-        release_bounce(offset, limit, 0.)
-    }
-}
-#[cfg(test)]
-mod drift_tests {
-    use super::*;
-    #[test]
-    fn glide_rebases_after_movement_or_a_new_limit() {
-        let rebase = |delta, limit| drift(true, true, false, 0., 0., delta, true, limit, 100.).translate;
-        assert!(!rebase(0., 100.));
-        assert!(!rebase(1e-6, 100.));
-        assert!(rebase(0.01, 100.));
-        assert!(rebase(-0.01, 100.));
-        assert!(rebase(0., 120.));
-    }
-
-    #[test]
-    fn moving_content_and_changing_extent_request_one_rebase() {
-        let changed = drift(true, true, false, 120., 100., 0., false, 800., 800.);
-        assert!(changed.translate && changed.moved == 20.);
-        assert!(drift(true, true, false, 100., 100., 0., false, 820., 800.).translate);
-        assert!(!drift(true, true, true, 120., 100., 0., false, 820., 800.).translate);
-        assert!(!drift(true, false, false, 120., 100., 0., false, 820., 800.).translate);
-        let nested = drift(true, true, false, 120., 100., 4., true, 820., 800.);
-        assert_eq!(nested.moved, 4.);
-    }
-    #[test]
-    fn catch_uses_the_live_origin_unless_a_presentation_track_exists() {
-        let positioned = sample_glide(125., 100., 90., true, 500.);
-        assert!(positioned.position && !positioned.elastic && positioned.offset == 115.);
-        let live = sample_glide(125., 100., 0., false, 500.);
-        assert!(!live.position && live.offset == 125.);
-        assert_eq!(settle_after_stop(525., 500., false), 500.);
-        assert!(settle_after_stop(525., 500., true).is_nan());
-        assert!(settle_after_stop(125., 500., false).is_nan());
     }
 }
 
@@ -2876,24 +2282,6 @@ pub fn autoscroll(rendered: bool, limit: f64, y: f64, top: f64, height: f64) -> 
     )
 }
 
-pub fn frame_end(
-    active: bool,
-    queued: bool,
-    dirty: bool,
-    tracking: bool,
-    gliding: bool,
-    rendered: bool,
-    elapsed: f64,
-    gesture: f64,
-    idle: f64,
-) -> u8 {
-    if !active && !queued && !dirty && elapsed > if tracking || gliding { gesture } else { idle } {
-        2
-    } else {
-        u8::from(tracking && rendered)
-    }
-}
-
 #[test]
 fn autoscroll_requires_a_visible_surface_with_room() {
     let step = |visible, limit, y| autoscroll(visible, limit, y, 20., 40.);
@@ -2902,19 +2290,6 @@ fn autoscroll_requires_a_visible_surface_with_room() {
     assert_eq!(step(true, 10., 60.), 0.);
     assert_eq!(step(false, 10., 64.), 0.);
     assert_eq!(step(true, 0., 2.), 0.);
-}
-
-#[test]
-fn held_frame_survives_input_and_stops_at_rest() {
-    let step = |queued, tracking, elapsed| {
-        frame_end(
-            false, queued, false, tracking, false, true, elapsed, 0.5, 0.1,
-        )
-    };
-    assert_eq!(step(false, true, 0.2), 1);
-    assert_eq!(step(false, true, 0.6), 2);
-    assert_eq!(step(true, false, 0.6), 0);
-    assert_eq!(step(false, false, 0.2), 2);
 }
 
 pub fn wake_offset(current: f64, limit: f64, distance: f64, shown: f64) -> f64 {

@@ -25,7 +25,7 @@ final class DocumentEventsTests: VisibleWindowTestCase {
         view.runtime.trust = trust
         window.contentView = view
         view.updateNow()
-        view.layerScrollMotion.glide.now = { [unowned self] in self.clock }
+        view.layerScrollMotion.now = { [unowned self] in self.clock }
         return (view, window)
     }
 
@@ -38,9 +38,9 @@ final class DocumentEventsTests: VisibleWindowTestCase {
         let p = CGPoint(x: 100, y: 100)
         view.scrollWheel(with: try gesture(0, phase: 1), at: p)
         view.scrollWheel(with: try gesture(-30), at: p)
-        view.layerScrollMotion.flush()
+        view.layerScrollMotion.tick(0)
         view.scrollWheel(with: try gesture(0, phase: 4), at: p)
-        view.layerScrollMotion.flush()
+        view.layerScrollMotion.tick(0)
         let phases = list(view, "phases")
         XCTAssertEqual(phases.first?.first?.asString, "began")
         XCTAssertEqual(phases.first?[2].asString, "feed")
@@ -55,11 +55,11 @@ final class DocumentEventsTests: VisibleWindowTestCase {
         let p = CGPoint(x: 100, y: 100)
         view.scrollWheel(with: try gesture(0, phase: 1), at: p)
         view.scrollWheel(with: try gesture(60), at: p)
-        view.layerScrollMotion.flush()
+        view.layerScrollMotion.tick(0)
         let pulled = list(view, "phases").filter { $0.first?.asString == "changed" }
         XCTAssertLessThan(pulled.last?[1].asDouble ?? 0, -2)
         view.scrollWheel(with: try gesture(0, phase: 4), at: p)
-        view.layerScrollMotion.flush()
+        view.layerScrollMotion.tick(0)
         for _ in 0..<240 {
             clock += 1.0 / 120
             view.layerScrollMotion.tick(1.0 / 120)
@@ -74,13 +74,13 @@ final class DocumentEventsTests: VisibleWindowTestCase {
         let p = CGPoint(x: 100, y: 200)
         view.scrollWheel(with: try gesture(0, phase: 1), at: p)
         view.scrollWheel(with: try gesture(-30), at: p)
-        view.layerScrollMotion.flush()
+        view.layerScrollMotion.tick(0)
         let phases = list(view, "phases")
         XCTAssertEqual(phases.first?[1].asDouble ?? -1, 0, accuracy: 0.5)
         XCTAssertEqual(phases.last?.first?.asString, "changed")
         XCTAssertEqual(phases.last?[1].asDouble ?? 0, 30, accuracy: 0.5)
         view.scrollWheel(with: try gesture(0, phase: 4), at: p)
-        view.layerScrollMotion.flush()
+        view.layerScrollMotion.tick(0)
     }
 
     func testProgrammaticScrollsDoNotRunLiveScroll() throws {
@@ -115,7 +115,7 @@ final class DocumentEventsTests: VisibleWindowTestCase {
 
     private func turnWheel(_ view: LoomView, _ lines: Int32, at p: CGPoint = CGPoint(x: 100, y: 100)) throws {
         view.scrollWheel(with: wheel(dy: lines, lines: true), at: p)
-        view.layerScrollMotion.flush()
+        view.layerScrollMotion.tick(0)
     }
 
     func testAMouseWheelRunsLiveScrollFromItsFirstStepUntilItRests() throws {

@@ -89,7 +89,7 @@ final class AppKitTrackpadPipelineTests: VisibleWindowTestCase {
         window.contentView = view
         view.updateNow()
         clock = 1000
-        view.layerScrollMotion.glide.now = { [unowned self] in self.clock }
+        view.layerScrollMotion.now = { [unowned self] in self.clock }
         let scroll = try XCTUnwrap(view.firstScroll())
         let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
         layer.contentsScale = 2
@@ -133,13 +133,13 @@ final class AppKitTrackpadPipelineTests: VisibleWindowTestCase {
                 let label = "\(c.id) tick \(index)"
                 dragError = max(dragError, abs(Double(scroll.scrollOffset.y) - tick.origin))
                 XCTAssertEqual(Double(scroll.scrollOffset.y), tick.origin, label)
-                guard let model = motion.trackpad else { return XCTFail(label) }
-                velocityError = max(velocityError, abs(model.releaseVelocity - tick.releaseVelocity))
-                XCTAssertEqual(model.releaseVelocity, tick.releaseVelocity, accuracy: 0.01 + abs(tick.releaseVelocity) * 1e-5, label)
+                guard let velocity = motion.releaseVelocity else { return XCTFail(label) }
+                velocityError = max(velocityError, abs(velocity - tick.releaseVelocity))
+                XCTAssertEqual(velocity, tick.releaseVelocity, accuracy: 0.01 + abs(tick.releaseVelocity) * 1e-5, label)
             }
 
             func settleEvent() {
-                if framePerEvent { advance(view) } else { motion.flush() }
+                if framePerEvent { advance(view) } else { motion.tick(0) }
             }
 
             try send(view, c.initialDelta, phase: 1, at: c.initialTimestamp)
@@ -167,12 +167,12 @@ final class AppKitTrackpadPipelineTests: VisibleWindowTestCase {
 
             let seed = c.momentumVelocity
             guard c.positionsPerMillisecond.count > 1 else {
-                XCTAssertFalse(motion.glide.owned, "\(c.id): no momentum when the release is at rest inside the bounds")
+                XCTAssertFalse((motion.gliding != nil), "\(c.id): no momentum when the release is at rest inside the bounds")
                 XCTAssertEqual(Double(scroll.scrollOffset.y), c.momentumDestination, c.id)
                 continue
             }
-            let plan = try XCTUnwrap(motion.glide.plan, c.id)
-            XCTAssertTrue(motion.glide.owned, c.id)
+            let plan = try XCTUnwrap(motion.glidePlan, c.id)
+            XCTAssertTrue((motion.gliding != nil), c.id)
             XCTAssertEqual(plan.anchorTime, releaseTime, c.id)
             XCTAssertEqual(Double(plan.anchor), c.momentumOrigin, c.id)
             seedError = max(seedError, abs(plan.initialVelocity - seed))
@@ -195,7 +195,7 @@ final class AppKitTrackpadPipelineTests: VisibleWindowTestCase {
             for k in 1..<c.positionsPerFrame.count {
                 clock = releaseTime + Double(k) / 120
                 view.layerScrollMotion.tick(frame)
-                guard motion.glide.owned || Double(k) / 120 >= c.momentumDuration else { return XCTFail("\(c.id): glide ended early at frame \(k)") }
+                guard (motion.gliding != nil) || Double(k) / 120 >= c.momentumDuration else { return XCTFail("\(c.id): glide ended early at frame \(k)") }
                 let expected = Double(k) / 120 < c.momentumDuration ? c.positionsPerFrame[k] : c.momentumDestination
                 let shown = Double(scroll.scrollOffset.y)
                 frameError = max(frameError, abs(shown - expected))
@@ -204,7 +204,7 @@ final class AppKitTrackpadPipelineTests: VisibleWindowTestCase {
             }
             XCTAssertGreaterThan(ticksDone, 0, c.id)
             for _ in 0..<60 { advance(view) }
-            XCTAssertFalse(motion.glide.owned, c.id)
+            XCTAssertFalse((motion.gliding != nil), c.id)
             XCTAssertEqual(Double(scroll.scrollOffset.y), c.momentumDestination, "\(c.id) rests on destinationOrigin")
             XCTAssertNil(layer.content.animation(forKey: LoomLayerScrolling.glideKey), c.id)
         }

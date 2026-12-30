@@ -44,7 +44,7 @@ final class ScrollPathTests: OneWindowTestCase {
         }
         XCTAssertGreaterThan(compared, 10)
         XCTAssertGreaterThan(Set(points.map(\.y)).count, 10)
-        view.layerScrollMotion.stopGlide(touching: true)
+        view.stopGlide()
         view.updateNow()
         XCTAssertNil(title.animation(forKey: "loom.scrollPath.position"))
         XCTAssertNil(title.animation(forKey: "loom.scrollPath.transform"))
@@ -68,7 +68,7 @@ final class ScrollPathTests: OneWindowTestCase {
         XCTAssertNotNil(drop.animation(forKey: "loom.scrollPath.opacity"))
         let end = try XCTUnwrap(moves.values?.last as? NSValue).pointValue
         XCTAssertEqual(drop.frame.minY + end.y, max(8, 1008 - scroll.scrollOffset.y - (glide.offsets.last ?? 0)), accuracy: 0.6)
-        view.layerScrollMotion.stopGlide(touching: true)
+        view.stopGlide()
         view.updateNow()
         XCTAssertNil(drop.animation(forKey: "loom.scrollPath.position"))
     }

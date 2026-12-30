@@ -438,7 +438,7 @@ final class RustPageChangeTests: XCTestCase {
             }
             let row = try marker(110)
             var time = CACurrentMediaTime(), last: CGFloat?
-            motion.glide.now = { time }
+            motion.now = { time }
             view.onScroll = { last = $0.scrollPosition }
             func send(_ dy: Int32, phase: Int64 = 0, momentum: Int64 = 0) {
                 time += 1.0 / 120
@@ -464,7 +464,7 @@ final class RustPageChangeTests: XCTestCase {
             }
             for i in 1...7 {
                 send(dy, phase: i == 1 ? 1 : 2)
-                motion.flush()
+                motion.tick(0)
                 XCTAssertTrue(view.isScrollTouched(scroll))
                 let y = start - CGFloat(dy) * CGFloat(i)
                 if i == 2 {
@@ -484,18 +484,18 @@ final class RustPageChangeTests: XCTestCase {
                 XCTAssertEqual(last, scroll.scrollPosition); XCTAssertEqual(view.runtime.value(of: "seen")?.asDouble, Double(scroll.scrollPosition))
             }
             send(0, phase: 4)
-            let plan = try XCTUnwrap(motion.glide.plan)
+            let plan = try XCTUnwrap(motion.glidePlan)
             for i in 0..<6 {
                 send(dy, momentum: i == 0 ? 1 : 2)
-                XCTAssertTrue(motion.tickGlide())
+                motion.tick(0); XCTAssertNotNil(motion.gliding)
                 if i == 2 { try publish { view.runtime.set("rows", .list((0..<128).map(record))) } }
                 try check(plan.offset(at: time) - 1600, shift: i < 2 ? 1600 : 3200)
             }
             send(0, momentum: 3)
-            motion.stopGlide(touching: true)
+            view.stopGlide()
             view.animatesEnteringListMoves = false
             view.runtime.set("rows", .list((80..<140).map(record)))
-            view.updateNow(); flush(view); motion.place(scroll, -24); flush(view)
+            view.updateNow(); flush(view); placeScroll(view, scroll, -24); flush(view)
             let top = try marker(80)
             view.runtime.set("rows", .list((40..<128).map(record)))
             view.updateNow(); flush(view)
@@ -521,7 +521,7 @@ final class RustPageChangeTests: XCTestCase {
             view.onScroll = { reports.append($0.scrollPosition) }
             for frame in 1...6 {
                 try sendWheel(view, 7, phase: frame == 1 ? 1 : 2)
-                view.layerScrollMotion.flush()
+                view.layerScrollMotion.tick(0)
                 let before = Set(pieces(content))
                 reports.removeAll()
                 if frame == 2 { XCTAssertTrue(view.applyListOps("rows", field: "rest", (0..<40).map { .insert(at: $0, record: record($0)) })) }
@@ -698,12 +698,12 @@ final class RustPageChangeTests: XCTestCase {
         }
         func y(_ layer: CALayer) -> CGFloat { layer.convert(CGPoint.zero, to: root).y }
         var time = CACurrentMediaTime()
-        motion.glide.now = { time }
-        XCTAssertTrue(motion.startPhysicsGlide(scroll, velocity: 2600))
-        defer { motion.stopGlide(touching: true) }
+        motion.now = { time }
+        XCTAssertTrue(try startGlide(list, scroll, velocity: 2600))
+        defer { list.stopGlide() }
         for frame in 1...60 {
             time += 1.0 / 120
-            XCTAssertTrue(motion.tickGlide())
+            motion.tick(0); XCTAssertNotNil(motion.gliding)
             if frame == 10 || frame == 30 { for movie in movies { movie.layer.backgroundColor = frame == 10 ? NSColor.red.cgColor : nil } }
             if frame == 40 { pins.publish("video", .bool(false)); pins.updateNow(); flush(pins) }
             let pixels = try picture(list)
@@ -2279,17 +2279,17 @@ final class RustPageChangeTests: XCTestCase {
         pins.releaseRowPins(duration: 0.2)
         var time = CACurrentMediaTime()
         let motion = list.layerScrollMotion
-        motion.glide.now = { time }
-        XCTAssertTrue(motion.startPhysicsGlide(scroll, velocity: 2600))
+        motion.now = { time }
+        XCTAssertTrue(try startGlide(list, scroll, velocity: 2600))
         for frame in 1 ... 60 {
             time += 1.0 / 120
-            XCTAssertTrue(motion.tickGlide())
+            motion.tick(0); XCTAssertNotNil(motion.gliding)
             XCTAssertNil(list.glidePath(of: scroll))
             try check("fling \(frame)")
         }
-        motion.stopGlide(touching: true)
+        list.stopGlide()
         for y in [-24, 0, scroll.maxScrollOffset, scroll.maxScrollOffset + 24, scroll.maxScrollOffset] {
-            motion.place(scroll, y); try check("edge \(y)")
+            placeScroll(list, scroll, y); try check("edge \(y)")
         }
         list.publish("rows", .list((0 ... 40).map(Value.int))); list.updateNow()
         try check("append")
@@ -2381,7 +2381,7 @@ final class RustPageChangeTests: XCTestCase {
     private func removeGlidingCard(_ view: LoomView, _ isRust: Bool) throws {
         let first = try XCTUnwrap(view.element(id: "card 1")), second = try XCTUnwrap(view.element(id: "card 2"))
         scrollAndFlush(view, first, to: 120)
-        XCTAssertTrue(view.layerScrollMotion.startPhysicsGlide(second, velocity: 3000), "rust \(isRust)"); flush(view)
+        XCTAssertTrue(try startGlide(view, second, velocity: 3000), "rust \(isRust)"); flush(view)
         set("cards", Self.cards(1), in: view)
         view.layerScrollMotion.tick(1.0 / 120)
         XCTAssertEqual(first.scrollPosition, 120, accuracy: 0.01, "rust \(isRust)")
@@ -2417,7 +2417,7 @@ final class RustPageChangeTests: XCTestCase {
         try sendWheel(view, 0, phase: 1, at: point)
         for _ in 0 ..< times { try sendWheel(view, dy, phase: 2, at: point) }
         try sendWheel(view, 0, phase: 4, at: point)
-        view.layerScrollMotion.stopGlide(touching: false); flush(view)
+        view.stopGlide(); flush(view)
     }
 
     private func moveMouse(_ view: LoomView) throws {
@@ -3112,10 +3112,10 @@ final class RustPageChangeTests: XCTestCase {
             }
             let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 240, height: 160))
             let scroll = try XCTUnwrap(firstScroll(in: view.runtime.root))
-            XCTAssertTrue(view.layerScrollMotion.startPhysicsGlide(scroll, velocity: 900))
+            XCTAssertTrue(try startGlide(view, scroll, velocity: 900))
             try XCTUnwrap(view.scrollBar(of: scroll)).indicator.opacity = 0
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-            view.layerScrollMotion.stopGlide(touching: true)
+            view.stopGlide()
             XCTAssertGreaterThan(scroll.scrollOffset.y, 0)
             XCTAssertEqual(try XCTUnwrap(view.scrollBar(of: scroll)).indicator.opacity, 1, "glide, Rust: \(isRust)")
         }
@@ -3612,7 +3612,7 @@ final class RustPageChangeTests: XCTestCase {
         try withPageDisplay(source, state: [:], size: CGSize(width: 420, height: 500)) { view, isRust in
             RunLoop.main.run(until: Date().addingTimeInterval(0.4)); flush(view)
             for (dy, phase) in [(Int32(0), Int64(1))] + Array(repeating: (-30, 2), count: 10) + [(0, 4)] { try sendWheel(view, dy, phase: phase, at: CGPoint(x: 200, y: 270)) }
-            view.layerScrollMotion.stopGlide(touching: false); flush(view)
+            view.stopGlide(); flush(view)
             RunLoop.main.run(until: Date().addingTimeInterval(0.1)); flush(view)
             try mouse(view, .leftMouseDown, 200, 270); flush(view)
             try mouse(view, .leftMouseUp, 200, 270); flush(view)
@@ -3636,10 +3636,10 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertEqual(view.rustPage?.isLive == true, isRust); view.runtime.set("open", .bool(true)); view.updateNow(); flush(view); try drag(view, by: -23); try sendWheel(view, 0, phase: 4)
             let sheet = try XCTUnwrap(view.element(id: "sheet")); XCTAssertEqual(sheet.scrollPosition, 184, accuracy: 1, "rust \(isRust)")
             view.scroll(sheet, toOffset: 300, animated: false); flush(view)
-            XCTAssertTrue(view.layerScrollMotion.startPhysicsGlide(sheet, velocity: 3000), "rust \(isRust)"); flush(view)
+            XCTAssertTrue(try startGlide(view, sheet, velocity: 3000), "rust \(isRust)"); flush(view)
             view.runtime.set("open", .bool(false)); view.updateNow(); flush(view); XCTAssertEqual(view.rustDeferredLayout, isRust, "closed")
             view.layerScrollMotion.tick(1.0 / 120)
-            XCTAssertFalse(view.layerScrollMotion.glide.owned, "rust \(isRust)")
+            XCTAssertFalse((view.layerScrollMotion.gliding != nil), "rust \(isRust)")
             view.runtime.set("open", .bool(true)); view.updateNow(); flush(view); XCTAssertEqual(view.rustDeferredLayout, isRust, "opened")
             XCTAssertEqual(try XCTUnwrap(view.element(id: "sheet")).scrollPosition, 0, accuracy: 0.01, "rust \(isRust)")
         }
@@ -3661,7 +3661,7 @@ final class RustPageChangeTests: XCTestCase {
     func testARemovedCardStopsItsListAndTheOthersKeepTheirPlaces() throws {
         try withPageDisplay(Self.covered, state: ["rows": Self.rows, "open": .bool(false), "cards": Self.cards(1, 2)], size: CGSize(width: 300, height: 400)) { view, isRust in
             try removeGlidingCard(view, isRust)
-            XCTAssertFalse(view.layerScrollMotion.glide.owned, "rust \(isRust)")
+            XCTAssertFalse((view.layerScrollMotion.gliding != nil), "rust \(isRust)")
             view.runtime.set("cards", Self.cards(1, 2)); view.updateNow(); flush(view)
             view.scroll(try XCTUnwrap(view.element(id: "card 2")), toOffset: 200, animated: false); flush(view)
             view.runtime.set("cards", Self.cards(2)); view.updateNow(); flush(view)

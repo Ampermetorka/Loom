@@ -1004,7 +1004,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     package func prepareScale(_ metrics: LoomInterfaceScale) -> Bool {
         let changed = renderer.interfaceScale != metrics.factor
-        if changed { layerScroll?.stopGlide(touching: true, reason: "scale") }
+        if changed, let e = layerScroll?.moving { releaseHeldPositionForNavigation(e) }
         renderer.interfaceScale = metrics.factor
         layoutEngine.interfaceScale = metrics.factor
         let raster = pipeline.setScale(metrics.density, root: runtime.root)
@@ -3374,7 +3374,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func navigateScroll(_ e: Element, by dy: CGFloat) {
-        layerScroll?.resetGlide(e)
         renderer.navigating = true
         defer { renderer.navigating = false }
         moveScroll(e, by: dy)
@@ -3387,7 +3386,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func scrollByUser(_ e: Element, by dy: CGFloat) {
         guard runtime.ownsScroll(e) else { return }
-        if layerScroll?.glide.element === e { layerScroll?.stopGlide(touching: true, reason: "user") }
         catchNavigation(e)
         rustPage?.cancelRevealFlash()
         cancelPendingMinimalReveal()
