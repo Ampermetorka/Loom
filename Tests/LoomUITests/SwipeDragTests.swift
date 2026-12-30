@@ -70,7 +70,8 @@ final class SwipeDragTests: VisibleWindowTestCase {
 
     func testASwipeReportsPhasesWithSignedProgressAndLeavesTheRowInPlace() throws {
         let (view, events) = try make()
-        let row = try XCTUnwrap(view.element(id: "row1")?.renderObject as? CALayer)
+        let row = try XCTUnwrap(view.attachmentLayers(id: "row1").first)
+        let originalFrame = row.convert(row.bounds, to: view.layer)
         swipe(view, at: rowPoint, dx: -40, finish: false)
         XCTAssertEqual(events().map { $0["phase"]?.asString }, ["began", "changed", "changed", "changed"])
         XCTAssertEqual(events().first?["row"]?.asInt, 1)
@@ -79,6 +80,7 @@ final class SwipeDragTests: VisibleWindowTestCase {
         XCTAssertEqual(last["progress"]?.asDouble ?? 0, -120.0 / 400.0, accuracy: 0.002)
         XCTAssertLessThan(last["velocity"]?.asDouble ?? 0, 0)
         XCTAssertTrue(CATransform3DIsIdentity(row.transform))
+        XCTAssertEqual(row.convert(row.bounds, to: view.layer), originalFrame)
         XCTAssertNil(row.animationKeys()?.first { $0.hasPrefix("loom.reveal") })
         XCTAssertFalse(view.isRevealActive)
         view.scrollWheel(with: wheel(dx: 0, phase: Self.ended, ms: 80), at: rowPoint)
