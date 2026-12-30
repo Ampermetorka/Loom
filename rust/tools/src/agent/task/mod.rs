@@ -9,7 +9,7 @@ use crate::{
     files,
     protocol::{encode, object},
     runner::{
-        ast,
+        Fonts, ast,
         preview::{Finding, Page, Preview},
     },
     scenario::{Scenario, Scenarios},
@@ -492,9 +492,16 @@ pub(super) fn tool_with_source(
 }
 
 pub fn command(args: &[String]) -> Result<(String, bool)> {
-    let options = ["--repo", "--tokens", "--element", "--variants"];
+    command_with_fonts(args, Fonts::Fixed)
+}
+
+pub(crate) fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<(String, bool)> {
+    let mut options = vec!["--repo", "--tokens", "--element", "--variants"];
+    if matches!(fonts, Fonts::Host(_)) {
+        options.push("--profile");
+    }
     let parsed = Arguments::parse("task", args, &options, &[])?;
-    let config = parsed.runtime_environment()?;
+    let config = parsed.runtime_environment()?.measured_with(fonts);
     parsed.require("task", 3..=3)?;
     let number = |text: &str| text.parse::<i64>().map_err(|_| "Expected numeric budgets");
     let attempts = number(parsed.words[2])?;

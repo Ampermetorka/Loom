@@ -527,3 +527,50 @@ fn streaming_drive_enters_the_font_host_but_surveys_and_mcp_do_not() {
     }
     assert_eq!(dispatch("survey", "--list"), ExitCode::from(2));
 }
+
+#[test]
+fn task_uses_host_widths_to_find_truncation_and_check_the_edit() {
+    let page = Page::new("task");
+    let words = [vec!["task".to_owned()], page.words(&["truncation", "1"])].concat();
+    let run = |fonts, width| {
+        let fixture =
+            format!(r#"test "width" {{ expect(element("short").frame.width == {width}) }}"#);
+        fs::write(page.0.join("page.test.loom"), fixture).unwrap();
+        let none = |_: &[String]| Err(String::new());
+        run_with_captures(&words, |run| run(fonts), none, none)
+    };
+    assert_eq!(run(Fonts::Fixed, 35), ExitCode::SUCCESS);
+    assert_eq!(run(WIDE, 35), ExitCode::FAILURE);
+    assert_eq!(run(WIDE, 50), ExitCode::SUCCESS);
+}
+
+#[test]
+fn desktop_task_and_record_read_the_host_prelude() {
+    let page = Page::new("host-profile");
+    fs::write(page.0.join("page.loom"), "Badge()").unwrap();
+    fs::write(
+        page.0.join("badge.loom"),
+        "component Badge() { Rect().frame(width: 8, height: 8) }",
+    )
+    .unwrap();
+    fs::write(
+        page.0.join("profile.json"),
+        r#"{"name":"Sample","libraries":[],"prelude":"badge.loom"}"#,
+    )
+    .unwrap();
+    for command in ["task", "record"] {
+        let mut words = vec![command.to_owned()];
+        words.extend(page.words(if command == "task" {
+            &["spacing", "1"]
+        } else {
+            &[]
+        }));
+        words.extend(["--profile", page.0.to_str().unwrap()].map(str::to_owned));
+        let none = |_: &[String]| Err(String::new());
+        assert_eq!(
+            run_with_captures(&words, |run| run(WIDE), none, none),
+            ExitCode::SUCCESS,
+            "{command}"
+        );
+    }
+}

@@ -779,6 +779,9 @@ fn replay_page(
 pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
     let mut allowed = OPTIONS.to_vec();
     allowed.retain(|name| matches!(*name, "--repo" | "--prelude"));
+    if matches!(fonts, Fonts::Host(_)) {
+        allowed.push("--profile");
+    }
     allowed.extend([
         "--step",
         "--scenario",

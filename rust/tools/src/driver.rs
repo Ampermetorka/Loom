@@ -180,32 +180,17 @@ pub fn run_with_desktop(
         });
     }
     if let [cmd, args @ ..] = args
-        && matches!(cmd.as_str(), "tool" | "tools" | "task")
+        && matches!(cmd.as_str(), "tool" | "tools")
     {
-        if matches!(cmd.as_str(), "tool" | "tools")
-            && matches!(
-                Arguments::for_host(cmd, args, "loomc", &[], true),
-                Ok((_, true))
-            )
-        {
+        if matches!(
+            Arguments::for_host(cmd, args, "loomc", &[], true),
+            Ok((_, true))
+        ) {
             eprint!("{}", loom_compiler::command::USAGE);
             return ExitCode::from(2);
         }
-        let finish = |result: Result<(String, bool), String>| match result {
-            Ok((text, ok)) => {
-                println!("{text}");
-                if ok {
-                    ExitCode::SUCCESS
-                } else {
-                    ExitCode::FAILURE
-                }
-            }
-            Err(e) if cmd == "task" => command_result(args, Err(e)),
-            Err(e) => command_result(&[], Err(e)),
-        };
-        return if cmd == "task" {
-            finish(crate::agent::task::command(args))
-        } else if cmd == "tool" && args.iter().any(|arg| arg == "loom_render") {
+        let finish = |result| verdict(&[], result);
+        return if cmd == "tool" && args.iter().any(|arg| arg == "loom_render") {
             desktop(&|fonts, paint| {
                 finish(crate::agent::command_with_desktop(
                     cmd, args, &previews, fonts, paint,
@@ -223,6 +208,9 @@ pub fn run_with_desktop(
     }
     let measured = |run: &dyn Fn(Fonts) -> ExitCode| desktop(&|fonts, _| run(fonts));
     match args {
+        [cmd, args @ ..] if cmd == "task" => measured(&|fonts| {
+            verdict(args, crate::agent::task::command_with_fonts(args, fonts))
+        }),
         [cmd, args @ ..] if cmd == "export-profile" => {
             if args.first().is_none_or(|dir| dir.starts_with('-')) {
                 eprint!("{}", loom_compiler::command::USAGE);
