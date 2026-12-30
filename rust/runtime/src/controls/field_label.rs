@@ -403,7 +403,7 @@ impl FieldLabel {
             },
             layout.fields,
         );
-        let follows_text = plain && !hint && limit <= 1 && layout.fields.aligns_by_writing_direction;
+        let follows_text = (search || plain && layout.fields.aligns_by_writing_direction) && !hint && limit <= 1;
         let mut align = if !follows_text {
             field_alignment(paint.align, paint.natural, rtl, limit > 1)
         } else if active.map_or_else(
@@ -451,7 +451,11 @@ impl FieldLabel {
                 bare_insets: bare.then_some((padding.leading, padding.trailing)),
                 ..Default::default()
             };
-            (area, align) = frames.label_area(hint, rtl);
+            let (found, natural) = frames.label_area(hint, rtl);
+            area = found;
+            if !follows_text {
+                align = natural;
+            }
         }
         let mut color = if hint {
             layout.theme.color(paint.tint, "secondary")

@@ -146,7 +146,8 @@ impl TextGeometry for Rows {
     }
 
     fn across_lines(&self, from: Caret, right: bool, text: &str) -> Option<Caret> {
-        if self.rows.len() < 2 || !self.rows.iter().any(|row| row.right_to_left) {
+        let two_way = |row: &Row| row.right_to_left || !row.places.places().windows(2).all(|pair| pair[0].unit < pair[1].unit);
+        if self.rows.len() < 2 || !self.rows.iter().any(two_way) {
             return None;
         }
         let (i, row) = self.row(from)?;
@@ -158,8 +159,16 @@ impl TextGeometry for Rows {
                 .get(i + 1)
                 .is_some_and(|next| self.rows[i].units.end == next.units.start)
         };
-        let Some(next) = super::field_spot::adjacent_line(i, self.rows.len(), right, text, continues, |line| self.rows[line].right_to_left) else {
-            return Some(from);
+        let mut at = i;
+        let next = loop {
+            let Some(next) = super::field_spot::adjacent_line(at, self.rows.len(), right, text, continues, |line| self.rows[line].right_to_left) else {
+                return Some(from);
+            };
+            // A prefix on its own line holds no place for the caret.
+            if !(self.rows[next].units.is_empty() && continues(next)) {
+                break next;
+            }
+            at = next;
         };
         let row = &self.rows[next];
         let stops = row.places.stops();

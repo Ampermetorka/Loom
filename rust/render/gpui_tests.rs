@@ -1299,6 +1299,9 @@ mod hosted_tests;
 #[path = "vector_tests.rs"]
 mod vector_tests;
 
+#[path = "field_arrow_tests.rs"]
+mod field_arrow_tests;
+
 #[path = "page_tests.rs"]
 pub(super) mod page_tests;
 

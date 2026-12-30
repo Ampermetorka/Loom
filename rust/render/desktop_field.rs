@@ -5,7 +5,7 @@ use loom_render::{
     drawing::Ink,
     list::{Picture, TextLine},
     page_text::{
-        LINE_BREAKS, TextOutput,
+        FieldLines, LINE_BREAKS, TextOutput,
         caret_places::{CaretPlaces, FieldText},
         field::TextEdit,
         field_display::{FieldInks, FieldPaint},
@@ -105,7 +105,7 @@ impl Laid {
             && !shown
                 .get(..lines[0].end)
                 .is_some_and(|before| before.ends_with(LINE_BREAKS));
-        let right_to_left = letters.first().is_some_and(|letter| letter.rtl);
+        let right_to_left = FieldLines::paragraph_directions(shown, std::iter::once(lines[0].start as u32)).next() == Some(true);
         let places = CaretPlaces::new(&letters, right_to_left, continued);
         (
             TypedRow {
@@ -142,7 +142,11 @@ pub(in crate::desktop) fn laid_spot(
             });
         }
         let end = row.units.end;
+        // Spaces that hang past the right edge are all drawn there, so a click on such a line takes its start.
+        let is_hidden = row.right_to_left && !row.places.places().is_empty() && row.places.places().iter().all(|place| place.x >= laid.area.x + laid.area.width - 1.);
+        let start = row.units.start;
         let offset = Rows { rows: vec![row], area: laid.area }.caret_at(point)?;
+        let offset = if is_hidden { start } else { offset };
         let wraps = continued && offset == end;
         if word
             && wraps
@@ -166,6 +170,16 @@ pub(in crate::desktop) fn laid_room(layout: &PageLayout) -> Option<FieldRoom> {
         let Placement { area, clip, .. } = placement;
         let area = Frame { x: laid.area.x + area.x - clip.x, y: laid.area.y + area.y - clip.y, ..area };
         Some(FieldRoom { placement: Placement { area, ..placement }, ..laid.room? })
+    })
+}
+
+/// The geometry the focused field is painted with, for `edit`: its own text or another one of the same letters.
+#[cfg(all(test, feature = "capture"))]
+pub(in crate::desktop) fn drawn<T>(layout: &PageLayout, edit: &TextEdit, read: impl FnOnce(&FieldLayout<'_, Shape<'_>>) -> T) -> Option<T> {
+    Laid::focused(layout, |laid, shown, prefix| {
+        let lines = typed_lines(&laid.rows, laid.area);
+        let shape = Shape::new(&laid.rows, &lines, &shown[..prefix], edit);
+        Some(read(&shape.layout(laid.area, laid.align)?))
     })
 }
 
