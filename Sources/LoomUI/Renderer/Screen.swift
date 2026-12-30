@@ -2215,6 +2215,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return e.kind == .chartPreview || e.kind == .chartLegend || (e.kind == .pieChart || e.kind == .chart) && pointerPress?.isDrag != true && pointerPress?.isHeld != true
     }
     public func up(_ p: CGPoint, button: UInt32, clicks: Int, modifiers: UInt32) {
+        let editor = painter.field
         let liftedRow = isLiftingRow
         if drawsRustPage { painter.scrollPaths?.follow(self) }
         if button == 0 {
@@ -2320,7 +2321,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let e = pressed, e.kind == .tokenField {
             guard let (hit, keepsFocus) = pressedToken, let (_, local) = self.hit(p, { $0 === e }), let over = token(e, at: local), over.token.part == hit.token.part else { return }
             if hit.onClear, over.onClear { return remove(hit.token, from: e) }
-            return keepsFocus ? () : choose(hit.token.part, of: e)
+            return keepsFocus || painter.field !== editor ? () : choose(hit.token.part, of: e)
         }
         guard let e = pressed, !Field.takes(e), e.kind != .slider, e.kind != .stepSlider, e.kind != .chartPreview else { return }
         if e.kind == .segments {
@@ -3474,6 +3475,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func publish() {
+        #if LOOM_PORTABLE && !os(Android)
+        if document.uses(.steps) { hostedPage?.followTokenFocus(painter.field) }
+        #endif
         if parent == nil, painter.field == nil, painter.timeEntry == nil, RenderWindows.current.stage?.publishText(on: self) == true { return }
         if let entry = painter.timeEntry { return RenderWindows.current.publish(RenderedField(session: entry.session, isSecret: true)) }
         if painter.field == nil, parent != nil || nested.values.contains(where: \.editing) { return }

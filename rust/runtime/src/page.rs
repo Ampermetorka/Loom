@@ -1312,6 +1312,22 @@ impl<'doc> Page<'doc> {
         Some((shown, goal))
     }
 
+    pub fn host_token_focus(&mut self, field: Option<InstanceId>, index: Option<usize>) -> Option<()> {
+        self.layout.tokens.host = match field {
+            Some(field) => {
+                let at = self.layout.mounted_instance(field)?;
+                let token = match index {
+                    Some(i) => Some(*crate::controls::token_input::token_keys(&self.session, at).ok()?.get(i)?),
+                    None => None,
+                };
+                Some((field, token))
+            }
+            None => None,
+        };
+        self.revision = self.revision.checked_add(1)?;
+        Some(())
+    }
+
     pub fn host_token_edit(&mut self, field: crate::identity::InstanceId, text: &str) -> Option<()> {
         let instance = self.layout.instance_of(self.layout.live(field)?);
         self.layout.hear_typing(&self.session, &[Event::ActivateWith {
@@ -1549,7 +1565,9 @@ impl<'doc> Page<'doc> {
     fn access_rows(&mut self, host: &impl AccessHost, drawn_controls: bool) -> Result<Vec<AccessNode>> {
         self.sync_controls()?;
         let controls = self.interaction.as_ref().map(|state| &state.controls);
-        let focus = controls.and_then(|controls| controls.focus).or_else(|| self.layout.mounted_instance(self.host_focus?));
+        let focus = self.layout.tokens.host.and_then(|(id, _)| self.layout.mounted_instance(id))
+            .or_else(|| controls.and_then(|controls| controls.focus))
+            .or_else(|| self.layout.mounted_instance(self.host_focus?));
         let mut nodes = self.layout.access_rows(&self.session, host, focus, controls, drawn_controls)?;
         nodes = self.filter_invisible_access(nodes);
         self.layout.mark_focus(&mut nodes, focus, host.spoken());
@@ -4226,6 +4244,9 @@ impl<'doc> Page<'doc> {
         } else if self.is_time(at) {
             let Some(field) = part.checked_sub(1) else { return Ok(false) };
             self.aim_time(field as usize, surface, host)?;
+        } else if self.layout.has_tokens(&self.session, at) {
+            self.layout.drop_token(at);
+            self.layout.reveal_token(&self.session, at, None);
         }
         Ok(self.focused_identity() == Some(id))
     }
@@ -4332,6 +4353,9 @@ impl<'doc> Page<'doc> {
         if let Typed::Focus(place, press) = input {
             if let (None, Some(press)) = (place, press) && self.search_clear_press(press.point, surface.grid.factor)?.is_some() {
                 return Ok(Outcome { left: was.is_none(), ..Outcome::default() });
+            }
+            if press.is_some() && self.layout.holds_token() {
+                return Ok(Outcome::default());
             }
             let (next, is_under) = self.field_to_focus(place, press)?;
             takes_press = press.map(|_| is_under);

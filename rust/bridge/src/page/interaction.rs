@@ -964,6 +964,7 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
         let snapshot = live.page.snapshot().ok()?;
         let kind = Kind::from_code(snapshot.session.instances().get(at as usize)?.kind)?;
         let token = kind == Kind::TokenField && item.role == ToldRole::Button;
+        let token_index = || rows.iter().filter(|r| r.role == ToldRole::Button).position(|r| r.part == part)?.try_into().ok();
         let row = nodes.iter().position(|n| (n.role == Role::ScrollBar) == item.scroll.is_some() && (n.role == Role::Tokens) == token)?;
         let allowed = |right| item.is_enabled && item.allowed.has(right);
         let segment = kind == Kind::Segments && item.role == ToldRole::RadioButton;
@@ -986,7 +987,7 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
             let action = match requested {
                 0 if item.allowed.has(Allowed::PRESS) => {
                     if segment { Some(Act::Segment(part)) }
-                    else if token { Some(Act::Token(rows.iter().filter(|r| r.role == ToldRole::Button).position(|r| r.part == part)?.try_into().ok()?)) }
+                    else if token { Some(Act::Token(token_index()?)) }
                     else if kind == Kind::SearchField {
                         drop(snapshot);
                         edit_spoken(live, identity, part, None, None)?;
@@ -1014,6 +1015,7 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
                     }
                     _ => return None,
                 },
+                6 if token && item.allowed.has(Allowed::REVEAL) => Some(Act::Reveal(Some(token_index()?))),
                 6 if item.allowed.has(Allowed::REVEAL) => {
                     let linked = part > 0 && !loom_runtime::access::text_links(snapshot.session, snapshot.layout, &nodes[row]).ok()?.is_empty();
                     Some(Act::Reveal(if linked { Some(part - 1) } else { segment.then_some(part) }))
@@ -1045,6 +1047,9 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
                 if item.link.is_some() { nodes[row].link.clone_from(&item.link); }
                 moved = matches!(action, Act::MoveBack | Act::MoveForward);
                 live.page.act_on_told(nodes, row, action, scalar(now)?, &mut live.metrics).ok()?.then_some(())?;
+                if matches!(action, Act::Token(_)) && live.page.focused_identity() == Some(identity) && live.page.field_edit().is_none() {
+                    typed_reply(live, Typed::Unmark, live.surface, true)?;
+                }
             }
         }
     }
@@ -2500,6 +2505,109 @@ mod tests {
             let field = s.layout.focused_field().map(|(at, field)| (field.edit.selection(), s.layout.chosen_token(at).map(|token| token.id)));
             (text(0), text(1), field)
         }).unwrap()
+    }
+
+    #[test]
+    fn token_clear_keeps_the_other_editor_until_a_chip_is_chosen() {
+        use Input::{Bool, Double, Int, Null, Text};
+
+        let id = token_field(3, "", "");
+        send_to_field(id, &[Int(16), Text("name"), Int(0)]);
+        let editor = || super::super::queries::query(id, &[Text("editing")]).unwrap();
+        let other = editor();
+        assert!(!other.is_empty());
+        let chips = told(id, false).unwrap();
+        let click = |clear| {
+            let frame = &chips[0][7..11];
+            let number = |i: usize| frame[i].parse::<f64>().unwrap();
+            let x = Double(number(0) + if clear { number(2) - 14.5 } else { 4. });
+            let y = Double(number(1) + number(3) / 2.);
+            send_to_field(id, &[Int(0), x, y, Int(1)]);
+            send_to_field(id, &[Int(16), Null, x, y, Int(1), Bool(false)]);
+            assert_eq!(editor(), other);
+            send_to_field(id, &[Int(1), x, y, Null, Bool(false), Int(1)]);
+        };
+        click(true);
+        assert_eq!(field_state(id).0, "remove 1, ");
+        assert_eq!(editor(), other);
+        click(false);
+        press_in_field(id, "right", 0);
+        assert_eq!(told(id, false).unwrap()[1][6], "Bool(true)");
+        assert!(crate::free(id));
+    }
+
+    fn token_action(id: u64, index: usize, request: i64) {
+        use Input::{Bool, Int, Null, Text};
+        let reply = super::super::accessibility_in(id, false, Frame { x: 0., y: 0., width: 200., height: 100. });
+        let bytes = find::<Vec<u8>>(reply.id).unwrap();
+        assert!(crate::free(reply.id));
+        let revision = u64::from_le_bytes(bytes[..8].try_into().unwrap());
+        let end = 12 + u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        let (identity, part) = packet(&bytes[12..end], |root| {
+            let item = list(*list(root)?.get(index)?)?;
+            Some((integer::<i64>(item[0])?, integer::<u32>(item[1])?))
+        }).unwrap();
+        let data = written(&[Int(identity), Bool(false), Int(request), Null, Text(""), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+        let answer = accessibility_action(id, revision, part, 14, Some(&[b"LPI1", data.as_slice()].concat()));
+        assert_eq!(answer.state, crate::DONE);
+        assert!(crate::free(answer.id));
+    }
+
+    #[test]
+    fn token_drawing_and_speech_follow_the_host_editor() {
+        use Input::{Int, List, Null, Text};
+        let id = token_field(3, "", "");
+        token_action(id, 0, 0);
+        let path = crate::with_page_snapshot(id, |s| {
+            s.session.instances().iter().take(2).flat_map(|node| [Int(node.node.0.into()), Int(0), Null]).collect::<Vec<_>>()
+        }).unwrap();
+        let revision = || crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        for (index, expected) in [(Int(1), Some(2)), (Null, None)] {
+            let before = revision();
+            let _ = super::super::queries::query(id, &[Text("tokenFocus"), List(&path), index]);
+            let painted = crate::with_page_snapshot(id, |s| s.layout.chosen_token(1).map(|key| key.id)).unwrap();
+            assert_eq!(painted, expected);
+            assert!(revision() > before);
+            let rows = told(id, false).unwrap();
+            assert_eq!(rows.iter().position(|row| row[6] == "Bool(true)"), expected.map(|_| 1));
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn token_reader_reveals_the_requested_chip_and_the_input() {
+        let id = token_field(24, "", "");
+        let surface = [200, 100, 0, 1, 1, 8, 1, 1].map(Input::Int);
+        requested(id, &[Input::Text("render"), Input::List(&surface), Input::List(&[])]);
+        for (index, action) in [(23, 6), (0, 6), (24, 4)] {
+            assert_eq!(told(id, false).unwrap()[index][10], "0");
+            token_action(id, index, action);
+            assert_ne!(told(id, false).unwrap()[index][10], "0");
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn token_reader_press_opens_the_editor_for_backspace() {
+        let id = token_field(3, "abc", "");
+        token_action(id, 1, 0);
+        let editor = super::super::queries::query(id, &[Input::Text("editing")]).unwrap();
+        assert!(!editor.is_empty());
+        press_in_field(id, "backspace", 0);
+        assert_eq!(field_state(id).0, "remove 2, ");
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn token_reader_focus_returns_to_the_query_before_backspace() {
+        let id = token_field(3, "", "");
+        token_action(id, 0, 0);
+        assert_eq!(told(id, false).unwrap()[0][6], "Bool(true)");
+        token_action(id, 3, 4);
+        press_in_field(id, "backspace", 0);
+        assert_eq!(field_state(id).0, "");
+        assert_eq!(told(id, false).unwrap()[2][6], "Bool(true)");
+        assert!(crate::free(id));
     }
 
     #[test]

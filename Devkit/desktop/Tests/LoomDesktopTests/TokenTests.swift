@@ -6,11 +6,13 @@ import XCTest
 final class TokenTests: DesktopTextTestCase {
     override var size: CGSize { CGSize(width: 300, height: 200) }
 
-    private func openTokens(_ field: String, people: Int = 3, named: Bool = true, query: String = "", rightToLeft: Bool = false, focused: Bool = false, hosted: Bool = false) throws -> Screen {
+    private func openTokens(_ field: String, people: Int = 3, named: Bool = true, query: String = "", rightToLeft: Bool = false,
+                            focused: Bool = false, hosted: Bool = false, below: String = "", state: String = "") throws -> Screen {
         if hosted { hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 } }
         let screen = try open("""
         state people = \(list(people, named: named))
         state query = "\(query)"
+        \(state)
         on add(id) { people = people + [["id": id, "title": "Added"]] }
         on drop(id) { people = filter(people, p => p.id != id) }
         on replace(id, text) { people = people + [["id": id, "title": "Added"]]; query = text }
@@ -19,6 +21,7 @@ final class TokenTests: DesktopTextTestCase {
             \(field)
                 .onRemove { emit("remove", id == nil ? "nil" : id); people = filter(people, p => p.id != id) }
                 .onChange { emit("change", newValue) }
+            \(below)
             Spacer()
         }
         """, rightToLeft: rightToLeft)
@@ -170,15 +173,7 @@ final class TokenTests: DesktopTextTestCase {
 
     func testTheFieldGrowsWithItsRowsUpToFour() throws {
         func height(_ people: Int) throws -> CGFloat {
-            let screen = try open("""
-            state people = \(list(people, named: false))
-            state query = ""
-            VStack(spacing: 0, alignment: .leading) {
-                TokenField("Find", text: $query, tokens: people)
-                TextField("Below")
-                Spacer()
-            }
-            """)
+            let screen = try openTokens(Self.plain, people: people, named: false, below: #"TextField("Below")"#)
             return try XCTUnwrap(screen.accessNodes().first { $0.label == "Below" }).frame.minY
         }
         XCTAssertEqual(try [0, 7, 8, 40].map(height), [30, 56, 56, 108])
@@ -269,15 +264,7 @@ final class TokenTests: DesktopTextTestCase {
     }
 
     func testAPressedTokenLeavesAnotherFieldFocusedUntilItIsReleased() throws {
-        let screen = try open("""
-        state people = \(list(3))
-        state query = ""
-        VStack(spacing: 0, alignment: .leading) {
-            TokenField("Find", text: $query, tokens: people).onRemove { people = filter(people, p => p.id != id) }
-            TextField("Other").id("other")
-            Spacer()
-        }
-        """)
+        let screen = try openTokens(Self.plain, below: #"TextField("Other").id("other")"#)
         func focused() -> [String] { screen.accessNodes().filter(\.focused).map(\.label) }
         screen.focus(on: "other")
         click(screen, point(screen, 0, clear: true))
@@ -379,15 +366,8 @@ final class TokenTests: DesktopTextTestCase {
     }
 
     func testAFieldThatPassesTheFocusOnKeepsTheOtherCaret() throws {
-        let screen = try open("""
-        state people = \(list(2))
-        state query = ""
-        state other = "abc"
-        VStack(spacing: 0) {
-            TokenField("Find", text: $query, tokens: people).id("t").onFocus { emit("focus") }
-            TextField("Other", text: $other).id("other")
-        }
-        """)
+        let screen = try openTokens(Self.plain + #".onFocus { emit("focus") }"#, people: 2,
+                                    below: #"TextField("Other", text: $other).id("other")"#, state: #"state other = "abc""#)
         var moved = false
         screen.emitted = { [weak screen] _, _ in
             guard !moved else { return true }
@@ -679,6 +659,8 @@ final class TokenTests: DesktopTextTestCase {
         XCTAssertEqual(last.minY - first.minY, 78)
     }
 
+    private static let nestedField = "ScrollView { VStack(spacing: 0) { \(plain)\nRect().frame(width: 300, height: 600) } }"
+
     func testTheWheelReachesAnOverflowingFieldUnlessAViewAboveTakesIt() throws {
         let input = Self.plain, cover = "Rect().frame(width: 300, height: 200)"
         let cases: [(source: String, scrolls: Bool, events: [String])] = [
@@ -690,7 +672,7 @@ final class TokenTests: DesktopTextTestCase {
             ("ZStack { \(input)\n\(cover).swallowsScroll().busy(true) }", true, []),
             ("ZStack { \(input)\n\(cover) }.swallowsScroll()", true, []),
             ("ZStack { \(input) }.onScroll { emit(\"wheel\") }", true, []),
-            ("ScrollView { VStack(spacing: 0) { \(input)\nRect().frame(width: 300, height: 600) } }", true, []),
+            (Self.nestedField, true, []),
         ]
         for (source, scrolls, expected) in cases {
             let screen = try overflowing(source), fieldElement = try element(screen, "t")
@@ -758,18 +740,15 @@ final class TokenTests: DesktopTextTestCase {
     func testAnOverflowingFieldGlidesToItsEndAndKeepsTheViewAroundIt() throws {
         let screen = try overflowing("""
         on liveScroll(phase, y, id, t) { emit("live", phase) }
-        ScrollView { VStack(spacing: 0) {
-            TokenField("Find", text: $query, tokens: people).id("t")
-            Rect().frame(width: 300, height: 600)
-        } }.id("outer")
+        \(Self.nestedField).id("outer")
         """)
-        let outer = try element(screen, "outer"), element = try element(screen, "t"), over = CGPoint(x: 100, y: 50)
+        let outer = try element(screen, "outer"), over = CGPoint(x: 100, y: 50), start = frame(screen, 14).minY
         XCTAssertTrue(screen.scroll(over, dx: 0, dy: -10, precise: true))
-        XCTAssertEqual(element.scrollOffset.y, 10)
+        XCTAssertEqual(start - frame(screen, 14).minY, 10)
         XCTAssertTrue(screen.glide(over, dx: 0, dy: -20))
-        XCTAssertEqual(element.scrollOffset.y, 30)
+        XCTAssertEqual(start - frame(screen, 14).minY, 30)
         XCTAssertFalse(screen.glide(over, dx: 0, dy: -40))
-        XCTAssertEqual(element.scrollOffset.y, 52)
+        XCTAssertEqual(start - frame(screen, 14).minY, 52)
         XCTAssertFalse(screen.glide(over, dx: 0, dy: -40))
         XCTAssertTrue(screen.scroll(over, dx: 0, dy: -40, precise: true))
         XCTAssertEqual(outer.scrollOffset.y, 0)

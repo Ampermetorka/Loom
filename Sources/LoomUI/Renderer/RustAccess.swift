@@ -77,6 +77,7 @@ extension Screen {
             }
         }
         if row.count == 18 { (node.jump, node.horizontal) = (numbers[16], flags[17] == true) }
+        let chip = role == .button && node.selected != nil
         node.act = { [weak self, weak root = frameRoot, identity = whole[0], part = node.part, input = node.allowed.contains(.focus)] action, value, text in
             guard let self, !isReadSecretly, hostedPage === owner, owner.handle == page, let root, isDrawn(with: root), isReadable(sensitive), !isBusy(runtime.root) else { return }
             let index = Int(loom_access_index(value, offers.count))
@@ -87,7 +88,11 @@ extension Screen {
             guard runtime.pageSession?.access(page, revision: revision, part: part, command: 14, arguments: args, reply: { link = $0.text() }) == true else { return }
             _ = owner.readMotion(turnedAt: owner.now)
             if let link, !link.isEmpty { open(link: link) }
-            if input { takeRustKeys(except: self); Self.rustTypingScreen = self }
+            if input || chip && action == .press {
+                if Self.rustTypist !== self && (chip || painter.field?.element?.kind == .tokenField) { blurAll() }
+                takeRustKeys(except: self)
+                Self.rustTypingScreen = self
+            }
             publishRustField(); redraw()
         }
         return node

@@ -527,6 +527,16 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return tick()
     }
 
+    private var tokenFocus: [Value] = [.null, .null]
+
+    func followTokenFocus(_ field: Field?) {
+        let element = field?.element
+        let index = field?.token.flatMap { part in (element?.textLayout as? TokenList)?.tokens.firstIndex { $0.part == part } }
+        let next = [element.flatMap(path).map(Value.list) ?? .null, index.map(Value.int) ?? .null]
+        guard next != tokenFocus, observe([.string("tokenFocus")] + next) != nil else { return }
+        tokenFocus = next
+    }
+
     func focus(_ element: Element?) {
         let way = element.flatMap(path)
         guard element == nil || way != nil else { return }

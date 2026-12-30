@@ -53,6 +53,7 @@ pub(crate) struct TokenInput {
     places: HashMap<InstanceId, Places>,
     removed: Vec<(InstanceId, TokenKey)>,
     held: Option<Held>,
+    pub host: Option<(InstanceId, Option<TokenKey>)>,
     pub waiting: Option<(InstanceId, TokenKey)>,
     pub pressed: Option<InstanceId>,
     lists: HashMap<InstanceId, List>,
@@ -369,7 +370,14 @@ impl PageLayout {
         Ok(())
     }
 
+    pub(crate) fn holds_token(&self) -> bool {
+        self.tokens.held.is_some()
+    }
+
     pub fn chosen_token(&self, instance: u32) -> Option<TokenKey> {
+        if let Some((field, token)) = self.tokens.host {
+            return token.filter(|_| self.mounted_instance(field) == Some(instance));
+        }
         self.active_field(instance)?.token
     }
 

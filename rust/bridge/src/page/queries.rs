@@ -1492,6 +1492,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(hit.is_some().into())?;
             if let Some((token, _)) = hit { w.u64(token.id as u64)?; }
         }
+        [Input::Text("tokenFocus"), way, selected] => {
+            let field = match way {
+                Input::Null => None,
+                _ => Some(row_ways::rows(page, &[way])?.pop()??),
+            };
+            let index = match selected { Input::Null => None, _ => Some(integer(selected)?) };
+            page.host_token_focus(field, index)?;
+            w.byte(1)?;
+        }
         [Input::Text("tokenEdit"), way, Input::Text(text)] => {
             let field = row_ways::rows(page, &[way])?.pop()??;
             page.host_token_edit(field, text)?;

@@ -55,9 +55,11 @@ extension Screen {
     var isReadSecretly: Bool { sequence(first: self, next: \.parent).contains(where: \.isSecret) }
 
     func performHosted(_ node: Access.Node, _ action: Access.Action, value: Double, text: String) {
+        let byPart = node.role == .scrollBar || action == .press && node.role == .button && node.selected != nil
+            || action == .focus && node.hostedInstance.flatMap({ runtime.projectedElement(instance: $0) })?.kind == .tokenField
         if let page = node.owner as? RustHostedPage {
             let reveal = node.enabled && (action == .press || action == .menu) ? node.proxy : nil
-            guard node.role == .scrollBar || reveal != nil else { return node.act?(action, value, text) ?? () }
+            guard byPart || reveal != nil else { return node.act?(action, value, text) ?? () }
             guard !isReadSecretly, page === hostedPage, page.settle() else { return }
             if let reveal {
                 guard page.handle == reveal.page, let model = node.proxyModel, let view = hostingView, view.trust == .app,
@@ -66,7 +68,7 @@ extension Screen {
             }
         }
         guard let root = sequence(first: self, next: \.parent).reversed().first,
-              let now = root.accessNodes().first(where: { $0.owner === node.owner && $0.id == node.id && $0.screen === self && $0.proxy?.name == node.proxy?.name && $0.proxyModel === node.proxyModel && (node.role != .scrollBar || $0.role == .scrollBar && $0.part == node.part && $0.hostedInstance == node.hostedInstance) }), now.enabled || action == .reveal, action != .named || now.names == node.names else { return }
+              let now = root.accessNodes().first(where: { $0.owner === node.owner && $0.id == node.id && $0.screen === self && $0.proxy?.name == node.proxy?.name && $0.proxyModel === node.proxyModel && (!byPart || $0.role == node.role && $0.part == node.part && $0.hostedInstance == node.hostedInstance) }), now.enabled || action == .reveal, action != .named || now.names == node.names else { return }
         if !performEditor(node, now, action, text: text) { now.act?(action, value, text) }
         loom_host_redraw()
     }
