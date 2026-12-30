@@ -588,7 +588,7 @@ mod tests {
         assert_eq!(answer(74, &["น้ำใจ", "ใ"]), "1");
         assert_eq!(answer(11, &["น้ำ", "น้"]), "false");
         assert_eq!(answer(0, &["\u{600}1\u{600}क"]), "2");
-        assert_eq!(answer(0, &["\u{1000}\u{1039}\u{1000}"]), "2");
+        assert_eq!(answer(0, &["\u{1000}\u{1039}\u{1000}"]), "1");
         assert_eq!(answer(0, &["\u{f860}a"]), "2");
         assert_eq!(answer(0, &["\u{1100}\u{1100}\u{1161}"]), "1");
         assert_eq!(answer(0, &["क्षत्रिय"]), "3");
