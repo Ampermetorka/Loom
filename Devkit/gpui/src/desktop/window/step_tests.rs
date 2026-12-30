@@ -1565,11 +1565,23 @@ fn a_blinking_block_is_marked_alone_and_a_whole_frame_around_the_window() {
     let mut stand = Stand::new(Content::Parts, 2.);
     let (window, part) = (Some(([0, 0, 240, 180], RED)), Some(([56, 56, 68, 92], GREEN)));
     assert_eq!(marked(&stand.pixels(), &plain[0], 240), window, "the first frame");
-    let frames = [(&caret, &plain[1], window, "everything around it is painted once"), (&still, &plain[0], part, "gone"), (&caret, &plain[1], part, "shown"), (&other, &plain[2], window, "everything changed")];
+    let grid = Some(([0, 0, 220, 142], GREEN));
+    let frames = [
+        (&caret, &plain[1], grid, "first blink keeps the background"),
+        (&still, &plain[0], part, "gone"),
+        (&caret, &plain[1], part, "shown"),
+        (&other, &plain[2], grid, "every square changed"),
+    ];
     for (parts, plain, mark, name) in frames {
         stand.change(parts);
         assert_eq!(marked(&stand.pixels(), plain, 240), mark, "{name}");
     }
+    stand.repaint();
+    assert_eq!(
+        marked(&stand.pixels(), &plain[2], 240),
+        window,
+        "full refresh"
+    );
 }
 
 #[test]
@@ -2021,6 +2033,55 @@ fn many_places_that_change_in_each_frame_leave_what_lies_between_them() {
         let counts: Vec<_> = (1..8).map(|step| stand.change(&page(step * 0x20000 | 0xff))).collect();
         assert_eq!(counts[1..], [30; 6], "{between}");
         assert!(stand.pixels() == whole(&page(7 * 0x20000 | 0xff), 1.), "{between}");
+    }
+}
+
+#[test]
+fn the_first_change_in_a_short_scene_leaves_a_large_background_alone() {
+    let _guard = exclusive();
+    for extra in [0, 59, 60] {
+        let page = |back, ink| {
+            let mut parts = vec![Part::Block([2., 4., 116., 82.], 8., back)];
+            parts.extend((0..extra).map(|i| {
+                Part::Block(
+                    [72. + (i % 10) as f32, 6. + (i / 10) as f32, 1., 1.],
+                    0.,
+                    0xffffff60,
+                )
+            }));
+            parts.push(Part::Block([80., 10., 8., 10.], 3., ink));
+            parts
+        };
+        let initial = page(0x203040ff, 0x777777ff);
+        let switched = page(0x203040ff, 0x0080ffff);
+        let changed = page(0x602030ff, 0x0080ffff);
+        for scale in [1., 1.5, 2.] {
+            let [first, next, last] =
+                [&initial, &switched, &changed].map(|parts| whole(parts, scale));
+            assert!(first != next && next != last);
+            for show in [true, false] {
+                PARTS.set(initial.clone());
+                SHOWS_DAMAGE.set(show);
+                let mut stand = Stand::new(Content::Parts, scale);
+                let count = stand.change(&switched);
+                assert!((1..=extra + 2).contains(&count));
+                let image = stand.pixels();
+                if show {
+                    let width = (120. * scale) as usize;
+                    let ([x, y, right, bottom], color) = marked(&image, &next, width).unwrap();
+                    let area = (right - x) * (bottom - y);
+                    assert!(
+                        area > 0 && area <= (24. * 24. * scale * scale) as usize,
+                        "marked {area} pixels at {scale}"
+                    );
+                    assert_eq!(color, GREEN);
+                } else {
+                    assert!(image == next);
+                    assert!(stand.change(&changed) > 0);
+                    assert!(stand.pixels() == last);
+                }
+            }
+        }
     }
 }
 

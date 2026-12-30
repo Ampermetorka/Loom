@@ -995,7 +995,7 @@ impl<'a> Cutter<'a> {
         let (mut start, mut held) = (items.start, 0);
         let viewport = scene.frame.as_deref().map(|frame| frame.viewport).unwrap_or_default();
         for at in items.clone() {
-            let is_wide = all.len() > PIECE_WORK && is_wide(&all[at], viewport, self.scale);
+            let is_wide = is_wide(&all[at], viewport, self.scale);
             if is_wide && at > start && !is_outer_shadow(&all[at - 1]) {
                 self.view(start..at, cx);
                 (start, held) = (at, 0);
