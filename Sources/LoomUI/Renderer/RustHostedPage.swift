@@ -965,7 +965,7 @@ extension Screen {
         func failure(_ operation: String) -> String { "prepare surface \(operation) \(runtime.failure as? LoomPageFailure ?? .unavailable)" }
         guard step() else { return failure("render") }
         guard held.giveGradientSpaces() else { return failure("gradient spaces") }
-        session.engine.hostedSession = runtime
+        (session.engine.hostedSession, session.engine.mediaGeneration) = (runtime, type.imageRevision)
         held.retireArtworkSlots()
         if held.clearsTokens {
             held.wake { relayout() }

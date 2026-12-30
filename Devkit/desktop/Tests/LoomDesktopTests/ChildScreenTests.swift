@@ -6,6 +6,7 @@ import XCTest
 
 final class ChildScreenTests: DesktopTextTestCase {
     override var size: CGSize { CGSize(width: 200, height: 300) }
+    private let childCard = "VStack(spacing: 0) { Media(\"screen:child\").fillWidth().id(\"card\") }"
 
     private func draw(_ screen: Screen, scale: Double = 1) { screen.frame(size, scale: scale, time: 0) }
 
@@ -272,28 +273,24 @@ final class ChildScreenTests: DesktopTextTestCase {
 
     func testAChildInsideAChildChangesTheHeightOfBoth() throws {
         let inner = try make("Rect().fillWidth().frame(height: 100)")
-        let media = "VStack(spacing: 0) { Media(\"screen:child\").fillWidth().id(\"card\") }"
         for above in [0, 2000] {
-            let window = try make("ScrollView { VStack(spacing: 0) { Rect().frame(height: \(above)); \(media) } }"), child = try make(media)
+            let window = try make("ScrollView { VStack(spacing: 0) { Rect().frame(height: \(above)); \(childCard) } }"), child = try make(childCard)
             window.embedded = { _ in child }
-            draw(window)
-            XCTAssertEqual(try frame("card", in: window).height, 0)
-            child.embedded = { _ in inner }
-            draw(window)
-            XCTAssertEqual(try frame("card", in: window).height, 100, "\(above)")
-            child.embedded = nil
-            draw(window)
-            XCTAssertEqual(try frame("card", in: window).height, 0, "\(above)")
+            for page in [nil, inner, nil] {
+                child.embedded = page.map { page in { _ in page } }
+                draw(window)
+                XCTAssertEqual(try frame("card", in: window).height, page == nil ? 0 : 100, "\(above)")
+            }
         }
     }
 
     func testAChildIsMeasuredAtTheScaleOfTheWindow() throws {
-        let media = "VStack(spacing: 0) { Media(\"screen:child\").fillWidth().id(\"card\") }"
-        let window = try make(media), child = try make(media)
+        let window = try make(childCard), child = try make(childCard)
         let inner = try make("import theme\nstate scale = 0 from theme.scale()\nRect().fillWidth().frame(height: scale * 50)")
         window.embedded = { _ in child }
         child.embedded = { _ in inner }
-        for scale in [2.0, 1.0] {
+        draw(child, scale: 2)
+        for scale in [1.0, 2.0, 1.0] {
             draw(window, scale: scale)
             XCTAssertEqual(try frame("card", in: window).height, CGFloat(scale * 50))
         }
@@ -302,7 +299,7 @@ final class ChildScreenTests: DesktopTextTestCase {
     func testAnOpenChildTakesTheFontSizesOfItsNewParent() throws {
         let folder = try temporaryFolder()
         let page = folder.appendingPathComponent("page.loom"), themes = folder.appendingPathComponent("themes.json")
-        try "VStack(spacing: 0) { Media(\"screen:child\").fillWidth().id(\"card\") }".write(to: page, atomically: true, encoding: .utf8)
+        try childCard.write(to: page, atomically: true, encoding: .utf8)
         try ##"{"Day":{"colors":{},"fonts":{"body":[40,"regular"]},"isDark":false}}"##.write(to: themes, atomically: true, encoding: .utf8)
         let source = "VStack(spacing: 0) { Text(\"Title\").id(\"title\") }.fillWidth()"
         func title(_ child: Screen) throws -> CGRect {
@@ -312,11 +309,14 @@ final class ChildScreenTests: DesktopTextTestCase {
             XCTAssertEqual(try frame("card", in: window).height, child.size.height)
             return try frame("title", in: child)
         }
-        let open = try make(source)
-        draw(open)
+        let open = try self.open(source)
         let small = try frame("title", in: open).height, fresh = try title(self.open(source))
         XCTAssertGreaterThan(fresh.height, small * 2)
         XCTAssertEqual(try title(open), fresh)
+        XCTAssertEqual(open.size.height, fresh.height)
+        open.type.recorded = []
+        XCTAssertEqual(open.session.engine.measurePage(open.runtime, CGSize(width: size.width, height: .infinity)).height, fresh.height)
+        XCTAssertEqual(open.type.recorded?.count, 0)
     }
 
     func testAChildFollowsTheThemeOfItsParentAndKeepsItsState() throws {
