@@ -9,6 +9,9 @@ version = "0.1.0"
 [[package]]
 name = "loom-ascii-3d"
 version = "0.1.0"
+dependencies = [
+ "loom-wire-bytes",
+]
 
 [[package]]
 name = "loom-aseprite-import"
@@ -153,6 +156,7 @@ dependencies = [
  "loom-runtime",
  "loom-scene-3d",
  "loom-terrain-particles",
+ "loom-wire-bytes",
 ]
 
 [[package]]
@@ -197,6 +201,9 @@ version = "0.1.0"
 [[package]]
 name = "loom-raster-3d"
 version = "0.1.0"
+dependencies = [
+ "loom-wire-bytes",
+]
 
 [[package]]
 name = "loom-regex"

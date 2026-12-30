@@ -70,44 +70,22 @@ The general path clamps scaled colours, including at cropped corners.
 
 ## Checks
 
-Run from this directory with Rust and Swift installed.
+Run from this directory with Rust installed.
 
 ```sh
 cargo test --release
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-python3 -B compare.py ./scratch
 ```
 
-The driver reads the pre-switch ASCII files and their Swift tests from Git at
-d39f8946, including the neutral-gray tint and cropped vignette fixes from #4019.
-A shallow checkout needs that commit.
-It captures inputs while running the cell, fast path and reference tests.
-It also exercises seeded pictures, malformed buffers, numeric limits and
-layout budgets. The numeric tests extract the Swift assignments and use
-plain scalars in place of runtime values. Rust compares every edge byte,
-cell, output pixel and layout result.
+The tests replay answers of the Swift that this crate replaced, from commit
+d39f8946b03dd0a544263b80e981093441acbe01. They make the inputs again from the seeds in each file of
+`tests/swift`. `tests/grid.rs` has 1,025 layouts. `tests/recorded.rs` has 3,278 tables and 500 pictures, with
+odd numbers, malformed buffers and size limits among them. It runs on x86-64 Linux, where the answers were
+recorded, because sines come from the C library. The files keep the first answers whole and one checksum for
+each part of the others.
 
-The reference uses the portable test harness without XCTest.
-
-Swift takes its cube root from the C library, and the last bit of `cbrtf` is not the same in all of them.
+Swift took its cube root from the C library, and the last bit of `cbrtf` is not the same in all of them.
 `f32::cbrt` is no way out: on Windows it is the function of the system too. The crate has a cube root of
 its own, a few additions, multiplications and divisions that give the nearest number on every system.
-The reference rounds a cube root of double precision. Everything else is the Swift source as it is.
-A second run uses the cube root of the system and counts the cells that change.
-
-## Linux benchmark
-
-```sh
-python3 -B benchmark.py ./scratch --runs 9
-python3 -B benchmark.py ./scratch --runs 9 --noise
-```
-
-Choose a free core. The default picture has gradients, sky and
-several surface styles. The noise option varies RGB, depth and facing
-per pixel. Each run discards two warmups and takes the median of three
-calls each for `analyze_cells` with edges and drawing with 6×10 masks.
-The driver alternates process order, compares all cell and RGBA bytes
-and reports medians across runs. Swift supplies the same deterministic mask atlas to both programs.
-Peak RSS includes the executable, runtime, raster, scratch storage, table
-and RGBA image. Generation of inputs and file I/O are outside the timers.
+The recorded answers come from a cube root of double precision, rounded. Everything else was the Swift source as it was.

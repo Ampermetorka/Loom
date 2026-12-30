@@ -1,16 +1,10 @@
-#![forbid(unsafe_code)]
-
-use loom_raster_3d::{
-    Clouds, Image, Instance, Mesh, PointLight, Renderer, Scene, ShadowProjection, Surface, Vertex, View,
-};
+use loom_raster_3d::{Clouds, Instance, Mesh, PointLight, Scene, ShadowProjection, Surface, Vertex, View};
 use std::error::Error;
-use std::io::{self, BufRead, Read};
 use std::sync::Arc;
-use std::time::Instant;
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-struct Input<'a>(&'a [u8]);
+pub struct Input<'a>(pub &'a [u8]);
 
 impl<'a> Input<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
@@ -27,7 +21,7 @@ impl<'a> Input<'a> {
         Ok(u32::from_le_bytes(self.take(4)?.try_into()?))
     }
 
-    fn count(&mut self) -> Result<usize> {
+    pub fn count(&mut self) -> Result<usize> {
         Ok(self.word()? as usize)
     }
 
@@ -90,7 +84,7 @@ impl<'a> Input<'a> {
         Ok(())
     }
 
-    fn scene(&mut self) -> Result<Scene> {
+    pub fn scene(&mut self) -> Result<Scene> {
         let mut view = View {
             background: self.word()?,
             ascii: self.byte()? != 0,
@@ -120,146 +114,6 @@ impl<'a> Input<'a> {
         details(self, &mut scene)?;
         Ok(scene)
     }
-}
-
-fn check(image: &Image<'_>, expected: &[u8], width: usize) -> Result<()> {
-    let mut input = Input(expected);
-    let pixels = input.take(image.pixels.len())?;
-    if pixels != image.pixels {
-        for (i, (a, b)) in pixels.as_chunks::<4>().0.iter().zip(image.pixels.as_chunks::<4>().0).enumerate() {
-            if a != b {
-                return Err(format!("pixel ({}, {}) Swift {a:?}, Rust {b:?}", i % width, i / width).into());
-            }
-        }
-        return Err("pixel buffer length".into());
-    }
-    for (i, z) in image.depth.iter().enumerate() {
-        let expected = input.float()?;
-        if expected.to_bits() != z.to_bits() {
-            return Err(format!("depth ({}, {}) Swift {expected:?}, Rust {z:?}", i % width, i / width).into());
-        }
-    }
-    for (i, info) in image.info.iter().enumerate() {
-        let expected = input.take(4)?;
-        if expected != info {
-            return Err(format!("info ({}, {}) Swift {expected:?}, Rust {info:?}", i % width, i / width).into());
-        }
-    }
-    for v in image.sets.iter().chain(image.tints) {
-        if v.map(f32::to_bits) != input.vector::<4>()?.map(f32::to_bits) {
-            return Err("ASCII sets or tints".into());
-        }
-    }
-    if !input.0.is_empty() {
-        return Err("unexpected trailing bytes".into());
-    }
-    Ok(())
-}
-
-fn read_frame(stdin: &mut impl Read, data: &mut Vec<u8>) -> Result<()> {
-    let mut length = [0; 4];
-    stdin.read_exact(&mut length)?;
-    let size = u32::from_le_bytes(length) as usize;
-    if size > 64 << 20 {
-        return Err("oversized picture".into());
-    }
-    data.resize(size, 0);
-    stdin.read_exact(data)?;
-    Ok(())
-}
-
-fn main() -> Result<()> {
-    let mut args = std::env::args().skip(1);
-    let bench = match args.next().as_deref() {
-        Some(mode @ ("bench" | "pool")) => {
-            let lanes = args.next().ok_or("lanes")?.parse::<usize>()?;
-            let runs = args.next().ok_or("runs")?.parse::<usize>()?;
-            if !(1..=1000).contains(&runs) || !(1..=6).contains(&lanes) {
-                return Err("invalid benchmark".into());
-            }
-            Some((lanes, runs, mode == "pool", args.next().as_deref() == Some("turn")))
-        }
-        None => None,
-        _ => return Err("expected bench or pool, LANES, RUNS".into()),
-    };
-    let mut stdin = io::stdin().lock();
-    let mut renderer = Renderer::default();
-    let mut pool = Renderer::default();
-    pool.set_lanes(6);
-    let mut cases = 0;
-    let mut data = Vec::new();
-    while !stdin.fill_buf()?.is_empty() {
-        read_frame(&mut stdin, &mut data)?;
-        let mut input = Input(&data);
-        let (width, height) = (input.count()?, input.count()?);
-        let scene = Arc::new(input.scene()?);
-        cases += 1;
-        if let Some((lanes, runs, pooled, moving)) = bench {
-            renderer.set_lanes(lanes);
-            let mut other = Vec::new();
-            let turned = if moving {
-                read_frame(&mut stdin, &mut other)?;
-                let mut reader = Input(&other);
-                if (reader.count()?, reader.count()?) != (width, height) {
-                    return Err("changed viewport".into());
-                }
-                let next = reader.scene()?;
-                let turned = Arc::new(Scene { view: next.view, ..(*scene).clone() });
-                let image = if pooled {
-                    renderer.draw_shared(&turned, width, height)?
-                } else {
-                    renderer.draw(&turned, width, height)?
-                };
-                check(&image, reader.0, width)?;
-                turned
-            } else {
-                Arc::clone(&scene)
-            };
-            let mut alternate = false;
-            let mut draw = || {
-                let scene = if alternate { &turned } else { &scene };
-                alternate = !alternate;
-                if pooled {
-                    renderer.draw_shared(scene, width, height).map(drop)
-                } else {
-                    renderer.draw(scene, width, height).map(drop)
-                }
-            };
-            for _ in 0..3 {
-                draw()?;
-            }
-            let mut times = Vec::with_capacity(runs);
-            for _ in 0..runs {
-                let start = Instant::now();
-                draw()?;
-                times.push(start.elapsed().as_nanos());
-            }
-            times.sort_unstable();
-            println!("{} {}", times[runs / 2], renderer.bytes());
-            let image = if pooled {
-                renderer.draw_shared(&scene, width, height)?
-            } else {
-                renderer.draw(&scene, width, height)?
-            };
-            check(&image, input.0, width)?;
-        } else {
-            let image = pool.draw_shared(&scene, width, height)?;
-            check(&image, input.0, width).map_err(|e| format!("picture {cases} ({width}x{height}, pool), {e}"))?;
-            for lanes in [1, 6] {
-                renderer.set_lanes(lanes);
-                let image = renderer.draw(&scene, width, height)?;
-                check(&image, input.0, width)
-                    .map_err(|e| format!("picture {cases} ({width}x{height}, {lanes} lanes), {e}"))?;
-            }
-        }
-    }
-    if cases == 0 {
-        return Err("no pictures".into());
-    }
-    if bench.is_none() {
-        println!("{cases} pictures match Swift with 1 and 6 lanes, including the worker pool");
-    }
-    Ok(())
 }
 
 fn mapped(input: &mut Input<'_>, scene: &mut Scene) -> Result<()> {

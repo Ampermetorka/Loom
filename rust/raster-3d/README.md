@@ -62,19 +62,14 @@ The renderer rejects zero dimensions, sides above 16,384, and outputs above 256 
 
 ## Verification
 
-From the repository root, with Swift and Rust on the path, run
+From the repository root, run
 
 ```sh
 cargo fmt --manifest-path rust/Cargo.toml -p loom-raster-3d --check
 cargo clippy --manifest-path rust/Cargo.toml -p loom-raster-3d --all-targets -- -D warnings
 cargo test --manifest-path rust/Cargo.toml -p loom-raster-3d --release
-python3 rust/raster-3d/compare.py /tmp/loom-raster --save /tmp/loom-raster/frames.bin
-python3 rust/raster-3d/compare.py /tmp/loom-raster --replay /tmp/loom-raster/frames.bin
-python3 rust/raster-3d/compare.py /tmp/loom-raster --bench 11 --rounds 3
 ```
 
-The live Swift reference comes from git commit `83b3c375109c64009e87b3e310ed47b1994a0a7c`, which still has the Swift rasterizer. That commit must be available locally.
+`tests/recorded.rs` draws 463 pictures whose pixels were recorded from the Swift rasterizer of git commit `83b3c375109c64009e87b3e310ed47b1994a0a7c`. `tests/swift.zlib` holds the scenes and the answers. Every byte of the pixels, the ASCII depth and style buffers and the node sets is compared, floating-point bit patterns included, in the worker pool and on one and six scoped lanes. Most answers are one checksum for 16 rows of a buffer. Some small pictures are kept whole, so a failure there shows the values of both sides. The test runs on x86-64 Linux, where the answers were recorded.
 
-Use an empty scratch directory after changing the Swift toolchain. The initial build compiles the portable Loom3D sources and dependencies with `swiftc -O -wmo`. For LoomUI it takes only the needed portable files and the model source protocol. The unmodified renderer produces a length-prefixed little-endian stream of scene data and expected buffers. The Rust example checks every byte, including floating-point bit patterns, on one and six scoped lanes and in the worker pool. `--cases` controls the seeded scenes, with 2,048 by default.
-
-The benchmark compiles an additional temporary Swift module with only the lane count overridden. It compares its output at each lane count with the unmodified renderer before timing. The simple workload draws three boxes. The heavy workload draws 231 spheres. The fixed variants measure repeated draws of the same input, including output reuse. The turn variants alternate two camera positions and rasterize every draw. Each process warms up for three draws and reports the median of the timed draws. Rounds rotate execution order. The table shows the median of those medians and the largest reported retained buffer capacity across rounds. Memory excludes input assets, thread stacks, allocator overhead and the language runtimes.
+The recorded rasterizer multiplied the camera and instance matrices with one rounding, as the Mac app did. Everything else was the Swift source as it was.

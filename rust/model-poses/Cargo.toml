@@ -14,3 +14,4 @@ loom-scene-3d = { path = "../scene-3d" }
 loom-compiler = { path = "../compiler" }
 loom-raster-3d = { path = "../raster-3d" }
 loom-runtime = { path = "../runtime" }
+loom-wire-bytes = { path = "../wire-bytes" }
