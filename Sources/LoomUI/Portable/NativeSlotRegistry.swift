@@ -236,7 +236,7 @@ struct LoomPageSlots {
     }
     private weak var source: LoomBridgeObject?
     private var cursor = 0, fields: [UInt64: Int] = [:]
-    private(set) var mounts: [UInt64: Mount] = [:]
+    private(set) var mounts: [UInt64: Mount] = [:], moves: [Element]?
     var elements: [Element] { mounts.values.sorted { $0.rank < $1.rank }.map(\.element) }
 
     func media(on page: UInt64, _ visit: (UInt64, Element) -> Void) {
@@ -249,6 +249,7 @@ struct LoomPageSlots {
         let same = page === source
         guard var data = page.observe([.string(controls ? "mediaUpdates" : "mediaSlots"), .list(kinds), .int(same ? cursor : 0), .bool(controls), .list(presented.map { .int($0.key) })]),
               let next = data.integer(8), let count = data.count(), let released = data.count() else { return nil }
+        moves = same && released == 0 ? [] : nil
         if same, next == cursor, count == 0, released == 0, data.isAtEnd { return false }
         let reset = !same || released == Int(UInt32.max)
         if !same { for mount in mounts.values { remove(mount.element) }; mounts.removeAll() }
@@ -263,8 +264,10 @@ struct LoomPageSlots {
             guard let length = data.count(), var r = data.slice(length), let rank = r.count(), let kind = r.byte().flatMap(NodeKind.init(rawValue:)), let id = r.integer(8) else { return nil }
             if rank == UInt32.max {
                 guard !reset, controls, kind == .media, let old = mounts[id], old.element.kind == kind, let frame = r.rect(), r.isAtEnd else { return nil }
+                moves?.append(old.element)
                 old.element.moveSlot(frame, under: old.ancestors.first); continue
             }
+            moves = nil
             stale.remove(id)
             if kind == .textField && !controls { guard r.isAtEnd else { return nil }; fields[id] = rank; continue }
             guard let index = r.count(), document.nodes.indices.contains(index), document.nodes[index].kind == kind,

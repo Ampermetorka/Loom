@@ -190,9 +190,7 @@ extension LoomView {
     func mountHostedLayers(_ elements: [Element], factory: LoomHostedLayerFactory, collecting: Bool) {
         var kept = 0
         while kept < elements.count, kept < mountedLayers.count, mountedLayers[kept].reuse(for: elements[kept]) { kept += 1 }
-        if kept != elements.count || kept != mountedLayers.count {
-            replaceLayers(after: kept, with: elements.dropFirst(kept), factory: factory)
-        }
+        if kept != elements.count || kept != mountedLayers.count { replaceLayers(after: kept, with: elements.dropFirst(kept), factory: factory) }
         let theme = documentTheme
         for mounted in mountedLayers where mounted.isCurrent { place(mounted, theme: theme, collecting: collecting) }
     }
@@ -200,9 +198,8 @@ extension LoomView {
     private func replaceLayers(after kept: Int, with elements: ArraySlice<Element>, factory: LoomHostedLayerFactory) {
         let previous = mountedLayers.dropFirst(kept)
         var displaced = Dictionary(uniqueKeysWithValues: previous.map { (ObjectIdentifier($0.element), $0) })
-        var shown: [LoomMountedLayer] = []
+        var shown = Array(mountedLayers.prefix(kept))
         shown.reserveCapacity(kept + elements.count)
-        shown.append(contentsOf: mountedLayers.prefix(kept))
         for element in elements {
             let id = ObjectIdentifier(element)
             if let known = displaced[id], known.reuse(for: element) { displaced[id] = nil; shown.append(known); continue }
@@ -280,7 +277,7 @@ extension LoomView {
         return LoomHostedPlayback.shows(element, in: area) { $0 === element ? mounted.view.frame : rect(of: $0) }
     }
 
-    private func place(_ mounted: LoomMountedLayer, theme: LoomTheme, collecting: Bool = false) {
+    func place(_ mounted: LoomMountedLayer, theme: LoomTheme, collecting: Bool = false, moving: Bool = false) {
         guard let layer = mounted.layer else { return }
         let element = mounted.element, posed = posedLayer(of: element), size = posed.size, frame = posed.frame
         if house(mounted.view, of: element) { mounted.view.syncHost() }
@@ -292,6 +289,7 @@ extension LoomView {
         mounted.view.frame = frame
         followOpacity(mounted.view, of: element)
         let bounds = CGRect(origin: .zero, size: size), scale = themeScale, previous = mounted.size
+        if moving, previous == size, layer.contentsScale == scale { return }
         mounted.size = size
         mounted.view.hosted.frame = bounds
         (mounted.view.hosted.contentsScale, layer.contentsScale) = (scale, scale)

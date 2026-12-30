@@ -117,14 +117,23 @@ final class DesktopStageTests: LayerWindowTestCase {
         }
     }
 
-    func testChangingOneMediaFieldOnlySendsThatField() throws {
+    private final class Film: LoomHostedArtwork {
+        var placements = 0
+        override func arrange(_ element: Element, size: CGSize, scale: CGFloat, theme: LoomTheme) { placements += 1 }
+    }
+
+    private func showFilm() throws -> (DesktopStage, LoomView, Screen, Film) {
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
-        let layer = SimpleLayer()
-        layer.backgroundColor = .white
-        let (stage, view, _) = try slotted("Media(\"film\").frame(width: 40, height: 40)") { _ in LoomHostedArtwork(layer) }
+        let film = Film()
+        film.layer.backgroundColor = .white
+        let (stage, view, _) = try slotted("Media(\"film\").frame(width: 40, height: 40)") { _ in film }
         drawFrames(of: stage)
-        let page = try XCTUnwrap(view.surface as? Screen), slot = try XCTUnwrap(page.inLayers.values.first)
-        layer.backgroundColor = .black
+        return (stage, view, try XCTUnwrap((view.surface as? Screen)?.inLayers.values.first), film)
+    }
+
+    func testChangingOneMediaFieldOnlySendsThatField() throws {
+        let (stage, view, slot, film) = try showFilm()
+        film.layer.backgroundColor = .black
         stage.arrange(in: view.bounds.size, scale: 1, time: 2)
         let next = try XCTUnwrap(slot.updates["views"])
         let ops = try XCTUnwrap(slot.layerPatches(next))
@@ -137,9 +146,9 @@ final class DesktopStageTests: LayerWindowTestCase {
         slot.runtime.set("views", prior)
         slot.takeUpdates()
         XCTAssertEqual(slot.runtime.value(of: "views"), next)
-        layer.backgroundColor = .white
+        film.layer.backgroundColor = .white
         stage.arrange(in: view.bounds.size, scale: 1, time: 3)
-        layer.backgroundColor = .black
+        film.layer.backgroundColor = .black
         stage.arrange(in: view.bounds.size, scale: 1, time: 4)
         XCTAssertEqual(slot.layerPatches(try XCTUnwrap(slot.updates["views"])), [])
         slot.takeUpdates()
@@ -147,15 +156,10 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testUnchangedMediaLayersDoNotSendTheirRecordsAgain() throws {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
-        let layer = SimpleLayer()
-        layer.backgroundColor = .white
-        let (stage, view, _) = try slotted("Media(\"film\").frame(width: 40, height: 40)") { _ in LoomHostedArtwork(layer) }
-        drawFrames(of: stage)
-        let page = try XCTUnwrap(view.surface as? Screen), slot = try XCTUnwrap(page.inLayers.values.first)
+        let (stage, view, slot, film) = try showFilm()
         stage.arrange(in: view.bounds.size, scale: 1, time: 1)
         XCTAssertNil(slot.updates["views"])
-        layer.backgroundColor = .black
+        film.layer.backgroundColor = .black
         stage.arrange(in: view.bounds.size, scale: 1, time: 2)
         XCTAssertNotNil(slot.updates["views"])
         stage.draw(in: view.bounds.size, at: 3)
@@ -164,15 +168,14 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testSettledMediaLayerInARustPageRequestsNoFurtherFrame() throws {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
-        let host = TestRenderWindow(), layer = SimpleLayer()
-        layer.backgroundColor = .white
+        let host = TestRenderWindow()
         try host.perform {
-            let (stage, view, _) = try slotted("Media(\"film\").frame(width: 40, height: 40)") { _ in LoomHostedArtwork(layer) }
-            drawFrames(of: stage)
-            let page = try XCTUnwrap(view.surface as? Screen), slot = try XCTUnwrap(page.inLayers.values.first)
+            let (stage, view, slot, film) = try showFilm()
+            let page = try XCTUnwrap(view.surface as? Screen)
             XCTAssertTrue(page.drawsRustPage)
-            host.redraws = 0
+            (host.redraws, film.placements) = (0, 0)
+            for _ in 0..<100 { view.mountMedia(collecting: true) }
+            XCTAssertEqual(film.placements, 0)
             stage.draw(in: view.bounds.size, at: 1)
             XCTAssertTrue(page.inLayers.values.first === slot)
             XCTAssertEqual(host.redraws, 0)
