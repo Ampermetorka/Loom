@@ -1451,7 +1451,7 @@ fn page_drives_a_gear_and_pulley_and_reports_a_broken_link_once() {
     for _ in 0..120 {
         scene.frame_session(&session, 1, root, 1. / 60., [96.; 2], &mut NoPhysics, &mut Rest).unwrap();
         for event in scene.take_events() {
-            if let SceneEvent::JointBreak(name, impulse) = event {
+            if let SceneEvent::Break(name, "joint", impulse) = event {
                 assert_eq!(name, "weight");
                 assert!(impulse >= 0.0001);
                 breaks += 1;
@@ -1470,6 +1470,35 @@ fn page_drives_a_gear_and_pulley_and_reports_a_broken_link_once() {
     assert!((a.spin[1] + 2. * b.spin[1]).abs() <= 0.2);
     assert!(c.position[1] < 1.8);
     assert!((c.position[1] + 2. * d.position[1] - 6.).abs() <= 0.04);
+}
+
+#[test]
+fn a_broken_body_leaves_the_picture_with_its_parts_until_a_reset() {
+    let document = compile(
+        r#"Scene3D(gravity: [0, -10, 0]) {
+            Mesh(.box).size([5, 0.3, 5]).body3d(.static)
+            Group {
+                Mesh(.box).size(0.4)
+                Mesh(.sphere).size(0.4).position([0, 0.4, 0])
+            }.position([0, 1.5, 0]).body3d(.breakable, breakImpulse: 0.01).id("crate")
+        }.frame(width: 96, height: 96)"#,
+    );
+    let session = Session::open(
+        decode(&document, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    ).unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut scene = DocumentScene::new(Trust::App);
+    let drawn = |scene: &mut DocumentScene, frames: usize| {
+        (0..frames).map(|_| {
+            scene.frame_session(&session, 1, root, 1. / 60., [96.; 2], &mut NoPhysics, &mut Rest).unwrap().picture.instances.len()
+        }).last().unwrap()
+    };
+    assert_eq!(drawn(&mut scene, 1), 3);
+    assert_eq!(drawn(&mut scene, 90), 1);
+    assert!(scene.world_action(session.values(), "g3d.reset", &[]));
+    assert_eq!(drawn(&mut scene, 1), 3);
+    assert_eq!(drawn(&mut scene, 90), 1);
 }
 
 #[test]

@@ -274,9 +274,6 @@ impl DocumentScene {
         for (a, b) in reports.sensors.drain(..) {
             events.push(SceneEvent::Sensor(self.name_of(&snapshot, a).into(), self.name_of(&snapshot, b).into()));
         }
-        for (owner, amount) in reports.broken.drain(..) {
-            events.push(SceneEvent::JointBreak(self.name_of(&snapshot, owner).into(), f64::from(amount)));
-        }
         for id in reports.arrivals.drain(..) {
             events.push(SceneEvent::Arrive(self.name_of(&snapshot, id).into()));
         }
@@ -287,6 +284,9 @@ impl DocumentScene {
             };
             let bodies = bodies.into_iter().map(|id| id.and_then(name).unwrap_or_default()).collect();
             events.push(SceneEvent::Physics { handler, bodies, impulse: impulse.map(f64::from) });
+        }
+        for (owner, kind, amount) in reports.broken.drain(..) {
+            events.push(SceneEvent::Break(self.name_of(&snapshot, owner).into(), kind, f64::from(amount)));
         }
         events.append(&mut self.driver.deformables.notes.events);
         if settled { events.push(SceneEvent::Settled); }

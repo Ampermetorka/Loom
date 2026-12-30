@@ -39,6 +39,13 @@ impl Notes {
         }
     }
 
+    fn tear(&mut self, key: u64, edges: usize) {
+        if edges > 0 && self.events.len() < 16 {
+            let name = self.names.get(&key).cloned().unwrap_or_default();
+            self.events.push(SceneEvent::Break(name, "edge", edges as f64));
+        }
+    }
+
     fn wake(&mut self, key: u64, body: &mut ParticleBody) {
         if body.sleeping {
             self.add("physicsWake3d", None, key);
@@ -323,17 +330,21 @@ impl Deformables {
                     .cloned()
                     .collect();
                 let blocks = ParticleObstacles::new(&colliders, b.radius);
+                let mut torn = 0;
                 for _ in 0..steps {
+                    if b.sleeping { break; }
                     b.step_with(
                         V3::from_array(self.gravity),
                         |_, _| V3::ZERO,
                         |p, prev, _| contacts.project(blocks.project(p, prev)),
                     );
+                    torn += b.torn;
                 }
                 live.inside.track(b, &sensors, |sensor, entered| {
                     let handler = if entered { "physicsSensorEnter3d" } else { "physicsSensorExit3d" };
                     self.notes.add(handler, Some(sensor), key);
                 });
+                self.notes.tear(key, torn);
                 if b.sleeping {
                     self.notes.add("physicsSleep3d", None, key);
                 }

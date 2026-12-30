@@ -111,7 +111,7 @@ impl Constraints {
         broken.sort_unstable_by_key(|b| b.0);
         for (handle, owner, amount) in broken {
             world.destroy_joint(handle);
-            if reports.broken.len() < 16 { reports.broken.push((owner, amount)); }
+            reports.note_break(owner, "joint", amount);
         }
     }
 

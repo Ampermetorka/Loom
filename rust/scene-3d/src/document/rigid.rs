@@ -158,6 +158,10 @@ impl Record<'_> {
         (body, shape)
     }
 
+    fn threshold(self, kind: &str) -> f32 {
+        self.float("breakImpulse", if kind == "breakable" { 1. } else { 0. }).clamp(0., 1e6)
+    }
+
     fn mass_properties(self) -> (Option<f32>, Option<V3>) {
         let mass = self.get("mass")
             .and_then(|v| self.values.double(v))
@@ -197,6 +201,7 @@ impl Record<'_> {
         Some(Spec {
             character,
             drag: body_type == BodyType::Dynamic && r.boolean("drag", false),
+            breaks: r.threshold(kind),
             suspension,
             mass,
             inertia,
@@ -445,7 +450,7 @@ impl BodySetup {
             "kinematic" | "character" => BodyType::Kinematic,
             _ => BodyType::Dynamic,
         };
-        let threshold = r.float("breakImpulse", if kind == "breakable" { 1. } else { 0. }).clamp(0., 1e6);
+        let threshold = r.threshold(kind);
         let contacts = self.contacts || threshold > 0.;
         let (mut def, mut shape) = r.body_settings(ty, kind, self.character, limits.max_restitution, contacts);
         let [x, y, z, w] = self.rotation;

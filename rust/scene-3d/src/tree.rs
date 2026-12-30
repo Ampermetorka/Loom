@@ -214,6 +214,7 @@ struct Tween {
 struct Tables {
     bodies: rigid::Bodies,
     driven: std::collections::HashMap<Id, Matrix>,
+    broken: std::collections::HashMap<Id, rigid::Spec>,
     physics_awake: bool,
     authored: std::collections::HashMap<u64, Id>,
     keys: Vec<Option<u64>>,
@@ -523,7 +524,7 @@ impl Scene {
         }
         d.advance(time);
         d.update(time as f32);
-        if d.bodies.present() {
+        if d.bodies.present() || !d.broken.is_empty() {
             let mut bodies = std::mem::take(&mut d.bodies);
             bodies.advance(d, self.trust, dt, time as f32);
             d.bodies = bodies;
@@ -964,7 +965,7 @@ impl Tables {
                 } else {
                     multiply(self.placed[p].world, local)
                 };
-                let shown = n.visible && (p == NONE || self.placed[p].shown);
+                let shown = n.visible && !self.broken.contains_key(&id) && (p == NONE || self.placed[p].shown);
                 let out = &mut self.placed[k];
                 out.world = world;
                 out.shown = shown;

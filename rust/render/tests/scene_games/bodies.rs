@@ -369,6 +369,115 @@ fn a_car_rests_on_its_wheels_drives_turns_and_brakes() {
 }
 
 #[test]
+fn a_breakable_body_breaks_and_its_sensor_hears_it_leave() {
+    let bytes = compile(
+        r#"
+import g3d
+state entered = false
+state exited = false
+state broke = false
+state impact = 0
+state around = []
+on look() { around = g3d.regionQuery(-2, -1, -2, 2, 3, 2) }
+on physicsSensorEnter3d(a, b) { if a == "gate" && b == "ball" { entered = true } }
+on physicsSensorExit3d(a, b) { if a == "gate" && b == "ball" { exited = true } }
+on physicsBreak3d(a, kind, value) { if a == "ball" { broke = true } }
+on physicsContactImpulse3d(a, b, value) { impact = value }
+Scene3D(gravity: [0, -10, 0], shadows: false) {
+    Mesh(.box).size([5, 0.3, 5]).position([0, -0.15, 0]).body3d(.static).id("floor")
+    Mesh(.box).size([3, 0.2, 3]).position([0, 1.5, 0]).visible(false).body3d(.sensor).id("gate")
+    Mesh(.sphere).size(0.6).position([0, 3, 0]).body3d(.breakable, breakImpulse: 0.01).id("ball")
+}.frame(width: 400, height: 320)
+"#,
+    );
+    let mut game = Game::sized(&bytes, Trust::App, 440., 460.);
+    game.run(180);
+    assert_eq!(["entered", "exited", "broke"].map(|name| game.state(name)), [Flag(true), Flag(true), Flag(true)]);
+    assert!(game.state("impact").number() > 0.);
+    assert_eq!(game.body("ball"), Nil);
+    game.send("look", &[]);
+    assert_eq!(heard(&game, "around"), ["floor", "gate"]);
+}
+
+#[test]
+fn a_breakable_body_without_a_limit_breaks_at_one() {
+    let bytes = compile(
+        r#"
+state log = []
+state ticks = 0
+on fixedTick(dt) { ticks += 1 }
+on physicsBreak3d(id, kind, amount) { log = log + ["\(id) \(kind) \(amount >= 1)"] }
+Scene3D(gravity: [0, -10, 0]) {
+    Mesh(.box).size([9, 0.3, 5]).position([0, -0.15, 0]).body3d(.static).id("floor")
+    Mesh(.box).size(1).position([2, 2, 0]).body3d(.breakable).id("vase")
+    Mesh(.box).size(0.3).position([-2, 0.5, 0]).body3d(.breakable).id("cup")
+}.frame(width: 400, height: 320)
+"#,
+    );
+    let mut game = Game::sized(&bytes, Trust::App, 440., 460.);
+    game.run(120);
+    assert!(game.state("ticks").number() > 100.);
+    assert_eq!(heard(&game, "log"), ["vase body true"]);
+    assert_eq!(game.body("vase"), Nil);
+    near(game.at("cup")[1], 0.15, 0.02);
+}
+
+#[test]
+fn a_broken_body_comes_back_with_a_reset_and_with_a_new_limit() {
+    let bytes = compile(
+        r#"
+state limit = 0.01
+state log = []
+on physicsBreak3d(id, kind, amount) { log = log + ["\(id) \(kind) \(amount > 0.01)"] }
+Scene3D(gravity: [0, -10, 0]) {
+    Mesh(.box).size([5, 0.3, 5]).position([0, -0.15, 0]).body3d(.static).id("floor")
+    Mesh(.sphere).size(0.6).position([0, 2, 0]).body3d(.dynamic, breakImpulse: limit).id("ball")
+}.frame(width: 400, height: 320)
+"#,
+    );
+    let mut game = Game::sized(&bytes, Trust::App, 440., 460.);
+    game.run(1);
+    near(game.at("ball")[1], 2., 0.05);
+    game.run(120);
+    assert_eq!(game.body("ball"), Nil);
+    assert_eq!(heard(&game, "log"), ["ball body true"]);
+    game.tell("g3d.reset", &[]);
+    game.run(2);
+    near(game.at("ball")[1], 2., 0.05);
+    game.run(120);
+    assert_eq!(game.body("ball"), Nil);
+    assert_eq!(heard(&game, "log"), ["ball body true"; 2]);
+    game.set("limit", Input::Int(1000));
+    game.run(3);
+    near(game.at("ball")[1], 2., 0.05);
+    game.run(120);
+    near(game.at("ball")[1], 0.3, 0.05);
+    assert_eq!(heard(&game, "log").len(), 2);
+}
+
+#[test]
+fn a_cloth_tells_how_many_threads_it_tore() {
+    let bytes = compile(
+        r#"
+state torn = 0
+state others = 0
+on physicsBreak3d(id, kind, amount) { if id == "sail" && kind == "edge" { torn += amount } else { others += 1 } }
+Scene3D(gravity: [0, 0, 0]) {
+    Mesh(.plane).size([2, 1, 2]).body3d(.cloth, pinned: .left, tear: 1.2).id("sail")
+}.frame(width: 400, height: 320)
+"#,
+    );
+    let mut game = Game::sized(&bytes, Trust::App, 440., 460.);
+    game.run(30);
+    near(game.state("torn").number(), 0., 0.);
+    game.tell("g3d.setVelocity", &along("sail", 60));
+    game.run(30);
+    let torn = game.state("torn").number();
+    assert!(torn >= 1. && torn.fract() == 0., "{torn}");
+    assert_eq!(game.state("others"), Whole(0));
+}
+
+#[test]
 fn a_soft_body_crosses_an_invisible_sensor() {
     let bytes = compile(
         r#"

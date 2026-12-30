@@ -31,6 +31,7 @@ pub(crate) enum Form {
 pub(crate) struct Spec {
     pub character: Option<character::Settings>,
     pub drag: bool,
+    pub breaks: f32,
     pub suspension: Option<Suspension>,
     pub mass: Option<f32>,
     pub inertia: Option<V3>,
@@ -77,7 +78,7 @@ pub(crate) struct Reports {
     pub collisions: Vec<(Id, Id, f32)>,
     pub sensors: Vec<(Id, Id)>,
     pub arrivals: Vec<Id>,
-    pub broken: Vec<(Id, f32)>,
+    pub broken: Vec<(Id, &'static str, f32)>,
     pub settled: bool,
 }
 
@@ -86,6 +87,10 @@ impl Reports {
         if self.notes.len() < 16 && self.heard.contains(&handler) {
             self.notes.push(Note { handler, bodies: bodies.to_vec(), impulse });
         }
+    }
+
+    fn note_break(&mut self, id: Id, kind: &'static str, impulse: f32) {
+        if self.broken.len() < 16 { self.broken.push((id, kind, impulse)); }
     }
 
     fn collect(&mut self, world: &World, live: &[Live]) {
@@ -573,11 +578,9 @@ impl Scene {
     }
 
     pub fn step_physics(&mut self) {
-        let bodies = &mut self.data.bodies;
-        if let (Some(world), Some(clock)) = (&mut bodies.world, &bodies.clock) {
-            Bodies::step(world, &mut bodies.constraints, &mut bodies.live, &mut bodies.reports, bodies.grab.as_ref(), &mut bodies.vehicles, clock.dt() as f32);
-            bodies.reports.collect(world, &bodies.live);
-        }
+        let mut bodies = std::mem::take(&mut self.data.bodies);
+        bodies.run(&mut self.data);
+        self.data.bodies = bodies;
     }
 
     pub(crate) fn reset_bodies(&mut self) {
@@ -597,6 +600,9 @@ impl Scene {
                     d.queue(i);
                 }
             }
+        }
+        for id in std::mem::take(&mut d.broken).into_keys() {
+            if let Some(i) = d.resolve(id) { d.queue(i); }
         }
         d.physics_awake = false;
         d.bodies.reports = Reports::default();
@@ -908,8 +914,53 @@ impl Bodies {
         constraints.check_breaks(world, reports);
     }
 
+    fn run(&mut self, t: &mut Tables) {
+        let (Some(world), Some(clock)) = (self.world.as_deref_mut(), &self.clock) else { return };
+        Self::step(world, &mut self.constraints, &mut self.live, &mut self.reports, self.grab.as_ref(), &mut self.vehicles, clock.dt() as f32);
+        self.reports.collect(world, &self.live);
+        let fragile: HashMap<_, _> = self.live.iter().filter(|b| b.spec.breaks > 0.).map(|b| (b.handle, b.spec.breaks)).collect();
+        if fragile.is_empty() { return }
+        let mut broken = std::collections::BTreeMap::new();
+        world.visit_contact_impulses(|a, b, impulse| {
+            for body in [a, b] {
+                if fragile.get(&body).is_some_and(|&limit| impulse >= limit) {
+                    let worst = broken.entry(body).or_insert(impulse);
+                    *worst = worst.max(impulse);
+                }
+            }
+        });
+        if broken.is_empty() { return }
+        self.live.retain(|item| {
+            let Some(&impulse) = broken.get(&item.handle) else { return true };
+            self.reports.note_break(item.id, "body", impulse);
+            self.handles.remove(&item.key);
+            self.old_wheels.extend(self.vehicles.remove(&item.handle).iter().flat_map(Vehicle::ids));
+            if self.grab.as_ref().is_some_and(|g| g.handle == item.handle) { self.grab = None; }
+            world.destroy_body(item.handle);
+            t.driven.remove(&item.id);
+            if let Some(i) = t.resolve(item.id) {
+                t.broken.insert(item.id, item.spec);
+                t.queue(i);
+            }
+            false
+        });
+        self.constraints.prune(world, &self.handles);
+    }
+
+    fn mend(&self, t: &mut Tables) {
+        let mut broken = std::mem::take(&mut t.broken);
+        broken.retain(|&id, spec| {
+            let Some(i) = t.resolve(id) else { return false };
+            let same = t.keys[i].and_then(|key| self.specs.get(&key)) == Some(spec);
+            if !same { t.queue(i); }
+            same
+        });
+        t.broken = broken;
+    }
+
     pub(super) fn advance(&mut self, t: &mut Tables, trust: Trust, dt: f32, time: f32) {
         let stepped = std::mem::take(&mut self.stepped);
+        self.mend(t);
         if self.specs.is_empty() && self.live.is_empty() {
             return;
         }
@@ -960,7 +1011,7 @@ impl Bodies {
             false
         });
         self.constraints.prune(world, &self.handles);
-        if self.live.len() < self.specs.len() {
+        if self.live.len() + t.broken.len() < self.specs.len() {
             for i in 0..t.keys.len() {
                 let Some(key) = t.keys[i] else { continue };
                 let Some(&spec) = self.specs.get(&key) else {
@@ -1022,11 +1073,9 @@ impl Bodies {
         }
         let clock = self.clock.get_or_insert_with(|| FixedClock::new(60, 4));
         if !stepped {
-            for _ in 0..clock.advance(f64::from(dt)) {
-                Self::step(world, &mut self.constraints, &mut self.live, &mut self.reports, self.grab.as_ref(), &mut self.vehicles, clock.dt() as f32);
-                self.reports.collect(world, &self.live);
-            }
+            for _ in 0..clock.advance(f64::from(dt)) { self.run(t); }
         }
+        let (Some(world), Some(clock)) = (&self.world, &self.clock) else { return };
         let was_awake = t.physics_awake;
         t.physics_awake = self.grab.is_some();
         for item in &mut self.live {
