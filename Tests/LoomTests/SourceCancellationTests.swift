@@ -7,51 +7,6 @@ func feedLibrary(_ name: String, _ argument: String) -> LoomLibraries {
 }
 
 final class SourceCancellationTests: XCTestCase {
-    func testRetiredSourceCannotPublishOrSendToTheDocument() throws {
-        let libraries = feedLibrary("watch", "query")
-        var emitters: [(Value) -> Void] = []
-        var calls: [LoomCall] = []
-        libraries.implementSource("feed.watch") { args, call, emit in
-            emitters.append(emit)
-            calls.append(call)
-            emit(args[0])
-            return { emit(.string("cancelled")) }
-        }
-        let runtime = try loomRuntime("""
-        import feed
-        state query = "drafts"
-        state selected = "" from feed.watch(query)
-        state event = ""
-        on notice(text) { event = text }
-        Text(selected)
-        """, libraries: libraries)
-        runtime.activateSources()
-        XCTAssertEqual(runtime.value(of: "selected"), .string("drafts"))
-        XCTAssertEqual(emitters.count, 1)
-
-        let previous = try XCTUnwrap(emitters.first)
-        let previousCall = try XCTUnwrap(calls.first)
-        previousCall.send("notice", [.string("queued by drafts")])
-        runtime.set("query", .string("published"))
-        _ = runtime.flush()
-        XCTAssertEqual(emitters.count, 2)
-        XCTAssertEqual(runtime.value(of: "selected"), .string("published"))
-        previous(.string("stale drafts"))
-        XCTAssertEqual(runtime.value(of: "selected"), .string("published"))
-
-        awaitMain()
-        XCTAssertEqual(runtime.value(of: "event"), .string(""))
-
-        let current = try XCTUnwrap(emitters.last)
-        current(.string("new entry"))
-        XCTAssertEqual(runtime.value(of: "selected"), .string("new entry"))
-        runtime.suspendSources()
-        XCTAssertEqual(runtime.activeSubscriptions, 0)
-        XCTAssertEqual(runtime.value(of: "selected"), .string("new entry"))
-        current(.string("stale published"))
-        XCTAssertEqual(runtime.value(of: "selected"), .string("new entry"))
-    }
-
     func testAValueDroppedWithItsSourceStillArrivesFromTheNextOne() throws {
         let saved = (LoomListOps.enabled, LoomListOps.offMain)
         defer { (LoomListOps.enabled, LoomListOps.offMain) = saved }

@@ -137,6 +137,8 @@ mod tests {
         assert!(is_numeric_update("5 files", "60 files"));
         assert!(is_numeric_update("1.5 of 12:30", "2 of 9"));
         assert!(is_numeric_update("\u{661} a", "\u{6f2}\u{66c}3 a"));
+        assert!(is_numeric_update("الرصيد ٩٩٩", "الرصيد ١٬٠٠٠"));
+        assert!(is_numeric_update("۹", "۱۰٫۵"));
         assert!(!is_numeric_update("5 files", "5 files"));
         assert!(!is_numeric_update("5 files", "5 pages"));
         assert!(!is_numeric_update("a.b", "a,b"));

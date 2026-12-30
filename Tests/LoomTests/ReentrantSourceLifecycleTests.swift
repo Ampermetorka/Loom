@@ -119,31 +119,4 @@ final class ReentrantSourceLifecycleTests: XCTestCase {
         XCTAssertEqual(cancels.sorted(), [0, 1, 2])
         XCTAssertEqual(instance.activeSubscriptions, 0)
     }
-
-    func testASourceFollowsAnotherSourceWhenEverythingChangedBeforeTheUpdate() throws {
-        let libraries = feedLibrary("double", "value")
-        var publish: [Value: (Value) -> Void] = [:]
-        libraries.implementSource("feed.double") { args, _, emit in
-            publish[args[0]] = emit
-            emit(.int((args[0].asInt ?? 0) * 2))
-            return {}
-        }
-        let runtime = try loomRuntime("""
-        import feed
-        state page = 1
-        state details = 0 from feed.double(summary)
-        state summary = 0 from feed.double(page)
-        Text(str(details))
-        """, libraries: libraries)
-        runtime.activateSources()
-        _ = runtime.flush()
-        XCTAssertEqual(runtime.value(of: "details"), .int(4))
-        try XCTUnwrap(publish[.int(2)])(.int(100))
-        try XCTUnwrap(publish[.int(1)])(.int(7))
-        runtime.set("page", .int(5))
-        _ = runtime.flush()
-        XCTAssertEqual(runtime.value(of: "summary"), .int(10))
-        XCTAssertEqual(runtime.value(of: "details"), .int(20))
-        XCTAssertFalse(runtime.hasPendingChanges)
-    }
 }

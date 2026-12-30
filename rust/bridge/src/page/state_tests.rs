@@ -3458,6 +3458,46 @@ fn scope_tracks_the_presented_revision_and_names_within_an_occurrence() {
 }
 
 #[test]
+fn scope_belongs_to_one_live_page() {
+    let source = r#"VStack { Rect().frame(height: 10).id("label") Rect().frame(height: 10).id("label") }.id("stack")"#;
+    let a = motion_tests::test_page(source);
+    let b = motion_tests::test_page(source);
+    let surface = list(&[int(120), int(80), int(1), int(1), int(1), int(0), vec![0], int(0)]);
+    ask(a, &[text("render"), surface, list(&[])]).unwrap();
+    let observe = |page, args: &[Vec<u8>]| {
+        super::observe(page, Some(&[b"LPI1".to_vec(), list(args)].concat()))
+    };
+    let field = |bytes: &[u8], offset| u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap()) as usize;
+    let refused = |reply: crate::LoomBridgeAnswer, reason: super::Reason| {
+        assert_eq!((reply.state, reply.reason, reply.id, reply.length), (crate::REFUSED, reason as u32, 0, 0));
+    };
+    let current = read(observe(a, &[text("scope")])).unwrap();
+    let a_gen = field(&current, 0);
+    let a_rev = field(&current, 8);
+    let stack = read(observe(a, &[text("scope"), int(a_gen), int(a_rev), vec![0], text("stack")])).unwrap();
+    let stack_id = field(&stack, 24);
+    refused(observe(a, &[text("frame"), text("label")]), super::Reason::Ambiguous);
+    refused(observe(a, &[text("drawnFrame"), text("gone")]), super::Reason::Absent);
+    assert!(read(observe(a, &[text("glideOwner")])).unwrap().is_empty());
+    let b_current = read(observe(b, &[text("scope")])).unwrap();
+    assert_ne!(a_gen, field(&b_current, 0));
+    let resolved_self = read(observe(a, &[text("scope"), int(a_gen), int(a_rev), int(stack_id), vec![0]])).unwrap();
+    assert_eq!(field(&resolved_self, 24), stack_id);
+    refused(observe(b, &[text("scope"), int(a_gen), int(a_rev), int(stack_id), vec![0]]), super::Reason::Stale);
+    refused(observe(a, &[text("scope"), int(a_gen), int(a_rev), int(stack_id), text("label")]), super::Reason::Ambiguous);
+    refused(observe(a, &[text("scope"), int(a_gen), int(a_rev), int(stack_id), text("none")]), super::Reason::Absent);
+    let failed_present = ask(a, &[text("present"), int(a_gen), int(a_rev), vec![1]]).unwrap();
+    assert_eq!(field(&failed_present, 16), 0);
+    refused(observe(a, &[text("scope"), vec![2]]), super::Reason::Pending);
+    let ok_present = ask(a, &[text("present"), int(a_gen), int(a_rev), vec![2]]).unwrap();
+    assert_eq!(field(&ok_present, 16), a_rev);
+    let presented = read(observe(a, &[text("scope"), vec![2]])).unwrap();
+    assert_eq!(field(&presented, 8), a_rev);
+    assert!(crate::free(a));
+    assert!(crate::free(b));
+}
+
+#[test]
 fn source_list_edits_require_the_current_request_and_notify_once() {
     extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
     for watch in [false, true] {

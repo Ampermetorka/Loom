@@ -214,3 +214,26 @@ fn conditional_chains_have_a_separate_limit() {
     check(&chain(200), Trust::App).unwrap();
     assert!(check(&chain(1025), Trust::App).unwrap_err().ends_with("more than 1024 chained conditionals in one expression"));
 }
+
+#[test]
+fn restricted_source_size_custom_metal_and_svg_are_rejected() {
+    let oversized = format!("{}Text(\"a\")", " ".repeat((1 << 20) + 1));
+    assert!(check(&oversized, Trust::User).is_err());
+    let metal = "shader glow \"\"\"\nLOOM_COLOR_EFFECT(glow) { const device float4 *p = nullptr; return color; }\n\"\"\"\nText(\"a\")";
+    assert!(check(metal, Trust::User).is_err());
+    assert!(check("Svg(\"icons/logo.svg\")", Trust::User).is_err());
+}
+
+#[test]
+fn closures_cannot_escape_into_state_events_or_host_calls() {
+    let sources = [
+        "state callback = x => x\nText(\"\")",
+        "state c = 0\non go() { let f = x => x\n c = f }\nText(\"\")",
+        "import events\non go() { let f = x => x\n events.send(\"t\", f) }\nText(\"\")",
+        "func make() = x => x\nText(\"\")",
+        "on go() { var f = x => x }\nText(\"\")",
+    ];
+    for source in sources {
+        assert!(check(source, Trust::User).is_err(), "{source}");
+    }
+}
