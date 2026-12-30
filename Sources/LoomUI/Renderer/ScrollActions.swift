@@ -36,20 +36,6 @@ final class ScrollActions {
         if animated { movingPage = page } else { _ = page.adoptFrames(page, placed: true) }
     }
 
-    func turn(_ e: Element, _ action: Access.Action, toPercent percent: Double, in screen: Screen) {
-        let target: Value
-        switch action {
-        case .increment: target = .string("increment")
-        case .decrement: target = .string("decrement")
-        case .edit where percent.isFinite: target = .double(percent)
-        default: return
-        }
-        let page = screen.runtime
-        guard let id = e.scrollInstance, page.request([.string("turnScrollBar"), .int(Int(truncatingIfNeeded: id)), target, .double(screen.clock.now)], observing: true) != nil else { return }
-        screen.painter.scrolled = (e, screen.clock.now)
-        movingPage = page
-    }
-
     func submit(_ screen: Screen) {
         guard !requests.isEmpty, let page = screen.runtime.pageSession, let handle = page.handle else { return }
         let pending = requests

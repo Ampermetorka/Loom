@@ -38,14 +38,6 @@ struct FieldSpeech {
     }
 }
 
-extension Access {
-    func fieldText(_ e: Element) -> FieldSpeech? {
-        guard [.textField, .searchField, .tokenField].contains(e.kind), !Field.secret(e) else { return nil }
-        let own = field?.element === e ? field : nil
-        return FieldLayout(e, type, field: own, texts: texts).speech(for: own, placed: place(e))
-    }
-}
-
 extension FieldLayout {
     func speech(for field: Field?, placed: Affine) -> FieldSpeech? {
         guard !edit.text.utf8.contains(0) else { return nil }

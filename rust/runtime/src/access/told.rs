@@ -82,6 +82,7 @@ pub(crate) struct Teller<'a, 'd, P> {
     pub scene: Option<&'a Scene>,
     pub places: P,
     pub host: &'a dyn super::AccessHost,
+    pub lists_protected: bool,
 }
 
 impl<P: ToldPlaces> Teller<'_, '_, P> {
@@ -119,7 +120,9 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
                 return Ok(None);
             }
         }
-        name_by_headings(&mut rows);
+        if !self.host.defers_headings() {
+            name_by_headings(&mut rows);
+        }
         Ok(Some(rows))
     }
 
@@ -342,13 +345,15 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
         let direct = kind == Kind::Text && acts(self.session, instance, ON_TEXT_ACTION)?;
         let mut links = Vec::new();
         if kind == Kind::Text {
-            if direct && (!self.is_trusted() || crate::controls::field_capture::protected_ancestor(self.session, instance as usize)) {
+            if direct && !self.lists_protected && (!self.is_trusted() || crate::controls::field_capture::protected_ancestor(self.session, instance as usize)) {
                 return Ok(false);
             }
             if node.link.is_none() {
                 let (words, found) = linked_text(self.session, self.layout, node)?;
                 links = found;
-                if !matches!(role, ToldRole::Button | ToldRole::Slider) && trim(&words).is_empty() {
+                let secret = self.value(instance, key::SECRET_TEXT)?;
+                let silent = if self.session.values().text(secret)?.is_empty() { trim(&words).is_empty() } else { node.label.is_empty() };
+                if !matches!(role, ToldRole::Button | ToldRole::Slider) && silent {
                     let explicit = self.value(instance, key::ROLE)?;
                     let name = self.session.values().text(explicit)?;
                     if Role::named(&name).is_none() {
@@ -402,7 +407,8 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
         if kind == Kind::Text && role == ToldRole::Text && self.is_trusted() && row.link.is_none() {
             let hosted = self.tell_hosted_links(node, row, rows)?;
             let owner = if direct {
-                Some(instance)
+                let secret = self.value(instance, key::SECRET_TEXT)?;
+                self.session.values().text(secret)?.is_empty().then_some(instance)
             } else if hosted {
                 self.places.text_action_owner(instance)
                     .filter(|_| !crate::controls::field_capture::protected_ancestor(self.session, instance as usize))

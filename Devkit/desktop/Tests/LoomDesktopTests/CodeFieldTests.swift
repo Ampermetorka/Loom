@@ -198,6 +198,27 @@ final class CodeFieldTests: DesktopTextTestCase {
     func testAScreenReaderReadsAndTakesTheCells() throws {
         let secret = try super.open("VStack { CodeField(count: 4).secretField(\"code\") }")
         secret.setText("code", "1234")
-        XCTAssertEqual(secret.accessNodes().map(\.value).filter { !$0.isEmpty }, ["1234", "1", "2", "3", "4"])
+        let cells = secret.accessNodes()
+        XCTAssertEqual(cells.map(\.label), ["", "Digit 1 of 4", "Digit 2 of 4", "Digit 3 of 4", "Digit 4 of 4"])
+        XCTAssertEqual(cells.map(\.value), ["", "", "", "", ""])
+        XCTAssertEqual(cells.map { $0.allowed.contains(.focus) }, [false, true, true, true, true])
+        let told = { (sensitive: Bool) in secret.accessNodes(readsSensitive: sensitive).map { "\(($0.part, $0.role, $0.frame, $0.label, $0.value, $0.help, $0.enabled, $0.allowed.rawValue))" } }
+        for sensitive in [false, true] {
+            let answers = ["", "12", "1234"].map { typed in
+                secret.setText("code", typed)
+                secret.frame(size, scale: 1, time: 0)
+                XCTAssertEqual(secret.secretField("code").text, typed)
+                return told(sensitive)
+            }
+            XCTAssertEqual(answers[0].count, 5)
+            XCTAssertEqual(answers[0], answers[1])
+            XCTAssertEqual(answers[0], answers[2])
+            XCTAssertFalse(answers[2].joined().contains("1234"))
+        }
+        secret.perform(secret.accessNodes()[3], .focus, value: .nan, text: "")
+        secret.frame(size, scale: 1, time: 1)
+        XCTAssertEqual(secret.accessNodes().map(\.focused), [false, false, false, true, false])
+        let plain = try super.open("state code = \"1234\"\nVStack { CodeField(count: 4, text: $code) }")
+        XCTAssertEqual(plain.accessNodes().map(\.value).filter { !$0.isEmpty }, ["1234", "1", "2", "3", "4"])
     }
 }

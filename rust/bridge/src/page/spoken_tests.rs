@@ -130,7 +130,7 @@ fn node(screen: &mut Pointer, host: &impl AccessHost) -> Option<AccessNode> {
 }
 
 fn guarded_role(source: &str) -> Option<u8> {
-    node(&mut open(source, Trust::User), &Spoken(false, None)).map(|node| node.role as u8)
+    node(&mut open(source, Trust::User), &Spoken(false, None, None)).map(|node| node.role as u8)
 }
 
 #[track_caller]
@@ -220,7 +220,7 @@ fn press_actions_are_offered_only_in_trusted_documents() {
 
 #[test]
 fn links_decide_the_role_of_a_text() {
-    let read = |screen: &mut Pointer| node(screen, &Spoken(false, None)).map(|node| (node.role, node.link)).unwrap();
+    let read = |screen: &mut Pointer| node(screen, &Spoken(false, None, None)).map(|node| (node.role, node.link)).unwrap();
     let text = |text: &str| open(&around(&format!(r#"Text("{text}").markdown()"#)), Trust::App);
     for (words, role, target) in [
         ("[Terms](terms)", Link, Some("terms")),
@@ -235,7 +235,7 @@ fn links_decide_the_role_of_a_text() {
     assert_eq!(read(&mut open(&around(r#"Text("[Terms](terms)").markdown().onTap { }"#), Trust::App)), (Group, None));
     let mut field = open(&around(r#"TextField("Name", text: $name).markdown()"#), Trust::App);
     field.set(NAME, Input::Text("[Terms](terms)"));
-    assert_eq!(node(&mut field, &Spoken(false, None)).unwrap().value.unwrap(), "[Terms](terms)");
+    assert_eq!(node(&mut field, &Spoken(false, None, None)).unwrap().value.unwrap(), "[Terms](terms)");
     assert_eq!(read(&mut field), (TextField, None));
 }
 
@@ -303,6 +303,83 @@ fn secret_text_is_read_only_by_a_screen_reader() {
         let read = node(&mut screen, &Reader { sensitive, secret, ..Reader::default() });
         assert_eq!(read.as_ref().map(|node| &*node.label), label, "{sensitive} {secret:?}");
     }
+}
+
+#[test]
+fn a_secure_or_secret_input_is_never_told_or_spoken() {
+    let typed = "zq7-typed-zq7";
+    let holds = |bytes: &[u8], text: &str| bytes.windows(text.len()).any(|at| at == text.as_bytes());
+    for (entry, is_read) in [("", true), (".secure()", false), (r#".secretField("pin")"#, false), (r#".secure().secretField("pin")"#, false)] {
+        let names: &[&str] = if entry.contains("secretField") { &["pin", "other"] } else { &[] };
+        let field = |name: &str| if names.is_empty() {
+            format!(r#"TextField("Password", text: $code){entry}"#)
+        } else {
+            format!(r#"TextField("Password"){}"#, entry.replace("pin", name))
+        };
+        let source = format!("state code = \"{typed}\"\nVStack {{ HStack {{ Text(\"Code\"); {} }}.onTap {{ emit(\"open\") }}; {} }}", field("pin"), field("other"));
+        for sensitive in [false, true] {
+            let id = hosted_document(&document(&source), 1);
+            for &name in names {
+                let written = super::queries::query(id, &[Input::Text("secretField"), Input::Text(name), Input::Text(typed)]);
+                assert_eq!(written, Some(vec![1]), "{entry} {name}");
+                let kept = super::queries::query(id, &[Input::Text("secretField"), Input::Text(name)]).unwrap();
+                assert_eq!(kept, [&(typed.len() as u32).to_le_bytes()[..], typed.as_bytes()].concat(), "{entry} {name}");
+            }
+            let bounds = ControlRect { width: 320., height: 480., ..Default::default() };
+            let spoken = spoken_tree(id, sensitive, SpokenSurface { bounds, slide: u32::MAX, shown: 0. }, f64::NAN, f64::NAN, u64::MAX);
+            let told = super::told(id, sensitive, Frame { x: 0., y: 0., width: 320., height: 480. });
+            for (path, answer) in [("spoken", spoken), ("told", told)] {
+                assert_eq!(answer.state, crate::DONE);
+                let bytes = crate::find::<Vec<u8>>(answer.id).unwrap();
+                assert_eq!(holds(&bytes, "Password"), sensitive || path == "told" || !entry.contains("secretField"), "{entry} {sensitive} {path}");
+                assert_eq!(holds(&bytes, typed), is_read, "{entry} {sensitive}");
+                assert!(crate::free(answer.id));
+            }
+            assert!(crate::free(id));
+        }
+    }
+}
+
+#[test]
+fn a_secret_page_still_leaves_protected_content_out_of_the_spoken_tree_without_a_screen_reader() {
+    let source = document(r#"VStack { Text("Public"); TextField("Password").secretField("pin"); VStack { Text("Guarded") }.preventsCapture(); Text("Action").onTextAction { }.preventsCapture() }"#);
+    let holds = |bytes: &[u8], text: &str| bytes.windows(text.len()).any(|at| at == text.as_bytes());
+    let bounds = ControlRect { width: 320., height: 480., ..Default::default() };
+    for sensitive in [false, true] {
+        let id = hosted_document(&source, 1);
+        let answer = spoken_tree(id, sensitive, SpokenSurface { bounds, slide: u32::MAX, shown: 0. }, f64::NAN, f64::NAN, u64::MAX);
+        assert_eq!(answer.state, crate::DONE);
+        let bytes = crate::find::<Vec<u8>>(answer.id).unwrap();
+        assert!(holds(&bytes, "Public"), "{sensitive}");
+        for word in ["Password", "Guarded", "Action"] {
+            assert_eq!(holds(&bytes, word), sensitive, "{word} {sensitive}");
+        }
+        assert!(crate::free(answer.id));
+        assert!(crate::free(id));
+    }
+}
+
+#[test]
+fn a_private_text_is_told_as_the_placeholder_its_reader_listed() {
+    let filler = "long words ".repeat(400);
+    let source = document(&format!(r#"VStack {{ Text("Phrase"); Button("Open") {{ emit("a") }}; Button("Open") {{ emit("b") }}; HStack {{ Text("{filler}"); Text("").secretText("word").id("view"); Text("{filler}") }}.onTap {{ emit("c") }}; Text("").secretText("word").id("alone") }}"#));
+    let holds = |bytes: &[u8], text: &str| bytes.windows(text.len()).any(|at| at == text.as_bytes());
+    let id = hosted_document(&source, 1);
+    let [view, alone] = ["view", "alone"].map(|name| find::<PageHandle>(id).unwrap().lock().unwrap().as_ref().unwrap().page.named_instance(name).unwrap());
+    let area = Frame { x: 0., y: 0., width: 320., height: 4_000. };
+    let nonce = 0x0123_4567_89ab_cdef_u64;
+    let listed = [(nonce >> 32) as u32, nonce as u32, view, alone];
+    let [first, second] = [view, alone].map(|instance| format!("\u{e000}{nonce}.{instance}\u{e001}"));
+    for (sensitive, recited, is_told) in [(true, &listed[..], true), (false, &listed[..], false), (true, &listed[..0], false)] {
+        let answer = super::accessibility_in(id, sensitive, area, recited);
+        assert_eq!(answer.state, crate::DONE);
+        let bytes = crate::find::<Vec<u8>>(answer.id).unwrap();
+        assert_eq!(holds(&bytes, &first), is_told, "{sensitive} {recited:?}");
+        assert_eq!(holds(&bytes, &second), is_told, "{sensitive} {recited:?}");
+        assert_eq!(holds(&bytes, "Phrase, Open"), recited.is_empty(), "{sensitive} {recited:?}");
+        assert!(crate::free(answer.id));
+    }
+    assert!(crate::free(id));
 }
 
 #[test]
@@ -432,7 +509,7 @@ fn a_scroll_area_reads_how_far_it_is_scrolled() {
         let mut screen = open(&format!(r#"ZStack(alignment: .topLeading) {{ {view}.id("view") }}"#), Trust::App);
         let (phase, momentum) = (Phase::None, Phase::None);
         screen.send(&[Touch::Wheel { point: at(10., 10.), dx, dy, phase, momentum, precise: true, modifiers: 0, inverted: false }]);
-        let area = node(&mut screen, &Spoken(false, None)).map(|node| (node.role, node.number.unwrap()));
+        let area = node(&mut screen, &Spoken(false, None, None)).map(|node| (node.role, node.number.unwrap()));
         assert_eq!(area, read.map(|percent| (ScrollArea, percent)), "{view}");
     }
 }
@@ -526,7 +603,7 @@ fn pressed(id: u64, label: &str) {
     let handle = find::<PageHandle>(id).unwrap();
     let mut guard = handle.lock().unwrap();
     let live = guard.as_mut().unwrap();
-    let rows = live.page.told(&Spoken(true, None), loom_runtime::model::Frame { x: 0., y: 0., width: 320., height: 480. }, &mut live.metrics).unwrap().unwrap();
+    let rows = live.page.told(&Spoken(true, None, None), loom_runtime::model::Frame { x: 0., y: 0., width: 320., height: 480. }, &mut live.metrics).unwrap().unwrap();
     let instance = rows.iter().find(|row| row.label == label).unwrap().instance;
     let shown = live.page.snapshot().unwrap();
     let row = shown.access.iter().position(|node| node.instance == instance).unwrap() as u32;

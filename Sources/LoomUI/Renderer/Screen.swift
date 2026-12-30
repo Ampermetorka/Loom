@@ -575,7 +575,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public static var speller: LoomSpellingChecker?
     #endif
     var wasActive = false
-    private var adjusted: TimeEntry?
     package var gestures = LoomGestureState()
     private var pressedToken: (hit: TokenList.Hit, keepsFocus: Bool)?
     private var passed = false
@@ -974,7 +973,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #if LOOM_PORTABLE
         if drawsRustPage { checkReorder() }
         guard drawRustPage(size, scale: scale, time: time, canvas: canvas) else { return }
-        adjusted = nil
         finishRustPage(at: time, on: canvas)
         #endif
     }
@@ -2778,8 +2776,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func layer(_ e: Element) -> Affine { place(painter.layer(e), of: e) }
 
-    func stableLayer(_ e: Element) -> Affine { layer(e) }
-
     private func place(_ own: Affine, of e: Element) -> Affine {
         var pose = own, child = e
         while let x = child.parent {
@@ -3172,10 +3168,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func token(_ e: Element, at local: CGPoint) -> TokenList.Hit? { e.kind == .tokenField && !e.style.disabled ? type.tokens(e).hit(local, in: e) : nil }
 
-    private func token(_ node: Access.Node) -> UInt32? {
-        node.element.kind == .tokenField ? type.tokens(node.element).tokens.first { $0.part == node.part && $0.title == node.label }?.part : nil
-    }
-
     private func choose(_ token: UInt32, of e: Element) {
         focus(e)
         guard let field = painter.field, field.element === e else { return }
@@ -3480,14 +3472,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func pickCell(_ e: Element, _ field: Field, at p: CGPoint) {
         guard let cell = inside(p, of: e).flatMap({ Self.codeCell(of: e, at: $0) }) else { return }
         placeCode(e, field, at: cell)
-    }
-
-    private func focus(_ e: Element, cell: Int) {
-        focus(e)
-        guard let field = painter.field, field.element === e, cell < Field.limit(e) else { return }
-        settle(field)
-        placeCode(e, field, at: cell)
-        refresh(field)
     }
 
     private func typeCode(_ text: String, into field: Field, element e: Element, pasting: Bool = false) {
@@ -3889,7 +3873,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let current = focused ?? painter.field?.element ?? painter.timeEntry?.element ?? spoken, shown = placement.bounds(CGRect(origin: .zero, size: size))
         let mark = isEmbedded ? hostMark(in: area?.intersection(shown) ?? shown) : nil
         if isAccessibilityHidden, let mark { return [mark] }
-        var nodes = rustNodes(readsSensitive: readsSensitive, in: area?.intersection(shown) ?? shown) ?? access(current, readsSensitive: readsSensitive).nodes(runtime.root, in: area?.intersection(shown) ?? shown)
+        var nodes = rustNodes(readsSensitive: readsSensitive, in: area?.intersection(shown) ?? shown)
         if let takesAccess = accessHitTest() {
             for index in nodes.indices where nodes[index].screen === self && !nodes[index].frame.isEmpty && !takesAccess(CGPoint(x: nodes[index].frame.midX, y: nodes[index].frame.midY)) { nodes[index].frame = .zero }
         }
@@ -3924,104 +3908,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func perform(_ node: Access.Node, _ action: Access.Action, value: Double, text: String) {
         guard node.panel === openPanel else { return }
         if node.owner != nil { return performHosted(node, action, value: value, text: text) }
-        if node.panel != nil {
-            if node.enabled || action == .reveal { node.act?(action, value, text) }
-            return requestHostFrame(257)
-        }
-        wakeHostedPage()
-        let e = node.element, s = e.style
-        guard LoomFocusTraversal.isVisible(e, in: runtime, forTab: false), !isBusy(e) else { return }
-        requestHostFrame(258)
-        if let hit = node.textAction { return perform(action, on: hit, of: e) }
-        if action == .reveal {
-            if e.kind == .tokenField {
-                let token = token(node)
-                guard token != nil || node.part == 0 else { return }
-                type.tokens(e).reveal(token, in: e)
-            }
-            if e.kind == .segments, node.role == .radioButton {
-                if painter.scrollsTitles(e) { painter.strip(e).reveal(Int(node.part)) }
-                return reveal(e, segmentFrames(of: e).dropFirst(Int(node.part)).first)
-            }
-            let links = node.role == .link && node.part > 0 ? type.links(e).map(\.frame) : [], index = Int(node.part) - 1
-            return reveal(e, links.indices.contains(index) ? links[index] : nil)
-        }
-        if node.part == Access.scrollPart { return s.disabled ? () : scrollActions.turn(e, action, toPercent: value, in: self) }
-        if action == .press || action == .menu, node.enabled, !s.disabled, !hostShows(e) { return }
-        if let link = node.link, action == .press {
-            guard node.enabled, !s.disabled else { return }
-            return open(e, link)
-        }
-        guard !s.disabled || action == .named || (action == .press && s.onTap != nil) else { return }
-        if e.kind == .timePicker { return adjust(e, Int(node.part) - 1, action, to: value) }
-        if e.kind == .codeField { return action == .focus && node.part > 0 ? focus(e, cell: Int(node.part) - 1) : () }
-        switch action {
-        case .press:
-            if let press = e.accessibilityPressAction(trust: runtime.trust) {
-                if !s.disabled { runtime.perform(action: press, on: e, directInput: true) }
-                return
-            }
-            guard Self.interactive(e) else { return }
-            if e.kind == .searchField { return s.disabled ? () : focus(e) }
-            if e.kind == .tokenField, node.part > 0 { return s.disabled ? () : (token(node).map { choose($0, of: e) } ?? ()) }
-            let middle = window(e).apply(CGPoint(x: e.frame.width / 2, y: e.frame.height / 2))
-            if e.kind == .segments {
-                guard node.role == .radioButton, let segment = segmentFrames(of: e).dropFirst(Int(node.part)).first else { return }
-                menuPoint = layer(e).apply(CGPoint(x: segment.midX, y: segment.midY))
-                return pick(e, Int(node.part))
-            }
-            activate(e, inside(middle, of: e) ?? .zero, middle, 0, flipping: e.kind == .toggle ? e : nil)
-        case .menu:
-            guard node.allowed.contains(.menu), let owner = e.menuOwner, let menu = owner.style.onMenu,
-                  let area = e.kind == .segments ? segmentFrames(of: e).dropFirst(Int(node.part)).first : CGRect(origin: .zero, size: owner.layerFrame.size) else { return }
-            let middle = layer(e.kind == .segments ? e : owner).apply(CGPoint(x: area.midX, y: area.midY))
-            showMenu(owner, menu, inside(middle, of: owner) ?? .zero, middle)
-        case .increment, .decrement:
-            let up = action == .increment
-            if let adjust = s.onAccessibilityAdjust { return runtime.perform(action: adjust, on: e, arguments: [.bool(up)], directInput: true) }
-            step(e, by: up ? 1 : -1)
-        case .focus:
-            if Field.takes(e) { focus(e) }
-            if e.kind == .tokenField, let field = painter.field, field.element === e {
-                field.token = nil
-                reveal(field)
-            }
-        case .edit:
-            if KeyEntry.holds(e) { return enter(e, KeyEntry.text("set", value.isFinite ? String(value) : text)) }
-            if !Field.takes(e) { return value.isFinite ? step(e, to: value) : () }
-            focus(e)
-            if let field = painter.field, field.element === e {
-                let input = value.isFinite ? String(value) : text
-                edited(field) { $0.unmark(); $0.replace(0..<$0.length, with: e.kind == .searchField ? LoomSingleLine.flattened(input) : input) }
-            }
-        case .select:
-            guard let (anchor, caret) = node.text?.spots(text), painter.field?.element !== e || painter.field?.edit.marked == nil else { return }
-            focus(e)
-            guard let field = painter.field, field.element === e else { return }
-            field.place(field.whole(anchor))
-            field.place(field.whole(caret), extending: true)
-            refresh(field, notify: false)
-            onFieldSync?(field, true)
-        case .named:
-            guard let command = node.actions.selection(at: value, matching: .init(for: e, moves: rowMoves(e), charts: [])) else { return }
-            switch command {
-            case let .move(offset): moveRow(of: e, by: offset)
-            case let .swipe(id, action):
-                guard let row = node.actions.row else { return }
-                runtime.perform(action: action, on: row, arguments: [.string(id)], directInput: true)
-            case let .named(named): runtime.perform(action: named.action, on: e, arguments: [.int(named.index)], directInput: true)
-            case .chart: break
-            }
-        case .reveal: break
-        }
-    }
-
-    private func adjust(_ e: Element, _ index: Int, _ action: Access.Action, to value: Double) {
-        guard LoomTimeValue(e.style.markers).fields.indices.contains(index) else { return }
-        if action == .focus { return focus(e, field: index) }
-        let entry = [painter.timeEntry, adjusted].compactMap { $0 }.first { $0.element === e } ?? TimeEntry(e, index: index, session: 0)
-        adjusted = entry
-        if let time = entry.adjust(index, action, to: value, busy: isBusy(e)) { change(e, time) }
+        guard node.panel != nil else { return }
+        if node.enabled || action == .reveal { node.act?(action, value, text) }
+        requestHostFrame(257)
     }
 
     func step(_ e: Element, by direction: Int) {
@@ -4034,12 +3923,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
         if e.kind == .stepSlider { return chooseStep(Double(shownStep(e) + direction), in: e) }
         if e.kind == .slider, let next = LoomSliderStep.value(from: currentValue(e.style), by: direction, style: e.style) { change(e, .double(next)) }
-    }
-
-    private func step(_ e: Element, to value: Double) {
-        if e.kind == .stepSlider {
-            chooseStep(value, in: e)
-        } else if e.kind == .slider, let next = LoomSliderStep.value(to: value, from: currentValue(e.style), style: e.style) { change(e, .double(next)) }
     }
 
     func reveal(_ e: Element, _ part: CGRect? = nil, pages: Bool = true, margin: CGFloat = 0) {

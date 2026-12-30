@@ -159,7 +159,7 @@ impl Reader {
 
     fn rows(&self) -> Vec<Row> {
         let [x, y, width, height] = self.area();
-        let answer = super::accessibility_in(self.id, self.sensitive, Frame { x, y, width, height });
+        let answer = super::accessibility_in(self.id, self.sensitive, Frame { x, y, width, height }, &[]);
         assert_eq!(answer.state, crate::DONE);
         let tree = crate::find::<Vec<u8>>(answer.id).unwrap();
         assert!(crate::free(answer.id));
@@ -370,7 +370,22 @@ fn secret_inputs_are_marked() {
             TextField("Name", text: $code)
         }
     "#);
-    assert!(page.rows().iter().all(|row| row.label != "Secret code"));
+    let secret = |page: &Reader| page.all(|row| (row.label, row.value, row.help, row.rights & SECRET != 0))[..5].to_vec();
+    let quiet = ["Secret code", "Digit 1 of 4", "Digit 2 of 4", "Digit 3 of 4", "Digit 4 of 4"].map(|label| (label.to_owned(), String::new(), String::new(), true));
+    let told = |page: &Reader| page.all(|row| format!("{:?}{:?}", (row.identity, row.part, row.role, row.rights, row.enabled, row.on, row.frame), (row.range, row.label, row.value, row.help, row.names, row.link)));
+    for sensitive in [false, true] {
+        page.sensitive = sensitive;
+        let answers = ["", "12", "1234"].map(|typed| {
+            query(page.id, &[Words("secretField"), Words("secret"), Words(typed)]).unwrap();
+            let kept = query(page.id, &[Words("secretField"), Words("secret")]).unwrap();
+            assert_eq!(kept, [&(typed.len() as u32).to_le_bytes()[..], typed.as_bytes()].concat());
+            assert_eq!(secret(&page), quiet, "{sensitive} {}", typed.len());
+            assert_eq!(page.values()[5..10], ["12", "1", "2", "", ""]);
+            told(&page)
+        });
+        assert_eq!(answers[0], answers[1], "{sensitive}");
+        assert_eq!(answers[0], answers[2], "{sensitive}");
+    }
     page.sensitive = true;
     let marked = page.all(|row| row.rights & SECRET != 0);
     assert_eq!(marked, [vec![true; 5], vec![false; 5], vec![true, false]].concat());

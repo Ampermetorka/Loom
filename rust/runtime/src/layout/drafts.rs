@@ -32,16 +32,15 @@ impl DraftField {
     }
 
     pub(super) fn key<'a>(values: Values<'a>, identity: InstanceId, props: &[EvaluatedProperty]) -> DraftField<Cow<'a, str>> {
+        if let Some(name) = Self::secret_name(values, props) { return DraftField::Private(identity, name); }
         let mut id = None;
         let mut kept = false;
         for prop in props.iter().rev() {
             match prop.key {
-                SECRET_FIELD if prop.action.is_none() => return name(values, prop.value)
-                    .map_or(DraftField::Nameless(identity), |name| DraftField::Private(identity, name)),
                 ID if id.is_none() => id = Some(prop.value),
                 BINDING if prop.binding.is_some() => kept = true,
                 ON_CHANGE if prop.action.is_some() => kept = true,
-                SECRET_FIELD => kept = true,
+                SECRET_FIELD if prop.action.is_some() => kept = true,
                 _ => {}
             }
         }

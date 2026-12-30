@@ -188,6 +188,7 @@ final class NativeControlStageTests: OpenStageTestCase {
 
     func testTheScreenReaderFindsTheFieldOnlyOnce() throws {
         let (view, screen) = try show(source, context(hosted: Input()))
+        draw()
         XCTAssertEqual(screen.accessNodes().map(\.label), ["City"])
         view.update(context: context(hosted: nil))
         XCTAssertEqual(screen.accessNodes().map(\.label), ["Name", "City"])

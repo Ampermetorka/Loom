@@ -1514,7 +1514,7 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn spoken_nodes(&mut self, host: &impl AccessHost) -> Result<Vec<AccessNode>> {
-        let mut rows = self.access_rows(host, false)?;
+        let mut rows = self.access_rows(host, false, false)?;
         access::label_controls(&mut rows);
         Ok(rows)
     }
@@ -1525,17 +1525,18 @@ impl<'doc> Page<'doc> {
 
     pub fn told_nodes(&mut self, host: &impl AccessHost, area: Frame, text: &mut impl TextHost, target: Option<u32>) -> Result<Option<(Vec<AccessNode>, Vec<access::Told>)>> {
         self.sync_controls()?;
-        let mut nodes = self.access_rows(host, true)?;
+        let lists_protected = self.lists_protected(host);
+        let mut nodes = self.access_rows(host, true, lists_protected)?;
         if let Some(instance) = target { nodes.retain(|n| n.instance == instance); }
         let Some(state) = &self.interaction else { return Ok(None) };
         let places = ToldView { view: &state.view, area };
-        let Some(rows) = (access::Teller { session: &self.session, layout: &self.layout, scene: self.display.drawing(), places, host }).tell(&nodes, text)? else { return Ok(None) };
+        let Some(rows) = (access::Teller { session: &self.session, layout: &self.layout, scene: self.display.drawing(), places, host, lists_protected }).tell(&nodes, text)? else { return Ok(None) };
         Ok(Some((nodes, rows)))
     }
 
     pub fn follow_told(&mut self, identity: u64, part: Option<u32>, name: Option<u32>, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
         self.sync_controls()?;
-        let nodes = self.access_rows(host, true)?;
+        let nodes = self.access_rows(host, true, self.lists_protected(host))?;
         let is_told = |node: &AccessNode| {
             node.role != access::Role::ScrollBar && self.session.instances()[node.instance as usize].identity.0 == identity
         };
@@ -1559,7 +1560,7 @@ impl<'doc> Page<'doc> {
             return Ok(false);
         }
         self.sync_controls()?;
-        let nodes = self.access_rows(host, true)?;
+        let nodes = self.access_rows(host, true, self.lists_protected(host))?;
         let Some(row) = nodes.iter().position(|node| {
             node.role == access::Role::ScrollBar && self.session.instances()[node.instance as usize].identity.0 == identity
         }) else { return Ok(false) };
@@ -1592,13 +1593,17 @@ impl<'doc> Page<'doc> {
         Some(Tap { local, ..tap })
     }
 
-    fn access_rows(&mut self, host: &impl AccessHost, drawn_controls: bool) -> Result<Vec<AccessNode>> {
+    fn lists_protected(&self, host: &impl AccessHost) -> bool {
+        !host.hides_text() && crate::controls::field_capture::secret_page(&self.session)
+    }
+
+    fn access_rows(&mut self, host: &impl AccessHost, drawn_controls: bool, lists_protected: bool) -> Result<Vec<AccessNode>> {
         self.sync_controls()?;
         let controls = self.interaction.as_ref().map(|state| &state.controls);
         let focus = self.layout.tokens.host.and_then(|(id, _)| self.layout.mounted_instance(id))
             .or_else(|| controls.and_then(|controls| controls.focus))
             .or_else(|| self.layout.mounted_instance(self.host_focus?));
-        let mut nodes = self.layout.access_rows(&self.session, host, focus, controls, drawn_controls)?;
+        let mut nodes = self.layout.access_rows(&self.session, host, focus, controls, drawn_controls, lists_protected)?;
         nodes = self.filter_invisible_access(nodes);
         self.layout.mark_focus(&mut nodes, focus, host.spoken());
         Ok(nodes)
@@ -5596,7 +5601,7 @@ impl<'doc> Page<'doc> {
             }
         }
         if surface.accessibility {
-            self.access = self.access_rows(host, true)?;
+            self.access = self.access_rows(host, true, self.lists_protected(host))?;
         } else {
             self.access.clear();
         }

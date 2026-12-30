@@ -118,6 +118,10 @@ pub trait AccessHost {
         None
     }
 
+    fn defers_headings(&self) -> bool {
+        false
+    }
+
     fn spoken(&self) -> Option<u32> {
         None
     }
@@ -182,6 +186,7 @@ struct Reader<'a, 'd, H> {
     focus: Option<u32>,
     controls: Option<&'a Controls>,
     drawn_controls: bool,
+    lists_protected: bool,
     around_focus: Vec<u32>,
     nodes: Vec<AccessNode>,
 }
@@ -284,7 +289,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
 
     fn hidden(&self, e: u32) -> bool {
         self.page.layout.style(e).has(flag::HIDDEN)
-            || !self.host.reads_sensitive() && crate::controls::field_capture::protected_ancestor(self.session, self.page.instance_of(e) as usize)
+            || !self.host.reads_sensitive() && !self.lists_protected && crate::controls::field_capture::protected_ancestor(self.session, self.page.instance_of(e) as usize)
     }
 
     fn properties(&self, e: u32) -> Result<&[EvaluatedProperty]> {
@@ -924,7 +929,7 @@ impl PageLayout {
         host: &impl AccessHost,
         focus: Option<u32>,
     ) -> Result<Vec<AccessNode>> {
-        self.access_rows(session, host, focus, None, false)
+        self.access_rows(session, host, focus, None, false, false)
     }
 
     pub(crate) fn access_rows(
@@ -934,6 +939,7 @@ impl PageLayout {
         focus: Option<u32>,
         controls: Option<&Controls>,
         drawn_controls: bool,
+        lists_protected: bool,
     ) -> Result<Vec<AccessNode>> {
         let root = self.root();
         let focus = focus.and_then(|instance| self.element(instance as usize));
@@ -944,6 +950,7 @@ impl PageLayout {
             focus,
             controls,
             drawn_controls,
+            lists_protected,
             around_focus: Vec::new(),
             nodes: Vec::new(),
         };

@@ -166,18 +166,3 @@ extension Painter {
         }
     }
 }
-
-extension Access {
-    func tokens(_ e: Element) -> [Node] {
-        let selected = field?.element === e ? field?.token : nil
-        return type.tokens(e).tokens.map { token in
-            Node(element: e, screen: screen, part: token.part, role: .button, frame: shown(token.frame, in: e), label: token.title,
-                 enabled: !e.style.disabled, selected: token.part == selected, allowed: e.style.disabled ? [.reveal] : [.press, .reveal])
-        }
-    }
-
-    func shown(_ rect: CGRect, in e: Element) -> CGRect {
-        let origin = type.tokens(e).origin(e), shown = rect.offsetBy(dx: origin.x, dy: origin.y).intersection(CGRect(origin: .zero, size: e.frame.size))
-        return shown.isEmpty ? .zero : place(e).bounds(shown)
-    }
-}

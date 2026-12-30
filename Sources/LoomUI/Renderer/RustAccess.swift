@@ -7,12 +7,6 @@ import CLoomBridge
 extension Screen {
     private func isReadable(_ sensitive: Bool) -> Bool { !(isOutsideAccess && !hidesHostedViews || isWithheld(sensitive)) }
 
-    func access(_ focus: Element?, readsSensitive: Bool) -> Access {
-        Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, focus: focus, texts: painter.texts, readsSensitive: readsSensitive,
-               hidesText: sequence(first: self, next: \.parent).contains(where: \.isSecret), leavesOut: { [painter, hostLeavesOut] in painter.isHosted($0) || hostLeavesOut($0) }, place: { self.stableLayer($0).then(self.placement) },
-               embedded: { self.documents(in: $0).filter { $0.isReadable(readsSensitive) } })
-    }
-
     #if LOOM_PORTABLE
     func finishRustPage(at time: Double, on canvas: Canvas) {
         answerRustWishes()
@@ -24,12 +18,21 @@ extension Screen {
         if hostedPage != nil, parent == nil, let next = describe(at: time) { RenderWindows.current.wake(after: next, reason: 105) }
     }
 
-    func rustNodes(readsSensitive: Bool, in area: CGRect) -> [Access.Node]? {
+    func rustNodes(readsSensitive: Bool, in area: CGRect) -> [Access.Node] {
         let protected = isReadSecretly
-        guard protected || drawsRustPage && permitsCapture, let owner = hostedPage, let page = owner.handle else { return protected ? [] : nil }
-        guard reorder == nil, let inside = placement.inverse?.bounds(area) else { return [] }
+        guard protected || drawsRustPage, let owner = hostedPage, let page = owner.handle, reorder == nil, let inside = placement.inverse?.bounds(area) else { return [] }
+        if !protected { _ = owner.giveDrafts(of: self) }
+        var secrets: [UInt32: String] = [:]
+        if !protected, readsSensitive, !type.secrets.isEmpty {
+            runtime.root.forEachInSubtree { e in
+                let text = type.secret(e.style).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { for handle in owner.handles([e]) { secrets[UInt32(truncatingIfNeeded: handle.index)] = text } }
+            }
+        }
+        let nonce = UInt64.random(in: .min ... .max)
+        let listed: [UInt32] = secrets.isEmpty ? [] : [UInt32(truncatingIfNeeded: nonce >> 32), UInt32(truncatingIfNeeded: nonce)] + Array(secrets.keys)
         guard var reader = protected ? owner.observe([.string("protectedAccess"), .double(inside.minX), .double(inside.minY), .double(inside.width), .double(inside.height)])
-                : try? LoomRustReader(loom_page_told(page, readsSensitive, inside.minX, inside.minY, inside.width, inside.height).bytes()), let revision = reader.integer(8),
+                : try? LoomRustReader(loom_page_told(page, readsSensitive, inside.minX, inside.minY, inside.width, inside.height, listed, listed.count).bytes()), let revision = reader.integer(8),
               let length = reader.count(), var table = reader.slice(length), table.integer(5) == 0x063149504c, let rows = table.values(), table.isAtEnd else { return [] }
         var nodes: [Access.Node] = []
         let policy = !protected && hostingView?.trust == .app ? hostingView?.accessibilityRowProxyPolicy?() : nil
@@ -50,7 +53,16 @@ extension Screen {
                 if node.hostedInstance.flatMap({ hostingView?.hostsControl($0) }) != true { nodes.append(node) }
             } else { return [] }
         }
-        return reader.isAtEnd ? nodes : []
+        guard reader.isAtEnd else { return [] }
+        if !protected, let editor = painter.field?.element, editor.kind == .textField || editor.kind == .searchField, let held = owner.handles([editor]).first {
+            for i in nodes.indices where nodes[i].screen === self { nodes[i].focused = nodes[i].hostedInstance == UInt64(truncatingIfNeeded: held.id) && nodes[i].part == 0 }
+        }
+        guard !secrets.isEmpty else { return nodes }
+        for i in nodes.indices {
+            (nodes[i].label, nodes[i].value, nodes[i].help) = (LoomSpokenContent.recite(nodes[i].label, nonce, secrets), LoomSpokenContent.recite(nodes[i].value, nonce, secrets), LoomSpokenContent.recite(nodes[i].help, nonce, secrets))
+        }
+        Access.nameByHeadings(&nodes)
+        return nodes
     }
 
     private func rustNode(_ row: [Value], _ owner: RustHostedPage, _ page: UInt64, _ revision: UInt64, _ sensitive: Bool, _ area: CGRect, _ speech: inout LoomRustReader) -> Access.Node? {
@@ -90,11 +102,16 @@ extension Screen {
                 takeRustKeys(except: self)
                 Self.rustTypingScreen = self
             }
-            publishRustField(); redraw(197)
+            publishRustField()
+            if action == .focus, let field = rustFieldElement, field.kind == .textField, !field.style.secretField.isEmpty {
+                leaveRust()
+                _ = focus(field, selectAll: false)
+            }
+            redraw(197)
         }
         return node
     }
     #else
-    func rustNodes(readsSensitive _: Bool, in _: CGRect) -> [Access.Node]? { nil }
+    func rustNodes(readsSensitive _: Bool, in _: CGRect) -> [Access.Node] { [] }
     #endif
 }

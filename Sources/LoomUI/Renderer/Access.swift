@@ -55,7 +55,6 @@ public struct Access {
         var actions = LoomAccessibilityActions()
         var names: [String] { actions.names }
         public var link: String?
-        var textAction: LoomTextActionHit?
         var panel: AnyObject?, owner: AnyObject?
         var hostedID: UInt64?, hostedInstance: UInt64?
         var proxy: (name: String, page: UInt64)?
@@ -101,25 +100,7 @@ public struct Access {
         }
     }
 
-    static let scrollPart = UInt32.max, actionPart: UInt32 = 1 << 31
-
-    let screen: Screen, type: Typesetter, field: Field?, timeEntry: TimeEntry?
-    var focus: Element?
-    let texts: FieldTexts
-    public var readsSensitive = false, hidesText = false
-    var leavesOut: (Element) -> Bool = { _ in false }
-    let place: (Element) -> Affine
-    let embedded: (Element) -> [Screen]
-    private let parsed = Parsed()
-
-    private final class Parsed { var element: Element?, text: LoomAccessibilityText? }
-
-    func nodes(_ root: Element, in area: CGRect? = nil) -> [Node] {
-        var found: [Node] = []
-        visit(root, in: area ?? bounds(root), &found)
-        prefix(&found)
-        return found
-    }
+    static let actionPart: UInt32 = 1 << 31
 
     static func joinHosts(_ nodes: inout [Node]) {
         func belongs(_ node: Node, to screen: Screen) -> Bool { node.screen.map { sequence(first: $0, next: \.parent).contains { $0 === screen } } == true }
@@ -133,202 +114,10 @@ public struct Access {
         }
     }
 
-    private static func clips(_ e: Element) -> Bool { e.kind.isScroll || e.style.clip }
-
-    private func bounds(_ e: Element) -> CGRect { place(e).bounds(CGRect(origin: .zero, size: e.layerFrame.size)) }
-
-    private func cut(_ node: inout Node, to area: CGRect) {
-        let isSegmentItem = node.element.kind == .segments && node.role == .radioButton
-        node.frame = LoomAccessibilityRole.clippedFrame(node.frame, visible: node.frame.intersection(area), clipped: !isSegmentItem && !node.element.style.accessibilityUnclippedFrame,
-                                                        includesOffscreen: isSegmentItem, trusted: screen.runtime.trust == .app)
-    }
-
-    private func visit(_ e: Element, in area: CGRect, _ found: inout [Node], underBusy: Bool = false, inheritedMenu: Bool? = nil) {
-        let s = e.style
-        if s.hidden || LoomAccessibilityRole.isWithheld(s.accessibilityRole, readsSensitive: readsSensitive) || leavesOut(e) { return }
-        let start = found.count, menu = (inheritedMenu ?? (e.parent?.menuOwner != nil)) || e.opensMenu
-        func markBusy(from first: Int) {
-            let loading = screen.spokenWord("Loading")
-            for i in first..<found.count where !found[i].busy { found[i].markBusy(loading) }
-        }
-        let waiting = underBusy || s.busy
-        defer { if waiting { markBusy(from: start) } }
-        let inside = Self.clips(e) ? area.intersection(bounds(e)) : area
-        func add(_ node: inout Node) {
-            cut(&node, to: area)
-            found.append(node)
-        }
-        func add(_ nodes: [Node]) { for var node in nodes { add(&node) } }
-        let pathToRow = { (start: Element) in sequence(first: start, next: { $0.parent }).lazy.prefix { $0 !== e } }
-        func read(_ host: Element) -> Bool {
-            guard host.kind == .media else { return false }
-            let inner = embedded(host), first = found.count
-            found += inner.flatMap { $0.accessNodes(readsSensitive: readsSensitive, in: area.intersection(bounds(host)), isEmbedded: true) }
-            if first < found.count, host !== e, screen.runtime.hasBusy, pathToRow(host).contains(where: { $0.style.busy }) { markBusy(from: first) }
-            return !inner.isEmpty
-        }
-        if read(e) { return }
-        if hidesText, Field.takes(e) || [.text, .segments, .timePicker, .codeField, .tokenField].contains(e.kind) { return add(secret(e)) }
-        if e.kind == .segments { return add(segments(e)) }
-        if e.kind == .timePicker { return add(timeFields(e)) }
-        if e.kind == .codeField { return add(codeCells(e)) }
-        if e.kind == .tokenField { add(tokens(e)) }
-        if e.isScrollArea, s.accessibilityRole.isEmpty { add([scrolling(e)]) }
-        if let role = shownRole(e) {
-            var node = describe(e, role)
-            let text = styledText(e)
-            node.frame = e.kind == .tokenField ? shown(type.tokens(e).input, in: e) : bounds(e)
-            node.selected = s.accessibilitySelected
-            node.focused = field?.element === e
-            node.link = e.singleLink(in: text)
-            node.allowed.formUnion(allowed(e, link: node.link != nil, menu: menu))
-            node.text = [.field, .area, .search].contains(node.role) ? fieldText(e) : nil
-            if node.text != nil, !s.disabled { node.allowed.insert(.select) }
-            if !waiting {
-                node.actions = LoomAccessibilityActions(for: e, moves: screen.rowMoves(e), charts: [])
-            }
-            if hidesText { (node.value, node.range) = ("", nil) }
-            add(&node)
-            if e.kind == .text, !s.spans.isNull { add(textActions(e)) }
-            if node.link == nil, text?.links.isEmpty == false { add(links(e)) }
-            guard LoomAccessibilityRole.exposesNestedChildren(named: s.accessibilityRole) else {
-                e.forEachDescendant { _ = read($0) }
-                guard let focus, LoomFocusTraversal.speaks(focus, inside: e, readsSensitive: readsSensitive) else { return }
-                let first = found.count
-                let around = pathToRow(focus).dropFirst()
-                let clipped = around.lazy.filter(Self.clips).reduce(inside) { $0.intersection(bounds($1)) }
-                visit(focus, in: clipped, &found, underBusy: screen.runtime.hasBusy && around.contains { $0.style.busy })
-                for i in first..<found.count { found[i].label = LoomSpokenView.inheritedLabel(found[i].label, isButton: found[i].role == .button, from: node.label) }
-                return
-            }
-        }
-        if e.isPager {
-            guard let page = e.layoutChildren.dropFirst(e.selectedPage).first else { return }
-            return visit(page, in: inside, &found, underBusy: screen.runtime.hasBeenBusy && pathToRow(page).dropFirst().contains { $0.style.busy }, inheritedMenu: menu)
-        }
-        for c in e.children where e.hostsChosenAlternative(c) { visit(c, in: inside, &found, inheritedMenu: menu) }
-    }
-
-    private func scrolling(_ e: Element) -> Node {
-        let s = e.style
-        var node = Node(element: e, screen: screen, part: Self.scrollPart, role: .scrollBar, frame: bounds(e), label: s.accessibilityLabel, help: s.accessibilityHelp, enabled: !s.disabled, allowed: [.reveal, .adjust, .edit])
-        node.range = (e.scrolledPercent, 0, 100)
-        node.jump = e.pagePercent
-        node.horizontal = e.kind == .hscroll
-        return node
-    }
-
-    private func secret(_ e: Element) -> [Node] {
-        guard e.kind != .text || role(of: e) != nil else { return [] }
-        let s = e.style
-        return [Node(element: e, screen: screen, role: .secret, frame: bounds(e), label: s.accessibilityLabel.isEmpty ? s.placeholder : s.accessibilityLabel, help: s.accessibilityHelp, enabled: !s.disabled,
-                     focused: field?.element === e, allowed: allowed(e).subtracting(.edit))]
-    }
-
-    private func allowed(_ e: Element, link: Bool = false, menu: Bool? = nil) -> Allowed {
-        let s = e.style
-        var allowed: Allowed = [.reveal]
-        let fieldEntry = Field.takes(e)
-        if !s.disabled && (fieldEntry ? e.opensMenu : menu ?? (e.menuOwner != nil)) { allowed.insert(.menu) }
-        if e.kind == .searchField, !s.disabled, field?.element !== e { allowed.insert(.press) }
-        if fieldEntry { return s.disabled ? allowed : allowed.union(Field.secret(e) ? .focus : [.focus, .edit]) }
-        let pressable = Screen.interactive(e) && (![.chart, .chartPreview, .chartLegend].contains(e.kind) || s.onTap != nil)
-        let offered = e.takesAccessibilityActions(interactive: pressable, trust: screen.runtime.trust, link: link, hasAdjustables: hasAdjustables)
-        if offered.press { allowed.insert(.press) }
-        if offered.adjust { allowed.insert(.adjust) }
-        if offered.edit { allowed.insert(.edit) }
-        return allowed
-    }
-
-    private func shownRole(_ e: Element) -> Role? {
-        let s = e.style
-        if let role = LoomAccessibilityRole(named: s.accessibilityRole) { return Role(role) }
-        switch e.kind {
-        case .text:
-            let held: LoomAccessibilityRole? = e !== focus ? nil : pressAction(for: e) != nil ? .button : e.singleLink(in: styledText(e)) == nil ? .staticText : .link
-            guard let role = role(of: e) ?? held, role == .button || role == .slider || !text(of: e).isEmpty else { return nil }
-            return role == .group ? .text : Role(role)
-        case .toggle: return .toggle
-        case .image where s.checkmark.isEmpty && s.onTap != nil: return .button
-        case .textField: return Field.secret(e) ? .secret : Field.multiline(e) ? .area : .field
-        case .searchField: return .search
-        case .tokenField: return Field.secret(e) ? .secret : .field
-        case .keyEntry, .codeField: return .field
-        default: return role(of: e).map(Role.init)
-        }
-    }
-
-    private func describe(_ e: Element, _ role: Role) -> Node {
-        let s = e.style
-        var node = Node(element: e, screen: screen, role: role, label: s.accessibilityLabel, help: s.accessibilityHelp, enabled: !s.disabled)
-        if e.kind == .keyEntry {
-            if s.accessibilityValue != .null, !s.accessibilityValue.text.isEmpty { node.help = s.accessibilityValue.text }
-            node.value = s.text
-            return node
-        }
-        let spoken = spoken(e, role: self.role(of: e) ?? .group)
-        if let state = spoken.state { node.role = Role(state) }
-        (node.label, node.value, node.on, node.help) = (spoken.label, spoken.value ?? "", spoken.isOn, spoken.help)
-        node.range = spoken.numericRange(for: e, step: screen.shownStep(e))
-        if node.role == .text, !node.value.isEmpty { (node.label, node.value) = (spoken.foldedTextLabel, "") }
-        return node
-    }
-
-    private func segments(_ e: Element) -> [Node] {
-        let s = e.style, pose = place(e), frames = screen.segmentFrames(of: e), actions = allowed(e).intersection([.press, .menu, .reveal])
-        let segment = LoomSegmentAccessibility(of: e)
-        let buttons = zip(segment.items, frames).enumerated().map { index, item in
-            Node(element: e, screen: screen, part: UInt32(index), role: .radioButton, frame: pose.bounds(item.1), label: item.0.title, help: s.accessibilityHelp, enabled: !s.disabled,
-                 on: item.0.isSelected, allowed: actions)
-        }
-        guard let label = segment.groupLabel else { return buttons }
-        return [Node(element: e, screen: screen, part: UInt32(segment.items.count), role: .radioGroup, frame: pose.bounds(CGRect(origin: .zero, size: e.layerFrame.size)), label: label,
-                     value: segment.groupValue, help: s.accessibilityHelp, enabled: !s.disabled, allowed: .reveal)] + buttons
-    }
-
-    private func textActions(_ e: Element) -> [Node] {
-        screen.textActions(of: e).map { label, hit in
-            Node(element: e, screen: screen, part: Self.actionPart + UInt32(hit.index), role: .link, frame: place(e).bounds(hit.frame), label: label,
-                 enabled: !e.style.disabled, allowed: e.style.disabled ? .reveal : [.press, .menu, .reveal], textAction: hit)
-        }
-    }
-
-    private func links(_ e: Element) -> [Node] {
-        let pose = place(e), actions = allowed(e, link: true).intersection([.press, .reveal])
-        return type.links(e).enumerated().map { index, link in
-            Node(element: e, screen: screen, part: UInt32(index + 1), role: .link, frame: pose.bounds(link.frame), label: link.text,
-                 enabled: !e.style.disabled, allowed: actions, link: link.target)
-        }
-    }
-
-    private func prefix(_ nodes: inout [Node]) {
+    static func nameByHeadings(_ nodes: inout [Node]) {
         let controls = nodes.indices.filter { ![.text, .link, .group].contains(nodes[$0].role) && nodes[$0].part == 0 }
         let headings = LoomSpokenHeadings.find(for: controls, isText: { nodes[$0].role == .text && nodes[$0].screen === nodes[$0 + 1].screen }, label: { nodes[$0].label }, text: { nodes[$0].label })
         for (index, heading) in headings { nodes[index].label = LoomSpokenView.prefixed(nodes[index].label, with: heading) }
-    }
-}
-
-extension Access: LoomAccessibilityReader {
-    public var hasAdjustables: Bool { screen.runtime.hasAdjustables }
-    public func pressAction(for e: Element) -> Int32? { e.accessibilityPressAction(trust: screen.runtime.trust) ?? e.style.onTap }
-    public func isReadable(_ e: Element) -> Bool { !embedded(e).isEmpty || shownRole(e) != nil }
-    public func offersTextActions(_ e: Element) -> Bool { type.hosted(e)?.actions.isEmpty == false && LoomTextActionRules.handler(of: e) != nil }
-    public func secretText(_ e: Element) -> String? { type.secret(e.style) }
-    public func readsParts(of e: Element) -> Bool { !LoomAccessibilityRole.exposesNestedChildren(named: e.style.accessibilityRole) }
-    public func shownChoice(_ e: Element) -> Bool { screen.painter.toggleChoice(e) ?? (e.style.value != 0) }
-    public func shownStep(_ e: Element, count _: Int) -> Int { screen.shownStep(e) }
-    public func shownChart(_ e: Element) -> ChartAccessibility { ChartAccessibility(unmounted: e) }
-    public func fieldValue(_ e: Element) -> String? { Field.secret(e) ? nil : field?.element === e ? field?.edit.text ?? "" : texts.text(e) }
-
-    public func styledText(_ e: Element) -> LoomAccessibilityText? {
-        if let hosted = type.hosted(e) { return (hosted.text as NSString, hosted.links.map { (hosted.text.units($0.range), $0.target) }) }
-        guard e.kind == .text, !e.style.markdown.isEmpty || !e.style.spans.isNull else { return nil }
-        if parsed.element !== e {
-            let rich = e.textRuns
-            let headers = rich.rich.runs.filter(\.opensHeader).compactMap { run in run.quote?.link.map { (range: NSRange(location: NSNotFound, length: 0), target: $0) } }
-            (parsed.element, parsed.text) = (e, (rich.string as NSString, rich.rich.links + headers))
-        }
-        return parsed.text
     }
 }
 

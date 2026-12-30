@@ -7,6 +7,11 @@ import LoomUI
 import XCTest
 
 final class DocumentHostTests: ScreenTestCase {
+    override func setUp() {
+        super.setUp()
+        hold(GlassHost.capturing, false) { GlassHost.capturing = $0 }
+    }
+
     override var size: CGSize { CGSize(width: 300, height: 100) }
     private func form(_ rows: [String], state: String = "") throws -> Screen {
         try make(state + "\nVStack {\n" + rows.joined(separator: "\n") + "\n}")
@@ -454,10 +459,11 @@ final class DocumentHostTests: ScreenTestCase {
             screen.updateNow()
             XCTAssertFalse(field.isAttached)
             XCTAssertEqual(field.text, "")
-            XCTAssertEqual(screen.accessNodes().first?.value, "")
+            XCTAssertTrue(screen.accessNodes().allSatisfy { $0.value.isEmpty })
         }
         screen.frame(screen.initialSize, scale: 1, time: 0)
         XCTAssertEqual(attachments, 1)
         XCTAssertFalse(field.isAttached)
+        XCTAssertEqual(screen.accessNodes().first?.value, "")
     }
 }

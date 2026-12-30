@@ -26,19 +26,6 @@ final class CodeDigits {
     func isMoving(at time: Double) -> Bool { cells.isMoving(at: time) }
 }
 
-extension Access {
-    func codeCells(_ e: Element) -> [Node] {
-        let s = e.style, entry = screen.painter.digits(e).entry, count = entry.digits.count, pose = place(e), names = LoomCodeFieldNames(localized: screen.localized)
-        let cells = LoomCodeCells(count: count, in: e.frame.size)
-        let group = Node(element: e, screen: screen, role: .group, frame: pose.bounds(CGRect(origin: .zero, size: e.frame.size)), label: s.accessibilityLabel,
-                         value: entry.code, help: s.accessibilityHelp, enabled: !s.disabled, allowed: .reveal)
-        return [group] + (0..<count).map { index in
-            Node(element: e, screen: screen, part: UInt32(index + 1), role: .field, frame: pose.bounds(cells.frame(index)), label: names.cell(index, of: count),
-                 value: entry.text(at: index), enabled: !s.disabled, focused: index == entry.focused, allowed: s.disabled ? .reveal : [.focus, .reveal])
-        }
-    }
-}
-
 extension Painter {
     func digits(_ e: Element) -> CodeDigits {
         let digits = look(e).digits ?? CodeDigits(e), edit = field?.element === e ? field?.edit : nil

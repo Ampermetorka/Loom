@@ -984,7 +984,8 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
     let identity = InstanceId(id as u64);
     let at = live.page.snapshot().ok()?.layout.mounted_instance(identity)?;
     let asker = live.metrics.hosted.as_ref().map(|host| host.asker);
-    let host = super::Spoken(sensitive, asker.as_ref());
+    let recited = live.recited.clone();
+    let host = super::Spoken(sensitive, asker.as_ref(), (!recited.is_empty()).then_some((0, recited.as_slice())));
     let mut offered = None;
     let mut moved = false;
     let mut editable = false;
@@ -2741,7 +2742,7 @@ pub(super) mod tests {
 
     fn token_action(id: u64, index: usize, request: i64) {
         use Input::{Bool, Int, Null, Text};
-        let reply = super::super::accessibility_in(id, false, Frame { x: 0., y: 0., width: 200., height: 100. });
+        let reply = super::super::accessibility_in(id, false, Frame { x: 0., y: 0., width: 200., height: 100. }, &[]);
         let bytes = find::<Vec<u8>>(reply.id).unwrap();
         assert!(crate::free(reply.id));
         let revision = u64::from_le_bytes(bytes[..8].try_into().unwrap());
@@ -3541,7 +3542,7 @@ pub(super) mod tests {
                 KeyEntry(text: "hidden value", selection: [0, 0]).accessibility(role: "sensitive")
             }"#);
         let tree = |sensitive| {
-            let reply = super::super::accessibility_in(id, sensitive, Frame { x: 0., y: 0., width: 200., height: 100. });
+            let reply = super::super::accessibility_in(id, sensitive, Frame { x: 0., y: 0., width: 200., height: 100. }, &[]);
             let bytes = find::<Vec<u8>>(reply.id).unwrap();
             assert!(crate::free(reply.id));
             bytes
@@ -4505,7 +4506,7 @@ pub(super) mod tests {
                     {
                         let mut guard = handle.lock().unwrap();
                         let live = guard.as_mut().unwrap();
-                        let host = crate::page::Spoken(sensitive, None);
+                        let host = crate::page::Spoken(sensitive, None, None);
                         let spoken_rows = live.page.spoken_nodes(&host).unwrap();
                         let (told_rows, _) = live.page.told_nodes(&host, area, &mut live.metrics, None).unwrap().unwrap();
                         for (path, rows) in [("spoken rows", &spoken_rows), ("told rows", &told_rows)] {
@@ -6531,6 +6532,25 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(shown(), ["Annie", "Bob", "Eve", "found", "tea", ""]);
         give(&[Input::List(&pair("name", ""))]);
         assert_eq!(shown(), ["", "Bob", "Eve", "", "tea", ""]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_draft_reaches_a_field_whose_secret_name_is_empty() {
+        use loom_runtime::layout::tree::Kind;
+        let id = open(
+            "VStack {
+                TextField(\"Word\").secretField(\"\").id(\"name\")
+                TextField(\"Pass\").secretField(\"word\").id(\"other\")
+            }",
+        );
+        let pair = |name, text| [Input::Text(name), Input::Text(text)];
+        assert!(crate::page::queries::query(id, &[Input::Text("drafts"), Input::List(&[Input::List(&pair("name", "Ann")), Input::List(&pair("other", "no"))])]).is_some());
+        let shown = crate::with_page_snapshot(id, |s| {
+            let fields = s.session.instances().iter().enumerate().filter(|(_, item)| item.kind == Kind::TextField as u8);
+            fields.map(|(at, _)| s.layout.content(s.session, at as u32).unwrap().0).collect::<Vec<_>>()
+        });
+        assert_eq!(shown.unwrap(), ["Ann", ""]);
         assert!(crate::free(id));
     }
 

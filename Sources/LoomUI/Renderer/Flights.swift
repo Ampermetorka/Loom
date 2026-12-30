@@ -293,11 +293,6 @@ extension Screen {
         return draw()
     }
 
-    func documents(in e: Element) -> [Screen] {
-        guard e.kind == .media else { return [] }
-        return shownDocument(Painter.source(e)).map { [$0] } ?? painter.layers[ObjectIdentifier(e)]?.parts.compactMap { $0.document.flatMap { inLayers[$0.name] } } ?? []
-    }
-
     func isFlightPending(_ id: String) -> Bool { top.flights?.isPending(id) == true }
     func isFlightLanding(_ id: String) -> Bool { top.flights?.isLanding(id) == true }
     func cancelFlight(_ id: String, animated: Bool) { top.flights?.cancel(id, animated: animated, at: clock.now) }

@@ -65,6 +65,12 @@ pub fn protected_page(session: &Session<'_>) -> bool {
     (0..session.instances().len()).any(|i| protected_here(session, i))
 }
 
+pub fn secret_page(session: &Session<'_>) -> bool {
+    session.instances().iter().any(|item| {
+        item.properties.slice(session.properties()).is_some_and(|props| classification(item.kind, props, session.values(), false).0)
+    })
+}
+
 pub fn protected_group(s: &crate::page::Snapshot<'_, '_>, instance: usize) -> bool {
     blocked_group(s, instance, |at| protected_here(s.session, at))
 }

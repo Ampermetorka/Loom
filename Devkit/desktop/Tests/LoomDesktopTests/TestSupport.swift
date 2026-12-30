@@ -130,6 +130,11 @@ class DesktopTextTestCase: ScreenTestCase {
         super.setUp()
         prepareDesktopText()
     }
+
+    override func setUp() {
+        super.setUp()
+        hold(GlassHost.capturing, false) { GlassHost.capturing = $0 }
+    }
 }
 
 class TypesetterTestCase: XCTestCase {

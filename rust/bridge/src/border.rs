@@ -1935,8 +1935,12 @@ fn loom_page_accessibility(id: u64) -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_told(id: u64, sensitive: bool, x: f64, y: f64, width: f64, height: f64) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::page::accessibility_in(id, sensitive, loom_runtime::model::Frame { x, y, width, height }))
+extern "C" fn loom_page_told(id: u64, sensitive: bool, x: f64, y: f64, width: f64, height: f64, recited: *const u32, count: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(recited, count, |recited| {
+            crate::page::accessibility_in(id, sensitive, loom_runtime::model::Frame { x, y, width, height }, recited.unwrap_or_default())
+        })
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -5199,11 +5203,11 @@ mod page_tests {
                 Spacer()
             }"#);
         let id = crate::page::host::tests::hosted_document(&doc, 1);
-        let exposes = |sensitive| read(loom_page_told(id, sensitive, 0., 0., 200., 100.)).windows(7).any(|s| s == b"private");
+        let exposes = |sensitive| read(loom_page_told(id, sensitive, 0., 0., 200., 100., std::ptr::null(), 0)).windows(7).any(|s| s == b"private");
         assert!(exposes(true));
         assert!(!exposes(false));
         let rows = || {
-            let data = read(loom_page_told(id, false, 0., 0., 200., 54.));
+            let data = read(loom_page_told(id, false, 0., 0., 200., 54., std::ptr::null(), 0));
             let revision = u64::from_le_bytes(data[..8].try_into().unwrap());
             let items = page(&data[12..], |packet| {
                 let Input::List(rows) = packet else { panic!() };

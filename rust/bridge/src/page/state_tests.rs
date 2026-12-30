@@ -1755,7 +1755,7 @@ fn check_spoken_text_action(on_parent: bool) {
     let area = Frame { x: 0., y: 0., width: 100., height: 80. };
     let mut expected = Vec::new();
     for (command, phase) in [(0, "tap"), (1, "menu")] {
-        let tree = read(super::accessibility_in(page.0, false, area)).unwrap();
+        let tree = read(super::accessibility_in(page.0, false, area, &[])).unwrap();
         let revision = u64::from_le_bytes(tree[..8].try_into().unwrap());
         let end = 12 + u32::from_le_bytes(tree[8..12].try_into().unwrap()) as usize;
         let (id, part) = packet(&tree[12..end], |root| {
