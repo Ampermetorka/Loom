@@ -96,10 +96,11 @@ fn word(source: &mut &str) -> Option<String> {
     (!word.is_empty()).then(|| word.to_owned())
 }
 
-fn hex_unit(text: &mut &str) -> Option<u16> {
-    let value = u16::from_str_radix(text.get(..4)?, 16).ok()?;
-    *text = &text[4..];
-    Some(value)
+fn hex_unit(text: &mut &str) -> u16 {
+    let digits = text.bytes().take(4).take_while(u8::is_ascii_hexdigit);
+    let (digits, rest) = text.split_at(digits.count());
+    *text = rest;
+    u16::from_str_radix(digits, 16).unwrap_or(0)
 }
 
 fn quoted(source: &mut &str, quote: char) -> Option<String> {
@@ -126,12 +127,12 @@ fn quoted(source: &mut &str, quote: char) -> Option<String> {
             'r' => '\r',
             't' => '\t',
             'U' => {
-                let first = hex_unit(&mut text)?;
+                let first = hex_unit(&mut text);
                 if let Some(c) = char::from_u32(u32::from(first)) {
                     c
                 } else {
                     text = text.strip_prefix("\\U")?;
-                    char::decode_utf16([first, hex_unit(&mut text)?])
+                    char::decode_utf16([first, hex_unit(&mut text)])
                         .next()?
                         .ok()?
                 }
@@ -195,6 +196,13 @@ mod tests {
         ] {
             assert!(decode(format!(r#""key" = "{value}";"#).as_bytes()).is_none());
         }
+    }
+
+    #[test]
+    fn utf16_escapes_take_up_to_four_hex_digits_in_keys_and_values() {
+        let source = r#""k\U41" = "\U41 \U4\Uabc\U00e9x\U00411\Uz\U+41\U";"#;
+        let strings = decode(source.as_bytes()).unwrap();
+        assert_eq!(strings["kA"], "A \u{4}\u{abc}éxA1\0z\0+41\0");
     }
 
     #[test]
