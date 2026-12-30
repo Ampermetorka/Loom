@@ -25,9 +25,9 @@ pub fn loom_image_create() -> u32 {
 
 #[ffi_export]
 pub fn loom_image_preserve(source: u32, previous: u32) -> u32 {
-    let pixels = STORE.with_borrow(|s| {
+    let pixels = STORE.with_borrow_mut(|s| {
         let pixels = s.items.get(source.checked_sub(1)? as usize)?.pixels.as_ref()?;
-        Some(Pixmap { width: pixels.width, height: pixels.height, image: pixels.image.clone() })
+        Some(s.still_images.share(pixels))
     });
     let Some(pixels) = pixels else { return 0 };
     if previous != 0 {
@@ -204,10 +204,17 @@ mod tests {
         let slot = loom_image_preserve(source, 0);
         assert_ne!(source, slot);
         assert!(shares_pixels(source, slot));
+        let paint = |id| super::super::image_data(id, 0., 1., 1., 0, 1., 1.).unwrap();
+        assert_eq!(paint(source).id, paint(slot).id);
         let stamp = super::super::loom_image_stamp(slot);
         assert_eq!(loom_image_preserve(source, slot), slot);
         assert_eq!(super::super::loom_image_stamp(slot), stamp);
         assert!(push(source, 1, 1, &[3, 4, 5, 255]));
+        STORE.with_borrow_mut(|s| {
+            let mut retired = std::mem::take(&mut s.retired);
+            super::super::remove_live_retirements(s, &mut retired);
+            assert!(retired.is_empty());
+        });
         assert_eq!(shown(slot).unwrap(), [3, 2, 1, 255]);
         assert_eq!(loom_image_preserve(source, slot), slot);
         loom_image_close(source);

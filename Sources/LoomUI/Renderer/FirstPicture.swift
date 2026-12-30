@@ -63,16 +63,7 @@ public final class FirstPicture {
     private static func isDelivered(_ picture: HostPicture) -> Bool { loom_image_width(picture.id) > 0 }
 
     private static func copy(_ id: UInt32) -> UInt32? {
-        let width = loom_image_width(id), height = loom_image_height(id), count = Int(width) * Int(height) * 4
-        guard count > 0 else { return nil }
-        var pixels = [UInt8](repeating: 0, count: count)
-        guard loom_image_copy(id, &pixels, count) else { return nil }
-        for i in stride(from: 0, to: count, by: 4) { pixels.swapAt(i, i + 2) }
-        let copy = loom_image_create()
-        guard loom_image_show(copy, width, height, pixels, count) else {
-            loom_image_close(copy)
-            return nil
-        }
-        return copy
+        let held = loom_image_preserve(id, 0)
+        return held == 0 ? nil : held
     }
 }

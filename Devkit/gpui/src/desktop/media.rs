@@ -142,8 +142,10 @@ impl StillImages {
     }
 
     fn share(&mut self, pixels: &Pixmap) -> Pixmap {
-        self.record_insertion();
-        self.shared.entry(pixels.image.id).or_insert_with(|| Arc::downgrade(&pixels.image));
+        if let std::collections::hash_map::Entry::Vacant(slot) = self.shared.entry(pixels.image.id) {
+            slot.insert(Arc::downgrade(&pixels.image));
+            self.record_insertion();
+        }
         pixels.clone()
     }
 
