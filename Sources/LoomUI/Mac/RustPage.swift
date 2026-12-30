@@ -3010,8 +3010,8 @@ extension LoomView {
         let shown = LoomRustPacket(.list(Array(sent.values))).bytes
         let listed = recital.listed
         #if DEBUG
-        LoomAccessibilityRole.crossing?("loom_access_tree", String(decoding: listed.flatMap { word in (0..<4).map { UInt8(truncatingIfNeeded: word >> ($0 * 8)) } }, as: UTF8.self)
-            + String(String.UnicodeScalarView(listed.compactMap(Unicode.Scalar.init))) + String(decoding: shown, as: UTF8.self))
+        LoomAccessibilityRole.crossing?("loom_access_tree", String(decoding: listed.dropFirst(2).flatMap { word in (0..<4).map { UInt8(truncatingIfNeeded: word >> ($0 * 8)) } }, as: UTF8.self)
+            + String(String.UnicodeScalarView(listed.dropFirst(2).compactMap(Unicode.Scalar.init))) + String(decoding: shown, as: UTF8.self))
         #endif
         guard let data = try? loom_access_tree(page.id, sensitive, surface, Double(point?.x ?? .nan), Double(point?.y ?? .nan), focus ?? .max, listed, listed.count, shown, shown.count).bytes() else { return nil }
         var reader = LoomRustReader(data), rows: [LoomRustPage.SpokenRow] = [], kept: [Int] = []
