@@ -573,3 +573,38 @@ fn glass_follows_in_whole_points_after_lift_until_pickup() {
     let springs = [Spring::Lift, Spring::Drop, Spring::BarLift, Spring::BarDrop];
     assert_eq!(springs.map(|spring| spring.parameters().1), [568., 460., 411., 311.5]);
 }
+
+#[test]
+fn the_bar_stretches_a_quarter_as_much_inside_as_beyond_its_edge() {
+    use crate::controls::tab_feedback::Stretch;
+    let (size, start) = (point(354., 62.), point(317., 31.));
+    let rest = Stretch::bar(size, start, start);
+    let lift = 16. - 12. * (18. / 116.);
+    assert!((rest.scale.x - (1. + lift / 354.)).abs() <= 1e-9);
+    assert_eq!(
+        [rest.scale.y, rest.translation.x, rest.translation.y],
+        [rest.scale.x, 0., 0.]
+    );
+    let inside = Stretch::bar(size, start, point(249., 31.));
+    assert!((inside.scale.x - rest.scale.x - 0.0019).abs() <= 0.0001);
+    assert!((inside.scale.y - rest.scale.y + 0.0019).abs() <= 0.0001);
+    assert!((inside.translation.x + 0.68).abs() <= 0.02);
+    let edge = Stretch::bar(size, start, point(0., 31.));
+    let beyond = Stretch::bar(size, start, point(-68., 31.));
+    assert!((beyond.translation.x - edge.translation.x - 4. * inside.translation.x).abs() <= 1e-9);
+}
+
+#[test]
+fn a_bar_pull_moves_toward_the_pointer() {
+    use crate::controls::tab_feedback::Stretch;
+    let (size, start) = (point(354., 62.), point(53., 31.));
+    let rest = Stretch::bar(size, start, start);
+    let lift = 1. + (16. - 12. * (18. / 116.)) / 354.;
+    assert_eq!(
+        [rest.scale.x, rest.scale.y, rest.translation.x, rest.translation.y],
+        [lift, lift, 0., 0.]
+    );
+    let left = Stretch::bar(size, start, point(13., 31.));
+    assert!(left.scale.x > rest.scale.x && left.scale.y < rest.scale.y);
+    assert!(left.translation.x < 0. && left.translation.y == 0.);
+}

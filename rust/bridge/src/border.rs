@@ -8579,13 +8579,11 @@ mod glass_touch {
     control_calls! {
         fn loom_glass_touch_stretch(width:f64, height:f64, x:f64, y:f64, lift:f64) -> Pull = REST,
             pull(Stretch::tracking(Point { x: width, y: height }, Point { x, y }, lift));
-        fn loom_glass_bar_stretch(width:f64, height:f64, start_x:f64, start_y:f64, x:f64, y:f64) -> Pull = REST,
-            pull(Stretch::bar(Point { x: width, y: height }, Point { x: start_x, y: start_y }, Point { x, y }));
     }
 
     #[cfg(test)]
     mod tests {
-        use super::{loom_glass_bar_stretch, loom_glass_touch_stretch};
+        use super::loom_glass_touch_stretch;
 
         #[test]
         fn a_still_touch_lifts_evenly_and_a_sideways_drag_widens() {
@@ -8624,15 +8622,6 @@ mod glass_touch {
             let still = loom_glass_touch_stretch(0., 0., 0., 0., 4.);
             assert!((still.scale_x - 5.).abs() <= 0.0001);
             assert!((still.scale_y - 5.).abs() <= 0.0001);
-        }
-
-        #[test]
-        fn a_bar_pull_moves_toward_the_pointer() {
-            let rest = loom_glass_bar_stretch(354., 62., 53., 31., 53., 31.);
-            let lift = 1. + (16. - 12. * (18. / 116.)) / 354.;
-            assert_eq!([rest.scale_x, rest.scale_y, rest.tx, rest.ty], [lift, lift, 0., 0.]);
-            let left = loom_glass_bar_stretch(354., 62., 53., 31., 13., 31.);
-            assert!(left.scale_x > rest.scale_x && left.scale_y < rest.scale_y && left.tx < 0. && left.ty == 0.);
         }
     }
 }

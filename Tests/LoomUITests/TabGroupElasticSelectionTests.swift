@@ -194,9 +194,18 @@ final class TabGroupElasticSelectionTests: XCTestCase {
         try checkTwoAxisTracking(nativeLens: true)
     }
 
+    private static let barPulls: [[[Double]]] = [
+        [[1.0463004, 1.0650296, 0, -0.4495], [1.0478864, 1.0634437, 0.0211458, 0.377], [1.0546077, 1.0567223, 1.4802083, -0.3045], [1.0425527, 1.0687773, -37.8589714, -7.1195], [1.0424961, 1.068834, 37.843112, 7.1195], [1.055665, 1.055665, 0, 0]],
+        [[1.0463004, 1.0650296, 0, -0.4495], [1.0478864, 1.0634437, 0.0211458, 0.377], [1.0546077, 1.0567223, 1.4802083, -0.3045], [1.046376, 1.0649541, -38.9294792, -7.1195], [1.0386728, 1.0726572, 36.7726042, 7.1195], [1.055665, 1.055665, 0, 0]],
+        [[1.0374408, 1.05617, 0, -0.4495], [1.0390268, 1.0545841, 0.0251484, 0.377], [1.0457481, 1.0478627, 1.7603906, -0.3045], [1.0306912, 1.0629197, -44.0254834, -7.1195], [1.0306345, 1.0629763, 44.0066221, 7.1195], [1.0468054, 1.0468054, 0, 0]],
+        [[1.0374408, 1.05617, 0, -0.4495], [1.0390268, 1.0545841, 0.0251484, 0.377], [1.0457481, 1.0478627, 1.7603906, -0.3045], [1.0352791, 1.0583318, -45.553251, -7.1195], [1.0260466, 1.0675642, 42.4788545, 7.1195], [1.0468054, 1.0468054, 0, 0]],
+        [[1.0218078, 1.040537, 0, -0.4495], [1.0233938, 1.0389511, 0.0377604, 0.377], [1.0301151, 1.0322297, 2.6432292, -0.3045], [1.0055709, 1.056774, -61.3606771, -7.1195], [1.0055709, 1.056774, 61.3606771, 7.1195], [1.0311724, 1.0311724, 0, 0]],
+        [[1.0218078, 1.040537, 0, -0.4495], [1.0233938, 1.0389511, 0.0377604, 0.377], [1.0301151, 1.0322297, 2.6432292, -0.3045], [1.0125376, 1.0498072, -64.8440755, -7.1195], [0.9986041, 1.0637408, 57.8772786, 7.1195], [1.0311724, 1.0311724, 0, 0]],
+    ]
+
     private func checkTwoAxisTracking(nativeLens: Bool) throws {
         LoomTabGroup.lensEnabled = { nativeLens }
-        for (width, reached) in [(280, [230.5, 242]), (333, [274.75, 265.75]), (500, [390, 328.5])] as [(CGFloat, [CGFloat])] {
+        for (row, (width, reached)) in ([(280, [230.5, 242]), (333, [274.75, 265.75]), (500, [390, 328.5])] as [(CGFloat, [CGFloat])]).enumerated() {
             for count in [3, 4] {
                 let view = try makeView(width: width, count: count)
                 let shown = tabs(view, Array(0 ..< count))
@@ -209,20 +218,19 @@ final class TabGroupElasticSelectionTests: XCTestCase {
                 XCTAssertGreaterThan(shown.stretchTarget?.first ?? 0, 1)
                 assertSpring(shown, nativeLens ? .barLiftOn : .liftOn)
                 var time: TimeInterval = 10
-                for (delta, middle) in [
+                for (step, (delta, middle)) in [
                     (CGPoint(x: 0, y: -80), start.x),
                     (CGPoint(x: 2, y: 70), start.x),
                     (CGPoint(x: 140, y: -60), reached[count - 3]),
                     (CGPoint(x: -1000, y: -1000), frames[0].midX),
                     (CGPoint(x: 1000, y: 1000), frames[count - 1].midX),
                     (.zero, start.x)
-                ] {
+                ].enumerated() {
                     let point = CGPoint(x: start.x + delta.x, y: start.y + delta.y)
                     send(view, .leftMouseDragged, point, at: time)
                     let expected: [Double]
                     if nativeLens {
-                        let pull = LoomGlassTouchPlan.barStretch(size: CGSize(width: width, height: 48), start: start, point: point)
-                        expected = [pull.scaleX, pull.scaleY, pull.tx, pull.ty].map { Double($0) }
+                        expected = Self.barPulls[row * 2 + count - 3][step]
                         assertStretch(shown.stretchTarget, expected)
                         assertSpring(shown, .barLiftOn)
                         time += 3

@@ -3,20 +3,6 @@
 import XCTest
 
 final class GlassLensMotionTests: XCTestCase {
-    func testTheBarStretchesAQuarterAsMuchInsideAsBeyondItsEdge() {
-        let size = CGSize(width: 354, height: 62), start = CGPoint(x: 317, y: 31)
-        let rest = LoomGlassTouchPlan.barStretch(size: size, start: start, point: start)
-        XCTAssertEqual(rest.scaleX, 1 + LoomGlassTouchPlan.barLift(height: 62) / 354, accuracy: 1e-9)
-        XCTAssertEqual([rest.scaleY, rest.tx, rest.ty], [rest.scaleX, 0, 0])
-        let inside = LoomGlassTouchPlan.barStretch(size: size, start: start, point: CGPoint(x: 249, y: 31))
-        XCTAssertEqual(inside.scaleX - rest.scaleX, 0.0019, accuracy: 0.0001)
-        XCTAssertEqual(inside.scaleY - rest.scaleY, -0.0019, accuracy: 0.0001)
-        XCTAssertEqual(inside.tx, -0.68, accuracy: 0.02)
-        let edge = LoomGlassTouchPlan.barStretch(size: size, start: start, point: CGPoint(x: 0, y: 31))
-        let beyond = LoomGlassTouchPlan.barStretch(size: size, start: start, point: CGPoint(x: -68, y: 31))
-        XCTAssertEqual(beyond.tx - edge.tx, 4 * inside.tx, accuracy: 1e-9)
-    }
-
     private typealias Grid = MetalGlassSegmentedLens.FrameGrid
 
     private let rest = CGRect(x: 10, y: 4, width: 40, height: 20), lifted = CGRect(x: 2, y: -4, width: 56, height: 36)
