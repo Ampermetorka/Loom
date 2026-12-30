@@ -311,13 +311,15 @@ fn date(day: i64) -> (i64, i64, i64) {
 }
 
 pub(super) fn day(year: i64, month: i64, day: i64) -> Result<Option<i64>> {
+    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return Ok(None);
+    }
     let named = (year, month, day);
     let at = if named < (1582, 10, 15) {
         zones::julian_days(year, month, day)
     } else {
         zones::days(year, month, day)
     };
-    since(at * 86_400, OLDEST)?;
     Ok((date(at) == named).then_some(at))
 }
 
@@ -816,6 +818,24 @@ pub(super) fn relative(
 #[cfg(test)]
 mod tests {
     use super::{Language, Moment, Zone};
+
+    #[test]
+    fn day_start_rejects_out_of_range_fields_before_arithmetic() {
+        for (year, month, day) in [
+            (0, 1, 1),
+            (10000, 1, 1),
+            (i64::MAX, 1, 1),
+            (i64::MIN, 1, 1),
+            (2026, i64::MAX, 1),
+            (2026, 1, i64::MIN),
+            (2026, 13, 1),
+            (2026, 2, 32),
+        ] {
+            assert_eq!(super::day(year, month, day).unwrap(), None);
+        }
+        assert!(super::day(1, 1, 1).unwrap().is_some());
+        assert!(super::day(9999, 12, 31).unwrap().is_some());
+    }
 
     #[test]
     fn region_and_script_fallbacks_do_not_change_unrelated_locales() {
