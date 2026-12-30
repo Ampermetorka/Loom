@@ -1473,7 +1473,7 @@ impl Codegen<'_> {
     }
 
     pub(super) fn binding_slot(
-        &mut self,
+        &self,
         e: &Ast,
         loc: Location,
         scope: Option<&Scope>,
@@ -1482,7 +1482,11 @@ impl Codegen<'_> {
         if let (Ast::Ident(name, _) | Ast::Binding(name, _), Some(scope)) = (e, scope)
             && let Some((ast, s)) = scope.lookup_param(name)
         {
-            return self.binding_slot(&ast, loc, Some(&s), advice);
+            let next_loc = match e {
+                Ast::Binding(_, l) => *l,
+                _ => loc,
+            };
+            return self.binding_slot(&ast, next_loc, Some(&s), advice);
         }
         if let Some(scope) = scope
             && let Some((value, origin)) = literal_member(e, scope, 0)

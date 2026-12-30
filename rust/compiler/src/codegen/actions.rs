@@ -43,9 +43,15 @@ impl Codegen<'_> {
     }
 
     pub(super) fn slot(&self, name: &str, l: Location, scope: &Scope) -> Result<i32> {
-        if scope.declares_let(name) { return Err(error(format!("{name} is a let; declare it with var to change it"), Some(l))); }
-        if let Some(bound) = bound_state(name, scope) {
-            return self.slots.get(&bound).copied().ok_or_else(|| error(format!("unknown state {bound}"), Some(l)));
+        if scope.declares_let(name) {
+            return Err(error(format!("{name} is a let; declare it with var to change it"), Some(l)));
+        }
+        let parameter = scope.lookup_param(name);
+        if let Some((ast, origin)) = &parameter
+            && super::views::is_binding(ast, origin)
+            && let crate::PropValue::Binding(bound) = self.binding_slot(ast, l, Some(origin), None)?
+        {
+            return Ok(bound);
         }
         if let Some(item) = bound_item(name, scope) {
             return Err(error(
@@ -53,7 +59,7 @@ impl Codegen<'_> {
                 Some(l),
             ));
         }
-        if scope.lookup_param(name).is_some() {
+        if parameter.is_some() {
             return Err(error(format!("{name} was not given a $binding, so an action cannot change it; pass $slot"), Some(l)));
         }
         match self.slots.get(name) {
@@ -82,8 +88,18 @@ impl Codegen<'_> {
         })
     }
 
-    pub(super) fn target_type(&self, name: &str, scope: &Scope) -> Option<&LoomType> {
-        self.state_type(bound_state(name, scope).as_deref().unwrap_or(name))
+    pub(super) fn target_type(&self, name: &str, loc: Location, scope: &Scope) -> Result<Option<&LoomType>> {
+        if scope.lookup_param(name).is_none() {
+            if scope.module() != 0 || scope.declares_let(name) {
+                return Ok(None);
+            }
+            return Ok(self.state_type(name));
+        }
+        if bound_item(name, scope).is_some() {
+            return Ok(None);
+        }
+        let index = self.slot(name, loc, scope)?;
+        Ok(self.file.state.get(index as usize).and_then(|s| self.file.state_types.get(&s.0)))
     }
 
     fn item_type(&self, item: &BoundItem) -> Option<LoomType> {
@@ -109,7 +125,6 @@ impl Codegen<'_> {
         if self.file.state_types.is_empty() {
             return Ok(());
         }
-        let target = |name: &str| self.target_type(name, scope).filter(|_| !scope.declares_let(name));
         let indexed = |ty: &LoomType, index: &Ast, loc| -> Result<Option<LoomType>> {
             if let Some(element) = ty.element() {
                 return Ok(Some(element.clone()));
@@ -124,40 +139,50 @@ impl Codegen<'_> {
         };
         match statement {
             Stmt::Assign(name, value, loc) | Stmt::Compound(name, _, value, loc)
-                if scope.lookup_mutable(name).is_none() && let Some(ty) = target(name) =>
+                if scope.lookup_mutable(name).is_none() =>
             {
-                if let Stmt::Compound(_, op, _, _) = statement {
-                    let combined = Ast::Binary(*op, Box::new(Ast::Ident(name.clone(), *loc)), Box::new(value.clone()));
-                    self.require_type(&combined, ty, scope, Some(*loc), 0)?;
-                } else {
-                    self.require_type(value, ty, scope, Some(*loc), 0)?;
+                if let Some(ty) = self.target_type(name, *loc, scope)? {
+                    if let Stmt::Compound(_, op, _, _) = statement {
+                        let combined = Ast::Binary(*op, Box::new(Ast::Ident(name.clone(), *loc)), Box::new(value.clone()));
+                        self.require_type(&combined, ty, scope, Some(*loc), 0)?;
+                    } else {
+                        self.require_type(value, ty, scope, Some(*loc), 0)?;
+                    }
                 }
             }
-            Stmt::Toggle(name, loc) if let Some(ty) = target(name) => {
-                self.require_type(&Ast::Literal(Value::Bool(false)), ty, scope, Some(*loc), 0)?;
+            Stmt::Toggle(name, loc) => {
+                if let Some(ty) = self.target_type(name, *loc, scope)? {
+                    self.require_type(&Ast::Literal(Value::Bool(false)), ty, scope, Some(*loc), 0)?;
+                }
             }
-            Stmt::Append(name, value, loc) if let Some(element) = target(name).and_then(LoomType::element) => {
-                self.require_type(value, element, scope, Some(*loc), 0)?;
-            }
-            Stmt::SetIndex(name, index, value, loc)
-                if let Some(ty) = target(name) && let Some(expected) = indexed(ty, index, *loc)? =>
-            {
-                self.require_type(value, &expected, scope, Some(*loc), 0)?;
-            }
-            Stmt::SetField(name, index, field, value, loc) if let Some(ty) = target(name) => {
-                let holder = match index {
-                    Some(i) => indexed(ty, i, *loc)?,
-                    None => Some(ty.clone()),
-                };
-                let Some(holder) = holder else { return Ok(()) };
-                if let LoomType::Dictionary(_, element) = holder.unwrapped() {
+            Stmt::Append(name, value, loc) => {
+                if let Some(element) = self.target_type(name, *loc, scope)?.and_then(LoomType::element) {
                     self.require_type(value, element, scope, Some(*loc), 0)?;
-                } else {
-                    let item = holder.element().unwrap_or(&holder);
-                    if let Some(TypeShape::Record(fields)) = self.declaration(item) {
-                        let expected = fields.get(field)
-                            .ok_or_else(|| error(format!("unknown field {field} on {item}"), Some(*loc)))?;
-                        self.require_type(value, expected, scope, Some(*loc), 0)?;
+                }
+            }
+            Stmt::SetIndex(name, index, value, loc) => {
+                if let Some(ty) = self.target_type(name, *loc, scope)?
+                    && let Some(expected) = indexed(ty, index, *loc)?
+                {
+                    self.require_type(value, &expected, scope, Some(*loc), 0)?;
+                }
+            }
+            Stmt::SetField(name, index, field, value, loc) => {
+                if let Some(ty) = self.target_type(name, *loc, scope)? {
+                    let holder = match index {
+                        Some(i) => indexed(ty, i, *loc)?,
+                        None => Some(ty.clone()),
+                    };
+                    let Some(holder) = holder else { return Ok(()) };
+                    if let LoomType::Dictionary(_, element) = holder.unwrapped() {
+                        self.require_type(value, element, scope, Some(*loc), 0)?;
+                    } else {
+                        let item = holder.element().unwrap_or(&holder);
+                        if let Some(TypeShape::Record(fields)) = self.declaration(item) {
+                            let expected = fields.get(field)
+                                .ok_or_else(|| error(format!("unknown field {field} on {item}"), Some(*loc)))?;
+                            self.require_type(value, expected, scope, Some(*loc), 0)?;
+                        }
                     }
                 }
             }
@@ -239,6 +264,8 @@ impl Codegen<'_> {
                     let combined = Ast::Binary(*op, Box::new(Ast::Ident(name.clone(), *l)), Box::new(e.clone()));
                     if let Some(local) = scope.lookup_mutable(name) {
                         ops.push(ActionOp::SetLocal { index: local, expr: self.expr_ref(&combined, &scope)? });
+                    } else if scope.lookup_local(name).is_some() && !self.slots.contains_key(name) {
+                        return Err(error(format!("{name} is a let; declare it with var to change it"), Some(*l)));
                     } else {
                         let slot = self.slot(name, *l, &scope)?;
                         ops.push(ActionOp::Set { slot, expr: self.expr_ref(&combined, &scope)? });
@@ -346,6 +373,9 @@ impl Codegen<'_> {
                 }
                 let inner = scope.child();
                 inner.bind_local(name, *mutable);
+                if !mutable {
+                    inner.mark_let(name);
+                }
                 scope = inner;
                 TimerTarget::Bind
             }

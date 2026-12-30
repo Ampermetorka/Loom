@@ -129,3 +129,143 @@ fn calling_a_module_function_that_is_not_pure_names_the_module() {
     assert!(error.contains("rules.bump is not a function rules exports"), "{error}");
     assert!(!error.contains("add `import"), "{error}");
 }
+
+#[test]
+fn timer_let_binding_rejects_mutations_even_when_shadowing_state() {
+    let changes = [
+        "t = 1",
+        "t = \"bad\"",
+        "t += 1",
+        "t.toggle()",
+        "t.append(1)",
+        "t.remove(at: 0)",
+        "t[0] = 1",
+        "t.f = 1",
+        "t = after(0.2) { emit(\"done\") }",
+    ];
+    for state_decl in ["state t = []", "state t: int = 0"] {
+        for prefix in ["", "for i in [1] { emit(\"tick\") }\n    "] {
+            for timer in [
+                "after(0.1)",
+                "every(0.1)",
+                "debounce(\"k\", 0.1)",
+                "throttle(\"k\", 0.1)",
+            ] {
+                for change in changes {
+                    let after_timer = format!(
+                        "{state_decl}\nButton(\"Go\") {{\n    {prefix}let t = {timer} {{ emit(\"done\") }}\n    {change}\n}}"
+                    );
+                    let error = failure(&after_timer).to_string();
+                    assert!(
+                        error.contains("t is a let; declare it with var to change it"),
+                        "{state_decl} / {timer} / {change}: {error}"
+                    );
+                }
+                let inside_timer = format!(
+                    "{state_decl}\nButton(\"Go\") {{\n    {prefix}let t = {timer} {{ t = 1 }}\n}}"
+                );
+                let error = failure(&inside_timer).to_string();
+                assert!(
+                    error.contains("t is a let; declare it with var to change it"),
+                    "{state_decl} / {timer} inside: {error}"
+                );
+            }
+        }
+    }
+    compiled("state t = 0\nButton(\"Go\") {\n    var t = after(0.1) { emit(\"done\") }\n    t = 1\n    t = after(0.2) { emit(\"done\") }\n}").unwrap();
+}
+
+#[test]
+fn compound_assignment_to_immutable_local_reports_let_error() {
+    for (source, name) in [
+        ("Rect().onDrag { x += 1 }", "x"),
+        ("Rect().onDrag { y -= 1 }", "y"),
+        ("on run(x) { x += 1 }\nText(\"\")", "x"),
+        ("on run(x) { x *= 2 }\nText(\"\")", "x"),
+        ("VStack { for item in [1, 2] { Button(\"Go\") { item += 1 } } }", "item"),
+        ("Rect().onSwipeDrag { progress += 1 }", "progress"),
+    ] {
+        let error = failure(source).to_string();
+        let expected = format!("{name} is a let; declare it with var to change it");
+        assert!(error.contains(&expected), "{source}: {error}");
+    }
+    compiled("state progress = 0\nRect().onSwipeDrag { progress *= 2 }").unwrap();
+}
+
+#[test]
+fn unbound_param_and_module_scope_shadowing_typed_state_report_slot_error() {
+    for (source, expected) in [
+        (
+            "state count: int = 0\ncomponent Row(count) { Button(\"Go\") { count = \"bad\" } }\nRow(count: 1)",
+            "count was not given a $binding, so an action cannot change it; pass $slot",
+        ),
+        (
+            "state count: int = 0\ncomponent Row(count) { Button(\"Go\") { count += \"bad\" } }\nRow(count: 1)",
+            "count was not given a $binding, so an action cannot change it; pass $slot",
+        ),
+        (
+            "state count: int = 0\ncomponent Row(count) { Button(\"Go\") { count.toggle() } }\nRow(count: 1)",
+            "count was not given a $binding, so an action cannot change it; pass $slot",
+        ),
+        (
+            "state items: [int] = []\ncomponent Row(items) { Button(\"Go\") { items.append(\"bad\") } }\nRow(items: [])",
+            "items was not given a $binding, so an action cannot change it; pass $slot",
+        ),
+        (
+            "state items: [int] = [0]\ncomponent Row(items) { Button(\"Go\") { items[0] = \"bad\" } }\nRow(items: [0])",
+            "items was not given a $binding, so an action cannot change it; pass $slot",
+        ),
+        (
+            "type RowData { count: int }\nstate row: RowData = [\"count\": 0]\ncomponent Card(row) { Button(\"Go\") { row.count = \"bad\" } }\nCard(row: [\"count\": 0])",
+            "row was not given a $binding, so an action cannot change it; pass $slot",
+        ),
+        (
+            "state count: int = 0\nVStack {\n    let count = 1\n    Button(\"Go\") { count = \"bad\" }\n}",
+            "count is a let; declare it with var to change it",
+        ),
+        (
+            "state count: int = 0\nstate other: int = 1\nVStack {\n    let count = other + 1\n    Button(\"Go\") { count = \"bad\" }\n}",
+            "count is a let; declare it with var to change it",
+        ),
+        (
+            "state x = 0\nstate y = 1\ncomponent Row(p) { Button(\"Go\") { p = 2 } }\nVStack {\n    let x = y + 1\n    Row(p: $x)\n}",
+            "unknown state x: binding: takes $slot",
+        ),
+        (
+            "state x = 0\ncomponent Row(p) { Button(\"Go\") { p = 2 } }\nVStack {\n    let x = 1\n    Row(p: $x)\n}",
+            "expected a $binding: binding: takes $slot",
+        ),
+    ] {
+        let error = failure(source).to_string();
+        assert!(error.contains(expected), "{source}: {error}");
+    }
+
+    let module = r#"component Panel() {
+    Button("Go") { count = "bad" }
+}
+component Bound(count) {
+    Button("Go") { count = 1 }
+}"#;
+    let resolver = |path: &str, _: Option<&str>| Ok(ModuleSource { id: path.into(), text: module.into() });
+    let with_module = |source: &str| {
+        compile(source, &Options {
+            trust: Trust::App,
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: Some(&resolver),
+            source_id: None,
+            lints: false,
+            pixels: false,
+        })
+        .err()
+        .expect("expected a compile error")
+        .to_string()
+    };
+    let module_error = with_module("import kit from \"./kit.loom\"\nstate count: int = 0\nkit.Panel()");
+    assert!(module_error.contains("unknown state count"), "{module_error}");
+    let bound_error = with_module("import kit from \"./kit.loom\"\nstate text: string = \"\"\nkit.Bound(count: $text)");
+    assert!(bound_error.contains("expected string, got int"), "{bound_error}");
+    let unbound_error = with_module("import kit from \"./kit.loom\"\nstate count: int = 0\nkit.Bound(count: 1)");
+    assert!(unbound_error.contains("count was not given a $binding"), "{unbound_error}");
+}
+

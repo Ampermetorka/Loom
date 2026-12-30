@@ -577,3 +577,38 @@ fn local_action_notify_executes_alongside_unaliased_pure_notify_import() {
     }
 }
 
+#[test]
+fn async_timer_let_compound_event_param_and_unbound_param_parity() {
+    for change in ["t = \"bad\"", "t += 1", "t.toggle()", "t.append(1)", "t[0] = 1", "t.f = 1"] {
+        let source = format!(
+            "import api\nstate t: int = 0\nButton(\"Go\") {{\n    await api.fetch(1)\n    let t = after(0.1) {{ emit(\"done\") }}\n    {change}\n}}"
+        );
+        rejects(&source, "6:5: t is a let; declare it with var to change it");
+    }
+
+    rejects(
+        "import api\non run(x) {\n    await api.fetch(1)\n    x += 1\n}\nText(\"\")",
+        "4:5: x is a let; declare it with var to change it",
+    );
+    rejects(
+        "import api\non run(x) {\n    x += await api.fetch(1)\n}\nText(\"\")",
+        "3:5: x is a let; declare it with var to change it",
+    );
+
+    for body in [
+        "await api.fetch(1)\n        count = \"bad\"",
+        "await api.fetch(1)\n        count += \"bad\"",
+        "await api.fetch(1)\n        count.toggle()",
+        "count = await api.fetch(1)",
+    ] {
+        let source = format!(
+            "import api\nstate count: int = 0\ncomponent Row(count) {{\n    Button(\"Go\") {{\n        {body}\n    }}\n}}\nRow(count: 1)"
+        );
+        let error = build(&source, Trust::App).unwrap_err().to_string();
+        assert!(
+            error.contains("count was not given a $binding, so an action cannot change it; pass $slot"),
+            "{body}: {error}"
+        );
+    }
+}
+
