@@ -30,6 +30,7 @@ use loom_runtime::model::Frame;
 use loom_runtime::number::parse_double;
 pub use query::{command as query, tool as query_tool};
 pub use record::command as record;
+pub(crate) use record::SavedRecording;
 pub use report::Finding;
 use std::{
     io::{BufRead, Read, Write},

@@ -281,6 +281,241 @@ pub(super) fn encode_picture(image: &PictureLayer) -> Option<Vec<u8>> {
     png::encode(width, height, image.bgra())
 }
 
+struct HeadlessGlyphs;
+
+impl loom_render::software::GlyphSource for HeadlessGlyphs {
+    fn glyphs(
+        &self,
+        _: loom_render::list::TextLine,
+        _: f32,
+        _: &mut dyn FnMut(loom_render::software::Glyph<'_>) -> Result<(), PaintError>,
+    ) -> Result<(), PaintError> {
+        Ok(())
+    }
+}
+
+struct HeadlessBindings;
+
+impl loom_render::runtime::Bindings for HeadlessBindings {
+    fn text(
+        &self,
+        _: &loom_render::runtime::DisplayLayer,
+        _: Frame,
+        _: loom_render::runtime::Rgba,
+        _: loom_render::runtime::Align,
+    ) -> Result<&[loom_render::list::TextLine], loom_render::list::Error> {
+        Ok(&[])
+    }
+}
+
+pub(crate) struct PreviewRender {
+    pub width: u32,
+    pub height: u32,
+    pub layers: usize,
+    pub png: Vec<u8>,
+    pub tree: Value,
+    pub state: Record,
+    pub events: Vec<Value>,
+    pub skipped_actions: Vec<String>,
+    pub notes: Vec<String>,
+    pub render_ms: f64,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_preview(
+    compiled: loom_compiler::Compiled,
+    file: Option<&Path>,
+    env: &Environment,
+    theme: Option<crate::theme_export::Decoded>,
+    is_dark: bool,
+    width: f64,
+    height: f64,
+    initial_state: std::collections::BTreeMap<String, Value>,
+    actions: &[Value],
+) -> Result<PreviewRender, String> {
+    let source_sites = sites(&compiled, |module| match (module, file) {
+        (Some(path), Some(root)) => {
+            let path = Path::new(path);
+            root.parent()
+                .and_then(|folder| path.strip_prefix(folder).ok())
+                .unwrap_or(path)
+                .display()
+                .to_string()
+        }
+        (Some(path), None) => path.to_owned(),
+        (None, Some(root)) => root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| root.display().to_string()),
+        (None, None) => String::new(),
+    });
+    let mut page = prepare(
+        compiled.document,
+        &env.libraries,
+        env,
+        compiled.document_functions,
+    )?;
+    page.sites = source_sites;
+    page.trust = loom_compiler::Trust::User;
+    page.themes = match theme {
+        Some(decoded) => {
+            let appearance = if is_dark { "dark" } else { "light" };
+            std::sync::Arc::from([(appearance.to_owned(), decoded)])
+        }
+        None => std::sync::Arc::from([]),
+    };
+    let mut scenario = Scenario {
+        width: Some(width),
+        height: Some(height),
+        theme: Some(if is_dark { "dark" } else { "light" }.into()),
+        ..Scenario::default()
+    };
+    for (name, value) in initial_state {
+        if crate::scenario::state_slot(&page.compiled, &name).is_some() {
+            scenario.state.insert(name, value);
+        }
+    }
+    let surface = super::screen::Surface {
+        suspend_sources: true,
+        record_app_actions: true,
+        ..super::screen::Surface::default()
+    };
+    let started = std::time::Instant::now();
+    Screen::run_on(&page, &scenario, surface, |screen| {
+        let render_ms = (started.elapsed().as_secs_f64() * 10_000.).round() / 10.;
+        let mut notes = Vec::new();
+        for action in actions {
+            let Some(record) = action.as_record() else {
+                continue;
+            };
+            if let Some(target) = record.get("tap").and_then(Value::as_str) {
+                let Some(index) = screen.find_tappable(target)? else {
+                    notes.push(format!("nothing tappable matches \"{target}\""));
+                    continue;
+                };
+                let id = screen
+                    .property(index, loom_compiler::PropKey::Id)
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_else(|| target.to_owned());
+                screen.pointer(index, &id, None, false)?;
+            } else if let Some(values) = record.get("set").and_then(Value::as_record) {
+                let mut updates = std::collections::BTreeMap::new();
+                for (name, value) in values.iter() {
+                    if crate::scenario::state_slot(screen.doc, name).is_some() {
+                        updates.insert(name.to_string(), value.clone());
+                    }
+                }
+                if !updates.is_empty() {
+                    screen.set(&updates)?;
+                }
+            } else if let Some(dy) = record.get("scroll").and_then(Value::as_double)
+                && dy.is_finite()
+                && let Some(target) = (0..screen.runtime.instances().len()).find(|&i| {
+                    screen.viewport.scrollable(i)
+                        && screen.viewport.active(i)
+                        && !screen
+                            .ancestors(i)
+                            .any(|n| screen.flag(n, loom_compiler::PropKey::Hidden))
+                })
+                && screen.viewport.scroll(target, dy)
+            {
+                screen.layout()?;
+                screen.advance(0.)?;
+            }
+            screen.layout()?;
+            screen.advance(0.)?;
+        }
+        if !screen.skipped_actions.is_empty() {
+            notes.push(format!(
+                "previews don't run app actions; skipped: {}",
+                screen.skipped_actions.join(", ")
+            ));
+        }
+        let size = screen.viewport.size;
+        let frame = Frame {
+            width: size.width,
+            height: size.height,
+            ..Frame::default()
+        };
+        let paint_surface = Surface {
+            width: size.width as f32,
+            height: size.height as f32,
+            scale: 2.,
+            effects: true,
+        };
+        let grid = Grid {
+            backing: 2.,
+            ..Grid::default()
+        };
+        let mut scene = Scene::default();
+        screen.snapshot_scene(grid, &mut scene);
+        let drawing = SceneDrawing::new(&scene, frame, &(), &Display::default())
+            .map_err(|error| format!("could not prepare screenshot: {error:?}"))?;
+        let image = paint(paint_surface, drawing.list(), &drawing.content)
+            .or_else(|error| match error {
+                PaintError::Unsupported("text") => loom_render::software::paint_with_text(
+                    paint_surface,
+                    drawing.list(),
+                    loom_render::runtime::RuntimeFrame {
+                        display: &drawing.content,
+                        resources: &HeadlessBindings,
+                    },
+                    &HeadlessGlyphs,
+                ),
+                other => Err(other),
+            })
+            .map_err(|error| match error {
+                PaintError::Unsupported(feature) => format!("screenshot cannot draw {feature}"),
+                PaintError::Invalid(error) => format!("could not draw screenshot: {error:?}"),
+            })?;
+        let area = image.area();
+        let img_w = area.columns.end - area.columns.start;
+        let img_h = area.rows.end - area.rows.start;
+        if img_w <= 0 || img_h <= 0 {
+            return Err("render failed".into());
+        }
+        let width = u32::try_from(img_w).map_err(|_| "screenshot dimensions overflow")?;
+        let height = u32::try_from(img_h).map_err(|_| "screenshot dimensions overflow")?;
+        let png = png::encode(width, height, image.bgra())
+            .ok_or_else(|| "could not encode screenshot PNG".to_owned())?;
+        let mut display = Display::default();
+        screen.draw_at(grid, &mut display);
+        let layers = display.layers.len();
+        let rows = super::drive::inspected_rows(
+            screen,
+            &super::drive::Query {
+                limit: 400,
+                budget: super::drive::TOKENS as usize * 3,
+                ..Default::default()
+            },
+        )?;
+        let tree = Value::list(rows.into_iter().map(|row| row.fields).collect());
+        let state = screen.redacted_state()?;
+        let events = screen
+            .emitted_events
+            .iter()
+            .map(|(event, args)| {
+                object([
+                    ("event", Value::string(event)),
+                    ("args", Value::list(args.clone())),
+                ])
+            })
+            .collect();
+        Ok(PreviewRender {
+            width,
+            height,
+            layers,
+            png,
+            tree,
+            state,
+            events,
+            skipped_actions: screen.skipped_actions.clone(),
+            notes,
+            render_ms,
+        })
+    })
+}
+
 fn inspect(screen: &mut Screen<'_>) -> Result<Inspection, String> {
     let rows = everything(screen, true)?;
     let layout = validation::validate(screen, &rows, bounds(screen));

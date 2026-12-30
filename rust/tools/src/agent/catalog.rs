@@ -27,7 +27,8 @@ impl Scope {
             | "loom_write_components"
             | "loom_revert_components" => !matches!(self, Self::Reading),
             "loom_ast" | "loom_budget" | "loom_contract_test" | "loom_diff" | "loom_task"
-            | "loom_previews" | "loom_render" | "loom_query" | "loom_tree" | "loom_why" => {
+            | "loom_previews" | "loom_render" | "loom_query" | "loom_tree" | "loom_why"
+            | "loom_record_start" | "loom_record_stop" | "loom_replay" | "loom_step" => {
                 matches!(self, Self::Agent | Self::Command)
             }
             _ => {

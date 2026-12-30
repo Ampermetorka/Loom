@@ -158,6 +158,7 @@ impl Baseline {
 struct Host {
     config: Configured,
     libraries: Vec<Value>,
+    themes: Vec<(String, crate::theme_export::Decoded)>,
     overrides: PathBuf,
     bundled: Screens,
     changes: Screens,
@@ -907,15 +908,48 @@ impl Host {
         Ok(result)
     }
 
-    fn render(
+    fn resolve_render_theme(
         &self,
-        args: &Value,
-        render: &mut impl FnMut(&[String]) -> Result<String>,
-    ) -> Result<Value> {
-        let source = match (args.string("source"), args.string("id")) {
+        requested: Option<&str>,
+    ) -> Result<(String, Option<crate::theme_export::Decoded>, bool)> {
+        if !self.themes.is_empty() {
+            if let Some(name) = requested {
+                let needle = name.to_lowercase();
+                if let Some((matched, decoded)) = self
+                    .themes
+                    .iter()
+                    .find(|(candidate, _)| candidate.to_lowercase() == needle)
+                {
+                    return Ok((matched.clone(), Some(decoded.clone()), decoded.is_dark));
+                }
+                let names = self
+                    .themes
+                    .iter()
+                    .map(|(candidate, _)| candidate.as_str())
+                    .collect::<Vec<_>>();
+                return Err(format!("unknown theme {name}; themes: {}", names.join(", ")));
+            }
+            let (matched, decoded) = &self.themes[0];
+            return Ok((matched.clone(), Some(decoded.clone()), decoded.is_dark));
+        }
+        if let Some(name) = requested {
+            return match name.to_lowercase().as_str() {
+                "light" => Ok(("light".to_owned(), None, false)),
+                "dark" => Ok(("dark".to_owned(), None, true)),
+                _ => Err(format!("unknown theme {name}; themes: light, dark")),
+            };
+        }
+        Ok(("light".to_owned(), None, false))
+    }
+
+    fn render(&self, args: &Value) -> Result<Value> {
+        let (id, source) = match (args.string("source"), args.string("id")) {
             (Some(_), Some(_)) => return Err("pass source or id, not both".into()),
-            (Some(source), None) if !source.trim().is_empty() => source.to_owned(),
-            (None, Some(_)) => self.source(self.id(args)?)?,
+            (Some(source), None) if !source.trim().is_empty() => (None, source.to_owned()),
+            (None, Some(_)) => {
+                let id = self.id(args)?;
+                (Some(id), self.source(id)?)
+            }
             _ => return Err("loom_render needs source or id".into()),
         };
         let source = if args.contains("edits") {
@@ -929,107 +963,160 @@ impl Host {
         } else {
             source
         };
+        let compiled = match self.user_compiler(id, false)(&source) {
+            Ok(compiled) => compiled,
+            Err(error) => {
+                let mut issue = compiler_issue(&error);
+                if error.line > 0
+                    && let Some(line) = source.split('\n').nth(error.line as usize - 1)
+                {
+                    let text: String = loom_strings::characters(line.trim_end_matches('\r'))
+                        .take(200)
+                        .collect();
+                    issue.set("text", Value::string(&text));
+                }
+                return Ok(object([("errors", Value::list(vec![Value::Record(issue)]))]));
+            }
+        };
+        let (theme_name, theme, is_dark) = self.resolve_render_theme(args.string("theme"))?;
         let width = Self::number(args, "width")?.unwrap_or(400.).round() as i64;
         let height = Self::number(args, "height")?.unwrap_or(700.).round() as i64;
         if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
             return Err("width and height must be between 1 and 4096".into());
         }
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let folder = std::env::temp_dir().join(format!(
-            "loom-agent-render-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&folder).map_err(|error| error.to_string())?;
-        let cleanup = || {
-            let _ = fs::remove_dir_all(&folder);
-        };
-        let source_path = folder.join("loom_agent_render.loom");
-        let output = folder.join("render.png");
-        if let Err(error) = fs::write(&source_path, source) {
-            cleanup();
-            return Err(error.to_string());
-        }
-        let mut scenario = Record::empty();
-        scenario.set("width", Value::Int(width));
-        scenario.set("height", Value::Int(height));
-        for key in ["state", "actions", "theme"] {
-            if args.contains(key) {
-                scenario.set(key, args.field(key).clone());
-            }
-        }
-        if let Err(error) = fs::write(
-            source_path.with_extension("mock.json"),
-            crate::protocol::encode(&Value::Record(scenario)),
-        ) {
-            cleanup();
-            return Err(error.to_string());
-        }
-        let mut command = vec![
-            source_path.to_string_lossy().into_owned(),
-            output.to_string_lossy().into_owned(),
-            "--json".into(),
-            "--tree".into(),
-        ];
-        if let Some(root) = &self.config.root {
-            command.extend(["--repo".into(), root.to_string_lossy().into_owned()]);
-        }
-        if let Some(profile) = self.config.profile_inputs.first().and_then(|path| path.parent()) {
-            command.extend(["--profile".into(), profile.to_string_lossy().into_owned()]);
-        }
-        let started = std::time::Instant::now();
-        let text = match render(&command) {
-            Ok(text) => text,
-            Err(error) => {
-                cleanup();
-                return Err(error);
-            }
-        };
-        let parsed = json::parse(&text).ok_or_else(|| {
-            cleanup();
-            "render returned invalid JSON".to_owned()
-        })?;
-        let png = parsed.field("png").as_str().map(PathBuf::from).ok_or_else(|| {
-            cleanup();
-            "render returned no PNG".to_owned()
-        })?;
-        let bytes = match fs::read(&png) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                cleanup();
-                return Err(error.to_string());
-            }
-        };
-        if bytes.len() > 8 << 20 {
-            cleanup();
+        let initial_state = args
+            .field("state")
+            .as_record()
+            .map(|record| {
+                record
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let actions = args.field("actions").as_list().unwrap_or_default();
+        let file = id.map(|name| {
+            self.bundled
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| PathBuf::from(format!("{name}.loom")))
+        });
+        let rendered = crate::runner::shot::render_preview(
+            compiled,
+            file.as_deref(),
+            &self.config.env,
+            theme,
+            is_dark,
+            width as f64,
+            height as f64,
+            initial_state,
+            actions,
+        )?;
+        if rendered.png.len() > 8 << 20 {
             return Err("Reduce the render size".into());
         }
-        let tree = fs::read_to_string(output.with_added_extension("json"))
-            .ok()
-            .and_then(|text| json::parse(&text));
-        cleanup();
         let mut result = Record::empty();
         result.set(
             "images",
-            Value::list(vec![object([("base64", Value::string(&base64(&bytes)))])]),
+            Value::list(vec![object([("base64", Value::string(&base64(&rendered.png)))])]),
         );
-        if let Some(tree) = tree {
-            result.set("tree", tree);
-        }
-        result.set("events", Value::list(vec![]));
-        result.set("skippedActions", Value::list(vec![]));
+        result.set("width", Value::Int(i64::from(rendered.width)));
+        result.set("height", Value::Int(i64::from(rendered.height)));
+        result.set("theme", Value::string(&theme_name));
+        result.set("layers", Value::Int(rendered.layers as i64));
+        result.set("tree", rendered.tree);
+        result.set("state", Value::Record(rendered.state));
+        result.set("events", Value::list(rendered.events));
+        result.set("renderMs", Value::Double(rendered.render_ms));
         result.set(
             "timings",
-            object([(
-                "renderMs",
-                Value::Double((started.elapsed().as_secs_f64() * 10_000.).round() / 10.),
-            )]),
+            object([("renderMs", Value::Double(rendered.render_ms))]),
         );
-        for key in ["width", "height", "scenario", "theme"] {
-            if parsed.contains(key) {
-                result.set(key, parsed.field(key).clone());
-            }
+        if !rendered.notes.is_empty() {
+            result.set("notes", list(rendered.notes.iter().map(String::as_str)));
         }
+        if !rendered.skipped_actions.is_empty() {
+            result.set(
+                "skippedActions",
+                list(rendered.skipped_actions.iter().map(String::as_str)),
+            );
+        }
+        Ok(Value::Record(result))
+    }
+
+    fn trace(mut self, name: &str, args: &Value) -> Result<Value> {
+        let file = self.file(args)?.to_owned();
+        let id = required(args, "screen")?;
+        let dir = self.overrides.join(".loom-recordings");
+        let path = dir.join(format!("{id}.json"));
+        if name == "loom_record_start" {
+            if !path.exists() {
+                let existing = fs::read_dir(&dir)
+                    .ok()
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+                    .count();
+                if existing >= 4 {
+                    return Err("Discard an existing recording first".into());
+                }
+            }
+            if args.string("mode") == Some("live") {
+                return Err(
+                    "Live capture needs an unlocked, visible Debug screen and recording enabled"
+                        .into(),
+                );
+            }
+            let seconds =
+                if args.contains("seconds") && !matches!(args.field("seconds"), Value::Null) {
+                    args.integer("seconds").ok_or(
+                        "Recording requires a non-sensitive screen and a duration of 1 to 60 seconds",
+                    )?
+                } else {
+                    30
+                };
+            let case = args.string("scenario").unwrap_or("default");
+            let scenario_file = self.bundled.get(id).cloned();
+            self.use_screen_components().map_err(|e| e.to_string())?;
+            let saved = drive::SavedRecording::record_scenario(
+                &file,
+                scenario_file.as_deref(),
+                &self.config.env,
+                case,
+                seconds,
+            )?;
+            saved.save(&path)?;
+            return Ok(Value::Record(saved.summary()));
+        }
+        let mut saved = drive::SavedRecording::load(&path)?.ok_or("Start a recording first")?;
+        if name == "loom_record_stop" {
+            saved.detach();
+            let mut result = saved.summary();
+            if matches!(args.field("anonymize"), Value::Bool(true)) {
+                result.set("export", Value::string(&saved.export()?));
+            }
+            if matches!(args.field("discard"), Value::Bool(true)) {
+                let _ = fs::remove_file(&path);
+                let _ = fs::remove_dir(&dir);
+            } else {
+                saved.save(&path)?;
+            }
+            return Ok(Value::Record(result));
+        }
+        self.use_screen_components().map_err(|e| e.to_string())?;
+        let index = if name == "loom_step" {
+            None
+        } else if args.contains("step") && !matches!(args.field("step"), Value::Null) {
+            Some(args.integer("step").ok_or("step must be a whole number")?)
+        } else {
+            None
+        };
+        let direction = (name == "loom_step").then(|| args.string("direction").unwrap_or("forward"));
+        let element = args.string("element");
+        let anonymize = matches!(args.field("anonymize"), Value::Bool(true));
+        let result = saved.replay(&file, &self.config.env, index, direction, element, anonymize)?;
+        saved.save(&path)?;
         Ok(Value::Record(result))
     }
 
@@ -1177,6 +1264,9 @@ impl Host {
                 Ok(Value::Record(result))
             }
             "loom_budget" | "loom_query" | "loom_tree" | "loom_why" => self.inspect(name, args),
+            "loom_record_start" | "loom_record_stop" | "loom_replay" | "loom_step" => {
+                self.trace(name, args)
+            }
             _ => {
                 let tools = specs();
                 let names = tools
@@ -1197,7 +1287,7 @@ pub(crate) fn command_with_captures(
     cmd: &str,
     args: &[String],
     mut previews: impl FnMut(&[String]) -> Result<String>,
-    mut shot: impl FnMut(&[String]) -> Result<String>,
+    _shot: impl FnMut(&[String]) -> Result<String>,
 ) -> Result<(String, bool)> {
     let parsed = Arguments::parse(
         cmd,
@@ -1264,18 +1354,18 @@ pub(crate) fn command_with_captures(
         let mut host = Host {
             config,
             libraries,
+            themes: Vec::new(),
             overrides,
             changes,
             bundled,
         };
         if let Some(folder) = host.theme_directory() {
-            host.config.env.themes = crate::theme_export::themes(&folder).into();
+            host.themes = crate::theme_export::themes(&folder);
         }
-        let themes = host.config.env.themes.clone();
         let shown = |is_dark| match name {
             "loom_budget" => None,
-            "loom_task" => themes.iter().find(|(_, theme)| theme.is_dark == is_dark),
-            _ => themes.first(),
+            "loom_task" => host.themes.iter().find(|(_, theme)| theme.is_dark == is_dark),
+            _ => host.themes.first(),
         };
         host.config.env.themes = [("light", false), ("dark", true)]
             .into_iter()
@@ -1284,7 +1374,7 @@ pub(crate) fn command_with_captures(
         if name == "loom_previews" {
             host.previews(&args, &mut previews)
         } else if name == "loom_render" {
-            host.render(&args, &mut shot)
+            host.render(&args)
         } else {
             host.dispatch(name, &args)
         }

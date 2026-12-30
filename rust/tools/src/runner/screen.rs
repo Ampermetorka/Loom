@@ -177,12 +177,19 @@ pub(super) enum RowWindow {
     Deferred,
 }
 
+fn standard_libraries() -> &'static loom_compiler::libraries::Libraries {
+    static STANDARD: std::sync::OnceLock<loom_compiler::libraries::Libraries> =
+        std::sync::OnceLock::new();
+    STANDARD.get_or_init(loom_compiler::libraries::Libraries::standard)
+}
+
 #[derive(Default)]
 pub(super) struct Surface {
     pub scale: Option<f64>,
     pub palette: Option<Vec<(String, loom_runtime::display::Rgba)>>,
     pub rows: RowWindow,
     pub suspend_sources: bool,
+    pub record_app_actions: bool,
 }
 
 pub(super) struct Screen<'a> {
@@ -196,6 +203,9 @@ pub(super) struct Screen<'a> {
     pub events: Vec<(String, Vec<Value>)>,
     pub calls: Vec<(String, Vec<Value>)>,
     record_calls: bool,
+    record_app_actions: bool,
+    pub(super) skipped_actions: Vec<String>,
+    pub(super) emitted_events: Vec<(String, Vec<Value>)>,
     scenario: &'a Scenario,
     mocks: &'a Mocks<'a>,
     lookup: std::cell::RefCell<super::lookup::Lookup>,
@@ -414,6 +424,9 @@ impl Screen<'_> {
                 calls: vec![],
                 record_calls: p.journal.is_none()
                     || scenario.actions.iter().any(|a| a.contains("expectCall")),
+                record_app_actions: surface.record_app_actions,
+                skipped_actions: vec![],
+                emitted_events: vec![],
                 scenario,
                 mocks: &mocks,
                 lookup: Default::default(),
@@ -451,7 +464,8 @@ impl Screen<'_> {
                     .step(&[Event::Set(slot, Input::Bool(true))])
                     .map_err(|e| error(doc, e))?;
                 screen.collect()?;
-                screen.events.clear()
+                screen.events.clear();
+                screen.emitted_events.clear();
             }
             if simulate_mocks {
                 mocks.start()
@@ -669,6 +683,92 @@ impl Screen<'_> {
             )
         }
     }
+    pub(super) fn redacted_state(&self) -> Result<crate::Record, String> {
+        let secrets = self.secret_slots();
+        let redactor = self.redactor();
+        let values = self.runtime.values();
+        let mut out = crate::Record::empty();
+        for (index, slot) in self.doc.state.iter().enumerate() {
+            let value = match self.runtime.state().get(index) {
+                Some(&v) => export(values, v)?,
+                None => Value::Null,
+            };
+            let shown = if secrets.contains(&index) {
+                match &value {
+                    Value::Null => Value::Null,
+                    Value::String(text) if text.is_empty() => value,
+                    _ => Value::string("<redacted>"),
+                }
+            } else {
+                redactor.value(value)
+            };
+            out.set(&slot.name, shown);
+        }
+        Ok(out)
+    }
+    pub(super) fn find_tappable(&mut self, query: &str) -> Result<Option<usize>, String> {
+        let drawn = self.drawn()?;
+        let lower = query.to_lowercase();
+        let count = self.runtime.instances().len();
+        let mut active = vec![false; count];
+        let mut matches = Vec::new();
+        for i in 0..count {
+            let parent_active = self.parent(i).map_or(true, |p| active[p]);
+            let is_active = parent_active && self.viewport.active(i);
+            active[i] = is_active;
+            if !is_active || matches.len() >= 64 {
+                continue;
+            }
+            let id = self
+                .property(i, PropKey::Id)
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default();
+            let matched = if id == query {
+                true
+            } else {
+                let secure = self.flag(i, PropKey::Secure)
+                    || self
+                        .property(i, PropKey::SecretField)
+                        .is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()));
+                if secure {
+                    false
+                } else {
+                    let text = self.text(i);
+                    !text.is_empty() && text.to_lowercase().contains(&lower)
+                }
+            };
+            if matched {
+                matches.push(i);
+            }
+        }
+        self.lookup.borrow_mut().update(self);
+        for m in matches {
+            if self.ancestors(m).any(|n| self.hidden(n)) {
+                continue;
+            }
+            if let Some(target) = self.ancestors(m).find(|&n| drawn[n].interactive) {
+                return Ok(Some(target));
+            }
+            let mut descendant = None;
+            let lookup = self.lookup.borrow();
+            lookup.visit(self, m, |n| {
+                if descendant.is_some() || !active[n] {
+                    return;
+                }
+                let concealed = self
+                    .ancestors(n)
+                    .take_while(|&a| a != m)
+                    .any(|a| self.hidden(a));
+                if !concealed && drawn[n].interactive {
+                    descendant = Some(n);
+                }
+            });
+            if let Some(target) = descendant {
+                return Ok(Some(target));
+            }
+        }
+        Ok(None)
+    }
     pub(super) fn with_input_privacy<T>(
         &mut self,
         i: usize,
@@ -710,7 +810,15 @@ impl Screen<'_> {
             if let Some(journal) = &self.journal {
                 journal.hide(self.secret_slots().into_iter())
             }
+            let emitted_before = self.events.len();
             self.collect_effects(known, &mut immediate)?;
+            if self.record_app_actions && self.events.len() > emitted_before {
+                let redactor = self.redactor();
+                for (name, args) in &self.events[emitted_before..] {
+                    let redacted = args.iter().map(|v| redactor.value(v.clone())).collect();
+                    self.emitted_events.push((name.clone(), redacted));
+                }
+            }
             known = 0;
             if immediate.is_empty() {
                 return Ok(());
@@ -758,6 +866,16 @@ impl Screen<'_> {
                 }
                 Effect::Action { function, args, .. } => {
                     let name = &self.doc.functions[*function as usize];
+                    if self.record_app_actions
+                        && standard_libraries()
+                            .function_of_kind(name, FunctionKind::Action)
+                            .is_none()
+                    {
+                        if !self.skipped_actions.iter().any(|existing| existing == &**name) {
+                            self.skipped_actions.push(name.to_string());
+                        }
+                        continue;
+                    }
                     if name.starts_with("scroll.")
                         && !self.scenario.libraries.contains_key(&**name)
                         && let Some(request) =
@@ -774,11 +892,33 @@ impl Screen<'_> {
                     request,
                     args,
                     ..
-                } => (
-                    *function,
-                    args,
-                    Some(Target::Reply(*request, *branch, false)),
-                ),
+                } => {
+                    let name = &self.doc.functions[*function as usize];
+                    if self.record_app_actions
+                        && standard_libraries()
+                            .function_of_kind(name, FunctionKind::Async)
+                            .is_none()
+                    {
+                        if !self.skipped_actions.iter().any(|existing| existing == &**name) {
+                            self.skipped_actions.push(name.to_string());
+                        }
+                        self.pending.push(
+                            self.time,
+                            order,
+                            Pending {
+                                target: Target::Reply(*request, *branch, true),
+                                value: Value::string(&format!("{name} is not run in a preview")),
+                                call: None,
+                            },
+                        );
+                        continue;
+                    }
+                    (
+                        *function,
+                        args,
+                        Some(Target::Reply(*request, *branch, false)),
+                    )
+                }
                 Effect::Subscribe {
                     slot,
                     function,

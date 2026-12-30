@@ -815,3 +815,299 @@ pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
     }
     Ok(printed(&report))
 }
+
+pub(crate) struct SavedRecording {
+    recording: LiveRecording,
+    scenario: crate::scenario::Scenario,
+}
+
+fn map_to_value(map: &std::collections::BTreeMap<String, Value>) -> Value {
+    Value::Record(Record::from_pairs(
+        map.iter()
+            .map(|(k, v)| (std::rc::Rc::from(k.as_str()), v.clone())),
+    ))
+}
+
+fn value_to_map(value: &Value) -> std::collections::BTreeMap<String, Value> {
+    value
+        .as_record()
+        .map(|record| {
+            record
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn encode_scenario(scenario: &crate::scenario::Scenario) -> Value {
+    let mut record = Record::empty();
+    record.set("libraries", map_to_value(&scenario.libraries));
+    record.set("strings", map_to_value(&scenario.strings));
+    if let Some(theme) = &scenario.theme {
+        record.set("theme", Value::string(theme));
+    }
+    if let Some(direction) = &scenario.direction {
+        record.set("direction", Value::string(direction));
+    }
+    if let Some(width) = scenario.width {
+        record.set("width", Value::Double(width));
+    }
+    if let Some(height) = scenario.height {
+        record.set("height", Value::Double(height));
+    }
+    Value::Record(record)
+}
+
+fn decode_scenario(value: &Value) -> crate::scenario::Scenario {
+    crate::scenario::Scenario {
+        libraries: value_to_map(value.field("libraries")),
+        strings: value_to_map(value.field("strings")),
+        theme: value.string("theme").map(str::to_owned),
+        direction: value.string("direction").map(str::to_owned),
+        width: value.field("width").as_double(),
+        height: value.field("height").as_double(),
+        ..crate::scenario::Scenario::default()
+    }
+}
+
+fn encode_frame(frame: &Frame) -> Value {
+    let scroll = match &frame.scroll {
+        Some(scroll) => object([
+            ("id", Value::string(&scroll.id)),
+            ("horizontal", Value::Bool(scroll.horizontal)),
+            ("offset", Value::Double(scroll.offset)),
+        ]),
+        None => Value::Null,
+    };
+    let content = match frame.content {
+        Some(hash) => Value::string(&format!("{hash:016x}")),
+        None => Value::Null,
+    };
+    object([
+        ("time", Value::Double(frame.time)),
+        (
+            "size",
+            Value::list(vec![
+                Value::Double(frame.size.0),
+                Value::Double(frame.size.1),
+            ]),
+        ),
+        ("slots", Value::list(frame.slots.clone())),
+        ("scroll", scroll),
+        ("events", Value::list(frame.events.clone())),
+        ("geometry", Value::list(frame.geometry.clone())),
+        ("content", content),
+        ("bytes", Value::Int(frame.bytes as i64)),
+    ])
+}
+
+fn decode_frame(value: &Value) -> Option<Frame> {
+    let size = value.field("size").as_list()?;
+    if size.len() != 2 {
+        return None;
+    }
+    let width = size[0].as_double()?;
+    let height = size[1].as_double()?;
+    let scroll = value.field("scroll").as_record().and_then(|record| {
+        Some(Scroll {
+            id: record.get("id")?.as_str()?.to_owned(),
+            horizontal: matches!(record.get("horizontal"), Some(Value::Bool(true))),
+            offset: record.get("offset")?.as_double()?,
+        })
+    });
+    let content = value
+        .string("content")
+        .and_then(|hex| u64::from_str_radix(hex, 16).ok());
+    Some(Frame {
+        time: value.field("time").as_double().unwrap_or(0.),
+        size: (width, height),
+        slots: value.field("slots").as_list()?.to_vec(),
+        scroll,
+        events: value.field("events").as_list()?.to_vec(),
+        geometry: value.field("geometry").as_list()?.to_vec(),
+        content,
+        bytes: value.integer("bytes").unwrap_or(0).max(0) as usize,
+    })
+}
+
+impl SavedRecording {
+    pub(crate) fn record_scenario(
+        file: &Path,
+        scenario_file: Option<&Path>,
+        env: &super::Environment,
+        case: &str,
+        seconds: i64,
+    ) -> Result<Self, String> {
+        let scenarios = if Scenarios::sidecars(file).next().is_some() {
+            Scenarios::load(file)?
+        } else if let Some(fallback) = scenario_file {
+            Scenarios::load(fallback)?
+        } else {
+            Scenarios::load(file)?
+        };
+        let scenario = scenarios.resolve(case)?.clone();
+        let trace = with_page(file, env, |prepared| {
+            validate_screen(&prepared.compiled, seconds)?;
+            let names = prepared
+                .compiled
+                .state
+                .iter()
+                .map(|s| s.name.to_string())
+                .collect();
+            let inputs = Rc::new(Inputs(RefCell::new(vec![]), names));
+            let trace = Rc::new(RefCell::new(Trace {
+                inputs: inputs.clone(),
+                origin: Instant::now(),
+                seconds,
+                live: false,
+                frames: vec![],
+                storage: 0,
+                dropped: 0,
+                cursor: 0,
+                attached: true,
+                settle: false,
+            }));
+            let watcher = trace.clone();
+            prepared.simulate_mocks = true;
+            prepared.observer = Some(Rc::new(move |screen| watcher.borrow_mut().capture(screen)));
+            scenario.validate(&prepared.compiled, prepared.registry)?;
+            let _watching = loom_runtime::journal::Tracing::start(inputs);
+            Screen::run_rows(prepared, &scenario, RowWindow::Nearest, |screen| {
+                if has_live_secret(screen) {
+                    return Err("Cannot record a secure or already recorded view".into());
+                }
+                if !scenario.actions.is_empty() {
+                    screen.viewport.page.row_keep = Some(4.)
+                }
+                for action in &scenario.actions {
+                    screen.action(action)?;
+                    if action.contains("set") {
+                        screen.updated()?
+                    }
+                    screen.updated()?
+                }
+                trace.borrow_mut().attached = false;
+                Ok(())
+            })?;
+            drop(_watching);
+            prepared.observer = None;
+            let trace = Rc::try_unwrap(trace)
+                .map_err(|_| "recording trace still referenced".to_owned())?
+                .into_inner();
+            Ok(trace)
+        })?;
+        Ok(Self {
+            recording: LiveRecording { trace },
+            scenario,
+        })
+    }
+
+    pub(crate) fn summary(&self) -> Record {
+        self.recording.summary()
+    }
+
+    pub(crate) fn detach(&mut self) {
+        self.recording.detach()
+    }
+
+    pub(crate) fn export(&self) -> Result<String, String> {
+        self.recording.export()
+    }
+
+    pub(crate) fn replay(
+        &mut self,
+        file: &Path,
+        env: &super::Environment,
+        index: Option<i64>,
+        direction: Option<&str>,
+        element: Option<&str>,
+        anonymize: bool,
+    ) -> Result<Record, String> {
+        self.recording.replay_index(index, direction)?;
+        let scenario = self.scenario.clone();
+        with_page(file, env, |prepared| {
+            self.recording
+                .replay_on(prepared, &scenario, index, direction, element, anonymize)
+        })
+    }
+
+    pub(crate) fn save(&self, path: &Path) -> Result<(), String> {
+        let trace = &self.recording.trace;
+        let payload = object([
+            ("seconds", Value::Int(trace.seconds)),
+            ("live", Value::Bool(trace.live)),
+            ("dropped", Value::Int(trace.dropped as i64)),
+            ("cursor", Value::Int(trace.cursor as i64)),
+            ("attached", Value::Bool(trace.attached)),
+            ("scenario", encode_scenario(&self.scenario)),
+            (
+                "frames",
+                Value::list(trace.frames.iter().map(encode_frame).collect()),
+            ),
+        ]);
+        let data = crate::protocol::encode(&payload);
+        let folder = path.parent().ok_or("Could not save recording")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(folder)
+                .map_err(|_| "Could not save recording".to_owned())?;
+            let _ = std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700));
+        }
+        #[cfg(not(unix))]
+        std::fs::create_dir_all(folder).map_err(|_| "Could not save recording".to_owned())?;
+        let temp = path.with_extension(format!("tmp-{}", std::process::id()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        use std::io::Write;
+        options
+            .open(&temp)
+            .and_then(|mut file| file.write_all(data.as_bytes()))
+            .map_err(|_| "Could not save recording".to_owned())?;
+        std::fs::rename(&temp, path).map_err(|_| {
+            let _ = std::fs::remove_file(&temp);
+            "Could not save recording".to_owned()
+        })
+    }
+
+    pub(crate) fn load(path: &Path) -> Result<Option<Self>, String> {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err("Could not load recording".into()),
+        };
+        let parsed = crate::json::read(&bytes, 1_000_000, 64, false)
+            .ok_or("Could not load recording")?;
+        let frames = parsed
+            .field("frames")
+            .as_list()
+            .and_then(|items| items.iter().map(decode_frame).collect::<Option<Vec<_>>>())
+            .ok_or("Could not load recording")?;
+        let storage = frames.iter().map(|frame| frame.bytes).sum();
+        let trace = Trace {
+            inputs: Rc::new(Inputs(RefCell::new(vec![]), vec![])),
+            origin: Instant::now(),
+            seconds: parsed.integer("seconds").unwrap_or(SECONDS as i64),
+            live: matches!(parsed.field("live"), Value::Bool(true)),
+            frames,
+            storage,
+            dropped: parsed.integer("dropped").unwrap_or(0).max(0) as usize,
+            cursor: parsed.integer("cursor").unwrap_or(0).max(0) as usize,
+            attached: matches!(parsed.field("attached"), Value::Bool(true)),
+            settle: false,
+        };
+        Ok(Some(Self {
+            recording: LiveRecording { trace },
+            scenario: decode_scenario(parsed.field("scenario")),
+        }))
+    }
+}

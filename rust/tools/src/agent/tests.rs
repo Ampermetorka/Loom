@@ -46,7 +46,7 @@ impl Repo {
             ],
         )
         .unwrap();
-        let value = json::parse(&text).unwrap();
+        let value = json::read(text.as_bytes(), 1 << 20, 64, false).unwrap();
         assert_eq!(value.field("ok"), &Value::Bool(ok));
         value
     }
@@ -2305,3 +2305,265 @@ fn a_finding_is_one_line_whatever_line_break_its_message_quotes() {
         );
     }
 }
+
+#[test]
+fn render_validates_host_themes_and_rejects_unknown_names() {
+    let repo = Repo::new("render-themes");
+    let unknown_default = repo.tool(
+        "render",
+        r#"{"source":"Text(\"Hi\")","theme":"sepia"}"#,
+    );
+    assert_eq!(unknown_default.field("ok"), &Value::Bool(false));
+    assert_eq!(
+        unknown_default.string("error"),
+        Some("unknown theme sepia; themes: light, dark")
+    );
+
+    fs::create_dir_all(repo.0.join("overrides/theme")).unwrap();
+    fs::write(
+        repo.0.join("overrides/theme/themes.json"),
+        r##"{"order":["Day","Night"],"Day":{"colors":{"accent":"#112233","text":"#000000"},"isDark":false},"Night":{"colors":{"accent":"#445566","text":"#ffffff"},"isDark":true}}"##,
+    )
+    .unwrap();
+
+    let unknown_host = repo.tool(
+        "render",
+        r#"{"source":"Text(\"Hi\")","theme":"dark"}"#,
+    );
+    assert_eq!(unknown_host.field("ok"), &Value::Bool(false));
+    assert_eq!(
+        unknown_host.string("error"),
+        Some("unknown theme dark; themes: Day, Night")
+    );
+
+    let matched = repo.tool(
+        "render",
+        r#"{"source":"Text(\"Hi\").foreground(.accent)","width":40,"height":24,"theme":"night"}"#,
+    );
+    assert_eq!(matched.field("ok"), &Value::Bool(true), "{matched:?}");
+    assert_eq!(matched.string("theme"), Some("Night"));
+    assert!(matched.integer("layers").unwrap_or(0) > 0, "{matched:?}");
+}
+
+#[test]
+fn render_records_app_actions_and_captures_state_events_and_notes() {
+    let repo = Repo::new("render-app-actions");
+    let source = "import shop\nimport events\nstate opened = 0\nVStack {\n    Button(\"Open\") { shop.buy(\"tea\"); shop.buy(\"tea\"); events.send(\"tapped\", 1); emit(\"tapped\", 7); opened = 1 }.id(\"go\")\n}\n";
+    let args = crate::protocol::encode(&object([
+        ("source", Value::string(source)),
+        ("width", Value::Int(120)),
+        ("height", Value::Int(60)),
+        (
+            "actions",
+            Value::list(vec![object([("tap", Value::string("go"))])]),
+        ),
+    ]));
+    let result = repo.tool("render", &args);
+    assert_eq!(result.field("ok"), &Value::Bool(true), "{result:?}");
+    assert!(!result.contains("errors"), "{result:?}");
+    assert_eq!(
+        result.field("skippedActions"),
+        &list(["shop.buy"].into_iter()),
+        "{result:?}"
+    );
+    assert_eq!(result.field("state").integer("opened"), Some(1), "{result:?}");
+    let notes = result.field("notes").as_list().unwrap();
+    assert!(
+        notes
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|note| note == "previews don't run app actions; skipped: shop.buy"),
+        "{notes:?}"
+    );
+    let events = result.field("events").as_list().unwrap();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].string("event"), Some("tapped"));
+    assert_eq!(events[0].field("args"), &Value::list(vec![Value::Int(7)]));
+    assert!(result.integer("layers").unwrap_or(0) > 0, "{result:?}");
+    assert!(!result.field("tree").as_list().unwrap().is_empty());
+}
+
+#[test]
+fn render_redacts_secrets_in_events_and_state_and_handles_actions() {
+    let repo = Repo::new("render-redact-actions");
+    let source = "state secret = \"hunter2\"\nstate emptySecret = \"\"\nstate note = \"clean\"\nstate count = 0\nVStack {\n    TextField(\"Password\", text: $secret).secure(true).id(\"pw\")\n    TextField(\"Empty\", text: $emptySecret).secure(true).id(\"empty\")\n    Button(\"Trigger\") { emit(\"sent\", secret, \"code hunter2\", 42); note = \"leaked hunter2\" }.id(\"trigger\")\n    Scroll {\n        VStack {\n            Rect().height(200)\n            Rect().height(200)\n        }\n    }.height(80).id(\"scroller\")\n}\n";
+    let args = crate::protocol::encode(&object([
+        ("source", Value::string(source)),
+        ("width", Value::Int(160)),
+        ("height", Value::Int(180)),
+        (
+            "actions",
+            Value::list(vec![
+                object([("tap", Value::string("does-not-exist"))]),
+                object([("tap", Value::string("trigger"))]),
+                object([("set", object([("count", Value::Int(9))]))]),
+                object([("scroll", Value::Int(40))]),
+            ]),
+        ),
+    ]));
+    let result = repo.tool("render", &args);
+    assert_eq!(result.field("ok"), &Value::Bool(true), "{result:?}");
+    let encoded = crate::protocol::encode(&result);
+    assert!(!encoded.contains("hunter2"), "{encoded}");
+    let state = result.field("state");
+    assert_eq!(state.string("secret"), Some("<redacted>"));
+    assert_eq!(state.string("emptySecret"), Some(""));
+    assert_eq!(state.string("note"), Some("<redacted>"));
+    assert_eq!(state.integer("count"), Some(9));
+    let events = result.field("events").as_list().unwrap();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].string("event"), Some("sent"));
+    assert_eq!(
+        events[0].field("args"),
+        &Value::list(vec![
+            Value::string("<redacted>"),
+            Value::string("<redacted>"),
+            Value::Int(42),
+        ])
+    );
+    let notes = result.field("notes").as_list().unwrap();
+    assert!(
+        notes
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|note| note == "nothing tappable matches \"does-not-exist\""),
+        "{notes:?}"
+    );
+    assert!(!result.contains("skippedActions"), "{result:?}");
+
+    let edited = repo.tool(
+        "render",
+        r#"{"id":"shop.home","edits":[{"old":"\"Tea\"","new":"\"Mint\""}],"width":120,"height":80}"#,
+    );
+    assert_eq!(edited.field("ok"), &Value::Bool(true), "{edited:?}");
+    assert!(crate::protocol::encode(edited.field("tree")).contains("Mint"));
+
+    let broken = repo.tool("render", r#"{"source":"Text("}"#);
+    assert_eq!(broken.field("ok"), &Value::Bool(true), "{broken:?}");
+    assert!(!broken.field("errors").as_list().unwrap().is_empty());
+}
+
+#[test]
+fn scenario_recording_start_step_stop_and_replay_with_anonymize() {
+    let repo = Repo::new("scenario-recording");
+    let tools = schemas("");
+    let tool_names: Vec<_> = tools
+        .as_list()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t.string("name"))
+        .collect();
+    for required in [
+        "loom_record_start",
+        "loom_record_stop",
+        "loom_replay",
+        "loom_step",
+    ] {
+        assert!(tool_names.contains(&required), "{tool_names:?}");
+    }
+
+    let screens = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+    fs::write(
+        screens.join("shop.counter.loom"),
+        "state title = \"Amélie\"\nstate count = 0\nVStack {\n    Text(title).id(\"name\")\n    Text(str(count)).id(\"count\")\n    Button(\"Add\") { count = count + 1 }.id(\"add\")\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        screens.join("shop.counter.mock.json"),
+        r#"{"actions":[{"tap":"add"},{"tap":"add"}]}"#,
+    )
+    .unwrap();
+
+    let live = repo.tool("record_start", r#"{"screen":"shop.counter","mode":"live"}"#);
+    assert_eq!(live.field("ok"), &Value::Bool(false));
+    assert_eq!(
+        live.string("error"),
+        Some("Live capture needs an unlocked, visible Debug screen and recording enabled")
+    );
+
+    let bad_seconds = repo.tool("record_start", r#"{"screen":"shop.counter","seconds":0}"#);
+    assert_eq!(bad_seconds.field("ok"), &Value::Bool(false));
+    assert_eq!(
+        bad_seconds.string("error"),
+        Some("Recording requires a non-sensitive screen and a duration of 1 to 60 seconds")
+    );
+
+    let started = repo.tool("record_start", r#"{"screen":"shop.counter"}"#);
+    assert_eq!(started.field("ok"), &Value::Bool(true), "{started:?}");
+    assert_eq!(started.string("mode"), Some("mock"), "{started:?}");
+    assert_eq!(started.field("recording"), &Value::Bool(false), "{started:?}");
+    let total_frames = started.integer("frames").unwrap();
+    assert!(total_frames >= 3, "{started:?}");
+
+    let at_zero = repo.tool("replay", r#"{"screen":"shop.counter","step":0}"#);
+    assert_eq!(at_zero.field("ok"), &Value::Bool(true), "{at_zero:?}");
+    assert_eq!(at_zero.field("matched"), &Value::Bool(true), "{at_zero:?}");
+    assert_eq!(at_zero.integer("step"), Some(0));
+    assert_eq!(at_zero.field("state").integer("count"), Some(0));
+
+    let back_err = repo.tool("step", r#"{"screen":"shop.counter","direction":"back"}"#);
+    assert_eq!(back_err.field("ok"), &Value::Bool(false));
+    assert!(
+        back_err.string("error").unwrap().contains("No frame at step -1"),
+        "{back_err:?}"
+    );
+
+    let step_one = repo.tool("step", r#"{"screen":"shop.counter","direction":"forward"}"#);
+    assert_eq!(step_one.field("ok"), &Value::Bool(true), "{step_one:?}");
+    assert_eq!(step_one.integer("step"), Some(1));
+    assert_eq!(step_one.field("matched"), &Value::Bool(true));
+    assert_eq!(step_one.field("state").integer("count"), Some(1));
+
+    let step_two = repo.tool("step", r#"{"screen":"shop.counter"}"#);
+    assert_eq!(step_two.field("ok"), &Value::Bool(true), "{step_two:?}");
+    assert_eq!(step_two.integer("step"), Some(2));
+    assert_eq!(step_two.field("state").integer("count"), Some(2));
+
+    let step_back = repo.tool("step", r#"{"screen":"shop.counter","direction":"back"}"#);
+    assert_eq!(step_back.field("ok"), &Value::Bool(true), "{step_back:?}");
+    assert_eq!(step_back.integer("step"), Some(1));
+    assert_eq!(step_back.field("state").integer("count"), Some(1));
+
+    let stopped = repo.tool("record_stop", r#"{"screen":"shop.counter","anonymize":true}"#);
+    assert_eq!(stopped.field("ok"), &Value::Bool(true), "{stopped:?}");
+    assert_eq!(stopped.field("recording"), &Value::Bool(false));
+    let export_path = stopped.string("export").unwrap();
+    let exported = fs::read_to_string(export_path).unwrap();
+    let _ = fs::remove_file(export_path);
+    assert!(exported.contains("\"anonymized\":true"), "{exported}");
+    assert!(!exported.contains("Amélie"), "{exported}");
+    assert!(exported.contains("xxxxxx"), "{exported}");
+
+    let anonymized = repo.tool(
+        "replay",
+        r#"{"screen":"shop.counter","step":-1,"anonymize":true}"#,
+    );
+    assert_eq!(anonymized.field("ok"), &Value::Bool(true), "{anonymized:?}");
+    assert_eq!(anonymized.field("matched"), &Value::Bool(true), "{anonymized:?}");
+    assert_eq!(anonymized.field("anonymized"), &Value::Bool(true));
+    assert_eq!(anonymized.field("state").string("title"), Some("xxxxxx"));
+    assert_eq!(anonymized.field("state").integer("count"), Some(2));
+    assert!(
+        !crate::protocol::encode(&anonymized).contains("Amélie"),
+        "{anonymized:?}"
+    );
+
+    let discarded = repo.tool("record_stop", r#"{"screen":"shop.counter","discard":true}"#);
+    assert_eq!(discarded.field("ok"), &Value::Bool(true), "{discarded:?}");
+    let after_discard = repo.tool("replay", r#"{"screen":"shop.counter"}"#);
+    assert_eq!(after_discard.field("ok"), &Value::Bool(false));
+    assert_eq!(after_discard.string("error"), Some("Start a recording first"));
+
+    for index in 0..5 {
+        let name = format!("shop.rec{index}");
+        fs::write(screens.join(format!("{name}.loom")), "Text(\"ok\")\n").unwrap();
+        let res = repo.tool("record_start", &format!(r#"{{"screen":"{name}"}}"#));
+        if index < 4 {
+            assert_eq!(res.field("ok"), &Value::Bool(true), "{index}: {res:?}");
+        } else {
+            assert_eq!(res.field("ok"), &Value::Bool(false), "{index}: {res:?}");
+            assert_eq!(res.string("error"), Some("Discard an existing recording first"));
+        }
+    }
+}
+
