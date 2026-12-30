@@ -315,3 +315,32 @@ fn digits_grow_and_shrink_around_their_own_middle() {
         assert_eq!([line.scale, line.opacity], [pose.scale as f32, pose.opacity as f32]);
     }
 }
+
+#[test]
+fn a_removed_code_cell_does_not_take_focus_from_another_field() {
+    let mut screen = Screen::open(r#"
+        state digits = 4
+        state code = "1"
+        VStack(spacing: 0) {
+            CodeField(count: digits, code: $code).id("code")
+            TextField("Name").frame(width: 200, height: 40).id("name")
+        }
+    "#, surface(300., 120.));
+    screen.page.set_scene_only(true);
+    screen.surface.resources += 1;
+    screen.frame();
+    let old = screen.spoken_code();
+    assert_eq!(old.len(), 5);
+    let field = screen.page.session().instances()[old[4].instance as usize].identity;
+    let name = screen.page.named_instance("name").unwrap();
+    screen.input(&[Touch::Focus(Some(name))]);
+    assert_eq!(screen.focused_name(), "name");
+    screen.set("digits", Input::Int(2));
+    screen.frame();
+    assert_eq!(screen.spoken_code().len(), 3);
+    assert!(!screen.page.focus_spoken(field, old[4].part, screen.surface, &mut Host).unwrap());
+    assert_eq!(screen.focused_name(), "name");
+    let remaining = screen.spoken_code();
+    assert!(screen.page.focus_spoken(field, remaining[2].part, screen.surface, &mut Host).unwrap());
+    assert_eq!(screen.focused_name(), "code");
+}

@@ -4801,8 +4801,19 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn focus_spoken(&mut self, id: InstanceId, part: u32, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
+        let takes_part = |page: &Self, at: u32| -> Result<bool> {
+            let count = if page.is_code(at) {
+                page.layout.element(at as usize).map_or(0, |e| u32::from(page.layout.layout.tree.style(e).columns.max(1)))
+            } else if page.is_time(at) {
+                access::shown_time(&page.session, at)?.fields().len() as u32
+            } else {
+                return Ok(true);
+            };
+            Ok(part != 0 && part <= count)
+        };
         self.sync_controls()?;
         let Some(at) = self.layout.mounted_instance(id) else { return Ok(false) };
+        if !takes_part(self, at)? { return Ok(false) }
         if self.focus() != Some(at) {
             self.move_focus(Some(at), surface, host)?;
             self.sync_controls()?;
@@ -4810,6 +4821,7 @@ impl<'doc> Page<'doc> {
             if let Some(state) = &mut self.interaction { state.typing = None; }
         }
         let Some(at) = self.layout.mounted_instance(id) else { return Ok(false) };
+        if !takes_part(self, at)? { return Ok(false) }
         if self.is_code(at) {
             let Some(cell) = part.checked_sub(1) else { return Ok(false) };
             self.pick_cell(at, cell as usize, surface, host)?;

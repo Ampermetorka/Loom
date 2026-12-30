@@ -556,3 +556,23 @@ fn a_removed_seconds_field_refuses_a_screen_reader() {
     assert!(screen.times().is_empty());
     assert!(!screen.edits());
 }
+
+#[test]
+fn a_removed_time_field_does_not_take_focus_from_another_field() {
+    let mut screen = open(NINE_AND_SECONDS);
+    let old = screen.fields();
+    assert_eq!(old.len(), 3);
+    let picker = screen.picker();
+    screen.tap(60., 45.);
+    let name = screen.page.focused_identity().unwrap();
+    assert_ne!(name, picker);
+    screen.shown_time(TimeValue { hours: 9, minutes: 5, seconds: None });
+    let remaining = screen.fields();
+    assert_eq!(remaining.len(), 2);
+    assert!(!screen.page.focus_spoken(picker, old[2].part, screen.surface, &mut Host).unwrap());
+    assert_eq!(screen.page.focused_identity(), Some(name));
+    assert!(screen.page.focus_spoken(picker, remaining[1].part, screen.surface, &mut Host).unwrap());
+    assert_eq!(screen.page.focused_identity(), Some(picker));
+    screen.write("3");
+    assert_eq!(screen.times(), ["9:3"]);
+}
