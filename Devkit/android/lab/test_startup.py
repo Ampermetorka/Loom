@@ -54,6 +54,17 @@ class Startup(unittest.TestCase):
         self.assertEqual((stats["frames_over"], stats["tasks_over"], stats["max_cpu"]), (1, 1, 15))
         self.assertIsNone(stats["smooth"])
 
+    def test_optional_process_memory(self):
+        row = self.rows[0]
+        for memory, expected in (
+                ({"vm_rss_kib": None, "vm_hwm_kib": 3072}, (None, 3)),
+                ({"vm_rss_kib": 2048, "vm_hwm_kib": None}, (2, None)),
+                ({"vm_rss_kib": 0}, (0, None))):
+            with self.subTest(memory=memory):
+                row["memory"] = memory
+                stats = stages(row)
+                self.assertEqual((stats["rss"], stats["hwm"]), expected)
+
     def test_worker_interleaving(self):
         def event(name, thread, at, cpu):
             return dict(name=name, at=at, cpu_ms=cpu, thread=thread)

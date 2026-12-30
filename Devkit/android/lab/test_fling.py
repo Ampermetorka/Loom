@@ -1,6 +1,7 @@
 import unittest
 
 from fling import result
+from pair import decide
 
 
 class LongFling(unittest.TestCase):
@@ -48,6 +49,20 @@ class LongFling(unittest.TestCase):
         self.history["error"] = "tap failed"
         with self.assertRaises(ValueError):
             result(self.doc, "history-fling", "app")
+
+    def test_pair_requires_valid_long_fling_trials(self):
+        for scene, touches in (("history-fling", self.history["input"]), ("list-fling", ["list"] * 10)):
+            with self.subTest(scene=scene):
+                visits = self.history["checkpoints"] if scene == "history-fling" else [[f"cp{min(i, 10-i)}"] for i in range(11)]
+                rows = [dict(self.history, input=touches, checkpoints=visits, refresh_hz=90, elapsed_ms=12000, missed=279,
+                             viewport=[400, 800], backend="vulkan", cpu_ms={"main": {"mean": cpu}})
+                        for cpu in (4, 3, 4, 3)]
+                docs = [dict(self.doc, trial=f"demo-{i}", scenes={scene: [row]}) for i, row in enumerate(rows)]
+                self.assertEqual(decide("demo", "app", [scene], docs)["decision"], {scene: "faster"})
+                for row in rows:
+                    row.update(presented=10, missed=1070, gaps=[{"frame": n, "gap_ms": 1000} for n in range(2, 11)])
+                with self.assertRaisesRegex(ValueError, "insufficient presentations"):
+                    decide("demo", "app", [scene], docs)
 
     def test_list_requires_ten_longest_gaps(self):
         self.doc["scenes"] = {"list-fling": [self.history]}

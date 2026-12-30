@@ -51,11 +51,14 @@ def stages(row):
     s = row["startup"]
     later = [frame for frame in s["frames"] if frame[0] > s["first_ms"]]
     steps = [e for e in s["events"] if e.get("elapsed", 0) > 8 and e["at"] > s["first_ms"]]
+    def mib(key):
+        kib = row["memory"].get(key)
+        return kib / 1024 if kib is not None else None
     return dict(first=s["first_ms"], rows=s["rows_ms"], touch=s["gesture_ms"], smooth=s["smooth_ms"],
                 frames_over=sum(ms > 8 for _, ms, _ in later), tasks_over=len(steps),
                 max_wall=max([ms for _, ms, _ in later] + [e["elapsed"] for e in steps], default=0),
                 max_cpu=max([ms for _, _, ms in later] + [e["thread_ms"] for e in steps], default=0),
-                rss=row["memory"]["vm_rss_kib"] / 1024, hwm=row["memory"].get("vm_hwm_kib", 0) / 1024)
+                rss=mib("vm_rss_kib"), hwm=mib("vm_hwm_kib"))
 
 
 def number(n):

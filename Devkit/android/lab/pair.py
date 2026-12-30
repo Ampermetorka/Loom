@@ -4,6 +4,8 @@ from pathlib import Path
 import re
 import sys
 
+from fling import result as fling_result
+
 
 def sample(scene, row):
     if row["error"] is not None:
@@ -59,7 +61,10 @@ def decide(name, variant, scenes, docs):
             raise ValueError("mismatched scenes")
     for i, doc in enumerate(docs):
         for s in scenes:
-            row, = doc["scenes"][s]
+            if s in ("history-fling", "list-fling"):
+                row = fling_result(doc, s, variant)
+            else:
+                row, = doc["scenes"][s]
             samples[s].append(sample(s, row))
             for key in ("refresh_hz", "viewport", "backend", "scroll_mode"):
                 value = row.get(key) if key == "scroll_mode" else row[key]
