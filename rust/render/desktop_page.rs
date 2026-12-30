@@ -146,7 +146,7 @@ impl NativePage {
             let mut media = false;
             for node in &s.session.document().tree.nodes {
                 match Kind::from_code(node.kind) {
-                    Some(Kind::VStack | Kind::HStack | Kind::ZStack | Kind::Text | Kind::Image | Kind::Spacer | Kind::Divider |
+                    Some(Kind::VStack | Kind::HStack | Kind::ZStack | Kind::Text | Kind::Image | Kind::Svg | Kind::Spacer | Kind::Divider |
                         Kind::Scroll | Kind::List | Kind::Grid | Kind::Conditional | Kind::ForEach | Kind::Rect |
                         Kind::Circle | Kind::Group | Kind::Wrap | Kind::Fits | Kind::Bind | Kind::HScroll | Kind::HList) => {}
                     Some(Kind::Media) => media = true,

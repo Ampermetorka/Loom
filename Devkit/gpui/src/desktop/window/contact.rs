@@ -619,7 +619,7 @@ fn a_page_with_an_empty_slot_keeps_its_child_bindings_through_refills() {
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[derive(Clone, Copy, PartialEq)]
-enum RowBinding { Plain, Reserved, Photo, Resized, Hosted, Icon }
+enum RowBinding { Plain, Reserved, Photo, Resized, Hosted, Icon, Vector }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
@@ -631,6 +631,15 @@ fn a_page_with_repeated_media_places_rows_without_requesting_the_image_again() {
         assert!(expected == actual);
         assert!(actual.iter().all(|shot| shot.chunks_exact(4).any(|p| p == [10, 20, 30, 255] || p == [30, 20, 10, 255])));
     }
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
+fn a_vector_entering_a_child_list_is_placed_in_the_refill() {
+    let expected = scroll_rows(Source::Drag, false, false, true, false, RowBinding::Vector);
+    let actual = scroll_rows(Source::Drag, false, false, false, false, RowBinding::Vector);
+    assert!(expected == actual);
+    assert!(actual.iter().any(|shot| shot.chunks_exact(4).any(|p| p == [7, 109, 66, 255] || p == [66, 109, 7, 255])));
 }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
@@ -759,6 +768,9 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         let width = if binding == RowBinding::Resized { "(i < 24 ? 24 : 20)" } else { "24" };
         let kind = if binding == RowBinding::Icon { "Image" } else { "Media" };
         source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40"##, &format!(r#"{kind}("reaction").frame(width: {width}"#))
+    } else if binding == RowBinding::Vector {
+        source_text.replace(r##"Rect().fill("#0000ff")"##,
+            r##"Svg("""<svg width="40" height="24"><path d="M0 0 H20 V24 H0Z" fill="#076d42"/></svg>""")"##)
     } else if binding == RowBinding::Hosted {
         source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, r#"if i == 22 { Media("card").frame(width: 24, height: 24) }"#)
     } else { source_text.to_owned() };
