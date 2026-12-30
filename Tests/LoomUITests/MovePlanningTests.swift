@@ -7,10 +7,9 @@ final class MovePlanningTests: XCTestCase {
         let right = (0..<5_000).reversed().filter { $0 % 17 != 0 }.enumerated().flatMap { index, value -> [Value] in
             index % 19 == 0 ? [.int(5_000 + index), .int(value)] : [.int(value)]
         }
-        let transition = LoomListMerge.mergeKeyed(left: left, right: right, id: { $0 }, isEqual: ==)
-        let offset = 4
-        let ops = LoomListMerge.ops(from: transition, left: left[...], indexOffset: offset, key: { $0 }, record: { $0 })
-        var result = [Value](repeating: .null, count: offset) + left + [.null]
+        let prefix = [Value](repeating: .null, count: 4)
+        var result = prefix + left + [.null]
+        let ops = LoomListMerge.diff(left: result, right: prefix + right + [.null], id: { $0 }, isEqual: ==, key: { $0 }, record: { $0 })
         var moves = 0
         for op in ops {
             switch op {
@@ -30,6 +29,6 @@ final class MovePlanningTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(moves, 4_000)
-        XCTAssertEqual(result, [Value](repeating: .null, count: offset) + right + [.null])
+        XCTAssertEqual(result, prefix + right + [.null])
     }
 }

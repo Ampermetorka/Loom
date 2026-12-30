@@ -945,18 +945,20 @@ impl Arena {
         self.shaped(shape, items)
     }
 
-    pub(crate) fn with_field(&mut self, id: u32, at: usize, value: Value) -> Result<Value> {
+    pub(crate) fn with_fields(&mut self, id: u32, changed: &[(usize, Value)]) -> Result<Value> {
         if is_lazy(id) {
-            return self.with_lazy_field(id, at, value);
+            return self.with_lazy_fields(id, changed);
         }
         let known = id.checked_sub(DYNAMIC).and_then(|id| self.records.get(id as usize));
         let &(shape, fields) = known.ok_or(Error::InvalidReference)?;
         let mut fields = fields.slice(&self.items).ok_or(Error::InvalidReference)?.to_vec();
-        *fields.get_mut(at).ok_or(Error::InvalidReference)? = value;
+        for &(at, value) in changed {
+            *fields.get_mut(at).ok_or(Error::InvalidReference)? = value;
+        }
         self.shaped(shape, &fields)
     }
 
-    fn with_lazy_field(&mut self, id: u32, at: usize, value: Value) -> Result<Value> {
+    fn with_lazy_fields(&mut self, id: u32, changed: &[(usize, Value)]) -> Result<Value> {
         let (chunk_idx, local) = lazy_parts(id);
         let (keys_range, mut fields, copied_keys) = {
             let chunk = self.chunks.get(chunk_idx).ok_or(Error::InvalidReference)?;
@@ -993,7 +995,9 @@ impl Arena {
             };
             (keys_range, fields, copied_keys)
         };
-        *fields.get_mut(at).ok_or(Error::InvalidReference)? = value;
+        for &(at, value) in changed {
+            *fields.get_mut(at).ok_or(Error::InvalidReference)? = value;
+        }
         if let Some((raw, owned)) = copied_keys {
             let mut keys = Vec::with_capacity(raw.len());
             for (k, s) in raw.into_iter().zip(owned) {

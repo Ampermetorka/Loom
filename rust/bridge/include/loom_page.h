@@ -59,10 +59,7 @@ LoomShapePolicy loom_shape_policy(void);
 LoomShapePlan loom_shape_plan(size_t count, size_t stored, uint32_t next);
 size_t loom_shape_recent(size_t count);
 size_t loom_shape_pair_slot(size_t occupied, uint32_t id);
-uint8_t loom_list_lookup(size_t inserted, size_t oldCount);
-size_t loom_list_retention(intptr_t *_Nonnull matched, size_t count, intptr_t *_Nonnull removed, size_t capacity);
-size_t loom_list_patch_limit(size_t old_count, size_t new_count);
-uint32_t loom_list_placements(const intptr_t *_Nonnull removed, size_t count, const intptr_t *_Nonnull pairs, size_t length, intptr_t *_Nonnull output, size_t capacity);
+size_t loom_list_merge(intptr_t *_Nonnull matched, size_t count, intptr_t *_Nonnull removed, size_t old_count, intptr_t *_Nonnull places, size_t length);
 uint16_t loom_style_features(const uint8_t *_Nonnull input, size_t length);
 LoomBridgeAnswer loom_style_feature_names(uint16_t id);
 typedef struct {

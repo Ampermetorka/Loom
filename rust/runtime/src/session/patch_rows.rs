@@ -1303,22 +1303,7 @@ impl Session<'_> {
                             ListOp::Update { record, .. } => {
                                 record.value(&turn.doc.constants, &mut turn.state.arena)?
                             }
-                            ListOp::Patch { fields, .. } => {
-                                turn.budget.charge(fields.len())?;
-                                let mut current_row = before;
-                                for &(field_name, value) in fields {
-                                    let Value::Record(id) = current_row else {
-                                        break;
-                                    };
-                                    let Value::String(name) = turn.state.arena.push_text(field_name)? else {
-                                        return Err(Error::Limit("input string"));
-                                    };
-                                    let value =
-                                        value.value(&turn.doc.constants, &mut turn.state.arena)?;
-                                    current_row = turn.write_record(id, name, value)?;
-                                }
-                                current_row
-                            }
+                            ListOp::Patch { fields, .. } => turn.write_fields(before, fields)?,
                             _ => return Err(Error::InvalidReference),
                         };
                         if !same_item(turn.values(), before, after)? {
@@ -1486,40 +1471,21 @@ impl Session<'_> {
                                     has_move = true;
                                 }
                             }
-                            ListOp::Update { record, .. } => {
+                            ListOp::Update { .. } | ListOp::Patch { .. } => {
                                 let before = rows[i];
-                                let after = record.value(&turn.doc.constants, &mut turn.state.arena)?;
+                                let after = match op {
+                                    ListOp::Update { record, .. } => {
+                                        record.value(&turn.doc.constants, &mut turn.state.arena)?
+                                    }
+                                    ListOp::Patch { fields, .. } => turn.write_fields(before, fields)?,
+                                    _ => return Err(Error::InvalidReference),
+                                };
                                 if !same_item(turn.values(), before, after)? {
                                     if !keys.matches(&mut turn, after, i, key)? {
                                         key_changed = true;
                                         break;
                                     }
                                     rows[i] = after;
-                                    touched.push(i as u32);
-                                    applied_ops.push(AppliedOp::Replace(i));
-                                    replaced_any = true;
-                                }
-                            }
-                            ListOp::Patch { fields, .. } => {
-                                turn.budget.charge(fields.len())?;
-                                let before = rows[i];
-                                let mut cur = before;
-                                for &(field_name, value) in fields {
-                                    let Value::Record(id) = cur else {
-                                        break;
-                                    };
-                                    let Value::String(name) = turn.state.arena.push_text(field_name)? else {
-                                        return Err(Error::Limit("input string"));
-                                    };
-                                    let value = value.value(&turn.doc.constants, &mut turn.state.arena)?;
-                                    cur = turn.write_record(id, name, value)?;
-                                }
-                                if !same_item(turn.values(), before, cur)? {
-                                    if !keys.matches(&mut turn, cur, i, key)? {
-                                        key_changed = true;
-                                        break;
-                                    }
-                                    rows[i] = cur;
                                     touched.push(i as u32);
                                     applied_ops.push(AppliedOp::Replace(i));
                                     replaced_any = true;

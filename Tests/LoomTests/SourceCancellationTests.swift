@@ -8,9 +8,9 @@ func feedLibrary(_ name: String, _ argument: String) -> LoomLibraries {
 
 final class SourceCancellationTests: XCTestCase {
     func testAValueDroppedWithItsSourceStillArrivesFromTheNextOne() throws {
-        let saved = (LoomListOps.enabled, LoomListOps.offMain)
-        defer { (LoomListOps.enabled, LoomListOps.offMain) = saved }
-        (LoomListOps.enabled, LoomListOps.offMain) = (true, true)
+        let saved = LoomListOps.enabled
+        defer { LoomListOps.enabled = saved }
+        LoomListOps.enabled = true
         let libraries = feedLibrary("watch", "query")
         var emitters: [(Value) -> Void] = []
         libraries.implementSource("feed.watch") { _, _, emit in

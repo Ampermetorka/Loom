@@ -1036,7 +1036,7 @@ mod tests {
             .unwrap()
             .to_vec();
         let Value::Record(first_rec) = items_a[0] else { panic!() };
-        let patched = arena.with_field(first_rec, 0, Value::Int(999)).unwrap();
+        let patched = arena.with_fields(first_rec, &[(0, Value::Int(999))]).unwrap();
         let lazy_str = Values { constants: &constants, arena: &arena }
             .record(first_rec)
             .unwrap()
@@ -1090,7 +1090,7 @@ mod tests {
         let mark = arena.mark();
         let start = (range.start - DYNAMIC) as usize;
         let Value::Record(first_rec) = arena.list_item(start, 0) else { panic!() };
-        let edited = arena.with_field(first_rec, 0, Value::Int(777)).unwrap();
+        let edited = arena.with_fields(first_rec, &[(0, Value::Int(777))]).unwrap();
         let appended = Input::Record(&[("id", Input::Int(999)), ("label", Input::Text("tail"))])
             .value(&constants, &mut arena)
             .unwrap();

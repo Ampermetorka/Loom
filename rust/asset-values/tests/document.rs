@@ -1,0 +1,320 @@
+use loom_asset_values::document::{DOUBLE, INT, LIST, Limits, NO, NULL, RECORD, STRING, YES, read};
+use loom_asset_values::{Limits as Known, Value, decode, json};
+use std::fmt::Write;
+
+const LIMITS: Limits = Limits { nodes: 1_000_000, depth: 48, unique_keys: false, is_strict: false };
+const UNIQUE: Limits = Limits { unique_keys: true, ..LIMITS };
+const STRICT: Limits = Limits { is_strict: true, ..LIMITS };
+
+struct Packet<'a> {
+    bytes: &'a [u8],
+    shapes: Vec<Vec<&'a str>>,
+}
+
+impl<'a> Packet<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        let mut packet = Packet { bytes, shapes: Vec::new() };
+        let length = packet.count();
+        let (values, shapes) = packet.bytes.split_at(length);
+        packet.bytes = shapes;
+        for _ in 0..packet.count() {
+            let shape = (0..packet.count()).map(|_| packet.text()).collect();
+            packet.shapes.push(shape);
+        }
+        assert!(packet.bytes.is_empty());
+        packet.bytes = values;
+        packet
+    }
+
+    fn take<const N: usize>(&mut self) -> [u8; N] {
+        let (first, rest) = self.bytes.split_first_chunk().unwrap();
+        self.bytes = rest;
+        *first
+    }
+
+    fn count(&mut self) -> usize {
+        u32::from_le_bytes(self.take()) as usize
+    }
+
+    fn text(&mut self) -> &'a str {
+        let count = self.count();
+        let (text, rest) = self.bytes.split_at(count);
+        self.bytes = rest;
+        str::from_utf8(text).unwrap()
+    }
+
+    fn value(&mut self, text: &mut String) {
+        let [tag] = self.take();
+        match tag {
+            NULL => text.push_str("null"),
+            NO => text.push_str("false"),
+            YES => text.push_str("true"),
+            INT => write!(text, "{}", i64::from_le_bytes(self.take())).unwrap(),
+            DOUBLE => write!(text, "{:?}", f64::from_le_bytes(self.take())).unwrap(),
+            STRING => write!(text, "{:?}", self.text()).unwrap(),
+            LIST => {
+                text.push('[');
+                for index in 0..self.count() {
+                    text.push_str(if index == 0 { "" } else { "," });
+                    self.value(text);
+                }
+                text.push(']');
+            }
+            RECORD => {
+                let shape = self.count();
+                text.push('{');
+                for index in 0..self.shapes[shape].len() {
+                    text.push_str(if index == 0 { "" } else { "," });
+                    write!(text, "{:?}:", self.shapes[shape][index]).unwrap();
+                    self.value(text);
+                }
+                text.push('}');
+            }
+            _ => panic!("{tag}"),
+        }
+    }
+}
+
+fn spelled(text: &str, limits: Limits) -> Option<(String, usize)> {
+    let bytes = read(text.as_bytes(), limits)?;
+    let mut packet = Packet::new(&bytes);
+    let mut spelling = String::new();
+    packet.value(&mut spelling);
+    assert!(packet.bytes.is_empty(), "{text}");
+    Some((spelling, packet.shapes.len()))
+}
+
+fn check(text: &str, expected: impl Into<Option<&'static str>>) {
+    let spelling = spelled(text, LIMITS).map(|(spelling, _)| spelling);
+    assert_eq!(spelling.as_deref(), expected.into(), "{text}");
+}
+
+#[test]
+fn every_kind_of_value_comes_back() {
+    check(" [null, true,false ,\"\", \"abc\"] ", "[null,true,false,\"\",\"abc\"]");
+    check("[0,-1,1.5,-0.0,2.50e1,1e3]", "[0,-1,1.5,0,25,1000]");
+    check("\u{FEFF}{\"b\":1,\"a\":{\"b\":2}}", "{\"a\":{\"b\":2},\"b\":1}");
+    check("[[],{},[{}],]", "[[],{},[{}]]");
+    for number in [1 << 59, i64::MAX, i64::MIN] {
+        assert_eq!(spelled(&number.to_string(), LIMITS), Some((number.to_string(), 0)));
+    }
+}
+
+#[test]
+fn escapes_become_characters_in_keys_and_in_text() {
+    check(r#"["\n\u00e9","x","\ud83d\ude00z"]"#, "[\"\\né\",\"x\",\"😀z\"]");
+    check(r#"{"\u0062":"\\","a":1}"#, "{\"a\":1,\"b\":\"\\\\\"}");
+    check(r#"[{"\t":1},{"\t":"\"q\""}]"#, "[{\"\\t\":1},{\"\\t\":\"\\\"q\\\"\"}]");
+}
+
+#[test]
+fn damaged_documents_are_refused() {
+    let damaged = [
+        "",
+        " ",
+        "[",
+        "[1",
+        "[1 2]",
+        "[,]",
+        "{\"a\"}",
+        "{\"a\":}",
+        "{\"a\":1",
+        "{a:1}",
+        "{,}",
+        "1 1",
+        "\"",
+        "\"\\x\"",
+        "\"\\ud800\"",
+        "\"\n\"",
+        "01",
+        "1.",
+        "+1",
+        "nul",
+        "1e400",
+        "{\"a\":1 \"b\":2}",
+    ];
+    for text in damaged {
+        check(text, None);
+    }
+    assert_eq!(read(b"\"\xFF\"", LIMITS), None);
+}
+
+#[test]
+fn strict_refuses_trailing_commas_and_keeps_fractions() {
+    for (text, strictly, loosely) in
+        [("[1,]", None, "[1]"), ("{\"a\":1,}", None, "{\"a\":1}"), ("[1.0,1e2]", Some("[1.0,100.0]"), "[1,100]")]
+    {
+        assert_eq!(spelled(text, STRICT).map(|(text, _)| text).as_deref(), strictly);
+        check(text, loosely);
+    }
+}
+
+#[test]
+fn values_and_depth_have_limits() {
+    let reads = |text: &str, nodes, depth| spelled(text, Limits { nodes, depth, ..LIMITS }).is_some();
+    assert!(reads("[1,{\"a\":2}]", 4, 2));
+    assert!(!reads("[1,{\"a\":2}]", 3, 2));
+    assert!(!reads("[1,{\"a\":2}]", 4, 1));
+    for (depth, is_read) in [(48, true), (49, false)] {
+        let text = "[".repeat(depth) + &"]".repeat(depth);
+        assert_eq!(reads(&text, 100, 48), is_read);
+    }
+    assert!(reads("1", 1, 1) && reads("1", 2_000_000, 48));
+    for (nodes, depth) in [(0, 1), (1, 0), (2_000_001, 1), (1, 49), (usize::MAX, 1), (1, usize::MAX)] {
+        assert!(!reads("1", nodes, depth), "{nodes} {depth}");
+    }
+}
+
+#[test]
+fn a_repeated_key_keeps_its_first_value_and_spelling_or_is_refused() {
+    for (row, expected) in [
+        (r#"{"a":1,"b":{"a":2},"\u0061":3,"b":4,"c":5}"#, r#"{"a":1,"b":{"a":2},"c":5}"#),
+        ("{\"\u{e9}\":1,\"\u{e9}[\":2,\"e\u{301}\":3}", "{\"\u{e9}\":1,\"\u{e9}[\":2}"),
+        ("{\"e\u{301}\":[1],\"\u{e9}\":2}", "{\"e\u{301}\":[1]}"),
+    ] {
+        for count in 1..4 {
+            let text = format!("[{}]", vec![row; count].join(","));
+            let whole = format!("[{}]", vec![expected; count].join(",")).replace("e\u{301}", "e\\u{301}");
+            assert_eq!(spelled(&text, LIMITS).unwrap().0, whole);
+            assert!(read(text.as_bytes(), UNIQUE).is_none() && read(text.as_bytes(), STRICT).is_none());
+        }
+        assert!(read(expected.as_bytes(), UNIQUE).is_some() && read(expected.as_bytes(), STRICT).is_some());
+    }
+    let wide: String = (0..70).map(|key| format!("\"k{key}\":{key},")).collect();
+    for (last, is_repeated) in [("k7", true), ("k69", true), ("z", false)] {
+        let text = format!("{{{wide}\"{last}\":null}}");
+        assert_eq!(spelled(&text, LIMITS).unwrap().0.contains("null"), !is_repeated);
+        assert_eq!(read(text.as_bytes(), UNIQUE).is_none(), is_repeated);
+    }
+}
+
+#[test]
+fn records_with_the_same_keys_share_one_shape() {
+    let record = |keys: std::ops::Range<usize>| {
+        let members: Vec<_> = keys.map(|key| format!("\"{key:05}\":{key}")).collect();
+        format!("{{{}}}", members.join(","))
+    };
+    let shapes = |rows: Vec<String>| {
+        let text = format!("[{}]", rows.join(","));
+        let (spelling, shapes) = spelled(&text, UNIQUE).unwrap();
+        assert_eq!(spelling, text);
+        shapes
+    };
+    assert_eq!(shapes(vec![record(0..64); 9]), 1);
+    assert_eq!(shapes(vec![record(0..65); 9]), 9);
+    assert_eq!(shapes(vec![record(0..64), record(0..90), record(0..64)]), 2);
+    let siblings = |count| (0..count).flat_map(|key| [record(key..key + 1), record(key..key + 1)]).collect();
+    assert_eq!(shapes(siblings(16)), 16);
+    assert_eq!(shapes(siblings(18)), 20);
+    let chains = |count| (0..count).flat_map(|first| vec![record(first * 100..first * 100 + 64); 2]).collect();
+    assert_eq!(shapes(chains(15)), 15);
+    assert_eq!(shapes(chains(16)), 17);
+}
+
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self, limit: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % limit
+    }
+
+    fn value(&mut self, depth: usize, text: &mut String) {
+        const SCALARS: [&str; 9] =
+            ["null", "true", "false", "0", "-17", "0.25", "\"\"", r#""a\n\"\u00e9""#, "\"Кофе\""];
+        const KEYS: [&str; 12] =
+            ["id", r"\u0069d", "name", "é", "e\u{301}", "é[", "e", "", "a10", "a2", "Tag", r"line\n"];
+        match if depth == 0 { 0 } else { self.next(4) } {
+            0 | 1 => text.push_str(SCALARS[self.next(SCALARS.len())]),
+            2 => {
+                text.push('[');
+                for index in 0..self.next(6) {
+                    text.push_str(if index == 0 { "" } else { " , " });
+                    self.value(depth - 1, text);
+                }
+                text.push(']');
+            }
+            _ => {
+                text.push('{');
+                for index in 0..self.next(7) {
+                    text.push_str(if index == 0 { "" } else { "," });
+                    write!(text, "\"{}\" : ", KEYS[self.next(KEYS.len())]).unwrap();
+                    self.value(depth - 1, text);
+                }
+                text.push('}');
+            }
+        }
+    }
+}
+
+fn known(value: Value, text: &mut String) {
+    match value {
+        Value::Null => text.push_str("null"),
+        Value::Bool(flag) => write!(text, "{flag}").unwrap(),
+        Value::Int(number) => write!(text, "{number}").unwrap(),
+        Value::Double(number) => write!(text, "{number:?}").unwrap(),
+        Value::String(string) => write!(text, "{string:?}").unwrap(),
+        Value::List(items) => {
+            text.push('[');
+            for (index, (_, item)) in items.enumerate() {
+                text.push_str(if index == 0 { "" } else { "," });
+                known(item, text);
+            }
+            text.push(']');
+        }
+        Value::Record(items) => {
+            text.push('{');
+            for (index, (key, item)) in items.enumerate() {
+                write!(text, "{}{key:?}:", if index == 0 { "" } else { "," }).unwrap();
+                known(item, text);
+            }
+            text.push('}');
+        }
+    }
+}
+
+#[test]
+fn both_readers_of_the_crate_agree_on_random_documents() {
+    let mut random = Random(0xD0C5);
+    let mut refused = 0;
+    for _ in 0..20_000 {
+        let mut text = String::new();
+        random.value(5, &mut text);
+        for unique_keys in [false, true] {
+            let ours = spelled(&text, Limits { unique_keys, nodes: 8192, depth: 24, is_strict: false });
+            let theirs = json(text.as_bytes(), Known::JSON, false, unique_keys).map(|payload| {
+                let mut spelling = String::new();
+                known(decode(&payload, Known::JSON).unwrap().root(), &mut spelling);
+                spelling
+            });
+            refused += usize::from(theirs.is_none());
+            assert_eq!(ours.map(|(spelling, _)| spelling), theirs, "{text}");
+        }
+    }
+    assert!((1_000..19_000).contains(&refused), "{refused}");
+}
+
+#[test]
+fn a_cut_document_is_refused() {
+    let text = r#"[{"id":1,"tag":"a\u00e9"},{"tag":[true,-1.5e3],"id":null},{"id":{"\n":0.5}}]"#;
+    assert!(read(text.as_bytes(), STRICT).is_some());
+    for count in 0..text.len() {
+        assert_eq!(read(&text.as_bytes()[..count], LIMITS), None, "{count}");
+    }
+}
+
+#[test]
+fn short_numbers_are_read_like_the_standard_library_does() {
+    let mut random = Random(7);
+    let mut next = |limit: usize| random.next(limit);
+    for _ in 0..200_000 {
+        let (whole, part) = (next(1 << 31) >> next(31), next(1 << 31) >> next(31));
+        let zeros = "0".repeat(next(12));
+        let sign = ["", "-"][next(2)];
+        let end = [String::new(), format!("e{}", next(60) as i64 - 30)];
+        let text = format!("{sign}{whole}.{zeros}{part}{}", end[next(2)]);
+        let packet = read(text.as_bytes(), STRICT).unwrap();
+        let bits = text.parse::<f64>().unwrap().to_le_bytes();
+        assert_eq!(packet, [&[9, 0, 0, 0, DOUBLE], &bits[..], &[0; 4]].concat(), "{text}");
+    }
+}

@@ -1,25 +1,132 @@
+use super::super::locale::calendar_date;
 use super::{Look, Question, System, keep, words::texts};
 use crate::session::Input::{self, Bool, Double, Int, Null, Text};
 use crate::values::{Error, Result};
 use std::sync::Arc;
 
 pub(super) const DAY: i64 = 86_400;
-const FIRST: i64 = -12_212_553_600;
+const FIRST: i64 = -62_135_769_600;
 const LAST: i64 = 253_402_300_799;
 const NEAR: i64 = 946_684_800;
 const SPAN: i64 = 50 * 31_556_952;
-const MONTHS: [i64; 2] = [-7_305, 36_525];
+const TABLE_DAYS: i64 = 120 * 365 + 30;
+const TABLE_START: i64 = -7_305;
 const REFERENCE: f64 = 978_307_200.0;
 const CHECKS: [f64; 5] = [981_173_106.789, 1_733_011_199.0, 1_341_792_000.0, 1_341_793_800.0, -86_399.5];
 const UTC: Input<'static> = Text("UTC");
 
 pub(super) type Offsets = Arc<[(i64, i64)]>;
 pub(super) type Names = Arc<[String]>;
-pub(super) type Months = Arc<[[i64; 4]]>;
+
+struct Month {
+    start: i64,
+    era: i64,
+    era_start: Option<i64>,
+    year: i64,
+    number: i64,
+    month_index: usize,
+    year_index: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Calendar {
+    first: i64,
+    minimum: i64,
+    buddhist: bool,
+    cyclic: bool,
+    months: Vec<Month>,
+    month_samples: Vec<i64>,
+    years: Vec<(i64, i64)>,
+}
+
+impl Calendar {
+    fn read(reply: &[Input<'_>]) -> Option<Self> {
+        let [Int(first @ 1..=7), Int(minimum @ 1..=7), Bool(buddhist), Bool(cyclic), rest @ ..] = reply else {
+            return None;
+        };
+        let mut table =
+            Self { first: *first, minimum: *minimum, buddhist: *buddhist, cyclic: *cyclic, ..Self::default() };
+        let mut slots = std::collections::HashMap::new();
+        let mut ordinal = 0;
+        let (rows, []) = rest.as_chunks::<7>() else { return None };
+        for row in rows {
+            let [Int(start), Int(era), Int(year), Int(number), Int(week_year), Bool(leap), change] = *row else {
+                return None;
+            };
+            if table.years.last().is_none_or(|&(_, y)| y != week_year) {
+                table.years.push((start, week_year));
+                ordinal = 0;
+            }
+            ordinal += 1;
+            let month_index = *slots.entry((number, leap, ordinal)).or_insert_with(|| {
+                table.month_samples.push(start);
+                table.month_samples.len() - 1
+            });
+            let era_start = match change {
+                Int(day) => Some(day),
+                Null => None,
+                _ => return None,
+            };
+            table.months.push(Month {
+                start,
+                era,
+                era_start,
+                year,
+                number,
+                month_index,
+                year_index: table.years.len() - 1,
+            });
+        }
+        Some(table)
+    }
+
+    fn weekday(&self, day: i64) -> i64 {
+        (day + 5 - self.first).rem_euclid(7) + 1
+    }
+
+    fn first_week(&self, start: i64) -> i64 {
+        let required = start + self.minimum - 1;
+        required + 1 - self.weekday(required)
+    }
+
+    fn year_start(&self, day: i64) -> Option<(i64, i64, i64)> {
+        if self.months.is_empty() {
+            let year = civil(day)[0];
+            return Some((year, day_of([year, 1, 1]), day_of([year + 1, 1, 1])));
+        }
+        let at = self.years.partition_point(|&(start, _)| start <= day);
+        let &(start, year) = self.years.get(at.checked_sub(1)?)?;
+        Some((year, start, self.years.get(at)?.0))
+    }
+
+    fn week(&self, day: i64) -> Option<(i64, i64)> {
+        let (year, start, end) = self.year_start(day)?;
+        let first = self.first_week(start);
+        let (year, first) = if day < first {
+            let (previous, start, _) = self.year_start(start - 1)?;
+            (previous, self.first_week(start))
+        } else if day >= self.first_week(end) {
+            (year + 1, self.first_week(end))
+        } else {
+            (year, first)
+        };
+        Some((year, 1 + (day - first) / 7))
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     Year,
+    ExtendedYear,
+    YearName,
+    MonthName,
+    WeekYear,
+    Week,
+    MonthWeek,
+    LocalWeekday,
+    Occurrence,
+    Millis,
+    JulianDay,
     Month,
     Date,
     Weekday,
@@ -47,11 +154,14 @@ enum Piece {
 pub(super) struct Pattern {
     pieces: Vec<Piece>,
     digits: Names,
-    months: Option<Months>,
+    calendar: Arc<Calendar>,
     clock: [bool; 2],
 }
 
 pub(super) fn civil(day: i64) -> [i64; 3] {
+    if day < -141_427 {
+        return calendar_date(day).0;
+    }
     let shifted = day + 719_468;
     let era = shifted.div_euclid(146_097);
     let rest = shifted.rem_euclid(146_097);
@@ -64,6 +174,9 @@ pub(super) fn civil(day: i64) -> [i64; 3] {
 }
 
 pub(super) fn day_of([year, month, date]: [i64; 3]) -> i64 {
+    if [year, month, date] < [1582, 10, 15] {
+        return super::super::locale::julian_day(year, month, date);
+    }
     let year = year - i64::from(month <= 2);
     let ordinal = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + date - 1;
     let rest = year.rem_euclid(400);
@@ -71,6 +184,9 @@ pub(super) fn day_of([year, month, date]: [i64; 3]) -> i64 {
 }
 
 fn month_length(year: i64, month: i64) -> i64 {
+    if year == 1582 && month == 10 {
+        return 31;
+    }
     let next = if month == 12 { [year + 1, 1, 1] } else { [year, month + 1, 1] };
     day_of(next) - day_of([year, month, 1])
 }
@@ -103,11 +219,22 @@ fn fields(source: &str) -> Vec<(bool, String)> {
     found
 }
 
-fn part(field: &str, regular: bool) -> Option<(Part, bool)> {
+fn part(field: &str, calendar: &Calendar) -> Option<(Part, bool)> {
+    let regular = calendar.months.is_empty();
     let width = field.len();
     Some(match field.as_bytes()[0] {
-        b'y' => (Part::Year, false),
-        b'u' if regular => (Part::Year, false),
+        b'U' if calendar.cyclic => (Part::YearName, true),
+        b'M' | b'L' | b'Q' | b'q' if !regular => (Part::MonthName, true),
+        b'y' | b'U' => (Part::Year, false),
+        b'u' | b'r' if regular => (Part::ExtendedYear, false),
+        b'u' | b'r' => (Part::YearName, true),
+        b'Y' => (Part::WeekYear, false),
+        b'w' => (Part::Week, false),
+        b'W' => (Part::MonthWeek, false),
+        b'c' | b'e' if width <= 2 => (Part::LocalWeekday, false),
+        b'F' => (Part::Occurrence, false),
+        b'A' => (Part::Millis, false),
+        b'g' => (Part::JulianDay, false),
         b'M' | b'L' => (Part::Month, width > 2),
         b'd' => (Part::Date, false),
         b'E' => (Part::Weekday, true),
@@ -119,8 +246,8 @@ fn part(field: &str, regular: bool) -> Option<(Part, bool)> {
         b'm' => (Part::Minute, false),
         b's' => (Part::Second, false),
         b'S' => (Part::Fraction, false),
-        b'D' if regular => (Part::DayOfYear, false),
-        b'Q' | b'q' if regular => (Part::Quarter, width > 2),
+        b'D' => (Part::DayOfYear, false),
+        b'Q' | b'q' => (Part::Quarter, width > 2),
         b'a' => (Part::Half, true),
         b'b' | b'B' => (Part::Period, true),
         b'G' => (Part::Era, true),
@@ -136,13 +263,17 @@ impl System<'_> {
     pub(super) fn zone(self, zone: Input<'_>) -> Result<Option<i64>> {
         match zone {
             Null => Ok(Some(self.facts[4])),
-            Text(name) => keep(|kept| &mut kept.zones, name, || {
-                self.ask(Question::Place, &[Bool(false), zone], |reply| match *reply {
-                    [Int(zone)] => Some(Some(zone)),
-                    [Null] => Some(None),
-                    _ => None,
-                })
-            }),
+            Text(name) => keep(
+                |kept| &mut kept.zones,
+                name,
+                || {
+                    self.ask(Question::Place, &[Bool(false), zone], |reply| match *reply {
+                        [Int(zone)] => Some(Some(zone)),
+                        [Null] => Some(None),
+                        _ => None,
+                    })
+                },
+            ),
             _ => Ok(Some(self.facts[5])),
         }
     }
@@ -150,13 +281,21 @@ impl System<'_> {
     fn offsets(self, id: i64, zone: Input<'_>, at: i64) -> Result<Offsets> {
         let span = (at - NEAR).div_euclid(SPAN);
         let from = NEAR + span * SPAN;
-        keep(|kept| &mut kept.offsets, &(id, span), || {
-            self.ask(Question::Offsets, &[zone, Int(from), Int(from + SPAN)], |reply| {
-                let (pairs, []) = reply.as_chunks::<2>() else { return None };
-                let pairs = pairs.iter().map(|pair| if let [Int(at), Int(offset)] = *pair { Some((at, offset)) } else { None });
-                pairs.collect::<Option<Offsets>>().filter(|pairs| pairs.first().is_some_and(|first| first.0 == from))
-            })
-        })
+        keep(
+            |kept| &mut kept.offsets,
+            &(id, span),
+            || {
+                self.ask(Question::Offsets, &[zone, Int(from), Int(from + SPAN)], |reply| {
+                    let (pairs, []) = reply.as_chunks::<2>() else { return None };
+                    let pairs = pairs
+                        .iter()
+                        .map(|pair| if let [Int(at), Int(offset)] = *pair { Some((at, offset)) } else { None });
+                    pairs
+                        .collect::<Option<Offsets>>()
+                        .filter(|pairs| pairs.first().is_some_and(|first| first.0 == from))
+                })
+            },
+        )
     }
 
     fn segment(self, seconds: f64, zone: Input<'_>) -> Result<Option<(i64, i64)>> {
@@ -174,9 +313,6 @@ impl System<'_> {
     }
 
     pub(super) fn day_start(self, midnight: i64, zone: Input<'_>) -> Result<Option<i64>> {
-        if !(FIRST + DAY..LAST).contains(&midnight) {
-            return Ok(None);
-        }
         let mut offsets = [0; 2];
         for (offset, at) in offsets.iter_mut().zip([midnight - DAY, midnight + DAY]) {
             let Some((_, found)) = self.segment(at as f64, zone)? else { return Ok(None) };
@@ -202,19 +338,22 @@ impl System<'_> {
 
     pub(super) fn day(self, seconds: f64, zone: Input<'_>) -> Result<Option<[f64; 2]>> {
         let Some((_, offset)) = self.segment(seconds, zone)? else { return Ok(None) };
-        let midnight = (seconds.floor() as i64 + offset).div_euclid(DAY) * DAY;
-        let ends = [self.day_start(midnight, zone)?, self.day_start(midnight + DAY, zone)?];
-        Ok(if let [Some(start), Some(end)] = ends { Some([start as f64, end as f64]) } else { None })
+        let local = (seconds - REFERENCE).floor() as i64 + REFERENCE as i64 + offset;
+        let midnight = local.div_euclid(DAY) * DAY;
+        let Some(start) = self.day_start(midnight, zone)? else { return Ok(None) };
+        let end = match self.day_start(midnight + DAY, zone)? {
+            Some(end) => Some(end),
+            None => self.day_start(midnight + 2 * DAY, zone)?,
+        };
+        Ok(end.map(|end| [start as f64, end as f64]))
     }
 
     pub(super) fn iso(self, seconds: f64, zone: Input<'_>) -> Result<Option<String>> {
         let Some((_, offset)) = self.segment(seconds, zone)? else { return Ok(None) };
         let seconds = seconds - REFERENCE + REFERENCE;
         let local = seconds.floor() as i64 + offset;
-        if offset % 60 != 0 || !(FIRST..=LAST).contains(&local) {
-            return Ok(None);
-        }
-        let ([year, month, date], second) = (civil(local.div_euclid(DAY)), local.rem_euclid(DAY));
+        let ([year, month, date], _) = calendar_date(local.div_euclid(DAY));
+        let second = local.rem_euclid(DAY);
         let clock = [second / 3_600, second / 60 % 60, second % 60].map(|part| format!("{part:02}")).join(":");
         let fraction = if seconds.fract() == 0. {
             String::new()
@@ -222,16 +361,18 @@ impl System<'_> {
             format!(".{:03}", ((seconds * 1e3).floor() as i64).rem_euclid(1_000))
         };
         let away = offset.abs();
-        let place = match offset {
+        let mut place = match offset {
             0 => "Z".to_owned(),
             _ => format!("{}{:02}:{:02}", if offset < 0 { '-' } else { '+' }, away / 3_600, away / 60 % 60),
         };
+        if away % 60 != 0 {
+            place.push_str(&format!(":{:02}", away % 60));
+        }
         Ok(Some(format!("{year:04}-{month:02}-{date:02}T{clock}{fraction}{place}")))
     }
 
     pub(super) fn since(self, date: f64, reference: f64) -> Result<Option<(usize, i64)>> {
-        let (Some((_, first)), Some((_, last))) = (self.segment(reference, Null)?, self.segment(date, Null)?)
-        else {
+        let (Some((_, first)), Some((_, last))) = (self.segment(reference, Null)?, self.segment(date, Null)?) else {
             return Ok(None);
         };
         let [from, to] = [(reference, first), (date, last)].map(|(at, offset)| at.floor() as i64 + offset);
@@ -239,7 +380,8 @@ impl System<'_> {
             return Ok(None);
         }
         let elapsed = date - reference;
-        let ([year, month, day], clock) = (civil(from.div_euclid(DAY)), from.rem_euclid(DAY) as f64 + reference - reference.floor());
+        let ([year, month, day], clock) =
+            (civil(from.div_euclid(DAY)), from.rem_euclid(DAY) as f64 + reference - reference.floor());
         let reaches = |months: i64, days: i64| -> Result<Option<bool>> {
             let total = year * 12 + month - 1 + months;
             let (year, month) = (total.div_euclid(12), total.rem_euclid(12) + 1);
@@ -287,49 +429,107 @@ impl System<'_> {
     }
 
     fn names(self, place: i64, calendar: i64, field: &str, locale: Input<'_>, at: &[f64]) -> Result<Option<Names>> {
-        keep(|kept| &mut kept.names, &format!("{place}|{calendar}|{field}"), || {
-            let arguments: Vec<_> =
-                [Text(field), locale, Int(calendar)].into_iter().chain(at.iter().copied().map(Double)).collect();
-            self.ask(Question::Fields, &arguments, |reply| match *reply {
-                [Null] => Some(None),
-                _ => Some(Some(texts(reply)?.into_iter().map(str::to_owned).collect::<Names>())),
-            })
-        })
+        keep(
+            |kept| &mut kept.names,
+            &format!("{place}|{calendar}|{field}|{:?}", at.first()),
+            || {
+                let arguments: Vec<_> =
+                    [Text(field), locale, Int(calendar)].into_iter().chain(at.iter().copied().map(Double)).collect();
+                self.ask(Question::Fields, &arguments, |reply| match *reply {
+                    [Null] => Some(None),
+                    _ => Some(Some(texts(reply)?.into_iter().map(str::to_owned).collect::<Names>())),
+                })
+            },
+        )
         .map(|names| names.filter(|names| names.len() == at.len()))
     }
 
-    fn months(self, place: i64, calendar: i64, locale: Input<'_>) -> Result<Option<Months>> {
-        keep(|kept| &mut kept.months, &(place, calendar), || {
-            self.ask(Question::Months, &[Int(calendar), locale, Int(MONTHS[0]), Int(MONTHS[1])], |reply| {
-                let (rows, []) = reply.as_chunks::<4>() else { return Some(None) };
-                let rows = rows.iter().map(|row| match *row {
-                    [Int(day), Int(era), Int(year), Int(month)] => Some([day, era, year, month]),
-                    _ => None,
-                });
-                Some(rows.collect::<Option<Months>>().filter(|rows| rows.len() > 1))
-            })
-        })
+    pub(super) fn zone_name(
+        self,
+        field: &str,
+        seconds: f64,
+        place: i64,
+        locale: Input<'_>,
+        zone: Input<'_>,
+    ) -> Result<Option<String>> {
+        if matches!(zone, Text("UTC")) {
+            return Ok(self.names(place, 0, field, locale, &[0.])?.and_then(|names| names.first().cloned()));
+        }
+        let Some(id) = self.zone(zone)? else { return Ok(None) };
+        let at = seconds.floor() as i64;
+        let offsets = self.offsets(id, zone, at)?;
+        let start = offsets[0].0;
+        let index = offsets.partition_point(|entry| entry.0 <= at) - 1;
+        let first = civil(start.div_euclid(DAY))[0];
+        let year = civil(at.div_euclid(DAY))[0];
+        let year_start = |year| day_of([year, 1, 1]) * DAY;
+        let key = format!("zone|{place}|{id}|{start}|{field}");
+        let names = keep(
+            |kept| &mut kept.names,
+            &key,
+            || {
+                let years = (first + 1..=first + 51).map(year_start).take_while(|&s| s < start + SPAN);
+                let samples: Vec<_> =
+                    offsets.iter().map(|entry| entry.0).chain(years).map(|s| Double(s as f64)).collect();
+                let mut names = Vec::with_capacity(samples.len());
+                for chunk in samples.chunks(super::MOST_ASKED) {
+                    let arguments =
+                        [&[super::zone_field(field).map_or(Null, Int), Text(field), locale, zone], chunk].concat();
+                    let valid = self.ask(Question::ZoneName, &arguments, |reply| {
+                        let Some(texts) = texts(reply).filter(|texts| texts.len() == chunk.len()) else {
+                            return Some(false);
+                        };
+                        names.extend(texts.into_iter().map(str::to_owned));
+                        Some(true)
+                    })?;
+                    if !valid {
+                        return Ok(None);
+                    }
+                }
+                Ok(Some(Arc::from(names)))
+            },
+        )?;
+        let index = if year > first && year_start(year) > offsets[index].0 {
+            offsets.len() + (year - first - 1) as usize
+        } else {
+            index
+        };
+        Ok(names.and_then(|names| names.get(index).cloned()))
     }
 
-    fn compile(self, look: &Look<'_>, place: i64, locale: Input<'_>) -> Result<Option<Pattern>> {
+    fn calendar(self, place: i64, calendar: i64, locale: Input<'_>, span: i64) -> Result<Option<Arc<Calendar>>> {
+        keep(
+            |kept| &mut kept.calendars,
+            &(place, calendar, span),
+            || {
+                let from = TABLE_START + span * TABLE_DAYS;
+                self.ask(
+                    Question::Months,
+                    &[Int(calendar), locale, Int(from - 800), Int(from + TABLE_DAYS + 800)],
+                    |reply| Some(Calendar::read(reply).map(Arc::new)),
+                )
+            },
+        )
+    }
+
+    fn compile(self, look: &Look<'_>, place: i64, locale: Input<'_>, span: i64) -> Result<Option<Pattern>> {
         let [date, time] = look.styles;
         let arguments = [look.pattern.map_or(Null, Text), Int(date), Int(time), Int(look.calendar), locale];
         let read = |reply: &[Input<'_>]| match *reply {
-            [Text(source), Bool(regular)] => Some(Some((source.to_owned(), regular))),
+            [Text(source)] => Some(Some(source.to_owned())),
             _ => Some(None),
         };
-        let Some((source, regular)) = self.ask(Question::Pattern, &arguments, read)? else { return Ok(None) };
+        let Some(source) = self.ask(Question::Pattern, &arguments, read)? else { return Ok(None) };
         let calendar = look.calendar;
-        let months = if regular { None } else { self.months(place, calendar, locale)? };
-        if !regular && months.is_none() {
-            return Ok(None);
-        }
+        let Some(rules) = self.calendar(place, calendar, locale, span)? else { return Ok(None) };
+        let months = (!rules.months.is_empty()).then_some(&rules.months);
         let seconds: Vec<_> = (0..10).map(f64::from).collect();
         let Some(digits) = self.names(place, calendar, "s", locale, &seconds)? else { return Ok(None) };
         let fields = fields(&source);
         let clock = ['m', 's'].map(|unit| fields.iter().any(|(is_field, text)| *is_field && text.starts_with(unit)));
         let mut pieces = Vec::with_capacity(fields.len());
-        for (is_field, text) in fields {
+        let mut fields = fields.into_iter();
+        while let Some((is_field, text)) = fields.next() {
             if !is_field {
                 pieces.push(Piece::Literal(text));
                 continue;
@@ -338,18 +538,25 @@ impl System<'_> {
                 pieces.push(Piece::Zone(text));
                 continue;
             }
-            let Some((part, is_named)) = part(&text, regular) else { return Ok(None) };
+            if text.starts_with('l') {
+                continue;
+            }
+            let Some((part, is_named)) = part(&text, &rules) else {
+                if let Some((false, literal)) = fields.next() {
+                    pieces.push(Piece::Literal(literal));
+                }
+                break;
+            };
             if !is_named {
-                pieces.push(Piece::Number(part, text.len()));
+                let width = if text == "cc" { 1 } else { text.len() };
+                pieces.push(Piece::Number(part, width));
                 continue;
             }
             let noon = |day: i64| (day * DAY + DAY / 2) as f64;
-            let at: Vec<f64> = match (part, &months) {
+            let at: Vec<f64> = match (part, months) {
                 (Part::Month, None) => (1..=12).map(|month| noon(day_of([2001, month, 15]))).collect(),
-                (Part::Month, Some(table)) => {
-                    let first = |month| table.iter().find(|row| row[3] == month).map(|row| noon(row[0] + 14));
-                    (1..=13).map_while(first).collect()
-                }
+                (Part::MonthName, _) => rules.month_samples.iter().map(|&start| noon(start + 1)).collect(),
+                (Part::YearName, _) => rules.years.iter().map(|&(start, _)| noon(start + 1)).collect(),
                 (Part::Weekday, _) => (0..7).map(|day| noon(11_329 + day)).collect(),
                 (Part::Quarter, _) => (0..4).map(|quarter| noon(day_of([2001, quarter * 3 + 1, 15]))).collect(),
                 (Part::Half, _) => vec![3_600., 46_800.],
@@ -360,14 +567,14 @@ impl System<'_> {
                 (_, Some(table)) => {
                     let mut eras: Vec<[i64; 2]> = Vec::new();
                     for row in table.iter() {
-                        if eras.iter().all(|era| era[0] != row[1]) {
-                            eras.push([row[1], row[0]]);
+                        if eras.iter().all(|era| era[0] != row.era) {
+                            eras.push([row.era, row.start]);
                         }
                     }
                     if eras.iter().enumerate().any(|(i, era)| era[0] != eras[0][0] + i as i64) {
                         return Ok(None);
                     }
-                    eras.iter().map(|era| noon(era[1] + 14)).collect()
+                    eras.iter().map(|era| noon(era[1])).collect()
                 }
             };
             let field = if part == Part::Period { format!("mm'|'{text}") } else { text };
@@ -377,17 +584,21 @@ impl System<'_> {
             }
             pieces.push(Piece::Name(part, names));
         }
-        let pattern = Pattern { pieces, digits, months, clock };
-        let arguments: Vec<_> =
-            [Text(&source), locale, Int(calendar)].into_iter().chain(CHECKS.map(Double)).collect();
+        let pattern = Pattern { pieces, digits, calendar: rules, clock };
+        let checks = CHECKS.map(|at| at + (span * TABLE_DAYS * DAY) as f64);
+        let arguments: Vec<_> = [Text(&source), locale, Int(calendar)].into_iter().chain(checks.map(Double)).collect();
         let mut own = Vec::new();
-        for seconds in CHECKS {
+        for seconds in checks {
             own.push(self.compose(&pattern, seconds, place, locale, UTC)?);
         }
         let same = self.ask(Question::Fields, &arguments, |reply| {
-            Some(reply.len() == own.len() && reply.iter().zip(&own).all(|(text, own)| {
-                matches!((text, own), (Text(text), Some(own)) if text == own)
-            }))
+            Some(
+                reply.len() == own.len()
+                    && reply
+                        .iter()
+                        .zip(&own)
+                        .all(|(text, own)| matches!((text, own), (Text(text), Some(own)) if text == own)),
+            )
         })?;
         Ok(same.then_some(pattern))
     }
@@ -400,63 +611,101 @@ impl System<'_> {
         locale: Input<'_>,
         zone: Input<'_>,
     ) -> Result<Option<String>> {
-        let Some((segment, offset)) = self.segment(seconds, zone)? else { return Ok(None) };
+        let Some(offset) = self.offset(seconds, zone)? else { return Ok(None) };
         let exact = seconds - REFERENCE + REFERENCE;
         let local = exact.floor() as i64 + offset;
         if !(FIRST..=LAST).contains(&local) {
             return Ok(None);
         }
         let (day, second) = (local.div_euclid(DAY), local.rem_euclid(DAY));
-        let ([year, month, date], era) = match &pattern.months {
-            None => (civil(day), 0),
-            Some(table) => {
-                let at = table.partition_point(|row| row[0] <= day);
+        let calendar = &pattern.calendar;
+        let month_row = match &calendar.months[..] {
+            [] => None,
+            table => {
+                let at = table.partition_point(|row| row.start <= day);
                 if at == 0 || at == table.len() {
                     return Ok(None);
                 }
-                let [start, era, year, month] = table[at - 1];
-                ([year, month, day - start + 1], era - table[0][1])
+                Some(&table[at - 1])
             }
         };
-        let hour = second / 3_600;
-        let number = |part| match part {
-            Part::Year => year,
-            Part::Month => month,
-            Part::Date => date,
-            Part::Weekday => (day + 4).rem_euclid(7) + 1,
-            Part::Hour => hour,
-            Part::HalfHour => (hour + 11) % 12 + 1,
-            Part::ShiftedHour => if hour == 0 { 24 } else { hour },
-            Part::ShiftedHalfHour => hour % 12,
-            Part::Minute => second / 60 % 60,
-            Part::Second => second % 60,
-            Part::Fraction => ((exact * 1e3).floor() as i64).rem_euclid(1_000),
-            Part::DayOfYear => day - day_of([year, 1, 1]) + 1,
-            Part::Quarter => (month - 1) / 3 + 1,
-            Part::Half => hour / 12 + 1,
-            Part::Era => era + 1,
-            Part::Period => {
-                let whole = (!pattern.clock[0] || second / 60 % 60 == 0) && (!pattern.clock[1] || second % 60 == 0);
-                1 + if whole && hour % 12 == 0 { 24 + hour / 12 } else { hour }
+        let ([year, month, date], era) = match month_row {
+            Some(row) => {
+                let era = row.era - calendar.months[0].era;
+                if let Some(start) = row.era_start {
+                    let changed = start > row.start && day >= start;
+                    let year = if changed { 1 } else { row.year };
+                    ([year, row.number, civil(day)[2]], era + i64::from(changed))
+                } else {
+                    ([row.year, row.number, day - row.start + 1], era)
+                }
             }
+            None => (civil(day), 0),
+        };
+        let hour = second / 3_600;
+        let millis = ((exact * 1e3).floor() as i64).rem_euclid(1_000);
+        let mut week = None;
+        let mut number = |part| {
+            Some(match part {
+                Part::Year => year + if calendar.buddhist { 543 } else { 0 },
+                Part::ExtendedYear => year,
+                Part::YearName => month_row?.year_index as i64 + 1,
+                Part::MonthName => month_row?.month_index as i64 + 1,
+                Part::WeekYear | Part::Week => {
+                    let (year, week) = (*week.get_or_insert_with(|| calendar.week(day)))?;
+                    if part == Part::WeekYear { year } else { week }
+                }
+                Part::MonthWeek => (day - calendar.first_week(day - date + 1)).div_euclid(7) + 1,
+                Part::LocalWeekday => calendar.weekday(day),
+                Part::Occurrence => (date - 1) / 7 + 1,
+                Part::Millis => second * 1_000 + millis,
+                Part::JulianDay => day + 2_440_588,
+                Part::Month => month,
+                Part::Date => date,
+                Part::Weekday => (day + 4).rem_euclid(7) + 1,
+                Part::Hour => hour,
+                Part::HalfHour => (hour + 11) % 12 + 1,
+                Part::ShiftedHour => {
+                    if hour == 0 {
+                        24
+                    } else {
+                        hour
+                    }
+                }
+                Part::ShiftedHalfHour => hour % 12,
+                Part::Minute => second / 60 % 60,
+                Part::Second => second % 60,
+                Part::Fraction => millis,
+                Part::DayOfYear => day - calendar.year_start(day)?.1 + 1,
+                Part::Quarter => (month - 1) / 3 + 1,
+                Part::Half => hour / 12 + 1,
+                Part::Era => era + 1,
+                Part::Period => {
+                    let whole = (!pattern.clock[0] || second / 60 % 60 == 0) && (!pattern.clock[1] || second % 60 == 0);
+                    1 + if whole && hour % 12 == 0 { 24 + hour / 12 } else { hour }
+                }
+            })
         };
         let mut out = String::with_capacity(32);
         for piece in &pattern.pieces {
             match piece {
                 Piece::Literal(text) => out.push_str(text),
                 Piece::Name(part, names) => {
-                    let Some(name) = names.get(number(*part) as usize - 1) else { return Ok(None) };
+                    let Some(name) = number(*part).and_then(|n| names.get(usize::try_from(n - 1).ok()?)) else {
+                        return Ok(None);
+                    };
                     out.push_str(name);
                 }
                 &Piece::Number(part, width) => {
-                    let value = number(part);
+                    let Some(value) = number(part) else { return Ok(None) };
                     let text = match part {
-                        Part::Year if width == 2 => format!("{:02}", value % 100),
+                        Part::Year | Part::WeekYear if width == 2 => format!("{:02}", value % 100),
                         Part::Fraction => format!("{value:03}{:0<1$}", "", width.saturating_sub(3))[..width].to_owned(),
                         _ => format!("{value:0width$}"),
                     };
                     for digit in text.bytes() {
-                        let Some(digit) = digit.checked_sub(b'0').and_then(|digit| pattern.digits.get(usize::from(digit)))
+                        let Some(digit) =
+                            digit.checked_sub(b'0').and_then(|digit| pattern.digits.get(usize::from(digit)))
                         else {
                             return Ok(None);
                         };
@@ -464,12 +713,7 @@ impl System<'_> {
                     }
                 }
                 Piece::Zone(field) => {
-                    let key = format!("{field}|{place}|{:?}|{segment}|{}", self.zone(zone)?, civil(day)[0]);
-                    let name = keep(|kept| &mut kept.texts, &key, || {
-                        let look = Look { pattern: Some(field), styles: [0, 0], calendar: 0 };
-                        self.asked_date(seconds, look, locale, zone)
-                    })?;
-                    let Some(name) = name else { return Ok(None) };
+                    let Some(name) = self.zone_name(field, seconds, place, locale, zone)? else { return Ok(None) };
                     out.push_str(&name);
                 }
             }
@@ -477,15 +721,35 @@ impl System<'_> {
         Ok(Some(out))
     }
 
-    pub(super) fn date(self, seconds: f64, look: Look<'_>, locale: Input<'_>, zone: Input<'_>) -> Result<Option<String>> {
+    pub(super) fn date(
+        self,
+        seconds: f64,
+        look: Look<'_>,
+        locale: Input<'_>,
+        zone: Input<'_>,
+    ) -> Result<Option<String>> {
         let Some(place) = self.place(locale)? else { return Ok(None) };
+        if !matches!(zone, Text("UTC")) && self.zone(zone)?.is_none() {
+            return Ok(None);
+        }
         let [date, time] = look.styles;
         let key = format!("{place}|{date}{time}{}|{}", look.calendar, look.pattern.unwrap_or_default());
-        let learn = || self.compile(&look, place, locale).map(|pattern| pattern.map(Arc::new));
-        if let Some(pattern) = keep(|kept| &mut kept.patterns, &key, learn).unwrap_or(None)
-            && let Some(text) = self.compose(&pattern, seconds, place, locale, zone)?
-        {
-            return Ok(Some(text));
+        let pattern = |span| {
+            let learn = || self.compile(&look, place, locale, span).map(|pattern| pattern.map(Arc::new));
+            keep(|kept| &mut kept.patterns, &format!("{span}|{key}"), learn).unwrap_or(None)
+        };
+        if let Some(base) = pattern(0) {
+            let span = if base.calendar.months.is_empty() {
+                0
+            } else {
+                ((seconds.floor() as i64).div_euclid(DAY) - TABLE_START).div_euclid(TABLE_DAYS)
+            };
+            let selected = if span == 0 { Some(base) } else { pattern(span) };
+            if let Some(pattern) = selected
+                && let Some(text) = self.compose(&pattern, seconds, place, locale, zone)?
+            {
+                return Ok(Some(text));
+            }
         }
         let key = format!("{key}|{:?}|{:?}", seconds.to_bits(), self.zone(zone)?);
         keep(|kept| &mut kept.texts, &key, || self.asked_date(seconds, look, locale, zone))
@@ -498,35 +762,40 @@ impl System<'_> {
         if !includes_date {
             return self.date(seconds, TIME, clock, here);
         }
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |now| now.as_secs_f64());
+        let now =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |now| now.as_secs_f64());
         let day = |at: f64| Ok::<_, Error>((at.floor() as i64 + self.offset(at, here)?.unwrap_or(0)).div_euclid(DAY));
         let today = day(now)?;
-        let near = keep(|kept| &mut kept.near, &self.facts[3], || {
-            let mut noons = Vec::new();
-            for distance in [-2, -1, 0, 1, 2, -40, 40] {
-                let noon = ((today + distance) * DAY + DAY / 2) as f64;
-                noons.push(noon - self.offset(noon, here)?.unwrap_or(0) as f64);
-            }
-            let mut arguments: Vec<_> = noons.iter().copied().map(Double).collect();
-            arguments.insert(1, here);
-            let full = self.ask(Question::Clock, &arguments, |reply| {
-                Some(texts(reply).map(|texts| texts.into_iter().map(str::to_owned).collect::<Vec<_>>()))
-            })?;
-            let Some(full) = full.filter(|full| full.len() == noons.len()) else { return Ok(None) };
-            let mut near = Vec::new();
-            for (i, (text, at)) in full.iter().zip(noons).enumerate() {
-                if self.date(at, FULL, clock, here)?.as_deref() == Some(text) {
-                    near.push(None);
-                    continue;
+        let near = keep(
+            |kept| &mut kept.near,
+            &self.facts[3],
+            || {
+                let mut noons = Vec::new();
+                for distance in [-2, -1, 0, 1, 2, -40, 40] {
+                    let noon = ((today + distance) * DAY + DAY / 2) as f64;
+                    noons.push(noon - self.offset(noon, here)?.unwrap_or(0) as f64);
                 }
-                let time = self.date(at, TIME, clock, here)?.unwrap_or_default();
-                let Some((before, after)) = text.split_once(&time).filter(|_| i < 5 && !time.is_empty()) else {
-                    return Ok(None);
-                };
-                near.push(Some([before.to_owned(), after.to_owned()]));
-            }
-            Ok(Some(Arc::from(near)))
-        })
+                let mut arguments: Vec<_> = noons.iter().copied().map(Double).collect();
+                arguments.insert(1, here);
+                let full = self.ask(Question::Clock, &arguments, |reply| {
+                    Some(texts(reply).map(|texts| texts.into_iter().map(str::to_owned).collect::<Vec<_>>()))
+                })?;
+                let Some(full) = full.filter(|full| full.len() == noons.len()) else { return Ok(None) };
+                let mut near = Vec::new();
+                for (i, (text, at)) in full.iter().zip(noons).enumerate() {
+                    if self.date(at, FULL, clock, here)?.as_deref() == Some(text) {
+                        near.push(None);
+                        continue;
+                    }
+                    let time = self.date(at, TIME, clock, here)?.unwrap_or_default();
+                    let Some((before, after)) = text.split_once(&time).filter(|_| i < 5 && !time.is_empty()) else {
+                        return Ok(None);
+                    };
+                    near.push(Some([before.to_owned(), after.to_owned()]));
+                }
+                Ok(Some(Arc::from(near)))
+            },
+        )
         .unwrap_or(None);
         let Some(near) = near else {
             let key = format!("clock|{:?}|{today}|{}", self.facts, seconds.to_bits());
@@ -538,6 +807,26 @@ impl System<'_> {
                 Ok(self.date(seconds, TIME, clock, here)?.map(|time| [before, &*time, after].concat()))
             }
             None => self.date(seconds, FULL, clock, here),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weeks_belong_to_the_year_containing_their_required_day() {
+        for (first, minimum) in [(1, 1), (2, 4), (7, 1), (6, 7)] {
+            let calendar = Calendar { first, minimum, ..Calendar::default() };
+            for day in day_of([1999, 12, 20])..day_of([2400, 1, 10]) {
+                let weekday = (day + 5 - first).rem_euclid(7);
+                let anchor = day - weekday + (7 - minimum);
+                let year = civil(anchor)[0];
+                let week = (anchor - day_of([year, 1, 1])) / 7 + 1;
+                assert_eq!(calendar.week(day), Some((year, week)), "{first} {minimum} {day}");
+                assert_eq!(calendar.weekday(day), weekday + 1);
+            }
         }
     }
 }

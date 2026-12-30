@@ -15,12 +15,13 @@ public enum LoomLocaleFormatters {
 
 package enum LoomFormatters {
     private enum Question: UInt8 {
-        case number, date, clock, template, relative, size, duration, separators, name, offsets, day, dayStart, iso, zoneName, months, figures, place, pattern, fields
+        case number, date, clock, template, relative, size, duration, separators, name, offsets
+        case zoneName = 13, months, figures, place, pattern, fields
     }
 
     private enum Key: Hashable {
         case number(Locale, UInt, String?, Int?), date(Locale, TimeZone, String?, [Int]), template(Locale, String), relative(Locale, TimeZone)
-        case size(Locale), duration(Locale, Bool, Bool), separators(Locale), iso(TimeZone, Bool), locale(String), zoneFile(String), fahrenheit(Locale)
+        case size(Locale), duration(Locale, Bool, Bool), separators(Locale), locale(String), zoneFile(String), fahrenheit(Locale)
     }
 
     private static let lock = NSRecursiveLock()
@@ -41,8 +42,6 @@ package enum LoomFormatters {
     }
 
     private static func facts(_ environment: LoomEnvironment?) -> [Value] {
-        lock.lock()
-        defer { lock.unlock() }
         let standard = LoomEnvironmentDefaults.locale
         let locales = [environment?.loomLocale ?? standard, standard, LoomEnvironmentDefaults.numberLocale, currentClockLocale]
         return locales.map { identity($0) } + [environment?.loomTimeZone ?? LoomEnvironmentDefaults.timeZone, .current].map { identity($0) }
@@ -145,24 +144,15 @@ package enum LoomFormatters {
             default: return text(named.localizedString(forScriptCode: code))
             }
         case .offsets: return zone(0).map { offsets($0, integer(1), integer(2)) }
-        case .day:
-            guard let zone = zone(1) else { return nil }
-            var calendar = Calendar(identifier: .iso8601)
-            calendar.timeZone = zone
-            return calendar.dateInterval(of: .day, for: date).map { [$0.start, $0.end].map { .double($0.timeIntervalSince1970) } }
-        case .dayStart:
-            let calendar = gregorian(.current)
-            return calendar.date(from: DateComponents(year: integer(0), month: integer(1), day: integer(2))).map {
-                [.int(calendar.component(.day, from: $0)), .double(calendar.startOfDay(for: $0).timeIntervalSince1970)]
-            }
-        case .iso: return zone(1).map { [LoomDate.format(date, in: $0)] }
         case .zoneName:
-            #if canImport(Darwin)
-            return nil
-            #else
             guard let zone = zone(3), let locale = locale(2) else { return nil }
-            return text(zoneName(integer(0), of: zone, at: Date(timeIntervalSince1970: argument(1).asDouble ?? 0), locale: locale))
-            #endif
+            return samples(4) { sample in
+                let date = Date(timeIntervalSince1970: sample.asDouble ?? 0), own = formatterZone(zone, at: date)
+                #if !canImport(Darwin)
+                if own != zone, let field = argument(0).asInt { return zoneName(field, of: zone, at: date, locale: locale) }
+                #endif
+                return dates(locale, own, pattern: argument(1).text, look: [0, 0, 0]).string(from: date)
+            }
         case .figures:
             guard let locale = locale(1), let style = NumberFormatter.Style(rawValue: UInt(integer(0))) else { return nil }
             let f = numbers(locale, style, code: argument(2).asString, digits: argument(3).asInt)
@@ -174,14 +164,16 @@ package enum LoomFormatters {
             guard let locale = locale(4) else { return nil }
             let given = argument(0).asString
             let f = dates(locale, LoomDate.utc, pattern: integer(1) == 5 ? given.map { template($0, locale: locale) } : given, look: (1...3).map(integer))
-            return [.string(f.dateFormat), .bool([.gregorian, .iso8601].contains(calendar(integer(3), locale).identifier))]
+            return [.string(f.dateFormat)]
         case .fields:
             guard let locale = locale(1) else { return nil }
             let f = dates(locale, LoomDate.utc, pattern: argument(0).text, look: [0, 0, integer(2)])
             return samples(3) { f.string(from: Date(timeIntervalSince1970: $0.asDouble ?? 0)) }
         case .months:
             guard let locale = locale(1) else { return nil }
-            return months(calendar(integer(0), locale), integer(2), integer(3))
+            var calendar = integer(0) == 1 ? gregorian(LoomDate.utc) : integer(0) == 2 ? .current : locale.calendar
+            if integer(0) != 0 { calendar.locale = locale }
+            return months(calendar, integer(2), integer(3))
         }
     }
 
@@ -207,18 +199,22 @@ package enum LoomFormatters {
         return found
     }
 
-    private static func calendar(_ kind: Int, _ locale: Locale) -> Calendar {
-        kind == 1 ? gregorian(LoomDate.utc) : kind == 2 ? .current : locale.calendar
-    }
-
     private static func months(_ calendar: Calendar, _ start: Int, _ end: Int) -> [Value]? {
-        var calendar = calendar, time = Date(timeIntervalSince1970: Double(start) * 86_400), found: [Value] = []
+        var found: [Value] = [.int(calendar.firstWeekday), .int(calendar.minimumDaysInFirstWeek), .bool(calendar.identifier == .buddhist), .bool(calendar.identifier == .chinese)]
+        if [.gregorian, .iso8601, .buddhist].contains(calendar.identifier) { return found }
+        var calendar = calendar, time = Date(timeIntervalSince1970: Double(start) * 86_400)
         calendar.timeZone = LoomDate.utc
+        guard let year = calendar.dateInterval(of: .year, for: time) else { return nil }
+        time = year.start
         let last = Date(timeIntervalSince1970: Double(end) * 86_400)
         while time < last {
-            let fields = calendar.dateComponents([.era, .year, .month], from: time)
-            guard fields.isLeapMonth != true, let month = calendar.dateInterval(of: .month, for: time), month.end > time else { return nil }
-            found += [Int(month.start.timeIntervalSince1970 / 86_400), fields.era ?? 0, fields.year ?? 0, fields.month ?? 0].map(Value.int)
+            guard let month = calendar.dateInterval(of: .month, for: time), month.end > time else { return nil }
+            let fields = calendar.dateComponents([.era, .year, .month], from: month.start)
+            let weekYear = calendar.component(.yearForWeekOfYear, from: month.start.addingTimeInterval(month.duration / 2))
+            found += [Int(month.start.timeIntervalSince1970 / 86_400), fields.era ?? 0, fields.year ?? 0, fields.month ?? 0, weekYear].map(Value.int)
+            found.append(.bool(fields.isLeapMonth == true))
+            let era = calendar.identifier == .japanese ? calendar.dateInterval(of: .era, for: month.end.addingTimeInterval(-1)) : nil
+            found.append(era.map { .int(Int($0.start.timeIntervalSince1970 / 86_400)) } ?? .null)
             time = month.end
         }
         return found
@@ -528,17 +524,4 @@ package enum LoomFormatters {
         return Duration.seconds(rounded).formatted(.units(allowed: [.days, .hours, .minutes, .seconds], width: .narrow).locale(locale))
     }
     #endif
-
-    static func formatISO8601(_ date: Date, in zone: TimeZone, fractionalSeconds: Bool) -> String {
-        lock.lock()
-        defer { lock.unlock() }
-        let zone = formatterZone(zone, at: date)
-        let formatter = kept(.iso(zone, fractionalSeconds)) {
-            let f = ISO8601DateFormatter()
-            f.timeZone = zone
-            f.formatOptions = fractionalSeconds ? [.withInternetDateTime, .withFractionalSeconds] : [.withInternetDateTime]
-            return f
-        }
-        return formatter.string(from: date)
-    }
 }

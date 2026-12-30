@@ -13,7 +13,7 @@ use crate::{
     session::Input::{self, Bool, Double, Int, Null, Text},
     values::{Error, Result, Values},
 };
-use dates::{Months, Names, Offsets, Pattern};
+use dates::{Calendar, Names, Offsets, Pattern};
 use figures::Figures;
 use std::{
     borrow::{Borrow, Cow},
@@ -43,10 +43,7 @@ enum Question {
     Separators,
     Name,
     Offsets,
-    Day,
-    DayStart,
-    Iso,
-    ZoneName,
+    ZoneName = 13,
     Months,
     Figures,
     Place,
@@ -62,14 +59,13 @@ struct Kept {
     zones: HashMap<String, Option<i64>>,
     texts: HashMap<String, Option<String>>,
     lists: HashMap<String, Vec<Option<String>>>,
-    numbers: HashMap<String, Vec<f64>>,
     figures: HashMap<(i64, i64, i64, String), Option<Arc<Figures>>>,
     sizes: HashMap<(i64, usize), Option<Arc<Sizes>>>,
     lengths: HashMap<(i64, bool), Option<Arc<Lengths>>>,
     spans: HashMap<i64, Option<Arc<Spans>>>,
     patterns: HashMap<String, Option<Arc<Pattern>>>,
     names: HashMap<String, Option<Names>>,
-    months: HashMap<(i64, i64), Option<Months>>,
+    calendars: HashMap<(i64, i64, i64), Option<Arc<Calendar>>>,
     offsets: HashMap<(i64, i64), Offsets>,
     near: HashMap<i64, Option<Near>>,
 }
@@ -79,11 +75,7 @@ fn kept() -> MutexGuard<'static, Kept> {
     KEPT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn keep<K, Q, T>(
-    part: impl Fn(&mut Kept) -> &mut HashMap<K, T>,
-    key: &Q,
-    make: impl FnOnce() -> Result<T>,
-) -> Result<T>
+fn keep<K, Q, T>(part: impl Fn(&mut Kept) -> &mut HashMap<K, T>, key: &Q, make: impl FnOnce() -> Result<T>) -> Result<T>
 where
     K: Borrow<Q> + Hash + Eq,
     Q: ToOwned<Owned = K> + Hash + Eq + ?Sized,
@@ -210,41 +202,36 @@ impl System<'_> {
     }
 
     fn list(self, question: Question, arguments: &[Input<'_>]) -> Result<Vec<Option<String>>> {
-        keep(|kept| &mut kept.lists, &self.key(question, arguments), || {
-            self.ask(question, arguments, |reply| {
-                let text = |&text: &Input<'_>| match text {
-                    Text(text) => Some(Some(text.to_owned())),
-                    Null => Some(None),
-                    _ => None,
-                };
-                reply.iter().map(text).collect()
-            })
-        })
-    }
-
-    fn numbers(self, question: Question, arguments: &[Input<'_>]) -> Result<Vec<f64>> {
-        keep(|kept| &mut kept.numbers, &self.key(question, arguments), || {
-            self.ask(question, arguments, |reply| {
-                let number = |&number: &Input<'_>| match number {
-                    Int(number) => Some(number as f64),
-                    Double(number) => Some(number),
-                    _ => None,
-                };
-                if matches!(reply, [Null]) { Some(Vec::new()) } else { reply.iter().map(number).collect() }
-            })
-        })
+        keep(
+            |kept| &mut kept.lists,
+            &self.key(question, arguments),
+            || {
+                self.ask(question, arguments, |reply| {
+                    let text = |&text: &Input<'_>| match text {
+                        Text(text) => Some(Some(text.to_owned())),
+                        Null => Some(None),
+                        _ => None,
+                    };
+                    reply.iter().map(text).collect()
+                })
+            },
+        )
     }
 
     fn place(self, locale: Input<'_>) -> Result<Option<i64>> {
         Ok(Some(match locale {
             Text(name) => {
-                return keep(|kept| &mut kept.places, name, || {
-                    self.ask(Question::Place, &[locale], |reply| match *reply {
-                        [Int(place)] => Some(Some(place)),
-                        [Null] => Some(None),
-                        _ => None,
-                    })
-                });
+                return keep(
+                    |kept| &mut kept.places,
+                    name,
+                    || {
+                        self.ask(Question::Place, &[locale], |reply| match *reply {
+                            [Int(place)] => Some(Some(place)),
+                            [Null] => Some(None),
+                            _ => None,
+                        })
+                    },
+                );
             }
             Null => self.facts[0],
             Bool(counts_numbers) => self.facts[1 + usize::from(counts_numbers)],
@@ -262,11 +249,15 @@ impl System<'_> {
     ) -> Option<Arc<Figures>> {
         let shift = if style == PERCENT { 2 } else { 0 };
         let code_key = if let Text(code) = code { code.to_owned() } else { String::new() };
-        keep(|kept| &mut kept.figures, &(place, style, integer(digits).unwrap_or(-1), code_key), || {
-            let arguments: Vec<_> =
-                [Int(style), locale, code, digits].into_iter().chain(Figures::samples(shift)).collect();
-            self.ask(Question::Figures, &arguments, |reply| Some(Figures::read(shift, reply).map(Arc::new)))
-        })
+        keep(
+            |kept| &mut kept.figures,
+            &(place, style, integer(digits).unwrap_or(-1), code_key),
+            || {
+                let arguments: Vec<_> =
+                    [Int(style), locale, code, digits].into_iter().chain(Figures::samples(shift)).collect();
+                self.ask(Question::Figures, &arguments, |reply| Some(Figures::read(shift, reply).map(Arc::new)))
+            },
+        )
         .unwrap_or(None)
     }
 
@@ -291,13 +282,17 @@ impl System<'_> {
 
     fn lengths(self, is_full: bool) -> Option<(Arc<Figures>, Arc<Lengths>)> {
         let figures = self.plain(self.facts[0], Null)?;
-        let lengths = keep(|kept| &mut kept.lengths, &(self.facts[0], is_full), || {
-            let arguments: Vec<_> =
-                [Null, Bool(is_full), Null].into_iter().chain(Lengths::samples(is_full)).collect();
-            self.ask(Question::Duration, &arguments, |reply| {
-                Some(Lengths::read(is_full, reply, &figures).map(Arc::new))
-            })
-        });
+        let lengths = keep(
+            |kept| &mut kept.lengths,
+            &(self.facts[0], is_full),
+            || {
+                let arguments: Vec<_> =
+                    [Null, Bool(is_full), Null].into_iter().chain(Lengths::samples(is_full)).collect();
+                self.ask(Question::Duration, &arguments, |reply| {
+                    Some(Lengths::read(is_full, reply, &figures).map(Arc::new))
+                })
+            },
+        );
         Some((figures, lengths.ok()??))
     }
 
@@ -312,11 +307,15 @@ impl System<'_> {
 
     fn sizes(self, exponent: usize) -> Option<(Arc<Figures>, Arc<Sizes>)> {
         let figures = self.figures(DECIMAL, self.facts[0], Null, Null, Int(1))?;
-        let sizes = keep(|kept| &mut kept.sizes, &(self.facts[0], exponent), || {
-            let arguments: Vec<_> =
-                [Null, Int(exponent as i64), Null, Null].into_iter().chain(Sizes::samples()).collect();
-            self.ask(Question::Size, &arguments, |reply| Some(Sizes::read(reply, &figures).map(Arc::new)))
-        });
+        let sizes = keep(
+            |kept| &mut kept.sizes,
+            &(self.facts[0], exponent),
+            || {
+                let arguments: Vec<_> =
+                    [Null, Int(exponent as i64), Null, Null].into_iter().chain(Sizes::samples()).collect();
+                self.ask(Question::Size, &arguments, |reply| Some(Sizes::read(reply, &figures).map(Arc::new)))
+            },
+        );
         Some((figures, sizes.ok()??))
     }
 
@@ -331,17 +330,21 @@ impl System<'_> {
 
     fn spans(self) -> Option<(Arc<Figures>, Arc<Spans>)> {
         let figures = self.plain(self.facts[0], Null)?;
-        let spans = keep(|kept| &mut kept.spans, &self.facts[0], || {
-            let mut texts = Vec::new();
-            for samples in Spans::samples().chunks(MOST_ASKED) {
-                let arguments = [&[Null; 4], samples].concat();
-                self.ask(Question::Relative, &arguments, |reply| {
-                    texts.extend(words::texts(reply).unwrap_or_default().into_iter().map(str::to_owned));
-                    Some(())
-                })?;
-            }
-            Ok(Spans::read(&texts, &figures).map(Arc::new))
-        });
+        let spans = keep(
+            |kept| &mut kept.spans,
+            &self.facts[0],
+            || {
+                let mut texts = Vec::new();
+                for samples in Spans::samples().chunks(MOST_ASKED) {
+                    let arguments = [&[Null; 4], samples].concat();
+                    self.ask(Question::Relative, &arguments, |reply| {
+                        texts.extend(words::texts(reply).unwrap_or_default().into_iter().map(str::to_owned));
+                        Some(())
+                    })?;
+                }
+                Ok(Spans::read(&texts, &figures).map(Arc::new))
+            },
+        );
         Some((figures, spans.ok()??))
     }
 
@@ -382,8 +385,8 @@ impl System<'_> {
             return self.asked_date(seconds, Look { pattern: Some(&pattern), styles: [0, 0], ..look }, locale, zone);
         }
         let named = replacing(pattern, |field| {
-            let field = zone_field(field)?;
-            self.text(Question::ZoneName, &[Int(field), Double(seconds), locale, zone]).ok()?
+            zone_field(field)?;
+            self.zone_name(field, seconds, self.place(locale).ok()??, locale, zone).ok()?
         });
         Ok(ask(Some(&named))?.0)
     }
@@ -442,20 +445,12 @@ impl System<'_> {
                 return batch.push(&[Double(count), Int(exponent as i64), Text(&label)]);
             }
             60 => self.duration(number(0)?, name(1) == Some("full"))?,
-            66 => {
-                let (seconds, zone) = (instant()?, Text(name(1).unwrap_or("UTC")));
-                match self.iso(seconds, zone)? {
-                    None => self.kept_text(Question::Iso, &[Double(seconds), zone])?,
-                    text => text,
-                }
-            }
+            66 => self.iso(instant()?, Text(name(1).unwrap_or("UTC")))?,
             67 => {
-                let (seconds, zone) = (instant()?, Text(name(1).unwrap_or("UTC")));
-                let ends = match self.day(seconds, zone)? {
-                    Some(ends) => ends.to_vec(),
-                    None => self.numbers(Question::Day, &[Double(seconds), zone])?,
+                let Some([start, end]) = self.day(instant()?, Text(name(1).unwrap_or("UTC")))? else {
+                    return batch.push(&[Null]);
                 };
-                return batch.push(&if ends.is_empty() { vec![Null] } else { ends.into_iter().map(Double).collect() });
+                return batch.push(&[Double(start), Double(end)]);
             }
             81 => return batch.push(&[self.offset(number(0)?, zone(1))?.map_or(Null, Int)]),
             82 => {
@@ -536,16 +531,12 @@ impl System<'_> {
                 let &[year, month, day] = &fields[..] else {
                     return Err(Error::InvalidReference);
                 };
-                if let Some(midnight) = midnight(year, month, day) {
-                    if let Some(start) = self.day_start(midnight, Bool(true))? {
-                        return call.finish(name, args, &[Int(day), Double(start as f64)]);
-                    }
+                if let Some(midnight) = midnight(year, month, day)
+                    && let Some(start) = self.day_start(midnight, Bool(true))?
+                {
+                    return call.finish(name, args, &[Int(day), Double(start as f64)]);
                 }
-                let start = self.numbers(Question::DayStart, &[Int(year), Int(month), Int(day)])?;
-                match start[..] {
-                    [day, start] => call.finish(name, args, &[Int(day as i64), Double(start)]),
-                    _ => call.finish(name, args, &[Null]),
-                }
+                call.finish(name, args, &[Null])
             }
             _ => Ok(()),
         }
@@ -721,6 +712,9 @@ mod tests {
             assert_eq!(text(Double(part)), amount(Double(part), 3), "{part}");
         }
         assert_eq!(text(Int(1_234_567)), "12.34.567");
+        assert_eq!(text(Int(i64::MAX)), "92.23.37.20.36.85.47.75.807");
+        assert_eq!(text(Int(i64::MIN)), "-92.23.37.20.36.85.47.75.808");
+        assert_eq!(text(Double(1e18)), "10.00.00.00.00.00.00.00.000");
         assert_eq!(ASKED.load(Relaxed), 1);
     }
 
@@ -737,7 +731,8 @@ mod tests {
                             _ => panic!(),
                         };
                         let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
-                        let hundredths: i128 = format!("{whole}{:0<2}", &fraction[..fraction.len().min(2)]).parse().unwrap();
+                        let hundredths: i128 =
+                            format!("{whole}{:0<2}", &fraction[..fraction.len().min(2)]).parse().unwrap();
                         let rest = fraction.get(2..).unwrap_or("").trim_end_matches('0');
                         let up = rest > "5" || rest == "5" && hundredths % 2 == 1;
                         let shown = hundredths + i128::from(up);
@@ -749,9 +744,16 @@ mod tests {
                 _ => panic!("{question}"),
             }
         }
-        for (value, expected) in
-            [(1.005, "1.00 F"), (1.015, "1.02 F"), (2.675, "2.68 F"), (0.125, "0.12 F"), (-9.995, "(10.00 F"), (0.004, "0.00 F")]
-        {
+        for (value, expected) in [
+            (1.005, "1.00 F"),
+            (1e15 + 0.25, "1000000000000000.20 F"),
+            (1e15 + 0.75, "1000000000000000.80 F"),
+            (1.015, "1.02 F"),
+            (2.675, "2.68 F"),
+            (0.125, "0.12 F"),
+            (-9.995, "(10.00 F"),
+            (0.004, "0.00 F"),
+        ] {
             let text = system(&host).number(CURRENCY, Double(value), Null, Text("FFF"), Null).unwrap().unwrap();
             assert_eq!(text, expected);
         }
@@ -781,7 +783,13 @@ mod tests {
     }
 
     fn label(count: f64, exponent: i64) -> String {
-        let unit = if exponent > 0 { "MB" } else if count.round() == 1. { "byte" } else { "bytes" };
+        let unit = if exponent > 0 {
+            "MB"
+        } else if count.round() == 1. {
+            "byte"
+        } else {
+            "bytes"
+        };
         format!("{} {unit}", amount(Double(count), 1))
     }
 
@@ -839,7 +847,8 @@ mod tests {
             parts
         };
         let smallest = parts(seconds).iter().take(2).last().map_or(1, |part| part.0);
-        let shown: Vec<_> = parts((seconds + smallest / 2) / smallest * smallest).into_iter().map(|part| part.1).collect();
+        let shown: Vec<_> =
+            parts((seconds + smallest / 2) / smallest * smallest).into_iter().map(|part| part.1).collect();
         if shown.is_empty() { "0 s".into() } else { shown.join(joiner) }
     }
 
@@ -852,7 +861,8 @@ mod tests {
                 (6, [Null, Bool(false), Null, samples @ ..]) => {
                     ASKED.fetch_add(1, Relaxed);
                     let seconds = |sample: &Input<'_>| if let Double(n) = *sample { n as i64 } else { panic!() };
-                    let texts = samples.iter().map(|sample| spoken(seconds(sample), " und ").replace("1157 d", "1.157 d"));
+                    let texts =
+                        samples.iter().map(|sample| spoken(seconds(sample), " und ").replace("1157 d", "1.157 d"));
                     say_all(texts.collect(), say);
                 }
                 _ => numbers(question, arguments, say),
@@ -879,7 +889,10 @@ mod tests {
                 (16, _) => places(2060, arguments, say),
                 (6, [Double(seconds), Bool(false)]) => say(&[Text(&text(*seconds))]),
                 (6, [_, _, _, samples @ ..]) => {
-                    say_all(samples.iter().map(|sample| if let Double(n) = *sample { text(n) } else { panic!() }).collect(), say);
+                    say_all(
+                        samples.iter().map(|sample| if let Double(n) = *sample { text(n) } else { panic!() }).collect(),
+                        say,
+                    );
                 }
                 _ => numbers(question, arguments, say),
             }
@@ -948,6 +961,30 @@ mod tests {
     }
 
     #[test]
+    fn iso_and_day_ranges_use_the_historical_offset_even_when_a_day_is_missing() {
+        fn host(question: u8, arguments: &[Input<'_>], say: Say<'_>) {
+            match (question, arguments) {
+                (16, _) => places(2210, arguments, say),
+                (9, [Text("Paris"), Int(start), ..]) => say(&[Int(*start), Int(561)]),
+                (9, [Null, Int(start), ..]) => say(&[Int(*start), Int(-36_000), Int(1_325_239_200), Int(50_400)]),
+                _ => panic!("unexpected question {question}"),
+            }
+        }
+        let system = system(&host);
+        let iso = |at, zone| system.iso(at, zone).unwrap().unwrap();
+        assert_eq!(iso(-2_208_988_800.33, Text("Paris")), "1900-01-01T00:09:20.670+00:09:21");
+        assert_eq!(iso(-62_135_596_800., Text("UTC")), "0001-01-03T00:00:00Z");
+        assert_eq!(iso(-12_219_292_801., Text("UTC")), "1582-10-04T23:59:59Z");
+        assert_eq!(iso(-12_219_292_800., Text("UTC")), "1582-10-15T00:00:00Z");
+        assert_eq!(midnight(1582, 10, 5), None);
+        assert_eq!(midnight(1582, 10, 4), Some(-12_219_292_800 - DAY));
+        assert_eq!(midnight(1500, 2, 29), midnight(1500, 3, 1).map(|d| d - DAY));
+        assert_eq!(midnight(1700, 2, 29), None);
+        assert_eq!(system.day_start(day(2011, 12, 30), Null).unwrap(), None);
+        assert_eq!(system.day(1_325_196_000., Null).unwrap(), Some([1_325_152_800., 1_325_239_200.]));
+    }
+
+    #[test]
     fn the_time_between_two_dates_is_counted_in_its_largest_unit() {
         fn host(question: u8, arguments: &[Input<'_>], say: Say<'_>) {
             if question == 16 { places(2080, arguments, say) } else { offsets(question, arguments, say) }
@@ -987,14 +1024,24 @@ mod tests {
             }
         };
         match (question, arguments) {
-            (17, [Text(pattern), ..]) => say(&[Text(pattern), Bool(is_regular)]),
+            (17, [Text(pattern), ..]) => say(&[Text(pattern)]),
             (18, [Text(pattern), _, _, seconds @ ..]) => {
-                say_all(seconds.iter().map(|at| if let Double(at) = *at { shown(pattern, at) } else { panic!() }).collect(), say);
+                say_all(
+                    seconds.iter().map(|at| if let Double(at) = *at { shown(pattern, at) } else { panic!() }).collect(),
+                    say,
+                );
             }
             (14, [_, _, Int(from), Int(to)]) => {
+                let rules = [Int(2), Int(4), Bool(false), Bool(false)];
+                if is_regular {
+                    return say(&rules);
+                }
                 let days = (*from..*to).filter(|&day| dates::civil(day)[2] == 1);
-                let row = |day| [day, 0, dates::civil(day)[0] + 543, dates::civil(day)[1]].map(Int);
-                say(&days.flat_map(row).collect::<Vec<_>>());
+                let row = |day| {
+                    let [year, month, _] = dates::civil(day);
+                    [Int(day), Int(0), Int(year + 543), Int(month), Int(year), Bool(false), Null]
+                };
+                say(&rules.into_iter().chain(days.flat_map(row)).collect::<Vec<_>>());
             }
             _ => offsets(question, arguments, say),
         }
@@ -1081,7 +1128,11 @@ mod tests {
         assert_eq!(asks(&later), [4, 4, 4, 9]);
         assert_eq!(asks(&later), []);
         let at = (day(2021, 6, 1) + 43_200) as f64;
-        for (distance, expected) in [(45 * DAY, "1 of 1"), (-3 * DAY, "before 3 of 3"), (-7_200, "before 2 of 4"), (9, "9 of 6")] {
+        let autumn = (day(2022, 10, 30) - 36_000) as f64;
+        assert_eq!(system(&host).relative(autumn + 86_400., autumn).unwrap().unwrap(), "24 of 4");
+        for (distance, expected) in
+            [(45 * DAY, "1 of 1"), (-3 * DAY, "before 3 of 3"), (-7_200, "before 2 of 4"), (9, "9 of 6")]
+        {
             assert_eq!(system(&host).relative(at + distance as f64, at).unwrap().unwrap(), expected);
         }
     }
@@ -1093,7 +1144,10 @@ mod tests {
                 (16, _) => places(2120, arguments, say),
                 (1, [_, Text(pattern), ..]) => say(&[Text(pattern), Bool(true)]),
                 (3, [Text("Hmmz"), Text("en")]) => say(&[Text("HH:mm z")]),
-                (13, [Int(1), Double(5.), Text("en"), Text("US/Eastern")]) => say(&[Text("EST")]),
+                (13, [Int(1), Text("z"), Text("en"), Text("US/Eastern"), samples @ ..]) => {
+                    say(&vec![Text("EST"); samples.len()])
+                }
+                (9, _) => offsets(question, arguments, say),
                 _ => {}
             }
         }

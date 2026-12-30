@@ -6,10 +6,25 @@ const COUNTS: usize = 50;
 const SIZE_CHECKS: [f64; 8] = [37., 71., 91., 345.6, 512.25, 999., 45.35, 18.5];
 const LENGTHS: [i64; 4] = [86_400, 3_600, 60, 1];
 const PAIRS: [[usize; 2]; 6] = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
-const SHORT_CHECKS: [i64; 15] =
-    [45, 3_629, 3_630, 3_661, 3_689, 7_199, 45_296, 86_399, 86_400, 90_061, 129_599, 172_805, 2_700_000, 6_140_000, 100_000_000];
+const SHORT_CHECKS: [i64; 15] = [
+    45,
+    3_629,
+    3_630,
+    3_661,
+    3_689,
+    7_199,
+    45_296,
+    86_399,
+    86_400,
+    90_061,
+    129_599,
+    172_805,
+    2_700_000,
+    6_140_000,
+    100_000_000,
+];
 const FULL_CHECKS: [i64; 7] = [3_599, 3_605, 7_322, 86_399, 255_655, 327_600, 4_445_767];
-const UNITS: [usize; 7] = [COUNTS, 12, 6, 7, 24, 30, 30];
+const UNITS: [usize; 7] = [COUNTS, 12, 6, 7, COUNTS, 30, 30];
 
 struct Affix {
     before: String,
@@ -46,13 +61,17 @@ fn index(count: i64) -> usize {
 }
 
 fn affixes(texts: &[impl AsRef<str>], from: usize, figures: &Figures) -> Option<Vec<Affix>> {
-    texts.iter().enumerate().map(|(i, text)| Some(Affix::new(text.as_ref(), &figures.text(Int(count(from + i)))?))).collect()
+    texts
+        .iter()
+        .enumerate()
+        .map(|(i, text)| Some(Affix::new(text.as_ref(), &figures.text(Int(count(from + i)))?)))
+        .collect()
 }
 
-fn counted(affixes: &[Affix], from: usize, number: i64, figures: &Figures) -> Option<String> {
+fn counted(affixes: &[Affix], from: usize, number: i64, figures: &Figures, grouping: bool) -> Option<String> {
     let at = index(number);
     let affix = affixes.get(at.checked_sub(from)?)?;
-    (affix.counts || count(at) == number).then(|| Some(affix.text(&figures.text(Int(number))?)))?
+    (affix.counts || count(at) == number).then(|| Some(affix.text(&figures.write(Int(number), grouping)?)))?
 }
 
 pub(super) fn texts<'a>(reply: &[Input<'a>]) -> Option<Vec<&'a str>> {
@@ -73,17 +92,18 @@ impl Sizes {
 
     pub(super) fn read(reply: &[Input<'_>], figures: &Figures) -> Option<Self> {
         let texts = texts(reply)?;
-        let labels = Self::counts()
-            .zip(&texts)
-            .map(|(count, text)| Some(Affix::new(text, &figures.text(Double(count))?)).filter(|affix| affix.counts || count < 30.));
+        let labels = Self::counts().zip(&texts).map(|(count, text)| {
+            Some(Affix::new(text, &figures.text(Double(count))?)).filter(|affix| affix.counts || count < 30.)
+        });
         let sizes = Self(labels.collect::<Option<_>>()?);
         let checks = texts.get(sizes.0.len()..)?;
-        let same = SIZE_CHECKS.iter().zip(checks).all(|(&count, text)| sizes.text(count, figures).as_deref() == Some(text));
+        let same =
+            SIZE_CHECKS.iter().zip(checks).all(|(&count, text)| sizes.text(count, figures).as_deref() == Some(text));
         (checks.len() == SIZE_CHECKS.len() && same).then_some(sizes)
     }
 
     pub(super) fn text(&self, size: f64, figures: &Figures) -> Option<String> {
-        if !(0. ..1e9).contains(&size) {
+        if !size.is_finite() || size < 0. {
             return None;
         }
         let tenths = (size * 10.).round_ties_even() as i64;
@@ -102,6 +122,7 @@ pub(super) struct Lengths {
     joins: Vec<String>,
     between: [String; 2],
     is_full: bool,
+    grouping: bool,
 }
 
 impl Lengths {
@@ -141,8 +162,13 @@ impl Lengths {
             (own, rest) = rest.split_at(range.len());
             units.push(affixes(own, range.start, figures)?);
         }
-        let mut lengths =
-            Self { units: units.try_into().ok()?, joins: Vec::new(), between: Default::default(), is_full };
+        let mut lengths = Self {
+            units: units.try_into().ok()?,
+            joins: Vec::new(),
+            between: Default::default(),
+            is_full,
+            grouping: true,
+        };
         for &[a, b] in Self::pairs(is_full) {
             let (first, last) = (lengths.part(a, 1, figures)?, lengths.part(b, 1, figures)?);
             lengths.joins.push(rest[0].strip_prefix(&*first)?.strip_suffix(&*last)?.to_owned());
@@ -154,13 +180,18 @@ impl Lengths {
             let (first, last) = inner.split_once(&*part(2)?)?;
             lengths.between = [first.to_owned(), last.to_owned()];
         }
-        let checks = Self::checks(is_full).iter().zip(&rest[1..]);
-        let mut checks = checks.map(|(&seconds, text)| lengths.text(seconds as f64, figures).as_deref() == Some(text));
-        checks.all(|same| same).then_some(lengths)
+        for grouping in [true, false] {
+            lengths.grouping = grouping;
+            let mut checks = Self::checks(is_full).iter().zip(&rest[1..]);
+            if checks.all(|(&seconds, text)| lengths.text(seconds as f64, figures).as_deref() == Some(text)) {
+                return Some(lengths);
+            }
+        }
+        None
     }
 
     fn part(&self, unit: usize, number: i64, figures: &Figures) -> Option<String> {
-        counted(&self.units[unit], usize::from(unit < 3), number, figures)
+        counted(&self.units[unit], usize::from(unit < 3), number, figures, self.grouping)
     }
 
     pub(super) fn text(&self, seconds: f64, figures: &Figures) -> Option<String> {
@@ -231,6 +262,6 @@ impl Spans {
 
     pub(super) fn text(&self, unit: usize, number: i64, figures: &Figures) -> Option<String> {
         let past = usize::from(number < 0) * 7;
-        counted(&self.0[unit + past], Self::first(unit), number.abs(), figures)
+        counted(&self.0[unit + past], Self::first(unit), number.abs(), figures, true)
     }
 }

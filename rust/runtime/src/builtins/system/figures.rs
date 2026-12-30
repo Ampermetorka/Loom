@@ -11,6 +11,7 @@ pub(super) struct Figures {
     least: usize,
     most: usize,
     shift: usize,
+    overflow: Option<[String; 2]>,
 }
 
 const CHECKS: [f64; 20] = [
@@ -75,12 +76,22 @@ fn round(digits: &mut Vec<u8>, point: &mut i64, most: usize) {
 impl Figures {
     pub(super) fn samples(shift: usize) -> Vec<Input<'static>> {
         let scale = 10f64.powi(shift as i32);
-        [1_234_567_890., 5. / scale, -5. / scale, 5.25 / scale, 1e3 / scale, 1e4 / scale, 1e5 / scale, 5.123_456_789_012_345 / scale]
-            .into_iter()
-            .chain(CHECKS)
-            .map(Double)
-            .chain(WHOLE.map(Int))
-            .collect()
+        [
+            1_234_567_890.,
+            5. / scale,
+            -5. / scale,
+            5.25 / scale,
+            1e3 / scale,
+            1e4 / scale,
+            1e5 / scale,
+            5.123_456_789_012_345 / scale,
+        ]
+        .into_iter()
+        .chain(CHECKS)
+        .map(Double)
+        .chain(WHOLE.map(Int))
+        .chain([Double(f64::MAX), Double(-f64::MAX)].into_iter().take(shift))
+        .collect()
     }
 
     pub(super) fn read(shift: usize, reply: &[Input<'_>]) -> Option<Self> {
@@ -118,27 +129,39 @@ impl Figures {
             least: pieces(texts[1]).1.len() - 1,
             most: pieces(texts[7]).1.len().checked_sub(1)?,
             shift,
+            overflow: (shift == 2).then(|| [texts[texts.len() - 2].to_owned(), texts[texts.len() - 1].to_owned()]),
         };
         let same = samples.iter().zip(texts).all(|(&sample, text)| format.text(sample).as_deref() == Some(text));
         same.then_some(format)
     }
 
     pub(super) fn text(&self, value: Input<'_>) -> Option<String> {
+        self.write(value, true)
+    }
+
+    pub(super) fn write(&self, value: Input<'_>, grouping: bool) -> Option<String> {
         let (negative, mut digits, mut point) = match value {
-            Int(n) if n.unsigned_abs() <= 1 << 53 => {
+            Int(n) => {
                 let digits = n.unsigned_abs().to_string().into_bytes();
                 let point = digits.len() as i64;
-                (n < 0, digits, point)
+                (n < 0, digits, point + self.shift as i64)
             }
-            Double(n) if n.abs() < 1e15 => {
-                let text = format!("{:e}", n.abs());
+            Double(n) if n.is_finite() => {
+                let scaled = if self.shift == 2 { n.abs() * 100. } else { n.abs() };
+                if scaled.is_infinite() {
+                    return Some(self.overflow.as_ref()?[usize::from(n.is_sign_negative())].clone());
+                }
+                let mut text = format!("{scaled:e}");
+                if scaled.fract() != 0. && scaled >= 1e12 {
+                    let precision = text.find('e')?.saturating_sub(2);
+                    text = format!("{scaled:.precision$e}");
+                }
                 let (digits, power) = text.split_once('e')?;
                 (n.is_sign_negative(), digits.replace('.', "").into_bytes(), power.parse::<i64>().ok()? + 1)
             }
             _ => return None,
         };
         digits.iter_mut().for_each(|digit| *digit -= b'0');
-        point += self.shift as i64;
         round(&mut digits, &mut point, self.most);
         if digits.is_empty() {
             point = 0;
@@ -153,7 +176,8 @@ impl Figures {
         for at in 0..whole {
             out.push_str(if point > 0 { digit(at) } else { &self.digits[0] });
             let rest = (whole - 1 - at) as usize;
-            if rest > 0
+            if grouping
+                && rest > 0
                 && self.groups[0] > 0
                 && whole as usize >= self.grouped
                 && rest >= self.groups[0]

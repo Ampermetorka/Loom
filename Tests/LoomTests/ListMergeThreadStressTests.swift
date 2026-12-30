@@ -206,11 +206,10 @@ final class ListMergeThreadStressTests: XCTestCase {
         }
     }
 
-    private func runStress(offMain: Bool, seconds: Double, seed: UInt64) throws {
-        let saved = (LoomListOps.enabled, LoomListOps.offMain)
-        defer { (LoomListOps.enabled, LoomListOps.offMain) = saved }
+    private func runStress(seconds: Double, seed: UInt64) throws {
+        let saved = LoomListOps.enabled
+        defer { LoomListOps.enabled = saved }
         LoomListOps.enabled = true
-        LoomListOps.offMain = offMain
 
         let document = try LoomCompiler.compile(Self.source, libraries: LoomLibraries([Self.declaration]), trust: .app)
         let hub = Hub()
@@ -332,7 +331,7 @@ final class ListMergeThreadStressTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         _ = runtime.flush()
         runtime.stopSources()
-        print("stress offMain=\(offMain) \(counters.summary) feed=\(runtime.value(of: "feed").flatMap { if case let .list(l) = $0 { return l.count } else { return nil } } ?? -1)")
+        print("stress \(counters.summary) feed=\(runtime.value(of: "feed").flatMap { if case let .list(l) = $0 { return l.count } else { return nil } } ?? -1)")
 
         guard case let .record(rows)? = runtime.value(of: "rows"), case let .list(rest)? = rows["rest"] else {
             return XCTFail("rows lost their shape")
@@ -346,8 +345,8 @@ final class ListMergeThreadStressTests: XCTestCase {
         let seconds = Double(ProcessInfo.processInfo.environment["LOOM_STRESS_SECONDS"] ?? "") ?? 0.5
         let rounds = Int(ProcessInfo.processInfo.environment["LOOM_STRESS_ROUNDS"] ?? "") ?? 1
         for round in 0..<rounds {
-            try runStress(offMain: false, seconds: seconds, seed: 0x5EED + UInt64(round))
-            try runStress(offMain: true, seconds: seconds, seed: 0xD1FF + UInt64(round))
+            try runStress(seconds: seconds, seed: 0x5EED + UInt64(round))
+            try runStress(seconds: seconds, seed: 0xD1FF + UInt64(round))
         }
     }
 }

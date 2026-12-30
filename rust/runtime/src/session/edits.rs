@@ -3,6 +3,47 @@ use crate::document::Instruction;
 use crate::values::{COLLECTION_LIMIT, VALUE_DEPTH, VALUE_NODES};
 
 impl Turn<'_, '_> {
+    pub(super) fn write_fields(
+        &mut self,
+        row: Value,
+        fields: &[(&str, Input<'_>)],
+    ) -> Result<Value> {
+        if fields.is_empty() {
+            return Ok(row);
+        }
+        self.budget.charge(fields.len())?;
+        let Value::Record(id) = row else {
+            return Ok(row);
+        };
+        let values = self.values();
+        let (keys, items) = values.record(id)?;
+        let count = items.len();
+        let places = fields
+            .iter()
+            .map(|(field, _)| values.field_position(keys, field))
+            .collect::<Result<Option<Vec<_>>>>()?;
+        if let Some(places) = places.filter(|_| id >= crate::values::DYNAMIC) {
+            let mut changed = Vec::with_capacity(fields.len());
+            for (at, &(_, value)) in places.into_iter().zip(fields) {
+                changed.push((at, value.value(&self.doc.constants, &mut self.state.arena)?));
+            }
+            self.budget.charge(count)?;
+            return self.state.arena.with_fields(id, &changed);
+        }
+        let mut row = row;
+        for &(field, value) in fields {
+            let Value::Record(id) = row else {
+                break;
+            };
+            let Value::String(name) = self.state.arena.push_text(field)? else {
+                return Err(Error::Limit("input string"));
+            };
+            let value = value.value(&self.doc.constants, &mut self.state.arena)?;
+            row = self.write_record(id, name, value)?;
+        }
+        Ok(row)
+    }
+
     pub(super) fn write_record(&mut self, id: u32, key: StringId, value: Value) -> Result<Value> {
         let v = self.values();
         let (keys, items) = v.record(id)?;
@@ -12,7 +53,7 @@ impl Turn<'_, '_> {
         {
             let count = items.len();
             self.budget.charge(count)?;
-            return self.state.arena.with_field(id, at, value);
+            return self.state.arena.with_fields(id, &[(at, value)]);
         }
         let mut keys = keys.to_vec();
         let mut items = items.to_vec();

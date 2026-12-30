@@ -283,7 +283,7 @@ package final class LoomRustSpans {
 
 package struct LoomRustReader {
     private let bytes: [UInt8], end: Int
-    private var at: Int
+    private var at: Int, shapes: [LoomShape]?
 
     package init(_ bytes: [UInt8], start: Int = 0, count: Int? = nil) { self.bytes = bytes; at = start < 0 ? bytes.count : start; end = max(0, min(count ?? bytes.count, bytes.count)) }
     package var firstFlag: Bool { at < end && bytes[at] != 0 }
@@ -302,7 +302,7 @@ package struct LoomRustReader {
     package mutating func count() -> Int? { integer(4).map { Int($0) } }
     package mutating func items<T>(minimum: Int = 1, _ read: (inout Self) -> T?) -> [T]? {
         guard minimum > 0, let total = count(), total <= (end - at) / minimum else { return nil }
-        var items: [T] = []; items.reserveCapacity(min(total, 64))
+        var items: [T] = []; items.reserveCapacity(shapes == nil ? min(total, 64) : total)
         for _ in 0..<total { guard let item = read(&self) else { return nil }; items.append(item) }
         return items
     }
@@ -343,6 +343,12 @@ package struct LoomRustReader {
         }
     }
 
+    mutating func document() -> Value? {
+        guard var body = count().flatMap({ slice($0) }), let shapes = items(minimum: 4, { reader in reader.items(minimum: 4) { $0.utf8() }.map { LoomShape.of(sorted: $0) } }) else { return nil }
+        body.shapes = shapes
+        return body.value()
+    }
+
     package mutating func values(depth: Int = 0) -> [Value]? { items { $0.value(depth: depth) } }
     package mutating func value(depth: Int = 0) -> Value? {
         guard depth <= 64, let tag = byte() else { return nil }
@@ -351,7 +357,7 @@ package struct LoomRustReader {
         case 1, 2: return .bool(tag == 2)
         case 3: return integer(8).map { .int(Int(Int64(bitPattern: $0))) }
         case 4: return double().map { .double($0) }
-        case 5: return text().map { .string($0) }
+        case 5: return (shapes == nil ? text() : utf8()).map { .string($0) }
         case 6: return values(depth: depth + 1).map { .list($0) }
         case 7:
             guard let count = count() else { return nil }
@@ -370,6 +376,12 @@ package struct LoomRustReader {
                 runs.append(.record(fields))
             }
             return runs.isEmpty ? .string(string) : .list(runs)
+        case 18:
+            guard let index = count(), let shapes, shapes.indices.contains(index) else { return nil }
+            let shape = shapes[index]
+            var values: [Value] = []; values.reserveCapacity(shape.count)
+            for _ in 0 ..< shape.count { guard let item = value(depth: depth + 1) else { return nil }; values.append(item) }
+            return .record(LoomRecord(shape: shape, values: values))
         default: return nil
         }
     }

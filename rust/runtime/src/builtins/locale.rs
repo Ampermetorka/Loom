@@ -44,6 +44,9 @@ fn julian_days(year: i64) -> i64 {
 fn julian_shape(year: i64) -> i64 {
     if year % 4 == 0 { 4 } else { 1 }
 }
+pub(super) fn julian_day(year: i64, month: i64, day: i64) -> i64 {
+    julian_days(year) + month_days(julian_shape(year), month as usize) + day - 1
+}
 fn month_days(year: i64, month: usize) -> i64 {
     OFFSETS[month - 1]
         + i64::from(month > 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0))
@@ -68,13 +71,7 @@ fn parse(s: &str) -> Option<f64> {
     ) else {
         return None;
     };
-    if y < 1
-        || !(1..=12).contains(&m)
-        || !(1..=31).contains(&day)
-        || h >= 24
-        || min >= 60
-        || sec >= 60
-    {
+    if h >= 24 || min >= 60 || sec >= 60 {
         return None;
     }
     let mut zone = &b[19..];
@@ -102,34 +99,12 @@ fn parse(s: &str) -> Option<f64> {
         }
         (h * 3600 + m * 60) * if zone[0] == b'-' { -1 } else { 1 }
     };
-    let m = m as usize;
-    let is_julian = (y, m, day) < (1582, 10, 5);
-    let shape = if is_julian { julian_shape(y) } else { y };
-    if (1582, 10, 5) <= (y, m, day) && (y, m, day) < (1582, 10, 15)
-        || day > month_days(shape, m + 1) - month_days(shape, m)
-    {
-        return None;
-    }
-    let start = if is_julian { julian_days(y) } else { days(y) };
-    let seconds =
-        ((start + month_days(shape, m) + day - 1) * 86400 + h * 3600 + min * 60 + sec) as f64;
+    let seconds = (midnight(y, m, day)? + h * 3600 + min * 60 + sec) as f64;
     let value = ((seconds - EPOCH) + (fraction - offset as f64)) + EPOCH;
     (FIRST..=LAST).contains(&value).then_some(value)
 }
 
-pub(crate) fn date_parts(
-    c: &Constants<'_>,
-    arena: &mut Arena,
-    seconds: f64,
-    offset: i32,
-    include_ordinal: bool,
-) -> Result<Value> {
-    let local = (seconds - EPOCH).floor() + EPOCH + f64::from(offset);
-    if !(-62_135_769_600.0..=LAST + 86_400.0).contains(&local) {
-        return Err(Error::Unsupported("Foundation historical calendar"));
-    }
-    let day = (local / 86400.0).floor() as i64;
-    let second = local as i64 - day * 86400;
+pub(super) fn calendar_date(day: i64) -> ([i64; 3], i64) {
     let start = |year: i64| {
         if year > 1582 {
             days(year)
@@ -153,10 +128,27 @@ pub(crate) fn date_parts(
         .rev()
         .find(|&m| month_days(shape, m) < date)
         .unwrap_or(1);
+    ([year, month as i64, date - month_days(shape, month)], ordinal)
+}
+
+pub(crate) fn date_parts(
+    c: &Constants<'_>,
+    arena: &mut Arena,
+    seconds: f64,
+    offset: i32,
+    include_ordinal: bool,
+) -> Result<Value> {
+    let local = (seconds - EPOCH).floor() + EPOCH + f64::from(offset);
+    if !(-62_135_769_600.0..=LAST + 86_400.0).contains(&local) {
+        return Err(Error::Unsupported("Foundation historical calendar"));
+    }
+    let day = (local / 86400.0).floor() as i64;
+    let second = local as i64 - day * 86400;
+    let ([year, month, date], ordinal) = calendar_date(day);
     let fields = [
         ("year", Int(year)),
-        ("month", Int(month as i64)),
-        ("day", Int(date - month_days(shape, month))),
+        ("month", Int(month)),
+        ("day", Int(date)),
         ("weekday", Int((day + 4).rem_euclid(7) + 1)),
         ("hour", Int(second / 3600)),
         ("minute", Int(second / 60 % 60)),
@@ -455,7 +447,16 @@ pub(super) fn call(
 }
 
 pub(crate) fn midnight(year: i64, month: i64, day: i64) -> Option<i64> {
-    (year > 1582).then(|| (days(year) + month_days(year, month as usize) + day - 1) * 86400)
+    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let (start, shape) = match [year, month, day] {
+        date if date >= [1582, 10, 15] => (days(year), year),
+        date if date <= [1582, 10, 4] => (julian_days(year), julian_shape(year)),
+        _ => return None,
+    };
+    let before = month_days(shape, month as usize);
+    (day <= month_days(shape, month as usize + 1) - before).then(|| (start + before + day - 1) * 86400)
 }
 
 pub(super) fn day_start(v: Values<'_>, args: &[Value], facts: &[Value]) -> Result<Value> {

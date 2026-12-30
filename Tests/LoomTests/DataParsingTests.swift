@@ -5,16 +5,18 @@ import XCTest
 
 final class DataParsingTests: XCTestCase {
     private func seconds(_ value: Value) -> Double? {
-        LoomDate.instant(value)?.timeIntervalSince1970
+        guard case let .record(record) = value, record.count == 1 else { return nil }
+        return record["seconds"]?.asDouble
     }
 
     func testInstantValueZoneAndDayRange() throws {
-        XCTAssertEqual(LoomDate.instant(.record(["seconds": .int(100)]))?.timeIntervalSince1970, 100)
-        XCTAssertEqual(LoomDate.instant(.record(["seconds": .double(100.5)]))?.timeIntervalSince1970, 100.5)
-        XCTAssertNil(LoomDate.instant(.record(["seconds": .string("100")])))
-        XCTAssertNil(LoomDate.instant(.record(["seconds": .int(100), "extra": .int(1)])))
-        XCTAssertNil(LoomDate.instant(.record(["seconds": .double(LoomDate.firstSecond - 1)])))
-        XCTAssertNil(LoomDate.instant(.record(["seconds": .double(LoomDate.lastSecond + 1)])))
+        func iso(_ value: Value) -> Value { VM.call(.dateFormat, [value], nil) }
+        XCTAssertEqual(iso(["seconds": 100]), "1970-01-01T00:01:40Z")
+        XCTAssertEqual(iso(["seconds": .double(100.5)]), "1970-01-01T00:01:40.500Z")
+        XCTAssertEqual(iso(["seconds": "100"]), .null)
+        XCTAssertEqual(iso(["seconds": 100, "extra": 1]), .null)
+        XCTAssertEqual(iso(["seconds": .double(-62_135_596_801)]), .null)
+        XCTAssertEqual(iso(["seconds": .double(253_402_300_800.999)]), .null)
 
         XCTAssertEqual(LoomDate.zone(.null)?.secondsFromGMT(), 0)
         XCTAssertEqual(LoomDate.zone(.string("UTC"))?.secondsFromGMT(), 0)

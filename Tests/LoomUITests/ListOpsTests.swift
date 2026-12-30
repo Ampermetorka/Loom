@@ -158,15 +158,10 @@ final class ListOpsTests: XCTestCase {
                     next.removeAll()
                 }
             }
-            let comesBefore: ((Item, Item) -> Bool)?
             if mode == 0 {
                 next.sort { $0.sortKey != $1.sortKey ? $0.sortKey > $1.sortKey : $0.id > $1.id }
-                comesBefore = { $0.sortKey != $1.sortKey ? $0.sortKey > $1.sortKey : $0.id > $1.id }
             } else if mode == 1 {
                 next.sort { $0.sortKey != $1.sortKey ? $0.sortKey < $1.sortKey : $0.id < $1.id }
-                comesBefore = { $0.sortKey != $1.sortKey ? $0.sortKey < $1.sortKey : $0.id < $1.id }
-            } else {
-                comesBefore = nil
             }
 
             let listOps = LoomListMerge.diff(
@@ -174,7 +169,6 @@ final class ListOpsTests: XCTestCase {
                 right: next,
                 id: { $0.id },
                 isEqual: { $0 == $1 },
-                comesBefore: comesBefore,
                 key: { .string("k\($0.id)") },
                 record: { $0.value }
             )
@@ -243,7 +237,6 @@ final class ListOpsTests: XCTestCase {
                     right: next,
                     id: { $0.id },
                     isEqual: { $0 == $1 },
-                    comesBefore: nil,
                     key: { .string("k\($0.id)") },
                     record: { $0.value }
                 )
@@ -513,14 +506,14 @@ final class ListOpsTests: XCTestCase {
         awaitMain()
     }
 
-    private func forceOffMain() {
-        let saved = (LoomListOps.enabled, LoomListOps.offMain)
-        addTeardownBlock { (LoomListOps.enabled, LoomListOps.offMain) = saved }
-        (LoomListOps.enabled, LoomListOps.offMain) = (true, true)
+    private func forceListOps() {
+        let saved = LoomListOps.enabled
+        addTeardownBlock { LoomListOps.enabled = saved }
+        LoomListOps.enabled = true
     }
 
     func testGenericOffMainPropertyDirectAndAnchoredLists() throws {
-        forceOffMain()
+        forceListOps()
 
         let bgQueue = DispatchQueue(label: "loom.test.offmain.direct")
         for (anchor, spacing) in [("", 0), ("", 4), ("bottom", 0)] {
@@ -667,7 +660,7 @@ final class ListOpsTests: XCTestCase {
     }
 
     func testGenericOffMainRecordFieldsNestedKeyAndLazyGridProperty() throws {
-        forceOffMain()
+        forceListOps()
 
         let bgQueue = DispatchQueue(label: "loom.test.offmain.grid")
         let src = try Self.fixture("list-ops-off-main-grid")
@@ -768,7 +761,7 @@ final class ListOpsTests: XCTestCase {
     }
 
     func testGenericOffMainCompoundKeyInterleavedMainAndDisabledToggle() throws {
-        forceOffMain()
+        forceListOps()
 
         let bgQueue = DispatchQueue(label: "loom.test.offmain.interleaved")
         let src = """
@@ -872,7 +865,7 @@ final class ListOpsTests: XCTestCase {
     }
 
     func testGenericOffMain5000RowSinglePatchMainWork() throws {
-        forceOffMain()
+        forceListOps()
 
         let bgQueue = DispatchQueue(label: "loom.test.offmain.5000")
         let src = """
@@ -916,7 +909,7 @@ final class ListOpsTests: XCTestCase {
     }
 
     func testOffMainPublishQueuedAcrossRuntimeReplacementReachesNewRuntime() throws {
-        forceOffMain()
+        forceListOps()
         let src = """
         state rows = []
         ScrollView {
@@ -952,7 +945,7 @@ final class ListOpsTests: XCTestCase {
     }
 
     func testOffMainSourceValueQueuedBeforeCancelIsDropped() throws {
-        forceOffMain()
+        forceListOps()
         let src = """
         import testCancel
         state items = [] from testCancel.items()

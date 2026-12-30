@@ -37,14 +37,14 @@ A new caller adds its line here.
 
 ## A whole JSON document in one call
 
-`LoomJSON.parse` and `LoomJSON.decodeUTF8` in `Sources/LoomCore` call `document::read` once for a document. Swift gives it the bytes and an array of 64-bit words, and Rust writes the values into the words in the order of the text:
+`LoomJSON.parse` and `LoomJSON.decodeUTF8` in `Sources/LoomCore` call `document::read` of `rust/asset-values` once for a document. It reads the text with the scanner of this crate and answers with one packet. Swift makes the values from the packet and never looks at the text again:
 
-- **Every value is one or two words.** The low four bits name the kind. A list has its count, a string its length and its place in the bytes.
-- **Text with escapes** is written back into its own place in the bytes. It never gets longer there.
-- **Records with the same keys share one layout.** The layouts stand at the end of the words, three words each: the layout without its last key together with the number of keys, and the name of the last key. So Swift looks up the shape of a record once for each layout. A document has at most 1,024 layouts of at most 64 keys, and at most 16 keys may follow the same keys. All other keys stand in front of their value.
-- **If the array is too short,** Rust changes no byte and says how many words to give next time. Before it reads, it counts the commas, brackets and colons, so a long document is read once. The count is never above the bytes of the document plus two, or above what the most values can fill. Only a document with very many keys that fit no layout can need a third call.
+- **First comes the value,** with its length in front. A record is the number of its shape and its values in the order of the keys. Rust moves the values into this order.
+- **Then come the shapes,** the sorted keys of the records. Swift reads them before the value and looks up each shape once.
+- **Equal keys are Rust's work too:** `é` and `e` with an accent are one key. The first value stays, or the whole document is refused if the caller asks for unique keys.
+- **Records with the same keys in the same order share one shape.** Rust remembers at most 1,024 orders of at most 64 keys, and at most 16 keys may follow the same keys. A record outside these limits brings its own shape.
 
-Swift gives the limits: the most values and the greatest depth. `decodeUTF8` allows at most 2,000,000 values and a depth of 48, `parse` 8,192 values, a depth of 24 and 65,536 bytes. Swift also decides which keys are equal, because `é` and `e` with an accent are one key there.
+Swift gives the limits: the most values and the greatest depth. `decodeUTF8` allows at most 2,000,000 values and a depth of 48, `parse` 8,192 values, a depth of 24 and 65,536 bytes.
 
 ## Compared with Swift
 

@@ -438,19 +438,7 @@ impl Turn<'_, '_> {
                 ListOp::Update { record, .. } => {
                     *row = record.value(&self.doc.constants, &mut self.state.arena)?
                 }
-                ListOp::Patch { fields, .. } => {
-                    self.budget.charge(fields.len())?;
-                    for &(field, value) in fields {
-                        let Value::Record(id) = *row else {
-                            break;
-                        };
-                        let Value::String(name) = self.state.arena.push_text(field)? else {
-                            return Err(Error::Limit("input string"));
-                        };
-                        let value = value.value(&self.doc.constants, &mut self.state.arena)?;
-                        *row = self.write_record(id, name, value)?;
-                    }
-                }
+                ListOp::Patch { fields, .. } => *row = self.write_fields(*row, fields)?,
                 ListOp::Insert { .. } | ListOp::Splice { .. } => return Err(Error::InvalidReference),
             }
             if keys.index.is_some() || self.state.edit_positions.is_some() {

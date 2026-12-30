@@ -72,28 +72,6 @@ mod tests {
     }
 
     #[test]
-    fn the_header_names_the_same_words_of_a_document() {
-        use loom_wire_bytes::document::*;
-        let header = include_str!("../include/loom_wire_bytes.h");
-        let kinds = [
-            ("NULL", NULL),
-            ("FALSE", FALSE),
-            ("TRUE", TRUE),
-            ("INT", INT),
-            ("LONG_INT", LONG_INT),
-            ("DOUBLE", DOUBLE),
-            ("STRING", STRING),
-            ("LIST", LIST),
-            ("RECORD", RECORD),
-        ];
-        for (name, kind) in kinds {
-            let named = format!("#define LOOM_WIRE_BYTES_JSON_{name} {kind}u");
-            assert!(header.lines().any(|line| line == named), "{name}");
-        }
-        assert_eq!(header.matches("BYTES_JSON_").count(), kinds.len());
-    }
-
-    #[test]
     fn an_answer_has_exactly_the_expected_size() {
         for (kind, expected) in [(0, 2), (0, 4), (0, usize::MAX), (1, 3), (2, 3), (3, 3)] {
             assert_eq!(unpack(kind, Some(&STORED), expected).state, REFUSED);

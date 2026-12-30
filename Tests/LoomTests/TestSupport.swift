@@ -17,8 +17,8 @@ func referenceFormatter(_ locale: String, _ zone: TimeZone?, date: DateFormatter
 }
 
 class FixedEnvironment: LoomEnvironment {
-    let loomLocale: Locale
-    let loomTimeZone: TimeZone
+    var loomLocale: Locale
+    var loomTimeZone: TimeZone
 
     init(locale: String, zone: String) {
         loomLocale = Locale(identifier: locale)

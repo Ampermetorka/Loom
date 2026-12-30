@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod document;
 mod json;
 mod record;
 mod save;

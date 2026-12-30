@@ -256,6 +256,103 @@ fn unhinted_ops_follow_full_set_and_keep_other_record_fields() {
 }
 
 #[test]
+fn a_patch_without_fields_leaves_a_wide_row_as_it_is() {
+    let data = fixture(4);
+    let mut page =
+        Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let names: Vec<_> = (0..5_000).map(|i| format!("f{i:04}")).collect();
+    let known = [("id", Input::Int(1)), ("title", Input::Text("before"))];
+    let fields: Vec<_> = known
+        .into_iter()
+        .chain(names.iter().map(|name| (name.as_str(), Input::Int(0))))
+        .collect();
+    let rows = [Input::Record(&fields)];
+    page.step(&[Event::Set(SlotId(0), Input::List(&rows))])
+        .unwrap();
+    let before = page.state()[0];
+    let ops = vec![patch(1, &[], Some(0)); 1_000];
+    assert_eq!(page.apply_list_ops(SlotId(0), None, &ops), Ok(false));
+    assert_eq!(page.state()[0], before);
+}
+
+#[test]
+fn a_patch_writes_all_its_fields_into_one_new_row() {
+    let data = fixture(4);
+    let mut page =
+        Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let names: Vec<_> = (0..5_000).map(|i| format!("f{i:04}")).collect();
+    let fields = |text: &'static str| -> Vec<_> {
+        let known = [("id", Input::Int(1)), ("title", Input::Text(text))];
+        known
+            .into_iter()
+            .chain(names.iter().map(|name| (name.as_str(), Input::Text(text))))
+            .collect()
+    };
+    let (before, after) = (fields("before"), fields("after"));
+    page.step(&[Event::Set(
+        SlotId(0),
+        Input::List(&[Input::Record(&before)]),
+    )])
+    .unwrap();
+    let list = page
+        .instances()
+        .iter()
+        .find(|i| page.lazy_rows(i.identity).is_some())
+        .unwrap()
+        .identity;
+    page.step(&[Event::Rows(list, 0..1)]).unwrap();
+    let mut edit = |fields: &[(&str, Input<'_>)]| {
+        let ops = [ListOp::Patch {
+            key: Input::Int(1),
+            fields,
+            at: Some(0),
+        }];
+        assert!(page.apply_list_ops(SlotId(0), None, &ops).unwrap());
+        let Value::List(rows) = page.state()[0] else {
+            panic!()
+        };
+        let Value::Record(id) = page.values().list(rows).unwrap()[0] else {
+            panic!()
+        };
+        let (keys, items) = page.values().record(id).unwrap();
+        let text = |(&key, &item)| {
+            (
+                page.values().string(key).unwrap().to_owned(),
+                page.values().text(item).unwrap(),
+            )
+        };
+        (
+            labels(&page),
+            keys.iter().zip(items).map(text).collect::<Vec<_>>(),
+        )
+    };
+    let (title, row) = edit(&after[..1_002]);
+    assert_eq!(title, ["after"]);
+    assert_eq!(row.len(), 5_002);
+    for (at, (name, text)) in row[..5_000].iter().enumerate() {
+        assert_eq!(
+            (name, text.as_str()),
+            (&names[at], if at < 1_000 { "after" } else { "before" })
+        );
+    }
+    let (title, row) = edit(&[
+        ("new", Input::Int(7)),
+        ("title", Input::Text("last")),
+        ("f0000", Input::Int(8)),
+    ]);
+    assert_eq!(title, ["last"]);
+    assert_eq!(
+        (row.len(), row[0].1.as_str(), row[1].1.as_str()),
+        (5_003, "8", "after")
+    );
+    let rest: Vec<_> = row[5_000..]
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    assert_eq!(rest, [("id", "1"), ("new", "7"), ("title", "last")]);
+}
+
+#[test]
 fn list_edits_roll_back_on_invalid_input_and_ignore_unbound_sources() {
     use loom_runtime::values::Error;
     let data = fixture(2);

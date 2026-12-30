@@ -4,18 +4,6 @@ import XCTest
 @testable import LoomCore
 
 final class SystemFactsTests: XCTestCase {
-    private final class System: LoomEnvironment {
-        var loomLocale: Locale
-        var loomTimeZone: TimeZone
-
-        init(_ locale: String, _ zone: String = "UTC") {
-            loomLocale = Locale(identifier: locale)
-            loomTimeZone = TimeZone(identifier: zone) ?? .current
-        }
-
-        func localized(_ key: String) -> String { key }
-    }
-
     private var questions: Int {
         #if DEBUG
         return LoomFormatters.questions
@@ -24,7 +12,12 @@ final class SystemFactsTests: XCTestCase {
         #endif
     }
 
+    private static let weeks = "yyyy-MM-dd Y YY YYYY w ww W e ee c cc F eee cccc D z XXX A g"
     private static let row = """
+    Text(str(row) + "|" + formatDatePattern(1608075900 + row * 86400, "\(weeks)"))
+    Text(formatNumber(9223372036854775807 - row)); Text(formatCurrency(9007199254740993 + row, "EUR"))
+    Text(formatFileSize((1000.0 + row) * 1000000000000.0 * 1000000000000.0)); Text(formatNumber(10000000000000000.0 + row * 10.0))
+    Text(formatPercent(1000000000000000.0 + row / 8.0, 1)); Text(formatCurrency(1000000000000000.0 + row / 8.0, "USD"))
     Text(formatNumber(row * 7919)); Text(formatNumber(row * 1.37, 2)); Text(formatCurrency(row * 12.5, "EUR")); Text(formatPercent(row / 7.0, 1))
     Text(formatDate(row * 86399.0 + 1600000000)); Text(formatDate(row * 40000 + 1500000000, "dMMMHm")); Text(formatDatePattern(row * 86400 + 1700000000, "EEEE, d MMMM yyyy HH:mm"))
     Text(relativeDate(row * 5000, 90000)); Text(formatFileSize(row * 1234567)); Text(formatDuration(row * 97)); Text(formatDuration(row * 977, "full"))
@@ -40,23 +33,32 @@ final class SystemFactsTests: XCTestCase {
     }
 
     func testAListOfFormattedRowsAsksTheSystemNothingWhileItScrolls() throws {
-        for locale in ["en_US", "ru_RU", "fa_IR", "th_TH"] {
-            let session = try page(System(locale, "Europe/Berlin")), size = CGSize(width: 100, height: 100)
+        for locale in ["en_US", "de_DE", "ar", "ar_EG", "ru_RU", "fa_IR", "th_TH", "ar_SA", "zh_CN@calendar=chinese", "xx"] {
+            let session = try page(FixedEnvironment(locale: locale, zone: "Europe/Berlin")), size = CGSize(width: 100, height: 100)
             _ = session.layout(in: size)
             let opened = questions, list = try XCTUnwrap(session.runtime.lazyForEaches.first)
             var shown = Set<String>()
-            for offset in stride(from: 0, to: 7_900, by: 80) as StrideTo<CGFloat> {
+            for offset in stride(from: 0, through: 8_000, by: 80) as StrideThrough<CGFloat> {
                 try XCTUnwrap(list.verticalListPlace?.scroll).scrollOffset.y = offset
                 _ = session.layout(in: size)
                 shown.formUnion(texts(session.runtime))
             }
             XCTAssertGreaterThan(shown.count, 3_000, locale)
             XCTAssertEqual(questions - opened, 0, locale)
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: locale)
+            formatter.timeZone = TimeZone(identifier: "Europe/Berlin")
+            formatter.dateFormat = Self.weeks
+            if locale == "ar_EG" { XCTAssertEqual(formatter.locale.calendar.firstWeekday, 7) }
+            for row in 0..<400 {
+                let expected = formatter.string(from: Date(timeIntervalSince1970: 1_608_075_900 + Double(row) * 86_400))
+                XCTAssertTrue(shown.contains("\(row)|\(expected)"), "\(locale) \(expected)")
+            }
         }
     }
 
     func testALanguageAndAZoneThatChangeWhileThePageIsOpenChangeItsTexts() throws {
-        let system = System("en_US", "UTC")
+        let system = FixedEnvironment(locale: "en_US", zone: "UTC")
         let session = try page(system, "Text(formatNumber(1234567)); Text(formatDate(1700000000, \"MMMMdHm\")); Text(str(dateParts(1700000000).hour))", count: 1)
         let size = CGSize(width: 100, height: 100)
         func shown() -> [String] {
@@ -105,7 +107,7 @@ final class SystemFactsTests: XCTestCase {
     }
 
     func testATableIsReadWhenItsFirstFunctionRunsAndOnceForAllPages() throws {
-        let system = System("sw_KE", "Africa/Nairobi"), size = CGSize(width: 100, height: 100)
+        let system = FixedEnvironment(locale: "sw_KE", zone: "Africa/Nairobi"), size = CGSize(width: 100, height: 100)
         let source = "state open = false\nVStack { Text(\"a\"); if open { Text(formatNumber(1234567)); Text(formatDate(1700000000, \"MMMMdHm\")) } }"
         let pages = try (0..<3).map { _ in
             LoomLayoutSession(document: try LoomCompiler.compile(source, libraries: .standard, trust: .app), measurer: FixedMeasurer(), environment: system, visibleRowsOnly: true)
@@ -156,7 +158,7 @@ final class SystemFactsTests: XCTestCase {
                 let asked = questions
                 let found = LoomLibraries.standard.callPure("time.dayStart", [.int(fields.year!), .int(fields.month!), .int(fields.day!)])
                 XCTAssertEqual(found, .int(start), "\(name) \(fields)")
-                if day > 500 { XCTAssertLessThanOrEqual(questions - asked, name == "Pacific/Apia" ? 2 : 1, name) }
+                if day > 500 { XCTAssertLessThanOrEqual(questions - asked, 1, name) }
             }
             XCTAssertEqual(changes > 8, name != "Asia/Kolkata", name)
         }
@@ -164,7 +166,7 @@ final class SystemFactsTests: XCTestCase {
 
     func testTwoChangesOfTheClockWithinAWeekAreBothKnown() {
         for name in ["America/Recife", "America/Boa_Vista", "America/Noronha"] {
-            let system = System("en_US", name)
+            let system = FixedEnvironment(locale: "en_US", zone: name)
             var offsets = Set<Int>()
             for time in stride(from: 970_000_000.0, to: 972_500_000, by: 10_800) {
                 offsets.insert(system.loomTimeZone.secondsFromGMT(for: Date(timeIntervalSince1970: time)))
@@ -175,17 +177,32 @@ final class SystemFactsTests: XCTestCase {
         }
     }
 
+    func testMonthNamesAndEraChangesAgreeWithTheCalendar() {
+        let adar = [1_710_460_800, 1_741_996_800]
+        let changes = [599_616_000, 600_134_400, 600_220_800, -12_219_379_200, -12_219_292_800, -12_217_910_400]
+        for (locale, pattern, dates) in [("en_US@calendar=hebrew", "d MMMM y", adar), ("he_IL@calendar=hebrew", "d MMMM y", adar), ("ja_JP@calendar=japanese", "G yyyy-MM-dd W", changes)] {
+            let env = FixedEnvironment(locale: locale, zone: "UTC")
+            for date in dates {
+                let t = Value.int(date), field = Value.string(pattern)
+                let expected = LoomFormatters.answer(1, [t, field, 0, 0, 0, .null, .null], env)?.first
+                let before = questions
+                XCTAssertEqual(VM.call(.formatDatePattern, [t, field], env), expected, "\(locale) \(date)")
+                if date == dates.last || date == 600_220_800 { XCTAssertLessThanOrEqual(questions - before, 1, locale) }
+            }
+        }
+    }
+
     func testTheTextsOfThePageAreTheOnesOfTheSystem() throws {
         typealias Call = (name: String, function: Builtin, arguments: [Value], question: UInt8, asked: [Value])
         let days: [Double] = [1_711_846_800.25, 951_782_400, -86_400.5, 4_102_444_800]
         var calls: [Call] = []
-        for value in [0, 0.5, -1.25, 1234.565, 1e6 / 7, -98_765.4321, 0.045, 12, 1e12 + 0.3] {
+        for value in [0, 0.5, -1.25, 1234.565, 1e6 / 7, -98_765.4321, 0.045, 12, 1e12 + 0.3, 1e15 + 0.125, 1e15 + 0.25, 1e15 + 0.75, 1e16, -1.7e18, 8.19e24] {
             calls.append(("number", .formatNumber, [.double(value)], 0, [.double(value), 1, .null, .null, .null]))
             for digits in [0, 1, 2, 5] {
                 calls.append(("digits", .formatNumber, [.double(value), .int(digits)], 0, [.double(value), 1, .null, .null, .int(digits)]))
                 calls.append(("percent", .formatPercent, [.double(value), .int(digits)], 0, [.double(value), 3, .null, .null, .int(digits)]))
             }
-            for code in ["EUR", "JPY", "KWD", "RUB"] {
+            for code in ["USD", "EUR", "JPY", "KWD", "RUB"] {
                 calls.append(("currency", .formatCurrency, [.double(value), .string(code)], 0, [.double(value), 2, .null, .string(code), .null]))
             }
         }
@@ -196,7 +213,7 @@ final class SystemFactsTests: XCTestCase {
             for source in ["yMMMd", "MMMEd", "jm", "yMMMMEEEEd", "Hms", "GyMMMd", "dMMMjm"] {
                 calls.append((source, .formatDate, [.double(day), .string(source)], 1, [.double(day), .string(source), 5, 0, 0, .null, .null]))
             }
-            for pattern in ["yyyy-MM-dd HH:mm:ss.SSS", "EEE d MMM ''yy 'at' h:mm a", "LLLL y, QQQ, D", "ccc cccc k K", "B h:mm", "MMMMM EEEEE G", "HH:mm XXX"] {
+            for pattern in ["yyyy-MM-dd HH:mm:ss.SSS", "EEE d MMM ''yy 'at' h:mm a", "LLLL y, QQQ, D", "ccc cccc k K", "B h:mm", "MMMMM EEEEE G", "HH:mm XXX", "u uu U UU r rr g A", Self.weeks] {
                 calls.append((pattern, .formatDatePattern, [.double(day), .string(pattern)], 1, [.double(day), .string(pattern), 0, 0, 0, .null, .null]))
             }
             for distance in [0, 1, -59, 61, -3_600, 7_300, 86_399, -86_401, 604_800, -1_209_700, 2_678_400, -2_678_400, 31_536_000, -31_622_401, 94_694_400, 3.4e9] {
@@ -208,8 +225,9 @@ final class SystemFactsTests: XCTestCase {
             calls.append(("full", .formatDuration, [.double(seconds), "full"], 6, [.double(seconds), true]))
         }
         for (locale, zone) in zip(["en_US", "ru_RU", "de_CH", "es_ES", "hi_IN", "ar_SA", "fa_IR", "ja_JP", "th_TH", "br_FR", "xx"], Array(repeating: ["Europe/Berlin", "Asia/Kathmandu"], count: 6).joined()) {
-            let system = System(locale, zone)
-            for call in calls where !call.name.contains("z") {
+            let system = FixedEnvironment(locale: locale, zone: zone)
+            let direct = LoomFormatters.formatterZone(system.loomTimeZone, at: Date()) == system.loomTimeZone
+            for call in calls where direct || !call.name.contains("z") {
                 let expected = LoomFormatters.answer(call.question, call.asked, system)?.first?.asString
                 XCTAssertEqual(VM.call(call.function, call.arguments, system).asString, expected, "\(locale) \(zone) \(call.name) \(call.arguments)")
             }

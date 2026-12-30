@@ -3,7 +3,6 @@ import CLoomBridge
 
 public enum LoomListOps {
     public static var enabled: Bool = ProcessInfo.processInfo.environment["TG_LOOM_LIST_OPS"] != "0"
-    public static var offMain: Bool = ProcessInfo.processInfo.environment["TG_LOOM_OFFMAIN_LIST_OPS"] == "1"
 }
 
 public enum LoomListOp: Equatable {
@@ -21,7 +20,6 @@ public enum LoomListOp: Equatable {
     }
 }
 
-
 public enum LoomListMerge {
     public struct Result<T> {
         public let removed: [Int]
@@ -37,239 +35,122 @@ public enum LoomListMerge {
     }
 
     @inlinable
-    public static func mergeSorted<T, ID: Hashable>(
-        left: [T],
-        right: [T],
-        id: (T) -> ID,
-        isEqual: (T, T) -> Bool,
-        comesBefore: (T, T) -> Bool,
-        allUpdated: Bool = false,
+    public static func mergeSorted<Rows: RandomAccessCollection, ID: Hashable>(
+        left: Rows,
+        right: Rows,
+        id: (Rows.Element) -> ID,
+        isEqual: (Rows.Element, Rows.Element) -> Bool,
+        comesBefore: (Rows.Element, Rows.Element) -> Bool,
         assumeLeftSorted: Bool = false
-    ) -> Result<T>? {
-        mergeSorted(left: left[...], right: right[...], id: id, isEqual: isEqual, comesBefore: comesBefore, allUpdated: allUpdated, assumeLeftSorted: assumeLeftSorted)
-    }
-
-    @inlinable
-    public static func mergeSorted<T, ID: Hashable>(
-        left: ArraySlice<T>,
-        right: ArraySlice<T>,
-        id: (T) -> ID,
-        isEqual: (T, T) -> Bool,
-        comesBefore: (T, T) -> Bool,
-        allUpdated: Bool = false,
-        assumeLeftSorted: Bool = false
-    ) -> Result<T>? {
-        let nl = left.count
-        let nr = right.count
-        var removed: [Int] = []
-        var inserted: [(newIndex: Int, item: T, oldIndex: Int?)] = []
-        var updated: [(Int, T, Int)] = []
-        var i = 0
-        var j = 0
-        var checkedL = 0
-        var checkedR = 0
-        while i < nl || j < nr {
-            if !assumeLeftSorted && i > checkedL && i < nl {
-                if comesBefore(left[relative: i], left[relative: i - 1]) { return nil }
-                checkedL = i
-            }
-            if j > checkedR && j < nr {
-                if comesBefore(right[relative: j], right[relative: j - 1]) { return nil }
-                checkedR = j
-            }
-            if i < nl && j < nr {
-                if id(left[relative: i]) == id(right[relative: j]) {
-                    if allUpdated || !isEqual(left[relative: i], right[relative: j]) {
-                        updated.append((j, right[relative: j], i))
-                    }
-                    i += 1
-                    j += 1
-                } else if comesBefore(left[relative: i], right[relative: j]) || !comesBefore(right[relative: j], left[relative: i]) {
-                    removed.append(i)
-                    i += 1
-                } else {
-                    inserted.append((j, right[relative: j], nil))
-                    j += 1
-                }
-            } else if i < nl {
-                removed.append(i)
+    ) -> Result<Rows.Element>? where Rows.Index == Int {
+        func old(_ i: Int) -> Rows.Element { left[left.startIndex + i] }
+        func isOrdered(_ i: Int) -> Bool { assumeLeftSorted || i == 0 || !comesBefore(old(i), old(i - 1)) }
+        var matched = [Int](repeating: -1, count: right.count), leaving: [Int] = [], added = 0, i = 0
+        for (j, row) in right.enumerated() {
+            if j > 0, comesBefore(row, right[right.startIndex + j - 1]) { return nil }
+            let key = id(row)
+            var isSame = false
+            while i < left.count {
+                isSame = id(old(i)) == key
+                if isSame || comesBefore(row, old(i)) { break }
+                guard isOrdered(i) else { return nil }
+                leaving.append(i)
                 i += 1
-            } else {
-                inserted.append((j, right[relative: j], nil))
-                j += 1
             }
+            guard isSame else { added += 1; continue }
+            guard isOrdered(i) else { return nil }
+            matched[j] = i
+            i += 1
         }
-        switch loom_list_lookup(inserted.count, nl) {
-        case 1:
-            for idx in inserted.indices {
-                let target = id(inserted[idx].item)
-                inserted[idx].oldIndex = (0..<nl).last { id(left[relative: $0]) == target }
-            }
-        case 2:
-            var matches: [ID: Int] = [:]
-            matches.reserveCapacity(inserted.count * 2)
-            for row in inserted { matches[id(row.item)] = -1 }
-            var remaining = matches.count
-            for idx in (0..<nl).reversed() {
-                if let slot = matches.index(forKey: id(left[relative: idx])), matches.values[slot] == -1 {
-                    matches.values[slot] = idx
-                    remaining -= 1
-                    if remaining == 0 { break }
-                }
-            }
-            for idx in inserted.indices {
-                if let old = matches[id(inserted[idx].item)], old >= 0 {
-                    inserted[idx].oldIndex = old
-                }
-            }
-        case 3:
-            var previousIndices: [ID: Int] = [:]
-            previousIndices.reserveCapacity(nl)
-            for idx in 0..<nl {
-                previousIndices[id(left[relative: idx])] = idx
-            }
-            for idx in inserted.indices {
-                inserted[idx].oldIndex = previousIndices[id(inserted[idx].item)]
-            }
-        default: break
+        for i in i ..< left.count {
+            guard isOrdered(i) else { return nil }
+            leaving.append(i)
         }
-        return Result(removed: removed, inserted: inserted, updated: updated)
+        if added > 0, !leaving.isEmpty {
+            var rows = [ID: Int](minimumCapacity: leaving.count)
+            for i in leaving { rows[id(old(i))] = i }
+            for (j, row) in right.enumerated() where matched[j] == -1 { matched[j] = rows[id(row)].map { -2 - $0 } ?? -1 }
+        }
+        return plan(&matched, left, right, isEqual).result
     }
 
     @inlinable
-    public static func mergeKeyed<T, ID: Hashable>(
+    public static func mergeKeyed<Rows: RandomAccessCollection, ID: Hashable>(
+        left: Rows,
+        right: Rows,
+        id: (Rows.Element) -> ID,
+        isEqual: (Rows.Element, Rows.Element) -> Bool
+    ) -> Result<Rows.Element> where Rows.Index == Int {
+        var matched = matches(left.map(id), right.map(id))
+        return plan(&matched, left, right, isEqual).result
+    }
+
+    @inlinable
+    static func matches<ID: Hashable>(_ old: [ID], _ new: [ID]) -> [Int] {
+        var matched = [Int](repeating: -1, count: new.count), start = 0, end = 0
+        while start < min(old.count, new.count), old[start] == new[start] {
+            matched[start] = start
+            start += 1
+        }
+        while end < min(old.count, new.count) - start, old[old.count - end - 1] == new[new.count - end - 1] {
+            end += 1
+            matched[new.count - end] = old.count - end
+        }
+        guard start < new.count - end else { return matched }
+        var rows = [ID: Int](minimumCapacity: old.count - end - start)
+        for i in start ..< old.count - end { rows[old[i]] = i }
+        for j in start ..< new.count - end { matched[j] = rows[new[j]] ?? -1 }
+        return matched
+    }
+
+    @inlinable
+    static func plan<Rows: RandomAccessCollection>(
+        _ matched: inout [Int], _ left: Rows, _ right: Rows, _ isEqual: (Rows.Element, Rows.Element) -> Bool, places count: Int = 0
+    ) -> (result: Result<Rows.Element>, places: [Int]) where Rows.Index == Int {
+        var removed = [Int](repeating: 0, count: left.count), places = [Int](repeating: -1, count: count)
+        removed.removeLast(left.count - loom_list_merge(&matched, matched.count, &removed, removed.count, &places, places.count))
+        var inserted: [(newIndex: Int, item: Rows.Element, oldIndex: Int?)] = []
+        var updated: [(newIndex: Int, item: Rows.Element, oldIndex: Int)] = []
+        for (i, (j, row)) in zip(matched, right.enumerated()) {
+            if i < 0 {
+                inserted.append((j, row, i == -1 ? nil : -2 - i))
+            } else if !isEqual(left[left.startIndex + i], row) {
+                updated.append((j, row, i))
+            }
+        }
+        return (Result(removed: removed, inserted: inserted, updated: updated), places)
+    }
+
+    @inlinable
+    public static func diff<T, ID: Hashable>(
         left: [T],
         right: [T],
         id: (T) -> ID,
         isEqual: (T, T) -> Bool,
-        allUpdated: Bool = false
-    ) -> Result<T> {
-        mergeKeyed(left: left[...], right: right[...], id: id, isEqual: isEqual, allUpdated: allUpdated)
-    }
-
-    @inlinable
-    public static func mergeKeyed<T, ID: Hashable>(
-        left: ArraySlice<T>,
-        right: ArraySlice<T>,
-        id: (T) -> ID,
-        isEqual: (T, T) -> Bool,
-        allUpdated: Bool = false
-    ) -> Result<T> {
-        let nl = left.count, nr = right.count
-        var oldIndexById: [ID: Int] = [:]
-        oldIndexById.reserveCapacity(nl)
-        for i in 0..<nl { oldIndexById[id(left[relative: i])] = i }
-
-        var j = 0, end = nr, oldEnd = nl
-        let unique = oldIndexById.count == nl
-        if unique {
-            while j < nl, j < nr, id(left[relative: j]) == id(right[relative: j]) { j += 1 }
-            if j == nl, j == nr {
-                let updates = (0..<nr).compactMap { allUpdated || !isEqual(left[relative: $0], right[relative: $0]) ? ($0, right[relative: $0], $0) : nil }
-                return Result(removed: [], inserted: [], updated: updates)
-            }
-        }
-        var matchedOld = [Int](repeating: -1, count: nr)
-        for i in 0..<j { matchedOld[i] = i }
-        if unique {
-            while end > j, oldEnd > j, id(left[relative: oldEnd - 1]) == id(right[relative: end - 1]) {
-                oldEnd -= 1
-                end -= 1
-                matchedOld[end] = oldEnd
-            }
-        }
-        for position in j..<end {
-            matchedOld[position] = oldIndexById[id(right[relative: position])] ?? -1
-        }
-        var removed: [Int] = []
-        if !unique || j != oldEnd {
-            removed = [Int](repeating: 0, count: nl)
-            let count = loom_list_retention(&matchedOld, nr, &removed, nl)
-            removed.removeLast(nl - count)
-        }
-        var inserted: [(Int, T, Int?)] = []
-        var updated: [(Int, T, Int)] = []
-        for j in 0..<nr {
-            let oldIdx = matchedOld[j]
-            if oldIdx >= 0 {
-                if allUpdated || !isEqual(left[relative: oldIdx], right[relative: j]) {
-                    updated.append((j, right[relative: j], oldIdx))
-                }
-            } else {
-                inserted.append((j, right[relative: j], oldIdx == -1 ? nil : -2 - oldIdx))
-            }
-        }
-        return Result(removed: removed, inserted: inserted, updated: updated)
-    }
-
-    public static func ops<T>(
-        from result: Result<T>,
-        left: [T],
         key: (T) -> Value,
-        record: (T) -> Value,
-        patch: ((_ old: T, _ new: T, _ key: Value, _ at: Int) -> LoomListOp?)? = nil
+        record: (T) -> Value
     ) -> [LoomListOp] {
-        ops(from: result, left: left[...], indexOffset: 0, key: key, record: record, patch: patch)
-    }
-
-    public static func ops<T>(
-        from result: Result<T>,
-        left: ArraySlice<T>,
-        indexOffset: Int = 0,
-        key: (T) -> Value,
-        record: (T) -> Value,
-        patch: ((_ old: T, _ new: T, _ key: Value, _ at: Int) -> LoomListOp?)? = nil
-    ) -> [LoomListOp] {
-        if result.removed.isEmpty && result.inserted.isEmpty && result.updated.isEmpty { return [] }
-        var ops: [LoomListOp] = []
-        ops.reserveCapacity(result.removed.count + result.inserted.count + result.updated.count)
-        var movedUpdates: [(newIndex: Int, item: T, oldIdx: Int)] = []
-        if result.removed.isEmpty {
-            for (index, item, _) in result.inserted { ops.append(.insert(at: index + indexOffset, record: record(item))) }
-        } else {
-            var pairs: [Int] = []
-            pairs.reserveCapacity(result.inserted.count * 2)
-            for (index, _, old) in result.inserted {
-                pairs.append(index)
-                pairs.append(old ?? -1)
-            }
-            let deleted = result.removed.count
-            var plan = [Int](repeating: 0, count: deleted + pairs.count)
-            guard loom_list_placements(result.removed, deleted, pairs, pairs.count, &plan, plan.count) == LOOM_BRIDGE_DONE else { return [] }
-            for r in plan.prefix(deleted).reversed() where r >= 0 {
-                ops.append(.remove(key: key(left[relative: r]), at: r + indexOffset))
-            }
-            for (position, insertion) in result.inserted.enumerated() {
-                let target = plan[deleted + position * 2], from = plan[deleted + position * 2 + 1]
-                if from >= 0, let old = insertion.oldIndex {
-                    if from != target { ops.append(.move(key: key(left[relative: old]), to: target + indexOffset, from: from + indexOffset)) }
-                    movedUpdates.append((insertion.newIndex, insertion.item, old))
-                } else {
-                    ops.append(.insert(at: target + indexOffset, record: record(insertion.item)))
-                }
-            }
+        var matched = matches(left.map(id), right.map(id))
+        let (merged, places) = plan(&matched, left, right, isEqual, places: right.count * 2)
+        let moved = merged.inserted.compactMap { row in row.oldIndex.map { (newIndex: row.newIndex, item: row.item, oldIndex: $0) } }
+        let staying = Set(moved.map(\.oldIndex))
+        var ops = merged.removed.reversed().filter { !staying.contains($0) }.map { LoomListOp.remove(key: key(left[$0]), at: $0) }
+        for (j, row, i) in merged.inserted {
+            let to = places[j * 2], from = places[j * 2 + 1]
+            guard let i else { ops.append(.insert(at: to, record: record(row))); continue }
+            if from != to { ops.append(.move(key: key(left[i]), to: to, from: from)) }
         }
-
-        @inline(__always)
-        func appendUpdate(newIdx: Int, item: T, oldIdx: Int) {
-            let k = key(item), old = left[relative: oldIdx], at = newIdx + indexOffset
-            if let op = patch?(old, item, k, at) ?? LoomListMerge.diffUpdateOp(key: k, old: record(old), new: record(item), at: at) {
-                ops.append(op)
-            }
+        return ops + (moved + merged.updated).compactMap { row in
+            diffUpdateOp(key: key(row.item), old: record(left[row.oldIndex]), new: record(row.item), at: row.newIndex)
         }
-
-        for (newIdx, item, oldIdx) in movedUpdates { appendUpdate(newIdx: newIdx, item: item, oldIdx: oldIdx) }
-        for (newIdx, item, oldIdx) in result.updated { appendUpdate(newIdx: newIdx, item: item, oldIdx: oldIdx) }
-        return ops
     }
 
     public static func diffUpdateOp(key: Value, old: Value, new: Value, at index: Int) -> LoomListOp? {
         let update = LoomListOp.update(key: key, record: new, at: index)
         guard case let .record(a) = old, case let .record(b) = new else { return LazyEdit.same(old, new) ? nil : update }
         if a.sameStorage(as: b) { return nil }
-        let limit = loom_list_patch_limit(a.count, b.count)
+        let limit = min((b.count - 1) / 2, LoomShape.linearLimit)
         let left = a.values, right = b.values, aligned = a.shape.hasSameKeys(as: b.shape)
-        if limit == 0 && a.count != b.count { return update }
         var first = 0, changed = 0, unmatched = aligned ? 0 : a.count, rest: [Int] = []
         for i in right.indices {
             if aligned {
@@ -288,27 +169,4 @@ public enum LoomListMerge {
         for i in rest { fields[b.shape.keys[i]] = right[i] }
         return .patch(key: key, fields: fields, at: index)
     }
-
-    public static func diff<T, ID: Hashable>(
-        left: [T],
-        right: [T],
-        id: (T) -> ID,
-        isEqual: (T, T) -> Bool,
-        comesBefore: ((T, T) -> Bool)? = nil,
-        key: (T) -> Value,
-        record: (T) -> Value,
-        patch: ((_ old: T, _ new: T, _ key: Value, _ at: Int) -> LoomListOp?)? = nil
-    ) -> [LoomListOp] {
-        let merged: Result<T>
-        if let comesBefore, let sorted = mergeSorted(left: left, right: right, id: id, isEqual: isEqual, comesBefore: comesBefore) {
-            merged = sorted
-        } else {
-            merged = mergeKeyed(left: left, right: right, id: id, isEqual: isEqual)
-        }
-        return ops(from: merged, left: left, key: key, record: record, patch: patch)
-    }
-}
-
-extension ArraySlice {
-    @inlinable subscript(relative index: Int) -> Element { self[startIndex + index] }
 }

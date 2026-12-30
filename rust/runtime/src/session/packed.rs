@@ -2665,7 +2665,7 @@ mod tests {
                 }
                 assert_eq!(arena.materialized_chunks(), 0);
                 let Value::Record(first_rec) = items[0] else { panic!() };
-                let patched = arena.with_field(first_rec, 1, Value::Int(999)).unwrap();
+                let patched = arena.with_fields(first_rec, &[(1, Value::Int(999))]).unwrap();
                 assert_eq!(arena.materialized_chunks(), 1);
                 let view = Values { constants: &constants, arena: &arena };
                 assert_eq!(view.lookup(patched, "id").unwrap(), Value::Int(999));

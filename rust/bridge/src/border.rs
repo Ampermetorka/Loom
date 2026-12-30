@@ -8,12 +8,12 @@ use loom_vectors::geometry::Rect as LoomVectorRect;
 use crate::{
     DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, REFUSED_ANSWER,
     asset_values::{self, LoomAssetLimits},
-    charts, clock, find, free, glass, gltf,
+    bytes, charts, clock, find, free, glass, gltf,
     pixels, radial, read, shader, shapes, signatures, spelling, split, svg, text_tools,
     wire_bytes,
 };
+use loom_asset_values::document::{Limits, read as read_document};
 use loom_physics_2d::Kernels;
-use loom_wire_bytes::document::{Limits, read as read_json};
 use std::{
     mem::forget,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -450,30 +450,16 @@ extern "C" fn loom_wire_bytes_checksum(
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_wire_bytes_json(
-    bytes: *mut u8,
+    input: *const u8,
     count: usize,
     nodes: usize,
     depth: usize,
+    unique_keys: bool,
     is_strict: bool,
-    words: *mut u64,
-    length: usize,
-) -> usize {
-    guard(0, || {
-        if overlaps(bytes, count, words, length) {
-            return 0;
-        }
-        let limits = Limits {
-            nodes,
-            depth,
-            is_strict,
-        };
-        lend_written(bytes, count, |bytes| {
-            lend_written(words, length, |words| {
-                let (bytes, words) = bytes.zip(words)?;
-                read_json(bytes, limits, words)
-            })
-        })
-        .unwrap_or(0)
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        let limits = Limits { nodes, depth, unique_keys, is_strict };
+        lend(input, count, |input| bytes(|| read_document(input?, limits)))
     })
 }
 
@@ -2659,22 +2645,17 @@ mod tests {
     }
 
     #[test]
-    fn a_document_is_read_in_place_only_from_two_whole_buffers() {
-        let (mut bytes, mut words) = (*b"[\"\\n\"]", [7u64; 5]);
-        let (text, place) = (bytes.as_mut_ptr(), words.as_mut_ptr());
-        let read = |text, count, place, length| {
-            loom_wire_bytes_json(text, count, 9, 9, false, place, length)
+    fn a_document_is_refused_without_its_bytes_and_past_its_limits() {
+        let text = b"{\"b\":[1],\"a\":\"\\n\"}";
+        let read = |text, count, nodes| {
+            let answer = loom_wire_bytes_json(text, count, nodes, 2, true, false);
+            assert!(answer.state == REFUSED || free(answer.id));
+            (answer.state, answer.length)
         };
-        assert_eq!(read(null_mut(), 6, place, 5), 0);
-        assert_eq!(read(text, 6, null_mut(), 5), 0);
-        assert_eq!(read(text, 6, place.wrapping_byte_add(1), 4), 0);
-        assert_eq!(read(place.cast(), 6, place, 5), 0);
-        assert_eq!(read(text, 5, place, 5), 0);
-        assert_eq!(read(text, 6, place, 3), 4);
-        assert_eq!(bytes, *b"[\"\\n\"]");
-        assert_eq!(read(bytes.as_mut_ptr(), 6, words.as_mut_ptr(), 5), 4);
-        assert_eq!(bytes, *b"[\"\nn\"]");
-        assert_eq!(words, [4, 23, 22, 2, 7]);
+        assert_eq!(read(null(), text.len(), 9), (REFUSED, 0));
+        assert_eq!(read(text.as_ptr(), text.len() - 1, 9), (REFUSED, 0));
+        assert_eq!(read(text.as_ptr(), text.len(), 3), (REFUSED, 0));
+        assert_eq!(read(text.as_ptr(), text.len(), 4), (DONE, 47));
     }
 
     #[test]
@@ -5012,13 +4993,10 @@ control_calls! {
     fn loom_shape_plan(count:usize,size:usize,next:u32) -> crate::page::merge::ShapePlan = Default::default(), crate::page::merge::shape_plan(count,size,next);
     fn loom_shape_recent(count:usize) -> usize = 0, crate::page::merge::recent_slot(count);
     fn loom_shape_pair_slot(occupied:usize,id:u32) -> usize = 0, crate::page::merge::pair_slot(occupied,id);
-    fn loom_list_lookup(inserted:usize,old:usize) -> u8 = 0, crate::page::merge::lookup_strategy(inserted,old);
-    fn loom_list_retention(matched:*mut isize,count:usize,removed:*mut isize,len:usize) -> usize = 0, {
-        if overlaps(matched,count,removed,len) { return 0; }
-        lend_written(matched,count,|m|lend_written(removed,len,|r|crate::page::merge::retention(m?,r?))).unwrap_or_default()
+    fn loom_list_merge(matched:*mut isize,count:usize,removed:*mut isize,old:usize,places:*mut isize,length:usize) -> usize = 0, {
+        if overlaps(matched,count,removed,old) || overlaps(matched,count,places,length) || overlaps(removed,old,places,length) { return 0; }
+        lend_written(matched,count,|m|lend_written(removed,old,|r|lend_written(places,length,|p|Some(crate::page::merge::merge(m?,r?,p?))))).unwrap_or_default()
     };
-    fn loom_list_patch_limit(old:usize,new:usize) -> usize = 0, crate::page::merge::patch_limit(old,new);
-    fn loom_list_placements(removed:*const isize,count:usize,pairs:*const isize,length:usize,output:*mut isize,capacity:usize) -> u32 = FAILED, fill_from_two((removed,count),(pairs,length),(output,capacity),crate::page::merge::placements);
     fn loom_color_short(mode:u64,head:u64,tail:u64,len:usize) -> u64 = u64::MAX, crate::page::color::short(mode,head,tail,len);
     fn loom_color_hex(value:u32) -> crate::page::color::Hex = Default::default(), crate::page::color::hex(value);
     fn loom_style_features(input:*const u8,len:usize) -> u16 = 0, lend(input,len,|b| b.map_or(0,crate::page::style::features));
