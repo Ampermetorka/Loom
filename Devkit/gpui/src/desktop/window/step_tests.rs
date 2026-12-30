@@ -2975,18 +2975,19 @@ fn decoded_batches_reach_the_fling_without_reentering_the_page() {
     let _guard = exclusive();
     let edges = Edges { furthest: 300., length: 90., bounces_at_start: false, bounces_at_end: false };
     let motion = Motion::fling(10., 0., 105., edges, 1., FlingCurve::Exponential).unwrap();
-    let answer = || {
+    let answer = |slow| {
         let mut key = [0u8; 16];
         let ask = loop {
             let ask = loom_frames_take_ask(key.as_mut_slice().into());
             if ask.kind != 3 { break ask; }
         };
         match ask.kind {
-            1 => loom_frames_opened(key[..ask.key_length as usize].into(), 16, 16, 60, 30, false),
+            1 => loom_frames_opened(key[..ask.key_length as usize].into(), 16, 16, if slow { 90 } else { 60 }, 30, false),
             2 => {
                 let mut pixels = Vec::new();
                 for at in 0..ask.count {
-                    let colour = [(ask.first + at * ask.step) as u8 * 4, 255, 0, 255];
+                    let index = if slow && ask.first == 0 { 0 } else { ask.first + at * ask.step };
+                    let colour = [(index * 4) as u8, 255, 0, 255];
                     pixels.extend(colour.repeat(ask.width as usize * ask.height as usize));
                 }
                 assert!(loom_frames_deliver(ask.request, ask.width * 4, pixels.as_slice().into()));
@@ -2996,23 +2997,29 @@ fn decoded_batches_reach_the_fling_without_reentering_the_page() {
         ask.kind == 2
     };
     let time = |tick: u32| 10.003 + f64::from(tick) / 90.;
-    let prepare = |key, is_dark| {
+    let prepare = |key, is_dark, slow| {
         let page = Page { document: key, open: |key, scale, flags| {
-            let id = open_emoji(&LOOP.replace("6b3a6c6f6f70", &format!("{key}3a6c6f6f70")), scale, flags);
+            let mode = if matches!(key, "69" | "6a" | "6b" | "6c") { "6f6e6365" } else { "6c6f6f70" };
+            let id = open_emoji(&LOOP.replace("6b3a6c6f6f70", &format!("{key}3a{mode}")), scale, flags);
             loom_frames_never_key(id, true);
             id
         }, is_dark, at: [0., 20., 1., 1.], ..PAGE };
         let mut stand = PageStand::new(page, 1.);
-        assert!(!answer());
+        assert!(!answer(slow));
         stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
         display_tick(&mut stand, 10.001);
-        assert!(answer());
+        assert!(answer(slow));
         stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
         display_tick(&mut stand, 10.002);
+        if slow { stand.0.repaint(); }
         stand
     };
-    for (actual, reference) in [("61", "62"), ("63", "64")] {
-        let mut stand = prepare(actual, actual == "63");
+    for (actual, reference, dark, slow) in [
+        ("61", "62", false, false), ("63", "64", true, false),
+        ("65", "66", false, true), ("67", "68", true, true),
+        ("69", "6a", false, true), ("6b", "6c", true, true),
+    ] {
+        let mut stand = prepare(actual, dark, slow);
         let last = SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.len() as usize);
         assert!(release_scroll(ScrollBand {
             generation: 7, items: 2..last, viewport: rect(0., 0., 120., 90.), prepared: 0. ..=300., origin: 0., motion,
@@ -3023,7 +3030,7 @@ fn decoded_batches_reach_the_fling_without_reentering_the_page() {
         let mut frames = Vec::new();
         let mut deliveries = 0;
         for tick in 1..=100 {
-            if answer() {
+            if (!slow || tick % 16 == 0) && answer(slow) {
                 deliveries += 1;
                 stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
             }
@@ -3033,18 +3040,18 @@ fn decoded_batches_reach_the_fling_without_reentering_the_page() {
         let end = stand.0.painted();
         assert_eq!(end, (start.0, start.1 + 100));
         assert_eq!(ADVANCED.get(), builds);
-        assert_eq!(deliveries, 8);
+        if slow { assert!(deliveries >= 5); } else { assert_eq!(deliveries, 8); }
         assert_eq!(scroll_sample(7), Some(motion.sample(time(100))));
         loom_frames_never_key(SPINS.get().unwrap().0, false);
         drop(stand);
-        let mut whole = prepare(reference, actual == "63");
+        let mut whole = prepare(reference, dark, slow);
         for (tick, actual) in (1..=100).zip(frames) {
-            answer();
+            if !slow || tick % 16 == 0 { answer(slow); }
             TEST_TIME.set(Some(time(tick)));
             whole.change(|p| p.at[1] = 20. - motion.sample(time(tick)).position as f32);
             whole.0.repaint();
             let differs = actual.iter().zip(whole.0.pixels()).filter(|(a, b)| **a != *b).count();
-            assert_eq!(differs, 0, "tick {tick}");
+            assert_eq!(differs, 0, "tick {tick}, reference {reference}");
         }
         loom_frames_never_key(SPINS.get().unwrap().0, false);
     }

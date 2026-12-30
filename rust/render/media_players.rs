@@ -225,12 +225,22 @@ impl MediaPlayers {
 
     pub(crate) fn retain_loops(&mut self, is_staged: impl Fn(u32) -> bool, mut play: impl FnMut(u32, frame_pictures::ResidentLoop, f64) -> bool) {
         let mut playing = HashSet::new();
-        self.retained = !self.moves && self.loops.iter().all(|&(id, cycle, in_view)| {
-            if !in_view && !is_staged(id) { return true; }
-            if !playing.insert(id) { return cycle.shared(); }
-            if self.reserved.contains_key(&cycle.address().1) { return play(id, cycle, f64::INFINITY); }
-            cycle.sample(0.).is_some_and(|(current, wait)| play(id, cycle, if current == id { wait } else { 0. }))
-        });
+        self.retained = true;
+        for &(id, cycle, in_view) in &self.loops {
+            if !in_view && !is_staged(id) { continue; }
+            self.retained &= if !playing.insert(id) {
+                cycle.shared()
+            } else if self.reserved.contains_key(&cycle.address().1) {
+                play(id, cycle, f64::INFINITY)
+            } else {
+                let wait = match cycle.sample(0.) {
+                    Some((current, wait)) if current == id => wait,
+                    Some(_) => 0.,
+                    None => f64::INFINITY,
+                };
+                play(id, cycle, wait)
+            };
+        }
     }
 
     pub fn moves(&self) -> bool {
