@@ -20,3 +20,66 @@ fn a_masked_group_inside_a_masked_group_gives_the_outer_mask_back() {
     assert_eq!(done.vector.nodes.len(), 5);
     assert_eq!(done.vector.clips.len(), 3);
 }
+
+#[test]
+fn a_referenced_viewport_applies_its_transform_after_fitting() {
+    let read = |kind: &str, transform: &str, usage: &str| {
+        let source = format!(
+            "<svg viewBox='0 0 100 100'><defs><{kind} id='tile' viewBox='0 0 10 10' {transform}><rect width='1' height='1'/></{kind}></defs><use href='#tile' {usage}/></svg>"
+        );
+        let out = compile(&source, &Limits::APP).unwrap();
+        assert!(out.warnings.is_empty(), "{source}: {:?}", out.warnings);
+        out.vector
+    };
+    let usage = "x='5' y='6' width='20' height='20'";
+    let mut wrong = Vec::new();
+    for kind in ["svg", "symbol"] {
+        let expected = read(kind, "", "x='8' y='10' width='20' height='20'");
+        assert_eq!(expected.transforms, [2.0, 0.0, 0.0, 2.0, 8.0, 10.0]);
+        for transform in ["transform='translate(3 4)'", "style='transform:translate(3px,4px)'"] {
+            let actual = read(kind, transform, usage);
+            if actual != expected {
+                wrong.push(format!("{kind} {transform}: {:?}", actual.transforms));
+            }
+        }
+        let untransformed = read(kind, "", usage);
+        assert_eq!(untransformed.transforms, [2.0, 0.0, 0.0, 2.0, 5.0, 6.0]);
+        assert_eq!(read(kind, "", "x='5' y='6' width='20' height='20' transform='translate(3 4)'"), expected);
+        let font = read(kind, "font-size='10'", "x='15' y='26' width='20' height='20'");
+        for transform in ["font-size='10' transform='translate(1em 2em)'", "style='font-size:10px;transform:translate(1em,2em)'"] {
+            let actual = read(kind, transform, usage);
+            if actual != font {
+                wrong.push(format!("{kind} {transform}: {:?}", actual.transforms));
+            }
+        }
+    }
+    let nested = read("svg", "x='2' y='3' transform='translate(3 4)'", usage);
+    let expected = read("svg", "x='2' y='3'", "x='8' y='10' width='20' height='20'");
+    if nested != expected {
+        wrong.push(format!("nested referenced SVG: {:?}", nested.transforms));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_referenced_viewport_transform_does_not_move_its_use_clip_or_lose_style() {
+    let read = |attrs: &str| {
+        let source = format!(
+            "<svg viewBox='0 0 100 100'><defs><clipPath id='clip'><rect width='12' height='12'/></clipPath><svg id='tile' viewBox='0 0 10 10' {attrs}><rect width='1' height='1'/></svg></defs><use href='#tile' x='5' y='6' width='20' height='20' clip-path='url(#clip)'/></svg>"
+        );
+        let out = compile(&source, &Limits::APP).unwrap();
+        assert!(out.warnings.is_empty(), "{source}: {:?}", out.warnings);
+        out.vector
+    };
+    for attrs in [
+        "transform='translate(3 4)' style='fill:red;opacity:.5'",
+        "style='fill:red;opacity:.5;transform:translate(3px,4px)'",
+    ] {
+        let vector = read(attrs);
+        assert_eq!(vector.nodes.len(), 3);
+        assert_eq!(vector.nodes[0].clip, 0);
+        assert_eq!(vector.nodes[1].opacity, 0.5);
+        assert_eq!(vector.nodes[2].fill, loom_svg::vector::Paint::Color(0xff00_00ff));
+        assert_eq!(vector.transforms, [1.0, 0.0, 0.0, 1.0, 5.0, 6.0, 2.0, 0.0, 0.0, 2.0, 3.0, 4.0], "{attrs}");
+    }
+}

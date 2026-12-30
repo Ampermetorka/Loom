@@ -4,7 +4,7 @@ use crate::attributes::{Attributes, Name};
 use crate::build::Builder;
 use crate::geometry::{Rect, Transform, max};
 use crate::path::PathSink;
-use crate::style::{Style, fraction, is_inherit, keyword};
+use crate::style::{Style, fraction, is_inherit, keyword, resolve_font_size};
 use crate::transform::{aspect, fit};
 use crate::vector::{Clip, Node, Paint, Verb};
 use crate::walk::{Group, Masked, Task, Visit};
@@ -757,13 +757,30 @@ impl<'a> Builder<'a> {
                     geometry.set(key, value.clone());
                 }
             }
+            let turn = own.get(Name::Transform).map(|_| {
+                let saved = self.font_size;
+                self.font_size = own
+                    .get(Name::FontSize)
+                    .and_then(|v| resolve_font_size(v, style.font_size, self.root_font_size))
+                    .unwrap_or(style.font_size);
+                let turn = self.transform(&own);
+                self.font_size = saved;
+                turn
+            });
             let Some((fit, shown)) = self.nested_viewport(target, &geometry) else {
                 return Ok(());
             };
-            content = fit;
+            content = turn.map_or(fit, |turn| fit.then(turn));
             visible = shown;
             let children = self.tree[target].children.clone();
-            let mut attrs = (*self.tree[target].attrs).clone();
+            let mut attrs = if turn.is_some() {
+                // The inline declarations are already resolved; do not apply their transform again.
+                let mut attrs = (*own).clone();
+                attrs.remove(Name::Style);
+                attrs
+            } else {
+                (*self.tree[target].attrs).clone()
+            };
             attrs.remove(Name::Transform);
             attrs.remove(Name::ViewBox);
             if name == "symbol" {
