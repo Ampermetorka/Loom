@@ -246,9 +246,10 @@ fn ligature_parts_use_the_shaper_advances_between_letters() {
         rtl: true,
         count: 1,
     };
-    let first = Letter::from_glyph(2..3, 3, [30., 22.], glyph, Some(3));
-    let second = Letter::from_glyph(3..4, 4, [22., 13.], glyph, None);
-    let only = Letter::from_glyph(2..3, 3, [30., 13.], glyph, None);
+    let x = |byte: usize| [30., 22., 13.][byte - 3];
+    let first = Letter::from_glyph(2..3, 3..4, x, glyph, Some(3));
+    let second = Letter::from_glyph(3..4, 4..5, x, glyph, None);
+    let only = Letter::from_glyph(2..3, 3..5, x, glyph, None);
     assert_eq!((first.leading, first.trailing), (30., 22.));
     assert_eq!((second.leading, second.trailing), (22., 12.));
     assert_eq!((only.leading, only.trailing), (32., 12.));

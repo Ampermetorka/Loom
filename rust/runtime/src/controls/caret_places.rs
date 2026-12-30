@@ -28,22 +28,22 @@ pub struct GlyphEdges {
 impl Letter {
     pub fn from_glyph(
         units: Range<usize>,
-        byte: usize,
-        advances: [f64; 2],
+        bytes: Range<usize>,
+        x: impl Fn(usize) -> f64,
         glyph: GlyphEdges,
         following_glyph: Option<usize>,
     ) -> Self {
         let ligature = following_glyph == Some(glyph.byte);
-        let alone = glyph.byte == byte && glyph.count > 0 && !ligature;
+        let alone = glyph.byte == bytes.start && glyph.count > 0 && !ligature;
         let leading = if !alone {
-            advances[0]
+            x(bytes.start)
         } else if glyph.rtl {
             glyph.right
         } else {
             glyph.left
         };
         let trailing = if ligature {
-            advances[1]
+            x(bytes.end)
         } else if glyph.rtl {
             glyph.left
         } else {
@@ -428,7 +428,7 @@ impl FieldText<'_> {
                 let (from, units) = (byte, unit..unit + character.encode_utf16().count());
                 (byte, unit) = (byte + character.len(), units.end);
                 let following = (byte < last).then(|| glyph(byte));
-                let letter = Letter::from_glyph(units, from, [x(from), x(byte)], edges, following.map(|next| next.byte));
+                let letter = Letter::from_glyph(units, from..byte, &x, edges, following.map(|next| next.byte));
                 edges = following.unwrap_or(edges);
                 letter
             })

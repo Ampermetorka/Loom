@@ -1351,3 +1351,17 @@ fn the_arrows_walk_random_texts_once_and_back_the_same_way() {
             .join("\n")
     );
 }
+
+#[test]
+fn a_key_in_a_very_long_text_is_answered_at_once() {
+    let _guard = exclusive();
+    for (modifiers, piece, count) in [("", "שלום ", 20_000), (".lineLimit(8)", "hi 😀\n", 60_000)] {
+        let text = piece.repeat(count);
+        let seat = Seat::open("TextField", modifiers, 300., &text, false);
+        let started = std::time::Instant::now();
+        let rows = seat.rows();
+        let spent = started.elapsed();
+        assert!(spent.as_secs() < 2, "{modifiers} {spent:?}");
+        assert_eq!(rows.rows.last().unwrap().units.end, units(&text));
+    }
+}

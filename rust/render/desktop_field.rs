@@ -86,9 +86,14 @@ impl Laid {
     }
 
     fn all_rows(&self, shown: &str, prefix: usize) -> Rows {
-        let starts = typed_lines(&self.rows, self.area).into_iter().map(|line| line.start as u32);
-        let rows = FieldLines::paragraph_directions(shown, starts).enumerate().map(|(row, rtl)| self.row(row, shown, prefix, rtl).0).collect();
-        Rows { rows, area: self.area }
+        let lines = typed_lines(&self.rows, self.area);
+        let directions = FieldLines::paragraph_directions(shown, lines.iter().map(|line| line.start as u32));
+        let mut start = Start { byte: prefix, unit: 0 };
+        let rows = directions.enumerate().map(|(row, right_to_left)| {
+            start = start.moved(shown, lines[row].start);
+            self.row(row, &lines[row..], shown, start, right_to_left).0
+        });
+        Rows { rows: rows.collect(), area: self.area }
     }
 
     fn top(&self, row: usize) -> f64 {
@@ -99,9 +104,8 @@ impl Laid {
         self.rows.first().map_or(0., |row| f64::from(text::loom_text_ascent(row.block)) + f64::from(text::loom_text_descent(row.block)))
     }
 
-    fn row(&self, row: usize, shown: &str, prefix: usize, right_to_left: bool) -> (TypedRow, Vec<Letter>, bool) {
-        let lines = typed_lines(&self.rows[row..self.rows.len().min(row + 2)], self.area);
-        let (units, letters) = lay(shown, prefix, self.rows[row], lines[0].start..lines[0].end);
+    fn row(&self, row: usize, lines: &[Line], shown: &str, start: Start, right_to_left: bool) -> (TypedRow, Vec<Letter>, bool) {
+        let (units, letters) = lay(shown, start, self.rows[row], lines[0].end);
         let continued = lines.get(1).is_some_and(|next| next.start == lines[0].end)
             && !shown
                 .get(..lines[0].end)
@@ -139,9 +143,10 @@ pub(in crate::desktop) fn laid_spot(
     Laid::focused(layout, |laid, shown, prefix| {
         let distance = |row: &usize| (laid.top(*row) + laid.height() / 2. - point.y).abs();
         let nearest = (0..laid.rows.len()).min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
-        let start = typed_lines(&laid.rows[nearest..=nearest], laid.area)[0].start as u32;
-        let right_to_left = FieldLines::paragraph_directions(shown, std::iter::once(start)).next()?;
-        let (row, letters, continued) = laid.row(nearest, shown, prefix, right_to_left);
+        let lines = typed_lines(&laid.rows[nearest..laid.rows.len().min(nearest + 2)], laid.area);
+        let right_to_left = FieldLines::paragraph_directions(shown, std::iter::once(lines[0].start as u32)).next()?;
+        let start = Start { byte: prefix, unit: 0 }.moved(shown, lines[0].start);
+        let (row, letters, continued) = laid.row(nearest, &lines, shown, start, right_to_left);
         let is_over = |letter: &&Letter| (letter.leading.min(letter.trailing)..letter.leading.max(letter.trailing)).contains(&point.x);
         if word && let Some(letter) = letters.iter().find(is_over) {
             return Some(Caret {
@@ -191,36 +196,49 @@ pub(in crate::desktop) fn drawn<T>(layout: &PageLayout, edit: &TextEdit, read: i
     })
 }
 
-fn lay(shown: &str, prefix: usize, row: TextLine, bytes: Range<usize>) -> (Range<usize>, Vec<Letter>) {
-    let end = shown.len();
-    let start = bytes.start.clamp(prefix, end);
-    let line = shown.get(start..bytes.end.clamp(start, end)).unwrap_or_default();
+#[derive(Clone, Copy)]
+struct Start {
+    byte: usize,
+    unit: usize,
+}
+
+impl Start {
+    fn moved(self, shown: &str, byte: usize) -> Self {
+        let byte = byte.min(shown.len()).max(self.byte);
+        let passed = shown.get(self.byte..byte).map_or(0, |text| text.encode_utf16().count());
+        Self { byte, unit: self.unit + passed }
+    }
+}
+
+fn lay(shown: &str, start: Start, row: TextLine, end: usize) -> (Range<usize>, Vec<Letter>) {
+    let line = shown.get(start.byte..end.min(shown.len()).max(start.byte)).unwrap_or_default();
     let line = line.trim_end_matches(LINE_BREAKS);
-    let last = start + line.len();
-    let units = shown.get(prefix..start).map_or(0, |before| before.encode_utf16().count());
-    let unit = |byte: usize| units + line[..byte - start].encode_utf16().count();
+    let last = start.byte + line.len();
     let x = |byte: usize| f64::from(row.x + text::loom_text_x(row.block, row.line, byte as u32));
+    let glyph = |byte: usize| {
+        let glyph = text::loom_text_glyph(row.block, row.line, byte as u32);
+        GlyphEdges {
+            byte: glyph.start as usize,
+            left: f64::from(row.x + glyph.left),
+            right: f64::from(row.x + glyph.right),
+            rtl: glyph.backwards,
+            count: glyph.glyphs as usize,
+        }
+    };
     let mut at = start;
+    let mut edges = glyph(at.byte);
     let letters = clusters(line)
         .into_iter()
         .map(|next| {
-            let next = start + next;
-            let glyph = text::loom_text_glyph(row.block, row.line, at as u32);
-            let following = (next < last)
-                .then(|| text::loom_text_glyph(row.block, row.line, next as u32).start as usize);
-            let edges = GlyphEdges {
-                byte: glyph.start as usize,
-                left: f64::from(row.x + glyph.left),
-                right: f64::from(row.x + glyph.right),
-                rtl: glyph.backwards,
-                count: glyph.glyphs as usize,
-            };
-            let letter = Letter::from_glyph(unit(at)..unit(next), at, [x(at), x(next)], edges, following);
+            let next = at.moved(shown, start.byte + next);
+            let following = (next.byte < last).then(|| glyph(next.byte));
+            let letter = Letter::from_glyph(at.unit..next.unit, at.byte..next.byte, x, edges, following.map(|glyph| glyph.byte));
             at = next;
+            edges = following.unwrap_or(edges);
             letter
         })
         .collect();
-    (unit(start)..unit(last), letters)
+    (start.unit..at.unit, letters)
 }
 
 const MISSPELLED: Rgba = [1., 59. / 255., 48. / 255., 1.];
