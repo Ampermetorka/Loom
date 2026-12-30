@@ -9,7 +9,7 @@ const BODY_LIMIT: usize = 64 << 10;
 const COUNT_LIMIT: usize = 64;
 const TRIGGER: &str = "trigger_description";
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Shortcut {
     pub id: String,
     pub trigger: Option<String>,

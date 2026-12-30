@@ -63,9 +63,7 @@ struct Session {
     opened: Receiver<String>,
 }
 
-extern "C" fn event(_: u32, _: u32, _: u32, _: char_p::Raw) {}
-
-extern "C" fn located(_: char_p::Raw, _: super::LoomLocation) {}
+extern "C" fn event(_: super::LoomPortalEvent) {}
 
 fn session(test: &str, program: bool) -> Option<Session> {
     let Some(folder) = env::var_os("LOOM_OPEN_FOLDER") else {
@@ -162,7 +160,7 @@ fn only_links_and_documents_pass() {
 #[ignore = "requires dbus-run-session"]
 fn without_a_portal_links_and_files_go_to_xdg_open() {
     let Some(session) = session("without_a_portal_links_and_files_go_to_xdg_open", true) else { return };
-    assert!(loom_portal_connect(event, located));
+    assert!(loom_portal_connect(event));
     for link in [LINK, "HTTP://example.org", "mailto:a@example.org"] {
         assert!(open_uri(link), "{link}");
         assert_eq!(session.next(), format!("1 {link}"));
@@ -181,7 +179,7 @@ fn without_a_portal_links_and_files_go_to_xdg_open() {
 #[ignore = "requires dbus-run-session"]
 fn other_schemes_are_not_handed_over() {
     let Some(session) = session("other_schemes_are_not_handed_over", true) else { return };
-    assert!(loom_portal_connect(event, located));
+    assert!(loom_portal_connect(event));
     for link in ["--help", "-https://example.org", "file:///etc/passwd", "javascript:alert(1)", "smb://host/share", "https://a\nb", "example.org"] {
         assert!(!open_uri(link), "{link}");
     }
@@ -192,7 +190,7 @@ fn other_schemes_are_not_handed_over() {
 #[ignore = "requires dbus-run-session"]
 fn a_path_that_begins_with_a_dash_is_not_opened() {
     let Some(session) = session("a_path_that_begins_with_a_dash_is_not_opened", true) else { return };
-    assert!(loom_portal_connect(event, located));
+    assert!(loom_portal_connect(event));
     write(&session.folder.join("-photo.jpg"), 0o644);
     assert!(!open_file("-photo.jpg", false));
     assert!(!open_file("-photo.jpg", true));
@@ -203,7 +201,7 @@ fn a_path_that_begins_with_a_dash_is_not_opened() {
 #[ignore = "requires dbus-run-session"]
 fn a_desktop_entry_is_not_opened() {
     let Some(session) = session("a_desktop_entry_is_not_opened", true) else { return };
-    assert!(loom_portal_connect(event, located));
+    assert!(loom_portal_connect(event));
     let entry = session.folder.join("Invoice.DeskTop");
     write(&entry, 0o644);
     let link = session.folder.join("photo.jpg");
@@ -217,7 +215,7 @@ fn a_desktop_entry_is_not_opened() {
 #[ignore = "requires dbus-run-session"]
 fn a_file_with_the_execute_bit_is_not_opened() {
     let Some(session) = session("a_file_with_the_execute_bit_is_not_opened", true) else { return };
-    assert!(loom_portal_connect(event, located));
+    assert!(loom_portal_connect(event));
     for (name, mode) in [("owner.sh", 0o744), ("group", 0o654), ("others.txt", 0o645)] {
         let file = session.folder.join(name);
         write(&file, mode);
@@ -230,7 +228,7 @@ fn a_file_with_the_execute_bit_is_not_opened() {
 #[ignore = "requires dbus-run-session"]
 fn without_xdg_open_the_opening_fails_as_before() {
     let Some(_session) = session("without_xdg_open_the_opening_fails_as_before", false) else { return };
-    assert!(loom_portal_connect(event, located));
+    assert!(loom_portal_connect(event));
     assert!(!open_uri(LINK));
 }
 
@@ -238,7 +236,7 @@ fn without_xdg_open_the_opening_fails_as_before() {
 #[ignore = "requires dbus-run-session"]
 fn the_finished_program_is_collected() {
     let Some(session) = session("the_finished_program_is_collected", true) else { return };
-    assert!(loom_portal_connect(event, located));
+    assert!(loom_portal_connect(event));
     assert!(open_uri(LINK));
     session.next();
     let children = || {
@@ -261,7 +259,7 @@ fn the_finished_program_is_collected() {
 fn a_portal_without_open_uri_leaves_it_to_xdg_open() {
     let Some(session) = session("a_portal_without_open_uri_leaves_it_to_xdg_open", true) else { return };
     let _portal = Builder::session().unwrap().name(SERVICE).unwrap().serve_at(PATH, Screenshot).unwrap().build().unwrap();
-    assert!(loom_portal_connect(event, located));
+    assert!(loom_portal_connect(event));
     assert!(open_uri(LINK));
     assert_eq!(session.next(), format!("1 {LINK}"));
 }
@@ -271,7 +269,7 @@ fn a_portal_without_open_uri_leaves_it_to_xdg_open() {
 fn a_portal_that_answers_or_refuses_keeps_the_link() {
     let Some(session) = session("a_portal_that_answers_or_refuses_keeps_the_link", true) else { return };
     let _portal = serve(OpenUri(None));
-    assert!(loom_portal_connect(event, located));
+    assert!(loom_portal_connect(event));
     assert!(open_uri(LINK));
     assert!(!open_uri("https://example.org/refused"));
     session.nothing_before_the_sentinel();
@@ -282,7 +280,7 @@ fn a_portal_that_answers_or_refuses_keeps_the_link() {
 fn a_late_portal_does_not_open_the_link_twice() {
     let Some(session) = session("a_late_portal_does_not_open_the_link_twice", true) else { return };
     let _portal = serve(OpenUri(Some(Duration::from_secs(5))));
-    assert!(loom_portal_connect(event, located));
+    assert!(loom_portal_connect(event));
     assert!(!open_uri(LINK));
     session.nothing_before_the_sentinel();
 }
@@ -322,7 +320,7 @@ fn thread_children() -> Vec<String> {
 fn a_portal_that_systemd_cannot_start_leaves_it_to_xdg_open() {
     let Some(session) = session("a_portal_that_systemd_cannot_start_leaves_it_to_xdg_open", true) else { return };
     let _portal = Builder::session().unwrap().name(SERVICE).unwrap().serve_at(PATH, FailedUnit).unwrap().build().unwrap();
-    assert!(loom_portal_connect(event, located));
+    assert!(loom_portal_connect(event));
     assert!(open_uri(LINK));
     assert_eq!(session.next(), format!("1 {LINK}"));
 }

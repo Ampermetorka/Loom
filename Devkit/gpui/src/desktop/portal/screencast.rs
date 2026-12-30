@@ -4,7 +4,7 @@ pub const INTERFACE: &str = "org.freedesktop.portal.ScreenCast";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const BODY_LIMIT: usize = 4 << 10;
 
-pub async fn source_types(connection: &zbus::Connection, generation: u64) -> Option<u32> {
+pub async fn source_types(connection: zbus::Connection) -> Option<u32> {
     let message = connection
         .call_method(
             Some(super::SERVICE),
@@ -15,17 +15,7 @@ pub async fn source_types(connection: &zbus::Connection, generation: u64) -> Opt
         )
         .await
         .ok()?;
-    let header = message.header();
-    let sender = header.sender()?.as_str();
-    let current = super::portal(|p| {
-        p.owner_generation == generation
-            && p.owner == sender
-            && p.connection.unique_name() == connection.unique_name()
-    })?;
-    if !current {
-        return None;
-    }
-    read(&message)
+    super::genuine(&message).then(|| read(&message)).flatten()
 }
 
 fn read(message: &Message) -> Option<u32> {

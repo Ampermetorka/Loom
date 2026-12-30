@@ -4,7 +4,7 @@ use zbus::{message::Message, zvariant::Value};
 pub const INTERFACE: &str = "org.freedesktop.portal.NetworkMonitor";
 const BODY_LIMIT: usize = 4 << 10;
 
-pub async fn status(connection: &zbus::Connection, generation: u64) -> Option<(bool, bool, u32)> {
+pub async fn status(connection: zbus::Connection) -> Option<(bool, bool, u32)> {
     let message = connection
         .call_method(
             Some(super::SERVICE),
@@ -15,10 +15,7 @@ pub async fn status(connection: &zbus::Connection, generation: u64) -> Option<(b
         )
         .await
         .ok()?;
-    if !super::current(connection, generation, &message) {
-        return None;
-    }
-    read(&message)
+    super::genuine(&message).then(|| read(&message)).flatten()
 }
 
 fn read(message: &Message) -> Option<(bool, bool, u32)> {
@@ -100,12 +97,8 @@ mod tests {
 
 #[cfg(test)]
 mod session_tests {
-    use super::super::{
-        LoomLocation, PATH, SERVICE, loom_portal_connect, loom_portal_network,
-        loom_portal_network_observe, portal,
-    };
+    use super::super::{Event, Kind, PATH, SERVICE, bus, connect, listen, loom_portal_network, portal};
     use futures::channel::oneshot;
-    use safer_ffi::prelude::char_p;
     use std::{
         collections::HashMap,
         env,
@@ -160,19 +153,19 @@ mod session_tests {
         }
     }
 
-    extern "C" fn event(_: u32, _: u32, _: u32, _: char_p::Raw) {}
-
-    extern "C" fn changed() {
-        record(Received::Changed);
+    fn told(event: Event) {
+        let status = event.network;
+        let known = (event.code == 0).then_some((status.available, status.metered, status.connectivity));
+        match event.kind {
+            Kind::NetworkChanged => record(Received::Changed),
+            Kind::Replied => record(Received::Reply(event.id, known)),
+            _ => {}
+        }
     }
 
-    extern "C" fn located(_: char_p::Raw, _: LoomLocation) {}
-
-    extern "C" fn reply(id: u32, known: bool, available: bool, metered: bool, connectivity: u32) {
-        record(Received::Reply(
-            id,
-            known.then_some((available, metered, connectivity)),
-        ));
+    fn start() {
+        listen(Arc::new(told));
+        connect(bus::session().unwrap()).unwrap();
     }
 
     struct Session {
@@ -231,22 +224,22 @@ mod session_tests {
             return;
         };
         let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        loom_portal_network(16, reply);
+        listen(Arc::new(told));
+        loom_portal_network(16);
         assert_eq!(next(), Received::Reply(16, None));
-        assert!(!loom_portal_network_observe(changed));
-        assert!(loom_portal_connect(event, located));
+        start();
         let signals = portal(|p| std::mem::take(&mut p.network_signals)).unwrap();
-        assert!(!loom_portal_network_observe(changed));
-        assert_eq!(portal(|p| p.network_changed.is_none()), Some(true));
-        loom_portal_network(23, reply);
+        service
+            .emit_signal(None::<&str>, PATH, super::INTERFACE, "changed", &())
+            .unwrap();
+        loom_portal_network(23);
         assert_eq!(next(), Received::Reply(23, Some((true, false, 4))));
         portal(|p| p.network_signals = signals);
-        assert!(loom_portal_network_observe(changed));
 
         service
             .emit_signal(None::<&str>, PATH, super::INTERFACE, "changed", &true)
             .unwrap();
-        loom_portal_network(17, reply);
+        loom_portal_network(17);
         assert_eq!(next(), Received::Reply(17, Some((true, false, 4))));
 
         *state.lock().unwrap() = Some((true, true, 3));
@@ -254,11 +247,11 @@ mod session_tests {
             .emit_signal(None::<&str>, PATH, super::INTERFACE, "changed", &())
             .unwrap();
         assert_eq!(next(), Received::Changed);
-        loom_portal_network(18, reply);
+        loom_portal_network(18);
         assert_eq!(next(), Received::Reply(18, Some((true, true, 3))));
 
         *state.lock().unwrap() = None;
-        loom_portal_network(19, reply);
+        loom_portal_network(19);
         assert_eq!(next(), Received::Reply(19, None));
 
         *state.lock().unwrap() = Some((false, false, 1));
@@ -266,17 +259,17 @@ mod session_tests {
         assert_eq!(next(), Received::Changed);
         service.request_name(SERVICE).unwrap();
         assert_eq!(next(), Received::Changed);
-        loom_portal_network(20, reply);
+        loom_portal_network(20);
         assert_eq!(next(), Received::Reply(20, Some((false, false, 1))));
 
         let (resume, wait) = oneshot::channel();
         *delay.lock().unwrap() = Some(wait);
-        loom_portal_network(21, reply);
+        loom_portal_network(21);
         assert_eq!(next(), Received::Started);
         assert_eq!(next(), Received::Reply(21, None));
         resume.send(()).unwrap();
         *state.lock().unwrap() = Some((true, false, 1));
-        loom_portal_network(22, reply);
+        loom_portal_network(22);
         assert_eq!(next(), Received::Reply(22, Some((true, false, 1))));
     }
 
@@ -292,19 +285,18 @@ mod session_tests {
             return;
         };
         let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(loom_portal_connect(event, located));
-        assert!(loom_portal_network_observe(changed));
+        start();
         let (resume, wait) = oneshot::channel();
         *monitor.delay.lock().unwrap() = Some(wait);
-        loom_portal_network(1, reply);
+        loom_portal_network(1);
         assert_eq!(next(), Received::Started);
         assert!(service.release_name(SERVICE).unwrap());
+        assert_eq!(next(), Received::Reply(1, None));
         assert_eq!(next(), Received::Changed);
         service.request_name(SERVICE).unwrap();
         assert_eq!(next(), Received::Changed);
         resume.send(()).unwrap();
-        assert_eq!(next(), Received::Reply(1, None));
-        loom_portal_network(2, reply);
+        loom_portal_network(2);
         assert_eq!(next(), Received::Reply(2, Some((true, false, 4))));
     }
 }

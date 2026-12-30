@@ -11,15 +11,7 @@ pub const MISSING: [&str; 5] = [
     "org.freedesktop.DBus.Error.UnknownMethod",
 ];
 
-pub fn finish(event: super::Event, id: u32, message: Option<&Message>) {
-    let (code, proxies) = outcome(message);
-    for proxy in proxies {
-        super::emit(event, 14, id, 0, &proxy);
-    }
-    super::emit(event, 15, id, code, "");
-}
-
-fn outcome(message: Option<&Message>) -> (u32, Vec<String>) {
+pub fn outcome(message: Option<&Message>) -> (u32, Vec<String>) {
     let Some(message) = message else { return (FAILED, Vec::new()) };
     if message.message_type() == Type::Error {
         let missing = message.header().error_name().is_some_and(|name| MISSING.contains(&name.as_str()));

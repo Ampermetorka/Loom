@@ -12,30 +12,20 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
     private static var current: HostPortalBus? { lock.withLock { connected } }
 
     private let lock = NSLock()
-    private let sending = NSLock()
     private var name = ""
-    private let replies = HostReplies<String?>()
-    private var choosers: [UInt32: String] = [:]
+    private let replies = HostReplies<LoomPortalEvent>()
     private let responses = Listeners<PortalFileChooserResponse>()
     private let answers = Listeners<UInt32>()
     private let places = Listeners<PortalLocationUpdate>()
     private let closures = Listeners<Void>()
     private let losses = HostObservers()
-    private let readers = HostReplies<PortalAppearanceSnapshot?>()
     private let observers = HostEventObservers<PortalAppearanceSignal>()
     private let contrastObservers = HostObservers()
     private var hasHighContrast = false
-    private let networkReaders = HostReplies<PortalNetworkStatus?>()
     private let networkObservers = HostObservers()
-    private let lookups = HostReplies<PortalProxyReply>()
-    private var proxies: [UInt32: [String]] = [:]
-    private let screenCastReaders = HostReplies<UInt32?>()
     private let bindings = Listeners<PortalShortcutResponse>()
     private let signals = HostEventObservers<PortalShortcutSignal>()
     private let warnings = HostEventObservers<UInt8>()
-    private var uris: [String] = []
-    private var shortcuts: [PortalBoundShortcut] = []
-    private var answer: (session: String?, shortcuts: [PortalBoundShortcut]?)
     private var isConnected = false
 
     init() {}
@@ -45,11 +35,7 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
             if let connected { return connected.lock.withLock({ connected.isConnected }) ? connected : nil }
             let bus = HostPortalBus()
             connected = bus
-            guard loom_portal_connect({ kind, id, code, text in
-                HostPortalBus.current?.receive(kind, id: id, code: code, text: String(cString: text))
-            }, { session, place in
-                HostPortalBus.current?.places.notify((String(cString: session), PortalLocationUpdate(place)))
-            }) else {
+            guard loom_portal_connect({ HostPortalBus.current?.receive($0) }) else {
                 connected = nil
                 return nil
             }
@@ -97,38 +83,49 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
     }
 
     public func send(_ request: PortalFileChooserRequest, reply: @escaping (String?) -> Void) {
-        guard let id = expect(request, reply) else { return reply(nil) }
-        sending.withLock {
-            for (name, option) in request.options {
-                switch option {
-                case let .string(text): loom_portal_text(name, text)
-                case let .flag(on): loom_portal_flag(name, on)
-                case let .path(bytes): loom_portal_path(name, String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self))
-                case let .filters(filters): filters.forEach(add)
+        let rows = request.options.flatMap { name, option -> [(kind: LoomPortalOptionKind, name: String, text: String, flag: Bool)] in
+            switch option {
+            case let .string(text): return [(.text, name, text, false)]
+            case let .flag(on): return [(.flag, name, "", on)]
+            case let .path(bytes): return [(.path, name, String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self), false)]
+            case let .filters(filters):
+                return filters.flatMap { filter in
+                    [(.filter, filter.name, "", false)] + filter.rules.map {
+                        switch $0 {
+                        case let .glob(pattern): (.glob, "", pattern, false)
+                        case let .mimeType(type): (.mimeType, "", type, false)
+                        }
+                    }
                 }
             }
-            loom_portal_send(id, request.method.rawValue, request.parent, request.title)
         }
+        let id = expect(reply)
+        func post(_ options: [LoomPortalOption]) {
+            guard options.count < rows.count else {
+                return loom_portal_post(id, request.method.rawValue, request.parent, request.title, options, options.count)
+            }
+            let row = rows[options.count]
+            row.name.withCString { name in
+                row.text.withCString { post(options + [LoomPortalOption(kind: row.kind, name: name, text: $0, flag: row.flag)]) }
+            }
+        }
+        post([])
     }
 
     public func createSession(token: String, accuracy: UInt32, reply: @escaping (String?) -> Void) {
-        guard let id = expect(reply) else { return reply(nil) }
-        loom_portal_create_session(id, token, accuracy)
+        loom_portal_create_session(expect(reply), token, accuracy)
     }
 
     public func start(session: String, token: String, reply: @escaping (String?) -> Void) {
-        guard let id = expect(reply) else { return reply(nil) }
-        loom_portal_start_session(id, session, token)
+        loom_portal_start_session(expect(reply), session, token)
     }
 
     public func inhibitIdle(token: String, reason: String, reply: @escaping (String?) -> Void) {
-        guard let id = expect(reply) else { return reply(nil) }
-        loom_portal_inhibit(id, token, reason)
+        loom_portal_inhibit(expect(reply), token, reason)
     }
 
     public func accessCamera(token: String, reply: @escaping (String?) -> Void) {
-        guard let id = expect(reply) else { return reply(nil) }
-        loom_portal_access_camera(id, token)
+        loom_portal_access_camera(expect(reply), token)
     }
 
     public func makeGlobalShortcuts(sessionEvents: DesktopSessionEvents) -> PortalGlobalShortcuts {
@@ -136,85 +133,38 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
     }
 
     public func createSession(token: String, sessionToken: String, reply: @escaping (String?) -> Void) {
-        guard let id = expect(reply) else { return reply(nil) }
-        loom_portal_create_shortcuts(id, token, sessionToken)
+        loom_portal_create_shortcuts(expect(reply), token, sessionToken)
     }
 
     public func bind(session: String, shortcut: PortalShortcut, parent: String, token: String, reply: @escaping (String?) -> Void) {
-        guard let id = expect(reply) else { return reply(nil) }
-        loom_portal_bind_shortcut(id, session, shortcut.id, shortcut.description, shortcut.preferredTrigger ?? "", parent, token)
+        loom_portal_bind_shortcut(expect(reply), session, shortcut.id, shortcut.description, shortcut.preferredTrigger ?? "", parent, token)
     }
 
     public func readNetworkStatus(_ reply: @escaping (PortalNetworkStatus?) -> Void) {
-        guard let id = expectNetwork(reply) else { return reply(nil) }
-        loom_portal_network(id) { id, known, available, metered, connectivity in
-            guard let bus = HostPortalBus.current else { return }
-            bus.networkReaders.answer(id, known ? PortalNetworkStatus(isAvailable: available, isMetered: metered, connectivity: connectivity) : nil)
+        loom_portal_network(replies.add { event in
+            reply(event.code == 0 ? PortalNetworkStatus(event.network) : nil)
             HostMainQueue.wake()
-        }
+        })
     }
-
-    func expectNetwork(_ reply: @escaping (PortalNetworkStatus?) -> Void) -> UInt32? {
-        lock.withLock { isConnected ? networkReaders.add(reply) : nil }
-    }
-
-    var networkReaderCount: Int { networkReaders.count }
 
     public func availableSourceTypes(reply: @escaping (UInt32?) -> Void) {
-        guard let id = expectScreenCast(reply) else { return reply(nil) }
-        loom_portal_screencast(id) { id, known, types in
-            guard let bus = HostPortalBus.current else { return }
-            bus.screenCastReaders.answer(id, known ? types : nil)
+        loom_portal_screencast(replies.add { event in
+            reply(event.code == 0 ? event.value : nil)
             HostMainQueue.wake()
-        }
+        })
     }
-
-    func expectScreenCast(_ reply: @escaping (UInt32?) -> Void) -> UInt32? {
-        lock.withLock { isConnected ? screenCastReaders.add(reply) : nil }
-    }
-
-    var screenCastReaderCount: Int { screenCastReaders.count }
 
     public func onNetworkChange(_ handler: @escaping () -> Void) -> PlatformObservation {
-        guard loom_portal_network_observe({ HostPortalBus.current?.networkObservers.notify() }) else { return PlatformBlockObservation {} }
-        return networkObservers.add(handler)
+        networkObservers.add(handler)
     }
 
     public func lookUpProxies(for uri: String, _ reply: @escaping @Sendable (PortalProxyReply) -> Void) {
-        guard let id = expectProxies(reply) else { return reply(.failed) }
-        loom_portal_proxies(id, uri)
-    }
-
-    func expectProxies(_ reply: @escaping @Sendable (PortalProxyReply) -> Void) -> UInt32? {
-        lock.withLock { isConnected ? lookups.add(reply) : nil }
+        loom_portal_proxies(replies.add { reply($0.code == 0 ? .proxies($0.texts) : $0.code == 1 ? .missing : .failed) }, uri)
     }
 
     public func read(_ reply: @escaping (PortalAppearanceSnapshot?) -> Void) {
-        guard let id = expectAppearance(reply) else { return reply(nil) }
-        loom_portal_appearance(id) { id, found, appearance in
-            guard let bus = HostPortalBus.current else { return }
-            bus.finishAppearance(id: id, found: found, snapshot: found ? PortalAppearanceSnapshot(appearance) : nil, highContrast: appearance.high_contrast)
-        }
+        loom_portal_appearance(replies.add { reply($0.code == 0 ? PortalAppearanceSnapshot($0.appearance) : nil) })
     }
-
-    func finishAppearance(id: UInt32, found: Bool, snapshot: PortalAppearanceSnapshot?, highContrast: Bool) {
-        let finished: ((PortalAppearanceSnapshot?) -> Void, Bool)? = lock.withLock {
-            guard isConnected, let reply = readers.remove(id) else { return nil }
-            let contrast = found && highContrast
-            let changed = hasHighContrast != contrast
-            hasHighContrast = contrast
-            return (reply, changed)
-        }
-        guard let (reply, changed) = finished else { return }
-        if changed { contrastObservers.notify() }
-        reply(found ? snapshot : nil)
-    }
-
-    func expectAppearance(_ reply: @escaping (PortalAppearanceSnapshot?) -> Void) -> UInt32? {
-        lock.withLock { isConnected ? readers.add(reply) : nil }
-    }
-
-    var appearanceReaderCount: Int { readers.count }
 
     public func observe(_ handler: @escaping (PortalAppearanceSignal) -> Void) -> PlatformObservation {
         observers.add(handler)
@@ -222,47 +172,19 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
 
     public func close(handle: String) { loom_portal_close(handle) }
     public func close(request: String) { loom_portal_close(request) }
-    public func close(session: String) { loom_portal_close_session(session) }
+    public func close(session: String) { loom_portal_close(session) }
 
     public func openURI(_ uri: String) -> Bool { loom_portal_open_uri(uri) }
     public func openFile(_ path: String) -> Bool { loom_portal_open_file(path, false) }
     public func openDirectory(containing path: String) { _ = loom_portal_open_file(path, true) }
     public func showItems(_ uris: [String]) -> Bool { loom_portal_show_items(uris.joined(separator: "\n")) }
 
-    private func add(_ filter: PortalFileFilter) {
-        loom_portal_filter(filter.name)
-        for rule in filter.rules {
-            switch rule {
-            case let .glob(pattern): loom_portal_rule(0, pattern)
-            case let .mimeType(type): loom_portal_rule(1, type)
-            }
-        }
-    }
-
-    func expect(_ request: PortalFileChooserRequest, _ reply: @escaping (String?) -> Void) -> UInt32? {
-        guard case let .string(token)? = request.options["handle_token"] else { return expect(reply) }
-        let chooser = PortalFileChooserRequest.handlePath(sender: uniqueName, token: token)
-        return lock.withLock {
-            guard isConnected else { return nil }
-            let id = replies.add(reply)
-            choosers[id] = chooser
-            return id
-        }
-    }
-
-    private func expect(_ reply: @escaping (String?) -> Void) -> UInt32? {
-        lock.withLock { isConnected ? replies.add(reply) : nil }
+    private func expect(_ reply: @escaping (String?) -> Void) -> UInt32 {
+        replies.add { reply($0.text.map { String(cString: $0) }) }
     }
 
     private func listen<Value>(_ listeners: Listeners<Value>, _ handle: String, _ handler: @escaping (Value) -> Void) -> PlatformObservation {
         listeners.add { if $0.handle == handle { handler($0.value) } }
-    }
-
-    private func takeShortcuts() -> [PortalBoundShortcut] {
-        lock.withLock {
-            defer { shortcuts = [] }
-            return shortcuts
-        }
     }
 
     var highContrast: Bool { lock.withLock { hasHighContrast } }
@@ -271,94 +193,57 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
         contrastObservers.add(handler)
     }
 
-    func follow(contrast: Bool) {
-        let changed = lock.withLock {
-            defer { hasHighContrast = contrast }
-            return contrast != hasHighContrast
-        }
-        if changed { contrastObservers.notify() }
-    }
-
-    func receive(_ kind: UInt32, id: UInt32, code: UInt32, text: String) {
-        switch kind {
-        case 0:
-            lock.withLock {
-                name = text
-                isConnected = true
-            }
-        case 1:
-            let chooser = lock.withLock { choosers.removeValue(forKey: id) }
-            guard code == 2, let chooser else { return replies.answer(id, code == 1 ? text : nil) }
-            replies.answer(id, chooser)
-            responses.notify((chooser, PortalFileChooserResponse(code: .max, uris: [])))
-        case 2:
-            lock.withLock { uris.append(text) }
-        case 3:
-            let uris = lock.withLock {
-                defer { self.uris = [] }
-                return self.uris
-            }
-            responses.notify((text, PortalFileChooserResponse(code: code, uris: uris)))
-        case 5:
-            let answer = lock.withLock {
-                defer { self.answer = (nil, nil) }
-                return self.answer
-            }
-            answers.notify((text, code))
-            bindings.notify((text, PortalShortcutResponse(code: code, session: answer.session, shortcuts: answer.shortcuts)))
-        case 6:
+    private func receive(_ event: LoomPortalEvent) {
+        let text = event.text.map { String(cString: $0) } ?? "", session = event.session.map { String(cString: $0) }
+        switch event.kind {
+        case .connected:
+            lock.withLock { (name, isConnected) = (text, true) }
+        case .replied:
+            replies.answer(event.id, event)
+        case .answered:
+            answers.notify((text, event.code))
+            bindings.notify((text, PortalShortcutResponse(code: event.code, session: session, shortcuts: event.shortcuts)))
+        case .chosen:
+            responses.notify((text, PortalFileChooserResponse(code: event.code, uris: event.texts)))
+        case .closed:
             closures.notify((text, ()))
             signals.notify(.closed(session: text))
-        case 7:
+        case .pressed:
+            signals.notify(.activated(session: session ?? "", id: text))
+        case .released:
+            signals.notify(.deactivated(session: session ?? "", id: text))
+        case .shortcutsChanged:
+            signals.notify(.changed(session: text, shortcuts: event.shortcuts ?? []))
+        case .moved:
+            places.notify((text, PortalLocationUpdate(event.place)))
+        case .lowMemory:
+            warnings.notify(UInt8(clamping: event.code))
+        case .appearanceChanged:
             observers.notify(.changed)
-        case 8:
-            lock.withLock { shortcuts.append(PortalBoundShortcut(id: text, triggerDescription: nil)) }
-        case 9:
-            lock.withLock { shortcuts.popLast().map { shortcuts.append(PortalBoundShortcut(id: $0.id, triggerDescription: text)) } }
-        case 10:
-            let shortcuts = takeShortcuts()
-            lock.withLock { answer = (text.isEmpty ? nil : text, code == 1 ? shortcuts : nil) }
-        case 11:
-            guard let id = takeShortcuts().first?.id else { return }
-            signals.notify(code == 1 ? .activated(session: text, id: id) : .deactivated(session: text, id: id))
-        case 12:
-            signals.notify(.changed(session: text, shortcuts: takeShortcuts()))
-        case 13:
-            warnings.notify(UInt8(clamping: code))
-        case 14:
-            lock.withLock { proxies[id, default: []].append(text) }
-        case 15:
-            let found = lock.withLock { proxies.removeValue(forKey: id) ?? [] }
-            lookups.answer(id, code == 0 ? .proxies(found) : code == 1 ? .missing : .failed)
-        default:
-            let (unanswered, pending, network, screenCast, appearance, contrastChanged) = lock.withLock {
-                proxies = [:]
-                uris = []
-                shortcuts = []
-                answer = (nil, nil)
-                let pending = lookups.removeAll()
-                let network = networkReaders.removeAll()
-                let screenCast = screenCastReaders.removeAll()
-                guard id == 1 else { return ([(String?) -> Void](), pending, network, screenCast, [(PortalAppearanceSnapshot?) -> Void](), false) }
-                isConnected = false
-                choosers = [:]
-                let contrastChanged = hasHighContrast
-                hasHighContrast = false
-                return (replies.removeAll(), pending, network, screenCast, readers.removeAll(), contrastChanged)
-            }
-            pending.forEach { $0(.failed) }
-            network.forEach { $0(nil) }
-            screenCast.forEach { $0(nil) }
-            if !network.isEmpty || !screenCast.isEmpty { HostMainQueue.wake() }
+        case .contrastChanged:
+            lock.withLock { hasHighContrast = event.code == 1 }
+            contrastObservers.notify()
+        case .networkChanged:
+            networkObservers.notify()
+        case .restarted, .lost:
+            if event.kind == .lost { lock.withLock { isConnected = false } }
             losses.notify()
             signals.notify(.serviceLost)
-            unanswered.forEach { $0(nil) }
-            guard id == 1 else { return }
-            appearance.forEach { $0(nil) }
+        case .appearanceLost:
             observers.notify(.invalidated)
-            if contrastChanged { contrastObservers.notify() }
         }
     }
+}
+
+private extension LoomPortalEvent {
+    var shortcuts: [PortalBoundShortcut]? {
+        items.data == nil ? nil : (0..<items.length).map {
+            let item = loom_portal_item(items, $0)
+            return PortalBoundShortcut(id: String(cString: item.text), triggerDescription: item.trigger.map { String(cString: $0) })
+        }
+    }
+
+    var texts: [String] { shortcuts?.map(\.id) ?? [] }
 }
 
 private extension PortalAppearanceSnapshot {
@@ -366,6 +251,12 @@ private extension PortalAppearanceSnapshot {
         self.init(colorScheme: Int(appearance.color_scheme),
                   accentColor: appearance.has_accent ? PortalRGB(red: appearance.red, green: appearance.green, blue: appearance.blue) : nil,
                   enableAnimations: !appearance.reduced_motion)
+    }
+}
+
+private extension PortalNetworkStatus {
+    init(_ network: LoomPortalNetwork) {
+        self.init(isAvailable: network.available, isMetered: network.metered, connectivity: network.connectivity)
     }
 }
 

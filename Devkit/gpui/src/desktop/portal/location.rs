@@ -12,7 +12,7 @@ const LAST_SECOND: u64 = 253_402_300_799;
 
 #[derive_ReprC]
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LoomReading {
     value: f64,
     known: bool,
@@ -20,7 +20,7 @@ pub struct LoomReading {
 
 #[derive_ReprC]
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LoomLocation {
     latitude: f64,
     longitude: f64,

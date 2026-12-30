@@ -109,8 +109,7 @@ extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) {}
 extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
 extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
 extern "C" fn key(_: u32, _: u32, _: u32) {}
-extern "C" fn located<T>(_: char_p::Raw, _: T) {}
-extern "C" fn answered(_: u32, _: u32, _: u32, _: char_p::Raw) {}
+extern "C" fn answered<T>(_: T) {}
 
 extern "C" fn attend() {
     if OPEN.swap(false, Ordering::SeqCst) {
@@ -191,7 +190,7 @@ fn check() {
     let _portal = session("org.freedesktop.portal.Desktop").serve_at("/org/freedesktop/portal/desktop", Opener(send.clone())).unwrap().build().unwrap();
     let _files = session(FILES).serve_at("/org/freedesktop/FileManager1", Files(send)).unwrap().build().unwrap();
     assert!(notifications::loom_notifications_connect(notified));
-    assert!(portal::loom_portal_connect(answered, located));
+    assert!(portal::loom_portal_connect(answered));
     assert!(tray::loom_tray_connect(picked));
     tray::loom_tray_register();
     let actions = [notifications::LoomNotificationAction { key: c"default".into(), title: c"".into() }];

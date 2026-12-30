@@ -1117,28 +1117,47 @@ typedef struct {
     uint32_t color_scheme;
     bool has_accent, reduced_motion, high_contrast;
 } LoomPortalAppearance;
-bool loom_portal_connect(void (*_Nonnull event)(uint32_t kind, uint32_t id, uint32_t code, const char *_Nonnull text),
-                         void (*_Nonnull located)(const char *_Nonnull session, LoomLocation place));
-void loom_portal_text(const char *_Nonnull name, const char *_Nonnull text);
-void loom_portal_flag(const char *_Nonnull name, bool on);
-void loom_portal_path(const char *_Nonnull name, const char *_Nonnull path);
-void loom_portal_filter(const char *_Nonnull name);
-void loom_portal_rule(uint32_t kind, const char *_Nonnull pattern);
-void loom_portal_send(uint32_t id, const char *_Nonnull member, const char *_Nonnull parent, const char *_Nonnull title);
+typedef enum : uint32_t {
+    LoomPortalConnected, LoomPortalReplied, LoomPortalAnswered, LoomPortalChosen, LoomPortalClosed, LoomPortalPressed, LoomPortalReleased,
+    LoomPortalShortcutsChanged, LoomPortalMoved, LoomPortalLowMemory, LoomPortalAppearanceChanged, LoomPortalContrastChanged,
+    LoomPortalNetworkChanged, LoomPortalRestarted, LoomPortalLost, LoomPortalAppearanceLost,
+} __attribute__((enum_extensibility(closed))) LoomPortalEventKind;
+typedef struct { const char *_Nonnull text, *_Nullable trigger; } LoomPortalItem;
+typedef struct { const LoomPortalItem *_Nullable data; size_t length; } LoomPortalItems;
+typedef struct { bool available, metered; uint32_t connectivity; } LoomPortalNetwork;
+typedef struct {
+    LoomPortalEventKind kind;
+    uint32_t id, code, value;
+    const char *_Nullable text, *_Nullable session;
+    LoomPortalItems items;
+    LoomPortalAppearance appearance;
+    LoomPortalNetwork network;
+    LoomLocation place;
+} LoomPortalEvent;
+static inline LoomPortalItem loom_portal_item(LoomPortalItems items, size_t index) { return items.data[index]; }
+bool loom_portal_connect(void (*_Nonnull event)(LoomPortalEvent event));
+typedef enum : uint32_t {
+    LoomPortalText, LoomPortalFlag, LoomPortalPath, LoomPortalFilter, LoomPortalGlob, LoomPortalMimeType,
+} __attribute__((enum_extensibility(closed))) LoomPortalOptionKind;
+typedef struct { LoomPortalOptionKind kind; const char *_Nonnull name, *_Nonnull text; bool flag; } LoomPortalOption;
+typedef struct { const LoomPortalOption *_Nonnull data; size_t length; } LoomPortalOptions;
+void loom_portal_send(uint32_t id, const char *_Nonnull member, const char *_Nonnull parent, const char *_Nonnull title, LoomPortalOptions options);
+static inline void loom_portal_post(uint32_t id, const char *_Nonnull member, const char *_Nonnull parent, const char *_Nonnull title,
+                                    const LoomPortalOption *_Nonnull options, size_t count) {
+    loom_portal_send(id, member, parent, title, (LoomPortalOptions){options, count});
+}
 void loom_portal_create_session(uint32_t id, const char *_Nonnull token, uint32_t accuracy);
 void loom_portal_start_session(uint32_t id, const char *_Nonnull session, const char *_Nonnull token);
 void loom_portal_inhibit(uint32_t id, const char *_Nonnull token, const char *_Nonnull reason);
 void loom_portal_access_camera(uint32_t id, const char *_Nonnull token);
-void loom_portal_appearance(uint32_t id, void (*_Nonnull appeared)(uint32_t id, bool found, LoomPortalAppearance appearance));
-void loom_portal_network(uint32_t id, void (*_Nonnull status)(uint32_t id, bool known, bool available, bool metered, uint32_t connectivity));
-void loom_portal_screencast(uint32_t id, void (*_Nonnull types)(uint32_t id, bool known, uint32_t types));
-bool loom_portal_network_observe(void (*_Nonnull changed)(void));
+void loom_portal_appearance(uint32_t id);
+void loom_portal_network(uint32_t id);
+void loom_portal_screencast(uint32_t id);
 void loom_portal_proxies(uint32_t id, const char *_Nonnull uri);
 void loom_portal_create_shortcuts(uint32_t id, const char *_Nonnull token, const char *_Nonnull session);
 void loom_portal_bind_shortcut(uint32_t id, const char *_Nonnull session, const char *_Nonnull shortcut, const char *_Nonnull description,
                                const char *_Nonnull trigger, const char *_Nonnull parent, const char *_Nonnull token);
 void loom_portal_close(const char *_Nonnull handle);
-void loom_portal_close_session(const char *_Nonnull session);
 bool loom_portal_open_uri(const char *_Nonnull uri);
 bool loom_portal_open_file(const char *_Nonnull path, bool reveal);
 bool loom_portal_show_items(const char *_Nonnull uris);

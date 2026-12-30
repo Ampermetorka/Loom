@@ -1,14 +1,14 @@
 use super::{activation, awake, bus, parent};
-use location::LoomLocation;
+use events::{Event, LoomPortalEvent, LoomPortalEventKind as Kind, LoomPortalNetwork, listen, plain, tell};
 use safer_ffi::prelude::*;
-use settings::LoomPortalAppearance;
-use shortcuts::{Shortcut, Signal};
+use shortcuts::Signal;
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     ffi::OsStr,
+    future::Future,
     io,
     path::Path,
-    sync::{Mutex, MutexGuard, PoisonError, mpsc},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
     thread,
 };
 use zbus::{
@@ -17,6 +17,7 @@ use zbus::{
     zvariant::{DynamicType, Fd, ObjectPath, OwnedObjectPath, OwnedValue, Value},
 };
 
+mod events;
 mod handler;
 #[cfg(test)]
 mod handler_tests;
@@ -45,68 +46,114 @@ const HANDLE_LIMIT: usize = 4 << 10;
 const URI_LIMIT: usize = 32 << 10;
 const COUNT_LIMIT: usize = 4096;
 
-type Event = extern "C" fn(u32, u32, u32, char_p::Raw);
-type Located = extern "C" fn(char_p::Raw, LoomLocation);
-type Appeared = extern "C" fn(u32, bool, LoomPortalAppearance);
 type Filter = (String, Vec<(u32, String)>);
+
+#[derive_ReprC]
+#[repr(u32)]
+#[derive(Clone, Copy)]
+pub enum LoomPortalOptionKind {
+    Text,
+    Flag,
+    Path,
+    Filter,
+    Glob,
+    MimeType,
+}
+
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomPortalOption<'a> {
+    kind: LoomPortalOptionKind,
+    name: char_p::Ref<'a>,
+    text: char_p::Ref<'a>,
+    flag: bool,
+}
 
 #[derive(Clone)]
 enum Reply {
     Handle(u32, &'static str, String),
+    Dialog(u32, String),
     Awake(u32, String),
-    Appearance(u32, Appeared),
+    Appearance(u32),
 }
 
 impl Reply {
+    fn id(&self) -> u32 {
+        match self {
+            Self::Handle(id, ..) | Self::Dialog(id, _) | Self::Awake(id, _) | Self::Appearance(id) => *id,
+        }
+    }
+
     fn request(&self) -> Option<(&'static str, &str)> {
         match self {
             Self::Handle(_, interface, token) => Some((*interface, token)),
-            Self::Awake(_, token) => Some((REQUEST, token)),
-            Self::Appearance(..) => None,
+            Self::Dialog(_, token) | Self::Awake(_, token) => Some((REQUEST, token)),
+            Self::Appearance(_) => None,
         }
     }
 
-    fn timeout(self, event: Event) {
+    fn timeout(self) {
         if let Some((interface, token)) = self.request()
-            && !token.is_empty()
-            && let Some(sender) = portal(|p| p.connection.unique_name().cloned()).flatten()
+            && let Some(handle) = expected(interface, token)
         {
-            let sender = sender.as_str().trim_start_matches(':').replace('.', "_");
-            let folder = if interface == SESSION { "session" } else { "request" };
-            close(&format!("{PATH}/{folder}/{sender}/{token}"), interface);
+            close(&handle, interface);
         }
-        self.fail(event);
+        self.fail();
     }
 
-    fn fail(self, event: Event) {
+    fn fail(self) {
         match self {
-            Self::Handle(id, ..) => emit(event, 1, id, 2, ""),
-            Self::Awake(..) | Self::Appearance(..) => self.finish(event, None),
+            Self::Handle(id, ..) => tell(Event::failure(id)),
+            Self::Dialog(id, token) => refuse(id, &token),
+            Self::Awake(..) | Self::Appearance(_) => self.finish(None),
         }
     }
 
-    fn finish(self, event: Event, message: Option<&Message>) {
-        match self {
-            Self::Handle(id, ..) => {
-                let (code, handle) = handle(message);
-                emit(event, 1, id, code, &handle);
-            }
-            Self::Awake(id, _) => {
-                let (code, handle) = match handle(message) {
-                    (0 | 1, handle) => awake::hold(handle),
-                    refused => refused,
-                };
-                emit(event, 1, id, code, &handle);
-            }
-            Self::Appearance(id, appeared) => {
+    fn finish(self, message: Option<&Message>) {
+        let (id, (code, handle)) = match self {
+            Self::Handle(id, ..) => (id, handle(message)),
+            Self::Dialog(id, token) => match handle(message) {
+                (2, _) => return refuse(id, &token),
+                answer => (id, answer),
+            },
+            Self::Awake(id, _) => match handle(message) {
+                (0 | 1, handle) => (id, awake::hold(handle)),
+                refused => (id, refused),
+            },
+            Self::Appearance(id) => {
                 let reply = message.filter(|message| message.message_type() == Type::MethodReturn);
                 if let Some(reply) = reply {
                     super::window::follow_primary_paste(settings::primary_paste(reply));
                 }
                 let appearance = reply.and_then(settings::read);
-                appeared(id, appearance.is_some(), appearance.unwrap_or_default());
+                follow_contrast(appearance.is_some_and(|appearance| appearance.high_contrast));
+                return tell(appearance.map_or(Event::failure(id), |appearance| Event { appearance, ..Event::answer(id) }));
             }
-        }
+        };
+        tell(if code == 1 { Event { text: Some(handle), ..Event::answer(id) } } else { Event::failure(id) });
+    }
+}
+
+fn expected(interface: &str, token: &str) -> Option<String> {
+    if token.is_empty() {
+        return None;
+    }
+    let sender = portal(|p| p.connection.unique_name().cloned()).flatten()?;
+    let sender = sender.as_str().trim_start_matches(':').replace('.', "_");
+    let folder = if interface == SESSION { "session" } else { "request" };
+    Some(format!("{PATH}/{folder}/{sender}/{token}"))
+}
+
+fn refuse(id: u32, token: &str) {
+    let Some(handle) = expected(REQUEST, token) else { return tell(Event::failure(id)) };
+    tell(Event { text: Some(handle.clone()), ..Event::answer(id) });
+    tell(Event { code: u32::MAX, text: Some(handle), items: Some(Vec::new()), ..Event::new(Kind::Chosen) });
+}
+
+fn follow_contrast(high: bool) {
+    if portal(|p| std::mem::replace(&mut p.high_contrast, high) != high) == Some(true) {
+        tell(Event { code: high.into(), ..Event::new(Kind::ContrastChanged) });
     }
 }
 
@@ -125,14 +172,11 @@ fn handle(message: Option<&Message>) -> (u32, String) {
 
 struct Portal {
     connection: Connection,
-    event: Event,
     owner: String,
-    owner_generation: u64,
     network_signals: bool,
-    network_changed: Option<extern "C" fn()>,
+    high_contrast: bool,
     pending: bus::Calls<Reply>,
-    options: HashMap<String, Value<'static>>,
-    filters: Vec<Filter>,
+    asked: BTreeSet<u32>,
 }
 
 static PORTAL: Mutex<Option<Portal>> = Mutex::new(None);
@@ -143,12 +187,6 @@ fn lock() -> MutexGuard<'static, Option<Portal>> {
 
 fn portal<T>(f: impl FnOnce(&mut Portal) -> T) -> Option<T> {
     lock().as_mut().map(f)
-}
-
-fn emit(event: Event, kind: u32, id: u32, code: u32, text: &str) {
-    if let Ok(text) = char_p::Box::try_from(text.to_owned()) {
-        event(kind, id, code, text.as_ref().into());
-    }
 }
 
 fn accepts(uri: &str) -> bool {
@@ -172,43 +210,37 @@ fn is_genuine(kind: Type, sender: &str, owner: &str) -> bool {
     !sender.is_empty() && (sender == owner || kind == Type::Error && sender == BUS)
 }
 
-fn owner_changed(owner: &mut String, owner_generation: &mut u64, old: &str, new: &str) -> Option<bool> {
+fn genuine(message: &Message) -> bool {
+    let header = message.header();
+    let sender = header.sender().map(|name| name.as_str()).unwrap_or_default();
+    portal(|p| is_genuine(message.message_type(), sender, &p.owner)) == Some(true)
+}
+
+fn owner_changed(owner: &mut String, old: &str, new: &str) -> Option<bool> {
     if old != owner.as_str() || old == new {
         return None;
     }
-    let lost = !old.is_empty();
     owner.clear();
     owner.push_str(new);
-    if lost {
-        *owner_generation = owner_generation.wrapping_add(1);
-    }
-    Some(lost)
-}
-
-fn list(event: Event, shortcuts: &[Shortcut]) {
-    for shortcut in shortcuts {
-        emit(event, 8, 0, 0, &shortcut.id);
-        if let Some(trigger) = &shortcut.trigger {
-            emit(event, 9, 0, 0, trigger);
-        }
-    }
+    Some(!old.is_empty())
 }
 
 fn network_changed() {
-    if let Some(changed) = portal(|p| p.network_changed).flatten() {
-        changed();
+    if portal(|p| p.network_signals) == Some(true) {
+        tell(Event::new(Kind::NetworkChanged));
     }
 }
 
-fn receive(event: Event, located: Located, message: &Message) {
+fn receive(message: &Message) {
     let header = message.header();
     let sender = header.sender().map(|name| name.as_str()).unwrap_or_default();
     let path = header.path().map(|path| path.as_str()).filter(|path| path.len() <= HANDLE_LIMIT).unwrap_or_default();
-    let genuine = portal(|p| is_genuine(message.message_type(), sender, &p.owner)) == Some(true);
+    let genuine = genuine(message);
+    let about = |kind, handle: &str| Event { text: Some(handle.to_owned()), ..Event::new(kind) };
     match message.message_type() {
         Type::MethodReturn | Type::Error if genuine => {
             match header.reply_serial().and_then(|serial| portal(|p| p.pending.take(serial)).flatten()) {
-                Some(bus::Answer::OnTime(reply)) => reply.finish(event, Some(message)),
+                Some(bus::Answer::OnTime(reply)) => reply.finish(Some(message)),
                 Some(bus::Answer::Late(reply)) if message.message_type() == Type::MethodReturn => {
                     let (code, handle) = handle(Some(message));
                     if code == 1
@@ -226,25 +258,16 @@ fn receive(event: Event, located: Located, message: &Message) {
                 let parsed = (body.data().len() <= BODY_LIMIT)
                     .then(|| body.deserialize::<(u32, HashMap<String, OwnedValue>)>().ok())
                     .flatten();
-                if let Some((0, results)) = &parsed
-                    && let Some(answer) = shortcuts::answer(results)
-                {
-                    list(event, answer.shortcuts.as_deref().unwrap_or_default());
-                    emit(event, 10, 0, answer.shortcuts.is_some() as u32, answer.session.as_deref().unwrap_or_default());
-                }
-                emit(event, 5, 0, parsed.as_ref().map_or(u32::MAX, |(code, _)| *code), path);
+                let answer = parsed.as_ref().filter(|(code, _)| *code == 0).and_then(|(_, results)| shortcuts::answer(results)).unwrap_or_default();
+                let code = parsed.as_ref().map_or(u32::MAX, |(code, _)| *code);
+                tell(Event { code, session: answer.session, items: answer.shortcuts, ..about(Kind::Answered, path) });
                 let (code, uris) = parsed.map_or((u32::MAX, Vec::new()), |(code, results)| outcome(code, results));
-                for uri in &uris {
-                    emit(event, 2, 0, 0, uri);
-                }
-                emit(event, 3, 0, code, path);
+                tell(Event { code, items: Some(plain(uris)), ..about(Kind::Chosen, path) });
             }
-            (Some(SESSION), Some("Closed")) if genuine => emit(event, 6, 0, 0, path),
+            (Some(SESSION), Some("Closed")) if genuine => tell(about(Kind::Closed, path)),
             (Some(location::INTERFACE), Some("LocationUpdated")) if genuine && path == PATH => {
-                if let Some((session, place)) = location::update(message)
-                    && let Ok(session) = char_p::Box::try_from(session)
-                {
-                    located(session.as_ref().into(), place);
+                if let Some((session, place)) = location::update(message) {
+                    tell(Event { place, ..about(Kind::Moved, &session) });
                 }
             }
             (Some(shortcuts::INTERFACE), Some(member)) if genuine && path == PATH => match shortcuts::signal(member, message) {
@@ -252,27 +275,20 @@ fn receive(event: Event, located: Located, message: &Message) {
                     if let Some(token) = token {
                         activation::clicked(&token);
                     }
-                    emit(event, 8, 0, 0, &id);
-                    emit(event, 11, 0, 1, &session);
+                    tell(Event { session: Some(session), ..about(Kind::Pressed, &id) });
                 }
-                Some(Signal::Deactivated(session, id)) => {
-                    emit(event, 8, 0, 0, &id);
-                    emit(event, 11, 0, 0, &session);
-                }
-                Some(Signal::Changed(session, shortcuts)) => {
-                    list(event, &shortcuts);
-                    emit(event, 12, 0, 0, &session);
-                }
+                Some(Signal::Deactivated(session, id)) => tell(Event { session: Some(session), ..about(Kind::Released, &id) }),
+                Some(Signal::Changed(session, shortcuts)) => tell(Event { items: Some(shortcuts), ..about(Kind::ShortcutsChanged, &session) }),
                 None => {}
             },
             (Some(settings::INTERFACE), Some("SettingChanged")) if genuine && path == PATH => {
                 if settings::changed(message) {
-                    emit(event, 7, 0, 0, "");
+                    tell(Event::new(Kind::AppearanceChanged));
                 }
             }
             (Some(MEMORY), Some("LowMemoryWarning")) if genuine && path == PATH => {
                 if let Ok(level) = message.body().deserialize::<u8>() {
-                    emit(event, 13, 0, level.into(), "");
+                    tell(Event { code: level.into(), ..Event::new(Kind::LowMemory) });
                 }
             }
             (Some(network::INTERFACE), Some("changed")) if genuine && path == PATH && message.body().is_empty() => {
@@ -283,21 +299,20 @@ fn receive(event: Event, located: Located, message: &Message) {
                     return;
                 };
                 if name == SERVICE {
-                    let Some((lost, replies)) = portal(|p| {
-                        let lost = owner_changed(&mut p.owner, &mut p.owner_generation, &old, &new)?;
-                        Some((lost, if lost { p.pending.reset() } else { Vec::new() }))
+                    let Some((lost, replies, asked)) = portal(|p| {
+                        let lost = owner_changed(&mut p.owner, &old, &new)?;
+                        Some(if lost { (true, p.pending.reset(), std::mem::take(&mut p.asked)) } else { Default::default() })
                     }).flatten() else {
                         return;
                     };
                     if lost {
                         awake::release_all();
-                        emit(event, 4, 0, 0, "");
-                        for reply in replies {
-                            reply.fail(event);
-                        }
+                        asked.into_iter().map(Event::failure).for_each(tell);
+                        tell(Event::new(Kind::Restarted));
+                        replies.into_iter().for_each(Reply::fail);
                     }
                     if !new.is_empty() {
-                        emit(event, 7, 0, 0, "");
+                        tell(Event::new(Kind::AppearanceChanged));
                     }
                     network_changed();
                 }
@@ -311,24 +326,23 @@ fn receive(event: Event, located: Located, message: &Message) {
 fn start<T>(
     slot: &Mutex<Option<T>>,
     entry: T,
-    event: Event,
-    name: &str,
+    connected: impl FnOnce(),
     spawn: impl FnOnce(Box<dyn FnOnce() + Send + 'static>) -> io::Result<()>,
-    listen: impl FnOnce() + Send + 'static,
+    follow: impl FnOnce() + Send + 'static,
 ) -> io::Result<()> {
     let (ready, gate) = mpsc::sync_channel(1);
     spawn(Box::new(move || {
         if gate.recv().is_ok() {
-            listen();
+            follow();
         }
     }))?;
     *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(entry);
-    emit(event, 0, 0, 0, name);
+    connected();
     let _ = ready.send(());
     Ok(())
 }
 
-fn connect(connection: Connection, event: Event, located: Located) -> zbus::Result<()> {
+fn connect(connection: Connection) -> zbus::Result<()> {
     let (pending, messages) = bus::messages(&connection);
     let bus = DBusProxy::new(&connection)?;
     let rules = [
@@ -356,32 +370,36 @@ fn connect(connection: Connection, event: Event, located: Located) -> zbus::Resu
     let network_signals = rule.as_str().try_into().is_ok_and(|rule| bus.add_match_rule(rule).is_ok());
     let owner = bus.get_name_owner(SERVICE.try_into()?).map(|name| name.to_string()).unwrap_or_default();
     let name = connection.unique_name().map(|name| name.to_string()).unwrap_or_default();
-    let entry = Portal {
-        connection, event, owner, owner_generation: 0, network_signals, network_changed: None,
-        pending, options: HashMap::new(), filters: Vec::new(),
-    };
+    let entry = Portal { connection, owner, network_signals, high_contrast: false, pending, asked: BTreeSet::new() };
+    let connected = || tell(Event { text: Some(name), ..Event::new(Kind::Connected) });
     let spawn = |task: Box<dyn FnOnce() + Send + 'static>| {
         thread::Builder::new().name("loom-portal".into()).spawn(task).map(|_| ())
     };
-    start(&PORTAL, entry, event, &name, spawn, move || {
-        messages.listen(
-            || portal(|p| p.pending.next()),
-            |message| receive(event, located, message),
-            |reply| reply.timeout(event),
-        );
-        let changed = lock().take().and_then(|p| p.network_changed);
-        if let Some(changed) = changed {
-            changed();
-        }
-        awake::release_all();
-        emit(event, 4, 1, 0, "");
+    start(&PORTAL, entry, connected, spawn, move || {
+        messages.listen(|| portal(|p| p.pending.next()), receive, Reply::timeout);
+        network_changed();
+        follow_contrast(false);
+        lose();
     })?;
     Ok(())
 }
 
+fn lose() {
+    let Some(mut p) = lock().take() else { return };
+    p.asked.into_iter().map(Event::failure).for_each(tell);
+    awake::release_all();
+    tell(Event::new(Kind::Lost));
+    p.pending.reset().iter().map(|reply| Event::failure(reply.id())).for_each(tell);
+    tell(Event::new(Kind::AppearanceLost));
+}
+
 #[ffi_export]
-pub fn loom_portal_connect(event: extern "C" fn(u32, u32, u32, char_p::Raw), located: extern "C" fn(char_p::Raw, LoomLocation)) -> bool {
-    lock().is_none() && bus::session().and_then(|connection| connect(connection, event, located)).is_ok()
+pub fn loom_portal_connect(event: extern "C" fn(LoomPortalEvent)) -> bool {
+    if lock().is_some() {
+        return false;
+    }
+    listen(Arc::new(move |told| told.send(event)));
+    bus::session().and_then(connect).is_ok()
 }
 
 fn open(member: &str, target: impl serde::Serialize + zbus::zvariant::Type, direct: Option<&OsStr>) -> bool {
@@ -416,33 +434,25 @@ pub fn loom_portal_show_items(uris: char_p::Ref<'_>) -> bool {
         .is_ok()
 }
 
-#[ffi_export]
-pub fn loom_portal_text(name: char_p::Ref<'_>, text: char_p::Ref<'_>) {
-    portal(|p| p.options.insert(name.to_string(), Value::from(text.to_string())));
-}
-
-#[ffi_export]
-pub fn loom_portal_flag(name: char_p::Ref<'_>, on: bool) {
-    portal(|p| p.options.insert(name.to_string(), Value::from(on)));
-}
-
-#[ffi_export]
-pub fn loom_portal_path(name: char_p::Ref<'_>, path: char_p::Ref<'_>) {
-    portal(|p| p.options.insert(name.to_string(), Value::from(path.to_bytes_with_null().to_vec())));
-}
-
-#[ffi_export]
-pub fn loom_portal_filter(name: char_p::Ref<'_>) {
-    portal(|p| p.filters.push((name.to_string(), Vec::new())));
-}
-
-#[ffi_export]
-pub fn loom_portal_rule(kind: u32, pattern: char_p::Ref<'_>) {
-    portal(|p| {
-        if let Some((_, rules)) = p.filters.last_mut() {
-            rules.push((kind, pattern.to_string()));
+fn options<'a>(rows: &[LoomPortalOption<'a>]) -> HashMap<&'a str, Value<'a>> {
+    let mut options = HashMap::with_capacity(rows.len());
+    let mut filters: Vec<Filter> = Vec::new();
+    for row in rows {
+        let (name, text) = (row.name.to_str(), row.text.to_str());
+        let mut rule = |kind| filters.last_mut().map(|(_, rules)| rules.push((kind, text.to_owned())));
+        match row.kind {
+            LoomPortalOptionKind::Text => _ = options.insert(name, Value::from(text)),
+            LoomPortalOptionKind::Flag => _ = options.insert(name, Value::from(row.flag)),
+            LoomPortalOptionKind::Path => _ = options.insert(name, Value::from(row.text.to_bytes_with_null())),
+            LoomPortalOptionKind::Filter => filters.push((name.to_owned(), Vec::new())),
+            LoomPortalOptionKind::Glob => _ = rule(0),
+            LoomPortalOptionKind::MimeType => _ = rule(1),
         }
-    });
+    }
+    if !filters.is_empty() {
+        options.insert("filters", Value::from(filters));
+    }
+    options
 }
 
 fn call(id: u32, interface: &str, member: &str, token: &str, body: &(impl serde::Serialize + DynamicType)) {
@@ -451,95 +461,79 @@ fn call(id: u32, interface: &str, member: &str, token: &str, body: &(impl serde:
 }
 
 fn request(reply: Reply, interface: &str, member: &str, body: &(impl serde::Serialize + DynamicType)) {
+    let id = reply.id();
     let failed = portal(|p| {
         let message = Message::method_call(PATH, member)
             .and_then(|call| call.destination(SERVICE))
             .and_then(|call| call.interface(interface))
             .and_then(|call| call.build(body));
-        let Ok(message) = message else { return Some((p.event, reply)) };
+        let Ok(message) = message else { return Some(reply) };
         let timeout = if p.owner.is_empty() { bus::STARTUP } else { bus::PATIENCE };
-        p.pending.send(&p.connection, &message, reply, timeout).err().map(|reply| (p.event, reply))
+        p.pending.send(&p.connection, &message, reply, timeout).err()
     });
-    if let Some(Some((event, reply))) = failed {
-        reply.finish(event, None);
+    match failed {
+        Some(Some(reply)) => reply.finish(None),
+        Some(None) => {}
+        None => tell(Event::failure(id)),
     }
 }
 
-#[ffi_export]
-pub fn loom_portal_network(id: u32, callback: extern "C" fn(u32, bool, bool, bool, u32)) {
-    let Some((connection, generation)) = portal(|p| (p.connection.inner().clone(), p.owner_generation)) else {
-        return callback(id, false, false, false, 0);
-    };
+fn ask<F: Future<Output = Event> + Send + 'static>(id: u32, name: &'static str, question: impl FnOnce(zbus::Connection) -> F) {
+    let asked = portal(|p| {
+        p.asked.insert(id);
+        p.connection.inner().clone()
+    });
+    let Some(connection) = asked else { return tell(Event::failure(id)) };
     let executor = connection.executor().clone();
+    let answer = question(connection);
     executor.spawn(async move {
-        let status = network::status(&connection, generation).await;
-        let (available, metered, connectivity) = status.unwrap_or_default();
-        callback(id, status.is_some(), available, metered, connectivity);
-    }, "loom network status").detach();
-}
-
-#[ffi_export]
-pub fn loom_portal_screencast(id: u32, callback: extern "C" fn(u32, bool, u32)) {
-    let Some((connection, generation)) = portal(|p| (p.connection.inner().clone(), p.owner_generation)) else {
-        return callback(id, false, 0);
-    };
-    let executor = connection.executor().clone();
-    executor.spawn(async move {
-        let types = screencast::source_types(&connection, generation).await;
-        callback(id, types.is_some(), types.unwrap_or_default());
-    }, "loom screencast source types").detach();
-}
-
-#[ffi_export]
-pub fn loom_portal_network_observe(changed: extern "C" fn()) -> bool {
-    portal(|p| {
-        if p.network_signals {
-            p.network_changed = Some(changed);
+        let event = answer.await;
+        if portal(|p| p.asked.remove(&id)) == Some(true) {
+            tell(event);
         }
-        p.network_signals
-    }).unwrap_or(false)
+    }, name).detach();
+}
+
+#[ffi_export]
+pub fn loom_portal_network(id: u32) {
+    ask(id, "loom network status", move |connection| async move {
+        network::status(connection).await.map_or(Event::failure(id), |(available, metered, connectivity)| Event {
+            network: LoomPortalNetwork { available, metered, connectivity },
+            ..Event::answer(id)
+        })
+    });
+}
+
+#[ffi_export]
+pub fn loom_portal_screencast(id: u32) {
+    ask(id, "loom screencast source types", move |connection| async move {
+        screencast::source_types(connection).await.map_or(Event::failure(id), |value| Event { value, ..Event::answer(id) })
+    });
 }
 
 #[ffi_export]
 pub fn loom_portal_proxies(id: u32, uri: char_p::Ref<'_>) {
-    let Some((connection, generation, event)) = portal(|p| (p.connection.inner().clone(), p.owner_generation, p.event)) else {
-        return;
-    };
     let uri = uri.to_str().to_owned();
-    let executor = connection.executor().clone();
-    executor.spawn(async move {
-        let reply = connection.call_method(Some(SERVICE), PATH, Some(proxy::INTERFACE), "Lookup", &(uri,)).await;
-        let message = match reply {
+    ask(id, "loom proxy lookup", move |connection| async move {
+        let message = match connection.call_method(Some(SERVICE), PATH, Some(proxy::INTERFACE), "Lookup", &(uri,)).await {
             Ok(message) | Err(zbus::Error::MethodError(_, _, message)) => Some(message),
             Err(_) => None,
         };
-        proxy::finish(event, id, message.as_ref().filter(|m| current(&connection, generation, m)));
-    }, "loom proxy lookup").detach();
-}
-
-fn current(connection: &zbus::Connection, generation: u64, message: &Message) -> bool {
-    let header = message.header();
-    let sender = header.sender().map(|name| name.as_str()).unwrap_or_default();
-    portal(|p| {
-        p.owner_generation == generation
-            && is_genuine(message.message_type(), sender, &p.owner)
-            && p.connection.unique_name() == connection.unique_name()
-    }) == Some(true)
+        let (code, proxies) = proxy::outcome(message.as_ref().filter(|message| genuine(message)));
+        Event { code, items: (code == 0).then(|| plain(proxies)), ..Event::answer(id) }
+    });
 }
 
 #[ffi_export]
-pub fn loom_portal_appearance(id: u32, appeared: extern "C" fn(u32, bool, LoomPortalAppearance)) {
-    request(Reply::Appearance(id, appeared), settings::INTERFACE, "ReadAll", &([settings::NAMESPACE, settings::GNOME].as_slice(),));
+pub fn loom_portal_appearance(id: u32) {
+    request(Reply::Appearance(id), settings::INTERFACE, "ReadAll", &([settings::NAMESPACE, settings::GNOME].as_slice(),));
 }
 
 #[ffi_export]
-pub fn loom_portal_send(id: u32, member: char_p::Ref<'_>, parent: char_p::Ref<'_>, title: char_p::Ref<'_>) {
-    let Some((mut options, filters)) = portal(|p| (std::mem::take(&mut p.options), std::mem::take(&mut p.filters))) else { return };
-    if !filters.is_empty() {
-        options.insert("filters".into(), Value::from(filters));
-    }
-    let token = options.get("handle_token").and_then(|v| v.downcast_ref::<&str>().ok()).unwrap_or_default();
-    call(id, CHOOSER, member.to_str(), token, &(parent::or_window(parent.to_str()), title.to_str(), &options));
+pub fn loom_portal_send(id: u32, member: char_p::Ref<'_>, parent: char_p::Ref<'_>, title: char_p::Ref<'_>, rows: c_slice::Ref<'_, LoomPortalOption<'_>>) {
+    let options = options(&rows);
+    let token = options.get("handle_token").and_then(|token| token.downcast_ref::<&str>().ok()).unwrap_or_default().to_owned();
+    request(Reply::Dialog(id, token), CHOOSER, member.to_str(), &(parent::or_window(parent.to_str()), title.to_str(), &options));
 }
 
 #[ffi_export]
@@ -607,13 +601,10 @@ fn close(handle: &str, interface: &str) {
 
 #[ffi_export]
 pub fn loom_portal_close(handle: char_p::Ref<'_>) {
-    awake::release(handle.to_str());
-    close(handle.to_str(), REQUEST);
-}
-
-#[ffi_export]
-pub fn loom_portal_close_session(session: char_p::Ref<'_>) {
-    close(session.to_str(), SESSION);
+    let handle = handle.to_str();
+    awake::release(handle);
+    let is_session = handle.strip_prefix(PATH).is_some_and(|rest| rest.starts_with("/session/"));
+    close(handle, if is_session { SESSION } else { REQUEST });
 }
 
 #[cfg(test)]
@@ -660,54 +651,295 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_silent_portal_fails_only_the_unanswered_request() {
-        use std::sync::{OnceLock, mpsc};
+    static TURN: Mutex<()> = Mutex::new(());
 
-        static REPLIES: OnceLock<mpsc::Sender<(u32, u32)>> = OnceLock::new();
-        extern "C" fn answered(kind: u32, id: u32, code: u32, _: char_p::Raw) {
-            if kind == 1 {
-                let _ = REPLIES.get().unwrap().send((id, code));
+    struct Desktop {
+        _turn: MutexGuard<'static, ()>,
+        daemon: bus::testing::Running,
+        service: Connection,
+        calls: mpsc::Receiver<Message>,
+        events: mpsc::Receiver<Event>,
+    }
+
+    impl Desktop {
+        fn new() -> Self {
+            let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+            let (daemon, address) = bus::testing::daemon();
+            let service = bus::testing::client(&address);
+            service.request_name(SERVICE).unwrap();
+            let messages = zbus::blocking::MessageIterator::from(&service);
+            let (incoming, calls) = mpsc::channel();
+            thread::spawn(move || {
+                for message in messages.map_while(Result::ok) {
+                    if message.message_type() == Type::MethodCall && incoming.send(message).is_err() {
+                        break;
+                    }
+                }
+            });
+            let (told, events) = mpsc::channel();
+            listen(Arc::new(move |event| _ = told.send(event)));
+            connect(bus::testing::client(&address)).unwrap();
+            let desktop = Self { _turn: turn, daemon, service, calls, events };
+            assert_eq!(desktop.event().kind, Kind::Connected);
+            desktop
+        }
+
+        fn call(&self, member: &str) -> Message {
+            let call = self.calls.recv_timeout(bus::PATIENCE).unwrap();
+            assert_eq!(call.header().member().unwrap().as_str(), member);
+            call
+        }
+
+        fn event(&self) -> Event {
+            self.events.recv_timeout(bus::PATIENCE * 2).unwrap()
+        }
+
+        fn answer(&self, call: &Message, body: &(impl serde::Serialize + DynamicType)) {
+            self.service.reply(&call.header(), body).unwrap();
+        }
+
+        fn accept(&self, call: &Message, path: &str) {
+            self.answer(call, &ObjectPath::try_from(path).unwrap());
+        }
+
+        fn signal(&self, path: &str, interface: &str, member: &str, body: &(impl serde::Serialize + DynamicType)) {
+            self.service.emit_signal(None::<&str>, path, interface, member, body).unwrap();
+        }
+
+        fn open(&self, id: u32, token: &str) -> Message {
+            let token = char_p::new(token);
+            let rows = [row(LoomPortalOptionKind::Text, c"handle_token".into(), token.as_ref())];
+            loom_portal_send(id, c"OpenFile".into(), c"".into(), c"Attach".into(), rows.as_slice().into());
+            self.call("OpenFile")
+        }
+
+        fn read_contrast(&self, id: u32, high: u32) {
+            loom_portal_appearance(id);
+            let settings = HashMap::from([(settings::NAMESPACE, HashMap::from([("contrast", Value::from(high))]))]);
+            self.answer(&self.call("ReadAll"), &settings);
+        }
+
+        fn expected(&self, token: &str) -> Option<String> {
+            Some(expected(REQUEST, token).unwrap())
+        }
+    }
+
+    impl Drop for Desktop {
+        fn drop(&mut self) {
+            let _ = self.daemon.0.kill();
+            while lock().is_some() {
+                thread::yield_now();
             }
         }
-        extern "C" fn located(_: char_p::Raw, _: LoomLocation) {}
+    }
 
-        let (_daemon, address) = bus::testing::daemon();
-        let service = bus::testing::client(&address);
-        service.request_name(SERVICE).unwrap();
-        let messages = zbus::blocking::MessageIterator::from(&service);
-        let (incoming, calls) = mpsc::channel();
-        thread::spawn(move || {
-            for message in messages.map_while(Result::ok) {
-                if message.message_type() == Type::MethodCall && incoming.send(message).is_err() {
-                    break;
-                }
+    fn row<'a>(kind: LoomPortalOptionKind, name: char_p::Ref<'a>, text: char_p::Ref<'a>) -> LoomPortalOption<'a> {
+        LoomPortalOption { kind, name, text, flag: false }
+    }
+
+    fn handle_answer(id: u32, handle: Option<String>) -> Event {
+        Event { text: handle, ..Event::answer(id) }
+    }
+
+    fn failed_dialog(handle: Option<String>) -> Event {
+        Event { code: u32::MAX, text: handle, items: Some(Vec::new()), ..Event::new(Kind::Chosen) }
+    }
+
+    fn contrast(high: bool) -> Event {
+        Event { code: high.into(), ..Event::new(Kind::ContrastChanged) }
+    }
+
+    #[test]
+    fn a_silent_portal_fails_only_the_unanswered_request() {
+        let desktop = Desktop::new();
+        let file = desktop.open(1, "file");
+        loom_portal_access_camera(2, c"camera".into());
+        desktop.accept(&desktop.call("AccessCamera"), "/camera");
+        assert_eq!(desktop.event(), handle_answer(2, Some("/camera".into())));
+        assert_eq!(desktop.event(), handle_answer(1, desktop.expected("file")));
+        assert_eq!(desktop.event(), failed_dialog(desktop.expected("file")));
+        assert_eq!(desktop.call("Close").header().path().unwrap().as_str(), desktop.expected("file").unwrap());
+        desktop.accept(&file, "/request");
+        assert_eq!(desktop.call("Close").header().path().unwrap().as_str(), "/request");
+        loom_portal_access_camera(3, c"again".into());
+        desktop.accept(&desktop.call("AccessCamera"), "/again");
+        assert_eq!(desktop.event(), handle_answer(3, Some("/again".into())));
+    }
+
+    #[test]
+    fn a_refused_dialog_ends_and_only_a_missing_portal_has_no_handle() {
+        let desktop = Desktop::new();
+        let refuse = |call: &Message, name: &str| desktop.service.reply_error(&call.header(), name, &("no",)).unwrap();
+        refuse(&desktop.open(1, "one"), "org.freedesktop.DBus.Error.UnknownMethod");
+        assert_eq!(desktop.event(), Event::failure(1));
+        refuse(&desktop.open(2, "two"), "org.freedesktop.portal.Error.NotAllowed");
+        assert_eq!(desktop.event(), handle_answer(2, desktop.expected("two")));
+        assert_eq!(desktop.event(), failed_dialog(desktop.expected("two")));
+        loom_portal_create_session(3, c"three".into(), 0);
+        refuse(&desktop.call("CreateSession"), "org.freedesktop.portal.Error.NotAllowed");
+        assert_eq!(desktop.event(), Event::failure(3));
+    }
+
+    #[test]
+    fn a_restart_fails_what_waits_and_keeps_the_contrast() {
+        let desktop = Desktop::new();
+        desktop.read_contrast(1, 1);
+        assert_eq!(desktop.event(), contrast(true));
+        assert_eq!(desktop.event().appearance.high_contrast, true);
+        desktop.open(2, "file");
+        loom_portal_network(3);
+        desktop.call("GetStatus");
+        loom_portal_proxies(4, c"https://example.org".into());
+        let lookup = desktop.call("Lookup");
+        loom_portal_screencast(5);
+        desktop.call("Get");
+        desktop.service.release_name(SERVICE).unwrap();
+        for id in [3, 4, 5] {
+            assert_eq!(desktop.event(), Event::failure(id));
+        }
+        assert_eq!(desktop.event(), Event::new(Kind::Restarted));
+        assert_eq!(desktop.event(), handle_answer(2, desktop.expected("file")));
+        assert_eq!(desktop.event(), failed_dialog(desktop.expected("file")));
+        assert_eq!(desktop.event(), Event::new(Kind::NetworkChanged));
+        desktop.answer(&lookup, &["direct://"].as_slice());
+        desktop.service.request_name(SERVICE).unwrap();
+        assert_eq!(desktop.event(), Event::new(Kind::AppearanceChanged));
+        assert_eq!(desktop.event(), Event::new(Kind::NetworkChanged));
+        desktop.read_contrast(6, 1);
+        assert_eq!(desktop.event().id, 6);
+        loom_portal_proxies(7, c"https://example.org".into());
+        desktop.answer(&desktop.call("Lookup"), &["direct://"].as_slice());
+        assert_eq!(desktop.event(), Event { items: Some(plain(vec!["direct://".into()])), ..Event::answer(7) });
+    }
+
+    #[test]
+    fn a_lost_connection_answers_every_request_once() {
+        let mut desktop = Desktop::new();
+        desktop.read_contrast(1, 1);
+        assert_eq!(desktop.event(), contrast(true));
+        desktop.event();
+        desktop.open(2, "file");
+        loom_portal_network(3);
+        desktop.call("GetStatus");
+        loom_portal_proxies(4, c"https://example.org".into());
+        desktop.call("Lookup");
+        loom_portal_screencast(5);
+        desktop.call("Get");
+        loom_portal_appearance(6);
+        desktop.call("ReadAll");
+        desktop.daemon.0.kill().unwrap();
+        let (mut waiting, rest): (Vec<_>, Vec<_>) = (0..9).map(|_| desktop.event()).partition(|event| event.id > 2);
+        waiting.sort_by_key(|event| event.id);
+        let kinds = [Kind::NetworkChanged, Kind::ContrastChanged, Kind::Lost, Kind::Replied, Kind::AppearanceLost];
+        assert_eq!(waiting, [3, 4, 5, 6].map(Event::failure));
+        assert_eq!(rest.iter().map(|event| event.kind).collect::<Vec<_>>(), kinds);
+        assert_eq!((&rest[1], &rest[3]), (&contrast(false), &Event::failure(2)));
+        loom_portal_send(7, c"OpenFile".into(), c"".into(), c"".into(), [].as_slice().into());
+        loom_portal_network(8);
+        loom_portal_appearance(9);
+        for id in [7, 8, 9] {
+            assert_eq!(desktop.event(), Event::failure(id));
+        }
+        assert!(desktop.events.try_recv().is_err());
+    }
+
+    #[test]
+    fn contrast_is_told_when_it_changes_and_before_the_answer() {
+        let desktop = Desktop::new();
+        for (id, high, change) in [(1, 0, None), (2, 1, Some(true)), (3, 1, None), (4, 0, Some(false))] {
+            desktop.read_contrast(id, high);
+            if let Some(change) = change {
+                assert_eq!(desktop.event(), contrast(change));
             }
-        });
-        let (send, replies) = mpsc::channel();
-        REPLIES.set(send).unwrap();
-        connect(bus::testing::client(&address), answered, located).unwrap();
-        let next = || replies.recv_timeout(bus::PATIENCE * 2);
-        let request = || calls.recv_timeout(bus::PATIENCE).unwrap();
-        let accept = |message: &Message, path: &str| service.reply(&message.header(), &ObjectPath::try_from(path).unwrap()).unwrap();
+            assert_eq!(desktop.event().id, id);
+        }
+        desktop.read_contrast(5, 1);
+        assert_eq!((desktop.event(), desktop.event().id), (contrast(true), 5));
+        loom_portal_appearance(6);
+        desktop.service.reply_error(&desktop.call("ReadAll").header(), "org.freedesktop.DBus.Error.Failed", &("no",)).unwrap();
+        assert_eq!((desktop.event(), desktop.event()), (contrast(false), Event::failure(6)));
+        desktop.read_contrast(7, 1);
+        assert_eq!((desktop.event(), desktop.event().id), (contrast(true), 7));
+        loom_portal_appearance(8);
+        desktop.call("ReadAll");
+        desktop.service.release_name(SERVICE).unwrap();
+        assert_eq!([desktop.event(), desktop.event(), desktop.event()], [Event::new(Kind::Restarted), contrast(false), Event::failure(8)]);
+    }
 
-        loom_portal_text(char_p::new("handle_token").as_ref(), char_p::new("file").as_ref());
-        loom_portal_send(1, char_p::new("OpenFile").as_ref(), char_p::new("").as_ref(), char_p::new("Attach").as_ref());
-        let file = request();
-        loom_portal_access_camera(2, char_p::new("camera").as_ref());
-        accept(&request(), "/camera");
-        assert_eq!(next(), Ok((2, 1)));
-        assert_eq!(next(), Ok((1, 2)));
-        let close = request();
-        assert_eq!(close.header().member().unwrap().as_str(), "Close");
-        assert!(close.header().path().unwrap().as_str().ends_with("/file"));
-        accept(&file, "/request");
-        let late = request();
-        assert_eq!(late.header().member().unwrap().as_str(), "Close");
-        assert_eq!(late.header().path().unwrap().as_str(), "/request");
-        loom_portal_access_camera(3, char_p::new("again").as_ref());
-        accept(&request(), "/again");
-        assert_eq!(next(), Ok((3, 1)));
+    #[test]
+    fn an_event_carries_everything_the_portal_sent() {
+        let desktop = Desktop::new();
+        let shortcut = |id: &str, trigger: Option<&str>| shortcuts::Shortcut { id: id.into(), trigger: trigger.map(str::to_owned) };
+        let session = ObjectPath::try_from("/session/1").unwrap();
+        let triggers = [("talk", HashMap::from([("trigger_description", Value::from("F9"))])), ("mute", HashMap::new())];
+        let listed = Some(vec![shortcut("talk", Some("F9")), shortcut("mute", None)]);
+        let respond = |results: HashMap<&str, Value<'_>>| {
+            desktop.signal("/request/1", REQUEST, "Response", &(0u32, results));
+            (desktop.event(), desktop.event())
+        };
+        let about = |kind, text: &str| Event { text: Some(text.into()), ..Event::new(kind) };
+
+        let uris = vec!["file:///b", "file:///a"];
+        let chosen = Event { items: Some(plain(vec!["file:///b".into(), "file:///a".into()])), ..about(Kind::Chosen, "/request/1") };
+        assert_eq!(respond(HashMap::from([("uris", Value::from(uris))])), (about(Kind::Answered, "/request/1"), chosen));
+
+        let results = HashMap::from([("session_handle", Value::from("/session/1")), ("shortcuts", Value::from(triggers.to_vec()))]);
+        let answered = Event { session: Some("/session/1".into()), items: listed.clone(), ..about(Kind::Answered, "/request/1") };
+        assert_eq!(respond(results), (answered, failed_dialog(Some("/request/1".into()))));
+
+        desktop.signal(PATH, shortcuts::INTERFACE, "ShortcutsChanged", &(&session, triggers.as_slice()));
+        assert_eq!(desktop.event(), Event { items: listed, ..about(Kind::ShortcutsChanged, "/session/1") });
+        for (member, kind) in [("Activated", Kind::Pressed), ("Deactivated", Kind::Released)] {
+            desktop.signal(PATH, shortcuts::INTERFACE, member, &(&session, "talk", 7u64, HashMap::<&str, Value>::new()));
+            assert_eq!(desktop.event(), Event { session: Some("/session/1".into()), ..about(kind, "talk") });
+        }
+        desktop.signal("/session/1", SESSION, "Closed", &());
+        assert_eq!(desktop.event(), about(Kind::Closed, "/session/1"));
+        desktop.signal(PATH, MEMORY, "LowMemoryWarning", &200u8);
+        assert_eq!(desktop.event(), Event { code: 200, ..Event::new(Kind::LowMemory) });
+    }
+
+    #[test]
+    fn sessions_and_requests_are_closed_by_their_own_interface() {
+        let desktop = Desktop::new();
+        for (path, interface) in [("/org/freedesktop/portal/desktop/session/1_2/a", SESSION), ("/org/freedesktop/portal/desktop/request/1_2/session", REQUEST)] {
+            loom_portal_close(char_p::new(path).as_ref());
+            let call = desktop.call("Close");
+            assert_eq!((call.header().path().unwrap().as_str(), call.header().interface().unwrap().as_str()), (path, interface));
+        }
+    }
+
+    #[test]
+    fn a_dialog_arrives_with_all_its_options() {
+        use LoomPortalOptionKind::{Filter, Flag, Glob, MimeType, Path, Text};
+        let desktop = Desktop::new();
+        let rows = [
+            row(Glob, c"".into(), c"lost".into()),
+            row(Text, c"handle_token".into(), c"one".into()),
+            LoomPortalOption { flag: true, ..row(Flag, c"multiple".into(), c"".into()) },
+            row(Flag, c"directory".into(), c"".into()),
+            row(Path, c"current_folder".into(), "/tmp/Папка\0".try_into().unwrap()),
+            row(Filter, c"Text".into(), c"".into()),
+            row(Glob, c"".into(), c"*.txt".into()),
+            row(MimeType, c"".into(), c"text/plain".into()),
+            row(Filter, c"Empty".into(), c"".into()),
+        ];
+        loom_portal_send(1, c"OpenFile".into(), c"x11:1".into(), "Файл\0".try_into().unwrap(), rows.as_slice().into());
+        let call = desktop.call("OpenFile");
+        let body = call.body();
+        let (parent, title, options): (&str, &str, HashMap<&str, Value>) = body.deserialize().unwrap();
+        let filters: Vec<(String, Vec<(u32, String)>)> = vec![("Text".into(), vec![(0, "*.txt".into()), (1, "text/plain".into())]), ("Empty".into(), Vec::new())];
+        assert_eq!((parent, title), ("x11:1", "Файл"));
+        assert_eq!(
+            options,
+            HashMap::from([
+                ("handle_token", Value::from("one")),
+                ("multiple", Value::from(true)),
+                ("directory", Value::from(false)),
+                ("current_folder", Value::from("/tmp/Папка\0".as_bytes())),
+                ("filters", Value::from(filters)),
+            ])
+        );
     }
 
     #[test]
@@ -734,27 +966,6 @@ mod tests {
         assert_eq!(handle(Some(&answer().build(&(7u32,)).unwrap())).0, 2);
     }
 
-    static EVENTS: Mutex<Vec<(u32, u32, u32)>> = Mutex::new(Vec::new());
-
-    extern "C" fn event(kind: u32, id: u32, code: u32, _: char_p::Raw) {
-        EVENTS.lock().unwrap().push((kind, id, code));
-    }
-
-    #[test]
-    fn proxy_events_end_once_even_for_an_error_with_a_list() {
-        let call = Message::method_call(PATH, "Lookup").unwrap().build(&()).unwrap();
-        let answer = || Message::method_return(&call.header()).unwrap();
-        let error = || Message::error(&call.header(), "org.freedesktop.DBus.Error.UnknownMethod").unwrap();
-        let proxies = (["socks5://10.0.0.1:1080", "direct://"].as_slice(),);
-        let events = |message: Option<&Message>| {
-            proxy::finish(event, 8, message);
-            std::mem::take(&mut *EVENTS.lock().unwrap())
-        };
-        assert_eq!(events(Some(&answer().build(&proxies).unwrap())), [(14, 8, 0), (14, 8, 0), (15, 8, 0)]);
-        assert_eq!(events(Some(&error().build(&proxies).unwrap())), [(15, 8, 1)]);
-        assert_eq!(events(None), [(15, 8, u32::MAX)]);
-    }
-
     #[test]
     fn filters_have_the_portal_signature() {
         let filters: Vec<Filter> = vec![("*.txt".into(), vec![(0, "*.txt".into())])];
@@ -762,121 +973,84 @@ mod tests {
     }
 
     #[test]
-    fn start_leaves_slot_empty_and_emits_nothing_when_spawn_fails() {
-        static FAILED_EVENTS: Mutex<Vec<(u32, u32, u32)>> = Mutex::new(Vec::new());
-        extern "C" fn record(kind: u32, id: u32, code: u32, _: char_p::Raw) {
-            FAILED_EVENTS.lock().unwrap().push((kind, id, code));
-        }
-
+    fn a_failed_reader_leaves_no_connection_and_tells_nothing() {
         let slot = Mutex::new(None);
-        let result = start(
-            &slot,
-            (),
-            record,
-            ":1.42",
-            |_| Err(io::Error::new(io::ErrorKind::WouldBlock, "spawn failed")),
-            || record(4, 1, 0, char_p::new("").as_ref().into()),
-        );
-        assert!(result.is_err());
+        let refuse = |_: Box<dyn FnOnce() + Send>| Err(io::Error::new(io::ErrorKind::WouldBlock, "spawn failed"));
+        assert!(start(&slot, (), || panic!("connected"), refuse, || panic!("read")).is_err());
         assert!(slot.lock().unwrap().is_none());
-        assert!(FAILED_EVENTS.lock().unwrap().is_empty());
     }
 
     #[test]
-    fn start_emits_connected_before_reader_emits_any_event() {
-        use std::{sync::mpsc, time::Duration};
-
-        static ORDER_EVENTS: Mutex<Vec<(u32, u32, u32)>> = Mutex::new(Vec::new());
-        extern "C" fn record(kind: u32, id: u32, code: u32, _: char_p::Raw) {
-            if kind == 0 {
-                thread::sleep(Duration::from_millis(20));
-            }
-            ORDER_EVENTS.lock().unwrap().push((kind, id, code));
-        }
-
+    fn the_connection_is_told_before_the_reader_starts() {
+        let (order, told) = mpsc::channel();
+        let reader = order.clone();
+        let connected = move || {
+            thread::sleep(std::time::Duration::from_millis(20));
+            order.send("connected").unwrap();
+        };
+        let spawn = |task| {
+            thread::spawn(task);
+            Ok(())
+        };
         let slot = Mutex::new(None);
-        let (done_tx, done_rx) = mpsc::channel();
-        let result = start(
-            &slot,
-            (),
-            record,
-            ":1.42",
-            |task| {
-                thread::spawn(task);
-                Ok(())
-            },
-            move || {
-                emit(record, 4, 1, 0, "");
-                done_tx.send(()).unwrap();
-            },
-        );
-        assert!(result.is_ok());
+        assert!(start(&slot, (), connected, spawn, move || reader.send("read").unwrap()).is_ok());
         assert!(slot.lock().unwrap().is_some());
-        done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(*ORDER_EVENTS.lock().unwrap(), vec![(0, 0, 0), (4, 1, 0)]);
+        assert_eq!(told.iter().collect::<Vec<_>>(), ["connected", "read"]);
     }
 
     #[test]
     fn stale_loss_owner_change_is_ignored() {
         let mut owner = ":1.9".to_owned();
-        let mut generation = 3;
-        assert_eq!(owner_changed(&mut owner, &mut generation, ":1.5", ""), None);
-        assert_eq!((owner.as_str(), generation), (":1.9", 3));
+        assert_eq!(owner_changed(&mut owner, ":1.5", ""), None);
+        assert_eq!(owner, ":1.9");
     }
 
     #[test]
     fn stale_replace_owner_change_is_ignored() {
         let mut owner = ":1.9".to_owned();
-        let mut generation = 3;
-        assert_eq!(owner_changed(&mut owner, &mut generation, ":1.5", ":1.7"), None);
-        assert_eq!((owner.as_str(), generation), (":1.9", 3));
-        assert_eq!(owner_changed(&mut owner, &mut generation, ":1.5", ":1.9"), None);
-        assert_eq!((owner.as_str(), generation), (":1.9", 3));
+        assert_eq!(owner_changed(&mut owner, ":1.5", ":1.7"), None);
+        assert_eq!(owner, ":1.9");
+        assert_eq!(owner_changed(&mut owner, ":1.5", ":1.9"), None);
+        assert_eq!(owner, ":1.9");
     }
 
     #[test]
     fn stale_activation_owner_change_is_ignored() {
         let mut owner = ":1.9".to_owned();
-        let mut generation = 3;
-        assert_eq!(owner_changed(&mut owner, &mut generation, "", ":1.5"), None);
-        assert_eq!((owner.as_str(), generation), (":1.9", 3));
-        assert_eq!(owner_changed(&mut owner, &mut generation, "", ":1.9"), None);
-        assert_eq!((owner.as_str(), generation), (":1.9", 3));
+        assert_eq!(owner_changed(&mut owner, "", ":1.5"), None);
+        assert_eq!(owner, ":1.9");
+        assert_eq!(owner_changed(&mut owner, "", ":1.9"), None);
+        assert_eq!(owner, ":1.9");
     }
 
     #[test]
     fn duplicate_owner_change_is_ignored() {
         let mut owner = ":1.9".to_owned();
-        let mut generation = 3;
-        assert_eq!(owner_changed(&mut owner, &mut generation, ":1.9", ":1.9"), None);
-        assert_eq!((owner.as_str(), generation), (":1.9", 3));
+        assert_eq!(owner_changed(&mut owner, ":1.9", ":1.9"), None);
+        assert_eq!(owner, ":1.9");
         let mut empty = String::new();
-        let mut empty_generation = 0;
-        assert_eq!(owner_changed(&mut empty, &mut empty_generation, "", ""), None);
-        assert_eq!((empty.as_str(), empty_generation), ("", 0));
+        assert_eq!(owner_changed(&mut empty, "", ""), None);
+        assert_eq!(empty, "");
     }
 
     #[test]
     fn genuine_activation_updates_owner_without_loss() {
         let mut owner = String::new();
-        let mut generation = 3;
-        assert_eq!(owner_changed(&mut owner, &mut generation, "", ":1.9"), Some(false));
-        assert_eq!((owner.as_str(), generation), (":1.9", 3));
+        assert_eq!(owner_changed(&mut owner, "", ":1.9"), Some(false));
+        assert_eq!(owner, ":1.9");
     }
 
     #[test]
-    fn genuine_replace_updates_owner_and_bumps_generation() {
+    fn genuine_replace_updates_owner() {
         let mut owner = ":1.9".to_owned();
-        let mut generation = 3;
-        assert_eq!(owner_changed(&mut owner, &mut generation, ":1.9", ":1.12"), Some(true));
-        assert_eq!((owner.as_str(), generation), (":1.12", 4));
+        assert_eq!(owner_changed(&mut owner, ":1.9", ":1.12"), Some(true));
+        assert_eq!(owner, ":1.12");
     }
 
     #[test]
-    fn genuine_loss_clears_owner_and_bumps_generation() {
+    fn genuine_loss_clears_owner() {
         let mut owner = ":1.9".to_owned();
-        let mut generation = 3;
-        assert_eq!(owner_changed(&mut owner, &mut generation, ":1.9", ""), Some(true));
-        assert_eq!((owner.as_str(), generation), ("", 4));
+        assert_eq!(owner_changed(&mut owner, ":1.9", ""), Some(true));
+        assert_eq!(owner, "");
     }
 }

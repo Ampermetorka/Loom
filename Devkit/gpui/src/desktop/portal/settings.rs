@@ -23,7 +23,7 @@ pub struct LoomPortalAppearance {
     color_scheme: u32,
     has_accent: bool,
     reduced_motion: bool,
-    high_contrast: bool,
+    pub high_contrast: bool,
 }
 
 fn number(value: &Value<'_>) -> Option<u32> {
