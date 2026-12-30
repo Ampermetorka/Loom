@@ -203,7 +203,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     open func viewDidHide() {}
     open func viewDidUnhide() {}
 
-    open var alphaValue: CGFloat = 1 { didSet { stopFading(); LoomHostMotion.requestFrame(in: window, reason: 69) } }
+    open var alphaValue: CGFloat = 1 { didSet { if alphaValue != oldValue || isFading { stopFading(); LoomHostMotion.requestFrame(in: window, reason: 69) } } }
 
     public var preventsCapture = false { didSet { if preventsCapture != oldValue { LoomHostMotion.requestFrame(in: window) } } }
     open var shownColor: LoomColor { backgroundColor }
